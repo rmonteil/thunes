@@ -4,7 +4,9 @@ use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::error::{Error, Result};
+use crate::dvf::{self, HousingType, Level, PriceStat};
 use crate::model::{Account, AccountKind, Cents, Link, LinkStatus, NewAccount, Provider, Valuation};
+use crate::realestate::{self, Anchor, Loan, MarketIndex, Property, PropertyReport, PropertyType, Usage};
 use crate::vault::{self, VaultPaths};
 
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.
@@ -49,6 +51,46 @@ const MIGRATIONS: &[&str] = &[r#"
     -- Cumul des versements à la date de la valorisation (facultatif) :
     -- permet de calculer la plus-value latente (valeur - versé).
     ALTER TABLE valuations ADD COLUMN invested_cents INTEGER;
+"#, r#"
+    -- Immobilier : fiche des biens et prix du marché (DVF) agrégés.
+    CREATE TABLE properties (
+        account_id            INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+        property_type         TEXT    NOT NULL,
+        usage                 TEXT    NOT NULL,
+        address               TEXT    NOT NULL DEFAULT '',
+        commune_code          TEXT    NOT NULL DEFAULT '',
+        commune_name          TEXT    NOT NULL DEFAULT '',
+        surface_m2            REAL,
+        purchase_date         TEXT    NOT NULL,
+        purchase_price_cents  INTEGER NOT NULL,
+        notary_fees_cents     INTEGER NOT NULL DEFAULT 0,
+        agency_fees_cents     INTEGER NOT NULL DEFAULT 0,
+        works_cents           INTEGER NOT NULL DEFAULT 0,
+        share_pct             REAL    NOT NULL DEFAULT 100,
+        loan_amount_cents     INTEGER,
+        loan_rate_pct         REAL,
+        loan_months           INTEGER,
+        loan_start_date       TEXT
+    );
+    CREATE TABLE market_prices (
+        level        TEXT    NOT NULL,
+        code         TEXT    NOT NULL,
+        name         TEXT    NOT NULL,
+        housing      TEXT    NOT NULL,
+        year         INTEGER NOT NULL,
+        sales        INTEGER NOT NULL,
+        median_m2    REAL    NOT NULL,
+        q1_m2        REAL    NOT NULL,
+        q3_m2        REAL    NOT NULL,
+        departement  TEXT    NOT NULL,
+        PRIMARY KEY (level, code, housing, year)
+    );
+    CREATE INDEX market_prices_by_dep ON market_prices(departement);
+    CREATE TABLE market_imports (
+        departement  TEXT PRIMARY KEY,
+        years        TEXT NOT NULL,
+        imported_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
 "#];
 
 pub struct Store {
@@ -197,6 +239,8 @@ impl Store {
                                                  ELSE valuations.invested_cents END",
             params![account_id, date.to_string(), value_cents, invested.flatten(), source, replace_invested],
         )?;
+        // Bien immobilier : une valeur saisie sert de nouveau point de départ aux estimations.
+        self.refresh_estimates(account_id)?;
         self.conn
             .query_row(
                 &format!("{VALUATION_SELECT} WHERE account_id = ?1 AND date = ?2"),
@@ -207,10 +251,13 @@ impl Store {
     }
 
     pub fn delete_valuation(&self, id: i64) -> Result<()> {
-        let n = self.conn.execute("DELETE FROM valuations WHERE id = ?1", [id])?;
-        if n == 0 {
-            return Err(Error::NotFound);
-        }
+        let account_id: Option<i64> = self
+            .conn
+            .query_row("SELECT account_id FROM valuations WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?;
+        let Some(account_id) = account_id else { return Err(Error::NotFound) };
+        self.conn.execute("DELETE FROM valuations WHERE id = ?1", [id])?;
+        self.refresh_estimates(account_id)?;
         Ok(())
     }
 
@@ -325,6 +372,321 @@ impl Store {
         let rows = stmt.query_map([], valuation_from_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
+
+    // ------------------------------------------------------------- immobilier
+
+    /// Crée un bien : un compte « Immobilier » et sa fiche, puis calcule les estimations.
+    pub fn create_property(&self, name: &str, institution: &str, p: &Property) -> Result<Property> {
+        p.validate()?;
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(Error::Invalid("le nom du bien est obligatoire".into()));
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO accounts (name, institution, kind) VALUES (?1, ?2, ?3)",
+            params![name, institution.trim(), AccountKind::Immobilier.as_str()],
+        )?;
+        let id = tx.last_insert_rowid();
+        upsert_property(&tx, id, p)?;
+        tx.commit()?;
+        self.refresh_estimates(id)?;
+        self.get_property(id)?.ok_or(Error::NotFound)
+    }
+
+    /// Met à jour le nom et la fiche d'un bien (ou transforme un compte Immobilier existant en bien).
+    pub fn update_property(
+        &self,
+        account_id: i64,
+        name: &str,
+        institution: &str,
+        archived: bool,
+        p: &Property,
+    ) -> Result<Property> {
+        p.validate()?;
+        self.update_account(
+            account_id,
+            &NewAccount { name: name.into(), institution: institution.into(), kind: AccountKind::Immobilier },
+            archived,
+        )?;
+        upsert_property(&self.conn, account_id, p)?;
+        self.refresh_estimates(account_id)?;
+        self.get_property(account_id)?.ok_or(Error::NotFound)
+    }
+
+    pub fn get_property(&self, account_id: i64) -> Result<Option<Property>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {PROPERTY_COLUMNS} FROM properties WHERE account_id = ?1"),
+                [account_id],
+                property_from_row,
+            )
+            .optional()?)
+    }
+
+    pub fn list_properties(&self) -> Result<Vec<Property>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {PROPERTY_COLUMNS} FROM properties"))?;
+        let rows = stmt.query_map([], property_from_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Remplace les prix du marché d'un département par de nouvelles statistiques.
+    pub fn replace_market_prices(&self, departement: &str, years: &[i32], stats: &[PriceStat]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM market_prices WHERE departement = ?1", [departement])?;
+        {
+            let mut ins = tx.prepare(
+                "INSERT OR REPLACE INTO market_prices
+                 (level, code, name, housing, year, sales, median_m2, q1_m2, q3_m2, departement)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            )?;
+            for s in stats {
+                ins.execute(params![
+                    s.level.as_str(),
+                    s.code,
+                    s.name,
+                    s.housing.as_str(),
+                    s.year,
+                    s.sales,
+                    s.median_m2,
+                    s.q1_m2,
+                    s.q3_m2,
+                    departement
+                ])?;
+            }
+        }
+        let years = years.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
+        tx.execute(
+            "INSERT INTO market_imports (departement, years) VALUES (?1, ?2)
+             ON CONFLICT (departement) DO UPDATE SET years = excluded.years,
+             imported_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            params![departement, years],
+        )?;
+        tx.commit()?;
+        for p in self.list_properties()? {
+            self.refresh_estimates(p.account_id)?;
+        }
+        Ok(())
+    }
+
+    /// Départements déjà téléchargés : (code, années, date d'import).
+    pub fn market_imports(&self) -> Result<Vec<MarketImport>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT departement, years, imported_at FROM market_imports ORDER BY departement")?;
+        let rows = stmt.query_map([], |r| {
+            let years: String = r.get(1)?;
+            Ok(MarketImport {
+                departement: r.get(0)?,
+                years: years.split(',').filter_map(|y| y.parse().ok()).collect(),
+                imported_at: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Communes connues d'un département (celles où il y a eu des ventes).
+    pub fn market_communes(&self, departement: &str) -> Result<Vec<Commune>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT code, name, SUM(sales) FROM market_prices
+             WHERE level = 'commune' AND departement = ?1
+             GROUP BY code ORDER BY name COLLATE NOCASE",
+        )?;
+        let rows = stmt.query_map([departement], |r| {
+            Ok(Commune { code: r.get(0)?, name: r.get(1)?, sales: r.get(2)? })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Statistiques utiles pour une commune : la sienne et celles de son département.
+    pub fn market_prices_for(&self, commune_code: &str, housing: HousingType) -> Result<Vec<PriceStat>> {
+        let Some(dep) = dvf::departement_of(commune_code) else { return Ok(Vec::new()) };
+        let mut stmt = self.conn.prepare(
+            "SELECT level, code, name, housing, year, sales, median_m2, q1_m2, q3_m2 FROM market_prices
+             WHERE housing = ?1 AND ((level = 'commune' AND code = ?2) OR (level = 'departement' AND code = ?3))
+             ORDER BY year",
+        )?;
+        let rows = stmt.query_map(params![housing.as_str(), commune_code, dep], |r| {
+            let level: String = r.get(0)?;
+            let housing: String = r.get(3)?;
+            Ok(PriceStat {
+                level: Level::parse(&level).unwrap_or(Level::Departement),
+                code: r.get(1)?,
+                name: r.get(2)?,
+                housing: HousingType::parse(&housing).unwrap_or(HousingType::Appartement),
+                year: r.get(4)?,
+                sales: r.get(5)?,
+                median_m2: r.get(6)?,
+                q1_m2: r.get(7)?,
+                q3_m2: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    fn market_index(&self, p: &Property) -> Result<Option<MarketIndex>> {
+        let Some(housing) = p.property_type.housing() else { return Ok(None) };
+        if p.commune_code.is_empty() {
+            return Ok(None);
+        }
+        let stats = self.market_prices_for(&p.commune_code, housing)?;
+        Ok(MarketIndex::select(&stats, &p.commune_code, housing))
+    }
+
+    /// Recalcule les valeurs automatiques d'un bien : le point « achat » et les
+    /// estimations de marché. Les valeurs saisies à la main ne sont jamais touchées.
+    pub fn refresh_estimates(&self, account_id: i64) -> Result<()> {
+        let Some(p) = self.get_property(account_id)? else { return Ok(()) };
+        let today = chrono::Local::now().date_naive();
+        let index = self.market_index(&p)?;
+
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM valuations WHERE account_id = ?1 AND source IN ('achat', 'estimation')",
+            [account_id],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO valuations (account_id, date, value_cents, source) VALUES (?1, ?2, ?3, 'achat')",
+            params![account_id, p.purchase_date.to_string(), p.purchase_price_cents],
+        )?;
+        if let Some(index) = index {
+            let mut anchors: Vec<Anchor> = {
+                let mut stmt = tx.prepare(
+                    "SELECT date, value_cents FROM valuations WHERE account_id = ?1 AND date >= ?2 ORDER BY date",
+                )?;
+                let rows = stmt.query_map(params![account_id, p.purchase_date.to_string()], |r| {
+                    let date: String = r.get(0)?;
+                    Ok((date, r.get::<_, Cents>(1)?))
+                })?;
+                rows.filter_map(|r| r.ok())
+                    .filter_map(|(d, v)| {
+                        NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok().map(|date| Anchor { date, value_cents: v })
+                    })
+                    .collect()
+            };
+            anchors.sort_by_key(|a| a.date);
+            for (date, value) in realestate::estimate_points(&anchors, &index, today) {
+                tx.execute(
+                    "INSERT OR IGNORE INTO valuations (account_id, date, value_cents, source)
+                     VALUES (?1, ?2, ?3, 'estimation')",
+                    params![account_id, date.to_string(), value],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Tout ce qu'il faut pour l'écran d'un bien.
+    pub fn property_report(&self, account_id: i64, today: NaiveDate) -> Result<PropertyReport> {
+        let p = self.get_property(account_id)?.ok_or(Error::NotFound)?;
+        let index = self.market_index(&p)?;
+        let mut history: Vec<_> = self
+            .list_valuations(account_id)?
+            .into_iter()
+            .map(|v| (v.date, v.value_cents, v.source))
+            .collect();
+        history.reverse();
+        Ok(realestate::report(&p, history, index, today))
+    }
+}
+
+/// Un département dont les prix du marché sont dans le coffre.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MarketImport {
+    pub departement: String,
+    pub years: Vec<i32>,
+    pub imported_at: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Commune {
+    pub code: String,
+    pub name: String,
+    pub sales: i64,
+}
+
+const PROPERTY_COLUMNS: &str = "account_id, property_type, usage, address, commune_code, commune_name, \
+    surface_m2, purchase_date, purchase_price_cents, notary_fees_cents, agency_fees_cents, works_cents, \
+    share_pct, loan_amount_cents, loan_rate_pct, loan_months, loan_start_date";
+
+fn upsert_property(conn: &Connection, account_id: i64, p: &Property) -> Result<()> {
+    let loan = p.loan.as_ref();
+    conn.execute(
+        "INSERT INTO properties (account_id, property_type, usage, address, commune_code, commune_name,
+            surface_m2, purchase_date, purchase_price_cents, notary_fees_cents, agency_fees_cents, works_cents,
+            share_pct, loan_amount_cents, loan_rate_pct, loan_months, loan_start_date)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+         ON CONFLICT (account_id) DO UPDATE SET
+            property_type = excluded.property_type, usage = excluded.usage, address = excluded.address,
+            commune_code = excluded.commune_code, commune_name = excluded.commune_name,
+            surface_m2 = excluded.surface_m2, purchase_date = excluded.purchase_date,
+            purchase_price_cents = excluded.purchase_price_cents, notary_fees_cents = excluded.notary_fees_cents,
+            agency_fees_cents = excluded.agency_fees_cents, works_cents = excluded.works_cents,
+            share_pct = excluded.share_pct, loan_amount_cents = excluded.loan_amount_cents,
+            loan_rate_pct = excluded.loan_rate_pct, loan_months = excluded.loan_months,
+            loan_start_date = excluded.loan_start_date",
+        params![
+            account_id,
+            p.property_type.as_str(),
+            p.usage.as_str(),
+            p.address.trim(),
+            p.commune_code.trim(),
+            p.commune_name.trim(),
+            p.surface_m2,
+            p.purchase_date.to_string(),
+            p.purchase_price_cents,
+            p.notary_fees_cents,
+            p.agency_fees_cents,
+            p.works_cents,
+            p.share_pct,
+            loan.map(|l| l.amount_cents),
+            loan.map(|l| l.rate_pct),
+            loan.map(|l| l.months),
+            loan.map(|l| l.start_date.to_string()),
+        ],
+    )?;
+    Ok(())
+}
+
+fn parse_date(idx: usize, s: &str) -> rusqlite::Result<NaiveDate> {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
+fn property_from_row(r: &Row<'_>) -> rusqlite::Result<Property> {
+    let ptype: String = r.get(1)?;
+    let usage: String = r.get(2)?;
+    let purchase: String = r.get(7)?;
+    let loan_amount: Option<Cents> = r.get(13)?;
+    let loan_start: Option<String> = r.get(16)?;
+    let loan = match (loan_amount, loan_start) {
+        (Some(amount_cents), Some(start)) => Some(Loan {
+            amount_cents,
+            rate_pct: r.get::<_, Option<f64>>(14)?.unwrap_or(0.0),
+            months: r.get::<_, Option<u32>>(15)?.unwrap_or(0),
+            start_date: parse_date(16, &start)?,
+        }),
+        _ => None,
+    };
+    Ok(Property {
+        account_id: r.get(0)?,
+        property_type: PropertyType::parse(&ptype).unwrap_or(PropertyType::Autre),
+        usage: Usage::parse(&usage).unwrap_or(Usage::ResidenceSecondaire),
+        address: r.get(3)?,
+        commune_code: r.get(4)?,
+        commune_name: r.get(5)?,
+        surface_m2: r.get(6)?,
+        purchase_date: parse_date(7, &purchase)?,
+        purchase_price_cents: r.get(8)?,
+        notary_fees_cents: r.get(9)?,
+        agency_fees_cents: r.get(10)?,
+        works_cents: r.get(11)?,
+        share_pct: r.get(12)?,
+        loan,
+    })
 }
 
 fn account_from_row(r: &Row<'_>) -> rusqlite::Result<Account> {
@@ -495,5 +857,70 @@ mod tests {
         let s = Store::open(&paths, "mot de passe solide").unwrap();
         assert_eq!(s.list_accounts().unwrap().len(), 1);
         assert_eq!(s.all_valuations().unwrap()[0].value_cents, 5_000_00);
+    }
+
+    #[test]
+    fn property_estimates_from_market_prices() {
+        use crate::realestate::{Loan, PropertyType, Usage};
+        let s = Store::in_memory().unwrap();
+        let p = Property {
+            account_id: 0,
+            property_type: PropertyType::Appartement,
+            usage: Usage::Locatif,
+            address: "1 rue de la Paix".into(),
+            commune_code: "35238".into(),
+            commune_name: "Rennes".into(),
+            surface_m2: Some(50.0),
+            purchase_date: d("2021-03-01"),
+            purchase_price_cents: 150_000_00,
+            notary_fees_cents: 11_000_00,
+            agency_fees_cents: 0,
+            works_cents: 0,
+            share_pct: 50.0,
+            loan: Some(Loan { amount_cents: 120_000_00, rate_pct: 1.2, months: 240, start_date: d("2021-03-01") }),
+        };
+        let created = s.create_property("T2 Rennes", "", &p).unwrap();
+        assert_eq!(s.get_account(created.account_id).unwrap().kind, AccountKind::Immobilier);
+        assert_eq!(created.loan, p.loan);
+        // sans prix du marché : seul le point d'achat
+        let v = s.list_valuations(created.account_id).unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].source, "achat");
+
+        let stat = |year, median| PriceStat {
+            level: Level::Commune,
+            code: "35238".into(),
+            name: "Rennes".into(),
+            housing: HousingType::Appartement,
+            year,
+            sales: 500,
+            median_m2: median,
+            q1_m2: median * 0.8,
+            q3_m2: median * 1.2,
+        };
+        s.replace_market_prices("35", &[2021, 2022, 2023], &[stat(2021, 3_000.0), stat(2022, 3_300.0), stat(2023, 3_150.0)])
+            .unwrap();
+        assert_eq!(s.market_communes("35").unwrap()[0].name, "Rennes");
+        assert_eq!(s.market_imports().unwrap()[0].years, vec![2021, 2022, 2023]);
+
+        let v = s.list_valuations(created.account_id).unwrap();
+        let sources: Vec<_> = v.iter().map(|v| v.source.as_str()).collect();
+        assert_eq!(sources, ["estimation", "estimation", "estimation", "achat"]);
+
+        // une valeur manuelle devient le nouveau point de départ
+        s.set_valuation(created.account_id, d("2022-07-01"), 200_000_00, "manual").unwrap();
+        let v = s.list_valuations(created.account_id).unwrap();
+        let last = &v[0];
+        assert_eq!(last.date, d("2023-07-01"));
+        assert_eq!(last.value_cents, (200_000_00f64 * 3_150.0 / 3_300.0).round() as i64);
+
+        let r = s.property_report(created.account_id, d("2024-01-01")).unwrap();
+        assert_eq!(r.market_value_cents, last.value_cents);
+        assert!(r.index.is_some());
+        assert!(r.net_value_cents < r.market_value_cents / 2);
+
+        // supprimer le compte supprime la fiche
+        s.delete_account(created.account_id).unwrap();
+        assert!(s.list_properties().unwrap().is_empty());
     }
 }

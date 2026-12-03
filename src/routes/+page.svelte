@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, errorMessage, type Account, type Dashboard as DashboardData, type VaultStatus } from "$lib/api";
+  import { api, errorMessage, type Account, type Dashboard as DashboardData, type Property, type VaultStatus } from "$lib/api";
   import Unlock from "$lib/Unlock.svelte";
   import Dashboard from "$lib/Dashboard.svelte";
   import AccountForm from "$lib/AccountForm.svelte";
   import AccountPanel from "$lib/AccountPanel.svelte";
+  import PropertyForm from "$lib/PropertyForm.svelte";
+  import PropertyPanel from "$lib/PropertyPanel.svelte";
   import Links from "$lib/Links.svelte";
   import type { SyncReport } from "$lib/api";
 
@@ -12,6 +14,9 @@
   let data = $state<DashboardData | null>(null);
   let selected = $state<Account | null>(null);
   let form = $state<{ account: Account | null } | null>(null);
+  let propertyForm = $state<{ account: Account | null } | null>(null);
+  let properties = $state<Property[]>([]);
+  const propertyOf = (a: Account | null) => (a ? properties.find((p) => p.account_id === a.id) ?? null : null);
   let error = $state("");
   let view = $state<"patrimoine" | "connexions">("patrimoine");
   let syncing = $state(false);
@@ -55,7 +60,7 @@
 
   async function refresh() {
     try {
-      data = await api.dashboard();
+      [data, properties] = await Promise.all([api.dashboard(), api.listProperties()]);
       if (selected) selected = data.accounts.find((a) => a.account.id === selected!.id)?.account ?? null;
     } catch (e) {
       error = errorMessage(e);
@@ -74,6 +79,7 @@
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (form) form = null;
+        else if (propertyForm) propertyForm = null;
         else selected = null;
       }
     };
@@ -109,6 +115,7 @@
             <span class:spin={syncing}>⟳</span> {syncing ? "Synchronisation…" : "Synchroniser"}
           </button>
           {#if view === "patrimoine"}
+            <button class="btn" onclick={() => (propertyForm = { account: null })}>+ Ajouter un bien immobilier</button>
             <button class="btn primary" onclick={() => (form = { account: null })}>+ Ajouter un compte</button>
           {/if}
         </div>
@@ -139,12 +146,32 @@
     </main>
   </div>
 
-  {#if selected}
+  {#if selected && propertyOf(selected)}
+    <PropertyPanel
+      account={selected}
+      onChanged={refresh}
+      onEdit={() => (propertyForm = { account: selected })}
+      onClose={() => (selected = null)}
+    />
+  {:else if selected}
     <AccountPanel
       account={selected}
       onChanged={refresh}
-      onEdit={() => (form = { account: selected })}
+      onEdit={() => (selected?.kind === "immobilier" ? (propertyForm = { account: selected }) : (form = { account: selected }))}
       onClose={() => (selected = null)}
+    />
+  {/if}
+
+  {#if propertyForm}
+    <PropertyForm
+      account={propertyForm.account}
+      property={propertyOf(propertyForm.account)}
+      onClose={() => (propertyForm = null)}
+      onSaved={async (id) => {
+        propertyForm = null;
+        await refresh();
+        selected = data?.accounts.find((s) => s.account.id === id)?.account ?? null;
+      }}
     />
   {/if}
 
@@ -198,6 +225,7 @@
   .spacer { flex: 1; }
   main { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1400px; width: 100%; }
   .top { display: flex; justify-content: space-between; align-items: center; }
+  .top-actions { display: flex; gap: 8px; }
   h1 { font-size: 22px; }
   .empty { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; padding: 32px; }
   .empty p { margin: 0; max-width: 560px; line-height: 1.6; }

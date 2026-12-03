@@ -8,8 +8,10 @@
 #![allow(clippy::inconsistent_digit_grouping)]
 
 pub mod analytics;
+pub mod dvf;
 pub mod error;
 pub mod model;
+pub mod realestate;
 pub mod store;
 pub mod vault;
 

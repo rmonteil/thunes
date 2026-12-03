@@ -76,6 +76,31 @@ export const CATEGORY_LABELS: Record<Category, string> = {
 /** Index de la variable CSS --series-N associée à chaque catégorie. */
 export const categoryColorVar = (c: Category) => `var(--series-${CATEGORIES.indexOf(c) + 1})`;
 
+import type { PropertyType, Usage } from "./api";
+
+export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
+  appartement: "Appartement",
+  maison: "Maison",
+  terrain: "Terrain",
+  parking: "Parking / cave / box",
+  autre: "Autre",
+};
+
+export const USAGE_LABELS: Record<Usage, string> = {
+  residence_principale: "Résidence principale",
+  residence_secondaire: "Résidence secondaire",
+  locatif: "Investissement locatif",
+};
+
+const m2Fmt = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+export const perM2 = (euros: number) => `${m2Fmt.format(euros)}/m²`;
+
+/** Département d'un code commune INSEE (« 2A », « 974 »…). */
+export function departementOf(code: string): string {
+  if (code.length !== 5) return "";
+  return code.startsWith("97") || code.startsWith("98") ? code.slice(0, 3) : code.slice(0, 2);
+}
+
 const rtf = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
 /** « il y a 3 heures », à partir d'un horodatage ISO. */
 export function ago(iso: string): string {

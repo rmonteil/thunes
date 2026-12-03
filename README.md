@@ -74,6 +74,19 @@ src/                  Interface SvelteKit (Svelte 5) + ECharts.
 - Chaque compte a des **valorisations datées**. Entre deux relevés, la dernière valeur connue
   est reportée. Un compte clôturé ne compte plus après son dernier relevé.
 
+### Immobilier
+
+- Chaque bien a une fiche : type, usage, commune, surface, prix et frais d'achat, quote-part
+  détenue et crédit éventuel. Il compte dans le patrimoine pour
+  `(valeur − capital restant dû) × quote-part`.
+- **Valeur estimée** : prix d'achat × évolution du prix médian au m² de la commune (ou du
+  département si la commune a trop peu de ventes), tirée des ventes réelles DVF publiées sur
+  data.gouv.fr. Une valeur saisie à la main (estimation d'agence…) sert de nouveau point de départ.
+- Les fichiers DVF sont téléchargés à la demande par département ; seules les statistiques
+  agrégées sont gardées, dans le coffre chiffré.
+- **Plus-value** brute et nette : exonération de la résidence principale, forfaits 7,5 % / 15 %,
+  abattements pour durée de détention, IR 19 %, prélèvements sociaux 17,2 %, surtaxe au-delà de 50 000 €.
+
 ## Feuille de route
 
 1. ✅ Socle et vue patrimoine : coffre chiffré, comptes, saisie des valeurs, tableau de bord.

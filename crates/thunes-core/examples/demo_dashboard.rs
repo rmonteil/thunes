@@ -32,7 +32,7 @@ fn main() -> thunes_core::Result<()> {
             s.set_valuation_with_invested(a.id, date, v.round() as i64, invested, "demo")?;
         }
     }
-    let db = analytics::dashboard(&s.list_accounts()?, &s.all_valuations()?, today);
+    let db = analytics::dashboard(&s.list_accounts()?, &s.all_valuations()?, &s.list_properties()?, today);
     println!("{}", serde_json::to_string(&db).unwrap());
     Ok(())
 }
