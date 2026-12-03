@@ -1,0 +1,91 @@
+import type { AccountKind, Category } from "./api";
+
+const eur = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
+const eur0 = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const eurCompact = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", notation: "compact", maximumFractionDigits: 1 });
+const pct = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });
+const share = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 });
+const dateFmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+
+export const money = (cents: number) => eur.format(cents / 100);
+export const money0 = (cents: number) => eur0.format(cents / 100);
+export const moneyCompact = (cents: number) => eurCompact.format(cents / 100);
+export const signedMoney = (cents: number) => (cents > 0 ? "+" : "") + eur0.format(cents / 100);
+export const percent = (x: number) => pct.format(x);
+export const shareOf = (x: number) => share.format(x);
+export const date = (iso: string) => dateFmt.format(new Date(iso + "T00:00:00"));
+export const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** Convertit « 12 345,67 » ou « 12345.67 » en centimes. */
+export function parseEuros(input: string): number | null {
+  const clean = input.replace(/[\s  €]/g, "").replace(",", ".");
+  if (!/^-?\d+(\.\d{0,2})?$/.test(clean)) return null;
+  return Math.round(parseFloat(clean) * 100);
+}
+
+export const KIND_LABELS: Record<AccountKind, string> = {
+  compte_courant: "Compte courant",
+  livret_a: "Livret A",
+  ldds: "LDDS",
+  lep: "LEP",
+  pel: "PEL / CEL",
+  autre_livret: "Autre livret",
+  pea: "PEA",
+  cto: "Compte-titres",
+  assurance_vie: "Assurance vie",
+  per: "PER",
+  crypto: "Crypto",
+  immobilier: "Immobilier",
+  autre: "Autre",
+};
+
+export const KIND_CATEGORY: Record<AccountKind, Category> = {
+  compte_courant: "liquidites",
+  livret_a: "epargne_reglementee",
+  ldds: "epargne_reglementee",
+  lep: "epargne_reglementee",
+  pel: "epargne_reglementee",
+  autre_livret: "epargne_reglementee",
+  pea: "bourse",
+  cto: "bourse",
+  assurance_vie: "assurance_retraite",
+  per: "assurance_retraite",
+  crypto: "crypto",
+  immobilier: "immobilier",
+  autre: "autre",
+};
+
+/** Ordre fixe : la couleur suit la catégorie, jamais son rang. */
+export const CATEGORIES: Category[] = [
+  "liquidites", "epargne_reglementee", "bourse", "assurance_retraite", "crypto", "immobilier", "autre",
+];
+
+export const CATEGORY_LABELS: Record<Category, string> = {
+  liquidites: "Liquidités",
+  epargne_reglementee: "Épargne réglementée",
+  bourse: "Bourse",
+  assurance_retraite: "Assurance vie & retraite",
+  crypto: "Crypto",
+  immobilier: "Immobilier",
+  autre: "Autre",
+};
+
+/** Index de la variable CSS --series-N associée à chaque catégorie. */
+export const categoryColorVar = (c: Category) => `var(--series-${CATEGORIES.indexOf(c) + 1})`;
+
+const rtf = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
+/** « il y a 3 heures », à partir d'un horodatage ISO. */
+export function ago(iso: string): string {
+  const secs = (Date.parse(iso) - Date.now()) / 1000;
+  const abs = Math.abs(secs);
+  if (abs < 60) return "à l'instant";
+  if (abs < 3600) return rtf.format(Math.round(secs / 60), "minute");
+  if (abs < 86400) return rtf.format(Math.round(secs / 3600), "hour");
+  return rtf.format(Math.round(secs / 86400), "day");
+}
+
+/** Types d'enveloppes où la notion de « montant versé » a du sens. */
+export const INVESTMENT_KINDS: AccountKind[] = ["pea", "cto", "assurance_vie", "per", "crypto", "immobilier", "autre"];
