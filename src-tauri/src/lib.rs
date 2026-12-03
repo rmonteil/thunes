@@ -1,5 +1,7 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
+mod sync;
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -14,13 +16,13 @@ use thunes_core::store::{Commune, MarketImport};
 use thunes_core::vault::VaultPaths;
 use thunes_core::{Error, Result, Store};
 
-struct AppState {
+pub(crate) struct AppState {
     paths: VaultPaths,
     store: Mutex<Option<Store>>,
 }
 
 impl AppState {
-    fn with_store<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
+    pub(crate) fn with_store<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
         let guard = self.store.lock().expect("verrou empoisonné");
         let store = guard.as_ref().ok_or_else(|| Error::Invalid("coffre verrouillé".into()))?;
         f(store)
@@ -99,8 +101,11 @@ fn set_valuation(
     account_id: i64,
     date: NaiveDate,
     value_cents: Cents,
+    invested_cents: Option<Cents>,
 ) -> Result<Valuation> {
-    state.with_store(|s| s.set_valuation(account_id, date, value_cents, "manual"))
+    state.with_store(|s| {
+        s.set_valuation_with_invested(account_id, date, value_cents, invested_cents, "manual")
+    })
 }
 
 #[tauri::command]
@@ -187,25 +192,32 @@ async fn import_market_prices(
     let this_year = Local::now().year();
     let years: Vec<i32> = (this_year - 6..=this_year).collect();
 
-    let dep2 = dep.clone();
+    let client = reqwest::Client::new();
+    let mut files = Vec::new();
+    for (i, year) in years.iter().enumerate() {
+        let _ = app.emit(
+            "market-progress",
+            MarketProgress { departement: dep.clone(), year: *year, step: i + 1, steps: years.len() },
+        );
+        let url = dvf::department_url(*year, &dep);
+        let net = |e: reqwest::Error| Error::Invalid(format!("téléchargement impossible ({year}) : {e}"));
+        let resp = client.get(&url).send().await.map_err(net)?;
+        // année pas (encore ou plus) publiée
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            continue;
+        }
+        let bytes = resp.error_for_status().map_err(net)?.bytes().await.map_err(net)?;
+        files.push((*year, bytes));
+    }
+
+    // Décompression et agrégation hors du thread principal.
     let (stats, found) = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
         let mut agg = dvf::Aggregator::new();
         let mut found = Vec::new();
-        for (i, year) in years.iter().enumerate() {
-            let _ = app.emit(
-                "market-progress",
-                MarketProgress { departement: dep2.clone(), year: *year, step: i + 1, steps: years.len() },
-            );
-            let url = dvf::department_url(*year, &dep2);
-            let resp = match ureq::get(&url).call() {
-                Ok(r) => r,
-                // année pas (encore ou plus) publiée
-                Err(ureq::Error::StatusCode(404)) => continue,
-                Err(e) => return Err(Error::Invalid(format!("téléchargement impossible ({year}) : {e}"))),
-            };
-            let reader = flate2::read::MultiGzDecoder::new(resp.into_body().into_reader());
+        for (year, bytes) in files {
+            let reader = flate2::read::MultiGzDecoder::new(&bytes[..]);
             agg.add_csv(std::io::BufReader::new(reader))?;
-            found.push(*year);
+            found.push(year);
         }
         Ok((agg.finish(), found))
     })
@@ -227,6 +239,7 @@ async fn import_market_prices(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // ~/.local/share/fr.thunes.app sous Ubuntu
             let dir = app.path().app_data_dir()?;
@@ -252,6 +265,14 @@ pub fn run() {
             market_imports,
             market_communes,
             import_market_prices,
+            sync::list_links,
+            sync::delete_link,
+            sync::add_coinbase,
+            sync::bank_setup,
+            sync::bank_authorize,
+            sync::bank_complete,
+            sync::sync_link,
+            sync::sync_all,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");

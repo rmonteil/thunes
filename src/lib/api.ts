@@ -17,6 +17,7 @@ export interface Account {
   currency: string;
   archived: boolean;
   created_at: string;
+  link_id: number | null;
 }
 
 export interface NewAccount {
@@ -31,6 +32,7 @@ export interface Valuation {
   date: string; // AAAA-MM-JJ
   value_cents: number;
   source: string;
+  invested_cents: number | null;
 }
 
 export interface Change {
@@ -51,11 +53,19 @@ export interface HistoryPoint {
   by_category: Partial<Record<Category, number>>;
 }
 
+export interface Gain {
+  invested_cents: number;
+  gain_cents: number;
+  pct: number | null;
+}
+
 export interface AccountSummary {
   account: Account;
   value_cents: number;
   last_date: string | null;
   change_30d: Change | null;
+  invested_cents: number | null;
+  gain: Gain | null;
 }
 
 export interface Dashboard {
@@ -66,6 +76,7 @@ export interface Dashboard {
   by_kind: Slice<AccountKind>[];
   history: HistoryPoint[];
   accounts: AccountSummary[];
+  gain: Gain | null;
 }
 
 export interface VaultStatus {
@@ -173,6 +184,40 @@ export interface MarketProgress {
   steps: number;
 }
 
+export type Provider = "coinbase" | "enable_banking";
+export type LinkStatus = "active" | "error" | "expired";
+
+export interface Link {
+  id: number;
+  provider: Provider;
+  label: string;
+  status: LinkStatus;
+  last_sync_at: string | null;
+  last_error: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface SyncReport {
+  link_id: number;
+  label: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface Aspsp {
+  name: string;
+  country: string;
+  logo?: string | null;
+  maximum_consent_validity?: number | null;
+  psu_types: string[];
+}
+
+export interface BankSetup {
+  redirect_urls: string[];
+  aspsps: Aspsp[];
+}
+
 export const api = {
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   unlock: (password: string, create: boolean) => invoke<void>("unlock", { password, create }),
@@ -183,8 +228,8 @@ export const api = {
     invoke<Account>("update_account", { id, input, archived }),
   deleteAccount: (id: number) => invoke<void>("delete_account", { id }),
   listValuations: (accountId: number) => invoke<Valuation[]>("list_valuations", { accountId }),
-  setValuation: (accountId: number, date: string, valueCents: number) =>
-    invoke<Valuation>("set_valuation", { accountId, date, valueCents }),
+  setValuation: (accountId: number, date: string, valueCents: number, investedCents: number | null = null) =>
+    invoke<Valuation>("set_valuation", { accountId, date, valueCents, investedCents }),
   deleteValuation: (id: number) => invoke<void>("delete_valuation", { id }),
   createProperty: (name: string, institution: string, property: Property) =>
     invoke<Property>("create_property", { name, institution, property }),
@@ -195,6 +240,23 @@ export const api = {
   marketImports: () => invoke<MarketImport[]>("market_imports"),
   marketCommunes: (departement: string) => invoke<Commune[]>("market_communes", { departement }),
   importMarketPrices: (departement: string) => invoke<MarketImport>("import_market_prices", { departement }),
+
+  listLinks: () => invoke<Link[]>("list_links"),
+  deleteLink: (id: number) => invoke<void>("delete_link", { id }),
+  addCoinbase: (keyName: string, privateKey: string) =>
+    invoke<SyncReport>("add_coinbase", { keyName, privateKey }),
+  bankSetup: (appId: string, privateKey: string) => invoke<BankSetup>("bank_setup", { appId, privateKey }),
+  bankAuthorize: (input: {
+    link_id?: number;
+    app_id?: string;
+    private_key?: string;
+    aspsp?: Aspsp;
+    redirect_url?: string;
+  }) => invoke<{ link_id: number; url: string }>("bank_authorize", { input }),
+  bankComplete: (linkId: number, redirectedUrl: string) =>
+    invoke<SyncReport>("bank_complete", { linkId, redirectedUrl }),
+  syncLink: (id: number) => invoke<SyncReport>("sync_link", { id }),
+  syncAll: () => invoke<SyncReport[]>("sync_all"),
 };
 
 export function errorMessage(e: unknown): string {

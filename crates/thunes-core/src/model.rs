@@ -99,6 +99,8 @@ pub struct Account {
     pub currency: String,
     pub archived: bool,
     pub created_at: String,
+    /// Connexion automatique qui alimente ce compte, le cas échéant.
+    pub link_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -117,4 +119,73 @@ pub struct Valuation {
     pub date: NaiveDate,
     pub value_cents: Cents,
     pub source: String,
+    /// Cumul des versements à cette date, si connu.
+    pub invested_cents: Option<Cents>,
+}
+
+/// Source de données automatique.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Provider {
+    Coinbase,
+    EnableBanking,
+}
+
+impl Provider {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Coinbase => "coinbase",
+            Self::EnableBanking => "enable_banking",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "coinbase" => Some(Self::Coinbase),
+            "enable_banking" => Some(Self::EnableBanking),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkStatus {
+    /// Fonctionne (ou pas encore synchronisée).
+    Active,
+    /// La dernière synchronisation a échoué.
+    Error,
+    /// Le consentement bancaire a expiré : il faut se reconnecter.
+    Expired,
+}
+
+impl LinkStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Error => "error",
+            Self::Expired => "expired",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "error" => Self::Error,
+            "expired" => Self::Expired,
+            _ => Self::Active,
+        }
+    }
+}
+
+/// Connexion automatique, sans ses secrets.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Link {
+    pub id: i64,
+    pub provider: Provider,
+    pub label: String,
+    pub status: LinkStatus,
+    pub last_sync_at: Option<String>,
+    pub last_error: Option<String>,
+    pub expires_at: Option<String>,
+    pub created_at: String,
 }

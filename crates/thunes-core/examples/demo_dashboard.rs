@@ -1,6 +1,9 @@
 //! Génère un tableau de bord de démonstration au format JSON (utile pour
 //! tester l'interface sans données réelles) : `cargo run --example demo_dashboard`.
 
+// Les montants en centimes s'écrivent 1_234_56 (euros_centimes).
+#![allow(clippy::inconsistent_digit_grouping)]
+
 use chrono::{Days, NaiveDate};
 use thunes_core::model::{AccountKind, NewAccount};
 use thunes_core::{Store, analytics};
@@ -19,11 +22,14 @@ fn main() -> thunes_core::Result<()> {
         let a = s.create_account(&NewAccount { name: name.into(), institution: inst.into(), kind })?;
         let months = 36;
         for m in 0..=months {
-            let date = today.checked_sub_days(Days::new(((months - m) * 30 + i as u64) as u64)).unwrap();
+            let date = today.checked_sub_days(Days::new((months - m) * 30 + i as u64)).unwrap();
             let t = m as f64 / months as f64;
             let wobble = (m as f64 * 1.7 + i as f64).sin() * noise;
             let v = (start as f64 + (end - start) as f64 * t) * (1.0 + wobble * t);
-            s.set_valuation(a.id, date, v.round() as i64, "demo")?;
+            // Versements : réguliers, sans les plus-values (seulement pour les placements).
+            let invested = matches!(kind, AccountKind::Pea | AccountKind::AssuranceVie | AccountKind::Crypto)
+                .then(|| (start as f64 + (end - start) as f64 * 0.8 * t).round() as i64);
+            s.set_valuation_with_invested(a.id, date, v.round() as i64, invested, "demo")?;
         }
     }
     let db = analytics::dashboard(&s.list_accounts()?, &s.all_valuations()?, &s.list_properties()?, today);

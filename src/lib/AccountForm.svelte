@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, errorMessage, type Account, type AccountKind } from "./api";
-  import { KIND_LABELS, parseEuros, today } from "./format";
+  import { INVESTMENT_KINDS, KIND_LABELS, parseEuros, today } from "./format";
 
   let {
     account = null,
@@ -19,6 +19,7 @@
   let kind = $state<AccountKind>(initial?.kind ?? "livret_a");
   let archived = $state(initial?.archived ?? false);
   let initialValue = $state("");
+  let initialInvested = $state("");
   let error = $state("");
   let busy = $state(false);
 
@@ -26,10 +27,18 @@
     e.preventDefault();
     error = "";
     let cents: number | null = null;
+    let invested: number | null = null;
     if (!editing && initialValue.trim()) {
       cents = parseEuros(initialValue);
       if (cents === null) {
         error = "Montant invalide.";
+        return;
+      }
+    }
+    if (!editing && initialInvested.trim() && INVESTMENT_KINDS.includes(kind)) {
+      invested = parseEuros(initialInvested);
+      if (invested === null) {
+        error = "Montant versé invalide.";
         return;
       }
     }
@@ -39,7 +48,7 @@
       const saved = editing
         ? await api.updateAccount(initial!.id, input, archived)
         : await api.createAccount(input);
-      if (cents !== null) await api.setValuation(saved.id, today(), cents);
+      if (cents !== null) await api.setValuation(saved.id, today(), cents, invested);
       onSaved(saved);
     } catch (err) {
       error = errorMessage(err);
@@ -84,10 +93,24 @@
         Compte clôturé (archivé)
       </label>
     {:else}
-      <label class="field">
-        <span>Solde actuel (facultatif)</span>
-        <input class="input num" bind:value={initialValue} placeholder="0,00 €" inputmode="decimal" />
-      </label>
+      <div class="row">
+        <label class="field">
+          <span>Valeur actuelle (facultatif)</span>
+          <input class="input num" bind:value={initialValue} placeholder="0,00 €" inputmode="decimal" />
+        </label>
+        {#if INVESTMENT_KINDS.includes(kind)}
+          <label class="field">
+            <span>Total versé (facultatif)</span>
+            <input class="input num" bind:value={initialInvested} placeholder="0,00 €" inputmode="decimal" />
+          </label>
+        {/if}
+      </div>
+      {#if INVESTMENT_KINDS.includes(kind)}
+        <p class="hint muted">
+          Valeur actuelle : l'encours du jour, plus-values comprises. Total versé : la somme de tes
+          versements, pour suivre ta plus-value latente.
+        </p>
+      {/if}
     {/if}
 
     {#if error}<p class="error">{error}</p>{/if}
@@ -118,6 +141,7 @@
     box-shadow: var(--shadow);
   }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .hint { font-size: 12px; line-height: 1.5; }
   .check { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   p { margin: 0; }

@@ -1,0 +1,494 @@
+//! Banques via Enable Banking (agrégateur agréé, accès DSP2).
+//!
+//! Gratuit pour ses propres comptes en mode « restricted production ».
+//! Parcours :
+//! 1. l'utilisateur crée une application sur enablebanking.com et colle ici
+//!    son identifiant et sa clé privée (.pem) ;
+//! 2. `start_auth` renvoie l'URL de la banque, où il se connecte ;
+//! 3. la banque redirige vers l'URL de l'application avec `?code=…` : il colle
+//!    cette URL, et `create_session` ouvre la session (valable ~180 jours) ;
+//! 4. `balances` lit les soldes à chaque synchronisation.
+
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use thunes_core::model::AccountKind;
+
+use crate::error::{Result, SyncError, parse_cents, read_json};
+use crate::jwt::{self, SigningKey};
+
+const SERVICE: &str = "Enable Banking";
+pub const API_ORIGIN: &str = "https://api.enablebanking.com";
+
+/// Ce qui est stocké (chiffré) pour une connexion bancaire.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Config {
+    pub app_id: String,
+    pub private_key: String,
+    pub aspsp_name: String,
+    pub aspsp_country: String,
+    /// Durée maximale du consentement accordée par la banque, en secondes.
+    #[serde(default)]
+    pub aspsp_max_consent: Option<i64>,
+    /// URL de retour enregistrée dans l'application Enable Banking.
+    #[serde(default)]
+    pub redirect_url: String,
+    /// État aléatoire de l'autorisation en cours (protection CSRF).
+    #[serde(default)]
+    pub pending_state: Option<String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub valid_until: Option<String>,
+    #[serde(default)]
+    pub accounts: Vec<BankAccount>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BankAccount {
+    pub uid: String,
+    pub name: String,
+    pub iban: Option<String>,
+    pub currency: Option<String>,
+    pub cash_account_type: Option<String>,
+}
+
+impl BankAccount {
+    /// Libellé lisible : nom du produit, ou fin d'IBAN.
+    pub fn display_name(&self) -> String {
+        if !self.name.trim().is_empty() {
+            return self.name.trim().to_string();
+        }
+        match &self.iban {
+            Some(iban) if iban.len() > 4 => format!("Compte …{}", &iban[iban.len() - 4..]),
+            _ => "Compte bancaire".into(),
+        }
+    }
+
+    /// Devine le type d'enveloppe à partir du libellé et du type DSP2.
+    pub fn guess_kind(&self) -> AccountKind {
+        let n = self.name.to_lowercase();
+        let has = |w: &str| n.contains(w);
+        if has("livret a") || n == "livret-a" {
+            AccountKind::LivretA
+        } else if has("ldd") {
+            AccountKind::Ldds
+        } else if has("lep") || has("livret d'épargne populaire") {
+            AccountKind::Lep
+        } else if has("pel") || has("cel") || has("épargne logement") || has("epargne logement") {
+            AccountKind::Pel
+        } else if has("pea") {
+            AccountKind::Pea
+        } else if has("titres") || has("cto") {
+            AccountKind::Cto
+        } else if has("assurance") || has("vie") {
+            AccountKind::AssuranceVie
+        } else if has("per ") || n.ends_with("per") || has("retraite") {
+            AccountKind::Per
+        } else if has("livret") || has("épargne") || has("epargne")
+            || self.cash_account_type.as_deref() == Some("SVGS")
+        {
+            AccountKind::AutreLivret
+        } else {
+            AccountKind::CompteCourant
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Aspsp {
+    pub name: String,
+    pub country: String,
+    #[serde(default)]
+    pub logo: Option<String>,
+    /// Durée maximale du consentement, en secondes.
+    #[serde(default)]
+    pub maximum_consent_validity: Option<i64>,
+    #[serde(default)]
+    pub psu_types: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Application {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub redirect_urls: Vec<String>,
+    #[serde(default)]
+    pub active: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct AuthResponse {
+    url: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct AccountId {
+    #[serde(default)]
+    iban: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SessionAccountObj {
+    uid: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    product: Option<String>,
+    #[serde(default)]
+    details: Option<String>,
+    #[serde(default)]
+    account_id: Option<AccountId>,
+    #[serde(default)]
+    currency: Option<String>,
+    #[serde(default)]
+    cash_account_type: Option<String>,
+}
+
+/// Selon les versions de l'API, les comptes d'une session sont des objets ou de simples uid.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum SessionAccount {
+    Obj(SessionAccountObj),
+    Uid(String),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Access {
+    #[serde(default)]
+    valid_until: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SessionResponse {
+    session_id: String,
+    #[serde(default)]
+    accounts: Vec<SessionAccount>,
+    #[serde(default)]
+    access: Option<Access>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Session {
+    pub session_id: String,
+    pub valid_until: Option<String>,
+    pub accounts: Vec<BankAccount>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BalanceAmount {
+    pub currency: String,
+    pub amount: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Balance {
+    pub balance_amount: BalanceAmount,
+    pub balance_type: String,
+    #[serde(default)]
+    pub reference_date: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct BalancesResponse {
+    #[serde(default)]
+    balances: Vec<Balance>,
+}
+
+/// Choisit le solde le plus représentatif : comptable clôturé, puis
+/// comptable intrajournalier, puis prévisionnel, puis disponible.
+pub fn pick_balance(balances: &[Balance]) -> Option<(i64, String)> {
+    const PREFERENCE: [&str; 6] = ["CLBD", "ITBD", "XPCD", "CLAV", "ITAV", "OPBD"];
+    let rank = |t: &str| PREFERENCE.iter().position(|p| *p == t).unwrap_or(PREFERENCE.len());
+    balances
+        .iter()
+        .filter(|b| parse_cents(&b.balance_amount.amount).is_some())
+        .min_by_key(|b| rank(&b.balance_type))
+        .map(|b| {
+            (
+                parse_cents(&b.balance_amount.amount).expect("filtré"),
+                b.balance_amount.currency.to_uppercase(),
+            )
+        })
+}
+
+/// Extrait le code d'autorisation de l'URL de retour collée par l'utilisateur.
+pub fn code_from_redirect(redirected: &str, expected_state: Option<&str>) -> Result<String> {
+    let url = url::Url::parse(redirected.trim())
+        .map_err(|_| SyncError::Invalid("colle l'adresse complète de la page de retour".into()))?;
+    let get = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
+    if let Some(err) = get("error") {
+        let desc = get("error_description").unwrap_or_default();
+        return Err(SyncError::Invalid(format!("la banque a refusé l'accès : {err} {desc}")));
+    }
+    if let (Some(expected), Some(state)) = (expected_state, get("state"))
+        && expected != state {
+            return Err(SyncError::Invalid(
+                "cette adresse ne correspond pas à la demande en cours : relance la connexion".into(),
+            ));
+        }
+    get("code").ok_or_else(|| SyncError::Invalid("aucun code d'autorisation dans cette adresse".into()))
+}
+
+pub struct Client {
+    http: reqwest::Client,
+    origin: String,
+    app_id: String,
+    key: SigningKey,
+}
+
+impl Client {
+    pub fn new(app_id: &str, private_key: &str) -> Result<Self> {
+        Self::with_origin(app_id, private_key, API_ORIGIN)
+    }
+
+    pub fn with_origin(app_id: &str, private_key: &str, origin: &str) -> Result<Self> {
+        let app_id = app_id.trim().to_string();
+        if app_id.is_empty() {
+            return Err(SyncError::Invalid("l'identifiant d'application est obligatoire".into()));
+        }
+        Ok(Self {
+            http: crate::http_client(),
+            origin: origin.trim_end_matches('/').to_string(),
+            app_id,
+            key: SigningKey::rsa(private_key)?,
+        })
+    }
+
+    fn bearer(&self) -> Result<String> {
+        let iat = Utc::now().timestamp();
+        let claims = json!({
+            "iss": "enablebanking.com",
+            "aud": "api.enablebanking.com",
+            "iat": iat,
+            "exp": iat + 3600,
+        });
+        jwt::encode(&self.key, json!({ "kid": self.app_id }), &claims)
+    }
+
+    async fn get<T: serde::de::DeserializeOwned>(&self, path: &str, query: &[(&str, &str)]) -> Result<T> {
+        let req = self
+            .http
+            .get(format!("{}{path}", self.origin))
+            .bearer_auth(self.bearer()?)
+            .query(query);
+        read_json(SERVICE, req.send().await).await
+    }
+
+    async fn post<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T> {
+        let req = self
+            .http
+            .post(format!("{}{path}", self.origin))
+            .bearer_auth(self.bearer()?)
+            .json(body);
+        read_json(SERVICE, req.send().await).await
+    }
+
+    /// Vérifie la clé et renvoie la configuration de l'application (URL de retour…).
+    pub async fn application(&self) -> Result<Application> {
+        self.get("/application", &[]).await
+    }
+
+    /// Banques disponibles dans un pays.
+    pub async fn aspsps(&self, country: &str) -> Result<Vec<Aspsp>> {
+        #[derive(Deserialize)]
+        struct R {
+            aspsps: Vec<Aspsp>,
+        }
+        let mut list = self.get::<R>("/aspsps", &[("country", country)]).await?.aspsps;
+        list.retain(|a| a.psu_types.is_empty() || a.psu_types.iter().any(|t| t == "personal"));
+        list.sort_by_key(|a| a.name.to_lowercase());
+        Ok(list)
+    }
+
+    /// Démarre l'autorisation : renvoie l'URL de connexion à la banque.
+    pub async fn start_auth(
+        &self,
+        aspsp: &Aspsp,
+        redirect_url: &str,
+        state: &str,
+    ) -> Result<String> {
+        if !redirect_url.starts_with("https://") && !redirect_url.starts_with("http://") {
+            return Err(SyncError::Invalid(
+                "ajoute une URL de retour à ton application Enable Banking".into(),
+            ));
+        }
+        let max = aspsp.maximum_consent_validity.unwrap_or(90 * 86_400);
+        // Un peu de marge pour ne pas dépasser la limite de la banque.
+        let validity = Duration::seconds((max - 3_600).clamp(86_400, 180 * 86_400));
+        let valid_until: DateTime<Utc> = Utc::now() + validity;
+        let body = json!({
+            "access": { "valid_until": valid_until.to_rfc3339() },
+            "aspsp": { "name": aspsp.name, "country": aspsp.country },
+            "state": state,
+            "redirect_url": redirect_url,
+            "psu_type": "personal",
+        });
+        Ok(self.post::<AuthResponse>("/auth", &body).await?.url)
+    }
+
+    /// Ouvre la session à partir du code d'autorisation.
+    pub async fn create_session(&self, code: &str) -> Result<Session> {
+        let r: SessionResponse = self.post("/sessions", &json!({ "code": code })).await?;
+        let accounts = r
+            .accounts
+            .into_iter()
+            .map(|a| match a {
+                SessionAccount::Uid(uid) => BankAccount {
+                    uid,
+                    name: String::new(),
+                    iban: None,
+                    currency: None,
+                    cash_account_type: None,
+                },
+                SessionAccount::Obj(o) => BankAccount {
+                    uid: o.uid,
+                    name: o.name.or(o.product).or(o.details).unwrap_or_default(),
+                    iban: o.account_id.and_then(|i| i.iban),
+                    currency: o.currency,
+                    cash_account_type: o.cash_account_type,
+                },
+            })
+            .collect();
+        Ok(Session {
+            session_id: r.session_id,
+            valid_until: r.access.and_then(|a| a.valid_until),
+            accounts,
+        })
+    }
+
+    pub async fn balances(&self, account_uid: &str) -> Result<Vec<Balance>> {
+        Ok(self
+            .get::<BalancesResponse>(&format!("/accounts/{account_uid}/balances"), &[])
+            .await?
+            .balances)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jwt::tests::test_rsa_pem;
+
+    fn bal(t: &str, amount: &str) -> Balance {
+        Balance {
+            balance_amount: BalanceAmount { currency: "EUR".into(), amount: amount.into() },
+            balance_type: t.into(),
+            reference_date: None,
+        }
+    }
+
+    #[test]
+    fn picks_booked_balance_first() {
+        let b = [bal("ITAV", "90.00"), bal("CLBD", "100.50"), bal("XPCD", "80")];
+        assert_eq!(pick_balance(&b), Some((10_050, "EUR".into())));
+        assert_eq!(pick_balance(&[bal("OTHR", "12")]), Some((1_200, "EUR".into())));
+        assert_eq!(pick_balance(&[]), None);
+    }
+
+    #[test]
+    fn guesses_account_kinds() {
+        let acc = |name: &str, t: Option<&str>| BankAccount {
+            uid: "u".into(),
+            name: name.into(),
+            iban: None,
+            currency: None,
+            cash_account_type: t.map(Into::into),
+        };
+        assert_eq!(acc("Livret A", None).guess_kind(), AccountKind::LivretA);
+        assert_eq!(acc("LDDS", None).guess_kind(), AccountKind::Ldds);
+        assert_eq!(acc("Compte de dépôt", Some("CACC")).guess_kind(), AccountKind::CompteCourant);
+        assert_eq!(acc("Livret Bourso+", None).guess_kind(), AccountKind::AutreLivret);
+        assert_eq!(acc("", Some("SVGS")).guess_kind(), AccountKind::AutreLivret);
+        assert_eq!(acc("Plan d'épargne logement", None).guess_kind(), AccountKind::Pel);
+    }
+
+    #[test]
+    fn display_name_falls_back_to_iban() {
+        let a = BankAccount {
+            uid: "u".into(),
+            name: " ".into(),
+            iban: Some("FR7630004000031234567890143".into()),
+            currency: None,
+            cash_account_type: None,
+        };
+        assert_eq!(a.display_name(), "Compte …0143");
+    }
+
+    #[test]
+    fn extracts_code_from_redirect() {
+        let url = "https://example.org/callback?state=abc&code=XYZ-123";
+        assert_eq!(code_from_redirect(url, Some("abc")).unwrap(), "XYZ-123");
+        assert!(code_from_redirect(url, Some("other")).is_err());
+        assert!(code_from_redirect("https://example.org/cb?error=access_denied", None).is_err());
+        assert!(code_from_redirect("pas une url", None).is_err());
+        assert!(code_from_redirect("https://example.org/cb?state=abc", Some("abc")).is_err());
+    }
+
+    #[tokio::test]
+    async fn full_flow_against_mock() {
+        let mut server = mockito::Server::new_async().await;
+        let bearer = mockito::Matcher::Regex("^Bearer .+\\..+\\..+$".into());
+        server
+            .mock("GET", "/aspsps")
+            .match_query(mockito::Matcher::UrlEncoded("country".into(), "FR".into()))
+            .match_header("authorization", bearer.clone())
+            .with_body(r#"{"aspsps":[
+                {"name":"La Banque Postale","country":"FR","maximum_consent_validity":15552000,"psu_types":["personal","business"]},
+                {"name":"Boursorama","country":"FR","psu_types":["personal"]},
+                {"name":"Pro Only","country":"FR","psu_types":["business"]}
+            ]}"#)
+            .create_async()
+            .await;
+        let auth = server
+            .mock("POST", "/auth")
+            .match_body(mockito::Matcher::PartialJsonString(
+                r#"{"aspsp":{"name":"Boursorama","country":"FR"},"state":"s1","redirect_url":"https://ex.org/cb","psu_type":"personal"}"#.into(),
+            ))
+            .with_body(r#"{"url":"https://bank.example/login","authorization_id":"a1"}"#)
+            .create_async()
+            .await;
+        server
+            .mock("POST", "/sessions")
+            .match_body(mockito::Matcher::Json(json!({"code":"C0DE"})))
+            .with_body(r#"{"session_id":"sess","access":{"valid_until":"2027-06-01T00:00:00Z"},"accounts":[
+                {"uid":"acc-1","name":"Livret A","account_id":{"iban":"FR761111"},"currency":"EUR","cash_account_type":"SVGS"},
+                {"uid":"acc-2","product":"Compte bancaire","currency":"EUR","cash_account_type":"CACC"}
+            ]}"#)
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/accounts/acc-1/balances")
+            .with_body(r#"{"balances":[
+                {"name":"Booked","balance_amount":{"currency":"EUR","amount":"22950.00"},"balance_type":"CLBD","reference_date":"2026-12-02"},
+                {"name":"Available","balance_amount":{"currency":"EUR","amount":"22950.00"},"balance_type":"ITAV"}
+            ]}"#)
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/accounts/acc-2/balances")
+            .with_status(401)
+            .with_body(r#"{"code":401,"message":"Session expired","error":"EXPIRED_SESSION"}"#)
+            .create_async()
+            .await;
+
+        let c = Client::with_origin("app-id", &test_rsa_pem(), &server.url()).unwrap();
+        let banks = c.aspsps("FR").await.unwrap();
+        assert_eq!(banks.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Boursorama", "La Banque Postale"]);
+
+        let url = c.start_auth(&banks[0], "https://ex.org/cb", "s1").await.unwrap();
+        assert_eq!(url, "https://bank.example/login");
+        auth.assert_async().await;
+
+        let s = c.create_session("C0DE").await.unwrap();
+        assert_eq!(s.session_id, "sess");
+        assert_eq!(s.accounts[0].iban.as_deref(), Some("FR761111"));
+        assert_eq!(s.accounts[1].name, "Compte bancaire");
+        assert_eq!(s.accounts[0].guess_kind(), AccountKind::LivretA);
+
+        let b = c.balances("acc-1").await.unwrap();
+        assert_eq!(pick_balance(&b), Some((2_295_000, "EUR".into())));
+        assert!(matches!(c.balances("acc-2").await, Err(SyncError::Expired)));
+    }
+}

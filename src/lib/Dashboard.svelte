@@ -125,6 +125,13 @@
     <div class="muted label">Patrimoine total</div>
     <div class="total num">{money(data.total_cents)}</div>
     <div class="changes">
+      {#if data.gain}
+        <span class="chip num" class:up={data.gain.gain_cents > 0} class:down={data.gain.gain_cents < 0}
+          title="Valeur actuelle moins total versé, sur les comptes où le versé est renseigné">
+          {signedMoney(data.gain.gain_cents)}{data.gain.pct !== null ? ` (${percent(data.gain.pct)})` : ""}
+          <span class="muted">· plus-value latente sur {money0(data.gain.invested_cents)} versés</span>
+        </span>
+      {/if}
       {#each data.changes as c}
         <span class="chip num" class:up={c.delta_cents > 0} class:down={c.delta_cents < 0}>
           {signedMoney(c.delta_cents)}{c.pct !== null ? ` (${percent(c.pct)})` : ""}
@@ -198,6 +205,7 @@
         <th>Type</th>
         <th class="right">Valeur</th>
         <th class="right">30 jours</th>
+        <th class="right">Plus-value</th>
         <th class="right">Mis à jour</th>
       </tr>
     </thead>
@@ -208,7 +216,7 @@
             <div class="acc">
               <span class="dot" style:background={categoryColorVar(KIND_CATEGORY[s.account.kind])}></span>
               <div>
-                <div>{s.account.name}</div>
+                <div>{s.account.name}{#if s.account.link_id}<span class="auto" title="Mis à jour automatiquement">⟳</span>{/if}</div>
                 <div class="muted small">{s.account.institution}</div>
               </div>
             </div>
@@ -217,6 +225,14 @@
           <td class="right num">{money(s.value_cents)}</td>
           <td class="right num" class:up={(s.change_30d?.delta_cents ?? 0) > 0} class:down={(s.change_30d?.delta_cents ?? 0) < 0}>
             {s.change_30d && s.change_30d.delta_cents !== 0 ? signedMoney(s.change_30d.delta_cents) : "—"}
+          </td>
+          <td class="right num" class:up={(s.gain?.gain_cents ?? 0) > 0} class:down={(s.gain?.gain_cents ?? 0) < 0}>
+            {#if s.gain}
+              {signedMoney(s.gain.gain_cents)}
+              {#if s.gain.pct !== null}<div class="small muted">{percent(s.gain.pct)}</div>{/if}
+            {:else}
+              <span class="muted">—</span>
+            {/if}
           </td>
           <td class="right small">
             {#if s.last_date}
@@ -279,4 +295,5 @@
   .right { text-align: right; }
   .acc { display: flex; align-items: center; gap: 10px; }
   .stale { color: var(--series-4); }
+  .auto { color: var(--text-muted); font-size: 12px; margin-left: 6px; }
 </style>

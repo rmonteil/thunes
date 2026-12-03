@@ -44,6 +44,28 @@ pub struct AccountSummary {
     pub value_cents: Cents,
     pub last_date: Option<NaiveDate>,
     pub change_30d: Option<Change>,
+    /// Cumul des versements (dernier connu), si renseigné.
+    pub invested_cents: Option<Cents>,
+    /// Plus-value latente : valeur actuelle - versé.
+    pub gain: Option<Gain>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Gain {
+    pub invested_cents: Cents,
+    pub gain_cents: Cents,
+    /// Performance relative, absente si rien n'a été versé.
+    pub pct: Option<f64>,
+}
+
+impl Gain {
+    fn new(value: Cents, invested: Cents) -> Self {
+        Self {
+            invested_cents: invested,
+            gain_cents: value - invested,
+            pct: (invested > 0).then(|| (value - invested) as f64 / invested as f64),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -55,6 +77,8 @@ pub struct Dashboard {
     pub by_kind: Vec<Slice<AccountKind>>,
     pub history: Vec<HistoryPoint>,
     pub accounts: Vec<AccountSummary>,
+    /// Plus-value latente cumulée des comptes dont le versé est renseigné.
+    pub gain: Option<Gain>,
 }
 
 /// Valeurs d'un compte triées par date, avec recherche « dernière valeur connue ».
@@ -62,6 +86,8 @@ struct Series<'a> {
     account: &'a Account,
     points: Vec<(NaiveDate, Cents)>,
     property: Option<&'a Property>,
+    /// Montants versés connus, triés par date.
+    invested: Vec<(NaiveDate, Cents)>,
 }
 
 impl Series<'_> {
@@ -87,6 +113,12 @@ impl Series<'_> {
         v
     }
 
+    /// Dernier cumul de versements connu à cette date.
+    fn invested_at(&self, date: NaiveDate) -> Option<Cents> {
+        let idx = self.invested.partition_point(|(d, _)| *d <= date);
+        (idx > 0).then(|| self.invested[idx - 1].1)
+    }
+
     fn last(&self) -> Option<(NaiveDate, Cents)> {
         self.points.last().copied()
     }
@@ -110,7 +142,7 @@ fn slices<K: Ord + Copy>(map: BTreeMap<K, Cents>, total: Cents) -> Vec<Slice<K>>
             share: if total > 0 { value_cents as f64 / total as f64 } else { 0.0 },
         })
         .collect();
-    v.sort_by(|a, b| b.value_cents.cmp(&a.value_cents));
+    v.sort_by_key(|s| std::cmp::Reverse(s.value_cents));
     v
 }
 
@@ -121,16 +153,21 @@ pub fn dashboard(
     today: NaiveDate,
 ) -> Dashboard {
     let props: HashMap<i64, &Property> = properties.iter().map(|p| (p.account_id, p)).collect();
-    let mut by_account: HashMap<i64, Vec<(NaiveDate, Cents)>> = HashMap::new();
+    let mut by_account: HashMap<i64, Vec<&Valuation>> = HashMap::new();
     for v in valuations.iter().filter(|v| v.date <= today) {
-        by_account.entry(v.account_id).or_default().push((v.date, v.value_cents));
+        by_account.entry(v.account_id).or_default().push(v);
     }
     let series: Vec<Series> = accounts
         .iter()
         .map(|a| {
-            let mut points = by_account.remove(&a.id).unwrap_or_default();
-            points.sort_by_key(|p| p.0);
-            Series { account: a, points, property: props.get(&a.id).copied() }
+            let mut vals = by_account.remove(&a.id).unwrap_or_default();
+            vals.sort_by_key(|v| v.date);
+            Series {
+                account: a,
+                points: vals.iter().map(|v| (v.date, v.value_cents)).collect(),
+                invested: vals.iter().filter_map(|v| Some((v.date, v.invested_cents?))).collect(),
+                property: props.get(&a.id).copied(),
+            }
         })
         .collect();
 
@@ -178,8 +215,16 @@ pub fn dashboard(
     let mut cat = BTreeMap::new();
     let mut kind = BTreeMap::new();
     let mut summaries = Vec::with_capacity(series.len());
+    let (mut total_invested, mut total_tracked_value, mut any_invested) = (0, 0, false);
     for s in &series {
         let value = s.value_at(today);
+        // Un compte clôturé (valeur retombée à 0) ne compte plus dans la plus-value.
+        let invested = s.invested_at(today).filter(|_| !(s.account.archived && value == 0));
+        if let Some(inv) = invested {
+            any_invested = true;
+            total_invested += inv;
+            total_tracked_value += value;
+        }
         *cat.entry(s.account.kind.category()).or_insert(0) += value;
         *kind.entry(s.account.kind).or_insert(0) += value;
         let change_30d = today
@@ -191,6 +236,8 @@ pub fn dashboard(
             value_cents: value,
             last_date: s.last().map(|p| p.0),
             change_30d,
+            invested_cents: invested,
+            gain: invested.map(|inv| Gain::new(value, inv)),
         });
     }
     summaries.sort_by(|a, b| {
@@ -208,6 +255,7 @@ pub fn dashboard(
         by_kind: slices(kind, total_cents),
         history,
         accounts: summaries,
+        gain: any_invested.then(|| Gain::new(total_tracked_value, total_invested)),
     }
 }
 
@@ -228,11 +276,52 @@ mod tests {
             currency: "EUR".into(),
             archived,
             created_at: String::new(),
+            link_id: None,
         }
     }
 
     fn val(account_id: i64, date: &str, value_cents: Cents) -> Valuation {
-        Valuation { id: 0, account_id, date: d(date), value_cents, source: "manual".into() }
+        Valuation {
+            id: 0,
+            account_id,
+            date: d(date),
+            value_cents,
+            source: "manual".into(),
+            invested_cents: None,
+        }
+    }
+
+    #[test]
+    fn latent_gain_uses_last_known_invested() {
+        let accounts = [
+            acc(1, AccountKind::Pea, false),
+            acc(2, AccountKind::Crypto, false),
+            acc(3, AccountKind::LivretA, false),
+        ];
+        let mut vals = vec![
+            val(1, "2026-01-01", 10_000_00),
+            val(1, "2026-06-01", 12_000_00), // versé non ressaisi : on garde 9 000 €
+            val(2, "2026-01-01", 3_000_00),
+            val(3, "2026-01-01", 5_000_00), // pas de versé : exclu du calcul
+        ];
+        vals[0].invested_cents = Some(9_000_00);
+        vals[2].invested_cents = Some(4_000_00);
+        let db = dashboard(&accounts, &vals, &[], d("2026-07-01"));
+
+        let pea = db.accounts.iter().find(|a| a.account.id == 1).unwrap();
+        let g = pea.gain.as_ref().unwrap();
+        assert_eq!((g.invested_cents, g.gain_cents), (9_000_00, 3_000_00));
+        assert!((g.pct.unwrap() - 1.0 / 3.0).abs() < 1e-9);
+
+        let crypto = db.accounts.iter().find(|a| a.account.id == 2).unwrap();
+        assert_eq!(crypto.gain.as_ref().unwrap().gain_cents, -1_000_00);
+
+        let livret = db.accounts.iter().find(|a| a.account.id == 3).unwrap();
+        assert!(livret.gain.is_none());
+
+        let total = db.gain.unwrap();
+        assert_eq!(total.invested_cents, 13_000_00);
+        assert_eq!(total.gain_cents, 2_000_00);
     }
 
     #[test]
