@@ -1,0 +1,20 @@
+[package]
+name = "thunes-core"
+description = "Cœur métier de Thunes : stockage chiffré, modèle de données, calculs patrimoniaux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.43", features = ["bundled-sqlcipher"] }
+argon2 = "0.5"
+getrandom = "0.3"
+hex = "0.4"
+zeroize = "1"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
