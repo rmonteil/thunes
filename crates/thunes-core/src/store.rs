@@ -9,6 +9,9 @@ use crate::model::{Account, AccountKind, Cents, Link, LinkStatus, NewAccount, Pr
 use crate::realestate::{self, Anchor, Loan, MarketIndex, Property, PropertyReport, PropertyType, Usage};
 use crate::vault::{self, VaultPaths};
 
+mod imports;
+pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
+
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.
 const MIGRATIONS: &[&str] = &[r#"
     CREATE TABLE accounts (
@@ -92,7 +95,37 @@ const MIGRATIONS: &[&str] = &[r#"
         imported_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 "#, r#"
+    -- Réglages et scénarios de projection (JSON), partagé avec le chantier projections.
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"#, r#"
+    -- Import vérifié de relevés : fichiers importés et opérations qu'ils contenaient.
+    CREATE TABLE import_files (
+        id            INTEGER PRIMARY KEY,
+        account_id    INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        file_name     TEXT    NOT NULL,
+        file_hash     TEXT    NOT NULL,
+        format        TEXT    NOT NULL,
+        account_hint  TEXT,
+        period_start  TEXT,
+        period_end    TEXT,
+        operations    INTEGER NOT NULL DEFAULT 0,
+        valuations    INTEGER NOT NULL DEFAULT 0,
+        imported_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX import_files_by_hash ON import_files(file_hash);
+    CREATE TABLE operations (
+        id           INTEGER PRIMARY KEY,
+        account_id   INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        import_id    INTEGER REFERENCES import_files(id) ON DELETE CASCADE,
+        date         TEXT    NOT NULL,
+        label        TEXT    NOT NULL DEFAULT '',
+        amount_cents INTEGER NOT NULL,
+        fingerprint  TEXT    NOT NULL,
+        UNIQUE (account_id, fingerprint)
+    );
+    CREATE INDEX operations_by_account_date ON operations(account_id, date);
+    -- Valorisation écrite par un import (pour pouvoir l'annuler).
+    ALTER TABLE valuations ADD COLUMN import_id INTEGER REFERENCES import_files(id) ON DELETE SET NULL;
 "#];
 
 pub struct Store {
@@ -237,6 +270,7 @@ impl Store {
              ON CONFLICT (account_id, date)
              DO UPDATE SET value_cents = excluded.value_cents,
                            source = excluded.source,
+                           import_id = NULL,
                            invested_cents = CASE WHEN ?6 THEN excluded.invested_cents
                                                  ELSE valuations.invested_cents END",
             params![account_id, date.to_string(), value_cents, invested.flatten(), source, replace_invested],
