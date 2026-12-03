@@ -12,6 +12,7 @@ pub mod dvf;
 pub mod error;
 pub mod import;
 pub mod model;
+pub mod people;
 pub mod projection;
 pub mod realestate;
 pub mod store;
