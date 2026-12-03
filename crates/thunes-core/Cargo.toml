@@ -15,6 +15,11 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 csv = "1"
+# Import de relevés : PDF, encodage Windows-1252 des exports bancaires, motifs de texte
+pdf-extract = "0.12"
+encoding_rs = "0.8"
+sha2 = "0.10"
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }
 
 [dev-dependencies]
 serde_json = "1"

@@ -59,6 +59,29 @@ cargo test --workspace  # tests du cœur métier
 pnpm tauri build      # produit .deb et .AppImage dans target/release/bundle/
 ```
 
+## Importer un relevé
+
+Menu **Imports** : dépose un fichier, Thunes le lit et te montre un aperçu. **Rien n'est
+enregistré avant que tu cliques sur « Enregistrer »**, et chaque import peut être annulé ensuite.
+
+| Fichier | Ce qui est repris |
+| --- | --- |
+| OFX (BoursoBank, La Banque Postale) | opérations + solde exact de fin de période (le plus fiable) |
+| CSV BoursoBank / La Banque Postale / autre banque | opérations + solde (colonnes reconnues par leur nom) |
+| CSV « date ; valeur ; versé » | une valeur par ligne (utile pour un historique tapé à la main) |
+| PDF (relevé bancaire, relevé Yomoni / assurance vie) | soldes, valeur du contrat, total versé — pas le détail des opérations |
+
+L'écran de contrôle signale :
+- les **doublons** (opérations déjà importées, même depuis un autre format) ;
+- la **cohérence des soldes** : soldes du fichier recalculés au centime à partir des opérations,
+  ou ancien solde − débits + crédits = nouveau solde pour un relevé PDF ;
+- les **écarts avec tes données** : une valeur déjà saisie ou synchronisée qui diffère n'est pas
+  écrasée par défaut, c'est toi qui tranches ;
+- les dates supposées, les montants candidats multiples, les dates dans le futur.
+
+À partir des opérations, Thunes reconstitue le solde à chaque fin de mois. Pour chaque montant
+repris d'un PDF, la phrase du document qui le justifie est affichée.
+
 ## Architecture
 
 ```
@@ -90,6 +113,6 @@ src/                  Interface SvelteKit (Svelte 5) + ECharts.
 ## Feuille de route
 
 1. ✅ Socle et vue patrimoine : coffre chiffré, comptes, saisie des valeurs, tableau de bord.
-2. Import vérifié : CSV/PDF BoursoBank, Banque Postale, Yomoni, avec écran de contrôle.
+2. ✅ Import vérifié : OFX/CSV/PDF BoursoBank, Banque Postale, Yomoni, avec écran de contrôle.
 3. Projections : versements, rendements, inflation, fiscalité, scénarios et Monte-Carlo.
 4. ✅ Synchro automatique : API Coinbase et banques via Enable Banking.

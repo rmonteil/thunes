@@ -218,6 +218,89 @@ export interface BankSetup {
   aspsps: Aspsp[];
 }
 
+// ------------------------------------------------------------------ import
+
+export interface ParsedOp {
+  date: string;
+  label: string;
+  amount_cents: number;
+}
+
+export interface ExistingValuation {
+  date: string;
+  value_cents: number;
+  invested_cents: number | null;
+  source: string;
+}
+
+export interface ProposedValuation {
+  date: string;
+  value_cents: number;
+  invested_cents: number | null;
+  origin: "fichier" | "calculé";
+  evidence: string | null;
+  existing: ExistingValuation | null;
+  selected: boolean;
+}
+
+export type CheckLevel = "ok" | "info" | "warning" | "error";
+
+export interface ImportCheck {
+  level: CheckLevel;
+  title: string;
+  detail: string;
+}
+
+export interface ImportPreview {
+  file_name: string;
+  file_hash: string;
+  format: string;
+  institution: string | null;
+  account_hint: string | null;
+  account_id: number | null;
+  suggested: boolean;
+  analysis: {
+    operations: (ParsedOp & { duplicate: boolean })[];
+    new_operations: number;
+    duplicate_operations: number;
+    period: [string, string] | null;
+    valuations: ProposedValuation[];
+    checks: ImportCheck[];
+    needs_closing_balance: boolean;
+  };
+}
+
+export interface ImportCommit {
+  file_name: string;
+  file_hash: string;
+  format: string;
+  account_hint: string | null;
+  account_id: number | null;
+  new_account: NewAccount | null;
+  operations: ParsedOp[];
+  valuations: { date: string; value_cents: number; invested_cents: number | null }[];
+}
+
+export interface ImportSummary {
+  import_id: number;
+  account_id: number;
+  operations_added: number;
+  valuations_written: number;
+}
+
+export interface ImportRecord {
+  id: number;
+  account_id: number;
+  account_name: string;
+  file_name: string;
+  format: string;
+  period_start: string | null;
+  period_end: string | null;
+  operations: number;
+  valuations: number;
+  imported_at: string;
+}
+
 export const api = {
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   unlock: (password: string, create: boolean) => invoke<void>("unlock", { password, create }),
@@ -257,6 +340,18 @@ export const api = {
     invoke<SyncReport>("bank_complete", { linkId, redirectedUrl }),
   syncLink: (id: number) => invoke<SyncReport>("sync_link", { id }),
   syncAll: () => invoke<SyncReport[]>("sync_all"),
+
+  importPreview: (
+    fileName: string,
+    bytes: number[],
+    accountId: number | null,
+    closingDate: string | null = null,
+    closingCents: number | null = null,
+  ) => invoke<ImportPreview>("import_preview", { fileName, bytes, accountId, closingDate, closingCents }),
+  importCommit: (input: ImportCommit) => invoke<ImportSummary>("import_commit", { input }),
+  listImports: () => invoke<ImportRecord[]>("list_imports"),
+  undoImport: (id: number) => invoke<void>("undo_import", { id }),
+  listOperations: (accountId: number) => invoke<ParsedOp[]>("list_operations", { accountId }),
 };
 
 export function errorMessage(e: unknown): string {
