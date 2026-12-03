@@ -1,0 +1,414 @@
+<script lang="ts">
+  import {
+    api,
+    errorMessage,
+    type Account,
+    type AccountKind,
+    type ImportPreview,
+    type ImportRecord,
+    type ProposedValuation,
+  } from "./api";
+  import { KIND_LABELS, date, money, parseEuros, signedMoney } from "./format";
+
+  let { accounts, onChanged }: { accounts: Account[]; onChanged: () => void } = $props();
+
+  const NEW = -1;
+  const kinds = (Object.keys(KIND_LABELS) as AccountKind[]).filter((k) => k !== "immobilier");
+  const targets = $derived(accounts.filter((a) => !a.archived && a.kind !== "immobilier"));
+
+  let file = $state<{ name: string; bytes: number[] } | null>(null);
+  let preview = $state<ImportPreview | null>(null);
+  let rows = $state<ProposedValuation[]>([]);
+  let accountId = $state<number>(NEW);
+  let newName = $state("");
+  let newInstitution = $state("");
+  let newKind = $state<AccountKind>("compte_courant");
+  let closingDate = $state("");
+  let closingValue = $state("");
+  let showClosing = $state(false);
+  let showOps = $state(false);
+  let acceptErrors = $state(false);
+  let busy = $state(false);
+  let error = $state("");
+  let done = $state("");
+  let dragging = $state(false);
+  let history = $state<ImportRecord[]>([]);
+  let confirmUndo = $state<number | null>(null);
+
+  async function loadHistory() {
+    history = await api.listImports();
+  }
+  loadHistory();
+
+  async function pick(f: File | undefined) {
+    if (!f) return;
+    error = "";
+    done = "";
+    const buf = new Uint8Array(await f.arrayBuffer());
+    file = { name: f.name, bytes: Array.from(buf) };
+    closingDate = "";
+    closingValue = "";
+    showClosing = false;
+    await analyse(null);
+  }
+
+  /** Lit le fichier côté Rust et construit l'aperçu. Rien n'est enregistré. */
+  async function analyse(forAccount: number | null) {
+    if (!file) return;
+    busy = true;
+    error = "";
+    try {
+      const cents = closingValue.trim() ? parseEuros(closingValue) : null;
+      if (closingValue.trim() && cents === null) throw "Solde de fin invalide.";
+      const p = await api.importPreview(
+        file.name,
+        file.bytes,
+        forAccount === NEW ? null : forAccount,
+        cents !== null && closingDate ? closingDate : null,
+        cents !== null && closingDate ? cents : null,
+      );
+      preview = p;
+      rows = p.analysis.valuations.map((v) => ({ ...v }));
+      acceptErrors = false;
+      if (forAccount === null) {
+        accountId = p.account_id ?? NEW;
+        newName = p.institution ? `${p.institution}` : file.name.replace(/\.[^.]+$/, "");
+        newInstitution = p.institution ?? "";
+        const f = p.format.toLowerCase();
+        newKind = f.includes("pdf") && p.institution === "Yomoni" ? "assurance_vie" : "compte_courant";
+      }
+      if (p.analysis.needs_closing_balance) {
+        showClosing = true;
+        if (!closingDate && p.analysis.period) closingDate = p.analysis.period[1];
+      }
+    } catch (e) {
+      preview = null;
+      error = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function changeAccount() {
+    analyse(accountId);
+  }
+
+  function reset() {
+    file = null;
+    preview = null;
+    rows = [];
+    error = "";
+  }
+
+  const hasErrors = $derived(preview?.analysis.checks.some((c) => c.level === "error") ?? false);
+  const selected = $derived(rows.filter((r) => r.selected));
+  const hasInvested = $derived(rows.some((r) => r.invested_cents !== null));
+  const newOps = $derived(preview?.analysis.operations.filter((o) => !o.duplicate) ?? []);
+  const canSave = $derived(
+    !!preview &&
+      !busy &&
+      (selected.length > 0 || newOps.length > 0) &&
+      (!hasErrors || acceptErrors) &&
+      (accountId !== NEW || newName.trim().length > 0),
+  );
+
+  async function save() {
+    if (!preview || !file) return;
+    busy = true;
+    error = "";
+    try {
+      const r = await api.importCommit({
+        file_name: preview.file_name,
+        file_hash: preview.file_hash,
+        format: preview.format,
+        account_hint: preview.account_hint,
+        account_id: accountId === NEW ? null : accountId,
+        new_account: accountId === NEW ? { name: newName.trim(), institution: newInstitution.trim(), kind: newKind } : null,
+        operations: newOps.map((o) => ({ date: o.date, label: o.label, amount_cents: o.amount_cents })),
+        valuations: selected.map((v) => ({ date: v.date, value_cents: v.value_cents, invested_cents: v.invested_cents })),
+      });
+      const name = accountId === NEW ? newName.trim() : targets.find((a) => a.id === accountId)?.name;
+      done = `Import enregistré dans « ${name} » : ${r.operations_added} opération(s) et ${r.valuations_written} valeur(s).`;
+      reset();
+      await loadHistory();
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function undo(id: number) {
+    try {
+      await api.undoImport(id);
+      confirmUndo = null;
+      await loadHistory();
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  const ICON = { ok: "✓", info: "i", warning: "!", error: "✕" } as const;
+  const SOURCE = (s: string) =>
+    s === "manual" ? "saisie" : s === "import" ? "import" : s === "estimation" || s === "achat" ? "estimation" : "synchro";
+</script>
+
+{#if done}<p class="done">✓ {done}</p>{/if}
+{#if error}<p class="error">{error}</p>{/if}
+
+{#if !preview}
+  <section class="card">
+    <label
+      class="drop"
+      class:dragging
+      ondragover={(e) => {
+        e.preventDefault();
+        dragging = true;
+      }}
+      ondragleave={() => (dragging = false)}
+      ondrop={(e) => {
+        e.preventDefault();
+        dragging = false;
+        pick(e.dataTransfer?.files[0]);
+      }}
+    >
+      <input type="file" accept=".csv,.ofx,.qfx,.pdf,.txt,.tsv" onchange={(e) => pick((e.target as HTMLInputElement).files?.[0])} />
+      <span class="big">{busy ? "Lecture…" : "Dépose un relevé ici, ou clique pour le choisir"}</span>
+      <span class="muted">CSV, OFX ou PDF. Rien n'est enregistré avant ta validation.</span>
+    </label>
+    <div class="howto">
+      <div>
+        <h3>BoursoBank</h3>
+        <p class="muted">Compte → Mouvements → choisis la période → <b>Exporter</b> en CSV ou OFX. L'OFX est le plus fiable : il contient le solde exact en fin de période.</p>
+      </div>
+      <div>
+        <h3>La Banque Postale</h3>
+        <p class="muted">Mes comptes → Télécharger les opérations, au format CSV ou OFX. Les relevés PDF mensuels marchent aussi (soldes seulement).</p>
+      </div>
+      <div>
+        <h3>Yomoni</h3>
+        <p class="muted">Documents → relevés de situation en PDF : la valeur du contrat et le total versé sont repérés et te sont montrés avant import.</p>
+      </div>
+    </div>
+  </section>
+
+  {#if history.length}
+    <section class="card">
+      <h2>Imports précédents</h2>
+      <table>
+        <thead><tr><th>Fichier</th><th>Compte</th><th>Période</th><th class="num">Opérations</th><th class="num">Valeurs</th><th>Importé</th><th></th></tr></thead>
+        <tbody>
+          {#each history as h (h.id)}
+            <tr>
+              <td class="file-name" title={h.file_name}>{h.file_name}<span class="muted small"> · {h.format}</span></td>
+              <td>{h.account_name}</td>
+              <td>{h.period_start ? `${date(h.period_start)} → ${date(h.period_end!)}` : "—"}</td>
+              <td class="num">{h.operations}</td>
+              <td class="num">{h.valuations}</td>
+              <td>{date(h.imported_at.slice(0, 10))}</td>
+              <td class="num">
+                {#if confirmUndo === h.id}
+                  <button class="btn danger small-btn" onclick={() => undo(h.id)}>Confirmer</button>
+                  <button class="btn ghost small-btn" onclick={() => (confirmUndo = null)}>Non</button>
+                {:else}
+                  <button class="btn ghost small-btn" title="Retire les opérations et les valeurs ajoutées par cet import" onclick={() => (confirmUndo = h.id)}>Annuler l'import</button>
+                {/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </section>
+  {/if}
+{:else}
+  {@const a = preview.analysis}
+  <section class="card head">
+    <div>
+      <h2>{preview.file_name}</h2>
+      <p class="muted">
+        {preview.format}{preview.institution ? ` · ${preview.institution}` : ""}{preview.account_hint ? ` · compte ${preview.account_hint}` : ""}
+        {#if a.period} · du {date(a.period[0])} au {date(a.period[1])}{/if}
+      </p>
+    </div>
+    <div class="target">
+      <label class="field">
+        <span>Compte à alimenter {preview.suggested ? "(reconnu automatiquement)" : ""}</span>
+        <select class="input" bind:value={accountId} onchange={changeAccount} disabled={busy}>
+          {#each targets as t (t.id)}<option value={t.id}>{t.name}{t.institution ? ` · ${t.institution}` : ""}</option>{/each}
+          <option value={NEW}>+ Nouveau compte…</option>
+        </select>
+      </label>
+      {#if accountId === NEW}
+        <div class="new-account">
+          <label class="field"><span>Nom</span><input class="input" bind:value={newName} /></label>
+          <label class="field"><span>Établissement</span><input class="input" bind:value={newInstitution} /></label>
+          <label class="field">
+            <span>Type</span>
+            <select class="input" bind:value={newKind}>{#each kinds as k}<option value={k}>{KIND_LABELS[k]}</option>{/each}</select>
+          </label>
+        </div>
+      {/if}
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Contrôles</h2>
+    <ul class="checks">
+      {#each a.checks as c}
+        <li class={c.level}><span class="icon">{ICON[c.level]}</span><div><b>{c.title}</b><p>{c.detail}</p></div></li>
+      {:else}
+        <li class="ok"><span class="icon">✓</span><div><b>Rien à signaler</b></div></li>
+      {/each}
+    </ul>
+    {#if showClosing || a.operations.length > 0}
+      {#if !showClosing}
+        <button class="linklike" onclick={() => (showClosing = true)}>Corriger le solde de fin de période</button>
+      {:else}
+        <form
+          class="closing"
+          onsubmit={(e) => {
+            e.preventDefault();
+            analyse(accountId);
+          }}
+        >
+          <label class="field"><span>Solde au</span><input class="input" type="date" bind:value={closingDate} required /></label>
+          <label class="field"><span>Montant (€)</span><input class="input" bind:value={closingValue} placeholder="1 234,56" required /></label>
+          <button class="btn" disabled={busy}>Recalculer</button>
+        </form>
+      {/if}
+    {/if}
+  </section>
+
+  <section class="card">
+    <div class="section-head">
+      <h2>Valeurs à enregistrer</h2>
+      <span class="muted">{selected.length} cochée(s) sur {rows.length}</span>
+    </div>
+    {#if rows.length === 0}
+      <p class="muted">Aucune valeur proposée.</p>
+    {:else}
+      <table>
+        <thead><tr><th></th><th>Date</th><th class="num">Valeur</th>{#if hasInvested}<th class="num">Versé</th>{/if}<th>Origine</th><th>Déjà dans Thunes</th></tr></thead>
+        <tbody>
+          {#each rows as r, i (r.date + "-" + i)}
+            {@const diff = r.existing ? r.value_cents - r.existing.value_cents : 0}
+            <tr class:off={!r.selected}>
+              <td><input type="checkbox" bind:checked={r.selected} /></td>
+              <td>{date(r.date)}</td>
+              <td class="num strong">{money(r.value_cents)}</td>
+              {#if hasInvested}<td class="num">{r.invested_cents !== null ? money(r.invested_cents) : ""}</td>{/if}
+              <td>
+                <span class="tag" class:calc={r.origin === "calculé"} title={r.evidence ?? "Reconstitué à partir des opérations"}>{r.origin}</span>
+                {#if r.evidence}<span class="evidence" title={r.evidence}>« {r.evidence} »</span>{/if}
+              </td>
+              <td>
+                {#if r.existing}
+                  {money(r.existing.value_cents)} <span class="muted small">({SOURCE(r.existing.source)})</span>
+                  {#if diff !== 0}<span class="diff">écart {signedMoney(diff)}</span>{:else}<span class="same">identique</span>{/if}
+                {:else}<span class="muted">—</span>{/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
+  </section>
+
+  {#if a.operations.length}
+    <section class="card">
+      <div class="section-head">
+        <h2>Opérations</h2>
+        <span class="muted">{a.new_operations} nouvelle(s){a.duplicate_operations ? `, ${a.duplicate_operations} déjà présente(s)` : ""}</span>
+        <button class="linklike" onclick={() => (showOps = !showOps)}>{showOps ? "Masquer" : "Afficher"}</button>
+      </div>
+      {#if showOps}
+        <table>
+          <tbody>
+            {#each a.operations.slice(0, 300) as o}
+              <tr class:off={o.duplicate}>
+                <td>{date(o.date)}</td>
+                <td class="label">{o.label}{#if o.duplicate}<span class="muted small"> · doublon, ignorée</span>{/if}</td>
+                <td class="num" class:pos={o.amount_cents > 0}>{money(o.amount_cents)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if a.operations.length > 300}<p class="muted small">… et {a.operations.length - 300} autres.</p>{/if}
+      {/if}
+    </section>
+  {/if}
+
+  <footer class="card actions">
+    {#if hasErrors}
+      <label class="accept"><input type="checkbox" bind:checked={acceptErrors} /> J'ai vu les incohérences signalées, enregistrer quand même</label>
+    {/if}
+    <div class="spacer"></div>
+    <button class="btn ghost" onclick={reset}>Abandonner</button>
+    <button class="btn primary" disabled={!canSave} onclick={save}>
+      Enregistrer {newOps.length} opération(s) et {selected.length} valeur(s)
+    </button>
+  </footer>
+{/if}
+
+<style>
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  h2 { font-size: 16px; }
+  h3 { font-size: 14px; margin-bottom: 4px; }
+  .muted { color: var(--text-secondary); }
+  .small { font-size: 12px; }
+  p { margin: 0; line-height: 1.5; }
+  .done { color: var(--good); margin: 0; }
+  .error { color: var(--bad); margin: 0; }
+  .drop {
+    position: relative;
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 40px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: border-color 120ms, background 120ms;
+  }
+  .drop:hover, .drop.dragging { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .big { font-size: 16px; font-weight: 550; }
+  .howto { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 8px; }
+  .head { flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 24px; }
+  .target { display: flex; flex-direction: column; gap: 10px; min-width: 320px; }
+  .new-account { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .checks li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+  .checks li p { color: var(--text-secondary); margin-top: 2px; }
+  .icon { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; flex-shrink: 0; color: #fff; }
+  .ok .icon { background: var(--good); }
+  .info .icon { background: var(--text-muted); }
+  .warning .icon { background: var(--series-4); }
+  .error .icon { background: var(--bad); }
+  .checks li.error { border-left: 3px solid var(--bad); }
+  .closing { display: flex; gap: 8px; align-items: flex-end; }
+  .closing .field { width: 180px; }
+  .section-head { display: flex; align-items: baseline; gap: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .strong { font-weight: 600; }
+  .pos { color: var(--good); }
+  tr.off td { opacity: 0.5; }
+  .label { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+  .tag.calc { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  .evidence { display: inline-block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--text-muted); font-size: 12px; margin-left: 6px; }
+  .diff { margin-left: 6px; color: var(--series-4); font-weight: 550; }
+  .same { margin-left: 6px; color: var(--good); font-size: 12px; }
+  .linklike { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; align-self: flex-start; }
+  .actions { flex-direction: row; align-items: center; gap: 8px; position: sticky; bottom: 12px; box-shadow: var(--shadow); }
+  .accept { display: flex; gap: 8px; align-items: center; color: var(--bad); }
+  .spacer { flex: 1; }
+  .small-btn { padding: 4px 10px; font-size: 12px; }
+</style>

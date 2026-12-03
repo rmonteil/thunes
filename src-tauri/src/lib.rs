@@ -1,5 +1,6 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
+mod import;
 mod sync;
 
 use std::path::PathBuf;
@@ -265,6 +266,11 @@ pub fn run() {
             market_imports,
             market_communes,
             import_market_prices,
+            import::import_preview,
+            import::import_commit,
+            import::list_imports,
+            import::undo_import,
+            import::list_operations,
             sync::list_links,
             sync::delete_link,
             sync::add_coinbase,
