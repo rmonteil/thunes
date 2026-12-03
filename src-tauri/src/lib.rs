@@ -1,5 +1,7 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
+mod sync;
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -11,13 +13,13 @@ use thunes_core::model::{Account, Cents, NewAccount, Valuation};
 use thunes_core::vault::VaultPaths;
 use thunes_core::{Error, Result, Store};
 
-struct AppState {
+pub(crate) struct AppState {
     paths: VaultPaths,
     store: Mutex<Option<Store>>,
 }
 
 impl AppState {
-    fn with_store<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
+    pub(crate) fn with_store<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
         let guard = self.store.lock().expect("verrou empoisonné");
         let store = guard.as_ref().ok_or_else(|| Error::Invalid("coffre verrouillé".into()))?;
         f(store)
@@ -96,8 +98,11 @@ fn set_valuation(
     account_id: i64,
     date: NaiveDate,
     value_cents: Cents,
+    invested_cents: Option<Cents>,
 ) -> Result<Valuation> {
-    state.with_store(|s| s.set_valuation(account_id, date, value_cents, "manual"))
+    state.with_store(|s| {
+        s.set_valuation_with_invested(account_id, date, value_cents, invested_cents, "manual")
+    })
 }
 
 #[tauri::command]
@@ -117,6 +122,7 @@ fn get_dashboard(state: State<'_, AppState>) -> Result<Dashboard> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // ~/.local/share/fr.thunes.app sous Ubuntu
             let dir = app.path().app_data_dir()?;
@@ -135,6 +141,14 @@ pub fn run() {
             set_valuation,
             delete_valuation,
             get_dashboard,
+            sync::list_links,
+            sync::delete_link,
+            sync::add_coinbase,
+            sync::bank_setup,
+            sync::bank_authorize,
+            sync::bank_complete,
+            sync::sync_link,
+            sync::sync_all,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");

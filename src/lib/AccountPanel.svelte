@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, errorMessage, type Account, type Valuation } from "./api";
-  import { KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, money, parseEuros, today } from "./format";
+  import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, money, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme";
 
@@ -14,12 +14,27 @@
   let valuations = $state<Valuation[]>([]);
   let newDate = $state(today());
   let newValue = $state("");
+  let newInvested = $state("");
   let error = $state("");
   let confirmDelete = $state(false);
 
   async function load() {
     valuations = await api.listValuations(account.id);
+    newInvested = lastInvested() !== null ? (lastInvested()! / 100).toFixed(2).replace(".", ",") : "";
   }
+
+  /** Dernier cumul de versements connu (les valorisations sont triées de la plus récente à la plus ancienne). */
+  function lastInvested(): number | null {
+    return valuations.find((v) => v.invested_cents !== null)?.invested_cents ?? null;
+  }
+
+  const showInvested = $derived(INVESTMENT_KINDS.includes(account.kind));
+  const gain = $derived.by(() => {
+    const inv = lastInvested();
+    const cur = valuations[0]?.value_cents;
+    if (inv === null || cur === undefined) return null;
+    return { delta: cur - inv, pct: inv > 0 ? (cur - inv) / inv : null, inv };
+  });
 
   $effect(() => {
     void account.id;
@@ -35,8 +50,16 @@
       error = "Montant invalide.";
       return;
     }
+    let invested: number | null = null;
+    if (showInvested && newInvested.trim()) {
+      invested = parseEuros(newInvested);
+      if (invested === null) {
+        error = "Montant versé invalide.";
+        return;
+      }
+    }
     try {
-      await api.setValuation(account.id, newDate, cents);
+      await api.setValuation(account.id, newDate, cents, invested);
       newValue = "";
       await load();
       onChanged();
@@ -98,6 +121,15 @@
       </div>
       <h2>{account.name}</h2>
       <div class="value num">{valuations[0] ? money(valuations[0].value_cents) : "—"}</div>
+      {#if gain}
+        <div class="gain num" class:up={gain.delta > 0} class:down={gain.delta < 0}>
+          {signedMoney(gain.delta)}{gain.pct !== null ? ` (${percent(gain.pct)})` : ""}
+          <span class="muted">de plus-value latente sur {money(gain.inv)} versés</span>
+        </div>
+      {/if}
+      {#if account.link_id}
+        <div class="muted small-note">⟳ Mis à jour automatiquement</div>
+      {/if}
     </div>
     <button class="btn ghost" onclick={onClose} aria-label="Fermer">✕</button>
   </header>
@@ -106,9 +138,12 @@
     <Chart {option} height="140px" />
   {/if}
 
-  <form class="add" onsubmit={add}>
-    <input class="input" type="date" bind:value={newDate} max={today()} />
-    <input class="input num" bind:value={newValue} placeholder="Valeur €" inputmode="decimal" />
+  <form class="add" class:with-invested={showInvested} onsubmit={add}>
+    <input class="input" type="date" bind:value={newDate} max={today()} title="Date" />
+    <input class="input num" bind:value={newValue} placeholder="Valeur €" inputmode="decimal" title="Valeur à cette date (encours)" />
+    {#if showInvested}
+      <input class="input num" bind:value={newInvested} placeholder="Versé €" inputmode="decimal" title="Total versé à cette date" />
+    {/if}
     <button class="btn primary" disabled={!newValue.trim()}>Ajouter</button>
   </form>
   {#if error}<p class="error">{error}</p>{/if}
@@ -118,7 +153,10 @@
     {#each valuations as v (v.id)}
       <div class="item">
         <span class="muted">{date(v.date)}</span>
-        <span class="num">{money(v.value_cents)}</span>
+        <span class="num">
+          {money(v.value_cents)}
+          {#if v.invested_cents !== null}<span class="muted small-note"> · versé {money(v.invested_cents)}</span>{/if}
+        </span>
         <button class="btn ghost small" onclick={() => remove(v.id)} aria-label="Supprimer">✕</button>
       </div>
     {:else}
@@ -142,7 +180,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    width: 420px;
+    width: 440px;
     background: var(--surface-1);
     border-left: 1px solid var(--border);
     box-shadow: var(--shadow);
@@ -158,6 +196,9 @@
   .kind { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; }
   .value { font-size: 26px; font-weight: 600; margin-top: 6px; }
   .add { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
+  .add.with-invested input[type="date"] { grid-column: 1 / -1; }
+  .gain { font-size: 13px; margin-top: 4px; }
+  .small-note { font-size: 12px; margin-top: 4px; }
   .list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
   .list h3 { font-size: 12px; font-weight: 500; margin-bottom: 8px; }
   .item {

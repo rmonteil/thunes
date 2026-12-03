@@ -75,3 +75,17 @@ export const CATEGORY_LABELS: Record<Category, string> = {
 
 /** Index de la variable CSS --series-N associée à chaque catégorie. */
 export const categoryColorVar = (c: Category) => `var(--series-${CATEGORIES.indexOf(c) + 1})`;
+
+const rtf = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
+/** « il y a 3 heures », à partir d'un horodatage ISO. */
+export function ago(iso: string): string {
+  const secs = (Date.parse(iso) - Date.now()) / 1000;
+  const abs = Math.abs(secs);
+  if (abs < 60) return "à l'instant";
+  if (abs < 3600) return rtf.format(Math.round(secs / 60), "minute");
+  if (abs < 86400) return rtf.format(Math.round(secs / 3600), "hour");
+  return rtf.format(Math.round(secs / 86400), "day");
+}
+
+/** Types d'enveloppes où la notion de « montant versé » a du sens. */
+export const INVESTMENT_KINDS: AccountKind[] = ["pea", "cto", "assurance_vie", "per", "crypto", "immobilier", "autre"];

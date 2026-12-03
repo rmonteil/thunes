@@ -4,6 +4,9 @@
 //! (SQLCipher + clé dérivée par Argon2id), le modèle de données et les
 //! calculs patrimoniaux. Il est testable avec un simple `cargo test`.
 
+// Les montants en centimes s'écrivent 1_234_56 (euros_centimes).
+#![allow(clippy::inconsistent_digit_grouping)]
+
 pub mod analytics;
 pub mod error;
 pub mod model;

@@ -12,11 +12,39 @@ Aucun serveur, aucun compte en ligne.
 Récupère le paquet `.deb` produit par le build, puis :
 
 ```bash
-sudo apt install ./Thunes_0.1.0_amd64.deb
+sudo apt install ./Thunes_0.2.0_amd64.deb
 ```
 
 Les données sont dans `~/.local/share/fr.thunes.app/` (`thunes.db` + `thunes.salt`).
 Pour une sauvegarde, copie ces deux fichiers. **Le mot de passe ne peut pas être récupéré.**
+
+## Synchronisation automatique
+
+Menu **Connexions**. Les clés d'API sont stockées dans le coffre chiffré, jamais ailleurs.
+Au déverrouillage, Thunes synchronise tout seul si la dernière synchro date de plus de 6 h ;
+le bouton **Synchroniser** force une synchro.
+
+- **Coinbase** : crée une clé « Secret API Key » sur le
+  [portail développeur](https://portal.cdp.coinbase.com/projects/api-keys) avec **uniquement
+  la permission View**, puis importe son fichier JSON. Thunes additionne tes soldes et les
+  valorise en euros avec les taux publics de Coinbase (un seul compte « Coinbase »).
+- **Banques** (BoursoBank, La Banque Postale…) via [Enable Banking](https://enablebanking.com),
+  agrégateur agréé DSP2, gratuit pour ses propres comptes (« restricted production ») :
+  1. crée une application *Production* (clé générée dans le navigateur → fichier `.pem`) avec une
+     URL de retour https, par exemple `https://localhost/thunes` ;
+  2. active-la en liant tes propres comptes ;
+  3. dans Thunes : identifiant + `.pem`, choix de la banque, connexion sur le site de la banque,
+     puis colle l'adresse de la page de retour (elle contient le code d'autorisation).
+
+  L'autorisation bancaire dure jusqu'à 180 jours (selon la banque) ; Thunes indique quand il faut
+  reconnecter. Yomoni n'a pas d'accès DSP2 pour l'assurance vie : elle reste en saisie manuelle.
+
+## Valeur et montant versé
+
+Pour chaque compte, la **valeur** est l'encours du jour (plus-values comprises). Pour les
+placements (PEA, CTO, assurance vie, PER, crypto…), tu peux aussi saisir le **total versé** :
+Thunes affiche alors la plus-value latente (valeur − versé) et la performance, par compte et au
+total. Le dernier versé connu est reporté sur les valeurs suivantes, y compris celles des synchros.
 
 ## Développer
 
@@ -36,6 +64,8 @@ pnpm tauri build      # produit .deb et .AppImage dans target/release/bundle/
 ```
 crates/thunes-core/   Cœur métier en Rust pur, sans Tauri : coffre chiffré, modèle,
                       migrations, calculs du tableau de bord. Testé avec `cargo test`.
+crates/thunes-sync/   Clients Coinbase et Enable Banking (JWT signés localement),
+                      testés contre un faux serveur HTTP.
 src-tauri/            Couche Tauri 2 : expose le cœur à l'interface via des commandes.
 src/                  Interface SvelteKit (Svelte 5) + ECharts.
 ```
@@ -49,4 +79,4 @@ src/                  Interface SvelteKit (Svelte 5) + ECharts.
 1. ✅ Socle et vue patrimoine : coffre chiffré, comptes, saisie des valeurs, tableau de bord.
 2. Import vérifié : CSV/PDF BoursoBank, Banque Postale, Yomoni, avec écran de contrôle.
 3. Projections : versements, rendements, inflation, fiscalité, scénarios et Monte-Carlo.
-4. Synchro automatique : API Coinbase et agrégateur bancaire.
+4. ✅ Synchro automatique : API Coinbase et banques via Enable Banking.
