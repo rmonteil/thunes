@@ -145,9 +145,25 @@ const MIGRATIONS: &[&str] = &[r#"
         account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
         person_id  INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
         share_bp   INTEGER NOT NULL CHECK (share_bp > 0 AND share_bp <= 10000),
-        PRIMARY KEY (account_id, person_id)
+        -- pleine_propriete | usufruit | nue_propriete
+        right      TEXT    NOT NULL DEFAULT 'pleine_propriete',
+        PRIMARY KEY (account_id, person_id, right)
     );
     CREATE INDEX account_owners_by_person ON account_owners(person_id);
+    -- donations (donation-partage, dons manuels…) pour suivre les abattements
+    CREATE TABLE donations (
+        id                INTEGER PRIMARY KEY,
+        date              TEXT    NOT NULL,
+        donor_id          INTEGER NOT NULL REFERENCES persons(id),
+        donee_id          INTEGER NOT NULL REFERENCES persons(id),
+        kind              TEXT    NOT NULL,
+        kinship           TEXT    NOT NULL,
+        value_cents       INTEGER NOT NULL,
+        right             TEXT    NOT NULL DEFAULT 'pleine_propriete',
+        account_id        INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+        duties_paid_cents INTEGER,
+        note              TEXT    NOT NULL DEFAULT ''
+    );
     -- tout l'existant revient à « Moi » ; un bien garde sa quote-part
     INSERT INTO account_owners (account_id, person_id, share_bp)
         SELECT a.id, 1, COALESCE(MAX(1, MIN(10000, CAST(ROUND(p.share_pct * 100) AS INTEGER))), 10000)

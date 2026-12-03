@@ -16,6 +16,7 @@ pub mod people;
 pub mod projection;
 pub mod realestate;
 pub mod store;
+pub mod transmission;
 pub mod vault;
 
 pub use error::{Error, Result};

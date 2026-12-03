@@ -6,7 +6,8 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use super::{Store, parse_date};
 use crate::error::{Error, Result};
-use crate::people::{FULL_SHARE, NewPerson, Owner, Ownership, Person, Relation, Scope, validate_owners};
+use crate::transmission::{Donation, DonationKind, Kinship};
+use crate::people::{FULL_SHARE, NewPerson, Owner, Ownership, Person, Relation, Right, Scope, validate_owners};
 
 const PERSON_SELECT: &str = "SELECT id, name, relation, birth_date, color, in_household, archived FROM persons";
 
@@ -21,6 +22,29 @@ fn person_from_row(r: &Row<'_>) -> rusqlite::Result<Person> {
         color: r.get(4)?,
         in_household: r.get(5)?,
         archived: r.get(6)?,
+    })
+}
+
+const DONATION_SELECT: &str = "SELECT id, date, donor_id, donee_id, kind, kinship, value_cents, right, account_id,
+    duties_paid_cents, note FROM donations";
+
+fn donation_from_row(r: &Row<'_>) -> rusqlite::Result<Donation> {
+    let date: String = r.get(1)?;
+    let kind: String = r.get(4)?;
+    let kinship: String = r.get(5)?;
+    let right: String = r.get(7)?;
+    Ok(Donation {
+        id: r.get(0)?,
+        date: parse_date(1, &date)?,
+        donor_id: r.get(2)?,
+        donee_id: r.get(3)?,
+        kind: DonationKind::parse(&kind),
+        kinship: Kinship::parse(&kinship),
+        value_cents: r.get(6)?,
+        right: Right::parse(&right),
+        account_id: r.get(8)?,
+        duties_paid_cents: r.get(9)?,
+        note: r.get(10)?,
     })
 }
 
@@ -108,6 +132,17 @@ impl Store {
         }
         let owned: i64 =
             self.conn.query_row("SELECT COUNT(*) FROM account_owners WHERE person_id = ?1", [id], |r| r.get(0))?;
+        let gifts: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM donations WHERE donor_id = ?1 OR donee_id = ?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        if gifts > 0 {
+            return Err(Error::Invalid(format!(
+                "{} figure dans {gifts} donation(s) : archive-la plutôt que de la supprimer",
+                p.name
+            )));
+        }
         if owned > 0 {
             return Err(Error::Invalid(format!(
                 "{} est titulaire de {owned} compte(s) : retire-la d'abord des titulaires, ou archive-la",
@@ -132,9 +167,10 @@ impl Store {
         let mut owners: HashMap<i64, Vec<Owner>> = HashMap::new();
         let mut stmt = self
             .conn
-            .prepare("SELECT account_id, person_id, share_bp FROM account_owners ORDER BY account_id, share_bp DESC")?;
+            .prepare("SELECT account_id, person_id, share_bp, right FROM account_owners ORDER BY account_id, share_bp DESC")?;
         let rows = stmt.query_map([], |r| {
-            Ok((r.get::<_, i64>(0)?, Owner { person_id: r.get(1)?, share_bp: r.get(2)? }))
+            let right: String = r.get(3)?;
+            Ok((r.get::<_, i64>(0)?, Owner { person_id: r.get(1)?, share_bp: r.get(2)?, right: Right::parse(&right) }))
         })?;
         for row in rows {
             let (account, owner) = row?;
@@ -159,11 +195,12 @@ impl Store {
         tx.execute("DELETE FROM account_owners WHERE account_id = ?1", [account_id])?;
         for o in owners {
             tx.execute(
-                "INSERT INTO account_owners (account_id, person_id, share_bp) VALUES (?1, ?2, ?3)",
-                params![account_id, o.person_id, o.share_bp],
+                "INSERT INTO account_owners (account_id, person_id, share_bp, right) VALUES (?1, ?2, ?3, ?4)",
+                params![account_id, o.person_id, o.share_bp, o.right.as_str()],
             )?;
         }
-        let total: u32 = owners.iter().map(|o| o.share_bp).sum();
+        // part détenue par les personnes suivies (pleine propriété ou nue-propriété)
+        let total: u32 = owners.iter().filter(|o| o.right != Right::Usufruit).map(|o| o.share_bp).sum();
         tx.execute(
             "UPDATE properties SET share_pct = ?2 WHERE account_id = ?1",
             params![account_id, f64::from(total) * 100.0 / f64::from(FULL_SHARE)],
@@ -172,9 +209,85 @@ impl Store {
         self.account_owners(account_id)
     }
 
+    // ------------------------------------------------------------ donations
+
+    pub fn list_donations(&self) -> Result<Vec<Donation>> {
+        let mut stmt = self.conn.prepare(&format!("{DONATION_SELECT} ORDER BY date DESC, id DESC"))?;
+        let rows = stmt.query_map([], donation_from_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Crée (id = 0) ou met à jour une donation.
+    pub fn save_donation(&self, d: &Donation) -> Result<Donation> {
+        d.validate()?;
+        self.get_person(d.donor_id)?;
+        self.get_person(d.donee_id)?;
+        if let Some(a) = d.account_id {
+            self.get_account(a)?;
+        }
+        let values = params![
+            d.date.to_string(),
+            d.donor_id,
+            d.donee_id,
+            d.kind.as_str(),
+            d.kinship.as_str(),
+            d.value_cents,
+            d.right.as_str(),
+            d.account_id,
+            d.duties_paid_cents,
+            d.note.trim(),
+            d.id
+        ];
+        let id = if d.id == 0 {
+            self.conn.execute(
+                "INSERT INTO donations (date, donor_id, donee_id, kind, kinship, value_cents, right, account_id,
+                    duties_paid_cents, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                &values[..10],
+            )?;
+            self.conn.last_insert_rowid()
+        } else {
+            let n = self.conn.execute(
+                "UPDATE donations SET date = ?1, donor_id = ?2, donee_id = ?3, kind = ?4, kinship = ?5,
+                    value_cents = ?6, right = ?7, account_id = ?8, duties_paid_cents = ?9, note = ?10 WHERE id = ?11",
+                values,
+            )?;
+            if n == 0 {
+                return Err(Error::NotFound);
+            }
+            d.id
+        };
+        self.conn
+            .query_row(&format!("{DONATION_SELECT} WHERE id = ?1"), [id], donation_from_row)
+            .map_err(Into::into)
+    }
+
+    pub fn delete_donation(&self, id: i64) -> Result<()> {
+        if self.conn.execute("DELETE FROM donations WHERE id = ?1", [id])? == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
+    }
+
+    /// Tableau de bord d'un périmètre (personnes, types de patrimoine).
+    pub fn dashboard(&self, scope: &Scope, today: chrono::NaiveDate) -> Result<crate::analytics::Dashboard> {
+        Ok(crate::analytics::dashboard_scoped(
+            &self.list_accounts()?,
+            &self.all_valuations()?,
+            &self.list_properties()?,
+            &self.ownership()?,
+            &self.list_persons()?,
+            scope,
+            today,
+        ))
+    }
+
     /// Quote-part (0..1) de chaque compte dans un périmètre ; 0 = hors périmètre.
     pub fn owner_shares(&self, scope: &Scope) -> Result<HashMap<i64, f64>> {
-        Ok(self.ownership()?.weights(&self.list_accounts()?, &self.list_persons()?, scope))
+        self.owner_shares_at(scope, chrono::Local::now().date_naive())
+    }
+
+    pub fn owner_shares_at(&self, scope: &Scope, date: chrono::NaiveDate) -> Result<HashMap<i64, f64>> {
+        Ok(self.ownership()?.weights_at(&self.list_accounts()?, &self.list_persons()?, scope, date))
     }
 }
 
@@ -205,15 +318,15 @@ mod tests {
             .create_account(&NewAccount { name: "Livret Tom".into(), institution: String::new(), kind: AccountKind::LivretA })
             .unwrap();
         // sans titulaire enregistré : à moi
-        assert_eq!(s.account_owners(joint.id).unwrap(), vec![Owner { person_id: me, share_bp: FULL_SHARE }]);
+        assert_eq!(s.account_owners(joint.id).unwrap(), vec![Owner::full(me, FULL_SHARE)]);
 
         s.set_account_owners(
             joint.id,
-            &[Owner { person_id: me, share_bp: 5_000 }, Owner { person_id: lea.id, share_bp: 5_000 }],
+            &[Owner::full(me, 5_000), Owner::full(lea.id, 5_000)],
         )
         .unwrap();
-        s.set_account_owners(livret.id, &[Owner { person_id: tom.id, share_bp: FULL_SHARE }]).unwrap();
-        assert!(s.set_account_owners(livret.id, &[Owner { person_id: 999, share_bp: 1 }]).is_err());
+        s.set_account_owners(livret.id, &[Owner::full(tom.id, FULL_SHARE)]).unwrap();
+        assert!(s.set_account_owners(livret.id, &[Owner::full(999, 1)]).is_err());
 
         let w = s.owner_shares(&Scope { persons: vec![me], categories: vec![] }).unwrap();
         assert_eq!((w[&joint.id], w[&livret.id]), (0.5, 0.0));
@@ -223,8 +336,32 @@ mod tests {
         // on ne supprime pas une personne qui détient encore un compte
         assert!(s.delete_person(tom.id).is_err());
         assert!(s.delete_person(me).is_err());
-        s.set_account_owners(livret.id, &[Owner { person_id: me, share_bp: FULL_SHARE }]).unwrap();
+        s.set_account_owners(livret.id, &[Owner::full(me, FULL_SHARE)]).unwrap();
         s.delete_person(tom.id).unwrap();
+
+        // donations : enregistrées, et bloquent la suppression
+        let gift = Donation {
+            id: 0,
+            date: chrono::NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
+            donor_id: me,
+            donee_id: lea.id,
+            kind: DonationKind::DonManuel,
+            kinship: Kinship::Epoux,
+            value_cents: 10_000_00,
+            right: Right::PleinePropriete,
+            account_id: Some(joint.id),
+            duties_paid_cents: None,
+            note: " anniversaire ".into(),
+        };
+        let saved = s.save_donation(&gift).unwrap();
+        assert_eq!(saved.note, "anniversaire");
+        let updated = s.save_donation(&Donation { value_cents: 12_000_00, ..saved.clone() }).unwrap();
+        assert_eq!((updated.id, updated.value_cents), (saved.id, 12_000_00));
+        assert_eq!(s.list_donations().unwrap().len(), 1);
+        s.set_account_owners(joint.id, &[Owner::full(me, FULL_SHARE)]).unwrap();
+        assert!(s.delete_person(lea.id).is_err());
+        s.delete_donation(saved.id).unwrap();
+        s.delete_person(lea.id).unwrap();
 
         // « Moi » ne sort jamais du foyer
         let mut upd = np("Robin", Relation::Enfant);
@@ -248,7 +385,7 @@ mod tests {
         .unwrap();
         let s = Store::init(conn).unwrap();
         let o = s.ownership().unwrap();
-        assert_eq!(o.owners[&1], vec![Owner { person_id: 1, share_bp: 10_000 }]);
-        assert_eq!(o.owners[&2], vec![Owner { person_id: 1, share_bp: 5_000 }]);
+        assert_eq!(o.owners[&1], vec![Owner::full(1, 10_000)]);
+        assert_eq!(o.owners[&2], vec![Owner::full(1, 5_000)]);
     }
 }
