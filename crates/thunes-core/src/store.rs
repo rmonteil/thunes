@@ -91,6 +91,8 @@ const MIGRATIONS: &[&str] = &[r#"
         years        TEXT NOT NULL,
         imported_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+"#, r#"
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 "#];
 
 pub struct Store {
@@ -271,6 +273,25 @@ impl Store {
     }
 
     // ---------------------------------------------------------- connexions
+
+    // ------------------------------------------------------------- réglages
+
+    /// Valeur d'un réglage (JSON libre), si présent.
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
 
     pub fn list_links(&self) -> Result<Vec<Link>> {
         let mut stmt = self.conn.prepare(&format!("{LINK_SELECT} ORDER BY id"))?;
@@ -843,6 +864,15 @@ mod tests {
         assert_eq!((v.value_cents, v.invested_cents), (100, None));
         assert_eq!(s.list_accounts().unwrap()[0].link_id, None);
         assert!(s.list_links().unwrap().is_empty());
+    }
+
+    #[test]
+    fn settings_roundtrip() {
+        let s = Store::in_memory().unwrap();
+        assert_eq!(s.get_setting("k").unwrap(), None);
+        s.set_setting("k", "1").unwrap();
+        s.set_setting("k", "2").unwrap();
+        assert_eq!(s.get_setting("k").unwrap().as_deref(), Some("2"));
     }
 
     #[test]

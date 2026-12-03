@@ -11,6 +11,7 @@ pub mod analytics;
 pub mod dvf;
 pub mod error;
 pub mod model;
+pub mod projection;
 pub mod realestate;
 pub mod store;
 pub mod vault;

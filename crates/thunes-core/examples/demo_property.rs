@@ -1,6 +1,9 @@
 //! Données de démonstration pour l'écran immobilier (JSON) :
 //! `cargo run --example demo_property`.
 
+// Montants en centimes : 1_234_56.
+#![allow(clippy::inconsistent_digit_grouping)]
+
 use chrono::Local;
 use thunes_core::dvf::{HousingType, Level, PriceStat};
 use thunes_core::model::{AccountKind, NewAccount};

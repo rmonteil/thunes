@@ -8,6 +8,7 @@
   import PropertyForm from "$lib/PropertyForm.svelte";
   import PropertyPanel from "$lib/PropertyPanel.svelte";
   import Links from "$lib/Links.svelte";
+  import Projections from "$lib/Projections.svelte";
   import type { SyncReport } from "$lib/api";
 
   let status = $state<VaultStatus | null>(null);
@@ -18,7 +19,7 @@
   let properties = $state<Property[]>([]);
   const propertyOf = (a: Account | null) => (a ? properties.find((p) => p.account_id === a.id) ?? null : null);
   let error = $state("");
-  let view = $state<"patrimoine" | "connexions">("patrimoine");
+  let view = $state<"patrimoine" | "connexions" | "projections">("patrimoine");
   let syncing = $state(false);
   let syncNote = $state("");
   let linksKey = $state(0);
@@ -98,7 +99,7 @@
       <div class="brand"><span class="logo">€</span> Thunes</div>
       <button class="item" class:active={view === "patrimoine"} onclick={() => (view = "patrimoine")}>Patrimoine</button>
       <button class="item" class:active={view === "connexions"} onclick={() => (view = "connexions")}>Connexions</button>
-      <span class="item soon" title="Bientôt">Projections</span>
+      <button class="item" class:active={view === "projections"} onclick={() => (view = "projections")}>Projections</button>
       <span class="item soon" title="Bientôt">Imports</span>
       <div class="spacer"></div>
       <button class="btn ghost" onclick={lock}>Verrouiller</button>
@@ -106,7 +107,7 @@
 
     <main>
       <header class="top">
-        <h1>{view === "patrimoine" ? "Patrimoine" : "Connexions"}</h1>
+        <h1>{{ patrimoine: "Patrimoine", connexions: "Connexions", projections: "Projections" }[view]}</h1>
         <div class="top-actions">
           {#if syncNote}
             <button class="note" onclick={() => (view = "connexions")}>⚠ {syncNote}</button>
@@ -123,7 +124,9 @@
 
       {#if error}<p class="error">{error}</p>{/if}
 
-      {#if view === "connexions"}
+      {#if view === "projections"}
+        <Projections />
+      {:else if view === "connexions"}
         {#key linksKey}
           <Links onChanged={refresh} />
         {/key}

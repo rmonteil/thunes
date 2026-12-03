@@ -1,5 +1,6 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
+mod projections;
 mod sync;
 
 use std::path::PathBuf;
@@ -273,6 +274,9 @@ pub fn run() {
             sync::bank_complete,
             sync::sync_link,
             sync::sync_all,
+            projections::projection_context,
+            projections::save_scenarios,
+            projections::run_projections,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");
