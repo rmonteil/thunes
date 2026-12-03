@@ -11,6 +11,7 @@ use crate::vault::{self, VaultPaths};
 
 mod imports;
 mod people;
+mod finance;
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
 
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.

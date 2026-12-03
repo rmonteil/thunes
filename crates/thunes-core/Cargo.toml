@@ -14,6 +14,7 @@ zeroize = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
+serde_json = "1"
 csv = "1"
 # Import de relevés : PDF, encodage Windows-1252 des exports bancaires, motifs de texte
 pdf-extract = "0.12"

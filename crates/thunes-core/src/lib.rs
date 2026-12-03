@@ -10,6 +10,7 @@
 pub mod analytics;
 pub mod dvf;
 pub mod error;
+pub mod finance;
 pub mod import;
 pub mod model;
 pub mod people;
