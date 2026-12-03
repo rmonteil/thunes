@@ -3,6 +3,9 @@
 //! Principe : chaque compte a des valorisations ponctuelles. Entre deux
 //! valorisations, on considère que la valeur reste celle du dernier relevé
 //! (report en avant). Un compte archivé ne compte plus après son dernier relevé.
+//!
+//! Biens immobiliers : la valorisation est celle du bien entier ; on compte la
+//! quote-part de l'utilisateur, nette du capital restant dû sur le crédit.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -10,6 +13,7 @@ use chrono::{Days, NaiveDate};
 use serde::Serialize;
 
 use crate::model::{Account, AccountKind, Category, Cents, Valuation};
+use crate::realestate::{self, Property};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct HistoryPoint {
@@ -57,10 +61,20 @@ pub struct Dashboard {
 struct Series<'a> {
     account: &'a Account,
     points: Vec<(NaiveDate, Cents)>,
+    property: Option<&'a Property>,
 }
 
 impl Series<'_> {
     fn value_at(&self, date: NaiveDate) -> Cents {
+        let gross = self.gross_at(date);
+        match self.property {
+            Some(p) if date >= p.purchase_date => p.net_value_cents(gross, date),
+            Some(_) => 0,
+            None => gross,
+        }
+    }
+
+    fn gross_at(&self, date: NaiveDate) -> Cents {
         let idx = self.points.partition_point(|(d, _)| *d <= date);
         if idx == 0 {
             return 0;
@@ -100,7 +114,13 @@ fn slices<K: Ord + Copy>(map: BTreeMap<K, Cents>, total: Cents) -> Vec<Slice<K>>
     v
 }
 
-pub fn dashboard(accounts: &[Account], valuations: &[Valuation], today: NaiveDate) -> Dashboard {
+pub fn dashboard(
+    accounts: &[Account],
+    valuations: &[Valuation],
+    properties: &[Property],
+    today: NaiveDate,
+) -> Dashboard {
+    let props: HashMap<i64, &Property> = properties.iter().map(|p| (p.account_id, p)).collect();
     let mut by_account: HashMap<i64, Vec<(NaiveDate, Cents)>> = HashMap::new();
     for v in valuations.iter().filter(|v| v.date <= today) {
         by_account.entry(v.account_id).or_default().push((v.date, v.value_cents));
@@ -110,7 +130,7 @@ pub fn dashboard(accounts: &[Account], valuations: &[Valuation], today: NaiveDat
         .map(|a| {
             let mut points = by_account.remove(&a.id).unwrap_or_default();
             points.sort_by_key(|p| p.0);
-            Series { account: a, points }
+            Series { account: a, points, property: props.get(&a.id).copied() }
         })
         .collect();
 
@@ -121,6 +141,13 @@ pub fn dashboard(accounts: &[Account], valuations: &[Valuation], today: NaiveDat
         .iter()
         .flat_map(|s| s.points.iter().map(|p| p.0))
         .collect();
+    // Le capital restant dû baisse chaque mois : un point par mois pendant le crédit.
+    for s in &series {
+        if let Some(loan) = s.property.and_then(|p| p.loan.as_ref()) {
+            let end = loan.start_date.checked_add_months(chrono::Months::new(loan.months)).unwrap_or(today);
+            dates.extend(realestate::month_starts(loan.start_date, end.min(today)));
+        }
+    }
     if !dates.is_empty() {
         dates.insert(today);
     }
@@ -210,7 +237,7 @@ mod tests {
 
     #[test]
     fn empty_portfolio() {
-        let db = dashboard(&[], &[], d("2026-12-03"));
+        let db = dashboard(&[], &[], &[], d("2026-12-03"));
         assert_eq!(db.total_cents, 0);
         assert!(db.history.is_empty());
         assert!(db.by_category.is_empty());
@@ -224,7 +251,7 @@ mod tests {
             val(2, "2026-02-01", 5_000_00),
             val(1, "2026-03-01", 12_000_00),
         ];
-        let db = dashboard(&accounts, &vals, d("2026-04-01"));
+        let db = dashboard(&accounts, &vals, &[], d("2026-04-01"));
 
         assert_eq!(db.total_cents, 17_000_00);
         let totals: Vec<_> = db.history.iter().map(|p| (p.date, p.total_cents)).collect();
@@ -249,7 +276,7 @@ mod tests {
             val(2, "2025-01-01", 2_500_00),
             val(2, "2025-12-20", 3_000_00),
         ];
-        let db = dashboard(&accounts, &vals, d("2026-01-01"));
+        let db = dashboard(&accounts, &vals, &[], d("2026-01-01"));
 
         assert_eq!(db.total_cents, 10_500_00);
         assert_eq!(db.by_category[0].key, Category::EpargneReglementee);
@@ -269,7 +296,7 @@ mod tests {
     fn archived_account_drops_after_last_valuation() {
         let accounts = [acc(1, AccountKind::Cto, true), acc(2, AccountKind::Pea, false)];
         let vals = [val(1, "2026-01-01", 1_000_00), val(2, "2026-01-01", 2_000_00)];
-        let db = dashboard(&accounts, &vals, d("2026-06-01"));
+        let db = dashboard(&accounts, &vals, &[], d("2026-06-01"));
         assert_eq!(db.history[0].total_cents, 3_000_00);
         assert_eq!(db.total_cents, 2_000_00);
         // les comptes actifs d'abord
@@ -280,8 +307,41 @@ mod tests {
     fn ignores_future_valuations() {
         let accounts = [acc(1, AccountKind::Pea, false)];
         let vals = [val(1, "2026-01-01", 100), val(1, "2027-01-01", 999)];
-        let db = dashboard(&accounts, &vals, d("2026-06-01"));
+        let db = dashboard(&accounts, &vals, &[], d("2026-06-01"));
         assert_eq!(db.total_cents, 100);
         assert_eq!(db.history.last().unwrap().date, d("2026-06-01"));
+    }
+
+    #[test]
+    fn property_counts_share_net_of_loan() {
+        use crate::realestate::{Loan, PropertyType, Usage};
+        let accounts = [acc(1, AccountKind::Immobilier, false), acc(2, AccountKind::LivretA, false)];
+        let vals = [val(1, "2026-01-01", 300_000_00), val(2, "2025-12-01", 10_000_00)];
+        let prop = Property {
+            account_id: 1,
+            property_type: PropertyType::Appartement,
+            usage: Usage::ResidencePrincipale,
+            address: String::new(),
+            commune_code: String::new(),
+            commune_name: String::new(),
+            surface_m2: None,
+            purchase_date: d("2026-01-01"),
+            purchase_price_cents: 300_000_00,
+            notary_fees_cents: 0,
+            agency_fees_cents: 0,
+            works_cents: 0,
+            share_pct: 50.0,
+            loan: Some(Loan { amount_cents: 100_000_00, rate_pct: 0.0, months: 100, start_date: d("2026-01-01") }),
+        };
+        let db = dashboard(&accounts, &vals, &[prop], d("2026-04-01"));
+        // 3 échéances payées : reste 97 000 € ; (300 000 − 97 000) × 50 % = 101 500 €
+        let immo = db.accounts.iter().find(|a| a.account.id == 1).unwrap();
+        assert_eq!(immo.value_cents, 101_500_00);
+        assert_eq!(db.total_cents, 111_500_00);
+        // un point par mois pendant le crédit
+        let dates: Vec<_> = db.history.iter().map(|p| p.date).collect();
+        assert!(dates.contains(&d("2026-02-01")) && dates.contains(&d("2026-03-01")));
+        assert_eq!(db.history[0].date, d("2025-12-01"));
+        assert_eq!(db.history[0].total_cents, 10_000_00);
     }
 }

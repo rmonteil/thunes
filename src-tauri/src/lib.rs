@@ -3,11 +3,14 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use chrono::{Local, NaiveDate};
+use chrono::{Datelike, Local, NaiveDate};
 use serde::Serialize;
-use tauri::{Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use thunes_core::analytics::{self, Dashboard};
+use thunes_core::dvf;
 use thunes_core::model::{Account, Cents, NewAccount, Valuation};
+use thunes_core::realestate::{Property, PropertyReport};
+use thunes_core::store::{Commune, MarketImport};
 use thunes_core::vault::VaultPaths;
 use thunes_core::{Error, Result, Store};
 
@@ -110,7 +113,114 @@ fn get_dashboard(state: State<'_, AppState>) -> Result<Dashboard> {
     state.with_store(|s| {
         let accounts = s.list_accounts()?;
         let valuations = s.all_valuations()?;
-        Ok(analytics::dashboard(&accounts, &valuations, Local::now().date_naive()))
+        let properties = s.list_properties()?;
+        Ok(analytics::dashboard(&accounts, &valuations, &properties, Local::now().date_naive()))
+    })
+}
+
+// ------------------------------------------------------------------ immobilier
+
+#[tauri::command]
+fn create_property(
+    state: State<'_, AppState>,
+    name: String,
+    institution: String,
+    property: Property,
+) -> Result<Property> {
+    state.with_store(|s| s.create_property(&name, &institution, &property))
+}
+
+#[tauri::command]
+fn update_property(
+    state: State<'_, AppState>,
+    account_id: i64,
+    name: String,
+    institution: String,
+    archived: bool,
+    property: Property,
+) -> Result<Property> {
+    state.with_store(|s| s.update_property(account_id, &name, &institution, archived, &property))
+}
+
+#[tauri::command]
+fn list_properties(state: State<'_, AppState>) -> Result<Vec<Property>> {
+    state.with_store(|s| s.list_properties())
+}
+
+#[tauri::command]
+fn get_property_report(state: State<'_, AppState>, account_id: i64) -> Result<Option<PropertyReport>> {
+    state.with_store(|s| match s.get_property(account_id)? {
+        Some(_) => s.property_report(account_id, Local::now().date_naive()).map(Some),
+        None => Ok(None),
+    })
+}
+
+#[tauri::command]
+fn market_imports(state: State<'_, AppState>) -> Result<Vec<MarketImport>> {
+    state.with_store(|s| s.market_imports())
+}
+
+#[tauri::command]
+fn market_communes(state: State<'_, AppState>, departement: String) -> Result<Vec<Commune>> {
+    let dep = dvf::normalize_departement(&departement)?;
+    state.with_store(|s| s.market_communes(&dep))
+}
+
+#[derive(Clone, Serialize)]
+struct MarketProgress {
+    departement: String,
+    year: i32,
+    step: usize,
+    steps: usize,
+}
+
+/// Télécharge les ventes d'un département (un fichier par année, de l'ordre de
+/// quelques dizaines de Mo), en tire les prix médians au m² et les range dans
+/// le coffre. Seul le code du département est envoyé à data.gouv.fr.
+#[tauri::command]
+async fn import_market_prices(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    departement: String,
+) -> Result<MarketImport> {
+    let dep = dvf::normalize_departement(&departement)?;
+    let this_year = Local::now().year();
+    let years: Vec<i32> = (this_year - 6..=this_year).collect();
+
+    let dep2 = dep.clone();
+    let (stats, found) = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+        let mut agg = dvf::Aggregator::new();
+        let mut found = Vec::new();
+        for (i, year) in years.iter().enumerate() {
+            let _ = app.emit(
+                "market-progress",
+                MarketProgress { departement: dep2.clone(), year: *year, step: i + 1, steps: years.len() },
+            );
+            let url = dvf::department_url(*year, &dep2);
+            let resp = match ureq::get(&url).call() {
+                Ok(r) => r,
+                // année pas (encore ou plus) publiée
+                Err(ureq::Error::StatusCode(404)) => continue,
+                Err(e) => return Err(Error::Invalid(format!("téléchargement impossible ({year}) : {e}"))),
+            };
+            let reader = flate2::read::MultiGzDecoder::new(resp.into_body().into_reader());
+            agg.add_csv(std::io::BufReader::new(reader))?;
+            found.push(*year);
+        }
+        Ok((agg.finish(), found))
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))??;
+
+    if found.is_empty() {
+        return Err(Error::Invalid(format!("aucune donnée DVF disponible pour le département {dep}")));
+    }
+    state.with_store(|s| {
+        s.replace_market_prices(&dep, &found, &stats)?;
+        s.market_imports()?
+            .into_iter()
+            .find(|m| m.departement == dep)
+            .ok_or(Error::NotFound)
     })
 }
 
@@ -135,6 +245,13 @@ pub fn run() {
             set_valuation,
             delete_valuation,
             get_dashboard,
+            create_property,
+            list_properties,
+            update_property,
+            get_property_report,
+            market_imports,
+            market_communes,
+            import_market_prices,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");
