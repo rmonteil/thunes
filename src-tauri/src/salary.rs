@@ -1,0 +1,251 @@
+//! Commandes du suivi du salaire : bulletins de paie, épargne salariale,
+//! analyse année par année et conseils d'épargne.
+
+use chrono::{Local, NaiveDate};
+use serde::Serialize;
+use tauri::State;
+use thunes_core::finance::profile::{IncomeKind, IncomeLine};
+use thunes_core::finance::{Indicators, Source};
+use thunes_core::life_insurance::Union;
+use thunes_core::model::{AccountKind, Cents};
+use thunes_core::people::{Person, Relation, Scope};
+use thunes_core::salary::pdf::{self, PayslipDraft};
+use thunes_core::salary::{self, Advice, AdviceInputs, PayExtra, Payslip, SalaryReport};
+use thunes_core::{Error, Result, Store};
+
+use crate::AppState;
+use crate::finance::indicators_for;
+
+/// Ligne « Salaire » du budget et son lien avec les bulletins.
+#[derive(Serialize)]
+pub struct BudgetLink {
+    pub person_id: i64,
+    /// Ligne du budget qui suit les bulletins, s'il y en a une.
+    pub linked_line: Option<String>,
+    /// Montant saisi à la main dans le budget (lignes Salaire non reliées).
+    pub manual_monthly_cents: Cents,
+}
+
+#[derive(Serialize)]
+pub struct SalaryOverview {
+    pub report: SalaryReport,
+    pub advice: Advice,
+    pub payslips: Vec<Payslip>,
+    pub extras: Vec<PayExtra>,
+    pub employers: Vec<String>,
+    pub links: Vec<BudgetLink>,
+    pub persons: Vec<i64>,
+}
+
+fn source_str(s: Source) -> String {
+    match s {
+        Source::Operations => "operations",
+        Source::Patrimoine => "patrimoine",
+        Source::Budget => "budget",
+        Source::Aucune => "aucune",
+    }
+    .into()
+}
+
+fn alive(p: &Person) -> bool {
+    !p.archived && p.death_date.is_none()
+}
+
+/// Foyer fiscal estimé : le couple marié ou pacsé est imposé ensemble, sinon
+/// chacun seul ; les enfants de moins de 21 ans sont à charge.
+fn tax_household(persons_all: &[Person], scope_persons: &[i64], union: Option<Union>, today: NaiveDate) -> (Vec<i64>, u32) {
+    let me = persons_all.iter().find(|p| p.relation == Relation::Moi && alive(p));
+    let spouse = persons_all.iter().find(|p| p.relation == Relation::Conjoint && alive(p) && p.in_household);
+    let joint = union.is_none_or(|u| u.married() || u == Union::Pacse);
+    let reference = if scope_persons.len() == 1 { scope_persons[0] } else { me.map_or(0, |p| p.id) };
+    let mut adults = vec![reference];
+    if joint
+        && let (Some(m), Some(sp)) = (me, spouse)
+        && (reference == m.id || reference == sp.id) {
+            adults = vec![m.id, sp.id];
+        }
+    let children = persons_all
+        .iter()
+        .filter(|p| p.relation == Relation::Enfant && alive(p) && p.in_household)
+        .filter(|p| p.age_at(today).is_none_or(|a| a < 21))
+        .count() as u32;
+    (adults, children)
+}
+
+fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview> {
+    let people = s.list_persons()?;
+    let persons = scope.resolve_persons(&people);
+    let all_slips = s.list_payslips()?;
+    let all_extras = s.list_pay_extras()?;
+    let profile = s.finance_profile()?;
+    let report = salary::report(&all_slips, &all_extras, &persons, today, profile.inflation);
+    let ind: Indicators = indicators_for(s, scope, today)?;
+
+    // Autres revenus du périmètre : tout sauf les salaires déjà donnés par les bulletins.
+    let with_slips: Vec<i64> = report.persons.iter().map(|p| p.person_id).collect();
+    let all_household = people.iter().filter(|p| p.in_household).all(|p| persons.contains(&p.id));
+    let other: f64 = profile
+        .incomes
+        .iter()
+        .filter(|l| match l.person_id {
+            Some(p) => persons.contains(&p),
+            None => all_household,
+        })
+        .filter(|l| {
+            let salary_kind = matches!(l.kind, IncomeKind::Salaire | IncomeKind::Prime | IncomeKind::TreiziemeMois | IncomeKind::Interessement);
+            !(salary_kind && l.person_id.is_some_and(|p| with_slips.contains(&p)))
+        })
+        .map(|l| l.frequency.monthly(l.amount_cents))
+        .sum();
+
+    let (tax_adults, tax_children) = tax_household(&people, &persons, s.couple_union()?, today);
+    let taxable = salary::taxable_by_person(&all_slips, today);
+    // Adulte sans bulletin : ses revenus d'activité du budget (net versé), remontés au net imposable.
+    let household_taxable: Cents = tax_adults
+        .iter()
+        .map(|p| {
+            taxable.get(p).copied().unwrap_or_else(|| {
+                let annual: f64 = profile
+                    .incomes
+                    .iter()
+                    .filter(|l| l.person_id == Some(*p) && l.kind.is_professional())
+                    .map(|l| l.amount_cents as f64 * l.frequency.per_year() * if l.kind == IncomeKind::Independant { 1.0 } else { 1.10 })
+                    .sum();
+                annual.round() as Cents
+            })
+        })
+        .sum();
+    let accounts = s.list_accounts()?;
+    let weights = s.owner_shares(scope)?;
+    let held = |k: AccountKind| accounts.iter().any(|a| !a.archived && a.kind == k && weights.get(&a.id).copied().unwrap_or(0.0) > 0.0);
+    let inp = AdviceInputs {
+        other_income_monthly_cents: other.round() as Cents,
+        expenses_monthly_cents: ind.expenses.monthly_cents,
+        essential_monthly_cents: ind.expenses.essential_monthly_cents,
+        expenses_source: source_str(ind.expenses.source),
+        actual_monthly_cents: (ind.savings.source != Source::Aucune).then_some(ind.savings.monthly_cents),
+        actual_source: source_str(ind.savings.source),
+        emergency_gap_cents: ind.emergency.gap_cents,
+        emergency_target_cents: ind.emergency.target_cents,
+        tax_adults: tax_adults.len() as u32,
+        tax_children,
+        household_taxable_cents: household_taxable,
+        has_pee: held(AccountKind::EpargneSalariale),
+        has_per: held(AccountKind::Per),
+    };
+    let advice = salary::advice(&report, &inp, &all_extras, &persons, today);
+
+    let mut employers: Vec<String> = all_slips.iter().map(|p| p.employer.clone()).filter(|e| !e.is_empty()).collect();
+    employers.sort();
+    employers.dedup();
+    let links = persons
+        .iter()
+        .map(|pid| {
+            let lines: Vec<&IncomeLine> = profile.incomes.iter().filter(|l| l.person_id == Some(*pid) && l.kind == IncomeKind::Salaire).collect();
+            BudgetLink {
+                person_id: *pid,
+                linked_line: lines.iter().find(|l| l.from_payslips).map(|l| l.id.clone()),
+                manual_monthly_cents: lines.iter().filter(|l| !l.from_payslips).map(|l| l.frequency.monthly(l.amount_cents).round() as Cents).sum(),
+            }
+        })
+        .collect();
+    Ok(SalaryOverview {
+        report,
+        advice,
+        payslips: all_slips.into_iter().filter(|p| persons.contains(&p.person_id)).rev().collect(),
+        extras: all_extras.into_iter().filter(|e| persons.contains(&e.person_id)).rev().collect(),
+        employers,
+        links,
+        persons,
+    })
+}
+
+#[tauri::command]
+pub fn salary_overview(state: State<'_, AppState>, scope: Option<Scope>) -> Result<SalaryOverview> {
+    let today = Local::now().date_naive();
+    state.with_store(|s| overview(s, &scope.unwrap_or_default(), today))
+}
+
+#[tauri::command]
+pub fn save_payslip(state: State<'_, AppState>, payslip: Payslip) -> Result<i64> {
+    state.with_store(|s| s.save_payslip(&payslip, Local::now().date_naive()))
+}
+
+#[tauri::command]
+pub fn delete_payslip(state: State<'_, AppState>, id: i64) -> Result<()> {
+    state.with_store(|s| s.delete_payslip(id, Local::now().date_naive()))
+}
+
+/// Contrôles de cohérence d'un bulletin en cours de saisie (jamais bloquants).
+#[tauri::command]
+pub fn payslip_checks(state: State<'_, AppState>, payslip: Payslip) -> Result<Vec<String>> {
+    let mut out = payslip.checks();
+    if payslip.person_id > 0
+        && let Some(existing) = state.with_store(|s| s.find_payslip(payslip.person_id, &payslip.month, &payslip.employer))?
+        && existing.id != payslip.id {
+            out.insert(0, format!("Un bulletin de ce mois existe déjà ({} net versé) : il sera remplacé.", salary::euros(existing.net_paid_cents)));
+        }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn save_pay_extra(state: State<'_, AppState>, extra: PayExtra) -> Result<i64> {
+    state.with_store(|s| s.save_pay_extra(&extra, Local::now().date_naive()))
+}
+
+#[tauri::command]
+pub fn delete_pay_extra(state: State<'_, AppState>, id: i64) -> Result<()> {
+    state.with_store(|s| s.delete_pay_extra(id))
+}
+
+/// Lit un bulletin PDF, sans rien enregistrer : l'utilisateur vérifie d'abord.
+#[tauri::command]
+pub async fn payslip_read(state: State<'_, AppState>, bytes: Vec<u8>) -> Result<PayslipDraft> {
+    let persons: Vec<(i64, String)> =
+        state.with_store(|s| Ok(s.list_persons()?.into_iter().filter(|p| !p.archived).map(|p| (p.id, p.name)).collect()))?;
+    let mut draft = tauri::async_runtime::spawn_blocking(move || pdf::parse(&bytes, &persons))
+        .await
+        .map_err(|e| Error::Invalid(e.to_string()))??;
+    if draft.payslip.person_id == 0 {
+        draft.payslip.person_id = state.with_store(|s| s.me())?;
+    }
+    Ok(draft)
+}
+
+/// Relie la ligne « Salaire » du budget d'une personne à ses bulletins (la crée
+/// au besoin), ou défait ce lien.
+#[tauri::command]
+pub fn link_salary_budget(state: State<'_, AppState>, person_id: i64, linked: bool) -> Result<()> {
+    state.with_store(|s| s.link_salary_budget(person_id, linked, Local::now().date_naive()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use thunes_core::people::NewPerson;
+
+    #[test]
+    fn foyer_fiscal() {
+        let s = Store::in_memory().unwrap();
+        let me = s.me().unwrap();
+        let lea = s
+            .create_person(&NewPerson { name: "Léa".into(), relation: Relation::Conjoint, birth_date: None, color: None, in_household: true, archived: false, death_date: None })
+            .unwrap();
+        s.create_person(&NewPerson { name: "Emma".into(), relation: Relation::Enfant, birth_date: None, color: None, in_household: true, archived: false, death_date: None })
+            .unwrap();
+        let people = s.list_persons().unwrap();
+        let today = Local::now().date_naive();
+        assert_eq!(tax_household(&people, &[me, lea.id], Some(Union::Pacse), today), (vec![me, lea.id], 1));
+        assert_eq!(tax_household(&people, &[me], Some(Union::Concubin), today), (vec![me], 1));
+        assert_eq!(tax_household(&people, &[lea.id], Some(Union::MarieCommunaute), today).0.len(), 2);
+    }
+
+    #[test]
+    fn apercu_sans_bulletin() {
+        let s = Store::in_memory().unwrap();
+        let o = overview(&s, &Scope::default(), Local::now().date_naive()).unwrap();
+        assert_eq!(o.report.payslips, 0);
+        assert!(o.payslips.is_empty());
+        assert!(o.advice.tax.is_none());
+    }
+}

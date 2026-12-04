@@ -1,0 +1,252 @@
+use super::pdf::{lines_from_text, parse_lines};
+use super::*;
+
+fn d(s: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+}
+
+fn slip(person: i64, month: &str, net_before: Cents, tax: Cents) -> Payslip {
+    Payslip {
+        person_id: person,
+        month: month.into(),
+        employer: "ACME".into(),
+        gross_cents: Some(net_before * 100 / 78),
+        net_before_tax_cents: Some(net_before),
+        net_taxable_cents: Some(net_before + net_before / 30),
+        tax_cents: Some(tax),
+        net_paid_cents: net_before - tax,
+        ..Default::default()
+    }
+}
+
+fn year(person: i64, y: i32, net_before: Cents) -> Vec<Payslip> {
+    (1..=12).map(|m| slip(person, &format!("{y}-{m:02}"), net_before, net_before / 20)).collect()
+}
+
+#[test]
+fn evolution_et_inflation() {
+    let mut slips = year(1, 2022, 2_500_00);
+    slips.extend(year(1, 2023, 2_600_00));
+    slips.extend(year(1, 2024, 2_650_00));
+    let r = report(&slips, &[], &[1], d("2025-06-15"), 0.02);
+    assert_eq!(r.years.len(), 3);
+    let y23 = &r.years[1];
+    assert!(y23.complete);
+    assert_eq!(y23.monthly_net_cents, 2_600_00);
+    assert!((y23.change.unwrap() - 0.04).abs() < 1e-9);
+    // +4 % de salaire, +4,9 % d'inflation : pouvoir d'achat en baisse
+    assert!(y23.real_change.unwrap() < 0.0);
+    let t = r.trend.unwrap();
+    assert_eq!((t.from_year, t.to_year), (2022, 2024));
+    assert!((t.nominal - 0.06).abs() < 1e-9);
+    assert!((t.inflation - (1.049 * 1.02 - 1.0)).abs() < 1e-9);
+    assert!(t.real < 0.0);
+    assert!((y23.tax_rate.unwrap() - 0.05 / (1.0 + 1.0 / 30.0)).abs() < 0.001);
+}
+
+#[test]
+fn moyenne_12_mois_et_plafond_per() {
+    let mut slips = year(1, 2025, 3_000_00);
+    // une personne hors périmètre n'est pas comptée
+    slips.extend(year(2, 2025, 9_000_00));
+    let r = report(&slips, &[], &[1], d("2026-03-10"), 0.02);
+    let p = &r.persons[0];
+    assert_eq!(r.persons.len(), 1);
+    // 12 derniers mois : avril 2025 à mars 2026, 9 bulletins de 2025
+    assert_eq!(p.months_12m, 9);
+    assert_eq!(p.net_paid_monthly_cents, 3_000_00 - 150_00);
+    // Plafond PER 2026 : revenus 2025 complets
+    assert_eq!(p.taxable_year, Some(2025));
+    let taxable = 12 * (3_000_00 + 100_00);
+    assert_eq!(p.net_taxable_annual_cents, taxable);
+    // 10 % de 33 480 € = 3 348 €, sous le plancher de 10 % du PASS
+    assert_eq!(p.per_ceiling_cents, crate::finance::PASS_PREVIOUS_CENTS / 10);
+    assert_eq!(per_ceiling(80_000_00), 7_200_00);
+    assert_eq!(linked_monthly(&slips, 1, d("2026-03-10")), Some(2_850_00));
+    assert_eq!(linked_monthly(&slips, 3, d("2026-03-10")), None);
+    // Plancher : 10 % du PASS
+    assert_eq!(per_ceiling(1_000_00), crate::finance::PASS_PREVIOUS_CENTS / 10);
+}
+
+#[test]
+fn controles_de_coherence() {
+    let mut p = slip(1, "2026-01", 2_500_00, 125_00);
+    p.tax_rate = Some(0.05);
+    p.net_taxable_cents = Some(2_500_00);
+    assert!(p.checks().is_empty(), "{:?}", p.checks());
+    p.net_paid_cents -= 300_00;
+    assert!(p.checks()[0].contains("écart"));
+    p.gross_cents = Some(2_000_00);
+    assert!(p.checks().iter().any(|c| c.contains("dépasse le brut")));
+    assert!(p.validate(d("2026-02-01")).is_ok());
+    assert!(p.validate(d("2025-12-01")).is_err());
+    p.month = "2026-13".into();
+    assert!(p.validate(d("2027-01-01")).is_err());
+}
+
+fn inputs() -> AdviceInputs {
+    AdviceInputs {
+        other_income_monthly_cents: 0,
+        expenses_monthly_cents: 2_000_00,
+        essential_monthly_cents: 1_400_00,
+        expenses_source: "operations".into(),
+        actual_monthly_cents: Some(500_00),
+        actual_source: "operations".into(),
+        emergency_gap_cents: 3_000_00,
+        emergency_target_cents: 12_000_00,
+        tax_adults: 1,
+        tax_children: 0,
+        household_taxable_cents: 0,
+        has_pee: false,
+        has_per: false,
+    }
+}
+
+#[test]
+fn conseils_dans_l_ordre() {
+    let slips = year(1, 2025, 4_500_00);
+    let today = d("2026-02-10");
+    let r = report(&slips, &[], &[1], today, 0.02);
+    let mut inp = inputs();
+    inp.household_taxable_cents = r.persons[0].net_taxable_annual_cents;
+    let extras = vec![PayExtra {
+        id: 0,
+        person_id: 1,
+        date: d("2025-05-02"),
+        kind: ExtraKind::Interessement,
+        amount_cents: 2_000_00,
+        placed: false,
+        label: String::new(),
+    }];
+    let a = advice(&r, &inp, &extras, &[1], today);
+    // Salaire net mensuel 12 mois : 4 275 €, dépenses 2 000 €.
+    assert_eq!(a.salary_monthly_cents, 4_275_00);
+    assert_eq!(a.possible_monthly_cents, 2_275_00);
+    assert_eq!(a.max_monthly_cents, 2_875_00);
+    let keys: Vec<&str> = a.steps.iter().map(|s| s.key).collect();
+    assert_eq!(keys, ["precaution", "interessement", "abondement", "per", "investir"]);
+    let tax = a.tax.unwrap();
+    assert_eq!(tax.marginal_rate, 0.30);
+    // intéressement perçu : 2 000 € × 30 %
+    assert_eq!(a.steps[1].gain_cents, Some(600_00));
+    // précaution remplie en 2 mois, puis le reste est investi
+    assert!(a.steps[0].detail.contains("2 mois"));
+    assert_eq!(a.steps[4].amount_cents, Some(2_275_00));
+    assert!(a.steps[4].title.starts_with("Ensuite"));
+}
+
+#[test]
+fn per_peu_interessant_a_11_pour_cent() {
+    let slips = year(1, 2025, 1_900_00);
+    let today = d("2026-02-10");
+    let r = report(&slips, &[], &[1], today, 0.02);
+    let mut inp = inputs();
+    inp.household_taxable_cents = r.persons[0].net_taxable_annual_cents;
+    inp.emergency_gap_cents = -1_000_00;
+    let a = advice(&r, &inp, &[], &[1], today);
+    let per = a.steps.iter().find(|s| s.key == "per").unwrap();
+    assert!(per.done);
+    assert!(per.title.contains("peu intéressant"));
+    assert!(a.steps[0].done);
+}
+
+const BULLETIN: &str = "
+ACME INDUSTRIES SAS
+12 rue des Lilas 69000 Lyon      Siret 123 456 789 00012
+BULLETIN DE PAIE      Période du 01/03/2026 au 31/03/2026
+Robin DURAND      Ingénieur
+Éléments de paie                         Base        Taux     Part salarié       Taux    Part employeur
+Salaire de base                        151,67      26,3750      4 000,00
+Prime exceptionnelle                                              500,00
+SALAIRE BRUT                                                    4 500,00
+SANTÉ
+Sécurité sociale - Maladie Maternité Invalidité Décès    4 500,00                          7,00      315,00
+Complémentaire santé                  4 500,00       0,80         36,00        1,20         54,00
+Complémentaire Incapacité Invalidité Décès  4 500,00  0,50        22,50        0,90         40,50
+Titres-restaurant                         20,00       4,50         90,00        5,50        110,00
+Net à payer avant impôt sur le revenu                           3 420,00
+Montant net imposable                                           3 610,00      10 830,00
+Impôt sur le revenu prélevé à la source - Taux personnalisé   3 610,00   7,50 %   270,75
+NET PAYÉ EN EUROS                                               3 059,25
+Total versé par l'employeur                                     6 300,00
+Cumuls  Brut  13 500,00  Net imposable  10 830,00
+";
+
+#[test]
+fn lecture_d_un_bulletin_clarifie() {
+    let lines = lines_from_text(BULLETIN);
+    let persons = vec![(1, "Robin".to_string()), (2, "Camille".to_string())];
+    let d = parse_lines(&lines, &persons);
+    let p = &d.payslip;
+    assert_eq!(p.month, "2026-03");
+    assert_eq!(p.employer, "ACME INDUSTRIES SAS");
+    assert_eq!(p.person_id, 1);
+    assert!(d.person_guessed);
+    assert_eq!(p.gross_cents, Some(4_500_00));
+    assert_eq!(p.net_before_tax_cents, Some(3_420_00));
+    assert_eq!(p.net_taxable_cents, Some(3_610_00));
+    assert_eq!(p.tax_cents, Some(270_75));
+    assert_eq!(p.tax_rate, Some(0.075));
+    assert_eq!(p.net_paid_cents, 3_059_25);
+    assert_eq!(p.employer_cost_cents, Some(6_300_00));
+    assert_eq!(p.bonus_cents, Some(500_00));
+    // colonnes salarié / employeur
+    assert_eq!(p.health_cents, Some(36_00));
+    assert_eq!(p.provident_cents, Some(22_50));
+    assert_eq!(p.meal_employee_cents, Some(90_00));
+    assert_eq!(p.meal_employer_cents, Some(110_00));
+    assert!(d.notes.is_empty(), "{:?}", d.notes);
+    assert!(d.evidence["net_paid"].contains("NET PAYÉ"));
+    // 3 420 − 270,75 − 90 = 3 059,25 : cohérent
+    assert!(p.checks().is_empty(), "{:?}", p.checks());
+}
+
+#[test]
+fn bulletin_incomplet() {
+    let text = "
+Bulletin de salaire mars 2026
+Salaire brut      2 000,00
+Net à payer       1 560,00
+";
+    let d = parse_lines(&lines_from_text(text), &[]);
+    assert_eq!(d.payslip.month, "2026-03");
+    assert_eq!(d.payslip.net_paid_cents, 1_560_00);
+    assert_eq!(d.payslip.person_id, 0);
+    assert!(d.notes.iter().any(|n| n.contains("net imposable")));
+    assert!(d.notes.iter().any(|n| n.contains("impôt")));
+}
+
+#[test]
+fn tableau_de_l_inflation() {
+    assert_eq!(inflation_of(2023, 0.02), (0.049, false));
+    assert_eq!(inflation_of(2026, 0.018), (0.018, true));
+}
+
+/// Vrai PDF (police proportionnelle, montants alignés à droite, en-tête sur deux
+/// lignes « Part salarié : Taux / À déduire / À payer »).
+#[test]
+fn lecture_d_un_vrai_pdf() {
+    let bytes = include_bytes!("testdata/bulletin-clarifie.pdf");
+    let d = pdf::parse(bytes, &[(7, "Camille Martin".into())]).unwrap();
+    let p = &d.payslip;
+    assert_eq!(p.month, "2026-10");
+    assert_eq!(p.employer, "NOVALYS SAS");
+    assert_eq!(p.person_id, 7);
+    assert_eq!(p.gross_cents, Some(5_300_00));
+    assert_eq!(p.net_before_tax_cents, Some(4_135_68));
+    // la CSG « déductible de l'impôt sur le revenu » n'est pas l'impôt prélevé
+    assert_eq!(p.tax_cents, Some(312_01));
+    assert_eq!(p.tax_rate, Some(0.072));
+    assert_eq!(p.net_taxable_cents, Some(4_333_51));
+    assert!(d.evidence["net_taxable"].contains("Montant net imposable"));
+    assert_eq!(p.net_paid_cents, 3_732_47);
+    assert_eq!(p.employer_cost_cents, Some(7_510_15));
+    assert_eq!(p.bonus_cents, Some(1_200_00));
+    assert_eq!(p.health_cents, Some(41_20));
+    assert_eq!(p.provident_cents, Some(24_03));
+    assert_eq!(p.meal_employee_cents, Some(91_20));
+    assert_eq!(p.meal_employer_cents, Some(98_80));
+    assert!(p.checks().is_empty(), "{:?}", p.checks());
+    // un relevé bancaire n'est pas un bulletin
+    assert!(pdf::parse(b"pas un pdf", &[]).is_err());
+}

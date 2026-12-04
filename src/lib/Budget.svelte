@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Budget : vue d'ensemble (flux et budget prévu), liste des opérations, compte commun.
+  // Budget : vue d'ensemble (flux et budget prévu), salaire, liste des opérations, compte commun.
   import type { Account, Person, Scope } from "./api";
   import CashFlow from "./CashFlow.svelte";
   import JointAccount from "./JointAccount.svelte";
   import Operations from "./Operations.svelte";
+  import Salary from "./Salary.svelte";
   import { nav, openImport, type BudgetTab } from "./nav.svelte";
 
   let {
@@ -16,6 +17,7 @@
 
   const TABS: [BudgetTab, string][] = [
     ["flux", "Vue d'ensemble"],
+    ["salaire", "Salaire"],
     ["operations", "Opérations"],
     ["commun", "Compte commun"],
   ];
@@ -29,6 +31,8 @@
   </div>
   {#if nav.budgetTab === "flux"}
     <CashFlow {scope} {persons} {version} {onChanged} />
+  {:else if nav.budgetTab === "salaire"}
+    <Salary {scope} {persons} {version} {onChanged} />
   {:else if nav.budgetTab === "operations"}
     <Operations {scope} {accounts} {version} {onChanged} />
   {:else}

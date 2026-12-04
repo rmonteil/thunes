@@ -278,6 +278,98 @@ export const GLOSSARY = {
   taux_epargne: { title: "Taux d'épargne", text: "La part de tes revenus que tu mets de côté chaque mois.", example: "3 000 € de revenus, 450 € épargnés : 15 %." },
 } satisfies Record<string, HelpEntry>;
 
+/** Bulletin de paie (Budget › Salaire) : un champ = une ligne du bulletin « clarifié ». */
+export const PAYSLIP_HELP: Record<string, HelpEntry> = {
+  month: {
+    title: "Mois du bulletin",
+    text: "Le mois travaillé et payé. Un rappel versé plus tard reste sur le bulletin du mois où il est payé.",
+    where: "En haut du bulletin : « Période du 01/03 au 31/03 » ou « Mars 2026 ».",
+  },
+  employer: {
+    title: "Employeur",
+    text: "Sert à séparer deux emplois du même mois et à suivre tes changements de poste.",
+    where: "En haut à gauche du bulletin, avec l'adresse et le SIRET.",
+  },
+  gross_cents: {
+    title: "Salaire brut",
+    text: "Ta rémunération avant cotisations, primes du mois comprises.",
+    example: "Salaire de base 3 200 € + prime 300 € : brut 3 500 €.",
+    where: "Ligne « Salaire brut » ou « Total brut », juste après les éléments de rémunération.",
+  },
+  net_before_tax_cents: {
+    title: "Net à payer avant impôt",
+    text: "Le salaire après cotisations, avant le prélèvement à la source. C'est lui qui sert à comparer tes années, quel que soit ton taux d'impôt.",
+    example: "Brut 3 500 € − 760 € de cotisations : 2 740 €.",
+    where: "Ligne « Net à payer avant impôt sur le revenu », en gras vers le bas du bulletin.",
+  },
+  net_taxable_cents: {
+    title: "Net imposable",
+    text: "Le montant déclaré aux impôts : un peu plus que le net, car une partie de la CSG et ta mutuelle obligatoire payée par l'employeur sont imposables. Sert au plafond PER et à l'estimation de ta tranche d'impôt.",
+    example: "Net avant impôt 2 740 € → net imposable 2 905 €.",
+    where: "Ligne « Montant net imposable » ou « Net fiscal ». Ne prends pas la colonne des cumuls annuels.",
+  },
+  tax_cents: {
+    title: "Impôt prélevé à la source",
+    text: "L'impôt sur le revenu retenu par l'employeur ce mois-ci. Mets 0 si tu n'es pas imposable.",
+    example: "Net imposable 2 905 € × taux de 5,4 % = 156,87 €.",
+    where: "Ligne « Impôt sur le revenu prélevé à la source », colonne montant.",
+  },
+  tax_rate: {
+    title: "Taux du prélèvement à la source",
+    text: "Le taux appliqué par l'employeur : ton taux personnalisé, ou le taux neutre si tu as choisi de ne pas le communiquer.",
+    example: "5,4 %.",
+    where: "Sur la même ligne que l'impôt prélevé, colonne « Taux ».",
+  },
+  net_paid_cents: {
+    title: "Net payé",
+    text: "Ce qui arrive sur ton compte : le net avant impôt, moins l'impôt prélevé et ta part des titres-restaurant. Il doit correspondre au virement reçu.",
+    example: "2 740 € − 156,87 € d'impôt − 54 € de titres-restaurant = 2 529,13 €.",
+    where: "Dernière ligne du bulletin : « Net payé » ou « Net à payer au salarié ».",
+  },
+  bonus_cents: {
+    title: "Primes du mois",
+    text: "Primes, 13e mois et gratifications versés ce mois-ci, en brut. Elles sont déjà dans le brut : ce champ sert seulement à les repérer dans tes statistiques.",
+    example: "Prime annuelle sur objectifs : 2 000 € brut en mars.",
+    where: "Lignes « Prime… », « 13e mois », « Gratification » dans les éléments de rémunération.",
+  },
+  health_cents: {
+    title: "Mutuelle (ta part)",
+    text: "Ce que tu paies pour la complémentaire santé d'entreprise, chaque mois. L'employeur en paie au moins la moitié.",
+    example: "36 € retenus sur ton salaire.",
+    where: "Rubrique « Santé », ligne « Complémentaire santé », colonne « part salarié » ou « montant salarié ».",
+  },
+  provident_cents: {
+    title: "Prévoyance (ta part)",
+    text: "La cotisation qui te couvre en cas d'arrêt de travail long, d'invalidité ou de décès.",
+    example: "22,50 € retenus sur ton salaire.",
+    where: "Rubrique « Santé », ligne « Complémentaire incapacité, invalidité, décès » ou « Prévoyance », colonne salarié.",
+  },
+  meal_employee_cents: {
+    title: "Titres-restaurant (ta part)",
+    text: "Ce que tu paies de tes titres-restaurant : c'est retenu sur ton salaire net.",
+    example: "20 titres de 9 € pris en charge à 50 % : 90 € retenus.",
+    where: "Ligne « Titres-restaurant » ou « Tickets restaurant », sous le net avant impôt.",
+  },
+  meal_employer_cents: {
+    title: "Titres-restaurant (part employeur)",
+    text: "Ce que ton employeur paie de tes titres-restaurant : un complément de salaire sans impôt ni cotisations.",
+    example: "20 titres de 9 € pris en charge à 50 % : 90 € offerts.",
+    where: "Même ligne, colonne « part patronale » ; parfois absente du bulletin (laisse vide).",
+  },
+  employer_cost_cents: {
+    title: "Coût total pour l'employeur",
+    text: "Ton brut plus les cotisations patronales : ce que tu coûtes vraiment à ton employeur. Utile pour négocier ou comparer avec une mission en indépendant.",
+    example: "Brut 3 500 € + 1 400 € de cotisations patronales : 4 900 €.",
+    where: "Ligne « Total versé par l'employeur » ou « Coût global », en bas du bulletin.",
+  },
+  extra: {
+    title: "Épargne salariale et primes hors bulletin",
+    text: "L'intéressement et la participation sont versés une fois par an, en général au printemps. Placés sur le PEE ou le PER collectif, ils échappent à l'impôt sur le revenu. L'abondement est ce que ton employeur ajoute à tes versements.",
+    example: "Intéressement 2025 de 1 800 € placé sur le PEE en mai 2026, abondé de 900 €.",
+    where: "Sur le site de ton teneur de compte (Amundi, Natixis Interépargne, Esalia…) ou le courrier de choix d'affectation.",
+  },
+};
+
 export type HelpKey =
   | keyof typeof STATIC
   | `glossary.${keyof typeof GLOSSARY}`

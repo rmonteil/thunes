@@ -2,7 +2,7 @@
 // une page, un onglet, ou les opérations déjà filtrées.
 
 export type View = "patrimoine" | "budget" | "objectifs" | "transmission" | "reglages";
-export type BudgetTab = "flux" | "operations" | "commun";
+export type BudgetTab = "flux" | "salaire" | "operations" | "commun";
 export type SettingsTab = "sources" | "personnes" | "categories" | "hypotheses" | "securite" | "apparence";
 
 /** Filtre posé sur la liste des opérations en y arrivant depuis un autre écran. */

@@ -24,7 +24,7 @@ fn val(account_id: i64, date: &str, value: Cents, invested: Option<Cents>) -> Va
 }
 
 fn income(person: Option<i64>, kind: IncomeKind, amount: Cents, frequency: Frequency) -> IncomeLine {
-    IncomeLine { id: String::new(), person_id: person, label: String::new(), kind, amount_cents: amount, frequency }
+    IncomeLine { id: String::new(), person_id: person, label: String::new(), kind, amount_cents: amount, frequency, from_payslips: false }
 }
 
 fn expense(kind: ExpenseKind, amount: Cents) -> ExpenseLine {
@@ -40,6 +40,7 @@ struct Fixture {
     persons: Vec<i64>,
     household: Vec<i64>,
     age: Option<u32>,
+    salary_taxable: BTreeMap<i64, Cents>,
     operations: Vec<categorize::Operation>,
 }
 
@@ -54,6 +55,7 @@ impl Fixture {
             persons: vec![1],
             household: vec![1],
             age: None,
+            salary_taxable: BTreeMap::new(),
             operations: vec![],
         }
     }
@@ -76,6 +78,7 @@ impl Fixture {
             household: &self.household,
             age: self.age,
             today: d("2026-12-03"),
+            salary_taxable: &self.salary_taxable,
         })
     }
 }
@@ -275,6 +278,13 @@ fn fees_ceilings_and_maturities() {
     assert!(!m.mature);
     // PER : 36 000 × 0,9 × 10 % = 3 240 €, relevé au plancher de 4 710 €.
     assert_eq!(i.ceilings.per[0].ceiling_cents, 4_710_00);
+    assert!(!i.ceilings.per[0].from_payslips);
+    // Bulletins de paie : 80 000 € de net imposable remplacent le salaire du budget.
+    f.salary_taxable.insert(1, 80_000_00);
+    let per = f.run().ceilings.per;
+    assert_eq!(per.len(), 1);
+    assert!(per[0].from_payslips);
+    assert_eq!(per[0].ceiling_cents, 7_200_00);
     assert!(i.insights.iter().any(|x| x.title.contains("Frais élevés")));
     assert!(i.insights.iter().any(|x| x.title.contains("au plafond")));
     assert!(i.insights.iter().any(|x| x.title.contains("cap fiscal")));

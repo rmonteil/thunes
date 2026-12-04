@@ -1,9 +1,9 @@
 //! Commandes des indicateurs financiers : profil (revenus, dépenses, réglages)
 //! et calcul des indicateurs pour un périmètre de personnes et de patrimoine.
 
-use chrono::{Local, Months};
+use chrono::{Local, Months, NaiveDate};
 use tauri::State;
-use thunes_core::Result;
+use thunes_core::{Result, Store};
 use thunes_core::finance::{self, Indicators, Inputs};
 use thunes_core::finance::profile::{AccountMeta, FinanceProfile};
 use thunes_core::people::Scope;
@@ -23,7 +23,9 @@ pub fn save_finance_profile(state: State<'_, AppState>, profile: FinanceProfile)
     state.with_store(|s| {
         let stored = s.finance_profile()?;
         let profile = FinanceProfile { category_rules: stored.category_rules, accounts: stored.accounts, ..profile };
-        s.save_finance_profile(&profile)
+        s.save_finance_profile(&profile)?;
+        // Un écran resté ouvert ne doit pas écraser le salaire tenu par les bulletins.
+        s.sync_salary_budget(Local::now().date_naive())
     })
 }
 
@@ -60,32 +62,37 @@ pub fn delete_category_rule(state: State<'_, AppState>, pattern: String) -> Resu
 pub fn finance_indicators(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Indicators> {
     let scope = scope.unwrap_or_default();
     let today = Local::now().date_naive();
-    state.with_store(|s| {
-        let accounts = s.list_accounts()?;
-        let valuations = s.all_valuations()?;
-        let properties = s.list_properties()?;
-        let since = today.checked_sub_months(Months::new(14)).unwrap_or(today);
-        let operations = s.operations_since(since)?;
-        let profile = s.finance_profile()?;
-        let weights = s.owner_shares(&scope)?;
-        let people = s.list_persons()?;
-        let persons = scope.resolve_persons(&people);
-        let household: Vec<i64> = people.iter().filter(|p| p.in_household && !p.archived).map(|p| p.id).collect();
-        // Âge de référence : la personne choisie si une seule, sinon « Moi ».
-        let me = s.me()?;
-        let reference = if persons.len() == 1 { persons[0] } else { me };
-        let age = people.iter().find(|p| p.id == reference).and_then(|p| p.age_at(today));
-        Ok(finance::indicators(&Inputs {
-            accounts: &accounts,
-            valuations: &valuations,
-            properties: &properties,
-            operations: &operations,
-            profile: &profile,
-            weights: &weights,
-            persons: &persons,
-            household: &household,
-            age,
-            today,
-        }))
-    })
+    state.with_store(|s| indicators_for(s, &scope, today))
+}
+
+/// Indicateurs d'un périmètre : partagé avec l'écran Salaire, pour des chiffres identiques.
+pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicators> {
+    let accounts = s.list_accounts()?;
+    let valuations = s.all_valuations()?;
+    let properties = s.list_properties()?;
+    let since = today.checked_sub_months(Months::new(14)).unwrap_or(today);
+    let operations = s.operations_since(since)?;
+    let profile = s.finance_profile()?;
+    let weights = s.owner_shares(scope)?;
+    let people = s.list_persons()?;
+    let persons = scope.resolve_persons(&people);
+    let household: Vec<i64> = people.iter().filter(|p| p.in_household && !p.archived).map(|p| p.id).collect();
+    // Âge de référence : la personne choisie si une seule, sinon « Moi ».
+    let me = s.me()?;
+    let reference = if persons.len() == 1 { persons[0] } else { me };
+    let age = people.iter().find(|p| p.id == reference).and_then(|p| p.age_at(today));
+    let salary_taxable = thunes_core::salary::taxable_by_person(&s.list_payslips()?, today);
+    Ok(finance::indicators(&Inputs {
+        accounts: &accounts,
+        valuations: &valuations,
+        properties: &properties,
+        operations: &operations,
+        profile: &profile,
+        weights: &weights,
+        persons: &persons,
+        household: &household,
+        age,
+        today,
+        salary_taxable: &salary_taxable,
+    }))
 }

@@ -754,6 +754,8 @@ export interface IncomeLine {
   kind: IncomeKind;
   amount_cents: number;
   frequency: Frequency;
+  /** Montant tenu à jour par les bulletins de paie (Budget › Salaire). */
+  from_payslips?: boolean;
 }
 export interface ExpenseLine {
   id: string;
@@ -943,7 +945,7 @@ export interface Indicators {
       from_invested: boolean; fill: number; room_cents: number;
     }[];
     maturities: { account_id: number; name: string; kind: AccountKind; opened_on: string | null; matures_on: string | null; mature: boolean; opened_estimated: boolean; tax_free_withdrawal_cents: number | null }[];
-    per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number }[];
+    per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number; from_payslips: boolean }[];
   };
   diversification: {
     liquid_share: number | null;
@@ -1420,6 +1422,14 @@ export const api = {
   listOperations: (accountId: number) => invoke<ParsedOp[]>("list_operations", { accountId }),
 
   financeProfile: () => invoke<FinanceProfile>("finance_profile"),
+  salaryOverview: (scope: Scope | null = null) => invoke<SalaryOverview>("salary_overview", { scope }),
+  savePayslip: (payslip: Payslip) => invoke<number>("save_payslip", { payslip }),
+  deletePayslip: (id: number) => invoke<void>("delete_payslip", { id }),
+  payslipChecks: (payslip: Payslip) => invoke<string[]>("payslip_checks", { payslip }),
+  savePayExtra: (extra: PayExtra) => invoke<number>("save_pay_extra", { extra }),
+  deletePayExtra: (id: number) => invoke<void>("delete_pay_extra", { id }),
+  payslipRead: (bytes: number[]) => invoke<PayslipDraft>("payslip_read", { bytes }),
+  linkSalaryBudget: (personId: number, linked: boolean) => invoke<void>("link_salary_budget", { personId, linked }),
   saveFinanceProfile: (profile: FinanceProfile) => invoke<void>("save_finance_profile", { profile }),
   accountMeta: (id: number) => invoke<AccountMeta>("account_meta", { id }),
   setAccountMeta: (id: number, meta: AccountMeta) => invoke<void>("set_account_meta", { id, meta }),
@@ -1438,4 +1448,151 @@ export const api = {
 
 export function errorMessage(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
+}
+
+// ------------------------------------------------------------------ salaire
+
+export interface Payslip {
+  id: number;
+  person_id: number;
+  /** AAAA-MM */
+  month: string;
+  employer: string;
+  gross_cents: number | null;
+  net_before_tax_cents: number | null;
+  net_taxable_cents: number | null;
+  tax_cents: number | null;
+  /** 0,054 = 5,4 % */
+  tax_rate: number | null;
+  net_paid_cents: number;
+  bonus_cents: number | null;
+  health_cents: number | null;
+  provident_cents: number | null;
+  meal_employee_cents: number | null;
+  meal_employer_cents: number | null;
+  employer_cost_cents: number | null;
+  note: string;
+  source: string;
+}
+export type PayslipField = Exclude<keyof Payslip, "id" | "person_id" | "month" | "employer" | "note" | "source" | "tax_rate">;
+
+export type ExtraKind = "interessement" | "participation" | "abondement" | "prime" | "avantage";
+export interface PayExtra {
+  id: number;
+  person_id: number;
+  date: string;
+  kind: ExtraKind;
+  amount_cents: number;
+  placed: boolean;
+  label: string;
+}
+export interface PayslipDraft {
+  payslip: Payslip;
+  evidence: Record<string, string>;
+  notes: string[];
+  person_guessed: boolean;
+}
+export interface SalaryYear {
+  year: number;
+  months: number;
+  complete: boolean;
+  gross_cents: number;
+  net_before_tax_cents: number;
+  net_taxable_cents: number;
+  tax_cents: number;
+  net_paid_cents: number;
+  bonus_cents: number;
+  health_cents: number;
+  provident_cents: number;
+  meal_employee_cents: number;
+  meal_employer_cents: number;
+  employer_cost_cents: number;
+  interessement_cents: number;
+  participation_cents: number;
+  abondement_cents: number;
+  other_extras_cents: number;
+  placed_cents: number;
+  monthly_net_cents: number;
+  tax_rate: number | null;
+  net_to_gross: number | null;
+  change: number | null;
+  inflation: number;
+  inflation_estimated: boolean;
+  real_change: number | null;
+}
+export interface SalaryMonth {
+  month: string;
+  gross_cents: number;
+  net_before_tax_cents: number;
+  net_paid_cents: number;
+  tax_cents: number;
+  bonus_cents: number;
+}
+export interface SalaryTrend {
+  from_year: number;
+  to_year: number;
+  nominal: number;
+  inflation: number;
+  real: number;
+  first_monthly_cents: number;
+  last_monthly_cents: number;
+}
+export interface PersonSalary {
+  person_id: number;
+  employer: string;
+  last_month: string;
+  months_12m: number;
+  net_paid_monthly_cents: number;
+  net_before_tax_monthly_cents: number;
+  net_taxable_annual_cents: number;
+  taxable_year: number | null;
+  per_ceiling_cents: number;
+  median_ratio: number | null;
+  last_tax_rate: number | null;
+}
+export interface SalaryReport {
+  years: SalaryYear[];
+  months: SalaryMonth[];
+  trend: SalaryTrend | null;
+  persons: PersonSalary[];
+  total_net_paid_cents: number;
+  total_tax_cents: number;
+  payslips: number;
+  median_net_monthly_cents: number;
+}
+export interface SavingsStep {
+  key: string;
+  title: string;
+  detail: string;
+  amount_cents: number | null;
+  gain_cents: number | null;
+  done: boolean;
+  view: string | null;
+  tab: string | null;
+  action: string | null;
+}
+export interface SalaryAdvice {
+  salary_monthly_cents: number;
+  other_income_monthly_cents: number;
+  expenses_monthly_cents: number;
+  essential_monthly_cents: number;
+  expenses_source: "operations" | "patrimoine" | "budget" | "aucune";
+  possible_monthly_cents: number;
+  max_monthly_cents: number;
+  possible_rate: number | null;
+  max_rate: number | null;
+  actual_monthly_cents: number | null;
+  actual_source: "operations" | "patrimoine" | "budget" | "aucune";
+  tax: { taxable_cents: number; parts: number; tax_cents: number; marginal_rate: number; average_rate: number | null } | null;
+  steps: SavingsStep[];
+  notes: string[];
+}
+export interface SalaryOverview {
+  report: SalaryReport;
+  advice: SalaryAdvice;
+  payslips: Payslip[];
+  extras: PayExtra[];
+  employers: string[];
+  links: { person_id: number; linked_line: string | null; manual_monthly_cents: number }[];
+  persons: number[];
 }

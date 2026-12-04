@@ -5,9 +5,10 @@
   import Help from "./Help.svelte";
   import { EXPENSE_HELP, HYPOTHESIS_HELP, INCOME_HELP } from "./help";
   import { checkRate } from "./checks";
+  import { go } from "./nav.svelte";
 
   const monthlyIncomeWarn = (l: IncomeLine) =>
-    l.frequency === "mensuel" && ["salaire", "pension", "independant"].includes(l.kind) && l.amount_cents > 15_000_00
+    l.from_payslips ? "" : l.frequency === "mensuel" && ["salaire", "pension", "independant"].includes(l.kind) && l.amount_cents > 15_000_00
       ? "Plus de 15 000 € par mois : n'as-tu pas saisi un montant annuel ? Change la fréquence en « par an »."
       : ["prime", "treizieme_mois"].includes(l.kind) && l.frequency === "mensuel" && l.amount_cents > 0
         ? "Une prime se saisit en général « par an » : Thunes la lisse sur 12 mois."
@@ -130,11 +131,14 @@
             </select>
           {/if}
           <div class="amount"><input class="input num" inputmode="decimal" aria-label="Montant" placeholder="0" aria-invalid={badAmount[l.id] ? "true" : undefined}
+            readonly={l.from_payslips} title={l.from_payslips ? "Suivi par tes bulletins de paie : moyenne des 12 derniers mois, primes lissées" : undefined}
             value={l.amount_cents ? amountField(l.amount_cents) : ""} onchange={(e) => setAmount(l, e)} /><em>€</em></div>
-          <select class="input" bind:value={l.frequency}>
+          <select class="input" bind:value={l.frequency} disabled={l.from_payslips}>
             {#each FREQS as f}<option value={f}>{FREQUENCY_LABELS[f]}</option>{/each}
           </select>
           <button class="btn ghost tiny" title="Supprimer" onclick={() => profile.incomes.splice(i, 1)}>✕</button>
+          {#if l.from_payslips}<small class="muted full">Suivi par tes bulletins de paie (moyenne des 12 derniers mois, primes lissées) : ne saisis pas tes primes à part.
+            <button class="bridge" onclick={() => go("budget", "salaire")}>Voir mon salaire</button></small>{/if}
           {#if badAmount[l.id]}<small class="field-error full">Montant non reconnu : écris par exemple 3 300 ou 3 300,50.</small>{/if}
           {#if monthlyIncomeWarn(l)}<small class="field-warn full">{monthlyIncomeWarn(l)}</small>{/if}
         </div>

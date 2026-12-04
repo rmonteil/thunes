@@ -97,7 +97,13 @@
         {#if ind.ceilings.accounts.length === 0}<p class="muted small">Aucun livret ni PEA dans le périmètre.</p>{/if}
         {#each ind.ceilings.per as p}
           <p class="small">Plafond de déduction PER{persons.length > 1 && p.person_id !== null ? ` de ${persons.find((x) => x.id === p.person_id)?.name ?? "?"}` : ""} : <b class="num">{money0(p.ceiling_cents)}</b>
-            <span class="muted">Estimation : 10 % de tes revenus d'activité, remontés du net versé au net imposable. Le montant exact figure sur ton avis d'impôt (rubrique « plafond épargne retraite »), avec les reliquats des années précédentes.</span></p>
+            {#if p.from_payslips}
+              <span class="muted">Calculé sur le net imposable de tes bulletins de paie ({money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt (rubrique « plafond épargne retraite »), avec les reliquats des 3 années précédentes.</span>
+              <button class="bridge small" onclick={() => go("budget", "salaire")}>Voir mon salaire</button>
+            {:else}
+              <span class="muted">Estimation : 10 % de tes revenus d'activité, remontés du net versé au net imposable. Le montant exact figure sur ton avis d'impôt (rubrique « plafond épargne retraite »), avec les reliquats des années précédentes.</span>
+              <button class="bridge small" onclick={() => go("budget", "salaire")}>Le calculer depuis mes bulletins de paie</button>
+            {/if}</p>
         {/each}
       </div>
       <div class="card">

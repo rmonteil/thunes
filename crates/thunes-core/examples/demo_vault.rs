@@ -222,7 +222,7 @@ fn main() -> thunes_core::Result<()> {
 
     // Budget prévu et caractéristiques des comptes.
     let mut profile = s.finance_profile()?;
-    let inc = |person, kind, amount, frequency| IncomeLine { id: format!("i{amount}"), person_id: Some(person), label: String::new(), kind, amount_cents: amount, frequency };
+    let inc = |person, kind, amount, frequency| IncomeLine { id: format!("i{amount}"), person_id: Some(person), label: String::new(), kind, amount_cents: amount, frequency, from_payslips: false };
     profile.incomes = vec![
         inc(me, IncomeKind::Salaire, 3_300_00, Frequency::Mensuel),
         inc(me, IncomeKind::Prime, 4_000_00, Frequency::Annuel),
@@ -257,6 +257,52 @@ fn main() -> thunes_core::Result<()> {
     clause.uc_share_bp = Some(6_000);
     s.save_life_contract(&clause)?;
     s.set_couple_union(Some(thunes_core::life_insurance::Union::Pacse))?;
+
+    // Bulletins de paie depuis 2021 : augmentations annuelles, prime en mars, intéressement placé.
+    let mut month = d("2021-01-01");
+    let mut base = 3_550_00_i64;
+    while month < today.with_day(1).unwrap() {
+        if month.month() == 1 && month.year() > 2021 {
+            base = base * [102, 104, 101, 103, 102][(month.year() - 2022) as usize % 5] / 100;
+        }
+        let bonus = if month.month() == 3 { 3_000_00 } else { 0 };
+        let gross = base + bonus;
+        let net_before = gross * 78 / 100;
+        let taxable = gross * 81 / 100;
+        let rate = if month.year() >= 2024 { 0.068 } else { 0.061 };
+        let tax = (taxable as f64 * rate).round() as i64;
+        s.save_payslip(
+            &thunes_core::salary::Payslip {
+                person_id: me,
+                month: month.format("%Y-%m").to_string(),
+                employer: if month.year() >= 2023 { "NOVALYS SAS".into() } else { "DATAPRISM SARL".into() },
+                gross_cents: Some(gross),
+                net_before_tax_cents: Some(net_before),
+                net_taxable_cents: Some(taxable),
+                tax_cents: Some(tax),
+                tax_rate: Some(rate),
+                net_paid_cents: net_before - tax - 90_00,
+                bonus_cents: (bonus > 0).then_some(bonus),
+                health_cents: Some(38_00),
+                provident_cents: Some(21_00),
+                meal_employee_cents: Some(90_00),
+                meal_employer_cents: Some(110_00),
+                employer_cost_cents: Some(gross * 142 / 100),
+                note: String::new(),
+                source: "pdf".into(),
+                ..Default::default()
+            },
+            today,
+        )?;
+        month = month.checked_add_months(Months::new(1)).unwrap();
+    }
+    for (y, amount, placed) in [(2024, 1_800_00, true), (2025, 2_100_00, false), (2026, 2_300_00, false)] {
+        let date = d(&format!("{y}-05-15"));
+        if date <= today {
+            s.save_pay_extra(&thunes_core::salary::PayExtra { id: 0, person_id: me, date, kind: thunes_core::salary::ExtraKind::Interessement, amount_cents: amount, placed, label: format!("Intéressement {}", y - 1) }, today)?;
+        }
+    }
+    s.link_salary_budget(me, true, today)?;
     demo_crypto(&s, today)?;
     let _ = crypto;
     println!("Coffre de démonstration créé dans {dir} (mot de passe : demo1234)");

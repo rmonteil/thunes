@@ -15,6 +15,7 @@ mod finance;
 mod joint;
 mod life;
 mod operations;
+mod salary;
 mod crypto;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};
@@ -285,6 +286,38 @@ const MIGRATIONS: &[&str] = &[r#"
         eur    REAL NOT NULL,
         source TEXT NOT NULL,
         PRIMARY KEY (asset, date)
+    );
+"#, r#"
+    -- 15 : bulletins de paie et épargne salariale (suivi du salaire)
+    CREATE TABLE payslips (
+        id                    INTEGER PRIMARY KEY,
+        person_id             INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+        month                 TEXT    NOT NULL,
+        employer              TEXT    NOT NULL DEFAULT '',
+        gross_cents           INTEGER,
+        net_before_tax_cents  INTEGER,
+        net_taxable_cents     INTEGER,
+        tax_cents             INTEGER,
+        tax_rate              REAL,
+        net_paid_cents        INTEGER NOT NULL,
+        bonus_cents           INTEGER,
+        health_cents          INTEGER,
+        provident_cents       INTEGER,
+        meal_employee_cents   INTEGER,
+        meal_employer_cents   INTEGER,
+        employer_cost_cents   INTEGER,
+        note                  TEXT    NOT NULL DEFAULT '',
+        source                TEXT    NOT NULL DEFAULT 'saisie'
+    );
+    CREATE UNIQUE INDEX payslips_by_month ON payslips(person_id, month, employer);
+    CREATE TABLE pay_extras (
+        id           INTEGER PRIMARY KEY,
+        person_id    INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+        date         TEXT    NOT NULL,
+        kind         TEXT    NOT NULL,
+        amount_cents INTEGER NOT NULL,
+        placed       INTEGER NOT NULL DEFAULT 0,
+        label        TEXT    NOT NULL DEFAULT ''
     );
 "#];
 

@@ -152,6 +152,10 @@ pub struct IncomeLine {
     /// Montant net versé (après prélèvement à la source) par occurrence, en centimes.
     pub amount_cents: Cents,
     pub frequency: Frequency,
+    /// Montant tenu à jour par les bulletins de paie de la personne (net versé
+    /// mensuel moyen sur 12 mois, primes lissées) : une seule source pour le salaire.
+    #[serde(default)]
+    pub from_payslips: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

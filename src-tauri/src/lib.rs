@@ -7,6 +7,7 @@ mod joint;
 mod operations;
 mod people;
 mod projections;
+mod salary;
 mod sync;
 
 use std::path::PathBuf;
@@ -416,6 +417,14 @@ pub fn run() {
             joint::save_joint_plan,
             joint::delete_joint_plan,
             joint::set_joint_paid,
+            salary::salary_overview,
+            salary::save_payslip,
+            salary::delete_payslip,
+            salary::payslip_checks,
+            salary::save_pay_extra,
+            salary::delete_pay_extra,
+            salary::payslip_read,
+            salary::link_salary_budget,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");

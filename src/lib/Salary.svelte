@@ -1,0 +1,732 @@
+<script lang="ts">
+  // Budget › Salaire : bulletins de paie (saisis ou importés en PDF, vérifiés
+  // avant enregistrement), évolution année par année face à l'inflation, et ce
+  // que le salaire permet d'épargner, avec un plan d'action chiffré.
+  // Les bulletins sont la source unique du salaire : le budget peut les suivre,
+  // et le plafond PER (Objectifs) part de leur net imposable.
+  import {
+    api, errorMessage,
+    type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type SalaryOverview, type SavingsStep, type Scope,
+  } from "./api";
+  import Chart from "./Chart.svelte";
+  import Help from "./Help.svelte";
+  import { PAYSLIP_HELP } from "./help";
+  import { amountField, money, money0, moneyCompact, parseAmount, percent, shareOf, today } from "./format";
+  import { go, openBudgetEditor, openImport } from "./nav.svelte";
+  import { cssVar } from "./theme.svelte";
+
+  let {
+    scope,
+    persons = [],
+    version = 0,
+    onChanged = () => {},
+  }: { scope: Scope; persons?: { id: number; name: string }[]; version?: number; onChanged?: () => void } = $props();
+
+  let ov = $state<SalaryOverview | null>(null);
+  let error = $state("");
+
+  async function load() {
+    try {
+      ov = await api.salaryOverview(scope);
+      error = "";
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  $effect(() => {
+    void [JSON.stringify(scope), version];
+    load();
+  });
+
+  const nameOf = (id: number) => persons.find((p) => p.id === id)?.name ?? "?";
+  const several = $derived((ov?.persons.length ?? 0) > 1);
+  const monthLabel = (m: string, long = false) =>
+    new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: long ? "long" : "short", year: long ? "numeric" : "2-digit" });
+  const pct1 = (x: number | null) => (x === null ? "—" : percent(x));
+
+  // ------------------------------------------------ chiffres clés
+
+  const r = $derived(ov?.report ?? null);
+  const lastFull = $derived(r ? [...r.years].reverse().find((y) => y.complete) ?? r.years[r.years.length - 1] ?? null : null);
+  const netMonthly = $derived(r ? r.persons.reduce((a, p) => a + p.net_paid_monthly_cents, 0) : 0);
+  const months12 = $derived(r ? Math.max(0, ...r.persons.map((p) => p.months_12m)) : 0);
+
+  // ------------------------------------------------ graphiques
+
+  let chartMode = $state<"annees" | "mois">("annees");
+  const tooltip = () => ({
+    backgroundColor: cssVar("var(--surface-2)"),
+    borderColor: cssVar("var(--border)"),
+    textStyle: { color: cssVar("var(--text-primary)") },
+  });
+  const axis = () => ({ axisLine: { lineStyle: { color: cssVar("var(--grid)") } }, axisLabel: { color: cssVar("var(--text-muted)") } });
+  const yAxis = () => ({
+    type: "value",
+    axisLabel: { color: cssVar("var(--text-muted)"), formatter: (v: number) => moneyCompact(v * 100) },
+    splitLine: { lineStyle: { color: cssVar("var(--grid)") } },
+  });
+  const legend = () => ({ top: 0, left: 0, textStyle: { color: cssVar("var(--text-secondary)") }, itemWidth: 10, itemHeight: 10 });
+
+  const yearsOption = $derived.by(() => {
+    if (!r) return {};
+    const ys = r.years.filter((y) => y.months > 0);
+    // Le salaire de la première année, revalorisé chaque année de l'inflation.
+    let ref = ys[0]?.monthly_net_cents ?? 0;
+    const inflated = ys.map((y, i) => {
+      if (i > 0) ref = ref * (1 + y.inflation);
+      return Math.round(ref) / 100;
+    });
+    return {
+      animation: false,
+      legend: legend(),
+      grid: { left: 8, right: 8, top: 32, bottom: 4, containLabel: true },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, ...tooltip(), valueFormatter: (v: number) => money0(v * 100) },
+      xAxis: { type: "category", data: ys.map((y) => (y.months < 12 ? `${y.year} (${y.months} m.)` : String(y.year))), ...axis(), axisTick: { show: false } },
+      yAxis: yAxis(),
+      series: [
+        { name: "Net mensuel moyen avant impôt", type: "bar", barMaxWidth: 36, itemStyle: { color: cssVar("var(--series-1)"), borderRadius: [3, 3, 0, 0] },
+          data: ys.map((y) => y.monthly_net_cents / 100) },
+        { name: `Salaire de ${ys[0]?.year ?? ""} suivi de l'inflation`, type: "line", symbol: "circle", symbolSize: 5,
+          lineStyle: { width: 2, type: "dashed", color: cssVar("var(--series-2)") }, itemStyle: { color: cssVar("var(--series-2)") }, data: inflated },
+      ],
+    };
+  });
+  const monthsOption = $derived.by(() => {
+    if (!r) return {};
+    const ms = r.months.slice(-36);
+    return {
+      animation: false,
+      legend: legend(),
+      grid: { left: 8, right: 8, top: 32, bottom: 4, containLabel: true },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, ...tooltip(), valueFormatter: (v: number) => money0(v * 100) },
+      xAxis: { type: "category", data: ms.map((m) => monthLabel(m.month)), ...axis(), axisTick: { show: false } },
+      yAxis: yAxis(),
+      series: [
+        { name: "Net versé", type: "bar", stack: "net", barMaxWidth: 18, itemStyle: { color: cssVar("var(--series-1)") }, data: ms.map((m) => m.net_paid_cents / 100) },
+        { name: "Impôt prélevé", type: "bar", stack: "net", barMaxWidth: 18, itemStyle: { color: cssVar("var(--series-4)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => m.tax_cents / 100) },
+        { name: "Brut", type: "line", symbol: "none", lineStyle: { width: 2, color: cssVar("var(--series-3)") }, itemStyle: { color: cssVar("var(--series-3)") },
+          data: ms.map((m) => (m.gross_cents ? m.gross_cents / 100 : null)) },
+      ],
+    };
+  });
+
+  // ------------------------------------------------ saisie et import d'un bulletin
+
+  type Editing = { p: Payslip; evidence: Record<string, string>; notes: string[]; file: string | null };
+  let editing = $state<Editing | null>(null);
+  let queue = $state<{ file: string; draft: PayslipDraft }[]>([]);
+  let queueTotal = $state(0);
+  let readErrors = $state<string[]>([]);
+  let reading = $state(false);
+  let checks = $state<string[]>([]);
+  let saving = $state(false);
+  let formError = $state("");
+
+  const AMOUNTS: { key: keyof Payslip; label: string; optional?: boolean }[] = [
+    { key: "gross_cents", label: "Salaire brut" },
+    { key: "net_before_tax_cents", label: "Net à payer avant impôt" },
+    { key: "net_taxable_cents", label: "Net imposable" },
+    { key: "tax_cents", label: "Impôt prélevé à la source" },
+    { key: "net_paid_cents", label: "Net payé (versé sur ton compte)" },
+  ];
+  const DETAILS: { key: keyof Payslip; label: string }[] = [
+    { key: "bonus_cents", label: "Primes du mois (brut)" },
+    { key: "health_cents", label: "Mutuelle (ta part)" },
+    { key: "provident_cents", label: "Prévoyance (ta part)" },
+    { key: "meal_employee_cents", label: "Titres-restaurant (ta part)" },
+    { key: "meal_employer_cents", label: "Titres-restaurant (part employeur)" },
+    { key: "employer_cost_cents", label: "Coût total employeur" },
+  ];
+  const EVIDENCE_KEY: Partial<Record<keyof Payslip, string>> = {
+    gross_cents: "gross", net_before_tax_cents: "net_before_tax", net_taxable_cents: "net_taxable", tax_cents: "tax",
+    net_paid_cents: "net_paid", bonus_cents: "bonus", health_cents: "health", provident_cents: "provident",
+    meal_employee_cents: "meal_employee", meal_employer_cents: "meal_employer", employer_cost_cents: "employer_cost",
+  };
+
+  function previousMonth(): string {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  }
+  function blank(): Payslip {
+    // Repart du dernier bulletin : même personne, même employeur, mois suivant.
+    const last = ov?.payslips[0];
+    let month = previousMonth();
+    if (last) {
+      const [y, m] = last.month.split("-").map(Number);
+      const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+      if (next <= today().slice(0, 7)) month = next;
+    }
+    return {
+      id: 0, person_id: last?.person_id ?? persons[0]?.id ?? 0, month, employer: last?.employer ?? "",
+      gross_cents: null, net_before_tax_cents: null, net_taxable_cents: null, tax_cents: null, tax_rate: last?.tax_rate ?? null,
+      net_paid_cents: 0, bonus_cents: null, health_cents: last?.health_cents ?? null, provident_cents: last?.provident_cents ?? null,
+      meal_employee_cents: null, meal_employer_cents: null, employer_cost_cents: null, note: "", source: "saisie",
+    };
+  }
+  function openNew() {
+    formError = "";
+    editing = { p: blank(), evidence: {}, notes: [], file: null };
+  }
+  function openEdit(p: Payslip) {
+    formError = "";
+    editing = { p: { ...p }, evidence: {}, notes: [], file: null };
+  }
+  function next() {
+    const item = queue.shift();
+    formError = "";
+    editing = item ? { p: item.draft.payslip, evidence: item.draft.evidence, notes: item.draft.notes, file: item.file } : null;
+  }
+
+  let fileInput: HTMLInputElement | undefined = $state();
+  async function pickFiles(files: FileList | null) {
+    if (!files?.length) return;
+    reading = true;
+    readErrors = [];
+    const found: { file: string; draft: PayslipDraft }[] = [];
+    for (const f of Array.from(files)) {
+      try {
+        const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
+        found.push({ file: f.name, draft: await api.payslipRead(bytes) });
+      } catch (e) {
+        readErrors.push(`${f.name} : ${errorMessage(e)}`);
+      }
+    }
+    reading = false;
+    if (fileInput) fileInput.value = "";
+    found.sort((a, b) => a.draft.payslip.month.localeCompare(b.draft.payslip.month));
+    queue = found;
+    queueTotal = found.length;
+    if (found.length) next();
+  }
+
+  function setAmount(key: keyof Payslip, raw: string, input: HTMLInputElement) {
+    if (!editing) return;
+    const c = raw.trim() === "" ? null : parseAmount(raw);
+    if (c === null && raw.trim() !== "") {
+      input.setAttribute("aria-invalid", "true");
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    (editing.p as unknown as Record<string, number | null>)[key] = key === "net_paid_cents" ? (c ?? 0) : c;
+    if (c !== null) input.value = amountField(c);
+    // Petits calculs : impôt = net imposable × taux ; net payé = net avant impôt − impôt − titres.
+    const p = editing.p;
+    if ((key === "net_taxable_cents" || key === "tax_cents") && p.tax_rate === null && p.tax_cents && p.net_taxable_cents)
+      p.tax_rate = Math.round((p.tax_cents / p.net_taxable_cents) * 1000) / 1000;
+  }
+  function setRate(raw: string) {
+    if (!editing) return;
+    const v = parseFloat(raw.replace(",", ".").replace("%", ""));
+    editing.p.tax_rate = Number.isFinite(v) ? Math.round(v * 10) / 1000 : null;
+    const p = editing.p;
+    if (p.tax_rate !== null && p.tax_cents === null && p.net_taxable_cents) p.tax_cents = Math.round(p.net_taxable_cents * p.tax_rate);
+  }
+  const suggestedNet = $derived.by(() => {
+    const p = editing?.p;
+    if (!p || p.net_paid_cents || p.net_before_tax_cents === null || p.tax_cents === null) return null;
+    return p.net_before_tax_cents - p.tax_cents - (p.meal_employee_cents ?? 0);
+  });
+
+  // Contrôles de cohérence en direct (jamais bloquants), calculés côté Rust.
+  let checkTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    if (!editing) return;
+    const snap = $state.snapshot(editing.p) as Payslip;
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(async () => {
+      try {
+        checks = snap.month && snap.net_paid_cents > 0 ? await api.payslipChecks(snap) : [];
+      } catch {
+        checks = [];
+      }
+    }, 250);
+  });
+
+  async function save() {
+    if (!editing) return;
+    const p = editing.p;
+    if (!p.month) return void (formError = "Indique le mois du bulletin.");
+    if (p.month > today().slice(0, 7)) return void (formError = "Le mois ne peut pas être dans le futur.");
+    if (!p.net_paid_cents) return void (formError = "Le net payé est obligatoire : c'est la dernière ligne du bulletin.");
+    saving = true;
+    try {
+      await api.savePayslip($state.snapshot(p) as Payslip);
+      formError = "";
+      if (queue.length) next();
+      else editing = null;
+      await load();
+      onChanged();
+    } catch (e) {
+      formError = errorMessage(e);
+    } finally {
+      saving = false;
+    }
+  }
+  async function remove(p: Payslip) {
+    if (!confirmDelete(`le bulletin de ${monthLabel(p.month, true)}`)) return;
+    try {
+      await api.deletePayslip(p.id);
+      editing = null;
+      await load();
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  // Pas de boîte de dialogue du navigateur : un second clic confirme.
+  let armed = $state<string | null>(null);
+  function confirmDelete(what: string): boolean {
+    if (armed === what) {
+      armed = null;
+      return true;
+    }
+    armed = what;
+    setTimeout(() => armed === what && (armed = null), 4000);
+    return false;
+  }
+
+  // ------------------------------------------------ épargne salariale
+
+  const EXTRA_LABELS: Record<ExtraKind, string> = {
+    interessement: "Intéressement",
+    participation: "Participation",
+    abondement: "Abondement de l'employeur",
+    prime: "Prime hors bulletin",
+    avantage: "Avantage (chèques, voiture…)",
+  };
+  let extra = $state<PayExtra | null>(null);
+  let extraError = $state("");
+  let extraAmount = $state("");
+  function openExtra(e: PayExtra | null = null) {
+    extraError = "";
+    extra = e
+      ? { ...e }
+      : { id: 0, person_id: ov?.payslips[0]?.person_id ?? persons[0]?.id ?? 0, date: today(), kind: "interessement", amount_cents: 0, placed: true, label: "" };
+    extraAmount = extra.amount_cents ? amountField(extra.amount_cents) : "";
+  }
+  async function saveExtra() {
+    if (!extra) return;
+    const c = parseAmount(extraAmount);
+    if (!c) return void (extraError = "Montant non reconnu : écris par exemple 1 500 ou 1 500,50.");
+    if (extra.date > today()) return void (extraError = "La date ne peut pas être dans le futur.");
+    extra.amount_cents = c;
+    try {
+      await api.savePayExtra($state.snapshot(extra) as PayExtra);
+      extra = null;
+      await load();
+      onChanged();
+    } catch (e) {
+      extraError = errorMessage(e);
+    }
+  }
+  async function removeExtra(e: PayExtra) {
+    if (!confirmDelete(`extra-${e.id}`)) return;
+    try {
+      await api.deletePayExtra(e.id);
+      extra = null;
+      await load();
+    } catch (err) {
+      error = errorMessage(err);
+    }
+  }
+
+  // ------------------------------------------------ budget relié
+
+  async function link(personId: number, linked: boolean) {
+    try {
+      await api.linkSalaryBudget(personId, linked);
+      await load();
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  function act(s: SavingsStep) {
+    if (s.view) go(s.view as "budget", (s.tab ?? undefined) as never);
+  }
+  const SOURCE = { operations: "tes opérations", patrimoine: "ton patrimoine", budget: "ton budget prévu", aucune: "" } as const;
+  let showAll = $state(false);
+</script>
+
+<div class="wrap">
+  <div class="toolbar">
+    <p class="muted small intro">Tes bulletins de paie, année après année : brut, net, impôt, primes et avantages. Ils alimentent ton budget et ton plafond PER.</p>
+    <div class="actions">
+      <input bind:this={fileInput} type="file" accept=".pdf" multiple hidden onchange={(e) => pickFiles(e.currentTarget.files)} />
+      <button class="btn primary" onclick={() => fileInput?.click()} disabled={reading}>{reading ? "Lecture…" : "Importer des bulletins PDF"}</button>
+      <button class="btn" onclick={openNew}>Saisir un bulletin</button>
+      <button class="btn ghost" onclick={() => openExtra()}>+ Intéressement, participation…</button>
+    </div>
+  </div>
+  {#if error}<p class="error">{error}</p>{/if}
+  {#each readErrors as e}<p class="field-warn">{e}</p>{/each}
+
+  {#if ov && r && r.payslips === 0}
+    <div class="card empty">
+      <h3>Suis ton salaire sur le long terme</h3>
+      <p class="muted">Importe tes bulletins de paie en PDF (plusieurs à la fois) : Thunes lit le brut, le net, l'impôt prélevé, la mutuelle et les
+        titres-restaurant, puis te les montre pour vérification avant de les enregistrer. Tu verras l'évolution de ton salaire face à l'inflation,
+        ce qu'il te permet d'épargner et les leviers pour payer moins d'impôt.</p>
+      <p class="muted small">Où les trouver : dans ton coffre-fort numérique (Digiposte, espace salarié, PayFit, Lucca…) ou dans ton espace RH. Une seule année suffit pour commencer.</p>
+      <div class="empty-actions">
+        <button class="btn primary" onclick={() => fileInput?.click()}>Importer mes bulletins</button>
+        <button class="btn" onclick={openNew}>Saisir mon dernier bulletin</button>
+      </div>
+    </div>
+  {:else if ov && r}
+    <section class="kpis">
+      <div class="card kpi" title="Moyenne des 12 derniers mois, primes lissées : c'est ce qui arrive sur ton compte.">
+        <span class="muted">Net versé</span><b>{money0(netMonthly)}</b>
+        <span class="muted small">par mois en moyenne sur {months12} mois{several ? " · foyer" : ""}</span>
+      </div>
+      {#if lastFull}
+        <div class="card kpi">
+          <span class="muted">Brut {lastFull.year}</span><b>{money0(lastFull.gross_cents)}</b>
+          <span class="muted small">{lastFull.complete ? "sur l'année" : `sur ${lastFull.months} mois`}{lastFull.net_to_gross ? ` · ${shareOf(lastFull.net_to_gross)} arrive en net` : ""}</span>
+        </div>
+      {/if}
+      {#if r.trend}
+        <div class="card kpi" title="Net mensuel moyen avant impôt (primes comprises), corrigé de l'inflation Insee.">
+          <span class="muted">Pouvoir d'achat depuis {r.trend.from_year}</span>
+          <b class:pos={r.trend.real > 0.0005} class:neg={r.trend.real < -0.0005}>{percent(r.trend.real)}</b>
+          <span class="muted small">salaire {percent(r.trend.nominal)} · inflation {percent(r.trend.inflation)}</span>
+        </div>
+      {/if}
+      {#if lastFull && lastFull.tax_cents}
+        <div class="card kpi">
+          <span class="muted">Impôt prélevé {lastFull.year}</span><b>{money0(lastFull.tax_cents)}</b>
+          <span class="muted small">taux moyen {lastFull.tax_rate !== null ? shareOf(lastFull.tax_rate) : "—"} du net imposable</span>
+        </div>
+      {/if}
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h3>Évolution de ton salaire</h3>
+        <div class="periods" role="group" aria-label="Affichage">
+          <button class="tab" class:active={chartMode === "annees"} onclick={() => (chartMode = "annees")}>Par année</button>
+          <button class="tab" class:active={chartMode === "mois"} onclick={() => (chartMode = "mois")}>Par mois</button>
+        </div>
+      </div>
+      {#if chartMode === "annees"}
+        <Chart option={yearsOption} height="260px" />
+        <p class="muted small">Barres : net mensuel moyen avant impôt, primes comprises (il ne dépend pas de ton taux d'impôt). Pointillés : ce que vaudrait ton salaire de départ s'il avait juste suivi l'inflation. Au-dessus, tu gagnes du pouvoir d'achat.</p>
+      {:else}
+        <Chart option={monthsOption} height="260px" />
+      {/if}
+    </section>
+
+    <section class="card">
+      <h3>Année par année</h3>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Année</th><th class="num">Brut</th><th class="num">Net imposable</th><th class="num">Impôt prélevé</th><th class="num">Net versé</th>
+              <th class="num">Primes</th><th class="num" title="Intéressement, participation, abondement">Épargne salariale</th>
+              <th class="num" title="Mutuelle et prévoyance, ta part">Mutuelle, prévoyance</th><th class="num" title="Net mensuel moyen avant impôt">Net / mois</th>
+              <th class="num">Évolution</th><th class="num" title="Évolution corrigée de l'inflation Insee">Pouvoir d'achat</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each [...r.years].reverse() as y (y.year)}
+              <tr>
+                <td>{y.year}{#if y.months < 12}<div class="muted small">{y.months} mois</div>{/if}</td>
+                <td class="num">{y.gross_cents ? money0(y.gross_cents) : "—"}</td>
+                <td class="num">{money0(y.net_taxable_cents)}</td>
+                <td class="num">{money0(y.tax_cents)}{#if y.tax_rate !== null}<div class="muted small">{shareOf(y.tax_rate)}</div>{/if}</td>
+                <td class="num">{money0(y.net_paid_cents)}</td>
+                <td class="num">{y.bonus_cents ? money0(y.bonus_cents) : "—"}</td>
+                <td class="num">{y.interessement_cents + y.participation_cents + y.abondement_cents ? money0(y.interessement_cents + y.participation_cents + y.abondement_cents) : "—"}
+                  {#if y.placed_cents}<div class="muted small">{money0(y.placed_cents)} placés</div>{/if}</td>
+                <td class="num">{y.health_cents + y.provident_cents ? money0(y.health_cents + y.provident_cents) : "—"}</td>
+                <td class="num"><b>{money0(y.monthly_net_cents)}</b></td>
+                <td class="num">{pct1(y.change)}</td>
+                <td class="num" class:pos={(y.real_change ?? 0) > 0.0005} class:neg={(y.real_change ?? 0) < -0.0005}
+                  title="Inflation {y.year} : {shareOf(y.inflation)}{y.inflation_estimated ? ' (hypothèse, pas encore publiée par l\'Insee)' : ' (Insee)'}">{pct1(y.real_change)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <p class="muted small">Cumul : {money0(r.total_net_paid_cents)} nets versés et {money0(r.total_tax_cents)} d'impôt prélevé sur {r.payslips} bulletins.
+        {#each r.persons as p}{#if p.median_ratio}{several ? ` ${nameOf(p.person_id)} :` : ""} ton net mensuel est à {shareOf(p.median_ratio)} du salaire médian du privé ({money0(r.median_net_monthly_cents)} net par mois en équivalent temps plein, Insee 2023).{/if}{/each}</p>
+    </section>
+
+    <section class="grid2">
+      <div class="card">
+        <h3>Ce que ton salaire permet d'épargner</h3>
+        {#if ov.advice}
+        {@const a = ov.advice}
+        <table class="compact">
+          <tbody>
+            <tr><td>Salaire net versé{several ? " (foyer)" : ""}</td><td class="num">{money0(a.salary_monthly_cents)}</td></tr>
+            {#if a.other_income_monthly_cents}<tr><td>Autres revenus (budget)</td><td class="num">+ {money0(a.other_income_monthly_cents)}</td></tr>{/if}
+            {#if a.expenses_source !== "aucune"}
+              <tr><td>Dépenses <span class="muted small">d'après {SOURCE[a.expenses_source]}</span></td><td class="num">− {money0(a.expenses_monthly_cents)}</td></tr>
+              <tr class="total"><td>Épargne possible</td><td class="num"><b class:pos={a.possible_monthly_cents > 0} class:neg={a.possible_monthly_cents < 0}>{money0(a.possible_monthly_cents)}</b>
+                {#if a.possible_rate !== null}<span class="muted small"> · {shareOf(a.possible_rate)}</span>{/if}</td></tr>
+              <tr><td>Épargne maximale <Help entry={{ title: "Épargne maximale", text: "Ce qu'il resterait si tu ne gardais que les dépenses contraintes (logement, crédits, impôts, assurances, énergie, alimentation, transport…). C'est un plafond théorique, pas un objectif.", example: "3 000 € de revenus − 1 500 € de dépenses contraintes : 1 500 € par mois au maximum." }} /></td>
+                <td class="num">{money0(a.max_monthly_cents)}{#if a.max_rate !== null}<span class="muted small"> · {shareOf(a.max_rate)}</span>{/if}</td></tr>
+              {#if a.actual_monthly_cents !== null && a.actual_source !== "budget"}
+                <tr><td>Épargne réelle <span class="muted small">d'après {SOURCE[a.actual_source]}</span></td><td class="num">{money0(a.actual_monthly_cents)}</td></tr>
+              {/if}
+            {/if}
+          </tbody>
+        </table>
+        {#if a.expenses_source === "aucune"}
+          <p class="muted small">Pour chiffrer ton épargne possible, il faut tes dépenses :
+            <button class="bridge" onclick={openImport}>importer mes relevés</button> ou <button class="bridge" onclick={openBudgetEditor}>remplir mon budget</button></p>
+        {/if}
+        {#if a.tax}
+          <p class="muted small">Impôt estimé sur tes salaires : {money0(a.tax.tax_cents)} par an pour {String(a.tax.parts).replace(".", ",")} part{a.tax.parts > 1 ? "s" : ""}, tranche marginale {shareOf(a.tax.marginal_rate)}
+            (barème 2026, salaires seulement, sans réductions ni décote ; un salaire sans bulletin est repris de ton budget). Ton avis d'impôt fait foi.</p>
+        {/if}
+        {/if}
+        {#each ov.links as l}
+          {@const ps = r.persons.find((p) => p.person_id === l.person_id)}
+          {#if ps}
+            <div class="link-box">
+              {#if l.linked_line}
+                <span>✓ Ton budget{several ? ` (${nameOf(l.person_id)})` : ""} suit tes bulletins : {money0(ps.net_paid_monthly_cents)} par mois.</span>
+                <button class="btn ghost tiny" onclick={() => link(l.person_id, false)}>Ne plus suivre</button>
+              {:else}
+                <span>Budget{several ? ` de ${nameOf(l.person_id)}` : ""} : {l.manual_monthly_cents ? `${money0(l.manual_monthly_cents)} saisis à la main` : "pas de salaire saisi"} ; tes bulletins donnent {money0(ps.net_paid_monthly_cents)} par mois.</span>
+                <button class="btn tiny" onclick={() => link(l.person_id, true)}>Utiliser mes bulletins dans le budget</button>
+              {/if}
+            </div>
+          {/if}
+        {/each}
+      </div>
+
+      <div class="card">
+        <h3>Ton plan d'épargne, dans l'ordre</h3>
+        <ol class="steps">
+          {#each ov.advice.steps as s (s.key)}
+            <li class:done={s.done}>
+              <div class="step-head"><span class="dot" aria-hidden="true">{s.done ? "✓" : ""}</span><b>{s.title}</b></div>
+              <p class="muted small">{s.detail}</p>
+              {#if s.gain_cents}<p class="small gain">Gain estimé : {money0(s.gain_cents)} par an</p>{/if}
+              {#if s.action && s.view}<button class="bridge" onclick={() => act(s)}>{s.action}</button>{/if}
+              {#if s.key === "abondement" || s.key === "interessement"}<button class="bridge" onclick={() => openExtra()}>Noter un versement</button>{/if}
+            </li>
+          {/each}
+        </ol>
+        {#each ov.advice.notes as n}<p class="small note">{n}</p>{/each}
+      </div>
+    </section>
+
+    <section class="grid2">
+      <div class="card">
+        <div class="card-head"><h3>Bulletins</h3><span class="muted small">{ov.payslips.length} enregistrés · clique pour corriger</span></div>
+        <table class="compact">
+          <tbody>
+            {#each showAll ? ov.payslips : ov.payslips.slice(0, 12) as p (p.id)}
+              <tr class="clickable" onclick={() => openEdit(p)}>
+                <td>{monthLabel(p.month, true)}<div class="muted small">{several ? `${nameOf(p.person_id)} · ` : ""}{p.employer || "Employeur non précisé"}{p.source === "pdf" ? " · PDF" : ""}</div></td>
+                <td class="num">{p.gross_cents ? money0(p.gross_cents) : "—"}<div class="muted small">brut</div></td>
+                <td class="num">{money(p.net_paid_cents)}<div class="muted small">net payé</div></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if ov.payslips.length > 12}<button class="link" onclick={() => (showAll = !showAll)}>{showAll ? "Voir moins" : `Voir les ${ov.payslips.length} bulletins`}</button>{/if}
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Épargne salariale et primes hors bulletin</h3><Help entry={PAYSLIP_HELP.extra} /></div>
+        {#if ov.extras.length}
+          <table class="compact">
+            <tbody>
+              {#each ov.extras as e (e.id)}
+                <tr class="clickable" onclick={() => openExtra(e)}>
+                  <td>{EXTRA_LABELS[e.kind]}<div class="muted small">{new Date(e.date + "T00:00:00").toLocaleDateString("fr-FR")}{several ? ` · ${nameOf(e.person_id)}` : ""}{e.label ? ` · ${e.label}` : ""}</div></td>
+                  <td class="num">{money0(e.amount_cents)}<div class="muted small">{e.kind === "abondement" ? "offert" : e.placed ? "placé, exonéré" : "perçu, imposable"}</div></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {:else}
+          <p class="muted small">Intéressement, participation et abondement ne figurent pas toujours sur le bulletin. Note-les ici : Thunes te dit s'il vaut mieux les placer ou les percevoir.</p>
+        {/if}
+        <button class="btn ghost" onclick={() => openExtra()}>+ Ajouter</button>
+      </div>
+    </section>
+  {:else if !error}
+    <p class="muted">Calcul…</p>
+  {/if}
+</div>
+
+{#if editing}
+  {@const ed = editing}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (editing = null)}>
+    <aside class="drawer" aria-label="Bulletin de paie">
+      <header>
+        <h2>{ed.file ? `Vérifier le bulletin ${queueTotal - queue.length} sur ${queueTotal}` : ed.p.id ? "Corriger le bulletin" : "Nouveau bulletin"}</h2>
+        <button class="btn ghost" onclick={() => (editing = null)} aria-label="Fermer">✕</button>
+      </header>
+      {#if ed.file}
+        <p class="muted small">Lu dans <b>{ed.file}</b>. Compare chaque montant avec ton bulletin : la ligne d'où il vient est indiquée dessous. Rien n'est enregistré avant ta validation.</p>
+        {#each ed.notes as n}<p class="field-warn">{n}</p>{/each}
+      {/if}
+      <div class="form">
+        {#if persons.length > 1}
+          <label class="field"><span>Personne</span>
+            <select class="input" bind:value={ed.p.person_id}>{#each persons as p}<option value={p.id}>{p.name}</option>{/each}</select></label>
+        {/if}
+        <label class="field"><span>Mois <Help entry={PAYSLIP_HELP.month} /></span>
+          <input class="input" type="month" max={today().slice(0, 7)} bind:value={ed.p.month} /></label>
+        <label class="field"><span>Employeur <Help entry={PAYSLIP_HELP.employer} /></span>
+          <input class="input" list="employers" placeholder="Ex. : ACME SAS" bind:value={ed.p.employer} />
+          <datalist id="employers">{#each ov?.employers ?? [] as e}<option value={e}></option>{/each}</datalist></label>
+        {#each AMOUNTS as f (f.key)}
+          {@const v = ed.p[f.key] as number | null}
+          <label class="field"><span>{f.label} <Help entry={PAYSLIP_HELP[f.key]} /></span>
+            <div class="amount"><input class="input num" inputmode="decimal" placeholder={f.key === "net_paid_cents" ? "obligatoire" : "facultatif"}
+              value={v ? amountField(v) : v === 0 && f.key === "tax_cents" ? "0" : ""} onchange={(e) => setAmount(f.key, e.currentTarget.value, e.currentTarget)} /><em>€</em></div>
+            {#if ed.evidence[EVIDENCE_KEY[f.key] ?? ""]}<small class="evidence">Lu : « {ed.evidence[EVIDENCE_KEY[f.key] ?? ""]} »</small>{/if}
+            {#if f.key === "net_paid_cents" && suggestedNet !== null}
+              <button class="bridge small" type="button" onclick={() => ed.p.net_paid_cents = suggestedNet ?? 0}>Calculer : {money(suggestedNet)}</button>
+            {/if}
+          </label>
+          {#if f.key === "tax_cents"}
+            <label class="field"><span>Taux du prélèvement <Help entry={PAYSLIP_HELP.tax_rate} /></span>
+              <div class="amount"><input class="input num" inputmode="decimal" placeholder="ex. 5,4"
+                value={ed.p.tax_rate !== null ? String(Math.round(ed.p.tax_rate * 1000) / 10).replace(".", ",") : ""} onchange={(e) => setRate(e.currentTarget.value)} /><em>%</em></div></label>
+          {/if}
+        {/each}
+      </div>
+      <details open={!!ed.file || DETAILS.some((d) => ed.p[d.key] !== null)}>
+        <summary>Primes, mutuelle, titres-restaurant… (facultatif)</summary>
+        <div class="form">
+          {#each DETAILS as f (f.key)}
+            {@const v = ed.p[f.key] as number | null}
+            <label class="field"><span>{f.label} <Help entry={PAYSLIP_HELP[f.key]} /></span>
+              <div class="amount"><input class="input num" inputmode="decimal" placeholder="facultatif"
+                value={v ? amountField(v) : ""} onchange={(e) => setAmount(f.key, e.currentTarget.value, e.currentTarget)} /><em>€</em></div>
+              {#if ed.evidence[EVIDENCE_KEY[f.key] ?? ""]}<small class="evidence">Lu : « {ed.evidence[EVIDENCE_KEY[f.key] ?? ""]} »</small>{/if}
+            </label>
+          {/each}
+          <label class="field wide"><span>Note</span><input class="input" placeholder="Ex. : augmentation, changement de poste, arrêt maladie…" bind:value={ed.p.note} /></label>
+        </div>
+      </details>
+      {#each checks as c}<p class="field-warn">{c}</p>{/each}
+      {#if formError}<p class="field-error">{formError}</p>{/if}
+      <div class="drawer-actions">
+        <button class="btn primary" onclick={save} disabled={saving}>{ed.file && queue.length ? "Enregistrer et passer au suivant" : "Enregistrer"}</button>
+        {#if ed.file}<button class="btn" onclick={next}>{queue.length ? "Ignorer ce bulletin" : "Ignorer"}</button>{/if}
+        {#if ed.p.id}<button class="btn ghost danger" onclick={() => remove(ed.p)}>{armed === `le bulletin de ${monthLabel(ed.p.month, true)}` ? "Confirmer la suppression" : "Supprimer"}</button>{/if}
+      </div>
+    </aside>
+  </div>
+{/if}
+
+{#if extra}
+  {@const ex = extra}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (extra = null)}>
+    <aside class="drawer narrow" aria-label="Épargne salariale">
+      <header>
+        <h2>{ex.id ? "Modifier" : "Ajouter"} : épargne salariale ou prime</h2>
+        <button class="btn ghost" onclick={() => (extra = null)} aria-label="Fermer">✕</button>
+      </header>
+      <p class="muted small">{PAYSLIP_HELP.extra.text}</p>
+      <div class="form">
+        {#if persons.length > 1}
+          <label class="field"><span>Personne</span>
+            <select class="input" bind:value={ex.person_id}>{#each persons as p}<option value={p.id}>{p.name}</option>{/each}</select></label>
+        {/if}
+        <label class="field"><span>Type</span>
+          <select class="input" bind:value={ex.kind}>{#each Object.entries(EXTRA_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}</select></label>
+        <label class="field"><span>Date de versement</span><input class="input" type="date" max={today()} bind:value={ex.date} /></label>
+        <label class="field"><span>Montant</span>
+          <div class="amount"><input class="input num" inputmode="decimal" placeholder="ex. 1 500" bind:value={extraAmount} /><em>€</em></div></label>
+        {#if ex.kind === "interessement" || ex.kind === "participation"}
+          <label class="check wide"><input type="checkbox" bind:checked={ex.placed} /> Placé sur le PEE ou le PER collectif (exonéré d'impôt sur le revenu)</label>
+        {/if}
+        <label class="field wide"><span>Libellé</span><input class="input" placeholder="Ex. : intéressement 2025" bind:value={ex.label} /></label>
+      </div>
+      {#if ex.kind === "abondement"}<p class="muted small">Plafond légal de l'abondement sur le PEE : {money0(3_844_80)} par an en 2026 (8 % du plafond de la Sécurité sociale).</p>{/if}
+      {#if extraError}<p class="field-error">{extraError}</p>{/if}
+      <div class="drawer-actions">
+        <button class="btn primary" onclick={saveExtra}>Enregistrer</button>
+        {#if ex.id}<button class="btn ghost danger" onclick={() => removeExtra(ex)}>{armed === `extra-${ex.id}` ? "Confirmer la suppression" : "Supprimer"}</button>{/if}
+      </div>
+    </aside>
+  </div>
+{/if}
+
+<svelte:window onkeydown={(e) => {
+  if (e.defaultPrevented || e.key !== "Escape") return;
+  if (extra) extra = null;
+  else if (editing) editing = null;
+}} />
+
+<style>
+  .wrap { display: flex; flex-direction: column; gap: 16px; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .intro { max-width: 520px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .empty { align-items: flex-start; }
+  .empty-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  h3 { font-size: 14px; font-weight: 600; margin: 0; }
+  p { margin: 0; }
+  .muted { color: var(--text-secondary); }
+  .small { font-size: 12px; }
+  .error { color: var(--bad); margin: 0; }
+  .pos { color: var(--good); }
+  .neg { color: var(--bad); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .kpi { gap: 2px; }
+  .kpi b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .periods { display: flex; gap: 6px; }
+  .tab { border: 1px solid var(--border); background: var(--surface-1); padding: 4px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+  .tab.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px; padding: 4px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 6px 4px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tr.total td { border-top: 1px solid var(--text-muted); }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .clickable { cursor: pointer; }
+  .clickable:hover td { background: var(--surface-2); }
+  .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; font-size: 13px; align-self: flex-start; }
+  .link-box { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; }
+  .tiny { padding: 3px 10px; font-size: 12px; }
+  .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+  .steps li { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+  .steps li.done { opacity: 0.75; }
+  .step-head { display: flex; gap: 8px; align-items: baseline; font-size: 13px; width: 100%; }
+  .dot { flex: 0 0 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: var(--good); }
+  .done .dot { border-color: var(--good); }
+  .steps p { padding-left: 24px; }
+  .steps .bridge { margin-left: 24px; }
+  .gain { color: var(--good); }
+  .note { padding: 8px 10px; background: var(--surface-2); border-radius: 8px; }
+  .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 20; display: flex; justify-content: flex-end; }
+  .drawer { width: min(720px, 96vw); height: 100%; overflow-y: auto; background: var(--bg); padding: 24px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow); animation: slide 160ms ease-out; }
+  .drawer.narrow { width: min(520px, 96vw); }
+  .drawer header { display: flex; justify-content: space-between; align-items: center; }
+  .drawer h2 { font-size: 18px; margin: 0; }
+  @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
+  .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 16px; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .field > span { color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; }
+  .wide { grid-column: 1 / -1; }
+  .amount { position: relative; }
+  .amount .input { width: 100%; padding-right: 40px; text-align: right; }
+  .amount em { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); pointer-events: none; font-size: 12px; }
+  .evidence { color: var(--text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .drawer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .danger { color: var(--bad); }
+</style>

@@ -21,6 +21,7 @@
   const PAGES: Item[] = [
     { id: "p-patrimoine", group: "Aller à", label: "Patrimoine", hint: "tableau de bord, comptes, santé financière", run: () => go("patrimoine") },
     { id: "p-flux", group: "Aller à", label: "Budget › Vue d'ensemble", hint: "revenus, dépenses, budget prévu", run: () => go("budget", "flux") },
+    { id: "p-salaire", group: "Aller à", label: "Budget › Salaire", hint: "bulletins de paie, évolution, plan d'épargne", run: () => go("budget", "salaire") },
     { id: "p-ops", group: "Aller à", label: "Budget › Opérations", hint: "toutes les opérations", run: () => openOperations({}) },
     { id: "p-classer", group: "Aller à", label: "Opérations à classer", run: () => openOperations({ uncategorized: true }) },
     { id: "p-commun", group: "Aller à", label: "Budget › Compte commun", hint: "virements du mois", run: () => go("budget", "commun") },

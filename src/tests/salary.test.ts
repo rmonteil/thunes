@@ -1,0 +1,125 @@
+// Écran Budget › Salaire : chiffres clés, import d'un bulletin PDF vérifié avant
+// enregistrement, et lien entre le budget et les bulletins.
+import { flushSync, mount, tick, unmount } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const calls: { cmd: string; args: unknown }[] = [];
+const slip = {
+  id: 1, person_id: 1, month: "2026-03", employer: "ACME SAS", gross_cents: 450000, net_before_tax_cents: 342000,
+  net_taxable_cents: 361000, tax_cents: 27075, tax_rate: 0.075, net_paid_cents: 305925, bonus_cents: 50000,
+  health_cents: 3600, provident_cents: 2250, meal_employee_cents: 9000, meal_employer_cents: 11000,
+  employer_cost_cents: 630000, note: "", source: "pdf",
+};
+const year = (y: number, monthly: number, change: number | null) => ({
+  year: y, months: 12, complete: true, gross_cents: monthly * 12 * 1.3, net_before_tax_cents: monthly * 12, net_taxable_cents: monthly * 12.4,
+  tax_cents: monthly * 0.6, net_paid_cents: monthly * 11.4, bonus_cents: 0, health_cents: 43200, provident_cents: 0, meal_employee_cents: 0,
+  meal_employer_cents: 0, employer_cost_cents: 0, interessement_cents: 0, participation_cents: 0, abondement_cents: 0, other_extras_cents: 0,
+  placed_cents: 0, monthly_net_cents: monthly, tax_rate: 0.05, net_to_gross: 0.77, change, inflation: 0.02, inflation_estimated: false,
+  real_change: change === null ? null : change - 0.02,
+});
+const overview = {
+  report: {
+    years: [year(2024, 300000, null), year(2025, 315000, 0.05)],
+    months: [{ month: "2026-03", gross_cents: 450000, net_before_tax_cents: 342000, net_paid_cents: 305925, tax_cents: 27075, bonus_cents: 50000 }],
+    trend: { from_year: 2024, to_year: 2025, nominal: 0.05, inflation: 0.009, real: 0.0406, first_monthly_cents: 300000, last_monthly_cents: 315000 },
+    persons: [{ person_id: 1, employer: "ACME SAS", last_month: "2026-03", months_12m: 12, net_paid_monthly_cents: 300000, net_before_tax_monthly_cents: 315000,
+      net_taxable_annual_cents: 3900000, taxable_year: 2025, per_ceiling_cents: 471000, median_ratio: 1.44, last_tax_rate: 0.075 }],
+    total_net_paid_cents: 7200000, total_tax_cents: 400000, payslips: 24, median_net_monthly_cents: 218300,
+  },
+  advice: {
+    salary_monthly_cents: 300000, other_income_monthly_cents: 0, expenses_monthly_cents: 200000, essential_monthly_cents: 140000,
+    expenses_source: "operations", possible_monthly_cents: 100000, max_monthly_cents: 160000, possible_rate: 0.33, max_rate: 0.53,
+    actual_monthly_cents: 80000, actual_source: "operations",
+    tax: { taxable_cents: 3510000, parts: 1, tax_cents: 350000, marginal_rate: 0.3, average_rate: 0.1 },
+    steps: [{ key: "per", title: "Verser sur un PER : jusqu'à 4 710 € déductibles cette année", detail: "…", amount_cents: 471000, gain_cents: 141300, done: false, view: "objectifs", tab: null, action: "Voir les plafonds" }],
+    notes: ["Depuis 2024, ton salaire net a progressé de 5 %."],
+  },
+  payslips: [slip],
+  extras: [],
+  employers: ["ACME SAS"],
+  links: [{ person_id: 1, linked_line: null, manual_monthly_cents: 280000 }],
+  persons: [1],
+};
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async (cmd: string, args: unknown) => {
+    calls.push({ cmd, args });
+    switch (cmd) {
+      case "salary_overview":
+        return overview;
+      case "payslip_read":
+        return { payslip: { ...slip, id: 0, month: "2026-04" }, evidence: { net_paid: "NET PAYÉ EN EUROS 3 059,25" }, notes: [], person_guessed: true };
+      case "payslip_checks":
+        return [];
+      case "save_payslip":
+        return 2;
+      default:
+        return null;
+    }
+  }),
+}));
+
+// ECharts a besoin d'un vrai canvas : remplacé par un bloc vide.
+vi.mock("../lib/Chart.svelte", async () => await import("./ChartStub.svelte"));
+
+import Salary from "../lib/Salary.svelte";
+
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await vi.advanceTimersByTimeAsync(300);
+    await tick();
+  }
+}
+
+describe("écran Salaire", () => {
+  let target: HTMLElement;
+  let app: ReturnType<typeof mount> | undefined;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    calls.length = 0;
+    target = document.body.appendChild(document.createElement("div"));
+  });
+  afterEach(() => {
+    if (app) unmount(app);
+    target.remove();
+    vi.useRealTimers();
+  });
+
+  it("montre l'évolution, le plan d'épargne et propose de relier le budget", async () => {
+    app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
+    await settle();
+    const text = target.textContent ?? "";
+    expect(text).toContain("Pouvoir d'achat depuis 2024");
+    expect(text).toContain("Verser sur un PER");
+    expect(text).toContain("Gain estimé");
+    const link = [...target.querySelectorAll("button")].find((b) => b.textContent?.includes("Utiliser mes bulletins"))!;
+    link.click();
+    await settle();
+    expect(calls.some((c) => c.cmd === "link_salary_budget")).toBe(true);
+  });
+
+  it("importe un bulletin PDF : vérification puis enregistrement", async () => {
+    app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
+    await settle();
+    const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([new Uint8Array([37, 80, 68, 70])], "bulletin-avril.pdf", { type: "application/pdf" });
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array([37, 80, 68, 70]).buffer });
+    Object.defineProperty(input, "files", { value: [file] });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    flushSync();
+    const drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
+    expect(drawer).not.toBeNull();
+    expect(drawer.textContent).toContain("Vérifier le bulletin 1 sur 1");
+    expect(drawer.textContent).toContain("bulletin-avril.pdf");
+    expect(drawer.textContent).toContain("NET PAYÉ EN EUROS");
+    // rien n'est enregistré avant validation
+    expect(calls.some((c) => c.cmd === "save_payslip")).toBe(false);
+    [...drawer.querySelectorAll("button")].find((b) => b.textContent === "Enregistrer")!.click();
+    await settle();
+    const saved = calls.find((c) => c.cmd === "save_payslip")!.args as { payslip: { month: string; net_paid_cents: number } };
+    expect(saved.payslip.month).toBe("2026-04");
+    expect(saved.payslip.net_paid_cents).toBe(305925);
+    expect(target.querySelector('aside[aria-label="Bulletin de paie"]')).toBeNull();
+  });
+});

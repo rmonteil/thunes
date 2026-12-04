@@ -81,6 +81,9 @@ pub struct Inputs<'a> {
     /// Âge de la personne de référence, s'il est connu.
     pub age: Option<u32>,
     pub today: NaiveDate,
+    /// Net imposable annuel des salaires d'après les bulletins de paie, par personne :
+    /// prioritaire sur le budget pour le plafond PER.
+    pub salary_taxable: &'a BTreeMap<i64, Cents>,
 }
 
 // ------------------------------------------------------------------ sorties
@@ -297,6 +300,8 @@ pub struct PerCeiling {
     pub person_id: Option<i64>,
     pub professional_income_cents: Cents,
     pub ceiling_cents: Cents,
+    /// Calculé sur le net imposable des bulletins de paie (sinon estimé depuis le budget).
+    pub from_payslips: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1120,7 +1125,19 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     const NET_PAID_TO_TAXABLE: f64 = 1.10;
     let mut pro: BTreeMap<Option<i64>, (f64, f64)> = BTreeMap::new();
     let hh = household_factor(inp);
+    // Les bulletins de paie donnent le vrai net imposable : ils remplacent les
+    // salaires et primes du budget de la personne.
+    let from_slips: Vec<i64> = inp.salary_taxable.keys().copied().filter(|p| inp.persons.contains(p)).collect();
+    for p in &from_slips {
+        let annual = inp.salary_taxable[p] as f64;
+        let e = pro.entry(Some(*p)).or_default();
+        e.0 += annual;
+        e.1 += crate::salary::tax::taxable_from_salaries(inp.salary_taxable[p]) as f64;
+    }
     for l in inp.profile.incomes.iter().filter(|l| l.kind.is_professional()) {
+        if l.kind != IncomeKind::Independant && l.person_id.is_some_and(|p| from_slips.contains(&p)) {
+            continue;
+        }
         let f = line_factor(l.person_id, inp, hh);
         if f > 0.0 {
             let annual = l.amount_cents as f64 * l.frequency.per_year() * f;
@@ -1142,6 +1159,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
             person_id,
             professional_income_cents: c(annual),
             ceiling_cents: c((base * 0.10).clamp(floor, cap)),
+            from_payslips: person_id.is_some_and(|p| from_slips.contains(&p)),
         })
         .collect();
     Ceilings { accounts, maturities, per }
