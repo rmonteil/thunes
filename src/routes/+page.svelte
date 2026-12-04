@@ -26,6 +26,9 @@
   import type { AccountKind, Link, SyncReport } from "$lib/api";
   import { ago } from "$lib/format";
   import { themeChanged } from "$lib/theme.svelte";
+  import { appVersion, loadVersion } from "$lib/version.svelte";
+
+  loadVersion();
 
   let status = $state<VaultStatus | null>(null);
   let data = $state<DashboardData | null>(null);
@@ -236,6 +239,7 @@
         <span class="ico" aria-hidden="true">⚙</span>Réglages
       </button>
       <button class="item" onclick={lock}><span class="ico" aria-hidden="true">🔒</span>Verrouiller</button>
+      {#if appVersion.value}<small class="version" title="Version de Thunes installée">Thunes {appVersion.value}</small>{/if}
     </nav>
 
     <main>
@@ -451,6 +455,7 @@
   .spin { display: inline-block; animation: spin 900ms linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .spacer { flex: 1; }
+  .version { font-size: 12px; color: var(--text-muted); padding: 8px 12px 0; }
   main { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1400px; width: 100%; }
   .top { display: flex; justify-content: space-between; align-items: center; }
   h1 { font-size: 22px; }

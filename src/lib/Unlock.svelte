@@ -1,6 +1,9 @@
 <script lang="ts">
   import { dropzone } from "./drop.svelte";
   import { api, errorMessage } from "./api";
+  import { appVersion, loadVersion } from "./version.svelte";
+
+  loadVersion();
 
   let { exists, onUnlocked }: { exists: boolean; onUnlocked: () => void } = $props();
 
@@ -98,6 +101,7 @@
     {/if}
     <input bind:this={fileInput} hidden type="file" accept=".thunes" onchange={(e) => { restoreFile = e.currentTarget.files?.[0] ?? null; error = ""; }} />
     <p class="hint muted">Données stockées uniquement en local, chiffrées en AES-256.</p>
+    {#if appVersion.value}<p class="version muted">Version {appVersion.value}</p>{/if}
   </form>
 </div>
 
@@ -126,6 +130,7 @@
   .submit { justify-content: center; padding: 10px; margin-top: 4px; }
   .hint { font-size: 12px; text-align: center; }
   .ok { color: var(--good); }
+  .version { font-size: 12px; text-align: center; margin-top: -8px; }
   .linkish { border: 0; background: none; color: var(--link); cursor: pointer; font: inherit; font-size: 12.5px; padding: 0; text-align: center; }
   .linkish:hover { text-decoration: underline; }
 </style>
