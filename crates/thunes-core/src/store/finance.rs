@@ -26,9 +26,9 @@ impl Store {
     /// Opérations de tous les comptes depuis une date, les plus anciennes d'abord.
     pub fn operations_since(&self, since: NaiveDate) -> Result<Vec<Operation>> {
         let mut stmt = self.conn.prepare(
-            // Libellé + contrepartie, comme la page Opérations : une opération a la
+            // Libellé et contrepartie, comme la page Opérations : une opération a la
             // même catégorie sur tous les écrans.
-            "SELECT account_id, date, TRIM(label || ' ' || COALESCE(counterparty, '')), amount_cents, category
+            "SELECT account_id, date, label, counterparty, amount_cents, category
              FROM operations WHERE date >= ?1 ORDER BY date, id",
         )?;
         let rows = stmt.query_map(params![since.format("%Y-%m-%d").to_string()], |r| {
@@ -36,8 +36,9 @@ impl Store {
                 account_id: r.get(0)?,
                 date: parse_date(1, &r.get::<_, String>(1)?)?,
                 label: r.get(2)?,
-                amount_cents: r.get(3)?,
-                category: super::operations::parse_category(r.get(4)?),
+                counterparty: r.get(3)?,
+                amount_cents: r.get(4)?,
+                category: super::operations::parse_category(r.get(5)?),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

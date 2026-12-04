@@ -96,6 +96,15 @@ Sources de données. Sur un compte commun, une personne seule voit sa quote-part
 chaque opération se change d'un clic, seule ou par lot, et peut devenir une règle (« toujours
 classer ce libellé ainsi »). Les virements entre ses propres comptes sont neutres et masqués.
 
+**Règles de catégorisation** (Réglages › Catégories, ou « Créer une règle… » depuis une
+opération) : le libellé ou le bénéficiaire *contient*, *commence par*, *finit par*, *est
+exactement* ou *contient le mot* un texte (sans tenir compte des majuscules ni des accents),
+avec en option un sens (entrées / sorties), un montant exact ou une fourchette, un compte et
+une exception (« sauf si contient… »). Un aperçu montre, avant d'enregistrer, les opérations
+trouvées et leur catégorie avant / après. Quand plusieurs règles s'appliquent, la plus précise
+gagne ; une catégorie choisie à la main passe avant toutes les règles, sauf si on demande de
+reclasser ces opérations aussi. Les anciennes règles restent valables (« contient »).
+
 ## Valeur et montant versé
 
 Pour chaque compte, la **valeur** est l'encours du jour (plus-values comprises). Pour les
