@@ -105,12 +105,12 @@
   kbd { margin-left: auto; font: inherit; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
   .sections { display: flex; flex-direction: column; gap: 1px; }
   .item, .sub, .more { border: none; background: none; text-align: left; font: inherit; cursor: pointer; border-radius: var(--radius-sm); }
-  .item { display: flex; align-items: center; padding: 7px 10px; margin-top: 6px; color: var(--text-primary); font-weight: 550; }
+  .item { display: flex; align-items: center; padding: 7px 10px; margin-top: 3px; color: var(--text-primary); font-weight: 550; }
   .item.active { background: var(--surface-3); }
   .item:hover:not(.active) { background: var(--surface-2); }
   .ico { display: inline-flex; width: 18px; margin-right: 10px; color: var(--text-muted); }
   .item.open .ico { color: var(--accent); }
-  .sub { padding: 5px 10px 5px 38px; color: var(--text-secondary); font-size: 13.5px; }
+  .sub { padding: 4px 10px 4px 38px; color: var(--text-secondary); font-size: 13.5px; }
   .sub:hover:not(.active) { background: var(--surface-2); color: var(--text-primary); }
   .sub.active { background: var(--accent-soft, var(--surface-3)); color: var(--text-primary); font-weight: 600; }
   .badge { margin-left: auto; background: var(--accent-fill); color: #fff; border-radius: 999px; font-size: 11px; font-weight: 650; padding: 0 7px; line-height: 18px; }
