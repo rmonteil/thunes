@@ -364,6 +364,211 @@ export interface ImportRecord {
   imported_at: string;
 }
 
+// ------------------------------------------------------------ indicateurs financiers
+
+export type Frequency = "mensuel" | "trimestriel" | "annuel";
+export type IncomeKind =
+  | "salaire" | "prime" | "treizieme_mois" | "interessement" | "independant"
+  | "loyers" | "dividendes" | "pension" | "allocations" | "autre";
+export type ExpenseKind =
+  | "logement" | "credit_immo" | "credit_conso" | "impots" | "assurances" | "energie" | "telecom"
+  | "transport" | "alimentation" | "enfants" | "sante" | "abonnements" | "shopping" | "restaurants"
+  | "loisirs" | "vacances" | "dons" | "autre";
+export type OpCategory =
+  | { type: "revenu"; kind: IncomeKind }
+  | { type: "depense"; kind: ExpenseKind }
+  | { type: "epargne" }
+  | { type: "interne" }
+  | { type: "inconnu" };
+
+export interface IncomeLine {
+  id: string;
+  person_id: number | null;
+  label: string;
+  kind: IncomeKind;
+  amount_cents: number;
+  frequency: Frequency;
+}
+export interface ExpenseLine {
+  id: string;
+  person_id: number | null;
+  label: string;
+  kind: ExpenseKind;
+  amount_cents: number;
+  frequency: Frequency;
+  essential: boolean | null;
+}
+export interface AccountMeta {
+  annual_fee: number | null;
+  opened_on: string | null;
+}
+export interface CategoryRule {
+  pattern: string;
+  category: OpCategory;
+}
+export type SavingsSource = "auto" | "declared" | "measured";
+export interface FinanceProfile {
+  incomes: IncomeLine[];
+  expenses: ExpenseLine[];
+  accounts: Record<string, AccountMeta>;
+  withdrawal_rate: number;
+  fire_annual_spending_cents: number | null;
+  fire_include_main_residence: boolean;
+  savings_source: SavingsSource;
+  emergency_target_months: number;
+  inflation: number;
+  category_rules: CategoryRule[];
+}
+
+export interface KindAmount<K> {
+  kind: K;
+  amount_cents: number;
+}
+export interface Budget {
+  income_monthly_cents: number;
+  recurring_income_monthly_cents: number;
+  variable_income_monthly_cents: number;
+  passive_income_monthly_cents: number;
+  income_by_kind: KindAmount<IncomeKind>[];
+  expenses_monthly_cents: number;
+  essential_monthly_cents: number;
+  discretionary_monthly_cents: number;
+  expenses_by_kind: KindAmount<ExpenseKind>[];
+  auto_loan_monthly_cents: number;
+  loan_principal_monthly_cents: number;
+  savings_capacity_monthly_cents: number;
+  remaining_to_live_monthly_cents: number;
+  savings_rate: number | null;
+  max_savings_rate: number | null;
+  savings_rate_without_bonus: number | null;
+  has_incomes: boolean;
+  has_expenses: boolean;
+}
+export interface MonthSavings {
+  month: string;
+  savings_cents: number;
+  rate: number | null;
+  unknown: boolean;
+}
+export interface Measured {
+  months: MonthSavings[];
+  last_12m_cents: number;
+  months_known: number;
+  monthly_avg_cents: number | null;
+  rate: number | null;
+  excluded_accounts: string[];
+}
+export interface MonthFlows {
+  month: string;
+  income_cents: number;
+  expense_cents: number;
+  savings_cents: number;
+  by_expense: KindAmount<ExpenseKind>[];
+}
+export interface Spending {
+  months: MonthFlows[];
+  avg_income_cents: number;
+  avg_expense_cents: number;
+  avg_by_expense: KindAmount<ExpenseKind>[];
+  avg_by_income: KindAmount<IncomeKind>[];
+  unknown_share: number;
+  top_unknown: { label: string; count: number; total_cents: number }[];
+  recurring: { label: string; category: OpCategory; monthly_cents: number; months: number; last_date: string }[];
+  operations: number;
+}
+export interface Wealth {
+  gross_cents: number;
+  debt_cents: number;
+  net_cents: number;
+  liquid_cents: number;
+  financial_cents: number;
+  real_estate_net_cents: number;
+  main_residence_net_cents: number;
+  by_category: KindAmount<Category>[];
+}
+export interface Indicators {
+  as_of: string;
+  budget: Budget;
+  measured: Measured;
+  spending: Spending;
+  wealth: Wealth;
+  emergency: {
+    liquid_cents: number;
+    monthly_expenses_cents: number;
+    months: number | null;
+    target_months: number;
+    target_cents: number;
+    gap_cents: number;
+  };
+  debt: {
+    monthly_payments_cents: number;
+    ratio: number | null;
+    limit: number;
+    remaining_cents: number;
+    loan_to_value: number | null;
+    loans: { account_id: number; name: string; monthly_cents: number; remaining_cents: number; rate_pct: number; end_date: string }[];
+    extra_capacity_monthly_cents: number | null;
+    borrowing_capacity_20y_cents: number | null;
+    borrowing_capacity_25y_cents: number | null;
+    assumed_rate: number;
+  };
+  fire: {
+    annual_spending_cents: number;
+    withdrawal_rate: number;
+    target_cents: number;
+    assets_cents: number;
+    progress: number | null;
+    passive_income_monthly_cents: number;
+    expected_real_return: number;
+    monthly_savings_cents: number;
+    savings_source: SavingsSource;
+    months_to_fire: number | null;
+    fire_date: string | null;
+    fire_age: number | null;
+    coast_target_cents: number | null;
+    months_saved_per_100: number | null;
+  };
+  returns: {
+    expected_nominal: number | null;
+    expected_real: number | null;
+    irr: number | null;
+    accounts: {
+      account_id: number; name: string; kind: AccountKind; value_cents: number;
+      invested_cents: number | null; gain_cents: number | null; irr: number | null; expected: number;
+    }[];
+  };
+  fees: {
+    annual_cents: number;
+    weighted_fee: number | null;
+    cost_20y_cents: number;
+    accounts: {
+      account_id: number; name: string; kind: AccountKind; value_cents: number; fee: number;
+      estimated: boolean; annual_cents: number; cost_20y_cents: number;
+    }[];
+  };
+  ceilings: {
+    accounts: {
+      account_id: number; name: string; kind: AccountKind; limit_cents: number; used_cents: number;
+      from_invested: boolean; fill: number; room_cents: number;
+    }[];
+    maturities: { account_id: number; name: string; kind: AccountKind; opened_on: string | null; matures_on: string | null; mature: boolean }[];
+    per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number }[];
+  };
+  diversification: {
+    liquid_share: number | null;
+    real_estate_share: number | null;
+    market_share: number | null;
+    crypto_share: number | null;
+    largest_category: KindAmount<Category> | null;
+    largest_category_share: number | null;
+    institutions: { institution: string; deposits_cents: number; total_cents: number; over_guarantee: boolean }[];
+  };
+  runway: { liquid_months: number | null; financial_months: number | null };
+  health: { score: number | null; parts: { key: string; label: string; score: number; weight: number; detail: string }[] };
+  peers: { age: number; bracket: string; median_gross_cents: number; gross_cents: number; ratio: number } | null;
+  insights: { level: "good" | "info" | "warning"; title: string; detail: string }[];
+}
+
 // ------------------------------------------------------------------ personnes
 
 export type Relation = "moi" | "conjoint" | "enfant" | "parent" | "autre";
@@ -517,6 +722,10 @@ export const api = {
   listImports: () => invoke<ImportRecord[]>("list_imports"),
   undoImport: (id: number) => invoke<void>("undo_import", { id }),
   listOperations: (accountId: number) => invoke<ParsedOp[]>("list_operations", { accountId }),
+
+  financeProfile: () => invoke<FinanceProfile>("finance_profile"),
+  saveFinanceProfile: (profile: FinanceProfile) => invoke<void>("save_finance_profile", { profile }),
+  financeIndicators: (scope: Scope | null = null) => invoke<Indicators>("finance_indicators", { scope }),
 };
 
 export function errorMessage(e: unknown): string {

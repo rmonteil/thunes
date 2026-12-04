@@ -10,9 +10,10 @@
   import Links from "$lib/Links.svelte";
   import Projections from "$lib/Projections.svelte";
   import Import from "$lib/Import.svelte";
+  import Indicators from "$lib/Indicators.svelte";
   import People from "$lib/People.svelte";
   import ScopeBar from "$lib/ScopeBar.svelte";
-  import { loadPersons, scope, scopeValue } from "$lib/scope.svelte";
+  import { loadPersons, people, scope, scopeValue } from "$lib/scope.svelte";
   import type { SyncReport } from "$lib/api";
 
   let status = $state<VaultStatus | null>(null);
@@ -23,7 +24,7 @@
   let properties = $state<Property[]>([]);
   const propertyOf = (a: Account | null) => (a ? properties.find((p) => p.account_id === a.id) ?? null : null);
   let error = $state("");
-  let view = $state<"patrimoine" | "personnes" | "connexions" | "projections" | "imports">("patrimoine");
+  let view = $state<"patrimoine" | "personnes" | "connexions" | "projections" | "imports" | "indicateurs">("patrimoine");
   /** Change à chaque modification du périmètre, pour recharger les écrans qui en dépendent. */
   const scopeKey = $derived(JSON.stringify(scope));
   /** Tous les comptes, hors filtre (imports, donations). */
@@ -113,6 +114,7 @@
       <button class="item" class:active={view === "patrimoine"} onclick={() => (view = "patrimoine")}>Patrimoine</button>
       <button class="item" class:active={view === "personnes"} onclick={() => (view = "personnes")}>Personnes</button>
       <button class="item" class:active={view === "connexions"} onclick={() => (view = "connexions")}>Connexions</button>
+      <button class="item" class:active={view === "indicateurs"} onclick={() => (view = "indicateurs")}>Indicateurs</button>
       <button class="item" class:active={view === "projections"} onclick={() => (view = "projections")}>Projections</button>
       <button class="item" class:active={view === "imports"} onclick={() => (view = "imports")}>Imports</button>
       <div class="spacer"></div>
@@ -121,7 +123,7 @@
 
     <main>
       <header class="top">
-        <h1>{{ patrimoine: "Patrimoine", personnes: "Personnes & transmission", connexions: "Connexions", projections: "Projections", imports: "Importer un relevé" }[view]}</h1>
+        <h1>{{ patrimoine: "Patrimoine", personnes: "Personnes & transmission", connexions: "Connexions", projections: "Projections", indicateurs: "Indicateurs financiers", imports: "Importer un relevé" }[view]}</h1>
         <div class="top-actions">
           {#if syncNote}
             <button class="note" onclick={() => (view = "connexions")}>⚠ {syncNote}</button>
@@ -138,12 +140,14 @@
 
       {#if error}<p class="error">{error}</p>{/if}
 
-      {#if view === "patrimoine" || view === "projections"}
+      {#if view === "patrimoine" || view === "projections" || view === "indicateurs"}
         <ScopeBar onChange={refresh} />
       {/if}
 
       {#if view === "projections"}
         {#key scopeKey}<Projections />{/key}
+      {:else if view === "indicateurs"}
+        <Indicators {scope} persons={people.list} />
       {:else if view === "personnes"}
         <People accounts={allAccounts} onChanged={refresh} />
       {:else if view === "imports"}

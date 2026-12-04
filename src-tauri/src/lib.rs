@@ -1,5 +1,6 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
+mod finance;
 mod import;
 mod people;
 mod projections;
@@ -282,6 +283,9 @@ pub fn run() {
             projections::projection_context,
             projections::save_scenarios,
             projections::run_projections,
+            finance::finance_profile,
+            finance::save_finance_profile,
+            finance::finance_indicators,
             people::list_persons,
             people::create_person,
             people::update_person,

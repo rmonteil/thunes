@@ -1,0 +1,324 @@
+use super::profile::*;
+use super::*;
+use crate::realestate::{Loan, PropertyType};
+
+fn d(s: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+}
+
+fn acc(id: i64, kind: AccountKind, institution: &str) -> Account {
+    Account {
+        id,
+        name: format!("compte {id}"),
+        institution: institution.into(),
+        kind,
+        currency: "EUR".into(),
+        archived: false,
+        created_at: String::new(),
+        link_id: None,
+    }
+}
+
+fn val(account_id: i64, date: &str, value: Cents, invested: Option<Cents>) -> Valuation {
+    Valuation { id: 0, account_id, date: d(date), value_cents: value, source: "manual".into(), invested_cents: invested }
+}
+
+fn income(person: Option<i64>, kind: IncomeKind, amount: Cents, frequency: Frequency) -> IncomeLine {
+    IncomeLine { id: String::new(), person_id: person, label: String::new(), kind, amount_cents: amount, frequency }
+}
+
+fn expense(kind: ExpenseKind, amount: Cents) -> ExpenseLine {
+    ExpenseLine { id: String::new(), person_id: None, label: String::new(), kind, amount_cents: amount, frequency: Frequency::Mensuel, essential: None }
+}
+
+struct Fixture {
+    accounts: Vec<Account>,
+    valuations: Vec<Valuation>,
+    properties: Vec<Property>,
+    profile: FinanceProfile,
+    weights: HashMap<i64, f64>,
+    persons: Vec<i64>,
+    household: Vec<i64>,
+    age: Option<u32>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        Self {
+            accounts: vec![],
+            valuations: vec![],
+            properties: vec![],
+            profile: FinanceProfile::default(),
+            weights: HashMap::new(),
+            persons: vec![1],
+            household: vec![1],
+            age: None,
+        }
+    }
+
+    fn add(&mut self, a: Account, vals: Vec<Valuation>) {
+        self.weights.insert(a.id, 1.0);
+        self.accounts.push(a);
+        self.valuations.extend(vals);
+    }
+
+    fn run(&self) -> Indicators {
+        indicators(&Inputs {
+            accounts: &self.accounts,
+            valuations: &self.valuations,
+            properties: &self.properties,
+            operations: &[],
+            profile: &self.profile,
+            weights: &self.weights,
+            persons: &self.persons,
+            household: &self.household,
+            age: self.age,
+            today: d("2026-12-03"),
+        })
+    }
+}
+
+#[test]
+fn budget_savings_rates() {
+    let mut f = Fixture::new();
+    f.profile.incomes = vec![
+        income(Some(1), IncomeKind::Salaire, 3_000_00, Frequency::Mensuel),
+        income(Some(1), IncomeKind::Prime, 6_000_00, Frequency::Annuel),
+    ];
+    f.profile.expenses = vec![
+        expense(ExpenseKind::Logement, 1_000_00),
+        expense(ExpenseKind::Alimentation, 500_00),
+        expense(ExpenseKind::Loisirs, 500_00),
+    ];
+    let b = f.run().budget;
+    assert_eq!(b.income_monthly_cents, 3_500_00);
+    assert_eq!(b.variable_income_monthly_cents, 500_00);
+    assert_eq!(b.expenses_monthly_cents, 2_000_00);
+    assert_eq!(b.essential_monthly_cents, 1_500_00);
+    assert_eq!(b.savings_capacity_monthly_cents, 1_500_00);
+    assert_eq!(b.remaining_to_live_monthly_cents, 2_000_00);
+    assert!((b.savings_rate.unwrap() - 1_500.0 / 3_500.0).abs() < 1e-9);
+    assert!((b.max_savings_rate.unwrap() - 2_000.0 / 3_500.0).abs() < 1e-9);
+    assert!((b.savings_rate_without_bonus.unwrap() - 1_000.0 / 3_000.0).abs() < 1e-9);
+}
+
+#[test]
+fn household_lines_are_split_by_income_when_one_person_is_selected() {
+    let mut f = Fixture::new();
+    f.household = vec![1, 2];
+    f.persons = vec![2];
+    f.profile.incomes = vec![
+        income(Some(1), IncomeKind::Salaire, 3_000_00, Frequency::Mensuel),
+        income(Some(2), IncomeKind::Salaire, 1_000_00, Frequency::Mensuel),
+    ];
+    f.profile.expenses = vec![expense(ExpenseKind::Logement, 2_000_00)];
+    let b = f.run().budget;
+    assert_eq!(b.income_monthly_cents, 1_000_00);
+    // 25 % du loyer du foyer
+    assert_eq!(b.expenses_monthly_cents, 500_00);
+}
+
+#[test]
+fn measured_savings_ignore_market_gains() {
+    let mut f = Fixture::new();
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 2_000_00, Frequency::Mensuel)];
+    // Livret : +200 €/mois.
+    f.add(acc(1, AccountKind::LivretA, "LBP"), vec![
+        val(1, "2025-01-01", 1_000_00, None),
+        val(1, "2026-10-15", 3_000_00, None),
+        val(1, "2026-11-15", 3_200_00, None),
+    ]);
+    // PEA : +100 € versés, +500 € de hausse de marché en novembre.
+    f.add(acc(2, AccountKind::Pea, "Bourso"), vec![
+        val(2, "2025-01-01", 10_000_00, Some(10_000_00)),
+        val(2, "2026-11-20", 10_600_00, Some(10_100_00)),
+    ]);
+    // Crypto sans versé : exclue si sa valeur bouge.
+    f.add(acc(3, AccountKind::Crypto, "Coinbase"), vec![
+        val(3, "2025-01-01", 1_000_00, None),
+        val(3, "2026-11-20", 1_500_00, None),
+    ]);
+    let m = f.run().measured;
+    let nov = m.months.iter().find(|x| x.month == "2026-11").unwrap();
+    assert_eq!(nov.savings_cents, 300_00);
+    assert!((nov.rate.unwrap() - 0.15).abs() < 1e-9);
+    assert_eq!(m.excluded_accounts, vec!["compte 3".to_string()]);
+    assert_eq!(m.months_known, 12);
+}
+
+#[test]
+fn new_accounts_are_not_counted_as_savings() {
+    let mut f = Fixture::new();
+    f.add(acc(1, AccountKind::CompteCourant, ""), vec![val(1, "2026-11-10", 5_000_00, None)]);
+    let m = f.run().measured;
+    assert!(m.months.iter().all(|x| x.unknown));
+    assert_eq!(m.monthly_avg_cents, None);
+}
+
+fn flat(account_id: i64, loan: Option<Loan>, usage: Usage) -> Property {
+    Property {
+        account_id,
+        property_type: PropertyType::Appartement,
+        usage,
+        address: String::new(),
+        commune_code: String::new(),
+        commune_name: String::new(),
+        surface_m2: Some(50.0),
+        purchase_date: d("2020-01-01"),
+        purchase_price_cents: 200_000_00,
+        notary_fees_cents: 0,
+        agency_fees_cents: 0,
+        works_cents: 0,
+        share_pct: 50.0,
+        loan,
+    }
+}
+
+#[test]
+fn debt_and_wealth_with_a_half_owned_mortgaged_flat() {
+    let mut f = Fixture::new();
+    let loan = Loan { amount_cents: 160_000_00, rate_pct: 1.2, months: 300, start_date: d("2020-01-01") };
+    let payment = loan.payment_cents();
+    let remaining = loan.remaining_cents(d("2026-12-03"));
+    f.properties.push(flat(1, Some(loan), Usage::ResidencePrincipale));
+    f.add(acc(1, AccountKind::Immobilier, ""), vec![val(1, "2020-01-01", 200_000_00, None), val(1, "2026-01-01", 240_000_00, None)]);
+    f.weights.insert(1, 0.5);
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 2_500_00, Frequency::Mensuel)];
+    let i = f.run();
+    assert_eq!(i.wealth.gross_cents, 120_000_00);
+    assert_eq!(i.wealth.debt_cents, c(remaining as f64 * 0.5));
+    assert_eq!(i.wealth.main_residence_net_cents, i.wealth.net_cents);
+    // La mensualité du bien est reprise automatiquement, à 50 %.
+    assert_eq!(i.budget.auto_loan_monthly_cents, c(payment as f64 * 0.5));
+    assert_eq!(i.debt.monthly_payments_cents, c(payment as f64 * 0.5));
+    assert!((i.debt.ratio.unwrap() - (payment as f64 * 0.5).round() / 2_500_00.0).abs() < 1e-9);
+    assert!(i.debt.loan_to_value.unwrap() > 0.0);
+    // Le capital remboursé compte comme épargne dans le taux.
+    let principal = i.budget.loan_principal_monthly_cents;
+    assert!(principal > 0 && principal < c(payment as f64 * 0.5));
+    // Résidence principale exclue du patrimoine « FIRE ».
+    assert_eq!(i.fire.assets_cents, 0);
+}
+
+#[test]
+fn xirr_matches_a_simple_annual_return() {
+    let flows = [(d("2024-01-01"), -1_000.0), (d("2025-01-01"), 1_050.0)];
+    assert!((xirr(&flows).unwrap() - 0.05).abs() < 1e-3);
+    // Versement intermédiaire.
+    let flows = [(d("2024-01-01"), -1_000.0), (d("2025-01-01"), -1_000.0), (d("2026-01-01"), 2_200.0)];
+    let r = xirr(&flows).unwrap();
+    assert!(r > 0.06 && r < 0.07, "{r}");
+    assert_eq!(xirr(&[(d("2024-01-01"), 100.0)]), None);
+}
+
+#[test]
+fn irr_per_account_needs_a_year_of_history() {
+    let mut f = Fixture::new();
+    f.add(acc(1, AccountKind::Pea, ""), vec![
+        val(1, "2025-12-03", 10_000_00, Some(10_000_00)),
+        val(1, "2026-12-01", 11_000_00, Some(10_000_00)),
+    ]);
+    f.add(acc(2, AccountKind::Cto, ""), vec![val(2, "2026-06-01", 1_000_00, Some(1_000_00))]);
+    let r = f.run().returns;
+    let pea = r.accounts.iter().find(|a| a.account_id == 1).unwrap();
+    assert!((pea.irr.unwrap() - 0.10).abs() < 0.002);
+    assert_eq!(r.accounts.iter().find(|a| a.account_id == 2).unwrap().irr, None);
+    assert!(r.expected_nominal.unwrap() > 0.06);
+}
+
+#[test]
+fn fire_target_and_date() {
+    assert_eq!(months_to_target(100.0, 50.0, 0.05, 0.0), Some(0));
+    assert_eq!(months_to_target(0.0, 1_200.0, 0.0, 100.0), Some(12));
+    assert_eq!(months_to_target(0.0, 1e12, 0.0, 1.0), None);
+
+    let mut f = Fixture::new();
+    f.age = Some(40);
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 4_000_00, Frequency::Mensuel)];
+    f.profile.expenses = vec![expense(ExpenseKind::Logement, 2_000_00)];
+    f.add(acc(1, AccountKind::Pea, ""), vec![val(1, "2026-01-01", 300_000_00, Some(200_000_00))]);
+    let fire = f.run().fire;
+    assert_eq!(fire.annual_spending_cents, 24_000_00);
+    assert_eq!(fire.target_cents, 600_000_00);
+    assert!((fire.progress.unwrap() - 0.5).abs() < 1e-9);
+    assert_eq!(fire.passive_income_monthly_cents, 1_000_00);
+    assert_eq!(fire.monthly_savings_cents, 2_000_00);
+    assert_eq!(fire.savings_source, SavingsSource::Declared);
+    let m = fire.months_to_fire.unwrap();
+    assert!(m > 36 && m < 120, "{m}");
+    assert!(fire.months_saved_per_100.unwrap() >= 0);
+    assert!(fire.coast_target_cents.unwrap() < 600_000_00);
+}
+
+#[test]
+fn fees_ceilings_and_maturities() {
+    let mut f = Fixture::new();
+    f.add(acc(1, AccountKind::AssuranceVie, "Yomoni"), vec![val(1, "2026-01-01", 50_000_00, Some(40_000_00))]);
+    f.add(acc(2, AccountKind::LivretA, "LBP"), vec![val(2, "2026-01-01", 22_950_00, None)]);
+    f.add(acc(3, AccountKind::Pea, "Bourso"), vec![val(3, "2026-01-01", 20_000_00, Some(15_000_00))]);
+    f.profile.accounts.insert(1, AccountMeta { annual_fee: Some(0.016), opened_on: Some(d("2019-03-01")) });
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 3_000_00, Frequency::Mensuel)];
+    let i = f.run();
+    let av = i.fees.accounts.iter().find(|l| l.account_id == 1).unwrap();
+    assert_eq!(av.annual_cents, 800_00);
+    assert!(!av.estimated);
+    assert!(av.cost_20y_cents > 800_00 * 20);
+    let la = i.ceilings.accounts.iter().find(|l| l.account_id == 2).unwrap();
+    assert!((la.fill - 1.0).abs() < 1e-9);
+    let pea = i.ceilings.accounts.iter().find(|l| l.account_id == 3).unwrap();
+    assert!(pea.from_invested && pea.room_cents == 135_000_00);
+    let m = i.ceilings.maturities.iter().find(|m| m.account_id == 1).unwrap();
+    assert_eq!(m.matures_on, Some(d("2027-03-01")));
+    assert!(!m.mature);
+    // PER : 36 000 × 0,9 × 10 % = 3 240 €, relevé au plancher de 4 710 €.
+    assert_eq!(i.ceilings.per[0].ceiling_cents, 4_710_00);
+    assert!(i.insights.iter().any(|x| x.title.contains("Frais élevés")));
+    assert!(i.insights.iter().any(|x| x.title.contains("au plafond")));
+    assert!(i.insights.iter().any(|x| x.title.contains("cap fiscal")));
+}
+
+#[test]
+fn emergency_runway_health_and_peers() {
+    let mut f = Fixture::new();
+    f.age = Some(35);
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 3_000_00, Frequency::Mensuel)];
+    f.profile.expenses = vec![expense(ExpenseKind::Logement, 1_000_00), expense(ExpenseKind::Loisirs, 1_000_00)];
+    f.add(acc(1, AccountKind::CompteCourant, "Bourso"), vec![val(1, "2026-01-01", 4_000_00, None)]);
+    f.add(acc(2, AccountKind::Pel, "Bourso"), vec![val(2, "2026-01-01", 10_000_00, None)]);
+    let i = f.run();
+    // PEL exclu des liquidités.
+    assert_eq!(i.emergency.liquid_cents, 4_000_00);
+    assert!((i.emergency.months.unwrap() - 2.0).abs() < 1e-9);
+    assert_eq!(i.emergency.gap_cents, 8_000_00);
+    assert!((i.runway.financial_months.unwrap() - 14.0).abs() < 1e-9);
+    let p = i.peers.unwrap();
+    assert_eq!(p.bracket, "30 à 39 ans");
+    assert!(i.health.score.is_some());
+    assert!(i.insights.iter().any(|x| x.title.contains("précaution trop faible")));
+}
+
+#[test]
+fn excluded_accounts_have_no_weight() {
+    let mut f = Fixture::new();
+    f.add(acc(1, AccountKind::CompteCourant, ""), vec![val(1, "2026-01-01", 4_000_00, None)]);
+    f.add(acc(2, AccountKind::CompteCourant, ""), vec![val(2, "2026-01-01", 6_000_00, None)]);
+    f.weights.insert(2, 0.0);
+    assert_eq!(f.run().wealth.net_cents, 4_000_00);
+}
+
+#[test]
+fn euro_formatting() {
+    assert_eq!(euros(1_234_567_89), "1\u{202f}234\u{202f}568 €");
+    assert_eq!(euros(-50_00), "-50 €");
+}
+
+#[test]
+fn profile_serde_defaults() {
+    let p: FinanceProfile = serde_json::from_str("{}").unwrap();
+    assert_eq!(p.withdrawal_rate, 0.04);
+    assert_eq!(p.emergency_target_months, 6.0);
+    p.validate().unwrap();
+    let mut bad = p.clone();
+    bad.withdrawal_rate = 0.5;
+    assert!(bad.validate().is_err());
+}
