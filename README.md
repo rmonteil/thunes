@@ -178,6 +178,16 @@ src/                  Interface SvelteKit (Svelte 5) + ECharts.
   agrégées sont gardées, dans le coffre chiffré.
 - **Plus-value** brute et nette : exonération de la résidence principale, forfaits 7,5 % / 15 %,
   abattements pour durée de détention, IR 19 %, prélèvements sociaux 17,2 %, surtaxe au-delà de 50 000 €.
+- **Crédit** : un ou plusieurs prêts par bien (prêt bancaire, PTZ, prêt employeur, in fine), avec
+  un vrai tableau d'amortissement : à chaque échéance, capital, intérêts et assurance emprunteur
+  (taux sur le capital emprunté ou restant dû, ou montant mensuel, quotité par emprunteur), différé
+  partiel ou total, paliers, frais de dossier et de garantie, remboursements anticipés (même
+  mensualité ou même durée), TAEG. Le tableau de la banque (PDF, CSV ou texte) s'importe : Thunes
+  repère lui-même les colonnes (capital, intérêts, assurance, restant dû), contrôle que chaque ligne
+  s'enchaîne et montre ce qu'il a lu avant d'enregistrer ; il fait alors foi échéance par échéance.
+- Le capital remboursé enrichit (il compte comme épargne) ; les **intérêts et l'assurance sont des
+  coûts** : ils restent des dépenses dans le budget et le taux d'épargne, y compris quand
+  l'échéance est lue dans les relevés de compte.
 
 ## Projections
 
@@ -192,7 +202,8 @@ après 8 ans (12,8 % au-delà de 150 000 € de primes, 30 % avant 8 ans), PER :
 imposés à la tranche choisie + 31,4 % sur les gains. L'ancienneté et les frais de chaque compte
 viennent de la fiche de chaque compte ; l'inflation suit l'hypothèse générale (Réglages) sauf si le scénario en fixe une. Livret A, LDDS, LEP et CEL suivent l'inflation du scénario ; au plafond
 (Livret A 22 950 €, PEA 150 000 €…), les versements basculent vers l'enveloppe choisie.
-L'immobilier est projeté en valeur brute, moins le capital restant dû du crédit.
+L'immobilier est projeté en valeur brute, moins le capital restant dû du crédit, qui suit le tableau
+d'amortissement (différé, paliers, remboursements anticipés compris).
 Les variantes (« + Variante ») se comparent sur un même graphique. Les scénarios sont
 enregistrés dans le coffre chiffré.
 

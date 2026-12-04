@@ -93,12 +93,13 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
                 .map(|o| (today - o).num_days().max(0) as f64 / 365.25);
             let annual_fee = meta.and_then(|m| m.annual_fee).unwrap_or_else(|| default_fee(a.account.kind));
             // Bien immobilier : valeur brute et capital restant dû, au prorata de la part détenue.
-            let loan = properties.iter().find(|p| p.account_id == a.account.id).and_then(|p| p.loan.as_ref());
+            let loan = properties.iter().find(|p| p.account_id == a.account.id).filter(|p| !p.loans.is_empty());
             let (value_cents, debt_by_year) = match loan {
-                Some(loan) => {
+                Some(prop) => {
+                    // Tableau d'amortissement réel : différé, paliers, remboursements anticipés.
                     let debt_at = |y: u32| {
                         let d = today.checked_add_months(Months::new(12 * y)).unwrap_or(today);
-                        (loan.remaining_cents(d) as f64 * a.weight).round() as i64
+                        (prop.loan_remaining_cents(d) as f64 * a.weight).round() as i64
                     };
                     let debts: Vec<i64> = (0..=60).map(debt_at).collect();
                     (a.value_cents + debts[0], debts)

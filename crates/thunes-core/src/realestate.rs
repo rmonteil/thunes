@@ -126,76 +126,8 @@ impl Acquisition {
     }
 }
 
-/// Crédit immobilier amortissable à mensualités constantes.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Loan {
-    pub amount_cents: Cents,
-    /// Taux nominal annuel en %, ex. 3.45.
-    pub rate_pct: f64,
-    pub months: u32,
-    /// Date de déblocage ; la première échéance tombe un mois plus tard.
-    pub start_date: NaiveDate,
-}
-
-impl Loan {
-    fn monthly_rate(&self) -> f64 {
-        self.rate_pct / 100.0 / 12.0
-    }
-
-    /// Mensualité hors assurance, en centimes.
-    pub fn payment_cents(&self) -> Cents {
-        let p = self.amount_cents as f64;
-        let n = self.months as f64;
-        let r = self.monthly_rate();
-        if self.months == 0 {
-            return 0;
-        }
-        let m = if r == 0.0 {
-            p / n
-        } else {
-            p * r / (1.0 - (1.0 + r).powf(-n))
-        };
-        m.round() as Cents
-    }
-
-    /// Nombre d'échéances payées à une date.
-    pub fn payments_made(&self, date: NaiveDate) -> u32 {
-        if date < self.start_date {
-            return 0;
-        }
-        let mut months = (date.year() - self.start_date.year()) * 12 + date.month() as i32
-            - self.start_date.month() as i32;
-        if date.day() < self.start_date.day() {
-            months -= 1;
-        }
-        (months.max(0) as u32).min(self.months)
-    }
-
-    /// Capital restant dû à une date (0 avant le déblocage et après la dernière échéance).
-    pub fn remaining_cents(&self, date: NaiveDate) -> Cents {
-        if date < self.start_date || self.months == 0 {
-            return 0;
-        }
-        let k = self.payments_made(date);
-        if k >= self.months {
-            return 0;
-        }
-        let p = self.amount_cents as f64;
-        let r = self.monthly_rate();
-        let remaining = if r == 0.0 {
-            p * (1.0 - k as f64 / self.months as f64)
-        } else {
-            let m = p * r / (1.0 - (1.0 + r).powf(-(self.months as f64)));
-            p * (1.0 + r).powi(k as i32) - m * ((1.0 + r).powi(k as i32) - 1.0) / r
-        };
-        remaining.max(0.0).round() as Cents
-    }
-
-    /// Coût total des intérêts sur toute la durée.
-    pub fn total_interest_cents(&self) -> Cents {
-        self.payment_cents() * self.months as Cents - self.amount_cents
-    }
-}
+pub use crate::loan::Loan;
+use crate::loan::LoanMonth;
 
 /// Fiche d'un bien. Elle est rattachée à un compte de type « Immobilier ».
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -221,7 +153,9 @@ pub struct Property {
     pub works_cents: Cents,
     /// Quote-part détenue, en % (100 = seul propriétaire).
     pub share_pct: f64,
-    pub loan: Option<Loan>,
+    /// Prêts du bien entier (banque, PTZ, prêt employeur…), partagés selon la quote-part.
+    #[serde(default)]
+    pub loans: Vec<Loan>,
     /// Achat, donation ou succession. Pour un bien reçu, `purchase_price_cents`
     /// est la valeur en pleine propriété retenue dans l'acte et
     /// `purchase_date` la date de l'acte ; les frais sont les droits et frais
@@ -242,9 +176,33 @@ impl Property {
             + self.works_cents
     }
 
+    /// Capital restant dû de tous les prêts du bien entier.
+    pub fn loan_remaining_cents(&self, date: NaiveDate) -> Cents {
+        self.loans.iter().map(|l| l.remaining_cents(date)).sum()
+    }
+
+    /// Échéance du mois, tous prêts du bien entier confondus.
+    pub fn loan_month(&self, date: NaiveDate) -> LoanMonth {
+        let mut m = LoanMonth::default();
+        for l in &self.loans {
+            m.add(l.month_at(date));
+        }
+        m
+    }
+
+    /// Montant emprunté au total.
+    pub fn loan_amount_cents(&self) -> Cents {
+        self.loans.iter().map(|l| l.amount_cents).sum()
+    }
+
+    /// Dernière échéance du dernier prêt.
+    pub fn loan_end(&self) -> Option<NaiveDate> {
+        self.loans.iter().map(|l| l.end_date()).max()
+    }
+
     /// Valeur nette pour l'utilisateur : sa part du bien moins sa part du crédit.
     pub fn net_value_cents(&self, gross_value_cents: Cents, date: NaiveDate) -> Cents {
-        let loan = self.loan.as_ref().map_or(0, |l| l.remaining_cents(date));
+        let loan = self.loan_remaining_cents(date);
         ((gross_value_cents - loan) as f64 * self.share()).round() as Cents
     }
 
@@ -269,15 +227,8 @@ impl Property {
         if self.surface_m2.is_some_and(|s| !(s > 0.0 && s < 100_000.0)) {
             return invalid("surface invalide");
         }
-        if let Some(l) = &self.loan {
-            if l.amount_cents <= 0 || l.months == 0 || l.months > 600 {
-                return invalid(
-                    "crédit : montant et durée doivent être renseignés (durée ≤ 50 ans)",
-                );
-            }
-            if !(0.0..30.0).contains(&l.rate_pct) {
-                return invalid("crédit : taux invalide");
-            }
+        for l in &self.loans {
+            crate::loan::validate(l)?;
         }
         Ok(())
     }
@@ -621,7 +572,11 @@ pub struct PropertyReport {
     /// Estimation indépendante : prix médian au m² actuel × surface.
     pub median_value_cents: Option<Cents>,
     pub loan_remaining_cents: Cents,
+    /// Échéance du mois, assurance comprise (bien entier).
     pub loan_payment_cents: Option<Cents>,
+    pub loan_month: LoanMonth,
+    /// Détail de chaque prêt, tableau d'amortissement compris.
+    pub loans: Vec<crate::loan::LoanSummary>,
     /// Part de l'utilisateur : (valeur − crédit) × quote-part.
     pub net_value_cents: Cents,
     pub gain: CapitalGain,
@@ -700,10 +655,8 @@ pub fn report(
         _ => None,
     };
 
-    let loan_remaining = property
-        .loan
-        .as_ref()
-        .map_or(0, |l| l.remaining_cents(today));
+    let loan_remaining = property.loan_remaining_cents(today);
+    let loans: Vec<_> = property.loans.iter().enumerate().map(|(i, l)| crate::loan::summary(i, l, today)).collect();
     let gain = capital_gain(property, market_value, today);
     if property.usage == Usage::Locatif {
         notes.push(
@@ -721,7 +674,9 @@ pub fn report(
         high_cents: high,
         median_value_cents,
         loan_remaining_cents: loan_remaining,
-        loan_payment_cents: property.loan.as_ref().map(|l| l.payment_cents()),
+        loan_payment_cents: (!property.loans.is_empty()).then(|| property.loan_month(today).total_cents()),
+        loan_month: property.loan_month(today),
+        loans,
         net_value_cents: property.net_value_cents(market_value, today),
         gain,
         index,
@@ -772,38 +727,9 @@ mod tests {
             agency_fees_cents: 0,
             works_cents: 0,
             share_pct: 100.0,
-            loan: None,
+            loans: vec![],
             acquisition: Default::default(),
         }
-    }
-
-    #[test]
-    fn loan_amortization() {
-        let l = Loan {
-            amount_cents: 200_000_00,
-            rate_pct: 3.0,
-            months: 240,
-            start_date: d("2020-01-15"),
-        };
-        // mensualité classique : 1 109,20 €
-        assert_eq!(l.payment_cents(), 1_109_20);
-        assert_eq!(l.remaining_cents(d("2020-01-01")), 0);
-        assert_eq!(l.remaining_cents(d("2020-01-15")), 200_000_00);
-        assert_eq!(l.payments_made(d("2020-02-14")), 0);
-        assert_eq!(l.payments_made(d("2020-02-15")), 1);
-        // après 10 ans (120 échéances) : ~114 880 €
-        let r = l.remaining_cents(d("2030-01-15"));
-        assert!((r - 114_880_00).abs() < 100_00, "{r}");
-        assert_eq!(l.remaining_cents(d("2040-01-15")), 0);
-
-        let zero = Loan {
-            amount_cents: 12_000_00,
-            rate_pct: 0.0,
-            months: 12,
-            start_date: d("2020-01-01"),
-        };
-        assert_eq!(zero.payment_cents(), 1_000_00);
-        assert_eq!(zero.remaining_cents(d("2020-07-01")), 6_000_00);
     }
 
     #[test]
@@ -828,12 +754,7 @@ mod tests {
     fn net_value_uses_share_and_loan() {
         let mut p = property();
         p.share_pct = 50.0;
-        p.loan = Some(Loan {
-            amount_cents: 100_000_00,
-            rate_pct: 0.0,
-            months: 100,
-            start_date: d("2015-06-15"),
-        });
+        p.loans = vec![Loan::simple(100_000_00, 0.0, 100, d("2015-06-15"))];
         // 50 échéances payées : reste 50 000 € ; (300 000 − 50 000) × 50 %
         assert_eq!(p.net_value_cents(300_000_00, d("2019-08-15")), 125_000_00);
     }
@@ -961,12 +882,7 @@ mod tests {
     fn report_combines_everything() {
         let mut p = property();
         p.purchase_date = d("2021-07-01");
-        p.loan = Some(Loan {
-            amount_cents: 150_000_00,
-            rate_pct: 2.0,
-            months: 240,
-            start_date: d("2021-07-01"),
-        });
+        p.loans = vec![Loan::simple(150_000_00, 2.0, 240, d("2021-07-01"))];
         let stats = vec![
             stat(Level::Commune, "35238", 2021, 400, 4_000.0),
             stat(Level::Commune, "35238", 2022, 400, 4_400.0),

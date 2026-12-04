@@ -510,7 +510,7 @@ mod tests {
                     agency_fees_cents: 0,
                     works_cents: 0,
                     share_pct: 100.0,
-                    loan: None,
+                    loans: vec![],
                     acquisition: Acquisition::Donation,
                 },
             )

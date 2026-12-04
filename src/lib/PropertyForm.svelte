@@ -14,6 +14,8 @@
     type Usage,
   } from "./api";
   import OwnersEditor from "./OwnersEditor.svelte";
+  import LoanEditor from "./LoanEditor.svelte";
+  import { draftFromLoan, emptyDraft, loanFromDraft, type LoanDraft } from "./loans";
   import Help from "./Help.svelte";
   import { PROPERTY_HELP as H } from "./help";
   import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
@@ -52,11 +54,9 @@
   let agency = $state(euros(p0?.agency_fees_cents));
   let works = $state(euros(p0?.works_cents));
   let owners = $state<OwnerRow[]>([]);
-  let hasLoan = $state(!!p0?.loan);
-  let loanAmount = $state(euros(p0?.loan?.amount_cents));
-  let loanRate = $state(p0?.loan ? String(p0.loan.rate_pct).replace(".", ",") : "");
-  let loanYears = $state(p0?.loan ? String(p0.loan.months / 12).replace(".", ",") : "20");
-  let loanStart = $state(p0?.loan?.start_date ?? "");
+  let loans = $state<LoanDraft[]>((p0?.loans ?? []).map(draftFromLoan));
+  /** Propriétaires en pleine ou nue-propriété : emprunteurs proposés pour l'assurance. */
+  const borrowerIds = $derived(owners.filter((o) => o.right !== "usufruit").map((o) => o.person_id));
 
   let imports = $state<MarketImport[]>([]);
   let communes = $state<Commune[]>([]);
@@ -117,16 +117,9 @@
     const n = cents(notary) ?? 0;
     if (p > 0 && n > p * 0.12) w.notary = "Plus de 12 % du prix : as-tu saisi un montant en trop (prêt, agence) ?";
     if (p > 0 && p < 1_000_00) w.price = "Moins de 1 000 € : saisis le prix en euros (un bien acheté en francs : divise par 6,55957).";
-    if (hasLoan) {
-      const r = num(loanRate);
-      if (r !== null && loanRate.trim() && (r < 0.1 || r > 10)) w.rate = r > 10 ? `${r} % ? Tu voulais sans doute écrire ${(r / 10).toLocaleString("fr-FR")} %.` : "Taux très bas : vérifie la saisie (3,2 pour 3,2 %).";
-      const y = num(loanYears);
-      if (y !== null && loanYears.trim() && (y < 1 || y > 30)) w.years = "Durée inhabituelle : les crédits immobiliers durent de 1 à 25 ans, rarement 30.";
-      const l = cents(loanAmount) ?? 0;
-      if (p > 0 && l > (p + n + (cents(works) ?? 0)) * 1.1) w.loan = "Emprunt supérieur au prix, frais et travaux compris : vérifie le montant.";
-      if (loanStart && purchaseDate && Math.abs(Date.parse(loanStart) - Date.parse(purchaseDate)) > 400 * 86_400_000)
-        w.start = "Plus d'un an d'écart avec la date d'achat : rachat de crédit ou renégociation ? Sinon vérifie la date.";
-    }
+    const borrowed = loans.reduce((s, l) => s + (parseEuros(l.amount) ?? 0), 0);
+    if (p > 0 && loans.length > 1 && borrowed > (p + n + (cents(works) ?? 0)) * 1.1)
+      w.loans = "Les prêts cumulés dépassent le prix, frais et travaux compris : vérifie les montants.";
     return w;
   });
 
@@ -142,16 +135,9 @@
     if (priceC === null || priceC <= 0)
       return void (error = received ? "Valeur du bien dans l'acte invalide." : "Prix d'achat invalide.");
     if (fees.some((f) => f === null)) return void (error = "Un des frais est invalide.");
-    let loan = null;
-    if (hasLoan) {
-      const amount = parseEuros(loanAmount);
-      const rate = num(loanRate || "0");
-      const years = num(loanYears);
-      if (amount === null || amount <= 0) return void (error = "Montant du crédit invalide.");
-      if (rate === null) return void (error = "Taux du crédit invalide.");
-      if (years === null || years <= 0) return void (error = "Durée du crédit invalide.");
-      loan = { amount_cents: amount, rate_pct: rate, months: Math.round(years * 12), start_date: loanStart || purchaseDate };
-    }
+    const built = loans.map((l, i) => loanFromDraft(l, purchaseDate, i + 1));
+    const bad = built.find((l) => typeof l === "string");
+    if (typeof bad === "string") return void (error = bad);
     const commune = communes.find((c) => c.code === communeCode);
     const property: Property = {
       account_id: initial.account?.id ?? 0,
@@ -167,7 +153,7 @@
       agency_fees_cents: fees[1]!,
       works_cents: fees[2]!,
       share_pct: shareV,
-      loan,
+      loans: built as Exclude<(typeof built)[number], string>[],
       acquisition,
     };
     busy = true;
@@ -319,34 +305,27 @@
     </fieldset>
 
     <fieldset>
-      <legend>
-        <label class="check"><input type="checkbox" bind:checked={hasLoan} /> Crédit immobilier</label>
-      </legend>
-      {#if hasLoan}
-        <div class="grid four">
-          <label class="field">
-            <span>Montant emprunté <Help entry={H.emprunt} /></span>
-            <input class="input num" bind:value={loanAmount} placeholder="0 €" inputmode="decimal" />
-            {#if warn.loan}<small class="field-warn">{warn.loan}</small>{/if}
-          </label>
-          <label class="field">
-            <span>Taux (%) <Help entry={H.taux} /></span>
-            <input class="input num" bind:value={loanRate} placeholder="Ex. 3,2" inputmode="decimal" />
-            {#if warn.rate}<small class="field-warn">{warn.rate}</small>{/if}
-          </label>
-          <label class="field">
-            <span>Durée (ans) <Help entry={H.duree} /></span>
-            <input class="input num" bind:value={loanYears} inputmode="decimal" placeholder="Ex. 25" />
-            {#if warn.years}<small class="field-warn">{warn.years}</small>{/if}
-          </label>
-          <label class="field">
-            <span>Début <Help entry={H.debut} /></span>
-            <input class="input" type="date" bind:value={loanStart} placeholder={purchaseDate} />
-            {#if warn.start}<small class="field-warn">{warn.start}</small>{/if}
-          </label>
-        </div>
-        <p class="hint">Saisis le crédit total du bien : il est partagé selon les quote-parts. Début vide = date d'achat.</p>
-      {/if}
+      <legend>Crédit immobilier</legend>
+      {#each loans as _, i (loans[i].key)}
+        <LoanEditor
+          bind:draft={loans[i]}
+          n={i + 1}
+          {purchaseDate}
+          price={cents(price) ?? 0}
+          owners={borrowerIds}
+          onRemove={() => loans.splice(i, 1)}
+        />
+      {/each}
+      {#if warn.loans}<small class="field-warn">{warn.loans}</small>{/if}
+      <div class="loan-actions">
+        <button type="button" class="btn small" onclick={() => loans.push(emptyDraft())}>
+          {loans.length ? "+ Ajouter un autre prêt (PTZ, prêt employeur…)" : "+ Ajouter un crédit"}
+        </button>
+      </div>
+      <p class="hint">
+        Saisis chaque prêt du bien entier : il est partagé selon les quote-parts. Le plus fiable : importe le tableau
+        d'amortissement de ta banque, chaque échéance (capital, intérêts, assurance) est alors reprise telle quelle.
+      </p>
     </fieldset>
 
     {#if editing}
@@ -375,10 +354,9 @@
     overflow-y: auto;
     padding: 24px 0;
   }
-  .modal { width: 640px; margin: auto 0; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow); }
+  .modal { width: 760px; margin: auto 0; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow); }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .grid.three { grid-template-columns: repeat(3, 1fr); }
-  .grid.four { grid-template-columns: repeat(4, 1fr); }
   .wide { grid-column: 1 / -1; }
   fieldset { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px 14px; margin: 0; }
   legend { padding: 0 6px; color: var(--text-secondary); font-size: 12px; }
@@ -389,6 +367,7 @@
     color: var(--text-secondary); font-size: 13px;
   }
   .seg button.on { background: var(--surface-3); color: var(--text-primary); }
+  .loan-actions { display: flex; gap: 8px; margin-top: 4px; }
   .hint { color: var(--text-muted); font-size: 12px; margin: 10px 0 0; line-height: 1.5; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   p { margin: 0; }

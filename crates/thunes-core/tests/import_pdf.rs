@@ -1,4 +1,5 @@
 //! Lecture d'un vrai fichier PDF, de bout en bout.
+#![allow(clippy::inconsistent_digit_grouping)]
 
 use chrono::NaiveDate;
 use thunes_core::import;
@@ -79,4 +80,28 @@ fn splits_a_statement_with_several_accounts() {
     let one = import::parse("releve.pdf", include_bytes!("fixtures/releve-multi-comptes.pdf")).unwrap();
     assert_eq!(one.operations.len(), 4);
     assert!(one.notes.iter().any(|n| n.contains("2 comptes")));
+}
+
+#[test]
+fn reads_a_bank_amortization_table_pdf() {
+    use thunes_core::loan::{Deferral, InsuranceBase};
+    let bytes = include_bytes!("fixtures/tableau-amortissement.pdf");
+    let t = thunes_core::loan_table::parse("tableau.pdf", bytes, d("2000-01-01")).unwrap();
+    assert!(t.anomalies.is_empty(), "{:?}", t.anomalies);
+    assert_eq!(t.months, 300);
+    assert_eq!(t.amount_cents, 220_000_00);
+    assert!(t.dates_found);
+    assert_eq!(t.first_due, d("2025-04-05"));
+    assert_eq!(t.rate_pct, Some(3.4));
+    assert_eq!(t.deferral, Deferral::Partiel);
+    assert_eq!(t.deferral_months, 3);
+    let ins = t.insurance.unwrap();
+    assert_eq!(ins.base, InsuranceBase::Initial);
+    assert_eq!(ins.monthly_cents, Some(110_00));
+    assert_eq!(t.rows[0].principal_cents, 0);
+    assert_eq!(t.rows[0].interest_cents, 623_33);
+    assert_eq!(t.rows.last().unwrap().remaining_cents, 0);
+    // en début de prêt, intérêts + assurance dépassent largement le capital remboursé
+    let r = &t.rows[3];
+    assert!(r.interest_cents + r.insurance_cents > r.principal_cents);
 }

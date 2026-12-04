@@ -1,0 +1,196 @@
+<script lang="ts">
+  // Crédit d'un bien dans sa fiche : où part chaque échéance, ce qui est déjà payé,
+  // ce que coûte le crédit, et le tableau d'amortissement complet.
+  import type { LoanMonth, LoanSummary } from "./api";
+  import Chart from "./Chart.svelte";
+  import { cssVar } from "./theme.svelte";
+  import { date, money, money0, percent } from "./format";
+  import { personById } from "./scope.svelte";
+  import { LOAN_KIND_LABELS } from "./loans";
+
+  let { loans, month, onEdit }: { loans: LoanSummary[]; month: LoanMonth; onEdit: () => void } = $props();
+
+  const sum = (f: (l: LoanSummary) => number) => loans.reduce((s, l) => s + f(l), 0);
+  const amount = $derived(sum((l) => l.amount_cents));
+  const remaining = $derived(sum((l) => l.remaining_cents));
+  const total = $derived(month.principal_cents + month.interest_cents + month.insurance_cents);
+  const cost = $derived(month.interest_cents + month.insurance_cents);
+  const paid = $derived({
+    principal: sum((l) => l.paid_principal_cents),
+    interest: sum((l) => l.paid_interest_cents),
+    insurance: sum((l) => l.paid_insurance_cents),
+  });
+  const totalCost = $derived(sum((l) => l.total_cost_cents));
+  const end = $derived(loans.map((l) => l.end_date).sort().at(-1) ?? "");
+  const fromBank = $derived(loans.every((l) => l.from_bank));
+  const anyInsurance = $derived(loans.some((l) => l.total_insurance_cents > 0));
+
+  // Couverture décès par personne, tous prêts confondus.
+  const coverage = $derived.by(() => {
+    const by = new Map<number | null, number>();
+    for (const l of loans) for (const c of l.coverage) by.set(c.person_id, (by.get(c.person_id) ?? 0) + c.covered_cents);
+    return [...by.entries()].filter(([, c]) => c > 0);
+  });
+
+  const byYear = $derived.by(() => {
+    const m = new Map<number, { principal: number; interest: number; insurance: number; prepaid: number; remaining: number }>();
+    for (const l of loans)
+      for (const y of l.by_year) {
+        const e = m.get(y.year) ?? { principal: 0, interest: 0, insurance: 0, prepaid: 0, remaining: 0 };
+        e.principal += y.principal_cents;
+        e.interest += y.interest_cents;
+        e.insurance += y.insurance_cents;
+        e.prepaid += y.prepaid_cents;
+        e.remaining += y.remaining_cents;
+        m.set(y.year, e);
+      }
+    return [...m.entries()].sort((a, b) => a[0] - b[0]);
+  });
+  const thisYear = new Date().getFullYear();
+
+  const colors = $derived({ principal: cssVar("var(--series-6)"), interest: cssVar("var(--series-2)"), insurance: cssVar("var(--series-4)") });
+  const option = $derived.by(() => {
+    const years = byYear.map(([y]) => String(y));
+    const bar = (name: string, color: string, data: number[]) => ({ name, type: "bar", stack: "e", barMaxWidth: 14, itemStyle: { color }, data });
+    return {
+      animation: false,
+      grid: { left: 4, right: 4, top: 8, bottom: 20, containLabel: false },
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: cssVar("var(--surface-2)"),
+        borderColor: cssVar("var(--border)"),
+        textStyle: { color: cssVar("var(--text-primary)") },
+        valueFormatter: (v: number) => money0(v * 100),
+      },
+      xAxis: { type: "category", data: years, axisLabel: { color: cssVar("var(--text-muted)"), fontSize: 11 }, axisLine: { show: false }, axisTick: { show: false } },
+      yAxis: { type: "value", show: false },
+      series: [
+        bar("Capital", colors.principal, byYear.map(([, e]) => Math.max(0, e.principal) / 100)),
+        bar("Intérêts", colors.interest, byYear.map(([, e]) => e.interest / 100)),
+        ...(anyInsurance ? [bar("Assurance", colors.insurance, byYear.map(([, e]) => e.insurance / 100))] : []),
+      ],
+    };
+  });
+
+  let showTable = $state(false);
+  let openYear = $state<number | null>(null);
+  const rowsOf = (year: number) =>
+    loans.flatMap((l) => l.rows.filter((r) => r.date.startsWith(String(year))).map((r) => ({ ...r, loan: l.label }))).sort((a, b) => a.date.localeCompare(b.date));
+  const who = (id: number | null) => (id === null ? "l'emprunteur" : (personById(id)?.name ?? "?"));
+  const pct = (x: number) => (total > 0 ? `${(x / total) * 100}%` : "0");
+</script>
+
+<section>
+  <h3>Crédit{loans.length > 1 ? ` · ${loans.length} prêts` : ""}</h3>
+  <div class="kv"><span>Capital restant dû (bien entier)</span><b class="num">{money0(remaining)}</b></div>
+  <div class="bar"><div style:width={`${Math.max(0, Math.min(1, 1 - remaining / Math.max(1, amount))) * 100}%`}></div></div>
+  <div class="kv sub"><span>Remboursé</span><span class="num">{percent(Math.max(0, 1 - remaining / Math.max(1, amount))).replace("+", "")} · fin {end ? date(end) : "—"}</span></div>
+
+  {#if total > 0}
+    <div class="split" role="img" aria-label="Répartition de l'échéance du mois">
+      <i style:width={pct(month.principal_cents)} style:background="var(--series-6)"></i>
+      <i style:width={pct(month.interest_cents)} style:background="var(--series-2)"></i>
+      <i style:width={pct(month.insurance_cents)} style:background="var(--series-4)"></i>
+    </div>
+    <div class="legend">
+      <span><b class="dot" style:background="var(--series-6)"></b>Capital {money(month.principal_cents)}</span>
+      <span><b class="dot" style:background="var(--series-2)"></b>Intérêts {money(month.interest_cents)}</span>
+      {#if month.insurance_cents}<span><b class="dot" style:background="var(--series-4)"></b>Assurance {money(month.insurance_cents)}</span>{/if}
+    </div>
+    <p class="explain">
+      Ce mois-ci, sur <b>{money0(total)}</b> prélevés, <b>{money0(month.principal_cents)}</b> remboursent ton capital (ils
+      restent dans ton patrimoine) et <b>{money0(cost)}</b> paient {month.insurance_cents ? "intérêts et assurance" : "les intérêts"} :
+      des coûts, comptés comme dépenses dans ton budget.
+      {#if cost > month.principal_cents}C'est normal en début de prêt : la part du capital grandit à chaque échéance.{/if}
+    </p>
+  {/if}
+
+  <div class="kv sub"><span>Déjà payé : capital</span><span class="num">{money0(paid.principal)}</span></div>
+  <div class="kv sub"><span>Déjà payé : intérêts{paid.insurance ? " · assurance" : ""}</span>
+    <span class="num">{money0(paid.interest)}{paid.insurance ? ` · ${money0(paid.insurance)}` : ""}</span></div>
+  <div class="kv"><span>Coût total du crédit</span><b class="num">{money0(totalCost)}</b></div>
+  <p class="muted small">Intérêts, assurance et frais sur toute la durée{loans.length === 1 && loans[0].taeg !== null ? ` · TAEG ${loans[0].taeg.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %` : ""}.</p>
+
+  {#if loans.length > 1}
+    {#each loans as l (l.index)}
+      <div class="kv sub">
+        <span>{l.label || LOAN_KIND_LABELS[l.kind]} · {l.rate_pct.toLocaleString("fr-FR")} %{l.taeg !== null ? ` (TAEG ${l.taeg.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %)` : ""}</span>
+        <span class="num">{money0(l.remaining_cents)} · {money0(l.month.principal_cents + l.month.interest_cents + l.month.insurance_cents)}/mois</span>
+      </div>
+    {/each}
+  {/if}
+
+  {#each coverage as [id, c]}
+    <p class="muted small">En cas de décès de {who(id)}, l'assurance rembourserait {money0(c)} aujourd'hui.</p>
+  {/each}
+
+  {#if byYear.length > 1}
+    <Chart {option} height="120px" />
+  {/if}
+
+  <p class="muted small">
+    {#if fromBank}
+      Échéances reprises du tableau d'amortissement de ta banque.
+    {:else}
+      Échéances calculées à partir des caractéristiques du prêt.
+      <button class="linklike" onclick={onEdit}>Importer le tableau de ta banque</button> pour coller au centime près.
+    {/if}
+  </p>
+
+  <button class="linklike small" onclick={() => (showTable = !showTable)} aria-expanded={showTable}>
+    {showTable ? "▾" : "▸"} Tableau d'amortissement
+  </button>
+  {#if showTable}
+    <table class="amort">
+      <thead><tr><th>Année</th><th>Capital</th><th>Intérêts</th>{#if anyInsurance}<th>Assur.</th>{/if}<th>Restant dû</th></tr></thead>
+      <tbody>
+        {#each byYear as [y, e] (y)}
+          <tr class:current={y === thisYear} class="year" onclick={() => (openYear = openYear === y ? null : y)}>
+            <td>{openYear === y ? "▾" : "▸"} {y}</td>
+            <td class="num">{money0(e.principal + e.prepaid)}</td>
+            <td class="num">{money0(e.interest)}</td>
+            {#if anyInsurance}<td class="num">{money0(e.insurance)}</td>{/if}
+            <td class="num">{money0(e.remaining)}</td>
+          </tr>
+          {#if openYear === y}
+            {#each rowsOf(y) as r, i (i)}
+              <tr class="month">
+                <td>{date(r.date)}{loans.length > 1 && r.loan ? ` · ${r.loan}` : ""}</td>
+                <td class="num">{money(r.principal_cents)}{r.prepaid_cents ? ` + ${money0(r.prepaid_cents)}` : ""}</td>
+                <td class="num">{money(r.interest_cents)}</td>
+                {#if anyInsurance}<td class="num">{money(r.insurance_cents)}</td>{/if}
+                <td class="num">{money(r.remaining_cents)}</td>
+              </tr>
+            {/each}
+          {/if}
+        {/each}
+      </tbody>
+    </table>
+  {/if}
+</section>
+
+<style>
+  section { display: flex; flex-direction: column; gap: 6px; }
+  h3 { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin: 0 0 4px; }
+  .kv { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .kv.sub { color: var(--text-secondary); font-size: 13px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+  .bar > div { height: 100%; background: var(--series-6); }
+  .split { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-top: 6px; background: var(--surface-3); }
+  .split i { display: block; height: 100%; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  .explain { font-size: 13px; line-height: 1.5; color: var(--text-secondary); margin: 2px 0 6px; }
+  .explain b { color: var(--text-primary); font-weight: 600; }
+  .small { font-size: 12px; }
+  .linklike { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; text-align: left; font: inherit; }
+  .amort { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .amort th { text-align: right; color: var(--text-muted); font-weight: normal; padding-bottom: 4px; }
+  .amort th:first-child, .amort td:first-child { text-align: left; }
+  .amort td { padding: 3px 0; }
+  .amort td.num { text-align: right; }
+  .amort tr.year { cursor: pointer; border-top: 1px solid var(--border); }
+  .amort tr.current td { font-weight: 600; }
+  .amort tr.month td { color: var(--text-secondary); font-size: 12px; }
+  p { margin: 0; }
+</style>

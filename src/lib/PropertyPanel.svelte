@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, errorMessage, type Account, type CapitalGain, type Dismemberment as DM, type PropertyReport, type Valuation } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
+  import LoanCard from "./LoanCard.svelte";
   import { loadPersons, people } from "./scope.svelte";
   import {
     PROPERTY_TYPE_LABELS,
@@ -126,9 +127,6 @@
   const personName = (id: number) => people.list.find((p) => p.id === id)?.name ?? "?";
   const netWhole = $derived(report ? report.market_value_cents - report.loan_remaining_cents : 0);
 
-  const loanPct = $derived(
-    report?.property.loan ? 1 - report.loan_remaining_cents / report.property.loan.amount_cents : null,
-  );
 </script>
 
 {#snippet gainRows(g: CapitalGain)}
@@ -227,25 +225,8 @@
         <Dismemberment {dm} fullValueCents={netWhole} accountId={account.id} {hasDonation} />
       {/if}
 
-      {#if report.property.loan}
-        <section>
-          <h3>Crédit</h3>
-          <div class="kv">
-            <span>Capital restant dû</span>
-            <b class="num">{money0(report.loan_remaining_cents)}</b>
-          </div>
-          {#if loanPct !== null}
-            <div class="bar"><div style:width={`${Math.max(0, Math.min(1, loanPct)) * 100}%`}></div></div>
-            <div class="kv sub">
-              <span>Remboursé</span><span class="num">{percent(loanPct).replace("+", "")}</span>
-            </div>
-          {/if}
-          {#if report.loan_payment_cents}
-            <div class="kv sub">
-              <span>Mensualité (hors assurance)</span><span class="num">{money0(report.loan_payment_cents)}</span>
-            </div>
-          {/if}
-        </section>
+      {#if report.loans.length}
+        <LoanCard loans={report.loans} month={report.loan_month} {onEdit} />
       {/if}
 
       <section>
@@ -351,8 +332,6 @@
   .small { font-size: 12px; }
   .good { color: var(--good); }
   .bad { color: var(--bad); }
-  .bar { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
-  .bar > div { height: 100%; background: var(--series-6); }
   .market { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px 14px; font-size: 13px; }
   .note {
     font-size: 12px;

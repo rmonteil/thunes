@@ -132,7 +132,7 @@ impl Series<'_> {
         let gross = self.gross_at(date);
         match self.property {
             Some(p) if date >= p.purchase_date => {
-                gross - p.loan.as_ref().map_or(0, |l| l.remaining_cents(date))
+                gross - p.loan_remaining_cents(date)
             }
             Some(_) => 0,
             None => gross,
@@ -327,9 +327,10 @@ fn build(
         .collect();
     // Le capital restant dû baisse chaque mois : un point par mois pendant le crédit.
     for s in &series {
-        if let Some(loan) = s.property.and_then(|p| p.loan.as_ref()) {
-            let end = loan.start_date.checked_add_months(chrono::Months::new(loan.months)).unwrap_or(today);
-            dates.extend(realestate::month_starts(loan.start_date, end.min(today)));
+        if let Some(p) = s.property {
+            for loan in &p.loans {
+                dates.extend(realestate::month_starts(loan.start_date, loan.end_date().min(today)));
+            }
         }
     }
     // Un point à chaque changement de part d'un compte démembré.
@@ -596,7 +597,7 @@ mod tests {
             agency_fees_cents: 0,
             works_cents: 0,
             share_pct: 50.0,
-            loan: Some(Loan { amount_cents: 100_000_00, rate_pct: 0.0, months: 100, start_date: d("2026-01-01") }),
+            loans: vec![Loan::simple(100_000_00, 0.0, 100, d("2026-01-01"))],
             acquisition: Default::default(),
         };
         let db = dashboard(&accounts, &vals, &[prop], d("2026-04-01"));

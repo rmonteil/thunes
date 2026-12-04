@@ -74,7 +74,7 @@ fn main() -> thunes_core::Result<()> {
         agency_fees_cents: 0,
         works_cents: 0,
         share_pct: 100.0,
-        loan,
+        loans: loan,
         acquisition: Default::default(),
     };
     let appart = s.create_property(
@@ -84,11 +84,11 @@ fn main() -> thunes_core::Result<()> {
             280_000_00,
             "2025-03-01",
             Usage::ResidencePrincipale,
-            Some(Loan { amount_cents: 220_000_00, rate_pct: 3.4, months: 300, start_date: d("2025-03-01") }),
+            vec![Loan::simple(220_000_00, 3.4, 300, d("2025-03-01"))],
         ),
     )?;
     s.set_account_owners(appart.account_id, &[full(me, 5_000), full(lea, 5_000)])?;
-    let maison = s.create_property("Maison de famille", "", &prop(240_000_00, "2022-06-15", Usage::ResidenceSecondaire, None))?;
+    let maison = s.create_property("Maison de famille", "", &prop(240_000_00, "2022-06-15", Usage::ResidenceSecondaire, vec![]))?;
     // donation-partage de Jean à ses deux enfants (Robin et sa sœur, non suivie), usufruit réservé
     s.set_account_owners(
         maison.account_id,

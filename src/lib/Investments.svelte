@@ -55,7 +55,7 @@
               {#each ind.debt.loans as l}
                 <tr onclick={() => onOpen(l.account_id)}>
                   <td>{l.name}<div class="muted small">{l.rate_pct.toLocaleString("fr-FR")} %</div></td>
-                  <td class="right num">{money0(l.monthly_cents)}</td>
+                  <td class="right num">{money0(l.monthly_cents)}{#if l.interest_cents + l.insurance_cents}<div class="muted small" title="Intérêts et assurance : la part de l'échéance qui ne rembourse pas le capital">dont {money0(l.interest_cents + l.insurance_cents)} de coûts</div>{/if}</td>
                   <td class="right num">{money0(l.remaining_cents)}</td>
                   <td class="right">{date(l.end_date)}</td>
                 </tr>

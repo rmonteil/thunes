@@ -9,6 +9,7 @@ use chrono::{Datelike, Local, Months, NaiveDate};
 use thunes_core::Store;
 use thunes_core::finance::profile::{ExpenseKind, ExpenseLine, Frequency, IncomeKind, IncomeLine};
 use thunes_core::joint::{JointSettings, SplitMode};
+use thunes_core::loan::{Borrower, Deferral, Insurance, InsuranceBase, LoanKind};
 use thunes_core::model::{AccountKind, NewAccount};
 use thunes_core::people::{NewPerson, Owner, Relation};
 use thunes_core::realestate::{Acquisition, Loan, Property, PropertyType, Usage};
@@ -100,9 +101,26 @@ fn main() -> thunes_core::Result<()> {
         agency_fees_cents: 0,
         works_cents: 0,
         share_pct: 100.0,
-        loan: Some(Loan { amount_cents: 230_000_00, rate_pct: 3.4, months: 300, start_date: d("2023-03-01") }),
+        loans: vec![],
         acquisition: Default::default(),
     };
+    // Prêt bancaire avec assurance (deux emprunteurs à 100 %) et un PTZ différé.
+    let mut bank = Loan::simple(200_000_00, 3.4, 300, d("2023-03-01"));
+    bank.label = "Prêt principal".into();
+    bank.fees_cents = 1_000_00;
+    bank.guarantee_cents = 2_600_00;
+    bank.insurance = Some(Insurance {
+        rate_pct: 0.30,
+        base: InsuranceBase::Initial,
+        monthly_cents: None,
+        borrowers: vec![Borrower { person_id: Some(me), quota_pct: 100.0 }, Borrower { person_id: Some(lea), quota_pct: 100.0 }],
+    });
+    let mut ptz = Loan::simple(30_000_00, 0.0, 240, d("2023-03-01"));
+    ptz.label = "PTZ".into();
+    ptz.kind = LoanKind::Ptz;
+    ptz.deferral = Deferral::Total;
+    ptz.deferral_months = 60;
+    let prop = Property { loans: vec![bank, ptz], ..prop };
     let appart = s.create_property("Appartement Rennes", "", &prop)?;
     s.set_account_owners(appart.account_id, &[full(me, 5_000), full(lea, 5_000)])?;
 
@@ -125,7 +143,7 @@ fn main() -> thunes_core::Result<()> {
             purchase_price_cents: 420_000_00,
             notary_fees_cents: 14_300_00,
             share_pct: 100.0,
-            loan: None,
+            loans: vec![],
             acquisition: Acquisition::Donation,
             ..prop.clone()
         },

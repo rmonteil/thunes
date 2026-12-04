@@ -247,6 +247,11 @@ const MIGRATIONS: &[&str] = &[r#"
     ALTER TABLE life_contracts ADD COLUMN co_insured_id INTEGER REFERENCES persons(id);
     ALTER TABLE life_contracts ADD COLUMN unwind TEXT NOT NULL DEFAULT 'premier_deces';
     ALTER TABLE life_contracts ADD COLUMN uc_share_bp INTEGER;
+"#, r#"
+    -- 13 : prêts complets d'un bien (JSON : assurance, différé, paliers, PTZ,
+    -- remboursements anticipés, tableau de la banque). Les anciennes colonnes
+    -- loan_* restent lues tant que `loans` est vide.
+    ALTER TABLE properties ADD COLUMN loans TEXT;
 "#];
 
 pub struct Store {
@@ -857,15 +862,17 @@ pub struct Commune {
 
 const PROPERTY_COLUMNS: &str = "account_id, property_type, usage, address, commune_code, commune_name, \
     surface_m2, purchase_date, purchase_price_cents, notary_fees_cents, agency_fees_cents, works_cents, \
-    share_pct, loan_amount_cents, loan_rate_pct, loan_months, loan_start_date, acquisition";
+    share_pct, loan_amount_cents, loan_rate_pct, loan_months, loan_start_date, acquisition, loans";
 
 fn upsert_property(conn: &Connection, account_id: i64, p: &Property) -> Result<()> {
-    let loan = p.loan.as_ref();
+    // Anciennes colonnes : le premier prêt, pour une lecture par une version antérieure.
+    let loan = p.loans.first();
+    let loans = serde_json::to_string(&p.loans).map_err(|e| Error::Invalid(e.to_string()))?;
     conn.execute(
         "INSERT INTO properties (account_id, property_type, usage, address, commune_code, commune_name,
             surface_m2, purchase_date, purchase_price_cents, notary_fees_cents, agency_fees_cents, works_cents,
-            share_pct, loan_amount_cents, loan_rate_pct, loan_months, loan_start_date, acquisition)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+            share_pct, loan_amount_cents, loan_rate_pct, loan_months, loan_start_date, acquisition, loans)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT (account_id) DO UPDATE SET
             property_type = excluded.property_type, usage = excluded.usage, address = excluded.address,
             commune_code = excluded.commune_code, commune_name = excluded.commune_name,
@@ -874,7 +881,8 @@ fn upsert_property(conn: &Connection, account_id: i64, p: &Property) -> Result<(
             agency_fees_cents = excluded.agency_fees_cents, works_cents = excluded.works_cents,
             share_pct = excluded.share_pct, loan_amount_cents = excluded.loan_amount_cents,
             loan_rate_pct = excluded.loan_rate_pct, loan_months = excluded.loan_months,
-            loan_start_date = excluded.loan_start_date, acquisition = excluded.acquisition",
+            loan_start_date = excluded.loan_start_date, acquisition = excluded.acquisition,
+            loans = excluded.loans",
         params![
             account_id,
             p.property_type.as_str(),
@@ -894,6 +902,7 @@ fn upsert_property(conn: &Connection, account_id: i64, p: &Property) -> Result<(
             loan.map(|l| l.months),
             loan.map(|l| l.start_date.to_string()),
             p.acquisition.as_str(),
+            loans,
         ],
     )?;
     Ok(())
@@ -911,14 +920,18 @@ fn property_from_row(r: &Row<'_>) -> rusqlite::Result<Property> {
     let purchase: String = r.get(7)?;
     let loan_amount: Option<Cents> = r.get(13)?;
     let loan_start: Option<String> = r.get(16)?;
-    let loan = match (loan_amount, loan_start) {
-        (Some(amount_cents), Some(start)) => Some(Loan {
+    let json: Option<String> = r.get(18)?;
+    let loans = match (json, loan_amount, loan_start) {
+        (Some(j), _, _) => serde_json::from_str(&j).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(18, rusqlite::types::Type::Text, Box::new(e))
+        })?,
+        (None, Some(amount_cents), Some(start)) => vec![Loan::simple(
             amount_cents,
-            rate_pct: r.get::<_, Option<f64>>(14)?.unwrap_or(0.0),
-            months: r.get::<_, Option<u32>>(15)?.unwrap_or(0),
-            start_date: parse_date(16, &start)?,
-        }),
-        _ => None,
+            r.get::<_, Option<f64>>(14)?.unwrap_or(0.0),
+            r.get::<_, Option<u32>>(15)?.unwrap_or(0),
+            parse_date(16, &start)?,
+        )],
+        _ => vec![],
     };
     Ok(Property {
         account_id: r.get(0)?,
@@ -934,7 +947,7 @@ fn property_from_row(r: &Row<'_>) -> rusqlite::Result<Property> {
         agency_fees_cents: r.get(10)?,
         works_cents: r.get(11)?,
         share_pct: r.get(12)?,
-        loan,
+        loans,
         acquisition: Acquisition::parse(&r.get::<_, String>(17)?),
     })
 }
@@ -1139,12 +1152,12 @@ mod tests {
             agency_fees_cents: 0,
             works_cents: 0,
             share_pct: 50.0,
-            loan: Some(Loan { amount_cents: 120_000_00, rate_pct: 1.2, months: 240, start_date: d("2021-03-01") }),
+            loans: vec![Loan::simple(120_000_00, 1.2, 240, d("2021-03-01"))],
             acquisition: Default::default(),
         };
         let created = s.create_property("T2 Rennes", "", &p).unwrap();
         assert_eq!(s.get_account(created.account_id).unwrap().kind, AccountKind::Immobilier);
-        assert_eq!(created.loan, p.loan);
+        assert_eq!(created.loans, p.loans);
         // sans prix du marché : seul le point d'achat
         let v = s.list_valuations(created.account_id).unwrap();
         assert_eq!(v.len(), 1);

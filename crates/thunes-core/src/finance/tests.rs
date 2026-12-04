@@ -40,6 +40,7 @@ struct Fixture {
     persons: Vec<i64>,
     household: Vec<i64>,
     age: Option<u32>,
+    operations: Vec<categorize::Operation>,
 }
 
 impl Fixture {
@@ -53,6 +54,7 @@ impl Fixture {
             persons: vec![1],
             household: vec![1],
             age: None,
+            operations: vec![],
         }
     }
 
@@ -67,7 +69,7 @@ impl Fixture {
             accounts: &self.accounts,
             valuations: &self.valuations,
             properties: &self.properties,
-            operations: &[],
+            operations: &self.operations,
             profile: &self.profile,
             weights: &self.weights,
             persons: &self.persons,
@@ -170,7 +172,7 @@ fn flat(account_id: i64, loan: Option<Loan>, usage: Usage) -> Property {
         agency_fees_cents: 0,
         works_cents: 0,
         share_pct: 50.0,
-        loan,
+        loans: loan.into_iter().collect(),
         acquisition: Default::default(),
     }
 }
@@ -178,7 +180,7 @@ fn flat(account_id: i64, loan: Option<Loan>, usage: Usage) -> Property {
 #[test]
 fn debt_and_wealth_with_a_half_owned_mortgaged_flat() {
     let mut f = Fixture::new();
-    let loan = Loan { amount_cents: 160_000_00, rate_pct: 1.2, months: 300, start_date: d("2020-01-01") };
+    let loan = Loan::simple(160_000_00, 1.2, 300, d("2020-01-01"));
     let payment = loan.payment_cents();
     let remaining = loan.remaining_cents(d("2026-12-03"));
     f.properties.push(flat(1, Some(loan), Usage::ResidencePrincipale));
@@ -378,4 +380,41 @@ fn savings_rate_falls_back_to_budget() {
     assert!((ind.savings.rate.unwrap() - 0.25).abs() < 1e-9);
     assert_eq!(ind.expenses.source, Source::Budget);
     assert_eq!(ind.expenses.monthly_cents, 3_000_00);
+}
+
+#[test]
+fn loan_interest_and_insurance_are_costs_principal_is_savings() {
+    use crate::loan::{Insurance, InsuranceBase};
+    let mut f = Fixture::new();
+    let mut loan = Loan::simple(220_000_00, 3.4, 300, d("2025-03-05"));
+    loan.insurance = Some(Insurance { rate_pct: 0.30, base: InsuranceBase::Initial, monthly_cents: None, borrowers: vec![] });
+    let month = loan.month_at(d("2026-12-03"));
+    // début de prêt : intérêts + assurance > capital remboursé
+    assert!(month.cost_cents() > month.principal_cents);
+    f.properties.push(flat(1, Some(loan), Usage::ResidencePrincipale));
+    f.add(acc(1, AccountKind::Immobilier, ""), vec![val(1, "2025-03-05", 260_000_00, None)]);
+    f.weights.insert(1, 1.0);
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 4_000_00, Frequency::Mensuel)];
+    let i = f.run();
+    // budget : l'échéance reprise inclut l'assurance ; le capital revient en épargne
+    assert_eq!(i.budget.auto_loan_monthly_cents, month.total_cents());
+    assert_eq!(i.budget.loan_insurance_monthly_cents, 55_00);
+    assert_eq!(i.budget.loan_interest_monthly_cents, month.interest_cents);
+    let rate = i.budget.savings_rate.unwrap();
+    let expected = (4_000_00 - month.total_cents() + i.budget.loan_principal_monthly_cents) as f64 / 4_000_00.0;
+    assert!((rate - expected).abs() < 1e-3, "{rate} {expected}");
+    assert!((i.budget.loan_principal_monthly_cents - month.principal_cents).abs() <= 1);
+    assert_eq!(i.debt.loans[0].insurance_cents, 55_00);
+
+    // relevés : l'échéance prélevée est une dépense, mais sa part capital est rajoutée
+    f.add(acc(2, AccountKind::CompteCourant, ""), vec![val(2, "2026-01-01", 1_000_00, None)]);
+    for m in 6..=11 {
+        let day = NaiveDate::from_ymd_opt(2026, m, 5).unwrap();
+        f.operations.push(categorize::Operation { account_id: 2, date: day, label: "VIR SALAIRE".into(), amount_cents: 4_000_00, category: None });
+        f.operations.push(categorize::Operation { account_id: 2, date: day, label: "ECHEANCE PRET 0012345".into(), amount_cents: -month.total_cents(), category: None });
+    }
+    let i = f.run();
+    assert_eq!(i.savings.source, Source::Operations);
+    assert!(i.savings.loan_principal_cents > 0);
+    assert_eq!(i.savings.monthly_cents, 4_000_00 - month.total_cents() + i.savings.loan_principal_cents);
 }

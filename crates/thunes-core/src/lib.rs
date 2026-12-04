@@ -15,6 +15,8 @@ pub mod import;
 pub mod joint;
 pub mod ledger;
 pub mod life_insurance;
+pub mod loan;
+pub mod loan_table;
 pub mod model;
 pub mod people;
 pub mod projection;

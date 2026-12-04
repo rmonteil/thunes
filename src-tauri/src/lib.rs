@@ -18,6 +18,8 @@ use thunes_core::analytics::Dashboard;
 use thunes_core::people::Scope;
 use thunes_core::dvf;
 use thunes_core::model::{Account, Cents, NewAccount, Valuation};
+use thunes_core::loan::{Loan, LoanSummary};
+use thunes_core::loan_table::ParsedTable;
 use thunes_core::realestate::{Property, PropertyReport};
 use thunes_core::store::{Commune, MarketImport};
 use thunes_core::vault::VaultPaths;
@@ -220,6 +222,25 @@ fn get_property_report(state: State<'_, AppState>, account_id: i64) -> Result<Op
     })
 }
 
+/// Aperçu d'un prêt pendant la saisie (tableau, coût total, TAEG).
+#[tauri::command]
+fn loan_preview(loan: Loan) -> Result<LoanSummary> {
+    thunes_core::loan::validate(&loan)?;
+    Ok(thunes_core::loan::summary(0, &loan, Local::now().date_naive()))
+}
+
+/// Lit le tableau d'amortissement de la banque, sans rien enregistrer.
+#[tauri::command]
+async fn loan_table_preview(file_name: String, bytes: Vec<u8>, first_due: NaiveDate) -> Result<ParsedTable> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // pdf-extract peut paniquer sur un PDF mal formé : erreur, pas arrêt de l'app
+        std::panic::catch_unwind(|| thunes_core::loan_table::parse(&file_name, &bytes, first_due))
+            .unwrap_or_else(|_| Err(Error::Invalid("Ce PDF est illisible.".into())))
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))?
+}
+
 #[tauri::command]
 fn market_imports(state: State<'_, AppState>) -> Result<Vec<MarketImport>> {
     state.with_store(|s| s.market_imports())
@@ -326,6 +347,8 @@ pub fn run() {
             list_properties,
             update_property,
             get_property_report,
+            loan_preview,
+            loan_table_preview,
             market_imports,
             market_communes,
             import_market_prices,

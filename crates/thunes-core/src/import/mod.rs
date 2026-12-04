@@ -10,7 +10,7 @@ pub mod analyze;
 mod csv_file;
 mod ofx;
 mod pdf;
-mod pdf_layout;
+pub(crate) mod pdf_layout;
 mod pdf_ops;
 pub mod text;
 

@@ -18,6 +18,7 @@ use serde::Serialize;
 
 use crate::model::{Account, AccountKind, Category, Cents, Valuation};
 use crate::projection::default_assumption;
+use crate::loan::LoanMonth;
 use crate::realestate::{Property, Usage};
 use categorize::{KindAmount, Operation, Spending};
 use profile::{ExpenseKind, FinanceProfile, IncomeKind, SavingsSource, default_fee};
@@ -101,6 +102,9 @@ pub struct Budget {
     pub auto_loan_monthly_cents: Cents,
     /// Part « capital » des mensualités de crédit : comptée comme épargne dans les taux.
     pub loan_principal_monthly_cents: Cents,
+    /// Intérêts et assurance emprunteur du mois (tableau d'amortissement) : des coûts.
+    pub loan_interest_monthly_cents: Cents,
+    pub loan_insurance_monthly_cents: Cents,
     /// Revenus − dépenses (trésorerie disponible chaque mois).
     pub savings_capacity_monthly_cents: Cents,
     /// Revenus − dépenses contraintes : ce qui reste pour vivre et épargner.
@@ -166,7 +170,11 @@ pub struct Emergency {
 pub struct LoanLine {
     pub account_id: i64,
     pub name: String,
+    /// Échéance du mois, assurance comprise.
     pub monthly_cents: Cents,
+    /// Dont intérêts et assurance (le reste est du capital, donc de l'épargne).
+    pub interest_cents: Cents,
+    pub insurance_cents: Cents,
     pub remaining_cents: Cents,
     pub rate_pct: f64,
     pub end_date: NaiveDate,
@@ -436,6 +444,10 @@ pub struct SavingsRate {
     pub source: Source,
     /// Nombre de mois sur lesquels porte la mesure.
     pub months: u32,
+    /// Capital de crédit immobilier remboursé chaque mois, compté comme épargne
+    /// (les intérêts et l'assurance restent des dépenses).
+    #[serde(default)]
+    pub loan_principal_cents: Cents,
 }
 
 /// Dépenses mensuelles retenues : réelles dès 3 mois d'opérations, sinon budget.
@@ -451,8 +463,13 @@ pub const MIN_REAL_MONTHS: usize = 3;
 
 fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> SavingsRate {
     if spending.months.len() >= MIN_REAL_MONTHS && spending.avg_income_cents > 0 {
-        let monthly = spending.avg_income_cents - spending.avg_expense_cents;
+        // Les échéances de prêt sont des dépenses dans les relevés ; leur part
+        // « capital » enrichit pourtant (la dette baisse) : on la rajoute.
+        let paid = spending.avg_by_expense.iter().find(|k| k.kind == ExpenseKind::CreditImmo).map_or(0, |k| k.amount_cents);
+        let principal = budget.loan_principal_monthly_cents.clamp(0, paid);
+        let monthly = spending.avg_income_cents - spending.avg_expense_cents + principal;
         return SavingsRate {
+            loan_principal_cents: principal,
             rate: ratio(monthly as f64, spending.avg_income_cents as f64),
             monthly_cents: monthly,
             income_monthly_cents: spending.avg_income_cents,
@@ -471,6 +488,7 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
             income_monthly_cents: budget.income_monthly_cents,
             source: Source::Patrimoine,
             months: measured.months_known,
+            loan_principal_cents: budget.loan_principal_monthly_cents,
         };
     }
     if budget.has_incomes {
@@ -480,9 +498,10 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
             income_monthly_cents: budget.income_monthly_cents,
             source: Source::Budget,
             months: 0,
+            loan_principal_cents: budget.loan_principal_monthly_cents,
         };
     }
-    SavingsRate { rate: None, monthly_cents: 0, income_monthly_cents: 0, source: Source::Aucune, months: 0 }
+    SavingsRate { rate: None, monthly_cents: 0, income_monthly_cents: 0, source: Source::Aucune, months: 0, loan_principal_cents: 0 }
 }
 
 fn expense_basis(budget: &Budget, spending: &Spending) -> ExpenseBasis {
@@ -554,9 +573,7 @@ impl Track<'_> {
     }
 
     fn loan_at(&self, date: NaiveDate) -> f64 {
-        self.property
-            .and_then(|p| p.loan.as_ref())
-            .map_or(0.0, |l| l.remaining_cents(date) as f64 * self.weight)
+        self.property.map_or(0.0, |p| p.loan_remaining_cents(date) as f64 * self.weight)
     }
 
     /// Valeur brute pondérée (bien entier × poids pour l'immobilier).
@@ -667,10 +684,11 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
     }
     // Mensualités des crédits immobiliers saisis avec les biens, si l'utilisateur
     // ne les a pas déjà mises dans ses dépenses.
+    let month = loan_month(tracks, inp.today);
     let auto_loans = if by_expense.contains_key(&ExpenseKind::CreditImmo) {
         0.0
     } else {
-        loan_payments(tracks, inp.today)
+        month.total_cents() as f64
     };
     if auto_loans > 0.0 {
         *by_expense.entry(ExpenseKind::CreditImmo).or_default() += auto_loans;
@@ -697,6 +715,8 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
         expenses_by_kind: sort(by_expense.into_iter().map(|(kind, v)| KindAmount { kind, amount_cents: c(v) }).collect()),
         auto_loan_monthly_cents: c(auto_loans),
         loan_principal_monthly_cents: c(principal),
+        loan_interest_monthly_cents: month.interest_cents,
+        loan_insurance_monthly_cents: month.insurance_cents,
         savings_capacity_monthly_cents: c(income - expenses),
         remaining_to_live_monthly_cents: c(income - essential),
         savings_rate: (expenses > 0.0).then_some(()).and(ratio(income - expenses + principal, income)),
@@ -713,14 +733,15 @@ fn loan_principal(tracks: &[Track], today: NaiveDate) -> f64 {
     tracks.iter().filter(|t| t.property.is_some()).map(|t| t.loan_at(before) - t.loan_at(today)).sum()
 }
 
-fn loan_payments(tracks: &[Track], today: NaiveDate) -> f64 {
-    tracks
-        .iter()
-        .filter_map(|t| {
-            let l = t.property?.loan.as_ref()?;
-            (l.remaining_cents(today) > 0).then(|| l.payment_cents() as f64 * t.weight)
-        })
-        .sum()
+/// Échéance du mois de tous les biens (capital, intérêts, assurance), à la quote-part.
+fn loan_month(tracks: &[Track], today: NaiveDate) -> LoanMonth {
+    let mut m = LoanMonth::default();
+    for t in tracks {
+        if let Some(p) = t.property {
+            m.add(p.loan_month(today).scaled(t.weight));
+        }
+    }
+    m
 }
 
 // ------------------------------------------------------------------ épargne mesurée
@@ -740,7 +761,7 @@ fn saved_between(tracks: &[Track], start: NaiveDate, end: NaiveDate, excluded: &
             any_known |= first <= start;
             total += t.loan_at(start) - t.loan_at(end);
             if p.purchase_date > start && p.purchase_date <= end {
-                let loan = p.loan.as_ref().map_or(0, |l| l.amount_cents);
+                let loan = p.loan_amount_cents();
                 total += (p.total_cost_cents() - loan).max(0) as f64 * t.weight;
             }
             continue;
@@ -863,19 +884,28 @@ fn debt(tracks: &[Track], budget: &Budget, today: NaiveDate) -> Debt {
     for t in tracks {
         let Some(p) = t.property else { continue };
         property_value += t.gross(today);
-        let Some(l) = p.loan.as_ref() else { continue };
-        let remaining = l.remaining_cents(today);
-        if remaining <= 0 {
-            continue;
+        for (i, l) in p.loans.iter().enumerate() {
+            let remaining = l.remaining_cents(today);
+            if remaining <= 0 {
+                continue;
+            }
+            let month = l.month_at(today).scaled(t.weight);
+            loans.push(LoanLine {
+                account_id: t.account.id,
+                name: if p.loans.len() > 1 {
+                    let label = if l.label.trim().is_empty() { format!("prêt {}", i + 1) } else { l.label.trim().to_owned() };
+                    format!("{} · {label}", t.account.name)
+                } else {
+                    t.account.name.clone()
+                },
+                monthly_cents: month.total_cents(),
+                interest_cents: month.interest_cents,
+                insurance_cents: month.insurance_cents,
+                remaining_cents: c(remaining as f64 * t.weight),
+                rate_pct: l.rate_pct,
+                end_date: l.end_date(),
+            });
         }
-        loans.push(LoanLine {
-            account_id: t.account.id,
-            name: t.account.name.clone(),
-            monthly_cents: c(l.payment_cents() as f64 * t.weight),
-            remaining_cents: c(remaining as f64 * t.weight),
-            rate_pct: l.rate_pct,
-            end_date: l.start_date.checked_add_months(Months::new(l.months)).unwrap_or(today),
-        });
     }
     let remaining: Cents = loans.iter().map(|l| l.remaining_cents).sum();
     // Mensualités : crédits saisis dans le budget (ils incluent les automatiques).

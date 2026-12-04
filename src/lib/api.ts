@@ -105,11 +105,110 @@ export type Usage = "residence_principale" | "residence_secondaire" | "locatif" 
 /** Comment le bien est entré dans le patrimoine. */
 export type Acquisition = "achat" | "donation" | "succession";
 
+export type LoanKind = "amortissable" | "ptz" | "employeur" | "in_fine" | "autre";
+export type Deferral = "aucun" | "partiel" | "total";
+export type InsuranceBase = "initial" | "restant";
+
+export interface Borrower {
+  person_id: number | null;
+  quota_pct: number;
+}
+
+export interface Insurance {
+  /** Taux annuel par assuré, en %. */
+  rate_pct: number;
+  base: InsuranceBase;
+  /** Cotisation mensuelle totale, si connue (assurance sur le capital initial). */
+  monthly_cents: number | null;
+  borrowers: Borrower[];
+}
+
+export interface ScheduleRow {
+  date: string;
+  /** Hors assurance : capital + intérêts payés. */
+  payment_cents: number;
+  principal_cents: number;
+  interest_cents: number;
+  insurance_cents: number;
+  prepaid_cents: number;
+  penalty_cents: number;
+  remaining_cents: number;
+}
+
+export interface Prepayment {
+  date: string;
+  amount_cents: number;
+  /** true : même mensualité, le prêt finit plus tôt ; false : même durée, mensualité plus basse. */
+  keep_payment: boolean;
+  penalty_cents: number;
+}
+
 export interface Loan {
+  label: string;
+  kind: LoanKind;
   amount_cents: number;
   rate_pct: number;
   months: number;
+  /** Déblocage : la 1re échéance tombe un mois plus tard. */
   start_date: string;
+  deferral: Deferral;
+  deferral_months: number;
+  steps: { months: number; payment_cents: number }[];
+  insurance: Insurance | null;
+  fees_cents: number;
+  guarantee_cents: number;
+  prepayments: Prepayment[];
+  bank_schedule: ScheduleRow[];
+}
+
+export interface LoanMonth {
+  principal_cents: number;
+  interest_cents: number;
+  insurance_cents: number;
+}
+
+export interface LoanSummary {
+  index: number;
+  label: string;
+  kind: LoanKind;
+  amount_cents: number;
+  rate_pct: number;
+  remaining_cents: number;
+  month: LoanMonth;
+  start_date: string;
+  end_date: string;
+  paid_principal_cents: number;
+  paid_interest_cents: number;
+  paid_insurance_cents: number;
+  total_interest_cents: number;
+  total_insurance_cents: number;
+  fees_cents: number;
+  total_cost_cents: number;
+  taeg: number | null;
+  from_bank: boolean;
+  payments_left: number;
+  coverage: { person_id: number | null; quota_pct: number; covered_cents: number }[];
+  by_year: { year: number; principal_cents: number; interest_cents: number; insurance_cents: number; prepaid_cents: number; remaining_cents: number }[];
+  rows: ScheduleRow[];
+}
+
+/** Tableau d'amortissement lu dans un fichier de la banque, à vérifier. */
+export interface ParsedTable {
+  rows: ScheduleRow[];
+  dates_found: boolean;
+  columns: string[];
+  skipped_lines: number;
+  anomalies: string[];
+  amount_cents: number;
+  months: number;
+  first_due: string;
+  last_due: string;
+  rate_pct: number | null;
+  insurance: Insurance | null;
+  deferral: Deferral;
+  deferral_months: number;
+  total_interest_cents: number;
+  total_insurance_cents: number;
 }
 
 export interface Property {
@@ -126,7 +225,8 @@ export interface Property {
   agency_fees_cents: number;
   works_cents: number;
   share_pct: number;
-  loan: Loan | null;
+  /** Prêts du bien entier (banque, PTZ, prêt employeur…). */
+  loans: Loan[];
   acquisition: Acquisition;
 }
 
@@ -173,7 +273,10 @@ export interface PropertyReport {
   high_cents: number | null;
   median_value_cents: number | null;
   loan_remaining_cents: number;
+  /** Échéance du mois, assurance comprise (bien entier). */
   loan_payment_cents: number | null;
+  loan_month: LoanMonth;
+  loans: LoanSummary[];
   net_value_cents: number;
   gain: CapitalGain;
   /** Bien démembré, usufruit en cours : plus-value de chaque titulaire (hors usufruitier). */
@@ -591,6 +694,9 @@ export interface Budget {
   expenses_by_kind: KindAmount<ExpenseKind>[];
   auto_loan_monthly_cents: number;
   loan_principal_monthly_cents: number;
+  /** Intérêts et assurance du mois : des coûts (le capital est de l'épargne). */
+  loan_interest_monthly_cents: number;
+  loan_insurance_monthly_cents: number;
   savings_capacity_monthly_cents: number;
   remaining_to_live_monthly_cents: number;
   savings_rate: number | null;
@@ -647,7 +753,7 @@ export type Source = "operations" | "patrimoine" | "budget" | "aucune";
 export interface Indicators {
   as_of: string;
   /** Le taux d'épargne de référence (opérations, sinon patrimoine, sinon budget). */
-  savings: { rate: number | null; monthly_cents: number; income_monthly_cents: number; source: Source; months: number };
+  savings: { rate: number | null; monthly_cents: number; income_monthly_cents: number; source: Source; months: number; loan_principal_cents: number };
   /** Dépenses mensuelles retenues : réelles dès 3 mois d'opérations, sinon budget. */
   expenses: { monthly_cents: number; essential_monthly_cents: number; source: Source };
   budget: Budget;
@@ -668,7 +774,7 @@ export interface Indicators {
     limit: number;
     remaining_cents: number;
     loan_to_value: number | null;
-    loans: { account_id: number; name: string; monthly_cents: number; remaining_cents: number; rate_pct: number; end_date: string }[];
+    loans: { account_id: number; name: string; monthly_cents: number; interest_cents: number; insurance_cents: number; remaining_cents: number; rate_pct: number; end_date: string }[];
     extra_capacity_monthly_cents: number | null;
     borrowing_capacity_20y_cents: number | null;
     borrowing_capacity_25y_cents: number | null;
@@ -1127,6 +1233,9 @@ export const api = {
     invoke<Property>("update_property", { accountId, name, institution, archived, property }),
   listProperties: () => invoke<Property[]>("list_properties"),
   propertyReport: (accountId: number) => invoke<PropertyReport | null>("get_property_report", { accountId }),
+  loanPreview: (loan: Loan) => invoke<LoanSummary>("loan_preview", { loan }),
+  loanTablePreview: (fileName: string, bytes: number[], firstDue: string) =>
+    invoke<ParsedTable>("loan_table_preview", { fileName, bytes, firstDue }),
   marketImports: () => invoke<MarketImport[]>("market_imports"),
   marketCommunes: (departement: string) => invoke<Commune[]>("market_communes", { departement }),
   importMarketPrices: (departement: string) => invoke<MarketImport>("import_market_prices", { departement }),
