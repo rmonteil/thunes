@@ -127,7 +127,7 @@
       {#if report}
         <div class="value num">{money0(report.net_value_cents)}</div>
         <div class="muted small">
-          Ta part nette{report.property.share_pct !== 100 ? ` (${report.property.share_pct} %)` : ""}{report.loan_remaining_cents
+          Part nette des propriétaires suivis{report.property.share_pct !== 100 ? ` (${report.property.share_pct} %)` : ""}{report.loan_remaining_cents
             ? ", crédit déduit"
             : ""}
         </div>

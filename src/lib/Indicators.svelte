@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, errorMessage, type FinanceProfile, type Indicators, type ScopeFilter } from "./api";
+  import { api, errorMessage, type FinanceProfile, type Indicators, type Scope } from "./api";
   import Chart from "./Chart.svelte";
   import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
   import { EXPENSE_LABELS, INCOME_LABELS, RULE_CHOICES, categoryLabel } from "./financeLabels";
@@ -10,7 +10,7 @@
   let {
     scope = null,
     persons = [],
-  }: { scope?: ScopeFilter | null; persons?: { id: number; name: string }[] } = $props();
+  }: { scope?: Scope | null; persons?: { id: number; name: string }[] } = $props();
 
   type Tab = "synthese" | "budget" | "depenses" | "independance" | "placements" | "profil";
   const TABS: [Tab, string][] = [
@@ -28,7 +28,7 @@
 
   async function load() {
     try {
-      ind = await api.financeIndicators(scope ? $state.snapshot(scope) as ScopeFilter : null);
+      ind = await api.financeIndicators(scope ? $state.snapshot(scope) as Scope : null);
       error = "";
     } catch (e) {
       error = errorMessage(e);

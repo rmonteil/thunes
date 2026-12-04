@@ -1,0 +1,133 @@
+<script lang="ts">
+  // Filtres globaux : personnes (une ou plusieurs, ou tout le foyer) et familles de patrimoine.
+  import type { Category } from "./api";
+  import Avatar from "./Avatar.svelte";
+  import { CATEGORIES, CATEGORY_LABELS, categoryColorVar } from "./format";
+  import { people, resetScope, scope, setCategories, setPersons } from "./scope.svelte";
+
+  let { onChange }: { onChange: () => void } = $props();
+
+  const active = $derived(people.list.filter((p) => !p.archived));
+  const household = $derived(active.filter((p) => p.in_household));
+  const outsiders = $derived(active.filter((p) => !p.in_household));
+  let catOpen = $state(false);
+
+  function togglePerson(id: number, e: MouseEvent) {
+    // clic simple : cette personne seule ; Ctrl/Maj + clic : ajoute ou retire
+    const multi = e.ctrlKey || e.metaKey || e.shiftKey;
+    let next: number[];
+    if (!multi) next = scope.persons.length === 1 && scope.persons[0] === id ? [] : [id];
+    else next = scope.persons.includes(id) ? scope.persons.filter((x) => x !== id) : [...scope.persons, id];
+    setPersons(next);
+    onChange();
+  }
+
+  function toggleCategory(c: Category) {
+    // « vide » veut dire « tout » : on part de la liste complète
+    const current = scope.categories.length ? scope.categories : CATEGORIES;
+    const next = current.includes(c) ? current.filter((x) => x !== c) : [...current, c];
+    setCategories(next.length === CATEGORIES.length || next.length === 0 ? [] : next);
+    onChange();
+  }
+
+  const catLabel = $derived(
+    scope.categories.length === 0
+      ? "Tout le patrimoine"
+      : scope.categories.length === 1
+        ? CATEGORY_LABELS[scope.categories[0]]
+        : `${scope.categories.length} types de patrimoine`,
+  );
+</script>
+
+<div class="bar">
+  <div class="group" role="group" aria-label="Personnes">
+    <button class="pill" class:on={scope.persons.length === 0} onclick={() => { setPersons([]); onChange(); }}
+      title="Toutes les personnes du foyer">
+      Foyer
+    </button>
+    {#each household as p (p.id)}
+      <button class="pill person" class:on={scope.persons.includes(p.id)} onclick={(e) => togglePerson(p.id, e)}
+        title="Clic : {p.name} seul(e) · Ctrl + clic : ajouter à la sélection">
+        <Avatar person={p} size={20} />{p.name}
+      </button>
+    {/each}
+    {#each outsiders as p (p.id)}
+      <button class="pill person outsider" class:on={scope.persons.includes(p.id)} onclick={(e) => togglePerson(p.id, e)}
+        title="{p.name} (hors foyer) · Ctrl + clic : ajouter à la sélection">
+        <Avatar person={p} size={20} />{p.name}
+      </button>
+    {/each}
+  </div>
+
+  <div class="cats">
+    <button class="pill" class:on={scope.categories.length > 0} onclick={() => (catOpen = !catOpen)} aria-expanded={catOpen}>
+      {catLabel} ▾
+    </button>
+    {#if catOpen}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="veil" onclick={() => (catOpen = false)}></div>
+      <div class="menu card">
+        {#each CATEGORIES as c}
+          <label class="opt">
+            <input type="checkbox" checked={scope.categories.length === 0 || scope.categories.includes(c)}
+              onchange={() => toggleCategory(c)} />
+            <span class="dot" style:background={categoryColorVar(c)}></span>
+            {CATEGORY_LABELS[c]}
+            <button class="only" onclick={(e) => { e.preventDefault(); setCategories([c]); onChange(); }}>seulement</button>
+          </label>
+        {/each}
+        <div class="menu-foot">
+          <button class="btn ghost" onclick={() => { setCategories([]); onChange(); }}>Tout sélectionner</button>
+        </div>
+      </div>
+    {/if}
+  </div>
+
+  {#if scope.persons.length || scope.categories.length}
+    <button class="reset" onclick={() => { resetScope(); onChange(); }}>Réinitialiser</button>
+  {/if}
+</div>
+
+<style>
+  .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .group { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface-1);
+    color: var(--text-secondary);
+    border-radius: 999px;
+    padding: 4px 12px;
+    cursor: pointer;
+    font-size: 13px;
+    height: 30px;
+  }
+  .pill.person { padding-left: 5px; }
+  .pill.outsider { border-style: dashed; }
+  .pill:hover { color: var(--text-primary); background: var(--surface-2); }
+  .pill.on { background: var(--surface-3); color: var(--text-primary); border-color: var(--accent); }
+  .cats { position: relative; }
+  .veil { position: fixed; inset: 0; z-index: 9; }
+  .menu {
+    position: absolute;
+    top: 36px;
+    left: 0;
+    z-index: 10;
+    min-width: 280px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px;
+    box-shadow: var(--shadow);
+  }
+  .opt { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+  .opt:hover { background: var(--surface-2); }
+  .opt .only { margin-left: auto; border: none; background: none; color: var(--accent); cursor: pointer; font-size: 12px; opacity: 0; }
+  .opt:hover .only { opacity: 1; }
+  .dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .menu-foot { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
+  .reset { border: none; background: none; color: var(--text-muted); cursor: pointer; font-size: 12px; }
+  .reset:hover { color: var(--text-primary); }
+</style>

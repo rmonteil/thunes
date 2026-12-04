@@ -7,7 +7,8 @@ use serde::Serialize;
 use tauri::State;
 use thunes_core::model::AccountKind;
 use thunes_core::projection::{self, Assumption, Position, Projection, Scenario};
-use thunes_core::{Error, Result, analytics};
+use thunes_core::people::Scope;
+use thunes_core::{Error, Result};
 
 use crate::AppState;
 
@@ -35,14 +36,9 @@ fn default_scenario() -> Scenario {
     }
 }
 
-/// Patrimoine actuel regroupé par type d'enveloppe (comptes actifs, valeur > 0).
-fn positions(store: &thunes_core::Store) -> Result<Vec<Position>> {
-    let db = analytics::dashboard(
-        &store.list_accounts()?,
-        &store.all_valuations()?,
-        &store.list_properties()?,
-        Local::now().date_naive(),
-    );
+/// Patrimoine actuel du périmètre regroupé par type d'enveloppe (comptes actifs, valeur > 0).
+fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>> {
+    let db = store.dashboard(scope, Local::now().date_naive())?;
     // Base fiscale : le versé quand il est connu, sinon la valeur actuelle.
     let mut by_kind: BTreeMap<AccountKind, (i64, i64)> = BTreeMap::new();
     for a in db.accounts.iter().filter(|a| !a.account.archived && a.value_cents > 0) {
@@ -57,14 +53,15 @@ fn positions(store: &thunes_core::Store) -> Result<Vec<Position>> {
 }
 
 #[tauri::command]
-pub fn projection_context(state: State<'_, AppState>) -> Result<ProjectionContext> {
+pub fn projection_context(state: State<'_, AppState>, scope: Option<Scope>) -> Result<ProjectionContext> {
+    let scope = scope.unwrap_or_default();
     state.with_store(|s| {
         let scenarios = match s.get_setting(SCENARIOS_KEY)? {
             Some(json) => serde_json::from_str::<Vec<Scenario>>(&json).unwrap_or_default(),
             None => vec![],
         };
         Ok(ProjectionContext {
-            positions: positions(s)?,
+            positions: positions(s, &scope)?,
             defaults: AccountKind::ALL.iter().map(|k| (*k, projection::default_assumption(*k))).collect(),
             scenarios: if scenarios.is_empty() { vec![default_scenario()] } else { scenarios },
         })
@@ -82,8 +79,10 @@ pub fn save_scenarios(state: State<'_, AppState>, scenarios: Vec<Scenario>) -> R
 pub async fn run_projections(
     state: State<'_, AppState>,
     scenarios: Vec<Scenario>,
+    scope: Option<Scope>,
 ) -> Result<Vec<Projection>> {
-    let positions = state.with_store(positions)?;
+    let scope = scope.unwrap_or_default();
+    let positions = state.with_store(|s| positions(s, &scope))?;
     tauri::async_runtime::spawn_blocking(move || {
         scenarios.iter().map(|s| projection::project(&positions, s, PATHS)).collect()
     })
