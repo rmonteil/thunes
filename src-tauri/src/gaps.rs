@@ -54,6 +54,7 @@ pub(crate) fn report(s: &Store, today: NaiveDate) -> Result<Report> {
         union,
         contracts: &contracts,
         payslips: &payslips,
+        payslips_to_check: s.payslip_queue()?.len(),
         tax_notice: notice.as_ref(),
         properties: &properties,
         market_deps: &market_deps,
