@@ -807,8 +807,24 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
         person_guessed = true;
     }
 
-    // Le prélèvement à la source n'existe que depuis janvier 2019.
-    let before_pas = !p.month.is_empty() && p.month.as_str() < "2019-01";
+    // Le prélèvement à la source n'existe que depuis janvier 2019 : une ligne
+    // d'impôt plus ancienne est une simulation (fin 2018) ou une erreur de
+    // lecture (CSG « non déductible de l'impôt sur le revenu »…).
+    let before_pas = !super::era::withholding(&p.month);
+    if before_pas {
+        if let Some(line) = ev.remove("tax") {
+            notes.push(format!(
+                "Ligne d'impôt écartée (« {line} ») : le prélèvement à la source n'existe que depuis janvier 2019, rien n'a été retenu sur ce bulletin."
+            ));
+        }
+        p.tax_cents = None;
+        p.tax_rate = None;
+        // Avant 2019, le net à payer est aussi le net avant impôt.
+        if p.net_before_tax_cents.is_some_and(|n| n == p.net_paid_cents) {
+            p.net_before_tax_cents = None;
+            ev.remove("net_before_tax");
+        }
+    }
     for (field, label) in [
         ("net_paid", "le net payé"),
         ("gross", "le salaire brut"),

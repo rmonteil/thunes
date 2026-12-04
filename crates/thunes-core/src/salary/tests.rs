@@ -420,3 +420,65 @@ fn plusieurs_bulletins_dans_un_pdf() {
     let docs = super::pdf::split_for_tests(&lines);
     assert_eq!(docs, vec![2, 1]);
 }
+
+/// Avant janvier 2019 : pas d'impôt à la source, rien ne doit le réclamer.
+#[test]
+fn bulletin_d_avant_le_prelevement_a_la_source() {
+    let mut p = Payslip {
+        person_id: 1,
+        month: "2014-06".into(),
+        gross_cents: Some(3_000_00),
+        net_taxable_cents: Some(2_420_00),
+        net_paid_cents: 2_330_00,
+        ..Default::default()
+    };
+    assert!(p.checks().is_empty(), "{:?}", p.checks());
+    // Le net à payer saisi comme net avant impôt : cohérent sans impôt.
+    p.net_before_tax_cents = Some(2_330_00);
+    assert!(p.checks().is_empty(), "{:?}", p.checks());
+    // Un « impôt » saisi sur un bulletin de 2014 est forcément une autre ligne.
+    p.tax_cents = Some(80_00);
+    assert!(p.checks().iter().any(|c| c.contains("janvier 2019")), "{:?}", p.checks());
+    // Le même bulletin en 2019 doit indiquer l'impôt.
+    let mut q = p.clone();
+    q.month = "2019-06".into();
+    q.tax_cents = None;
+    assert!(q.checks().iter().any(|c| c.contains("non renseigné")));
+    assert!(!p.era().withholding && q.era().withholding);
+}
+
+/// Fin 2018 : l'impôt « qui aurait été prélevé » est affiché mais pas retenu.
+#[test]
+fn simulation_d_impot_fin_2018() {
+    let text = "
+Période du 01/11/2018 au 30/11/2018
+Salaire de base                         3000.00
+SALAIRE BRUT                            3000.00
+NET IMPOSABLE                           2420.00
+Impôt sur le revenu prélevé à la source     2420.00    5.00   121.00
+NET A PAYER                             2330.00
+";
+    let d = parse_lines(&lines_from_text(text), &[]);
+    let p = &d.payslip;
+    assert_eq!(p.month, "2018-11");
+    assert_eq!(p.tax_cents, None);
+    assert_eq!(p.tax_rate, None);
+    assert_eq!(p.net_paid_cents, 2_330_00);
+    assert!(d.notes.iter().any(|n| n.contains("écartée")), "{:?}", d.notes);
+    assert!(p.checks().is_empty(), "{:?}", p.checks());
+}
+
+#[test]
+fn annees_sans_prelevement_a_la_source() {
+    let mut slips = year(1, 2018, 2_500_00);
+    slips.extend(year(1, 2019, 2_600_00));
+    for s in slips.iter_mut().filter(|s| s.year() == 2018) {
+        s.tax_cents = None;
+        s.net_paid_cents = s.net_before_tax_cents.unwrap();
+    }
+    let r = report(&slips, &[], &[1], d("2020-06-01"), 0.02);
+    let y18 = r.years.iter().find(|y| y.year == 2018).unwrap();
+    let y19 = r.years.iter().find(|y| y.year == 2019).unwrap();
+    assert!(!y18.withholding && y18.tax_rate.is_none());
+    assert!(y19.withholding && y19.tax_rate.is_some());
+}
