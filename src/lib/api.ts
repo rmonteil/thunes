@@ -51,6 +51,8 @@ export interface HistoryPoint {
   date: string;
   total_cents: number;
   by_category: Partial<Record<Category, number>>;
+  /** Part de chaque personne retenue, par id. */
+  by_person: Record<string, number>;
 }
 
 export interface Gain {
@@ -66,6 +68,11 @@ export interface AccountSummary {
   change_30d: Change | null;
   invested_cents: number | null;
   gain: Gain | null;
+  /** Part du compte comptée dans le périmètre (0..1). */
+  weight: number;
+  /** Valeur du compte entier (bien : net du crédit). */
+  full_value_cents: number;
+  owners: Owner[];
 }
 
 export interface Dashboard {
@@ -74,6 +81,7 @@ export interface Dashboard {
   changes: Change[];
   by_category: Slice<Category>[];
   by_kind: Slice<AccountKind>[];
+  by_person: Slice<number>[];
   history: HistoryPoint[];
   accounts: AccountSummary[];
   gain: Gain | null;
@@ -356,11 +364,109 @@ export interface ImportRecord {
   imported_at: string;
 }
 
+// ------------------------------------------------------------------ personnes
+
+export type Relation = "moi" | "conjoint" | "enfant" | "parent" | "autre";
+export type Right = "pleine_propriete" | "usufruit" | "nue_propriete";
+
+export interface Person {
+  id: number;
+  name: string;
+  relation: Relation;
+  birth_date: string | null;
+  color: string | null;
+  in_household: boolean;
+  archived: boolean;
+}
+
+export interface NewPerson {
+  name: string;
+  relation: Relation;
+  birth_date: string | null;
+  color: string | null;
+  in_household: boolean;
+  archived: boolean;
+}
+
+export interface Owner {
+  person_id: number;
+  /** Quote-part en points de base : 10 000 = 100 %. */
+  share_bp: number;
+  right: Right;
+}
+
+/** Périmètre regardé : personnes (vide = foyer) et familles de patrimoine (vide = toutes). */
+export interface Scope {
+  persons: number[];
+  categories: Category[];
+}
+
+export type DonationKind =
+  | "donation_partage" | "donation_simple" | "don_manuel"
+  | "don_familial_argent" | "don_logement" | "present_usage";
+export type Kinship =
+  | "ligne_directe" | "petit_enfant" | "arriere_petit_enfant"
+  | "epoux" | "frere_soeur" | "neveu_niece" | "autre";
+
+export interface Donation {
+  id: number;
+  date: string;
+  donor_id: number;
+  donee_id: number;
+  kind: DonationKind;
+  kinship: Kinship;
+  value_cents: number;
+  right: Right;
+  account_id: number | null;
+  duties_paid_cents: number | null;
+  note: string;
+}
+
+export interface AllowanceStatus {
+  donor_id: number;
+  donee_id: number;
+  kinship: Kinship;
+  allowance_cents: number;
+  recalled_cents: number;
+  allowance_left_cents: number;
+  family_cash_left_cents: number;
+  family_cash_note: string | null;
+  housing_left_cents: number;
+  tax_free_left_cents: number;
+  duties_estimated_cents: number;
+  duties_paid_cents: number;
+  next_recharge: [string, number] | null;
+  total_given_cents: number;
+}
+
+export interface TransmissionReport {
+  donations: Donation[];
+  allowances: AllowanceStatus[];
+}
+
+export interface GiftPlan {
+  status: AllowanceStatus;
+  simulation: { value_cents: number; taxable_cents: number; duties_cents: number; effective_rate: number };
+}
+
 export const api = {
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   unlock: (password: string, create: boolean) => invoke<void>("unlock", { password, create }),
   lock: () => invoke<void>("lock"),
-  dashboard: () => invoke<Dashboard>("get_dashboard"),
+  dashboard: (scope?: Scope) => invoke<Dashboard>("get_dashboard", { scope: scope ?? null }),
+  listPersons: () => invoke<Person[]>("list_persons"),
+  createPerson: (input: NewPerson) => invoke<Person>("create_person", { input }),
+  updatePerson: (id: number, input: NewPerson) => invoke<Person>("update_person", { id, input }),
+  deletePerson: (id: number) => invoke<void>("delete_person", { id }),
+  accountOwners: (accountId: number) => invoke<Owner[]>("get_account_owners", { accountId }),
+  setAccountOwners: (accountId: number, owners: Owner[]) =>
+    invoke<Owner[]>("set_account_owners", { accountId, owners }),
+  transmissionReport: () => invoke<TransmissionReport>("transmission_report"),
+  saveDonation: (donation: Donation) => invoke<Donation>("save_donation", { donation }),
+  deleteDonation: (id: number) => invoke<void>("delete_donation", { id }),
+  simulateGift: (donorId: number, doneeId: number, kinship: Kinship, kind: DonationKind, valueCents: number) =>
+    invoke<GiftPlan>("simulate_gift", { donorId, doneeId, kinship, kind, valueCents }),
+  listAccounts: () => invoke<Account[]>("list_accounts"),
   createAccount: (input: NewAccount) => invoke<Account>("create_account", { input }),
   updateAccount: (id: number, input: NewAccount, archived: boolean) =>
     invoke<Account>("update_account", { id, input, archived }),
@@ -396,9 +502,10 @@ export const api = {
   syncLink: (id: number) => invoke<SyncReport>("sync_link", { id }),
   syncAll: () => invoke<SyncReport[]>("sync_all"),
 
-  projectionContext: () => invoke<ProjectionContext>("projection_context"),
+  projectionContext: (scope?: Scope) => invoke<ProjectionContext>("projection_context", { scope: scope ?? null }),
   saveScenarios: (scenarios: Scenario[]) => invoke<void>("save_scenarios", { scenarios }),
-  runProjections: (scenarios: Scenario[]) => invoke<Projection[]>("run_projections", { scenarios }),
+  runProjections: (scenarios: Scenario[], scope?: Scope) =>
+    invoke<Projection[]>("run_projections", { scenarios, scope: scope ?? null }),
   importPreview: (
     fileName: string,
     bytes: number[],

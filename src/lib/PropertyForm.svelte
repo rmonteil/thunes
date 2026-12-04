@@ -12,6 +12,8 @@
     type PropertyType,
     type Usage,
   } from "./api";
+  import OwnersEditor from "./OwnersEditor.svelte";
+  import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
   import { PROPERTY_TYPE_LABELS, USAGE_LABELS, departementOf, parseEuros, today } from "./format";
 
   let {
@@ -44,7 +46,7 @@
   let notary = $state(euros(p0?.notary_fees_cents));
   let agency = $state(euros(p0?.agency_fees_cents));
   let works = $state(euros(p0?.works_cents));
-  let share = $state(String(p0?.share_pct ?? 100).replace(".", ","));
+  let owners = $state<OwnerRow[]>([]);
   let hasLoan = $state(!!p0?.loan);
   let loanAmount = $state(euros(p0?.loan?.amount_cents));
   let loanRate = $state(p0?.loan ? String(p0.loan.rate_pct).replace(".", ",") : "");
@@ -63,6 +65,14 @@
 
   onMount(() => {
     api.marketImports().then((v) => (imports = v));
+    (async () => {
+      if (!people.list.length) await loadPersons();
+      if (editing) owners = ownersToRows(await api.accountOwners(initial.account!.id));
+      else {
+        const me = people.list.find((p) => p.relation === "moi");
+        owners = me ? [{ person_id: me.id, pct: "100", right: "pleine_propriete" }] : [];
+      }
+    })();
     const un = listen<MarketProgress>("market-progress", (e) => (downloading = e.payload));
     return () => {
       un.then((f) => f());
@@ -98,10 +108,12 @@
     error = "";
     const priceC = parseEuros(price);
     const fees = [cents(notary), cents(agency), cents(works)];
-    const shareV = num(share);
+    const ownerList = rowsToOwners(owners);
+    if (typeof ownerList === "string") return void (error = ownerList);
+    // part détenue par les personnes suivies (la nue-propriété compte, l'usufruit non)
+    const shareV = ownerList.filter((o) => o.right !== "usufruit").reduce((s, o) => s + o.share_bp, 0) / 100 || 100;
     if (priceC === null || priceC <= 0) return void (error = "Prix d'achat invalide.");
     if (fees.some((f) => f === null)) return void (error = "Un des frais est invalide.");
-    if (shareV === null) return void (error = "Quote-part invalide.");
     let loan = null;
     if (hasLoan) {
       const amount = parseEuros(loanAmount);
@@ -134,6 +146,7 @@
       const saved = editing
         ? await api.updateProperty(initial.account!.id, name, initial.account!.institution, archived, property)
         : await api.createProperty(name, "", property);
+      await api.setAccountOwners(saved.account_id, ownerList);
       onSaved(saved.account_id);
     } catch (err) {
       error = errorMessage(err);
@@ -244,12 +257,16 @@
           <span>Travaux</span>
           <input class="input num" bind:value={works} placeholder="0 €" inputmode="decimal" />
         </label>
-        <label class="field">
-          <span>Ta quote-part (%)</span>
-          <input class="input num" bind:value={share} inputmode="decimal" />
-        </label>
       </div>
-      <p class="hint">Quote-part : 50 % pour un achat à deux à parts égales, ta part de SCI, etc.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Propriétaires</legend>
+      {#if owners.length}<OwnersEditor bind:rows={owners} />{/if}
+      <p class="hint">
+        Achat à deux : 50 % chacun. Part de SCI ou indivision avec un tiers : seulement ta part (le reste n'est
+        pas suivi). Donation-partage : usufruit pour le donateur, nue-propriété répartie entre les enfants.
+      </p>
     </fieldset>
 
     <fieldset>
@@ -275,7 +292,7 @@
             <input class="input" type="date" bind:value={loanStart} placeholder={purchaseDate} />
           </label>
         </div>
-        <p class="hint">Saisis le crédit total du bien : il est partagé selon ta quote-part. Début vide = date d'achat.</p>
+        <p class="hint">Saisis le crédit total du bien : il est partagé selon les quote-parts. Début vide = date d'achat.</p>
       {/if}
     </fieldset>
 

@@ -12,9 +12,11 @@ pub mod dvf;
 pub mod error;
 pub mod import;
 pub mod model;
+pub mod people;
 pub mod projection;
 pub mod realestate;
 pub mod store;
+pub mod transmission;
 pub mod vault;
 
 pub use error::{Error, Result};

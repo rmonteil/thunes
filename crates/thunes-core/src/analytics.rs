@@ -4,8 +4,13 @@
 //! valorisations, on considère que la valeur reste celle du dernier relevé
 //! (report en avant). Un compte archivé ne compte plus après son dernier relevé.
 //!
-//! Biens immobiliers : la valorisation est celle du bien entier ; on compte la
-//! quote-part de l'utilisateur, nette du capital restant dû sur le crédit.
+//! Biens immobiliers : la valorisation est celle du bien entier, nette du
+//! capital restant dû sur le crédit.
+//!
+//! Périmètre : chaque compte est compté pour la part économique des personnes
+//! sélectionnées (compte joint, usufruit, nue-propriété…), voir `people`. Les
+//! quote-parts sont évaluées à la date du tableau de bord (l'âge de
+//! l'usufruitier fait varier la valeur de l'usufruit).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -13,6 +18,7 @@ use chrono::{Days, NaiveDate};
 use serde::Serialize;
 
 use crate::model::{Account, AccountKind, Category, Cents, Valuation};
+use crate::people::{Owner, Ownership, Person, Scope};
 use crate::realestate::{self, Property};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -20,6 +26,8 @@ pub struct HistoryPoint {
     pub date: NaiveDate,
     pub total_cents: Cents,
     pub by_category: BTreeMap<Category, Cents>,
+    /// Part de chaque personne sélectionnée (vide hors tableau de bord par personne).
+    pub by_person: BTreeMap<i64, Cents>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -48,6 +56,12 @@ pub struct AccountSummary {
     pub invested_cents: Option<Cents>,
     /// Plus-value latente : valeur actuelle - versé.
     pub gain: Option<Gain>,
+    /// Part du compte comptée dans le périmètre (0..1).
+    pub weight: f64,
+    /// Valeur du compte entier (bien : net du crédit), avant quote-part.
+    pub full_value_cents: Cents,
+    /// Titulaires du compte (vide si non renseigné).
+    pub owners: Vec<Owner>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -75,6 +89,8 @@ pub struct Dashboard {
     pub changes: Vec<Change>,
     pub by_category: Vec<Slice<Category>>,
     pub by_kind: Vec<Slice<AccountKind>>,
+    /// Répartition par personne (part économique).
+    pub by_person: Vec<Slice<i64>>,
     pub history: Vec<HistoryPoint>,
     pub accounts: Vec<AccountSummary>,
     /// Plus-value latente cumulée des comptes dont le versé est renseigné.
@@ -88,16 +104,31 @@ struct Series<'a> {
     property: Option<&'a Property>,
     /// Montants versés connus, triés par date.
     invested: Vec<(NaiveDate, Cents)>,
+    /// Part économique de chaque personne retenue.
+    shares: Vec<(i64, f64)>,
+    weight: f64,
 }
 
 impl Series<'_> {
-    fn value_at(&self, date: NaiveDate) -> Cents {
+    /// Valeur du compte entier (bien : net du crédit).
+    fn full_at(&self, date: NaiveDate) -> Cents {
         let gross = self.gross_at(date);
         match self.property {
-            Some(p) if date >= p.purchase_date => p.net_value_cents(gross, date),
+            Some(p) if date >= p.purchase_date => {
+                gross - p.loan.as_ref().map_or(0, |l| l.remaining_cents(date))
+            }
             Some(_) => 0,
             None => gross,
         }
+    }
+
+    fn scale(&self, c: Cents) -> Cents {
+        if self.weight == 1.0 { c } else { (c as f64 * self.weight).round() as Cents }
+    }
+
+    /// Valeur comptée dans le périmètre.
+    fn value_at(&self, date: NaiveDate) -> Cents {
+        self.scale(self.full_at(date))
     }
 
     fn gross_at(&self, date: NaiveDate) -> Cents {
@@ -146,10 +177,63 @@ fn slices<K: Ord + Copy>(map: BTreeMap<K, Cents>, total: Cents) -> Vec<Slice<K>>
     v
 }
 
+/// Tableau de bord sans notion de personnes : tout compte à 100 %, un bien à
+/// sa quote-part (`share_pct`).
 pub fn dashboard(
     accounts: &[Account],
     valuations: &[Valuation],
     properties: &[Property],
+    today: NaiveDate,
+) -> Dashboard {
+    let props: HashMap<i64, f64> = properties.iter().map(|p| (p.account_id, p.share())).collect();
+    let shares = accounts
+        .iter()
+        .map(|a| (a.id, vec![(0, props.get(&a.id).copied().unwrap_or(1.0))]))
+        .collect();
+    let mut db = build(accounts, valuations, properties, shares, &HashMap::new(), today);
+    db.by_person.clear();
+    for p in &mut db.history {
+        p.by_person.clear();
+    }
+    db
+}
+
+/// Tableau de bord d'un périmètre : personnes et types de patrimoine.
+pub fn dashboard_scoped(
+    accounts: &[Account],
+    valuations: &[Valuation],
+    properties: &[Property],
+    ownership: &Ownership,
+    persons: &[Person],
+    scope: &Scope,
+    today: NaiveDate,
+) -> Dashboard {
+    let selected = scope.resolve_persons(persons);
+    let shares = accounts
+        .iter()
+        .map(|a| {
+            let s = if scope.includes_category(a.kind.category()) {
+                ownership
+                    .economic_shares(a.id, persons, today)
+                    .into_iter()
+                    .filter(|(p, s)| selected.contains(p) && *s > 0.0)
+                    .collect()
+            } else {
+                vec![]
+            };
+            (a.id, s)
+        })
+        .collect();
+    let owners = accounts.iter().map(|a| (a.id, ownership.owners_of(a.id))).collect();
+    build(accounts, valuations, properties, shares, &owners, today)
+}
+
+fn build(
+    accounts: &[Account],
+    valuations: &[Valuation],
+    properties: &[Property],
+    mut shares: HashMap<i64, Vec<(i64, f64)>>,
+    owners: &HashMap<i64, Vec<Owner>>,
     today: NaiveDate,
 ) -> Dashboard {
     let props: HashMap<i64, &Property> = properties.iter().map(|p| (p.account_id, p)).collect();
@@ -159,7 +243,12 @@ pub fn dashboard(
     }
     let series: Vec<Series> = accounts
         .iter()
-        .map(|a| {
+        .filter_map(|a| {
+            let shares = shares.remove(&a.id).unwrap_or_default();
+            let weight = shares.iter().map(|s| s.1).sum::<f64>().min(1.0);
+            (weight > 0.0).then_some((a, shares, weight))
+        })
+        .map(|(a, shares, weight)| {
             let mut vals = by_account.remove(&a.id).unwrap_or_default();
             vals.sort_by_key(|v| v.date);
             Series {
@@ -167,6 +256,8 @@ pub fn dashboard(
                 points: vals.iter().map(|v| (v.date, v.value_cents)).collect(),
                 invested: vals.iter().filter_map(|v| Some((v.date, v.invested_cents?))).collect(),
                 property: props.get(&a.id).copied(),
+                shares,
+                weight,
             }
         })
         .collect();
@@ -192,14 +283,20 @@ pub fn dashboard(
         .into_iter()
         .map(|date| {
             let mut by_category = BTreeMap::new();
+            let mut by_person = BTreeMap::new();
             let mut total = 0;
             for s in &series {
-                let v = s.value_at(date);
+                let full = s.full_at(date);
+                let v = s.scale(full);
                 total += v;
                 *by_category.entry(s.account.kind.category()).or_insert(0) += v;
+                for (p, share) in &s.shares {
+                    *by_person.entry(*p).or_insert(0) += (full as f64 * share).round() as Cents;
+                }
             }
             by_category.retain(|_, v| *v != 0);
-            HistoryPoint { date, total_cents: total, by_category }
+            by_person.retain(|_, v| *v != 0);
+            HistoryPoint { date, total_cents: total, by_category, by_person }
         })
         .collect();
 
@@ -214,12 +311,20 @@ pub fn dashboard(
 
     let mut cat = BTreeMap::new();
     let mut kind = BTreeMap::new();
+    let mut person = BTreeMap::new();
     let mut summaries = Vec::with_capacity(series.len());
     let (mut total_invested, mut total_tracked_value, mut any_invested) = (0, 0, false);
     for s in &series {
-        let value = s.value_at(today);
+        let full = s.full_at(today);
+        let value = s.scale(full);
+        for (p, share) in &s.shares {
+            *person.entry(*p).or_insert(0) += (full as f64 * share).round() as Cents;
+        }
         // Un compte clôturé (valeur retombée à 0) ne compte plus dans la plus-value.
-        let invested = s.invested_at(today).filter(|_| !(s.account.archived && value == 0));
+        let invested = s
+            .invested_at(today)
+            .filter(|_| !(s.account.archived && value == 0))
+            .map(|i| s.scale(i));
         if let Some(inv) = invested {
             any_invested = true;
             total_invested += inv;
@@ -238,6 +343,9 @@ pub fn dashboard(
             change_30d,
             invested_cents: invested,
             gain: invested.map(|inv| Gain::new(value, inv)),
+            weight: s.weight,
+            full_value_cents: full,
+            owners: owners.get(&s.account.id).cloned().unwrap_or_default(),
         });
     }
     summaries.sort_by(|a, b| {
@@ -253,6 +361,7 @@ pub fn dashboard(
         changes,
         by_category: slices(cat, total_cents),
         by_kind: slices(kind, total_cents),
+        by_person: slices(person, total_cents),
         history,
         accounts: summaries,
         gain: any_invested.then(|| Gain::new(total_tracked_value, total_invested)),
@@ -432,5 +541,63 @@ mod tests {
         assert!(dates.contains(&d("2026-02-01")) && dates.contains(&d("2026-03-01")));
         assert_eq!(db.history[0].date, d("2025-12-01"));
         assert_eq!(db.history[0].total_cents, 10_000_00);
+    }
+
+    #[test]
+    fn scoped_dashboard_by_person() {
+        use crate::people::{Relation, Right};
+        let person = |id, relation| Person {
+            id,
+            name: String::new(),
+            relation,
+            birth_date: None,
+            color: None,
+            in_household: true,
+            archived: false,
+        };
+        let mut me = person(1, Relation::Moi);
+        me.birth_date = Some(d("1965-01-01")); // 61 ans : usufruit 40 %
+        let persons = [me, person(2, Relation::Conjoint), person(3, Relation::Enfant)];
+        let accounts = [
+            acc(1, AccountKind::CompteCourant, false), // joint 50/50
+            acc(2, AccountKind::LivretA, false),       // livret de l'enfant
+            acc(3, AccountKind::Cto, false),           // usufruit moi, nue-propriété enfant
+        ];
+        let vals = [val(1, "2026-01-01", 2_000_00), val(2, "2026-01-01", 1_000_00), val(3, "2026-01-01", 10_000_00)];
+        let o = Owner::full;
+        let ownership = Ownership {
+            default_person: 1,
+            owners: HashMap::from([
+                (1, vec![o(1, 5_000), o(2, 5_000)]),
+                (2, vec![o(3, 10_000)]),
+                (
+                    3,
+                    vec![
+                        Owner { person_id: 1, share_bp: 10_000, right: Right::Usufruit },
+                        Owner { person_id: 3, share_bp: 10_000, right: Right::NuePropriete },
+                    ],
+                ),
+            ]),
+        };
+        let today = d("2026-12-03");
+        let foyer = dashboard_scoped(&accounts, &vals, &[], &ownership, &persons, &Scope::default(), today);
+        assert_eq!(foyer.total_cents, 13_000_00);
+        let by_person: HashMap<i64, Cents> = foyer.by_person.iter().map(|s| (s.key, s.value_cents)).collect();
+        assert_eq!(by_person[&1], 1_000_00 + 4_000_00);
+        assert_eq!(by_person[&2], 1_000_00);
+        assert_eq!(by_person[&3], 1_000_00 + 6_000_00);
+
+        let moi = Scope { persons: vec![1], categories: vec![] };
+        let db = dashboard_scoped(&accounts, &vals, &[], &ownership, &persons, &moi, today);
+        assert_eq!(db.total_cents, 5_000_00);
+        assert_eq!(db.accounts.len(), 2, "le livret de l'enfant est hors périmètre");
+        let cto = db.accounts.iter().find(|a| a.account.id == 3).unwrap();
+        assert_eq!((cto.value_cents, cto.full_value_cents), (4_000_00, 10_000_00));
+        assert!((cto.weight - 0.4).abs() < 1e-9);
+
+        let bourse = Scope { persons: vec![], categories: vec![Category::Bourse] };
+        let db = dashboard_scoped(&accounts, &vals, &[], &ownership, &persons, &bourse, today);
+        assert_eq!(db.total_cents, 10_000_00);
+        assert_eq!(db.history.last().unwrap().by_person[&3], 6_000_00);
     }
 }

@@ -1,0 +1,95 @@
+//! Commandes des personnes, titulaires de comptes et donations.
+
+use chrono::Local;
+use serde::Serialize;
+use tauri::State;
+use thunes_core::Result;
+use thunes_core::model::Cents;
+use thunes_core::people::{NewPerson, Owner, Person};
+use thunes_core::transmission::{self, AllowanceStatus, Donation, DonationKind, GiftSimulation, Kinship};
+
+use crate::AppState;
+
+#[tauri::command]
+pub fn list_persons(state: State<'_, AppState>) -> Result<Vec<Person>> {
+    state.with_store(|s| s.list_persons())
+}
+
+#[tauri::command]
+pub fn create_person(state: State<'_, AppState>, input: NewPerson) -> Result<Person> {
+    state.with_store(|s| s.create_person(&input))
+}
+
+#[tauri::command]
+pub fn update_person(state: State<'_, AppState>, id: i64, input: NewPerson) -> Result<Person> {
+    state.with_store(|s| s.update_person(id, &input))
+}
+
+#[tauri::command]
+pub fn delete_person(state: State<'_, AppState>, id: i64) -> Result<()> {
+    state.with_store(|s| s.delete_person(id))
+}
+
+#[tauri::command]
+pub fn get_account_owners(state: State<'_, AppState>, account_id: i64) -> Result<Vec<Owner>> {
+    state.with_store(|s| s.account_owners(account_id))
+}
+
+#[tauri::command]
+pub fn set_account_owners(state: State<'_, AppState>, account_id: i64, owners: Vec<Owner>) -> Result<Vec<Owner>> {
+    state.with_store(|s| s.set_account_owners(account_id, &owners))
+}
+
+#[derive(Serialize)]
+pub struct TransmissionReport {
+    donations: Vec<Donation>,
+    allowances: Vec<AllowanceStatus>,
+}
+
+#[tauri::command]
+pub fn transmission_report(state: State<'_, AppState>) -> Result<TransmissionReport> {
+    state.with_store(|s| {
+        let donations = s.list_donations()?;
+        let allowances = transmission::allowances(&donations, &s.list_persons()?, Local::now().date_naive());
+        Ok(TransmissionReport { donations, allowances })
+    })
+}
+
+#[tauri::command]
+pub fn save_donation(state: State<'_, AppState>, donation: Donation) -> Result<Donation> {
+    state.with_store(|s| s.save_donation(&donation))
+}
+
+#[tauri::command]
+pub fn delete_donation(state: State<'_, AppState>, id: i64) -> Result<()> {
+    state.with_store(|s| s.delete_donation(id))
+}
+
+#[derive(Serialize)]
+pub struct GiftPlan {
+    status: AllowanceStatus,
+    simulation: GiftSimulation,
+}
+
+/// « Si je donne X à Y aujourd'hui » : abattement restant et droits estimés.
+#[tauri::command]
+pub fn simulate_gift(
+    state: State<'_, AppState>,
+    donor_id: i64,
+    donee_id: i64,
+    kinship: Kinship,
+    kind: DonationKind,
+    value_cents: Cents,
+) -> Result<GiftPlan> {
+    state.with_store(|s| {
+        let today = Local::now().date_naive();
+        let donations = s.list_donations()?;
+        let pair: Vec<&Donation> =
+            donations.iter().filter(|d| d.donor_id == donor_id && d.donee_id == donee_id).collect();
+        let persons = s.list_persons()?;
+        Ok(GiftPlan {
+            status: transmission::status(donor_id, donee_id, kinship, &pair, &persons, today),
+            simulation: transmission::simulate(kinship, kind, &pair, value_cents, today),
+        })
+    })
+}

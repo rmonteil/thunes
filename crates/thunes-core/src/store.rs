@@ -10,6 +10,7 @@ use crate::realestate::{self, Anchor, Loan, MarketIndex, Property, PropertyRepor
 use crate::vault::{self, VaultPaths};
 
 mod imports;
+mod people;
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
 
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.
@@ -126,6 +127,47 @@ const MIGRATIONS: &[&str] = &[r#"
     CREATE INDEX operations_by_account_date ON operations(account_id, date);
     -- Valorisation écrite par un import (pour pouvoir l'annuler).
     ALTER TABLE valuations ADD COLUMN import_id INTEGER REFERENCES import_files(id) ON DELETE SET NULL;
+"#, r#"
+    -- 7 : personnes et titulaires (comptes joints, comptes des enfants…)
+    CREATE TABLE persons (
+        id           INTEGER PRIMARY KEY,
+        name         TEXT    NOT NULL,
+        relation     TEXT    NOT NULL DEFAULT 'autre',
+        birth_date   TEXT,
+        color        TEXT,
+        in_household INTEGER NOT NULL DEFAULT 1,
+        archived     INTEGER NOT NULL DEFAULT 0,
+        sort_order   INTEGER NOT NULL DEFAULT 0,
+        created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    INSERT INTO persons (id, name, relation) VALUES (1, 'Moi', 'moi');
+    CREATE TABLE account_owners (
+        account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        person_id  INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+        share_bp   INTEGER NOT NULL CHECK (share_bp > 0 AND share_bp <= 10000),
+        -- pleine_propriete | usufruit | nue_propriete
+        right      TEXT    NOT NULL DEFAULT 'pleine_propriete',
+        PRIMARY KEY (account_id, person_id, right)
+    );
+    CREATE INDEX account_owners_by_person ON account_owners(person_id);
+    -- donations (donation-partage, dons manuels…) pour suivre les abattements
+    CREATE TABLE donations (
+        id                INTEGER PRIMARY KEY,
+        date              TEXT    NOT NULL,
+        donor_id          INTEGER NOT NULL REFERENCES persons(id),
+        donee_id          INTEGER NOT NULL REFERENCES persons(id),
+        kind              TEXT    NOT NULL,
+        kinship           TEXT    NOT NULL,
+        value_cents       INTEGER NOT NULL,
+        right             TEXT    NOT NULL DEFAULT 'pleine_propriete',
+        account_id        INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+        duties_paid_cents INTEGER,
+        note              TEXT    NOT NULL DEFAULT ''
+    );
+    -- tout l'existant revient à « Moi » ; un bien garde sa quote-part
+    INSERT INTO account_owners (account_id, person_id, share_bp)
+        SELECT a.id, 1, COALESCE(MAX(1, MIN(10000, CAST(ROUND(p.share_pct * 100) AS INTEGER))), 10000)
+        FROM accounts a LEFT JOIN properties p ON p.account_id = a.id;
 "#];
 
 pub struct Store {
@@ -444,6 +486,11 @@ impl Store {
         )?;
         let id = tx.last_insert_rowid();
         upsert_property(&tx, id, p)?;
+        // titulaire par défaut : « Moi », à la quote-part de la fiche
+        tx.execute(
+            "INSERT INTO account_owners (account_id, person_id, share_bp) VALUES (?1, ?2, ?3)",
+            params![id, self.me()?, ((p.share_pct * 100.0).round() as i64).clamp(1, 10_000)],
+        )?;
         tx.commit()?;
         self.refresh_estimates(id)?;
         self.get_property(id)?.ok_or(Error::NotFound)
