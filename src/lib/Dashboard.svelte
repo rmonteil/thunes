@@ -60,9 +60,33 @@
     const active = data.accounts.filter((a) => !a.account.archived);
     return CATEGORIES.map((c) => {
       const rows = active.filter((a) => KIND_CATEGORY[a.account.kind] === c);
-      return { cat: c, rows, total: rows.reduce((t, a) => t + a.value_cents, 0) };
+      return {
+        cat: c,
+        rows,
+        total: rows.reduce((t, a) => t + a.value_cents, 0),
+        change30: rows.reduce((t, a) => t + (a.change_30d?.delta_cents ?? 0), 0),
+      };
     }).filter((g) => g.rows.length);
   });
+  /** Base des parts de catégorie : actifs seulement (les dettes ne font pas 100 %). */
+  const groupsGross = $derived(groups.reduce((t, g) => t + Math.max(0, g.total), 0));
+
+  /** Catégories repliées, retenues d'une session à l'autre. */
+  const COLLAPSE_KEY = "thunes.accounts.collapsed";
+  let collapsed = $state<Record<string, boolean>>({});
+  try {
+    collapsed = JSON.parse(localStorage.getItem(COLLAPSE_KEY) ?? "{}") ?? {};
+  } catch {
+    /* stockage indisponible */
+  }
+  function toggleGroup(cat: string) {
+    collapsed = { ...collapsed, [cat]: !collapsed[cat] };
+    try {
+      localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsed));
+    } catch {
+      /* stockage indisponible */
+    }
+  }
   const archived = $derived(data.accounts.filter((a) => a.account.archived));
 
   /** Dettes : crédits des biens et comptes négatifs (crédit conso…). Brut = net + dettes. */
@@ -338,7 +362,7 @@
   <tr class:archived={s.account.archived} onclick={() => onOpen(s.account)}>
     <td>
       <div class="acc">
-        <span class="dot" style:background={categoryColorVar(KIND_CATEGORY[s.account.kind])}></span>
+        {#if s.account.archived}<span class="dot" style:background={categoryColorVar(KIND_CATEGORY[s.account.kind])}></span>{/if}
         <div>
           <button class="row-link" onclick={(e) => { e.stopPropagation(); onOpen(s.account); }}>
             {s.account.name}{#if s.account.link_id}<span class="auto" title="Mis à jour automatiquement">⟳</span>{/if}
@@ -409,23 +433,37 @@
       </tr>
     </thead>
     {#each groups as g (g.cat)}
-      <tbody>
-        <tr class="group">
+      {@const open = !collapsed[g.cat]}
+      <tbody class="grp" style:--cat={categoryColorVar(g.cat)}>
+        <tr class="group" class:closed={!open} onclick={() => toggleGroup(g.cat)}>
           <th colspan="3" scope="rowgroup">
-            <span class="dot" style:background={categoryColorVar(g.cat)}></span>{CATEGORY_LABELS[g.cat]}
-            <span class="muted count">{g.rows.length}</span>
-            {#if g.cat === "crypto"}<button class="bridge group-link" onclick={() => openCrypto("positions")}>Plus-values et impôts</button>{/if}
+            <span class="group-title">
+              <button class="chevron" class:open aria-expanded={open}
+                aria-label="{open ? 'Replier' : 'Déplier'} {CATEGORY_LABELS[g.cat]}"
+                onclick={(e) => { e.stopPropagation(); toggleGroup(g.cat); }}>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <span class="cat-name">{CATEGORY_LABELS[g.cat]}</span>
+              <span class="count">{g.rows.length} {g.rows.length > 1 ? "comptes" : "compte"}</span>
+              {#if g.total > 0 && groupsGross > 0}<span class="cat-share">{shareOf(g.total / groupsGross)}</span>{/if}
+              {#if g.cat === "crypto"}<button class="bridge group-link" onclick={(e) => { e.stopPropagation(); openCrypto("positions"); }}>Plus-values et impôts</button>{/if}
+            </span>
           </th>
-          <th class="right num">{money0(g.total)}</th>
-          <th colspan="3"></th>
+          <th class="right num cat-total">{money0(g.total)}</th>
+          <th class="right num cat-delta" class:up={g.change30 > 0} class:down={g.change30 < 0}>
+            {g.change30 !== 0 ? signedMoney(g.change30) : ""}
+          </th>
+          <th colspan="2"></th>
         </tr>
-        {#each g.rows as s (s.account.id)}{@render accountRow(s)}{/each}
+        {#if open}
+          {#each g.rows as s (s.account.id)}{@render accountRow(s)}{/each}
+        {/if}
       </tbody>
     {/each}
     {#if archived.length}
       <tbody>
         <tr class="group">
-          <th colspan="7" scope="rowgroup">
+          <th colspan="7" scope="rowgroup" class="archived-head">
             <button class="row-link muted" aria-expanded={showArchived} onclick={() => (showArchived = !showArchived)}>
               {showArchived ? "▾" : "▸"} Comptes clôturés ({archived.length})
             </button>
@@ -496,11 +534,35 @@
   }
   .row-link { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
   .row-link:hover { text-decoration: underline; }
-  tr.group th { padding: 14px 8px 6px; font-size: 12px; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid var(--border); background: none; }
-  tr.group th .dot { margin-right: 8px; }
-  tr.group:hover { background: none; }
-  tr.group { cursor: default; }
-  .group-link { margin-left: 10px; font-weight: 400; }
-  .count { font-weight: 400; margin-left: 6px; }
+  /* En-tête de catégorie : bandeau teinté de la couleur de la catégorie, barre à gauche,
+     nom et total en gras ; les comptes dessous sont en retrait. */
+  tr.group th {
+    padding: 11px 8px; font-size: 14px; font-weight: 650; color: var(--text-primary);
+    background: color-mix(in srgb, var(--cat, var(--text-muted)) 9%, var(--surface-2));
+    border-bottom: 1px solid var(--border);
+  }
+  tr.group th:first-child { box-shadow: inset 4px 0 0 var(--cat, var(--border)); padding-left: 10px; }
+  tr.group { cursor: pointer; }
+  tr.group:hover th { background: color-mix(in srgb, var(--cat, var(--text-muted)) 15%, var(--surface-2)); }
+  tbody.grp + tbody tr.group th, tbody.grp + tbody.grp tr.group th { border-top: 14px solid var(--surface-1); }
+  tbody.grp tr.group.closed th { border-bottom-color: transparent; }
+  .group-title { display: inline-flex; align-items: center; gap: 8px; }
+  .chevron {
+    display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0;
+    border: 0; border-radius: 6px; background: none; color: var(--text-secondary); cursor: pointer;
+  }
+  .chevron:hover { background: var(--surface-3); color: var(--text-primary); }
+  .chevron svg { transition: transform 0.15s ease; }
+  .chevron.open svg { transform: rotate(90deg); }
+  .cat-name { letter-spacing: -0.01em; }
+  .count, .cat-share { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+  .cat-share { padding: 1px 7px; border-radius: 999px; background: var(--surface-3); color: var(--text-secondary); }
+  .cat-total { font-size: 15px; }
+  .cat-delta { font-weight: 500; }
+  tr.group th.up { color: var(--good); }
+  tr.group th.down { color: var(--bad); }
+  tbody.grp td:first-child { padding-left: 44px; }
+  .group-link { margin-left: 4px; font-weight: 400; font-size: 12px; }
+  tr.group th.archived-head { background: none; font-size: 12px; font-weight: 600; color: var(--text-secondary); box-shadow: none; padding-top: 18px; }
   .auto { color: var(--text-muted); font-size: 12px; margin-left: 6px; }
 </style>
