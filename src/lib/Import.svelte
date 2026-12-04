@@ -436,7 +436,7 @@
   .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .checks li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
   .checks li p { color: var(--text-secondary); margin-top: 2px; }
-  .icon { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; flex-shrink: 0; color: #fff; }
+  .icon { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; flex-shrink: 0; color: #fff; }
   .ok .icon { background: var(--good); }
   .info .icon { background: var(--text-muted); }
   .warning .icon { background: var(--series-4); }
@@ -454,12 +454,12 @@
   tr.off td { opacity: 0.5; }
   .label { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .file-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
   .tag.calc { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
   .evidence { display: inline-block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--text-muted); font-size: 12px; margin-left: 6px; }
   .diff { margin-left: 6px; color: var(--series-4); font-weight: 550; }
   .same { margin-left: 6px; color: var(--good); font-size: 12px; }
-  .linklike { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; align-self: flex-start; }
+  .linklike { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; text-decoration: underline; align-self: flex-start; }
   .actions { flex-direction: row; align-items: center; gap: 8px; position: sticky; bottom: 12px; box-shadow: var(--shadow); }
   .accept { display: flex; gap: 8px; align-items: center; color: var(--bad); }
   .spacer { flex: 1; }

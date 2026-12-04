@@ -293,7 +293,7 @@ impl Store {
 
     /// Valeur reçue, abattement et droits de chaque bénéficiaire d'une donation à enregistrer.
     pub fn plan_gift(&self, deed: &GiftDeed) -> Result<Vec<GiftLine>> {
-        transmission::plan_gift(deed, &self.list_donations()?, &self.list_persons()?)
+        transmission::plan_gift(deed, &self.list_donations()?, &self.list_persons()?, self.couple_union()?)
     }
 
     /// Enregistre une donation à un ou plusieurs bénéficiaires (une ligne par

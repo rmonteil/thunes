@@ -148,7 +148,7 @@ fn main() -> thunes_core::Result<()> {
                     format!("{a}-{b}-{v}"),
                     json!({
                         "status": transmission::status(*a, *b, Kinship::LigneDirecte, &pair, &persons, today),
-                        "simulation": transmission::simulate(Kinship::LigneDirecte, DonationKind::DonManuel, &pair, v, today),
+                        "simulation": transmission::simulate(Kinship::LigneDirecte, DonationKind::DonManuel, &pair, v, today, *a, *b, &persons),
                     }),
                 );
             }

@@ -153,3 +153,8 @@ export function ago(iso: string): string {
 export const INVESTMENT_KINDS: AccountKind[] = [
   "pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "immobilier", "scpi", "metaux", "autre",
 ];
+
+/** Action Svelte : donne le focus à l'élément à son apparition (`autofocus` n'est pas fiable sous WebKitGTK). */
+export function focusOnMount(node: HTMLElement) {
+  requestAnimationFrame(() => node.focus());
+}

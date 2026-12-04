@@ -3,7 +3,7 @@
   // chercher une opération, lancer une action. Tout au clavier.
   import type { Account } from "./api";
   import { KIND_LABELS } from "./format";
-  import { go, nav, openImport, openOperations } from "./nav.svelte";
+  import { go, nav, openBudgetEditor, openImport, openOperations } from "./nav.svelte";
 
   type Action = "add-account" | "add-property" | "sync" | "lock" | "theme-light" | "theme-dark" | "theme-auto";
   let {
@@ -29,6 +29,7 @@
     { id: "p-sources", group: "Aller à", label: "Réglages › Sources de données", hint: "Coinbase, banques, relevés", run: () => go("reglages", "sources") },
     { id: "p-personnes", group: "Aller à", label: "Réglages › Personnes", run: () => go("reglages", "personnes") },
     { id: "p-categories", group: "Aller à", label: "Réglages › Catégories", hint: "règles de classement", run: () => go("reglages", "categories") },
+    { id: "p-securite", group: "Aller à", label: "Réglages › Sauvegarde et sécurité", hint: "sauvegarde, mot de passe", run: () => go("reglages", "securite") },
     { id: "p-hypotheses", group: "Aller à", label: "Réglages › Hypothèses", hint: "inflation, taux de retrait", run: () => go("reglages", "hypotheses") },
   ];
   const ACTIONS: Item[] = [
@@ -39,6 +40,8 @@
     { id: "a-light", group: "Actions", label: "Thème clair", run: () => onAction("theme-light") },
     { id: "a-dark", group: "Actions", label: "Thème sombre", run: () => onAction("theme-dark") },
     { id: "a-auto", group: "Actions", label: "Thème du système", run: () => onAction("theme-auto") },
+    { id: "a-backup", group: "Actions", label: "Créer une sauvegarde", hint: "copie chiffrée de toutes tes données", run: () => go("reglages", "securite") },
+    { id: "a-budget", group: "Actions", label: "Modifier mon budget", hint: "revenus, dépenses prévues", run: () => openBudgetEditor() },
     { id: "a-lock", group: "Actions", label: "Verrouiller le coffre", run: () => onAction("lock") },
   ];
 
@@ -133,10 +136,10 @@
   .palette { width: min(620px, 92vw); padding: 0; overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; }
   .q { border: none; border-bottom: 1px solid var(--border); background: transparent; padding: 16px 18px; font: inherit; font-size: 16px; color: var(--text-primary); outline: none; }
   ul { list-style: none; margin: 0; padding: 6px; max-height: 52vh; overflow-y: auto; }
-  .group { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); padding: 8px 10px 4px; }
+  .group { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); padding: 8px 10px 4px; }
   li button { width: 100%; display: flex; justify-content: space-between; gap: 12px; align-items: baseline; border: none; background: none; text-align: left; padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; color: var(--text-primary); }
   li button.active { background: var(--surface-3); }
   .hint { color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .empty { padding: 12px; color: var(--text-muted); }
-  .foot { border-top: 1px solid var(--border); padding: 8px 14px; font-size: 11px; color: var(--text-muted); }
+  .foot { border-top: 1px solid var(--border); padding: 8px 14px; font-size: 12px; color: var(--text-muted); }
 </style>

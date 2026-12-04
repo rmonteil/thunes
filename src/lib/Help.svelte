@@ -25,8 +25,10 @@
     }
     open = !open;
   }
+  // Phase de capture : Échap ferme la bulle sans fermer la fenêtre qui la contient.
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape" && open) {
+      e.preventDefault();
       e.stopPropagation();
       open = false;
       btn?.focus();
@@ -37,7 +39,12 @@
   }
 </script>
 
-<svelte:window onmousedown={outside} onkeydown={onKey} onresize={() => (open = false)} />
+<svelte:window
+  onmousedown={outside}
+  onkeydowncapture={onKey}
+  onresize={() => (open = false)}
+  onscrollcapture={() => (open = false)}
+  onwheel={() => (open = false)} />
 
 {#if h}
   <button
@@ -47,9 +54,12 @@
     aria-label={`Aide : ${label || h.title || "ce champ"}`}
     aria-expanded={open}
     aria-controls={id}
-    onclick={toggle}>?</button>
+    onclick={toggle}
+    onfocusout={(e) => {
+      if (open && !(e.relatedTarget as HTMLElement | null)?.closest?.(`#${id}`)) open = false;
+    }}>?</button>
   {#if open}
-    <div {id} class="bubble" role="note" class:above={pos.above} style:top="{pos.top}px" style:left="{pos.left}px">
+    <div {id} class="bubble" role="tooltip" class:above={pos.above} style:top="{pos.top}px" style:left="{pos.left}px">
       {#if h.title}<strong>{h.title}</strong>{/if}
       <p>{h.text}</p>
       {#if h.example}<p class="ex"><span>Exemple</span> {h.example}</p>{/if}
@@ -62,20 +72,23 @@
   .help {
     display: inline-grid;
     place-items: center;
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
     margin-left: 6px;
+    position: relative;
     padding: 0;
     border-radius: 50%;
     border: 1px solid var(--border);
     background: var(--surface-3);
     color: var(--text-secondary);
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     line-height: 1;
     cursor: help;
     vertical-align: 1px;
   }
+  /* zone cliquable de 26 px autour du rond */
+  .help::after { content: ""; position: absolute; inset: -4px; }
   .help:hover, .help[aria-expanded="true"] { color: var(--text-primary); border-color: var(--accent); }
   .bubble {
     position: fixed;
@@ -100,7 +113,7 @@
   .bubble p { margin: 0; }
   .bubble span {
     display: block;
-    font-size: 10.5px;
+    font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--text-secondary);

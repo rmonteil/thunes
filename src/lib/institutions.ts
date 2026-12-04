@@ -28,7 +28,7 @@ export const INSTITUTIONS: Institution[] = [
       pea: { rate: 0, note: "Pas de droits de garde chez BoursoBank : seuls les frais de courtage à chaque ordre. Si tu détiens des ETF, ajoute leurs frais (souvent 0,1 à 0,4 %)." },
       cto: { rate: 0, note: "Pas de droits de garde chez BoursoBank : seuls les frais de courtage à chaque ordre. Si tu détiens des ETF, ajoute leurs frais (souvent 0,1 à 0,4 %)." },
       pea_pme: { rate: 0, note: "Pas de droits de garde chez BoursoBank : seuls les frais de courtage à chaque ordre." },
-      assurance_vie: { rate: 0.0075, note: "BoursoVie : 0,75 %/an de frais de gestion (0,60 % fonds euros / 0,50 % UC avec BoursoFirst), plus les frais propres à chaque unité de compte." },
+      assurance_vie: { rate: 0.0075, note: "Bourso Vie : environ 0,75 %/an de frais de gestion (fonds euros et unités de compte), plus les frais propres à chaque unité de compte (0,1 à 0,4 % pour un ETF, 1 à 2 % pour un fonds actif)." },
       per: { rate: 0.005, note: "PER BoursoBank : environ 0,5 %/an de frais de gestion, plus les frais des supports." },
     },
     investedWhere: "Dans l'appli BoursoBank, ouvre le contrat ou le PEA : le montant des versements figure dans le détail du compte et sur le relevé annuel (« cumul des versements »).",

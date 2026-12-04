@@ -388,6 +388,7 @@
     padding: 24px;
     display: flex;
     flex-direction: column;
+    overflow-y: auto;
     gap: 16px;
     z-index: 10;
     animation: slide 160ms ease-out;
@@ -403,7 +404,7 @@
   .add .btn { align-self: flex-end; }
   .gain { font-size: 13px; margin-top: 4px; }
   .small-note { font-size: 12px; margin-top: 4px; }
-  .list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .list { flex: none; display: flex; flex-direction: column; gap: 2px; }
   .list h3 { font-size: 12px; font-weight: 500; margin-bottom: 8px; }
   .item {
     display: grid;

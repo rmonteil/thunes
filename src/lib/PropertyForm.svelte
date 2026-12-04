@@ -17,7 +17,7 @@
   import Help from "./Help.svelte";
   import { PROPERTY_HELP as H } from "./help";
   import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
-  import { PROPERTY_TYPE_LABELS, USAGE_LABELS, departementOf, parseEuros, today } from "./format";
+  import { PROPERTY_TYPE_LABELS, USAGE_LABELS, departementOf, parseEuros, today, focusOnMount } from "./format";
 
   let {
     account = null,
@@ -184,11 +184,11 @@
     }
   }
 
-  // Estimation des frais de notaire dans l'ancien (~7,5 %) pour aider à la saisie.
+  // Estimation des frais de notaire dans l'ancien (~8 %) pour aider à la saisie.
   function suggestNotary() {
     if (received) return;
     const c = parseEuros(price);
-    if (c) notary = euros(Math.round(c * 0.075));
+    if (c) notary = euros(Math.round(c * 0.08));
   }
 </script>
 
@@ -200,8 +200,7 @@
     <div class="grid">
       <label class="field wide">
         <span>Nom</span>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input class="input" bind:value={name} placeholder="Ex. Appartement Rennes" autofocus />
+        <input class="input" bind:value={name} placeholder="Ex. Appartement Rennes" use:focusOnMount />
       </label>
       <label class="field">
         <span>Type de bien</span>

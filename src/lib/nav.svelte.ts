@@ -3,7 +3,7 @@
 
 export type View = "patrimoine" | "budget" | "objectifs" | "transmission" | "reglages";
 export type BudgetTab = "flux" | "operations" | "commun";
-export type SettingsTab = "sources" | "personnes" | "categories" | "hypotheses" | "apparence";
+export type SettingsTab = "sources" | "personnes" | "categories" | "hypotheses" | "securite" | "apparence";
 
 /** Filtre posé sur la liste des opérations en y arrivant depuis un autre écran. */
 export interface OpsPreset {
@@ -32,6 +32,8 @@ export const nav = $state<{
   giftAccountId: number | null;
   /** Clause bénéficiaire à ouvrir dans Transmission. */
   lifeClauseFor: number | null;
+  /** Ouvrir le panneau « Mon budget » en arrivant sur Budget. */
+  budgetEditor: boolean;
   /** Fiche personne à ouvrir dans Réglages › Personnes. */
   editPersonFor: number | null;
 }>({
@@ -45,8 +47,15 @@ export const nav = $state<{
   focusField: null,
   giftAccountId: null,
   lifeClauseFor: null,
+  budgetEditor: false,
   editPersonFor: null,
 });
+
+/** Budget › Flux, panneau « Mon budget » ouvert. */
+export function openBudgetEditor() {
+  go("budget", "flux");
+  nav.budgetEditor = true;
+}
 
 /** Ouvre la fiche d'une personne, dans Réglages › Personnes. */
 export function openPerson(id: number) {

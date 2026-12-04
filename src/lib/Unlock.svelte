@@ -55,16 +55,18 @@
       </p>
     {/if}
 
-    <label class="field">
-      <span>Mot de passe</span>
+    <div class="field">
+      <label for="vault-pw">Mot de passe</label>
       <!-- svelte-ignore a11y_autofocus -->
       <span class="pw">
-        <input class="input" type={reveal ? "text" : "password"} bind:value={password} autofocus
-          autocomplete="current-password" onkeydown={onKey} onkeyup={onKey} />
+        <input id="vault-pw" class="input" type={reveal ? "text" : "password"} bind:value={password} autofocus
+          autocomplete={exists && !restoreFile ? "current-password" : restoreFile ? "current-password" : "new-password"}
+          aria-invalid={error ? "true" : undefined} aria-describedby={error ? "vault-err" : undefined}
+          onkeydown={onKey} onkeyup={onKey} />
         <button type="button" class="eye" onclick={() => (reveal = !reveal)}
           aria-label={reveal ? "Masquer le mot de passe" : "Afficher le mot de passe"} aria-pressed={reveal}>{reveal ? "🙈" : "👁"}</button>
       </span>
-    </label>
+    </div>
     {#if capsLock}<p class="warn small">⇪ Verrouillage majuscules activé</p>{/if}
     {#if !exists && !restoreFile}
       <p class="small muted">
@@ -80,7 +82,7 @@
       {:else if confirm && confirm === password}<p class="small ok">✓ Identiques</p>{/if}
     {/if}
 
-    {#if error}<p class="error">{error}</p>{/if}
+    {#if error}<p class="error" id="vault-err" role="alert">{error}</p>{/if}
 
     <button class="btn primary submit" disabled={busy || password.length === 0}>
       {busy ? "Déchiffrement…" : restoreFile ? "Restaurer" : exists ? "Déverrouiller" : "Créer mon coffre"}
@@ -132,6 +134,6 @@
   .submit { justify-content: center; padding: 10px; margin-top: 4px; }
   .hint { font-size: 12px; text-align: center; }
   .ok { color: var(--good); }
-  .linkish { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 12.5px; padding: 0; text-align: center; }
+  .linkish { border: 0; background: none; color: var(--link); cursor: pointer; font: inherit; font-size: 12.5px; padding: 0; text-align: center; }
   .linkish:hover { text-decoration: underline; }
 </style>

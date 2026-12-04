@@ -918,7 +918,7 @@ fn estimate_event(
                             .map(|id| {
                                 let pair: Vec<&Donation> =
                                     donations.iter().filter(|d| d.donor_id == insured_id && d.donee_id == id).collect();
-                                recall(&pair, date).taxable
+                                recall(&pair, persons, date).taxable
                             })
                             .unwrap_or(0);
                         let allowance = succession_allowance(a.kinship) + if a.disabled { DISABLED_ALLOWANCE } else { 0 };

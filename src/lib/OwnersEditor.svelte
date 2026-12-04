@@ -159,7 +159,7 @@
   .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .title { color: var(--text-secondary); font-size: 12px; }
   .presets { display: flex; gap: 10px; flex-wrap: wrap; }
-  .link { border: none; background: none; color: var(--accent); cursor: pointer; font-size: 12px; padding: 0; }
+  .link { border: none; background: none; color: var(--link); cursor: pointer; font-size: 12px; padding: 0; }
   .line { display: flex; gap: 8px; align-items: center; }
   .line select { flex: 1; min-width: 0; }
   .line select.right { flex: 0 0 150px; }

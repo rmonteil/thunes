@@ -37,6 +37,8 @@
     return [...list].sort((a, b) => Number(!norm(a.label).startsWith(q)) - Number(!norm(b.label).startsWith(q))).slice(0, 8);
   });
 
+  const shown = $derived(open && matches.length > 0 && !(matches.length === 1 && matches[0].label === value));
+
   function pick(label: string) {
     value = label;
     open = false;
@@ -45,8 +47,11 @@
   function key(e: KeyboardEvent) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      open = true;
-      active = Math.min(active + 1, matches.length - 1);
+      // liste fermée : la première flèche l'ouvre sur le premier choix
+      if (!open) {
+        open = true;
+        active = 0;
+      } else active = Math.min(active + 1, matches.length - 1);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       active = Math.max(active - 1, 0);
@@ -69,9 +74,9 @@
     role="combobox"
     autocomplete="off"
     aria-autocomplete="list"
-    aria-expanded={open && matches.length > 0}
-    aria-controls={listId}
-    aria-activedescendant={open && matches[active] ? `${listId}-${active}` : undefined}
+    aria-expanded={shown}
+    aria-controls={shown ? listId : undefined}
+    aria-activedescendant={shown && matches[active] ? `${listId}-${active}` : undefined}
     aria-invalid={invalid ? "true" : undefined}
     aria-describedby={describedby}
     onfocus={() => (open = true)}
@@ -81,7 +86,7 @@
     }}
     onblur={() => setTimeout(() => (open = false), 120)}
     onkeydown={key} />
-  {#if open && matches.length && !(matches.length === 1 && matches[0].label === value)}
+  {#if shown}
     <ul id={listId} role="listbox" class="list">
       {#each matches as m, i (m.label)}
         <li

@@ -66,7 +66,6 @@
     </section>
 
     <section class="kpis">
-      <div class="card kpi"><span class="muted small">Autonomie avec tes liquidités</span><b class="num">{months(ind.runway.liquid_months)}</b><span class="muted small">sans revenu, au train de vie actuel</span></div>
       <div class="card kpi"><span class="muted small">Autonomie avec tout le financier</span><b class="num">{ind.runway.financial_months !== null ? yearsMonths(Math.round(ind.runway.financial_months)) : "—"}</b><span class="muted small">en ne gardant que les dépenses contraintes</span></div>
       {#if ind.debt.borrowing_capacity_25y_cents !== null}
         <div class="card kpi"><span class="muted small">Capacité d'emprunt (25 ans)</span><b class="num">{moneyCompact(ind.debt.borrowing_capacity_25y_cents)}</b>
@@ -98,7 +97,7 @@
         {#if ind.ceilings.accounts.length === 0}<p class="muted small">Aucun livret ni PEA dans le périmètre.</p>{/if}
         {#each ind.ceilings.per as p}
           <p class="small">Plafond de déduction PER{persons.length > 1 && p.person_id !== null ? ` de ${persons.find((x) => x.id === p.person_id)?.name ?? "?"}` : ""} : <b class="num">{money0(p.ceiling_cents)}</b>
-            <span class="muted">(10 % des revenus d'activité ; les plafonds non utilisés des 5 dernières années s'y ajoutent, voir ton avis d'impôt)</span></p>
+            <span class="muted">Estimation : 10 % de tes revenus d'activité, remontés du net versé au net imposable. Le montant exact figure sur ton avis d'impôt (rubrique « plafond épargne retraite »), avec les reliquats des années précédentes.</span></p>
         {/each}
       </div>
       <div class="card">
@@ -107,7 +106,10 @@
           <tbody>
             {#each ind.ceilings.maturities as m}
               <tr><td>{m.name}<div class="muted small">{KIND_LABELS[m.kind]} · {m.kind === "assurance_vie" ? "8 ans" : "5 ans"}</div></td>
-                <td class="right">{#if m.matures_on}{m.mature ? "✓ atteint" : date(m.matures_on)}{:else}<button class="bridge" onclick={() => openAccount(m.account_id, "opened")}>Indiquer la date d'ouverture</button>{/if}</td></tr>
+                <td class="right">{#if m.matures_on}{m.mature ? "✓ atteint" : `${m.opened_estimated ? "au plus tard le " : ""}${date(m.matures_on)}`}{#if m.opened_estimated}<div><button class="bridge small" title="Calculé depuis la première valeur connue ; la date d'ouverture réelle peut être plus ancienne" onclick={() => openAccount(m.account_id, "opened")}>Préciser la date d'ouverture</button></div>{/if}{:else}<button class="bridge" onclick={() => openAccount(m.account_id, "opened")}>Indiquer la date d'ouverture</button>{/if}</td></tr>
+              {#if m.tax_free_withdrawal_cents}
+                <tr class="sub"><td colspan="2" class="muted small">Tu peux retirer jusqu'à <b class="num">{money0(m.tax_free_withdrawal_cents)}</b> cette année sans impôt sur le revenu (le double pour un couple marié ou pacsé) ; seuls les prélèvements sociaux de 17,2 % s'appliquent à la part de gains. <Help topic="glossary.purge_av" /></td></tr>
+              {/if}
             {/each}
             {#if ind.ceilings.maturities.length === 0}<tr><td class="muted">Ni assurance vie ni PEA.</td></tr>{/if}
           </tbody>
@@ -145,7 +147,7 @@
   .small { font-size: 12px; }
   .muted { color: var(--text-secondary); }
   .error { color: var(--bad); }
-  .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+  .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
   .bridge.plain { color: inherit; font-size: inherit; }
   .bridge.plain::after { content: ""; }
 </style>

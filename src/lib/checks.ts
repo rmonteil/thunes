@@ -76,6 +76,28 @@ export function checkValuation(v: ValuationInput): Check[] {
   return out;
 }
 
+/** Comptes limités à un par personne (art. L221-3 CMF, PEA). */
+const ONE_PER_PERSON: Partial<Record<AccountKind, string>> = {
+  livret_a: "Livret A",
+  ldds: "LDDS",
+  lep: "LEP",
+  livret_jeune: "Livret Jeune",
+  pea: "PEA",
+  pea_pme: "PEA-PME",
+};
+
+/**
+ * Nouveau compte d'un type limité à un par personne alors qu'il en existe déjà :
+ * normal s'il est à quelqu'un d'autre du foyer, sinon c'est un doublon.
+ */
+export function checkUnique(kind: AccountKind, existing: number, householdSize: number): Check[] {
+  const label = ONE_PER_PERSON[kind];
+  if (!label || existing === 0) return [];
+  if (existing >= householdSize)
+    return [{ level: "warn", message: `Tu as déjà ${existing} ${label} pour ${householdSize} personne${householdSize > 1 ? "s" : ""} : on ne peut en avoir qu'un par personne. Doublon ?` }];
+  return [{ level: "warn", message: `Tu as déjà un ${label}. Un seul par personne : indique ensuite à qui appartient celui-ci (titulaires).` }];
+}
+
 /** Frais annuels saisis en pourcentage (ex. 0,75). */
 export function checkFee(pct: number | null): Check[] {
   if (pct === null) return [];

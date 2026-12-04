@@ -90,7 +90,7 @@ pub fn simulate_gift(
         let persons = s.list_persons()?;
         Ok(GiftPlan {
             status: transmission::status(donor_id, donee_id, kinship, &pair, &persons, today),
-            simulation: transmission::simulate(kinship, kind, &pair, value_cents, today),
+            simulation: transmission::simulate(kinship, kind, &pair, value_cents, today, donor_id, donee_id, &persons),
         })
     })
 }

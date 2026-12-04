@@ -260,7 +260,38 @@ pub(crate) struct Recall {
     expiries: Vec<(NaiveDate, Cents)>,
 }
 
-pub(crate) fn recall(donations: &[&Donation], date: NaiveDate) -> Recall {
+/// Conditions des exonérations de l'art. 790 G (don familial) et 790 A bis (don
+/// logement), vérifiées à la date du don. Une date de naissance inconnue ne fait
+/// pas perdre l'exonération (la fiche le signale à part).
+pub(crate) fn exemption_ok(d: &Donation, persons: &[Person]) -> bool {
+    let person = |id: i64| persons.iter().find(|p| p.id == id);
+    let age = |id: i64| person(id).and_then(|p| p.age_at(d.date));
+    // Neveux et nièces : seulement à défaut de descendance du donateur.
+    let nephew_ok = d.kinship != Kinship::NeveuNiece || !donor_has_descendants(d.donor_id, persons);
+    match d.kind {
+        DonationKind::DonFamilialArgent => {
+            d.kinship.family_cash_eligible()
+                && nephew_ok
+                && age(d.donor_id).is_none_or(|a| a < 80)
+                && age(d.donee_id).is_none_or(|a| a >= 18)
+        }
+        DonationKind::DonLogement => d.kinship.family_cash_eligible() && nephew_ok && housing_window_open(d.date),
+        _ => true,
+    }
+}
+
+/// Le donateur a-t-il un enfant ou un petit-enfant parmi les personnes suivies ?
+fn donor_has_descendants(donor_id: i64, persons: &[Person]) -> bool {
+    let Some(donor) = persons.iter().find(|p| p.id == donor_id) else { return false };
+    persons.iter().filter(|p| !p.archived).any(|p| {
+        matches!(
+            kinship_from_relations(donor.relation, p.relation),
+            Kinship::LigneDirecte | Kinship::PetitEnfant | Kinship::ArrierePetitEnfant
+        ) && !matches!((donor.relation, p.relation), (_, Relation::Parent) | (Relation::Enfant, _))
+    })
+}
+
+pub(crate) fn recall(donations: &[&Donation], persons: &[Person], date: NaiveDate) -> Recall {
     let mut r = Recall { taxable: 0, family_cash_used: 0, housing_used: 0, paid: 0, expiries: vec![] };
     let mut sorted: Vec<&&Donation> = donations.iter().filter(|d| d.date <= date).collect();
     sorted.sort_by_key(|d| d.date);
@@ -271,12 +302,12 @@ pub(crate) fn recall(donations: &[&Donation], date: NaiveDate) -> Recall {
         }
         let taxable = match d.kind {
             DonationKind::PresentUsage => 0,
-            DonationKind::DonFamilialArgent => {
+            DonationKind::DonFamilialArgent if exemption_ok(d, persons) => {
                 let exempt = d.value_cents.min(FAMILY_CASH_CENTS - r.family_cash_used).max(0);
                 r.family_cash_used += exempt;
                 d.value_cents - exempt
             }
-            DonationKind::DonLogement => {
+            DonationKind::DonLogement if exemption_ok(d, persons) => {
                 let exempt = d.value_cents.min(HOUSING_GIFT_CENTS - r.housing_used).max(0);
                 r.housing_used += exempt;
                 d.value_cents - exempt
@@ -323,12 +354,15 @@ pub fn status(
     persons: &[Person],
     date: NaiveDate,
 ) -> AllowanceStatus {
-    let r = recall(list, date);
+    let r = recall(list, persons, date);
     let allowance = kinship.allowance_cents();
     let taxable_net = (r.taxable - allowance).max(0);
     let age = |id: i64| persons.iter().find(|p| p.id == id).and_then(|p| p.age_at(date));
+    let nephew_blocked = kinship == Kinship::NeveuNiece && donor_has_descendants(donor_id, persons);
     let family_cash_note = if !kinship.family_cash_eligible() {
         Some("réservé aux enfants, petits-enfants, neveux et nièces".to_string())
+    } else if nephew_blocked {
+        Some("pour un neveu ou une nièce, seulement si le donateur n'a ni enfant ni petit-enfant".to_string())
     } else {
         match (age(donor_id), age(donee_id)) {
             (Some(a), _) if a >= 80 => Some("le donateur doit avoir moins de 80 ans".into()),
@@ -344,7 +378,7 @@ pub fn status(
         kinship,
         Kinship::LigneDirecte | Kinship::PetitEnfant | Kinship::ArrierePetitEnfant | Kinship::NeveuNiece
     );
-    let housing_left = if housing_eligible && housing_window_open(date) { HOUSING_GIFT_CENTS - r.housing_used } else { 0 };
+    let housing_left = if housing_eligible && !nephew_blocked && housing_window_open(date) { HOUSING_GIFT_CENTS - r.housing_used } else { 0 };
     let allowance_left = (allowance - r.taxable).max(0);
     let mut expiries = r.expiries.clone();
     expiries.sort();
@@ -376,19 +410,23 @@ pub struct GiftSimulation {
     pub effective_rate: f64,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn simulate(
     kinship: Kinship,
     kind: DonationKind,
     previous: &[&Donation],
     value_cents: Cents,
     date: NaiveDate,
+    donor_id: i64,
+    donee_id: i64,
+    persons: &[Person],
 ) -> GiftSimulation {
-    let before = recall(previous, date);
+    let before = recall(previous, persons, date);
     let probe = Donation {
         id: 0,
         date,
-        donor_id: 0,
-        donee_id: 0,
+        donor_id,
+        donee_id,
         kind,
         kinship,
         value_cents,
@@ -399,7 +437,7 @@ pub fn simulate(
     };
     let mut all: Vec<&Donation> = previous.to_vec();
     all.push(&probe);
-    let after = recall(&all, date);
+    let after = recall(&all, persons, date);
     let allowance = kinship.allowance_cents();
     let net = |t: Cents| (t - allowance).max(0);
     let duties = kinship.duties_cents(net(after.taxable)) - kinship.duties_cents(net(before.taxable));
@@ -482,7 +520,13 @@ pub struct GiftLine {
 
 /// Valeur fiscale de chaque part, abattement restant et droits estimés.
 /// Les donations déjà enregistrées pour ce couple (hors `ignore`) sont rappelées.
-pub fn plan_gift(deed: &GiftDeed, previous: &[Donation], persons: &[Person]) -> crate::Result<Vec<GiftLine>> {
+/// `union` : statut du couple ; un « conjoint » concubin est taxé comme un tiers.
+pub fn plan_gift(
+    deed: &GiftDeed,
+    previous: &[Donation],
+    persons: &[Person],
+    union: Option<crate::life_insurance::Union>,
+) -> crate::Result<Vec<GiftLine>> {
     let invalid = |m: String| Err(crate::Error::Invalid(m));
     if deed.full_value_cents <= 0 {
         return invalid("indique la valeur du bien au jour de la donation".into());
@@ -520,7 +564,9 @@ pub fn plan_gift(deed: &GiftDeed, previous: &[Donation], persons: &[Person]) -> 
         .iter()
         .map(|share| {
             let donee = person(share.person_id).ok_or(crate::Error::NotFound)?;
-            let kinship = share.kinship.unwrap_or_else(|| kinship_from_relations(donor.relation, donee.relation));
+            let kinship = share.kinship.unwrap_or_else(|| {
+                crate::life_insurance::effective_kinship(kinship_from_relations(donor.relation, donee.relation), union)
+            });
             let value = (deed.full_value_cents as f64 * f64::from(share.share_bp) / f64::from(FULL_SHARE) * bare_rate)
                 .round() as Cents;
             let pair: Vec<&Donation> = previous
@@ -532,7 +578,7 @@ pub fn plan_gift(deed: &GiftDeed, previous: &[Donation], persons: &[Person]) -> 
                 kinship,
                 value_cents: value,
                 status: status(deed.donor_id, share.person_id, kinship, &pair, persons, deed.date),
-                simulation: simulate(kinship, deed.kind, &pair, value, deed.date),
+                simulation: simulate(kinship, deed.kind, &pair, value, deed.date, deed.donor_id, share.person_id, persons),
             })
         })
         .collect()
@@ -619,12 +665,46 @@ mod tests {
     #[test]
     fn simulate_beyond_allowance() {
         let prev = gift("2020-01-01", DonationKind::DonManuel, 100_000_00);
-        let sim = simulate(Kinship::LigneDirecte, DonationKind::DonationSimple, &[&prev], 50_000_00, d("2026-12-03"));
+        let persons = [person(1, "1965-01-01"), person(2, "1995-01-01")];
+        let sim = simulate(Kinship::LigneDirecte, DonationKind::DonationSimple, &[&prev], 50_000_00, d("2026-12-03"), 1, 2, &persons);
         assert_eq!(sim.taxable_cents, 50_000_00);
         assert_eq!(sim.duties_cents, 8_194_35);
         // don familial d'argent : 31 865 € exonérés en plus
-        let sim = simulate(Kinship::LigneDirecte, DonationKind::DonFamilialArgent, &[&prev], 31_865_00, d("2026-12-03"));
+        let sim = simulate(Kinship::LigneDirecte, DonationKind::DonFamilialArgent, &[&prev], 31_865_00, d("2026-12-03"), 1, 2, &persons);
         assert_eq!(sim.duties_cents, 0);
+    }
+
+    #[test]
+    fn exemptions_need_their_conditions() {
+        let prev = gift("2020-01-01", DonationKind::DonManuel, 100_000_00);
+        // donateur de 81 ans : pas d'exonération du don familial (art. 790 G)
+        let old = [person(1, "1945-01-01"), person(2, "1995-01-01")];
+        let sim = simulate(Kinship::LigneDirecte, DonationKind::DonFamilialArgent, &[&prev], 31_865_00, d("2026-12-03"), 1, 2, &old);
+        assert_eq!(sim.duties_cents, 4_567_35);
+        // don logement hors de la fenêtre de l'art. 790 A bis
+        let persons = [person(1, "1965-01-01"), person(2, "1995-01-01")];
+        let sim = simulate(Kinship::LigneDirecte, DonationKind::DonLogement, &[&prev], 31_865_00, d("2027-02-01"), 1, 2, &persons);
+        assert_eq!(sim.duties_cents, 4_567_35);
+        let sim = simulate(Kinship::LigneDirecte, DonationKind::DonLogement, &[&prev], 31_865_00, d("2026-12-03"), 1, 2, &persons);
+        assert_eq!(sim.duties_cents, 0);
+        // neveu : seulement si le donateur n'a pas d'enfant
+        let mut fam = [person(1, "1965-01-01"), person(2, "1995-01-01"), person(3, "1998-01-01")];
+        fam[0].relation = Relation::Moi;
+        fam[1].relation = Relation::NeveuNiece;
+        fam[2].relation = Relation::Enfant;
+        let probe = Donation { kind: DonationKind::DonFamilialArgent, kinship: Kinship::NeveuNiece, ..gift("2026-06-01", DonationKind::DonManuel, 1) };
+        assert!(!exemption_ok(&probe, &fam));
+        assert!(exemption_ok(&probe, &fam[..2]));
+    }
+
+    #[test]
+    fn concubin_is_not_a_spouse() {
+        use crate::life_insurance::{Union, effective_kinship};
+        let k = kinship_from_relations(Relation::Moi, Relation::Conjoint);
+        assert_eq!(effective_kinship(k, Some(Union::Pacse)), Kinship::Epoux);
+        assert_eq!(effective_kinship(k, Some(Union::Concubin)), Kinship::Autre);
+        // 50 000 € donnés à un concubin : 60 % sans abattement
+        assert_eq!(Kinship::Autre.duties_cents(50_000_00 - Kinship::Autre.allowance_cents()), 30_000_00);
     }
 
     #[test]
@@ -656,7 +736,7 @@ mod tests {
             update_owners: false,
             note: String::new(),
         };
-        let lines = plan_gift(&deed, &[], &persons).unwrap();
+        let lines = plan_gift(&deed, &[], &persons, None).unwrap();
         // 68 ans : nue-propriété 60 % → 400 000 × 50 % × 60 % = 120 000 € chacun
         assert_eq!(lines[0].kinship, Kinship::LigneDirecte);
         assert_eq!(lines[1].kinship, Kinship::LigneDirecte);
@@ -670,12 +750,12 @@ mod tests {
         // sans date de naissance du donateur, pas de valeur de nue-propriété
         let mut no_birth = persons.clone();
         no_birth[2].birth_date = None;
-        assert!(plan_gift(&deed, &[], &no_birth).is_err());
+        assert!(plan_gift(&deed, &[], &no_birth, None).is_err());
         // un don manuel de 30 000 € il y a 5 ans réduit l'abattement
         let mut prev = gift("2021-06-01", DonationKind::DonManuel, 30_000_00);
         prev.donor_id = 4;
         prev.donee_id = 1;
-        let lines = plan_gift(&deed, &[prev], &persons).unwrap();
+        let lines = plan_gift(&deed, &[prev], &persons, None).unwrap();
         assert_eq!(lines[0].status.allowance_left_cents, 70_000_00);
         assert_eq!(lines[0].simulation.taxable_cents, 50_000_00);
         assert_eq!(lines[1].simulation.taxable_cents, 20_000_00);

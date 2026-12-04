@@ -10,7 +10,7 @@
   import Avatar from "./Avatar.svelte";
   import Help from "./Help.svelte";
   import LifeInsurance from "./LifeInsurance.svelte";
-  import { go, nav } from "./nav.svelte";
+  import { go, nav, openPerson } from "./nav.svelte";
   import { date, money0, parseEuros, percent, shareOf, today } from "./format";
   import {
     RELATION_LABELS, RIGHT_LABELS, ageOf, loadPersons, people, personById, personColor, usufructRate,
@@ -35,7 +35,7 @@
     donation_partage:
       "Acte notarié qui répartit des biens entre les enfants. Les valeurs sont figées au jour de l'acte pour le partage de la succession : pas de remise en cause si le bien prend de la valeur. La forme conseillée pour donner à plusieurs enfants.",
     donation_simple:
-      "Acte notarié. À la succession, elle est rapportée à la valeur du bien au jour du décès, pas de la donation : si le bien a pris de la valeur, l'équilibre entre héritiers est recalculé.",
+      "Acte notarié. À la succession, le bien est rapporté à sa valeur au jour du partage (pas de la donation) : s'il a pris de la valeur, l'équilibre entre héritiers est recalculé. Pour figer les valeurs entre enfants, préfère la donation-partage.",
     don_manuel: "Remise d'argent ou de titres, à déclarer aux impôts (formulaire 2735 ou en ligne) dans le mois.",
   };
   const KINSHIP_LABELS: Record<Kinship, string> = {
@@ -88,7 +88,7 @@
   // Lien de parenté du simulateur : déduit des personnes, corrigeable (petit-enfant, neveu…).
   let simKinship = $state<Kinship>("autre");
   $effect(() => {
-    void [simDonor, simDonee];
+    void [simDonor, simDonee, coupleUnion];
     simKinship = untrack(() => guessKinship(personById(simDonor ?? -1), personById(simDonee ?? -1)));
   });
   let simAmount = $state("");
@@ -100,6 +100,13 @@
   const total = $derived(byPerson.reduce((s, x) => s + x.value_cents, 0));
 
   /** Lien de parenté déduit des relations de chacun avec « Moi » (même règle que le moteur). */
+  /** Statut du couple (Réglages › Personnes, fiche du conjoint) ; null s'il n'est pas précisé. */
+  let coupleUnion = $state<Union | null>(null);
+  $effect(() => {
+    void editing;
+    api.coupleUnion().then((u) => (coupleUnion = u)).catch(() => {});
+  });
+
   function guessKinship(donor?: Person, donee?: Person): Kinship {
     if (!donor || !donee) return "autre";
     const [a, b] = [donor.relation, donee.relation];
@@ -109,7 +116,8 @@
       is(["enfant"], ["moi", "conjoint"]) || is(["moi", "frere_soeur"], ["parent"])
     ) return "ligne_directe";
     if (is(["parent"], ["enfant"]) || is(["moi", "conjoint"], ["petit_enfant"])) return "petit_enfant";
-    if (is(["moi"], ["conjoint"]) || is(["conjoint"], ["moi"])) return "epoux";
+    // Un concubin n'est pas un époux : 60 % de droits, sans abattement.
+    if (is(["moi"], ["conjoint"]) || is(["conjoint"], ["moi"])) return coupleUnion === "concubin" ? "autre" : "epoux";
     if (is(["moi"], ["frere_soeur"]) || is(["frere_soeur"], ["moi"])) return "frere_soeur";
     if (is(["frere_soeur"], ["enfant"]) || is(["moi", "conjoint"], ["neveu_niece"])) return "neveu_niece";
     return "autre";
@@ -530,6 +538,9 @@
         </div>
         <div><span class="muted">Lien retenu</span><span>{KINSHIP_LABELS[simResult.status.kinship]}</span></div>
       </div>
+      {#if simKinship === "epoux" && coupleUnion === null}
+        <p class="field-warn">Mariés, pacsés ou en concubinage ? Seuls l'époux et le partenaire de PACS ont l'abattement de 80 724 €. Un concubin est taxé à 60 % sans abattement : <button type="button" class="bridge" onclick={() => { const c = people.list.find((p) => p.relation === "conjoint"); if (c) openPerson(c.id); }}>précise-le dans sa fiche</button>.</p>
+      {/if}
     {/if}
     <p class="muted small">Estimation selon le barème 2026 (art. 777 et 779 du CGI). Le notaire fait foi.</p>
   </div>

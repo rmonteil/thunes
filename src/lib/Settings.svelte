@@ -9,7 +9,7 @@
   import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
   import Links from "./Links.svelte";
   import People from "./People.svelte";
-  import { RULE_CHOICES, categoryLabel } from "./financeLabels";
+  import { categoryLabel } from "./financeLabels";
   import { date, money0 } from "./format";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -72,7 +72,8 @@
     ["personnes", "Personnes"],
     ["categories", "Catégories"],
     ["hypotheses", "Hypothèses"],
-    ["apparence", "Apparence et sécurité"],
+    ["securite", "Sauvegarde et sécurité"],
+    ["apparence", "Apparence"],
   ];
 
   let profile = $state<FinanceProfile | null>(null);
@@ -127,16 +128,6 @@
   async function deleteRule(r: CategoryRule) {
     try {
       await api.deleteCategoryRule(r.pattern);
-      await loadRules();
-      onChanged();
-    } catch (e) {
-      error = errorMessage(e);
-    }
-  }
-  async function addRule(pattern: string, key: string) {
-    if (!key) return;
-    try {
-      await api.setOperationsCategory([], key, pattern);
       await loadRules();
       onChanged();
     } catch (e) {
@@ -213,26 +204,14 @@
     </section>
     {#if unknown.length}
       <section class="card">
-        <h3>Libellés fréquents à classer</h3>
-        <table>
-          <tbody>
-            {#each unknown as u (u.label)}
-              <tr>
-                <td>{u.label}<div class="muted small">{u.count} opération{u.count > 1 ? "s" : ""}</div></td>
-                <td class="right num">{money0(u.total_cents)}</td>
-                <td class="right"><select class="input sm" aria-label="Catégorie pour {u.label}" onchange={(e) => addRule(u.label, e.currentTarget.value)}>
-                  <option value="">Classer…</option>
-                  {#each RULE_CHOICES as c}<option value={c.value}>{c.label}</option>{/each}
-                </select></td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+        <h3>Opérations à classer</h3>
+        <p class="muted small">{unknown.length} libellé{unknown.length > 1 ? "s" : ""} fréquent{unknown.length > 1 ? "s" : ""} sans catégorie, dont « {unknown[0].label} ». Classe-les depuis la liste des opérations : une règle est créée pour les prochaines.</p>
+        <div><button class="bridge" onclick={() => openOperations({ uncategorized: true })}>Voir les opérations non classées</button></div>
       </section>
     {/if}
   {:else if nav.settingsTab === "hypotheses"}
     {#if profile}<FinanceProfileEditor bind:profile {persons} section="hypotheses" />{/if}
-  {:else}
+  {:else if nav.settingsTab === "apparence"}
     <section class="card">
       <h3>Apparence</h3>
       <div class="theme" role="radiogroup" aria-label="Thème">
@@ -240,7 +219,11 @@
           <button role="radio" aria-checked={theme === m} class:active={theme === m} onclick={() => onTheme(m as ThemeMode)}>{label}</button>
         {/each}
       </div>
+      <p class="muted small">Ctrl + et Ctrl − agrandissent ou réduisent le texte.</p>
+      <h4>Raccourcis clavier</h4>
+      <p class="muted small">Ctrl+K pour chercher ou aller n'importe où, Ctrl+I pour importer un relevé, Échap pour fermer une fenêtre.</p>
     </section>
+  {:else}
     <section class="card">
       <h3>Sécurité</h3>
       <p class="muted small">Tes données restent sur cet ordinateur, dans un coffre chiffré. Verrouiller referme le coffre : il faudra ton mot de passe pour le rouvrir.</p>
@@ -268,7 +251,6 @@
         <button class="btn" disabled={pwBusy || !pwOld || pwNew.length < 8 || pwNew !== pwConfirm}>{pwBusy ? "Re-chiffrement…" : "Changer"}</button>
       </form>
       {#if pwMsg}<p class="small" class:error={!pwMsg.startsWith("✓")}>{pwMsg}</p>{/if}
-      <p class="muted small">Raccourcis : Ctrl+K pour chercher ou aller n'importe où, Ctrl+I pour importer un relevé.</p>
     </section>
   {/if}
 </div>
@@ -293,9 +275,8 @@
   .error { color: var(--bad); }
   .gap { color: var(--warn); }
   .tiny { padding: 2px 8px; }
-  .input.sm { height: 30px; font-size: 12px; padding: 0 8px; }
   .link { background: none; border: none; padding: 0; color: inherit; cursor: pointer; font: inherit; text-align: left; }
-  .link:hover { color: var(--accent); }
+  .link:hover { color: var(--link); }
   h4 { font-size: 13px; margin: 10px 0 0; }
   .row-actions { display: flex; gap: 8px; }
   .pw-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: end; }

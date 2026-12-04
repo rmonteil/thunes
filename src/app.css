@@ -11,6 +11,8 @@
   --text-muted: #8b919c;
   --accent: #338ced;
   --accent-strong: #519ced;
+  --link: #519ced;
+  --border-input: #4b5361;
   /* fond des boutons principaux : assez sombre pour un texte blanc lisible */
   --accent-fill: #1f6fd0;
   --accent-fill-hover: #1b62b8;
@@ -50,6 +52,8 @@
     --text-muted: #6b7280;
     --accent: #257de0;
     --accent-strong: #1b64be;
+    --link: #1b64be;
+    --border-input: #858c97;
     --accent-fill: #1f6fd0;
     --accent-fill-hover: #1a5fb4;
     --warn: #946000;
@@ -81,6 +85,8 @@
   --text-muted: #6b7280;
   --accent: #257de0;
   --accent-strong: #1b64be;
+  --link: #1b64be;
+  --border-input: #858c97;
   --accent-fill: #1f6fd0;
   --accent-fill-hover: #1a5fb4;
   --warn: #946000;
@@ -108,7 +114,7 @@ html, body {
   background: var(--bg);
   color: var(--text-primary);
   font-family: var(--font);
-  font-size: 14px;
+  font-size: 15px;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -136,9 +142,9 @@ button, input, select { font: inherit; color: inherit; }
 .btn.danger { color: var(--bad); }
 
 .field { display: flex; flex-direction: column; gap: 6px; }
-.field > span { color: var(--text-secondary); font-size: 12px; }
+.field > span:not(.pw), .field > label { color: var(--text-secondary); font-size: 13px; }
 .input {
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   background: var(--surface-2);
   border-radius: var(--radius-sm);
   padding: 0 12px;
@@ -234,8 +240,8 @@ label:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--focus);
 .field-warn::before { content: "⚠ "; }
 /* Suggestion acceptable en un clic (valeur par défaut, frais habituels…). */
 .suggest { font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
-.suggest button { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.suggest button { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-decoration: underline; }
 /* Lien de passerelle vers un autre écran. */
-.bridge { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 12.5px; }
+.bridge { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; font-size: 13px; }
 .bridge:hover { text-decoration: underline; }
 .bridge::after { content: " →"; }

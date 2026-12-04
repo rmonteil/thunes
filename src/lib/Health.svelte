@@ -4,6 +4,7 @@
   import type { Indicators } from "./api";
   import { moneyCompact, money0 } from "./format";
   import { go, runInsightAction as runAction } from "./nav.svelte";
+  import { people } from "./scope.svelte";
 
   import { api } from "./api";
   import { onMount } from "svelte";
@@ -18,16 +19,42 @@
     }).catch(() => {});
   });
 
-  let open = $state(false);
+  // Ouvert si l'utilisateur l'a laissé ouvert, ou s'il y a une alerte à lire.
+  let stored: string | null = null;
   try {
-    open = localStorage.getItem("thunes.health.open") === "1";
+    stored = localStorage.getItem("thunes.health.open");
   } catch {
     /* stockage indisponible */
   }
+  let open = $state(stored === "1");
+  const hasWarning = $derived(backupDue || ind.insights.some((i) => i.level === "warning"));
+  $effect(() => {
+    if (hasWarning && stored !== "0") open = true;
+  });
+
+  async function backupNow() {
+    backupMsg = "";
+    try {
+      const path = await api.exportBackup();
+      backupDue = false;
+      backupMsg = `✓ Sauvegarde enregistrée : ${path}`;
+    } catch (e) {
+      backupMsg = String(e);
+    }
+  }
+  let backupMsg = $state("");
+
+  // Art. 790 A bis : don logement exonéré jusqu'au 31/12/2026 (prolongation 2027 non votée).
+  const HOUSING_GIFT_END = "2026-12-31";
+  const housingGift = $derived(
+    new Date().toISOString().slice(0, 10) <= HOUSING_GIFT_END &&
+      people.list.some((p) => !p.archived && !p.death_date && (p.relation === "enfant" || p.relation === "petit_enfant" || p.relation === "parent")),
+  );
   function toggle() {
     open = !open;
+    stored = open ? "1" : "0";
     try {
-      localStorage.setItem("thunes.health.open", open ? "1" : "0");
+      localStorage.setItem("thunes.health.open", stored);
     } catch {
       /* idem */
     }
@@ -87,13 +114,22 @@
       </div>
       <div class="insights">
         <h3>Ce qu'il faut retenir</h3>
-        {#if ind.insights.length === 0 && !backupDue}<p class="muted small">Rien à signaler.</p>{/if}
+        {#if ind.insights.length === 0 && !backupDue && !housingGift}<p class="muted small">Rien à signaler.</p>{/if}
         <ul>
           {#if backupDue}
             <li class="warning">
               <span class="icon" aria-hidden="true">⚠</span>
               <div><b>Pas de sauvegarde récente</b><div class="muted small">Une panne ou un mot de passe oublié, et tout est perdu. Une sauvegarde chiffrée prend 2 secondes.</div>
-                <button class="bridge" onclick={() => go("reglages", "apparence")}>Sauvegarder</button></div>
+                <button class="bridge" onclick={backupNow}>Créer une sauvegarde maintenant</button>
+                <button class="bridge" onclick={() => go("reglages", "securite")}>Options</button></div>
+            </li>
+          {/if}
+          {#if backupMsg}<li class="info"><span class="icon" aria-hidden="true">ℹ</span><div class="muted small">{backupMsg}</div></li>{/if}
+          {#if housingGift}
+            <li class="info">
+              <span class="icon" aria-hidden="true">ℹ</span>
+              <div><b>Don logement sans droits jusqu'au 31/12/2026</b><div class="muted small">Chaque parent ou grand-parent peut donner jusqu'à 100 000 € sans droits à un enfant ou petit-enfant pour un logement neuf ou une rénovation énergétique de sa résidence principale. Les fonds doivent être utilisés dans les 6 mois. La prolongation en 2027 n'est pas encore votée.</div>
+                <button class="bridge" onclick={() => go("transmission")}>Simuler un don</button></div>
             </li>
           {/if}
           {#each ind.insights.slice(0, 6) as i}
@@ -135,11 +171,11 @@
   .bar i.good { background: var(--good); }
   .links { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; align-items: flex-start; }
   .bridge { margin-top: 2px; }
-  .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+  .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
   h3 { font-size: 14px; margin: 0 0 8px; }
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   li { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
-  .icon { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; flex: none; background: var(--surface-3); }
+  .icon { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; flex: none; background: var(--surface-3); }
   .warning .icon { color: var(--bad); }
   .good .icon { color: var(--good); }
   .small { font-size: 12px; }

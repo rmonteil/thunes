@@ -482,7 +482,7 @@
 {/if}
 
 <style>
-  .adv { font-size: 10.5px; color: var(--text-muted); margin-left: 2px; }
+  .adv { font-size: 12px; color: var(--text-muted); margin-left: 2px; }
   .head { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
   .head p { margin: 6px 0 0; max-width: 620px; line-height: 1.5; }
   .stepper { list-style: none; display: flex; gap: 18px; padding: 0; margin: 4px 0 8px; font-size: 13px; color: var(--text-secondary); }
@@ -520,7 +520,7 @@
   .info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .small { font-size: 12px; }
   .okmsg { color: var(--text-secondary); }
-  .pill { font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 999px; }
+  .pill { font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; }
   .pill.ok { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
   .pill.err { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
   .pill.warn { background: color-mix(in srgb, var(--series-4) 18%, transparent); color: var(--series-4); }
@@ -539,7 +539,7 @@
   .form form { display: flex; flex-direction: column; gap: 14px; }
   .help { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
   .help code { background: var(--surface-3); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
-  .linklike { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; }
+  .linklike { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; text-decoration: underline; }
   .file { align-self: flex-start; position: relative; overflow: hidden; }
   .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .area { height: 110px; line-height: 1.4; padding: 10px 12px; font-family: ui-monospace, monospace; font-size: 12px; resize: vertical; }

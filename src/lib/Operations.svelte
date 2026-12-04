@@ -286,9 +286,9 @@
         {#each RULE_CHOICES as c}<option value={c.value}>{c.label}</option>{/each}
       </select>
       <select class="input" bind:value={direction} onchange={resetPage} aria-label="Sens">
-        <option value="tout">Débits et crédits</option>
-        <option value="debits">Débits</option>
-        <option value="credits">Crédits</option>
+        <option value="tout">Entrées et sorties</option>
+        <option value="debits">Sorties</option>
+        <option value="credits">Entrées</option>
       </select>
       <input class="input amount" placeholder="Min €" bind:value={minEuros} onchange={resetPage} aria-label="Montant minimum" />
       <input class="input amount" placeholder="Max €" bind:value={maxEuros} onchange={resetPage} aria-label="Montant maximum" />
@@ -334,7 +334,7 @@
           <option value="montant_asc">Plus grosses dépenses</option>
           <option value="montant_desc">Plus gros crédits</option>
         </select>
-        <button class="btn ghost" onclick={exportCsv} title="Exporte toutes les opérations du filtre">CSV</button>
+        <button class="btn ghost" onclick={exportCsv} title="Exporte toutes les opérations du filtre, pour un tableur">Exporter (CSV)</button>
       </div>
 
       {#if rulePrompt}

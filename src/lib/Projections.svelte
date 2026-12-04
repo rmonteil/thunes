@@ -112,7 +112,7 @@
   function indexedRate(k: AccountKind, inflation: number): number | null {
     const la = Math.max(inflation - 0.003, 0.005);
     if (k === "livret_a" || k === "ldds" || k === "livret_jeune") return la;
-    if (k === "lep") return la + 0.008;
+    if (k === "lep") return Math.max(la + 0.005, inflation);
     if (k === "cel") return Math.round(((la * 2) / 3) * 400) / 400;
     return null;
   }
@@ -553,7 +553,7 @@
 {/if}
 
 <style>
-  .linkbtn { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
+  .linkbtn { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-align: left; }
   .linkbtn.small { font-size: 12px; }
   .ref { display: flex; gap: 10px; align-items: baseline; height: 36px; }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -579,7 +579,7 @@
   .contrib.add { grid-template-columns: 1fr; }
   .contrib.add .input { height: 32px; line-height: 30px; font-size: 13px; }
   .kname { font-size: 13px; }
-  .kname small { font-size: 11px; }
+  .kname small { font-size: 12px; }
   .assump { display: grid; grid-template-columns: 1fr 86px 86px 28px; gap: 6px; align-items: center; }
   .tiny { padding: 2px 6px; }
   .results { display: flex; flex-direction: column; gap: 16px; min-width: 0; }

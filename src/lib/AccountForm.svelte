@@ -8,7 +8,7 @@
   import Autocomplete from "./Autocomplete.svelte";
   import { findInstitution, institutionSuggestions, typicalFee } from "./institutions";
   import { KIND_HINTS } from "./help";
-  import { checkFee, checkValuation } from "./checks";
+  import { checkFee, checkUnique, checkValuation } from "./checks";
   import { parseCoinbaseCsv } from "./coinbase";
 
   let {
@@ -17,7 +17,10 @@
     onSaved,
     onClose,
     onProperty = undefined,
+    accounts = [],
   }: {
+    /** Comptes existants, pour repérer un deuxième Livret A ou PEA. */
+    accounts?: Account[];
     /** Bascule vers la fiche d'un bien immobilier (crédit immobilier, bien). */
     onProperty?: () => void;
     account?: Account | null;
@@ -46,6 +49,8 @@
   let usedInstitutions = $state<string[]>([]);
   let coinbaseNote = $state("");
   let cbInput: HTMLInputElement | undefined = $state();
+  let kindSelect: HTMLSelectElement | undefined = $state();
+  let nameInput: HTMLInputElement | undefined = $state();
   const FEE_KINDS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "scpi", "metaux", "autre"];
   const OPENED_KINDS: AccountKind[] = ["assurance_vie", "pea", "pea_pme", "per", "pel"];
 
@@ -71,6 +76,9 @@
       value: initialValue.trim() ? parseEuros(initialValue) : null,
       invested: initialInvested.trim() ? parseEuros(initialInvested) : null,
     }),
+  );
+  const uniqueChecks = $derived(
+    editing ? [] : checkUnique(kind, accounts.filter((a) => a.kind === kind && !a.archived).length, Math.max(1, people.list.filter((p) => p.in_household && !p.archived).length)),
   );
   const feeNum = $derived(feePct.trim() ? Number(feePct.replace(",", ".")) : null);
   const feeChecks = $derived(checkFee(feeNum !== null && Number.isFinite(feeNum) ? feeNum : null));
@@ -104,6 +112,9 @@
   let owners = $state<OwnerRow[]>([]);
 
   onMount(async () => {
+    // `autofocus` est ignoré par WebKitGTK dans une fenêtre déjà affichée : le focus reste
+    // derrière la modale, et Entrée activerait un bouton de l'écran.
+    (editing ? nameInput : kindSelect)?.focus();
     api.listAccounts().then((list) => {
       usedInstitutions = [...new Set(list.map((a) => a.institution.trim()).filter(Boolean))];
     });
@@ -169,8 +180,7 @@
     <div class="row">
       <label class="field">
         <span>Type <Help topic="account.kind" /></span>
-        <!-- svelte-ignore a11y_autofocus -->
-        <select class="input" bind:value={kind} autofocus={!editing}>
+        <select class="input" bind:value={kind} bind:this={kindSelect}>
           {#each KIND_GROUPS as g}
             <optgroup label={g.label}>
               {#each g.kinds as k}<option value={k}>{KIND_LABELS[k]}</option>{/each}
@@ -178,6 +188,7 @@
           {/each}
         </select>
         {#if KIND_HINTS[kind]}<small class="suggest">{KIND_HINTS[kind]}</small>{/if}
+        {#each uniqueChecks as c}<small class="field-warn">{c.message}</small>{/each}
       </label>
       <div class="field">
         <span><label for="acc-inst">Établissement</label> <Help topic="account.institution" /></span>
@@ -186,7 +197,7 @@
     </div>
     <label class="field">
       <span>Nom <Help topic="account.name" /></span>
-      <input class="input" bind:value={name} placeholder={defaultName}
+      <input class="input" bind:value={name} bind:this={nameInput} placeholder={defaultName}
         aria-invalid={errors.name ? "true" : undefined} oninput={() => (errors.name = undefined)} />
       {#if !name.trim()}<small class="suggest">Laissé vide, il s'appellera « {defaultName} ».</small>{/if}
       {#if errors.name}<small class="field-error">{errors.name}</small>{/if}

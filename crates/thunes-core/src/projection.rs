@@ -80,7 +80,8 @@ fn indexed_rate(kind: AccountKind, inflation: f64) -> Option<f64> {
     let livret_a = (inflation - 0.003).max(0.005);
     match kind {
         AccountKind::LivretA | AccountKind::Ldds | AccountKind::LivretJeune => Some(livret_a),
-        AccountKind::Lep => Some(livret_a + (LEP_RATE - LIVRET_A_RATE)),
+        // Règle du LEP : Livret A + 0,5 point, au moins l'inflation (les 2,5 % actuels sont une dérogation).
+        AccountKind::Lep => Some((livret_a + 0.005).max(inflation)),
         AccountKind::Cel => Some(((livret_a * 2.0 / 3.0) * 400.0).round() / 400.0),
         _ => None,
     }
@@ -805,7 +806,7 @@ mod tests {
         let mut s = scenario(1);
         s.inflation = 0.02;
         assert!((assumption_for(AccountKind::LivretA, &s).annual_return - 0.017).abs() < 1e-9);
-        assert!((assumption_for(AccountKind::Lep, &s).annual_return - 0.025).abs() < 1e-9);
+        assert!((assumption_for(AccountKind::Lep, &s).annual_return - 0.022).abs() < 1e-9);
         s.inflation = 0.0;
         assert!((assumption_for(AccountKind::LivretA, &s).annual_return - 0.005).abs() < 1e-9);
         s.assumptions.insert(AccountKind::LivretA, Assumption { annual_return: 0.03, volatility: 0.0 });

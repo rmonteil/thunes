@@ -4,13 +4,13 @@
   import { onMount } from "svelte";
   import * as echarts from "echarts/core";
   import { BarChart, LineChart, PieChart } from "echarts/charts";
-  import { GridComponent, TooltipComponent, LegendComponent } from "echarts/components";
+  import { AriaComponent, GridComponent, TooltipComponent, LegendComponent } from "echarts/components";
   import { CanvasRenderer } from "echarts/renderers";
   import type { EChartsCoreOption } from "echarts/core";
   // @ts-expect-error : fichier de langue fourni sans types
   import langFR from "echarts/i18n/langFR-obj.js";
 
-  echarts.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
+  echarts.use([BarChart, LineChart, PieChart, AriaComponent, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
   echarts.registerLocale("FR", langFR);
 
   let {
@@ -19,12 +19,15 @@
     onClick,
   }: { option: EChartsCoreOption; height?: string; onClick?: (p: { dataIndex: number; seriesIndex: number; name: string }) => void } = $props();
 
+  // Description textuelle générée pour les lecteurs d'écran.
+  const withAria = (o: EChartsCoreOption): EChartsCoreOption => ({ aria: { enabled: true }, ...o });
+
   let el: HTMLDivElement;
   let chart: echarts.ECharts | undefined;
 
   onMount(() => {
     chart = echarts.init(el, null, { renderer: "canvas", locale: "FR" });
-    chart.setOption(option);
+    chart.setOption(withAria(option));
     if (onClick) {
       chart.on("click", (p) => onClick(p as unknown as { dataIndex: number; seriesIndex: number; name: string }));
       el.style.cursor = "pointer";
@@ -38,7 +41,7 @@
   });
 
   $effect(() => {
-    chart?.setOption(option, { notMerge: true });
+    chart?.setOption(withAria(option), { notMerge: true });
   });
 </script>
 

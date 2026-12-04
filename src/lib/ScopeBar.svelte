@@ -127,7 +127,7 @@
   }
   .opt { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
   .opt:hover { background: var(--surface-2); }
-  .opt .only { margin-left: auto; border: none; background: none; color: var(--accent); cursor: pointer; font-size: 12px; opacity: 0; }
+  .opt .only { margin-left: auto; border: none; background: none; color: var(--link); cursor: pointer; font-size: 12px; opacity: 0; }
   .opt:hover .only { opacity: 1; }
   .dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
   .menu-foot { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }

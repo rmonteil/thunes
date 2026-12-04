@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkFee, checkValuation } from "../lib/checks";
+import { checkFee, checkUnique, checkValuation } from "../lib/checks";
 import { findInstitution, institutionSuggestions, typicalFee } from "../lib/institutions";
 import { helpFor } from "../lib/help";
 
@@ -53,5 +53,16 @@ describe("montants du budget", () => {
     expect(parseAmount("2 600,50")).toBe(260050);
     expect(parseAmount("abc")).toBeNull();
     expect(parseAmount("")).toBe(0);
+  });
+});
+
+describe("checkUnique", () => {
+  it("ne dit rien pour un premier livret ou un type non limité", () => {
+    expect(checkUnique("livret_a", 0, 2)).toEqual([]);
+    expect(checkUnique("assurance_vie", 3, 1)).toEqual([]);
+  });
+  it("signale un doublon probable", () => {
+    expect(checkUnique("livret_a", 1, 1)[0].message).toContain("Doublon");
+    expect(checkUnique("pea", 1, 2)[0].message).toContain("Un seul par personne");
   });
 });

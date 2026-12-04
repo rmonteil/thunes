@@ -3,6 +3,7 @@
   import { api, errorMessage, type Account, type Dashboard as DashboardData, type Indicators, type Property, type VaultStatus } from "$lib/api";
   import Unlock from "$lib/Unlock.svelte";
   import Dashboard from "$lib/Dashboard.svelte";
+  import GettingStarted from "$lib/GettingStarted.svelte";
   import Health from "$lib/Health.svelte";
   import Investments from "$lib/Investments.svelte";
   import AccountForm from "$lib/AccountForm.svelte";
@@ -171,7 +172,7 @@
     mq.addEventListener("change", onScheme);
     refreshStatus();
     const onKey = (e: KeyboardEvent) => {
-      if (!status?.unlocked) return;
+      if (!status?.unlocked || e.defaultPrevented) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -257,7 +258,9 @@
 
       {#if error}<p class="error">{error}</p>{/if}
 
-      {#if nav.view === "patrimoine" || nav.view === "objectifs"}
+      {#if allAccounts.length === 0}
+        <!-- Coffre vide : pas de filtres tant qu'il n'y a rien à filtrer. -->
+      {:else if nav.view === "patrimoine" || nav.view === "objectifs"}
         <ScopeBar onChange={refresh} />
       {:else if nav.view === "budget" && nav.budgetTab !== "commun"}
         <ScopeBar onChange={refresh} categories={false} />
@@ -291,8 +294,15 @@
           <p class="muted">Rien dans ce périmètre. Change les filtres ci-dessus, ou renseigne les titulaires de tes comptes.</p>
         </div>
       {:else if data}
-        {#if ind}<Health {ind} />{/if}
-        <Dashboard {data} {ind} onOpen={(a) => (selected = a)} />
+        <GettingStarted
+          accountCount={allAccounts.length}
+          propertyCount={properties.length}
+          {ind}
+          onAddAccount={() => (form = { account: null })}
+          onAddProperty={() => (propertyForm = { account: null })} />
+        <Dashboard {data} {ind} onOpen={(a) => (selected = a)}>
+          {#snippet health()}{#if ind}<Health {ind} />{/if}{/snippet}
+        </Dashboard>
         {#if ind}<Investments {ind} onOpen={(id) => (selected = allAccounts.find((a) => a.id === id) ?? null)} />{/if}
       {/if}
     </main>
@@ -331,6 +341,7 @@
     <AccountForm
       account={form.account}
       preset={form.preset ?? null}
+      accounts={allAccounts}
       onProperty={() => { form = null; propertyForm = { account: null }; }}
       onClose={() => (form = null)}
       onSaved={async (a) => {
@@ -392,7 +403,7 @@
   .top-actions { display: flex; gap: 8px; align-items: center; }
   .note { border: none; background: none; cursor: pointer; font-size: 13px; }
   .sync { display: flex; flex-direction: column; gap: 2px; }
-  .sync small { font-size: 11px; color: var(--text-muted); padding-left: 26px; }
+  .sync small { font-size: 12px; color: var(--text-muted); padding-left: 26px; }
   .sync:disabled { cursor: default; }
   .ico { display: inline-block; width: 18px; margin-right: 8px; text-align: center; color: var(--text-muted); }
   .item.active .ico { color: var(--accent); }
@@ -402,7 +413,7 @@
     color: var(--text-muted); font: inherit; font-size: 13px;
   }
   .search:hover { color: var(--text-primary); }
-  kbd { font: inherit; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+  kbd { font: inherit; font-size: 12px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
   .drawer-veil { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 25; display: flex; justify-content: flex-end; }
   .drawer { width: min(980px, 96vw); height: 100%; overflow-y: auto; background: var(--bg); padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--shadow); }
   .drawer header { display: flex; justify-content: space-between; align-items: center; }

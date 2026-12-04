@@ -123,14 +123,14 @@ fn main() -> thunes_core::Result<()> {
             surface_m2: Some(120.0),
             purchase_date: d("2026-10-15"),
             purchase_price_cents: 420_000_00,
-            notary_fees_cents: 6_500_00,
+            notary_fees_cents: 14_300_00,
             share_pct: 100.0,
             loan: None,
             acquisition: Acquisition::Donation,
             ..prop.clone()
         },
     )?;
-    let share = |p| GiftShare { person_id: p, share_bp: 5_000, kinship: None, duties_paid_cents: Some(3_100_00) };
+    let share = |p| GiftShare { person_id: p, share_bp: 5_000, kinship: None, duties_paid_cents: Some(3_394_35) };
     s.record_gift(&GiftDeed {
         date: d("2026-10-15"),
         donor_id: papa,

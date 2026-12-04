@@ -362,7 +362,7 @@
   .status { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
   .checks { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .checks li { display: flex; gap: 8px; align-items: flex-start; }
-  .icon { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 700; flex-shrink: 0; color: #fff; }
+  .icon { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; flex-shrink: 0; color: #fff; }
   .ok .icon { background: var(--good); }
   .info .icon { background: var(--text-muted); }
   .warning .icon { background: var(--series-4); }

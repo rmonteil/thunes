@@ -11,7 +11,12 @@
   import { CATEGORY_LABELS as CAT } from "./format";
   import { RIGHT_LABELS, people, personById, personColor, scope } from "./scope.svelte";
 
-  let { data, ind = null, onOpen }: { data: Dashboard; ind?: Indicators | null; onOpen: (a: Account) => void } = $props();
+  let {
+    data,
+    ind = null,
+    onOpen,
+    health = undefined,
+  }: { data: Dashboard; ind?: Indicators | null; onOpen: (a: Account) => void; health?: import("svelte").Snippet } = $props();
 
   type Range = "1M" | "6M" | "1A" | "5A" | "Tout";
   const RANGES: Range[] = ["1M", "6M", "1A", "5A", "Tout"];
@@ -242,6 +247,8 @@
   </div>
 </section>
 
+{@render health?.()}
+
 <section class="grid">
   <div class="card history">
     <div class="card-head">
@@ -450,7 +457,7 @@
   .owner { margin-right: -6px; display: inline-flex; }
   .owner.dim { opacity: 0.55; }
   .owner.us { outline: 2px dashed var(--text-muted); border-radius: 50%; outline-offset: 1px; }
-  .tag { margin-left: 12px; font-size: 11px; color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; }
+  .tag { margin-left: 12px; font-size: 12px; color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; }
   .card-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
   h3 { font-size: 15px; margin-bottom: 4px; }
   .small { font-size: 12px; }
@@ -483,7 +490,7 @@
   .right { text-align: right; }
   .acc { display: flex; align-items: center; gap: 10px; }
   .pill-warn {
-    display: inline-block; margin-top: 3px; font-size: 11px; color: var(--warn);
+    display: inline-block; margin-top: 3px; font-size: 12px; color: var(--warn);
     border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 999px; padding: 0 7px;
   }
   .row-link { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }

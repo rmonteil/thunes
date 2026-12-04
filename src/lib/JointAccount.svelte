@@ -561,7 +561,7 @@
   .check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
 
   .plan { display: flex; flex-direction: column; gap: 14px; }
-  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--surface-3); color: var(--text-secondary); }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--surface-3); color: var(--text-secondary); }
   .badge.good { color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
   .muted-badge { opacity: 0.8; }
   .budget { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
@@ -590,9 +590,9 @@
   .pct .input { text-align: right; padding-right: 22px; }
   .pct::after { content: "%"; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--text-secondary); font-size: 12px; }
   .amount { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 15px; white-space: nowrap; }
-  .amount small { display: block; font-weight: 400; font-size: 11px; }
+  .amount small { display: block; font-weight: 400; font-size: 12px; }
   .amount.total { font-size: 16px; }
-  .link { display: block; margin-left: auto; border: none; background: none; color: var(--accent); cursor: pointer; padding: 2px 0 0; }
+  .link { display: block; margin-left: auto; border: none; background: none; color: var(--link); cursor: pointer; padding: 2px 0 0; }
   .link:hover { text-decoration: underline; }
   .people-toggle { display: flex; gap: 4px; flex-wrap: wrap; margin-top: -8px; }
   .people-toggle:empty { display: none; }

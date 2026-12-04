@@ -11,7 +11,7 @@
   import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
   import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, monthlyOf } from "./financeLabels";
   import { money0, moneyCompact, shareOf } from "./format";
-  import { go, isoDate, monthRange, openImport, openOperations } from "./nav.svelte";
+  import { go, isoDate, monthRange, nav, openImport, openOperations } from "./nav.svelte";
   import { cssVar } from "./theme.svelte";
 
   let {
@@ -34,6 +34,12 @@
   let ind = $state<Indicators | null>(null);
   let profile = $state<FinanceProfile | null>(null);
   let editing = $state(false);
+  $effect(() => {
+    if (nav.budgetEditor) {
+      editing = true;
+      nav.budgetEditor = false;
+    }
+  });
   let error = $state("");
 
   /** Mois complets pour les moyennes ; le mois en cours seulement s'il est demandé. */
@@ -355,7 +361,7 @@
   </div>
 {/if}
 
-<svelte:window onkeydown={(e) => e.key === "Escape" && editing && (editing = false)} />
+<svelte:window onkeydown={(e) => !e.defaultPrevented && e.key === "Escape" && editing && (editing = false)} />
 
 <style>
   .wrap { display: flex; flex-direction: column; gap: 16px; }
@@ -390,8 +396,8 @@
   .progress i.over { background: var(--bad); }
   .progress.none i { background: var(--text-muted); opacity: 0.5; }
   .linklike { background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; }
-  .linklike:hover { color: var(--accent); }
-  .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+  .linklike:hover { color: var(--link); }
+  .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   td { padding: 5px 4px; border-bottom: 1px solid var(--border); vertical-align: middle; }
   tr:last-child td { border-bottom: none; }

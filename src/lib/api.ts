@@ -713,7 +713,7 @@ export interface Indicators {
       account_id: number; name: string; kind: AccountKind; limit_cents: number; used_cents: number;
       from_invested: boolean; fill: number; room_cents: number;
     }[];
-    maturities: { account_id: number; name: string; kind: AccountKind; opened_on: string | null; matures_on: string | null; mature: boolean }[];
+    maturities: { account_id: number; name: string; kind: AccountKind; opened_on: string | null; matures_on: string | null; mature: boolean; opened_estimated: boolean; tax_free_withdrawal_cents: number | null }[];
     per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number }[];
   };
   diversification: {

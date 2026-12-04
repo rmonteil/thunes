@@ -275,6 +275,13 @@ pub struct Maturity {
     /// 8 ans pour l'assurance vie, 5 ans pour le PEA.
     pub matures_on: Option<NaiveDate>,
     pub mature: bool,
+    /// Date d'ouverture non saisie : on prend la première valeur connue (le
+    /// contrat est au moins aussi ancien, l'échéance réelle est donc antérieure).
+    pub opened_estimated: bool,
+    /// Assurance vie de plus de 8 ans : rachat possible cette année sans impôt
+    /// sur le revenu (abattement de 4 600 € sur la part de gains ; 9 200 € pour
+    /// un couple marié ou pacsé). Seuls les prélèvements sociaux restent dus.
+    pub tax_free_withdrawal_cents: Option<Cents>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1022,6 +1029,9 @@ fn fees(tracks: &[Track], profile: &FinanceProfile, today: NaiveDate) -> Fees {
 
 // ------------------------------------------------------------------ plafonds
 
+/// Abattement annuel sur les gains d'un rachat d'assurance vie de plus de 8 ans (personne seule).
+const AV_GAINS_ALLOWANCE_CENTS: Cents = 4_600_00;
+
 fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     let today = inp.today;
     let mut accounts = vec![];
@@ -1048,35 +1058,60 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
             AccountKind::Pea | AccountKind::PeaPme => 5,
             _ => continue,
         };
-        let opened = inp.profile.accounts.get(&t.account.id).and_then(|m| m.opened_on);
+        let typed = inp.profile.accounts.get(&t.account.id).and_then(|m| m.opened_on);
+        let opened = typed.or_else(|| t.first_date());
         let matures = opened.and_then(|o| o.checked_add_months(Months::new(years * 12)));
+        let mature = matures.is_some_and(|m| m <= today);
+        // Purge annuelle des gains : 4 600 € de gains sortent sans impôt sur le revenu.
+        let value = t.gross_at(today);
+        let tax_free_withdrawal_cents = match (kind, mature, t.invested_at(today)) {
+            (AccountKind::AssuranceVie, true, Some(inv)) if value > inv && inv > 0 => {
+                let gains_share = (value - inv) as f64 / value as f64;
+                Some(((AV_GAINS_ALLOWANCE_CENTS as f64 / gains_share).round() as Cents).min(value))
+            }
+            _ => None,
+        };
         maturities.push(Maturity {
             account_id: t.account.id,
             name: t.account.name.clone(),
             kind,
             opened_on: opened,
             matures_on: matures,
-            mature: matures.is_some_and(|m| m <= today),
+            mature,
+            opened_estimated: typed.is_none() && opened.is_some(),
+            tax_free_withdrawal_cents,
         });
     }
     // Plafond PER : 10 % des revenus d'activité nets de l'abattement de 10 %,
-    // entre 10 % et 8 × 10 % du PASS de l'année précédente.
-    let mut pro: BTreeMap<Option<i64>, f64> = BTreeMap::new();
+    // entre 10 % et 8 × 10 % du PASS de l'année précédente. Les salaires sont
+    // saisis « net versé » (après impôt à la source) : on remonte au net
+    // imposable avec un facteur prudent, puis on applique l'abattement de 10 %.
+    // Les revenus d'indépendant n'ont pas d'abattement de 10 %.
+    const NET_PAID_TO_TAXABLE: f64 = 1.10;
+    let mut pro: BTreeMap<Option<i64>, (f64, f64)> = BTreeMap::new();
     let hh = household_factor(inp);
     for l in inp.profile.incomes.iter().filter(|l| l.kind.is_professional()) {
         let f = line_factor(l.person_id, inp, hh);
         if f > 0.0 {
-            *pro.entry(l.person_id).or_default() += l.amount_cents as f64 * l.frequency.per_year() * f;
+            let annual = l.amount_cents as f64 * l.frequency.per_year() * f;
+            let e = pro.entry(l.person_id).or_default();
+            if l.kind == IncomeKind::Independant {
+                e.0 += annual;
+                e.1 += annual;
+            } else {
+                e.0 += annual * NET_PAID_TO_TAXABLE;
+                e.1 += annual * NET_PAID_TO_TAXABLE * 0.9;
+            }
         }
     }
     let floor = PASS_PREVIOUS_CENTS as f64 * 0.10;
     let cap = PASS_PREVIOUS_CENTS as f64 * 0.8;
     let per = pro
         .into_iter()
-        .map(|(person_id, annual)| PerCeiling {
+        .map(|(person_id, (annual, base))| PerCeiling {
             person_id,
             professional_income_cents: c(annual),
-            ceiling_cents: c((annual * 0.9 * 0.10).clamp(floor, cap)),
+            ceiling_cents: c((base * 0.10).clamp(floor, cap)),
         })
         .collect();
     Ceilings { accounts, maturities, per }
@@ -1406,7 +1441,7 @@ fn insights(
     }
     if let Some(r) = debt.ratio {
         if r > DEBT_RATIO_LIMIT {
-            push!(Level::Warning, "Taux d'endettement au-dessus de 35 %".into(), format!("{} de tes revenus partent en crédits : les banques refuseront un nouveau prêt.", pct(r)));
+            push!(Level::Warning, "Taux d'endettement au-dessus de 35 %".into(), format!("{} de tes revenus partent en crédits : au-delà de 35 % (assurance comprise), la plupart des banques refusent un nouveau prêt.", pct(r)));
         } else if let Some(cap) = debt.borrowing_capacity_25y_cents.filter(|c| *c > 10_000_00) {
             push!(Level::Info, "Capacité d'emprunt".into(), format!("Endettement {} : tu pourrais encore emprunter environ {} sur 25 ans (taux {}).", pct(r), euros(cap), format!("{:.1} %", debt.assumed_rate * 100.0).replace('.', ",")));
         }
