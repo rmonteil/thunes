@@ -169,7 +169,7 @@ impl Store {
         )?;
         let clauses: i64 = self.conn.query_row(
             "SELECT (SELECT COUNT(*) FROM life_beneficiaries WHERE person_id = ?1)
-                  + (SELECT COUNT(*) FROM life_contracts WHERE insured_id = ?1)",
+                  + (SELECT COUNT(*) FROM life_contracts WHERE insured_id = ?1 OR co_insured_id = ?1)",
             [id],
             |r| r.get(0),
         )?;

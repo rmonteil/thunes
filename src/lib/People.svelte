@@ -5,8 +5,10 @@
     api, errorMessage,
     type Account, type AllowanceStatus, type Dashboard, type Donation, type DonationKind,
     type GiftDeed, type GiftLine, type GiftPlan, type Kinship, type NewPerson, type Person, type Relation, type Right,
+    type Union,
   } from "./api";
   import Avatar from "./Avatar.svelte";
+  import Help from "./Help.svelte";
   import LifeInsurance from "./LifeInsurance.svelte";
   import { go, nav } from "./nav.svelte";
   import { date, money0, parseEuros, percent, shareOf, today } from "./format";
@@ -55,7 +57,28 @@
   /** Recharge l'estimation au décès quand une donation change (rappel fiscal). */
   let lifeKey = $state(0);
 
-  let editing = $state<{ id: number | null; form: NewPerson } | null>(null);
+  let editing = $state<{ id: number | null; form: NewPerson; union: Union | ""; wasSpouse: boolean } | null>(null);
+  const UNIONS: Record<Union, string> = {
+    marie_communaute: "Mariés sans contrat de mariage (communauté légale)",
+    marie_separation: "Mariés avec séparation de biens",
+    pacse: "Pacsés",
+    concubin: "En union libre (concubinage)",
+  };
+  const UNION_HELP: Record<Union | "", string> = {
+    marie_communaute: "Ton conjoint hérite sans droits et reçoit l'assurance vie sans droits. Les biens achetés pendant le mariage sont à vous deux.",
+    marie_separation: "Ton conjoint hérite sans droits et reçoit l'assurance vie sans droits. Chacun garde ses biens.",
+    pacse: "Ton partenaire reçoit l'assurance vie sans droits, mais n'hérite de rien sans testament.",
+    concubin: "Ton concubin n'hérite pas sans testament et paie des droits sur l'assurance vie au-delà de 152 500 € (versements avant 70 ans).",
+    "": "Précise-le : cela change le calcul de la transmission.",
+  };
+  // arrivée depuis Transmission : ouvre directement la fiche demandée
+  $effect(() => {
+    const id = nav.editPersonFor;
+    if (mode !== "personnes" || id === null || !people.list.length) return;
+    nav.editPersonFor = null;
+    const p = personById(id);
+    if (p) untrack(() => edit(p));
+  });
   let gift = $state<{ d: Donation; value: string; full: string; paid: string } | null>(null);
 
   // simulateur
@@ -131,11 +154,16 @@
       form: {
         name: "", relation: "enfant", birth_date: null, color: null, in_household: true, archived: false, death_date: null,
       },
+      union: "",
+      wasSpouse: false,
     };
   }
 
-  function edit(p: Person) {
+  async function edit(p: Person) {
+    const union = p.relation === "conjoint" ? ((await api.coupleUnion().catch(() => null)) ?? "") : "";
     editing = {
+      union,
+      wasSpouse: p.relation === "conjoint",
       id: p.id,
       form: {
         name: p.name, relation: p.relation, birth_date: p.birth_date, color: p.color ?? personColor(p),
@@ -152,6 +180,8 @@
       const f = { ...editing.form, birth_date: editing.form.birth_date || null, death_date: editing.form.death_date || null };
       if (editing.id === null) await api.createPerson(f);
       else await api.updatePerson(editing.id, f);
+      if (f.relation === "conjoint") await api.setCoupleUnion(editing.union || null);
+      else if (editing.wasSpouse) await api.setCoupleUnion(null);
       editing = null;
       await load();
       onChanged();
@@ -557,6 +587,15 @@
           <input class="input color" type="color" bind:value={editing.form.color} />
         </label>
       </div>
+      {#if editing.form.relation === "conjoint"}
+        <label class="field"><span>Situation du couple <Help topic="couple" /></span>
+          <select class="input" bind:value={editing.union} aria-describedby="union-desc">
+            <option value="">Non précisée</option>
+            {#each Object.entries(UNIONS) as [k, l]}<option value={k}>{l}</option>{/each}
+          </select>
+        </label>
+        <p class="muted small" id="union-desc">{UNION_HELP[editing.union]}</p>
+      {/if}
       {#if editing.form.relation !== "moi"}
         <label class="field"><span>Date de décès (le cas échéant)</span>
           <input class="input" type="date" bind:value={editing.form.death_date} max={today()} />

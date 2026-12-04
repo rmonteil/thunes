@@ -97,6 +97,46 @@ function accountFee(ctx: HelpCtx): HelpEntry {
 }
 
 const STATIC = {
+  couple: {
+    title: "Situation du couple",
+    text: "Elle change la transmission : un époux ou un partenaire de PACS reçoit l'assurance vie sans droits, un concubin non. Sans testament, seul un conjoint marié hérite.",
+    where: "Livret de famille ou contrat de mariage. Sans contrat de mariage : communauté légale.",
+  },
+  "life.coinsured": {
+    title: "Contrat co-souscrit",
+    text: "Un contrat ouvert à deux, en général par des époux mariés en communauté : les deux sont assurés.",
+    where: "Sur les conditions particulières : deux noms à « Souscripteur / Assuré ».",
+  },
+  "life.unwind": {
+    title: "Quand le capital est versé",
+    text: "Au premier des deux décès, ou seulement au second : le survivant garde alors le contrat et peut continuer à s'en servir.",
+    where: "Conditions particulières, rubrique « dénouement ».",
+  },
+  "life.siblingExempt": {
+    title: "Frère ou sœur exonéré",
+    text: "Aucun droit si, au jour du décès, ton frère ou ta sœur : 1) est célibataire, veuf, divorcé ou séparé ; 2) a plus de 50 ans ou une infirmité qui l'empêche de travailler ; 3) a vécu avec toi les 5 années précédentes.",
+    example: "Ta sœur de 62 ans, veuve, qui habite chez toi depuis 2018.",
+  },
+  "life.charity": {
+    title: "Organisme exonéré",
+    text: "Association ou fondation reconnue d'utilité publique, fonds de dotation, État, commune ou établissement public : aucun droit. Une simple association qui délivre des reçus fiscaux n'est pas forcément exonérée.",
+    example: "Fondation de France, Institut Pasteur.",
+  },
+  "life.disabled": {
+    title: "Bénéficiaire handicapé",
+    text: "Une personne qui, à cause d'une infirmité, ne peut pas travailler ou suivre une scolarité normale : 159 325 € d'abattement en plus, sur les versements après 70 ans et la succession.",
+    example: "Un enfant titulaire d'une carte d'invalidité.",
+  },
+  "life.uc": {
+    title: "Part en unités de compte",
+    text: "La part du contrat placée hors fonds euros (actions, ETF, SCPI…). Sur ses gains, les prélèvements sociaux (17,2 %) sont retenus au décès ; le fonds euros les paie chaque année. Rien n'est prélevé sur un PER versé au décès.",
+    example: "Contrat de 50 000 € dont 20 000 € en unités de compte : saisis 40.",
+    where: "Relevé annuel, « répartition par support ».",
+  },
+  "life.estate": {
+    title: "Héritage hors assurance vie",
+    text: "Tes comptes et biens hors assurance vie (ta part, usufruit exclu). Ils passent avant les versements après 70 ans dans le calcul des droits.",
+  },
   "account.name": { text: "Un nom qui te parle, pour reconnaître le compte dans les listes.", example: "« PEA Bourso », « Livret A de Léa », « AV Linxea »." },
   "account.kind": {
     text: "Le type d'enveloppe : il fixe la fiscalité, les plafonds et la façon dont Thunes projette ce placement.",

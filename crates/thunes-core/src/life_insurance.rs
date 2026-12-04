@@ -19,7 +19,7 @@
 //! Ce sont des estimations « si le décès survenait à telle date » pour piloter sa
 //! clause, pas une liquidation de succession : le notaire et l'assureur font foi.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{Months, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,105 @@ pub const DEFAULT_SUCCESSION_ALLOWANCE: Cents = 1_594_00;
 pub const MAX_RANK: u8 = 5;
 /// Somme des parts d'un rang : 100 %.
 pub const FULL: u32 = 10_000;
+/// Abattement supplémentaire d'une personne handicapée (art. 779 II), en succession.
+pub const DISABLED_ALLOWANCE: Cents = 159_325_00;
+/// Prélèvements sociaux au décès sur les gains des unités de compte d'une assurance vie
+/// (17,2 %, exclue de la hausse de CSG 2026). Un PER versé au décès n'en supporte pas.
+pub const SOCIAL_RATE_AV: f64 = 0.172;
+
+/// Exonération propre à un bénéficiaire, en plus de celle de l'époux ou du partenaire de PACS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Exemption {
+    #[default]
+    Aucune,
+    /// Frère ou sœur célibataire, veuf, divorcé ou séparé, de plus de 50 ans ou
+    /// infirme, domicilié avec le défunt depuis 5 ans (art. 796-0 ter).
+    FrereSoeur,
+    /// Organisme listé à l'art. 795 du CGI : État, collectivités, établissements publics,
+    /// associations et fondations reconnues d'utilité publique, fonds de dotation… Une
+    /// simple association d'intérêt général n'en fait pas partie.
+    Organisme,
+}
+
+impl Exemption {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Aucune => "aucune",
+            Self::FrereSoeur => "frere_soeur",
+            Self::Organisme => "organisme",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "frere_soeur" => Self::FrereSoeur,
+            "organisme" => Self::Organisme,
+            _ => Self::Aucune,
+        }
+    }
+}
+
+/// Dénouement d'un contrat co-souscrit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unwind {
+    /// Versé au premier décès des deux co-assurés.
+    #[default]
+    PremierDeces,
+    /// Le contrat continue pour le survivant et n'est versé qu'au second décès.
+    SecondDeces,
+}
+
+impl Unwind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PremierDeces => "premier_deces",
+            Self::SecondDeces => "second_deces",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        if s == "second_deces" { Self::SecondDeces } else { Self::PremierDeces }
+    }
+}
+
+/// Statut du couple « Moi » et conjoint : il fixe l'exonération et la qualité d'héritier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Union {
+    /// Mariés sous un régime de communauté (le régime légal).
+    MarieCommunaute,
+    /// Mariés sous séparation de biens.
+    MarieSeparation,
+    Pacse,
+    Concubin,
+}
+
+impl Union {
+    pub fn married(self) -> bool {
+        matches!(self, Self::MarieCommunaute | Self::MarieSeparation)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::MarieCommunaute => "marie_communaute",
+            Self::MarieSeparation => "marie_separation",
+            Self::Pacse => "pacse",
+            Self::Concubin => "concubin",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "marie_communaute" => Self::MarieCommunaute,
+            "marie_separation" => Self::MarieSeparation,
+            "pacse" => Self::Pacse,
+            "concubin" => Self::Concubin,
+            _ => return None,
+        })
+    }
+}
 
 /// Un bénéficiaire désigné dans la clause.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +164,11 @@ pub struct Beneficiary {
     /// Le bénéficiaire a accepté la clause : elle ne peut plus être changée sans lui.
     #[serde(default)]
     pub accepted: bool,
+    #[serde(default)]
+    pub exemption: Exemption,
+    /// Personne handicapée : abattement supplémentaire de 159 325 € en succession (757 B).
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 /// Clause bénéficiaire d'un contrat (1:1 avec un compte assurance vie ou PER).
@@ -84,6 +188,14 @@ pub struct Contract {
     /// Date de la dernière relecture de la clause.
     #[serde(default)]
     pub reviewed_on: Option<NaiveDate>,
+    /// Co-assuré d'un contrat co-souscrit (en général le conjoint).
+    #[serde(default)]
+    pub co_insured_id: Option<i64>,
+    #[serde(default)]
+    pub unwind: Unwind,
+    /// Part du contrat en unités de compte (prélèvements sociaux au décès sur leurs gains).
+    #[serde(default)]
+    pub uc_share_bp: Option<u32>,
     #[serde(default)]
     pub beneficiaries: Vec<Beneficiary>,
 }
@@ -104,6 +216,15 @@ impl Contract {
             if b.person_id == Some(self.insured_id) {
                 return invalid("l'assuré ne peut pas être son propre bénéficiaire au décès".into());
             }
+            if b.exemption == Exemption::FrereSoeur && b.kinship != Kinship::FrereSoeur {
+                return invalid("l'exonération des frères et sœurs ne vaut que pour un frère ou une sœur".into());
+            }
+        }
+        if self.co_insured_id == Some(self.insured_id) {
+            return invalid("le co-assuré doit être une autre personne que l'assuré".into());
+        }
+        if self.uc_share_bp.is_some_and(|u| u > FULL) {
+            return invalid("la part en unités de compte ne peut pas dépasser 100 %".into());
         }
         for rank in self.ranks() {
             let sum = |r: Right| -> u32 {
@@ -135,6 +256,64 @@ impl Contract {
         r.dedup();
         r
     }
+}
+
+/// Ce que l'estimation sait du foyer en dehors des contrats.
+#[derive(Debug, Clone, Default)]
+pub struct Context {
+    /// Statut du couple ; `None` : inconnu (supposé marié pour la dévolution, avec un rappel).
+    pub union: Option<Union>,
+    /// Héritage hors assurance vie de chaque assuré, pour l'art. 757 B.
+    pub estates: HashMap<i64, Estate>,
+}
+
+/// Succession d'une personne hors assurance vie : de quoi situer l'art. 757 B dans le barème.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Estate {
+    /// Part nette des comptes et biens (usufruit exclu, il s'éteint au décès).
+    pub value_cents: Cents,
+    /// Moitié des contrats du conjoint non dénoués, payés par la communauté : elle entre
+    /// dans le partage civil (jurisprudence Praslicka) mais n'est pas taxée au premier
+    /// décès (réponse Ciot, 2016). Non comprise dans `value_cents`.
+    pub praslicka_cents: Cents,
+    /// Héritiers légaux et leur part (enfants à parts égales, conjoint marié 1/4).
+    pub heirs: Vec<(i64, f64)>,
+    /// Faux quand d'autres héritiers non modélisés sont possibles (pas d'enfant :
+    /// parents, frères et sœurs) : les droits du 757 B restent alors un minimum.
+    pub complete: bool,
+}
+
+/// Héritiers légaux simplifiés : les enfants à parts égales et, si le couple est
+/// marié, le conjoint pour un quart en pleine propriété (art. 757 du Code civil).
+/// Sans enfant, le conjoint marié est seul retenu ; un partenaire de PACS ou un
+/// concubin n'hérite pas. Les parents, frères et sœurs ne sont pas modélisés.
+pub fn heirs_of(insured: &Person, persons: &[Person], union: Option<Union>, date: NaiveDate) -> Vec<(i64, f64)> {
+    if !matches!(insured.relation, Relation::Moi | Relation::Conjoint) {
+        return vec![];
+    }
+    let alive = |p: &&Person| !p.archived && p.alive_at(date) && p.id != insured.id;
+    let kids: Vec<&Person> = persons.iter().filter(alive).filter(|p| p.relation == Relation::Enfant).collect();
+    let spouse_relation = if insured.relation == Relation::Moi { Relation::Conjoint } else { Relation::Moi };
+    let spouse = persons.iter().filter(alive).find(|p| p.relation == spouse_relation);
+    let married = union.is_none_or(Union::married);
+    let spouse_share = match (spouse, married, kids.is_empty()) {
+        (Some(_), true, false) => 0.25,
+        (Some(_), true, true) => 1.0,
+        _ => 0.0,
+    };
+    let mut out: Vec<(i64, f64)> = Vec::new();
+    if let Some(sp) = spouse.filter(|_| spouse_share > 0.0) {
+        out.push((sp.id, spouse_share));
+    }
+    let n = kids.len() as f64;
+    out.extend(kids.iter().map(|k| (k.id, (1.0 - spouse_share) / n)));
+    out
+}
+
+/// Lien fiscal effectif : un « conjoint » concubin est taxé comme un tiers (990 I au-delà
+/// de 152 500 €, 60 % sur la part 757 B).
+pub fn effective_kinship(k: Kinship, union: Option<Union>) -> Kinship {
+    if k == Kinship::Epoux && union == Some(Union::Concubin) { Kinship::Autre } else { k }
 }
 
 /// Lien de parenté fiscal entre l'assuré et un bénéficiaire, déduit des relations
@@ -263,6 +442,8 @@ pub struct ContractEstimate {
     pub base_990i_cents: Cents,
     /// Primes relevant de l'art. 757 B (gains exonérés).
     pub base_757b_cents: Cents,
+    /// Prélèvements sociaux dus au décès sur les gains des unités de compte.
+    pub social_levies_cents: Cents,
     /// Rang qui reçoit (le premier dont un bénéficiaire est présent).
     pub rank_used: Option<u8>,
     /// Personne ne peut recevoir : le capital rejoint la succession.
@@ -285,6 +466,8 @@ pub struct BeneficiaryTotal {
     pub allowance_757b_cents: Cents,
     /// Abattement de succession encore disponible (après donations rappelées).
     pub succession_allowance_cents: Cents,
+    /// Part d'héritage hors assurance vie, comptée avant le 757 B dans le barème.
+    pub estate_share_cents: Cents,
     pub duties_757b_cents: Cents,
     pub duties_cents: Cents,
     pub net_cents: Cents,
@@ -302,7 +485,15 @@ pub struct BeneficiaryTotal {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct InsuredEstimate {
+    /// Personne dont on simule le décès (au second décès : le survivant).
     pub insured_id: i64,
+    /// Second décès d'un couple co-assuré : la personne décédée en premier.
+    pub second_death_of: Option<i64>,
+    /// Contrats co-souscrits à dénouement au second décès : rien n'est versé à ce décès.
+    pub deferred: Vec<DeferredContract>,
+    /// Héritage hors assurance vie retenu pour l'art. 757 B, s'il est connu.
+    pub estate: Option<Estate>,
+    pub social_levies_cents: Cents,
     pub age: Option<u32>,
     /// Date des 70 ans de l'assuré.
     pub seventy_on: Option<NaiveDate>,
@@ -316,6 +507,16 @@ pub struct InsuredEstimate {
     /// Versements encore possibles avant 70 ans sans droits, avec la clause actuelle.
     pub tax_free_room_cents: Option<Cents>,
     pub hints: Vec<String>,
+}
+
+/// Contrat co-souscrit qui continue pour le survivant.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeferredContract {
+    pub account_id: i64,
+    pub name: String,
+    pub value_cents: Cents,
+    /// L'autre co-assuré, pour qui le contrat continue.
+    pub survivor_id: i64,
 }
 
 fn plus_years(d: NaiveDate, years: u32) -> NaiveDate {
@@ -345,15 +546,74 @@ pub fn estimate(
     donations: &[Donation],
     date: NaiveDate,
     absent: &[i64],
+    ctx: &Context,
 ) -> Vec<InsuredEstimate> {
     let person = |id: i64| persons.iter().find(|p| p.id == id);
-    let mut by_insured: BTreeMap<i64, Vec<&ContractInput<'_>>> = BTreeMap::new();
-    for c in contracts {
-        by_insured.entry(c.contract.insured_id).or_default().push(c);
+    let deferred_second = |c: &ContractInput<'_>| c.contract.co_insured_id.is_some() && c.contract.unwind == Unwind::SecondDeces;
+    // un décès simulé par assuré ou co-assuré
+    let mut ids: Vec<i64> = contracts
+        .iter()
+        .flat_map(|c| std::iter::once(c.contract.insured_id).chain(c.contract.co_insured_id))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut out = Vec::new();
+    for id in ids {
+        let mut paid: Vec<&ContractInput<'_>> = Vec::new();
+        let mut deferred = Vec::new();
+        for c in contracts {
+            let ct = c.contract;
+            if ct.insured_id != id && ct.co_insured_id != Some(id) {
+                continue;
+            }
+            if deferred_second(c) {
+                let other = if ct.insured_id == id { ct.co_insured_id.unwrap_or(ct.insured_id) } else { ct.insured_id };
+                deferred.push(DeferredContract {
+                    account_id: ct.account_id,
+                    name: c.name.clone(),
+                    value_cents: c.value_cents.max(0),
+                    survivor_id: other,
+                });
+            } else {
+                paid.push(c);
+            }
+        }
+        let mut gone = absent.to_vec();
+        gone.push(id);
+        out.push(estimate_event(id, None, &paid, deferred, persons, donations, date, &gone, ctx));
     }
-    by_insured
-        .into_iter()
-        .map(|(insured_id, list)| {
+    // second décès des couples co-assurés : le plus jeune est supposé survivre
+    let mut pairs: BTreeMap<(i64, i64), Vec<&ContractInput<'_>>> = BTreeMap::new();
+    for c in contracts.iter().filter(|c| deferred_second(c)) {
+        let (a, b) = (c.contract.insured_id, c.contract.co_insured_id.unwrap_or(c.contract.insured_id));
+        pairs.entry((a.min(b), a.max(b))).or_default().push(c);
+    }
+    for ((a, b), list) in pairs {
+        let born = |id: i64| person(id).and_then(|p| p.birth_date);
+        let (first, survivor) = if born(a) > born(b) { (b, a) } else { (a, b) };
+        let mut gone = absent.to_vec();
+        gone.extend([first, survivor]);
+        out.push(estimate_event(survivor, Some(first), &list, vec![], persons, donations, date, &gone, ctx));
+    }
+    out
+}
+
+/// Estimation d'un décès : `list` contient les contrats versés à ce décès.
+#[allow(clippy::too_many_arguments)]
+fn estimate_event(
+    insured_id: i64,
+    second_death_of: Option<i64>,
+    list: &[&ContractInput<'_>],
+    deferred: Vec<DeferredContract>,
+    persons: &[Person],
+    donations: &[Donation],
+    date: NaiveDate,
+    absent: &[i64],
+    ctx: &Context,
+) -> InsuredEstimate {
+    let person = |id: i64| persons.iter().find(|p| p.id == id);
+    {
+        {
             let insured = person(insured_id);
             let age = insured.and_then(|p| p.age_at(date));
             let seventy_on = insured.and_then(|p| p.birth_date).map(|b| plus_years(b, 70));
@@ -376,19 +636,44 @@ pub fn estimate(
                 weight_990: f64,
                 cash: f64,
                 restitution: f64,
+                exempt: bool,
+                disabled: bool,
             }
             let mut acc: BTreeMap<BeneficiaryKey, Acc> = BTreeMap::new();
             let mut estimates = Vec::new();
             let mut hints = Vec::new();
 
-            for c in &list {
+            let mut social_total: Cents = 0;
+            for c in list {
                 let ct = c.contract;
                 let mut warnings = Vec::new();
                 let (before, after, source) = match (ct.premiums_before_70_cents, ct.premiums_after_70_cents) {
                     (None, None) => split_premiums(c.valuations, seventy_on, c.value_cents, date),
                     (b, a) => (b.unwrap_or(0), a.unwrap_or(0), PremiumsSource::Manuel),
                 };
-                let value = c.value_cents.max(0);
+                if ct.co_insured_id == Some(insured_id) && source == PremiumsSource::Manuel {
+                    warnings.push(
+                        "Versements avant / après 70 ans saisis pour l'autre assuré : ici, c'est l'âge du co-assuré à chaque versement qui compte. Vérifie le partage 990 I / 757 B."
+                            .into(),
+                    );
+                }
+                if ct.uc_share_bp.is_some_and(|u| u > 0) && source == PremiumsSource::Estime && c.kind != AccountKind::Per {
+                    warnings.push("Prélèvements sociaux non estimés : versements inconnus. Saisis le montant versé sur le contrat.".into());
+                }
+                // prélèvements sociaux sur les gains des unités de compte, retenus avant les droits
+                let gross_value = c.value_cents.max(0);
+                let social = match ct.uc_share_bp {
+                    // un PER versé au décès ne supporte pas de prélèvements sociaux
+                    Some(uc) if source != PremiumsSource::Estime && c.kind != AccountKind::Per => {
+                        let rate = SOCIAL_RATE_AV;
+                        // approximation : gains totaux × part en unités de compte
+                        let gain = (gross_value - before - after).max(0) as f64;
+                        (gain * f64::from(uc) / f64::from(FULL) * rate).round() as Cents
+                    }
+                    _ => 0,
+                };
+                social_total += social;
+                let value = gross_value - social;
                 // part du capital issue des primes d'avant 70 ans
                 let (base990, base757) = if c.kind == AccountKind::Per {
                     match age {
@@ -483,6 +768,13 @@ pub fn estimate(
                                 .collect()
                         })
                         .unwrap_or_default();
+                    // héritiers légaux (conjoint marié compris), sinon les enfants à parts égales
+                    let present: Vec<Person> = persons.iter().filter(|p| !absent.contains(&p.id)).cloned().collect();
+                    let mut legal: Vec<(i64, f64)> =
+                        insured.map(|ins| heirs_of(ins, &present, ctx.union, date)).unwrap_or_default();
+                    if legal.is_empty() && !kids.is_empty() {
+                        legal = kids.iter().map(|k| (k.id, 1.0 / kids.len() as f64)).collect();
+                    }
                     for b in &in_rank {
                         let s = f64::from(b.share_bp);
                         let (fraction, weight) = match b.right {
@@ -502,30 +794,39 @@ pub fn estimate(
                             Right::Usufruit => s / (pp + us),
                             Right::NuePropriete => s / (pp + np),
                         };
-                        // « mes héritiers » : réparti entre les enfants de l'assuré, chacun son abattement
+                        // « mes héritiers » : réparti selon les parts héréditaires (art. L132-8 du
+                        // Code des assurances), chacun son abattement ; le conjoint marié est exonéré
                         let heirs = b.person_id.is_none() && is_heirs_label(&b.label);
-                        if heirs && kids.is_empty() {
+                        if heirs && legal.is_empty() {
                             warnings.push(
-                                "« Mes héritiers » : aucun enfant renseigné, la part est comptée comme un seul bénéficiaire en ligne directe."
+                                "« Mes héritiers » : ni enfant ni conjoint marié renseigné, la part est comptée comme un seul bénéficiaire en ligne directe (parents, frères et sœurs non modélisés)."
                                     .into(),
                             );
                         }
-                        let targets: Vec<(BeneficiaryKey, String, Kinship, f64)> = if heirs && !kids.is_empty() {
-                            let n = kids.len() as f64;
-                            kids.iter()
-                                .map(|k| {
-                                    (
-                                        BeneficiaryKey { person_id: Some(k.id), label: String::new() },
-                                        k.name.clone(),
-                                        Kinship::LigneDirecte,
-                                        1.0 / n,
-                                    )
+                        type Target = (BeneficiaryKey, String, Kinship, f64, bool, bool);
+                        let targets: Vec<Target> = if heirs && !legal.is_empty() {
+                            legal
+                                .iter()
+                                .filter_map(|(id, part)| {
+                                    let p = person(*id)?;
+                                    let kinship = insured.map_or(Kinship::LigneDirecte, |ins| kinship_between(ins, p));
+                                    let spouse = kinship == Kinship::Epoux;
+                                    Some((
+                                        BeneficiaryKey { person_id: Some(p.id), label: String::new() },
+                                        p.name.clone(),
+                                        kinship,
+                                        *part,
+                                        spouse,
+                                        false,
+                                    ))
                                 })
                                 .collect()
                         } else {
-                            vec![(BeneficiaryKey::of(b), name_of(b), b.kinship, 1.0)]
+                            let kinship = effective_kinship(b.kinship, ctx.union);
+                            let exempt = kinship == Kinship::Epoux || b.exemption != Exemption::Aucune;
+                            vec![(BeneficiaryKey::of(b), name_of(b), kinship, 1.0, exempt, b.disabled)]
                         };
-                        for (key, name, kinship, part) in targets {
+                        for (key, name, kinship, part, exempt, disabled) in targets {
                             let f = fraction * part;
                             let gross = value as f64 * f;
                             shares.push(ShareLine {
@@ -544,6 +845,8 @@ pub fn estimate(
                                 weight_990: 0.0,
                                 cash: 0.0,
                                 restitution: 0.0,
+                                exempt,
+                                disabled,
                             });
                             e.gross += gross;
                             e.b990 += base990 as f64 * f;
@@ -566,12 +869,13 @@ pub fn estimate(
                     account_id: ct.account_id,
                     name: c.name.clone(),
                     kind: c.kind,
-                    value_cents: value,
+                    value_cents: gross_value,
                     premiums_before_70_cents: before,
                     premiums_after_70_cents: after,
                     premiums_source: source,
                     base_990i_cents: base990,
                     base_757b_cents: base757,
+                    social_levies_cents: social,
                     rank_used,
                     to_estate,
                     shares,
@@ -580,12 +884,21 @@ pub fn estimate(
             }
 
             // 757 B : abattement global partagé entre bénéficiaires taxables
-            let taxable_757: f64 = acc.values().filter(|a| a.kinship != Kinship::Epoux).map(|a| a.b757).sum();
+            let taxable_757: f64 = acc.values().filter(|a| !a.exempt).map(|a| a.b757).sum();
+            let estate = ctx.estates.get(&insured_id).filter(|_| second_death_of.is_none()).cloned();
             let allowance_757 = (ALLOWANCE_757B as f64).min(taxable_757);
             let mut totals: Vec<BeneficiaryTotal> = acc
                 .into_iter()
                 .map(|(key, a)| {
-                    let exempt = a.kinship == Kinship::Epoux;
+                    let exempt = a.exempt;
+                    let estate_share = match (&estate, key.person_id) {
+                        (Some(e), Some(id)) => e
+                            .heirs
+                            .iter()
+                            .find(|(h, _)| *h == id)
+                            .map_or(0, |(_, f)| (e.value_cents.max(0) as f64 * f).round() as Cents),
+                        _ => 0,
+                    };
                     let b990 = a.b990.round() as Cents;
                     let b757 = a.b757.round() as Cents;
                     let allowance990 = (ALLOWANCE_990I as f64 * a.weight_990).round() as Cents;
@@ -608,9 +921,12 @@ pub fn estimate(
                                 recall(&pair, date).taxable
                             })
                             .unwrap_or(0);
-                        let allowance = succession_allowance(a.kinship);
-                        let allowance_left = (allowance - recalled).max(0);
-                        let excess_before = (recalled - allowance).max(0);
+                        let allowance = succession_allowance(a.kinship) + if a.disabled { DISABLED_ALLOWANCE } else { 0 };
+                        // l'héritage hors assurance vie passe d'abord : il consomme l'abattement
+                        // et place le 757 B dans les tranches suivantes du barème
+                        let before_757 = recalled + estate_share;
+                        let allowance_left = (allowance - before_757).max(0);
+                        let excess_before = (before_757 - allowance).max(0);
                         let taxable_now = ((b757 - allow).max(0) - allowance_left).max(0);
                         let duties = a.kinship.duties_cents(excess_before + taxable_now)
                             - a.kinship.duties_cents(excess_before);
@@ -631,6 +947,7 @@ pub fn estimate(
                         base_757b_cents: b757,
                         allowance_757b_cents: allow757,
                         succession_allowance_cents: succ_left,
+                        estate_share_cents: estate_share,
                         duties_757b_cents: duties757,
                         duties_cents: duties,
                         net_cents: gross - duties,
@@ -644,7 +961,8 @@ pub fn estimate(
             totals.sort_by(|a, b| b.gross_cents.cmp(&a.gross_cents));
 
             let value: Cents = estimates.iter().map(|e| e.value_cents).sum();
-            let to_estate: Cents = estimates.iter().filter(|e| e.to_estate).map(|e| e.value_cents).sum();
+            let to_estate: Cents =
+                estimates.iter().filter(|e| e.to_estate).map(|e| e.value_cents - e.social_levies_cents).sum();
             let duties: Cents = totals.iter().map(|t| t.duties_cents).sum();
 
             // bénéficiaires mineurs
@@ -714,20 +1032,24 @@ pub fn estimate(
 
             InsuredEstimate {
                 insured_id,
+                second_death_of,
+                deferred,
+                estate,
+                social_levies_cents: social_total,
                 age,
                 seventy_on,
                 contracts: estimates,
                 value_cents: value,
                 to_estate_cents: to_estate,
                 duties_cents: duties,
-                net_cents: value - to_estate - duties,
+                net_cents: value - to_estate - duties - social_total,
                 allowance_757b_used_cents: allowance_757.round() as Cents,
                 tax_free_room_cents: tax_free_room,
                 beneficiaries: totals,
                 hints,
             }
-        })
-        .collect()
+        }
+    }
 }
 
 /// Clause type proposée par les assureurs, sur les personnes suivies.
@@ -748,6 +1070,8 @@ pub fn standard_clause(insured: &Person, persons: &[Person]) -> Vec<Beneficiary>
             right: Right::PleinePropriete,
             birth_date: None,
             accepted: false,
+            exemption: Exemption::Aucune,
+            disabled: false,
         });
         rank += 1;
     }
@@ -764,6 +1088,8 @@ pub fn standard_clause(insured: &Person, persons: &[Person]) -> Vec<Beneficiary>
         right: Right::PleinePropriete,
         birth_date: None,
         accepted: false,
+        exemption: Exemption::Aucune,
+        disabled: false,
     });
     out
 }
@@ -783,6 +1109,8 @@ fn split_equally(people: &[&&Person], rank: u8, kinship: Kinship, right: Right) 
             right,
             birth_date: None,
             accepted: false,
+            exemption: Exemption::Aucune,
+            disabled: false,
         })
         .collect()
 }
@@ -818,7 +1146,7 @@ mod tests {
     }
 
     fn ben(rank: u8, id: i64, kinship: Kinship, share_bp: u32, right: Right) -> Beneficiary {
-        Beneficiary { rank, person_id: Some(id), label: String::new(), kinship, share_bp, right, birth_date: None, accepted: false }
+        Beneficiary { rank, person_id: Some(id), label: String::new(), kinship, share_bp, right, birth_date: None, accepted: false, exemption: Exemption::Aucune, disabled: false }
     }
 
     fn contract(beneficiaries: Vec<Beneficiary>) -> Contract {
@@ -830,6 +1158,9 @@ mod tests {
             premiums_after_70_cents: None,
             reviewed_on: None,
             beneficiaries,
+            co_insured_id: None,
+            unwind: Unwind::PremierDeces,
+            uc_share_bp: None,
         }
     }
 
@@ -859,7 +1190,7 @@ mod tests {
             ben(1, 4, Kinship::LigneDirecte, 5_000, Right::PleinePropriete),
         ]);
         c.validate().unwrap();
-        let est = &estimate(&[input(&c, 500_000_00, &[])], &family(), &[], d("2026-12-04"), &[])[0];
+        let est = &estimate(&[input(&c, 500_000_00, &[])], &family(), &[], d("2026-12-04"), &[], &Context::default())[0];
         assert_eq!(est.beneficiaries.len(), 2);
         let b = &est.beneficiaries[0];
         assert_eq!(b.gross_cents, 250_000_00);
@@ -878,12 +1209,12 @@ mod tests {
             ben(2, 4, Kinship::LigneDirecte, 5_000, Right::PleinePropriete),
         ]);
         let inputs = [input(&c, 400_000_00, &[])];
-        let est = &estimate(&inputs, &family(), &[], d("2026-12-04"), &[])[0];
+        let est = &estimate(&inputs, &family(), &[], d("2026-12-04"), &[], &Context::default())[0];
         assert_eq!(est.duties_cents, 0);
         assert_eq!(est.contracts[0].rank_used, Some(1));
         assert!(!est.hints.is_empty());
         // le conjoint renonce : les enfants reçoivent 200 000 € chacun
-        let est = &estimate(&inputs, &family(), &[], d("2026-12-04"), &[2])[0];
+        let est = &estimate(&inputs, &family(), &[], d("2026-12-04"), &[2], &Context::default())[0];
         assert_eq!(est.contracts[0].rank_used, Some(2));
         assert_eq!(est.duties_cents, 2 * 9_500_00);
     }
@@ -897,7 +1228,7 @@ mod tests {
             ben(1, 4, Kinship::LigneDirecte, 5_000, Right::NuePropriete),
         ]);
         c.validate().unwrap();
-        let est = &estimate(&[input(&c, 1_000_000_00, &[])], &family(), &[], d("2026-12-04"), &[])[0];
+        let est = &estimate(&[input(&c, 1_000_000_00, &[])], &family(), &[], d("2026-12-04"), &[], &Context::default())[0];
         let kid = est.beneficiaries.iter().find(|b| b.key.person_id == Some(3)).unwrap();
         assert_eq!(kid.gross_cents, 250_000_00);
         // abattement réparti : 152 500 × 50 %
@@ -917,7 +1248,7 @@ mod tests {
             Valuation { id: 2, account_id: 10, date: d("2026-01-01"), value_cents: 200_000_00, source: "m".into(), invested_cents: Some(160_000_00) },
         ];
         let c = contract(vec![ben(1, 3, Kinship::LigneDirecte, FULL, Right::PleinePropriete)]);
-        let est = &estimate(&[input(&c, 200_000_00, &vals)], &persons, &[], d("2026-12-04"), &[])[0];
+        let est = &estimate(&[input(&c, 200_000_00, &vals)], &persons, &[], d("2026-12-04"), &[], &Context::default())[0];
         let ce = &est.contracts[0];
         assert_eq!(ce.premiums_source, PremiumsSource::Versements);
         assert_eq!((ce.premiums_before_70_cents, ce.premiums_after_70_cents), (100_000_00, 60_000_00));
@@ -950,7 +1281,7 @@ mod tests {
             duties_paid_cents: None,
             note: String::new(),
         };
-        let est = &estimate(&[input(&c, 90_000_00, &[])], &persons, &[gift], d("2026-12-04"), &[])[0];
+        let est = &estimate(&[input(&c, 90_000_00, &[])], &persons, &[gift], d("2026-12-04"), &[], &Context::default())[0];
         let b = &est.beneficiaries[0];
         // abattement de 100 000 € consommé par la donation : 50 000 € taxés au barème
         assert_eq!(b.succession_allowance_cents, 0);
@@ -960,7 +1291,7 @@ mod tests {
     #[test]
     fn no_clause_goes_to_estate() {
         let c = contract(vec![]);
-        let est = &estimate(&[input(&c, 50_000_00, &[])], &family(), &[], d("2026-12-04"), &[])[0];
+        let est = &estimate(&[input(&c, 50_000_00, &[])], &family(), &[], d("2026-12-04"), &[], &Context::default())[0];
         assert!(est.contracts[0].to_estate);
         assert_eq!(est.to_estate_cents, 50_000_00);
         assert!(!est.contracts[0].warnings.is_empty());
@@ -977,14 +1308,22 @@ mod tests {
             right: Right::PleinePropriete,
             birth_date: None,
             accepted: false,
+            exemption: Exemption::Aucune,
+            disabled: false,
         }]);
         c.validate().unwrap();
-        let est = &estimate(&[input(&c, 400_000_00, &[])], &family(), &[], d("2026-12-04"), &[])[0];
-        // deux enfants, chacun son abattement : 2 × (200 000 − 152 500) × 20 %
+        let pacs = Context { union: Some(Union::Pacse), ..Context::default() };
+        let est = &estimate(&[input(&c, 400_000_00, &[])], &family(), &[], d("2026-12-04"), &[], &pacs)[0];
+        // pacsés : les deux enfants, chacun son abattement : 2 × (200 000 − 152 500) × 20 %
         assert_eq!(est.beneficiaries.len(), 2);
         assert_eq!(est.duties_cents, 2 * 9_500_00);
+        // mariés : le conjoint hérite d'un quart, exonéré ; 150 000 € par enfant, sous l'abattement
+        let est = &estimate(&[input(&c, 400_000_00, &[])], &family(), &[], d("2026-12-04"), &[], &Context::default())[0];
+        assert_eq!(est.beneficiaries.len(), 3);
+        assert_eq!(est.duties_cents, 0);
+        assert!(est.beneficiaries.iter().any(|b| b.key.person_id == Some(2) && b.exempt && b.gross_cents == 100_000_00));
         c.beneficiaries[0].label = "Association".into();
-        let est = &estimate(&[input(&c, 400_000_00, &[])], &family(), &[], d("2026-12-04"), &[])[0];
+        let est = &estimate(&[input(&c, 400_000_00, &[])], &family(), &[], d("2026-12-04"), &[], &Context::default())[0];
         assert_eq!(est.beneficiaries.len(), 1);
     }
 
@@ -995,7 +1334,7 @@ mod tests {
             ben(1, 3, Kinship::LigneDirecte, FULL, Right::NuePropriete),
         ]);
         // usufruit 50 % : l'enfant est taxé sur 50 000 €, abattement 76 250 €
-        let est = &estimate(&[input(&c, 100_000_00, &[])], &family(), &[], d("2026-12-04"), &[])[0];
+        let est = &estimate(&[input(&c, 100_000_00, &[])], &family(), &[], d("2026-12-04"), &[], &Context::default())[0];
         let spouse = est.beneficiaries.iter().find(|b| b.key.person_id == Some(2)).unwrap();
         let kid = est.beneficiaries.iter().find(|b| b.key.person_id == Some(3)).unwrap();
         assert_eq!(spouse.cash_cents, 100_000_00);
@@ -1017,5 +1356,111 @@ mod tests {
         let c = contract(std);
         c.validate().unwrap();
         assert_eq!(c.ranks(), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn concubin_is_taxed_and_heirs_follow_union() {
+        let c = contract(vec![ben(1, 2, Kinship::Epoux, FULL, Right::PleinePropriete)]);
+        let ctx = Context { union: Some(Union::Concubin), ..Context::default() };
+        let est = &estimate(&[input(&c, 300_000_00, &[])], &family(), &[], d("2026-12-04"), &[], &ctx)[0];
+        // taxé comme un tiers au 990 I : (300 000 − 152 500) × 20 %
+        assert_eq!(est.duties_cents, 29_500_00);
+        let p = family();
+        let married = heirs_of(&p[0], &p, Some(Union::MarieCommunaute), d("2026-12-04"));
+        assert_eq!(married, vec![(2, 0.25), (3, 0.375), (4, 0.375)]);
+        let pacs = heirs_of(&p[0], &p, Some(Union::Pacse), d("2026-12-04"));
+        assert_eq!(pacs, vec![(3, 0.5), (4, 0.5)]);
+    }
+
+    #[test]
+    fn sibling_and_charity_exemptions() {
+        let mut p = family();
+        p.push(person(5, Relation::FrereSoeur, "1970-01-01"));
+        let mut b = ben(1, 5, Kinship::FrereSoeur, 5_000, Right::PleinePropriete);
+        b.exemption = Exemption::FrereSoeur;
+        let charity = Beneficiary {
+            rank: 1,
+            person_id: None,
+            label: "Fondation".into(),
+            kinship: Kinship::Autre,
+            share_bp: 5_000,
+            right: Right::PleinePropriete,
+            birth_date: None,
+            accepted: false,
+            exemption: Exemption::Organisme,
+            disabled: false,
+        };
+        let c = contract(vec![b, charity]);
+        c.validate().unwrap();
+        let est = &estimate(&[input(&c, 800_000_00, &[])], &p, &[], d("2026-12-04"), &[], &Context::default())[0];
+        assert_eq!(est.duties_cents, 0);
+        // un frère non exonéré ne peut pas être marqué comme tel
+        let mut bad = ben(1, 3, Kinship::LigneDirecte, FULL, Right::PleinePropriete);
+        bad.exemption = Exemption::FrereSoeur;
+        assert!(contract(vec![bad]).validate().is_err());
+    }
+
+    #[test]
+    fn estate_pushes_757b_into_scale_and_disability_allowance() {
+        let mut persons = family();
+        persons[0].birth_date = Some(d("1950-01-01"));
+        let mut c = contract(vec![ben(1, 3, Kinship::LigneDirecte, FULL, Right::PleinePropriete)]);
+        c.premiums_before_70_cents = Some(0);
+        c.premiums_after_70_cents = Some(60_500_00);
+        let run = |c: &Contract, ctx: &Context| {
+            estimate(&[input(c, 60_500_00, &[])], &persons, &[], d("2026-12-04"), &[], ctx)[0].clone()
+        };
+        assert_eq!(run(&c, &Context::default()).duties_cents, 0);
+        let mut estates = HashMap::new();
+        estates.insert(1, Estate { value_cents: 200_000_00, praslicka_cents: 0, heirs: vec![(3, 0.5), (4, 0.5)], complete: true });
+        let ctx = Context { union: Some(Union::Pacse), estates };
+        let est = run(&c, &ctx);
+        let b = &est.beneficiaries[0];
+        // 100 000 € d'héritage consomment l'abattement : les 30 000 € taxables du 757 B
+        // passent au barème dès la première tranche
+        assert_eq!(b.estate_share_cents, 100_000_00);
+        assert_eq!(b.duties_757b_cents, Kinship::LigneDirecte.duties_cents(30_000_00));
+        // enfant handicapé : 159 325 € d'abattement en plus
+        c.beneficiaries[0].disabled = true;
+        assert_eq!(run(&c, &ctx).duties_cents, 0);
+    }
+
+    #[test]
+    fn co_subscription_second_death() {
+        let mut c = contract(vec![
+            ben(1, 3, Kinship::LigneDirecte, 5_000, Right::PleinePropriete),
+            ben(1, 4, Kinship::LigneDirecte, 5_000, Right::PleinePropriete),
+        ]);
+        c.co_insured_id = Some(2);
+        c.unwind = Unwind::SecondDeces;
+        c.validate().unwrap();
+        let all = estimate(&[input(&c, 500_000_00, &[])], &family(), &[], d("2026-12-04"), &[], &Context::default());
+        // décès de chacun des deux (rien versé, contrat qui continue), puis second décès
+        assert_eq!(all.len(), 3);
+        assert!(all[0].contracts.is_empty() && all[0].deferred.len() == 1);
+        assert_eq!(all[0].deferred[0].survivor_id, 2);
+        let last = &all[2];
+        // le plus jeune (1) est supposé survivre
+        assert_eq!((last.insured_id, last.second_death_of), (1, Some(2)));
+        assert_eq!(last.duties_cents, 39_000_00);
+        // dénouement au premier décès : payé à chaque décès simulé
+        c.unwind = Unwind::PremierDeces;
+        let all = estimate(&[input(&c, 500_000_00, &[])], &family(), &[], d("2026-12-04"), &[], &Context::default());
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[1].contracts.len(), 1);
+    }
+
+    #[test]
+    fn social_levies_on_uc_gains() {
+        let mut c = contract(vec![ben(1, 3, Kinship::LigneDirecte, FULL, Right::PleinePropriete)]);
+        c.premiums_before_70_cents = Some(400_000_00);
+        c.premiums_after_70_cents = Some(0);
+        c.uc_share_bp = Some(FULL);
+        let est = &estimate(&[input(&c, 500_000_00, &[])], &family(), &[], d("2026-12-04"), &[], &Context::default())[0];
+        // 100 000 € de gains × 17,2 %
+        assert_eq!(est.social_levies_cents, 17_200_00);
+        let base = 500_000_00 - 17_200_00;
+        assert_eq!(est.duties_cents, duties_990i(base - 152_500_00));
+        assert_eq!(est.net_cents, base - est.duties_cents);
     }
 }

@@ -32,6 +32,8 @@ export const nav = $state<{
   giftAccountId: number | null;
   /** Clause bénéficiaire à ouvrir dans Transmission. */
   lifeClauseFor: number | null;
+  /** Fiche personne à ouvrir dans Réglages › Personnes. */
+  editPersonFor: number | null;
 }>({
   view: "patrimoine",
   budgetTab: "flux",
@@ -43,7 +45,15 @@ export const nav = $state<{
   focusField: null,
   giftAccountId: null,
   lifeClauseFor: null,
+  editPersonFor: null,
 });
+
+/** Ouvre la fiche d'une personne, dans Réglages › Personnes. */
+export function openPerson(id: number) {
+  nav.editPersonFor = id;
+  nav.view = "reglages";
+  nav.settingsTab = "personnes";
+}
 
 /** Ouvre l'éditeur de clause bénéficiaire d'un contrat, dans Transmission. */
 export function openLifeClause(accountId: number) {

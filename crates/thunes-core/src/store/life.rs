@@ -5,10 +5,18 @@ use rusqlite::{OptionalExtension, params};
 
 use super::{Store, parse_date};
 use crate::error::{Error, Result};
-use crate::life_insurance::{self, Beneficiary, Contract, ContractInput, InsuredEstimate};
+use std::collections::HashMap;
+
+use crate::life_insurance::{
+    self, Beneficiary, Context, Contract, ContractInput, Estate, Exemption, InsuredEstimate, Union, Unwind,
+};
+use crate::model::Cents;
+use crate::people::{Person, Relation, Scope};
 use crate::model::{AccountKind, Valuation};
 use crate::people::Right;
 use crate::transmission::Kinship;
+
+const UNION_KEY: &str = "couple_union";
 
 /// Comptes qui portent une clause bénéficiaire.
 pub fn has_clause(kind: AccountKind) -> bool {
@@ -25,12 +33,17 @@ impl Store {
         let row = self
             .conn
             .query_row(
-                "SELECT insured_id, clause_text, premiums_before_70_cents, premiums_after_70_cents, reviewed_on
+                "SELECT insured_id, clause_text, premiums_before_70_cents, premiums_after_70_cents, reviewed_on,
+                    co_insured_id, unwind, uc_share_bp
                  FROM life_contracts WHERE account_id = ?1",
                 [account_id],
                 |r| {
                     let reviewed: Option<String> = r.get(4)?;
+                    let unwind: String = r.get(6)?;
                     Ok(Contract {
+                        co_insured_id: r.get(5)?,
+                        unwind: Unwind::parse(&unwind),
+                        uc_share_bp: r.get(7)?,
                         account_id,
                         insured_id: r.get(0)?,
                         clause_text: r.get(1)?,
@@ -57,10 +70,13 @@ impl Store {
                 premiums_after_70_cents: None,
                 reviewed_on: None,
                 beneficiaries: vec![],
+                co_insured_id: None,
+                unwind: Unwind::PremierDeces,
+                uc_share_bp: None,
             });
         };
         let mut stmt = self.conn.prepare(
-            "SELECT rank, person_id, label, kinship, share_bp, right, birth_date, accepted
+            "SELECT rank, person_id, label, kinship, share_bp, right, birth_date, accepted, exemption, disabled
              FROM life_beneficiaries WHERE account_id = ?1 ORDER BY rank, id",
         )?;
         let rows = stmt.query_map([account_id], |r| {
@@ -76,6 +92,8 @@ impl Store {
                 right: Right::parse(&right),
                 birth_date: birth.map(|d| parse_date(6, &d)).transpose()?,
                 accepted: r.get(7)?,
+                exemption: Exemption::parse(&r.get::<_, String>(8)?),
+                disabled: r.get(9)?,
             })
         })?;
         c.beneficiaries = rows.collect::<std::result::Result<_, _>>()?;
@@ -98,6 +116,9 @@ impl Store {
             return Err(Error::Invalid("seuls l'assurance vie et le PER ont une clause bénéficiaire".into()));
         }
         self.get_person(c.insured_id)?;
+        if let Some(id) = c.co_insured_id {
+            self.get_person(id)?;
+        }
         for b in &c.beneficiaries {
             if let Some(id) = b.person_id {
                 self.get_person(id)?;
@@ -106,23 +127,28 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO life_contracts (account_id, insured_id, clause_text, premiums_before_70_cents,
-                premiums_after_70_cents, reviewed_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                premiums_after_70_cents, reviewed_on, co_insured_id, unwind, uc_share_bp)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(account_id) DO UPDATE SET insured_id = ?2, clause_text = ?3,
-                premiums_before_70_cents = ?4, premiums_after_70_cents = ?5, reviewed_on = ?6",
+                premiums_before_70_cents = ?4, premiums_after_70_cents = ?5, reviewed_on = ?6,
+                co_insured_id = ?7, unwind = ?8, uc_share_bp = ?9",
             params![
                 c.account_id,
                 c.insured_id,
                 c.clause_text.trim(),
                 c.premiums_before_70_cents,
                 c.premiums_after_70_cents,
-                c.reviewed_on.map(|d| d.to_string())
+                c.reviewed_on.map(|d| d.to_string()),
+                c.co_insured_id,
+                if c.co_insured_id.is_some() { c.unwind.as_str() } else { Unwind::PremierDeces.as_str() },
+                c.uc_share_bp
             ],
         )?;
         tx.execute("DELETE FROM life_beneficiaries WHERE account_id = ?1", [c.account_id])?;
         for b in &c.beneficiaries {
             tx.execute(
                 "INSERT INTO life_beneficiaries (account_id, rank, person_id, label, kinship, share_bp, right,
-                    birth_date, accepted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    birth_date, accepted, exemption, disabled) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     c.account_id,
                     b.rank,
@@ -132,7 +158,9 @@ impl Store {
                     b.share_bp,
                     b.right.as_str(),
                     b.birth_date.map(|d| d.to_string()),
-                    b.accepted
+                    b.accepted,
+                    b.exemption.as_str(),
+                    b.disabled
                 ],
             )?;
         }
@@ -164,7 +192,105 @@ impl Store {
                 })
             })
             .collect();
-        Ok(life_insurance::estimate(&inputs, &self.list_persons()?, &self.list_donations()?, date, absent))
+        let persons = self.list_persons()?;
+        let ctx = self.life_context(&contracts, &inputs, &persons, date, absent)?;
+        Ok(life_insurance::estimate(&inputs, &persons, &self.list_donations()?, date, absent, &ctx))
+    }
+
+    /// Statut du couple « Moi » / conjoint, s'il a été précisé.
+    pub fn couple_union(&self) -> Result<Option<Union>> {
+        Ok(self.get_setting(UNION_KEY)?.and_then(|s| Union::parse(&s)))
+    }
+
+    pub fn set_couple_union(&self, union: Option<Union>) -> Result<()> {
+        self.set_setting(UNION_KEY, union.map_or("", Union::as_str))
+    }
+
+    /// Héritage hors assurance vie de chaque assuré et statut du couple.
+    fn life_context(
+        &self,
+        contracts: &[Contract],
+        inputs: &[ContractInput<'_>],
+        persons: &[Person],
+        date: NaiveDate,
+        absent: &[i64],
+    ) -> Result<Context> {
+        // un absent prédécédé n'hérite pas (simplification : un renonçant à la clause resterait héritier)
+        let present: Vec<Person> = persons.iter().filter(|p| !absent.contains(&p.id)).cloned().collect();
+        let couple: Vec<i64> = persons
+            .iter()
+            .filter(|p| matches!(p.relation, Relation::Moi | Relation::Conjoint))
+            .map(|p| p.id)
+            .collect();
+        let union = self.couple_union()?;
+        let ownership = self.ownership()?;
+        let dashboard = self.dashboard(&Scope::default(), date)?;
+        let mut estates = HashMap::new();
+        let mut ids: Vec<i64> = contracts.iter().flat_map(|c| std::iter::once(c.insured_id).chain(c.co_insured_id)).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            let Some(p) = persons.iter().find(|p| p.id == id) else { continue };
+            let heirs = life_insurance::heirs_of(p, &present, union, date);
+            let has_kids = present.iter().any(|k| k.relation == Relation::Enfant && !k.archived && k.alive_at(date));
+            if heirs.is_empty() {
+                continue;
+            }
+            // communauté : les biens des époux en pleine propriété sont communs, pour moitié chacun
+            let community = union == Some(Union::MarieCommunaute) && couple.contains(&id) && couple.len() == 2;
+            let mut value = 0.0;
+            for a in dashboard.accounts.iter().filter(|a| !a.account.archived && !has_clause(a.account.kind)) {
+                let us_rate = ownership.usufruct_rate_of(a.account.id, persons, date);
+                let owners = ownership.owners_of(a.account.id);
+                if community {
+                    let common: u32 = owners
+                        .iter()
+                        .filter(|o| couple.contains(&o.person_id) && o.right == Right::PleinePropriete)
+                        .map(|o| o.share_bp)
+                        .sum();
+                    value += a.full_value_cents as f64 * f64::from(common) / f64::from(crate::people::FULL_SHARE) / 2.0;
+                }
+                for o in owners
+                    .iter()
+                    .filter(|o| o.person_id == id && !(community && o.right == Right::PleinePropriete))
+                {
+                    let share = f64::from(o.share_bp) / f64::from(crate::people::FULL_SHARE);
+                    value += a.full_value_cents as f64
+                        * share
+                        * match o.right {
+                            Right::PleinePropriete => 1.0,
+                            // l'usufruit s'éteint au décès
+                            Right::Usufruit => 0.0,
+                            Right::NuePropriete => 1.0 - us_rate,
+                        };
+                }
+            }
+            // contrats non dénoués financés par la communauté (Praslicka) : ceux du conjoint,
+            // et les contrats co-souscrits à dénouement au second décès
+            let praslicka: Cents = if community {
+                inputs
+                    .iter()
+                    .filter(|c| {
+                        let ct = c.contract;
+                        match ct.co_insured_id {
+                            Some(co) => ct.unwind == Unwind::SecondDeces && (co == id || ct.insured_id == id),
+                            None => ct.insured_id != id,
+                        }
+                    })
+                    .filter(|c| {
+                        c.contract.co_insured_id.is_some()
+                            || persons.iter().find(|q| q.id == c.contract.insured_id).is_some_and(|q| {
+                                matches!((p.relation, q.relation), (Relation::Moi, Relation::Conjoint) | (Relation::Conjoint, Relation::Moi))
+                            })
+                    })
+                    .map(|c| c.value_cents.max(0) / 2)
+                    .sum()
+            } else {
+                0
+            };
+            estates.insert(id, Estate { value_cents: value.round() as Cents, praslicka_cents: praslicka, heirs, complete: has_kids });
+        }
+        Ok(Context { union, estates })
     }
 }
 
@@ -205,10 +331,17 @@ mod tests {
             right: Right::PleinePropriete,
             birth_date: None,
             accepted: true,
+            exemption: Exemption::Aucune,
+            disabled: true,
         });
+        c.uc_share_bp = Some(6_000);
         let saved = s.save_life_contract(&c).unwrap();
         assert_eq!(saved.beneficiaries.len(), 1);
-        assert!(saved.beneficiaries[0].accepted);
+        assert!(saved.beneficiaries[0].accepted && saved.beneficiaries[0].disabled);
+        assert_eq!(saved.uc_share_bp, Some(6_000));
+        assert_eq!(s.couple_union().unwrap(), None);
+        s.set_couple_union(Some(Union::Pacse)).unwrap();
+        assert_eq!(s.couple_union().unwrap(), Some(Union::Pacse));
         let est = s.life_estimate(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[]).unwrap();
         assert_eq!(est[0].beneficiaries[0].duties_990i_cents, 9_500_00);
         // une personne désignée ne peut pas être supprimée
@@ -218,5 +351,28 @@ mod tests {
             .create_account(&NewAccount { name: "CC".into(), institution: String::new(), kind: AccountKind::CompteCourant })
             .unwrap();
         assert!(s.life_contract(cc.id).is_err());
+        // l'héritage hors assurance vie est retenu pour le 757 B
+        s.set_valuation(cc.id, d, 30_000_00, "manuel").unwrap();
+        let est = s.life_estimate(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[]).unwrap();
+        let estate = est[0].estate.as_ref().unwrap();
+        assert_eq!(estate.value_cents, 30_000_00);
+        assert_eq!(est[0].beneficiaries[0].estate_share_cents, 30_000_00);
+        // mariés en communauté : la moitié seulement entre dans la succession
+        s.create_person(&NewPerson {
+            name: "Alex".into(),
+            relation: Relation::Conjoint,
+            birth_date: None,
+            color: None,
+            in_household: true,
+            archived: false,
+            death_date: None,
+        })
+        .unwrap();
+        s.set_couple_union(Some(Union::MarieCommunaute)).unwrap();
+        let est = s.life_estimate(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[]).unwrap();
+        let estate = est[0].estate.as_ref().unwrap();
+        assert_eq!(estate.value_cents, 15_000_00);
+        assert!(estate.complete);
+        assert_eq!(estate.heirs.len(), 2);
     }
 }

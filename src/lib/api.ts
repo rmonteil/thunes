@@ -803,7 +803,15 @@ export interface Beneficiary {
   right: Right;
   birth_date: string | null;
   accepted: boolean;
+  /** Exonération particulière : frère ou sœur sous conditions, organisme d'intérêt général. */
+  exemption: Exemption;
+  /** Bénéficiaire en situation de handicap : +159 325 € d'abattement sur le 757 B. */
+  disabled: boolean;
 }
+
+export type Exemption = "aucune" | "frere_soeur" | "organisme";
+export type Unwind = "premier_deces" | "second_deces";
+export type Union = "marie_communaute" | "marie_separation" | "pacse" | "concubin";
 
 export interface LifeContract {
   account_id: number;
@@ -813,6 +821,11 @@ export interface LifeContract {
   premiums_after_70_cents: number | null;
   reviewed_on: string | null;
   beneficiaries: Beneficiary[];
+  /** Co-souscription : l'autre assuré. */
+  co_insured_id: number | null;
+  unwind: Unwind;
+  /** Part en unités de compte (points de base), pour les prélèvements sociaux. */
+  uc_share_bp: number | null;
 }
 
 export interface BeneficiaryKey {
@@ -838,6 +851,7 @@ export interface ContractEstimate {
   premiums_source: "manuel" | "versements" | "estime";
   base_990i_cents: number;
   base_757b_cents: number;
+  social_levies_cents: number;
   rank_used: number | null;
   to_estate: boolean;
   shares: ShareLine[];
@@ -856,6 +870,7 @@ export interface BeneficiaryTotal {
   base_757b_cents: number;
   allowance_757b_cents: number;
   succession_allowance_cents: number;
+  estate_share_cents: number;
   duties_757b_cents: number;
   duties_cents: number;
   net_cents: number;
@@ -865,8 +880,27 @@ export interface BeneficiaryTotal {
   allowance_990i_left_cents: number;
 }
 
+export interface Estate {
+  value_cents: number;
+  praslicka_cents: number;
+  heirs: [number, number][];
+  /** Faux s'il peut exister d'autres héritiers non modélisés : droits minimum. */
+  complete: boolean;
+}
+
+export interface DeferredContract {
+  account_id: number;
+  name: string;
+  value_cents: number;
+  survivor_id: number;
+}
+
 export interface InsuredEstimate {
   insured_id: number;
+  second_death_of: number | null;
+  deferred: DeferredContract[];
+  estate: Estate | null;
+  social_levies_cents: number;
   age: number | null;
   seventy_on: string | null;
   contracts: ContractEstimate[];
@@ -883,6 +917,7 @@ export interface InsuredEstimate {
 export interface LifeInsuranceReport {
   contracts: LifeContract[];
   estimates: InsuredEstimate[];
+  couple_union: Union | null;
 }
 
 export interface AllowanceStatus {
@@ -1066,6 +1101,8 @@ export const api = {
   transmissionReport: () => invoke<TransmissionReport>("transmission_report"),
   lifeInsuranceReport: (absent: number[] = []) => invoke<LifeInsuranceReport>("life_insurance_report", { absent }),
   saveLifeContract: (contract: LifeContract) => invoke<LifeContract>("save_life_contract", { contract }),
+  coupleUnion: () => invoke<Union | null>("couple_union"),
+  setCoupleUnion: (union: Union | null) => invoke<void>("set_couple_union", { union }),
   standardClause: (insuredId: number) => invoke<Beneficiary[]>("standard_clause", { insuredId }),
   saveDonation: (donation: Donation) => invoke<Donation>("save_donation", { donation }),
   deleteDonation: (id: number) => invoke<void>("delete_donation", { id }),

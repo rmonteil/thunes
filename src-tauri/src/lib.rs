@@ -372,6 +372,8 @@ pub fn run() {
             people::life_insurance_report,
             people::save_life_contract,
             people::standard_clause,
+            people::couple_union,
+            people::set_couple_union,
             people::plan_gift,
             people::record_gift,
             people::account_dismemberment,

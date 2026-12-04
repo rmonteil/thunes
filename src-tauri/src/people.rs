@@ -5,7 +5,7 @@ use serde::Serialize;
 use tauri::State;
 use thunes_core::Result;
 use thunes_core::model::Cents;
-use thunes_core::life_insurance::{self, Beneficiary, Contract, InsuredEstimate};
+use thunes_core::life_insurance::{self, Beneficiary, Contract, InsuredEstimate, Union};
 use thunes_core::people::{Dismemberment, NewPerson, Owner, Person};
 use thunes_core::transmission::{self, AllowanceStatus, Donation, DonationKind, GiftDeed, GiftLine, GiftSimulation, Kinship};
 
@@ -99,6 +99,8 @@ pub fn simulate_gift(
 pub struct LifeInsuranceReport {
     contracts: Vec<Contract>,
     estimates: Vec<InsuredEstimate>,
+    /// Statut du couple ; `None` s'il n'a pas été précisé.
+    couple_union: Option<Union>,
 }
 
 /// Clauses bénéficiaires et estimation « si le décès survenait aujourd'hui ».
@@ -109,8 +111,19 @@ pub fn life_insurance_report(state: State<'_, AppState>, absent: Vec<i64>) -> Re
         Ok(LifeInsuranceReport {
             contracts: s.life_contracts()?,
             estimates: s.life_estimate(Local::now().date_naive(), &absent)?,
+            couple_union: s.couple_union()?,
         })
     })
+}
+
+#[tauri::command]
+pub fn couple_union(state: State<'_, AppState>) -> Result<Option<Union>> {
+    state.with_store(|s| s.couple_union())
+}
+
+#[tauri::command]
+pub fn set_couple_union(state: State<'_, AppState>, union: Option<Union>) -> Result<()> {
+    state.with_store(|s| s.set_couple_union(union))
 }
 
 #[tauri::command]

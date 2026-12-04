@@ -236,7 +236,9 @@ fn main() -> thunes_core::Result<()> {
     let mut clause = s.life_contract(av.id)?;
     clause.beneficiaries = thunes_core::life_insurance::standard_clause(&s.get_person(me)?, &s.list_persons()?);
     clause.reviewed_on = Some(d("2019-03-01"));
+    clause.uc_share_bp = Some(6_000);
     s.save_life_contract(&clause)?;
+    s.set_couple_union(Some(thunes_core::life_insurance::Union::Pacse))?;
     println!("Coffre de démonstration créé dans {dir} (mot de passe : demo1234)");
     Ok(())
 }

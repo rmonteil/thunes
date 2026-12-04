@@ -5,11 +5,12 @@
   import {
     api, errorMessage,
     type Account, type Beneficiary, type BeneficiaryKey, type InsuredEstimate, type Kinship,
-    type LifeContract, type Person, type Right,
+    type LifeContract, type Person, type Right, type Union, type Unwind,
   } from "./api";
   import Avatar from "./Avatar.svelte";
   import { date, money0, parseEuros, shareOf } from "./format";
-  import { nav } from "./nav.svelte";
+  import Help from "./Help.svelte";
+  import { nav, openPerson } from "./nav.svelte";
   import { RIGHT_LABELS, ageOf, people, personById, personColor } from "./scope.svelte";
 
   let { accounts, refreshKey = 0 }: { accounts: Account[]; refreshKey?: number } = $props();
@@ -29,16 +30,28 @@
     estime: "versements inconnus",
   };
   const NUM = ["①", "②", "③", "④", "⑤"];
+  const UNION: Record<Union, string> = {
+    marie_communaute: "mariés (communauté)",
+    marie_separation: "mariés (séparation de biens)",
+    pacse: "pacsés",
+    concubin: "en concubinage",
+  };
+  const UNWIND: Record<Unwind, string> = {
+    premier_deces: "Au premier des deux décès",
+    second_deces: "Au second décès (le survivant garde le contrat)",
+  };
+  const NO_EXTRA = { exemption: "aucune" as const, disabled: false };
 
   let contracts = $state<LifeContract[]>([]);
   let estimates = $state<InsuredEstimate[]>([]);
+  let union = $state<Union | null>(null);
   /** Personnes supposées prédécédées ou qui renoncent (simulation). */
   let absent = $state<number[]>([]);
   let error = $state("");
 
   interface Row { b: Beneficiary; pct: string; other: boolean }
   let edit = $state<{
-    c: LifeContract; rows: Row[]; before: string; after: string; error: string;
+    c: LifeContract; rows: Row[]; before: string; after: string; uc: string; error: string;
     /** Modèle en attente de confirmation (il remplacerait la clause saisie). */
     pending: "standard" | "dismembered" | null;
     initial: string; confirmClose: boolean;
@@ -50,6 +63,7 @@
       const r = await api.lifeInsuranceReport($state.snapshot(absent));
       contracts = r.contracts;
       estimates = r.estimates;
+      union = r.couple_union;
       // arrivée depuis la fiche d'un contrat : ouvre directement sa clause
       if (nav.lifeClauseFor !== null) {
         const id = nav.lifeClauseFor;
@@ -66,6 +80,13 @@
     load();
   });
 
+  /** Le conjoint de « Moi », dont la fiche porte la situation du couple. */
+  const spouse = $derived(people.list.find((p) => !p.archived && p.relation === "conjoint"));
+  const editCouple = () => spouse && openPerson(spouse.id);
+  /** Scénarios « après les deux décès » en dernier. */
+  const ordered = $derived([...estimates].sort((a, b) => Number(a.second_death_of !== null) - Number(b.second_death_of !== null)));
+  const anchor = (est: InsuredEstimate) => `second-${est.second_death_of}-${est.insured_id}`;
+
   const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "Contrat";
   const keyName = (k: BeneficiaryKey, fallback: string) =>
     k.person_id !== null ? (personById(k.person_id)?.name ?? fallback) : fallback;
@@ -80,7 +101,10 @@
   });
   const contractOf = (id: number) => contracts.find((c) => c.account_id === id);
   const withoutClause = $derived(
-    estimates.flatMap((e) => e.contracts).filter((c) => !contractOf(c.account_id)?.beneficiaries.length),
+    estimates
+      .flatMap((e) => e.contracts)
+      .filter((c, i, all) => all.findIndex((x) => x.account_id === c.account_id) === i)
+      .filter((c) => !contractOf(c.account_id)?.beneficiaries.length),
   );
   const ranksOf = (c: LifeContract) => [...new Set(c.beneficiaries.map((b) => b.rank))].sort((a, b) => a - b);
   const absentNames = $derived(absent.map((id) => personById(id)?.name ?? "?").join(", "));
@@ -119,7 +143,7 @@
   const fmtPct = (x: number) => String(Math.round(x * 100) / 100).replace(".", ",");
   const toRow = (b: Beneficiary): Row => ({ b: { ...b }, pct: fmtPct(b.share_bp / 100), other: b.person_id === null });
   const euros = (c: number | null) => (c === null ? "" : String(c / 100).replace(".", ","));
-  const snapshot = () => JSON.stringify(edit ? [edit.c, edit.rows, edit.before, edit.after] : null);
+  const snapshot = () => JSON.stringify(edit ? [edit.c, edit.rows, edit.before, edit.after, edit.uc] : null);
 
   function open(accountId: number) {
     const c = contractOf(accountId);
@@ -130,6 +154,7 @@
       rows: c.beneficiaries.map(toRow),
       before: euros(c.premiums_before_70_cents),
       after: euros(c.premiums_after_70_cents),
+      uc: c.uc_share_bp === null ? "" : fmtPct(c.uc_share_bp / 100),
       error: "",
       pending: null,
       initial: "",
@@ -137,6 +162,13 @@
     };
     edit.initial = snapshot();
     tick().then(() => document.getElementById("clause-title")?.focus());
+  }
+
+  /** Change d'assuré ; si c'était le co-assuré, les deux s'échangent. */
+  function setInsured(id: number) {
+    if (!edit) return;
+    if (edit.c.co_insured_id === id) edit.c.co_insured_id = edit.c.insured_id;
+    edit.c.insured_id = id;
   }
 
   function close(force = false) {
@@ -193,6 +225,7 @@
     return toRow({
       rank, person_id: p?.id ?? null, label: "", share_bp: 10000, right: "pleine_propriete",
       kinship: kinshipBetween(personById(edit!.c.insured_id), p), birth_date: null, accepted: false,
+      ...NO_EXTRA,
     });
   }
 
@@ -229,6 +262,7 @@
     row.b.person_id = Number(value);
     row.b.label = "";
     row.b.kinship = kinshipBetween(personById(edit.c.insured_id), personById(row.b.person_id));
+    if (row.b.exemption === "organisme" || row.b.kinship !== "frere_soeur") row.b.exemption = "aucune";
   }
 
   /** Applique un modèle, après confirmation s'il remplace une clause déjà saisie. */
@@ -252,15 +286,15 @@
     }
     const split = (rank: number, right: Right): Row[] =>
       kids.map((k, i) => toRow({
-        rank, person_id: k.id, label: "", kinship: "ligne_directe", right, birth_date: null, accepted: false,
+        rank, person_id: k.id, label: "", kinship: "ligne_directe", right, birth_date: null, accepted: false, ...NO_EXTRA,
         share_bp: Math.floor(10000 / kids.length) + (i === 0 ? 10000 % kids.length : 0),
       }));
     edit.error = "";
     edit.rows = [
-      toRow({ rank: 1, person_id: spouse.id, label: "", kinship: "epoux", share_bp: 10000, right: "usufruit", birth_date: null, accepted: false }),
+      toRow({ rank: 1, person_id: spouse.id, label: "", kinship: "epoux", share_bp: 10000, right: "usufruit", birth_date: null, accepted: false, ...NO_EXTRA }),
       ...split(1, "nue_propriete"),
       ...split(2, "pleine_propriete"),
-      toRow({ rank: 3, person_id: null, label: "Mes héritiers", kinship: "ligne_directe", share_bp: 10000, right: "pleine_propriete", birth_date: null, accepted: false }),
+      toRow({ rank: 3, person_id: null, label: "Mes héritiers", kinship: "ligne_directe", share_bp: 10000, right: "pleine_propriete", birth_date: null, accepted: false, ...NO_EXTRA }),
     ];
   }
 
@@ -272,8 +306,11 @@
     for (const r of edit.rows) {
       const pct = num(r.pct);
       if (!(pct > 0 && pct <= 100)) return void (edit.error = "Chaque part doit être comprise entre 0 et 100 %.");
-      beneficiaries.push({ ...r.b, share_bp: Math.round(pct * 100), birth_date: r.other ? r.b.birth_date || null : null });
+      const exemption = r.b.exemption === "frere_soeur" && r.b.kinship !== "frere_soeur" ? "aucune" : r.b.exemption;
+      beneficiaries.push({ ...r.b, exemption, share_bp: Math.round(pct * 100), birth_date: r.other ? r.b.birth_date || null : null });
     }
+    const uc = edit.uc.trim() ? num(edit.uc) : null;
+    if (uc !== null && !(uc >= 0 && uc <= 100)) return void (edit.error = "La part en unités de compte doit être comprise entre 0 et 100 %.");
     const before = edit.before.trim() ? parseEuros(edit.before) : null;
     const after = edit.after.trim() ? parseEuros(edit.after) : null;
     // une seule des deux saisie : l'autre vaut 0
@@ -284,6 +321,8 @@
         reviewed_on: edit.c.reviewed_on || null,
         premiums_before_70_cents: manual ? (before ?? 0) : null,
         premiums_after_70_cents: manual ? (after ?? 0) : null,
+        uc_share_bp: uc === null ? null : Math.round(uc * 100),
+        co_insured_id: edit.c.co_insured_id === edit.c.insured_id ? null : edit.c.co_insured_id,
         beneficiaries,
       });
       close(true);
@@ -311,7 +350,10 @@
 <section class="card life" aria-labelledby="life-title">
   <div>
     <h3 id="life-title">Assurance vie et PER : au décès</h3>
-    <p class="muted small">Qui reçoit chaque contrat et ce qui serait prélevé si le décès survenait aujourd'hui.</p>
+    <p class="muted small">
+      Qui reçoit chaque contrat et ce qui serait prélevé si le décès survenait aujourd'hui.
+      {#if union && spouse}Couple : {UNION[union]} · <button class="link" onclick={editCouple}>Modifier</button>{/if}
+    </p>
   </div>
 
   {#if error}<p class="error">{error}</p>{/if}
@@ -319,6 +361,15 @@
   {#if !contracts.length}
     <p class="muted">Aucun contrat d'assurance vie ou de PER. Ajoute-en un depuis Patrimoine pour désigner ses bénéficiaires.</p>
   {:else}
+    {#if spouse && !union}
+      <div class="alert" role="alert">
+        <div>
+          <b>Situation de couple non précisée</b> : mariés, pacsés ou en union libre, cela change tout (un concubin
+          n'est pas exonéré, seul un conjoint marié hérite). En attendant, vous êtes supposés mariés.
+        </div>
+        <button class="btn primary small" onclick={editCouple}>Préciser</button>
+      </div>
+    {/if}
     {#if withoutClause.length}
       <div class="alert" role="alert">
         <div>
@@ -347,23 +398,54 @@
       </div>
     {/if}
 
-    {#each estimates as est (est.insured_id)}
+    {#each ordered as est (`${est.insured_id}-${est.second_death_of}`)}
       {@const insured = personById(est.insured_id)}
       {@const dismembered = est.beneficiaries.some((b) => b.restitution_cents > 0)}
-      <div class="insured">
+      {@const first = est.second_death_of !== null ? personById(est.second_death_of) : undefined}
+      <div class="insured" class:second={est.second_death_of !== null} id={est.second_death_of !== null ? anchor(est) : undefined}>
         <div class="insured-head">
           <Avatar person={insured} size={28} />
           <div>
-            <b>Au décès de {insured?.name ?? "?"}</b>
-            <div class="muted small">
-              {est.age !== null ? `${est.age} ans` : "âge inconnu"}{est.seventy_on ? ` · 70 ans le ${date(est.seventy_on)}` : ""}
-              · {est.contracts.length} contrat{est.contracts.length > 1 ? "s" : ""}
-            </div>
+            {#if est.second_death_of !== null}
+              <b>Après les deux décès <span class="muted">({first?.name ?? "?"}, puis {insured?.name ?? "?"})</span></b>
+              <span class="tag">Scénario couple</span>
+              <div class="muted small">
+                Contrats co-souscrits : versés seulement quand les deux assurés sont décédés. On suppose que
+                {first?.name ?? "?"} décède en premier.
+              </div>
+            {:else}
+              <b>Au décès de {insured?.name ?? "?"}</b>
+              <div class="muted small">
+                {est.age !== null ? `${est.age} ans` : "âge inconnu"}{est.seventy_on ? ` · 70 ans le ${date(est.seventy_on)}` : ""}
+                {#if est.contracts.length}· {est.contracts.length} contrat{est.contracts.length > 1 ? "s" : ""} versé{est.contracts.length > 1 ? "s" : ""}{/if}
+                {#if est.estate}· héritage hors assurance vie {money0(est.estate.value_cents)} <Help topic="life.estate" />{/if}
+              </div>
+            {/if}
           </div>
         </div>
 
+        {#if est.deferred.length}
+          {@const target = ordered.find((x) => x.second_death_of !== null && (x.second_death_of === est.insured_id || x.insured_id === est.insured_id))}
+          <div class="deferred" role="note" aria-label="Contrats non versés à ce décès">
+            <b class="small">Pas versé à ce décès</b>
+            <ul>
+              {#each est.deferred as dc (dc.account_id)}
+                <li>
+                  <b>{dc.name}</b> ({money0(dc.value_cents)}) continue pour {personById(dc.survivor_id)?.name ?? "le survivant"} :
+                  rien n'est versé ni taxé maintenant{union === "marie_communaute" ? " (la moitié compte dans le partage entre héritiers, sans droits)" : ""}.{#if target}{" "}Voir <a class="link" href="#{anchor(target)}">« Après les deux décès »</a>.{/if}
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+
+        {#if est.contracts.length}
+
         <div class="kpis">
-          <div><span class="muted small">Capital décès</span><b class="num">{money0(est.value_cents)}</b></div>
+          <div>
+            <span class="muted small">Capital décès</span><b class="num">{money0(est.value_cents)}</b>
+            {#if est.social_levies_cents > 0}<span class="muted small">dont {money0(est.social_levies_cents)} de prélèvements sociaux</span>{/if}
+          </div>
           <div>
             <span class="muted small">Droits estimés</span>
             {#if est.to_estate_cents > 0 && est.to_estate_cents === est.value_cents}
@@ -439,7 +521,11 @@
                   </td>
                   <td class="right num" class:down={b.duties_cents > 0}>
                     {money0(b.duties_cents)}
-                    {#if b.base_757b_cents > 0}<div class="muted small">dont au moins {money0(b.duties_757b_cents)} de succession</div>{/if}
+                    {#if b.base_757b_cents > 0}
+                      <div class="muted small">
+                        dont {est.estate?.complete ? "" : "au moins "}{money0(b.duties_757b_cents)} au barème des successions{b.estate_share_cents > 0 ? `, après ${money0(b.estate_share_cents)} d'héritage` : ""}
+                      </div>
+                    {/if}
                   </td>
                   <td class="right num strong">{money0(b.net_cents)}</td>
                   <td class="right num small">{b.exempt ? "—" : money0(b.allowance_990i_left_cents)}</td>
@@ -447,6 +533,13 @@
               {/each}
             </tbody>
           </table>
+        {/if}
+
+        {#if est.estate && est.estate.praslicka_cents > 0}
+          <p class="muted small">
+            Mariés en communauté : la moitié des contrats de {spouse && spouse.id !== est.insured_id ? spouse.name : "ton conjoint"} encore en cours
+            ({money0(est.estate.praslicka_cents)}) compte dans le partage entre les héritiers, sans droits à payer maintenant.
+          </p>
         {/if}
 
         {#if est.hints.length === 1}
@@ -462,7 +555,11 @@
             <li class:empty>
               <div class="c-head">
                 <div>
-                  <b>{ce.name}</b>
+                  <span>
+                    <b>{ce.name}</b>
+                    {#if c?.co_insured_id}<span class="tag">À deux avec {personById(c.co_insured_id === est.insured_id ? c.insured_id : c.co_insured_id)?.name ?? "?"}</span>{/if}
+                    {#if ce.social_levies_cents}<span class="tag">Prélèvements sociaux {money0(ce.social_levies_cents)}</span>{/if}
+                  </span>
                   <span class="muted small">
                     {kindLabel(ce.kind, ce.name)}{money0(ce.value_cents)} · versé {money0(ce.premiums_before_70_cents)} avant 70 ans{ce.premiums_after_70_cents ? `, ${money0(ce.premiums_after_70_cents)} après` : ""} ({SOURCE[ce.premiums_source]})
                   </span>
@@ -492,15 +589,17 @@
             </li>
           {/each}
         </ul>
+        {/if}
       </div>
     {/each}
     <details class="method">
       <summary>Comment c'est calculé</summary>
       <ul>
-        <li>Capital issu des versements faits avant 70 ans, gains compris (art. 990 I du CGI) : 152&nbsp;500&nbsp;€ d'abattement par bénéficiaire, tous contrats de l'assuré confondus, puis 20 % jusqu'à 700&nbsp;000&nbsp;€ taxables et 31,25 % au-delà.</li>
-        <li>Versements faits après 70 ans (art. 757 B) : les gains sont exonérés ; les primes sont taxées au barème des successions au-delà de 30&nbsp;500&nbsp;€ au total, partagés entre les bénéficiaires taxables. Le reste de l'héritage n'est pas pris en compte : ces droits sont un minimum.</li>
-        <li>Époux et partenaire de PACS exonérés (art. 796-0 bis) ; un concubin ne l'est pas. Clause démembrée : usufruit et nue-propriété taxés selon le barème de l'art. 669, abattement réparti dans les mêmes proportions.</li>
-        <li>« Mes héritiers » est réparti à parts égales entre tes enfants. Non pris en compte : exonération des frères et sœurs (art. 796-0 ter) et des associations reconnues d'utilité publique, représentation, prélèvements sociaux sur les gains des unités de compte. L'assureur et le notaire font foi.</li>
+        <li><b>Avant 70 ans.</b> Capital issu des versements faits avant 70 ans, gains compris (art. 990 I du CGI) : 152&nbsp;500&nbsp;€ d'abattement par bénéficiaire, tous contrats de l'assuré confondus, puis 20 % jusqu'à 700&nbsp;000&nbsp;€ taxables et 31,25 % au-delà.</li>
+        <li><b>Après 70 ans et héritage.</b> Versements faits après 70 ans (art. 757 B) : les gains sont exonérés ; les primes sont taxées au barème des successions au-delà de 30&nbsp;500&nbsp;€ au total, partagés entre les bénéficiaires taxables. L'héritage hors assurance vie (comptes et biens de l'assuré, usufruit exclu) passe d'abord : il consomme l'abattement de succession et place ces primes dans les tranches suivantes. Héritiers retenus : les enfants à parts égales et le conjoint marié pour un quart ; en communauté, les biens du couple comptent pour moitié. Non déduits : dettes, forfait obsèques de 1&nbsp;500&nbsp;€, abattement de 20 % sur la résidence principale.</li>
+        <li><b>Qui est exonéré.</b> L'époux et le partenaire de PACS (art. 796-0 bis), mais pas le concubin ; le frère ou la sœur qui remplit les conditions de l'art. 796-0 ter ; les organismes listés à l'art. 795 (État, collectivités, associations et fondations reconnues d'utilité publique, fonds de dotation…), pas une simple association d'intérêt général. Bénéficiaire handicapé : 159&nbsp;325&nbsp;€ d'abattement en plus sur le 757 B. Clause démembrée : usufruit et nue-propriété taxés selon le barème de l'art. 669.</li>
+        <li><b>Couples et contrats à deux.</b> Dénouement au premier décès, le capital est versé au décès de chacun ; au second décès, le contrat continue pour le survivant et n'est taxé qu'à son décès (le plus jeune est supposé survivre). Contrats non dénoués en communauté (ceux du conjoint, ou co-souscrits au second décès) : la moitié entre dans le partage civil (Praslicka) sans être taxée (réponse Ciot, 2016).</li>
+        <li><b>Prélèvements sociaux et limites.</b> Au décès, 17,2 % sur les gains des unités de compte d'une assurance vie (estimés au prorata de la part en unités de compte), retenus avant les droits ; rien sur un PER. « Mes héritiers » est réparti selon les parts d'héritage : enfants à parts égales, conjoint marié pour un quart (exonéré). Non pris en compte : représentation, enfants du conjoint, parents et frères et sœurs héritiers sans enfant. L'assureur et le notaire font foi.</li>
       </ul>
     </details>
   {/if}
@@ -515,10 +614,18 @@
       <h2 id="clause-title" tabindex="-1">Clause bénéficiaire · {accountName(e.c.account_id)}</h2>
       <div class="row">
         <label class="field"><span>Assuré</span>
-          <select class="input" bind:value={e.c.insured_id}>
+          <select class="input" value={e.c.insured_id} onchange={(ev) => setInsured(Number(ev.currentTarget.value))}>
             {#each people.list.filter((p) => !p.archived) as p}<option value={p.id}>{p.name}</option>{/each}
           </select>
         </label>
+        <label class="field"><span>Contrat à deux ? <Help topic="life.coinsured" /></span>
+          <select class="input" bind:value={e.c.co_insured_id}>
+            <option value={null}>Non, un seul assuré</option>
+            {#each people.list.filter((p) => !p.archived && p.id !== e.c.insured_id) as p}<option value={p.id}>Oui, avec {p.name}</option>{/each}
+          </select>
+        </label>
+      </div>
+      <div class="tpl-row">
         <div class="templates">
           <span class="muted small">Partir d'un modèle</span>
           {#if e.pending}
@@ -535,6 +642,31 @@
           {/if}
         </div>
       </div>
+
+      {#if e.c.co_insured_id !== null}
+        {@const co = personById(e.c.co_insured_id)}
+        <label class="field"><span>Quand le capital est versé <Help topic="life.unwind" /></span>
+          <select class="input" bind:value={e.c.unwind} aria-describedby="unwind-desc">
+            {#each Object.entries(UNWIND) as [k, l]}<option value={k}>{l}</option>{/each}
+          </select>
+        </label>
+        {#if union !== null && union !== "marie_communaute"}
+          <p class="warning small" role="alert">
+            La co-souscription est en pratique réservée aux époux mariés sous le régime de la communauté. Vérifie ton contrat
+            ou <button type="button" class="link" onclick={editCouple}>ta situation de couple</button>.
+          </p>
+        {/if}
+        {#if e.c.unwind === "second_deces" && e.rows.some((r) => r.b.rank === 1 && (r.b.person_id === e.c.co_insured_id || r.b.person_id === e.c.insured_id))}
+          <p class="warning small" role="alert">
+            Au second décès, les deux assurés sont décédés : désigne plutôt tes enfants au premier rang.
+          </p>
+        {/if}
+        <p class="muted small" id="unwind-desc">
+          {e.c.unwind === "second_deces"
+            ? "Les bénéficiaires ci-dessous reçoivent le capital au décès du second assuré. Au premier décès, rien n'est versé ni taxé ; en communauté, la moitié du contrat compte dans le partage entre héritiers."
+            : `Le capital est versé au décès du premier des deux assurés ; ${co ? co.name + ", s'il ou elle est désigné(e)," : "le conjoint survivant, s'il est désigné,"} le reçoit sans droits.`}
+        </p>
+      {/if}
 
       {#each editRanks as rank (rank)}
         {@const st = rankStatus(rank)}
@@ -553,7 +685,7 @@
                   </select>
                 {/if}
                 {#if heirs}
-                  <span class="muted small heirs">Réparti entre tes enfants</span>
+                  <span class="muted small heirs">Réparti entre tes héritiers</span>
                 {:else}
                   <select class="input" bind:value={row.b.kinship} aria-label="Lien avec l'assuré">
                     {#each Object.entries(KINSHIP) as [k, l]}<option value={k}>{l}</option>{/each}
@@ -565,12 +697,41 @@
                 <span class="pct"><input class="input num" bind:value={row.pct} inputmode="decimal" aria-label="Part de {benName(row.b) || 'ce bénéficiaire'} en %" /> %</span>
                 <button type="button" class="btn ghost icon" onclick={() => removeRow(i)} aria-label="Retirer {benName(row.b) || 'ce bénéficiaire'} du rang {rank}">✕</button>
                 <div class="ben-extra">
-                  {#if row.b.kinship === "epoux" && !row.other}
-                    <span class="muted small">Concubin non pacsé : choisis « Autre ».</span>
+                  {#if row.b.kinship === "epoux" && union === "concubin"}
+                    <span class="muted small">En union libre : pas exonéré, droits au-delà de 152&nbsp;500&nbsp;€.</span>
+                  {:else if row.b.kinship === "epoux" && union === null && spouse}
+                    <span class="muted small">Situation de couple non précisée : supposé marié ou pacsé (exonéré).
+                      <button type="button" class="link" onclick={editCouple}>Préciser</button></span>
+                  {/if}
+                  {#if row.b.kinship === "frere_soeur" && !heirs}
+                    <span class="check small">
+                      <label class="check">
+                        <input type="checkbox" checked={row.b.exemption === "frere_soeur"}
+                          onchange={(ev) => (row.b.exemption = ev.currentTarget.checked ? "frere_soeur" : "aucune")} />
+                        Remplit les conditions d'exonération
+                      </label>
+                      <Help topic="life.siblingExempt" />
+                    </span>
+                  {/if}
+                  {#if row.other && !heirs}
+                    <span class="check small">
+                      <label class="check">
+                        <input type="checkbox" checked={row.b.exemption === "organisme"}
+                          onchange={(ev) => (row.b.exemption = ev.currentTarget.checked ? "organisme" : "aucune")} />
+                        Association ou fondation d'utilité publique
+                      </label>
+                      <Help topic="life.charity" />
+                    </span>
                   {/if}
                   <label class="check small" title="Un bénéficiaire qui a accepté doit donner son accord pour modifier la clause, et pour tout rachat ou avance (art. L132-9 du Code des assurances).">
                     <input type="checkbox" bind:checked={row.b.accepted} /> A accepté
                   </label>
+                  {#if !heirs && row.b.exemption === "aucune" && row.b.kinship !== "epoux"}
+                    <span class="check small">
+                      <label class="check"><input type="checkbox" bind:checked={row.b.disabled} /> En situation de handicap</label>
+                      <Help topic="life.disabled" />
+                    </span>
+                  {/if}
                   {#if row.other && row.b.right === "usufruit"}
                     <label class="small">Né(e) le <input class="input" type="date" bind:value={row.b.birth_date} /></label>
                   {/if}
@@ -593,7 +754,7 @@
       {/if}
 
       <details>
-        <summary>Versements, texte exact et relecture</summary>
+        <summary>Versements, unités de compte, texte exact et relecture</summary>
         <div class="row">
           <label class="field"><span>Versé avant les 70 ans de l'assuré</span>
             <input class="input num" bind:value={e.before} inputmode="decimal"
@@ -607,6 +768,12 @@
         <p class="muted small">
           Laisse vide pour les déduire des montants versés saisis sur le compte{insuredAge !== null && insuredAge < 70 ? " (tout est avant 70 ans pour l'instant)" : ""}.
         </p>
+        {#if accounts.find((a) => a.id === e.c.account_id)?.kind !== "per"}
+        <label class="field narrow"><span>Part en unités de compte <Help topic="life.uc" /></span>
+          <span class="pct"><input class="input num" bind:value={e.uc} inputmode="decimal" placeholder="ex. 40" aria-describedby="uc-desc" /> %</span>
+        </label>
+        <p class="muted small" id="uc-desc">Vide : prélèvements sociaux non estimés.</p>
+        {/if}
         <label class="field"><span>Texte de la clause chez l'assureur</span>
           <textarea class="input" rows="3" bind:value={e.c.clause_text} placeholder="Mon conjoint, à défaut mes enfants nés ou à naître, vivants ou représentés, par parts égales, à défaut mes héritiers."></textarea>
         </label>
@@ -696,6 +863,11 @@
   .modal-form { display: flex; flex-direction: column; gap: 12px; }
   h2:focus { outline: none; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .tpl-row { display: flex; justify-content: flex-end; margin-top: -4px; }
+  .insured.second { border-left: 3px solid var(--accent); padding-left: 12px; background: color-mix(in srgb, var(--surface-2) 50%, transparent); border-radius: var(--radius-sm); }
+  .tag { display: inline-block; font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; margin-left: 6px; font-weight: 400; }
+  .deferred ul { margin: 4px 0 0; padding-left: 18px; }
+  .deferred { margin: 0; padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius-sm); font-size: 13px; line-height: 1.45; }
   .templates { display: flex; flex-direction: column; gap: 4px; justify-content: flex-end; }
   .templates div { display: flex; gap: 6px; align-items: center; }
   .rank-box { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; margin: 0; }
@@ -704,7 +876,7 @@
   .total.bad { color: var(--bad); }
   .ben-row { display: grid; grid-template-columns: 1.3fr 1.2fr 1.4fr 84px 32px; gap: 6px; align-items: center; }
   .heirs { padding: 0 8px; }
-  .ben-extra { grid-column: 1 / -1; display: flex; gap: 16px; align-items: center; color: var(--text-secondary); }
+  .ben-extra { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; color: var(--text-secondary); }
   .ben-extra input[type="date"] { width: auto; display: inline-block; }
   .rank-actions { display: flex; gap: 8px; }
   .pct { display: flex; align-items: center; gap: 4px; }

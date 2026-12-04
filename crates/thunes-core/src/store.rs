@@ -240,6 +240,13 @@ const MIGRATIONS: &[&str] = &[r#"
     ALTER TABLE persons ADD COLUMN death_date TEXT;
     -- achat | donation | succession
     ALTER TABLE properties ADD COLUMN acquisition TEXT NOT NULL DEFAULT 'achat';
+"#, r#"
+    -- 12 : exonérations et handicap des bénéficiaires, co-souscription, part en unités de compte.
+    ALTER TABLE life_beneficiaries ADD COLUMN exemption TEXT NOT NULL DEFAULT 'aucune';
+    ALTER TABLE life_beneficiaries ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE life_contracts ADD COLUMN co_insured_id INTEGER REFERENCES persons(id);
+    ALTER TABLE life_contracts ADD COLUMN unwind TEXT NOT NULL DEFAULT 'premier_deces';
+    ALTER TABLE life_contracts ADD COLUMN uc_share_bp INTEGER;
 "#];
 
 pub struct Store {
