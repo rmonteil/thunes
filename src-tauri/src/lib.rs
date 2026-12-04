@@ -274,6 +274,8 @@ pub fn run() {
             import::list_imports,
             import::undo_import,
             import::list_operations,
+            import::import_batch_read,
+            import::import_batch_analyze,
             sync::list_links,
             sync::delete_link,
             sync::add_coinbase,

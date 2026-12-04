@@ -1,0 +1,374 @@
+<script lang="ts">
+  // Import en masse : des dizaines de relevés d'un coup. Chaque relevé (ou
+  // chaque compte d'un relevé multi-comptes) est contrôlé à part : ancien
+  // solde + opérations = nouveau solde, doublons écartés avec ce qui est déjà
+  // dans Thunes (imports et synchro bancaire) et entre relevés qui se chevauchent.
+  import {
+    api,
+    errorMessage,
+    type Account,
+    type AccountKind,
+    type BatchSection,
+    type ImportAnalysis,
+  } from "./api";
+  import { KIND_LABELS, date, money } from "./format";
+
+  let {
+    files,
+    accounts,
+    onClose,
+    onDone,
+  }: { files: File[]; accounts: Account[]; onClose: () => void; onDone: (msg: string) => void } = $props();
+
+  const NEW = -1;
+  const targets = $derived(accounts.filter((a) => !a.archived && a.kind !== "immobilier"));
+
+  interface Item {
+    section: BatchSection;
+    accountId: number;
+    /** Compte choisi à la main (sinon il suit les autres relevés du même numéro de compte). */
+    chosen: boolean;
+    analysis: ImportAnalysis | null;
+    include: boolean;
+    open: boolean;
+  }
+
+  let items = $state<Item[]>([]);
+  let failures = $state<{ name: string; error: string }[]>([]);
+  let progress = $state({ done: 0, total: 0, phase: "lecture" as "lecture" | "analyse" | "enregistrement" | "fini" });
+  let error = $state("");
+  let acceptErrors = $state(false);
+  /** Comptes à créer, par numéro de compte trouvé dans les relevés. */
+  let newAccounts = $state<Record<string, { name: string; institution: string; kind: AccountKind }>>({});
+
+  const groupKey = (s: BatchSection) => s.parsed.account_hint ?? `${s.parsed.institution ?? "?"}#${s.file_name}#${s.index}`;
+
+  async function readAll() {
+    progress = { done: 0, total: files.length, phase: "lecture" };
+    const read: Item[] = [];
+    for (const f of files) {
+      try {
+        const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
+        const sections = await api.importBatchRead(f.name, bytes);
+        for (const s of sections) {
+          read.push({ section: s, accountId: s.account_id ?? NEW, chosen: false, analysis: null, include: true, open: false });
+        }
+      } catch (e) {
+        failures.push({ name: f.name, error: errorMessage(e) });
+      }
+      progress.done++;
+    }
+    // Les relevés d'un même numéro de compte suivent le premier compte reconnu.
+    for (const it of read) {
+      if (it.accountId !== NEW) continue;
+      const twin = read.find((o) => o.accountId !== NEW && groupKey(o.section) === groupKey(it.section));
+      if (twin) it.accountId = twin.accountId;
+    }
+    for (const it of read) {
+      const k = groupKey(it.section);
+      if (it.accountId === NEW && !newAccounts[k]) {
+        const inst = it.section.parsed.institution ?? "";
+        const hint = it.section.parsed.account_hint;
+        newAccounts[k] = {
+          name: `${inst || "Compte"}${hint ? ` …${hint.slice(-4)}` : ""}`,
+          institution: inst,
+          kind: "compte_courant",
+        };
+      }
+    }
+    read.sort((a, b) => (periodStart(a) ?? "").localeCompare(periodStart(b) ?? ""));
+    items = read;
+    await analyseAll();
+  }
+
+  function periodStart(it: Item): string | null {
+    const p = it.section.parsed;
+    const dates = [...p.operations.map((o) => o.date), ...p.balances.map((b) => b.date)].sort();
+    return dates[0] ?? null;
+  }
+
+  async function analyseAll() {
+    progress = { ...progress, phase: "analyse" };
+    error = "";
+    try {
+      const res = await api.importBatchAnalyze(
+        items.map((it) => ({
+          parsed: it.section.parsed,
+          account_id: it.accountId === NEW ? null : it.accountId,
+          previous_import: it.section.previous_import,
+        })),
+      );
+      res.forEach((a, i) => {
+        items[i].analysis = a;
+        // Un relevé en erreur ou sans rien de neuf n'est pas coché d'office.
+        items[i].include = !hasError(a) && (a.new_operations > 0 || a.valuations.some((v) => v.selected && !sameAsExisting(v)));
+      });
+    } catch (e) {
+      error = errorMessage(e);
+    }
+    progress = { ...progress, phase: "fini" };
+  }
+
+  function setAccount(i: number, value: number) {
+    const k = groupKey(items[i].section);
+    items[i].accountId = value;
+    items[i].chosen = true;
+    // Même numéro de compte : même destination, sauf choix explicite.
+    for (const it of items) if (!it.chosen && groupKey(it.section) === k) it.accountId = value;
+    if (value === NEW && !newAccounts[k]) {
+      newAccounts[k] = { name: items[i].section.parsed.institution ?? "Compte", institution: items[i].section.parsed.institution ?? "", kind: "compte_courant" };
+    }
+    analyseAll();
+  }
+
+  const hasError = (a: ImportAnalysis | null) => !!a?.checks.some((c) => c.level === "error");
+  const sameAsExisting = (v: ImportAnalysis["valuations"][number]) => v.existing?.value_cents === v.value_cents;
+  const balanced = (a: ImportAnalysis | null) => !!a?.checks.some((c) => c.level === "ok");
+
+  const included = $derived(items.filter((it) => it.include && it.analysis));
+  const totals = $derived({
+    ops: included.reduce((n, it) => n + (it.analysis?.new_operations ?? 0), 0),
+    dups: items.reduce((n, it) => n + (it.analysis?.duplicate_operations ?? 0), 0),
+    errors: items.filter((it) => hasError(it.analysis)).length,
+    ok: items.filter((it) => balanced(it.analysis) && !hasError(it.analysis)).length,
+  });
+  const newGroups = $derived(
+    [...new Set(included.filter((it) => it.accountId === NEW).map((it) => groupKey(it.section)))],
+  );
+  const canSave = $derived(
+    progress.phase === "fini" &&
+      included.length > 0 &&
+      (!included.some((it) => hasError(it.analysis)) || acceptErrors) &&
+      newGroups.every((k) => newAccounts[k]?.name.trim()),
+  );
+
+  async function save() {
+    progress = { done: 0, total: included.length, phase: "enregistrement" };
+    error = "";
+    const created: Record<string, number> = {};
+    let ops = 0;
+    let vals = 0;
+    let saved = 0;
+    try {
+      for (const it of included) {
+        const a = it.analysis!;
+        const k = groupKey(it.section);
+        const accountId = it.accountId === NEW ? (created[k] ?? null) : it.accountId;
+        const newOps = a.operations.filter((o) => !o.duplicate);
+        const valuations = a.valuations.filter((v) => v.selected && !sameAsExisting(v));
+        if (newOps.length === 0 && valuations.length === 0) {
+          progress.done++;
+          continue;
+        }
+        const r = await api.importCommit({
+          file_name: it.section.count > 1 ? `${it.section.file_name} (compte ${it.section.index + 1}/${it.section.count})` : it.section.file_name,
+          file_hash: it.section.count > 1 ? `${it.section.file_hash}#${it.section.index}` : it.section.file_hash,
+          format: it.section.parsed.format,
+          account_hint: it.section.parsed.account_hint,
+          account_id: accountId,
+          new_account: accountId === null ? { ...newAccounts[k], name: newAccounts[k].name.trim() } : null,
+          operations: newOps.map((o) => ({ date: o.date, label: o.label, amount_cents: o.amount_cents })),
+          fingerprints: newOps.map((o) => o.fingerprint),
+          valuations: valuations.map((v) => ({ date: v.date, value_cents: v.value_cents, invested_cents: v.invested_cents })),
+        });
+        if (accountId === null) created[k] = r.account_id;
+        ops += r.operations_added;
+        vals += r.valuations_written;
+        saved++;
+        progress.done++;
+      }
+      onDone(`${saved} relevé(s) enregistré(s) : ${ops} opération(s) et ${vals} valeur(s) ajoutées.`);
+    } catch (e) {
+      error = `${errorMessage(e)} (${saved} relevé(s) déjà enregistré(s), annulables dans l'historique des imports)`;
+      progress = { ...progress, phase: "fini" };
+    }
+  }
+
+  readAll();
+
+  const ICON = { ok: "✓", info: "i", warning: "!", error: "✕" } as const;
+  function status(a: ImportAnalysis | null): { level: "ok" | "info" | "warning" | "error"; text: string } {
+    if (!a) return { level: "info", text: "…" };
+    const err = a.checks.find((c) => c.level === "error");
+    if (err) return { level: "error", text: err.title };
+    if (balanced(a)) return { level: "ok", text: "Soldes justes" };
+    const warn = a.checks.find((c) => c.level === "warning");
+    if (warn) return { level: "warning", text: warn.title };
+    return { level: "info", text: "Non vérifiable" };
+  }
+</script>
+
+<section class="card head">
+  <div>
+    <h2>Import de {files.length} fichier{files.length > 1 ? "s" : ""}</h2>
+    <p class="muted">
+      {#if progress.phase === "lecture"}
+        Lecture {progress.done}/{progress.total}…
+      {:else if progress.phase === "analyse"}
+        Contrôle des soldes et recherche des doublons…
+      {:else if progress.phase === "enregistrement"}
+        Enregistrement {progress.done}/{progress.total}…
+      {:else}
+        {items.length} relevé{items.length > 1 ? "s" : ""} lu{items.length > 1 ? "s" : ""} · rien n'est enregistré avant ta validation.
+      {/if}
+    </p>
+  </div>
+  <button class="btn ghost" onclick={onClose} disabled={progress.phase === "enregistrement"}>Fermer</button>
+</section>
+
+{#if progress.phase === "lecture" || progress.phase === "enregistrement"}
+  <div class="bar"><div style:width={`${(100 * progress.done) / Math.max(1, progress.total)}%`}></div></div>
+{/if}
+
+{#if error}<p class="error">{error}</p>{/if}
+
+{#if failures.length}
+  <section class="card">
+    <h3>{failures.length} fichier{failures.length > 1 ? "s" : ""} illisible{failures.length > 1 ? "s" : ""}</h3>
+    <ul class="plain">
+      {#each failures as f}<li><b>{f.name}</b> <span class="muted">{f.error}</span></li>{/each}
+    </ul>
+  </section>
+{/if}
+
+{#if items.length}
+  <section class="stats">
+    <div><span class="muted">Opérations nouvelles</span><b>{totals.ops}</b></div>
+    <div><span class="muted">Doublons écartés</span><b>{totals.dups}</b></div>
+    <div><span class="muted">Relevés justes au centime</span><b class="pos">{totals.ok}</b></div>
+    <div><span class="muted">Relevés en erreur</span><b class:neg={totals.errors > 0}>{totals.errors}</b></div>
+  </section>
+
+  <section class="card">
+    <table>
+      <thead>
+        <tr>
+          <th></th><th>Relevé</th><th>Période</th><th>Compte</th>
+          <th class="num">Nouvelles</th><th class="num">Doublons</th><th>Contrôle</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each items as it, i (it.section.file_hash + it.section.index)}
+          {@const a = it.analysis}
+          {@const st = status(a)}
+          <tr class:off={!it.include}>
+            <td><input type="checkbox" bind:checked={it.include} aria-label="Inclure ce relevé" /></td>
+            <td class="file" title={it.section.file_name}>
+              {it.section.file_name}
+              {#if it.section.count > 1}<span class="muted small"> · compte {it.section.index + 1}/{it.section.count}</span>{/if}
+              {#if it.section.parsed.account_hint}<div class="muted small">n° {it.section.parsed.account_hint}</div>{/if}
+            </td>
+            <td class="nowrap">{a?.period ? `${date(a.period[0])} → ${date(a.period[1])}` : "—"}</td>
+            <td>
+              <select class="input compact" value={it.accountId} onchange={(e) => setAccount(i, +(e.target as HTMLSelectElement).value)}>
+                <option value={NEW}>Nouveau compte…</option>
+                {#each targets as t}<option value={t.id}>{t.name} · {t.institution}</option>{/each}
+              </select>
+            </td>
+            <td class="num strong">{a?.new_operations ?? "…"}</td>
+            <td class="num muted">{a?.duplicate_operations ?? "…"}</td>
+            <td><span class="status {st.level}"><span class="icon">{ICON[st.level]}</span>{st.text}</span></td>
+            <td><button class="btn ghost small-btn" onclick={() => (it.open = !it.open)}>{it.open ? "Masquer" : "Détail"}</button></td>
+          </tr>
+          {#if it.open && a}
+            <tr class="detail">
+              <td></td>
+              <td colspan="7">
+                <ul class="checks">
+                  {#each a.checks as c}
+                    <li class={c.level}><span class="icon">{ICON[c.level]}</span><div><b>{c.title}</b> <span class="muted">{c.detail}</span></div></li>
+                  {/each}
+                </ul>
+                <table class="ops">
+                  <tbody>
+                    {#each a.operations as o}
+                      <tr class:off={o.duplicate}>
+                        <td class="nowrap">{date(o.date)}</td>
+                        <td class="label" title={o.label}>{o.label}</td>
+                        <td class="num" class:pos={o.amount_cents > 0}>{money(o.amount_cents)}</td>
+                        <td class="muted small">{o.duplicate ? (o.duplicate_of === "banque" ? "déjà reçue de la banque" : "déjà importée") : ""}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+          {/if}
+        {/each}
+      </tbody>
+    </table>
+  </section>
+
+  {#if newGroups.length}
+    <section class="card">
+      <h3>Comptes à créer</h3>
+      {#each newGroups as k}
+        <div class="new-account">
+          <label class="field"><span>Nom</span><input class="input" bind:value={newAccounts[k].name} /></label>
+          <label class="field"><span>Établissement</span><input class="input" bind:value={newAccounts[k].institution} /></label>
+          <label class="field">
+            <span>Type</span>
+            <select class="input" bind:value={newAccounts[k].kind}>
+              {#each Object.keys(KIND_LABELS).filter((x) => x !== "immobilier") as kk}<option value={kk}>{KIND_LABELS[kk as AccountKind]}</option>{/each}
+            </select>
+          </label>
+          <span class="muted small hint">{k.includes("#") ? "relevé sans numéro de compte" : `n° ${k}`}</span>
+        </div>
+      {/each}
+    </section>
+  {/if}
+
+  <section class="card actions">
+    {#if included.some((it) => hasError(it.analysis))}
+      <label class="accept"><input type="checkbox" bind:checked={acceptErrors} /> Enregistrer quand même les relevés en erreur</label>
+    {/if}
+    <span class="spacer"></span>
+    <span class="muted">{included.length} relevé(s) · {totals.ops} opération(s)</span>
+    <button class="btn" disabled={!canSave} onclick={save}>Enregistrer</button>
+  </section>
+{/if}
+
+<style>
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .head { flex-direction: row; justify-content: space-between; align-items: flex-start; }
+  h2 { font-size: 16px; }
+  h3 { font-size: 14px; }
+  p { margin: 0; }
+  .muted { color: var(--text-secondary); }
+  .small { font-size: 12px; }
+  .error { color: var(--bad); margin: 0; }
+  .pos { color: var(--good); }
+  .neg { color: var(--bad); }
+  .bar { height: 4px; background: var(--surface-3); border-radius: 2px; overflow: hidden; }
+  .bar div { height: 100%; background: var(--accent); transition: width 150ms; }
+  .plain { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .stats div { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+  .stats b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .nowrap { white-space: nowrap; }
+  .strong { font-weight: 600; }
+  tr.off td { opacity: 0.5; }
+  .file { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .label { max-width: 480px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .compact { padding: 4px 8px; font-size: 12px; max-width: 220px; }
+  .detail > td { background: var(--surface-2); }
+  .ops td { padding: 4px 8px; }
+  .status { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+  .checks { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .checks li { display: flex; gap: 8px; align-items: flex-start; }
+  .icon { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 700; flex-shrink: 0; color: #fff; }
+  .ok .icon { background: var(--good); }
+  .info .icon { background: var(--text-muted); }
+  .warning .icon { background: var(--series-4); }
+  .error .icon { background: var(--bad); }
+  .new-account { display: grid; grid-template-columns: 1fr 1fr 1fr 200px; gap: 8px; align-items: end; }
+  .hint { padding-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .actions { flex-direction: row; align-items: center; gap: 12px; position: sticky; bottom: 12px; box-shadow: var(--shadow); }
+  .accept { display: flex; gap: 8px; align-items: center; color: var(--bad); }
+  .spacer { flex: 1; }
+  .small-btn { padding: 4px 10px; font-size: 12px; }
+</style>

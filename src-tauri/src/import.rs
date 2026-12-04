@@ -90,3 +90,103 @@ pub fn undo_import(state: State<'_, AppState>, id: i64) -> Result<()> {
 pub fn list_operations(state: State<'_, AppState>, account_id: i64) -> Result<Vec<import::ParsedOp>> {
     state.with_store(|s| s.list_operations(account_id, 200))
 }
+
+// ------------------------------------------------------------ import en masse
+
+/// Un compte trouvé dans un fichier (un relevé multi-comptes en donne plusieurs).
+#[derive(Serialize)]
+pub struct BatchSection {
+    file_name: String,
+    file_hash: String,
+    /// Rang du compte dans le fichier, et nombre de comptes du fichier.
+    index: usize,
+    count: usize,
+    parsed: import::Parsed,
+    account_id: Option<i64>,
+    suggested: bool,
+    previous_import: Option<String>,
+}
+
+/// Import en masse, étape 1 : lit un fichier (appelée fichier par fichier
+/// pour afficher l'avancement). N'enregistre rien.
+#[tauri::command]
+pub async fn import_batch_read(state: State<'_, AppState>, file_name: String, bytes: Vec<u8>) -> Result<Vec<BatchSection>> {
+    let name = file_name.clone();
+    let (all, hash) = tauri::async_runtime::spawn_blocking(move || {
+        let hash = import::file_hash(&bytes);
+        import::parse_many(&name, &bytes).map(|p| (p, hash))
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))??;
+    state.with_store(|s| {
+        let previous = s.previous_import_of(&hash)?;
+        let count = all.len();
+        all.into_iter()
+            .enumerate()
+            .map(|(index, parsed)| {
+                let g = s.suggest_import_account(parsed.account_hint.as_deref(), parsed.institution.as_deref())?;
+                Ok(BatchSection {
+                    file_name: file_name.clone(),
+                    file_hash: hash.clone(),
+                    index,
+                    count,
+                    parsed,
+                    account_id: g,
+                    suggested: g.is_some(),
+                    previous_import: previous.clone(),
+                })
+            })
+            .collect()
+    })
+}
+
+#[derive(serde::Deserialize)]
+pub struct BatchItem {
+    parsed: import::Parsed,
+    account_id: Option<i64>,
+    previous_import: Option<String>,
+}
+
+/// Import en masse, étape 2 : aperçu de chaque relevé avec son compte.
+/// Les relevés d'un même compte sont analysés du plus ancien au plus récent,
+/// chacun voyant les opérations des précédents : une opération présente sur
+/// deux relevés qui se chevauchent n'est comptée qu'une fois.
+#[tauri::command]
+pub fn import_batch_analyze(state: State<'_, AppState>, items: Vec<BatchItem>) -> Result<Vec<Analysis>> {
+    let today = Local::now().date_naive();
+    state.with_store(|s| {
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        let start = |i: usize| {
+            let p = &items[i].parsed;
+            p.operations.iter().map(|o| o.date).chain(p.balances.iter().map(|b| b.date)).min()
+        };
+        order.sort_by_key(|&i| (start(i), i));
+        let mut known: std::collections::HashMap<i64, Vec<import::ExistingOp>> = Default::default();
+        let mut out: Vec<Option<Analysis>> = (0..items.len()).map(|_| None).collect();
+        for i in order {
+            let item = &items[i];
+            let (ops, vals) = match item.account_id {
+                Some(id) => {
+                    let list = match known.entry(id) {
+                        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(e) => e.insert(s.existing_operations(id)?),
+                    };
+                    (list.clone(), s.existing_valuations(id)?)
+                }
+                None => Default::default(),
+            };
+            let a = import::analyze(&item.parsed, &ops, &vals, None, item.previous_import.as_deref(), today);
+            if let Some(id) = item.account_id {
+                let list = known.get_mut(&id).expect("chargé");
+                list.extend(a.operations.iter().filter(|o| !o.duplicate).map(|o| import::ExistingOp {
+                    date: o.op.date,
+                    amount_cents: o.op.amount_cents,
+                    fingerprint: o.fingerprint.clone(),
+                    from_bank: false,
+                }));
+            }
+            out[i] = Some(a);
+        }
+        Ok(out.into_iter().map(|a| a.expect("analysé")).collect())
+    })
+}

@@ -36,10 +36,10 @@
   }
   load();
 
-  async function sync(id: number) {
+  async function sync(id: number, full = false) {
     busy = id;
     try {
-      reports[id] = await api.syncLink(id);
+      reports[id] = full ? await api.bankFetchHistory(id) : await api.syncLink(id);
     } finally {
       busy = null;
       await load();
@@ -236,6 +236,12 @@
           <button class="btn" disabled={busy !== null} onclick={() => sync(l.id)}>
             {busy === l.id ? "Synchro…" : "Synchroniser"}
           </button>
+          {#if l.provider === "enable_banking" && l.status === "active"}
+            <button class="btn ghost" disabled={busy !== null} onclick={() => sync(l.id, true)}
+              title="Redemande toutes les opérations que la banque accepte de fournir (souvent 13 à 24 mois au mieux)">
+              Tout l'historique
+            </button>
+          {/if}
           {#if confirmDelete === l.id}
             <button class="btn danger" onclick={() => remove(l.id)}>Confirmer</button>
           {:else}
