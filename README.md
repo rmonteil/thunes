@@ -127,6 +127,22 @@ L'immobilier est projeté en valeur brute, moins le capital restant dû du créd
 Les variantes (« + Variante ») se comparent sur un même graphique. Les scénarios sont
 enregistrés dans le coffre chiffré.
 
+## Compte commun
+
+Menu **Compte commun**. Chaque mois, chacun saisit ses revenus (pré-remplis depuis le mois
+précédent ou le profil des Indicateurs), on fixe le budget du compte commun et Thunes calcule le
+virement de chacun : au prorata des revenus, à parts égales, en parts fixes (ex. 70/30) ou à
+« reste à vivre égal ». Option : déduire le solde déjà présent au-delà d'un matelas. Chaque
+virement est arrondi à l'unité supérieure choisie. Les mois enregistrés forment l'historique ;
+un crédit du même montant (à 1 € près) sur le compte est repéré comme « reçu ».
+
+À l'ouverture de l'écran, la connexion bancaire du compte commun est synchronisée. Le **budget
+conseillé** vient des dépenses réelles du compte (opérations synchronisées ou importées, virements
+internes et versements des membres exclus) : moyenne pondérée des 6 derniers mois, tendance
+récente (±10 % au plus), saisonnalité (même mois l'an dernier, pour moitié) et une marge d'une
+demi-variabilité mensuelle (15 % au plus), arrondi à 10 €. Il signale aussi un surplus ou un
+dépassement récurrent par rapport aux budgets passés.
+
 ## Feuille de route
 
 1. ✅ Socle et vue patrimoine : coffre chiffré, comptes, saisie des valeurs, tableau de bord.

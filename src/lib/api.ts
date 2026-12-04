@@ -670,6 +670,107 @@ export interface GiftPlan {
   simulation: { value_cents: number; taxable_cents: number; duties_cents: number; effective_rate: number };
 }
 
+// ------------------------------------------------------------ compte commun
+
+export type SplitMode = "prorata" | "egal" | "parts" | "reste_a_vivre";
+
+export interface JointSettings {
+  account_id: number | null;
+  persons: number[];
+  mode: SplitMode;
+  rounding_cents: number;
+  cushion_cents: number;
+  deduct_balance: boolean;
+}
+
+export interface Participant {
+  person_id: number;
+  income_cents: number;
+  share_bp: number | null;
+  paid: boolean;
+}
+
+export interface PlanInput {
+  month: string;
+  budget_cents: number;
+  mode: SplitMode;
+  deduct_balance: boolean;
+  cushion_cents: number;
+  rounding_cents: number;
+  participants: Participant[];
+  note: string;
+}
+
+export interface Contribution {
+  person_id: number;
+  income_cents: number;
+  share_bp: number | null;
+  amount_cents: number;
+  share: number;
+  effort: number | null;
+  remaining_cents: number;
+  paid: boolean;
+  received_on: string | null;
+}
+
+export interface JointPlan {
+  month: string;
+  budget_cents: number;
+  mode: SplitMode;
+  deduct_balance: boolean;
+  cushion_cents: number;
+  rounding_cents: number;
+  balance_cents: number | null;
+  balance_used_cents: number;
+  to_transfer_cents: number;
+  total_cents: number;
+  contributions: Contribution[];
+  recommended_cents: number | null;
+  note: string;
+}
+
+export interface MonthActivity {
+  month: string;
+  spent_cents: number;
+  saved_cents: number;
+  credits_cents: number;
+  operations: number;
+  partial: boolean;
+}
+
+export interface MonthReview {
+  month: string;
+  budget_cents: number | null;
+  transferred_cents: number | null;
+  spent_cents: number;
+  gap_cents: number | null;
+  partial: boolean;
+}
+
+export interface Recommendation {
+  budget_cents: number;
+  low_cents: number;
+  high_cents: number;
+  factors: { label: string; amount_cents: number; detail: string }[];
+  months_used: number;
+  confidence: string;
+  advice: string[];
+}
+
+export interface JointOverview {
+  month: string;
+  settings: JointSettings;
+  account: Account | null;
+  balance: { date: string; cents: number } | null;
+  plan: JointPlan | null;
+  draft: PlanInput;
+  recommendation: Recommendation | null;
+  activity: MonthActivity[];
+  reviews: MonthReview[];
+  plans: JointPlan[];
+  profile_incomes: Record<string, number>;
+}
+
 export const api = {
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   unlock: (password: string, create: boolean) => invoke<void>("unlock", { password, create }),
@@ -742,6 +843,15 @@ export const api = {
   financeProfile: () => invoke<FinanceProfile>("finance_profile"),
   saveFinanceProfile: (profile: FinanceProfile) => invoke<void>("save_finance_profile", { profile }),
   financeIndicators: (scope: Scope | null = null) => invoke<Indicators>("finance_indicators", { scope }),
+
+  jointOverview: (month: string | null = null) => invoke<JointOverview>("joint_overview", { month }),
+  saveJointSettings: (settings: JointSettings) => invoke<void>("save_joint_settings", { settings }),
+  jointPreview: (input: PlanInput) => invoke<JointPlan>("joint_preview", { input }),
+  saveJointPlan: (input: PlanInput, recommendedCents: number | null) =>
+    invoke<JointOverview>("save_joint_plan", { input, recommendedCents }),
+  deleteJointPlan: (month: string) => invoke<JointOverview>("delete_joint_plan", { month }),
+  setJointPaid: (month: string, personId: number, paid: boolean) =>
+    invoke<void>("set_joint_paid", { month, personId, paid }),
 };
 
 export function errorMessage(e: unknown): string {

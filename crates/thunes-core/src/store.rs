@@ -12,6 +12,7 @@ use crate::vault::{self, VaultPaths};
 mod imports;
 mod people;
 mod finance;
+mod joint;
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
 
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.
@@ -169,6 +170,32 @@ const MIGRATIONS: &[&str] = &[r#"
     INSERT INTO account_owners (account_id, person_id, share_bp)
         SELECT a.id, 1, COALESCE(MAX(1, MIN(10000, CAST(ROUND(p.share_pct * 100) AS INTEGER))), 10000)
         FROM accounts a LEFT JOIN properties p ON p.account_id = a.id;
+"#, r#"
+    -- compte commun : un plan par mois, un virement par personne
+    CREATE TABLE joint_months (
+        month              TEXT    PRIMARY KEY,
+        account_id         INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+        budget_cents       INTEGER NOT NULL,
+        mode               TEXT    NOT NULL,
+        deduct_balance     INTEGER NOT NULL DEFAULT 0,
+        cushion_cents      INTEGER NOT NULL DEFAULT 0,
+        rounding_cents     INTEGER NOT NULL DEFAULT 100,
+        balance_cents      INTEGER,
+        balance_used_cents INTEGER NOT NULL DEFAULT 0,
+        to_transfer_cents  INTEGER NOT NULL,
+        recommended_cents  INTEGER,
+        note               TEXT    NOT NULL DEFAULT '',
+        updated_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE TABLE joint_contributions (
+        month         TEXT    NOT NULL REFERENCES joint_months(month) ON DELETE CASCADE,
+        person_id     INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+        income_cents  INTEGER NOT NULL,
+        share_bp      INTEGER,
+        amount_cents  INTEGER NOT NULL,
+        paid          INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (month, person_id)
+    );
 "#];
 
 pub struct Store {
