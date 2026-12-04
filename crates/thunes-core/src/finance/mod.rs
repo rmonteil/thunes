@@ -1506,7 +1506,6 @@ fn health(
 fn insights(
     budget: &Budget,
     savings: &SavingsRate,
-    measured: &Measured,
     spending: &Spending,
     emergency: &Emergency,
     debt: &Debt,
@@ -1516,6 +1515,8 @@ fn insights(
     div: &Diversification,
     today: NaiveDate,
 ) -> Vec<Insight> {
+    // Les données manquantes (revenus, frais, dates, total versé, catégories)
+    // sont listées par `crate::gaps`, pas ici : une info à un seul endroit.
     let mut out = vec![];
     macro_rules! push {
         ($l:expr, $t:expr, $d:expr $(,)?) => {
@@ -1531,10 +1532,6 @@ fn insights(
         };
     }
 
-    if !budget.has_incomes {
-        push!(Level::Info, "Renseigne tes revenus".into(), "Salaire, primes, 13e mois… Sans eux, pas de taux d'épargne ni de taux d'endettement.".into());
-        act!(InsightAction::view("Saisir mon budget", "budget", Some("flux")));
-    }
     if let (Some(rate), Some(max)) = (budget.savings_rate, budget.max_savings_rate) {
         let gap = budget.discretionary_monthly_cents;
         if max - rate > 0.15 && gap > 0 {
@@ -1590,10 +1587,6 @@ fn insights(
         push!(Level::Warning, format!("Frais élevés sur {}", f.name), format!("{:.2} %/an, soit {} par an et environ {} de manque à gagner sur 20 ans.", f.fee * 100.0, euros(f.annual_cents), euros(f.cost_20y_cents)).replace('.', ","));
         act!(InsightAction::account("Vérifier les frais", f.account_id, "fee"));
     }
-    if fees.accounts.iter().any(|f| f.estimated && f.fee > 0.0) {
-        push!(Level::Info, "Frais estimés".into(), "Certains frais sont des moyennes du marché : renseigne les vrais taux pour un calcul juste.".into());
-        act!(fees.accounts.iter().find(|f| f.estimated && f.fee > 0.0).and_then(|f| InsightAction::account("Saisir les vrais frais", f.account_id, "fee")));
-    }
     for cl in &ceilings.accounts {
         if cl.fill >= 0.999 {
             push!(Level::Info, format!("{} au plafond", cl.name), "Les nouveaux versements devront aller ailleurs (assurance vie, PEA…).".into());
@@ -1607,10 +1600,6 @@ fn insights(
                 format!("{} passe un cap fiscal le {}", m.name, d.format("%d/%m/%Y")),
                 if m.kind == AccountKind::AssuranceVie { "Après 8 ans : abattement annuel de 4 600 € (9 200 € pour un couple) sur les gains retirés.".into() } else { "Après 5 ans : retraits possibles sans clôturer le PEA, gains soumis aux seuls prélèvements sociaux.".into() },
             ),
-            (None, _) => {
-                push!(Level::Info, format!("Date d'ouverture de {} ?", m.name), "Renseigne-la pour suivre son avantage fiscal.".into());
-                act!(InsightAction::account("Indiquer la date", m.account_id, "opened"));
-            }
             _ => {}
         }
     }
@@ -1619,14 +1608,6 @@ fn insights(
     }
     for i in div.institutions.iter().filter(|i| i.over_guarantee) {
         push!(Level::Warning, format!("Plus de 100 000 € de dépôts chez {}", i.institution), "La garantie des dépôts couvre 100 000 € par personne et par banque.".into());
-    }
-    if !measured.excluded_accounts.is_empty() {
-        push!(Level::Info, "Montant versé manquant".into(), format!("Sans « montant versé », impossible de séparer versements et plus-values pour : {}.", measured.excluded_accounts.join(", ")));
-        act!(measured.excluded_accounts.first().map(|n| InsightAction { label: "Saisir le total versé".into(), account_name: Some(n.clone()), field: Some("invested".into()), ..Default::default() }));
-    }
-    if spending.unknown_share > 0.25 {
-        push!(Level::Info, "Dépenses non catégorisées".into(), format!("{} de tes dépenses n'ont pas de catégorie : ajoute des règles pour les plus fréquentes.", pct(spending.unknown_share)));
-        act!(InsightAction::view("Classer mes opérations", "reglages", Some("categories")));
     }
     out.sort_by_key(|i| match i.level {
         Level::Warning => 0,
@@ -1673,7 +1654,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let peers = if individual { None } else { peers(inp.age, &wealth) };
     let health = health(&savings, &emergency, &debt, &fees, &diversification, peers.as_ref(), &fire);
     let ifi = ifi(&tracks, inp.today);
-    let mut insights = insights(&budget, &savings, &measured, &spending, &emergency, &debt, &fire, &fees, &ceilings, &diversification, inp.today);
+    let mut insights = insights(&budget, &savings, &spending, &emergency, &debt, &fire, &fees, &ceilings, &diversification, inp.today);
     if ifi.taxable_cents >= IFI_THRESHOLD_CENTS {
         insights.push(Insight {
             level: Level::Warning,

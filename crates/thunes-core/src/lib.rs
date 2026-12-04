@@ -12,6 +12,7 @@ pub mod crypto;
 pub mod dvf;
 pub mod error;
 pub mod finance;
+pub mod gaps;
 pub mod import;
 pub mod joint;
 pub mod ledger;

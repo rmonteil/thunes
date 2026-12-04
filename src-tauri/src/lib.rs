@@ -3,6 +3,7 @@
 mod crypto;
 mod dragdrop;
 mod finance;
+mod gaps;
 mod import;
 mod joint;
 mod operations;
@@ -415,6 +416,8 @@ pub fn run() {
             finance::set_account_meta,
             finance::delete_category_rule,
             finance::finance_indicators,
+            gaps::data_gaps,
+            gaps::dismiss_data_gap,
             people::list_persons,
             people::create_person,
             people::update_person,

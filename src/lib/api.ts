@@ -1383,6 +1383,34 @@ export interface JointOverview {
   profile_incomes: Record<string, number>;
 }
 
+// ------------------------------------------------------------ ce qu'il manque
+
+export type GapArea = "securite" | "comptes" | "historique" | "famille" | "budget" | "impots" | "transmission" | "immobilier" | "crypto";
+export type GapWeight = "essentiel" | "utile" | "bonus";
+export interface GapFix {
+  label: string;
+  kind: "account" | "person" | "life_clause" | "view" | "budget_editor" | "import" | "crypto" | "backup" | "add_account" | "add_property";
+  id: number | null;
+  field: string | null;
+  view: string | null;
+  tab: string | null;
+}
+export interface DataGap {
+  id: string;
+  area: GapArea;
+  weight: GapWeight;
+  title: string;
+  why: string;
+  fix: GapFix | null;
+  account_id: number | null;
+}
+export interface GapsReport {
+  score: number;
+  checks: number;
+  gaps: DataGap[];
+  dismissed: DataGap[];
+}
+
 export const api = {
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   unlock: (password: string, create: boolean) => invoke<void>("unlock", { password, create }),
@@ -1515,6 +1543,8 @@ export const api = {
   saveCategoryRule: (rule: CategoryRule, index: number | null, reclassify: boolean) =>
     invoke<number>("save_category_rule", { rule, index, reclassify }),
   financeIndicators: (scope: Scope | null = null) => invoke<Indicators>("finance_indicators", { scope }),
+  dataGaps: () => invoke<GapsReport>("data_gaps"),
+  dismissDataGap: (id: string, dismissed: boolean) => invoke<void>("dismiss_data_gap", { id, dismissed }),
 
   jointOverview: (month: string | null = null) => invoke<JointOverview>("joint_overview", { month }),
   saveJointSettings: (settings: JointSettings) => invoke<void>("save_joint_settings", { settings }),

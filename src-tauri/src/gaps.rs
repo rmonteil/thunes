@@ -1,0 +1,88 @@
+//! « Ce qu'il manque » : rassemble ce que le coffre sait pour lister les
+//! données absentes ou anciennes (voir `thunes_core::gaps`).
+
+use std::collections::{BTreeMap, HashSet};
+
+use chrono::{Local, NaiveDate};
+use tauri::State;
+use thunes_core::gaps::{self, Report};
+use thunes_core::people::Scope;
+use thunes_core::{Result, Store};
+
+use crate::AppState;
+
+const DISMISSED_KEY: &str = "data_gaps_dismissed";
+
+fn dismissed(s: &Store) -> Result<HashSet<String>> {
+    Ok(s.get_setting(DISMISSED_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+}
+
+pub(crate) fn report(s: &Store, today: NaiveDate) -> Result<Report> {
+    let accounts = s.list_accounts()?;
+    let valuations = s.all_valuations()?;
+    let profile = s.finance_profile()?;
+    let links = s.list_links()?;
+    let persons = s.list_persons()?;
+    let me = s.me()?;
+    let union = s.couple_union()?;
+    let contracts = s.life_contracts()?;
+    let payslips = s.list_payslips()?;
+    let notice = s.tax_notice()?;
+    let properties = s.list_properties()?;
+    let market_deps: HashSet<String> = s.market_imports()?.into_iter().map(|m| m.departement).collect();
+    let ops = s.operations_coverage()?;
+    // Part des dépenses sans catégorie : la même que celle des indicateurs.
+    let unknown_share = if ops.is_empty() { 0.0 } else { crate::finance::indicators_for(s, &Scope::default(), today)?.spending.unknown_share };
+    let mut crypto_issues: BTreeMap<String, usize> = BTreeMap::new();
+    let crypto_txs = s.list_crypto_txs()?.len();
+    if crypto_txs > 0 {
+        let (report, _) = crate::crypto::compute(s)?;
+        for i in &report.issues {
+            *crypto_issues.entry(i.code.to_string()).or_default() += 1;
+        }
+    }
+    let last_backup = s.get_setting("last_backup")?.and_then(|d| NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok());
+    let dismissed = dismissed(s)?;
+    Ok(gaps::report(&gaps::Inputs {
+        today,
+        accounts: &accounts,
+        valuations: &valuations,
+        profile: &profile,
+        links: &links,
+        persons: &persons,
+        me,
+        union,
+        contracts: &contracts,
+        payslips: &payslips,
+        tax_notice: notice.as_ref(),
+        properties: &properties,
+        market_deps: &market_deps,
+        ops: &ops,
+        unknown_share,
+        crypto_txs,
+        crypto_issues: &crypto_issues,
+        last_backup,
+        dismissed: &dismissed,
+    }))
+}
+
+#[tauri::command]
+pub fn data_gaps(state: State<'_, AppState>) -> Result<Report> {
+    state.with_store(|s| report(s, Local::now().date_naive()))
+}
+
+/// Ignore un point (« je n'en ai pas ») ou le fait revenir.
+#[tauri::command]
+pub fn dismiss_data_gap(state: State<'_, AppState>, id: String, dismissed: bool) -> Result<()> {
+    state.with_store(|s| {
+        let mut set = self::dismissed(s)?;
+        if dismissed {
+            set.insert(id);
+        } else {
+            set.remove(&id);
+        }
+        let mut list: Vec<&String> = set.iter().collect();
+        list.sort();
+        s.set_setting(DISMISSED_KEY, &serde_json::to_string(&list).expect("JSON"))
+    })
+}

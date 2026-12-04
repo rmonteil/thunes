@@ -43,6 +43,8 @@ export const nav = $state<{
   cryptoTab: CryptoTab;
   /** Opération crypto à mettre en avant dans l'historique. */
   cryptoTx: number | null;
+  /** Panneau « Ce qu'il manque » ouvert. */
+  gapsOpen: boolean;
 }>({
   view: "patrimoine",
   budgetTab: "flux",
@@ -60,7 +62,13 @@ export const nav = $state<{
   cryptoOpen: false,
   cryptoTab: "positions",
   cryptoTx: null,
+  gapsOpen: false,
 });
+
+/** Ouvre le panneau « Ce qu'il manque » (toutes les données à compléter). */
+export function openGaps() {
+  nav.gapsOpen = true;
+}
 
 export type CryptoTab = "positions" | "historique" | "impots";
 

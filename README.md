@@ -12,7 +12,10 @@ Aucun serveur, aucun compte en ligne.
 
 Cinq écrans, chaque information à un seul endroit :
 
-- **Patrimoine** : santé financière (score, taux d'épargne, précaution, endettement,
+- **Patrimoine** : « Ce qu'il manque » (taux de complétude des données et points à compléter :
+  valeurs anciennes, historique incomplet, relevés manquants, frais, dates d'ouverture, profil,
+  clauses bénéficiaires, avis d'impôt, bulletins, biens, prêts, cryptos, sauvegarde ; chacun mène
+  à l'endroit où le compléter, Ctrl+K « Ce qu'il manque » pour tout voir), santé financière (score, taux d'épargne, précaution, endettement,
   indépendance), valeur nette, évolution, répartition, comptes, performance et frais des
   placements, crédits, banques. Un clic sur un compte ouvre sa fiche (valeurs, montant versé,
   frais annuels, date d'ouverture).
@@ -22,7 +25,7 @@ Cinq écrans, chaque information à un seul endroit :
 - **Objectifs** : indépendance financière, autonomie, capacité d'emprunt, projections par
   scénarios, plafonds de versement et ancienneté fiscale.
 - **Transmission** : donations et abattements par personne.
-- **Réglages** : connexions et relevés (avec les mois manquants), personnes, règles de
+- **Réglages** : connexions et relevés (période couverte par compte), personnes, règles de
   catégories, hypothèses (inflation, taux de retrait…), apparence et verrouillage.
 
 Raccourcis : **Ctrl+K** pour aller n'importe où, ouvrir un compte ou chercher une opération ;

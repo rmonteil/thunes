@@ -6,18 +6,7 @@
   import { go, runInsightAction as runAction } from "./nav.svelte";
   import { people } from "./scope.svelte";
 
-  import { api } from "./api";
-  import { onMount } from "svelte";
-
   let { ind }: { ind: Indicators } = $props();
-
-  // Rappel de sauvegarde : rien ne protège d'une panne de disque sinon.
-  let backupDue = $state(false);
-  onMount(() => {
-    api.lastBackup().then((d) => {
-      backupDue = !d || (Date.now() - Date.parse(d)) / 86_400_000 > 30;
-    }).catch(() => {});
-  });
 
   // Ouvert si l'utilisateur l'a laissé ouvert, ou s'il y a une alerte à lire.
   let stored: string | null = null;
@@ -27,22 +16,10 @@
     /* stockage indisponible */
   }
   let open = $state(stored === "1");
-  const hasWarning = $derived(backupDue || ind.insights.some((i) => i.level === "warning"));
+  const hasWarning = $derived(ind.insights.some((i) => i.level === "warning"));
   $effect(() => {
     if (hasWarning && stored !== "0") open = true;
   });
-
-  async function backupNow() {
-    backupMsg = "";
-    try {
-      const path = await api.exportBackup();
-      backupDue = false;
-      backupMsg = `✓ Sauvegarde enregistrée : ${path}`;
-    } catch (e) {
-      backupMsg = String(e);
-    }
-  }
-  let backupMsg = $state("");
 
   // Art. 790 A bis : don logement exonéré jusqu'au 31/12/2026 (prolongation 2027 non votée).
   const HOUSING_GIFT_END = "2026-12-31";
@@ -114,17 +91,8 @@
       </div>
       <div class="insights">
         <h3>Ce qu'il faut retenir</h3>
-        {#if ind.insights.length === 0 && !backupDue && !housingGift}<p class="muted small">Rien à signaler.</p>{/if}
+        {#if ind.insights.length === 0 && !housingGift}<p class="muted small">Rien à signaler.</p>{/if}
         <ul>
-          {#if backupDue}
-            <li class="warning">
-              <span class="icon" aria-hidden="true">⚠</span>
-              <div><b>Pas de sauvegarde récente</b><div class="muted small">Une panne ou un mot de passe oublié, et tout est perdu. Une sauvegarde chiffrée prend 2 secondes.</div>
-                <button class="bridge" onclick={backupNow}>Créer une sauvegarde maintenant</button>
-                <button class="bridge" onclick={() => go("reglages", "securite")}>Options</button></div>
-            </li>
-          {/if}
-          {#if backupMsg}<li class="info"><span class="icon" aria-hidden="true">ℹ</span><div class="muted small">{backupMsg}</div></li>{/if}
           {#if housingGift}
             <li class="info">
               <span class="icon" aria-hidden="true">ℹ</span>

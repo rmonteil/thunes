@@ -5,7 +5,8 @@
   import DropOverlay from "$lib/DropOverlay.svelte";
   import { listenWindowDrops, setDropFallback } from "$lib/drop.svelte";
   import Dashboard from "$lib/Dashboard.svelte";
-  import GettingStarted from "$lib/GettingStarted.svelte";
+  import DataGaps from "$lib/DataGaps.svelte";
+  import DataGapsPanel from "$lib/DataGapsPanel.svelte";
   import Health from "$lib/Health.svelte";
   import Investments from "$lib/Investments.svelte";
   import AccountForm from "$lib/AccountForm.svelte";
@@ -162,6 +163,12 @@
     nav.openAccountId = null;
   });
 
+  /** Passerelles « ce qu'il manque » qui ouvrent un formulaire d'ajout. */
+  const gapHandlers = {
+    addAccount: () => (form = { account: null }),
+    addProperty: () => (propertyForm = { account: null }),
+  };
+
   function paletteAction(a: string) {
     if (a === "add-account") form = { account: null };
     else if (a === "add-property") propertyForm = { account: null };
@@ -196,6 +203,7 @@
       } else if (e.key === "Escape" && !palette) {
         if (addMenu) addMenu = false;
         else if (nav.importOpen) nav.importOpen = false;
+        else if (nav.gapsOpen) nav.gapsOpen = false;
         else if (form) form = null;
         else if (propertyForm) propertyForm = null;
         else selected = null;
@@ -311,12 +319,7 @@
           <p class="muted">Rien dans ce périmètre. Change les filtres ci-dessus, ou renseigne les titulaires de tes comptes.</p>
         </div>
       {:else if data}
-        <GettingStarted
-          accountCount={allAccounts.length}
-          propertyCount={properties.length}
-          {ind}
-          onAddAccount={() => (form = { account: null })}
-          onAddProperty={() => (propertyForm = { account: null })} />
+        <DataGaps version={dataVersion} handlers={gapHandlers} />
         <Dashboard {data} {ind} onOpen={(a) => (selected = a)}>
           {#snippet health()}{#if ind}<Health {ind} />{/if}{/snippet}
         </Dashboard>
@@ -392,6 +395,19 @@
         <button class="btn ghost" onclick={() => (nav.cryptoOpen = false)} aria-label="Fermer">✕</button>
       </header>
       <CryptoPanel version={dataVersion} onChanged={refresh} />
+    </aside>
+  </div>
+{/if}
+
+{#if status?.unlocked && nav.gapsOpen}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="drawer-veil" onclick={(e) => e.target === e.currentTarget && (nav.gapsOpen = false)}>
+    <aside class="drawer" aria-label="Ce qu'il manque">
+      <header>
+        <h2>Ce qu'il manque <span class="muted sub">données à compléter pour des chiffres justes</span></h2>
+        <button class="btn ghost" onclick={() => (nav.gapsOpen = false)} aria-label="Fermer">✕</button>
+      </header>
+      <DataGapsPanel handlers={gapHandlers} />
     </aside>
   </div>
 {/if}

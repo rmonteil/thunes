@@ -141,7 +141,7 @@ pub fn platform_account(s: &Store, platform: &str, create: bool) -> Result<Optio
     Ok(Some(s.create_account(&NewAccount { name, institution: label, kind: AccountKind::Crypto })?))
 }
 
-fn compute(s: &Store) -> Result<(Report, Vec<Tx>)> {
+pub(crate) fn compute(s: &Store) -> Result<(Report, Vec<Tx>)> {
     let txs = s.list_crypto_txs()?;
     let prices = s.crypto_prices()?;
     Ok((tax::analyze(&txs, &prices, Local::now().date_naive()), txs))

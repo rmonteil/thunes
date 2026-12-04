@@ -1,0 +1,181 @@
+use super::*;
+use crate::finance::profile::{AccountMeta, Frequency, IncomeLine};
+
+fn d(s: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+}
+
+fn acc(id: i64, kind: AccountKind) -> Account {
+    Account { id, name: format!("compte {id}"), institution: String::new(), kind, currency: "EUR".into(), archived: false, created_at: String::new(), link_id: None }
+}
+
+fn val(account_id: i64, date: &str, invested: Option<i64>) -> Valuation {
+    Valuation { id: 0, account_id, date: d(date), value_cents: 100_000, source: "manual".into(), invested_cents: invested }
+}
+
+fn person(id: i64, relation: Relation, birth: Option<&str>) -> Person {
+    Person { id, name: format!("P{id}"), relation, birth_date: birth.map(d), color: None, in_household: true, archived: false, death_date: None }
+}
+
+struct F {
+    accounts: Vec<Account>,
+    valuations: Vec<Valuation>,
+    profile: FinanceProfile,
+    persons: Vec<Person>,
+    union: Option<Union>,
+    ops: HashMap<i64, OpsCoverage>,
+    last_backup: Option<NaiveDate>,
+    dismissed: HashSet<String>,
+    payslips: Vec<Payslip>,
+    notice: Option<TaxNotice>,
+}
+
+impl F {
+    fn new() -> Self {
+        Self {
+            accounts: vec![],
+            valuations: vec![],
+            profile: FinanceProfile::default(),
+            persons: vec![person(1, Relation::Moi, Some("1985-04-02"))],
+            union: None,
+            ops: HashMap::new(),
+            last_backup: Some(d("2026-11-20")),
+            dismissed: HashSet::new(),
+            payslips: vec![],
+            notice: None,
+        }
+    }
+    fn run(&self) -> Report {
+        let deps = HashSet::new();
+        let issues = BTreeMap::new();
+        report(&Inputs {
+            today: d("2026-12-04"),
+            accounts: &self.accounts,
+            valuations: &self.valuations,
+            profile: &self.profile,
+            links: &[],
+            persons: &self.persons,
+            me: 1,
+            union: self.union,
+            contracts: &[],
+            payslips: &self.payslips,
+            tax_notice: self.notice.as_ref(),
+            properties: &[],
+            market_deps: &deps,
+            ops: &self.ops,
+            unknown_share: 0.0,
+            crypto_txs: 0,
+            crypto_issues: &issues,
+            last_backup: self.last_backup,
+            dismissed: &self.dismissed,
+        })
+    }
+}
+
+fn ids(r: &Report) -> Vec<String> {
+    r.gaps.iter().map(|g| g.id.clone()).collect()
+}
+
+#[test]
+fn investment_account_without_fee_or_invested() {
+    let mut f = F::new();
+    f.accounts.push(acc(7, AccountKind::AssuranceVie));
+    f.valuations.push(val(7, "2026-11-30", None));
+    let r = f.run();
+    let ids = super::tests::ids(&r);
+    assert!(ids.contains(&"fee:7".to_string()));
+    assert!(ids.contains(&"invested:7".to_string()));
+    assert!(ids.contains(&"opened:7".to_string()));
+    assert!(!ids.contains(&"stale:7".to_string()));
+    let fee = r.gaps.iter().find(|g| g.id == "fee:7").unwrap();
+    assert!(fee.why.contains("0,75 %"), "{}", fee.why);
+    assert_eq!(fee.fix.as_ref().unwrap().field.as_deref(), Some("fee"));
+
+    f.profile.accounts.insert(7, AccountMeta { annual_fee: Some(0.005), opened_on: Some(d("2012-03-01")) });
+    let r = f.run();
+    let ids = super::tests::ids(&r);
+    assert!(!ids.contains(&"fee:7".to_string()));
+    // ouvert en 2012, valeur connue seulement depuis 2026 : historique incomplet
+    assert!(ids.contains(&"history:7".to_string()));
+}
+
+#[test]
+fn stale_and_missing_values() {
+    let mut f = F::new();
+    f.accounts.push(acc(1, AccountKind::LivretA));
+    f.accounts.push(acc(2, AccountKind::Ldds));
+    f.valuations.push(val(1, "2026-01-31", None));
+    let ids = ids(&f.run());
+    assert!(ids.contains(&"stale:1".to_string()));
+    assert!(ids.contains(&"value:2".to_string()));
+}
+
+#[test]
+fn operations_holes_recent_and_depth() {
+    let mut f = F::new();
+    f.accounts.push(acc(3, AccountKind::CompteCourant));
+    f.valuations.push(val(3, "2026-12-01", None));
+    let mut cov = OpsCoverage { first: Some(d("2026-03-02")), last: Some(d("2026-09-28")), ..Default::default() };
+    for m in ["2026-03", "2026-04", "2026-06", "2026-07", "2026-09"] {
+        cov.months.insert(m.into());
+    }
+    f.ops.insert(3, cov);
+    let r = f.run();
+    let holes = r.gaps.iter().find(|g| g.id == "holes:3").expect("trous");
+    assert!(holes.title.starts_with("2 mois"), "{}", holes.title);
+    assert!(holes.why.contains("mai 2026") && holes.why.contains("août 2026"), "{}", holes.why);
+    assert!(ids(&r).contains(&"recent:3".to_string()));
+    assert!(ids(&r).contains(&"depth:3".to_string()));
+}
+
+#[test]
+fn family_union_and_birth_dates() {
+    let mut f = F::new();
+    f.persons[0].birth_date = None;
+    f.persons.push(person(2, Relation::Conjoint, None));
+    f.persons.push(person(3, Relation::Enfant, Some("2015-01-01")));
+    let r = f.run();
+    let ids = super::tests::ids(&r);
+    assert!(ids.contains(&"birth:me".to_string()));
+    assert!(ids.contains(&"birth:2".to_string()));
+    assert!(!ids.contains(&"birth:3".to_string()));
+    assert!(ids.contains(&"union".to_string()));
+    assert!(!ids.contains(&"family".to_string()));
+    // les points essentiels d'abord
+    assert_eq!(r.gaps[0].weight, Weight::Essentiel);
+    f.union = Some(Union::Pacse);
+    assert!(!super::tests::ids(&f.run()).contains(&"union".to_string()));
+}
+
+#[test]
+fn dismissed_points_count_as_done() {
+    let mut f = F::new();
+    let before = f.run();
+    assert!(ids(&before).contains(&"home".to_string()));
+    f.dismissed.insert("home".into());
+    let after = f.run();
+    assert!(!ids(&after).contains(&"home".to_string()));
+    assert_eq!(after.dismissed.len(), 1);
+    assert!(after.score > before.score);
+}
+
+#[test]
+fn backup_and_tax_notice() {
+    let mut f = F::new();
+    f.last_backup = None;
+    f.profile.incomes.push(IncomeLine { id: "a".into(), person_id: Some(1), label: "Salaire".into(), kind: IncomeKind::Salaire, amount_cents: 300_000, frequency: Frequency::Mensuel, from_payslips: false });
+    let r = f.run();
+    assert_eq!(r.gaps[0].id, "backup");
+    let ids1 = ids(&r);
+    assert!(ids1.contains(&"tax_notice".to_string()));
+    assert!(ids1.contains(&"payslips:1".to_string()));
+    f.notice = Some(TaxNotice { year: Some(2023), taxable_cents: Some(4_000_000), parts: Some(1.0), ..Default::default() });
+    let ids2 = ids(&f.run());
+    assert!(ids2.contains(&"tax_notice_old:2025".to_string()));
+}
+
+#[test]
+fn month_labels() {
+    assert_eq!(month_label("2024-02"), "févr. 2024");
+    assert_eq!(list_months(&["2024-01".into(), "2024-02".into()]), "janv. 2024, févr. 2024");
+}

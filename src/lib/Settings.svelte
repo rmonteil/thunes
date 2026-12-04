@@ -49,7 +49,7 @@
       pwBusy = false;
     }
   }
-  import { nav, openImport, openOperations, type SettingsTab } from "./nav.svelte";
+  import { nav, openGaps, openImport, openOperations, type SettingsTab } from "./nav.svelte";
 
   type ThemeMode = "auto" | "light" | "dark";
   let {
@@ -151,7 +151,6 @@
   }
 
   const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "Compte supprimé";
-  const monthLabel = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
 </script>
 
 <div class="wrap">
@@ -168,13 +167,13 @@
       <div class="card-head">
         <div>
           <h3>Historique des opérations</h3>
-          <p class="muted small">Ce que Thunes connaît de chaque compte. Un mois sans aucune opération signale souvent un relevé manquant.</p>
+          <p class="muted small">Ce que Thunes connaît de chaque compte. Les relevés manquants (mois sans opération, relevés récents) sont listés dans <button class="link inline" onclick={openGaps}>Ce qu'il manque</button>.</p>
         </div>
         <button class="btn" onclick={openImport}>Importer des relevés</button>
       </div>
       {#if coverage.length}
         <table>
-          <thead><tr><th>Compte</th><th>Du</th><th>Au</th><th class="right">Opérations</th><th>Source</th><th>Mois manquants</th></tr></thead>
+          <thead><tr><th>Compte</th><th>Du</th><th>Au</th><th class="right">Opérations</th><th>Source</th></tr></thead>
           <tbody>
             {#each coverage as c (c.account_id)}
               <tr>
@@ -183,7 +182,6 @@
                 <td>{date(c.last)}</td>
                 <td class="right num">{c.count.toLocaleString("fr-FR")}</td>
                 <td class="muted small">{#if c.from_bank && c.from_import}banque et relevés{:else if c.from_bank}banque{:else}relevés{/if}</td>
-                <td class="small">{#if c.gaps.length}<span class="gap">{c.gaps.slice(0, 6).map(monthLabel).join(", ")}{c.gaps.length > 6 ? ` +${c.gaps.length - 6}` : ""}</span>{:else}<span class="muted">aucun</span>{/if}</td>
               </tr>
             {/each}
           </tbody>
@@ -314,7 +312,6 @@
   .small { font-size: 12px; }
   .muted { color: var(--text-secondary); }
   .error { color: var(--bad); }
-  .gap { color: var(--warn); }
   .tiny { padding: 2px 8px; }
   .rules-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .rules-head h3 { display: flex; gap: 6px; align-items: center; }
@@ -325,6 +322,7 @@
   td.label { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .link { background: none; border: none; padding: 0; color: inherit; cursor: pointer; font: inherit; text-align: left; }
   .link:hover { color: var(--link); }
+  .link.inline { color: var(--link); font-size: inherit; }
   h4 { font-size: 13px; margin: 10px 0 0; }
   .row-actions { display: flex; gap: 8px; }
   .pw-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: end; }

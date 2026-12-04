@@ -1,0 +1,96 @@
+// « Ce qu'il manque » : un seul rapport, partagé par la carte de Patrimoine et
+// le panneau détaillé, et la façon de suivre chaque passerelle.
+import { api, errorMessage, type DataGap, type GapArea, type GapFix, type GapsReport, type GapWeight } from "./api";
+import { go, nav, openAccount, openBudgetEditor, openCrypto, openImport, openLifeClause, openPerson, type BudgetTab, type CryptoTab, type SettingsTab, type View } from "./nav.svelte";
+
+export const AREAS: Record<GapArea, string> = {
+  securite: "Sécurité",
+  comptes: "Comptes et placements",
+  historique: "Historique",
+  famille: "Famille et profil",
+  budget: "Budget et revenus",
+  impots: "Impôts",
+  transmission: "Transmission",
+  immobilier: "Immobilier",
+  crypto: "Crypto",
+};
+export const AREA_ORDER = Object.keys(AREAS) as GapArea[];
+
+export const WEIGHTS: Record<GapWeight, string> = {
+  essentiel: "Essentiel",
+  utile: "Utile",
+  bonus: "Pour affiner",
+};
+
+export const gaps = $state<{ report: GapsReport | null; error: string; note: string }>({ report: null, error: "", note: "" });
+
+export async function loadGaps() {
+  try {
+    gaps.report = await api.dataGaps();
+    gaps.error = "";
+  } catch (e) {
+    gaps.error = errorMessage(e);
+  }
+}
+
+export async function dismissGap(g: DataGap, dismissed = true) {
+  try {
+    await api.dismissDataGap(g.id, dismissed);
+    await loadGaps();
+  } catch (e) {
+    gaps.error = errorMessage(e);
+  }
+}
+
+/** Actions que seul l'écran principal sait faire (formulaires d'ajout). */
+export interface FixHandlers {
+  addAccount: () => void;
+  addProperty: () => void;
+}
+
+/** Suit la passerelle d'un manque ; ferme le panneau détaillé si on change d'écran. */
+export async function runFix(f: GapFix, h: FixHandlers) {
+  gaps.note = "";
+  if (f.kind === "backup") {
+    try {
+      const path = await api.exportBackup();
+      gaps.note = `✓ Sauvegarde enregistrée : ${path}`;
+      await loadGaps();
+    } catch (e) {
+      gaps.error = errorMessage(e);
+    }
+    return;
+  }
+  nav.gapsOpen = false;
+  switch (f.kind) {
+    case "account":
+      if (f.id !== null) {
+        go("patrimoine");
+        openAccount(f.id, f.field);
+      }
+      break;
+    case "person":
+      if (f.id !== null) openPerson(f.id);
+      break;
+    case "life_clause":
+      if (f.id !== null) openLifeClause(f.id);
+      break;
+    case "budget_editor":
+      openBudgetEditor();
+      break;
+    case "import":
+      openImport();
+      break;
+    case "crypto":
+      openCrypto((f.tab ?? "positions") as CryptoTab);
+      break;
+    case "add_account":
+      h.addAccount();
+      break;
+    case "add_property":
+      h.addProperty();
+      break;
+    default:
+      if (f.view) go(f.view as View, (f.tab ?? undefined) as BudgetTab | SettingsTab | undefined);
+  }
+}

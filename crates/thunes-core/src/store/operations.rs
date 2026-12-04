@@ -168,6 +168,26 @@ impl Store {
     }
 
     /// Toutes les opérations, des plus récentes aux plus anciennes.
+    /// Couverture des opérations par compte : mois présents, première et
+    /// dernière date (pour « ce qu'il manque »).
+    pub fn operations_coverage(&self) -> Result<std::collections::HashMap<i64, crate::gaps::OpsCoverage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT account_id, substr(date, 1, 7), MIN(date), MAX(date) FROM operations GROUP BY account_id, substr(date, 1, 7)",
+        )?;
+        let mut out: std::collections::HashMap<i64, crate::gaps::OpsCoverage> = std::collections::HashMap::new();
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?;
+        for row in rows {
+            let (id, month, min, max) = row?;
+            let e = out.entry(id).or_default();
+            let min = parse_date(2, &min)?;
+            let max = parse_date(3, &max)?;
+            e.first = Some(e.first.map_or(min, |d| d.min(min)));
+            e.last = Some(e.last.map_or(max, |d| d.max(max)));
+            e.months.insert(month);
+        }
+        Ok(out)
+    }
+
     pub fn all_operation_rows(&self) -> Result<Vec<OperationRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, account_id, date, value_date, label, counterparty, amount_cents, source, category, note

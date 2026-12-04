@@ -3,7 +3,7 @@
   // chercher une opération, lancer une action. Tout au clavier.
   import type { Account } from "./api";
   import { KIND_LABELS } from "./format";
-  import { go, nav, openBudgetEditor, openCrypto, openImport, openOperations } from "./nav.svelte";
+  import { go, nav, openBudgetEditor, openCrypto, openGaps, openImport, openOperations } from "./nav.svelte";
 
   type Action = "add-account" | "add-property" | "sync" | "lock" | "theme-light" | "theme-dark" | "theme-auto";
   let {
@@ -25,6 +25,7 @@
     { id: "p-ops", group: "Aller à", label: "Budget › Opérations", hint: "toutes les opérations", run: () => openOperations({}) },
     { id: "p-classer", group: "Aller à", label: "Opérations à classer", run: () => openOperations({ uncategorized: true }) },
     { id: "p-commun", group: "Aller à", label: "Budget › Compte commun", hint: "virements du mois", run: () => go("budget", "commun") },
+    { id: "p-manque", group: "Aller à", label: "Ce qu'il manque", hint: "données à compléter, historique manquant, profil", run: () => openGaps() },
     { id: "p-objectifs", group: "Aller à", label: "Objectifs", hint: "indépendance financière, projections, plafonds", run: () => go("objectifs") },
     { id: "p-transmission", group: "Aller à", label: "Transmission", hint: "donations, abattements", run: () => go("transmission") },
     { id: "p-crypto", group: "Aller à", label: "Mes cryptos", hint: "positions, plus-values, historique Coinbase et Binance", run: () => openCrypto("positions") },
