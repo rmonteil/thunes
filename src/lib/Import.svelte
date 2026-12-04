@@ -87,10 +87,11 @@
       acceptErrors = false;
       if (forAccount === null) {
         accountId = p.account_id ?? NEW;
-        newName = p.institution ? `${p.institution}` : file.name.replace(/\.[^.]+$/, "");
+        const base = p.institution ? `${p.institution}` : file.name.replace(/\.[^.]+$/, "");
+        newName = p.account_kind ? `${base} ${KIND_LABELS[p.account_kind]}` : base;
         newInstitution = p.institution ?? "";
         const f = p.format.toLowerCase();
-        newKind = f.includes("pdf") && p.institution === "Yomoni" ? "assurance_vie" : "compte_courant";
+        newKind = p.account_kind ?? (f.includes("pdf") && p.institution === "Yomoni" ? "assurance_vie" : "compte_courant");
       }
       if (p.analysis.needs_closing_balance) {
         showClosing = true;
@@ -117,6 +118,19 @@
 
   const hasErrors = $derived(preview?.analysis.checks.some((c) => c.level === "error") ?? false);
   const selected = $derived(rows.filter((r) => r.selected));
+  /** Valeurs déjà présentes avec un autre montant, laissées décochées. */
+  const differing = $derived(
+    rows.filter(
+      (r) =>
+        !r.selected &&
+        r.existing &&
+        (r.existing.value_cents !== r.value_cents ||
+          (r.invested_cents !== null && r.invested_cents !== r.existing.invested_cents)),
+    ),
+  );
+  function replaceDiffering() {
+    for (const r of differing) r.selected = true;
+  }
   const hasInvested = $derived(rows.some((r) => r.invested_cents !== null));
   const newOps = $derived(preview?.analysis.operations.filter((o) => !o.duplicate) ?? []);
   const canSave = $derived(
@@ -321,6 +335,9 @@
     <div class="section-head">
       <h2>Valeurs à enregistrer</h2>
       <span class="muted">{selected.length} cochée(s) sur {rows.length}</span>
+      {#if differing.length > 0}
+        <button class="linklike" onclick={replaceDiffering}>Remplacer les {differing.length} valeur(s) qui diffèrent</button>
+      {/if}
     </div>
     {#if rows.length === 0}
       <p class="muted">Aucune valeur proposée.</p>

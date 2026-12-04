@@ -356,6 +356,8 @@ export interface ImportPreview {
   format: string;
   institution: string | null;
   account_hint: string | null;
+  /** Type de contrat deviné (PER, assurance vie…), pour un nouveau compte. */
+  account_kind: AccountKind | null;
   account_id: number | null;
   suggested: boolean;
   analysis: {
@@ -389,6 +391,7 @@ export interface ParsedFile {
   format: string;
   institution: string | null;
   account_hint: string | null;
+  account_kind?: AccountKind | null;
   operations: ParsedOp[];
   balances: { date: string; value_cents: number; kind: "opening" | "closing"; evidence: string; date_guessed: boolean }[];
   invested: { date: string; cents: number; evidence: string }[];

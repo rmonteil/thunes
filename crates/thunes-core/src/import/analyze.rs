@@ -437,6 +437,20 @@ pub fn analyze(
             ));
         }
     }
+    let compared = valuations.iter().filter(|v| v.existing.is_some()).count();
+    if conflicts.len() >= 3 && conflicts.len() * 2 > valuations.len() && conflicts.len() * 2 > compared {
+        checks.push(check(
+            Level::Warning,
+            "Est-ce le bon compte ?",
+            format!(
+                "{} valeur(s) sur {} ne correspondent pas à celles déjà enregistrées sur ce compte : elles ne seront pas écrites. \
+                 Si ce fichier concerne un autre contrat, choisis le bon compte ou crée-en un nouveau. \
+                 S'il corrige un historique déjà importé, remplace les valeurs qui diffèrent.",
+                conflicts.len(),
+                valuations.len()
+            ),
+        ));
+    }
     if !conflicts.is_empty() {
         let more = if conflicts.len() > 4 { format!(" … et {} autre(s)", conflicts.len() - 4) } else { String::new() };
         checks.push(check(
@@ -534,6 +548,24 @@ mod tests {
         assert!(!a.needs_closing_balance);
         assert_eq!(a.valuations.last().unwrap().value_cents, 1000);
         assert_eq!(a.valuations[0].value_cents, 700);
+    }
+
+    #[test]
+    fn history_over_another_contract_asks_for_the_account() {
+        // L'historique d'une assurance vie déposé sur le PER : mêmes fins de mois, autres montants.
+        let months = ["2026-07-31", "2026-08-31", "2026-09-30", "2026-10-31"];
+        let p = Parsed { balances: months.iter().map(|m| bal(m, 50000, BalanceKind::Closing)).collect(), ..Default::default() };
+        let existing: Vec<_> = months
+            .iter()
+            .map(|m| ExistingValuation { date: d(m), value_cents: 580000, invested_cents: None, source: "import".into() })
+            .collect();
+        let a = analyze(&p, &[], &existing, None, None, today());
+        assert!(a.valuations.iter().all(|v| !v.selected));
+        assert!(a.checks.iter().any(|c| c.title == "Est-ce le bon compte ?" && c.detail.contains("4 valeur(s) sur 4")));
+        // Un compte vide ne déclenche rien.
+        let a = analyze(&p, &[], &[], None, None, today());
+        assert!(a.valuations.iter().all(|v| v.selected));
+        assert!(!a.checks.iter().any(|c| c.title == "Est-ce le bon compte ?"));
     }
 
     #[test]

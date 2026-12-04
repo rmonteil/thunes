@@ -69,10 +69,11 @@
       if (it.accountId === NEW && !newAccounts[k]) {
         const inst = it.section.parsed.institution ?? "";
         const hint = it.section.parsed.account_hint;
+        const kind = it.section.parsed.account_kind ?? null;
         newAccounts[k] = {
-          name: `${inst || "Compte"}${hint ? ` …${hint.slice(-4)}` : ""}`,
+          name: `${inst || "Compte"}${kind ? ` ${KIND_LABELS[kind]}` : ""}${hint ? ` …${hint.slice(-4)}` : ""}`,
           institution: inst,
-          kind: "compte_courant",
+          kind: kind ?? "compte_courant",
         };
       }
     }
@@ -116,7 +117,8 @@
     // Même numéro de compte : même destination, sauf choix explicite.
     for (const it of items) if (!it.chosen && groupKey(it.section) === k) it.accountId = value;
     if (value === NEW && !newAccounts[k]) {
-      newAccounts[k] = { name: items[i].section.parsed.institution ?? "Compte", institution: items[i].section.parsed.institution ?? "", kind: "compte_courant" };
+      const p = items[i].section.parsed;
+      newAccounts[k] = { name: p.institution ?? "Compte", institution: p.institution ?? "", kind: p.account_kind ?? "compte_courant" };
     }
     analyseAll();
   }
