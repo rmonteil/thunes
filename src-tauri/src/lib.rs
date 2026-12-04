@@ -182,6 +182,42 @@ fn delete_valuation(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_valuation(id))
 }
 
+/// Versement du jour : le total versé se cumule tout seul ; sans valeur
+/// connue, Thunes l'estime.
+#[tauri::command]
+fn add_deposit(
+    state: State<'_, AppState>,
+    account_id: i64,
+    date: NaiveDate,
+    amount_cents: Cents,
+    value_cents: Option<Cents>,
+) -> Result<Valuation> {
+    state.with_store(|s| s.add_deposit(account_id, date, amount_cents, value_cents))
+}
+
+/// Ligne dont la valeur est inconnue (« je ne sais pas ») : elle sera estimée.
+#[tauri::command]
+fn set_unknown_value(state: State<'_, AppState>, account_id: i64, date: NaiveDate, invested_cents: Cents) -> Result<Valuation> {
+    state.with_store(|s| s.set_unknown_value(account_id, date, invested_cents))
+}
+
+#[tauri::command]
+fn update_valuation(
+    state: State<'_, AppState>,
+    id: i64,
+    date: NaiveDate,
+    value_cents: Option<Cents>,
+    invested_cents: Option<Cents>,
+) -> Result<Valuation> {
+    state.with_store(|s| s.update_valuation(id, date, value_cents, invested_cents))
+}
+
+/// Transforme des « versements du jour » saisis par erreur en cumul.
+#[tauri::command]
+fn cumulate_invested(state: State<'_, AppState>, account_id: i64) -> Result<()> {
+    state.with_store(|s| s.cumulate_invested(account_id))
+}
+
 /// Tableau de bord d'un périmètre (personnes, types de patrimoine) ; sans
 /// périmètre, tout le foyer.
 #[tauri::command]
@@ -364,6 +400,10 @@ pub fn run() {
             list_valuations,
             set_valuation,
             delete_valuation,
+            add_deposit,
+            set_unknown_value,
+            update_valuation,
+            cumulate_invested,
             get_dashboard,
             create_property,
             list_properties,

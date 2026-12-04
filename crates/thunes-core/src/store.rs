@@ -17,6 +17,7 @@ mod life;
 mod operations;
 mod salary;
 mod crypto;
+mod deposits;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
@@ -481,6 +482,7 @@ impl Store {
         )?;
         // Bien immobilier : une valeur saisie sert de nouveau point de départ aux estimations.
         self.refresh_estimates(account_id)?;
+        self.refresh_deposit_estimates(account_id)?;
         self.conn
             .query_row(
                 &format!("{VALUATION_SELECT} WHERE account_id = ?1 AND date = ?2"),
@@ -498,6 +500,7 @@ impl Store {
         let Some(account_id) = account_id else { return Err(Error::NotFound) };
         self.conn.execute("DELETE FROM valuations WHERE id = ?1", [id])?;
         self.refresh_estimates(account_id)?;
+        self.refresh_deposit_estimates(account_id)?;
         Ok(())
     }
 

@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use chrono::{Datelike, Months, NaiveDate};
 use serde::Serialize;
 
+use crate::deposits;
 use crate::finance::profile::{FinanceProfile, IncomeKind, default_fee};
 use crate::life_insurance::{Contract, Union};
 use crate::model::{Account, AccountKind, Link, LinkStatus, Valuation};
@@ -345,13 +346,19 @@ pub fn report(inp: &Inputs) -> Report {
             account_id: Some(id),
         }));
         if let Some(last) = v.last().filter(|_| !synced && !crypto_auto) {
-            let days = (today - last.date).num_days();
-            c.check(Weight::Utile, (days > 92).then(|| Gap {
+            // Les versements saisis sans valeur ne donnent qu'une estimation.
+            let known = v.iter().rev().find(|x| x.source != deposits::SOURCE);
+            let days = (today - known.map_or(last.date, |k| k.date)).num_days();
+            let why = match known {
+                None => "Sa valeur est estimée d'après tes versements seulement. Saisis sa valeur d'aujourd'hui (elle est sur ton appli bancaire) : Thunes en déduira aussi les valeurs passées.".to_string(),
+                Some(k) => format!("Dernière valeur connue le {}, il y a {} mois : ton patrimoine d'aujourd'hui est approximatif.", date_label(k.date), days / 30),
+            };
+            c.check(Weight::Utile, (known.is_none() || days > 92).then(|| Gap {
                 id: format!("stale:{id}"),
                 area: Area::Comptes,
                 weight: Weight::Utile,
                 title: format!("Valeur de « {name} » à mettre à jour"),
-                why: format!("Dernière valeur connue le {}, il y a {} mois : ton patrimoine d'aujourd'hui est approximatif.", date_label(last.date), days / 30),
+                why,
                 fix: Some(Fix::account(id, "value", "Mettre à jour")),
                 account_id: Some(id),
             }));
@@ -404,6 +411,17 @@ pub fn report(inp: &Inputs) -> Report {
                     account_id: Some(id),
                 }));
             }
+            // Total versé qui baisse : un versement du jour saisi à la place du cumul.
+            let invested: Vec<_> = v.iter().map(|x| x.invested_cents).collect();
+            c.check(Weight::Essentiel, deposits::invested_drops(&invested).then(|| Gap {
+                id: format!("invested_drop:{id}"),
+                area: Area::Historique,
+                weight: Weight::Essentiel,
+                title: format!("Total versé qui baisse sur « {name} »"),
+                why: "Le total versé est le cumul de tes versements depuis l'ouverture : il ne baisse qu'après un retrait. Sinon, ce sont sans doute des versements du jour, que Thunes peut additionner en un clic.".into(),
+                fix: Some(Fix::account(id, "history", "Vérifier l'historique")),
+                account_id: Some(id),
+            }));
         }
 
         // Historique de la valeur : courbes et performance démarrent à la première valeur.
