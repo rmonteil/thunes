@@ -1450,6 +1450,13 @@ export const api = {
   setValuation: (accountId: number, date: string, valueCents: number, investedCents: number | null = null) =>
     invoke<Valuation>("set_valuation", { accountId, date, valueCents, investedCents }),
   deleteValuation: (id: number) => invoke<void>("delete_valuation", { id }),
+  addDeposit: (accountId: number, date: string, amountCents: number, valueCents: number | null) =>
+    invoke<Valuation>("add_deposit", { accountId, date, amountCents, valueCents }),
+  setUnknownValue: (accountId: number, date: string, investedCents: number) =>
+    invoke<Valuation>("set_unknown_value", { accountId, date, investedCents }),
+  updateValuation: (id: number, date: string, valueCents: number | null, investedCents: number | null) =>
+    invoke<Valuation>("update_valuation", { id, date, valueCents, investedCents }),
+  cumulateInvested: (accountId: number) => invoke<void>("cumulate_invested", { accountId }),
   createProperty: (name: string, institution: string, property: Property) =>
     invoke<Property>("create_property", { name, institution, property }),
   updateProperty: (accountId: number, name: string, institution: string, archived: boolean, property: Property) =>

@@ -25,7 +25,7 @@ function accountValue(ctx: HelpCtx): HelpEntry {
   if (k && MARKET.includes(k))
     return {
       title: "Valeur du compte",
-      text: "La valeur totale du compte au cours du jour : tes titres (actions, ETF) plus les espèces non investies qui dorment dessus.",
+      text: "La valeur totale du compte (l'encours) à cette date : tes titres (actions, ETF) plus les espèces non investies qui dorment dessus. Pour une date passée dont tu ignores la valeur, note plutôt un versement : Thunes l'estimera.",
       example: "8 420 € de titres + 580 € d'espèces : saisis 9 000 €.",
       where: "Le montant « valorisation » ou « total du portefeuille » de ta banque inclut déjà les espèces. Ne prends pas la seule ligne « titres ».",
     };
@@ -77,9 +77,9 @@ function accountInvested(ctx: HelpCtx): HelpEntry {
       ? "Sur ta plateforme, additionne tes achats et dépôts en euros, moins tes ventes et retraits."
       : "Sur le relevé annuel, ligne « cumul des versements » ou « versements bruts ».");
   return {
-    title: "Total versé",
-    text: "Ce qui est sorti de ta poche : la somme de tes versements, frais d'entrée compris (avant frais), moins ce que tu as retiré. Il sert à calculer ta plus-value réelle.",
-    example: "Versement initial 5 000 € + 12 × 100 € − retrait 1 000 € : saisis 5 200 €.",
+    title: "Total versé (depuis l'ouverture)",
+    text: "Le cumul de TOUS tes versements depuis l'ouverture jusqu'à cette date, moins ce que tu as retiré. Ce n'est pas le versement du jour : il ne fait que grimper au fil des versements. Il sert à séparer ton argent de tes gains. Pour noter un seul versement, choisis plutôt « J'ai fait un versement » : Thunes fait l'addition.",
+    example: "1 000 € versés en janvier puis 500 € en mars : la ligne de mars a un total versé de 1 500 €.",
     where,
   };
 }
@@ -147,6 +147,17 @@ const STATIC = {
     title: "Date d'ouverture",
     text: "Elle compte pour la fiscalité : 8 ans pour l'assurance vie, 5 ans pour le PEA. Pour une assurance vie, prends la date d'effet du contrat ; pour un PEA, la date du premier versement.",
     where: "Sur les conditions particulières du contrat ou le premier relevé.",
+  },
+  "deposit.amount": {
+    title: "Montant versé ce jour-là",
+    text: "Seulement ce que tu as versé ce jour-là. Thunes l'ajoute à tes versements précédents pour tenir le total versé à jour, y compris pour un versement oublié dans le passé.",
+    example: "Virement de 200 € vers ton PEA le 5 mars : saisis 200.",
+    where: "Dans l'historique des opérations du compte, ou sur ton relevé de compte courant (virement sortant).",
+  },
+  "deposit.value": {
+    title: "Valeur du compte ce jour-là",
+    text: "L'encours total du compte ce jour-là, versement compris. Personne ne le sait pour une date passée : laisse « Je ne sais pas » coché. Thunes l'estime à partir des valeurs que tu connais (la valeur d'aujourd'hui suffit) et l'affiche avec un ≈.",
+    example: "Tu connais la valeur d'aujourd'hui (12 400 €) mais pas celle de mars 2023 : laisse coché, saisis seulement 12 400 € aujourd'hui.",
   },
   "valuation.date": { text: "Le jour où ta banque affichait ce montant. Par défaut, aujourd'hui.", example: "Relevé de fin d'année : 31/12/2025." },
   "owners": {

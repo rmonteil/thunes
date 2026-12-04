@@ -6,7 +6,8 @@
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
   import Help from "./Help.svelte";
-  import { checkFee, checkValuation } from "./checks";
+  import { checkFee, checkInvestedTrend, checkValuation } from "./checks";
+  import { cumulatePreview, firstDrop, investedAt, investedNeighbours, isEstimated } from "./valuations";
   import { typicalFee } from "./institutions";
   import { go, nav as navState, openCrypto, openImport, openLifeClause, openOperations } from "./nav.svelte";
   import { tick } from "svelte";
@@ -25,8 +26,16 @@
   let newDate = $state(today());
   let newValue = $state("");
   let newInvested = $state("");
+  /** Le total versé a été retouché à la main : on ne le préremplit plus. */
+  let investedTouched = $state(false);
+  /** Comptes à versements : « Mettre à jour la valeur » ou « J'ai fait un versement ». */
+  let mode = $state<"value" | "deposit">("value");
+  let depositAmount = $state("");
+  let depositValueKnown = $state(false);
   let error = $state("");
   let confirmDelete = $state(false);
+  /** Total versé qui baisse : un second clic confirme (cas d'un retrait). */
+  let confirmTrend = $state(false);
 
   // Caractéristiques du compte : saisies ici seulement (frais, ouverture).
   const FEE_KINDS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "scpi", "metaux", "autre"];
@@ -76,7 +85,8 @@
     hasDonation = dm ? (await api.transmissionReport()).donations.some((d) => d.account_id === account.id) : true;
     if (!resetInputs) return;
     if (showFee || showOpened) meta = await api.accountMeta(account.id);
-    newInvested = lastInvested() !== null ? (lastInvested()! / 100).toFixed(2).replace(".", ",") : "";
+    investedTouched = false;
+    prefillInvested();
     await focusRequested();
   }
 
@@ -92,6 +102,12 @@
     el.focus();
     el.classList.add("flash");
     setTimeout(() => el.classList.remove("flash"), 1800);
+  }
+
+  const euros = (c: number | null) => (c !== null ? (c / 100).toFixed(2).replace(".", ",") : "");
+  /** Total versé proposé : celui connu à la date choisie (un cumul ne change qu'avec un versement). */
+  function prefillInvested() {
+    if (!investedTouched) newInvested = euros(investedAt(valuations, newDate));
   }
 
   /** Dernier cumul de versements connu (les valorisations sont triées de la plus récente à la plus ancienne). */
@@ -136,12 +152,135 @@
       openedOn: meta.opened_on,
     });
   });
+  const trendChecks = $derived.by(() => {
+    const inv = showInvested && mode === "value" && newInvested.trim() ? parseEuros(newInvested) : null;
+    if (inv === null) return [];
+    return checkInvestedTrend({ invested: inv, ...investedNeighbours(valuations, newDate) });
+  });
+  const depositChecks = $derived.by(() => {
+    const out = checkValuation({
+      kind: account.kind,
+      date: newDate,
+      today: today(),
+      value: depositValueKnown && newValue.trim() ? parseEuros(newValue) : null,
+      invested: null,
+      openedOn: meta.opened_on,
+    });
+    const amount = depositAmount.trim() ? parseEuros(depositAmount) : null;
+    if (depositAmount.trim() && (amount === null || amount <= 0))
+      out.push({ level: "block", message: "Montant invalide : écris par exemple 200 ou 1 500,50." });
+    return out;
+  });
+  /** Ce que deviendra le total versé après ce versement. */
+  const depositTotal = $derived.by(() => {
+    const amount = depositAmount.trim() ? parseEuros(depositAmount) : null;
+    if (amount === null || amount <= 0) return null;
+    const later = valuations.filter((v) => v.date > newDate && v.invested_cents !== null).length;
+    return { total: (investedAt(valuations, newDate) ?? 0) + amount, later };
+  });
+
+  // Historique : versement du jour saisi à la place du cumul.
+  const drop = $derived(showInvested ? firstDrop(valuations) : null);
+  const repair = $derived(drop ? cumulatePreview(valuations) : []);
+  let repairing = $state(false);
+  async function cumulate() {
+    repairing = true;
+    try {
+      await api.cumulateInvested(account.id);
+      await load(false);
+      onChanged();
+    } catch (err) {
+      error = errorMessage(err);
+    } finally {
+      repairing = false;
+    }
+  }
+
+  // Modifier une ligne de l'historique.
+  let editId = $state<number | null>(null);
+  let editDate = $state("");
+  let editValue = $state("");
+  let editUnknown = $state(false);
+  let editInvested = $state("");
+  let editError = $state("");
+  function startEdit(v: Valuation) {
+    editId = v.id;
+    editDate = v.date;
+    editUnknown = isEstimated(v);
+    editValue = editUnknown ? "" : euros(Math.abs(v.value_cents));
+    editInvested = euros(v.invested_cents);
+    editError = "";
+  }
+  const editChecks = $derived.by(() => {
+    if (editId === null) return [];
+    const inv = showInvested && editInvested.trim() ? parseEuros(editInvested) : null;
+    return [
+      ...checkValuation({
+        kind: account.kind,
+        date: editDate,
+        today: today(),
+        value: !editUnknown && editValue.trim() ? parseEuros(editValue) : null,
+        invested: inv,
+        openedOn: meta.opened_on,
+      }),
+      ...(inv !== null ? checkInvestedTrend({ invested: inv, ...investedNeighbours(valuations, editDate, editId) }) : []),
+    ];
+  });
+  async function saveEdit(e: SubmitEvent) {
+    e.preventDefault();
+    if (editId === null || editChecks.some((c) => c.level === "block")) return;
+    editError = "";
+    let value: number | null = null;
+    if (!editUnknown) {
+      value = parseEuros(editValue);
+      if (value === null) return void (editError = "Valeur invalide : écris par exemple 12 345,67.");
+      if (isDebt(account.kind)) value = -Math.abs(value);
+    }
+    let invested: number | null = null;
+    if (showInvested && editInvested.trim()) {
+      invested = parseEuros(editInvested);
+      if (invested === null) return void (editError = "Total versé invalide : écris par exemple 10 000.");
+    }
+    try {
+      await api.updateValuation(editId, editDate, value, invested);
+      editId = null;
+      await load(false);
+      onChanged();
+    } catch (err) {
+      editError = errorMessage(err);
+    }
+  }
   /** Comptes dont les opérations ont un sens (flux bancaires). */
   const hasOps = $derived(!!account.link_id || ["compte_courant", "livret_a", "ldds", "lep", "livret_jeune", "autre_livret", "cel"].includes(account.kind));
+
+  async function addDeposit(e: SubmitEvent) {
+    e.preventDefault();
+    error = "";
+    if (depositChecks.some((c) => c.level === "block")) return;
+    const amount = parseEuros(depositAmount);
+    if (amount === null || amount <= 0) return void (error = "Montant invalide : écris par exemple 200.");
+    let value: number | null = null;
+    if (depositValueKnown) {
+      value = parseEuros(newValue);
+      if (value === null) return void (error = "Valeur invalide : écris par exemple 12 345,67, ou coche « Je ne sais pas ».");
+    }
+    try {
+      await api.addDeposit(account.id, newDate, amount, value);
+      depositAmount = "";
+      newValue = "";
+      await load(false);
+      investedTouched = false;
+      prefillInvested();
+      onChanged();
+    } catch (err) {
+      error = errorMessage(err);
+    }
+  }
 
   async function add(e: SubmitEvent) {
     e.preventDefault();
     error = "";
+    if (trendChecks.length && !confirmTrend) return void (confirmTrend = true);
     if (addChecks.some((c) => c.level === "block")) return;
     let cents = parseEuros(newValue);
     if (cents === null) {
@@ -161,7 +300,10 @@
     try {
       await api.setValuation(account.id, newDate, cents, invested);
       newValue = "";
-      await load();
+      confirmTrend = false;
+      await load(false);
+      investedTouched = false;
+      prefillInvested();
       onChanged();
     } catch (err) {
       error = errorMessage(err);
@@ -193,6 +335,11 @@
         borderColor: cssVar("var(--border)"),
         textStyle: { color: cssVar("var(--text-primary)") },
         valueFormatter: (v: number) => money(v * 100),
+        formatter: (ps: { data: unknown; value: [string, number] }[]) => {
+          const p = ps[0];
+          const est = !Array.isArray(p.data);
+          return `${date(p.value[0])}<br/>${est ? "≈ " : ""}${money(p.value[1] * 100)}${est ? " (estimée)" : ""}`;
+        },
       },
       xAxis: { type: "time", show: false },
       yAxis: { type: "value", show: false, scale: true },
@@ -205,7 +352,9 @@
           lineStyle: { width: 2, color },
           itemStyle: { color },
           areaStyle: { color, opacity: 0.12 },
-          data: pts.map((v) => [v.date, v.value_cents / 100]),
+          data: pts.map((v) =>
+            isEstimated(v) ? { value: [v.date, v.value_cents / 100], symbol: "emptyCircle", itemStyle: { opacity: 0.7 } } : [v.date, v.value_cents / 100],
+          ),
         },
       ],
     };
@@ -220,7 +369,10 @@
         {KIND_LABELS[account.kind]}{account.institution ? ` · ${account.institution}` : ""}
       </div>
       <h2>{account.name}</h2>
-      <div class="value num">{valuations[0] ? money(valuations[0].value_cents) : "—"}</div>
+      <div class="value num">{valuations[0] ? `${isEstimated(valuations[0]) ? "≈ " : ""}${money(valuations[0].value_cents)}` : "—"}</div>
+      {#if valuations[0] && isEstimated(valuations[0])}
+        <div class="stale small-note">Valeur estimée d'après tes versements : saisis la valeur d'aujourd'hui pour un chiffre juste.</div>
+      {/if}
       {#if gain}
         <div class="gain num" class:up={gain.delta > 0} class:down={gain.delta < 0}>
           {signedMoney(gain.delta)}{gain.pct !== null ? ` (${percent(gain.pct)})` : ""}
@@ -252,30 +404,69 @@
     </div>
   {/if}
 
-  <form class="add" class:with-invested={showInvested} onsubmit={add}>
-    <h3 class="muted">Ajouter une valeur</h3>
-    <div class="add-grid">
-      <label class="field">
-        <span>Date <Help topic="valuation.date" /></span>
-        <input class="input" type="date" bind:value={newDate} max={today()} />
-      </label>
-      <label class="field">
-        <span>{isDebt(account.kind) ? "Restant dû" : "Valeur"} <Help topic="account.value" ctx={{ kind: account.kind, institution: account.institution }} /></span>
-        <span class="money"><input class="input" data-field="value" bind:value={newValue} inputmode="decimal" /></span>
-      </label>
-      {#if showInvested}
-        <label class="field">
-          <span>Total versé <Help topic="account.invested" ctx={{ kind: account.kind, institution: account.institution }} /></span>
-          <span class="money"><input class="input" data-field="invested" bind:value={newInvested} inputmode="decimal" /></span>
-        </label>
-      {/if}
+  {#if showInvested}
+    <div class="modes" role="tablist" aria-label="Que veux-tu noter ?">
+      <button type="button" role="tab" class:on={mode === "value"} aria-selected={mode === "value"} onclick={() => (mode = "value")}>Mettre à jour la valeur</button>
+      <button type="button" role="tab" class:on={mode === "deposit"} aria-selected={mode === "deposit"} onclick={() => (mode = "deposit")}>J'ai fait un versement</button>
     </div>
-    {#each addChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
-    {#if showInvested}
-      <p class="muted small-note">Le total versé reprend la dernière saisie ; modifie-le si tu as versé depuis.</p>
-    {/if}
-    <button class="btn primary" disabled={!newValue.trim()}>Ajouter cette valeur</button>
-  </form>
+  {/if}
+
+  {#if showInvested && mode === "deposit"}
+    <form class="add with-invested" onsubmit={addDeposit}>
+      <p class="muted small-note">Note chaque versement, même ancien : Thunes tient le total versé à jour tout seul. La valeur du compte ce jour-là est facultative.</p>
+      <div class="add-grid">
+        <label class="field">
+          <span>Date <Help topic="valuation.date" /></span>
+          <input class="input" type="date" bind:value={newDate} max={today()} />
+        </label>
+        <label class="field">
+          <span>Montant versé <Help topic="deposit.amount" /></span>
+          <span class="money"><input class="input" data-field="deposit" bind:value={depositAmount} inputmode="decimal" placeholder="200" /></span>
+        </label>
+        <div class="field">
+          <span>Valeur du jour <Help topic="deposit.value" /></span>
+          {#if depositValueKnown}
+            <span class="money"><input class="input" bind:value={newValue} inputmode="decimal" aria-label="Valeur du compte ce jour-là" /></span>
+          {/if}
+          <label class="check"><input type="checkbox" checked={!depositValueKnown} onchange={(e) => (depositValueKnown = !e.currentTarget.checked)} /> Je ne sais pas</label>
+        </div>
+      </div>
+      {#each depositChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
+      {#if depositTotal}
+        <p class="small-note">
+          Total versé au {date(newDate)} : <b class="num">{money(depositTotal.total)}</b>{#if depositTotal.later}, et les {depositTotal.later > 1 ? `${depositTotal.later} lignes suivantes augmentent` : "ligne suivante augmente"} d'autant{/if}.
+          {#if !depositValueKnown}<span class="muted">La valeur de ce jour-là sera estimée (≈).</span>{/if}
+        </p>
+      {/if}
+      <button class="btn primary" disabled={!depositAmount.trim() || (depositValueKnown && !newValue.trim())}>Ajouter ce versement</button>
+    </form>
+  {:else}
+    <form class="add" class:with-invested={showInvested} onsubmit={add}>
+      {#if !showInvested}<h3 class="muted">Ajouter une valeur</h3>{/if}
+      <div class="add-grid">
+        <label class="field">
+          <span>Date <Help topic="valuation.date" /></span>
+          <input class="input" type="date" bind:value={newDate} max={today()} onchange={prefillInvested} />
+        </label>
+        <label class="field">
+          <span>{isDebt(account.kind) ? "Restant dû" : showInvested ? "Valeur totale" : "Valeur"} <Help topic="account.value" ctx={{ kind: account.kind, institution: account.institution }} /></span>
+          <span class="money"><input class="input" data-field="value" bind:value={newValue} inputmode="decimal" /></span>
+        </label>
+        {#if showInvested}
+          <label class="field">
+            <span>Total versé <Help topic="account.invested" ctx={{ kind: account.kind, institution: account.institution }} /></span>
+            <span class="money"><input class="input" data-field="invested" bind:value={newInvested} inputmode="decimal"
+              oninput={() => { investedTouched = true; confirmTrend = false; }} /></span>
+          </label>
+        {/if}
+      </div>
+      {#each [...addChecks, ...trendChecks] as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
+      {#if showInvested && !trendChecks.length}
+        <p class="muted small-note">Total versé = cumul de tous tes versements depuis l'ouverture, pas le versement du jour. Il est prérempli avec celui connu à cette date.</p>
+      {/if}
+      <button class="btn primary" disabled={!newValue.trim()}>{confirmTrend ? "Enregistrer quand même (retrait)" : "Ajouter cette valeur"}</button>
+    </form>
+  {/if}
   {#if error}<p class="error">{error}</p>{/if}
 
   {#if dm}
@@ -327,16 +518,62 @@
   {/if}
 
   <div class="list">
-    <h3 class="muted">Historique des valeurs</h3>
-    {#each valuations as v (v.id)}
-      <div class="item">
-        <span class="muted">{date(v.date)}</span>
-        <span class="num">
-          {money(v.value_cents)}
-          {#if v.invested_cents !== null}<span class="muted small-note"> · versé {money(v.invested_cents)}</span>{/if}
-        </span>
-        <button class="btn ghost small" onclick={() => remove(v.id)} aria-label="Supprimer">✕</button>
+    <h3 class="muted">Historique {showInvested ? "des valeurs et versements" : "des valeurs"}</h3>
+    {#if drop}
+      <div class="drop">
+        <p>
+          <b>Le total versé baisse le {date(drop.at.date)}</b> ({money(drop.at.invested_cents!)} après {money(drop.before.invested_cents!)} le {date(drop.before.date)}).
+          Il doit être le cumul de tous tes versements depuis l'ouverture. Si tu as saisi le versement du jour, Thunes peut tout additionner.
+        </p>
+        {#if repair.length}
+          <p class="muted small-note">
+            Par exemple, le {date(repair[0].v.date)} passera de {money(repair[0].from)} à {money(repair[0].to)}{repair.length > 1 ? ` (${repair.length} lignes corrigées)` : ""}. Pour un retrait, corrige plutôt la ligne à la main.
+          </p>
+        {/if}
+        <button class="btn small" data-field="history" disabled={repairing} onclick={cumulate}>Additionner mes versements</button>
       </div>
+    {/if}
+    {#if showInvested && valuations.length > 1}
+      <p class="muted small-note">Clique sur une ligne pour la modifier.</p>
+    {/if}
+    {#each valuations as v (v.id)}
+      {#if editId === v.id}
+        <form class="edit" onsubmit={saveEdit}>
+          <div class="add-grid" class:three={showInvested}>
+            <label class="field"><span>Date</span><input class="input" type="date" bind:value={editDate} max={today()} /></label>
+            <div class="field">
+              <span>{isDebt(account.kind) ? "Restant dû" : "Valeur"}</span>
+              {#if !editUnknown}<span class="money"><input class="input" bind:value={editValue} inputmode="decimal" aria-label="Valeur" /></span>{/if}
+              {#if showInvested}
+                <label class="check"><input type="checkbox" bind:checked={editUnknown} /> Je ne sais pas</label>
+              {/if}
+            </div>
+            {#if showInvested}
+              <label class="field"><span>Total versé (cumul)</span><span class="money"><input class="input" bind:value={editInvested} inputmode="decimal" /></span></label>
+            {/if}
+          </div>
+          {#each editChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
+          {#if editError}<small class="field-error">{editError}</small>{/if}
+          <div class="edit-actions">
+            <button type="button" class="btn ghost small danger" onclick={() => { editId = null; remove(v.id); }}>Supprimer</button>
+            <span class="grow"></span>
+            <button type="button" class="btn ghost small" onclick={() => (editId = null)}>Annuler</button>
+            <button class="btn primary small" disabled={!editUnknown && !editValue.trim()}>Enregistrer</button>
+          </div>
+        </form>
+      {:else}
+        <div class="item" class:estimated={isEstimated(v)}>
+          <button class="row" onclick={() => startEdit(v)} title={isEstimated(v) ? "Valeur estimée par Thunes d'après tes versements. Clique pour la modifier." : "Modifier cette ligne"}>
+            <span class="muted nowrap">{date(v.date)}</span>
+            <span class="num">
+              {isEstimated(v) ? "≈ " : ""}{money(v.value_cents)}
+              {#if isEstimated(v)}<span class="muted small-note"> estimée</span>{/if}
+              {#if v.invested_cents !== null}<span class="muted small-note"> · versé {money(v.invested_cents)}</span>{/if}
+            </span>
+          </button>
+          <button class="btn ghost small" onclick={() => remove(v.id)} aria-label="Supprimer la ligne du {date(v.date)}">✕</button>
+        </div>
+      {/if}
     {:else}
       <p class="muted">Aucune valeur saisie. Ajoute le solde actuel ci-dessus.</p>
     {/each}
@@ -395,9 +632,23 @@
   .small-note { font-size: 12px; margin-top: 4px; }
   .list { flex: none; display: flex; flex-direction: column; gap: 2px; }
   .list h3 { font-size: 12px; font-weight: 500; margin-bottom: 8px; }
+  .modes { display: flex; gap: 4px; padding: 3px; border-radius: var(--radius); background: var(--surface-2); }
+  .modes button { flex: 1; border: 0; background: transparent; color: var(--text-secondary); padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; font-size: 13px; }
+  .modes button.on { background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow); }
+  .check { white-space: nowrap; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+  .drop { border: 1px solid var(--warn); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; font-size: 13px; }
+  .drop .btn { align-self: flex-start; }
+  .edit { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+  .edit .add-grid.three { grid-template-columns: 1.1fr 1fr 1fr; }
+  .edit-actions { display: flex; gap: 8px; align-items: center; }
+  .grow { flex: 1; }
+  .nowrap { white-space: nowrap; }
+  .add-grid > .field > span:first-child { white-space: nowrap; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .estimated .num { font-style: italic; }
   .item {
     display: grid;
-    grid-template-columns: 1fr auto auto;
+    grid-template-columns: 1fr auto;
     align-items: center;
     gap: 12px;
     padding: 6px 8px;

@@ -9,6 +9,7 @@
 
 pub mod analytics;
 pub mod crypto;
+pub mod deposits;
 pub mod dvf;
 pub mod error;
 pub mod finance;
