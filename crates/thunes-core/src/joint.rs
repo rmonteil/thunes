@@ -803,7 +803,7 @@ mod tests {
     }
 
     fn op(account: i64, date: &str, label: &str, amount: Cents) -> Operation {
-        Operation { account_id: account, date: d(date), label: label.into(), amount_cents: amount }
+        Operation { account_id: account, date: d(date), label: label.into(), amount_cents: amount, category: None }
     }
 
     #[test]

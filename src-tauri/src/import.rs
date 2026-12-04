@@ -51,7 +51,7 @@ pub async fn import_preview(
             }
         };
         let (known, existing) = match account_id {
-            Some(id) => (s.operation_fingerprints(id)?, s.existing_valuations(id)?),
+            Some(id) => (s.existing_operations(id)?, s.existing_valuations(id)?),
             None => Default::default(),
         };
         let previous = s.previous_import_of(&hash)?;

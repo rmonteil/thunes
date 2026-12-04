@@ -3,6 +3,7 @@
 mod finance;
 mod import;
 mod joint;
+mod operations;
 mod people;
 mod projections;
 mod sync;
@@ -281,6 +282,10 @@ pub fn run() {
             sync::bank_complete,
             sync::sync_link,
             sync::sync_all,
+            sync::bank_fetch_history,
+            operations::operations_overview,
+            operations::set_operations_category,
+            operations::set_operation_note,
             projections::projection_context,
             projections::save_scenarios,
             projections::run_projections,

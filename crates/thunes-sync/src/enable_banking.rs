@@ -7,9 +7,11 @@
 //! 2. `start_auth` renvoie l'URL de la banque, où il se connecte ;
 //! 3. la banque redirige vers l'URL de l'application avec `?code=…` : il colle
 //!    cette URL, et `create_session` ouvre la session (valable ~180 jours) ;
-//! 4. `balances` lit les soldes à chaque synchronisation.
+//! 4. `balances` lit les soldes à chaque synchronisation ;
+//! 5. `transactions` lit les opérations : tout l'historique disponible
+//!    (stratégie « longest ») la première fois, puis les derniers jours.
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use thunes_core::model::AccountKind;
@@ -42,6 +44,26 @@ pub struct Config {
     pub valid_until: Option<String>,
     #[serde(default)]
     pub accounts: Vec<BankAccount>,
+    /// Historique des opérations déjà récupéré, par compte (uid).
+    #[serde(default)]
+    pub history: std::collections::BTreeMap<String, HistoryState>,
+}
+
+/// Où en est la récupération des opérations d'un compte.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HistoryState {
+    /// Tout l'historique disponible a été demandé au moins une fois.
+    #[serde(default)]
+    pub full_done: bool,
+    /// Opération la plus ancienne obtenue de la banque.
+    #[serde(default)]
+    pub oldest: Option<NaiveDate>,
+    /// Opération comptabilisée la plus récente obtenue.
+    #[serde(default)]
+    pub newest: Option<NaiveDate>,
+    /// Dernière récupération complète (horodatage RFC 3339).
+    #[serde(default)]
+    pub full_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -205,6 +227,148 @@ struct BalancesResponse {
     balances: Vec<Balance>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+struct Party {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct BankTxCode {
+    #[serde(default)]
+    description: Option<String>,
+}
+
+/// Opération telle que renvoyée par l'API (tous les champs sont facultatifs
+/// selon les banques).
+#[derive(Debug, Clone, Deserialize)]
+pub struct RawTransaction {
+    #[serde(default)]
+    entry_reference: Option<String>,
+    #[serde(default)]
+    transaction_id: Option<String>,
+    transaction_amount: BalanceAmount,
+    #[serde(default)]
+    creditor: Option<Party>,
+    #[serde(default)]
+    debtor: Option<Party>,
+    #[serde(default)]
+    bank_transaction_code: Option<BankTxCode>,
+    /// « CRDT » (crédit) ou « DBIT » (débit).
+    #[serde(default)]
+    credit_debit_indicator: Option<String>,
+    /// « BOOK » (comptabilisée), « PDNG » (à venir)…
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    booking_date: Option<String>,
+    #[serde(default)]
+    value_date: Option<String>,
+    #[serde(default)]
+    transaction_date: Option<String>,
+    #[serde(default)]
+    remittance_information: Option<Vec<String>>,
+    #[serde(default)]
+    note: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TransactionsPage {
+    #[serde(default)]
+    transactions: Vec<RawTransaction>,
+    #[serde(default)]
+    continuation_key: Option<String>,
+}
+
+/// Opération comptabilisée, normalisée (montant signé en centimes).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Transaction {
+    /// Identifiant stable fourni par la banque, s'il existe.
+    pub external_id: Option<String>,
+    pub date: NaiveDate,
+    pub value_date: Option<NaiveDate>,
+    pub label: String,
+    /// Contrepartie (bénéficiaire d'un débit, émetteur d'un crédit).
+    pub counterparty: Option<String>,
+    pub amount_cents: i64,
+    pub currency: String,
+}
+
+fn parse_day(s: &Option<String>) -> Option<NaiveDate> {
+    let s = s.as_deref()?.trim();
+    NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok()
+}
+
+impl RawTransaction {
+    /// Normalise ; `None` pour une opération non comptabilisée ou illisible.
+    pub fn normalize(&self) -> Option<Transaction> {
+        if let Some(st) = self.status.as_deref()
+            && st != "BOOK" {
+                return None;
+            }
+        let raw = parse_cents(&self.transaction_amount.amount)?;
+        // L'API donne un montant positif et le sens à part ; certaines banques
+        // signent déjà le montant : on respecte alors le signe fourni.
+        let amount_cents = match self.credit_debit_indicator.as_deref() {
+            Some("DBIT") => -raw.abs(),
+            Some("CRDT") => raw.abs(),
+            _ => raw,
+        };
+        let date = parse_day(&self.booking_date)
+            .or_else(|| parse_day(&self.transaction_date))
+            .or_else(|| parse_day(&self.value_date))?;
+        let counterparty = if amount_cents < 0 { &self.creditor } else { &self.debtor }
+            .as_ref()
+            .and_then(|p| p.name.clone())
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty());
+        let mut parts: Vec<String> = self
+            .remittance_information
+            .iter()
+            .flatten()
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|l| !l.is_empty())
+            .collect();
+        parts.dedup();
+        let mut label = parts.join(" ");
+        if label.is_empty() {
+            label = counterparty
+                .clone()
+                .or_else(|| self.note.clone())
+                .or_else(|| self.bank_transaction_code.as_ref().and_then(|c| c.description.clone()))
+                .unwrap_or_else(|| "Opération".into());
+        }
+        let external_id = self
+            .entry_reference
+            .clone()
+            .or_else(|| self.transaction_id.clone())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        Some(Transaction {
+            external_id,
+            date,
+            value_date: parse_day(&self.value_date),
+            label: label.chars().take(300).collect(),
+            counterparty,
+            amount_cents,
+            currency: self.transaction_amount.currency.to_uppercase(),
+        })
+    }
+}
+
+/// Résultat d'une récupération d'opérations.
+#[derive(Debug, Clone, Default)]
+pub struct Fetched {
+    pub transactions: Vec<Transaction>,
+    /// Pages lues.
+    pub pages: usize,
+    /// Arrêt au plafond de pages : l'historique est peut-être incomplet.
+    pub truncated: bool,
+}
+
+/// Plafond de sécurité contre une pagination qui ne finirait jamais.
+pub const MAX_PAGES: usize = 1_000;
+
 /// Choisit le solde le plus représentatif : comptable clôturé, puis
 /// comptable intrajournalier, puis prévisionnel, puis disponible.
 pub fn pick_balance(balances: &[Balance]) -> Option<(i64, String)> {
@@ -367,6 +531,45 @@ impl Client {
         })
     }
 
+    /// Opérations comptabilisées d'un compte, toutes pages lues.
+    ///
+    /// - `since = None` : tout l'historique que la banque accepte de fournir
+    ///   (stratégie « longest » d'Enable Banking) ;
+    /// - `since = Some(d)` : depuis cette date (stratégie par défaut).
+    ///
+    /// Une page vide peut porter une clé de suite : on continue tant qu'il y en a une,
+    /// en renvoyant exactement les mêmes paramètres.
+    pub async fn transactions(&self, account_uid: &str, since: Option<NaiveDate>) -> Result<Fetched> {
+        let path = format!("/accounts/{account_uid}/transactions");
+        let since_s = since.map(|d| d.format("%Y-%m-%d").to_string());
+        let mut out = Fetched::default();
+        let mut key: Option<String> = None;
+        loop {
+            let mut q: Vec<(&str, &str)> = Vec::new();
+            match &since_s {
+                Some(d) => q.push(("date_from", d)),
+                None => q.push(("strategy", "longest")),
+            }
+            if let Some(k) = &key {
+                q.push(("continuation_key", k));
+            }
+            let page: TransactionsPage = self.get(&path, &q).await?;
+            out.pages += 1;
+            out.transactions.extend(page.transactions.iter().filter_map(RawTransaction::normalize));
+            match page.continuation_key.filter(|k| !k.is_empty()) {
+                Some(next) if Some(&next) != key.as_ref() => {
+                    if out.pages >= MAX_PAGES {
+                        out.truncated = true;
+                        break;
+                    }
+                    key = Some(next);
+                }
+                _ => break,
+            }
+        }
+        Ok(out)
+    }
+
     pub async fn balances(&self, account_uid: &str) -> Result<Vec<Balance>> {
         Ok(self
             .get::<BalancesResponse>(&format!("/accounts/{account_uid}/balances"), &[])
@@ -437,6 +640,81 @@ mod tests {
         assert!(code_from_redirect("https://example.org/cb?error=access_denied", None).is_err());
         assert!(code_from_redirect("pas une url", None).is_err());
         assert!(code_from_redirect("https://example.org/cb?state=abc", Some("abc")).is_err());
+    }
+
+    #[test]
+    fn normalizes_transactions() {
+        let raw: Vec<RawTransaction> = serde_json::from_str(r#"[
+            {"entry_reference":"E1","transaction_amount":{"currency":"EUR","amount":"42.50"},
+             "creditor":{"name":"EDF"},"credit_debit_indicator":"DBIT","status":"BOOK",
+             "booking_date":"2026-11-03","value_date":"2026-11-02",
+             "remittance_information":["PRLV SEPA EDF", "  ECH 03/11  "]},
+            {"transaction_amount":{"currency":"eur","amount":"2500"},"debtor":{"name":"ACME SAS"},
+             "credit_debit_indicator":"CRDT","booking_date":"2026-11-28"},
+            {"transaction_amount":{"currency":"EUR","amount":"10"},"credit_debit_indicator":"DBIT",
+             "status":"PDNG","booking_date":"2026-12-01"},
+            {"transaction_amount":{"currency":"EUR","amount":"-7.20"},"transaction_date":"2026-11-30T10:00:00Z"}
+        ]"#).unwrap();
+        let t: Vec<Transaction> = raw.iter().filter_map(RawTransaction::normalize).collect();
+        assert_eq!(t.len(), 3, "l'opération à venir est écartée");
+        assert_eq!(t[0].amount_cents, -4250);
+        assert_eq!(t[0].label, "PRLV SEPA EDF ECH 03/11");
+        assert_eq!(t[0].counterparty.as_deref(), Some("EDF"));
+        assert_eq!(t[0].external_id.as_deref(), Some("E1"));
+        assert_eq!(t[0].value_date, NaiveDate::from_ymd_opt(2026, 11, 2));
+        assert_eq!((t[1].amount_cents, t[1].label.as_str(), t[1].currency.as_str()), (250000, "ACME SAS", "EUR"));
+        assert_eq!(t[2].amount_cents, -720);
+        assert_eq!(t[2].date, NaiveDate::from_ymd_opt(2026, 11, 30).unwrap());
+    }
+
+    #[tokio::test]
+    async fn paginates_full_history() {
+        let mut server = mockito::Server::new_async().await;
+        let first = server
+            .mock("GET", "/accounts/acc-1/transactions")
+            .match_query(mockito::Matcher::Regex("^strategy=longest$".into()))
+            .with_body(r#"{"transactions":[
+                {"entry_reference":"a","transaction_amount":{"currency":"EUR","amount":"1"},"credit_debit_indicator":"DBIT","booking_date":"2025-01-02"}
+            ],"continuation_key":"k1"}"#)
+            .create_async()
+            .await;
+        // Page vide mais avec une clé : il faut continuer.
+        let second = server
+            .mock("GET", "/accounts/acc-1/transactions")
+            .match_query(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::UrlEncoded("strategy".into(), "longest".into()),
+                mockito::Matcher::UrlEncoded("continuation_key".into(), "k1".into()),
+            ]))
+            .with_body(r#"{"transactions":[],"continuation_key":"k2"}"#)
+            .create_async()
+            .await;
+        let third = server
+            .mock("GET", "/accounts/acc-1/transactions")
+            .match_query(mockito::Matcher::UrlEncoded("continuation_key".into(), "k2".into()))
+            .with_body(r#"{"transactions":[
+                {"entry_reference":"b","transaction_amount":{"currency":"EUR","amount":"2"},"credit_debit_indicator":"CRDT","booking_date":"2023-06-30"}
+            ],"continuation_key":null}"#)
+            .create_async()
+            .await;
+        let recent = server
+            .mock("GET", "/accounts/acc-1/transactions")
+            .match_query(mockito::Matcher::UrlEncoded("date_from".into(), "2026-11-20".into()))
+            .with_body(r#"{"transactions":[]}"#)
+            .create_async()
+            .await;
+
+        let c = Client::with_origin("app-id", &test_rsa_pem(), &server.url()).unwrap();
+        let f = c.transactions("acc-1", None).await.unwrap();
+        assert_eq!(f.pages, 3);
+        assert!(!f.truncated);
+        assert_eq!(f.transactions.iter().map(|t| t.amount_cents).collect::<Vec<_>>(), [-100, 200]);
+        first.assert_async().await;
+        second.assert_async().await;
+        third.assert_async().await;
+
+        let f = c.transactions("acc-1", NaiveDate::from_ymd_opt(2026, 11, 20)).await.unwrap();
+        assert!(f.transactions.is_empty());
+        recent.assert_async().await;
     }
 
     #[tokio::test]

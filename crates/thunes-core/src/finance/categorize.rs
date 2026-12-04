@@ -43,6 +43,9 @@ pub struct Operation {
     pub date: NaiveDate,
     pub label: String,
     pub amount_cents: Cents,
+    /// Catégorie choisie à la main : prioritaire sur toutes les règles.
+    #[serde(default)]
+    pub category: Option<OpCategory>,
 }
 
 /// Majuscules sans accents, espaces simples.
@@ -333,17 +336,18 @@ impl Categorizer {
 
     /// Catégorise des opérations de plusieurs comptes ; détecte les virements internes.
     pub fn categorize(&self, ops: &[Operation]) -> Vec<OpCategory> {
-        let mut cats: Vec<OpCategory> = ops.iter().map(|o| self.by_label(&o.label)).collect();
+        let mut cats: Vec<OpCategory> =
+            ops.iter().map(|o| o.category.unwrap_or_else(|| self.by_label(&o.label))).collect();
         // Appariement débit/crédit : même montant absolu, comptes différents, ±3 jours.
         let mut credits: HashMap<Cents, Vec<usize>> = HashMap::new();
         for (i, o) in ops.iter().enumerate() {
-            if o.amount_cents > 0 {
+            if o.amount_cents > 0 && o.category.is_none() {
                 credits.entry(o.amount_cents).or_default().push(i);
             }
         }
         let mut used = HashSet::new();
         for (i, o) in ops.iter().enumerate() {
-            if o.amount_cents >= 0 {
+            if o.amount_cents >= 0 || o.category.is_some() {
                 continue;
             }
             let Some(cands) = credits.get(&-o.amount_cents) else { continue };
@@ -419,7 +423,7 @@ fn month_key(d: NaiveDate) -> String {
 }
 
 /// Coupe un libellé de ses numéros (dates, références) pour regrouper les répétitions.
-fn label_stem(label: &str) -> String {
+pub(crate) fn label_stem(label: &str) -> String {
     normalize(label)
         .split(' ')
         .filter(|w| !w.chars().any(|c| c.is_ascii_digit()))
@@ -596,7 +600,7 @@ mod tests {
     }
 
     fn op(account_id: i64, date: &str, label: &str, amount_cents: Cents) -> Operation {
-        Operation { account_id, date: d(date), label: label.into(), amount_cents }
+        Operation { account_id, date: d(date), label: label.into(), amount_cents, category: None }
     }
 
     #[test]
