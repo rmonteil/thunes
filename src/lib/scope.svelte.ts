@@ -80,6 +80,8 @@ export const RELATION_LABELS: Record<Person["relation"], string> = {
   enfant: "Enfant",
   parent: "Parent",
   frere_soeur: "Frère / sœur",
+  petit_enfant: "Petit-enfant",
+  neveu_niece: "Neveu / nièce",
   autre: "Autre",
 };
 

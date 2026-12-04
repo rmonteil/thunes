@@ -1,7 +1,17 @@
 <script lang="ts">
   import type { ExpenseKind, ExpenseLine, FinanceProfile, Frequency, IncomeKind, IncomeLine } from "./api";
   import { ESSENTIAL, EXPENSE_LABELS, FREQUENCY_LABELS, INCOME_LABELS, newId } from "./financeLabels";
-  import { money0 } from "./format";
+  import { amountField, money0, parseAmount } from "./format";
+  import Help from "./Help.svelte";
+  import { EXPENSE_HELP, HYPOTHESIS_HELP, INCOME_HELP } from "./help";
+  import { checkRate } from "./checks";
+
+  const monthlyIncomeWarn = (l: IncomeLine) =>
+    l.frequency === "mensuel" && ["salaire", "pension", "independant"].includes(l.kind) && l.amount_cents > 15_000_00
+      ? "Plus de 15 000 € par mois : n'as-tu pas saisi un montant annuel ? Change la fréquence en « par an »."
+      : ["prime", "treizieme_mois"].includes(l.kind) && l.frequency === "mensuel" && l.amount_cents > 0
+        ? "Une prime se saisit en général « par an » : Thunes la lisse sur 12 mois."
+        : "";
 
   /** `budget` : revenus et dépenses prévues ; `hypotheses` : réglages des calculs. */
   let {
@@ -26,8 +36,17 @@
   const totalIncome = $derived(profile.incomes.reduce((a, l) => a + monthly(l), 0));
   const totalExpense = $derived(profile.expenses.reduce((a, l) => a + monthly(l), 0));
 
-  const euros = (cents: number) => Math.round(cents) / 100;
-  const toCents = (v: string) => Math.max(0, Math.round((parseFloat(v.replace(",", ".")) || 0) * 100));
+  const toCents = (v: string) => parseAmount(v) ?? 0;
+  /** Lignes dont le montant saisi est illisible : on garde l'ancien montant et on le signale. */
+  let badAmount = $state<Record<string, boolean>>({});
+  function setAmount(l: { id: string; amount_cents: number }, e: Event & { currentTarget: HTMLInputElement }) {
+    const c = parseAmount(e.currentTarget.value);
+    badAmount[l.id] = c === null;
+    if (c !== null) {
+      l.amount_cents = c;
+      e.currentTarget.value = amountField(c);
+    }
+  }
   const personValue = (id: number | null) => (id === null ? "" : String(id));
   const toPerson = (v: string) => (v === "" ? null : Number(v));
 
@@ -75,9 +94,10 @@
   {#if section === "budget"}
   <p class="muted intro">
     Ton budget prévu, poste par poste : il sert de cible face aux dépenses réelles de tes comptes. Les revenus réguliers de chaque
-    personne servent aussi au calcul des virements du compte commun. Saisis des montants <b>nets</b> (après prélèvements sociaux,
-    avant impôt sur le revenu, qui se saisit comme une dépense). Les primes se saisissent par an : elles sont lissées sur 12 mois.
-    Les mensualités des crédits immobiliers déjà saisis avec tes biens sont reprises automatiquement.
+    personne servent aussi au calcul des virements du compte commun. Saisis les salaires <b>nets versés</b>, après l'impôt prélevé à la source (ligne « Net à payer » de
+    la fiche de paie) : c'est ce qui arrive sur ton compte. Les primes se saisissent par an : elles
+    sont lissées sur 12 mois. Les mensualités des crédits immobiliers déjà saisis avec tes biens sont reprises automatiquement.
+    Le « ? » à côté de chaque poste donne un exemple.
   </p>
   <div class="starters">
     {#if suggestion && (Object.keys(suggestion.expenses).length || Object.keys(suggestion.incomes).length)}
@@ -96,9 +116,12 @@
     <div class="rows">
       {#each profile.incomes as l, i (l.id)}
         <div class="row">
-          <select class="input" bind:value={l.kind}>
-            {#each INCOME_KINDS as k}<option value={k}>{INCOME_LABELS[k]}</option>{/each}
-          </select>
+          <span class="kind">
+            <select class="input" bind:value={l.kind} aria-label="Type de revenu">
+              {#each INCOME_KINDS as k}<option value={k}>{INCOME_LABELS[k]}</option>{/each}
+            </select>
+            <Help entry={INCOME_HELP[l.kind] ?? null} label={INCOME_LABELS[l.kind]} />
+          </span>
           <input class="input" placeholder="Libellé (facultatif)" bind:value={l.label} />
           {#if persons.length > 1}
             <select class="input" value={personValue(l.person_id)} onchange={(e) => (l.person_id = toPerson(e.currentTarget.value))}>
@@ -106,11 +129,14 @@
               {#each persons as p}<option value={String(p.id)}>{p.name}</option>{/each}
             </select>
           {/if}
-          <div class="amount"><input class="input num" inputmode="decimal" value={euros(l.amount_cents)} onchange={(e) => (l.amount_cents = toCents(e.currentTarget.value))} /><em>€</em></div>
+          <div class="amount"><input class="input num" inputmode="decimal" aria-label="Montant" placeholder="0" aria-invalid={badAmount[l.id] ? "true" : undefined}
+            value={l.amount_cents ? amountField(l.amount_cents) : ""} onchange={(e) => setAmount(l, e)} /><em>€</em></div>
           <select class="input" bind:value={l.frequency}>
             {#each FREQS as f}<option value={f}>{FREQUENCY_LABELS[f]}</option>{/each}
           </select>
           <button class="btn ghost tiny" title="Supprimer" onclick={() => profile.incomes.splice(i, 1)}>✕</button>
+          {#if badAmount[l.id]}<small class="field-error full">Montant non reconnu : écris par exemple 3 300 ou 3 300,50.</small>{/if}
+          {#if monthlyIncomeWarn(l)}<small class="field-warn full">{monthlyIncomeWarn(l)}</small>{/if}
         </div>
       {/each}
     </div>
@@ -125,9 +151,12 @@
     <div class="rows">
       {#each profile.expenses as l, i (l.id)}
         <div class="row">
-          <select class="input" bind:value={l.kind}>
-            {#each EXPENSE_KINDS as k}<option value={k}>{EXPENSE_LABELS[k]}</option>{/each}
-          </select>
+          <span class="kind">
+            <select class="input" bind:value={l.kind} aria-label="Type de dépense">
+              {#each EXPENSE_KINDS as k}<option value={k}>{EXPENSE_LABELS[k]}</option>{/each}
+            </select>
+            <Help entry={EXPENSE_HELP[l.kind] ?? null} label={EXPENSE_LABELS[l.kind]} />
+          </span>
           <input class="input" placeholder="Libellé (facultatif)" bind:value={l.label} />
           {#if persons.length > 1}
             <select class="input" value={personValue(l.person_id)} onchange={(e) => (l.person_id = toPerson(e.currentTarget.value))}>
@@ -135,7 +164,8 @@
               {#each persons as p}<option value={String(p.id)}>{p.name}</option>{/each}
             </select>
           {/if}
-          <div class="amount"><input class="input num" inputmode="decimal" value={euros(l.amount_cents)} onchange={(e) => (l.amount_cents = toCents(e.currentTarget.value))} /><em>€</em></div>
+          <div class="amount"><input class="input num" inputmode="decimal" aria-label="Montant" placeholder="0" aria-invalid={badAmount[l.id] ? "true" : undefined}
+            value={l.amount_cents ? amountField(l.amount_cents) : ""} onchange={(e) => setAmount(l, e)} /><em>€</em></div>
           <select class="input" bind:value={l.frequency}>
             {#each FREQS as f}<option value={f}>{FREQUENCY_LABELS[f]}</option>{/each}
           </select>
@@ -144,6 +174,7 @@
             contrainte
           </label>
           <button class="btn ghost tiny" title="Supprimer" onclick={() => profile.expenses.splice(i, 1)}>✕</button>
+          {#if badAmount[l.id]}<small class="field-error full">Montant non reconnu : écris par exemple 850 ou 1 100,50.</small>{/if}
         </div>
       {/each}
     </div>
@@ -156,27 +187,28 @@
     <p class="muted intro">Elles valent pour tous les écrans : indicateurs, indépendance financière et projections (un scénario peut garder sa propre inflation).</p>
     <div class="grid">
       <label class="field">
-        <span>Taux de retrait « sûr » (règle des 4 %)</span>
+        <span>Taux de retrait « sûr » (règle des 4 %) <Help entry={HYPOTHESIS_HELP.withdrawal_rate} /></span>
         <div class="amount"><input class="input num" type="number" step="0.25" min="1" max="10" value={+(profile.withdrawal_rate * 100).toFixed(2)}
           onchange={(e) => (profile.withdrawal_rate = (parseFloat(e.currentTarget.value) || 4) / 100)} /><em>%</em></div>
       </label>
       <label class="field">
-        <span>Dépenses annuelles visées à l'indépendance</span>
+        <span>Dépenses annuelles visées à l'indépendance <Help entry={HYPOTHESIS_HELP.fire_spending} /></span>
         <div class="amount"><input class="input num" type="number" step="1000" min="0" placeholder="= dépenses actuelles"
           value={profile.fire_annual_spending_cents ? profile.fire_annual_spending_cents / 100 : ""}
           onchange={(e) => (profile.fire_annual_spending_cents = e.currentTarget.value ? toCents(e.currentTarget.value) : null)} /><em>€</em></div>
       </label>
       <label class="field">
-        <span>Épargne de précaution visée</span>
+        <span>Épargne de précaution visée <Help entry={HYPOTHESIS_HELP.emergency} /></span>
         <div class="amount"><input class="input num" type="number" step="1" min="0" max="60" bind:value={profile.emergency_target_months} /><em>mois</em></div>
       </label>
       <label class="field">
-        <span>Inflation supposée</span>
+        <span>Inflation supposée <Help entry={HYPOTHESIS_HELP.inflation} /></span>
         <div class="amount"><input class="input num" type="number" step="0.1" value={+(profile.inflation * 100).toFixed(2)}
           onchange={(e) => (profile.inflation = (parseFloat(e.currentTarget.value) || 0) / 100)} /><em>%</em></div>
+        {#each checkRate(profile.inflation * 100, "inflation") as c}<small class="field-warn">{c.message}</small>{/each}
       </label>
       <label class="field">
-        <span>Épargne mensuelle utilisée pour la date d'indépendance</span>
+        <span>Épargne mensuelle utilisée pour la date d'indépendance <Help entry={HYPOTHESIS_HELP.savings_source} /></span>
         <select class="input" bind:value={profile.savings_source}>
           <option value="auto">Automatique (opérations, sinon patrimoine, sinon budget)</option>
           <option value="declared">Celle de mon budget prévu</option>
@@ -185,7 +217,7 @@
       </label>
       <label class="check big">
         <input type="checkbox" bind:checked={profile.fire_include_main_residence} />
-        Compter la résidence principale dans le patrimoine « indépendance »
+        Compter la résidence principale dans le patrimoine « indépendance » <Help entry={HYPOTHESIS_HELP.main_residence} />
       </label>
     </div>
   </section>
@@ -201,6 +233,9 @@
   .rows { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .row > select { flex: 0 1 190px; }
+  .row > .kind { flex: 0 1 214px; display: flex; align-items: center; }
+  .row > .kind select { flex: 1; min-width: 0; }
+  .row > .full { flex-basis: 100%; }
   .row > input { flex: 1 1 140px; min-width: 120px; }
   .amount { position: relative; flex: 0 0 130px; }
   .amount .input { width: 100%; padding-right: 40px; text-align: right; }

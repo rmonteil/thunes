@@ -1,7 +1,7 @@
 import type { ExpenseKind, Frequency, IncomeKind, OpCategory } from "./api";
 
 export const INCOME_LABELS: Record<IncomeKind, string> = {
-  salaire: "Salaire net",
+  salaire: "Salaire net versé",
   prime: "Prime",
   treizieme_mois: "13e mois",
   interessement: "Intéressement / participation",
@@ -18,6 +18,7 @@ export const EXPENSE_LABELS: Record<ExpenseKind, string> = {
   credit_immo: "Crédit immobilier",
   credit_conso: "Crédit conso, auto",
   impots: "Impôts",
+  urssaf: "Cotisations URSSAF",
   assurances: "Assurances, mutuelle",
   energie: "Énergie, eau",
   telecom: "Internet, téléphone",
@@ -36,7 +37,7 @@ export const EXPENSE_LABELS: Record<ExpenseKind, string> = {
 
 /** Dépenses contraintes par défaut (miroir de ExpenseKind::is_essential côté Rust). */
 export const ESSENTIAL: ExpenseKind[] = [
-  "logement", "credit_immo", "credit_conso", "impots", "assurances", "energie", "telecom",
+  "logement", "credit_immo", "credit_conso", "impots", "urssaf", "assurances", "energie", "telecom",
   "transport", "alimentation", "enfants", "sante",
 ];
 

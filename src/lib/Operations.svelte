@@ -12,7 +12,7 @@
   } from "./api";
   import { RULE_CHOICES, keyLabel } from "./financeLabels";
   import { date, money } from "./format";
-  import { nav, openImport } from "./nav.svelte";
+  import { nav, openAccount, openImport } from "./nav.svelte";
 
   let {
     scope = null,
@@ -365,7 +365,7 @@
             <tr class:internal={o.category_key === "interne"}>
               <td><input type="checkbox" checked={selected.has(o.id)} onchange={() => toggle(o.id)} aria-label="Sélectionner" /></td>
               <td class="nowrap">{date(o.date)}</td>
-              <td class="acc" title={accountName(o.account_id)}>{accountName(o.account_id)}</td>
+              <td class="acc"><button class="acc-link" title="Ouvrir la fiche de {accountName(o.account_id)}" onclick={() => openAccount(o.account_id)}>{accountName(o.account_id)}</button></td>
               <td class="label">
                 <span title={o.label}>{o.label}</span>
                 {#if o.counterparty && !o.label.toUpperCase().includes(o.counterparty.toUpperCase())}<span class="muted small"> · {o.counterparty}</span>{/if}
@@ -449,4 +449,6 @@
   .rule { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: var(--radius-sm); padding: 8px 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
   .small-btn { padding: 4px 10px; font-size: 12px; }
   .pager { display: flex; justify-content: center; align-items: center; gap: 12px; }
+  .acc-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acc-link:hover { color: var(--accent); text-decoration: underline; }
 </style>

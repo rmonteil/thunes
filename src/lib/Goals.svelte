@@ -1,10 +1,11 @@
 <script lang="ts">
+  import Help from "./Help.svelte";
   // Objectifs : indépendance financière, scénarios de projection, plafonds et
   // avantages fiscaux. Tout ce qui regarde vers l'avenir, au même endroit.
   import { api, errorMessage, type Indicators, type Person, type Scope } from "./api";
   import Projections from "./Projections.svelte";
   import { KIND_LABELS, date, money0, moneyCompact } from "./format";
-  import { go } from "./nav.svelte";
+  import { go, openAccount } from "./nav.svelte";
 
   let { scope, persons = [], version = 0 }: { scope: Scope; persons?: Person[]; version?: number } = $props();
 
@@ -35,7 +36,7 @@
     {@const f = ind.fire}
     <section class="card fire">
       <div class="card-head">
-        <h3>Indépendance financière</h3>
+        <h3>Indépendance financière <Help topic="glossary.fire" /></h3>
         <span class="muted small">objectif = dépenses annuelles ÷ {pct(f.withdrawal_rate, 1)} ·
           <button class="link" onclick={() => go("reglages", "hypotheses")}>hypothèses</button></span>
       </div>
@@ -44,7 +45,7 @@
         <div><span class="muted small">Patrimoine retenu</span><b class="num">{money0(f.assets_cents)}</b></div>
         <div><span class="muted small">Objectif</span><b class="num">{money0(f.target_cents)}</b></div>
         <div><span class="muted small">Dépenses annuelles {ind.expenses.source === "operations" ? "réelles" : "prévues"}</span><b class="num">{money0(f.annual_spending_cents)}</b></div>
-        <div><span class="muted small">Revenu passif possible</span><b class="num">{money0(f.passive_income_monthly_cents)} / mois</b></div>
+        <div><span class="muted small">Revenu passif possible <Help topic="glossary.revenu_passif" /></span><b class="num">{money0(f.passive_income_monthly_cents)} / mois</b></div>
       </div>
       <p class="lead">
         {#if (f.progress ?? 0) >= 1}
@@ -58,7 +59,7 @@
         {/if}
       </p>
       {#if f.coast_target_cents}
-        <p class="muted small">« Coast FIRE » : avec {money0(f.coast_target_cents)} placés aujourd'hui, sans plus rien verser, tu atteindrais l'objectif à 64 ans.
+        <p class="muted small">« Coast FIRE » <Help topic="glossary.coast" /> : avec {money0(f.coast_target_cents)} placés aujourd'hui, sans plus rien verser, tu atteindrais l'objectif à 64 ans.
           {f.assets_cents >= f.coast_target_cents ? "C'est déjà le cas." : `Il manque ${money0(f.coast_target_cents - f.assets_cents)}.`}</p>
       {/if}
       <p class="muted small">Pour un calcul avec la fiscalité, les plafonds et l'aléa des marchés, choisis cet objectif dans un scénario ci-dessous.</p>
@@ -88,7 +89,7 @@
         <h3>Plafonds de versement</h3>
         {#each ind.ceilings.accounts as c}
           <div class="ceil">
-            <div class="row-between"><span>{c.name}{#if c.name !== KIND_LABELS[c.kind]} <span class="muted small">{KIND_LABELS[c.kind]}</span>{/if}</span>
+            <div class="row-between"><span><button class="bridge plain" onclick={() => openAccount(c.account_id)}>{c.name}</button>{#if c.name !== KIND_LABELS[c.kind]} <span class="muted small">{KIND_LABELS[c.kind]}</span>{/if}</span>
               <span class="num small">{money0(c.used_cents)} / {money0(c.limit_cents)}</span></div>
             <div class="progress thin"><i class:full={c.fill >= 0.999} style:width="{Math.min(100, c.fill * 100)}%"></i></div>
             <div class="muted small">{c.room_cents > 0 ? `encore ${money0(c.room_cents)} de versements possibles` : c.from_invested ? "plafond atteint" : "plafond atteint avec les intérêts : plus de versement possible, les intérêts continuent de courir"}{c.from_invested || c.room_cents <= 0 ? "" : " · d'après la valeur (intérêts compris)"}</div>
@@ -106,7 +107,7 @@
           <tbody>
             {#each ind.ceilings.maturities as m}
               <tr><td>{m.name}<div class="muted small">{KIND_LABELS[m.kind]} · {m.kind === "assurance_vie" ? "8 ans" : "5 ans"}</div></td>
-                <td class="right">{#if m.matures_on}{m.mature ? "✓ atteint" : date(m.matures_on)}{:else}<span class="muted small">date d'ouverture ? (fiche du compte)</span>{/if}</td></tr>
+                <td class="right">{#if m.matures_on}{m.mature ? "✓ atteint" : date(m.matures_on)}{:else}<button class="bridge" onclick={() => openAccount(m.account_id, "opened")}>Indiquer la date d'ouverture</button>{/if}</td></tr>
             {/each}
             {#if ind.ceilings.maturities.length === 0}<tr><td class="muted">Ni assurance vie ni PEA.</td></tr>{/if}
           </tbody>
@@ -145,4 +146,6 @@
   .muted { color: var(--text-secondary); }
   .error { color: var(--bad); }
   .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+  .bridge.plain { color: inherit; font-size: inherit; }
+  .bridge.plain::after { content: ""; }
 </style>

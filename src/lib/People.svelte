@@ -1,6 +1,6 @@
 <script lang="ts">
   // Personnes du foyer (et tiers), leur patrimoine, et la transmission (donations, abattements).
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import {
     api, errorMessage,
     type Account, type AllowanceStatus, type Dashboard, type Donation, type DonationKind,
@@ -62,6 +62,12 @@
   let simDonor = $state<number | null>(null);
   let simDonee = $state<number | null>(null);
   let simKind = $state<DonationKind>("don_manuel");
+  // Lien de parenté du simulateur : déduit des personnes, corrigeable (petit-enfant, neveu…).
+  let simKinship = $state<Kinship>("autre");
+  $effect(() => {
+    void [simDonor, simDonee];
+    simKinship = untrack(() => guessKinship(personById(simDonor ?? -1), personById(simDonee ?? -1)));
+  });
   let simAmount = $state("");
   let simResult = $state<GiftPlan | null>(null);
 
@@ -79,10 +85,10 @@
       is(["moi", "conjoint"], ["enfant"]) || is(["parent"], ["moi", "frere_soeur"]) ||
       is(["enfant"], ["moi", "conjoint"]) || is(["moi", "frere_soeur"], ["parent"])
     ) return "ligne_directe";
-    if (is(["parent"], ["enfant"])) return "petit_enfant";
+    if (is(["parent"], ["enfant"]) || is(["moi", "conjoint"], ["petit_enfant"])) return "petit_enfant";
     if (is(["moi"], ["conjoint"]) || is(["conjoint"], ["moi"])) return "epoux";
     if (is(["moi"], ["frere_soeur"]) || is(["frere_soeur"], ["moi"])) return "frere_soeur";
-    if (is(["frere_soeur"], ["enfant"])) return "neveu_niece";
+    if (is(["frere_soeur"], ["enfant"]) || is(["moi", "conjoint"], ["neveu_niece"])) return "neveu_niece";
     return "autre";
   }
 
@@ -331,7 +337,7 @@
     if (v === null) return;
     try {
       simResult = await api.simulateGift(
-        simDonor, simDonee, guessKinship(personById(simDonor), personById(simDonee)), simKind, v,
+        simDonor, simDonee, simKinship, simKind, v,
       );
     } catch (e) {
       error = errorMessage(e);
@@ -340,7 +346,7 @@
 
   $effect(() => {
     // recalcule dès qu'un paramètre change
-    void [simDonor, simDonee, simKind, simAmount];
+    void [simDonor, simDonee, simKind, simAmount, simKinship];
     simulate();
   });
 
@@ -466,6 +472,11 @@
         <select class="input" bind:value={simDonee}>
           <option value={null}>—</option>
           {#each active.filter((p) => p.id !== simDonor) as p}<option value={p.id}>{p.name}</option>{/each}
+        </select>
+      </label>
+      <label class="field"><span>Lien de parenté</span>
+        <select class="input" bind:value={simKinship}>
+          {#each Object.entries(KINSHIP_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
         </select>
       </label>
       <label class="field"><span>Forme</span>

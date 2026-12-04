@@ -5,8 +5,27 @@
   import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
-  import { openLifeClause } from "./nav.svelte";
+  import Help from "./Help.svelte";
+  import { checkFee, checkValuation } from "./checks";
+  import { typicalFee } from "./institutions";
+  import { parseCoinbaseCsv } from "./coinbase";
+  import { go, nav as navState, openImport, openLifeClause, openOperations } from "./nav.svelte";
+  import { tick } from "svelte";
   import { personById } from "./scope.svelte";
+
+  let cbInput: HTMLInputElement | undefined = $state();
+  let coinbaseNote = $state("");
+  async function coinbaseFile(e: Event) {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0];
+    if (!file) return;
+    try {
+      const s = parseCoinbaseCsv(await file.text());
+      newInvested = (s.investedCents / 100).toFixed(2).replace(".", ",");
+      coinbaseNote = `${s.buys} achat(s) − ${s.sells} vente(s) en euros : ${money(s.investedCents)}.${s.skipped ? ` ${s.skipped} opération(s) dans une autre devise ignorée(s).` : ""}`;
+    } catch (err) {
+      coinbaseNote = errorMessage(err);
+    }
+  }
 
   let {
     account,
@@ -65,6 +84,7 @@
       .join(" · ");
   }
 
+  let panel: HTMLElement | undefined = $state();
   async function load(resetInputs = true) {
     if (resetInputs) loadClause().catch(() => {});
     [valuations, dm] = await Promise.all([api.listValuations(account.id), api.accountDismemberment(account.id)]);
@@ -72,6 +92,21 @@
     if (!resetInputs) return;
     if (showFee || showOpened) meta = await api.accountMeta(account.id);
     newInvested = lastInvested() !== null ? (lastInvested()! / 100).toFixed(2).replace(".", ",") : "";
+    await focusRequested();
+  }
+
+  /** Arrivée depuis une alerte : curseur dans le champ concerné, mis en évidence un instant. */
+  async function focusRequested() {
+    const f = navState.focusField;
+    if (!f) return;
+    navState.focusField = null;
+    await tick();
+    const el = panel?.querySelector<HTMLInputElement>(`[data-field="${f}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    el.focus();
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 1800);
   }
 
   /** Dernier cumul de versements connu (les valorisations sont triées de la plus récente à la plus ancienne). */
@@ -101,9 +136,28 @@
     untrack(() => load(changed));
   });
 
+  const typical = $derived(typicalFee(account.institution, account.kind));
+  const feeChecks = $derived(checkFee(meta.annual_fee != null ? meta.annual_fee * 100 : null));
+  const addChecks = $derived.by(() => {
+    if (!newValue.trim()) return [];
+    const prev = valuations.find((v) => v.date <= newDate) ?? valuations[0];
+    return checkValuation({
+      kind: account.kind,
+      date: newDate,
+      today: today(),
+      value: parseEuros(newValue),
+      invested: showInvested && newInvested.trim() ? parseEuros(newInvested) : null,
+      previous: prev ? Math.abs(prev.value_cents) : null,
+      openedOn: meta.opened_on,
+    });
+  });
+  /** Comptes dont les opérations ont un sens (flux bancaires). */
+  const hasOps = $derived(!!account.link_id || ["compte_courant", "livret_a", "ldds", "lep", "livret_jeune", "autre_livret", "cel"].includes(account.kind));
+
   async function add(e: SubmitEvent) {
     e.preventDefault();
     error = "";
+    if (addChecks.some((c) => c.level === "block")) return;
     let cents = parseEuros(newValue);
     if (cents === null) {
       error = "Valeur invalide : écris par exemple 12 345,67.";
@@ -173,7 +227,7 @@
   });
 </script>
 
-<aside class="panel">
+<aside class="panel" bind:this={panel}>
   <header>
     <div>
       <div class="kind">
@@ -206,22 +260,30 @@
     <h3 class="muted">Ajouter une valeur</h3>
     <div class="add-grid">
       <label class="field">
-        <span>Date</span>
+        <span>Date <Help topic="valuation.date" /></span>
         <input class="input" type="date" bind:value={newDate} max={today()} />
       </label>
       <label class="field">
-        <span>{isDebt(account.kind) ? "Restant dû" : "Valeur"}</span>
-        <span class="money"><input class="input" bind:value={newValue} inputmode="decimal" /></span>
+        <span>{isDebt(account.kind) ? "Restant dû" : "Valeur"} <Help topic="account.value" ctx={{ kind: account.kind, institution: account.institution }} /></span>
+        <span class="money"><input class="input" data-field="value" bind:value={newValue} inputmode="decimal" /></span>
       </label>
       {#if showInvested}
         <label class="field">
-          <span>Total versé</span>
-          <span class="money"><input class="input" bind:value={newInvested} inputmode="decimal" /></span>
+          <span>Total versé <Help topic="account.invested" ctx={{ kind: account.kind, institution: account.institution }} /></span>
+          <span class="money"><input class="input" data-field="invested" bind:value={newInvested} inputmode="decimal" /></span>
         </label>
       {/if}
     </div>
+    {#each addChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
     {#if showInvested}
       <p class="muted small-note">Le total versé reprend la dernière saisie ; modifie-le si tu as versé depuis.</p>
+    {/if}
+    {#if account.kind === "crypto"}
+      <p class="suggest">
+        <button type="button" onclick={() => cbInput?.click()}>Calculer le total versé depuis l'historique Coinbase (CSV)</button>
+        <input bind:this={cbInput} hidden type="file" accept=".csv,text/csv" onchange={coinbaseFile} />
+        {#if coinbaseNote}<br />{coinbaseNote}{/if}
+      </p>
     {/if}
     <button class="btn primary" disabled={!newValue.trim()}>Ajouter cette valeur</button>
   </form>
@@ -237,20 +299,27 @@
       <div class="add-grid">
         {#if showFee}
           <label class="field">
-            <span>Frais annuels</span>
-            <span class="pct"><input class="input num" type="number" step="0.05" min="0" max="10" placeholder="estimés"
+            <span>Frais annuels <Help topic="account.fee" ctx={{ kind: account.kind, institution: account.institution }} /></span>
+            <span class="pct"><input class="input num" data-field="fee" type="number" step="0.05" min="0" max="10" placeholder="estimés"
               value={meta.annual_fee != null ? +(meta.annual_fee * 100).toFixed(2) : ""}
               onchange={(e) => { meta.annual_fee = e.currentTarget.value === "" ? null : parseFloat(e.currentTarget.value) / 100; saveMeta(); }} /><em>%</em></span>
           </label>
         {/if}
         {#if showOpened}
           <label class="field">
-            <span>Ouvert le</span>
-            <input class="input" type="date" max={today()} value={meta.opened_on ?? ""}
+            <span>Ouvert le <Help topic="account.opened" /></span>
+            <input class="input" data-field="opened" type="date" max={today()} value={meta.opened_on ?? ""}
               onchange={(e) => { meta.opened_on = e.currentTarget.value || null; saveMeta(); }} />
           </label>
         {/if}
       </div>
+      {#each feeChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
+      {#if showFee && meta.annual_fee == null && typical}
+        <p class="suggest">
+          Frais habituels chez {account.institution} : {(typical.rate * 100).toLocaleString("fr-FR")} %/an.
+          <button type="button" onclick={() => { meta.annual_fee = typical.rate; saveMeta(); }}>Utiliser</button>
+        </p>
+      {/if}
       <p class="muted small-note">
         {#if showFee}Frais de gestion + frais des supports : ils comptent dans les projections et le coût sur 20 ans.{/if}
         {#if showOpened} {OPENED_HELP[account.kind]}{/if}
@@ -283,6 +352,15 @@
       <p class="muted">Aucune valeur saisie. Ajoute le solde actuel ci-dessus.</p>
     {/each}
   </div>
+
+  <nav class="bridges" aria-label="Aller plus loin">
+    {#if hasOps}
+      <button class="bridge" onclick={() => { openOperations({ accountIds: [account.id] }); onClose(); }}>Voir ses opérations</button>
+    {/if}
+    {#if !account.link_id}
+      <button class="bridge" onclick={openImport}>Importer un relevé</button>
+    {/if}
+  </nav>
 
   <footer>
     <button class="btn" onclick={onEdit}>Modifier</button>
@@ -345,6 +423,8 @@
   .pct .input { width: 100%; padding-right: 28px; text-align: right; }
   .pct em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); font-size: 12px; }
   .stale { color: var(--warn); }
+  .bridges { display: flex; gap: 16px; flex-wrap: wrap; }
+  :global(.input.flash) { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); transition: box-shadow 300ms; }
   footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 16px; }
   p { margin: 0; }
 </style>

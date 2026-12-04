@@ -7,6 +7,7 @@
   import Investments from "$lib/Investments.svelte";
   import AccountForm from "$lib/AccountForm.svelte";
   import AccountPanel from "$lib/AccountPanel.svelte";
+  import Welcome from "$lib/Welcome.svelte";
   import PropertyForm from "$lib/PropertyForm.svelte";
   import PropertyPanel from "$lib/PropertyPanel.svelte";
   import Budget from "$lib/Budget.svelte";
@@ -230,8 +231,7 @@
           {#if syncNote}
             <button class="note warn" onclick={() => go("reglages", "sources")}>⚠ {syncNote}</button>
           {/if}
-          {#if allAccounts.length > 0}
-            <div class="menu-wrap">
+          <div class="menu-wrap">
               <button class="btn primary" aria-haspopup="menu" aria-expanded={addMenu} onclick={() => (addMenu = !addMenu)}>+ Ajouter ▾</button>
               {#if addMenu}
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -244,15 +244,14 @@
                     <strong>Un bien immobilier</strong><small>Valeur estimée avec les prix du quartier</small>
                   </button>
                   <button role="menuitem" onclick={() => { addMenu = false; openImport(); }}>
-                    <strong>Des relevés à importer</strong><small>OFX, CSV ou PDF de ta banque · Ctrl+I</small>
+                    <strong>Des relevés à importer</strong><small>OFX, CSV ou PDF de ta banque · Ctrl+I · le plus simple</small>
                   </button>
                   <button role="menuitem" onclick={() => { addMenu = false; go("reglages", "sources"); }}>
-                    <strong>Une connexion</strong><small>Coinbase ou une banque, mise à jour automatique</small>
+                    <strong>Une connexion automatique</strong><small>Coinbase en 2 min ; banque : configuration avancée</small>
                   </button>
                 </div>
               {/if}
             </div>
-          {/if}
         </div>
       </header>
 
@@ -281,19 +280,12 @@
           onAddAccount={(kind, institution) => (form = { account: null, preset: { kind, institution } })}
         />
       {:else if data && data.accounts.length === 0 && allAccounts.length === 0}
-        <div class="card empty">
-          <h2>Bienvenue 👋</h2>
-          <p class="muted">
-            Commence par ajouter tes comptes : Livret A, PEA, assurance vie, crypto… Pour chacun, saisis
-            le solde actuel puis, si tu les as, quelques valeurs passées pour tracer l'historique.
-            Tu peux aussi connecter Coinbase et tes banques pour que les soldes se mettent à jour tout seuls.
-          </p>
-          <div class="row">
-            <button class="btn primary" onclick={() => (form = { account: null })}>Ajouter mon premier compte</button>
-            <button class="btn" onclick={() => go("reglages", "sources")}>Connecter Coinbase ou une banque</button>
-            <button class="btn ghost" onclick={openImport}>Importer un relevé</button>
-          </div>
-        </div>
+        <Welcome
+          onAddAccount={(kind) => (form = { account: null, preset: kind ? { kind } : undefined })}
+          onAddProperty={() => (propertyForm = { account: null })}
+          onImport={openImport}
+          onConnect={() => go("reglages", "sources")}
+        />
       {:else if data && data.accounts.length === 0}
         <div class="card empty">
           <p class="muted">Rien dans ce périmètre. Change les filtres ci-dessus, ou renseigne les titulaires de tes comptes.</p>
@@ -339,6 +331,7 @@
     <AccountForm
       account={form.account}
       preset={form.preset ?? null}
+      onProperty={() => { form = null; propertyForm = { account: null }; }}
       onClose={() => (form = null)}
       onSaved={async (a) => {
         form = null;
@@ -426,7 +419,6 @@
   }
   .menu button:hover, .menu button:focus-visible { background: var(--surface-3); }
   .menu small { color: var(--text-secondary); font-size: 12px; }
-  .row { display: flex; gap: 8px; }
   .spin { display: inline-block; animation: spin 900ms linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .spacer { flex: 1; }

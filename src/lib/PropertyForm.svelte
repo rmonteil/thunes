@@ -14,6 +14,8 @@
     type Usage,
   } from "./api";
   import OwnersEditor from "./OwnersEditor.svelte";
+  import Help from "./Help.svelte";
+  import { PROPERTY_HELP as H } from "./help";
   import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
   import { PROPERTY_TYPE_LABELS, USAGE_LABELS, departementOf, parseEuros, today } from "./format";
 
@@ -106,6 +108,28 @@
   };
   const cents = (s: string) => (s.trim() ? parseEuros(s) : 0);
 
+  // Contrôles de cohérence (avertissements, jamais bloquants).
+  const warn = $derived.by(() => {
+    const w: Record<string, string> = {};
+    const p = cents(price) ?? 0;
+    const sf = num(surface);
+    if (sf !== null && surface.trim() && (sf < 9 || sf > 1000)) w.surface = sf < 9 ? "Moins de 9 m² : c'est un parking ou une cave ? Sinon vérifie la surface." : "Plus de 1 000 m² : vérifie la surface (sans le terrain).";
+    const n = cents(notary) ?? 0;
+    if (p > 0 && n > p * 0.12) w.notary = "Plus de 12 % du prix : as-tu saisi un montant en trop (prêt, agence) ?";
+    if (p > 0 && p < 1_000_00) w.price = "Moins de 1 000 € : saisis le prix en euros (un bien acheté en francs : divise par 6,55957).";
+    if (hasLoan) {
+      const r = num(loanRate);
+      if (r !== null && loanRate.trim() && (r < 0.1 || r > 10)) w.rate = r > 10 ? `${r} % ? Tu voulais sans doute écrire ${(r / 10).toLocaleString("fr-FR")} %.` : "Taux très bas : vérifie la saisie (3,2 pour 3,2 %).";
+      const y = num(loanYears);
+      if (y !== null && loanYears.trim() && (y < 1 || y > 30)) w.years = "Durée inhabituelle : les crédits immobiliers durent de 1 à 25 ans, rarement 30.";
+      const l = cents(loanAmount) ?? 0;
+      if (p > 0 && l > (p + n + (cents(works) ?? 0)) * 1.1) w.loan = "Emprunt supérieur au prix, frais et travaux compris : vérifie le montant.";
+      if (loanStart && purchaseDate && Math.abs(Date.parse(loanStart) - Date.parse(purchaseDate)) > 400 * 86_400_000)
+        w.start = "Plus d'un an d'écart avec la date d'achat : rachat de crédit ou renégociation ? Sinon vérifie la date.";
+    }
+    return w;
+  });
+
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     error = "";
@@ -186,7 +210,7 @@
         </select>
       </label>
       <label class="field">
-        <span>Usage</span>
+        <span>Usage <Help entry={H.usage} /></span>
         <select class="input" bind:value={usage}>
           {#each Object.entries(USAGE_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
         </select>
@@ -197,7 +221,7 @@
       <legend>Localisation</legend>
       <div class="grid">
         <label class="field">
-          <span>Département</span>
+          <span>Département <Help entry={H.departement} /></span>
           <input class="input" bind:value={departement} placeholder="Ex. 35" maxlength="3" />
         </label>
         <label class="field">
@@ -246,29 +270,32 @@
       </div>
       <div class="grid three">
         <label class="field">
-          <span>{received ? "Date de l'acte" : "Date d'achat"}</span>
+          <span>{received ? "Date de l'acte" : "Date d'achat"} <Help entry={received ? H.date_acte : H.date_achat} /></span>
           <input class="input" type="date" bind:value={purchaseDate} max={today()} />
         </label>
         <label class="field">
-          <span>{received ? "Valeur dans l'acte (bien entier)" : "Prix d'achat (bien entier)"}</span>
+          <span>{received ? "Valeur dans l'acte (bien entier)" : "Prix d'achat (bien entier)"} <Help entry={received ? H.valeur_acte : H.prix} /></span>
           <input class="input num" bind:value={price} placeholder="0 €" inputmode="decimal" onblur={() => !notary && suggestNotary()} />
+          {#if warn.price}<small class="field-warn">{warn.price}</small>{/if}
         </label>
         <label class="field">
-          <span>Surface (m²)</span>
+          <span>Surface (m²) <Help entry={H.surface} /></span>
           <input class="input num" bind:value={surface} placeholder={hasIndex ? "Ex. 45" : "facultatif"} inputmode="decimal" />
+          {#if warn.surface}<small class="field-warn">{warn.surface}</small>{/if}
         </label>
         <label class="field">
-          <span>{received ? "Droits et frais d'acte payés" : "Frais de notaire"}</span>
+          <span>{received ? "Droits et frais d'acte payés" : "Frais de notaire"} <Help entry={H.notaire} /></span>
           <input class="input num" bind:value={notary} placeholder="0 €" inputmode="decimal" />
+          {#if warn.notary}<small class="field-warn">{warn.notary}</small>{/if}
         </label>
         {#if !received}
           <label class="field">
-            <span>Frais d'agence</span>
+            <span>Frais d'agence <Help entry={H.agence} /></span>
             <input class="input num" bind:value={agency} placeholder="0 €" inputmode="decimal" />
           </label>
         {/if}
         <label class="field">
-          <span>Travaux</span>
+          <span>Travaux <Help entry={H.travaux} /></span>
           <input class="input num" bind:value={works} placeholder="0 €" inputmode="decimal" />
         </label>
       </div>
@@ -283,7 +310,7 @@
     </fieldset>
 
     <fieldset>
-      <legend>Propriétaires</legend>
+      <legend>Propriétaires <Help entry={H.proprietaires} /></legend>
       {#if owners.length}<OwnersEditor bind:rows={owners} />{/if}
       <p class="hint">
         Achat à deux : 50 % chacun. Part de SCI ou indivision avec un tiers : seulement ta part (le reste n'est
@@ -299,20 +326,24 @@
       {#if hasLoan}
         <div class="grid four">
           <label class="field">
-            <span>Montant emprunté</span>
+            <span>Montant emprunté <Help entry={H.emprunt} /></span>
             <input class="input num" bind:value={loanAmount} placeholder="0 €" inputmode="decimal" />
+            {#if warn.loan}<small class="field-warn">{warn.loan}</small>{/if}
           </label>
           <label class="field">
-            <span>Taux (%)</span>
+            <span>Taux (%) <Help entry={H.taux} /></span>
             <input class="input num" bind:value={loanRate} placeholder="Ex. 3,2" inputmode="decimal" />
+            {#if warn.rate}<small class="field-warn">{warn.rate}</small>{/if}
           </label>
           <label class="field">
-            <span>Durée (ans)</span>
-            <input class="input num" bind:value={loanYears} inputmode="decimal" />
+            <span>Durée (ans) <Help entry={H.duree} /></span>
+            <input class="input num" bind:value={loanYears} inputmode="decimal" placeholder="Ex. 25" />
+            {#if warn.years}<small class="field-warn">{warn.years}</small>{/if}
           </label>
           <label class="field">
-            <span>Début</span>
+            <span>Début <Help entry={H.debut} /></span>
             <input class="input" type="date" bind:value={loanStart} placeholder={purchaseDate} />
+            {#if warn.start}<small class="field-warn">{warn.start}</small>{/if}
           </label>
         </div>
         <p class="hint">Saisis le crédit total du bien : il est partagé selon les quote-parts. Début vide = date d'achat.</p>

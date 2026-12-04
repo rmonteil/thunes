@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Help from "./Help.svelte";
   // Patrimoine › performance, frais, crédits et banques. Les valeurs et plus-values
   // sont dans le tableau des comptes ; ici, ce qui ne s'y trouve pas.
   import type { Indicators } from "./api";
@@ -25,7 +26,7 @@
         </div>
         <table>
           <thead>
-            <tr><th>Placement</th><th class="right" title="Taux de rendement interne annualisé, versements compris (au moins 1 an d'historique)">TRI / an</th>
+            <tr><th>Placement</th><th class="right" title="Taux de rendement interne annualisé, versements compris (au moins 1 an d'historique)">TRI / an <Help topic="glossary.tri" /></th>
               <th class="right">Frais / an</th><th class="right">Coût sur 20 ans</th></tr>
           </thead>
           <tbody>

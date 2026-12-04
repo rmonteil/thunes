@@ -357,6 +357,30 @@ pub struct Insight {
     pub level: Level,
     pub title: String,
     pub detail: String,
+    /// Où corriger ou approfondir : un écran, ou le champ d'un compte.
+    pub action: Option<InsightAction>,
+}
+
+/// Passerelle d'une alerte vers l'endroit où agir.
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+pub struct InsightAction {
+    pub label: String,
+    /// Écran (« budget », « objectifs », « reglages »…) et onglet éventuel.
+    pub view: Option<String>,
+    pub tab: Option<String>,
+    /// Compte à ouvrir, par identifiant ou par nom, et champ à mettre en avant.
+    pub account_id: Option<i64>,
+    pub account_name: Option<String>,
+    pub field: Option<String>,
+}
+
+impl InsightAction {
+    fn view(label: &str, view: &str, tab: Option<&str>) -> Option<Self> {
+        Some(Self { label: label.into(), view: Some(view.into()), tab: tab.map(Into::into), ..Default::default() })
+    }
+    fn account(label: &str, account_id: i64, field: &str) -> Option<Self> {
+        Some(Self { label: label.into(), account_id: Some(account_id), field: Some(field.into()), ..Default::default() })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1326,15 +1350,28 @@ fn insights(
     today: NaiveDate,
 ) -> Vec<Insight> {
     let mut out = vec![];
-    let mut push = |level, title: String, detail: String| out.push(Insight { level, title, detail });
+    macro_rules! push {
+        ($l:expr, $t:expr, $d:expr $(,)?) => {
+            out.push(Insight { level: $l, title: $t, detail: $d, action: None })
+        };
+    }
+    // L'action se pose sur la dernière alerte ajoutée.
+    macro_rules! act {
+        ($a:expr) => {
+            if let Some(last) = out.last_mut() {
+                last.action = $a;
+            }
+        };
+    }
 
     if !budget.has_incomes {
-        push(Level::Info, "Renseigne tes revenus".into(), "Salaire, primes, 13e mois… Sans eux, pas de taux d'épargne ni de taux d'endettement.".into());
+        push!(Level::Info, "Renseigne tes revenus".into(), "Salaire, primes, 13e mois… Sans eux, pas de taux d'épargne ni de taux d'endettement.".into());
+        act!(InsightAction::view("Saisir mon budget", "budget", Some("flux")));
     }
     if let (Some(rate), Some(max)) = (budget.savings_rate, budget.max_savings_rate) {
         let gap = budget.discretionary_monthly_cents;
         if max - rate > 0.15 && gap > 0 {
-            push(
+            push!(
                 Level::Info,
                 format!("Tu pourrais épargner jusqu'à {}", pct(max)),
                 format!("Tu épargnes {} ; {} par mois partent en dépenses non contraintes.", pct(rate), euros(gap)),
@@ -1354,64 +1391,75 @@ fn insights(
             } else {
                 format!("Budget : {} d'épargne ; mesuré sur {by} : {}. Des dépenses manquent sans doute dans ton budget.", pct(declared), pct(real))
             };
-            push(Level::Warning, "Ton épargne réelle est sous ton budget".into(), detail);
+            push!(Level::Warning, "Ton épargne réelle est sous ton budget".into(), detail);
+            act!(InsightAction::view("Comparer prévu et réel", "budget", Some("flux")));
         }
     if let Some(m) = emergency.months {
         if m < 3.0 {
-            push(Level::Warning, "Épargne de précaution trop faible".into(), format!("{} de dépenses de côté ; il manque {} pour atteindre {}.", months_str(m), euros(emergency.gap_cents.max(0)), months_str(emergency.target_months)));
+            push!(Level::Warning, "Épargne de précaution trop faible".into(), format!("{} de dépenses de côté ; il manque {} pour atteindre {}.", months_str(m), euros(emergency.gap_cents.max(0)), months_str(emergency.target_months)));
+            act!(InsightAction::view("Régler ma cible", "reglages", Some("hypotheses")));
         } else if m > emergency.target_months * 2.0 && emergency.gap_cents < 0 {
-            push(Level::Info, "Beaucoup de liquidités qui dorment".into(), format!("{} au-delà de ta cible de précaution pourraient être investis.", euros(-emergency.gap_cents)));
+            push!(Level::Info, "Beaucoup de liquidités qui dorment".into(), format!("{} au-delà de ta cible de précaution pourraient être investis.", euros(-emergency.gap_cents)));
         } else if m >= emergency.target_months {
-            push(Level::Good, "Épargne de précaution au complet".into(), format!("{} de dépenses couvertes.", months_str(m)));
+            push!(Level::Good, "Épargne de précaution au complet".into(), format!("{} de dépenses couvertes.", months_str(m)));
         }
     }
     if let Some(r) = debt.ratio {
         if r > DEBT_RATIO_LIMIT {
-            push(Level::Warning, "Taux d'endettement au-dessus de 35 %".into(), format!("{} de tes revenus partent en crédits : les banques refuseront un nouveau prêt.", pct(r)));
+            push!(Level::Warning, "Taux d'endettement au-dessus de 35 %".into(), format!("{} de tes revenus partent en crédits : les banques refuseront un nouveau prêt.", pct(r)));
         } else if let Some(cap) = debt.borrowing_capacity_25y_cents.filter(|c| *c > 10_000_00) {
-            push(Level::Info, "Capacité d'emprunt".into(), format!("Endettement {} : tu pourrais encore emprunter environ {} sur 25 ans (taux {}).", pct(r), euros(cap), format!("{:.1} %", debt.assumed_rate * 100.0).replace('.', ",")));
+            push!(Level::Info, "Capacité d'emprunt".into(), format!("Endettement {} : tu pourrais encore emprunter environ {} sur 25 ans (taux {}).", pct(r), euros(cap), format!("{:.1} %", debt.assumed_rate * 100.0).replace('.', ",")));
         }
     }
     if let Some(p) = fire.progress {
         if p >= 1.0 {
-            push(Level::Good, "Indépendance financière atteinte".into(), format!("Ton patrimoine peut verser {} par mois selon la règle des {}.", euros(fire.passive_income_monthly_cents), pct(fire.withdrawal_rate)));
+            push!(Level::Good, "Indépendance financière atteinte".into(), format!("Ton patrimoine peut verser {} par mois selon la règle des {}.", euros(fire.passive_income_monthly_cents), pct(fire.withdrawal_rate)));
         } else if let (Some(d), Some(saved)) = (fire.fire_date, fire.months_saved_per_100) {
-            push(Level::Info, format!("Indépendance financière vers {}", d.year()), format!("{} de l'objectif ({}). Épargner 100 € de plus par mois te ferait gagner {} mois.", pct(p), euros(fire.target_cents), saved));
+            push!(Level::Info, format!("Indépendance financière vers {}", d.year()), format!("{} de l'objectif ({}). Épargner 100 € de plus par mois te ferait gagner {} mois.", pct(p), euros(fire.target_cents), saved));
+            act!(InsightAction::view("Voir mes objectifs", "objectifs", None));
         }
     }
     for f in fees.accounts.iter().filter(|f| f.fee >= 0.01) {
-        push(Level::Warning, format!("Frais élevés sur {}", f.name), format!("{:.2} %/an, soit {} par an et environ {} de manque à gagner sur 20 ans.", f.fee * 100.0, euros(f.annual_cents), euros(f.cost_20y_cents)).replace('.', ","));
+        push!(Level::Warning, format!("Frais élevés sur {}", f.name), format!("{:.2} %/an, soit {} par an et environ {} de manque à gagner sur 20 ans.", f.fee * 100.0, euros(f.annual_cents), euros(f.cost_20y_cents)).replace('.', ","));
+        act!(InsightAction::account("Vérifier les frais", f.account_id, "fee"));
     }
     if fees.accounts.iter().any(|f| f.estimated && f.fee > 0.0) {
-        push(Level::Info, "Frais estimés".into(), "Certains frais sont des moyennes du marché : renseigne les vrais taux pour un calcul juste.".into());
+        push!(Level::Info, "Frais estimés".into(), "Certains frais sont des moyennes du marché : renseigne les vrais taux pour un calcul juste.".into());
+        act!(fees.accounts.iter().find(|f| f.estimated && f.fee > 0.0).and_then(|f| InsightAction::account("Saisir les vrais frais", f.account_id, "fee")));
     }
     for cl in &ceilings.accounts {
         if cl.fill >= 0.999 {
-            push(Level::Info, format!("{} au plafond", cl.name), "Les nouveaux versements devront aller ailleurs (assurance vie, PEA…).".into());
+            push!(Level::Info, format!("{} au plafond", cl.name), "Les nouveaux versements devront aller ailleurs (assurance vie, PEA…).".into());
+            act!(InsightAction::view("Voir les plafonds", "objectifs", None));
         }
     }
     for m in &ceilings.maturities {
         match (m.matures_on, m.mature) {
-            (Some(d), false) if (d - today).num_days() <= 365 => push(
+            (Some(d), false) if (d - today).num_days() <= 365 => push!(
                 Level::Info,
                 format!("{} passe un cap fiscal le {}", m.name, d.format("%d/%m/%Y")),
                 if m.kind == AccountKind::AssuranceVie { "Après 8 ans : abattement annuel de 4 600 € (9 200 € pour un couple) sur les gains retirés.".into() } else { "Après 5 ans : retraits possibles sans clôturer le PEA, gains soumis aux seuls prélèvements sociaux.".into() },
             ),
-            (None, _) => push(Level::Info, format!("Date d'ouverture de {} ?", m.name), "Renseigne-la pour suivre son avantage fiscal.".into()),
+            (None, _) => {
+                push!(Level::Info, format!("Date d'ouverture de {} ?", m.name), "Renseigne-la pour suivre son avantage fiscal.".into());
+                act!(InsightAction::account("Indiquer la date", m.account_id, "opened"));
+            }
             _ => {}
         }
     }
     if let Some(cs) = div.crypto_share.filter(|c| *c > 0.15) {
-        push(Level::Warning, "Forte exposition crypto".into(), format!("{} de ton patrimoine net, sur un actif très volatil.", pct(cs)));
+        push!(Level::Warning, "Forte exposition crypto".into(), format!("{} de ton patrimoine net, sur un actif très volatil.", pct(cs)));
     }
     for i in div.institutions.iter().filter(|i| i.over_guarantee) {
-        push(Level::Warning, format!("Plus de 100 000 € de dépôts chez {}", i.institution), "La garantie des dépôts couvre 100 000 € par personne et par banque.".into());
+        push!(Level::Warning, format!("Plus de 100 000 € de dépôts chez {}", i.institution), "La garantie des dépôts couvre 100 000 € par personne et par banque.".into());
     }
     if !measured.excluded_accounts.is_empty() {
-        push(Level::Info, "Montant versé manquant".into(), format!("Sans « montant versé », impossible de séparer versements et plus-values pour : {}.", measured.excluded_accounts.join(", ")));
+        push!(Level::Info, "Montant versé manquant".into(), format!("Sans « montant versé », impossible de séparer versements et plus-values pour : {}.", measured.excluded_accounts.join(", ")));
+        act!(measured.excluded_accounts.first().map(|n| InsightAction { label: "Saisir le total versé".into(), account_name: Some(n.clone()), field: Some("invested".into()), ..Default::default() }));
     }
     if spending.unknown_share > 0.25 {
-        push(Level::Info, "Dépenses non catégorisées".into(), format!("{} de tes dépenses n'ont pas de catégorie : ajoute des règles pour les plus fréquentes.", pct(spending.unknown_share)));
+        push!(Level::Info, "Dépenses non catégorisées".into(), format!("{} de tes dépenses n'ont pas de catégorie : ajoute des règles pour les plus fréquentes.", pct(spending.unknown_share)));
+        act!(InsightAction::view("Classer mes opérations", "reglages", Some("categories")));
     }
     out.sort_by_key(|i| match i.level {
         Level::Warning => 0,

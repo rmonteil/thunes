@@ -3,14 +3,23 @@
   import OwnersEditor from "./OwnersEditor.svelte";
   import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
   import { api, errorMessage, type Account, type AccountKind } from "./api";
-  import { INVESTMENT_KINDS, KIND_GROUPS, KIND_LABELS, isDebt, parseEuros, today } from "./format";
+  import { INVESTMENT_KINDS, KIND_GROUPS, KIND_LABELS, isDebt, money, parseEuros, today } from "./format";
+  import Help from "./Help.svelte";
+  import Autocomplete from "./Autocomplete.svelte";
+  import { findInstitution, institutionSuggestions, typicalFee } from "./institutions";
+  import { KIND_HINTS } from "./help";
+  import { checkFee, checkValuation } from "./checks";
+  import { parseCoinbaseCsv } from "./coinbase";
 
   let {
     account = null,
     preset = null,
     onSaved,
     onClose,
+    onProperty = undefined,
   }: {
+    /** Bascule vers la fiche d'un bien immobilier (crédit immobilier, bien). */
+    onProperty?: () => void;
     account?: Account | null;
     /** Valeurs proposées pour un nouveau compte (ex. « Ajouter mon PEA » depuis Connexions). */
     preset?: { kind: AccountKind; institution?: string; name?: string } | null;
@@ -29,6 +38,60 @@
   let archived = $state(initial?.archived ?? false);
   let initialValue = $state("");
   let initialInvested = $state("");
+  let valueDate = $state(today());
+  // Caractéristiques saisies dès la création (elles se modifient ensuite dans la fiche du compte).
+  let feePct = $state("");
+  let feeTouched = $state(false);
+  let openedOn = $state("");
+  let usedInstitutions = $state<string[]>([]);
+  let coinbaseNote = $state("");
+  let cbInput: HTMLInputElement | undefined = $state();
+  const FEE_KINDS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "scpi", "metaux", "autre"];
+  const OPENED_KINDS: AccountKind[] = ["assurance_vie", "pea", "pea_pme", "per", "pel"];
+
+  /** Nom proposé si l'utilisateur n'en saisit pas : « PEA BoursoBank ». */
+  const defaultName = $derived(`${KIND_LABELS[kind]}${institution.trim() ? " " + institution.trim() : ""}`);
+  const instOptions = $derived(
+    institutionSuggestions(usedInstitutions, kind).map((n) => {
+      const known = findInstitution(n);
+      return { label: n, keys: known?.aliases, hint: usedInstitutions.includes(n) ? "déjà utilisé" : undefined };
+    }),
+  );
+  const typical = $derived(typicalFee(institution, kind));
+  // Frais habituels pré-remplis tant que l'utilisateur n'a rien saisi lui-même.
+  $effect(() => {
+    const t = typical;
+    if (!editing && !feeTouched) feePct = t ? String(t.rate * 100).replace(".", ",") : "";
+  });
+  const valueChecks = $derived(
+    checkValuation({
+      kind,
+      date: valueDate,
+      today: today(),
+      value: initialValue.trim() ? parseEuros(initialValue) : null,
+      invested: initialInvested.trim() ? parseEuros(initialInvested) : null,
+    }),
+  );
+  const feeNum = $derived(feePct.trim() ? Number(feePct.replace(",", ".")) : null);
+  const feeChecks = $derived(checkFee(feeNum !== null && Number.isFinite(feeNum) ? feeNum : null));
+
+  /** Choisir un établissement qui ne propose qu'un type (Coinbase → Crypto) règle le type. */
+  function pickInstitution(n: string) {
+    const known = findInstitution(n);
+    if (!editing && known && known.kinds.length === 1) kind = known.kinds[0];
+  }
+
+  async function coinbaseFile(e: Event) {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0];
+    if (!file) return;
+    try {
+      const s = parseCoinbaseCsv(await file.text());
+      initialInvested = (s.investedCents / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      coinbaseNote = `${s.buys} achat(s) − ${s.sells} vente(s) en euros${s.first ? ` du ${s.first.split("-").reverse().join("/")} au ${s.last!.split("-").reverse().join("/")}` : ""} : ${money(s.investedCents)}.${s.skipped ? ` ${s.skipped} opération(s) dans une autre devise ignorée(s).` : ""}`;
+    } catch (err) {
+      coinbaseNote = errorMessage(err);
+    }
+  }
   let error = $state("");
   let errors = $state<{ name?: string; value?: string; invested?: string }>({});
   let busy = $state(false);
@@ -41,6 +104,9 @@
   let owners = $state<OwnerRow[]>([]);
 
   onMount(async () => {
+    api.listAccounts().then((list) => {
+      usedInstitutions = [...new Set(list.map((a) => a.institution.trim()).filter(Boolean))];
+    });
     if (!people.list.length) await loadPersons();
     if (editing) owners = ownersToRows(await api.accountOwners(initial!.id));
     else {
@@ -55,7 +121,7 @@
     errors = {};
     let cents: number | null = null;
     let invested: number | null = null;
-    if (!name.trim()) errors.name = "Donne un nom au compte.";
+    const finalName = name.trim() || defaultName;
     if (!editing && initialValue.trim()) {
       cents = parseEuros(initialValue);
       if (cents === null) errors.value = "Montant invalide : écris par exemple 12 345,67.";
@@ -66,6 +132,7 @@
       invested = parseEuros(initialInvested);
       if (invested === null) errors.invested = "Montant invalide : écris par exemple 10 000.";
     }
+    if (valueChecks.some((c) => c.level === "block") || feeChecks.some((c) => c.level === "block")) return;
     if (Object.keys(errors).length) return;
     const ownerList = rowsToOwners(owners);
     if (typeof ownerList === "string") {
@@ -74,12 +141,17 @@
     }
     busy = true;
     try {
-      const input = { name, institution, kind };
+      const input = { name: finalName, institution: institution.trim(), kind };
       const saved = editing
         ? await api.updateAccount(initial!.id, input, archived)
         : await api.createAccount(input);
       await api.setAccountOwners(saved.id, ownerList);
-      if (cents !== null) await api.setValuation(saved.id, today(), cents, invested);
+      if (cents !== null) await api.setValuation(saved.id, valueDate || today(), cents, invested);
+      if (!editing && (FEE_KINDS.includes(kind) || OPENED_KINDS.includes(kind))) {
+        const fee = FEE_KINDS.includes(kind) && feeNum !== null && Number.isFinite(feeNum) ? feeNum / 100 : null;
+        const opened = OPENED_KINDS.includes(kind) && openedOn ? openedOn : null;
+        if (fee !== null || opened) await api.setAccountMeta(saved.id, { annual_fee: fee, opened_on: opened });
+      }
       onSaved(saved);
     } catch (err) {
       error = errorMessage(err);
@@ -94,35 +166,31 @@
   <form class="card modal" onsubmit={submit}>
     <h2>{editing ? "Modifier le compte" : "Nouveau compte"}</h2>
 
-    <label class="field">
-      <span class="req">Nom</span>
-      <!-- svelte-ignore a11y_autofocus -->
-      <input class="input" bind:value={name} placeholder="Ex. PEA Bourso" autofocus
-        aria-invalid={errors.name ? "true" : undefined} oninput={() => (errors.name = undefined)} />
-      {#if errors.name}<small class="field-error">{errors.name}</small>{/if}
-    </label>
     <div class="row">
       <label class="field">
-        <span>Type</span>
-        <select class="input" bind:value={kind}>
+        <span>Type <Help topic="account.kind" /></span>
+        <!-- svelte-ignore a11y_autofocus -->
+        <select class="input" bind:value={kind} autofocus={!editing}>
           {#each KIND_GROUPS as g}
             <optgroup label={g.label}>
               {#each g.kinds as k}<option value={k}>{KIND_LABELS[k]}</option>{/each}
             </optgroup>
           {/each}
         </select>
+        {#if KIND_HINTS[kind]}<small class="suggest">{KIND_HINTS[kind]}</small>{/if}
       </label>
-      <label class="field">
-        <span>Établissement</span>
-        <input class="input" bind:value={institution} placeholder="Ex. BoursoBank" list="institutions" />
-        <datalist id="institutions">
-          <option value="BoursoBank"></option>
-          <option value="La Banque Postale"></option>
-          <option value="Yomoni"></option>
-          <option value="Coinbase"></option>
-        </datalist>
-      </label>
+      <div class="field">
+        <span><label for="acc-inst">Établissement</label> <Help topic="account.institution" /></span>
+        <Autocomplete id="acc-inst" bind:value={institution} options={instOptions} placeholder="Ex. BoursoBank" onpick={pickInstitution} />
+      </div>
     </div>
+    <label class="field">
+      <span>Nom <Help topic="account.name" /></span>
+      <input class="input" bind:value={name} placeholder={defaultName}
+        aria-invalid={errors.name ? "true" : undefined} oninput={() => (errors.name = undefined)} />
+      {#if !name.trim()}<small class="suggest">Laissé vide, il s'appellera « {defaultName} ».</small>{/if}
+      {#if errors.name}<small class="field-error">{errors.name}</small>{/if}
+    </label>
 
     {#if owners.length}
       <OwnersEditor bind:rows={owners} />
@@ -136,31 +204,55 @@
     {:else}
       <div class="row">
         <label class="field">
-          <span>{isDebt(kind) ? "Capital restant dû" : "Valeur actuelle"} <em class="opt">facultatif</em></span>
+          <span>{isDebt(kind) ? "Capital restant dû" : "Valeur actuelle"} <em class="opt">facultatif</em> <Help topic="account.value" ctx={{ kind, institution }} /></span>
           <span class="money"><input class="input" bind:value={initialValue} inputmode="decimal"
             aria-invalid={errors.value ? "true" : undefined}
             onblur={() => (initialValue = tidy(initialValue))} oninput={() => (errors.value = undefined)} /></span>
+          <span class="at">au <input class="input date-sm" type="date" max={today()} bind:value={valueDate} aria-label="Date de cette valeur" /></span>
           {#if errors.value}<small class="field-error">{errors.value}</small>{/if}
         </label>
         {#if INVESTMENT_KINDS.includes(kind)}
           <label class="field">
-            <span>Total versé <em class="opt">facultatif</em></span>
+            <span>Total versé <em class="opt">facultatif</em> <Help topic="account.invested" ctx={{ kind, institution }} /></span>
             <span class="money"><input class="input" bind:value={initialInvested} inputmode="decimal"
               aria-invalid={errors.invested ? "true" : undefined}
               onblur={() => (initialInvested = tidy(initialInvested))} oninput={() => (errors.invested = undefined)} /></span>
             {#if errors.invested}<small class="field-error">{errors.invested}</small>{/if}
+            {#if kind === "crypto"}
+              <small class="suggest">
+                <button type="button" onclick={() => cbInput?.click()}>Calculer depuis l'historique Coinbase (CSV)</button>
+                <input bind:this={cbInput} class="hidden-file" type="file" accept=".csv,text/csv" onchange={coinbaseFile} />
+              </small>
+              {#if coinbaseNote}<small class="suggest">{coinbaseNote}</small>{/if}
+            {/if}
           </label>
         {/if}
       </div>
-      {#if INVESTMENT_KINDS.includes(kind)}
-        <p class="hint muted">
-          Valeur actuelle : l'encours du jour, plus-values comprises. Total versé : la somme de tes
-          versements, pour suivre ta plus-value latente.
-        </p>
-      {:else if isDebt(kind)}
+      {#each valueChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
+      {#if FEE_KINDS.includes(kind) || OPENED_KINDS.includes(kind)}
+        <div class="row">
+          {#if FEE_KINDS.includes(kind)}
+            <label class="field">
+              <span>Frais annuels <em class="opt">facultatif</em> <Help topic="account.fee" ctx={{ kind, institution }} /></span>
+              <span class="pct"><input class="input num" bind:value={feePct} inputmode="decimal" placeholder="estimés"
+                oninput={() => (feeTouched = true)} /><em>%</em></span>
+              {#if typical && !feeTouched}<small class="suggest">Pré-rempli avec les frais habituels de {institution.trim()}.</small>{/if}
+              {#each feeChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
+            </label>
+          {/if}
+          {#if OPENED_KINDS.includes(kind)}
+            <label class="field">
+              <span>Ouvert le <em class="opt">facultatif</em> <Help topic="account.opened" /></span>
+              <input class="input" type="date" max={today()} bind:value={openedOn} />
+            </label>
+          {/if}
+        </div>
+      {/if}
+      {#if isDebt(kind)}
         <p class="hint muted">
           Crédit conso, prêt étudiant, prêt familial… Saisis le montant restant à rembourser : il est déduit de
           ton patrimoine. Les crédits immobiliers se renseignent plutôt dans la fiche du bien.
+          {#if onProperty}<button type="button" class="bridge" onclick={onProperty}>C'est un crédit immobilier : ajouter le bien</button>{/if}
         </p>
       {/if}
     {/if}
@@ -197,6 +289,13 @@
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .hint { font-size: 12px; line-height: 1.5; }
   .opt { font-style: normal; color: var(--text-muted); margin-left: 4px; }
+  .pct { position: relative; display: block; }
+  .pct .input { padding-right: 28px; text-align: right; }
+  .pct em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); font-size: 12px; }
+  .hidden-file { display: none; }
+  .at { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+  .date-sm { height: 30px; width: auto; font-size: 12px; padding: 0 8px; }
+  .field > span label { color: inherit; }
   .check { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   p { margin: 0; }

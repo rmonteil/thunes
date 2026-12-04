@@ -26,6 +26,16 @@ export function parseEuros(input: string): number | null {
   return Math.round(parseFloat(clean) * 100);
 }
 
+/** Montant saisi dans un champ libre : « 3 300 », « 3 300,50 », « 3300.5 € ». Null si illisible. */
+export function parseAmount(input: string): number | null {
+  if (!input.trim()) return 0;
+  const c = parseEuros(input);
+  return c === null ? null : Math.abs(c);
+}
+/** Affichage d'un montant dans un champ : « 3 300 » ou « 3 300,50 ». */
+export const amountField = (cents: number) =>
+  (Math.round(cents) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
 export const KIND_LABELS: Record<AccountKind, string> = {
   compte_courant: "Compte courant",
   livret_a: "Livret A",

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Help from "./Help.svelte";
   // Titulaires d'un compte ou d'un bien : qui détient quoi, et quel droit.
   import Avatar from "./Avatar.svelte";
   import { shareOf, today } from "./format";
@@ -91,7 +92,7 @@
 
 <div class="owners">
   <div class="head">
-    <span class="title">Titulaires</span>
+    <span class="title">Titulaires <Help topic="owners" /></span>
     <div class="presets">
       <button type="button" class="link" onclick={() => preset("moi")}>Moi seul</button>
       {#if active.length > 1}
@@ -130,6 +131,9 @@
     </div>
   {/each}
 
+  {#if active.length <= 1}
+    <p class="muted small">Compte joint, livret d'un enfant, donation ? Ajoute d'abord les personnes concernées dans Réglages › Personnes.</p>
+  {/if}
   <div class="foot">
     <button type="button" class="link" onclick={add}>+ Ajouter un titulaire</button>
     {#if economic && economic.total < 0.9999}

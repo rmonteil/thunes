@@ -112,6 +112,8 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("FLOA", D(E::CreditConso)),
     ("ONEY", D(E::CreditConso)),
     ("FRANFINANCE", D(E::CreditConso)),
+    // Cotisations d'indépendant (avant « IMPOT » : un libellé URSSAF n'est pas un impôt)
+    ("URSSAF", D(E::Urssaf)),
     // Impôts
     ("DGFIP", D(E::Impots)),
     ("IMPOT", D(E::Impots)),

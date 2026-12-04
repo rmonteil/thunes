@@ -3,9 +3,20 @@
   // faut retenir. Chaque repère mène à l'écran où vit la donnée.
   import type { Indicators } from "./api";
   import { moneyCompact, money0 } from "./format";
-  import { go } from "./nav.svelte";
+  import { go, runInsightAction as runAction } from "./nav.svelte";
+
+  import { api } from "./api";
+  import { onMount } from "svelte";
 
   let { ind }: { ind: Indicators } = $props();
+
+  // Rappel de sauvegarde : rien ne protège d'une panne de disque sinon.
+  let backupDue = $state(false);
+  onMount(() => {
+    api.lastBackup().then((d) => {
+      backupDue = !d || (Date.now() - Date.parse(d)) / 86_400_000 > 30;
+    }).catch(() => {});
+  });
 
   let open = $state(false);
   try {
@@ -76,12 +87,20 @@
       </div>
       <div class="insights">
         <h3>Ce qu'il faut retenir</h3>
-        {#if ind.insights.length === 0}<p class="muted small">Rien à signaler.</p>{/if}
+        {#if ind.insights.length === 0 && !backupDue}<p class="muted small">Rien à signaler.</p>{/if}
         <ul>
+          {#if backupDue}
+            <li class="warning">
+              <span class="icon" aria-hidden="true">⚠</span>
+              <div><b>Pas de sauvegarde récente</b><div class="muted small">Une panne ou un mot de passe oublié, et tout est perdu. Une sauvegarde chiffrée prend 2 secondes.</div>
+                <button class="bridge" onclick={() => go("reglages", "apparence")}>Sauvegarder</button></div>
+            </li>
+          {/if}
           {#each ind.insights.slice(0, 6) as i}
             <li class={i.level}>
               <span class="icon" aria-hidden="true">{i.level === "warning" ? "⚠" : i.level === "good" ? "✓" : "ℹ"}</span>
-              <div><b>{i.title}</b><div class="muted small">{i.detail}</div></div>
+              <div><b>{i.title}</b><div class="muted small">{i.detail}</div>
+                {#if i.action}<button class="bridge" onclick={() => runAction(i.action!)}>{i.action.label}</button>{/if}</div>
             </li>
           {/each}
         </ul>
@@ -115,6 +134,7 @@
   .bar i.low { background: var(--bad); }
   .bar i.good { background: var(--good); }
   .links { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; align-items: flex-start; }
+  .bridge { margin-top: 2px; }
   .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
   h3 { font-size: 14px; margin: 0 0 8px; }
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }

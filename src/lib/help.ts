@@ -1,0 +1,245 @@
+import type { AccountKind } from "./api";
+import { findInstitution, typicalFee } from "./institutions";
+
+/**
+ * Catalogue unique des aides à la saisie : chaque champ de l'app a son entrée ici,
+ * avec un exemple chiffré et, quand c'est utile, où trouver l'information.
+ */
+export interface HelpEntry {
+  title?: string;
+  text: string;
+  example?: string;
+  where?: string;
+}
+export interface HelpCtx {
+  kind?: AccountKind;
+  institution?: string;
+}
+
+const MARKET: AccountKind[] = ["pea", "pea_pme", "cto"];
+const INSURANCE: AccountKind[] = ["assurance_vie", "per"];
+const SAVINGS: AccountKind[] = ["livret_a", "ldds", "lep", "livret_jeune", "pel", "cel", "autre_livret", "compte_courant"];
+
+function accountValue(ctx: HelpCtx): HelpEntry {
+  const k = ctx.kind;
+  if (k && MARKET.includes(k))
+    return {
+      title: "Valeur du compte",
+      text: "La valeur totale du compte au cours du jour : tes titres (actions, ETF) plus les espèces non investies qui dorment dessus.",
+      example: "8 420 € de titres + 580 € d'espèces : saisis 9 000 €.",
+      where: "Le montant « valorisation » ou « total du portefeuille » de ta banque inclut déjà les espèces. Ne prends pas la seule ligne « titres ».",
+    };
+  if (k && INSURANCE.includes(k))
+    return {
+      title: "Valeur du contrat",
+      text: "L'épargne atteinte (encours) du contrat : fonds euros + unités de compte, plus-values comprises, avant impôt.",
+      example: "Fonds euros 12 000 € + unités de compte 6 500 € : saisis 18 500 €.",
+      where: "Sur l'espace client de l'assureur (« épargne atteinte », « encours », « valeur de rachat ») ou sur le relevé annuel.",
+    };
+  if (k === "crypto")
+    return {
+      title: "Valeur en euros",
+      text: "La valeur de tous tes cryptos convertie en euros au cours du jour. Si le compte est relié (Coinbase), elle se met à jour toute seule.",
+      example: "0,05 BTC à 80 000 € + 1 ETH à 3 000 € : saisis 7 000 €.",
+    };
+  if (k === "epargne_salariale")
+    return {
+      title: "Valeur de l'épargne salariale",
+      text: "Le total de tous tes fonds (PEE, intéressement, participation), disponibles ou bloqués. Le PERCO/PERECO se saisit plutôt comme un PER.",
+      example: "6 200 € disponibles + 3 800 € bloqués : saisis 10 000 €.",
+      where: "Sur le site de ton teneur de compte (Amundi, Natixis Interépargne, Esalia…), rubrique « Mon épargne ».",
+    };
+  if (k === "credit")
+    return {
+      title: "Capital restant dû",
+      text: "Ce qu'il te reste à rembourser en capital, sans les intérêts futurs. Saisis-le en positif : Thunes le déduit de ton patrimoine.",
+      example: "Prêt de 15 000 €, 5 000 € déjà remboursés : saisis 10 000 €.",
+      where: "Sur le tableau d'amortissement ou dans l'espace « crédits » de ta banque.",
+    };
+  if (k === "scpi")
+    return {
+      title: "Valeur des parts",
+      text: "Nombre de parts × prix de retrait (ou valeur de reconstitution si tu n'as rien d'autre).",
+      example: "40 parts × 190 € de prix de retrait : saisis 7 600 €.",
+    };
+  if (k === "metaux")
+    return { text: "Le prix auquel tu pourrais revendre aujourd'hui (cours de rachat), pas le prix d'achat.", example: "2 napoléons à 520 € : saisis 1 040 €." };
+  if (k && SAVINGS.includes(k))
+    return { title: "Solde", text: "Le solde affiché par ta banque aujourd'hui.", example: "Livret A : 12 480,35 €." };
+  return { title: "Valeur actuelle", text: "Ce que vaut ce placement aujourd'hui si tu le revendais.", example: "12 345,67" };
+}
+
+function accountInvested(ctx: HelpCtx): HelpEntry {
+  const inst = ctx.institution ? findInstitution(ctx.institution) : null;
+  const where =
+    inst?.investedWhere ??
+    (ctx.kind === "crypto"
+      ? "Sur ta plateforme, additionne tes achats et dépôts en euros, moins tes ventes et retraits."
+      : "Sur le relevé annuel, ligne « cumul des versements » ou « versements bruts ».");
+  return {
+    title: "Total versé",
+    text: "Ce qui est sorti de ta poche : la somme de tes versements, frais d'entrée compris (avant frais), moins ce que tu as retiré. Il sert à calculer ta plus-value réelle.",
+    example: "Versement initial 5 000 € + 12 × 100 € − retrait 1 000 € : saisis 5 200 €.",
+    where,
+  };
+}
+
+function accountFee(ctx: HelpCtx): HelpEntry {
+  const typical = ctx.kind && ctx.institution ? typicalFee(ctx.institution, ctx.kind) : null;
+  return {
+    title: "Frais annuels",
+    text: "Ce que le placement te coûte chaque année, en % de sa valeur : frais de gestion du contrat ou droits de garde, plus les frais des fonds (ETF, OPCVM). Pas les frais d'entrée payés une seule fois. Laisse vide pour une estimation par défaut.",
+    example: typical
+      ? `${(typical.rate * 100).toLocaleString("fr-FR")} % — ${typical.note}`
+      : "Assurance vie en ligne à 0,6 % + ETF à 0,2 % : saisis 0,8.",
+    where: "Dans le document d'informations clés (DIC) ou le relevé annuel de frais, envoyé chaque année.",
+  };
+}
+
+const STATIC = {
+  "account.name": { text: "Un nom qui te parle, pour reconnaître le compte dans les listes.", example: "« PEA Bourso », « Livret A de Léa », « AV Linxea »." },
+  "account.kind": {
+    text: "Le type d'enveloppe : il fixe la fiscalité, les plafonds et la façon dont Thunes projette ce placement.",
+    example: "Un contrat chez un assureur → Assurance vie. Des actions hors PEA → Compte-titres. Un PERCO ou PERECO → PER.",
+  },
+  "account.institution": { text: "La banque, l'assureur ou la plateforme qui tient le compte. Commence à taper pour choisir dans la liste.", example: "BoursoBank, Crédit Agricole, Linxea, Coinbase…" },
+  "account.opened": {
+    title: "Date d'ouverture",
+    text: "Elle compte pour la fiscalité : 8 ans pour l'assurance vie, 5 ans pour le PEA. Pour une assurance vie, prends la date d'effet du contrat.",
+    where: "Sur les conditions particulières du contrat ou le premier relevé.",
+  },
+  "valuation.date": { text: "Le jour où ta banque affichait ce montant. Par défaut, aujourd'hui.", example: "Relevé de fin d'année : 31/12/2025." },
+  "owners": {
+    title: "Titulaires",
+    text: "À qui appartient le compte, et dans quelle proportion. Un compte joint se partage souvent 50/50. Pour un bien donné avec réserve d'usufruit, choisis « usufruit » pour le donateur et « nue-propriété » pour les enfants.",
+    example: "Compte joint d'un couple : toi 50 %, ton conjoint 50 %.",
+  },
+} satisfies Record<string, HelpEntry>;
+
+/** Fiche d'un bien immobilier. */
+export const PROPERTY_HELP = {
+  usage: { text: "Résidence principale : pas d'impôt sur la plus-value à la vente. Locatif : pense à saisir les loyers dans ton budget. Un bien occupé par l'usufruitier (tes parents, par exemple) : choisis l'usage réel du bien." },
+  departement: { text: "Le numéro du département, pour suivre les prix de ta commune. 2 chiffres en métropole, 2A ou 2B pour la Corse, 3 chiffres outre-mer.", example: "Rennes : 35. Ajaccio : 2A. Saint-Denis de La Réunion : 974." },
+  date_achat: { text: "La date de l'acte authentique signé chez le notaire (pas celle du compromis).", where: "En première page de ton acte de vente." },
+  date_acte: { text: "La date de l'acte de donation ou de la déclaration de succession." },
+  prix: { text: "Le prix net vendeur inscrit dans l'acte, pour 100 % du bien, même si tu n'en possèdes qu'une part (ta part se règle dans Propriétaires).", example: "Acheté 350 000 francs en 1978 : 350 000 ÷ 6,55957 = 53 357 €." },
+  valeur_acte: { text: "La valeur du bien entier en pleine propriété retenue dans l'acte, même si tu n'as reçu que la nue-propriété. Elle sert de prix d'acquisition pour la plus-value.", where: "Dans l'acte de donation ou la déclaration de succession, chez le notaire." },
+  surface: { text: "La surface habitable (loi Carrez pour un appartement), sans cave, garage ni balcon. Elle sert à estimer la valeur avec le prix au m² du quartier.", example: "Appartement de 3 pièces : 62 m²." },
+  notaire: { text: "Droits de mutation et émoluments du notaire. Pré-remplis à 7,5 % du prix (ancien) ; dans le neuf, plutôt 2 à 3 %.", where: "Sur le décompte du notaire remis après la vente." },
+  agence: { text: "Seulement si tu les as payés en plus du prix. Prix annoncé « FAI » (frais d'agence inclus) : laisse 0." },
+  travaux: { text: "Agrandissement, rénovation, construction, avec factures d'entreprise. Ils réduisent l'impôt sur la plus-value d'un bien locatif ou secondaire. Pas l'entretien courant." },
+  proprietaires: {
+    title: "Propriétaires",
+    text: "Qui possède le bien, et comment. Acheté à deux : 50 % chacun. Donné à tes enfants en gardant le droit d'y vivre : usufruit pour toi, nue-propriété pour eux (bouton « Donation avec réserve d'usufruit »).",
+    example: "Maison de 400 000 €, usufruitier de 74 ans : usufruit 30 % (120 000 €) ; 2 enfants nus-propriétaires à 140 000 € chacun.",
+  },
+  emprunt: { text: "Le capital emprunté à l'origine (offre de prêt), pas le restant dû : Thunes calcule lui-même le capital restant chaque mois. Plusieurs prêts (principal + PTZ) ? Saisis le principal ici et les autres comme comptes « Crédit / dette ».", example: "Offre de prêt : 220 000 €." },
+  taux: { text: "Le taux nominal du prêt, hors assurance (pas le TAEG).", example: "3,2 pour 3,2 %.", where: "Sur l'offre de prêt ou le tableau d'amortissement." },
+  duree: { text: "La durée totale du prêt à l'origine, en années. Renégocié ou remboursé en partie ? Mets à jour montant, taux, durée et date de début.", example: "25" },
+  debut: { text: "La date de la première échéance. Vide : la date d'achat.", where: "Sur le tableau d'amortissement." },
+} satisfies Record<string, HelpEntry>;
+
+/** Une ligne sous le type choisi : à quoi sert cette enveloppe. */
+export const KIND_HINTS: Partial<Record<AccountKind, string>> = {
+  compte_courant: "Ton compte de tous les jours. Un compte joint se partage entre titulaires juste en dessous.",
+  livret_a: "Garanti par l'État, sans impôt, disponible à tout moment. Plafond 22 950 €, un seul par personne.",
+  ldds: "Comme le Livret A, plafond 12 000 €, un seul par personne.",
+  lep: "Le livret le mieux rémunéré, réservé aux revenus modestes. Plafond 10 000 €.",
+  livret_jeune: "De 12 à 25 ans, plafond 1 600 €.",
+  pel: "Épargne logement bloquée, taux fixé à l'ouverture. Plafond 61 200 €.",
+  cel: "Épargne logement disponible, plafond 15 300 €.",
+  autre_livret: "Livret bancaire ordinaire (livret « boosté », super livret…), intérêts imposés.",
+  pea: "Actions européennes et ETF. Plafond 150 000 € de versements, gains sans impôt sur le revenu après 5 ans.",
+  pea_pme: "PEA dédié aux PME, plafond 225 000 € cumulé avec le PEA.",
+  cto: "Compte-titres ordinaire : toutes les actions et ETF, sans plafond ni avantage fiscal.",
+  assurance_vie: "Contrat chez un assureur : fonds euros et unités de compte. Avantage fiscal après 8 ans et pour la transmission.",
+  per: "Épargne retraite, bloquée jusqu'à la retraite (sauf achat de la résidence principale). PERCO et PERECO aussi.",
+  epargne_salariale: "PEE de ton entreprise (Amundi, Natixis, Esalia…). Un PERCO ou PERECO ? Choisis PER.",
+  crypto: "Bitcoin, Ethereum… Coinbase peut se connecter pour une mise à jour automatique.",
+  immobilier: "Un bien immobilier : sa valeur suit les prix du quartier.",
+  scpi: "Parts de sociétés civiles de placement immobilier (« pierre-papier »).",
+  metaux: "Or physique, pièces, lingots.",
+  credit: "Crédit conso, auto, étudiant, prêt familial. Le crédit immobilier se saisit avec son bien.",
+};
+
+/** Aide par type de revenu du budget prévu. */
+export const INCOME_HELP: Record<string, HelpEntry> = {
+  salaire: {
+    title: "Salaire net versé",
+    text: "Ce qui arrive chaque mois sur ton compte : le net à payer, après l'impôt prélevé à la source. C'est le même montant que celui de tes opérations bancaires, donc le prévu et le réel se comparent directement. N'ajoute en « Impôts » que ce qui est prélevé à part (taxe foncière, solde d'impôt).",
+    example: "Fiche de paie : « Net à payer » 2 460 € (après 190 € d'impôt à la source) → saisis 2 460 € par mois.",
+    where: "Sur ta fiche de paie, dernière ligne « Net à payer », ou sur le virement reçu sur ton compte.",
+  },
+  prime: { text: "Les primes ponctuelles, en montant net annuel : Thunes les lisse sur 12 mois.", example: "Prime de fin d'année de 1 500 € net → 1 500 € par an." },
+  treizieme_mois: { text: "Le 13e mois net, par an.", example: "Un mois de salaire net, versé en décembre : 2 650 € par an." },
+  interessement: { text: "Intéressement et participation que tu touches (pas ceux placés sur le PEE), par an.", example: "1 200 € touchés en mai → 1 200 € par an." },
+  independant: {
+    title: "Revenu d'indépendant",
+    text: "Ce que tu te verses réellement sur ton compte personnel, en moyenne, pas ton chiffre d'affaires. Si tes revenus varient, prends la moyenne des 12 derniers mois. Si ton activité passe par ton compte personnel, saisis plutôt ton chiffre d'affaires et les cotisations URSSAF en dépense.",
+    example: "38 400 € versés sur ton compte perso en un an → 3 200 € par mois.",
+  },
+  loyers: { text: "Les loyers perçus, charges récupérables déduites.", example: "Studio loué 650 € dont 50 € de charges : 600 € par mois." },
+  dividendes: { text: "Dividendes et intérêts que tu dépenses. S'ils restent placés, ne les saisis pas : ils sont déjà dans la valeur de tes placements." },
+  pension: { text: "Ta pension de retraite nette (après CSG), retraites de base et complémentaire additionnées.", example: "Base 1 300 € + Agirc-Arrco 600 € : 1 900 € par mois.", where: "Sur ton relevé de paiement ou sur info-retraite.fr." },
+  allocations: { text: "Allocations familiales, APL, prime d'activité…", example: "Allocations familiales pour 2 enfants : environ 150 € par mois." },
+  autre: { text: "Tout autre revenu régulier : pension alimentaire reçue, rente…" },
+};
+
+/** Aide par poste de dépense. */
+export const EXPENSE_HELP: Record<string, HelpEntry> = {
+  logement: { text: "Loyer et charges, ou charges de copropriété si tu es propriétaire.", example: "Loyer 850 € + charges 70 € : 920 € par mois." },
+  credit_immo: { text: "Les mensualités de crédits immobiliers saisis avec tes biens sont déjà comptées : n'ajoute ici que les autres." },
+  credit_conso: { text: "Mensualités de crédit auto, travaux, conso, LOA.", example: "LOA voiture 289 € par mois." },
+  impots: { text: "Les impôts payés à part : taxe foncière, solde ou acomptes d'impôt sur le revenu prélevés sur ton compte, taxe d'habitation d'une résidence secondaire. L'impôt déjà retenu sur ta fiche de paie n'est pas à saisir ici.", example: "Taxe foncière 1 100 € par an." },
+  urssaf: { title: "Cotisations sociales (URSSAF)", text: "Pour un indépendant : les cotisations et contributions payées à l'URSSAF, et l'impôt versé en libératoire.", example: "Micro-entrepreneur en prestations de services, 4 000 € de chiffre d'affaires dans le mois : environ 850 € de cotisations." },
+  assurances: { text: "Habitation, auto, mutuelle, prévoyance, assurance emprunteur si elle est payée à part." },
+  enfants: { text: "Crèche, nounou (après aides CAF et crédit d'impôt), cantine, activités.", example: "Nounou 900 € − CMG 400 € : 500 € par mois." },
+  vacances: { text: "Le budget vacances de l'année entière : saisis-le par an.", example: "2 500 € par an." },
+};
+
+/** Hypothèses de calcul (Réglages). */
+export const HYPOTHESIS_HELP = {
+  withdrawal_rate: { title: "Taux de retrait « sûr »", text: "La part de ton patrimoine que tu pourrais retirer chaque année sans l'épuiser. 4 % est la règle américaine classique ; 3,5 % est plus prudent pour une retraite longue.", example: "Avec 600 000 € et 3,5 % : 21 000 € par an." },
+  fire_spending: { title: "Dépenses visées", text: "Ce que tu comptes dépenser par an une fois libre de travailler. Vide : tes dépenses actuelles.", example: "Sans loyer une fois le crédit fini : 28 000 € par an." },
+  emergency: { title: "Épargne de précaution", text: "Le matelas disponible tout de suite pour un imprévu, en mois de dépenses. 3 mois pour un salarié en CDI, 6 à 12 pour un indépendant ou un foyer à un seul revenu.", example: "Dépenses 2 500 €/mois × 6 = 15 000 € sur livrets." },
+  inflation: { title: "Inflation", text: "La hausse moyenne des prix supposée chaque année. Les projections l'utilisent pour afficher des euros d'aujourd'hui.", example: "2 % : 100 € d'aujourd'hui en vaudront 82 dans 10 ans." },
+  savings_source: { title: "Épargne mensuelle", text: "D'où vient l'épargne mensuelle prise pour estimer ta date d'indépendance. « Automatique » prend tes opérations réelles s'il y a au moins 3 mois, sinon l'évolution de ton patrimoine, sinon ton budget prévu." },
+  main_residence: { text: "La résidence principale ne produit pas de revenu : la plupart des calculs d'indépendance l'excluent. Coche si tu comptes la vendre ou réduire ton logement." },
+} satisfies Record<string, HelpEntry>;
+
+/** Termes techniques expliqués simplement, réutilisés partout. */
+export const GLOSSARY = {
+  tri: { title: "TRI (taux de rendement interne)", text: "Le rendement annuel réel de ton placement, en tenant compte de la date de chaque versement.", example: "Un TRI de 5 % : comme si chaque euro versé avait rapporté 5 % par an." },
+  fire: { title: "FIRE (indépendance financière)", text: "Le moment où ton patrimoine placé peut couvrir tes dépenses sans travailler, en n'en retirant qu'un petit pourcentage par an (souvent 3,5 à 4 %).", example: "30 000 € de dépenses par an ÷ 4 % = 750 000 € à atteindre." },
+  montecarlo: { title: "Simulation Monte-Carlo", text: "Thunes rejoue des milliers d'avenirs possibles avec des bonnes et mauvaises années tirées au hasard, pour montrer une fourchette plutôt qu'un seul chiffre.", example: "« 8 chances sur 10 d'avoir au moins 300 000 € à 60 ans »." },
+  demembrement: { title: "Démembrement", text: "La propriété est coupée en deux : l'usufruitier utilise le bien ou en touche les revenus, le nu-propriétaire le récupère entièrement au décès de l'usufruitier, sans droits de succession.", example: "Des parents donnent la nue-propriété de leur maison à leurs enfants et continuent d'y vivre (usufruit)." },
+  abattement: { title: "Abattement", text: "Une part exonérée d'impôt. En transmission, chaque enfant reçoit 100 000 € de chaque parent sans droits, renouvelable tous les 15 ans.", example: "Assurance vie : 152 500 € par bénéficiaire pour les versements avant 70 ans." },
+  coast: { title: "Coast FIRE", text: "Le montant qui, placé aujourd'hui et sans plus rien verser, grossirait tout seul jusqu'à ton objectif à l'âge de la retraite. Une fois atteint, tu n'as plus qu'à couvrir tes dépenses courantes.", example: "100 000 € placés à 5 % réels pendant 30 ans deviennent environ 430 000 €." },
+  revenu_passif: { title: "Revenu passif possible", text: "Ce que ton patrimoine placé pourrait te verser chaque mois, sans s'épuiser, selon le taux de retrait choisi.", example: "300 000 € × 4 % ÷ 12 = 1 000 € par mois." },
+  mediane: { title: "Médiane", text: "Le résultat du milieu : une chance sur deux de faire mieux, une sur deux de faire moins bien. Plus parlant qu'une moyenne, que quelques scénarios très favorables tirent vers le haut." },
+  flat_tax: { title: "Flat tax (prélèvement forfaitaire unique)", text: "L'impôt de 30 % sur les gains de placement : 12,8 % d'impôt + 17,2 % de prélèvements sociaux. PEA de plus de 5 ans et assurance vie de plus de 8 ans en sont largement exonérés.", example: "1 000 € de plus-value sur un compte-titres : 300 € d'impôt." },
+  volatilite: { title: "Volatilité", text: "L'ampleur des hausses et des baisses d'une année sur l'autre. Plus elle est forte, plus la fourchette des projections est large.", example: "Actions mondiales : environ 15 %, une année sur six fait pire que −10 %. Fonds euros : presque 0 %." },
+  tmi: { title: "Tranche marginale d'imposition (TMI)", text: "Le taux d'impôt sur ta dernière tranche de revenus. Elle détermine l'économie d'impôt d'un versement sur un PER et l'impôt à la sortie.", example: "Célibataire avec 35 000 € de revenu imposable : 30 %.", where: "Sur ton avis d'impôt ou le simulateur impots.gouv.fr." },
+  rendement: { title: "Rendement annuel", text: "Le gain moyen espéré par an, avant frais (les frais de chaque compte sont déduits ensuite). Une valeur prudente évite les mauvaises surprises.", example: "Fonds euros 2,5 %, ETF monde 6 à 7 %, Livret A 1,7 %." },
+  taux_epargne: { title: "Taux d'épargne", text: "La part de tes revenus que tu mets de côté chaque mois.", example: "3 000 € de revenus, 450 € épargnés : 15 %." },
+} satisfies Record<string, HelpEntry>;
+
+export type HelpKey =
+  | keyof typeof STATIC
+  | `glossary.${keyof typeof GLOSSARY}`
+  | "account.value"
+  | "account.invested"
+  | "account.fee";
+
+export function helpFor(key: HelpKey, ctx: HelpCtx = {}): HelpEntry {
+  switch (key) {
+    case "account.value":
+      return accountValue(ctx);
+    case "account.invested":
+      return accountInvested(ctx);
+    case "account.fee":
+      return accountFee(ctx);
+  }
+  if (key.startsWith("glossary.")) return GLOSSARY[key.slice(9) as keyof typeof GLOSSARY];
+  return STATIC[key as keyof typeof STATIC];
+}

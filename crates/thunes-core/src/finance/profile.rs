@@ -80,6 +80,8 @@ pub enum ExpenseKind {
     CreditImmo,
     CreditConso,
     Impots,
+    /// Cotisations sociales d'indépendant (URSSAF).
+    Urssaf,
     Assurances,
     Energie,
     Telecom,
@@ -97,11 +99,12 @@ pub enum ExpenseKind {
 }
 
 impl ExpenseKind {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Logement,
         Self::CreditImmo,
         Self::CreditConso,
         Self::Impots,
+        Self::Urssaf,
         Self::Assurances,
         Self::Energie,
         Self::Telecom,
@@ -126,6 +129,7 @@ impl ExpenseKind {
                 | Self::CreditImmo
                 | Self::CreditConso
                 | Self::Impots
+                | Self::Urssaf
                 | Self::Assurances
                 | Self::Energie
                 | Self::Telecom
@@ -145,7 +149,7 @@ pub struct IncomeLine {
     pub person_id: Option<i64>,
     pub label: String,
     pub kind: IncomeKind,
-    /// Montant NET (avant impôt sur le revenu) par occurrence, en centimes.
+    /// Montant net versé (après prélèvement à la source) par occurrence, en centimes.
     pub amount_cents: Cents,
     pub frequency: Frequency,
 }
@@ -283,6 +287,10 @@ pub fn default_fee(kind: AccountKind) -> f64 {
         // Frais de gestion sur unités de compte ~0,5 à 1 % + frais des fonds.
         AccountKind::AssuranceVie => 0.0075,
         AccountKind::Per => 0.008,
+        // Courtier en ligne sans droits de garde, investi en ETF (frais courants 0,2 à 0,4 %).
+        AccountKind::Pea | AccountKind::PeaPme | AccountKind::Cto => 0.003,
+        // Fonds d'épargne salariale : frais courants moyens des FCPE.
+        AccountKind::EpargneSalariale => 0.006,
         _ => 0.0,
     }
 }

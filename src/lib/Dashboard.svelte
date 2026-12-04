@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openAccount } from "./nav.svelte";
   import type { Account, Category, Dashboard, HistoryPoint, Indicators } from "./api";
   import Chart from "./Chart.svelte";
   import {
@@ -365,7 +366,9 @@
     </td>
     <td class="right num" class:up={(s.gain?.gain_cents ?? 0) > 0} class:down={(s.gain?.gain_cents ?? 0) < 0}>
       {#if s.gain}
-        {signedMoney(s.gain.gain_cents)}{#if s.gain.stale}<span class="stale" title="Total versé du {s.invested_on ? date(s.invested_on) : '?'} : les versements faits depuis comptent à tort comme plus-value. Mets-le à jour dans la fiche du compte."> ⚠</span>{/if}
+        {signedMoney(s.gain.gain_cents)}{#if s.gain.stale}<button class="stale" title="Total versé du {s.invested_on ? date(s.invested_on) : '?'} : les versements faits depuis comptent à tort comme plus-value. Clique pour le mettre à jour."
+          aria-label="Mettre à jour le total versé de {s.account.name}"
+          onclick={(e) => { e.stopPropagation(); openAccount(s.account.id, "invested"); }}> ⚠</button>{/if}
         {#if s.gain.pct !== null}<div class="small muted">{percent(s.gain.pct)}</div>{/if}
       {:else}
         <span class="muted">—</span>
@@ -429,7 +432,7 @@
 </section>
 
 <style>
-  .stale { color: var(--warn); cursor: help; }
+  .stale { color: var(--warn); cursor: pointer; border: 0; background: none; padding: 0; font: inherit; }
   .hero { padding: 4px 4px 0; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
   .label { font-size: 13px; }
   .total { font-size: 40px; font-weight: 650; letter-spacing: -0.02em; margin: 4px 0 6px; }

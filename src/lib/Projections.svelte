@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Help from "./Help.svelte";
   import { onMount, untrack } from "svelte";
   import { api, errorMessage, type AccountKind, type Assumption, type Position, type Projection, type Scenario } from "./api";
   import Chart from "./Chart.svelte";
@@ -358,7 +359,7 @@
           Livret A, LDDS, LEP et CEL suivent l'inflation du scénario{ratesAsOf ? ` (Livret A à 1,7 % depuis le ${date(ratesAsOf)})` : ""}.
           Un PEL garde le taux de son année d'ouverture. Les frais saisis dans la fiche de chaque compte sont déduits du rendement.
         </p>
-        <div class="assump head-row muted small"><span></span><span>Rendement</span><span>Volatilité</span><span></span></div>
+        <div class="assump head-row muted small"><span></span><span>Rendement <Help topic="glossary.rendement" /></span><span>Volatilité <Help topic="glossary.volatilite" /></span><span></span></div>
         {#each editorKinds as k (k)}
           {@const a = assumption(k)}
           <div class="assump">
@@ -375,7 +376,7 @@
       <details class="section">
         <summary><h4>Fiscalité et plafonds</h4></summary>
         <label class="field">
-          <span>Tranche d'imposition à la sortie du PER</span>
+          <span>Tranche d'imposition à la sortie du PER <Help topic="glossary.tmi" /></span>
           <select class="input" value={String(s.per_tmi)} onchange={(e) => (s.per_tmi = +e.currentTarget.value)}>
             {#each [0, 0.11, 0.3, 0.41, 0.45] as t}<option value={String(t)}>{Math.round(t * 100)} %</option>{/each}
           </select>
@@ -414,7 +415,7 @@
             {#if unknownAge.length}
               <p>
                 <strong>Date d'ouverture inconnue</strong> pour {kindList(unknownAge)} : on suppose le compte ouvert
-                aujourd'hui, donc soumis à la flat tax s'il a moins de 5 ans (PEA) ou 8 ans (assurance vie) à l'horizon.
+                aujourd'hui, donc soumis à la flat tax <Help topic="glossary.flat_tax" /> s'il a moins de 5 ans (PEA) ou 8 ans (assurance vie) à l'horizon.
                 <button class="linkbtn" onclick={() => go("patrimoine")}>Indique-la dans la fiche du compte (Patrimoine)</button>.
               </p>
             {/if}
@@ -441,7 +442,7 @@
             <div class="muted small">dont {moneyCompact(real ? last.contributed / Math.pow(1 + s.inflation, s.horizon_years) : last.contributed)} d'apports</div>
           </div>
           <div class="card kpi">
-            <div class="muted label">Médiane nette d'impôts</div>
+            <div class="muted label">Médiane nette d'impôts <Help topic="glossary.mediane" /></div>
             <div class="mid num">{money0(real ? r.median_after_tax_real : r.median_after_tax_nominal)}</div>
             <div class="muted small">si tout était retiré (fiscalité 2026)</div>
           </div>
@@ -470,7 +471,7 @@
           <Chart option={fanOption} height="320px" />
           <div class="legend">
             <span><i class="sw" style:background={SCENARIO_COLORS[current % SCENARIO_COLORS.length]}></i>Médiane</span>
-            <span><i class="sw band" style:background={SCENARIO_COLORS[current % SCENARIO_COLORS.length]}></i>1 chance sur 2 / 8 chances sur 10</span>
+            <span><i class="sw band" style:background={SCENARIO_COLORS[current % SCENARIO_COLORS.length]}></i>1 chance sur 2 / 8 chances sur 10 <Help topic="glossary.montecarlo" /></span>
             <span><i class="sw dash"></i>Apports cumulés</span>
             {#if s.goal_cents && real}<span><i class="sw goal"></i>Objectif</span>{/if}
           </div>

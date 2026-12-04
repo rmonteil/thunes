@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nav, openAccount, openOperations } from "./nav.svelte";
   import {
     api,
     errorMessage,
@@ -32,6 +33,8 @@
   let busy = $state(false);
   let error = $state("");
   let done = $state("");
+  /** Compte alimenté par le dernier import, pour y aller directement. */
+  let doneAccount = $state<number | null>(null);
   let dragging = $state(false);
   let history = $state<ImportRecord[]>([]);
   let confirmUndo = $state<number | null>(null);
@@ -142,6 +145,7 @@
       });
       const name = accountId === NEW ? newName.trim() : targets.find((a) => a.id === accountId)?.name;
       done = `Import enregistré dans « ${name} » : ${r.operations_added} opération(s) et ${r.valuations_written} valeur(s).`;
+      doneAccount = r.account_id;
       reset();
       await loadHistory();
       onChanged();
@@ -168,7 +172,14 @@
     s === "manual" ? "saisie" : s === "import" ? "import" : s === "estimation" || s === "achat" ? "estimation" : "synchro";
 </script>
 
-{#if done}<p class="done">✓ {done}</p>{/if}
+{#if done}
+  <p class="done">✓ {done}
+    {#if doneAccount !== null}
+      <button class="bridge" onclick={() => { nav.importOpen = false; openAccount(doneAccount!); }}>Voir le compte</button>
+      <button class="bridge" onclick={() => { nav.importOpen = false; openOperations({ accountIds: [doneAccount!] }); }}>Voir les opérations</button>
+    {/if}
+  </p>
+{/if}
 {#if error}<p class="error">{error}</p>{/if}
 
 {#if batch}

@@ -35,6 +35,10 @@ pub enum Relation {
     Parent,
     /// Frère ou sœur (co-donataire d'une donation des parents, co-indivisaire…).
     FrereSoeur,
+    /// Petit-enfant (abattement de 31 865 € en donation).
+    PetitEnfant,
+    /// Neveu ou nièce.
+    NeveuNiece,
     Autre,
 }
 
@@ -46,6 +50,8 @@ impl Relation {
             Self::Enfant => "enfant",
             Self::Parent => "parent",
             Self::FrereSoeur => "frere_soeur",
+            Self::PetitEnfant => "petit_enfant",
+            Self::NeveuNiece => "neveu_niece",
             Self::Autre => "autre",
         }
     }
@@ -57,6 +63,8 @@ impl Relation {
             "enfant" => Self::Enfant,
             "parent" => Self::Parent,
             "frere_soeur" => Self::FrereSoeur,
+            "petit_enfant" => Self::PetitEnfant,
+            "neveu_niece" => Self::NeveuNiece,
             _ => Self::Autre,
         }
     }

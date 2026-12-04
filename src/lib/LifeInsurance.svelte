@@ -109,7 +109,10 @@
     if (i === "enfant" && (r === "moi" || r === "conjoint")) return "ligne_directe";
     if (pair("moi", "parent")) return "ligne_directe";
     if (i === "parent" && r === "enfant") return "petit_enfant";
+    if ((i === "moi" || i === "conjoint") && r === "petit_enfant") return "petit_enfant";
     if (i === "enfant" && r === "enfant") return "frere_soeur";
+    if (pair("moi", "frere_soeur")) return "frere_soeur";
+    if ((i === "moi" || i === "conjoint") && r === "neveu_niece") return "neveu_niece";
     return "autre";
   }
 

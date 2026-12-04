@@ -26,6 +26,8 @@ export const nav = $state<{
   importOpen: boolean;
   /** Compte à ouvrir dans le panneau latéral. */
   openAccountId: number | null;
+  /** Champ à mettre en avant dans la fiche ouverte (« invested », « fee », « opened », « value »). */
+  focusField: string | null;
   /** Donation à saisir dans Transmission, pour ce bien (0 = sans bien). */
   giftAccountId: number | null;
   /** Clause bénéficiaire à ouvrir dans Transmission. */
@@ -38,6 +40,7 @@ export const nav = $state<{
   opsPresetKey: 0,
   importOpen: false,
   openAccountId: null,
+  focusField: null,
   giftAccountId: null,
   lifeClauseFor: null,
 });
@@ -46,6 +49,12 @@ export const nav = $state<{
 export function openLifeClause(accountId: number) {
   nav.lifeClauseFor = accountId;
   nav.view = "transmission";
+}
+
+/** Ouvre la fiche d'un compte, éventuellement avec le curseur dans un champ. */
+export function openAccount(id: number, field: string | null = null) {
+  nav.focusField = field;
+  nav.openAccountId = id;
 }
 
 export function go(view: View, tab?: BudgetTab | SettingsTab) {
@@ -78,4 +87,21 @@ export const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}
 export function monthRange(m: string): { from: string; to: string } {
   const [y, mo] = m.split("-").map(Number);
   return { from: `${m}-01`, to: isoDate(new Date(y, mo, 0)) };
+}
+
+/** Suit la passerelle d'une alerte : un écran, ou la fiche d'un compte avec le bon champ. */
+export async function runInsightAction(a: {
+  view: string | null;
+  tab: string | null;
+  account_id: number | null;
+  account_name: string | null;
+  field: string | null;
+}) {
+  if (a.account_id !== null) return openAccount(a.account_id, a.field);
+  if (a.account_name) {
+    const { api } = await import("./api");
+    const acc = (await api.listAccounts()).find((x) => x.name === a.account_name);
+    if (acc) return openAccount(acc.id, a.field);
+  }
+  if (a.view) go(a.view as View, (a.tab ?? undefined) as BudgetTab | SettingsTab | undefined);
 }

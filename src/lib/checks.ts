@@ -1,0 +1,105 @@
+import type { AccountKind } from "./api";
+import { money0 } from "./format";
+
+/**
+ * Contrôles de cohérence à la saisie. Ils ne bloquent jamais (sauf `block`) :
+ * ils signalent ce qui ressemble à une faute de frappe ou à un oubli.
+ */
+export interface Check {
+  level: "block" | "warn";
+  message: string;
+}
+
+/** Plafonds de versement réglementaires (fin 2026), en centimes. */
+export const CEILINGS: Partial<Record<AccountKind, { cents: number; label: string }>> = {
+  livret_a: { cents: 22_950_00, label: "Livret A" },
+  ldds: { cents: 12_000_00, label: "LDDS" },
+  lep: { cents: 10_000_00, label: "LEP" },
+  livret_jeune: { cents: 1_600_00, label: "Livret Jeune" },
+  pel: { cents: 61_200_00, label: "PEL" },
+  cel: { cents: 15_300_00, label: "CEL" },
+};
+/** Plafonds qui portent sur les versements (et non sur la valeur). */
+export const INVESTED_CEILINGS: Partial<Record<AccountKind, { cents: number; label: string }>> = {
+  pea: { cents: 150_000_00, label: "PEA" },
+  pea_pme: { cents: 225_000_00, label: "PEA-PME (cumulé avec le PEA)" },
+};
+
+export interface ValuationInput {
+  kind: AccountKind;
+  date: string;
+  value: number | null;
+  invested: number | null;
+  /** Dernière valeur connue avant celle-ci, pour repérer un zéro de trop. */
+  previous?: number | null;
+  openedOn?: string | null;
+  today: string;
+}
+
+export function checkValuation(v: ValuationInput): Check[] {
+  const out: Check[] = [];
+  if (v.date > v.today) out.push({ level: "block", message: "Cette date est dans le futur : choisis aujourd'hui ou une date passée." });
+  if (v.openedOn && v.date < v.openedOn)
+    out.push({ level: "warn", message: `Date antérieure à l'ouverture du compte (${v.openedOn.split("-").reverse().join("/")}).` });
+  if (v.value === null) return out;
+  const value = Math.abs(v.value);
+
+  if (v.value < 0 && v.kind !== "compte_courant" && v.kind !== "credit")
+    out.push({ level: "warn", message: "Valeur négative : seul un compte courant peut être à découvert. Pour une dette, crée un compte « Crédit / dette »." });
+
+  const ceiling = CEILINGS[v.kind];
+  // Les intérêts capitalisés peuvent dépasser le plafond : on ne prévient qu'au-delà de 10 %.
+  if (ceiling && value > ceiling.cents * 1.1)
+    out.push({
+      level: "warn",
+      message: `Plus de 10 % au-dessus du plafond du ${ceiling.label} (${money0(ceiling.cents)}). Les intérêts peuvent le dépasser, mais vérifie le montant : un zéro de trop ?`,
+    });
+
+  if (v.previous && v.previous > 0 && value > 0) {
+    const ratio = value / v.previous;
+    if (ratio >= 8 || ratio <= 1 / 8)
+      out.push({
+        level: "warn",
+        message: `${ratio > 1 ? "×" : "÷"}${Math.round(ratio > 1 ? ratio : 1 / ratio)} par rapport à la valeur précédente (${money0(v.previous)}) : un zéro de trop ou une virgule oubliée ?`,
+      });
+  }
+
+  if (v.invested !== null && v.invested > 0 && v.kind !== "credit") {
+    if (v.invested > value * 3 && value > 0)
+      out.push({ level: "warn", message: "Le total versé dépasse 3 fois la valeur : une perte de plus de 66 % est rare. Vérifie les deux montants." });
+    else if (value > v.invested * 20)
+      out.push({ level: "warn", message: "La valeur dépasse 20 fois le total versé : as-tu bien saisi tous tes versements ?" });
+    const ic = INVESTED_CEILINGS[v.kind];
+    if (ic && v.invested > ic.cents)
+      out.push({ level: "warn", message: `Les versements sur un ${ic.label} sont plafonnés à ${money0(ic.cents)}.` });
+  }
+  return out;
+}
+
+/** Frais annuels saisis en pourcentage (ex. 0,75). */
+export function checkFee(pct: number | null): Check[] {
+  if (pct === null) return [];
+  if (pct < 0) return [{ level: "block", message: "Des frais ne peuvent pas être négatifs." }];
+  if (pct > 4) return [{ level: "warn", message: `${pct} % par an, c'est très élevé : as-tu saisi des frais d'entrée (payés une fois) au lieu des frais annuels ?` }];
+  return [];
+}
+
+/** Taux de rendement ou d'inflation saisi en pourcentage. */
+export function checkRate(pct: number | null, what: "rendement" | "inflation" | "croissance"): Check[] {
+  if (pct === null) return [];
+  if (what === "inflation" && (pct < -2 || pct > 10))
+    return [{ level: "warn", message: "Inflation inhabituelle : la BCE vise 2 % par an, la moyenne française depuis 2000 est d'environ 1,8 %." }];
+  if (what === "rendement" && pct > 12)
+    return [{ level: "warn", message: `${pct} % par an sur la durée, c'est très optimiste : les actions mondiales ont rapporté environ 7 % par an en moyenne sur longue période.` }];
+  if (pct < -20 || pct > 30) return [{ level: "warn", message: "Ce taux semble aberrant : vérifie la saisie (5 pour 5 %, pas 0,05)." }];
+  return [];
+}
+
+/** Age raisonnable à partir d'une date de naissance. */
+export function checkBirthDate(iso: string, todayIso: string): Check[] {
+  if (!iso) return [];
+  if (iso > todayIso) return [{ level: "block", message: "Date de naissance dans le futur." }];
+  const age = (Date.parse(todayIso) - Date.parse(iso)) / (365.25 * 86_400_000);
+  if (age > 115) return [{ level: "warn", message: "Plus de 115 ans : vérifie l'année." }];
+  return [];
+}

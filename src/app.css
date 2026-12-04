@@ -228,3 +228,14 @@ label:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--focus);
   border-radius: 3px;
   flex-shrink: 0;
 }
+
+/* Avertissement non bloquant sous un champ (contrôle de cohérence). */
+.field-warn { color: var(--warn); font-size: 12px; line-height: 1.4; }
+.field-warn::before { content: "⚠ "; }
+/* Suggestion acceptable en un clic (valeur par défaut, frais habituels…). */
+.suggest { font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
+.suggest button { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+/* Lien de passerelle vers un autre écran. */
+.bridge { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 12.5px; }
+.bridge:hover { text-decoration: underline; }
+.bridge::after { content: " →"; }

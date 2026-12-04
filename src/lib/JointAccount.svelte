@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { parseAmount } from "./format";
   // Compte commun : chacun saisit ses revenus du mois, on fixe le budget, et
   // l'application calcule le virement de chacun. Elle conseille aussi le budget
   // d'après les dépenses réelles du compte, après une synchronisation.
@@ -58,7 +59,7 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   }
   const euros = (cents: number) => (Math.round(cents) / 100).toString().replace(".", ",");
-  const toCents = (v: string) => Math.max(0, Math.round((parseFloat(v.replace(/\s/g, "").replace(",", ".")) || 0) * 100));
+  const toCents = (v: string) => parseAmount(v) ?? 0;
   const pct = (x: number | null) => (x === null ? "—" : `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`);
 
   function apply(o: JointOverview) {

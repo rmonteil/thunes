@@ -257,6 +257,17 @@ impl Store {
         Self::init(vault::open(paths, password)?)
     }
 
+    /// Sauvegarde chiffrée du coffre (voir `vault::backup_bytes`).
+    pub fn backup_bytes(&self, paths: &VaultPaths) -> Result<Vec<u8>> {
+        vault::backup_bytes(&self.conn, paths)
+    }
+
+    /// Prépare le changement de mot de passe ; à terminer par `vault::finish_rekey`
+    /// une fois ce `Store` fermé.
+    pub fn prepare_rekey(&self, paths: &VaultPaths, old: &str, new: &str) -> Result<()> {
+        vault::prepare_rekey(&self.conn, paths, old, new)
+    }
+
     /// Base non chiffrée en mémoire, pour les tests.
     pub fn in_memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?)

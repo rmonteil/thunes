@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { checkFee, checkValuation } from "../lib/checks";
+import { findInstitution, institutionSuggestions, typicalFee } from "../lib/institutions";
+import { helpFor } from "../lib/help";
+
+const base = { date: "2026-12-01", today: "2026-12-04", invested: null };
+describe("contrôles de cohérence", () => {
+  it("bloque une date future", () => {
+    expect(checkValuation({ ...base, kind: "livret_a", value: 100, date: "2027-01-01" })[0].level).toBe("block");
+  });
+  it("signale un Livret A au-dessus du plafond", () => {
+    expect(checkValuation({ ...base, kind: "livret_a", value: 229_500_00 }).map((c) => c.message).join()).toMatch(/plafond/);
+    expect(checkValuation({ ...base, kind: "livret_a", value: 23_400_00 })).toHaveLength(0);
+  });
+  it("repère un zéro de trop", () => {
+    expect(checkValuation({ ...base, kind: "pea", value: 120_000_00, previous: 12_000_00 })[0].message).toMatch(/×10/);
+  });
+  it("signale un total versé incohérent et le plafond du PEA", () => {
+    expect(checkValuation({ ...base, kind: "assurance_vie", value: 1_000_00, invested: 10_000_00 })).toHaveLength(1);
+    expect(checkValuation({ ...base, kind: "pea", value: 200_000_00, invested: 160_000_00 })[0].message).toMatch(/150/);
+  });
+  it("frais d'entrée pris pour des frais annuels", () => {
+    expect(checkFee(5)).toHaveLength(1);
+    expect(checkFee(0.75)).toHaveLength(0);
+  });
+});
+
+describe("établissements et aides", () => {
+  it("reconnaît les alias", () => {
+    expect(findInstitution("Boursorama")?.name).toBe("BoursoBank");
+    expect(findInstitution("crédit agricole")?.name).toBe("Crédit Agricole");
+  });
+  it("met en tête les établissements déjà utilisés puis ceux du bon type", () => {
+    const s = institutionSuggestions(["Ma banque"], "crypto");
+    expect(s[0]).toBe("Ma banque");
+    expect(s[1]).toBe("Coinbase");
+  });
+  it("connaît les frais BoursoBank", () => {
+    expect(typicalFee("BoursoBank", "pea")?.rate).toBe(0);
+    expect(typicalFee("BoursoBank", "assurance_vie")?.rate).toBe(0.0075);
+    expect(helpFor("account.fee", { kind: "assurance_vie", institution: "BoursoBank" }).example).toMatch(/0,75/);
+  });
+  it("explique la valeur d'un compte-titres, espèces comprises", () => {
+    expect(helpFor("account.value", { kind: "cto" }).text).toMatch(/espèces/);
+    expect(helpFor("account.invested", { kind: "crypto", institution: "Coinbase" }).where).toMatch(/Coinbase/);
+  });
+});
+
+import { parseAmount } from "../lib/format";
+describe("montants du budget", () => {
+  it("lit « 3 300 » comme 3 300 €, pas 3 €", () => {
+    expect(parseAmount("3 300")).toBe(330000);
+    expect(parseAmount("2 600,50")).toBe(260050);
+    expect(parseAmount("abc")).toBeNull();
+    expect(parseAmount("")).toBe(0);
+  });
+});

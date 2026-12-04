@@ -11,6 +11,13 @@
   let busy = $state(false);
   let error = $state("");
 
+  // Restauration d'une sauvegarde .thunes (nouvel ordinateur, disque changé…).
+  let restoreFile = $state<File | null>(null);
+  let fileInput: HTMLInputElement | undefined = $state();
+  const strength = $derived(
+    password.length === 0 ? "" : password.length < 8 ? "trop court" : password.length < 12 && !/[^a-zA-Z]/.test(password) ? "moyen" : "solide",
+  );
+
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     error = "";
@@ -20,7 +27,8 @@
     }
     busy = true;
     try {
-      await api.unlock(password, !exists);
+      if (restoreFile) await api.restoreBackup(new Uint8Array(await restoreFile.arrayBuffer()), password);
+      else await api.unlock(password, !exists);
       password = confirm = "";
       onUnlocked();
     } catch (err) {
@@ -35,7 +43,10 @@
   <form class="card box" onsubmit={submit}>
     <div class="logo">€</div>
     <h1>Thunes</h1>
-    {#if exists}
+    {#if restoreFile}
+      <p class="muted">Restauration de <b>{restoreFile.name}</b> : saisis le mot de passe utilisé au moment de la sauvegarde.
+        {#if exists}Ton coffre actuel sera mis de côté, pas effacé.{/if}</p>
+    {:else if exists}
       <p class="muted">Saisis ton mot de passe pour déverrouiller tes données.</p>
     {:else}
       <p class="muted">
@@ -55,19 +66,33 @@
       </span>
     </label>
     {#if capsLock}<p class="warn small">⇪ Verrouillage majuscules activé</p>{/if}
-    {#if !exists}
+    {#if !exists && !restoreFile}
+      <p class="small muted">
+        8 caractères minimum{strength ? ` · ${strength}` : ""}. Astuce : une phrase de 4 mots, comme « tarte-vélo-jaune-1984 », est plus sûre et
+        plus facile à retenir.
+      </p>
       <label class="field">
         <span>Confirmation</span>
         <input class="input" type={reveal ? "text" : "password"} bind:value={confirm} autocomplete="new-password"
           onkeydown={onKey} onkeyup={onKey} />
       </label>
+      {#if confirm && confirm !== password}<p class="warn small">Les deux mots de passe diffèrent.</p>
+      {:else if confirm && confirm === password}<p class="small ok">✓ Identiques</p>{/if}
     {/if}
 
     {#if error}<p class="error">{error}</p>{/if}
 
     <button class="btn primary submit" disabled={busy || password.length === 0}>
-      {busy ? "Déchiffrement…" : exists ? "Déverrouiller" : "Créer mon coffre"}
+      {busy ? "Déchiffrement…" : restoreFile ? "Restaurer" : exists ? "Déverrouiller" : "Créer mon coffre"}
     </button>
+    {#if restoreFile}
+      <button type="button" class="btn ghost" onclick={() => (restoreFile = null)}>Annuler la restauration</button>
+    {:else}
+      <button type="button" class="linkish" onclick={() => fileInput?.click()}>
+        {exists ? "Mot de passe oublié ou nouvel ordinateur ? Restaurer une sauvegarde" : "J'ai déjà une sauvegarde Thunes : la restaurer"}
+      </button>
+    {/if}
+    <input bind:this={fileInput} hidden type="file" accept=".thunes" onchange={(e) => { restoreFile = e.currentTarget.files?.[0] ?? null; error = ""; }} />
     <p class="hint muted">Données stockées uniquement en local, chiffrées en AES-256.</p>
   </form>
 </div>
@@ -106,4 +131,7 @@
   p { margin: 0; line-height: 1.5; }
   .submit { justify-content: center; padding: 10px; margin-top: 4px; }
   .hint { font-size: 12px; text-align: center; }
+  .ok { color: var(--good); }
+  .linkish { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 12.5px; padding: 0; text-align: center; }
+  .linkish:hover { text-decoration: underline; }
 </style>

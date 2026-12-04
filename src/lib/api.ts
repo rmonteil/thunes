@@ -502,7 +502,7 @@ export type IncomeKind =
   | "salaire" | "prime" | "treizieme_mois" | "interessement" | "independant"
   | "loyers" | "dividendes" | "pension" | "allocations" | "autre";
 export type ExpenseKind =
-  | "logement" | "credit_immo" | "credit_conso" | "impots" | "assurances" | "energie" | "telecom"
+  | "logement" | "credit_immo" | "credit_conso" | "impots" | "urssaf" | "assurances" | "energie" | "telecom"
   | "transport" | "alimentation" | "enfants" | "sante" | "abonnements" | "shopping" | "restaurants"
   | "loisirs" | "vacances" | "dons" | "autre";
 export type OpCategory =
@@ -529,6 +529,21 @@ export interface ExpenseLine {
   frequency: Frequency;
   essential: boolean | null;
 }
+export interface InsightAction {
+  label: string;
+  view: string | null;
+  tab: string | null;
+  account_id: number | null;
+  account_name: string | null;
+  field: string | null;
+}
+export interface Insight {
+  level: "good" | "info" | "warning";
+  title: string;
+  detail: string;
+  action: InsightAction | null;
+}
+
 export interface AccountMeta {
   annual_fee: number | null;
   opened_on: string | null;
@@ -704,12 +719,12 @@ export interface Indicators {
   runway: { liquid_months: number | null; financial_months: number | null };
   health: { score: number | null; parts: { key: string; label: string; score: number; weight: number; detail: string }[] };
   peers: { age: number; bracket: string; median_gross_cents: number; gross_cents: number; ratio: number } | null;
-  insights: { level: "good" | "info" | "warning"; title: string; detail: string }[];
+  insights: Insight[];
 }
 
 // ------------------------------------------------------------------ personnes
 
-export type Relation = "moi" | "conjoint" | "enfant" | "parent" | "frere_soeur" | "autre";
+export type Relation = "moi" | "conjoint" | "enfant" | "parent" | "frere_soeur" | "petit_enfant" | "neveu_niece" | "autre";
 export type Right = "pleine_propriete" | "usufruit" | "nue_propriete";
 
 export interface Person {
@@ -1027,6 +1042,10 @@ export const api = {
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   unlock: (password: string, create: boolean) => invoke<void>("unlock", { password, create }),
   lock: () => invoke<void>("lock"),
+  exportBackup: () => invoke<string>("export_backup"),
+  lastBackup: () => invoke<string | null>("last_backup"),
+  restoreBackup: (bytes: Uint8Array, password: string) => invoke<void>("restore_backup", { bytes: Array.from(bytes), password }),
+  changePassword: (old: string, next: string) => invoke<void>("change_password", { old, new: next }),
   dashboard: (scope?: Scope) => invoke<Dashboard>("get_dashboard", { scope: scope ?? null }),
   listPersons: () => invoke<Person[]>("list_persons"),
   createPerson: (input: NewPerson) => invoke<Person>("create_person", { input }),

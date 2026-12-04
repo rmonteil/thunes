@@ -67,6 +67,62 @@ async fn unlock(state: State<'_, AppState>, password: String, create: bool) -> R
     Ok(())
 }
 
+/// Écrit une sauvegarde chiffrée dans le dossier Documents et renvoie son chemin.
+#[tauri::command]
+fn export_backup(app: AppHandle, state: State<'_, AppState>) -> Result<PathBuf> {
+    let bytes = state.with_store(|s| s.backup_bytes(&state.paths))?;
+    let dir = app
+        .path()
+        .document_dir()
+        .or_else(|_| app.path().home_dir())
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("thunes-sauvegarde-{}.thunes", Local::now().format("%Y-%m-%d")));
+    std::fs::write(&path, bytes)?;
+    state.with_store(|s| s.set_setting("last_backup", &Local::now().date_naive().to_string()))?;
+    Ok(path)
+}
+
+#[tauri::command]
+fn last_backup(state: State<'_, AppState>) -> Result<Option<String>> {
+    state.with_store(|s| s.get_setting("last_backup"))
+}
+
+/// Remplace le coffre par une sauvegarde (vérifiée avec son mot de passe), puis l'ouvre.
+#[tauri::command]
+async fn restore_backup(state: State<'_, AppState>, bytes: Vec<u8>, password: String) -> Result<()> {
+    *state.store.lock().expect("verrou empoisonné") = None;
+    let paths = state.paths.clone();
+    let store = tauri::async_runtime::spawn_blocking(move || {
+        let password = zeroize::Zeroizing::new(password);
+        thunes_core::vault::restore_backup(&paths, &bytes, &password)?;
+        Store::open(&paths, &password)
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))??;
+    *state.store.lock().expect("verrou empoisonné") = Some(store);
+    Ok(())
+}
+
+/// Change le mot de passe du coffre : copie re-chiffrée, remplacement, réouverture.
+#[tauri::command]
+async fn change_password(state: State<'_, AppState>, old: String, new: String) -> Result<()> {
+    let old = zeroize::Zeroizing::new(old);
+    let new = zeroize::Zeroizing::new(new);
+    state.with_store(|s| s.prepare_rekey(&state.paths, &old, &new))?;
+    // Le coffre doit être fermé pour remplacer ses fichiers.
+    *state.store.lock().expect("verrou empoisonné") = None;
+    let paths = state.paths.clone();
+    let store = tauri::async_runtime::spawn_blocking(move || {
+        thunes_core::vault::finish_rekey(&paths)?;
+        Store::open(&paths, &new)
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))??;
+    *state.store.lock().expect("verrou empoisonné") = Some(store);
+    Ok(())
+}
+
 #[tauri::command]
 fn lock(state: State<'_, AppState>) {
     *state.store.lock().expect("verrou empoisonné") = None;
@@ -254,6 +310,10 @@ pub fn run() {
             vault_status,
             unlock,
             lock,
+            export_backup,
+            last_backup,
+            restore_backup,
+            change_password,
             list_accounts,
             create_account,
             update_account,

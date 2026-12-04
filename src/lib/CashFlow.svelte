@@ -11,7 +11,7 @@
   import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
   import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, monthlyOf } from "./financeLabels";
   import { money0, moneyCompact, shareOf } from "./format";
-  import { isoDate, monthRange, openOperations } from "./nav.svelte";
+  import { go, isoDate, monthRange, openImport, openOperations } from "./nav.svelte";
   import { cssVar } from "./theme.svelte";
 
   let {
@@ -228,7 +228,13 @@
   {#if ov && ov.total === 0 && ov.coverage.length === 0}
     <div class="card empty">
       <h3>Pas encore d'opérations</h3>
-      <p class="muted">Connecte ta banque ou importe tes relevés : revenus et dépenses seront calculés et classés automatiquement.</p>
+      <p class="muted">Importe tes relevés ou connecte ta banque : revenus et dépenses seront calculés et classés automatiquement.
+        Sans opérations, ton budget prévu suffit pour calculer ton taux d'épargne.</p>
+      <div class="empty-actions">
+        <button class="btn primary" onclick={openImport}>Importer mes relevés</button>
+        <button class="btn" onclick={() => (editing = true)}>Saisir mon budget prévu</button>
+        <button class="btn ghost" onclick={() => go("reglages", "sources")}>Connecter ma banque</button>
+      </div>
     </div>
   {:else if ov}
     <section class="kpis">
@@ -396,4 +402,5 @@
   .drawer header { display: flex; justify-content: space-between; align-items: center; }
   .drawer h2 { font-size: 18px; margin: 0; }
   @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
+  .empty-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 </style>
