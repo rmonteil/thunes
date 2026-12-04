@@ -8,6 +8,7 @@ use chrono::NaiveDate;
 use super::text::{normalize, parse_amount, parse_date};
 use super::{BalanceKind, Parsed, ParsedOp, StatedBalance, StatedInvested, guess_institution};
 use crate::error::{Error, Result};
+use crate::model::Cents;
 
 #[derive(Default, Debug)]
 struct Columns {
@@ -17,6 +18,9 @@ struct Columns {
     debit: Option<usize>,
     credit: Option<usize>,
     balance: Option<usize>,
+    /// La colonne de valeur s'appelle « solde » ou « balance » : c'est un
+    /// solde courant (relevé de compte), pas une valorisation de placement.
+    balance_is_running: bool,
     invested: Option<usize>,
     account_num: Option<usize>,
     account_label: Option<usize>,
@@ -24,9 +28,14 @@ struct Columns {
 
 fn detect_columns(header: &[String]) -> Columns {
     let mut c = Columns::default();
+    // « Valeur » quand une colonne « Solde » existe aussi : c'est le montant.
+    let mut value_col: Option<usize> = None;
     for (i, raw) in header.iter().enumerate() {
         let h = normalize(raw).replace([' ', '\'', '.', '(', ')'], "");
         let is = |keys: &[&str]| keys.iter().any(|k| h.contains(k));
+        if h.is_empty() {
+            continue;
+        }
         if h.starts_with("date") || h == "jour" {
             // date d'opération de préférence à la date de valeur
             let value_date = h.contains("val") && !h.contains("valor");
@@ -39,19 +48,36 @@ fn detect_columns(header: &[String]) -> Columns {
             c.account_num = Some(i);
         } else if is(&["accountlabel", "intitulecompte", "nomcompte"]) {
             c.account_label = Some(i);
-        } else if is(&["solde", "balance", "valorisation", "valeur", "encours"]) {
-            c.balance = Some(i);
+        } else if is(&["franc"]) {
+            // ancienne colonne « Montant(FRANCS) » de La Banque Postale : vide ou en double
+        } else if is(&["solde", "balance"]) {
+            if !c.balance_is_running {
+                c.balance = Some(i);
+                c.balance_is_running = true;
+            }
         } else if is(&["verse", "versement", "investi", "invested"]) {
             c.invested = Some(i);
+        } else if is(&["debit"]) && is(&["credit"]) {
+            // « Débit/Crédit » : une seule colonne de montants signés
+            c.amount = c.amount.or(Some(i));
         } else if is(&["debit"]) {
-            c.debit = Some(i);
+            c.debit = c.debit.or(Some(i));
         } else if is(&["credit"]) {
-            c.credit = Some(i);
-        } else if is(&["montant", "amount", "somme"]) {
-            c.amount = Some(i);
+            c.credit = c.credit.or(Some(i));
+        } else if is(&["montant", "amount", "somme"]) || ["value", "eur", "euros", "mouvement", "mouvements"].contains(&h.as_str()) {
+            c.amount = c.amount.or(Some(i));
+        } else if is(&["valorisation", "valeur", "encours"]) {
+            value_col = value_col.or(Some(i));
         } else if is(&["libelle", "label", "description", "intitule", "nature", "detail", "memo", "commentaire", "comment"]) {
             // libellé principal d'abord ; les commentaires complètent
             c.label.push(i);
+        }
+    }
+    if let Some(v) = value_col {
+        if c.balance.is_none() {
+            c.balance = Some(v);
+        } else if c.amount.is_none() && c.debit.is_none() && c.credit.is_none() {
+            c.amount = Some(v);
         }
     }
     c
@@ -114,7 +140,7 @@ pub fn parse(content: &str) -> Result<Parsed> {
     for row in &rows[..header_at] {
         let Some(key) = row.first().map(|k| normalize(k)) else { continue };
         let value = row.iter().skip(1).find(|v| !v.is_empty()).cloned().unwrap_or_default();
-        if key.contains("solde") {
+        if key.contains("solde") && !key.contains("franc") {
             preamble_balance = parse_amount(&value).map(|c| (c, row.join(" ; ")));
             if let Some(d) = row.iter().find_map(|v| parse_date(v)) {
                 preamble_date = Some(d);
@@ -136,6 +162,7 @@ pub fn parse(content: &str) -> Result<Parsed> {
         i.and_then(|i| row.get(i)).map(String::as_str).unwrap_or("")
     }
     let valuation_series = cols.amount.is_none() && cols.debit.is_none() && cols.credit.is_none();
+    let mut series: Vec<SeriesRow> = Vec::new();
 
     for row in &rows[header_at + 1..] {
         if row.iter().all(|c| c.is_empty()) {
@@ -157,21 +184,20 @@ pub fn parse(content: &str) -> Result<Parsed> {
             }
         }
         let balance = parse_amount(get(row, cols.balance));
+        let label = cols
+            .label
+            .iter()
+            .map(|&i| get(row, Some(i)))
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
         if valuation_series {
             let Some(value) = balance else {
                 skipped += 1;
                 continue;
             };
-            p.balances.push(StatedBalance {
-                date,
-                value_cents: value,
-                kind: BalanceKind::Closing,
-                evidence: row.join(" ; "),
-                date_guessed: false,
-            });
-            if let Some(inv) = parse_amount(get(row, cols.invested)) {
-                p.invested.push(StatedInvested { date, cents: inv, evidence: row.join(" ; ") });
-            }
+            let invested = parse_amount(get(row, cols.invested));
+            series.push(SeriesRow { date, value, label, invested, evidence: row.join(" ; ") });
             continue;
         }
         let amount = match (cols.amount, parse_amount(get(row, cols.debit)), parse_amount(get(row, cols.credit))) {
@@ -183,13 +209,6 @@ pub fn parse(content: &str) -> Result<Parsed> {
             skipped += 1;
             continue;
         };
-        let label = cols
-            .label
-            .iter()
-            .map(|&i| get(row, Some(i)))
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
         p.operations.push(ParsedOp { date, label, amount_cents: amount });
         if let Some(b) = balance {
             *account_balance_col.entry(b).or_default() += 1;
@@ -198,6 +217,9 @@ pub fn parse(content: &str) -> Result<Parsed> {
     }
     if skipped > 0 {
         p.notes.push(format!("{skipped} ligne(s) ignorée(s) : date ou montant illisible."));
+    }
+    if valuation_series {
+        read_series(&mut p, series, &cols);
     }
 
     // ---- soldes
@@ -235,6 +257,91 @@ pub fn parse(content: &str) -> Result<Parsed> {
         }
     }
     Ok(p)
+}
+
+/// Ligne d'un fichier sans colonne de montant : une date et une valeur.
+struct SeriesRow {
+    date: NaiveDate,
+    value: Cents,
+    label: String,
+    invested: Option<Cents>,
+    evidence: String,
+}
+
+/// Fichier sans colonne de montant. Trois cas :
+/// - une série de valeurs (historique d'un placement) : chaque ligne est une valeur ;
+/// - un relevé qui ne donne que le solde après chaque opération (colonnes
+///   date, libellé, solde) : on garde le solde de fin de journée et on
+///   retrouve chaque opération par différence avec la ligne précédente ;
+/// - un relevé dont la colonne de montants porte un nom inattendu
+///   (« Valeur »…) : libellés et plusieurs lignes le même jour, ce sont des
+///   opérations, pas des valeurs.
+fn read_series(p: &mut Parsed, mut rows: Vec<SeriesRow>, cols: &Columns) {
+    let has_labels = rows.iter().any(|r| !r.label.is_empty());
+    let mut dates = std::collections::HashSet::new();
+    let same_day = rows.iter().any(|r| !dates.insert(r.date));
+    if has_labels && (cols.balance_is_running || same_day) {
+        // ordre chronologique (les exports bancaires listent souvent du plus récent au plus ancien)
+        if rows.first().map(|r| r.date) > rows.last().map(|r| r.date) {
+            rows.reverse();
+        }
+        if cols.balance_is_running {
+            p.format = format!("{} (soldes après chaque opération)", p.format);
+            let first_day = rows[0].date;
+            let mut first_day_ops = 0;
+            for pair in rows.windows(2) {
+                let (prev, cur) = (&pair[0], &pair[1]);
+                if cur.date == first_day {
+                    first_day_ops += 1;
+                    continue;
+                }
+                p.operations.push(ParsedOp { date: cur.date, label: cur.label.clone(), amount_cents: cur.value - prev.value });
+            }
+            let mut by_day: BTreeMap<NaiveDate, &SeriesRow> = BTreeMap::new();
+            for r in &rows {
+                by_day.insert(r.date, r);
+            }
+            for (date, r) in by_day {
+                p.balances.push(StatedBalance {
+                    date,
+                    value_cents: r.value,
+                    kind: BalanceKind::Closing,
+                    evidence: r.evidence.clone(),
+                    date_guessed: false,
+                });
+            }
+            p.notes.push(format!(
+                "Le fichier ne donne que le solde après chaque opération : les montants sont retrouvés par différence \
+                 d'une ligne à l'autre, et le solde de fin de chaque journée est repris. Les {} opération(s) du {} \
+                 servent de point de départ et ne sont pas reprises dans l'historique.",
+                first_day_ops + 1,
+                first_day.format("%d/%m/%Y"),
+            ));
+        } else {
+            p.format = format!("{} (relevé d'opérations)", p.format);
+            for r in rows {
+                p.operations.push(ParsedOp { date: r.date, label: r.label, amount_cents: r.value });
+            }
+            p.notes.push(
+                "Plusieurs lignes le même jour avec un libellé : la colonne de valeurs est lue comme le montant de chaque \
+                 opération. Indique le solde du compte pour reconstituer l'historique."
+                    .into(),
+            );
+        }
+        return;
+    }
+    for r in rows {
+        if let Some(inv) = r.invested {
+            p.invested.push(StatedInvested { date: r.date, cents: inv, evidence: r.evidence.clone() });
+        }
+        p.balances.push(StatedBalance {
+            date: r.date,
+            value_cents: r.value,
+            kind: BalanceKind::Closing,
+            evidence: r.evidence,
+            date_guessed: false,
+        });
+    }
 }
 
 #[cfg(test)]
@@ -291,6 +398,73 @@ mod tests {
         assert!(p.operations.is_empty());
         assert_eq!(p.balances.len(), 2);
         assert_eq!(p.invested[1].cents, 1020000);
+    }
+
+    fn no_same_day_warning(p: &Parsed) {
+        let a = super::super::analyze(p, &[], &[], None, None, d("2026-12-04"));
+        assert!(!a.checks.iter().any(|c| c.title.contains("même date")), "{:?}", a.checks);
+    }
+
+    #[test]
+    fn boursobank_livret_a_several_ops_same_day() {
+        let csv = "dateOp;dateVal;label;category;categoryParent;supplierFound;amount;comment;accountNum;accountLabel;accountbalance\n\
+            2026-12-01;2026-12-01;\"VIR INTERNE DEPUIS COMPTE\";\"Virements\";\"Mouvements internes\";\"\";200,00;;00040999999;Livret A;12 350,00\n\
+            2026-12-01;2026-12-01;\"VIR INTERNE VERS COMPTE\";\"Virements\";\"Mouvements internes\";\"\";-50,00;;00040999999;Livret A;12 350,00\n\
+            2025-12-31;2025-12-31;\"INTERETS 2025\";\"Intérêts\";\"Revenus\";\"\";180,00;;00040999999;Livret A;12 350,00\n";
+        let p = super::super::parse("export-operations-04-12-2026.csv", csv.as_bytes()).unwrap();
+        assert_eq!(p.account_kind, None);
+        assert_eq!(p.operations.len(), 3);
+        assert_eq!(p.balances.len(), 1);
+        no_same_day_warning(&p);
+    }
+
+    #[test]
+    fn banque_postale_livret_a_with_francs_column() {
+        let raw = b"Num\xe9ro Compte   ;1234567A020\r\nType   ;Livret A\r\nCompte tenu en   ;euros\r\nDate   ;04/12/2026\r\nSolde (EUROS)   ;5 432,10\r\nSolde (FRANCS)   ;35 631,58\r\n\r\nDate;Libell\xe9;Montant(EUROS);Montant(FRANCS)\r\n02/12/2026;\"VIREMENT DE M. X\";100,00;\r\n02/12/2026;\"VIREMENT POUR M. X\";-40,00;\r\n01/12/2026;\"VIREMENT DE M. X\";20,00;\r\n";
+        let p = super::super::parse("releve-livret-a.csv", raw).unwrap();
+        assert_eq!(p.format, "CSV La Banque Postale");
+        assert_eq!(p.operations.iter().map(|o| o.amount_cents).collect::<Vec<_>>(), vec![10000, -4000, 2000]);
+        assert_eq!(p.balances.len(), 1);
+        assert_eq!(p.balances[0].value_cents, 543210);
+        no_same_day_warning(&p);
+    }
+
+    #[test]
+    fn running_balance_only() {
+        // du plus récent au plus ancien, deux opérations le 02/12
+        let csv = "Date;Libellé;Solde\n02/12/2026;RETRAIT;1 050,00\n02/12/2026;VERSEMENT;1 100,00\n01/12/2026;VERSEMENT;1 000,00\n30/11/2026;OUVERTURE;900,00\n";
+        let p = parse(csv).unwrap();
+        assert_eq!(p.operations.iter().map(|o| (o.date, o.amount_cents)).collect::<Vec<_>>(), vec![
+            (d("2026-12-01"), 10000),
+            (d("2026-12-02"), 10000),
+            (d("2026-12-02"), -5000),
+        ]);
+        assert_eq!(p.operations[2].label, "RETRAIT");
+        assert_eq!(p.balances.iter().map(|b| b.value_cents).collect::<Vec<_>>(), vec![90000, 100000, 105000]);
+        let a = super::super::analyze(&p, &[], &[], None, None, d("2026-12-04"));
+        assert!(!a.checks.iter().any(|c| c.title.contains("même date") || c.title.contains("incohérent")), "{:?}", a.checks);
+        assert_eq!(a.valuations.last().unwrap().value_cents, 105000);
+        assert_eq!(a.valuations.first().unwrap().value_cents, 90000);
+    }
+
+    #[test]
+    fn amounts_in_a_value_column() {
+        let csv = "Date;Libellé;Valeur\n02/12/2026;VERSEMENT;100,00\n02/12/2026;RETRAIT;-30,00\n";
+        let p = parse(csv).unwrap();
+        assert_eq!(p.operations.len(), 2);
+        assert!(p.balances.is_empty());
+        let csv = "Date;Libellé;Valeur;Solde\n02/12/2026;VERSEMENT;100,00;1 100,00\n02/12/2026;RETRAIT;-30,00;1 070,00\n";
+        let p = parse(csv).unwrap();
+        assert_eq!(p.operations.iter().map(|o| o.amount_cents).collect::<Vec<_>>(), vec![10000, -3000]);
+        assert_eq!(p.balances.len(), 1);
+        assert_eq!(p.balances[0].value_cents, 107000);
+    }
+
+    #[test]
+    fn signed_debit_credit_column() {
+        let csv = "Date;Libellé;Débit/Crédit\n02/12/2026;A;-10,00\n03/12/2026;B;25,00\n";
+        let p = parse(csv).unwrap();
+        assert_eq!(p.operations.iter().map(|o| o.amount_cents).collect::<Vec<_>>(), vec![-1000, 2500]);
     }
 
     #[test]
