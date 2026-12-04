@@ -4,6 +4,7 @@
   import type { Account } from "./api";
   import { KIND_LABELS } from "./format";
   import { go, nav, openBudgetEditor, openCrypto, openGaps, openImport, openOperations } from "./nav.svelte";
+  import { SECTIONS, SETTINGS } from "./pages";
 
   type Action = "add-account" | "add-property" | "sync" | "lock" | "theme-light" | "theme-dark" | "theme-auto";
   let {
@@ -18,23 +19,22 @@
   let index = $state(0);
   let input: HTMLInputElement;
 
+  // Toutes les pages du plan (même celles masquées dans le menu), plus quelques raccourcis.
   const PAGES: Item[] = [
-    { id: "p-patrimoine", group: "Aller à", label: "Patrimoine", hint: "tableau de bord, comptes, santé financière", run: () => go("patrimoine") },
-    { id: "p-flux", group: "Aller à", label: "Budget › Vue d'ensemble", hint: "revenus, dépenses, budget prévu", run: () => go("budget", "flux") },
-    { id: "p-salaire", group: "Aller à", label: "Budget › Salaire", hint: "bulletins de paie, évolution, plan d'épargne", run: () => go("budget", "salaire") },
-    { id: "p-ops", group: "Aller à", label: "Budget › Opérations", hint: "toutes les opérations", run: () => openOperations({}) },
+    ...[...SECTIONS, SETTINGS].flatMap((sec): Item[] =>
+      sec.subs.length
+        ? sec.subs.map((p) => ({
+            id: `p-${sec.view}-${p.tab}`,
+            group: "Aller à",
+            label: `${sec.label} › ${p.label}`,
+            hint: `${p.question}${p.keywords ? ` ${p.keywords}` : ""}`,
+            run: () => go(sec.view, p.tab),
+          }))
+        : [{ id: `p-${sec.view}`, group: "Aller à", label: sec.label, hint: sec.question, run: () => go(sec.view) }],
+    ),
     { id: "p-classer", group: "Aller à", label: "Opérations à classer", run: () => openOperations({ uncategorized: true }) },
-    { id: "p-commun", group: "Aller à", label: "Budget › Compte commun", hint: "virements du mois", run: () => go("budget", "commun") },
     { id: "p-manque", group: "Aller à", label: "Ce qu'il manque", hint: "données à compléter, historique manquant, profil", run: () => openGaps() },
-    { id: "p-objectifs", group: "Aller à", label: "Objectifs", hint: "indépendance financière, projections, plafonds", run: () => go("objectifs") },
-    { id: "p-transmission", group: "Aller à", label: "Transmission", hint: "donations, abattements", run: () => go("transmission") },
-    { id: "p-crypto", group: "Aller à", label: "Mes cryptos", hint: "positions, plus-values, historique Coinbase et Binance", run: () => openCrypto("positions") },
     { id: "p-crypto-impots", group: "Aller à", label: "Déclarer mes cryptos", hint: "formulaires 2086, 3916-bis, seuil de 305 €", run: () => openCrypto("impots") },
-    { id: "p-sources", group: "Aller à", label: "Réglages › Sources de données", hint: "Coinbase, Binance, banques, relevés", run: () => go("reglages", "sources") },
-    { id: "p-personnes", group: "Aller à", label: "Réglages › Personnes", run: () => go("reglages", "personnes") },
-    { id: "p-categories", group: "Aller à", label: "Réglages › Catégories", hint: "règles de classement", run: () => go("reglages", "categories") },
-    { id: "p-securite", group: "Aller à", label: "Réglages › Sauvegarde et sécurité", hint: "sauvegarde, mot de passe", run: () => go("reglages", "securite") },
-    { id: "p-hypotheses", group: "Aller à", label: "Réglages › Hypothèses", hint: "inflation, taux de retrait", run: () => go("reglages", "hypotheses") },
   ];
   const ACTIONS: Item[] = [
     { id: "a-account", group: "Actions", label: "Ajouter un compte", run: () => onAction("add-account") },
@@ -61,7 +61,7 @@
         label: a.name,
         hint: [KIND_LABELS[a.kind], a.institution].filter(Boolean).join(" · "),
         run: () => {
-          go("patrimoine");
+          go("patrimoine", "comptes");
           nav.openAccountId = a.id;
         },
       }));

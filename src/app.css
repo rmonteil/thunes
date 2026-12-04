@@ -10,6 +10,7 @@
   --text-secondary: #9aa1ad;
   --text-muted: #8b919c;
   --accent: #338ced;
+  --accent-soft: rgb(51 140 237 / 0.16);
   --accent-strong: #519ced;
   --link: #519ced;
   --border-input: #4b5361;
@@ -51,6 +52,8 @@
     --text-secondary: #5d6470;
     --text-muted: #6b7280;
     --accent: #257de0;
+  --accent-soft: #e8f1fc;
+    --accent-soft: #e8f1fc;
     --accent-strong: #1b64be;
     --link: #1b64be;
     --border-input: #858c97;
@@ -258,3 +261,9 @@ html.files-dragging [data-dropzone] {
   outline-offset: 2px;
   background-color: color-mix(in srgb, var(--accent) 10%, transparent) !important;
 }
+
+/* Onglets dans une page : un seul style dans toute l'application. */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); align-items: center; }
+.tab { border: none; background: none; padding: 8px 14px; cursor: pointer; color: var(--text-secondary); border-bottom: 2px solid transparent; margin-bottom: -1px; font: inherit; }
+.tab.active { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
+.tab:hover:not(.active) { color: var(--text-primary); }

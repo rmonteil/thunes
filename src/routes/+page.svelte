@@ -5,9 +5,7 @@
   import DropOverlay from "$lib/DropOverlay.svelte";
   import { listenWindowDrops, setDropFallback } from "$lib/drop.svelte";
   import Dashboard from "$lib/Dashboard.svelte";
-  import DataGaps from "$lib/DataGaps.svelte";
   import DataGapsPanel from "$lib/DataGapsPanel.svelte";
-  import Health from "$lib/Health.svelte";
   import Investments from "$lib/Investments.svelte";
   import AccountForm from "$lib/AccountForm.svelte";
   import AccountPanel from "$lib/AccountPanel.svelte";
@@ -19,13 +17,21 @@
   import Import from "$lib/Import.svelte";
   import CryptoPanel from "$lib/CryptoPanel.svelte";
   import People from "$lib/People.svelte";
+  import LifeInsurance from "$lib/LifeInsurance.svelte";
+  import Succession from "$lib/Succession.svelte";
+  import Realty from "$lib/Realty.svelte";
+  import Home from "$lib/Home.svelte";
+  import Sidebar from "$lib/Sidebar.svelte";
+  import AddMenu from "$lib/AddMenu.svelte";
+  import Icon from "$lib/Icon.svelte";
+  import { pageInfo, sectionOf, visibleSubs, type Household } from "$lib/pages";
+  import { menu } from "$lib/menu.svelte";
   import Settings from "$lib/Settings.svelte";
   import CommandPalette from "$lib/CommandPalette.svelte";
   import ScopeBar from "$lib/ScopeBar.svelte";
   import { loadPersons, people, personsScope, scope, scopeValue } from "$lib/scope.svelte";
-  import { go, importFiles, nav, openImport, type View } from "$lib/nav.svelte";
+  import { back, go, history, importFiles, nav, openImport, tabOf } from "$lib/nav.svelte";
   import type { AccountKind, Link, SyncReport } from "$lib/api";
-  import { ago } from "$lib/format";
   import { themeChanged } from "$lib/theme.svelte";
   import { appVersion, loadVersion } from "$lib/version.svelte";
 
@@ -57,19 +63,28 @@
    */
   let dataVersion = $state(0);
 
-  const NAV: [View, string, string][] = [
-    ["patrimoine", "Patrimoine", "◔"],
-    ["budget", "Budget", "⇅"],
-    ["objectifs", "Objectifs", "◎"],
-    ["transmission", "Transmission", "⤳"],
-  ];
-  const TITLES: Record<View, string> = {
-    patrimoine: "Patrimoine",
-    budget: "Budget",
-    objectifs: "Objectifs",
-    transmission: "Transmission",
-    reglages: "Réglages",
-  };
+  /** Ce que possède le foyer : le menu masque les pages qui ne le concernent pas. */
+  const household = $derived.by((): Household | null => {
+    if (!allAccounts.length) return null;
+    const live = allAccounts.filter((a) => !a.archived);
+    const has = (...k: AccountKind[]) => live.some((a) => k.includes(a.kind));
+    return {
+      immobilier: has("immobilier", "credit"),
+      crypto: has("crypto"),
+      joint: (data?.accounts ?? []).some((s) => !s.account.archived && s.account.kind === "compte_courant" && s.owners.length > 1),
+      contrat: has("assurance_vie", "per"),
+      famille: people.list.some((p) => !p.archived && p.relation !== "moi"),
+    };
+  });
+  const me = $derived(people.list.find((p) => p.relation === "moi" && !p.archived) ?? null);
+  const info = $derived(pageInfo(nav.view, tabOf(nav.view)));
+  /** Clic sur le nom de la rubrique dans le fil d'Ariane : sa première page visible. */
+  function goSection() {
+    const s = sectionOf(nav.view);
+    if (!s) return;
+    const subs = visibleSubs(s, household, menu.showAll);
+    go(s.view, subs[0]?.tab);
+  }
 
   // Message éphémère en bas à droite.
   let toast = $state("");
@@ -200,19 +215,33 @@
       } else if (mod && e.key.toLowerCase() === "i") {
         e.preventDefault();
         openImport();
-      } else if (e.key === "Escape" && !palette) {
-        if (addMenu) addMenu = false;
-        else if (nav.importOpen) nav.importOpen = false;
-        else if (nav.gapsOpen) nav.gapsOpen = false;
+      } else if (mod && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        addMenu = true;
+      } else if (e.altKey && e.key === "ArrowLeft" && !palette && !addMenu) {
+        e.preventDefault();
+        back();
+      } else if (e.key === "Escape" && !palette && !addMenu) {
+        if (nav.gapsOpen) nav.gapsOpen = false;
         else if (form) form = null;
         else if (propertyForm) propertyForm = null;
-        else selected = null;
+        else if (selected) selected = null;
+        else if (nav.view === "import") back() || go("accueil");
+      }
+    };
+    // Bouton « précédent » de la souris.
+    const onMouse = (e: MouseEvent) => {
+      if (status?.unlocked && e.button === 3) {
+        e.preventDefault();
+        back();
       }
     };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("mouseup", onMouse);
     return () => {
       stopDrops?.();
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mouseup", onMouse);
       mq.removeEventListener("change", onScheme);
     };
   });
@@ -226,77 +255,92 @@
   <Unlock exists={status.exists} onUnlocked={refreshStatus} />
 {:else}
   <div class="app">
-    <nav>
-      <div class="brand"><img class="logo" src="/logo.svg" alt="" /> Thunes</div>
-      <button class="search" onclick={() => (palette = true)} title="Aller à, ouvrir un compte, chercher une opération">
-        <span>Rechercher…</span><kbd>Ctrl K</kbd>
-      </button>
-      {#each NAV as [v, label, icon]}
-        <button class="item" class:active={nav.view === v} aria-current={nav.view === v ? "page" : undefined} onclick={() => go(v)}>
-          <span class="ico" aria-hidden="true">{icon}</span>{label}
-        </button>
-      {/each}
-      <div class="spacer"></div>
-      {#if links.length}
-        <button class="item sync" disabled={syncing} onclick={() => syncAll(false)} title="Synchroniser Coinbase et les banques">
-          <span><span class="ico" class:spin={syncing} aria-hidden="true">⟳</span>{syncing ? "Synchronisation…" : "Synchroniser"}</span>
-          {#if lastSync && !syncing}<small>{ago(lastSync)}</small>{/if}
-        </button>
-      {/if}
-      <button class="item" class:active={nav.view === "reglages"} aria-current={nav.view === "reglages" ? "page" : undefined} onclick={() => go("reglages")}>
-        <span class="ico" aria-hidden="true">⚙</span>Réglages
-      </button>
-      <button class="item" onclick={lock}><span class="ico" aria-hidden="true">🔒</span>Verrouiller</button>
-      {#if appVersion.value}<small class="version" title="Version de Thunes installée">Thunes {appVersion.value}</small>{/if}
-    </nav>
+    <Sidebar
+      {household}
+      version={appVersion.value ?? ""}
+      {syncing}
+      {lastSync}
+      hasLinks={links.length > 0}
+      onSearch={() => (palette = true)}
+      onSync={() => syncAll(false)}
+      onLock={lock}
+    />
 
     <main>
       <header class="top">
-        <h1>{TITLES[nav.view]}</h1>
+        <div class="titles">
+          {#if history.stack.length || info.crumbs.length}
+            <div class="crumbs">
+              {#if history.stack.length}
+                <button class="back" onclick={back} title="Revenir à la page précédente (Alt+←)"><Icon name="back" size={14} />Retour</button>
+              {/if}
+              {#if info.crumbs.length}
+                <nav class="trail" aria-label="Fil d'Ariane">
+                  <button class="crumb" onclick={goSection}>{info.crumbs[0]}</button><span aria-hidden="true">›</span><span>{info.title}</span>
+                </nav>
+              {/if}
+            </div>
+          {/if}
+          <h1>{info.title}</h1>
+          {#if info.question}<p class="question">{info.question}</p>{/if}
+        </div>
         <div class="top-actions">
           {#if syncNote}
             <button class="note warn" onclick={() => go("reglages", "sources")}>⚠ {syncNote}</button>
           {/if}
-          <div class="menu-wrap">
-              <button class="btn primary" aria-haspopup="menu" aria-expanded={addMenu} onclick={() => (addMenu = !addMenu)}>+ Ajouter ▾</button>
-              {#if addMenu}
-                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                <div class="menu-backdrop" onclick={() => (addMenu = false)}></div>
-                <div class="menu card" role="menu">
-                  <button role="menuitem" onclick={() => { addMenu = false; form = { account: null }; }}>
-                    <strong>Un compte</strong><small>Livret, PEA, assurance vie, crypto, crédit…</small>
-                  </button>
-                  <button role="menuitem" onclick={() => { addMenu = false; propertyForm = { account: null }; }}>
-                    <strong>Un bien immobilier</strong><small>Valeur estimée avec les prix du quartier</small>
-                  </button>
-                  <button role="menuitem" onclick={() => { addMenu = false; openImport(); }}>
-                    <strong>Des relevés à importer</strong><small>OFX, CSV ou PDF de ta banque · Ctrl+I · le plus simple</small>
-                  </button>
-                  <button role="menuitem" onclick={() => { addMenu = false; go("reglages", "sources"); }}>
-                    <strong>Une connexion automatique</strong><small>Coinbase en 2 min ; banque : configuration avancée</small>
-                  </button>
-                </div>
-              {/if}
-            </div>
+          <button class="btn primary" onclick={() => (addMenu = true)} title="Ajouter un compte, un bulletin, un relevé, une donation… (Ctrl+N)">+ Ajouter</button>
         </div>
       </header>
 
       {#if error}<p class="error">{error}</p>{/if}
 
-      {#if allAccounts.length === 0}
-        <!-- Coffre vide : pas de filtres tant qu'il n'y a rien à filtrer. -->
-      {:else if nav.view === "patrimoine" || nav.view === "objectifs"}
+      {#if allAccounts.length === 0 || nav.view === "import" || nav.view === "reglages" || nav.view === "famille"}
+        <!-- Pas de filtre : coffre vide, import, réglages et famille concernent tout le foyer. -->
+      {:else if nav.view === "budget"}
+        {#if nav.budgetTab !== "commun"}<ScopeBar onChange={refresh} categories={false} />{/if}
+      {:else if !(nav.view === "patrimoine" && nav.patrimoineTab === "crypto")}
         <ScopeBar onChange={refresh} />
-      {:else if nav.view === "budget" && nav.budgetTab !== "commun"}
-        <ScopeBar onChange={refresh} categories={false} />
       {/if}
 
-      {#if nav.view === "budget"}
+      {#if nav.view === "import"}
+        <Import accounts={allAccounts} onChanged={refresh} />
+      {:else if allAccounts.length === 0 && (nav.view === "accueil" || nav.view === "patrimoine")}
+        <Welcome
+          onAddAccount={(kind) => (form = { account: null, preset: kind ? { kind } : undefined })}
+          onAddProperty={() => (propertyForm = { account: null })}
+          onImport={openImport}
+          onConnect={() => go("reglages", "sources")}
+        />
+      {:else if nav.view === "accueil"}
+        {#if data}<Home {data} {ind} {me} version={dataVersion} handlers={gapHandlers} />{/if}
+      {:else if nav.view === "patrimoine"}
+        {#if nav.patrimoineTab === "crypto"}
+          <CryptoPanel version={dataVersion} onChanged={refresh} />
+        {:else if data && data.accounts.length === 0}
+          <div class="card empty">
+            <p class="muted">Rien dans ce périmètre. Change les filtres ci-dessus, ou renseigne les titulaires de tes comptes.</p>
+          </div>
+        {:else if data && nav.patrimoineTab === "immobilier"}
+          <Realty {data} {ind} {properties} onOpen={(a) => (selected = a)} onAdd={() => (propertyForm = { account: null })} />
+        {:else if data && nav.patrimoineTab === "comptes"}
+          <Dashboard {data} {ind} part="comptes" onOpen={(a) => (selected = a)} />
+          {#if ind}<Investments {ind} onOpen={(id) => (selected = allAccounts.find((a) => a.id === id) ?? null)} />{/if}
+        {:else if data}
+          <Dashboard {data} {ind} part="vue" onOpen={(a) => (selected = a)} />
+          <p><button class="bridge" onclick={() => go("patrimoine", "comptes")}>Le détail compte par compte, avec frais et rendement : Mes comptes</button></p>
+        {/if}
+      {:else if nav.view === "budget"}
         <Budget scope={personsScope()} accounts={allAccounts} persons={people.list} version={dataVersion} onChanged={refresh} />
       {:else if nav.view === "objectifs"}
-        <Goals scope={scopeValue()} persons={people.list} version={dataVersion} />
-      {:else if nav.view === "transmission"}
-        <People accounts={allAccounts} onChanged={refresh} mode="transmission" />
+        <Goals scope={scopeValue()} persons={people.list} version={dataVersion} part={nav.objectifsTab} />
+      {:else if nav.view === "famille"}
+        {#if nav.familleTab === "assurances"}
+          <LifeInsurance accounts={allAccounts} refreshKey={dataVersion} />
+        {:else if nav.familleTab === "succession"}
+          <Succession refreshKey={dataVersion} />
+        {:else}
+          <People accounts={allAccounts} onChanged={refresh} mode={nav.familleTab === "donations" ? "donations" : "personnes"} />
+        {/if}
       {:else if nav.view === "reglages"}
         <Settings
           accounts={allAccounts}
@@ -307,23 +351,6 @@
           onChanged={refresh}
           onAddAccount={(kind, institution) => (form = { account: null, preset: { kind, institution } })}
         />
-      {:else if data && data.accounts.length === 0 && allAccounts.length === 0}
-        <Welcome
-          onAddAccount={(kind) => (form = { account: null, preset: kind ? { kind } : undefined })}
-          onAddProperty={() => (propertyForm = { account: null })}
-          onImport={openImport}
-          onConnect={() => go("reglages", "sources")}
-        />
-      {:else if data && data.accounts.length === 0}
-        <div class="card empty">
-          <p class="muted">Rien dans ce périmètre. Change les filtres ci-dessus, ou renseigne les titulaires de tes comptes.</p>
-        </div>
-      {:else if data}
-        <DataGaps version={dataVersion} handlers={gapHandlers} />
-        <Dashboard {data} {ind} onOpen={(a) => (selected = a)}>
-          {#snippet health()}{#if ind}<Health {ind} />{/if}{/snippet}
-        </Dashboard>
-        {#if ind}<Investments {ind} onOpen={(id) => (selected = allAccounts.find((a) => a.id === id) ?? null)} />{/if}
       {/if}
     </main>
   </div>
@@ -373,32 +400,6 @@
   {/if}
 {/if}
 
-{#if status?.unlocked && nav.importOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="drawer-veil" onclick={(e) => e.target === e.currentTarget && (nav.importOpen = false)}>
-    <aside class="drawer" aria-label="Importer des relevés">
-      <header>
-        <h2>Importer des relevés</h2>
-        <button class="btn ghost" onclick={() => (nav.importOpen = false)} aria-label="Fermer">✕</button>
-      </header>
-      <Import accounts={allAccounts} onChanged={refresh} />
-    </aside>
-  </div>
-{/if}
-
-{#if status?.unlocked && nav.cryptoOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="drawer-veil" onclick={(e) => e.target === e.currentTarget && (nav.cryptoOpen = false)}>
-    <aside class="drawer" aria-label="Mes cryptos">
-      <header>
-        <h2>Mes cryptos <span class="muted sub">toutes plateformes</span></h2>
-        <button class="btn ghost" onclick={() => (nav.cryptoOpen = false)} aria-label="Fermer">✕</button>
-      </header>
-      <CryptoPanel version={dataVersion} onChanged={refresh} />
-    </aside>
-  </div>
-{/if}
-
 {#if status?.unlocked && nav.gapsOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="drawer-veil" onclick={(e) => e.target === e.currentTarget && (nav.gapsOpen = false)}>
@@ -412,6 +413,10 @@
   </div>
 {/if}
 
+{#if status?.unlocked && addMenu}
+  <AddMenu onClose={() => (addMenu = false)} onAction={paletteAction} />
+{/if}
+
 {#if status?.unlocked && palette}
   <CommandPalette accounts={allAccounts} onClose={() => (palette = false)} onAction={paletteAction} />
 {/if}
@@ -419,62 +424,27 @@
 {#if toast}<div class="toast" role="status">✓ {toast}</div>{/if}
 
 <style>
-  .app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
-  nav {
-    background: var(--surface-1);
-    border-right: 1px solid var(--border);
-    padding: 20px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    position: sticky;
-    top: 0;
-    height: 100vh;
-  }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 16px; padding: 0 8px 20px; }
-  .logo { width: 28px; height: 28px; display: block; }
-  .item { border: none; background: none; text-align: left; font: inherit; cursor: pointer; }
-  .item { padding: 8px 12px; border-radius: var(--radius-sm); color: var(--text-secondary); text-decoration: none; }
-  .item.active { background: var(--surface-3); color: var(--text-primary); }
-  .item:hover:not(.active) { background: var(--surface-2); color: var(--text-primary); }
-  .top-actions { display: flex; gap: 8px; align-items: center; }
+  .app { display: grid; grid-template-columns: 236px 1fr; min-height: 100vh; }
+  .top-actions { display: flex; gap: 8px; align-items: center; flex: none; }
   .note { border: none; background: none; cursor: pointer; font-size: 13px; }
-  .sync { display: flex; flex-direction: column; gap: 2px; }
-  .sync small { font-size: 12px; color: var(--text-muted); padding-left: 26px; }
-  .sync:disabled { cursor: default; }
-  .ico { display: inline-block; width: 18px; margin-right: 8px; text-align: center; color: var(--text-muted); }
-  .item.active .ico { color: var(--accent); }
-  .search {
-    display: flex; justify-content: space-between; align-items: center; margin: 0 0 12px; padding: 7px 10px;
-    border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-sm); cursor: pointer;
-    color: var(--text-muted); font: inherit; font-size: 13px;
-  }
-  .search:hover { color: var(--text-primary); }
-  kbd { font: inherit; font-size: 12px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
   .drawer-veil { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 25; display: flex; justify-content: flex-end; }
   .drawer { width: min(980px, 96vw); height: 100%; overflow-y: auto; background: var(--bg); padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--shadow); }
   .drawer header { display: flex; justify-content: space-between; align-items: center; }
   .drawer h2 { font-size: 18px; margin: 0; }
-  .drawer h2 .sub { font-size: 13px; font-weight: 400; }
-  .menu-wrap { position: relative; }
-  .menu-backdrop { position: fixed; inset: 0; z-index: 14; }
-  .menu {
-    position: absolute; right: 0; top: calc(100% + 6px); z-index: 15; padding: 6px; width: 300px;
-    display: flex; flex-direction: column; box-shadow: var(--shadow);
+  main { padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1400px; width: 100%; box-sizing: border-box; min-width: 0; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .titles { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .crumbs { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
+  .back {
+    display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 13px; cursor: pointer; color: var(--text-primary);
+    border: 1px solid var(--border); background: var(--surface-1); border-radius: var(--radius-sm); padding: 3px 10px 3px 6px;
   }
-  .menu button {
-    display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
-    border: none; background: none; padding: 9px 12px; border-radius: var(--radius-sm); cursor: pointer;
-  }
-  .menu button:hover, .menu button:focus-visible { background: var(--surface-3); }
-  .menu small { color: var(--text-secondary); font-size: 12px; }
-  .spin { display: inline-block; animation: spin 900ms linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .spacer { flex: 1; }
-  .version { font-size: 12px; color: var(--text-muted); padding: 8px 12px 0; }
-  main { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1400px; width: 100%; }
-  .top { display: flex; justify-content: space-between; align-items: center; }
-  h1 { font-size: 22px; }
+  .back:hover { background: var(--surface-3); }
+  .trail { display: flex; align-items: center; gap: 6px; }
+  .crumb { border: none; background: none; padding: 0; font: inherit; color: var(--text-secondary); cursor: pointer; }
+  .crumb:hover { color: var(--text-primary); text-decoration: underline; }
+  h1 { font-size: 24px; margin: 0; }
+  .question { margin: 0; color: var(--text-secondary); font-size: 14px; }
   .empty { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; padding: 32px; }
   .empty p { margin: 0; max-width: 560px; line-height: 1.6; }
 </style>

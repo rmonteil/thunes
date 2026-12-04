@@ -5,7 +5,16 @@
   import type { Indicators } from "./api";
   import { KIND_LABELS, date, money0, moneyCompact } from "./format";
 
-  let { ind, onOpen }: { ind: Indicators; onOpen: (accountId: number) => void } = $props();
+  let {
+    ind,
+    onOpen,
+    part = "placements",
+  }: {
+    ind: Indicators;
+    onOpen: (accountId: number) => void;
+    /** Placements (performance, frais, banques) ou crédits en cours. */
+    part?: "placements" | "credits";
+  } = $props();
 
   const pct = (x: number | null | undefined, digits = 1) =>
     x === null || x === undefined ? "—" : `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: digits, minimumFractionDigits: digits })} %`;
@@ -16,7 +25,27 @@
   const exposed = $derived(ind.diversification.institutions.filter((i) => i.over_guarantee));
 </script>
 
-{#if rows.length || ind.debt.loans.length}
+{#if part === "credits"}
+  {#if ind.debt.loans.length}
+    <div class="card">
+      <h3>Crédits en cours</h3>
+      <table>
+        <thead><tr><th>Bien</th><th class="right">Mensualité</th><th class="right">Restant dû</th><th class="right">Fin</th></tr></thead>
+        <tbody>
+          {#each ind.debt.loans as l}
+            <tr onclick={() => onOpen(l.account_id)}>
+              <td>{l.name}<div class="muted small">{l.rate_pct.toLocaleString("fr-FR")} %</div></td>
+              <td class="right num">{money0(l.monthly_cents)}{#if l.interest_cents + l.insurance_cents}<div class="muted small" title="Intérêts et assurance : la part de l'échéance qui ne rembourse pas le capital">dont {money0(l.interest_cents + l.insurance_cents)} de coûts</div>{/if}</td>
+              <td class="right num">{money0(l.remaining_cents)}</td>
+              <td class="right">{date(l.end_date)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      {#if ind.debt.loan_to_value !== null}<p class="muted small">Restant dû = {pct(ind.debt.loan_to_value, 0)} de la valeur des biens.</p>{/if}
+    </div>
+  {/if}
+{:else if rows.length || ind.diversification.institutions.length}
   <section class="grid">
     {#if rows.length}
       <div class="card">
@@ -46,25 +75,6 @@
     {/if}
 
     <div class="col">
-      {#if ind.debt.loans.length}
-        <div class="card">
-          <h3>Crédits en cours</h3>
-          <table>
-            <thead><tr><th>Bien</th><th class="right">Mensualité</th><th class="right">Restant dû</th><th class="right">Fin</th></tr></thead>
-            <tbody>
-              {#each ind.debt.loans as l}
-                <tr onclick={() => onOpen(l.account_id)}>
-                  <td>{l.name}<div class="muted small">{l.rate_pct.toLocaleString("fr-FR")} %</div></td>
-                  <td class="right num">{money0(l.monthly_cents)}{#if l.interest_cents + l.insurance_cents}<div class="muted small" title="Intérêts et assurance : la part de l'échéance qui ne rembourse pas le capital">dont {money0(l.interest_cents + l.insurance_cents)} de coûts</div>{/if}</td>
-                  <td class="right num">{money0(l.remaining_cents)}</td>
-                  <td class="right">{date(l.end_date)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-          {#if ind.debt.loan_to_value !== null}<p class="muted small">Restant dû = {pct(ind.debt.loan_to_value, 0)} de la valeur des biens.</p>{/if}
-        </div>
-      {/if}
       <div class="card">
         <h3>Par établissement</h3>
         <table>

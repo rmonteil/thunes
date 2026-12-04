@@ -9,8 +9,6 @@
   } from "./api";
   import Avatar from "./Avatar.svelte";
   import Help from "./Help.svelte";
-  import LifeInsurance from "./LifeInsurance.svelte";
-  import Succession from "./Succession.svelte";
   import { go, nav, openPerson } from "./nav.svelte";
   import { date, money0, parseEuros, percent, shareOf, today } from "./format";
   import {
@@ -22,7 +20,7 @@
     accounts,
     onChanged,
     mode = "personnes",
-  }: { accounts: Account[]; onChanged: () => void; mode?: "personnes" | "transmission" } = $props();
+  }: { accounts: Account[]; onChanged: () => void; mode?: "personnes" | "donations" } = $props();
 
   const KIND_LABELS: Record<DonationKind, string> = {
     donation_partage: "Donation-partage",
@@ -56,7 +54,6 @@
   let fresh = $state<AllowanceStatus[]>([]);
   let error = $state("");
   /** Recharge l'estimation au décès quand une donation change (rappel fiscal). */
-  let lifeKey = $state(0);
 
   let editing = $state<{ id: number | null; form: NewPerson; union: Union | ""; wasSpouse: boolean } | null>(null);
   const UNIONS: Record<Union, string> = {
@@ -134,7 +131,6 @@
       ]);
       byPerson = db.by_person;
       donations = report.donations;
-      lifeKey++;
       allowances = report.allowances;
       // parents du foyer → enfants sans donation enregistrée
       const parents = people.list.filter((p) => !p.archived && (p.relation === "moi" || p.relation === "conjoint"));
@@ -314,7 +310,7 @@
   // « Enregistrer la donation » depuis la fiche d'un bien
   $effect(() => {
     const id = nav.giftAccountId;
-    if (id === null || mode !== "transmission") return;
+    if (id === null || mode !== "donations") return;
     nav.giftAccountId = null;
     newGift(id || null);
   });
@@ -429,8 +425,6 @@
 </p>
 
 {:else}
-<LifeInsurance {accounts} refreshKey={lifeKey} />
-<Succession refreshKey={lifeKey} />
 
 <section class="card">
   <div class="card-head">
@@ -494,7 +488,7 @@
     </table>
   {:else}
     <p class="muted">Ajoute tes enfants (ou d'autres proches) pour suivre ce que tu peux leur transmettre sans droits.
-      <button class="btn ghost" onclick={() => go("reglages", "personnes")}>Gérer les personnes</button></p>
+      <button class="btn ghost" onclick={() => go("famille", "foyer")}>Gérer les personnes</button></p>
   {/if}
 </section>
 

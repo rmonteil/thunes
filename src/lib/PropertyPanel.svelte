@@ -230,7 +230,7 @@
         <LoanCard loans={report.loans} month={report.loan_month} {onEdit} accountId={account.id} />
         <div class="bridges">
           <button class="bridge" onclick={() => { openOperations({ category: "depense:credit_immo" }); onClose(); }}>Échéances prélevées dans tes opérations</button>
-          <button class="bridge" onclick={() => { go("objectifs"); onClose(); }}>Fin du crédit dans tes projections</button>
+          <button class="bridge" onclick={() => { go("objectifs", "projections"); onClose(); }}>Fin du crédit dans tes projections</button>
         </div>
       {/if}
 

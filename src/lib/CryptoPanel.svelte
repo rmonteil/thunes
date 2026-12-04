@@ -340,7 +340,7 @@
           </div>
           <div class="muted small">
             {#if p.csv_range}Historique importé du {date(p.csv_range[0])} au {date(p.csv_range[1])}
-              {#if (Date.now() - new Date(p.csv_range[1]).getTime()) / 86400000 > 92 && !p.link_id}· <button class="bridge" onclick={() => { nav.cryptoOpen = false; openImport(); }}>à compléter</button>{/if}<br />{/if}
+              {#if (Date.now() - new Date(p.csv_range[1]).getTime()) / 86400000 > 92 && !p.link_id}· <button class="bridge" onclick={() => { openImport(); }}>à compléter</button>{/if}<br />{/if}
             {#if p.link_id}Clé d'API : soldes à jour{#if p.api_range}, opérations jusqu'au {date(p.api_range[1])}{/if}<br />{/if}
             {#if !p.csv_range && !p.link_id && p.platform !== "perso"}Aucune source{/if}
             {#if p.platform === "perso"}Cryptos envoyées hors des plateformes{/if}
@@ -366,12 +366,12 @@
             </details>
           {/if}
           <div class="p-actions">
-            {#if p.account_id}<button class="linklike small" onclick={() => { nav.cryptoOpen = false; openAccount(p.account_id!); }}>Fiche du compte</button>{/if}
+            {#if p.account_id}<button class="linklike small" onclick={() => { openAccount(p.account_id!); }}>Fiche du compte</button>{/if}
             {#if p.platform !== "perso" && !p.csv_range}
               <button class="linklike small" onclick={openImport}>Importer l'historique</button>
             {/if}
             {#if p.platform !== "perso" && !p.link_id && (p.platform === "coinbase" || p.platform === "binance")}
-              <button class="linklike small" onclick={() => { nav.cryptoOpen = false; go("reglages", "sources"); }}>Connecter</button>
+              <button class="linklike small" onclick={() => { go("reglages", "sources"); }}>Connecter</button>
             {/if}
           </div>
         </div>
@@ -389,7 +389,7 @@
         <p class="muted small"><Help entry={CRYPTO_HELP.csv} label="Où trouver les exports ?" /> {CRYPTO_HELP.csv.where}</p>
         <div class="actions">
           <button class="btn primary" onclick={openImport}>Importer un export Coinbase ou Binance</button>
-          <button class="btn" onclick={() => { nav.cryptoOpen = false; go("reglages", "sources"); }}>Connecter une clé d'API</button>
+          <button class="btn" onclick={() => { go("reglages", "sources"); }}>Connecter une clé d'API</button>
         </div>
       </div>
     {:else}
@@ -603,7 +603,7 @@
                 {money0(bareme)} d'impôt sur le revenu au barème, contre {money0(year.ir_cents)} au taux de 12,8 %.
                 {bareme < year.ir_cents ? "Coche la case 3CN." : "Reste au taux de 12,8 % (ne coche pas 3CN)."}
               {/if}
-              <button class="bridge" onclick={() => { nav.cryptoOpen = false; go("budget", "salaire"); }}>{tax?.from_notice ? "Mon impôt" : "Saisir mon avis d'impôt"}</button>
+              <button class="bridge" onclick={() => { go("budget", "salaire"); }}>{tax?.from_notice ? "Mon impôt" : "Saisir mon avis d'impôt"}</button>
             </p>
           {:else}
             <p>Moins-value : pas d'impôt. Elle s'impute seulement sur les plus-values crypto de la même année et ne se reporte pas.</p>
@@ -750,9 +750,6 @@
   .small { font-size: 12px; }
   .issues ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
   .issues summary { cursor: pointer; }
-  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); align-items: center; }
-  .tab { border: none; background: none; padding: 8px 14px; cursor: pointer; color: var(--text-secondary); border-bottom: 2px solid transparent; margin-bottom: -1px; font: inherit; }
-  .tab.active { color: var(--text-primary); border-bottom-color: var(--accent); }
   .spacer { flex: 1; }
   .small-btn { padding: 4px 10px; font-size: 13px; }
   .platforms { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }

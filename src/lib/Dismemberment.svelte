@@ -62,7 +62,7 @@
   {#if dm.missing_birth_date}
     <p class="warn small">
       Date de naissance de l'usufruitier manquante : l'usufruit est compté à 50 %.
-      <button class="link" onclick={() => go("reglages", "personnes")}>Renseigner dans Personnes</button>
+      <button class="link" onclick={() => go("famille", "foyer")}>Renseigner dans Famille › Mon foyer</button>
     </p>
   {/if}
 

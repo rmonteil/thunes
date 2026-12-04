@@ -1,0 +1,127 @@
+<script lang="ts">
+  // Menu de gauche à deux niveaux : toutes les pages sont visibles, rien n'est
+  // caché derrière un onglet. Les pages qui ne concernent pas le foyer sont
+  // masquées tant que « Tout afficher » n'est pas coché.
+  import Icon from "./Icon.svelte";
+  import { SECTIONS, SETTINGS, hiddenCount, visibleSubs, type Household, type Section } from "./pages";
+  import { go, nav, tabOf } from "./nav.svelte";
+  import { menu, setShowAll } from "./menu.svelte";
+  import { gaps } from "./gaps.svelte";
+  import { ago } from "./format";
+
+  let {
+    household,
+    version = "",
+    syncing = false,
+    lastSync = null,
+    hasLinks = false,
+    onSearch,
+    onSync,
+    onLock,
+  }: {
+    household: Household | null;
+    version?: string;
+    syncing?: boolean;
+    lastSync?: string | null;
+    hasLinks?: boolean;
+    onSearch: () => void;
+    onSync: () => void;
+    onLock: () => void;
+  } = $props();
+
+  const hidden = $derived(hiddenCount(household, menu.showAll));
+  const essentials = $derived(gaps.report?.gaps.filter((g) => g.weight === "essentiel").length ?? 0);
+
+  const isOn = (s: Section) => nav.view === s.view;
+  const subOn = (s: Section, tab: string) => nav.view === s.view && tabOf(s.view) === tab;
+</script>
+
+<nav class="side" aria-label="Navigation principale">
+  <div class="brand"><img class="logo" src="/logo.svg" alt="" /> Thunes</div>
+  <div class="tools">
+    <button class="search" onclick={onSearch} title="Aller à une page, ouvrir un compte, chercher une opération">
+      <Icon name="search" size={14} /><span>Rechercher</span><kbd>Ctrl K</kbd>
+    </button>
+  </div>
+
+  <div class="sections">
+    {#each SECTIONS as s (s.view)}
+      {@const subs = visibleSubs(s, household, menu.showAll)}
+      <button class="item" class:active={isOn(s) && !subs.length} class:open={isOn(s)}
+        aria-current={isOn(s) && !subs.length ? "page" : undefined}
+        onclick={() => go(s.view, subs.length && !subs.some((x) => x.tab === tabOf(s.view)) ? subs[0].tab : undefined)}>
+        <span class="ico"><Icon name={s.icon} /></span>{s.label}
+        {#if s.view === "accueil" && essentials}<span class="badge" title="{essentials} point{essentials > 1 ? 's' : ''} essentiel{essentials > 1 ? 's' : ''} à compléter">{essentials}</span>{/if}
+      </button>
+      {#each subs as sub (sub.tab)}
+        <button class="sub" class:active={subOn(s, sub.tab)} aria-current={subOn(s, sub.tab) ? "page" : undefined}
+          onclick={() => go(s.view, sub.tab)}>{sub.label}</button>
+      {/each}
+    {/each}
+    {#if hidden}
+      <button class="more" onclick={() => setShowAll(true)} title="Pages sans objet pour ton foyer pour l'instant (pas de bien, pas de crypto…). Réglable dans Réglages › Apparence et menu.">
+        Afficher {hidden} page{hidden > 1 ? "s" : ""} masquée{hidden > 1 ? "s" : ""}
+      </button>
+    {:else if menu.showAll && household && hiddenCount(household, false)}
+      <button class="more" onclick={() => setShowAll(false)}>Masquer les pages sans objet</button>
+    {/if}
+  </div>
+
+  <div class="spacer"></div>
+
+  {#if hasLinks}
+    <button class="item sync" disabled={syncing} onclick={onSync} title="Synchroniser Coinbase, Binance et les banques">
+      <span class="row"><span class="ico" class:spin={syncing}><Icon name="sync" /></span>{syncing ? "Synchronisation…" : "Synchroniser"}</span>
+      {#if lastSync && !syncing}<small>{ago(lastSync)}</small>{/if}
+    </button>
+  {/if}
+  <button class="item" class:active={nav.view === "reglages"} class:open={nav.view === "reglages"} onclick={() => go("reglages")}>
+    <span class="ico"><Icon name="reglages" /></span>Réglages
+  </button>
+  {#if nav.view === "reglages"}
+    {#each SETTINGS.subs as sub (sub.tab)}
+      <button class="sub" class:active={subOn(SETTINGS, sub.tab)} aria-current={subOn(SETTINGS, sub.tab) ? "page" : undefined}
+        onclick={() => go("reglages", sub.tab)}>{sub.label}</button>
+    {/each}
+  {/if}
+  <button class="item" onclick={onLock}><span class="ico"><Icon name="lock" /></span>Verrouiller</button>
+  {#if version}<small class="version" title="Version de Thunes installée">Thunes {version}</small>{/if}
+</nav>
+
+<style>
+  .side {
+    background: var(--surface-1); border-right: 1px solid var(--border); padding: 18px 10px 12px;
+    display: flex; flex-direction: column; gap: 1px; position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 16px; padding: 0 8px 16px; }
+  .logo { width: 28px; height: 28px; display: block; }
+  .tools { display: flex; gap: 6px; margin-bottom: 10px; }
+  .search {
+    flex: 1; display: flex; align-items: center; gap: 6px; padding: 7px 8px; min-width: 0;
+    border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-sm); cursor: pointer;
+    color: var(--text-muted); font: inherit; font-size: 13px;
+  }
+  .search:hover { color: var(--text-primary); }
+  kbd { margin-left: auto; font: inherit; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+  .sections { display: flex; flex-direction: column; gap: 1px; }
+  .item, .sub, .more { border: none; background: none; text-align: left; font: inherit; cursor: pointer; border-radius: var(--radius-sm); }
+  .item { display: flex; align-items: center; padding: 7px 10px; margin-top: 6px; color: var(--text-primary); font-weight: 550; }
+  .item.active { background: var(--surface-3); }
+  .item:hover:not(.active) { background: var(--surface-2); }
+  .ico { display: inline-flex; width: 18px; margin-right: 10px; color: var(--text-muted); }
+  .item.open .ico { color: var(--accent); }
+  .sub { padding: 5px 10px 5px 38px; color: var(--text-secondary); font-size: 13.5px; }
+  .sub:hover:not(.active) { background: var(--surface-2); color: var(--text-primary); }
+  .sub.active { background: var(--accent-soft, var(--surface-3)); color: var(--text-primary); font-weight: 600; }
+  .badge { margin-left: auto; background: var(--accent-fill); color: #fff; border-radius: 999px; font-size: 11px; font-weight: 650; padding: 0 7px; line-height: 18px; }
+  .more { margin-top: 8px; padding: 5px 10px 5px 38px; color: var(--link); font-size: 12.5px; }
+  .more:hover { text-decoration: underline; }
+  .spacer { flex: 1; min-height: 12px; }
+  .sync { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .sync .row { display: flex; align-items: center; }
+  .sync small { font-size: 12px; color: var(--text-muted); padding-left: 28px; font-weight: 400; }
+  .sync:disabled { cursor: default; }
+  .spin { animation: spin 900ms linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .version { font-size: 12px; color: var(--text-muted); padding: 8px 10px 0; }
+</style>

@@ -8,7 +8,6 @@
   } from "./api";
   import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
   import Links from "./Links.svelte";
-  import People from "./People.svelte";
   import RuleEditor from "./RuleEditor.svelte";
   import Help from "./Help.svelte";
   import { RULE_HELP } from "./help";
@@ -49,7 +48,8 @@
       pwBusy = false;
     }
   }
-  import { nav, openGaps, openImport, openOperations, type SettingsTab } from "./nav.svelte";
+  import { nav, openGaps, openImport, openOperations } from "./nav.svelte";
+  import { menu, setShowAll } from "./menu.svelte";
 
   type ThemeMode = "auto" | "light" | "dark";
   let {
@@ -70,14 +70,6 @@
     onAddAccount: (kind: AccountKind, institution?: string) => void;
   } = $props();
 
-  const TABS: [SettingsTab, string][] = [
-    ["sources", "Sources de données"],
-    ["personnes", "Personnes"],
-    ["categories", "Catégories"],
-    ["hypotheses", "Hypothèses"],
-    ["securite", "Sauvegarde et sécurité"],
-    ["apparence", "Apparence"],
-  ];
 
   let profile = $state<FinanceProfile | null>(null);
   let coverage = $state<OperationsOverview["coverage"]>([]);
@@ -154,11 +146,6 @@
 </script>
 
 <div class="wrap">
-  <div class="tabs" role="tablist">
-    {#each TABS as [k, label]}
-      <button role="tab" class="tab" aria-selected={nav.settingsTab === k} class:active={nav.settingsTab === k} onclick={() => (nav.settingsTab = k)}>{label}</button>
-    {/each}
-  </div>
   {#if error}<p class="error">{error}</p>{/if}
 
   {#if nav.settingsTab === "sources"}
@@ -190,8 +177,6 @@
         <p class="muted">Aucune opération pour l'instant.</p>
       {/if}
     </section>
-  {:else if nav.settingsTab === "personnes"}
-    <People {accounts} {onChanged} mode="personnes" />
   {:else if nav.settingsTab === "categories"}
     <section class="card">
       <div class="rules-head">
@@ -259,8 +244,17 @@
         {/each}
       </div>
       <p class="muted small">Ctrl + et Ctrl − agrandissent ou réduisent le texte.</p>
+      <h4>Menu</h4>
+      <label class="check">
+        <input type="checkbox" checked={menu.showAll} onchange={(e) => setShowAll(e.currentTarget.checked)} />
+        Afficher toutes les pages, même celles qui ne concernent pas encore ton foyer
+      </label>
+      <p class="muted small">Sinon, une page apparaît d'elle-même dès qu'elle sert : Crypto avec un compte crypto, Immobilier avec un bien ou un crédit,
+        Compte commun avec un compte à plusieurs titulaires, Assurances vie avec un contrat, Donations et Succession avec un proche dans ton foyer.
+        La recherche (Ctrl+K) trouve toujours toutes les pages.</p>
       <h4>Raccourcis clavier</h4>
-      <p class="muted small">Ctrl+K pour chercher ou aller n'importe où, Ctrl+I pour importer un relevé, Échap pour fermer une fenêtre.</p>
+      <p class="muted small">Ctrl+K pour chercher ou aller n'importe où, Ctrl+N pour ajouter quelque chose, Ctrl+I pour importer un relevé,
+        Alt+← pour revenir à la page précédente, Échap pour fermer une fenêtre.</p>
     </section>
   {:else}
     <section class="card">
@@ -295,10 +289,9 @@
 </div>
 
 <style>
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; cursor: pointer; }
+  .check input { margin-top: 3px; }
   .wrap { display: flex; flex-direction: column; gap: 16px; }
-  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-  .tab { border: 1px solid var(--border); background: var(--surface-1); padding: 7px 14px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); }
-  .tab.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
   .card { display: flex; flex-direction: column; gap: 10px; }
   .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
   h3 { font-size: 15px; margin: 0; }

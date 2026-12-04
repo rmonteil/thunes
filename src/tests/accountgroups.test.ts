@@ -35,7 +35,7 @@ afterEach(() => {
 
 describe("liste des comptes groupée", () => {
   it("affiche un en-tête par catégorie avec total, part et nombre de comptes", () => {
-    app = mount(Dashboard, { target: document.body, props: { data: data as any, onOpen: () => {} } });
+    app = mount(Dashboard, { target: document.body, props: { data: data as any, part: "comptes", onOpen: () => {} } });
     flushSync();
     const heads = [...document.querySelectorAll("tr.group")].map((r) => r.textContent!.replace(/\s+/g, " "));
     expect(heads).toHaveLength(2);
@@ -46,7 +46,7 @@ describe("liste des comptes groupée", () => {
   });
 
   it("replie une catégorie et s'en souvient", () => {
-    app = mount(Dashboard, { target: document.body, props: { data: data as any, onOpen: () => {} } });
+    app = mount(Dashboard, { target: document.body, props: { data: data as any, part: "comptes", onOpen: () => {} } });
     flushSync();
     expect(document.body.textContent).toContain("Compte travaux");
     const btn = document.querySelector<HTMLButtonElement>("tr.group .chevron")!;
@@ -57,7 +57,7 @@ describe("liste des comptes groupée", () => {
     expect(document.body.textContent).toContain("Livret A");
     expect(JSON.parse(localStorage.getItem("thunes.accounts.collapsed")!)).toEqual({ liquidites: true });
     unmount(app);
-    app = mount(Dashboard, { target: document.body, props: { data: data as any, onOpen: () => {} } });
+    app = mount(Dashboard, { target: document.body, props: { data: data as any, part: "comptes", onOpen: () => {} } });
     flushSync();
     expect(document.body.textContent).not.toContain("Compte travaux");
   });

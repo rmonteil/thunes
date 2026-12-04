@@ -8,7 +8,12 @@
   import { KIND_LABELS, date, money0, moneyCompact } from "./format";
   import { go, openAccount } from "./nav.svelte";
 
-  let { scope, persons = [], version = 0 }: { scope: Scope; persons?: Person[]; version?: number } = $props();
+  let {
+    scope,
+    persons = [],
+    version = 0,
+    part = "plan",
+  }: { scope: Scope; persons?: Person[]; version?: number; part?: "plan" | "projections" | "plafonds" } = $props();
 
   let ind = $state<Indicators | null>(null);
   let error = $state("");
@@ -33,7 +38,7 @@
 <div class="wrap">
   {#if error}<p class="error">{error}</p>{/if}
 
-  {#if ind}
+  {#if ind && part === "plan"}
     {@const f = ind.fire}
     <section class="card fire">
       <div class="card-head">
@@ -63,7 +68,8 @@
         <p class="muted small">« Coast FIRE » <Help topic="glossary.coast" /> : avec {money0(f.coast_target_cents)} placés aujourd'hui, sans plus rien verser, tu atteindrais l'objectif à 64 ans.
           {f.assets_cents >= f.coast_target_cents ? "C'est déjà le cas." : `Il manque ${money0(f.coast_target_cents - f.assets_cents)}.`}</p>
       {/if}
-      <p class="muted small">Pour un calcul avec la fiscalité, les plafonds et l'aléa des marchés, choisis cet objectif dans un scénario ci-dessous.</p>
+      <p class="muted small">Pour un calcul avec la fiscalité, les plafonds et l'aléa des marchés, choisis cet objectif dans un scénario de
+        <button class="link" onclick={() => go("objectifs", "projections")}>Projections</button>.</p>
     </section>
 
     <section class="kpis">
@@ -79,13 +85,18 @@
     </section>
   {/if}
 
-  {#key JSON.stringify(scope)}
-    <Projections fireTarget={ind?.fire.target_cents ?? null} {version} />
-  {/key}
+  {#if part === "projections"}
+    {#key JSON.stringify(scope)}
+      <Projections fireTarget={ind?.fire.target_cents ?? null} {version} />
+    {/key}
+  {/if}
 
-  <SavingsPlan {scope} {version} />
+  {#if part === "plan"}<SavingsPlan {scope} {version} />{/if}
 
-  {#if ind && (ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}
+  {#if part === "plafonds" && ind && !(ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}
+    <p class="card muted">Ni livret, ni PEA, ni assurance vie, ni PER dans ce périmètre : aucun plafond ni échéance à suivre.</p>
+  {/if}
+  {#if part === "plafonds" && ind && (ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}
     <section class="grid">
       <div class="card">
         <h3>Plafonds de versement</h3>

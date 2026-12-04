@@ -16,7 +16,15 @@
     ind = null,
     onOpen,
     health = undefined,
-  }: { data: Dashboard; ind?: Indicators | null; onOpen: (a: Account) => void; health?: import("svelte").Snippet } = $props();
+    part = "vue",
+  }: {
+    data: Dashboard;
+    ind?: Indicators | null;
+    onOpen: (a: Account) => void;
+    health?: import("svelte").Snippet;
+    /** Vue d'ensemble (total, évolution, répartition) ou Mes comptes (le tableau). */
+    part?: "vue" | "comptes";
+  } = $props();
 
   type Range = "1M" | "6M" | "1A" | "5A" | "Tout";
   const RANGES: Range[] = ["1M", "6M", "1A", "5A", "Tout"];
@@ -232,6 +240,7 @@
   }));
 </script>
 
+{#if part === "vue"}
 <section class="hero">
   <div>
     <div class="muted label">{scopeTitle}</div>
@@ -357,6 +366,7 @@
     {/if}
   </div>
 </section>
+{/if}
 
 {#snippet accountRow(s: Dashboard["accounts"][number])}
   <tr class:archived={s.account.archived} onclick={() => onOpen(s.account)}>
@@ -418,6 +428,7 @@
   </tr>
 {/snippet}
 
+{#if part === "comptes"}
 <section class="card">
   <h3>Comptes</h3>
   <table>
@@ -476,6 +487,7 @@
     {/if}
   </table>
 </section>
+{/if}
 
 <style>
   .stale { color: var(--warn); cursor: pointer; border: 0; background: none; padding: 0; font: inherit; }

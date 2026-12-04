@@ -10,26 +10,41 @@ Aucun serveur, aucun compte en ligne.
 
 ## Organisation de l'application
 
-Cinq écrans, chaque information à un seul endroit :
+Un menu à deux niveaux, toujours visible : chaque page a une seule place, un titre et, dessous,
+la question à laquelle elle répond. Le plan vit dans `src/lib/pages.ts` (menu, fil d'Ariane,
+palette Ctrl+K).
 
-- **Patrimoine** : « Ce qu'il manque » (taux de complétude des données et points à compléter :
-  valeurs anciennes, historique incomplet, relevés manquants, frais, dates d'ouverture, profil,
-  clauses bénéficiaires, avis d'impôt, bulletins, biens, prêts, cryptos, sauvegarde ; chacun mène
-  à l'endroit où le compléter, Ctrl+K « Ce qu'il manque » pour tout voir), santé financière (score, taux d'épargne, précaution, endettement,
-  indépendance), valeur nette, évolution, répartition, comptes, performance et frais des
-  placements, crédits, banques. Un clic sur un compte ouvre sa fiche (valeurs, montant versé,
-  frais annuels, date d'ouverture).
-- **Budget** : *Vue d'ensemble* (revenus, dépenses, épargne réels comparés au budget prévu,
-  dépenses par poste, abonnements, bénéficiaires ; bouton « Mon budget » pour le budget prévu),
-  *Opérations* (la liste filtrable) et *Compte commun*.
-- **Objectifs** : indépendance financière, autonomie, capacité d'emprunt, projections par
-  scénarios, plafonds de versement et ancienneté fiscale.
-- **Transmission** : donations et abattements par personne.
-- **Réglages** : connexions et relevés (période couverte par compte), personnes, règles de
-  catégories, hypothèses (inflation, taux de retrait…), apparence et verrouillage.
+- **Accueil** : patrimoine net, épargne, prochaine échéance (chaque carte mène à sa page),
+  « Ce qu'il manque » (taux de complétude et points à compléter, chacun avec sa passerelle ;
+  « Tout voir » pour la liste complète) et santé financière (score, taux d'épargne, précaution,
+  endettement, indépendance, ce qu'il faut retenir).
+- **Patrimoine** › *Vue d'ensemble* (valeur nette, évolution, répartition), *Mes comptes*
+  (comptes groupés par type, performance et frais, banques), *Immobilier et crédits* (biens et
+  prêts en cours), *Crypto* (positions, historique, impôts). Un clic sur un compte ou un bien ouvre
+  sa fiche sur le côté.
+- **Budget** › *Vue d'ensemble* (réel comparé au budget prévu, bouton « Mon budget »),
+  *Opérations*, *Salaire et impôts*, *Compte commun*.
+- **Objectifs** › *Mon plan d'épargne* (indépendance financière, autonomie, capacité d'emprunt,
+  ordre d'épargne), *Projections* (scénarios), *Plafonds et échéances*.
+- **Famille** › *Mon foyer* (personnes, titulaires), *Assurances vie* (clauses bénéficiaires),
+  *Donations*, *Succession*.
+- **Réglages** › sources et connexions, catégories, hypothèses, sauvegarde et sécurité,
+  apparence et menu.
 
-Raccourcis : **Ctrl+K** pour aller n'importe où, ouvrir un compte ou chercher une opération ;
-**Ctrl+I** pour importer un relevé. Le bouton **+ Ajouter** est présent sur chaque écran.
+Le menu s'adapte au foyer : Crypto n'apparaît qu'avec un compte crypto, Immobilier avec un bien
+ou un crédit, Compte commun avec un compte courant à plusieurs titulaires, Assurances vie avec
+un contrat, Donations et Succession avec un proche dans le foyer. « Afficher les pages masquées »
+(ou Réglages › Apparence et menu) montre tout ; Ctrl+K trouve toujours toutes les pages.
+
+Grammaire de navigation : une **page** s'ouvre depuis le menu et a un fil d'Ariane ; seule une
+**fiche** (compte, bien, personne) s'ouvre sur le côté ; un seul style d'onglets dans une page.
+Le bouton **Retour** (ou Alt+←, ou le bouton « précédent » de la souris) ramène à la page
+d'avant, même après une passerelle. L'import des relevés est une page (Ctrl+I).
+
+Le bouton **+ Ajouter** (Ctrl+N) part des événements de vie : « J'ai reçu ma paie », « J'ai
+reçu un relevé », « J'ai ouvert un compte », « J'achète un bien », « J'ai reçu mon avis
+d'impôt », « J'ai fait une donation », « Ma famille change »… et ouvre le bon formulaire au bon
+endroit. Un fichier déposé n'importe où dans la fenêtre part à l'import.
 
 Le **taux d'épargne** affiché partout est le même : mesuré sur les opérations dès 3 mois
 d'historique, sinon sur l'évolution du patrimoine, sinon d'après le budget prévu ; l'écran dit
@@ -248,3 +263,5 @@ dépassement récurrent par rapport aux budgets passés.
 7. ✅ Comptes ignorés à la synchro : les cartes à débit différé sont écartées d'office, chaque
    compte transmis par la banque peut être ignoré ou de nouveau suivi, et un compte synchronisé
    supprimé n'est plus recréé (v0.11.0).
+8. ✅ Navigation simplifiée (v0.28.0) : menu à deux niveaux, accueil, fil d'Ariane et bouton
+   Retour, menu adapté au foyer, bouton « + » par événement de vie.
