@@ -5,6 +5,7 @@ use serde::Serialize;
 use tauri::State;
 use thunes_core::Result;
 use thunes_core::model::Cents;
+use thunes_core::life_insurance::{self, Beneficiary, Contract, InsuredEstimate};
 use thunes_core::people::{NewPerson, Owner, Person};
 use thunes_core::transmission::{self, AllowanceStatus, Donation, DonationKind, GiftSimulation, Kinship};
 
@@ -91,5 +92,38 @@ pub fn simulate_gift(
             status: transmission::status(donor_id, donee_id, kinship, &pair, &persons, today),
             simulation: transmission::simulate(kinship, kind, &pair, value_cents, today),
         })
+    })
+}
+
+#[derive(Serialize)]
+pub struct LifeInsuranceReport {
+    contracts: Vec<Contract>,
+    estimates: Vec<InsuredEstimate>,
+}
+
+/// Clauses bénéficiaires et estimation « si le décès survenait aujourd'hui ».
+/// `absent` : personnes supposées prédécédées ou qui renoncent.
+#[tauri::command]
+pub fn life_insurance_report(state: State<'_, AppState>, absent: Vec<i64>) -> Result<LifeInsuranceReport> {
+    state.with_store(|s| {
+        Ok(LifeInsuranceReport {
+            contracts: s.life_contracts()?,
+            estimates: s.life_estimate(Local::now().date_naive(), &absent)?,
+        })
+    })
+}
+
+#[tauri::command]
+pub fn save_life_contract(state: State<'_, AppState>, contract: Contract) -> Result<Contract> {
+    state.with_store(|s| s.save_life_contract(&contract))
+}
+
+/// Clause type des assureurs (conjoint, à défaut enfants, à défaut héritiers).
+#[tauri::command]
+pub fn standard_clause(state: State<'_, AppState>, insured_id: i64) -> Result<Vec<Beneficiary>> {
+    state.with_store(|s| {
+        let persons = s.list_persons()?;
+        let insured = s.get_person(insured_id)?;
+        Ok(life_insurance::standard_clause(&insured, &persons))
     })
 }

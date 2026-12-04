@@ -137,6 +137,18 @@ impl Store {
             [id],
             |r| r.get(0),
         )?;
+        let clauses: i64 = self.conn.query_row(
+            "SELECT (SELECT COUNT(*) FROM life_beneficiaries WHERE person_id = ?1)
+                  + (SELECT COUNT(*) FROM life_contracts WHERE insured_id = ?1)",
+            [id],
+            |r| r.get(0),
+        )?;
+        if clauses > 0 {
+            return Err(Error::Invalid(format!(
+                "{} figure dans une clause bénéficiaire d'assurance vie : retire-la de la clause, ou archive-la",
+                p.name
+            )));
+        }
         if gifts > 0 {
             return Err(Error::Invalid(format!(
                 "{} figure dans {gifts} donation(s) : archive-la plutôt que de la supprimer",

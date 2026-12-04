@@ -762,6 +762,95 @@ export interface Donation {
   note: string;
 }
 
+// ------------------------------------------------ assurance vie : bénéficiaires
+
+export interface Beneficiary {
+  rank: number;
+  person_id: number | null;
+  label: string;
+  kinship: Kinship;
+  share_bp: number;
+  right: Right;
+  birth_date: string | null;
+  accepted: boolean;
+}
+
+export interface LifeContract {
+  account_id: number;
+  insured_id: number;
+  clause_text: string;
+  premiums_before_70_cents: number | null;
+  premiums_after_70_cents: number | null;
+  reviewed_on: string | null;
+  beneficiaries: Beneficiary[];
+}
+
+export interface BeneficiaryKey {
+  person_id: number | null;
+  label: string;
+}
+
+export interface ShareLine {
+  key: BeneficiaryKey;
+  name: string;
+  right: Right;
+  fraction: number;
+  gross_cents: number;
+}
+
+export interface ContractEstimate {
+  account_id: number;
+  name: string;
+  kind: AccountKind;
+  value_cents: number;
+  premiums_before_70_cents: number;
+  premiums_after_70_cents: number;
+  premiums_source: "manuel" | "versements" | "estime";
+  base_990i_cents: number;
+  base_757b_cents: number;
+  rank_used: number | null;
+  to_estate: boolean;
+  shares: ShareLine[];
+  warnings: string[];
+}
+
+export interface BeneficiaryTotal {
+  key: BeneficiaryKey;
+  name: string;
+  kinship: Kinship;
+  exempt: boolean;
+  gross_cents: number;
+  base_990i_cents: number;
+  allowance_990i_cents: number;
+  duties_990i_cents: number;
+  base_757b_cents: number;
+  allowance_757b_cents: number;
+  succession_allowance_cents: number;
+  duties_757b_cents: number;
+  duties_cents: number;
+  net_cents: number;
+  allowance_990i_left_cents: number;
+}
+
+export interface InsuredEstimate {
+  insured_id: number;
+  age: number | null;
+  seventy_on: string | null;
+  contracts: ContractEstimate[];
+  beneficiaries: BeneficiaryTotal[];
+  value_cents: number;
+  to_estate_cents: number;
+  duties_cents: number;
+  net_cents: number;
+  allowance_757b_used_cents: number;
+  hints: string[];
+}
+
+export interface LifeInsuranceReport {
+  contracts: LifeContract[];
+  estimates: InsuredEstimate[];
+}
+
 export interface AllowanceStatus {
   donor_id: number;
   donee_id: number;
@@ -903,6 +992,9 @@ export const api = {
   setAccountOwners: (accountId: number, owners: Owner[]) =>
     invoke<Owner[]>("set_account_owners", { accountId, owners }),
   transmissionReport: () => invoke<TransmissionReport>("transmission_report"),
+  lifeInsuranceReport: (absent: number[] = []) => invoke<LifeInsuranceReport>("life_insurance_report", { absent }),
+  saveLifeContract: (contract: LifeContract) => invoke<LifeContract>("save_life_contract", { contract }),
+  standardClause: (insuredId: number) => invoke<Beneficiary[]>("standard_clause", { insuredId }),
   saveDonation: (donation: Donation) => invoke<Donation>("save_donation", { donation }),
   deleteDonation: (id: number) => invoke<void>("delete_donation", { id }),
   simulateGift: (donorId: number, doneeId: number, kinship: Kinship, kind: DonationKind, valueCents: number) =>

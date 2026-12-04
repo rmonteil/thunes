@@ -14,6 +14,7 @@ pub mod finance;
 pub mod import;
 pub mod joint;
 pub mod ledger;
+pub mod life_insurance;
 pub mod model;
 pub mod people;
 pub mod projection;

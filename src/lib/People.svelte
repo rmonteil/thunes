@@ -7,6 +7,7 @@
     type GiftPlan, type Kinship, type NewPerson, type Person, type Relation,
   } from "./api";
   import Avatar from "./Avatar.svelte";
+  import LifeInsurance from "./LifeInsurance.svelte";
   import { go } from "./nav.svelte";
   import { date, money0, parseEuros, percent, shareOf, today } from "./format";
   import {
@@ -44,6 +45,8 @@
   /** Couples parent → enfant sans donation : abattement entier disponible. */
   let fresh = $state<AllowanceStatus[]>([]);
   let error = $state("");
+  /** Recharge l'estimation au décès quand une donation change (rappel fiscal). */
+  let lifeKey = $state(0);
 
   let editing = $state<{ id: number | null; form: NewPerson } | null>(null);
   let gift = $state<{ d: Donation; value: string; full: string; paid: string } | null>(null);
@@ -81,6 +84,7 @@
       ]);
       byPerson = db.by_person;
       donations = report.donations;
+      lifeKey++;
       allowances = report.allowances;
       // parents du foyer → enfants sans donation enregistrée
       const parents = people.list.filter((p) => !p.archived && (p.relation === "moi" || p.relation === "conjoint"));
@@ -403,6 +407,8 @@
     {/if}
   </div>
 </section>
+
+<LifeInsurance {accounts} refreshKey={lifeKey} />
 
 {/if}
 

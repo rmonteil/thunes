@@ -13,6 +13,7 @@ mod imports;
 mod people;
 mod finance;
 mod joint;
+mod life;
 mod operations;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
@@ -211,6 +212,29 @@ const MIGRATIONS: &[&str] = &[r#"
     ALTER TABLE operations ADD COLUMN note TEXT NOT NULL DEFAULT '';
     CREATE UNIQUE INDEX operations_by_external ON operations(account_id, external_id) WHERE external_id IS NOT NULL;
     CREATE INDEX operations_by_date ON operations(date);
+"#, r#"
+    -- 10 : assurance vie et PER, clause bénéficiaire
+    CREATE TABLE life_contracts (
+        account_id               INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+        insured_id               INTEGER NOT NULL REFERENCES persons(id),
+        clause_text              TEXT    NOT NULL DEFAULT '',
+        premiums_before_70_cents INTEGER,
+        premiums_after_70_cents  INTEGER,
+        reviewed_on              TEXT
+    );
+    CREATE TABLE life_beneficiaries (
+        id          INTEGER PRIMARY KEY,
+        account_id  INTEGER NOT NULL REFERENCES life_contracts(account_id) ON DELETE CASCADE,
+        rank        INTEGER NOT NULL,
+        person_id   INTEGER REFERENCES persons(id),
+        label       TEXT    NOT NULL DEFAULT '',
+        kinship     TEXT    NOT NULL,
+        share_bp    INTEGER NOT NULL,
+        right       TEXT    NOT NULL DEFAULT 'pleine_propriete',
+        birth_date  TEXT,
+        accepted    INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX life_beneficiaries_by_account ON life_beneficiaries(account_id);
 "#];
 
 pub struct Store {

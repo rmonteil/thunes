@@ -251,8 +251,8 @@ fn plus_years(d: NaiveDate, years: u32) -> NaiveDate {
 }
 
 /// Part taxable d'un ensemble de donations rappelées (exonérations déduites).
-struct Recall {
-    taxable: Cents,
+pub(crate) struct Recall {
+    pub(crate) taxable: Cents,
     family_cash_used: Cents,
     housing_used: Cents,
     paid: Cents,
@@ -260,7 +260,7 @@ struct Recall {
     expiries: Vec<(NaiveDate, Cents)>,
 }
 
-fn recall(donations: &[&Donation], date: NaiveDate) -> Recall {
+pub(crate) fn recall(donations: &[&Donation], date: NaiveDate) -> Recall {
     let mut r = Recall { taxable: 0, family_cash_used: 0, housing_used: 0, paid: 0, expiries: vec![] };
     let mut sorted: Vec<&&Donation> = donations.iter().filter(|d| d.date <= date).collect();
     sorted.sort_by_key(|d| d.date);

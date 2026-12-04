@@ -4,6 +4,8 @@
   import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
+  import { go } from "./nav.svelte";
+  import { personById } from "./scope.svelte";
 
   let {
     account,
@@ -41,7 +43,27 @@
     }
   }
 
+  // Clause bénéficiaire : résumé ici, gérée dans Transmission (seul endroit où on la modifie).
+  const hasClause = $derived(account.kind === "assurance_vie" || account.kind === "per");
+  let clause = $state<string | null>(null);
+  async function loadClause() {
+    if (!hasClause) return;
+    const c = (await api.lifeInsuranceReport()).contracts.find((x) => x.account_id === account.id);
+    if (!c || !c.beneficiaries.length) return void (clause = "");
+    const ranks = [...new Set(c.beneficiaries.map((b) => b.rank))].sort((a, b) => a - b);
+    clause = ranks
+      .map((r, i) =>
+        (i ? "à défaut " : "") +
+        c.beneficiaries
+          .filter((b) => b.rank === r)
+          .map((b) => (b.person_id !== null ? (personById(b.person_id)?.name ?? "?") : b.label))
+          .join(", "),
+      )
+      .join(" · ");
+  }
+
   async function load(resetInputs = true) {
+    if (resetInputs) loadClause().catch(() => {});
     valuations = await api.listValuations(account.id);
     if (!resetInputs) return;
     if (showFee || showOpened) meta = await api.accountMeta(account.id);
@@ -225,6 +247,16 @@
         {#if showFee}Frais de gestion + frais des supports : ils comptent dans les projections et le coût sur 20 ans.{/if}
         {#if showOpened} {OPENED_HELP[account.kind]}{/if}
       </p>
+    </section>
+  {/if}
+
+  {#if hasClause && clause !== null}
+    <section class="meta">
+      <h3 class="muted">Bénéficiaires</h3>
+      <p class="small-note">{clause || "Aucun bénéficiaire désigné : le capital rejoindrait la succession."}</p>
+      <button class="btn ghost small" onclick={() => { go("transmission"); onClose(); }}>
+        {clause ? "Clause et fiscalité au décès" : "Désigner les bénéficiaires"} →
+      </button>
     </section>
   {/if}
 
