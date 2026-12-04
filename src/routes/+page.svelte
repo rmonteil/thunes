@@ -1,45 +1,61 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, errorMessage, type Account, type Dashboard as DashboardData, type Property, type VaultStatus } from "$lib/api";
+  import { api, errorMessage, type Account, type Dashboard as DashboardData, type Indicators, type Property, type VaultStatus } from "$lib/api";
   import Unlock from "$lib/Unlock.svelte";
   import Dashboard from "$lib/Dashboard.svelte";
+  import Health from "$lib/Health.svelte";
+  import Investments from "$lib/Investments.svelte";
   import AccountForm from "$lib/AccountForm.svelte";
   import AccountPanel from "$lib/AccountPanel.svelte";
   import PropertyForm from "$lib/PropertyForm.svelte";
   import PropertyPanel from "$lib/PropertyPanel.svelte";
-  import Links from "$lib/Links.svelte";
-  import Projections from "$lib/Projections.svelte";
+  import Budget from "$lib/Budget.svelte";
+  import Goals from "$lib/Goals.svelte";
   import Import from "$lib/Import.svelte";
-  import Indicators from "$lib/Indicators.svelte";
-  import Operations from "$lib/Operations.svelte";
   import People from "$lib/People.svelte";
-  import JointAccount from "$lib/JointAccount.svelte";
+  import Settings from "$lib/Settings.svelte";
+  import CommandPalette from "$lib/CommandPalette.svelte";
   import ScopeBar from "$lib/ScopeBar.svelte";
-  import { loadPersons, people, scope, scopeValue } from "$lib/scope.svelte";
+  import { loadPersons, people, personsScope, scope, scopeValue } from "$lib/scope.svelte";
+  import { go, nav, openImport, type View } from "$lib/nav.svelte";
   import type { AccountKind, Link, SyncReport } from "$lib/api";
   import { ago } from "$lib/format";
 
   let status = $state<VaultStatus | null>(null);
   let data = $state<DashboardData | null>(null);
+  let ind = $state<Indicators | null>(null);
   let selected = $state<Account | null>(null);
   let form = $state<{ account: Account | null; preset?: { kind: AccountKind; institution?: string } } | null>(null);
   let propertyForm = $state<{ account: Account | null } | null>(null);
   let properties = $state<Property[]>([]);
   const propertyOf = (a: Account | null) => (a ? properties.find((p) => p.account_id === a.id) ?? null : null);
   let error = $state("");
-  let view = $state<"patrimoine" | "personnes" | "connexions" | "projections" | "imports" | "indicateurs" | "operations" | "commun">("patrimoine");
-  /** Change à chaque modification du périmètre, pour recharger les écrans qui en dépendent. */
-  const scopeKey = $derived(JSON.stringify(scope));
   /** Tous les comptes, hors filtre (imports, donations). */
   let allAccounts = $state<Account[]>([]);
   let syncing = $state(false);
   let syncNote = $state("");
-  let linksKey = $state(0);
   let links = $state<Link[]>([]);
   const lastSync = $derived(
     links.map((l) => l.last_sync_at).filter((x): x is string => !!x).sort().at(-1) ?? null,
   );
   let addMenu = $state(false);
+  let palette = $state(false);
+  /** Change à chaque modification des données, pour que les écrans se rechargent. */
+  let dataKey = $state(0);
+
+  const NAV: [View, string, string][] = [
+    ["patrimoine", "Patrimoine", "◔"],
+    ["budget", "Budget", "⇅"],
+    ["objectifs", "Objectifs", "◎"],
+    ["transmission", "Transmission", "⤳"],
+  ];
+  const TITLES: Record<View, string> = {
+    patrimoine: "Patrimoine",
+    budget: "Budget",
+    objectifs: "Objectifs",
+    transmission: "Transmission",
+    reglages: "Réglages",
+  };
 
   // Message éphémère en bas à droite.
   let toast = $state("");
@@ -68,7 +84,7 @@
     try {
       links = await api.listLinks();
       if (links.length === 0) {
-        if (!auto) view = "connexions";
+        if (!auto) go("reglages", "sources");
         return;
       }
       const stale = links.some(
@@ -87,7 +103,6 @@
           : "";
       await refresh();
       links = await api.listLinks();
-      linksKey++;
     } catch (e) {
       syncNote = errorMessage(e);
     } finally {
@@ -112,6 +127,8 @@
         api.listAccounts(),
       ]);
       if (selected) selected = allAccounts.find((a) => a.id === selected!.id) ?? null;
+      dataKey++;
+      ind = await api.financeIndicators(scopeValue());
     } catch (e) {
       error = errorMessage(e);
     }
@@ -120,8 +137,25 @@
   async function lock() {
     await api.lock();
     data = null;
+    ind = null;
     selected = null;
     await refreshStatus();
+  }
+
+  // Un écran demande l'ouverture d'un compte (palette, tableau des placements…).
+  $effect(() => {
+    const id = nav.openAccountId;
+    if (id === null) return;
+    selected = allAccounts.find((a) => a.id === id) ?? null;
+    nav.openAccountId = null;
+  });
+
+  function paletteAction(a: string) {
+    if (a === "add-account") form = { account: null };
+    else if (a === "add-property") propertyForm = { account: null };
+    else if (a === "sync") syncAll(false);
+    else if (a === "lock") lock();
+    else if (a.startsWith("theme-")) applyTheme(a.slice(6) as ThemeMode);
   }
 
   onMount(() => {
@@ -132,8 +166,17 @@
     mq.addEventListener("change", onScheme);
     refreshStatus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (!status?.unlocked) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        palette = !palette;
+      } else if (mod && e.key.toLowerCase() === "i") {
+        e.preventDefault();
+        openImport();
+      } else if (e.key === "Escape" && !palette) {
         if (addMenu) addMenu = false;
+        else if (nav.importOpen) nav.importOpen = false;
         else if (form) form = null;
         else if (propertyForm) propertyForm = null;
         else selected = null;
@@ -155,37 +198,35 @@
   <div class="app">
     <nav>
       <div class="brand"><span class="logo">€</span> Thunes</div>
-      <button class="item" class:active={view === "patrimoine"} onclick={() => (view = "patrimoine")}>Patrimoine</button>
-      <button class="item" class:active={view === "personnes"} onclick={() => (view = "personnes")}>Personnes</button>
-      <button class="item" class:active={view === "connexions"} onclick={() => (view = "connexions")}>Connexions</button>
-      <button class="item" class:active={view === "commun"} onclick={() => (view = "commun")}>Compte commun</button>
-      <button class="item" class:active={view === "operations"} onclick={() => (view = "operations")}>Opérations</button>
-      <button class="item" class:active={view === "indicateurs"} onclick={() => (view = "indicateurs")}>Indicateurs</button>
-      <button class="item" class:active={view === "projections"} onclick={() => (view = "projections")}>Projections</button>
-      <button class="item" class:active={view === "imports"} onclick={() => (view = "imports")}>Imports</button>
+      <button class="search" onclick={() => (palette = true)} title="Aller à, ouvrir un compte, chercher une opération">
+        <span>Rechercher…</span><kbd>Ctrl K</kbd>
+      </button>
+      {#each NAV as [v, label, icon]}
+        <button class="item" class:active={nav.view === v} aria-current={nav.view === v ? "page" : undefined} onclick={() => go(v)}>
+          <span class="ico" aria-hidden="true">{icon}</span>{label}
+        </button>
+      {/each}
       <div class="spacer"></div>
       {#if links.length}
         <button class="item sync" disabled={syncing} onclick={() => syncAll(false)} title="Synchroniser Coinbase et les banques">
-          <span><span class:spin={syncing}>⟳</span> {syncing ? "Synchronisation…" : "Synchroniser"}</span>
+          <span><span class="ico" class:spin={syncing} aria-hidden="true">⟳</span>{syncing ? "Synchronisation…" : "Synchroniser"}</span>
           {#if lastSync && !syncing}<small>{ago(lastSync)}</small>{/if}
         </button>
       {/if}
-      <div class="theme" role="radiogroup" aria-label="Thème">
-        {#each [["auto", "Auto"], ["light", "Clair"], ["dark", "Sombre"]] as [m, label]}
-          <button role="radio" aria-checked={theme === m} class:active={theme === m} onclick={() => applyTheme(m as ThemeMode)}>{label}</button>
-        {/each}
-      </div>
-      <button class="btn ghost" onclick={lock}>Verrouiller</button>
+      <button class="item" class:active={nav.view === "reglages"} aria-current={nav.view === "reglages" ? "page" : undefined} onclick={() => go("reglages")}>
+        <span class="ico" aria-hidden="true">⚙</span>Réglages
+      </button>
+      <button class="item" onclick={lock}><span class="ico" aria-hidden="true">🔒</span>Verrouiller</button>
     </nav>
 
     <main>
       <header class="top">
-        <h1>{{ patrimoine: "Patrimoine", personnes: "Personnes & transmission", connexions: "Connexions", projections: "Projections", indicateurs: "Indicateurs financiers", operations: "Opérations", commun: "Compte commun", imports: "Importer des relevés" }[view]}</h1>
+        <h1>{TITLES[nav.view]}</h1>
         <div class="top-actions">
           {#if syncNote}
-            <button class="note warn" onclick={() => (view = "connexions")}>⚠ {syncNote}</button>
+            <button class="note warn" onclick={() => go("reglages", "sources")}>⚠ {syncNote}</button>
           {/if}
-          {#if view === "patrimoine" && allAccounts.length > 0}
+          {#if allAccounts.length > 0}
             <div class="menu-wrap">
               <button class="btn primary" aria-haspopup="menu" aria-expanded={addMenu} onclick={() => (addMenu = !addMenu)}>+ Ajouter ▾</button>
               {#if addMenu}
@@ -198,8 +239,11 @@
                   <button role="menuitem" onclick={() => { addMenu = false; propertyForm = { account: null }; }}>
                     <strong>Un bien immobilier</strong><small>Valeur estimée avec les prix du quartier</small>
                   </button>
-                  <button role="menuitem" onclick={() => { addMenu = false; view = "imports"; }}>
-                    <strong>Un relevé à importer</strong><small>OFX, CSV ou PDF de ta banque</small>
+                  <button role="menuitem" onclick={() => { addMenu = false; openImport(); }}>
+                    <strong>Des relevés à importer</strong><small>OFX, CSV ou PDF de ta banque · Ctrl+I</small>
+                  </button>
+                  <button role="menuitem" onclick={() => { addMenu = false; go("reglages", "sources"); }}>
+                    <strong>Une connexion</strong><small>Coinbase ou une banque, mise à jour automatique</small>
                   </button>
                 </div>
               {/if}
@@ -210,31 +254,31 @@
 
       {#if error}<p class="error">{error}</p>{/if}
 
-      {#if view === "patrimoine" || view === "projections" || view === "indicateurs" || view === "operations"}
+      {#if nav.view === "patrimoine" || nav.view === "objectifs"}
         <ScopeBar onChange={refresh} />
+      {:else if nav.view === "budget" && nav.budgetTab !== "commun"}
+        <ScopeBar onChange={refresh} categories={false} />
       {/if}
 
       {#key themeKey}
-      {#if view === "projections"}
-        {#key scopeKey}<Projections />{/key}
-      {:else if view === "indicateurs"}
-        <Indicators {scope} persons={people.list} />
-      {:else if view === "operations"}
-        <Operations {scope} accounts={allAccounts} onImport={() => (view = "imports")} onChanged={refresh} />
-      {:else if view === "commun"}
-        <JointAccount accounts={allAccounts} persons={people.list} onChanged={refresh} />
-      {:else if view === "personnes"}
-        <People accounts={allAccounts} onChanged={refresh} />
-      {:else if view === "imports"}
-        <Import accounts={allAccounts} onChanged={refresh} />
-      {:else if view === "connexions"}
-        {#key linksKey}
-          <Links
-            onChanged={refresh}
-            onAddAccount={(kind, institution) => (form = { account: null, preset: { kind, institution } })}
-            onImport={() => (view = "imports")}
-          />
+      {#if nav.view === "budget"}
+        {#key dataKey}
+          <Budget scope={personsScope()} accounts={allAccounts} persons={people.list} onChanged={refresh} />
         {/key}
+      {:else if nav.view === "objectifs"}
+        {#key dataKey}<Goals scope={scopeValue()} persons={people.list} />{/key}
+      {:else if nav.view === "transmission"}
+        <People accounts={allAccounts} onChanged={refresh} mode="transmission" />
+      {:else if nav.view === "reglages"}
+        <Settings
+          accounts={allAccounts}
+          persons={people.list}
+          {theme}
+          onTheme={applyTheme}
+          onLock={lock}
+          onChanged={refresh}
+          onAddAccount={(kind, institution) => (form = { account: null, preset: { kind, institution } })}
+        />
       {:else if data && data.accounts.length === 0 && allAccounts.length === 0}
         <div class="card empty">
           <h2>Bienvenue 👋</h2>
@@ -245,8 +289,8 @@
           </p>
           <div class="row">
             <button class="btn primary" onclick={() => (form = { account: null })}>Ajouter mon premier compte</button>
-            <button class="btn" onclick={() => (view = "connexions")}>Connecter Coinbase ou une banque</button>
-            <button class="btn ghost" onclick={() => (view = "imports")}>Importer un relevé</button>
+            <button class="btn" onclick={() => go("reglages", "sources")}>Connecter Coinbase ou une banque</button>
+            <button class="btn ghost" onclick={openImport}>Importer un relevé</button>
           </div>
         </div>
       {:else if data && data.accounts.length === 0}
@@ -254,7 +298,9 @@
           <p class="muted">Rien dans ce périmètre. Change les filtres ci-dessus, ou renseigne les titulaires de tes comptes.</p>
         </div>
       {:else if data}
-        <Dashboard {data} onOpen={(a) => (selected = a)} />
+        {#if ind}<Health {ind} />{/if}
+        <Dashboard {data} {ind} onOpen={(a) => (selected = a)} />
+        {#if ind}<Investments {ind} onOpen={(id) => (selected = allAccounts.find((a) => a.id === id) ?? null)} />{/if}
       {/if}
       {/key}
     </main>
@@ -303,6 +349,23 @@
   {/if}
 {/if}
 
+{#if status?.unlocked && nav.importOpen}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="drawer-veil" onclick={(e) => e.target === e.currentTarget && (nav.importOpen = false)}>
+    <aside class="drawer" aria-label="Importer des relevés">
+      <header>
+        <h2>Importer des relevés</h2>
+        <button class="btn ghost" onclick={() => (nav.importOpen = false)} aria-label="Fermer">✕</button>
+      </header>
+      <Import accounts={allAccounts} onChanged={refresh} />
+    </aside>
+  </div>
+{/if}
+
+{#if status?.unlocked && palette}
+  <CommandPalette accounts={allAccounts} onClose={() => (palette = false)} onAction={paletteAction} />
+{/if}
+
 {#if toast}<div class="toast" role="status">✓ {toast}</div>{/if}
 
 <style>
@@ -336,11 +399,21 @@
   .top-actions { display: flex; gap: 8px; align-items: center; }
   .note { border: none; background: none; cursor: pointer; font-size: 13px; }
   .sync { display: flex; flex-direction: column; gap: 2px; }
-  .sync small { font-size: 11px; color: var(--text-muted); padding-left: 18px; }
+  .sync small { font-size: 11px; color: var(--text-muted); padding-left: 26px; }
   .sync:disabled { cursor: default; }
-  .theme { display: flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 2px; margin: 8px 0; }
-  .theme button { flex: 1; border: none; background: transparent; padding: 4px 0; border-radius: 6px; cursor: pointer; color: var(--text-secondary); font-size: 12px; }
-  .theme button.active { background: var(--surface-3); color: var(--text-primary); }
+  .ico { display: inline-block; width: 18px; margin-right: 8px; text-align: center; color: var(--text-muted); }
+  .item.active .ico { color: var(--accent); }
+  .search {
+    display: flex; justify-content: space-between; align-items: center; margin: 0 0 12px; padding: 7px 10px;
+    border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-sm); cursor: pointer;
+    color: var(--text-muted); font: inherit; font-size: 13px;
+  }
+  .search:hover { color: var(--text-primary); }
+  kbd { font: inherit; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+  .drawer-veil { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 25; display: flex; justify-content: flex-end; }
+  .drawer { width: min(980px, 96vw); height: 100%; overflow-y: auto; background: var(--bg); padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--shadow); }
+  .drawer header { display: flex; justify-content: space-between; align-items: center; }
+  .drawer h2 { font-size: 18px; margin: 0; }
   .menu-wrap { position: relative; }
   .menu-backdrop { position: fixed; inset: 0; z-index: 14; }
   .menu {
@@ -359,7 +432,6 @@
   .spacer { flex: 1; }
   main { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1400px; width: 100%; }
   .top { display: flex; justify-content: space-between; align-items: center; }
-  .top-actions { display: flex; gap: 8px; }
   h1 { font-size: 22px; }
   .empty { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; padding: 32px; }
   .empty p { margin: 0; max-width: 560px; line-height: 1.6; }

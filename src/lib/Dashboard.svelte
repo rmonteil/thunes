@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Account, Category, Dashboard, HistoryPoint } from "./api";
+  import type { Account, Category, Dashboard, HistoryPoint, Indicators } from "./api";
   import Chart from "./Chart.svelte";
   import {
     CATEGORIES, CATEGORY_LABELS, KIND_CATEGORY, KIND_LABELS, categoryColorVar,
@@ -10,7 +10,7 @@
   import { CATEGORY_LABELS as CAT } from "./format";
   import { RIGHT_LABELS, people, personById, personColor, scope } from "./scope.svelte";
 
-  let { data, onOpen }: { data: Dashboard; onOpen: (a: Account) => void } = $props();
+  let { data, ind = null, onOpen }: { data: Dashboard; ind?: Indicators | null; onOpen: (a: Account) => void } = $props();
 
   type Range = "1M" | "6M" | "1A" | "5A" | "Tout";
   const RANGES: Range[] = ["1M", "6M", "1A", "5A", "Tout"];
@@ -59,8 +59,10 @@
   });
   const archived = $derived(data.accounts.filter((a) => a.account.archived));
 
-  /** Patrimoine brut et dettes (comptes négatifs), quand il y en a. */
-  const debts = $derived(data.accounts.filter((a) => !a.account.archived && a.value_cents < 0).reduce((t, a) => t + a.value_cents, 0));
+  /** Dettes : crédits des biens et comptes négatifs (crédit conso…). Brut = net + dettes. */
+  const debts = $derived(
+    ind ? -ind.wealth.debt_cents : data.accounts.filter((a) => !a.account.archived && a.value_cents < 0).reduce((t, a) => t + a.value_cents, 0),
+  );
   const main30 = $derived(data.changes.find((c) => c.days === 30) ?? null);
   const yearChange = $derived(data.changes.find((c) => c.days !== 30) ?? null);
 
@@ -233,7 +235,7 @@
       <div class="card stat">
         <div class="muted small">Patrimoine brut (avant dettes)</div>
         <div class="num stat-value">{money0(data.total_cents - debts)}</div>
-        <div class="muted small num">dont {money0(-debts)} de dettes</div>
+        <div class="muted small num">dont {money0(-debts)} de dettes{ind?.wealth.liquid_cents ? ` · ${money0(ind.wealth.liquid_cents)} disponibles` : ""}</div>
       </div>
     {/if}
   </div>
@@ -285,12 +287,7 @@
   <div class="card alloc">
     <div class="card-head">
       <h3>Répartition</h3>
-      {#if data.by_person.length > 1}
-        <div class="seg" role="tablist">
-          <button role="tab" aria-selected={bySplit === "type"} class:active={bySplit === "type"} onclick={() => (split = "type")}>Type</button>
-          <button role="tab" aria-selected={bySplit === "personne"} class:active={bySplit === "personne"} onclick={() => (split = "personne")}>Personne</button>
-        </div>
-      {/if}
+      {#if canSplitByPerson}<span class="muted small">{bySplit === "personne" ? "par personne" : "par type"}</span>{/if}
     </div>
     {#if data.by_category.length}
       <div class="donut">
@@ -368,7 +365,7 @@
     </td>
     <td class="right num" class:up={(s.gain?.gain_cents ?? 0) > 0} class:down={(s.gain?.gain_cents ?? 0) < 0}>
       {#if s.gain}
-        {signedMoney(s.gain.gain_cents)}
+        {signedMoney(s.gain.gain_cents)}{#if s.gain.stale}<span class="stale" title="Total versé du {s.invested_on ? date(s.invested_on) : '?'} : les versements faits depuis comptent à tort comme plus-value. Mets-le à jour dans la fiche du compte."> ⚠</span>{/if}
         {#if s.gain.pct !== null}<div class="small muted">{percent(s.gain.pct)}</div>{/if}
       {:else}
         <span class="muted">—</span>
@@ -432,6 +429,7 @@
 </section>
 
 <style>
+  .stale { color: var(--warn); cursor: help; }
   .hero { padding: 4px 4px 0; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
   .label { font-size: 13px; }
   .total { font-size: 40px; font-weight: 650; letter-spacing: -0.02em; margin: 4px 0 6px; }

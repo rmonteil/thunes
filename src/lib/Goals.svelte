@@ -1,0 +1,147 @@
+<script lang="ts">
+  // Objectifs : indépendance financière, scénarios de projection, plafonds et
+  // avantages fiscaux. Tout ce qui regarde vers l'avenir, au même endroit.
+  import { api, errorMessage, type Indicators, type Person, type Scope } from "./api";
+  import Projections from "./Projections.svelte";
+  import { KIND_LABELS, date, money0, moneyCompact } from "./format";
+  import { go } from "./nav.svelte";
+
+  let { scope, persons = [] }: { scope: Scope; persons?: Person[] } = $props();
+
+  let ind = $state<Indicators | null>(null);
+  let error = $state("");
+
+  $effect(() => {
+    const s = JSON.parse(JSON.stringify(scope)) as Scope;
+    api.financeIndicators(s).then((x) => { ind = x; error = ""; }).catch((e) => (error = errorMessage(e)));
+  });
+
+  const pct = (x: number | null | undefined, digits = 0) =>
+    x === null || x === undefined ? "—" : `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: digits, minimumFractionDigits: digits })} %`;
+  const months = (x: number | null | undefined) =>
+    x === null || x === undefined ? "—" : `${x.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} mois`;
+  const yearsMonths = (m: number) => {
+    const y = Math.floor(m / 12);
+    const r = m % 12;
+    return [y ? `${y} an${y > 1 ? "s" : ""}` : "", r ? `${r} mois` : ""].filter(Boolean).join(" et ") || "maintenant";
+  };
+</script>
+
+<div class="wrap">
+  {#if error}<p class="error">{error}</p>{/if}
+
+  {#if ind}
+    {@const f = ind.fire}
+    <section class="card fire">
+      <div class="card-head">
+        <h3>Indépendance financière</h3>
+        <span class="muted small">objectif = dépenses annuelles ÷ {pct(f.withdrawal_rate, 1)} ·
+          <button class="link" onclick={() => go("reglages", "hypotheses")}>hypothèses</button></span>
+      </div>
+      <div class="progress"><i style:width="{Math.min(100, (f.progress ?? 0) * 100)}%"></i></div>
+      <div class="stats">
+        <div><span class="muted small">Patrimoine retenu</span><b class="num">{money0(f.assets_cents)}</b></div>
+        <div><span class="muted small">Objectif</span><b class="num">{money0(f.target_cents)}</b></div>
+        <div><span class="muted small">Dépenses annuelles {ind.expenses.source === "operations" ? "réelles" : "prévues"}</span><b class="num">{money0(f.annual_spending_cents)}</b></div>
+        <div><span class="muted small">Revenu passif possible</span><b class="num">{money0(f.passive_income_monthly_cents)} / mois</b></div>
+      </div>
+      <p class="lead">
+        {#if (f.progress ?? 0) >= 1}
+          Tu as atteint l'indépendance financière : ton patrimoine peut couvrir tes dépenses indéfiniment selon cette règle.
+        {:else if f.months_to_fire !== null && f.fire_date}
+          En épargnant <b>{money0(f.monthly_savings_cents)}</b> par mois ({f.savings_source === "measured" ? "ton rythme mesuré" : "ton budget prévu"}) avec un rendement réel de
+          <b>{pct(f.expected_real_return, 1)}</b> après frais, tu l'atteins dans <b>{yearsMonths(f.months_to_fire)}</b>, vers <b>{date(f.fire_date)}</b>{f.fire_age ? `, à ${f.fire_age} ans` : ""}.
+          {#if f.months_saved_per_100}100 € de plus par mois t'y amèneraient {f.months_saved_per_100} mois plus tôt.{/if}
+        {:else}
+          Au rythme actuel, l'objectif n'est pas atteignable : il faut une épargne mensuelle positive (connecte ta banque ou renseigne ton budget).
+        {/if}
+      </p>
+      {#if f.coast_target_cents}
+        <p class="muted small">« Coast FIRE » : avec {money0(f.coast_target_cents)} placés aujourd'hui, sans plus rien verser, tu atteindrais l'objectif à 64 ans.
+          {f.assets_cents >= f.coast_target_cents ? "C'est déjà le cas." : `Il manque ${money0(f.coast_target_cents - f.assets_cents)}.`}</p>
+      {/if}
+      <p class="muted small">Pour un calcul avec la fiscalité, les plafonds et l'aléa des marchés, choisis cet objectif dans un scénario ci-dessous.</p>
+    </section>
+
+    <section class="kpis">
+      <div class="card kpi"><span class="muted small">Autonomie avec tes liquidités</span><b class="num">{months(ind.runway.liquid_months)}</b><span class="muted small">sans revenu, au train de vie actuel</span></div>
+      <div class="card kpi"><span class="muted small">Autonomie avec tout le financier</span><b class="num">{ind.runway.financial_months !== null ? yearsMonths(Math.round(ind.runway.financial_months)) : "—"}</b><span class="muted small">en ne gardant que les dépenses contraintes</span></div>
+      {#if ind.debt.borrowing_capacity_25y_cents !== null}
+        <div class="card kpi"><span class="muted small">Capacité d'emprunt (25 ans)</span><b class="num">{moneyCompact(ind.debt.borrowing_capacity_25y_cents)}</b>
+          <span class="muted small">{money0(ind.debt.extra_capacity_monthly_cents ?? 0)} / mois de marge à {pct(ind.debt.assumed_rate, 1)}</span></div>
+      {/if}
+      {#if ind.peers}
+        <div class="card kpi"><span class="muted small">Face aux ménages de {ind.peers.bracket}</span><b class="num">{pct(ind.peers.ratio)}</b>
+          <span class="muted small">de la médiane Insee ({moneyCompact(ind.peers.median_gross_cents)} brut)</span></div>
+      {/if}
+    </section>
+  {/if}
+
+  {#key JSON.stringify(scope)}
+    <Projections fireTarget={ind?.fire.target_cents ?? null} />
+  {/key}
+
+  {#if ind && (ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}
+    <section class="grid">
+      <div class="card">
+        <h3>Plafonds de versement</h3>
+        {#each ind.ceilings.accounts as c}
+          <div class="ceil">
+            <div class="row-between"><span>{c.name}{#if c.name !== KIND_LABELS[c.kind]} <span class="muted small">{KIND_LABELS[c.kind]}</span>{/if}</span>
+              <span class="num small">{money0(c.used_cents)} / {money0(c.limit_cents)}</span></div>
+            <div class="progress thin"><i class:full={c.fill >= 0.999} style:width="{Math.min(100, c.fill * 100)}%"></i></div>
+            <div class="muted small">{c.room_cents > 0 ? `encore ${money0(c.room_cents)} de versements possibles` : c.from_invested ? "plafond atteint" : "plafond atteint avec les intérêts : plus de versement possible, les intérêts continuent de courir"}{c.from_invested || c.room_cents <= 0 ? "" : " · d'après la valeur (intérêts compris)"}</div>
+          </div>
+        {/each}
+        {#if ind.ceilings.accounts.length === 0}<p class="muted small">Aucun livret ni PEA dans le périmètre.</p>{/if}
+        {#each ind.ceilings.per as p}
+          <p class="small">Plafond de déduction PER{persons.length > 1 && p.person_id !== null ? ` de ${persons.find((x) => x.id === p.person_id)?.name ?? "?"}` : ""} : <b class="num">{money0(p.ceiling_cents)}</b>
+            <span class="muted">(10 % des revenus d'activité ; les plafonds non utilisés des 5 dernières années s'y ajoutent, voir ton avis d'impôt)</span></p>
+        {/each}
+      </div>
+      <div class="card">
+        <h3>Avantages fiscaux à l'ancienneté</h3>
+        <table>
+          <tbody>
+            {#each ind.ceilings.maturities as m}
+              <tr><td>{m.name}<div class="muted small">{KIND_LABELS[m.kind]} · {m.kind === "assurance_vie" ? "8 ans" : "5 ans"}</div></td>
+                <td class="right">{#if m.matures_on}{m.mature ? "✓ atteint" : date(m.matures_on)}{:else}<span class="muted small">date d'ouverture ? (fiche du compte)</span>{/if}</td></tr>
+            {/each}
+            {#if ind.ceilings.maturities.length === 0}<tr><td class="muted">Ni assurance vie ni PEA.</td></tr>{/if}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {/if}
+</div>
+
+<style>
+  .wrap { display: flex; flex-direction: column; gap: 16px; }
+  .card { display: flex; flex-direction: column; gap: 8px; }
+  .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  h3 { font-size: 15px; margin: 0; }
+  p { margin: 0; }
+  .lead { line-height: 1.6; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .stats div { display: flex; flex-direction: column; gap: 2px; }
+  .stats b { font-size: 17px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .kpi { gap: 4px; }
+  .kpi b { font-size: 22px; }
+  .progress { height: 10px; background: var(--surface-3); border-radius: 5px; overflow: hidden; }
+  .progress.thin { height: 6px; margin: 4px 0; }
+  .progress i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
+  .progress i.full { background: var(--good); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+  .ceil { margin-bottom: 10px; }
+  .row-between { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 8px; border-bottom: 1px solid var(--border); }
+  tr:last-child td { border-bottom: none; }
+  .right { text-align: right; }
+  .num { font-variant-numeric: tabular-nums; }
+  .small { font-size: 12px; }
+  .muted { color: var(--text-secondary); }
+  .error { color: var(--bad); }
+  .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+</style>

@@ -1,8 +1,6 @@
 //! Commandes de la page « Opérations » : vue filtrée avec statistiques,
 //! catégories retouchées (avec règle facultative) et notes.
 
-use std::collections::HashSet;
-
 use tauri::State;
 use thunes_core::finance::categorize::Rule;
 use thunes_core::ledger::{self, Filter, Overview};
@@ -18,8 +16,8 @@ pub fn operations_overview(state: State<'_, AppState>, scope: Option<Scope>, fil
     state.with_store(|s| {
         let rows = s.all_operation_rows()?;
         let rules = s.finance_profile()?.category_rules;
-        let allowed: HashSet<i64> = s.owner_shares(&scope)?.into_iter().filter(|(_, w)| *w > 0.0).map(|(id, _)| id).collect();
-        Ok(ledger::overview(&rows, &rules, &allowed, &filter))
+        let weights = s.owner_shares(&scope)?;
+        Ok(ledger::overview(&rows, &rules, &weights, &filter))
     })
 }
 

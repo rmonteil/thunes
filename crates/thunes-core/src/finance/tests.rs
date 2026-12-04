@@ -322,3 +322,59 @@ fn profile_serde_defaults() {
     bad.withdrawal_rate = 0.5;
     assert!(bad.validate().is_err());
 }
+
+#[test]
+fn every_account_kind_has_a_role() {
+    // Chaque enveloppe est soit de l'épargne bancaire, soit un placement de marché,
+    // soit de l'immobilier ou une dette : aucune n'est oubliée par les indicateurs.
+    for k in AccountKind::ALL {
+        let roles = [k.is_cash(), k.is_market(), k == AccountKind::Immobilier, k == AccountKind::Credit];
+        assert_eq!(roles.iter().filter(|r| **r).count(), 1, "{k:?}");
+        if k.is_liquid() {
+            assert!(k.is_cash(), "{k:?}");
+        }
+    }
+    assert!(AccountKind::LivretJeune.is_liquid());
+    assert!(!AccountKind::Pel.is_liquid());
+    assert!(AccountKind::Scpi.is_market());
+}
+
+#[test]
+fn consumer_credit_is_a_debt_not_a_negative_asset() {
+    let mut f = Fixture::new();
+    f.add(acc(1, AccountKind::LivretA, ""), vec![val(1, "2026-01-01", 10_000_00, None)]);
+    f.add(acc(2, AccountKind::Credit, ""), vec![val(2, "2026-01-01", -3_000_00, None)]);
+    let w = f.run().wealth;
+    assert_eq!(w.gross_cents, 10_000_00);
+    assert_eq!(w.debt_cents, 3_000_00);
+    assert_eq!(w.net_cents, 7_000_00);
+}
+
+#[test]
+fn new_envelopes_count_in_savings_and_liquidity() {
+    let mut f = Fixture::new();
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 3_000_00, Frequency::Mensuel)];
+    let mut vals = vec![];
+    for m in 1..=11 {
+        vals.push(val(1, &format!("2026-{m:02}-01"), m as Cents * 100_00, None));
+    }
+    f.add(acc(1, AccountKind::LivretJeune, ""), vals);
+    let ind = f.run();
+    assert_eq!(ind.wealth.liquid_cents, 1_100_00);
+    // 100 € versés chaque mois sur le Livret Jeune : de l'épargne mesurée.
+    assert_eq!(ind.measured.monthly_avg_cents, Some(100_00));
+    assert_eq!(ind.savings.source, Source::Patrimoine);
+    assert_eq!(ind.savings.monthly_cents, 100_00);
+}
+
+#[test]
+fn savings_rate_falls_back_to_budget() {
+    let mut f = Fixture::new();
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 4_000_00, Frequency::Mensuel)];
+    f.profile.expenses = vec![expense(ExpenseKind::Logement, 3_000_00)];
+    let ind = f.run();
+    assert_eq!(ind.savings.source, Source::Budget);
+    assert!((ind.savings.rate.unwrap() - 0.25).abs() < 1e-9);
+    assert_eq!(ind.expenses.source, Source::Budget);
+    assert_eq!(ind.expenses.monthly_cents, 3_000_00);
+}

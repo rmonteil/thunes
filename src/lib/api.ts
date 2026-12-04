@@ -60,6 +60,8 @@ export interface Gain {
   invested_cents: number;
   gain_cents: number;
   pct: number | null;
+  /** Le versé date de plus de 3 mois avant la valeur : gain à confirmer. */
+  stale: boolean;
 }
 
 export interface AccountSummary {
@@ -68,6 +70,8 @@ export interface AccountSummary {
   last_date: string | null;
   change_30d: Change | null;
   invested_cents: number | null;
+  /** Date du dernier « montant versé » connu. */
+  invested_on: string | null;
   gain: Gain | null;
   /** Part du compte comptée dans le périmètre (0..1). */
   weight: number;
@@ -237,6 +241,8 @@ export interface Scenario {
   name: string;
   horizon_years: number;
   inflation: number;
+  /** Inflation propre au scénario ; sinon l'hypothèse générale s'applique. */
+  inflation_custom: boolean;
   monthly: Partial<Record<AccountKind, number>>;
   contribution_growth: number;
   assumptions: Partial<Record<AccountKind, Assumption>>;
@@ -295,6 +301,8 @@ export interface ProjectionContext {
   scenarios: Scenario[];
   ceilings: Partial<Record<AccountKind, number>>;
   rates_as_of: string;
+  /** Inflation de l'hypothèse générale (Réglages › Hypothèses). */
+  reference_inflation: number;
 }
 
 // ------------------------------------------------------------------ import
@@ -597,8 +605,15 @@ export interface Wealth {
   main_residence_net_cents: number;
   by_category: KindAmount<Category>[];
 }
+/** D'où vient un chiffre de référence. */
+export type Source = "operations" | "patrimoine" | "budget" | "aucune";
+
 export interface Indicators {
   as_of: string;
+  /** Le taux d'épargne de référence (opérations, sinon patrimoine, sinon budget). */
+  savings: { rate: number | null; monthly_cents: number; income_monthly_cents: number; source: Source; months: number };
+  /** Dépenses mensuelles retenues : réelles dès 3 mois d'opérations, sinon budget. */
+  expenses: { monthly_cents: number; essential_monthly_cents: number; source: Source };
   budget: Budget;
   measured: Measured;
   spending: Spending;
@@ -947,6 +962,9 @@ export const api = {
 
   financeProfile: () => invoke<FinanceProfile>("finance_profile"),
   saveFinanceProfile: (profile: FinanceProfile) => invoke<void>("save_finance_profile", { profile }),
+  accountMeta: (id: number) => invoke<AccountMeta>("account_meta", { id }),
+  setAccountMeta: (id: number, meta: AccountMeta) => invoke<void>("set_account_meta", { id, meta }),
+  deleteCategoryRule: (pattern: string) => invoke<void>("delete_category_rule", { pattern }),
   financeIndicators: (scope: Scope | null = null) => invoke<Indicators>("finance_indicators", { scope }),
 
   jointOverview: (month: string | null = null) => invoke<JointOverview>("joint_overview", { month }),

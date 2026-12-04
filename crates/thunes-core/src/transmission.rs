@@ -338,7 +338,13 @@ pub fn status(
         }
     };
     let family_cash_left = if family_cash_note.is_none() { FAMILY_CASH_CENTS - r.family_cash_used } else { 0 };
-    let housing_left = if housing_window_open(date) { HOUSING_GIFT_CENTS - r.housing_used } else { 0 };
+    // Art. 790 A bis : enfants, petits-enfants, arrière-petits-enfants et, à défaut
+    // de descendance, neveux et nièces.
+    let housing_eligible = matches!(
+        kinship,
+        Kinship::LigneDirecte | Kinship::PetitEnfant | Kinship::ArrierePetitEnfant | Kinship::NeveuNiece
+    );
+    let housing_left = if housing_eligible && housing_window_open(date) { HOUSING_GIFT_CENTS - r.housing_used } else { 0 };
     let allowance_left = (allowance - r.taxable).max(0);
     let mut expiries = r.expiries.clone();
     expiries.sort();

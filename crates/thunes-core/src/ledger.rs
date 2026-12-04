@@ -207,8 +207,16 @@ pub fn categorize_all(rows: &[OperationRow], rules: &[Rule]) -> Vec<OpCategory> 
 
 /// Construit la vue filtrée.
 ///
-/// `allowed` : comptes du périmètre choisi (personnes, catégories d'actifs).
-pub fn overview(rows: &[OperationRow], rules: &[Rule], allowed: &HashSet<i64>, f: &Filter) -> Overview {
+/// `weights` : comptes du périmètre choisi (personnes, catégories d'actifs) et
+/// part de chacun. La liste montre les opérations entières ; les totaux, moyennes
+/// et catégories sont comptés à hauteur de la quote-part (compte joint à 50 %
+/// pour une personne), comme les indicateurs.
+pub fn overview(rows: &[OperationRow], rules: &[Rule], weights: &HashMap<i64, f64>, f: &Filter) -> Overview {
+    let allowed: HashSet<i64> = weights.iter().filter(|(_, w)| **w > 0.0).map(|(id, _)| *id).collect();
+    let part = |r: &OperationRow, cents: Cents| -> Cents {
+        let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
+        if w >= 1.0 { cents } else { (cents as f64 * w).round() as Cents }
+    };
     let cats = categorize_all(rows, rules);
     let text = normalize(f.text.trim());
     let wanted: HashSet<&str> = f.categories.iter().map(String::as_str).collect();
@@ -272,7 +280,7 @@ pub fn overview(rows: &[OperationRow], rules: &[Rule], allowed: &HashSet<i64>, f
     let mut by_cp: HashMap<String, (Cents, usize)> = HashMap::new();
     let mut unknown_expense: Cents = 0;
     for (r, c) in &selected {
-        let (inc, exp, sav) = flows(c, r.amount_cents);
+        let (inc, exp, sav) = flows(c, part(r, r.amount_cents));
         o.income_cents += inc;
         o.expense_cents += exp;
         o.savings_cents += sav;
@@ -288,7 +296,7 @@ pub fn overview(rows: &[OperationRow], rules: &[Rule], allowed: &HashSet<i64>, f
             *m.by_category.entry(key.clone()).or_default() += exp;
         }
         let e = by_cat.entry(key).or_default();
-        e.0 += r.amount_cents;
+        e.0 += part(r, r.amount_cents);
         e.1 += 1;
         if r.amount_cents < 0 && !matches!(c, OpCategory::Interne) {
             let name = r
@@ -299,7 +307,7 @@ pub fn overview(rows: &[OperationRow], rules: &[Rule], allowed: &HashSet<i64>, f
                 .unwrap_or_else(|| label_stem(&r.label));
             if !name.is_empty() {
                 let e = by_cp.entry(name).or_default();
-                e.0 += r.amount_cents;
+                e.0 += part(r, r.amount_cents);
                 e.1 += 1;
             }
         }
@@ -407,7 +415,7 @@ mod tests {
 
     #[test]
     fn stats_filters_and_pages() {
-        let allowed: HashSet<i64> = [1, 2].into();
+        let allowed: HashMap<i64, f64> = [(1, 1.0), (2, 1.0)].into();
         let all = overview(&rows(), &[], &allowed, &Filter::default());
         // Le virement entre comptes 1 et 2 est neutre et masqué ; le compte 3 est hors périmètre.
         assert_eq!(all.total, 4);
@@ -443,7 +451,7 @@ mod tests {
     fn manual_category_wins() {
         let mut rs = rows();
         rs[5].category = Some(OpCategory::Depense(ExpenseKind::Loisirs));
-        let allowed: HashSet<i64> = [1, 2].into();
+        let allowed: HashMap<i64, f64> = [(1, 1.0), (2, 1.0)].into();
         let r = overview(&rs, &[], &allowed, &Filter { categories: vec!["depense:loisirs".into()], ..Default::default() });
         assert_eq!(r.total, 1);
         assert!(r.operations[0].manual);

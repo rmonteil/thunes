@@ -109,7 +109,7 @@ fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
             note: p.note.clone(),
         },
         None => {
-            // Le dernier plan avant ce mois sert de modèle (revenus, parts).
+            // Le dernier plan avant ce mois sert de modèle (parts, budget).
             let previous = plans.iter().rev().find(|p| p.month < month);
             let participants = settings
                 .persons
@@ -118,9 +118,12 @@ fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
                     let prev = previous.and_then(|p| p.contributions.iter().find(|c| c.person_id == *id));
                     Participant {
                         person_id: *id,
-                        income_cents: prev
-                            .map(|c| c.income_cents)
-                            .or_else(|| incomes.get(id).copied())
+                        // Les revenus du budget (Budget › Mon budget) font foi : un
+                        // changement de salaire y est saisi une fois et repris ici.
+                        income_cents: incomes
+                            .get(id)
+                            .copied()
+                            .or_else(|| prev.map(|c| c.income_cents))
                             .unwrap_or(0),
                         share_bp: prev.and_then(|c| c.share_bp),
                         paid: false,

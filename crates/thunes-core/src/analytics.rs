@@ -54,6 +54,8 @@ pub struct AccountSummary {
     pub change_30d: Option<Change>,
     /// Cumul des versements (dernier connu), si renseigné.
     pub invested_cents: Option<Cents>,
+    /// Date de ce versé.
+    pub invested_on: Option<NaiveDate>,
     /// Plus-value latente : valeur actuelle - versé.
     pub gain: Option<Gain>,
     /// Part du compte comptée dans le périmètre (0..1).
@@ -70,7 +72,14 @@ pub struct Gain {
     pub gain_cents: Cents,
     /// Performance relative, absente si rien n'a été versé.
     pub pct: Option<f64>,
+    /// Le versé date de plus de 3 mois avant la dernière valeur : les versements
+    /// faits depuis passent pour de la plus-value. À confirmer.
+    #[serde(default)]
+    pub stale: bool,
 }
+
+/// Écart toléré entre la date du versé et celle de la valeur.
+const STALE_INVESTED_DAYS: i64 = 92;
 
 impl Gain {
     fn new(value: Cents, invested: Cents) -> Self {
@@ -78,6 +87,7 @@ impl Gain {
             invested_cents: invested,
             gain_cents: value - invested,
             pct: (invested > 0).then(|| (value - invested) as f64 / invested as f64),
+            stale: false,
         }
     }
 }
@@ -325,6 +335,11 @@ fn build(
             .invested_at(today)
             .filter(|_| !(s.account.archived && value == 0))
             .map(|i| s.scale(i));
+        let invested_on = invested.and_then(|_| s.invested.iter().rev().find(|(d, _)| *d <= today).map(|(d, _)| *d));
+        let stale = match (invested_on, s.last().map(|p| p.0)) {
+            (Some(i), Some(v)) => (v - i).num_days() > STALE_INVESTED_DAYS,
+            _ => false,
+        };
         if let Some(inv) = invested {
             any_invested = true;
             total_invested += inv;
@@ -342,7 +357,8 @@ fn build(
             last_date: s.last().map(|p| p.0),
             change_30d,
             invested_cents: invested,
-            gain: invested.map(|inv| Gain::new(value, inv)),
+            invested_on,
+            gain: invested.map(|inv| Gain { stale, ..Gain::new(value, inv) }),
             weight: s.weight,
             full_value_cents: full,
             owners: owners.get(&s.account.id).cloned().unwrap_or_default(),

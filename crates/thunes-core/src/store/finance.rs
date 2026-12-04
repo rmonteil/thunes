@@ -26,7 +26,10 @@ impl Store {
     /// Opérations de tous les comptes depuis une date, les plus anciennes d'abord.
     pub fn operations_since(&self, since: NaiveDate) -> Result<Vec<Operation>> {
         let mut stmt = self.conn.prepare(
-            "SELECT account_id, date, label, amount_cents, category FROM operations WHERE date >= ?1 ORDER BY date, id",
+            // Libellé + contrepartie, comme la page Opérations : une opération a la
+            // même catégorie sur tous les écrans.
+            "SELECT account_id, date, TRIM(label || ' ' || COALESCE(counterparty, '')), amount_cents, category
+             FROM operations WHERE date >= ?1 ORDER BY date, id",
         )?;
         let rows = stmt.query_map(params![since.format("%Y-%m-%d").to_string()], |r| {
             Ok(Operation {

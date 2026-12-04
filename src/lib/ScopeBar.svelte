@@ -5,7 +5,8 @@
   import { CATEGORIES, CATEGORY_LABELS, categoryColorVar } from "./format";
   import { people, resetScope, scope, setCategories, setPersons } from "./scope.svelte";
 
-  let { onChange }: { onChange: () => void } = $props();
+  /** `categories` : afficher le filtre par type de patrimoine (sans effet sur le budget). */
+  let { onChange, categories = true }: { onChange: () => void; categories?: boolean } = $props();
 
   const active = $derived(people.list.filter((p) => !p.archived));
   const household = $derived(active.filter((p) => p.in_household));
@@ -59,6 +60,7 @@
     {/each}
   </div>
 
+  {#if categories}
   <div class="cats">
     <button class="pill" class:on={scope.categories.length > 0} onclick={() => (catOpen = !catOpen)} aria-expanded={catOpen}>
       {catLabel} ▾
@@ -82,8 +84,9 @@
       </div>
     {/if}
   </div>
+  {/if}
 
-  {#if scope.persons.length || scope.categories.length}
+  {#if scope.persons.length || (categories && scope.categories.length)}
     <button class="reset" onclick={() => { resetScope(); onChange(); }}>Réinitialiser</button>
   {/if}
 </div>

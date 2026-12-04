@@ -1,0 +1,196 @@
+//! Coffre de démonstration complet (foyer, comptes, biens, opérations, budget),
+//! pour essayer l'application sans ses vraies données :
+//! `cargo run --example demo_vault -- <dossier>` (mot de passe : « demo1234 »).
+//! Sur Ubuntu, le dossier de l'application est ~/.local/share/fr.thunes.app.
+
+#![allow(clippy::inconsistent_digit_grouping)]
+
+use chrono::{Datelike, Local, Months, NaiveDate};
+use thunes_core::Store;
+use thunes_core::finance::profile::{ExpenseKind, ExpenseLine, Frequency, IncomeKind, IncomeLine};
+use thunes_core::joint::{JointSettings, SplitMode};
+use thunes_core::model::{AccountKind, NewAccount};
+use thunes_core::people::{NewPerson, Owner, Relation};
+use thunes_core::realestate::{Loan, Property, PropertyType, Usage};
+use thunes_core::store::BankOp;
+use thunes_core::vault::VaultPaths;
+
+fn d(s: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+}
+
+fn main() -> thunes_core::Result<()> {
+    let dir = std::env::args().nth(1).expect("dossier du coffre");
+    std::fs::create_dir_all(&dir).expect("dossier");
+    let s = Store::create(&VaultPaths::in_dir(std::path::Path::new(&dir)), "demo1234")?;
+    let today = Local::now().date_naive();
+
+    let person = |name: &str, relation, born: &str| NewPerson {
+        name: name.into(),
+        relation,
+        birth_date: Some(d(born)),
+        color: None,
+        in_household: true,
+        archived: false,
+    };
+    let me = s.me()?;
+    s.update_person(me, &person("Robin", Relation::Moi, "1988-09-21"))?;
+    let lea = s.create_person(&person("Léa", Relation::Conjoint, "1990-09-02"))?.id;
+    let emma = s.create_person(&person("Emma", Relation::Enfant, "2016-05-20"))?.id;
+    let full = Owner::full;
+
+    let acc = |name: &str, inst: &str, kind| s.create_account(&NewAccount { name: name.into(), institution: inst.into(), kind });
+    let courant = acc("Compte courant", "BoursoBank", AccountKind::CompteCourant)?;
+    let joint = acc("Compte joint", "La Banque Postale", AccountKind::CompteCourant)?;
+    s.set_account_owners(joint.id, &[full(me, 5_000), full(lea, 5_000)])?;
+    let livret = acc("Livret A", "BoursoBank", AccountKind::LivretA)?;
+    let ldds = acc("LDDS", "La Banque Postale", AccountKind::Ldds)?;
+    let pea = acc("PEA", "BoursoBank", AccountKind::Pea)?;
+    let av = acc("Assurance vie", "Yomoni", AccountKind::AssuranceVie)?;
+    let av_lea = acc("Assurance vie Léa", "Yomoni", AccountKind::AssuranceVie)?;
+    s.set_account_owners(av_lea.id, &[full(lea, 10_000)])?;
+    let pel = acc("PEL", "La Banque Postale", AccountKind::Pel)?;
+    let crypto = acc("Coinbase", "Coinbase", AccountKind::Crypto)?;
+    let livret_emma = acc("Livret A Emma", "La Banque Postale", AccountKind::LivretA)?;
+    s.set_account_owners(livret_emma.id, &[full(emma, 10_000)])?;
+    let auto = acc("Crédit auto", "Cetelem", AccountKind::Credit)?;
+
+    // Valeurs mensuelles sur 30 mois.
+    let series = [
+        (livret.id, 12_000_00, 22_950_00, 0.0, false),
+        (ldds.id, 4_000_00, 12_000_00, 0.0, false),
+        (pea.id, 18_000_00, 46_000_00, 0.08, true),
+        (av.id, 20_000_00, 38_000_00, 0.03, true),
+        (av_lea.id, 9_000_00, 17_500_00, 0.03, true),
+        (pel.id, 8_000_00, 11_600_00, 0.0, false),
+        (crypto.id, 2_000_00, 7_400_00, 0.25, true),
+        (livret_emma.id, 1_000_00, 4_300_00, 0.0, false),
+        (courant.id, 2_100_00, 3_400_00, 0.2, false),
+        (joint.id, 900_00, 1_600_00, 0.3, false),
+        (auto.id, -14_000_00, -6_200_00, 0.0, false),
+    ];
+    let months = 30u32;
+    for (i, (id, start, end, noise, invested)) in series.into_iter().enumerate() {
+        for m in 0..=months {
+            let date = today.checked_sub_months(Months::new(months - m)).unwrap();
+            let t = m as f64 / months as f64;
+            let wobble = (m as f64 * 1.7 + i as f64).sin() * noise;
+            let v = (start as f64 + (end - start) as f64 * t) * (1.0 + wobble * t);
+            let inv = invested.then(|| (start as f64 + (end - start) as f64 * 0.78 * t).round() as i64);
+            // Le versé n'est plus saisi depuis 5 mois sur l'assurance vie : plus-value à confirmer.
+            let inv = if id == av.id && m > months - 5 { None } else { inv };
+            s.set_valuation_with_invested(id, date, v.round() as i64, inv, "manual")?;
+        }
+    }
+
+    let prop = Property {
+        account_id: 0,
+        property_type: PropertyType::Appartement,
+        usage: Usage::ResidencePrincipale,
+        address: String::new(),
+        commune_code: String::new(),
+        commune_name: "Rennes".into(),
+        surface_m2: Some(68.0),
+        purchase_date: d("2023-03-01"),
+        purchase_price_cents: 280_000_00,
+        notary_fees_cents: 21_000_00,
+        agency_fees_cents: 0,
+        works_cents: 0,
+        share_pct: 100.0,
+        loan: Some(Loan { amount_cents: 230_000_00, rate_pct: 3.4, months: 300, start_date: d("2023-03-01") }),
+    };
+    let appart = s.create_property("Appartement Rennes", "", &prop)?;
+    s.set_account_owners(appart.account_id, &[full(me, 5_000), full(lea, 5_000)])?;
+
+    // Opérations bancaires sur 14 mois.
+    let mut seed: u64 = 7;
+    let mut rnd = |n: i64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 33) as i64).rem_euclid(n)
+    };
+    let mut ops: Vec<(i64, BankOp)> = Vec::new();
+    let mut push = |acc: i64, d: NaiveDate, label: &str, cents: i64| {
+        let n = ops.len();
+        ops.push((acc, BankOp { external_id: Some(format!("{acc}-{n}")), date: d, value_date: None, label: label.into(), counterparty: None, amount_cents: cents }));
+    };
+    let mut m = today.with_day(1).unwrap().checked_sub_months(Months::new(14)).unwrap();
+    while m <= today {
+        let day = |n: u32| m.with_day(n.min(28)).unwrap();
+        let ok = |dd: NaiveDate| dd <= today;
+        let mut p = |acc: i64, dd: NaiveDate, l: &str, c: i64| if ok(dd) { push(acc, dd, l, c) };
+        p(courant.id, day(1), "VIR SEPA EXEMPLE SAS SALAIRE", 3_250_00 + rnd(150_00));
+        p(courant.id, day(3), "VIR INST VERS COMPTE JOINT", -1_300_00);
+        p(joint.id, day(4), "VIREMENT DE ROBIN", 1_300_00);
+        p(joint.id, day(4), "VIREMENT DE LEA", 1_100_00);
+        p(joint.id, day(5), "PRELEVEMENT ECHEANCE PRET", -1_148_00);
+        p(joint.id, day(6), "PRELEVEMENT EDF ELECTRICITE", -82_00 - rnd(30_00));
+        p(joint.id, day(6), "PRLV FREE TELECOM", -34_99);
+        p(courant.id, day(7), "PRLV CETELEM CREDIT AUTO", -320_00);
+        p(courant.id, day(8), "PRLV SEPA SOSH", -15_99);
+        p(courant.id, day(15), "CARTE NETFLIX.COM", -13_49);
+        p(courant.id, day(15), "CARTE SPOTIFY", -11_12);
+        p(courant.id, day(20), "VIR PERMANENT VERS LIVRET A", -400_00);
+        p(courant.id, day(21), "VIR YOMONI ASSURANCE VIE", -300_00);
+        for k in 0..(9 + rnd(5)) {
+            let shops = [("CARTE E.LECLERC", 55_00), ("CARTE AUCHAN", 35_00), ("CARTE CARREFOUR CITY", 18_00), ("CARTE BIOCOOP", 28_00)];
+            let (l, base) = shops[rnd(4) as usize];
+            p(joint.id, day(2 + (k as u32 * 3) % 26), l, -(base + rnd(50_00)));
+        }
+        for k in 0..(3 + rnd(4)) {
+            let r = [("CARTE BRASSERIE DU COIN", 28_00), ("CARTE PIZZERIA NAPOLI", 22_00), ("CARTE UBER EATS", 24_00), ("CARTE CINEMA PATHE", 12_00)];
+            let (l, base) = r[rnd(4) as usize];
+            p(courant.id, day(7 + k as u32 * 5), l, -(base + rnd(30_00)));
+        }
+        p(courant.id, day(11), "CARTE SNCF CONNECT", -(40_00 + rnd(90_00)));
+        p(courant.id, day(13), "CARTE MAISON DECORATION", -(20_00 + rnd(60_00)));
+        if m.month() == 7 || m.month() == 8 {
+            p(courant.id, day(10), "CARTE AIRBNB", -(700_00 + rnd(300_00)));
+        }
+        if m.month().is_multiple_of(3) {
+            p(courant.id, day(12), "CARTE AMAZON EU SARL", -(40_00 + rnd(150_00)));
+            p(courant.id, day(18), "CARTE PHARMACIE DU PARC", -(8_00 + rnd(25_00)));
+            p(courant.id, day(24), "CARTE GARAGE MARTIN", -(90_00 + rnd(300_00)));
+        }
+        if m.month() == 9 {
+            p(joint.id, day(15), "PRELEVEMENT DGFIP TAXE FONCIERE", -1_120_00);
+        }
+        m = m.checked_add_months(Months::new(1)).unwrap();
+    }
+    for a in [courant.id, joint.id] {
+        let list: Vec<BankOp> = ops.iter().filter(|(x, _)| *x == a).map(|(_, o)| o.clone()).collect();
+        s.save_bank_operations(a, &list)?;
+    }
+
+    // Budget prévu et caractéristiques des comptes.
+    let mut profile = s.finance_profile()?;
+    let inc = |person, kind, amount, frequency| IncomeLine { id: format!("i{amount}"), person_id: Some(person), label: String::new(), kind, amount_cents: amount, frequency };
+    profile.incomes = vec![
+        inc(me, IncomeKind::Salaire, 3_300_00, Frequency::Mensuel),
+        inc(me, IncomeKind::Prime, 4_000_00, Frequency::Annuel),
+        inc(lea, IncomeKind::Salaire, 2_600_00, Frequency::Mensuel),
+    ];
+    let exp = |kind, amount| ExpenseLine { id: format!("e{amount}"), person_id: None, label: String::new(), kind, amount_cents: amount, frequency: Frequency::Mensuel, essential: None };
+    profile.expenses = vec![
+        exp(ExpenseKind::Alimentation, 450_00),
+        exp(ExpenseKind::Energie, 90_00),
+        exp(ExpenseKind::Telecom, 60_00),
+        exp(ExpenseKind::Restaurants, 120_00),
+        exp(ExpenseKind::Abonnements, 25_00),
+        exp(ExpenseKind::Transport, 80_00),
+        exp(ExpenseKind::Shopping, 60_00),
+    ];
+    profile.accounts.insert(av.id, thunes_core::finance::profile::AccountMeta { annual_fee: Some(0.016), opened_on: Some(d("2019-03-01")) });
+    profile.accounts.insert(pea.id, thunes_core::finance::profile::AccountMeta { annual_fee: None, opened_on: Some(d("2021-06-01")) });
+    profile.accounts.insert(pel.id, thunes_core::finance::profile::AccountMeta { annual_fee: None, opened_on: Some(d("2024-02-01")) });
+    s.save_finance_profile(&profile)?;
+    s.save_joint_settings(&JointSettings {
+        account_id: Some(joint.id),
+        persons: vec![me, lea],
+        mode: SplitMode::Prorata,
+        rounding_cents: 1000,
+        cushion_cents: 300_00,
+        deduct_balance: false,
+    })?;
+    println!("Coffre de démonstration créé dans {dir} (mot de passe : demo1234)");
+    Ok(())
+}

@@ -1,0 +1,393 @@
+<script lang="ts">
+  // Budget › Vue d'ensemble : revenus, dépenses et épargne d'après les opérations,
+  // budget prévu contre réel par poste, abonnements. Un seul moteur de calcul
+  // (celui de la liste des opérations) : les chiffres sont les mêmes partout.
+  import { onMount } from "svelte";
+  import {
+    api, errorMessage,
+    type ExpenseKind, type FinanceProfile, type IncomeKind, type Indicators, type OperationsOverview, type Person, type Scope,
+  } from "./api";
+  import Chart from "./Chart.svelte";
+  import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
+  import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, monthlyOf } from "./financeLabels";
+  import { money0, moneyCompact, shareOf } from "./format";
+  import { isoDate, monthRange, openOperations } from "./nav.svelte";
+  import { cssVar } from "./theme";
+
+  let { scope, persons = [], onChanged = () => {} }: { scope: Scope; persons?: Person[]; onChanged?: () => void } = $props();
+
+  type Period = "mois" | "3m" | "12m" | "annee" | "annee_prec";
+  const PERIODS: [Period, string][] = [
+    ["mois", "Ce mois-ci"],
+    ["3m", "3 derniers mois"],
+    ["12m", "12 derniers mois"],
+    ["annee", "Cette année"],
+    ["annee_prec", "Année dernière"],
+  ];
+  let period = $state<Period>("12m");
+  let ov = $state<OperationsOverview | null>(null);
+  let ind = $state<Indicators | null>(null);
+  let profile = $state<FinanceProfile | null>(null);
+  let editing = $state(false);
+  let error = $state("");
+
+  /** Mois complets pour les moyennes ; le mois en cours seulement s'il est demandé. */
+  function range(): { from: string; to: string | null } {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const lastDayPrev = isoDate(new Date(y, m, 0));
+    switch (period) {
+      case "mois":
+        return { from: isoDate(new Date(y, m, 1)), to: null };
+      case "3m":
+        return { from: isoDate(new Date(y, m - 3, 1)), to: lastDayPrev };
+      case "annee":
+        return { from: `${y}-01-01`, to: null };
+      case "annee_prec":
+        return { from: `${y - 1}-01-01`, to: `${y - 1}-12-31` };
+      default:
+        return { from: isoDate(new Date(y, m - 12, 1)), to: lastDayPrev };
+    }
+  }
+
+  async function load() {
+    try {
+      const r = range();
+      [ov, ind] = await Promise.all([
+        api.operationsOverview(scope, { ...r, limit: 0 }),
+        api.financeIndicators(scope),
+      ]);
+      error = "";
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  $effect(() => {
+    void [period, JSON.stringify(scope)];
+    load();
+  });
+  onMount(async () => {
+    try {
+      profile = await api.financeProfile();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  });
+
+  // Sauvegarde différée du budget, puis recalcul.
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let firstSnapshot = true;
+  $effect(() => {
+    if (!profile) return;
+    const snap = $state.snapshot(profile) as FinanceProfile;
+    if (firstSnapshot) {
+      firstSnapshot = false;
+      return;
+    }
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      try {
+        await api.saveFinanceProfile(snap);
+        await load();
+        onChanged();
+      } catch (e) {
+        error = errorMessage(e);
+      }
+    }, 500);
+  });
+
+  const months = $derived(ov ? Math.max(1, ov.months.length) : 1);
+  const net = $derived(ov ? ov.avg_income_cents - ov.avg_expense_cents : 0);
+  const rate = $derived(ov && ov.avg_income_cents > 0 ? net / ov.avg_income_cents : null);
+  const toClassify = $derived(ov?.categories.find((c) => c.key === "inconnu" && c.total_cents < 0) ?? null);
+
+  // ------------------------------------------------ prévu contre réel
+
+  const planned = $derived.by(() => {
+    const exp: Partial<Record<ExpenseKind, number>> = {};
+    let income = 0;
+    for (const l of profile?.expenses ?? []) exp[l.kind] = (exp[l.kind] ?? 0) + monthlyOf(l);
+    for (const l of profile?.incomes ?? []) income += monthlyOf(l);
+    // Crédit immobilier repris des biens.
+    if (ind?.budget.auto_loan_monthly_cents && !exp.credit_immo) exp.credit_immo = ind.budget.auto_loan_monthly_cents;
+    return { exp, income };
+  });
+
+  type Row = { key: string; label: string; real: number; plan: number | null };
+  const rows = $derived.by((): Row[] => {
+    if (!ov) return [];
+    const real: Record<string, number> = {};
+    for (const c of ov.categories) if (c.key.startsWith("depense:") && c.total_cents < 0) real[c.key] = Math.round(-c.total_cents / months);
+    const kinds = new Set<string>([...Object.keys(real), ...Object.keys(planned.exp).map((k) => `depense:${k}`)]);
+    return [...kinds]
+      .map((key) => {
+        const kind = key.split(":")[1] as ExpenseKind;
+        return { key, label: EXPENSE_LABELS[kind] ?? keyLabel(key), real: real[key] ?? 0, plan: planned.exp[kind] ?? null };
+      })
+      .sort((a, b) => Math.max(b.real, b.plan ?? 0) - Math.max(a.real, a.plan ?? 0));
+  });
+  const plannedTotal = $derived(Object.values(planned.exp).reduce((a, b) => a + (b ?? 0), 0));
+  const hasPlan = $derived(plannedTotal > 0 || planned.income > 0);
+
+  /** Moyennes réelles par poste, pour préremplir le budget. */
+  const suggestion = $derived.by(() => {
+    if (!ov) return null;
+    const incomes: Partial<Record<IncomeKind, number>> = {};
+    const expenses: Partial<Record<ExpenseKind, number>> = {};
+    for (const c of ov.categories) {
+      const [type, kind] = c.key.split(":");
+      if (type === "revenu" && c.total_cents > 0) incomes[kind as IncomeKind] = c.total_cents / months;
+      if (type === "depense" && c.total_cents < 0) expenses[kind as ExpenseKind] = -c.total_cents / months;
+    }
+    return { incomes, expenses };
+  });
+
+  const r = $derived(range());
+  const openCat = (key: string) => openOperations({ category: key, from: r.from, to: r.to });
+
+  // ------------------------------------------------ graphiques
+
+  const monthLabel = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
+  const tooltip = () => ({
+    backgroundColor: cssVar("var(--surface-2)"),
+    borderColor: cssVar("var(--border)"),
+    textStyle: { color: cssVar("var(--text-primary)") },
+  });
+  const axis = () => ({ axisLine: { lineStyle: { color: cssVar("var(--grid)") } }, axisLabel: { color: cssVar("var(--text-muted)") } });
+  const yAxis = () => ({
+    type: "value",
+    axisLabel: { color: cssVar("var(--text-muted)"), formatter: (v: number) => moneyCompact(v * 100) },
+    splitLine: { lineStyle: { color: cssVar("var(--grid)") } },
+  });
+  const palette = () => [1, 2, 3, 4, 5, 6, 7, 8].map((i) => cssVar(`var(--series-${i})`));
+
+  const flowsOption = $derived.by(() => {
+    if (!ov) return {};
+    const ms = ov.months;
+    return {
+      animation: false,
+      legend: { top: 0, right: 0, textStyle: { color: cssVar("var(--text-secondary)") }, itemWidth: 10, itemHeight: 10 },
+      grid: { left: 8, right: 8, top: 32, bottom: 4, containLabel: true },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, ...tooltip(), valueFormatter: (v: number) => money0(v * 100) },
+      xAxis: { type: "category", data: ms.map((m) => monthLabel(m.month)), ...axis(), axisTick: { show: false } },
+      yAxis: yAxis(),
+      series: [
+        { name: "Revenus", type: "bar", barGap: "8%", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-3)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => m.income_cents / 100) },
+        { name: "Dépenses", type: "bar", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-2)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => m.expense_cents / 100) },
+        { name: "Épargne", type: "line", smooth: true, symbol: "none", lineStyle: { width: 2, color: cssVar("var(--series-1)") }, itemStyle: { color: cssVar("var(--series-1)") },
+          data: ms.map((m) => (m.income_cents - m.expense_cents) / 100) },
+      ],
+    };
+  });
+  /** Clic sur un mois : ses opérations. */
+  function onFlowsClick(p: { dataIndex: number }) {
+    const m = ov?.months[p.dataIndex];
+    if (m) openOperations(monthRange(m.month));
+  }
+
+  const expenseCats = $derived(
+    (ov?.categories ?? []).filter((c) => c.total_cents < 0 && c.key !== "interne" && c.key !== "epargne" && !c.key.startsWith("revenu")),
+  );
+  const trendOption = $derived.by(() => {
+    if (!ov) return {};
+    const keys = expenseCats.slice(0, 6).map((c) => c.key);
+    const ms = ov.months;
+    return {
+      animation: false,
+      color: palette(),
+      legend: { top: 0, left: 0, textStyle: { color: cssVar("var(--text-secondary)") }, itemWidth: 10, itemHeight: 10, type: "scroll" },
+      grid: { left: 8, right: 8, top: 36, bottom: 4, containLabel: true },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, ...tooltip(), valueFormatter: (v: number) => money0(v * 100) },
+      xAxis: { type: "category", data: ms.map((m) => monthLabel(m.month)), ...axis(), axisTick: { show: false } },
+      yAxis: yAxis(),
+      series: keys.map((k) => ({ name: keyLabel(k), type: "bar", stack: "dep", barMaxWidth: 22, data: ms.map((m) => (m.by_category[k] ?? 0) / 100) })),
+    };
+  });
+
+  const SOURCE_LABEL = { operations: "d'après tes opérations", patrimoine: "d'après l'évolution de ton patrimoine", budget: "d'après ton budget prévu", aucune: "" } as const;
+</script>
+
+<div class="wrap">
+  <div class="toolbar">
+    <div class="periods" role="group" aria-label="Période">
+      {#each PERIODS as [p, label]}
+        <button class="tab" class:active={period === p} onclick={() => (period = p)}>{label}</button>
+      {/each}
+    </div>
+    <button class="btn" onclick={() => (editing = true)}>{hasPlan ? "Mon budget" : "Définir mon budget"}</button>
+  </div>
+  {#if error}<p class="error">{error}</p>{/if}
+
+  {#if ov && ov.total === 0 && ov.coverage.length === 0}
+    <div class="card empty">
+      <h3>Pas encore d'opérations</h3>
+      <p class="muted">Connecte ta banque ou importe tes relevés : revenus et dépenses seront calculés et classés automatiquement.</p>
+    </div>
+  {:else if ov}
+    <section class="kpis">
+      <div class="card kpi">
+        <span class="muted">Revenus</span><b class="pos">{money0(ov.avg_income_cents)}</b>
+        <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{planned.income ? ` · prévu ${money0(planned.income)}` : ""}</span>
+      </div>
+      <div class="card kpi">
+        <span class="muted">Dépenses</span><b>{money0(ov.avg_expense_cents)}</b>
+        <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{plannedTotal ? ` · prévu ${money0(plannedTotal)}` : ""}</span>
+      </div>
+      <div class="card kpi" title="Revenus − dépenses de tes comptes courants. Les virements vers tes placements sont de l'épargne, pas des dépenses.">
+        <span class="muted">Épargne</span><b class:pos={net > 0} class:neg={net < 0}>{money0(net)}</b>
+        <span class="muted small">{rate !== null ? `${shareOf(rate)} des revenus` : "—"}{ov.savings_cents ? ` · dont ${money0(ov.savings_cents / months)} placés` : ""}</span>
+      </div>
+      <button class="card kpi linkcard" onclick={() => openOperations({ uncategorized: true, from: r.from, to: r.to })} disabled={!toClassify}>
+        <span class="muted">À classer</span><b>{toClassify ? toClassify.count : 0}</b>
+        <span class="muted small">{toClassify ? `${shareOf(ov.unknown_share)} des dépenses · les classer →` : "toutes les opérations ont une catégorie"}</span>
+      </button>
+    </section>
+    {#if ind && ind.savings.source !== "operations" && ind.savings.rate !== null}
+      <p class="muted small">Taux d'épargne de référence : {shareOf(ind.savings.rate)}, {SOURCE_LABEL[ind.savings.source]} (au moins 3 mois d'opérations sont nécessaires pour le mesurer ici).</p>
+    {/if}
+
+    <section class="grid2">
+      <div class="card">
+        <div class="card-head"><h3>Revenus et dépenses par mois</h3><span class="muted small">clique un mois pour voir ses opérations</span></div>
+        <Chart option={flowsOption} height="260px" onClick={onFlowsClick} />
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>Dépenses par poste</h3>
+          <span class="muted small">{months > 1 ? "par mois" : "ce mois-ci"}{hasPlan ? " · réel / prévu" : ""}</span>
+        </div>
+        <ul class="budget">
+          {#each rows as row (row.key)}
+            {@const ratio = row.plan ? row.real / row.plan : null}
+            <li>
+              <button class="linklike" onclick={() => openCat(row.key)}>{row.label}</button>
+              <span class="num"><span>{money0(row.real)}</span>{#if row.plan !== null}<span class="muted">/ {money0(row.plan)}</span>{/if}</span>
+              {#if ratio !== null}
+                <div class="progress" title="{shareOf(ratio)} du prévu"><i class:over={ratio > 1.0001} style:width="{Math.min(100, ratio * 100)}%"></i></div>
+              {:else}
+                <div class="progress none"><i style:width="{Math.min(100, (row.real / Math.max(1, rows[0]?.real ?? 1)) * 100)}%"></i></div>
+              {/if}
+            </li>
+          {/each}
+          {#if toClassify}
+            <li>
+              <button class="linklike muted" onclick={() => openOperations({ uncategorized: true, from: r.from, to: r.to })}>Non classées</button>
+              <span class="num muted">{money0(-toClassify.total_cents / months)}</span>
+              <div></div>
+            </li>
+          {/if}
+        </ul>
+        {#if !hasPlan}
+          <p class="muted small">Définis un budget pour comparer chaque poste à ta cible, comme dans YNAB ou Monarch.
+            <button class="link" onclick={() => (editing = true)}>Le proposer d'après mes opérations</button></p>
+        {/if}
+      </div>
+    </section>
+
+    {#if ov.months.length > 1 && expenseCats.length}
+      <section class="card"><h3>Tendances des principaux postes</h3><Chart option={trendOption} height="240px" /></section>
+    {/if}
+
+    <section class="grid2">
+      <div class="card">
+        <h3>Abonnements et prélèvements réguliers</h3>
+        {#if ind?.spending.recurring.length}
+          <table class="compact">
+            <tbody>
+              {#each ind.spending.recurring.slice(0, 12) as rec}
+                <tr>
+                  <td class="label"><button class="linklike" onclick={() => openOperations({ text: rec.label })}>{rec.label}</button>
+                    <div class="muted small">{categoryLabel(rec.category)} · {rec.months} mois</div></td>
+                  <td class="num">{money0(rec.monthly_cents)}<span class="muted small"> / mois</span></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+          <p class="muted small">Soit {money0(ind.spending.recurring.reduce((a, x) => a + x.monthly_cents, 0) * 12)} par an.</p>
+        {:else}
+          <p class="muted">Aucun prélèvement régulier repéré sur les 12 derniers mois.</p>
+        {/if}
+      </div>
+      <div class="card">
+        <h3>Où va l'argent</h3>
+        <table class="compact">
+          <tbody>
+            {#each ov.top_counterparties as c}
+              <tr>
+                <td class="label"><button class="linklike" onclick={() => openOperations({ text: c.label, from: r.from, to: r.to })}>{c.label}</button></td>
+                <td class="num muted small">{c.count}×</td>
+                <td class="num">{money0(-c.total_cents)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {:else if !error}
+    <p class="muted">Calcul…</p>
+  {/if}
+</div>
+
+{#if editing && profile}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (editing = false)}>
+    <aside class="drawer" aria-label="Mon budget">
+      <header>
+        <h2>Mon budget</h2>
+        <button class="btn ghost" onclick={() => (editing = false)} aria-label="Fermer">✕</button>
+      </header>
+      <FinanceProfileEditor bind:profile {persons} section="budget" {suggestion} />
+      <p class="muted small">Enregistré automatiquement.</p>
+    </aside>
+  </div>
+{/if}
+
+<svelte:window onkeydown={(e) => e.key === "Escape" && editing && (editing = false)} />
+
+<style>
+  .wrap { display: flex; flex-direction: column; gap: 16px; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .periods { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab { border: 1px solid var(--border); background: var(--surface-1); padding: 5px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+  .tab.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .empty { align-items: flex-start; }
+  h3 { font-size: 14px; font-weight: 600; margin: 0; }
+  p { margin: 0; }
+  .muted { color: var(--text-secondary); }
+  .small { font-size: 12px; }
+  .error { color: var(--bad); margin: 0; }
+  .pos { color: var(--good); }
+  .neg { color: var(--bad); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .kpi { gap: 2px; text-align: left; font: inherit; color: inherit; }
+  .kpi b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .linkcard { cursor: pointer; }
+  .linkcard:hover:not(:disabled) { border-color: var(--accent); }
+  .linkcard:disabled { cursor: default; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .budget { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+  .budget li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; align-items: baseline; }
+  .budget li .progress { flex: 0 0 100%; }
+  .budget li .num { display: inline-flex; gap: 4px; }
+  .progress { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  .progress i.over { background: var(--bad); }
+  .progress.none i { background: var(--text-muted); opacity: 0.5; }
+  .linklike { background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+  .linklike:hover { color: var(--accent); }
+  .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 5px 4px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .label { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 20; display: flex; justify-content: flex-end; }
+  .drawer { width: min(860px, 96vw); height: 100%; overflow-y: auto; background: var(--bg); padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--shadow); animation: slide 160ms ease-out; }
+  .drawer header { display: flex; justify-content: space-between; align-items: center; }
+  .drawer h2 { font-size: 18px; margin: 0; }
+  @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
+</style>

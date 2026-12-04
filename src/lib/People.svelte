@@ -7,12 +7,18 @@
     type GiftPlan, type Kinship, type NewPerson, type Person, type Relation,
   } from "./api";
   import Avatar from "./Avatar.svelte";
+  import { go } from "./nav.svelte";
   import { date, money0, parseEuros, percent, shareOf, today } from "./format";
   import {
     RELATION_LABELS, RIGHT_LABELS, ageOf, loadPersons, people, personById, personColor, usufructRate,
   } from "./scope.svelte";
 
-  let { accounts, onChanged }: { accounts: Account[]; onChanged: () => void } = $props();
+  /** `personnes` : la liste du foyer (Réglages) ; `transmission` : abattements et donations. */
+  let {
+    accounts,
+    onChanged,
+    mode = "personnes",
+  }: { accounts: Account[]; onChanged: () => void; mode?: "personnes" | "transmission" } = $props();
 
   const KIND_LABELS: Record<DonationKind, string> = {
     donation_partage: "Donation-partage",
@@ -230,8 +236,11 @@
   const accountName = (id: number | null) => accounts.find((a) => a.id === id)?.name ?? "";
 </script>
 
+<svelte:window onkeydown={(e) => { if (e.key === "Escape") { editing = null; gift = null; } }} />
+
 {#if error}<p class="error">{error}</p>{/if}
 
+{#if mode === "personnes"}
 <section class="people">
   {#each active as p (p.id)}
     <button class="card person" onclick={() => edit(p)}>
@@ -257,11 +266,12 @@
   </button>
 </section>
 <p class="muted small note">
-  Le patrimoine de chacun est sa part économique : quote-part des comptes joints, valeur de l'usufruit ou de la
+  Les personnes servent de filtre sur tous les écrans et de titulaires des comptes. Le patrimoine de chacun est sa part économique : quote-part des comptes joints, valeur de l'usufruit ou de la
   nue-propriété selon le barème fiscal (art. 669 du CGI). Un compte sans titulaire renseigné est à toi.
   {#if archived.length}Archivées : {archived.map((p) => p.name).join(", ")}.{/if}
 </p>
 
+{:else}
 <section class="card">
   <div class="card-head">
     <div>
@@ -323,7 +333,8 @@
       </tbody>
     </table>
   {:else}
-    <p class="muted">Ajoute tes enfants (ou d'autres proches) pour suivre ce que tu peux leur transmettre sans droits.</p>
+    <p class="muted">Ajoute tes enfants (ou d'autres proches) pour suivre ce que tu peux leur transmettre sans droits.
+      <button class="btn ghost" onclick={() => go("reglages", "personnes")}>Gérer les personnes</button></p>
   {/if}
 </section>
 
@@ -392,6 +403,8 @@
     {/if}
   </div>
 </section>
+
+{/if}
 
 {#if editing}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

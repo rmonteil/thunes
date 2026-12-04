@@ -105,6 +105,44 @@ impl AccountKind {
         }
     }
 
+    /// Épargne bancaire : la valeur ne bouge que par versements, retraits et intérêts.
+    pub fn is_cash(self) -> bool {
+        matches!(
+            self,
+            Self::CompteCourant
+                | Self::LivretA
+                | Self::Ldds
+                | Self::Lep
+                | Self::LivretJeune
+                | Self::Pel
+                | Self::Cel
+                | Self::AutreLivret
+        )
+    }
+
+    /// Disponible immédiatement (épargne de précaution).
+    pub fn is_liquid(self) -> bool {
+        self.liquidity() == Liquidity::Immediate
+    }
+
+    /// Placement dont la valeur bouge sans versement : le « montant versé » sert
+    /// à séparer l'effort d'épargne de la performance.
+    pub fn is_market(self) -> bool {
+        matches!(
+            self,
+            Self::Pea
+                | Self::PeaPme
+                | Self::Cto
+                | Self::AssuranceVie
+                | Self::Per
+                | Self::EpargneSalariale
+                | Self::Crypto
+                | Self::Scpi
+                | Self::Metaux
+                | Self::Autre
+        )
+    }
+
     /// Disponibilité de l'argent : immédiate, en quelques jours, ou bloquée.
     pub fn liquidity(self) -> Liquidity {
         match self {

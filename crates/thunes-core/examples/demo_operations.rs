@@ -3,7 +3,7 @@
 
 #![allow(clippy::inconsistent_digit_grouping)]
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use chrono::{Datelike, Days, NaiveDate};
 use serde_json::json;
@@ -82,7 +82,7 @@ fn main() -> thunes_core::Result<()> {
         s.set_operations_category(&[r.id], Some(thunes_core::finance::categorize::OpCategory::Depense(thunes_core::finance::profile::ExpenseKind::Transport)))?;
     }
     let rows = s.all_operation_rows()?;
-    let allowed: HashSet<i64> = [courant.id, ccp.id, livret.id].into();
+    let allowed: HashMap<i64, f64> = [(courant.id, 1.0), (ccp.id, 1.0), (livret.id, 1.0)].into();
     let f = Filter { from: today.checked_sub_months(chrono::Months::new(11)).map(|d| d.with_day(1).unwrap()), limit: Some(100), ..Default::default() };
     let overview = ledger::overview(&rows, &[], &allowed, &f);
     let _ = Days::new(1);

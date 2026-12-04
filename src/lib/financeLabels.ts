@@ -80,3 +80,17 @@ export const RULE_CHOICES: { value: string; label: string; category: OpCategory 
 export const ruleValue = (c: OpCategory) => ("kind" in c ? `${c.type}:${c.kind}` : c.type);
 
 export const newId = () => Math.random().toString(36).slice(2, 10);
+
+/** Catégorie à partir de sa clé (« depense:logement », « epargne »…). */
+export function keyToCategory(key: string): OpCategory {
+  if (key.includes(":")) {
+    const [type, kind] = key.split(":");
+    return { type, kind } as OpCategory;
+  }
+  return { type: key } as OpCategory;
+}
+export const keyLabel = (key: string) => categoryLabel(keyToCategory(key));
+
+/** Montant mensuel d'une ligne de budget, quelle que soit sa fréquence. */
+export const PER_YEAR: Record<Frequency, number> = { mensuel: 12, trimestriel: 4, annuel: 1 };
+export const monthlyOf = (l: { amount_cents: number; frequency: Frequency }) => (l.amount_cents * PER_YEAR[l.frequency]) / 12;

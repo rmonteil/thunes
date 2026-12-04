@@ -13,7 +13,11 @@
   echarts.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
   echarts.registerLocale("FR", langFR);
 
-  let { option, height = "300px" }: { option: EChartsCoreOption; height?: string } = $props();
+  let {
+    option,
+    height = "300px",
+    onClick,
+  }: { option: EChartsCoreOption; height?: string; onClick?: (p: { dataIndex: number; seriesIndex: number; name: string }) => void } = $props();
 
   let el: HTMLDivElement;
   let chart: echarts.ECharts | undefined;
@@ -21,6 +25,10 @@
   onMount(() => {
     chart = echarts.init(el, null, { renderer: "canvas", locale: "FR" });
     chart.setOption(option);
+    if (onClick) {
+      chart.on("click", (p) => onClick(p as unknown as { dataIndex: number; seriesIndex: number; name: string }));
+      el.style.cursor = "pointer";
+    }
     const ro = new ResizeObserver(() => chart?.resize());
     ro.observe(el);
     return () => {

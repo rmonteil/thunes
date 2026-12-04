@@ -26,6 +26,33 @@ pub struct ProjectionContext {
     ceilings: BTreeMap<AccountKind, i64>,
     /// Date des taux réglementés utilisés par défaut.
     rates_as_of: &'static str,
+    /// Inflation de l'hypothèse générale (Réglages › Hypothèses).
+    reference_inflation: f64,
+}
+
+/// Scénarios enregistrés. Ceux d'avant la v0.10 n'ont pas `inflation_custom` :
+/// une inflation différente de l'hypothèse générale avait été choisie exprès.
+fn load_scenarios(s: &thunes_core::Store, reference: f64) -> Result<Vec<Scenario>> {
+    let Some(json) = s.get_setting(SCENARIOS_KEY)? else { return Ok(vec![]) };
+    let raw: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
+    Ok(raw
+        .into_iter()
+        .filter_map(|v| {
+            let legacy = v.get("inflation_custom").is_none();
+            let mut sc: Scenario = serde_json::from_value(v).ok()?;
+            if legacy {
+                sc.inflation_custom = (sc.inflation - reference).abs() > 1e-9;
+            }
+            Some(with_reference(sc, reference))
+        })
+        .collect())
+}
+
+fn with_reference(mut sc: Scenario, reference: f64) -> Scenario {
+    if !sc.inflation_custom {
+        sc.inflation = reference;
+    }
+    sc
 }
 
 fn default_scenario() -> Scenario {
@@ -34,6 +61,7 @@ fn default_scenario() -> Scenario {
         name: "Situation actuelle".into(),
         horizon_years: 20,
         inflation: 0.02,
+        inflation_custom: false,
         monthly: BTreeMap::new(),
         contribution_growth: 0.0,
         assumptions: BTreeMap::new(),
@@ -81,6 +109,10 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
                 age_years,
                 annual_fee,
                 debt_by_year,
+                fixed_rate: match (a.account.kind, meta.and_then(|m| m.opened_on)) {
+                    (AccountKind::Pel, Some(o)) => Some(projection::pel_rate(o)),
+                    _ => None,
+                },
             }
         })
         .collect())
@@ -90,19 +122,18 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
 pub fn projection_context(state: State<'_, AppState>, scope: Option<Scope>) -> Result<ProjectionContext> {
     let scope = scope.unwrap_or_default();
     state.with_store(|s| {
-        let scenarios = match s.get_setting(SCENARIOS_KEY)? {
-            Some(json) => serde_json::from_str::<Vec<Scenario>>(&json).unwrap_or_default(),
-            None => vec![],
-        };
+        let reference = s.finance_profile()?.inflation;
+        let scenarios = load_scenarios(s, reference)?;
         Ok(ProjectionContext {
             positions: positions(s, &scope)?,
             defaults: AccountKind::ALL.iter().map(|k| (*k, projection::default_assumption(*k))).collect(),
-            scenarios: if scenarios.is_empty() { vec![default_scenario()] } else { scenarios },
+            scenarios: if scenarios.is_empty() { vec![with_reference(default_scenario(), reference)] } else { scenarios },
             ceilings: AccountKind::ALL
                 .iter()
                 .filter_map(|k| projection::deposit_ceiling_cents(*k).map(|c| (*k, c)))
                 .collect(),
             rates_as_of: projection::RATES_AS_OF,
+            reference_inflation: reference,
         })
     })
 }
@@ -121,7 +152,8 @@ pub async fn run_projections(
     scope: Option<Scope>,
 ) -> Result<Vec<Projection>> {
     let scope = scope.unwrap_or_default();
-    let positions = state.with_store(|s| positions(s, &scope))?;
+    let (positions, reference) = state.with_store(|s| Ok((positions(s, &scope)?, s.finance_profile()?.inflation)))?;
+    let scenarios: Vec<Scenario> = scenarios.into_iter().map(|sc| with_reference(sc, reference)).collect();
     tauri::async_runtime::spawn_blocking(move || {
         scenarios.iter().map(|s| projection::project(&positions, s, PATHS)).collect()
     })

@@ -5,6 +5,11 @@
   import { INVESTMENT_KINDS, KIND_CATEGORY, KIND_LABELS, categoryColorVar, date, money0, moneyCompact, percent, shareOf } from "./format";
   import { cssVar } from "./theme";
   import { scopeValue } from "./scope.svelte";
+  import { go } from "./nav.svelte";
+
+  /** `fireTarget` : objectif d'indépendance financière, proposé comme objectif de scénario. */
+  let { fireTarget = null }: { fireTarget?: number | null } = $props();
+  let referenceInflation = $state(0.02);
 
   let positions = $state<Position[]>([]);
   let defaults = $state<Record<string, Assumption>>({});
@@ -27,12 +32,14 @@
       defaults = ctx.defaults;
       ceilings = ctx.ceilings;
       ratesAsOf = ctx.rates_as_of;
+      referenceInflation = ctx.reference_inflation;
       // Scénarios enregistrés avant l'ajout de ces réglages.
       scenarios = ctx.scenarios.map((x) => ({
         ...x,
         per_tmi: x.per_tmi ?? 0.11,
         per_deducted: x.per_deducted ?? true,
         overflow_kind: x.overflow_kind ?? "assurance_vie",
+        inflation_custom: x.inflation_custom ?? false,
       }));
     } catch (e) {
       error = errorMessage(e);
@@ -279,11 +286,19 @@
       </div>
 
       <div class="grid2">
-        <label class="field">
+        <div class="field">
           <span>Inflation annuelle</span>
-          <div class="suffix"><input class="input num" type="number" step="0.1" value={+(s.inflation * 100).toFixed(2)}
-            oninput={(e) => (s.inflation = (+e.currentTarget.value || 0) / 100)} /><em>%</em></div>
-        </label>
+          {#if s.inflation_custom}
+            <div class="suffix"><input class="input num" type="number" step="0.1" value={+(s.inflation * 100).toFixed(2)}
+              oninput={(e) => (s.inflation = (+e.currentTarget.value || 0) / 100)} /><em>%</em></div>
+            <button class="linkbtn small" onclick={() => { s.inflation_custom = false; s.inflation = referenceInflation; }}>
+              revenir à l'hypothèse générale ({percent(referenceInflation).replace("+", "")})</button>
+          {:else}
+            <div class="ref num">{percent(s.inflation).replace("+", "")}
+              <button class="linkbtn small" title="Hypothèse générale, modifiable dans Réglages › Hypothèses"
+                onclick={() => (s.inflation_custom = true)}>changer pour ce scénario</button></div>
+          {/if}
+        </div>
         <label class="field">
           <span>Hausse annuelle versements</span>
           <div class="suffix"><input class="input num" type="number" step="0.5" value={+(s.contribution_growth * 100).toFixed(2)}
@@ -296,6 +311,9 @@
         <div class="suffix"><input class="input num" type="number" step="1000" min="0" placeholder="Aucun"
           value={s.goal_cents ? s.goal_cents / 100 : ""}
           oninput={(e) => { const v = +e.currentTarget.value; s.goal_cents = v > 0 ? Math.round(v * 100) : null; }} /><em>€</em></div>
+        {#if fireTarget && s.goal_cents !== fireTarget}
+          <button class="linkbtn small" onclick={() => (s.goal_cents = fireTarget)}>Viser l'indépendance financière ({moneyCompact(fireTarget)})</button>
+        {/if}
       </label>
 
       <div class="section">
@@ -328,7 +346,7 @@
         </p>
         <p class="muted small">
           Livret A, LDDS, LEP et CEL suivent l'inflation du scénario{ratesAsOf ? ` (Livret A à 1,7 % depuis le ${date(ratesAsOf)})` : ""}.
-          Les frais de chaque compte (Indicateurs, onglet « Placements &amp; plafonds ») sont déduits du rendement.
+          Un PEL garde le taux de son année d'ouverture. Les frais saisis dans la fiche de chaque compte sont déduits du rendement.
         </p>
         <div class="assump head-row muted small"><span></span><span>Rendement</span><span>Volatilité</span><span></span></div>
         {#each editorKinds as k (k)}
@@ -387,7 +405,7 @@
               <p>
                 <strong>Date d'ouverture inconnue</strong> pour {kindList(unknownAge)} : on suppose le compte ouvert
                 aujourd'hui, donc soumis à la flat tax s'il a moins de 5 ans (PEA) ou 8 ans (assurance vie) à l'horizon.
-                Indique-la dans Indicateurs, onglet « Placements &amp; plafonds ».
+                <button class="linkbtn" onclick={() => go("patrimoine")}>Indique-la dans la fiche du compte (Patrimoine)</button>.
               </p>
             {/if}
             {#each capped as k}
@@ -505,6 +523,9 @@
 {/if}
 
 <style>
+  .linkbtn { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
+  .linkbtn.small { font-size: 12px; }
+  .ref { display: flex; gap: 10px; align-items: baseline; height: 36px; }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .tab {
     display: inline-flex; align-items: center; gap: 8px;

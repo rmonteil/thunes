@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, errorMessage, type Account, type Valuation } from "./api";
+  import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type Valuation } from "./api";
   import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme";
@@ -18,8 +18,31 @@
   let error = $state("");
   let confirmDelete = $state(false);
 
+  // Caractéristiques du compte : saisies ici seulement (frais, ouverture).
+  const FEE_KINDS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "scpi", "metaux", "autre"];
+  const OPENED_KINDS: AccountKind[] = ["assurance_vie", "pea", "pea_pme", "per", "pel"];
+  const OPENED_HELP: Partial<Record<AccountKind, string>> = {
+    assurance_vie: "Après 8 ans, abattement annuel sur les gains retirés.",
+    pea: "Après 5 ans, gains soumis aux seuls prélèvements sociaux.",
+    pea_pme: "Après 5 ans, gains soumis aux seuls prélèvements sociaux.",
+    per: "Sert au suivi de l'ancienneté du plan.",
+    pel: "Le taux du PEL est fixé à l'ouverture (2 % en 2026, 1 % entre 2016 et 2022…).",
+  };
+  let meta = $state<AccountMeta>({ annual_fee: null, opened_on: null });
+  const showFee = $derived(FEE_KINDS.includes(account.kind));
+  const showOpened = $derived(OPENED_KINDS.includes(account.kind));
+  async function saveMeta() {
+    try {
+      await api.setAccountMeta(account.id, $state.snapshot(meta) as AccountMeta);
+      onChanged();
+    } catch (err) {
+      error = errorMessage(err);
+    }
+  }
+
   async function load() {
     valuations = await api.listValuations(account.id);
+    if (showFee || showOpened) meta = await api.accountMeta(account.id);
     newInvested = lastInvested() !== null ? (lastInvested()! / 100).toFixed(2).replace(".", ",") : "";
   }
 
@@ -33,7 +56,10 @@
     const inv = lastInvested();
     const cur = valuations[0]?.value_cents;
     if (inv === null || cur === undefined) return null;
-    return { delta: cur - inv, pct: inv > 0 ? (cur - inv) / inv : null, inv };
+    const on = valuations.find((v) => v.invested_cents !== null)!.date;
+    // Versé ancien de plus de 3 mois : les versements récents passent pour de la plus-value.
+    const stale = (Date.parse(valuations[0].date) - Date.parse(on)) / 86_400_000 > 92;
+    return { delta: cur - inv, pct: inv > 0 ? (cur - inv) / inv : null, inv, on, stale };
   });
 
   $effect(() => {
@@ -128,6 +154,9 @@
           {signedMoney(gain.delta)}{gain.pct !== null ? ` (${percent(gain.pct)})` : ""}
           <span class="muted">de plus-value latente sur {money(gain.inv)} versés</span>
         </div>
+        {#if gain.stale}
+          <div class="stale small-note">⚠ Total versé du {date(gain.on)} : mets-le à jour pour une plus-value juste.</div>
+        {/if}
       {/if}
       {#if account.link_id}
         <div class="muted small-note">⟳ Mis à jour automatiquement</div>
@@ -164,6 +193,33 @@
     <button class="btn primary" disabled={!newValue.trim()}>Ajouter cette valeur</button>
   </form>
   {#if error}<p class="error">{error}</p>{/if}
+
+  {#if showFee || showOpened}
+    <section class="meta">
+      <h3 class="muted">Caractéristiques</h3>
+      <div class="add-grid">
+        {#if showFee}
+          <label class="field">
+            <span>Frais annuels</span>
+            <span class="pct"><input class="input num" type="number" step="0.05" min="0" max="10" placeholder="estimés"
+              value={meta.annual_fee != null ? +(meta.annual_fee * 100).toFixed(2) : ""}
+              onchange={(e) => { meta.annual_fee = e.currentTarget.value === "" ? null : parseFloat(e.currentTarget.value) / 100; saveMeta(); }} /><em>%</em></span>
+          </label>
+        {/if}
+        {#if showOpened}
+          <label class="field">
+            <span>Ouvert le</span>
+            <input class="input" type="date" max={today()} value={meta.opened_on ?? ""}
+              onchange={(e) => { meta.opened_on = e.currentTarget.value || null; saveMeta(); }} />
+          </label>
+        {/if}
+      </div>
+      <p class="muted small-note">
+        {#if showFee}Frais de gestion + frais des supports : ils comptent dans les projections et le coût sur 20 ans.{/if}
+        {#if showOpened} {OPENED_HELP[account.kind]}{/if}
+      </p>
+    </section>
+  {/if}
 
   <div class="list">
     <h3 class="muted">Historique des valeurs</h3>
@@ -231,6 +287,12 @@
   }
   .item:hover { background: var(--surface-2); }
   .small { padding: 2px 8px; }
+  .meta { display: flex; flex-direction: column; gap: 8px; }
+  .meta h3 { font-size: 12px; font-weight: 500; }
+  .pct { position: relative; display: block; }
+  .pct .input { width: 100%; padding-right: 28px; text-align: right; }
+  .pct em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); font-size: 12px; }
+  .stale { color: var(--warn); }
   footer { display: flex; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 16px; }
   p { margin: 0; }
 </style>

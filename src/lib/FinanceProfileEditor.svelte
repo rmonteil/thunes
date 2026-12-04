@@ -3,10 +3,19 @@
   import { ESSENTIAL, EXPENSE_LABELS, FREQUENCY_LABELS, INCOME_LABELS, newId } from "./financeLabels";
   import { money0 } from "./format";
 
+  /** `budget` : revenus et dépenses prévues ; `hypotheses` : réglages des calculs. */
   let {
     profile = $bindable(),
     persons = [],
-  }: { profile: FinanceProfile; persons?: { id: number; name: string }[] } = $props();
+    section = "budget",
+    suggestion = null,
+  }: {
+    profile: FinanceProfile;
+    persons?: { id: number; name: string }[];
+    section?: "budget" | "hypotheses";
+    /** Moyennes réelles par poste, pour préremplir le budget. */
+    suggestion?: { incomes: Partial<Record<IncomeKind, number>>; expenses: Partial<Record<ExpenseKind, number>> } | null;
+  } = $props();
 
   const INCOME_KINDS = Object.keys(INCOME_LABELS) as IncomeKind[];
   const EXPENSE_KINDS = Object.keys(EXPENSE_LABELS) as ExpenseKind[];
@@ -34,6 +43,22 @@
     } as ExpenseLine);
   }
 
+  const round10 = (c: number) => Math.round(c / 1000) * 1000;
+  /** Ajoute un poste pour chaque catégorie réelle encore absente du budget. */
+  function fromOperations() {
+    if (!suggestion) return;
+    for (const [k, v] of Object.entries(suggestion.incomes) as [IncomeKind, number][]) {
+      if (v > 0 && !profile.incomes.some((l) => l.kind === k)) {
+        profile.incomes.push({ id: newId(), person_id: persons.length === 1 ? persons[0].id : null, label: "", kind: k, amount_cents: round10(v), frequency: "mensuel" } as IncomeLine);
+      }
+    }
+    for (const [k, v] of Object.entries(suggestion.expenses) as [ExpenseKind, number][]) {
+      if (v > 0 && !profile.expenses.some((l) => l.kind === k)) {
+        profile.expenses.push({ id: newId(), person_id: null, label: "", kind: k, amount_cents: round10(v), frequency: "mensuel", essential: null } as ExpenseLine);
+      }
+    }
+  }
+
   // Modèle de départ : les lignes que presque tout le monde a.
   function starter() {
     if (profile.incomes.length === 0) {
@@ -47,14 +72,21 @@
 </script>
 
 <div class="editor">
+  {#if section === "budget"}
   <p class="muted intro">
-    Tout est chiffré dans ton coffre, rien ne sort de l'ordinateur. Saisis des montants <b>nets</b> (après prélèvements sociaux,
+    Ton budget prévu, poste par poste : il sert de cible face aux dépenses réelles de tes comptes. Les revenus réguliers de chaque
+    personne servent aussi au calcul des virements du compte commun. Saisis des montants <b>nets</b> (après prélèvements sociaux,
     avant impôt sur le revenu, qui se saisit comme une dépense). Les primes se saisissent par an : elles sont lissées sur 12 mois.
     Les mensualités des crédits immobiliers déjà saisis avec tes biens sont reprises automatiquement.
   </p>
-  {#if profile.incomes.length === 0 && profile.expenses.length === 0}
-    <button class="btn primary" onclick={starter}>Partir d'un modèle de budget</button>
-  {/if}
+  <div class="starters">
+    {#if suggestion && (Object.keys(suggestion.expenses).length || Object.keys(suggestion.incomes).length)}
+      <button class="btn" onclick={fromOperations} title="Ajoute un poste pour chaque catégorie de tes opérations, au montant moyen constaté">Proposer d'après mes opérations</button>
+    {/if}
+    {#if profile.incomes.length === 0 && profile.expenses.length === 0}
+      <button class="btn ghost" onclick={starter}>Partir d'un modèle</button>
+    {/if}
+  </div>
 
   <section class="card">
     <div class="head">
@@ -118,8 +150,10 @@
     <button class="btn ghost" onclick={() => addExpense()}>+ Ajouter une dépense</button>
   </section>
 
+  {:else}
   <section class="card settings">
-    <h3>Réglages des indicateurs</h3>
+    <h3>Hypothèses de calcul</h3>
+    <p class="muted intro">Elles valent pour tous les écrans : indicateurs, indépendance financière et projections (un scénario peut garder sa propre inflation).</p>
     <div class="grid">
       <label class="field">
         <span>Taux de retrait « sûr » (règle des 4 %)</span>
@@ -144,8 +178,8 @@
       <label class="field">
         <span>Épargne mensuelle utilisée pour la date d'indépendance</span>
         <select class="input" bind:value={profile.savings_source}>
-          <option value="auto">Automatique (mesurée si possible)</option>
-          <option value="declared">Celle de mon budget</option>
+          <option value="auto">Automatique (opérations, sinon patrimoine, sinon budget)</option>
+          <option value="declared">Celle de mon budget prévu</option>
           <option value="measured">Celle mesurée sur mon patrimoine</option>
         </select>
       </label>
@@ -155,10 +189,12 @@
       </label>
     </div>
   </section>
+  {/if}
 </div>
 
 <style>
   .editor { display: flex; flex-direction: column; gap: 16px; }
+  .starters { display: flex; gap: 8px; flex-wrap: wrap; }
   .intro { margin: 0; line-height: 1.5; font-size: 13px; }
   .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
   h3 { margin: 0; font-size: 15px; }

@@ -8,15 +8,14 @@
     type Account, type JointOverview, type JointPlan, type JointSettings, type Person, type PlanInput, type SplitMode,
   } from "./api";
   import Avatar from "./Avatar.svelte";
-  import Chart from "./Chart.svelte";
-  import { ago, date, money, money0, moneyCompact, shareOf, signedMoney } from "./format";
-  import { cssVar } from "./theme";
+  import { date, money, money0, shareOf, signedMoney } from "./format";
 
   let {
     accounts = [],
     persons = [],
     onChanged = () => {},
-  }: { accounts?: Account[]; persons?: Person[]; onChanged?: () => void } = $props();
+    onImport = () => {},
+  }: { accounts?: Account[]; persons?: Person[]; onChanged?: () => void; onImport?: () => void } = $props();
 
   const MODES: { key: SplitMode; label: string; help: string }[] = [
     { key: "prorata", label: "Au prorata des revenus", help: "Chacun verse la même part de ses revenus : qui gagne 60 % des revenus du foyer paie 60 % du budget." },
@@ -34,9 +33,8 @@
   let saving = $state(false);
   let showSettings = $state(false);
   let settings = $state<JointSettings | null>(null);
-  let syncState = $state<"idle" | "running" | "done" | "failed" | "none">("idle");
-  let syncMessage = $state("");
-  let lastSync = $state<string | null>(null);
+  /** Revenus saisis à la main pour ce mois (sinon : ceux du budget). */
+  let editingIncome = $state<Set<number>>(new Set());
   let copied = $state(false);
   /** Saisie telle qu'enregistrée, pour savoir s'il reste des changements. */
   let savedJson = $state("");
@@ -79,34 +77,9 @@
     }
   }
 
-  /** Synchronise la connexion du compte commun pour avoir les derniers chiffres. */
-  async function sync() {
-    const linkId = ov?.account?.link_id;
-    if (!linkId) {
-      syncState = "none";
-      return;
-    }
-    syncState = "running";
-    try {
-      const r = await api.syncLink(linkId);
-      syncState = r.ok ? "done" : "failed";
-      syncMessage = r.message;
-      lastSync = (await api.listLinks()).find((l) => l.id === linkId)?.last_sync_at ?? null;
-      // On garde la saisie en cours : seuls les chiffres du compte changent.
-      const keep = draft && dirty ? $state.snapshot(draft) as PlanInput : null;
-      await load();
-      if (keep) draft = keep;
-      onChanged();
-    } catch (e) {
-      syncState = "failed";
-      syncMessage = errorMessage(e);
-    }
-  }
-
-  onMount(async () => {
-    await load(null);
-    sync();
-  });
+  // Les soldes et opérations sont rafraîchis par la synchronisation globale
+  // (barre latérale, toutes les 6 h) : pas d'appel réseau à l'ouverture.
+  onMount(() => load(null));
 
   const dirty = $derived(!!draft && JSON.stringify(draft) !== savedJson);
 
@@ -155,7 +128,13 @@
     if (!draft || !ov) return;
     saving = true;
     try {
-      apply(await api.saveJointPlan($state.snapshot(draft) as PlanInput, ov.recommendation?.budget_cents ?? null));
+      const d = $state.snapshot(draft) as PlanInput;
+      // Les choix du mois (répartition, arrondi, matelas) deviennent ceux par défaut.
+      const s = $state.snapshot(ov.settings) as JointSettings;
+      if (s.mode !== d.mode || s.rounding_cents !== d.rounding_cents || s.cushion_cents !== d.cushion_cents || s.deduct_balance !== d.deduct_balance) {
+        await api.saveJointSettings({ ...s, mode: d.mode, rounding_cents: d.rounding_cents, cushion_cents: d.cushion_cents, deduct_balance: d.deduct_balance });
+      }
+      apply(await api.saveJointPlan(d, ov.recommendation?.budget_cents ?? null));
       error = "";
     } catch (e) {
       error = errorMessage(e);
@@ -190,9 +169,7 @@
     try {
       await api.saveJointSettings($state.snapshot(settings) as JointSettings);
       showSettings = false;
-      const changedAccount = settings.account_id !== ov?.settings.account_id;
       await load();
-      if (changedAccount) sync();
     } catch (e) {
       error = errorMessage(e);
     }
@@ -221,47 +198,6 @@
   const savedContribution = (id: number) => ov?.plan?.contributions.find((c) => c.person_id === id);
   const currentActivity = $derived(ov?.activity.find((a) => a.month === ov?.month) ?? null);
 
-  // Budget prévu contre dépenses réelles, 12 derniers mois.
-  const chartOption = $derived.by(() => {
-    if (!ov) return {};
-    const rows = [...ov.reviews].reverse().slice(-12);
-    const axis = { axisLine: { lineStyle: { color: cssVar("var(--grid)") } }, axisLabel: { color: cssVar("var(--text-muted)") } };
-    return {
-      animation: false,
-      legend: { top: 0, right: 0, textStyle: { color: cssVar("var(--text-secondary)") }, itemWidth: 10, itemHeight: 10 },
-      grid: { left: 8, right: 8, top: 32, bottom: 4, containLabel: true },
-      tooltip: {
-        trigger: "axis",
-        axisPointer: { type: "shadow" },
-        backgroundColor: cssVar("var(--surface-3)"),
-        borderColor: cssVar("var(--border)"),
-        textStyle: { color: cssVar("var(--text-primary)") },
-        valueFormatter: (v: number | null) => (v === null || v === undefined ? "—" : money0(v * 100)),
-      },
-      xAxis: { type: "category", data: rows.map((r) => monthShort(r.month) + (r.partial ? " (en cours)" : "")), ...axis, axisTick: { show: false } },
-      yAxis: { type: "value", axisLabel: { color: cssVar("var(--text-muted)"), formatter: (v: number) => moneyCompact(v * 100) }, splitLine: { lineStyle: { color: cssVar("var(--grid)") } } },
-      series: [
-        {
-          name: "Dépensé",
-          type: "bar",
-          barMaxWidth: 22,
-          itemStyle: { color: cssVar("var(--series-2)"), borderRadius: [4, 4, 0, 0] },
-          data: rows.map((r) => ({ value: r.spent_cents / 100, itemStyle: r.partial ? { opacity: 0.45 } : undefined })),
-        },
-        {
-          name: "Budget",
-          type: "line",
-          step: "middle",
-          symbol: "circle",
-          symbolSize: 6,
-          connectNulls: false,
-          lineStyle: { color: cssVar("var(--accent)"), width: 2 },
-          itemStyle: { color: cssVar("var(--accent)") },
-          data: rows.map((r) => (r.budget_cents === null ? null : r.budget_cents / 100)),
-        },
-      ],
-    };
-  });
 </script>
 
 <div class="wrap">
@@ -273,21 +209,12 @@
         <button class="btn ghost" aria-label="Mois suivant" onclick={() => load(shiftMonth(ov!.month, 1))}>›</button>
       </div>
     {/if}
-    <div class="sync-state" aria-live="polite">
-      {#if syncState === "running"}
-        <span class="spin">⟳</span> Récupération des derniers chiffres…
-      {:else if syncState === "done"}
-        <span class="up">✓</span> Chiffres à jour{#if lastSync}&nbsp;· {ago(lastSync)}{/if}
-      {:else if syncState === "failed"}
-        <span class="warn">⚠ Synchronisation impossible : {syncMessage}</span>
-      {:else if syncState === "none" && ov?.account}
-        <span class="muted">Compte non connecté : les chiffres viennent des imports et des soldes saisis.</span>
-      {/if}
-      {#if ov?.account?.link_id && syncState !== "running"}
-        <button class="btn ghost tiny" onclick={sync}>Synchroniser</button>
+    <div class="sync-state">
+      {#if ov?.account && !ov.account.link_id}
+        <span class="muted">Compte non connecté : les chiffres viennent des relevés importés et des soldes saisis.</span>
       {/if}
     </div>
-    <button class="btn" aria-expanded={showSettings} onclick={() => (showSettings = !showSettings)}>⚙ Réglages</button>
+    <button class="btn" aria-expanded={showSettings} onclick={() => (showSettings = !showSettings)}>⚙ Compte et personnes</button>
   </div>
 
   {#if error}<p class="error">{error}</p>{/if}
@@ -303,22 +230,6 @@
             {#each accountChoices as a}<option value={a.id}>{a.name}{a.institution ? ` · ${a.institution}` : ""}</option>{/each}
           </select>
         </label>
-        <label class="field">
-          <span>Répartition par défaut</span>
-          <select class="input" bind:value={settings.mode}>
-            {#each MODES as m}<option value={m.key}>{m.label}</option>{/each}
-          </select>
-        </label>
-        <label class="field">
-          <span>Arrondir chaque virement</span>
-          <select class="input" bind:value={settings.rounding_cents}>
-            {#each ROUNDINGS as [v, l]}<option value={v}>{l}</option>{/each}
-          </select>
-        </label>
-        <label class="field">
-          <span>Matelas à garder sur le compte</span>
-          <span class="money"><input class="input" inputmode="decimal" value={euros(settings.cushion_cents)} onchange={(e) => (settings!.cushion_cents = toCents(e.currentTarget.value))} /></span>
-        </label>
       </div>
       <div class="field">
         <span>Personnes qui alimentent le compte</span>
@@ -332,10 +243,7 @@
           {/each}
         </div>
       </div>
-      <label class="check">
-        <input type="checkbox" bind:checked={settings.deduct_balance} />
-        Par défaut, déduire des virements ce qui dépasse le matelas sur le compte
-      </label>
+      <p class="muted small">La répartition, l'arrondi et le matelas se règlent directement dans le calcul du mois : ceux du dernier mois enregistré servent pour le suivant.</p>
       <div class="row">
         <button class="btn primary" onclick={saveSettings}>Enregistrer</button>
         <button class="btn ghost" onclick={() => { showSettings = false; settings = structuredClone($state.snapshot(ov!.settings)); }}>Annuler</button>
@@ -371,17 +279,6 @@
             <span class="money big-input"><input class="input" inputmode="decimal" value={euros(draft.budget_cents)}
               onchange={(e) => (draft!.budget_cents = toCents(e.currentTarget.value))} /></span>
           </label>
-          {#if rec}
-            <div class="suggest">
-              <span class="muted small">Conseillé</span>
-              <strong>{money0(rec.budget_cents)}</strong>
-              {#if delta !== 0}
-                <button class="btn tiny" onclick={() => (draft!.budget_cents = rec!.budget_cents)}>Appliquer</button>
-              {:else}
-                <span class="up small">✓ appliqué</span>
-              {/if}
-            </div>
-          {/if}
         </div>
 
         <div class="modes" role="radiogroup" aria-label="Répartition">
@@ -407,6 +304,7 @@
             {#each draft.participants as p (p.person_id)}
               {@const c = contributionOf(p.person_id)}
               {@const saved = savedContribution(p.person_id)}
+              {@const fromBudget = ov.profile_incomes[p.person_id] ?? null}
               <tr>
                 <td>
                   <span class="who"><Avatar person={personById(p.person_id)} size={24} /> {nameOf(p.person_id)}
@@ -416,11 +314,20 @@
                   </span>
                 </td>
                 <td class="right">
-                  <span class="money inline"><input class="input sm" inputmode="decimal" aria-label="Revenus de {nameOf(p.person_id)}"
-                    value={euros(p.income_cents)} onchange={(e) => (p.income_cents = toCents(e.currentTarget.value))} /></span>
-                  {#if ov.profile_incomes[p.person_id] && ov.profile_incomes[p.person_id] !== p.income_cents}
-                    <button class="link small" title="Revenus réguliers déclarés dans Indicateurs › Mon profil"
-                      onclick={() => (p.income_cents = ov!.profile_incomes[p.person_id])}>profil : {money0(ov.profile_incomes[p.person_id])}</button>
+                  {#if fromBudget !== null && fromBudget === p.income_cents && !editingIncome.has(p.person_id)}
+                    <span class="num">{money0(p.income_cents)}</span>
+                    <button class="link small" title="Revenus réguliers de ton budget (Budget › Mon budget). Clique pour les changer pour ce mois seulement."
+                      aria-label="Changer les revenus de {nameOf(p.person_id)} pour ce mois"
+                      onclick={() => (editingIncome = new Set([...editingIncome, p.person_id]))}>✎</button>
+                  {:else}
+                    <span class="money inline"><input class="input sm" inputmode="decimal" aria-label="Revenus de {nameOf(p.person_id)}"
+                      value={euros(p.income_cents)} onchange={(e) => (p.income_cents = toCents(e.currentTarget.value))} /></span>
+                    {#if fromBudget !== null && fromBudget !== p.income_cents}
+                      <button class="link small" title="Revenus réguliers de ton budget (Budget › Mon budget)"
+                        onclick={() => { p.income_cents = fromBudget; editingIncome = new Set([...editingIncome].filter((x) => x !== p.person_id)); }}>budget : {money0(fromBudget)}</button>
+                    {:else if fromBudget === null}
+                      <div class="muted small">à saisir dans Budget › Mon budget</div>
+                    {/if}
                   {/if}
                 </td>
                 {#if draft.mode === "parts"}
@@ -530,15 +437,21 @@
             </ul>
           {/if}
           {#if draft && delta !== 0}
-            <p class="small {delta > 0 ? 'muted' : 'warn'}">
-              Ton budget est {delta > 0 ? "supérieur" : "inférieur"} de {money0(Math.abs(delta))} au conseil.
-            </p>
+            <div class="row">
+              <p class="small {delta > 0 ? 'muted' : 'warn'}">
+                Ton budget est {delta > 0 ? "supérieur" : "inférieur"} de {money0(Math.abs(delta))} au conseil.
+              </p>
+              <button class="btn tiny" onclick={() => (draft!.budget_cents = rec!.budget_cents)}>Appliquer {money0(rec.budget_cents)}</button>
+            </div>
+          {:else if draft}
+            <p class="small up">✓ Ton budget suit le conseil.</p>
           {/if}
         {:else if ov.account}
           <p class="muted">
             Pas encore assez d'opérations sur « {ov.account.name} » pour conseiller un budget. Il faut au moins un mois complet :
-            synchronise le compte ou importe un relevé (menu Imports).
+            synchronise le compte ou importe un relevé.
           </p>
+          <div class="row"><button class="btn" onclick={onImport}>Importer un relevé</button></div>
         {:else}
           <p class="muted">Choisis ton compte commun dans les réglages pour obtenir un conseil basé sur vos dépenses réelles.</p>
         {/if}
@@ -556,17 +469,7 @@
       </section>
     </div>
 
-    <!-- Historique -->
-    {#if ov.reviews.length}
-      <section class="card">
-        <div class="card-head">
-          <h3>Budget et dépenses réelles</h3>
-          <span class="muted small">12 derniers mois</span>
-        </div>
-        <Chart option={chartOption} height="240px" />
-      </section>
-    {/if}
-
+    <!-- Historique : budget prévu contre dépenses réelles -->
     <section class="card">
       <h3>Historique</h3>
       {#if ov.plans.length === 0 && ov.reviews.length === 0}
@@ -579,6 +482,7 @@
               <th class="right">Budget</th>
               <th>Virements</th>
               <th class="right">Dépensé</th>
+              <th class="bar-col" aria-hidden="true"></th>
               <th class="right" title="Budget − dépenses">Écart</th>
             </tr>
           </thead>
@@ -602,6 +506,13 @@
                   {:else}<span class="muted small">non enregistré</span>{/if}
                 </td>
                 <td class="right num">{ov.account ? money0(r.spent_cents) : "—"}</td>
+                <td class="bar-col">
+                  {#if ov.account && r.budget_cents}
+                    <div class="progress" title="{shareOf(r.spent_cents / r.budget_cents)} du budget">
+                      <i class:over={r.spent_cents > r.budget_cents} style:width="{Math.min(100, (r.spent_cents / r.budget_cents) * 100)}%"></i>
+                    </div>
+                  {/if}
+                </td>
                 <td class="right num" class:up={(r.gap_cents ?? 0) > 0} class:down={(r.gap_cents ?? 0) < 0}>
                   {r.gap_cents === null || r.partial ? "—" : signedMoney(r.gap_cents)}
                 </td>
@@ -621,9 +532,8 @@
   .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .months { display: flex; align-items: center; gap: 4px; }
   .month { min-width: 150px; text-align: center; font-size: 16px; text-transform: capitalize; }
+  .bar-col { width: 120px; }
   .sync-state { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
-  .spin { display: inline-block; animation: spin 900ms linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
   .tiny { padding: 2px 8px; font-size: 12px; }
   .small { font-size: 12px; }
   h3 { font-size: 15px; margin: 0 0 12px; }
@@ -647,8 +557,6 @@
   .budget { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
   .grow { flex: 1; min-width: 200px; }
   .big-input .input { height: 46px; font-size: 22px; font-weight: 600; }
-  .suggest { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; padding-bottom: 2px; }
-  .suggest strong { font-size: 18px; }
   .modes { display: flex; gap: 4px; background: var(--surface-2); padding: 3px; border-radius: var(--radius-sm); flex-wrap: wrap; }
   .modes button { flex: 1; border: none; background: transparent; padding: 7px 10px; border-radius: 6px; cursor: pointer; color: var(--text-secondary); font-size: 13px; white-space: nowrap; }
   .modes button.active { background: var(--surface-3); color: var(--text-primary); box-shadow: var(--shadow); }

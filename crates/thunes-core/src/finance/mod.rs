@@ -377,37 +377,119 @@ pub struct Indicators {
     pub health: Health,
     pub peers: Option<Peers>,
     pub insights: Vec<Insight>,
+    /// Le taux d'épargne de référence, le seul affiché comme tel.
+    pub savings: SavingsRate,
+    /// Dépenses mensuelles de référence (précaution, FIRE, autonomie).
+    pub expenses: ExpenseBasis,
+}
+
+/// D'où vient un chiffre de référence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// Opérations bancaires (au moins 3 mois).
+    Operations,
+    /// Variations du patrimoine (versements, capital remboursé).
+    Patrimoine,
+    /// Budget saisi.
+    Budget,
+    Aucune,
+}
+
+/// Taux d'épargne unique : opérations, sinon patrimoine, sinon budget.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SavingsRate {
+    pub rate: Option<f64>,
+    pub monthly_cents: Cents,
+    pub income_monthly_cents: Cents,
+    pub source: Source,
+    /// Nombre de mois sur lesquels porte la mesure.
+    pub months: u32,
+}
+
+/// Dépenses mensuelles retenues : réelles dès 3 mois d'opérations, sinon budget.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ExpenseBasis {
+    pub monthly_cents: Cents,
+    pub essential_monthly_cents: Cents,
+    pub source: Source,
+}
+
+/// Mois d'opérations nécessaires pour préférer le réel au budget saisi.
+pub const MIN_REAL_MONTHS: usize = 3;
+
+fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> SavingsRate {
+    if spending.months.len() >= MIN_REAL_MONTHS && spending.avg_income_cents > 0 {
+        let monthly = spending.avg_income_cents - spending.avg_expense_cents;
+        return SavingsRate {
+            rate: ratio(monthly as f64, spending.avg_income_cents as f64),
+            monthly_cents: monthly,
+            income_monthly_cents: spending.avg_income_cents,
+            source: Source::Operations,
+            months: spending.months.len() as u32,
+        };
+    }
+    // Mesure sur le patrimoine exploitable : 6 mois connus dont 3 avec un mouvement
+    // (sinon les relevés sont trop rares pour refléter l'épargne réelle).
+    let active = measured.months.iter().filter(|m| !m.unknown && m.savings_cents != 0).count();
+    let usable = measured.months_known >= 6 && active >= 3 && budget.has_incomes;
+    if let (Some(avg), true) = (measured.monthly_avg_cents, usable) {
+        return SavingsRate {
+            rate: measured.rate,
+            monthly_cents: avg,
+            income_monthly_cents: budget.income_monthly_cents,
+            source: Source::Patrimoine,
+            months: measured.months_known,
+        };
+    }
+    if budget.has_incomes {
+        return SavingsRate {
+            rate: budget.savings_rate,
+            monthly_cents: budget.savings_capacity_monthly_cents,
+            income_monthly_cents: budget.income_monthly_cents,
+            source: Source::Budget,
+            months: 0,
+        };
+    }
+    SavingsRate { rate: None, monthly_cents: 0, income_monthly_cents: 0, source: Source::Aucune, months: 0 }
+}
+
+fn expense_basis(budget: &Budget, spending: &Spending) -> ExpenseBasis {
+    if spending.months.len() >= MIN_REAL_MONTHS || (!budget.has_expenses && spending.operations > 0) {
+        let essential = spending
+            .avg_by_expense
+            .iter()
+            .filter(|k| k.kind.is_essential())
+            .map(|k| k.amount_cents)
+            .sum();
+        return ExpenseBasis {
+            monthly_cents: spending.avg_expense_cents,
+            essential_monthly_cents: essential,
+            source: Source::Operations,
+        };
+    }
+    if budget.has_expenses {
+        return ExpenseBasis {
+            monthly_cents: budget.expenses_monthly_cents,
+            essential_monthly_cents: budget.essential_monthly_cents,
+            source: Source::Budget,
+        };
+    }
+    ExpenseBasis { monthly_cents: 0, essential_monthly_cents: 0, source: Source::Aucune }
 }
 
 // ------------------------------------------------------------------ séries
 
 fn is_cash(kind: AccountKind) -> bool {
-    matches!(
-        kind,
-        AccountKind::CompteCourant
-            | AccountKind::LivretA
-            | AccountKind::Ldds
-            | AccountKind::Lep
-            | AccountKind::Pel
-            | AccountKind::AutreLivret
-    )
+    kind.is_cash()
 }
 
 fn is_liquid(kind: AccountKind) -> bool {
-    is_cash(kind) && kind != AccountKind::Pel
+    kind.is_liquid()
 }
 
-/// Placement de marché : la valeur bouge sans versement.
 fn is_market(kind: AccountKind) -> bool {
-    matches!(
-        kind,
-        AccountKind::Pea
-            | AccountKind::Cto
-            | AccountKind::AssuranceVie
-            | AccountKind::Per
-            | AccountKind::Crypto
-            | AccountKind::Autre
-    )
+    kind.is_market()
 }
 
 struct Track<'a> {
@@ -638,7 +720,8 @@ fn saved_between(tracks: &[Track], start: NaiveDate, end: NaiveDate, excluded: &
         }
         any_known = true;
         let kind = t.account.kind;
-        if is_cash(kind) {
+        if is_cash(kind) || kind == AccountKind::Credit {
+            // Pour un crédit, le capital remboursé est de l'épargne (la dette remonte vers 0).
             total += (t.gross_at(end) - t.gross_at(start)) as f64 * t.weight;
         } else if is_market(kind) {
             match (t.invested_at(start), t.invested_at(end)) {
@@ -694,7 +777,12 @@ fn wealth(tracks: &[Track], today: NaiveDate) -> Wealth {
     for t in tracks {
         let g = t.gross(today);
         let l = t.loan_at(today);
-        gross += g;
+        // Un crédit conso (ou un découvert) est une dette, pas un actif négatif.
+        if g < 0.0 {
+            debt -= g;
+        } else {
+            gross += g;
+        }
         debt += l;
         *by_cat.entry(t.account.kind.category()).or_default() += g - l;
         if is_liquid(t.account.kind) {
@@ -984,7 +1072,10 @@ fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diver
         e.1 += v;
         // Livret A, LDDS et LEP ont leur propre garantie : on ne compte que les
         // comptes courants, PEL et autres livrets bancaires.
-        if matches!(t.account.kind, AccountKind::CompteCourant | AccountKind::Pel | AccountKind::AutreLivret) {
+        if matches!(
+            t.account.kind,
+            AccountKind::CompteCourant | AccountKind::Pel | AccountKind::Cel | AccountKind::LivretJeune | AccountKind::AutreLivret
+        ) {
             e.0 += v;
         }
     }
@@ -1030,15 +1121,19 @@ pub fn months_to_target(assets: f64, target: f64, real_return: f64, monthly: f64
     None
 }
 
-fn fire(inp: &Inputs, tracks: &[Track], wealth: &Wealth, budget: &Budget, measured: &Measured, spending: &Spending) -> Fire {
+#[allow(clippy::too_many_arguments)]
+fn fire(
+    inp: &Inputs,
+    tracks: &[Track],
+    wealth: &Wealth,
+    budget: &Budget,
+    measured: &Measured,
+    expenses: &ExpenseBasis,
+    savings: &SavingsRate,
+    fees: &Fees,
+) -> Fire {
     let p = inp.profile;
-    let annual = p.fire_annual_spending_cents.map(|x| x as f64).unwrap_or_else(|| {
-        if budget.has_expenses {
-            budget.expenses_monthly_cents as f64 * 12.0
-        } else {
-            spending.avg_expense_cents as f64 * 12.0
-        }
-    });
+    let annual = p.fire_annual_spending_cents.map(|x| x as f64).unwrap_or(expenses.monthly_cents as f64 * 12.0);
     let target = annual / p.withdrawal_rate;
     let assets = if p.fire_include_main_residence {
         wealth.net_cents as f64
@@ -1057,13 +1152,19 @@ fn fire(inp: &Inputs, tracks: &[Track], wealth: &Wealth, budget: &Budget, measur
             v += val;
         }
     }
-    let nominal = if v > 0.0 { w / v } else { 0.0 };
+    // Rendement net des frais réels des placements.
+    let nominal = if v > 0.0 { w / v - fees.annual_cents as f64 / v } else { 0.0 };
     let real = (1.0 + nominal) / (1.0 + p.inflation) - 1.0;
     // Mesure exploitable : au moins 6 mois connus, dont 3 avec un mouvement
     // (sinon les relevés sont trop rares pour refléter l'épargne réelle).
     let active = measured.months.iter().filter(|m| !m.unknown && m.savings_cents != 0).count();
     let usable = measured.monthly_avg_cents.filter(|_| measured.months_known >= 6 && active >= 3);
     let (monthly, source) = match (p.savings_source, usable) {
+        // Automatique : le taux d'épargne de référence (opérations, patrimoine ou budget).
+        (SavingsSource::Auto, _) if savings.source != Source::Aucune => (
+            savings.monthly_cents as f64,
+            if savings.source == Source::Budget { SavingsSource::Declared } else { SavingsSource::Measured },
+        ),
         (SavingsSource::Declared, _) | (SavingsSource::Auto, None) => (budget.savings_capacity_monthly_cents as f64, SavingsSource::Declared),
         (_, Some(m)) => (m as f64, SavingsSource::Measured),
         (SavingsSource::Measured, None) => (0.0, SavingsSource::Measured),
@@ -1132,8 +1233,7 @@ fn peers(age: Option<u32>, wealth: &Wealth) -> Option<Peers> {
 
 #[allow(clippy::too_many_arguments)]
 fn health(
-    budget: &Budget,
-    measured: &Measured,
+    savings: &SavingsRate,
     emergency: &Emergency,
     debt: &Debt,
     fees: &Fees,
@@ -1142,7 +1242,7 @@ fn health(
     fire: &Fire,
 ) -> Health {
     let mut parts = vec![];
-    if let Some(rate) = measured.rate.filter(|_| measured.months_known >= 3).or(budget.savings_rate) {
+    if let Some(rate) = savings.rate {
         parts.push(ScorePart {
             key: "epargne",
             label: "Taux d'épargne",
@@ -1214,6 +1314,7 @@ fn health(
 #[allow(clippy::too_many_arguments)]
 fn insights(
     budget: &Budget,
+    savings: &SavingsRate,
     measured: &Measured,
     spending: &Spending,
     emergency: &Emergency,
@@ -1240,21 +1341,21 @@ fn insights(
             );
         }
     }
-    if let (Some(declared), Some(real)) = (budget.savings_rate, measured.rate.filter(|_| measured.months_known >= 3))
+    // Un seul écart budget / réel : celui du taux d'épargne de référence.
+    let measured_by = match savings.source {
+        Source::Operations => Some("tes opérations"),
+        Source::Patrimoine => Some("ton patrimoine"),
+        _ => None,
+    };
+    if let (Some(declared), Some(real), Some(by)) = (budget.savings_rate, savings.rate, measured_by)
         && declared - real > 0.10 {
-            push(
-                Level::Warning,
-                "Ton épargne réelle est sous ton budget".into(),
-                format!("Budget : {} d'épargne ; constaté sur ton patrimoine : {}. Des dépenses manquent sans doute dans ton budget.", pct(declared), pct(real)),
-            );
+            let detail = if savings.source == Source::Operations && budget.has_expenses && spending.avg_expense_cents > budget.expenses_monthly_cents * 115 / 100 {
+                format!("Budget : {} d'épargne ; mesuré sur {by} : {}. Tu dépenses {} par mois en moyenne contre {} prévus : complète ton budget.", pct(declared), pct(real), euros(spending.avg_expense_cents), euros(budget.expenses_monthly_cents))
+            } else {
+                format!("Budget : {} d'épargne ; mesuré sur {by} : {}. Des dépenses manquent sans doute dans ton budget.", pct(declared), pct(real))
+            };
+            push(Level::Warning, "Ton épargne réelle est sous ton budget".into(), detail);
         }
-    if spending.operations > 0 && budget.has_expenses && spending.avg_expense_cents > budget.expenses_monthly_cents * 115 / 100 {
-        push(
-            Level::Warning,
-            "Tes relevés montrent plus de dépenses que ton budget".into(),
-            format!("{} par mois en moyenne sur tes comptes courants, contre {} déclarés.", euros(spending.avg_expense_cents), euros(budget.expenses_monthly_cents)),
-        );
-    }
     if let Some(m) = emergency.months {
         if m < 3.0 {
             push(Level::Warning, "Épargne de précaution trop faible".into(), format!("{} de dépenses de côté ; il manque {} pour atteindre {}.", months_str(m), euros(emergency.gap_cents.max(0)), months_str(emergency.target_months)));
@@ -1329,7 +1430,9 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let measured = measured(&tracks, inp.today, budget.income_monthly_cents as f64);
     let wealth = wealth(&tracks, inp.today);
 
-    let monthly_expenses = if budget.has_expenses { budget.expenses_monthly_cents } else { spending.avg_expense_cents };
+    let expenses = expense_basis(&budget, &spending);
+    let savings = savings_rate(&budget, &measured, &spending);
+    let monthly_expenses = expenses.monthly_cents;
     let target = c(monthly_expenses as f64 * inp.profile.emergency_target_months);
     let emergency = Emergency {
         liquid_cents: wealth.liquid_cents,
@@ -1340,19 +1443,21 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         gap_cents: target - wealth.liquid_cents,
     };
     let debt = debt(&tracks, &budget, inp.today);
-    let fire = fire(inp, &tracks, &wealth, &budget, &measured, &spending);
     let returns = returns(&tracks, inp.today, inp.profile.inflation);
     let fees = fees(&tracks, inp.profile, inp.today);
+    let fire = fire(inp, &tracks, &wealth, &budget, &measured, &expenses, &savings, &fees);
     let ceilings = ceilings(&tracks, inp);
     let diversification = diversification(&tracks, &wealth, inp.today);
-    let essential = if budget.has_expenses { budget.essential_monthly_cents } else { spending.avg_expense_cents };
     let runway = Runway {
         liquid_months: emergency.months,
-        financial_months: ratio(wealth.financial_cents.max(0) as f64, essential as f64),
+        financial_months: ratio(wealth.financial_cents.max(0) as f64, expenses.essential_monthly_cents as f64),
     };
-    let peers = peers(inp.age, &wealth);
-    let health = health(&budget, &measured, &emergency, &debt, &fees, &diversification, peers.as_ref(), &fire);
-    let insights = insights(&budget, &measured, &spending, &emergency, &debt, &fire, &fees, &ceilings, &diversification, inp.today);
+    // La médiane Insee porte sur des ménages : pas de comparaison pour une personne seule
+    // d'un foyer qui en compte plusieurs.
+    let individual = inp.persons.len() == 1 && inp.household.len() > 1;
+    let peers = if individual { None } else { peers(inp.age, &wealth) };
+    let health = health(&savings, &emergency, &debt, &fees, &diversification, peers.as_ref(), &fire);
+    let insights = insights(&budget, &savings, &measured, &spending, &emergency, &debt, &fire, &fees, &ceilings, &diversification, inp.today);
     Indicators {
         as_of: inp.today,
         budget,
@@ -1370,6 +1475,8 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         health,
         peers,
         insights,
+        savings,
+        expenses,
     }
 }
 

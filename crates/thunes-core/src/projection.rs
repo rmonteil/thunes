@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{AccountKind, Cents};
@@ -39,7 +40,7 @@ pub fn default_assumption(kind: AccountKind) -> Assumption {
         AccountKind::CompteCourant | AccountKind::Credit | AccountKind::Autre => (0.0, 0.0),
         AccountKind::LivretA | AccountKind::Ldds | AccountKind::LivretJeune => (LIVRET_A_RATE, 0.0),
         AccountKind::Lep => (LEP_RATE, 0.0),
-        AccountKind::Pel => (0.0175, 0.0),
+        AccountKind::Pel => (0.02, 0.0),
         AccountKind::Cel => (0.0125, 0.0),
         AccountKind::AutreLivret => (0.01, 0.0),
         AccountKind::Pea => (0.07, 0.16),
@@ -54,6 +55,22 @@ pub fn default_assumption(kind: AccountKind) -> Assumption {
         AccountKind::Metaux => (0.04, 0.15),
     };
     Assumption { annual_return: r, volatility: v }
+}
+
+/// Taux brut d'un PEL, fixé à l'ouverture pour toute sa durée.
+pub fn pel_rate(opened_on: NaiveDate) -> f64 {
+    let d = |y, m| NaiveDate::from_ymd_opt(y, m, 1).expect("date valide");
+    match opened_on {
+        o if o >= d(2026, 1) => 0.02,
+        o if o >= d(2025, 1) => 0.0175,
+        o if o >= d(2024, 1) => 0.0225,
+        o if o >= d(2023, 1) => 0.02,
+        o if o >= d(2016, 8) => 0.01,
+        o if o >= d(2016, 2) => 0.015,
+        o if o >= d(2015, 2) => 0.02,
+        o if o >= d(2011, 2) => 0.025,
+        _ => 0.035,
+    }
 }
 
 /// Livrets dont le taux suit l'inflation (formule de la Banque de France) quand
@@ -164,8 +181,12 @@ pub struct Scenario {
     pub id: String,
     pub name: String,
     pub horizon_years: u32,
-    /// Inflation annuelle (0.02 = 2 %).
+    /// Inflation annuelle (0.02 = 2 %). Sauf `inflation_custom`, c'est l'hypothèse
+    /// générale (Réglages › Hypothèses) qui s'applique.
     pub inflation: f64,
+    /// Inflation propre à ce scénario (sinon : hypothèse générale).
+    #[serde(default)]
+    pub inflation_custom: bool,
     /// Versements mensuels par type d'enveloppe, en centimes.
     #[serde(default)]
     pub monthly: BTreeMap<AccountKind, Cents>,
@@ -216,11 +237,14 @@ pub struct Position {
     /// Capital restant dû des crédits adossés, à chaque anniversaire (indice 0 = aujourd'hui).
     #[serde(default)]
     pub debt_by_year: Vec<Cents>,
+    /// Taux propre au compte (PEL : fixé à l'ouverture), sauf hypothèse saisie dans le scénario.
+    #[serde(default)]
+    pub fixed_rate: Option<f64>,
 }
 
 impl Position {
     pub fn simple(kind: AccountKind, value_cents: Cents) -> Self {
-        Self { kind, value_cents, invested_cents: None, age_years: None, annual_fee: 0.0, debt_by_year: vec![] }
+        Self { kind, value_cents, invested_cents: None, age_years: None, annual_fee: 0.0, debt_by_year: vec![], fixed_rate: None }
     }
 }
 
@@ -373,7 +397,12 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 .map(|y| held.iter().map(|p| p.debt_by_year.get(y).copied().unwrap_or(0) as f64).sum())
                 .collect();
             let a = assumption_for(kind, scenario);
-            let net_return = (a.annual_return - fee).max(-0.99);
+            let gross = if weight > 0.0 && !scenario.assumptions.contains_key(&kind) {
+                weighted(&|p| p.fixed_rate.unwrap_or(a.annual_return))
+            } else {
+                a.annual_return
+            };
+            let net_return = (gross - fee).max(-0.99);
             let sigma_m = a.volatility / 12f64.sqrt();
             // Espérance annuelle = net_return  =>  dérive log mensuelle corrigée de la variance.
             let drift = (1.0 + net_return).ln() / 12.0 - sigma_m * sigma_m / 2.0;
@@ -565,6 +594,7 @@ mod tests {
             name: "Test".into(),
             horizon_years: years,
             inflation: 0.0,
+            inflation_custom: true,
             monthly: BTreeMap::new(),
             contribution_growth: 0.0,
             assumptions: BTreeMap::new(),
@@ -747,5 +777,20 @@ mod tests {
         s.goal_cents = Some(1_000_000_00);
         let p = project(&[pos(AccountKind::CompteCourant, 10_000_00)], &s, 100);
         assert_eq!((p.goal_probability, p.goal_year), (Some(0.0), None));
+    }
+}
+
+#[cfg(test)]
+mod pel_tests {
+    use super::*;
+
+    #[test]
+    fn pel_rate_depends_on_opening_date() {
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        assert_eq!(pel_rate(d("2020-05-01")), 0.01);
+        assert_eq!(pel_rate(d("2023-06-01")), 0.02);
+        assert_eq!(pel_rate(d("2024-03-01")), 0.0225);
+        assert_eq!(pel_rate(d("2025-03-01")), 0.0175);
+        assert_eq!(pel_rate(d("2026-02-01")), 0.02);
     }
 }

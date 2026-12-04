@@ -90,6 +90,8 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("CARSAT", R(I::Pension)),
     ("AGIRC", R(I::Pension)),
     ("PENSION", R(I::Pension)),
+    ("RETRAITE", R(I::Pension)),
+    ("PENSION ALIMENTAIRE", D(E::Enfants)),
     ("DIVIDENDE", R(I::Dividendes)),
     // Logement
     ("LOYER", D(E::Logement)),
@@ -186,6 +188,7 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("NETTO", D(E::Alimentation)),
     ("CORA", D(E::Alimentation)),
     ("BOULANGERIE", D(E::Alimentation)),
+    ("PATISSERIE", D(E::Alimentation)),
     ("MARCHE ", D(E::Alimentation)),
     // Restaurants
     ("RESTAURANT", D(E::Restaurants)),
@@ -202,7 +205,7 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("BISTROT", D(E::Restaurants)),
     ("BISTRO ", D(E::Restaurants)),
     ("TRAITEUR", D(E::Restaurants)),
-    ("PIZZ", D(E::Restaurants)),
+    ("PIZZ*", D(E::Restaurants)),
     ("SUSHI", D(E::Restaurants)),
     // Abonnements
     ("NETFLIX", D(E::Abonnements)),
@@ -214,15 +217,15 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("AMAZON PRIME", D(E::Abonnements)),
     ("PRIME VIDEO", D(E::Abonnements)),
     ("APPLE.COM", D(E::Abonnements)),
-    ("ICLOUD", D(E::Abonnements)),
+    ("ICLOUD*", D(E::Abonnements)),
     ("GOOGLE STORAGE", D(E::Abonnements)),
-    ("YOUTUBE", D(E::Abonnements)),
+    ("YOUTUBE*", D(E::Abonnements)),
     ("DROPBOX", D(E::Abonnements)),
     ("BASIC FIT", D(E::Abonnements)),
     ("BASIC-FIT", D(E::Abonnements)),
     ("FITNESS PARK", D(E::Abonnements)),
     ("ADOBE", D(E::Abonnements)),
-    ("MICROSOFT", D(E::Abonnements)),
+    ("MICROSOFT*", D(E::Abonnements)),
     ("OPENAI", D(E::Abonnements)),
     ("ANTHROPIC", D(E::Abonnements)),
     // Shopping
@@ -242,16 +245,16 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("ALIEXPRESS", D(E::Shopping)),
     ("PRIMARK", D(E::Shopping)),
     // Santé
-    ("PHARMACIE", D(E::Sante)),
+    ("PHARMA*", D(E::Sante)),
     ("DOCTOLIB", D(E::Sante)),
     ("MEDECIN", D(E::Sante)),
     ("DENTISTE", D(E::Sante)),
-    ("OPTIC", D(E::Sante)),
+    ("OPTIC*", D(E::Sante)),
     ("LABORATOIRE", D(E::Sante)),
     ("CPAM", D(E::Sante)),
     ("AMELI", D(E::Sante)),
     ("HOPITAL", D(E::Sante)),
-    ("KINE", D(E::Sante)),
+    ("KINE*", D(E::Sante)),
     // Enfants
     ("CRECHE", D(E::Enfants)),
     ("PAJEMPLOI", D(E::Enfants)),
@@ -264,7 +267,7 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("PATHE", D(E::Loisirs)),
     ("UGC", D(E::Loisirs)),
     ("TICKETMASTER", D(E::Loisirs)),
-    ("STEAM", D(E::Loisirs)),
+    ("STEAM*", D(E::Loisirs)),
     ("PLAYSTATION", D(E::Loisirs)),
     ("NINTENDO", D(E::Loisirs)),
     ("CULTURA", D(E::Loisirs)),
@@ -295,6 +298,8 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("BINANCE", Epargne),
     ("TRADE REPUBLIC", Epargne),
     ("EPARGNE", Epargne),
+    ("CAISSE D EPARGNE", OpCategory::Inconnu),
+    ("CAISSE D'EPARGNE", OpCategory::Inconnu),
     // Virements entre ses propres comptes
     ("VIR INTERNE", Interne),
     ("VIREMENT INTERNE", Interne),
@@ -302,6 +307,36 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("VIREMENT ENTRE COMPTES", Interne),
     ("VIREMENT DE COMPTE A COMPTE", Interne),
 ];
+
+/// Cherche un motif intégré dans un libellé normalisé, sur des mots entiers :
+/// « CORA » ne doit pas trouver « DECORATION », ni « PRIME » « IMPRIMERIE ».
+/// Un « S » final est toléré (pluriels) ; un motif terminé par `*` est un préfixe
+/// (« PIZZ* » trouve « PIZZERIA »).
+pub fn matches_words(label: &str, pattern: &str) -> bool {
+    let (pat, prefix) = match pattern.strip_suffix('*') {
+        Some(p) => (p.trim_end(), true),
+        None => (pattern.trim_end(), false),
+    };
+    if pat.is_empty() {
+        return false;
+    }
+    let bytes = label.as_bytes();
+    let word = |i: usize| bytes.get(i).is_some_and(|b| b.is_ascii_alphanumeric() || *b >= 0x80);
+    let mut from = 0;
+    while let Some(pos) = label[from..].find(pat) {
+        let start = from + pos;
+        let end = start + pat.len();
+        let starts_word = start == 0 || !word(start - 1);
+        let ends_word = prefix
+            || !word(end)
+            || (bytes.get(end) == Some(&b'S') && !word(end + 1));
+        if starts_word && ends_word {
+            return true;
+        }
+        from = start + label[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
 
 /// Moteur de catégorisation : règles utilisateur puis intégrées.
 pub struct Categorizer {
@@ -318,7 +353,7 @@ impl Categorizer {
             .collect();
         user.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
         let mut builtin = BUILTIN.to_vec();
-        builtin.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
+        builtin.sort_by_key(|(p, _)| std::cmp::Reverse(p.trim_end_matches('*').trim_end().len()));
         Self { user, builtin }
     }
 
@@ -330,7 +365,7 @@ impl Categorizer {
         }
         self.builtin
             .iter()
-            .find(|(p, _)| l.contains(p))
+            .find(|(p, _)| matches_words(&l, p))
             .map_or(OpCategory::Inconnu, |(_, c)| *c)
     }
 
@@ -611,6 +646,30 @@ mod tests {
         assert_eq!(c.by_label("Prlv Échéance prêt 123"), OpCategory::Depense(ExpenseKind::CreditImmo));
         assert_eq!(c.by_label("VIR ASSURANCE VIE YOMONI"), OpCategory::Epargne);
         assert_eq!(c.by_label("CB TRUC INCONNU"), OpCategory::Inconnu);
+    }
+
+    #[test]
+    fn builtin_rules_match_whole_words() {
+        let c = Categorizer::new(&[]);
+        let d = |k| OpCategory::Depense(k);
+        // Retraite, pas retrait d'espèces.
+        assert_eq!(c.by_label("VIR CNAV RETRAITE NOV"), OpCategory::Revenu(IncomeKind::Pension));
+        assert_eq!(c.by_label("VIR AGIRC ARRCO RETRAITE"), OpCategory::Revenu(IncomeKind::Pension));
+        assert_eq!(c.by_label("RETRAIT DAB 12/11"), d(ExpenseKind::Autre));
+        // La Caisse d'Épargne n'est pas un placement.
+        assert_eq!(c.by_label("CB CAISSE D'EPARGNE FRAIS"), OpCategory::Inconnu);
+        assert_eq!(c.by_label("PRLV CAISSE D EPARGNE"), OpCategory::Inconnu);
+        assert_eq!(c.by_label("VIR EPARGNE PROJET"), OpCategory::Epargne);
+        // Sous-chaînes trompeuses.
+        assert_eq!(c.by_label("CB MAISON DECORATION"), OpCategory::Inconnu);
+        assert_eq!(c.by_label("CB IMPRIMERIE DU CENTRE"), OpCategory::Inconnu);
+        assert_eq!(c.by_label("CB CORA MASSY"), d(ExpenseKind::Alimentation));
+        assert_eq!(c.by_label("VIR PRIME ANNUELLE"), OpCategory::Revenu(IncomeKind::Prime));
+        // Pluriels et préfixes.
+        assert_eq!(c.by_label("PRLV IMPOTS.GOUV"), d(ExpenseKind::Impots));
+        assert_eq!(c.by_label("CB PIZZERIA NAPOLI"), d(ExpenseKind::Restaurants));
+        assert_eq!(c.by_label("CB PHARMACIE DU PARC"), d(ExpenseKind::Sante));
+        assert_eq!(c.by_label("VIR PENSION ALIMENTAIRE"), d(ExpenseKind::Enfants));
     }
 
     #[test]

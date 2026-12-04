@@ -1,11 +1,41 @@
 # Thunes
 
 Application desktop (Ubuntu en priorité) pour suivre tout son patrimoine : Livret A, PEA, CTO,
-assurance vie, crypto… avec historique, répartition et, bientôt, projections par scénarios.
+assurance vie, crypto… avec historique, répartition, budget, projections par scénarios et
+transmission.
 
 **Tes données restent sur ta machine.** Elles sont stockées dans une base SQLite chiffrée
 (SQLCipher, AES-256) dont la clé est dérivée de ton mot de passe maître par Argon2id.
 Aucun serveur, aucun compte en ligne.
+
+## Organisation de l'application
+
+Cinq écrans, chaque information à un seul endroit :
+
+- **Patrimoine** : santé financière (score, taux d'épargne, précaution, endettement,
+  indépendance), valeur nette, évolution, répartition, comptes, performance et frais des
+  placements, crédits, banques. Un clic sur un compte ouvre sa fiche (valeurs, montant versé,
+  frais annuels, date d'ouverture).
+- **Budget** : *Vue d'ensemble* (revenus, dépenses, épargne réels comparés au budget prévu,
+  dépenses par poste, abonnements, bénéficiaires ; bouton « Mon budget » pour le budget prévu),
+  *Opérations* (la liste filtrable) et *Compte commun*.
+- **Objectifs** : indépendance financière, autonomie, capacité d'emprunt, projections par
+  scénarios, plafonds de versement et ancienneté fiscale.
+- **Transmission** : donations et abattements par personne.
+- **Réglages** : connexions et relevés (avec les mois manquants), personnes, règles de
+  catégories, hypothèses (inflation, taux de retrait…), apparence et verrouillage.
+
+Raccourcis : **Ctrl+K** pour aller n'importe où, ouvrir un compte ou chercher une opération ;
+**Ctrl+I** pour importer un relevé. Le bouton **+ Ajouter** est présent sur chaque écran.
+
+Le **taux d'épargne** affiché partout est le même : mesuré sur les opérations dès 3 mois
+d'historique, sinon sur l'évolution du patrimoine, sinon d'après le budget prévu ; l'écran dit
+toujours d'où il vient. Les dépenses retenues (indépendance financière, précaution) suivent la
+même règle.
+
+Pour essayer sans ses données : `cargo run -p thunes-core --example demo_vault -- ~/.local/share/fr.thunes.app`
+crée un coffre de démonstration (mot de passe `demo1234`) ; à ne lancer que si aucun coffre
+n'existe encore à cet endroit.
 
 ## Installer (Ubuntu)
 
@@ -20,7 +50,7 @@ Pour une sauvegarde, copie ces deux fichiers. **Le mot de passe ne peut pas êtr
 
 ## Synchronisation automatique
 
-Menu **Connexions**. Les clés d'API sont stockées dans le coffre chiffré, jamais ailleurs.
+Réglages › **Sources de données**. Les clés d'API sont stockées dans le coffre chiffré, jamais ailleurs.
 Au déverrouillage, Thunes synchronise tout seul si la dernière synchro date de plus de 6 h ;
 le bouton **Synchroniser** force une synchro.
 
@@ -50,11 +80,12 @@ le bouton **Synchroniser** force une synchro.
 
 ## Opérations
 
-Menu **Opérations** : tout l'historique des comptes, filtrable par personne (barre du
-périmètre), compte, catégorie, période, sens, montant et texte (libellé, bénéficiaire, note).
-Revenus, dépenses, épargne et reste du filtre choisi ; graphiques par mois, par catégorie et
-tendances des principaux postes ; principaux bénéficiaires et plus grosses dépenses ; couverture
-de l'historique par compte avec les **mois manquants** (relevés à importer). La catégorie de
+Budget › **Opérations** : tout l'historique des comptes, filtrable par personne (barre du
+périmètre), compte, catégorie, période, sens, montant et texte (libellé, bénéficiaire, note),
+exportable en CSV. Les analyses (par mois, par poste, tendances, bénéficiaires) sont dans
+Budget › Vue d'ensemble, et un clic sur un mois ou un poste ouvre les opérations correspondantes.
+La couverture de l'historique par compte, avec les **mois manquants**, est dans Réglages ›
+Sources de données. Sur un compte commun, une personne seule voit sa quote-part. La catégorie de
 chaque opération se change d'un clic, seule ou par lot, et peut devenir une règle (« toujours
 classer ce libellé ainsi »). Les virements entre ses propres comptes sont neutres et masqués.
 
@@ -80,7 +111,7 @@ pnpm tauri build      # produit .deb et .AppImage dans target/release/bundle/
 
 ## Importer un relevé
 
-Menu **Imports** : dépose un fichier (ou des dizaines d'un coup), Thunes le lit et te montre un aperçu. **Rien n'est
+**+ Ajouter › Importer un relevé** (ou Ctrl+I) : dépose un fichier (ou des dizaines d'un coup), Thunes le lit et te montre un aperçu. **Rien n'est
 enregistré avant que tu cliques sur « Enregistrer »**, et chaque import peut être annulé ensuite.
 
 | Fichier | Ce qui est repris |
@@ -143,7 +174,7 @@ src/                  Interface SvelteKit (Svelte 5) + ECharts.
 
 ## Projections
 
-Menu **Projections**. Chaque scénario définit un horizon, l'inflation, un objectif éventuel, les
+Objectifs › **Projections**. Chaque scénario définit un horizon, l'inflation, un objectif éventuel, les
 versements mensuels par enveloppe et, si besoin, les hypothèses de rendement et de volatilité.
 Thunes simule 3 000 trajectoires de marché (loi log-normale mensuelle, facteur de marché commun
 aux actifs risqués) et affiche la médiane, les fourchettes 50 % et 80 %, la probabilité
@@ -152,7 +183,7 @@ par trajectoire. Fiscalité 2026 : PEA 18,6 % après 5 ans (31,4 % avant), compt
 livrets bancaires 31,4 %, PEL/CEL 30 %, assurance vie 17,2 % + 7,5 % au-delà de 4 600 € de gains
 après 8 ans (12,8 % au-delà de 150 000 € de primes, 30 % avant 8 ans), PER : versements déduits
 imposés à la tranche choisie + 31,4 % sur les gains. L'ancienneté et les frais de chaque compte
-viennent des Indicateurs. Livret A, LDDS, LEP et CEL suivent l'inflation du scénario ; au plafond
+viennent de la fiche de chaque compte ; l'inflation suit l'hypothèse générale (Réglages) sauf si le scénario en fixe une. Livret A, LDDS, LEP et CEL suivent l'inflation du scénario ; au plafond
 (Livret A 22 950 €, PEA 150 000 €…), les versements basculent vers l'enveloppe choisie.
 L'immobilier est projeté en valeur brute, moins le capital restant dû du crédit.
 Les variantes (« + Variante ») se comparent sur un même graphique. Les scénarios sont
@@ -160,14 +191,14 @@ enregistrés dans le coffre chiffré.
 
 ## Compte commun
 
-Menu **Compte commun**. Chaque mois, chacun saisit ses revenus (pré-remplis depuis le mois
-précédent ou le profil des Indicateurs), on fixe le budget du compte commun et Thunes calcule le
+Budget › **Compte commun**. Chaque mois, chacun saisit ses revenus (pré-remplis depuis le mois
+précédent ou le budget prévu), on fixe le budget du compte commun et Thunes calcule le
 virement de chacun : au prorata des revenus, à parts égales, en parts fixes (ex. 70/30) ou à
 « reste à vivre égal ». Option : déduire le solde déjà présent au-delà d'un matelas. Chaque
 virement est arrondi à l'unité supérieure choisie. Les mois enregistrés forment l'historique ;
 un crédit du même montant (à 1 € près) sur le compte est repéré comme « reçu ».
 
-À l'ouverture de l'écran, la connexion bancaire du compte commun est synchronisée. Le **budget
+Le **budget
 conseillé** vient des dépenses réelles du compte (opérations synchronisées ou importées, virements
 internes et versements des membres exclus) : moyenne pondérée des 6 derniers mois, tendance
 récente (±10 % au plus), saisonnalité (même mois l'an dernier, pour moitié) et une marge d'une
@@ -182,3 +213,5 @@ dépassement récurrent par rapport aux budgets passés.
 4. ✅ Synchro automatique : API Coinbase et banques via Enable Banking.
 5. ✅ Historique complet des opérations : synchro de tout l'historique bancaire, page Opérations,
    import en masse de relevés PDF (v0.9.0).
+6. ✅ Refonte après audits métier et UX : cinq écrans sans doublon, budget réel et prévu réunis,
+   taux d'épargne unique, palette Ctrl+K, frais et ancienneté dans la fiche du compte (v0.10.0).

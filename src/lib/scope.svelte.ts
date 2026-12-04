@@ -53,6 +53,10 @@ export function resetScope() {
   save();
 }
 
+/** Périmètre « personnes » seul : le budget porte sur les comptes courants, le
+ * filtre par type de patrimoine n'y a pas de sens. */
+export const personsScope = (): Scope => ({ persons: [...scope.persons], categories: [] });
+
 /** Copie simple à passer aux commandes Tauri. */
 export const scopeValue = (): Scope => ({ persons: [...scope.persons], categories: [...scope.categories] });
 
