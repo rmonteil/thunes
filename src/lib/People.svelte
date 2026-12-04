@@ -69,6 +69,12 @@
     concubin: "Ton concubin n'hérite pas sans testament et paie des droits sur l'assurance vie au-delà de 152 500 € (versements avant 70 ans).",
     "": "Précise-le : cela change le calcul de la transmission.",
   };
+  // Arrivée par « Ma famille change » ou « Ajouter une personne » : fiche vierge ouverte.
+  $effect(() => {
+    if (nav.intent !== "new_person" || mode !== "personnes") return;
+    nav.intent = null;
+    untrack(newPerson);
+  });
   // arrivée depuis Transmission : ouvre directement la fiche demandée
   $effect(() => {
     const id = nav.editPersonFor;
@@ -98,7 +104,7 @@
   const total = $derived(byPerson.reduce((s, x) => s + x.value_cents, 0));
 
   /** Lien de parenté déduit des relations de chacun avec « Moi » (même règle que le moteur). */
-  /** Statut du couple (Réglages › Personnes, fiche du conjoint) ; null s'il n'est pas précisé. */
+  /** Statut du couple (Famille › Mon foyer, fiche du conjoint) ; null s'il n'est pas précisé. */
   let coupleUnion = $state<Union | null>(null);
   $effect(() => {
     void editing;

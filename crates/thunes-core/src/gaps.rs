@@ -98,6 +98,11 @@ impl Fix {
     fn view(view: &str, tab: Option<&str>, label: &str) -> Self {
         Self { view: Some(view.into()), tab: tab.map(Into::into), ..Self::new(FixKind::View, label) }
     }
+    /// Page qui ouvre aussitôt un formulaire (`field` : payslip, tax_notice,
+    /// new_person) ou un filtre (uncategorized).
+    fn open(view: &str, tab: &str, what: &str, label: &str) -> Self {
+        Self { field: Some(what.into()), ..Self::view(view, Some(tab), label) }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -560,7 +565,7 @@ pub fn report(inp: &Inputs) -> Report {
         weight: Weight::Bonus,
         title: "Ton foyer : conjoint, enfants ?".into(),
         why: "Parts fiscales, transmission et compte commun en dépendent. Si tu vis seul, ignore ce point.".into(),
-        fix: Some(Fix::view("reglages", Some("personnes"), "Ajouter une personne")),
+        fix: Some(Fix::open("famille", "foyer", "new_person", "Ajouter une personne")),
         account_id: None,
     }));
 
@@ -593,7 +598,7 @@ pub fn report(inp: &Inputs) -> Report {
             weight: Weight::Utile,
             title: format!("{} % de tes dépenses sans catégorie", (inp.unknown_share * 100.0).round()),
             why: "Le détail des dépenses et les comparaisons au budget en sont faussés. Une règle par libellé fréquent règle aussi les mois à venir.".into(),
-            fix: Some(Fix::view("reglages", Some("categories"), "Classer mes opérations")),
+            fix: Some(Fix::open("budget", "operations", "uncategorized", "Classer mes opérations")),
             account_id: None,
         }));
     }
@@ -618,7 +623,7 @@ pub fn report(inp: &Inputs) -> Report {
                 format!("payslips:{pid}"), Area::Budget, Weight::Bonus,
                 format!("Ajouter {who}"),
                 "Un PDF par mois suffit : évolution du salaire face à l'inflation, plafond PER et impôt calculés au plus juste. Indépendant ou retraité : ignore ce point.".into(),
-                Some(Fix::view("budget", Some("salaire"), "Ouvrir Salaire")), None)),
+                Some(Fix::open("budget", "salaire", "payslip", "Ajouter un bulletin")), None)),
             Some(months) => {
                 let first = months.iter().next().cloned().unwrap_or_default();
                 let last = months.iter().next_back().cloned().unwrap_or_default();
@@ -632,7 +637,7 @@ pub fn report(inp: &Inputs) -> Report {
                         weight: Weight::Bonus,
                         title: format!("{} ({})", plural(holes.len(), "bulletin manquant", "bulletins manquants"), p.name),
                         why: format!("Manque : {}. Les moyennes sur 12 mois et le salaire reporté au budget en tiennent compte.", list_months(&holes)),
-                        fix: Some(Fix::view("budget", Some("salaire"), "Ajouter les bulletins")),
+                        fix: Some(Fix::open("budget", "salaire", "payslip", "Ajouter les bulletins")),
                         account_id: None,
                     }));
                     let behind = months_between(l, today).len() as i64 - 1;
@@ -642,7 +647,7 @@ pub fn report(inp: &Inputs) -> Report {
                         weight: Weight::Bonus,
                         title: format!("Derniers bulletins de {}", p.name),
                         why: format!("Le dernier date de {} : ajoute les suivants pour garder le salaire du budget à jour. Changement de situation : ignore ce point.", month_label(&last)),
-                        fix: Some(Fix::view("budget", Some("salaire"), "Ajouter les bulletins")),
+                        fix: Some(Fix::open("budget", "salaire", "payslip", "Ajouter les bulletins")),
                         account_id: None,
                     }));
                 }
@@ -658,11 +663,11 @@ pub fn report(inp: &Inputs) -> Report {
         let missing = match notice {
             None => gap("tax_notice".into(), Area::Impots, Weight::Utile, "Ton avis d'impôt".into(),
                 "Revenu imposable, parts et plafond PER : avec eux, ta tranche d'imposition est exacte au lieu d'être estimée. Elle sert au conseil PER et à la fiscalité des retraits.".into(),
-                Some(Fix::view("budget", Some("salaire"), "Saisir mon avis")), None),
+                Some(Fix::open("budget", "salaire", "tax_notice", "Saisir mon avis")), None),
             Some(n) if n.year.is_some_and(|y| y < expected) => gap(format!("tax_notice_old:{expected}"), Area::Impots, Weight::Utile,
                 "Avis d'impôt à mettre à jour".into(),
                 format!("Celui saisi porte sur les revenus {} ; l'avis sur les revenus {expected} est disponible dans ton espace impots.gouv.fr.", n.year.unwrap_or_default()),
-                Some(Fix::view("budget", Some("salaire"), "Mettre à jour l'avis")), None),
+                Some(Fix::open("budget", "salaire", "tax_notice", "Mettre à jour l'avis")), None),
             Some(_) => None,
         };
         c.check(Weight::Utile, missing);

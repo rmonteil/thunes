@@ -281,7 +281,7 @@
     const spouse = candidates.find((p) => kinshipBetween(insured, p) === "epoux");
     const kids = candidates.filter((p) => p.relation === "enfant" && kinshipBetween(insured, p) === "ligne_directe");
     if (!spouse || !kids.length) {
-      edit.error = "Il faut un conjoint et au moins un enfant dans Réglages › Personnes pour une clause démembrée.";
+      edit.error = "Il faut un conjoint et au moins un enfant dans Famille › Mon foyer pour une clause démembrée.";
       return;
     }
     const split = (rank: number, right: Right): Row[] =>

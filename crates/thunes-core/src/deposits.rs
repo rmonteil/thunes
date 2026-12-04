@@ -4,13 +4,13 @@
 //! trois ans. On enregistre donc le versement seul (source [`SOURCE`]) et la
 //! valeur de ce jour-là est **estimée** à partir des valeurs connues :
 //!
-//! - entre deux valeurs connues, le rapport valeur / total versé est interpolé
-//!   linéairement dans le temps, puis appliqué au total versé du jour : un
-//!   versement fait monter la valeur estimée d'autant, sans créer de fausse
-//!   plus-value ni de fausse chute ;
+//! - entre deux valeurs connues, la plus-value en euros (valeur − total versé)
+//!   est interpolée linéairement dans le temps, puis ajoutée au total versé du
+//!   jour : un versement fait monter la valeur estimée exactement de son
+//!   montant, sans créer de fausse plus-value ni de fausse chute ;
 //! - avant la première valeur connue, le compte part de « valeur = versé »
-//!   (rapport 1) au premier versement ;
-//! - après la dernière valeur connue, son rapport est conservé.
+//!   (plus-value nulle) au premier versement ;
+//! - après la dernière valeur connue, sa plus-value est figée.
 //!
 //! Les points estimés sont recalculés à chaque valeur saisie, modifiée ou
 //! supprimée : une valeur connue prend toujours le pas sur une estimation.
@@ -41,21 +41,18 @@ pub fn estimate(rows: &[Row]) -> Vec<Option<Cents>> {
         last = r.invested_cents.or(last);
         invested.push(last);
     }
-    // Ancres : valeurs connues dont on connaît aussi le total versé.
+    // Ancres : plus-value en euros des valeurs connues dont on connaît aussi le total versé.
     let mut anchors: Vec<(NaiveDate, f64)> = rows
         .iter()
         .zip(&invested)
         .filter(|(r, _)| !r.estimated)
-        .filter_map(|(r, inv)| match inv {
-            Some(i) if *i > 0 => Some((r.date, r.value_cents as f64 / *i as f64)),
-            _ => None,
-        })
+        .filter_map(|(r, inv)| inv.map(|i| (r.date, (r.value_cents - i) as f64)))
         .collect();
     // Le compte démarre à « valeur = versé » s'il commence par des versements estimés.
     if let Some(first) = rows.first().filter(|r| r.estimated)
         && anchors.first().is_none_or(|a| a.0 > first.date)
     {
-        anchors.insert(0, (first.date, 1.0));
+        anchors.insert(0, (first.date, 0.0));
     }
 
     rows.iter()
@@ -65,13 +62,13 @@ pub fn estimate(rows: &[Row]) -> Vec<Option<Cents>> {
                 return None;
             }
             let inv = inv.unwrap_or(0);
-            let ratio = ratio_at(&anchors, r.date);
-            Some((inv as f64 * ratio).round() as Cents)
+            let gain = gain_at(&anchors, r.date);
+            Some(((inv as f64 + gain).round() as Cents).max(0))
         })
         .collect()
 }
 
-fn ratio_at(anchors: &[(NaiveDate, f64)], date: NaiveDate) -> f64 {
+fn gain_at(anchors: &[(NaiveDate, f64)], date: NaiveDate) -> f64 {
     let next = anchors.partition_point(|a| a.0 < date);
     match (next.checked_sub(1).map(|i| anchors[i]), anchors.get(next)) {
         (_, Some(b)) if b.0 == date => b.1,
@@ -82,7 +79,7 @@ fn ratio_at(anchors: &[(NaiveDate, f64)], date: NaiveDate) -> f64 {
         }
         (Some(a), None) => a.1,
         (None, Some(b)) => b.1,
-        (None, None) => 1.0,
+        (None, None) => 0.0,
     }
 }
 
@@ -121,16 +118,16 @@ mod tests {
     }
 
     #[test]
-    fn interpolates_the_gain_ratio_between_known_values() {
+    fn interpolates_the_gain_between_known_values() {
         let rows = [
             row("2024-01-01", 1_000_00, Some(1_000_00), false),
-            // à mi-chemin : rapport 1,1 ; 1 500 € versés → 1 650 €
+            // plus-value de 0 € puis 400 € : à mi-chemin ≈ 200 € ; 1 500 € versés → ≈ 1 700 €
             row("2024-07-01", 0, Some(1_500_00), true),
             row("2025-01-01", 2_400_00, Some(2_000_00), false),
         ];
         let span = (d("2025-01-01") - d("2024-01-01")).num_days() as f64;
         let t = (d("2024-07-01") - d("2024-01-01")).num_days() as f64 / span;
-        let expected = (1_500_00.0 * (1.0 + 0.2 * t)).round() as Cents;
+        let expected = (1_500_00.0 + 400_00.0 * t).round() as Cents;
         assert_eq!(estimate(&rows), vec![None, Some(expected), None]);
     }
 
@@ -143,15 +140,37 @@ mod tests {
         ];
         let est = estimate(&rows);
         assert_eq!(est[0], Some(1_000_00), "premier versement : valeur = versé");
-        // mi-chemin entre 1,0 et 1,2
+        // mi-chemin entre 0 € et 600 € de plus-value
         let v = est[1].unwrap();
-        assert!((2_190_00..=2_210_00).contains(&v), "{v}");
+        assert!((2_290_00..=2_310_00).contains(&v), "{v}");
     }
 
     #[test]
-    fn keeps_the_last_ratio_after_the_last_known_value() {
+    fn keeps_the_last_gain_after_the_last_known_value() {
         let rows = [row("2024-01-01", 1_200_00, Some(1_000_00), false), row("2024-06-01", 0, Some(1_500_00), true)];
-        assert_eq!(estimate(&rows), vec![None, Some(1_800_00)]);
+        assert_eq!(estimate(&rows), vec![None, Some(1_700_00)]);
+    }
+
+    #[test]
+    fn a_deposit_adds_exactly_its_amount_after_the_last_value() {
+        // PEA à 30 000 € pour 15 000 € versés, puis 10 000 € versés : 40 000 €, pas 50 000 €.
+        let rows = [
+            row("2024-01-01", 30_000_00, Some(15_000_00), false),
+            row("2026-12-01", 0, Some(25_000_00), true),
+        ];
+        assert_eq!(estimate(&rows), vec![None, Some(40_000_00)]);
+    }
+
+    #[test]
+    fn a_deposit_between_two_values_does_not_create_a_fake_drop() {
+        let rows = [
+            row("2024-01-01", 30_000_00, Some(15_000_00), false),
+            row("2024-02-01", 0, Some(30_000_00), true),
+            row("2025-01-01", 49_500_00, Some(30_000_00), false),
+        ];
+        // plus-value de 15 000 € puis 19 500 € : ≈ 15 381 € un mois plus tard
+        let v = estimate(&rows)[1].unwrap();
+        assert!((45_370_00..=45_390_00).contains(&v), "{v}");
     }
 
     #[test]
@@ -167,7 +186,7 @@ mod tests {
             row("2024-02-01", 1_100_00, None, false),
             row("2024-03-01", 0, Some(1_500_00), true),
         ];
-        assert_eq!(estimate(&rows)[2], Some(1_650_00));
+        assert_eq!(estimate(&rows)[2], Some(1_600_00));
     }
 
     #[test]

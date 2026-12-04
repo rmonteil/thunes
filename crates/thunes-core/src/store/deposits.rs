@@ -10,6 +10,33 @@ use crate::error::{Error, Result};
 use crate::model::{Cents, Valuation};
 
 impl Store {
+    /// Recalcule les estimations de tous les comptes (à l'ouverture du coffre,
+    /// pour que les coffres existants profitent d'un changement de méthode).
+    pub(crate) fn refresh_all_deposit_estimates(&self) -> Result<()> {
+        let ids: Vec<i64> = {
+            let mut stmt = self.conn.prepare("SELECT DISTINCT account_id FROM valuations WHERE source = ?1")?;
+            stmt.query_map([SOURCE], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?
+        };
+        for id in ids {
+            self.refresh_deposit_estimates(id)?;
+        }
+        Ok(())
+    }
+
+    /// Montant d'un versement saisi comme tel (ligne `versement`) : son cumul
+    /// moins le cumul de la ligne précédente. `None` pour une autre ligne.
+    pub(crate) fn deposit_amount(&self, account_id: i64, id: i64) -> Result<Option<(NaiveDate, Cents)>> {
+        let rows = self.list_valuations(account_id)?; // du plus récent au plus ancien
+        let Some(pos) = rows.iter().position(|v| v.id == id) else { return Ok(None) };
+        let row = &rows[pos];
+        if row.source != SOURCE {
+            return Ok(None);
+        }
+        let Some(total) = row.invested_cents else { return Ok(None) };
+        let before = rows[pos + 1..].iter().find_map(|v| v.invested_cents).unwrap_or(0);
+        Ok((total > before).then_some((row.date, total - before)))
+    }
+
     /// Recalcule la valeur estimée des versements saisis sans valeur.
     pub fn refresh_deposit_estimates(&self, account_id: i64) -> Result<()> {
         let mut rows = self.list_valuations(account_id)?;
@@ -113,10 +140,29 @@ impl Store {
             Some(v) => (v, "manual"),
             None => (invested_cents.unwrap_or(0), SOURCE),
         };
-        self.conn.execute(
+        // Corriger le montant d'un versement (même date) corrige aussi les cumuls suivants.
+        let old: (String, Option<Cents>, String) = self.conn.query_row(
+            "SELECT date, invested_cents, source FROM valuations WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let tx = self.conn.unchecked_transaction()?;
+        if old.2 == SOURCE
+            && old.0 == date.to_string()
+            && let (Some(before), Some(after)) = (old.1, invested_cents)
+            && before != after
+        {
+            tx.execute(
+                "UPDATE valuations SET invested_cents = MAX(0, invested_cents + ?1)
+                 WHERE account_id = ?2 AND date > ?3 AND invested_cents IS NOT NULL",
+                params![after - before, account_id, date.to_string()],
+            )?;
+        }
+        tx.execute(
             "UPDATE valuations SET date = ?1, value_cents = ?2, invested_cents = ?3, source = ?4, import_id = NULL WHERE id = ?5",
             params![date.to_string(), value, invested_cents, source, id],
         )?;
+        tx.commit()?;
         self.refresh_estimates(account_id)?;
         self.refresh_deposit_estimates(account_id)?;
         self.valuation_on(account_id, date)
@@ -213,5 +259,23 @@ mod tests {
         // Date déjà prise : refus.
         assert!(matches!(s.update_valuation(feb, d("2024-03-01"), Some(1), None), Err(Error::Invalid(_))));
         assert!(matches!(s.update_valuation(feb, d("2024-02-05"), None, None), Err(Error::Invalid(_))));
+    }
+
+    #[test]
+    fn deleting_or_fixing_a_deposit_updates_later_totals() {
+        let s = Store::in_memory().unwrap();
+        let id = pea(&s);
+        s.add_deposit(id, d("2024-01-10"), 1_000_00, None).unwrap();
+        s.add_deposit(id, d("2024-03-10"), 500_00, None).unwrap();
+        s.add_deposit(id, d("2024-05-10"), 200_00, None).unwrap();
+        // Le versement de mars passe de 500 € à 300 € : mai suit.
+        let march = s.list_valuations(id).unwrap().into_iter().find(|v| v.date == d("2024-03-10")).unwrap();
+        s.update_valuation(march.id, march.date, None, Some(1_300_00)).unwrap();
+        assert_eq!(history(&s, id)[2].2, Some(1_500_00));
+        // Supprimer janvier (saisi par erreur) retire 1 000 € des cumuls suivants.
+        let jan = s.list_valuations(id).unwrap().into_iter().find(|v| v.date == d("2024-01-10")).unwrap();
+        s.delete_valuation(jan.id).unwrap();
+        let h = history(&s, id);
+        assert_eq!(h.iter().map(|r| r.2).collect::<Vec<_>>(), vec![Some(300_00), Some(500_00)]);
     }
 }

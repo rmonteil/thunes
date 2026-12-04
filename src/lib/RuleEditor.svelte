@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backdrop } from "./backdrop";
   // Éditeur d'une règle de catégorisation, dans un tiroir : texte cherché
   // (contient, commence par, finit par, est exactement, mot entier), conditions
   // facultatives (sens, montant, compte, exception) et aperçu en direct des
@@ -34,6 +35,7 @@
     onSaved: (reclassified: number) => void;
     onDelete?: (() => void) | null;
   } = $props();
+  let confirmDelete = $state(false);
 
   type AmountMode = "tout" | "exact" | "entre";
 
@@ -157,7 +159,7 @@
 <svelte:window onkeydown={onKey} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="backdrop" onclick={(e) => e.target === e.currentTarget && onClose()}>
+<div class="backdrop" use:backdrop={onClose}>
   <aside class="drawer" aria-label={index === null ? "Nouvelle règle" : "Modifier la règle"}>
     <header>
       <h2>{index === null ? "Nouvelle règle" : "Modifier la règle"}</h2>
@@ -286,7 +288,13 @@
       </section>
 
       <footer>
-        {#if onDelete}<button type="button" class="btn ghost danger" onclick={onDelete}>Supprimer la règle</button>{/if}
+        {#if onDelete}
+          {#if confirmDelete}
+            <button type="button" class="btn danger" onclick={onDelete}>Oui, supprimer la règle</button>
+          {:else}
+            <button type="button" class="btn ghost danger" onclick={() => (confirmDelete = true)}>Supprimer la règle</button>
+          {/if}
+        {/if}
         <span class="spacer"></span>
         <button type="button" class="btn ghost" onclick={onClose}>Annuler</button>
         <button class="btn primary" disabled={!rule || saving}>{index === null ? "Créer la règle" : "Enregistrer"}</button>

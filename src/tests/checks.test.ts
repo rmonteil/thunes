@@ -36,7 +36,7 @@ describe("établissements et aides", () => {
     expect(s[1]).toBe("Coinbase");
   });
   it("connaît les frais BoursoBank", () => {
-    expect(typicalFee("BoursoBank", "pea")?.rate).toBe(0);
+    expect(typicalFee("BoursoBank", "pea")?.rate).toBe(0.002);
     expect(typicalFee("BoursoBank", "assurance_vie")?.rate).toBe(0.0075);
     expect(helpFor("account.fee", { kind: "assurance_vie", institution: "BoursoBank" }).example).toMatch(/0,75/);
   });
@@ -98,5 +98,28 @@ describe("total versé = cumul", () => {
     expect(checkInvestedTrend({ invested: 50_000, ...n })[0].message).toContain("pas le versement du jour");
     expect(checkInvestedTrend({ invested: 150_000, ...n })).toEqual([]);
     expect(checkInvestedTrend({ invested: 200_000, before: null, after: { date: "2024-06-01", invested: 150_000 } })).toHaveLength(1);
+  });
+});
+
+describe("montants tapés à la main et versements (v0.30)", () => {
+  it("lit les formats courants", async () => {
+    const { parseEuros } = await import("../lib/format");
+    expect(parseEuros("3 300")).toBe(330000);
+    expect(parseEuros("3.300,50")).toBe(330050);
+    expect(parseEuros("3,300.50")).toBe(330050);
+    expect(parseEuros("3.300")).toBe(330000);
+    expect(parseEuros("12345.67")).toBe(1234567);
+    expect(parseEuros("0.12")).toBe(12);
+    expect(parseEuros("1,5k")).toBe(150000);
+    expect(parseEuros("2 k€")).toBe(200000);
+    expect(parseEuros("1,000,000")).toBe(100000000);
+    expect(parseEuros("abc")).toBeNull();
+  });
+  it("prévient d'un versement au-delà du plafond du PEA ou avec un zéro de trop", async () => {
+    const { checkDeposit, largestDeposit } = await import("../lib/checks");
+    expect(largestDeposit([{ invested_cents: 1_700_00 }, { invested_cents: 1_500_00 }, { invested_cents: 1_000_00 }])).toBe(1_000_00);
+    expect(checkDeposit({ kind: "pea", amount: 5_000_00, total: 152_000_00, largest: 5_000_00 })[0].message).toContain("plafond du PEA");
+    expect(checkDeposit({ kind: "pea", amount: 20_000_00, total: 30_000_00, largest: 2_000_00 })[0].message).toContain("zéro de trop");
+    expect(checkDeposit({ kind: "pea", amount: 200_00, total: 10_000_00, largest: 2_000_00 })).toEqual([]);
   });
 });

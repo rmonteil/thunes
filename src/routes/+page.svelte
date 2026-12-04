@@ -63,6 +63,12 @@
    */
   let dataVersion = $state(0);
 
+  // Le menu décrit le foyer, pas le filtre : un compte joint vu une fois le reste,
+  // même quand on filtre sur une personne ou une catégorie.
+  let jointSeen = $state(false);
+  $effect(() => {
+    if ((data?.accounts ?? []).some((s) => !s.account.archived && s.account.kind === "compte_courant" && s.owners.length > 1)) jointSeen = true;
+  });
   /** Ce que possède le foyer : le menu masque les pages qui ne le concernent pas. */
   const household = $derived.by((): Household | null => {
     if (!allAccounts.length) return null;
@@ -71,7 +77,7 @@
     return {
       immobilier: has("immobilier", "credit"),
       crypto: has("crypto"),
-      joint: (data?.accounts ?? []).some((s) => !s.account.archived && s.account.kind === "compte_courant" && s.owners.length > 1),
+      joint: jointSeen || people.list.some((p) => !p.archived && p.relation === "conjoint"),
       contrat: has("assurance_vie", "per"),
       famille: people.list.some((p) => !p.archived && p.relation !== "moi"),
     };
@@ -414,7 +420,7 @@
 {/if}
 
 {#if status?.unlocked && addMenu}
-  <AddMenu onClose={() => (addMenu = false)} onAction={paletteAction} />
+  <AddMenu onClose={() => (addMenu = false)} onAction={paletteAction} accounts={allAccounts} />
 {/if}
 
 {#if status?.unlocked && palette}

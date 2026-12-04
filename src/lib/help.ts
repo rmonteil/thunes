@@ -156,7 +156,7 @@ const STATIC = {
   },
   "deposit.value": {
     title: "Valeur du compte ce jour-là",
-    text: "L'encours total du compte ce jour-là, versement compris. Personne ne le sait pour une date passée : laisse « Je ne sais pas » coché. Thunes l'estime à partir des valeurs que tu connais (la valeur d'aujourd'hui suffit) et l'affiche avec un ≈.",
+    text: "L'encours total du compte ce jour-là, versement compris. Personne ne le sait pour une date passée : laisse « Je ne sais pas » coché. Thunes l'estime à partir des valeurs que tu connais (la valeur d'aujourd'hui suffit), en supposant que ta plus-value a évolué régulièrement entre deux valeurs connues, et l'affiche avec un ≈.",
     example: "Tu connais la valeur d'aujourd'hui (12 400 €) mais pas celle de mars 2023 : laisse coché, saisis seulement 12 400 € aujourd'hui.",
   },
   "valuation.date": { text: "Le jour où ta banque affichait ce montant. Par défaut, aujourd'hui.", example: "Relevé de fin d'année : 31/12/2025." },
@@ -551,7 +551,7 @@ export const CRYPTO_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
-/** Règles de catégorisation (Réglages › Catégories, Budget › Opérations). */
+/** Règles de catégorisation (Réglages › Règles de classement, Budget › Opérations). */
 export const RULE_HELP = {
   pattern: {
     title: "Texte à chercher",

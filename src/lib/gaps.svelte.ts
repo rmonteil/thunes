@@ -1,7 +1,7 @@
 // « Ce qu'il manque » : un seul rapport, partagé par la carte de Patrimoine et
 // le panneau détaillé, et la façon de suivre chaque passerelle.
 import { api, errorMessage, type DataGap, type GapArea, type GapFix, type GapsReport, type GapWeight } from "./api";
-import { go, nav, openAccount, openBudgetEditor, openCrypto, openImport, openLifeClause, openPerson, type CryptoTab, type Tab, type View } from "./nav.svelte";
+import { go, nav, openAccount, openBudgetEditor, openCrypto, openImport, openLifeClause, openNewPerson, openOperations, openPayslipForm, openPerson, openTaxNotice, type CryptoTab, type Tab, type View } from "./nav.svelte";
 
 export const AREAS: Record<GapArea, string> = {
   securite: "Sécurité",
@@ -10,7 +10,7 @@ export const AREAS: Record<GapArea, string> = {
   famille: "Famille et profil",
   budget: "Budget et revenus",
   impots: "Impôts",
-  transmission: "Transmission",
+  transmission: "Famille et transmission",
   immobilier: "Immobilier",
   crypto: "Crypto",
 };
@@ -91,6 +91,10 @@ export async function runFix(f: GapFix, h: FixHandlers) {
       h.addProperty();
       break;
     default:
-      if (f.view) go(f.view as View, (f.tab ?? undefined) as Tab | undefined);
+      if (f.field === "uncategorized") openOperations({ uncategorized: true });
+      else if (f.field === "payslip") openPayslipForm();
+      else if (f.field === "tax_notice") openTaxNotice();
+      else if (f.field === "new_person") openNewPerson();
+      else if (f.view) go(f.view as View, (f.tab ?? undefined) as Tab | undefined);
   }
 }

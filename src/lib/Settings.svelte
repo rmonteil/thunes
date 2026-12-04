@@ -120,6 +120,18 @@
     }, 500);
   });
 
+  /** Règle dont la suppression attend une confirmation (deuxième clic sur ✕). */
+  let removingRule = $state<number | null>(null);
+  let removingTimer: ReturnType<typeof setTimeout> | undefined;
+  function askDeleteRule(i: number, r: CategoryRule) {
+    if (removingRule === i) {
+      removingRule = null;
+      return deleteRule(i, r);
+    }
+    removingRule = i;
+    clearTimeout(removingTimer);
+    removingTimer = setTimeout(() => (removingRule = null), 5000);
+  }
   async function deleteRule(i: number, r: CategoryRule) {
     try {
       await api.deleteCategoryRule(i, r.pattern);
@@ -195,7 +207,11 @@
                 <td class="right nowrap">
                   <button class="btn ghost tiny" onclick={() => { ruleMsg = ""; ruleEdit = { index: i, rule: r }; }}>Modifier</button>
                   {#if r.pattern.trim()}<button class="btn ghost tiny" onclick={() => openOperations({ text: r.pattern, from: null, to: null })}>Voir</button>{/if}
-                  <button class="btn ghost tiny" aria-label="Supprimer la règle {describeRule(r, accountName)}" onclick={() => deleteRule(i, r)}>✕</button>
+                  {#if removingRule === i}
+                    <button class="btn danger tiny" onclick={() => askDeleteRule(i, r)}>Supprimer ?</button>
+                  {:else}
+                    <button class="btn ghost tiny" aria-label="Supprimer la règle {describeRule(r, accountName)}" onclick={() => askDeleteRule(i, r)}>✕</button>
+                  {/if}
                 </td>
               </tr>
             {/each}

@@ -1580,7 +1580,7 @@ fn insights(
             push!(Level::Good, "Indépendance financière atteinte".into(), format!("Ton patrimoine peut verser {} par mois selon la règle des {}.", euros(fire.passive_income_monthly_cents), pct(fire.withdrawal_rate)));
         } else if let (Some(d), Some(saved)) = (fire.fire_date, fire.months_saved_per_100) {
             push!(Level::Info, format!("Indépendance financière vers {}", d.year()), format!("{} de l'objectif ({}). Épargner 100 € de plus par mois te ferait gagner {} mois.", pct(p), euros(fire.target_cents), saved));
-            act!(InsightAction::view("Voir mes objectifs", "objectifs", None));
+            act!(InsightAction::view("Voir mes objectifs", "objectifs", Some("plan")));
         }
     }
     for f in fees.accounts.iter().filter(|f| f.fee >= 0.01) {
@@ -1590,7 +1590,7 @@ fn insights(
     for cl in &ceilings.accounts {
         if cl.fill >= 0.999 {
             push!(Level::Info, format!("{} au plafond", cl.name), "Les nouveaux versements devront aller ailleurs (assurance vie, PEA…).".into());
-            act!(InsightAction::view("Voir les plafonds", "objectifs", None));
+            act!(InsightAction::view("Voir les plafonds", "objectifs", Some("plafonds")));
         }
     }
     for m in &ceilings.maturities {
@@ -1663,7 +1663,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
                 "Ton patrimoine immobilier net taxable est estimé à {} (résidence principale abattue de 30 %, crédits déduits), au-dessus du seuil de 1,3 M€. La déclaration se fait avec celle des revenus, d'après les valeurs au 1er janvier.",
                 euros(ifi.taxable_cents)
             ),
-            action: InsightAction::view("Voir mes biens", "patrimoine", None),
+            action: InsightAction::view("Voir mes biens", "patrimoine", Some("immobilier")),
         });
     } else if ifi.taxable_cents >= 1_100_000_00 {
         insights.push(Insight {

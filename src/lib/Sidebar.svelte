@@ -46,7 +46,7 @@
 
   <div class="sections">
     {#each SECTIONS as s (s.view)}
-      {@const subs = visibleSubs(s, household, menu.showAll)}
+      {@const subs = visibleSubs(s, household, menu.showAll, nav.view === s.view ? tabOf(s.view) : null)}
       <button class="item" class:active={isOn(s) && !subs.length} class:open={isOn(s)}
         aria-current={isOn(s) && !subs.length ? "page" : undefined}
         onclick={() => go(s.view, subs.length && !subs.some((x) => x.tab === tabOf(s.view)) ? subs[0].tab : undefined)}>

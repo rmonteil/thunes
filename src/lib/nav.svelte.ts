@@ -36,13 +36,13 @@ export const nav = $state<{
   openAccountId: number | null;
   /** Champ à mettre en avant dans la fiche ouverte (« invested », « fee », « opened », « value »). */
   focusField: string | null;
-  /** Donation à saisir dans Transmission, pour ce bien (0 = sans bien). */
+  /** Donation à saisir dans Famille › Donations, pour ce bien (0 = sans bien). */
   giftAccountId: number | null;
-  /** Clause bénéficiaire à ouvrir dans Transmission. */
+  /** Clause bénéficiaire à ouvrir dans Famille › Assurances vie. */
   lifeClauseFor: number | null;
   /** Ouvrir le panneau « Mon budget » en arrivant sur Budget. */
   budgetEditor: boolean;
-  /** Fiche personne à ouvrir dans Réglages › Personnes. */
+  /** Fiche personne à ouvrir dans Famille › Mon foyer. */
   editPersonFor: number | null;
   /** Onglet de la page Crypto. */
   cryptoTab: CryptoTab;
@@ -50,6 +50,8 @@ export const nav = $state<{
   cryptoTx: number | null;
   /** Panneau « Ce qu'il manque » ouvert. */
   gapsOpen: boolean;
+  /** Formulaire à ouvrir en arrivant sur la page (bulletin, avis d'impôt, nouvelle personne). */
+  intent: Intent | null;
 }>({
   view: "accueil",
   patrimoineTab: "vue",
@@ -69,7 +71,28 @@ export const nav = $state<{
   cryptoTab: "positions",
   cryptoTx: null,
   gapsOpen: false,
+  intent: null,
 });
+
+export type Intent = "payslip" | "tax_notice" | "new_person";
+
+/** Budget › Salaire et impôts, formulaire d'un nouveau bulletin ouvert. */
+export function openPayslipForm() {
+  nav.intent = "payslip";
+  go("budget", "salaire");
+}
+
+/** Budget › Salaire et impôts, saisie de l'avis d'impôt ouverte. */
+export function openTaxNotice() {
+  nav.intent = "tax_notice";
+  go("budget", "salaire");
+}
+
+/** Famille › Mon foyer, fiche d'une nouvelle personne ouverte. */
+export function openNewPerson() {
+  nav.intent = "new_person";
+  go("famille", "foyer");
+}
 
 /** Ouvre le panneau « Ce qu'il manque » (toutes les données à compléter). */
 export function openGaps() {
@@ -138,6 +161,7 @@ export function here(): Place {
 
 /** Anciennes adresses (passerelles du moteur, liens écrits avant la v0.29). */
 function legacy(view: string, tab?: string | null): [View, Tab | undefined] {
+  if (import.meta.env?.DEV && (view === "transmission" || tab === "personnes")) console.warn("adresse héritée", view, tab);
   if (view === "transmission") return ["famille", (tab as Tab) ?? "donations"];
   if (view === "reglages" && tab === "personnes") return ["famille", "foyer"];
   return [view as View, (tab ?? undefined) as Tab | undefined];

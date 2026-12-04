@@ -3,7 +3,7 @@
   // faut retenir. Chaque repère mène à l'écran où vit la donnée.
   import type { Indicators } from "./api";
   import { moneyCompact, money0 } from "./format";
-  import { go, runInsightAction as runAction } from "./nav.svelte";
+  import { go, openBudgetEditor, runInsightAction as runAction } from "./nav.svelte";
   import { people } from "./scope.svelte";
 
   let { ind }: { ind: Indicators } = $props();
@@ -43,7 +43,6 @@
     x === null || x === undefined ? "—" : `${x.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} mois`;
   const level = (score: number) => (score >= 0.75 ? "good" : score >= 0.4 ? "mid" : "low");
   const scoreWord = (s: number) => (s >= 80 ? "Excellente" : s >= 65 ? "Solide" : s >= 50 ? "Correcte" : s >= 35 ? "Fragile" : "À renforcer");
-  const SOURCE = { operations: "mesuré sur tes opérations", patrimoine: "mesuré sur ton patrimoine", budget: "d'après ton budget prévu", aucune: "" } as const;
 </script>
 
 <section class="card health">
@@ -57,9 +56,6 @@
       {/if}
     </span>
     <span class="kpis">
-      <span class="kpi" title="Taux d'épargne de référence, {SOURCE[ind.savings.source]}">
-        <span class="muted small">Taux d'épargne</span><b class="num">{pct(ind.savings.rate)}</b>
-      </span>
       <span class="kpi"><span class="muted small">Précaution</span>
         <b class="num" class:down={(ind.emergency.months ?? 99) < 3}>{months(ind.emergency.months)}</b></span>
       <span class="kpi"><span class="muted small">Endettement</span>
@@ -73,7 +69,7 @@
     <div class="body">
       <div class="parts">
         {#if ind.health.score === null}
-          <p class="muted">Renseigne ton budget (Budget › Mon budget) ou connecte ta banque pour obtenir un score.</p>
+          <p class="muted">Pour obtenir un score, <button class="link" onclick={openBudgetEditor}>renseigne ton budget</button> ou importe tes relevés.</p>
         {/if}
         {#each ind.health.parts as p}
           <div class="part" title={p.detail}>
@@ -83,7 +79,6 @@
           </div>
         {/each}
         <div class="links small">
-          <button class="link" onclick={() => go("budget", "flux")}>Taux d'épargne : {SOURCE[ind.savings.source] || "à mesurer"} →</button>
           <button class="link" onclick={() => go("objectifs", "plan")}>Indépendance : objectif {moneyCompact(ind.fire.target_cents)} →</button>
           <span class="muted">Précaution : {money0(ind.emergency.liquid_cents)} disponibles, cible {months(ind.emergency.target_months)}
             ({ind.expenses.source === "operations" ? "dépenses réelles" : ind.expenses.source === "budget" ? "dépenses prévues" : "dépenses inconnues"})</span>

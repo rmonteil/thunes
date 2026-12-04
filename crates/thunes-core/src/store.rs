@@ -357,6 +357,7 @@ impl Store {
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
         let mut store = Self { conn };
         store.migrate()?;
+        store.refresh_all_deposit_estimates()?;
         Ok(store)
     }
 
@@ -498,7 +499,18 @@ impl Store {
             .query_row("SELECT account_id FROM valuations WHERE id = ?1", [id], |r| r.get(0))
             .optional()?;
         let Some(account_id) = account_id else { return Err(Error::NotFound) };
-        self.conn.execute("DELETE FROM valuations WHERE id = ?1", [id])?;
+        // Un versement retiré de l'historique sort aussi des cumuls suivants.
+        let deposit = self.deposit_amount(account_id, id)?;
+        let tx = self.conn.unchecked_transaction()?;
+        if let Some((date, amount)) = deposit {
+            tx.execute(
+                "UPDATE valuations SET invested_cents = MAX(0, invested_cents - ?1)
+                 WHERE account_id = ?2 AND date > ?3 AND invested_cents IS NOT NULL",
+                params![amount, account_id, date.to_string()],
+            )?;
+        }
+        tx.execute("DELETE FROM valuations WHERE id = ?1", [id])?;
+        tx.commit()?;
         self.refresh_estimates(account_id)?;
         self.refresh_deposit_estimates(account_id)?;
         Ok(())

@@ -2,11 +2,11 @@
   import { untrack } from "svelte";
   import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type Dismemberment as DM, type Valuation } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
-  import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, parseEuros, percent, signedMoney, today } from "./format";
+  import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, money0, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
   import Help from "./Help.svelte";
-  import { checkFee, checkInvestedTrend, checkValuation } from "./checks";
+  import { checkDeposit, checkFee, checkInvestedTrend, checkValuation, largestDeposit } from "./checks";
   import { cumulatePreview, firstDrop, investedAt, investedNeighbours, isEstimated } from "./valuations";
   import { typicalFee } from "./institutions";
   import { go, nav as navState, openCrypto, openImport, openLifeClause, openOperations } from "./nav.svelte";
@@ -59,7 +59,7 @@
     }
   }
 
-  // Clause bénéficiaire : résumé ici, gérée dans Transmission (seul endroit où on la modifie).
+  // Clause bénéficiaire : résumé ici, gérée dans Famille › Assurances vie (seul endroit où on la modifie).
   const hasClause = $derived(account.kind === "assurance_vie" || account.kind === "per");
   let clause = $state<string | null>(null);
   async function loadClause() {
@@ -95,6 +95,7 @@
     const f = navState.focusField;
     if (!f) return;
     navState.focusField = null;
+    if (f === "deposit" && showInvested) mode = "deposit";
     await tick();
     const el = panel?.querySelector<HTMLInputElement>(`[data-field="${f}"]`);
     if (!el) return;
@@ -169,8 +170,12 @@
     const amount = depositAmount.trim() ? parseEuros(depositAmount) : null;
     if (depositAmount.trim() && (amount === null || amount <= 0))
       out.push({ level: "block", message: "Montant invalide : écris par exemple 200 ou 1 500,50." });
+    else if (amount !== null && depositTotal)
+      out.push(...checkDeposit({ kind: account.kind, amount, total: depositTotal.total, largest: largestDeposit(valuations) }));
     return out;
   });
+  /** Message de confirmation après un versement enregistré. */
+  let depositDone = $state("");
   /** Ce que deviendra le total versé après ce versement. */
   const depositTotal = $derived.by(() => {
     const amount = depositAmount.trim() ? parseEuros(depositAmount) : null;
@@ -266,6 +271,9 @@
     }
     try {
       await api.addDeposit(account.id, newDate, amount, value);
+      const total = depositTotal?.total;
+      depositDone = `✓ Versement de ${money0(amount)} ajouté${total ? ` : total versé ${money0(total)}` : ""}.`;
+      setTimeout(() => (depositDone = ""), 6000);
       depositAmount = "";
       newValue = "";
       await load(false);
@@ -310,10 +318,24 @@
     }
   }
 
+  /** Ligne dont la suppression attend une confirmation (deuxième clic). */
+  let removing = $state<number | null>(null);
+  let removingTimer: ReturnType<typeof setTimeout> | undefined;
   async function remove(id: number) {
-    await api.deleteValuation(id);
-    await load();
-    onChanged();
+    if (removing !== id) {
+      removing = id;
+      clearTimeout(removingTimer);
+      removingTimer = setTimeout(() => (removing = null), 5000);
+      return;
+    }
+    removing = null;
+    try {
+      await api.deleteValuation(id);
+      await load();
+      onChanged();
+    } catch (err) {
+      error = errorMessage(err);
+    }
   }
 
   async function deleteAccount() {
@@ -432,6 +454,7 @@
         </div>
       </div>
       {#each depositChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
+      {#if depositDone}<p class="field-ok" role="status">{depositDone}</p>{/if}
       {#if depositTotal}
         <p class="small-note">
           Total versé au {date(newDate)} : <b class="num">{money(depositTotal.total)}</b>{#if depositTotal.later}, et les {depositTotal.later > 1 ? `${depositTotal.later} lignes suivantes augmentent` : "ligne suivante augmente"} d'autant{/if}.
@@ -571,7 +594,11 @@
               {#if v.invested_cents !== null}<span class="muted small-note"> · versé {money(v.invested_cents)}</span>{/if}
             </span>
           </button>
-          <button class="btn ghost small" onclick={() => remove(v.id)} aria-label="Supprimer la ligne du {date(v.date)}">✕</button>
+          {#if removing === v.id}
+            <button class="btn danger small" onclick={() => remove(v.id)} title={isEstimated(v) && v.invested_cents !== null ? "Le total versé des lignes suivantes baissera d'autant." : undefined}>Supprimer ?</button>
+          {:else}
+            <button class="btn ghost small" onclick={() => remove(v.id)} aria-label="Supprimer la ligne du {date(v.date)}">✕</button>
+          {/if}
         </div>
       {/if}
     {:else}
@@ -592,7 +619,7 @@
     <button class="btn" onclick={onEdit}>Modifier</button>
     {#if confirmDelete}
       {#if account.link_id}
-        <span class="muted note">Compte synchronisé : la synchro l'ignorera désormais (réactivable dans Réglages › Sources de données).</span>
+        <span class="muted note">Compte synchronisé : la synchro l'ignorera désormais (réactivable dans Réglages › Sources et connexions).</span>
       {/if}
       <button class="btn danger" onclick={deleteAccount}>Confirmer la suppression</button>
     {:else}
