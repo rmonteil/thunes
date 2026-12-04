@@ -136,7 +136,7 @@ export function here(): Place {
   return { view: nav.view, tab: tabOf(nav.view) };
 }
 
-/** Anciennes adresses (passerelles du moteur, liens écrits avant la v0.28). */
+/** Anciennes adresses (passerelles du moteur, liens écrits avant la v0.29). */
 function legacy(view: string, tab?: string | null): [View, Tab | undefined] {
   if (view === "transmission") return ["famille", (tab as Tab) ?? "donations"];
   if (view === "reglages" && tab === "personnes") return ["famille", "foyer"];

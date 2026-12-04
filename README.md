@@ -263,5 +263,5 @@ dépassement récurrent par rapport aux budgets passés.
 7. ✅ Comptes ignorés à la synchro : les cartes à débit différé sont écartées d'office, chaque
    compte transmis par la banque peut être ignoré ou de nouveau suivi, et un compte synchronisé
    supprimé n'est plus recréé (v0.11.0).
-8. ✅ Navigation simplifiée (v0.28.0) : menu à deux niveaux, accueil, fil d'Ariane et bouton
+8. ✅ Navigation simplifiée (v0.29.0) : menu à deux niveaux, accueil, fil d'Ariane et bouton
    Retour, menu adapté au foyer, bouton « + » par événement de vie.
