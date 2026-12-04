@@ -81,6 +81,8 @@ fn apply_snapshot(s: &thunes_core::Store, link: &Link, snap: &coinbase::Snapshot
         &NewAccount { name: name.into(), institution: name.into(), kind: AccountKind::Crypto },
     )?;
     s.set_valuation(account.id, Local::now().date_naive(), snap.total_cents, source)?;
+    // Quantités par jeton, pour les comparer à l'historique dans « Mes cryptos ».
+    crate::crypto::save_api_balances(s, source, &snap.holdings.iter().map(|h| (h.currency.clone(), h.amount)).collect::<Vec<_>>())?;
     s.record_sync(link.id, LinkStatus::Active, None)?;
     let mut message = format!("{} actifs valorisés", snap.holdings.len() - snap.unpriced().len());
     let unpriced = snap.unpriced();

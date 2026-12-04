@@ -44,6 +44,69 @@ pub struct PlatformView {
     value_cents: Cents,
     /// Valeur lue par l'API (dernière synchro), pour comparer.
     synced_cents: Option<Cents>,
+    /// Jour de la dernière lecture des soldes par l'API.
+    api_balances_on: Option<NaiveDate>,
+    /// Jetons dont la quantité lue par l'API diffère de l'historique.
+    gaps: Vec<Gap>,
+}
+
+/// Écart de quantité entre le solde de l'API et l'historique, pour un jeton.
+#[derive(Serialize)]
+pub struct Gap {
+    asset: String,
+    api_qty: f64,
+    history_qty: f64,
+    /// Valeur de l'écart (API − historique) au dernier cours connu.
+    value_cents: Option<Cents>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ApiBalances {
+    on: NaiveDate,
+    qty: BTreeMap<String, f64>,
+}
+
+/// Enregistre les quantités lues par l'API (jetons normalisés, euros exclus).
+pub fn save_api_balances(s: &Store, platform: &str, holdings: &[(String, f64)]) -> Result<()> {
+    let mut qty: BTreeMap<String, f64> = BTreeMap::new();
+    for (a, q) in holdings {
+        let a = thunes_core::crypto::normalize_asset(a);
+        if !is_fiat(&a) && *q != 0.0 {
+            *qty.entry(a).or_default() += q;
+        }
+    }
+    let v = ApiBalances { on: chrono::Local::now().date_naive(), qty };
+    s.set_setting(&format!("crypto_api_balances.{platform}"), &serde_json::to_string(&v).expect("JSON"))?;
+    Ok(())
+}
+
+/// Compare, jeton par jeton et en quantité, l'API et l'historique reconstitué.
+fn balance_gaps(s: &Store, platform: &str, report: &thunes_core::crypto::tax::Report) -> Result<(Option<NaiveDate>, Vec<Gap>)> {
+    let Some(raw) = s.get_setting(&format!("crypto_api_balances.{platform}"))? else { return Ok((None, vec![])) };
+    let Ok(api) = serde_json::from_str::<ApiBalances>(&raw) else { return Ok((None, vec![])) };
+    let mut hist: BTreeMap<String, (f64, Option<f64>)> = BTreeMap::new();
+    for h in &report.holdings {
+        let q: f64 = h.locations.iter().filter(|l| l.platform == platform).map(|l| l.qty).sum();
+        hist.insert(h.asset.clone(), (q, h.price_eur));
+    }
+    let prices = s.crypto_prices()?;
+    let mut assets: BTreeSet<String> = api.qty.keys().cloned().collect();
+    assets.extend(hist.iter().filter(|(_, (q, _))| q.abs() > 0.0).map(|(a, _)| a.clone()));
+    let mut gaps = Vec::new();
+    for a in assets {
+        let api_qty = api.qty.get(&a).copied().unwrap_or(0.0);
+        let (history_qty, price) = hist.get(&a).copied().unwrap_or((0.0, None));
+        let price = price.or_else(|| prices.latest(&a).map(|(_, p)| p));
+        let diff = api_qty - history_qty;
+        // Arrondis et poussières : moins de 0,5 % de la position, ou moins de 1 €.
+        let tiny = diff.abs() <= 0.005 * api_qty.abs().max(history_qty.abs()) || price.is_some_and(|p| (diff * p).abs() < 1.0);
+        if diff.abs() < 1e-9 || tiny {
+            continue;
+        }
+        gaps.push(Gap { asset: a, api_qty, history_qty, value_cents: price.map(|p| (diff * p * 100.0).round() as Cents) });
+    }
+    gaps.sort_by_key(|g| std::cmp::Reverse(g.value_cents.map(|v| v.abs()).unwrap_or(0)));
+    Ok((Some(api.on), gaps))
 }
 
 fn link_for(s: &Store, platform: &str) -> Result<Option<i64>> {
@@ -174,7 +237,10 @@ fn view(s: &Store) -> Result<CryptoView> {
         if account.is_none() && link_id.is_none() && csv_range.is_none() && api_range.is_none() && !now.contains_key(&p) && !infos.iter().any(|i| i.platform == p) {
             continue;
         }
+        let (api_balances_on, gaps) = if link_id.is_some() { balance_gaps(s, &p, &report)? } else { (None, vec![]) };
         platforms.push(PlatformView {
+            api_balances_on,
+            gaps,
             label: platform_label(&p),
             account_id: account.map(|a| a.id),
             link_id,
@@ -229,13 +295,15 @@ pub struct CryptoPreview {
     /// Déjà dans le coffre.
     known: usize,
     skipped: Vec<(String, usize)>,
+    /// Ce que l'export ne couvre pas.
+    note: Option<String>,
     assets: Vec<String>,
 }
 
 /// Reconnaît un export crypto (sans rien écrire). `None` : ce n'est pas un export crypto.
 #[tauri::command]
-pub fn crypto_import_preview(state: State<'_, AppState>, bytes: Vec<u8>) -> Result<Option<CryptoPreview>> {
-    let parsed = match crypto_csv::parse(&bytes) {
+pub fn crypto_import_preview(state: State<'_, AppState>, bytes: Vec<u8>, name: Option<String>) -> Result<Option<CryptoPreview>> {
+    let parsed = match crypto_csv::parse_named(&bytes, name.as_deref()) {
         Ok(p) => p,
         Err(_) => return Ok(None),
     };
@@ -262,6 +330,7 @@ pub fn crypto_import_preview(state: State<'_, AppState>, bytes: Vec<u8>) -> Resu
         known: parsed.txs.iter().filter(|t| known.contains(&t.external_id)).count(),
         kinds,
         skipped: parsed.skipped,
+        note: parsed.note,
         assets: assets.into_iter().collect(),
     }))
 }
@@ -273,10 +342,12 @@ pub struct CryptoImported {
 }
 
 #[tauri::command]
-pub async fn crypto_import(state: State<'_, AppState>, bytes: Vec<u8>) -> Result<CryptoImported> {
-    let parsed = crypto_csv::parse(&bytes)?;
+pub async fn crypto_import(state: State<'_, AppState>, bytes: Vec<u8>, name: Option<String>) -> Result<CryptoImported> {
+    let parsed = crypto_csv::parse_named(&bytes, name.as_deref())?;
+    // Un export partiel (dépôts seuls, trades seuls…) ne remplace rien de ce que l'API a lu.
+    let source = if parsed.complete { "csv" } else { "csv_partiel" };
     let saved = state.with_store(|s| {
-        let r = s.save_crypto_txs(&parsed.platform, "csv", &parsed.txs)?;
+        let r = s.save_crypto_txs(&parsed.platform, source, &parsed.txs)?;
         let mut by_asset: BTreeMap<String, Vec<(NaiveDate, f64)>> = BTreeMap::new();
         for (a, d, p) in crypto_csv::embedded_prices(&parsed.txs) {
             by_asset.entry(a).or_default().push((d, p));

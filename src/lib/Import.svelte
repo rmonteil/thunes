@@ -45,41 +45,44 @@
   // Historiques crypto (Coinbase, Binance) : ils vont dans « Mes cryptos », pas dans un compte.
   let crypto = $state<{ name: string; bytes: number[]; preview: CryptoPreview }[]>([]);
   let cryptoDone = $state(false);
-  async function isCryptoExport(f: File) {
-    if (!/\.csv$/i.test(f.name)) return false;
-    const head = (await f.slice(0, 4096).text()).toLowerCase();
-    return (head.includes("transaction type") && head.includes("timestamp")) ||
-      (head.includes("utc_time") && head.includes("operation")) ||
-      (head.includes("date(utc)") && head.includes("pair") && head.includes("executed"));
-  }
-  async function pickCrypto(files: File[]) {
-    busy = true;
-    try {
-      for (const f of files) {
-        const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
-        const preview = await api.cryptoImportPreview(bytes);
-        if (preview) crypto = [...crypto, { name: f.name, bytes, preview }];
-        else error = `${f.name} : format crypto non reconnu.`;
+  /**
+   * Tout CSV passe d'abord par le lecteur crypto (Coinbase, Binance, en français ou en anglais) :
+   * reconnu, il part dans « Mes cryptos », quel que soit l'endroit où il a été déposé.
+   */
+  async function sortCrypto(files: File[]): Promise<File[]> {
+    const rest: File[] = [];
+    for (const f of files) {
+      if (!/\.(csv|tsv|txt)$/i.test(f.name)) {
+        rest.push(f);
+        continue;
       }
-    } catch (e) {
-      error = errorMessage(e);
-    } finally {
-      busy = false;
+      const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
+      const preview = await api.cryptoImportPreview(bytes, f.name);
+      if (preview) crypto = [...crypto.filter((c) => c.name !== f.name), { name: f.name, bytes, preview }];
+      else if (/binance|coinbase/i.test(f.name))
+        error = `${f.name} : cet export n'est pas encore reconnu. Sur Binance, l'export le plus complet est Commandes › Historique des transactions › Générer tous les relevés ; sur Coinbase, Profil › Relevés › Générer un rapport.`;
+      else rest.push(f);
     }
+    return rest;
   }
   async function importCrypto() {
     busy = true;
     error = "";
     try {
-      let added = 0, dup = 0;
+      const lines: string[] = [];
       const missing = new Set<string>();
       for (const c of crypto) {
-        const r = await api.cryptoImport(c.bytes);
-        added += r.saved.added;
-        dup += r.saved.duplicates;
+        const r = await api.cryptoImport(c.bytes, c.name);
+        const { added, duplicates, replaced } = r.saved;
+        lines.push(
+          `${c.name} : ` +
+            (added
+              ? `${added} opération(s) ajoutée(s)${duplicates ? `, ${duplicates} déjà présente(s)` : ""}${replaced ? `, ${replaced} ancienne(s) lecture(s) remplacée(s)` : ""}.`
+              : `${replaced ? `${replaced} ancienne(s) lecture(s) corrigée(s), ` : "rien de nouveau, "}les ${duplicates} opération(s) étaient déjà importées.`),
+        );
         r.prices.missing.forEach((m) => missing.add(m));
       }
-      done = `Historique crypto importé : ${added} opération(s) ajoutée(s)${dup ? `, ${dup} déjà connue(s)` : ""}.${missing.size ? ` Cours introuvables : ${[...missing].join(", ")}.` : ""}`;
+      done = `Historique crypto importé. ${lines.join(" ")}${missing.size ? ` Cours introuvables : ${[...missing].join(", ")}.` : ""}`;
       cryptoDone = true;
       crypto = [];
       onChanged();
@@ -96,10 +99,15 @@
     error = "";
     done = "";
     cryptoDone = false;
-    const flags = await Promise.all(files.map(isCryptoExport));
-    const cryptoFiles = files.filter((_, i) => flags[i]);
-    files = files.filter((_, i) => !flags[i]);
-    if (cryptoFiles.length) await pickCrypto(cryptoFiles);
+    busy = true;
+    try {
+      files = await sortCrypto(files);
+    } catch (e) {
+      error = errorMessage(e);
+      return;
+    } finally {
+      busy = false;
+    }
     if (!files.length) return;
     if (files.length > 1) {
       error = "";
@@ -272,6 +280,7 @@
           <div class="muted small">
             {Object.entries(c.preview.kinds).map(([k, n]) => `${n} ${KIND_FR[k] ?? k}`).join(" · ")} · {c.preview.assets.slice(0, 10).join(", ")}{c.preview.assets.length > 10 ? "…" : ""}
           </div>
+          {#if c.preview.note}<div class="muted small">{c.preview.note}</div>{/if}
           {#if c.preview.skipped.length}
             <details class="small"><summary class="muted">{c.preview.skipped.reduce((s, [, n]) => s + n, 0)} ligne(s) laissée(s) de côté (mouvements internes, euros…)</summary>
               <ul>{#each c.preview.skipped as [what, n]}<li>{what} : {n}</li>{/each}</ul>

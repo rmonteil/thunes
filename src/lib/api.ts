@@ -444,6 +444,8 @@ export interface CryptoPlatform {
   info: CryptoPlatformInfo;
   value_cents: number;
   synced_cents: number | null;
+  api_balances_on: string | null;
+  gaps: { asset: string; api_qty: number; history_qty: number; value_cents: number | null }[];
 }
 export interface CryptoView { report: CryptoReport; txs: CryptoTx[]; platforms: CryptoPlatform[]; prices_until: string | null }
 export interface CryptoPreview {
@@ -456,6 +458,7 @@ export interface CryptoPreview {
   kinds: Record<string, number>;
   known: number;
   skipped: [string, number][];
+  note: string | null;
   assets: string[];
 }
 export interface PriceRefresh { added: number; missing: string[]; error: string | null }
@@ -1409,8 +1412,8 @@ export const api = {
   addBinance: (apiKey: string, secretKey: string) => invoke<SyncReport>("add_binance", { apiKey, secretKey }),
   cryptoView: () => invoke<CryptoView>("crypto_view"),
   successionReport: () => invoke<SuccessionEstimate[]>("succession_report"),
-  cryptoImportPreview: (bytes: number[]) => invoke<CryptoPreview | null>("crypto_import_preview", { bytes }),
-  cryptoImport: (bytes: number[]) => invoke<CryptoImported>("crypto_import", { bytes }),
+  cryptoImportPreview: (bytes: number[], name?: string) => invoke<CryptoPreview | null>("crypto_import_preview", { bytes, name: name ?? null }),
+  cryptoImport: (bytes: number[], name?: string) => invoke<CryptoImported>("crypto_import", { bytes, name: name ?? null }),
   cryptoRefresh: () => invoke<PriceRefresh>("crypto_refresh"),
   cryptoSetPrice: (asset: string, date: string, eur: number) => invoke<void>("crypto_set_price", { asset, date, eur }),
   cryptoReview: (review: { id: number; class: CryptoClass; acq_cents: number | null; portfolio_cents: number | null; note: string }) =>

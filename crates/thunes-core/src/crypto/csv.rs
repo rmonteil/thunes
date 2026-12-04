@@ -20,10 +20,21 @@ pub struct ParsedFile {
     pub txs: Vec<NewTx>,
     /// Lignes laissées de côté, par type (mouvements internes, monnaie…).
     pub skipped: Vec<(String, usize)>,
+    /// Export qui couvre toute l'activité de la plateforme sur sa période
+    /// (il remplace alors ce que l'API avait lu sur cette période).
+    pub complete: bool,
+    /// Ce que l'export ne couvre pas, à dire à l'utilisateur.
+    pub note: Option<String>,
 }
 
 /// Reconnaît le format et lit le fichier.
 pub fn parse(bytes: &[u8]) -> Result<ParsedFile> {
+    parse_named(bytes, None)
+}
+
+/// Comme [`parse`], avec le nom du fichier : il dit si un export Binance
+/// « dépôts » ou « retraits » est l'un ou l'autre quand l'en-tête ne suffit pas.
+pub fn parse_named(bytes: &[u8], name: Option<&str>) -> Result<ParsedFile> {
     let text = String::from_utf8_lossy(bytes);
     let text = text.trim_start_matches('\u{feff}');
     let lines: Vec<&str> = text.lines().collect();
@@ -31,11 +42,13 @@ pub fn parse(bytes: &[u8]) -> Result<ParsedFile> {
     if let Some(i) = header_at(&|l| l.contains("transaction type") && l.contains("timestamp")) {
         return coinbase(&lines[i..].join("\n"));
     }
-    if let Some(i) = header_at(&|l| l.contains("utc_time") && l.contains("operation") && l.contains("change")) {
-        return binance_statement(&lines[i..].join("\n"));
-    }
-    if let Some(i) = header_at(&|l| l.contains("date(utc)") && l.contains("pair") && l.contains("executed")) {
-        return binance_trades(&lines[i..].join("\n"));
+    let name = name.map(fold).unwrap_or_default();
+    // Binance : en-têtes en anglais ou traduits selon la langue du site.
+    for (i, line) in lines.iter().enumerate().take(20) {
+        let head = Head::new(line);
+        let Some(format) = BinanceFormat::detect(&head, &name) else { continue };
+        let body = lines[i..].join("\n");
+        return binance(format, &head, &body);
     }
     Err(Error::Invalid(
         "Format non reconnu. Exporte l'historique des transactions depuis Coinbase (Relevés › Générer un rapport) ou Binance (Commandes › Historique des transactions › Générer tous les relevés), au format CSV.".into(),
@@ -109,6 +122,9 @@ fn coinbase(text: &str) -> Result<ParsedFile> {
 
     let mut txs = Vec::new();
     let mut skipped = BTreeMap::new();
+    // Les exports récents écrivent une conversion sur deux lignes (une par jeton).
+    // (texte de la note → heure) : la seconde ligne arrive parfois une ou deux secondes après.
+    let mut converts: BTreeMap<String, DateTime<Utc>> = BTreeMap::new();
     for (n, rec) in rdr.records().enumerate() {
         let Ok(r) = rec else { continue };
         let get = |i: Option<usize>| i.and_then(|i| r.get(i)).unwrap_or("").to_string();
@@ -132,6 +148,10 @@ fn coinbase(text: &str) -> Result<ParsedFile> {
                 bump(&mut skipped, "Conversion illisible");
                 continue;
             };
+            if converts.get(&notes).is_some_and(|prev| (ts - *prev).num_seconds().abs() <= 120) {
+                continue;
+            }
+            converts.insert(notes.clone(), ts);
             let (q1, a1, q2, a2) = (number(&c[1]).unwrap_or(0.0), &c[2], number(&c[3]).unwrap_or(0.0), &c[4]);
             let legs = vec![Leg::new(a1, -q1.abs()), Leg::new(a2, q2.abs())];
             (kind_from_legs(&legs).unwrap_or(TxKind::Trade), legs, eur(sub))
@@ -143,6 +163,18 @@ fn coinbase(text: &str) -> Result<ParsedFile> {
                 _ => (asset.clone(), qty, cur.clone(), sub.or(total.map(|t| if is_buy { t - fees } else { t + fees })).unwrap_or(0.0)),
             };
             let sign = if is_buy { 1.0 } else { -1.0 };
+            let mut fees = fees;
+            // Vente : la note dit ce qui a vraiment été crédité (« Sold … for 400.94 EUR »).
+            // L'écart avec Subtotal − Fees est un spread non affiché : c'est aussi un frais.
+            if is_sell
+                && is_fiat(&quote)
+                && let Some(c) = notes_re.captures(&notes)
+                && normalize_asset(&c[5]) == quote
+                && let Some(net) = number(&c[4]).map(f64::abs)
+                && qq - fees - net > 0.005
+            {
+                fees = qq - net;
+            }
             let mut legs = vec![Leg::new(&base, sign * bq), Leg::new(&quote, -sign * qq)];
             if fees > 0.0 {
                 legs.push(Leg::fee(&cur, fees));
@@ -155,6 +187,9 @@ fn coinbase(text: &str) -> Result<ParsedFile> {
                 continue;
             }
             (TxKind::Withdrawal, vec![Leg::new(&asset, -qty)], eur(sub.or(total)))
+        } else if ty == "receive" && notes.to_lowercase().contains("coinbase earn") {
+            // « Received … from Coinbase Earn » : récompense d'apprentissage, acquise à 0 €.
+            (TxKind::Reward, vec![Leg::new(&asset, qty)], eur(sub.or(total)))
         } else if ty == "receive" || ty == "deposit" && !is_fiat(&asset) {
             (TxKind::Deposit, vec![Leg::new(&asset, qty)], eur(sub.or(total)))
         } else if ["reward", "income", "earn", "inflation", "airdrop", "incentive", "rebate", "learning"].iter().any(|k| ty.contains(k)) {
@@ -181,6 +216,8 @@ fn coinbase(text: &str) -> Result<ParsedFile> {
     Ok(ParsedFile {
         platform: "coinbase".into(),
         format: "Historique des transactions Coinbase".into(),
+        complete: true,
+        note: None,
         txs,
         skipped: skipped.into_iter().collect(),
     })
@@ -208,6 +245,170 @@ pub fn embedded_prices(txs: &[NewTx]) -> Vec<(String, chrono::NaiveDate, f64)> {
 
 // -------------------------------------------------------------------- Binance
 
+/// Minuscules, sans accents ni espaces superflus : « Durée » → « duree ».
+fn fold(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.trim().trim_start_matches('\u{feff}').to_lowercase().chars() {
+        out.push(match c {
+            'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            '_' => ' ',
+            c => c,
+        });
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Ligne d'en-tête lue, colonnes normalisées.
+struct Head {
+    cols: Vec<String>,
+}
+
+impl Head {
+    fn new(line: &str) -> Self {
+        let mut rdr = ::csv::ReaderBuilder::new().has_headers(false).flexible(true).from_reader(line.as_bytes());
+        let cols = rdr.records().next().and_then(|r| r.ok()).map(|r| r.iter().map(fold).collect()).unwrap_or_default();
+        Self { cols }
+    }
+    /// Première colonne dont le nom (sans le fuseau entre parenthèses) vaut l'un des noms.
+    fn find(&self, names: &[&str]) -> Option<usize> {
+        let bare = |c: &str| c.split('(').next().unwrap_or("").trim().to_string();
+        names.iter().find_map(|n| self.cols.iter().position(|c| c == n || bare(c) == *n))
+    }
+    fn has(&self, names: &[&str]) -> bool {
+        self.find(names).is_some()
+    }
+    /// Décalage horaire annoncé dans l'en-tête de date, « Date(UTC+1) » → +1 h.
+    fn offset_hours(&self, i: usize) -> i64 {
+        let c = &self.cols[i];
+        let Some(p) = c.find("utc") else { return 0 };
+        let rest: String = c[p + 3..].chars().take_while(|ch| matches!(ch, '+' | '-' | '0'..='9' | ':')).collect();
+        let rest = rest.split(':').next().unwrap_or("");
+        rest.parse::<i64>().unwrap_or(0)
+    }
+}
+
+const TIME: &[&str] = &["utc time", "date", "time", "duree", "heure", "date et heure", "heure utc", "date de creation", "create time", "temps"];
+const COIN: &[&str] = &["coin", "jeton", "asset", "actif", "crypto", "cryptomonnaie", "monnaie", "devise"];
+const AMOUNT: &[&str] = &["amount", "montant", "quantite", "quantity"];
+const STATUS: &[&str] = &["status", "statut", "etat"];
+const FEE: &[&str] = &["fee", "fees", "frais", "transaction fee", "frais de transaction", "frais de retrait"];
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum BinanceFormat {
+    /// Historique des transactions (relevé complet).
+    Statement,
+    /// Historique des trades spot ou des ordres.
+    Trades,
+    /// Historique des conversions.
+    Convert,
+    /// Achats par carte ou virement (« Acheter des cryptos »).
+    CardBuy,
+    Deposits,
+    Withdrawals,
+    /// Dépôts et retraits d'euros : rien à importer.
+    Fiat,
+}
+
+impl BinanceFormat {
+    fn detect(h: &Head, name: &str) -> Option<Self> {
+        if h.cols.len() < 3 {
+            return None;
+        }
+        let time = h.has(TIME) || h.has(&["utc_time"]);
+        if !time {
+            return None;
+        }
+        if h.has(&["operation"]) && h.has(&["change", "modification", "variation", "changement"]) {
+            return Some(Self::Statement);
+        }
+        if h.has(&["sell", "vendre", "vente", "from", "de"]) && h.has(&["buy", "acheter", "achat", "to", "vers", "a"]) {
+            return Some(Self::Convert);
+        }
+        if h.has(&["final amount", "montant final"]) {
+            return Some(Self::CardBuy);
+        }
+        if h.has(&["pair", "paire", "market", "marche", "symbol", "symbole"]) && h.has(&["side", "cote", "sens", "type", "direction"]) {
+            return Some(Self::Trades);
+        }
+        if h.has(&["payment method", "moyen de paiement", "methode de paiement", "mode de paiement", "method", "methode"]) {
+            return Some(Self::Fiat);
+        }
+        if h.has(COIN) && h.has(AMOUNT) && h.has(&["network", "reseau", "txid", "id de transaction", "transaction id", "address", "adresse"]) {
+            let withdraw = ["retrait", "withdraw", "envoi"].iter().any(|k| name.contains(k));
+            let deposit = ["depot", "deposit", "reception"].iter().any(|k| name.contains(k));
+            return Some(if withdraw || (!deposit && h.has(FEE)) { Self::Withdrawals } else { Self::Deposits });
+        }
+        None
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Statement => "Historique des transactions Binance",
+            Self::Trades => "Historique des trades Binance",
+            Self::Convert => "Historique des conversions Binance",
+            Self::CardBuy => "Achats de cryptos Binance (carte, virement)",
+            Self::Deposits => "Historique des dépôts Binance",
+            Self::Withdrawals => "Historique des retraits Binance",
+            Self::Fiat => "Dépôts et retraits d'euros Binance",
+        }
+    }
+
+    /// Ce qui manque quand l'export ne couvre qu'une partie de l'activité.
+    fn note(self) -> Option<&'static str> {
+        let all = "Pour un historique complet en un seul fichier, exporte plutôt l'historique des transactions : Commandes › Historique des transactions › Générer tous les relevés.";
+        match self {
+            Self::Statement => None,
+            Self::Fiat => Some("Les dépôts et retraits d'euros ne changent rien à tes plus-values : rien à importer."),
+            _ => Some(all),
+        }
+    }
+}
+
+/// Statut d'une ligne qui n'a pas abouti (annulée, refusée, en attente).
+fn not_done(status: &str) -> bool {
+    let s = fold(status);
+    !s.is_empty()
+        && ["fail", "reject", "cancel", "annul", "echec", "echou", "refus", "expir", "pending", "attente", "en cours", "processing", "traitement"]
+            .iter()
+            .any(|k| s.contains(k))
+}
+
+/// « 0.0123BTC », « 0,5 ETH », « 1.2E-5 BTC » → (0.0123, « BTC »). Sans actif : actif vide.
+fn qty_asset(s: &str) -> Option<(f64, String)> {
+    let s = s.trim();
+    let end = s.rfind(|c: char| c.is_ascii_digit())? + 1;
+    let (q, a) = s.split_at(end);
+    let q = q.trim();
+    let v = if q.contains(['e', 'E']) { q.replace(',', ".").parse().ok()? } else { number(q)? };
+    Some((v, normalize_asset(a.trim())))
+}
+
+/// « BTCEUR », « BTC/EUR », « BTC-USDT » → (« BTC », « EUR »).
+fn split_pair(pair: &str) -> Option<(String, String)> {
+    let p = pair.trim().to_uppercase();
+    if let Some((a, b)) = p.split_once(['/', '-', '_']) {
+        return Some((normalize_asset(a), normalize_asset(b)));
+    }
+    const QUOTES: &[&str] = &["FDUSD", "USDT", "USDC", "BUSD", "TUSD", "EURI", "EUR", "BTC", "ETH", "BNB", "DAI", "USD", "GBP", "TRY", "BRL"];
+    QUOTES.iter().find_map(|q| p.strip_suffix(q).filter(|b| !b.is_empty()).map(|b| (b.to_string(), q.to_string())))
+}
+
+fn is_buy(side: &str) -> Option<bool> {
+    let s = fold(side);
+    if s.starts_with("buy") || s.starts_with("achat") || s.starts_with("achet") {
+        Some(true)
+    } else if s.starts_with("sell") || s.starts_with("vent") || s.starts_with("vend") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// Opérations internes à Binance (entre portefeuilles, épargne) : sans effet.
 const BINANCE_INTERNAL: &[&str] = &[
     "transfer between",
@@ -217,8 +418,8 @@ const BINANCE_INTERNAL: &[&str] = &[
     "savings principal",
     "staking purchase",
     "pos savings purchase",
-    "transfer_in",
-    "transfer_out",
+    "transfer in",
+    "transfer out",
     "main and funding",
     "funding account",
     "to spot",
@@ -227,64 +428,188 @@ const BINANCE_INTERNAL: &[&str] = &[
     "isolated",
     "futures",
     "launchpool subscription",
+    "transfert",
+    "souscription",
+    "rachat",
+    "abonnement",
+    "remboursement du principal",
 ];
 
 const BINANCE_REWARD: &[&str] = &[
     "interest", "reward", "distribution", "airdrop", "commission", "cashback", "rebate", "kickback", "bonus", "mining", "crypto box", "launchpool", "megadrop", "voucher",
+    "interet", "recompense", "parrainage", "remise", "minage",
 ];
 
-fn binance_statement(text: &str) -> Result<ParsedFile> {
+fn binance(format: BinanceFormat, h: &Head, text: &str) -> Result<ParsedFile> {
+    let need = |i: Option<usize>, what: &str| i.ok_or_else(|| Error::Invalid(format!("{} : colonne {what} absente", format.label())));
+    let i_ts = need(h.find(&["utc time"]).or_else(|| h.find(TIME)), "date")?;
+    let offset = chrono::Duration::hours(h.offset_hours(i_ts));
+    let i_status = h.find(STATUS);
     let mut rdr = reader(text);
-    let head: Vec<String> = rdr.headers().map_err(|e| Error::Invalid(e.to_string()))?.iter().map(|h| h.to_lowercase()).collect();
-    let col = |name: &str| head.iter().position(|h| h == name).ok_or_else(|| Error::Invalid(format!("colonne {name} absente")));
-    let (i_ts, i_acc, i_op, i_coin, i_change) = (col("utc_time")?, col("account")?, col("operation")?, col("coin")?, col("change")?);
-    let i_remark = head.iter().position(|h| h == "remark");
-
+    let _ = rdr.headers();
     let mut txs = Vec::new();
     let mut skipped = BTreeMap::new();
-    // Lignes d'échange regroupées par seconde.
     let mut groups: BTreeMap<DateTime<Utc>, Vec<(Leg, String)>> = BTreeMap::new();
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for (n, rec) in rdr.records().enumerate() {
         let Ok(r) = rec else { continue };
-        let Some(ts) = parse_ts(r.get(i_ts).unwrap_or("")) else { continue };
-        let op_raw = r.get(i_op).unwrap_or("").to_string();
-        let op = op_raw.to_lowercase();
-        let account = r.get(i_acc).unwrap_or("").to_lowercase();
-        let coin = normalize_asset(r.get(i_coin).unwrap_or(""));
-        let Some(change) = number(r.get(i_change).unwrap_or("")) else { continue };
-        if change == 0.0 || coin.is_empty() {
+        let get = |i: Option<usize>| i.and_then(|i| r.get(i)).unwrap_or("").trim().to_string();
+        let Some(ts) = parse_ts(&get(Some(i_ts))).map(|t| t - offset) else { continue };
+        if not_done(&get(i_status)) {
+            bump(&mut skipped, "Opération non aboutie (annulée, refusée, en attente)");
             continue;
         }
-        if account.contains("futures") || account.contains("margin") || account.contains("option") {
-            bump(&mut skipped, "Futures / marge (non pris en charge)");
-            continue;
-        }
-        let id = format!("st-{}-{n}-{}", ts.timestamp(), short_hash(&format!("{op}|{coin}|{change}")));
-        let remark = i_remark.and_then(|i| r.get(i)).unwrap_or("").to_string();
-        let label = if remark.is_empty() { op_raw.clone() } else { format!("{op_raw} · {remark}") };
-        if BINANCE_INTERNAL.iter().any(|k| op.contains(k)) {
-            bump(&mut skipped, &format!("Interne : {op_raw}"));
-            continue;
-        }
-        if op.contains("fiat") || (is_fiat(&coin) && (op == "deposit" || op == "withdraw")) {
-            bump(&mut skipped, "Dépôt ou retrait d'euros");
-            continue;
-        }
-        let single = |kind, legs| NewTx { platform: "binance".into(), external_id: id.clone(), ts, kind, legs, eur_cents: None, label: label.clone() };
-        if op == "deposit" || op.contains("crypto deposit") {
-            txs.push(single(TxKind::Deposit, vec![Leg::new(&coin, change.abs())]));
-        } else if op == "withdraw" || op.contains("crypto withdraw") {
-            txs.push(single(TxKind::Withdrawal, vec![Leg::new(&coin, -change.abs())]));
-        } else if op.contains("card spending") || op.contains("card payment") {
-            if is_fiat(&coin) {
-                continue;
+        // Identifiant stable d'un export à l'autre (pas de numéro de ligne), sauf lignes identiques.
+        let base = format!("{}-{}-{}", format.prefix(), ts.timestamp(), short_hash(&r.iter().collect::<Vec<_>>().join(",")));
+        let dup = seen.entry(base.clone()).or_insert(0usize);
+        *dup += 1;
+        let id = if *dup == 1 { base } else { format!("{base}-{dup}") };
+        let _ = n;
+        let push = |txs: &mut Vec<NewTx>, kind, legs: Vec<Leg>, label: String| {
+            txs.push(NewTx {
+                platform: "binance".into(),
+                external_id: id.clone(),
+                ts,
+                kind,
+                eur_cents: legs.iter().find(|l| l.asset == "EUR" && !l.fee).map(|l| (l.qty.abs() * 100.0).round() as i64),
+                legs,
+                label,
+            })
+        };
+        match format {
+            BinanceFormat::Statement => {
+                let i_op = need(h.find(&["operation"]), "Operation")?;
+                let i_coin = need(h.find(COIN), "Coin")?;
+                let i_change = need(h.find(&["change", "modification", "variation", "changement"]), "Change")?;
+                let op_raw = get(Some(i_op));
+                let op = fold(&op_raw);
+                let account = fold(&get(h.find(&["account", "compte"])));
+                let coin = normalize_asset(&get(Some(i_coin)));
+                let Some(change) = number(&get(Some(i_change))) else { continue };
+                if change == 0.0 || coin.is_empty() {
+                    continue;
+                }
+                if ["futures", "margin", "marge", "option"].iter().any(|k| account.contains(k)) {
+                    bump(&mut skipped, "Futures / marge (non pris en charge)");
+                    continue;
+                }
+                let remark = get(h.find(&["remark", "remarque", "commentaire", "note"]));
+                let label = if remark.is_empty() { op_raw.clone() } else { format!("{op_raw} · {remark}") };
+                if BINANCE_INTERNAL.iter().any(|k| op.contains(k)) {
+                    bump(&mut skipped, &format!("Interne : {op_raw}"));
+                    continue;
+                }
+                let deposit = op == "deposit" || op == "depot" || op.contains("crypto deposit") || op.contains("depot de crypto");
+                let withdraw = op == "withdraw" || op == "retrait" || op.contains("crypto withdraw") || op.contains("retrait de crypto");
+                if op.contains("fiat") || (is_fiat(&coin) && (deposit || withdraw)) {
+                    bump(&mut skipped, "Dépôt ou retrait d'euros");
+                    continue;
+                }
+                if deposit {
+                    push(&mut txs, TxKind::Deposit, vec![Leg::new(&coin, change.abs())], label);
+                } else if withdraw {
+                    push(&mut txs, TxKind::Withdrawal, vec![Leg::new(&coin, -change.abs())], label);
+                } else if op.contains("card spending") || op.contains("card payment") || op.contains("paiement par carte") || op.contains("depense") {
+                    if !is_fiat(&coin) {
+                        push(&mut txs, TxKind::Spend, vec![Leg::new(&coin, change)], label);
+                    }
+                } else if BINANCE_REWARD.iter().any(|k| op.contains(k)) && change > 0.0 && !op.contains("transaction") {
+                    push(&mut txs, TxKind::Reward, vec![Leg::new(&coin, change)], label);
+                } else {
+                    let leg = if op.contains("fee") || op.contains("frais") { Leg::fee(&coin, change) } else { Leg::new(&coin, change) };
+                    groups.entry(ts).or_default().push((leg, op_raw.clone()));
+                }
             }
-            txs.push(single(TxKind::Spend, vec![Leg::new(&coin, change)]));
-        } else if BINANCE_REWARD.iter().any(|k| op.contains(k)) && change > 0.0 && !op.contains("transaction") {
-            txs.push(single(TxKind::Reward, vec![Leg::new(&coin, change)]));
-        } else {
-            let leg = if op.contains("fee") { Leg::fee(&coin, change) } else { Leg::new(&coin, change) };
-            groups.entry(ts).or_default().push((leg, op_raw.clone()));
+            BinanceFormat::Trades => {
+                let pair = get(h.find(&["pair", "paire", "market", "marche", "symbol", "symbole"]));
+                let Some(buy) = is_buy(&get(h.find(&["side", "cote", "sens", "direction", "type"]))) else {
+                    bump(&mut skipped, "Sens d'ordre illisible");
+                    continue;
+                };
+                let i_exec = h.find(&["executed", "execute", "quantite executee", "filled", "rempli"]);
+                let i_amount = h.find(&["amount", "montant", "quantite", "quantity"]);
+                let i_total = h.find(&["total", "trading total", "montant total", "total des transactions"]);
+                // Ancien format : Executed « 0.01BTC », Amount « 80EUR ». Nouveau : Amount 0.01, Total 80.
+                let (base_s, quote_s) = match i_exec {
+                    Some(_) => (get(i_exec), get(i_total.or(i_amount))),
+                    None => (get(i_amount), get(i_total)),
+                };
+                let (Some((bq, ba)), Some((qq, qa))) = (qty_asset(&base_s), qty_asset(&quote_s)) else { continue };
+                let split = split_pair(&pair);
+                let base = if ba.is_empty() { split.as_ref().map(|s| s.0.clone()).unwrap_or_default() } else { ba };
+                let quote = if qa.is_empty() { split.as_ref().map(|s| s.1.clone()).unwrap_or_default() } else { qa };
+                if base.is_empty() || quote.is_empty() || bq == 0.0 {
+                    bump(&mut skipped, "Paire illisible");
+                    continue;
+                }
+                let sign = if buy { 1.0 } else { -1.0 };
+                let mut legs = vec![Leg::new(&base, sign * bq.abs()), Leg::new(&quote, -sign * qq.abs())];
+                if let Some((fq, fa)) = qty_asset(&get(h.find(FEE)))
+                    && fq != 0.0
+                {
+                    let fa = if fa.is_empty() { normalize_asset(&get(h.find(&["fee coin", "fee asset", "jeton de frais", "devise des frais", "actif des frais", "frais (jeton)"]))) } else { fa };
+                    if !fa.is_empty() {
+                        legs.push(Leg::fee(&fa, fq));
+                    }
+                }
+                let Some(kind) = kind_from_legs(&legs) else { continue };
+                push(&mut txs, kind, legs, format!("{} {pair}", if buy { "Achat" } else { "Vente" }));
+            }
+            BinanceFormat::Convert => {
+                let (Some((sq, sa)), Some((bq, ba))) = (
+                    qty_asset(&get(h.find(&["sell", "vendre", "vente", "from", "de"]))),
+                    qty_asset(&get(h.find(&["buy", "acheter", "achat", "to", "vers", "a"]))),
+                ) else {
+                    continue;
+                };
+                if sa.is_empty() || ba.is_empty() {
+                    bump(&mut skipped, "Conversion illisible");
+                    continue;
+                }
+                let legs = vec![Leg::new(&sa, -sq.abs()), Leg::new(&ba, bq.abs())];
+                let Some(kind) = kind_from_legs(&legs) else { continue };
+                push(&mut txs, kind, legs, format!("Conversion {sa} → {ba}"));
+            }
+            BinanceFormat::CardBuy => {
+                let (Some((paid, pa)), Some((got, ga))) =
+                    (qty_asset(&get(h.find(AMOUNT))), qty_asset(&get(h.find(&["final amount", "montant final"]))))
+                else {
+                    continue;
+                };
+                if pa.is_empty() || ga.is_empty() {
+                    bump(&mut skipped, "Achat illisible");
+                    continue;
+                }
+                let fee = qty_asset(&get(h.find(FEE))).filter(|(q, a)| *q != 0.0 && (a.is_empty() || *a == pa)).map(|(q, _)| q.abs()).unwrap_or(0.0);
+                let mut legs = vec![Leg::new(&ga, got.abs()), Leg::new(&pa, -(paid.abs() - fee))];
+                if fee > 0.0 {
+                    legs.push(Leg::fee(&pa, fee));
+                }
+                let Some(kind) = kind_from_legs(&legs) else { continue };
+                let method = get(h.find(&["method", "methode", "moyen de paiement", "methode de paiement"]));
+                push(&mut txs, kind, legs, if method.is_empty() { "Achat de crypto".into() } else { format!("Achat de crypto · {method}") });
+            }
+            BinanceFormat::Deposits | BinanceFormat::Withdrawals => {
+                let coin = normalize_asset(&get(h.find(COIN)));
+                let Some(amount) = number(&get(h.find(AMOUNT))) else { continue };
+                if coin.is_empty() || amount == 0.0 {
+                    continue;
+                }
+                if is_fiat(&coin) {
+                    bump(&mut skipped, "Dépôt ou retrait d'euros");
+                    continue;
+                }
+                if format == BinanceFormat::Deposits {
+                    push(&mut txs, TxKind::Deposit, vec![Leg::new(&coin, amount.abs())], format!("Dépôt {coin}"));
+                } else {
+                    let mut legs = vec![Leg::new(&coin, -amount.abs())];
+                    if let Some(fee) = number(&get(h.find(FEE))).filter(|f| *f != 0.0) {
+                        legs.push(Leg::fee(&coin, fee));
+                    }
+                    push(&mut txs, TxKind::Withdrawal, legs, format!("Retrait {coin}"));
+                }
+            }
+            BinanceFormat::Fiat => bump(&mut skipped, "Dépôt ou retrait d'euros"),
         }
     }
     for (ts, lines) in groups {
@@ -309,48 +634,27 @@ fn binance_statement(text: &str) -> Result<ParsedFile> {
     txs.sort_by_key(|t| t.ts);
     Ok(ParsedFile {
         platform: "binance".into(),
-        format: "Historique des transactions Binance".into(),
+        format: format.label().into(),
+        complete: format == BinanceFormat::Statement,
+        note: format.note().map(String::from),
         txs,
         skipped: skipped.into_iter().collect(),
     })
 }
 
-/// « 0.0123BTC » → (0.0123, « BTC »).
-fn qty_asset(s: &str) -> Option<(f64, String)> {
-    let s = s.trim().replace(',', "");
-    let split = s.find(|c: char| c.is_ascii_alphabetic())?;
-    let (q, a) = s.split_at(split);
-    Some((q.parse().ok()?, normalize_asset(a)))
-}
-
-fn binance_trades(text: &str) -> Result<ParsedFile> {
-    let mut rdr = reader(text);
-    let head: Vec<String> = rdr.headers().map_err(|e| Error::Invalid(e.to_string()))?.iter().map(|h| h.to_lowercase()).collect();
-    let col = |name: &str| head.iter().position(|h| h.starts_with(name)).ok_or_else(|| Error::Invalid(format!("colonne {name} absente")));
-    let (i_ts, i_side, i_exec, i_amount, i_fee) = (col("date")?, col("side")?, col("executed")?, col("amount")?, col("fee")?);
-    let mut txs = Vec::new();
-    for (n, rec) in rdr.records().enumerate() {
-        let Ok(r) = rec else { continue };
-        let Some(ts) = parse_ts(r.get(i_ts).unwrap_or("")) else { continue };
-        let buy = r.get(i_side).unwrap_or("").eq_ignore_ascii_case("buy");
-        let (Some((eq, ea)), Some((aq, aa))) = (qty_asset(r.get(i_exec).unwrap_or("")), qty_asset(r.get(i_amount).unwrap_or(""))) else { continue };
-        let sign = if buy { 1.0 } else { -1.0 };
-        let mut legs = vec![Leg::new(&ea, sign * eq), Leg::new(&aa, -sign * aq)];
-        if let Some((fq, fa)) = qty_asset(r.get(i_fee).unwrap_or("")) && fq > 0.0 {
-            legs.push(Leg::fee(&fa, fq));
+impl BinanceFormat {
+    /// Préfixe des identifiants ; le relevé garde ceux des versions précédentes.
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Statement => "st",
+            Self::Trades => "tr",
+            Self::Convert => "cv",
+            Self::CardBuy => "cb",
+            Self::Deposits => "dp",
+            Self::Withdrawals => "wd",
+            Self::Fiat => "fi",
         }
-        let Some(kind) = kind_from_legs(&legs) else { continue };
-        txs.push(NewTx {
-            platform: "binance".into(),
-            external_id: format!("tr-{}-{n}-{}", ts.timestamp(), short_hash(&r.iter().collect::<Vec<_>>().join(","))),
-            ts,
-            kind,
-            eur_cents: legs.iter().find(|l| l.asset == "EUR" && !l.fee).map(|l| (l.qty.abs() * 100.0).round() as i64),
-            legs,
-            label: format!("{} {}", if buy { "Achat" } else { "Vente" }, r.get(col("pair")?).unwrap_or("")),
-        });
     }
-    Ok(ParsedFile { platform: "binance".into(), format: "Historique des ordres Binance (Trade History)".into(), txs, skipped: vec![] })
 }
 
 #[cfg(test)]
@@ -422,5 +726,94 @@ mod tests {
         let f = parse(t.as_bytes()).unwrap();
         assert_eq!(f.txs[0].kind, TxKind::Buy);
         assert_eq!(f.txs[0].legs[1], Leg::new("EUR", -80.0));
+    }
+
+    #[test]
+    fn parses_binance_french_deposits() {
+        // En-tête réel de l'export « Historique de dépôts » en français.
+        let t = "\u{feff}Durée,Jeton,Réseau,Montant,Adresse,ID de transaction,Statut\n\
+2021-05-03 10:51:00,BTC,BTC,0.01473475,1abc,aa11,Completed\n\
+2021-04-30 23:38:03,XLM,XLM,377.0495702,GABC,bb22,Completed\n\
+2021-04-29 10:00:00,ETH,ETH,1,0xabc,cc33,Failed\n";
+        let f = parse_named(t.as_bytes(), Some("Binance-Historique-de-dépôts-202612041438UTC1-part1-of1.csv")).unwrap();
+        assert_eq!(f.platform, "binance");
+        assert_eq!(f.format, "Historique des dépôts Binance");
+        assert!(!f.complete && f.note.is_some());
+        assert_eq!(f.txs.len(), 2);
+        assert!(f.txs.iter().all(|t| t.kind == TxKind::Deposit));
+        assert_eq!(f.txs[0].legs, vec![Leg::new("XLM", 377.0495702)]);
+        assert_eq!(f.skipped.len(), 1);
+        // Sans nom de fichier, pas de colonne frais : des dépôts aussi.
+        assert_eq!(parse(t.as_bytes()).unwrap().format, "Historique des dépôts Binance");
+    }
+
+    #[test]
+    fn parses_binance_withdrawals() {
+        let t = "Durée,Jeton,Réseau,Montant,Frais,Adresse,ID de transaction,Statut\n2021-06-01 08:00:00,BTC,BTC,0.5,0.0005,bc1q,dd44,Terminé\n";
+        let f = parse_named(t.as_bytes(), Some("Binance-Historique-de-retraits.csv")).unwrap();
+        assert_eq!(f.txs[0].kind, TxKind::Withdrawal);
+        assert_eq!(f.txs[0].legs, vec![Leg::new("BTC", -0.5), Leg::fee("BTC", 0.0005)]);
+        let en = "Time,Coin,Network,Amount,Fee,Address,TXID,Status\n2021-06-01 08:00:00,BTC,BTC,0.5,0.0005,bc1q,dd44,Completed\n";
+        assert_eq!(parse(en.as_bytes()).unwrap().txs[0].kind, TxKind::Withdrawal);
+    }
+
+    #[test]
+    fn parses_binance_french_statement() {
+        let t = "ID utilisateur,Heure UTC,Compte,Opération,Jeton,Modification,Remarque\n\
+1,2020-01-05 10:05:00,Spot,Buy,BTC,\"0,06\",\n\
+1,2020-01-05 10:05:00,Spot,Buy,EUR,-450,\n\
+1,2020-01-05 10:05:00,Spot,Frais,BTC,\"-0,00006\",\n\
+1,2020-02-01 10:00:00,Spot,Dépôt,ETH,1,\n\
+1,2020-03-01 10:00:00,Spot,Transfert entre comptes,ETH,-1,\n";
+        let f = parse(t.as_bytes()).unwrap();
+        assert!(f.complete);
+        let kinds: Vec<TxKind> = f.txs.iter().map(|t| t.kind).collect();
+        assert_eq!(kinds, vec![TxKind::Buy, TxKind::Deposit]);
+        assert_eq!(f.txs[0].eur_cents, Some(450_00));
+    }
+
+    #[test]
+    fn parses_binance_spot_trades_new_format_with_timezone() {
+        let t = "Date(UTC+1),Pair,Side,Price,Executed,Amount,Fee\n2022-01-01 11:00:00,ETHUSDT,SELL,3000,0.1ETH,300USDT,0.3USDT\n";
+        let f = parse(t.as_bytes()).unwrap();
+        assert_eq!(f.txs[0].ts.to_rfc3339(), "2022-01-01T10:00:00+00:00");
+        assert_eq!(f.txs[0].legs, vec![Leg::new("ETH", -0.1), Leg::new("USDT", 300.0), Leg::fee("USDT", 0.3)]);
+        let n = "Date(UTC),Paire,Côté,Prix,Montant,Total,Frais,Jeton de frais\n2022-01-01 10:00:00,BTCEUR,Achat,40000,\"0,01\",400,\"0,00001\",BTC\n";
+        let f = parse(n.as_bytes()).unwrap();
+        assert_eq!(f.format, "Historique des trades Binance");
+        assert_eq!(f.txs[0].kind, TxKind::Buy);
+        assert_eq!(f.txs[0].legs, vec![Leg::new("BTC", 0.01), Leg::new("EUR", -400.0), Leg::fee("BTC", 0.00001)]);
+    }
+
+    #[test]
+    fn parses_binance_convert_and_card_buys() {
+        let c = "Date,Portefeuille,Paire,Type,Vendre,Acheter,Prix,Prix inverse,Date de mise à jour,Statut\n2022-02-01 10:00:00,Spot,BTC/ETH,Market,0.01 BTC,0.15 ETH,15,0.066,2022-02-01 10:00:01,Successful\n";
+        let f = parse(c.as_bytes()).unwrap();
+        assert_eq!(f.format, "Historique des conversions Binance");
+        assert_eq!(f.txs[0].legs, vec![Leg::new("BTC", -0.01), Leg::new("ETH", 0.15)]);
+        let b = "Date(UTC),Method,Amount,Price,Fees,Final Amount,Status,Transaction ID\n2021-01-10 09:00:00,Card,100.00 EUR,30000 EUR/BTC,1.80 EUR,0.00327 BTC,Completed,x1\n";
+        let f = parse(b.as_bytes()).unwrap();
+        assert_eq!(f.txs[0].kind, TxKind::Buy);
+        assert_eq!(f.txs[0].legs, vec![Leg::new("BTC", 0.00327), Leg::new("EUR", -98.2), Leg::fee("EUR", 1.8)]);
+        assert_eq!(f.txs[0].eur_cents, Some(98_20));
+        let fiat = "Date(UTC),Coin,Amount,Status,Payment Method,Indicated Amount,Fee,Order ID\n2021-01-09 09:00:00,EUR,500,Successful,Bank Transfer,500,0,o1\n";
+        let f = parse(fiat.as_bytes()).unwrap();
+        assert!(f.txs.is_empty() && f.note.is_some());
+    }
+
+    #[test]
+    fn coinbase_two_line_converts_earn_and_sell_spread() {
+        let t = "ID,Timestamp,Transaction Type,Asset,Quantity Transacted,Price Currency,Price at Transaction,Subtotal,Total (inclusive of fees and/or spread),Fees and/or Spread,Notes,Sender Address,Recipient Address\n\
+a1,2024-03-05 07:58:17 UTC,Convert,BTC,0.00207457,EUR,€61000,€127.12,€130.39,€3.31,Converted 789.4581325 DOGE to 0.00207457 BTC,,\n\
+a2,2024-03-05 07:58:16 UTC,Convert,DOGE,-789.4581325,EUR,€0.16,€130.39,€130.39,€0.00,Converted 789.4581325 DOGE to 0.00207457 BTC,,\n\
+a3,2021-04-30 22:22:17 UTC,Sell,ETH,-0.17876925,EUR,€2276,€407.00,€405.04,€1.96,Sold 0.17876925 ETH for 400.94 EUR,,\n\
+a4,2021-02-11 23:18:00 UTC,Receive,CGLD,0.42098173,EUR,€3.9,€1.64,€1.64,€0.00,Received 0.42098173 CGLD from Coinbase Earn,,\n";
+        let f = parse(t.as_bytes()).unwrap();
+        assert_eq!(f.txs.len(), 3);
+        assert_eq!(f.txs[0].legs, vec![Leg::new("DOGE", -789.4581325), Leg::new("BTC", 0.00207457)]);
+        let sell = &f.txs[1];
+        let net: f64 = sell.legs.iter().filter(|l| l.asset == "EUR").map(|l| l.qty).sum();
+        assert!((net - 400.94).abs() < 1e-6);
+        assert_eq!(f.txs[2].kind, TxKind::Reward);
     }
 }

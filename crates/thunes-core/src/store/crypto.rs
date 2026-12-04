@@ -89,8 +89,28 @@ impl Store {
                 "DELETE FROM crypto_txs WHERE platform = ?1 AND source = 'api' AND ts >= ?2 AND ts <= ?3",
                 params![platform, fmt(&lo), fmt(&hi)],
             )?;
+            // Un export complet fait foi sur sa période : ce qu'un export précédent avait lu
+            // et qu'il ne contient plus (lecture corrigée depuis) disparaît. Les opérations
+            // gardées conservent leurs précisions (classement, prix d'acquisition).
+            let ids: std::collections::HashSet<&str> = txs.iter().map(|t| t.external_id.as_str()).collect();
+            let old: Vec<(i64, String)> = self
+                .conn
+                .prepare("SELECT id, external_id FROM crypto_txs WHERE platform = ?1 AND source = 'csv' AND ts >= ?2 AND ts <= ?3")?
+                .query_map(params![platform, fmt(&lo), fmt(&hi)], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<std::result::Result<_, _>>()?;
+            for (id, ext) in old {
+                if !ids.contains(ext.as_str()) {
+                    out.replaced += self.conn.execute("DELETE FROM crypto_txs WHERE id = ?1", [id])?;
+                }
+            }
         }
         let mut exists_fp = self.conn.prepare("SELECT 1 FROM crypto_txs WHERE fp = ?1 LIMIT 1")?;
+        // Un dépôt ou un retrait lu dans deux exports (relevé, historique des dépôts, API)
+        // n'a pas toujours la même heure : même quantité à quelques heures près = doublon.
+        // Seulement face aux opérations déjà là : deux dépôts identiques d'un même fichier restent deux.
+        let before: i64 = self.conn.query_row("SELECT COALESCE(MAX(id), 0) FROM crypto_txs", [], |r| r.get(0))?;
+        let mut near = self.conn.prepare("SELECT fp FROM crypto_txs WHERE platform = ?1 AND kind = ?2 AND ts >= ?3 AND ts <= ?4 AND id <= ?5")?;
+        let tail = |fp: &str| fp.splitn(3, '|').nth(2).unwrap_or("").to_string();
         let mut insert = self.conn.prepare(
             "INSERT INTO crypto_txs (platform, source, external_id, fp, ts, kind, legs, eur_cents, label)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
@@ -106,6 +126,18 @@ impl Store {
             if exists_fp.exists([&fp])? {
                 out.duplicates += 1;
                 continue;
+            }
+            if matches!(t.kind, TxKind::Deposit | TxKind::Withdrawal) {
+                let w = chrono::Duration::hours(6);
+                let mine = tail(&fp);
+                let found = near
+                    .query_map(params![platform, t.kind.as_str(), fmt(&(t.ts - w)), fmt(&(t.ts + w)), before], |r| r.get::<_, String>(0))?
+                    .filter_map(|r| r.ok())
+                    .any(|f| tail(&f) == mine);
+                if found {
+                    out.duplicates += 1;
+                    continue;
+                }
             }
             let legs = serde_json::to_string(&t.legs).expect("JSON");
             let n = insert.execute(params![platform, source, t.external_id, fp, ts, t.kind.as_str(), legs, t.eur_cents, t.label])?;
@@ -161,7 +193,7 @@ impl Store {
     /// Plus ancienne et plus récente opération d'une plateforme, par source.
     pub fn crypto_range(&self, platform: &str, source: &str) -> Result<Option<(DateTime<Utc>, DateTime<Utc>)>> {
         let r: (Option<String>, Option<String>) = self.conn.query_row(
-            "SELECT MIN(ts), MAX(ts) FROM crypto_txs WHERE platform = ?1 AND source = ?2",
+            "SELECT MIN(ts), MAX(ts) FROM crypto_txs WHERE platform = ?1 AND (source = ?2 OR source LIKE ?2 || '\\_%' ESCAPE '\\')",
             params![platform, source],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -259,6 +291,31 @@ mod tests {
             eur_cents: Some(100_00),
             label: "Buy".into(),
         }
+    }
+
+    fn dep(ts: &str, qty: f64, id: &str) -> NewTx {
+        NewTx { kind: TxKind::Deposit, legs: vec![Leg::new("BTC", qty)], eur_cents: None, ..t(ts, qty, id) }
+    }
+
+    #[test]
+    fn partial_export_keeps_api_and_merges_same_deposit() {
+        let s = Store::in_memory().unwrap();
+        // Relevé complet : un dépôt et un achat.
+        s.save_crypto_txs("binance", "csv", &[dep("2021-05-03T10:50:12Z", 0.5, "st-1"), t("2021-06-01T10:00:00Z", 0.1, "st-2")]).unwrap();
+        // Historique des dépôts : même dépôt, heure un peu différente ; deux dépôts identiques nouveaux.
+        let r = s
+            .save_crypto_txs(
+                "binance",
+                "csv_partiel",
+                &[dep("2021-05-03T10:51:00Z", 0.5, "dp-1"), dep("2021-07-01T10:00:00Z", 0.2, "dp-2"), dep("2021-07-01T10:30:00Z", 0.2, "dp-3")],
+            )
+            .unwrap();
+        assert_eq!((r.added, r.duplicates, r.replaced), (2, 1, 0));
+        // Avant la fin du relevé complet : ignoré ; après : ajouté, même si un export partiel va plus loin.
+        assert_eq!(s.save_crypto_txs("binance", "api", &[t("2021-05-15T10:00:00Z", 0.3, "api-1")]).unwrap().added, 0);
+        assert_eq!(s.save_crypto_txs("binance", "api", &[t("2021-08-01T10:00:00Z", 0.3, "api-2")]).unwrap().added, 1);
+        let range = s.crypto_range("binance", "csv").unwrap().unwrap();
+        assert_eq!(range.1.to_rfc3339(), "2021-07-01T10:30:00+00:00");
     }
 
     #[test]

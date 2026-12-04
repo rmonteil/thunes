@@ -345,11 +345,25 @@
             {#if !p.csv_range && !p.link_id && p.platform !== "perso"}Aucune source{/if}
             {#if p.platform === "perso"}Cryptos envoyées hors des plateformes{/if}
           </div>
-          {#if p.synced_cents !== null && p.value_cents > 0 && Math.abs(p.synced_cents - p.value_cents) > Math.max(5000, p.synced_cents * 0.05)}
-            <p class="field-warn">
-              Le solde lu par l'API ({money0(p.synced_cents)}) diffère de l'historique ({money0(p.value_cents)}) : il manque
-              sans doute des opérations ; importe l'export complet.
-            </p>
+          {#if p.gaps.length}
+            <details class="gaps">
+              <summary class="field-warn">
+                {p.gaps.length === 1 ? `1 jeton ne correspond pas` : `${p.gaps.length} jetons ne correspondent pas`} au solde lu par l'API{#if p.api_balances_on} le {date(p.api_balances_on)}{/if}
+              </summary>
+              <ul class="small">
+                {#each p.gaps as g (g.asset)}
+                  <li>
+                    <strong>{g.asset}</strong> : API {qty(g.api_qty)}, historique {qty(g.history_qty)}
+                    <span class="muted">({g.api_qty > g.history_qty ? "+" : "−"}{qty(Math.abs(g.api_qty - g.history_qty))}{#if g.value_cents !== null}, ≈ {money0(Math.abs(g.value_cents))}{/if})</span>
+                  </li>
+                {/each}
+              </ul>
+              <p class="muted small">
+                {#if p.csv_range}Ton export couvre du {date(p.csv_range[0])} au {date(p.csv_range[1])} : vérifie qu'il part bien de l'ouverture du compte.{/if}
+                Plus sur l'API : réceptions ou récompenses (staking, Earn) absentes de l'historique.
+                Moins sur l'API : envois ou frais de réseau absents. Les plus-values restent calculées, mais elles seront plus justes avec l'export complet.
+              </p>
+            </details>
           {/if}
           <div class="p-actions">
             {#if p.account_id}<button class="linklike small" onclick={() => { nav.cryptoOpen = false; openAccount(p.account_id!); }}>Fiche du compte</button>{/if}
@@ -743,6 +757,9 @@
   .small-btn { padding: 4px 10px; font-size: 13px; }
   .platforms { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
   .platform { display: flex; flex-direction: column; gap: 6px; }
+  .gaps summary { cursor: pointer; }
+  .gaps ul { margin: 6px 0; padding-left: 18px; }
+  .gaps li { margin: 2px 0; }
   .p-head { display: flex; justify-content: space-between; }
   .p-actions { display: flex; gap: 12px; flex-wrap: wrap; }
   table { width: 100%; border-collapse: collapse; }
