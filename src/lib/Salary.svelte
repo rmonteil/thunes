@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { dropzone } from "./drop.svelte";
   // Budget › Salaire : bulletins de paie (saisis ou importés en PDF, vérifiés
   // avant enregistrement), évolution année par année face à l'inflation, et ce
@@ -14,7 +15,7 @@
   import TaxCard from "./TaxCard.svelte";
   import { GLOSSARY, PAYSLIP_HELP } from "./help";
   import { amountField, money, money0, moneyCompact, parseAmount, percent, shareOf, today } from "./format";
-  import { go, openBudgetEditor, openImport } from "./nav.svelte";
+  import { go, nav, openBudgetEditor, openImport } from "./nav.svelte";
   import { cssVar } from "./theme.svelte";
 
   let {
@@ -175,6 +176,13 @@
     formError = "";
     editing = { p: blank(), evidence: {}, notes: [], file: null };
   }
+  // Arrivée par « + Ajouter › J'ai reçu ma paie » ou « Ce qu'il manque » : formulaire ouvert.
+  $effect(() => {
+    if (nav.intent === "payslip" && ov) {
+      nav.intent = null;
+      untrack(openNew);
+    }
+  });
   function openEdit(p: Payslip) {
     formError = "";
     editing = { p: { ...p }, evidence: {}, notes: [], file: null };

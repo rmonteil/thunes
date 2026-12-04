@@ -19,11 +19,34 @@ export const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-/** Convertit « 12 345,67 » ou « 12345.67 » en centimes. */
+/**
+ * Convertit un montant tapé à la main en centimes : « 12 345,67 », « 12345.67 »,
+ * « 3.300,50 » (point des milliers), « 1,5k » ou « 2 k€ » (milliers). Null si illisible.
+ */
 export function parseEuros(input: string): number | null {
-  const clean = input.replace(/[\s  €]/g, "").replace(",", ".");
-  if (!/^-?\d+(\.\d{0,2})?$/.test(clean)) return null;
-  return Math.round(parseFloat(clean) * 100);
+  let clean = input.replace(/[\s\u00a0\u202f€]/g, "").replace(/eur(os?)?$/i, "");
+  let factor = 1;
+  if (/k$/i.test(clean)) {
+    factor = 1000;
+    clean = clean.slice(0, -1);
+  }
+  const lastComma = clean.lastIndexOf(",");
+  const lastDot = clean.lastIndexOf(".");
+  if (lastComma >= 0 && lastDot >= 0) {
+    // Le dernier séparateur est la virgule décimale, l'autre sépare les milliers.
+    const dec = lastComma > lastDot ? "," : ".";
+    const thousands = dec === "," ? "." : ",";
+    clean = clean.split(thousands).join("").replace(dec, ".");
+  } else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(clean) && factor === 1) {
+    clean = clean.split(".").join(""); // « 3.300 » : point des milliers
+  } else if (/^-?\d{1,3}(,\d{3}){2,}$/.test(clean)) {
+    clean = clean.split(",").join(""); // « 1,000,000 »
+  } else {
+    clean = clean.replace(",", ".");
+  }
+  const decimals = factor === 1 ? 2 : 3;
+  if (!new RegExp(`^-?\\d+(\\.\\d{0,${decimals}})?$`).test(clean)) return null;
+  return Math.round(parseFloat(clean) * factor * 100);
 }
 
 /** Montant saisi dans un champ libre : « 3 300 », « 3 300,50 », « 3300.5 € ». Null si illisible. */

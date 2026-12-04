@@ -44,7 +44,7 @@ export const SECTIONS: Section[] = [
       { tab: "vue", label: "Vue d'ensemble", question: "Combien vaut ton patrimoine, et comment il évolue.", keywords: "graphique évolution répartition" },
       { tab: "comptes", label: "Mes comptes", question: "Tous tes comptes et placements, avec leurs frais et leur rendement.", keywords: "placements frais rendement tri banques" },
       { tab: "immobilier", label: "Immobilier et crédits", question: "Tes biens, ce qu'ils valent et ce qu'il reste à rembourser.", keywords: "bien maison appartement prêt emprunt", needs: "immobilier" },
-      { tab: "crypto", label: "Crypto", question: "Combien valent tes cryptos, et ce que tu dois déclarer aux impôts.", keywords: "bitcoin coinbase binance 2086 3916", needs: "crypto" },
+      { tab: "crypto", label: "Mes cryptos", question: "Combien valent tes cryptos, et ce que tu dois déclarer aux impôts.", keywords: "bitcoin coinbase binance 2086 3916", needs: "crypto" },
     ],
   },
   {
@@ -91,7 +91,7 @@ export const SETTINGS: Section = {
   question: "Ce qu'on configure une fois.",
   subs: [
     { tab: "sources", label: "Sources et connexions", question: "Tes banques, Coinbase et Binance, et l'historique de chaque compte.", keywords: "banque connexion synchronisation" },
-    { tab: "categories", label: "Catégories", question: "Comment tes opérations sont classées.", keywords: "règles classement" },
+    { tab: "categories", label: "Règles de classement", question: "Les règles qui classent tes opérations automatiquement.", keywords: "catégories règles classement libellé" },
     { tab: "hypotheses", label: "Hypothèses", question: "Les taux utilisés par les calculs : inflation, rendements, retrait.", keywords: "inflation rendement taux" },
     { tab: "securite", label: "Sauvegarde et sécurité", question: "Une copie chiffrée de tes données, et ton mot de passe.", keywords: "backup mot de passe" },
     { tab: "apparence", label: "Apparence et menu", question: "Le thème, et les pages affichées dans le menu.", keywords: "thème sombre clair menu" },
@@ -123,6 +123,14 @@ export function pageInfo(view: View, tab: Tab | null): { title: string; question
   return { title: sub.label, question: sub.question, crumbs: [s.label] };
 }
 
+/** Chemin d'une page tel que le menu l'affiche : « Famille › Mon foyer ». À utiliser dans les messages. */
+export function pagePath(view: View, tab: Tab | null = null): string {
+  const s = sectionOf(view);
+  if (!s) return view === "import" ? IMPORT_PAGE.label : "";
+  const sub = subOf(view, tab);
+  return sub ? `${s.label} › ${sub.label}` : s.label;
+}
+
 // ---- Menu adapté au foyer ----
 
 /** Ce que le foyer possède : sert à masquer les pages qui ne le concernent pas. */
@@ -134,9 +142,10 @@ export interface Household {
   famille: boolean;
 }
 
-export function visibleSubs(section: Section, h: Household | null, showAll: boolean): SubPage[] {
+/** Pages du menu ; la page affichée y reste toujours, même masquée (arrivée par Ctrl+K ou une passerelle). */
+export function visibleSubs(section: Section, h: Household | null, showAll: boolean, current: Tab | null = null): SubPage[] {
   if (showAll || !h) return section.subs;
-  return section.subs.filter((s) => !s.needs || h[s.needs]);
+  return section.subs.filter((s) => !s.needs || h[s.needs] || s.tab === current);
 }
 
 /** Pages masquées (pour « Afficher les n pages masquées »). */

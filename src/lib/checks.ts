@@ -76,6 +76,44 @@ export function checkValuation(v: ValuationInput): Check[] {
   return out;
 }
 
+export interface DepositInput {
+  kind: AccountKind;
+  /** Montant du versement. */
+  amount: number;
+  /** Total versé après ce versement. */
+  total: number;
+  /** Plus gros versement déjà connu (hausse du cumul d'une ligne à la suivante). */
+  largest: number | null;
+}
+
+/** Contrôles propres à un versement : plafond des versements et zéro de trop. */
+export function checkDeposit(d: DepositInput): Check[] {
+  const out: Check[] = [];
+  const ic = INVESTED_CEILINGS[d.kind];
+  if (ic && d.total > ic.cents)
+    out.push({
+      level: "warn",
+      message: `Ce versement porterait tes versements à ${money0(d.total)} : le plafond du ${ic.label} est de ${money0(ic.cents)}.`,
+    });
+  if (d.largest && d.largest > 0 && d.amount >= d.largest * 10)
+    out.push({
+      level: "warn",
+      message: `${money0(d.amount)} : ${Math.round(d.amount / d.largest)} fois ton plus gros versement (${money0(d.largest)}). Un zéro de trop ?`,
+    });
+  return out;
+}
+
+/** Plus gros versement d'un historique (lignes de la plus récente à la plus ancienne). */
+export function largestDeposit(rows: { invested_cents: number | null }[]): number | null {
+  const totals = rows.map((r) => r.invested_cents).filter((c): c is number => c !== null).reverse();
+  let best: number | null = null;
+  totals.forEach((t, i) => {
+    const step = i === 0 ? t : t - totals[i - 1];
+    if (step > 0 && (best === null || step > best)) best = step;
+  });
+  return best;
+}
+
 export interface InvestedTrend {
   invested: number;
   /** Ligne précédente ayant un total versé. */

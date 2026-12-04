@@ -41,12 +41,12 @@
       <div class="title">
         <h3 id="gaps-title">Ce qu'il manque</h3>
         <span class="muted small">
-          Données complètes à <b>{report.score} %</b>
-          · {report.gaps.length} point{report.gaps.length > 1 ? "s" : ""} à compléter{#if essentials}, dont {essentials} essentiel{essentials > 1 ? "s" : ""}{/if}
+          <b>{report.gaps.length} point{report.gaps.length > 1 ? "s" : ""} à compléter</b>{#if essentials}, dont {essentials} essentiel{essentials > 1 ? "s" : ""}{/if}
+          · fiabilité de tes chiffres : {report.score} %
         </span>
       </div>
       <div class="acts">
-        <button class="btn small" onclick={openGaps}>Tout voir</button>
+        {#if folded}<button class="btn small" onclick={openGaps}>Tout voir</button>{/if}
         <button class="btn ghost small" onclick={() => fold(!folded)} aria-expanded={!folded}>{folded ? "Déplier" : "Replier"}</button>
       </div>
     </div>

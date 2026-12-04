@@ -48,7 +48,7 @@ pub fn set_account_meta(state: State<'_, AppState>, id: i64, meta: AccountMeta) 
     })
 }
 
-/// Supprime la règle de catégorisation n° `index` (Réglages › Catégories).
+/// Supprime la règle de catégorisation n° `index` (Réglages › Règles de classement).
 /// `pattern` vérifie qu'il s'agit bien de la règle affichée.
 #[tauri::command]
 pub fn delete_category_rule(state: State<'_, AppState>, index: usize, pattern: String) -> Result<()> {
@@ -103,7 +103,7 @@ fn per_year_end(s: &thunes_core::Store, scope: &Scope, today: NaiveDate, ind: &m
                 finance::euros(gain),
                 if tax.per_room_cents.is_some() { " (plafond de ton avis d'impôt)" } else { " (plafond estimé : le montant exact est sur ton avis d'impôt)" }
             ),
-            action: Some(InsightAction { label: "Voir mon plan d'épargne".into(), view: Some("objectifs".into()), ..Default::default() }),
+            action: Some(InsightAction { label: "Voir mon plan d'épargne".into(), view: Some("objectifs".into()), tab: Some("plan".into()), ..Default::default() }),
         },
     );
     Ok(())

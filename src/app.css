@@ -240,6 +240,7 @@ label:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--focus);
 
 /* Avertissement non bloquant sous un champ (contrôle de cohérence). */
 .field-warn { color: var(--warn); font-size: 12px; line-height: 1.4; }
+.field-ok { color: var(--good); font-size: 13px; font-weight: 600; margin: 4px 0 0; }
 .field-warn::before { content: "⚠ "; }
 /* Suggestion acceptable en un clic (valeur par défaut, frais habituels…). */
 .suggest { font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
@@ -267,3 +268,8 @@ html.files-dragging [data-dropzone] {
 .tab { border: none; background: none; padding: 8px 14px; cursor: pointer; color: var(--text-secondary); border-bottom: 2px solid transparent; margin-bottom: -1px; font: inherit; }
 .tab.active { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
 .tab:hover:not(.active) { color: var(--text-primary); }
+
+/* Clic sur le fond d'une fenêtre où l'on a saisi quelque chose : elle reste ouverte et bouge un instant. */
+@keyframes nudge { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+.nudge { animation: nudge 0.25s ease-in-out 2; }
+@media (prefers-reduced-motion: reduce) { .nudge { animation: none; outline: 2px solid var(--warn); } }

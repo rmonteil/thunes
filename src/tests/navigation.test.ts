@@ -92,7 +92,7 @@ describe("menu de gauche", () => {
     const subs = [...target.querySelectorAll<HTMLButtonElement>("button.sub")].map((b) => b.textContent?.trim());
     expect(subs).toContain("Salaire et impôts");
     expect(subs).toContain("Mon foyer");
-    expect(subs).not.toContain("Crypto");
+    expect(subs).not.toContain("Mes cryptos");
     expect(subs).not.toContain("Compte commun");
     [...target.querySelectorAll<HTMLButtonElement>("button.sub")].find((b) => b.textContent?.trim() === "Projections")!.click();
     flushSync();
@@ -102,7 +102,7 @@ describe("menu de gauche", () => {
     expect(more.textContent).toContain("6 pages masquées");
     more.click();
     flushSync();
-    expect([...target.querySelectorAll("button.sub")].map((b) => b.textContent?.trim())).toContain("Crypto");
+    expect([...target.querySelectorAll("button.sub")].map((b) => b.textContent?.trim())).toContain("Mes cryptos");
     unmount(c);
     target.remove();
   });

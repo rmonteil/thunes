@@ -7,7 +7,7 @@
   import Help from "./Help.svelte";
   import { GLOSSARY, TAX_HELP } from "./help";
   import { amountField, money0, parseAmount, shareOf } from "./format";
-  import { go } from "./nav.svelte";
+  import { go, nav } from "./nav.svelte";
 
   let { tax, onChanged = () => {} }: { tax: TaxEstimate | null; onChanged?: () => void } = $props();
 
@@ -21,6 +21,14 @@
     return Number.isFinite(v) ? v : null;
   };
   const cents = (s: string) => (s.trim() ? parseAmount(s) : null);
+
+  // Arrivée par « J'ai reçu mon avis d'impôt » : la saisie s'ouvre d'elle-même.
+  $effect(() => {
+    if (nav.intent === "tax_notice") {
+      nav.intent = null;
+      open();
+    }
+  });
 
   async function open() {
     error = "";

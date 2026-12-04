@@ -1,37 +1,58 @@
 <script lang="ts">
   // Le bouton « + » : on part de ce qui vient d'arriver (« j'ai reçu ma paie »),
   // pas de l'écran où ça se range. Chaque choix ouvre le bon formulaire au bon endroit.
-  import { onMount } from "svelte";
-  import { go, importFiles, openGift, openImport } from "./nav.svelte";
+  import { onMount, tick } from "svelte";
+  import type { Account } from "./api";
+  import { INVESTMENT_KINDS, KIND_LABELS } from "./format";
+  import { go, importFiles, openAccount, openGift, openImport, openNewPerson, openPayslipForm, openTaxNotice } from "./nav.svelte";
 
   type Action = "add-account" | "add-property";
-  let { onClose, onAction }: { onClose: () => void; onAction: (a: Action) => void } = $props();
+  let { onClose, onAction, accounts = [] }: { onClose: () => void; onAction: (a: Action) => void; accounts?: Account[] } = $props();
+
+  /** Placements qui reçoivent des versements (PEA, assurance vie, PER…). */
+  const placements = $derived(accounts.filter((a) => !a.archived && INVESTMENT_KINDS.includes(a.kind)));
+  /** Deuxième étape : « Sur quel placement ? ». */
+  let choosing = $state(false);
+  let choices = $state<HTMLElement | undefined>();
+  async function deposit() {
+    if (placements.length === 1) return depositOn(placements[0]);
+    choosing = true;
+    await tick();
+    choices?.querySelector<HTMLButtonElement>("button")?.focus();
+  }
+  function depositOn(a: Account) {
+    onClose();
+    go("patrimoine", "comptes");
+    openAccount(a.id, "deposit");
+  }
 
   interface Event { id: string; label: string; hint: string; where: string; keywords: string; run: () => void }
   const EVENTS: Event[] = [
     { id: "paie", label: "J'ai reçu ma paie", hint: "Ajoute le bulletin, en PDF ou en photo", where: "Budget › Salaire et impôts",
-      keywords: "salaire bulletin fiche de paie", run: () => go("budget", "salaire") },
+      keywords: "salaire bulletin fiche de paie", run: () => openPayslipForm() },
     { id: "releve", label: "J'ai reçu un relevé de compte", hint: "Thunes lit les opérations et te les montre avant d'enregistrer", where: "Importer des relevés",
       keywords: "relevé banque pdf csv ofx export coinbase binance historique", run: () => openImport() },
     { id: "compte", label: "J'ai ouvert un compte ou un placement", hint: "Livret, PEA, assurance vie, PER, crypto…", where: "Patrimoine › Mes comptes",
       keywords: "livret pea cto assurance vie per crypto épargne salariale nouveau compte", run: () => { go("patrimoine", "comptes"); onAction("add-account"); } },
-    { id: "versement", label: "J'ai versé de l'argent sur un placement", hint: "Ouvre la fiche du compte pour noter sa valeur et le total versé", where: "Patrimoine › Mes comptes",
-      keywords: "versement valeur mise à jour total versé", run: () => go("patrimoine", "comptes") },
+    { id: "versement", label: "J'ai versé de l'argent sur un placement", hint: "Choisis le placement : Thunes met le total versé à jour tout seul", where: "Fiche du placement",
+      keywords: "versement valeur mise à jour total versé pea assurance vie per", run: () => {} },
     { id: "bien", label: "J'achète un bien ou je prends un crédit", hint: "Le bien, son prêt et l'assurance emprunteur", where: "Patrimoine › Immobilier et crédits",
       keywords: "maison appartement immobilier prêt emprunt crédit", run: () => { go("patrimoine", "immobilier"); onAction("add-property"); } },
     { id: "impot", label: "J'ai reçu mon avis d'impôt", hint: "Il donne ta tranche d'imposition exacte à tous les calculs", where: "Budget › Salaire et impôts",
-      keywords: "avis impôt tmi revenu fiscal", run: () => go("budget", "salaire") },
+      keywords: "avis impôt tmi revenu fiscal", run: () => openTaxNotice() },
     { id: "donation", label: "J'ai fait ou reçu une donation", hint: "Argent, bien, nue-propriété", where: "Famille › Donations",
-      keywords: "donner don héritage nue-propriété usufruit", run: () => openGift(null) },
+      keywords: "donner don nue-propriété usufruit", run: () => openGift(null) },
+    { id: "heritage", label: "J'ai hérité", hint: "Ajoute ce que tu as reçu : compte, placement ou bien immobilier", where: "Patrimoine › Mes comptes",
+      keywords: "héritage succession décès hériter legs", run: () => { go("patrimoine", "comptes"); onAction("add-account"); } },
     { id: "famille", label: "Ma famille change", hint: "Mariage, pacs, naissance, décès", where: "Famille › Mon foyer",
-      keywords: "mariage pacs naissance enfant conjoint décès personne", run: () => go("famille", "foyer") },
+      keywords: "mariage pacs naissance enfant conjoint décès personne", run: () => openNewPerson() },
     { id: "connexion", label: "Je veux une mise à jour automatique", hint: "Coinbase, Binance, ou ta banque (configuration avancée)", where: "Réglages › Sources et connexions",
       keywords: "connexion synchronisation api banque automatique", run: () => go("reglages", "sources") },
   ];
 
   let query = $state("");
-  let input: HTMLInputElement;
-  let picker: HTMLInputElement;
+  let input = $state<HTMLInputElement>();
+  let picker = $state<HTMLInputElement>();
   const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const shown = $derived.by(() => {
     const words = norm(query.trim()).split(/\s+/).filter(Boolean);
@@ -43,7 +64,14 @@
   });
 
   function pick(e: Event) {
+    if (e.id === "versement" && placements.length) return void deposit();
     onClose();
+    if (e.id === "versement") {
+      // Aucun placement : on propose d'en ajouter un.
+      go("patrimoine", "comptes");
+      onAction("add-account");
+      return;
+    }
     e.run();
   }
   function files(list: FileList | null) {
@@ -54,11 +82,25 @@
   onMount(() => input?.focus());
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } }} />
+<svelte:window onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); if (choosing) choosing = false; else onClose(); } }} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="veil" onclick={(e) => e.target === e.currentTarget && onClose()}>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="add-title">
+    {#if choosing}
+    <div>
+      <h2 id="add-title">Sur quel placement ?</h2>
+      <p class="muted small">Thunes ouvre sa fiche sur « J'ai fait un versement » : tu n'as qu'à saisir le montant et la date.</p>
+    </div>
+    <div class="grid" bind:this={choices}>
+      {#each placements as a (a.id)}
+        <button class="event" onclick={() => depositOn(a)}>
+          <strong>{a.name}</strong><span class="muted small">{KIND_LABELS[a.kind]}{a.institution ? ` · ${a.institution}` : ""}</span>
+        </button>
+      {/each}
+    </div>
+    <div><button class="btn" onclick={() => (choosing = false)}>‹ Retour</button></div>
+    {:else}
     <div>
       <h2 id="add-title">Qu'est-ce qui s'est passé ?</h2>
       <p class="muted small">Choisis ce qui t'arrive : Thunes ouvre le bon formulaire, au bon endroit.</p>
@@ -75,11 +117,12 @@
       {/each}
       {#if !shown.length}<p class="muted">Rien ne correspond. Essaie un autre mot, ou cherche partout avec Ctrl+K.</p>{/if}
     </div>
-    <button class="drop" onclick={() => picker.click()}>
+    <button class="drop" onclick={() => picker?.click()}>
       <strong>Ou dépose un fichier n'importe où dans la fenêtre</strong>
       <span class="small">Relevé, bulletin de paie, tableau d'amortissement, export crypto : Thunes reconnaît son type. Clique pour en choisir un.</span>
     </button>
     <input bind:this={picker} type="file" multiple hidden onchange={(e) => files(e.currentTarget.files)} />
+    {/if}
   </div>
 </div>
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Premier lancement : qui tu es, ton foyer, puis ton patrimoine. Une seule carte,
-  // trois étapes ; tout se modifie ensuite dans Réglages › Personnes.
+  // trois étapes ; tout se modifie ensuite dans Famille › Mon foyer.
   import { onMount } from "svelte";
   import { api, errorMessage, type AccountKind, type Relation, type Union } from "./api";
   import { loadPersons, people } from "./scope.svelte";
@@ -106,7 +106,7 @@
     }
   }
   const others = $derived(people.list.filter((p) => p.relation !== "moi"));
-  const REL: Partial<Record<Relation, string>> = { conjoint: "Conjoint(e)", enfant: "Enfant", parent: "Parent", autre: "Autre" };
+  const REL: Partial<Record<Relation, string>> = { conjoint: "Conjoint(e)", enfant: "Enfant", petit_enfant: "Petit-enfant", parent: "Parent", autre: "Autre" };
 </script>
 
 <div class="card welcome">
@@ -158,6 +158,7 @@
       <div class="chips">
         <button class="btn" onclick={() => add("conjoint")}>+ Conjoint(e)</button>
         <button class="btn" onclick={() => add("enfant")}>+ Enfant</button>
+        <button class="btn ghost" onclick={() => add("petit_enfant")}>+ Petit-enfant</button>
         <button class="btn ghost" onclick={() => add("parent")}>+ Parent</button>
         <button class="btn ghost" onclick={() => add("autre")}>+ Autre</button>
       </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backdrop } from "./backdrop";
   import { onMount, untrack } from "svelte";
   import OwnersEditor from "./OwnersEditor.svelte";
   import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
@@ -160,7 +161,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="backdrop" onclick={(e) => e.target === e.currentTarget && onClose()}>
+<div class="backdrop" use:backdrop={onClose}>
   <form class="card modal" onsubmit={submit}>
     <h2>{editing ? "Modifier le compte" : "Nouveau compte"}</h2>
 

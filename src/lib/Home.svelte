@@ -6,7 +6,7 @@
   import DataGaps from "./DataGaps.svelte";
   import type { FixHandlers } from "./gaps.svelte";
   import { date, money0, percent, signedMoney } from "./format";
-  import { go } from "./nav.svelte";
+  import { go, openBudgetEditor } from "./nav.svelte";
 
   let {
     data,
@@ -40,15 +40,16 @@
     {/if}
     <span class="go">Voir mon patrimoine →</span>
   </button>
-  <button class="card tile" onclick={() => go("budget", "flux")}>
+  <button class="card tile" onclick={() => (ind && ind.savings.income_monthly_cents > 0 ? go("budget", "flux") : openBudgetEditor())}>
     <span class="cap">Ton épargne</span>
     {#if ind && ind.savings.income_monthly_cents > 0}
-      <b class="big num">{money0(ind.savings.monthly_cents)}</b>
-      <span class="small muted">épargnés par mois en moyenne, sur {money0(ind.savings.income_monthly_cents)} de revenus</span>
+      <b class="big num">{money0(ind.savings.monthly_cents)}<span class="unit"> /mois</span></b>
+      <span class="small muted">{#if ind.savings.rate !== null}soit {percent(ind.savings.rate)} de tes {money0(ind.savings.income_monthly_cents)} de revenus mensuels{:else}sur {money0(ind.savings.income_monthly_cents)} de revenus mensuels{/if}</span>
+      <span class="go">Voir mon budget →</span>
     {:else}
       <span class="small muted">Renseigne tes revenus et tes dépenses pour savoir ce que tu épargnes.</span>
+      <span class="go">Renseigner mon budget →</span>
     {/if}
-    <span class="go">Voir mon budget →</span>
   </button>
   <button class="card tile" onclick={() => go("objectifs", "plafonds")}>
     <span class="cap">Prochaine échéance</span>
@@ -78,6 +79,7 @@
   .cap { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-secondary); }
   .big { font-size: 28px; font-weight: 650; letter-spacing: -0.01em; }
   .mid { font-size: 16px; }
+  .unit { font-size: 15px; font-weight: 500; color: var(--text-secondary); }
   .go { margin-top: auto; padding-top: 6px; color: var(--link); font-size: 13px; }
   .small { font-size: 13px; }
   .muted { color: var(--text-secondary); }

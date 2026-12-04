@@ -25,8 +25,8 @@ export const INSTITUTIONS: Institution[] = [
     aliases: ["boursorama", "bourso"],
     kinds: ["compte_courant", "livret_a", "ldds", "pea", "cto", "assurance_vie", "per", "pea_pme", "credit"],
     fees: {
-      pea: { rate: 0, note: "Pas de droits de garde chez BoursoBank : seuls les frais de courtage à chaque ordre. Si tu détiens des ETF, ajoute leurs frais (souvent 0,1 à 0,4 %)." },
-      cto: { rate: 0, note: "Pas de droits de garde chez BoursoBank : seuls les frais de courtage à chaque ordre. Si tu détiens des ETF, ajoute leurs frais (souvent 0,1 à 0,4 %)." },
+      pea: { rate: 0.002, note: "Pas de droits de garde chez BoursoBank, mais les fonds et ETF que tu détiens ont leurs propres frais (souvent 0,1 à 0,4 %/an) : 0,2 % est une estimation prudente. Mets 0 si tu ne détiens que des actions en direct." },
+      cto: { rate: 0.002, note: "Pas de droits de garde chez BoursoBank, mais les fonds et ETF que tu détiens ont leurs propres frais (souvent 0,1 à 0,4 %/an) : 0,2 % est une estimation prudente. Mets 0 si tu ne détiens que des actions en direct." },
       pea_pme: { rate: 0, note: "Pas de droits de garde chez BoursoBank : seuls les frais de courtage à chaque ordre." },
       assurance_vie: { rate: 0.0075, note: "Bourso Vie : environ 0,75 %/an de frais de gestion (fonds euros et unités de compte), plus les frais propres à chaque unité de compte (0,1 à 0,4 % pour un ETF, 1 à 2 % pour un fonds actif)." },
       per: { rate: 0.005, note: "PER BoursoBank : environ 0,5 %/an de frais de gestion, plus les frais des supports." },

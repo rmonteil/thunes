@@ -200,7 +200,7 @@
     try {
       await api.saveCategoryRule({ pattern: rulePrompt.pattern, kind: rulePrompt.kind, category: keyToCategory(rulePrompt.category) }, null, false);
       rulePrompt = null;
-      ruleMsg = "✓ Règle créée. Retrouve et modifie tes règles dans Réglages › Catégories.";
+      ruleMsg = "✓ Règle créée. Retrouve et modifie tes règles dans Réglages › Règles de classement.";
       await load();
       onChanged();
     } catch (e) {
@@ -210,7 +210,7 @@
   async function ruleSaved(reclassified: number) {
     ruleDraft = null;
     rulePrompt = null;
-    ruleMsg = `✓ Règle créée${reclassified ? `, ${reclassified} opération${reclassified > 1 ? "s" : ""} reclassée${reclassified > 1 ? "s" : ""}` : ""}. Retrouve et modifie tes règles dans Réglages › Catégories.`;
+    ruleMsg = `✓ Règle créée${reclassified ? `, ${reclassified} opération${reclassified > 1 ? "s" : ""} reclassée${reclassified > 1 ? "s" : ""}` : ""}. Retrouve et modifie tes règles dans Réglages › Règles de classement.`;
     await load();
     onChanged();
   }
@@ -373,7 +373,7 @@
       {#if data.total === 0}
         <p class="muted">
           {#if data.coverage.length}Aucune opération ne correspond à ces filtres.
-          {:else}Aucune opération pour l'instant : connecte une banque (Réglages › Sources) ou importe tes relevés.{/if}
+          {:else}Aucune opération pour l'instant : connecte une banque (Réglages › Sources et connexions) ou importe tes relevés.{/if}
         </p>
       {:else}
       <table>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backdrop } from "./backdrop";
   import { onMount, untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import {
@@ -179,7 +180,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="backdrop" onclick={(e) => e.target === e.currentTarget && onClose()}>
+<div class="backdrop" use:backdrop={onClose}>
   <form class="card modal" onsubmit={submit}>
     <h2>{editing ? "Modifier le bien" : "Nouveau bien immobilier"}</h2>
 
@@ -289,7 +290,7 @@
           Indique la valeur du bien entier en pleine propriété retenue dans l'acte, même si tu n'as reçu que la
           nue-propriété : c'est ton prix d'acquisition si tu revends après l'extinction de l'usufruit. Seuls les
           frais réellement payés comptent (pas de forfait de 7,5 % pour un bien reçu). La donation elle-même
-          (abattements, droits) s'enregistre dans Transmission.
+          (abattements, droits) s'enregistre dans Famille › Donations.
         </p>
       {/if}
     </fieldset>

@@ -132,7 +132,7 @@
   {/each}
 
   {#if active.length <= 1}
-    <p class="muted small">Compte joint, livret d'un enfant, donation ? Ajoute d'abord les personnes concernées dans Réglages › Personnes.</p>
+    <p class="muted small">Compte joint, livret d'un enfant, donation ? Ajoute d'abord les personnes concernées : bouton « + » à côté des filtres en haut de l'écran, ou Famille › Mon foyer.</p>
   {/if}
   <div class="foot">
     <button type="button" class="link" onclick={add}>+ Ajouter un titulaire</button>
