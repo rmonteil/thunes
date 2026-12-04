@@ -542,6 +542,18 @@ mod tests {
         let w = s.owner_shares_at(&mine, d("2026-12-04")).unwrap();
         assert!((w[&house.account_id] - 0.3).abs() < 1e-9);
 
+        // vente en 2030 (Papa 72 ans : nue-propriété 70 %) à 460 000 € :
+        // Robin touche 50 % × 70 % = 161 000 €, pour un prix d'acquisition de 50 % × 60 % × 400 000 = 120 000 €
+        s.set_valuation(house.account_id, d("2030-01-01"), 460_000_00, "manual").unwrap();
+        let r = s.property_report(house.account_id, d("2030-01-01")).unwrap();
+        let mine_gain = r.owner_gains.iter().find(|g| g.person_id == me).unwrap();
+        assert_eq!(mine_gain.gain.sale_price_cents, 161_000_00);
+        // base : 120 000 + frais réels 50 % × 9 000 (pas de forfait pour un bien reçu)
+        assert_eq!(mine_gain.gain.tax_basis_cents, 124_500_00);
+        assert_eq!(mine_gain.gain.taxable_gain_cents, 36_500_00);
+        assert!(mine_gain.gain.total_tax_cents > 0);
+        assert_eq!(r.owner_gains.len(), 2);
+
         // Papa décède : Robin devient plein propriétaire de sa moitié
         let mut upd = np("Papa", Relation::Parent);
         upd.birth_date = Some(d("1958-03-10"));
@@ -550,12 +562,12 @@ mod tests {
         s.update_person(papa.id, &upd).unwrap();
         let w = s.owner_shares_at(&mine, d("2040-01-02")).unwrap();
         assert!((w[&house.account_id] - 0.5).abs() < 1e-9);
-        // historique : la part de Robin grimpe à 35 % le 10/03/2029 (71 ans), puis 50 % au décès
+        // historique : la part de Robin grimpe à 35 % le 10/03/2029 (71 ans), puis 50 % au décès (valeur 460 000 € depuis 2030)
         let db = s.dashboard(&mine, d("2040-06-01")).unwrap();
         let at = |date: &str| db.history.iter().rev().find(|h| h.date <= d(date)).unwrap().total_cents;
         assert_eq!(at("2027-01-01"), 120_000_00);
         assert_eq!(at("2029-03-10"), 140_000_00);
-        assert_eq!(at("2040-01-01"), 200_000_00);
+        assert_eq!(at("2040-01-01"), 230_000_00); // 50 % de 460 000 €
 
         upd.death_date = Some(d("1950-01-01"));
         assert!(s.update_person(papa.id, &upd).is_err());

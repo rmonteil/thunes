@@ -69,6 +69,7 @@ fn default_scenario() -> Scenario {
         per_tmi: 0.11,
         per_deducted: true,
         overflow_kind: AccountKind::AssuranceVie,
+            usufruct_end_age: projection::DEFAULT_USUFRUCT_END_AGE,
     }
 }
 
@@ -78,6 +79,9 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
     let db = store.dashboard(scope, today)?;
     let profile = store.finance_profile()?;
     let properties = store.list_properties()?;
+    let ownership = store.ownership()?;
+    let persons = store.list_persons()?;
+    let selected = scope.resolve_persons(&persons);
     Ok(db
         .accounts
         .iter()
@@ -113,6 +117,8 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
                     (AccountKind::Pel, Some(o)) => Some(projection::pel_rate(o)),
                     _ => None,
                 },
+                // Bien démembré : la nue-propriété grandit avec l'âge de l'usufruitier.
+                share_outlook: ownership.share_outlook(a.account.id, &selected, &persons, today, 60),
             }
         })
         .collect())

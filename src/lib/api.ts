@@ -176,6 +176,8 @@ export interface PropertyReport {
   loan_payment_cents: number | null;
   net_value_cents: number;
   gain: CapitalGain;
+  /** Bien démembré, usufruit en cours : plus-value de chaque titulaire (hors usufruitier). */
+  owner_gains: { person_id: number; right: Right; sale_fraction: number; gain: CapitalGain }[];
   index: MarketIndex | null;
   history: [string, number, string][];
   notes: string[];
@@ -264,6 +266,8 @@ export interface Scenario {
   per_deducted: boolean;
   /** Enveloppe qui reçoit les versements une fois un plafond atteint. */
   overflow_kind: AccountKind;
+  /** Âge supposé du décès de l'usufruitier d'un bien démembré (pleine propriété ensuite). */
+  usufruct_end_age: number;
 }
 
 export interface Position {
@@ -274,6 +278,8 @@ export interface Position {
   age_years: number | null;
   annual_fee: number;
   debt_by_year: number[];
+  /** Bien démembré : part détenue chaque année, et après l'extinction de l'usufruit. */
+  share_outlook: { by_year: number[]; after_reunion: number; usufructuary_age: number | null } | null;
 }
 
 export interface YearPoint {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, errorMessage, type Account, type Dismemberment as DM, type PropertyReport, type Valuation } from "./api";
+  import { api, errorMessage, type Account, type CapitalGain, type Dismemberment as DM, type PropertyReport, type Valuation } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import { loadPersons, people } from "./scope.svelte";
   import {
@@ -119,12 +119,49 @@
   const householdShare = $derived(
     dm ? dm.shares.filter(([id]) => people.list.find((p) => p.id === id)?.in_household).reduce((s, [, x]) => s + x, 0) : null,
   );
+  /** Vente d'un bien démembré : plus-value de chaque personne du foyer. */
+  const ownGains = $derived(
+    (report?.owner_gains ?? []).filter((g) => people.list.find((p) => p.id === g.person_id)?.in_household),
+  );
+  const personName = (id: number) => people.list.find((p) => p.id === id)?.name ?? "?";
   const netWhole = $derived(report ? report.market_value_cents - report.loan_remaining_cents : 0);
 
   const loanPct = $derived(
     report?.property.loan ? 1 - report.loan_remaining_cents / report.property.loan.amount_cents : null,
   );
 </script>
+
+{#snippet gainRows(g: CapitalGain)}
+  <div class="kv sub"><span>Prix de vente (ta part)</span><span class="num">{money0(g.sale_price_cents)}</span></div>
+  <div class="kv sub"><span>Coût total (acquisition + frais)</span><span class="num">{money0(g.total_cost_cents)}</span></div>
+  <div class="kv">
+    <span>Plus-value brute</span>
+    <b class="num" class:good={g.gross_gain_cents > 0} class:bad={g.gross_gain_cents < 0}>{signedMoney(g.gross_gain_cents)}</b>
+  </div>
+  {#if g.exempt}
+    <div class="kv sub"><span>Impôt</span><span>exonérée (résidence principale)</span></div>
+  {:else}
+    <div class="kv sub">
+      <span>Impôt sur le revenu 19 % (abattement {Math.round(g.ir_allowance_pct)} %)</span>
+      <span class="num">{money0(g.ir_cents)}</span>
+    </div>
+    <div class="kv sub">
+      <span>Prélèvements sociaux 17,2 % (abattement {g.ps_allowance_pct.toFixed(1).replace(".", ",")} %)</span>
+      <span class="num">{money0(g.ps_cents)}</span>
+    </div>
+    {#if g.surtax_cents}
+      <div class="kv sub"><span>Surtaxe (plus-value &gt; 50 000 €)</span><span class="num">{money0(g.surtax_cents)}</span></div>
+    {/if}
+  {/if}
+  <div class="kv">
+    <span>Plus-value nette d'impôt</span>
+    <b class="num" class:good={g.net_gain_cents > 0} class:bad={g.net_gain_cents < 0}>{signedMoney(g.net_gain_cents)}</b>
+  </div>
+  <p class="muted small">
+    Détention : {g.years_held} an{g.years_held > 1 ? "s" : ""} pleins. Exonération d'impôt sur le revenu après
+    22 ans, de prélèvements sociaux après 30 ans.
+  </p>
+{/snippet}
 
 <aside class="panel">
   <header>
@@ -213,45 +250,21 @@
 
       <section>
         <h3>Plus-value si tu vendais aujourd'hui</h3>
-        {#if dm && !dm.ended_on}
+        {#if ownGains.length}
           <p class="muted small">
-            Bien démembré : le calcul porte sur la pleine propriété détenue par les personnes suivies. Une vente avant
-            l'extinction de l'usufruit se répartit entre usufruitier et nus-propriétaires.
+            Bien démembré : le prix de vente se répartit selon le barème fiscal à l'âge actuel de l'usufruitier, et
+            chacun calcule sa plus-value sur sa part (prix d'acquisition ventilé au même barème, au jour de l'acte).
           </p>
-        {/if}
-        <div class="kv sub"><span>Prix de vente (ta part)</span><span class="num">{money0(report.gain.sale_price_cents)}</span></div>
-        <div class="kv sub"><span>Coût total (achat + frais)</span><span class="num">{money0(report.gain.total_cost_cents)}</span></div>
-        <div class="kv">
-          <span>Plus-value brute</span>
-          <b class="num" class:good={report.gain.gross_gain_cents > 0} class:bad={report.gain.gross_gain_cents < 0}>
-            {signedMoney(report.gain.gross_gain_cents)}
-          </b>
-        </div>
-        {#if report.gain.exempt}
-          <div class="kv sub"><span>Impôt</span><span>exonérée (résidence principale)</span></div>
+          {#each ownGains as og (og.person_id)}
+            <div class="owner-gain">
+              <div class="kv"><span class="who-gain">{personName(og.person_id)} · {og.right === "nue_propriete" ? "nue-propriété" : "pleine propriété"}</span>
+                <span class="muted small">{shareOf(og.sale_fraction)} du prix</span></div>
+              {@render gainRows(og.gain)}
+            </div>
+          {/each}
         {:else}
-          <div class="kv sub">
-            <span>Impôt sur le revenu 19 % (abattement {Math.round(report.gain.ir_allowance_pct)} %)</span>
-            <span class="num">{money0(report.gain.ir_cents)}</span>
-          </div>
-          <div class="kv sub">
-            <span>Prélèvements sociaux 17,2 % (abattement {report.gain.ps_allowance_pct.toFixed(1).replace(".", ",")} %)</span>
-            <span class="num">{money0(report.gain.ps_cents)}</span>
-          </div>
-          {#if report.gain.surtax_cents}
-            <div class="kv sub"><span>Surtaxe (plus-value &gt; 50 000 €)</span><span class="num">{money0(report.gain.surtax_cents)}</span></div>
-          {/if}
+          {@render gainRows(report.gain)}
         {/if}
-        <div class="kv">
-          <span>Plus-value nette d'impôt</span>
-          <b class="num" class:good={report.gain.net_gain_cents > 0} class:bad={report.gain.net_gain_cents < 0}>
-            {signedMoney(report.gain.net_gain_cents)}
-          </b>
-        </div>
-        <p class="muted small">
-          Détention : {report.gain.years_held} an{report.gain.years_held > 1 ? "s" : ""} pleins. Exonération d'impôt sur le revenu après
-          22 ans, de prélèvements sociaux après 30 ans.
-        </p>
       </section>
 
       {#if report.index}
@@ -331,6 +344,8 @@
   .scroll { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; margin-right: -8px; padding-right: 8px; }
   section { display: flex; flex-direction: column; gap: 6px; }
   h3 { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin: 0 0 4px; }
+  .owner-gain { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--border); }
+  .who-gain { font-weight: 500; }
   .kv { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
   .kv.sub { color: var(--text-secondary); font-size: 13px; }
   .small { font-size: 12px; }

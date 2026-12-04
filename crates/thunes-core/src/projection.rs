@@ -208,6 +208,20 @@ pub struct Scenario {
     /// Enveloppe qui reçoit les versements une fois un plafond atteint.
     #[serde(default = "default_overflow")]
     pub overflow_kind: AccountKind,
+    /// Âge supposé du décès de l'usufruitier d'un bien démembré : la
+    /// nue-propriété devient alors pleine propriété.
+    #[serde(default = "default_usufruct_end_age")]
+    pub usufruct_end_age: u32,
+}
+
+/// Espérance de vie à 65 ans en France (Insee 2023 : 19,7 ans pour les hommes,
+/// 23,4 pour les femmes), arrondie : décès supposé vers 87 ans.
+pub const DEFAULT_USUFRUCT_END_AGE: u32 = 87;
+/// Au-delà de l'âge supposé, on laisse encore quelques années à l'usufruitier.
+const MIN_REMAINING_YEARS: f64 = 5.0;
+
+fn default_usufruct_end_age() -> u32 {
+    DEFAULT_USUFRUCT_END_AGE
 }
 
 fn default_tmi() -> f64 {
@@ -240,11 +254,42 @@ pub struct Position {
     /// Taux propre au compte (PEL : fixé à l'ouverture), sauf hypothèse saisie dans le scénario.
     #[serde(default)]
     pub fixed_rate: Option<f64>,
+    /// Bien démembré : évolution de la part détenue (nue-propriété qui grandit
+    /// avec l'âge de l'usufruitier, puis pleine propriété à son décès).
+    #[serde(default)]
+    pub share_outlook: Option<crate::people::ShareOutlook>,
 }
 
 impl Position {
     pub fn simple(kind: AccountKind, value_cents: Cents) -> Self {
-        Self { kind, value_cents, invested_cents: None, age_years: None, annual_fee: 0.0, debt_by_year: vec![], fixed_rate: None }
+        Self {
+            kind,
+            value_cents,
+            invested_cents: None,
+            age_years: None,
+            annual_fee: 0.0,
+            debt_by_year: vec![],
+            fixed_rate: None,
+            share_outlook: None,
+        }
+    }
+
+    /// Multiplicateur de la part détenue à chaque année (1 aujourd'hui).
+    fn share_factors(&self, years: usize, end_age: u32) -> Option<Vec<f64>> {
+        let o = self.share_outlook.as_ref()?;
+        let now = *o.by_year.first()?;
+        if now <= 0.0 {
+            return None;
+        }
+        let reunion = o.usufructuary_age.map(|age| (f64::from(end_age) - age).max(MIN_REMAINING_YEARS).ceil() as usize);
+        Some(
+            (0..=years)
+                .map(|y| match reunion {
+                    Some(r) if y >= r => o.after_reunion / now,
+                    _ => o.by_year.get(y).or(o.by_year.last()).copied().unwrap_or(now) / now,
+                })
+                .collect(),
+        )
     }
 }
 
@@ -362,9 +407,23 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     }
     kinds.sort();
     kinds.dedup();
+    // Un bien démembré a sa propre poche : sa part évolue indépendamment.
+    let factors: Vec<Option<Vec<f64>>> =
+        positions.iter().map(|p| p.share_factors(years, scenario.usufruct_end_age)).collect();
+    let mut groups: Vec<(AccountKind, Option<usize>)> = kinds.iter().map(|k| (*k, None)).collect();
+    for (i, p) in positions.iter().enumerate() {
+        if p.value_cents != 0 && factors[i].is_some() {
+            groups.push((p.kind, Some(i)));
+        }
+    }
+    groups.sort();
 
     struct Pocket {
         kind: AccountKind,
+        /// Multiplicateur de part, par année ; vide = constant.
+        factor: Vec<f64>,
+        /// Poche principale du type (reçoit les versements).
+        main: bool,
         start: f64,
         basis: f64,
         age: f64,
@@ -376,10 +435,22 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         loading: f64,
         expected_monthly_growth: f64,
     }
-    let pockets: Vec<Pocket> = kinds
+    let pockets: Vec<Pocket> = groups
         .iter()
-        .map(|&kind| {
-            let held: Vec<&Position> = positions.iter().filter(|p| p.kind == kind && p.value_cents != 0).collect();
+        .map(|&(kind, own)| {
+            let held: Vec<&Position> = positions
+                .iter()
+                .enumerate()
+                .filter(|(i, p)| {
+                    p.kind == kind
+                        && p.value_cents != 0
+                        && match own {
+                            Some(o) => *i == o,
+                            None => factors[*i].is_none(),
+                        }
+                })
+                .map(|(_, p)| p)
+                .collect();
             let start: f64 = held.iter().map(|p| p.value_cents as f64).sum();
             let basis: f64 = held.iter().map(|p| p.invested_cents.unwrap_or(p.value_cents) as f64).sum();
             let weight: f64 = held.iter().map(|p| (p.value_cents as f64).abs()).sum();
@@ -408,6 +479,8 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
             let drift = (1.0 + net_return).ln() / 12.0 - sigma_m * sigma_m / 2.0;
             Pocket {
                 kind,
+                factor: own.and_then(|o| factors[o].clone()).unwrap_or_default(),
+                main: own.is_none(),
                 start,
                 basis,
                 age,
@@ -425,7 +498,14 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     // Calendrier des versements (déterministe), plafonds appliqués : l'excédent
     // part vers l'enveloppe de débordement.
     let growth = 1.0 + scenario.contribution_growth;
-    let overflow = pockets.iter().position(|p| p.kind == scenario.overflow_kind);
+    let overflow = pockets.iter().position(|p| p.main && p.kind == scenario.overflow_kind);
+    // Saut de part d'une poche démembrée au passage de l'année `y`.
+    let step = |p: &Pocket, y: usize| -> f64 {
+        match (p.factor.get(y - 1), p.factor.get(y)) {
+            (Some(a), Some(b)) if *a > 0.0 => b / a,
+            _ => 1.0,
+        }
+    };
     let mut sched = vec![vec![0.0f64; months]; pockets.len()];
     let mut ceiling_year = vec![None; pockets.len()];
     let mut redirected = vec![0.0f64; pockets.len()];
@@ -434,7 +514,11 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         for m in 0..months {
             let mut spill = 0.0;
             for (i, p) in pockets.iter().enumerate() {
-                let mut c = *scenario.monthly.get(&p.kind).unwrap_or(&0) as f64 * growth.powi((m / 12) as i32);
+                let mut c = if p.main {
+                    *scenario.monthly.get(&p.kind).unwrap_or(&0) as f64 * growth.powi((m / 12) as i32)
+                } else {
+                    0.0
+                };
                 if let (Some(cap), true) = (deposit_ceiling_cents(p.kind), Some(i) != overflow) {
                     let put = c.min((cap as f64 - deposited[i]).max(0.0));
                     if put < c {
@@ -471,6 +555,9 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
             }
             if (m + 1) % 12 == 0 {
                 let y = (m + 1) / 12;
+                for (v, p) in vals.iter_mut().zip(&pockets) {
+                    *v *= step(p, y);
+                }
                 expected[y] = vals.iter().sum::<f64>() - debt_total(y);
                 // Le capital remboursé chaque année est de l'épargne.
                 contributed[y] = cum + debt_total(0) - debt_total(y);
@@ -480,9 +567,10 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
 
     // Monte-Carlo : totaux annuels, valeurs finales par enveloppe, et net d'impôts
     // calculé trajectoire par trajectoire.
+    // La part gagnée par une nue-propriété n'est pas une plus-value : la base suit.
     let exit = |p: &Pocket, i: usize, value: f64| Exit {
         value,
-        basis: p.basis + kind_contrib[i],
+        basis: p.basis * p.factor.get(years).copied().unwrap_or(1.0) + kind_contrib[i],
         held_years: p.age + years as f64,
         tmi: scenario.per_tmi,
         per_deducted: scenario.per_deducted,
@@ -510,6 +598,9 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
             }
             if (m + 1) % 12 == 0 {
                 let y = (m + 1) / 12;
+                for (v, p) in vals.iter_mut().zip(&pockets) {
+                    *v *= step(p, y);
+                }
                 totals[y][path] = vals.iter().sum::<f64>() - debt_total(y);
             }
         }
@@ -562,7 +653,21 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 redirected_cents: redirected[i].round() as Cents,
             }
         })
-        .collect();
+        .fold(Vec::<KindOutcome>::new(), |mut acc, o| {
+            // une poche démembrée rejoint la ligne de son type
+            match acc.iter_mut().find(|a| a.kind == o.kind) {
+                Some(a) => {
+                    a.start_cents += o.start_cents;
+                    a.contributed_cents += o.contributed_cents;
+                    a.median_cents += o.median_cents;
+                    a.tax_cents += o.tax_cents;
+                    a.redirected_cents += o.redirected_cents;
+                    a.ceiling_year = a.ceiling_year.or(o.ceiling_year);
+                }
+                None => acc.push(o),
+            }
+            acc
+        });
 
     after_tax.sort_by(f64::total_cmp);
     let median_after_tax_nominal = percentile(&after_tax, 0.5);
@@ -602,6 +707,7 @@ mod tests {
             per_tmi: 0.11,
             per_deducted: true,
             overflow_kind: AccountKind::AssuranceVie,
+            usufruct_end_age: DEFAULT_USUFRUCT_END_AGE,
         }
     }
 
@@ -731,6 +837,52 @@ mod tests {
         let expected = 10_000_00.0 * 1.03f64.powi(10);
         assert!((p.years[10].nominal[2] as f64 - expected).abs() < 2.0);
         assert!((p.by_kind[0].net_return - 0.03).abs() < 1e-9);
+    }
+
+    #[test]
+    fn bare_ownership_grows_then_becomes_full() {
+        let mut s = scenario(25);
+        s.assumptions.insert(AccountKind::Immobilier, Assumption { annual_return: 0.0, volatility: 0.0 });
+        s.monthly.insert(AccountKind::Immobilier, 0);
+        let mut maison = pos(AccountKind::Immobilier, 120_000_00); // 30 % de 400 000 €
+        let mut by_year = vec![0.30; 26];
+        for (y, v) in by_year.iter_mut().enumerate() {
+            if y >= 3 {
+                *v = 0.35;
+            }
+            if y >= 13 {
+                *v = 0.40;
+            }
+        }
+        maison.share_outlook =
+            Some(crate::people::ShareOutlook { by_year, after_reunion: 0.5, usufructuary_age: Some(68.7) });
+        let other = pos(AccountKind::Immobilier, 100_000_00);
+        let pr = project(&[maison, other], &s, 50);
+        let at = |y: usize| pr.years[y].expected_nominal;
+        assert_eq!(at(0), 220_000_00);
+        assert_eq!(at(3), 240_000_00); // 71 ans : 35 %
+        assert_eq!(at(13), 260_000_00); // 81 ans : 40 %
+        // décès supposé à 87 ans : dans 19 ans, pleine propriété (50 %)
+        assert_eq!(at(18), 260_000_00);
+        assert_eq!(at(19), 300_000_00);
+        assert_eq!(pr.years[19].nominal[2], 300_000_00);
+        // une seule ligne immobilier, et pas d'impôt sur la part gagnée
+        assert_eq!(pr.by_kind.iter().filter(|k| k.kind == AccountKind::Immobilier).count(), 1);
+        let immo = pr.by_kind.iter().find(|k| k.kind == AccountKind::Immobilier).unwrap();
+        assert_eq!(immo.median_cents, 300_000_00);
+        assert_eq!(immo.tax_cents, 0);
+        // un scénario plus prudent : décès à 95 ans
+        s.usufruct_end_age = 95;
+        let pr = project(&[pr_pos()], &s, 10);
+        assert_eq!(pr.years[19].expected_nominal, 160_000_00);
+        assert_eq!(pr.years[25].expected_nominal, 160_000_00);
+    }
+
+    fn pr_pos() -> Position {
+        let mut p = pos(AccountKind::Immobilier, 120_000_00);
+        let by_year: Vec<f64> = (0..=25).map(|y| if y >= 13 { 0.40 } else { 0.30 }).collect();
+        p.share_outlook = Some(crate::people::ShareOutlook { by_year, after_reunion: 0.5, usufructuary_age: Some(68.7) });
+        p
     }
 
     #[test]

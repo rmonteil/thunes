@@ -526,26 +526,42 @@ pub fn surtax(gain_euros: f64) -> f64 {
 /// Plus-value si le bien était vendu à `sale_date` au prix `market_value_cents` (100 % du bien).
 pub fn capital_gain(p: &Property, market_value_cents: Cents, sale_date: NaiveDate) -> CapitalGain {
     let share = p.share();
-    let scale = |c: Cents| (c as f64 * share).round() as Cents;
+    capital_gain_part(p, market_value_cents, sale_date, share, share, share)
+}
+
+/// Plus-value d'une part du bien :
+/// - `sale_fraction` : part du prix de vente qui revient au vendeur ;
+/// - `price_fraction` : part du prix d'acquisition qui lui est attribuée ;
+/// - `fees_fraction` : part des frais et travaux qu'il supporte.
+///
+/// Pour un nu-propriétaire qui vend avant l'extinction de l'usufruit, prix de
+/// vente et prix d'acquisition sont ventilés selon le barème de l'art. 669, à
+/// l'âge de l'usufruitier au jour de la vente et au jour de l'acquisition.
+pub fn capital_gain_part(
+    p: &Property,
+    market_value_cents: Cents,
+    sale_date: NaiveDate,
+    sale_fraction: f64,
+    price_fraction: f64,
+    fees_fraction: f64,
+) -> CapitalGain {
+    let scale = |c: Cents, f: f64| (c as f64 * f).round() as Cents;
     let years = full_years(p.purchase_date, sale_date);
 
-    let sale = scale(market_value_cents);
-    let cost = scale(p.total_cost_cents());
-    let price = p.purchase_price_cents as f64;
+    let sale = scale(market_value_cents, sale_fraction);
+    let cost = scale(p.purchase_price_cents, price_fraction)
+        + scale(p.notary_fees_cents + p.agency_fees_cents + p.works_cents, fees_fraction);
+    let price = p.purchase_price_cents as f64 * price_fraction;
     // Frais d'acquisition : réels ou forfait 7,5 % du prix. Le forfait est
     // réservé aux achats : pour un bien reçu, seuls comptent les droits et
     // frais d'acte réellement payés.
-    let real_fees = (p.notary_fees_cents + p.agency_fees_cents) as f64;
+    let real_fees = (p.notary_fees_cents + p.agency_fees_cents) as f64 * fees_fraction;
     let fees = if p.acquisition.is_free() { real_fees } else { real_fees.max(price * 0.075) };
     // Travaux : réels, ou forfait 15 % après 5 ans de détention.
-    let works = if years > 5 {
-        (p.works_cents as f64).max(price * 0.15)
-    } else {
-        p.works_cents as f64
-    };
-    let basis = ((price + fees + works) * share).round() as Cents;
+    let real_works = p.works_cents as f64 * fees_fraction;
+    let works = if years > 5 { real_works.max(price * 0.15) } else { real_works };
+    let basis = (price + fees + works).round() as Cents;
     let taxable = (sale - basis).max(0);
-
     let exempt = p.usage == Usage::ResidencePrincipale;
     let (ir_a, ps_a) = (ir_allowance(years), ps_allowance(years));
     let (ir, ps, sur) = if exempt || taxable == 0 {
@@ -580,6 +596,16 @@ pub fn capital_gain(p: &Property, market_value_cents: Cents, sale_date: NaiveDat
 
 // -------------------------------------------------------------------- rapport
 
+/// Plus-value d'un titulaire en cas de vente d'un bien démembré.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OwnerGain {
+    pub person_id: i64,
+    pub right: crate::people::Right,
+    /// Part du prix de vente qui lui revient (0..1).
+    pub sale_fraction: f64,
+    pub gain: CapitalGain,
+}
+
 /// Tout ce que l'écran d'un bien affiche.
 #[derive(Debug, Clone, Serialize)]
 pub struct PropertyReport {
@@ -600,6 +626,10 @@ pub struct PropertyReport {
     pub net_value_cents: Cents,
     pub gain: CapitalGain,
     pub index: Option<MarketIndex>,
+    /// Bien démembré dont l'usufruit court encore : plus-value de chaque
+    /// nu-propriétaire (ou plein propriétaire) suivi en cas de vente aujourd'hui.
+    #[serde(default)]
+    pub owner_gains: Vec<OwnerGain>,
     /// Points de la courbe de valeur (bien entier) : date, valeur, source.
     pub history: Vec<(NaiveDate, Cents, String)>,
     pub notes: Vec<String>,
@@ -695,6 +725,7 @@ pub fn report(
         net_value_cents: property.net_value_cents(market_value, today),
         gain,
         index,
+        owner_gains: vec![],
         history,
         notes,
     }

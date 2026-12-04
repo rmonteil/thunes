@@ -790,7 +790,46 @@ impl Store {
             .map(|v| (v.date, v.value_cents, v.source))
             .collect();
         history.reverse();
-        Ok(realestate::report(&p, history, index, today))
+        let mut report = realestate::report(&p, history, index, today);
+        report.owner_gains = self.dismembered_gains(&p, report.market_value_cents, today)?;
+        Ok(report)
+    }
+
+    /// Vente d'un bien dont l'usufruit court encore : chaque nu-propriétaire
+    /// (et plein propriétaire) suivi a sa propre plus-value, prix de vente et
+    /// prix d'acquisition étant ventilés selon le barème de l'art. 669.
+    fn dismembered_gains(
+        &self,
+        p: &Property,
+        market_value_cents: crate::model::Cents,
+        today: NaiveDate,
+    ) -> Result<Vec<realestate::OwnerGain>> {
+        use crate::people::{FULL_SHARE, Right};
+        let ownership = self.ownership()?;
+        let persons = self.list_persons()?;
+        let owners = ownership.owners_of(p.account_id);
+        if owners.iter().all(|o| o.right == Right::PleinePropriete) {
+            return Ok(vec![]);
+        }
+        let us_now = ownership.usufruct_at(p.account_id, &persons, today);
+        if us_now.alive_fraction == 0.0 {
+            return Ok(vec![]); // usufruit éteint : pleine propriété, calcul ordinaire
+        }
+        let us_then = ownership.usufruct_at(p.account_id, &persons, p.purchase_date);
+        let bare = |st: crate::people::UsufructState| 1.0 - st.rate * st.alive_fraction;
+        Ok(owners
+            .iter()
+            .filter(|o| o.right != Right::Usufruit)
+            .map(|o| {
+                let share = f64::from(o.share_bp) / f64::from(FULL_SHARE);
+                let (sale, price) = match o.right {
+                    Right::NuePropriete => (share * bare(us_now), share * bare(us_then)),
+                    _ => (share, share),
+                };
+                let gain = realestate::capital_gain_part(p, market_value_cents, today, sale, price, share);
+                realestate::OwnerGain { person_id: o.person_id, right: o.right, sale_fraction: sale, gain }
+            })
+            .collect())
     }
 }
 

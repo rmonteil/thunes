@@ -42,6 +42,7 @@
         per_tmi: x.per_tmi ?? 0.11,
         per_deducted: x.per_deducted ?? true,
         overflow_kind: x.overflow_kind ?? "assurance_vie",
+        usufruct_end_age: x.usufruct_end_age ?? 87,
         inflation_custom: x.inflation_custom ?? false,
       }));
     } catch (e) {
@@ -170,6 +171,13 @@
     axisLine: { lineStyle: { color: cssVar("var(--grid)") } },
   });
   const thisYear = new Date().getFullYear();
+  /** Biens démembrés du périmètre (nue-propriété qui évolue avec l'âge de l'usufruitier). */
+  const dismembered = $derived(positions.filter((p) => p.share_outlook));
+  const dismemberedReunion = $derived.by(() => {
+    const ages = dismembered.map((p) => p.share_outlook?.usufructuary_age).filter((a): a is number => a != null);
+    if (!ages.length || !s) return null;
+    return Math.ceil(Math.max(s.usufruct_end_age - Math.min(...ages), 5));
+  });
 
   const fanOption = $derived.by(() => {
     if (!r) return {};
@@ -391,6 +399,17 @@
             {#each ALL_KINDS.filter((k) => !ceilings[k] && k !== "credit") as k}<option value={k}>{KIND_LABELS[k]}</option>{/each}
           </select>
         </label>
+        {#if dismembered.length}
+          <label class="field">
+            <span>Décès supposé de l'usufruitier à</span>
+            <div class="suffix"><input class="input num" type="number" min="60" max="110" step="1" bind:value={s.usufruct_end_age} /><em>ans</em></div>
+          </label>
+          <p class="muted small">
+            Ta nue-propriété grandit à chaque tranche d'âge de l'usufruitier (barème fiscal), puis devient pleine
+            propriété à son décès, sans droits. Par défaut 87 ans, l'espérance de vie moyenne à 65 ans (Insee).
+            {#if dismemberedReunion !== null}Ici : pleine propriété vers {thisYear + dismemberedReunion}.{/if}
+          </p>
+        {/if}
       </details>
 
       {#if scenarios.length > 1}

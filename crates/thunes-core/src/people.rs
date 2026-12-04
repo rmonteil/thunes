@@ -462,6 +462,68 @@ impl Ownership {
     }
 }
 
+/// Évolution future de la part d'un compte démembré, pour les projections.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShareOutlook {
+    /// Part des personnes retenues à chaque anniversaire (indice 0 = aujourd'hui),
+    /// usufruitiers supposés en vie : seules les tranches du barème jouent.
+    pub by_year: Vec<f64>,
+    /// Part une fois tout l'usufruit éteint.
+    pub after_reunion: f64,
+    /// Âge aujourd'hui du plus jeune usufruitier en vie (l'usufruit s'éteint à son décès).
+    pub usufructuary_age: Option<f64>,
+}
+
+impl Ownership {
+    /// Part future des personnes `selected` dans un compte dont l'usufruit court
+    /// encore ; `None` sinon.
+    pub fn share_outlook(
+        &self,
+        account_id: i64,
+        selected: &[i64],
+        persons: &[Person],
+        today: NaiveDate,
+        years: u32,
+    ) -> Option<ShareOutlook> {
+        let usufructuaries: Vec<&Person> = self
+            .owners_of(account_id)
+            .iter()
+            .filter(|o| o.right == Right::Usufruit)
+            .filter_map(|o| persons.iter().find(|p| p.id == o.person_id))
+            .filter(|p| p.alive_at(today))
+            .collect();
+        if usufructuaries.is_empty() {
+            return None;
+        }
+        // Dans le futur, on ne connaît pas les décès : seules les dates de naissance comptent.
+        let alive: Vec<Person> =
+            persons.iter().map(|p| if p.alive_at(today) { Person { death_date: None, ..p.clone() } } else { p.clone() }).collect();
+        let by_year = (0..=years)
+            .map(|y| {
+                let d = today.checked_add_months(chrono::Months::new(12 * y)).unwrap_or(today);
+                self.share_of(account_id, selected, &alive, d)
+            })
+            .collect();
+        let reunited: Vec<Person> = alive
+            .iter()
+            .map(|p| {
+                let is_us = usufructuaries.iter().any(|u| u.id == p.id);
+                Person { death_date: if is_us { Some(today) } else { p.death_date }, ..p.clone() }
+            })
+            .collect();
+        let usufructuary_age = usufructuaries
+            .iter()
+            .filter_map(|p| p.birth_date)
+            .map(|b| (today - b).num_days() as f64 / 365.25)
+            .reduce(f64::min);
+        Some(ShareOutlook {
+            by_year,
+            after_reunion: self.share_of(account_id, selected, &reunited, today),
+            usufructuary_age,
+        })
+    }
+}
+
 /// Vérifie une liste de titulaires : au moins un, pas de doublon, total ≤ 100 %.
 pub fn validate_owners(owners: &[Owner]) -> crate::Result<()> {
     let invalid = |m: &str| Err(crate::Error::Invalid(m.into()));
@@ -687,5 +749,28 @@ mod tests {
         assert!((eco.iter().find(|e| e.0 == 3).unwrap().1 - 0.8).abs() < 1e-9);
         assert!((eco.iter().find(|e| e.0 == 1).unwrap().1 - 0.2).abs() < 1e-9);
         assert_eq!(eco.iter().find(|e| e.0 == 2).unwrap().1, 0.0);
+    }
+
+    #[test]
+    fn share_outlook_for_projections() {
+        let mut papa = person(4, Relation::Parent, false);
+        papa.birth_date = NaiveDate::from_ymd_opt(1958, 3, 10);
+        let persons = [person(1, Relation::Moi, true), person(5, Relation::FrereSoeur, false), papa];
+        let d = |p, s, right| Owner { person_id: p, share_bp: s, right };
+        let ownership = Ownership {
+            default_person: 1,
+            owners: HashMap::from([(
+                9,
+                vec![d(4, 10_000, Right::Usufruit), d(1, 5_000, Right::NuePropriete), d(5, 5_000, Right::NuePropriete)],
+            )]),
+        };
+        let t = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
+        let o = ownership.share_outlook(9, &[1], &persons, t, 25).unwrap();
+        assert!((o.by_year[0] - 0.30).abs() < 1e-9);
+        assert!((o.by_year[3] - 0.35).abs() < 1e-9); // 2029 : 71 ans
+        assert!((o.by_year[13] - 0.40).abs() < 1e-9); // 2039 : 81 ans
+        assert!((o.after_reunion - 0.5).abs() < 1e-9);
+        assert!((o.usufructuary_age.unwrap() - 68.7).abs() < 0.1);
+        assert!(ownership.share_outlook(42, &[1], &persons, t, 5).is_none());
     }
 }
