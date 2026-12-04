@@ -76,6 +76,34 @@ export function checkValuation(v: ValuationInput): Check[] {
   return out;
 }
 
+export interface InvestedTrend {
+  invested: number;
+  /** Ligne précédente ayant un total versé. */
+  before: { date: string; invested: number } | null;
+  /** Ligne suivante ayant un total versé. */
+  after: { date: string; invested: number } | null;
+}
+
+const frDate = (d: string) => d.split("-").reverse().join("/");
+
+/**
+ * Le total versé est un cumul : il ne baisse qu'après un retrait. Une baisse
+ * signale presque toujours un versement du jour saisi à la place du cumul.
+ */
+export function checkInvestedTrend(t: InvestedTrend): Check[] {
+  if (t.before && t.invested < t.before.invested)
+    return [{
+      level: "warn",
+      message: `Plus bas que le total versé du ${frDate(t.before.date)} (${money0(t.before.invested)}). C'est le cumul de tous tes versements depuis l'ouverture, pas le versement du jour (il ne baisse qu'après un retrait). Pour noter un seul versement, choisis « J'ai fait un versement » : Thunes fait l'addition.`,
+    }];
+  if (t.after && t.invested > t.after.invested)
+    return [{
+      level: "warn",
+      message: `Plus haut que le total versé du ${frDate(t.after.date)} (${money0(t.after.invested)}), une date plus récente : le cumul ne baisse qu'après un retrait. Vérifie les deux lignes.`,
+    }];
+  return [];
+}
+
 /** Comptes limités à un par personne (art. L221-3 CMF, PEA). */
 const ONE_PER_PERSON: Partial<Record<AccountKind, string>> = {
   livret_a: "Livret A",

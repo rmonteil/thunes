@@ -66,3 +66,37 @@ describe("checkUnique", () => {
     expect(checkUnique("pea", 1, 2)[0].message).toContain("Un seul par personne");
   });
 });
+
+import { checkInvestedTrend } from "../lib/checks";
+import { cumulatePreview, firstDrop, investedAt, investedNeighbours } from "../lib/valuations";
+import type { Valuation } from "../lib/api";
+
+const row = (id: number, date: string, invested: number | null, source = "manual"): Valuation =>
+  ({ id, account_id: 1, date, value_cents: 100_000, source, invested_cents: invested }) as Valuation;
+
+describe("total versé = cumul", () => {
+  // Saisie de Robin : versement du jour à la place du cumul (liste du plus récent au plus ancien, comme l'API).
+  const vals = [row(3, "2024-03-01", 30_000), row(2, "2024-02-01", 50_000), row(1, "2024-01-01", 100_000)];
+
+  it("repère une baisse et propose l'addition", () => {
+    expect(firstDrop(vals)?.at.date).toBe("2024-02-01");
+    expect(cumulatePreview(vals).map((r) => r.to)).toEqual([150_000, 180_000]);
+    expect(firstDrop([row(2, "2024-02-01", 150_000), row(1, "2024-01-01", 100_000)])).toBeNull();
+  });
+
+  it("préremplit le total versé connu à la date choisie", () => {
+    expect(investedAt(vals, "2024-02-15")).toBe(50_000);
+    expect(investedAt(vals, "2023-12-31")).toBeNull();
+    expect(investedNeighbours(vals, "2024-02-15")).toEqual({
+      before: { date: "2024-02-01", invested: 50_000 },
+      after: { date: "2024-03-01", invested: 30_000 },
+    });
+  });
+
+  it("prévient quand le total versé baisse ou dépasse un cumul plus récent", () => {
+    const n = { before: { date: "2024-01-01", invested: 100_000 }, after: null };
+    expect(checkInvestedTrend({ invested: 50_000, ...n })[0].message).toContain("pas le versement du jour");
+    expect(checkInvestedTrend({ invested: 150_000, ...n })).toEqual([]);
+    expect(checkInvestedTrend({ invested: 200_000, before: null, after: { date: "2024-06-01", invested: 150_000 } })).toHaveLength(1);
+  });
+});

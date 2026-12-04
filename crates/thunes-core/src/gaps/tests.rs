@@ -179,3 +179,27 @@ fn month_labels() {
     assert_eq!(month_label("2024-02"), "févr. 2024");
     assert_eq!(list_months(&["2024-01".into(), "2024-02".into()]), "janv. 2024, févr. 2024");
 }
+
+#[test]
+fn deposits_only_and_invested_that_drops() {
+    let mut f = F::new();
+    f.accounts = vec![acc(3, AccountKind::Pea)];
+    let mut dep = val(3, "2026-11-20", Some(50_000));
+    dep.source = deposits::SOURCE.into();
+    f.valuations = vec![val(3, "2026-01-10", Some(100_000)), dep];
+    let r = f.run();
+    let ids = ids(&r);
+    // La dernière valeur connue date de janvier : le versement de novembre ne la rafraîchit pas.
+    assert!(ids.contains(&"stale:3".to_string()));
+    assert!(ids.contains(&"invested_drop:3".to_string()));
+
+    f.valuations[1].invested_cents = Some(150_000);
+    f.valuations[0].source = deposits::SOURCE.into();
+    let ids = ids_of(&f);
+    assert!(ids.contains(&"stale:3".to_string()), "valeur jamais connue : estimée");
+    assert!(!ids.contains(&"invested_drop:3".to_string()));
+}
+
+fn ids_of(f: &F) -> Vec<String> {
+    ids(&f.run())
+}
