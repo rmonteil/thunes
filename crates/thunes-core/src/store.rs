@@ -13,6 +13,8 @@ mod imports;
 mod people;
 mod finance;
 mod joint;
+mod operations;
+pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
 
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.
@@ -196,6 +198,19 @@ const MIGRATIONS: &[&str] = &[r#"
         paid          INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (month, person_id)
     );
+"#, r#"
+    -- 9 : opérations synchronisées avec la banque, catégories et notes retouchées à la main.
+    -- source : import (fichier) | banque (synchro DSP2)
+    ALTER TABLE operations ADD COLUMN source TEXT NOT NULL DEFAULT 'import';
+    -- identifiant fourni par la banque (ou calculé), pour ne jamais compter deux fois
+    ALTER TABLE operations ADD COLUMN external_id TEXT;
+    ALTER TABLE operations ADD COLUMN value_date TEXT;
+    ALTER TABLE operations ADD COLUMN counterparty TEXT;
+    -- catégorie choisie à la main (JSON), prioritaire sur les règles
+    ALTER TABLE operations ADD COLUMN category TEXT;
+    ALTER TABLE operations ADD COLUMN note TEXT NOT NULL DEFAULT '';
+    CREATE UNIQUE INDEX operations_by_external ON operations(account_id, external_id) WHERE external_id IS NOT NULL;
+    CREATE INDEX operations_by_date ON operations(date);
 "#];
 
 pub struct Store {

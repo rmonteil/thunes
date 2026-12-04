@@ -339,7 +339,7 @@ export interface ImportPreview {
   account_id: number | null;
   suggested: boolean;
   analysis: {
-    operations: (ParsedOp & { duplicate: boolean })[];
+    operations: (ParsedOp & { duplicate: boolean; fingerprint: string; duplicate_of: "import" | "banque" | null })[];
     new_operations: number;
     duplicate_operations: number;
     period: [string, string] | null;
@@ -358,6 +358,101 @@ export interface ImportCommit {
   new_account: NewAccount | null;
   operations: ParsedOp[];
   valuations: { date: string; value_cents: number; invested_cents: number | null }[];
+  /** Empreintes calculées sur le fichier entier, une par opération. */
+  fingerprints?: string[] | null;
+}
+
+export type ImportAnalysis = ImportPreview["analysis"];
+
+/** Lecture brute d'un fichier (renvoyée telle quelle pour l'analyse). */
+export interface ParsedFile {
+  format: string;
+  institution: string | null;
+  account_hint: string | null;
+  operations: ParsedOp[];
+  balances: { date: string; value_cents: number; kind: "opening" | "closing"; evidence: string; date_guessed: boolean }[];
+  invested: { date: string; cents: number; evidence: string }[];
+  totals: [number, number] | null;
+  notes: string[];
+}
+
+export interface BatchSection {
+  file_name: string;
+  file_hash: string;
+  index: number;
+  count: number;
+  parsed: ParsedFile;
+  account_id: number | null;
+  suggested: boolean;
+  previous_import: string | null;
+}
+
+// ------------------------------------------------------------------ opérations
+
+export interface OperationRow {
+  id: number;
+  account_id: number;
+  date: string;
+  value_date: string | null;
+  label: string;
+  counterparty: string | null;
+  amount_cents: number;
+  source: "import" | "banque";
+  category: OpCategory | null;
+  note: string;
+  /** Catégorie retenue : « depense:alimentation », « epargne »… */
+  category_key: string;
+  manual: boolean;
+}
+
+export interface OperationFilter {
+  accounts?: number[];
+  categories?: string[];
+  from?: string | null;
+  to?: string | null;
+  min_cents?: number | null;
+  max_cents?: number | null;
+  text?: string;
+  direction?: "tout" | "credits" | "debits";
+  include_internal?: boolean;
+  uncategorized?: boolean;
+  sort?: "date_desc" | "date_asc" | "montant_asc" | "montant_desc";
+  offset?: number;
+  limit?: number | null;
+}
+
+export interface MonthStat {
+  month: string;
+  income_cents: number;
+  expense_cents: number;
+  savings_cents: number;
+  by_category: Record<string, number>;
+}
+
+export interface OperationsOverview {
+  operations: OperationRow[];
+  total: number;
+  income_cents: number;
+  expense_cents: number;
+  savings_cents: number;
+  first: string | null;
+  last: string | null;
+  months: MonthStat[];
+  avg_income_cents: number;
+  avg_expense_cents: number;
+  categories: { key: string; total_cents: number; count: number; monthly_cents: number }[];
+  top_counterparties: { label: string; total_cents: number; count: number }[];
+  largest_expenses: OperationRow[];
+  coverage: {
+    account_id: number;
+    first: string;
+    last: string;
+    count: number;
+    from_bank: number;
+    from_import: number;
+    gaps: string[];
+  }[];
+  unknown_share: number;
 }
 
 export interface ImportSummary {
@@ -823,6 +918,16 @@ export const api = {
     invoke<SyncReport>("bank_complete", { linkId, redirectedUrl }),
   syncLink: (id: number) => invoke<SyncReport>("sync_link", { id }),
   syncAll: () => invoke<SyncReport[]>("sync_all"),
+  bankFetchHistory: (id: number) => invoke<SyncReport>("bank_fetch_history", { id }),
+  operationsOverview: (scope: Scope | null, filter: OperationFilter) =>
+    invoke<OperationsOverview>("operations_overview", { scope, filter }),
+  setOperationsCategory: (ids: number[], category: string | null, rule: string | null = null) =>
+    invoke<number>("set_operations_category", { ids, category, rule }),
+  setOperationNote: (id: number, note: string) => invoke<void>("set_operation_note", { id, note }),
+  importBatchRead: (fileName: string, bytes: number[]) =>
+    invoke<BatchSection[]>("import_batch_read", { fileName, bytes }),
+  importBatchAnalyze: (items: { parsed: ParsedFile; account_id: number | null; previous_import: string | null }[]) =>
+    invoke<ImportAnalysis[]>("import_batch_analyze", { items }),
 
   projectionContext: (scope?: Scope) => invoke<ProjectionContext>("projection_context", { scope: scope ?? null }),
   saveScenarios: (scenarios: Scenario[]) => invoke<void>("save_scenarios", { scenarios }),

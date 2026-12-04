@@ -32,6 +32,10 @@ pub struct ImportCommit {
     pub new_account: Option<NewAccount>,
     pub operations: Vec<ParsedOp>,
     pub valuations: Vec<ValuationToWrite>,
+    /// Empreintes calculées sur le fichier entier (une par opération), pour
+    /// qu'écarter une opération dans l'aperçu ne décale pas celles des autres.
+    #[serde(default)]
+    pub fingerprints: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -161,7 +165,12 @@ impl Store {
                 "INSERT OR IGNORE INTO operations (account_id, import_id, date, label, amount_cents, fingerprint)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
-            for (op, fp) in c.operations.iter().zip(fingerprints(&c.operations)) {
+            let fps = match &c.fingerprints {
+                Some(f) if f.len() == c.operations.len() => f.clone(),
+                Some(_) => return Err(Error::Invalid("empreintes incohérentes avec les opérations".into())),
+                None => fingerprints(&c.operations),
+            };
+            for (op, fp) in c.operations.iter().zip(fps) {
                 operations_added +=
                     stmt.execute(params![account_id, import_id, op.date.to_string(), op.label.trim(), op.amount_cents, fp])?;
             }
@@ -266,6 +275,7 @@ mod tests {
             new_account: None,
             operations: ops.clone(),
             valuations: vec![ValuationToWrite { date: d("2026-11-30"), value_cents: 10000, invested_cents: None }],
+            fingerprints: None,
         };
         let r = s.commit_import(&commit).unwrap();
         assert_eq!((r.operations_added, r.valuations_written), (2, 1));
@@ -305,6 +315,7 @@ mod tests {
             new_account: Some(NewAccount { name: "Yomoni".into(), institution: "Yomoni".into(), kind: AccountKind::AssuranceVie }),
             operations: vec![],
             valuations: vec![ValuationToWrite { date: d("2026-10-31"), value_cents: 100000, invested_cents: Some(90000) }],
+            fingerprints: None,
         };
         let r = s.commit_import(&commit).unwrap();
         let v = s.list_valuations(r.account_id).unwrap();

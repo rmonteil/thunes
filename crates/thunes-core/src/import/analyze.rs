@@ -18,12 +18,57 @@ pub struct ExistingValuation {
     pub source: String,
 }
 
+/// Opération déjà enregistrée pour le compte visé.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExistingOp {
+    pub date: NaiveDate,
+    pub amount_cents: Cents,
+    pub fingerprint: String,
+    /// Reçue de la banque (synchro) : sa date peut différer de celle d'un relevé.
+    pub from_bank: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PreviewOp {
     #[serde(flatten)]
     pub op: ParsedOp,
-    /// Déjà enregistrée lors d'un import précédent : sera ignorée.
+    /// Empreinte calculée sur le fichier entier.
+    pub fingerprint: String,
+    /// Déjà présente dans Thunes : sera ignorée.
     pub duplicate: bool,
+    /// Pourquoi : « import » (relevé déjà importé) ou « banque » (déjà synchronisée).
+    pub duplicate_of: Option<String>,
+}
+
+/// Repère les opérations déjà présentes : même empreinte qu'une opération
+/// importée, ou même montant qu'une opération reçue de la banque à
+/// `MATCH_DAYS` jours près (chaque opération existante ne sert qu'une fois).
+pub fn find_duplicates(ops: &[ParsedOp], fps: &[String], existing: &[ExistingOp]) -> Vec<Option<String>> {
+    let known: HashSet<&str> = existing.iter().map(|e| e.fingerprint.as_str()).collect();
+    let mut used: HashSet<usize> = HashSet::new();
+    ops.iter()
+        .zip(fps)
+        .map(|(op, fp)| {
+            if known.contains(fp.as_str()) {
+                return Some("import".to_owned());
+            }
+            let best = existing
+                .iter()
+                .enumerate()
+                .filter(|(i, e)| {
+                    e.from_bank
+                        && !used.contains(i)
+                        && e.amount_cents == op.amount_cents
+                        && (e.date - op.date).num_days().abs() <= crate::store::MATCH_DAYS
+                })
+                .min_by_key(|(_, e)| (e.date - op.date).num_days().abs())
+                .map(|(i, _)| i);
+            best.map(|i| {
+                used.insert(i);
+                "banque".to_owned()
+            })
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -111,13 +156,13 @@ fn check(level: Level, title: impl Into<String>, detail: impl Into<String>) -> C
 
 /// Construit l'aperçu d'un import.
 ///
-/// - `known`: empreintes des opérations déjà enregistrées pour ce compte ;
+/// - `existing_ops`: opérations déjà enregistrées pour ce compte ;
 /// - `existing`: valorisations déjà enregistrées pour ce compte ;
 /// - `closing`: solde de fin saisi ou corrigé à la main (prioritaire) ;
 /// - `already_imported`: date d'un import précédent du même fichier.
 pub fn analyze(
     parsed: &Parsed,
-    known: &HashSet<String>,
+    existing_ops: &[ExistingOp],
     existing: &[ExistingValuation],
     closing: Option<(NaiveDate, Cents)>,
     already_imported: Option<&str>,
@@ -137,11 +182,18 @@ pub fn analyze(
 
     // ---- opérations et doublons
     let fps = fingerprints(&parsed.operations);
+    let dups = find_duplicates(&parsed.operations, &fps, existing_ops);
     let mut operations: Vec<PreviewOp> = parsed
         .operations
         .iter()
         .zip(&fps)
-        .map(|(op, fp)| PreviewOp { op: op.clone(), duplicate: known.contains(fp) })
+        .zip(dups)
+        .map(|((op, fp), dup)| PreviewOp {
+            op: op.clone(),
+            fingerprint: fp.clone(),
+            duplicate: dup.is_some(),
+            duplicate_of: dup,
+        })
         .collect();
     operations.sort_by_key(|o| std::cmp::Reverse(o.op.date));
     let duplicate_operations = operations.iter().filter(|o| o.duplicate).count();
@@ -155,7 +207,7 @@ pub fn analyze(
         checks.push(check(
             level,
             title,
-            format!("{duplicate_operations} opération(s) déjà importée(s) auparavant : elles ne seront pas ajoutées une deuxième fois."),
+            format!("{duplicate_operations} opération(s) déjà présente(s) dans Thunes (relevé déjà importé ou synchro bancaire) : elles ne seront pas ajoutées une deuxième fois."),
         ));
     }
     let future: Vec<&ParsedOp> = parsed.operations.iter().filter(|o| o.date > today).collect();
@@ -449,7 +501,7 @@ mod tests {
             balances: vec![bal("2026-11-20", 148000, BalanceKind::Closing), bal("2026-10-31", 100000, BalanceKind::Closing)],
             ..Default::default()
         };
-        let a = analyze(&p, &HashSet::new(), &[], None, None, today());
+        let a = analyze(&p, &[], &[], None, None, today());
         let got: Vec<(NaiveDate, Cents)> = a.valuations.iter().map(|v| (v.date, v.value_cents)).collect();
         assert_eq!(got, vec![(d("2026-10-14"), 110000), (d("2026-10-31"), 100000), (d("2026-11-20"), 148000)]);
         assert_eq!(a.valuations[1].origin, "fichier");
@@ -464,7 +516,7 @@ mod tests {
             balances: vec![bal("2026-11-30", 150000, BalanceKind::Closing), bal("2026-10-31", 90000, BalanceKind::Closing)],
             ..Default::default()
         };
-        let a = analyze(&p, &HashSet::new(), &[], None, None, today());
+        let a = analyze(&p, &[], &[], None, None, today());
         assert_eq!(a.checks[0].level, Level::Error);
         assert!(a.checks[0].detail.contains("écart"));
     }
@@ -472,7 +524,7 @@ mod tests {
     #[test]
     fn duplicates_and_missing_balance() {
         let p = Parsed { operations: vec![op("2026-11-05", 100), op("2026-11-06", 200)], ..Default::default() };
-        let known: HashSet<String> = ["2026-11-05|100|0".to_owned()].into();
+        let known = vec![ExistingOp { date: d("2026-11-05"), amount_cents: 100, fingerprint: "2026-11-05|100|0".into(), from_bank: false }];
         let a = analyze(&p, &known, &[], None, None, today());
         assert_eq!((a.new_operations, a.duplicate_operations), (1, 1));
         assert!(a.needs_closing_balance);
@@ -495,7 +547,7 @@ mod tests {
             ExistingValuation { date: d("2026-10-31"), value_cents: 100000, invested_cents: None, source: "manual".into() },
             ExistingValuation { date: d("2026-11-30"), value_cents: 119000, invested_cents: None, source: "sync".into() },
         ];
-        let a = analyze(&p, &HashSet::new(), &existing, None, None, today());
+        let a = analyze(&p, &[], &existing, None, None, today());
         assert!(a.valuations.iter().all(|v| !v.selected));
         assert_eq!(a.valuations[1].invested_cents, Some(110000));
         assert!(a.checks.iter().any(|c| c.title == "Écarts avec tes données"));
@@ -509,10 +561,10 @@ mod tests {
             totals: Some((54500, 30000)),
             ..Default::default()
         };
-        let a = analyze(&p, &HashSet::new(), &[], None, None, today());
+        let a = analyze(&p, &[], &[], None, None, today());
         assert!(a.checks.iter().any(|c| c.title == "Relevé cohérent"));
         let p = Parsed { totals: Some((54500, 30100)), ..p };
-        let a = analyze(&p, &HashSet::new(), &[], None, None, today());
+        let a = analyze(&p, &[], &[], None, None, today());
         assert_eq!(a.checks[0].title, "Relevé incohérent");
     }
 
@@ -520,5 +572,19 @@ mod tests {
     fn euro_formatting() {
         assert_eq!(euros(123456), "1\u{202f}234,56 €");
         assert_eq!(euros(-5), "−0,05 €");
+    }
+
+    #[test]
+    fn bank_operations_count_as_duplicates_within_a_few_days() {
+        let op = |date: &str, amount: Cents| ParsedOp { date: d(date), label: "X".into(), amount_cents: amount };
+        let ops = vec![op("2026-11-02", -4500), op("2026-11-02", -4500), op("2026-11-20", -999)];
+        let fps = fingerprints(&ops);
+        let existing = vec![
+            ExistingOp { date: d("2026-11-04"), amount_cents: -4500, fingerprint: "bank|E1".into(), from_bank: true },
+            ExistingOp { date: d("2026-11-10"), amount_cents: -999, fingerprint: "bank|E2".into(), from_bank: true },
+        ];
+        let dups = find_duplicates(&ops, &fps, &existing);
+        // Une seule opération bancaire de 45 € : un seul doublon ; 9,99 € dix jours plus tôt n'en est pas un.
+        assert_eq!(dups, vec![Some("banque".to_owned()), None, None]);
     }
 }

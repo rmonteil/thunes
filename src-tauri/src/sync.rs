@@ -3,10 +3,11 @@
 //! Règle : on ne garde jamais le verrou du coffre pendant un appel réseau.
 //! On lit la configuration, on relâche, on appelle l'API, puis on écrit.
 
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Days, Local, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use thunes_core::model::{AccountKind, Link, LinkStatus, NewAccount, Provider};
+use thunes_core::store::BankOp;
 use thunes_core::{Error, Result};
 use thunes_sync::{SyncError, coinbase, enable_banking as eb};
 
@@ -166,11 +167,35 @@ pub async fn bank_complete(
     config.pending_state = None;
     let json = serde_json::to_string(&config).expect("JSON");
     state.with_store(|s| s.set_link_config(link_id, &json, config.valid_until.as_deref()))?;
-    Ok(sync_one(&state, link_id).await)
+    // Premier branchement : on remonte tout l'historique disponible.
+    Ok(sync_one(&state, link_id, History::Full).await)
 }
 
-/// Lit les soldes de tous les comptes d'une session bancaire.
-async fn fetch_bank(config: &eb::Config) -> std::result::Result<Vec<(eb::BankAccount, i64)>, SyncError> {
+/// Profondeur de la récupération des opérations.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum History {
+    /// Tout l'historique au premier passage, puis seulement les derniers jours.
+    Auto,
+    /// Tout l'historique disponible, à la demande.
+    Full,
+}
+
+/// Ce que la banque a renvoyé pour un compte.
+struct AccountFetch {
+    account: eb::BankAccount,
+    balance: Option<i64>,
+    /// Opérations, ou l'erreur rencontrée en les lisant (les soldes restent valables).
+    transactions: std::result::Result<eb::Fetched, String>,
+    /// La récupération demandait tout l'historique.
+    full: bool,
+}
+
+/// Recouvrement de la récupération courante, pour rattraper les opérations
+/// comptabilisées avec quelques jours de retard.
+const OVERLAP_DAYS: u64 = 10;
+
+/// Lit les soldes et les opérations de tous les comptes d'une session bancaire.
+async fn fetch_bank(config: &eb::Config, mode: History) -> std::result::Result<Vec<AccountFetch>, SyncError> {
     if config.session_id.is_none() {
         return Err(SyncError::Invalid("connexion inachevée : termine l'autorisation".into()));
     }
@@ -182,17 +207,122 @@ async fn fetch_bank(config: &eb::Config) -> std::result::Result<Vec<(eb::BankAcc
     let mut out = Vec::new();
     for account in &config.accounts {
         let balances = client.balances(&account.uid).await?;
-        if let Some((cents, currency)) = eb::pick_balance(&balances)
-            && currency == "EUR" {
-                out.push((account.clone(), cents));
-            }
+        let balance = match eb::pick_balance(&balances) {
+            Some((cents, currency)) if currency == "EUR" => Some(cents),
+            Some(_) => continue, // compte en devise : pas suivi
+            None => None,
+        };
+        let state = config.history.get(&account.uid).cloned().unwrap_or_default();
+        let full = mode == History::Full || !state.full_done;
+        let since: Option<NaiveDate> = if full {
+            None
+        } else {
+            Some(
+                state
+                    .newest
+                    .unwrap_or_else(|| Local::now().date_naive() - Days::new(90))
+                    .checked_sub_days(Days::new(OVERLAP_DAYS))
+                    .unwrap_or_default(),
+            )
+        };
+        let transactions = match client.transactions(&account.uid, since).await {
+            Ok(f) => Ok(f),
+            Err(SyncError::Expired) => return Err(SyncError::Expired),
+            Err(e) => Err(e.to_string()),
+        };
+        out.push(AccountFetch { account: account.clone(), balance, transactions, full });
     }
     Ok(out)
 }
 
+/// Enregistre soldes et opérations ; met à jour l'état de l'historique dans `cfg`.
+fn apply_bank(s: &thunes_core::Store, link: &Link, cfg: &mut eb::Config, fetched: Vec<AccountFetch>) -> Result<SyncReport> {
+    let today = Local::now().date_naive();
+    let (mut accounts, mut added, mut linked) = (0, 0, 0);
+    let mut oldest: Option<NaiveDate> = None;
+    let mut problems: Vec<String> = Vec::new();
+    for f in fetched {
+        let a = s.upsert_linked_account(
+            link.id,
+            &f.account.uid,
+            &NewAccount {
+                name: f.account.display_name(),
+                institution: cfg.aspsp_name.clone(),
+                kind: f.account.guess_kind(),
+            },
+        )?;
+        if let Some(cents) = f.balance {
+            s.set_valuation(a.id, today, cents, "banque")?;
+            accounts += 1;
+        }
+        let state = cfg.history.entry(f.account.uid.clone()).or_default();
+        match f.transactions {
+            Err(e) => problems.push(format!("{} : opérations non lues ({e})", f.account.display_name())),
+            Ok(fetched) => {
+                let ops: Vec<BankOp> = fetched
+                    .transactions
+                    .into_iter()
+                    .filter(|t| t.currency == "EUR")
+                    .map(|t| BankOp {
+                        external_id: t.external_id,
+                        date: t.date,
+                        value_date: t.value_date,
+                        label: t.label,
+                        counterparty: t.counterparty,
+                        amount_cents: t.amount_cents,
+                    })
+                    .collect();
+                let r = s.save_bank_operations(a.id, &ops)?;
+                added += r.added;
+                linked += r.linked;
+                state.newest = state.newest.max(r.newest);
+                state.oldest = match (state.oldest, r.oldest) {
+                    (Some(x), Some(y)) => Some(x.min(y)),
+                    (x, y) => x.or(y),
+                };
+                if f.full {
+                    if fetched.truncated {
+                        problems.push(format!("{} : historique tronqué (trop de pages)", f.account.display_name()));
+                    } else {
+                        state.full_done = true;
+                        state.full_at = Some(Utc::now().to_rfc3339());
+                    }
+                }
+                if let Some(o) = state.oldest {
+                    oldest = Some(oldest.map_or(o, |x: NaiveDate| x.min(o)));
+                }
+                // Solde des mois passés, reconstitué à partir des opérations.
+                if state.full_done
+                    && let (Some(o), Some(balance)) = (state.oldest, f.balance)
+                    && a.kind != AccountKind::Immobilier
+                {
+                    s.rebuild_balance_history(a.id, balance, today, o - Days::new(1))?;
+                }
+            }
+        }
+    }
+    let json = serde_json::to_string(&cfg).expect("JSON");
+    s.set_link_config(link.id, &json, cfg.valid_until.as_deref())?;
+    s.record_sync(link.id, LinkStatus::Active, None)?;
+    let mut message = format!("{accounts} compte(s) mis à jour");
+    if added > 0 {
+        message.push_str(&format!(" · {added} nouvelle(s) opération(s)"));
+    }
+    if linked > 0 {
+        message.push_str(&format!(" · {linked} déjà importée(s) reconnue(s)"));
+    }
+    if let Some(o) = oldest {
+        message.push_str(&format!(" · historique depuis le {}", o.format("%d/%m/%Y")));
+    }
+    if !problems.is_empty() {
+        message.push_str(&format!(" · ⚠ {}", problems.join(" ; ")));
+    }
+    Ok(SyncReport { link_id: link.id, label: link.label.clone(), ok: true, message })
+}
+
 // ------------------------------------------------------------ synchronisation
 
-async fn sync_one(state: &State<'_, AppState>, id: i64) -> SyncReport {
+async fn sync_one(state: &State<'_, AppState>, id: i64, mode: History) -> SyncReport {
     let read = state.with_store(|s| Ok((s.get_link(id)?, s.link_config(id)?)));
     let (link, config) = match read {
         Ok(x) => x,
@@ -210,31 +340,10 @@ async fn sync_one(state: &State<'_, AppState>, id: i64) -> SyncReport {
         }
         .await,
         Provider::EnableBanking => async {
-            let cfg: eb::Config = serde_json::from_str(&config)
+            let mut cfg: eb::Config = serde_json::from_str(&config)
                 .map_err(|e| SyncError::Invalid(e.to_string()))?;
-            let balances = fetch_bank(&cfg).await?;
-            Ok(state.with_store(|s| {
-                let today = Local::now().date_naive();
-                for (acc, cents) in &balances {
-                    let a = s.upsert_linked_account(
-                        link.id,
-                        &acc.uid,
-                        &NewAccount {
-                            name: acc.display_name(),
-                            institution: cfg.aspsp_name.clone(),
-                            kind: acc.guess_kind(),
-                        },
-                    )?;
-                    s.set_valuation(a.id, today, *cents, "banque")?;
-                }
-                s.record_sync(link.id, LinkStatus::Active, None)?;
-                Ok(SyncReport {
-                    link_id: link.id,
-                    label: link.label.clone(),
-                    ok: true,
-                    message: format!("{} compte(s) mis à jour", balances.len()),
-                })
-            }))
+            let fetched = fetch_bank(&cfg, mode).await?;
+            Ok(state.with_store(|s| apply_bank(s, &link, &mut cfg, fetched)))
         }
         .await,
     };
@@ -251,7 +360,14 @@ async fn sync_one(state: &State<'_, AppState>, id: i64) -> SyncReport {
 
 #[tauri::command]
 pub async fn sync_link(state: State<'_, AppState>, id: i64) -> Result<SyncReport> {
-    Ok(sync_one(&state, id).await)
+    Ok(sync_one(&state, id, History::Auto).await)
+}
+
+/// Bouton « Récupérer tout l'historique » : redemande toutes les opérations
+/// que la banque accepte de fournir, pour chaque compte de la connexion.
+#[tauri::command]
+pub async fn bank_fetch_history(state: State<'_, AppState>, id: i64) -> Result<SyncReport> {
+    Ok(sync_one(&state, id, History::Full).await)
 }
 
 /// Synchronise toutes les connexions actives (les expirées attendent une reconnexion).
@@ -260,7 +376,7 @@ pub async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>> {
     let links = state.with_store(|s| s.list_links())?;
     let mut reports = Vec::new();
     for link in links.into_iter().filter(|l| l.status != LinkStatus::Expired) {
-        reports.push(sync_one(&state, link.id).await);
+        reports.push(sync_one(&state, link.id, History::Auto).await);
     }
     Ok(reports)
 }

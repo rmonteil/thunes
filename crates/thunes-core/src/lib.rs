@@ -13,6 +13,7 @@ pub mod error;
 pub mod finance;
 pub mod import;
 pub mod joint;
+pub mod ledger;
 pub mod model;
 pub mod people;
 pub mod projection;

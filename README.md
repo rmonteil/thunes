@@ -39,6 +39,25 @@ le bouton **Synchroniser** force une synchro.
   L'autorisation bancaire dure jusqu'à 180 jours (selon la banque) ; Thunes indique quand il faut
   reconnecter. Yomoni n'a pas d'accès DSP2 pour l'assurance vie : elle reste en saisie manuelle.
 
+  **Opérations** : au premier branchement, Thunes demande à la banque **tout l'historique
+  qu'elle accepte de fournir** (stratégie « longest » d'Enable Banking, pages lues jusqu'au
+  bout), puis seulement les derniers jours à chaque synchro. La DSP2 ne garantit que 90 jours ;
+  la plupart des banques donnent davantage au premier consentement (souvent 13 à 24 mois). Le
+  bouton **Tout l'historique** relance cette récupération complète. Avec le solde du jour, Thunes
+  reconstitue le solde de chaque fin de mois passée (valeurs « historique », jamais à la place
+  d'une valeur saisie ou importée). Une opération déjà importée d'un relevé est reconnue (même
+  montant à 4 jours près) et n'est pas comptée deux fois.
+
+## Opérations
+
+Menu **Opérations** : tout l'historique des comptes, filtrable par personne (barre du
+périmètre), compte, catégorie, période, sens, montant et texte (libellé, bénéficiaire, note).
+Revenus, dépenses, épargne et reste du filtre choisi ; graphiques par mois, par catégorie et
+tendances des principaux postes ; principaux bénéficiaires et plus grosses dépenses ; couverture
+de l'historique par compte avec les **mois manquants** (relevés à importer). La catégorie de
+chaque opération se change d'un clic, seule ou par lot, et peut devenir une règle (« toujours
+classer ce libellé ainsi »). Les virements entre ses propres comptes sont neutres et masqués.
+
 ## Valeur et montant versé
 
 Pour chaque compte, la **valeur** est l'encours du jour (plus-values comprises). Pour les
@@ -61,7 +80,7 @@ pnpm tauri build      # produit .deb et .AppImage dans target/release/bundle/
 
 ## Importer un relevé
 
-Menu **Imports** : dépose un fichier, Thunes le lit et te montre un aperçu. **Rien n'est
+Menu **Imports** : dépose un fichier (ou des dizaines d'un coup), Thunes le lit et te montre un aperçu. **Rien n'est
 enregistré avant que tu cliques sur « Enregistrer »**, et chaque import peut être annulé ensuite.
 
 | Fichier | Ce qui est repris |
@@ -69,7 +88,8 @@ enregistré avant que tu cliques sur « Enregistrer »**, et chaque import peut 
 | OFX (BoursoBank, La Banque Postale) | opérations + solde exact de fin de période (le plus fiable) |
 | CSV BoursoBank / La Banque Postale / autre banque | opérations + solde (colonnes reconnues par leur nom) |
 | CSV « date ; valeur ; versé » | une valeur par ligne (utile pour un historique tapé à la main) |
-| PDF (relevé bancaire, relevé Yomoni / assurance vie) | soldes, valeur du contrat, total versé — pas le détail des opérations |
+| PDF relevé de compte (BoursoBank, La Banque Postale, autres banques) | opérations + ancien et nouveau solde, compte par compte pour un relevé multi-comptes |
+| PDF relevé Yomoni / assurance vie | valeur du contrat, total versé |
 
 L'écran de contrôle signale :
 - les **doublons** (opérations déjà importées, même depuis un autre format) ;
@@ -78,6 +98,17 @@ L'écran de contrôle signale :
 - les **écarts avec tes données** : une valeur déjà saisie ou synchronisée qui diffère n'est pas
   écrasée par défaut, c'est toi qui tranches ;
 - les dates supposées, les montants candidats multiples, les dates dans le futur.
+
+**Import en masse** : dépose tous tes relevés PDF d'un coup. Chaque relevé est contrôlé
+(ancien solde + opérations = nouveau solde, au centime), les opérations présentes sur deux
+relevés qui se chevauchent ou déjà reçues de la banque sont écartées, et les relevés d'un même
+numéro de compte vont au même compte. Les relevés en erreur ne sont pas cochés d'office.
+
+Lecture des PDF : Thunes lit la position du texte pour savoir si un montant est dans la colonne
+Débit ou Crédit, recolle les libellés écrits sur plusieurs lignes et complète l'année des dates
+« jj/mm ». Sans colonnes lisibles, le sens est déduit du libellé puis corrigé pour retomber sur
+le nouveau solde. Pour vérifier un relevé sans rien enregistrer :
+`cargo run --example lire_releve -- releve.pdf` (`DETAIL=1` affiche chaque opération).
 
 À partir des opérations, Thunes reconstitue le solde à chaque fin de mois. Pour chaque montant
 repris d'un PDF, la phrase du document qui le justifie est affichée.
@@ -149,3 +180,5 @@ dépassement récurrent par rapport aux budgets passés.
 2. ✅ Import vérifié : OFX/CSV/PDF BoursoBank, Banque Postale, Yomoni, avec écran de contrôle.
 3. ✅ Projections : versements, rendements, inflation, fiscalité, scénarios et Monte-Carlo.
 4. ✅ Synchro automatique : API Coinbase et banques via Enable Banking.
+5. ✅ Historique complet des opérations : synchro de tout l'historique bancaire, page Opérations,
+   import en masse de relevés PDF (v0.9.0).

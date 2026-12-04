@@ -1,0 +1,390 @@
+//! Opérations bancaires : enregistrement de celles que la banque transmet
+//! (sans jamais compter deux fois une opération déjà importée d'un relevé),
+//! lecture pour la page « Opérations », catégories et notes retouchées,
+//! et reconstitution de l'historique du solde.
+
+use std::collections::{BTreeMap, HashSet};
+
+use chrono::{Datelike, Days, NaiveDate};
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+
+use super::{Store, parse_date};
+use crate::error::{Error, Result};
+use crate::finance::categorize::{OpCategory, normalize};
+use crate::model::Cents;
+
+/// Écart de dates toléré entre la même opération vue par la banque (date
+/// comptable) et sur un relevé (date d'opération ou de valeur).
+pub const MATCH_DAYS: i64 = 4;
+
+/// Opération transmise par la banque.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BankOp {
+    pub external_id: Option<String>,
+    pub date: NaiveDate,
+    pub value_date: Option<NaiveDate>,
+    pub label: String,
+    pub counterparty: Option<String>,
+    pub amount_cents: Cents,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct BankOpsResult {
+    /// Nouvelles opérations enregistrées.
+    pub added: usize,
+    /// Opérations déjà importées d'un relevé, reconnues et rattachées.
+    pub linked: usize,
+    /// Déjà connues d'une synchronisation précédente.
+    pub known: usize,
+    pub oldest: Option<NaiveDate>,
+    pub newest: Option<NaiveDate>,
+}
+
+/// Une opération stockée, pour la page « Opérations ».
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OperationRow {
+    pub id: i64,
+    pub account_id: i64,
+    pub date: NaiveDate,
+    pub value_date: Option<NaiveDate>,
+    pub label: String,
+    pub counterparty: Option<String>,
+    pub amount_cents: Cents,
+    /// « import » ou « banque ».
+    pub source: String,
+    /// Catégorie choisie à la main.
+    pub category: Option<OpCategory>,
+    pub note: String,
+}
+
+pub(crate) fn parse_category(raw: Option<String>) -> Option<OpCategory> {
+    raw.and_then(|s| serde_json::from_str(&s).ok())
+}
+
+/// Identifiant de repli quand la banque n'en fournit pas : date, montant,
+/// libellé et rang parmi les opérations identiques du lot.
+fn synthetic_ids(ops: &[BankOp]) -> Vec<String> {
+    let mut seen: BTreeMap<(NaiveDate, Cents, String), usize> = BTreeMap::new();
+    ops.iter()
+        .map(|o| match &o.external_id {
+            Some(id) => id.clone(),
+            None => {
+                let label = normalize(&o.label);
+                let n = seen.entry((o.date, o.amount_cents, label.clone())).or_default();
+                let id = format!("h:{}|{}|{}|{}", o.date, o.amount_cents, label, n);
+                *n += 1;
+                id
+            }
+        })
+        .collect()
+}
+
+fn month_end(d: NaiveDate) -> NaiveDate {
+    let (y, m) = if d.month() == 12 { (d.year() + 1, 1) } else { (d.year(), d.month() + 1) };
+    NaiveDate::from_ymd_opt(y, m, 1).expect("date valide") - Days::new(1)
+}
+
+impl Store {
+    /// Enregistre les opérations transmises par la banque pour un compte.
+    ///
+    /// Une opération déjà vue (même identifiant) est ignorée. Une opération
+    /// déjà importée d'un relevé (même montant, dates à `MATCH_DAYS` jours près,
+    /// pas encore rattachée) reçoit l'identifiant bancaire au lieu d'être
+    /// ajoutée une seconde fois.
+    pub fn save_bank_operations(&self, account_id: i64, ops: &[BankOp]) -> Result<BankOpsResult> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut known_ids: HashSet<String> = HashSet::new();
+        // Opérations importées non rattachées : (id, date, montant)
+        let mut unlinked: Vec<(i64, NaiveDate, Cents)> = Vec::new();
+        {
+            let mut stmt = tx.prepare("SELECT id, date, amount_cents, external_id FROM operations WHERE account_id = ?1")?;
+            let rows = stmt.query_map([account_id], |r| {
+                Ok((r.get::<_, i64>(0)?, parse_date(1, &r.get::<_, String>(1)?)?, r.get::<_, Cents>(2)?, r.get::<_, Option<String>>(3)?))
+            })?;
+            for row in rows {
+                let (id, date, amount, ext) = row?;
+                match ext {
+                    Some(e) => {
+                        known_ids.insert(e);
+                    }
+                    None => unlinked.push((id, date, amount)),
+                }
+            }
+        }
+        let mut res = BankOpsResult::default();
+        let mut used: HashSet<i64> = HashSet::new();
+        {
+            let mut insert = tx.prepare(
+                "INSERT OR IGNORE INTO operations
+                    (account_id, date, label, amount_cents, fingerprint, source, external_id, value_date, counterparty)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'banque', ?6, ?7, ?8)",
+            )?;
+            let mut link = tx.prepare(
+                "UPDATE operations SET external_id = ?2,
+                    value_date = COALESCE(value_date, ?3), counterparty = COALESCE(counterparty, ?4)
+                 WHERE id = ?1",
+            )?;
+            for (op, ext) in ops.iter().zip(synthetic_ids(ops)) {
+                res.oldest = Some(res.oldest.map_or(op.date, |d: NaiveDate| d.min(op.date)));
+                res.newest = Some(res.newest.map_or(op.date, |d: NaiveDate| d.max(op.date)));
+                if !known_ids.insert(ext.clone()) {
+                    res.known += 1;
+                    continue;
+                }
+                let distance = |d: NaiveDate| {
+                    let a = (d - op.date).num_days().abs();
+                    op.value_date.map_or(a, |v| a.min((d - v).num_days().abs()))
+                };
+                let candidate = unlinked
+                    .iter()
+                    .filter(|(id, d, amount)| *amount == op.amount_cents && !used.contains(id) && distance(*d) <= MATCH_DAYS)
+                    .min_by_key(|(_, d, _)| distance(*d))
+                    .map(|(id, _, _)| *id);
+                let value_date = op.value_date.map(|d| d.to_string());
+                match candidate {
+                    Some(id) => {
+                        used.insert(id);
+                        link.execute(params![id, ext, value_date, op.counterparty])?;
+                        res.linked += 1;
+                    }
+                    None => {
+                        res.added += insert.execute(params![
+                            account_id,
+                            op.date.to_string(),
+                            op.label.trim(),
+                            op.amount_cents,
+                            format!("bank|{ext}"),
+                            ext,
+                            value_date,
+                            op.counterparty,
+                        ])?;
+                    }
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(res)
+    }
+
+    /// Toutes les opérations, des plus récentes aux plus anciennes.
+    pub fn all_operation_rows(&self) -> Result<Vec<OperationRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, account_id, date, value_date, label, counterparty, amount_cents, source, category, note
+             FROM operations ORDER BY date DESC, id DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(OperationRow {
+                id: r.get(0)?,
+                account_id: r.get(1)?,
+                date: parse_date(2, &r.get::<_, String>(2)?)?,
+                value_date: r.get::<_, Option<String>>(3)?.map(|s| parse_date(3, &s)).transpose()?,
+                label: r.get(4)?,
+                counterparty: r.get(5)?,
+                amount_cents: r.get(6)?,
+                source: r.get(7)?,
+                category: parse_category(r.get(8)?),
+                note: r.get(9)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Fixe (ou efface avec `None`) la catégorie de plusieurs opérations.
+    pub fn set_operations_category(&self, ids: &[i64], category: Option<OpCategory>) -> Result<usize> {
+        let json = category.map(|c| serde_json::to_string(&c).expect("JSON"));
+        let tx = self.conn.unchecked_transaction()?;
+        let mut n = 0;
+        {
+            let mut stmt = tx.prepare("UPDATE operations SET category = ?2 WHERE id = ?1")?;
+            for id in ids {
+                n += stmt.execute(params![id, json])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    pub fn set_operation_note(&self, id: i64, note: &str) -> Result<()> {
+        let n = self.conn.execute("UPDATE operations SET note = ?2 WHERE id = ?1", params![id, note.trim()])?;
+        if n == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
+    }
+
+    /// Opérations d'un compte (date, montant, banque ?) pour repérer les doublons à l'import.
+    pub fn existing_operations(&self, account_id: i64) -> Result<Vec<crate::import::ExistingOp>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT date, amount_cents, fingerprint, source FROM operations WHERE account_id = ?1 ORDER BY date",
+        )?;
+        let rows = stmt.query_map([account_id], |r| {
+            Ok(crate::import::ExistingOp {
+                date: parse_date(0, &r.get::<_, String>(0)?)?,
+                amount_cents: r.get(1)?,
+                fingerprint: r.get(2)?,
+                from_bank: r.get::<_, String>(3)? == "banque",
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Reconstitue le solde de fin de mois d'un compte en remontant les
+    /// opérations depuis le solde du jour : solde(d) = solde du jour − opérations après d.
+    ///
+    /// Seules les dates à partir de `from` (veille de la plus ancienne opération
+    /// d'un historique complet) sont calculées. Une valeur saisie ou importée
+    /// n'est jamais remplacée : seules les valeurs « historique » le sont.
+    pub fn rebuild_balance_history(
+        &self,
+        account_id: i64,
+        balance_today: Cents,
+        today: NaiveDate,
+        from: NaiveDate,
+    ) -> Result<usize> {
+        let ops: Vec<(NaiveDate, Cents)> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT date, amount_cents FROM operations WHERE account_id = ?1 AND date > ?2 ORDER BY date DESC",
+            )?;
+            let rows = stmt.query_map(params![account_id, from.to_string()], |r| {
+                Ok((parse_date(0, &r.get::<_, String>(0)?)?, r.get::<_, Cents>(1)?))
+            })?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        let mut dates = vec![from];
+        let mut m = month_end(from);
+        if m == from {
+            m = month_end(m + Days::new(1));
+        }
+        while m < today {
+            dates.push(m);
+            m = month_end(m + Days::new(1));
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let mut written = 0;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO valuations (account_id, date, value_cents, source) VALUES (?1, ?2, ?3, 'historique')
+                 ON CONFLICT (account_id, date) DO UPDATE SET value_cents = excluded.value_cents
+                 WHERE valuations.source = 'historique'",
+            )?;
+            for d in dates.into_iter().rev() {
+                let after: Cents = ops.iter().filter(|(od, _)| *od > d).map(|(_, a)| a).sum();
+                written += stmt.execute(params![account_id, d.to_string(), balance_today - after])?;
+            }
+        }
+        tx.commit()?;
+        Ok(written)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::finance::profile::ExpenseKind;
+    use crate::import::ParsedOp;
+    use crate::model::{AccountKind, NewAccount};
+    use crate::store::ImportCommit;
+
+    fn d(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    fn bank(ext: Option<&str>, date: &str, label: &str, amount: Cents) -> BankOp {
+        BankOp {
+            external_id: ext.map(Into::into),
+            date: d(date),
+            value_date: None,
+            label: label.into(),
+            counterparty: None,
+            amount_cents: amount,
+        }
+    }
+
+    fn account(s: &Store) -> i64 {
+        s.create_account(&NewAccount { name: "Courant".into(), institution: "BoursoBank".into(), kind: AccountKind::CompteCourant })
+            .unwrap()
+            .id
+    }
+
+    #[test]
+    fn bank_operations_are_never_counted_twice() {
+        let s = Store::in_memory().unwrap();
+        let acc = account(&s);
+        // Un relevé importé contient déjà le prélèvement EDF, daté au jour d'opération.
+        s.commit_import(&ImportCommit {
+            file_name: "releve.pdf".into(),
+            file_hash: "h".into(),
+            format: "PDF".into(),
+            account_hint: None,
+            account_id: Some(acc),
+            new_account: None,
+            operations: vec![ParsedOp { date: d("2026-11-02"), label: "PRLV EDF".into(), amount_cents: -4500 }],
+            valuations: vec![],
+            fingerprints: None,
+        })
+        .unwrap();
+
+        let ops = vec![
+            bank(Some("E1"), "2026-11-04", "PRLV SEPA EDF", -4500),
+            bank(Some("E2"), "2026-11-05", "CB BOULANGERIE", -320),
+            bank(None, "2026-11-05", "CB BOULANGERIE", -320),
+            bank(None, "2026-11-05", "CB BOULANGERIE", -320),
+        ];
+        let r = s.save_bank_operations(acc, &ops).unwrap();
+        assert_eq!((r.added, r.linked, r.known), (3, 1, 0));
+        assert_eq!((r.oldest, r.newest), (Some(d("2026-11-04")), Some(d("2026-11-05"))));
+        // Deuxième synchro : rien de nouveau.
+        let r = s.save_bank_operations(acc, &ops).unwrap();
+        assert_eq!((r.added, r.linked, r.known), (0, 0, 4));
+        let rows = s.all_operation_rows().unwrap();
+        assert_eq!(rows.len(), 4);
+        let edf = rows.iter().find(|o| o.amount_cents == -4500).unwrap();
+        assert_eq!((edf.source.as_str(), edf.date), ("import", d("2026-11-02")));
+    }
+
+    #[test]
+    fn categories_and_notes() {
+        let s = Store::in_memory().unwrap();
+        let acc = account(&s);
+        s.save_bank_operations(acc, &[bank(Some("1"), "2026-11-04", "CB TRUC", -1000)]).unwrap();
+        let id = s.all_operation_rows().unwrap()[0].id;
+        let cat = OpCategory::Depense(ExpenseKind::Loisirs);
+        assert_eq!(s.set_operations_category(&[id], Some(cat)).unwrap(), 1);
+        s.set_operation_note(id, " cadeau ").unwrap();
+        let row = &s.all_operation_rows().unwrap()[0];
+        assert_eq!((row.category, row.note.as_str()), (Some(cat), "cadeau"));
+        assert_eq!(s.operations_since(d("2026-01-01")).unwrap()[0].category, Some(cat));
+        s.set_operations_category(&[id], None).unwrap();
+        assert_eq!(s.all_operation_rows().unwrap()[0].category, None);
+        assert!(s.set_operation_note(999, "x").is_err());
+    }
+
+    #[test]
+    fn rebuilds_month_end_balances() {
+        let s = Store::in_memory().unwrap();
+        let acc = account(&s);
+        s.save_bank_operations(
+            acc,
+            &[
+                bank(Some("1"), "2026-09-10", "SALAIRE", 200000),
+                bank(Some("2"), "2026-10-05", "LOYER", -80000),
+                bank(Some("3"), "2026-11-20", "CB", -5000),
+            ],
+        )
+        .unwrap();
+        // Une valeur saisie à la main fin octobre est conservée.
+        s.set_valuation(acc, d("2026-10-31"), 99, "manual").unwrap();
+        let n = s.rebuild_balance_history(acc, 300000, d("2026-12-04"), d("2026-09-09")).unwrap();
+        assert_eq!(n, 3);
+        let v: Vec<(NaiveDate, Cents, String)> =
+            s.list_valuations(acc).unwrap().into_iter().map(|v| (v.date, v.value_cents, v.source)).collect();
+        assert!(v.contains(&(d("2026-09-09"), 185000, "historique".into())));
+        assert!(v.contains(&(d("2026-09-30"), 385000, "historique".into())));
+        assert!(v.contains(&(d("2026-10-31"), 99, "manual".into())));
+        assert!(v.contains(&(d("2026-11-30"), 300000, "historique".into())));
+        // Recalcul : les valeurs « historique » sont mises à jour.
+        s.rebuild_balance_history(acc, 310000, d("2026-12-04"), d("2026-09-09")).unwrap();
+        assert_eq!(s.list_valuations(acc).unwrap().iter().find(|v| v.date == d("2026-11-30")).unwrap().value_cents, 310000);
+    }
+}

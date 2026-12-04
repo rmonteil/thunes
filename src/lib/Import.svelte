@@ -9,6 +9,7 @@
     type ProposedValuation,
   } from "./api";
   import { KIND_LABELS, date, money, parseEuros, signedMoney } from "./format";
+  import ImportBatch from "./ImportBatch.svelte";
 
   let { accounts, onChanged }: { accounts: Account[]; onChanged: () => void } = $props();
 
@@ -34,6 +35,17 @@
   let dragging = $state(false);
   let history = $state<ImportRecord[]>([]);
   let confirmUndo = $state<number | null>(null);
+  /** Plusieurs fichiers déposés : import en masse. */
+  let batch = $state<File[] | null>(null);
+
+  function pickMany(list: FileList | null | undefined) {
+    const files = Array.from(list ?? []);
+    if (files.length > 1) {
+      error = "";
+      done = "";
+      batch = files;
+    } else pick(files[0]);
+  }
 
   async function loadHistory() {
     history = await api.listImports();
@@ -125,6 +137,7 @@
         account_id: accountId === NEW ? null : accountId,
         new_account: accountId === NEW ? { name: newName.trim(), institution: newInstitution.trim(), kind: newKind } : null,
         operations: newOps.map((o) => ({ date: o.date, label: o.label, amount_cents: o.amount_cents })),
+        fingerprints: newOps.map((o) => o.fingerprint),
         valuations: selected.map((v) => ({ date: v.date, value_cents: v.value_cents, invested_cents: v.invested_cents })),
       });
       const name = accountId === NEW ? newName.trim() : targets.find((a) => a.id === accountId)?.name;
@@ -158,7 +171,19 @@
 {#if done}<p class="done">✓ {done}</p>{/if}
 {#if error}<p class="error">{error}</p>{/if}
 
-{#if !preview}
+{#if batch}
+  <ImportBatch
+    files={batch}
+    {accounts}
+    onClose={() => (batch = null)}
+    onDone={(msg) => {
+      batch = null;
+      done = msg;
+      loadHistory();
+      onChanged();
+    }}
+  />
+{:else if !preview}
   <section class="card">
     <label
       class="drop"
@@ -171,21 +196,21 @@
       ondrop={(e) => {
         e.preventDefault();
         dragging = false;
-        pick(e.dataTransfer?.files[0]);
+        pickMany(e.dataTransfer?.files);
       }}
     >
-      <input type="file" accept=".csv,.ofx,.qfx,.pdf,.txt,.tsv" onchange={(e) => pick((e.target as HTMLInputElement).files?.[0])} />
-      <span class="big">{busy ? "Lecture…" : "Dépose un relevé ici, ou clique pour le choisir"}</span>
-      <span class="muted">CSV, OFX ou PDF. Rien n'est enregistré avant ta validation.</span>
+      <input type="file" multiple accept=".csv,.ofx,.qfx,.pdf,.txt,.tsv" onchange={(e) => pickMany((e.target as HTMLInputElement).files)} />
+      <span class="big">{busy ? "Lecture…" : "Dépose un ou plusieurs relevés ici, ou clique pour les choisir"}</span>
+      <span class="muted">CSV, OFX ou PDF, jusqu'à des dizaines de relevés d'un coup. Rien n'est enregistré avant ta validation.</span>
     </label>
     <div class="howto">
       <div>
         <h3>BoursoBank</h3>
-        <p class="muted">Compte → Mouvements → choisis la période → <b>Exporter</b> en CSV ou OFX. L'OFX est le plus fiable : il contient le solde exact en fin de période.</p>
+        <p class="muted">Compte → Mouvements → choisis la période → <b>Exporter</b> en CSV ou OFX. Les relevés PDF mensuels (Documents → Relevés) sont lus opération par opération.</p>
       </div>
       <div>
         <h3>La Banque Postale</h3>
-        <p class="muted">Mes comptes → Télécharger les opérations, au format CSV ou OFX. Les relevés PDF mensuels marchent aussi (soldes seulement).</p>
+        <p class="muted">Mes comptes → Télécharger les opérations, au format CSV ou OFX. Les relevés PDF mensuels marchent aussi, opérations comprises : dépose-les tous d'un coup pour remonter loin dans le passé.</p>
       </div>
       <div>
         <h3>Yomoni</h3>
