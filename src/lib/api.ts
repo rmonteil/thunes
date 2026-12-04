@@ -218,6 +218,61 @@ export interface BankSetup {
   aspsps: Aspsp[];
 }
 
+export interface Assumption {
+  annual_return: number;
+  volatility: number;
+}
+
+export interface Scenario {
+  id: string;
+  name: string;
+  horizon_years: number;
+  inflation: number;
+  monthly: Partial<Record<AccountKind, number>>;
+  contribution_growth: number;
+  assumptions: Partial<Record<AccountKind, Assumption>>;
+  goal_cents: number | null;
+}
+
+export interface Position {
+  kind: AccountKind;
+  value_cents: number;
+  invested_cents: number | null;
+}
+
+export interface YearPoint {
+  year: number;
+  nominal: [number, number, number, number, number];
+  real: [number, number, number, number, number];
+  expected_nominal: number;
+  expected_real: number;
+  contributed: number;
+}
+
+export interface KindOutcome {
+  kind: AccountKind;
+  start_cents: number;
+  contributed_cents: number;
+  median_cents: number;
+  tax_cents: number;
+}
+
+export interface Projection {
+  years: YearPoint[];
+  by_kind: KindOutcome[];
+  median_after_tax_nominal: number;
+  median_after_tax_real: number;
+  goal_probability: number | null;
+  goal_year: number | null;
+  paths: number;
+}
+
+export interface ProjectionContext {
+  positions: Position[];
+  defaults: Record<AccountKind, Assumption>;
+  scenarios: Scenario[];
+}
+
 // ------------------------------------------------------------------ import
 
 export interface ParsedOp {
@@ -341,6 +396,9 @@ export const api = {
   syncLink: (id: number) => invoke<SyncReport>("sync_link", { id }),
   syncAll: () => invoke<SyncReport[]>("sync_all"),
 
+  projectionContext: () => invoke<ProjectionContext>("projection_context"),
+  saveScenarios: (scenarios: Scenario[]) => invoke<void>("save_scenarios", { scenarios }),
+  runProjections: (scenarios: Scenario[]) => invoke<Projection[]>("run_projections", { scenarios }),
   importPreview: (
     fileName: string,
     bytes: number[],

@@ -12,7 +12,7 @@ Aucun serveur, aucun compte en ligne.
 Récupère le paquet `.deb` produit par le build, puis :
 
 ```bash
-sudo apt install ./Thunes_0.2.0_amd64.deb
+sudo apt install ./Thunes_0.4.0_amd64.deb
 ```
 
 Les données sont dans `~/.local/share/fr.thunes.app/` (`thunes.db` + `thunes.salt`).
@@ -110,9 +110,20 @@ src/                  Interface SvelteKit (Svelte 5) + ECharts.
 - **Plus-value** brute et nette : exonération de la résidence principale, forfaits 7,5 % / 15 %,
   abattements pour durée de détention, IR 19 %, prélèvements sociaux 17,2 %, surtaxe au-delà de 50 000 €.
 
+## Projections
+
+Menu **Projections**. Chaque scénario définit un horizon, l'inflation, un objectif éventuel, les
+versements mensuels par enveloppe et, si besoin, les hypothèses de rendement et de volatilité.
+Thunes simule 3 000 trajectoires de marché (loi log-normale mensuelle, facteur de marché commun
+aux actifs risqués) et affiche la médiane, les fourchettes 50 % et 80 %, la probabilité
+d'atteindre l'objectif et la valeur nette d'impôts si tout était retiré (fiscalité 2026 : PEA
+18,6 %, CTO/crypto/PER 31,4 %, assurance vie 17,2 % + 7,5 % au-delà de 4 600 € de gains).
+Les variantes (« + Variante ») se comparent sur un même graphique. Les scénarios sont
+enregistrés dans le coffre chiffré.
+
 ## Feuille de route
 
 1. ✅ Socle et vue patrimoine : coffre chiffré, comptes, saisie des valeurs, tableau de bord.
 2. ✅ Import vérifié : OFX/CSV/PDF BoursoBank, Banque Postale, Yomoni, avec écran de contrôle.
-3. Projections : versements, rendements, inflation, fiscalité, scénarios et Monte-Carlo.
+3. ✅ Projections : versements, rendements, inflation, fiscalité, scénarios et Monte-Carlo.
 4. ✅ Synchro automatique : API Coinbase et banques via Enable Banking.

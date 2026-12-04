@@ -205,6 +205,12 @@
           {:else if l.last_error}
             <div class="small error">{l.last_error}</div>
           {/if}
+          {#if l.provider === "enable_banking"}
+            <div class="small muted dsp2">
+              Seuls les comptes courants et livrets passent par cette connexion (DSP2). PEA, compte-titres
+              et assurance vie : ajoute-les depuis « Patrimoine » ou importe leur relevé dans « Imports ».
+            </div>
+          {/if}
         </div>
         <div class="row-actions">
           {#if l.provider === "enable_banking" && l.status !== "active"}
@@ -273,6 +279,11 @@
         </li>
         <li>
           Active-la en liant tes propres comptes : c'est le mode gratuit, réservé à tes comptes personnels.
+        </li>
+        <li>
+          Bon à savoir : la DSP2 ne donne accès qu'aux comptes courants et aux livrets. Les PEA,
+          comptes-titres et assurances vie ne sont pas transmis par les banques ; suis-les par saisie
+          ou par import de relevé.
         </li>
         <li>Renseigne ci-dessous l'identifiant de l'application et son fichier <code>.pem</code>.</li>
       </ol>
@@ -353,6 +364,7 @@
 {/if}
 
 <style>
+  .dsp2 { margin-top: 4px; line-height: 1.45; max-width: 620px; }
   .head { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
   .head p { margin: 6px 0 0; max-width: 620px; line-height: 1.5; }
   .actions { display: flex; gap: 8px; flex-shrink: 0; }

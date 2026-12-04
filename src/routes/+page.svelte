@@ -8,6 +8,7 @@
   import PropertyForm from "$lib/PropertyForm.svelte";
   import PropertyPanel from "$lib/PropertyPanel.svelte";
   import Links from "$lib/Links.svelte";
+  import Projections from "$lib/Projections.svelte";
   import Import from "$lib/Import.svelte";
   import type { SyncReport } from "$lib/api";
 
@@ -19,7 +20,7 @@
   let properties = $state<Property[]>([]);
   const propertyOf = (a: Account | null) => (a ? properties.find((p) => p.account_id === a.id) ?? null : null);
   let error = $state("");
-  let view = $state<"patrimoine" | "connexions" | "imports">("patrimoine");
+  let view = $state<"patrimoine" | "connexions" | "projections" | "imports">("patrimoine");
   let syncing = $state(false);
   let syncNote = $state("");
   let linksKey = $state(0);
@@ -99,15 +100,15 @@
       <div class="brand"><span class="logo">€</span> Thunes</div>
       <button class="item" class:active={view === "patrimoine"} onclick={() => (view = "patrimoine")}>Patrimoine</button>
       <button class="item" class:active={view === "connexions"} onclick={() => (view = "connexions")}>Connexions</button>
+      <button class="item" class:active={view === "projections"} onclick={() => (view = "projections")}>Projections</button>
       <button class="item" class:active={view === "imports"} onclick={() => (view = "imports")}>Imports</button>
-      <span class="item soon" title="Bientôt">Projections</span>
       <div class="spacer"></div>
       <button class="btn ghost" onclick={lock}>Verrouiller</button>
     </nav>
 
     <main>
       <header class="top">
-        <h1>{view === "patrimoine" ? "Patrimoine" : view === "connexions" ? "Connexions" : "Importer un relevé"}</h1>
+        <h1>{{ patrimoine: "Patrimoine", connexions: "Connexions", projections: "Projections", imports: "Importer un relevé" }[view]}</h1>
         <div class="top-actions">
           {#if syncNote}
             <button class="note" onclick={() => (view = "connexions")}>⚠ {syncNote}</button>
@@ -124,7 +125,9 @@
 
       {#if error}<p class="error">{error}</p>{/if}
 
-      {#if view === "imports"}
+      {#if view === "projections"}
+        <Projections />
+      {:else if view === "imports"}
         <Import accounts={data?.accounts.map((a) => a.account) ?? []} onChanged={refresh} />
       {:else if view === "connexions"}
         {#key linksKey}
@@ -218,8 +221,7 @@
   .item { border: none; background: none; text-align: left; font: inherit; cursor: pointer; }
   .item { padding: 8px 12px; border-radius: var(--radius-sm); color: var(--text-secondary); text-decoration: none; }
   .item.active { background: var(--surface-3); color: var(--text-primary); }
-  .item:hover:not(.soon):not(.active) { background: var(--surface-2); color: var(--text-primary); }
-  .item.soon { opacity: 0.45; cursor: default; }
+  .item:hover:not(.active) { background: var(--surface-2); color: var(--text-primary); }
   .top-actions { display: flex; gap: 8px; align-items: center; }
   .note { border: none; background: none; color: var(--series-4); cursor: pointer; font-size: 13px; }
   .row { display: flex; gap: 8px; }
