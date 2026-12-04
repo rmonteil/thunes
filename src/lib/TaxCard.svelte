@@ -110,7 +110,7 @@
       <div><span class="muted small">Tranche <Help topic="glossary.tmi" /></span><b>{shareOf(tax.marginal_rate)}</b>
         {#if Math.abs(tax.effective_rate - tax.marginal_rate) >= 0.01}<span class="muted small">1 000 € de plus coûtent {money0(Math.round(tax.effective_rate * 100000))} <Help entry={GLOSSARY.tmi_reelle} /></span>{/if}</div>
       <div><span class="muted small">Foyer fiscal</span><b>{parts(tax.parts)}</b>
-        <button class="bridge" onclick={() => go("reglages", "personnes")}>{tax.from_notice ? "Mon foyer" : "calculées d'après ton foyer"}</button></div>
+        <button class="bridge" onclick={() => go("famille", "foyer")}>{tax.from_notice ? "Mon foyer" : "calculées d'après ton foyer"}</button></div>
     </div>
     <p class="muted small">
       Revenu imposable {money0(tax.taxable_cents)}.

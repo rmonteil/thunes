@@ -519,7 +519,7 @@
             {/each}
           </ol>
         {/if}
-        <button class="bridge" onclick={() => go("objectifs")}>Tout ton plan d'épargne, dans l'ordre (Objectifs)</button>
+        <button class="bridge" onclick={() => go("objectifs", "plan")}>Tout ton plan d'épargne, dans l'ordre (Objectifs)</button>
         {#each ov.advice.notes as n}<p class="small note">{n}</p>{/each}
       </div>
     </section>

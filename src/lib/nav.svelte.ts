@@ -1,9 +1,14 @@
 // Navigation partagée : n'importe quel écran (ou la palette Ctrl+K) peut ouvrir
 // une page, un onglet, ou les opérations déjà filtrées.
 
-export type View = "patrimoine" | "budget" | "objectifs" | "transmission" | "reglages";
+export type View = "accueil" | "patrimoine" | "budget" | "objectifs" | "famille" | "reglages" | "import";
+export type PatrimoineTab = "vue" | "comptes" | "immobilier" | "crypto";
 export type BudgetTab = "flux" | "salaire" | "operations" | "commun";
-export type SettingsTab = "sources" | "personnes" | "categories" | "hypotheses" | "securite" | "apparence";
+export type ObjectifsTab = "plan" | "projections" | "plafonds";
+export type FamilleTab = "foyer" | "assurances" | "donations" | "succession";
+export type SettingsTab = "sources" | "categories" | "hypotheses" | "securite" | "apparence";
+/** Sous-page d'un écran (l'onglet de Budget, de Réglages…). */
+export type Tab = PatrimoineTab | BudgetTab | ObjectifsTab | FamilleTab | SettingsTab;
 
 /** Filtre posé sur la liste des opérations en y arrivant depuis un autre écran. */
 export interface OpsPreset {
@@ -17,13 +22,14 @@ export interface OpsPreset {
 
 export const nav = $state<{
   view: View;
+  patrimoineTab: PatrimoineTab;
   budgetTab: BudgetTab;
+  objectifsTab: ObjectifsTab;
+  familleTab: FamilleTab;
   settingsTab: SettingsTab;
   /** Change à chaque nouvelle demande, pour que la liste s'y réinitialise. */
   opsPreset: OpsPreset | null;
   opsPresetKey: number;
-  /** Panneau d'import ouvert. */
-  importOpen: boolean;
   /** Fichiers déposés hors d'une zone, à analyser dans l'import. */
   dropFiles: File[] | null;
   /** Compte à ouvrir dans le panneau latéral. */
@@ -38,20 +44,21 @@ export const nav = $state<{
   budgetEditor: boolean;
   /** Fiche personne à ouvrir dans Réglages › Personnes. */
   editPersonFor: number | null;
-  /** Panneau « Mes cryptos » ouvert, et son onglet. */
-  cryptoOpen: boolean;
+  /** Onglet de la page Crypto. */
   cryptoTab: CryptoTab;
   /** Opération crypto à mettre en avant dans l'historique. */
   cryptoTx: number | null;
   /** Panneau « Ce qu'il manque » ouvert. */
   gapsOpen: boolean;
 }>({
-  view: "patrimoine",
+  view: "accueil",
+  patrimoineTab: "vue",
   budgetTab: "flux",
+  objectifsTab: "plan",
+  familleTab: "foyer",
   settingsTab: "sources",
   opsPreset: null,
   opsPresetKey: 0,
-  importOpen: false,
   dropFiles: null,
   openAccountId: null,
   focusField: null,
@@ -59,7 +66,6 @@ export const nav = $state<{
   lifeClauseFor: null,
   budgetEditor: false,
   editPersonFor: null,
-  cryptoOpen: false,
   cryptoTab: "positions",
   cryptoTx: null,
   gapsOpen: false,
@@ -76,7 +82,7 @@ export type CryptoTab = "positions" | "historique" | "impots";
 export function openCrypto(tab: CryptoTab = "positions", txId: number | null = null) {
   nav.cryptoTab = tab;
   nav.cryptoTx = txId;
-  nav.cryptoOpen = true;
+  go("patrimoine", "crypto");
 }
 
 /** Budget › Flux, panneau « Mon budget » ouvert. */
@@ -85,17 +91,16 @@ export function openBudgetEditor() {
   nav.budgetEditor = true;
 }
 
-/** Ouvre la fiche d'une personne, dans Réglages › Personnes. */
+/** Ouvre la fiche d'une personne, dans Famille › Mon foyer. */
 export function openPerson(id: number) {
   nav.editPersonFor = id;
-  nav.view = "reglages";
-  nav.settingsTab = "personnes";
+  go("famille", "foyer");
 }
 
-/** Ouvre l'éditeur de clause bénéficiaire d'un contrat, dans Transmission. */
+/** Ouvre l'éditeur de clause bénéficiaire d'un contrat, dans Famille › Assurances vie. */
 export function openLifeClause(accountId: number) {
   nav.lifeClauseFor = accountId;
-  nav.view = "transmission";
+  go("famille", "assurances");
 }
 
 /** Ouvre la fiche d'un compte, éventuellement avec le curseur dans un champ. */
@@ -104,33 +109,91 @@ export function openAccount(id: number, field: string | null = null) {
   nav.openAccountId = id;
 }
 
-export function go(view: View, tab?: BudgetTab | SettingsTab) {
+// ---- Historique de navigation : bouton Retour et Alt+← ----
+
+export interface Place {
+  view: View;
+  tab: Tab | null;
+}
+
+/** Les pages quittées, la plus récente à la fin. */
+export const history = $state<{ stack: Place[] }>({ stack: [] });
+const HISTORY_MAX = 50;
+
+/** Sous-page affichée pour un écran (null pour l'accueil et l'import). */
+export function tabOf(view: View): Tab | null {
+  switch (view) {
+    case "patrimoine": return nav.patrimoineTab;
+    case "budget": return nav.budgetTab;
+    case "objectifs": return nav.objectifsTab;
+    case "famille": return nav.familleTab;
+    case "reglages": return nav.settingsTab;
+    default: return null;
+  }
+}
+
+export function here(): Place {
+  return { view: nav.view, tab: tabOf(nav.view) };
+}
+
+/** Anciennes adresses (passerelles du moteur, liens écrits avant la v0.29). */
+function legacy(view: string, tab?: string | null): [View, Tab | undefined] {
+  if (view === "transmission") return ["famille", (tab as Tab) ?? "donations"];
+  if (view === "reglages" && tab === "personnes") return ["famille", "foyer"];
+  return [view as View, (tab ?? undefined) as Tab | undefined];
+}
+
+function place(view: View, tab?: Tab) {
   nav.view = view;
-  if (view === "budget" && tab) nav.budgetTab = tab as BudgetTab;
-  if (view === "reglages" && tab) nav.settingsTab = tab as SettingsTab;
+  if (!tab) return;
+  if (view === "patrimoine") nav.patrimoineTab = tab as PatrimoineTab;
+  else if (view === "budget") nav.budgetTab = tab as BudgetTab;
+  else if (view === "objectifs") nav.objectifsTab = tab as ObjectifsTab;
+  else if (view === "famille") nav.familleTab = tab as FamilleTab;
+  else if (view === "reglages") nav.settingsTab = tab as SettingsTab;
+}
+
+/** Va sur une page (et une sous-page) ; la page quittée rejoint l'historique. */
+export function go(view: View | "transmission", tab?: Tab | "personnes" | null) {
+  const before = here();
+  const [v, t] = legacy(view, tab);
+  place(v, t);
+  const after = here();
+  if (after.view !== before.view || after.tab !== before.tab) {
+    history.stack.push(before);
+    if (history.stack.length > HISTORY_MAX) history.stack.shift();
+  }
+}
+
+/** Revient à la page précédente. Renvoie false s'il n'y en a pas. */
+export function back(): boolean {
+  const p = history.stack.pop();
+  if (!p) return false;
+  place(p.view, p.tab ?? undefined);
+  return true;
 }
 
 /** Ouvre la liste des opérations avec un filtre. */
 export function openOperations(preset: OpsPreset = {}) {
   nav.opsPreset = preset;
   nav.opsPresetKey++;
-  nav.view = "budget";
-  nav.budgetTab = "operations";
+  go("budget", "operations");
 }
 
 /** Ouvre Transmission sur la saisie d'une donation, pour un bien donné. */
 export function openGift(accountId: number | null) {
   nav.giftAccountId = accountId ?? 0;
-  nav.view = "transmission";
+  go("famille", "donations");
 }
 
+/** Page d'import des relevés (Ctrl+I) ; Retour ramène où l'on était. */
 export function openImport() {
-  nav.importOpen = true;
+  if (nav.view !== "import") go("import");
 }
 
 /** Ouvre l'import avec des fichiers déposés hors d'une zone. */
 export function importFiles(files: File[]) {
-  nav.importOpen = true;
+  openImport();
   if (files.length) nav.dropFiles = files;
 }
 
@@ -156,5 +219,5 @@ export async function runInsightAction(a: {
     const acc = (await api.listAccounts()).find((x) => x.name === a.account_name);
     if (acc) return openAccount(acc.id, a.field);
   }
-  if (a.view) go(a.view as View, (a.tab ?? undefined) as BudgetTab | SettingsTab | undefined);
+  if (a.view) go(a.view as View, (a.tab ?? undefined) as Tab | undefined);
 }

@@ -446,7 +446,7 @@
               <p>
                 <strong>Date d'ouverture inconnue</strong> pour {kindList(unknownAge)} : on suppose le compte ouvert
                 aujourd'hui, donc soumis à la flat tax <Help topic="glossary.flat_tax" /> s'il a moins de 5 ans (PEA) ou 8 ans (assurance vie) à l'horizon.
-                <button class="linkbtn" onclick={() => go("patrimoine")}>Indique-la dans la fiche du compte (Patrimoine)</button>.
+                <button class="linkbtn" onclick={() => go("patrimoine", "comptes")}>Indique-la dans la fiche du compte (Patrimoine › Mes comptes)</button>.
               </p>
             {/if}
             {#each capped as k}

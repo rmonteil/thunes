@@ -1,0 +1,22 @@
+<script lang="ts">
+  // Icônes du menu : traits fins, couleur du texte. Une seule source pour toutes.
+  import type { IconName } from "./pages";
+  let { name, size = 16 }: { name: IconName; size?: number } = $props();
+  const PATHS: Record<IconName, string> = {
+    home: "M3 9.5 10 4l7 5.5V17h-4.5v-4h-5v4H3z",
+    patrimoine: "M10 3a7 7 0 1 0 7 7h-7z M12 2.5V8h5.5A5.5 5.5 0 0 0 12 2.5z",
+    budget: "M6 16V4M3 7l3-3 3 3M14 4v12M11 13l3 3 3-3",
+    objectifs: "M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z M10 9.4v1.2",
+    famille: "M7.5 4.2a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 1 0 0-5.6z M2.5 17c0-3 2.2-5 5-5s5 2 5 5 M14.5 5.8a2.2 2.2 0 1 0 0 4.4 M13.5 12.2c2.4.2 4 2 4 4.8",
+    reglages: "M3 6h9M15 6h2M3 14h2M8 14h9 M13.5 4.2a1.8 1.8 0 1 0 0 3.6a1.8 1.8 0 1 0 0-3.6z M6.5 12.2a1.8 1.8 0 1 0 0 3.6a1.8 1.8 0 1 0 0-3.6z",
+    import: "M10 3v9M6.5 8.5 10 12l3.5-3.5M4 14v3h12v-3",
+    lock: "M5.5 9h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z M7 9V6.5a3 3 0 0 1 6 0V9",
+    plus: "M10 4v12M4 10h12",
+    back: "M12 4 6 10l6 6",
+    sync: "M16 10a6 6 0 0 1-10.5 4M4 10a6 6 0 0 1 10.5-4M14.5 2.5V6H11M5.5 17.5V14H9",
+    search: "M9 4a5 5 0 1 0 0 10a5 5 0 1 0 0-10z M13 13l4 4",
+  };
+</script>
+
+<svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"
+  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>

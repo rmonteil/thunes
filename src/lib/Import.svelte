@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-  import { nav, openAccount, openCrypto, openOperations } from "./nav.svelte";
+  import { go, nav, openAccount, openCrypto, openOperations } from "./nav.svelte";
   import {
     api,
     errorMessage,
@@ -269,12 +269,12 @@
 {#if done}
   <p class="done">✓ {done}
     {#if doneAccount !== null}
-      <button class="bridge" onclick={() => { nav.importOpen = false; openAccount(doneAccount!); }}>Voir le compte</button>
-      <button class="bridge" onclick={() => { nav.importOpen = false; openOperations({ accountIds: [doneAccount!] }); }}>Voir les opérations</button>
+      <button class="bridge" onclick={() => { go("patrimoine", "comptes"); openAccount(doneAccount!); }}>Voir le compte</button>
+      <button class="bridge" onclick={() => { openOperations({ accountIds: [doneAccount!] }); }}>Voir les opérations</button>
     {/if}
     {#if cryptoDone}
-      <button class="bridge" onclick={() => { nav.importOpen = false; openCrypto("positions"); }}>Voir mes cryptos</button>
-      <button class="bridge" onclick={() => { nav.importOpen = false; openCrypto("impots"); }}>Ce que je dois déclarer</button>
+      <button class="bridge" onclick={() => { openCrypto("positions"); }}>Voir mes cryptos</button>
+      <button class="bridge" onclick={() => { openCrypto("impots"); }}>Ce que je dois déclarer</button>
     {/if}
   </p>
 {/if}
