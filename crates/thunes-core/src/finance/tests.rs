@@ -171,6 +171,7 @@ fn flat(account_id: i64, loan: Option<Loan>, usage: Usage) -> Property {
         works_cents: 0,
         share_pct: 50.0,
         loan,
+        acquisition: Default::default(),
     }
 }
 

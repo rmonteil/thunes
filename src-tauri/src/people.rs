@@ -6,8 +6,8 @@ use tauri::State;
 use thunes_core::Result;
 use thunes_core::model::Cents;
 use thunes_core::life_insurance::{self, Beneficiary, Contract, InsuredEstimate};
-use thunes_core::people::{NewPerson, Owner, Person};
-use thunes_core::transmission::{self, AllowanceStatus, Donation, DonationKind, GiftSimulation, Kinship};
+use thunes_core::people::{Dismemberment, NewPerson, Owner, Person};
+use thunes_core::transmission::{self, AllowanceStatus, Donation, DonationKind, GiftDeed, GiftLine, GiftSimulation, Kinship};
 
 use crate::AppState;
 
@@ -125,5 +125,25 @@ pub fn standard_clause(state: State<'_, AppState>, insured_id: i64) -> Result<Ve
         let persons = s.list_persons()?;
         let insured = s.get_person(insured_id)?;
         Ok(life_insurance::standard_clause(&insured, &persons))
+    })
+}
+
+/// Ce que chaque bénéficiaire reçoit et paierait, avant d'enregistrer une donation.
+#[tauri::command]
+pub fn plan_gift(state: State<'_, AppState>, deed: GiftDeed) -> Result<Vec<GiftLine>> {
+    state.with_store(|s| s.plan_gift(&deed))
+}
+
+/// Enregistre une donation (une ligne par bénéficiaire) et met à jour les titulaires du bien.
+#[tauri::command]
+pub fn record_gift(state: State<'_, AppState>, deed: GiftDeed) -> Result<Vec<Donation>> {
+    state.with_store(|s| s.record_gift(&deed))
+}
+
+/// Démembrement d'un compte ou d'un bien aujourd'hui, et ses prochaines étapes.
+#[tauri::command]
+pub fn account_dismemberment(state: State<'_, AppState>, account_id: i64) -> Result<Option<Dismemberment>> {
+    state.with_store(|s| {
+        Ok(s.ownership()?.dismemberment(account_id, &s.list_persons()?, Local::now().date_naive()))
     })
 }

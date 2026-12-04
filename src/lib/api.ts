@@ -101,7 +101,9 @@ export interface VaultStatus {
 // ------------------------------------------------------------------ immobilier
 
 export type PropertyType = "appartement" | "maison" | "terrain" | "parking" | "autre";
-export type Usage = "residence_principale" | "residence_secondaire" | "locatif";
+export type Usage = "residence_principale" | "residence_secondaire" | "locatif" | "occupe_par_un_proche";
+/** Comment le bien est entré dans le patrimoine. */
+export type Acquisition = "achat" | "donation" | "succession";
 
 export interface Loan {
   amount_cents: number;
@@ -125,6 +127,7 @@ export interface Property {
   works_cents: number;
   share_pct: number;
   loan: Loan | null;
+  acquisition: Acquisition;
 }
 
 export interface IndexPoint {
@@ -706,7 +709,7 @@ export interface Indicators {
 
 // ------------------------------------------------------------------ personnes
 
-export type Relation = "moi" | "conjoint" | "enfant" | "parent" | "autre";
+export type Relation = "moi" | "conjoint" | "enfant" | "parent" | "frere_soeur" | "autre";
 export type Right = "pleine_propriete" | "usufruit" | "nue_propriete";
 
 export interface Person {
@@ -717,6 +720,8 @@ export interface Person {
   color: string | null;
   in_household: boolean;
   archived: boolean;
+  /** Date de décès : l'usufruit qu'elle détenait s'éteint ce jour-là. */
+  death_date: string | null;
 }
 
 export interface NewPerson {
@@ -726,6 +731,7 @@ export interface NewPerson {
   color: string | null;
   in_household: boolean;
   archived: boolean;
+  death_date: string | null;
 }
 
 export interface Owner {
@@ -882,6 +888,40 @@ export interface GiftPlan {
   simulation: { value_cents: number; taxable_cents: number; duties_cents: number; effective_rate: number };
 }
 
+/** Donation d'un bien (ou d'une somme) à un ou plusieurs bénéficiaires. */
+export interface GiftDeed {
+  date: string;
+  donor_id: number;
+  kind: DonationKind;
+  right: Right;
+  /** Valeur du bien entier en pleine propriété au jour de l'acte. */
+  full_value_cents: number;
+  account_id: number | null;
+  donees: { person_id: number; share_bp: number; kinship: Kinship | null; duties_paid_cents: number | null }[];
+  update_owners: boolean;
+  note: string;
+}
+
+export interface GiftLine {
+  donee_id: number;
+  kinship: Kinship;
+  value_cents: number;
+  status: AllowanceStatus;
+  simulation: GiftPlan["simulation"];
+}
+
+export interface Dismemberment {
+  as_of: string;
+  usufructuaries: { person_id: number; share_bp: number; age: number | null; death_date: string | null }[];
+  usufruct_rate: number;
+  bare_rate: number;
+  ended_on: string | null;
+  missing_birth_date: boolean;
+  next_steps: { date: string; person_id: number; age: number | null; bare_rate: number }[];
+  /** Part économique (0..1) de chaque titulaire. */
+  shares: [number, number][];
+}
+
 // ------------------------------------------------------------ compte commun
 
 export type SplitMode = "prorata" | "egal" | "parts" | "reste_a_vivre";
@@ -1003,6 +1043,10 @@ export const api = {
   deleteDonation: (id: number) => invoke<void>("delete_donation", { id }),
   simulateGift: (donorId: number, doneeId: number, kinship: Kinship, kind: DonationKind, valueCents: number) =>
     invoke<GiftPlan>("simulate_gift", { donorId, doneeId, kinship, kind, valueCents }),
+  planGift: (deed: GiftDeed) => invoke<GiftLine[]>("plan_gift", { deed }),
+  recordGift: (deed: GiftDeed) => invoke<Donation[]>("record_gift", { deed }),
+  accountDismemberment: (accountId: number) =>
+    invoke<Dismemberment | null>("account_dismemberment", { accountId }),
   listAccounts: () => invoke<Account[]>("list_accounts"),
   createAccount: (input: NewAccount) => invoke<Account>("create_account", { input }),
   updateAccount: (id: number, input: NewAccount, archived: boolean) =>

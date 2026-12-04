@@ -9,8 +9,9 @@
 //!
 //! Périmètre : chaque compte est compté pour la part économique des personnes
 //! sélectionnées (compte joint, usufruit, nue-propriété…), voir `people`. Les
-//! quote-parts sont évaluées à la date du tableau de bord (l'âge de
-//! l'usufruitier fait varier la valeur de l'usufruit).
+//! quote-parts sont évaluées à la date du tableau de bord ; pour un compte
+//! démembré, l'historique suit aussi leur évolution passée (l'usufruitier qui
+//! change de tranche du barème, son décès qui éteint l'usufruit).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -107,6 +108,9 @@ pub struct Dashboard {
     pub gain: Option<Gain>,
 }
 
+/// Parts économiques (personne, part) et poids d'un compte à partir d'une date.
+type DatedShares = (NaiveDate, Vec<(i64, f64)>, f64);
+
 /// Valeurs d'un compte triées par date, avec recherche « dernière valeur connue ».
 struct Series<'a> {
     account: &'a Account,
@@ -117,6 +121,9 @@ struct Series<'a> {
     /// Part économique de chaque personne retenue.
     shares: Vec<(i64, f64)>,
     weight: f64,
+    /// Compte démembré : parts successives, chacune valable à partir de sa
+    /// date (la première depuis toujours). Vide sinon : `shares` vaut partout.
+    dated: Vec<DatedShares>,
 }
 
 impl Series<'_> {
@@ -136,9 +143,20 @@ impl Series<'_> {
         if self.weight == 1.0 { c } else { (c as f64 * self.weight).round() as Cents }
     }
 
+    /// Parts et poids en vigueur à une date.
+    fn shares_at(&self, date: NaiveDate) -> (&[(i64, f64)], f64) {
+        let idx = self.dated.partition_point(|(d, _, _)| *d <= date);
+        match idx.checked_sub(1).and_then(|i| self.dated.get(i)) {
+            Some((_, shares, weight)) => (shares, *weight),
+            None => (&self.shares, self.weight),
+        }
+    }
+
     /// Valeur comptée dans le périmètre.
     fn value_at(&self, date: NaiveDate) -> Cents {
-        self.scale(self.full_at(date))
+        let full = self.full_at(date);
+        let (_, weight) = self.shares_at(date);
+        if weight == 1.0 { full } else { (full as f64 * weight).round() as Cents }
     }
 
     fn gross_at(&self, date: NaiveDate) -> Cents {
@@ -200,7 +218,7 @@ pub fn dashboard(
         .iter()
         .map(|a| (a.id, vec![(0, props.get(&a.id).copied().unwrap_or(1.0))]))
         .collect();
-    let mut db = build(accounts, valuations, properties, shares, &HashMap::new(), today);
+    let mut db = build(accounts, valuations, properties, shares, HashMap::new(), &HashMap::new(), today);
     db.by_person.clear();
     for p in &mut db.history {
         p.by_person.clear();
@@ -234,8 +252,32 @@ pub fn dashboard_scoped(
             (a.id, s)
         })
         .collect();
+    // Comptes démembrés : la part économique change à chaque tranche du
+    // barème franchie par l'usufruitier et à son décès.
+    let in_scope = |a: &&Account| scope.includes_category(a.kind.category());
+    let dated = accounts
+        .iter()
+        .filter(in_scope)
+        .filter_map(|a| {
+            let changes = ownership.share_changes(a.id, persons);
+            let first = *changes.first()?;
+            let at = |date: NaiveDate| {
+                let s: Vec<(i64, f64)> = ownership
+                    .economic_shares(a.id, persons, date)
+                    .into_iter()
+                    .filter(|(p, s)| selected.contains(p) && *s > 0.0)
+                    .collect();
+                let w = s.iter().map(|x| x.1).sum::<f64>().min(1.0);
+                (s, w)
+            };
+            let before = first.pred_opt().unwrap_or(first);
+            let mut steps = vec![(NaiveDate::MIN, at(before))];
+            steps.extend(changes.into_iter().map(|d| (d, at(d))));
+            Some((a.id, steps.into_iter().map(|(d, (s, w))| (d, s, w)).collect()))
+        })
+        .collect();
     let owners = accounts.iter().map(|a| (a.id, ownership.owners_of(a.id))).collect();
-    build(accounts, valuations, properties, shares, &owners, today)
+    build(accounts, valuations, properties, shares, dated, &owners, today)
 }
 
 fn build(
@@ -243,6 +285,7 @@ fn build(
     valuations: &[Valuation],
     properties: &[Property],
     mut shares: HashMap<i64, Vec<(i64, f64)>>,
+    mut dated: HashMap<i64, Vec<DatedShares>>,
     owners: &HashMap<i64, Vec<Owner>>,
     today: NaiveDate,
 ) -> Dashboard {
@@ -256,9 +299,11 @@ fn build(
         .filter_map(|a| {
             let shares = shares.remove(&a.id).unwrap_or_default();
             let weight = shares.iter().map(|s| s.1).sum::<f64>().min(1.0);
-            (weight > 0.0).then_some((a, shares, weight))
+            let dated = dated.remove(&a.id).unwrap_or_default();
+            // un compte qui n'est plus dans le périmètre aujourd'hui peut l'avoir été
+            (weight > 0.0 || dated.iter().any(|d| d.2 > 0.0)).then_some((a, shares, weight, dated))
         })
-        .map(|(a, shares, weight)| {
+        .map(|(a, shares, weight, dated)| {
             let mut vals = by_account.remove(&a.id).unwrap_or_default();
             vals.sort_by_key(|v| v.date);
             Series {
@@ -268,6 +313,7 @@ fn build(
                 property: props.get(&a.id).copied(),
                 shares,
                 weight,
+                dated,
             }
         })
         .collect();
@@ -286,6 +332,11 @@ fn build(
             dates.extend(realestate::month_starts(loan.start_date, end.min(today)));
         }
     }
+    // Un point à chaque changement de part d'un compte démembré.
+    for s in series.iter().filter(|s| !s.points.is_empty()) {
+        let start = s.points[0].0;
+        dates.extend(s.dated.iter().map(|d| d.0).filter(|d| *d > start && *d <= today));
+    }
     if !dates.is_empty() {
         dates.insert(today);
     }
@@ -297,10 +348,10 @@ fn build(
             let mut total = 0;
             for s in &series {
                 let full = s.full_at(date);
-                let v = s.scale(full);
+                let v = s.value_at(date);
                 total += v;
                 *by_category.entry(s.account.kind.category()).or_insert(0) += v;
-                for (p, share) in &s.shares {
+                for (p, share) in s.shares_at(date).0 {
                     *by_person.entry(*p).or_insert(0) += (full as f64 * share).round() as Cents;
                 }
             }
@@ -324,7 +375,7 @@ fn build(
     let mut person = BTreeMap::new();
     let mut summaries = Vec::with_capacity(series.len());
     let (mut total_invested, mut total_tracked_value, mut any_invested) = (0, 0, false);
-    for s in &series {
+    for s in series.iter().filter(|s| s.weight > 0.0) {
         let full = s.full_at(today);
         let value = s.scale(full);
         for (p, share) in &s.shares {
@@ -546,6 +597,7 @@ mod tests {
             works_cents: 0,
             share_pct: 50.0,
             loan: Some(Loan { amount_cents: 100_000_00, rate_pct: 0.0, months: 100, start_date: d("2026-01-01") }),
+            acquisition: Default::default(),
         };
         let db = dashboard(&accounts, &vals, &[prop], d("2026-04-01"));
         // 3 échéances payées : reste 97 000 € ; (300 000 − 97 000) × 50 % = 101 500 €
@@ -570,6 +622,7 @@ mod tests {
             color: None,
             in_household: true,
             archived: false,
+            death_date: None,
         };
         let mut me = person(1, Relation::Moi);
         me.birth_date = Some(d("1965-01-01")); // 61 ans : usufruit 40 %

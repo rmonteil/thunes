@@ -8,6 +8,7 @@
     type Commune,
     type MarketImport,
     type MarketProgress,
+    type Acquisition,
     type Property,
     type PropertyType,
     type Usage,
@@ -41,6 +42,8 @@
   let departement = $state(p0?.commune_code ? departementOf(p0.commune_code) : "");
   let communeCode = $state(p0?.commune_code ?? "");
   let surface = $state(p0?.surface_m2 ? String(p0.surface_m2).replace(".", ",") : "");
+  let acquisition = $state<Acquisition>(p0?.acquisition ?? "achat");
+  const received = $derived(acquisition !== "achat");
   let purchaseDate = $state(p0?.purchase_date ?? today());
   let price = $state(euros(p0?.purchase_price_cents));
   let notary = $state(euros(p0?.notary_fees_cents));
@@ -112,7 +115,8 @@
     if (typeof ownerList === "string") return void (error = ownerList);
     // part détenue par les personnes suivies (la nue-propriété compte, l'usufruit non)
     const shareV = ownerList.filter((o) => o.right !== "usufruit").reduce((s, o) => s + o.share_bp, 0) / 100 || 100;
-    if (priceC === null || priceC <= 0) return void (error = "Prix d'achat invalide.");
+    if (priceC === null || priceC <= 0)
+      return void (error = received ? "Valeur du bien dans l'acte invalide." : "Prix d'achat invalide.");
     if (fees.some((f) => f === null)) return void (error = "Un des frais est invalide.");
     let loan = null;
     if (hasLoan) {
@@ -140,6 +144,7 @@
       works_cents: fees[2]!,
       share_pct: shareV,
       loan,
+      acquisition,
     };
     busy = true;
     try {
@@ -157,6 +162,7 @@
 
   // Estimation des frais de notaire dans l'ancien (~7,5 %) pour aider à la saisie.
   function suggestNotary() {
+    if (received) return;
     const c = parseEuros(price);
     if (c) notary = euros(Math.round(c * 0.075));
   }
@@ -231,14 +237,20 @@
     </fieldset>
 
     <fieldset>
-      <legend>Achat</legend>
+      <legend>Acquisition</legend>
+      <div class="seg" role="radiogroup" aria-label="Mode d'acquisition">
+        {#each [["achat", "Achat"], ["donation", "Donation"], ["succession", "Succession"]] as [k, l]}
+          <button type="button" role="radio" aria-checked={acquisition === k} class:on={acquisition === k}
+            onclick={() => (acquisition = k as Acquisition)}>{l}</button>
+        {/each}
+      </div>
       <div class="grid three">
         <label class="field">
-          <span>Date d'achat</span>
+          <span>{received ? "Date de l'acte" : "Date d'achat"}</span>
           <input class="input" type="date" bind:value={purchaseDate} max={today()} />
         </label>
         <label class="field">
-          <span>Prix d'achat (bien entier)</span>
+          <span>{received ? "Valeur dans l'acte (bien entier)" : "Prix d'achat (bien entier)"}</span>
           <input class="input num" bind:value={price} placeholder="0 €" inputmode="decimal" onblur={() => !notary && suggestNotary()} />
         </label>
         <label class="field">
@@ -246,18 +258,28 @@
           <input class="input num" bind:value={surface} placeholder={hasIndex ? "Ex. 45" : "facultatif"} inputmode="decimal" />
         </label>
         <label class="field">
-          <span>Frais de notaire</span>
+          <span>{received ? "Droits et frais d'acte payés" : "Frais de notaire"}</span>
           <input class="input num" bind:value={notary} placeholder="0 €" inputmode="decimal" />
         </label>
-        <label class="field">
-          <span>Frais d'agence</span>
-          <input class="input num" bind:value={agency} placeholder="0 €" inputmode="decimal" />
-        </label>
+        {#if !received}
+          <label class="field">
+            <span>Frais d'agence</span>
+            <input class="input num" bind:value={agency} placeholder="0 €" inputmode="decimal" />
+          </label>
+        {/if}
         <label class="field">
           <span>Travaux</span>
           <input class="input num" bind:value={works} placeholder="0 €" inputmode="decimal" />
         </label>
       </div>
+      {#if received}
+        <p class="hint">
+          Indique la valeur du bien entier en pleine propriété retenue dans l'acte, même si tu n'as reçu que la
+          nue-propriété : c'est ton prix d'acquisition si tu revends après l'extinction de l'usufruit. Seuls les
+          frais réellement payés comptent (pas de forfait de 7,5 % pour un bien reçu). La donation elle-même
+          (abattements, droits) s'enregistre dans Transmission.
+        </p>
+      {/if}
     </fieldset>
 
     <fieldset>
@@ -265,7 +287,8 @@
       {#if owners.length}<OwnersEditor bind:rows={owners} />{/if}
       <p class="hint">
         Achat à deux : 50 % chacun. Part de SCI ou indivision avec un tiers : seulement ta part (le reste n'est
-        pas suivi). Donation-partage : usufruit pour le donateur, nue-propriété répartie entre les enfants.
+        pas suivi). Donation avec réserve d'usufruit : usufruit pour le donateur, nue-propriété répartie entre les
+        enfants.
       </p>
     </fieldset>
 
@@ -330,6 +353,12 @@
   fieldset { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px 14px; margin: 0; }
   legend { padding: 0 6px; color: var(--text-secondary); font-size: 12px; }
   .check { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
+  .seg { display: inline-flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 2px; margin-bottom: 12px; }
+  .seg button {
+    border: none; background: transparent; padding: 5px 12px; border-radius: 6px; cursor: pointer;
+    color: var(--text-secondary); font-size: 13px;
+  }
+  .seg button.on { background: var(--surface-3); color: var(--text-primary); }
   .hint { color: var(--text-muted); font-size: 12px; margin: 10px 0 0; line-height: 1.5; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   p { margin: 0; }

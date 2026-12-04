@@ -26,6 +26,8 @@ export const nav = $state<{
   importOpen: boolean;
   /** Compte à ouvrir dans le panneau latéral. */
   openAccountId: number | null;
+  /** Donation à saisir dans Transmission, pour ce bien (0 = sans bien). */
+  giftAccountId: number | null;
   /** Clause bénéficiaire à ouvrir dans Transmission. */
   lifeClauseFor: number | null;
 }>({
@@ -36,6 +38,7 @@ export const nav = $state<{
   opsPresetKey: 0,
   importOpen: false,
   openAccountId: null,
+  giftAccountId: null,
   lifeClauseFor: null,
 });
 
@@ -57,6 +60,12 @@ export function openOperations(preset: OpsPreset = {}) {
   nav.opsPresetKey++;
   nav.view = "budget";
   nav.budgetTab = "operations";
+}
+
+/** Ouvre Transmission sur la saisie d'une donation, pour un bien donné. */
+export function openGift(accountId: number | null) {
+  nav.giftAccountId = accountId ?? 0;
+  nav.view = "transmission";
 }
 
 export function openImport() {

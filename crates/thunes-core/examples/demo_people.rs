@@ -27,6 +27,7 @@ fn main() -> thunes_core::Result<()> {
         color: None,
         in_household,
         archived: false,
+        death_date: None,
     };
     let me = s.me()?;
     s.update_person(me, &person("Robin", Relation::Moi, "1988-09-21", true))?;
@@ -74,6 +75,7 @@ fn main() -> thunes_core::Result<()> {
         works_cents: 0,
         share_pct: 100.0,
         loan,
+        acquisition: Default::default(),
     };
     let appart = s.create_property(
         "Appartement Rennes",

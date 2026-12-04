@@ -19,7 +19,7 @@ use chrono::{Months, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::model::Cents;
-use crate::people::{Person, Right};
+use crate::people::{FULL_SHARE, Person, Relation, Right};
 
 /// Années pendant lesquelles une donation consomme l'abattement.
 pub const RECALL_YEARS: u32 = 15;
@@ -417,6 +417,127 @@ pub fn bare_ownership_value(full_value_cents: Cents, usufructuary_age: u32) -> C
     (full_value_cents as f64 * (1.0 - crate::people::usufruct_rate(usufructuary_age))).round() as Cents
 }
 
+/// Lien de parenté déduit des relations de chacun avec « Moi » (donateur ou
+/// défunt → bénéficiaire). Sert aux donations et à l'assurance vie.
+pub fn kinship_from_relations(donor: Relation, donee: Relation) -> Kinship {
+    use Relation::*;
+    match (donor, donee) {
+        (Moi | Conjoint, Enfant) | (Parent, Moi | FrereSoeur) | (Enfant, Moi | Conjoint) | (Moi | FrereSoeur, Parent) => {
+            Kinship::LigneDirecte
+        }
+        (Parent, Enfant) => Kinship::PetitEnfant,
+        (Moi, Conjoint) | (Conjoint, Moi) => Kinship::Epoux,
+        (Moi, FrereSoeur) | (FrereSoeur, Moi) => Kinship::FrereSoeur,
+        (Enfant, Enfant) => Kinship::FrereSoeur,
+        (FrereSoeur, Enfant) | (Enfant, FrereSoeur) => Kinship::NeveuNiece,
+        _ => Kinship::Autre,
+    }
+}
+
+/// Part d'un bénéficiaire dans une donation à plusieurs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GiftShare {
+    pub person_id: i64,
+    /// Quote-part du bien reçue (10 000 = 100 %).
+    pub share_bp: u32,
+    /// Lien avec le donateur ; déduit des relations s'il est absent.
+    #[serde(default)]
+    pub kinship: Option<Kinship>,
+    #[serde(default)]
+    pub duties_paid_cents: Option<Cents>,
+}
+
+/// Une donation, éventuellement à plusieurs bénéficiaires (donation-partage
+/// aux enfants), d'un bien en pleine propriété ou en nue-propriété.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GiftDeed {
+    pub date: NaiveDate,
+    pub donor_id: i64,
+    pub kind: DonationKind,
+    /// Pleine propriété, ou nue-propriété (le donateur garde l'usufruit).
+    pub right: Right,
+    /// Valeur du bien entier en pleine propriété, au jour de l'acte.
+    pub full_value_cents: Cents,
+    #[serde(default)]
+    pub account_id: Option<i64>,
+    pub donees: Vec<GiftShare>,
+    /// Remplace les titulaires du bien : donateur usufruitier, bénéficiaires nus-propriétaires.
+    #[serde(default)]
+    pub update_owners: bool,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Ce que reçoit un bénéficiaire, et ce que ça lui coûte.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GiftLine {
+    pub donee_id: i64,
+    pub kinship: Kinship,
+    /// Valeur fiscale reçue (nue-propriété au barème de l'art. 669).
+    pub value_cents: Cents,
+    /// Abattement et rappel avant cette donation.
+    pub status: AllowanceStatus,
+    pub simulation: GiftSimulation,
+}
+
+/// Valeur fiscale de chaque part, abattement restant et droits estimés.
+/// Les donations déjà enregistrées pour ce couple (hors `ignore`) sont rappelées.
+pub fn plan_gift(deed: &GiftDeed, previous: &[Donation], persons: &[Person]) -> crate::Result<Vec<GiftLine>> {
+    let invalid = |m: String| Err(crate::Error::Invalid(m));
+    if deed.full_value_cents <= 0 {
+        return invalid("indique la valeur du bien au jour de la donation".into());
+    }
+    if deed.donees.is_empty() {
+        return invalid("ajoute au moins un bénéficiaire".into());
+    }
+    if deed.right == Right::Usufruit {
+        return invalid("on ne suit pas la donation d'un usufruit seul".into());
+    }
+    let total: u32 = deed.donees.iter().map(|d| d.share_bp).sum();
+    if total == 0 || total > FULL_SHARE || deed.donees.iter().any(|d| d.share_bp == 0) {
+        return invalid("les parts des bénéficiaires doivent être positives et ne pas dépasser 100 %".into());
+    }
+    let person = |id: i64| persons.iter().find(|p| p.id == id);
+    let donor = person(deed.donor_id).ok_or(crate::Error::NotFound)?;
+    let mut ids: Vec<i64> = deed.donees.iter().map(|d| d.person_id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.len() != deed.donees.len() || ids.contains(&deed.donor_id) {
+        return invalid("chaque bénéficiaire n'apparaît qu'une fois, et n'est pas le donateur".into());
+    }
+    let bare_rate = if deed.right == Right::NuePropriete {
+        let Some(age) = donor.age_at(deed.date) else {
+            return invalid(format!(
+                "renseigne la date de naissance de {} : la valeur de la nue-propriété dépend de son âge",
+                donor.name
+            ));
+        };
+        1.0 - crate::people::usufruct_rate(age)
+    } else {
+        1.0
+    };
+    deed.donees
+        .iter()
+        .map(|share| {
+            let donee = person(share.person_id).ok_or(crate::Error::NotFound)?;
+            let kinship = share.kinship.unwrap_or_else(|| kinship_from_relations(donor.relation, donee.relation));
+            let value = (deed.full_value_cents as f64 * f64::from(share.share_bp) / f64::from(FULL_SHARE) * bare_rate)
+                .round() as Cents;
+            let pair: Vec<&Donation> = previous
+                .iter()
+                .filter(|d| d.donor_id == deed.donor_id && d.donee_id == share.person_id && d.date <= deed.date)
+                .collect();
+            Ok(GiftLine {
+                donee_id: share.person_id,
+                kinship,
+                value_cents: value,
+                status: status(deed.donor_id, share.person_id, kinship, &pair, persons, deed.date),
+                simulation: simulate(kinship, deed.kind, &pair, value, deed.date),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -451,6 +572,7 @@ mod tests {
             color: None,
             in_household: true,
             archived: false,
+            death_date: None,
         }
     }
 
@@ -509,5 +631,64 @@ mod tests {
     fn bare_ownership_from_age() {
         // donateur de 62 ans : usufruit 40 %, nue-propriété 60 %
         assert_eq!(bare_ownership_value(400_000_00, 62), 240_000_00);
+    }
+
+    #[test]
+    fn father_gives_bare_ownership_of_house_to_two_sons() {
+        let mut papa = person(4, "1958-03-10");
+        papa.relation = Relation::Parent;
+        let mut moi = person(1, "1990-01-01");
+        moi.relation = Relation::Moi;
+        let mut frere = person(5, "1993-01-01");
+        frere.relation = Relation::FrereSoeur;
+        let persons = [moi, frere, papa];
+        let deed = GiftDeed {
+            date: d("2026-11-15"),
+            donor_id: 4,
+            kind: DonationKind::DonationPartage,
+            right: Right::NuePropriete,
+            full_value_cents: 400_000_00,
+            account_id: None,
+            donees: vec![
+                GiftShare { person_id: 1, share_bp: 5_000, kinship: None, duties_paid_cents: None },
+                GiftShare { person_id: 5, share_bp: 5_000, kinship: None, duties_paid_cents: None },
+            ],
+            update_owners: false,
+            note: String::new(),
+        };
+        let lines = plan_gift(&deed, &[], &persons).unwrap();
+        // 68 ans : nue-propriété 60 % → 400 000 × 50 % × 60 % = 120 000 € chacun
+        assert_eq!(lines[0].kinship, Kinship::LigneDirecte);
+        assert_eq!(lines[1].kinship, Kinship::LigneDirecte);
+        assert_eq!(lines[0].value_cents, 120_000_00);
+        // 100 000 € d'abattement : 20 000 € taxés en ligne directe
+        // 8 072×5 % + 4 037×10 % + 3 823×15 % + 4 068×20 % = 2 194,35 €
+        assert_eq!(lines[0].simulation.taxable_cents, 20_000_00);
+        assert_eq!(lines[0].simulation.duties_cents, 2_194_35);
+        assert_eq!(lines[0].status.allowance_left_cents, 100_000_00);
+
+        // sans date de naissance du donateur, pas de valeur de nue-propriété
+        let mut no_birth = persons.clone();
+        no_birth[2].birth_date = None;
+        assert!(plan_gift(&deed, &[], &no_birth).is_err());
+        // un don manuel de 30 000 € il y a 5 ans réduit l'abattement
+        let mut prev = gift("2021-06-01", DonationKind::DonManuel, 30_000_00);
+        prev.donor_id = 4;
+        prev.donee_id = 1;
+        let lines = plan_gift(&deed, &[prev], &persons).unwrap();
+        assert_eq!(lines[0].status.allowance_left_cents, 70_000_00);
+        assert_eq!(lines[0].simulation.taxable_cents, 50_000_00);
+        assert_eq!(lines[1].simulation.taxable_cents, 20_000_00);
+    }
+
+    #[test]
+    fn kinship_guess() {
+        use Relation::*;
+        assert_eq!(kinship_from_relations(Parent, Moi), Kinship::LigneDirecte);
+        assert_eq!(kinship_from_relations(Parent, FrereSoeur), Kinship::LigneDirecte);
+        assert_eq!(kinship_from_relations(Moi, Enfant), Kinship::LigneDirecte);
+        assert_eq!(kinship_from_relations(Parent, Enfant), Kinship::PetitEnfant);
+        assert_eq!(kinship_from_relations(Moi, FrereSoeur), Kinship::FrereSoeur);
+        assert_eq!(kinship_from_relations(Parent, Conjoint), Kinship::Autre);
     }
 }

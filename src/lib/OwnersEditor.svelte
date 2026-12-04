@@ -1,7 +1,7 @@
 <script lang="ts">
   // Titulaires d'un compte ou d'un bien : qui détient quoi, et quel droit.
   import Avatar from "./Avatar.svelte";
-  import { shareOf } from "./format";
+  import { shareOf, today } from "./format";
   import {
     RIGHT_LABELS, ageOf, people, personById, rowsToOwners, usufructRate, type OwnerRow,
   } from "./scope.svelte";
@@ -14,25 +14,35 @@
   const parsed = $derived(rowsToOwners(rows));
   const error = $derived(typeof parsed === "string" ? parsed : "");
 
-  /** Part économique de chaque ligne (usufruit valorisé selon l'âge de l'usufruitier). */
+  /** Part économique de chaque ligne (usufruit valorisé selon l'âge de l'usufruitier, éteint à son décès). */
   const economic = $derived.by(() => {
     if (typeof parsed === "string") return null;
+    const dead = (id: number) => {
+      const d = personById(id)?.death_date;
+      return !!d && d <= today();
+    };
     const us = parsed.filter((o) => o.right === "usufruit");
     const usTotal = us.reduce((s, o) => s + o.share_bp, 0);
+    const alive = us.filter((o) => !dead(o.person_id));
+    const aliveTotal = alive.reduce((s, o) => s + o.share_bp, 0);
     let missingAge = false;
-    const rate = usTotal
-      ? us.reduce((s, o) => {
+    const rate = aliveTotal
+      ? alive.reduce((s, o) => {
           const age = ageOf(personById(o.person_id)?.birth_date ?? null);
           if (age === null) missingAge = true;
           return s + (age === null ? 0.5 : usufructRate(age)) * o.share_bp;
-        }, 0) / usTotal
-      : 0.5;
+        }, 0) / aliveTotal
+      : usTotal ? 0 : 0.5;
+    const aliveFraction = usTotal ? aliveTotal / usTotal : 1;
     const shares = parsed.map((o) => {
-      const f = o.right === "pleine_propriete" ? 1 : o.right === "usufruit" ? rate : 1 - rate;
+      const f =
+        o.right === "pleine_propriete" ? 1
+        : o.right === "usufruit" ? (dead(o.person_id) ? 0 : rate)
+        : 1 - rate * aliveFraction;
       return (o.share_bp / 10_000) * f;
     });
     const total = shares.reduce((a, b) => a + b, 0);
-    return { rate, shares, total, missingAge };
+    return { rate, shares, total, missingAge, ended: usTotal > 0 && aliveTotal === 0 };
   });
 
   function add() {
@@ -41,7 +51,9 @@
     if (next) rows = [...rows, { person_id: next.id, pct: "50", right: "pleine_propriete" }];
   }
 
-  function preset(kind: "moi" | "joint" | "demembrement") {
+  const parents = $derived(active.filter((p) => p.relation === "parent"));
+
+  function preset(kind: "moi" | "joint" | "demembrement" | "recu") {
     if (!me) return;
     const others = active.filter((p) => p.id !== me.id);
     if (kind === "moi") rows = [{ person_id: me.id, pct: "100", right: "pleine_propriete" }];
@@ -52,6 +64,19 @@
           { person_id: me.id, pct: "50", right: "pleine_propriete" },
           { person_id: partner.id, pct: "50", right: "pleine_propriete" },
         ];
+    }
+    if (kind === "recu") {
+      // donation des parents avec réserve d'usufruit : nue-propriété pour moi et ma fratrie
+      const heirs = [me, ...others.filter((p) => p.relation === "frere_soeur")];
+      const pct = String(Math.round((100 / heirs.length) * 100) / 100).replace(".", ",");
+      rows = [
+        ...parents.map((p) => ({
+          person_id: p.id,
+          pct: String(Math.round((100 / parents.length) * 100) / 100).replace(".", ","),
+          right: "usufruit" as const,
+        })),
+        ...heirs.map((h) => ({ person_id: h.id, pct, right: "nue_propriete" as const })),
+      ];
     }
     if (kind === "demembrement") {
       const kids = others.filter((p) => p.relation === "enfant");
@@ -73,7 +98,11 @@
         <button type="button" class="link" onclick={() => preset("joint")}>Compte joint 50/50</button>
         {#if allowDismemberment}
           <button type="button" class="link" onclick={() => preset("demembrement")}
-            title="Je garde l'usufruit, les enfants reçoivent la nue-propriété">Donation avec réserve d'usufruit</button>
+            title="Je garde l'usufruit, les enfants reçoivent la nue-propriété">Je donne la nue-propriété</button>
+          {#if parents.length}
+            <button type="button" class="link" onclick={() => preset("recu")}
+              title="Mes parents gardent l'usufruit, ma fratrie et moi recevons la nue-propriété">Nue-propriété reçue de mes parents</button>
+          {/if}
         {/if}
       {/if}
     </div>
@@ -107,7 +136,12 @@
       <span class="muted small">Le reste ({shareOf(1 - economic.total)}) appartient à quelqu'un qui n'est pas suivi.</span>
     {/if}
   </div>
-  {#if economic && dismembered}
+  {#if economic && dismembered && economic.ended}
+    <p class="muted small">
+      L'usufruit s'est éteint au décès de l'usufruitier : les nus-propriétaires sont désormais pleins propriétaires
+      (sans droits de succession). Tu peux passer leurs lignes en pleine propriété et retirer l'usufruit.
+    </p>
+  {:else if economic && dismembered}
     <p class="muted small">
       Usufruit valorisé à {shareOf(economic.rate)} de la pleine propriété (barème fiscal, selon l'âge de
       l'usufruitier){economic.missingAge ? " — renseigne sa date de naissance dans Personnes pour un calcul exact" : ""}.

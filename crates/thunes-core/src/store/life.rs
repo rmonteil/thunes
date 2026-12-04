@@ -185,6 +185,7 @@ mod tests {
                 color: None,
                 in_household: true,
                 archived: false,
+                death_date: None,
             })
             .unwrap();
         let av = s

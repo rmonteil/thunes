@@ -65,13 +65,17 @@ pub enum Usage {
     ResidencePrincipale,
     ResidenceSecondaire,
     Locatif,
+    /// Occupé gratuitement par un proche, typiquement l'usufruitier d'un bien
+    /// reçu en nue-propriété. Ni résidence principale, ni revenu locatif.
+    OccupeParUnProche,
 }
 
 impl Usage {
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 4] = [
         Self::ResidencePrincipale,
         Self::ResidenceSecondaire,
         Self::Locatif,
+        Self::OccupeParUnProche,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -79,11 +83,46 @@ impl Usage {
             Self::ResidencePrincipale => "residence_principale",
             Self::ResidenceSecondaire => "residence_secondaire",
             Self::Locatif => "locatif",
+            Self::OccupeParUnProche => "occupe_par_un_proche",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|u| u.as_str() == s)
+    }
+}
+
+/// Comment le bien est entré dans le patrimoine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Acquisition {
+    #[default]
+    Achat,
+    /// Reçu par donation (y compris la nue-propriété, avec réserve d'usufruit).
+    Donation,
+    Succession,
+}
+
+impl Acquisition {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Achat => "achat",
+            Self::Donation => "donation",
+            Self::Succession => "succession",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "donation" => Self::Donation,
+            "succession" => Self::Succession,
+            _ => Self::Achat,
+        }
+    }
+
+    /// Acquisition à titre gratuit : pas de forfait de 7,5 % pour les frais.
+    pub fn is_free(self) -> bool {
+        self != Self::Achat
     }
 }
 
@@ -183,6 +222,12 @@ pub struct Property {
     /// Quote-part détenue, en % (100 = seul propriétaire).
     pub share_pct: f64,
     pub loan: Option<Loan>,
+    /// Achat, donation ou succession. Pour un bien reçu, `purchase_price_cents`
+    /// est la valeur en pleine propriété retenue dans l'acte et
+    /// `purchase_date` la date de l'acte ; les frais sont les droits et frais
+    /// d'acte réellement payés.
+    #[serde(default)]
+    pub acquisition: Acquisition,
 }
 
 impl Property {
@@ -487,8 +532,11 @@ pub fn capital_gain(p: &Property, market_value_cents: Cents, sale_date: NaiveDat
     let sale = scale(market_value_cents);
     let cost = scale(p.total_cost_cents());
     let price = p.purchase_price_cents as f64;
-    // Frais d'acquisition : réels ou forfait 7,5 % du prix.
-    let fees = ((p.notary_fees_cents + p.agency_fees_cents) as f64).max(price * 0.075);
+    // Frais d'acquisition : réels ou forfait 7,5 % du prix. Le forfait est
+    // réservé aux achats : pour un bien reçu, seuls comptent les droits et
+    // frais d'acte réellement payés.
+    let real_fees = (p.notary_fees_cents + p.agency_fees_cents) as f64;
+    let fees = if p.acquisition.is_free() { real_fees } else { real_fees.max(price * 0.075) };
     // Travaux : réels, ou forfait 15 % après 5 ans de détention.
     let works = if years > 5 {
         (p.works_cents as f64).max(price * 0.15)
@@ -694,6 +742,7 @@ mod tests {
             works_cents: 0,
             share_pct: 100.0,
             loan: None,
+            acquisition: Default::default(),
         }
     }
 
@@ -724,6 +773,24 @@ mod tests {
         };
         assert_eq!(zero.payment_cents(), 1_000_00);
         assert_eq!(zero.remaining_cents(d("2020-07-01")), 6_000_00);
+    }
+
+    #[test]
+    fn received_property_has_no_fee_allowance() {
+        // reçu par donation : seuls les frais d'acte réellement payés comptent (pas de forfait 7,5 %)
+        let mut p = property();
+        p.usage = Usage::OccupeParUnProche;
+        p.purchase_date = d("2024-01-01");
+        p.notary_fees_cents = 3_000_00;
+        p.agency_fees_cents = 0;
+        p.works_cents = 0;
+        p.acquisition = Acquisition::Donation;
+        let g = capital_gain(&p, p.purchase_price_cents + 50_000_00, d("2026-01-01"));
+        assert_eq!(g.tax_basis_cents, p.purchase_price_cents + 3_000_00);
+        assert!(!g.exempt);
+        p.acquisition = Acquisition::Achat;
+        let g = capital_gain(&p, p.purchase_price_cents + 50_000_00, d("2026-01-01"));
+        assert_eq!(g.tax_basis_cents, (p.purchase_price_cents as f64 * 1.075).round() as Cents);
     }
 
     #[test]

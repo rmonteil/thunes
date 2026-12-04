@@ -140,15 +140,7 @@ impl Contract {
 /// Lien de parenté fiscal entre l'assuré et un bénéficiaire, déduit des relations
 /// (toutes définies par rapport à « Moi »).
 pub fn kinship_between(insured: &Person, b: &Person) -> Kinship {
-    use Relation::*;
-    match (insured.relation, b.relation) {
-        (Moi, Conjoint) | (Conjoint, Moi) => Kinship::Epoux,
-        (Moi | Conjoint, Enfant) | (Enfant, Moi | Conjoint) => Kinship::LigneDirecte,
-        (Moi, Parent) | (Parent, Moi) => Kinship::LigneDirecte,
-        (Parent, Enfant) => Kinship::PetitEnfant,
-        (Enfant, Enfant) => Kinship::FrereSoeur,
-        _ => Kinship::Autre,
-    }
+    crate::transmission::kinship_from_relations(insured.relation, b.relation)
 }
 
 /// Abattement de succession (art. 779 et 788), qui diffère des donations pour les
@@ -812,6 +804,7 @@ mod tests {
             color: None,
             in_household: true,
             archived: false,
+            death_date: None,
         }
     }
 

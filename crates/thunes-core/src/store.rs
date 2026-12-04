@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::error::{Error, Result};
 use crate::dvf::{self, HousingType, Level, PriceStat};
 use crate::model::{Account, AccountKind, Cents, Link, LinkStatus, NewAccount, Provider, Valuation};
-use crate::realestate::{self, Anchor, Loan, MarketIndex, Property, PropertyReport, PropertyType, Usage};
+use crate::realestate::{self, Acquisition, Anchor, Loan, MarketIndex, Property, PropertyReport, PropertyType, Usage};
 use crate::vault::{self, VaultPaths};
 
 mod imports;
@@ -235,6 +235,11 @@ const MIGRATIONS: &[&str] = &[r#"
         accepted    INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX life_beneficiaries_by_account ON life_beneficiaries(account_id);
+"#, r#"
+    -- 11 : date de décès (extinction de l'usufruit) et mode d'acquisition d'un bien.
+    ALTER TABLE persons ADD COLUMN death_date TEXT;
+    -- achat | donation | succession
+    ALTER TABLE properties ADD COLUMN acquisition TEXT NOT NULL DEFAULT 'achat';
 "#];
 
 pub struct Store {
@@ -795,15 +800,15 @@ pub struct Commune {
 
 const PROPERTY_COLUMNS: &str = "account_id, property_type, usage, address, commune_code, commune_name, \
     surface_m2, purchase_date, purchase_price_cents, notary_fees_cents, agency_fees_cents, works_cents, \
-    share_pct, loan_amount_cents, loan_rate_pct, loan_months, loan_start_date";
+    share_pct, loan_amount_cents, loan_rate_pct, loan_months, loan_start_date, acquisition";
 
 fn upsert_property(conn: &Connection, account_id: i64, p: &Property) -> Result<()> {
     let loan = p.loan.as_ref();
     conn.execute(
         "INSERT INTO properties (account_id, property_type, usage, address, commune_code, commune_name,
             surface_m2, purchase_date, purchase_price_cents, notary_fees_cents, agency_fees_cents, works_cents,
-            share_pct, loan_amount_cents, loan_rate_pct, loan_months, loan_start_date)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+            share_pct, loan_amount_cents, loan_rate_pct, loan_months, loan_start_date, acquisition)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
          ON CONFLICT (account_id) DO UPDATE SET
             property_type = excluded.property_type, usage = excluded.usage, address = excluded.address,
             commune_code = excluded.commune_code, commune_name = excluded.commune_name,
@@ -812,7 +817,7 @@ fn upsert_property(conn: &Connection, account_id: i64, p: &Property) -> Result<(
             agency_fees_cents = excluded.agency_fees_cents, works_cents = excluded.works_cents,
             share_pct = excluded.share_pct, loan_amount_cents = excluded.loan_amount_cents,
             loan_rate_pct = excluded.loan_rate_pct, loan_months = excluded.loan_months,
-            loan_start_date = excluded.loan_start_date",
+            loan_start_date = excluded.loan_start_date, acquisition = excluded.acquisition",
         params![
             account_id,
             p.property_type.as_str(),
@@ -831,6 +836,7 @@ fn upsert_property(conn: &Connection, account_id: i64, p: &Property) -> Result<(
             loan.map(|l| l.rate_pct),
             loan.map(|l| l.months),
             loan.map(|l| l.start_date.to_string()),
+            p.acquisition.as_str(),
         ],
     )?;
     Ok(())
@@ -872,6 +878,7 @@ fn property_from_row(r: &Row<'_>) -> rusqlite::Result<Property> {
         works_cents: r.get(11)?,
         share_pct: r.get(12)?,
         loan,
+        acquisition: Acquisition::parse(&r.get::<_, String>(17)?),
     })
 }
 
@@ -1076,6 +1083,7 @@ mod tests {
             works_cents: 0,
             share_pct: 50.0,
             loan: Some(Loan { amount_cents: 120_000_00, rate_pct: 1.2, months: 240, start_date: d("2021-03-01") }),
+            acquisition: Default::default(),
         };
         let created = s.create_property("T2 Rennes", "", &p).unwrap();
         assert_eq!(s.get_account(created.account_id).unwrap().kind, AccountKind::Immobilier);

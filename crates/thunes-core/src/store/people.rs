@@ -6,10 +6,11 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use super::{Store, parse_date};
 use crate::error::{Error, Result};
-use crate::transmission::{Donation, DonationKind, Kinship};
+use crate::transmission::{self, Donation, DonationKind, GiftDeed, GiftLine, Kinship};
 use crate::people::{FULL_SHARE, NewPerson, Owner, Ownership, Person, Relation, Right, Scope, validate_owners};
 
-const PERSON_SELECT: &str = "SELECT id, name, relation, birth_date, color, in_household, archived FROM persons";
+const PERSON_SELECT: &str =
+    "SELECT id, name, relation, birth_date, color, in_household, archived, death_date FROM persons";
 
 fn person_from_row(r: &Row<'_>) -> rusqlite::Result<Person> {
     let relation: String = r.get(2)?;
@@ -22,6 +23,7 @@ fn person_from_row(r: &Row<'_>) -> rusqlite::Result<Person> {
         color: r.get(4)?,
         in_household: r.get(5)?,
         archived: r.get(6)?,
+        death_date: r.get::<_, Option<String>>(7)?.map(|d| parse_date(7, &d)).transpose()?,
     })
 }
 
@@ -53,6 +55,11 @@ fn clean(new: &NewPerson) -> Result<(String, Option<String>)> {
     if name.is_empty() {
         return Err(Error::Invalid("le prénom est obligatoire".into()));
     }
+    if let (Some(b), Some(d)) = (new.birth_date, new.death_date)
+        && d < b
+    {
+        return Err(Error::Invalid("la date de décès précède la date de naissance".into()));
+    }
     let color = new.color.as_deref().map(str::trim).filter(|c| !c.is_empty());
     if let Some(c) = color {
         let ok = c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
@@ -61,6 +68,27 @@ fn clean(new: &NewPerson) -> Result<(String, Option<String>)> {
         }
     }
     Ok((name.to_string(), color.map(str::to_string)))
+}
+
+/// Écrit les titulaires d'un compte dans une transaction ouverte.
+fn write_owners(tx: &rusqlite::Transaction<'_>, account_id: i64, owners: &[Owner]) -> Result<()> {
+    tx.execute("DELETE FROM account_owners WHERE account_id = ?1", [account_id])?;
+    for o in owners {
+        tx.execute(
+            "INSERT INTO account_owners (account_id, person_id, share_bp, right) VALUES (?1, ?2, ?3, ?4)",
+            params![account_id, o.person_id, o.share_bp, o.right.as_str()],
+        )?;
+    }
+    // part détenue par les personnes suivies (pleine propriété ou nue-propriété)
+    let mut total: u32 = owners.iter().filter(|o| o.right != Right::Usufruit).map(|o| o.share_bp).sum();
+    if total == 0 {
+        total = FULL_SHARE; // seulement de l'usufruit : la fiche garde le bien entier
+    }
+    tx.execute(
+        "UPDATE properties SET share_pct = ?2 WHERE account_id = ?1",
+        params![account_id, f64::from(total) * 100.0 / f64::from(FULL_SHARE)],
+    )?;
+    Ok(())
 }
 
 impl Store {
@@ -86,15 +114,16 @@ impl Store {
             return Err(Error::Invalid("il ne peut y avoir qu'un « Moi »".into()));
         }
         self.conn.execute(
-            "INSERT INTO persons (name, relation, birth_date, color, in_household, archived, sort_order)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM persons))",
+            "INSERT INTO persons (name, relation, birth_date, color, in_household, archived, death_date, sort_order)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM persons))",
             params![
                 name,
                 new.relation.as_str(),
                 new.birth_date.map(|d| d.to_string()),
                 color,
                 new.in_household,
-                new.archived
+                new.archived,
+                new.death_date.map(|d| d.to_string())
             ],
         )?;
         self.get_person(self.conn.last_insert_rowid())
@@ -110,7 +139,7 @@ impl Store {
         }
         self.conn.execute(
             "UPDATE persons SET name = ?2, relation = ?3, birth_date = ?4, color = ?5,
-                in_household = ?6, archived = ?7 WHERE id = ?1",
+                in_household = ?6, archived = ?7, death_date = ?8 WHERE id = ?1",
             params![
                 id,
                 name,
@@ -118,7 +147,8 @@ impl Store {
                 new.birth_date.map(|d| d.to_string()),
                 color,
                 is_me || new.in_household,
-                !is_me && new.archived
+                !is_me && new.archived,
+                if is_me { None } else { new.death_date.map(|d| d.to_string()) }
             ],
         )?;
         self.get_person(id)
@@ -204,22 +234,7 @@ impl Store {
             self.get_person(o.person_id)?;
         }
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute("DELETE FROM account_owners WHERE account_id = ?1", [account_id])?;
-        for o in owners {
-            tx.execute(
-                "INSERT INTO account_owners (account_id, person_id, share_bp, right) VALUES (?1, ?2, ?3, ?4)",
-                params![account_id, o.person_id, o.share_bp, o.right.as_str()],
-            )?;
-        }
-        // part détenue par les personnes suivies (pleine propriété ou nue-propriété)
-        let mut total: u32 = owners.iter().filter(|o| o.right != Right::Usufruit).map(|o| o.share_bp).sum();
-        if total == 0 {
-            total = FULL_SHARE; // seulement de l'usufruit : la fiche garde le bien entier
-        }
-        tx.execute(
-            "UPDATE properties SET share_pct = ?2 WHERE account_id = ?1",
-            params![account_id, f64::from(total) * 100.0 / f64::from(FULL_SHARE)],
-        )?;
+        write_owners(&tx, account_id, owners)?;
         tx.commit()?;
         self.account_owners(account_id)
     }
@@ -276,6 +291,65 @@ impl Store {
             .map_err(Into::into)
     }
 
+    /// Valeur reçue, abattement et droits de chaque bénéficiaire d'une donation à enregistrer.
+    pub fn plan_gift(&self, deed: &GiftDeed) -> Result<Vec<GiftLine>> {
+        transmission::plan_gift(deed, &self.list_donations()?, &self.list_persons()?)
+    }
+
+    /// Enregistre une donation à un ou plusieurs bénéficiaires (une ligne par
+    /// bénéficiaire) et, si demandé, met à jour les titulaires du bien.
+    pub fn record_gift(&self, deed: &GiftDeed) -> Result<Vec<Donation>> {
+        let lines = self.plan_gift(deed)?;
+        let owners = match (deed.update_owners, deed.account_id) {
+            (true, Some(account_id)) => {
+                self.get_account(account_id)?;
+                let donee_right =
+                    if deed.right == Right::NuePropriete { Right::NuePropriete } else { Right::PleinePropriete };
+                let mut owners: Vec<Owner> = Vec::new();
+                if deed.right == Right::NuePropriete {
+                    owners.push(Owner { person_id: deed.donor_id, share_bp: FULL_SHARE, right: Right::Usufruit });
+                }
+                owners.extend(deed.donees.iter().map(|d| Owner {
+                    person_id: d.person_id,
+                    share_bp: d.share_bp,
+                    right: donee_right,
+                }));
+                validate_owners(&owners)?;
+                Some((account_id, owners))
+            }
+            _ => None,
+        };
+        if let Some(a) = deed.account_id {
+            self.get_account(a)?;
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let mut ids = Vec::with_capacity(lines.len());
+        for (line, share) in lines.iter().zip(&deed.donees) {
+            tx.execute(
+                "INSERT INTO donations (date, donor_id, donee_id, kind, kinship, value_cents, right, account_id,
+                    duties_paid_cents, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    deed.date.to_string(),
+                    deed.donor_id,
+                    line.donee_id,
+                    deed.kind.as_str(),
+                    line.kinship.as_str(),
+                    line.value_cents,
+                    deed.right.as_str(),
+                    deed.account_id,
+                    share.duties_paid_cents,
+                    deed.note.trim()
+                ],
+            )?;
+            ids.push(tx.last_insert_rowid());
+        }
+        if let Some((account_id, owners)) = &owners {
+            write_owners(&tx, *account_id, owners)?;
+        }
+        tx.commit()?;
+        Ok(self.list_donations()?.into_iter().filter(|d| ids.contains(&d.id)).collect())
+    }
+
     pub fn delete_donation(&self, id: i64) -> Result<()> {
         if self.conn.execute("DELETE FROM donations WHERE id = ?1", [id])? == 0 {
             return Err(Error::NotFound);
@@ -314,7 +388,7 @@ mod tests {
     use crate::model::{AccountKind, Category, NewAccount};
 
     fn np(name: &str, relation: Relation) -> NewPerson {
-        NewPerson { name: name.into(), relation, birth_date: None, color: None, in_household: true, archived: false }
+        NewPerson { name: name.into(), relation, birth_date: None, color: None, in_household: true, archived: false, death_date: None }
     }
 
     #[test]
@@ -402,5 +476,88 @@ mod tests {
         let o = s.ownership().unwrap();
         assert_eq!(o.owners[&1], vec![Owner::full(1, 10_000)]);
         assert_eq!(o.owners[&2], vec![Owner::full(1, 5_000)]);
+    }
+
+    #[test]
+    fn house_received_in_bare_ownership_then_father_dies() {
+        use crate::realestate::{Acquisition, Property, PropertyType, Usage};
+        let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let s = Store::in_memory().unwrap();
+        let me = s.me().unwrap();
+        let papa = s
+            .create_person(&NewPerson {
+                birth_date: Some(d("1958-03-10")),
+                in_household: false,
+                ..np("Papa", Relation::Parent)
+            })
+            .unwrap();
+        let frere = s.create_person(&NewPerson { in_household: false, ..np("Hugo", Relation::FrereSoeur) }).unwrap();
+        let house = s
+            .create_property(
+                "Maison de Papa",
+                "",
+                &Property {
+                    account_id: 0,
+                    property_type: PropertyType::Maison,
+                    usage: Usage::OccupeParUnProche,
+                    address: String::new(),
+                    commune_code: String::new(),
+                    commune_name: String::new(),
+                    surface_m2: None,
+                    purchase_date: d("2026-11-15"),
+                    purchase_price_cents: 400_000_00,
+                    notary_fees_cents: 9_000_00,
+                    agency_fees_cents: 0,
+                    works_cents: 0,
+                    share_pct: 100.0,
+                    loan: None,
+                    acquisition: Acquisition::Donation,
+                },
+            )
+            .unwrap();
+        assert_eq!(house.acquisition, Acquisition::Donation);
+        assert_eq!(s.get_property(house.account_id).unwrap().unwrap().usage, Usage::OccupeParUnProche);
+
+        let share = |p: i64| transmission::GiftShare { person_id: p, share_bp: 5_000, kinship: None, duties_paid_cents: None };
+        let deed = GiftDeed {
+            date: d("2026-11-15"),
+            donor_id: papa.id,
+            kind: DonationKind::DonationPartage,
+            right: Right::NuePropriete,
+            full_value_cents: 400_000_00,
+            account_id: Some(house.account_id),
+            donees: vec![share(me), share(frere.id)],
+            update_owners: true,
+            note: "Me Martin".into(),
+        };
+        let saved = s.record_gift(&deed).unwrap();
+        assert_eq!(saved.len(), 2);
+        assert!(saved.iter().all(|g| g.value_cents == 120_000_00 && g.kinship == Kinship::LigneDirecte));
+        let owners = s.account_owners(house.account_id).unwrap();
+        assert_eq!(owners.len(), 3);
+        assert!(owners.contains(&Owner { person_id: papa.id, share_bp: FULL_SHARE, right: Right::Usufruit }));
+        assert_eq!(s.get_property(house.account_id).unwrap().unwrap().share_pct, 100.0);
+
+        let mine = Scope { persons: vec![me], categories: vec![] };
+        let w = s.owner_shares_at(&mine, d("2026-12-04")).unwrap();
+        assert!((w[&house.account_id] - 0.3).abs() < 1e-9);
+
+        // Papa décède : Robin devient plein propriétaire de sa moitié
+        let mut upd = np("Papa", Relation::Parent);
+        upd.birth_date = Some(d("1958-03-10"));
+        upd.in_household = false;
+        upd.death_date = Some(d("2040-01-01"));
+        s.update_person(papa.id, &upd).unwrap();
+        let w = s.owner_shares_at(&mine, d("2040-01-02")).unwrap();
+        assert!((w[&house.account_id] - 0.5).abs() < 1e-9);
+        // historique : la part de Robin grimpe à 35 % le 10/03/2029 (71 ans), puis 50 % au décès
+        let db = s.dashboard(&mine, d("2040-06-01")).unwrap();
+        let at = |date: &str| db.history.iter().rev().find(|h| h.date <= d(date)).unwrap().total_cents;
+        assert_eq!(at("2027-01-01"), 120_000_00);
+        assert_eq!(at("2029-03-10"), 140_000_00);
+        assert_eq!(at("2040-01-01"), 200_000_00);
+
+        upd.death_date = Some(d("1950-01-01"));
+        assert!(s.update_person(papa.id, &upd).is_err());
     }
 }

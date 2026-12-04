@@ -33,6 +33,8 @@ pub enum Relation {
     Conjoint,
     Enfant,
     Parent,
+    /// Frère ou sœur (co-donataire d'une donation des parents, co-indivisaire…).
+    FrereSoeur,
     Autre,
 }
 
@@ -43,6 +45,7 @@ impl Relation {
             Self::Conjoint => "conjoint",
             Self::Enfant => "enfant",
             Self::Parent => "parent",
+            Self::FrereSoeur => "frere_soeur",
             Self::Autre => "autre",
         }
     }
@@ -53,6 +56,7 @@ impl Relation {
             "conjoint" => Self::Conjoint,
             "enfant" => Self::Enfant,
             "parent" => Self::Parent,
+            "frere_soeur" => Self::FrereSoeur,
             _ => Self::Autre,
         }
     }
@@ -70,6 +74,9 @@ pub struct Person {
     /// (frère, ex-conjoint…) avec qui on partage un compte ou un bien.
     pub in_household: bool,
     pub archived: bool,
+    /// Date de décès : l'usufruit qu'elle détenait s'éteint ce jour-là.
+    #[serde(default)]
+    pub death_date: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -84,6 +91,8 @@ pub struct NewPerson {
     pub in_household: bool,
     #[serde(default)]
     pub archived: bool,
+    #[serde(default)]
+    pub death_date: Option<NaiveDate>,
 }
 
 fn yes() -> bool {
@@ -94,6 +103,11 @@ impl Person {
     /// Âge révolu à une date.
     pub fn age_at(&self, date: NaiveDate) -> Option<u32> {
         date.years_since(self.birth_date?)
+    }
+
+    /// Encore en vie à cette date (décès le jour même : non).
+    pub fn alive_at(&self, date: NaiveDate) -> bool {
+        self.death_date.is_none_or(|d| date < d)
     }
 }
 
@@ -139,6 +153,18 @@ pub fn usufruct_rate(age: u32) -> f64 {
         81..=90 => 0.2,
         _ => 0.1,
     }
+}
+
+/// Âges auxquels la valeur de l'usufruit baisse d'une tranche (art. 669).
+pub const USUFRUCT_STEPS: [u32; 8] = [21, 31, 41, 51, 61, 71, 81, 91];
+
+/// Usufruit d'un compte à une date.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UsufructState {
+    /// Valeur de l'usufruit encore vivant, en fraction de la pleine propriété.
+    pub rate: f64,
+    /// Part de l'usufruit encore détenue par des usufruitiers en vie (0..1).
+    pub alive_fraction: f64,
 }
 
 /// Titulaire d'un compte avec sa quote-part.
@@ -204,36 +230,56 @@ impl Ownership {
     }
 
     /// Valeur de l'usufruit (0..1) sur un compte démembré : moyenne des taux
-    /// des usufruitiers pondérée par leur quote-part. Un usufruitier sans date
-    /// de naissance compte pour 50 %.
+    /// des usufruitiers en vie, pondérée par leur quote-part. Un usufruitier
+    /// sans date de naissance compte pour 50 %.
     pub fn usufruct_rate_of(&self, account_id: i64, persons: &[Person], date: NaiveDate) -> f64 {
+        self.usufruct_at(account_id, persons, date).rate
+    }
+
+    /// État de l'usufruit d'un compte à une date.
+    pub fn usufruct_at(&self, account_id: i64, persons: &[Person], date: NaiveDate) -> UsufructState {
+        let person = |id: i64| persons.iter().find(|p| p.id == id);
         let usufruct: Vec<Owner> =
             self.owners_of(account_id).into_iter().filter(|o| o.right == Right::Usufruit).collect();
         let total: u32 = usufruct.iter().map(|o| o.share_bp).sum();
+        let alive: Vec<&Owner> =
+            usufruct.iter().filter(|o| person(o.person_id).is_none_or(|p| p.alive_at(date))).collect();
+        let alive_bp: u32 = alive.iter().map(|o| o.share_bp).sum();
         if total == 0 {
-            return 0.5;
+            return UsufructState { rate: 0.5, alive_fraction: 1.0 };
         }
-        let rate = |id: i64| {
-            persons
-                .iter()
-                .find(|p| p.id == id)
-                .and_then(|p| p.age_at(date))
-                .map_or(0.5, usufruct_rate)
-        };
-        usufruct.iter().map(|o| rate(o.person_id) * f64::from(o.share_bp)).sum::<f64>() / f64::from(total)
+        if alive_bp == 0 {
+            return UsufructState { rate: 0.0, alive_fraction: 0.0 };
+        }
+        let rate = |id: i64| person(id).and_then(|p| p.age_at(date)).map_or(0.5, usufruct_rate);
+        UsufructState {
+            rate: alive.iter().map(|o| rate(o.person_id) * f64::from(o.share_bp)).sum::<f64>() / f64::from(alive_bp),
+            alive_fraction: f64::from(alive_bp) / f64::from(total),
+        }
     }
 
     /// Part économique (0..1) de chaque titulaire d'un compte.
+    ///
+    /// Au décès d'un usufruitier, son usufruit s'éteint et rejoint la
+    /// nue-propriété (art. 617 du Code civil) : les nus-propriétaires
+    /// deviennent pleins propriétaires de cette part, sans droits (art. 1133
+    /// du CGI). Aucune clause de réversion n'est supposée.
     pub fn economic_shares(&self, account_id: i64, persons: &[Person], date: NaiveDate) -> Vec<(i64, f64)> {
         let owners = self.owners_of(account_id);
         let dismembered = owners.iter().any(|o| o.right != Right::PleinePropriete);
-        let us = if dismembered { self.usufruct_rate_of(account_id, persons, date) } else { 0.0 };
+        let us = if dismembered {
+            self.usufruct_at(account_id, persons, date)
+        } else {
+            UsufructState { rate: 0.0, alive_fraction: 0.0 }
+        };
+        let alive = |id: i64| persons.iter().find(|p| p.id == id).is_none_or(|p| p.alive_at(date));
         let mut out: Vec<(i64, f64)> = Vec::new();
         for o in owners {
             let factor = match o.right {
                 Right::PleinePropriete => 1.0,
-                Right::Usufruit => us,
-                Right::NuePropriete => 1.0 - us,
+                Right::Usufruit if alive(o.person_id) => us.rate,
+                Right::Usufruit => 0.0,
+                Right::NuePropriete => 1.0 - us.rate * us.alive_fraction,
             };
             let share = f64::from(o.share_bp) / f64::from(FULL_SHARE) * factor;
             match out.iter_mut().find(|(p, _)| *p == o.person_id) {
@@ -242,6 +288,27 @@ impl Ownership {
             }
         }
         out
+    }
+
+    /// Dates où la part économique d'un compte démembré change : passage d'un
+    /// usufruitier dans une nouvelle tranche du barème (21, 31… 91 ans) et
+    /// décès. Vide pour un compte non démembré.
+    pub fn share_changes(&self, account_id: i64, persons: &[Person]) -> Vec<NaiveDate> {
+        let mut dates: Vec<NaiveDate> = self
+            .owners_of(account_id)
+            .iter()
+            .filter(|o| o.right == Right::Usufruit)
+            .filter_map(|o| persons.iter().find(|p| p.id == o.person_id))
+            .flat_map(|p| {
+                let birthdays = p.birth_date.into_iter().flat_map(|b| {
+                    USUFRUCT_STEPS.iter().filter_map(move |&age| b.checked_add_months(chrono::Months::new(12 * age)))
+                });
+                birthdays.chain(p.death_date).filter(|d| p.death_date.is_none_or(|death| *d <= death)).collect::<Vec<_>>()
+            })
+            .collect();
+        dates.sort_unstable();
+        dates.dedup();
+        dates
     }
 
     /// Part économique (0..1) d'un compte qui revient aux personnes données.
@@ -274,6 +341,116 @@ impl Ownership {
                 (a.id, w)
             })
             .collect()
+    }
+}
+
+/// Usufruitier d'un compte démembré.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Usufructuary {
+    pub person_id: i64,
+    pub share_bp: u32,
+    /// Âge révolu à la date du calcul (absent sans date de naissance).
+    pub age: Option<u32>,
+    pub death_date: Option<NaiveDate>,
+}
+
+/// Prochain changement de la valeur de la nue-propriété.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BareStep {
+    pub date: NaiveDate,
+    pub person_id: i64,
+    /// Âge atteint ce jour-là, ou absent pour un décès.
+    pub age: Option<u32>,
+    /// Valeur de la nue-propriété (fraction de la pleine propriété) à partir de cette date.
+    pub bare_rate: f64,
+}
+
+/// Où en est le démembrement d'un compte, et ce qui va changer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Dismemberment {
+    pub as_of: NaiveDate,
+    pub usufructuaries: Vec<Usufructuary>,
+    /// Valeur de l'usufruit encore en vie, en fraction de la pleine propriété.
+    pub usufruct_rate: f64,
+    /// Valeur de la nue-propriété, en fraction de la pleine propriété.
+    pub bare_rate: f64,
+    /// Tout l'usufruit s'est éteint (décès) : les nus-propriétaires sont pleins propriétaires.
+    pub ended_on: Option<NaiveDate>,
+    /// Un usufruitier sans date de naissance : usufruit compté à 50 %.
+    pub missing_birth_date: bool,
+    /// Changements à venir (tranches du barème), du plus proche au plus lointain.
+    pub next_steps: Vec<BareStep>,
+    /// Part économique de chaque titulaire aujourd'hui (0..1 du compte entier).
+    pub shares: Vec<(i64, f64)>,
+}
+
+impl Ownership {
+    /// Démembrement d'un compte à une date ; `None` s'il n'est pas démembré.
+    pub fn dismemberment(&self, account_id: i64, persons: &[Person], date: NaiveDate) -> Option<Dismemberment> {
+        let owners = self.owners_of(account_id);
+        if owners.iter().all(|o| o.right == Right::PleinePropriete) {
+            return None;
+        }
+        let person = |id: i64| persons.iter().find(|p| p.id == id);
+        let usufructuaries: Vec<Usufructuary> = owners
+            .iter()
+            .filter(|o| o.right == Right::Usufruit)
+            .map(|o| {
+                let p = person(o.person_id);
+                Usufructuary {
+                    person_id: o.person_id,
+                    share_bp: o.share_bp,
+                    age: p.and_then(|p| p.age_at(date.min(p.death_date.unwrap_or(date)))),
+                    death_date: p.and_then(|p| p.death_date),
+                }
+            })
+            .collect();
+        let state = self.usufruct_at(account_id, persons, date);
+        let bare = |st: UsufructState| 1.0 - st.rate * st.alive_fraction;
+        let ended_on = (!usufructuaries.is_empty() && state.alive_fraction == 0.0)
+            .then(|| usufructuaries.iter().filter_map(|u| u.death_date).max())
+            .flatten();
+        let next_steps = self
+            .share_changes(account_id, persons)
+            .into_iter()
+            .filter(|d| *d > date)
+            .flat_map(|d| {
+                usufructuaries
+                    .iter()
+                    .filter_map(|u| {
+                        let p = person(u.person_id)?;
+                        let is_birthday = p.birth_date.is_some_and(|b| {
+                            USUFRUCT_STEPS.iter().any(|&a| b.checked_add_months(chrono::Months::new(12 * a)) == Some(d))
+                        });
+                        if p.death_date == Some(d) {
+                            Some((u.person_id, None))
+                        } else if is_birthday && p.alive_at(d) {
+                            Some((u.person_id, p.age_at(d)))
+                        } else {
+                            None
+                        }
+                    })
+                    .map(|(person_id, age)| BareStep {
+                        date: d,
+                        person_id,
+                        age,
+                        bare_rate: bare(self.usufruct_at(account_id, persons, d)),
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        Some(Dismemberment {
+            as_of: date,
+            missing_birth_date: usufructuaries
+                .iter()
+                .any(|u| u.age.is_none() && u.death_date.is_none_or(|dd| date < dd)),
+            usufructuaries,
+            usufruct_rate: state.rate,
+            bare_rate: bare(state),
+            ended_on,
+            next_steps,
+            shares: self.economic_shares(account_id, persons, date),
+        })
     }
 }
 
@@ -314,6 +491,7 @@ mod tests {
             color: None,
             in_household,
             archived: false,
+            death_date: None,
         }
     }
 
@@ -430,5 +608,76 @@ mod tests {
         // à 71 ans, l'usufruit ne vaut plus que 30 %
         let later = NaiveDate::from_ymd_opt(2036, 12, 3).unwrap();
         assert!((ownership.share_of(7, &[1], &persons, later) - 0.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn bare_ownership_received_from_father_then_reunited_at_death() {
+        // Papa (né le 10/03/1958) garde l'usufruit, Robin et son frère ont chacun 50 % de la nue-propriété.
+        let mut papa = person(4, Relation::Parent, false);
+        papa.birth_date = NaiveDate::from_ymd_opt(1958, 3, 10);
+        let persons = [person(1, Relation::Moi, true), person(5, Relation::FrereSoeur, false), papa.clone()];
+        let d = |p, s, right| Owner { person_id: p, share_bp: s, right };
+        let ownership = Ownership {
+            default_person: 1,
+            owners: HashMap::from([(
+                9,
+                vec![d(4, 10_000, Right::Usufruit), d(1, 5_000, Right::NuePropriete), d(5, 5_000, Right::NuePropriete)],
+            )]),
+        };
+        let t = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
+        // 68 ans : usufruit 40 %, la part de Robin vaut 50 % × 60 % = 30 %
+        assert!((ownership.share_of(9, &[1], &persons, t) - 0.3).abs() < 1e-9);
+        let dm = ownership.dismemberment(9, &persons, t).unwrap();
+        assert!((dm.bare_rate - 0.6).abs() < 1e-9);
+        assert_eq!(dm.ended_on, None);
+        assert_eq!(dm.usufructuaries[0].age, Some(68));
+        // prochaines marches : 71 ans le 10/03/2029 (70 %), 81, 91
+        assert_eq!(dm.next_steps[0].date, NaiveDate::from_ymd_opt(2029, 3, 10).unwrap());
+        assert_eq!(dm.next_steps[0].age, Some(71));
+        assert!((dm.next_steps[0].bare_rate - 0.7).abs() < 1e-9);
+        assert_eq!(dm.next_steps.len(), 3);
+
+        // décès le 01/06/2035 : l'usufruit s'éteint, Robin a 50 % en pleine propriété
+        let mut dead = papa;
+        dead.death_date = NaiveDate::from_ymd_opt(2035, 6, 1);
+        let persons = [person(1, Relation::Moi, true), person(5, Relation::FrereSoeur, false), dead];
+        let before = NaiveDate::from_ymd_opt(2035, 5, 31).unwrap();
+        let after = NaiveDate::from_ymd_opt(2035, 6, 1).unwrap();
+        assert!((ownership.share_of(9, &[1], &persons, before) - 0.35).abs() < 1e-9);
+        assert!((ownership.share_of(9, &[1], &persons, after) - 0.5).abs() < 1e-9);
+        assert_eq!(ownership.share_of(9, &[4], &persons, after), 0.0);
+        let dm = ownership.dismemberment(9, &persons, after).unwrap();
+        assert_eq!(dm.ended_on, NaiveDate::from_ymd_opt(2035, 6, 1));
+        assert!((dm.bare_rate - 1.0).abs() < 1e-9);
+        assert!(dm.next_steps.is_empty());
+        let dm = ownership.dismemberment(9, &persons, t).unwrap();
+        // 71 ans (2029), 81 ans (2039 : après le décès, ignoré), puis le décès
+        assert_eq!(dm.next_steps.len(), 2);
+        assert_eq!(dm.next_steps[1].age, None);
+        assert!((dm.next_steps[1].bare_rate - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn one_of_two_usufructuaries_dies_without_reversion() {
+        let mut a = person(1, Relation::Moi, true);
+        a.birth_date = NaiveDate::from_ymd_opt(1960, 1, 1);
+        let mut b = person(2, Relation::Conjoint, true);
+        b.birth_date = NaiveDate::from_ymd_opt(1960, 1, 1);
+        b.death_date = NaiveDate::from_ymd_opt(2025, 1, 1);
+        let persons = [a, b, person(3, Relation::Enfant, true)];
+        let d = |p, s, right| Owner { person_id: p, share_bp: s, right };
+        let ownership = Ownership {
+            default_person: 1,
+            owners: HashMap::from([(
+                1,
+                vec![d(1, 5_000, Right::Usufruit), d(2, 5_000, Right::Usufruit), d(3, 10_000, Right::NuePropriete)],
+            )]),
+        };
+        let t = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
+        // 66 ans : usufruit 40 % ; la moitié de l'usufruit s'est éteinte → enfant : 1 − 0,4 × 0,5 = 80 %
+        let eco = ownership.economic_shares(1, &persons, t);
+        assert!((eco.iter().find(|e| e.0 == 3).unwrap().1 - 0.8).abs() < 1e-9);
+        assert!((eco.iter().find(|e| e.0 == 1).unwrap().1 - 0.2).abs() < 1e-9);
+        assert_eq!(eco.iter().find(|e| e.0 == 2).unwrap().1, 0.0);
     }
 }

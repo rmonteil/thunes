@@ -11,7 +11,9 @@ use thunes_core::finance::profile::{ExpenseKind, ExpenseLine, Frequency, IncomeK
 use thunes_core::joint::{JointSettings, SplitMode};
 use thunes_core::model::{AccountKind, NewAccount};
 use thunes_core::people::{NewPerson, Owner, Relation};
-use thunes_core::realestate::{Loan, Property, PropertyType, Usage};
+use thunes_core::realestate::{Acquisition, Loan, Property, PropertyType, Usage};
+use thunes_core::people::Right;
+use thunes_core::transmission::{DonationKind, GiftDeed, GiftShare};
 use thunes_core::store::BankOp;
 use thunes_core::vault::VaultPaths;
 
@@ -32,6 +34,7 @@ fn main() -> thunes_core::Result<()> {
         color: None,
         in_household: true,
         archived: false,
+        death_date: None,
     };
     let me = s.me()?;
     s.update_person(me, &person("Robin", Relation::Moi, "1988-09-21"))?;
@@ -98,9 +101,47 @@ fn main() -> thunes_core::Result<()> {
         works_cents: 0,
         share_pct: 100.0,
         loan: Some(Loan { amount_cents: 230_000_00, rate_pct: 3.4, months: 300, start_date: d("2023-03-01") }),
+        acquisition: Default::default(),
     };
     let appart = s.create_property("Appartement Rennes", "", &prop)?;
     s.set_account_owners(appart.account_id, &[full(me, 5_000), full(lea, 5_000)])?;
+
+    // Maison de famille : le père a donné la nue-propriété à ses deux fils et garde l'usufruit.
+    let papa = s
+        .create_person(&NewPerson { in_household: false, ..person("Papa", Relation::Parent, "1958-03-10") })?
+        .id;
+    let hugo = s
+        .create_person(&NewPerson { in_household: false, ..person("Hugo", Relation::FrereSoeur, "1991-07-14") })?
+        .id;
+    let maison = s.create_property(
+        "Maison de Papa",
+        "",
+        &Property {
+            property_type: PropertyType::Maison,
+            usage: Usage::OccupeParUnProche,
+            commune_name: "Vannes".into(),
+            surface_m2: Some(120.0),
+            purchase_date: d("2026-10-15"),
+            purchase_price_cents: 420_000_00,
+            notary_fees_cents: 6_500_00,
+            share_pct: 100.0,
+            loan: None,
+            acquisition: Acquisition::Donation,
+            ..prop.clone()
+        },
+    )?;
+    let share = |p| GiftShare { person_id: p, share_bp: 5_000, kinship: None, duties_paid_cents: Some(3_100_00) };
+    s.record_gift(&GiftDeed {
+        date: d("2026-10-15"),
+        donor_id: papa,
+        kind: DonationKind::DonationPartage,
+        right: Right::NuePropriete,
+        full_value_cents: 420_000_00,
+        account_id: Some(maison.account_id),
+        donees: vec![share(me), share(hugo)],
+        update_owners: true,
+        note: "Donation-partage, Me Le Goff".into(),
+    })?;
 
     // Opérations bancaires sur 14 mois.
     let mut seed: u64 = 7;

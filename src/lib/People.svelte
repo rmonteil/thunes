@@ -4,11 +4,11 @@
   import {
     api, errorMessage,
     type Account, type AllowanceStatus, type Dashboard, type Donation, type DonationKind,
-    type GiftPlan, type Kinship, type NewPerson, type Person, type Relation,
+    type GiftDeed, type GiftLine, type GiftPlan, type Kinship, type NewPerson, type Person, type Relation, type Right,
   } from "./api";
   import Avatar from "./Avatar.svelte";
   import LifeInsurance from "./LifeInsurance.svelte";
-  import { go } from "./nav.svelte";
+  import { go, nav } from "./nav.svelte";
   import { date, money0, parseEuros, percent, shareOf, today } from "./format";
   import {
     RELATION_LABELS, RIGHT_LABELS, ageOf, loadPersons, people, personById, personColor, usufructRate,
@@ -28,6 +28,13 @@
     don_familial_argent: "Don familial de sommes d'argent",
     don_logement: "Don pour un logement neuf / travaux",
     present_usage: "Présent d'usage",
+  };
+  const KIND_HELP: Partial<Record<DonationKind, string>> = {
+    donation_partage:
+      "Acte notarié qui répartit des biens entre les enfants. Les valeurs sont figées au jour de l'acte pour le partage de la succession : pas de remise en cause si le bien prend de la valeur. La forme conseillée pour donner à plusieurs enfants.",
+    donation_simple:
+      "Acte notarié. À la succession, elle est rapportée à la valeur du bien au jour du décès, pas de la donation : si le bien a pris de la valeur, l'équilibre entre héritiers est recalculé.",
+    don_manuel: "Remise d'argent ou de titres, à déclarer aux impôts (formulaire 2735 ou en ligne) dans le mois.",
   };
   const KINSHIP_LABELS: Record<Kinship, string> = {
     ligne_directe: "Parent → enfant",
@@ -63,14 +70,19 @@
   const valueOf = (id: number) => byPerson.find((s) => s.key === id)?.value_cents ?? 0;
   const total = $derived(byPerson.reduce((s, x) => s + x.value_cents, 0));
 
+  /** Lien de parenté déduit des relations de chacun avec « Moi » (même règle que le moteur). */
   function guessKinship(donor?: Person, donee?: Person): Kinship {
     if (!donor || !donee) return "autre";
-    const parent = (a: Relation, b: Relation) =>
-      ((a === "moi" || a === "conjoint") && b === "enfant") || (a === "parent" && (b === "moi" || b === "conjoint"));
-    if (parent(donor.relation, donee.relation)) return "ligne_directe";
-    if (donor.relation === "parent" && donee.relation === "enfant") return "petit_enfant";
-    if ((donor.relation === "moi" && donee.relation === "conjoint") || (donor.relation === "conjoint" && donee.relation === "moi"))
-      return "epoux";
+    const [a, b] = [donor.relation, donee.relation];
+    const is = (x: Relation[], y: Relation[]) => x.includes(a) && y.includes(b);
+    if (
+      is(["moi", "conjoint"], ["enfant"]) || is(["parent"], ["moi", "frere_soeur"]) ||
+      is(["enfant"], ["moi", "conjoint"]) || is(["moi", "frere_soeur"], ["parent"])
+    ) return "ligne_directe";
+    if (is(["parent"], ["enfant"])) return "petit_enfant";
+    if (is(["moi"], ["conjoint"]) || is(["conjoint"], ["moi"])) return "epoux";
+    if (is(["moi"], ["frere_soeur"]) || is(["frere_soeur"], ["moi"])) return "frere_soeur";
+    if (is(["frere_soeur"], ["enfant"])) return "neveu_niece";
     return "autre";
   }
 
@@ -89,11 +101,14 @@
       // parents du foyer → enfants sans donation enregistrée
       const parents = people.list.filter((p) => !p.archived && (p.relation === "moi" || p.relation === "conjoint"));
       const kids = people.list.filter((p) => !p.archived && p.relation === "enfant");
-      const missing = parents.flatMap((d) =>
-        kids
-          .filter((k) => !allowances.some((a) => a.donor_id === d.id && a.donee_id === k.id))
-          .map((k) => [d.id, k.id] as const),
-      );
+      // et mes parents → moi, mes frères et sœurs (ce qu'ils peuvent encore nous donner sans droits)
+      const elders = people.list.filter((p) => !p.archived && p.relation === "parent" && !p.death_date);
+      const heirs = people.list.filter((p) => !p.archived && (p.relation === "moi" || p.relation === "frere_soeur"));
+      const pairs = [
+        ...parents.flatMap((d) => kids.map((k) => [d.id, k.id] as const)),
+        ...elders.flatMap((d) => heirs.map((k) => [d.id, k.id] as const)),
+      ];
+      const missing = pairs.filter(([d, k]) => !allowances.some((a) => a.donor_id === d && a.donee_id === k));
       fresh = (
         await Promise.all(missing.map(([d, k]) => api.simulateGift(d, k, "ligne_directe", "don_manuel", 0)))
       ).map((g) => g.status);
@@ -107,7 +122,9 @@
   function newPerson() {
     editing = {
       id: null,
-      form: { name: "", relation: "enfant", birth_date: null, color: null, in_household: true, archived: false },
+      form: {
+        name: "", relation: "enfant", birth_date: null, color: null, in_household: true, archived: false, death_date: null,
+      },
     };
   }
 
@@ -116,7 +133,7 @@
       id: p.id,
       form: {
         name: p.name, relation: p.relation, birth_date: p.birth_date, color: p.color ?? personColor(p),
-        in_household: p.in_household, archived: p.archived,
+        in_household: p.in_household, archived: p.archived, death_date: p.death_date,
       },
     };
   }
@@ -126,7 +143,7 @@
     if (!editing) return;
     error = "";
     try {
-      const f = { ...editing.form, birth_date: editing.form.birth_date || null };
+      const f = { ...editing.form, birth_date: editing.form.birth_date || null, death_date: editing.form.death_date || null };
       if (editing.id === null) await api.createPerson(f);
       else await api.updatePerson(editing.id, f);
       editing = null;
@@ -152,19 +169,110 @@
 
   const euros = (c: number | null | undefined) => (c ? (c / 100).toString().replace(".", ",") : "");
 
-  function newGift(donorId?: number, doneeId?: number) {
-    const me = people.list.find((p) => p.relation === "moi");
-    const donor = donorId ?? me?.id ?? active[0]?.id ?? 0;
-    const donee = doneeId ?? active.find((p) => p.relation === "enfant")?.id ?? active.find((p) => p.id !== donor)?.id ?? 0;
-    gift = {
-      d: {
-        id: 0, date: today(), donor_id: donor, donee_id: donee, kind: "donation_partage",
-        kinship: guessKinship(personById(donor), personById(donee)), value_cents: 0,
-        right: "pleine_propriete", account_id: null, duties_paid_cents: null, note: "",
-      },
-      value: "", full: "", paid: "",
-    };
+  // ------------------------------------------------ nouvelle donation (un ou plusieurs bénéficiaires)
+  type DoneeRow = { person_id: number; pct: string; paid: string };
+  let deed = $state<{ d: GiftDeed; full: string; donees: DoneeRow[] } | null>(null);
+  let deedLines = $state<GiftLine[]>([]);
+  let deedError = $state("");
+
+  const pctText = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",");
+  const evenRows = (ids: number[]): DoneeRow[] => ids.map((id) => ({ person_id: id, pct: pctText(100 / ids.length), paid: "" }));
+
+  /** Bénéficiaires par défaut : les enfants du donateur, vus depuis « Moi ». */
+  function defaultDonees(donor: Person | undefined): number[] {
+    const alive = active.filter((p) => p.id !== donor?.id);
+    if (donor?.relation === "parent") return alive.filter((p) => p.relation === "moi" || p.relation === "frere_soeur").map((p) => p.id);
+    const kids = alive.filter((p) => p.relation === "enfant").map((p) => p.id);
+    return kids.length ? kids : alive.slice(0, 1).map((p) => p.id);
   }
+
+  async function newGift(accountId: number | null = null) {
+    const me = people.list.find((p) => p.relation === "moi");
+    let donor = me;
+    let right: Right = "pleine_propriete";
+    let full = "";
+    let donees: number[] | null = null;
+    if (accountId) {
+      // un bien déjà démembré : l'usufruitier est le donateur, les nus-propriétaires les bénéficiaires
+      const owners = await api.accountOwners(accountId).catch(() => []);
+      const us = owners.find((o) => o.right === "usufruit");
+      if (us) {
+        donor = personById(us.person_id) ?? donor;
+        right = "nue_propriete";
+        donees = owners.filter((o) => o.right === "nue_propriete").map((o) => o.person_id);
+      }
+      const report = await api.propertyReport(accountId).catch(() => null);
+      if (report) {
+        full = euros(report.property.acquisition !== "achat" ? report.property.purchase_price_cents : report.market_value_cents);
+        if (!us) right = "nue_propriete";
+      }
+    }
+    const ids = donees?.length ? donees : defaultDonees(donor);
+    const date = accountId ? ((await api.propertyReport(accountId).catch(() => null))?.property.purchase_date ?? today()) : today();
+    deed = {
+      d: {
+        date, donor_id: donor?.id ?? 0, kind: ids.length > 1 ? "donation_partage" : "donation_simple", right,
+        full_value_cents: 0, account_id: accountId, donees: [], update_owners: !!accountId, note: "",
+      },
+      full,
+      donees: evenRows(ids),
+    };
+    deedLines = [];
+    deedError = "";
+  }
+
+  /** Lit la saisie ; renvoie l'acte complet ou un message d'erreur. */
+  function deedInput(): GiftDeed | string {
+    if (!deed) return "";
+    const full = parseEuros(deed.full || "0");
+    if (full === null || full <= 0) return deed.d.account_id ? "Indique la valeur du bien au jour de l'acte." : "Indique le montant donné.";
+    const donees = [];
+    for (const r of deed.donees) {
+      const v = parseFloat(r.pct.replace(/\s/g, "").replace(",", "."));
+      if (!Number.isFinite(v) || v <= 0 || v > 100) return "Chaque part doit être comprise entre 0 et 100 %.";
+      const paid = r.paid.trim() ? parseEuros(r.paid) : null;
+      donees.push({ person_id: r.person_id, share_bp: Math.round(v * 100), kinship: null, duties_paid_cents: paid });
+    }
+    if (!donees.length) return "Ajoute au moins un bénéficiaire.";
+    return { ...$state.snapshot(deed.d), full_value_cents: full, donees } as GiftDeed;
+  }
+
+  $effect(() => {
+    // aperçu recalculé à chaque changement de la saisie
+    const input = deedInput();
+    if (typeof input === "string") {
+      deedLines = [];
+      deedError = input;
+      return;
+    }
+    let stale = false;
+    api.planGift(input)
+      .then((l) => { if (!stale) { deedLines = l; deedError = ""; } })
+      .catch((e) => { if (!stale) { deedLines = []; deedError = errorMessage(e); } });
+    return () => { stale = true; };
+  });
+
+  async function saveDeed(e: SubmitEvent) {
+    e.preventDefault();
+    const input = deedInput();
+    if (typeof input === "string") return void (deedError = input);
+    try {
+      await api.recordGift(input);
+      deed = null;
+      await load();
+      onChanged();
+    } catch (err) {
+      deedError = errorMessage(err);
+    }
+  }
+
+  // « Enregistrer la donation » depuis la fiche d'un bien
+  $effect(() => {
+    const id = nav.giftAccountId;
+    if (id === null || mode !== "transmission") return;
+    nav.giftAccountId = null;
+    newGift(id || null);
+  });
 
   function editGift(d: Donation) {
     gift = { d: { ...d }, value: euros(d.value_cents), full: "", paid: euros(d.duties_paid_cents) };
@@ -240,7 +348,7 @@
   const accountName = (id: number | null) => accounts.find((a) => a.id === id)?.name ?? "";
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === "Escape") { editing = null; gift = null; } }} />
+<svelte:window onkeydown={(e) => { if (e.key === "Escape") { editing = null; gift = null; deed = null; } }} />
 
 {#if error}<p class="error">{error}</p>{/if}
 
@@ -252,7 +360,7 @@
       <div class="who">
         <div class="name">{p.name}</div>
         <div class="muted small">
-          {RELATION_LABELS[p.relation]}{ageOf(p.birth_date) !== null ? ` · ${ageOf(p.birth_date)} ans` : ""}{p.in_household ? "" : " · hors foyer"}
+          {RELATION_LABELS[p.relation]}{p.death_date ? ` · † ${date(p.death_date)}` : ageOf(p.birth_date) !== null ? ` · ${ageOf(p.birth_date)} ans` : ""}{p.in_household ? "" : " · hors foyer"}
         </div>
       </div>
       <div class="worth">
@@ -438,9 +546,16 @@
           <input class="input color" type="color" bind:value={editing.form.color} />
         </label>
       </div>
+      {#if editing.form.relation !== "moi"}
+        <label class="field"><span>Date de décès (le cas échéant)</span>
+          <input class="input" type="date" bind:value={editing.form.death_date} max={today()} />
+        </label>
+      {/if}
       <p class="muted small">
         La date de naissance sert à valoriser l'usufruit, à vérifier les conditions des dons d'argent (donateur de
         moins de 80 ans, bénéficiaire majeur) et, plus tard, aux projections (retraite, majorité des enfants).
+        Le décès d'un usufruitier éteint son usufruit : les nus-propriétaires deviennent pleins propriétaires, sans
+        droits de succession sur cette réunion (art. 1133 du CGI).
       </p>
       {#if editing.form.relation !== "moi"}
         <label class="check">
@@ -459,6 +574,107 @@
         <span class="spacer"></span>
         <button type="button" class="btn ghost" onclick={() => (editing = null)}>Annuler</button>
         <button class="btn primary" disabled={!editing.form.name.trim()}>Enregistrer</button>
+      </div>
+    </form>
+  </div>
+{/if}
+
+{#if deed}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (deed = null)}>
+    <form class="card modal wide" onsubmit={saveDeed}>
+      <h2>Nouvelle donation</h2>
+      <div class="row three">
+        <label class="field"><span>Donateur</span>
+          <select class="input" bind:value={deed.d.donor_id}
+            onchange={() => deed && !deed.d.account_id && (deed.donees = evenRows(defaultDonees(personById(deed.d.donor_id))))}>
+            {#each people.list.filter((p) => !p.archived) as p}<option value={p.id}>{p.name}</option>{/each}
+          </select>
+        </label>
+        <label class="field"><span>Date de l'acte</span>
+          <input class="input" type="date" bind:value={deed.d.date} max={today()} />
+        </label>
+        <label class="field"><span>Forme</span>
+          <select class="input" bind:value={deed.d.kind}>
+            {#each Object.entries(KIND_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
+          </select>
+        </label>
+      </div>
+      {#if KIND_HELP[deed.d.kind]}<p class="muted small help">{KIND_HELP[deed.d.kind]}</p>{/if}
+
+      <div class="row">
+        <label class="field"><span>Ce qui est donné</span>
+          <select class="input" bind:value={deed.d.account_id}
+            onchange={() => deed && (deed.d.update_owners = !!deed.d.account_id)}>
+            <option value={null}>Une somme d'argent, des titres…</option>
+            {#each accounts.filter((a) => !a.archived) as a}<option value={a.id}>{a.name}</option>{/each}
+          </select>
+        </label>
+        <label class="field"><span>Droit transmis</span>
+          <select class="input" bind:value={deed.d.right}>
+            <option value="pleine_propriete">Pleine propriété</option>
+            <option value="nue_propriete">Nue-propriété (le donateur garde l'usufruit)</option>
+          </select>
+        </label>
+      </div>
+      <label class="field"><span>{deed.d.account_id ? "Valeur du bien entier, en pleine propriété, au jour de l'acte" : "Montant total donné"}</span>
+        <input class="input num" bind:value={deed.full} placeholder="0 €" inputmode="decimal" />
+      </label>
+
+      <div class="donees">
+        <div class="donees-head">
+          <span class="title">Bénéficiaires</span>
+          <button type="button" class="link" onclick={() => deed && (deed.donees = evenRows(deed.donees.map((r) => r.person_id)))}>Parts égales</button>
+        </div>
+        {#each deed.donees as r, i}
+          {@const line = deedLines.find((l) => l.donee_id === r.person_id)}
+          <div class="donee">
+            <Avatar person={personById(r.person_id)} size={24} />
+            <select class="input" bind:value={r.person_id}>
+              {#each people.list.filter((p) => !p.archived && p.id !== deed?.d.donor_id) as p}<option value={p.id}>{p.name}</option>{/each}
+            </select>
+            <span class="pct"><input class="input num" bind:value={r.pct} inputmode="decimal" aria-label="Part" /><em>%</em></span>
+            <input class="input num" bind:value={r.paid} placeholder="droits payés" inputmode="decimal" aria-label="Droits payés" />
+            <button type="button" class="x" aria-label="Retirer" onclick={() => deed && (deed.donees = deed.donees.filter((_, j) => j !== i))}>×</button>
+          </div>
+          {#if line}
+            <div class="donee-calc small">
+              <span>Reçoit <b class="num">{money0(line.value_cents)}</b>{deed.d.right === "nue_propriete" ? " en nue-propriété" : ""}</span>
+              <span class="muted">{KINSHIP_LABELS[line.kinship]} · abattement restant {money0(line.status.allowance_left_cents)}</span>
+              <span>Droits estimés <b class="num" class:down={line.simulation.duties_cents > 0}>{money0(line.simulation.duties_cents)}</b></span>
+            </div>
+          {/if}
+        {/each}
+        <button type="button" class="link" onclick={() => {
+          if (!deed) return;
+          const used = new Set([deed.d.donor_id, ...deed.donees.map((r) => r.person_id)]);
+          const next = active.find((p) => !used.has(p.id));
+          if (next) deed.donees = [...deed.donees, { person_id: next.id, pct: "0", paid: "" }];
+        }}>+ Ajouter un bénéficiaire</button>
+      </div>
+
+      {#if deed.d.right === "nue_propriete"}
+        <p class="muted small help">
+          La nue-propriété est évaluée selon l'âge du donateur au jour de l'acte (barème de l'art. 669 du CGI) : c'est
+          sur elle que portent l'abattement de 100 000 € par parent et par enfant (renouvelé tous les 15 ans) et les
+          droits. Au décès de l'usufruitier, la pleine propriété se reconstitue sans droits à payer.
+        </p>
+      {/if}
+      {#if deed.d.account_id}
+        <label class="check">
+          <input type="checkbox" bind:checked={deed.d.update_owners} />
+          Mettre à jour les titulaires de « {accountName(deed.d.account_id)} »
+          {deed.d.right === "nue_propriete" ? `: ${personById(deed.d.donor_id)?.name ?? "le donateur"} usufruitier, bénéficiaires nus-propriétaires` : ": les bénéficiaires, à leur part"}
+        </label>
+      {/if}
+      <label class="field"><span>Note</span>
+        <input class="input" bind:value={deed.d.note} placeholder="Ex. acte Me Dupont, réf. …" />
+      </label>
+      {#if deedError && (deed.full || deed.d.account_id)}<p class="error small">{deedError}</p>{/if}
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" onclick={() => (deed = null)}>Annuler</button>
+        <button class="btn primary" disabled={!deedLines.length}>Enregistrer</button>
       </div>
     </form>
   </div>
@@ -605,10 +821,22 @@
   .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.5); display: grid; place-items: center; z-index: 20; }
   .modal { width: 560px; max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow); }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .check { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
+  .check { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); font-size: 13px; }
   .actions { display: flex; gap: 8px; }
   .spacer { flex: 1; }
   .color { padding: 2px 4px; }
+  .modal.wide { width: 640px; }
+  .row.three { grid-template-columns: 1fr 1fr 1fr; }
+  .help { margin: -6px 0 0; line-height: 1.5; }
+  .donees { display: flex; flex-direction: column; gap: 6px; }
+  .donees-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .donees-head .title { font-size: 12px; color: var(--text-secondary); }
+  .donee { display: grid; grid-template-columns: 24px 1fr 92px 130px 24px; gap: 8px; align-items: center; }
+  .donee .pct { display: flex; align-items: center; gap: 4px; }
+  .donee .pct em { font-style: normal; color: var(--text-muted); }
+  .donee-calc { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 0 4px 32px; }
+  .x { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 16px; }
+  .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 13px; align-self: flex-start; }
   .hint-box { color: var(--text-secondary); align-self: end; line-height: 1.5; padding-bottom: 4px; }
   p { margin: 0; }
 </style>

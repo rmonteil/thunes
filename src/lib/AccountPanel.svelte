@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type Valuation } from "./api";
+  import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type Dismemberment as DM, type Valuation } from "./api";
+  import Dismemberment from "./Dismemberment.svelte";
   import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
@@ -15,6 +16,8 @@
   }: { account: Account; onChanged: () => void; onEdit: () => void; onClose: () => void } = $props();
 
   let valuations = $state<Valuation[]>([]);
+  let dm = $state<DM | null>(null);
+  let hasDonation = $state(true);
   let newDate = $state(today());
   let newValue = $state("");
   let newInvested = $state("");
@@ -64,7 +67,8 @@
 
   async function load(resetInputs = true) {
     if (resetInputs) loadClause().catch(() => {});
-    valuations = await api.listValuations(account.id);
+    [valuations, dm] = await Promise.all([api.listValuations(account.id), api.accountDismemberment(account.id)]);
+    hasDonation = dm ? (await api.transmissionReport()).donations.some((d) => d.account_id === account.id) : true;
     if (!resetInputs) return;
     if (showFee || showOpened) meta = await api.accountMeta(account.id);
     newInvested = lastInvested() !== null ? (lastInvested()! / 100).toFixed(2).replace(".", ",") : "";
@@ -223,6 +227,10 @@
   </form>
   {#if error}<p class="error">{error}</p>{/if}
 
+  {#if dm}
+    <div class="dm-wrap"><Dismemberment {dm} fullValueCents={valuations[0]?.value_cents ?? 0} accountId={account.id} {hasDonation} /></div>
+  {/if}
+
   {#if showFee || showOpened}
     <section class="meta">
       <h3 class="muted">Caractéristiques</h3>
@@ -330,6 +338,7 @@
   .item:hover { background: var(--surface-2); }
   .small { padding: 2px 8px; }
   .note { font-size: 12px; flex-basis: 100%; }
+  .dm-wrap { padding: 4px 0; }
   .meta { display: flex; flex-direction: column; gap: 8px; }
   .meta h3 { font-size: 12px; font-weight: 500; }
   .pct { position: relative; display: block; }

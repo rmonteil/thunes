@@ -116,6 +116,7 @@ export const USAGE_LABELS: Record<Usage, string> = {
   residence_principale: "Résidence principale",
   residence_secondaire: "Résidence secondaire",
   locatif: "Investissement locatif",
+  occupe_par_un_proche: "Occupé par un proche (usufruitier…)",
 };
 
 const m2Fmt = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });

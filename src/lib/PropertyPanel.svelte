@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { api, errorMessage, type Account, type PropertyReport, type Valuation } from "./api";
+  import { api, errorMessage, type Account, type Dismemberment as DM, type PropertyReport, type Valuation } from "./api";
+  import Dismemberment from "./Dismemberment.svelte";
+  import { loadPersons, people } from "./scope.svelte";
   import {
     PROPERTY_TYPE_LABELS,
     USAGE_LABELS,
@@ -9,6 +11,7 @@
     parseEuros,
     perM2,
     percent,
+    shareOf,
     signedMoney,
     today,
   } from "./format";
@@ -23,6 +26,8 @@
   }: { account: Account; onChanged: () => void; onEdit: () => void; onClose: () => void } = $props();
 
   let report = $state<PropertyReport | null>(null);
+  let dm = $state<DM | null>(null);
+  let hasDonation = $state(true);
   let manual = $state<Valuation[]>([]);
   let newDate = $state(today());
   let newValue = $state("");
@@ -30,7 +35,9 @@
   let confirmDelete = $state(false);
 
   async function load() {
-    report = await api.propertyReport(account.id);
+    if (!people.list.length) await loadPersons();
+    [report, dm] = await Promise.all([api.propertyReport(account.id), api.accountDismemberment(account.id)]);
+    hasDonation = dm ? (await api.transmissionReport()).donations.some((d) => d.account_id === account.id) : true;
     manual = (await api.listValuations(account.id)).filter((v) => v.source !== "estimation" && v.source !== "achat");
   }
 
@@ -108,6 +115,12 @@
     };
   });
 
+  /** Bien démembré : part économique du foyer (la nue-propriété au barème, pas le bien entier). */
+  const householdShare = $derived(
+    dm ? dm.shares.filter(([id]) => people.list.find((p) => p.id === id)?.in_household).reduce((s, [, x]) => s + x, 0) : null,
+  );
+  const netWhole = $derived(report ? report.market_value_cents - report.loan_remaining_cents : 0);
+
   const loanPct = $derived(
     report?.property.loan ? 1 - report.loan_remaining_cents / report.property.loan.amount_cents : null,
   );
@@ -124,7 +137,14 @@
         {/if}
       </div>
       <h2>{account.name}</h2>
-      {#if report}
+      {#if report && householdShare !== null}
+        <div class="value num">{money0(netWhole * householdShare)}</div>
+        <div class="muted small">
+          Part économique du foyer ({shareOf(householdShare)}), démembrement au barème fiscal{report.loan_remaining_cents
+            ? ", crédit déduit"
+            : ""}
+        </div>
+      {:else if report}
         <div class="value num">{money0(report.net_value_cents)}</div>
         <div class="muted small">
           Part nette des propriétaires suivis{report.property.share_pct !== 100 ? ` (${report.property.share_pct} %)` : ""}{report.loan_remaining_cents
@@ -166,6 +186,10 @@
         {/if}
       </section>
 
+      {#if dm}
+        <Dismemberment {dm} fullValueCents={netWhole} accountId={account.id} {hasDonation} />
+      {/if}
+
       {#if report.property.loan}
         <section>
           <h3>Crédit</h3>
@@ -189,6 +213,12 @@
 
       <section>
         <h3>Plus-value si tu vendais aujourd'hui</h3>
+        {#if dm && !dm.ended_on}
+          <p class="muted small">
+            Bien démembré : le calcul porte sur la pleine propriété détenue par les personnes suivies. Une vente avant
+            l'extinction de l'usufruit se répartit entre usufruitier et nus-propriétaires.
+          </p>
+        {/if}
         <div class="kv sub"><span>Prix de vente (ta part)</span><span class="num">{money0(report.gain.sale_price_cents)}</span></div>
         <div class="kv sub"><span>Coût total (achat + frais)</span><span class="num">{money0(report.gain.total_cost_cents)}</span></div>
         <div class="kv">
