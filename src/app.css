@@ -8,9 +8,14 @@
   --border: #2c313b;
   --text-primary: #eceef2;
   --text-secondary: #9aa1ad;
-  --text-muted: #6b7280;
+  --text-muted: #8b919c;
   --accent: #338ced;
   --accent-strong: #519ced;
+  /* fond des boutons principaux : assez sombre pour un texte blanc lisible */
+  --accent-fill: #1f6fd0;
+  --accent-fill-hover: #1b62b8;
+  --warn: #e0a526;
+  --focus: #6fb0ff;
   --good: #2fb468;
   --bad: #eb6263;
   --grid: #2a2f38;
@@ -22,6 +27,7 @@
   --series-5: #e24d8b;
   --series-6: #0aac23;
   --series-7: #9887ef;
+  --series-8: #8b919c;
 
   --radius: 12px;
   --radius-sm: 8px;
@@ -30,6 +36,7 @@
   --font: "Inter", "Cantarell", "Ubuntu", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
+/* Thème clair : préférence du système, sauf choix explicite dans l'application. */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
@@ -40,9 +47,13 @@
     --border: #e1e4e9;
     --text-primary: #191b1f;
     --text-secondary: #5d6470;
-    --text-muted: #8a909b;
+    --text-muted: #6b7280;
     --accent: #257de0;
     --accent-strong: #1b64be;
+    --accent-fill: #1f6fd0;
+    --accent-fill-hover: #1a5fb4;
+    --warn: #a86b00;
+    --focus: #1f6fd0;
     --good: #0f8a3c;
     --bad: #d63a3b;
     --grid: #eceef2;
@@ -53,9 +64,40 @@
     --series-5: #ee7fac;
     --series-6: #008a17;
     --series-7: #6a4ce2;
+    --series-8: #6b7280;
     --shadow: 0 8px 30px rgb(20 30 50 / 0.12);
     --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%235d6470' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --surface-1: #ffffff;
+  --surface-2: #f7f8fa;
+  --surface-3: #eceef2;
+  --border: #e1e4e9;
+  --text-primary: #191b1f;
+  --text-secondary: #5d6470;
+  --text-muted: #6b7280;
+  --accent: #257de0;
+  --accent-strong: #1b64be;
+  --accent-fill: #1f6fd0;
+  --accent-fill-hover: #1a5fb4;
+  --warn: #a86b00;
+  --focus: #1f6fd0;
+  --good: #0f8a3c;
+  --bad: #d63a3b;
+  --grid: #eceef2;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #6b7280;
+  --shadow: 0 8px 30px rgb(20 30 50 / 0.12);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%235d6470' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 * { box-sizing: border-box; }
@@ -87,8 +129,8 @@ button, input, select { font: inherit; color: inherit; }
 }
 .btn:hover { background: var(--surface-3); }
 .btn:disabled { opacity: 0.5; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn.primary:hover { background: var(--accent-strong); }
+.btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+.btn.primary:hover { background: var(--accent-fill-hover); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
 .btn.ghost:hover { background: var(--surface-3); color: var(--text-primary); }
 .btn.danger { color: var(--bad); }
@@ -117,7 +159,54 @@ select.input {
   cursor: pointer;
 }
 select.input option { background: var(--surface-2); color: var(--text-primary); }
-.input:focus { border-color: var(--accent); }
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.input[aria-invalid="true"] { border-color: var(--bad); }
+.field > span.req::after { content: " *"; color: var(--bad); }
+.field-error { color: var(--bad); font-size: 12px; }
+
+/* Focus clavier visible partout (la souris ne l'affiche pas). */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.input:focus-visible { outline: none; }
+label:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Champ montant avec suffixe « € ». */
+.money { position: relative; display: block; }
+.money .input { padding-right: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+.money::after { content: "€"; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--text-secondary); pointer-events: none; }
+
+/* Encadré d'information. */
+.callout {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-1));
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  line-height: 1.5;
+}
+.callout.warn {
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface-1));
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.callout .icon { font-size: 16px; line-height: 1.4; }
+.callout p { margin: 0; }
+.callout .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+/* Notification éphémère. */
+.toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 50;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.warn { color: var(--warn); }
 
 .card {
   background: var(--surface-1);

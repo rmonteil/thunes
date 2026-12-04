@@ -31,15 +31,22 @@ export const KIND_LABELS: Record<AccountKind, string> = {
   livret_a: "Livret A",
   ldds: "LDDS",
   lep: "LEP",
-  pel: "PEL / CEL",
+  livret_jeune: "Livret Jeune",
+  pel: "PEL",
+  cel: "CEL",
   autre_livret: "Autre livret",
   pea: "PEA",
+  pea_pme: "PEA-PME",
   cto: "Compte-titres",
   assurance_vie: "Assurance vie",
   per: "PER",
+  epargne_salariale: "Épargne salariale (PEE)",
   crypto: "Crypto",
   immobilier: "Immobilier",
+  scpi: "SCPI",
+  metaux: "Or et métaux",
   autre: "Autre",
+  credit: "Crédit / dette",
 };
 
 export const KIND_CATEGORY: Record<AccountKind, Category> = {
@@ -47,20 +54,38 @@ export const KIND_CATEGORY: Record<AccountKind, Category> = {
   livret_a: "epargne_reglementee",
   ldds: "epargne_reglementee",
   lep: "epargne_reglementee",
+  livret_jeune: "epargne_reglementee",
   pel: "epargne_reglementee",
+  cel: "epargne_reglementee",
   autre_livret: "epargne_reglementee",
   pea: "bourse",
+  pea_pme: "bourse",
   cto: "bourse",
   assurance_vie: "assurance_retraite",
   per: "assurance_retraite",
+  epargne_salariale: "assurance_retraite",
   crypto: "crypto",
   immobilier: "immobilier",
+  scpi: "immobilier",
+  metaux: "autre",
   autre: "autre",
+  credit: "dettes",
 };
+
+/** Types de compte regroupés pour le formulaire. */
+export const KIND_GROUPS: { label: string; kinds: AccountKind[] }[] = [
+  { label: "Comptes et livrets", kinds: ["compte_courant", "livret_a", "ldds", "lep", "livret_jeune", "pel", "cel", "autre_livret"] },
+  { label: "Placements", kinds: ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto"] },
+  { label: "Actifs réels", kinds: ["immobilier", "scpi", "metaux", "autre"] },
+  { label: "Dettes", kinds: ["credit"] },
+];
+
+/** Un crédit se saisit en positif (« restant dû ») mais compte en négatif. */
+export const isDebt = (k: AccountKind) => k === "credit";
 
 /** Ordre fixe : la couleur suit la catégorie, jamais son rang. */
 export const CATEGORIES: Category[] = [
-  "liquidites", "epargne_reglementee", "bourse", "assurance_retraite", "crypto", "immobilier", "autre",
+  "liquidites", "epargne_reglementee", "bourse", "assurance_retraite", "crypto", "immobilier", "autre", "dettes",
 ];
 
 export const CATEGORY_LABELS: Record<Category, string> = {
@@ -71,6 +96,7 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   crypto: "Crypto",
   immobilier: "Immobilier",
   autre: "Autre",
+  dettes: "Dettes",
 };
 
 /** Index de la variable CSS --series-N associée à chaque catégorie. */
@@ -113,4 +139,6 @@ export function ago(iso: string): string {
 }
 
 /** Types d'enveloppes où la notion de « montant versé » a du sens. */
-export const INVESTMENT_KINDS: AccountKind[] = ["pea", "cto", "assurance_vie", "per", "crypto", "immobilier", "autre"];
+export const INVESTMENT_KINDS: AccountKind[] = [
+  "pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "immobilier", "scpi", "metaux", "autre",
+];

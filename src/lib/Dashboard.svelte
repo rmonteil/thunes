@@ -47,6 +47,31 @@
   }
 
   const STALE_DAYS = 45;
+  let showArchived = $state(false);
+
+  /** Comptes groupés par catégorie, dans l'ordre de la répartition, clôturés à part. */
+  const groups = $derived.by(() => {
+    const active = data.accounts.filter((a) => !a.account.archived);
+    return CATEGORIES.map((c) => {
+      const rows = active.filter((a) => KIND_CATEGORY[a.account.kind] === c);
+      return { cat: c, rows, total: rows.reduce((t, a) => t + a.value_cents, 0) };
+    }).filter((g) => g.rows.length);
+  });
+  const archived = $derived(data.accounts.filter((a) => a.account.archived));
+
+  /** Patrimoine brut et dettes (comptes négatifs), quand il y en a. */
+  const debts = $derived(data.accounts.filter((a) => !a.account.archived && a.value_cents < 0).reduce((t, a) => t + a.value_cents, 0));
+  const main30 = $derived(data.changes.find((c) => c.days === 30) ?? null);
+  const yearChange = $derived(data.changes.find((c) => c.days !== 30) ?? null);
+
+  /** « il y a 3 j » pour la colonne « Mis à jour ». */
+  function relDays(iso: string) {
+    const d = daysSince(iso);
+    if (d <= 0) return "aujourd'hui";
+    if (d === 1) return "hier";
+    if (d < 60) return `il y a ${d} j`;
+    return date(iso);
+  }
   const daysSince = (iso: string) =>
     Math.floor((Date.parse(data.as_of) - Date.parse(iso)) / 86_400_000);
 
@@ -178,22 +203,39 @@
 <section class="hero">
   <div>
     <div class="muted label">{scopeTitle}</div>
-    <div class="total num">{money(data.total_cents)}</div>
-    <div class="changes">
-      {#if data.gain}
-        <span class="chip num" class:up={data.gain.gain_cents > 0} class:down={data.gain.gain_cents < 0}
-          title="Valeur actuelle moins total versé, sur les comptes où le versé est renseigné">
+    <div class="total num">{money0(data.total_cents)}</div>
+    {#if main30}
+      <div class="trend num" class:up={main30.delta_cents > 0} class:down={main30.delta_cents < 0}>
+        {main30.delta_cents > 0 ? "▲" : main30.delta_cents < 0 ? "▼" : "•"}
+        {signedMoney(main30.delta_cents)}{main30.pct !== null ? ` (${percent(main30.pct)})` : ""}
+        <span class="muted">sur 30 jours</span>
+        {#if yearChange}
+          <span class="muted sep">·</span>
+          <span class:up={yearChange.delta_cents > 0} class:down={yearChange.delta_cents < 0}>
+            {signedMoney(yearChange.delta_cents)}</span>
+          <span class="muted">sur 1 an</span>
+        {/if}
+      </div>
+      <div class="muted hint">Variations versements compris : ce n'est pas que de la performance.</div>
+    {/if}
+  </div>
+  <div class="side">
+    {#if data.gain}
+      <div class="card stat" title="Valeur actuelle moins total versé, sur les comptes où le versé est renseigné">
+        <div class="muted small">Plus-value latente</div>
+        <div class="num stat-value" class:up={data.gain.gain_cents > 0} class:down={data.gain.gain_cents < 0}>
           {signedMoney(data.gain.gain_cents)}{data.gain.pct !== null ? ` (${percent(data.gain.pct)})` : ""}
-          <span class="muted">· plus-value latente sur {money0(data.gain.invested_cents)} versés</span>
-        </span>
-      {/if}
-      {#each data.changes as c}
-        <span class="chip num" class:up={c.delta_cents > 0} class:down={c.delta_cents < 0}>
-          {signedMoney(c.delta_cents)}{c.pct !== null ? ` (${percent(c.pct)})` : ""}
-          <span class="muted">· {c.days === 30 ? "30 jours" : "1 an"}</span>
-        </span>
-      {/each}
-    </div>
+        </div>
+        <div class="muted small num">sur {money0(data.gain.invested_cents)} versés</div>
+      </div>
+    {/if}
+    {#if debts < 0}
+      <div class="card stat">
+        <div class="muted small">Patrimoine brut (avant dettes)</div>
+        <div class="num stat-value">{money0(data.total_cents - debts)}</div>
+        <div class="muted small num">dont {money0(-debts)} de dettes</div>
+      </div>
+    {/if}
   </div>
 </section>
 
@@ -226,11 +268,11 @@
       <Chart option={historyOption} height="300px" />
       <div class="legend">
         {#if bySplit === "personne"}
-          {#each presentPersons as p}
+          {#each [...presentPersons].reverse() as p}
             <span><span class="dot" style:background={personColor(p)}></span>{p.name}</span>
           {/each}
         {:else}
-          {#each presentCats as c}
+          {#each [...presentCats].reverse() as c}
             <span><span class="dot" style:background={categoryColorVar(c)}></span>{CATEGORY_LABELS[c]}</span>
           {/each}
         {/if}
@@ -254,7 +296,10 @@
       <div class="donut">
         <Chart option={donutOption} height="200px" />
         <div class="donut-center">
-          <div class="muted small">{data.accounts.filter((a) => !a.account.archived).length} comptes</div>
+          <div>
+            <div class="num center-total">{moneyCompact(data.total_cents)}</div>
+            <div class="muted small">{data.accounts.filter((a) => !a.account.archived).length} comptes</div>
+          </div>
         </div>
       </div>
       <ul class="alloc-list">
@@ -284,6 +329,64 @@
   </div>
 </section>
 
+{#snippet accountRow(s: Dashboard["accounts"][number])}
+  <tr class:archived={s.account.archived} onclick={() => onOpen(s.account)}>
+    <td>
+      <div class="acc">
+        <span class="dot" style:background={categoryColorVar(KIND_CATEGORY[s.account.kind])}></span>
+        <div>
+          <button class="row-link" onclick={(e) => { e.stopPropagation(); onOpen(s.account); }}>
+            {s.account.name}{#if s.account.link_id}<span class="auto" title="Mis à jour automatiquement">⟳</span>{/if}
+          </button>
+          <div class="muted small">{s.account.institution}</div>
+        </div>
+      </div>
+    </td>
+    <td class="muted">{KIND_LABELS[s.account.kind]}{s.account.archived ? " · clôturé" : ""}</td>
+    <td>
+      <span class="owners" title={ownersLabel(s)}>
+        {#each s.owners as o (o.person_id + o.right)}
+          <span class="owner" class:dim={o.right === "nue_propriete"} class:us={o.right === "usufruit"}>
+            <Avatar person={personById(o.person_id)} size={22} title="" />
+          </span>
+        {/each}
+        {#if s.owners.some((o) => o.right !== "pleine_propriete")}
+          <span class="tag">démembré</span>
+        {:else if s.owners.length > 1}
+          <span class="tag">joint</span>
+        {/if}
+      </span>
+    </td>
+    <td class="right num">
+      {money0(s.value_cents)}
+      {#if s.weight < 0.9999}
+        <div class="small muted" title="Part comptée dans le périmètre affiché">{shareOf(s.weight)} de {money0(s.full_value_cents)}</div>
+      {/if}
+    </td>
+    <td class="right num" class:up={(s.change_30d?.delta_cents ?? 0) > 0} class:down={(s.change_30d?.delta_cents ?? 0) < 0}>
+      {s.change_30d && s.change_30d.delta_cents !== 0 ? signedMoney(s.change_30d.delta_cents) : "—"}
+    </td>
+    <td class="right num" class:up={(s.gain?.gain_cents ?? 0) > 0} class:down={(s.gain?.gain_cents ?? 0) < 0}>
+      {#if s.gain}
+        {signedMoney(s.gain.gain_cents)}
+        {#if s.gain.pct !== null}<div class="small muted">{percent(s.gain.pct)}</div>{/if}
+      {:else}
+        <span class="muted">—</span>
+      {/if}
+    </td>
+    <td class="right small">
+      {#if s.last_date}
+        <span title={date(s.last_date)}>{relDays(s.last_date)}</span>
+        {#if !s.account.archived && !s.account.link_id && daysSince(s.last_date) > STALE_DAYS}
+          <div><span class="pill-warn">à mettre à jour</span></div>
+        {/if}
+      {:else}
+        <span class="pill-warn">jamais</span>
+      {/if}
+    </td>
+  </tr>
+{/snippet}
+
 <section class="card">
   <h3>Comptes</h3>
   <table>
@@ -298,78 +401,48 @@
         <th class="right">Mis à jour</th>
       </tr>
     </thead>
-    <tbody>
-      {#each data.accounts as s (s.account.id)}
-        <tr class:archived={s.account.archived} onclick={() => onOpen(s.account)}>
-          <td>
-            <div class="acc">
-              <span class="dot" style:background={categoryColorVar(KIND_CATEGORY[s.account.kind])}></span>
-              <div>
-                <div>{s.account.name}{#if s.account.link_id}<span class="auto" title="Mis à jour automatiquement">⟳</span>{/if}</div>
-                <div class="muted small">{s.account.institution}</div>
-              </div>
-            </div>
-          </td>
-          <td class="muted">{KIND_LABELS[s.account.kind]}{s.account.archived ? " · clôturé" : ""}</td>
-          <td>
-            <span class="owners" title={ownersLabel(s)}>
-              {#each s.owners as o (o.person_id + o.right)}
-                <span class="owner" class:dim={o.right === "nue_propriete"} class:us={o.right === "usufruit"}>
-                  <Avatar person={personById(o.person_id)} size={22} title="" />
-                </span>
-              {/each}
-              {#if s.owners.some((o) => o.right !== "pleine_propriete")}
-                <span class="tag">démembré</span>
-              {:else if s.owners.length > 1}
-                <span class="tag">joint</span>
-              {/if}
-            </span>
-          </td>
-          <td class="right num">
-            {money(s.value_cents)}
-            {#if s.weight < 0.9999}
-              <div class="small muted" title="Part comptée dans le périmètre affiché">{shareOf(s.weight)} de {money0(s.full_value_cents)}</div>
-            {/if}
-          </td>
-          <td class="right num" class:up={(s.change_30d?.delta_cents ?? 0) > 0} class:down={(s.change_30d?.delta_cents ?? 0) < 0}>
-            {s.change_30d && s.change_30d.delta_cents !== 0 ? signedMoney(s.change_30d.delta_cents) : "—"}
-          </td>
-          <td class="right num" class:up={(s.gain?.gain_cents ?? 0) > 0} class:down={(s.gain?.gain_cents ?? 0) < 0}>
-            {#if s.gain}
-              {signedMoney(s.gain.gain_cents)}
-              {#if s.gain.pct !== null}<div class="small muted">{percent(s.gain.pct)}</div>{/if}
-            {:else}
-              <span class="muted">—</span>
-            {/if}
-          </td>
-          <td class="right small">
-            {#if s.last_date}
-              <span class:stale={!s.account.archived && daysSince(s.last_date) > STALE_DAYS}
-                title={daysSince(s.last_date) > STALE_DAYS ? "Valeur ancienne : pense à la mettre à jour" : ""}>
-                {date(s.last_date)}
-              </span>
-            {:else}
-              <span class="stale">jamais</span>
-            {/if}
-          </td>
+    {#each groups as g (g.cat)}
+      <tbody>
+        <tr class="group">
+          <th colspan="3" scope="rowgroup">
+            <span class="dot" style:background={categoryColorVar(g.cat)}></span>{CATEGORY_LABELS[g.cat]}
+            <span class="muted count">{g.rows.length}</span>
+          </th>
+          <th class="right num">{money0(g.total)}</th>
+          <th colspan="3"></th>
         </tr>
-      {/each}
-    </tbody>
+        {#each g.rows as s (s.account.id)}{@render accountRow(s)}{/each}
+      </tbody>
+    {/each}
+    {#if archived.length}
+      <tbody>
+        <tr class="group">
+          <th colspan="7" scope="rowgroup">
+            <button class="row-link muted" aria-expanded={showArchived} onclick={() => (showArchived = !showArchived)}>
+              {showArchived ? "▾" : "▸"} Comptes clôturés ({archived.length})
+            </button>
+          </th>
+        </tr>
+        {#if showArchived}
+          {#each archived as s (s.account.id)}{@render accountRow(s)}{/each}
+        {/if}
+      </tbody>
+    {/if}
   </table>
 </section>
 
 <style>
-  .hero { padding: 4px 4px 0; }
+  .hero { padding: 4px 4px 0; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
   .label { font-size: 13px; }
-  .total { font-size: 40px; font-weight: 650; letter-spacing: -0.02em; margin: 4px 0 10px; }
-  .changes { display: flex; gap: 8px; flex-wrap: wrap; }
-  .chip {
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 4px 12px;
-    font-size: 13px;
-  }
+  .total { font-size: 40px; font-weight: 650; letter-spacing: -0.02em; margin: 4px 0 6px; }
+  .trend { font-size: 15px; font-weight: 550; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+  .trend .muted { font-weight: 400; }
+  .sep { margin: 0 2px; }
+  .hint { font-size: 12px; margin-top: 4px; }
+  .side { display: flex; gap: 12px; }
+  .stat { padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; min-width: 200px; }
+  .stat-value { font-size: 18px; font-weight: 600; white-space: nowrap; }
+  .center-total { font-size: 18px; font-weight: 650; text-align: center; }
   .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 16px; }
   .tools { display: flex; gap: 8px; }
   .owners { display: inline-flex; align-items: center; }
@@ -408,6 +481,16 @@
   tr.archived { opacity: 0.55; }
   .right { text-align: right; }
   .acc { display: flex; align-items: center; gap: 10px; }
-  .stale { color: var(--series-4); }
+  .pill-warn {
+    display: inline-block; margin-top: 3px; font-size: 11px; color: var(--warn);
+    border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 999px; padding: 0 7px;
+  }
+  .row-link { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+  .row-link:hover { text-decoration: underline; }
+  tr.group th { padding: 14px 8px 6px; font-size: 12px; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid var(--border); background: none; }
+  tr.group th .dot { margin-right: 8px; }
+  tr.group:hover { background: none; }
+  tr.group { cursor: default; }
+  .count { font-weight: 400; margin-left: 6px; }
   .auto { color: var(--text-muted); font-size: 12px; margin-left: 6px; }
 </style>

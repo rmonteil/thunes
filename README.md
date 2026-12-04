@@ -116,8 +116,14 @@ Menu **Projections**. Chaque scénario définit un horizon, l'inflation, un obje
 versements mensuels par enveloppe et, si besoin, les hypothèses de rendement et de volatilité.
 Thunes simule 3 000 trajectoires de marché (loi log-normale mensuelle, facteur de marché commun
 aux actifs risqués) et affiche la médiane, les fourchettes 50 % et 80 %, la probabilité
-d'atteindre l'objectif et la valeur nette d'impôts si tout était retiré (fiscalité 2026 : PEA
-18,6 %, CTO/crypto/PER 31,4 %, assurance vie 17,2 % + 7,5 % au-delà de 4 600 € de gains).
+d'atteindre l'objectif et la valeur nette d'impôts si tout était retiré, calculée trajectoire
+par trajectoire. Fiscalité 2026 : PEA 18,6 % après 5 ans (31,4 % avant), compte-titres, crypto et
+livrets bancaires 31,4 %, PEL/CEL 30 %, assurance vie 17,2 % + 7,5 % au-delà de 4 600 € de gains
+après 8 ans (12,8 % au-delà de 150 000 € de primes, 30 % avant 8 ans), PER : versements déduits
+imposés à la tranche choisie + 31,4 % sur les gains. L'ancienneté et les frais de chaque compte
+viennent des Indicateurs. Livret A, LDDS, LEP et CEL suivent l'inflation du scénario ; au plafond
+(Livret A 22 950 €, PEA 150 000 €…), les versements basculent vers l'enveloppe choisie.
+L'immobilier est projeté en valeur brute, moins le capital restant dû du crédit.
 Les variantes (« + Variante ») se comparent sur un même graphique. Les scénarios sont
 enregistrés dans le coffre chiffré.
 

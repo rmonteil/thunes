@@ -66,26 +66,35 @@ impl BankAccount {
     }
 
     /// Devine le type d'enveloppe à partir du libellé et du type DSP2.
+    /// On compare des mots entiers : « cel » ne doit pas reconnaître « Excellence ».
     pub fn guess_kind(&self) -> AccountKind {
-        let n = self.name.to_lowercase();
-        let has = |w: &str| n.contains(w);
-        if has("livret a") || n == "livret-a" {
+        let n = self.name.to_lowercase().replace(['-', '\'', '’', '.', '_'], " ");
+        let words: Vec<&str> = n.split_whitespace().filter(|w| !matches!(*w, "d" | "de" | "du" | "l")).collect();
+        let word = |w: &str| words.contains(&w);
+        let phrase = |p: &str| format!(" {} ", words.join(" ")).contains(&format!(" {p} "));
+        if phrase("livret a") || word("livreta") {
             AccountKind::LivretA
-        } else if has("ldd") {
+        } else if word("ldd") || word("ldds") || phrase("développement durable") {
             AccountKind::Ldds
-        } else if has("lep") || has("livret d'épargne populaire") {
+        } else if word("lep") || phrase("épargne populaire") || phrase("epargne populaire") {
             AccountKind::Lep
-        } else if has("pel") || has("cel") || has("épargne logement") || has("epargne logement") {
+        } else if phrase("livret jeune") {
+            AccountKind::LivretJeune
+        } else if word("pel") || phrase("plan épargne logement") || phrase("plan epargne logement") {
             AccountKind::Pel
-        } else if has("pea") {
+        } else if word("cel") || phrase("compte épargne logement") || phrase("compte epargne logement") {
+            AccountKind::Cel
+        } else if phrase("pea pme") {
+            AccountKind::PeaPme
+        } else if word("pea") {
             AccountKind::Pea
-        } else if has("titres") || has("cto") {
+        } else if word("titres") || word("cto") {
             AccountKind::Cto
-        } else if has("assurance") || has("vie") {
+        } else if phrase("assurance vie") || phrase("assurance-vie") {
             AccountKind::AssuranceVie
-        } else if has("per ") || n.ends_with("per") || has("retraite") {
+        } else if word("per") || word("perin") || word("retraite") {
             AccountKind::Per
-        } else if has("livret") || has("épargne") || has("epargne")
+        } else if word("livret") || word("épargne") || word("epargne")
             || self.cash_account_type.as_deref() == Some("SVGS")
         {
             AccountKind::AutreLivret
@@ -402,6 +411,10 @@ mod tests {
         assert_eq!(acc("Livret Bourso+", None).guess_kind(), AccountKind::AutreLivret);
         assert_eq!(acc("", Some("SVGS")).guess_kind(), AccountKind::AutreLivret);
         assert_eq!(acc("Plan d'épargne logement", None).guess_kind(), AccountKind::Pel);
+        assert_eq!(acc("Compte d'épargne logement", None).guess_kind(), AccountKind::Cel);
+        assert_eq!(acc("Compte Excellence", Some("CACC")).guess_kind(), AccountKind::CompteCourant);
+        assert_eq!(acc("Livret d'Épargne Populaire", None).guess_kind(), AccountKind::Lep);
+        assert_eq!(acc("Compte Marcel Vie", Some("CACC")).guess_kind(), AccountKind::CompteCourant);
     }
 
     #[test]

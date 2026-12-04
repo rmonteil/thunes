@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, errorMessage, type Account, type Valuation } from "./api";
-  import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, money, parseEuros, percent, signedMoney, today } from "./format";
+  import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme";
 
@@ -45,16 +45,18 @@
   async function add(e: SubmitEvent) {
     e.preventDefault();
     error = "";
-    const cents = parseEuros(newValue);
+    let cents = parseEuros(newValue);
     if (cents === null) {
-      error = "Montant invalide.";
+      error = "Valeur invalide : écris par exemple 12 345,67.";
       return;
     }
+    // Une dette se saisit en positif (restant dû) mais compte en négatif.
+    if (isDebt(account.kind)) cents = -Math.abs(cents);
     let invested: number | null = null;
     if (showInvested && newInvested.trim()) {
       invested = parseEuros(newInvested);
       if (invested === null) {
-        error = "Montant versé invalide.";
+        error = "Total versé invalide : écris par exemple 10 000.";
         return;
       }
     }
@@ -139,12 +141,27 @@
   {/if}
 
   <form class="add" class:with-invested={showInvested} onsubmit={add}>
-    <input class="input" type="date" bind:value={newDate} max={today()} title="Date" />
-    <input class="input num" bind:value={newValue} placeholder="Valeur €" inputmode="decimal" title="Valeur à cette date (encours)" />
+    <h3 class="muted">Ajouter une valeur</h3>
+    <div class="add-grid">
+      <label class="field">
+        <span>Date</span>
+        <input class="input" type="date" bind:value={newDate} max={today()} />
+      </label>
+      <label class="field">
+        <span>{isDebt(account.kind) ? "Restant dû" : "Valeur"}</span>
+        <span class="money"><input class="input" bind:value={newValue} inputmode="decimal" /></span>
+      </label>
+      {#if showInvested}
+        <label class="field">
+          <span>Total versé</span>
+          <span class="money"><input class="input" bind:value={newInvested} inputmode="decimal" /></span>
+        </label>
+      {/if}
+    </div>
     {#if showInvested}
-      <input class="input num" bind:value={newInvested} placeholder="Versé €" inputmode="decimal" title="Total versé à cette date" />
+      <p class="muted small-note">Le total versé reprend la dernière saisie ; modifie-le si tu as versé depuis.</p>
     {/if}
-    <button class="btn primary" disabled={!newValue.trim()}>Ajouter</button>
+    <button class="btn primary" disabled={!newValue.trim()}>Ajouter cette valeur</button>
   </form>
   {#if error}<p class="error">{error}</p>{/if}
 
@@ -195,8 +212,11 @@
   header { display: flex; justify-content: space-between; align-items: flex-start; }
   .kind { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; }
   .value { font-size: 26px; font-weight: 600; margin-top: 6px; }
-  .add { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
-  .add.with-invested input[type="date"] { grid-column: 1 / -1; }
+  .add { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+  .add h3 { font-size: 12px; font-weight: 500; }
+  .add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .add.with-invested .add-grid { grid-template-columns: 1.1fr 1fr 1fr; }
+  .add .btn { align-self: flex-end; }
   .gain { font-size: 13px; margin-top: 4px; }
   .small-note { font-size: 12px; margin-top: 4px; }
   .list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }

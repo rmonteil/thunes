@@ -27,52 +27,133 @@ pub struct Assumption {
     pub volatility: f64,
 }
 
-/// Hypothèses par défaut, prudentes et modifiables.
+/// Taux réglementés en vigueur (Livret A et LDDS au 1er août 2026).
+pub const LIVRET_A_RATE: f64 = 0.017;
+pub const LEP_RATE: f64 = 0.025;
+pub const RATES_AS_OF: &str = "2026-08-01";
+
+/// Hypothèses par défaut, prudentes et modifiables. Rendements avant frais du
+/// compte (les frais saisis dans les indicateurs sont déduits ensuite).
 pub fn default_assumption(kind: AccountKind) -> Assumption {
     let (r, v) = match kind {
-        AccountKind::CompteCourant => (0.0, 0.0),
-        AccountKind::LivretA | AccountKind::Ldds => (0.015, 0.0),
-        AccountKind::Lep => (0.025, 0.0),
+        AccountKind::CompteCourant | AccountKind::Credit | AccountKind::Autre => (0.0, 0.0),
+        AccountKind::LivretA | AccountKind::Ldds | AccountKind::LivretJeune => (LIVRET_A_RATE, 0.0),
+        AccountKind::Lep => (LEP_RATE, 0.0),
         AccountKind::Pel => (0.0175, 0.0),
+        AccountKind::Cel => (0.0125, 0.0),
         AccountKind::AutreLivret => (0.01, 0.0),
         AccountKind::Pea => (0.07, 0.16),
+        AccountKind::PeaPme => (0.07, 0.20),
         AccountKind::Cto => (0.065, 0.16),
-        AccountKind::AssuranceVie => (0.035, 0.07),
-        AccountKind::Per => (0.05, 0.12),
+        AccountKind::AssuranceVie => (0.04, 0.07),
+        AccountKind::Per => (0.055, 0.12),
+        AccountKind::EpargneSalariale => (0.055, 0.14),
         AccountKind::Crypto => (0.12, 0.50),
         AccountKind::Immobilier => (0.02, 0.06),
-        AccountKind::Autre => (0.0, 0.0),
+        AccountKind::Scpi => (0.035, 0.08),
+        AccountKind::Metaux => (0.04, 0.15),
     };
     Assumption { annual_return: r, volatility: v }
+}
+
+/// Livrets dont le taux suit l'inflation (formule de la Banque de France) quand
+/// l'utilisateur ne l'a pas fixé lui-même.
+fn indexed_rate(kind: AccountKind, inflation: f64) -> Option<f64> {
+    // Formule simplifiée : inflation − 0,3 point (1,7 % pour 2 %), plancher 0,5 %.
+    let livret_a = (inflation - 0.003).max(0.005);
+    match kind {
+        AccountKind::LivretA | AccountKind::Ldds | AccountKind::LivretJeune => Some(livret_a),
+        AccountKind::Lep => Some(livret_a + (LEP_RATE - LIVRET_A_RATE)),
+        AccountKind::Cel => Some(((livret_a * 2.0 / 3.0) * 400.0).round() / 400.0),
+        _ => None,
+    }
+}
+
+/// Hypothèse retenue pour un scénario : saisie de l'utilisateur, sinon défaut (indexé).
+pub fn assumption_for(kind: AccountKind, scenario: &Scenario) -> Assumption {
+    if let Some(a) = scenario.assumptions.get(&kind) {
+        return *a;
+    }
+    let mut a = default_assumption(kind);
+    if let Some(r) = indexed_rate(kind, scenario.inflation) {
+        a.annual_return = r;
+    }
+    a
 }
 
 /// Sensibilité au facteur « marché » commun (0 = indépendant, 1 = suit le marché).
 fn market_loading(kind: AccountKind) -> f64 {
     match kind {
         AccountKind::Pea | AccountKind::Cto => 0.9,
-        AccountKind::Per => 0.8,
+        AccountKind::PeaPme | AccountKind::Per | AccountKind::EpargneSalariale => 0.8,
         AccountKind::AssuranceVie => 0.7,
         AccountKind::Crypto => 0.5,
+        AccountKind::Scpi => 0.3,
         AccountKind::Immobilier => 0.2,
         _ => 0.0,
     }
 }
 
-/// Fiscalité à la sortie (2026) : prélèvements sur la plus-value si tout est retiré.
-pub fn exit_tax_cents(kind: AccountKind, gain_cents: f64) -> f64 {
-    if gain_cents <= 0.0 {
-        return 0.0;
+/// Plafond de versement (hors intérêts) au-delà duquel les versements sont redirigés.
+pub fn deposit_ceiling_cents(kind: AccountKind) -> Option<Cents> {
+    crate::finance::ceiling_cents(kind)
+}
+
+/// Ce qu'il faut savoir d'une enveloppe au moment de tout retirer.
+#[derive(Debug, Clone, Copy)]
+pub struct Exit {
+    /// Valeur retirée.
+    pub value: f64,
+    /// Versements (base fiscale).
+    pub basis: f64,
+    /// Ancienneté de l'enveloppe au moment du retrait, en années.
+    pub held_years: f64,
+    /// Tranche marginale d'imposition au moment du retrait (PER).
+    pub tmi: f64,
+    /// Versements PER déduits du revenu imposable.
+    pub per_deducted: bool,
+}
+
+const PS_2026: f64 = 0.186; // prélèvements sociaux (CSG relevée en 2026)
+const PS_172: f64 = 0.172; // assurance vie, PEL, CEL : restent à 17,2 %
+const IR_FLAT: f64 = 0.128;
+const PFU_2026: f64 = IR_FLAT + PS_2026; // 31,4 %
+
+/// Fiscalité à la sortie (2026) si tout est retiré.
+pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
+    let gain = e.value - e.basis;
+    // PER : les versements déduits sont réintégrés au barème, même sans plus-value.
+    let per_capital = if kind == AccountKind::Per && e.per_deducted { e.basis.max(0.0) * e.tmi } else { 0.0 };
+    if gain <= 0.0 {
+        return per_capital;
     }
-    const PS_2026: f64 = 0.186; // prélèvements sociaux (CSG relevée en 2026)
-    const PS_AV: f64 = 0.172; // l'assurance vie reste à 17,2 %
-    const PFU_2026: f64 = 0.314; // 12,8 % d'impôt + 18,6 % de prélèvements sociaux
     match kind {
-        AccountKind::Pea => gain_cents * PS_2026, // après 5 ans
-        AccountKind::Cto | AccountKind::Crypto | AccountKind::Per => gain_cents * PFU_2026,
-        AccountKind::AssuranceVie => {
-            // après 8 ans : 7,5 % d'impôt au-delà de l'abattement de 4 600 € (personne seule)
-            gain_cents * PS_AV + (gain_cents - 460_000.0).max(0.0) * 0.075
+        AccountKind::Pea | AccountKind::PeaPme => {
+            if e.held_years >= 5.0 { gain * PS_2026 } else { gain * PFU_2026 }
         }
+        AccountKind::Cto | AccountKind::Crypto | AccountKind::AutreLivret => gain * PFU_2026,
+        AccountKind::Per => per_capital + gain * PFU_2026,
+        AccountKind::EpargneSalariale => gain * PS_2026,
+        // Plans ouverts depuis 2018 : flat tax avec prélèvements à 17,2 %.
+        AccountKind::Pel | AccountKind::Cel => gain * (IR_FLAT + PS_172),
+        AccountKind::AssuranceVie => {
+            if e.held_years >= 8.0 {
+                // 7,5 % sur la part des gains liée aux 150 000 premiers euros de primes,
+                // 12,8 % au-delà ; abattement de 4 600 € (personne seule).
+                let share_low = if e.basis > 0.0 { (150_000_00.0 / e.basis).min(1.0) } else { 1.0 };
+                let ir_rate = 0.075 * share_low + IR_FLAT * (1.0 - share_low);
+                gain * PS_172 + (gain - 460_000.0).max(0.0) * ir_rate
+            } else {
+                gain * (IR_FLAT + PS_172)
+            }
+        }
+        AccountKind::Metaux => {
+            // Taxe forfaitaire de 11,5 % du prix, ou régime des plus-values (36,2 %,
+            // abattement de 5 %/an après 2 ans) s'il est plus favorable.
+            let abatement = ((e.held_years.floor() - 2.0) * 0.05).clamp(0.0, 1.0);
+            (e.value * 0.115).min(gain * 0.362 * (1.0 - abatement))
+        }
+        // Livrets réglementés exonérés ; immobilier : résidence principale supposée.
         _ => 0.0,
     }
 }
@@ -97,15 +178,50 @@ pub struct Scenario {
     /// Objectif de patrimoine en euros d'aujourd'hui, en centimes.
     #[serde(default)]
     pub goal_cents: Option<Cents>,
+    /// Tranche marginale d'imposition à la sortie du PER (0.11 = 11 %).
+    #[serde(default = "default_tmi")]
+    pub per_tmi: f64,
+    /// Versements PER déduits du revenu (cas le plus courant).
+    #[serde(default = "yes")]
+    pub per_deducted: bool,
+    /// Enveloppe qui reçoit les versements une fois un plafond atteint.
+    #[serde(default = "default_overflow")]
+    pub overflow_kind: AccountKind,
 }
 
-/// Situation de départ d'une enveloppe.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+fn default_tmi() -> f64 {
+    0.11
+}
+fn yes() -> bool {
+    true
+}
+fn default_overflow() -> AccountKind {
+    AccountKind::AssuranceVie
+}
+
+/// Situation de départ d'un compte.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Position {
     pub kind: AccountKind,
+    /// Valeur actuelle (bien immobilier : valeur brute, avant crédit).
     pub value_cents: Cents,
     /// Versé connu ; à défaut la valeur actuelle sert de base fiscale.
     pub invested_cents: Option<Cents>,
+    /// Ancienneté du compte aujourd'hui, en années (fiscalité PEA / assurance vie).
+    #[serde(default)]
+    pub age_years: Option<f64>,
+    /// Frais annuels déduits du rendement (0.0075 = 0,75 %/an).
+    #[serde(default)]
+    pub annual_fee: f64,
+    /// Capital restant dû des crédits adossés, à chaque anniversaire (indice 0 = aujourd'hui).
+    #[serde(default)]
+    pub debt_by_year: Vec<Cents>,
+}
+
+impl Position {
+    pub fn simple(kind: AccountKind, value_cents: Cents) -> Self {
+        Self { kind, value_cents, invested_cents: None, age_years: None, annual_fee: 0.0, debt_by_year: vec![] }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -127,10 +243,18 @@ pub struct KindOutcome {
     pub kind: AccountKind,
     pub start_cents: Cents,
     pub contributed_cents: Cents,
-    /// Médiane à l'horizon, en euros courants.
+    /// Médiane à l'horizon, en euros courants (net du crédit restant pour l'immobilier).
     pub median_cents: Cents,
     /// Impôt estimé sur la médiane si tout est retiré.
     pub tax_cents: Cents,
+    /// Rendement annuel retenu, frais déduits.
+    pub net_return: f64,
+    /// Frais annuels déduits.
+    pub annual_fee: f64,
+    /// Année où le plafond de versement est atteint, s'il l'est.
+    pub ceiling_year: Option<u32>,
+    /// Versements redirigés vers l'enveloppe de débordement, en centimes.
+    pub redirected_cents: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -198,13 +322,20 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
 
 const PCTS: [f64; 5] = [0.10, 0.25, 0.50, 0.75, 0.90];
 
+#[allow(clippy::needless_range_loop)] // indices mois / enveloppe partagés entre plusieurs tableaux
 pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Projection {
-    let months = scenario.horizon_years.clamp(1, 60) as usize * 12;
+    let years = scenario.horizon_years.clamp(1, 60) as usize;
+    let months = years * 12;
     let paths = paths.clamp(1, 20_000) as usize;
 
-    // Enveloppes à simuler : celles détenues et celles qui reçoivent des versements.
-    let mut kinds: Vec<AccountKind> = positions.iter().map(|p| p.kind).collect();
-    kinds.extend(scenario.monthly.iter().filter(|(_, c)| **c > 0).map(|(k, _)| *k));
+    // Enveloppes à simuler : celles détenues, celles qui reçoivent des versements,
+    // et l'enveloppe de débordement si un plafond peut être atteint.
+    let funded = |k: &AccountKind| scenario.monthly.get(k).is_some_and(|c| *c > 0);
+    let mut kinds: Vec<AccountKind> = positions.iter().filter(|p| p.value_cents != 0).map(|p| p.kind).collect();
+    kinds.extend(scenario.monthly.keys().filter(|k| funded(k)).copied());
+    if kinds.iter().any(|k| funded(k) && deposit_ceiling_cents(*k).is_some()) {
+        kinds.push(scenario.overflow_kind);
+    }
     kinds.sort();
     kinds.dedup();
 
@@ -212,7 +343,10 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         kind: AccountKind,
         start: f64,
         basis: f64,
-        monthly: f64,
+        age: f64,
+        fee: f64,
+        net_return: f64,
+        debt: Vec<f64>,
         drift: f64,
         sigma: f64,
         loading: f64,
@@ -221,67 +355,119 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     let pockets: Vec<Pocket> = kinds
         .iter()
         .map(|&kind| {
-            let held: Vec<_> = positions.iter().filter(|p| p.kind == kind).collect();
+            let held: Vec<&Position> = positions.iter().filter(|p| p.kind == kind && p.value_cents != 0).collect();
             let start: f64 = held.iter().map(|p| p.value_cents as f64).sum();
-            let basis: f64 = held
-                .iter()
-                .map(|p| p.invested_cents.unwrap_or(p.value_cents) as f64)
-                .sum();
-            let a = scenario.assumptions.get(&kind).copied().unwrap_or_else(|| default_assumption(kind));
+            let basis: f64 = held.iter().map(|p| p.invested_cents.unwrap_or(p.value_cents) as f64).sum();
+            let weight: f64 = held.iter().map(|p| (p.value_cents as f64).abs()).sum();
+            let weighted = |f: &dyn Fn(&Position) -> f64| {
+                if weight > 0.0 {
+                    held.iter().map(|p| f(p) * (p.value_cents as f64).abs()).sum::<f64>() / weight
+                } else {
+                    0.0
+                }
+            };
+            // Ancienneté inconnue : on suppose le compte ouvert aujourd'hui (prudent).
+            let age = weighted(&|p| p.age_years.unwrap_or(0.0));
+            let fee = if weight > 0.0 { weighted(&|p| p.annual_fee) } else { crate::finance::profile::default_fee(kind) };
+            let debt = (0..=years)
+                .map(|y| held.iter().map(|p| p.debt_by_year.get(y).copied().unwrap_or(0) as f64).sum())
+                .collect();
+            let a = assumption_for(kind, scenario);
+            let net_return = (a.annual_return - fee).max(-0.99);
             let sigma_m = a.volatility / 12f64.sqrt();
-            // Espérance annuelle = annual_return  =>  dérive log mensuelle corrigée de la variance.
-            let drift = (1.0 + a.annual_return).ln() / 12.0 - sigma_m * sigma_m / 2.0;
+            // Espérance annuelle = net_return  =>  dérive log mensuelle corrigée de la variance.
+            let drift = (1.0 + net_return).ln() / 12.0 - sigma_m * sigma_m / 2.0;
             Pocket {
                 kind,
                 start,
                 basis,
-                monthly: *scenario.monthly.get(&kind).unwrap_or(&0) as f64,
+                age,
+                fee,
+                net_return,
+                debt,
                 drift,
                 sigma: sigma_m,
                 loading: market_loading(kind),
-                expected_monthly_growth: (1.0 + a.annual_return).powf(1.0 / 12.0),
+                expected_monthly_growth: (1.0 + net_return).powf(1.0 / 12.0),
             }
         })
         .collect();
 
+    // Calendrier des versements (déterministe), plafonds appliqués : l'excédent
+    // part vers l'enveloppe de débordement.
     let growth = 1.0 + scenario.contribution_growth;
+    let overflow = pockets.iter().position(|p| p.kind == scenario.overflow_kind);
+    let mut sched = vec![vec![0.0f64; months]; pockets.len()];
+    let mut ceiling_year = vec![None; pockets.len()];
+    let mut redirected = vec![0.0f64; pockets.len()];
+    {
+        let mut deposited: Vec<f64> = pockets.iter().map(|p| p.basis).collect();
+        for m in 0..months {
+            let mut spill = 0.0;
+            for (i, p) in pockets.iter().enumerate() {
+                let mut c = *scenario.monthly.get(&p.kind).unwrap_or(&0) as f64 * growth.powi((m / 12) as i32);
+                if let (Some(cap), true) = (deposit_ceiling_cents(p.kind), Some(i) != overflow) {
+                    let put = c.min((cap as f64 - deposited[i]).max(0.0));
+                    if put < c {
+                        ceiling_year[i].get_or_insert(m as u32 / 12 + 1);
+                        redirected[i] += c - put;
+                        spill += c - put;
+                    }
+                    c = put;
+                }
+                deposited[i] += c;
+                sched[i][m] = c;
+            }
+            if let Some(o) = overflow {
+                sched[o][m] += spill;
+            }
+        }
+    }
+    let kind_contrib: Vec<f64> = sched.iter().map(|s| s.iter().sum()).collect();
+    let debt_total = |y: usize| pockets.iter().map(|p| p.debt[y]).sum::<f64>();
     let deflator = |m: usize| (1.0 + scenario.inflation).powf(m as f64 / 12.0);
-    let contribution = |p: &Pocket, m: usize| p.monthly * growth.powi((m / 12) as i32);
 
     // Trajectoire attendue et versements cumulés (déterministes).
-    let mut expected = vec![0.0f64; scenario.horizon_years as usize + 1];
-    let mut contributed = vec![0.0f64; scenario.horizon_years as usize + 1];
-    let mut kind_contrib = vec![0.0f64; pockets.len()];
+    let mut expected = vec![0.0f64; years + 1];
+    let mut contributed = vec![0.0f64; years + 1];
     {
         let mut vals: Vec<f64> = pockets.iter().map(|p| p.start).collect();
-        let mut cum: f64 = pockets.iter().map(|p| p.start).sum();
-        expected[0] = vals.iter().sum();
+        let mut cum: f64 = vals.iter().sum::<f64>() - debt_total(0);
+        expected[0] = cum;
         contributed[0] = cum;
         for m in 0..months {
             for (i, p) in pockets.iter().enumerate() {
-                let c = contribution(p, m);
-                kind_contrib[i] += c;
-                cum += c;
-                vals[i] = (vals[i] + c) * p.expected_monthly_growth;
+                cum += sched[i][m];
+                vals[i] = (vals[i] + sched[i][m]) * p.expected_monthly_growth;
             }
             if (m + 1) % 12 == 0 {
-                expected[(m + 1) / 12] = vals.iter().sum();
-                contributed[(m + 1) / 12] = cum;
+                let y = (m + 1) / 12;
+                expected[y] = vals.iter().sum::<f64>() - debt_total(y);
+                // Le capital remboursé chaque année est de l'épargne.
+                contributed[y] = cum + debt_total(0) - debt_total(y);
             }
         }
     }
 
-    // Monte-Carlo : totaux annuels par trajectoire et valeurs finales par enveloppe.
-    let years = scenario.horizon_years as usize;
+    // Monte-Carlo : totaux annuels, valeurs finales par enveloppe, et net d'impôts
+    // calculé trajectoire par trajectoire.
+    let exit = |p: &Pocket, i: usize, value: f64| Exit {
+        value,
+        basis: p.basis + kind_contrib[i],
+        held_years: p.age + years as f64,
+        tmi: scenario.per_tmi,
+        per_deducted: scenario.per_deducted,
+    };
     let mut totals = vec![vec![0.0f64; paths]; years + 1];
     let mut finals = vec![vec![0.0f64; paths]; pockets.len()];
+    let mut after_tax = vec![0.0f64; paths];
     let mut rng = Rng::new(0x7468_756e_6573 ^ scenario.horizon_years as u64);
     let mut vals = vec![0.0f64; pockets.len()];
     for path in 0..paths {
         for (v, p) in vals.iter_mut().zip(&pockets) {
             *v = p.start;
         }
-        totals[0][path] = vals.iter().sum();
+        totals[0][path] = vals.iter().sum::<f64>() - debt_total(0);
         for m in 0..months {
             let market = rng.normal();
             for (i, p) in pockets.iter().enumerate() {
@@ -291,12 +477,15 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 } else {
                     0.0
                 };
-                vals[i] = (vals[i] + contribution(p, m)) * (p.drift + p.sigma * shock).exp();
+                vals[i] = (vals[i] + sched[i][m]) * (p.drift + p.sigma * shock).exp();
             }
             if (m + 1) % 12 == 0 {
-                totals[(m + 1) / 12][path] = vals.iter().sum();
+                let y = (m + 1) / 12;
+                totals[y][path] = vals.iter().sum::<f64>() - debt_total(y);
             }
         }
+        let tax: f64 = pockets.iter().enumerate().map(|(i, p)| exit_tax_cents(p.kind, exit(p, i, vals[i]))).sum();
+        after_tax[path] = totals[years][path] - tax;
         for (i, v) in vals.iter().enumerate() {
             finals[i][path] = *v;
         }
@@ -324,29 +513,31 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         })
         .collect();
 
-    let mut total_tax = 0.0;
     let by_kind: Vec<KindOutcome> = pockets
         .iter()
         .enumerate()
+        .filter(|(i, p)| p.start != 0.0 || kind_contrib[*i] > 0.0)
         .map(|(i, p)| {
             let f = &mut finals[i];
             f.sort_by(f64::total_cmp);
             let median = percentile(f, 0.5);
-            let tax = exit_tax_cents(p.kind, median - (p.basis + kind_contrib[i]));
-            total_tax += tax;
             KindOutcome {
                 kind: p.kind,
-                start_cents: p.start.round() as Cents,
+                start_cents: (p.start - p.debt[0]).round() as Cents,
                 contributed_cents: kind_contrib[i].round() as Cents,
-                median_cents: median.round() as Cents,
-                tax_cents: tax.round() as Cents,
+                median_cents: (median - p.debt[years]).round() as Cents,
+                tax_cents: exit_tax_cents(p.kind, exit(p, i, median)).round() as Cents,
+                net_return: p.net_return,
+                annual_fee: p.fee,
+                ceiling_year: ceiling_year[i],
+                redirected_cents: redirected[i].round() as Cents,
             }
         })
         .collect();
 
-    let last = &year_points[years];
+    after_tax.sort_by(f64::total_cmp);
+    let median_after_tax_nominal = percentile(&after_tax, 0.5);
     let final_deflator = deflator(months);
-    let median_after_tax_nominal = last.nominal[2] as f64 - total_tax;
 
     let goal_year = scenario
         .goal_cents
@@ -378,17 +569,26 @@ mod tests {
             contribution_growth: 0.0,
             assumptions: BTreeMap::new(),
             goal_cents: None,
+            per_tmi: 0.11,
+            per_deducted: true,
+            overflow_kind: AccountKind::AssuranceVie,
         }
     }
 
     fn pos(kind: AccountKind, value: Cents) -> Position {
-        Position { kind, value_cents: value, invested_cents: None }
+        Position::simple(kind, value)
+    }
+
+    fn exit(value: f64, basis: f64, held: f64) -> Exit {
+        Exit { value, basis, held_years: held, tmi: 0.11, per_deducted: true }
     }
 
     #[test]
     fn riskless_savings_compound_exactly() {
         // Livret à 1,5 % sans volatilité : toutes les trajectoires sont identiques.
-        let p = project(&[pos(AccountKind::LivretA, 10_000_00)], &scenario(10), 200);
+        let mut s = scenario(10);
+        s.assumptions.insert(AccountKind::LivretA, Assumption { annual_return: 0.015, volatility: 0.0 });
+        let p = project(&[pos(AccountKind::LivretA, 10_000_00)], &s, 200);
         let last = &p.years[10];
         let expected = 10_000_00.0 * 1.015f64.powi(10);
         assert!((last.nominal[2] as f64 - expected).abs() < 2.0, "{}", last.nominal[2]);
@@ -432,24 +632,104 @@ mod tests {
 
     #[test]
     fn exit_taxes_2026() {
-        assert_eq!(exit_tax_cents(AccountKind::LivretA, 1_000_00.0), 0.0);
-        assert!((exit_tax_cents(AccountKind::Pea, 10_000_00.0) - 1_860_00.0).abs() < 1e-6);
-        assert!((exit_tax_cents(AccountKind::Cto, 10_000_00.0) - 3_140_00.0).abs() < 1e-6);
-        // AV : 17,2 % sur tout + 7,5 % au-delà de 4 600 €
-        let av = exit_tax_cents(AccountKind::AssuranceVie, 10_000_00.0);
+        let t = |k, e| exit_tax_cents(k, e);
+        assert_eq!(t(AccountKind::LivretA, exit(2_000_00.0, 1_000_00.0, 10.0)), 0.0);
+        // PEA : 18,6 % après 5 ans, flat tax avant
+        assert!((t(AccountKind::Pea, exit(20_000_00.0, 10_000_00.0, 6.0)) - 1_860_00.0).abs() < 1e-6);
+        assert!((t(AccountKind::Pea, exit(20_000_00.0, 10_000_00.0, 3.0)) - 3_140_00.0).abs() < 1e-6);
+        assert!((t(AccountKind::Cto, exit(20_000_00.0, 10_000_00.0, 1.0)) - 3_140_00.0).abs() < 1e-6);
+        // AV après 8 ans : 17,2 % sur tout + 7,5 % au-delà de 4 600 €
+        let av = t(AccountKind::AssuranceVie, exit(20_000_00.0, 10_000_00.0, 9.0));
         assert!((av - (1_720_00.0 + 405_00.0)).abs() < 1e-6);
-        assert_eq!(exit_tax_cents(AccountKind::Cto, -500.0), 0.0);
+        // AV avant 8 ans : 12,8 % + 17,2 %
+        let av = t(AccountKind::AssuranceVie, exit(20_000_00.0, 10_000_00.0, 2.0));
+        assert!((av - 3_000_00.0).abs() < 1e-6);
+        // AV au-delà de 150 000 € de primes : 12,8 % sur la part correspondante
+        let av = t(AccountKind::AssuranceVie, exit(400_000_00.0, 300_000_00.0, 10.0));
+        let gain = 100_000_00.0;
+        let expected = gain * 0.172 + (gain - 4_600_00.0) * (0.075 * 0.5 + 0.128 * 0.5);
+        assert!((av - expected).abs() < 1e-3);
+        // PEL (depuis 2018) : 30 % ; livret bancaire : 31,4 %
+        assert!((t(AccountKind::Pel, exit(11_000_00.0, 10_000_00.0, 4.0)) - 300_00.0).abs() < 1e-6);
+        assert!((t(AccountKind::AutreLivret, exit(11_000_00.0, 10_000_00.0, 4.0)) - 314_00.0).abs() < 1e-6);
+        // PER : versements déduits au barème (TMI 11 %) + flat tax sur les gains
+        let per = t(AccountKind::Per, exit(15_000_00.0, 10_000_00.0, 20.0));
+        assert!((per - (1_100_00.0 + 1_570_00.0)).abs() < 1e-6);
+        let mut e = exit(15_000_00.0, 10_000_00.0, 20.0);
+        e.per_deducted = false;
+        assert!((t(AccountKind::Per, e) - 1_570_00.0).abs() < 1e-6);
+        // Or : forfait 11,5 % du prix ou plus-value abattue, le moins cher
+        let gold = t(AccountKind::Metaux, exit(10_000_00.0, 9_000_00.0, 1.0));
+        assert!((gold - 362_00.0).abs() < 1e-6);
+        assert_eq!(t(AccountKind::Cto, exit(9_000_00.0, 10_000_00.0, 1.0)), 0.0);
+    }
+
+    #[test]
+    fn regulated_rates_follow_inflation() {
+        let mut s = scenario(1);
+        s.inflation = 0.02;
+        assert!((assumption_for(AccountKind::LivretA, &s).annual_return - 0.017).abs() < 1e-9);
+        assert!((assumption_for(AccountKind::Lep, &s).annual_return - 0.025).abs() < 1e-9);
+        s.inflation = 0.0;
+        assert!((assumption_for(AccountKind::LivretA, &s).annual_return - 0.005).abs() < 1e-9);
+        s.assumptions.insert(AccountKind::LivretA, Assumption { annual_return: 0.03, volatility: 0.0 });
+        assert_eq!(assumption_for(AccountKind::LivretA, &s).annual_return, 0.03);
+    }
+
+    #[test]
+    fn ceilings_redirect_contributions() {
+        let mut s = scenario(2);
+        s.monthly.insert(AccountKind::LivretA, 1_000_00);
+        s.assumptions.insert(AccountKind::AssuranceVie, Assumption { annual_return: 0.0, volatility: 0.0 });
+        let p = project(&[pos(AccountKind::LivretA, 20_000_00)], &s, 10);
+        let la = p.by_kind.iter().find(|k| k.kind == AccountKind::LivretA).unwrap();
+        // 2 950 € de place, puis tout part vers l'assurance vie
+        assert_eq!(la.contributed_cents, 2_950_00);
+        assert_eq!(la.ceiling_year, Some(1));
+        assert_eq!(la.redirected_cents, 24_000_00 - 2_950_00);
+        let av = p.by_kind.iter().find(|k| k.kind == AccountKind::AssuranceVie).unwrap();
+        assert_eq!(av.contributed_cents, 24_000_00 - 2_950_00);
+    }
+
+    #[test]
+    fn fees_reduce_returns() {
+        let mut s = scenario(10);
+        s.assumptions.insert(AccountKind::AssuranceVie, Assumption { annual_return: 0.04, volatility: 0.0 });
+        let mut av = pos(AccountKind::AssuranceVie, 10_000_00);
+        av.annual_fee = 0.01;
+        let p = project(&[av], &s, 10);
+        let expected = 10_000_00.0 * 1.03f64.powi(10);
+        assert!((p.years[10].nominal[2] as f64 - expected).abs() < 2.0);
+        assert!((p.by_kind[0].net_return - 0.03).abs() < 1e-9);
+    }
+
+    #[test]
+    fn property_loan_is_repaid_over_time() {
+        let mut s = scenario(2);
+        s.assumptions.insert(AccountKind::Immobilier, Assumption { annual_return: 0.0, volatility: 0.0 });
+        let mut home = pos(AccountKind::Immobilier, 300_000_00);
+        home.debt_by_year = vec![200_000_00, 190_000_00, 180_000_00];
+        let p = project(&[home], &s, 10);
+        assert_eq!(p.years[0].nominal[2], 100_000_00);
+        assert_eq!(p.years[2].nominal[2], 120_000_00);
+        // le capital remboursé compte comme de l'épargne
+        assert_eq!(p.years[2].contributed, 120_000_00);
+        assert_eq!(p.by_kind[0].median_cents, 120_000_00);
+    }
+
+    #[test]
+    fn debts_are_kept() {
+        let p = project(&[pos(AccountKind::Pea, 10_000_00), pos(AccountKind::Credit, -4_000_00)], &scenario(1), 10);
+        assert_eq!(p.years[0].nominal[2], 6_000_00);
     }
 
     #[test]
     fn after_tax_uses_invested_basis() {
         let mut s = scenario(1);
         s.assumptions.insert(AccountKind::Cto, Assumption { annual_return: 0.0, volatility: 0.0 });
-        let p = project(
-            &[Position { kind: AccountKind::Cto, value_cents: 15_000_00, invested_cents: Some(10_000_00) }],
-            &s,
-            10,
-        );
+        let mut cto = pos(AccountKind::Cto, 15_000_00);
+        cto.invested_cents = Some(10_000_00);
+        let p = project(&[cto], &s, 10);
         // plus-value latente de 5 000 € taxée à 31,4 %
         assert_eq!(p.by_kind[0].tax_cents, 1_570_00);
         assert_eq!(p.median_after_tax_nominal, 15_000_00 - 1_570_00);
@@ -458,14 +738,14 @@ mod tests {
     #[test]
     fn goal_probability_and_year() {
         let mut s = scenario(10);
-        s.monthly.insert(AccountKind::LivretA, 500_00);
+        s.monthly.insert(AccountKind::Lep, 500_00);
         s.goal_cents = Some(30_000_00);
-        let p = project(&[pos(AccountKind::LivretA, 10_000_00)], &s, 100);
+        let p = project(&[pos(AccountKind::CompteCourant, 10_000_00)], &s, 100);
         assert_eq!(p.goal_probability, Some(1.0));
         // 10 000 + 6 000/an (+ intérêts) : 30 000 € dépassés pendant la 4e année
         assert_eq!(p.goal_year, Some(4));
         s.goal_cents = Some(1_000_000_00);
-        let p = project(&[pos(AccountKind::LivretA, 10_000_00)], &s, 100);
+        let p = project(&[pos(AccountKind::CompteCourant, 10_000_00)], &s, 100);
         assert_eq!((p.goal_probability, p.goal_year), (Some(0.0), None));
     }
 }

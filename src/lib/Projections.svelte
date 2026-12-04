@@ -2,12 +2,14 @@
   import { onMount } from "svelte";
   import { api, errorMessage, type AccountKind, type Assumption, type Position, type Projection, type Scenario } from "./api";
   import Chart from "./Chart.svelte";
-  import { KIND_CATEGORY, KIND_LABELS, categoryColorVar, money0, moneyCompact, shareOf } from "./format";
+  import { INVESTMENT_KINDS, KIND_CATEGORY, KIND_LABELS, categoryColorVar, date, money0, moneyCompact, percent, shareOf } from "./format";
   import { cssVar } from "./theme";
   import { scopeValue } from "./scope.svelte";
 
   let positions = $state<Position[]>([]);
   let defaults = $state<Record<string, Assumption>>({});
+  let ceilings = $state<Partial<Record<AccountKind, number>>>({});
+  let ratesAsOf = $state("");
   let scenarios = $state<Scenario[]>([]);
   let results = $state<Projection[]>([]);
   let current = $state(0);
@@ -23,7 +25,15 @@
       const ctx = await api.projectionContext(scopeValue());
       positions = ctx.positions;
       defaults = ctx.defaults;
-      scenarios = ctx.scenarios;
+      ceilings = ctx.ceilings;
+      ratesAsOf = ctx.rates_as_of;
+      // Scénarios enregistrés avant l'ajout de ces réglages.
+      scenarios = ctx.scenarios.map((x) => ({
+        ...x,
+        per_tmi: x.per_tmi ?? 0.11,
+        per_deducted: x.per_deducted ?? true,
+        overflow_kind: x.overflow_kind ?? "assurance_vie",
+      }));
     } catch (e) {
       error = errorMessage(e);
     } finally {
@@ -65,7 +75,28 @@
   let extraKinds = $state<AccountKind[]>([]);
   let addKind = $state<AccountKind | "">("");
 
-  const startValue = (k: AccountKind) => positions.find((p) => p.kind === k)?.value_cents ?? 0;
+  /** Valeur nette d'aujourd'hui (bien immobilier : moins le crédit restant). */
+  const startValue = (k: AccountKind) =>
+    positions.filter((p) => p.kind === k).reduce((a, p) => a + p.value_cents - (p.debt_by_year[0] ?? 0), 0);
+
+  // Points d'attention sur la situation de départ.
+  const unknownBasis = $derived(
+    positions.filter((p) => p.invested_cents === null && INVESTMENT_KINDS.includes(p.kind) && p.kind !== "immobilier"),
+  );
+  const unknownAge = $derived(
+    positions.filter((p) => p.age_years === null && ["pea", "pea_pme", "assurance_vie"].includes(p.kind)),
+  );
+  const capped = $derived(r ? r.by_kind.filter((k) => k.ceiling_year !== null) : []);
+  const kindList = (ps: Position[]) => [...new Set(ps.map((p) => KIND_LABELS[p.kind]))].join(", ");
+
+  /** Livrets indexés sur l'inflation (miroir de projection.rs). */
+  function indexedRate(k: AccountKind, inflation: number): number | null {
+    const la = Math.max(inflation - 0.003, 0.005);
+    if (k === "livret_a" || k === "ldds" || k === "livret_jeune") return la;
+    if (k === "lep") return la + 0.008;
+    if (k === "cel") return Math.round(((la * 2) / 3) * 400) / 400;
+    return null;
+  }
   const totalMonthly = $derived(s ? Object.values(s.monthly).reduce((a: number, b) => a + (b ?? 0), 0) : 0);
 
   function euros(cents: number | null | undefined) {
@@ -75,7 +106,11 @@
     s.monthly[k] = Math.max(0, Math.round((eurosValue || 0) * 100));
   }
   function assumption(k: AccountKind): Assumption {
-    return s.assumptions[k] ?? defaults[k] ?? { annual_return: 0, volatility: 0 };
+    const custom = s.assumptions[k];
+    if (custom) return custom;
+    const d = defaults[k] ?? { annual_return: 0, volatility: 0 };
+    const idx = indexedRate(k, s.inflation);
+    return idx === null ? d : { ...d, annual_return: idx };
   }
   function setAssumption(k: AccountKind, field: keyof Assumption, pctValue: number) {
     s.assumptions[k] = { ...assumption(k), [field]: (pctValue || 0) / 100 };
@@ -94,8 +129,15 @@
     scenarios.push(copy);
     current = scenarios.length - 1;
   }
+  let confirmDelete = $state(false);
   function removeScenario() {
     if (scenarios.length <= 1) return;
+    if (!confirmDelete) {
+      confirmDelete = true;
+      setTimeout(() => (confirmDelete = false), 4000);
+      return;
+    }
+    confirmDelete = false;
     scenarios.splice(current, 1);
     current = Math.max(0, current - 1);
   }
@@ -279,7 +321,15 @@
 
       <details class="section">
         <summary><h4>Hypothèses de rendement</h4></summary>
-        <p class="muted small">Rendement annuel moyen attendu et volatilité (amplitude des variations). Valeurs par défaut prudentes, modifiables. Plus la volatilité est forte, plus la médiane s'éloigne de la moyenne vers le bas : c'est l'effet des fortes baisses.</p>
+        <p class="muted small">
+          Rendement annuel moyen attendu, avant frais, et volatilité (amplitude des variations). Valeurs par défaut
+          prudentes, modifiables. Plus la volatilité est forte, plus la médiane s'éloigne de la moyenne vers le bas :
+          c'est l'effet des fortes baisses.
+        </p>
+        <p class="muted small">
+          Livret A, LDDS, LEP et CEL suivent l'inflation du scénario{ratesAsOf ? ` (Livret A à 1,7 % depuis le ${date(ratesAsOf)})` : ""}.
+          Les frais de chaque compte (Indicateurs, onglet « Placements &amp; plafonds ») sont déduits du rendement.
+        </p>
         <div class="assump head-row muted small"><span></span><span>Rendement</span><span>Volatilité</span><span></span></div>
         {#each editorKinds as k (k)}
           {@const a = assumption(k)}
@@ -294,13 +344,62 @@
         {/each}
       </details>
 
+      <details class="section">
+        <summary><h4>Fiscalité et plafonds</h4></summary>
+        <label class="field">
+          <span>Tranche d'imposition à la sortie du PER</span>
+          <select class="input" value={String(s.per_tmi)} onchange={(e) => (s.per_tmi = +e.currentTarget.value)}>
+            {#each [0, 0.11, 0.3, 0.41, 0.45] as t}<option value={String(t)}>{Math.round(t * 100)} %</option>{/each}
+          </select>
+        </label>
+        <label class="check">
+          <input type="checkbox" bind:checked={s.per_deducted} />
+          <span>Versements PER déduits de mes revenus (ils seront imposés à la sortie)</span>
+        </label>
+        <label class="field">
+          <span>Une fois un plafond atteint (Livret A, LDDS, LEP, PEA…), verser le surplus sur</span>
+          <select class="input" bind:value={s.overflow_kind}>
+            {#each ALL_KINDS.filter((k) => !ceilings[k] && k !== "credit") as k}<option value={k}>{KIND_LABELS[k]}</option>{/each}
+          </select>
+        </label>
+      </details>
+
       {#if scenarios.length > 1}
-        <button class="btn ghost danger" onclick={removeScenario}>Supprimer ce scénario</button>
+        <button class="btn ghost danger" onclick={removeScenario}>
+          {confirmDelete ? "Confirmer la suppression" : "Supprimer ce scénario"}
+        </button>
       {/if}
     </aside>
 
     <div class="results">
       {#if error}<p class="error">{error}</p>{/if}
+      {#if unknownBasis.length || unknownAge.length || capped.length}
+        <div class="callout warn">
+          <span class="icon" aria-hidden="true">⚠</span>
+          <div class="warn-list">
+            {#if unknownBasis.length}
+              <p>
+                <strong>Montant versé inconnu</strong> pour {kindList(unknownBasis)} : la plus-value déjà acquise n'est pas
+                taxée dans la simulation, l'impôt est donc sous-estimé. Renseigne le versé dans le compte.
+              </p>
+            {/if}
+            {#if unknownAge.length}
+              <p>
+                <strong>Date d'ouverture inconnue</strong> pour {kindList(unknownAge)} : on suppose le compte ouvert
+                aujourd'hui, donc soumis à la flat tax s'il a moins de 5 ans (PEA) ou 8 ans (assurance vie) à l'horizon.
+                Indique-la dans Indicateurs, onglet « Placements &amp; plafonds ».
+              </p>
+            {/if}
+            {#each capped as k}
+              <p>
+                <strong>{KIND_LABELS[k.kind]} plein vers {thisYear + (k.ceiling_year ?? 0)}</strong>
+                (plafond {money0(ceilings[k.kind] ?? 0)}) : {money0(k.redirected_cents)} versés à la place sur
+                {KIND_LABELS[s.overflow_kind]}.
+              </p>
+            {/each}
+          </div>
+        </div>
+      {/if}
       {#if r && last}
         <div class="kpis">
           <div class="card kpi">
@@ -311,7 +410,7 @@
           <div class="card kpi">
             <div class="muted label">Fourchette probable (8 cas sur 10)</div>
             <div class="mid num">{moneyCompact(pick(last)[0])} – {moneyCompact(pick(last)[4])}</div>
-            <div class="muted small">dont {money0(real ? last.contributed / Math.pow(1 + s.inflation, s.horizon_years) : last.contributed)} d'apports</div>
+            <div class="muted small">dont {moneyCompact(real ? last.contributed / Math.pow(1 + s.inflation, s.horizon_years) : last.contributed)} d'apports</div>
           </div>
           <div class="card kpi">
             <div class="muted label">Médiane nette d'impôts</div>
@@ -321,8 +420,9 @@
           {#if s.goal_cents}
             <div class="card kpi">
               <div class="muted label">Objectif {money0(s.goal_cents)}</div>
-              <div class="mid num" class:up={(r.goal_probability ?? 0) >= 0.7} class:down={(r.goal_probability ?? 0) < 0.4}>
-                {shareOf(r.goal_probability ?? 0)} de chances
+              <div class="mid num">{shareOf(r.goal_probability ?? 0)} de chances</div>
+              <div class="gauge" role="img" aria-label="Probabilité d'atteindre l'objectif">
+                <span style:width={`${Math.round((r.goal_probability ?? 0) * 100)}%`}></span>
               </div>
               <div class="muted small">
                 {r.goal_year !== null ? `atteint vers ${thisYear + r.goal_year} (médiane)` : "non atteint dans le scénario médian"}
@@ -352,7 +452,7 @@
           <div class="card">
             <h3>Comparaison des scénarios (médianes)</h3>
             <Chart option={compareOption} height="240px" />
-            <table class="cmp">
+            <table class="cmp clickable">
               <thead><tr><th>Scénario</th><th class="right">Versements</th><th class="right">Médiane {real ? "(€ d'aujourd'hui)" : ""}</th><th class="right">Nette d'impôts</th>{#if scenarios.some((x) => x.goal_cents)}<th class="right">Objectif</th>{/if}</tr></thead>
               <tbody>
                 {#each results as res, i}
@@ -374,13 +474,16 @@
         <div class="card">
           <h3>Détail par enveloppe en {thisYear + s.horizon_years} <span class="muted small">(médiane, euros courants)</span></h3>
           <table class="cmp">
-            <thead><tr><th>Enveloppe</th><th class="right">Aujourd'hui</th><th class="right">Versements</th><th class="right">Médiane</th><th class="right">Impôt estimé</th></tr></thead>
+            <thead><tr><th>Enveloppe</th><th class="right">Aujourd'hui</th><th class="right">Versements</th><th class="right" title="Rendement moyen retenu, frais déduits">Rendement net</th><th class="right">Médiane</th><th class="right">Impôt estimé</th></tr></thead>
             <tbody>
               {#each r.by_kind as k}
                 <tr>
                   <td><span class="dot" style:background={categoryColorVar(KIND_CATEGORY[k.kind])}></span> {KIND_LABELS[k.kind]}</td>
                   <td class="right num">{money0(k.start_cents)}</td>
                   <td class="right num">{money0(k.contributed_cents)}</td>
+                  <td class="right num muted" title={k.annual_fee ? `frais ${percent(k.annual_fee).replace("+", "")} / an déduits` : ""}>
+                    {(k.net_return * 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %{k.annual_fee ? "*" : ""}
+                  </td>
                   <td class="right num">{money0(k.median_cents)}</td>
                   <td class="right num muted">{k.tax_cents ? money0(k.tax_cents) : "—"}</td>
                 </tr>
@@ -388,9 +491,12 @@
             </tbody>
           </table>
           <p class="muted small note">
-            Simulation de {r.paths.toLocaleString("fr-FR")} trajectoires de marché. Fiscalité à la sortie : PEA 18,6 % (après 5 ans),
-            compte-titres, crypto et PER 31,4 %, assurance vie 17,2 % + 7,5 % au-delà de 4 600 € de gains (après 8 ans), livrets
-            exonérés. Ce sont des ordres de grandeur, pas un conseil en investissement.
+            Simulation de {r.paths.toLocaleString("fr-FR")} trajectoires de marché ; l'impôt est calculé dans chacune.
+            Fiscalité 2026 si tout est retiré : PEA 18,6 % après 5 ans (31,4 % avant) ; compte-titres, crypto et livrets
+            bancaires 31,4 % ; PEL et CEL 30 % ; assurance vie 17,2 % + 7,5 % au-delà de 4 600 € de gains après 8 ans
+            (30 % avant) ; PER : versements déduits imposés à ta tranche + 31,4 % sur les gains. Livrets réglementés
+            exonérés, résidence principale supposée. L'immobilier est projeté valeur brute moins le crédit restant.
+            * frais déduits. Ce sont des ordres de grandeur, pas un conseil en investissement.
           </p>
         </div>
       {/if}
@@ -426,11 +532,11 @@
   .assump { display: grid; grid-template-columns: 1fr 86px 86px 28px; gap: 6px; align-items: center; }
   .tiny { padding: 2px 6px; }
   .results { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
   .kpi { padding: 16px; display: flex; flex-direction: column; gap: 4px; }
   .label { font-size: 12px; }
   .big { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
-  .mid { font-size: 20px; font-weight: 600; }
+  .mid { font-size: 18px; font-weight: 600; white-space: nowrap; }
   .small { font-size: 12px; }
   .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   h3 { font-size: 15px; margin-bottom: 8px; }
@@ -449,6 +555,12 @@
   .cmp tbody tr:last-child td { border-bottom: none; }
   .cmp tr.active td { background: var(--surface-2); }
   .cmp tbody tr { cursor: default; }
+  .cmp tbody tr[onclick], .cmp.clickable tbody tr { cursor: pointer; }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--text-secondary); }
+  .check input { margin-top: 3px; accent-color: var(--accent); }
+  .warn-list { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+  .gauge { height: 4px; background: var(--surface-3); border-radius: 2px; overflow: hidden; margin: 2px 0 2px; }
+  .gauge span { display: block; height: 100%; background: var(--accent); }
   .right, .cmp th.right { text-align: right; }
   .note { margin: 12px 0 0; line-height: 1.5; }
   p { margin: 0; }
