@@ -1,5 +1,6 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
+mod crypto;
 mod finance;
 mod import;
 mod joint;
@@ -362,6 +363,15 @@ pub fn run() {
             sync::list_links,
             sync::delete_link,
             sync::add_coinbase,
+            sync::add_binance,
+            crypto::crypto_view,
+            crypto::crypto_import_preview,
+            crypto::crypto_import,
+            crypto::crypto_refresh,
+            crypto::crypto_set_price,
+            crypto::crypto_review,
+            crypto::crypto_set_platform,
+            crypto::crypto_forget_platform,
             sync::bank_setup,
             sync::bank_authorize,
             sync::bank_complete,

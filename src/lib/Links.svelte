@@ -3,6 +3,9 @@
   import { api, errorMessage, type Aspsp, type Link, type RemoteAccount, type SyncReport } from "./api";
   import { tick } from "svelte";
   import { ago } from "./format";
+  import Help from "./Help.svelte";
+  import { CRYPTO_HELP } from "./help";
+  import { openCrypto } from "./nav.svelte";
 
   let {
     onChanged,
@@ -17,7 +20,7 @@
 
   let formEl = $state<HTMLElement | null>(null);
   /** Ouvre un formulaire d'ajout et le fait défiler à l'écran. */
-  async function open(kind: "coinbase" | "bank") {
+  async function open(kind: "coinbase" | "binance" | "bank") {
     if (kind === "bank") resetBank();
     adding = adding === kind ? null : kind;
     await tick();
@@ -28,7 +31,7 @@
   let busy = $state<number | "all" | null>(null);
   let reports = $state<Record<number, SyncReport>>({});
   let confirmDelete = $state<number | null>(null);
-  let adding = $state<"coinbase" | "bank" | null>(null);
+  let adding = $state<"coinbase" | "binance" | "bank" | null>(null);
   const bankLinks = $derived(links.filter((l) => l.provider === "enable_banking"));
 
   async function load() {
@@ -137,6 +140,29 @@
     }
   }
 
+  // ------------------------------------------------------------ Binance
+  let bnKey = $state("");
+  let bnSecret = $state("");
+  let bnError = $state("");
+  let bnBusy = $state(false);
+  async function addBinance(e: SubmitEvent) {
+    e.preventDefault();
+    bnError = "";
+    bnBusy = true;
+    try {
+      const r = await api.addBinance(bnKey.trim(), bnSecret.trim());
+      reports[r.link_id] = r;
+      bnKey = bnSecret = "";
+      adding = null;
+      await load();
+      onChanged();
+    } catch (err) {
+      bnError = errorMessage(err);
+    } finally {
+      bnBusy = false;
+    }
+  }
+
   // ------------------------------------------------------------ banques
   let bkStep = $state<1 | 2 | 3>(1);
   let bkAppId = $state("");
@@ -232,13 +258,14 @@
     </div>
     <div class="actions">
       <button class="btn" onclick={() => open("coinbase")}>+ Coinbase</button>
+      <button class="btn" onclick={() => open("binance")}>+ Binance</button>
       <button class="btn" onclick={() => open("bank")} title="Configuration avancée, environ 20 minutes">+ Banque <small class="adv">avancé</small></button>
     </div>
   </div>
 
   {#if links.length === 0 && !adding}
     <div class="empty muted">
-      Aucune connexion. Coinbase se connecte en 2 minutes. La connexion d'une banque passe par Enable Banking, un service
+      Aucune connexion. Coinbase et Binance se connectent en 2 minutes. La connexion d'une banque passe par Enable Banking, un service
       gratuit mais technique (compte développeur, fichier de clé) : compte une vingtaine de minutes. Si tu n'es pas à l'aise,
       {#if onImport}<button class="bridge" onclick={onImport}>importe plutôt tes relevés</button>{:else}importe plutôt tes relevés{/if}
       une fois par mois : c'est aussi fiable.
@@ -248,7 +275,7 @@
   <div class="links">
     {#each links as l (l.id)}
       <div class="link">
-        <div class="logo" class:cb={l.provider === "coinbase"}>{l.provider === "coinbase" ? "₿" : "🏦"}</div>
+        <div class="logo" class:cb={l.provider === "coinbase"} class:bn={l.provider === "binance"}>{l.provider === "coinbase" ? "₿" : l.provider === "binance" ? "◆" : "🏦"}</div>
         <div class="info">
           <div class="title">
             {l.label}
@@ -295,7 +322,10 @@
               </p>
             {/if}
           {/if}
-          {#if l.provider === "coinbase" && l.status === "error"}
+          {#if (l.provider === "coinbase" || l.provider === "binance") && l.status !== "error"}
+            <button class="linklike small" onclick={() => openCrypto("positions")}>Voir mes cryptos (toutes plateformes)</button>
+          {/if}
+          {#if (l.provider === "coinbase" || l.provider === "binance") && l.status === "error"}
             <div class="small muted">Si la clé a été révoquée, supprime cette connexion puis ajoute-en une nouvelle.</div>
           {/if}
         </div>
@@ -369,6 +399,36 @@
       <div class="form-actions">
         <button type="button" class="btn ghost" onclick={() => (adding = null)}>Annuler</button>
         <button class="btn primary" disabled={cbBusy || !cbKey.trim()}>{cbBusy ? "Vérification…" : "Connecter"}</button>
+      </div>
+    </form>
+  </section>
+{/if}
+
+{#if adding === "binance"}
+  <section class="card form" bind:this={formEl}>
+    <h3>Connecter Binance</h3>
+    <ol class="help muted">
+      <li>Sur <button class="linklike" onclick={() => openUrl("https://www.binance.com/fr/my/settings/api-management")}>Binance › Gestion des API</button>, crée une clé « générée par le système ».</li>
+      <li>Laisse cochée <strong>uniquement « Activer la lecture »</strong> : la clé ne pourra ni vendre ni retirer.</li>
+      <li>Copie la clé d'API et la clé secrète (affichée une seule fois) ci-dessous.</li>
+      <li>L'API ne remonte qu'un an de dépôts, retraits et conversions : pour ta déclaration,
+        {#if onImport}<button class="linklike" onclick={onImport}>importe aussi l'export complet</button>{:else}importe aussi l'export complet{/if}
+        (Commandes › Historique des transactions › Générer tous les relevés).</li>
+    </ol>
+    <form onsubmit={addBinance}>
+      <label class="field">
+        <span>Clé d'API <Help entry={CRYPTO_HELP.binanceKey} /></span>
+        <input class="input" bind:value={bnKey} autocomplete="off" spellcheck="false" />
+      </label>
+      <label class="field">
+        <span>Clé secrète <Help entry={CRYPTO_HELP.binanceSecret} /></span>
+        <input class="input" type="password" bind:value={bnSecret} autocomplete="off" spellcheck="false" />
+      </label>
+      {#if bnKey.trim() && bnKey.trim().length < 32}<small class="field-warn">Une clé Binance fait 64 caractères : vérifie la copie.</small>{/if}
+      {#if bnError}<p class="error">{bnError}</p>{/if}
+      <div class="form-actions">
+        <button type="button" class="btn ghost" onclick={() => (adding = null)}>Annuler</button>
+        <button class="btn primary" disabled={bnBusy || !bnKey.trim() || !bnSecret.trim()}>{bnBusy ? "Lecture de l'historique…" : "Connecter"}</button>
       </div>
     </form>
   </section>
@@ -516,6 +576,7 @@
     font-size: 18px;
   }
   .logo.cb { background: #0052ff; color: #fff; font-weight: 700; }
+  .logo.bn { background: #f0b90b; color: #1e2026; font-weight: 700; }
   .title { display: flex; align-items: center; gap: 10px; font-weight: 550; margin-bottom: 2px; }
   .info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .small { font-size: 12px; }

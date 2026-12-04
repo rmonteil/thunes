@@ -39,7 +39,7 @@ function accountValue(ctx: HelpCtx): HelpEntry {
   if (k === "crypto")
     return {
       title: "Valeur en euros",
-      text: "La valeur de tous tes cryptos convertie en euros au cours du jour. Si le compte est relié (Coinbase), elle se met à jour toute seule.",
+      text: "La valeur de tous tes cryptos convertie en euros au cours du jour. Si le compte est relié (Coinbase, Binance) ou son historique importé, elle se met à jour toute seule.",
       example: "0,05 BTC à 80 000 € + 1 ETH à 3 000 € : saisis 7 000 €.",
     };
   if (k === "epargne_salariale")
@@ -208,7 +208,7 @@ export const KIND_HINTS: Partial<Record<AccountKind, string>> = {
   assurance_vie: "Contrat chez un assureur : fonds euros et unités de compte. Avantage fiscal après 8 ans et pour la transmission.",
   per: "Épargne retraite, bloquée jusqu'à la retraite, sauf achat de la résidence principale et accidents de la vie (invalidité, décès du conjoint, fin de droits au chômage, surendettement). Versements déductibles du revenu imposable. PERCO et PERECO aussi.",
   epargne_salariale: "PEE de ton entreprise (Amundi, Natixis, Esalia…). Un PERCO ou PERECO ? Choisis PER.",
-  crypto: "Bitcoin, Ethereum… Coinbase peut se connecter pour une mise à jour automatique.",
+  crypto: "Bitcoin, Ethereum… Coinbase et Binance peuvent se connecter ; l'historique importé donne la plus-value et l'aide à la déclaration.",
   immobilier: "Un bien immobilier : sa valeur suit les prix du quartier.",
   scpi: "Parts de sociétés civiles de placement immobilier (« pierre-papier »).",
   metaux: "Or physique, pièces, lingots.",
@@ -298,3 +298,68 @@ export function helpFor(key: HelpKey, ctx: HelpCtx = {}): HelpEntry {
   return STATIC[key as keyof typeof STATIC];
 }
 
+
+/** Portefeuille crypto et déclaration (article 150 VH bis du CGI). */
+export const CRYPTO_HELP = {
+  binanceKey: {
+    title: "Clé d'API Binance",
+    text: "Une clé en lecture seule permet à Thunes de lire tes soldes et tes opérations récentes. Elle ne permet ni de vendre ni de retirer quoi que ce soit.",
+    where: "Binance › Profil › Gestion des API › Créer une API › « Générée par le système ». Ne coche que « Activer la lecture » (Enable Reading).",
+  },
+  binanceSecret: {
+    title: "Clé secrète",
+    text: "Affichée une seule fois par Binance, juste après la création de la clé. Copie-la tout de suite ; elle reste chiffrée dans ton coffre.",
+    example: "Une suite de 64 lettres et chiffres.",
+  },
+  csv: {
+    title: "Historique complet",
+    text: "Les API ne remontent qu'une partie de l'historique (Binance : 1 an pour les dépôts, retraits et conversions). Pour ta déclaration, il faut tout depuis ton premier achat : importe les exports CSV.",
+    where: "Coinbase : Profil › Relevés › Générer un rapport › Historique des transactions (CSV). Binance : Commandes › Historique des transactions › Générer tous les relevés, depuis la création du compte (une année par fichier si besoin).",
+  },
+  latent: {
+    title: "Plus-value latente",
+    text: "Ce que tu gagnerais si tu vendais tout aujourd'hui : valeur actuelle de toutes tes cryptos moins le prix d'acquisition restant (ce que tu as payé en euros, diminué de la part déjà « consommée » par tes ventes passées). C'est la méthode fiscale française : un seul portefeuille, toutes plateformes confondues.",
+    example: "Tu as payé 10 000 €, déjà vendu une partie dont 2 000 € de prix d'acquisition ; tout vaut 15 000 € : 15 000 − 8 000 = 7 000 € de plus-value latente.",
+  },
+  acquisition: {
+    title: "Prix total d'acquisition",
+    text: "La somme payée en euros (frais compris) pour tous tes achats de cryptos, sur toutes les plateformes, depuis le premier. Les échanges crypto contre crypto (stablecoins comme USDC ou USDT compris) ne le changent pas. Il baisse après chaque vente ou don de la « fraction de capital initial » cédée. Staking et airdrops comptent pour 0 €.",
+  },
+  exemption: {
+    title: "Seuil de 305 €",
+    text: "Si le total des ventes contre des euros (et paiements en crypto) de l'année ne dépasse pas 305 € pour tout le foyer fiscal (conjoint compris), les plus-values de l'année sont exonérées. C'est le total des prix de vente qui compte, pas le gain. Les échanges entre cryptos et les dons n'entrent pas dans ce total.",
+    example: "Ventes de 120 € et 150 € dans l'année : 270 € ≤ 305 €, exonéré.",
+  },
+  portfolio: {
+    title: "Valeur globale du portefeuille (ligne 212)",
+    text: "La valeur de toutes tes cryptos, toutes plateformes et portefeuilles personnels confondus, juste avant la vente. Thunes la calcule avec les cours du jour ; tu peux la corriger si tu as un chiffre plus précis.",
+    where: "Les plateformes n'affichent pas toujours l'historique de la valeur : utilise un cours de clôture du jour (CoinGecko, CoinMarketCap) multiplié par tes quantités.",
+  },
+  ownWallet: {
+    text: "Envoi vers un portefeuille à toi (Ledger, Metamask…) : les cryptos restent dans ton portefeuille global, ce n'est pas une vente. Un portefeuille personnel ne se déclare pas sur le 3916-bis.",
+  },
+  extPrice: {
+    title: "Prix payé",
+    text: "Si ces cryptos ont été achetées ailleurs (autre plateforme non suivie, achat entre particuliers), indique le prix payé en euros, frais compris. Il s'ajoute à ton prix d'acquisition et réduit l'impôt. Un cadeau reçu : sa valeur le jour du don.",
+    example: "0,05 BTC achetés 1 500 € sur une autre plateforme : saisis 1 500.",
+  },
+  platformEntity: {
+    title: "Organisme qui tient le compte",
+    text: "Le nom et l'adresse de la société avec laquelle tu as signé (dans les conditions d'utilisation ou en bas des relevés). C'est elle qui détermine si le compte est « à l'étranger ».",
+    where: "Coinbase : Coinbase Luxembourg S.A., 22-24 boulevard Royal, L-2449 Luxembourg (depuis 2025 ; avant : Coinbase Europe Ltd, Dublin, Irlande). Binance : regarde l'entité indiquée dans tes conditions d'utilisation.",
+  },
+  accountRef: {
+    title: "Numéro du compte",
+    text: "L'identifiant de ton compte sur la plateforme (« User ID » chez Binance), ou à défaut l'adresse e-mail utilisée.",
+    where: "Binance : Profil, sous ton pseudo. Coinbase : Paramètres › Profil.",
+  },
+  opened: {
+    title: "Ouverture et clôture",
+    text: "Date d'ouverture du compte (ta première opération à défaut). Laisse « clôture » vide si le compte est toujours ouvert : il se déclare chaque année, même vide ou sans opération.",
+  },
+  simulate: {
+    title: "Et si je vendais ?",
+    text: "Montant que tu envisages de vendre contre des euros. Thunes applique la formule officielle avec la valeur actuelle du portefeuille.",
+    example: "Vendre 2 000 € quand le portefeuille vaut 10 000 € et le prix d'acquisition restant 6 000 € : plus-value = 2 000 − 6 000 × 2 000 / 10 000 = 800 €.",
+  },
+} satisfies Record<string, HelpEntry>;

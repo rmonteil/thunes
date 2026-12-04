@@ -36,6 +36,11 @@ export const nav = $state<{
   budgetEditor: boolean;
   /** Fiche personne à ouvrir dans Réglages › Personnes. */
   editPersonFor: number | null;
+  /** Panneau « Mes cryptos » ouvert, et son onglet. */
+  cryptoOpen: boolean;
+  cryptoTab: CryptoTab;
+  /** Opération crypto à mettre en avant dans l'historique. */
+  cryptoTx: number | null;
 }>({
   view: "patrimoine",
   budgetTab: "flux",
@@ -49,7 +54,19 @@ export const nav = $state<{
   lifeClauseFor: null,
   budgetEditor: false,
   editPersonFor: null,
+  cryptoOpen: false,
+  cryptoTab: "positions",
+  cryptoTx: null,
 });
+
+export type CryptoTab = "positions" | "historique" | "impots";
+
+/** Ouvre le portefeuille crypto (toutes plateformes) sur un onglet. */
+export function openCrypto(tab: CryptoTab = "positions", txId: number | null = null) {
+  nav.cryptoTab = tab;
+  nav.cryptoTx = txId;
+  nav.cryptoOpen = true;
+}
 
 /** Budget › Flux, panneau « Mon budget » ouvert. */
 export function openBudgetEditor() {

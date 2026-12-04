@@ -3,7 +3,7 @@
   // chercher une opération, lancer une action. Tout au clavier.
   import type { Account } from "./api";
   import { KIND_LABELS } from "./format";
-  import { go, nav, openBudgetEditor, openImport, openOperations } from "./nav.svelte";
+  import { go, nav, openBudgetEditor, openCrypto, openImport, openOperations } from "./nav.svelte";
 
   type Action = "add-account" | "add-property" | "sync" | "lock" | "theme-light" | "theme-dark" | "theme-auto";
   let {
@@ -26,7 +26,9 @@
     { id: "p-commun", group: "Aller à", label: "Budget › Compte commun", hint: "virements du mois", run: () => go("budget", "commun") },
     { id: "p-objectifs", group: "Aller à", label: "Objectifs", hint: "indépendance financière, projections, plafonds", run: () => go("objectifs") },
     { id: "p-transmission", group: "Aller à", label: "Transmission", hint: "donations, abattements", run: () => go("transmission") },
-    { id: "p-sources", group: "Aller à", label: "Réglages › Sources de données", hint: "Coinbase, banques, relevés", run: () => go("reglages", "sources") },
+    { id: "p-crypto", group: "Aller à", label: "Mes cryptos", hint: "positions, plus-values, historique Coinbase et Binance", run: () => openCrypto("positions") },
+    { id: "p-crypto-impots", group: "Aller à", label: "Déclarer mes cryptos", hint: "formulaires 2086, 3916-bis, seuil de 305 €", run: () => openCrypto("impots") },
+    { id: "p-sources", group: "Aller à", label: "Réglages › Sources de données", hint: "Coinbase, Binance, banques, relevés", run: () => go("reglages", "sources") },
     { id: "p-personnes", group: "Aller à", label: "Réglages › Personnes", run: () => go("reglages", "personnes") },
     { id: "p-categories", group: "Aller à", label: "Réglages › Catégories", hint: "règles de classement", run: () => go("reglages", "categories") },
     { id: "p-securite", group: "Aller à", label: "Réglages › Sauvegarde et sécurité", hint: "sauvegarde, mot de passe", run: () => go("reglages", "securite") },

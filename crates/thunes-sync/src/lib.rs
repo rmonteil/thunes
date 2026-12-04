@@ -5,7 +5,9 @@
 // Les montants en centimes s'écrivent 1_234_56 (euros_centimes).
 #![allow(clippy::inconsistent_digit_grouping)]
 
+pub mod binance;
 pub mod coinbase;
+pub mod prices;
 pub mod enable_banking;
 pub mod error;
 pub mod jwt;

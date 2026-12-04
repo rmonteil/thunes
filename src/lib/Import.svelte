@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { nav, openAccount, openOperations } from "./nav.svelte";
+  import { nav, openAccount, openCrypto, openOperations } from "./nav.svelte";
   import {
     api,
     errorMessage,
     type Account,
     type AccountKind,
+    type CryptoPreview,
     type ImportPreview,
     type ImportRecord,
     type ProposedValuation,
@@ -41,8 +42,65 @@
   /** Plusieurs fichiers déposés : import en masse. */
   let batch = $state<File[] | null>(null);
 
-  function pickMany(list: FileList | null | undefined) {
-    const files = Array.from(list ?? []);
+  // Historiques crypto (Coinbase, Binance) : ils vont dans « Mes cryptos », pas dans un compte.
+  let crypto = $state<{ name: string; bytes: number[]; preview: CryptoPreview }[]>([]);
+  let cryptoDone = $state(false);
+  async function isCryptoExport(f: File) {
+    if (!/\.csv$/i.test(f.name)) return false;
+    const head = (await f.slice(0, 4096).text()).toLowerCase();
+    return (head.includes("transaction type") && head.includes("timestamp")) ||
+      (head.includes("utc_time") && head.includes("operation")) ||
+      (head.includes("date(utc)") && head.includes("pair") && head.includes("executed"));
+  }
+  async function pickCrypto(files: File[]) {
+    busy = true;
+    try {
+      for (const f of files) {
+        const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
+        const preview = await api.cryptoImportPreview(bytes);
+        if (preview) crypto = [...crypto, { name: f.name, bytes, preview }];
+        else error = `${f.name} : format crypto non reconnu.`;
+      }
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+  async function importCrypto() {
+    busy = true;
+    error = "";
+    try {
+      let added = 0, dup = 0;
+      const missing = new Set<string>();
+      for (const c of crypto) {
+        const r = await api.cryptoImport(c.bytes);
+        added += r.saved.added;
+        dup += r.saved.duplicates;
+        r.prices.missing.forEach((m) => missing.add(m));
+      }
+      done = `Historique crypto importé : ${added} opération(s) ajoutée(s)${dup ? `, ${dup} déjà connue(s)` : ""}.${missing.size ? ` Cours introuvables : ${[...missing].join(", ")}.` : ""}`;
+      cryptoDone = true;
+      crypto = [];
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+  const KIND_FR: Record<string, string> = { buy: "achats", sell: "ventes", trade: "échanges", deposit: "réceptions", withdrawal: "envois", reward: "revenus", fee: "frais", spend: "paiements" };
+
+  async function pickMany(list: FileList | null | undefined) {
+    let files = Array.from(list ?? []);
+    error = "";
+    done = "";
+    cryptoDone = false;
+    const flags = await Promise.all(files.map(isCryptoExport));
+    const cryptoFiles = files.filter((_, i) => flags[i]);
+    files = files.filter((_, i) => !flags[i]);
+    if (cryptoFiles.length) await pickCrypto(cryptoFiles);
+    if (!files.length) return;
     if (files.length > 1) {
       error = "";
       done = "";
@@ -192,11 +250,47 @@
       <button class="bridge" onclick={() => { nav.importOpen = false; openAccount(doneAccount!); }}>Voir le compte</button>
       <button class="bridge" onclick={() => { nav.importOpen = false; openOperations({ accountIds: [doneAccount!] }); }}>Voir les opérations</button>
     {/if}
+    {#if cryptoDone}
+      <button class="bridge" onclick={() => { nav.importOpen = false; openCrypto("positions"); }}>Voir mes cryptos</button>
+      <button class="bridge" onclick={() => { nav.importOpen = false; openCrypto("impots"); }}>Ce que je dois déclarer</button>
+    {/if}
   </p>
 {/if}
 {#if error}<p class="error">{error}</p>{/if}
 
-{#if batch}
+{#if crypto.length}
+  <section class="card crypto">
+    <h2>Historique crypto à importer</h2>
+    {#each crypto as c, i (c.name)}
+      <div class="crow">
+        <div>
+          <strong>{c.preview.label}</strong> · {c.preview.format}
+          <div class="muted small">
+            {c.name} · {c.preview.count} opération(s){#if c.preview.first} du {date(c.preview.first)} au {date(c.preview.last!)}{/if}
+            {#if c.preview.known} · {c.preview.known} déjà importée(s){/if}
+          </div>
+          <div class="muted small">
+            {Object.entries(c.preview.kinds).map(([k, n]) => `${n} ${KIND_FR[k] ?? k}`).join(" · ")} · {c.preview.assets.slice(0, 10).join(", ")}{c.preview.assets.length > 10 ? "…" : ""}
+          </div>
+          {#if c.preview.skipped.length}
+            <details class="small"><summary class="muted">{c.preview.skipped.reduce((s, [, n]) => s + n, 0)} ligne(s) laissée(s) de côté (mouvements internes, euros…)</summary>
+              <ul>{#each c.preview.skipped as [what, n]}<li>{what} : {n}</li>{/each}</ul>
+            </details>
+          {/if}
+        </div>
+        <button class="btn ghost" onclick={() => (crypto = crypto.filter((_, j) => j !== i))} aria-label="Retirer">✕</button>
+      </div>
+    {/each}
+    <p class="muted small">
+      Les cryptos forment un seul portefeuille : les transferts d'une plateforme à l'autre seront reliés automatiquement et ne
+      compteront pas comme des ventes. Tu pourras tout vérifier dans « Mes cryptos ».
+    </p>
+    <div class="actions">
+      <button class="btn ghost" onclick={() => (crypto = [])}>Annuler</button>
+      <button class="btn primary" disabled={busy} onclick={importCrypto}>{busy ? "Import et cours…" : "Importer dans Mes cryptos"}</button>
+    </div>
+  </section>
+{:else if batch}
   <ImportBatch
     files={batch}
     {accounts}
@@ -236,6 +330,10 @@
       <div>
         <h3>La Banque Postale</h3>
         <p class="muted">Mes comptes → Télécharger les opérations, au format CSV ou OFX. Les relevés PDF mensuels marchent aussi, opérations comprises : dépose-les tous d'un coup pour remonter loin dans le passé.</p>
+      </div>
+      <div>
+        <h3>Coinbase et Binance</h3>
+        <p class="muted">Coinbase : Profil → Relevés → <b>Générer un rapport</b> (CSV). Binance : Commandes → Historique des transactions → <b>Générer tous les relevés</b>. Tout l'historique, depuis le premier achat, pour la plus-value et la déclaration.</p>
       </div>
       <div>
         <h3>Yomoni</h3>
@@ -464,4 +562,7 @@
   .accept { display: flex; gap: 8px; align-items: center; color: var(--bad); }
   .spacer { flex: 1; }
   .small-btn { padding: 4px 10px; font-size: 12px; }
+  .crypto { display: flex; flex-direction: column; gap: 10px; }
+  .crow { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .crypto .actions { display: flex; gap: 8px; justify-content: flex-end; }
 </style>

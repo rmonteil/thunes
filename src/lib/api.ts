@@ -305,7 +305,7 @@ export interface MarketProgress {
   steps: number;
 }
 
-export type Provider = "coinbase" | "enable_banking";
+export type Provider = "coinbase" | "enable_banking" | "binance";
 export type LinkStatus = "active" | "error" | "expired";
 
 export interface Link {
@@ -327,6 +327,129 @@ export interface RemoteAccount {
   followed: boolean;
   account_id: number | null;
 }
+
+// ------------------------------------------------------------------ cryptos
+
+export type CryptoKind = "buy" | "sell" | "trade" | "deposit" | "withdrawal" | "reward" | "fee" | "spend";
+export type CryptoClass = "auto" | "own" | "external" | "gift" | "payment" | "lost";
+export interface CryptoLeg { asset: string; qty: number; fee?: boolean }
+export interface CryptoTx {
+  id: number;
+  platform: string;
+  source: "api" | "csv";
+  external_id: string;
+  ts: string;
+  kind: CryptoKind;
+  legs: CryptoLeg[];
+  eur_cents: number | null;
+  label: string;
+  class: CryptoClass;
+  acq_cents: number | null;
+  portfolio_cents: number | null;
+  note: string;
+}
+export interface CryptoHolding {
+  asset: string;
+  qty: number;
+  price_eur: number | null;
+  value_cents: number | null;
+  locations: { platform: string; qty: number }[];
+}
+export interface CryptoCession {
+  tx_id: number;
+  date: string;
+  platform: string;
+  nature: "vente" | "paiement" | "don";
+  asset: string;
+  qty: number;
+  portfolio_cents: number;
+  portfolio_manual: boolean;
+  missing_prices: string[];
+  price_cents: number;
+  fees_cents: number;
+  net_price_cents: number;
+  acquisitions_cents: number;
+  prior_fractions_cents: number;
+  net_acquisition_cents: number;
+  gain_cents: number;
+  fraction_cents: number;
+  taxable: boolean;
+}
+export interface CryptoYear {
+  year: number;
+  cessions: CryptoCession[];
+  gifts: CryptoCession[];
+  total_price_cents: number;
+  gain_cents: number;
+  exempt: boolean;
+  old_regime: boolean;
+  box_3an_cents: number;
+  box_3bn_cents: number;
+  ir_cents: number;
+  social_rate: number;
+  social_cents: number;
+}
+export interface CryptoIssue { tx_id: number | null; code: string; message: string }
+export interface CryptoRole {
+  tx_id: number;
+  role: "achat" | "cession" | "echange" | "transfert" | "envoi" | "reception" | "revenu" | "frais" | "don" | "perte";
+  matched_id: number | null;
+  taxable: boolean;
+  value_cents: number | null;
+}
+export interface CryptoReport {
+  holdings: CryptoHolding[];
+  value_cents: number;
+  value_complete: boolean;
+  acquisitions_cents: number;
+  net_acquisition_cents: number;
+  latent_gain_cents: number;
+  invested_cents: number;
+  years: CryptoYear[];
+  transfers: { withdrawal_id: number; deposit_id: number; asset: string; from: string; to: string; sent: number; received: number }[];
+  issues: CryptoIssue[];
+  roles: CryptoRole[];
+  history: { date: string; by_location: Record<string, number>; complete: boolean; net_acquisition_cents: number }[];
+  first_date: string | null;
+  last_date: string | null;
+  tx_count: number;
+  platforms: string[];
+}
+export interface CryptoPlatformInfo {
+  platform: string;
+  entity: string;
+  address: string;
+  country: string;
+  account_ref: string;
+  opened_on: string | null;
+  closed_on: string | null;
+}
+export interface CryptoPlatform {
+  platform: string;
+  label: string;
+  account_id: number | null;
+  link_id: number | null;
+  csv_range: [string, string] | null;
+  api_range: [string, string] | null;
+  info: CryptoPlatformInfo;
+  value_cents: number;
+  synced_cents: number | null;
+}
+export interface CryptoView { report: CryptoReport; txs: CryptoTx[]; platforms: CryptoPlatform[]; prices_until: string | null }
+export interface CryptoPreview {
+  platform: string;
+  label: string;
+  format: string;
+  count: number;
+  first: string | null;
+  last: string | null;
+  kinds: Record<string, number>;
+  known: number;
+  skipped: [string, number][];
+  assets: string[];
+}
+export interface PriceRefresh { added: number; missing: string[]; error: string | null }
+export interface CryptoImported { saved: { added: number; duplicates: number; replaced: number }; prices: PriceRefresh }
 
 export interface SyncReport {
   link_id: number;
@@ -1244,6 +1367,16 @@ export const api = {
   deleteLink: (id: number) => invoke<void>("delete_link", { id }),
   addCoinbase: (keyName: string, privateKey: string) =>
     invoke<SyncReport>("add_coinbase", { keyName, privateKey }),
+  addBinance: (apiKey: string, secretKey: string) => invoke<SyncReport>("add_binance", { apiKey, secretKey }),
+  cryptoView: () => invoke<CryptoView>("crypto_view"),
+  cryptoImportPreview: (bytes: number[]) => invoke<CryptoPreview | null>("crypto_import_preview", { bytes }),
+  cryptoImport: (bytes: number[]) => invoke<CryptoImported>("crypto_import", { bytes }),
+  cryptoRefresh: () => invoke<PriceRefresh>("crypto_refresh"),
+  cryptoSetPrice: (asset: string, date: string, eur: number) => invoke<void>("crypto_set_price", { asset, date, eur }),
+  cryptoReview: (review: { id: number; class: CryptoClass; acq_cents: number | null; portfolio_cents: number | null; note: string }) =>
+    invoke<void>("crypto_review", { review }),
+  cryptoSetPlatform: (info: CryptoPlatformInfo) => invoke<void>("crypto_set_platform", { info }),
+  cryptoForgetPlatform: (platform: string) => invoke<number>("crypto_forget_platform", { platform }),
   bankSetup: (appId: string, privateKey: string) => invoke<BankSetup>("bank_setup", { appId, privateKey }),
   bankAuthorize: (input: {
     link_id?: number;

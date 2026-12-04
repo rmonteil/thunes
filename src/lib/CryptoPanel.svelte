@@ -1,0 +1,784 @@
+<script lang="ts">
+  // Portefeuille crypto global (toutes plateformes) : positions, historique
+  // complet avec transferts reliés, plus-values et aide à la déclaration.
+  // Seul endroit où ces informations s'affichent ; les fiches des comptes
+  // Coinbase / Binance y renvoient.
+  import { tick, untrack } from "svelte";
+  import {
+    api,
+    errorMessage,
+    type CryptoClass,
+    type CryptoPlatformInfo,
+    type CryptoTx,
+    type CryptoView,
+    type CryptoYear,
+  } from "./api";
+  import { date, money, money0, parseEuros, percent, signedMoney } from "./format";
+  import Help from "./Help.svelte";
+  import { CRYPTO_HELP } from "./help";
+  import { go, nav, openAccount, openImport, type CryptoTab } from "./nav.svelte";
+
+  let { version = 0, onChanged }: { version?: number; onChanged: () => void } = $props();
+
+  let view = $state<CryptoView | null>(null);
+  let error = $state("");
+  let refreshing = $state(false);
+  let refreshNote = $state("");
+
+  async function load() {
+    try {
+      view = await api.cryptoView();
+      error = "";
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  /** Cours manquants ou anciens : on les met à jour en arrière-plan. */
+  async function refreshPrices(force = false) {
+    if (!view || (!force && !stalePrices())) return;
+    refreshing = true;
+    refreshNote = "";
+    try {
+      const r = await api.cryptoRefresh();
+      if (r.error) refreshNote = `Cours non mis à jour : ${r.error}`;
+      else if (r.missing.length) refreshNote = `Pas de cours trouvé pour ${r.missing.join(", ")} : saisis-le dans l'historique si besoin.`;
+      else if (force) refreshNote = "Cours à jour.";
+      await load();
+      onChanged();
+    } finally {
+      refreshing = false;
+    }
+  }
+  function stalePrices() {
+    if (!view?.txs.length) return false;
+    if (!view.prices_until) return true;
+    return Date.now() - Date.parse(view.prices_until) > 36 * 3600_000;
+  }
+
+  $effect(() => {
+    void version;
+    untrack(async () => {
+      await load();
+      refreshPrices();
+    });
+  });
+
+  const report = $derived(view?.report ?? null);
+  const label = (p: string) => view?.platforms.find((x) => x.platform === p)?.label ?? (p === "perso" ? "Portefeuille personnel" : p);
+  const roles = $derived(new Map((report?.roles ?? []).map((r) => [r.tx_id, r])));
+  const issuesByTx = $derived.by(() => {
+    const m = new Map<number, string[]>();
+    for (const i of report?.issues ?? []) if (i.tx_id !== null) m.set(i.tx_id, [...(m.get(i.tx_id) ?? []), i.message]);
+    return m;
+  });
+  const pctPlain = (x: number) => `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+  const shortDate = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
+  const qty = (q: number) => q.toLocaleString("fr-FR", { maximumFractionDigits: Math.abs(q) >= 1 ? 4 : 8 });
+  const flatRate = (y: number) => 0.128 + (y >= 2025 ? 0.186 : 0.172);
+  const thisYear = new Date().getFullYear();
+  /** Impôt si tout était vendu aujourd'hui (flat tax de l'année en cours). */
+  const latentTax = $derived(report && report.latent_gain_cents > 0 ? Math.round(report.latent_gain_cents * flatRate(thisYear)) : 0);
+
+  function setTab(t: CryptoTab) {
+    nav.cryptoTab = t;
+  }
+
+  // ---------------------------------------------------------- et si je vendais ?
+  let simInput = $state("");
+  const sim = $derived.by(() => {
+    const c = parseEuros(simInput);
+    if (!report || c === null || c <= 0 || report.value_cents <= 0) return null;
+    const v = Math.max(report.value_cents, c);
+    const fraction = Math.round((report.net_acquisition_cents * c) / v);
+    const gain = c - fraction;
+    const sold = (report.years.find((y) => y.year === thisYear)?.total_price_cents ?? 0) + c;
+    const exempt = sold <= 305_00;
+    return { c, gain, fraction, exempt, tax: exempt || gain <= 0 ? 0 : Math.round(gain * flatRate(thisYear)), over: c > report.value_cents };
+  });
+
+  // ------------------------------------------------------------------ historique
+  let fPlatform = $state("");
+  let fShow = $state<"tout" | "imposables" | "transferts" | "verifier">("tout");
+  let fYear = $state("");
+  let fText = $state("");
+  let limit = $state(150);
+  let openTx = $state<number | null>(null);
+
+  const KIND_LABEL: Record<string, string> = {
+    achat: "Achat",
+    cession: "Vente imposable",
+    echange: "Échange",
+    transfert: "Transfert",
+    envoi: "Envoi",
+    reception: "Réception",
+    revenu: "Revenu (staking, intérêts…)",
+    frais: "Frais",
+    don: "Don",
+    perte: "Perte",
+  };
+
+  const filtered = $derived.by(() => {
+    if (!view) return [];
+    const text = fText.trim().toUpperCase();
+    return view.txs
+      .filter((t) => {
+        if (fPlatform && t.platform !== fPlatform) return false;
+        if (fYear && !t.ts.startsWith(fYear)) return false;
+        const r = roles.get(t.id);
+        if (fShow === "imposables" && !(r?.taxable || r?.role === "don")) return false;
+        if (fShow === "transferts" && !["transfert", "envoi", "reception"].includes(r?.role ?? "")) return false;
+        if (fShow === "verifier" && !issuesByTx.has(t.id)) return false;
+        if (text && !t.legs.some((l) => l.asset.includes(text)) && !t.label.toUpperCase().includes(text)) return false;
+        return true;
+      })
+      .reverse();
+  });
+  const years = $derived([...new Set((view?.txs ?? []).map((t) => t.ts.slice(0, 4)))].sort().reverse());
+
+  function legsText(t: CryptoTx) {
+    const main = t.legs.filter((l) => !l.fee);
+    const out = main.filter((l) => l.qty < 0).map((l) => `−${qty(-l.qty)} ${l.asset}`);
+    const inn = main.filter((l) => l.qty > 0).map((l) => `+${qty(l.qty)} ${l.asset}`);
+    const fees = t.legs.filter((l) => l.fee).map((l) => `${qty(-l.qty)} ${l.asset}`);
+    return [out.join(", "), inn.join(", ")].filter(Boolean).join(" → ") + (fees.length ? ` · frais ${fees.join(", ")}` : "");
+  }
+
+  async function showTx(id: number) {
+    fPlatform = fYear = fText = "";
+    fShow = "tout";
+    setTab("historique");
+    const idx = view?.txs.length ? [...view.txs].reverse().findIndex((t) => t.id === id) : -1;
+    if (idx >= limit) limit = idx + 20;
+    await tick();
+    startReview(id);
+    document.getElementById(`ctx-${id}`)?.scrollIntoView({ block: "center" });
+  }
+
+  // Revue d'une opération : envoi ou réception non reliés, cession.
+  let rClass = $state<CryptoClass>("auto");
+  let rAcq = $state("");
+  let rPortfolio = $state("");
+  let rNote = $state("");
+  let rError = $state("");
+  function startReview(id: number) {
+    const t = view?.txs.find((x) => x.id === id);
+    if (!t) return;
+    openTx = openTx === id ? null : id;
+    rClass = t.class;
+    rAcq = t.acq_cents !== null ? String(t.acq_cents / 100).replace(".", ",") : "";
+    rPortfolio = t.portfolio_cents !== null ? String(t.portfolio_cents / 100).replace(".", ",") : "";
+    rNote = t.note;
+    rError = "";
+  }
+  async function saveReview(t: CryptoTx) {
+    const acq = rAcq.trim() ? parseEuros(rAcq) : null;
+    const portfolio = rPortfolio.trim() ? parseEuros(rPortfolio) : null;
+    if ((rAcq.trim() && acq === null) || (rPortfolio.trim() && portfolio === null)) {
+      rError = "Montant invalide : écris par exemple 1 500.";
+      return;
+    }
+    try {
+      await api.cryptoReview({ id: t.id, class: rClass, acq_cents: acq, portfolio_cents: portfolio, note: rNote });
+      openTx = null;
+      await load();
+      onChanged();
+    } catch (e) {
+      rError = errorMessage(e);
+    }
+  }
+
+  // Cours saisi à la main (actif sans cours).
+  let priceFor = $state<{ asset: string; date: string } | null>(null);
+  let priceValue = $state("");
+  async function savePrice() {
+    if (!priceFor) return;
+    const v = Number(priceValue.replace(/\s/g, "").replace(",", "."));
+    if (!(v > 0)) return;
+    await api.cryptoSetPrice(priceFor.asset, priceFor.date, v);
+    priceFor = null;
+    priceValue = "";
+    await load();
+    onChanged();
+  }
+
+  // --------------------------------------------------------------------- impôts
+  const taxYears = $derived(report?.years ?? []);
+  const recentYears = $derived(taxYears.filter((y) => !y.old_regime));
+  let yearSel = $state<number | null>(null);
+  const year = $derived<CryptoYear | null>(taxYears.find((y) => y.year === yearSel) ?? taxYears[0] ?? null);
+  /** Année de la prochaine déclaration : l'année écoulée (déclarée au printemps suivant). */
+  const declYear = new Date().getMonth() < 6 ? thisYear - 1 : thisYear;
+  let copied = $state("");
+  async function copy(v: number, key: string) {
+    try {
+      await navigator.clipboard.writeText(String(Math.round(v / 100)));
+      copied = key;
+      setTimeout(() => (copied === key ? (copied = "") : null), 1500);
+    } catch {
+      /* presse-papiers indisponible */
+    }
+  }
+  const LINES: [string, string, (c: CryptoYear["cessions"][number]) => number | string][] = [
+    ["211", "Date de la cession", (c) => date(c.date)],
+    ["212", "Valeur globale du portefeuille au moment de la cession", (c) => c.portfolio_cents],
+    ["213", "Prix de cession", (c) => c.price_cents],
+    ["214", "Frais de cession", (c) => c.fees_cents],
+    ["215", "Prix de cession net des frais (213 − 214)", (c) => c.net_price_cents],
+    ["216", "Soulte reçue ou versée lors de la cession", () => 0],
+    ["217", "Prix de cession net des soultes (213 − 216)", (c) => c.price_cents],
+    ["218", "Prix de cession net des frais et soultes (215 − 216)", (c) => c.net_price_cents],
+    ["220", "Prix total d'acquisition", (c) => c.acquisitions_cents],
+    ["221", "Fractions de capital initial des cessions antérieures", (c) => c.prior_fractions_cents],
+    ["222", "Soultes reçues lors d'échanges antérieurs", () => 0],
+    ["223", "Prix total d'acquisition net (220 − 221 − 222)", (c) => c.net_acquisition_cents],
+    ["224", "Plus-value ou moins-value : 218 − [223 × 217 / 212]", (c) => c.gain_cents],
+  ];
+
+  // Comptes pour le 3916-bis.
+  let editInfo = $state<CryptoPlatformInfo | null>(null);
+  let infoSaved = $state("");
+  async function saveInfo() {
+    if (!editInfo) return;
+    await api.cryptoSetPlatform($state.snapshot(editInfo) as CryptoPlatformInfo);
+    infoSaved = editInfo.platform;
+    editInfo = null;
+    await load();
+  }
+  /** Comptes à déclarer pour une année : ouverts à un moment de l'année. */
+  function openDuring(info: CryptoPlatformInfo, y: number) {
+    if (info.platform === "perso") return false;
+    const opened = info.opened_on ? Number(info.opened_on.slice(0, 4)) : -Infinity;
+    const closed = info.closed_on ? Number(info.closed_on.slice(0, 4)) : Infinity;
+    return opened <= y && closed >= y;
+  }
+  const accountsToDeclare = $derived((view?.platforms ?? []).filter((p) => openDuring(p.info, declYear)));
+
+  const hasData = $derived((view?.txs.length ?? 0) > 0);
+  const TABS: [CryptoTab, string][] = [
+    ["positions", "Positions"],
+    ["historique", "Historique"],
+    ["impots", "Impôts"],
+  ];
+</script>
+
+{#if error}<p class="error">{error}</p>{/if}
+
+{#if view && report}
+  <section class="kpis">
+    <div>
+      <span class="muted small">Valeur totale</span>
+      <strong class="num">{money0(report.value_cents)}</strong>
+      <span class="muted small">{view.platforms.filter((p) => p.value_cents > 0).map((p) => p.label).join(" · ") || "—"}</span>
+    </div>
+    <div>
+      <span class="muted small">Prix d'acquisition restant <Help entry={CRYPTO_HELP.acquisition} /></span>
+      <strong class="num">{money0(report.net_acquisition_cents)}</strong>
+      <span class="muted small">{money0(report.acquisitions_cents)} payés depuis le début</span>
+    </div>
+    <div>
+      <span class="muted small">Plus-value latente <Help entry={CRYPTO_HELP.latent} /></span>
+      <strong class="num" class:up={report.latent_gain_cents > 0} class:down={report.latent_gain_cents < 0}>
+        {signedMoney(report.latent_gain_cents)}
+      </strong>
+      <span class="muted small">
+        {#if report.net_acquisition_cents > 0}{percent(report.latent_gain_cents / report.net_acquisition_cents)} · {/if}
+        {latentTax > 0 ? `≈ ${money0(latentTax)} d'impôt si tu vendais tout` : "pas d'impôt si tu vendais tout"}
+      </span>
+    </div>
+    <div>
+      <span class="muted small">Plus-values réalisées</span>
+      {#if recentYears.length}
+        <strong class="num">{signedMoney(recentYears.reduce((s, y) => s + y.gain_cents, 0))}</strong>
+        <button class="linklike small" onclick={() => setTab("impots")}>depuis {recentYears.at(-1)!.year} · détail par année</button>
+      {:else}
+        <strong class="num">0 €</strong><span class="muted small">aucune vente contre des euros</span>
+      {/if}
+    </div>
+  </section>
+
+  {#if report.issues.length}
+    <details class="callout warn issues" open={report.issues.length <= 3}>
+      <summary><strong>{report.issues.length} point{report.issues.length > 1 ? "s" : ""} à vérifier</strong> pour un calcul juste</summary>
+      <ul>
+        {#each report.issues.slice(0, 12) as i}
+          <li>
+            {i.message}
+            {#if i.tx_id !== null}<button class="linklike" onclick={() => showTx(i.tx_id!)}>Voir l'opération</button>{/if}
+          </li>
+        {/each}
+      </ul>
+      {#if report.issues.length > 12}
+        <button class="linklike" onclick={() => { setTab("historique"); fShow = "verifier"; }}>Voir les {report.issues.length} points</button>
+      {/if}
+    </details>
+  {/if}
+
+  <div class="tabs" role="tablist">
+    {#each TABS as [k, l]}
+      <button role="tab" class="tab" aria-selected={nav.cryptoTab === k} class:active={nav.cryptoTab === k} onclick={() => setTab(k)}>{l}</button>
+    {/each}
+    <span class="spacer"></span>
+    <button class="btn ghost small-btn" disabled={refreshing} onclick={() => refreshPrices(true)}
+      title="Télécharge les cours historiques manquants (Binance, Coinbase, BCE)">
+      {refreshing ? "Cours…" : "↻ Cours"}
+    </button>
+  </div>
+  {#if refreshNote}<p class="muted small">{refreshNote}</p>{/if}
+
+  {#if nav.cryptoTab === "positions"}
+    <section class="platforms">
+      {#each view.platforms as p (p.platform)}
+        <div class="card platform">
+          <div class="p-head">
+            <strong>{p.label}</strong>
+            <span class="num">{money0(p.value_cents)}</span>
+          </div>
+          <div class="muted small">
+            {#if p.csv_range}Fichier : {date(p.csv_range[0])} → {date(p.csv_range[1])}<br />{/if}
+            {#if p.link_id}Clé d'API : soldes à jour{#if p.api_range}, opérations jusqu'au {date(p.api_range[1])}{/if}<br />{/if}
+            {#if !p.csv_range && !p.link_id && p.platform !== "perso"}Aucune source{/if}
+            {#if p.platform === "perso"}Cryptos envoyées hors des plateformes{/if}
+          </div>
+          {#if p.synced_cents !== null && p.value_cents > 0 && Math.abs(p.synced_cents - p.value_cents) > Math.max(5000, p.synced_cents * 0.05)}
+            <p class="field-warn">
+              Le solde lu par l'API ({money0(p.synced_cents)}) diffère de l'historique ({money0(p.value_cents)}) : il manque
+              sans doute des opérations ; importe l'export complet.
+            </p>
+          {/if}
+          <div class="p-actions">
+            {#if p.account_id}<button class="linklike small" onclick={() => { nav.cryptoOpen = false; openAccount(p.account_id!); }}>Fiche du compte</button>{/if}
+            {#if p.platform !== "perso" && !p.csv_range}
+              <button class="linklike small" onclick={openImport}>Importer l'historique</button>
+            {/if}
+            {#if p.platform !== "perso" && !p.link_id && (p.platform === "coinbase" || p.platform === "binance")}
+              <button class="linklike small" onclick={() => { nav.cryptoOpen = false; go("reglages", "sources"); }}>Connecter</button>
+            {/if}
+          </div>
+        </div>
+      {/each}
+    </section>
+
+    {#if !hasData}
+      <div class="card empty">
+        <h3>Ton historique crypto complet, en 2 minutes</h3>
+        <p class="muted">
+          Pour connaître ta vraie plus-value et ce qu'il faut déclarer, Thunes a besoin de toutes tes opérations depuis ton
+          premier achat, sur chaque plateforme. Les transferts entre plateformes (Binance → Coinbase…) sont reconnus et ne
+          comptent pas comme des ventes.
+        </p>
+        <p class="muted small"><Help entry={CRYPTO_HELP.csv} label="Où trouver les exports ?" /> {CRYPTO_HELP.csv.where}</p>
+        <div class="actions">
+          <button class="btn primary" onclick={openImport}>Importer un export Coinbase ou Binance</button>
+          <button class="btn" onclick={() => { nav.cryptoOpen = false; go("reglages", "sources"); }}>Connecter une clé d'API</button>
+        </div>
+      </div>
+    {:else}
+      <div class="card">
+        <table>
+          <thead>
+            <tr><th>Actif</th><th class="right">Quantité</th><th class="right">Cours</th><th class="right">Valeur</th><th>Où</th></tr>
+          </thead>
+          <tbody>
+            {#each report.holdings.filter((h) => (h.value_cents ?? 1) >= 100 || h.value_cents === null) as h (h.asset)}
+              <tr class="static">
+                <td><strong>{h.asset}</strong></td>
+                <td class="right num">{qty(h.qty)}</td>
+                <td class="right num">
+                  {#if h.price_eur !== null}{money(Math.round(h.price_eur * 100))}
+                  {:else}<button class="linklike small" onclick={() => (priceFor = { asset: h.asset, date: new Date().toISOString().slice(0, 10) })}>saisir</button>{/if}
+                </td>
+                <td class="right num">{h.value_cents !== null ? money0(h.value_cents) : "—"}</td>
+                <td class="small muted">{h.locations.map((l) => label(l.platform)).join(", ")}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if report.holdings.some((h) => h.value_cents !== null && h.value_cents < 100)}
+          <p class="muted small">Les poussières (moins de 1 €) ne sont pas listées.</p>
+        {/if}
+      </div>
+
+      <div class="card sim">
+        <h3>Et si je vendais ? <Help entry={CRYPTO_HELP.simulate} /></h3>
+        <label class="field inline">
+          <span>Montant vendu contre des euros</span>
+          <span class="money"><input class="input" bind:value={simInput} inputmode="decimal" placeholder="2 000" /></span>
+        </label>
+        {#if sim}
+          <p>
+            Plus-value imposable : <strong class="num">{signedMoney(sim.gain)}</strong>
+            ({money0(sim.fraction)} de prix d'acquisition consommé).
+            {#if sim.exempt}
+              <br /><span class="up">Exonéré : tes ventes de {thisYear} resteraient sous 305 €.</span>
+            {:else if sim.gain > 0}
+              <br />Impôt estimé : <strong class="num">{money0(sim.tax)}</strong> (flat tax {pctPlain(flatRate(thisYear))}).
+            {:else}
+              <br />Moins-value : elle réduirait tes autres plus-values crypto de {thisYear}.
+            {/if}
+            {#if sim.over}<br /><span class="field-warn">Plus que la valeur de ton portefeuille.</span>{/if}
+          </p>
+          <p class="muted small">
+            Échanger contre une autre crypto ou un stablecoin (USDC, USDT…) n'est pas imposable : seule la vente contre des
+            euros (ou un paiement en crypto) l'est.
+          </p>
+        {/if}
+      </div>
+    {/if}
+
+    {#if priceFor}
+      <div class="card">
+        <h3>Cours de {priceFor.asset}</h3>
+        <div class="row">
+          <label class="field"><span>Date</span><input class="input" type="date" bind:value={priceFor.date} /></label>
+          <label class="field"><span>Cours en euros pour 1 {priceFor.asset}</span><input class="input" bind:value={priceValue} inputmode="decimal" /></label>
+        </div>
+        <div class="actions">
+          <button class="btn ghost" onclick={() => (priceFor = null)}>Annuler</button>
+          <button class="btn primary" onclick={savePrice}>Enregistrer</button>
+        </div>
+      </div>
+    {/if}
+  {:else if nav.cryptoTab === "historique"}
+    <div class="filters">
+      <select class="input" bind:value={fPlatform} aria-label="Plateforme">
+        <option value="">Toutes les plateformes</option>
+        {#each report.platforms as p}<option value={p}>{label(p)}</option>{/each}
+      </select>
+      <select class="input" bind:value={fShow} aria-label="Type">
+        <option value="tout">Toutes les opérations</option>
+        <option value="imposables">Ventes imposables et dons</option>
+        <option value="transferts">Transferts, envois, réceptions</option>
+        <option value="verifier">À vérifier ({issuesByTx.size})</option>
+      </select>
+      <select class="input" bind:value={fYear} aria-label="Année">
+        <option value="">Toutes les années</option>
+        {#each years as y}<option value={y}>{y}</option>{/each}
+      </select>
+      <input class="input" bind:value={fText} placeholder="BTC, ETH…" aria-label="Rechercher un actif" />
+    </div>
+    <p class="muted small">
+      {filtered.length} opération{filtered.length > 1 ? "s" : ""} · {report.transfers.length} transfert{report.transfers.length > 1 ? "s" : ""} entre plateformes reliés automatiquement
+    </p>
+    <ul class="txs">
+      {#each filtered.slice(0, limit) as t (t.id)}
+        {@const r = roles.get(t.id)}
+        {@const issues = issuesByTx.get(t.id)}
+        <li id="ctx-{t.id}" class:check={!!issues} class:taxable={r?.taxable}>
+          <button class="tx-row" onclick={() => startReview(t.id)} aria-expanded={openTx === t.id}>
+            <span class="d num">{shortDate(t.ts)}</span>
+            <span class="p">{label(t.platform)}</span>
+            <span class="k">
+              {KIND_LABEL[r?.role ?? "frais"]}
+              {#if r?.role === "transfert" && r.matched_id !== null}
+                {@const other = view.txs.find((x) => x.id === r.matched_id)}
+                {#if other}<span class="muted">{t.kind === "withdrawal" ? "→" : "←"} {label(other.platform)}</span>{/if}
+              {/if}
+              {#if issues}<span class="pill warn-pill">à vérifier</span>{/if}
+            </span>
+            <span class="l num">{legsText(t)}</span>
+            <span class="v num right">{r?.value_cents != null ? money0(r.value_cents) : ""}</span>
+          </button>
+          {#if openTx === t.id}
+            <div class="review">
+              {#each issues ?? [] as m}<p class="field-warn">{m}</p>{/each}
+              <p class="muted small">{t.label} · source : {t.source === "csv" ? "fichier importé" : "API"}</p>
+              {#if t.kind === "withdrawal" && r?.role !== "transfert"}
+                <fieldset>
+                  <legend>Où sont allées ces cryptos ?</legend>
+                  <label><input type="radio" bind:group={rClass} value="own" /> Vers un portefeuille à moi (Ledger, Metamask…) <Help entry={CRYPTO_HELP.ownWallet} /></label>
+                  <label><input type="radio" bind:group={rClass} value="gift" /> Données à quelqu'un (pas imposable pour toi ; au-delà des abattements, le bénéficiaire déclare un don manuel, formulaire 2735)</label>
+                  <label><input type="radio" bind:group={rClass} value="payment" /> Payé un bien ou un service (vente imposable)</label>
+                  <label><input type="radio" bind:group={rClass} value="lost" /> Perdues (piratage, faillite de plateforme) : pas de moins-value déductible</label>
+                </fieldset>
+              {:else if t.kind === "deposit" && r?.role !== "transfert" || t.kind === "deposit" && t.class !== "auto"}
+                <fieldset>
+                  <legend>D'où viennent ces cryptos ?</legend>
+                  <label><input type="radio" bind:group={rClass} value="own" /> D'un portefeuille à moi (déjà compté)</label>
+                  <label><input type="radio" bind:group={rClass} value="external" /> Achetées ailleurs, reçues en cadeau ou en paiement</label>
+                </fieldset>
+                {#if rClass !== "own"}
+                  <label class="field">
+                    <span>Prix payé (ou valeur reçue) en euros <Help entry={CRYPTO_HELP.extPrice} /></span>
+                    <span class="money"><input class="input" bind:value={rAcq} inputmode="decimal" placeholder="1 500" /></span>
+                  </label>
+                {/if}
+              {:else if t.kind === "reward"}
+                <label class="field">
+                  <span>Valeur déjà imposée, à ajouter au prix d'acquisition <em class="opt">facultatif</em></span>
+                  <span class="money"><input class="input" bind:value={rAcq} inputmode="decimal" /></span>
+                  <small class="muted">Par défaut, les revenus de staking comptent pour 0 € dans le prix d'acquisition (prudent). Ne saisis une valeur que si elle figure sur ta déclaration de revenus de l'année de réception (BNC).</small>
+                </label>
+              {/if}
+              {#if r?.taxable && t.ts < "2019"}
+                <label class="field">
+                  <span>Prix d'acquisition retenu à l'époque <em class="opt">vente avant 2019</em></span>
+                  <span class="money"><input class="input" bind:value={rAcq} inputmode="decimal" placeholder="calculé par Thunes" /></span>
+                  <small class="muted">Sous l'ancien régime, on retire du prix d'acquisition celui des cryptos vendues, tel que calculé à l'époque.</small>
+                </label>
+              {/if}
+              {#if r?.taxable || (t.kind === "withdrawal" && (rClass === "payment" || rClass === "gift"))}
+                <label class="field">
+                  <span>Valeur globale du portefeuille juste avant <em class="opt">facultatif</em> <Help entry={CRYPTO_HELP.portfolio} /></span>
+                  <span class="money"><input class="input" bind:value={rPortfolio} inputmode="decimal" placeholder="calculée par Thunes" /></span>
+                </label>
+              {/if}
+              <label class="field"><span>Note</span><input class="input" bind:value={rNote} placeholder="ex. envoi vers mon Ledger" /></label>
+              {#if rError}<p class="error">{rError}</p>{/if}
+              <div class="actions">
+                <button class="btn ghost" onclick={() => (openTx = null)}>Fermer</button>
+                <button class="btn primary" onclick={() => saveReview(t)}>Enregistrer</button>
+              </div>
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    {#if filtered.length > limit}<button class="btn" onclick={() => (limit += 300)}>Afficher plus</button>{/if}
+  {:else}
+    <!-- Impôts -->
+    {#if !hasData}
+      <div class="card empty">
+        <p class="muted">Importe d'abord ton historique pour calculer tes plus-values.</p>
+        <button class="btn primary" onclick={openImport}>Importer un export Coinbase ou Binance</button>
+      </div>
+    {:else}
+      {#if taxYears.length}
+        <div class="seg" role="tablist" aria-label="Année">
+          {#each taxYears as y (y.year)}
+            <button role="tab" class:active={year?.year === y.year} aria-selected={year?.year === y.year} onclick={() => (yearSel = y.year)}>{y.year}{y.old_regime ? " (ancien régime)" : ""}</button>
+          {/each}
+        </div>
+      {/if}
+
+      {#if year}
+        <section class="card">
+          <h3>Cessions de {year.year} <span class="muted small">à déclarer au printemps {year.year + 1}</span></h3>
+          <p>
+            Total des ventes contre des euros : <strong class="num">{money0(year.total_price_cents)}</strong>
+            <Help entry={CRYPTO_HELP.exemption} />
+            · plus-value nette : <strong class="num" class:up={year.gain_cents > 0} class:down={year.gain_cents < 0}>{signedMoney(year.gain_cents)}</strong>
+          </p>
+          {#if year.old_regime}
+            <p class="callout">
+              Avant 2019, ces ventes relevaient de l'ancien régime : rien à reporter sur la 2086 aujourd'hui. Elles comptent
+              seulement pour réduire ton prix d'acquisition. Le montant à retirer est le prix d'acquisition retenu à l'époque :
+              saisis-le sur chaque vente (onglet Historique) si tu le connais, sinon Thunes l'estime avec la formule actuelle.
+            </p>
+          {:else if year.exempt}
+            <p class="callout ok-box">
+              Exonéré : le total des ventes du foyer ({money0(year.total_price_cents)}) ne dépasse pas 305 €. Pas d'impôt ni de 2086
+              à déposer. Ces ventes réduisent quand même ton prix d'acquisition pour la suite, et le 3916-bis reste dû.
+            </p>
+          {:else if year.gain_cents > 0}
+            <p>
+              Impôt estimé (flat tax) : <strong class="num">{money0(year.ir_cents + year.social_cents)}</strong>
+              <span class="muted">= {money0(year.ir_cents)} d'impôt sur le revenu (12,8 %) + {money0(year.social_cents)} de prélèvements sociaux ({pctPlain(year.social_rate)})</span>
+            </p>
+            <p class="muted small">
+              Option pour le barème progressif (case 2OP) : intéressante seulement si ta tranche d'imposition est à 0 % ou 11 % ; elle
+              vaut pour tout le foyer et pour tous ses revenus de placement et plus-values de l'année.
+            </p>
+          {:else}
+            <p>Moins-value : pas d'impôt. Elle s'impute seulement sur les plus-values crypto de la même année et ne se reporte pas.</p>
+          {/if}
+        </section>
+
+        {#if !year.old_regime}
+        <section class="card steps">
+          <h3>1. Formulaire 2086 <span class="muted small">« Déclaration des plus ou moins-values sur actifs numériques »</span></h3>
+          <p class="muted small">
+            Une colonne par vente, dans l'ordre. Clique sur un montant pour le copier (en euros, sans centimes). Sur impots.gouv.fr :
+            Déclarer mes revenus › Annexes › cocher « 2086 ».
+          </p>
+          <div class="scroll">
+            <table class="form2086">
+              <thead>
+                <tr><th>Ligne</th><th></th>{#each year.cessions as c, i}<th class="right">Cession {i + 1}<div class="muted small">{c.asset} · {label(c.platform)}</div></th>{/each}</tr>
+              </thead>
+              <tbody>
+                {#each LINES as [code, text, get]}
+                  <tr class="static" class:total={code === "224"}>
+                    <td class="code num">{code}</td>
+                    <td class="small">{text}</td>
+                    {#each year.cessions as c}
+                      {@const v = get(c)}
+                      <td class="right num">
+                        {#if typeof v === "string"}{v}
+                        {:else}
+                          <button class="copy" onclick={() => copy(v, `${code}-${c.tx_id}`)} title="Copier">
+                            {copied === `${code}-${c.tx_id}` ? "copié ✓" : money0(v)}
+                          </button>
+                          {#if code === "212" && (c.missing_prices.length || c.portfolio_manual)}
+                            <div class="small" class:field-warn={c.missing_prices.length > 0}>
+                              {c.portfolio_manual ? "saisie" : `sans ${c.missing_prices.join(", ")}`}
+                            </div>
+                          {/if}
+                        {/if}
+                      </td>
+                    {/each}
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          {#if year.gifts.length}
+            <p class="muted small">
+              {year.gifts.length} don{year.gifts.length > 1 ? "s" : ""} de cryptos cette année : pas à déclarer sur la 2086 (pas imposables),
+              mais ils réduisent ton prix d'acquisition (déjà pris en compte).
+            </p>
+          {/if}
+        </section>
+
+        <section class="card steps">
+          <h3>2. Déclaration de revenus (2042 C)</h3>
+          {#if year.exempt}
+            <p>Rien à reporter : cessions exonérées (305 € ou moins).</p>
+          {:else if year.box_3an_cents > 0}
+            <p>Case <strong>3AN</strong> (plus-value) : <button class="copy big" onclick={() => copy(year.box_3an_cents, "3an")}>{copied === "3an" ? "copié ✓" : money0(year.box_3an_cents)}</button></p>
+          {:else}
+            <p>Case <strong>3BN</strong> (moins-value) : <button class="copy big" onclick={() => copy(year.box_3bn_cents, "3bn")}>{copied === "3bn" ? "copié ✓" : money0(year.box_3bn_cents)}</button></p>
+          {/if}
+          <p class="muted small">Le report se fait tout seul depuis la 2086 en ligne : vérifie simplement que le montant correspond.</p>
+        </section>
+        {/if}
+      {:else}
+        <section class="card">
+          <h3>Aucune vente contre des euros</h3>
+          <p class="muted">
+            Tant que tu n'as fait qu'acheter, échanger entre cryptos ou transférer entre tes comptes, il n'y a pas de plus-value à
+            déclarer (pas de formulaire 2086). La déclaration des comptes ci-dessous reste obligatoire.
+          </p>
+        </section>
+      {/if}
+
+      <section class="card steps">
+        <h3>{year && !year.old_regime ? "3" : "1"}. Comptes ouverts à l'étranger (3916-bis)</h3>
+        <p class="muted small">
+          Chaque compte sur une plateforme établie hors de France se déclare chaque année, même vide ou sans opération. Oubli :
+          750 € d'amende par compte (1 500 € si sa valeur a dépassé 50 000 € dans l'année), et l'administration peut contrôler
+          10 ans en arrière au lieu de 3. Sur impots.gouv.fr : Annexes › cocher « 3916-3916 bis ». Tes portefeuilles personnels
+          (Ledger, Metamask…) ne se déclarent pas.
+        </p>
+        <table>
+          <thead><tr><th>Compte</th><th>Organisme</th><th>Ouvert le</th><th>Clos le</th><th>{declYear}</th><th></th></tr></thead>
+          <tbody>
+            {#each view.platforms.filter((p) => p.platform !== "perso") as p (p.platform)}
+              <tr class="static">
+                <td><strong>{p.label}</strong>{#if p.info.account_ref}<div class="muted small">{p.info.account_ref}</div>{/if}</td>
+                <td class="small">{p.info.entity || "—"}{#if p.info.country}<div class="muted">{p.info.country}</div>{/if}</td>
+                <td class="small">{p.info.opened_on ? date(p.info.opened_on) : "—"}</td>
+                <td class="small">{p.info.closed_on ? date(p.info.closed_on) : "ouvert"}</td>
+                <td class="small">
+                  {#if !openDuring(p.info, declYear)}—
+                  {:else if p.info.country.trim().toLowerCase() === "france"}<span class="muted">compte français : non</span>
+                  {:else}<span class="pill warn-pill">à déclarer</span>{/if}
+                </td>
+                <td><button class="linklike small" onclick={() => (editInfo = { ...p.info })}>{infoSaved === p.platform ? "✓ modifier" : "Compléter"}</button></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if accountsToDeclare.some((p) => p.platform === "binance")}
+          <p class="muted small">
+            Binance : Binance France SAS a perdu son enregistrement auprès de l'AMF en juillet 2026 et tes cryptos peuvent être
+            conservées par une entité étrangère. Vérifie l'entité dans tes conditions d'utilisation ; dans le doute, déclare le
+            compte : c'est gratuit, l'oubli coûte 750 €.
+          </p>
+        {/if}
+        {#if editInfo}
+          <div class="info-form">
+            <label class="field"><span>Organisme qui tient le compte <Help entry={CRYPTO_HELP.platformEntity} /></span><input class="input" bind:value={editInfo.entity} /></label>
+            <label class="field"><span>Adresse de l'organisme</span><input class="input" bind:value={editInfo.address} /></label>
+            <label class="field"><span>Pays</span><input class="input" bind:value={editInfo.country} placeholder="Luxembourg" /></label>
+            <label class="field"><span>Numéro ou identifiant du compte <Help entry={CRYPTO_HELP.accountRef} /></span><input class="input" bind:value={editInfo.account_ref} /></label>
+            <label class="field"><span>Ouvert le <Help entry={CRYPTO_HELP.opened} /></span><input class="input" type="date" bind:value={editInfo.opened_on} /></label>
+            <label class="field"><span>Clos le <em class="opt">vide si ouvert</em></span><input class="input" type="date" bind:value={editInfo.closed_on} /></label>
+            <div class="actions">
+              <button class="btn ghost" onclick={() => (editInfo = null)}>Annuler</button>
+              <button class="btn primary" onclick={saveInfo}>Enregistrer</button>
+            </div>
+          </div>
+        {/if}
+        <p class="muted small">
+          Sur le 3916-bis, coche « compte d'actifs numériques », usage « personnel », ta qualité (titulaire), et indique si le
+          compte a été ouvert, détenu, utilisé ou clos dans l'année.
+        </p>
+      </section>
+
+      <p class="muted small disclaimer">
+        Calcul selon l'article 150 VH bis du CGI (méthode du prix total d'acquisition, portefeuille global toutes plateformes).
+        Thunes est une aide : garde tes exports comme justificatifs (10 ans pour les comptes à l'étranger) et fais vérifier les
+        cas particuliers (activité habituelle de trading, minage, NFT, prêts DeFi) par un professionnel.
+      </p>
+    {/if}
+  {/if}
+{:else if !error}
+  <p class="muted">Chargement…</p>
+{/if}
+
+<style>
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .kpis > div { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+  .kpis strong { font-size: 20px; }
+  .small { font-size: 12px; }
+  .issues ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+  .issues summary { cursor: pointer; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); align-items: center; }
+  .tab { border: none; background: none; padding: 8px 14px; cursor: pointer; color: var(--text-secondary); border-bottom: 2px solid transparent; margin-bottom: -1px; font: inherit; }
+  .tab.active { color: var(--text-primary); border-bottom-color: var(--accent); }
+  .spacer { flex: 1; }
+  .small-btn { padding: 4px 10px; font-size: 13px; }
+  .platforms { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .platform { display: flex; flex-direction: column; gap: 6px; }
+  .p-head { display: flex; justify-content: space-between; }
+  .p-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { font-weight: 500; color: var(--text-secondary); font-size: 13px; }
+  .right { text-align: right; }
+  .linklike { background: none; border: none; color: var(--link); cursor: pointer; padding: 0; font: inherit; text-decoration: underline; text-align: left; }
+  .linklike.small { font-size: 12px; }
+  .empty { display: flex; flex-direction: column; gap: 10px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .empty .actions { justify-content: flex-start; }
+  .sim p { margin: 8px 0 0; }
+  .field.inline { max-width: 260px; }
+  .money { position: relative; display: block; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .filters { display: grid; grid-template-columns: 1fr 1fr 140px 1fr; gap: 8px; }
+  .txs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .txs li { border-bottom: 1px solid var(--border); }
+  .txs li:last-child { border-bottom: none; }
+  .txs li.check { background: color-mix(in srgb, var(--warn) 7%, transparent); }
+  .tx-row { display: grid; grid-template-columns: 90px 110px 190px 1fr 90px; gap: 8px; width: 100%; background: none; border: none; text-align: left; padding: 8px 12px; cursor: pointer; font: inherit; color: inherit; align-items: baseline; }
+  .tx-row:hover { background: var(--surface-2); }
+  .taxable .k { font-weight: 600; }
+  .l { overflow-wrap: anywhere; font-size: 13px; }
+  .pill { display: inline-block; white-space: nowrap; font-size: 11px; padding: 1px 6px; border-radius: 99px; margin-left: 4px; }
+  .warn-pill { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+  .review { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .review p { margin: 0; }
+  fieldset { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+  legend { color: var(--text-secondary); font-size: 13px; }
+  .opt { color: var(--text-secondary); font-style: normal; font-size: 12px; }
+  .seg { display: inline-flex; gap: 4px; background: var(--surface-2); padding: 3px; border-radius: var(--radius-sm); align-self: flex-start; }
+  .seg button { border: none; background: none; padding: 4px 12px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; color: var(--text-secondary); }
+  .seg button.active { background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow-sm, none); }
+  .steps h3 { margin-top: 0; }
+  .scroll { overflow-x: auto; }
+  .form2086 td.code { color: var(--text-secondary); width: 40px; }
+  .form2086 tr.total td { font-weight: 600; border-top: 2px solid var(--border); }
+  .copy { background: none; border: 1px dashed transparent; border-radius: 4px; padding: 1px 4px; cursor: copy; font: inherit; color: inherit; }
+  .copy:hover { border-color: var(--border); background: var(--surface-2); }
+  .copy.big { font-size: 16px; font-weight: 600; }
+  .ok-box { border-color: var(--good); }
+  .info-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .info-form .actions { grid-column: 1 / -1; }
+  .disclaimer { margin-top: 4px; }
+  .error { color: var(--bad); }
+  @media (max-width: 900px) {
+    .kpis { grid-template-columns: 1fr 1fr; }
+    .tx-row { grid-template-columns: 80px 1fr; }
+  }
+</style>

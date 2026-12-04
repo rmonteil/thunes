@@ -257,6 +257,71 @@ fn main() -> thunes_core::Result<()> {
     clause.uc_share_bp = Some(6_000);
     s.save_life_contract(&clause)?;
     s.set_couple_union(Some(thunes_core::life_insurance::Union::Pacse))?;
+    demo_crypto(&s, today)?;
+    let _ = crypto;
     println!("Coffre de démonstration créé dans {dir} (mot de passe : demo1234)");
+    Ok(())
+}
+
+/// Historique crypto : achats sur Binance (2020-2021), envoi vers Coinbase, achats et une
+/// vente sur Coinbase, staking, et un envoi vers un portefeuille personnel. Cours synthétiques.
+fn demo_crypto(s: &Store, today: NaiveDate) -> thunes_core::Result<()> {
+    use thunes_core::crypto::csv::parse;
+    let binance = "User_ID,UTC_Time,Account,Operation,Coin,Change,Remark
+1,2020-03-02 10:00:00,Spot,Deposit,EUR,1500,
+1,2020-03-02 10:05:00,Spot,Buy,BTC,0.2,
+1,2020-03-02 10:05:00,Spot,Buy,EUR,-1500,
+1,2020-03-02 10:05:00,Spot,Fee,BTC,-0.0002,
+1,2021-01-10 09:00:00,Spot,Deposit,EUR,2000,
+1,2021-01-10 09:01:00,Spot,Buy,ETH,2,
+1,2021-01-10 09:01:00,Spot,Buy,EUR,-2000,
+1,2021-05-03 18:00:00,Spot,Transaction Spend,ETH,-0.5,
+1,2021-05-03 18:00:00,Spot,Transaction Buy,SOL,20,
+1,2022-02-01 12:00:00,Spot,Withdraw,BTC,-0.1998,
+1,2022-02-01 12:00:00,Spot,Withdraw,ETH,-1.5,
+";
+    let coinbase = "ID,Timestamp,Transaction Type,Asset,Quantity Transacted,Price Currency,Price at Transaction,Subtotal,Total (inclusive of fees and/or spread),Fees and/or Spread,Notes
+c1,2021-11-15 10:00:00 UTC,Buy,BTC,0.02,EUR,€55000.00,€1100.00,€1116.50,€16.50,Bought 0.02 BTC for €1116.50 EUR
+c2,2022-02-01 12:40:00 UTC,Receive,BTC,0.1995,EUR,€33000.00,€6583.50,€6583.50,€0.00,
+c3,2022-02-01 12:45:00 UTC,Receive,ETH,1.497,EUR,€2400.00,€3592.80,€3592.80,€0.00,
+c4,2023-06-01 10:00:00 UTC,Staking Income,ETH,0.03,EUR,€1700.00,€51.00,€51.00,€0.00,
+c5,2024-03-10 10:00:00 UTC,Send,ETH,-0.5,EUR,€3500.00,€1750.00,€1750.00,€0.00,
+c6,2025-03-14 15:00:00 UTC,Sell,BTC,-0.05,EUR,€78000.00,€3900.00,€3876.60,€23.40,Sold 0.05 BTC for €3876.60 EUR
+c7,2025-09-02 08:00:00 UTC,Buy,SOL,5,EUR,€180.00,€900.00,€913.50,€13.50,Bought 5 SOL for €913.50 EUR
+";
+    for text in [binance, coinbase] {
+        let f = parse(text.as_bytes())?;
+        s.save_crypto_txs(&f.platform, "csv", &f.txs)?;
+    }
+    // Cours synthétiques, une valeur par semaine (interpolation linéaire entre des repères).
+    let marks: [(&str, &[(&str, f64)]); 3] = [
+        ("BTC", &[("2020-01-01", 6500.0), ("2021-04-01", 50000.0), ("2021-11-01", 58000.0), ("2022-06-15", 20000.0), ("2023-01-01", 16000.0), ("2024-03-10", 64000.0), ("2025-03-14", 78000.0), ("2025-10-01", 100000.0), ("2026-12-31", 82000.0)]),
+        ("ETH", &[("2020-01-01", 120.0), ("2021-05-01", 2800.0), ("2022-02-01", 2400.0), ("2022-06-15", 1000.0), ("2023-06-01", 1700.0), ("2024-03-10", 3500.0), ("2025-06-01", 2200.0), ("2026-12-31", 2900.0)]),
+        ("SOL", &[("2020-04-01", 0.6), ("2021-05-01", 40.0), ("2021-11-01", 200.0), ("2022-12-31", 10.0), ("2024-03-01", 150.0), ("2025-09-01", 180.0), ("2026-12-31", 140.0)]),
+    ];
+    for (asset, pts) in marks {
+        let pts: Vec<(NaiveDate, f64)> = pts.iter().map(|(x, p)| (d(x), *p)).collect();
+        let mut out = Vec::new();
+        let mut day = pts[0].0;
+        while day <= today {
+            let i = pts.iter().rposition(|(x, _)| *x <= day).unwrap_or(0);
+            let (d0, p0) = pts[i];
+            let (d1, p1) = pts.get(i + 1).copied().unwrap_or((d0, p0));
+            let t = if d1 > d0 { (day - d0).num_days() as f64 / (d1 - d0).num_days() as f64 } else { 0.0 };
+            out.push((day, p0 + (p1 - p0) * t));
+            day = if day + chrono::Days::new(7) > today && day < today { today } else { day + chrono::Days::new(7) };
+        }
+        s.save_crypto_prices(asset, &out, "marche")?;
+    }
+    // Infos 3916-bis.
+    s.set_crypto_platform(&thunes_core::store::PlatformInfo {
+        platform: "coinbase".into(),
+        entity: "Coinbase Luxembourg S.A.".into(),
+        address: "22-24 boulevard Royal, L-2449 Luxembourg".into(),
+        country: "Luxembourg".into(),
+        account_ref: "robin@exemple.fr".into(),
+        opened_on: Some(d("2021-11-15")),
+        closed_on: None,
+    })?;
     Ok(())
 }

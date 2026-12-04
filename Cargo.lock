@@ -4743,7 +4743,7 @@ dependencies = [
 
 [[package]]
 name = "thunes"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "chrono",
  "flate2",
@@ -4760,7 +4760,7 @@ dependencies = [
 
 [[package]]
 name = "thunes-core"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "argon2",
  "chrono",
@@ -4781,13 +4781,14 @@ dependencies = [
 
 [[package]]
 name = "thunes-sync"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
  "ed25519-dalek",
  "getrandom 0.3.4",
  "hex",
+ "hmac",
  "mockito",
  "p256",
  "rand_core 0.6.4",

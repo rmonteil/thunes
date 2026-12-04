@@ -224,6 +224,7 @@ pub struct Valuation {
 pub enum Provider {
     Coinbase,
     EnableBanking,
+    Binance,
 }
 
 impl Provider {
@@ -231,6 +232,7 @@ impl Provider {
         match self {
             Self::Coinbase => "coinbase",
             Self::EnableBanking => "enable_banking",
+            Self::Binance => "binance",
         }
     }
 
@@ -238,6 +240,7 @@ impl Provider {
         match s {
             "coinbase" => Some(Self::Coinbase),
             "enable_banking" => Some(Self::EnableBanking),
+            "binance" => Some(Self::Binance),
             _ => None,
         }
     }

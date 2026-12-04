@@ -15,7 +15,9 @@ mod finance;
 mod joint;
 mod life;
 mod operations;
+mod crypto;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
+pub use crypto::{CryptoSave, PlatformInfo};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
 
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.
@@ -252,6 +254,38 @@ const MIGRATIONS: &[&str] = &[r#"
     -- remboursements anticipés, tableau de la banque). Les anciennes colonnes
     -- loan_* restent lues tant que `loans` est vide.
     ALTER TABLE properties ADD COLUMN loans TEXT;
+"#, r#"
+    -- 14 : cryptos, historique des opérations de toutes les plateformes et cours en euros.
+    CREATE TABLE crypto_txs (
+        id              INTEGER PRIMARY KEY,
+        platform        TEXT    NOT NULL,
+        -- api | csv
+        source          TEXT    NOT NULL,
+        external_id     TEXT    NOT NULL,
+        -- empreinte (plateforme, seconde, quantités) pour reconnaître un doublon
+        fp              TEXT    NOT NULL,
+        ts              TEXT    NOT NULL,
+        kind            TEXT    NOT NULL,
+        legs            TEXT    NOT NULL,
+        eur_cents       INTEGER,
+        label           TEXT    NOT NULL DEFAULT '',
+        -- choix de l'utilisateur pour un envoi ou une réception non reliés
+        class           TEXT    NOT NULL DEFAULT 'auto',
+        acq_cents       INTEGER,
+        portfolio_cents INTEGER,
+        note            TEXT    NOT NULL DEFAULT '',
+        UNIQUE (platform, external_id)
+    );
+    CREATE INDEX crypto_txs_by_fp ON crypto_txs(fp);
+    CREATE INDEX crypto_txs_by_ts ON crypto_txs(ts);
+    -- source : marche | operation | manuel
+    CREATE TABLE crypto_prices (
+        asset  TEXT NOT NULL,
+        date   TEXT NOT NULL,
+        eur    REAL NOT NULL,
+        source TEXT NOT NULL,
+        PRIMARY KEY (asset, date)
+    );
 "#];
 
 pub struct Store {

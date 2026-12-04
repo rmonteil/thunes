@@ -18,6 +18,7 @@ rsa = { version = "0.9", features = ["sha2"] }
 sha2 = "0.10"
 getrandom = "0.3"
 hex = "0.4"
+hmac = "0.12"
 url = "2"
 thunes-core = { path = "../thunes-core" }
 

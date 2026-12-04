@@ -9,7 +9,7 @@ use tauri::State;
 use thunes_core::model::{AccountKind, Link, LinkStatus, NewAccount, Provider};
 use thunes_core::store::BankOp;
 use thunes_core::{Error, Result};
-use thunes_sync::{SyncError, coinbase, enable_banking as eb};
+use thunes_sync::{SyncError, binance, coinbase, enable_banking as eb};
 
 use crate::AppState;
 
@@ -43,28 +43,44 @@ pub fn delete_link(state: State<'_, AppState>, id: i64) -> Result<()> {
 
 // ----------------------------------------------------------------- Coinbase
 
-/// Vérifie la clé en lisant les soldes, puis enregistre la connexion.
+/// Vérifie la clé en lisant les soldes, puis enregistre la connexion et lit l'historique.
 #[tauri::command]
 pub async fn add_coinbase(
     state: State<'_, AppState>,
     key_name: String,
     private_key: String,
 ) -> Result<SyncReport> {
-    let config = coinbase::Config { key_name, private_key };
+    let config = coinbase::Config { key_name, private_key, history_at: None };
     let client = coinbase::Client::new(&config).map_err(sync_err)?;
     let snapshot = client.snapshot().await.map_err(sync_err)?;
     let json = serde_json::to_string(&config).expect("JSON");
     let link = state.with_store(|s| s.create_link(Provider::Coinbase, "Coinbase", &json))?;
-    state.with_store(|s| apply_coinbase(s, &link, &snapshot))
+    state.with_store(|s| apply_snapshot(s, &link, &snapshot, "Coinbase", "coinbase"))?;
+    Ok(sync_one(&state, link.id, History::Full).await)
 }
 
-fn apply_coinbase(s: &thunes_core::Store, link: &Link, snap: &coinbase::Snapshot) -> Result<SyncReport> {
+/// Vérifie la clé Binance (lecture seule) puis enregistre la connexion et lit l'historique.
+#[tauri::command]
+pub async fn add_binance(state: State<'_, AppState>, api_key: String, secret_key: String) -> Result<SyncReport> {
+    let config = binance::Config { api_key, secret_key, ..Default::default() };
+    let client = binance::Client::new(&config).map_err(sync_err)?;
+    let balances = client.balances().await.map_err(sync_err)?;
+    let rates = coinbase::public_eur_rates().await.map_err(sync_err)?;
+    let snapshot = coinbase::valuate(balances, &rates);
+    let json = serde_json::to_string(&config).expect("JSON");
+    let link = state.with_store(|s| s.create_link(Provider::Binance, "Binance", &json))?;
+    state.with_store(|s| apply_snapshot(s, &link, &snapshot, "Binance", "binance"))?;
+    Ok(sync_one(&state, link.id, History::Full).await)
+}
+
+/// Valeur totale du compte de la plateforme, au cours du jour.
+fn apply_snapshot(s: &thunes_core::Store, link: &Link, snap: &coinbase::Snapshot, name: &str, source: &str) -> Result<SyncReport> {
     let account = s.upsert_linked_account(
         link.id,
         "portfolio",
-        &NewAccount { name: "Coinbase".into(), institution: "Coinbase".into(), kind: AccountKind::Crypto },
+        &NewAccount { name: name.into(), institution: name.into(), kind: AccountKind::Crypto },
     )?;
-    s.set_valuation(account.id, Local::now().date_naive(), snap.total_cents, "coinbase")?;
+    s.set_valuation(account.id, Local::now().date_naive(), snap.total_cents, source)?;
     s.record_sync(link.id, LinkStatus::Active, None)?;
     let mut message = format!("{} actifs valorisés", snap.holdings.len() - snap.unpriced().len());
     let unpriced = snap.unpriced();
@@ -72,6 +88,12 @@ fn apply_coinbase(s: &thunes_core::Store, link: &Link, snap: &coinbase::Snapshot
         message.push_str(&format!(" · sans cours : {}", unpriced.join(", ")));
     }
     Ok(SyncReport { link_id: link.id, label: link.label.clone(), ok: true, message })
+}
+
+/// Ajoute l'historique lu par l'API au portefeuille crypto ; renvoie un résumé.
+fn save_history(s: &thunes_core::Store, platform: &str, txs: &[thunes_core::crypto::NewTx]) -> Result<String> {
+    let r = s.save_crypto_txs(platform, "api", txs)?;
+    Ok(if r.added > 0 { format!(" · {} opération(s) ajoutée(s) à l'historique", r.added) } else { String::new() })
 }
 
 // ------------------------------------------------------------------ banques
@@ -421,10 +443,59 @@ async fn sync_one(state: &State<'_, AppState>, id: i64, mode: History) -> SyncRe
 
     let result: std::result::Result<Result<SyncReport>, SyncError> = match link.provider {
         Provider::Coinbase => async {
-            let cfg: coinbase::Config = serde_json::from_str(&config)
+            let mut cfg: coinbase::Config = serde_json::from_str(&config)
                 .map_err(|e| SyncError::Invalid(e.to_string()))?;
-            let snap = coinbase::Client::new(&cfg)?.snapshot().await?;
-            Ok(state.with_store(|s| apply_coinbase(s, &link, &snap)))
+            let client = coinbase::Client::new(&cfg)?;
+            let snap = client.snapshot().await?;
+            // Historique complet : au premier passage, puis une fois par jour au plus.
+            let due = mode == History::Full
+                || cfg
+                    .history_at
+                    .as_deref()
+                    .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+                    .is_none_or(|t| Utc::now() - t.with_timezone(&Utc) > chrono::Duration::hours(20));
+            let history = if due { Some(client.history().await) } else { None };
+            Ok(state.with_store(|s| {
+                let mut report = apply_snapshot(s, &link, &snap, "Coinbase", "coinbase")?;
+                match history {
+                    Some(Ok(txs)) => {
+                        report.message.push_str(&save_history(s, "coinbase", &txs)?);
+                        cfg.history_at = Some(Utc::now().to_rfc3339());
+                        s.set_link_config(link.id, &serde_json::to_string(&cfg).expect("JSON"), None)?;
+                    }
+                    Some(Err(e)) => report.message.push_str(&format!(" · ⚠ historique non lu ({e})")),
+                    None => {}
+                }
+                Ok(report)
+            }))
+        }
+        .await,
+        Provider::Binance => async {
+            let mut cfg: binance::Config = serde_json::from_str(&config)
+                .map_err(|e| SyncError::Invalid(e.to_string()))?;
+            let client = binance::Client::new(&cfg)?;
+            let balances = client.balances().await?;
+            let rates = coinbase::public_eur_rates().await?;
+            let snap = coinbase::valuate(balances, &rates);
+            let known: std::collections::BTreeSet<String> = state
+                .with_store(|s| s.list_crypto_txs())
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|t| t.platform == "binance")
+                .flat_map(|t| t.legs.into_iter().map(|l| l.asset))
+                .collect();
+            let history = client.history(&mut cfg, &known).await;
+            Ok(state.with_store(|s| {
+                let mut report = apply_snapshot(s, &link, &snap, "Binance", "binance")?;
+                match history {
+                    Ok(txs) => {
+                        report.message.push_str(&save_history(s, "binance", &txs)?);
+                        s.set_link_config(link.id, &serde_json::to_string(&cfg).expect("JSON"), None)?;
+                    }
+                    Err(e) => report.message.push_str(&format!(" · ⚠ historique non lu ({e})")),
+                }
+                Ok(report)
+            }))
         }
         .await,
         Provider::EnableBanking => async {
@@ -437,7 +508,15 @@ async fn sync_one(state: &State<'_, AppState>, id: i64, mode: History) -> SyncRe
     };
 
     let (status, message) = match result {
-        Ok(Ok(report)) => return report,
+        Ok(Ok(mut report)) => {
+            if matches!(link.provider, Provider::Coinbase | Provider::Binance) {
+                let r = crate::crypto::refresh(state).await;
+                if let Some(e) = r.error {
+                    report.message.push_str(&format!(" · cours non mis à jour ({e})"));
+                }
+            }
+            return report;
+        }
         Ok(Err(e)) => (LinkStatus::Error, e.to_string()),
         Err(SyncError::Expired) => (LinkStatus::Expired, SyncError::Expired.to_string()),
         Err(e) => (LinkStatus::Error, e.to_string()),

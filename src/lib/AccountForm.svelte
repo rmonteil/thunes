@@ -9,7 +9,7 @@
   import { findInstitution, institutionSuggestions, typicalFee } from "./institutions";
   import { KIND_HINTS } from "./help";
   import { checkFee, checkUnique, checkValuation } from "./checks";
-  import { parseCoinbaseCsv } from "./coinbase";
+  import { openImport } from "./nav.svelte";
 
   let {
     account = null,
@@ -47,8 +47,6 @@
   let feeTouched = $state(false);
   let openedOn = $state("");
   let usedInstitutions = $state<string[]>([]);
-  let coinbaseNote = $state("");
-  let cbInput: HTMLInputElement | undefined = $state();
   let kindSelect: HTMLSelectElement | undefined = $state();
   let nameInput: HTMLInputElement | undefined = $state();
   const FEE_KINDS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "scpi", "metaux", "autre"];
@@ -89,17 +87,6 @@
     if (!editing && known && known.kinds.length === 1) kind = known.kinds[0];
   }
 
-  async function coinbaseFile(e: Event) {
-    const file = (e.currentTarget as HTMLInputElement).files?.[0];
-    if (!file) return;
-    try {
-      const s = parseCoinbaseCsv(await file.text());
-      initialInvested = (s.investedCents / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      coinbaseNote = `${s.buys} achat(s) − ${s.sells} vente(s) en euros${s.first ? ` du ${s.first.split("-").reverse().join("/")} au ${s.last!.split("-").reverse().join("/")}` : ""} : ${money(s.investedCents)}.${s.skipped ? ` ${s.skipped} opération(s) dans une autre devise ignorée(s).` : ""}`;
-    } catch (err) {
-      coinbaseNote = errorMessage(err);
-    }
-  }
   let error = $state("");
   let errors = $state<{ name?: string; value?: string; invested?: string }>({});
   let busy = $state(false);
@@ -231,10 +218,9 @@
             {#if errors.invested}<small class="field-error">{errors.invested}</small>{/if}
             {#if kind === "crypto"}
               <small class="suggest">
-                <button type="button" onclick={() => cbInput?.click()}>Calculer depuis l'historique Coinbase (CSV)</button>
-                <input bind:this={cbInput} class="hidden-file" type="file" accept=".csv,text/csv" onchange={coinbaseFile} />
+                Plutôt que de le calculer : <button type="button" onclick={() => openImport()}>importe ton historique Coinbase ou Binance</button>,
+                Thunes en tire le prix de revient et la plus-value.
               </small>
-              {#if coinbaseNote}<small class="suggest">{coinbaseNote}</small>{/if}
             {/if}
           </label>
         {/if}
@@ -303,7 +289,6 @@
   .pct { position: relative; display: block; }
   .pct .input { padding-right: 28px; text-align: right; }
   .pct em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); font-size: 12px; }
-  .hidden-file { display: none; }
   .at { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
   .date-sm { height: 30px; width: auto; font-size: 12px; padding: 0 8px; }
   .field > span label { color: inherit; }

@@ -8,24 +8,9 @@
   import Help from "./Help.svelte";
   import { checkFee, checkValuation } from "./checks";
   import { typicalFee } from "./institutions";
-  import { parseCoinbaseCsv } from "./coinbase";
-  import { go, nav as navState, openImport, openLifeClause, openOperations } from "./nav.svelte";
+  import { go, nav as navState, openCrypto, openImport, openLifeClause, openOperations } from "./nav.svelte";
   import { tick } from "svelte";
   import { personById } from "./scope.svelte";
-
-  let cbInput: HTMLInputElement | undefined = $state();
-  let coinbaseNote = $state("");
-  async function coinbaseFile(e: Event) {
-    const file = (e.currentTarget as HTMLInputElement).files?.[0];
-    if (!file) return;
-    try {
-      const s = parseCoinbaseCsv(await file.text());
-      newInvested = (s.investedCents / 100).toFixed(2).replace(".", ",");
-      coinbaseNote = `${s.buys} achat(s) − ${s.sells} vente(s) en euros : ${money(s.investedCents)}.${s.skipped ? ` ${s.skipped} opération(s) dans une autre devise ignorée(s).` : ""}`;
-    } catch (err) {
-      coinbaseNote = errorMessage(err);
-    }
-  }
 
   let {
     account,
@@ -239,7 +224,7 @@
       {#if gain}
         <div class="gain num" class:up={gain.delta > 0} class:down={gain.delta < 0}>
           {signedMoney(gain.delta)}{gain.pct !== null ? ` (${percent(gain.pct)})` : ""}
-          <span class="muted">de plus-value latente sur {money(gain.inv)} versés</span>
+          <span class="muted">de plus-value latente sur {money(gain.inv)} {account.kind === "crypto" ? "de prix de revient" : "versés"}</span>
         </div>
         {#if gain.stale}
           <div class="stale small-note">⚠ Total versé du {date(gain.on)} : mets-le à jour pour une plus-value juste.</div>
@@ -254,6 +239,17 @@
 
   {#if valuations.length > 1}
     <Chart {option} height="140px" />
+  {/if}
+
+  {#if account.kind === "crypto"}
+    <div class="crypto-bridge">
+      <p>Coinbase, Binance et tes portefeuilles forment un seul portefeuille crypto, pour les plus-values comme pour l'impôt.</p>
+      <div class="bridge-actions">
+        <button class="btn" onclick={() => openCrypto("positions")}>Mes cryptos</button>
+        <button class="btn ghost" onclick={() => openCrypto("historique")}>Historique</button>
+        <button class="btn ghost" onclick={() => openCrypto("impots")}>Déclarer</button>
+      </div>
+    </div>
   {/if}
 
   <form class="add" class:with-invested={showInvested} onsubmit={add}>
@@ -277,13 +273,6 @@
     {#each addChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
     {#if showInvested}
       <p class="muted small-note">Le total versé reprend la dernière saisie ; modifie-le si tu as versé depuis.</p>
-    {/if}
-    {#if account.kind === "crypto"}
-      <p class="suggest">
-        <button type="button" onclick={() => cbInput?.click()}>Calculer le total versé depuis l'historique Coinbase (CSV)</button>
-        <input bind:this={cbInput} hidden type="file" accept=".csv,text/csv" onchange={coinbaseFile} />
-        {#if coinbaseNote}<br />{coinbaseNote}{/if}
-      </p>
     {/if}
     <button class="btn primary" disabled={!newValue.trim()}>Ajouter cette valeur</button>
   </form>
@@ -428,4 +417,7 @@
   :global(.input.flash) { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); transition: box-shadow 300ms; }
   footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 16px; }
   p { margin: 0; }
+  .crypto-bridge { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: var(--surface-1); }
+  .crypto-bridge p { margin: 0 0 8px; font-size: 13px; color: var(--text-secondary); }
+  .bridge-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 </style>

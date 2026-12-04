@@ -1,0 +1,296 @@
+//! Stockage de l'historique crypto et des cours.
+
+use chrono::{DateTime, NaiveDate, Utc};
+use rusqlite::{OptionalExtension, Row, params};
+use serde::{Deserialize, Serialize};
+
+use super::Store;
+use crate::crypto::prices::Prices;
+use crate::crypto::{Class, Leg, NewTx, Tx, TxKind, fingerprint};
+use crate::error::{Error, Result};
+use crate::model::Cents;
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct CryptoSave {
+    pub added: usize,
+    /// Déjà présentes (même identifiant ou même empreinte).
+    pub duplicates: usize,
+    /// Opérations lues par l'API remplacées par celles du fichier sur la même période.
+    pub replaced: usize,
+}
+
+/// Informations d'un compte crypto pour le formulaire 3916-bis.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct PlatformInfo {
+    pub platform: String,
+    /// Raison sociale et pays de l'entité qui tient le compte.
+    #[serde(default)]
+    pub entity: String,
+    #[serde(default)]
+    pub address: String,
+    #[serde(default)]
+    pub country: String,
+    /// Identifiant ou e-mail du compte.
+    #[serde(default)]
+    pub account_ref: String,
+    #[serde(default)]
+    pub opened_on: Option<NaiveDate>,
+    #[serde(default)]
+    pub closed_on: Option<NaiveDate>,
+}
+
+const PLATFORMS_KEY: &str = "crypto_platforms";
+const TS_FORMAT: &str = "%Y-%m-%dT%H:%M:%SZ";
+
+fn tx_from_row(r: &Row<'_>) -> rusqlite::Result<Tx> {
+    let ts: String = r.get(4)?;
+    let kind: String = r.get(5)?;
+    let legs: String = r.get(6)?;
+    let class: String = r.get(9)?;
+    let conv = |i: usize, e: String| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, e.into());
+    Ok(Tx {
+        id: r.get(0)?,
+        platform: r.get(1)?,
+        source: r.get(2)?,
+        external_id: r.get(3)?,
+        ts: DateTime::parse_from_rfc3339(&ts).map_err(|e| conv(4, e.to_string()))?.with_timezone(&Utc),
+        kind: TxKind::parse(&kind).ok_or_else(|| conv(5, kind.clone()))?,
+        legs: serde_json::from_str::<Vec<Leg>>(&legs).map_err(|e| conv(6, e.to_string()))?,
+        eur_cents: r.get(7)?,
+        label: r.get(8)?,
+        class: Class::parse(&class),
+        acq_cents: r.get(10)?,
+        portfolio_cents: r.get(11)?,
+        note: r.get(12)?,
+    })
+}
+
+const TX_SELECT: &str = "SELECT id, platform, source, external_id, ts, kind, legs, eur_cents, label, class, acq_cents, portfolio_cents, note FROM crypto_txs";
+
+impl Store {
+    /// Enregistre des opérations. Un fichier fait foi sur sa période : les opérations
+    /// lues par l'API sur cette période sont remplacées. L'API ne complète qu'après.
+    pub fn save_crypto_txs(&self, platform: &str, source: &str, txs: &[NewTx]) -> Result<CryptoSave> {
+        let mut out = CryptoSave::default();
+        if txs.is_empty() {
+            return Ok(out);
+        }
+        let fmt = |t: &DateTime<Utc>| t.format(TS_FORMAT).to_string();
+        let csv_until: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT MAX(ts) FROM crypto_txs WHERE platform = ?1 AND source = 'csv'",
+                [platform],
+                |r| r.get(0),
+            )?;
+        if source == "csv" {
+            let (lo, hi) = (txs.iter().map(|t| t.ts).min().unwrap(), txs.iter().map(|t| t.ts).max().unwrap());
+            out.replaced = self.conn.execute(
+                "DELETE FROM crypto_txs WHERE platform = ?1 AND source = 'api' AND ts >= ?2 AND ts <= ?3",
+                params![platform, fmt(&lo), fmt(&hi)],
+            )?;
+        }
+        let mut exists_fp = self.conn.prepare("SELECT 1 FROM crypto_txs WHERE fp = ?1 LIMIT 1")?;
+        let mut insert = self.conn.prepare(
+            "INSERT INTO crypto_txs (platform, source, external_id, fp, ts, kind, legs, eur_cents, label)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT (platform, external_id) DO NOTHING",
+        )?;
+        for t in txs {
+            let ts = fmt(&t.ts);
+            if source == "api" && csv_until.as_deref().is_some_and(|u| ts.as_str() <= u) {
+                out.duplicates += 1;
+                continue;
+            }
+            let fp = fingerprint(platform, t.ts, &t.legs);
+            if exists_fp.exists([&fp])? {
+                out.duplicates += 1;
+                continue;
+            }
+            let legs = serde_json::to_string(&t.legs).expect("JSON");
+            let n = insert.execute(params![platform, source, t.external_id, fp, ts, t.kind.as_str(), legs, t.eur_cents, t.label])?;
+            if n == 0 {
+                out.duplicates += 1;
+            } else {
+                out.added += 1;
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn list_crypto_txs(&self) -> Result<Vec<Tx>> {
+        let mut stmt = self.conn.prepare(&format!("{TX_SELECT} ORDER BY ts, id"))?;
+        let rows = stmt.query_map([], tx_from_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn get_crypto_tx(&self, id: i64) -> Result<Tx> {
+        self.conn
+            .query_row(&format!("{TX_SELECT} WHERE id = ?1"), [id], tx_from_row)
+            .optional()?
+            .ok_or(Error::NotFound)
+    }
+
+    /// Ce que l'utilisateur précise sur une opération.
+    pub fn set_crypto_tx_review(
+        &self,
+        id: i64,
+        class: Class,
+        acq_cents: Option<Cents>,
+        portfolio_cents: Option<Cents>,
+        note: &str,
+    ) -> Result<()> {
+        if acq_cents.is_some_and(|c| c < 0) || portfolio_cents.is_some_and(|c| c < 0) {
+            return Err(Error::Invalid("un montant ne peut pas être négatif".into()));
+        }
+        let n = self.conn.execute(
+            "UPDATE crypto_txs SET class = ?2, acq_cents = ?3, portfolio_cents = ?4, note = ?5 WHERE id = ?1",
+            params![id, class.as_str(), acq_cents, portfolio_cents, note.trim()],
+        )?;
+        if n == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
+    }
+
+    /// Efface l'historique d'une plateforme (pour le réimporter proprement).
+    pub fn delete_crypto_platform(&self, platform: &str) -> Result<usize> {
+        Ok(self.conn.execute("DELETE FROM crypto_txs WHERE platform = ?1", [platform])?)
+    }
+
+    /// Plus ancienne et plus récente opération d'une plateforme, par source.
+    pub fn crypto_range(&self, platform: &str, source: &str) -> Result<Option<(DateTime<Utc>, DateTime<Utc>)>> {
+        let r: (Option<String>, Option<String>) = self.conn.query_row(
+            "SELECT MIN(ts), MAX(ts) FROM crypto_txs WHERE platform = ?1 AND source = ?2",
+            params![platform, source],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let p = |s: Option<String>| s.and_then(|s| DateTime::parse_from_rfc3339(&s).ok()).map(|d| d.with_timezone(&Utc));
+        Ok(match (p(r.0), p(r.1)) {
+            (Some(a), Some(b)) => Some((a, b)),
+            _ => None,
+        })
+    }
+
+    // ----------------------------------------------------------------- cours
+
+    pub fn crypto_prices(&self) -> Result<Prices> {
+        let mut prices = Prices::new();
+        let mut stmt = self.conn.prepare("SELECT asset, date, eur FROM crypto_prices")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, f64>(2)?)))?;
+        for row in rows {
+            let (a, d, p) = row?;
+            if let Ok(d) = d.parse::<NaiveDate>() {
+                prices.insert(&a, d, p);
+            }
+        }
+        Ok(prices)
+    }
+
+    /// Enregistre des cours. Un cours saisi à la main n'est jamais remplacé ;
+    /// un cours de marché remplace celui tiré d'une opération.
+    pub fn save_crypto_prices(&self, asset: &str, points: &[(NaiveDate, f64)], source: &str) -> Result<usize> {
+        let sql = match source {
+            "manuel" => "INSERT INTO crypto_prices (asset, date, eur, source) VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT (asset, date) DO UPDATE SET eur = excluded.eur, source = excluded.source",
+            "marche" => "INSERT INTO crypto_prices (asset, date, eur, source) VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT (asset, date) DO UPDATE SET eur = excluded.eur, source = excluded.source
+                         WHERE crypto_prices.source != 'manuel'",
+            _ => "INSERT INTO crypto_prices (asset, date, eur, source) VALUES (?1, ?2, ?3, ?4)
+                  ON CONFLICT (asset, date) DO NOTHING",
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let mut n = 0;
+        for (d, p) in points {
+            if p.is_finite() && *p > 0.0 {
+                n += stmt.execute(params![asset, d.to_string(), p, source])?;
+            }
+        }
+        Ok(n)
+    }
+
+    // ------------------------------------------------------- comptes (3916-bis)
+
+    pub fn crypto_platforms(&self) -> Result<Vec<PlatformInfo>> {
+        Ok(self
+            .get_setting(PLATFORMS_KEY)?
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default())
+    }
+
+    pub fn set_crypto_platform(&self, info: &PlatformInfo) -> Result<()> {
+        let mut all = self.crypto_platforms()?;
+        all.retain(|p| p.platform != info.platform);
+        all.push(info.clone());
+        all.sort_by(|a, b| a.platform.cmp(&b.platform));
+        self.set_setting(PLATFORMS_KEY, &serde_json::to_string(&all).expect("JSON"))
+    }
+
+    /// Retire les valeurs reconstituées d'un compte (avant de les recalculer).
+    pub fn delete_valuations_from_source(&self, account_id: i64, source: &str) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM valuations WHERE account_id = ?1 AND source = ?2",
+            params![account_id, source],
+        )?)
+    }
+
+    /// Fixe le cumul versé sur la valeur la plus récente d'un compte.
+    pub fn set_latest_invested(&self, account_id: i64, invested_cents: Cents) -> Result<()> {
+        self.conn.execute(
+            "UPDATE valuations SET invested_cents = ?2
+             WHERE id = (SELECT id FROM valuations WHERE account_id = ?1 ORDER BY date DESC LIMIT 1)",
+            params![account_id, invested_cents],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t(ts: &str, qty: f64, id: &str) -> NewTx {
+        NewTx {
+            platform: "binance".into(),
+            external_id: id.into(),
+            ts: DateTime::parse_from_rfc3339(ts).unwrap().with_timezone(&Utc),
+            kind: TxKind::Buy,
+            legs: vec![Leg::new("BTC", qty), Leg::new("EUR", -100.0)],
+            eur_cents: Some(100_00),
+            label: "Buy".into(),
+        }
+    }
+
+    #[test]
+    fn csv_wins_over_api_on_its_period() {
+        let s = Store::in_memory().unwrap();
+        let api = vec![t("2024-01-01T10:00:00Z", 0.001, "api-1"), t("2024-06-01T10:00:00Z", 0.002, "api-2")];
+        assert_eq!(s.save_crypto_txs("binance", "api", &api).unwrap().added, 2);
+        // Le fichier couvre jusqu'au 1er mars : remplace api-1, garde api-2.
+        let csv = vec![t("2024-01-01T10:00:00Z", 0.001, "csv-1"), t("2024-03-01T10:00:00Z", 0.003, "csv-2")];
+        let r = s.save_crypto_txs("binance", "csv", &csv).unwrap();
+        assert_eq!(r, CryptoSave { added: 2, duplicates: 0, replaced: 1 });
+        assert_eq!(s.list_crypto_txs().unwrap().len(), 3);
+        // Réimport du même fichier : rien de neuf.
+        assert_eq!(s.save_crypto_txs("binance", "csv", &csv).unwrap().added, 0);
+        // L'API ne réécrit pas la période du fichier.
+        assert_eq!(s.save_crypto_txs("binance", "api", &[t("2024-02-01T10:00:00Z", 0.004, "api-3")]).unwrap().added, 0);
+        let id = s.list_crypto_txs().unwrap()[0].id;
+        s.set_crypto_tx_review(id, Class::External, Some(50_00), None, "achat ailleurs").unwrap();
+        let tx = s.get_crypto_tx(id).unwrap();
+        assert_eq!(tx.class, Class::External);
+        assert_eq!(tx.acq_cents, Some(50_00));
+    }
+
+    #[test]
+    fn manual_prices_are_kept() {
+        let s = Store::in_memory().unwrap();
+        let d: NaiveDate = "2024-01-01".parse().unwrap();
+        s.save_crypto_prices("BTC", &[(d, 1.0)], "operation").unwrap();
+        s.save_crypto_prices("BTC", &[(d, 2.0)], "marche").unwrap();
+        assert_eq!(s.crypto_prices().unwrap().get("BTC", d), Some(2.0));
+        s.save_crypto_prices("BTC", &[(d, 3.0)], "manuel").unwrap();
+        s.save_crypto_prices("BTC", &[(d, 4.0)], "marche").unwrap();
+        assert_eq!(s.crypto_prices().unwrap().get("BTC", d), Some(3.0));
+    }
+}

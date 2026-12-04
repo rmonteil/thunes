@@ -14,6 +14,7 @@
   import Budget from "$lib/Budget.svelte";
   import Goals from "$lib/Goals.svelte";
   import Import from "$lib/Import.svelte";
+  import CryptoPanel from "$lib/CryptoPanel.svelte";
   import People from "$lib/People.svelte";
   import Settings from "$lib/Settings.svelte";
   import CommandPalette from "$lib/CommandPalette.svelte";
@@ -366,6 +367,19 @@
   </div>
 {/if}
 
+{#if status?.unlocked && nav.cryptoOpen}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="drawer-veil" onclick={(e) => e.target === e.currentTarget && (nav.cryptoOpen = false)}>
+    <aside class="drawer" aria-label="Mes cryptos">
+      <header>
+        <h2>Mes cryptos <span class="muted sub">toutes plateformes</span></h2>
+        <button class="btn ghost" onclick={() => (nav.cryptoOpen = false)} aria-label="Fermer">✕</button>
+      </header>
+      <CryptoPanel version={dataVersion} onChanged={refresh} />
+    </aside>
+  </div>
+{/if}
+
 {#if status?.unlocked && palette}
   <CommandPalette accounts={allAccounts} onClose={() => (palette = false)} onAction={paletteAction} />
 {/if}
@@ -409,6 +423,7 @@
   .drawer { width: min(980px, 96vw); height: 100%; overflow-y: auto; background: var(--bg); padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--shadow); }
   .drawer header { display: flex; justify-content: space-between; align-items: center; }
   .drawer h2 { font-size: 18px; margin: 0; }
+  .drawer h2 .sub { font-size: 13px; font-weight: 400; }
   .menu-wrap { position: relative; }
   .menu-backdrop { position: fixed; inset: 0; z-index: 14; }
   .menu {
