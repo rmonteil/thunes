@@ -573,4 +573,18 @@ mod tests {
         assert_eq!(euros(123456), "1\u{202f}234,56 €");
         assert_eq!(euros(-5), "−0,05 €");
     }
+
+    #[test]
+    fn bank_operations_count_as_duplicates_within_a_few_days() {
+        let op = |date: &str, amount: Cents| ParsedOp { date: d(date), label: "X".into(), amount_cents: amount };
+        let ops = vec![op("2026-11-02", -4500), op("2026-11-02", -4500), op("2026-11-20", -999)];
+        let fps = fingerprints(&ops);
+        let existing = vec![
+            ExistingOp { date: d("2026-11-04"), amount_cents: -4500, fingerprint: "bank|E1".into(), from_bank: true },
+            ExistingOp { date: d("2026-11-10"), amount_cents: -999, fingerprint: "bank|E2".into(), from_bank: true },
+        ];
+        let dups = find_duplicates(&ops, &fps, &existing);
+        // Une seule opération bancaire de 45 € : un seul doublon ; 9,99 € dix jours plus tôt n'en est pas un.
+        assert_eq!(dups, vec![Some("banque".to_owned()), None, None]);
+    }
 }
