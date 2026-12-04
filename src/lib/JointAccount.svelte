@@ -2,7 +2,7 @@
   // Compte commun : chacun saisit ses revenus du mois, on fixe le budget, et
   // l'application calcule le virement de chacun. Elle conseille aussi le budget
   // d'après les dépenses réelles du compte, après une synchronisation.
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import {
     api, errorMessage,
     type Account, type JointOverview, type JointPlan, type JointSettings, type Person, type PlanInput, type SplitMode,
@@ -13,9 +13,9 @@
   let {
     accounts = [],
     persons = [],
-    onChanged = () => {},
+    version = 0,
     onImport = () => {},
-  }: { accounts?: Account[]; persons?: Person[]; onChanged?: () => void; onImport?: () => void } = $props();
+  }: { accounts?: Account[]; persons?: Person[]; version?: number; onImport?: () => void } = $props();
 
   const MODES: { key: SplitMode; label: string; help: string }[] = [
     { key: "prorata", label: "Au prorata des revenus", help: "Chacun verse la même part de ses revenus : qui gagne 60 % des revenus du foyer paie 60 % du budget." },
@@ -82,6 +82,15 @@
   onMount(() => load(null));
 
   const dirty = $derived(!!draft && JSON.stringify(draft) !== savedJson);
+
+  // Données changées ailleurs (synchro, import…) : on recharge, sauf si une saisie
+  // est en cours, pour ne pas l'écraser.
+  let seenVersion = untrack(() => version);
+  $effect(() => {
+    if (version === seenVersion) return;
+    seenVersion = version;
+    if (!untrack(() => dirty)) load();
+  });
 
   // Aperçu en direct à chaque modification de la saisie.
   let previewTimer: ReturnType<typeof setTimeout> | undefined;

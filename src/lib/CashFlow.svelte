@@ -12,9 +12,14 @@
   import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, monthlyOf } from "./financeLabels";
   import { money0, moneyCompact, shareOf } from "./format";
   import { isoDate, monthRange, openOperations } from "./nav.svelte";
-  import { cssVar } from "./theme";
+  import { cssVar } from "./theme.svelte";
 
-  let { scope, persons = [], onChanged = () => {} }: { scope: Scope; persons?: Person[]; onChanged?: () => void } = $props();
+  let {
+    scope,
+    persons = [],
+    version = 0,
+    onChanged = () => {},
+  }: { scope: Scope; persons?: Person[]; version?: number; onChanged?: () => void } = $props();
 
   type Period = "mois" | "3m" | "12m" | "annee" | "annee_prec";
   const PERIODS: [Period, string][] = [
@@ -63,8 +68,10 @@
       error = errorMessage(e);
     }
   }
+  // `version` change quand les données changent (synchro, import, budget enregistré) :
+  // on recharge les chiffres sans recréer l'écran, le panneau « Mon budget » reste ouvert.
   $effect(() => {
-    void [period, JSON.stringify(scope)];
+    void [period, JSON.stringify(scope), version];
     load();
   });
   onMount(async () => {
@@ -89,8 +96,7 @@
     saveTimer = setTimeout(async () => {
       try {
         await api.saveFinanceProfile(snap);
-        await load();
-        onChanged();
+        onChanged(); // recharge tout, y compris cet écran via `version`
       } catch (e) {
         error = errorMessage(e);
       }

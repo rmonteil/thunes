@@ -10,8 +10,9 @@
     scope,
     accounts,
     persons = [],
+    version = 0,
     onChanged,
-  }: { scope: Scope; accounts: Account[]; persons?: Person[]; onChanged: () => void } = $props();
+  }: { scope: Scope; accounts: Account[]; persons?: Person[]; version?: number; onChanged: () => void } = $props();
 
   const TABS: [BudgetTab, string][] = [
     ["flux", "Vue d'ensemble"],
@@ -27,12 +28,12 @@
     {/each}
   </div>
   {#if nav.budgetTab === "flux"}
-    <CashFlow {scope} {persons} {onChanged} />
+    <CashFlow {scope} {persons} {version} {onChanged} />
   {:else if nav.budgetTab === "operations"}
-    <Operations {scope} {accounts} {onChanged} />
+    <Operations {scope} {accounts} {version} {onChanged} />
   {:else}
     <p class="muted small">Le compte commun ne dépend pas du filtre de personnes : il concerne tout le foyer.</p>
-    <JointAccount {accounts} {persons} {onChanged} onImport={openImport} />
+    <JointAccount {accounts} {persons} {version} onImport={openImport} />
   {/if}
 </div>
 

@@ -13,7 +13,7 @@
     today,
   } from "./format";
   import Chart from "./Chart.svelte";
-  import { cssVar } from "./theme";
+  import { cssVar } from "./theme.svelte";
 
   let {
     account,

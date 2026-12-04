@@ -20,6 +20,7 @@
   import { go, nav, openImport, type View } from "$lib/nav.svelte";
   import type { AccountKind, Link, SyncReport } from "$lib/api";
   import { ago } from "$lib/format";
+  import { themeChanged } from "$lib/theme.svelte";
 
   let status = $state<VaultStatus | null>(null);
   let data = $state<DashboardData | null>(null);
@@ -40,8 +41,12 @@
   );
   let addMenu = $state(false);
   let palette = $state(false);
-  /** Change à chaque modification des données, pour que les écrans se rechargent. */
-  let dataKey = $state(0);
+  /**
+   * Change à chaque modification des données (saisie, synchro, import…) : les écrans
+   * le reçoivent en `version` et rechargent leurs chiffres. On ne les recrée pas
+   * (`{#key}`) : cela fermait les panneaux ouverts et effaçait la saisie en cours.
+   */
+  let dataVersion = $state(0);
 
   const NAV: [View, string, string][] = [
     ["patrimoine", "Patrimoine", "◔"],
@@ -66,17 +71,16 @@
     toastTimer = setTimeout(() => (toast = ""), 4000);
   }
 
-  // Thème : automatique (système), clair ou sombre. Les graphiques lisent les couleurs
-  // une fois ; on les redessine en changeant `themeKey`.
+  // Thème : automatique (système), clair ou sombre. Les graphiques se redessinent
+  // via `themeChanged()` (voir theme.svelte.ts).
   type ThemeMode = "auto" | "light" | "dark";
   let theme = $state<ThemeMode>("auto");
-  let themeKey = $state(0);
   function applyTheme(mode: ThemeMode) {
     theme = mode;
     try { localStorage.setItem("thunes.theme", mode); } catch { /* stockage indisponible */ }
     if (mode === "auto") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = mode;
-    themeKey++;
+    themeChanged();
   }
 
   /** Synchronise toutes les connexions ; `auto` = seulement si la dernière synchro date de plus de 6 h. */
@@ -127,7 +131,7 @@
         api.listAccounts(),
       ]);
       if (selected) selected = allAccounts.find((a) => a.id === selected!.id) ?? null;
-      dataKey++;
+      dataVersion++;
       ind = await api.financeIndicators(scopeValue());
     } catch (e) {
       error = errorMessage(e);
@@ -162,7 +166,7 @@
     try { theme = (localStorage.getItem("thunes.theme") as ThemeMode) || "auto"; } catch { /* idem */ }
     if (theme !== "auto") document.documentElement.dataset.theme = theme;
     const mq = window.matchMedia("(prefers-color-scheme: light)");
-    const onScheme = () => { if (theme === "auto") themeKey++; };
+    const onScheme = () => { if (theme === "auto") themeChanged(); };
     mq.addEventListener("change", onScheme);
     refreshStatus();
     const onKey = (e: KeyboardEvent) => {
@@ -260,13 +264,10 @@
         <ScopeBar onChange={refresh} categories={false} />
       {/if}
 
-      {#key themeKey}
       {#if nav.view === "budget"}
-        {#key dataKey}
-          <Budget scope={personsScope()} accounts={allAccounts} persons={people.list} onChanged={refresh} />
-        {/key}
+        <Budget scope={personsScope()} accounts={allAccounts} persons={people.list} version={dataVersion} onChanged={refresh} />
       {:else if nav.view === "objectifs"}
-        {#key dataKey}<Goals scope={scopeValue()} persons={people.list} />{/key}
+        <Goals scope={scopeValue()} persons={people.list} version={dataVersion} />
       {:else if nav.view === "transmission"}
         <People accounts={allAccounts} onChanged={refresh} mode="transmission" />
       {:else if nav.view === "reglages"}
@@ -302,7 +303,6 @@
         <Dashboard {data} {ind} onOpen={(a) => (selected = a)} />
         {#if ind}<Investments {ind} onOpen={(id) => (selected = allAccounts.find((a) => a.id === id) ?? null)} />{/if}
       {/if}
-      {/key}
     </main>
   </div>
 

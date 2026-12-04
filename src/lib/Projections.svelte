@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { api, errorMessage, type AccountKind, type Assumption, type Position, type Projection, type Scenario } from "./api";
   import Chart from "./Chart.svelte";
   import { INVESTMENT_KINDS, KIND_CATEGORY, KIND_LABELS, categoryColorVar, date, money0, moneyCompact, percent, shareOf } from "./format";
-  import { cssVar } from "./theme";
+  import { cssVar } from "./theme.svelte";
   import { scopeValue } from "./scope.svelte";
   import { go } from "./nav.svelte";
 
   /** `fireTarget` : objectif d'indépendance financière, proposé comme objectif de scénario. */
-  let { fireTarget = null }: { fireTarget?: number | null } = $props();
+  let { fireTarget = null, version = 0 }: { fireTarget?: number | null; version?: number } = $props();
   let referenceInflation = $state(0.02);
 
   let positions = $state<Position[]>([]);
@@ -25,7 +25,8 @@
   const ALL_KINDS = Object.keys(KIND_LABELS) as AccountKind[];
   const SCENARIO_COLORS = [1, 2, 3, 5, 7, 6].map((i) => `var(--series-${i})`);
 
-  onMount(async () => {
+  /** `reloading` : données changées ailleurs (synchro…), on garde les scénarios en cours d'édition. */
+  async function loadContext(reloading: boolean) {
     try {
       const ctx = await api.projectionContext(scopeValue());
       positions = ctx.positions;
@@ -33,6 +34,7 @@
       ceilings = ctx.ceilings;
       ratesAsOf = ctx.rates_as_of;
       referenceInflation = ctx.reference_inflation;
+      if (reloading) return;
       // Scénarios enregistrés avant l'ajout de ces réglages.
       scenarios = ctx.scenarios.map((x) => ({
         ...x,
@@ -46,12 +48,20 @@
     } finally {
       loading = false;
     }
+  }
+  onMount(() => loadContext(false));
+  let seenVersion = untrack(() => version);
+  $effect(() => {
+    if (version === seenVersion) return;
+    seenVersion = version;
+    loadContext(true);
   });
 
   // Recalcul (rapide, en Rust) et sauvegarde différés à chaque modification.
   let runTimer: ReturnType<typeof setTimeout> | undefined;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
+    void version; // patrimoine changé : on recalcule
     const snapshot = JSON.parse(JSON.stringify(scenarios)) as Scenario[];
     if (snapshot.length === 0) return;
     clearTimeout(runTimer);

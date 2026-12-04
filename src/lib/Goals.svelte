@@ -6,12 +6,13 @@
   import { KIND_LABELS, date, money0, moneyCompact } from "./format";
   import { go } from "./nav.svelte";
 
-  let { scope, persons = [] }: { scope: Scope; persons?: Person[] } = $props();
+  let { scope, persons = [], version = 0 }: { scope: Scope; persons?: Person[]; version?: number } = $props();
 
   let ind = $state<Indicators | null>(null);
   let error = $state("");
 
   $effect(() => {
+    void version;
     const s = JSON.parse(JSON.stringify(scope)) as Scope;
     api.financeIndicators(s).then((x) => { ind = x; error = ""; }).catch((e) => (error = errorMessage(e)));
   });
@@ -78,7 +79,7 @@
   {/if}
 
   {#key JSON.stringify(scope)}
-    <Projections fireTarget={ind?.fire.target_cents ?? null} />
+    <Projections fireTarget={ind?.fire.target_cents ?? null} {version} />
   {/key}
 
   {#if ind && (ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}

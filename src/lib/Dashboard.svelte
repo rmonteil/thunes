@@ -5,7 +5,7 @@
     CATEGORIES, CATEGORY_LABELS, KIND_CATEGORY, KIND_LABELS, categoryColorVar,
     date, money, money0, moneyCompact, percent, shareOf, signedMoney,
   } from "./format";
-  import { cssVar } from "./theme";
+  import { cssVar } from "./theme.svelte";
   import Avatar from "./Avatar.svelte";
   import { CATEGORY_LABELS as CAT } from "./format";
   import { RIGHT_LABELS, people, personById, personColor, scope } from "./scope.svelte";

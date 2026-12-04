@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type Valuation } from "./api";
   import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
-  import { cssVar } from "./theme";
+  import { cssVar } from "./theme.svelte";
 
   let {
     account,
@@ -40,8 +41,9 @@
     }
   }
 
-  async function load() {
+  async function load(resetInputs = true) {
     valuations = await api.listValuations(account.id);
+    if (!resetInputs) return;
     if (showFee || showOpened) meta = await api.accountMeta(account.id);
     newInvested = lastInvested() !== null ? (lastInvested()! / 100).toFixed(2).replace(".", ",") : "";
   }
@@ -62,10 +64,15 @@
     return { delta: cur - inv, pct: inv > 0 ? (cur - inv) / inv : null, inv, on, stale };
   });
 
+  // Après une synchro ou une saisie, `account` est un nouvel objet pour le même compte :
+  // on relit les valeurs, mais on ne remet les champs à zéro qu'en changeant de compte
+  // (sinon la saisie en cours était effacée).
+  let loadedId: number | null = null;
   $effect(() => {
-    void account.id;
-    confirmDelete = false;
-    load();
+    const changed = account.id !== loadedId;
+    loadedId = account.id;
+    if (changed) confirmDelete = false;
+    untrack(() => load(changed));
   });
 
   async function add(e: SubmitEvent) {

@@ -17,8 +17,9 @@
   let {
     scope = null,
     accounts,
+    version = 0,
     onChanged,
-  }: { scope?: Scope | null; accounts: Account[]; onChanged: () => void } = $props();
+  }: { scope?: Scope | null; accounts: Account[]; version?: number; onChanged: () => void } = $props();
 
   const PAGE = 100;
   type Period = "3m" | "12m" | "annee" | "annee_prec" | "tout" | "perso";
@@ -141,7 +142,7 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastText = "";
   $effect(() => {
-    void [period, from, to, accountIds.join(","), category, direction, minEuros, maxEuros, includeInternal, sort, offset, JSON.stringify(scope)];
+    void [period, from, to, accountIds.join(","), category, direction, minEuros, maxEuros, includeInternal, sort, offset, JSON.stringify(scope), version];
     const t = text;
     clearTimeout(timer);
     if (t !== lastText) {
