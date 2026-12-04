@@ -3,12 +3,47 @@
 
 use chrono::NaiveDate;
 use rusqlite::{OptionalExtension, Row, params};
+use serde::{Deserialize, Serialize};
 
 use super::{Store, parse_date};
 use crate::error::{Error, Result};
+use crate::salary::pdf::PayslipDraft;
 use crate::salary::{self, ExtraKind, PayExtra, Payslip, TaxNotice};
 
 const TAX_NOTICE_KEY: &str = "tax_notice";
+/// Bulletins importés pas encore validés : gardés dans le coffre (chiffré) pour
+/// reprendre la vérification après une fermeture de l'application.
+const PAYSLIP_QUEUE_KEY: &str = "payslip_queue";
+
+/// Bulletin lu dans un fichier et en attente de vérification.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QueuedPayslip {
+    /// Nom du fichier (et rang du bulletin quand un PDF en contient plusieurs).
+    pub file: String,
+    pub draft: PayslipDraft,
+}
+
+impl QueuedPayslip {
+    /// Même personne, même mois, même employeur ; sans mois lu, même fichier.
+    fn key(&self) -> (i64, String, String) {
+        let p = &self.draft.payslip;
+        let month = if p.month.is_empty() { format!("?{}", self.file) } else { p.month.clone() };
+        (p.person_id, month, p.employer.trim().to_lowercase())
+    }
+}
+
+/// Résultat de l'ajout de bulletins lus à la file « à vérifier ».
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct QueueAdd {
+    /// File complète après l'ajout, dans l'ordre de vérification.
+    pub queue: Vec<QueuedPayslip>,
+    pub added: usize,
+    /// Déjà dans la file : la version en attente (peut-être déjà corrigée) est gardée.
+    pub already_queued: usize,
+    /// Bulletins déjà enregistrés pour ce mois : pas remis dans la file, sauf
+    /// demande explicite (ils remplaceraient les montants corrigés).
+    pub already_saved: Vec<QueuedPayslip>,
+}
 
 const PAYSLIP_COLS: &str = "id, person_id, month, employer, gross_cents, net_before_tax_cents, net_taxable_cents,
     tax_cents, tax_rate, net_paid_cents, bonus_cents, health_cents, provident_cents, meal_employee_cents,
@@ -57,6 +92,47 @@ impl Store {
             }
         let v = serde_json::to_string(notice).map_err(|e| Error::Invalid(e.to_string()))?;
         self.set_setting(TAX_NOTICE_KEY, &v)
+    }
+
+    /// Bulletins importés qui attendent d'être vérifiés.
+    pub fn payslip_queue(&self) -> Result<Vec<QueuedPayslip>> {
+        Ok(self.get_setting(PAYSLIP_QUEUE_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+    }
+
+    /// Remplace la file (bulletin validé ou ignoré, correction en cours).
+    pub fn set_payslip_queue(&self, queue: &[QueuedPayslip]) -> Result<()> {
+        if queue.is_empty() {
+            self.conn.execute("DELETE FROM settings WHERE key = ?1", [PAYSLIP_QUEUE_KEY])?;
+            return Ok(());
+        }
+        self.set_setting(PAYSLIP_QUEUE_KEY, &serde_json::to_string(queue).map_err(|e| Error::Invalid(e.to_string()))?)
+    }
+
+    /// Ajoute des bulletins lus à la file, sans doublon : un bulletin déjà en
+    /// attente garde sa version (et ses corrections) ; un bulletin déjà
+    /// enregistré n'est repris que si `include_saved`.
+    pub fn enqueue_payslips(&self, items: Vec<QueuedPayslip>, include_saved: bool) -> Result<QueueAdd> {
+        let mut queue = self.payslip_queue()?;
+        let mut added = vec![];
+        let mut already_queued = 0;
+        let mut already_saved = vec![];
+        for it in items {
+            if queue.iter().chain(added.iter()).any(|q: &QueuedPayslip| q.key() == it.key()) {
+                already_queued += 1;
+                continue;
+            }
+            let p = &it.draft.payslip;
+            if !include_saved && !p.month.is_empty() && self.find_payslip(p.person_id, &p.month, &p.employer)?.is_some() {
+                already_saved.push(it);
+                continue;
+            }
+            added.push(it);
+        }
+        added.sort_by(|a, b| a.draft.payslip.month.cmp(&b.draft.payslip.month));
+        let n = added.len();
+        queue.extend(added);
+        self.set_payslip_queue(&queue)?;
+        Ok(QueueAdd { queue, added: n, already_queued, already_saved })
     }
 
     /// Tous les bulletins, du plus ancien au plus récent.
@@ -296,6 +372,43 @@ mod tests {
         // futur refusé
         p.month = "2026-06".into();
         assert!(s.save_payslip(&p, today).is_err());
+    }
+
+    #[test]
+    fn file_a_verifier_persistante_et_sans_doublon() {
+        let s = Store::in_memory().unwrap();
+        let me = s.me().unwrap();
+        let today = d("2026-04-15");
+        let item = |month: &str, file: &str| QueuedPayslip {
+            file: file.into(),
+            draft: PayslipDraft {
+                payslip: Payslip { person_id: me, month: month.into(), employer: "ACME".into(), net_paid_cents: 2_000_00, ..Default::default() },
+                evidence: Default::default(),
+                notes: vec![],
+                person_guessed: false,
+                ocr: true,
+                found: 3,
+            },
+        };
+        assert!(s.payslip_queue().unwrap().is_empty());
+        s.save_payslip(&item("2026-01", "a").draft.payslip, today).unwrap();
+        let r = s.enqueue_payslips(vec![item("2026-03", "c"), item("2026-01", "a"), item("2026-02", "b")], false).unwrap();
+        assert_eq!((r.added, r.already_queued, r.already_saved.len()), (2, 0, 1));
+        // triés par mois, et retrouvés après « fermeture »
+        let q = s.payslip_queue().unwrap();
+        assert_eq!(q.iter().map(|x| x.file.as_str()).collect::<Vec<_>>(), ["b", "c"]);
+        // correction en cours gardée ; un réimport ne l'écrase pas et ne double rien
+        let mut q2 = q.clone();
+        q2[0].draft.payslip.net_paid_cents = 2_100_00;
+        s.set_payslip_queue(&q2).unwrap();
+        let r = s.enqueue_payslips(vec![item("2026-02", "b"), item("2026-03", "c"), item("", "illisible")], false).unwrap();
+        assert_eq!((r.added, r.already_queued), (1, 2));
+        assert_eq!(r.queue[0].draft.payslip.net_paid_cents, 2_100_00);
+        // un bulletin déjà enregistré n'est repris que sur demande
+        let r = s.enqueue_payslips(vec![item("2026-01", "a")], true).unwrap();
+        assert_eq!(r.added, 1);
+        s.set_payslip_queue(&[]).unwrap();
+        assert!(s.payslip_queue().unwrap().is_empty());
     }
 
     #[test]

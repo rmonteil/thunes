@@ -20,6 +20,7 @@ mod crypto;
 mod deposits;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};
+pub use salary::{QueueAdd, QueuedPayslip};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
 
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.

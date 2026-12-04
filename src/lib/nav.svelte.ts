@@ -74,11 +74,17 @@ export const nav = $state<{
   intent: null,
 });
 
-export type Intent = "payslip" | "tax_notice" | "new_person";
+export type Intent = "payslip" | "payslip_queue" | "tax_notice" | "new_person";
 
 /** Budget › Salaire et impôts, formulaire d'un nouveau bulletin ouvert. */
 export function openPayslipForm() {
   nav.intent = "payslip";
+  go("budget", "salaire");
+}
+
+/** Budget › Salaire et impôts, reprise des bulletins importés à vérifier. */
+export function openPayslipQueue() {
+  nav.intent = "payslip_queue";
   go("budget", "salaire");
 }
 

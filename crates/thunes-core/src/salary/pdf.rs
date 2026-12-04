@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::Payslip;
 use crate::error::{Error, Result};
@@ -19,18 +19,23 @@ use crate::import::text::{normalize, parse_amount, parse_date};
 use crate::model::Cents;
 
 /// Bulletin lu, à vérifier avant enregistrement.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PayslipDraft {
     pub payslip: Payslip,
     /// Ligne du bulletin d'où vient chaque montant (clé = nom du champ).
+    #[serde(default)]
     pub evidence: BTreeMap<String, String>,
     /// Ce qui n'a pas été trouvé ou reste douteux.
+    #[serde(default)]
     pub notes: Vec<String>,
     /// Personne reconnue par son nom dans le bulletin.
+    #[serde(default)]
     pub person_guessed: bool,
     /// Lu par reconnaissance de texte (scan ou photo) : à vérifier de près.
+    #[serde(default)]
     pub ocr: bool,
     /// Nombre de montants principaux trouvés (net payé, brut, net imposable, impôt…).
+    #[serde(default)]
     pub found: usize,
 }
 

@@ -1537,6 +1537,9 @@ export const api = {
   savePayExtra: (extra: PayExtra) => invoke<number>("save_pay_extra", { extra }),
   deletePayExtra: (id: number) => invoke<void>("delete_pay_extra", { id }),
   payslipRead: (bytes: number[]) => invoke<PayslipDraft[]>("payslip_read", { bytes }),
+  payslipQueue: () => invoke<QueuedPayslip[]>("payslip_queue"),
+  enqueuePayslips: (items: QueuedPayslip[], includeSaved: boolean) => invoke<QueueAdd>("enqueue_payslips", { items, includeSaved }),
+  setPayslipQueue: (queue: QueuedPayslip[]) => invoke<void>("set_payslip_queue", { queue }),
   linkSalaryBudget: (personId: number, linked: boolean) => invoke<void>("link_salary_budget", { personId, linked }),
   taxNotice: () => invoke<TaxNotice>("tax_notice"),
   householdTax: (scope: Scope | null = null) => invoke<TaxEstimate | null>("household_tax_estimate", { scope }),
@@ -1612,6 +1615,18 @@ export interface PayslipDraft {
   ocr: boolean;
   /** Nombre de montants principaux trouvés. */
   found: number;
+}
+/** Bulletin lu dans un fichier, en attente de vérification (gardé dans le coffre). */
+export interface QueuedPayslip {
+  file: string;
+  draft: PayslipDraft;
+}
+export interface QueueAdd {
+  queue: QueuedPayslip[];
+  added: number;
+  already_queued: number;
+  /** Déjà enregistrés pour ce mois : pas remis dans la file. */
+  already_saved: QueuedPayslip[];
 }
 export interface SalaryYear {
   year: number;
