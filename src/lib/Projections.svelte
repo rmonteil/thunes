@@ -11,6 +11,8 @@
   /** `fireTarget` : objectif d'indépendance financière, proposé comme objectif de scénario. */
   let { fireTarget = null, version = 0 }: { fireTarget?: number | null; version?: number } = $props();
   let referenceInflation = $state(0.02);
+  let currentTmi = $state<number | null>(null);
+  let currentTmiNotice = $state(false);
 
   let positions = $state<Position[]>([]);
   let defaults = $state<Record<string, Assumption>>({});
@@ -35,6 +37,8 @@
       ceilings = ctx.ceilings;
       ratesAsOf = ctx.rates_as_of;
       referenceInflation = ctx.reference_inflation;
+      currentTmi = ctx.current_tmi;
+      currentTmiNotice = ctx.current_tmi_from_notice;
       if (reloading) return;
       // Scénarios enregistrés avant l'ajout de ces réglages.
       scenarios = ctx.scenarios.map((x) => ({
@@ -388,6 +392,13 @@
           <select class="input" value={String(s.per_tmi)} onchange={(e) => (s.per_tmi = +e.currentTarget.value)}>
             {#each [0, 0.11, 0.3, 0.41, 0.45] as t}<option value={String(t)}>{Math.round(t * 100)} %</option>{/each}
           </select>
+          {#if currentTmi != null}
+            <small class="muted">
+              Ta tranche aujourd'hui : {Math.round(currentTmi * 100)} % ({currentTmiNotice ? "d'après ton avis d'impôt" : "estimée d'après tes revenus"}).
+              À la retraite, les revenus baissent et la tranche aussi, le plus souvent.
+              <button type="button" class="bridge" onclick={() => go("budget", "salaire")}>Mon impôt</button>
+            </small>
+          {/if}
         </label>
         <label class="check">
           <input type="checkbox" bind:checked={s.per_deducted} />

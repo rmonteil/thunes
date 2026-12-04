@@ -224,6 +224,22 @@ fn get_property_report(state: State<'_, AppState>, account_id: i64) -> Result<Op
     })
 }
 
+/// « Et si je remboursais ? » : simulation d'un remboursement anticipé, sans rien enregistrer.
+#[tauri::command]
+fn loan_prepay_simulation(
+    state: State<'_, AppState>,
+    account_id: i64,
+    index: usize,
+    amount_cents: i64,
+    keep_payment: bool,
+) -> Result<thunes_core::loan::PrepaySimulation> {
+    state.with_store(|s| {
+        let p = s.get_property(account_id)?.ok_or_else(|| Error::Invalid("Bien introuvable.".into()))?;
+        let loan = p.loans.get(index).ok_or_else(|| Error::Invalid("Prêt introuvable.".into()))?;
+        Ok(thunes_core::loan::simulate_prepayment(loan, Local::now().date_naive(), amount_cents, keep_payment))
+    })
+}
+
 /// Aperçu d'un prêt pendant la saisie (tableau, coût total, TAEG).
 #[tauri::command]
 fn loan_preview(loan: Loan) -> Result<LoanSummary> {
@@ -349,6 +365,7 @@ pub fn run() {
             list_properties,
             update_property,
             get_property_report,
+            loan_prepay_simulation,
             loan_preview,
             loan_table_preview,
             market_imports,
@@ -404,6 +421,7 @@ pub fn run() {
             people::delete_donation,
             people::simulate_gift,
             people::life_insurance_report,
+            people::succession_report,
             people::save_life_contract,
             people::standard_clause,
             people::couple_union,
@@ -425,6 +443,9 @@ pub fn run() {
             salary::delete_pay_extra,
             salary::payslip_read,
             salary::link_salary_budget,
+            salary::tax_notice,
+            salary::household_tax_estimate,
+            salary::set_tax_notice,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");

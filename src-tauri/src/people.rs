@@ -116,6 +116,12 @@ pub fn life_insurance_report(state: State<'_, AppState>, absent: Vec<i64>) -> Re
     })
 }
 
+/// Droits de succession hors assurance vie de « Moi » et du conjoint, aujourd'hui.
+#[tauri::command]
+pub fn succession_report(state: State<'_, AppState>) -> Result<Vec<thunes_core::life_insurance::SuccessionEstimate>> {
+    state.with_store(|s| s.succession_estimates(Local::now().date_naive(), &[]))
+}
+
 #[tauri::command]
 pub fn couple_union(state: State<'_, AppState>) -> Result<Option<Union>> {
     state.with_store(|s| s.couple_union())

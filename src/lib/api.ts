@@ -167,6 +167,15 @@ export interface LoanMonth {
   insurance_cents: number;
 }
 
+export interface PrepaySimulation {
+  interest_saved_cents: number;
+  insurance_saved_cents: number;
+  penalty_cents: number;
+  end_date: string;
+  new_end_date: string;
+  payment_cents: number;
+  new_payment_cents: number;
+}
 export interface LoanSummary {
   index: number;
   label: string;
@@ -180,6 +189,7 @@ export interface LoanSummary {
   paid_principal_cents: number;
   paid_interest_cents: number;
   paid_insurance_cents: number;
+  insurance_initial_rate_pct: number | null;
   total_interest_cents: number;
   total_insurance_cents: number;
   fees_cents: number;
@@ -547,6 +557,8 @@ export interface ProjectionContext {
   rates_as_of: string;
   /** Inflation de l'hypothèse générale (Réglages › Hypothèses). */
   reference_inflation: number;
+  current_tmi: number | null;
+  current_tmi_from_notice: boolean;
 }
 
 // ------------------------------------------------------------------ import
@@ -822,6 +834,7 @@ export interface Budget {
   /** Intérêts et assurance du mois : des coûts (le capital est de l'épargne). */
   loan_interest_monthly_cents: number;
   loan_insurance_monthly_cents: number;
+  loan_account_ids: number[];
   savings_capacity_monthly_cents: number;
   remaining_to_live_monthly_cents: number;
   savings_rate: number | null;
@@ -960,6 +973,7 @@ export interface Indicators {
   health: { score: number | null; parts: { key: string; label: string; score: number; weight: number; detail: string }[] };
   peers: { age: number; bracket: string; median_gross_cents: number; gross_cents: number; ratio: number } | null;
   insights: Insight[];
+  ifi: { taxable_cents: number; duty_cents: number; main_home_allowance_cents: number; debts_cents: number };
 }
 
 // ------------------------------------------------------------------ personnes
@@ -1117,6 +1131,27 @@ export interface Estate {
   heirs: [number, number][];
   /** Faux s'il peut exister d'autres héritiers non modélisés : droits minimum. */
   complete: boolean;
+  gross_cents: number;
+  debts_cents: number;
+  insurance_repaid_cents: number;
+  main_home_allowance_cents: number;
+  funeral_cents: number;
+}
+export interface HeirDuty {
+  person_id: number;
+  name: string;
+  fraction: number;
+  share_cents: number;
+  recalled_cents: number;
+  allowance_cents: number;
+  exempt: boolean;
+  duties_cents: number;
+}
+export interface SuccessionEstimate {
+  deceased_id: number;
+  estate: Estate;
+  heirs: HeirDuty[];
+  duties_cents: number;
 }
 
 export interface DeferredContract {
@@ -1359,6 +1394,8 @@ export const api = {
   listProperties: () => invoke<Property[]>("list_properties"),
   propertyReport: (accountId: number) => invoke<PropertyReport | null>("get_property_report", { accountId }),
   loanPreview: (loan: Loan) => invoke<LoanSummary>("loan_preview", { loan }),
+  loanPrepaySimulation: (accountId: number, index: number, amountCents: number, keepPayment: boolean) =>
+    invoke<PrepaySimulation>("loan_prepay_simulation", { accountId, index, amountCents, keepPayment }),
   loanTablePreview: (fileName: string, bytes: number[], firstDue: string) =>
     invoke<ParsedTable>("loan_table_preview", { fileName, bytes, firstDue }),
   marketImports: () => invoke<MarketImport[]>("market_imports"),
@@ -1371,6 +1408,7 @@ export const api = {
     invoke<SyncReport>("add_coinbase", { keyName, privateKey }),
   addBinance: (apiKey: string, secretKey: string) => invoke<SyncReport>("add_binance", { apiKey, secretKey }),
   cryptoView: () => invoke<CryptoView>("crypto_view"),
+  successionReport: () => invoke<SuccessionEstimate[]>("succession_report"),
   cryptoImportPreview: (bytes: number[]) => invoke<CryptoPreview | null>("crypto_import_preview", { bytes }),
   cryptoImport: (bytes: number[]) => invoke<CryptoImported>("crypto_import", { bytes }),
   cryptoRefresh: () => invoke<PriceRefresh>("crypto_refresh"),
@@ -1430,6 +1468,9 @@ export const api = {
   deletePayExtra: (id: number) => invoke<void>("delete_pay_extra", { id }),
   payslipRead: (bytes: number[]) => invoke<PayslipDraft>("payslip_read", { bytes }),
   linkSalaryBudget: (personId: number, linked: boolean) => invoke<void>("link_salary_budget", { personId, linked }),
+  taxNotice: () => invoke<TaxNotice>("tax_notice"),
+  householdTax: (scope: Scope | null = null) => invoke<TaxEstimate | null>("household_tax_estimate", { scope }),
+  setTaxNotice: (notice: TaxNotice) => invoke<void>("set_tax_notice", { notice }),
   saveFinanceProfile: (profile: FinanceProfile) => invoke<void>("save_finance_profile", { profile }),
   accountMeta: (id: number) => invoke<AccountMeta>("account_meta", { id }),
   setAccountMeta: (id: number, meta: AccountMeta) => invoke<void>("set_account_meta", { id, meta }),
@@ -1560,6 +1601,31 @@ export interface SalaryReport {
   payslips: number;
   median_net_monthly_cents: number;
 }
+export interface TaxEstimate {
+  taxable_cents: number;
+  parts: number;
+  couple: boolean;
+  single_parent: boolean;
+  tax_cents: number;
+  marginal_rate: number;
+  effective_rate: number;
+  average_rate: number | null;
+  qf_capped: boolean;
+  decote_cents: number;
+  from_notice: boolean;
+  per_room_cents: number | null;
+  withholding_rate: number | null;
+  computed_parts: number;
+}
+export interface TaxNotice {
+  year: number | null;
+  taxable_cents: number | null;
+  rfr_cents: number | null;
+  parts: number | null;
+  withholding_rate: number | null;
+  per_room_cents: number | null;
+  lives_alone: boolean | null;
+}
 export interface SavingsStep {
   key: string;
   title: string;
@@ -1567,6 +1633,7 @@ export interface SavingsStep {
   amount_cents: number | null;
   gain_cents: number | null;
   done: boolean;
+  skipped: boolean;
   view: string | null;
   tab: string | null;
   action: string | null;
@@ -1583,7 +1650,7 @@ export interface SalaryAdvice {
   max_rate: number | null;
   actual_monthly_cents: number | null;
   actual_source: "operations" | "patrimoine" | "budget" | "aucune";
-  tax: { taxable_cents: number; parts: number; tax_cents: number; marginal_rate: number; average_rate: number | null } | null;
+  tax: TaxEstimate | null;
   steps: SavingsStep[];
   notes: string[];
 }

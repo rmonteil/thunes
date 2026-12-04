@@ -4,6 +4,7 @@
   // avantages fiscaux. Tout ce qui regarde vers l'avenir, au même endroit.
   import { api, errorMessage, type Indicators, type Person, type Scope } from "./api";
   import Projections from "./Projections.svelte";
+  import SavingsPlan from "./SavingsPlan.svelte";
   import { KIND_LABELS, date, money0, moneyCompact } from "./format";
   import { go, openAccount } from "./nav.svelte";
 
@@ -69,7 +70,7 @@
       <div class="card kpi"><span class="muted small">Autonomie avec tout le financier</span><b class="num">{ind.runway.financial_months !== null ? yearsMonths(Math.round(ind.runway.financial_months)) : "—"}</b><span class="muted small">en ne gardant que les dépenses contraintes</span></div>
       {#if ind.debt.borrowing_capacity_25y_cents !== null}
         <div class="card kpi"><span class="muted small">Capacité d'emprunt (25 ans)</span><b class="num">{moneyCompact(ind.debt.borrowing_capacity_25y_cents)}</b>
-          <span class="muted small">{money0(ind.debt.extra_capacity_monthly_cents ?? 0)} / mois de marge à {pct(ind.debt.assumed_rate, 1)}</span></div>
+          <span class="muted small">{money0(ind.debt.extra_capacity_monthly_cents ?? 0)} / mois de marge à {pct(ind.debt.assumed_rate, 1)}, assurance comprise, hors apport et frais de notaire</span></div>
       {/if}
       {#if ind.peers}
         <div class="card kpi"><span class="muted small">Face aux ménages de {ind.peers.bracket}</span><b class="num">{pct(ind.peers.ratio)}</b>
@@ -81,6 +82,8 @@
   {#key JSON.stringify(scope)}
     <Projections fireTarget={ind?.fire.target_cents ?? null} {version} />
   {/key}
+
+  <SavingsPlan {scope} {version} />
 
   {#if ind && (ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}
     <section class="grid">
@@ -98,10 +101,10 @@
         {#each ind.ceilings.per as p}
           <p class="small">Plafond de déduction PER{persons.length > 1 && p.person_id !== null ? ` de ${persons.find((x) => x.id === p.person_id)?.name ?? "?"}` : ""} : <b class="num">{money0(p.ceiling_cents)}</b>
             {#if p.from_payslips}
-              <span class="muted">Calculé sur le net imposable de tes bulletins de paie ({money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt (rubrique « plafond épargne retraite »), avec les reliquats des 3 années précédentes.</span>
-              <button class="bridge small" onclick={() => go("budget", "salaire")}>Voir mon salaire</button>
+              <span class="muted">Calculé sur le net imposable de tes bulletins de paie ({money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt (rubrique « plafond épargne retraite »), avec les plafonds non utilisés des années passées (reportables 5 ans à partir de ceux de 2026).</span>
+              <button class="bridge small" onclick={() => go("budget", "salaire")}>Saisir mon avis d'impôt</button>
             {:else}
-              <span class="muted">Estimation : 10 % de tes revenus d'activité, remontés du net versé au net imposable. Le montant exact figure sur ton avis d'impôt (rubrique « plafond épargne retraite »), avec les reliquats des années précédentes.</span>
+              <span class="muted">Estimation : 10 % de tes revenus d'activité, remontés du net versé au net imposable. Le montant exact figure sur ton avis d'impôt (rubrique « plafond épargne retraite »), avec les plafonds non utilisés des années passées.</span>
               <button class="bridge small" onclick={() => go("budget", "salaire")}>Le calculer depuis mes bulletins de paie</button>
             {/if}</p>
         {/each}

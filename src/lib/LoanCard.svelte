@@ -1,14 +1,41 @@
 <script lang="ts">
   // Crédit d'un bien dans sa fiche : où part chaque échéance, ce qui est déjà payé,
   // ce que coûte le crédit, et le tableau d'amortissement complet.
-  import type { LoanMonth, LoanSummary } from "./api";
+  import { api, errorMessage, type LoanMonth, type LoanSummary, type PrepaySimulation } from "./api";
+  import Help from "./Help.svelte";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
-  import { date, money, money0, percent } from "./format";
+  import { date, money, money0, parseAmount, percent } from "./format";
   import { personById } from "./scope.svelte";
   import { LOAN_KIND_LABELS } from "./loans";
+  import { PROPERTY_HELP } from "./help";
+  const IRA = PROPERTY_HELP.ira;
 
-  let { loans, month, onEdit }: { loans: LoanSummary[]; month: LoanMonth; onEdit: () => void } = $props();
+  let { loans, month, onEdit, accountId }: { loans: LoanSummary[]; month: LoanMonth; onEdit: () => void; accountId: number } = $props();
+
+  // « Et si je remboursais ? » : même moteur que la fiche, rien n'est enregistré.
+  let simAmount = $state("");
+  let simKeep = $state(true);
+  let simLoan = $state(0);
+  let sim = $state<PrepaySimulation | null>(null);
+  let simError = $state("");
+  let simTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const a = parseAmount(simAmount);
+    const keep = simKeep;
+    const idx = simLoan;
+    clearTimeout(simTimer);
+    if (!a) return void (sim = null);
+    simTimer = setTimeout(() => {
+      api.loanPrepaySimulation(accountId, idx, a, keep).then((r) => { sim = r; simError = ""; }).catch((e) => (simError = errorMessage(e)));
+    }, 250);
+  });
+  const monthsBetween = (a: string, b: string) => {
+    const [ya, ma] = a.split("-").map(Number);
+    const [yb, mb] = b.split("-").map(Number);
+    return (yb - ya) * 12 + (mb - ma);
+  };
+  const lemoine = $derived(loans.find((l) => (l.insurance_initial_rate_pct ?? 0) > 0.25 && l.remaining_cents > 0));
 
   const sum = (f: (l: LoanSummary) => number) => loans.reduce((s, l) => s + f(l), 0);
   const amount = $derived(sum((l) => l.amount_cents));
@@ -106,10 +133,11 @@
   {/if}
 
   <div class="kv sub"><span>Déjà payé : capital</span><span class="num">{money0(paid.principal)}</span></div>
-  <div class="kv sub"><span>Déjà payé : intérêts{paid.insurance ? " · assurance" : ""}</span>
-    <span class="num">{money0(paid.interest)}{paid.insurance ? ` · ${money0(paid.insurance)}` : ""}</span></div>
+  <div class="kv sub"><span>Déjà payé : intérêts</span><span class="num">{money0(paid.interest)}</span></div>
+  {#if paid.insurance}<div class="kv sub"><span>Déjà payé : assurance</span><span class="num">{money0(paid.insurance)}</span></div>{/if}
   <div class="kv"><span>Coût total du crédit</span><b class="num">{money0(totalCost)}</b></div>
-  <p class="muted small">Intérêts, assurance et frais sur toute la durée{loans.length === 1 && loans[0].taeg !== null ? ` · TAEG ${loans[0].taeg.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %` : ""}.</p>
+  <p class="muted small">Intérêts, assurance et frais sur toute la durée{loans.length === 1 && loans[0].taeg !== null ? ` · TAEG ${loans[0].taeg.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %` : ""}.
+    {#if loans.some((l) => l.taeg !== null)}<Help topic="glossary.taeg" />{/if}</p>
 
   {#if loans.length > 1}
     {#each loans as l (l.index)}
@@ -121,8 +149,40 @@
   {/if}
 
   {#each coverage as [id, c]}
-    <p class="muted small">En cas de décès de {who(id)}, l'assurance rembourserait {money0(c)} aujourd'hui.</p>
+    <p class="muted small">En cas de décès de {who(id)}, l'assurance rembourserait {money0(c)} aujourd'hui.
+      {#if remaining - c > 100}Les {money0(remaining - c)} restants{loans.some((l) => l.kind === "ptz" && !l.coverage.length) ? " (dont le PTZ, sans assurance)" : ""} resteraient à rembourser.{/if}</p>
   {/each}
+  {#if lemoine}
+    <p class="note small">Ton assurance est calculée sur le capital emprunté, à environ {lemoine.insurance_initial_rate_pct!.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} % par an.
+      Depuis la loi Lemoine, tu peux en changer à tout moment, sans frais : une assurance individuelle sur le capital restant dû coûte souvent deux fois moins.
+      Sans questionnaire de santé si la part assurée est sous 200 000 € et que le prêt finit avant tes 60 ans.</p>
+  {/if}
+
+  {#if remaining > 0}
+    <details class="sim">
+      <summary>Et si je remboursais une partie maintenant ?</summary>
+      <div class="sim-form">
+        {#if loans.length > 1}
+          <label class="field"><span>Prêt</span>
+            <select class="input" bind:value={simLoan}>{#each loans as l (l.index)}<option value={l.index}>{l.label || LOAN_KIND_LABELS[l.kind]}</option>{/each}</select></label>
+        {/if}
+        <label class="field"><span>Montant remboursé</span><input class="input num" bind:value={simAmount} placeholder="ex. 10 000" inputmode="decimal" /></label>
+        <label class="field"><span>Effet</span>
+          <select class="input" bind:value={simKeep}><option value={true}>même mensualité, fin plus tôt</option><option value={false}>même durée, mensualité plus basse</option></select></label>
+      </div>
+      {#if sim}
+        {@const saved = sim.interest_saved_cents + sim.insurance_saved_cents}
+        <p class="small">
+          Tu économiserais <b>{money0(saved)}</b> d'intérêts{sim.insurance_saved_cents ? " et d'assurance" : ""}
+          {#if simKeep}et finirais en <b>{date(sim.new_end_date)}</b>{#if monthsBetween(sim.new_end_date, sim.end_date) > 0} ({monthsBetween(sim.new_end_date, sim.end_date)} mois plus tôt){/if}.
+          {:else}; ta mensualité passerait de {money0(sim.payment_cents)} à <b>{money0(sim.new_payment_cents)}</b>.{/if}
+          {#if sim.penalty_cents}La banque peut facturer jusqu'à {money0(sim.penalty_cents)} d'indemnités <Help entry={IRA} />.{/if}
+        </p>
+        <p class="muted small">Garde d'abord ton épargne de précaution. Rembourser rapporte l'équivalent du taux du prêt ({loans[simLoan]?.rate_pct.toLocaleString("fr-FR")} %) sans risque ; un placement peut rapporter plus, avec du risque.</p>
+      {/if}
+      {#if simError}<p class="error small">{simError}</p>{/if}
+    </details>
+  {/if}
 
   {#if byYear.length > 1}
     <Chart {option} height="120px" />
@@ -171,6 +231,10 @@
 
 <style>
   section { display: flex; flex-direction: column; gap: 6px; }
+  .note { padding: 8px 10px; background: var(--surface-2); border-radius: 8px; margin: 0; }
+  .sim summary { cursor: pointer; color: var(--link); font-size: 13px; }
+  .sim-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin: 8px 0; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   h3 { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin: 0 0 4px; }
   .kv { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
   .kv.sub { color: var(--text-secondary); font-size: 13px; }

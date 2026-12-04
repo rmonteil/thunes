@@ -6,7 +6,9 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use super::{Store, parse_date};
 use crate::error::{Error, Result};
-use crate::salary::{self, ExtraKind, PayExtra, Payslip};
+use crate::salary::{self, ExtraKind, PayExtra, Payslip, TaxNotice};
+
+const TAX_NOTICE_KEY: &str = "tax_notice";
 
 const PAYSLIP_COLS: &str = "id, person_id, month, employer, gross_cents, net_before_tax_cents, net_taxable_cents,
     tax_cents, tax_rate, net_paid_cents, bonus_cents, health_cents, provident_cents, meal_employee_cents,
@@ -36,6 +38,27 @@ fn payslip_from_row(r: &Row<'_>) -> rusqlite::Result<Payslip> {
 }
 
 impl Store {
+    /// Chiffres de l'avis d'impôt saisis par l'utilisateur.
+    pub fn tax_notice(&self) -> Result<Option<TaxNotice>> {
+        Ok(self
+            .get_setting(TAX_NOTICE_KEY)?
+            .and_then(|v| serde_json::from_str::<TaxNotice>(&v).ok())
+            .filter(|n| !n.is_empty()))
+    }
+
+    pub fn set_tax_notice(&self, notice: &TaxNotice) -> Result<()> {
+        if let Some(p) = notice.parts
+            && !(1.0..=20.0).contains(&p) {
+                return Err(Error::Invalid("Nombre de parts invalide : entre 1 et 20.".into()));
+            }
+        if let Some(r) = notice.withholding_rate
+            && !(0.0..=0.5).contains(&r) {
+                return Err(Error::Invalid("Taux de prélèvement invalide : entre 0 et 50 %.".into()));
+            }
+        let v = serde_json::to_string(notice).map_err(|e| Error::Invalid(e.to_string()))?;
+        self.set_setting(TAX_NOTICE_KEY, &v)
+    }
+
     /// Tous les bulletins, du plus ancien au plus récent.
     pub fn list_payslips(&self) -> Result<Vec<Payslip>> {
         let mut stmt = self.conn.prepare(&format!("SELECT {PAYSLIP_COLS} FROM payslips ORDER BY month, person_id, id"))?;

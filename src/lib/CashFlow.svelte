@@ -8,10 +8,12 @@
     type ExpenseKind, type FinanceProfile, type IncomeKind, type Indicators, type OperationsOverview, type Person, type Scope,
   } from "./api";
   import Chart from "./Chart.svelte";
+  import Help from "./Help.svelte";
+  import { GLOSSARY } from "./help";
   import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
   import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, monthlyOf } from "./financeLabels";
   import { money0, moneyCompact, shareOf } from "./format";
-  import { go, isoDate, monthRange, nav, openImport, openOperations } from "./nav.svelte";
+  import { go, isoDate, monthRange, nav, openImport, openOperations, openAccount } from "./nav.svelte";
   import { cssVar } from "./theme.svelte";
 
   let {
@@ -256,13 +258,14 @@
       <div class="card kpi">
         <span class="muted">Revenus</span><b class="pos">{money0(ov.avg_income_cents)}</b>
         <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{planned.income ? ` · prévu ${money0(planned.income)}` : ""}</span>
+        <button class="bridge small" onclick={() => go("budget", "salaire")}>Mon salaire et mon impôt</button>
       </div>
       <div class="card kpi">
         <span class="muted">Dépenses</span><b>{money0(ov.avg_expense_cents)}</b>
         <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{plannedTotal ? ` · prévu ${money0(plannedTotal)}` : ""}</span>
       </div>
-      <div class="card kpi" title="Revenus − dépenses de tes comptes courants. Les virements vers tes placements sont de l'épargne, pas des dépenses ; le capital remboursé de ton crédit immobilier aussi (les intérêts et l'assurance restent des dépenses).">
-        <span class="muted">Épargne</span><b class:pos={net > 0} class:neg={net < 0}>{money0(net)}</b>
+      <div class="card kpi">
+        <span class="muted">Épargne <Help entry={GLOSSARY.epargne_periode} /></span><b class:pos={net > 0} class:neg={net < 0}>{money0(net)}</b>
         <span class="muted small">{rate !== null ? `${shareOf(rate)} des revenus` : "—"}{ov.savings_cents ? ` · dont ${money0(ov.savings_cents / months)} placés` : ""}{loanPrincipal ? ` · dont ${money0(loanPrincipal)} de capital de prêt remboursé` : ""}</span>
       </div>
       <button class="card kpi linkcard" onclick={() => openOperations({ uncategorized: true, from: r.from, to: r.to })} disabled={!toClassify}>
@@ -292,7 +295,13 @@
               {#if row.key === "depense:credit_immo" && ind && ind.budget.loan_interest_monthly_cents + ind.budget.loan_insurance_monthly_cents > 0}
                 <span class="loan-split muted small" title="Échéance du mois d'après le tableau d'amortissement de tes biens">
                   capital {money0(ind.budget.loan_principal_monthly_cents)} · intérêts {money0(ind.budget.loan_interest_monthly_cents)}{ind.budget.loan_insurance_monthly_cents ? ` · assurance ${money0(ind.budget.loan_insurance_monthly_cents)}` : ""}
+                  {#each ind.budget.loan_account_ids as id, i}<button class="bridge" onclick={() => openAccount(id)}>{ind.budget.loan_account_ids.length > 1 ? `Crédit ${i + 1}` : "Voir le crédit"}</button>{/each}
                 </span>
+                {@const due = ind.budget.loan_principal_monthly_cents + ind.budget.loan_interest_monthly_cents + ind.budget.loan_insurance_monthly_cents}
+                {#if row.real > due * 1.02 + 100 && due > 0}
+                  <span class="field-warn small">{money0(row.real - due)} de plus que l'échéance du tableau ({money0(due)}) : assurance prélevée à part, ou autre crédit classé ici ?
+                    <button class="bridge" onclick={() => openCat(row.key)}>Voir les opérations</button></span>
+                {/if}
               {/if}
               <span class="num"><span>{money0(row.real)}</span>{#if row.plan !== null}<span class="muted">/ {money0(row.plan)}</span>{/if}</span>
               {#if ratio !== null}

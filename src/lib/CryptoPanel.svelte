@@ -12,6 +12,7 @@
     type CryptoTx,
     type CryptoView,
     type CryptoYear,
+    type TaxEstimate,
   } from "./api";
   import { date, money, money0, parseEuros, percent, signedMoney } from "./format";
   import Help from "./Help.svelte";
@@ -24,11 +25,14 @@
   let error = $state("");
   let refreshing = $state(false);
   let refreshNote = $state("");
+  /** Tranche du foyer (avis d'impôt ou estimation) pour l'option barème. */
+  let tax = $state<TaxEstimate | null>(null);
 
   async function load() {
     try {
       view = await api.cryptoView();
       error = "";
+      tax = await api.householdTax().catch(() => null);
     } catch (e) {
       error = errorMessage(e);
     }
@@ -321,7 +325,7 @@
     <span class="spacer"></span>
     <button class="btn ghost small-btn" disabled={refreshing} onclick={() => refreshPrices(true)}
       title="Télécharge les cours historiques manquants (Binance, Coinbase, BCE)">
-      {refreshing ? "Cours…" : "↻ Cours"}
+      {refreshing ? "Actualisation…" : "↻ Actualiser les cours"}
     </button>
   </div>
   {#if refreshNote}<p class="muted small">{refreshNote}</p>{/if}
@@ -335,7 +339,8 @@
             <span class="num">{money0(p.value_cents)}</span>
           </div>
           <div class="muted small">
-            {#if p.csv_range}Fichier : {date(p.csv_range[0])} → {date(p.csv_range[1])}<br />{/if}
+            {#if p.csv_range}Historique importé du {date(p.csv_range[0])} au {date(p.csv_range[1])}
+              {#if (Date.now() - new Date(p.csv_range[1]).getTime()) / 86400000 > 92 && !p.link_id}· <button class="bridge" onclick={() => { nav.cryptoOpen = false; openImport(); }}>à compléter</button>{/if}<br />{/if}
             {#if p.link_id}Clé d'API : soldes à jour{#if p.api_range}, opérations jusqu'au {date(p.api_range[1])}{/if}<br />{/if}
             {#if !p.csv_range && !p.link_id && p.platform !== "perso"}Aucune source{/if}
             {#if p.platform === "perso"}Cryptos envoyées hors des plateformes{/if}
@@ -576,8 +581,15 @@
               <span class="muted">= {money0(year.ir_cents)} d'impôt sur le revenu (12,8 %) + {money0(year.social_cents)} de prélèvements sociaux ({pctPlain(year.social_rate)})</span>
             </p>
             <p class="muted small">
-              Option pour le barème progressif (case 2OP) : intéressante seulement si ta tranche d'imposition est à 0 % ou 11 % ; elle
-              vaut pour tout le foyer et pour tous ses revenus de placement et plus-values de l'année.
+              Option pour le barème (case 3CN de la 2042 C) : propre aux cryptos, indépendante de l'option 2OP des autres placements.
+              Elle n'est intéressante que si ta tranche est à 0 % ou 11 % ; les prélèvements sociaux restent dus.
+              {#if tax}
+                {@const bareme = Math.round(year.gain_cents * tax.effective_rate)}
+                Avec ta tranche à {pctPlain(tax.marginal_rate)} ({tax.from_notice ? "d'après ton avis d'impôt" : "estimée"}) :
+                {money0(bareme)} d'impôt sur le revenu au barème, contre {money0(year.ir_cents)} au taux de 12,8 %.
+                {bareme < year.ir_cents ? "Coche la case 3CN." : "Reste au taux de 12,8 % (ne coche pas 3CN)."}
+              {/if}
+              <button class="bridge" onclick={() => { nav.cryptoOpen = false; go("budget", "salaire"); }}>{tax?.from_notice ? "Mon impôt" : "Saisir mon avis d'impôt"}</button>
             </p>
           {:else}
             <p>Moins-value : pas d'impôt. Elle s'impute seulement sur les plus-values crypto de la même année et ne se reporte pas.</p>
@@ -657,7 +669,7 @@
         <p class="muted small">
           Chaque compte sur une plateforme établie hors de France se déclare chaque année, même vide ou sans opération. Oubli :
           750 € d'amende par compte (1 500 € si sa valeur a dépassé 50 000 € dans l'année), et l'administration peut contrôler
-          10 ans en arrière au lieu de 3. Sur impots.gouv.fr : Annexes › cocher « 3916-3916 bis ». Tes portefeuilles personnels
+          plus longtemps en arrière (délai de reprise allongé). Sur impots.gouv.fr : Annexes › cocher « 3916-3916 bis ». Tes portefeuilles personnels
           (Ledger, Metamask…) ne se déclarent pas.
         </p>
         <table>
@@ -681,8 +693,8 @@
         </table>
         {#if accountsToDeclare.some((p) => p.platform === "binance")}
           <p class="muted small">
-            Binance : Binance France SAS a perdu son enregistrement auprès de l'AMF en juillet 2026 et tes cryptos peuvent être
-            conservées par une entité étrangère. Vérifie l'entité dans tes conditions d'utilisation ; dans le doute, déclare le
+            Binance : depuis le 1er juillet 2026, Binance France SAS n'est plus autorisée en France (fin du statut PSAN au 30 juin,
+            sans agrément MiCA) et tes cryptos peuvent être conservées par une entité étrangère. Vérifie l'entité dans tes conditions d'utilisation ; dans le doute, déclare le
             compte : c'est gratuit, l'oubli coûte 750 €.
           </p>
         {/if}
@@ -755,7 +767,7 @@
   .tx-row:hover { background: var(--surface-2); }
   .taxable .k { font-weight: 600; }
   .l { overflow-wrap: anywhere; font-size: 13px; }
-  .pill { display: inline-block; white-space: nowrap; font-size: 11px; padding: 1px 6px; border-radius: 99px; margin-left: 4px; }
+  .pill { display: inline-block; white-space: nowrap; font-size: 12px; padding: 1px 6px; border-radius: 99px; margin-left: 4px; }
   .warn-pill { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
   .review { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
   .review p { margin: 0; }

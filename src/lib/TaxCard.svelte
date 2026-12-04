@@ -1,0 +1,168 @@
+<script lang="ts">
+  // « Mon impôt » (Budget › Salaire) : la seule source de la tranche d'imposition.
+  // L'avis d'impôt saisi fait foi ; sans lui, Thunes estime d'après les bulletins
+  // et les revenus du budget. La tranche sert ensuite au PER, aux projections et
+  // à l'option barème des cryptos.
+  import { api, errorMessage, type TaxEstimate, type TaxNotice } from "./api";
+  import Help from "./Help.svelte";
+  import { GLOSSARY, TAX_HELP } from "./help";
+  import { amountField, money0, parseAmount, shareOf } from "./format";
+  import { go } from "./nav.svelte";
+
+  let { tax, onChanged = () => {} }: { tax: TaxEstimate | null; onChanged?: () => void } = $props();
+
+  let editing = $state(false);
+  let error = $state("");
+  let saving = $state(false);
+  let f = $state({ year: "", taxable: "", rfr: "", parts: "", rate: "", room: "", alone: false });
+
+  const num = (s: string) => {
+    const v = parseFloat(s.replace(/\s/g, "").replace(",", "."));
+    return Number.isFinite(v) ? v : null;
+  };
+  const cents = (s: string) => (s.trim() ? parseAmount(s) : null);
+
+  async function open() {
+    error = "";
+    try {
+      const n = await api.taxNotice();
+      f = {
+        year: n.year ? String(n.year) : String(new Date().getFullYear() - 1),
+        taxable: n.taxable_cents != null ? amountField(n.taxable_cents) : "",
+        rfr: n.rfr_cents != null ? amountField(n.rfr_cents) : "",
+        parts: n.parts != null ? String(n.parts).replace(".", ",") : "",
+        rate: n.withholding_rate != null ? String(Math.round(n.withholding_rate * 1000) / 10).replace(".", ",") : "",
+        room: n.per_room_cents != null ? amountField(n.per_room_cents) : "",
+        alone: n.lives_alone ?? false,
+      };
+      editing = true;
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  // Contrôles jamais bloquants : on signale, l'utilisateur décide.
+  const warnings = $derived.by(() => {
+    const out: string[] = [];
+    const parts = num(f.parts);
+    if (parts !== null && tax && Math.abs(parts - tax.computed_parts) >= 0.25)
+      out.push(`${String(parts).replace(".", ",")} parts sur l'avis, Thunes en compte ${String(tax.computed_parts).replace(".", ",")} d'après ton foyer : un enfant en garde alternée, une personne invalide ? Sinon, vérifie les personnes du foyer.`);
+    if (parts !== null && (parts < 1 || (parts * 4) % 1 !== 0)) out.push("Le nombre de parts va de 1 à 10, par quarts de part (1 ; 1,5 ; 2,25…).");
+    const t = cents(f.taxable);
+    if (t !== null && tax && !tax.from_notice && tax.taxable_cents > 0) {
+      const r = t / tax.taxable_cents;
+      if (r < 0.7 || r > 1.4)
+        out.push(`Revenu imposable très différent de l'estimation tirée de tes bulletins (${money0(tax.taxable_cents)}) : l'avis porte-t-il bien sur le foyer entier et sur la bonne année ?`);
+    }
+    const rate = num(f.rate);
+    if (rate !== null && (rate < 0 || rate > 45)) out.push("Le taux de prélèvement est compris entre 0 et 45 %.");
+    if (rate !== null && rate > 0 && rate < 1) out.push(`Taux de ${f.rate} % : tu voulais écrire ${String(rate * 100).replace(".", ",")} % ?`);
+    const y = num(f.year);
+    if (y !== null && y < new Date().getFullYear() - 2) out.push("Cet avis date de plus de deux ans : saisis le dernier reçu pour des chiffres à jour.");
+    return out;
+  });
+
+  async function save() {
+    const notice: TaxNotice = {
+      year: num(f.year),
+      taxable_cents: cents(f.taxable),
+      rfr_cents: cents(f.rfr),
+      parts: num(f.parts),
+      withholding_rate: num(f.rate) !== null ? num(f.rate)! / 100 : null,
+      per_room_cents: cents(f.room),
+      lives_alone: f.alone || null,
+    };
+    const bad = ([["taxable", "revenu imposable"], ["rfr", "revenu fiscal de référence"], ["room", "plafond épargne retraite"]] as const)
+      .filter(([k]) => f[k].trim() && cents(f[k]) === null)
+      .map(([, l]) => l);
+    if (bad.length) {
+      error = `Montant illisible : ${bad.join(", ")}. Écris par exemple 54 000 ou 54000,50.`;
+      return;
+    }
+    saving = true;
+    try {
+      await api.setTaxNotice(notice);
+      editing = false;
+      error = "";
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      saving = false;
+    }
+  }
+  async function clear() {
+    await api.setTaxNotice({ year: null, taxable_cents: null, rfr_cents: null, parts: null, withholding_rate: null, per_room_cents: null, lives_alone: null });
+    editing = false;
+    onChanged();
+  }
+  const parts = (p: number) => `${String(p).replace(".", ",")} part${p > 1 ? "s" : ""}`;
+</script>
+
+<div class="card tax">
+  <div class="card-head">
+    <h3>Mon impôt</h3>
+    <span class="badge" class:ok={tax?.from_notice}>{tax?.from_notice ? "d'après ton avis" : "estimé"}</span>
+  </div>
+  {#if tax}
+    <div class="figures">
+      <div><span class="muted small">Impôt sur le revenu</span><b>{money0(tax.tax_cents)}</b><span class="muted small">par an{tax.average_rate !== null ? ` · ${shareOf(tax.average_rate)} en moyenne` : ""}</span></div>
+      <div><span class="muted small">Tranche <Help topic="glossary.tmi" /></span><b>{shareOf(tax.marginal_rate)}</b>
+        {#if Math.abs(tax.effective_rate - tax.marginal_rate) >= 0.01}<span class="muted small">1 000 € de plus coûtent {money0(Math.round(tax.effective_rate * 100000))} <Help entry={GLOSSARY.tmi_reelle} /></span>{/if}</div>
+      <div><span class="muted small">Foyer fiscal</span><b>{parts(tax.parts)}</b>
+        <button class="bridge" onclick={() => go("reglages", "personnes")}>{tax.from_notice ? "Mon foyer" : "calculées d'après ton foyer"}</button></div>
+    </div>
+    <p class="muted small">
+      Revenu imposable {money0(tax.taxable_cents)}.
+      {#if tax.qf_capped}Le quotient familial est plafonné : tes enfants réduisent l'impôt de 1 807 € par demi-part au plus, donc ta tranche reste {shareOf(tax.marginal_rate)}.{/if}
+      {#if tax.decote_cents > 0}Une décote de {money0(tax.decote_cents)} s'applique (petits impôts).{/if}
+      {#if !tax.from_notice}Estimation au barème 2026 d'après tes salaires (abattement de 10 % par personne) et les revenus de ton budget, sans réductions ni crédits d'impôt. Ton avis d'impôt fait foi : saisis-le pour des conseils exacts.{/if}
+    </p>
+  {:else}
+    <p class="muted small">Thunes ne connaît pas encore tes revenus. Saisis ton dernier avis d'impôt (ou tes bulletins de paie) : ta tranche sert à chiffrer le PER, l'intéressement, les projections et l'impôt sur tes cryptos.</p>
+  {/if}
+
+  {#if !editing}
+    <button class="btn ghost" onclick={open}>{tax?.from_notice ? "Modifier mon avis d'impôt" : "Saisir mon avis d'impôt"}</button>
+  {:else}
+    <form class="notice" onsubmit={(e) => { e.preventDefault(); save(); }}>
+      <label class="field"><span>Revenus de l'année <Help entry={TAX_HELP.year} /></span>
+        <input class="input" inputmode="numeric" bind:value={f.year} placeholder="2025" /></label>
+      <label class="field"><span>Revenu net imposable <Help entry={TAX_HELP.taxable} /></span>
+        <input class="input" inputmode="decimal" bind:value={f.taxable} placeholder="ex. 54 000" /></label>
+      <label class="field"><span>Nombre de parts <Help entry={TAX_HELP.parts} /></span>
+        <input class="input" inputmode="decimal" bind:value={f.parts} placeholder={tax ? String(tax.computed_parts).replace(".", ",") : "ex. 2,5"} /></label>
+      <label class="field"><span>Taux de prélèvement à la source (%) <Help entry={TAX_HELP.withholding} /></span>
+        <input class="input" inputmode="decimal" bind:value={f.rate} placeholder="ex. 7,5" /></label>
+      <label class="field"><span>Plafond épargne retraite disponible <Help entry={TAX_HELP.per_room} /></span>
+        <input class="input" inputmode="decimal" bind:value={f.room} placeholder="ex. 8 610" /></label>
+      <label class="field"><span>Revenu fiscal de référence <Help entry={TAX_HELP.rfr} /></span>
+        <input class="input" inputmode="decimal" bind:value={f.rfr} placeholder="ex. 55 200" /></label>
+      {#if tax && !tax.couple}
+        <label class="check"><input type="checkbox" bind:checked={f.alone} /><span>Je vis seul(e) avec mes enfants (case T) <Help entry={TAX_HELP.lives_alone} /></span></label>
+      {/if}
+      {#each warnings as w}<p class="field-warn">{w}</p>{/each}
+      <p class="muted small">Tous les champs sont facultatifs : un champ vide garde l'estimation.</p>
+      <div class="actions">
+        <button class="btn primary" disabled={saving}>Enregistrer</button>
+        <button type="button" class="btn ghost" onclick={() => (editing = false)}>Annuler</button>
+        {#if tax?.from_notice}<button type="button" class="btn ghost" onclick={clear}>Revenir à l'estimation</button>{/if}
+      </div>
+    </form>
+  {/if}
+  {#if error}<p class="error">{error}</p>{/if}
+</div>
+
+<style>
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); }
+  .badge.ok { color: var(--pos, var(--text-primary)); }
+  .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 8px 0; }
+  .figures > div { display: flex; flex-direction: column; gap: 2px; }
+  .figures b { font-size: 20px; }
+  .notice { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
+  .notice .check, .notice .field-warn, .notice .muted, .notice .actions { grid-column: 1 / -1; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .small { font-size: 13px; }
+</style>

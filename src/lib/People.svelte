@@ -10,6 +10,7 @@
   import Avatar from "./Avatar.svelte";
   import Help from "./Help.svelte";
   import LifeInsurance from "./LifeInsurance.svelte";
+  import Succession from "./Succession.svelte";
   import { go, nav, openPerson } from "./nav.svelte";
   import { date, money0, parseEuros, percent, shareOf, today } from "./format";
   import {
@@ -429,6 +430,7 @@
 
 {:else}
 <LifeInsurance {accounts} refreshKey={lifeKey} />
+<Succession refreshKey={lifeKey} />
 
 <section class="card">
   <div class="card-head">

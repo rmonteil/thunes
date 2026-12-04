@@ -28,6 +28,9 @@ pub struct ProjectionContext {
     rates_as_of: &'static str,
     /// Inflation de l'hypothèse générale (Réglages › Hypothèses).
     reference_inflation: f64,
+    /// Tranche marginale actuelle du foyer (avis d'impôt ou estimation) et sa source.
+    current_tmi: Option<f64>,
+    current_tmi_from_notice: bool,
 }
 
 /// Scénarios enregistrés. Ceux d'avant la v0.10 n'ont pas `inflation_custom` :
@@ -131,7 +134,10 @@ pub fn projection_context(state: State<'_, AppState>, scope: Option<Scope>) -> R
     state.with_store(|s| {
         let reference = s.finance_profile()?.inflation;
         let scenarios = load_scenarios(s, reference)?;
+        let (tax, _) = crate::salary::household_tax(s, &scope, Local::now().date_naive())?;
         Ok(ProjectionContext {
+            current_tmi: tax.as_ref().map(|t| t.marginal_rate),
+            current_tmi_from_notice: tax.as_ref().is_some_and(|t| t.from_notice),
             positions: positions(s, &scope)?,
             defaults: AccountKind::ALL.iter().map(|k| (*k, projection::default_assumption(*k))).collect(),
             scenarios: if scenarios.is_empty() { vec![with_reference(default_scenario(), reference)] } else { scenarios },

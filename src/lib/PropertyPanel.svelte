@@ -2,6 +2,7 @@
   import { api, errorMessage, type Account, type CapitalGain, type Dismemberment as DM, type PropertyReport, type Valuation } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import LoanCard from "./LoanCard.svelte";
+  import { go, openOperations } from "./nav.svelte";
   import { loadPersons, people } from "./scope.svelte";
   import {
     PROPERTY_TYPE_LABELS,
@@ -226,7 +227,11 @@
       {/if}
 
       {#if report.loans.length}
-        <LoanCard loans={report.loans} month={report.loan_month} {onEdit} />
+        <LoanCard loans={report.loans} month={report.loan_month} {onEdit} accountId={account.id} />
+        <div class="bridges">
+          <button class="bridge" onclick={() => { openOperations({ category: "depense:credit_immo" }); onClose(); }}>Échéances prélevées dans tes opérations</button>
+          <button class="bridge" onclick={() => { go("objectifs"); onClose(); }}>Fin du crédit dans tes projections</button>
+        </div>
       {/if}
 
       <section>
@@ -302,6 +307,7 @@
 </aside>
 
 <style>
+  .bridges { display: flex; flex-wrap: wrap; gap: 6px 16px; }
   .panel {
     position: fixed;
     top: 0;

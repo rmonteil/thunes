@@ -428,3 +428,13 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
     assert!(i.savings.loan_principal_cents > 0);
     assert_eq!(i.savings.monthly_cents, 4_000_00 - month.total_cents() + i.savings.loan_principal_cents);
 }
+
+#[test]
+fn ifi_bareme_et_decote() {
+    use super::ifi_duty;
+    assert_eq!(ifi_duty(1_200_000_00), 0);
+    // 1 350 000 € : 2 500 + 350 − (17 500 − 16 875) = 2 225 €
+    assert_eq!(ifi_duty(1_350_000_00), 2_225_00);
+    // 2 000 000 € : 2 500 + 700 000 × 0,7 % = 7 400 €
+    assert_eq!(ifi_duty(2_000_000_00), 7_400_00);
+}

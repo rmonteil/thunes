@@ -6,11 +6,12 @@
   // et le plafond PER (Objectifs) part de leur net imposable.
   import {
     api, errorMessage,
-    type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type SalaryOverview, type SavingsStep, type Scope,
+    type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type SalaryOverview, type Scope,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
-  import { PAYSLIP_HELP } from "./help";
+  import TaxCard from "./TaxCard.svelte";
+  import { GLOSSARY, PAYSLIP_HELP } from "./help";
   import { amountField, money, money0, moneyCompact, parseAmount, percent, shareOf, today } from "./format";
   import { go, openBudgetEditor, openImport } from "./nav.svelte";
   import { cssVar } from "./theme.svelte";
@@ -49,6 +50,8 @@
   const r = $derived(ov?.report ?? null);
   const lastFull = $derived(r ? [...r.years].reverse().find((y) => y.complete) ?? r.years[r.years.length - 1] ?? null : null);
   const netMonthly = $derived(r ? r.persons.reduce((a, p) => a + p.net_paid_monthly_cents, 0) : 0);
+  // Étapes propres à la paie ; le plan complet est dans Objectifs.
+  const payrollSteps = $derived(ov ? ov.advice.steps.filter((s) => s.key === "interessement" || s.key === "abondement") : []);
   const months12 = $derived(r ? Math.max(0, ...r.persons.map((p) => p.months_12m)) : 0);
 
   // ------------------------------------------------ graphiques
@@ -156,7 +159,9 @@
     if (last) {
       const [y, m] = last.month.split("-").map(Number);
       const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
-      if (next <= today().slice(0, 7)) month = next;
+      // Le bulletin du mois en cours n'existe qu'en fin de mois.
+      const t = today();
+      if (next < t.slice(0, 7) || (next === t.slice(0, 7) && Number(t.slice(8, 10)) >= 25)) month = next;
     }
     return {
       id: 0, person_id: last?.person_id ?? persons[0]?.id ?? 0, month, employer: last?.employer ?? "",
@@ -344,10 +349,6 @@
     }
   }
 
-  function act(s: SavingsStep) {
-    if (s.view) go(s.view as "budget", (s.tab ?? undefined) as never);
-  }
-  const SOURCE = { operations: "tes opérations", patrimoine: "ton patrimoine", budget: "ton budget prévu", aucune: "" } as const;
   let showAll = $state(false);
 </script>
 
@@ -375,11 +376,15 @@
         <button class="btn primary" onclick={() => fileInput?.click()}>Importer mes bulletins</button>
         <button class="btn" onclick={openNew}>Saisir mon dernier bulletin</button>
       </div>
+      <p class="muted small">Pas de bulletin de paie ? Retraité, ta pension se saisit dans <button class="bridge" onclick={openBudgetEditor}>Mon budget, ligne Pension</button>.
+        Indépendant, ton revenu (chiffre d'affaires moins l'URSSAF) aussi : <button class="bridge" onclick={openBudgetEditor}>Mon budget, ligne Revenu d'indépendant</button>.
+        Ton impôt se suit juste en dessous, avec ou sans bulletin.</p>
     </div>
+    <section class="grid2"><TaxCard tax={ov.advice.tax} onChanged={() => { load(); onChanged(); }} /></section>
   {:else if ov && r}
     <section class="kpis">
-      <div class="card kpi" title="Moyenne des 12 derniers mois, primes lissées : c'est ce qui arrive sur ton compte.">
-        <span class="muted">Net versé</span><b>{money0(netMonthly)}</b>
+      <div class="card kpi">
+        <span class="muted">Net versé <Help entry={PAYSLIP_HELP.net_verse_moyen} /></span><b>{money0(netMonthly)}</b>
         <span class="muted small">par mois en moyenne sur {months12} mois{several ? " · foyer" : ""}</span>
       </div>
       {#if lastFull}
@@ -389,8 +394,8 @@
         </div>
       {/if}
       {#if r.trend}
-        <div class="card kpi" title="Net mensuel moyen avant impôt (primes comprises), corrigé de l'inflation Insee.">
-          <span class="muted">Pouvoir d'achat depuis {r.trend.from_year}</span>
+        <div class="card kpi">
+          <span class="muted">Pouvoir d'achat depuis {r.trend.from_year} <Help entry={GLOSSARY.pouvoir_achat} /></span>
           <b class:pos={r.trend.real > 0.0005} class:neg={r.trend.real < -0.0005}>{percent(r.trend.real)}</b>
           <span class="muted small">salaire {percent(r.trend.nominal)} · inflation {percent(r.trend.inflation)}</span>
         </div>
@@ -457,42 +462,21 @@
     </section>
 
     <section class="grid2">
+      <TaxCard tax={ov.advice.tax} onChanged={() => { load(); onChanged(); }} />
+
       <div class="card">
-        <h3>Ce que ton salaire permet d'épargner</h3>
-        {#if ov.advice}
-        {@const a = ov.advice}
-        <table class="compact">
-          <tbody>
-            <tr><td>Salaire net versé{several ? " (foyer)" : ""}</td><td class="num">{money0(a.salary_monthly_cents)}</td></tr>
-            {#if a.other_income_monthly_cents}<tr><td>Autres revenus (budget)</td><td class="num">+ {money0(a.other_income_monthly_cents)}</td></tr>{/if}
-            {#if a.expenses_source !== "aucune"}
-              <tr><td>Dépenses <span class="muted small">d'après {SOURCE[a.expenses_source]}</span></td><td class="num">− {money0(a.expenses_monthly_cents)}</td></tr>
-              <tr class="total"><td>Épargne possible</td><td class="num"><b class:pos={a.possible_monthly_cents > 0} class:neg={a.possible_monthly_cents < 0}>{money0(a.possible_monthly_cents)}</b>
-                {#if a.possible_rate !== null}<span class="muted small"> · {shareOf(a.possible_rate)}</span>{/if}</td></tr>
-              <tr><td>Épargne maximale <Help entry={{ title: "Épargne maximale", text: "Ce qu'il resterait si tu ne gardais que les dépenses contraintes (logement, crédits, impôts, assurances, énergie, alimentation, transport…). C'est un plafond théorique, pas un objectif.", example: "3 000 € de revenus − 1 500 € de dépenses contraintes : 1 500 € par mois au maximum." }} /></td>
-                <td class="num">{money0(a.max_monthly_cents)}{#if a.max_rate !== null}<span class="muted small"> · {shareOf(a.max_rate)}</span>{/if}</td></tr>
-              {#if a.actual_monthly_cents !== null && a.actual_source !== "budget"}
-                <tr><td>Épargne réelle <span class="muted small">d'après {SOURCE[a.actual_source]}</span></td><td class="num">{money0(a.actual_monthly_cents)}</td></tr>
-              {/if}
-            {/if}
-          </tbody>
-        </table>
-        {#if a.expenses_source === "aucune"}
-          <p class="muted small">Pour chiffrer ton épargne possible, il faut tes dépenses :
-            <button class="bridge" onclick={openImport}>importer mes relevés</button> ou <button class="bridge" onclick={openBudgetEditor}>remplir mon budget</button></p>
-        {/if}
-        {#if a.tax}
-          <p class="muted small">Impôt estimé sur tes salaires : {money0(a.tax.tax_cents)} par an pour {String(a.tax.parts).replace(".", ",")} part{a.tax.parts > 1 ? "s" : ""}, tranche marginale {shareOf(a.tax.marginal_rate)}
-            (barème 2026, salaires seulement, sans réductions ni décote ; un salaire sans bulletin est repris de ton budget). Ton avis d'impôt fait foi.</p>
-        {/if}
-        {/if}
+        <h3>Ton salaire, ton budget et ton épargne</h3>
+        <p class="muted small">Ton salaire net{several ? " (foyer)" : ""} de {money0(ov.advice.salary_monthly_cents)} par mois
+          {#if ov.advice.other_income_monthly_cents}représente {shareOf(ov.advice.salary_monthly_cents / (ov.advice.salary_monthly_cents + ov.advice.other_income_monthly_cents))} des revenus du foyer.{:else}est ton seul revenu connu.{/if}
+          Ton épargne réelle et ton taux d'épargne sont suivis à un seul endroit :
+          <button class="bridge" onclick={() => go("budget", "flux")}>Budget › Vue d'ensemble</button></p>
         {#each ov.links as l}
           {@const ps = r.persons.find((p) => p.person_id === l.person_id)}
           {#if ps}
             <div class="link-box">
               {#if l.linked_line}
                 <span>✓ Ton budget{several ? ` (${nameOf(l.person_id)})` : ""} suit tes bulletins : {money0(ps.net_paid_monthly_cents)} par mois.</span>
-                <button class="btn ghost tiny" onclick={() => link(l.person_id, false)}>Ne plus suivre</button>
+                <button class="btn ghost tiny" onclick={() => link(l.person_id, false)}>Saisir mon salaire à la main</button>
               {:else}
                 <span>Budget{several ? ` de ${nameOf(l.person_id)}` : ""} : {l.manual_monthly_cents ? `${money0(l.manual_monthly_cents)} saisis à la main` : "pas de salaire saisi"} ; tes bulletins donnent {money0(ps.net_paid_monthly_cents)} par mois.</span>
                 <button class="btn tiny" onclick={() => link(l.person_id, true)}>Utiliser mes bulletins dans le budget</button>
@@ -500,21 +484,20 @@
             </div>
           {/if}
         {/each}
-      </div>
-
-      <div class="card">
-        <h3>Ton plan d'épargne, dans l'ordre</h3>
-        <ol class="steps">
-          {#each ov.advice.steps as s (s.key)}
-            <li class:done={s.done}>
-              <div class="step-head"><span class="dot" aria-hidden="true">{s.done ? "✓" : ""}</span><b>{s.title}</b></div>
-              <p class="muted small">{s.detail}</p>
-              {#if s.gain_cents}<p class="small gain">Gain estimé : {money0(s.gain_cents)} par an</p>{/if}
-              {#if s.action && s.view}<button class="bridge" onclick={() => act(s)}>{s.action}</button>{/if}
-              {#if s.key === "abondement" || s.key === "interessement"}<button class="bridge" onclick={() => openExtra()}>Noter un versement</button>{/if}
-            </li>
-          {/each}
-        </ol>
+        {#if payrollSteps.length}
+          <h4>Côté paie</h4>
+          <ol class="steps">
+            {#each payrollSteps as s (s.key)}
+              <li class:done={s.done}>
+                <div class="step-head"><span class="dot" aria-hidden="true">{s.done ? "✓" : ""}</span><b>{s.title}</b></div>
+                <p class="muted small">{s.detail}</p>
+                {#if s.gain_cents}<p class="small gain">Gain estimé : {money0(s.gain_cents)} par an</p>{/if}
+                <button class="bridge" onclick={() => openExtra()}>Noter un versement</button>
+              </li>
+            {/each}
+          </ol>
+        {/if}
+        <button class="bridge" onclick={() => go("objectifs")}>Tout ton plan d'épargne, dans l'ordre (Objectifs)</button>
         {#each ov.advice.notes as n}<p class="small note">{n}</p>{/each}
       </div>
     </section>
@@ -694,7 +677,6 @@
   th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px; padding: 4px; border-bottom: 1px solid var(--border); white-space: nowrap; }
   td { padding: 6px 4px; border-bottom: 1px solid var(--border); vertical-align: top; }
   tr:last-child td { border-bottom: none; }
-  tr.total td { border-top: 1px solid var(--text-muted); }
   .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .clickable { cursor: pointer; }
   .clickable:hover td { background: var(--surface-2); }
@@ -705,7 +687,8 @@
   .steps li { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
   .steps li.done { opacity: 0.75; }
   .step-head { display: flex; gap: 8px; align-items: baseline; font-size: 13px; width: 100%; }
-  .dot { flex: 0 0 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: var(--good); }
+  .dot { flex: 0 0 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--good); }
+  h4 { font-size: 13px; margin: 8px 0 0; }
   .done .dot { border-color: var(--good); }
   .steps p { padding-left: 24px; }
   .steps .bridge { margin-left: 24px; }

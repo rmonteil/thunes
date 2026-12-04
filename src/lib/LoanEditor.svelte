@@ -6,7 +6,7 @@
   import { date, money, money0 } from "./format";
   import { personById } from "./scope.svelte";
   import {
-    DEFERRAL_LABELS, LOAN_KIND_LABELS, addMonths, applyTable, loanFromDraft, loanWarnings,
+    DEFERRAL_LABELS, LOAN_KIND_LABELS, addMonths, applyTable, durationLabel, loanFromDraft, loanWarnings, maxPenalty, tableChanges,
     type BorrowerDraft, type LoanDraft,
   } from "./loans";
 
@@ -83,12 +83,35 @@
     await read(draft.firstDue || addMonths(purchaseDate, 1));
   }
 
+  const changes = $derived(table ? tableChanges(draft, table, defaultBorrowers()) : []);
+  // Annulation possible quelques secondes après l'import.
+  let undo = $state<{ before: LoanDraft; months: number } | null>(null);
+  let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
   function accept() {
     if (!table) return;
+    const before = $state.snapshot(draft) as LoanDraft;
     draft = applyTable(draft, table, defaultBorrowers(), tableHasPrepayments);
     draft.open = draft.open || draft.deferral !== "aucun";
+    undo = { before, months: table.months };
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => (undo = null), 10_000);
     table = null;
     tableFile = null;
+  }
+  function cancelImport() {
+    if (undo) draft = undo.before;
+    undo = null;
+  }
+
+  let confirmRemove = $state(false);
+  function remove() {
+    if (!confirmRemove && (draft.amount.trim() || draft.bankSchedule.length)) {
+      confirmRemove = true;
+      setTimeout(() => (confirmRemove = false), 4000);
+      return;
+    }
+    onRemove();
   }
 
   /** Écart entre ce que Thunes calculait et la banque, aujourd'hui. */
@@ -114,11 +137,14 @@
       {reading ? "Lecture…" : draft.bankSchedule.length ? "Réimporter le tableau" : "Importer le tableau de la banque"}
     </button>
     <Help entry={H.tableau_banque} />
-    <button type="button" class="btn ghost small" onclick={onRemove} aria-label="Retirer ce prêt">Retirer</button>
+    <button type="button" class="btn ghost small" class:danger={confirmRemove} onclick={remove} aria-label="Retirer ce prêt">{confirmRemove ? "Confirmer le retrait" : "Retirer"}</button>
     <input bind:this={input} type="file" accept=".pdf,.csv,.txt,.tsv" hidden onchange={pick} />
   </div>
 
   {#if tableError}<p class="error">{tableError}</p>{/if}
+  {#if undo}
+    <p class="done-note">✓ Tableau de la banque importé : {undo.months} échéances. <button type="button" class="linklike" onclick={cancelImport}>Annuler</button></p>
+  {/if}
 
   {#if table}
     <div class="review" role="region" aria-label="Vérification du tableau importé">
@@ -145,6 +171,12 @@
           ({money0(Math.abs(gap.bank - gap.ours))} d'écart). Le tableau corrigera le calcul.
         </p>
       {/if}
+      {#if changes.length}
+        <div class="changes">
+          <b>Ce qui va changer dans ta saisie</b>
+          {#each changes as c}<div>{c.label} : <span class="muted">{c.before}</span> → <b>{c.after}</b></div>{/each}
+        </div>
+      {/if}
       {#each table.anomalies as a}<p class="field-warn">⚠ {a}</p>{/each}
       <table class="rows">
         <thead><tr><th>Date</th><th>Capital</th><th>Intérêts</th><th>Assurance</th><th>Restant dû</th></tr></thead>
@@ -168,7 +200,7 @@
       {/if}
       <div class="actions">
         <button type="button" class="btn ghost" onclick={() => ((table = null), (tableFile = null))}>Annuler</button>
-        <button type="button" class="btn primary" onclick={accept}>Utiliser ce tableau</button>
+        <button type="button" class="btn primary" onclick={accept}>{changes.length ? "Remplacer par le tableau de la banque" : "Utiliser ce tableau"}</button>
       </div>
     </div>
   {/if}
@@ -197,19 +229,21 @@
     <label class="field">
       <span>Durée (ans) <Help entry={H.duree} /></span>
       <input class="input num" bind:value={draft.duration} placeholder="Ex. 25" />
+      {#if durationLabel(draft.duration) && !/^\d+$/.test(draft.duration.trim()) || (Number(draft.duration) > 50)}<small class="muted">= {durationLabel(draft.duration)}</small>{/if}
       {#if warn.duration}<small class="field-warn">{warn.duration}</small>{/if}
     </label>
     <label class="field">
       <span>1re échéance <Help entry={H.debut} /></span>
-      <input class="input" type="date" bind:value={draft.firstDue} placeholder={addMonths(purchaseDate, 1)} />
+      <input class="input" type="date" bind:value={draft.firstDue} />
+      {#if !draft.firstDue && purchaseDate}<small class="muted">Par défaut : {date(addMonths(purchaseDate, 1))}, un mois après l'achat</small>{/if}
       {#if warn.firstDue}<small class="field-warn">{warn.firstDue}</small>{/if}
     </label>
     <label class="field">
       <span>Assurance <Help entry={H.assurance} /></span>
       <select class="input" value={draft.insuranceMode} onchange={(e) => setInsurance((e.currentTarget as HTMLSelectElement).value as LoanDraft["insuranceMode"])}>
-        <option value="aucune">Aucune / inconnue</option>
-        <option value="taux">Taux annuel (%)</option>
-        <option value="montant">Montant mensuel (€)</option>
+        <option value="aucune">Aucune</option>
+        <option value="taux">Taux (%)</option>
+        <option value="montant">€ par mois</option>
       </select>
     </label>
     {#if draft.insuranceMode === "taux"}
@@ -262,7 +296,7 @@
         </label>
         {#if draft.deferral !== "aucun"}
           <label class="field">
-            <span>Durée du différé (mois)</span>
+            <span>Durée du différé (mois) <Help entry={H.differe} /></span>
             <input class="input num" bind:value={draft.deferralMonths} placeholder="Ex. 24" inputmode="numeric" />
             {#if warn.deferral}<small class="field-warn">{warn.deferral}</small>{/if}
           </label>
@@ -293,7 +327,11 @@
 
       <div class="list">
         <span class="muted small">Remboursements anticipés <Help entry={H.anticipe} /></span>
+        {#if draft.prepayments.length}
+          <div class="row heads muted small" aria-hidden="true"><span class="c-date">Date</span><span class="c-num">Montant remboursé</span><span class="c-sel">Effet</span><span class="c-num">Indemnités (IRA) <Help entry={H.ira} /></span></div>
+        {/if}
         {#each draft.prepayments as p, i (i)}
+          {@const max = maxPenalty(draft, p.amount)}
           <div class="row">
             <input class="input" type="date" bind:value={p.date} aria-label="Date du remboursement" />
             <input class="input num" bind:value={p.amount} placeholder="Montant" inputmode="decimal" aria-label="Montant remboursé" />
@@ -301,7 +339,8 @@
               <option value={true}>même mensualité, fin plus tôt</option>
               <option value={false}>même durée, mensualité plus basse</option>
             </select>
-            <input class="input num" bind:value={p.penalty} placeholder="Indemnités" inputmode="decimal" aria-label="Indemnités de remboursement anticipé" />
+            <input class="input num" bind:value={p.penalty} placeholder={max !== null ? `max ${money0(max)}` : "Indemnités"} inputmode="decimal" aria-label="Indemnités de remboursement anticipé" />
+            {#if max && !p.penalty.trim()}<button type="button" class="linklike small" onclick={() => (p.penalty = String(Math.round(max / 100)))}>reprendre le maximum</button>{/if}
             <button type="button" class="btn ghost small" onclick={() => draft.prepayments.splice(i, 1)} aria-label="Retirer">✕</button>
           </div>
         {/each}
@@ -324,7 +363,7 @@
       Échéance <b class="num">{money(first.payment_cents + first.insurance_cents)}</b>
       {#if first.insurance_cents}dont assurance {money(first.insurance_cents)}{/if}
       · 1re échéance : {money(first.principal_cents)} de capital pour {money(first.interest_cents + first.insurance_cents)} d'intérêts et d'assurance
-      · coût total {money0(preview.total_cost_cents)}{#if preview.taeg !== null} · TAEG {preview.taeg.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %{/if}
+      · coût total {money0(preview.total_cost_cents)}{#if preview.taeg !== null} · TAEG {preview.taeg.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} % <Help topic="glossary.taeg" />{/if}
       · fin {date(preview.end_date)}
     </p>
   {/if}
@@ -337,7 +376,14 @@
   .grow { flex: 1; }
   .badge { font-size: 12px; background: var(--surface-2); border-radius: 999px; padding: 2px 8px; color: var(--text-secondary); }
   .grid { display: grid; gap: 10px; }
-  .grid.four { grid-template-columns: repeat(4, 1fr); }
+  .grid.four { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .changes { font-size: 13px; background: var(--surface-1, var(--surface)); border-radius: var(--radius-sm); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .done-note { font-size: 13px; color: var(--good); }
+  .heads span { color: var(--text-secondary); }
+  .heads .c-date { width: 140px; }
+  .heads .c-num { width: 110px; }
+  .heads .c-sel { flex: 1; }
+  .danger { color: var(--bad); }
   .insurance { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .quotas { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .quota { display: flex; gap: 6px; align-items: center; font-size: 13px; }

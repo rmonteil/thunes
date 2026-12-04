@@ -84,6 +84,10 @@ fn controles_de_coherence() {
     assert!(p.validate(d("2027-01-01")).is_err());
 }
 
+fn single(net_taxable: Cents) -> Option<TaxEstimate> {
+    estimate_tax(&TaxHousehold { adults: 1, children: 0, lives_alone: true, taxable_cents: tax::taxable_from_salaries(net_taxable) }, None)
+}
+
 fn inputs() -> AdviceInputs {
     AdviceInputs {
         other_income_monthly_cents: 0,
@@ -94,9 +98,8 @@ fn inputs() -> AdviceInputs {
         actual_source: "operations".into(),
         emergency_gap_cents: 3_000_00,
         emergency_target_cents: 12_000_00,
-        tax_adults: 1,
-        tax_children: 0,
-        household_taxable_cents: 0,
+        tax: None,
+        per_too_old: false,
         has_pee: false,
         has_per: false,
     }
@@ -108,7 +111,7 @@ fn conseils_dans_l_ordre() {
     let today = d("2026-02-10");
     let r = report(&slips, &[], &[1], today, 0.02);
     let mut inp = inputs();
-    inp.household_taxable_cents = r.persons[0].net_taxable_annual_cents;
+    inp.tax = single(r.persons[0].net_taxable_annual_cents);
     let extras = vec![PayExtra {
         id: 0,
         person_id: 1,
@@ -141,12 +144,12 @@ fn per_peu_interessant_a_11_pour_cent() {
     let today = d("2026-02-10");
     let r = report(&slips, &[], &[1], today, 0.02);
     let mut inp = inputs();
-    inp.household_taxable_cents = r.persons[0].net_taxable_annual_cents;
+    inp.tax = single(r.persons[0].net_taxable_annual_cents);
     inp.emergency_gap_cents = -1_000_00;
     let a = advice(&r, &inp, &[], &[1], today);
     let per = a.steps.iter().find(|s| s.key == "per").unwrap();
-    assert!(per.done);
-    assert!(per.title.contains("peu intéressant"));
+    assert!(!per.done && per.skipped);
+    assert!(per.title.contains("pas prioritaire"));
     assert!(a.steps[0].done);
 }
 
@@ -249,4 +252,43 @@ fn lecture_d_un_vrai_pdf() {
     assert!(p.checks().is_empty(), "{:?}", p.checks());
     // un relevé bancaire n'est pas un bulletin
     assert!(pdf::parse(b"pas un pdf", &[]).is_err());
+}
+
+#[test]
+fn avis_d_impot_fait_foi() {
+    let h = TaxHousehold { adults: 2, children: 2, lives_alone: false, taxable_cents: 50_000_00 };
+    let est = estimate_tax(&h, None).unwrap();
+    assert_eq!(est.parts, 3.0);
+    assert!(!est.from_notice);
+    // L'avis : 80 000 € imposables, plafonnement du quotient familial, tranche 30 %
+    let notice = TaxNotice { taxable_cents: Some(80_000_00), parts: Some(3.0), per_room_cents: Some(12_000_00), ..Default::default() };
+    let t = estimate_tax(&h, Some(&notice)).unwrap();
+    assert!(t.from_notice && t.qf_capped);
+    assert_eq!(t.marginal_rate, 0.30);
+    assert_eq!(t.per_room_cents, Some(12_000_00));
+    // Avis vide : ignoré
+    assert!(!estimate_tax(&h, Some(&TaxNotice::default())).unwrap().from_notice);
+}
+
+#[test]
+fn per_plus_deductible_apres_70_ans() {
+    let slips = year(1, 2025, 6_000_00);
+    let today = d("2026-02-10");
+    let r = report(&slips, &[], &[1], today, 0.02);
+    let mut inp = inputs();
+    inp.tax = single(r.persons[0].net_taxable_annual_cents);
+    inp.per_too_old = true;
+    let a = advice(&r, &inp, &[], &[1], today);
+    let per = a.steps.iter().find(|s| s.key == "per").unwrap();
+    assert!(per.skipped && per.gain_cents.is_none());
+    // Le plafond de l'avis remplace l'estimation, gain calculé tranche par tranche
+    inp.per_too_old = false;
+    let mut t = inp.tax.clone().unwrap();
+    t.per_room_cents = Some(20_000_00);
+    inp.tax = Some(t.clone());
+    let a = advice(&r, &inp, &[], &[1], today);
+    let per = a.steps.iter().find(|s| s.key == "per").unwrap();
+    assert_eq!(per.amount_cents, Some(20_000_00));
+    assert_eq!(per.gain_cents, Some(t.saving(20_000_00)));
+    assert!(per.gain_cents.unwrap() < (20_000_00.0 * t.marginal_rate) as Cents + 1);
 }

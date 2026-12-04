@@ -281,6 +281,92 @@ pub struct Estate {
     /// Faux quand d'autres héritiers non modélisés sont possibles (pas d'enfant :
     /// parents, frères et sœurs) : les droits du 757 B restent alors un minimum.
     pub complete: bool,
+    /// Détail de l'actif net taxable (`value_cents`) : biens bruts, dettes
+    /// déductibles, capital remboursé par l'assurance emprunteur, abattement de
+    /// 20 % sur la résidence principale et forfait obsèques.
+    #[serde(default)]
+    pub gross_cents: Cents,
+    #[serde(default)]
+    pub debts_cents: Cents,
+    #[serde(default)]
+    pub insurance_repaid_cents: Cents,
+    #[serde(default)]
+    pub main_home_allowance_cents: Cents,
+    #[serde(default)]
+    pub funeral_cents: Cents,
+}
+
+/// Forfait de frais funéraires déductible sans justificatif (art. 775 du CGI).
+pub const FUNERAL_ALLOWANCE_CENTS: Cents = 1_500_00;
+/// Abattement sur la résidence principale occupée par le conjoint, le partenaire
+/// de PACS ou un enfant mineur (art. 764 bis du CGI).
+pub const MAIN_HOME_ALLOWANCE: f64 = 0.20;
+
+/// Droits d'un héritier sur la succession hors assurance vie.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HeirDuty {
+    pub person_id: i64,
+    pub name: String,
+    pub fraction: f64,
+    pub share_cents: Cents,
+    /// Donations de moins de 15 ans rappelées.
+    pub recalled_cents: Cents,
+    /// Abattement encore disponible avant cette succession.
+    pub allowance_cents: Cents,
+    pub exempt: bool,
+    pub duties_cents: Cents,
+}
+
+/// Succession hors assurance vie d'une personne, si elle décédait à la date.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SuccessionEstimate {
+    pub deceased_id: i64,
+    pub estate: Estate,
+    pub heirs: Vec<HeirDuty>,
+    pub duties_cents: Cents,
+}
+
+/// Droits de succession (barème de l'art. 777) sur l'actif net hors assurance vie :
+/// chaque héritier reçoit sa part légale, l'abattement est diminué des donations
+/// de moins de 15 ans, le conjoint marié ou pacsé est exonéré.
+pub fn succession_duties(
+    deceased: &Person,
+    estate: &Estate,
+    persons: &[Person],
+    donations: &[Donation],
+    union: Option<Union>,
+    date: NaiveDate,
+) -> SuccessionEstimate {
+    let heirs: Vec<HeirDuty> = estate
+        .heirs
+        .iter()
+        .filter_map(|(id, f)| {
+            let p = persons.iter().find(|p| p.id == *id)?;
+            let share = (estate.value_cents.max(0) as f64 * f).round() as Cents;
+            let kinship = effective_kinship(kinship_between(deceased, p), union);
+            let exempt = kinship == Kinship::Epoux;
+            let pair: Vec<&Donation> = donations.iter().filter(|d| d.donor_id == deceased.id && d.donee_id == *id).collect();
+            let recalled = recall(&pair, persons, date).taxable;
+            let allowance = succession_allowance(kinship);
+            let duties = if exempt {
+                0
+            } else {
+                let before = (recalled - allowance).max(0);
+                kinship.duties_cents(before + (share - (allowance - recalled).max(0)).max(0)) - kinship.duties_cents(before)
+            };
+            Some(HeirDuty {
+                person_id: *id,
+                name: p.name.clone(),
+                fraction: *f,
+                share_cents: share,
+                recalled_cents: recalled,
+                allowance_cents: if exempt { 0 } else { (allowance - recalled).max(0) },
+                exempt,
+                duties_cents: duties,
+            })
+        })
+        .collect();
+    SuccessionEstimate { deceased_id: deceased.id, estate: estate.clone(), duties_cents: heirs.iter().map(|h| h.duties_cents).sum(), heirs }
 }
 
 /// Héritiers légaux simplifiés : les enfants à parts égales et, si le couple est
@@ -1412,7 +1498,7 @@ mod tests {
         };
         assert_eq!(run(&c, &Context::default()).duties_cents, 0);
         let mut estates = HashMap::new();
-        estates.insert(1, Estate { value_cents: 200_000_00, praslicka_cents: 0, heirs: vec![(3, 0.5), (4, 0.5)], complete: true });
+        estates.insert(1, Estate { value_cents: 200_000_00, praslicka_cents: 0, heirs: vec![(3, 0.5), (4, 0.5)], complete: true, ..Default::default() });
         let ctx = Context { union: Some(Union::Pacse), estates };
         let est = run(&c, &ctx);
         let b = &est.beneficiaries[0];

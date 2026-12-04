@@ -528,8 +528,51 @@ pub struct LoanSummary {
     pub from_bank: bool,
     pub payments_left: u32,
     pub coverage: Vec<Coverage>,
+    /// Assurance calculée sur le capital emprunté : taux annuel équivalent par
+    /// assuré, pour signaler qu'en changer (loi Lemoine) pourrait coûter moins.
+    pub insurance_initial_rate_pct: Option<f64>,
     pub by_year: Vec<YearRow>,
     pub rows: Vec<ScheduleRow>,
+}
+
+/// « Et si je remboursais X € maintenant ? »
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PrepaySimulation {
+    pub interest_saved_cents: Cents,
+    pub insurance_saved_cents: Cents,
+    /// Indemnités maximales (6 mois d'intérêts, au plus 3 % du restant dû).
+    pub penalty_cents: Cents,
+    pub end_date: NaiveDate,
+    pub new_end_date: NaiveDate,
+    pub payment_cents: Cents,
+    pub new_payment_cents: Cents,
+}
+
+/// Simule un remboursement anticipé à une date, avec le même moteur que le reste.
+pub fn simulate_prepayment(loan: &Loan, date: NaiveDate, amount_cents: Cents, keep_payment: bool) -> PrepaySimulation {
+    let before = loan.schedule();
+    let remaining = loan.remaining_cents(date);
+    let amount = amount_cents.clamp(0, remaining);
+    let penalty = if matches!(loan.kind, LoanKind::Ptz | LoanKind::Employeur) {
+        0
+    } else {
+        ((amount as f64 * loan.rate_pct / 100.0 / 2.0).min(remaining as f64 * 0.03)).round() as Cents
+    };
+    let mut l = loan.clone();
+    l.prepayments.push(Prepayment { date, amount_cents: amount, keep_payment, penalty_cents: 0 });
+    let after = l.schedule();
+    let sum = |rows: &[ScheduleRow], f: fn(&ScheduleRow) -> Cents| rows.iter().filter(|r| r.date > date).map(f).sum::<Cents>();
+    let next = |rows: &[ScheduleRow]| rows.iter().find(|r| r.date > date && r.remaining_cents >= 0).map_or(0, |r| r.payment_cents + r.insurance_cents);
+    let later = |rows: &[ScheduleRow]| rows.iter().filter(|r| r.date > date).nth(1).map_or(0, |r| r.payment_cents + r.insurance_cents);
+    PrepaySimulation {
+        interest_saved_cents: sum(&before, |r| r.interest_cents) - sum(&after, |r| r.interest_cents),
+        insurance_saved_cents: sum(&before, |r| r.insurance_cents) - sum(&after, |r| r.insurance_cents),
+        penalty_cents: penalty,
+        end_date: before.last().map_or(loan.start_date, |r| r.date),
+        new_end_date: after.iter().rev().find(|r| r.payment_cents > 0 || r.prepaid_cents > 0).map_or(loan.start_date, |r| r.date),
+        payment_cents: next(&before),
+        new_payment_cents: if keep_payment { next(&before) } else { later(&after) },
+    }
 }
 
 pub fn summary(index: usize, loan: &Loan, today: NaiveDate) -> LoanSummary {
@@ -569,6 +612,10 @@ pub fn summary(index: usize, loan: &Loan, today: NaiveDate) -> LoanSummary {
                 .collect()
         })
         .unwrap_or_default();
+    let insurance_initial_rate_pct = loan.insurance.as_ref().filter(|i| i.base == InsuranceBase::Initial && loan.amount_cents > 0).map(|i| match i.monthly_cents {
+        Some(m) => m as f64 * 12.0 / loan.amount_cents as f64 * 100.0 / i.total_quota().max(0.01),
+        None => i.rate_pct,
+    });
     LoanSummary {
         index,
         label: loan.label.clone(),
@@ -579,7 +626,8 @@ pub fn summary(index: usize, loan: &Loan, today: NaiveDate) -> LoanSummary {
         month: loan.month_at(today),
         start_date: loan.start_date,
         end_date: rows.last().map_or(loan.start_date, |r| r.date),
-        paid_principal_cents: loan.amount_cents - remaining,
+        // différé total : les intérêts s'ajoutent au capital, rien n'est encore remboursé
+        paid_principal_cents: (loan.amount_cents - remaining).max(0),
         paid_interest_cents: sum(|r| r.payment_cents - r.principal_cents.max(0), &past),
         paid_insurance_cents: sum(|r| r.insurance_cents, &past),
         total_interest_cents: total_interest,
@@ -590,6 +638,7 @@ pub fn summary(index: usize, loan: &Loan, today: NaiveDate) -> LoanSummary {
         from_bank: !loan.bank_schedule.is_empty(),
         payments_left: (rows.len() - past.len()) as u32,
         coverage,
+        insurance_initial_rate_pct,
         by_year,
         rows,
     }
@@ -748,5 +797,27 @@ mod tests {
     fn old_loans_deserialize() {
         let l: Loan = serde_json::from_str(r#"{"amount_cents":100,"rate_pct":1.0,"months":12,"start_date":"2024-01-01"}"#).unwrap();
         assert_eq!(l, Loan::simple(100, 1.0, 12, d("2024-01-01")));
+    }
+
+    #[test]
+    fn simulation_remboursement_anticipe() {
+        let mut l = Loan::simple(200_000_00, 3.5, 300, d("2024-01-05"));
+        l.insurance = Some(Insurance { rate_pct: 0.3, base: InsuranceBase::Initial, monthly_cents: None, borrowers: vec![] });
+        let sim = simulate_prepayment(&l, d("2026-06-10"), 30_000_00, true);
+        // même mensualité : le prêt finit plus tôt, intérêts et assurance économisés
+        assert!(sim.new_end_date < sim.end_date);
+        assert!(sim.interest_saved_cents > 10_000_00, "{}", sim.interest_saved_cents);
+        assert!(sim.insurance_saved_cents > 0);
+        // indemnités : 6 mois d'intérêts sur 30 000 € à 3,5 % = 525 €
+        assert_eq!(sim.penalty_cents, 525_00);
+        // même durée : la mensualité baisse, la fin ne bouge pas
+        let sim = simulate_prepayment(&l, d("2026-06-10"), 30_000_00, false);
+        assert_eq!(sim.new_end_date, sim.end_date);
+        assert!(sim.new_payment_cents < sim.payment_cents);
+        // assurance sur le capital initial : taux signalé
+        assert_eq!(summary(0, &l, d("2026-06-10")).insurance_initial_rate_pct, Some(0.3));
+        // PTZ : pas d'indemnités
+        l.kind = LoanKind::Ptz;
+        assert_eq!(simulate_prepayment(&l, d("2026-06-10"), 30_000_00, true).penalty_cents, 0);
     }
 }

@@ -108,6 +108,8 @@ pub struct Budget {
     /// Intérêts et assurance emprunteur du mois (tableau d'amortissement) : des coûts.
     pub loan_interest_monthly_cents: Cents,
     pub loan_insurance_monthly_cents: Cents,
+    /// Biens dont un crédit court ce mois-ci : la fiche du bien est la référence du crédit.
+    pub loan_account_ids: Vec<i64>,
     /// Revenus − dépenses (trésorerie disponible chaque mois).
     pub savings_capacity_monthly_cents: Cents,
     /// Revenus − dépenses contraintes : ce qui reste pour vivre et épargner.
@@ -421,6 +423,8 @@ pub struct Indicators {
     pub health: Health,
     pub peers: Option<Peers>,
     pub insights: Vec<Insight>,
+    /// Impôt sur la fortune immobilière estimé (patrimoine immobilier du périmètre).
+    pub ifi: Ifi,
     /// Le taux d'épargne de référence, le seul affiché comme tel.
     pub savings: SavingsRate,
     /// Dépenses mensuelles de référence (précaution, FIRE, autonomie).
@@ -722,6 +726,11 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
         loan_principal_monthly_cents: c(principal),
         loan_interest_monthly_cents: month.interest_cents,
         loan_insurance_monthly_cents: month.insurance_cents,
+        loan_account_ids: tracks
+            .iter()
+            .filter(|t| t.weight > 0.0 && t.property.is_some_and(|p| p.loan_month(inp.today).total_cents() > 0))
+            .map(|t| t.account.id)
+            .collect(),
         savings_capacity_monthly_cents: c(income - expenses),
         remaining_to_live_monthly_cents: c(income - essential),
         savings_rate: (expenses > 0.0).then_some(()).and(ratio(income - expenses + principal, income)),
@@ -880,8 +889,17 @@ pub fn borrowable(monthly: f64, annual_rate: f64, years: u32) -> f64 {
     if r == 0.0 { monthly * n } else { monthly * (1.0 - (1.0 + r).powf(-n)) / r }
 }
 
-/// Taux supposé pour la capacité d'emprunt (crédit immobilier 20-25 ans, fin 2026).
-const ASSUMED_MORTGAGE_RATE: f64 = 0.033;
+/// Taux supposés pour la capacité d'emprunt (courtiers, novembre 2026 : 3,7 %
+/// sur 20 ans, 3,8 % sur 25 ans), plus une assurance de 0,30 % par an du capital.
+const ASSUMED_MORTGAGE_RATE: f64 = 0.038;
+const ASSUMED_MORTGAGE_RATE_20Y: f64 = 0.037;
+const ASSUMED_INSURANCE_RATE: f64 = 0.003;
+
+/// Capital empruntable quand la mensualité doit aussi payer l'assurance.
+pub fn borrowable_insured(monthly: f64, annual_rate: f64, years: u32) -> f64 {
+    let per_euro = 1.0 / borrowable(1.0, annual_rate, years) + ASSUMED_INSURANCE_RATE / 12.0;
+    monthly / per_euro
+}
 
 fn debt(tracks: &[Track], budget: &Budget, today: NaiveDate) -> Debt {
     let mut loans = vec![];
@@ -930,10 +948,76 @@ fn debt(tracks: &[Track], budget: &Budget, today: NaiveDate) -> Debt {
         loan_to_value: (remaining > 0).then_some(()).and(ratio(remaining as f64, property_value)),
         loans,
         extra_capacity_monthly_cents: extra,
-        borrowing_capacity_20y_cents: extra.map(|m| c(borrowable(m as f64, ASSUMED_MORTGAGE_RATE, 20))),
-        borrowing_capacity_25y_cents: extra.map(|m| c(borrowable(m as f64, ASSUMED_MORTGAGE_RATE, 25))),
+        borrowing_capacity_20y_cents: extra.map(|m| c(borrowable_insured(m as f64, ASSUMED_MORTGAGE_RATE_20Y, 20))),
+        borrowing_capacity_25y_cents: extra.map(|m| c(borrowable_insured(m as f64, ASSUMED_MORTGAGE_RATE, 25))),
         assumed_rate: ASSUMED_MORTGAGE_RATE,
     }
+}
+
+// ------------------------------------------------------------------ IFI
+
+/// Seuil d'imposition à l'IFI : patrimoine immobilier net taxable au 1er janvier.
+pub const IFI_THRESHOLD_CENTS: Cents = 1_300_000_00;
+/// Barème de l'IFI (art. 977 du CGI) : limites hautes et taux.
+const IFI_BRACKETS: [(f64, f64); 6] = [
+    (800_000_00.0, 0.0),
+    (1_300_000_00.0, 0.005),
+    (2_570_000_00.0, 0.007),
+    (5_000_000_00.0, 0.01),
+    (10_000_000_00.0, 0.0125),
+    (f64::MAX, 0.015),
+];
+
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+pub struct Ifi {
+    /// Biens immobiliers et SCPI, résidence principale abattue de 30 %, dettes déduites.
+    pub taxable_cents: Cents,
+    pub duty_cents: Cents,
+    pub main_home_allowance_cents: Cents,
+    pub debts_cents: Cents,
+}
+
+/// IFI dû pour un patrimoine net taxable, décote comprise entre 1,3 et 1,4 M€.
+pub fn ifi_duty(taxable_cents: Cents) -> Cents {
+    let p = taxable_cents as f64;
+    if taxable_cents < IFI_THRESHOLD_CENTS {
+        return 0;
+    }
+    let mut duty = 0.0;
+    let mut lower = 0.0;
+    for (upper, rate) in IFI_BRACKETS {
+        if p > lower {
+            duty += (p.min(upper) - lower) * rate;
+        }
+        lower = upper;
+    }
+    if p < 1_400_000_00.0 {
+        duty -= 17_500_00.0 - 0.0125 * p;
+    }
+    duty.max(0.0).round() as Cents
+}
+
+fn ifi(tracks: &[Track], today: NaiveDate) -> Ifi {
+    let mut gross = 0.0;
+    let mut allowance = 0.0;
+    let mut debts = 0.0;
+    for t in tracks {
+        match (t.property, t.account.kind) {
+            (Some(p), _) => {
+                let g = t.gross(today);
+                gross += g;
+                if p.usage == crate::realestate::Usage::ResidencePrincipale {
+                    allowance += g * 0.30;
+                }
+                debts += t.loan_at(today);
+            }
+            // parts de SCPI : immobilières, retenues en entier
+            (None, AccountKind::Scpi) => gross += t.gross(today),
+            _ => {}
+        }
+    }
+    let taxable = c((gross - allowance - debts).max(0.0));
+    Ifi { taxable_cents: taxable, duty_cents: ifi_duty(taxable), main_home_allowance_cents: c(allowance), debts_cents: c(debts) }
 }
 
 // ------------------------------------------------------------------ rendement
@@ -1588,7 +1672,29 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let individual = inp.persons.len() == 1 && inp.household.len() > 1;
     let peers = if individual { None } else { peers(inp.age, &wealth) };
     let health = health(&savings, &emergency, &debt, &fees, &diversification, peers.as_ref(), &fire);
-    let insights = insights(&budget, &savings, &measured, &spending, &emergency, &debt, &fire, &fees, &ceilings, &diversification, inp.today);
+    let ifi = ifi(&tracks, inp.today);
+    let mut insights = insights(&budget, &savings, &measured, &spending, &emergency, &debt, &fire, &fees, &ceilings, &diversification, inp.today);
+    if ifi.taxable_cents >= IFI_THRESHOLD_CENTS {
+        insights.push(Insight {
+            level: Level::Warning,
+            title: format!("Impôt sur la fortune immobilière : environ {} par an", euros(ifi.duty_cents)),
+            detail: format!(
+                "Ton patrimoine immobilier net taxable est estimé à {} (résidence principale abattue de 30 %, crédits déduits), au-dessus du seuil de 1,3 M€. La déclaration se fait avec celle des revenus, d'après les valeurs au 1er janvier.",
+                euros(ifi.taxable_cents)
+            ),
+            action: InsightAction::view("Voir mes biens", "patrimoine", None),
+        });
+    } else if ifi.taxable_cents >= 1_100_000_00 {
+        insights.push(Insight {
+            level: Level::Info,
+            title: "Proche du seuil de l'IFI".into(),
+            detail: format!(
+                "Ton patrimoine immobilier net taxable est estimé à {} : l'impôt sur la fortune immobilière s'applique à partir de 1,3 M€ au 1er janvier (résidence principale abattue de 30 %, crédits déduits).",
+                euros(ifi.taxable_cents)
+            ),
+            action: None,
+        });
+    }
     Indicators {
         as_of: inp.today,
         budget,
@@ -1606,6 +1712,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         health,
         peers,
         insights,
+        ifi,
         savings,
         expenses,
     }

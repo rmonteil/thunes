@@ -10,7 +10,7 @@ use thunes_core::life_insurance::Union;
 use thunes_core::model::{AccountKind, Cents};
 use thunes_core::people::{Person, Relation, Scope};
 use thunes_core::salary::pdf::{self, PayslipDraft};
-use thunes_core::salary::{self, Advice, AdviceInputs, PayExtra, Payslip, SalaryReport};
+use thunes_core::salary::{self, Advice, AdviceInputs, PayExtra, Payslip, SalaryReport, TaxEstimate, TaxHousehold, TaxNotice, tax};
 use thunes_core::{Error, Result, Store};
 
 use crate::AppState;
@@ -52,8 +52,9 @@ fn alive(p: &Person) -> bool {
 }
 
 /// Foyer fiscal estimé : le couple marié ou pacsé est imposé ensemble, sinon
-/// chacun seul ; les enfants de moins de 21 ans sont à charge.
-fn tax_household(persons_all: &[Person], scope_persons: &[i64], union: Option<Union>, today: NaiveDate) -> (Vec<i64>, u32) {
+/// chacun seul ; les enfants de moins de 21 ans sont à charge (rattachés à
+/// « Moi » pour un couple en concubinage). Renvoie aussi « vit seul » (case T).
+fn tax_household(persons_all: &[Person], scope_persons: &[i64], union: Option<Union>, today: NaiveDate) -> (Vec<i64>, u32, bool) {
     let me = persons_all.iter().find(|p| p.relation == Relation::Moi && alive(p));
     let spouse = persons_all.iter().find(|p| p.relation == Relation::Conjoint && alive(p) && p.in_household);
     let joint = union.is_none_or(|u| u.married() || u == Union::Pacse);
@@ -64,12 +65,56 @@ fn tax_household(persons_all: &[Person], scope_persons: &[i64], union: Option<Un
         && (reference == m.id || reference == sp.id) {
             adults = vec![m.id, sp.id];
         }
-    let children = persons_all
+    let children_of_reference = adults.len() == 2 || me.is_none_or(|m| m.id == reference);
+    let children = if children_of_reference {
+        persons_all
+            .iter()
+            .filter(|p| p.relation == Relation::Enfant && alive(p) && p.in_household)
+            .filter(|p| p.age_at(today).is_none_or(|a| a < 21))
+            .count() as u32
+    } else {
+        0
+    };
+    (adults, children, spouse.is_none())
+}
+
+/// Impôt du foyer fiscal du périmètre : avis d'impôt s'il est saisi, sinon
+/// estimation d'après les bulletins (abattement de 10 % par personne) et les
+/// revenus d'activité du budget. Source unique de la tranche marginale.
+pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<(Option<TaxEstimate>, bool)> {
+    let people = s.list_persons()?;
+    let persons = scope.resolve_persons(&people);
+    let profile = s.finance_profile()?;
+    let (adults, children, lives_alone) = tax_household(&people, &persons, s.couple_union()?, today);
+    let by_slips = salary::taxable_by_person(&s.list_payslips()?, today);
+    let taxable: Cents = adults
         .iter()
-        .filter(|p| p.relation == Relation::Enfant && alive(p) && p.in_household)
-        .filter(|p| p.age_at(today).is_none_or(|a| a < 21))
-        .count() as u32;
-    (adults, children)
+        .map(|p| {
+            if let Some(t) = by_slips.get(p) {
+                return tax::taxable_from_salaries(*t);
+            }
+            // Sans bulletin : revenus d'activité du budget (net versé). Salaires et
+            // pensions remontés au net imposable puis abattus de 10 % ; un revenu
+            // d'indépendant est pris tel quel (résultat imposable).
+            let mut salaries = 0.0;
+            let mut other = 0.0;
+            for l in profile.incomes.iter().filter(|l| l.person_id == Some(*p) && l.kind.is_professional()) {
+                let annual = l.amount_cents as f64 * l.frequency.per_year();
+                match l.kind {
+                    IncomeKind::Independant => other += annual,
+                    // micro-foncier : abattement de 30 %
+                    IncomeKind::Loyers => other += annual * 0.70,
+                    IncomeKind::Allocations => {}
+                    _ => salaries += annual * 1.10,
+                }
+            }
+            tax::taxable_from_salaries(salaries.round() as Cents) + other.round() as Cents
+        })
+        .sum();
+    let household = TaxHousehold { adults: adults.len() as u32, children, lives_alone, taxable_cents: taxable };
+    let notice = s.tax_notice()?;
+    let too_old = adults.iter().all(|id| people.iter().find(|p| p.id == *id).and_then(|p| p.age_at(today)).is_some_and(|a| a >= 70));
+    Ok((salary::estimate_tax(&household, notice.as_ref()), too_old))
 }
 
 fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview> {
@@ -98,23 +143,7 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
         .map(|l| l.frequency.monthly(l.amount_cents))
         .sum();
 
-    let (tax_adults, tax_children) = tax_household(&people, &persons, s.couple_union()?, today);
-    let taxable = salary::taxable_by_person(&all_slips, today);
-    // Adulte sans bulletin : ses revenus d'activité du budget (net versé), remontés au net imposable.
-    let household_taxable: Cents = tax_adults
-        .iter()
-        .map(|p| {
-            taxable.get(p).copied().unwrap_or_else(|| {
-                let annual: f64 = profile
-                    .incomes
-                    .iter()
-                    .filter(|l| l.person_id == Some(*p) && l.kind.is_professional())
-                    .map(|l| l.amount_cents as f64 * l.frequency.per_year() * if l.kind == IncomeKind::Independant { 1.0 } else { 1.10 })
-                    .sum();
-                annual.round() as Cents
-            })
-        })
-        .sum();
+    let (tax, per_too_old) = household_tax(s, scope, today)?;
     let accounts = s.list_accounts()?;
     let weights = s.owner_shares(scope)?;
     let held = |k: AccountKind| accounts.iter().any(|a| !a.archived && a.kind == k && weights.get(&a.id).copied().unwrap_or(0.0) > 0.0);
@@ -127,9 +156,8 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
         actual_source: source_str(ind.savings.source),
         emergency_gap_cents: ind.emergency.gap_cents,
         emergency_target_cents: ind.emergency.target_cents,
-        tax_adults: tax_adults.len() as u32,
-        tax_children,
-        household_taxable_cents: household_taxable,
+        tax,
+        per_too_old,
         has_pee: held(AccountKind::EpargneSalariale),
         has_per: held(AccountKind::Per),
     };
@@ -164,6 +192,22 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
 pub fn salary_overview(state: State<'_, AppState>, scope: Option<Scope>) -> Result<SalaryOverview> {
     let today = Local::now().date_naive();
     state.with_store(|s| overview(s, &scope.unwrap_or_default(), today))
+}
+
+/// Impôt du foyer (avis ou estimation) : tranche utilisée par la crypto, les projections…
+#[tauri::command]
+pub fn household_tax_estimate(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Option<TaxEstimate>> {
+    state.with_store(|s| Ok(household_tax(s, &scope.unwrap_or_default(), Local::now().date_naive())?.0))
+}
+
+#[tauri::command]
+pub fn tax_notice(state: State<'_, AppState>) -> Result<TaxNotice> {
+    state.with_store(|s| Ok(s.tax_notice()?.unwrap_or_default()))
+}
+
+#[tauri::command]
+pub fn set_tax_notice(state: State<'_, AppState>, notice: TaxNotice) -> Result<()> {
+    state.with_store(|s| s.set_tax_notice(&notice))
 }
 
 #[tauri::command]
@@ -235,8 +279,10 @@ mod tests {
             .unwrap();
         let people = s.list_persons().unwrap();
         let today = Local::now().date_naive();
-        assert_eq!(tax_household(&people, &[me, lea.id], Some(Union::Pacse), today), (vec![me, lea.id], 1));
-        assert_eq!(tax_household(&people, &[me], Some(Union::Concubin), today), (vec![me], 1));
+        assert_eq!(tax_household(&people, &[me, lea.id], Some(Union::Pacse), today), (vec![me, lea.id], 1, false));
+        // Concubins : chacun seul, enfants rattachés à « Moi », pas de case T
+        assert_eq!(tax_household(&people, &[me], Some(Union::Concubin), today), (vec![me], 1, false));
+        assert_eq!(tax_household(&people, &[lea.id], Some(Union::Concubin), today), (vec![lea.id], 0, false));
         assert_eq!(tax_household(&people, &[lea.id], Some(Union::MarieCommunaute), today).0.len(), 2);
     }
 

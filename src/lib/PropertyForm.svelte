@@ -321,6 +321,7 @@
         <button type="button" class="btn small" onclick={() => loans.push(emptyDraft())}>
           {loans.length ? "+ Ajouter un autre prêt (PTZ, prêt employeur…)" : "+ Ajouter un crédit"}
         </button>
+        {#if !loans.length}<span class="hint">puis « Importer le tableau de la banque » (recommandé) ou saisis ses caractéristiques</span>{/if}
       </div>
       <p class="hint">
         Saisis chaque prêt du bien entier : il est partagé selon les quote-parts. Le plus fiable : importe le tableau

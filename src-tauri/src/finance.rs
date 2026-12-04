@@ -4,7 +4,7 @@
 use chrono::{Local, Months, NaiveDate};
 use tauri::State;
 use thunes_core::{Result, Store};
-use thunes_core::finance::{self, Indicators, Inputs};
+use thunes_core::finance::{self, Indicators, Inputs, Insight, InsightAction, Level};
 use thunes_core::finance::profile::{AccountMeta, FinanceProfile};
 use thunes_core::people::Scope;
 
@@ -62,7 +62,45 @@ pub fn delete_category_rule(state: State<'_, AppState>, pattern: String) -> Resu
 pub fn finance_indicators(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Indicators> {
     let scope = scope.unwrap_or_default();
     let today = Local::now().date_naive();
-    state.with_store(|s| indicators_for(s, &scope, today))
+    state.with_store(|s| {
+        let mut ind = indicators_for(s, &scope, today)?;
+        per_year_end(s, &scope, today, &mut ind)?;
+        Ok(ind)
+    })
+}
+
+/// Du 15 novembre au 31 décembre : rappel de verser sur le PER avant la fin de
+/// l'année si la tranche le justifie (gain calculé tranche par tranche).
+fn per_year_end(s: &thunes_core::Store, scope: &Scope, today: NaiveDate, ind: &mut Indicators) -> Result<()> {
+    use chrono::Datelike;
+    if !(today.month() == 12 || (today.month() == 11 && today.day() >= 15)) {
+        return Ok(());
+    }
+    let (Some(tax), too_old) = crate::salary::household_tax(s, scope, today)? else { return Ok(()) };
+    if too_old || tax.marginal_rate < 0.30 {
+        return Ok(());
+    }
+    let room = tax.per_room_cents.unwrap_or_else(|| ind.ceilings.per.iter().map(|p| p.ceiling_cents).sum());
+    if room <= 0 {
+        return Ok(());
+    }
+    let gain = tax.saving(room);
+    ind.insights.insert(
+        0,
+        Insight {
+            level: Level::Info,
+            title: format!("Avant le 31 décembre : jusqu'à {} à verser sur un PER", finance::euros(room)),
+            detail: format!(
+                "Ta tranche est à {} % : un versement encaissé avant le 31 décembre réduit ton impôt {} d'environ {} au plafond{}. Compte 3 à 5 jours ouvrés pour que le versement arrive. L'argent reste bloqué jusqu'à la retraite (sauf achat de la résidence principale).",
+                (tax.marginal_rate * 100.0).round(),
+                today.year() + 1,
+                finance::euros(gain),
+                if tax.per_room_cents.is_some() { " (plafond de ton avis d'impôt)" } else { " (plafond estimé : le montant exact est sur ton avis d'impôt)" }
+            ),
+            action: Some(InsightAction { label: "Voir mon plan d'épargne".into(), view: Some("objectifs".into()), ..Default::default() }),
+        },
+    );
+    Ok(())
 }
 
 /// Indicateurs d'un périmètre : partagé avec l'écran Salaire, pour des chiffres identiques.

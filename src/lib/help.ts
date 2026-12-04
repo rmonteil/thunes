@@ -183,12 +183,13 @@ export const PROPERTY_HELP = {
   assurance_taux: { text: "Taux annuel par personne assurée, appliqué au capital emprunté (ou au capital restant dû selon le contrat).", example: "0,30 % sur 200 000 € = 50 € par mois et par assuré.", where: "Offre de prêt ou certificat d'adhésion à l'assurance." },
   assurance_mensuel: { text: "Le montant total prélevé chaque mois pour l'assurance, tous assurés confondus. Plus simple que le taux si tu le connais.", example: "62,40 € par mois.", where: "Colonne « assurance » du tableau d'amortissement ou ton relevé de compte." },
   assurance_base: { text: "Contrat de groupe de la banque : souvent calculé sur le capital emprunté, donc fixe pendant tout le prêt. Délégation d'assurance (contrat individuel) : souvent sur le capital restant dû, donc de moins en moins chère.", where: "Conditions de ton contrat d'assurance emprunteur." },
-  quotite: { text: "Part du prêt que l'assurance rembourse si cette personne décède. À deux, 50 % + 50 % couvre le prêt une fois ; 100 % + 100 % le couvre entièrement quel que soit le décès (plus cher).", example: "Couple : 100 % chacun, ou 70 % / 30 % selon les revenus.", where: "Offre de prêt, rubrique assurance." },
+  quotite: { text: "Part du prêt que l'assurance rembourse si cette personne décède. À 50 % chacun : si l'un décède, l'assurance rembourse la moitié du capital restant et le survivant paie l'autre moitié. À 100 % chacun : le prêt est soldé quel que soit le décès (plus cher). Un PTZ n'est en général pas assuré.", example: "Couple : 100 % chacun, ou 70 % / 30 % selon les revenus.", where: "Offre de prêt, rubrique assurance." },
   differe: { text: "Période en début de prêt où tu ne rembourses pas encore le capital. Partiel : tu paies les intérêts et l'assurance. Total : tu ne paies que l'assurance, les intérêts s'ajoutent à ta dette. Fréquent pour un PTZ ou pendant des travaux.", example: "PTZ avec 15 ans de différé total : 180 mois.", where: "Offre de prêt, « durée du différé »." },
   paliers: { text: "Prêt à mensualités qui changent : par exemple, une mensualité réduite pendant le différé du PTZ, puis plus élevée. Indique chaque palier (durée et mensualité hors assurance) ; Thunes calcule la suite pour finir à la bonne date.", where: "Tableau d'amortissement : la mensualité change à certaines dates." },
   frais_dossier: { text: "Frais de dossier de la banque et frais de courtier. Ce sont des coûts du crédit, comptés dans le TAEG.", example: "1 000 € de frais de dossier + 2 000 € de courtier.", where: "Offre de prêt, « frais »." },
   garantie: { text: "Caution (Crédit Logement, CAMCA…) ou hypothèque / privilège de prêteur de deniers. Une partie de la caution peut être restituée à la fin du prêt : saisis ce que tu as payé.", example: "Crédit Logement : 2 400 €.", where: "Offre de prêt ou acte de vente." },
   anticipe: { text: "Somme remboursée en plus des échéances (prime, épargne, vente). Elle s'applique à l'échéance qui suit sa date. Garder la mensualité raccourcit le prêt et économise le plus d'intérêts ; garder la durée baisse la mensualité.", example: "10 000 € le 15/06/2026, indemnités 300 €.", where: "Courrier de la banque confirmant le remboursement anticipé." },
+  ira: { title: "Indemnités de remboursement anticipé (IRA)", text: "Ce que la banque peut facturer quand tu rembourses en avance. La loi les plafonne au plus petit de deux montants : 6 mois d'intérêts sur la somme remboursée, ou 3 % du capital restant dû avant le remboursement. Thunes pré-remplit ce maximum. Elles sont souvent nulles après une vente liée à une mutation, un décès ou une perte d'emploi, et pour un PTZ.", example: "30 000 € remboursés à 3,5 % : 6 mois d'intérêts = 525 €.", where: "Ton offre de prêt (clause « remboursement anticipé ») ou le décompte envoyé par la banque." },
   tableau_banque: { text: "Le tableau d'amortissement de ta banque est la référence : importe-le (PDF ou CSV de ton espace client) et Thunes reprend chaque échéance telle quelle, assurance comprise. Tu vérifies avant d'enregistrer.", where: "Espace client de la banque › Mes crédits › Tableau d'amortissement, ou l'annexe de l'offre de prêt." },
 } satisfies Record<string, HelpEntry>;
 
@@ -275,6 +276,11 @@ export const GLOSSARY = {
   volatilite: { title: "Volatilité", text: "L'ampleur des hausses et des baisses d'une année sur l'autre. Plus elle est forte, plus la fourchette des projections est large.", example: "Actions mondiales : environ 15 %, une année sur six fait pire que −8 %. Fonds euros : presque 0 %." },
   tmi: { title: "Tranche marginale d'imposition (TMI)", text: "Le taux d'impôt sur ta dernière tranche de revenus. Elle détermine l'économie d'impôt d'un versement sur un PER et l'impôt à la sortie.", example: "Célibataire avec 35 000 € de revenu imposable : 30 %.", where: "Sur ton avis d'impôt ou le simulateur impots.gouv.fr." },
   rendement: { title: "Rendement annuel", text: "Le gain moyen espéré par an, avant frais (les frais de chaque compte sont déduits ensuite). Une valeur prudente évite les mauvaises surprises.", example: "Fonds euros 2,5 %, ETF monde 6 à 7 %, Livret A 1,7 %." },
+  taeg: { title: "TAEG (taux annuel effectif global)", text: "Le vrai coût du crédit en pourcentage : intérêts, assurance, frais de dossier et garantie compris. C'est lui qu'on compare entre deux offres, pas le taux nominal.", example: "Taux nominal 3,5 %, TAEG 4,1 % une fois l'assurance et les frais ajoutés.", where: "Offre de prêt, page « coût total du crédit »." },
+  tmi_reelle: { title: "Ce que coûte 1 000 € de revenu en plus", text: "La tranche ne suffit pas toujours : avec la décote (petits impôts) ou le plafonnement du quotient familial (familles), un euro de plus coûte plus ou moins que le taux de la tranche. Thunes calcule l'impôt réel avec et sans 1 000 € de plus.", example: "Célibataire à 20 000 € imposables : tranche 11 %, mais 1 000 € de plus coûtent 160 € à cause de la décote." },
+  epargne_periode: { title: "Épargne", text: "Revenus moins dépenses de tes comptes courants : c'est le seul taux d'épargne de l'app. Les virements vers tes placements sont de l'épargne, pas des dépenses ; le capital remboursé de ton crédit immobilier aussi. Les intérêts et l'assurance du crédit restent des dépenses.", example: "3 000 € de revenus, 2 400 € de dépenses dont 500 € de capital de prêt : 1 100 € épargnés, 37 %." },
+  epargne_max: { title: "Épargne maximale", text: "Ce qu'il resterait si tu ne gardais que les dépenses contraintes (logement, crédits, impôts, assurances, énergie, alimentation, transport…). C'est un plafond théorique, pas un objectif.", example: "3 000 € de revenus − 1 500 € de dépenses contraintes : 1 500 € par mois au maximum." },
+  pouvoir_achat: { title: "Pouvoir d'achat", text: "L'évolution de ton salaire une fois l'inflation retirée. Positif : tu peux acheter plus qu'avant avec ton salaire. Négatif : les prix ont monté plus vite que lui.", example: "Salaire +6 %, inflation +4 % : pouvoir d'achat ≈ +1,9 %." },
   taux_epargne: { title: "Taux d'épargne", text: "La part de tes revenus que tu mets de côté chaque mois.", example: "3 000 € de revenus, 450 € épargnés : 15 %." },
 } satisfies Record<string, HelpEntry>;
 
@@ -362,6 +368,11 @@ export const PAYSLIP_HELP: Record<string, HelpEntry> = {
     example: "Brut 3 500 € + 1 400 € de cotisations patronales : 4 900 €.",
     where: "Ligne « Total versé par l'employeur » ou « Coût global », en bas du bulletin.",
   },
+  net_verse_moyen: {
+    title: "Net versé moyen",
+    text: "La moyenne des 12 derniers mois de ce qui arrive sur ton compte, primes lissées et impôt à la source déjà retiré. C'est ce chiffre que suit ton budget.",
+    example: "11 mois à 2 500 € et une prime de 1 200 € en décembre : 2 600 € par mois.",
+  },
   extra: {
     title: "Épargne salariale et primes hors bulletin",
     text: "L'intéressement et la participation sont versés une fois par an, en général au printemps. Placés sur le PEE ou le PER collectif, ils échappent à l'impôt sur le revenu. L'abondement est ce que ton employeur ajoute à tes versements.",
@@ -390,6 +401,79 @@ export function helpFor(key: HelpKey, ctx: HelpCtx = {}): HelpEntry {
   return STATIC[key as keyof typeof STATIC];
 }
 
+
+/** Succession hors assurance vie (Transmission). */
+export const SUCCESSION_HELP: Record<string, HelpEntry> = {
+  gross: {
+    title: "Comptes et biens de la personne",
+    text: "Sa part de chaque compte et de chaque bien, à leur valeur d'aujourd'hui, sans l'assurance vie ni le PER (versés à part). Mariés en communauté : la moitié des biens communs. Un usufruit s'éteint au décès et ne compte pas.",
+    example: "Moitié d'un appartement à 400 000 € + livret de 20 000 € : 220 000 €.",
+  },
+  main_home: {
+    title: "Abattement de 20 % sur la résidence principale",
+    text: "Si le conjoint, le partenaire de PACS ou un enfant mineur vit encore dans la résidence principale au décès, sa valeur est réduite de 20 % pour le calcul des droits.",
+    example: "Part de 250 000 € de la résidence principale : 200 000 € retenus.",
+  },
+  debts: {
+    title: "Dettes déductibles",
+    text: "Le capital restant dû des crédits, sauf la part que l'assurance emprunteur rembourse au décès (selon la quotité de la personne décédée).",
+    example: "Prêt de 200 000 € assuré à 50 % sur la tête du défunt : 100 000 € de dette déductible.",
+  },
+  funeral: {
+    title: "Frais d'obsèques",
+    text: "Déductibles sans justificatif dans la limite de 1 500 € (plus avec les factures).",
+  },
+  allowance: {
+    title: "Abattement",
+    text: "Part reçue sans droits : 100 000 € par enfant et par parent, diminués des donations de moins de 15 ans. Le conjoint marié ou pacsé est exonéré.",
+    example: "Donation de 40 000 € il y a 6 ans : il reste 60 000 € d'abattement.",
+  },
+};
+
+/** Avis d'impôt (Budget › Salaire › Mon impôt) : il fait foi sur l'estimation. */
+export const TAX_HELP: Record<string, HelpEntry> = {
+  year: {
+    title: "Année des revenus",
+    text: "L'avis reçu à l'été porte sur les revenus de l'année précédente.",
+    example: "Avis reçu en août 2026 : revenus 2025.",
+    where: "En haut de l'avis : « Avis d'impôt 2026 sur les revenus de l'année 2025 ».",
+  },
+  taxable: {
+    title: "Revenu net imposable",
+    text: "Le total de tes revenus après l'abattement de 10 % sur les salaires et les déductions (versements PER, pensions alimentaires…). C'est la base de l'impôt.",
+    example: "Deux salaires de 30 000 € nets imposables : environ 54 000 € après abattement.",
+    where: "Avis d'impôt, cadre « Détail des revenus », ligne « Revenu net imposable » (ou « Revenu imposable »).",
+  },
+  rfr: {
+    title: "Revenu fiscal de référence",
+    text: "Sert à vérifier tes droits : LEP, exonérations, aides. Il ajoute au revenu imposable certains revenus exonérés ou taxés à part (plus-values, dividendes au prélèvement forfaitaire).",
+    example: "LEP 2026 : revenu fiscal de référence 2024 sous 23 028 € pour une part.",
+    where: "Avis d'impôt, première page, cadre « Vos références », ligne « Revenu fiscal de référence ».",
+  },
+  parts: {
+    title: "Nombre de parts",
+    text: "Le quotient familial : 1 part par adulte imposé, une demi-part pour chacun des deux premiers enfants, une part entière à partir du troisième. Une garde alternée compte pour moitié.",
+    example: "Couple marié avec 2 enfants : 3 parts.",
+    where: "Avis d'impôt, première page, « Nombre de parts ».",
+  },
+  withholding: {
+    title: "Taux de prélèvement à la source",
+    text: "Le taux appliqué à ton salaire chaque mois. Il est recalculé chaque septembre d'après ce dernier avis.",
+    example: "7,5 % sur 3 000 € nets imposables : 225 € retenus par mois.",
+    where: "Avis d'impôt, dernière page « Votre taux de prélèvement à la source », ou ton bulletin de paie.",
+  },
+  per_room: {
+    title: "Plafond épargne retraite disponible",
+    text: "Ce que tu peux verser sur un PER cette année en le déduisant de tes revenus, reports des années passées compris. Pour un couple, additionne les deux montants (on peut mutualiser).",
+    example: "Plafond 2026 de 4 710 € + 3 900 € non utilisés des années passées : 8 610 €.",
+    where: "Avis d'impôt, dernière page, cadre « Plafond épargne retraite », colonne « Plafond pour les cotisations versées en 2026 ».",
+  },
+  lives_alone: {
+    title: "Je vis seul(e) avec mes enfants",
+    text: "Case T de la déclaration : un parent qui élève seul ses enfants a une demi-part en plus. Elle n'est pas due en concubinage.",
+    where: "Ta déclaration de revenus, cadre « Situation du foyer », case T.",
+  },
+};
 
 /** Portefeuille crypto et déclaration (article 150 VH bis du CGI). */
 export const CRYPTO_HELP = {

@@ -12,8 +12,8 @@ export const LOAN_KIND_LABELS: Record<LoanKind, string> = {
 
 export const DEFERRAL_LABELS: Record<Deferral, string> = {
   aucun: "Aucun",
-  partiel: "Partiel (intérêts payés)",
-  total: "Total (intérêts ajoutés au capital)",
+  partiel: "Partiel",
+  total: "Total",
 };
 
 export type InsuranceMode = "aucune" | "taux" | "montant";
@@ -217,8 +217,57 @@ export function loanWarnings(d: LoanDraft, ctx: { price: number; purchaseDate: s
   }
   const dm = num(d.deferralMonths);
   if (d.deferral !== "aucun" && dm !== null && m !== null && dm >= m) w.deferral = "Le différé doit être plus court que la durée totale.";
-  for (const p of d.prepayments) if (p.date && d.firstDue && p.date < d.firstDue) w.prepay = "Un remboursement anticipé est daté avant la 1re échéance.";
+  for (const p of d.prepayments) {
+    if (p.date && d.firstDue && p.date < d.firstDue) w.prepay = "Un remboursement anticipé est daté avant la 1re échéance.";
+    const pen = parseEuros(p.penalty) ?? 0;
+    const max = maxPenalty(d, p.amount);
+    if (pen > 0 && d.kind === "ptz") w.prepay = "Un PTZ se rembourse sans indemnités : vérifie le montant des indemnités.";
+    else if (pen > 0 && max !== null && pen > max + 100)
+      w.prepay = `Indemnités au-dessus du maximum légal (6 mois d'intérêts, soit ${(max / 100).toLocaleString("fr-FR", { maximumFractionDigits: 0 })} € ici, et au plus 3 % du capital restant dû) : vérifie la saisie.`;
+  }
   return w;
+}
+
+/** Plafond légal des indemnités de remboursement anticipé : 6 mois d'intérêts
+ *  sur la somme remboursée (le plafond de 3 % du restant dû est plus haut dans
+ *  presque tous les cas). En centimes, null si incalculable. */
+export function maxPenalty(d: LoanDraft, amount: string): number | null {
+  const a = parseEuros(amount);
+  const r = num(d.rate);
+  if (!a || r === null) return null;
+  if (d.kind === "ptz" || d.kind === "employeur") return 0;
+  return Math.round((a * r) / 100 / 2);
+}
+
+/** Durée lisible : « 300 » → « 25 ans (300 mois) ». */
+export function durationLabel(s: string): string {
+  const m = parseDuration(s);
+  if (m === null) return "";
+  const y = Math.floor(m / 12);
+  const r = m % 12;
+  const years = y ? `${y} an${y > 1 ? "s" : ""}${r ? ` et ${r} mois` : ""}` : `${r} mois`;
+  return `${years} (${m} mois)`;
+}
+
+/** Ce que l'import du tableau va changer dans la saisie, pour le montrer avant. */
+export function tableChanges(d: LoanDraft, t: ParsedTable, borrowers: BorrowerDraft[]): { label: string; before: string; after: string }[] {
+  const after = applyTable(d, t, borrowers);
+  const out: { label: string; before: string; after: string }[] = [];
+  const eur = (v: string) => (v.trim() ? `${v.trim()} €` : "non saisi");
+  const pct = (v: string) => (v.trim() ? `${v.trim()} %` : "non saisi");
+  const dur = (v: string) => durationLabel(v) || "non saisie";
+  const ins = (x: LoanDraft) =>
+    x.insuranceMode === "aucune" ? "aucune" : x.insuranceMode === "montant" ? `${x.insuranceMonthly || "?"} € par mois` : `${x.insuranceRate || "?"} % par assuré`;
+  const def = (x: LoanDraft) => (x.deferral === "aucun" ? "aucun" : `${DEFERRAL_LABELS[x.deferral].toLowerCase()}, ${x.deferralMonths || "?"} mois`);
+  const same = (a: string, b: string) => (parseEuros(a) ?? a.trim()) === (parseEuros(b) ?? b.trim());
+  if (!same(d.amount, after.amount)) out.push({ label: "Montant emprunté", before: eur(d.amount), after: eur(after.amount) });
+  if (parseDuration(d.duration) !== parseDuration(after.duration)) out.push({ label: "Durée", before: dur(d.duration), after: dur(after.duration) });
+  if (num(d.rate) !== num(after.rate)) out.push({ label: "Taux", before: pct(d.rate), after: pct(after.rate) });
+  if ((d.firstDue || "") !== after.firstDue) out.push({ label: "1re échéance", before: d.firstDue || "par défaut", after: after.firstDue });
+  if (ins(d) !== ins(after)) out.push({ label: "Assurance", before: ins(d), after: ins(after) });
+  if (def(d) !== def(after)) out.push({ label: "Différé", before: def(d), after: def(after) });
+  if (d.kind !== after.kind) out.push({ label: "Type", before: LOAN_KIND_LABELS[d.kind], after: LOAN_KIND_LABELS[after.kind] });
+  return out;
 }
 
 /** Applique au brouillon ce que le tableau de la banque révèle. */

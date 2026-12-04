@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { openAccount } from "./nav.svelte";
+  import { openAccount, openCrypto } from "./nav.svelte";
   import type { Account, Category, Dashboard, HistoryPoint, Indicators } from "./api";
   import Chart from "./Chart.svelte";
   import {
@@ -414,6 +414,7 @@
           <th colspan="3" scope="rowgroup">
             <span class="dot" style:background={categoryColorVar(g.cat)}></span>{CATEGORY_LABELS[g.cat]}
             <span class="muted count">{g.rows.length}</span>
+            {#if g.cat === "crypto"}<button class="bridge group-link" onclick={() => openCrypto("positions")}>Plus-values et impôts</button>{/if}
           </th>
           <th class="right num">{money0(g.total)}</th>
           <th colspan="3"></th>
@@ -499,6 +500,7 @@
   tr.group th .dot { margin-right: 8px; }
   tr.group:hover { background: none; }
   tr.group { cursor: default; }
+  .group-link { margin-left: 10px; font-weight: 400; }
   .count { font-weight: 400; margin-left: 6px; }
   .auto { color: var(--text-muted); font-size: 12px; margin-left: 6px; }
 </style>

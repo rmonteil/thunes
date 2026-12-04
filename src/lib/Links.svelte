@@ -275,7 +275,7 @@
   <div class="links">
     {#each links as l (l.id)}
       <div class="link">
-        <div class="logo" class:cb={l.provider === "coinbase"} class:bn={l.provider === "binance"}>{l.provider === "coinbase" ? "₿" : l.provider === "binance" ? "◆" : "🏦"}</div>
+        <div class="logo" class:cb={l.provider === "coinbase"} class:bn={l.provider === "binance"}>{l.provider === "coinbase" ? "C" : l.provider === "binance" ? "B" : "€"}</div>
         <div class="info">
           <div class="title">
             {l.label}
@@ -424,7 +424,7 @@
         <span>Clé secrète <Help entry={CRYPTO_HELP.binanceSecret} /></span>
         <input class="input" type="password" bind:value={bnSecret} autocomplete="off" spellcheck="false" />
       </label>
-      {#if bnKey.trim() && bnKey.trim().length < 32}<small class="field-warn">Une clé Binance fait 64 caractères : vérifie la copie.</small>{/if}
+      {#if bnKey.trim() && bnKey.trim().length !== 64}<small class="field-warn">Une clé Binance fait 64 caractères (tu en as collé {bnKey.trim().length}) : vérifie la copie.</small>{/if}
       {#if bnError}<p class="error">{bnError}</p>{/if}
       <div class="form-actions">
         <button type="button" class="btn ghost" onclick={() => (adding = null)}>Annuler</button>

@@ -30,8 +30,12 @@ const overview = {
     salary_monthly_cents: 300000, other_income_monthly_cents: 0, expenses_monthly_cents: 200000, essential_monthly_cents: 140000,
     expenses_source: "operations", possible_monthly_cents: 100000, max_monthly_cents: 160000, possible_rate: 0.33, max_rate: 0.53,
     actual_monthly_cents: 80000, actual_source: "operations",
-    tax: { taxable_cents: 3510000, parts: 1, tax_cents: 350000, marginal_rate: 0.3, average_rate: 0.1 },
-    steps: [{ key: "per", title: "Verser sur un PER : jusqu'à 4 710 € déductibles cette année", detail: "…", amount_cents: 471000, gain_cents: 141300, done: false, view: "objectifs", tab: null, action: "Voir les plafonds" }],
+    tax: { taxable_cents: 3510000, parts: 1, couple: false, single_parent: false, tax_cents: 350000, marginal_rate: 0.3, effective_rate: 0.3, average_rate: 0.1,
+      qf_capped: false, decote_cents: 0, from_notice: false, per_room_cents: null, withholding_rate: null, computed_parts: 1 },
+    steps: [
+      { key: "interessement", title: "Placer ton intéressement et ta participation (2 000 € perçus sur 12 mois)", detail: "…", amount_cents: 200000, gain_cents: 60000, done: false, skipped: false, view: null, tab: null, action: null },
+      { key: "per", title: "Verser sur un PER : jusqu'à 4 710 € déductibles cette année", detail: "…", amount_cents: 471000, gain_cents: 141300, done: false, skipped: false, view: "objectifs", tab: null, action: "Voir les plafonds" },
+    ],
     notes: ["Depuis 2024, ton salaire net a progressé de 5 %."],
   },
   payslips: [slip],
@@ -90,8 +94,17 @@ describe("écran Salaire", () => {
     await settle();
     const text = target.textContent ?? "";
     expect(text).toContain("Pouvoir d'achat depuis 2024");
-    expect(text).toContain("Verser sur un PER");
+    // Impôt : une seule carte, tranche et source
+    expect(text).toContain("Mon impôt");
+    expect(text).toMatch(/Tranche.{0,6}30\s%/);
+    // Seules les étapes de paie restent ici ; le plan complet est dans Objectifs
+    expect(text).toContain("Placer ton intéressement");
+    expect(text).not.toContain("Verser sur un PER");
+    expect(text).toContain("Tout ton plan d'épargne");
     expect(text).toContain("Gain estimé");
+    // Plus de second taux d'épargne : renvoi vers Budget
+    expect(text).not.toContain("Épargne possible");
+    expect(text).toContain("Budget › Vue d'ensemble");
     const link = [...target.querySelectorAll("button")].find((b) => b.textContent?.includes("Utiliser mes bulletins"))!;
     link.click();
     await settle();
