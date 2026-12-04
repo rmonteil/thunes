@@ -12,6 +12,7 @@ pub mod dvf;
 pub mod error;
 pub mod finance;
 pub mod import;
+pub mod joint;
 pub mod model;
 pub mod people;
 pub mod projection;

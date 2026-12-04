@@ -2,6 +2,7 @@
 
 mod finance;
 mod import;
+mod joint;
 mod people;
 mod projections;
 mod sync;
@@ -296,6 +297,12 @@ pub fn run() {
             people::save_donation,
             people::delete_donation,
             people::simulate_gift,
+            joint::joint_overview,
+            joint::save_joint_settings,
+            joint::joint_preview,
+            joint::save_joint_plan,
+            joint::delete_joint_plan,
+            joint::set_joint_paid,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");
