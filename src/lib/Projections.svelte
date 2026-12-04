@@ -4,6 +4,7 @@
   import Chart from "./Chart.svelte";
   import { KIND_CATEGORY, KIND_LABELS, categoryColorVar, money0, moneyCompact, shareOf } from "./format";
   import { cssVar } from "./theme";
+  import { scopeValue } from "./scope.svelte";
 
   let positions = $state<Position[]>([]);
   let defaults = $state<Record<string, Assumption>>({});
@@ -19,7 +20,7 @@
 
   onMount(async () => {
     try {
-      const ctx = await api.projectionContext();
+      const ctx = await api.projectionContext(scopeValue());
       positions = ctx.positions;
       defaults = ctx.defaults;
       scenarios = ctx.scenarios;
@@ -39,7 +40,7 @@
     clearTimeout(runTimer);
     runTimer = setTimeout(async () => {
       try {
-        results = await api.runProjections(snapshot);
+        results = await api.runProjections(snapshot, scopeValue());
         error = "";
       } catch (e) {
         error = errorMessage(e);

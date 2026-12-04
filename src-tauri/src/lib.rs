@@ -1,6 +1,7 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
 mod import;
+mod people;
 mod projections;
 mod sync;
 
@@ -10,7 +11,8 @@ use std::sync::Mutex;
 use chrono::{Datelike, Local, NaiveDate};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
-use thunes_core::analytics::{self, Dashboard};
+use thunes_core::analytics::Dashboard;
+use thunes_core::people::Scope;
 use thunes_core::dvf;
 use thunes_core::model::{Account, Cents, NewAccount, Valuation};
 use thunes_core::realestate::{Property, PropertyReport};
@@ -115,14 +117,11 @@ fn delete_valuation(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_valuation(id))
 }
 
+/// Tableau de bord d'un périmètre (personnes, types de patrimoine) ; sans
+/// périmètre, tout le foyer.
 #[tauri::command]
-fn get_dashboard(state: State<'_, AppState>) -> Result<Dashboard> {
-    state.with_store(|s| {
-        let accounts = s.list_accounts()?;
-        let valuations = s.all_valuations()?;
-        let properties = s.list_properties()?;
-        Ok(analytics::dashboard(&accounts, &valuations, &properties, Local::now().date_naive()))
-    })
+fn get_dashboard(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Dashboard> {
+    state.with_store(|s| s.dashboard(&scope.unwrap_or_default(), Local::now().date_naive()))
 }
 
 // ------------------------------------------------------------------ immobilier
@@ -283,6 +282,16 @@ pub fn run() {
             projections::projection_context,
             projections::save_scenarios,
             projections::run_projections,
+            people::list_persons,
+            people::create_person,
+            people::update_person,
+            people::delete_person,
+            people::get_account_owners,
+            people::set_account_owners,
+            people::transmission_report,
+            people::save_donation,
+            people::delete_donation,
+            people::simulate_gift,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");

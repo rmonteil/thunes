@@ -10,6 +10,9 @@
   import Links from "$lib/Links.svelte";
   import Projections from "$lib/Projections.svelte";
   import Import from "$lib/Import.svelte";
+  import People from "$lib/People.svelte";
+  import ScopeBar from "$lib/ScopeBar.svelte";
+  import { loadPersons, scope, scopeValue } from "$lib/scope.svelte";
   import type { SyncReport } from "$lib/api";
 
   let status = $state<VaultStatus | null>(null);
@@ -20,7 +23,11 @@
   let properties = $state<Property[]>([]);
   const propertyOf = (a: Account | null) => (a ? properties.find((p) => p.account_id === a.id) ?? null : null);
   let error = $state("");
-  let view = $state<"patrimoine" | "connexions" | "projections" | "imports">("patrimoine");
+  let view = $state<"patrimoine" | "personnes" | "connexions" | "projections" | "imports">("patrimoine");
+  /** Change à chaque modification du périmètre, pour recharger les écrans qui en dépendent. */
+  const scopeKey = $derived(JSON.stringify(scope));
+  /** Tous les comptes, hors filtre (imports, donations). */
+  let allAccounts = $state<Account[]>([]);
   let syncing = $state(false);
   let syncNote = $state("");
   let linksKey = $state(0);
@@ -62,8 +69,13 @@
 
   async function refresh() {
     try {
-      [data, properties] = await Promise.all([api.dashboard(), api.listProperties()]);
-      if (selected) selected = data.accounts.find((a) => a.account.id === selected!.id)?.account ?? null;
+      await loadPersons();
+      [data, properties, allAccounts] = await Promise.all([
+        api.dashboard(scopeValue()),
+        api.listProperties(),
+        api.listAccounts(),
+      ]);
+      if (selected) selected = allAccounts.find((a) => a.id === selected!.id) ?? null;
     } catch (e) {
       error = errorMessage(e);
     }
@@ -99,6 +111,7 @@
     <nav>
       <div class="brand"><span class="logo">€</span> Thunes</div>
       <button class="item" class:active={view === "patrimoine"} onclick={() => (view = "patrimoine")}>Patrimoine</button>
+      <button class="item" class:active={view === "personnes"} onclick={() => (view = "personnes")}>Personnes</button>
       <button class="item" class:active={view === "connexions"} onclick={() => (view = "connexions")}>Connexions</button>
       <button class="item" class:active={view === "projections"} onclick={() => (view = "projections")}>Projections</button>
       <button class="item" class:active={view === "imports"} onclick={() => (view = "imports")}>Imports</button>
@@ -108,7 +121,7 @@
 
     <main>
       <header class="top">
-        <h1>{{ patrimoine: "Patrimoine", connexions: "Connexions", projections: "Projections", imports: "Importer un relevé" }[view]}</h1>
+        <h1>{{ patrimoine: "Patrimoine", personnes: "Personnes & transmission", connexions: "Connexions", projections: "Projections", imports: "Importer un relevé" }[view]}</h1>
         <div class="top-actions">
           {#if syncNote}
             <button class="note" onclick={() => (view = "connexions")}>⚠ {syncNote}</button>
@@ -125,15 +138,21 @@
 
       {#if error}<p class="error">{error}</p>{/if}
 
+      {#if view === "patrimoine" || view === "projections"}
+        <ScopeBar onChange={refresh} />
+      {/if}
+
       {#if view === "projections"}
-        <Projections />
+        {#key scopeKey}<Projections />{/key}
+      {:else if view === "personnes"}
+        <People accounts={allAccounts} onChanged={refresh} />
       {:else if view === "imports"}
-        <Import accounts={data?.accounts.map((a) => a.account) ?? []} onChanged={refresh} />
+        <Import accounts={allAccounts} onChanged={refresh} />
       {:else if view === "connexions"}
         {#key linksKey}
           <Links onChanged={refresh} />
         {/key}
-      {:else if data && data.accounts.length === 0}
+      {:else if data && data.accounts.length === 0 && allAccounts.length === 0}
         <div class="card empty">
           <h2>Bienvenue 👋</h2>
           <p class="muted">
@@ -145,6 +164,10 @@
             <button class="btn primary" onclick={() => (form = { account: null })}>Ajouter mon premier compte</button>
             <button class="btn" onclick={() => (view = "connexions")}>Connecter Coinbase ou une banque</button>
           </div>
+        </div>
+      {:else if data && data.accounts.length === 0}
+        <div class="card empty">
+          <p class="muted">Rien dans ce périmètre. Change les filtres ci-dessus, ou renseigne les titulaires de tes comptes.</p>
         </div>
       {:else if data}
         <Dashboard {data} onOpen={(a) => (selected = a)} />
@@ -176,7 +199,7 @@
       onSaved={async (id) => {
         propertyForm = null;
         await refresh();
-        selected = data?.accounts.find((s) => s.account.id === id)?.account ?? null;
+        selected = allAccounts.find((a) => a.id === id) ?? null;
       }}
     />
   {/if}
@@ -188,7 +211,7 @@
       onSaved={async (a) => {
         form = null;
         await refresh();
-        selected = data?.accounts.find((s) => s.account.id === a.id)?.account ?? a;
+        selected = allAccounts.find((x) => x.id === a.id) ?? a;
       }}
     />
   {/if}

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import OwnersEditor from "./OwnersEditor.svelte";
+  import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
   import { api, errorMessage, type Account, type AccountKind } from "./api";
   import { INVESTMENT_KINDS, KIND_LABELS, parseEuros, today } from "./format";
 
@@ -22,6 +24,16 @@
   let initialInvested = $state("");
   let error = $state("");
   let busy = $state(false);
+  let owners = $state<OwnerRow[]>([]);
+
+  onMount(async () => {
+    if (!people.list.length) await loadPersons();
+    if (editing) owners = ownersToRows(await api.accountOwners(initial!.id));
+    else {
+      const me = people.list.find((p) => p.relation === "moi");
+      owners = me ? [{ person_id: me.id, pct: "100", right: "pleine_propriete" }] : [];
+    }
+  });
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -42,12 +54,18 @@
         return;
       }
     }
+    const ownerList = rowsToOwners(owners);
+    if (typeof ownerList === "string") {
+      error = ownerList;
+      return;
+    }
     busy = true;
     try {
       const input = { name, institution, kind };
       const saved = editing
         ? await api.updateAccount(initial!.id, input, archived)
         : await api.createAccount(input);
+      await api.setAccountOwners(saved.id, ownerList);
       if (cents !== null) await api.setValuation(saved.id, today(), cents, invested);
       onSaved(saved);
     } catch (err) {
@@ -86,6 +104,10 @@
         </datalist>
       </label>
     </div>
+
+    {#if owners.length}
+      <OwnersEditor bind:rows={owners} />
+    {/if}
 
     {#if editing}
       <label class="check">
@@ -134,7 +156,9 @@
     z-index: 20;
   }
   .modal {
-    width: 480px;
+    width: 600px;
+    max-height: 92vh;
+    overflow: auto;
     display: flex;
     flex-direction: column;
     gap: 16px;

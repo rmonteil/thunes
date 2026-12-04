@@ -1,0 +1,135 @@
+<script lang="ts">
+  // Titulaires d'un compte ou d'un bien : qui détient quoi, et quel droit.
+  import Avatar from "./Avatar.svelte";
+  import { shareOf } from "./format";
+  import {
+    RIGHT_LABELS, ageOf, people, personById, rowsToOwners, usufructRate, type OwnerRow,
+  } from "./scope.svelte";
+
+  let { rows = $bindable(), allowDismemberment = true }: { rows: OwnerRow[]; allowDismemberment?: boolean } = $props();
+
+  const active = $derived(people.list.filter((p) => !p.archived || rows.some((r) => r.person_id === p.id)));
+  const me = $derived(people.list.find((p) => p.relation === "moi"));
+  const dismembered = $derived(rows.some((r) => r.right !== "pleine_propriete"));
+  const parsed = $derived(rowsToOwners(rows));
+  const error = $derived(typeof parsed === "string" ? parsed : "");
+
+  /** Part économique de chaque ligne (usufruit valorisé selon l'âge de l'usufruitier). */
+  const economic = $derived.by(() => {
+    if (typeof parsed === "string") return null;
+    const us = parsed.filter((o) => o.right === "usufruit");
+    const usTotal = us.reduce((s, o) => s + o.share_bp, 0);
+    let missingAge = false;
+    const rate = usTotal
+      ? us.reduce((s, o) => {
+          const age = ageOf(personById(o.person_id)?.birth_date ?? null);
+          if (age === null) missingAge = true;
+          return s + (age === null ? 0.5 : usufructRate(age)) * o.share_bp;
+        }, 0) / usTotal
+      : 0.5;
+    const shares = parsed.map((o) => {
+      const f = o.right === "pleine_propriete" ? 1 : o.right === "usufruit" ? rate : 1 - rate;
+      return (o.share_bp / 10_000) * f;
+    });
+    const total = shares.reduce((a, b) => a + b, 0);
+    return { rate, shares, total, missingAge };
+  });
+
+  function add() {
+    const used = new Set(rows.map((r) => r.person_id));
+    const next = active.find((p) => !used.has(p.id)) ?? active[0];
+    if (next) rows = [...rows, { person_id: next.id, pct: "50", right: "pleine_propriete" }];
+  }
+
+  function preset(kind: "moi" | "joint" | "demembrement") {
+    if (!me) return;
+    const others = active.filter((p) => p.id !== me.id);
+    if (kind === "moi") rows = [{ person_id: me.id, pct: "100", right: "pleine_propriete" }];
+    if (kind === "joint") {
+      const partner = others.find((p) => p.relation === "conjoint") ?? others[0];
+      if (partner)
+        rows = [
+          { person_id: me.id, pct: "50", right: "pleine_propriete" },
+          { person_id: partner.id, pct: "50", right: "pleine_propriete" },
+        ];
+    }
+    if (kind === "demembrement") {
+      const kids = others.filter((p) => p.relation === "enfant");
+      const pct = kids.length ? String(Math.round((100 / kids.length) * 100) / 100).replace(".", ",") : "100";
+      rows = [
+        { person_id: me.id, pct: "100", right: "usufruit" },
+        ...(kids.length ? kids : others.slice(0, 1)).map((k) => ({ person_id: k.id, pct, right: "nue_propriete" as const })),
+      ];
+    }
+  }
+</script>
+
+<div class="owners">
+  <div class="head">
+    <span class="title">Titulaires</span>
+    <div class="presets">
+      <button type="button" class="link" onclick={() => preset("moi")}>Moi seul</button>
+      {#if active.length > 1}
+        <button type="button" class="link" onclick={() => preset("joint")}>Compte joint 50/50</button>
+        {#if allowDismemberment}
+          <button type="button" class="link" onclick={() => preset("demembrement")}
+            title="Je garde l'usufruit, les enfants reçoivent la nue-propriété">Donation avec réserve d'usufruit</button>
+        {/if}
+      {/if}
+    </div>
+  </div>
+
+  {#each rows as row, i}
+    <div class="line">
+      <Avatar person={personById(row.person_id)} size={26} />
+      <select class="input" bind:value={row.person_id}>
+        {#each active as p}<option value={p.id}>{p.name}{p.in_household ? "" : " (hors foyer)"}</option>{/each}
+      </select>
+      {#if allowDismemberment}
+        <select class="input right" bind:value={row.right}>
+          {#each Object.entries(RIGHT_LABELS) as [k, label]}<option value={k}>{label}</option>{/each}
+        </select>
+      {/if}
+      <div class="pct">
+        <input class="input num" bind:value={row.pct} inputmode="decimal" aria-label="Quote-part" />
+        <span class="muted">%</span>
+      </div>
+      {#if economic && dismembered}
+        <span class="eco num muted" title="Part économique (barème fiscal de l'usufruit)">≈ {shareOf(economic.shares[i])}</span>
+      {/if}
+      <button type="button" class="x" onclick={() => (rows = rows.filter((_, j) => j !== i))} aria-label="Retirer">×</button>
+    </div>
+  {/each}
+
+  <div class="foot">
+    <button type="button" class="link" onclick={add}>+ Ajouter un titulaire</button>
+    {#if economic && economic.total < 0.9999}
+      <span class="muted small">Le reste ({shareOf(1 - economic.total)}) appartient à quelqu'un qui n'est pas suivi.</span>
+    {/if}
+  </div>
+  {#if economic && dismembered}
+    <p class="muted small">
+      Usufruit valorisé à {shareOf(economic.rate)} de la pleine propriété (barème fiscal, selon l'âge de
+      l'usufruitier){economic.missingAge ? " — renseigne sa date de naissance dans Personnes pour un calcul exact" : ""}.
+    </p>
+  {/if}
+  {#if error}<p class="error small">{error}</p>{/if}
+</div>
+
+<style>
+  .owners { display: flex; flex-direction: column; gap: 8px; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .title { color: var(--text-secondary); font-size: 12px; }
+  .presets { display: flex; gap: 10px; flex-wrap: wrap; }
+  .link { border: none; background: none; color: var(--accent); cursor: pointer; font-size: 12px; padding: 0; }
+  .line { display: flex; gap: 8px; align-items: center; }
+  .line select { flex: 1; min-width: 0; }
+  .line select.right { flex: 0 0 150px; }
+  .pct { display: flex; align-items: center; gap: 4px; flex: 0 0 86px; }
+  .pct input { text-align: right; padding: 0 8px; }
+  .eco { font-size: 12px; min-width: 56px; text-align: right; }
+  .x { border: none; background: none; color: var(--text-muted); cursor: pointer; font-size: 18px; width: 24px; }
+  .x:hover { color: var(--bad); }
+  .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .small { font-size: 12px; margin: 0; line-height: 1.5; }
+</style>

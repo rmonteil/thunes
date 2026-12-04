@@ -200,7 +200,10 @@ impl Store {
             )?;
         }
         // part détenue par les personnes suivies (pleine propriété ou nue-propriété)
-        let total: u32 = owners.iter().filter(|o| o.right != Right::Usufruit).map(|o| o.share_bp).sum();
+        let mut total: u32 = owners.iter().filter(|o| o.right != Right::Usufruit).map(|o| o.share_bp).sum();
+        if total == 0 {
+            total = FULL_SHARE; // seulement de l'usufruit : la fiche garde le bien entier
+        }
         tx.execute(
             "UPDATE properties SET share_pct = ?2 WHERE account_id = ?1",
             params![account_id, f64::from(total) * 100.0 / f64::from(FULL_SHARE)],
