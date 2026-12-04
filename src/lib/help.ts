@@ -539,3 +539,44 @@ export const CRYPTO_HELP = {
     example: "Vendre 2 000 € quand le portefeuille vaut 10 000 € et le prix d'acquisition restant 6 000 € : plus-value = 2 000 − 6 000 × 2 000 / 10 000 = 800 €.",
   },
 } satisfies Record<string, HelpEntry>;
+
+/** Règles de catégorisation (Réglages › Catégories, Budget › Opérations). */
+export const RULE_HELP = {
+  pattern: {
+    title: "Texte à chercher",
+    text: "Un morceau du libellé tel qu'il apparaît sur ton relevé, ou le nom du bénéficiaire. Majuscules et accents ne comptent pas. « Commence par » et « finit par » évitent les faux amis ; « contient le mot » ignore les mots plus longs (« CORA » ne trouve pas « DÉCORATION »).",
+    example: "« CB CARREFOUR » commence par : CB CARREFOUR CITY, CB CARREFOUR MARKET… mais pas VIR CARREFOUR BANQUE.",
+    where: "Copie le début du libellé depuis Budget › Opérations, sans la date ni le numéro de carte qui changent à chaque fois.",
+  },
+  except: {
+    title: "Sauf si le libellé contient",
+    text: "Écarte les opérations qui contiennent aussi ce texte. Laisse vide si inutile.",
+    example: "Libellé contient « AMAZON », sauf « PRIME » : tes achats, sans l'abonnement.",
+  },
+  sens: {
+    title: "Entrées ou sorties",
+    text: "Limite la règle à l'argent qui sort (paiements, prélèvements) ou qui rentre (salaire, remboursements).",
+    example: "« VIR DURAND » en entrée = le loyer de ton locataire ; en sortie = un remboursement que tu lui fais.",
+  },
+  amount: {
+    title: "Montant",
+    text: "Sans signe : le sens se choisit juste au-dessus. « Exactement » sert aux abonnements à prix fixe, « entre » aux montants qui varient un peu.",
+    example: "Netflix à 13,49 € : exactement 13,49. Facture d'électricité : entre 60 et 120.",
+  },
+  account: {
+    title: "Compte",
+    text: "Pour qu'une règle ne vaille que sur un compte : un même libellé peut avoir un sens différent sur le compte joint et sur ton compte perso.",
+  },
+  category: {
+    title: "Catégorie",
+    text: "La catégorie donnée aux opérations trouvées, sur tous les écrans (budget, indicateurs, compte commun). « Épargne » pour un versement vers un placement, « Virement interne » pour un mouvement entre deux de tes comptes, qui sera ignoré.",
+  },
+  priority: {
+    title: "Quelle règle gagne ?",
+    text: "Tes règles passent avant la détection automatique. Si plusieurs de tes règles trouvent la même opération, la plus précise gagne : celle qui a le plus de conditions (sens, montant, compte, exception), puis « est exactement », puis « commence / finit par », puis le texte le plus long. Une catégorie choisie à la main sur une opération passe avant toutes les règles.",
+  },
+  reclassify: {
+    title: "Opérations classées à la main",
+    text: "Une catégorie choisie à la main l'emporte sur les règles. Coche la case pour que ces opérations suivent désormais la règle.",
+  },
+} satisfies Record<string, HelpEntry>;

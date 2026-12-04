@@ -420,8 +420,8 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
     f.add(acc(2, AccountKind::CompteCourant, ""), vec![val(2, "2026-01-01", 1_000_00, None)]);
     for m in 6..=11 {
         let day = NaiveDate::from_ymd_opt(2026, m, 5).unwrap();
-        f.operations.push(categorize::Operation { account_id: 2, date: day, label: "VIR SALAIRE".into(), amount_cents: 4_000_00, category: None });
-        f.operations.push(categorize::Operation { account_id: 2, date: day, label: "ECHEANCE PRET 0012345".into(), amount_cents: -month.total_cents(), category: None });
+        f.operations.push(categorize::Operation { account_id: 2, date: day, label: "VIR SALAIRE".into(), counterparty: None, amount_cents: 4_000_00, category: None });
+        f.operations.push(categorize::Operation { account_id: 2, date: day, label: "ECHEANCE PRET 0012345".into(), counterparty: None, amount_cents: -month.total_cents(), category: None });
     }
     let i = f.run();
     assert_eq!(i.savings.source, Source::Operations);

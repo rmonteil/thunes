@@ -5,12 +5,15 @@
     api,
     errorMessage,
     type Account,
+    type CategoryRule,
+    type MatchKind,
     type OperationFilter,
     type OperationRow,
     type OperationsOverview,
     type Scope,
   } from "./api";
-  import { RULE_CHOICES, keyLabel } from "./financeLabels";
+  import RuleEditor from "./RuleEditor.svelte";
+  import { MATCH_KINDS, RULE_CHOICES, keyLabel, keyToCategory, suggestPattern } from "./financeLabels";
   import { date, money } from "./format";
   import { nav, openAccount, openImport } from "./nav.svelte";
 
@@ -51,7 +54,10 @@
   let selected = $state<Set<number>>(new Set());
   let bulkCategory = $state("");
   /** Proposition de règle après un changement de catégorie. */
-  let rulePrompt = $state<{ ids: number[]; pattern: string; category: string } | null>(null);
+  let rulePrompt = $state<{ pattern: string; kind: MatchKind; category: string } | null>(null);
+  /** Règle en cours de création dans le tiroir. */
+  let ruleDraft = $state<Partial<CategoryRule> | null>(null);
+  let ruleMsg = $state("");
 
   // Filtre posé depuis un autre écran (catégorie, mois, tiers…).
   let appliedKey = -1;
@@ -160,22 +166,28 @@
     selected = new Set();
   }
 
-  /** Libellé réduit à ses mots (sans numéros), pour proposer une règle. */
-  function stem(o: OperationRow) {
-    const base = (o.counterparty && o.counterparty.trim()) || o.label;
-    return base
-      .toUpperCase()
-      .split(/\s+/)
-      .filter((w) => w && !/\d/.test(w))
-      .slice(0, 3)
-      .join(" ");
+  /** Motif proposé pour une règle : début du bénéficiaire, sinon du libellé. */
+  const suggestFor = (o: OperationRow) => suggestPattern((o.counterparty && o.counterparty.trim()) || o.label);
+  const kindText = (k: MatchKind) => MATCH_KINDS.find((m) => m.value === k)?.label ?? k;
+
+  /** Ouvre l'éditeur de règle pré-rempli d'après une opération. */
+  function newRuleFrom(o: OperationRow | undefined, categoryKey: string) {
+    ruleMsg = "";
+    const s = o ? suggestFor(o) : { pattern: "", kind: "contient" as MatchKind };
+    ruleDraft = {
+      ...s,
+      sens: o ? (o.amount_cents < 0 ? "debit" : "credit") : null,
+      category: categoryKey && categoryKey !== "_auto" ? keyToCategory(categoryKey) : undefined,
+    };
   }
 
   async function setCategory(ids: number[], key: string) {
     try {
       await api.setOperationsCategory(ids, key || null);
       const one = ids.length === 1 ? data?.operations.find((o) => o.id === ids[0]) : null;
-      rulePrompt = key && one && stem(one).length >= 3 ? { ids, pattern: stem(one), category: key } : null;
+      const s = one ? suggestFor(one) : null;
+      ruleMsg = "";
+      rulePrompt = key && s && s.pattern.length >= 3 ? { ...s, category: key } : null;
       await load();
       onChanged();
     } catch (e) {
@@ -186,12 +198,21 @@
   async function makeRule() {
     if (!rulePrompt) return;
     try {
-      await api.setOperationsCategory(rulePrompt.ids, rulePrompt.category, rulePrompt.pattern);
+      await api.saveCategoryRule({ pattern: rulePrompt.pattern, kind: rulePrompt.kind, category: keyToCategory(rulePrompt.category) }, null, false);
       rulePrompt = null;
+      ruleMsg = "✓ Règle créée. Retrouve et modifie tes règles dans Réglages › Catégories.";
       await load();
+      onChanged();
     } catch (e) {
       error = errorMessage(e);
     }
+  }
+  async function ruleSaved(reclassified: number) {
+    ruleDraft = null;
+    rulePrompt = null;
+    ruleMsg = `✓ Règle créée${reclassified ? `, ${reclassified} opération${reclassified > 1 ? "s" : ""} reclassée${reclassified > 1 ? "s" : ""}` : ""}. Retrouve et modifie tes règles dans Réglages › Catégories.`;
+    await load();
+    onChanged();
   }
 
   async function applyBulk() {
@@ -327,6 +348,8 @@
             {#each RULE_CHOICES as c}<option value={c.value}>{c.label}</option>{/each}
           </select>
           <button class="btn" disabled={!bulkCategory} onclick={applyBulk}>Appliquer</button>
+          <button class="btn ghost" title="Classer automatiquement ce type d'opérations, maintenant et à l'avenir"
+            onclick={() => newRuleFrom(data?.operations.find((o) => selected.has(o.id)), bulkCategory)}>Créer une règle…</button>
         {/if}
         <select class="input" bind:value={sort} onchange={resetPage} aria-label="Tri">
           <option value="date_desc">Plus récentes</option>
@@ -339,11 +362,13 @@
 
       {#if rulePrompt}
         <div class="rule">
-          Classer automatiquement toutes les opérations contenant « <b>{rulePrompt.pattern}</b> » en « {keyLabel(rulePrompt.category)} » ?
+          Classer automatiquement toutes les opérations dont le libellé {kindText(rulePrompt.kind)} « <b>{rulePrompt.pattern}</b> » en « {keyLabel(rulePrompt.category)} » ?
           <button class="btn small-btn" onclick={makeRule}>Créer la règle</button>
+          <button class="btn ghost small-btn" onclick={() => { ruleDraft = { pattern: rulePrompt!.pattern, kind: rulePrompt!.kind, category: keyToCategory(rulePrompt!.category) }; }}>Personnaliser…</button>
           <button class="btn ghost small-btn" onclick={() => (rulePrompt = null)}>Non merci</button>
         </div>
       {/if}
+      {#if ruleMsg}<p class="ok">{ruleMsg}</p>{/if}
 
       {#if data.total === 0}
         <p class="muted">
@@ -405,6 +430,10 @@
   {/if}
 </div>
 
+{#if ruleDraft}
+  <RuleEditor {accounts} initial={ruleDraft} onClose={() => (ruleDraft = null)} onSaved={ruleSaved} />
+{/if}
+
 <style>
   .wrap { display: flex; flex-direction: column; gap: 16px; }
   .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -447,6 +476,7 @@
   .list-head .input { width: auto; height: 34px; }
   .list-head .spacer { flex: 1; }
   .rule { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: var(--radius-sm); padding: 8px 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  .ok { color: var(--good); font-size: 13px; }
   .small-btn { padding: 4px 10px; font-size: 12px; }
   .pager { display: flex; justify-content: center; align-items: center; gap: 12px; }
   .acc-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

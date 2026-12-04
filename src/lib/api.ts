@@ -800,9 +800,41 @@ export interface AccountMeta {
   annual_fee: number | null;
   opened_on: string | null;
 }
+export type MatchKind = "contient" | "commence_par" | "finit_par" | "egal" | "mot_entier";
+export type RuleSens = "debit" | "credit";
 export interface CategoryRule {
+  /** Texte cherché dans le libellé ou le bénéficiaire (vide : montant ou compte seuls). */
   pattern: string;
+  /** Absent dans les anciennes règles : « contient ». */
+  kind?: MatchKind;
+  except?: string | null;
+  sens?: RuleSens | null;
+  /** Bornes sur la valeur absolue, en centimes. */
+  min_cents?: number | null;
+  max_cents?: number | null;
+  account_id?: number | null;
   category: OpCategory;
+}
+export interface RuleSample {
+  id: number;
+  account_id: number;
+  date: string;
+  label: string;
+  counterparty: string | null;
+  amount_cents: number;
+  before_key: string;
+  after_key: string;
+  manual: boolean;
+}
+export interface RulePreview {
+  matched: number;
+  changed: number;
+  manual: number;
+  other_rule: number;
+  total_cents: number;
+  first: string | null;
+  last: string | null;
+  samples: RuleSample[];
 }
 export type SavingsSource = "auto" | "declared" | "measured";
 export interface FinanceProfile {
@@ -1477,7 +1509,11 @@ export const api = {
   saveFinanceProfile: (profile: FinanceProfile) => invoke<void>("save_finance_profile", { profile }),
   accountMeta: (id: number) => invoke<AccountMeta>("account_meta", { id }),
   setAccountMeta: (id: number, meta: AccountMeta) => invoke<void>("set_account_meta", { id, meta }),
-  deleteCategoryRule: (pattern: string) => invoke<void>("delete_category_rule", { pattern }),
+  deleteCategoryRule: (index: number, pattern: string) => invoke<void>("delete_category_rule", { index, pattern }),
+  previewCategoryRule: (rule: CategoryRule, index: number | null, reclassify: boolean) =>
+    invoke<RulePreview>("preview_category_rule", { rule, index, reclassify }),
+  saveCategoryRule: (rule: CategoryRule, index: number | null, reclassify: boolean) =>
+    invoke<number>("save_category_rule", { rule, index, reclassify }),
   financeIndicators: (scope: Scope | null = null) => invoke<Indicators>("finance_indicators", { scope }),
 
   jointOverview: (month: string | null = null) => invoke<JointOverview>("joint_overview", { month }),

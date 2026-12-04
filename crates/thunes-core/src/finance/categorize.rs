@@ -29,11 +29,197 @@ pub enum OpCategory {
     Inconnu,
 }
 
-/// Règle utilisateur : si le libellé contient `pattern`, alors `category`.
+/// Façon de comparer le libellé au motif d'une règle (sans accents ni casse).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MatchKind {
+    #[default]
+    Contient,
+    CommencePar,
+    FinitPar,
+    Egal,
+    /// Mots entiers : « CORA » ne trouve pas « DECORATION ».
+    MotEntier,
+}
+
+/// Sens de l'opération visé par une règle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleSens {
+    Debit,
+    Credit,
+}
+
+/// Règle utilisateur : si le libellé (ou le bénéficiaire) correspond au motif,
+/// et que les conditions facultatives sont remplies, alors `category`.
+///
+/// Les anciennes règles (`pattern` + `category`) restent lisibles : « contient ».
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Rule {
+    /// Motif cherché ; vide si la règle ne porte que sur le montant ou le compte.
+    #[serde(default)]
     pub pattern: String,
+    #[serde(default)]
+    pub kind: MatchKind,
+    /// « Sauf si le libellé contient… »
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub except: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sens: Option<RuleSens>,
+    /// Bornes sur la valeur absolue du montant, en centimes (incluses).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_cents: Option<Cents>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_cents: Option<Cents>,
+    /// Seulement les opérations de ce compte.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<i64>,
     pub category: OpCategory,
+}
+
+impl Rule {
+    /// Règle simple « libellé contenant … » (création en un clic depuis une opération).
+    pub fn contains(pattern: &str, category: OpCategory) -> Self {
+        Self {
+            pattern: pattern.trim().to_owned(),
+            kind: MatchKind::Contient,
+            except: None,
+            sens: None,
+            min_cents: None,
+            max_cents: None,
+            account_id: None,
+            category,
+        }
+    }
+
+    fn has_conditions(&self) -> bool {
+        self.sens.is_some() || self.min_cents.is_some() || self.max_cents.is_some() || self.account_id.is_some()
+    }
+
+    /// Une règle doit viser quelque chose : un motif, un montant ou un compte.
+    pub fn validate(&self) -> crate::Result<()> {
+        let bad = |m: &str| Err(crate::Error::Invalid(m.into()));
+        let p = normalize(&self.pattern);
+        if p.is_empty() && self.min_cents.is_none() && self.max_cents.is_none() && self.account_id.is_none() {
+            return bad("indique un texte à chercher dans le libellé, ou au moins un montant ou un compte");
+        }
+        if !p.is_empty() && p.chars().count() < 2 && self.kind != MatchKind::Egal {
+            return bad("le texte cherché doit faire au moins 2 caractères");
+        }
+        if self.min_cents.is_some_and(|v| v < 0) || self.max_cents.is_some_and(|v| v < 0) {
+            return bad("les montants d'une règle sont positifs : le sens (entrée ou sortie) se choisit à part");
+        }
+        if let (Some(a), Some(b)) = (self.min_cents, self.max_cents)
+            && a > b
+        {
+            return bad("le montant minimum dépasse le montant maximum");
+        }
+        Ok(())
+    }
+
+    /// Même cible (motif, comparaison, conditions) : une seule règle à la fois.
+    pub fn same_target(&self, other: &Rule) -> bool {
+        normalize(&self.pattern) == normalize(&other.pattern)
+            && self.kind == other.kind
+            && self.except.as_deref().map(normalize) == other.except.as_deref().map(normalize)
+            && self.sens == other.sens
+            && self.min_cents == other.min_cents
+            && self.max_cents == other.max_cents
+            && self.account_id == other.account_id
+    }
+
+    /// Précision de la règle : la plus précise l'emporte quand plusieurs s'appliquent.
+    /// D'abord le nombre de conditions, puis le type de comparaison, puis la longueur du motif.
+    fn specificity(&self) -> (u8, u8, usize) {
+        let conds = [self.sens.is_some(), self.min_cents.is_some() || self.max_cents.is_some(), self.account_id.is_some(), self.except.is_some()]
+            .iter()
+            .filter(|b| **b)
+            .count() as u8;
+        let p = normalize(&self.pattern);
+        let kind = if p.is_empty() {
+            0
+        } else {
+            match self.kind {
+                MatchKind::Egal => 4,
+                MatchKind::CommencePar | MatchKind::FinitPar => 3,
+                MatchKind::MotEntier => 2,
+                MatchKind::Contient => 1,
+            }
+        };
+        (conds, kind, p.len())
+    }
+}
+
+/// Règle prête à l'emploi (motifs déjà normalisés).
+#[derive(Debug, Clone)]
+struct Compiled {
+    pattern: String,
+    kind: MatchKind,
+    except: Option<String>,
+    sens: Option<RuleSens>,
+    min: Option<Cents>,
+    max: Option<Cents>,
+    account: Option<i64>,
+    category: OpCategory,
+}
+
+impl Compiled {
+    fn new(r: &Rule) -> Self {
+        Self {
+            pattern: normalize(&r.pattern),
+            kind: r.kind,
+            except: r.except.as_deref().map(normalize).filter(|e| !e.is_empty()),
+            sens: r.sens,
+            min: r.min_cents,
+            max: r.max_cents,
+            account: r.account_id,
+            category: r.category,
+        }
+    }
+
+    fn text_matches(&self, text: &str) -> bool {
+        let p = self.pattern.as_str();
+        match self.kind {
+            MatchKind::Contient => text.contains(p),
+            MatchKind::CommencePar => text.starts_with(p),
+            MatchKind::FinitPar => text.ends_with(p),
+            MatchKind::Egal => text == p,
+            MatchKind::MotEntier => matches_words(text, p),
+        }
+    }
+
+    fn matches(&self, label: &str, counterparty: Option<&str>, amount: Cents, account: i64) -> bool {
+        if self.account.is_some_and(|a| a != account) {
+            return false;
+        }
+        match self.sens {
+            Some(RuleSens::Debit) if amount >= 0 => return false,
+            Some(RuleSens::Credit) if amount <= 0 => return false,
+            _ => {}
+        }
+        let abs = amount.abs();
+        if self.min.is_some_and(|m| abs < m) || self.max.is_some_and(|m| abs > m) {
+            return false;
+        }
+        let label = normalize(label);
+        let cp = counterparty.map(normalize).filter(|c| !c.is_empty());
+        if let Some(e) = &self.except
+            && (label.contains(e.as_str()) || cp.as_deref().is_some_and(|c| c.contains(e.as_str())))
+        {
+            return false;
+        }
+        if self.pattern.is_empty() {
+            return true;
+        }
+        // Le libellé seul, le bénéficiaire seul, ou les deux bout à bout.
+        self.text_matches(&label)
+            || cp.as_deref().is_some_and(|c| self.text_matches(c) || self.text_matches(&format!("{label} {c}")))
+    }
+}
+
+/// Une règle s'applique-t-elle à cette opération (catégorie manuelle ignorée) ?
+pub fn rule_matches(rule: &Rule, op: &Operation) -> bool {
+    Compiled::new(rule).matches(&op.label, op.counterparty.as_deref(), op.amount_cents, op.account_id)
 }
 
 /// Opération telle que stockée, avec son compte.
@@ -42,10 +228,23 @@ pub struct Operation {
     pub account_id: i64,
     pub date: NaiveDate,
     pub label: String,
+    /// Bénéficiaire ou émetteur, quand la banque le donne à part.
+    #[serde(default)]
+    pub counterparty: Option<String>,
     pub amount_cents: Cents,
     /// Catégorie choisie à la main : prioritaire sur toutes les règles.
     #[serde(default)]
     pub category: Option<OpCategory>,
+}
+
+impl Operation {
+    /// Libellé suivi du bénéficiaire : ce que lisent les règles intégrées.
+    pub fn full_label(&self) -> String {
+        match self.counterparty.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            Some(c) => format!("{} {c}", self.label.trim()),
+            None => self.label.trim().to_owned(),
+        }
+    }
 }
 
 /// Majuscules sans accents, espaces simples.
@@ -342,18 +541,20 @@ pub fn matches_words(label: &str, pattern: &str) -> bool {
 
 /// Moteur de catégorisation : règles utilisateur puis intégrées.
 pub struct Categorizer {
-    user: Vec<(String, OpCategory)>,
+    user: Vec<Compiled>,
     builtin: Vec<(&'static str, OpCategory)>,
 }
 
 impl Categorizer {
     pub fn new(user_rules: &[Rule]) -> Self {
-        let mut user: Vec<_> = user_rules
+        let mut rules: Vec<&Rule> = user_rules
             .iter()
-            .map(|r| (normalize(&r.pattern), r.category))
-            .filter(|(p, _)| !p.is_empty())
+            .filter(|r| !normalize(&r.pattern).is_empty() || r.has_conditions())
             .collect();
-        user.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
+        // La plus précise d'abord ; à précision égale, la plus récente.
+        rules.reverse();
+        rules.sort_by_key(|r| std::cmp::Reverse(r.specificity()));
+        let user = rules.into_iter().map(Compiled::new).collect();
         let mut builtin = BUILTIN.to_vec();
         builtin.sort_by_key(|(p, _)| std::cmp::Reverse(p.trim_end_matches('*').trim_end().len()));
         Self { user, builtin }
@@ -361,20 +562,29 @@ impl Categorizer {
 
     /// Catégorie d'après le libellé seul (sans détection des virements internes).
     pub fn by_label(&self, label: &str) -> OpCategory {
+        self.by_builtin(label)
+    }
+
+    fn by_builtin(&self, label: &str) -> OpCategory {
         let l = format!("{} ", normalize(label));
-        if let Some((_, c)) = self.user.iter().find(|(p, _)| l.contains(p.as_str())) {
-            return *c;
-        }
         self.builtin
             .iter()
             .find(|(p, _)| matches_words(&l, p))
             .map_or(OpCategory::Inconnu, |(_, c)| *c)
     }
 
+    /// Catégorie d'une opération : règles de l'utilisateur, puis règles intégrées.
+    pub fn by_operation(&self, o: &Operation) -> OpCategory {
+        if let Some(r) = self.user.iter().find(|r| r.matches(&o.label, o.counterparty.as_deref(), o.amount_cents, o.account_id)) {
+            return r.category;
+        }
+        self.by_builtin(&o.full_label())
+    }
+
     /// Catégorise des opérations de plusieurs comptes ; détecte les virements internes.
     pub fn categorize(&self, ops: &[Operation]) -> Vec<OpCategory> {
         let mut cats: Vec<OpCategory> =
-            ops.iter().map(|o| o.category.unwrap_or_else(|| self.by_label(&o.label))).collect();
+            ops.iter().map(|o| o.category.unwrap_or_else(|| self.by_operation(o))).collect();
         // Appariement débit/crédit : même montant absolu, comptes différents, ±3 jours.
         let mut credits: HashMap<Cents, Vec<usize>> = HashMap::new();
         for (i, o) in ops.iter().enumerate() {
@@ -532,7 +742,7 @@ pub fn spending(
                     entry.1 -= amount;
                     *entry.3.entry(ExpenseKind::Autre).or_default() -= amount;
                     unknown_total -= amount;
-                    let stem = label_stem(&o.label);
+                    let stem = label_stem(&o.full_label());
                     let u = unknown.entry(stem.clone()).or_insert(Unknown { label: stem, count: 0, total_cents: 0 });
                     u.count += 1;
                     u.total_cents -= amount.round() as Cents;
@@ -544,7 +754,7 @@ pub fn spending(
             }
         }
         if o.amount_cents < 0 && !matches!(c, OpCategory::Interne | OpCategory::Epargne) {
-            recurring.entry(label_stem(&o.label)).or_default().push((o.date, o.amount_cents, *c));
+            recurring.entry(label_stem(&o.full_label())).or_default().push((o.date, o.amount_cents, *c));
         }
     }
 
@@ -637,7 +847,7 @@ mod tests {
     }
 
     fn op(account_id: i64, date: &str, label: &str, amount_cents: Cents) -> Operation {
-        Operation { account_id, date: d(date), label: label.into(), amount_cents, category: None }
+        Operation { account_id, date: d(date), label: label.into(), counterparty: None, amount_cents, category: None }
     }
 
     #[test]
@@ -676,9 +886,70 @@ mod tests {
 
     #[test]
     fn user_rules_take_precedence() {
-        let rules = [Rule { pattern: "carrefour".into(), category: OpCategory::Depense(ExpenseKind::Loisirs) }];
+        let rules = [Rule::contains("carrefour", OpCategory::Depense(ExpenseKind::Loisirs))];
         let c = Categorizer::new(&rules);
-        assert_eq!(c.by_label("CB CARREFOUR CITY"), OpCategory::Depense(ExpenseKind::Loisirs));
+        let o = op(1, "2026-10-05", "CB CARREFOUR CITY", -2_000);
+        assert_eq!(c.by_operation(&o), OpCategory::Depense(ExpenseKind::Loisirs));
+    }
+
+    fn rule(pattern: &str, kind: MatchKind, cat: OpCategory) -> Rule {
+        Rule { kind, ..Rule::contains(pattern, cat) }
+    }
+
+    #[test]
+    fn rule_kinds_compare_without_accents_or_case() {
+        let loisirs = OpCategory::Depense(ExpenseKind::Loisirs);
+        let o = op(1, "2026-10-05", "Prlv Spotify Abonnement Été", -1_099);
+        assert!(rule_matches(&rule("prlv spot", MatchKind::CommencePar, loisirs), &o));
+        assert!(!rule_matches(&rule("spotify", MatchKind::CommencePar, loisirs), &o));
+        assert!(rule_matches(&rule("ABONNEMENT ETE", MatchKind::FinitPar, loisirs), &o));
+        assert!(!rule_matches(&rule("spotify", MatchKind::FinitPar, loisirs), &o));
+        assert!(rule_matches(&rule("spotify", MatchKind::Contient, loisirs), &o));
+        assert!(rule_matches(&rule("  prlv  spotify abonnement ete ", MatchKind::Egal, loisirs), &o));
+        assert!(!rule_matches(&rule("prlv spotify", MatchKind::Egal, loisirs), &o));
+        assert!(rule_matches(&rule("spotify", MatchKind::MotEntier, loisirs), &o));
+        assert!(!rule_matches(&rule("spot", MatchKind::MotEntier, loisirs), &o));
+    }
+
+    #[test]
+    fn rule_conditions_and_counterparty() {
+        let cat = OpCategory::Revenu(IncomeKind::Autre);
+        let mut o = op(2, "2026-10-05", "VIR SEPA RECU", 85_000);
+        o.counterparty = Some("Mme Durand".into());
+        // Le bénéficiaire compte comme le libellé.
+        assert!(rule_matches(&rule("durand", MatchKind::FinitPar, cat), &o));
+        assert!(rule_matches(&rule("mme dur", MatchKind::CommencePar, cat), &o));
+        // Sens, montant, compte, exception.
+        let base = rule("vir sepa", MatchKind::CommencePar, cat);
+        assert!(!rule_matches(&Rule { sens: Some(RuleSens::Debit), ..base.clone() }, &o));
+        assert!(rule_matches(&Rule { sens: Some(RuleSens::Credit), ..base.clone() }, &o));
+        assert!(rule_matches(&Rule { min_cents: Some(85_000), max_cents: Some(85_000), ..base.clone() }, &o));
+        assert!(!rule_matches(&Rule { min_cents: Some(90_000), ..base.clone() }, &o));
+        assert!(!rule_matches(&Rule { account_id: Some(1), ..base.clone() }, &o));
+        assert!(!rule_matches(&Rule { except: Some("durand".into()), ..base.clone() }, &o));
+        // Règle sans texte : montant seul.
+        let amount_only = Rule { min_cents: Some(85_000), max_cents: Some(85_000), ..Rule::contains("", cat) };
+        assert!(amount_only.validate().is_ok());
+        assert!(rule_matches(&amount_only, &o));
+        assert!(Rule::contains("", cat).validate().is_err());
+        assert!(Rule { min_cents: Some(5), max_cents: Some(1), ..base }.validate().is_err());
+    }
+
+    #[test]
+    fn most_precise_rule_wins() {
+        let achats = OpCategory::Depense(ExpenseKind::Shopping);
+        let abo = OpCategory::Depense(ExpenseKind::Loisirs);
+        let rules = [
+            Rule::contains("amazon", achats),
+            Rule { min_cents: Some(699), max_cents: Some(699), ..Rule::contains("amazon", abo) },
+        ];
+        let c = Categorizer::new(&rules);
+        assert_eq!(c.by_operation(&op(1, "2026-10-05", "CB AMAZON PAYMENTS", -4_250)), achats);
+        assert_eq!(c.by_operation(&op(1, "2026-10-05", "CB AMAZON PRIME", -699)), abo);
+        // Anciennes règles enregistrées : { pattern, category } = « contient ».
+        let old: Rule = serde_json::from_str(r#"{"pattern":"netflix","category":{"type":"depense","kind":"loisirs"}}"#).unwrap();
+        assert_eq!(old.kind, MatchKind::Contient);
+        assert!(rule_matches(&old, &op(1, "2026-10-05", "PRLV NETFLIX.COM", -1_399)));
     }
 
     #[test]

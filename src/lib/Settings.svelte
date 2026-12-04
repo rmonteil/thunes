@@ -9,7 +9,10 @@
   import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
   import Links from "./Links.svelte";
   import People from "./People.svelte";
-  import { categoryLabel } from "./financeLabels";
+  import RuleEditor from "./RuleEditor.svelte";
+  import Help from "./Help.svelte";
+  import { RULE_HELP } from "./help";
+  import { categoryLabel, describeRule, suggestPattern } from "./financeLabels";
   import { date, money0 } from "./format";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -125,14 +128,26 @@
     }, 500);
   });
 
-  async function deleteRule(r: CategoryRule) {
+  async function deleteRule(i: number, r: CategoryRule) {
     try {
-      await api.deleteCategoryRule(r.pattern);
+      await api.deleteCategoryRule(i, r.pattern);
+      ruleEdit = null;
       await loadRules();
       onChanged();
     } catch (e) {
       error = errorMessage(e);
     }
+  }
+
+  /** Règle ouverte dans l'éditeur (index null = nouvelle). */
+  let ruleEdit = $state<{ index: number | null; rule: Partial<CategoryRule> } | null>(null);
+  let ruleMsg = $state("");
+  async function ruleSaved(reclassified: number) {
+    const isNew = ruleEdit?.index === null;
+    ruleEdit = null;
+    ruleMsg = `✓ Règle ${isNew ? "créée" : "enregistrée"}${reclassified ? `, ${reclassified} opération${reclassified > 1 ? "s" : ""} reclassée${reclassified > 1 ? "s" : ""}` : ""}.`;
+    await loadRules();
+    onChanged();
   }
 
   const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "Compte supprimé";
@@ -181,18 +196,23 @@
     <People {accounts} {onChanged} mode="personnes" />
   {:else if nav.settingsTab === "categories"}
     <section class="card">
-      <h3>Mes règles</h3>
-      <p class="muted small">Une opération dont le libellé contient le motif reçoit la catégorie, sur tous les écrans. Les règles se créent aussi en changeant la catégorie d'une opération.</p>
+      <div class="rules-head">
+        <h3>Mes règles <Help entry={RULE_HELP.priority} /></h3>
+        <button class="btn primary" onclick={() => { ruleMsg = ""; ruleEdit = { index: null, rule: {} }; }}>+ Nouvelle règle</button>
+      </div>
+      <p class="muted small">Une règle classe automatiquement les opérations passées et à venir : « le libellé commence par… », « finit par… », « contient… », avec, si besoin, un sens, un montant ou un compte. Tu peux aussi en créer une en changeant la catégorie d'une opération dans Budget › Opérations.</p>
+      {#if ruleMsg}<p class="ok small">{ruleMsg}</p>{/if}
       {#if profile?.category_rules.length}
         <table>
           <tbody>
-            {#each profile.category_rules as r (r.pattern)}
+            {#each profile.category_rules as r, i (i + ":" + r.pattern)}
               <tr>
-                <td>« {r.pattern} »</td>
-                <td>{categoryLabel(r.category)}</td>
-                <td class="right">
-                  <button class="btn ghost tiny" onclick={() => openOperations({ text: r.pattern, from: null, to: null })}>Voir</button>
-                  <button class="btn ghost tiny" aria-label="Supprimer la règle {r.pattern}" onclick={() => deleteRule(r)}>✕</button>
+                <td><button class="linklike" title="Modifier la règle" onclick={() => { ruleMsg = ""; ruleEdit = { index: i, rule: r }; }}>{describeRule(r, accountName)}</button></td>
+                <td class="nowrap">→ {categoryLabel(r.category)}</td>
+                <td class="right nowrap">
+                  <button class="btn ghost tiny" onclick={() => { ruleMsg = ""; ruleEdit = { index: i, rule: r }; }}>Modifier</button>
+                  {#if r.pattern.trim()}<button class="btn ghost tiny" onclick={() => openOperations({ text: r.pattern, from: null, to: null })}>Voir</button>{/if}
+                  <button class="btn ghost tiny" aria-label="Supprimer la règle {describeRule(r, accountName)}" onclick={() => deleteRule(i, r)}>✕</button>
                 </td>
               </tr>
             {/each}
@@ -205,9 +225,30 @@
     {#if unknown.length}
       <section class="card">
         <h3>Opérations à classer</h3>
-        <p class="muted small">{unknown.length} libellé{unknown.length > 1 ? "s" : ""} fréquent{unknown.length > 1 ? "s" : ""} sans catégorie, dont « {unknown[0].label} ». Classe-les depuis la liste des opérations : une règle est créée pour les prochaines.</p>
-        <div><button class="bridge" onclick={() => openOperations({ uncategorized: true })}>Voir les opérations non classées</button></div>
+        <p class="muted small">{unknown.length} libellé{unknown.length > 1 ? "s" : ""} fréquent{unknown.length > 1 ? "s" : ""} sans catégorie. Crée une règle pour chacun : elle classera aussi les prochaines.</p>
+        <table>
+          <tbody>
+            {#each unknown.slice(0, 8) as u (u.label)}
+              <tr>
+                <td class="label">{u.label}</td>
+                <td class="muted small nowrap">{u.count}×</td>
+                <td class="right"><button class="btn ghost tiny" onclick={() => { ruleMsg = ""; ruleEdit = { index: null, rule: suggestPattern(u.label) }; }}>Créer une règle</button></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        <div><button class="bridge" onclick={() => openOperations({ uncategorized: true })}>Voir toutes les opérations non classées</button></div>
       </section>
+    {/if}
+    {#if ruleEdit}
+      <RuleEditor
+        {accounts}
+        initial={ruleEdit.rule}
+        index={ruleEdit.index}
+        onClose={() => (ruleEdit = null)}
+        onSaved={ruleSaved}
+        onDelete={ruleEdit.index !== null ? () => deleteRule(ruleEdit!.index!, ruleEdit!.rule as CategoryRule) : null}
+      />
     {/if}
   {:else if nav.settingsTab === "hypotheses"}
     {#if profile}<FinanceProfileEditor bind:profile {persons} section="hypotheses" />{/if}
@@ -275,6 +316,13 @@
   .error { color: var(--bad); }
   .gap { color: var(--warn); }
   .tiny { padding: 2px 8px; }
+  .rules-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .rules-head h3 { display: flex; gap: 6px; align-items: center; }
+  .linklike { background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+  .linklike:hover { color: var(--link); }
+  .ok { color: var(--good); margin: 0; }
+  .nowrap { white-space: nowrap; }
+  td.label { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .link { background: none; border: none; padding: 0; color: inherit; cursor: pointer; font: inherit; text-align: left; }
   .link:hover { color: var(--link); }
   h4 { font-size: 13px; margin: 10px 0 0; }

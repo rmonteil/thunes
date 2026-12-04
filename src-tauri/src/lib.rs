@@ -403,6 +403,8 @@ pub fn run() {
             sync::set_bank_account_followed,
             operations::operations_overview,
             operations::set_operations_category,
+            operations::preview_category_rule,
+            operations::save_category_rule,
             operations::set_operation_note,
             projections::projection_context,
             projections::save_scenarios,

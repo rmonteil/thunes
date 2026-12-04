@@ -1,4 +1,5 @@
-import type { ExpenseKind, Frequency, IncomeKind, OpCategory } from "./api";
+import type { CategoryRule, ExpenseKind, Frequency, IncomeKind, MatchKind, OpCategory } from "./api";
+import { money } from "./format";
 
 export const INCOME_LABELS: Record<IncomeKind, string> = {
   salaire: "Salaire net versé",
@@ -95,3 +96,46 @@ export const keyLabel = (key: string) => categoryLabel(keyToCategory(key));
 /** Montant mensuel d'une ligne de budget, quelle que soit sa fréquence. */
 export const PER_YEAR: Record<Frequency, number> = { mensuel: 12, trimestriel: 4, annuel: 1 };
 export const monthlyOf = (l: { amount_cents: number; frequency: Frequency }) => (l.amount_cents * PER_YEAR[l.frequency]) / 12;
+
+/** Comparaisons proposées dans l'éditeur de règles, dans l'ordre d'affichage. */
+export const MATCH_KINDS: { value: MatchKind; label: string }[] = [
+  { value: "contient", label: "contient" },
+  { value: "commence_par", label: "commence par" },
+  { value: "finit_par", label: "finit par" },
+  { value: "egal", label: "est exactement" },
+  { value: "mot_entier", label: "contient le mot" },
+];
+const kindLabel = (k: MatchKind | undefined) => MATCH_KINDS.find((m) => m.value === (k ?? "contient"))!.label;
+
+/** Conditions d'une règle en une phrase : « Sorties dont le libellé commence par « CB » · de 5 à 20 € ». */
+export function describeRule(r: CategoryRule, accountName: (id: number) => string = () => "un compte"): string {
+  const parts: string[] = [];
+  const who = r.sens === "debit" ? "Sorties" : r.sens === "credit" ? "Entrées" : "Opérations";
+  parts.push(r.pattern.trim() ? `${who} dont le libellé ${kindLabel(r.kind)} « ${r.pattern.trim()} »` : who);
+  if (r.except?.trim()) parts.push(`sauf « ${r.except.trim()} »`);
+  const min = r.min_cents ?? null;
+  const max = r.max_cents ?? null;
+  if (min !== null && max !== null) parts.push(min === max ? `de ${money(min)} exactement` : `de ${money(min)} à ${money(max)}`);
+  else if (min !== null) parts.push(`d'au moins ${money(min)}`);
+  else if (max !== null) parts.push(`d'au plus ${money(max)}`);
+  if (r.account_id != null) parts.push(`sur ${accountName(r.account_id)}`);
+  return parts.join(" · ");
+}
+
+/**
+ * Motif proposé pour une règle à partir d'un libellé : les premiers mots, jusqu'au
+ * premier qui contient un chiffre (date, numéro de carte…). « CB CARREFOUR 12/11 »
+ * → commence par « CB CARREFOUR ». À défaut, la plus longue suite de mots sans chiffre.
+ */
+export function suggestPattern(label: string): { pattern: string; kind: MatchKind } {
+  const words = label.trim().toUpperCase().split(/\s+/).filter(Boolean);
+  const runs: string[][] = [[]];
+  for (const w of words) {
+    if (/\d/.test(w)) runs.push([]);
+    else runs[runs.length - 1].push(w);
+  }
+  const lead = runs[0].slice(0, 3).join(" ");
+  if (lead.length >= 3) return { pattern: lead, kind: "commence_par" };
+  const best = runs.map((r) => r.slice(0, 3).join(" ")).sort((a, b) => b.length - a.length)[0] ?? "";
+  return { pattern: best || label.trim().toUpperCase(), kind: "contient" };
+}

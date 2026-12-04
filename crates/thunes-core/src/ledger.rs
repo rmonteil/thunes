@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 
-use crate::finance::categorize::{Categorizer, OpCategory, Operation, Rule, label_stem, normalize};
+use crate::finance::categorize::{Categorizer, OpCategory, Operation, Rule, label_stem, normalize, rule_matches};
 use crate::finance::profile::{ExpenseKind, IncomeKind};
 use crate::model::Cents;
 use crate::store::OperationRow;
@@ -192,16 +192,7 @@ fn flows(c: &OpCategory, amount: Cents) -> (Cents, Cents, Cents) {
 /// Catégorise toutes les opérations (règles, catégories manuelles, virements
 /// internes détectés entre les comptes) : une catégorie par ligne.
 pub fn categorize_all(rows: &[OperationRow], rules: &[Rule]) -> Vec<OpCategory> {
-    let ops: Vec<Operation> = rows
-        .iter()
-        .map(|r| Operation {
-            account_id: r.account_id,
-            date: r.date,
-            label: format!("{} {}", r.label, r.counterparty.as_deref().unwrap_or("")),
-            amount_cents: r.amount_cents,
-            category: r.category,
-        })
-        .collect();
+    let ops: Vec<Operation> = rows.iter().map(as_operation).collect();
     Categorizer::new(rules).categorize(&ops)
 }
 
@@ -363,6 +354,135 @@ pub fn overview(rows: &[OperationRow], rules: &[Rule], weights: &HashMap<i64, f6
     o
 }
 
+/// Opération touchée par une règle, pour l'aperçu.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RuleSample {
+    pub id: i64,
+    pub account_id: i64,
+    pub date: NaiveDate,
+    pub label: String,
+    pub counterparty: Option<String>,
+    pub amount_cents: Cents,
+    /// Catégorie actuelle et catégorie une fois la règle enregistrée.
+    pub before_key: String,
+    pub after_key: String,
+    /// Classée à la main : la règle ne la change pas (sauf « reclasser aussi »).
+    pub manual: bool,
+}
+
+/// Aperçu d'une règle avant de l'enregistrer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RulePreview {
+    /// Opérations dont le libellé et les conditions correspondent.
+    pub matched: usize,
+    /// Dont la catégorie va changer.
+    pub changed: usize,
+    /// Dont classées à la main (gardent leur catégorie).
+    pub manual: usize,
+    /// Dont prises par une autre règle, plus précise.
+    pub other_rule: usize,
+    /// Somme signée des opérations trouvées.
+    pub total_cents: Cents,
+    pub first: Option<NaiveDate>,
+    pub last: Option<NaiveDate>,
+    /// Les plus récentes d'abord (au plus `SAMPLES`).
+    pub samples: Vec<RuleSample>,
+}
+
+const SAMPLES: usize = 50;
+
+/// Liste de règles après ajout (`index` = None) ou remplacement de `rule`.
+/// Une règle de même cible déjà présente est remplacée (pas de doublon).
+pub fn with_rule(rules: &[Rule], index: Option<usize>, rule: &Rule) -> Vec<Rule> {
+    let mut out: Vec<Rule> = rules
+        .iter()
+        .enumerate()
+        .filter(|(i, r)| Some(*i) != index && !r.same_target(rule))
+        .map(|(_, r)| r.clone())
+        .collect();
+    match index {
+        Some(i) if i <= out.len() => out.insert(i, rule.clone()),
+        _ => out.push(rule.clone()),
+    }
+    out
+}
+
+fn as_operation(r: &OperationRow) -> Operation {
+    Operation {
+        account_id: r.account_id,
+        date: r.date,
+        label: r.label.clone(),
+        counterparty: r.counterparty.clone(),
+        amount_cents: r.amount_cents,
+        category: r.category,
+    }
+}
+
+/// Identifiants des opérations classées à la main que la règle viserait.
+pub fn manual_ids_matching(rows: &[OperationRow], rule: &Rule) -> Vec<i64> {
+    rows.iter()
+        .filter(|r| r.category.is_some() && rule_matches(rule, &as_operation(r)))
+        .map(|r| r.id)
+        .collect()
+}
+
+/// Ce que changerait la règle `rule` (nouvelle, ou à la place de celle d'indice `index`).
+/// `reclassify` : les opérations classées à la main repassent aussi sur la règle.
+pub fn rule_preview(rows: &[OperationRow], rules: &[Rule], index: Option<usize>, rule: &Rule, reclassify: bool) -> RulePreview {
+    let before = categorize_all(rows, rules);
+    let next = with_rule(rules, index, rule);
+    let after_rows: Vec<OperationRow>;
+    let rows_after: &[OperationRow] = if reclassify {
+        after_rows = rows
+            .iter()
+            .map(|r| {
+                let mut r = r.clone();
+                if rule_matches(rule, &as_operation(&r)) {
+                    r.category = None;
+                }
+                r
+            })
+            .collect();
+        &after_rows
+    } else {
+        rows
+    };
+    let after = categorize_all(rows_after, &next);
+    let mut p = RulePreview::default();
+    let mut idx: Vec<usize> = (0..rows.len()).filter(|&i| rule_matches(rule, &as_operation(&rows[i]))).collect();
+    idx.sort_by(|&a, &b| rows[b].date.cmp(&rows[a].date).then(rows[b].id.cmp(&rows[a].id)));
+    for &i in &idx {
+        let r = &rows[i];
+        let manual = r.category.is_some() && !reclassify;
+        p.matched += 1;
+        p.total_cents += r.amount_cents;
+        p.first = Some(p.first.map_or(r.date, |d| d.min(r.date)));
+        p.last = Some(p.last.map_or(r.date, |d| d.max(r.date)));
+        if before[i] != after[i] {
+            p.changed += 1;
+        }
+        if manual {
+            p.manual += 1;
+        } else if after[i] != rule.category && after[i] != OpCategory::Interne {
+            p.other_rule += 1;
+        }
+        if p.samples.len() < SAMPLES {
+            p.samples.push(RuleSample {
+                id: r.id,
+                account_id: r.account_id,
+                date: r.date,
+                label: r.label.clone(),
+                counterparty: r.counterparty.clone(),
+                amount_cents: r.amount_cents,
+                before_key: category_key(&before[i]),
+                after_key: category_key(&after[i]),
+                manual,
+            });
+        }
+    }
+    p
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,5 +576,28 @@ mod tests {
         assert_eq!(r.total, 1);
         assert!(r.operations[0].manual);
         assert_eq!(r.unknown_share, 0.0);
+    }
+
+    #[test]
+    fn rule_preview_counts_changes_and_manual_ops() {
+        use crate::finance::categorize::MatchKind;
+        let mut rs = rows();
+        rs[2].category = Some(OpCategory::Depense(ExpenseKind::Loisirs)); // CB CARREFOUR à la main
+        rs.push(row(8, 1, "2026-11-03", "CB CARREFOUR MARKET", -3000));
+        rs.push(row(9, 1, "2026-11-04", "CB MARCHE CARREFOUR", -1000));
+        let r = Rule { kind: MatchKind::CommencePar, ..Rule::contains("cb carrefour", OpCategory::Depense(ExpenseKind::Alimentation)) };
+        let p = rule_preview(&rs, &[], None, &r, false);
+        assert_eq!(p.matched, 2);
+        assert_eq!(p.manual, 1);
+        assert_eq!(p.samples[0].id, 8);
+        assert_eq!(p.samples[0].after_key, "depense:alimentation");
+        assert_eq!(p.total_cents, -15050);
+        let p = rule_preview(&rs, &[], None, &r, true);
+        assert_eq!(p.manual, 0);
+        assert_eq!(manual_ids_matching(&rs, &r), vec![3]);
+        // Remplacement : pas de doublon de même cible.
+        let rules = with_rule(&[r.clone()], None, &Rule { category: OpCategory::Epargne, ..r.clone() });
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].category, OpCategory::Epargne);
     }
 }

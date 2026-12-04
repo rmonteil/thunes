@@ -48,12 +48,18 @@ pub fn set_account_meta(state: State<'_, AppState>, id: i64, meta: AccountMeta) 
     })
 }
 
-/// Supprime une règle de catégorisation (Réglages › Catégories).
+/// Supprime la règle de catégorisation n° `index` (Réglages › Catégories).
+/// `pattern` vérifie qu'il s'agit bien de la règle affichée.
 #[tauri::command]
-pub fn delete_category_rule(state: State<'_, AppState>, pattern: String) -> Result<()> {
+pub fn delete_category_rule(state: State<'_, AppState>, index: usize, pattern: String) -> Result<()> {
     state.with_store(|s| {
         let mut profile = s.finance_profile()?;
-        profile.category_rules.retain(|r| r.pattern != pattern);
+        match profile.category_rules.get(index) {
+            Some(r) if r.pattern == pattern => {
+                profile.category_rules.remove(index);
+            }
+            _ => return Err(thunes_core::Error::Invalid("cette règle a déjà changé : rouvre la liste des règles".into())),
+        }
         s.save_finance_profile(&profile)
     })
 }
