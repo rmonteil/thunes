@@ -1,15 +1,35 @@
 <script lang="ts">
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { api, errorMessage, type Aspsp, type Link, type SyncReport } from "./api";
+  import { tick } from "svelte";
   import { ago } from "./format";
 
-  let { onChanged }: { onChanged: () => void } = $props();
+  let {
+    onChanged,
+    onAddAccount,
+    onImport,
+  }: {
+    onChanged: () => void;
+    /** Ouvre le formulaire de compte prérempli (PEA, assurance vie… non transmis par la DSP2). */
+    onAddAccount?: (kind: "pea" | "assurance_vie" | "cto", institution: string) => void;
+    onImport?: () => void;
+  } = $props();
+
+  let formEl = $state<HTMLElement | null>(null);
+  /** Ouvre un formulaire d'ajout et le fait défiler à l'écran. */
+  async function open(kind: "coinbase" | "bank") {
+    if (kind === "bank") resetBank();
+    adding = adding === kind ? null : kind;
+    await tick();
+    formEl?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   let links = $state<Link[]>([]);
   let busy = $state<number | "all" | null>(null);
   let reports = $state<Record<number, SyncReport>>({});
   let confirmDelete = $state<number | null>(null);
   let adding = $state<"coinbase" | "bank" | null>(null);
+  const bankLinks = $derived(links.filter((l) => l.provider === "enable_banking"));
 
   async function load() {
     links = await api.listLinks();
@@ -178,8 +198,8 @@
       </p>
     </div>
     <div class="actions">
-      <button class="btn" onclick={() => { adding = adding === "coinbase" ? null : "coinbase"; }}>+ Coinbase</button>
-      <button class="btn" onclick={() => { resetBank(); adding = adding === "bank" ? null : "bank"; }}>+ Banque</button>
+      <button class="btn" onclick={() => open("coinbase")}>+ Coinbase</button>
+      <button class="btn" onclick={() => open("bank")}>+ Banque</button>
     </div>
   </div>
 
@@ -205,11 +225,8 @@
           {:else if l.last_error}
             <div class="small error">{l.last_error}</div>
           {/if}
-          {#if l.provider === "enable_banking"}
-            <div class="small muted dsp2">
-              Seuls les comptes courants et livrets passent par cette connexion (DSP2). PEA, compte-titres
-              et assurance vie : ajoute-les depuis « Patrimoine » ou importe leur relevé dans « Imports ».
-            </div>
+          {#if l.provider === "coinbase" && l.status === "error"}
+            <div class="small muted">Si la clé a été révoquée, supprime cette connexion puis ajoute-en une nouvelle.</div>
           {/if}
         </div>
         <div class="row-actions">
@@ -231,8 +248,28 @@
   </div>
 </section>
 
+{#if bankLinks.length}
+  <div class="callout">
+    <span class="icon" aria-hidden="true">ℹ</span>
+    <div>
+      <p>
+        <strong>Ton PEA n'apparaît pas ? C'est normal.</strong> Les banques ne transmettent par cette connexion que
+        les comptes courants et les livrets (règle européenne DSP2). PEA, compte-titres et assurance vie
+        s'ajoutent autrement :
+      </p>
+      <div class="actions">
+        {#if onAddAccount}
+          <button class="btn" onclick={() => onAddAccount("pea", bankLinks[0].label)}>Ajouter mon PEA</button>
+          <button class="btn" onclick={() => onAddAccount("assurance_vie", "")}>Ajouter une assurance vie</button>
+        {/if}
+        {#if onImport}<button class="btn ghost" onclick={onImport}>Importer un relevé</button>{/if}
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if adding === "coinbase"}
-  <section class="card form">
+  <section class="card form" bind:this={formEl}>
     <h3>Connecter Coinbase</h3>
     <ol class="help muted">
       <li>Ouvre <button class="linklike" onclick={() => openUrl("https://portal.cdp.coinbase.com/projects/api-keys")}>le portail développeur Coinbase</button> et connecte-toi avec ton compte Coinbase.</li>
@@ -262,8 +299,13 @@
 {/if}
 
 {#if adding === "bank"}
-  <section class="card form">
-    <h3>Connecter une banque <span class="muted small">· étape {bkStep} sur 3</span></h3>
+  <section class="card form" bind:this={formEl}>
+    <h3>Connecter une banque</h3>
+    <ol class="stepper" aria-label="Étapes">
+      {#each ["Clé Enable Banking", "Choix de la banque", "Autorisation"] as label, i}
+        <li class:done={bkStep > i + 1} class:current={bkStep === i + 1}><span>{i + 1}</span>{label}</li>
+      {/each}
+    </ol>
 
     {#if bkStep === 1}
       <ol class="help muted">
@@ -364,9 +406,17 @@
 {/if}
 
 <style>
-  .dsp2 { margin-top: 4px; line-height: 1.45; max-width: 620px; }
   .head { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
   .head p { margin: 6px 0 0; max-width: 620px; line-height: 1.5; }
+  .stepper { list-style: none; display: flex; gap: 18px; padding: 0; margin: 4px 0 8px; font-size: 13px; color: var(--text-secondary); }
+  .stepper li { display: flex; align-items: center; gap: 8px; }
+  .stepper span {
+    width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px;
+    border: 1px solid var(--border); background: var(--surface-2);
+  }
+  .stepper li.current { color: var(--text-primary); font-weight: 550; }
+  .stepper li.current span { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+  .stepper li.done span { background: color-mix(in srgb, var(--good) 20%, transparent); border-color: var(--good); }
   .actions { display: flex; gap: 8px; flex-shrink: 0; }
   h3 { font-size: 15px; }
   .empty { padding: 32px 0 12px; text-align: center; }

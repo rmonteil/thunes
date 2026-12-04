@@ -4,6 +4,9 @@
   let { exists, onUnlocked }: { exists: boolean; onUnlocked: () => void } = $props();
 
   let password = $state("");
+  let reveal = $state(false);
+  let capsLock = $state(false);
+  const onKey = (e: KeyboardEvent) => (capsLock = e.getModifierState?.("CapsLock") ?? false);
   let confirm = $state("");
   let busy = $state(false);
   let error = $state("");
@@ -44,12 +47,19 @@
     <label class="field">
       <span>Mot de passe</span>
       <!-- svelte-ignore a11y_autofocus -->
-      <input class="input" type="password" bind:value={password} autofocus autocomplete="current-password" />
+      <span class="pw">
+        <input class="input" type={reveal ? "text" : "password"} bind:value={password} autofocus
+          autocomplete="current-password" onkeydown={onKey} onkeyup={onKey} />
+        <button type="button" class="eye" onclick={() => (reveal = !reveal)}
+          aria-label={reveal ? "Masquer le mot de passe" : "Afficher le mot de passe"} aria-pressed={reveal}>{reveal ? "🙈" : "👁"}</button>
+      </span>
     </label>
+    {#if capsLock}<p class="warn small">⇪ Verrouillage majuscules activé</p>{/if}
     {#if !exists}
       <label class="field">
         <span>Confirmation</span>
-        <input class="input" type="password" bind:value={confirm} autocomplete="new-password" />
+        <input class="input" type={reveal ? "text" : "password"} bind:value={confirm} autocomplete="new-password"
+          onkeydown={onKey} onkeyup={onKey} />
       </label>
     {/if}
 
@@ -63,6 +73,11 @@
 </div>
 
 <style>
+  .pw { position: relative; display: block; }
+  .pw .input { padding-right: 42px; }
+  .eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: none; background: none; cursor: pointer; padding: 6px 8px; border-radius: 6px; }
+  .eye:hover { background: var(--surface-3); }
+  .small { font-size: 12px; margin: 0; }
   .wrap {
     min-height: 100vh;
     display: grid;

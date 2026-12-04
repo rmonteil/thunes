@@ -14,12 +14,13 @@
   import People from "$lib/People.svelte";
   import ScopeBar from "$lib/ScopeBar.svelte";
   import { loadPersons, people, scope, scopeValue } from "$lib/scope.svelte";
-  import type { SyncReport } from "$lib/api";
+  import type { AccountKind, Link, SyncReport } from "$lib/api";
+  import { ago } from "$lib/format";
 
   let status = $state<VaultStatus | null>(null);
   let data = $state<DashboardData | null>(null);
   let selected = $state<Account | null>(null);
-  let form = $state<{ account: Account | null } | null>(null);
+  let form = $state<{ account: Account | null; preset?: { kind: AccountKind; institution?: string } } | null>(null);
   let propertyForm = $state<{ account: Account | null } | null>(null);
   let properties = $state<Property[]>([]);
   const propertyOf = (a: Account | null) => (a ? properties.find((p) => p.account_id === a.id) ?? null : null);
@@ -32,12 +33,42 @@
   let syncing = $state(false);
   let syncNote = $state("");
   let linksKey = $state(0);
+  let links = $state<Link[]>([]);
+  const lastSync = $derived(
+    links.map((l) => l.last_sync_at).filter((x): x is string => !!x).sort().at(-1) ?? null,
+  );
+  let addMenu = $state(false);
+
+  // Message éphémère en bas à droite.
+  let toast = $state("");
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  function notify(msg: string) {
+    toast = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = ""), 4000);
+  }
+
+  // Thème : automatique (système), clair ou sombre. Les graphiques lisent les couleurs
+  // une fois ; on les redessine en changeant `themeKey`.
+  type ThemeMode = "auto" | "light" | "dark";
+  let theme = $state<ThemeMode>("auto");
+  let themeKey = $state(0);
+  function applyTheme(mode: ThemeMode) {
+    theme = mode;
+    try { localStorage.setItem("thunes.theme", mode); } catch { /* stockage indisponible */ }
+    if (mode === "auto") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = mode;
+    themeKey++;
+  }
 
   /** Synchronise toutes les connexions ; `auto` = seulement si la dernière synchro date de plus de 6 h. */
   async function syncAll(auto = false) {
     try {
-      const links = await api.listLinks();
-      if (links.length === 0) return;
+      links = await api.listLinks();
+      if (links.length === 0) {
+        if (!auto) view = "connexions";
+        return;
+      }
       const stale = links.some(
         (l) => l.status !== "expired" && (!l.last_sync_at || Date.now() - Date.parse(l.last_sync_at) > 6 * 3600_000),
       );
@@ -45,6 +76,7 @@
       syncing = true;
       const reports: SyncReport[] = await api.syncAll();
       const failed = reports.filter((r) => !r.ok);
+      if (!failed.length) notify(`Synchronisé · ${reports.length} connexion${reports.length > 1 ? "s" : ""} à jour`);
       const expired = links.filter((l) => l.status === "expired").length;
       syncNote = failed.length
         ? `${failed.length} connexion(s) en erreur : ${failed.map((r) => r.label).join(", ")}`
@@ -52,6 +84,7 @@
           ? `${expired} banque(s) à reconnecter`
           : "";
       await refresh();
+      links = await api.listLinks();
       linksKey++;
     } catch (e) {
       syncNote = errorMessage(e);
@@ -90,16 +123,25 @@
   }
 
   onMount(() => {
+    try { theme = (localStorage.getItem("thunes.theme") as ThemeMode) || "auto"; } catch { /* idem */ }
+    if (theme !== "auto") document.documentElement.dataset.theme = theme;
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const onScheme = () => { if (theme === "auto") themeKey++; };
+    mq.addEventListener("change", onScheme);
     refreshStatus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (form) form = null;
+        if (addMenu) addMenu = false;
+        else if (form) form = null;
         else if (propertyForm) propertyForm = null;
         else selected = null;
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      mq.removeEventListener("change", onScheme);
+    };
   });
 </script>
 
@@ -118,6 +160,17 @@
       <button class="item" class:active={view === "projections"} onclick={() => (view = "projections")}>Projections</button>
       <button class="item" class:active={view === "imports"} onclick={() => (view = "imports")}>Imports</button>
       <div class="spacer"></div>
+      {#if links.length}
+        <button class="item sync" disabled={syncing} onclick={() => syncAll(false)} title="Synchroniser Coinbase et les banques">
+          <span><span class:spin={syncing}>⟳</span> {syncing ? "Synchronisation…" : "Synchroniser"}</span>
+          {#if lastSync && !syncing}<small>{ago(lastSync)}</small>{/if}
+        </button>
+      {/if}
+      <div class="theme" role="radiogroup" aria-label="Thème">
+        {#each [["auto", "Auto"], ["light", "Clair"], ["dark", "Sombre"]] as [m, label]}
+          <button role="radio" aria-checked={theme === m} class:active={theme === m} onclick={() => applyTheme(m as ThemeMode)}>{label}</button>
+        {/each}
+      </div>
       <button class="btn ghost" onclick={lock}>Verrouiller</button>
     </nav>
 
@@ -126,14 +179,27 @@
         <h1>{{ patrimoine: "Patrimoine", personnes: "Personnes & transmission", connexions: "Connexions", projections: "Projections", indicateurs: "Indicateurs financiers", imports: "Importer un relevé" }[view]}</h1>
         <div class="top-actions">
           {#if syncNote}
-            <button class="note" onclick={() => (view = "connexions")}>⚠ {syncNote}</button>
+            <button class="note warn" onclick={() => (view = "connexions")}>⚠ {syncNote}</button>
           {/if}
-          <button class="btn" disabled={syncing} onclick={() => syncAll(false)} title="Synchroniser Coinbase et les banques">
-            <span class:spin={syncing}>⟳</span> {syncing ? "Synchronisation…" : "Synchroniser"}
-          </button>
-          {#if view === "patrimoine"}
-            <button class="btn" onclick={() => (propertyForm = { account: null })}>+ Ajouter un bien immobilier</button>
-            <button class="btn primary" onclick={() => (form = { account: null })}>+ Ajouter un compte</button>
+          {#if view === "patrimoine" && allAccounts.length > 0}
+            <div class="menu-wrap">
+              <button class="btn primary" aria-haspopup="menu" aria-expanded={addMenu} onclick={() => (addMenu = !addMenu)}>+ Ajouter ▾</button>
+              {#if addMenu}
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <div class="menu-backdrop" onclick={() => (addMenu = false)}></div>
+                <div class="menu card" role="menu">
+                  <button role="menuitem" onclick={() => { addMenu = false; form = { account: null }; }}>
+                    <strong>Un compte</strong><small>Livret, PEA, assurance vie, crypto, crédit…</small>
+                  </button>
+                  <button role="menuitem" onclick={() => { addMenu = false; propertyForm = { account: null }; }}>
+                    <strong>Un bien immobilier</strong><small>Valeur estimée avec les prix du quartier</small>
+                  </button>
+                  <button role="menuitem" onclick={() => { addMenu = false; view = "imports"; }}>
+                    <strong>Un relevé à importer</strong><small>OFX, CSV ou PDF de ta banque</small>
+                  </button>
+                </div>
+              {/if}
+            </div>
           {/if}
         </div>
       </header>
@@ -144,6 +210,7 @@
         <ScopeBar onChange={refresh} />
       {/if}
 
+      {#key themeKey}
       {#if view === "projections"}
         {#key scopeKey}<Projections />{/key}
       {:else if view === "indicateurs"}
@@ -154,7 +221,11 @@
         <Import accounts={allAccounts} onChanged={refresh} />
       {:else if view === "connexions"}
         {#key linksKey}
-          <Links onChanged={refresh} />
+          <Links
+            onChanged={refresh}
+            onAddAccount={(kind, institution) => (form = { account: null, preset: { kind, institution } })}
+            onImport={() => (view = "imports")}
+          />
         {/key}
       {:else if data && data.accounts.length === 0 && allAccounts.length === 0}
         <div class="card empty">
@@ -167,6 +238,7 @@
           <div class="row">
             <button class="btn primary" onclick={() => (form = { account: null })}>Ajouter mon premier compte</button>
             <button class="btn" onclick={() => (view = "connexions")}>Connecter Coinbase ou une banque</button>
+            <button class="btn ghost" onclick={() => (view = "imports")}>Importer un relevé</button>
           </div>
         </div>
       {:else if data && data.accounts.length === 0}
@@ -176,6 +248,7 @@
       {:else if data}
         <Dashboard {data} onOpen={(a) => (selected = a)} />
       {/if}
+      {/key}
     </main>
   </div>
 
@@ -211,6 +284,7 @@
   {#if form}
     <AccountForm
       account={form.account}
+      preset={form.preset ?? null}
       onClose={() => (form = null)}
       onSaved={async (a) => {
         form = null;
@@ -220,6 +294,8 @@
     />
   {/if}
 {/if}
+
+{#if toast}<div class="toast" role="status">✓ {toast}</div>{/if}
 
 <style>
   .app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
@@ -250,7 +326,25 @@
   .item.active { background: var(--surface-3); color: var(--text-primary); }
   .item:hover:not(.active) { background: var(--surface-2); color: var(--text-primary); }
   .top-actions { display: flex; gap: 8px; align-items: center; }
-  .note { border: none; background: none; color: var(--series-4); cursor: pointer; font-size: 13px; }
+  .note { border: none; background: none; cursor: pointer; font-size: 13px; }
+  .sync { display: flex; flex-direction: column; gap: 2px; }
+  .sync small { font-size: 11px; color: var(--text-muted); padding-left: 18px; }
+  .sync:disabled { cursor: default; }
+  .theme { display: flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 2px; margin: 8px 0; }
+  .theme button { flex: 1; border: none; background: transparent; padding: 4px 0; border-radius: 6px; cursor: pointer; color: var(--text-secondary); font-size: 12px; }
+  .theme button.active { background: var(--surface-3); color: var(--text-primary); }
+  .menu-wrap { position: relative; }
+  .menu-backdrop { position: fixed; inset: 0; z-index: 14; }
+  .menu {
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 15; padding: 6px; width: 300px;
+    display: flex; flex-direction: column; box-shadow: var(--shadow);
+  }
+  .menu button {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+    border: none; background: none; padding: 9px 12px; border-radius: var(--radius-sm); cursor: pointer;
+  }
+  .menu button:hover, .menu button:focus-visible { background: var(--surface-3); }
+  .menu small { color: var(--text-secondary); font-size: 12px; }
   .row { display: flex; gap: 8px; }
   .spin { display: inline-block; animation: spin 900ms linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }

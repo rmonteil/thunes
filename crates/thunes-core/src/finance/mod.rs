@@ -31,7 +31,11 @@ pub fn ceiling_cents(kind: AccountKind) -> Option<Cents> {
         AccountKind::Ldds => Some(12_000_00),
         AccountKind::Lep => Some(10_000_00),
         AccountKind::Pel => Some(61_200_00),
+        AccountKind::Cel => Some(15_300_00),
+        AccountKind::LivretJeune => Some(1_600_00),
         AccountKind::Pea => Some(150_000_00),
+        // PEA + PEA-PME : 225 000 € cumulés
+        AccountKind::PeaPme => Some(225_000_00),
         _ => None,
     }
 }
@@ -929,7 +933,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         }
         let years = match kind {
             AccountKind::AssuranceVie => 8,
-            AccountKind::Pea => 5,
+            AccountKind::Pea | AccountKind::PeaPme => 5,
             _ => continue,
         };
         let opened = inp.profile.accounts.get(&t.account.id).and_then(|m| m.opened_on);

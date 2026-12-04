@@ -3,11 +3,12 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type AccountKind =
   | "compte_courant" | "livret_a" | "ldds" | "lep" | "pel" | "autre_livret"
-  | "pea" | "cto" | "assurance_vie" | "per" | "crypto" | "immobilier" | "autre";
+  | "pea" | "cto" | "assurance_vie" | "per" | "crypto" | "immobilier" | "autre"
+  | "cel" | "livret_jeune" | "pea_pme" | "epargne_salariale" | "scpi" | "metaux" | "credit";
 
 export type Category =
   | "liquidites" | "epargne_reglementee" | "bourse" | "assurance_retraite"
-  | "crypto" | "immobilier" | "autre";
+  | "crypto" | "immobilier" | "autre" | "dettes";
 
 export interface Account {
   id: number;
@@ -240,12 +241,21 @@ export interface Scenario {
   contribution_growth: number;
   assumptions: Partial<Record<AccountKind, Assumption>>;
   goal_cents: number | null;
+  /** Tranche marginale d'imposition à la sortie du PER (0.11 = 11 %). */
+  per_tmi: number;
+  per_deducted: boolean;
+  /** Enveloppe qui reçoit les versements une fois un plafond atteint. */
+  overflow_kind: AccountKind;
 }
 
 export interface Position {
   kind: AccountKind;
+  /** Bien immobilier : valeur brute, avant crédit. */
   value_cents: number;
   invested_cents: number | null;
+  age_years: number | null;
+  annual_fee: number;
+  debt_by_year: number[];
 }
 
 export interface YearPoint {
@@ -263,6 +273,10 @@ export interface KindOutcome {
   contributed_cents: number;
   median_cents: number;
   tax_cents: number;
+  net_return: number;
+  annual_fee: number;
+  ceiling_year: number | null;
+  redirected_cents: number;
 }
 
 export interface Projection {
@@ -279,6 +293,8 @@ export interface ProjectionContext {
   positions: Position[];
   defaults: Record<AccountKind, Assumption>;
   scenarios: Scenario[];
+  ceilings: Partial<Record<AccountKind, number>>;
+  rates_as_of: string;
 }
 
 // ------------------------------------------------------------------ import
