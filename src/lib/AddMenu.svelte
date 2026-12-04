@@ -9,8 +9,10 @@
   type Action = "add-account" | "add-property";
   let { onClose, onAction, accounts = [] }: { onClose: () => void; onAction: (a: Action) => void; accounts?: Account[] } = $props();
 
-  /** Placements qui reçoivent des versements (PEA, assurance vie, PER…). */
-  const placements = $derived(accounts.filter((a) => !a.archived && INVESTMENT_KINDS.includes(a.kind)));
+  /** Placements qui reçoivent des versements (PEA, assurance vie, PER…) ; ni les biens ni les cryptos (suivies par plateforme). */
+  const placements = $derived(
+    accounts.filter((a) => !a.archived && INVESTMENT_KINDS.includes(a.kind) && a.kind !== "immobilier" && a.kind !== "crypto"),
+  );
   /** Deuxième étape : « Sur quel placement ? ». */
   let choosing = $state(false);
   let choices = $state<HTMLElement | undefined>();

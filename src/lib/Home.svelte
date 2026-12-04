@@ -5,7 +5,7 @@
   import Health from "./Health.svelte";
   import DataGaps from "./DataGaps.svelte";
   import type { FixHandlers } from "./gaps.svelte";
-  import { date, money0, percent, signedMoney } from "./format";
+  import { date, money0, percent, shareOf, signedMoney } from "./format";
   import { go, openBudgetEditor } from "./nav.svelte";
 
   let {
@@ -44,7 +44,7 @@
     <span class="cap">Ton épargne</span>
     {#if ind && ind.savings.income_monthly_cents > 0}
       <b class="big num">{money0(ind.savings.monthly_cents)}<span class="unit"> /mois</span></b>
-      <span class="small muted">{#if ind.savings.rate !== null}soit {percent(ind.savings.rate)} de tes {money0(ind.savings.income_monthly_cents)} de revenus mensuels{:else}sur {money0(ind.savings.income_monthly_cents)} de revenus mensuels{/if}</span>
+      <span class="small muted">{#if ind.savings.rate !== null}soit {shareOf(ind.savings.rate)} de tes {money0(ind.savings.income_monthly_cents)} de revenus mensuels{:else}sur {money0(ind.savings.income_monthly_cents)} de revenus mensuels{/if}</span>
       <span class="go">Voir mon budget →</span>
     {:else}
       <span class="small muted">Renseigne tes revenus et tes dépenses pour savoir ce que tu épargnes.</span>
