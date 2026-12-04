@@ -8,9 +8,10 @@
 
 pub mod analyze;
 mod csv_file;
+pub mod ocr;
 mod ofx;
 mod pdf;
-pub(crate) mod pdf_layout;
+pub mod pdf_layout;
 mod pdf_ops;
 pub mod text;
 

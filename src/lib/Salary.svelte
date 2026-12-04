@@ -186,21 +186,39 @@
   }
 
   let fileInput: HTMLInputElement | undefined = $state();
+  const PAYSLIP_FILES = [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"];
+  let progress = $state({ done: 0, total: 0 });
   async function pickFiles(files: FileList | File[] | null) {
     if (!files?.length) return;
     reading = true;
     readErrors = [];
+    const list = Array.from(files);
+    progress = { done: 0, total: list.length };
     const found: { file: string; draft: PayslipDraft }[] = [];
-    for (const f of Array.from(files)) {
-      try {
-        const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
-        found.push({ file: f.name, draft: await api.payslipRead(bytes) });
-      } catch (e) {
-        readErrors.push(`${f.name} : ${errorMessage(e)}`);
+    // Deux fichiers à la fois : un scan prend quelques secondes à lire.
+    let nextIndex = 0;
+    async function worker() {
+      while (nextIndex < list.length) {
+        const f = list[nextIndex++];
+        try {
+          const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
+          const drafts = await api.payslipRead(bytes);
+          drafts.forEach((draft, i) => found.push({ file: drafts.length > 1 ? `${f.name} (bulletin ${i + 1} sur ${drafts.length})` : f.name, draft }));
+        } catch (e) {
+          readErrors.push(`${f.name} : ${errorMessage(e)}`);
+        }
+        progress.done++;
       }
     }
+    await Promise.all([worker(), worker()]);
     reading = false;
     if (fileInput) fileInput.value = "";
+    readErrors.sort();
+    // Employeur illisible sur un scan : celui des autres bulletins du lot (le plus fréquent).
+    const counts = new Map<string, number>();
+    for (const f of found) if (f.draft.payslip.employer) counts.set(f.draft.payslip.employer, (counts.get(f.draft.payslip.employer) ?? 0) + 1);
+    const usual = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ov?.payslips[0]?.employer ?? "";
+    for (const f of found) if (!f.draft.payslip.employer && usual) f.draft.payslip.employer = usual;
     found.sort((a, b) => a.draft.payslip.month.localeCompare(b.draft.payslip.month));
     queue = found;
     queueTotal = found.length;
@@ -353,12 +371,14 @@
   let showAll = $state(false);
 </script>
 
-<div class="wrap" use:dropzone={{ accept: [".pdf"], multiple: true, label: "des bulletins de paie PDF", disabled: reading, onFiles: pickFiles }}>
+<div class="wrap" use:dropzone={{ accept: PAYSLIP_FILES, multiple: true, label: "des bulletins de paie (PDF ou photos)", disabled: reading, onFiles: pickFiles }}>
   <div class="toolbar">
     <p class="muted small intro">Tes bulletins de paie, année après année : brut, net, impôt, primes et avantages. Ils alimentent ton budget et ton plafond PER.</p>
     <div class="actions">
-      <input bind:this={fileInput} type="file" accept=".pdf" multiple hidden onchange={(e) => pickFiles(e.currentTarget.files)} />
-      <button class="btn primary" onclick={() => fileInput?.click()} disabled={reading}>{reading ? "Lecture…" : "Importer des bulletins PDF"}</button>
+      <input bind:this={fileInput} type="file" accept={PAYSLIP_FILES.join(",")} multiple hidden onchange={(e) => pickFiles(e.currentTarget.files)} />
+      <button class="btn primary" onclick={() => fileInput?.click()} disabled={reading}
+        title="PDF du logiciel de paie, PDF scanné ou photo : les scans sont lus sur ton ordinateur, rien ne part sur Internet">
+        {reading ? `Lecture ${progress.done} sur ${progress.total}…` : "Importer des bulletins (PDF, scan, photo)"}</button>
       <span class="muted small drop-tip">ou glisse-les ici</span>
       <button class="btn" onclick={openNew}>Saisir un bulletin</button>
       <button class="btn ghost" onclick={() => openExtra()}>+ Intéressement, participation…</button>
@@ -370,7 +390,7 @@
   {#if ov && r && r.payslips === 0}
     <div class="card empty">
       <h3>Suis ton salaire sur le long terme</h3>
-      <p class="muted">Importe tes bulletins de paie en PDF (plusieurs à la fois) : Thunes lit le brut, le net, l'impôt prélevé, la mutuelle et les
+      <p class="muted">Importe tes bulletins de paie (PDF, scans ou photos, plusieurs à la fois) : Thunes lit le brut, le net, l'impôt prélevé, la mutuelle et les
         titres-restaurant, puis te les montre pour vérification avant de les enregistrer. Tu verras l'évolution de ton salaire face à l'inflation,
         ce qu'il te permet d'épargner et les leviers pour payer moins d'impôt.</p>
       <p class="muted small">Où les trouver : dans ton coffre-fort numérique (Digiposte, espace salarié, PayFit, Lucca…) ou dans ton espace RH. Une seule année suffit pour commencer.</p>
@@ -554,7 +574,7 @@
         <button class="btn ghost" onclick={() => (editing = null)} aria-label="Fermer">✕</button>
       </header>
       {#if ed.file}
-        <p class="muted small">Lu dans <b>{ed.file}</b>. Compare chaque montant avec ton bulletin : la ligne d'où il vient est indiquée dessous. Rien n'est enregistré avant ta validation.</p>
+        <p class="muted small">Lu dans <b>{ed.file}</b>{queue.length ? ` (encore ${queue.length} après celui-ci)` : ""}. Compare chaque montant avec ton bulletin : la ligne d'où il vient est indiquée dessous. Rien n'est enregistré avant ta validation.</p>
         {#each ed.notes as n}<p class="field-warn">{n}</p>{/each}
       {/if}
       <div class="form">

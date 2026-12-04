@@ -52,7 +52,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "salary_overview":
         return overview;
       case "payslip_read":
-        return { payslip: { ...slip, id: 0, month: "2026-04" }, evidence: { net_paid: "NET PAYÉ EN EUROS 3 059,25" }, notes: [], person_guessed: true };
+        return [{ payslip: { ...slip, id: 0, month: "2026-04" }, evidence: { net_paid: "NET PAYÉ EN EUROS 3 059,25" }, notes: [], person_guessed: true, ocr: false, found: 1 }];
       case "payslip_checks":
         return [];
       case "save_payslip":

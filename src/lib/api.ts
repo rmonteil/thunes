@@ -1469,7 +1469,7 @@ export const api = {
   payslipChecks: (payslip: Payslip) => invoke<string[]>("payslip_checks", { payslip }),
   savePayExtra: (extra: PayExtra) => invoke<number>("save_pay_extra", { extra }),
   deletePayExtra: (id: number) => invoke<void>("delete_pay_extra", { id }),
-  payslipRead: (bytes: number[]) => invoke<PayslipDraft>("payslip_read", { bytes }),
+  payslipRead: (bytes: number[]) => invoke<PayslipDraft[]>("payslip_read", { bytes }),
   linkSalaryBudget: (personId: number, linked: boolean) => invoke<void>("link_salary_budget", { personId, linked }),
   taxNotice: () => invoke<TaxNotice>("tax_notice"),
   householdTax: (scope: Scope | null = null) => invoke<TaxEstimate | null>("household_tax_estimate", { scope }),
@@ -1535,6 +1535,10 @@ export interface PayslipDraft {
   evidence: Record<string, string>;
   notes: string[];
   person_guessed: boolean;
+  /** Lu par reconnaissance de texte (scan ou photo). */
+  ocr: boolean;
+  /** Nombre de montants principaux trouvés. */
+  found: number;
 }
 export interface SalaryYear {
   year: number;

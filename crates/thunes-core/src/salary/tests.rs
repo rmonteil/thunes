@@ -230,7 +230,10 @@ fn tableau_de_l_inflation() {
 #[test]
 fn lecture_d_un_vrai_pdf() {
     let bytes = include_bytes!("testdata/bulletin-clarifie.pdf");
-    let d = pdf::parse(bytes, &[(7, "Camille Martin".into())]).unwrap();
+    let drafts = pdf::parse(bytes, &[(7, "Camille Martin".into())]).unwrap();
+    assert_eq!(drafts.len(), 1);
+    let d = &drafts[0];
+    assert!(!d.ocr);
     let p = &d.payslip;
     assert_eq!(p.month, "2026-10");
     assert_eq!(p.employer, "NOVALYS SAS");
@@ -291,4 +294,129 @@ fn per_plus_deductible_apres_70_ans() {
     assert_eq!(per.amount_cents, Some(20_000_00));
     assert_eq!(per.gain_cents, Some(t.saving(20_000_00)));
     assert!(per.gain_cents.unwrap() < (20_000_00.0 * t.marginal_rate) as Cents + 1);
+}
+
+#[test]
+fn montants_de_bulletin() {
+    let a = |t: &str| super::pdf::amounts_for_tests(t);
+    assert_eq!(a("Salaire de base  151.67  27.6917  4 200.00"), vec![15167, 2769, 420000]);
+    assert_eq!(a("Net payé : 2 900,26 euros"), vec![290026]);
+    assert_eq!(a("PAS  3 432.86  - 9.3000  319.26"), vec![343286, -930, 31926]);
+    assert_eq!(a("Brut 4.200,00"), vec![420000]);
+    assert_eq!(a("Entrée : 01.06.2012  APEC 0,024"), vec![2]);
+    assert_eq!(a("Matricule A12.50"), Vec::<i64>::new());
+}
+
+/// Bulletin Silae (2019 à aujourd'hui) : décimales avec un point, totaux du mois
+/// dans un tableau en colonnes en bas de page.
+#[test]
+fn bulletin_silae() {
+    let text = "
+                                     BULLETIN DE SALAIRE
+                                     Période : Octobre 2026
+GROUPE ALLO-MEDIA
+Siret : 53116321000051  Code Naf : 7021Z
+         Eléments de paie                                Base       Taux      A déduire     A payer      Charges patronales
+         Salaire de base                                 151.67     32.1092                 4 870.00
+         Salaire brut                                                                       4 889.12
+         Complémentaire - Santé                          4 005.00   1.2500    50.06                      4 005.00   1.2500    50.06
+         CSG déduct. de l'impôt sur le revenu            4 931.08   6.8000    335.31
+         Total des cotisations et contributions                               1 088.21                                         2 247.09
+         Titres-restaurant                               22.00      4.7500    104.50                     22.00      4.7500    104.50
+         Net à payer avant impôt sur le revenu                                              3 741.81
+         Impôt sur le revenu prélevé à la source - PAS   3 993.97   - 9.5000  379.43
+         Impôt sur le revenu : cumul PAS annuel                                             2 790.12
+         Net payé                                                                           3 362.38
+       Heures     Heures suppl.    Brut        Plafond S.S.   Net imposable   Ch. patronales   Coût Global   Total versé   Allègements
+Mensuel  151.67                    4 889.12    4 005.00       3 993.97        2 351.59         7 286.11      7 136.21      112.52
+Annuel   1 516.70                  49 595.07   40 050.00      40 519.44       23 654.70        73 703.77     72 380.52     1 096.05
+";
+    let d = parse_lines(&lines_from_text(text), &[]);
+    let p = &d.payslip;
+    assert_eq!(p.month, "2026-10");
+    assert_eq!(p.gross_cents, Some(4_889_12));
+    assert_eq!(p.net_before_tax_cents, Some(3_741_81));
+    assert_eq!(p.tax_cents, Some(379_43));
+    assert_eq!(p.tax_rate, Some(0.095));
+    assert_eq!(p.net_paid_cents, 3_362_38);
+    assert_eq!(p.net_taxable_cents, Some(3_993_97));
+    assert_eq!(p.employer_cost_cents, Some(7_286_11));
+    assert_eq!(p.health_cents, Some(50_06));
+    assert_eq!(p.meal_employee_cents, Some(104_50));
+}
+
+/// Ancien bulletin scanné (2012-2017), lu par OCR : décimales avec un point,
+/// brut = heures × taux horaire, une lettre mal lue dans un intitulé.
+#[test]
+fn ancien_bulletin_scanne() {
+    let text = "
+GROUPE ALLO-MEDIA                     BULLETIN DE PAYE
+3 VILLA POITOU
+95150  TAVERNY
+Etablissement :Etablissement principal     Période de paie du 01/08/2012 au  31/08/2012
+SIRET 5311632010     NACE     Paiement : Par Virement  le 01/09/2012
+SALAIRE DE BASE                      151.67     21.060      3194.13
+SALATRE BRUT                         151.67     21.060      3194.13
+C115  CSG+CRDS non déductibles       3182.91     2.900      -92.30
+C140  Vieillesse déplafonnée         3194.13     0.100      -3.19      1.600     -51.11
+TOTAL RETENUES                                              -694.13              -1360.68
+NET IMPOSABLE                                               2592.30
+NET A PAYER                                                 2549.05
+";
+    let d = parse_lines(&lines_from_text(text), &[]);
+    let p = &d.payslip;
+    assert_eq!(p.month, "2012-08");
+    assert_eq!(p.employer, "GROUPE ALLO-MEDIA");
+    assert_eq!(p.gross_cents, Some(3_194_13));
+    assert_eq!(p.net_taxable_cents, Some(2_592_30));
+    assert_eq!(p.net_paid_cents, 2_549_05);
+    // Avant 2019, pas de prélèvement à la source : rien à signaler.
+    assert!(!d.notes.iter().any(|n| n.contains("impôt")), "{:?}", d.notes);
+}
+
+/// Faux gras : chaque mot écrit deux fois au même endroit ; brut absent, déduit
+/// de l'assiette déplafonnée ; net payé écrit sous son intitulé.
+#[test]
+fn net_sous_l_intitule_et_brut_deduit() {
+    let text = "
+Rubriques                            Base       Taux salarial  Montant salarial
+SALAIRE DE BASE                      151.67     27.6917        4200.00
+Sécu.Soc Déplafonnée                 4200.00    0.4000         16.80
+NET IMPOSABLE                                                  3446.00
+Impôt sur le revenu prélevé à la source     3446.00    14.00   482.44
+                                                     Net payé en euros
+                                                     2800.75
+";
+    let d = parse_lines(&lines_from_text(text), &[]);
+    let p = &d.payslip;
+    assert_eq!(p.gross_cents, Some(4_200_00));
+    assert!(d.evidence["gross"].contains("assiette"));
+    assert_eq!(p.net_paid_cents, 2_800_75);
+    assert_eq!(p.tax_cents, Some(482_44));
+}
+
+#[test]
+fn employeur_mal_lu() {
+    let known = vec!["GROUPE ALLO-MEDIA".to_string(), "NOVALYS SAS".to_string()];
+    assert_eq!(pdf::closest_employer("GROY/PE ALLO-MEDIA", &known).as_deref(), Some("GROUPE ALLO-MEDIA"));
+    assert_eq!(pdf::closest_employer("GROU", &known).as_deref(), Some("GROUPE ALLO-MEDIA"));
+    assert_eq!(pdf::closest_employer("Novalys", &known).as_deref(), Some("NOVALYS SAS"));
+    assert_eq!(pdf::closest_employer("GROUPE ALLO-MEDIA", &known), None);
+    assert_eq!(pdf::closest_employer("Boulangerie Martin", &known), None);
+}
+
+/// Un PDF qui regroupe plusieurs mois (scan de l'année) donne un bulletin par mois.
+#[test]
+fn plusieurs_bulletins_dans_un_pdf() {
+    let mut lines = vec![];
+    for (page, month) in [(1, "01/02/2018 au 28/02/2018"), (2, ""), (3, "01/01/2018 au 31/01/2018")] {
+        let text = format!("Période du {month}\nSALAIRE BRUT   4200.00\nNET A PAYER   3200.54\n");
+        let text = if month.is_empty() { "Suite du bulletin\nTotal des retenues  694.13\n".to_string() } else { text };
+        for mut l in lines_from_text(&text) {
+            l.page = page;
+            lines.push(l);
+        }
+    }
+    let docs = super::pdf::split_for_tests(&lines);
+    assert_eq!(docs, vec![2, 1]);
 }

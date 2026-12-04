@@ -50,6 +50,8 @@ struct Glyph {
     w: f64,
     size: f64,
     ch: String,
+    /// Mot entier (OCR) : toujours séparé du précédent par une espace.
+    word: bool,
 }
 
 #[derive(Default)]
@@ -79,6 +81,7 @@ impl OutputDev for Collector {
             size,
             // Certaines polices de relevés codent « € » comme « ¤ ».
             ch: ch.replace('¤', "€"),
+            word: false,
         });
         Ok(())
     }
@@ -105,6 +108,26 @@ pub fn extract(bytes: &[u8]) -> Result<Vec<Line>, String> {
     Ok(lines_from(c.glyphs))
 }
 
+/// Mot reconnu par l'OCR, avec son cadre (en points, comme un PDF).
+#[derive(Debug, Clone)]
+pub struct Word {
+    pub x0: f64,
+    pub x1: f64,
+    /// Bas du mot, depuis le haut de la page.
+    pub y: f64,
+    pub size: f64,
+    pub text: String,
+}
+
+/// Lignes et cellules d'une page lue par OCR : même regroupement que le texte d'un PDF.
+pub fn lines_from_words(page: u32, words: Vec<Word>) -> Vec<Line> {
+    let glyphs = words
+        .into_iter()
+        .map(|w| Glyph { page, x: w.x0, y: w.y, w: (w.x1 - w.x0).max(0.0), size: w.size, ch: w.text, word: true })
+        .collect();
+    lines_from(glyphs)
+}
+
 /// Morceau de texte écrit d'un seul tenant (dans l'ordre du flux PDF).
 #[derive(Debug, Clone)]
 struct Run {
@@ -121,7 +144,22 @@ fn lines_from(glyphs: Vec<Glyph>) -> Vec<Line> {
     //    deux textes superposés (pied de page, montant décalé…).
     let mut runs: Vec<Run> = Vec::new();
     let mut pending_space = false;
-    for g in glyphs.into_iter().filter(|g| g.x.is_finite() && g.y.is_finite()) {
+    // Faux gras : certains logiciels écrivent chaque texte deux fois, presque
+    // au même endroit, juste l'un après l'autre. On ne garde que le premier.
+    let mut recent: std::collections::VecDeque<(u32, String, f64, f64)> = std::collections::VecDeque::with_capacity(64);
+    let glyphs = glyphs.into_iter().filter(move |g| {
+        if g.word || g.ch.trim().is_empty() || !g.x.is_finite() || !g.y.is_finite() {
+            return true;
+        }
+        let near = (g.size * 0.15).min(1.2);
+        let duplicate = recent.iter().any(|(p, ch, x, y)| *p == g.page && *ch == g.ch && (x - g.x).abs() < near && (y - g.y).abs() < near);
+        if recent.len() == 64 {
+            recent.pop_front();
+        }
+        recent.push_back((g.page, g.ch.clone(), g.x, g.y));
+        !duplicate
+    });
+    for g in glyphs.filter(|g| g.x.is_finite() && g.y.is_finite()) {
         if g.ch.trim().is_empty() {
             pending_space = true;
             continue;
@@ -134,7 +172,7 @@ fn lines_from(glyphs: Vec<Glyph>) -> Vec<Line> {
         });
         if joins {
             let r = runs.last_mut().expect("existe");
-            if pending_space || g.x - r.x1 > r.size * 0.12 {
+            if pending_space || g.x - r.x1 > r.size * 0.12 || g.word {
                 r.text.push(' ');
             }
             r.text.push_str(&g.ch);
@@ -192,7 +230,7 @@ mod tests {
     fn glyphs(page: u32, y: f64, x: f64, text: &str) -> Vec<Glyph> {
         text.chars()
             .enumerate()
-            .map(|(i, ch)| Glyph { page, x: x + i as f64 * 5.0, y, w: 5.0, size: 10.0, ch: ch.to_string() })
+            .map(|(i, ch)| Glyph { page, x: x + i as f64 * 5.0, y, w: 5.0, size: 10.0, ch: ch.to_string(), word: false })
             .collect()
     }
 
@@ -209,5 +247,18 @@ mod tests {
         assert_eq!(lines[0].cells[2].x1, 425.0);
         assert_eq!(lines[1].text(), "PARIS");
         assert_eq!(lines[2].page, 2);
+    }
+
+    #[test]
+    fn faux_gras_lu_une_fois() {
+        // Chaque texte écrit deux fois, décalé de 0,3 point ; « ll » garde ses deux l.
+        let mut g = glyphs(1, 100.0, 50.0, "NET A PAYER");
+        g.extend(glyphs(1, 100.0, 50.3, "NET A PAYER"));
+        g.extend(glyphs(1, 100.0, 300.0, "3235.69"));
+        g.extend(glyphs(1, 100.0, 300.3, "3235.69"));
+        g.extend(glyphs(1, 120.0, 50.0, "bulletin"));
+        let lines = lines_from(g);
+        assert_eq!(lines[0].text(), "NET A PAYER  3235.69");
+        assert_eq!(lines[1].text(), "bulletin");
     }
 }

@@ -244,16 +244,24 @@ pub fn delete_pay_extra(state: State<'_, AppState>, id: i64) -> Result<()> {
 
 /// Lit un bulletin PDF, sans rien enregistrer : l'utilisateur vérifie d'abord.
 #[tauri::command]
-pub async fn payslip_read(state: State<'_, AppState>, bytes: Vec<u8>) -> Result<PayslipDraft> {
+pub async fn payslip_read(state: State<'_, AppState>, bytes: Vec<u8>) -> Result<Vec<PayslipDraft>> {
     let persons: Vec<(i64, String)> =
         state.with_store(|s| Ok(s.list_persons()?.into_iter().filter(|p| !p.archived).map(|p| (p.id, p.name)).collect()))?;
-    let mut draft = tauri::async_runtime::spawn_blocking(move || pdf::parse(&bytes, &persons))
+    let mut drafts = tauri::async_runtime::spawn_blocking(move || pdf::parse(&bytes, &persons))
         .await
         .map_err(|e| Error::Invalid(e.to_string()))??;
-    if draft.payslip.person_id == 0 {
-        draft.payslip.person_id = state.with_store(|s| s.me())?;
+    let me = state.with_store(|s| s.me())?;
+    let known: Vec<String> = state.with_store(|s| Ok(s.list_payslips()?.into_iter().map(|p| p.employer).filter(|e| !e.is_empty()).collect()))?;
+    for d in &mut drafts {
+        if d.payslip.person_id == 0 {
+            d.payslip.person_id = me;
+        }
+        // Employeur mal lu par l'OCR (« GROY/PE ALLO-MEDIA ») : on reprend le nom déjà connu.
+        if let Some(name) = pdf::closest_employer(&d.payslip.employer, &known) {
+            d.payslip.employer = name;
+        }
     }
-    Ok(draft)
+    Ok(drafts)
 }
 
 /// Relie la ligne « Salaire » du budget d'une personne à ses bulletins (la crée

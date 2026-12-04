@@ -1,5 +1,5 @@
-//! Lecture d'un bulletin de paie PDF (modèle « clarifié » en vigueur depuis
-//! 2018) : chaque montant trouvé est rendu avec la ligne qui le justifie, pour
+//! Lecture d'un bulletin de paie (PDF, scan ou photo ; anciens modèles et
+//! modèle « clarifié » en vigueur depuis 2018) : chaque montant trouvé est rendu avec la ligne qui le justifie, pour
 //! que l'utilisateur vérifie avant d'enregistrer.
 //!
 //! Les cotisations ont plusieurs colonnes (base, taux, part salariale, part
@@ -13,8 +13,9 @@ use serde::Serialize;
 
 use super::Payslip;
 use crate::error::{Error, Result};
+use crate::import::ocr;
 use crate::import::pdf_layout::{self, Line};
-use crate::import::text::{find_amounts, normalize, parse_date};
+use crate::import::text::{normalize, parse_amount, parse_date};
 use crate::model::Cents;
 
 /// Bulletin lu, à vérifier avant enregistrement.
@@ -27,24 +28,236 @@ pub struct PayslipDraft {
     pub notes: Vec<String>,
     /// Personne reconnue par son nom dans le bulletin.
     pub person_guessed: bool,
+    /// Lu par reconnaissance de texte (scan ou photo) : à vérifier de près.
+    pub ocr: bool,
+    /// Nombre de montants principaux trouvés (net payé, brut, net imposable, impôt…).
+    pub found: usize,
 }
 
-pub fn parse(bytes: &[u8], persons: &[(i64, String)]) -> Result<PayslipDraft> {
-    let lines = std::panic::catch_unwind(|| pdf_layout::extract(bytes))
-        .map_err(|_| Error::Invalid("PDF illisible : mise en page non prise en charge".into()))?
-        .map_err(|e| Error::Invalid(format!("PDF illisible : {e}")))?;
+/// Lignes du document, et si elles viennent de l'OCR. Le texte du PDF est
+/// préféré ; un scan, une photo ou un PDF dont le texte est illisible (polices
+/// sans correspondance de caractères) passe par l'OCR.
+pub fn read_lines(bytes: &[u8]) -> Result<(Vec<Line>, bool)> {
+    if is_image(bytes) {
+        if let Some(missing) = ocr::missing_tools(false) {
+            return Err(Error::Invalid(missing_message(&missing)));
+        }
+        let lines = ocr::image(bytes).map_err(|e| Error::Invalid(format!("photo illisible : {e}")))?;
+        return Ok((lines, true));
+    }
+    if !bytes.starts_with(b"%PDF") && !bytes.windows(5).take(1024).any(|w| w == b"%PDF-") {
+        return Err(Error::Invalid("ce fichier n'est ni un PDF ni une photo (JPEG, PNG, TIFF)".into()));
+    }
+    let text = std::panic::catch_unwind(|| pdf_layout::extract(bytes))
+        .unwrap_or_else(|_| Err("mise en page non prise en charge".into()));
+    if let Ok(lines) = &text
+        && readable(lines)
+    {
+        return Ok((lines.clone(), false));
+    }
+    match ocr::missing_tools(true) {
+        None => {
+            let lines = ocr::pdf(bytes).map_err(|e| Error::Invalid(format!("PDF illisible : {e}")))?;
+            Ok((lines, true))
+        }
+        // Sans OCR : le texte, même pauvre, vaut mieux que rien.
+        Some(_) if text.as_ref().is_ok_and(|l| !l.is_empty()) => Ok((text.unwrap_or_default(), false)),
+        Some(missing) => Err(Error::Invalid(match text {
+            Err(e) => format!("PDF illisible ({e}). {}", missing_message(&missing)),
+            Ok(_) => format!("ce PDF est un scan, sans texte. {}", missing_message(&missing)),
+        })),
+    }
+}
+
+fn missing_message(packages: &str) -> String {
+    format!(
+        "Pour lire les scans et les photos, Thunes utilise la reconnaissance de texte de ton ordinateur (rien ne part sur Internet) : installe-la avec « sudo apt install {packages} », puis réessaie. Tu peux aussi saisir les montants à la main."
+    )
+}
+
+fn is_image(b: &[u8]) -> bool {
+    b.starts_with(&[0xFF, 0xD8, 0xFF])
+        || b.starts_with(b"\x89PNG")
+        || b.starts_with(b"II*\0")
+        || b.starts_with(b"MM\0*")
+        || (b.len() > 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP")
+}
+
+/// Le texte extrait ressemble-t-il à un bulletin ? Certains logiciels de paie
+/// écrivent avec des polices dont les caractères ne se traduisent pas en texte.
+fn readable(lines: &[Line]) -> bool {
+    let hits = lines
+        .iter()
+        .map(|l| normalize(&l.text()))
+        .filter(|t| has(t, &["brut", "net a payer", "net paye", "cotisation", "salaire", "bulletin", "imposable", "securite sociale"]))
+        .count();
+    hits >= 2
+}
+
+/// Lit un bulletin (PDF texte, PDF scanné ou photo). Un même fichier peut
+/// contenir plusieurs bulletins (un mois par page ou par paire de pages) :
+/// chacun est rendu à part. Ce qui n'a pas été trouvé est signalé dans
+/// `notes` et laissé à compléter plutôt que de rejeter tout le bulletin.
+pub fn parse(bytes: &[u8], persons: &[(i64, String)]) -> Result<Vec<PayslipDraft>> {
+    let (lines, ocr) = read_lines(bytes)?;
     if lines.is_empty() {
-        return Err(Error::Invalid(
-            "ce PDF ne contient pas de texte (bulletin scanné ?) : saisis les montants à la main".into(),
-        ));
+        return Err(Error::Invalid("aucun texte trouvé, même par la reconnaissance de texte : saisis les montants à la main".into()));
     }
-    let draft = parse_lines(&lines, persons);
-    if draft.payslip.net_paid_cents == 0 && draft.payslip.gross_cents.is_none() {
-        return Err(Error::Invalid(
-            "ce PDF ne ressemble pas à un bulletin de paie : ni « net payé » ni « salaire brut » trouvés".into(),
-        ));
+    let mut drafts = vec![];
+    for doc in split_payslips(&lines) {
+        let mut d = parse_lines(doc, persons);
+        d.ocr = ocr;
+        if ocr {
+            drop_misread(&mut d);
+            d.notes.insert(0, "Bulletin lu par reconnaissance de texte (scan ou photo) : vérifie chaque montant avec le document.".into());
+            if !ocr::french_installed() {
+                d.notes.insert(1, "Lecture faite sans le français (accents) : installe « tesseract-ocr-fra » pour une meilleure lecture.".into());
+            }
+        }
+        drafts.push(d);
     }
-    Ok(draft)
+    // Pages sans rien d'utile (conditions générales, verso blanc…) : écartées
+    // s'il reste au moins un bulletin.
+    let useful = |d: &PayslipDraft| d.found > 0;
+    if drafts.iter().any(useful) {
+        drafts.retain(useful);
+    } else {
+        return Err(Error::Invalid(if ocr {
+            "aucun montant de bulletin reconnu dans ce scan (net payé, brut, net imposable…) : vérifie qu'il est net et droit, ou saisis les montants à la main".into()
+        } else {
+            "ce PDF ne ressemble pas à un bulletin de paie : aucun montant reconnu (net payé, salaire brut, net imposable…)".into()
+        }));
+    }
+    Ok(drafts)
+}
+
+/// Montants manifestement mal lus par l'OCR (une virgule ou un chiffre perdu) :
+/// très loin des autres totaux du même bulletin. Laissés vides, à compléter.
+fn drop_misread(d: &mut PayslipDraft) {
+    let p = &d.payslip;
+    let mut values: Vec<Cents> = [p.gross_cents, Some(p.net_paid_cents).filter(|v| *v > 0), p.net_taxable_cents, p.net_before_tax_cents]
+        .into_iter()
+        .flatten()
+        .filter(|v| *v > 0)
+        .collect();
+    if values.len() < 2 {
+        return;
+    }
+    values.sort_unstable();
+    let reference = values[values.len() / 2] as f64;
+    let wrong = |v: Cents| (v as f64) < reference * 0.3 || (v as f64) > reference * 3.0;
+    let mut dropped = vec![];
+    let p = &mut d.payslip;
+    for (key, label, value) in [
+        ("gross", "le salaire brut", &mut p.gross_cents),
+        ("net_taxable", "le net imposable", &mut p.net_taxable_cents),
+        ("net_before_tax", "le net avant impôt", &mut p.net_before_tax_cents),
+    ] {
+        if let Some(v) = *value
+            && wrong(v)
+        {
+            *value = None;
+            d.evidence.remove(key);
+            dropped.push(format!("{label} ({})", amount_display(v)));
+        }
+    }
+    if p.net_paid_cents > 0 && wrong(p.net_paid_cents) {
+        dropped.push(format!("le net payé ({})", amount_display(p.net_paid_cents)));
+        p.net_paid_cents = 0;
+        d.evidence.remove("net_paid");
+    }
+    if !dropped.is_empty() {
+        d.found = d.found.saturating_sub(dropped.len());
+        d.notes.push(format!("Montant mal lu, laissé vide : {}. Complète-le à partir du bulletin.", dropped.join(", ")));
+    }
+}
+
+/// Découpe un document en bulletins : une nouvelle période de paie commence un nouveau bulletin.
+fn split_payslips(lines: &[Line]) -> Vec<&[Line]> {
+    let mut pages: Vec<(u32, usize, usize)> = vec![];
+    for (i, l) in lines.iter().enumerate() {
+        match pages.last_mut() {
+            Some(p) if p.0 == l.page => p.2 = i + 1,
+            _ => pages.push((l.page, i, i + 1)),
+        }
+    }
+    let mut out: Vec<(usize, usize, Option<String>)> = vec![];
+    for (_, a, b) in pages {
+        let texts: Vec<String> = lines[a..b].iter().map(|l| normalize(&l.text())).collect();
+        let month = month_of(&texts);
+        match out.last_mut() {
+            // Même mois, ou page sans mois (suite du bulletin) : on prolonge.
+            Some(cur) if month.is_none() || cur.2.is_none() || cur.2 == month => {
+                cur.1 = b;
+                if cur.2.is_none() {
+                    cur.2 = month;
+                }
+            }
+            _ => out.push((a, b, month)),
+        }
+    }
+    out.into_iter().map(|(a, b, _)| &lines[a..b]).collect()
+}
+
+/// Montants d'un texte de bulletin, avec leur position (en octets). Les
+/// logiciels de paie écrivent « 4 200,00 », « 4 200.00 », « 4200,00 » ou
+/// « 4.200,00 », et les taux avec 3 ou 4 décimales (« 6,9000 ») : dans un
+/// bulletin, un point ou une virgule suivis de 2 à 4 chiffres sont toujours
+/// des décimales (les milliers sont séparés par une espace).
+fn find_amounts(text: &str) -> Vec<(usize, Cents)> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(
+            r"(?:[-−]\s?)?(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:[ \u{a0}\u{202f}]\d{3})+[.,]\d{2,4}|\d+[.,]\d{2,4})\b",
+        )
+        .expect("regex montant bulletin")
+    });
+    let mut out = vec![];
+    let mut at = 0;
+    while let Some(m) = re.find_at(text, at) {
+        let raw = m.as_str();
+        // Pas au milieu d'un nombre ou d'un mot (« 2026 123,45 », « A12.50 »).
+        let glued = raw.starts_with(|c: char| c.is_ascii_digit())
+            && text[..m.start()].ends_with(|c: char| c.is_alphanumeric() || c == ',' || c == '.' || c == '/');
+        if glued {
+            at = m.start() + raw.chars().next().map_or(1, char::len_utf8);
+            continue;
+        }
+        // Une date ou un numéro (« 01.06.2012 », « 1.2.3 ») n'est pas un montant.
+        let rest = &text[m.end()..];
+        if rest.starts_with(['.', ',', '/']) && rest[1..].starts_with(|c: char| c.is_ascii_digit()) {
+            at = m.end();
+            while text[at..].starts_with(|c: char| c.is_ascii_digit() || c == '.' || c == ',' || c == '/') {
+                at += 1;
+            }
+            continue;
+        }
+        if let Some(c) = amount_value(raw) {
+            out.push((m.start(), c));
+        }
+        at = m.end();
+    }
+    out
+}
+
+fn amount_value(raw: &str) -> Option<Cents> {
+    let s: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
+    if s.contains('.') && s.contains(',') {
+        return parse_amount(&s);
+    }
+    let (negative, s) = match s.strip_prefix(['-', '−']) {
+        Some(t) => (true, t),
+        None => (false, s.as_str()),
+    };
+    let (int, frac) = s.split_once(['.', ','])?;
+    let int: i64 = int.parse().ok()?;
+    let mut frac: String = frac.chars().take(3).collect();
+    while frac.len() < 3 {
+        frac.push('0');
+    }
+    let milli: i64 = frac.parse().ok()?;
+    let cents = int.checked_mul(100)? + (milli + 5) / 10;
+    Some(if negative { -cents } else { cents })
 }
 
 /// Montant et position horizontale (centre).
@@ -58,6 +271,8 @@ struct Row {
     label: String,
     raw: String,
     amounts: Vec<Amount>,
+    /// Lu dans un tableau ou sous l'intitulé : ne sert que si rien de plus sûr n'a été trouvé.
+    weak: bool,
 }
 
 fn amounts_of(line: &Line) -> Vec<Amount> {
@@ -85,8 +300,31 @@ fn label_of(line: &Line) -> String {
     normalize(&parts.join(" "))
 }
 
+/// L'intitulé contient-il l'un des mots ? Ponctuation ignorée : « Complémentaire
+/// - Santé », « Complémentaire santé » et « Complémentaire-Santé » se valent.
 fn has(label: &str, words: &[&str]) -> bool {
-    words.iter().any(|w| label.contains(w))
+    let flat = flatten(label);
+    words.iter().any(|w| label.contains(w) || flat.contains(&flatten(w)) || near(&flat, &flatten(w)))
+}
+
+/// Le texte contient-il le mot à une lettre près ? L'OCR confond parfois une
+/// lettre (« SALATRE BRUT », « NET IMPOSAELE ») : toléré pour les intitulés longs.
+fn near(text: &str, word: &str) -> bool {
+    let w: Vec<char> = word.chars().collect();
+    if w.len() < 10 {
+        return false;
+    }
+    let t: Vec<char> = text.chars().collect();
+    t.windows(w.len()).any(|win| win.iter().zip(&w).filter(|(a, b)| a != b).count() <= 1)
+}
+
+fn flatten(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_alphanumeric() || c == '%' { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// En-tête des cotisations : centre de chaque colonne, et lesquelles sont la
@@ -94,6 +332,8 @@ fn has(label: &str, words: &[&str]) -> bool {
 #[derive(Debug, Clone)]
 struct Columns {
     centers: Vec<f64>,
+    /// Bord droit de l'en-tête.
+    right: f64,
     employee: usize,
     employer: usize,
 }
@@ -103,17 +343,41 @@ fn columns(lines: &[Line]) -> Option<Columns> {
         let cells: Vec<String> = l.cells.iter().map(|c| normalize(&c.text)).collect();
         let employee = cells.iter().position(|t| t.contains("salari") || t.contains("a deduire") || t.contains("retenue"))?;
         let employer = cells.iter().position(|t| t.contains("employeur") || t.contains("patronal"))?;
-        Some(Columns { centers: l.cells.iter().map(|c| c.center()).collect(), employee, employer })
+        Some(Columns {
+            centers: l.cells.iter().map(|c| c.center()).collect(),
+            right: l.cells.iter().map(|c| c.x1).fold(0.0, f64::max),
+            employee,
+            employer,
+        })
     })
 }
 
 /// Pour un total : le premier montant si le suivant ressemble à un cumul annuel.
 fn total(amounts: &[Amount]) -> Option<Cents> {
+    // « Salaire brut  151,67  21,060  3 194,13 » : base × taux = montant.
+    if amounts.len() >= 3 {
+        let a: Vec<Cents> = amounts.iter().map(|x| x.cents.abs()).collect();
+        let n = a.len();
+        let product = a[n - 3] as f64 * a[n - 2] as f64;
+        // Heures × taux horaire, ou base × taux en %.
+        if a[n - 3] > 0 && a[n - 2] > 0 && [100.0, 10_000.0].iter().any(|d| (product / d - a[n - 1] as f64).abs() <= 100.0) {
+            return Some(amounts[n - 1].cents);
+        }
+    }
     match amounts {
         [] => None,
         [a] => Some(a.cents),
         [first, .., last] if last.cents > first.cents * 3 / 2 => Some(first.cents),
         [.., last] => Some(last.cents),
+    }
+}
+
+/// Montants d'un total sans ceux d'un encadré à droite du tableau
+/// (« SALAIRE BRUT  4 200,00 … Plafond Sécu : 3 311,00 »).
+fn in_table(amounts: &[Amount], cols: Option<&Columns>) -> Vec<Amount> {
+    match cols {
+        Some(c) if amounts.iter().any(|a| a.x <= c.right + 40.0) => amounts.iter().copied().filter(|a| a.x <= c.right + 40.0).collect(),
+        _ => amounts.to_vec(),
     }
 }
 
@@ -139,6 +403,126 @@ fn parts(amounts: &[Amount], cols: Option<&Columns>) -> (Option<Cents>, Option<C
     }
 }
 
+/// Totaux dont le montant est écrit sous l'intitulé (« Net payé en euros » puis,
+/// une ligne plus bas, « 2 800,75 »).
+fn values_below(lines: &[Line]) -> Vec<Row> {
+    const KEYS: [&str; 5] = ["net a payer avant impot", "net paye", "net a payer", "net imposable", "salaire brut"];
+    let mut out = vec![];
+    for (i, l) in lines.iter().enumerate() {
+        // Un en-tête de tableau (« Brut  Net imposable  Coût global ») est lu par `column_totals`.
+        let line_text = normalize(&l.text());
+        if TABLE_LABELS.iter().filter(|t| has(&line_text, &[t])).count() >= 2 {
+            continue;
+        }
+        for c in &l.cells {
+            let n = normalize(&c.text);
+            let Some(key) = KEYS.iter().find(|k| has(&n, &[k])) else { continue };
+            if !find_amounts(&c.text).is_empty() || l.cells.iter().any(|o| o.x0 > c.x1 && !find_amounts(&o.text).is_empty() && o.x0 - c.x1 < 150.0) {
+                continue;
+            }
+            let below = lines[i + 1..]
+                .iter()
+                .take(2)
+                .take_while(|b| b.page == l.page && b.y - l.y < l.size * 3.5)
+                .flat_map(amounts_of)
+                .find(|a| a.x >= c.x0 - 30.0 && a.x <= c.x1 + 60.0);
+            if let Some(a) = below {
+                out.push(Row { label: (*key).to_string(), raw: format!("{} … {}", c.text, amount_display(a.cents)), amounts: vec![a], weak: true });
+            }
+        }
+    }
+    out
+}
+
+/// Intitulés d'un tableau de totaux en colonnes, et leurs voisins à ne pas confondre.
+const TABLE_LABELS: [&str; 20] = [
+    "net imposable", "net fiscal", "net a payer avant impot", "net a payer", "net paye", "net verse", "salaire brut",
+    "brut", "cout global", "cout total", "cout employeur", "total verse employeur", "heures", "plafond",
+    "patronales", "allegements", "conges", "base", "taux", "cotisations",
+];
+
+/// Totaux du mois écrits en colonnes, à la façon de :
+///
+/// ```text
+///          Brut       Plafond S.S.   Net imposable   Coût Global
+/// Mensuel  4 889,12   4 005,00       3 993,97        7 286,11
+/// Annuel   49 595,07  40 050,00      40 519,44       73 703,77
+/// ```
+///
+/// Chaque montant de la ligne du mois va à l'intitulé le plus proche au-dessus.
+fn column_totals(lines: &[Line]) -> Vec<Row> {
+    let mut out = vec![];
+    for (i, head) in lines.iter().enumerate() {
+        // Repères : centre (estimé) de chaque mot de l'en-tête, et l'intitulé connu qui le contient.
+        let mut anchors: Vec<(f64, Option<&str>)> = vec![];
+        for c in &head.cells {
+            if !find_amounts(&c.text).is_empty() {
+                anchors.clear();
+                break;
+            }
+            let n = normalize(&c.text);
+            let len = n.chars().count().max(1) as f64;
+            let mut labels: Vec<(usize, usize, &str)> = vec![];
+            for label in TABLE_LABELS {
+                for (at, _) in n.match_indices(label) {
+                    let start = n[..at].chars().count();
+                    let end = start + label.chars().count();
+                    // Le plus long gagne (« net a payer avant impot » plutôt que « net a payer »).
+                    if !labels.iter().any(|l| l.0 <= start && end <= l.1) {
+                        labels.retain(|l| !(start <= l.0 && l.1 <= end));
+                        labels.push((start, end, label));
+                    }
+                }
+            }
+            let mut pos = 0;
+            for word in n.split(' ') {
+                let start = pos;
+                let end = start + word.chars().count();
+                pos = end + 1;
+                let center = c.x0 + (c.x1 - c.x0) * ((start + end) as f64 / 2.0) / len;
+                let label = labels.iter().find(|l| l.0 <= start && end <= l.1).map(|l| l.2);
+                anchors.push((center, label));
+            }
+        }
+        let known = anchors.iter().filter_map(|a| a.1).filter(|l| ["net", "brut", "cout"].iter().any(|k| l.contains(k))).count();
+        if known == 0 || anchors.len() < 3 {
+            continue;
+        }
+        // Ligne du mois : la première ligne chiffrée qui suit, hors cumuls de l'année.
+        let values = lines[i + 1..]
+            .iter()
+            .take(4)
+            .take_while(|l| l.page == head.page && l.y - head.y < head.size * 8.0)
+            .map(|l| (l, amounts_of(l)))
+            .find(|(l, a)| {
+                let t = normalize(&l.text());
+                a.len() >= 2 && !has(&t, &["cumul", "annuel", "annee", "exercice", "depuis"])
+            });
+        let Some((line, amounts)) = values else { continue };
+        for a in amounts {
+            let nearest = anchors.iter().min_by(|x, y| (x.0 - a.x).abs().total_cmp(&(y.0 - a.x).abs()));
+            if let Some((_, Some(label))) = nearest {
+                out.push(Row {
+                    label: (*label).to_string(),
+                    raw: format!("{} : {} ({})", label_display(label), amount_display(a.cents), line.cells.first().map_or("", |c| c.text.as_str())),
+                    amounts: vec![a],
+                    weak: true,
+                });
+            }
+        }
+    }
+    out
+}
+
+fn label_display(label: &str) -> String {
+    let mut c = label.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+fn amount_display(cents: Cents) -> String {
+    format!("{},{:02}", cents / 100, (cents % 100).abs())
+}
+
 const MONTHS: [&str; 12] = [
     "janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre",
     "novembre", "decembre",
@@ -148,7 +532,7 @@ const MONTHS: [&str; 12] = [
 fn month_of(texts: &[String]) -> Option<String> {
     static PERIOD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let period = PERIOD.get_or_init(|| {
-        regex::Regex::new(r"du\s+(\d{1,2}/\d{1,2}/\d{2,4})\s+au\s+(\d{1,2}/\d{1,2}/\d{2,4})").expect("regex période")
+        regex::Regex::new(r"du\s*:?\s*(\d{1,2}/\d{1,2}/\d{2,4})\s+au\s*:?\s*(\d{1,2}/\d{1,2}/\d{2,4})").expect("regex période")
     });
     for t in texts {
         if let Some(c) = period.captures(t)
@@ -199,12 +583,23 @@ fn employer_of(lines: &[Line]) -> Option<String> {
             }
         }
     }
-    for (i, l) in top.iter().enumerate() {
-        if normalize(&l.text()).contains("siret") && i > 0 {
-            let prev = top[i - 1].cells.first()?.text.trim().to_string();
-            if !prev.is_empty() && prev.len() <= 60 {
-                return Some(prev);
-            }
+    // Sinon, au-dessus du SIRET : la raison sociale, puis l'adresse.
+    static ADDRESS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let address = ADDRESS.get_or_init(|| {
+        regex::Regex::new(r"(?i)^\d|\b\d{5}\b|\b(rue|avenue|av\.|bd|boulevard|place|villa|chemin|route|allee|impasse|quai|cours|cedex|bp|cs)\b")
+            .expect("regex adresse")
+    });
+    let siret = top.iter().position(|l| normalize(&l.text()).contains("siret"))?;
+    for l in top[..siret].iter().rev().take(6) {
+        let Some(c) = l.cells.first() else { continue };
+        let t = c.text.trim();
+        let n = normalize(t);
+        let skip = address.is_match(&n)
+            || has(&n, &["bulletin", "etablissement", "periode", "paiement", "page", "salaire", "paie", "mployeur", "nace", "naf", "urssaf", "siret", "matricule", "convention"])
+            || t.chars().filter(|c| c.is_alphabetic()).count() < 3
+            || t.len() > 60;
+        if !skip {
+            return Some(t.to_string());
         }
     }
     None
@@ -221,22 +616,31 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
     let texts: Vec<String> = lines.iter().map(|l| normalize(&l.text())).collect();
     let mut rows: Vec<Row> = vec![];
     for l in lines {
-        // « Net imposable : 4 333,51      Total versé par l'employeur : 7 510,15 » :
-        // plusieurs couples intitulé + montant sur une même ligne.
-        let pairs: Vec<&crate::import::pdf_layout::Cell> = l
-            .cells
-            .iter()
-            .filter(|c| c.text.chars().filter(|ch| ch.is_alphabetic()).count() >= 4 && !find_amounts(&c.text).is_empty())
-            .collect();
-        if pairs.len() >= 2 && pairs.len() == l.cells.len() {
-            for c in pairs {
-                let one = Line { page: l.page, y: l.y, size: l.size, cells: vec![c.clone()] };
-                rows.push(Row { label: label_of(&one), raw: c.text.clone(), amounts: amounts_of(&one) });
+        // « Net imposable : 4 333,51      Total versé par l'employeur : 7 510,15 »,
+        // « Solde : 14,50 jours   Coût global : 4 664,97 » : plusieurs couples
+        // intitulé + montants sur une même ligne. Un nouvel intitulé commence
+        // dès qu'une cellule de texte suit des montants.
+        let mut segments: Vec<Vec<crate::import::pdf_layout::Cell>> = vec![];
+        let mut with_amount = false;
+        for c in &l.cells {
+            let letters = c.text.chars().filter(|ch| ch.is_alphabetic()).count();
+            let amounts = !find_amounts(&c.text).is_empty();
+            if segments.is_empty() || (with_amount && letters >= 4) {
+                segments.push(vec![]);
+                with_amount = false;
             }
-        } else {
-            rows.push(Row { label: label_of(l), raw: l.text(), amounts: amounts_of(l) });
+            segments.last_mut().expect("segment").push(c.clone());
+            with_amount |= amounts;
+        }
+        for cells in segments {
+            let one = Line { page: l.page, y: l.y, size: l.size, cells };
+            rows.push(Row { label: label_of(&one), raw: one.text(), amounts: amounts_of(&one), weak: false });
         }
     }
+    rows.extend(values_below(lines));
+    // Les dédiées d'abord (« Net payé  3 362,38 ») ; les totaux lus dans un
+    // tableau en colonnes ne servent que si la ligne dédiée manque.
+    rows.extend(column_totals(lines));
     let mut p = Payslip { source: "pdf".into(), ..Default::default() };
     let mut ev: BTreeMap<String, String> = BTreeMap::new();
     let mut notes = vec![];
@@ -262,13 +666,14 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
         };
         if has(l, &["net a payer avant impot", "net avant impot", "net a payer avant prelevement", "net avant prelevement"]) {
             if p.net_before_tax_cents.is_none() {
-                p.net_before_tax_cents = total(&r.amounts);
+                p.net_before_tax_cents = total(&in_table(&r.amounts, cols.as_ref()));
                 set("net_before_tax", &mut ev);
             }
-        } else if has(l, &["net imposable", "net fiscal", "imposable net"]) {
-            // La ligne dédiée l'emporte sur la base lue à la ligne de l'impôt.
-            if p.net_taxable_cents.is_none() || taxable_from_tax_line {
-                p.net_taxable_cents = total(&r.amounts);
+        } else if has(l, &["net imposable", "net fiscal", "imposable net", "total imposable", "salaire imposable", "montant imposable", "remuneration imposable"]) {
+            // La ligne dédiée l'emporte sur la base lue à la ligne de l'impôt ;
+            // un tableau récapitulatif ne sert qu'à défaut.
+            if p.net_taxable_cents.is_none() || (taxable_from_tax_line && !r.weak) {
+                p.net_taxable_cents = total(&in_table(&r.amounts, cols.as_ref()));
                 ev.insert("net_taxable".into(), r.raw.clone());
                 taxable_from_tax_line = false;
             }
@@ -278,7 +683,7 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
             if p.tax_cents.is_none() {
                 let rate = rate_of(&r.raw);
                 // Base × taux = montant : on cherche le triplet cohérent.
-                let a: Vec<Cents> = r.amounts.iter().map(|x| x.cents).collect();
+                let a: Vec<Cents> = r.amounts.iter().map(|x| x.cents.abs()).collect();
                 let mut found = None;
                 for i in 0..a.len() {
                     for j in 0..a.len() {
@@ -308,17 +713,17 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
             }
         } else if has(l, &["total verse par l'employeur", "total verse par l employeur", "cout total employeur", "cout global", "cout employeur", "cout total"]) {
             if p.employer_cost_cents.is_none() {
-                p.employer_cost_cents = total(&r.amounts);
+                p.employer_cost_cents = total(&in_table(&r.amounts, cols.as_ref()));
                 set("employer_cost", &mut ev);
             }
         } else if has(l, &["net paye", "net a payer", "net verse", "net a verser", "net du salarie", "montant verse"]) {
             if net_paid.is_none() {
-                net_paid = total(&r.amounts);
+                net_paid = total(&in_table(&r.amounts, cols.as_ref()));
                 set("net_paid", &mut ev);
             }
-        } else if has(l, &["salaire brut", "total brut", "brut total", "remuneration brute", "brut mensuel", "brut du mois"]) || l == "brut" {
+        } else if has(l, &["salaire brut", "total brut", "total du brut", "brut total", "remuneration brute", "brut mensuel", "brut du mois", "brut fiscal", "brut soumis"]) || l == "brut" {
             if p.gross_cents.is_none() {
-                p.gross_cents = total(&r.amounts);
+                p.gross_cents = total(&in_table(&r.amounts, cols.as_ref()));
                 set("gross", &mut ev);
             }
         } else if has(l, &["complementaire sante", "mutuelle", "frais de sante", "sante complementaire"]) {
@@ -359,6 +764,15 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
             set("bonus", &mut ev);
         }
     }
+    // Pas de ligne « salaire brut » : l'assiette de la cotisation vieillesse
+    // déplafonnée est le salaire brut du mois.
+    if p.gross_cents.is_none()
+        && let Some(r) = rows.iter().find(|r| has(&r.label, &["deplafonne", "deplaf"]) && !r.amounts.is_empty() && !has(&r.label, &["cumul"]))
+    {
+        p.gross_cents = Some(r.amounts[0].cents.abs());
+        ev.insert("gross".into(), format!("{} (assiette = salaire brut)", r.raw));
+        notes.push("Salaire brut déduit de l'assiette de la cotisation vieillesse déplafonnée : vérifie-le.".into());
+    }
     if health_found {
         p.health_cents = Some(health);
     }
@@ -393,12 +807,17 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
         person_guessed = true;
     }
 
+    // Le prélèvement à la source n'existe que depuis janvier 2019.
+    let before_pas = !p.month.is_empty() && p.month.as_str() < "2019-01";
     for (field, label) in [
         ("net_paid", "le net payé"),
         ("gross", "le salaire brut"),
         ("net_taxable", "le net imposable"),
         ("tax", "l'impôt prélevé à la source"),
     ] {
+        if field == "tax" && before_pas {
+            continue;
+        }
         if !ev.contains_key(field) {
             notes.push(format!("Pas trouvé {label} : complète-le à partir du bulletin."));
         }
@@ -413,7 +832,45 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
             ambiguous.join(" et ")
         ));
     }
-    PayslipDraft { payslip: p, evidence: ev, notes, person_guessed }
+    let found = ["net_paid", "gross", "net_taxable", "tax", "net_before_tax", "employer_cost"].iter().filter(|f| ev.contains_key(**f)).count();
+    PayslipDraft { payslip: p, evidence: ev, notes, person_guessed, ocr: false, found }
+}
+
+/// Employeur déjà connu qui ressemble au nom lu (OCR approximatif, casse,
+/// forme juridique en plus ou en moins). Rien si le nom lu est déjà exact.
+pub fn closest_employer(read: &str, known: &[String]) -> Option<String> {
+    let r = flatten(&normalize(read));
+    if r.len() < 3 {
+        return None;
+    }
+    let mut best: Option<(usize, &String)> = None;
+    for k in known {
+        if k == read {
+            return None;
+        }
+        let n = flatten(&normalize(k));
+        let d = if n.contains(&r) || r.contains(&n) { 0 } else { distance(&r, &n) };
+        // Au plus une faute pour 4 lettres.
+        if d * 4 <= n.chars().count() && best.is_none_or(|b| d < b.0) {
+            best = Some((d, k));
+        }
+    }
+    best.map(|b| b.1.clone())
+}
+
+/// Distance d'édition (Levenshtein).
+fn distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1; b.len() + 1];
+        for (j, cb) in b.iter().enumerate() {
+            cur[j + 1] = (prev[j] + usize::from(ca != cb)).min(prev[j + 1] + 1).min(cur[j] + 1);
+        }
+        prev = cur;
+    }
+    prev[b.len()]
 }
 
 /// Date d'un mois « AAAA-MM ».
@@ -457,4 +914,14 @@ pub(crate) fn lines_from_text(text: &str) -> Vec<Line> {
             Line { page: 1, y: i as f64 * 12.0, size: 10.0, cells }
         })
         .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn amounts_for_tests(text: &str) -> Vec<Cents> {
+    find_amounts(text).into_iter().map(|(_, c)| c).collect()
+}
+
+#[cfg(test)]
+pub(crate) fn split_for_tests(lines: &[Line]) -> Vec<usize> {
+    split_payslips(lines).iter().map(|d| d.iter().map(|l| l.page).collect::<std::collections::BTreeSet<_>>().len()).collect()
 }
