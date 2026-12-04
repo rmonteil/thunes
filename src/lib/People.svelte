@@ -276,10 +276,12 @@
 </p>
 
 {:else}
+<LifeInsurance {accounts} refreshKey={lifeKey} />
+
 <section class="card">
   <div class="card-head">
     <div>
-      <h3>Transmission</h3>
+      <h3>Donations : ce que tu peux donner sans droits</h3>
       <p class="muted small">Abattements par donateur et bénéficiaire, qui se reconstituent 15 ans après chaque donation.</p>
     </div>
     <button class="btn primary" onclick={() => newGift()} disabled={active.length < 2}>+ Enregistrer une donation</button>
@@ -407,8 +409,6 @@
     {/if}
   </div>
 </section>
-
-<LifeInsurance {accounts} refreshKey={lifeKey} />
 
 {/if}
 

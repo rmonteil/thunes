@@ -26,6 +26,8 @@ export const nav = $state<{
   importOpen: boolean;
   /** Compte à ouvrir dans le panneau latéral. */
   openAccountId: number | null;
+  /** Clause bénéficiaire à ouvrir dans Transmission. */
+  lifeClauseFor: number | null;
 }>({
   view: "patrimoine",
   budgetTab: "flux",
@@ -34,7 +36,14 @@ export const nav = $state<{
   opsPresetKey: 0,
   importOpen: false,
   openAccountId: null,
+  lifeClauseFor: null,
 });
+
+/** Ouvre l'éditeur de clause bénéficiaire d'un contrat, dans Transmission. */
+export function openLifeClause(accountId: number) {
+  nav.lifeClauseFor = accountId;
+  nav.view = "transmission";
+}
 
 export function go(view: View, tab?: BudgetTab | SettingsTab) {
   nav.view = view;

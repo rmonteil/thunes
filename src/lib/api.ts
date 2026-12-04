@@ -829,6 +829,9 @@ export interface BeneficiaryTotal {
   duties_757b_cents: number;
   duties_cents: number;
   net_cents: number;
+  cash_cents: number;
+  restitution_cents: number;
+  age: number | null;
   allowance_990i_left_cents: number;
 }
 
@@ -843,6 +846,7 @@ export interface InsuredEstimate {
   duties_cents: number;
   net_cents: number;
   allowance_757b_used_cents: number;
+  tax_free_room_cents: number | null;
   hints: string[];
 }
 

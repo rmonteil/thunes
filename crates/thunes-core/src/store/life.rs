@@ -144,6 +144,7 @@ impl Store {
     pub fn life_estimate(&self, date: NaiveDate, absent: &[i64]) -> Result<Vec<InsuredEstimate>> {
         let contracts = self.life_contracts()?;
         let accounts = self.list_accounts()?;
+        let meta = self.finance_profile()?.accounts;
         let valuations: Vec<Vec<Valuation>> =
             contracts.iter().map(|c| self.list_valuations(c.account_id)).collect::<Result<_>>()?;
         let inputs: Vec<ContractInput<'_>> = contracts
@@ -153,7 +154,14 @@ impl Store {
                 let a = accounts.iter().find(|a| a.id == c.account_id)?;
                 // valorisations triées de la plus récente à la plus ancienne
                 let value = vals.iter().find(|v| v.date <= date).map_or(0, |v| v.value_cents);
-                Some(ContractInput { contract: c, name: a.name.clone(), kind: a.kind, value_cents: value, valuations: vals })
+                Some(ContractInput {
+                    contract: c,
+                    name: a.name.clone(),
+                    kind: a.kind,
+                    value_cents: value,
+                    valuations: vals,
+                    opened_on: meta.get(&c.account_id).and_then(|m| m.opened_on),
+                })
             })
             .collect();
         Ok(life_insurance::estimate(&inputs, &self.list_persons()?, &self.list_donations()?, date, absent))

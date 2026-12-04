@@ -220,6 +220,14 @@ pub struct ContractInput<'a> {
     pub kind: AccountKind,
     pub value_cents: Cents,
     pub valuations: &'a [Valuation],
+    /// Date de souscription (fiche du compte), pour repérer les contrats anciens.
+    pub opened_on: Option<NaiveDate>,
+}
+
+/// « Mes héritiers » et ses variantes : la part se répartit entre les héritiers.
+pub fn is_heirs_label(label: &str) -> bool {
+    let l = label.to_lowercase();
+    l.contains("héritier") || l.contains("heritier")
 }
 
 /// Identifie un bénéficiaire à travers les contrats d'un même assuré.
@@ -288,6 +296,13 @@ pub struct BeneficiaryTotal {
     pub duties_757b_cents: Cents,
     pub duties_cents: Cents,
     pub net_cents: Cents,
+    /// Ce que le bénéficiaire touche réellement : sa part en pleine propriété et,
+    /// pour un usufruitier, tout le capital démembré (quasi-usufruit).
+    pub cash_cents: Cents,
+    /// Nu-propriétaire : créance de restitution sur la succession de l'usufruitier.
+    pub restitution_cents: Cents,
+    /// Âge, si c'est une personne suivie (alerte bénéficiaire mineur).
+    pub age: Option<u32>,
     /// Abattement 990 I non utilisé : ce qu'on peut encore lui transmettre sans droits
     /// par des versements avant 70 ans.
     pub allowance_990i_left_cents: Cents,
@@ -306,6 +321,8 @@ pub struct InsuredEstimate {
     pub duties_cents: Cents,
     pub net_cents: Cents,
     pub allowance_757b_used_cents: Cents,
+    /// Versements encore possibles avant 70 ans sans droits, avec la clause actuelle.
+    pub tax_free_room_cents: Option<Cents>,
     pub hints: Vec<String>,
 }
 
@@ -365,6 +382,8 @@ pub fn estimate(
                 b990: f64,
                 b757: f64,
                 weight_990: f64,
+                cash: f64,
+                restitution: f64,
             }
             let mut acc: BTreeMap<BeneficiaryKey, Acc> = BTreeMap::new();
             let mut estimates = Vec::new();
@@ -401,13 +420,21 @@ pub fn estimate(
                     warnings.push("Renseigne la date de naissance de l'assuré (cap des 70 ans, valeur de l'usufruit).".into());
                 }
 
+                if let Some(o) = c.opened_on {
+                    if o < NaiveDate::from_ymd_opt(1991, 11, 20).expect("date valide") {
+                        warnings.push(
+                            "Contrat souscrit avant le 20/11/1991 : les primes versées avant le 13/10/1998 sont exonérées et celles versées ensuite relèvent du 990 I quel que soit l'âge. Ce régime n'est pas calculé ici."
+                                .into(),
+                        );
+                    }
+                }
                 let ranks = ct.ranks();
                 let rank_used =
                     ranks.iter().copied().find(|r| ct.beneficiaries.iter().any(|b| b.rank == *r && is_present(b)));
                 let mut shares = Vec::new();
                 if ct.beneficiaries.is_empty() {
                     warnings.push(
-                        "Aucun bénéficiaire renseigné : sans clause valable, le capital entre dans la succession et perd l'abattement de 152 500 € par bénéficiaire."
+                        "Aucun bénéficiaire renseigné ici. Sans clause, le capital entre dans la succession et perd l'abattement de 152\u{a0}500\u{a0}€ par bénéficiaire (vérifie la clause par défaut des conditions générales)."
                             .into(),
                     );
                 } else if ranks.len() == 1 {
@@ -450,6 +477,20 @@ pub fn estimate(
                     };
                     let (pp, us, np) = (total(Right::PleinePropriete), total(Right::Usufruit), total(Right::NuePropriete));
                     let dismembered = us > 0.0 && np > 0.0;
+                    let kids: Vec<&Person> = insured
+                        .map(|ins| {
+                            persons
+                                .iter()
+                                .filter(|p| {
+                                    p.relation == Relation::Enfant
+                                        && !p.archived
+                                        && !absent.contains(&p.id)
+                                        && p.id != ins.id
+                                        && kinship_between(ins, p) == Kinship::LigneDirecte
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     for b in &in_rank {
                         let s = f64::from(b.share_bp);
                         let (fraction, weight) = match b.right {
@@ -461,27 +502,66 @@ pub fn estimate(
                             Right::Usufruit => (s / (pp + us), 1.0),
                             Right::NuePropriete => (s / (pp + np), 1.0),
                         };
-                        let key = BeneficiaryKey::of(b);
-                        let gross = value as f64 * fraction;
-                        shares.push(ShareLine {
-                            key: key.clone(),
-                            name: name_of(b),
-                            right: if dismembered { b.right } else { Right::PleinePropriete },
-                            fraction,
-                            gross_cents: gross.round() as Cents,
-                        });
-                        let e = acc.entry(key).or_insert_with(|| Acc {
-                            name: name_of(b),
-                            kinship: b.kinship,
-                            gross: 0.0,
-                            b990: 0.0,
-                            b757: 0.0,
-                            weight_990: 0.0,
-                        });
-                        e.gross += gross;
-                        e.b990 += base990 as f64 * fraction;
-                        e.b757 += base757 as f64 * fraction;
-                        e.weight_990 = e.weight_990.max(weight);
+                        let right = if dismembered { b.right } else { Right::PleinePropriete };
+                        // part de capital touchée / due : l'usufruitier perçoit tout (quasi-usufruit),
+                        // le nu-propriétaire détient une créance de restitution du même montant
+                        let whole = match right {
+                            Right::PleinePropriete => fraction,
+                            Right::Usufruit => s / (pp + us),
+                            Right::NuePropriete => s / (pp + np),
+                        };
+                        // « mes héritiers » : réparti entre les enfants de l'assuré, chacun son abattement
+                        let heirs = b.person_id.is_none() && is_heirs_label(&b.label);
+                        if heirs && kids.is_empty() {
+                            warnings.push(
+                                "« Mes héritiers » : aucun enfant renseigné, la part est comptée comme un seul bénéficiaire en ligne directe."
+                                    .into(),
+                            );
+                        }
+                        let targets: Vec<(BeneficiaryKey, String, Kinship, f64)> = if heirs && !kids.is_empty() {
+                            let n = kids.len() as f64;
+                            kids.iter()
+                                .map(|k| {
+                                    (
+                                        BeneficiaryKey { person_id: Some(k.id), label: String::new() },
+                                        k.name.clone(),
+                                        Kinship::LigneDirecte,
+                                        1.0 / n,
+                                    )
+                                })
+                                .collect()
+                        } else {
+                            vec![(BeneficiaryKey::of(b), name_of(b), b.kinship, 1.0)]
+                        };
+                        for (key, name, kinship, part) in targets {
+                            let f = fraction * part;
+                            let gross = value as f64 * f;
+                            shares.push(ShareLine {
+                                key: key.clone(),
+                                name: name.clone(),
+                                right,
+                                fraction: f,
+                                gross_cents: gross.round() as Cents,
+                            });
+                            let e = acc.entry(key).or_insert_with(|| Acc {
+                                name,
+                                kinship,
+                                gross: 0.0,
+                                b990: 0.0,
+                                b757: 0.0,
+                                weight_990: 0.0,
+                                cash: 0.0,
+                                restitution: 0.0,
+                            });
+                            e.gross += gross;
+                            e.b990 += base990 as f64 * f;
+                            e.b757 += base757 as f64 * f;
+                            e.weight_990 = e.weight_990.max(weight);
+                            match right {
+                                Right::NuePropriete => e.restitution += value as f64 * whole * part,
+                                _ => e.cash += value as f64 * whole * part,
+                            }
+                        }
                     }
                 }
                 let to_estate = rank_used.is_none();
@@ -546,6 +626,7 @@ pub fn estimate(
                     };
                     let duties = duties990 + duties757;
                     let gross = a.gross.round() as Cents;
+                    let age = key.person_id.and_then(|id| person(id)).and_then(|p| p.age_at(date));
                     BeneficiaryTotal {
                         key,
                         name: a.name,
@@ -561,6 +642,9 @@ pub fn estimate(
                         duties_757b_cents: duties757,
                         duties_cents: duties,
                         net_cents: gross - duties,
+                        cash_cents: a.cash.round() as Cents,
+                        restitution_cents: a.restitution.round() as Cents,
+                        age,
                         allowance_990i_left_cents: if exempt { 0 } else { (allowance990 - b990).max(0) },
                     }
                 })
@@ -571,19 +655,42 @@ pub fn estimate(
             let to_estate: Cents = estimates.iter().filter(|e| e.to_estate).map(|e| e.value_cents).sum();
             let duties: Cents = totals.iter().map(|t| t.duties_cents).sum();
 
+            // bénéficiaires mineurs
+            for t in totals.iter().filter(|t| t.age.is_some_and(|a| a < 18) && t.gross_cents > 0) {
+                hints.push(format!(
+                    "{} est mineur(e) : le capital serait géré par son administrateur légal jusqu'à sa majorité. La clause peut désigner un tiers administrateur (art. 384 du Code civil).",
+                    t.name
+                ));
+            }
+
+            // versements encore possibles sans droits avant 70 ans : le premier
+            // bénéficiaire taxable à épuiser son abattement fixe la limite
+            let base990_total: Cents = estimates.iter().filter(|e| !e.to_estate).map(|e| e.base_990i_cents).sum();
+            let tax_free_room = (age.is_some_and(|a| a < 70) && base990_total > 0)
+                .then(|| {
+                    totals
+                        .iter()
+                        .filter(|t| !t.exempt && t.base_990i_cents > 0)
+                        .map(|t| {
+                            let share = t.base_990i_cents as f64 / base990_total as f64;
+                            (t.allowance_990i_left_cents as f64 / share).round() as Cents
+                        })
+                        .min()
+                })
+                .flatten();
+
             // pistes d'optimisation, en langage simple
             if let (Some(a), Some(s)) = (age, seventy_on) {
-                let left: Cents = totals.iter().map(|t| t.allowance_990i_left_cents).sum();
-                if a < 70 && left > 0 {
+                if let Some(room) = tax_free_room.filter(|r| *r > 0) {
                     hints.push(format!(
-                        "Jusqu'au {} (tes 70 ans), tu peux encore verser environ {} au total sans droits pour tes bénéficiaires actuels (abattement de 152 500 € chacun).",
+                        "Jusqu'au {} (70 ans), tu peux encore verser environ {} sur ces contrats sans que tes bénéficiaires paient de droits, avec la clause actuelle.",
                         s.format("%d/%m/%Y"),
-                        money(left)
+                        money(room)
                     ));
                 }
                 if a >= 70 {
                     hints.push(
-                        "Après 70 ans, les gains des nouveaux versements sont exonérés : seules les primes sont taxées, après un abattement global de 30 500 €."
+                        "Après 70 ans, les gains des nouveaux versements sont exonérés de droits (les prélèvements sociaux restent dus) : seules les primes sont taxées au-delà de 30\u{a0}500\u{a0}€ au total, et l'abattement personnel de succession est partagé avec le reste de l'héritage."
                             .into(),
                     );
                 }
@@ -593,7 +700,7 @@ pub fn estimate(
                 && totals.iter().filter(|t| !t.exempt).count() == 0
             {
                 hints.push(
-                    "Ton conjoint, exonéré, reçoit tout : s'il renonce, le rang suivant reçoit avec 152 500 € d'abattement chacun. Clique sur son nom dans « Simuler l'absence » pour comparer."
+                    "Ton conjoint, exonéré, reçoit tout. S'il renonce par écrit (avant d'avoir accepté le capital ; ce n'est pas une donation), le rang suivant reçoit, avec 152\u{a0}500\u{a0}€ d'abattement chacun. Clique sur son nom dans « Et si… » pour comparer."
                         .into(),
                 );
             }
@@ -602,7 +709,13 @@ pub fn estimate(
                 && persons.iter().any(|p| p.relation == Relation::Conjoint && !p.archived)
             {
                 hints.push(
-                    "Une clause démembrée (usufruit au conjoint, nue-propriété aux enfants) répartit l'abattement et laisse aux enfants une créance déductible de la succession du conjoint."
+                    "Clause démembrée (usufruit au conjoint, nue-propriété aux enfants) : le conjoint perçoit et utilise tout le capital, les enfants ne sont taxés que sur la nue-propriété et ont une créance de restitution déductible de sa succession. À formaliser par une convention de quasi-usufruit, sinon le fisc peut contester la dette (art. 773 du CGI)."
+                        .into(),
+                );
+            }
+            if totals.iter().any(|t| t.restitution_cents > 0) {
+                hints.push(
+                    "Clause démembrée : l'usufruitier perçoit le capital (quasi-usufruit) ; chaque nu-propriétaire reçoit une créance de restitution, payée au décès de l'usufruitier et déductible de sa succession."
                         .into(),
                 );
             }
@@ -617,6 +730,7 @@ pub fn estimate(
                 duties_cents: duties,
                 net_cents: value - to_estate - duties,
                 allowance_757b_used_cents: allowance_757.round() as Cents,
+                tax_free_room_cents: tax_free_room,
                 beneficiaries: totals,
                 hints,
             }
@@ -727,7 +841,14 @@ mod tests {
     }
 
     fn input<'a>(c: &'a Contract, value: Cents, vals: &'a [Valuation]) -> ContractInput<'a> {
-        ContractInput { contract: c, name: "AV".into(), kind: AccountKind::AssuranceVie, value_cents: value, valuations: vals }
+        ContractInput {
+            contract: c,
+            name: "AV".into(),
+            kind: AccountKind::AssuranceVie,
+            value_cents: value,
+            valuations: vals,
+            opened_on: None,
+        }
     }
 
     #[test]
@@ -850,6 +971,46 @@ mod tests {
         assert!(est.contracts[0].to_estate);
         assert_eq!(est.to_estate_cents, 50_000_00);
         assert!(!est.contracts[0].warnings.is_empty());
+    }
+
+    #[test]
+    fn heirs_split_between_children() {
+        let mut c = contract(vec![Beneficiary {
+            rank: 1,
+            person_id: None,
+            label: "Mes héritiers".into(),
+            kinship: Kinship::LigneDirecte,
+            share_bp: FULL,
+            right: Right::PleinePropriete,
+            birth_date: None,
+            accepted: false,
+        }]);
+        c.validate().unwrap();
+        let est = &estimate(&[input(&c, 400_000_00, &[])], &family(), &[], d("2026-12-04"), &[])[0];
+        // deux enfants, chacun son abattement : 2 × (200 000 − 152 500) × 20 %
+        assert_eq!(est.beneficiaries.len(), 2);
+        assert_eq!(est.duties_cents, 2 * 9_500_00);
+        c.beneficiaries[0].label = "Association".into();
+        let est = &estimate(&[input(&c, 400_000_00, &[])], &family(), &[], d("2026-12-04"), &[])[0];
+        assert_eq!(est.beneficiaries.len(), 1);
+    }
+
+    #[test]
+    fn quasi_usufruct_and_room() {
+        let c = contract(vec![
+            ben(1, 2, Kinship::Epoux, FULL, Right::Usufruit),
+            ben(1, 3, Kinship::LigneDirecte, FULL, Right::NuePropriete),
+        ]);
+        // usufruit 50 % : l'enfant est taxé sur 50 000 €, abattement 76 250 €
+        let est = &estimate(&[input(&c, 100_000_00, &[])], &family(), &[], d("2026-12-04"), &[])[0];
+        let spouse = est.beneficiaries.iter().find(|b| b.key.person_id == Some(2)).unwrap();
+        let kid = est.beneficiaries.iter().find(|b| b.key.person_id == Some(3)).unwrap();
+        assert_eq!(spouse.cash_cents, 100_000_00);
+        assert_eq!(kid.cash_cents, 0);
+        assert_eq!(kid.restitution_cents, 100_000_00);
+        assert_eq!(kid.gross_cents, 50_000_00);
+        // reste 26 250 € d'abattement sur une part taxée de 50 % : 52 500 € versables
+        assert_eq!(est.tax_free_room_cents, Some(52_500_00));
     }
 
     #[test]

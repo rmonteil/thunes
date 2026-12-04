@@ -4,7 +4,7 @@
   import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
-  import { go } from "./nav.svelte";
+  import { openLifeClause } from "./nav.svelte";
   import { personById } from "./scope.svelte";
 
   let {
@@ -254,7 +254,7 @@
     <section class="meta">
       <h3 class="muted">Bénéficiaires</h3>
       <p class="small-note">{clause || "Aucun bénéficiaire désigné : le capital rejoindrait la succession."}</p>
-      <button class="btn ghost small" onclick={() => { go("transmission"); onClose(); }}>
+      <button class="btn ghost small" onclick={() => { openLifeClause(account.id); onClose(); }}>
         {clause ? "Clause et fiscalité au décès" : "Désigner les bénéficiaires"} →
       </button>
     </section>
