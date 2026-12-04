@@ -18,6 +18,8 @@ pub struct ImportPreview {
     format: String,
     institution: Option<String>,
     account_hint: Option<String>,
+    /// Type de contrat deviné (PER, assurance vie…), pour un nouveau compte.
+    account_kind: Option<thunes_core::model::AccountKind>,
     /// Compte retenu pour l'analyse (choisi, ou deviné).
     account_id: Option<i64>,
     suggested: bool,
@@ -46,7 +48,7 @@ pub async fn import_preview(
         let (account_id, suggested) = match account_id {
             Some(id) => (Some(id), false),
             None => {
-                let g = s.suggest_import_account(parsed.account_hint.as_deref(), parsed.institution.as_deref())?;
+                let g = s.suggest_import_account(parsed.account_hint.as_deref(), parsed.institution.as_deref(), parsed.account_kind)?;
                 (g, g.is_some())
             }
         };
@@ -64,6 +66,7 @@ pub async fn import_preview(
             format: parsed.format,
             institution: parsed.institution,
             account_hint: parsed.account_hint,
+            account_kind: parsed.account_kind,
             account_id,
             suggested,
             analysis,
@@ -124,7 +127,7 @@ pub async fn import_batch_read(state: State<'_, AppState>, file_name: String, by
         all.into_iter()
             .enumerate()
             .map(|(index, parsed)| {
-                let g = s.suggest_import_account(parsed.account_hint.as_deref(), parsed.institution.as_deref())?;
+                let g = s.suggest_import_account(parsed.account_hint.as_deref(), parsed.institution.as_deref(), parsed.account_kind)?;
                 Ok(BatchSection {
                     file_name: file_name.clone(),
                     file_hash: hash.clone(),

@@ -96,8 +96,16 @@ impl Store {
     }
 
     /// Compte probablement visé : celui d'un import précédent portant le même
-    /// numéro de compte, sinon le seul compte de l'établissement reconnu.
-    pub fn suggest_import_account(&self, hint: Option<&str>, institution: Option<&str>) -> Result<Option<i64>> {
+    /// numéro de compte, sinon le compte de l'établissement reconnu. Quand le
+    /// type de contrat est connu (PER, assurance vie…), seul un compte de ce
+    /// type est proposé : l'historique d'une assurance vie Yomoni ne doit pas
+    /// atterrir dans le PER Yomoni. Aucun compte du bon type : nouveau compte.
+    pub fn suggest_import_account(
+        &self,
+        hint: Option<&str>,
+        institution: Option<&str>,
+        kind: Option<AccountKind>,
+    ) -> Result<Option<i64>> {
         if let Some(hint) = hint.filter(|h| !h.trim().is_empty()) {
             let found: Option<i64> = self
                 .conn
@@ -114,7 +122,7 @@ impl Store {
         }
         if let Some(inst) = institution {
             let inst = normalize(inst);
-            let matching: Vec<i64> = self
+            let matching: Vec<_> = self
                 .list_accounts()?
                 .into_iter()
                 .filter(|a| !a.archived && a.kind != AccountKind::Immobilier)
@@ -122,6 +130,7 @@ impl Store {
                     let ai = normalize(&a.institution);
                     !ai.is_empty() && (ai.contains(&inst) || inst.contains(&ai))
                 })
+                .filter(|a| kind.is_none_or(|k| a.kind == k))
                 .map(|a| a.id)
                 .collect();
             if matching.len() == 1 {
@@ -285,8 +294,10 @@ mod tests {
         let r2 = s.commit_import(&commit).unwrap();
         assert_eq!(r2.operations_added, 0);
         assert!(s.previous_import_of("abc").unwrap().is_some());
-        assert_eq!(s.suggest_import_account(Some("00040123"), None).unwrap(), Some(acc.id));
-        assert_eq!(s.suggest_import_account(None, Some("Boursobank")).unwrap(), Some(acc.id));
+        assert_eq!(s.suggest_import_account(Some("00040123"), None, None).unwrap(), Some(acc.id));
+        assert_eq!(s.suggest_import_account(None, Some("Boursobank"), None).unwrap(), Some(acc.id));
+        // Type de contrat connu : seul un compte de ce type convient.
+        assert_eq!(s.suggest_import_account(None, Some("Boursobank"), Some(AccountKind::Pea)).unwrap(), None);
         assert_eq!(s.list_imports().unwrap().len(), 2);
 
         // Une valeur retouchée à la main n'est plus rattachée à l'import.
@@ -320,5 +331,22 @@ mod tests {
         let r = s.commit_import(&commit).unwrap();
         let v = s.list_valuations(r.account_id).unwrap();
         assert_eq!((v[0].value_cents, v[0].invested_cents, v[0].source.as_str()), (100000, Some(90000), "import"));
+    }
+
+    #[test]
+    fn suggestion_follows_contract_kind() {
+        let s = Store::in_memory().unwrap();
+        let new = |name: &str, kind| {
+            s.create_account(&NewAccount { name: name.into(), institution: "Yomoni".into(), kind }).unwrap().id
+        };
+        let per = new("PER", AccountKind::Per);
+        // Un seul compte Yomoni : un fichier d'assurance vie ne doit pas y aller.
+        assert_eq!(s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::AssuranceVie)).unwrap(), None);
+        assert_eq!(s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::Per)).unwrap(), Some(per));
+        let av = new("Assurance vie Immo", AccountKind::AssuranceVie);
+        assert_eq!(s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::AssuranceVie)).unwrap(), Some(av));
+        assert_eq!(s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::Per)).unwrap(), Some(per));
+        // Type inconnu et deux comptes : on laisse choisir.
+        assert_eq!(s.suggest_import_account(None, Some("Yomoni"), None).unwrap(), None);
     }
 }
