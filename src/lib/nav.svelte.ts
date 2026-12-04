@@ -24,6 +24,8 @@ export const nav = $state<{
   opsPresetKey: number;
   /** Panneau d'import ouvert. */
   importOpen: boolean;
+  /** Fichiers déposés hors d'une zone, à analyser dans l'import. */
+  dropFiles: File[] | null;
   /** Compte à ouvrir dans le panneau latéral. */
   openAccountId: number | null;
   /** Champ à mettre en avant dans la fiche ouverte (« invested », « fee », « opened », « value »). */
@@ -48,6 +50,7 @@ export const nav = $state<{
   opsPreset: null,
   opsPresetKey: 0,
   importOpen: false,
+  dropFiles: null,
   openAccountId: null,
   focusField: null,
   giftAccountId: null,
@@ -115,6 +118,12 @@ export function openGift(accountId: number | null) {
 
 export function openImport() {
   nav.importOpen = true;
+}
+
+/** Ouvre l'import avec des fichiers déposés hors d'une zone. */
+export function importFiles(files: File[]) {
+  nav.importOpen = true;
+  if (files.length) nav.dropFiles = files;
 }
 
 export const pad = (n: number) => String(n).padStart(2, "0");

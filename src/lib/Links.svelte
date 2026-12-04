@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dropzone } from "./drop.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { api, errorMessage, type Aspsp, type Link, type RemoteAccount, type SyncReport } from "./api";
   import { tick } from "svelte";
@@ -116,6 +117,14 @@
     return false;
   }
 
+  function coinbaseFile(text: string) {
+    if (!fillFromJson(text)) cbError = "Fichier non reconnu.";
+  }
+  function bankKeyFile(name: string, text: string) {
+    bkKey = text;
+    const m = name.match(/^([0-9a-f-]{36})\.pem$/i);
+    if (m && !bkAppId) bkAppId = m[1];
+  }
   async function readFile(e: Event, then: (text: string) => void) {
     const f = (e.currentTarget as HTMLInputElement).files?.[0];
     if (f) then(await f.text());
@@ -382,10 +391,10 @@
       <li>Crée une clé d'API « Secret API Key » avec <strong>uniquement la permission « View »</strong> (lecture seule).</li>
       <li>Télécharge le fichier JSON de la clé, puis importe-le ci-dessous (ou colle son contenu).</li>
     </ol>
-    <form onsubmit={addCoinbase}>
+    <form onsubmit={addCoinbase} use:dropzone={{ accept: [".json"], label: "le fichier JSON de la clé Coinbase", onFiles: async (f) => coinbaseFile(await f[0].text()) }}>
       <label class="btn file">
         Importer le fichier JSON
-        <input type="file" accept=".json,application/json" onchange={(e) => readFile(e, (t) => { if (!fillFromJson(t)) cbError = "Fichier non reconnu."; })} />
+        <input type="file" accept=".json,application/json" onchange={(e) => readFile(e, coinbaseFile)} />
       </label>
       <label class="field">
         <span>Nom de la clé</span>
@@ -465,14 +474,14 @@
         </li>
         <li>Renseigne ci-dessous l'identifiant de l'application et son fichier <code>.pem</code>.</li>
       </ol>
-      <form onsubmit={bankCheck}>
+      <form onsubmit={bankCheck} use:dropzone={{ accept: [".pem"], label: "la clé privée .pem", onFiles: async (f) => bankKeyFile(f[0].name, await f[0].text()) }}>
         <label class="field">
           <span>Identifiant de l'application</span>
           <input class="input" bind:value={bkAppId} placeholder="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" />
         </label>
         <label class="btn file">
           Importer le fichier .pem
-          <input type="file" accept=".pem" onchange={(e) => readFile(e, (t) => { bkKey = t; const m = (e.target as HTMLInputElement).files?.[0]?.name.match(/^([0-9a-f-]{36})\.pem$/i); if (m && !bkAppId) bkAppId = m[1]; })} />
+          <input type="file" accept=".pem" onchange={(e) => readFile(e, (t) => bankKeyFile((e.target as HTMLInputElement).files?.[0]?.name ?? "", t))} />
         </label>
         <label class="field">
           <span>Clé privée</span>

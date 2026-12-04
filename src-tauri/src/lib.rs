@@ -1,6 +1,7 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
 mod crypto;
+mod dragdrop;
 mod finance;
 mod import;
 mod joint;
@@ -339,6 +340,8 @@ async fn import_market_prices(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .manage(dragdrop::Dropped::default())
+        .on_window_event(dragdrop::on_window_event)
         .setup(|app| {
             // ~/.local/share/fr.thunes.app sous Ubuntu
             let dir = app.path().app_data_dir()?;
@@ -446,6 +449,7 @@ pub fn run() {
             salary::tax_notice,
             salary::household_tax_estimate,
             salary::set_tax_notice,
+            dragdrop::read_dropped_file,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");

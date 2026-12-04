@@ -1,3 +1,7 @@
+<script lang="ts" module>
+  export const IMPORT_EXT = [".csv", ".ofx", ".qfx", ".pdf", ".txt", ".tsv"];
+</script>
+
 <script lang="ts">
   import { nav, openAccount, openCrypto, openOperations } from "./nav.svelte";
   import {
@@ -12,6 +16,7 @@
   } from "./api";
   import { KIND_LABELS, date, money, parseEuros, signedMoney } from "./format";
   import ImportBatch from "./ImportBatch.svelte";
+  import { dropzone } from "./drop.svelte";
 
   let { accounts, onChanged }: { accounts: Account[]; onChanged: () => void } = $props();
 
@@ -36,7 +41,6 @@
   let done = $state("");
   /** Compte alimenté par le dernier import, pour y aller directement. */
   let doneAccount = $state<number | null>(null);
-  let dragging = $state(false);
   let history = $state<ImportRecord[]>([]);
   let confirmUndo = $state<number | null>(null);
   /** Plusieurs fichiers déposés : import en masse. */
@@ -94,7 +98,7 @@
   }
   const KIND_FR: Record<string, string> = { buy: "achats", sell: "ventes", trade: "échanges", deposit: "réceptions", withdrawal: "envois", reward: "revenus", fee: "frais", spend: "paiements" };
 
-  async function pickMany(list: FileList | null | undefined) {
+  async function pickMany(list: FileList | File[] | null | undefined) {
     let files = Array.from(list ?? []);
     error = "";
     done = "";
@@ -115,6 +119,16 @@
       batch = files;
     } else pick(files[0]);
   }
+
+  // Fichiers déposés ailleurs dans l'app (hors d'une zone) : ils arrivent ici.
+  $effect(() => {
+    const files = nav.dropFiles;
+    if (!files) return;
+    nav.dropFiles = null;
+    preview = null;
+    batch = null;
+    pickMany(files);
+  });
 
   async function loadHistory() {
     history = await api.listImports();
@@ -315,19 +329,9 @@
   <section class="card">
     <label
       class="drop"
-      class:dragging
-      ondragover={(e) => {
-        e.preventDefault();
-        dragging = true;
-      }}
-      ondragleave={() => (dragging = false)}
-      ondrop={(e) => {
-        e.preventDefault();
-        dragging = false;
-        pickMany(e.dataTransfer?.files);
-      }}
+      use:dropzone={{ accept: IMPORT_EXT, multiple: true, label: "relevés et exports", disabled: busy, onFiles: pickMany }}
     >
-      <input type="file" multiple accept=".csv,.ofx,.qfx,.pdf,.txt,.tsv" onchange={(e) => pickMany((e.target as HTMLInputElement).files)} />
+      <input type="file" multiple accept={IMPORT_EXT.join(",")} onchange={(e) => pickMany((e.target as HTMLInputElement).files)} />
       <span class="big">{busy ? "Lecture…" : "Dépose un ou plusieurs relevés ici, ou clique pour les choisir"}</span>
       <span class="muted">CSV, OFX ou PDF, jusqu'à des dizaines de relevés d'un coup. Rien n'est enregistré avant ta validation.</span>
     </label>
@@ -533,7 +537,7 @@
     cursor: pointer;
     transition: border-color 120ms, background 120ms;
   }
-  .drop:hover, .drop.dragging { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .drop:hover, .drop:global(.drop-over) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
   .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .big { font-size: 16px; font-weight: 550; }
   .howto { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 8px; }

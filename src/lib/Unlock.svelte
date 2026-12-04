@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dropzone } from "./drop.svelte";
   import { api, errorMessage } from "./api";
 
   let { exists, onUnlocked }: { exists: boolean; onUnlocked: () => void } = $props();
@@ -40,7 +41,8 @@
 </script>
 
 <div class="wrap">
-  <form class="card box" onsubmit={submit}>
+  <form class="card box" onsubmit={submit}
+    use:dropzone={{ accept: [".thunes"], label: "une sauvegarde Thunes (.thunes)", onFiles: (f) => { restoreFile = f[0]; error = ""; } }}>
     <img class="logo" src="/logo.svg" alt="Thunes" />
     <h1>Thunes</h1>
     {#if restoreFile}

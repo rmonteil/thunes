@@ -2,6 +2,7 @@
   // Filtres globaux : personnes (une ou plusieurs, ou tout le foyer) et familles de patrimoine.
   import type { Category } from "./api";
   import Avatar from "./Avatar.svelte";
+  import QuickPerson from "./QuickPerson.svelte";
   import { CATEGORIES, CATEGORY_LABELS, categoryColorVar } from "./format";
   import { people, resetScope, scope, setCategories, setPersons } from "./scope.svelte";
 
@@ -58,6 +59,7 @@
         <Avatar person={p} size={20} />{p.name}
       </button>
     {/each}
+    <QuickPerson onAdded={onChange} />
   </div>
 
   {#if categories}

@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import { api, errorMessage, type Account, type Dashboard as DashboardData, type Indicators, type Property, type VaultStatus } from "$lib/api";
   import Unlock from "$lib/Unlock.svelte";
+  import DropOverlay from "$lib/DropOverlay.svelte";
+  import { listenWindowDrops, setDropFallback } from "$lib/drop.svelte";
   import Dashboard from "$lib/Dashboard.svelte";
   import GettingStarted from "$lib/GettingStarted.svelte";
   import Health from "$lib/Health.svelte";
@@ -20,7 +22,7 @@
   import CommandPalette from "$lib/CommandPalette.svelte";
   import ScopeBar from "$lib/ScopeBar.svelte";
   import { loadPersons, people, personsScope, scope, scopeValue } from "$lib/scope.svelte";
-  import { go, nav, openImport, type View } from "$lib/nav.svelte";
+  import { go, importFiles, nav, openImport, type View } from "$lib/nav.svelte";
   import type { AccountKind, Link, SyncReport } from "$lib/api";
   import { ago } from "$lib/format";
   import { themeChanged } from "$lib/theme.svelte";
@@ -165,7 +167,14 @@
     else if (a.startsWith("theme-")) applyTheme(a.slice(6) as ThemeMode);
   }
 
+  // Fichiers déposés hors d'une zone : l'import les analyse (coffre ouvert seulement).
+  $effect(() => {
+    setDropFallback(status?.unlocked ? importFiles : null);
+  });
+
   onMount(() => {
+    let stopDrops: (() => void) | undefined;
+    listenWindowDrops().then((un) => (stopDrops = un));
     try { theme = (localStorage.getItem("thunes.theme") as ThemeMode) || "auto"; } catch { /* idem */ }
     if (theme !== "auto") document.documentElement.dataset.theme = theme;
     const mq = window.matchMedia("(prefers-color-scheme: light)");
@@ -191,11 +200,14 @@
     };
     window.addEventListener("keydown", onKey);
     return () => {
+      stopDrops?.();
       window.removeEventListener("keydown", onKey);
       mq.removeEventListener("change", onScheme);
     };
   });
 </script>
+
+<DropOverlay canImport={!!status?.unlocked} />
 
 {#if !status}
   <div></div>

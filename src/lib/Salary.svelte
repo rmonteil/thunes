@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dropzone } from "./drop.svelte";
   // Budget › Salaire : bulletins de paie (saisis ou importés en PDF, vérifiés
   // avant enregistrement), évolution année par année face à l'inflation, et ce
   // que le salaire permet d'épargner, avec un plan d'action chiffré.
@@ -185,7 +186,7 @@
   }
 
   let fileInput: HTMLInputElement | undefined = $state();
-  async function pickFiles(files: FileList | null) {
+  async function pickFiles(files: FileList | File[] | null) {
     if (!files?.length) return;
     reading = true;
     readErrors = [];
@@ -352,12 +353,13 @@
   let showAll = $state(false);
 </script>
 
-<div class="wrap">
+<div class="wrap" use:dropzone={{ accept: [".pdf"], multiple: true, label: "des bulletins de paie PDF", disabled: reading, onFiles: pickFiles }}>
   <div class="toolbar">
     <p class="muted small intro">Tes bulletins de paie, année après année : brut, net, impôt, primes et avantages. Ils alimentent ton budget et ton plafond PER.</p>
     <div class="actions">
       <input bind:this={fileInput} type="file" accept=".pdf" multiple hidden onchange={(e) => pickFiles(e.currentTarget.files)} />
       <button class="btn primary" onclick={() => fileInput?.click()} disabled={reading}>{reading ? "Lecture…" : "Importer des bulletins PDF"}</button>
+      <span class="muted small drop-tip">ou glisse-les ici</span>
       <button class="btn" onclick={openNew}>Saisir un bulletin</button>
       <button class="btn ghost" onclick={() => openExtra()}>+ Intéressement, participation…</button>
     </div>
@@ -651,7 +653,8 @@
 <style>
   .wrap { display: flex; flex-direction: column; gap: 16px; }
   .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .drop-tip { margin-right: 4px; }
   .intro { max-width: 520px; }
   .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .empty { align-items: flex-start; }

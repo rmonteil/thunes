@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dropzone } from "./drop.svelte";
   // Un prêt d'un bien : saisie guidée, aperçu de l'échéance et import du tableau de la banque.
   import { api, errorMessage, type LoanKind, type LoanSummary, type ParsedTable } from "./api";
   import Help from "./Help.svelte";
@@ -78,8 +79,11 @@
     const el = e.currentTarget as HTMLInputElement;
     const f = el.files?.[0];
     if (!f) return;
-    tableFile = { name: f.name, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) };
+    await pickFile(f);
     el.value = "";
+  }
+  async function pickFile(f: File) {
+    tableFile = { name: f.name, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) };
     await read(draft.firstDue || addMonths(purchaseDate, 1));
   }
 
@@ -126,7 +130,7 @@
   const who = (id: number | null) => (id === null ? "Emprunteur" : (personById(id)?.name ?? "?"));
 </script>
 
-<div class="loan">
+<div class="loan" use:dropzone={{ accept: [".pdf", ".csv", ".txt", ".tsv"], label: "le tableau d'amortissement de la banque", disabled: reading, onFiles: (f) => pickFile(f[0]) }}>
   <div class="head">
     <b>{draft.label.trim() || (n > 1 ? `Prêt ${n}` : "Prêt")}</b>
     {#if draft.bankSchedule.length}
