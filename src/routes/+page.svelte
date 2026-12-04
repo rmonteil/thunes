@@ -203,7 +203,7 @@
 {:else}
   <div class="app">
     <nav>
-      <div class="brand"><span class="logo">€</span> Thunes</div>
+      <div class="brand"><img class="logo" src="/logo.svg" alt="" /> Thunes</div>
       <button class="search" onclick={() => (palette = true)} title="Aller à, ouvrir un compte, chercher une opération">
         <span>Rechercher…</span><kbd>Ctrl K</kbd>
       </button>
@@ -386,16 +386,7 @@
     height: 100vh;
   }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 16px; padding: 0 8px 20px; }
-  .logo {
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-    display: grid;
-    place-items: center;
-    color: #fff;
-    font-weight: 700;
-    background: linear-gradient(135deg, var(--series-1), var(--series-3));
-  }
+  .logo { width: 28px; height: 28px; display: block; }
   .item { border: none; background: none; text-align: left; font: inherit; cursor: pointer; }
   .item { padding: 8px 12px; border-radius: var(--radius-sm); color: var(--text-secondary); text-decoration: none; }
   .item.active { background: var(--surface-3); color: var(--text-primary); }

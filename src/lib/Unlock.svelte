@@ -41,7 +41,7 @@
 
 <div class="wrap">
   <form class="card box" onsubmit={submit}>
-    <div class="logo">€</div>
+    <img class="logo" src="/logo.svg" alt="Thunes" />
     <h1>Thunes</h1>
     {#if restoreFile}
       <p class="muted">Restauration de <b>{restoreFile.name}</b> : saisis le mot de passe utilisé au moment de la sauvegarde.
@@ -119,17 +119,7 @@
     padding: 32px;
     box-shadow: var(--shadow);
   }
-  .logo {
-    width: 44px;
-    height: 44px;
-    border-radius: 12px;
-    display: grid;
-    place-items: center;
-    font-size: 22px;
-    font-weight: 700;
-    color: #fff;
-    background: linear-gradient(135deg, var(--series-1), var(--series-3));
-  }
+  .logo { width: 56px; height: 56px; display: block; }
   p { margin: 0; line-height: 1.5; }
   .submit { justify-content: center; padding: 10px; margin-top: 4px; }
   .hint { font-size: 12px; text-align: center; }
