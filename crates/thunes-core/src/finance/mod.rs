@@ -95,7 +95,9 @@ pub struct Budget {
     pub expenses_by_kind: Vec<KindAmount<ExpenseKind>>,
     /// Mensualités de crédit immobilier reprises des biens (si non saisies à la main).
     pub auto_loan_monthly_cents: Cents,
-    /// Revenus − dépenses.
+    /// Part « capital » des mensualités de crédit : comptée comme épargne dans les taux.
+    pub loan_principal_monthly_cents: Cents,
+    /// Revenus − dépenses (trésorerie disponible chaque mois).
     pub savings_capacity_monthly_cents: Cents,
     /// Revenus − dépenses contraintes : ce qui reste pour vivre et épargner.
     pub remaining_to_live_monthly_cents: Cents,
@@ -559,6 +561,9 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
     }
     let income = recurring + variable;
     let expenses: f64 = by_expense.values().sum();
+    // Le capital remboursé chaque mois enrichit : c'est de l'épargne (convention
+    // de l'épargne « mesurée », qui le compte aussi).
+    let principal = loan_principal(tracks, inp.today);
     fn sort<K>(mut v: Vec<KindAmount<K>>) -> Vec<KindAmount<K>> {
         v.sort_by_key(|k| std::cmp::Reverse(k.amount_cents));
         v
@@ -574,14 +579,21 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
         discretionary_monthly_cents: c(expenses - essential),
         expenses_by_kind: sort(by_expense.into_iter().map(|(kind, v)| KindAmount { kind, amount_cents: c(v) }).collect()),
         auto_loan_monthly_cents: c(auto_loans),
+        loan_principal_monthly_cents: c(principal),
         savings_capacity_monthly_cents: c(income - expenses),
         remaining_to_live_monthly_cents: c(income - essential),
-        savings_rate: (expenses > 0.0).then_some(()).and(ratio(income - expenses, income)),
-        max_savings_rate: ratio(income - essential, income),
-        savings_rate_without_bonus: (expenses > 0.0).then_some(()).and(ratio(recurring - expenses, recurring)),
+        savings_rate: (expenses > 0.0).then_some(()).and(ratio(income - expenses + principal, income)),
+        max_savings_rate: ratio(income - essential + principal, income),
+        savings_rate_without_bonus: (expenses > 0.0).then_some(()).and(ratio(recurring - expenses + principal, recurring)),
         has_incomes: income > 0.0,
         has_expenses: expenses > 0.0,
     }
+}
+
+/// Capital remboursé sur le dernier mois (part épargne des mensualités).
+fn loan_principal(tracks: &[Track], today: NaiveDate) -> f64 {
+    let before = today.checked_sub_months(Months::new(1)).unwrap_or(today);
+    tracks.iter().filter(|t| t.property.is_some()).map(|t| t.loan_at(before) - t.loan_at(today)).sum()
 }
 
 fn loan_payments(tracks: &[Track], today: NaiveDate) -> f64 {
@@ -961,7 +973,7 @@ fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diver
     let cat = |k: Category| wealth.by_category.iter().find(|x| x.kind == k).map_or(0, |x| x.amount_cents) as f64;
     let market = cat(Category::Bourse) + cat(Category::AssuranceRetraite);
     let mut inst: BTreeMap<String, (f64, f64)> = BTreeMap::new();
-    for t in tracks {
+    for t in tracks.iter().filter(|t| t.property.is_none()) {
         let name = if t.account.institution.trim().is_empty() { "Sans établissement".to_string() } else { t.account.institution.trim().to_string() };
         let e = inst.entry(name).or_default();
         let v = t.net(today);

@@ -1,5 +1,6 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
+mod finance;
 mod import;
 mod projections;
 mod sync;
@@ -283,6 +284,9 @@ pub fn run() {
             projections::projection_context,
             projections::save_scenarios,
             projections::run_projections,
+            finance::finance_profile,
+            finance::save_finance_profile,
+            finance::finance_indicators,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");

@@ -3,14 +3,14 @@
   // import à la carte pour garder le paquet léger.
   import { onMount } from "svelte";
   import * as echarts from "echarts/core";
-  import { LineChart, PieChart } from "echarts/charts";
+  import { BarChart, LineChart, PieChart } from "echarts/charts";
   import { GridComponent, TooltipComponent, LegendComponent } from "echarts/components";
   import { CanvasRenderer } from "echarts/renderers";
   import type { EChartsCoreOption } from "echarts/core";
   // @ts-expect-error : fichier de langue fourni sans types
   import langFR from "echarts/i18n/langFR-obj.js";
 
-  echarts.use([LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
+  echarts.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
   echarts.registerLocale("FR", langFR);
 
   let { option, height = "300px" }: { option: EChartsCoreOption; height?: string } = $props();

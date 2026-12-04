@@ -10,6 +10,7 @@
   import Links from "$lib/Links.svelte";
   import Projections from "$lib/Projections.svelte";
   import Import from "$lib/Import.svelte";
+  import Indicators from "$lib/Indicators.svelte";
   import type { SyncReport } from "$lib/api";
 
   let status = $state<VaultStatus | null>(null);
@@ -20,7 +21,7 @@
   let properties = $state<Property[]>([]);
   const propertyOf = (a: Account | null) => (a ? properties.find((p) => p.account_id === a.id) ?? null : null);
   let error = $state("");
-  let view = $state<"patrimoine" | "connexions" | "projections" | "imports">("patrimoine");
+  let view = $state<"patrimoine" | "connexions" | "projections" | "imports" | "indicateurs">("patrimoine");
   let syncing = $state(false);
   let syncNote = $state("");
   let linksKey = $state(0);
@@ -100,6 +101,7 @@
       <div class="brand"><span class="logo">€</span> Thunes</div>
       <button class="item" class:active={view === "patrimoine"} onclick={() => (view = "patrimoine")}>Patrimoine</button>
       <button class="item" class:active={view === "connexions"} onclick={() => (view = "connexions")}>Connexions</button>
+      <button class="item" class:active={view === "indicateurs"} onclick={() => (view = "indicateurs")}>Indicateurs</button>
       <button class="item" class:active={view === "projections"} onclick={() => (view = "projections")}>Projections</button>
       <button class="item" class:active={view === "imports"} onclick={() => (view = "imports")}>Imports</button>
       <div class="spacer"></div>
@@ -108,7 +110,7 @@
 
     <main>
       <header class="top">
-        <h1>{{ patrimoine: "Patrimoine", connexions: "Connexions", projections: "Projections", imports: "Importer un relevé" }[view]}</h1>
+        <h1>{{ patrimoine: "Patrimoine", connexions: "Connexions", projections: "Projections", indicateurs: "Indicateurs financiers", imports: "Importer un relevé" }[view]}</h1>
         <div class="top-actions">
           {#if syncNote}
             <button class="note" onclick={() => (view = "connexions")}>⚠ {syncNote}</button>
@@ -127,6 +129,8 @@
 
       {#if view === "projections"}
         <Projections />
+      {:else if view === "indicateurs"}
+        <Indicators />
       {:else if view === "imports"}
         <Import accounts={data?.accounts.map((a) => a.account) ?? []} onChanged={refresh} />
       {:else if view === "connexions"}

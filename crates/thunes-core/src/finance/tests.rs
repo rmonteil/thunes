@@ -193,6 +193,9 @@ fn debt_and_wealth_with_a_half_owned_mortgaged_flat() {
     assert_eq!(i.debt.monthly_payments_cents, c(payment as f64 * 0.5));
     assert!((i.debt.ratio.unwrap() - (payment as f64 * 0.5).round() / 2_500_00.0).abs() < 1e-9);
     assert!(i.debt.loan_to_value.unwrap() > 0.0);
+    // Le capital remboursé compte comme épargne dans le taux.
+    let principal = i.budget.loan_principal_monthly_cents;
+    assert!(principal > 0 && principal < c(payment as f64 * 0.5));
     // Résidence principale exclue du patrimoine « FIRE ».
     assert_eq!(i.fire.assets_cents, 0);
 }

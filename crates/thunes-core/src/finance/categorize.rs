@@ -196,6 +196,9 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("JUST EAT", D(E::Restaurants)),
     ("STARBUCKS", D(E::Restaurants)),
     ("BRASSERIE", D(E::Restaurants)),
+    ("BISTROT", D(E::Restaurants)),
+    ("BISTRO ", D(E::Restaurants)),
+    ("TRAITEUR", D(E::Restaurants)),
     ("PIZZ", D(E::Restaurants)),
     ("SUSHI", D(E::Restaurants)),
     // Abonnements
@@ -499,7 +502,7 @@ pub fn spending(
                 }
             }
         }
-        if o.amount_cents < 0 && !matches!(c, OpCategory::Interne) {
+        if o.amount_cents < 0 && !matches!(c, OpCategory::Interne | OpCategory::Epargne) {
             recurring.entry(label_stem(&o.label)).or_default().push((o.date, o.amount_cents, *c));
         }
     }
