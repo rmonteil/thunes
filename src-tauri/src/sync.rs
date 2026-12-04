@@ -205,7 +205,8 @@ async fn fetch_bank(config: &eb::Config, mode: History) -> std::result::Result<V
         }
     let client = eb::Client::new(&config.app_id, &config.private_key)?;
     let mut out = Vec::new();
-    for account in &config.accounts {
+    // Les comptes ignorés (cartes, choix de l'utilisateur) ne sont même pas interrogés.
+    for account in config.accounts.iter().filter(|a| config.is_followed(a)) {
         let balances = client.balances(&account.uid).await?;
         let balance = match eb::pick_balance(&balances) {
             Some((cents, currency)) if currency == "EUR" => Some(cents),
@@ -301,10 +302,21 @@ fn apply_bank(s: &thunes_core::Store, link: &Link, cfg: &mut eb::Config, fetched
             }
         }
     }
+    // Comptes ignorés déjà présents (cartes importées avant cette option, par exemple) : retirés.
+    let mut removed = 0;
+    for ignored in cfg.accounts.iter().filter(|a| !cfg.is_followed(a)) {
+        if let Some(id) = s.find_linked_account(link.id, &ignored.uid)? {
+            s.delete_account(id)?;
+            removed += 1;
+        }
+    }
     let json = serde_json::to_string(&cfg).expect("JSON");
     s.set_link_config(link.id, &json, cfg.valid_until.as_deref())?;
     s.record_sync(link.id, LinkStatus::Active, None)?;
     let mut message = format!("{accounts} compte(s) mis à jour");
+    if removed > 0 {
+        message.push_str(&format!(" · {removed} compte(s) ignoré(s) retiré(s)"));
+    }
     if added > 0 {
         message.push_str(&format!(" · {added} nouvelle(s) opération(s)"));
     }
@@ -318,6 +330,82 @@ fn apply_bank(s: &thunes_core::Store, link: &Link, cfg: &mut eb::Config, fetched
         message.push_str(&format!(" · ⚠ {}", problems.join(" ; ")));
     }
     Ok(SyncReport { link_id: link.id, label: link.label.clone(), ok: true, message })
+}
+
+// ------------------------------------------------- comptes suivis ou ignorés
+
+/// Un compte proposé par la banque, et ce qu'on en fait.
+#[derive(Serialize)]
+pub struct RemoteAccount {
+    uid: String,
+    name: String,
+    /// Reconnu comme carte bancaire.
+    card: bool,
+    /// Synchronisé (sinon ignoré : jamais recréé par la synchro).
+    followed: bool,
+    /// Compte Thunes correspondant, s'il existe.
+    account_id: Option<i64>,
+}
+
+fn bank_config(s: &thunes_core::Store, link_id: i64) -> Result<eb::Config> {
+    if s.get_link(link_id)?.provider != Provider::EnableBanking {
+        return Err(Error::Invalid("cette connexion n'est pas une banque".into()));
+    }
+    serde_json::from_str(&s.link_config(link_id)?).map_err(|e| Error::Invalid(e.to_string()))
+}
+
+fn save_bank_config(s: &thunes_core::Store, link_id: i64, cfg: &eb::Config) -> Result<()> {
+    let json = serde_json::to_string(cfg).expect("JSON");
+    s.set_link_config(link_id, &json, cfg.valid_until.as_deref())
+}
+
+/// Comptes transmis par la banque pour une connexion.
+#[tauri::command]
+pub fn bank_accounts(state: State<'_, AppState>, id: i64) -> Result<Vec<RemoteAccount>> {
+    state.with_store(|s| {
+        let cfg = bank_config(s, id)?;
+        cfg.accounts
+            .iter()
+            .map(|a| {
+                Ok(RemoteAccount {
+                    uid: a.uid.clone(),
+                    name: a.display_name(),
+                    card: a.is_card(),
+                    followed: cfg.is_followed(a),
+                    account_id: s.find_linked_account(id, &a.uid)?,
+                })
+            })
+            .collect()
+    })
+}
+
+/// Mémorise le choix et applique ses effets : un compte ignoré est retiré de Thunes
+/// (avec son historique), un compte de nouveau suivi repartira de tout l'historique.
+fn set_followed(s: &thunes_core::Store, link_id: i64, uid: &str, followed: bool) -> Result<()> {
+    let mut cfg = bank_config(s, link_id)?;
+    cfg.follow.insert(uid.to_string(), followed);
+    cfg.history.remove(uid);
+    save_bank_config(s, link_id, &cfg)?;
+    if !followed && let Some(account) = s.find_linked_account(link_id, uid)? {
+        s.delete_account(account)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_bank_account_followed(state: State<'_, AppState>, id: i64, uid: String, followed: bool) -> Result<()> {
+    state.with_store(|s| set_followed(s, id, &uid, followed))
+}
+
+/// Supprime un compte. S'il vient d'une banque, il est aussi ignoré pour que
+/// la synchro suivante ne le recrée pas.
+pub fn delete_account(s: &thunes_core::Store, id: i64) -> Result<()> {
+    if let Some((link_id, uid)) = s.account_remote(id)?
+        && s.get_link(link_id)?.provider == Provider::EnableBanking
+    {
+        return set_followed(s, link_id, &uid, false);
+    }
+    s.delete_account(id)
 }
 
 // ------------------------------------------------------------ synchronisation

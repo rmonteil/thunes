@@ -69,6 +69,13 @@ le bouton **Synchroniser** force une synchro.
   L'autorisation bancaire dure jusqu'à 180 jours (selon la banque) ; Thunes indique quand il faut
   reconnecter. Yomoni n'a pas d'accès DSP2 pour l'assurance vie : elle reste en saisie manuelle.
 
+  **Comptes ignorés** : certaines banques (BoursoBank notamment) présentent les cartes à débit
+  différé comme des comptes. Thunes les reconnaît (type DSP2 `CARD`, libellé « Carte », « Visa »…,
+  numéro masqué) et les ignore d'office : leurs achats sont déjà comptés par le prélèvement
+  mensuel sur le compte courant. Dans Réglages › Sources de données, chaque connexion liste les
+  comptes transmis : « Ignorer » retire un compte et son historique et la synchro ne le recrée
+  plus ; « Suivre » le réimporte entièrement. Supprimer un compte synchronisé l'ignore aussi.
+
   **Opérations** : au premier branchement, Thunes demande à la banque **tout l'historique
   qu'elle accepte de fournir** (stratégie « longest » d'Enable Banking, pages lues jusqu'au
   bout), puis seulement les derniers jours à chaque synchro. La DSP2 ne garantit que 90 jours ;
@@ -215,3 +222,6 @@ dépassement récurrent par rapport aux budgets passés.
    import en masse de relevés PDF (v0.9.0).
 6. ✅ Refonte après audits métier et UX : cinq écrans sans doublon, budget réel et prévu réunis,
    taux d'épargne unique, palette Ctrl+K, frais et ancienneté dans la fiche du compte (v0.10.0).
+7. ✅ Comptes ignorés à la synchro : les cartes à débit différé sont écartées d'office, chaque
+   compte transmis par la banque peut être ignoré ou de nouveau suivi, et un compte synchronisé
+   supprimé n'est plus recréé (v0.11.0).

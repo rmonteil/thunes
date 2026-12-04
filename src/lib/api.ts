@@ -211,6 +211,15 @@ export interface Link {
   created_at: string;
 }
 
+/** Compte transmis par une banque : suivi, ou ignoré (jamais recréé par la synchro). */
+export interface RemoteAccount {
+  uid: string;
+  name: string;
+  card: boolean;
+  followed: boolean;
+  account_id: number | null;
+}
+
 export interface SyncReport {
   link_id: number;
   label: string;
@@ -934,6 +943,9 @@ export const api = {
   syncLink: (id: number) => invoke<SyncReport>("sync_link", { id }),
   syncAll: () => invoke<SyncReport[]>("sync_all"),
   bankFetchHistory: (id: number) => invoke<SyncReport>("bank_fetch_history", { id }),
+  bankAccounts: (id: number) => invoke<RemoteAccount[]>("bank_accounts", { id }),
+  setBankAccountFollowed: (id: number, uid: string, followed: boolean) =>
+    invoke<void>("set_bank_account_followed", { id, uid, followed }),
   operationsOverview: (scope: Scope | null, filter: OperationFilter) =>
     invoke<OperationsOverview>("operations_overview", { scope, filter }),
   setOperationsCategory: (ids: number[], category: string | null, rule: string | null = null) =>

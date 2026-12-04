@@ -47,6 +47,17 @@ pub struct Config {
     /// Historique des opérations déjà récupéré, par compte (uid).
     #[serde(default)]
     pub history: std::collections::BTreeMap<String, HistoryState>,
+    /// Choix explicites de l'utilisateur, par compte (uid) : `true` = suivi,
+    /// `false` = ignoré. Sans choix, les cartes sont ignorées et le reste suivi.
+    #[serde(default)]
+    pub follow: std::collections::BTreeMap<String, bool>,
+}
+
+impl Config {
+    /// Le compte distant doit-il être synchronisé ?
+    pub fn is_followed(&self, account: &BankAccount) -> bool {
+        self.follow.get(&account.uid).copied().unwrap_or(!account.is_card())
+    }
 }
 
 /// Où en est la récupération des opérations d'un compte.
@@ -73,9 +84,38 @@ pub struct BankAccount {
     pub iban: Option<String>,
     pub currency: Option<String>,
     pub cash_account_type: Option<String>,
+    /// Autres informations transmises (produit, détails, identifiant non IBAN),
+    /// utiles pour reconnaître une carte.
+    #[serde(default)]
+    pub details: String,
 }
 
 impl BankAccount {
+    /// Carte bancaire (débit différé) présentée comme un compte par la banque.
+    /// Indices : type DSP2 « CARD », mots « carte », « Visa »…, numéro de carte masqué.
+    pub fn is_card(&self) -> bool {
+        if self.cash_account_type.as_deref() == Some("CARD") {
+            return true;
+        }
+        let text = format!("{} {}", self.name, self.details).to_lowercase();
+        let words: Vec<&str> = text
+            .split(|c: char| !c.is_alphanumeric() && c != '*')
+            .filter(|w| !w.is_empty())
+            .collect();
+        const CARD_WORDS: [&str; 9] =
+            ["carte", "cartes", "card", "cb", "visa", "mastercard", "amex", "maestro", "electron"];
+        if words.iter().any(|w| CARD_WORDS.contains(w)) {
+            return true;
+        }
+        // numéro masqué : 4974 **** **** 1234, 4974XXXXXXXX1234…
+        let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        compact.split(|c: char| !(c.is_ascii_digit() || c == '*' || c == 'x')).any(|chunk| {
+            let masked = chunk.chars().filter(|c| *c == '*' || *c == 'x').count();
+            let digits = chunk.chars().filter(|c| c.is_ascii_digit()).count();
+            chunk.len() >= 12 && masked >= 4 && digits >= 4
+        })
+    }
+
     /// Libellé lisible : nom du produit, ou fin d'IBAN.
     pub fn display_name(&self) -> String {
         if !self.name.trim().is_empty() {
@@ -158,6 +198,14 @@ struct AuthResponse {
 struct AccountId {
     #[serde(default)]
     iban: Option<String>,
+    #[serde(default)]
+    other: Option<OtherId>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct OtherId {
+    #[serde(default)]
+    identification: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -514,14 +562,27 @@ impl Client {
                     iban: None,
                     currency: None,
                     cash_account_type: None,
+                    details: String::new(),
                 },
-                SessionAccount::Obj(o) => BankAccount {
-                    uid: o.uid,
-                    name: o.name.or(o.product).or(o.details).unwrap_or_default(),
-                    iban: o.account_id.and_then(|i| i.iban),
-                    currency: o.currency,
-                    cash_account_type: o.cash_account_type,
-                },
+                SessionAccount::Obj(o) => {
+                    let (iban, other) = match o.account_id {
+                        Some(i) => (i.iban, i.other.and_then(|x| x.identification)),
+                        None => (None, None),
+                    };
+                    let details = [o.product.clone(), o.details.clone(), other]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    BankAccount {
+                        uid: o.uid,
+                        name: o.name.or(o.product).or(o.details).unwrap_or_default(),
+                        iban,
+                        currency: o.currency,
+                        cash_account_type: o.cash_account_type,
+                        details,
+                    }
+                }
             })
             .collect();
         Ok(Session {
@@ -607,6 +668,7 @@ mod tests {
             iban: None,
             currency: None,
             cash_account_type: t.map(Into::into),
+            details: String::new(),
         };
         assert_eq!(acc("Livret A", None).guess_kind(), AccountKind::LivretA);
         assert_eq!(acc("LDDS", None).guess_kind(), AccountKind::Ldds);
@@ -621,6 +683,52 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_cards() {
+        let acc = |name: &str, details: &str, t: Option<&str>| BankAccount {
+            uid: "u".into(),
+            name: name.into(),
+            iban: None,
+            currency: None,
+            cash_account_type: t.map(Into::into),
+            details: details.into(),
+        };
+        assert!(acc("Compte courant", "", Some("CARD")).is_card());
+        assert!(acc("VISA PREMIER", "", Some("CACC")).is_card());
+        assert!(acc("Carte Ultim", "", None).is_card());
+        assert!(acc("M. Robin", "Visa Classic", None).is_card());
+        assert!(acc("", "4974 **** **** 1234", None).is_card());
+        assert!(acc("Débit différé", "4974XXXXXXXX1234", None).is_card());
+        assert!(!acc("Compte de dépôt", "", Some("CACC")).is_card());
+        assert!(!acc("Livret A", "", Some("SVGS")).is_card());
+        assert!(!acc("Compte Excellence", "FR7630001007941234567890185", None).is_card());
+        assert!(!acc("Boursorama Banque", "", None).is_card());
+    }
+
+    #[test]
+    fn cards_are_ignored_unless_followed() {
+        let mut cfg = Config::default();
+        let card = BankAccount {
+            uid: "c".into(),
+            name: "Visa Premier".into(),
+            iban: None,
+            currency: None,
+            cash_account_type: None,
+            details: String::new(),
+        };
+        let current = BankAccount { uid: "a".into(), name: "Compte de dépôt".into(), ..card.clone() };
+        assert!(!cfg.is_followed(&card));
+        assert!(cfg.is_followed(&current));
+        cfg.follow.insert("c".into(), true);
+        cfg.follow.insert("a".into(), false);
+        assert!(cfg.is_followed(&card));
+        assert!(!cfg.is_followed(&current));
+        // anciennes configurations, sans les nouveaux champs
+        let old: Config = serde_json::from_str(r#"{"app_id":"x","private_key":"k","aspsp_name":"B","aspsp_country":"FR","accounts":[{"uid":"u","name":"n","iban":null,"currency":null,"cash_account_type":null}]}"#).unwrap();
+        assert!(old.follow.is_empty());
+        assert_eq!(old.accounts[0].details, "");
+    }
+
+    #[test]
     fn display_name_falls_back_to_iban() {
         let a = BankAccount {
             uid: "u".into(),
@@ -628,6 +736,7 @@ mod tests {
             iban: Some("FR7630004000031234567890143".into()),
             currency: None,
             cash_account_type: None,
+            details: String::new(),
         };
         assert_eq!(a.display_name(), "Compte …0143");
     }

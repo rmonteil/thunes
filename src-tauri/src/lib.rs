@@ -94,7 +94,7 @@ fn update_account(
 
 #[tauri::command]
 fn delete_account(state: State<'_, AppState>, id: i64) -> Result<()> {
-    state.with_store(|s| s.delete_account(id))
+    state.with_store(|s| sync::delete_account(s, id))
 }
 
 #[tauri::command]
@@ -285,6 +285,8 @@ pub fn run() {
             sync::sync_link,
             sync::sync_all,
             sync::bank_fetch_history,
+            sync::bank_accounts,
+            sync::set_bank_account_followed,
             operations::operations_overview,
             operations::set_operations_category,
             operations::set_operation_note,

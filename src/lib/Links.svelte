@@ -1,6 +1,6 @@
 <script lang="ts">
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { api, errorMessage, type Aspsp, type Link, type SyncReport } from "./api";
+  import { api, errorMessage, type Aspsp, type Link, type RemoteAccount, type SyncReport } from "./api";
   import { tick } from "svelte";
   import { ago } from "./format";
 
@@ -33,6 +33,39 @@
 
   async function load() {
     links = await api.listLinks();
+    const entries = await Promise.all(
+      links
+        .filter((l) => l.provider === "enable_banking")
+        .map(async (l) => [l.id, await api.bankAccounts(l.id).catch(() => [])] as const),
+    );
+    remote = Object.fromEntries(entries);
+  }
+
+  // ------------------------------------- comptes transmis : suivis ou ignorés
+  let remote = $state<Record<number, RemoteAccount[]>>({});
+  let showAccounts = $state<Record<number, boolean>>({});
+  let confirmIgnore = $state<string | null>(null);
+
+  function accountSummary(list: RemoteAccount[]) {
+    const followed = list.filter((a) => a.followed).length;
+    const cards = list.filter((a) => !a.followed && a.card).length;
+    const others = list.length - followed - cards;
+    const parts = [`${followed} compte${followed > 1 ? "s" : ""} suivi${followed > 1 ? "s" : ""}`];
+    if (cards) parts.push(`${cards} carte${cards > 1 ? "s" : ""} ignorée${cards > 1 ? "s" : ""}`);
+    if (others) parts.push(`${others} autre${others > 1 ? "s" : ""} ignoré${others > 1 ? "s" : ""}`);
+    return parts.join(" · ");
+  }
+
+  async function setFollowed(linkId: number, a: RemoteAccount, followed: boolean) {
+    confirmIgnore = null;
+    await api.setBankAccountFollowed(linkId, a.uid, followed);
+    if (followed) {
+      // on récupère tout de suite son solde et son historique
+      await sync(linkId);
+    } else {
+      await load();
+      onChanged();
+    }
   }
   load();
 
@@ -224,6 +257,38 @@
             <div class="small" class:error={!reports[l.id].ok} class:okmsg={reports[l.id].ok}>{reports[l.id].message}</div>
           {:else if l.last_error}
             <div class="small error">{l.last_error}</div>
+          {/if}
+          {#if remote[l.id]?.length}
+            <button class="linklike small accounts-toggle" aria-expanded={!!showAccounts[l.id]}
+              onclick={() => (showAccounts[l.id] = !showAccounts[l.id])}>
+              {showAccounts[l.id] ? "▾" : "▸"} {accountSummary(remote[l.id])}
+            </button>
+            {#if showAccounts[l.id]}
+              <ul class="remote">
+                {#each remote[l.id] as a (a.uid)}
+                  <li class:ignored={!a.followed}>
+                    <span class="rname">
+                      {a.name}
+                      {#if a.card}<span class="pill tag">Carte</span>{/if}
+                    </span>
+                    <span class="muted small">{a.followed ? "Synchronisé" : "Ignoré : jamais réimporté"}</span>
+                    {#if !a.followed}
+                      <button class="btn small" disabled={busy !== null} onclick={() => setFollowed(l.id, a, true)}>Suivre</button>
+                    {:else if confirmIgnore === a.uid}
+                      <button class="btn small danger" onclick={() => setFollowed(l.id, a, false)}
+                        title="Le compte et son historique sont retirés de Thunes">Confirmer</button>
+                    {:else}
+                      <button class="btn small ghost" onclick={() => (confirmIgnore = a.uid)}>Ignorer</button>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+              <p class="muted small">
+                Les cartes à débit différé sont ignorées d'office : leurs achats sont déjà comptés par le
+                prélèvement mensuel sur ton compte courant. Ignorer un compte le retire de Thunes avec son
+                historique ; « Suivre » le réimporte entièrement.
+              </p>
+            {/if}
           {/if}
           {#if l.provider === "coinbase" && l.status === "error"}
             <div class="small muted">Si la clé a été révoquée, supprime cette connexion puis ajoute-en une nouvelle.</div>
@@ -454,6 +519,16 @@
   .pill.err { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
   .pill.warn { background: color-mix(in srgb, var(--series-4) 18%, transparent); color: var(--series-4); }
   .row-actions { display: flex; gap: 6px; }
+  .accounts-toggle { align-self: flex-start; text-decoration: none; color: var(--text-secondary); margin-top: 2px; }
+  .remote { list-style: none; margin: 6px 0 4px; padding: 0; display: flex; flex-direction: column; }
+  .remote li {
+    display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center;
+    padding: 6px 0; border-top: 1px dashed var(--border);
+  }
+  .remote li.ignored .rname { color: var(--text-secondary); text-decoration: line-through; }
+  .rname { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .pill.tag { background: var(--surface-3); color: var(--text-secondary); }
+  .btn.small { padding: 3px 10px; font-size: 12px; }
   .form { display: flex; flex-direction: column; gap: 14px; }
   .form form { display: flex; flex-direction: column; gap: 14px; }
   .help { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }

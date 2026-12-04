@@ -240,6 +240,9 @@
   <footer>
     <button class="btn" onclick={onEdit}>Modifier</button>
     {#if confirmDelete}
+      {#if account.link_id}
+        <span class="muted note">Compte synchronisé : la synchro l'ignorera désormais (réactivable dans Réglages › Sources de données).</span>
+      {/if}
       <button class="btn danger" onclick={deleteAccount}>Confirmer la suppression</button>
     {:else}
       <button class="btn ghost danger" onclick={() => (confirmDelete = true)}>Supprimer…</button>
@@ -287,12 +290,13 @@
   }
   .item:hover { background: var(--surface-2); }
   .small { padding: 2px 8px; }
+  .note { font-size: 12px; flex-basis: 100%; }
   .meta { display: flex; flex-direction: column; gap: 8px; }
   .meta h3 { font-size: 12px; font-weight: 500; }
   .pct { position: relative; display: block; }
   .pct .input { width: 100%; padding-right: 28px; text-align: right; }
   .pct em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); font-size: 12px; }
   .stale { color: var(--warn); }
-  footer { display: flex; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 16px; }
+  footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 16px; }
   p { margin: 0; }
 </style>

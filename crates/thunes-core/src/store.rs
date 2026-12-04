@@ -477,6 +477,31 @@ impl Store {
         Ok(())
     }
 
+    /// Compte Thunes déjà associé à un compte distant, s'il existe.
+    pub fn find_linked_account(&self, link_id: i64, external_id: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id FROM accounts WHERE link_id = ?1 AND external_id = ?2",
+                params![link_id, external_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Connexion et identifiant distant d'un compte synchronisé.
+    pub fn account_remote(&self, id: i64) -> Result<Option<(i64, String)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT link_id, external_id FROM accounts
+                 WHERE id = ?1 AND link_id IS NOT NULL AND external_id IS NOT NULL",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
     /// Retrouve le compte Thunes associé à un compte distant, ou le crée.
     /// Un compte existant n'est pas renommé : l'utilisateur garde la main.
     pub fn upsert_linked_account(
@@ -485,15 +510,7 @@ impl Store {
         external_id: &str,
         new: &NewAccount,
     ) -> Result<Account> {
-        let existing: Option<i64> = self
-            .conn
-            .query_row(
-                "SELECT id FROM accounts WHERE link_id = ?1 AND external_id = ?2",
-                params![link_id, external_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(id) = existing {
+        if let Some(id) = self.find_linked_account(link_id, external_id)? {
             return self.get_account(id);
         }
         let account = self.create_account(new)?;
@@ -960,6 +977,9 @@ mod tests {
         assert_eq!(a1.id, a2.id);
         assert_eq!(a2.name, "Mes cryptos", "un compte existant n'est pas renommé");
         assert_eq!(a2.link_id, Some(link.id));
+        assert_eq!(s.find_linked_account(link.id, "wallet").unwrap(), Some(a1.id));
+        assert_eq!(s.find_linked_account(link.id, "autre").unwrap(), None);
+        assert_eq!(s.account_remote(a1.id).unwrap(), Some((link.id, "wallet".to_string())));
 
         s.record_sync(link.id, LinkStatus::Active, None).unwrap();
         assert!(s.get_link(link.id).unwrap().last_sync_at.is_some());
