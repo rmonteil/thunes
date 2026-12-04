@@ -27,6 +27,7 @@ struct F {
     last_backup: Option<NaiveDate>,
     dismissed: HashSet<String>,
     payslips: Vec<Payslip>,
+    payslips_to_check: usize,
     notice: Option<TaxNotice>,
 }
 
@@ -42,6 +43,7 @@ impl F {
             last_backup: Some(d("2026-11-20")),
             dismissed: HashSet::new(),
             payslips: vec![],
+            payslips_to_check: 0,
             notice: None,
         }
     }
@@ -59,6 +61,7 @@ impl F {
             union: self.union,
             contracts: &[],
             payslips: &self.payslips,
+            payslips_to_check: self.payslips_to_check,
             tax_notice: self.notice.as_ref(),
             properties: &[],
             market_deps: &deps,

@@ -8,7 +8,7 @@
   // et le plafond PER (Objectifs) part de leur net imposable.
   import {
     api, errorMessage,
-    type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type PayslipEra, type SalaryOverview, type Scope,
+    type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type PayslipEra, type QueuedPayslip, type SalaryOverview, type Scope,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
@@ -16,6 +16,7 @@
   import { GLOSSARY, PAYSLIP_HELP } from "./help";
   import { amountField, money, money0, moneyCompact, parseAmount, percent, shareOf, today } from "./format";
   import { go, nav, openBudgetEditor, openImport } from "./nav.svelte";
+  import { loadGaps } from "./gaps.svelte";
   import { cssVar } from "./theme.svelte";
 
   let {
@@ -117,9 +118,14 @@
 
   // ------------------------------------------------ saisie et import d'un bulletin
 
-  type Editing = { p: Payslip; evidence: Record<string, string>; notes: string[]; file: string | null };
+  // `draft` : bulletin importé en cours de vérification (sinon saisie ou correction).
+  type Editing = { p: Payslip; evidence: Record<string, string>; notes: string[]; file: string | null; draft?: PayslipDraft };
   let editing = $state<Editing | null>(null);
-  let queue = $state<{ file: string; draft: PayslipDraft }[]>([]);
+  // Bulletins importés qui restent à vérifier après celui affiché. La file est
+  // gardée dans le coffre : fermer l'application ne perd rien.
+  let queue = $state<QueuedPayslip[]>([]);
+  let importNote = $state("");
+  let savedSkipped = $state<QueuedPayslip[]>([]);
   let queueTotal = $state(0);
   let readErrors = $state<string[]>([]);
   let reading = $state(false);
@@ -190,7 +196,83 @@
   function next() {
     const item = queue.shift();
     formError = "";
-    editing = item ? { p: item.draft.payslip, evidence: item.draft.evidence, notes: item.draft.notes, file: item.file } : null;
+    editing = item ? { p: item.draft.payslip, evidence: item.draft.evidence, notes: item.draft.notes, file: item.file, draft: item.draft } : null;
+  }
+
+  // ------------------------------------------------ file « à vérifier », gardée dans le coffre
+
+  function current(): QueuedPayslip | null {
+    return editing?.draft ? { file: editing.file ?? "", draft: { ...editing.draft, payslip: editing.p } } : null;
+  }
+  let persistTimer: ReturnType<typeof setTimeout> | undefined;
+  async function persist() {
+    clearTimeout(persistTimer);
+    const c = current();
+    try {
+      await api.setPayslipQueue($state.snapshot(c ? [c, ...queue] : queue) as QueuedPayslip[]);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  async function loadQueue() {
+    try {
+      const q = await api.payslipQueue();
+      if (!editing?.draft) queue = q ?? [];
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  loadQueue();
+  function resume() {
+    if (!queue.length) return;
+    queueTotal = queue.length;
+    next();
+  }
+  // Fermer : le bulletin affiché retourne en tête de file, corrections comprises.
+  async function closeEditor() {
+    const c = current();
+    editing = null;
+    if (!c) return;
+    queue.unshift(c);
+    await persist();
+    loadGaps();
+  }
+  async function skip() {
+    next();
+    await persist();
+    loadGaps();
+  }
+  $effect(() => {
+    if (nav.intent === "payslip_queue" && ov) {
+      nav.intent = null;
+      untrack(async () => {
+        if (!editing?.draft) await loadQueue();
+        if (!editing) resume();
+      });
+    }
+  });
+  // Ajoute les bulletins lus à la file, sans doublon (côté coffre).
+  async function enqueue(found: QueuedPayslip[], includeSaved: boolean) {
+    if (editing?.draft) await persist();
+    const res = await api.enqueuePayslips(found, includeSaved);
+    queue = editing?.draft ? res.queue.slice(1) : res.queue;
+    const parts: string[] = [];
+    if (res.added) parts.push(res.added > 1 ? `${res.added} bulletins ajoutés à la vérification.` : "1 bulletin ajouté à la vérification.");
+    if (res.already_queued) parts.push(res.already_queued > 1 ? `${res.already_queued} étaient déjà en attente : tes corrections sont gardées.` : "1 était déjà en attente : tes corrections sont gardées.");
+    if (!includeSaved) savedSkipped = res.already_saved;
+    importNote = parts.join(" ");
+    if (editing) queueTotal += res.added;
+    else if (queue.length) resume();
+    loadGaps();
+  }
+  async function includeSaved() {
+    const items = savedSkipped;
+    savedSkipped = [];
+    try {
+      await enqueue(items, true);
+    } catch (e) {
+      error = errorMessage(e);
+    }
   }
 
   let fileInput: HTMLInputElement | undefined = $state();
@@ -202,7 +284,9 @@
     readErrors = [];
     const list = Array.from(files);
     progress = { done: 0, total: list.length };
-    const found: { file: string; draft: PayslipDraft }[] = [];
+    importNote = "";
+    savedSkipped = [];
+    const found: QueuedPayslip[] = [];
     // Deux fichiers à la fois : un scan prend quelques secondes à lire.
     let nextIndex = 0;
     async function worker() {
@@ -227,10 +311,11 @@
     for (const f of found) if (f.draft.payslip.employer) counts.set(f.draft.payslip.employer, (counts.get(f.draft.payslip.employer) ?? 0) + 1);
     const usual = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ov?.payslips[0]?.employer ?? "";
     for (const f of found) if (!f.draft.payslip.employer && usual) f.draft.payslip.employer = usual;
-    found.sort((a, b) => a.draft.payslip.month.localeCompare(b.draft.payslip.month));
-    queue = found;
-    queueTotal = found.length;
-    if (found.length) next();
+    try {
+      if (found.length) await enqueue(found, false);
+    } catch (e) {
+      error = errorMessage(e);
+    }
   }
 
   function setAmount(key: keyof Payslip, raw: string, input: HTMLInputElement) {
@@ -292,6 +377,11 @@
   $effect(() => {
     if (!editing) return;
     const snap = $state.snapshot(editing.p) as Payslip;
+    // Correction en cours d'un bulletin importé : gardée au fil de la saisie.
+    if (untrack(() => editing?.draft)) {
+      clearTimeout(persistTimer);
+      persistTimer = setTimeout(persist, 800);
+    }
     clearTimeout(checkTimer);
     checkTimer = setTimeout(async () => {
       try {
@@ -312,8 +402,10 @@
     try {
       await api.savePayslip($state.snapshot(p) as Payslip);
       formError = "";
-      if (queue.length) next();
+      const fromQueue = !!editing.draft;
+      if (queue.length && fromQueue) next();
       else editing = null;
+      if (fromQueue) await persist();
       await load();
       onChanged();
     } catch (e) {
@@ -420,6 +512,18 @@
   </div>
   {#if error}<p class="error">{error}</p>{/if}
   {#each readErrors as e}<p class="field-warn">{e}</p>{/each}
+  {#if importNote || savedSkipped.length}
+    <p class="muted small">{importNote}
+      {#if savedSkipped.length}{savedSkipped.length > 1 ? `${savedSkipped.length} bulletins sont déjà enregistrés pour leur mois` : "1 bulletin est déjà enregistré pour son mois"} : laissés de côté pour ne pas écraser tes corrections.
+        <button class="bridge" onclick={includeSaved}>Les vérifier quand même</button>{/if}</p>
+  {/if}
+  {#if queue.length && !editing}
+    <div class="card queue-banner">
+      <span><b>{queue.length > 1 ? `${queue.length} bulletins importés à vérifier` : "1 bulletin importé à vérifier"}</b>
+        <span class="muted small">Gardés là où tu t'es arrêté, corrections comprises. Ils ne comptent qu'une fois validés.</span></span>
+      <button class="btn primary" onclick={resume}>Reprendre la vérification</button>
+    </div>
+  {/if}
 
   {#if ov && r && r.payslips === 0}
     <div class="card empty">
@@ -601,14 +705,14 @@
 {#if editing}
   {@const ed = editing}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (editing = null)}>
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && closeEditor()}>
     <aside class="drawer" aria-label="Bulletin de paie">
       <header>
         <h2>{ed.file ? `Vérifier le bulletin ${queueTotal - queue.length} sur ${queueTotal}` : ed.p.id ? "Corriger le bulletin" : "Nouveau bulletin"}</h2>
-        <button class="btn ghost" onclick={() => (editing = null)} aria-label="Fermer">✕</button>
+        <button class="btn ghost" onclick={closeEditor} aria-label="Fermer" title={ed.draft ? "Fermer : ce bulletin et les suivants restent à vérifier, même après avoir quitté Thunes" : "Fermer"}>✕</button>
       </header>
       {#if ed.file}
-        <p class="muted small">Lu dans <b>{ed.file}</b>{queue.length ? ` (encore ${queue.length} après celui-ci)` : ""}. Compare chaque montant avec ton bulletin : la ligne d'où il vient est indiquée dessous. Rien n'est enregistré avant ta validation.</p>
+        <p class="muted small">Lu dans <b>{ed.file}</b>{queue.length ? ` (encore ${queue.length} après celui-ci)` : ""}. Compare chaque montant avec ton bulletin : la ligne d'où il vient est indiquée dessous. Rien ne compte avant ta validation. Tu peux fermer à tout moment, même l'application : la vérification reprendra ici, corrections comprises.</p>
         {#each ed.notes as n}<p class="field-warn">{n}</p>{/each}
       {/if}
       {#if era && era.facts.length && ed.p.month.length === 7}
@@ -662,7 +766,8 @@
       {#if formError}<p class="field-error">{formError}</p>{/if}
       <div class="drawer-actions">
         <button class="btn primary" onclick={save} disabled={saving}>{ed.file && queue.length ? "Enregistrer et passer au suivant" : "Enregistrer"}</button>
-        {#if ed.file}<button class="btn" onclick={next}>{queue.length ? "Ignorer ce bulletin" : "Ignorer"}</button>{/if}
+        {#if ed.draft}<button class="btn" onclick={skip} title="Retire ce bulletin de la file sans l'enregistrer">{queue.length ? "Ignorer ce bulletin" : "Ignorer"}</button>
+          <button class="btn ghost" onclick={closeEditor}>Finir plus tard</button>{/if}
         {#if ed.p.id}<button class="btn ghost danger" onclick={() => remove(ed.p)}>{armed === `le bulletin de ${monthLabel(ed.p.month, true)}` ? "Confirmer la suppression" : "Supprimer"}</button>{/if}
       </div>
     </aside>
@@ -721,6 +826,8 @@
   .intro { max-width: 520px; }
   .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .empty { align-items: flex-start; }
+  .queue-banner { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-color: var(--accent); }
+  .queue-banner > span { display: flex; flex-direction: column; gap: 2px; }
   .empty-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
   h3 { font-size: 14px; font-weight: 600; margin: 0; }
   p { margin: 0; }

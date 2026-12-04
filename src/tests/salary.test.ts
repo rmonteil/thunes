@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { cmd: string; args: unknown }[] = [];
 let readMonth = "2026-04";
+// File « à vérifier » telle que le coffre la garde.
+let stored: { file: string; draft: { payslip: { month: string } } }[] = [];
 const slip = {
   id: 1, person_id: 1, month: "2026-03", employer: "ACME SAS", gross_cents: 450000, net_before_tax_cents: 342000,
   net_taxable_cents: 361000, tax_cents: 27075, tax_rate: 0.075, net_paid_cents: 305925, bonus_cents: 50000,
@@ -70,6 +72,17 @@ vi.mock("@tauri-apps/api/core", () => ({
       }
       case "save_payslip":
         return 2;
+      case "payslip_queue":
+        return stored;
+      case "set_payslip_queue":
+        stored = (args as { queue: typeof stored }).queue;
+        return null;
+      case "enqueue_payslips": {
+        const items = (args as { items: typeof stored }).items;
+        const fresh = items.filter((i) => !stored.some((q) => q.draft.payslip.month === i.draft.payslip.month));
+        stored = [...stored, ...fresh];
+        return { queue: stored, added: fresh.length, already_queued: items.length - fresh.length, already_saved: [] };
+      }
       default:
         return null;
     }
@@ -95,6 +108,7 @@ describe("écran Salaire", () => {
     vi.useFakeTimers();
     calls.length = 0;
     readMonth = "2026-04";
+    stored = [];
     target = document.body.appendChild(document.createElement("div"));
   });
   afterEach(() => {
@@ -148,6 +162,38 @@ describe("écran Salaire", () => {
     expect(saved.payslip.month).toBe("2026-04");
     expect(saved.payslip.net_paid_cents).toBe(305925);
     expect(target.querySelector('aside[aria-label="Bulletin de paie"]')).toBeNull();
+    expect(stored).toEqual([]);
+  });
+
+  it("garde les bulletins à vérifier : fermer puis reprendre, même après redémarrage", async () => {
+    app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
+    await settle();
+    const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([new Uint8Array([37, 80, 68, 70])], "bulletin-avril.pdf", { type: "application/pdf" });
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array([37, 80, 68, 70]).buffer });
+    Object.defineProperty(input, "files", { value: [file] });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    flushSync();
+    expect(stored).toHaveLength(1);
+    let drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
+    [...drawer.querySelectorAll("button")].find((b) => b.textContent === "Finir plus tard")!.click();
+    await settle();
+    expect(target.querySelector('aside[aria-label="Bulletin de paie"]')).toBeNull();
+    expect(stored).toHaveLength(1);
+    // « Redémarrage » : un nouvel écran retrouve la file dans le coffre
+    unmount(app);
+    target.innerHTML = "";
+    app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
+    await settle();
+    expect(target.textContent).toContain("1 bulletin importé à vérifier");
+    [...target.querySelectorAll("button")].find((b) => b.textContent === "Reprendre la vérification")!.click();
+    await settle();
+    flushSync();
+    drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
+    expect(drawer.textContent).toContain("bulletin-avril.pdf");
+    // Rien n'a été enregistré en chemin
+    expect(calls.filter((c) => c.cmd === "save_payslip")).toHaveLength(0);
   });
 
   it("bulletin de 2014 : ni impôt à la source ni net avant impôt réclamés", async () => {

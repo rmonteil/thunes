@@ -11,6 +11,7 @@ use thunes_core::model::{AccountKind, Cents};
 use thunes_core::people::{Person, Relation, Scope};
 use thunes_core::salary::pdf::{self, PayslipDraft};
 use thunes_core::salary::{self, Advice, AdviceInputs, PayExtra, Payslip, SalaryReport, TaxEstimate, TaxHousehold, TaxNotice, tax};
+use thunes_core::store::{QueueAdd, QueuedPayslip};
 use thunes_core::{Error, Result, Store};
 
 use crate::AppState;
@@ -268,6 +269,24 @@ pub async fn payslip_read(state: State<'_, AppState>, bytes: Vec<u8>) -> Result<
         }
     }
     Ok(drafts)
+}
+
+/// Bulletins importés qui attendent d'être vérifiés (repris à la réouverture).
+#[tauri::command]
+pub fn payslip_queue(state: State<'_, AppState>) -> Result<Vec<QueuedPayslip>> {
+    state.with_store(|s| s.payslip_queue())
+}
+
+/// Ajoute des bulletins lus à la file, sans doublon.
+#[tauri::command]
+pub fn enqueue_payslips(state: State<'_, AppState>, items: Vec<QueuedPayslip>, include_saved: bool) -> Result<QueueAdd> {
+    state.with_store(|s| s.enqueue_payslips(items, include_saved))
+}
+
+/// Remplace la file : bulletin validé ou ignoré, correction en cours.
+#[tauri::command]
+pub fn set_payslip_queue(state: State<'_, AppState>, queue: Vec<QueuedPayslip>) -> Result<()> {
+    state.with_store(|s| s.set_payslip_queue(&queue))
 }
 
 /// Relie la ligne « Salaire » du budget d'une personne à ses bulletins (la crée

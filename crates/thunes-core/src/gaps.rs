@@ -150,6 +150,8 @@ pub struct Inputs<'a> {
     pub union: Option<Union>,
     pub contracts: &'a [Contract],
     pub payslips: &'a [Payslip],
+    /// Bulletins importés qui attendent d'être vérifiés.
+    pub payslips_to_check: usize,
     pub tax_notice: Option<&'a TaxNotice>,
     pub properties: &'a [Property],
     /// Départements dont les prix du marché sont téléchargés.
@@ -601,6 +603,16 @@ pub fn report(inp: &Inputs) -> Report {
             fix: Some(Fix::open("budget", "operations", "uncategorized", "Classer mes opérations")),
             account_id: None,
         }));
+    }
+
+    // Bulletins importés, vérification commencée mais pas finie : ils ne comptent pas encore.
+    if inp.payslips_to_check > 0 {
+        let n = inp.payslips_to_check;
+        c.check(Weight::Utile, gap(
+            "slipqueue".into(), Area::Budget, Weight::Utile,
+            format!("{} à vérifier", plural(n, "bulletin importé", "bulletins importés")),
+            "Ils sont gardés là où tu t'es arrêté, mais ne comptent dans ton salaire, ton budget et ton plafond PER qu'une fois validés.".into(),
+            Some(Fix::open("budget", "salaire", "payslip_queue", "Reprendre la vérification")), None));
     }
 
     // Bulletins de paie : salaire déclaré au budget sans bulletin, ou mois manquants.
