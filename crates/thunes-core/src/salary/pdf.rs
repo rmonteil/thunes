@@ -829,6 +829,21 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
         }
         p.tax_cents = None;
         p.tax_rate = None;
+        // Fin 2018, le « net payé » imprimé n'était qu'un net indicatif après
+        // une simulation d'impôt : le salarié a reçu le net avant impôt.
+        if texts.iter().any(|t| has(t, &["net indicatif", "avant mise en oeuvre"]))
+            && let Some(n) = p.net_before_tax_cents
+            && n > p.net_paid_cents
+        {
+            notes.push(format!(
+                "Le net payé imprimé ({}) n'était qu'une simulation avant le prélèvement à la source : le net versé est le net avant impôt ({}).",
+                super::euros(p.net_paid_cents),
+                super::euros(n)
+            ));
+            p.net_paid_cents = n;
+            let line = ev.get("net_before_tax").cloned().unwrap_or_default();
+            ev.insert("net_paid".into(), format!("{line} (le net payé imprimé était indicatif)"));
+        }
         // Avant 2019, le net à payer est aussi le net avant impôt.
         if p.net_before_tax_cents.is_some_and(|n| n == p.net_paid_cents) {
             p.net_before_tax_cents = None;

@@ -2396,7 +2396,7 @@ export interface SalaryAdvice {
 }
 export interface SalaryOverview {
   /** Bulletins importés à qui il manque un détail facultatif, du plus récent au plus ancien. */
-  to_complete: { id: number; missing: string[] }[];
+  to_complete: { id: number; missing: string[]; /** Champs du formulaire (`health_cents`…), montrés en premier. */ fields: (keyof Payslip)[] }[];
   report: SalaryReport;
   advice: SalaryAdvice;
   payslips: Payslip[];

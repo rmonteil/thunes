@@ -3,7 +3,7 @@
   import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
   import Seg from "./Seg.svelte";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { dropzone } from "./drop.svelte";
   // Revenus et impôt › Salaire : bulletins de paie (saisis ou importés en PDF, vérifiés
   // avant enregistrement), évolution année par année face à l'inflation, et ce
@@ -24,6 +24,7 @@
   import { loadGaps } from "./gaps.svelte";
   import { hostImport, importJob, runImport } from "./imports.svelte";
   import { cssVar } from "./theme.svelte";
+  import { missingDetails, missingRequired, type PayslipField } from "./payslipFields";
 
   let {
     scope,
@@ -461,6 +462,54 @@
     return p.net_before_tax_cents - p.tax_cents - (p.meal_employee_cents ?? 0);
   });
 
+  // Champs à mettre en avant : ce qui manque encore sur un bulletin importé
+  // (indispensables en orange, détails facultatifs en pointillé), ou les détails
+  // à compléter. Recalculé à chaque saisie : le surlignage s'en va quand c'est rempli.
+  const missingReq = $derived.by((): Set<PayslipField> => {
+    const ed = editing;
+    return new Set(ed && (ed.file || completing) ? missingRequired(ed.p, era) : []);
+  });
+  const missingOpt = $derived.by((): Set<PayslipField> => {
+    const ed = editing;
+    if (!ed || !(ed.file || completing)) return new Set();
+    return new Set([...missingDetails(ed.p, era), ...(focusFields ?? [])].filter((k) => ed.p[k] === null));
+  });
+  // Complétion des détails : seuls les champs manquants sont montrés d'abord,
+  // le reste du bulletin (déjà enregistré) est replié dessous. Figé à
+  // l'ouverture pour que le champ ne disparaisse pas pendant la saisie.
+  const focusFields = $derived.by((): PayslipField[] | null => {
+    const ed = editing;
+    if (!ed || ed.file || !completing) return null;
+    const f = (ov?.to_complete ?? []).find((t) => t.id === ed.p.id)?.fields;
+    return f?.length ? f : null;
+  });
+  const FIELD_LABELS: Partial<Record<PayslipField, string>> = { month: "Mois", employer: "Employeur" };
+  function labelOf(k: PayslipField): string {
+    const f = [...AMOUNTS, ...DETAILS].find((x) => x.key === k);
+    return f ? fieldLabel(f) : (FIELD_LABELS[k] ?? String(k));
+  }
+  let drawerEl = $state<HTMLElement | undefined>();
+  function focusField(k: PayslipField) {
+    const el = drawerEl?.querySelector<HTMLElement>(`[data-key="${k}"] input, [data-key="${k}"] select`);
+    if (!el) return;
+    el.closest("details")?.setAttribute("open", "");
+    el.focus();
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  // Ouverture d'un bulletin à vérifier ou à compléter : curseur sur le premier champ manquant.
+  let focusedFor: Editing | null = null;
+  $effect(() => {
+    const ed = editing;
+    if (!ed || !drawerEl || ed === focusedFor) return;
+    focusedFor = ed;
+    if (!(ed.file || completing)) return;
+    tick().then(() => {
+      if (editing !== ed) return;
+      const first = drawerEl?.querySelector<HTMLElement>(".focus [data-key] input, .missing input, .missing select, .missing-opt input");
+      first?.focus();
+    });
+  });
+
   // Contrôles de cohérence en direct (jamais bloquants), calculés côté Rust.
   let checkTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
@@ -810,7 +859,7 @@
   {@const ed = editing}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" use:backdrop={() => closeEditor()}>
-    <aside class="drawer" aria-label="Bulletin de paie">
+    <aside class="drawer" aria-label="Bulletin de paie" bind:this={drawerEl}>
       <header>
         <h2>{ed.file ? `Vérifier le bulletin ${queueTotal - queue.length} sur ${queueTotal}` : completing ? `Compléter le bulletin de ${monthLabel(ed.p.month, true)}` : ed.p.id ? "Corriger le bulletin" : "Nouveau bulletin"}</h2>
         <button class="btn ghost" onclick={closeEditor} aria-label="Fermer" title={ed.draft ? "Fermer : ce bulletin et les suivants restent à vérifier, même après avoir quitté Thunes" : "Fermer"}>✕</button>
@@ -822,54 +871,86 @@
       {#if ed.file}
         <p class="muted small">Lu dans <b>{ed.file}</b>{queue.length ? ` (encore ${queue.length} après celui-ci)` : ""}. Compare chaque montant avec ton bulletin : la ligne d'où il vient est indiquée dessous. Rien ne compte avant ta validation. Tu peux fermer à tout moment, même l'application : la vérification reprendra ici, corrections comprises.</p>
         {#each ed.notes as n}<p class="field-warn">{n}</p>{/each}
+        {#if missingReq.size || missingOpt.size}
+          <div class="todo-fields" role="group" aria-label="Champs à remplir">
+            {#if missingReq.size}<span class="small"><b>À remplir :</b></span>
+              {#each [...missingReq] as k (k)}<button type="button" class="chip req" onclick={() => focusField(k)}>{labelOf(k)}</button>{/each}{/if}
+            {#if missingOpt.size}<span class="small muted">{missingReq.size ? "puis, si tu veux" : "Facultatif, si tu veux"} :</span>
+              {#each [...missingOpt] as k (k)}<button type="button" class="chip opt" onclick={() => focusField(k)}>{labelOf(k)}</button>{/each}{/if}
+          </div>
+        {/if}
       {/if}
-      {#if era && era.facts.length && ed.p.month.length === 7}
+      {#if era && era.facts.length && ed.p.month.length === 7 && !focusFields}
         <details class="era" open={!era.withholding}>
           <summary>Bulletin de {ed.p.month.slice(0, 4)} : {era.withholding ? "à savoir pour le lire" : "pas de prélèvement à la source, à savoir pour le lire"}</summary>
           <ul>{#each era.facts as f}<li><b>{f.title}.</b> {f.text}</li>{/each}</ul>
         </details>
       {/if}
-      <div class="form">
-        {#if persons.length > 1}
-          <label class="field"><span>Personne</span>
-            <select class="input" bind:value={ed.p.person_id}>{#each persons as p}<option value={p.id}>{p.name}</option>{/each}</select></label>
-        {/if}
-        <label class="field"><span>Mois <Help entry={PAYSLIP_HELP.month} /></span>
-          <input class="input" type="month" max={today().slice(0, 7)} bind:value={ed.p.month} /></label>
-        <label class="field"><span>Employeur <Help entry={PAYSLIP_HELP.employer} /></span>
-          <Autocomplete placeholder="Ex. : ACME SAS" bind:value={ed.p.employer}
-            options={(ov?.employers ?? []).map((e) => ({ label: e, hint: "déjà saisi" }))} /></label>
-        {#each AMOUNTS.filter((f) => !hidden(f.key, ed.p)) as f (f.key)}
-          {@const v = ed.p[f.key] as number | null}
-          <label class="field"><span>{fieldLabel(f)} <Help entry={PAYSLIP_HELP[f.key]} /></span>
-            <div class="amount"><input class="input num" inputmode="decimal" placeholder={f.key === "net_paid_cents" ? "obligatoire" : "facultatif"}
-              value={v ? amountField(v) : v === 0 && f.key === "tax_cents" ? "0" : ""} onchange={(e) => setAmount(f.key, e.currentTarget.value, e.currentTarget)} /><em>€</em></div>
-            {#if ed.evidence[EVIDENCE_KEY[f.key] ?? ""]}<small class="evidence">Lu : « {ed.evidence[EVIDENCE_KEY[f.key] ?? ""]} »</small>{/if}
-            {#if f.key === "net_paid_cents" && suggestedNet !== null}
-              <button class="bridge small" type="button" onclick={() => ed.p.net_paid_cents = suggestedNet ?? 0}>Calculer : {money(suggestedNet)}</button>
-            {/if}
-          </label>
-          {#if f.key === "tax_cents" && (era?.withholding ?? true)}
-            <label class="field"><span>Taux du prélèvement <Help entry={PAYSLIP_HELP.tax_rate} /></span>
-              <div class="amount"><input class="input num" inputmode="decimal" placeholder="ex. 5,4"
-                value={ed.p.tax_rate !== null ? String(Math.round(ed.p.tax_rate * 1000) / 10).replace(".", ",") : ""} onchange={(e) => setRate(e.currentTarget.value)} /><em>%</em></div></label>
+      {#snippet amountRow(f: { key: keyof Payslip; label: string }, optional: boolean)}
+        {@const v = ed.p[f.key] as number | null}
+        <label class="field" class:missing={missingReq.has(f.key)} class:missing-opt={missingOpt.has(f.key)} data-key={f.key}>
+          <span>{fieldLabel(f)} <Help entry={PAYSLIP_HELP[f.key]} />
+            {#if missingReq.has(f.key)}<em class="flag">à remplir</em>{:else if missingOpt.has(f.key)}<em class="flag opt">manquant</em>{/if}</span>
+          <div class="amount"><input class="input num" inputmode="decimal" placeholder={f.key === "net_paid_cents" ? "obligatoire" : "facultatif"}
+            value={v ? amountField(v) : v === 0 && f.key === "tax_cents" ? "0" : ""} onchange={(e) => setAmount(f.key, e.currentTarget.value, e.currentTarget)} /><em>€</em></div>
+          {#if ed.evidence[EVIDENCE_KEY[f.key] ?? ""]}<small class="evidence">Lu : « {ed.evidence[EVIDENCE_KEY[f.key] ?? ""]} »</small>{/if}
+          {#if !optional && f.key === "net_paid_cents" && suggestedNet !== null}
+            <button class="bridge small" type="button" onclick={() => ed.p.net_paid_cents = suggestedNet ?? 0}>Calculer : {money(suggestedNet)}</button>
           {/if}
-        {/each}
-      </div>
-      <details open={!!ed.file || completing || DETAILS.some((d) => ed.p[d.key] !== null)}>
-        <summary>Primes, mutuelle, titres-restaurant… (facultatif)</summary>
+        </label>
+        {#if f.key === "tax_cents" && (era?.withholding ?? true)}
+          <label class="field" data-key="tax_rate"><span>Taux du prélèvement <Help entry={PAYSLIP_HELP.tax_rate} /></span>
+            <div class="amount"><input class="input num" inputmode="decimal" placeholder="ex. 5,4"
+              value={ed.p.tax_rate !== null ? String(Math.round(ed.p.tax_rate * 1000) / 10).replace(".", ",") : ""} onchange={(e) => setRate(e.currentTarget.value)} /><em>%</em></div></label>
+        {/if}
+      {/snippet}
+      {#snippet mainForm()}
         <div class="form">
-          {#each DETAILS as f (f.key)}
-            {@const v = ed.p[f.key] as number | null}
-            <label class="field"><span>{fieldLabel(f)} <Help entry={PAYSLIP_HELP[f.key]} /></span>
-              <div class="amount"><input class="input num" inputmode="decimal" placeholder="facultatif"
-                value={v ? amountField(v) : ""} onchange={(e) => setAmount(f.key, e.currentTarget.value, e.currentTarget)} /><em>€</em></div>
-              {#if ed.evidence[EVIDENCE_KEY[f.key] ?? ""]}<small class="evidence">Lu : « {ed.evidence[EVIDENCE_KEY[f.key] ?? ""]} »</small>{/if}
-            </label>
+          {#if persons.length > 1}
+            <label class="field"><span>Personne</span>
+              <select class="input" bind:value={ed.p.person_id}>{#each persons as p}<option value={p.id}>{p.name}</option>{/each}</select></label>
+          {/if}
+          <label class="field" class:missing={missingReq.has("month")} data-key="month"><span>Mois <Help entry={PAYSLIP_HELP.month} />
+            {#if missingReq.has("month")}<em class="flag">à remplir</em>{/if}</span>
+            <input class="input" type="month" max={today().slice(0, 7)} bind:value={ed.p.month} /></label>
+          <label class="field" class:missing={missingReq.has("employer")} data-key="employer"><span>Employeur <Help entry={PAYSLIP_HELP.employer} />
+            {#if missingReq.has("employer")}<em class="flag">à remplir</em>{/if}</span>
+            <Autocomplete placeholder="Ex. : ACME SAS" bind:value={ed.p.employer}
+              options={(ov?.employers ?? []).map((e) => ({ label: e, hint: "déjà saisi" }))} /></label>
+          {#each AMOUNTS.filter((f) => !hidden(f.key, ed.p)) as f (f.key)}
+            {@render amountRow(f, false)}
           {/each}
-          <label class="field wide"><span>Note</span><input class="input" placeholder="Ex. : augmentation, changement de poste, arrêt maladie…" bind:value={ed.p.note} /></label>
         </div>
-      </details>
+      {/snippet}
+      {#if focusFields}
+        <!-- Complétion : d'abord les seuls champs qui manquent. -->
+        <div class="form focus">
+          {#each DETAILS.filter((d) => focusFields?.includes(d.key)) as f (f.key)}
+            {@render amountRow(f, true)}
+          {/each}
+        </div>
+        <details>
+          <summary>Voir tout le bulletin de {monthLabel(ed.p.month, true)}</summary>
+          {@render mainForm()}
+          <div class="form">
+            {#each DETAILS.filter((d) => !focusFields?.includes(d.key)) as f (f.key)}
+              {@render amountRow(f, true)}
+            {/each}
+            <label class="field wide"><span>Note</span><input class="input" placeholder="Ex. : augmentation, changement de poste, arrêt maladie…" bind:value={ed.p.note} /></label>
+          </div>
+        </details>
+      {:else}
+        {@render mainForm()}
+        <details open={!!ed.file || completing || DETAILS.some((d) => ed.p[d.key] !== null)}>
+          <summary>Primes, mutuelle, titres-restaurant… (facultatif)</summary>
+          <div class="form">
+            {#each DETAILS as f (f.key)}
+              {@render amountRow(f, true)}
+            {/each}
+            <label class="field wide"><span>Note</span><input class="input" placeholder="Ex. : augmentation, changement de poste, arrêt maladie…" bind:value={ed.p.note} /></label>
+          </div>
+        </details>
+      {/if}
       {#each checks as c}<p class="field-warn">{c}</p>{/each}
       {#if formError}<p class="field-error">{formError}</p>{/if}
       <div class="drawer-actions">
@@ -986,6 +1067,16 @@
   .amount { position: relative; }
   .amount .input { width: 100%; padding-right: 40px; text-align: right; }
   .amount em { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); pointer-events: none; font-size: 12px; }
+  /* Champs manquants mis en avant : indispensables en orange, facultatifs en pointillé. */
+  .field.missing .input, .field.missing :global(input) { border-color: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 25%, transparent); }
+  .field.missing-opt .input { border-style: dashed; border-color: var(--accent); }
+  .flag { font-style: normal; font-size: 12px; font-weight: 600; color: var(--warn); margin-left: 4px; }
+  .flag.opt { color: var(--accent); font-weight: 500; }
+  .focus { padding: 12px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .todo-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .chip { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px; cursor: pointer; background: var(--surface-1); border: 1px solid var(--border); color: var(--text-primary, inherit); }
+  .chip.req { border-color: var(--warn); }
+  .chip.opt { border-style: dashed; border-color: var(--accent); }
   .evidence { color: var(--text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; }
   .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }

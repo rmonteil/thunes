@@ -212,20 +212,28 @@ impl Payslip {
     /// mutuelle (obligatoire depuis 2016, sauf dispense) et le coût employeur
     /// (bulletin clarifié, 2018). À compléter plus tard, jamais bloquants.
     pub fn missing_details(&self) -> Vec<&'static str> {
+        self.missing_detail_fields().into_iter().map(|(_, label)| label).collect()
+    }
+
+    /// Comme `missing_details`, avec le nom du champ (`health_cents`…) pour
+    /// mettre ces champs en avant dans le formulaire.
+    pub fn missing_detail_fields(&self) -> Vec<(&'static str, &'static str)> {
         let e = self.era();
         let mut out = vec![];
         if e.health_mandatory && self.health_cents.is_none() {
-            out.push("la mutuelle");
+            out.push(("health_cents", "la mutuelle"));
         }
         if e.clarified && self.employer_cost_cents.is_none() {
-            out.push("le coût employeur");
+            out.push(("employer_cost_cents", "le coût employeur"));
         }
         out
     }
 
     /// Raisons de montrer un bulletin importé avant de l'enregistrer : champ
-    /// indispensable manquant, montant refusé, ou contrôle de cohérence en
-    /// alerte. Vide : le bulletin peut être enregistré tel quel.
+    /// indispensable manquant, montant refusé, ou contrôle de cohérence qui
+    /// signale une erreur de lecture probable. Un détail facultatif manquant
+    /// (mutuelle, coût employeur…) n'en est jamais une : il se complète plus
+    /// tard. Vide : le bulletin peut être enregistré tel quel.
     pub fn to_check(&self, today: NaiveDate) -> Vec<String> {
         let mut out = vec![];
         let missing = self.missing_required();
@@ -235,67 +243,98 @@ impl Payslip {
         if let Err(e) = self.validate(today) {
             out.push(capitalize(&e.to_string()));
         }
-        out.extend(self.checks());
+        out.extend(self.alerts().into_iter().filter(|a| a.blocking).map(|a| a.text));
         out
+    }
+
+    /// Le net payé se retrouve à 2 € près : net avant impôt − impôt, avec ou
+    /// sans les titres-restaurant (certains logiciels de paie, Silae par
+    /// exemple, les retirent déjà avant la ligne « Net à payer avant impôt »).
+    /// `None` quand un des montants manque.
+    fn net_chain_ok(&self) -> Option<bool> {
+        let tax = if era::withholding(&self.month) { self.tax_cents? } else { self.tax_cents.unwrap_or(0) };
+        let n = self.net_before_tax_cents?;
+        let meal = self.meal_employee_cents.unwrap_or(0);
+        Some([n - tax, n - tax - meal].iter().any(|e| (self.net_paid_cents - e).abs() <= 2_00))
     }
 
     /// Contrôles de cohérence avant enregistrement : des alertes, jamais bloquantes.
     pub fn checks(&self) -> Vec<String> {
+        self.alerts().into_iter().map(|a| a.text).collect()
+    }
+
+    /// Contrôles de cohérence, chacun dit s'il trahit une erreur de lecture
+    /// probable (`blocking` : le bulletin importé passe par « À vérifier ») ou
+    /// une situation normale à signaler (indemnités hors brut…).
+    pub fn alerts(&self) -> Vec<Alert> {
         let mut out = vec![];
-        let tol = 2_00;
+        let block = |t: String| Alert { text: t, blocking: true };
+        let chain_ok = self.net_chain_ok();
         if let (Some(g), Some(n)) = (self.gross_cents, self.net_before_tax_cents)
             && g > 0 {
                 if n > g {
-                    out.push("Le net avant impôt dépasse le brut : vérifie les deux montants.".into());
+                    // Net payé cohérent au centime près : les montants sont bien
+                    // lus, le net dépasse le brut à cause d'indemnités versées
+                    // hors salaire brut (activité partielle, indemnités journalières…).
+                    if chain_ok == Some(true) {
+                        out.push(Alert {
+                            text: "Le net avant impôt dépasse le brut : normal si le mois comporte des indemnités hors salaire brut (activité partielle, indemnités journalières de la Sécurité sociale…).".into(),
+                            blocking: false,
+                        });
+                    } else {
+                        out.push(block("Le net avant impôt dépasse le brut : vérifie les deux montants.".into()));
+                    }
                 } else {
                     let r = n as f64 / g as f64;
                     if !(0.6..=0.9).contains(&r) {
-                        out.push(format!(
+                        out.push(block(format!(
                             "Le net représente {} du brut, d'habitude entre 75 et 80 % : vérifie le brut.",
                             pct(r)
-                        ));
+                        )));
                     }
                 }
             }
         let withholding = era::withholding(&self.month);
-        // Avant 2019, pas d'impôt retenu : le net à payer suit directement le net.
-        let tax = if withholding { self.tax_cents } else { Some(self.tax_cents.unwrap_or(0)) };
-        if let (Some(n), Some(t)) = (self.net_before_tax_cents, tax) {
-            let expected = n - t - self.meal_employee_cents.unwrap_or(0);
-            let gap = self.net_paid_cents - expected;
-            if gap.abs() > tol {
-                out.push(format!(
+        if chain_ok == Some(false)
+            && let Some(n) = self.net_before_tax_cents {
+                let t = self.tax_cents.unwrap_or(0);
+                let expected = n - t - self.meal_employee_cents.unwrap_or(0);
+                let gap = self.net_paid_cents - expected;
+                out.push(block(format!(
                     "{}{} = {}, mais le net versé est {} (écart {}) : acompte, avance, remboursement de frais ou saisie sur salaire ?",
                     if withholding { "Net avant impôt − impôt" } else { "Net" },
                     if self.meal_employee_cents.is_some() { " − titres-restaurant" } else { "" },
                     euros(expected),
                     euros(self.net_paid_cents),
                     euros(gap)
-                ));
+                )));
             }
-        }
         if let (Some(b), Some(r), Some(t)) = (self.net_taxable_cents, self.tax_rate, self.tax_cents) {
             let expected = (b as f64 * r).round() as Cents;
             if (expected - t).abs() > 1_00 {
-                out.push(format!(
+                out.push(block(format!(
                     "Impôt prélevé {} pour un taux de {} sur {} : on attendrait {}.",
                     euros(t),
                     pct(r),
                     euros(b),
                     euros(expected)
-                ));
+                )));
             }
         }
         if let (Some(b), Some(n)) = (self.net_taxable_cents, self.net_before_tax_cents)
             && n > 0 && !(0.95..=1.3).contains(&(b as f64 / n as f64)) {
-                out.push("Le net imposable s'écarte beaucoup du net avant impôt : vérifie-le (ligne « Net imposable » ou « Net fiscal »).".into());
+                out.push(block("Le net imposable s'écarte beaucoup du net avant impôt : vérifie-le (ligne « Net imposable » ou « Net fiscal »).".into()));
             }
         if withholding {
             if self.tax_cents.is_none() && self.tax_rate.is_none() {
-                out.push("Impôt prélevé à la source non renseigné : indique 0 si tu n'es pas imposable.".into());
+                // Déjà compté dans les champs indispensables manquants.
+                out.push(Alert {
+                    text: "Impôt prélevé à la source non renseigné : indique 0 si tu n'es pas imposable.".into(),
+                    blocking: false,
+                });
             }
         } else if self.tax_cents.is_some_and(|t| t > 0) {
-            out.push(format!(
+            out.push(block(format!(
                 "Le prélèvement à la source n'existe que depuis janvier 2019 : rien n'a été retenu sur un bulletin de {}. {}",
                 self.month.get(..4).unwrap_or(""),
                 if self.month.as_str() >= "2018-09" {
@@ -303,10 +342,18 @@ impl Payslip {
                 } else {
                     "Ce montant est sans doute une autre ligne (CSG non déductible, total des retenues…) : vide ce champ."
                 }
-            ));
+            )));
         }
         out
     }
+}
+
+/// Alerte de cohérence d'un bulletin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alert {
+    pub text: String,
+    /// Erreur de lecture probable : le bulletin importé est montré avant d'être enregistré.
+    pub blocking: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

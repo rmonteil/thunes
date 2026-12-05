@@ -45,6 +45,8 @@ pub struct SalaryOverview {
 pub struct ToComplete {
     pub id: i64,
     pub missing: Vec<String>,
+    /// Champs du formulaire correspondants (`health_cents`…), montrés en premier.
+    pub fields: Vec<String>,
 }
 
 fn source_str(s: Source) -> String {
@@ -257,8 +259,12 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
         .rev()
         .filter(|p| persons.contains(&p.person_id) && p.source != "saisie")
         .filter_map(|p| {
-            let missing = p.missing_details();
-            (!missing.is_empty()).then(|| ToComplete { id: p.id, missing: missing.into_iter().map(String::from).collect() })
+            let missing = p.missing_detail_fields();
+            (!missing.is_empty()).then(|| ToComplete {
+                id: p.id,
+                missing: missing.iter().map(|(_, l)| l.to_string()).collect(),
+                fields: missing.iter().map(|(k, _)| k.to_string()).collect(),
+            })
         })
         .collect();
     Ok(SalaryOverview {
