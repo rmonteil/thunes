@@ -79,16 +79,34 @@ pub fn documents_list(state: State<'_, AppState>) -> Result<Vec<DocumentInfo>> {
 /// `NewDocument` en JSON, encodé pour URL (évite de passer les octets en JSON).
 #[tauri::command]
 pub fn document_add(state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> Result<DocumentInfo> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err(Error::Invalid("fichier attendu".into()));
-    };
+    let bytes = body_bytes(request.body())?;
     let meta = request
         .headers()
         .get("x-doc")
         .and_then(|v| v.to_str().ok())
         .ok_or_else(|| Error::Invalid("description du document manquante".into()))?;
     let new: NewDocument = serde_json::from_str(&percent_decode(meta)).map_err(|e| Error::Invalid(e.to_string()))?;
-    state.with_store(|s| s.add_document(&new, bytes))
+    state.with_store(|s| s.add_document(&new, &bytes))
+}
+
+/// Octets du fichier envoyé par l'interface.
+///
+/// Normalement le corps arrive brut. Mais sous Linux (WebKitGTK), quand le
+/// canal rapide de Tauri échoue une fois, Tauri bascule pour toute la session
+/// sur un canal de secours qui transforme les octets en tableau JSON de
+/// nombres : il faut accepter les deux formes.
+fn body_bytes(body: &tauri::ipc::InvokeBody) -> Result<std::borrow::Cow<'_, [u8]>> {
+    use std::borrow::Cow;
+    match body {
+        tauri::ipc::InvokeBody::Raw(b) => Ok(Cow::Borrowed(b.as_slice())),
+        tauri::ipc::InvokeBody::Json(serde_json::Value::Array(items)) => items
+            .iter()
+            .map(|v| v.as_u64().and_then(|n| u8::try_from(n).ok()))
+            .collect::<Option<Vec<u8>>>()
+            .map(Cow::Owned)
+            .ok_or_else(|| Error::Invalid("contenu du fichier illisible".into())),
+        _ => Err(Error::Invalid("fichier attendu".into())),
+    }
 }
 
 #[tauri::command]
@@ -202,7 +220,19 @@ pub async fn dossier_seal(app: AppHandle, request: SealRequest) -> Result<Sealed
 
 #[cfg(test)]
 mod tests {
-    use super::percent_decode;
+    use super::{body_bytes, percent_decode};
+    use tauri::ipc::InvokeBody;
+
+    #[test]
+    fn accepts_raw_and_json_array_bodies() {
+        let pdf = b"%PDF-1.7\n\xe9".to_vec();
+        assert_eq!(&*body_bytes(&InvokeBody::Raw(pdf.clone())).unwrap(), pdf.as_slice());
+        // Canal de secours de Tauri sous Linux : Uint8Array -> tableau JSON.
+        let json = serde_json::json!(pdf.iter().map(|&b| b as u64).collect::<Vec<_>>());
+        assert_eq!(&*body_bytes(&InvokeBody::Json(json)).unwrap(), pdf.as_slice());
+        assert!(body_bytes(&InvokeBody::Json(serde_json::json!([1, 256]))).is_err());
+        assert!(body_bytes(&InvokeBody::Json(serde_json::json!({"a": 1}))).is_err());
+    }
 
     #[test]
     fn decodes_percent_encoded_json() {
