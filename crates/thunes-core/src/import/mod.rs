@@ -270,3 +270,15 @@ mod kind_tests {
         assert_eq!(parse("releve.csv", ops.as_bytes()).unwrap().account_kind, None);
     }
 }
+
+#[cfg(test)]
+mod iban_tests {
+    #[test]
+    fn account_number_found_in_iban() {
+        let iban = "FR76 1234 5000 0100 0987 6543 210";
+        assert!(super::account_number_in_iban("CPT COURANT CAMILLE 98765432", iban));
+        assert!(super::account_number_in_iban("00098765432", iban));
+        assert!(!super::account_number_in_iban("CPT JOINT 98395432", iban));
+        assert!(!super::account_number_in_iban("Livret 123", iban));
+    }
+}
