@@ -8,12 +8,14 @@ import { go, nav, openBudgetEditor, openFreelance, openLifeClause, openPayslipQu
 
 export const work = $state<{
   list: PendingWork[];
+  /** Opérations nouvelles à revoir : un compteur sur « Opérations », pas un travail commencé. */
+  reviews: number;
   /** Liste « À reprendre » dépliée. */
   open: boolean;
   /** Message éphémère : « brouillon gardé… ». */
   toast: string;
   toastKey: number;
-}>({ list: [], open: false, toast: "", toastKey: 0 });
+}>({ list: [], reviews: 0, open: false, toast: "", toastKey: 0 });
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 /** Relit la liste « À reprendre » (regroupe les appels rapprochés). */
@@ -21,7 +23,9 @@ export function refreshWork(now = false): Promise<void> {
   clearTimeout(refreshTimer);
   const run = async () => {
     try {
-      work.list = await api.pendingWork();
+      const all = await api.pendingWork();
+      work.list = all.filter((w) => w.kind !== "ops-review");
+      work.reviews = all.find((w) => w.kind === "ops-review")?.count ?? 0;
     } catch {
       /* coffre verrouillé */
     }

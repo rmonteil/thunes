@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backdrop } from "./backdrop";
   // Budget › Vue d'ensemble : revenus, dépenses et épargne d'après les opérations,
   // budget prévu contre réel par poste, abonnements. Un seul moteur de calcul
   // (celui de la liste des opérations) : les chiffres sont les mêmes partout.
@@ -123,6 +124,8 @@
     paid ? Math.min(Math.max(0, ind?.budget.loan_principal_monthly_cents ?? 0), Math.abs(paid)) : 0;
   const net = $derived(ov ? ov.avg_income_cents - ov.avg_expense_cents + loanPrincipal : 0);
   const rate = $derived(ov && ov.avg_income_cents > 0 ? net / ov.avg_income_cents : null);
+  /** Toutes les opérations sans catégorie, entrées comprises : même compte que la page Opérations. */
+  const toClassifyCount = $derived((ov?.categories ?? []).filter((c) => c.key === "inconnu").reduce((n, c) => n + c.count, 0));
   const toClassify = $derived(ov?.categories.find((c) => c.key === "inconnu" && c.total_cents < 0) ?? null);
 
   // ------------------------------------------------ prévu contre réel
@@ -373,9 +376,9 @@
         <span class="muted">Épargne <Help entry={GLOSSARY.epargne_periode} /></span><b class:pos={net > 0} class:neg={net < 0}>{money0(net)}</b>
         <span class="muted small">{rate !== null ? `${shareOf(rate)} des revenus` : "—"}{ov.savings_cents ? ` · dont ${money0(ov.savings_cents / months)} placés` : ""}{loanPrincipal ? ` · dont ${money0(loanPrincipal)} de capital de prêt remboursé` : ""}</span>
       </div>
-      <button class="card kpi linkcard" onclick={() => openOperations({ uncategorized: true, from: r.from, to: r.to })} disabled={!toClassify}>
-        <span class="muted">À classer</span><b>{toClassify ? toClassify.count : 0}</b>
-        <span class="muted small">{toClassify ? `${shareOf(ov.unknown_share)} des dépenses · les classer →` : "toutes les opérations ont une catégorie"}</span>
+      <button class="card kpi linkcard" onclick={() => openOperations({ uncategorized: true, from: r.from, to: r.to })} disabled={!toClassifyCount}>
+        <span class="muted">À classer</span><b>{toClassifyCount}</b>
+        <span class="muted small">{toClassifyCount ? `${toClassify ? `${shareOf(ov.unknown_share)} des dépenses · ` : ""}les classer →` : "toutes les opérations ont une catégorie"}</span>
       </button>
     </section>
     {#if ind && ind.savings.source !== "operations" && ind.savings.rate !== null}
@@ -477,7 +480,7 @@
 
 {#if editing && profile}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (editing = false)}>
+  <div class="backdrop" use:backdrop={() => (editing = false)}>
     <aside class="drawer" aria-label="Mon budget">
       <header>
         <h2>Mon budget</h2>

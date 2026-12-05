@@ -22,7 +22,7 @@ pub const REPEAT_DAYS: i64 = 14;
 pub const HORIZON_DAYS: i64 = 62;
 
 /// Points de « Ce qu'il manque » qui donnent lieu à une notification (préfixe d'identifiant).
-const NOTIFY: [&str; 12] = [
+const NOTIFY: [&str; 15] = [
     "backup",       // sauvegarde absente ou ancienne
     "link:",        // connexion expirée ou en erreur
     "linksync:",    // connexion non synchronisée depuis 10 jours
@@ -35,6 +35,9 @@ const NOTIFY: [&str; 12] = [
     "drafts",       // travaux commencés à reprendre
     "slipqueue",    // bulletins importés à vérifier
     "tax_notice_old:", // nouvel avis d'impôt disponible
+    "urssaf:",      // déclaration URSSAF d'une micro-entreprise sous 10 jours
+    "vat:",         // TVA devenue due (franchise perdue)
+    "overdraft:",   // découvert prévu sous 30 jours
 ];
 
 pub fn notifiable(g: &Gap) -> bool {

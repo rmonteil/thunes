@@ -286,8 +286,8 @@
               <span class="muted small-note">{l.security.isin} · {KIND_LABEL[l.security.kind]}</span>
               <div class="grid3">
                 <label class="field"><span>Quantité <Help topic="position.quantity" /></span><input class="input num" bind:value={editQty} inputmode="decimal" /></label>
-                <label class="field"><span>PRU <Help topic="position.pru" /></span><span class="money"><input class="input num" bind:value={editPru} inputmode="decimal" placeholder="facultatif" /></span></label>
-                <label class="field"><span>Cours du jour</span><span class="money"><input class="input num" bind:value={editPrice} inputmode="decimal" placeholder={l.price ? unitPrice(l.price).replace(" €", "") : "à saisir"} /></span></label>
+                <label class="field"><span>Prix d'achat moyen (PRU) <Help topic="position.pru" /></span><span class="money"><input class="input num" bind:value={editPru} inputmode="decimal" placeholder="facultatif" /></span></label>
+                <label class="field"><span>Cours du jour <Help topic="position.price" /></span><span class="money"><input class="input num" bind:value={editPrice} inputmode="decimal" placeholder={l.price ? unitPrice(l.price).replace(" €", "") : "à saisir"} /></span></label>
               </div>
               {#if l.security.kind === "action"}
                 <label class="field"><span>Secteur</span>
@@ -331,7 +331,7 @@
       <b class="num">{money(view.total_cents)}</b>
     </div>
     {#if view.gain_cents !== null}
-      <p class="small-note">Plus-value latente des titres : <b class:up={view.gain_cents > 0} class:down={view.gain_cents < 0}>{signedMoney(view.gain_cents)}</b> sur {money(view.cost_cents ?? 0)} de prix de revient{view.dividends_cents ? `, plus ${money(view.dividends_cents)} de dividendes reçus` : ""}.</p>
+      <p class="small-note">Gain sur tes titres actuels <Help topic="position.gain" /> : <b class:up={view.gain_cents > 0} class:down={view.gain_cents < 0}>{signedMoney(view.gain_cents)}</b> sur {money(view.cost_cents ?? 0)} de prix de revient{view.dividends_cents ? `, plus ${money(view.dividends_cents)} de dividendes reçus` : ""}.</p>
     {/if}
     <p class="muted small-note">La valeur du compte suit ces lignes chaque jour. Une valeur saisie à la main pour aujourd'hui reste prioritaire.</p>
   {/if}
@@ -364,7 +364,7 @@
       {/if}
       <div class="grid2">
         <label class="field"><span>Quantité détenue <Help topic="position.quantity" /></span><input class="input num" bind:value={newQty} inputmode="decimal" placeholder="15" /></label>
-        <label class="field"><span>PRU <Help topic="position.pru" /></span><span class="money"><input class="input num" bind:value={newPru} inputmode="decimal" placeholder="facultatif" /></span></label>
+        <label class="field"><span>Prix d'achat moyen (PRU) <Help topic="position.pru" /></span><span class="money"><input class="input num" bind:value={newPru} inputmode="decimal" placeholder="facultatif" /></span></label>
       </div>
       {#each addChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
       {#if account.kind !== "cto" && hits.find((h) => h.isin === picked?.isin)?.pea === false}

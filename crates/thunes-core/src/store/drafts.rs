@@ -45,6 +45,8 @@ pub struct PendingWork {
     pub title: String,
     pub summary: String,
     pub updated_at: String,
+    /// Nombre d'éléments en attente (0 pour un brouillon).
+    pub count: u32,
 }
 
 fn key(kind: &str) -> Result<String> {
@@ -99,7 +101,7 @@ impl Store {
         let mut out: Vec<PendingWork> = self
             .list_drafts()?
             .into_iter()
-            .map(|d| PendingWork { kind: d.kind, title: d.title, summary: d.summary, updated_at: d.updated_at })
+            .map(|d| PendingWork { kind: d.kind, title: d.title, summary: d.summary, updated_at: d.updated_at, count: 0 })
             .collect();
         let slips = self.payslip_queue()?;
         if !slips.is_empty() {
@@ -109,9 +111,12 @@ impl Store {
                 title: if n > 1 { format!("{n} bulletins importés à vérifier") } else { "1 bulletin importé à vérifier".into() },
                 summary: "Vérification gardée là où tu t'es arrêté.".into(),
                 updated_at: String::new(),
+                count: n as u32,
             });
         }
         let today = chrono::Local::now().date_naive();
+        // Les opérations à revoir ne sont pas un travail commencé : l'interface
+        // les montre en compteur sur l'entrée « Opérations » du menu.
         let n = self.review_count(today)?;
         if n > 0 {
             out.push(PendingWork {
@@ -119,6 +124,7 @@ impl Store {
                 title: if n > 1 { format!("{n} nouvelles opérations à revoir") } else { "1 nouvelle opération à revoir".into() },
                 summary: "Vérifie leur catégorie en un clic : l'application apprend de tes corrections.".into(),
                 updated_at: String::new(),
+                count: n as u32,
             });
         }
         let invoices = self.invoice_queue()?;
@@ -129,6 +135,7 @@ impl Store {
                 title: if n > 1 { format!("{n} factures importées à vérifier") } else { "1 facture importée à vérifier".into() },
                 summary: "Vérification gardée là où tu t'es arrêté.".into(),
                 updated_at: String::new(),
+                count: n as u32,
             });
         }
         // Ajouter ici les autres files « à vérifier ».

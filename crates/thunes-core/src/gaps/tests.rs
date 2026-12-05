@@ -32,6 +32,7 @@ struct F {
     invoices: Vec<crate::freelance::Invoice>,
     drafts: Vec<String>,
     notice: Option<TaxNotice>,
+    overdrafts: Vec<crate::finance::forecast::Overdraft>,
     today: NaiveDate,
 }
 
@@ -52,6 +53,7 @@ impl F {
             invoices: vec![],
             drafts: vec![],
             notice: None,
+            overdrafts: vec![],
             today: d("2026-12-04"),
         }
     }
@@ -85,6 +87,7 @@ impl F {
             dossier_sealed: None,
             dismissed: &self.dismissed,
             retirement: &BTreeMap::new(),
+            overdrafts: &self.overdrafts,
         })
     }
 }
@@ -293,4 +296,60 @@ fn echeance_declaration() {
     assert!(c.why.contains("2086") && c.why.contains("2026"), "{}", c.why);
     f.today = d("2027-07-01");
     assert!(!ids(&f.run()).iter().any(|i| i.starts_with("crypto_decl")));
+}
+
+#[test]
+fn total_verse_connu_sur_une_ligne_plus_ancienne() {
+    // La dernière valeur vient des lignes de bourse, sans total versé : celui-ci
+    // n'est pas manquant pour autant.
+    let mut f = F::new();
+    f.accounts.push(acc(7, AccountKind::Pea));
+    f.valuations.push(val(7, "2026-10-01", Some(50_000)));
+    f.valuations.push(val(7, "2026-11-30", None));
+    assert!(!ids_of(&f).contains(&"invested:7".to_string()));
+    f.valuations[0].invested_cents = None;
+    assert!(ids_of(&f).contains(&"invested:7".to_string()));
+}
+
+#[test]
+fn rappel_per_apres_les_versements_de_l_annee() {
+    let mut f = F::new();
+    f.accounts.push(acc(3, AccountKind::Per));
+    f.valuations.push(val(3, "2025-12-31", Some(10_000_00)));
+    f.valuations.push(val(3, "2026-10-01", Some(12_000_00)));
+    f.notice = Some(TaxNotice { per_room_cents: Some(5_000_00), ..Default::default() });
+    let per = f.run().gaps.into_iter().find(|g| g.id == "per:2026").expect("rappel PER");
+    assert!(per.why.contains(&crate::salary::euros(3_000_00)), "{}", per.why);
+    assert!(per.why.contains("déjà versés"));
+    // Plafond atteint : plus de rappel
+    f.valuations.push(val(3, "2026-11-15", Some(15_000_00)));
+    assert!(!ids_of(&f).contains(&"per:2026".to_string()));
+}
+
+#[test]
+fn echeances_urssaf_tva_et_decouvert() {
+    use crate::finance::forecast::Overdraft;
+    use crate::freelance::{Activity, Invoice, Regime};
+    let mut f = F::new();
+    f.today = d("2026-11-25");
+    f.activities.push(Activity { id: 7, person_id: 1, name: "Conseil".into(), regime: Regime::MicroBnc, artisan: false, liberatoire: false, vat_liable: false, quarterly: false, started_on: Some(d("2024-01-01")), rate_override: None, expense_rate: None, archived: false });
+    // Octobre : 3 000 € encaissés, à déclarer avant le 30 novembre ; 2025 au-delà du seuil de TVA
+    f.invoices.push(Invoice { id: 1, activity_id: 7, number: "1".into(), issued_on: Some(d("2026-10-01")), amount_ht_cents: 3_000_00, paid_on: Some(d("2026-10-10")), ..Default::default() });
+    f.invoices.push(Invoice { id: 2, activity_id: 7, number: "2".into(), issued_on: Some(d("2025-03-01")), amount_ht_cents: 39_000_00, paid_on: Some(d("2025-03-10")), ..Default::default() });
+    f.overdrafts.push(Overdraft { account_id: 2, account_name: "Compte joint".into(), date: d("2026-12-08"), lowest_cents: -320_00, lowest_date: d("2026-12-10"), top_up_cents: 350_00, cause: Some("LOYER".into()) });
+    let r = f.run();
+    let u = r.gaps.iter().find(|g| g.id == "urssaf:7:2026-10-31").expect("déclaration URSSAF");
+    assert_eq!(u.area, Area::Echeances);
+    assert!(u.title.contains("avant le 30/11"), "{}", u.title);
+    assert!(r.gaps.iter().any(|g| g.id == "vat:7:2026"));
+    let o = r.gaps.iter().find(|g| g.id == "overdraft:2:2026-12-08").expect("découvert prévu");
+    assert!(o.why.contains("LOYER"));
+    for g in &r.gaps {
+        if g.id.starts_with("urssaf:") || g.id.starts_with("vat:") || g.id.starts_with("overdraft:") {
+            assert!(crate::reminders::notifiable(g), "{}", g.id);
+        }
+    }
+    // Plus de 10 jours avant la date limite : pas encore de rappel URSSAF
+    f.today = d("2026-11-10");
+    assert!(!ids_of(&f).iter().any(|i| i.starts_with("urssaf:")));
 }

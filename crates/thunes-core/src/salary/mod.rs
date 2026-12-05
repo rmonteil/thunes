@@ -646,10 +646,20 @@ pub struct AdviceInputs {
     pub emergency_target_cents: Cents,
     /// Impôt du foyer fiscal (avis saisi ou estimation), s'il est calculable.
     pub tax: Option<TaxEstimate>,
-    /// Les versements PER ne sont plus déductibles à partir de 70 ans (LF 2026).
+    /// Les versements PER ne sont plus déductibles à partir de 70 ans (LF 2026) :
+    /// vrai si tous les adultes du foyer fiscal ont passé cet âge.
     pub per_too_old: bool,
+    /// Adultes de 70 ans ou plus : leur plafond PER n'est pas retenu.
+    pub per_too_old_persons: Vec<i64>,
+    /// Versements faits cette année sur les PER du foyer fiscal (hausses du
+    /// total versé datées de l'année) : à retrancher du plafond.
+    pub per_paid_cents: Cents,
     pub has_pee: bool,
     pub has_per: bool,
+    /// Le foyer a un LEP : la précaution s'y place d'abord.
+    pub has_lep: bool,
+    /// Revenu fiscal de référence de l'avis d'impôt, s'il est saisi.
+    pub rfr_cents: Option<Cents>,
     /// Projets d'épargne en cours (projects::Summary) : effort mensuel total.
     pub projects_monthly_cents: Cents,
     pub projects_count: usize,
@@ -702,6 +712,9 @@ pub struct TaxEstimate {
     pub withholding_rate: Option<f64>,
     /// Parts calculées d'après les personnes du foyer, pour contrôler l'avis.
     pub computed_parts: f64,
+    /// Revenu retenu pour le seul taux effectif (micro au versement
+    /// libératoire, après abattement) : il relève le taux appliqué au reste.
+    pub effective_rate_extra_cents: Cents,
 }
 
 impl TaxEstimate {
@@ -711,7 +724,7 @@ impl TaxEstimate {
 
     /// Impôt évité par une déduction (versement PER), tranche par tranche.
     pub fn saving(&self, deduction_cents: Cents) -> Cents {
-        tax::saving_from_deduction(self.taxable_cents, deduction_cents, self.household())
+        tax::saving_from_deduction_with(self.taxable_cents, self.effective_rate_extra_cents, deduction_cents, self.household())
     }
 }
 
@@ -723,6 +736,29 @@ pub struct TaxHousehold {
     pub lives_alone: bool,
     /// Revenu net imposable estimé (abattement de 10 % déjà appliqué par personne).
     pub taxable_cents: Cents,
+    /// Revenu micro soumis au versement libératoire, après abattement : hors
+    /// barème, mais retenu pour le taux effectif (CGI art. 197 C).
+    pub effective_rate_extra_cents: Cents,
+}
+
+/// Revenus d'un adulte du foyer fiscal, avant les abattements.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PersonIncome {
+    /// Salaires au net imposable (avant l'abattement de 10 % pour frais).
+    pub salaries_cents: Cents,
+    /// Pensions et retraites au net imposable (avant leur abattement de 10 %).
+    pub pensions_cents: Cents,
+    /// Revenus déjà nets de leur abattement : indépendant, loyers en micro-foncier.
+    pub other_cents: Cents,
+}
+
+/// Revenu net imposable du foyer : abattement de 10 % des salaires par
+/// personne, abattement des pensions plafonné pour tout le foyer.
+pub fn household_taxable(persons: &[PersonIncome]) -> Cents {
+    let salaries: Cents = persons.iter().map(|p| tax::taxable_from_salaries(p.salaries_cents)).sum();
+    let pensions: Vec<Cents> = persons.iter().map(|p| p.pensions_cents).collect();
+    let other: Cents = persons.iter().map(|p| p.other_cents).sum();
+    salaries + tax::taxable_from_pensions(&pensions) + other
 }
 
 /// Impôt du foyer : l'avis saisi fait foi (revenu, parts), sinon estimation.
@@ -737,7 +773,8 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
     let parts = notice.and_then(|n| n.parts).filter(|p| *p >= 1.0).unwrap_or(computed_parts);
     let couple = h.adults >= 2 && parts >= 2.0;
     let household = tax::Household { parts, couple, single_parent: !couple && lives_alone && h.children > 0 };
-    let r = tax::compute(taxable, household);
+    let extra = h.effective_rate_extra_cents.max(0);
+    let r = tax::compute_effective(taxable, extra, household);
     Some(TaxEstimate {
         taxable_cents: taxable,
         parts,
@@ -745,7 +782,7 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
         single_parent: household.single_parent,
         tax_cents: r.tax_cents,
         marginal_rate: r.bracket_rate,
-        effective_rate: tax::effective_marginal(taxable, household),
+        effective_rate: tax::effective_marginal_with(taxable, extra, household),
         average_rate: ratio(r.tax_cents, taxable),
         qf_capped: r.qf_capped,
         decote_cents: r.decote_cents,
@@ -753,6 +790,7 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
         per_room_cents: notice.and_then(|n| n.per_room_cents),
         withholding_rate: notice.and_then(|n| n.withholding_rate),
         computed_parts,
+        effective_rate_extra_cents: extra,
     })
 }
 
@@ -798,6 +836,13 @@ fn ratio(a: Cents, b: Cents) -> Option<f64> {
     (b > 0).then(|| a as f64 / b as f64)
 }
 
+/// Plafond de revenu fiscal de référence pour ouvrir un LEP en 2026 : 23 028 €
+/// pour une part, plus 6 149 € par demi-part supplémentaire.
+pub fn lep_rfr_limit(parts: f64) -> Cents {
+    let halves = ((parts.max(1.0) - 1.0) * 2.0).round() as Cents;
+    23_028_00 + halves * 6_149_00
+}
+
 /// Statistiques d'épargne et plan d'action dans l'ordre conseillé : précaution,
 /// abondement de l'employeur, PER si la tranche le justifie, puis placements.
 pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons: &[i64], today: NaiveDate) -> Advice {
@@ -818,17 +863,29 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
     // Taux réel d'un euro de plus ou de moins (décote et plafonnement compris).
     let tmi = tax.as_ref().map_or(0.0, |t| t.effective_rate);
 
-    // 1. Épargne de précaution
+    // 1. Épargne de précaution : d'abord sur le LEP (mieux rémunéré) si le foyer
+    // en a un ou si son revenu fiscal de référence y donne droit.
+    let parts = tax.as_ref().map_or(1.0, |t| t.parts);
+    let lep_eligible = inp.has_lep || inp.rfr_cents.is_some_and(|rfr| rfr <= lep_rfr_limit(parts));
+    let where_ = if lep_eligible {
+        "D'abord sur ton LEP (2,5 %, jusqu'à 10 000 €), puis sur un Livret A ou un LDDS (1,7 %), disponibles à tout moment."
+    } else {
+        "Sur un Livret A ou un LDDS, disponibles à tout moment."
+    };
+    let mut precaution_monthly = 0;
+    let mut precaution_months = None;
     if inp.emergency_target_cents > 0 {
         if inp.emergency_gap_cents > 0 {
             let monthly = left.min(inp.emergency_gap_cents);
             let months = (monthly > 0).then(|| (inp.emergency_gap_cents as f64 / monthly as f64).ceil() as i64);
+            precaution_monthly = monthly;
+            precaution_months = months;
             steps.push(Step {
                 key: "precaution",
                 title: format!("Compléter ton épargne de précaution : il manque {}", euros(inp.emergency_gap_cents)),
                 detail: match months {
-                    Some(m) => format!("Sur un Livret A ou un LDDS, disponibles à tout moment. À {} par mois, c'est fait en {m} mois. C'est la priorité avant d'investir.", euros(monthly)),
-                    None => "Sur un Livret A ou un LDDS, disponibles à tout moment. C'est la priorité avant d'investir.".into(),
+                    Some(m) => format!("{where_} À {} par mois, c'est fait en {m} mois. C'est la priorité avant d'investir.", euros(monthly)),
+                    None => format!("{where_} C'est la priorité avant d'investir."),
                 },
                 amount_cents: Some(inp.emergency_gap_cents),
                 gain_cents: None,
@@ -862,6 +919,17 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
         let plural = if n > 1 { "s" } else { "" };
         let mut detail = if projects == 0 {
             format!("Le{plural} {n} projet{plural} en cours {} financé{plural} : il ne reste qu'à attendre la date.", if n > 1 { "sont" } else { "est" })
+        } else if has_expenses && precaution_monthly > 0 && projects > left - precaution_monthly {
+            // La précaution passe d'abord : elle prend sa part du reste avant les projets.
+            format!(
+                "Ta précaution passe d'abord : {} par mois{}. Il reste environ {} par mois pour {} projet{plural}, qui demande{} {} : repousse une date, vise moins, ou commence par le plus urgent une fois la précaution complète.",
+                euros(precaution_monthly),
+                precaution_months.map(|m| format!(" pendant {m} mois")).unwrap_or_default(),
+                euros(left - precaution_monthly),
+                if n > 1 { format!("tes {n}") } else { "ton".into() },
+                if n > 1 { "nt" } else { "" },
+                euros(projects)
+            )
         } else if has_expenses && projects > left {
             format!(
                 "Tes {n} projet{plural} demande{} {} par mois, mais tu peux épargner environ {} : repousse une date, vise moins, ou commence par le plus urgent.",
@@ -951,11 +1019,20 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
         });
     }
 
-    // 3. PER : intéressant à partir de la tranche à 30 %
-    let computed_ceiling: Cents = r.persons.iter().map(|p| p.per_ceiling_cents).sum();
+    // 3. PER : intéressant à partir de la tranche à 30 %. Le reste déductible
+    // est le plafond moins ce qui a déjà été versé cette année.
+    let computed_ceiling: Cents = r.persons.iter().filter(|p| !inp.per_too_old_persons.contains(&p.person_id)).map(|p| p.per_ceiling_cents).sum();
     let from_notice = tax.as_ref().and_then(|t| t.per_room_cents);
     let ceiling = from_notice.unwrap_or(computed_ceiling);
     let ceiling_src = if from_notice.is_some() { "d'après ton avis d'impôt, reports compris" } else { "estimé d'après tes bulletins, hors reports" };
+    let paid = inp.per_paid_cents.max(0);
+    let room = (ceiling - paid).max(0);
+    let paid_note = if paid > 0 { format!(" ({} de plafond, dont {} déjà versés cette année)", euros(ceiling), euros(paid)) } else { String::new() };
+    let old_note = if !inp.per_too_old && !inp.per_too_old_persons.is_empty() {
+        " Les versements faits à partir de 70 ans ne sont plus déductibles : seul compte le plafond des membres du foyer plus jeunes."
+    } else {
+        ""
+    };
     if let Some(t) = tax.as_ref().filter(|_| ceiling > 0) {
         if inp.per_too_old {
             steps.push(Step {
@@ -970,18 +1047,39 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
                 tab: None,
                 action: None,
             });
-        } else if tmi >= 0.30 || t.marginal_rate >= 0.30 {
-            let gain = t.saving(ceiling);
+        } else if room == 0 {
             steps.push(Step {
                 key: "per",
-                title: format!("Verser sur un PER : jusqu'à {} déductibles cette année", euros(ceiling)),
+                title: "PER : plafond de l'année atteint".into(),
                 detail: format!(
-                    "Plafond {ceiling_src}. Avec ta tranche à {}, chaque 100 € versés réduisent ton impôt d'environ {}. Au plafond, l'économie atteint {} (calculée tranche par tranche). Pour l'impôt de cette année, le versement doit être encaissé avant le 31 décembre. L'argent est bloqué jusqu'à la retraite (sauf achat de la résidence principale) et imposé à la sortie : l'intérêt est fort si ta tranche baisse à la retraite.",
+                    "Tu as déjà versé {} cette année, pour un plafond {ceiling_src} de {} : un versement de plus ne serait pas déductible.{old_note}",
+                    euros(paid),
+                    euros(ceiling)
+                ),
+                amount_cents: Some(ceiling),
+                gain_cents: None,
+                done: true,
+                skipped: false,
+                view: None,
+                tab: None,
+                action: None,
+            });
+        } else if tmi >= 0.30 || t.marginal_rate >= 0.30 {
+            let gain = t.saving(room);
+            steps.push(Step {
+                key: "per",
+                title: if paid > 0 {
+                    format!("Verser sur un PER : encore {} déductibles cette année", euros(room))
+                } else {
+                    format!("Verser sur un PER : jusqu'à {} déductibles cette année", euros(room))
+                },
+                detail: format!(
+                    "Plafond {ceiling_src}{paid_note}. Avec ta tranche à {}, chaque 100 € versés réduisent ton impôt d'environ {}. Jusqu'au plafond, l'économie atteint {} (calculée tranche par tranche). Pour l'impôt de cette année, le versement doit être encaissé avant le 31 décembre. L'argent est bloqué jusqu'à la retraite (sauf achat de la résidence principale) et imposé à la sortie : l'intérêt est fort si ta tranche baisse à la retraite.{old_note}",
                     pct(t.marginal_rate),
                     euros(c(10_000.0 * tmi)),
                     euros(gain)
                 ),
-                amount_cents: Some(ceiling),
+                amount_cents: Some(room),
                 gain_cents: Some(gain),
                 done: false,
                 skipped: false,
@@ -993,8 +1091,8 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
             steps.push(Step {
                 key: "per",
                 title: "PER : pas prioritaire pour toi aujourd'hui".into(),
-                detail: format!("Ta tranche est de {} : la déduction rapporte peu, et les sommes seront imposées à la sortie. Privilégie le PEA ou l'assurance vie, plus souples. Ton plafond ({}) n'est pas perdu : à partir de 2026, ce qui n'est pas utilisé se reporte sur 5 ans (3 ans pour les plafonds 2024 et 2025).", pct(t.marginal_rate), euros(ceiling)),
-                amount_cents: Some(ceiling),
+                detail: format!("Ta tranche est de {} : la déduction rapporte peu, et les sommes seront imposées à la sortie. Privilégie le PEA ou l'assurance vie, plus souples. Ce qui reste de ton plafond ({}) n'est pas perdu : à partir de 2026, ce qui n'est pas utilisé se reporte sur 5 ans (3 ans pour les plafonds 2024 et 2025).", pct(t.marginal_rate), euros(room)),
+                amount_cents: Some(room),
                 gain_cents: None,
                 done: false,
                 skipped: true,

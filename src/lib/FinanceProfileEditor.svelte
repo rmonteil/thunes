@@ -199,8 +199,8 @@
       </label>
       <label class="field">
         <span>Dépenses annuelles visées à l'indépendance <Help entry={HYPOTHESIS_HELP.fire_spending} /></span>
-        <div class="amount"><input class="input num" type="number" step="1000" min="0" placeholder="= dépenses actuelles"
-          value={profile.fire_annual_spending_cents ? profile.fire_annual_spending_cents / 100 : ""}
+        <div class="amount"><input class="input num" inputmode="decimal" placeholder="= dépenses actuelles"
+          value={profile.fire_annual_spending_cents ? amountField(profile.fire_annual_spending_cents) : ""}
           onchange={(e) => (profile.fire_annual_spending_cents = e.currentTarget.value ? toCents(e.currentTarget.value) : null)} /><em>€</em></div>
       </label>
       <label class="field">

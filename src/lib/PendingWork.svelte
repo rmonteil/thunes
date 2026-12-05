@@ -46,13 +46,12 @@
       class="pill"
       aria-expanded={work.open}
       onclick={() => (work.open = !work.open)}
-      title="Travaux commencés, gardés en brouillon dans ton coffre"
     >
       <span class="n">{work.list.length}</span> À reprendre
     </button>
     {#if work.open}
       <div class="pop" role="dialog" aria-label="À reprendre">
-        <p class="intro">Tout est gardé dans ton coffre chiffré, là où tu t'es arrêté. Rien ne compte tant que ce n'est pas terminé.</p>
+        <p class="intro">Ce que tu as commencé sans le terminer, gardé dans ton coffre chiffré là où tu t'es arrêté. Ces saisies ne sont pas encore dans tes chiffres : reprends-les pour les enregistrer.</p>
         <ul>
           {#each work.list as w (w.kind)}
             <li>

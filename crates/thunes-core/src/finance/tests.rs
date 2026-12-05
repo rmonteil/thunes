@@ -45,6 +45,8 @@ struct Fixture {
     reserved: BTreeMap<i64, Cents>,
     operations: Vec<categorize::Operation>,
     pensions: Vec<crate::retirement::PensionPlan>,
+    holders: HashMap<i64, i64>,
+    withholding: Cents,
 }
 
 impl Fixture {
@@ -63,6 +65,8 @@ impl Fixture {
             reserved: BTreeMap::new(),
             operations: vec![],
             pensions: vec![],
+            holders: HashMap::new(),
+            withholding: 0,
         }
     }
 
@@ -89,6 +93,8 @@ impl Fixture {
             msci_world: None,
             reserved: &self.reserved,
             pensions: &self.pensions,
+            holders: &self.holders,
+            withholding_monthly_cents: self.withholding,
         })
     }
 }
@@ -502,4 +508,58 @@ fn ifi_bareme_et_decote() {
     assert_eq!(ifi_duty(1_350_000_00), 2_225_00);
     // 2 000 000 € : 2 500 + 700 000 × 0,7 % = 7 400 €
     assert_eq!(ifi_duty(2_000_000_00), 7_400_00);
+}
+
+#[test]
+fn plafond_pea_au_plus_haut_cumul_et_global_par_titulaire() {
+    let mut f = Fixture::new();
+    // 120 000 € versés, puis 30 000 € retirés : il reste 30 000 € de place, pas 60 000 €
+    f.add(acc(1, AccountKind::Pea, "Bourso"), vec![val(1, "2020-01-01", 130_000_00, Some(120_000_00)), val(1, "2026-01-01", 100_000_00, Some(90_000_00))]);
+    let i = f.run();
+    let pea = i.ceilings.accounts.iter().find(|l| l.account_id == 1).unwrap();
+    assert_eq!(pea.used_cents, 120_000_00);
+    assert_eq!(pea.room_cents, 30_000_00);
+    // PEA plein et PEA-PME de 50 000 € pour le même titulaire : 25 000 € de place
+    let mut f = Fixture::new();
+    f.add(acc(1, AccountKind::Pea, "Bourso"), vec![val(1, "2026-01-01", 160_000_00, Some(150_000_00))]);
+    f.add(acc(2, AccountKind::PeaPme, "Bourso"), vec![val(2, "2026-01-01", 55_000_00, Some(50_000_00))]);
+    f.holders.insert(1, 1);
+    f.holders.insert(2, 1);
+    let i = f.run();
+    let pme = i.ceilings.accounts.iter().find(|l| l.account_id == 2).unwrap();
+    assert_eq!(pme.room_cents, 25_000_00);
+    // Titulaires différents : chacun son plafond global
+    f.holders.insert(2, 2);
+    let i = f.run();
+    let pme = i.ceilings.accounts.iter().find(|l| l.account_id == 2).unwrap();
+    assert_eq!(pme.room_cents, 175_000_00);
+}
+
+#[test]
+fn per_versements_de_l_annee_retranches_du_plafond() {
+    let mut f = Fixture::new();
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 3_000_00, Frequency::Mensuel)];
+    f.add(acc(1, AccountKind::Per, "Linxea"), vec![val(1, "2025-12-31", 10_000_00, Some(10_000_00)), val(1, "2026-10-01", 13_000_00, Some(13_000_00))]);
+    f.holders.insert(1, 1);
+    let per = f.run().ceilings.per;
+    assert_eq!(per[0].ceiling_cents, 4_710_00);
+    assert_eq!(per[0].paid_this_year_cents, 3_000_00);
+    assert_eq!(per[0].room_cents, 1_710_00);
+}
+
+#[test]
+fn endettement_calcule_comme_les_banques() {
+    let mut f = Fixture::new();
+    // 4 200 € nets versés, 300 € d'impôt à la source, 1 550 € de mensualités
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 4_200_00, Frequency::Mensuel)];
+    f.profile.expenses = vec![expense(ExpenseKind::CreditImmo, 1_550_00)];
+    f.withholding = 300_00;
+    let d = f.run().debt;
+    assert_eq!(d.income_monthly_cents, 4_500_00);
+    assert!((d.ratio.unwrap() - 1_550.0 / 4_500.0).abs() < 1e-9);
+    assert!(d.income_basis.contains("comme les banques"));
+    // Loyers comptés à 70 %
+    f.withholding = 0;
+    f.profile.incomes.push(income(Some(1), IncomeKind::Loyers, 1_000_00, Frequency::Mensuel));
+    assert_eq!(f.run().debt.income_monthly_cents, 4_200_00 + 700_00);
 }

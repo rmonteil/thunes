@@ -15,6 +15,7 @@ use chrono::{Datelike, Days, Months, NaiveDate};
 use serde::Serialize;
 
 use super::categorize::{Operation, OpCategory, label_stem};
+use super::profile::ExpenseKind;
 use crate::model::{Account, AccountKind, Cents};
 
 /// Une opération qui revient chaque mois.
@@ -54,6 +55,9 @@ pub fn month_end(d: NaiveDate) -> NaiveDate {
     let first = d.with_day(1).unwrap_or(d);
     first.checked_add_months(Months::new(1)).map_or(d, |n| n - Days::new(1))
 }
+
+/// Une sortie de plus de 3 fois la médiane est ponctuelle : hors des dépenses courantes.
+const ONE_OFF_FACTOR: Cents = 3;
 
 fn median(mut v: Vec<i64>) -> i64 {
     v.sort_unstable();
@@ -259,17 +263,23 @@ pub fn forecast(
         let window_start = start - Days::new(90);
         let covered = first_op.map_or(0, |f| (start - f.max(window_start)).num_days());
         let everyday_daily = if covered >= 28 {
-            let spent: Cents = mine
+            // Sans les impôts (taxe foncière, solde d'impôt) ni les grosses sorties
+            // ponctuelles (plus de 3 fois la sortie médiane) : elles ne se
+            // reproduisent pas chaque mois et annonceraient de faux découverts.
+            let outflows: Vec<Cents> = mine
                 .iter()
                 .filter(|(o, c)| {
                     o.amount_cents < 0
                         && o.date > window_start
                         && o.date <= start
                         && matches!(c, OpCategory::Depense(_) | OpCategory::Inconnu)
+                        && **c != OpCategory::Depense(ExpenseKind::Impots)
                         && !regular.contains(&(a.id, label_stem(&o.full_label()), false))
                 })
                 .map(|(o, _)| -o.amount_cents)
-                .sum();
+                .collect();
+            let limit = if outflows.len() >= 5 { median(outflows.clone()) * ONE_OFF_FACTOR } else { Cents::MAX };
+            let spent: Cents = outflows.iter().filter(|x| **x <= limit).sum();
             spent as f64 / covered as f64
         } else {
             0.0
@@ -440,6 +450,21 @@ mod tests {
         assert!(a.end_of_month_cents > 0);
         assert_eq!(f.daily.first().unwrap().date, d("2026-12-06"));
         assert_eq!(f.daily.last().unwrap().date, d("2027-01-05"));
+    }
+
+    #[test]
+    fn grosses_depenses_ponctuelles_hors_des_depenses_courantes() {
+        let ops = history();
+        let cats = Categorizer::new(&[]).categorize(&ops);
+        let balances = HashMap::from([(1, (d("2026-12-06"), 60_000))]);
+        let w = HashMap::from([(1, 1.0)]);
+        let base = forecast(&[account()], &balances, &ops, &cats, &w, d("2026-12-06")).accounts[0].everyday_monthly_cents;
+        // Une sortie de 1 200 € en octobre (achat ponctuel) ne gonfle pas les dépenses courantes
+        let mut with = ops.clone();
+        with.push(op("2026-10-15", "CB MEUBLES DUPONT", -120_000));
+        let cats2 = Categorizer::new(&[]).categorize(&with);
+        let a = forecast(&[account()], &balances, &with, &cats2, &w, d("2026-12-06"));
+        assert_eq!(a.accounts[0].everyday_monthly_cents, base);
     }
 
     #[test]

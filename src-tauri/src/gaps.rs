@@ -39,8 +39,10 @@ pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::
     let properties = s.list_properties()?;
     let market_deps: HashSet<String> = s.market_imports()?.into_iter().map(|m| m.departement).collect();
     let ops = s.operations_coverage()?;
-    // Part des dépenses sans catégorie : la même que celle des indicateurs.
-    let unknown_share = if ops.is_empty() { 0.0 } else { crate::finance::indicators_for(s, &Scope::default(), today)?.spending.unknown_share };
+    // Part des dépenses sans catégorie et découverts prévus : ceux des indicateurs.
+    let ind = if ops.is_empty() { None } else { Some(crate::finance::indicators_for(s, &Scope::default(), today)?) };
+    let unknown_share = ind.as_ref().map_or(0.0, |i| i.spending.unknown_share);
+    let overdrafts = ind.map(|i| i.forecast.overdrafts).unwrap_or_default();
     let mut crypto_issues: BTreeMap<String, usize> = BTreeMap::new();
     let crypto_txs = s.list_crypto_txs()?.len();
     if crypto_txs > 0 {
@@ -79,6 +81,7 @@ pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::
         dossier_sealed: s.dossier_input()?.sealed_on,
         dismissed: &dismissed,
         retirement: &s.retirement_records()?,
+        overdrafts: &overdrafts,
     }))
 }
 

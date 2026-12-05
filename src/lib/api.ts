@@ -1154,6 +1154,9 @@ export interface Indicators {
     borrowing_capacity_20y_cents: number | null;
     borrowing_capacity_25y_cents: number | null;
     assumed_rate: number;
+    /** Revenus retenus, comme les banques : avant impôt à la source, loyers à 70 %. */
+    income_monthly_cents?: number;
+    income_basis?: string;
   };
   fire: {
     annual_spending_cents: number;
@@ -1205,7 +1208,7 @@ export interface Indicators {
       from_invested: boolean; fill: number; room_cents: number;
     }[];
     maturities: { account_id: number; name: string; kind: AccountKind; opened_on: string | null; matures_on: string | null; mature: boolean; opened_estimated: boolean; tax_free_withdrawal_cents: number | null }[];
-    per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number; from_payslips: boolean; from_invoices?: boolean }[];
+    per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number; from_payslips: boolean; from_invoices?: boolean; paid_this_year_cents?: number; room_cents?: number }[];
   };
   diversification: {
     liquid_share: number | null;
@@ -1645,7 +1648,11 @@ export interface PassiveReport {
   rents: { source: PassiveSource; last_12m_cents: number; monthly_cents: number; rental_properties: number; lines: PassiveLine[] };
   dividends: { source: PassiveSource; last_12m_cents: number; last_12m_gross_cents: number; last_12m_tax_cents: number; lines: PassiveLine[] };
   expenses_monthly_cents: number;
+  /** Part des dépenses couverte, après impôts et charges. */
   coverage: number | null;
+  /** Même part, avant impôts et charges. */
+  coverage_gross?: number | null;
+  next_12m_after_tax?: PassiveSplit;
   fire_possible_monthly_cents: number;
   fire_target_cents: number;
   fire_progress: number | null;
@@ -2307,6 +2314,8 @@ export interface PendingWork {
   title: string;
   summary: string;
   updated_at: string;
+  /** Nombre d'éléments en attente (0 pour un brouillon). */
+  count: number;
 }
 
 // ------------------------------------------------------------ coffre de documents et dossier pour mes proches

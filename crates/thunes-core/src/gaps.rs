@@ -179,6 +179,9 @@ pub struct Inputs<'a> {
     pub dismissed: &'a HashSet<String>,
     /// Ce qui est saisi de la retraite obligatoire de chaque personne.
     pub retirement: &'a BTreeMap<i64, crate::retirement::Record>,
+    /// Découverts annoncés par le solde prévu des comptes courants (calculé au
+    /// jour réel : rejoué à une autre date, seuls ceux encore à venir comptent).
+    pub overdrafts: &'a [crate::finance::forecast::Overdraft],
 }
 
 const MONTHS_FR: [&str; 12] = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
@@ -400,7 +403,7 @@ pub fn report(inp: &Inputs) -> Report {
         let opened_why = match a.kind {
             AccountKind::AssuranceVie => Some("Après 8 ans, les gains retirés profitent d'un abattement de 4 600 € par an (9 200 € pour un couple)."),
             AccountKind::Pea | AccountKind::PeaPme => Some("Après 5 ans, les retraits ne paient plus que les prélèvements sociaux, sans clôturer le plan."),
-            AccountKind::Pel => Some("Le taux et la fiscalité des intérêts dépendent de l'année d'ouverture (avant ou après 2018), et le PEL s'arrête de rapporter après 15 ans."),
+            AccountKind::Pel => Some("Le taux et la fiscalité des intérêts dépendent de l'année d'ouverture (avant ou après 2018) ; après 15 ans, le PEL devient un livret ordinaire, rémunéré au taux de la banque et imposé."),
             AccountKind::Per => Some("Elle date ton effort d'épargne retraite et sert de point de départ à son historique."),
             _ => None,
         };
@@ -432,8 +435,11 @@ pub fn report(inp: &Inputs) -> Report {
                 fix: Some(Fix::account(id, "fee", "Saisir les frais")),
                 account_id: Some(id),
             }));
-            if let Some(last) = v.last() {
-                c.check(Weight::Utile, last.invested_cents.is_none().then(|| Gap {
+            // Dernier total versé connu : la dernière valeur peut venir des lignes
+            // de bourse, sans total versé, sans que celui-ci manque.
+            if !v.is_empty() {
+                let known_invested = v.iter().rev().find_map(|x| x.invested_cents);
+                c.check(Weight::Utile, known_invested.is_none().then(|| Gap {
                     id: format!("invested:{id}"),
                     area: Area::Comptes,
                     weight: Weight::Utile,
@@ -972,26 +978,104 @@ pub fn report(inp: &Inputs) -> Report {
     let ymd = |m: u32, d: u32| NaiveDate::from_ymd_opt(year, m, d).unwrap_or(today);
     let between = |from: NaiveDate, to: NaiveDate| (from..=to).contains(&today);
 
-    // Versement PER : déductible des revenus de l'année s'il est fait avant le 31 décembre.
+    // Versement PER : déductible des revenus de l'année s'il est fait avant le 31
+    // décembre, dans la limite du plafond moins ce qui a déjà été versé.
     if has(AccountKind::Per) {
+        let paid: i64 = accounts
+            .iter()
+            .filter(|a| a.kind == AccountKind::Per)
+            .map(|a| {
+                let points: Vec<(NaiveDate, i64)> = vals.get(&a.id).map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|v| Some((v.date, v.invested_cents?))).collect();
+                let opened = fees.get(&a.id).and_then(|m| m.opened_on).is_some_and(|o| o.year() == year);
+                deposits::paid_in_year(&points, year, opened)
+            })
+            .sum();
         let room = inp.tax_notice.and_then(|n| n.per_room_cents).filter(|c| *c > 0);
+        let left_room = room.map(|r| (r - paid).max(0));
         let left = (ymd(12, 31) - today).num_days();
-        c.remind(between(ymd(11, 1), ymd(12, 31)).then(|| Gap {
+        let already = if paid > 0 { format!(" ({} déjà versés cette année)", crate::salary::euros(paid)) } else { String::new() };
+        c.remind((between(ymd(11, 1), ymd(12, 31)) && left_room != Some(0)).then(|| Gap {
             id: format!("per:{year}"),
             area: Area::Echeances,
             weight: Weight::Utile,
             title: format!("Versement PER : avant le 31 décembre ({})", plural(left as usize + 1, "jour", "jours")),
-            why: match room {
+            why: match left_room {
                 Some(r) => format!(
-                    "Ce que tu verses d'ici le 31 décembre se déduit de tes revenus {year}, jusqu'à {} selon ton avis d'impôt. Prévois quelques jours : l'assureur doit l'encaisser avant la fin de l'année.",
+                    "Ce que tu verses d'ici le 31 décembre se déduit de tes revenus {year} : selon ton avis d'impôt, il te reste {}{already}. Prévois quelques jours : l'assureur doit l'encaisser avant la fin de l'année.",
                     crate::salary::euros(r)
                 ),
                 None => format!(
-                    "Ce que tu verses d'ici le 31 décembre se déduit de tes revenus {year}, dans la limite de ton plafond (il est sur ton avis d'impôt). Prévois quelques jours : l'assureur doit l'encaisser avant la fin de l'année."
+                    "Ce que tu verses d'ici le 31 décembre se déduit de tes revenus {year}, dans la limite de ton plafond (il est sur ton avis d'impôt), moins ce que tu as déjà versé{already}. Prévois quelques jours : l'assureur doit l'encaisser avant la fin de l'année."
                 ),
             },
             fix: Some(Fix::view("objectifs", Some("plafonds"), "Voir mon plafond")),
             account_id: None,
+        }));
+    }
+
+    // Déclarations URSSAF des micro-entrepreneurs : dans les 10 jours avant la
+    // date limite d'une période close avec du chiffre d'affaires. L'identifiant
+    // porte la fin de période : un point ignoré revient à la période suivante.
+    let live: Vec<Activity> = inp.activities.iter().filter(|a| !a.archived).cloned().collect();
+    for a in &live {
+        let mine: Vec<&Invoice> = inp.invoices.iter().filter(|i| i.activity_id == a.id).collect();
+        for d in crate::freelance::declarations(a, &mine, today).iter().filter(|d| !d.running && d.revenue_cents > 0) {
+            let days = (d.deadline - today).num_days();
+            c.remind((0..=10).contains(&days).then(|| Gap {
+                id: format!("urssaf:{}:{}", a.id, d.to),
+                area: Area::Echeances,
+                weight: Weight::Utile,
+                title: format!(
+                    "Déclarer {} à l'URSSAF avant le {} (≈ {} prélevés)",
+                    crate::salary::euros(d.revenue_cents),
+                    d.deadline.format("%d/%m"),
+                    crate::salary::euros(d.due_cents)
+                ),
+                why: format!(
+                    "{} : chiffre d'affaires encaissé en {}, à déclarer sur autoentrepreneur.urssaf.fr même s'il est faible. Un oubli coûte une pénalité par déclaration manquante, et l'URSSAF retient d'office un chiffre d'affaires estimé.",
+                    a.name.trim(),
+                    d.label
+                ),
+                fix: Some(Fix::view("budget", Some("salaire"), "Voir mon activité")),
+                account_id: None,
+            }));
+        }
+    }
+    // TVA devenue due (seuil dépassé l'an dernier, ou seuil majoré cette année).
+    if !live.is_empty() {
+        let owners: Vec<i64> = live.iter().map(|a| a.person_id).collect::<BTreeSet<_>>().into_iter().collect();
+        for al in crate::freelance::report(&live, inp.invoices, &owners, today).alerts.iter().filter(|al| al.kind == "tva_due") {
+            let Some(id) = al.activity_id else { continue };
+            c.remind(Some(Gap {
+                id: format!("vat:{id}:{year}"),
+                area: Area::Echeances,
+                weight: Weight::Essentiel,
+                title: al.title.clone(),
+                why: al.text.clone(),
+                fix: Some(Fix::view("budget", Some("salaire"), "Voir mon activité")),
+                account_id: None,
+            }));
+        }
+    }
+
+    // Découvert prévu sur un compte courant dans les 30 jours.
+    for o in inp.overdrafts.iter().filter(|o| o.date >= today && (o.date - today).num_days() <= 30) {
+        let before = o.date.pred_opt().unwrap_or(o.date);
+        c.remind(Some(Gap {
+            id: format!("overdraft:{}:{}", o.account_id, o.date),
+            area: Area::Echeances,
+            weight: Weight::Essentiel,
+            title: format!("Découvert prévu le {} sur « {} »", date_label(o.date), o.account_name),
+            why: format!(
+                "D'après tes opérations régulières et tes dépenses habituelles, le solde descendrait jusqu'à {} le {}{}. Un virement de {} avant le {} l'éviterait.",
+                crate::salary::euros(o.lowest_cents),
+                date_label(o.lowest_date),
+                o.cause.as_deref().map(|c| format!(" (après « {c} »)")).unwrap_or_default(),
+                crate::salary::euros(o.top_up_cents),
+                date_label(before)
+            ),
+            fix: Some(Fix::view("budget", Some("flux"), "Voir le solde prévu")),
+            account_id: Some(o.account_id),
         }));
     }
 

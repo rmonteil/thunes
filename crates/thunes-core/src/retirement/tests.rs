@@ -222,3 +222,21 @@ fn statement_text_is_read() {
     assert_eq!(draft.found, 4);
 }
 
+
+#[test]
+fn surcote_au_dessus_du_maximum_de_la_pension_de_base() {
+    // Salaire au plafond toute la carrière : la base atteint 50 % du PASS, et la
+    // surcote s'ajoute au-dessus (8 trimestres : + 10 %).
+    let mut c = ctx(d(1962, 1, 10));
+    salaried_since(&mut c, 1982, 150_000_00);
+    let rec = Record { person_id: 1, quarters: Some(200), statement_date: Some(d(2026, 1, 10)), ..Record::default() };
+    let e = estimate(&rec, &c).unwrap();
+    let max_monthly = 48_060_00 / 2 / 12;
+    let late = e.claims.iter().find(|cl| cl.surcote_quarters >= 8).expect("départ avec surcote");
+    let expected = (48_060_00_f64 * 0.5 * (1.0 + 0.0125 * late.surcote_quarters as f64) / 12.0).round() as Cents;
+    assert!(late.base_gross_cents > max_monthly, "{} <= {max_monthly}", late.base_gross_cents);
+    // Au plus : 50 % du PASS majoré de la surcote (salaire moyen revalorisé un peu sous le PASS)
+    assert!(late.base_gross_cents <= expected + 1, "{} vs {expected}", late.base_gross_cents);
+    // Plus de note sur un malus Agirc-Arrco disparu
+    assert!(e.notes.iter().all(|n| !n.contains("retient 10 %")));
+}

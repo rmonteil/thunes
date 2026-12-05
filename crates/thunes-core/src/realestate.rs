@@ -475,6 +475,18 @@ pub fn surtax(gain_euros: f64) -> f64 {
 }
 
 /// Plus-value si le bien était vendu à `sale_date` au prix `market_value_cents` (100 % du bien).
+/// Impôt sur une plus-value immobilière (en centimes) après `years` années
+/// pleines de détention : 19 % et 17,2 % après abattements, plus la surtaxe.
+/// Sert aussi aux parts de SCPI détenues en direct.
+pub fn gain_tax_cents(gain_cents: f64, years: u32) -> f64 {
+    if gain_cents <= 0.0 {
+        return 0.0;
+    }
+    let base_ir = gain_cents * (1.0 - ir_allowance(years));
+    let base_ps = gain_cents * (1.0 - ps_allowance(years));
+    base_ir * IR_RATE + base_ps * PS_RATE + surtax(base_ir / 100.0) * 100.0
+}
+
 pub fn capital_gain(p: &Property, market_value_cents: Cents, sale_date: NaiveDate) -> CapitalGain {
     let share = p.share();
     capital_gain_part(p, market_value_cents, sale_date, share, share, share)
