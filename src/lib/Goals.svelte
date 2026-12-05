@@ -8,7 +8,7 @@
   import SavingsPlan from "./SavingsPlan.svelte";
   import Projects from "./Projects.svelte";
   import { KIND_LABELS, date, money0, moneyCompact } from "./format";
-  import { go, openAccount, openFreelance, openPayslipForm, openRetirement, openTaxNotice } from "./nav.svelte";
+  import { go, nav, openAccount, openRetirement, openTax } from "./nav.svelte";
   import { pagePath } from "./pages";
 
   let {
@@ -22,6 +22,15 @@
   let error = $state("");
   /** Un projet modifié change le plan d'épargne et l'épargne de précaution. */
   let bump = $state(0);
+  /** Carte des plafonds : dépliée en arrivant par une passerelle « plafonds ». */
+  let foldOpen = $state(false);
+  $effect(() => {
+    if (part === "plafonds" && nav.anchor === "plafonds" && ind) {
+      nav.anchor = null;
+      foldOpen = true;
+      setTimeout(() => document.getElementById("plafonds")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    }
+  });
 
   $effect(() => {
     void version;
@@ -52,7 +61,7 @@
       <div class="card-head">
         <h3>Indépendance financière <Help topic="glossary.fire" /></h3>
         <span class="muted small">objectif = dépenses annuelles ÷ {pct(f.withdrawal_rate, 1)} ·
-          <button class="link" onclick={() => go("reglages", "hypotheses")}>hypothèses</button></span>
+          <button class="link" onclick={() => go("reglages", "preferences")}>hypothèses</button></span>
       </div>
       <div class="progress"><i style:width="{Math.min(100, (f.progress ?? 0) * 100)}%"></i></div>
       <div class="stats">
@@ -61,7 +70,7 @@
           {#if f.pension_monthly_cents !== null && f.target_without_pension_cents !== f.target_cents}<span class="muted small">{money0(f.target_without_pension_cents)} sans elles</span>{/if}</div>
         <div><span class="muted small">Dépenses annuelles {ind.expenses.source === "operations" ? "réelles" : "prévues"}</span><b class="num">{money0(f.annual_spending_cents)}</b></div>
         <div><span class="muted small">Revenu passif possible <Help topic="glossary.revenu_passif" /></span><b class="num">{money0(f.passive_income_monthly_cents)} / mois</b>
-          <button class="bridge small" onclick={() => go("budget", "passifs")}>Ce que tu touches déjà</button></div>
+          <button class="bridge small" onclick={() => go("revenus", "patrimoine")}>Ce que tu touches déjà</button></div>
       </div>
       <p class="lead">
         {#if (f.progress ?? 0) >= 1}
@@ -116,10 +125,10 @@
 
   {#if part === "plan"}<SavingsPlan {scope} version={version + bump} />{/if}
 
-  {#if part === "plafonds" && ind && !(ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}
-    <p class="card muted">Ni livret, ni PEA, ni assurance vie, ni PER dans ce périmètre : aucun plafond ni échéance à suivre.</p>
-  {/if}
   {#if part === "plafonds" && ind && (ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}
+    <!-- Carte de Patrimoine › Mes comptes : ce qu'on peut encore verser, et quand un placement devient avantageux. -->
+    <details class="fold" id="plafonds" bind:open={foldOpen}>
+      <summary><h3>Plafonds et échéances</h3><span class="muted small">Ce que tu peux encore verser, et quand tes placements deviennent avantageux</span></summary>
     <section class="grid">
       <div class="card">
         <h3>Plafonds de versement</h3>
@@ -132,19 +141,7 @@
           </div>
         {/each}
         {#if ind.ceilings.accounts.length === 0}<p class="muted small">Aucun livret ni PEA dans le périmètre.</p>{/if}
-        {#each ind.ceilings.per as p}
-          <p class="small">Plafond de déduction PER{persons.length > 1 && p.person_id !== null ? ` de ${persons.find((x) => x.id === p.person_id)?.name ?? "?"}` : ""} : <b class="num">{money0(p.ceiling_cents)}</b>{#if p.paid_this_year_cents} <span class="muted">· {money0(p.paid_this_year_cents)} déjà versés cette année, reste <b class="num">{money0(p.room_cents ?? 0)}</b></span>{/if}
-            {#if p.from_invoices}
-              <span class="muted">Calculé sur ton revenu d'indépendant d'après tes factures ({money0(p.professional_income_cents)} par an{p.from_payslips ? ", salaires compris" : ""}, après abattement micro). Au réel, le plafond Madelin peut être plus élevé : il est indiqué dans Revenus › Indépendant. Le montant exact figure sur ton avis d'impôt.</span>
-              <button class="bridge small" onclick={() => openFreelance()}>Voir mes factures</button>
-            {:else if p.from_payslips}
-              <span class="muted">Calculé sur le net imposable de tes bulletins de paie ({money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt (rubrique « plafond épargne retraite »), avec les plafonds non utilisés des années passées (reportables 5 ans à partir de ceux de 2026).</span>
-              <button class="bridge small" onclick={() => openTaxNotice()}>Saisir mon avis d'impôt</button>
-            {:else}
-              <span class="muted">Estimation : 10 % de tes revenus d'activité, remontés du net versé au net imposable. Le montant exact figure sur ton avis d'impôt (rubrique « plafond épargne retraite »), avec les plafonds non utilisés des années passées.</span>
-              <button class="bridge small" onclick={() => openPayslipForm()}>Le calculer depuis mes bulletins de paie</button>
-            {/if}</p>
-        {/each}
+        {#if ind.ceilings.per.length}<p class="small">Plafond de déduction PER : <button class="bridge plain" onclick={openTax}>{ind.ceilings.per.length > 1 ? "un par personne, " : ""}{money0(ind.ceilings.per.reduce((n, p) => n + (p.room_cents ?? p.ceiling_cents), 0))} encore déductibles cette année</button> <span class="muted">(détail et source dans {pagePath("revenus", "impot")})</span></p>{/if}
       </div>
       <div class="card">
         <h3>Avantages fiscaux à l'ancienneté</h3>
@@ -162,6 +159,7 @@
         </table>
       </div>
     </section>
+    </details>
   {/if}
 </div>
 
@@ -182,6 +180,9 @@
   .progress.thin { height: 6px; margin: 4px 0; }
   .progress i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
   .progress i.full { background: var(--good); }
+  .fold { display: flex; flex-direction: column; gap: 12px; }
+  .fold summary { cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
+  .fold summary h3 { display: inline; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
   .ceil { margin-bottom: 10px; }
   .row-between { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }

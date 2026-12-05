@@ -1,4 +1,4 @@
-// Budget › Revenus passifs : chiffres clés, livrets à la quinzaine, loyers,
+// Revenus et impôt › Revenus du patrimoine : chiffres clés, livrets à la quinzaine, loyers,
 // dividendes, conseils et passerelles vers les autres écrans.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

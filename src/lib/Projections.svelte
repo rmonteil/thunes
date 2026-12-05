@@ -6,7 +6,7 @@
   import { INVESTMENT_KINDS, KIND_CATEGORY, KIND_LABELS, amountField, categoryColorVar, date, money0, moneyCompact, parseAmount, percent, shareOf } from "./format";
   import { cssVar } from "./theme.svelte";
   import { scopeValue } from "./scope.svelte";
-  import { go } from "./nav.svelte";
+  import { go, openTax } from "./nav.svelte";
 
   /** `fireTarget` : objectif d'indépendance financière, proposé comme objectif de scénario. */
   let {
@@ -364,7 +364,7 @@
               revenir à l'hypothèse générale ({percent(referenceInflation).replace("+", "")})</button>
           {:else}
             <div class="ref num">{percent(s.inflation).replace("+", "")}
-              <button class="linkbtn small" title="Hypothèse générale, modifiable dans Réglages › Hypothèses"
+              <button class="linkbtn small" title="Hypothèse générale, modifiable dans Réglages › Préférences"
                 onclick={() => (s.inflation_custom = true)}>changer pour ce scénario</button></div>
           {/if}
         </div>
@@ -442,7 +442,7 @@
             <small class="muted">
               Ta tranche aujourd'hui : {Math.round(currentTmi * 100)} % ({currentTmiNotice ? "d'après ton avis d'impôt" : "estimée d'après tes revenus"}).
               À la retraite, les revenus baissent et la tranche aussi, le plus souvent.
-              <button type="button" class="bridge" onclick={() => go("budget", "salaire")}>Mon impôt</button>
+              <button type="button" class="bridge" onclick={() => openTax()}>Mon impôt</button>
             </small>
           {/if}
         </label>

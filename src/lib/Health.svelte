@@ -3,7 +3,7 @@
   // faut retenir. Chaque repère mène à l'écran où vit la donnée.
   import type { Indicators } from "./api";
   import { moneyCompact, money0 } from "./format";
-  import { go, openBudgetEditor, runInsightAction as runAction } from "./nav.svelte";
+  import { go, openBudgetEditor, openGift, runInsightAction as runAction } from "./nav.svelte";
   import { people } from "./scope.svelte";
 
   let { ind }: { ind: Indicators } = $props();
@@ -93,7 +93,7 @@
             <li class="info">
               <span class="icon" aria-hidden="true">ℹ</span>
               <div><b>Don logement sans droits jusqu'au 31/12/2026</b><div class="muted small">Chaque parent ou grand-parent peut donner jusqu'à 100 000 € sans droits à un enfant ou petit-enfant pour un logement neuf ou une rénovation énergétique de sa résidence principale. Les fonds doivent être utilisés dans les 6 mois. La prolongation en 2027 n'est pas encore votée.</div>
-                <button class="bridge" onclick={() => go("famille", "donations")}>Simuler un don</button></div>
+                <button class="bridge" onclick={() => openGift(null)}>Simuler un don</button></div>
             </li>
           {/if}
           {#each ind.insights.slice(0, 6) as i}

@@ -26,7 +26,7 @@ pub struct ProjectionContext {
     ceilings: BTreeMap<AccountKind, i64>,
     /// Date des taux réglementés utilisés par défaut.
     rates_as_of: &'static str,
-    /// Inflation de l'hypothèse générale (Réglages › Hypothèses).
+    /// Inflation de l'hypothèse générale (Réglages › Préférences).
     reference_inflation: f64,
     /// Tranche marginale actuelle du foyer (avis d'impôt ou estimation) et sa source.
     current_tmi: Option<f64>,

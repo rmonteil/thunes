@@ -794,8 +794,8 @@ fn tips(inp: &Inputs, livrets: &[Livret], rental: &[&Property], rent_ops: usize,
                 "Ils supportent {} de prélèvements : les montants affichés sont bruts. Le Livret A, le LDDS, le LEP et le Livret jeune sont exonérés : remplis-les d'abord si tu as encore de la place.",
                 pct(l.tax_rate)
             ),
-            Some("objectifs"),
-            Some("plafonds"),
+            Some("patrimoine"),
+            Some("comptes"),
         ));
     }
     if !rental.is_empty() && rent_ops == 0 {

@@ -892,7 +892,7 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
                 done: false,
                 skipped: false,
                 view: Some("reglages"),
-                tab: Some("hypotheses"),
+                tab: Some("preferences"),
                 action: Some("Régler ma cible".into()),
             });
             pending_precaution = true;

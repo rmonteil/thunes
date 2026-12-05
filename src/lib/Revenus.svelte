@@ -1,0 +1,98 @@
+<script lang="ts">
+  // Revenus et impôt : Mon impôt (la seule page qui montre la tranche et le
+  // plafond PER), Salaire, Factures et Revenus du patrimoine. La sous-page se
+  // choisit dans le menu de gauche.
+  import { api, errorMessage, type Indicators, type Person, type Scope, type TaxEstimate } from "./api";
+  import Freelance from "./Freelance.svelte";
+  import PassiveIncome from "./PassiveIncome.svelte";
+  import Salary from "./Salary.svelte";
+  import TaxCard from "./TaxCard.svelte";
+  import { money0 } from "./format";
+  import { go, nav, openFreelance, openPayslipForm, openTaxNotice } from "./nav.svelte";
+
+  let {
+    scope,
+    persons = [],
+    version = 0,
+    onChanged,
+  }: { scope: Scope; persons?: Person[]; version?: number; onChanged: () => void } = $props();
+
+  let tax = $state<TaxEstimate | null>(null);
+  let ind = $state<Indicators | null>(null);
+  let error = $state("");
+  let bump = $state(0);
+
+  $effect(() => {
+    if (nav.revenusTab !== "impot") return;
+    void version;
+    void bump;
+    const s = JSON.parse(JSON.stringify(scope)) as Scope;
+    Promise.all([api.householdTax(s), api.financeIndicators(s)])
+      .then(([t, i]) => {
+        tax = t;
+        ind = i;
+        error = "";
+      })
+      .catch((e) => (error = errorMessage(e)));
+  });
+
+  const nameOf = (id: number | null) => (id === null ? "" : (persons.find((x) => x.id === id)?.name ?? "?"));
+</script>
+
+<div class="wrap">
+  {#if nav.revenusTab === "salaire"}
+    <Salary {scope} {persons} {version} {onChanged} />
+  {:else if nav.revenusTab === "factures"}
+    <Freelance {scope} {persons} {version} {onChanged} />
+  {:else if nav.revenusTab === "patrimoine"}
+    <PassiveIncome {scope} {version} />
+  {:else}
+    {#if error}<p class="error">{error}</p>{/if}
+    <section class="grid2">
+      <TaxCard {tax} onChanged={() => { bump++; onChanged(); }} />
+      {#if ind}
+        <div class="card per">
+          <h3>Plafond PER : ce que tu peux encore déduire</h3>
+          {#each ind.ceilings.per as p}
+            <div class="line">
+              <p class="small">{persons.length > 1 && p.person_id !== null ? `${nameOf(p.person_id)} : ` : ""}plafond de <b class="num">{money0(p.ceiling_cents)}</b>{#if p.paid_this_year_cents}, dont <b class="num">{money0(p.paid_this_year_cents)}</b> déjà versés cette année{/if}.
+                Reste <b class="num big">{money0(p.room_cents ?? p.ceiling_cents)}</b> déductibles avant le 31 décembre.</p>
+              {#if tax?.from_notice}
+                <p class="muted small">Source : ton avis d'impôt (rubrique « plafond épargne retraite »), plafonds non utilisés des années passées compris.</p>
+              {:else if p.from_invoices}
+                <p class="muted small">Source : ton revenu d'indépendant d'après tes factures ({money0(p.professional_income_cents)} par an{p.from_payslips ? ", salaires compris" : ""}, après abattement micro). Au réel, le plafond Madelin peut être plus élevé (voir tes factures). Le montant exact figure sur ton avis d'impôt.</p>
+                <p class="acts"><button class="bridge small" onclick={() => openTaxNotice()}>Saisir mon avis d'impôt</button><button class="bridge small" onclick={() => openFreelance()}>Voir mes factures</button></p>
+              {:else if p.from_payslips}
+                <p class="muted small">Source : le net imposable de tes bulletins de paie ({money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées (reportables 5 ans).</p>
+                <p class="acts"><button class="bridge small" onclick={() => openTaxNotice()}>Saisir mon avis d'impôt</button></p>
+              {:else}
+                <p class="muted small">Source : estimation, 10 % de tes revenus d'activité remontés du net versé au net imposable (au moins 4 710 €). Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.</p>
+                <p class="acts"><button class="bridge small" onclick={() => openTaxNotice()}>Saisir mon avis d'impôt</button><button class="bridge small" onclick={() => openPayslipForm()}>Ajouter mes bulletins de paie</button></p>
+              {/if}
+            </div>
+          {/each}
+          {#if !ind.ceilings.per.length}<p class="muted small">Aucun revenu d'activité connu : renseigne ton salaire ou tes factures pour estimer ton plafond.</p>{/if}
+          <p class="muted small">Un versement sur un PER se déduit de ton revenu imposable : à {tax ? `${Math.round(tax.marginal_rate * 100)} %` : "ta tranche"}, 1 000 € versés font environ {tax ? money0(1000_00 * tax.marginal_rate) : "—"} d'impôt en moins. <button class="bridge plain" onclick={() => go("objectifs", "plan")}>Ce que ton plan d'épargne en dit</button></p>
+        </div>
+      {/if}
+    </section>
+    <p class="muted small">Tes revenus viennent de tes <button class="bridge plain" onclick={() => go("revenus", "salaire")}>bulletins de paie</button>, de tes <button class="bridge plain" onclick={() => go("revenus", "factures")}>factures</button>, de tes <button class="bridge plain" onclick={() => go("revenus", "patrimoine")}>placements et loyers</button> et de ton budget.</p>
+  {/if}
+</div>
+
+<style>
+  .wrap { display: flex; flex-direction: column; gap: 16px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+  .card { display: flex; flex-direction: column; gap: 8px; }
+  .line { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .line:last-of-type { border-bottom: none; }
+  .acts { display: flex; gap: 12px; flex-wrap: wrap; }
+  h3 { font-size: 15px; margin: 0; }
+  p { margin: 0; }
+  .big { font-size: 15px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .small { font-size: 12.5px; }
+  .muted { color: var(--text-secondary); }
+  .error { color: var(--bad); }
+  .bridge.plain { font-size: inherit; }
+</style>

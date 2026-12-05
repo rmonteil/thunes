@@ -3,7 +3,7 @@
 // l'accueil lisent tous ce catalogue : on ne décrit une page qu'ici.
 import type { Tab, View } from "./nav.svelte";
 
-export type IconName = "home" | "patrimoine" | "budget" | "objectifs" | "famille" | "reglages" | "import" | "lock" | "plus" | "back" | "sync" | "search";
+export type IconName = "home" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "lock" | "plus" | "back" | "sync" | "search";
 
 export interface SubPage {
   tab: Tab;
@@ -25,7 +25,7 @@ export interface Section {
 }
 
 /** Ce qu'un foyer doit avoir pour qu'une page lui serve. */
-export type Need = "immobilier" | "crypto" | "joint" | "contrat" | "famille";
+export type Need = "immobilier" | "crypto" | "joint" | "contrat" | "famille" | "transmission";
 
 export const SECTIONS: Section[] = [
   {
@@ -42,7 +42,7 @@ export const SECTIONS: Section[] = [
     question: "Ce que tu possèdes et ce que tu dois.",
     subs: [
       { tab: "vue", label: "Vue d'ensemble", question: "Combien vaut ton patrimoine, et comment il évolue.", keywords: "graphique évolution répartition" },
-      { tab: "comptes", label: "Mes comptes", question: "Tous tes comptes et placements, avec leurs frais et leur rendement.", keywords: "placements frais rendement tri banques" },
+      { tab: "comptes", label: "Mes comptes", question: "Tous tes comptes et placements, avec leurs frais, leur rendement et ce que tu peux encore y verser.", keywords: "placements frais rendement tri banques plafonds échéances livret pea 8 ans 5 ans" },
       { tab: "immobilier", label: "Immobilier et crédits", question: "Tes biens, ce qu'ils valent et ce qu'il reste à rembourser.", keywords: "bien maison appartement prêt emprunt", needs: "immobilier" },
       { tab: "crypto", label: "Mes cryptos", question: "Combien valent tes cryptos, et ce que tu dois déclarer aux impôts.", keywords: "bitcoin coinbase binance 2086 3916", needs: "crypto" },
     ],
@@ -51,13 +51,23 @@ export const SECTIONS: Section[] = [
     view: "budget",
     label: "Budget",
     icon: "budget",
-    question: "D'où vient ton argent et où il va.",
+    question: "Ce qui rentre, ce qui sort, et où va ton argent.",
     subs: [
-      { tab: "flux", label: "Vue d'ensemble", question: "Ce qui rentre, ce qui sort, et ce que tu épargnes chaque mois.", keywords: "revenus dépenses épargne budget prévu" },
-      { tab: "operations", label: "Opérations", question: "Toutes tes opérations bancaires, à rechercher et à classer.", keywords: "transactions classer catégories" },
-      { tab: "salaire", label: "Salaire, factures et impôts", question: "Ton salaire ou tes factures d'indépendant, ce qu'il te reste et ton impôt.", keywords: "salaire bulletin paie avis impôt tmi facture indépendant micro-entreprise auto-entrepreneur urssaf tva client" },
-      { tab: "passifs", label: "Revenus passifs", question: "Ce que ton patrimoine te rapporte sans travailler : intérêts, loyers et dividendes.", keywords: "intérêts livret quinzaine loyers dividendes coupons rente fire indépendance" },
+      { tab: "flux", label: "Vue d'ensemble", question: "Ce qui rentre, ce qui sort, et ce que tu épargnes chaque mois.", keywords: "revenus dépenses épargne budget prévu solde prévu découvert" },
+      { tab: "operations", label: "Opérations", question: "Toutes tes opérations bancaires, à rechercher et à classer.", keywords: "transactions classer catégories à revoir" },
       { tab: "commun", label: "Compte commun", question: "Combien chacun doit verser sur le compte commun ce mois-ci.", keywords: "virement couple", needs: "joint" },
+    ],
+  },
+  {
+    view: "revenus",
+    label: "Revenus et impôt",
+    icon: "revenus",
+    question: "Ce que tu gagnes, ce que ton patrimoine te rapporte, et ton impôt.",
+    subs: [
+      { tab: "impot", label: "Mon impôt", question: "Ta tranche d'imposition, ton avis d'impôt et ce que tu peux encore verser sur un PER.", keywords: "impôt avis tmi tranche parts plafond per déduction prélèvement à la source" },
+      { tab: "salaire", label: "Salaire", question: "Tes bulletins de paie, ce qu'il te reste chaque mois et ton épargne salariale.", keywords: "salaire bulletin paie net employeur intéressement participation abondement pee" },
+      { tab: "factures", label: "Factures", question: "Tes factures d'indépendant, l'URSSAF et les seuils de la micro-entreprise.", keywords: "facture indépendant micro-entreprise auto-entrepreneur urssaf tva client chiffre d'affaires" },
+      { tab: "patrimoine", label: "Revenus du patrimoine", question: "Ce que ton patrimoine te rapporte sans travailler : intérêts, loyers et dividendes.", keywords: "revenus passifs intérêts livret quinzaine loyers dividendes coupons rente fire indépendance" },
     ],
   },
   {
@@ -69,7 +79,6 @@ export const SECTIONS: Section[] = [
       { tab: "plan", label: "Mon plan d'épargne", question: "Tes projets, dans quel ordre épargner, et quand tu pourrais vivre de ton patrimoine.", keywords: "fire indépendance financière projet projets voyage voiture apport travaux mariage objectif épargne" },
       { tab: "projections", label: "Projections", question: "Ce que deviendrait ton patrimoine selon différents scénarios.", keywords: "scénarios simulation avenir" },
       { tab: "retraite", label: "Ma retraite", question: "Ce que tu toucheras de ta retraite obligatoire, et à quel âge.", keywords: "pension trimestres relevé de carrière info-retraite agirc arrco âge de départ taux plein" },
-      { tab: "plafonds", label: "Plafonds et échéances", question: "Ce que tu peux encore verser, et quand tes placements deviennent avantageux.", keywords: "livret pea per 8 ans 5 ans" },
     ],
   },
   {
@@ -79,9 +88,7 @@ export const SECTIONS: Section[] = [
     question: "Ton foyer, et ce que tes proches recevront.",
     subs: [
       { tab: "foyer", label: "Mon foyer", question: "Les personnes de ton foyer et la part de chacun.", keywords: "personnes conjoint enfants titulaires" },
-      { tab: "assurances", label: "Assurances vie", question: "Qui reçoit tes contrats d'assurance vie et de PER, et avec quels impôts.", keywords: "clause bénéficiaire décès", needs: "contrat" },
-      { tab: "donations", label: "Donations", question: "Ce que tu peux donner sans droits, et les donations déjà faites.", keywords: "donner abattement transmission", needs: "famille" },
-      { tab: "succession", label: "Succession", question: "Ce que chacun recevrait, et les droits à payer.", keywords: "héritage héritiers droits", needs: "famille" },
+      { tab: "transmission", label: "Transmission", question: "Ce que chacun recevrait, ce que tu peux donner sans droits, et qui reçoit tes assurances vie.", keywords: "succession héritage héritiers droits donation donner abattement assurance vie clause bénéficiaire décès", needs: "transmission" },
       { tab: "dossier", label: "Dossier pour mes proches", question: "Ce que tes proches doivent trouver si tu n'es plus là : comptes, contrats, contacts, consignes et documents.", keywords: "coffre documents papiers testament notaire décès obsèques contacts consignes urgence imprimer" },
     ],
   },
@@ -93,12 +100,10 @@ export const SETTINGS: Section = {
   icon: "reglages",
   question: "Ce qu'on configure une fois.",
   subs: [
-    { tab: "sources", label: "Sources et connexions", question: "Tes banques, Coinbase et Binance, et l'historique de chaque compte.", keywords: "banque connexion synchronisation" },
+    { tab: "sources", label: "Sources et connexions", question: "Tes banques, Coinbase et Binance, et l'historique de chaque compte.", keywords: "banque connexion synchronisation établissement" },
     { tab: "categories", label: "Règles de classement", question: "Les règles qui classent tes opérations automatiquement.", keywords: "catégories règles classement libellé" },
-    { tab: "hypotheses", label: "Hypothèses", question: "Les taux utilisés par les calculs : inflation, rendements, retrait.", keywords: "inflation rendement taux" },
     { tab: "securite", label: "Sauvegarde et sécurité", question: "Une copie chiffrée de tes données, et ton mot de passe.", keywords: "backup mot de passe" },
-    { tab: "rappels", label: "Rappels et arrière-plan", question: "Les échéances qu'on te rappelle, et la synchro quand la fenêtre est fermée.", keywords: "notification rappel barre système démarrage synchronisation automatique" },
-    { tab: "apparence", label: "Apparence et menu", question: "Le thème, et les pages affichées dans le menu.", keywords: "thème sombre clair menu" },
+    { tab: "preferences", label: "Préférences", question: "L'affichage, les rappels et les taux utilisés par les calculs.", keywords: "thème sombre clair menu taille du texte police zoom notification rappel barre système démarrage synchronisation automatique hypothèses inflation rendement taux retrait" },
   ],
 };
 
@@ -149,7 +154,11 @@ export interface Household {
 /** Pages du menu ; la page affichée y reste toujours, même masquée (arrivée par Ctrl+K ou une passerelle). */
 export function visibleSubs(section: Section, h: Household | null, showAll: boolean, current: Tab | null = null): SubPage[] {
   if (showAll || !h) return section.subs;
-  return section.subs.filter((s) => !s.needs || h[s.needs] || s.tab === current);
+  return section.subs.filter((s) => !s.needs || hasNeed(h, s.needs) || s.tab === current);
+}
+
+function hasNeed(h: Household, n: Need): boolean {
+  return n === "transmission" ? h.famille || h.contrat : h[n];
 }
 
 /** Pages masquées (pour « Afficher les n pages masquées »). */

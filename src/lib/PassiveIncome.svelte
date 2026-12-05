@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Budget › Revenus passifs : intérêts des livrets (à la quinzaine), loyers et
+  // Revenus et impôt › Revenus du patrimoine : intérêts des livrets (à la quinzaine), loyers et
   // dividendes. Un seul moteur (thunes_core::passive) ; les dépenses et le
   // « possible » viennent des indicateurs, comme partout ailleurs.
   import { api, errorMessage, type PassiveReport, type PassiveSplit, type RateSource, type Scope } from "./api";

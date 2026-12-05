@@ -1,5 +1,5 @@
 // Menu adapté au foyer : les pages qui ne servent pas sont masquées, sauf si
-// l'utilisateur demande à tout voir (Réglages › Apparence et menu).
+// l'utilisateur demande à tout voir (Réglages › Préférences).
 const KEY = "thunes.menu.all";
 
 function load(): boolean {

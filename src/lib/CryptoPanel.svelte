@@ -17,7 +17,7 @@
   import { date, money, money0, parseEuros, percent, signedMoney } from "./format";
   import Help from "./Help.svelte";
   import { CRYPTO_HELP } from "./help";
-  import { go, nav, openAccount, openImport, type CryptoTab } from "./nav.svelte";
+  import { go, nav, openAccount, openImport, openTax, openTaxNotice, type CryptoTab } from "./nav.svelte";
 
   let { version = 0, onChanged }: { version?: number; onChanged: () => void } = $props();
 
@@ -603,7 +603,7 @@
                 {money0(bareme)} d'impôt sur le revenu au barème, contre {money0(year.ir_cents)} au taux de 12,8 %.
                 {bareme < year.ir_cents ? "Coche la case 3CN." : "Reste au taux de 12,8 % (ne coche pas 3CN)."}
               {/if}
-              <button class="bridge" onclick={() => { go("budget", "salaire"); }}>{tax?.from_notice ? "Mon impôt" : "Saisir mon avis d'impôt"}</button>
+              <button class="bridge" onclick={() => (tax?.from_notice ? openTax() : openTaxNotice())}>{tax?.from_notice ? "Mon impôt" : "Saisir mon avis d'impôt"}</button>
             </p>
           {:else}
             <p>Moins-value : pas d'impôt. Elle s'impute seulement sur les plus-values crypto de la même année et ne se reporte pas.</p>

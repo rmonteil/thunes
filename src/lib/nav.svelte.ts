@@ -1,14 +1,18 @@
 // Navigation partagée : n'importe quel écran (ou la palette Ctrl+K) peut ouvrir
 // une page, un onglet, ou les opérations déjà filtrées.
 
-export type View = "accueil" | "patrimoine" | "budget" | "objectifs" | "famille" | "reglages" | "import";
+export type View = "accueil" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import";
 export type PatrimoineTab = "vue" | "comptes" | "immobilier" | "crypto";
-export type BudgetTab = "flux" | "salaire" | "passifs" | "operations" | "commun";
-export type ObjectifsTab = "plan" | "projections" | "retraite" | "plafonds";
-export type FamilleTab = "foyer" | "assurances" | "donations" | "succession" | "dossier";
-export type SettingsTab = "sources" | "categories" | "hypotheses" | "securite" | "rappels" | "apparence";
+export type BudgetTab = "flux" | "operations" | "commun";
+/** Revenus et impôt (v0.45) : l'impôt, le salaire, les factures et ce que rapporte le patrimoine. */
+export type RevenusTab = "impot" | "salaire" | "factures" | "patrimoine";
+export type ObjectifsTab = "plan" | "projections" | "retraite";
+export type FamilleTab = "foyer" | "transmission" | "dossier";
+/** Onglets de Famille › Transmission. */
+export type TransmissionTab = "succession" | "donations" | "assurances";
+export type SettingsTab = "sources" | "categories" | "securite" | "preferences";
 /** Sous-page d'un écran (l'onglet de Budget, de Réglages…). */
-export type Tab = PatrimoineTab | BudgetTab | ObjectifsTab | FamilleTab | SettingsTab;
+export type Tab = PatrimoineTab | BudgetTab | RevenusTab | ObjectifsTab | FamilleTab | SettingsTab;
 
 /** Filtre posé sur la liste des opérations en y arrivant depuis un autre écran. */
 export interface OpsPreset {
@@ -24,9 +28,14 @@ export const nav = $state<{
   view: View;
   patrimoineTab: PatrimoineTab;
   budgetTab: BudgetTab;
+  revenusTab: RevenusTab;
   objectifsTab: ObjectifsTab;
   familleTab: FamilleTab;
+  /** Onglet de Famille › Transmission. */
+  transmissionTab: TransmissionTab;
   settingsTab: SettingsTab;
+  /** Ancre à montrer en arrivant (carte « plafonds » de Mes comptes, « rappels » des Préférences…). */
+  anchor: string | null;
   /** Change à chaque nouvelle demande, pour que la liste s'y réinitialise. */
   opsPreset: OpsPreset | null;
   opsPresetKey: number;
@@ -52,8 +61,6 @@ export const nav = $state<{
   gapsOpen: boolean;
   /** Formulaire à ouvrir en arrivant sur la page (bulletin, avis d'impôt, nouvelle personne). */
   intent: Intent | null;
-  /** Budget › Revenus : salaire ou indépendant (null = au choix de la page). */
-  incomeTab: "salaire" | "independant" | null;
   /** Travail à reprendre (« À reprendre ») : l'écran concerné rouvre son brouillon. */
   resume: string | null;
   /** Partie du dossier pour mes proches à montrer en arrivant (« documents », « wishes:will »…). */
@@ -62,9 +69,12 @@ export const nav = $state<{
   view: "accueil",
   patrimoineTab: "vue",
   budgetTab: "flux",
+  revenusTab: "impot",
   objectifsTab: "plan",
   familleTab: "foyer",
+  transmissionTab: "succession",
   settingsTab: "sources",
+  anchor: null,
   opsPreset: null,
   opsPresetKey: 0,
   dropFiles: null,
@@ -78,40 +88,40 @@ export const nav = $state<{
   cryptoTx: null,
   gapsOpen: false,
   intent: null,
-  incomeTab: null,
   resume: null,
   dossierPart: null,
 });
 
 export type Intent = "payslip" | "payslip_queue" | "tax_notice" | "new_person" | "new_project" | "retirement_import" | "invoice" | "invoice_queue" | "invoices_unpaid";
 
-/** Budget › Salaire et impôts, formulaire d'un nouveau bulletin ouvert. */
+/** Revenus et impôt › Salaire, formulaire d'un nouveau bulletin ouvert. */
 export function openPayslipForm() {
   nav.intent = "payslip";
-  nav.incomeTab = "salaire";
-  go("budget", "salaire");
+  go("revenus", "salaire");
 }
 
-/** Budget › Salaire et impôts, reprise des bulletins importés à vérifier. */
+/** Revenus et impôt › Salaire, reprise des bulletins importés à vérifier. */
 export function openPayslipQueue() {
   nav.intent = "payslip_queue";
-  nav.incomeTab = "salaire";
-  go("budget", "salaire");
+  go("revenus", "salaire");
 }
 
-/** Budget › Salaire et impôts, saisie de l'avis d'impôt ouverte. */
+/** Revenus et impôt › Mon impôt, saisie de l'avis d'impôt ouverte. */
 export function openTaxNotice() {
   nav.intent = "tax_notice";
-  nav.incomeTab = "salaire";
-  go("budget", "salaire");
+  go("revenus", "impot");
 }
 
-/** Budget › Revenus › Indépendant (factures). Avec une intention : nouvelle
- * facture, reprise des factures importées, ou factures non encaissées. */
+/** Revenus et impôt › Mon impôt (tranche, avis, plafond PER). */
+export function openTax() {
+  go("revenus", "impot");
+}
+
+/** Revenus et impôt › Factures. Avec une intention : nouvelle facture, reprise
+ * des factures importées, ou factures non encaissées. */
 export function openFreelance(intent: "invoice" | "invoice_queue" | "invoices_unpaid" | null = null) {
-  nav.incomeTab = "independant";
   nav.intent = intent;
-  go("budget", "salaire");
+  go("revenus", "factures");
 }
 
 /** Objectifs › Mon plan d'épargne, saisie d'un nouveau projet (voyage, voiture, apport…) ouverte. */
@@ -158,10 +168,16 @@ export function openPerson(id: number) {
   go("famille", "foyer");
 }
 
-/** Ouvre l'éditeur de clause bénéficiaire d'un contrat, dans Famille › Assurances vie. */
+/** Ouvre l'éditeur de clause bénéficiaire d'un contrat, dans Famille › Transmission › Assurances vie. */
 export function openLifeClause(accountId: number) {
   nav.lifeClauseFor = accountId;
-  go("famille", "assurances");
+  openTransmission("assurances");
+}
+
+/** Famille › Transmission, sur un onglet. */
+export function openTransmission(tab: TransmissionTab = "succession") {
+  nav.transmissionTab = tab;
+  go("famille", "transmission");
 }
 
 /** Famille › Dossier pour mes proches, éventuellement sur une partie (« documents », « contacts »…). */
@@ -193,6 +209,7 @@ export function tabOf(view: View): Tab | null {
   switch (view) {
     case "patrimoine": return nav.patrimoineTab;
     case "budget": return nav.budgetTab;
+    case "revenus": return nav.revenusTab;
     case "objectifs": return nav.objectifsTab;
     case "famille": return nav.familleTab;
     case "reglages": return nav.settingsTab;
@@ -204,12 +221,27 @@ export function here(): Place {
   return { view: nav.view, tab: tabOf(nav.view) };
 }
 
-/** Anciennes adresses (passerelles du moteur, liens écrits avant la v0.29). */
-function legacy(view: string, tab?: string | null): [View, Tab | undefined] {
-  if (import.meta.env?.DEV && (view === "transmission" || tab === "personnes")) console.warn("adresse héritée", view, tab);
-  if (view === "transmission") return ["famille", (tab as Tab) ?? "donations"];
-  if (view === "reglages" && tab === "personnes") return ["famille", "foyer"];
-  return [view as View, (tab ?? undefined) as Tab | undefined];
+/** Anciennes adresses (passerelles du moteur, alertes, liens écrits avant la v0.45). */
+export function legacy(view: string, tab?: string | null): [View, Tab | undefined] {
+  const t = tab ?? undefined;
+  if (view === "transmission" || (view === "famille" && (t === "donations" || t === "assurances" || t === "succession"))) {
+    nav.transmissionTab = t === "assurances" || t === "succession" ? t : view === "transmission" ? "donations" : (t as TransmissionTab);
+    return ["famille", "transmission"];
+  }
+  if (view === "reglages" && t === "personnes") return ["famille", "foyer"];
+  if (view === "reglages" && (t === "hypotheses" || t === "rappels" || t === "apparence")) {
+    nav.anchor = t;
+    return ["reglages", "preferences"];
+  }
+  if (view === "budget" && t === "salaire") return ["revenus", "salaire"];
+  if (view === "budget" && (t === "independant" || t === "factures")) return ["revenus", "factures"];
+  if (view === "budget" && (t === "passifs" || t === "revenus")) return ["revenus", "patrimoine"];
+  if (view === "budget" && t === "impot") return ["revenus", "impot"];
+  if (view === "objectifs" && t === "plafonds") {
+    nav.anchor = "plafonds";
+    return ["patrimoine", "comptes"];
+  }
+  return [view as View, t as Tab | undefined];
 }
 
 function place(view: View, tab?: Tab) {
@@ -217,13 +249,14 @@ function place(view: View, tab?: Tab) {
   if (!tab) return;
   if (view === "patrimoine") nav.patrimoineTab = tab as PatrimoineTab;
   else if (view === "budget") nav.budgetTab = tab as BudgetTab;
+  else if (view === "revenus") nav.revenusTab = tab as RevenusTab;
   else if (view === "objectifs") nav.objectifsTab = tab as ObjectifsTab;
   else if (view === "famille") nav.familleTab = tab as FamilleTab;
   else if (view === "reglages") nav.settingsTab = tab as SettingsTab;
 }
 
 /** Va sur une page (et une sous-page) ; la page quittée rejoint l'historique. */
-export function go(view: View | "transmission", tab?: Tab | "personnes" | null) {
+export function go(view: View | "transmission", tab?: Tab | "personnes" | "salaire" | "passifs" | "plafonds" | "assurances" | "donations" | "succession" | "hypotheses" | "rappels" | "apparence" | null) {
   const before = here();
   const [v, t] = legacy(view, tab);
   place(v, t);
@@ -252,7 +285,7 @@ export function openOperations(preset: OpsPreset = {}) {
 /** Ouvre Transmission sur la saisie d'une donation, pour un bien donné. */
 export function openGift(accountId: number | null) {
   nav.giftAccountId = accountId ?? 0;
-  go("famille", "donations");
+  openTransmission("donations");
 }
 
 /** Page d'import des relevés (Ctrl+I) ; Retour ramène où l'on était. */

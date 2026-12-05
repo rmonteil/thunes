@@ -30,9 +30,9 @@
 
   interface Event { id: string; label: string; hint: string; where: string; keywords: string; run: () => void }
   const EVENTS: Event[] = [
-    { id: "paie", label: "J'ai reçu ma paie", hint: "Ajoute le bulletin, en PDF ou en photo", where: "Budget › Salaire, factures et impôts",
+    { id: "paie", label: "J'ai reçu ma paie", hint: "Ajoute le bulletin, en PDF ou en photo", where: "Revenus et impôt › Salaire",
       keywords: "salaire bulletin fiche de paie", run: () => openPayslipForm() },
-    { id: "facture", label: "J'ai fait ou encaissé une facture", hint: "Indépendant ou micro-entrepreneur : Thunes calcule l'URSSAF et ce qu'il te reste", where: "Budget › Salaire, factures et impôts",
+    { id: "facture", label: "J'ai fait ou encaissé une facture", hint: "Indépendant ou micro-entrepreneur : Thunes calcule l'URSSAF et ce qu'il te reste", where: "Revenus et impôt › Factures",
       keywords: "facture indépendant micro-entreprise auto-entrepreneur urssaf client", run: () => openFreelance("invoice") },
     { id: "releve", label: "J'ai reçu un relevé de compte", hint: "Thunes lit les opérations et te les montre avant d'enregistrer", where: "Importer des relevés",
       keywords: "relevé banque pdf csv ofx export coinbase binance historique", run: () => openImport() },
@@ -44,9 +44,9 @@
       keywords: "maison appartement immobilier prêt emprunt crédit", run: () => { go("patrimoine", "immobilier"); onAction("add-property"); } },
     { id: "projet", label: "Je prépare un projet", hint: "Voyage, voiture, apport, travaux : montant, date et effort par mois", where: "Objectifs › Mon plan d'épargne",
       keywords: "projet voyage voiture vacances apport achat travaux études mettre de côté économiser objectif", run: () => openProjectForm() },
-    { id: "impot", label: "J'ai reçu mon avis d'impôt", hint: "Il donne ta tranche d'imposition exacte à tous les calculs", where: "Budget › Salaire, factures et impôts",
+    { id: "impot", label: "J'ai reçu mon avis d'impôt", hint: "Il donne ta tranche d'imposition exacte à tous les calculs", where: "Revenus et impôt › Mon impôt",
       keywords: "avis impôt tmi revenu fiscal", run: () => openTaxNotice() },
-    { id: "donation", label: "J'ai fait ou reçu une donation", hint: "Argent, bien, nue-propriété", where: "Famille › Donations",
+    { id: "donation", label: "J'ai fait ou reçu une donation", hint: "Argent, bien, nue-propriété", where: "Famille › Transmission › Donations",
       keywords: "donner don nue-propriété usufruit", run: () => openGift(null) },
     { id: "heritage", label: "J'ai hérité", hint: "Ajoute ce que tu as reçu : compte, placement ou bien immobilier", where: "Patrimoine › Mes comptes",
       keywords: "héritage succession décès hériter legs", run: () => { go("patrimoine", "comptes"); onAction("add-account"); } },

@@ -51,7 +51,15 @@
   }
   import { nav, openGaps, openImport, openOperations } from "./nav.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
+  // Arrivée par une ancienne adresse (« hypothèses », « rappels ») : on montre la bonne carte.
+  $effect(() => {
+    if (nav.settingsTab !== "preferences" || !nav.anchor) return;
+    const id = nav.anchor;
+    nav.anchor = null;
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+  });
   import { menu, setShowAll } from "./menu.svelte";
+  import { TEXT_SIZES, setTextSize, textSize } from "./textsize.svelte";
 
   type ThemeMode = "auto" | "light" | "dark";
   let {
@@ -275,31 +283,37 @@
         onDelete={ruleEdit.index !== null ? () => deleteRule(ruleEdit!.index!, ruleEdit!.rule as CategoryRule) : null}
       />
     {/if}
-  {:else if nav.settingsTab === "hypotheses"}
-    {#if profile}<FinanceProfileEditor bind:profile {persons} section="hypotheses" />{/if}
-  {:else if nav.settingsTab === "rappels"}
-    <BackgroundSettings />
-  {:else if nav.settingsTab === "apparence"}
-    <section class="card">
-      <h3>Apparence</h3>
+  {:else if nav.settingsTab === "preferences"}
+    <section class="card" id="apparence">
+      <h3>Affichage</h3>
+      <h4>Thème</h4>
       <div class="theme" role="radiogroup" aria-label="Thème">
         {#each [["auto", "Comme le système"], ["light", "Clair"], ["dark", "Sombre"]] as [m, label]}
           <button role="radio" aria-checked={theme === m} class:active={theme === m} onclick={() => onTheme(m as ThemeMode)}>{label}</button>
         {/each}
       </div>
-      <p class="muted small">Ctrl + et Ctrl − agrandissent ou réduisent le texte.</p>
+      <h4>Taille du texte</h4>
+      <div class="theme" role="radiogroup" aria-label="Taille du texte">
+        {#each TEXT_SIZES as t (t.value)}
+          <button role="radio" aria-checked={textSize.value === t.value} class:active={textSize.value === t.value} onclick={() => setTextSize(t.value)}
+            style:font-size="{Math.round(13 * t.zoom)}px">{t.label}</button>
+        {/each}
+      </div>
+      <p class="muted small">Agrandit toute la fenêtre, graphiques compris, et se retrouve au prochain lancement. Ctrl + et Ctrl − ajustent ponctuellement.</p>
       <h4>Menu</h4>
       <label class="check">
         <input type="checkbox" checked={menu.showAll} onchange={(e) => setShowAll(e.currentTarget.checked)} />
         Afficher toutes les pages, même celles qui ne concernent pas encore ton foyer
       </label>
       <p class="muted small">Sinon, une page apparaît d'elle-même dès qu'elle sert : Crypto avec un compte crypto, Immobilier avec un bien ou un crédit,
-        Compte commun avec un compte à plusieurs titulaires, Assurances vie avec un contrat, Donations et Succession avec un proche dans ton foyer.
+        Compte commun avec un compte à plusieurs titulaires, Transmission avec un contrat d'assurance vie ou un proche dans ton foyer.
         La recherche (Ctrl+K) trouve toujours toutes les pages.</p>
       <h4>Raccourcis clavier</h4>
       <p class="muted small">Ctrl+K pour chercher ou aller n'importe où, Ctrl+N pour ajouter quelque chose, Ctrl+I pour importer un relevé,
         Alt+← pour revenir à la page précédente, Échap pour fermer une fenêtre.</p>
     </section>
+    <div id="rappels"><BackgroundSettings /></div>
+    <div id="hypotheses">{#if profile}<FinanceProfileEditor bind:profile {persons} section="hypotheses" />{/if}</div>
   {:else}
     <section class="card">
       <h3>Sécurité</h3>

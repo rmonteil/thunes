@@ -55,7 +55,7 @@
   let meta = $state<AccountMeta>({ annual_fee: null, opened_on: null });
   const showFee = $derived(FEE_KINDS.includes(account.kind));
   const showOpened = $derived(OPENED_KINDS.includes(account.kind));
-  /** Livrets dont le taux n'est pas fixé par l'État : il sert au calcul des intérêts (Budget › Revenus passifs). */
+  /** Livrets dont le taux n'est pas fixé par l'État : il sert au calcul des intérêts (Revenus et impôt › Revenus du patrimoine). */
   const RATE_KINDS: AccountKind[] = ["autre_livret", "livret_jeune", "pel"];
   const showRate = $derived(RATE_KINDS.includes(account.kind));
   async function saveMeta() {
@@ -67,7 +67,7 @@
     }
   }
 
-  // Clause bénéficiaire : résumé ici, gérée dans Famille › Assurances vie (seul endroit où on la modifie).
+  // Clause bénéficiaire : résumé ici, gérée dans Famille › Transmission › Assurances vie (seul endroit où on la modifie).
   const hasClause = $derived(account.kind === "assurance_vie" || account.kind === "per");
   let clause = $state<string | null>(null);
   async function loadClause() {
@@ -562,7 +562,7 @@
       <p class="muted small-note">
         {#if showFee}Frais de gestion + frais des supports : ils comptent dans les projections et le coût sur 20 ans.{/if}
         {#if showOpened} {OPENED_HELP[account.kind]}{/if}
-        {#if showRate} Le taux sert aux intérêts estimés de Budget › Revenus passifs.{/if}
+        {#if showRate} Le taux sert aux intérêts estimés de Revenus et impôt › Revenus du patrimoine.{/if}
       </p>
     </section>
   {/if}

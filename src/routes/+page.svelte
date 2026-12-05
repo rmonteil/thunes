@@ -13,6 +13,8 @@
   import PropertyForm from "$lib/PropertyForm.svelte";
   import PropertyPanel from "$lib/PropertyPanel.svelte";
   import Budget from "$lib/Budget.svelte";
+  import Revenus from "$lib/Revenus.svelte";
+  import { initTextSize } from "$lib/textsize.svelte";
   import Goals from "$lib/Goals.svelte";
   import Import from "$lib/Import.svelte";
   import CryptoPanel from "$lib/CryptoPanel.svelte";
@@ -33,7 +35,7 @@
   import CommandPalette from "$lib/CommandPalette.svelte";
   import ScopeBar from "$lib/ScopeBar.svelte";
   import { loadPersons, people, personsScope, scope, scopeValue } from "$lib/scope.svelte";
-  import { back, go, history, importFiles, nav, openGaps, openImport, tabOf } from "$lib/nav.svelte";
+  import { back, go, history, importFiles, nav, openGaps, openImport, tabOf, type TransmissionTab } from "$lib/nav.svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import type { AccountKind, Link, SyncReport } from "$lib/api";
   import { themeChanged } from "$lib/theme.svelte";
@@ -239,6 +241,7 @@
   });
 
   onMount(() => {
+    initTextSize();
     let stopDrops: (() => void) | undefined;
     listenWindowDrops().then((un) => (stopDrops = un));
     try { theme = (localStorage.getItem("thunes.theme") as ThemeMode) || "auto"; } catch { /* idem */ }
@@ -311,6 +314,11 @@
   // Changement de page : on repart du haut, et le titre prend le focus quand on
   // arrive par le menu (lecteur d'écran, clavier). Une passerelle qui vise un
   // champ garde la main : elle place le focus après ce rendu.
+  const TRANSMISSION_TABS: { tab: TransmissionTab; label: string }[] = [
+    { tab: "succession", label: "Succession" },
+    { tab: "donations", label: "Donations" },
+    { tab: "assurances", label: "Assurances vie" },
+  ];
   let pageTitle: HTMLHeadingElement | undefined = $state();
   let lastPage = "";
   $effect(() => {
@@ -378,8 +386,8 @@
 
       {#if allAccounts.length === 0 || nav.view === "import" || nav.view === "reglages" || nav.view === "famille"}
         <!-- Pas de filtre : coffre vide, import, réglages et famille concernent tout le foyer. -->
-      {:else if nav.view === "budget"}
-        {#if nav.budgetTab !== "commun"}<ScopeBar onChange={refresh} categories={false} />{/if}
+      {:else if nav.view === "budget" || nav.view === "revenus"}
+        {#if !(nav.view === "budget" && nav.budgetTab === "commun")}<ScopeBar onChange={refresh} categories={false} />{/if}
       {:else if !(nav.view === "patrimoine" && nav.patrimoineTab === "crypto")}
         <ScopeBar onChange={refresh} />
       {/if}
@@ -407,23 +415,36 @@
         {:else if data && nav.patrimoineTab === "comptes"}
           <Dashboard {data} {ind} part="comptes" onOpen={(a) => (selected = a)} />
           {#if ind}<Investments {ind} onOpen={(id) => (selected = allAccounts.find((a) => a.id === id) ?? null)} />{/if}
+          <Goals scope={scopeValue()} persons={people.list} version={dataVersion} part="plafonds" />
         {:else if data}
           <Dashboard {data} {ind} part="vue" onOpen={(a) => (selected = a)} />
           <p><button class="bridge" onclick={() => go("patrimoine", "comptes")}>Le détail compte par compte, avec frais et rendement : Mes comptes</button></p>
         {/if}
       {:else if nav.view === "budget"}
         <Budget scope={personsScope()} accounts={allAccounts} persons={people.list} version={dataVersion} onChanged={refresh} />
+      {:else if nav.view === "revenus"}
+        <Revenus scope={personsScope()} persons={people.list} version={dataVersion} onChanged={refresh} />
       {:else if nav.view === "objectifs"}
         <Goals scope={scopeValue()} persons={people.list} version={dataVersion} part={nav.objectifsTab} />
       {:else if nav.view === "famille"}
-        {#if nav.familleTab === "assurances"}
-          <LifeInsurance accounts={allAccounts} refreshKey={dataVersion} />
-        {:else if nav.familleTab === "succession"}
-          <Succession refreshKey={dataVersion} />
+        {#if nav.familleTab === "transmission"}
+          <div class="tabs" role="tablist" aria-label="Transmission">
+            {#each TRANSMISSION_TABS as t (t.tab)}
+              <button class="tab" role="tab" class:active={nav.transmissionTab === t.tab} aria-selected={nav.transmissionTab === t.tab}
+                onclick={() => (nav.transmissionTab = t.tab)}>{t.label}</button>
+            {/each}
+          </div>
+          {#if nav.transmissionTab === "assurances"}
+            <LifeInsurance accounts={allAccounts} refreshKey={dataVersion} />
+          {:else if nav.transmissionTab === "donations"}
+            <People accounts={allAccounts} onChanged={refresh} mode="donations" />
+          {:else}
+            <Succession refreshKey={dataVersion} />
+          {/if}
         {:else if nav.familleTab === "dossier"}
           <Dossier accounts={allAccounts} refreshKey={dataVersion} />
         {:else}
-          <People accounts={allAccounts} onChanged={refresh} mode={nav.familleTab === "donations" ? "donations" : "personnes"} />
+          <People accounts={allAccounts} onChanged={refresh} mode="personnes" />
         {/if}
       {:else if nav.view === "reglages"}
         <Settings

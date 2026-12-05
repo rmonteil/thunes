@@ -19,7 +19,7 @@
   const hour = new Date().getHours();
   const hello = $derived(`${hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour"}${me ? ` ${me.name}` : ""}`);
   const main30 = $derived(data.changes.find((c) => c.days === 30) ?? null);
-  /** Prochaine échéance fiscale d'un PEA ou d'une assurance vie (Objectifs › Plafonds et échéances). */
+  /** Prochaine échéance fiscale d'un PEA ou d'une assurance vie (Patrimoine › Mes comptes). */
   const next = $derived(
     (ind?.ceilings.maturities ?? [])
       .filter((m) => !m.mature && m.matures_on)

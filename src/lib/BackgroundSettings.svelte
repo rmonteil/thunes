@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Réglages › Rappels et arrière-plan : notifications, icône de la barre
+  // Réglages › Préférences : notifications, icône de la barre
   // système, synchro automatique et lancement à l'ouverture de session.
   // Les rappels eux-mêmes viennent de « Ce qu'il manque » (une seule liste).
   import { onMount } from "svelte";

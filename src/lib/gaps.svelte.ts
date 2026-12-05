@@ -27,9 +27,15 @@ export const WEIGHTS: Record<GapWeight, string> = {
 
 export const gaps = $state<{ report: GapsReport | null; error: string; note: string }>({ report: null, error: "", note: "" });
 
+/** Travaux commencés : ils ont leur place dans « À reprendre » (en haut de chaque
+ * page) ; le moteur les garde pour les rappels, l'écran ne les répète pas. */
+const IN_PENDING_WORK = new Set(["drafts", "slipqueue", "invoicequeue"]);
+
 export async function loadGaps() {
   try {
-    gaps.report = await api.dataGaps();
+    const r = await api.dataGaps();
+    r.gaps = r.gaps.filter((g) => !IN_PENDING_WORK.has(g.id));
+    gaps.report = r;
     gaps.error = "";
   } catch (e) {
     gaps.error = errorMessage(e);

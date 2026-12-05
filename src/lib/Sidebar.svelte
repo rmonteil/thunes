@@ -60,7 +60,7 @@
       {/each}
     {/each}
     {#if hidden}
-      <button class="more" onclick={() => setShowAll(true)} title="Pages sans objet pour ton foyer pour l'instant (pas de bien, pas de crypto…). Réglable dans Réglages › Apparence et menu.">
+      <button class="more" onclick={() => setShowAll(true)} title="Pages sans objet pour ton foyer pour l'instant (pas de bien, pas de crypto…). Réglable dans Réglages › Préférences.">
         Afficher {hidden} page{hidden > 1 ? "s" : ""} masquée{hidden > 1 ? "s" : ""}
       </button>
     {:else if menu.showAll && household && hiddenCount(household, false)}

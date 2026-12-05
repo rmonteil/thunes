@@ -32,7 +32,7 @@ fn not_a_trade_notice(name: &str, bytes: &[u8]) -> Result<()> {
     use thunes_core::securities::boursobank::{DocKind, parse_file};
     if (name.to_ascii_lowercase().ends_with(".pdf") || bytes.starts_with(b"%PDF")) && { let d = parse_file(name, bytes); d.kind == DocKind::Operations && !d.txs.is_empty() } {
         return Err(Error::Invalid(format!(
-            "« {name} » est un avis d'opéré ou un relevé de coupons : importe-le depuis la fiche de ton PEA ou compte-titres (Patrimoine › Comptes), rubrique « Lignes du portefeuille »"
+            "« {name} » est un avis d'opéré ou un relevé de coupons : importe-le depuis la fiche de ton PEA ou compte-titres (Patrimoine › Mes comptes), rubrique « Lignes du portefeuille »"
         )));
     }
     Ok(())
