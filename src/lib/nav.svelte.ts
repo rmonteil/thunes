@@ -3,7 +3,7 @@
 
 export type View = "accueil" | "patrimoine" | "budget" | "objectifs" | "famille" | "reglages" | "import";
 export type PatrimoineTab = "vue" | "comptes" | "immobilier" | "crypto";
-export type BudgetTab = "flux" | "salaire" | "operations" | "commun";
+export type BudgetTab = "flux" | "salaire" | "passifs" | "operations" | "commun";
 export type ObjectifsTab = "plan" | "projections" | "retraite" | "plafonds";
 export type FamilleTab = "foyer" | "assurances" | "donations" | "succession" | "dossier";
 export type SettingsTab = "sources" | "categories" | "hypotheses" | "securite" | "rappels" | "apparence";

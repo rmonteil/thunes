@@ -10,6 +10,7 @@ mod gaps;
 mod import;
 mod joint;
 mod operations;
+mod passive;
 mod people;
 mod projections;
 mod projects;
@@ -526,6 +527,7 @@ pub fn run() {
             joint::save_joint_plan,
             joint::delete_joint_plan,
             joint::set_joint_paid,
+            passive::passive_income,
             salary::salary_overview,
             projects::projects_overview,
             projects::save_project,

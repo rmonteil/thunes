@@ -189,6 +189,12 @@ const STATIC = {
     text: "Elle compte pour la fiscalité : 8 ans pour l'assurance vie, 5 ans pour le PEA. Pour une assurance vie, prends la date d'effet du contrat ; pour un PEA, la date du premier versement.",
     where: "Sur les conditions particulières du contrat ou le premier relevé.",
   },
+  "account.interest_rate": {
+    title: "Taux d'intérêt du livret",
+    text: "Le taux annuel brut que ta banque applique. Il sert à estimer tes intérêts dans Budget › Revenus passifs. Le Livret A, le LDDS, le LEP et le CEL suivent les taux fixés par l'État : rien à saisir. Un taux promotionnel limité à quelques mois ne compte pas : prends le taux de base.",
+    example: "Livret bancaire à 1,5 % : saisis 1,5. PEL ouvert en 2024 : 2,25 % (déjà déduit de la date d'ouverture).",
+    where: "Sur le relevé annuel du livret ou dans les conditions tarifaires de la banque.",
+  },
   "deposit.amount": {
     title: "Montant versé ce jour-là",
     text: "Seulement ce que tu as versé ce jour-là. Thunes l'ajoute à tes versements précédents pour tenir le total versé à jour, y compris pour un versement oublié dans le passé.",
@@ -830,5 +836,45 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     title: "Taux de remplacement",
     text: "Ta pension nette comparée à ton salaire net actuel. Les salariés du privé touchent souvent 60 à 75 % de leur dernier salaire ; moins quand le salaire dépasse le plafond de la Sécurité sociale (4 005 € brut par mois en 2026).",
     example: "Pension de 2 100 € pour un salaire de 3 000 € : 70 %.",
+  },
+};
+
+/** Revenus passifs (Budget › Revenus passifs). */
+export const PASSIVE_HELP: Record<string, HelpEntry> = {
+  page: {
+    title: "Revenus passifs",
+    text: "Ce que ton patrimoine te rapporte sans que tu travailles : intérêts des livrets, loyers encaissés, dividendes et coupons. Les plus-values des placements ne sont pas comptées : elles ne se touchent qu'en vendant.",
+  },
+  quinzaine: {
+    title: "Intérêts calculés à la quinzaine",
+    text: "Sur les livrets réglementés, les banques comptent les intérêts par quinzaine : du 1er au 15 et du 16 à la fin du mois. Un versement rapporte à partir de la quinzaine suivante ; un retrait cesse de rapporter dès le début de sa quinzaine. Les intérêts de l'année sont versés le 31 décembre et rapportent à leur tour l'année suivante.",
+    example: "5 000 € versés le 15 mars rapportent dès le 16 mars ; versés le 16, ils attendent le 1er avril.",
+  },
+  estimated: {
+    title: "Intérêts estimés ou relevés",
+    text: "Thunes recalcule les intérêts à partir des opérations du livret (sinon de ses soldes successifs) et des taux en vigueur à chaque date. Quand le relevé montre les intérêts versés le 31 décembre, c'est ce montant qui compte.",
+    where: "Sur le relevé de fin d'année du livret : ligne « Intérêts créditeurs » ou « Intérêts de l'année ».",
+  },
+  rents: {
+    title: "Loyers encaissés",
+    text: "Les virements classés « Loyers » dans tes opérations, avant charges, taxe foncière et impôts. Sans opération classée, Thunes reprend le loyer saisi dans ton budget.",
+    example: "Ton locataire vire 750 € le 5 du mois : classe un virement en Loyers, une règle se propose pour les suivants.",
+  },
+  dividends: {
+    title: "Dividendes et coupons",
+    text: "Les dividendes lus sur tes avis BoursoBank et relevés de coupons (fiche du PEA ou du compte-titres), puis les opérations classées « Dividendes ». Les montants sont nets : ce qui est arrivé sur le compte, après retenues et prélèvements.",
+  },
+  coverage: {
+    title: "Part de tes dépenses couvertes",
+    text: "Revenus passifs attendus sur les 12 prochains mois, divisés par tes dépenses de référence (les mêmes que pour l'épargne de précaution et l'indépendance financière). À 100 %, ton patrimoine paie déjà ton train de vie sans y toucher.",
+    example: "300 € par mois de revenus passifs pour 2 000 € de dépenses : 15 %.",
+  },
+  real_vs_possible: {
+    title: "Ce que tu touches, ce que tu pourrais toucher",
+    text: "« Ce que tu touches » : les intérêts, loyers et dividendes réellement versés. « Possible » : ce que ton patrimoine pourrait te verser chaque mois sans s'épuiser, selon le taux de retrait de ton plan (règle des 4 %), en vendant un peu chaque année. L'écart vient surtout des placements qui capitalisent (assurance vie, ETF, PER) au lieu de distribuer.",
+  },
+  projection: {
+    title: "Projection sans nouveau versement",
+    text: "Les livrets gardent leur solde du jour et leurs intérêts s'ajoutent chaque année, au taux du jour. Les loyers et dividendes suivent l'inflation retenue dans les hypothèses. Tes versements futurs ne sont pas comptés : c'est un plancher, pas un objectif.",
   },
 };

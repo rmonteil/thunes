@@ -222,6 +222,8 @@ fn main() -> thunes_core::Result<()> {
         if m.month() == 9 {
             p(joint.id, day(15), "PRELEVEMENT DGFIP TAXE FONCIERE", -1_120_00);
         }
+        // Une place de parking louée : revenu passif (classé « Loyers » plus bas).
+        p(courant.id, day(5), "VIR LOCATION PARKING M DUPONT", 85_00);
         m = m.checked_add_months(Months::new(1)).unwrap();
     }
     for a in [courant.id, joint.id] {
@@ -234,6 +236,38 @@ fn main() -> thunes_core::Result<()> {
     let recent = rows.iter().filter(|r| (today - r.date).num_days() <= 21).map(|r| r.id).min().unwrap_or(0);
     let old: Vec<String> = rows.iter().filter(|r| r.id >= recent && (today - r.date).num_days() > 21).map(|r| r.id.to_string()).collect();
     s.set_setting("ops_review", &format!(r#"{{"since_id":{},"reviewed":[{}]}}"#, recent - 1, old.join(",")))?;
+    let parking: Vec<i64> = rows.iter().filter(|r| r.label == "VIR LOCATION PARKING M DUPONT").map(|r| r.id).collect();
+    s.set_operations_category(&parking, Some(OpCategory::Revenu(IncomeKind::Loyers)))?;
+    // Dividendes du PEA (avis de coupons) : revenus passifs.
+    {
+        use thunes_core::securities::{SecTx, TxKind};
+        let div = |isin: &str, name: &str, date: NaiveDate, qty: f64, net: i64| SecTx {
+            id: 0,
+            account_id: pea.id,
+            isin: isin.into(),
+            name: name.into(),
+            date,
+            kind: TxKind::Dividende,
+            quantity: qty,
+            unit_price: None,
+            gross_cents: Some(net),
+            fees_cents: 0,
+            tax_cents: 0,
+            net_cents: net,
+            reference: format!("demo-{isin}-{date}"),
+            source: "demo".into(),
+        };
+        let mut txs = vec![];
+        for back in [2u32, 5, 8, 11, 14, 17] {
+            let dd = today.checked_sub_months(Months::new(back)).unwrap();
+            txs.push(div("FR0000120271", "TotalEnergies", dd, 40.0, 40 * 85));
+        }
+        for back in [6u32, 18] {
+            let dd = today.checked_sub_months(Months::new(back)).unwrap();
+            txs.push(div("FR0000120073", "Air Liquide", dd, 15.0, 15 * 330));
+        }
+        s.save_sec_txs(pea.id, &txs)?;
+    }
     let deco: Vec<i64> = rows.iter().filter(|r| r.label == "CARTE MAISON DECORATION").map(|r| r.id).take(2).collect();
     s.set_operations_category(&deco, Some(OpCategory::Depense(ExpenseKind::Shopping)))?;
 
@@ -255,9 +289,9 @@ fn main() -> thunes_core::Result<()> {
         exp(ExpenseKind::Transport, 80_00),
         exp(ExpenseKind::Shopping, 60_00),
     ];
-    profile.accounts.insert(av.id, thunes_core::finance::profile::AccountMeta { annual_fee: Some(0.016), opened_on: Some(d("2019-03-01")) });
-    profile.accounts.insert(pea.id, thunes_core::finance::profile::AccountMeta { annual_fee: None, opened_on: Some(d("2021-06-01")) });
-    profile.accounts.insert(pel.id, thunes_core::finance::profile::AccountMeta { annual_fee: None, opened_on: Some(d("2024-02-01")) });
+    profile.accounts.insert(av.id, thunes_core::finance::profile::AccountMeta { annual_fee: Some(0.016), opened_on: Some(d("2019-03-01")), ..Default::default() });
+    profile.accounts.insert(pea.id, thunes_core::finance::profile::AccountMeta { annual_fee: None, opened_on: Some(d("2021-06-01")), ..Default::default() });
+    profile.accounts.insert(pel.id, thunes_core::finance::profile::AccountMeta { annual_fee: None, opened_on: Some(d("2024-02-01")), ..Default::default() });
     s.save_finance_profile(&profile)?;
     s.save_joint_settings(&JointSettings {
         account_id: Some(joint.id),

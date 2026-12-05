@@ -101,7 +101,7 @@ fn investment_account_without_fee_or_invested() {
     assert!(fee.why.contains("0,75 %"), "{}", fee.why);
     assert_eq!(fee.fix.as_ref().unwrap().field.as_deref(), Some("fee"));
 
-    f.profile.accounts.insert(7, AccountMeta { annual_fee: Some(0.005), opened_on: Some(d("2012-03-01")) });
+    f.profile.accounts.insert(7, AccountMeta { annual_fee: Some(0.005), opened_on: Some(d("2012-03-01")), ..Default::default() });
     let r = f.run();
     let ids = super::tests::ids(&r);
     assert!(!ids.contains(&"fee:7".to_string()));
@@ -231,7 +231,7 @@ fn echeances_per_et_anniversaires_hors_du_score() {
     let mut f = F::new();
     f.accounts.push(acc(3, AccountKind::Per));
     f.accounts.push(acc(4, AccountKind::AssuranceVie));
-    f.profile.accounts.insert(4, AccountMeta { annual_fee: Some(0.005), opened_on: Some(d("2019-01-20")) });
+    f.profile.accounts.insert(4, AccountMeta { annual_fee: Some(0.005), opened_on: Some(d("2019-01-20")), ..Default::default() });
     f.valuations.push(val(3, "2026-11-30", Some(50_000)));
     f.valuations.push(val(4, "2026-11-30", Some(50_000)));
     let r = f.run();

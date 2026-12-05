@@ -301,7 +301,7 @@ fn fees_ceilings_and_maturities() {
     f.add(acc(1, AccountKind::AssuranceVie, "Yomoni"), vec![val(1, "2026-01-01", 50_000_00, Some(40_000_00))]);
     f.add(acc(2, AccountKind::LivretA, "LBP"), vec![val(2, "2026-01-01", 22_950_00, None)]);
     f.add(acc(3, AccountKind::Pea, "Bourso"), vec![val(3, "2026-01-01", 20_000_00, Some(15_000_00))]);
-    f.profile.accounts.insert(1, AccountMeta { annual_fee: Some(0.016), opened_on: Some(d("2019-03-01")) });
+    f.profile.accounts.insert(1, AccountMeta { annual_fee: Some(0.016), opened_on: Some(d("2019-03-01")), ..Default::default() });
     f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 3_000_00, Frequency::Mensuel)];
     let i = f.run();
     let av = i.fees.accounts.iter().find(|l| l.account_id == 1).unwrap();
