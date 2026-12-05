@@ -82,6 +82,16 @@ pub fn pass(year: i32) -> Cents {
 /// environ 3,75 % du PASS de l'année. Quatre trimestres au plus par an.
 pub const QUARTER_SHARE_OF_PASS: f64 = 0.0375;
 
+/// Avant 2014, un trimestre demandait 200 heures au Smic (décret n° 2014-349 du
+/// 19 mars 2014 pour le passage à 150 heures) : environ 5 % du PASS, ordre de
+/// grandeur faute de relevé.
+pub const QUARTER_SHARE_OF_PASS_BEFORE_2014: f64 = 0.05;
+
+/// Part du PASS qui valide un trimestre l'année `year`.
+pub fn quarter_share_of_pass(year: i32) -> f64 {
+    if year < 2014 { QUARTER_SHARE_OF_PASS_BEFORE_2014 } else { QUARTER_SHARE_OF_PASS }
+}
+
 /// Taux plein du régime général et des régimes alignés (indépendants).
 pub const BASE_FULL_RATE: f64 = 0.50;
 /// Décote par trimestre manquant (régime général), au plus 20 trimestres.
