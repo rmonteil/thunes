@@ -38,6 +38,34 @@ fn not_a_trade_notice(name: &str, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Compte Thunes suggéré pour un fichier : d'abord celui dont l'IBAN transmis
+/// par la banque contient le numéro de compte écrit dans le fichier, puis la
+/// suggestion habituelle (imports précédents, établissement).
+fn suggest_account(
+    s: &thunes_core::Store,
+    hint: Option<&str>,
+    institution: Option<&str>,
+    kind: Option<thunes_core::model::AccountKind>,
+) -> Result<Option<i64>> {
+    if let Some(hint) = hint {
+        for link in s.list_links()? {
+            if link.provider != thunes_core::model::Provider::EnableBanking {
+                continue;
+            }
+            let Ok(cfg) = serde_json::from_str::<thunes_sync::enable_banking::Config>(&s.link_config(link.id)?) else { continue };
+            for a in &cfg.accounts {
+                if let Some(iban) = &a.iban
+                    && import::account_number_in_iban(hint, iban)
+                    && let Some(id) = s.find_linked_account(link.id, &a.uid)?
+                {
+                    return Ok(Some(id));
+                }
+            }
+        }
+    }
+    s.suggest_import_account(hint, institution, kind)
+}
+
 /// Lit le fichier et construit l'aperçu. N'enregistre rien.
 #[tauri::command]
 pub async fn import_preview(
@@ -61,7 +89,7 @@ pub async fn import_preview(
         let (account_id, suggested) = match account_id {
             Some(id) => (Some(id), false),
             None => {
-                let g = s.suggest_import_account(parsed.account_hint.as_deref(), parsed.institution.as_deref(), parsed.account_kind)?;
+                let g = suggest_account(s, parsed.account_hint.as_deref(), parsed.institution.as_deref(), parsed.account_kind)?;
                 (g, g.is_some())
             }
         };
@@ -147,7 +175,7 @@ pub async fn import_batch_read(state: State<'_, AppState>, file_name: String, by
         all.into_iter()
             .enumerate()
             .map(|(index, parsed)| {
-                let g = s.suggest_import_account(parsed.account_hint.as_deref(), parsed.institution.as_deref(), parsed.account_kind)?;
+                let g = suggest_account(s, parsed.account_hint.as_deref(), parsed.institution.as_deref(), parsed.account_kind)?;
                 Ok(BatchSection {
                     file_name: file_name.clone(),
                     file_hash: hash.clone(),
