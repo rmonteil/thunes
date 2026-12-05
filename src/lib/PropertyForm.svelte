@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
   import { onMount, untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
@@ -292,7 +293,7 @@
       <div class="grid three">
         <label class="field">
           <span>{received ? "Date de l'acte" : "Date d'achat"} <Help entry={received ? H.date_acte : H.date_achat} /></span>
-          <input class="input" type="date" bind:value={purchaseDate} max={today()} />
+          <DateField bind:value={purchaseDate} max={today()} />
         </label>
         <label class="field">
           <span>{received ? "Valeur dans l'acte (bien entier)" : "Prix d'achat (bien entier)"} <Help entry={received ? H.valeur_acte : H.prix} /></span>

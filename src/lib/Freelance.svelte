@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
   // Revenus et impôt › Factures : activités (micro-entreprise ou réel) et
   // factures émises, saisies ou importées en PDF et vérifiées avant
@@ -669,7 +670,7 @@
             {#each REGIMES as x}<option value={x.value}>{x.label}</option>{/each}
           </select></label>
         <label class="field"><span>Début d'activité <Help entry={H.started_on} /></span>
-          <input class="input" type="date" max={today()} value={a.started_on ?? ""} onchange={(e) => (a.started_on = e.currentTarget.value || null)} /></label>
+          <DateField max={today()} value={a.started_on} onchange={(v) => (a.started_on = v || null)} /></label>
         {#if a.regime === "micro_services" || a.regime === "micro_vente"}
           <label class="check"><input type="checkbox" bind:checked={a.artisan} /> Activité artisanale <Help entry={H.artisan} /></label>
         {/if}
@@ -729,10 +730,10 @@
           <datalist id="clients">{#each ov?.clients ?? [] as c}<option value={c}></option>{/each}</datalist>
           {#if ed.evidence.client}<small class="evidence">Lu : « {ed.evidence.client} »</small>{/if}</label>
         <label class="field"><span>Date de la facture <Help entry={H.issued_on} /></span>
-          <input class="input" type="date" value={ed.i.issued_on ?? ""} onchange={(e) => (ed.i.issued_on = e.currentTarget.value || null)} />
+          <DateField value={ed.i.issued_on} onchange={(v) => (ed.i.issued_on = v || null)} />
           {#if ed.evidence.issued_on}<small class="evidence">Lu : « {ed.evidence.issued_on} »</small>{/if}</label>
         <label class="field"><span>Échéance <Help entry={H.due_on} /></span>
-          <input class="input" type="date" value={ed.i.due_on ?? ""} placeholder="30 jours" onchange={(e) => (ed.i.due_on = e.currentTarget.value || null)} />
+          <DateField value={ed.i.due_on} placeholder="30 jours" onchange={(v) => (ed.i.due_on = v || null)} />
           {#if ed.evidence.due_on}<small class="evidence">Lu : « {ed.evidence.due_on} »</small>{:else if !ed.i.due_on && ed.i.issued_on}<small class="muted">Sans date : le {fmtDate(addDays(ed.i.issued_on, 30))}</small>{/if}</label>
         <label class="field"><span>Montant hors taxes <Help entry={H.amount_ht_cents} /></span>
           <div class="amount"><input class="input num" inputmode="decimal" placeholder="obligatoire"
@@ -746,7 +747,7 @@
           {/if}
           {#if ed.evidence.vat_cents}<small class="evidence">Lu : « {ed.evidence.vat_cents} »</small>{/if}</label>
         <label class="field"><span>Encaissée le <Help entry={H.paid_on} /></span>
-          <input class="input" type="date" max={today()} value={ed.i.paid_on ?? ""} onchange={(e) => (ed.i.paid_on = e.currentTarget.value || null)} />
+          <DateField max={today()} value={ed.i.paid_on} onchange={(v) => (ed.i.paid_on = v || null)} />
           {#if ed.evidence.paid_on}<small class="evidence">Lu : « {ed.evidence.paid_on} »</small>{:else if !ed.i.paid_on}<button class="link" type="button" onclick={() => (ed.i.paid_on = today())}>Payée aujourd'hui</button>{/if}</label>
         <label class="field wide"><span>Note</span><input class="input" placeholder="Ex. : acompte, mission de mars…" bind:value={ed.i.note} /></label>
       </div>
