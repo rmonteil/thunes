@@ -6,7 +6,7 @@ export type PatrimoineTab = "vue" | "comptes" | "immobilier" | "crypto";
 export type BudgetTab = "flux" | "salaire" | "operations" | "commun";
 export type ObjectifsTab = "plan" | "projections" | "retraite" | "plafonds";
 export type FamilleTab = "foyer" | "assurances" | "donations" | "succession";
-export type SettingsTab = "sources" | "categories" | "hypotheses" | "securite" | "apparence";
+export type SettingsTab = "sources" | "categories" | "hypotheses" | "securite" | "rappels" | "apparence";
 /** Sous-page d'un écran (l'onglet de Budget, de Réglages…). */
 export type Tab = PatrimoineTab | BudgetTab | ObjectifsTab | FamilleTab | SettingsTab;
 
@@ -77,7 +77,7 @@ export const nav = $state<{
   resume: null,
 });
 
-export type Intent = "payslip" | "payslip_queue" | "tax_notice" | "new_person" | "retirement_import";
+export type Intent = "payslip" | "payslip_queue" | "tax_notice" | "new_person" | "new_project" | "retirement_import";
 
 /** Budget › Salaire et impôts, formulaire d'un nouveau bulletin ouvert. */
 export function openPayslipForm() {
@@ -95,6 +95,12 @@ export function openPayslipQueue() {
 export function openTaxNotice() {
   nav.intent = "tax_notice";
   go("budget", "salaire");
+}
+
+/** Objectifs › Mon plan d'épargne, saisie d'un nouveau projet (voyage, voiture, apport…) ouverte. */
+export function openProjectForm() {
+  nav.intent = "new_project";
+  go("objectifs", "plan");
 }
 
 /** Objectifs › Ma retraite ; `import` ouvre aussitôt le choix du relevé de carrière. */

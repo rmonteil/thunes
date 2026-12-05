@@ -80,7 +80,7 @@
         {/each}
         <div class="links small">
           <button class="link" onclick={() => go("objectifs", "plan")}>Indépendance : objectif {moneyCompact(ind.fire.target_cents)} →</button>
-          <span class="muted">Précaution : {money0(ind.emergency.liquid_cents)} disponibles, cible {months(ind.emergency.target_months)}
+          <span class="muted">Précaution : {money0(ind.emergency.liquid_cents)} disponibles{ind.emergency.reserved_cents > 0 ? ` (hors ${money0(ind.emergency.reserved_cents)} réservés à tes projets)` : ""}, cible {months(ind.emergency.target_months)}
             ({ind.expenses.source === "operations" ? "dépenses réelles" : ind.expenses.source === "budget" ? "dépenses prévues" : "dépenses inconnues"})</span>
         </div>
       </div>

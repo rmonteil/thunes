@@ -85,6 +85,9 @@ pub struct Inputs<'a> {
     /// Net imposable annuel des salaires d'après les bulletins de paie, par personne :
     /// prioritaire sur le budget pour le plafond PER.
     pub salary_taxable: &'a BTreeMap<i64, Cents>,
+    /// Argent réservé aux projets d'épargne, par compte (projects::Summary) :
+    /// il n'est pas compté dans l'épargne de précaution.
+    pub reserved: &'a BTreeMap<i64, Cents>,
     /// Retraites obligatoires des personnes retenues (source : `Store::pension_plans`).
     pub pensions: &'a [crate::retirement::PensionPlan],
 }
@@ -172,6 +175,8 @@ pub struct Emergency {
     pub target_cents: Cents,
     /// Positif = il manque, négatif = surplus qui pourrait être investi.
     pub gap_cents: Cents,
+    /// Liquidités réservées à des projets d'épargne, retirées de `liquid_cents`.
+    pub reserved_cents: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1169,6 +1174,20 @@ fn fees(tracks: &[Track], profile: &FinanceProfile, today: NaiveDate) -> Fees {
 /// Abattement annuel sur les gains d'un rachat d'assurance vie de plus de 8 ans (personne seule).
 const AV_GAINS_ALLOWANCE_CENTS: Cents = 4_600_00;
 
+/// Cap fiscal d'une enveloppe : 8 ans pour l'assurance vie, 5 ans pour le PEA.
+pub fn maturity_years(kind: AccountKind) -> Option<u32> {
+    match kind {
+        AccountKind::AssuranceVie => Some(8),
+        AccountKind::Pea | AccountKind::PeaPme => Some(5),
+        _ => None,
+    }
+}
+
+/// Date du cap fiscal (plafonds et échéances, rappels).
+pub fn matures_on(kind: AccountKind, opened: NaiveDate) -> Option<NaiveDate> {
+    opened.checked_add_months(Months::new(maturity_years(kind)? * 12))
+}
+
 fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     let today = inp.today;
     let mut accounts = vec![];
@@ -1190,14 +1209,12 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
                 room_cents: (limit - used).max(0),
             });
         }
-        let years = match kind {
-            AccountKind::AssuranceVie => 8,
-            AccountKind::Pea | AccountKind::PeaPme => 5,
-            _ => continue,
-        };
+        if maturity_years(kind).is_none() {
+            continue;
+        }
         let typed = inp.profile.accounts.get(&t.account.id).and_then(|m| m.opened_on);
         let opened = typed.or_else(|| t.first_date());
-        let matures = opened.and_then(|o| o.checked_add_months(Months::new(years * 12)));
+        let matures = opened.and_then(|o| matures_on(kind, o));
         let mature = matures.is_some_and(|m| m <= today);
         // Purge annuelle des gains : 4 600 € de gains sortent sans impôt sur le revenu.
         let value = t.gross_at(today);
@@ -1744,13 +1761,21 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let savings = savings_rate(&budget, &measured, &spending);
     let monthly_expenses = expenses.monthly_cents;
     let target = c(monthly_expenses as f64 * inp.profile.emergency_target_months);
+    // L'argent mis de côté pour un projet (voyage, apport…) n'est pas une réserve de précaution.
+    let reserved: f64 = tracks
+        .iter()
+        .filter(|t| is_liquid(t.account.kind))
+        .filter_map(|t| inp.reserved.get(&t.account.id).map(|r| (*r as f64 * t.weight).min(t.gross(inp.today).max(0.0))))
+        .sum();
+    let liquid = wealth.liquid_cents - c(reserved);
     let emergency = Emergency {
-        liquid_cents: wealth.liquid_cents,
+        liquid_cents: liquid,
         monthly_expenses_cents: monthly_expenses,
-        months: ratio(wealth.liquid_cents as f64, monthly_expenses as f64),
+        months: ratio(liquid as f64, monthly_expenses as f64),
         target_months: inp.profile.emergency_target_months,
         target_cents: target,
-        gap_cents: target - wealth.liquid_cents,
+        gap_cents: target - liquid,
+        reserved_cents: c(reserved),
     };
     let debt = debt(&tracks, &budget, inp.today);
     let returns = returns(&tracks, inp.today, inp.profile.inflation);

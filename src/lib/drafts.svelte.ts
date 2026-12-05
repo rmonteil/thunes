@@ -54,6 +54,9 @@ export function resumeWork(kind: string) {
       // Formulaires ouverts par la page principale, quelle que soit la page.
       nav.resume = kind;
       return;
+    case "project":
+      nav.resume = kind;
+      return go("objectifs", "plan");
     case "rule":
       nav.resume = kind;
       return go("reglages", "categories");

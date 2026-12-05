@@ -59,6 +59,14 @@ fn main() -> thunes_core::Result<()> {
     let livret_emma = acc("Livret A Emma", "La Banque Postale", AccountKind::LivretA)?;
     s.set_account_owners(livret_emma.id, &[full(emma, 10_000)])?;
     let auto = acc("Crédit auto", "Cetelem", AccountKind::Credit)?;
+    // Projets d'épargne : le LDDS est dédié au voyage, une part du Livret A à la
+    // voiture, l'apport d'une maison noté sans compte précis.
+    use thunes_core::projects::{Project, ProjectKind};
+    let in_months = |m: u32| today.checked_add_months(Months::new(m)).unwrap();
+    s.save_project(&Project { name: "Voyage au Japon".into(), kind: ProjectKind::Voyage, target_cents: 14_000_00, target_date: Some(in_months(10)), account_id: Some(ldds.id), whole_account: true, ..Default::default() }, today)?;
+    s.save_project(&Project { name: "Voiture familiale".into(), kind: ProjectKind::Voiture, target_cents: 15_000_00, target_date: Some(in_months(18)), account_id: Some(livret.id), saved_cents: 6_000_00, monthly_cents: Some(400_00), ..Default::default() }, today)?;
+    s.save_project(&Project { name: "Apport maison".into(), kind: ProjectKind::Apport, target_cents: 40_000_00, target_date: Some(in_months(48)), account_id: Some(pea.id), saved_cents: 10_000_00, ..Default::default() }, today)?;
+
 
     // Valeurs mensuelles sur 30 mois.
     let series = [

@@ -22,7 +22,11 @@
     {#if dismissed}
       <button class="btn ghost small" onclick={onDismiss}>Rétablir</button>
     {:else}
-      <button class="btn ghost small" title="Ne concerne pas ma situation : ne plus le signaler" onclick={onDismiss}>Ignorer</button>
+      {#if gap.area === "echeances"}
+        <button class="btn ghost small" title="Ne plus le rappeler cette fois-ci (il reviendra à la prochaine échéance)" onclick={onDismiss}>C'est fait</button>
+      {:else}
+        <button class="btn ghost small" title="Ne concerne pas ma situation : ne plus le signaler" onclick={onDismiss}>Ignorer</button>
+      {/if}
       {#if gap.fix}<button class="btn small" onclick={() => onFix(gap.fix!)}>{gap.fix.label}</button>{/if}
     {/if}
   </span>
