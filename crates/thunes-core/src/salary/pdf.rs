@@ -43,6 +43,15 @@ pub struct PayslipDraft {
 /// préféré ; un scan, une photo ou un PDF dont le texte est illisible (polices
 /// sans correspondance de caractères) passe par l'OCR.
 pub fn read_lines(bytes: &[u8]) -> Result<(Vec<Line>, bool)> {
+    read_lines_with(bytes, PAYSLIP_WORDS, 2)
+}
+
+const PAYSLIP_WORDS: &[&str] =
+    &["brut", "net a payer", "net paye", "cotisation", "salaire", "bulletin", "imposable", "securite sociale"];
+
+/// Comme `read_lines`, pour un autre document : le texte du PDF est jugé lisible
+/// si au moins `min_hits` lignes contiennent un des mots attendus.
+pub fn read_lines_with(bytes: &[u8], words: &[&str], min_hits: usize) -> Result<(Vec<Line>, bool)> {
     if is_image(bytes) {
         if let Some(missing) = ocr::missing_tools(false) {
             return Err(Error::Invalid(missing_message(&missing)));
@@ -56,7 +65,7 @@ pub fn read_lines(bytes: &[u8]) -> Result<(Vec<Line>, bool)> {
     let text = std::panic::catch_unwind(|| pdf_layout::extract(bytes))
         .unwrap_or_else(|_| Err("mise en page non prise en charge".into()));
     if let Ok(lines) = &text
-        && readable(lines)
+        && readable(lines, words, min_hits)
     {
         return Ok((lines.clone(), false));
     }
@@ -90,13 +99,9 @@ fn is_image(b: &[u8]) -> bool {
 
 /// Le texte extrait ressemble-t-il à un bulletin ? Certains logiciels de paie
 /// écrivent avec des polices dont les caractères ne se traduisent pas en texte.
-fn readable(lines: &[Line]) -> bool {
-    let hits = lines
-        .iter()
-        .map(|l| normalize(&l.text()))
-        .filter(|t| has(t, &["brut", "net a payer", "net paye", "cotisation", "salaire", "bulletin", "imposable", "securite sociale"]))
-        .count();
-    hits >= 2
+fn readable(lines: &[Line], words: &[&str], min_hits: usize) -> bool {
+    let hits = lines.iter().map(|l| normalize(&l.text())).filter(|t| has(t, words)).count();
+    hits >= min_hits
 }
 
 /// Lit un bulletin (PDF texte, PDF scanné ou photo). Un même fichier peut

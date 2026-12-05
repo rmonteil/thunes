@@ -66,6 +66,7 @@ pub(crate) fn report(s: &Store, today: NaiveDate) -> Result<Report> {
         crypto_issues: &crypto_issues,
         last_backup,
         dismissed: &dismissed,
+        retirement: &s.retirement_records()?,
     }))
 }
 
