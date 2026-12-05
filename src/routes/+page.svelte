@@ -33,7 +33,8 @@
   import CommandPalette from "$lib/CommandPalette.svelte";
   import ScopeBar from "$lib/ScopeBar.svelte";
   import { loadPersons, people, personsScope, scope, scopeValue } from "$lib/scope.svelte";
-  import { back, go, history, importFiles, nav, openImport, tabOf } from "$lib/nav.svelte";
+  import { back, go, history, importFiles, nav, openGaps, openImport, tabOf } from "$lib/nav.svelte";
+  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import type { AccountKind, Link, SyncReport } from "$lib/api";
   import { themeChanged } from "$lib/theme.svelte";
   import { appVersion, loadVersion } from "$lib/version.svelte";
@@ -244,6 +245,26 @@
     const onScheme = () => { if (theme === "auto") themeChanged(); };
     mq.addEventListener("change", onScheme);
     refreshStatus();
+    // Arrière-plan (barre système) : synchro faite, coffre verrouillé depuis
+    // l'icône, clic sur une notification de rappel.
+    const unlisten: UnlistenFn[] = [];
+    if ("__TAURI_INTERNALS__" in window) {
+      listen<{ ok: number; failed: string[] }>("background-synced", async (e) => {
+        if (!status?.unlocked) return;
+        syncNote = e.payload.failed.length ? `${e.payload.failed.length} connexion(s) en erreur : ${e.payload.failed.join(", ")}` : "";
+        links = await api.listLinks();
+        await refresh();
+      }).then((u) => unlisten.push(u));
+      listen("vault-locked", () => {
+        data = null;
+        ind = null;
+        selected = null;
+        refreshStatus();
+      }).then((u) => unlisten.push(u));
+      listen("open-gaps", () => {
+        if (status?.unlocked) openGaps();
+      }).then((u) => unlisten.push(u));
+    }
     const onKey = (e: KeyboardEvent) => {
       if (!status?.unlocked || e.defaultPrevented) return;
       const mod = e.ctrlKey || e.metaKey;
@@ -278,6 +299,7 @@
     window.addEventListener("mouseup", onMouse);
     return () => {
       stopDrops?.();
+      unlisten.forEach((u) => u());
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("mouseup", onMouse);
       mq.removeEventListener("change", onScheme);

@@ -65,8 +65,9 @@ export const SECTIONS: Section[] = [
     icon: "objectifs",
     question: "Ce que ton épargne te permettra demain.",
     subs: [
-      { tab: "plan", label: "Mon plan d'épargne", question: "Quand tu pourrais vivre de ton patrimoine, et dans quel ordre épargner.", keywords: "fire indépendance financière" },
+      { tab: "plan", label: "Mon plan d'épargne", question: "Tes projets, dans quel ordre épargner, et quand tu pourrais vivre de ton patrimoine.", keywords: "fire indépendance financière projet projets voyage voiture apport travaux mariage objectif épargne" },
       { tab: "projections", label: "Projections", question: "Ce que deviendrait ton patrimoine selon différents scénarios.", keywords: "scénarios simulation avenir" },
+      { tab: "retraite", label: "Ma retraite", question: "Ce que tu toucheras de ta retraite obligatoire, et à quel âge.", keywords: "pension trimestres relevé de carrière info-retraite agirc arrco âge de départ taux plein" },
       { tab: "plafonds", label: "Plafonds et échéances", question: "Ce que tu peux encore verser, et quand tes placements deviennent avantageux.", keywords: "livret pea per 8 ans 5 ans" },
     ],
   },
@@ -95,6 +96,7 @@ export const SETTINGS: Section = {
     { tab: "categories", label: "Règles de classement", question: "Les règles qui classent tes opérations automatiquement.", keywords: "catégories règles classement libellé" },
     { tab: "hypotheses", label: "Hypothèses", question: "Les taux utilisés par les calculs : inflation, rendements, retrait.", keywords: "inflation rendement taux" },
     { tab: "securite", label: "Sauvegarde et sécurité", question: "Une copie chiffrée de tes données, et ton mot de passe.", keywords: "backup mot de passe" },
+    { tab: "rappels", label: "Rappels et arrière-plan", question: "Les échéances qu'on te rappelle, et la synchro quand la fenêtre est fermée.", keywords: "notification rappel barre système démarrage synchronisation automatique" },
     { tab: "apparence", label: "Apparence et menu", question: "Le thème, et les pages affichées dans le menu.", keywords: "thème sombre clair menu" },
   ],
 };

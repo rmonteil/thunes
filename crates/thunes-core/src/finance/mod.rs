@@ -84,6 +84,11 @@ pub struct Inputs<'a> {
     /// Net imposable annuel des salaires d'après les bulletins de paie, par personne :
     /// prioritaire sur le budget pour le plafond PER.
     pub salary_taxable: &'a BTreeMap<i64, Cents>,
+    /// Argent réservé aux projets d'épargne, par compte (projects::Summary) :
+    /// il n'est pas compté dans l'épargne de précaution.
+    pub reserved: &'a BTreeMap<i64, Cents>,
+    /// Retraites obligatoires des personnes retenues (source : `Store::pension_plans`).
+    pub pensions: &'a [crate::retirement::PensionPlan],
 }
 
 // ------------------------------------------------------------------ sorties
@@ -169,6 +174,8 @@ pub struct Emergency {
     pub target_cents: Cents,
     /// Positif = il manque, négatif = surplus qui pourrait être investi.
     pub gap_cents: Cents,
+    /// Liquidités réservées à des projets d'épargne, retirées de `liquid_cents`.
+    pub reserved_cents: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -222,6 +229,19 @@ pub struct Fire {
     pub coast_target_cents: Option<Cents>,
     /// Effet d'une épargne de +100 €/mois sur la date.
     pub months_saved_per_100: Option<i64>,
+    /// Objectif sans tenir compte des retraites (dépenses ÷ taux de retrait).
+    pub target_without_pension_cents: Cents,
+    /// Retraites obligatoires prévues du périmètre (net mensuel, euros d'aujourd'hui),
+    /// en travaillant jusqu'au départ prévu.
+    pub pension_monthly_cents: Option<Cents>,
+    /// Premier départ à la retraite prévu.
+    pub pension_start: Option<NaiveDate>,
+    /// Objectif à la date d'indépendance (les retraites y sont plus faibles si l'on arrête tôt).
+    pub target_at_fire_cents: Option<Cents>,
+    /// Retraites à cette date (arrêt de l'activité au moment de l'indépendance).
+    pub pension_at_fire_monthly_cents: Option<Cents>,
+    /// Âge visé par le « Coast FIRE » (départ à la retraite prévu, sinon 64 ans).
+    pub coast_age: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1151,6 +1171,20 @@ fn fees(tracks: &[Track], profile: &FinanceProfile, today: NaiveDate) -> Fees {
 /// Abattement annuel sur les gains d'un rachat d'assurance vie de plus de 8 ans (personne seule).
 const AV_GAINS_ALLOWANCE_CENTS: Cents = 4_600_00;
 
+/// Cap fiscal d'une enveloppe : 8 ans pour l'assurance vie, 5 ans pour le PEA.
+pub fn maturity_years(kind: AccountKind) -> Option<u32> {
+    match kind {
+        AccountKind::AssuranceVie => Some(8),
+        AccountKind::Pea | AccountKind::PeaPme => Some(5),
+        _ => None,
+    }
+}
+
+/// Date du cap fiscal (plafonds et échéances, rappels).
+pub fn matures_on(kind: AccountKind, opened: NaiveDate) -> Option<NaiveDate> {
+    opened.checked_add_months(Months::new(maturity_years(kind)? * 12))
+}
+
 fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     let today = inp.today;
     let mut accounts = vec![];
@@ -1172,14 +1206,12 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
                 room_cents: (limit - used).max(0),
             });
         }
-        let years = match kind {
-            AccountKind::AssuranceVie => 8,
-            AccountKind::Pea | AccountKind::PeaPme => 5,
-            _ => continue,
-        };
+        if maturity_years(kind).is_none() {
+            continue;
+        }
         let typed = inp.profile.accounts.get(&t.account.id).and_then(|m| m.opened_on);
         let opened = typed.or_else(|| t.first_date());
-        let matures = opened.and_then(|o| o.checked_add_months(Months::new(years * 12)));
+        let matures = opened.and_then(|o| matures_on(kind, o));
         let mature = matures.is_some_and(|m| m <= today);
         // Purge annuelle des gains : 4 600 € de gains sortent sans impôt sur le revenu.
         let value = t.gross_at(today);
@@ -1361,13 +1393,69 @@ fn fire(
         (SavingsSource::Measured, None) => (0.0, SavingsSource::Measured),
     };
     let monthly = monthly.max(0.0);
-    let months = (target > 0.0).then(|| months_to_target(assets, target, real, monthly)).flatten();
-    let with_100 = (target > 0.0).then(|| months_to_target(assets, target, real, monthly + 100_00.0)).flatten();
-    let coast = inp.age.filter(|a| *a < 64).map(|a| c(target / (1.0 + real).powi(64 - a as i32)));
+    // Retraites : elles prennent le relais des dépenses à leur date de départ. Si
+    // l'activité s'arrête plus tôt, elles sont plus faibles (moins de trimestres et de points).
+    let plans = inp.pensions;
+    let required_at = |date: NaiveDate| -> f64 {
+        if plans.is_empty() {
+            return target;
+        }
+        let streams: Vec<&crate::retirement::PensionStream> = plans.iter().map(|pl| pl.stopping_in(date.year())).collect();
+        crate::retirement::required_capital(annual, p.withdrawal_rate, real, date, &streams)
+    };
+    let target_now = required_at(inp.today);
+    let months_to = |extra: f64| -> Option<u32> {
+        if annual <= 0.0 {
+            return None;
+        }
+        if plans.is_empty() {
+            return months_to_target(assets, target, real, monthly + extra);
+        }
+        let r = (1.0 + real).powf(1.0 / 12.0) - 1.0;
+        let mut a = assets;
+        let mut need = target_now;
+        for m in 0..=960u32 {
+            if m > 0 {
+                a = a * (1.0 + r) + monthly + extra;
+                // Objectif recalculé chaque trimestre (il bouge lentement).
+                if m % 3 == 0 {
+                    need = required_at(inp.today.checked_add_months(Months::new(m)).unwrap_or(inp.today));
+                }
+            }
+            if a >= need {
+                return Some(m);
+            }
+        }
+        None
+    };
+    let months = months_to(0.0);
+    let with_100 = months_to(100_00.0);
+    let fire_date = months.and_then(|m| inp.today.checked_add_months(Months::new(m)));
+    let planned: Vec<&crate::retirement::PensionStream> = plans.iter().map(|pl| &pl.planned).collect();
+    let pension_total: Cents = planned.iter().map(|s| s.monthly_net_cents).sum();
+    let last_start = planned.iter().map(|s| s.start).max();
+    // « Coast FIRE » : sans plus rien verser, atteindre l'objectif au départ à la retraite prévu.
+    let (coast, coast_age) = match (last_start, inp.age) {
+        (Some(last), Some(age)) if last > inp.today => {
+            let years = (last - inp.today).num_days() as f64 / 365.25;
+            let need = crate::retirement::required_capital(annual, p.withdrawal_rate, real, last, &planned);
+            (Some(c(need / (1.0 + real).powf(years))), Some(age + years.round() as u32))
+        }
+        (None, Some(a)) if a < 64 => (Some(c(target / (1.0 + real).powi(64 - a as i32))), Some(64)),
+        _ => (None, None),
+    };
+    let at_fire = fire_date.filter(|_| !plans.is_empty());
+    let target = target_now;
     Fire {
         annual_spending_cents: c(annual),
         withdrawal_rate: p.withdrawal_rate,
         target_cents: c(target),
+        target_without_pension_cents: c(annual / p.withdrawal_rate),
+        pension_monthly_cents: (!plans.is_empty()).then_some(pension_total),
+        pension_start: planned.iter().map(|s| s.start).min(),
+        target_at_fire_cents: at_fire.map(|d| c(required_at(d))),
+        pension_at_fire_monthly_cents: at_fire.map(|d| plans.iter().map(|pl| pl.stopping_in(d.year()).monthly_net_cents).sum()),
+        coast_age,
         assets_cents: c(assets),
         progress: ratio(assets, target),
         passive_income_monthly_cents: c(assets.max(0.0) * p.withdrawal_rate / 12.0),
@@ -1375,7 +1463,7 @@ fn fire(
         monthly_savings_cents: c(monthly),
         savings_source: source,
         months_to_fire: months,
-        fire_date: months.and_then(|m| inp.today.checked_add_months(Months::new(m))),
+        fire_date,
         fire_age: months.and_then(|m| inp.age.map(|a| a + m / 12)),
         coast_target_cents: coast,
         months_saved_per_100: months.zip(with_100).map(|(a, b)| a as i64 - b as i64),
@@ -1630,13 +1718,21 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let savings = savings_rate(&budget, &measured, &spending);
     let monthly_expenses = expenses.monthly_cents;
     let target = c(monthly_expenses as f64 * inp.profile.emergency_target_months);
+    // L'argent mis de côté pour un projet (voyage, apport…) n'est pas une réserve de précaution.
+    let reserved: f64 = tracks
+        .iter()
+        .filter(|t| is_liquid(t.account.kind))
+        .filter_map(|t| inp.reserved.get(&t.account.id).map(|r| (*r as f64 * t.weight).min(t.gross(inp.today).max(0.0))))
+        .sum();
+    let liquid = wealth.liquid_cents - c(reserved);
     let emergency = Emergency {
-        liquid_cents: wealth.liquid_cents,
+        liquid_cents: liquid,
         monthly_expenses_cents: monthly_expenses,
-        months: ratio(wealth.liquid_cents as f64, monthly_expenses as f64),
+        months: ratio(liquid as f64, monthly_expenses as f64),
         target_months: inp.profile.emergency_target_months,
         target_cents: target,
-        gap_cents: target - wealth.liquid_cents,
+        gap_cents: target - liquid,
+        reserved_cents: c(reserved),
     };
     let debt = debt(&tracks, &budget, inp.today);
     let returns = returns(&tracks, inp.today, inp.profile.inflation);

@@ -8,6 +8,7 @@
   } from "./api";
   import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
   import Links from "./Links.svelte";
+  import BackgroundSettings from "./BackgroundSettings.svelte";
   import RuleEditor from "./RuleEditor.svelte";
   import Help from "./Help.svelte";
   import { RULE_HELP } from "./help";
@@ -276,6 +277,8 @@
     {/if}
   {:else if nav.settingsTab === "hypotheses"}
     {#if profile}<FinanceProfileEditor bind:profile {persons} section="hypotheses" />{/if}
+  {:else if nav.settingsTab === "rappels"}
+    <BackgroundSettings />
   {:else if nav.settingsTab === "apparence"}
     <section class="card">
       <h3>Apparence</h3>

@@ -24,6 +24,9 @@ use crate::salary::{Payslip, TaxNotice};
 #[serde(rename_all = "snake_case")]
 pub enum Area {
     Securite,
+    /// Choses à faire avant une date (versement PER, déclaration, 8 ans d'une
+    /// assurance vie…) : rappels, hors du taux de complétude.
+    Echeances,
     Comptes,
     Historique,
     Famille,
@@ -32,6 +35,7 @@ pub enum Area {
     Transmission,
     Immobilier,
     Crypto,
+    Retraite,
 }
 
 /// Importance : ce qui fausse les grands chiffres d'abord.
@@ -168,6 +172,8 @@ pub struct Inputs<'a> {
     /// Dernier fichier chiffré remis aux proches (Famille › Dossier pour mes proches).
     pub dossier_sealed: Option<NaiveDate>,
     pub dismissed: &'a HashSet<String>,
+    /// Ce qui est saisi de la retraite obligatoire de chaque personne.
+    pub retirement: &'a BTreeMap<i64, crate::retirement::Record>,
 }
 
 const MONTHS_FR: [&str; 12] = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
@@ -238,6 +244,16 @@ impl Checker<'_> {
                 self.ignored.push(g);
             }
             Some(g) => self.gaps.push(g),
+        }
+    }
+
+    /// Une échéance du calendrier : listée (et rappelée) mais sans effet sur le
+    /// taux de complétude, qui mesure ce qui est connu, pas ce qui est à faire.
+    fn remind(&mut self, due: Option<Gap>) {
+        match due {
+            Some(g) if self.dismissed.contains(&g.id) => self.ignored.push(g),
+            Some(g) => self.gaps.push(g),
+            None => {}
         }
     }
 }
@@ -575,6 +591,32 @@ pub fn report(inp: &Inputs) -> Report {
         account_id: None,
     }));
 
+    // ------------------------------------------------------------ retraite
+    // Adultes en activité du foyer (moi, conjoint) : la retraite pèse dans le FIRE et les projections.
+    for p in alive.iter().filter(|p| p.in_household && matches!(p.relation, Relation::Moi | Relation::Conjoint)) {
+        let Some(age) = p.age_at(today) else { continue };
+        if !(25..67).contains(&age) {
+            continue;
+        }
+        let rec = inp.retirement.get(&p.id);
+        let known = rec.is_some_and(|r| {
+            r.quarters.is_some()
+                || !r.incomes.is_empty()
+                || !r.official.is_empty()
+                || r.status == crate::retirement::Status::Retraite
+        });
+        let who = if p.id == inp.me { "Ta retraite".to_string() } else { format!("La retraite de {}", p.name) };
+        c.check(Weight::Utile, (!known).then(|| Gap {
+            id: format!("retirement:{}", p.id),
+            area: Area::Retraite,
+            weight: Weight::Utile,
+            title: format!("{who} : relevé de carrière"),
+            why: "Trimestres et points acquis : sans eux, la pension est estimée à partir des bulletins de paie seulement, et l'indépendance financière ou les projections en dépendent. Le relevé se télécharge en 2 minutes sur info-retraite.fr.".into(),
+            fix: Some(Fix::open("objectifs", "retraite", "retirement_import", "Importer mon relevé")),
+            account_id: None,
+        }));
+    }
+
     // ------------------------------------------------------------ budget et revenus
     let profile = inp.profile;
     let has_ops = inp.ops.values().any(|c| !c.months.is_empty());
@@ -858,6 +900,105 @@ pub fn report(inp: &Inputs) -> Report {
             why: format!("{} : les plus-values déclarées pourraient être fausses.", parts.join(", ")),
             fix: Some(Fix { tab: Some("historique".into()), ..Fix::new(FixKind::Crypto, "Vérifier") }),
             account_id: None,
+        }));
+    }
+
+    // ------------------------------------------------------------ échéances
+    // Choses à faire avant une date. Elles n'entrent pas dans le taux de
+    // complétude ; l'identifiant porte l'année (ou le compte) pour qu'un point
+    // ignoré revienne l'année suivante. Ce sont aussi les rappels de Thunes
+    // (voir `crate::reminders`).
+    let year = today.year();
+    let ymd = |m: u32, d: u32| NaiveDate::from_ymd_opt(year, m, d).unwrap_or(today);
+    let between = |from: NaiveDate, to: NaiveDate| (from..=to).contains(&today);
+
+    // Versement PER : déductible des revenus de l'année s'il est fait avant le 31 décembre.
+    if has(AccountKind::Per) {
+        let room = inp.tax_notice.and_then(|n| n.per_room_cents).filter(|c| *c > 0);
+        let left = (ymd(12, 31) - today).num_days();
+        c.remind(between(ymd(11, 1), ymd(12, 31)).then(|| Gap {
+            id: format!("per:{year}"),
+            area: Area::Echeances,
+            weight: Weight::Utile,
+            title: format!("Versement PER : avant le 31 décembre ({})", plural(left as usize + 1, "jour", "jours")),
+            why: match room {
+                Some(r) => format!(
+                    "Ce que tu verses d'ici le 31 décembre se déduit de tes revenus {year}, jusqu'à {} selon ton avis d'impôt. Prévois quelques jours : l'assureur doit l'encaisser avant la fin de l'année.",
+                    crate::salary::euros(r)
+                ),
+                None => format!(
+                    "Ce que tu verses d'ici le 31 décembre se déduit de tes revenus {year}, dans la limite de ton plafond (il est sur ton avis d'impôt). Prévois quelques jours : l'assureur doit l'encaisser avant la fin de l'année."
+                ),
+            },
+            fix: Some(Fix::view("objectifs", Some("plafonds"), "Voir mon plafond")),
+            account_id: None,
+        }));
+    }
+
+    // Déclaration de revenus : ouverte en avril, close fin mai ou début juin selon le département.
+    let crypto = has(AccountKind::Crypto) || inp.crypto_txs > 0;
+    let season = between(ymd(4, 10), ymd(6, 10));
+    if crypto {
+        c.remind(season.then(|| Gap {
+            id: format!("crypto_decl:{year}"),
+            area: Area::Echeances,
+            weight: Weight::Utile,
+            title: "Déclarer tes cryptos avec tes revenus".into(),
+            why: format!(
+                "Les ventes de {} contre des euros ou des biens se déclarent sur le formulaire 2086, et chaque compte ouvert sur une plateforme étrangère (Binance, Coinbase…) sur le 3916-bis, même sans vente. Thunes prépare les deux. Date limite : fin mai ou début juin selon ton département.",
+                year - 1
+            ),
+            fix: Some(Fix { tab: Some("impots".into()), ..Fix::new(FixKind::Crypto, "Préparer ma déclaration") }),
+            account_id: None,
+        }));
+    } else if earns {
+        c.remind(season.then(|| Gap {
+            id: format!("impots_decl:{year}"),
+            area: Area::Echeances,
+            weight: Weight::Bonus,
+            title: "Déclaration de revenus".into(),
+            why: format!(
+                "La déclaration des revenus {} est ouverte sur impots.gouv.fr. Date limite : fin mai ou début juin selon ton département. Pense à y reporter tes versements PER.",
+                year - 1
+            ),
+            fix: None,
+            account_id: None,
+        }));
+    }
+
+    // Anniversaires fiscaux : 8 ans d'une assurance vie, 5 ans d'un PEA.
+    for a in &accounts {
+        let (label, why_before, why_after) = match a.kind {
+            AccountKind::AssuranceVie => (
+                "8 ans",
+                "À partir de cette date, les gains retirés profitent d'un abattement de 4 600 € par an (9 200 € pour un couple) : si un retrait peut attendre, attends-la.",
+                "Les gains que tu retires profitent maintenant d'un abattement de 4 600 € par an (9 200 € pour un couple), et les versements faits avant restent sur ce régime.",
+            ),
+            AccountKind::Pea | AccountKind::PeaPme => (
+                "5 ans",
+                "Avant cette date, un retrait clôture le plan et ses gains sont imposés à 12,8 % en plus des prélèvements sociaux : si un retrait peut attendre, attends-la.",
+                "Tu peux maintenant retirer sans clôturer le plan, et les gains ne paient plus que les prélèvements sociaux.",
+            ),
+            _ => continue,
+        };
+        let Some(opened) = fees.get(&a.id).and_then(|m| m.opened_on) else { continue };
+        // Même date que « Plafonds et échéances », mais seulement sur une date
+        // d'ouverture saisie : estimée, elle ne suffit pas à prévenir au bon jour.
+        let Some(day) = crate::finance::matures_on(a.kind, opened) else { continue };
+        let before = between(day - chrono::Duration::days(60), day - chrono::Duration::days(1));
+        let after = between(day, day + chrono::Duration::days(30));
+        c.remind((before || after).then(|| Gap {
+            id: format!("anniversary:{}:{}", a.id, day.year()),
+            area: Area::Echeances,
+            weight: Weight::Bonus,
+            title: if before {
+                format!("« {} » aura {label} le {}", a.name, date_label(day))
+            } else {
+                format!("« {} » a {label} depuis le {}", a.name, date_label(day))
+            },
+            why: (if before { why_before } else { why_after }).into(),
+            fix: Some(Fix { id: Some(a.id), ..Fix::new(FixKind::Account, "Ouvrir le compte") }),
+            account_id: Some(a.id),
         }));
     }
 

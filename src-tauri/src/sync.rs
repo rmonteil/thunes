@@ -24,8 +24,8 @@ fn random_state() -> String {
 #[derive(Serialize)]
 pub struct SyncReport {
     link_id: i64,
-    label: String,
-    ok: bool,
+    pub(crate) label: String,
+    pub(crate) ok: bool,
     message: String,
 }
 
@@ -598,6 +598,11 @@ fn settle_history_draft(s: &thunes_core::Store, link_id: i64, problem: Option<&s
 /// Synchronise toutes les connexions actives (les expirées attendent une reconnexion).
 #[tauri::command]
 pub async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>> {
+    // Une seule synchro à la fois : l'interface et l'arrière-plan peuvent la
+    // demander au même moment (au déverrouillage, par exemple).
+    static RUNNING: std::sync::LazyLock<tauri::async_runtime::Mutex<()>> =
+        std::sync::LazyLock::new(|| tauri::async_runtime::Mutex::new(()));
+    let _one = RUNNING.lock().await;
     let links = state.with_store(|s| s.list_links())?;
     let mut reports = Vec::new();
     for link in links.into_iter().filter(|l| l.status != LinkStatus::Expired) {

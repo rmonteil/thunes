@@ -31,6 +31,39 @@ pub struct ProjectionContext {
     /// Tranche marginale actuelle du foyer (avis d'impôt ou estimation) et sa source.
     current_tmi: Option<f64>,
     current_tmi_from_notice: bool,
+    /// Départs à la retraite prévus du périmètre (écran Retraite : source unique).
+    retirement: Vec<RetirementMarker>,
+}
+
+/// Départ à la retraite d'une personne, repéré sur la courbe des projections.
+#[derive(Serialize)]
+pub struct RetirementMarker {
+    person_id: i64,
+    name: String,
+    date: chrono::NaiveDate,
+    age_months: u32,
+    /// Pension nette mensuelle estimée, euros d'aujourd'hui.
+    monthly_net_cents: i64,
+    confidence: thunes_core::retirement::Confidence,
+}
+
+fn retirement_markers(s: &thunes_core::Store, scope: &Scope) -> Result<Vec<RetirementMarker>> {
+    let today = Local::now().date_naive();
+    let persons = scope.resolve_persons(&s.list_persons()?);
+    let plans = s.pension_plans(&persons, today)?;
+    let names = s.list_persons()?;
+    Ok(plans
+        .into_iter()
+        .filter(|p| p.planned.start >= today)
+        .map(|p| RetirementMarker {
+            person_id: p.person_id,
+            name: names.iter().find(|x| x.id == p.person_id).map(|x| x.name.clone()).unwrap_or_default(),
+            date: p.planned.start,
+            age_months: p.planned.age_months,
+            monthly_net_cents: p.planned.monthly_net_cents,
+            confidence: p.planned.confidence,
+        })
+        .collect())
 }
 
 /// Scénarios enregistrés. Ceux d'avant la v0.10 n'ont pas `inflation_custom` :
@@ -147,6 +180,7 @@ pub fn projection_context(state: State<'_, AppState>, scope: Option<Scope>) -> R
                 .collect(),
             rates_as_of: projection::RATES_AS_OF,
             reference_inflation: reference,
+            retirement: retirement_markers(s, &scope)?,
         })
     })
 }

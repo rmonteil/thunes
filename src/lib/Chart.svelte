@@ -4,13 +4,13 @@
   import { onMount } from "svelte";
   import * as echarts from "echarts/core";
   import { BarChart, LineChart, PieChart } from "echarts/charts";
-  import { AriaComponent, GridComponent, TooltipComponent, LegendComponent } from "echarts/components";
+  import { AriaComponent, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent } from "echarts/components";
   import { CanvasRenderer } from "echarts/renderers";
   import type { EChartsCoreOption } from "echarts/core";
   // @ts-expect-error : fichier de langue fourni sans types
   import langFR from "echarts/i18n/langFR-obj.js";
 
-  echarts.use([BarChart, LineChart, PieChart, AriaComponent, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
+  echarts.use([BarChart, LineChart, PieChart, AriaComponent, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
   echarts.registerLocale("FR", langFR);
 
   let {

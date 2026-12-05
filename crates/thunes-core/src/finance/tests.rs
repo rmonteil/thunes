@@ -41,7 +41,9 @@ struct Fixture {
     household: Vec<i64>,
     age: Option<u32>,
     salary_taxable: BTreeMap<i64, Cents>,
+    reserved: BTreeMap<i64, Cents>,
     operations: Vec<categorize::Operation>,
+    pensions: Vec<crate::retirement::PensionPlan>,
 }
 
 impl Fixture {
@@ -56,7 +58,9 @@ impl Fixture {
             household: vec![1],
             age: None,
             salary_taxable: BTreeMap::new(),
+            reserved: BTreeMap::new(),
             operations: vec![],
+            pensions: vec![],
         }
     }
 
@@ -79,6 +83,8 @@ impl Fixture {
             age: self.age,
             today: d("2026-12-03"),
             salary_taxable: &self.salary_taxable,
+            reserved: &self.reserved,
+            pensions: &self.pensions,
         })
     }
 }
@@ -257,6 +263,38 @@ fn fire_target_and_date() {
 }
 
 #[test]
+fn fire_counts_the_state_pension() {
+    use crate::retirement::{Confidence, PensionPlan, PensionStream};
+    let mut f = Fixture::new();
+    f.age = Some(40);
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 4_000_00, Frequency::Mensuel)];
+    f.profile.expenses = vec![expense(ExpenseKind::Logement, 2_000_00)];
+    f.add(acc(1, AccountKind::Pea, ""), vec![val(1, "2026-01-01", 300_000_00, Some(200_000_00))]);
+    let without = f.run().fire;
+    let stream = |start: &str, monthly: Cents| PensionStream {
+        person_id: 1,
+        start: d(start),
+        monthly_net_cents: monthly,
+        age_months: 64 * 12,
+        confidence: Confidence::Releve,
+    };
+    // Départ prévu en 2050 avec 1 500 €/mois ; moins si l'on s'arrête avant.
+    f.pensions = vec![PensionPlan {
+        person_id: 1,
+        planned: stream("2050-01-01", 1_500_00),
+        if_stopping: (2026..2050).map(|y| (y, stream("2053-01-01", 1_500_00 * (y - 2000) as i64 / 50))).collect(),
+    }];
+    let fire = f.run().fire;
+    assert_eq!(fire.target_without_pension_cents, 600_000_00);
+    assert_eq!(fire.pension_monthly_cents, Some(1_500_00));
+    assert!(fire.target_cents < 600_000_00, "{}", fire.target_cents);
+    assert!(fire.months_to_fire.unwrap() < without.months_to_fire.unwrap());
+    assert!(fire.target_at_fire_cents.is_some());
+    assert!(fire.pension_at_fire_monthly_cents.unwrap() < 1_500_00);
+    assert!(fire.coast_target_cents.unwrap() < without.coast_target_cents.unwrap());
+}
+
+#[test]
 fn fees_ceilings_and_maturities() {
     let mut f = Fixture::new();
     f.add(acc(1, AccountKind::AssuranceVie, "Yomoni"), vec![val(1, "2026-01-01", 50_000_00, Some(40_000_00))]);
@@ -308,6 +346,22 @@ fn emergency_runway_health_and_peers() {
     assert_eq!(p.bracket, "30 à 39 ans");
     assert!(i.health.score.is_some());
     assert!(i.insights.iter().any(|x| x.title.contains("précaution trop faible")));
+}
+
+#[test]
+fn money_reserved_for_projects_is_not_emergency_savings() {
+    let mut f = Fixture::new();
+    f.profile.expenses = vec![expense(ExpenseKind::Logement, 1_000_00)];
+    f.add(acc(1, AccountKind::LivretA, ""), vec![val(1, "2026-01-01", 5_000_00, None)]);
+    f.add(acc(2, AccountKind::Pel, ""), vec![val(2, "2026-01-01", 9_000_00, None)]);
+    f.weights.insert(1, 0.5);
+    f.reserved.insert(1, 2_000_00);
+    f.reserved.insert(2, 9_000_00);
+    let i = f.run();
+    // Moitié du livret dans le périmètre : 2 500 €, dont 1 000 € réservés ; le PEL n'était pas compté.
+    assert_eq!(i.emergency.reserved_cents, 1_000_00);
+    assert_eq!(i.emergency.liquid_cents, 1_500_00);
+    assert_eq!(i.wealth.liquid_cents, 2_500_00);
 }
 
 #[test]

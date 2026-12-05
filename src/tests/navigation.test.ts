@@ -136,3 +136,28 @@ describe("bouton « + »", () => {
     target.remove();
   });
 });
+
+describe("projets d'épargne", () => {
+  it("« Je prépare un projet » ouvre la saisie dans Objectifs › Mon plan d'épargne", () => {
+    const target = document.createElement("div");
+    let closed = 0;
+    const c = mount(AddMenu, { target, props: { onClose: () => closed++, onAction: () => {} } });
+    flushSync();
+    const input = target.querySelector<HTMLInputElement>("input[type=search]")!;
+    input.value = "voyage";
+    input.dispatchEvent(new Event("input"));
+    flushSync();
+    const shown = [...target.querySelectorAll<HTMLButtonElement>("button.event")];
+    expect(shown.map((b) => b.querySelector("strong")?.textContent)).toEqual(["Je prépare un projet"]);
+    shown[0].click();
+    expect(closed).toBe(1);
+    expect([nav.view, nav.objectifsTab, nav.intent]).toEqual(["objectifs", "plan", "new_project"]);
+    nav.intent = null;
+    unmount(c);
+  });
+
+  it("la palette trouve la page des projets", () => {
+    const plan = SECTIONS.find((s) => s.view === "objectifs")!.subs.find((s) => s.tab === "plan")!;
+    expect(plan.keywords).toContain("voyage");
+  });
+});
