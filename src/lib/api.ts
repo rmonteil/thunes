@@ -938,6 +938,18 @@ export interface ImportRecord {
   operations: number;
   valuations: number;
   imported_at: string;
+  /** Mal lu par une ancienne version : à annuler puis refaire. */
+  misread: boolean;
+}
+
+/** Import mal lu par une ancienne version (export CSV BoursoBank en français). */
+export interface MisreadImport {
+  id: number;
+  account_id: number;
+  account_name: string;
+  file_name: string;
+  imported_at: string;
+  operations: number;
 }
 
 // ------------------------------------------------------------ indicateurs financiers
@@ -1929,6 +1941,7 @@ export const api = {
   importCommit: (input: ImportCommit) => invoke<ImportSummary>("import_commit", { input }),
   listImports: () => invoke<ImportRecord[]>("list_imports"),
   undoImport: (id: number) => invoke<void>("undo_import", { id }),
+  misreadImports: () => invoke<MisreadImport[]>("misread_imports"),
   listOperations: (accountId: number) => invoke<ParsedOp[]>("list_operations", { accountId }),
 
   financeProfile: () => invoke<FinanceProfile>("finance_profile"),
@@ -2398,7 +2411,7 @@ export interface SalaryAdvice {
 }
 export interface SalaryOverview {
   /** Bulletins importés à qui il manque un détail facultatif, du plus récent au plus ancien. */
-  to_complete: { id: number; missing: string[] }[];
+  to_complete: { id: number; missing: string[]; /** Champs du formulaire (`health_cents`…), montrés en premier. */ fields: (keyof Payslip)[] }[];
   report: SalaryReport;
   advice: SalaryAdvice;
   payslips: Payslip[];

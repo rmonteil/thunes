@@ -451,6 +451,7 @@ pub fn run() {
             import::import_commit,
             import::list_imports,
             import::undo_import,
+            import::misread_imports,
             import::list_operations,
             import::import_batch_read,
             import::import_batch_analyze,

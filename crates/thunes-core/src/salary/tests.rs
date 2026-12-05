@@ -598,3 +598,69 @@ fn impot_estime_avec_pensions_et_loyers() {
     let salarie = [PersonIncome { salaries_cents: 60_000_00, other_cents: (9_000_00_f64 * 0.70) as Cents, ..Default::default() }];
     assert_eq!(household_taxable(&salarie), tax::taxable_from_salaries(60_000_00) + 6_300_00);
 }
+
+/// Bulletins réels (Silae, 2019-2026) : les titres-restaurant sont déjà retirés
+/// avant « Net à payer avant impôt ». Le net payé = net avant impôt − impôt ne
+/// doit pas faire croire à un écart, ni envoyer le bulletin en vérification.
+#[test]
+fn titres_restaurant_deja_retires_avant_le_net() {
+    let mut p = Payslip {
+        person_id: 1,
+        month: "2026-03".into(),
+        employer: "GROUPE ALLO-MEDIA".into(),
+        gross_cents: Some(4_909_63),
+        net_before_tax_cents: Some(3_763_48),
+        net_taxable_cents: Some(4_011_29),
+        tax_cents: Some(264_75),
+        tax_rate: Some(0.066),
+        net_paid_cents: 3_498_73,
+        health_cents: Some(50_06),
+        meal_employee_cents: Some(99_75),
+        meal_employer_cents: Some(99_75),
+        employer_cost_cents: Some(7_306_46),
+        ..Default::default()
+    };
+    assert!(p.checks().is_empty(), "{:?}", p.checks());
+    assert!(p.to_check(d("2026-04-01")).is_empty());
+    // Mise en page classique : titres-restaurant retirés après le net avant impôt.
+    p.net_paid_cents -= 99_75;
+    assert!(p.checks().is_empty(), "{:?}", p.checks());
+    // Un vrai écart reste signalé et bloque l'enregistrement direct.
+    p.net_paid_cents -= 300_00;
+    assert!(p.checks()[0].contains("écart"));
+    assert!(!p.to_check(d("2026-04-01")).is_empty());
+}
+
+/// Seul un détail facultatif manque (mutuelle, coût employeur) : le bulletin
+/// s'enregistre directement, le détail se complète plus tard.
+#[test]
+fn facultatif_manquant_jamais_a_verifier() {
+    let mut p = slip(1, "2024-05", 2_500_00, 125_00);
+    p.tax_rate = Some(0.05);
+    p.net_taxable_cents = Some(2_500_00);
+    assert_eq!(p.missing_details(), vec!["la mutuelle", "le coût employeur"]);
+    assert!(p.to_check(d("2024-06-01")).is_empty(), "{:?}", p.to_check(d("2024-06-01")));
+}
+
+/// Activité partielle ou indemnités journalières : le net dépasse le brut,
+/// mais le net payé tombe juste. Alerte affichée, pas de vérification forcée.
+#[test]
+fn net_superieur_au_brut_explique() {
+    let mut p = Payslip {
+        person_id: 1,
+        month: "2020-04".into(),
+        employer: "ACME".into(),
+        gross_cents: Some(2_195_46),
+        net_before_tax_cents: Some(3_131_45),
+        net_taxable_cents: Some(3_264_56),
+        tax_cents: Some(293_81),
+        tax_rate: Some(0.09),
+        net_paid_cents: 283_764,
+        ..Default::default()
+    };
+    assert!(p.checks().iter().any(|c| c.contains("indemnités")), "{:?}", p.checks());
+    assert!(p.to_check(d("2020-05-01")).is_empty(), "{:?}", p.to_check(d("2020-05-01")));
+    // Net payé incohérent : le brut est peut-être mal lu, on le montre.
+    p.net_paid_cents = 2_500_00;
+    assert!(p.to_check(d("2020-05-01")).iter().any(|c| c.contains("vérifie les deux montants")));
+}

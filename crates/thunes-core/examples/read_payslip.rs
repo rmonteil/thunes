@@ -5,6 +5,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let brief = args.iter().any(|a| a == "--brief");
     let show_lines = args.iter().any(|a| a == "--lines");
+    // `--why` : ce que l'import en vrac en ferait (enregistré ou « à vérifier », et pourquoi).
+    let why = args.iter().any(|a| a == "--why");
     for path in args.iter().filter(|a| !a.starts_with("--")) {
         let bytes = std::fs::read(path).expect("lecture du fichier");
         let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -23,6 +25,21 @@ fn main() {
         let res = thunes_core::salary::pdf::parse(&bytes, &[(1, "Robin".into())]);
         let ms = t.elapsed().as_millis();
         match res {
+            Ok(drafts) if why => {
+                let today = chrono::Local::now().date_naive();
+                for d in drafts {
+                    let p = &d.payslip;
+                    let reasons = p.to_check(today);
+                    println!(
+                        "{name} | {} | {} | {} | facultatifs manquants : {:?} | notes : {:?}",
+                        p.month,
+                        if reasons.is_empty() { "ENREGISTRÉ" } else { "À VÉRIFIER" },
+                        reasons.join(" / "),
+                        p.missing_details(),
+                        d.notes
+                    );
+                }
+            }
             Ok(drafts) if brief => {
                 for d in drafts {
                     let p = &d.payslip;
