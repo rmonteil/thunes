@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Autocomplete from "./Autocomplete.svelte";
   import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
   import { untrack } from "svelte";
@@ -16,7 +17,7 @@
   import Help from "./Help.svelte";
   import { pagePath } from "./pages";
   import { GLOSSARY, PAYSLIP_HELP } from "./help";
-  import { amountField, money, money0, moneyCompact, parseAmount, percent, shareOf, today } from "./format";
+  import { amountField, money, money0, moneyCompact, parseAmount, parseDecimal, percent, shareOf, today } from "./format";
   import { go, nav, openBudgetEditor, openFreelance, openImport, openTax } from "./nav.svelte";
   import { loadGaps } from "./gaps.svelte";
   import { hostImport, importJob, runImport } from "./imports.svelte";
@@ -354,8 +355,8 @@
   }
   function setRate(raw: string) {
     if (!editing) return;
-    const v = parseFloat(raw.replace(",", ".").replace("%", ""));
-    editing.p.tax_rate = Number.isFinite(v) ? Math.round(v * 10) / 1000 : null;
+    const v = parseDecimal(raw);
+    editing.p.tax_rate = v !== null ? Math.round(v * 10) / 1000 : null;
     const p = editing.p;
     if (p.tax_rate !== null && p.tax_cents === null && p.net_taxable_cents) p.tax_cents = Math.round(p.net_taxable_cents * p.tax_rate);
   }
@@ -754,8 +755,8 @@
         <label class="field"><span>Mois <Help entry={PAYSLIP_HELP.month} /></span>
           <input class="input" type="month" max={today().slice(0, 7)} bind:value={ed.p.month} /></label>
         <label class="field"><span>Employeur <Help entry={PAYSLIP_HELP.employer} /></span>
-          <input class="input" list="employers" placeholder="Ex. : ACME SAS" bind:value={ed.p.employer} />
-          <datalist id="employers">{#each ov?.employers ?? [] as e}<option value={e}></option>{/each}</datalist></label>
+          <Autocomplete placeholder="Ex. : ACME SAS" bind:value={ed.p.employer}
+            options={(ov?.employers ?? []).map((e) => ({ label: e, hint: "déjà saisi" }))} /></label>
         {#each AMOUNTS.filter((f) => !hidden(f.key, ed.p)) as f (f.key)}
           {@const v = ed.p[f.key] as number | null}
           <label class="field"><span>{fieldLabel(f)} <Help entry={PAYSLIP_HELP[f.key]} /></span>

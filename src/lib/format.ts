@@ -55,6 +55,19 @@ export function parseAmount(input: string): number | null {
   const c = parseEuros(input);
   return c === null ? null : Math.abs(c);
 }
+/**
+ * Nombre décimal tapé à la main (taux, pourcentage, mois, âge) : « 4,5 », « 4.5 »,
+ * « 4,5 % », « 1 200 ». Null si vide ou illisible.
+ */
+export function parseDecimal(input: string): number | null {
+  const s = input.replace(/[\s\u00a0\u202f%€]/g, "").replace(",", ".");
+  if (!/^-?\d+(\.\d*)?$|^-?\.\d+$/.test(s)) return null;
+  return Number(s);
+}
+/** Affichage d'un nombre dans un champ, à la française : « 4,5 », « 0,25 ». */
+export const decimalField = (x: number, digits = 2) =>
+  (+x.toFixed(digits)).toLocaleString("fr-FR", { maximumFractionDigits: digits });
+
 /** Affichage d'un montant dans un champ : « 3 300 » ou « 3 300,50 ». */
 export const amountField = (cents: number) =>
   (Math.round(cents) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });

@@ -115,6 +115,21 @@ describe("montants tapés à la main et versements (v0.30)", () => {
     expect(parseEuros("1,000,000")).toBe(100000000);
     expect(parseEuros("abc")).toBeNull();
   });
+  it("lit les taux et nombres à la française", async () => {
+    const { parseDecimal, decimalField } = await import("../lib/format");
+    expect(parseDecimal("4,5")).toBe(4.5);
+    expect(parseDecimal("4.5 %")).toBe(4.5);
+    expect(parseDecimal(" 0,25% ")).toBe(0.25);
+    expect(parseDecimal("-1,2")).toBe(-1.2);
+    expect(parseDecimal(",5")).toBe(0.5);
+    expect(parseDecimal("1 200")).toBe(1200);
+    expect(parseDecimal("")).toBeNull();
+    expect(parseDecimal("4,5abc")).toBeNull();
+    expect(parseDecimal("1,2,3")).toBeNull();
+    expect(decimalField(4.5)).toBe("4,5");
+    expect(decimalField(0.30000000000000004)).toBe("0,3");
+    expect(decimalField(12, 0)).toBe("12");
+  });
   it("prévient d'un versement au-delà du plafond du PEA ou avec un zéro de trop", async () => {
     const { checkDeposit, largestDeposit } = await import("../lib/checks");
     expect(largestDeposit([{ invested_cents: 1_700_00 }, { invested_cents: 1_500_00 }, { invested_cents: 1_000_00 }])).toBe(1_000_00);

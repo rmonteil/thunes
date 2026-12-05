@@ -3,7 +3,7 @@
   import { onMount, untrack } from "svelte";
   import { api, errorMessage, type AccountKind, type Assumption, type Position, type Projection, type RetirementMarker, type Scenario } from "./api";
   import Chart from "./Chart.svelte";
-  import { INVESTMENT_KINDS, KIND_CATEGORY, KIND_LABELS, amountField, categoryColorVar, date, money0, moneyCompact, parseAmount, percent, shareOf } from "./format";
+  import { INVESTMENT_KINDS, KIND_CATEGORY, KIND_LABELS, amountField, categoryColorVar, date, decimalField, money0, moneyCompact, parseAmount, parseDecimal, percent, shareOf } from "./format";
   import { cssVar } from "./theme.svelte";
   import { scopeValue } from "./scope.svelte";
   import { go, openTax } from "./nav.svelte";
@@ -358,8 +358,8 @@
         <div class="field">
           <span>Inflation annuelle</span>
           {#if s.inflation_custom}
-            <div class="suffix"><input class="input num" type="number" step="0.1" value={+(s.inflation * 100).toFixed(2)}
-              oninput={(e) => (s.inflation = (+e.currentTarget.value || 0) / 100)} /><em>%</em></div>
+            <div class="suffix"><input class="input num" inputmode="decimal" value={decimalField(s.inflation * 100)}
+              oninput={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null) s.inflation = v / 100; }} /><em>%</em></div>
             <button class="linkbtn small" onclick={() => { s.inflation_custom = false; s.inflation = referenceInflation; }}>
               revenir à l'hypothèse générale ({percent(referenceInflation).replace("+", "")})</button>
           {:else}
@@ -370,8 +370,8 @@
         </div>
         <label class="field">
           <span>Hausse annuelle versements</span>
-          <div class="suffix"><input class="input num" type="number" step="0.5" value={+(s.contribution_growth * 100).toFixed(2)}
-            oninput={(e) => (s.contribution_growth = (+e.currentTarget.value || 0) / 100)} /><em>%</em></div>
+          <div class="suffix"><input class="input num" inputmode="decimal" value={decimalField(s.contribution_growth * 100)}
+            oninput={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null) s.contribution_growth = v / 100; }} /><em>%</em></div>
         </label>
       </div>
 
@@ -422,10 +422,10 @@
           {@const a = assumption(k)}
           <div class="assump">
             <span class="kname">{KIND_LABELS[k]}</span>
-            <div class="suffix small"><input class="input num" type="number" step="0.5" value={+(a.annual_return * 100).toFixed(2)}
-              oninput={(e) => setAssumption(k, "annual_return", +e.currentTarget.value)} /><em>%</em></div>
-            <div class="suffix small"><input class="input num" type="number" step="1" min="0" value={+(a.volatility * 100).toFixed(1)}
-              oninput={(e) => setAssumption(k, "volatility", +e.currentTarget.value)} /><em>%</em></div>
+            <div class="suffix small"><input class="input num" inputmode="decimal" aria-label="Rendement {KIND_LABELS[k]}" value={decimalField(a.annual_return * 100)}
+              oninput={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null) setAssumption(k, "annual_return", v); }} /><em>%</em></div>
+            <div class="suffix small"><input class="input num" inputmode="decimal" aria-label="Volatilité {KIND_LABELS[k]}" value={decimalField(a.volatility * 100, 1)}
+              oninput={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null && v >= 0) setAssumption(k, "volatility", v); }} /><em>%</em></div>
             <button class="btn ghost tiny" title="Revenir à la valeur par défaut" disabled={!s.assumptions[k]} onclick={() => resetAssumption(k)}>↺</button>
           </div>
         {/each}
@@ -459,7 +459,8 @@
         {#if dismembered.length}
           <label class="field">
             <span>Décès supposé de l'usufruitier à</span>
-            <div class="suffix"><input class="input num" type="number" min="60" max="110" step="1" bind:value={s.usufruct_end_age} /><em>ans</em></div>
+            <div class="suffix"><input class="input num" inputmode="numeric" value={s.usufruct_end_age}
+              onchange={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null && v >= 60 && v <= 110) s.usufruct_end_age = Math.round(v); else e.currentTarget.value = String(s.usufruct_end_age); }} /><em>ans</em></div>
           </label>
           <p class="muted small">
             Ta nue-propriété grandit à chaque tranche d'âge de l'usufruitier (barème fiscal), puis devient pleine

@@ -79,6 +79,37 @@ export const RULE_CHOICES: { value: string; label: string; category: OpCategory 
   { value: "interne", label: "Virement interne (ignoré)", category: { type: "interne" } },
 ];
 
+/** Les mêmes choix rangés par groupe, pour des `<optgroup>`. */
+export const RULE_GROUPS: { label: string; choices: typeof RULE_CHOICES }[] = [
+  { label: "Dépenses", choices: RULE_CHOICES.filter((c) => c.category.type === "depense") },
+  { label: "Revenus", choices: RULE_CHOICES.filter((c) => c.category.type === "revenu") },
+  { label: "Épargne et virements", choices: RULE_CHOICES.filter((c) => c.category.type !== "depense" && c.category.type !== "revenu") },
+];
+
+/**
+ * Motifs de règle proposés à partir des libellés d'opérations : un motif par
+ * marchand (« CB CARREFOUR »), les opérations non classées d'abord, puis les plus fréquentes.
+ */
+export function patternSuggestions(ops: { label: string; category_key: string }[]) {
+  const groups = new Map<string, { kind: MatchKind; count: number; unknown: number }>();
+  for (const o of ops) {
+    const s = suggestPattern(o.label);
+    if (s.pattern.length < 3) continue;
+    const g = groups.get(s.pattern) ?? { kind: s.kind, count: 0, unknown: 0 };
+    g.count++;
+    if (o.category_key === "inconnu") g.unknown++;
+    groups.set(s.pattern, g);
+  }
+  return [...groups]
+    .sort((a, b) => b[1].unknown - a[1].unknown || b[1].count - a[1].count || a[0].localeCompare(b[0], "fr"))
+    .slice(0, 200)
+    .map(([pattern, g]) => ({
+      label: pattern,
+      kind: g.kind,
+      hint: g.unknown ? `${g.unknown} non classée${g.unknown > 1 ? "s" : ""}` : `${g.count} opération${g.count > 1 ? "s" : ""}`,
+    }));
+}
+
 export const ruleValue = (c: OpCategory) => ("kind" in c ? `${c.type}:${c.kind}` : c.type);
 
 export const newId = () => Math.random().toString(36).slice(2, 10);

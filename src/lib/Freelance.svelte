@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Autocomplete from "./Autocomplete.svelte";
   import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
   // Revenus et impôt › Factures : activités (micro-entreprise ou réel) et
@@ -16,7 +17,7 @@
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
   import { FREELANCE_HELP as H } from "./help";
-  import { amountField, date as fmtDate, money, money0, moneyCompact, parseAmount, shareOf, today } from "./format";
+  import { amountField, date as fmtDate, money, money0, moneyCompact, parseAmount, parseDecimal, shareOf, today } from "./format";
   import { nav, openBudgetEditor, openOperations } from "./nav.svelte";
   import { loadGaps } from "./gaps.svelte";
   import { hostImport, importJob, runImport } from "./imports.svelte";
@@ -30,6 +31,14 @@
   }: { scope: Scope; persons?: { id: number; name: string }[]; version?: number; onChanged?: () => void } = $props();
 
   let ov = $state<FreelanceOverview | null>(null);
+  /** Clients déjà facturés, les plus fréquents d'abord, avec le nombre de factures. */
+  const clientOptions = $derived.by(() => {
+    const count = new Map<string, number>();
+    for (const i of ov?.invoices ?? []) if (i.client.trim()) count.set(i.client, (count.get(i.client) ?? 0) + 1);
+    for (const c of ov?.clients ?? []) if (!count.has(c)) count.set(c, 0);
+    return [...count].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], "fr"))
+      .map(([label, n]) => ({ label, hint: n ? `${n} facture${n > 1 ? "s" : ""}` : "" }));
+  });
   let error = $state("");
 
   async function load() {
@@ -126,8 +135,8 @@
     return x === null ? "" : String(Math.round(x * 1000) / 10).replace(".", ",");
   }
   function parsePct(raw: string): number | null {
-    const v = parseFloat(raw.replace(",", ".").replace("%", "").trim());
-    return Number.isFinite(v) ? Math.round(v * 10) / 1000 : null;
+    const v = parseDecimal(raw);
+    return v !== null ? Math.round(v * 10) / 1000 : null;
   }
   async function saveActivity() {
     if (!act) return;
@@ -726,8 +735,7 @@
           <input class="input" placeholder="Ex. : 2026-014" bind:value={ed.i.number} />
           {#if ed.evidence.number}<small class="evidence">Lu : « {ed.evidence.number} »</small>{/if}</label>
         <label class="field"><span>Client <Help entry={H.client} /></span>
-          <input class="input" list="clients" placeholder="Ex. : Boulangerie Dupont" bind:value={ed.i.client} />
-          <datalist id="clients">{#each ov?.clients ?? [] as c}<option value={c}></option>{/each}</datalist>
+          <Autocomplete placeholder="Ex. : Boulangerie Dupont" bind:value={ed.i.client} options={clientOptions} />
           {#if ed.evidence.client}<small class="evidence">Lu : « {ed.evidence.client} »</small>{/if}</label>
         <label class="field"><span>Date de la facture <Help entry={H.issued_on} /></span>
           <DateField value={ed.i.issued_on} onchange={(v) => (ed.i.issued_on = v || null)} />

@@ -16,8 +16,8 @@
   } from "./api";
   import ReviewBox from "./ReviewBox.svelte";
   import RuleEditor from "./RuleEditor.svelte";
-  import { MATCH_KINDS, RULE_CHOICES, keyLabel, keyToCategory, suggestPattern } from "./financeLabels";
-  import { date, money } from "./format";
+  import { MATCH_KINDS, RULE_GROUPS, keyLabel, keyToCategory, suggestPattern } from "./financeLabels";
+  import { date, money, parseEuros } from "./format";
   import { nav, openAccount, openImport } from "./nav.svelte";
 
   let {
@@ -110,8 +110,8 @@
   }
 
   const euros = (s: string) => {
-    const v = parseFloat(s.replace(/\s/g, "").replace(",", "."));
-    return Number.isFinite(v) ? Math.round(Math.abs(v) * 100) : null;
+    const c = s.trim() ? parseEuros(s) : null;
+    return c === null ? null : Math.abs(c);
   };
 
   function filter(page = true): OperationFilter {
@@ -328,7 +328,7 @@
       <select class="input" bind:value={category} onchange={resetPage} aria-label="Catégorie">
         <option value="">Toutes les catégories</option>
         <option value="_aucune">À classer</option>
-        {#each RULE_CHOICES as c}<option value={c.value}>{c.label}</option>{/each}
+        {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
       </select>
       <select class="input" bind:value={direction} onchange={resetPage} aria-label="Sens">
         <option value="tout">Entrées et sorties</option>
@@ -369,7 +369,7 @@
           <select class="input" bind:value={bulkCategory} aria-label="Catégorie à appliquer">
             <option value="">Classer en…</option>
             <option value="_auto">Catégorie automatique</option>
-            {#each RULE_CHOICES as c}<option value={c.value}>{c.label}</option>{/each}
+            {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
           </select>
           <button class="btn" disabled={!bulkCategory} onclick={applyBulk}>Appliquer</button>
           <button class="btn ghost" title="Classer automatiquement ce type d'opérations, maintenant et à l'avenir"
@@ -434,7 +434,7 @@
                   onchange={(e) => setCategory([o.id], (e.target as HTMLSelectElement).value)}
                   title={o.manual ? "Catégorie choisie à la main" : "Catégorie automatique"}>
                   <option value="">{o.category_key === "inconnu" ? "À classer…" : "Automatique"}</option>
-                  {#each RULE_CHOICES as c}<option value={c.value}>{c.label}</option>{/each}
+                  {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
                 </select>
               </td>
               <td class="num strong" class:pos={o.amount_cents > 0}>{money(o.amount_cents)}</td>

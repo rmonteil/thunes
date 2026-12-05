@@ -15,7 +15,7 @@
   import SavedBadge from "./SavedBadge.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
   import { go, nav, openPerson } from "./nav.svelte";
-  import { date, money0, parseEuros, percent, shareOf, today } from "./format";
+  import { date, money0, parseDecimal, parseEuros, percent, shareOf, today } from "./format";
   import {
     RELATION_LABELS, RIGHT_LABELS, ageOf, loadPersons, people, personById, personColor, usufructRate,
   } from "./scope.svelte";
@@ -318,7 +318,7 @@
     if (full === null || full <= 0) return deed.d.account_id ? "Indique la valeur du bien au jour de l'acte." : "Indique le montant donné.";
     const donees = [];
     for (const r of deed.donees) {
-      const v = parseFloat(r.pct.replace(/\s/g, "").replace(",", "."));
+      const v = parseDecimal(r.pct) ?? NaN;
       if (!Number.isFinite(v) || v <= 0 || v > 100) return "Chaque part doit être comprise entre 0 et 100 %.";
       const paid = r.paid.trim() ? parseEuros(r.paid) : null;
       donees.push({ person_id: r.person_id, share_bp: Math.round(v * 100), kinship: null, duties_paid_cents: paid });
