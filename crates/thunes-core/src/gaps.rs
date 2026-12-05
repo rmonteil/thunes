@@ -110,7 +110,11 @@ impl Fix {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// Points qu'on ne peut pas ignorer : la réponse change des calculs entiers
+/// (statut du couple : impôt commun, succession, assurance vie).
+pub const NOT_DISMISSABLE: &[&str] = &["union"];
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Gap {
     /// Identifiant stable (« fee:12 », « birth:3 »…) : sert à ignorer un point.
     pub id: String,
@@ -126,6 +130,31 @@ pub struct Gap {
     /// rubrique « Bientôt » de « À faire » et nourrit la tuile « Prochaine
     /// échéance » de l'Accueil. Aucune pour une donnée à compléter.
     pub due: Option<NaiveDate>,
+}
+
+impl Gap {
+    /// « Ignorer » est proposé sauf pour les points qui changent tout le calcul.
+    pub fn dismissable(&self) -> bool {
+        !NOT_DISMISSABLE.contains(&self.id.as_str())
+    }
+}
+
+// Sérialisé à la main pour exposer `dismissable`, calculé d'après l'identifiant.
+impl Serialize for Gap {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut st = ser.serialize_struct("Gap", 9)?;
+        st.serialize_field("id", &self.id)?;
+        st.serialize_field("area", &self.area)?;
+        st.serialize_field("weight", &self.weight)?;
+        st.serialize_field("title", &self.title)?;
+        st.serialize_field("why", &self.why)?;
+        st.serialize_field("fix", &self.fix)?;
+        st.serialize_field("account_id", &self.account_id)?;
+        st.serialize_field("due", &self.due)?;
+        st.serialize_field("dismissable", &self.dismissable())?;
+        st.end()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -251,7 +280,7 @@ impl Checker<'_> {
         self.total += weight.points();
         match missing {
             None => self.ok += weight.points(),
-            Some(g) if self.dismissed.contains(&g.id) => {
+            Some(g) if self.dismissed.contains(&g.id) && g.dismissable() => {
                 self.ok += weight.points();
                 self.ignored.push(g);
             }
@@ -263,7 +292,7 @@ impl Checker<'_> {
     /// taux de complétude, qui mesure ce qui est connu, pas ce qui est à faire.
     fn remind(&mut self, due: Option<Gap>) {
         match due {
-            Some(g) if self.dismissed.contains(&g.id) => self.ignored.push(g),
+            Some(g) if self.dismissed.contains(&g.id) && g.dismissable() => self.ignored.push(g),
             Some(g) => self.gaps.push(g),
             None => {}
         }
@@ -608,7 +637,7 @@ pub fn report(inp: &Inputs) -> Report {
             area: Area::Famille,
             weight: Weight::Essentiel,
             title: format!("Ton statut avec {} : marié, pacsé, concubin ?", sp.name),
-            why: "Impôt commun ou non, droits de succession, exonération de l'assurance vie : tout en dépend. En attendant, Thunes calcule comme si vous étiez mariés.".into(),
+            why: "Impôt commun ou non, droits de succession, exonération de l'assurance vie : tout en dépend. En attendant, Thunes calcule comme si vous étiez mariés ; en concubinage, ton conjoint n'hériterait de rien sans testament.".into(),
             fix: Some(Fix::person(sp.id, "Préciser le statut")),
             account_id: None,
             due: None,

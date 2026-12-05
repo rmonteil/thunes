@@ -168,6 +168,22 @@ fn family_union_and_birth_dates() {
 }
 
 #[test]
+fn statut_du_couple_ne_s_ignore_pas() {
+    let mut f = F::new();
+    f.persons.push(person(2, Relation::Conjoint, Some("1990-01-01")));
+    f.dismissed.insert("union".into());
+    let r = f.run();
+    let g = r.gaps.iter().find(|g| g.id == "union").expect("le point reste ouvert");
+    assert!(!g.dismissable());
+    assert!(r.dismissed.iter().all(|g| g.id != "union"));
+    let json = serde_json::to_value(g).unwrap();
+    assert_eq!(json["dismissable"], false);
+    assert!(json["why"].as_str().unwrap().contains("mariés"));
+    let other = r.gaps.iter().find(|g| g.id != "union").unwrap();
+    assert_eq!(serde_json::to_value(other).unwrap()["dismissable"], true);
+}
+
+#[test]
 fn dismissed_points_count_as_done() {
     let mut f = F::new();
     let before = f.run();
@@ -264,6 +280,7 @@ fn echeances_per_et_anniversaires_hors_du_score() {
     assert_eq!(per.area, Area::Echeances);
     assert!(per.title.contains("28 jours"), "{}", per.title);
     assert_eq!(per.due, Some(d("2026-12-31")), "date limite pour « À faire › Bientôt »");
+    assert_eq!(serde_json::to_value(per).unwrap()["due"], "2026-12-31", "envoyée à l'écran");
     let av = r.gaps.iter().find(|g| g.id == "anniversary:4:2027").expect("8 ans proches");
     assert_eq!(av.due, Some(d("2027-01-20")));
     assert!(r.gaps.iter().filter(|g| g.area != Area::Echeances).all(|g| g.due.is_none()));

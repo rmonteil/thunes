@@ -22,21 +22,33 @@ const estimate = {
 const record = {
   person_id: 1, status: "salarie", statement_date: null, quarters: null, incomes: [], agirc_arrco_points: null, other: [], official: [],
   career_start_year: null, annual_income_cents: null, civil_servant_monthly_cents: null, stop_age_months: null, claim_age_months: null,
-  children: null, current_pension_cents: null, note: "",
+  children: null, current_pension_cents: null, status_confirmed: false, note: "",
 };
+// Retraité : estimation renvoyée selon la source de la pension.
+const retired = (source: string, net: number) => ({
+  ...estimate, claims: [claim(888, net)], chosen: claim(888, net), missing: source === "inconnue" ? [{ field: "current_pension", label: "Indique le montant de ta pension" }] : [],
+  already_retired: true, pension_source: source, confidence: "officielle",
+});
+// Écran du test en cours : null = actif de 36 ans.
+let scenario: null | { person: Record<string, unknown>; extra: Record<string, unknown>; estimate: unknown; preview: unknown } = null;
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args: Record<string, unknown>) => {
     calls.push({ cmd, args });
     switch (cmd) {
       case "retirement_overview":
+        if (scenario)
+          return {
+            persons: [{ person: scenario.person, record: JSON.parse(JSON.stringify(record)), estimate: scenario.estimate, payslip_years: [], ...scenario.extra }],
+            rules_as_of: "1er novembre 2026", point_value: 1.4587,
+          };
         return {
           persons: [{ person: { id: 1, name: "Robin", relation: "moi", birth_date: "1990-06-15", color: null, in_household: true, archived: false, death_date: null },
             record: JSON.parse(JSON.stringify(record)), estimate: JSON.parse(JSON.stringify(estimate)), payslip_years: [2013, 2014] }],
           rules_as_of: "1er novembre 2026", point_value: 1.4587,
         };
       case "retirement_preview":
-        return JSON.parse(JSON.stringify(estimate));
+        return JSON.parse(JSON.stringify(scenario?.preview ?? estimate));
       case "retirement_read":
         return {
           record: { ...record, statement_date: "2026-03-12", quarters: 48, agirc_arrco_points: 3256.42,
@@ -78,6 +90,7 @@ describe("ma retraite", () => {
     vi.useFakeTimers();
     calls.length = 0;
     vault.clear();
+    scenario = null;
     target = document.body.appendChild(document.createElement("div"));
   });
   afterEach(() => {
@@ -143,5 +156,56 @@ describe("ma retraite", () => {
     expect(r.agirc_arrco_points).toBe(3256.42);
     expect(r.incomes).toHaveLength(1);
     expect(vault.has("retirement-import:1")).toBe(false);
+  });
+
+  const jean = { id: 1, name: "Jean", relation: "moi", birth_date: "1952-03-01", color: null, in_household: true, archived: false, death_date: null };
+
+  it("demande à un retraité s'il touche déjà sa retraite, puis inscrit sa pension au budget", async () => {
+    scenario = { person: jean, extra: { ask_retired: true, budget_pension_cents: null }, estimate: { ...estimate, chosen: claim(888, 0) }, preview: retired("inconnue", 0) };
+    app = mount(Retirement, { target, props: { scope: { persons: [], accounts: [] } as never } });
+    await settle();
+    expect(target.textContent).toContain("Touches-tu déjà ta retraite ?");
+    const yes = [...target.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Oui, je suis retraité"))!;
+    yes.click();
+    flushSync();
+    await settle();
+    const save = calls.find((c) => c.cmd === "save_retirement_record");
+    expect(save?.args.record).toMatchObject({ status: "retraite", status_confirmed: true });
+    expect(target.textContent).not.toContain("Touches-tu déjà ta retraite ?");
+    // Plus de relevé de carrière ni d'âge de départ pour un retraité.
+    expect(target.textContent).not.toContain("Importer mon relevé de carrière");
+    expect(target.textContent).not.toContain("Selon l'âge de départ");
+    const input = target.querySelector<HTMLInputElement>("input[aria-label^='Pension nette versée']")!;
+    input.value = "1 970";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    const set = calls.find((c) => c.cmd === "set_budget_pension");
+    expect(set?.args).toEqual({ personId: 1, monthlyCents: 197000 });
+  });
+
+  it("« Pas encore » garde l'estimation et ne repose plus la question", async () => {
+    scenario = { person: { ...jean, birth_date: "1963-01-01" }, extra: { ask_retired: true, budget_pension_cents: null }, estimate, preview: estimate };
+    app = mount(Retirement, { target, props: { scope: { persons: [], accounts: [] } as never } });
+    await settle();
+    const no = [...target.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Pas encore")!;
+    no.click();
+    flushSync();
+    await settle();
+    const save = calls.find((c) => c.cmd === "save_retirement_record");
+    expect(save?.args.record).toMatchObject({ status: "salarie", status_confirmed: true });
+    expect(target.textContent).not.toContain("Touches-tu déjà ta retraite ?");
+    expect(target.textContent).toContain("Selon l'âge de départ");
+  });
+
+  it("lit la pension d'un retraité dans le budget, sans champ en double", async () => {
+    const r = { ...retired("budget", 197000) };
+    scenario = { person: jean, extra: { ask_retired: false, budget_pension_cents: 197000 }, estimate: r, preview: r };
+    app = mount(Retirement, { target, props: { scope: { persons: [], accounts: [] } as never } });
+    await settle();
+    const text = target.textContent ?? "";
+    expect(text).toContain("Ta pension");
+    expect(text).toMatch(/1\s970\s€/);
+    expect(text).toContain("d'après ton budget");
+    expect(target.querySelector("input[aria-label^='Pension nette versée']")).toBeNull();
   });
 });

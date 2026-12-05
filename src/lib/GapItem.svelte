@@ -32,7 +32,7 @@
       {#if gap.fix}<button class="btn small" onclick={() => onFix(gap.fix!)}>{gap.fix.label}</button>{/if}
       {#if gap.area === "echeances"}
         <button class="btn ghost small" aria-label="C'est fait : ne plus le rappeler jusqu'à la prochaine échéance" onclick={onDismiss}>C'est fait</button>
-      {:else}
+      {:else if gap.dismissable !== false}
         <button class="btn ghost small" aria-label="Ne me concerne pas : ne plus le signaler (il compte alors comme fait)" onclick={onDismiss}>Ne me concerne pas</button>
       {/if}
     {/if}

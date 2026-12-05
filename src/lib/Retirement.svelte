@@ -24,7 +24,7 @@
   import { hostImport, imports, runImport } from "./imports.svelte";
   import { amountField, date, money0, parseAmount, shareOf } from "./format";
   import { RETIREMENT_HELP as H } from "./help";
-  import { go, nav, openPerson, openPayslipForm } from "./nav.svelte";
+  import { go, nav, openBudgetEditor, openPerson, openPayslipForm } from "./nav.svelte";
 
   let { scope, version = 0 }: { scope: Scope; version?: number } = $props();
 
@@ -243,7 +243,7 @@
     rec.agirc_arrco_points = c === null ? null : c / 100;
     changed();
   }
-  function setMoney(key: "annual_income_cents" | "civil_servant_monthly_cents" | "current_pension_cents", v: string) {
+  function setMoney(key: "annual_income_cents" | "civil_servant_monthly_cents", v: string) {
     if (!rec) return;
     rec[key] = v.trim() === "" ? null : parseAmount(v);
     changed();
@@ -263,7 +263,41 @@
     rec.official = [...rec.official, { age_months: (est?.legal_age_months ?? 64 * 12), monthly_cents: 0, gross: true }];
   }
 
+  // ------------------------------------------------------------ retraité
+
+  // « Touches-tu déjà ta retraite ? » : posée dès 62 ans quand rien n'est saisi,
+  // pour ne pas parler d'estimation et de relevé de carrière à un retraité.
+  function answerRetired(yes: boolean) {
+    if (!rec || !current) return;
+    if (yes) rec.status = "retraite";
+    rec.status_confirmed = true;
+    current.ask_retired = false;
+    changed();
+  }
+
+  // La pension d'un retraité vit dans le budget (ligne « Pension, retraite ») :
+  // la saisir ici l'y inscrit, pour l'impôt, le reste à vivre et le plan.
+  let pensionInput: HTMLInputElement | undefined = $state();
+  let pensionSaving = $state(false);
+  async function savePension(cents: number | null) {
+    if (!rec || cents === null || pensionSaving) return;
+    pensionSaving = true;
+    try {
+      // La situation choisie doit être enregistrée avant de recharger.
+      clearTimeout(timer);
+      await api.saveRetirementRecord(JSON.parse(JSON.stringify(rec)) as RetirementRecord);
+      await api.setBudgetPension(rec.person_id, cents);
+      await load();
+      error = "";
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      pensionSaving = false;
+    }
+  }
+
   const missingAction = (field: string) => {
+    if (field === "current_pension") return { label: "Indiquer ma pension", run: () => pensionInput?.focus() };
     if (field === "statement") return { label: "Importer mon relevé", run: () => fileInput?.click() };
     if (field === "income" && current && current.payslip_years.length === 0)
       return { label: "Ajouter un bulletin de paie", run: () => openPayslipForm() };
@@ -300,22 +334,50 @@
         <button class="btn primary" onclick={() => openPerson(current.person.id)}>Indiquer la date de naissance</button>
       </div>
     {:else if est}
+      {#if current.ask_retired}
+        <section class="card ask">
+          <h3>{current.person.relation === "moi" ? "Touches-tu déjà ta retraite ?" : `${current.person.name} touche-t-il ou elle déjà sa retraite ?`}</h3>
+          <p class="muted">Thunes affichera alors la pension versée, lue dans ton budget, au lieu d'une estimation.
+            {#if current.budget_pension_cents}Ton budget compte déjà une pension de {money0(current.budget_pension_cents)} par mois.{/if}</p>
+          <div class="row">
+            <button class="btn primary" onclick={() => answerRetired(true)}>Oui, {current.person.relation === "moi" ? "je suis retraité" : "déjà retraité"}</button>
+            <button class="btn ghost" onclick={() => answerRetired(false)}>Pas encore</button>
+          </div>
+        </section>
+      {/if}
       <!-- Pension estimée -->
       <section class="card hero">
         <div class="hero-head">
           <div>
-            <span class="muted">{est.already_retired ? "Pension versée" : `Pension estimée à ${ageLabel(est.chosen.age_months)}`} <Help entry={H.net} /></span>
-            <b class="big num">{money0(est.chosen.net_cents)} <span class="unit">nets / mois</span></b>
+            <span class="muted">{est.already_retired ? (current.person.relation === "moi" ? "Ta pension" : `Pension de ${current.person.name}`) : `Pension estimée à ${ageLabel(est.chosen.age_months)}`} <Help entry={est.already_retired ? H.current_pension : H.net} /></span>
+            {#if est.already_retired && est.pension_source === "inconnue"}
+              <label class="pension-entry">
+                <input class="input" inputmode="decimal" placeholder="ex. 1 970" bind:this={pensionInput} disabled={pensionSaving}
+                  aria-label="Pension nette versée par mois, tous régimes"
+                  onchange={(e) => savePension(parseAmount(e.currentTarget.value))} />
+                <span class="muted">€ nets versés par mois, tous régimes</span>
+              </label>
+              <span class="muted small">Le montant ira dans ton budget (ligne « Pension, retraite ») : il comptera dans ton impôt, ton reste à vivre et ton plan, sans le retaper.</span>
+            {:else}
+              <b class="big num">{money0(est.chosen.net_cents)} <span class="unit">nets / mois</span></b>
+            {/if}
             {#if !est.already_retired}
               <span class="muted small">à partir de {date(est.chosen.date)} · en euros d'aujourd'hui, avant impôt sur le revenu · {CONFIDENCE[est.confidence]}</span>
+            {:else if est.pension_source === "budget"}
+              <span class="muted small">d'après ton budget · <button class="bridge" onclick={() => openBudgetEditor()}>modifier</button></span>
+            {:else if est.pension_source === "saisie"}
+              <span class="muted small">saisie ici, absente de ton budget, donc de ton reste à vivre ·
+                <button class="bridge" disabled={pensionSaving} onclick={() => savePension(rec!.current_pension_cents)}>L'ajouter à mon budget</button></span>
             {/if}
           </div>
+          {#if !est.already_retired}
           <div class="hero-actions">
             <button class="btn primary" onclick={() => fileInput?.click()} disabled={reading}
               title="PDF d'info-retraite, scan ou photo : lu sur ton ordinateur, rien ne part sur Internet">
               {reading ? "Lecture…" : rec.quarters !== null ? "Importer un relevé plus récent" : "Importer mon relevé de carrière"}</button>
             <span class="muted small">ou glisse-le ici <Help entry={H.statement} /></span>
           </div>
+          {/if}
         </div>
         {#if !est.already_retired}
           <div class="split">
@@ -458,19 +520,19 @@
       <section class="card">
         <button class="disclosure" aria-expanded={editOpen} onclick={() => (editOpen = !editOpen)}>
           <h3>{editOpen ? "▾" : "▸"} Compléter ou corriger</h3>
-          <span class="muted small">{saving === "saving" ? "Enregistrement…" : saving === "saved" ? "Enregistré" : "situation, relevé, âge d'arrêt, autres régimes"}</span>
+          <span class="muted small">{saving === "saving" ? "Enregistrement…" : saving === "saved" ? "Enregistré" : rec.status === "retraite" ? "situation" : "situation, relevé, âge d'arrêt, autres régimes"}</span>
         </button>
         {#if editOpen}
           <div class="form">
             <label class="field">Situation <Help entry={H.status} />
-              <select class="input" bind:value={rec.status} onchange={changed}>
+              <select class="input" bind:value={rec.status} onchange={() => { rec!.status_confirmed = true; if (current) current.ask_retired = false; changed(); }}>
                 {#each STATUS as s}<option value={s.value}>{s.label}</option>{/each}
               </select>
             </label>
             {#if rec.status === "retraite"}
-              <label class="field">Pension nette versée par mois <Help entry={H.current_pension} />
-                <input class="input" inputmode="decimal" value={rec.current_pension_cents !== null ? amountField(rec.current_pension_cents) : ""} placeholder="ex. 1 970"
-                  onchange={(e) => setMoney("current_pension_cents", e.currentTarget.value)} /></label>
+              <p class="field muted">Pension nette versée par mois <Help entry={H.current_pension} />
+                <span>{current.budget_pension_cents ? `${money0(current.budget_pension_cents)}, d'après ton budget` : "à indiquer en haut de la page"}
+                  {#if current.budget_pension_cents}· <button class="bridge" onclick={() => openBudgetEditor()}>modifier</button>{/if}</span></p>
             {:else}
               <label class="field">Date du relevé <Help entry={H.statement_date} />
                 <DateField value={rec.statement_date} onchange={(v) => { rec!.statement_date = v || null; changed(); }} /></label>
@@ -544,7 +606,7 @@
       </section>
     {/if}
   {/if}
-  {#if ov}
+  {#if ov && !est?.already_retired}
     <p class="muted small foot">Règles en vigueur au {ov.rules_as_of} : âges et durées après la suspension de la réforme par la loi de financement de la Sécurité sociale pour 2026,
       point Agirc-Arrco à {ov.point_value.toLocaleString("fr-FR")} €. Estimation indicative ; seule ta caisse fait foi
       (<button class="bridge" onclick={() => fileInput?.click()}>relevé info-retraite</button>).</p>
@@ -597,4 +659,7 @@
   .line .amount { max-width: 140px; }
   .line .age { max-width: 60px; min-width: 50px; flex: 0; }
   .foot { line-height: 1.5; }
+  .ask { border: 1px solid var(--accent); }
+  .pension-entry { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pension-entry .input { max-width: 140px; font-size: 20px; }
 </style>
