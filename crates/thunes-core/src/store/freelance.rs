@@ -40,6 +40,8 @@ pub struct InvoiceQueueAdd {
     pub already_queued: usize,
     /// Factures déjà enregistrées (même numéro) : laissées de côté sauf demande.
     pub already_saved: Vec<QueuedInvoice>,
+    /// Factures complètes enregistrées directement, sans passer par la vérification.
+    pub saved: Vec<super::AutoSaved>,
 }
 
 const ACTIVITY_COLS: &str = "id, person_id, name, regime, artisan, liberatoire, vat_liable, quarterly, started_on, rate_override, expense_rate, archived";
@@ -179,6 +181,13 @@ impl Store {
     /// Crée ou met à jour une facture ; deux factures d'une même activité ne
     /// peuvent pas porter le même numéro.
     pub fn save_invoice(&self, i: &Invoice, today: NaiveDate) -> Result<i64> {
+        let id = self.write_invoice(i, today)?;
+        self.sync_freelance_budget(today)?;
+        Ok(id)
+    }
+
+    /// Écrit la facture sans remettre à jour le budget (import par lot).
+    fn write_invoice(&self, i: &Invoice, today: NaiveDate) -> Result<i64> {
         i.validate(today)?;
         self.get_activity(i.activity_id)?;
         if let Some(e) = self.find_invoice(i.activity_id, &i.number)?
@@ -215,7 +224,6 @@ impl Store {
             )?;
             self.conn.last_insert_rowid()
         };
-        self.sync_freelance_budget(today)?;
         Ok(id)
     }
 
@@ -264,11 +272,19 @@ impl Store {
 
     /// Ajoute des factures lues à la file, sans doublon.
     pub fn enqueue_invoices(&self, items: Vec<QueuedInvoice>, include_saved: bool) -> Result<InvoiceQueueAdd> {
+        self.import_invoices(items, include_saved, None)
+    }
+
+    /// Range des factures lues : avec `save_complete`, celles dont le numéro, le
+    /// client, la date et le montant sont lus et cohérents sont enregistrées
+    /// directement ; les autres vont dans la file « à vérifier ». Sans doublon.
+    pub fn import_invoices(&self, items: Vec<QueuedInvoice>, include_saved: bool, save_complete: Option<NaiveDate>) -> Result<InvoiceQueueAdd> {
         let mut queue = self.invoice_queue()?;
         let mut added: Vec<QueuedInvoice> = vec![];
         let mut already_queued = 0;
         let mut already_saved = vec![];
-        for it in items {
+        let mut saved = vec![];
+        for mut it in items {
             if queue.iter().chain(added.iter()).any(|q| q.key() == it.key()) {
                 already_queued += 1;
                 continue;
@@ -278,13 +294,37 @@ impl Store {
                 already_saved.push(it);
                 continue;
             }
+            if let Some(today) = save_complete.filter(|_| !include_saved) {
+                let activity = self.get_activity(i.activity_id).ok();
+                if activity.is_some() && i.to_check(activity.as_ref(), today).is_empty() {
+                    let id = self.write_invoice(i, today)?;
+                    saved.push(super::AutoSaved {
+                        id,
+                        file: it.file,
+                        key: i.number.trim().to_string(),
+                        party: i.client.trim().to_string(),
+                        amount_cents: i.amount_ht_cents,
+                        missing: vec![],
+                    });
+                    continue;
+                }
+                let missing = i.missing_required();
+                if !missing.is_empty() {
+                    it.draft.notes.insert(0, format!("À vérifier : {} pas lu sur la facture.", crate::salary::join_fr(&missing)));
+                }
+            }
             added.push(it);
         }
+        if !saved.is_empty()
+            && let Some(today) = save_complete {
+                self.sync_freelance_budget(today)?;
+            }
         added.sort_by_key(|a| a.draft.invoice.issued_on);
+        saved.sort_by(|a, b| a.key.cmp(&b.key));
         let n = added.len();
         queue.extend(added);
         self.set_invoice_queue(&queue)?;
-        Ok(InvoiceQueueAdd { queue, added: n, already_queued, already_saved })
+        Ok(InvoiceQueueAdd { queue, added: n, already_queued, already_saved, saved })
     }
 
     /// Relie la ligne « Revenu d'indépendant » du budget d'une personne à ses
@@ -442,5 +482,34 @@ mod tests {
         assert_eq!(s.invoice_queue().unwrap().len(), 2);
         s.set_invoice_queue(&[]).unwrap();
         assert!(s.invoice_queue().unwrap().is_empty());
+    }
+
+    #[test]
+    fn import_enregistre_les_factures_completes() {
+        let s = Store::in_memory().unwrap();
+        let me = s.me().unwrap();
+        let today = d("2026-04-15");
+        let id = s.save_activity(&activity(me), today).unwrap();
+        let q = |n: &str, client: &str, vat: i64| QueuedInvoice {
+            file: format!("{n}.pdf"),
+            draft: InvoiceDraft {
+                invoice: Invoice {
+                    activity_id: id, number: n.into(), client: client.into(), issued_on: Some(d("2026-01-10")),
+                    amount_ht_cents: 1_000_00, vat_cents: vat, source: "pdf".into(), ..Default::default()
+                },
+                ..Default::default()
+            },
+        };
+        // F1 complète (échéance passée non payée : simple rappel, pas une erreur) ;
+        // F2 sans client ; F3 avec de la TVA en franchise : à vérifier.
+        let r = s.import_invoices(vec![q("F1", "Acme", 0), q("F2", "", 0), q("F3", "Acme", 200_00)], false, Some(today)).unwrap();
+        assert_eq!(r.saved.len(), 1);
+        assert_eq!((r.saved[0].key.as_str(), r.saved[0].amount_cents), ("F1", 1_000_00));
+        assert_eq!(r.added, 2);
+        assert!(r.queue.iter().find(|x| x.draft.invoice.number == "F2").unwrap().draft.notes[0].contains("le client"));
+        assert_eq!(s.list_invoices().unwrap().len(), 1);
+        // Réimport : F1 est un doublon, F2 et F3 déjà en attente
+        let r = s.import_invoices(vec![q("F1", "Acme", 0), q("F2", "", 0), q("F3", "Acme", 200_00)], false, Some(today)).unwrap();
+        assert_eq!((r.saved.len(), r.already_saved.len(), r.already_queued), (0, 1, 2));
     }
 }

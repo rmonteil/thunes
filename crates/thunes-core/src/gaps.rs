@@ -672,6 +672,24 @@ pub fn report(inp: &Inputs) -> Report {
             Some(Fix::open("revenus", "salaire", "payslip_queue", "Reprendre la vérification")), None));
     }
 
+    // Bulletins importés enregistrés directement : détails facultatifs (mutuelle,
+    // coût employeur) à compléter plus tard. Jamais bloquant.
+    let incomplete: Vec<&Payslip> = inp.payslips.iter().filter(|p| p.source != "saisie" && !p.missing_details().is_empty()).collect();
+    if !incomplete.is_empty() {
+        let n = incomplete.len();
+        let mut fields: Vec<&str> = incomplete.iter().flat_map(|p| p.missing_details()).collect();
+        fields.sort();
+        fields.dedup();
+        c.check(Weight::Bonus, gap(
+            "slipdetails".into(), Area::Budget, Weight::Bonus,
+            format!("Compléter {}", plural(n, "bulletin importé", "bulletins importés")),
+            format!(
+                "Il manque {} (facultatif). Utile pour suivre ce que te coûte ta mutuelle et ce que tu coûtes vraiment à ton employeur. Sans ligne de mutuelle sur ton bulletin (dispense), ignore ce point.",
+                crate::salary::join_fr(&fields)
+            ),
+            Some(Fix::open("revenus", "salaire", "payslip_details", "Compléter les bulletins")), None));
+    }
+
     // Travaux commencés (import en masse, saisie d'un bien, clause…) : rien n'est perdu,
     // mais rien ne compte tant qu'ils ne sont pas terminés.
     if !inp.drafts.is_empty() {

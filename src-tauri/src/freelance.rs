@@ -156,8 +156,9 @@ pub fn invoice_queue(state: State<'_, AppState>) -> Result<Vec<QueuedInvoice>> {
 }
 
 #[tauri::command]
-pub fn enqueue_invoices(state: State<'_, AppState>, items: Vec<QueuedInvoice>, include_saved: bool) -> Result<InvoiceQueueAdd> {
-    state.with_store(|s| s.enqueue_invoices(items, include_saved))
+pub fn enqueue_invoices(state: State<'_, AppState>, items: Vec<QueuedInvoice>, include_saved: bool, save_complete: Option<bool>) -> Result<InvoiceQueueAdd> {
+    let today = save_complete.unwrap_or(false).then(|| Local::now().date_naive());
+    state.with_store(|s| s.import_invoices(items, include_saved, today))
 }
 
 #[tauri::command]

@@ -36,6 +36,15 @@ pub struct SalaryOverview {
     pub employers: Vec<String>,
     pub links: Vec<BudgetLink>,
     pub persons: Vec<i64>,
+    /// Bulletins importés à qui il manque un détail facultatif (mutuelle, coût
+    /// employeur), du plus récent au plus ancien : à compléter un par un.
+    pub to_complete: Vec<ToComplete>,
+}
+
+#[derive(Serialize)]
+pub struct ToComplete {
+    pub id: i64,
+    pub missing: Vec<String>,
 }
 
 fn source_str(s: Source) -> String {
@@ -243,7 +252,17 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
             }
         })
         .collect();
+    let to_complete = all_slips
+        .iter()
+        .rev()
+        .filter(|p| persons.contains(&p.person_id) && p.source != "saisie")
+        .filter_map(|p| {
+            let missing = p.missing_details();
+            (!missing.is_empty()).then(|| ToComplete { id: p.id, missing: missing.into_iter().map(String::from).collect() })
+        })
+        .collect();
     Ok(SalaryOverview {
+        to_complete,
         report,
         advice,
         payslips: all_slips.into_iter().filter(|p| persons.contains(&p.person_id)).rev().collect(),
@@ -343,9 +362,12 @@ pub fn payslip_queue(state: State<'_, AppState>) -> Result<Vec<QueuedPayslip>> {
 }
 
 /// Ajoute des bulletins lus à la file, sans doublon.
+/// Avec `save_complete`, les bulletins complets et cohérents sont enregistrés
+/// directement : seuls les autres passent par la vérification.
 #[tauri::command]
-pub fn enqueue_payslips(state: State<'_, AppState>, items: Vec<QueuedPayslip>, include_saved: bool) -> Result<QueueAdd> {
-    state.with_store(|s| s.enqueue_payslips(items, include_saved))
+pub fn enqueue_payslips(state: State<'_, AppState>, items: Vec<QueuedPayslip>, include_saved: bool, save_complete: Option<bool>) -> Result<QueueAdd> {
+    let today = save_complete.unwrap_or(false).then(|| Local::now().date_naive());
+    state.with_store(|s| s.import_payslips(items, include_saved, today))
 }
 
 /// Remplace la file : bulletin validé ou ignoré, correction en cours.
