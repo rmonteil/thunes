@@ -152,6 +152,8 @@
     if (status.unlocked) {
       await refresh();
       syncAll(true);
+      // Cours de bourse des lignes PEA/CTO : une fois par jour, en arrière-plan.
+      api.quotesRefresh(false).then((r) => { if (!r.skipped && r.added) refresh(); }).catch(() => {});
     }
   }
 

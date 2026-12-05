@@ -14,6 +14,7 @@ mod projections;
 mod projects;
 mod retirement;
 mod salary;
+mod securities;
 mod sync;
 
 use std::path::PathBuf;
@@ -444,6 +445,19 @@ pub fn run() {
             sync::delete_link,
             sync::add_coinbase,
             sync::add_binance,
+            securities::positions_view,
+            securities::security_search,
+            securities::position_save,
+            securities::position_delete,
+            securities::securities_set_cash,
+            securities::security_update,
+            securities::security_set_price,
+            securities::quotes_refresh,
+            securities::securities_import_preview,
+            securities::securities_import_commit,
+            securities::sec_txs,
+            securities::sec_tx_delete,
+            securities::portfolio_allocation,
             crypto::crypto_view,
             crypto::crypto_import_preview,
             crypto::crypto_import,

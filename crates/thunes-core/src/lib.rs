@@ -29,6 +29,7 @@ pub mod review;
 pub mod reminders;
 pub mod retirement;
 pub mod salary;
+pub mod securities;
 pub mod store;
 pub mod transmission;
 pub mod vault;

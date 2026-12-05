@@ -26,6 +26,18 @@ pub struct ImportPreview {
     analysis: Analysis,
 }
 
+/// Un avis d'opéré ou un relevé de coupons n'est pas un relevé de compte : il se
+/// lit dans la fiche du PEA ou du compte-titres (lignes du portefeuille).
+fn not_a_trade_notice(name: &str, bytes: &[u8]) -> Result<()> {
+    use thunes_core::securities::boursobank::{DocKind, parse_file};
+    if (name.to_ascii_lowercase().ends_with(".pdf") || bytes.starts_with(b"%PDF")) && { let d = parse_file(name, bytes); d.kind == DocKind::Operations && !d.txs.is_empty() } {
+        return Err(Error::Invalid(format!(
+            "« {name} » est un avis d'opéré ou un relevé de coupons : importe-le depuis la fiche de ton PEA ou compte-titres (Patrimoine › Comptes), rubrique « Lignes du portefeuille »"
+        )));
+    }
+    Ok(())
+}
+
 /// Lit le fichier et construit l'aperçu. N'enregistre rien.
 #[tauri::command]
 pub async fn import_preview(
@@ -39,6 +51,7 @@ pub async fn import_preview(
     let name = file_name.clone();
     let (parsed, hash) = tauri::async_runtime::spawn_blocking(move || {
         let hash = import::file_hash(&bytes);
+        not_a_trade_notice(&name, &bytes)?;
         import::parse(&name, &bytes).map(|p| (p, hash))
     })
     .await
@@ -117,6 +130,7 @@ pub async fn import_batch_read(state: State<'_, AppState>, file_name: String, by
     let name = file_name.clone();
     let (all, hash) = tauri::async_runtime::spawn_blocking(move || {
         let hash = import::file_hash(&bytes);
+        not_a_trade_notice(&name, &bytes)?;
         import::parse_many(&name, &bytes).map(|p| (p, hash))
     })
     .await
