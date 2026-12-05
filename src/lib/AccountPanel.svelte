@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import { frDate } from "./dates";
   import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type Dismemberment as DM, type Valuation } from "./api";
+  import type { AccountHistory, HistoryMovement, HistoryOrigin } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import DocumentList from "./DocumentList.svelte";
   import Positions from "./Positions.svelte";
@@ -26,6 +27,8 @@
   }: { account: Account; onChanged: () => void; onEdit: () => void; onClose: () => void } = $props();
 
   let valuations = $state<Valuation[]>([]);
+  /** Encours recalculé, soldes par mois et mouvements (moteur unique `thunes_core::history`). */
+  let hist = $state<AccountHistory | null>(null);
   let dm = $state<DM | null>(null);
   let hasDonation = $state(true);
   let newDate = $state(today());
@@ -138,7 +141,11 @@
   async function load(resetInputs = true) {
     if (resetInputs) loadClause().catch(() => {});
     loadProjects().catch(() => (projects = []));
-    [valuations, dm] = await Promise.all([api.listValuations(account.id), api.accountDismemberment(account.id)]);
+    [valuations, dm, hist] = await Promise.all([
+      api.listValuations(account.id),
+      api.accountDismemberment(account.id),
+      api.accountHistory(account.id).catch(() => null),
+    ]);
     hasDonation = dm ? (await api.transmissionReport()).donations.some((d) => d.account_id === account.id) : true;
     if (!resetInputs) return;
     if (showFee || showOpened || showRate) meta = await api.accountMeta(account.id);
@@ -254,10 +261,64 @@
   const historySummary = $derived(
     drop
       ? "⚠ total versé à corriger"
-      : valuations.length
-        ? `${valuations.length} valeur${valuations.length > 1 ? "s" : ""} · dernière le ${date(valuations[0].date)}`
-        : "aucune valeur",
+      : hist?.mismatches.length
+        ? `⚠ ${hist.mismatches.length} solde${hist.mismatches.length > 1 ? "s" : ""} à vérifier`
+        : hist?.months.length
+          ? `${hist.months.length} mois${hist.movements.length ? ` · ${hist.movements.length} ${movementNoun(hist.movements.length)}` : ""}`
+          : valuations.length
+            ? `${valuations.length} valeur${valuations.length > 1 ? "s" : ""} · dernière le ${date(valuations[0].date)}`
+            : "aucune valeur",
   );
+
+  // Historique en deux vues séparées : l'encours (un solde par mois) et les mouvements.
+  let historyTab = $state<"soldes" | "mouvements">("soldes");
+  /** Les valeurs enregistrées une à une, pour en corriger ou supprimer une. */
+  let showStored = $state(false);
+  const MOVEMENTS_SHOWN = 30;
+  const movementsTitle = $derived(hist?.deposits ? "Versements" : "Opérations");
+  function movementNoun(n: number) {
+    return hist?.deposits ? (n > 1 ? "versements et retraits" : "versement") : n > 1 ? "opérations" : "opération";
+  }
+  const ORIGIN_LABELS: Record<HistoryOrigin, string> = {
+    saisi: "saisi",
+    synchro: "synchro",
+    releve: "relevé",
+    calcule: "calculé",
+    estime: "estimé",
+    cours: "cours du jour",
+    crypto: "historique crypto",
+    marche: "estimation",
+  };
+  const ORIGIN_HELP: Record<HistoryOrigin, string> = {
+    saisi: "Valeur que tu as saisie.",
+    synchro: "Solde lu auprès de ta banque à la synchronisation.",
+    releve: "Solde repris d'un relevé importé.",
+    calcule: "Solde recalculé par Thunes à partir du solde connu le plus proche et des opérations entre les deux.",
+    estime: "Valeur estimée d'après tes versements (valeur du jour inconnue).",
+    cours: "Valeur de tes lignes au cours du jour.",
+    crypto: "Reconstitué à partir de l'historique de tes transactions crypto.",
+    marche: "Prix d'achat ou estimation de marché.",
+  };
+  /** Source lisible d'une valeur enregistrée. */
+  function storedOrigin(source: string): string {
+    const map: Record<string, HistoryOrigin> = {
+      banque: "synchro", coinbase: "synchro", binance: "synchro", import: "releve", historique: "calcule",
+      versement: "estime", lignes: "cours", crypto_historique: "crypto", achat: "marche", estimation: "marche",
+    };
+    return ORIGIN_LABELS[map[source] ?? "saisi"];
+  }
+  const monthFmt = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
+  const monthLabel = (m: string) => monthFmt.format(new Date(`${m}-01T00:00:00`));
+  const isMonthEnd = (iso: string) => new Date(`${iso}T00:00:00`).getDate() === new Date(+iso.slice(0, 4), +iso.slice(5, 7), 0).getDate();
+  const mismatchOf = (id: number) => hist?.mismatches.find((m) => m.valuation_id === id) ?? null;
+  /** Un versement se modifie sur sa ligne d'historique. */
+  function editMovement(m: HistoryMovement) {
+    const v = m.valuation_id !== null ? valuations.find((x) => x.id === m.valuation_id) : undefined;
+    if (!v) return;
+    showStored = true;
+    historyTab = "soldes";
+    startEdit(v);
+  }
   const repair = $derived(drop ? cumulatePreview(valuations) : []);
   let repairing = $state(false);
   async function cumulate() {
@@ -418,8 +479,16 @@
 
   const color = $derived(cssVar(categoryColorVar(KIND_CATEGORY[account.kind])));
 
+  /** Courbe de l'encours : celle du moteur d'historique, sinon les valeurs enregistrées. */
+  const chartPoints = $derived(
+    hist?.points.length
+      ? hist.points.map((p) => ({ date: p.date, value: p.value_cents, invested: p.invested_cents, estimated: p.origin === "estime" }))
+      : [...valuations].reverse().map((v) => ({ date: v.date, value: v.value_cents, invested: v.invested_cents, estimated: isEstimated(v) })),
+  );
+  const showInvestedLine = $derived(showInvested && account.kind !== "crypto" && chartPoints.some((p) => p.invested !== null));
   const option = $derived.by(() => {
-    const pts = [...valuations].reverse();
+    const pts = chartPoints;
+    const muted = cssVar("var(--text-muted)");
     return {
       animation: false,
       grid: { left: 8, right: 8, top: 8, bottom: 8, containLabel: false },
@@ -429,10 +498,13 @@
         borderColor: cssVar("var(--border)"),
         textStyle: { color: cssVar("var(--text-primary)") },
         valueFormatter: (v: number) => money(v * 100),
-        formatter: (ps: { data: unknown; value: [string, number] }[]) => {
-          const p = ps[0];
+        formatter: (ps: { data: unknown; value: [string, number]; seriesIndex: number }[]) => {
+          const p = ps.find((x) => x.seriesIndex === 0) ?? ps[0];
           const est = !Array.isArray(p.data);
-          return `${date(p.value[0])}<br/>${est ? "≈ " : ""}${money(p.value[1] * 100)}${est ? " (estimée)" : ""}`;
+          const inv = ps.find((x) => x.seriesIndex === 1);
+          return `${date(p.value[0])}<br/>${est ? "≈ " : ""}${money(p.value[1] * 100)}${est ? " (estimée)" : ""}${
+            inv ? `<br/><span style="color:${muted}">Total versé ${money(inv.value[1] * 100)}</span>` : ""
+          }`;
         },
       },
       xAxis: { type: "time", show: false },
@@ -440,16 +512,30 @@
       series: [
         {
           type: "line",
-          step: "end",
+          // Compte à opérations : le solde change par paliers, le jour de chaque opération.
+          step: hist?.from_operations || !showInvested ? "end" : false,
           showSymbol: pts.length < 30,
           symbolSize: 8,
           lineStyle: { width: 2, color },
           itemStyle: { color },
           areaStyle: { color, opacity: 0.12 },
-          data: pts.map((v) =>
-            isEstimated(v) ? { value: [v.date, v.value_cents / 100], symbol: "emptyCircle", itemStyle: { opacity: 0.7 } } : [v.date, v.value_cents / 100],
+          data: pts.map((p) =>
+            p.estimated ? { value: [p.date, p.value / 100], symbol: "emptyCircle", itemStyle: { opacity: 0.7 } } : [p.date, p.value / 100],
           ),
         },
+        ...(showInvestedLine
+          ? [
+              {
+                type: "line",
+                name: "Total versé",
+                step: "end",
+                showSymbol: false,
+                lineStyle: { width: 1.5, type: "dashed", color: muted },
+                itemStyle: { color: muted },
+                data: pts.filter((p) => p.invested !== null).map((p) => [p.date, p.invested! / 100]),
+              },
+            ]
+          : []),
       ],
     };
   });
@@ -480,8 +566,9 @@
     <button class="btn ghost" onclick={onClose} aria-label="Fermer">✕</button>
   </header>
 
-  {#if valuations.length > 1}
+  {#if chartPoints.length > 1}
     <Chart {option} height="140px" />
+    {#if showInvestedLine}<p class="legend muted"><span class="swatch" style:background={color}></span>Valeur <span class="swatch dashed"></span>Total versé</p>{/if}
   {/if}
 
   {#if account.kind === "crypto"}
@@ -649,56 +736,130 @@
         <button class="btn small" data-field="history" disabled={repairing} onclick={cumulate}>Additionner mes versements</button>
       </div>
     {/if}
-    <div class="list">
-      {#if valuations.length}
-        <div class="list-head muted"><span>Date</span><span>{showInvested ? "Valeur · total versé" : "Valeur"}</span></div>
+    {#if hist && hist.movements.length}
+      <div class="tabs" role="tablist" aria-label="Que veux-tu voir ?">
+        <button type="button" role="tab" class:on={historyTab === "soldes"} aria-selected={historyTab === "soldes"} onclick={() => (historyTab = "soldes")}>Solde mois par mois</button>
+        <button type="button" role="tab" class:on={historyTab === "mouvements"} aria-selected={historyTab === "mouvements"} onclick={() => (historyTab = "mouvements")}>
+          {movementsTitle} ({hist.movements.length})
+        </button>
+      </div>
+    {/if}
+    {#if hist && historyTab === "mouvements" && hist.movements.length}
+      <div class="list">
+        <div class="list-head muted"><span>Date · libellé</span><span>Montant</span></div>
+        {#each hist.movements.slice(0, MOVEMENTS_SHOWN) as m, i (i)}
+          {#if m.valuation_id !== null}
+            <button type="button" class="item mv" onclick={() => editMovement(m)} title="Modifier cette ligne de l'historique">
+              <span class="mv-label"><span class="muted nowrap">{date(m.date)}</span> {m.label}</span>
+              <span class="num" class:up={m.amount_cents > 0} class:down={m.amount_cents < 0}>{signedMoney(m.amount_cents)}</span>
+            </button>
+          {:else}
+            <div class="item mv">
+              <span class="mv-label"><span class="muted nowrap">{date(m.date)}</span> {m.label}</span>
+              <span class="num" class:up={m.amount_cents > 0} class:down={m.amount_cents < 0}>{signedMoney(m.amount_cents)}</span>
+            </div>
+          {/if}
+        {/each}
+      </div>
+      {#if hist.deposits}
+        <p class="muted small-note">Déduits des hausses et baisses du total versé. Clique sur une ligne pour la corriger.</p>
+      {:else}
+        <button class="bridge start" onclick={() => { openOperations({ accountIds: [account.id] }); onClose(); }}>
+          {hist.movements.length > MOVEMENTS_SHOWN ? `Voir les ${hist.movements.length} opérations` : "Voir dans Opérations"} (catégories, notes, recherche)
+        </button>
       {/if}
-      {#each valuations as v (v.id)}
-        {#if editId === v.id}
-          <form class="edit" onsubmit={saveEdit}>
-            <div class="add-grid" class:three={showInvested}>
-              <label class="field"><span>Date</span><DateField bind:value={editDate} max={today()} /></label>
-              <div class="field">
-                <span>{isDebt(account.kind) ? "Restant dû" : "Valeur"}</span>
-                {#if !editUnknown}<span class="money"><input class="input" bind:value={editValue} inputmode="decimal" aria-label="Valeur" /></span>{/if}
+    {:else}
+      {#if hist?.mismatches.length}
+        <div class="drop">
+          <p>
+            <b>{hist.mismatches.length > 1 ? `${hist.mismatches.length} soldes enregistrés ne collent pas` : "Un solde enregistré ne colle pas"} avec les opérations.</b>
+            Soit il manque des opérations sur la période (relevé non importé), soit ce solde est faux : supprime-le, la courbe sera recalculée d'après les opérations.
+          </p>
+          {#each hist.mismatches.slice(0, 3) as m (m.valuation_id)}
+            <p class="muted small-note">
+              Le {date(m.date)} : {money(m.stored_cents)} enregistrés, les opérations donnent {money(m.computed_cents)} depuis le solde du {date(m.reference_date)}.
+            </p>
+          {/each}
+          {#if !showStored}<button class="btn small" onclick={() => (showStored = true)}>Voir ces valeurs</button>{/if}
+        </div>
+      {/if}
+      {#if hist?.months.length}
+        <div class="list">
+          <div class="list-head muted"><span>Mois</span><span>{showInvestedLine ? "Solde · total versé" : "Solde"}</span></div>
+          {#each hist.months as m (m.month)}
+            <div class="item month" title={ORIGIN_HELP[m.origin]}>
+              <span class="cap">{monthLabel(m.month)}</span>
+              <span class="num right">{m.origin === "estime" ? "≈ " : ""}{money(m.value_cents)}</span>
+              <span class="muted small-note">{isMonthEnd(m.date) ? "" : `au ${date(m.date)} · `}{ORIGIN_LABELS[m.origin]}</span>
+              <span class="small-note right">
+                {#if m.change_cents}<span class="num" class:up={m.change_cents > 0} class:down={m.change_cents < 0}>{signedMoney(m.change_cents)}</span>{/if}
+                {#if showInvestedLine && m.invested_cents !== null}<span class="muted num">{m.change_cents ? " · " : ""}versé {money0(m.invested_cents)}</span>{/if}
+              </span>
+            </div>
+          {/each}
+        </div>
+        {#if hist.from_operations}
+          <p class="muted small-note">Soldes de fin de mois recalculés d'après les opérations, à partir du solde connu le plus proche (synchro, relevé ou saisie).</p>
+        {/if}
+        <button type="button" class="link start" onclick={() => (showStored = !showStored)} aria-expanded={showStored}>
+          {showStored ? "Masquer les valeurs enregistrées" : `Corriger une valeur enregistrée (${valuations.length})`}
+        </button>
+      {/if}
+      {#if showStored || !hist?.months.length}
+      <div class="list">
+        {#if valuations.length}
+          <div class="list-head muted"><span>Date</span><span>{showInvested ? "Valeur · total versé · origine" : "Valeur · origine"}</span></div>
+        {/if}
+        {#each valuations as v (v.id)}
+          {#if editId === v.id}
+            <form class="edit" onsubmit={saveEdit}>
+              <div class="add-grid" class:three={showInvested}>
+                <label class="field"><span>Date</span><DateField bind:value={editDate} max={today()} /></label>
+                <div class="field">
+                  <span>{isDebt(account.kind) ? "Restant dû" : "Valeur"}</span>
+                  {#if !editUnknown}<span class="money"><input class="input" bind:value={editValue} inputmode="decimal" aria-label="Valeur" /></span>{/if}
+                  {#if showInvested}
+                    <label class="check"><input type="checkbox" bind:checked={editUnknown} /> Je ne sais pas</label>
+                  {/if}
+                </div>
                 {#if showInvested}
-                  <label class="check"><input type="checkbox" bind:checked={editUnknown} /> Je ne sais pas</label>
+                  <label class="field"><span>Total versé (cumul)</span><span class="money"><input class="input" bind:value={editInvested} inputmode="decimal" /></span></label>
                 {/if}
               </div>
-              {#if showInvested}
-                <label class="field"><span>Total versé (cumul)</span><span class="money"><input class="input" bind:value={editInvested} inputmode="decimal" /></span></label>
+              {#each editChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
+              {#if editError}<small class="field-error">{editError}</small>{/if}
+              <div class="edit-actions">
+                <button type="button" class="btn ghost small danger" onclick={() => { editId = null; remove(v.id); }}>Supprimer</button>
+                <span class="grow"></span>
+                <button type="button" class="btn ghost small" onclick={() => (editId = null)}>Annuler</button>
+                <button class="btn primary small" disabled={!editUnknown && !editValue.trim()}>Enregistrer</button>
+              </div>
+            </form>
+          {:else}
+            <div class="item" class:estimated={isEstimated(v)}>
+              <button class="row" onclick={() => startEdit(v)} title={isEstimated(v) ? "Valeur estimée par Thunes d'après tes versements. Clique pour la modifier." : "Modifier cette ligne"}>
+                <span class="muted nowrap">{date(v.date)}</span>
+                <span class="num">
+                  {isEstimated(v) ? "≈ " : ""}{money(v.value_cents)}
+                  {#if isEstimated(v)}<span class="muted small-note"> estimée</span>{/if}
+                  {#if v.invested_cents !== null}<span class="muted small-note"> · versé {money0(v.invested_cents)}</span>{/if}
+                  <span class="muted small-note"> · {storedOrigin(v.source)}</span>
+                  {#if mismatchOf(v.id)}<span class="warn-text small-note" title="Les opérations depuis le solde du {date(mismatchOf(v.id)!.reference_date)} donnent {money(mismatchOf(v.id)!.computed_cents)}."> · ⚠ écart {signedMoney(v.value_cents - mismatchOf(v.id)!.computed_cents)}</span>{/if}
+                </span>
+              </button>
+              {#if removing === v.id}
+                <button class="btn danger small" onclick={() => remove(v.id)} title={isEstimated(v) && v.invested_cents !== null ? "Le total versé des lignes suivantes baissera d'autant." : undefined}>Supprimer ?</button>
+              {:else}
+                <button class="btn ghost small" onclick={() => remove(v.id)} aria-label="Supprimer la ligne du {date(v.date)}">✕</button>
               {/if}
             </div>
-            {#each editChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
-            {#if editError}<small class="field-error">{editError}</small>{/if}
-            <div class="edit-actions">
-              <button type="button" class="btn ghost small danger" onclick={() => { editId = null; remove(v.id); }}>Supprimer</button>
-              <span class="grow"></span>
-              <button type="button" class="btn ghost small" onclick={() => (editId = null)}>Annuler</button>
-              <button class="btn primary small" disabled={!editUnknown && !editValue.trim()}>Enregistrer</button>
-            </div>
-          </form>
+          {/if}
         {:else}
-          <div class="item" class:estimated={isEstimated(v)}>
-            <button class="row" onclick={() => startEdit(v)} title={isEstimated(v) ? "Valeur estimée par Thunes d'après tes versements. Clique pour la modifier." : "Modifier cette ligne"}>
-              <span class="muted nowrap">{date(v.date)}</span>
-              <span class="num">
-                {isEstimated(v) ? "≈ " : ""}{money(v.value_cents)}
-                {#if isEstimated(v)}<span class="muted small-note"> estimée</span>{/if}
-                {#if v.invested_cents !== null}<span class="muted small-note"> · versé {money0(v.invested_cents)}</span>{/if}
-              </span>
-            </button>
-            {#if removing === v.id}
-              <button class="btn danger small" onclick={() => remove(v.id)} title={isEstimated(v) && v.invested_cents !== null ? "Le total versé des lignes suivantes baissera d'autant." : undefined}>Supprimer ?</button>
-            {:else}
-              <button class="btn ghost small" onclick={() => remove(v.id)} aria-label="Supprimer la ligne du {date(v.date)}">✕</button>
-            {/if}
-          </div>
-        {/if}
-      {:else}
-        <p class="muted small-note">Aucune valeur saisie pour l'instant.</p>
-      {/each}
-    </div>
+          <p class="muted small-note">Aucune valeur saisie pour l'instant.</p>
+        {/each}
+      </div>
+      {/if}
+    {/if}
     {#if !account.link_id}
       <button class="bridge start" onclick={openImport}>Importer un relevé</button>
     {/if}
@@ -708,7 +869,7 @@
     <DocumentList accountId={account.id} compact />
   </SheetSection>
 
-  {#if hasOps}
+  {#if hasOps && !hist?.movements.length}
     <nav class="bridges" aria-label="Aller plus loin">
       <button class="bridge" onclick={() => { openOperations({ accountIds: [account.id] }); onClose(); }}>Voir ses opérations</button>
     </nav>
@@ -795,4 +956,20 @@
   footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 16px; }
   p { margin: 0; }
   .bridge-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  /* Historique : solde mois par mois et mouvements, en deux onglets séparés. */
+  .tabs { display: flex; gap: 4px; padding: 3px; border-radius: var(--radius); background: var(--surface-2); margin-bottom: 8px; }
+  .tabs button { flex: 1; border: 0; background: transparent; color: var(--text-secondary); padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; font-size: 13px; }
+  .tabs button.on { background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow); }
+  .month .cap { text-transform: capitalize; }
+  .month { row-gap: 0; }
+  .month .right { text-align: right; margin-top: 0; }
+  .month .small-note { margin-top: 0; }
+  .mv { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; }
+  button.mv { cursor: pointer; }
+  .mv-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link { background: none; border: 0; padding: 0; color: var(--link); font: inherit; font-size: 12px; cursor: pointer; margin-top: 6px; }
+  .warn-text { color: var(--warn); }
+  .legend { display: flex; align-items: center; gap: 6px; font-size: 11px; margin-top: -6px; }
+  .swatch { display: inline-block; width: 14px; height: 2px; border-radius: 1px; }
+  .swatch.dashed { background: none; border-top: 2px dashed var(--text-muted); height: 0; margin-left: 8px; }
 </style>

@@ -26,6 +26,7 @@ mod securities;
 mod review;
 mod projects;
 mod retirement;
+mod history;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};
 pub use salary::{AutoSaved, QueueAdd, QueuedPayslip};

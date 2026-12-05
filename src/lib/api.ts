@@ -36,6 +36,48 @@ export interface Valuation {
   invested_cents: number | null;
 }
 
+/** D'où vient un point de l'encours (voir `thunes_core::history::Origin`). */
+export type HistoryOrigin = "saisi" | "synchro" | "releve" | "calcule" | "estime" | "cours" | "crypto" | "marche";
+
+export interface HistoryPoint {
+  date: string;
+  value_cents: number;
+  invested_cents: number | null;
+  origin: HistoryOrigin;
+}
+
+export interface HistoryMonth extends HistoryPoint {
+  month: string; // AAAA-MM
+  change_cents: number | null;
+}
+
+export interface HistoryMovement {
+  date: string;
+  amount_cents: number;
+  label: string;
+  kind: "operation" | "versement" | "retrait";
+  valuation_id: number | null;
+  operation_id: number | null;
+}
+
+export interface HistoryMismatch {
+  valuation_id: number;
+  date: string;
+  stored_cents: number;
+  computed_cents: number;
+  reference_date: string;
+}
+
+/** Historique d'un compte : encours, un solde par mois, mouvements à part. */
+export interface AccountHistory {
+  points: HistoryPoint[];
+  months: HistoryMonth[];
+  movements: HistoryMovement[];
+  mismatches: HistoryMismatch[];
+  from_operations: boolean;
+  deposits: boolean;
+}
+
 export interface Change {
   days: number;
   delta_cents: number;
@@ -1781,6 +1823,7 @@ export const api = {
     invoke<Account>("update_account", { id, input, archived }),
   deleteAccount: (id: number) => invoke<void>("delete_account", { id }),
   listValuations: (accountId: number) => invoke<Valuation[]>("list_valuations", { accountId }),
+  accountHistory: (accountId: number) => invoke<AccountHistory>("account_history", { accountId }),
   setValuation: (accountId: number, date: string, valueCents: number, investedCents: number | null = null) =>
     invoke<Valuation>("set_valuation", { accountId, date, valueCents, investedCents }),
   deleteValuation: (id: number) => invoke<void>("delete_valuation", { id }),
