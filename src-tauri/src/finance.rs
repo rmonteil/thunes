@@ -126,6 +126,7 @@ pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Resu
     let reference = if persons.len() == 1 { persons[0] } else { me };
     let age = people.iter().find(|p| p.id == reference).and_then(|p| p.age_at(today));
     let salary_taxable = thunes_core::salary::taxable_by_person(&s.list_payslips()?, today);
+    let pensions = s.pension_plans(&persons, today)?;
     Ok(finance::indicators(&Inputs {
         accounts: &accounts,
         valuations: &valuations,
@@ -138,5 +139,6 @@ pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Resu
         age,
         today,
         salary_taxable: &salary_taxable,
+        pensions: &pensions,
     }))
 }
