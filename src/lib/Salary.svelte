@@ -15,7 +15,7 @@
   import TaxCard from "./TaxCard.svelte";
   import { GLOSSARY, PAYSLIP_HELP } from "./help";
   import { amountField, money, money0, moneyCompact, parseAmount, percent, shareOf, today } from "./format";
-  import { go, nav, openBudgetEditor, openImport } from "./nav.svelte";
+  import { go, nav, openBudgetEditor, openFreelance, openImport } from "./nav.svelte";
   import { loadGaps } from "./gaps.svelte";
   import { cssVar } from "./theme.svelte";
 
@@ -537,7 +537,7 @@
         <button class="btn" onclick={openNew}>Saisir mon dernier bulletin</button>
       </div>
       <p class="muted small">Pas de bulletin de paie ? Retraité, ta pension se saisit dans <button class="bridge" onclick={openBudgetEditor}>Mon budget, ligne Pension</button>.
-        Indépendant, ton revenu (chiffre d'affaires moins l'URSSAF) aussi : <button class="bridge" onclick={openBudgetEditor}>Mon budget, ligne Revenu d'indépendant</button>.
+        Indépendant ou micro-entrepreneur, suis tes factures : <button class="bridge" onclick={() => openFreelance()}>onglet Indépendant</button>.
         Ton impôt se suit juste en dessous, avec ou sans bulletin.</p>
     </div>
     <section class="grid2"><TaxCard tax={ov.advice.tax} onChanged={() => { load(); onChanged(); }} /></section>

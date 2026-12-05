@@ -23,7 +23,8 @@ palette Ctrl+K).
   prêts en cours), *Crypto* (positions, historique, impôts). Un clic sur un compte ou un bien ouvre
   sa fiche sur le côté.
 - **Budget** › *Vue d'ensemble* (réel comparé au budget prévu, bouton « Mon budget »),
-  *Opérations*, *Salaire et impôts*, *Compte commun*.
+  *Opérations*, *Salaire, factures et impôts* (bulletins de paie, ou factures d'indépendant : encaissements,
+  URSSAF, versement libératoire, seuils micro et TVA), *Compte commun*.
 - **Objectifs** › *Mon plan d'épargne* (indépendance financière, autonomie, capacité d'emprunt,
   ordre d'épargne), *Projections* (scénarios), *Plafonds et échéances*.
 - **Famille** › *Mon foyer* (personnes, titulaires), *Assurances vie* (clauses bénéficiaires),

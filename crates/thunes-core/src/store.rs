@@ -16,6 +16,7 @@ mod joint;
 mod life;
 mod operations;
 mod salary;
+mod freelance;
 mod crypto;
 mod deposits;
 mod drafts;
@@ -26,6 +27,7 @@ mod retirement;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};
 pub use salary::{QueueAdd, QueuedPayslip};
+pub use freelance::{InvoiceQueueAdd, QueuedInvoice};
 pub use securities::SecSave;
 pub use drafts::{DRAFT_MAX_BYTES, Draft, PendingWork};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
@@ -385,6 +387,36 @@ const MIGRATIONS: &[&str] = &[r#"
         source  TEXT NOT NULL,
         PRIMARY KEY (isin, date)
     );
+"#, r#"
+    -- 17 : revenus d'indépendant (activités et factures émises)
+    CREATE TABLE freelance_activities (
+        id            INTEGER PRIMARY KEY,
+        person_id     INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+        name          TEXT    NOT NULL,
+        regime        TEXT    NOT NULL,
+        artisan       INTEGER NOT NULL DEFAULT 0,
+        liberatoire   INTEGER NOT NULL DEFAULT 0,
+        vat_liable    INTEGER NOT NULL DEFAULT 0,
+        quarterly     INTEGER NOT NULL DEFAULT 0,
+        started_on    TEXT,
+        rate_override REAL,
+        expense_rate  REAL,
+        archived      INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE invoices (
+        id              INTEGER PRIMARY KEY,
+        activity_id     INTEGER NOT NULL REFERENCES freelance_activities(id) ON DELETE CASCADE,
+        number          TEXT    NOT NULL DEFAULT '',
+        client          TEXT    NOT NULL DEFAULT '',
+        issued_on       TEXT    NOT NULL,
+        due_on          TEXT,
+        amount_ht_cents INTEGER NOT NULL,
+        vat_cents       INTEGER NOT NULL DEFAULT 0,
+        paid_on         TEXT,
+        note            TEXT    NOT NULL DEFAULT '',
+        source          TEXT    NOT NULL DEFAULT 'saisie'
+    );
+    CREATE INDEX invoices_by_activity ON invoices(activity_id, issued_on);
 "#];
 
 pub struct Store {

@@ -1,0 +1,831 @@
+<script lang="ts">
+  // Budget › Revenus › Indépendant : activités (micro-entreprise ou réel) et
+  // factures émises, saisies ou importées en PDF et vérifiées avant
+  // enregistrement. Le chiffre d'affaires compte à l'encaissement : cotisations
+  // URSSAF, versement libératoire, net, déclaration à faire, seuils micro et TVA.
+  // Les factures sont la source unique du revenu d'indépendant : le budget les
+  // suit, l'impôt et le plafond PER partent du revenu calculé ici.
+  import { untrack } from "svelte";
+  import { dropzone } from "./drop.svelte";
+  import {
+    api, errorMessage,
+    type Activity, type FreelanceOverview, type Invoice, type InvoiceDraft, type QueuedInvoice, type Regime, type Scope,
+  } from "./api";
+  import Chart from "./Chart.svelte";
+  import Help from "./Help.svelte";
+  import { FREELANCE_HELP as H } from "./help";
+  import { amountField, date as fmtDate, money, money0, moneyCompact, parseAmount, shareOf, today } from "./format";
+  import { nav, openBudgetEditor, openOperations } from "./nav.svelte";
+  import { loadGaps } from "./gaps.svelte";
+  import { cssVar } from "./theme.svelte";
+
+  let {
+    scope,
+    persons = [],
+    version = 0,
+    onChanged = () => {},
+  }: { scope: Scope; persons?: { id: number; name: string }[]; version?: number; onChanged?: () => void } = $props();
+
+  let ov = $state<FreelanceOverview | null>(null);
+  let error = $state("");
+
+  async function load() {
+    try {
+      ov = await api.freelanceOverview(scope);
+      error = "";
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  $effect(() => {
+    void [JSON.stringify(scope), version];
+    load();
+  });
+
+  const REGIMES: { value: Regime; label: string; short: string }[] = [
+    { value: "micro_bnc", label: "Micro-entreprise, profession libérale (conseil, informatique, formation…)", short: "Micro libéral" },
+    { value: "micro_services", label: "Micro-entreprise, prestations commerciales ou artisanales", short: "Micro prestations" },
+    { value: "micro_vente", label: "Micro-entreprise, vente de marchandises, restauration, hébergement", short: "Micro vente" },
+    { value: "micro_cipav", label: "Micro-entreprise, profession libérale réglementée (Cipav)", short: "Micro Cipav" },
+    { value: "reel", label: "Entreprise individuelle au réel (avec un comptable)", short: "Au réel" },
+  ];
+  const regimeShort = (r: Regime) => REGIMES.find((x) => x.value === r)?.short ?? r;
+  const nameOf = (id: number) => persons.find((p) => p.id === id)?.name ?? "?";
+  const activityOf = (id: number) => ov?.activities.find((a) => a.id === id);
+  const statOf = (id: number) => ov?.report.activities.find((a) => a.activity_id === id);
+  const active = $derived(ov?.activities.filter((a) => !a.archived) ?? []);
+  const monthLabel = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
+  const pct = (x: number) => shareOf(x);
+  const short = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "2-digit" });
+
+  type Status = "payee" | "en_attente" | "en_retard";
+  function statusOf(i: Invoice): Status {
+    if (i.paid_on) return "payee";
+    const due = i.due_on ?? (i.issued_on ? addDays(i.issued_on, 30) : null);
+    return due && due < today() ? "en_retard" : "en_attente";
+  }
+  function addDays(iso: string, n: number): string {
+    const d = new Date(iso + "T00:00:00");
+    d.setDate(d.getDate() + n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  // ------------------------------------------------ chiffres clés
+
+  const r = $derived(ov?.report ?? null);
+  const ytd = $derived(r ? r.activities.reduce((a, s) => a + s.revenue_ytd_cents, 0) : 0);
+  const netMonthly = $derived(r ? r.persons.reduce((a, p) => a + p.net_monthly_cents, 0) : 0);
+  const unpaid = $derived(r ? r.activities.reduce((a, s) => a + s.unpaid_cents, 0) : 0);
+  const unpaidCount = $derived(r ? r.activities.reduce((a, s) => a + s.unpaid_count, 0) : 0);
+  const overdueCount = $derived(r ? r.activities.reduce((a, s) => a + s.overdue_count, 0) : 0);
+  const toDeclare = $derived(r ? r.activities.flatMap((s) => s.declarations.filter((d) => !d.running)) : []);
+  const running = $derived(r ? r.activities.flatMap((s) => s.declarations.filter((d) => d.running)) : []);
+  let invoiceFilter = $state<"toutes" | "attente">("toutes");
+  let showAll = $state(false);
+  const shownInvoices = $derived((ov?.invoices ?? []).filter((i) => invoiceFilter === "toutes" || !i.paid_on));
+
+  // ------------------------------------------------ graphique
+
+  const tooltip = () => ({ backgroundColor: cssVar("var(--surface-2)"), borderColor: cssVar("var(--border)"), textStyle: { color: cssVar("var(--text-primary)") } });
+  const monthsOption = $derived.by(() => {
+    if (!r) return {};
+    const ms = r.months.slice(-24);
+    return {
+      animation: false,
+      legend: { top: 0, left: 0, textStyle: { color: cssVar("var(--text-secondary)") }, itemWidth: 10, itemHeight: 10 },
+      grid: { left: 8, right: 8, top: 32, bottom: 4, containLabel: true },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, ...tooltip(), valueFormatter: (v: number) => money0(v * 100) },
+      xAxis: { type: "category", data: ms.map((m) => monthLabel(m.month)), axisLine: { lineStyle: { color: cssVar("var(--grid)") } }, axisLabel: { color: cssVar("var(--text-muted)") }, axisTick: { show: false } },
+      yAxis: { type: "value", axisLabel: { color: cssVar("var(--text-muted)"), formatter: (v: number) => moneyCompact(v * 100) }, splitLine: { lineStyle: { color: cssVar("var(--grid)") } } },
+      series: [
+        { name: "Net pour toi", type: "bar", stack: "ca", barMaxWidth: 18, itemStyle: { color: cssVar("var(--series-1)") }, data: ms.map((m) => m.net_cents / 100) },
+        { name: "URSSAF et formation", type: "bar", stack: "ca", barMaxWidth: 18, itemStyle: { color: cssVar("var(--series-4)") }, data: ms.map((m) => (m.social_cents + m.cfp_cents) / 100) },
+        { name: "Impôt libératoire", type: "bar", stack: "ca", barMaxWidth: 18, itemStyle: { color: cssVar("var(--series-5)") }, data: ms.map((m) => m.liberatoire_cents / 100) },
+        { name: "Charges (réel)", type: "bar", stack: "ca", barMaxWidth: 18, itemStyle: { color: cssVar("var(--series-6)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => m.expenses_cents / 100) },
+        { name: "Facturé", type: "line", symbol: "none", lineStyle: { width: 2, type: "dashed", color: cssVar("var(--series-3)") }, itemStyle: { color: cssVar("var(--series-3)") }, data: ms.map((m) => m.invoiced_cents / 100) },
+      ].filter((s) => s.data.some((v) => v)),
+    };
+  });
+
+  // ------------------------------------------------ activité
+
+  let act = $state<Activity | null>(null);
+  let actError = $state("");
+  function newActivity(): Activity {
+    const me = persons[0]?.id ?? 0;
+    return { id: 0, person_id: me, name: "", regime: "micro_bnc", artisan: false, liberatoire: false, vat_liable: false, quarterly: false, started_on: null, rate_override: null, expense_rate: null, archived: false };
+  }
+  function openActivity(a: Activity | null = null) {
+    actError = "";
+    act = a ? { ...a } : newActivity();
+  }
+  function ratePct(x: number | null) {
+    return x === null ? "" : String(Math.round(x * 1000) / 10).replace(".", ",");
+  }
+  function parsePct(raw: string): number | null {
+    const v = parseFloat(raw.replace(",", ".").replace("%", "").trim());
+    return Number.isFinite(v) ? Math.round(v * 10) / 1000 : null;
+  }
+  async function saveActivity() {
+    if (!act) return;
+    if (!act.name.trim()) return void (actError = "Donne un nom à ton activité (par exemple « Graphisme »).");
+    try {
+      const id = await api.saveActivity($state.snapshot(act) as Activity);
+      if (!act.id) selected = id;
+      act = null;
+      await load();
+      onChanged();
+      loadGaps();
+    } catch (e) {
+      actError = errorMessage(e);
+    }
+  }
+  async function deleteActivity(a: Activity) {
+    if (!confirmDelete(`l'activité ${a.name}`)) return;
+    try {
+      await api.deleteActivity(a.id);
+      act = null;
+      await load();
+      onChanged();
+      loadGaps();
+    } catch (e) {
+      actError = errorMessage(e);
+    }
+  }
+
+  // ------------------------------------------------ factures
+
+  /** Activité choisie pour les nouvelles factures et l'import. */
+  let selected = $state<number | null>(null);
+  const target = $derived(active.find((a) => a.id === selected) ?? active[0] ?? null);
+
+  type Editing = { i: Invoice; evidence: Record<string, string>; notes: string[]; file: string | null; draft?: InvoiceDraft };
+  let editing = $state<Editing | null>(null);
+  let queue = $state<QueuedInvoice[]>([]);
+  let queueTotal = $state(0);
+  let importNote = $state("");
+  let savedSkipped = $state<QueuedInvoice[]>([]);
+  let readErrors = $state<string[]>([]);
+  let reading = $state(false);
+  let progress = $state({ done: 0, total: 0 });
+  let checks = $state<string[]>([]);
+  let saving = $state(false);
+  let formError = $state("");
+
+  async function openNew() {
+    formError = "";
+    const a = target;
+    if (!a) return openActivity();
+    let number = "";
+    try {
+      number = await api.nextInvoiceNumber(a.id);
+    } catch {
+      number = "";
+    }
+    const last = ov?.invoices.find((i) => i.activity_id === a.id);
+    editing = {
+      i: { id: 0, activity_id: a.id, number, client: last?.client ?? "", issued_on: today(), due_on: null, amount_ht_cents: 0, vat_cents: 0, paid_on: null, note: "", source: "saisie" },
+      evidence: {}, notes: [], file: null,
+    };
+  }
+  function openEdit(i: Invoice) {
+    formError = "";
+    editing = { i: { ...i }, evidence: {}, notes: [], file: null };
+  }
+  function next() {
+    const item = queue.shift();
+    formError = "";
+    editing = item ? { i: item.draft.invoice, evidence: item.draft.evidence, notes: item.draft.notes, file: item.file, draft: item.draft } : null;
+  }
+
+  // File « à vérifier », gardée dans le coffre : fermer l'application ne perd rien.
+  function current(): QueuedInvoice | null {
+    return editing?.draft ? { file: editing.file ?? "", draft: { ...editing.draft, invoice: editing.i } } : null;
+  }
+  let persistTimer: ReturnType<typeof setTimeout> | undefined;
+  async function persist() {
+    clearTimeout(persistTimer);
+    const c = current();
+    try {
+      await api.setInvoiceQueue($state.snapshot(c ? [c, ...queue] : queue) as QueuedInvoice[]);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  async function loadQueue() {
+    try {
+      const q = await api.invoiceQueue();
+      if (!editing?.draft) queue = q ?? [];
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  loadQueue();
+  function resume() {
+    if (!queue.length) return;
+    queueTotal = queue.length;
+    next();
+  }
+  async function closeEditor() {
+    const c = current();
+    editing = null;
+    if (!c) return;
+    queue.unshift(c);
+    await persist();
+    loadGaps();
+  }
+  async function skip() {
+    next();
+    await persist();
+    loadGaps();
+  }
+  // Arrivée par « Ce qu'il manque » ou « + Ajouter » : formulaire ou file ouverts.
+  $effect(() => {
+    const intent = nav.intent;
+    if (!ov || (intent !== "invoice" && intent !== "invoice_queue" && intent !== "invoices_unpaid")) return;
+    nav.intent = null;
+    untrack(async () => {
+      if (intent === "invoice") openNew();
+      else if (intent === "invoices_unpaid") invoiceFilter = "attente";
+      else {
+        if (!editing?.draft) await loadQueue();
+        if (!editing) resume();
+      }
+    });
+  });
+  async function enqueue(found: QueuedInvoice[], includeSaved: boolean) {
+    if (editing?.draft) await persist();
+    const res = await api.enqueueInvoices(found, includeSaved);
+    queue = editing?.draft ? res.queue.slice(1) : res.queue;
+    const parts: string[] = [];
+    if (res.added) parts.push(res.added > 1 ? `${res.added} factures ajoutées à la vérification.` : "1 facture ajoutée à la vérification.");
+    if (res.already_queued) parts.push(res.already_queued > 1 ? `${res.already_queued} étaient déjà en attente : tes corrections sont gardées.` : "1 était déjà en attente : tes corrections sont gardées.");
+    if (!includeSaved) savedSkipped = res.already_saved;
+    importNote = parts.join(" ");
+    if (editing) queueTotal += res.added;
+    else if (queue.length) resume();
+    loadGaps();
+  }
+  async function includeSaved() {
+    const items = savedSkipped;
+    savedSkipped = [];
+    try {
+      await enqueue(items, true);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  let fileInput: HTMLInputElement | undefined = $state();
+  const INVOICE_FILES = [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"];
+  async function pickFiles(files: FileList | File[] | null) {
+    if (!files?.length) return;
+    const a = target;
+    if (!a) {
+      error = "Crée d'abord ton activité : les factures s'y rattachent.";
+      return;
+    }
+    reading = true;
+    readErrors = [];
+    importNote = "";
+    savedSkipped = [];
+    const list = Array.from(files);
+    progress = { done: 0, total: list.length };
+    const found: QueuedInvoice[] = [];
+    let nextIndex = 0;
+    async function worker() {
+      while (nextIndex < list.length) {
+        const f = list[nextIndex++];
+        try {
+          const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
+          found.push({ file: f.name, draft: await api.invoiceRead(bytes, a!.id) });
+        } catch (e) {
+          readErrors.push(`${f.name} : ${errorMessage(e)}`);
+        }
+        progress.done++;
+      }
+    }
+    await Promise.all([worker(), worker()]);
+    reading = false;
+    if (fileInput) fileInput.value = "";
+    readErrors.sort();
+    try {
+      if (found.length) await enqueue(found, false);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  function setAmount(key: "amount_ht_cents" | "vat_cents", raw: string, input: HTMLInputElement) {
+    if (!editing) return;
+    const c = raw.trim() === "" ? 0 : parseAmount(raw);
+    if (c === null) {
+      input.setAttribute("aria-invalid", "true");
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    editing.i[key] = c;
+    input.value = c ? amountField(c) : "";
+  }
+  function applyVat(rate: number) {
+    if (editing) editing.i.vat_cents = Math.round(editing.i.amount_ht_cents * rate);
+  }
+  const editedActivity = $derived(editing ? activityOf(editing.i.activity_id) ?? null : null);
+
+  // Contrôles en direct (jamais bloquants), calculés côté Rust.
+  let checkTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    if (!editing) return;
+    const snap = $state.snapshot(editing.i) as Invoice;
+    if (untrack(() => editing?.draft)) {
+      clearTimeout(persistTimer);
+      persistTimer = setTimeout(persist, 800);
+    }
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(async () => {
+      try {
+        checks = snap.amount_ht_cents > 0 && snap.issued_on ? await api.invoiceChecks(snap) : [];
+      } catch {
+        checks = [];
+      }
+    }, 250);
+  });
+
+  async function save() {
+    if (!editing) return;
+    const i = editing.i;
+    if (!i.issued_on) return void (formError = "Indique la date de la facture.");
+    if (!i.amount_ht_cents) return void (formError = "Le montant hors taxes est obligatoire : c'est ton chiffre d'affaires.");
+    if (i.paid_on && i.paid_on > today()) return void (formError = "La date d'encaissement est dans le futur : laisse-la vide tant que tu n'as pas été payé.");
+    saving = true;
+    try {
+      await api.saveInvoice($state.snapshot(i) as Invoice);
+      formError = "";
+      const fromQueue = !!editing.draft;
+      if (queue.length && fromQueue) next();
+      else editing = null;
+      if (fromQueue) await persist();
+      await load();
+      onChanged();
+      loadGaps();
+    } catch (e) {
+      formError = errorMessage(e);
+    } finally {
+      saving = false;
+    }
+  }
+  async function remove(i: Invoice) {
+    if (!confirmDelete(`la facture ${i.number || ""}`)) return;
+    try {
+      await api.deleteInvoice(i.id);
+      editing = null;
+      await load();
+      onChanged();
+      loadGaps();
+    } catch (e) {
+      formError = errorMessage(e);
+    }
+  }
+  async function markPaid(id: number, on: string | null) {
+    try {
+      await api.setInvoicePaid(id, on);
+      await load();
+      onChanged();
+      loadGaps();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  async function linkBudget(personId: number, linked: boolean) {
+    try {
+      await api.linkFreelanceBudget(personId, linked);
+      await load();
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  let armed = $state<string | null>(null);
+  function confirmDelete(what: string): boolean {
+    if (armed === what) {
+      armed = null;
+      return true;
+    }
+    armed = what;
+    setTimeout(() => { if (armed === what) armed = null; }, 4000);
+    return false;
+  }
+  const invoiceById = (id: number) => ov?.invoices.find((i) => i.id === id);
+</script>
+
+<div class="wrap" use:dropzone={{ accept: INVOICE_FILES, multiple: true, label: "des factures (PDF ou photos)", disabled: reading || !target, onFiles: pickFiles }}>
+  <div class="toolbar">
+    <p class="muted small intro">Tes factures d'indépendant : ce que tu as encaissé, ce qui part à l'URSSAF, ce qu'il te reste. Elles alimentent ton budget, ton impôt et ton plafond PER.</p>
+    {#if active.length}
+      <div class="actions">
+        {#if active.length > 1}
+          <select class="input" aria-label="Activité" value={target?.id} onchange={(e) => (selected = Number(e.currentTarget.value))}>
+            {#each active as a}<option value={a.id}>{a.name}</option>{/each}
+          </select>
+        {/if}
+        <input bind:this={fileInput} type="file" accept={INVOICE_FILES.join(",")} multiple hidden onchange={(e) => pickFiles(e.currentTarget.files)} />
+        <button class="btn primary" onclick={() => fileInput?.click()} disabled={reading}
+          title="PDF de ton outil de facturation, scan ou photo : lu sur ton ordinateur, rien ne part sur Internet">
+          {reading ? `Lecture ${progress.done} sur ${progress.total}…` : "Importer des factures (PDF, scan)"}</button>
+        <span class="muted small drop-tip">ou glisse-les ici</span>
+        <button class="btn" onclick={openNew}>Nouvelle facture</button>
+        <button class="btn ghost" onclick={() => openActivity()}>+ Activité</button>
+      </div>
+    {/if}
+  </div>
+  {#if error}<p class="error">{error}</p>{/if}
+  {#each readErrors as e}<p class="field-warn">{e}</p>{/each}
+  {#if importNote || savedSkipped.length}
+    <p class="muted small">{importNote}
+      {#if savedSkipped.length}{savedSkipped.length > 1 ? `${savedSkipped.length} factures sont déjà enregistrées avec ce numéro` : "1 facture est déjà enregistrée avec ce numéro"} : laissées de côté pour ne pas écraser tes corrections.
+        <button class="bridge" onclick={includeSaved}>Les vérifier quand même</button>{/if}</p>
+  {/if}
+  {#if queue.length && !editing}
+    <div class="card queue-banner">
+      <span><b>{queue.length > 1 ? `${queue.length} factures importées à vérifier` : "1 facture importée à vérifier"}</b>
+        <span class="muted small">Gardées là où tu t'es arrêté, corrections comprises. Elles ne comptent qu'une fois validées.</span></span>
+      <button class="btn primary" onclick={resume}>Reprendre la vérification</button>
+    </div>
+  {/if}
+
+  {#if ov && !ov.activities.length}
+    <div class="card empty">
+      <h3>Suis tes revenus d'indépendant</h3>
+      <p class="muted">Micro-entrepreneur (auto-entrepreneur) ou entrepreneur individuel : décris ton activité, puis ajoute tes factures, à la main ou en PDF.
+        Thunes calcule ce que tu as encaissé, tes cotisations URSSAF et le montant à déclarer, ce qu'il te reste vraiment chaque mois, ton impôt et ton plafond PER.
+        Il te prévient avant les seuils de TVA et de la micro-entreprise, et retrouve les paiements de tes clients dans tes opérations.</p>
+      <div class="empty-actions"><button class="btn primary" onclick={() => openActivity()}>Décrire mon activité</button></div>
+      <p class="muted small">Ton activité passe par une société (SASU, EURL à l'IS) ? Ce que tu te verses arrive par bulletin de paie (onglet Salaire) ou en dividendes : saisis ces derniers dans <button class="bridge" onclick={openBudgetEditor}>Mon budget</button>.</p>
+    </div>
+  {:else if ov && r}
+    {#each r.alerts as a}
+      <div class="alert {a.level}"><b>{a.title}</b><span>{a.text}</span></div>
+    {/each}
+
+    <section class="kpis">
+      <div class="card kpi">
+        <span class="muted small">Encaissé en {new Date().getFullYear()} (hors taxes)</span>
+        <b>{money0(ytd)}</b>
+        {#each r.activities.filter((s) => s.ca_cap_cents) as s}
+          {@const share = Math.min(1, s.revenue_ytd_cents / (s.ca_cap_cents ?? 1))}
+          <div class="progress thin" title="Plafond de la micro-entreprise : {money0(s.ca_cap_cents ?? 0)}"><i class:full={share >= 0.999} style:width="{share * 100}%"></i></div>
+          <span class="muted small">{r.activities.length > 1 ? `${activityOf(s.activity_id)?.name} : ` : ""}{pct(s.revenue_ytd_cents / (s.ca_cap_cents ?? 1))} du plafond micro ({money0(s.ca_cap_cents ?? 0)})</span>
+        {/each}
+      </div>
+      <div class="card kpi">
+        <span class="muted small">Net pour toi, par mois</span>
+        <b>{money0(netMonthly)}</b>
+        <span class="muted small">Après URSSAF{r.persons.some((p) => p.liberatoire_cents) ? " et impôt libératoire" : ""}, moyenne {r.persons[0]?.months && r.persons[0].months < 12 ? `des ${r.persons[0].months} derniers mois` : "des 12 derniers mois"}</span>
+      </div>
+      <div class="card kpi">
+        <span class="muted small">À déclarer à l'URSSAF</span>
+        {#if toDeclare.length}
+          <b>{money0(toDeclare.reduce((a, d) => a + d.revenue_cents, 0))}</b>
+          <span class="muted small">{toDeclare.map((d) => d.label).join(", ")} : environ {money0(toDeclare.reduce((a, d) => a + d.due_cents, 0))} à payer avant le {fmtDate(toDeclare[0].deadline)}</span>
+          {#if running.length}<span class="muted small">En cours ({running[0].label}) : {money0(running.reduce((a, d) => a + d.revenue_cents, 0))}</span>{/if}
+        {:else if running.length}
+          <b>{money0(running.reduce((a, d) => a + d.revenue_cents, 0))}</b>
+          <span class="muted small">{running[0].label}, en cours : à déclarer avant le {fmtDate(running[0].deadline)} (environ {money0(running.reduce((a, d) => a + d.due_cents, 0))} à payer)</span>
+        {:else}
+          <b>—</b><span class="muted small">Rien à déclarer : au réel, ton comptable s'en charge.</span>
+        {/if}
+      </div>
+      <div class="card kpi">
+        <span class="muted small">En attente de paiement</span>
+        <b class:neg={overdueCount > 0}>{money0(unpaid)}</b>
+        <span class="muted small">{unpaidCount ? `${unpaidCount} facture${unpaidCount > 1 ? "s" : ""}${overdueCount ? `, dont ${overdueCount} en retard` : ""}` : "Tout est encaissé"}
+          {#if unpaidCount}<button class="bridge" onclick={() => (invoiceFilter = "attente")}>Voir</button>{/if}</span>
+      </div>
+    </section>
+
+    {#if ov.matches.length}
+      <section class="card">
+        <div class="card-head"><h3>Paiements retrouvés dans tes opérations</h3><span class="muted small">même montant, reçu après la facture</span></div>
+        <ul class="matches">
+          {#each ov.matches as m (m.invoice_id)}
+            {@const inv = invoiceById(m.invoice_id)}
+            <li>
+              <span>Facture <b>{inv?.number || "sans numéro"}</b>{inv?.client ? ` (${inv.client})` : ""} : <span class="num">{money(m.amount_cents)}</span> reçus le {fmtDate(m.date)}, « {m.label} »</span>
+              <button class="btn tiny primary" onclick={() => markPaid(m.invoice_id, m.date)}>Marquer payée le {fmtDate(m.date)}</button>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+
+    {#if r.months.length}
+      <section class="card">
+        <h3>Ce que tes factures te rapportent, mois par mois</h3>
+        <p class="muted small">À la date d'encaissement : c'est elle qui compte pour l'URSSAF et l'impôt. La ligne pointillée montre ce que tu as facturé.</p>
+        <div class="chart"><Chart option={monthsOption} height="240px" /></div>
+      </section>
+    {/if}
+
+    <section class="card">
+        <div class="card-head"><h3>Factures</h3>
+          <div class="periods">
+            <button class="tab" class:active={invoiceFilter === "toutes"} onclick={() => (invoiceFilter = "toutes")}>Toutes ({ov.invoices.length})</button>
+            <button class="tab" class:active={invoiceFilter === "attente"} onclick={() => (invoiceFilter = "attente")}>À encaisser ({unpaidCount})</button>
+          </div>
+        </div>
+        {#if shownInvoices.length}
+          <div class="scroll">
+            <table>
+              <thead><tr><th>N°</th><th>Client</th><th>Date</th><th class="num">HT</th><th class="num">TTC</th><th>État</th></tr></thead>
+              <tbody>
+                {#each shownInvoices.slice(0, showAll ? 500 : 12) as i (i.id)}
+                  {@const st = statusOf(i)}
+                  <tr class="clickable" onclick={() => openEdit(i)}>
+                    <td>{i.number || "—"}</td>
+                    <td>{i.client || "—"}{active.length > 1 ? ` · ${activityOf(i.activity_id)?.name ?? ""}` : ""}</td>
+                    <td class="nowrap">{i.issued_on ? short(i.issued_on) : "—"}</td>
+                    <td class="num">{money(i.amount_ht_cents)}</td>
+                    <td class="num">{money(i.amount_ht_cents + i.vat_cents)}</td>
+                    <td>
+                      {#if st === "payee"}<span class="pos">payée le {short(i.paid_on ?? "")}</span>
+                      {:else}
+                        <span class:neg={st === "en_retard"}>{st === "en_retard" ? "en retard" : "en attente"}</span>
+                        <button class="link" onclick={(e) => { e.stopPropagation(); markPaid(i.id, today()); }} title="Encaissée aujourd'hui">Payée aujourd'hui</button>
+                      {/if}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          {#if shownInvoices.length > 12}<button class="link start" onclick={() => (showAll = !showAll)}>{showAll ? "Afficher seulement les plus récentes" : `Afficher les ${shownInvoices.length} factures`}</button>{/if}
+        {:else}
+          <p class="muted small">{invoiceFilter === "attente" ? "Aucune facture en attente de paiement." : "Aucune facture pour l'instant : importe tes PDF ou saisis la dernière."}</p>
+          {#if invoiceFilter === "toutes"}<div class="empty-actions"><button class="btn primary" onclick={() => fileInput?.click()}>Importer mes factures</button><button class="btn" onclick={openNew}>Saisir une facture</button></div>{/if}
+        {/if}
+    </section>
+
+    <section class="grid2">
+      <div class="card">
+        <h3>Année par année</h3>
+        {#if r.years.length}
+          <div class="scroll">
+            <table>
+              <thead><tr><th>Année</th><th class="num">Encaissé</th><th class="num">URSSAF</th><th class="num">Net</th><th class="num">Imposable</th></tr></thead>
+              <tbody>
+                {#each [...r.years].reverse() as y (y.year)}
+                  <tr>
+                    <td>{y.year}<span class="muted small"> · {y.invoices} fact.</span></td>
+                    <td class="num">{money0(y.revenue_cents)}</td>
+                    <td class="num">{money0(y.social_cents + y.cfp_cents + y.liberatoire_cents)}</td>
+                    <td class="num">{money0(y.net_cents)}</td>
+                    <td class="num">{money0(y.taxable_cents)}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          <p class="muted small">« Imposable » : ce qui s'ajoute à tes autres revenus pour l'impôt, après l'abattement forfaitaire de la micro-entreprise (71 %, 50 % ou 34 %). Avec le versement libératoire, rien : l'impôt est déjà payé.
+            À reporter sur ta déclaration de revenus (2042 C PRO) : le chiffre d'affaires encaissé, pas l'imposable.</p>
+        {:else}
+          <p class="muted small">Les années apparaissent dès la première facture encaissée.</p>
+        {/if}
+      </div>
+    </section>
+
+    <section class="grid2">
+      <div class="card">
+        <h3>Tes revenus, ton budget et ton impôt</h3>
+        {#each r.persons as p (p.person_id)}
+          {@const link = ov.links.find((l) => l.person_id === p.person_id)}
+          <div class="link-box">
+            <span>{persons.length > 1 ? `${nameOf(p.person_id)} : ` : ""}<b>{money0(p.net_monthly_cents)}</b> par mois dans ton budget
+              {#if link && !link.linked}<span class="muted"> · ton budget utilise {money0(link.manual_monthly_cents)} saisis à la main</span>{/if}</span>
+            {#if link}<button class="btn tiny" onclick={() => linkBudget(p.person_id, !link.linked)}>{link.linked ? "Ne plus suivre" : "Suivre mes factures"}</button>{/if}
+          </div>
+          <p class="small">Revenu imposable retenu ({p.basis}) : <b class="num">{money0(p.taxable_cents)}</b>
+            {#if p.liberatoire_cents}<span class="muted"> · impôt déjà payé par le versement libératoire : {money0(p.liberatoire_cents)}</span>{/if}</p>
+          <p class="muted small">Il s'ajoute à tes autres revenus dans l'estimation de ton impôt (onglet Salaire) et fixe ton plafond PER : 10 % de {money0(p.professional_cents)}, au moins 4 806 €.</p>
+        {/each}
+        {#each r.activities.filter((s) => s.madelin_ceiling_cents) as s}
+          <p class="small">Au réel ({activityOf(s.activity_id)?.name}) : plafond Madelin estimé à <b class="num">{money0(s.madelin_ceiling_cents ?? 0)}</b> de versements PER déductibles du bénéfice.</p>
+        {/each}
+        {#if !r.persons.length}<p class="muted small">Ton budget suivra tes factures dès le premier encaissement.</p>{/if}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>{ov.activities.length > 1 ? "Mes activités" : "Mon activité"}</h3><button class="btn tiny" onclick={() => openActivity()}>+ Activité</button></div>
+        {#each ov.activities as a (a.id)}
+          {@const s = statOf(a.id)}
+          <button class="activity" class:archived={a.archived} onclick={() => openActivity(a)}>
+            <span><b>{a.name}</b>{persons.length > 1 ? ` · ${nameOf(a.person_id)}` : ""}{a.archived ? " · archivée" : ""}</span>
+            <span class="muted small">{regimeShort(a.regime)}{a.regime !== "reel" && s ? ` · ${pct(s.urssaf_rate)} du chiffre d'affaires à l'URSSAF` : ""}{a.liberatoire ? " (impôt compris)" : ""}{a.vat_liable ? " · TVA facturée" : " · sans TVA"}{a.regime !== "reel" ? (a.quarterly ? " · déclaration trimestrielle" : " · déclaration mensuelle") : ""}</span>
+            {#if s?.vat_threshold_cents}
+              {@const share = Math.min(1, s.revenue_ytd_cents / s.vat_threshold_cents)}
+              <span class="muted small">Seuil de TVA : {money0(s.revenue_ytd_cents)} sur {money0(s.vat_threshold_cents)}</span>
+              <span class="progress thin"><i class:full={share >= 0.999} style:width="{share * 100}%"></i></span>
+            {/if}
+          </button>
+        {/each}
+        <p class="muted small">Paiement d'un client introuvable ? Il apparaît dans tes <button class="bridge" onclick={() => openOperations()}>opérations</button> une fois tes relevés importés.</p>
+      </div>
+    </section>
+  {:else if !error}
+    <p class="muted">Calcul…</p>
+  {/if}
+</div>
+
+{#if act}
+  {@const a = act}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (act = null)}>
+    <aside class="drawer narrow" aria-label="Activité d'indépendant">
+      <header><h2>{a.id ? "Modifier l'activité" : "Mon activité d'indépendant"}</h2><button class="btn ghost" onclick={() => (act = null)} aria-label="Fermer">✕</button></header>
+      <div class="form one">
+        {#if persons.length > 1}
+          <label class="field"><span>Personne</span>
+            <select class="input" bind:value={a.person_id}>{#each persons as p}<option value={p.id}>{p.name}</option>{/each}</select></label>
+        {/if}
+        <label class="field"><span>Nom <Help entry={H.name} /></span><input class="input" placeholder="Ex. : Graphisme" bind:value={a.name} /></label>
+        <label class="field"><span>Type d'activité <Help entry={H.regime} /></span>
+          <select class="input" bind:value={a.regime} onchange={() => { if (a.regime === "reel") a.liberatoire = false; }}>
+            {#each REGIMES as x}<option value={x.value}>{x.label}</option>{/each}
+          </select></label>
+        <label class="field"><span>Début d'activité <Help entry={H.started_on} /></span>
+          <input class="input" type="date" max={today()} value={a.started_on ?? ""} onchange={(e) => (a.started_on = e.currentTarget.value || null)} /></label>
+        {#if a.regime === "micro_services" || a.regime === "micro_vente"}
+          <label class="check"><input type="checkbox" bind:checked={a.artisan} /> Activité artisanale <Help entry={H.artisan} /></label>
+        {/if}
+        {#if a.regime !== "reel"}
+          <label class="check"><input type="checkbox" bind:checked={a.liberatoire} /> Versement libératoire de l'impôt <Help entry={H.liberatoire} /></label>
+          <label class="check"><input type="checkbox" bind:checked={a.quarterly} /> Je déclare chaque trimestre (sinon chaque mois) <Help entry={H.quarterly} /></label>
+        {/if}
+        <label class="check"><input type="checkbox" bind:checked={a.vat_liable} /> Je facture la TVA <Help entry={H.vat_liable} /></label>
+        <details open={a.rate_override !== null || a.regime === "reel"}>
+          <summary>{a.regime === "reel" ? "Charges et cotisations" : "Taux particulier (ACRE…)"}</summary>
+          <div class="form one">
+            {#if a.regime === "reel"}
+              <label class="field"><span>Charges, en part du chiffre d'affaires <Help entry={H.expense_rate} /></span>
+                <div class="amount"><input class="input num" inputmode="decimal" placeholder="ex. 20" value={ratePct(a.expense_rate)} onchange={(e) => (a.expense_rate = parsePct(e.currentTarget.value))} /><em>%</em></div></label>
+              <label class="field"><span>Cotisations, en part du bénéfice <Help entry={H.rate_override} /></span>
+                <div class="amount"><input class="input num" inputmode="decimal" placeholder="31 par défaut" value={ratePct(a.rate_override)} onchange={(e) => (a.rate_override = parsePct(e.currentTarget.value))} /><em>%</em></div></label>
+            {:else}
+              <label class="field"><span>Taux de cotisations <Help entry={H.rate_override} /></span>
+                <div class="amount"><input class="input num" inputmode="decimal" placeholder="barème normal" value={ratePct(a.rate_override)} onchange={(e) => (a.rate_override = parsePct(e.currentTarget.value))} /><em>%</em></div></label>
+            {/if}
+          </div>
+        </details>
+        {#if a.id}<label class="check"><input type="checkbox" bind:checked={a.archived} /> Activité arrêtée (archivée : ses factures restent dans l'historique)</label>{/if}
+      </div>
+      {#if actError}<p class="field-error">{actError}</p>{/if}
+      <div class="drawer-actions">
+        <button class="btn primary" onclick={saveActivity}>Enregistrer</button>
+        {#if a.id}<button class="btn ghost danger" onclick={() => deleteActivity(a)}>{armed === `l'activité ${a.name}` ? "Confirmer : supprimer aussi ses factures" : "Supprimer"}</button>{/if}
+      </div>
+    </aside>
+  </div>
+{/if}
+
+{#if editing}
+  {@const ed = editing}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && closeEditor()}>
+    <aside class="drawer" aria-label="Facture">
+      <header>
+        <h2>{ed.file ? `Vérifier la facture ${queueTotal - queue.length} sur ${queueTotal}` : ed.i.id ? "Facture" : "Nouvelle facture"}</h2>
+        <button class="btn ghost" onclick={closeEditor} aria-label="Fermer" title={ed.draft ? "Fermer : cette facture et les suivantes restent à vérifier, même après avoir quitté Thunes" : "Fermer"}>✕</button>
+      </header>
+      {#if ed.file}
+        <p class="muted small">Lue dans <b>{ed.file}</b>{queue.length ? ` (encore ${queue.length} après celle-ci)` : ""}. Compare chaque valeur avec ta facture : la ligne d'où elle vient est indiquée dessous. Rien ne compte avant ta validation, et tu peux fermer à tout moment.</p>
+        {#each ed.notes as n}<p class="field-warn">{n}</p>{/each}
+      {/if}
+      <div class="form">
+        {#if active.length > 1}
+          <label class="field"><span>Activité</span>
+            <select class="input" bind:value={ed.i.activity_id}>{#each ov?.activities ?? [] as a}<option value={a.id}>{a.name}</option>{/each}</select></label>
+        {/if}
+        <label class="field"><span>Numéro <Help entry={H.number} /></span>
+          <input class="input" placeholder="Ex. : 2026-014" bind:value={ed.i.number} />
+          {#if ed.evidence.number}<small class="evidence">Lu : « {ed.evidence.number} »</small>{/if}</label>
+        <label class="field"><span>Client <Help entry={H.client} /></span>
+          <input class="input" list="clients" placeholder="Ex. : Boulangerie Dupont" bind:value={ed.i.client} />
+          <datalist id="clients">{#each ov?.clients ?? [] as c}<option value={c}></option>{/each}</datalist>
+          {#if ed.evidence.client}<small class="evidence">Lu : « {ed.evidence.client} »</small>{/if}</label>
+        <label class="field"><span>Date de la facture <Help entry={H.issued_on} /></span>
+          <input class="input" type="date" value={ed.i.issued_on ?? ""} onchange={(e) => (ed.i.issued_on = e.currentTarget.value || null)} />
+          {#if ed.evidence.issued_on}<small class="evidence">Lu : « {ed.evidence.issued_on} »</small>{/if}</label>
+        <label class="field"><span>Échéance <Help entry={H.due_on} /></span>
+          <input class="input" type="date" value={ed.i.due_on ?? ""} placeholder="30 jours" onchange={(e) => (ed.i.due_on = e.currentTarget.value || null)} />
+          {#if ed.evidence.due_on}<small class="evidence">Lu : « {ed.evidence.due_on} »</small>{:else if !ed.i.due_on && ed.i.issued_on}<small class="muted">Sans date : le {fmtDate(addDays(ed.i.issued_on, 30))}</small>{/if}</label>
+        <label class="field"><span>Montant hors taxes <Help entry={H.amount_ht_cents} /></span>
+          <div class="amount"><input class="input num" inputmode="decimal" placeholder="obligatoire"
+            value={ed.i.amount_ht_cents ? amountField(ed.i.amount_ht_cents) : ""} onchange={(e) => setAmount("amount_ht_cents", e.currentTarget.value, e.currentTarget)} /><em>€</em></div>
+          {#if ed.evidence.amount_ht_cents}<small class="evidence">Lu : « {ed.evidence.amount_ht_cents} »</small>{/if}</label>
+        <label class="field"><span>TVA <Help entry={H.vat_cents} /></span>
+          <div class="amount"><input class="input num" inputmode="decimal" placeholder={editedActivity?.vat_liable ? "ex. 20 % du HT" : "0 (franchise)"}
+            value={ed.i.vat_cents ? amountField(ed.i.vat_cents) : ""} onchange={(e) => setAmount("vat_cents", e.currentTarget.value, e.currentTarget)} /><em>€</em></div>
+          {#if editedActivity?.vat_liable && ed.i.amount_ht_cents}
+            <span class="quick">{#each [0.2, 0.1, 0.055] as rate}<button class="link" type="button" onclick={() => applyVat(rate)}>{String(rate * 100).replace(".", ",")} %</button>{/each}</span>
+          {/if}
+          {#if ed.evidence.vat_cents}<small class="evidence">Lu : « {ed.evidence.vat_cents} »</small>{/if}</label>
+        <label class="field"><span>Encaissée le <Help entry={H.paid_on} /></span>
+          <input class="input" type="date" max={today()} value={ed.i.paid_on ?? ""} onchange={(e) => (ed.i.paid_on = e.currentTarget.value || null)} />
+          {#if ed.evidence.paid_on}<small class="evidence">Lu : « {ed.evidence.paid_on} »</small>{:else if !ed.i.paid_on}<button class="link" type="button" onclick={() => (ed.i.paid_on = today())}>Payée aujourd'hui</button>{/if}</label>
+        <label class="field wide"><span>Note</span><input class="input" placeholder="Ex. : acompte, mission de mars…" bind:value={ed.i.note} /></label>
+      </div>
+      {#if ed.i.amount_ht_cents && editedActivity && editedActivity.regime !== "reel"}
+        {@const rate = statOf(editedActivity.id)?.urssaf_rate ?? 0}
+        <p class="muted small">Total TTC : <b>{money(ed.i.amount_ht_cents + ed.i.vat_cents)}</b> · une fois encaissée, environ {money(Math.round(ed.i.amount_ht_cents * rate))} partiront à l'URSSAF ({pct(rate)}), il te restera {money(ed.i.amount_ht_cents - Math.round(ed.i.amount_ht_cents * rate))}.</p>
+      {/if}
+      {#each checks as c}<p class="field-warn">{c}</p>{/each}
+      {#if formError}<p class="field-error">{formError}</p>{/if}
+      <div class="drawer-actions">
+        <button class="btn primary" onclick={save} disabled={saving}>{ed.file && queue.length ? "Enregistrer et passer à la suivante" : "Enregistrer"}</button>
+        {#if ed.draft}<button class="btn" onclick={skip} title="Retire cette facture de la file sans l'enregistrer">{queue.length ? "Ignorer cette facture" : "Ignorer"}</button>
+          <button class="btn ghost" onclick={closeEditor}>Finir plus tard</button>{/if}
+        {#if ed.i.id}<button class="btn ghost danger" onclick={() => remove(ed.i)}>{armed === `la facture ${ed.i.number || ""}` ? "Confirmer la suppression" : "Supprimer"}</button>{/if}
+      </div>
+    </aside>
+  </div>
+{/if}
+
+<svelte:window onkeydown={(e) => {
+  if (e.defaultPrevented || e.key !== "Escape") return;
+  if (act) act = null;
+  else if (editing) closeEditor();
+}} />
+
+<style>
+  .wrap { display: flex; flex-direction: column; gap: 16px; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .intro { max-width: 520px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .empty { align-items: flex-start; }
+  .empty-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  .queue-banner { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-color: var(--accent); }
+  .queue-banner > span { display: flex; flex-direction: column; gap: 2px; }
+  .alert { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); font-size: 13px; }
+  .alert.attention { border-color: var(--warn); }
+  .alert.urgent { border-color: var(--bad); }
+  .alert span { color: var(--text-secondary); }
+  h3 { font-size: 14px; font-weight: 600; margin: 0; }
+  p { margin: 0; }
+  .muted { color: var(--text-secondary); }
+  .small { font-size: 12px; }
+  .error { color: var(--bad); margin: 0; }
+  .pos { color: var(--good); }
+  .neg { color: var(--bad); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .kpi { gap: 4px; }
+  .kpi b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .progress { display: block; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--accent); }
+  .progress i.full { background: var(--bad); }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .periods { display: flex; gap: 6px; }
+  .tab { border: 1px solid var(--border); background: var(--surface-1); padding: 4px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+  .tab.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  .chart { min-height: 240px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px; padding: 4px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 6px 4px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  .nowrap { white-space: nowrap; }
+  .link.start { align-self: flex-start; padding: 0; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .clickable { cursor: pointer; }
+  .clickable:hover td { background: var(--surface-2); }
+  .link { background: none; border: none; padding: 0 0 0 6px; color: var(--link); cursor: pointer; font: inherit; font-size: 12px; }
+  .link-box { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; }
+  .tiny { padding: 3px 10px; font-size: 12px; }
+  .matches { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .matches li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+  .activity { display: flex; flex-direction: column; gap: 4px; text-align: left; background: var(--surface-2); border: 1px solid transparent; border-radius: 8px; padding: 10px 12px; cursor: pointer; color: inherit; font: inherit; font-size: 13px; }
+  .activity:hover { border-color: var(--border); }
+  .activity.archived { opacity: 0.6; }
+  .quick { display: flex; gap: 4px; font-size: 12px; }
+  .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 20; display: flex; justify-content: flex-end; }
+  .drawer { width: min(720px, 96vw); height: 100%; overflow-y: auto; background: var(--bg); padding: 24px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow); animation: slide 160ms ease-out; }
+  .drawer.narrow { width: min(560px, 96vw); }
+  .drawer header { display: flex; justify-content: space-between; align-items: center; }
+  .drawer h2 { font-size: 18px; margin: 0; }
+  @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
+  .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 16px; }
+  .form.one { grid-template-columns: 1fr; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .field > span { color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; }
+  .wide { grid-column: 1 / -1; }
+  .amount { position: relative; }
+  .amount .input { width: 100%; padding-right: 40px; text-align: right; }
+  .amount em { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); pointer-events: none; font-size: 12px; }
+  .evidence { color: var(--text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .drawer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .danger { color: var(--bad); }
+</style>

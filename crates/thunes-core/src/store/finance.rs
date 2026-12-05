@@ -63,6 +63,7 @@ mod tests {
             amount_cents: 3_000_00,
             frequency: Frequency::Mensuel,
             from_payslips: false,
+            from_invoices: false,
         });
         s.save_finance_profile(&p).unwrap();
         assert_eq!(s.finance_profile().unwrap(), p);

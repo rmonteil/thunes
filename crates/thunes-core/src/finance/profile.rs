@@ -156,6 +156,10 @@ pub struct IncomeLine {
     /// mensuel moyen sur 12 mois, primes lissées) : une seule source pour le salaire.
     #[serde(default)]
     pub from_payslips: bool,
+    /// Montant tenu à jour par les factures encaissées de la personne (net
+    /// après URSSAF, moyenne mensuelle sur 12 mois) : revenu d'indépendant.
+    #[serde(default)]
+    pub from_invoices: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

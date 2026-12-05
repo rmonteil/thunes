@@ -4,7 +4,7 @@
 // quelle après une fermeture, depuis l'écran lui-même ou depuis la liste unique
 // « À reprendre » (bouton en haut de chaque page).
 import { api, errorMessage, type Draft, type PendingWork } from "./api";
-import { go, nav, openBudgetEditor, openLifeClause, openPayslipQueue } from "./nav.svelte";
+import { go, nav, openBudgetEditor, openFreelance, openLifeClause, openPayslipQueue } from "./nav.svelte";
 
 export const work = $state<{
   list: PendingWork[];
@@ -44,6 +44,8 @@ export function resumeWork(kind: string) {
   switch (base) {
     case "payslips":
       return openPayslipQueue();
+    case "invoices":
+      return openFreelance("invoice_queue");
     case "import":
     case "import-batch":
     case "import-crypto":
@@ -87,6 +89,7 @@ export function resumeWork(kind: string) {
 /** Abandonne un travail commencé (rien de ce qui est déjà enregistré n'est touché). */
 export async function discardWork(kind: string) {
   if (kind === "payslips") await api.setPayslipQueue([]);
+  else if (kind === "invoices") await api.setInvoiceQueue([]);
   else await api.deleteDraft(kind);
   await refreshWork(true);
 }

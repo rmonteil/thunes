@@ -273,7 +273,7 @@ fn main() -> thunes_core::Result<()> {
 
     // Budget prévu et caractéristiques des comptes.
     let mut profile = s.finance_profile()?;
-    let inc = |person, kind, amount, frequency| IncomeLine { id: format!("i{amount}"), person_id: Some(person), label: String::new(), kind, amount_cents: amount, frequency, from_payslips: false };
+    let inc = |person, kind, amount, frequency| IncomeLine { id: format!("i{amount}"), person_id: Some(person), label: String::new(), kind, amount_cents: amount, frequency, from_payslips: false, from_invoices: false };
     profile.incomes = vec![
         inc(me, IncomeKind::Salaire, 3_300_00, Frequency::Mensuel),
         inc(me, IncomeKind::Prime, 4_000_00, Frequency::Annuel),
@@ -377,6 +377,49 @@ fn main() -> thunes_core::Result<()> {
     demo_crypto(&s, today)?;
     demo_positions(&s, pea.id, today)?;
     let _ = crypto;
+    // Léa : graphiste en micro-entreprise à côté de son salaire, depuis 2025.
+    let studio = s.save_activity(
+        &thunes_core::freelance::Activity {
+            id: 0,
+            person_id: lea,
+            name: "Studio Léa (graphisme)".into(),
+            regime: thunes_core::freelance::Regime::MicroBnc,
+            artisan: false,
+            liberatoire: true,
+            vat_liable: false,
+            quarterly: true,
+            started_on: Some(d("2025-02-01")),
+            rate_override: None,
+            expense_rate: None,
+            archived: false,
+        },
+        today,
+    )?;
+    let clients = ["Boulangerie Dupont", "Agence Horizon", "Mairie de Villeurbanne", "Café des Arts"];
+    let mut month = d("2025-02-01");
+    let mut n = 0;
+    while month < today.with_day(1).unwrap() {
+        n += 1;
+        let amount = [650_00, 900_00, 1_200_00, 480_00][n % 4];
+        let issued = month.with_day(8).unwrap();
+        // les deux dernières factures ne sont pas encore payées
+        let paid = (month.checked_add_months(Months::new(2)).unwrap() <= today).then(|| issued + chrono::Days::new(18 + (n as u64 % 3) * 7));
+        s.save_invoice(
+            &thunes_core::freelance::Invoice {
+                activity_id: studio,
+                number: format!("{}-{:03}", month.year(), n),
+                client: clients[n % clients.len()].into(),
+                issued_on: Some(issued),
+                amount_ht_cents: amount,
+                paid_on: paid,
+                source: "pdf".into(),
+                ..Default::default()
+            },
+            today,
+        )?;
+        month = month.checked_add_months(Months::new(1)).unwrap();
+    }
+
     println!("Coffre de démonstration créé dans {dir} (mot de passe : demo1234)");
     Ok(())
 }

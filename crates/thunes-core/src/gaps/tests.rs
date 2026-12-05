@@ -28,6 +28,8 @@ struct F {
     dismissed: HashSet<String>,
     payslips: Vec<Payslip>,
     payslips_to_check: usize,
+    activities: Vec<crate::freelance::Activity>,
+    invoices: Vec<crate::freelance::Invoice>,
     drafts: Vec<String>,
     notice: Option<TaxNotice>,
     today: NaiveDate,
@@ -46,6 +48,8 @@ impl F {
             dismissed: HashSet::new(),
             payslips: vec![],
             payslips_to_check: 0,
+            activities: vec![],
+            invoices: vec![],
             drafts: vec![],
             notice: None,
             today: d("2026-12-04"),
@@ -66,6 +70,9 @@ impl F {
             contracts: &[],
             payslips: &self.payslips,
             payslips_to_check: self.payslips_to_check,
+            activities: &self.activities,
+            invoices: &self.invoices,
+            invoices_to_check: 0,
             drafts: &self.drafts,
             tax_notice: self.notice.as_ref(),
             properties: &[],
@@ -172,7 +179,7 @@ fn dismissed_points_count_as_done() {
 fn backup_and_tax_notice() {
     let mut f = F::new();
     f.last_backup = None;
-    f.profile.incomes.push(IncomeLine { id: "a".into(), person_id: Some(1), label: "Salaire".into(), kind: IncomeKind::Salaire, amount_cents: 300_000, frequency: Frequency::Mensuel, from_payslips: false });
+    f.profile.incomes.push(IncomeLine { id: "a".into(), person_id: Some(1), label: "Salaire".into(), kind: IncomeKind::Salaire, amount_cents: 300_000, frequency: Frequency::Mensuel, from_payslips: false, from_invoices: false });
     let r = f.run();
     assert_eq!(r.gaps[0].id, "backup");
     let ids1 = ids(&r);
@@ -211,6 +218,21 @@ fn deposits_only_and_invested_that_drops() {
 
 fn ids_of(f: &F) -> Vec<String> {
     ids(&f.run())
+}
+
+#[test]
+fn factures_d_independant() {
+    use crate::freelance::{Activity, Invoice, Regime};
+    let mut f = F::new();
+    f.profile.incomes.push(IncomeLine { id: "i".into(), person_id: Some(1), label: String::new(), kind: IncomeKind::Independant, amount_cents: 200_000, frequency: Frequency::Mensuel, from_payslips: false, from_invoices: false });
+    assert!(ids(&f.run()).contains(&"invoices:1".to_string()));
+    f.activities.push(Activity { id: 7, person_id: 1, name: "Conseil".into(), regime: Regime::MicroBnc, artisan: false, liberatoire: false, vat_liable: false, quarterly: false, started_on: None, rate_override: None, expense_rate: None, archived: false });
+    f.invoices.push(Invoice { id: 1, activity_id: 7, number: "1".into(), issued_on: Some(d("2026-05-01")), amount_ht_cents: 100_00, ..Default::default() });
+    let got = ids(&f.run());
+    assert!(!got.contains(&"invoices:1".to_string()));
+    // échue depuis plus de 2 mois sans encaissement, et plus rien depuis mai
+    assert!(got.contains(&"invoiceunpaid:7:1".to_string()));
+    assert!(got.contains(&"invoicerecent:7:2026-05".to_string()));
 }
 
 #[test]

@@ -203,6 +203,7 @@ fn rents_from_operations_then_budget() {
         amount_cents: 600_00,
         frequency: Frequency::Mensuel,
         from_payslips: false,
+        from_invoices: false,
     });
     let r = g.run();
     assert_eq!(r.rents.source, Source::Budget);

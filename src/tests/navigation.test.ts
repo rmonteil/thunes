@@ -90,7 +90,7 @@ describe("menu de gauche", () => {
     const c = mount(Sidebar, { target, props: { household: NONE, onSearch: () => {}, onSync: () => {}, onLock: () => {} } });
     flushSync();
     const subs = [...target.querySelectorAll<HTMLButtonElement>("button.sub")].map((b) => b.textContent?.trim());
-    expect(subs).toContain("Salaire et impôts");
+    expect(subs).toContain("Salaire, factures et impôts");
     expect(subs).toContain("Mon foyer");
     expect(subs).not.toContain("Mes cryptos");
     expect(subs).not.toContain("Compte commun");

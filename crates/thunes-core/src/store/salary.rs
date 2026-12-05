@@ -285,6 +285,7 @@ impl Store {
                 amount_cents: 0,
                 frequency: Frequency::Mensuel,
                 from_payslips: true,
+                from_invoices: false,
             });
         }
         self.save_finance_profile(&profile)?;
@@ -340,6 +341,7 @@ mod tests {
             amount_cents: 2_000_00,
             frequency: Frequency::Mensuel,
             from_payslips: true,
+            from_invoices: false,
         });
         s.save_finance_profile(&profile).unwrap();
         let mut p = Payslip { person_id: me, month: "2026-02".into(), employer: "ACME".into(), net_paid_cents: 2_800_00, ..Default::default() };

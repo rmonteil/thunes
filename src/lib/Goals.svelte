@@ -8,7 +8,7 @@
   import SavingsPlan from "./SavingsPlan.svelte";
   import Projects from "./Projects.svelte";
   import { KIND_LABELS, date, money0, moneyCompact } from "./format";
-  import { go, openAccount, openRetirement } from "./nav.svelte";
+  import { go, openAccount, openFreelance, openRetirement } from "./nav.svelte";
 
   let {
     scope,
@@ -133,7 +133,10 @@
         {#if ind.ceilings.accounts.length === 0}<p class="muted small">Aucun livret ni PEA dans le périmètre.</p>{/if}
         {#each ind.ceilings.per as p}
           <p class="small">Plafond de déduction PER{persons.length > 1 && p.person_id !== null ? ` de ${persons.find((x) => x.id === p.person_id)?.name ?? "?"}` : ""} : <b class="num">{money0(p.ceiling_cents)}</b>
-            {#if p.from_payslips}
+            {#if p.from_invoices}
+              <span class="muted">Calculé sur ton revenu d'indépendant d'après tes factures ({money0(p.professional_income_cents)} par an{p.from_payslips ? ", salaires compris" : ""}, après abattement micro). Au réel, le plafond Madelin peut être plus élevé : il est indiqué dans Revenus › Indépendant. Le montant exact figure sur ton avis d'impôt.</span>
+              <button class="bridge small" onclick={() => openFreelance()}>Voir mes factures</button>
+            {:else if p.from_payslips}
               <span class="muted">Calculé sur le net imposable de tes bulletins de paie ({money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt (rubrique « plafond épargne retraite »), avec les plafonds non utilisés des années passées (reportables 5 ans à partir de ceux de 2026).</span>
               <button class="bridge small" onclick={() => go("budget", "salaire")}>Saisir mon avis d'impôt</button>
             {:else}

@@ -85,6 +85,9 @@ pub struct Inputs<'a> {
     /// Net imposable annuel des salaires d'après les bulletins de paie, par personne :
     /// prioritaire sur le budget pour le plafond PER.
     pub salary_taxable: &'a BTreeMap<i64, Cents>,
+    /// Revenu professionnel annuel d'indépendant d'après les factures (après
+    /// abattement micro ou au réel), par personne : prioritaire sur le budget.
+    pub freelance_pro: &'a BTreeMap<i64, Cents>,
     /// Cours du MSCI World (ETF en euros) pour comparer les performances, s'ils sont en cache.
     pub msci_world: Option<&'a BTreeMap<NaiveDate, f64>>,
     /// Argent réservé aux projets d'épargne, par compte (projects::Summary) :
@@ -331,6 +334,9 @@ pub struct PerCeiling {
     pub ceiling_cents: Cents,
     /// Calculé sur le net imposable des bulletins de paie (sinon estimé depuis le budget).
     pub from_payslips: bool,
+    /// Revenu d'indépendant calculé d'après les factures.
+    #[serde(default)]
+    pub from_invoices: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1279,8 +1285,20 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         e.0 += annual;
         e.1 += crate::salary::tax::taxable_from_salaries(inp.salary_taxable[p]) as f64;
     }
+    // Les factures donnent le vrai revenu d'indépendant (après abattement micro) :
+    // elles remplacent la ligne « Revenu d'indépendant » du budget.
+    let from_invoices: Vec<i64> = inp.freelance_pro.keys().copied().filter(|p| inp.persons.contains(p)).collect();
+    for p in &from_invoices {
+        let annual = inp.freelance_pro[p] as f64;
+        let e = pro.entry(Some(*p)).or_default();
+        e.0 += annual;
+        e.1 += annual;
+    }
     for l in inp.profile.incomes.iter().filter(|l| l.kind.is_professional()) {
         if l.kind != IncomeKind::Independant && l.person_id.is_some_and(|p| from_slips.contains(&p)) {
+            continue;
+        }
+        if l.kind == IncomeKind::Independant && l.person_id.is_some_and(|p| from_invoices.contains(&p)) {
             continue;
         }
         let f = line_factor(l.person_id, inp, hh);
@@ -1305,6 +1323,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
             professional_income_cents: c(annual),
             ceiling_cents: c((base * 0.10).clamp(floor, cap)),
             from_payslips: person_id.is_some_and(|p| from_slips.contains(&p)),
+            from_invoices: person_id.is_some_and(|p| from_invoices.contains(&p)),
         })
         .collect();
     Ceilings { accounts, maturities, per }

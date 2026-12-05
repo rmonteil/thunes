@@ -1,0 +1,236 @@
+use super::*;
+
+fn d(s: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+}
+
+fn bnc() -> Activity {
+    Activity {
+        id: 1,
+        person_id: 1,
+        name: "Conseil".into(),
+        regime: Regime::MicroBnc,
+        artisan: false,
+        liberatoire: false,
+        vat_liable: false,
+        quarterly: false,
+        started_on: Some(d("2024-03-01")),
+        rate_override: None,
+        expense_rate: None,
+        archived: false,
+    }
+}
+
+fn inv(id: i64, issued: &str, ht: Cents, paid: Option<&str>) -> Invoice {
+    Invoice {
+        id,
+        activity_id: 1,
+        number: format!("2026-{id:03}"),
+        client: "ACME SAS".into(),
+        issued_on: Some(d(issued)),
+        amount_ht_cents: ht,
+        paid_on: paid.map(d),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn cotisations_micro_2026() {
+    let a = bnc();
+    let s = split(&a, 1_000_00, 2026);
+    // 25,6 % + CFP 0,2 %
+    assert_eq!((s.social_cents, s.cfp_cents, s.liberatoire_cents, s.net_cents), (256_00, 2_00, 0, 742_00));
+    let lib = Activity { liberatoire: true, ..a.clone() };
+    assert_eq!(split(&lib, 1_000_00, 2026).liberatoire_cents, 22_00);
+    // Barème de l'année d'encaissement
+    assert_eq!(split(&a, 1_000_00, 2025).social_cents, 246_00);
+    let vente = Activity { regime: Regime::MicroVente, artisan: true, ..a.clone() };
+    let s = split(&vente, 1_000_00, 2026);
+    assert_eq!((s.social_cents, s.cfp_cents), (123_00, 3_00));
+    // Taux personnalisé (ACRE)
+    let acre = Activity { rate_override: Some(0.128), ..a };
+    assert_eq!(split(&acre, 1_000_00, 2026).social_cents, 128_00);
+}
+
+#[test]
+fn revenu_imposable_et_per() {
+    let a = bnc();
+    // 34 % d'abattement
+    assert_eq!(taxable(&a, 30_000_00, 2026), (19_800_00, 19_800_00));
+    // abattement minimal de 305 €
+    assert_eq!(taxable(&a, 400_00, 2026), (95_00, 95_00));
+    // versement libératoire : rien au barème, mais revenu pro pour le PER
+    let lib = Activity { liberatoire: true, ..a.clone() };
+    assert_eq!(taxable(&lib, 30_000_00, 2026), (0, 19_800_00));
+    // réel : CA - charges - cotisations
+    let reel = Activity { regime: Regime::Reel, expense_rate: Some(0.2), ..a };
+    let (t, _) = taxable(&reel, 100_000_00, 2026);
+    assert_eq!(t, 80_000_00 - 24_800_00);
+    // Madelin : 10 % + 15 % entre 1 et 8 PASS ; plancher 10 % du PASS
+    assert_eq!(madelin_ceiling(0), 4_806_00);
+    assert_eq!(madelin_ceiling(100_000_00), 10_000_00 + 7_791_00);
+}
+
+#[test]
+fn statut_et_controles() {
+    let today = d("2026-06-15");
+    let mut i = inv(1, "2026-04-01", 1_000_00, None);
+    assert_eq!(i.status(today), InvoiceStatus::EnRetard);
+    i.due_on = Some(d("2026-07-01"));
+    assert_eq!(i.status(today), InvoiceStatus::EnAttente);
+    i.paid_on = Some(d("2026-06-01"));
+    assert_eq!(i.status(today), InvoiceStatus::Payee);
+    assert!(i.validate(today).is_ok());
+    i.paid_on = Some(d("2026-07-01"));
+    assert!(i.validate(today).is_err());
+    let mut v = inv(2, "2026-04-01", 1_000_00, Some("2026-04-20"));
+    v.vat_cents = 200_00;
+    let checks = v.checks(Some(&bnc()), today);
+    assert!(checks.iter().any(|c| c.contains("franchise")));
+    v.vat_cents = 150_00;
+    let vat = Activity { vat_liable: true, ..bnc() };
+    assert!(v.checks(Some(&vat), today).iter().any(|c| c.contains("15,0 %")));
+}
+
+#[test]
+fn rapport_budget_et_alertes() {
+    let today = d("2026-11-10");
+    let a = bnc();
+    let mut invoices = vec![];
+    // 3 000 € HT encaissés chaque mois de 2025 et 2026 (jusqu'en octobre)
+    let mut id = 0;
+    for y in [2025, 2026] {
+        for m in 1..=12 {
+            if y == 2026 && m > 10 {
+                continue;
+            }
+            id += 1;
+            invoices.push(inv(id, &format!("{y}-{m:02}-01"), 3_000_00, Some(&format!("{y}-{m:02}-20"))));
+        }
+    }
+    // une facture en retard
+    invoices.push(inv(99, "2026-09-01", 5_000_00, None));
+    let r = report(&[a.clone()], &invoices, &[1], today);
+    let st = &r.activities[0];
+    assert_eq!(st.revenue_ytd_cents, 30_000_00);
+    assert_eq!(st.overdue_count, 1);
+    assert_eq!(st.unpaid_cents, 5_000_00);
+    assert_eq!(st.ca_cap_cents, Some(83_600_00));
+    // ≈ 36 000 € projetés : sous le seuil de TVA de 37 500 €
+    assert!(st.revenue_projected_cents > 34_000_00 && st.revenue_projected_cents < 37_500_00);
+    assert!(r.alerts.iter().any(|a| a.title.contains("retard")));
+    // Déclaration d'octobre (close) puis novembre (en cours)
+    assert_eq!(st.declarations.len(), 2);
+    assert_eq!(st.declarations[0].label, "octobre 2026");
+    assert_eq!(st.declarations[0].revenue_cents, 3_000_00);
+    assert_eq!(st.declarations[0].due_cents, 774_00);
+    assert_eq!(st.declarations[0].deadline, d("2026-11-30"));
+    assert!(r.alerts.iter().any(|a| a.title.contains("déclaration URSSAF")));
+    // Budget : 12 derniers mois = déc. 2025 à nov. 2026, 11 encaissements
+    let p = &r.persons[0];
+    assert_eq!(p.months, 12);
+    let expected_net = (split(&a, 3_000_00, 2025).net_cents + 10 * split(&a, 3_000_00, 2026).net_cents) / 12;
+    assert!((p.net_monthly_cents - expected_net).abs() <= 1);
+    // Activité ouverte avant février 2025 : l'impôt part de 2025 (36 000 € × 66 %)
+    assert_eq!(p.basis, "2025");
+    assert_eq!(p.taxable_cents, 23_760_00);
+    assert_eq!(linked_monthly(&[a], &invoices, 1, today), Some(p.net_monthly_cents));
+}
+
+#[test]
+fn seuils_tva_et_plafond_proratises() {
+    let today = d("2026-09-30");
+    let a = Activity { started_on: Some(d("2026-07-01")), ..bnc() };
+    let invoices = vec![inv(1, "2026-07-01", 20_000_00, Some("2026-07-10")), inv(2, "2026-08-01", 2_000_00, Some("2026-08-10"))];
+    let r = report(&[a], &invoices, &[1], today);
+    let st = &r.activities[0];
+    // créée le 1er juillet : 184 jours sur 365
+    assert_eq!(st.vat_threshold_cents, Some((37_500_00f64 * 184.0 / 365.0).round() as Cents));
+    assert!(r.alerts.iter().any(|x| x.level == "urgent" && x.title.contains("TVA")));
+    // activité récente : impôt sur les mois écoulés ramenés à l'année
+    assert!(r.persons[0].basis.contains("derniers mois"));
+}
+
+#[test]
+fn trimestriel() {
+    let a = Activity { quarterly: true, ..bnc() };
+    let today = d("2026-04-20");
+    let invs = vec![inv(1, "2026-01-05", 1_000_00, Some("2026-02-01")), inv(2, "2026-04-05", 500_00, Some("2026-04-10"))];
+    let refs: Vec<&Invoice> = invs.iter().collect();
+    let ds = declarations(&a, &refs, today);
+    assert_eq!(ds[0].label, "1er trimestre 2026");
+    assert_eq!(ds[0].deadline, d("2026-04-30"));
+    assert_eq!(ds[0].revenue_cents, 1_000_00);
+    assert_eq!(ds[1].label, "2e trimestre 2026");
+    assert!(ds[1].running);
+    // après le 30 avril, le 1er trimestre est déclaré : seule la période en cours reste
+    let ds = declarations(&a, &refs, d("2026-05-02"));
+    assert_eq!(ds.len(), 1);
+    assert_eq!(ds[0].deadline, d("2026-07-31"));
+}
+
+#[test]
+fn rapprochement_des_paiements() {
+    let mut a = inv(1, "2026-03-01", 1_000_00, None);
+    a.vat_cents = 200_00;
+    let mut b = inv(2, "2026-03-05", 1_000_00, None);
+    b.vat_cents = 200_00;
+    b.client = "Globex".into();
+    let credits = [
+        Credit { id: 10, account_id: 5, date: d("2026-02-20"), label: "VIR ACME", amount_cents: 1_200_00 },
+        Credit { id: 11, account_id: 5, date: d("2026-03-20"), label: "VIR SEPA GLOBEX CORP", amount_cents: 1_200_00 },
+        Credit { id: 12, account_id: 5, date: d("2026-03-25"), label: "VIR SEPA ACME SAS", amount_cents: 1_200_00 },
+    ];
+    let m = match_payments(&[a, b], &credits);
+    // avant l'émission : écarté ; le nom du client départage
+    assert_eq!(m.iter().map(|x| (x.invoice_id, x.operation_id)).collect::<Vec<_>>(), [(1, 12), (2, 11)]);
+}
+
+#[test]
+fn lecture_facture_franchise() {
+    let text = "\
+Jeanne Martin - Graphiste                         SIRET 123 456 789 00012
+FACTURE N° 2026-014
+Date de facture : 12/03/2026
+Facturé à :
+Boulangerie Dupont SARL
+12 rue des Lilas 69000 Lyon
+Désignation                     Quantité    Prix unitaire     Total
+Création de logo                1           800,00            800,00
+Déclinaison carte de visite     1           150,00            150,00
+Total HT                                                      950,00
+TVA non applicable, art. 293 B du CGI
+Net à payer                                                   950,00 €
+Date d'échéance : 11/04/2026
+";
+    let d0 = pdf::parse_lines(&pdf::lines_for_tests(text));
+    assert_eq!(d0.invoice.number, "2026-014");
+    assert_eq!(d0.invoice.client, "Boulangerie Dupont SARL");
+    assert_eq!(d0.invoice.issued_on, Some(d("2026-03-12")));
+    assert_eq!(d0.invoice.due_on, Some(d("2026-04-11")));
+    assert_eq!((d0.invoice.amount_ht_cents, d0.invoice.vat_cents), (950_00, 0));
+    assert!(d0.vat_exempt_mention);
+    assert_eq!(d0.found, 4);
+}
+
+#[test]
+fn lecture_facture_avec_tva() {
+    let text = "\
+ACME CONSEIL EURL                  N° TVA intracommunautaire : FR12 123456789
+Facture                            F-0042
+Client : Globex Corporation
+Date : 05/10/2026
+Mission de conseil octobre         10 jours     500,00      5 000,00
+Total HT                                                    5 000,00
+TVA 20 %                                                    1 000,00
+Total TTC                                                   6 000,00
+Facture acquittée le 20/10/2026
+";
+    let d0 = pdf::parse_lines(&pdf::lines_for_tests(text));
+    assert_eq!(d0.invoice.number, "F-0042");
+    assert_eq!(d0.invoice.client, "Globex Corporation");
+    assert_eq!(d0.invoice.issued_on, Some(d("2026-10-05")));
+    assert_eq!(d0.invoice.paid_on, Some(d("2026-10-20")));
+    assert_eq!((d0.invoice.amount_ht_cents, d0.invoice.vat_cents), (5_000_00, 1_000_00));
+    assert!(d0.notes.is_empty(), "{:?}", d0.notes);
+}
