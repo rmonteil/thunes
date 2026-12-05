@@ -56,6 +56,7 @@ export const SECTIONS: Section[] = [
       { tab: "flux", label: "Vue d'ensemble", question: "Ce qui rentre, ce qui sort, et ce que tu épargnes chaque mois.", keywords: "revenus dépenses épargne budget prévu" },
       { tab: "operations", label: "Opérations", question: "Toutes tes opérations bancaires, à rechercher et à classer.", keywords: "transactions classer catégories" },
       { tab: "salaire", label: "Salaire et impôts", question: "Tes bulletins de paie, ton salaire face à l'inflation et ton impôt.", keywords: "bulletin paie avis impôt tmi" },
+      { tab: "passifs", label: "Revenus passifs", question: "Ce que ton patrimoine te rapporte sans travailler : intérêts, loyers et dividendes.", keywords: "intérêts livret quinzaine loyers dividendes coupons rente fire indépendance" },
       { tab: "commun", label: "Compte commun", question: "Combien chacun doit verser sur le compte commun ce mois-ci.", keywords: "virement couple", needs: "joint" },
     ],
   },

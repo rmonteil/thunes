@@ -5,6 +5,7 @@
   import CashFlow from "./CashFlow.svelte";
   import JointAccount from "./JointAccount.svelte";
   import Operations from "./Operations.svelte";
+  import PassiveIncome from "./PassiveIncome.svelte";
   import Salary from "./Salary.svelte";
   import { nav, openImport } from "./nav.svelte";
 
@@ -23,6 +24,8 @@
     <CashFlow {scope} {persons} {version} {onChanged} />
   {:else if nav.budgetTab === "salaire"}
     <Salary {scope} {persons} {version} {onChanged} />
+  {:else if nav.budgetTab === "passifs"}
+    <PassiveIncome {scope} {version} />
   {:else if nav.budgetTab === "operations"}
     <Operations {scope} {accounts} {version} {onChanged} />
   {:else}
