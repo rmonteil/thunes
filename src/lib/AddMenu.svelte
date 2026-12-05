@@ -4,7 +4,7 @@
   import { onMount, tick } from "svelte";
   import type { Account } from "./api";
   import { INVESTMENT_KINDS, KIND_LABELS } from "./format";
-  import { go, importFiles, openAccount, openGift, openImport, openNewPerson, openPayslipForm, openTaxNotice } from "./nav.svelte";
+  import { go, importFiles, openAccount, openGift, openImport, openNewPerson, openPayslipForm, openProjectForm, openTaxNotice } from "./nav.svelte";
 
   type Action = "add-account" | "add-property";
   let { onClose, onAction, accounts = [] }: { onClose: () => void; onAction: (a: Action) => void; accounts?: Account[] } = $props();
@@ -40,6 +40,8 @@
       keywords: "versement valeur mise à jour total versé pea assurance vie per", run: () => {} },
     { id: "bien", label: "J'achète un bien ou je prends un crédit", hint: "Le bien, son prêt et l'assurance emprunteur", where: "Patrimoine › Immobilier et crédits",
       keywords: "maison appartement immobilier prêt emprunt crédit", run: () => { go("patrimoine", "immobilier"); onAction("add-property"); } },
+    { id: "projet", label: "Je prépare un projet", hint: "Voyage, voiture, apport, travaux : montant, date et effort par mois", where: "Objectifs › Mon plan d'épargne",
+      keywords: "projet voyage voiture vacances apport achat travaux études mettre de côté économiser objectif", run: () => openProjectForm() },
     { id: "impot", label: "J'ai reçu mon avis d'impôt", hint: "Il donne ta tranche d'imposition exacte à tous les calculs", where: "Budget › Salaire et impôts",
       keywords: "avis impôt tmi revenu fiscal", run: () => openTaxNotice() },
     { id: "donation", label: "J'ai fait ou reçu une donation", hint: "Argent, bien, nue-propriété", where: "Famille › Donations",

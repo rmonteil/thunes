@@ -23,6 +23,7 @@ pub mod loan_table;
 pub mod model;
 pub mod people;
 pub mod projection;
+pub mod projects;
 pub mod realestate;
 pub mod retirement;
 pub mod salary;

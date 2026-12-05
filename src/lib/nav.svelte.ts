@@ -77,7 +77,7 @@ export const nav = $state<{
   resume: null,
 });
 
-export type Intent = "payslip" | "payslip_queue" | "tax_notice" | "new_person" | "retirement_import";
+export type Intent = "payslip" | "payslip_queue" | "tax_notice" | "new_person" | "new_project" | "retirement_import";
 
 /** Budget › Salaire et impôts, formulaire d'un nouveau bulletin ouvert. */
 export function openPayslipForm() {
@@ -95,6 +95,12 @@ export function openPayslipQueue() {
 export function openTaxNotice() {
   nav.intent = "tax_notice";
   go("budget", "salaire");
+}
+
+/** Objectifs › Mon plan d'épargne, saisie d'un nouveau projet (voyage, voiture, apport…) ouverte. */
+export function openProjectForm() {
+  nav.intent = "new_project";
+  go("objectifs", "plan");
 }
 
 /** Objectifs › Ma retraite ; `import` ouvre aussitôt le choix du relevé de carrière. */

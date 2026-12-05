@@ -78,9 +78,19 @@
       .join(" · ");
   }
 
+  /** Projets d'épargne portés par ce compte (passerelle vers Objectifs). */
+  let projects = $state<{ name: string; whole: boolean; cents: number }[]>([]);
+  async function loadProjects() {
+    const s = await api.projectsOverview();
+    projects = s.projects
+      .filter((p) => p.project.account_id === account.id)
+      .map((p) => ({ name: p.project.name, whole: p.project.whole_account, cents: p.saved_cents }));
+  }
+
   let panel: HTMLElement | undefined = $state();
   async function load(resetInputs = true) {
     if (resetInputs) loadClause().catch(() => {});
+    loadProjects().catch(() => (projects = []));
     [valuations, dm] = await Promise.all([api.listValuations(account.id), api.accountDismemberment(account.id)]);
     hasDonation = dm ? (await api.transmissionReport()).donations.some((d) => d.account_id === account.id) : true;
     if (!resetInputs) return;
@@ -527,6 +537,16 @@
         {#if showFee}Frais de gestion + frais des supports : ils comptent dans les projections et le coût sur 20 ans.{/if}
         {#if showOpened} {OPENED_HELP[account.kind]}{/if}
       </p>
+    </section>
+  {/if}
+
+  {#if projects.length}
+    <section class="meta">
+      <h3 class="muted">Projets</h3>
+      {#each projects as p}
+        <p class="small-note">{p.whole ? `Compte dédié au projet « ${p.name} »` : `${money0(p.cents)} réservés au projet « ${p.name} »`}</p>
+      {/each}
+      <button class="btn ghost small" onclick={() => { go("objectifs", "plan"); onClose(); }}>Voir mes projets →</button>
     </section>
   {/if}
 
