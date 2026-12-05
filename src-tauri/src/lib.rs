@@ -1,6 +1,7 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
 mod crypto;
+mod dossier;
 mod dragdrop;
 mod drafts;
 mod finance;
@@ -131,8 +132,9 @@ async fn change_password(state: State<'_, AppState>, old: String, new: String) -
 }
 
 #[tauri::command]
-fn lock(state: State<'_, AppState>) {
+fn lock(app: AppHandle, state: State<'_, AppState>) {
     *state.store.lock().expect("verrou empoisonné") = None;
+    dossier::wipe_open_files(&app);
 }
 
 #[tauri::command]
@@ -384,6 +386,8 @@ pub fn run() {
             // ~/.local/share/fr.thunes.app sous Ubuntu
             let dir = app.path().app_data_dir()?;
             app.manage(AppState { paths: VaultPaths::in_dir(&dir), store: Mutex::new(None) });
+            // Copies en clair de documents ouverts lors d'une session précédente.
+            dossier::wipe_open_files(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -504,6 +508,16 @@ pub fn run() {
             salary::household_tax_estimate,
             salary::set_tax_notice,
             dragdrop::read_dropped_file,
+            dossier::documents_list,
+            dossier::document_add,
+            dossier::document_update,
+            dossier::document_delete,
+            dossier::document_open,
+            dossier::document_save_copy,
+            dossier::dossier_view,
+            dossier::dossier_save,
+            dossier::dossier_print,
+            dossier::dossier_seal,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");

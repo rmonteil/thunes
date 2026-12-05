@@ -1795,3 +1795,129 @@ export interface PendingWork {
   summary: string;
   updated_at: string;
 }
+
+// ------------------------------------------------------------ coffre de documents et dossier pour mes proches
+
+export type DocKind = "contrat" | "releve" | "pret" | "acte" | "testament" | "avis_impot" | "identite" | "assurance" | "facture" | "autre";
+export const DOC_KIND_LABELS: Record<DocKind, string> = {
+  contrat: "Contrat",
+  releve: "Relevé",
+  pret: "Prêt",
+  acte: "Acte notarié",
+  testament: "Testament",
+  avis_impot: "Avis d'impôt",
+  identite: "Papiers de famille",
+  assurance: "Assurance",
+  facture: "Facture",
+  autre: "Autre",
+};
+export interface DocumentInfo {
+  id: number;
+  account_id: number | null;
+  title: string;
+  kind: DocKind;
+  file_name: string;
+  mime: string;
+  size: number;
+  sha256: string;
+  doc_date: string | null;
+  note: string;
+  in_dossier: boolean;
+  created_at: string;
+}
+export interface DocumentEdit {
+  account_id: number | null;
+  title: string;
+  kind: DocKind;
+  doc_date: string | null;
+  note: string;
+  in_dossier: boolean;
+}
+export type ContactRole = "notaire" | "banquier" | "conseiller_patrimoine" | "assureur" | "comptable" | "avocat" | "employeur" | "medecin" | "proche" | "autre";
+export const CONTACT_ROLE_LABELS: Record<ContactRole, string> = {
+  notaire: "Notaire",
+  banquier: "Banquier",
+  conseiller_patrimoine: "Conseiller en patrimoine",
+  assureur: "Assureur",
+  comptable: "Expert-comptable",
+  avocat: "Avocat",
+  employeur: "Employeur",
+  medecin: "Médecin",
+  proche: "Proche de confiance",
+  autre: "Autre",
+};
+export interface Contact {
+  role: ContactRole;
+  name: string;
+  organisation: string;
+  phone: string;
+  email: string;
+  note: string;
+}
+export interface Wishes {
+  message: string;
+  will: string;
+  funeral: string;
+  originals: string;
+  digital: string;
+  urgent: string;
+  other: string;
+}
+export interface DossierInput {
+  contacts: Contact[];
+  wishes: Wishes;
+  password_hint: string;
+  sealed_on: string | null;
+}
+export interface DossierMissing {
+  text: string;
+  /** `contacts`, `wishes:<champ>`, `clause:<compte>`, `documents`, `seal`. */
+  action: string;
+}
+export interface DossierSummary {
+  generated_on: string;
+  owner_name: string;
+  accounts: { id: number }[];
+  contracts: { account_id: number }[];
+  properties: { account_id: number }[];
+  debts: { id: number }[];
+  contacts: Contact[];
+  document_count: number;
+  document_bytes: number;
+  sealed_on: string | null;
+  missing: DossierMissing[];
+}
+export interface DossierView {
+  input: DossierInput;
+  dossier: DossierSummary;
+  html: string;
+}
+export interface SealedDossier {
+  path: string;
+  documents: number;
+  bytes: number;
+}
+
+export const docsApi = {
+  list: () => invoke<DocumentInfo[]>("documents_list"),
+  /** Le fichier passe en binaire brut (pas en JSON), sa description dans un en-tête. */
+  add: async (file: File, accountId: number | null, kind?: DocKind) => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const meta = { file_name: file.name, mime: file.type || null, account_id: accountId, title: "", kind: kind ?? null };
+    return invoke<DocumentInfo>("document_add", bytes, { headers: { "x-doc": encodeURIComponent(JSON.stringify(meta)) } });
+  },
+  update: (id: number, edit: DocumentEdit) => invoke<DocumentInfo>("document_update", { id, edit }),
+  remove: (id: number) => invoke<void>("document_delete", { id }),
+  open: (id: number) => invoke<void>("document_open", { id }),
+  saveCopy: (id: number) => invoke<string>("document_save_copy", { id }),
+  dossier: () => invoke<DossierView>("dossier_view"),
+  saveDossier: (input: DossierInput) => invoke<DossierInput>("dossier_save", { input }),
+  print: () => invoke<void>("dossier_print"),
+  seal: (password: string, withDocuments: boolean) => invoke<SealedDossier>("dossier_seal", { request: { password, withDocuments } }),
+};
+
+/** « 1,2 Mo », « 34 ko ». */
+export function fileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo`;
+  return `${Math.max(1, Math.ceil(bytes / 1024))} ko`;
+}

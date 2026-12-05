@@ -65,6 +65,7 @@ pub(crate) fn report(s: &Store, today: NaiveDate) -> Result<Report> {
         crypto_txs,
         crypto_issues: &crypto_issues,
         last_backup,
+        dossier_sealed: s.dossier_input()?.sealed_on,
         dismissed: &dismissed,
     }))
 }

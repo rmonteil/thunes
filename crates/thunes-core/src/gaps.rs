@@ -165,6 +165,8 @@ pub struct Inputs<'a> {
     /// Points à vérifier dans l'historique crypto, par code.
     pub crypto_issues: &'a BTreeMap<String, usize>,
     pub last_backup: Option<NaiveDate>,
+    /// Dernier fichier chiffré remis aux proches (Famille › Dossier pour mes proches).
+    pub dossier_sealed: Option<NaiveDate>,
     pub dismissed: &'a HashSet<String>,
 }
 
@@ -744,6 +746,20 @@ pub fn report(inp: &Inputs) -> Report {
                 account_id: Some(id),
             }));
         }
+    }
+
+    // Dossier pour mes proches : dès qu'il y a une famille et des comptes à retrouver.
+    let has_family = inp.persons.iter().any(|p| p.id != inp.me && !p.archived && p.death_date.is_none());
+    if has_family && !accounts.is_empty() {
+        let fix = Some(Fix::view("famille", Some("dossier"), "Préparer le dossier"));
+        let missing = match inp.dossier_sealed {
+            Some(d) if (today - d).num_days() <= 365 => None,
+            Some(d) => gap("dossier".into(), Area::Transmission, Weight::Utile, "Dossier pour tes proches à refaire".into(),
+                format!("Le fichier remis à tes proches date du {} : comptes, contrats et contacts ont pu changer.", date_label(d)), fix, None),
+            None => gap("dossier".into(), Area::Transmission, Weight::Utile, "Dossier pour tes proches".into(),
+                "S'il t'arrivait quelque chose, sauraient-ils où sont tes comptes, tes contrats et qui appeler ? Thunes rassemble tout dans un fichier chiffré à leur confier.".into(), fix, None),
+        };
+        c.check(Weight::Utile, missing);
     }
 
     // ------------------------------------------------------------ immobilier

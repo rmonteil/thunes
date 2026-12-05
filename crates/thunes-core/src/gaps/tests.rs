@@ -73,6 +73,7 @@ impl F {
             crypto_txs: 0,
             crypto_issues: &issues,
             last_backup: self.last_backup,
+            dossier_sealed: None,
             dismissed: &self.dismissed,
         })
     }

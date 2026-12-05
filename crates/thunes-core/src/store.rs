@@ -19,9 +19,12 @@ mod salary;
 mod crypto;
 mod deposits;
 mod drafts;
+mod documents;
+mod dossier;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};
 pub use salary::{QueueAdd, QueuedPayslip};
+pub use documents::{DOCUMENT_MAX_BYTES, DocKind, DocumentEdit, DocumentInfo, NewDocument, mime_for, safe_file_name};
 pub use drafts::{DRAFT_MAX_BYTES, Draft, PendingWork};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
 
@@ -360,6 +363,7 @@ impl Store {
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
         let mut store = Self { conn };
         store.migrate()?;
+        store.ensure_documents()?;
         store.refresh_all_deposit_estimates()?;
         Ok(store)
     }

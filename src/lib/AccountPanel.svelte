@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type Dismemberment as DM, type Valuation } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
+  import DocumentList from "./DocumentList.svelte";
   import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, money0, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
@@ -539,6 +540,11 @@
       </button>
     </section>
   {/if}
+
+  <section class="meta">
+    <h3 class="muted">Documents</h3>
+    <DocumentList accountId={account.id} compact />
+  </section>
 
   <div class="list">
     <h3 class="muted">Historique {showInvested ? "des valeurs et versements" : "des valeurs"}</h3>
