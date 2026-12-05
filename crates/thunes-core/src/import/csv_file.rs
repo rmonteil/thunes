@@ -30,6 +30,9 @@ fn detect_columns(header: &[String]) -> Columns {
     let mut c = Columns::default();
     // « Valeur » quand une colonne « Solde » existe aussi : c'est le montant.
     let mut value_col: Option<usize> = None;
+    // Colonnes « Solde » : l'export BoursoBank en français en a deux, la
+    // première est le montant de l'opération, la seconde le solde après.
+    let mut soldes: Vec<usize> = Vec::new();
     for (i, raw) in header.iter().enumerate() {
         let h = normalize(raw).replace([' ', '\'', '.', '(', ')'], "");
         let is = |keys: &[&str]| keys.iter().any(|k| h.contains(k));
@@ -44,13 +47,14 @@ fn detect_columns(header: &[String]) -> Columns {
                 Some(_) if !value_date && h.contains("op") => c.date = Some(i),
                 _ => {}
             }
-        } else if is(&["accountnum", "numerocompte", "numcompte", "iban"]) {
+        } else if is(&["accountnum", "numerocompte", "numerodecompte", "numcompte", "n°compte", "n°decompte", "iban"]) {
             c.account_num = Some(i);
-        } else if is(&["accountlabel", "intitulecompte", "nomcompte"]) {
+        } else if is(&["accountlabel", "intitulecompte", "intituleducompte", "nomcompte", "nomducompte", "libellecompte", "libelleducompte"]) {
             c.account_label = Some(i);
         } else if is(&["franc"]) {
             // ancienne colonne « Montant(FRANCS) » de La Banque Postale : vide ou en double
         } else if is(&["solde", "balance"]) {
+            soldes.push(i);
             if !c.balance_is_running {
                 c.balance = Some(i);
                 c.balance_is_running = true;
@@ -72,6 +76,10 @@ fn detect_columns(header: &[String]) -> Columns {
             // libellé principal d'abord ; les commentaires complètent
             c.label.push(i);
         }
+    }
+    if soldes.len() >= 2 && c.amount.is_none() && c.debit.is_none() && c.credit.is_none() {
+        c.amount = Some(soldes[0]);
+        c.balance = soldes.last().copied();
     }
     if let Some(v) = value_col {
         if c.balance.is_none() {
@@ -101,7 +109,25 @@ fn detect_delimiter(content: &str) -> u8 {
     best.0
 }
 
+/// Lit un CSV d'un seul compte. Un export qui en mélange plusieurs
+/// (BoursoBank « tous mes comptes ») : le compte qui a le plus d'opérations,
+/// les autres sont signalés ; l'import en masse les propose tous.
 pub fn parse(content: &str) -> Result<Parsed> {
+    let mut all = parse_all(content)?;
+    let n = all.len();
+    let best = (0..n).max_by_key(|&i| (all[i].operations.len(), std::cmp::Reverse(i))).unwrap_or(0);
+    let mut p = all.swap_remove(best);
+    if n > 1 {
+        p.notes.push(format!(
+            "Ce fichier contient {n} comptes : seul celui-ci est repris ici. L'import en masse les propose tous."
+        ));
+    }
+    Ok(p)
+}
+
+/// Lit un CSV : une lecture par compte présent dans le fichier (colonne
+/// « numéro de compte » avec plusieurs valeurs), sinon une seule.
+pub fn parse_all(content: &str) -> Result<Vec<Parsed>> {
     let delimiter = detect_delimiter(content);
     let rows: Vec<Vec<String>> = csv::ReaderBuilder::new()
         .delimiter(delimiter)
@@ -121,23 +147,60 @@ pub fn parse(content: &str) -> Result<Parsed> {
     let header = &rows[header_at];
     let cols = detect_columns(header);
     let normalized_all = normalize(content.get(..content.len().min(4000)).unwrap_or(content));
+    let data: Vec<&Vec<String>> = rows[header_at + 1..].iter().collect();
+    // Plusieurs comptes dans le même fichier : chacun est lu à part, sinon
+    // leurs opérations et leurs soldes se mélangeraient.
+    let mut groups: Vec<(String, Vec<&Vec<String>>)> = Vec::new();
+    if let Some(i) = cols.account_num {
+        for row in &data {
+            let key = row.get(i).map(|v| v.trim().to_owned()).unwrap_or_default();
+            match groups.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, g)) => g.push(row),
+                None => groups.push((key, vec![row])),
+            }
+        }
+        // lignes sans numéro (vides, totaux…) : rattachées au premier compte
+        if groups.len() > 1
+            && let Some(pos) = groups.iter().position(|(k, _)| k.is_empty())
+        {
+            let (_, orphans) = groups.remove(pos);
+            groups[0].1.extend(orphans);
+        }
+    }
+    if groups.len() <= 1 {
+        return Ok(vec![parse_section(header, &cols, &rows[..header_at], &data, &normalized_all)]);
+    }
+    Ok(groups
+        .into_iter()
+        .map(|(_, g)| parse_section(header, &cols, &rows[..header_at], &g, &normalized_all))
+        .filter(|p| !(p.operations.is_empty() && p.balances.is_empty() && p.invested.is_empty()))
+        .collect())
+}
 
+/// Lecture des lignes d'un compte.
+fn parse_section(
+    header: &[String],
+    cols: &Columns,
+    preamble: &[Vec<String>],
+    data: &[&Vec<String>],
+    normalized_all: &str,
+) -> Parsed {
     let mut p = Parsed { format: "CSV".into(), ..Default::default() };
     let header_norm: Vec<String> = header.iter().map(|h| normalize(h)).collect();
-    if header_norm.iter().any(|h| h == "accountbalance" || h == "dateop") {
+    if header_norm.iter().any(|h| h == "accountbalance" || h == "dateop" || h == "categorie parente") {
         p.format = "CSV BoursoBank".into();
         p.institution = Some("BoursoBank".into());
     } else if normalized_all.contains("compte tenu en") || normalized_all.contains("banque postale") {
         p.format = "CSV La Banque Postale".into();
         p.institution = Some("La Banque Postale".into());
     } else {
-        p.institution = guess_institution(&normalized_all);
+        p.institution = guess_institution(normalized_all);
     }
 
     // ---- préambule (La Banque Postale) : « Numéro Compte ; 0123… », « Solde (EUROS) ; 1 234,56 », « Date ; … »
     let mut preamble_balance = None;
     let mut preamble_date = None;
-    for row in &rows[..header_at] {
+    for row in preamble {
         let Some(key) = row.first().map(|k| normalize(k)) else { continue };
         let value = row.iter().skip(1).find(|v| !v.is_empty()).cloned().unwrap_or_default();
         if key.contains("solde") && !key.contains("franc") {
@@ -164,7 +227,7 @@ pub fn parse(content: &str) -> Result<Parsed> {
     let valuation_series = cols.amount.is_none() && cols.debit.is_none() && cols.credit.is_none();
     let mut series: Vec<SeriesRow> = Vec::new();
 
-    for row in &rows[header_at + 1..] {
+    for &row in data {
         if row.iter().all(|c| c.is_empty()) {
             continue;
         }
@@ -184,13 +247,7 @@ pub fn parse(content: &str) -> Result<Parsed> {
             }
         }
         let balance = parse_amount(get(row, cols.balance));
-        let label = cols
-            .label
-            .iter()
-            .map(|&i| get(row, Some(i)))
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
+        let label = join_labels(cols.label.iter().map(|&i| get(row, Some(i))));
         if valuation_series {
             let Some(value) = balance else {
                 skipped += 1;
@@ -219,7 +276,7 @@ pub fn parse(content: &str) -> Result<Parsed> {
         p.notes.push(format!("{skipped} ligne(s) ignorée(s) : date ou montant illisible."));
     }
     if valuation_series {
-        read_series(&mut p, series, &cols);
+        read_series(&mut p, series, cols);
     }
 
     // ---- soldes
@@ -256,7 +313,28 @@ pub fn parse(content: &str) -> Result<Parsed> {
             p.notes.push("Le solde indiqué en tête de fichier n'a pas de date : il est rattaché à la dernière opération.".into());
         }
     }
-    Ok(p)
+    p
+}
+
+/// Libellé d'une ligne à partir de ses colonnes de texte (libellé, libellé
+/// suggéré par la banque, commentaire). Une colonne qui ne fait que répéter
+/// une autre (« CHQ. N.123 » et « Chq. N.123 ») n'est pas reprise.
+fn join_labels<'a>(parts: impl Iterator<Item = &'a str>) -> String {
+    let key = |s: &str| normalize(s).chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let mut kept: Vec<(&str, String)> = Vec::new();
+    for part in parts.map(str::trim).filter(|s| !s.is_empty()) {
+        let k = key(part);
+        if kept.iter().any(|(_, prev)| prev.contains(&k)) {
+            continue;
+        }
+        // plus complet qu'une colonne déjà prise : il la remplace, à sa place
+        if let Some(slot) = kept.iter_mut().find(|(_, prev)| k.contains(prev.as_str())) {
+            *slot = (part, k);
+            continue;
+        }
+        kept.push((part, k));
+    }
+    kept.into_iter().map(|(s, _)| s).collect::<Vec<_>>().join(" · ")
 }
 
 /// Ligne d'un fichier sans colonne de montant : une date et une valeur.
@@ -465,6 +543,65 @@ mod tests {
         let csv = "Date;Libellé;Débit/Crédit\n02/12/2026;A;-10,00\n03/12/2026;B;25,00\n";
         let p = parse(csv).unwrap();
         assert_eq!(p.operations.iter().map(|o| o.amount_cents).collect::<Vec<_>>(), vec![-1000, 2500]);
+    }
+
+    /// Export BoursoBank en français : deux colonnes « Solde » (montant, puis
+    /// solde après l'opération), libellé suggéré, libellé du compte, et
+    /// plusieurs comptes dans le même fichier. Lu autrefois comme un relevé
+    /// « soldes seulement » : montants inventés par différence (chèque fantôme).
+    const BOURSO_FR: &str = "\u{feff}\"Date Opération\";\"Date Valeur\";Libellé;\"Libellé Suggéré\";Catégorie;\"Catégorie Parente\";Solde;Commentaire;\"Numéro Compte\";\"Libellé Compte\";Solde;Pointage\n\
+        2026-11-30;2026-11-30;\"CHQ. N.1000001\";\"Chq. N.1000001\";\"Chèques\";\"Divers\";\"-120,00\";;00040111111;\"CPT COURANT CAMILLE\";2290.00;Non\n\
+        2026-11-30;2026-11-30;\"CARTE 28/11/26 G20 CB*1234\";\"Supermarchés G20\";Alimentation;\"Vie quotidienne\";-8,94;;00040111111;\"CPT COURANT CAMILLE\";2410.00;Oui\n\
+        2026-11-28;2026-11-28;\"VIR SEPA ACME\";\"Acme\";Salaires;Revenus;\"3 210,00\";\"novembre\";00040111111;\"CPT COURANT CAMILLE\";2418.94;Oui\n\
+        2026-11-29;2026-11-29;\"VIR INTERNE\";\"\";Virements;\"Mouvements internes\";\"-1 000,00\";;00040222222;\"LIVRET A\";992.14;Non\n\
+        2026-11-02;2026-11-02;\"INTERETS\";\"\";Intérêts;Revenus;12,00;;00040222222;\"LIVRET A\";1992.14;Non\n";
+
+    #[test]
+    fn boursobank_french_export_two_solde_columns() {
+        let all = parse_all(&super::super::text::decode(BOURSO_FR.as_bytes())).unwrap();
+        assert_eq!(all.len(), 2, "un compte par numéro");
+        let p = &all[0];
+        assert_eq!(p.format, "CSV BoursoBank");
+        assert_eq!(p.account_hint.as_deref(), Some("CPT COURANT CAMILLE 00040111111"));
+        assert_eq!(
+            p.operations.iter().map(|o| (o.label.as_str(), o.amount_cents)).collect::<Vec<_>>(),
+            vec![
+                ("CHQ. N.1000001", -12000),
+                ("CARTE 28/11/26 G20 CB*1234 · Supermarchés G20", -894),
+                ("VIR SEPA ACME · novembre", 321000),
+            ]
+        );
+        assert!(!p.operations.iter().any(|o| o.label.contains("CPT COURANT")), "le nom du compte n'est pas un libellé");
+        // soldes de fin de journée : la ligne la plus récente du jour
+        assert_eq!(p.balances.iter().map(|b| (b.date, b.value_cents)).collect::<Vec<_>>(), vec![
+            (d("2026-11-28"), 241894),
+            (d("2026-11-30"), 229000),
+        ]);
+        let a = super::super::analyze(p, &[], &[], None, None, d("2026-12-04"));
+        assert!(!a.checks.iter().any(|c| c.title.contains("incohérent")), "{:?}", a.checks);
+
+        let livret = &all[1];
+        assert_eq!(livret.account_hint.as_deref(), Some("LIVRET A 00040222222"));
+        assert_eq!(livret.operations.iter().map(|o| o.amount_cents).collect::<Vec<_>>(), vec![-100000, 1200]);
+
+        // lecture simple : le compte qui a le plus d'opérations, l'autre signalé
+        let one = parse(BOURSO_FR).unwrap();
+        assert_eq!(one.operations.len(), 3);
+        assert!(one.notes.iter().any(|n| n.contains("2 comptes")));
+
+        // import en masse : les deux comptes, chacun avec son type
+        let many = super::super::parse_many("export-operations.csv", BOURSO_FR.as_bytes()).unwrap();
+        assert_eq!(many.len(), 2);
+        assert_eq!(many[0].account_kind, None);
+        assert_eq!(many[1].account_kind, Some(crate::model::AccountKind::LivretA));
+        assert_eq!(many[1].institution.as_deref(), Some("BoursoBank"));
+    }
+
+    #[test]
+    fn labels_repeated_in_another_column_are_dropped() {
+        assert_eq!(join_labels(["CHQ. N.1000001", "Chq. N.1000001", ""].into_iter()), "CHQ. N.1000001");
+        assert_eq!(join_labels(["PRLV EDF", "PRLV EDF ECH 03/11"].into_iter()), "PRLV EDF ECH 03/11");
+        assert_eq!(join_labels(["CARTE G20", "Supermarchés G20"].into_iter()), "CARTE G20 · Supermarchés G20");
     }
 
     #[test]

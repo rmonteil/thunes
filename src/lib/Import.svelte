@@ -580,8 +580,9 @@
         <thead><tr><th>Fichier</th><th>Compte</th><th>Période</th><th class="num">Opérations</th><th class="num">Valeurs</th><th>Importé</th><th></th></tr></thead>
         <tbody>
           {#each history as h (h.id)}
-            <tr>
-              <td class="file-name" title={h.file_name}>{h.file_name}<span class="muted small"> · {h.format}</span></td>
+            <tr class:misread={h.misread}>
+              <td class="file-name" title={h.file_name}>{h.file_name}<span class="muted small"> · {h.format}</span>
+                {#if h.misread}<div class="misread-note">Mal lu par une ancienne version : montants faux. Annule cet import puis réimporte le fichier.</div>{/if}</td>
               <td>{h.account_name}</td>
               <td>{h.period_start ? `${date(h.period_start)} → ${date(h.period_end!)}` : "—"}</td>
               <td class="num">{h.operations}</td>
@@ -592,7 +593,7 @@
                   <button class="btn danger small-btn" onclick={() => undo(h.id)}>Confirmer</button>
                   <button class="btn ghost small-btn" onclick={() => (confirmUndo = null)}>Non</button>
                 {:else}
-                  <button class="btn ghost small-btn" title="Retire les opérations et les valeurs ajoutées par cet import" onclick={() => (confirmUndo = h.id)}>Annuler l'import</button>
+                  <button class="btn small-btn" class:ghost={!h.misread} class:danger={h.misread} title="Retire les opérations et les valeurs ajoutées par cet import" onclick={() => (confirmUndo = h.id)}>Annuler l'import</button>
                 {/if}
               </td>
             </tr>
@@ -797,4 +798,6 @@
   .crypto { display: flex; flex-direction: column; gap: 10px; }
   .crow { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
   .crypto .actions { display: flex; gap: 8px; justify-content: flex-end; }
+  tr.misread td { background: color-mix(in srgb, var(--bad) 7%, transparent); }
+  .misread-note { color: var(--bad); font-size: 12px; white-space: normal; margin-top: 2px; }
 </style>

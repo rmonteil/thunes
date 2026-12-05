@@ -8,6 +8,7 @@
     type Account,
     type CategoryRule,
     type MatchKind,
+    type MisreadImport,
     type OperationFilter,
     type OperationRow,
     type OperationsOverview,
@@ -131,6 +132,38 @@
       offset: page ? offset : 0,
       limit: page ? PAGE : 5000,
     };
+  }
+
+  // Imports mal lus par une ancienne version (export CSV BoursoBank en
+  // français) : montants faux, à retirer puis réimporter.
+  let misread = $state<MisreadImport[]>([]);
+  let misreadBusy = $state(false);
+  let misreadDone = $state<string[]>([]);
+  async function loadMisread() {
+    try {
+      misread = await api.misreadImports();
+    } catch {
+      misread = [];
+    }
+  }
+  $effect(() => {
+    void version;
+    loadMisread();
+  });
+  async function removeMisread() {
+    misreadBusy = true;
+    try {
+      const files = misread.map((m) => m.file_name);
+      for (const m of misread) await api.undoImport(m.id);
+      misreadDone = [...new Set(files)];
+      await loadMisread();
+      onChanged();
+      load();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      misreadBusy = false;
+    }
   }
 
   let seq = 0;
@@ -304,6 +337,28 @@
     onRuleCreated={(m) => { ruleMsg = ""; rulePrompt = null; reviewMsg = m; load(); }} />
   {#if reviewMsg}<p class="ok">{reviewMsg}</p>{/if}
 
+  {#if misread.length}
+    {@const n = misread.reduce((t, m) => t + m.operations, 0)}
+    <div class="banner bad" role="alert">
+      <span>
+        <b>{n} opération{n > 1 ? "s" : ""} aux montants faux.</b>
+        {misread.length > 1 ? "Les fichiers" : "Le fichier"}
+        {#each misread as m, i}{i ? ", " : ""}« {m.file_name} » ({m.account_name}, importé le {date(m.imported_at.slice(0, 10))}){/each}
+        {misread.length > 1 ? "ont été mal lus" : "a été mal lu"} par une ancienne version de Thunes : les montants ont été déduits
+        d'une ligne à l'autre et le nom du compte ajouté aux libellés. Retire ces opérations, puis réimporte le fichier : il sera lu correctement.
+      </span>
+      <button class="btn danger small-btn" disabled={misreadBusy} onclick={removeMisread}>{misreadBusy ? "Retrait…" : "Retirer ces opérations"}</button>
+    </div>
+  {:else if misreadDone.length}
+    <div class="banner" role="status">
+      <span>C'est fait. Réimporte maintenant {misreadDone.length > 1 ? "les fichiers" : "le fichier"} {misreadDone.map((f) => `« ${f} »`).join(", ")} : chaque compte du fichier sera proposé à part.</span>
+      <span class="row">
+        <button class="btn small-btn" onclick={openImport}>Réimporter</button>
+        <button class="btn ghost small-btn" onclick={() => (misreadDone = [])}>Fermer</button>
+      </span>
+    </div>
+  {/if}
+
   {#if gaps.length}
     <div class="banner" role="note">
       <span>
@@ -468,6 +523,7 @@
   .pos { color: var(--good); }
   .banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 13px;
     background: color-mix(in srgb, var(--warn) 12%, transparent); border-radius: var(--radius-sm); padding: 8px 12px; }
+  .banner.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); }
   .filters { gap: 10px; }
   .period-row, .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .wrap-row { flex-wrap: wrap; }

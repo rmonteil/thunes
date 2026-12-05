@@ -34,7 +34,7 @@ pub use documents::{DOCUMENT_MAX_BYTES, DocKind, DocumentEdit, DocumentInfo, New
 pub use freelance::{InvoiceQueueAdd, QueuedInvoice};
 pub use securities::SecSave;
 pub use drafts::{DRAFT_MAX_BYTES, Draft, PendingWork};
-pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
+pub use imports::{ImportCommit, ImportRecord, ImportSummary, MisreadImport, ValuationToWrite};
 pub use retirement::PersonRetirement;
 
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.

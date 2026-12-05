@@ -59,6 +59,20 @@ pub struct ImportRecord {
     pub operations: i64,
     pub valuations: i64,
     pub imported_at: String,
+    /// Mal lu par une ancienne version (voir [`Store::misread_imports`]) :
+    /// à annuler puis refaire.
+    pub misread: bool,
+}
+
+/// Import à retirer puis refaire : voir [`Store::misread_imports`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MisreadImport {
+    pub id: i64,
+    pub account_id: i64,
+    pub account_name: String,
+    pub file_name: String,
+    pub imported_at: String,
+    pub operations: i64,
 }
 
 impl Store {
@@ -226,15 +240,28 @@ impl Store {
                 operations: r.get(7)?,
                 valuations: r.get(8)?,
                 imported_at: r.get(9)?,
+                misread: false,
             })
         })?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        let mut out: Vec<ImportRecord> = rows.collect::<std::result::Result<_, _>>()?;
+        let misread: HashSet<i64> = self.misread_imports()?.into_iter().map(|m| m.id).collect();
+        for r in &mut out {
+            r.misread = misread.contains(&r.id);
+        }
+        Ok(out)
     }
 
     /// Annule un import : retire ses opérations et les valeurs qu'il a écrites
     /// (sauf celles modifiées à la main depuis).
+    ///
+    /// Une opération que la banque a transmise depuis (rattachée à l'import,
+    /// même montant) reste : elle redevient une opération de la banque.
     pub fn undo_import(&self, import_id: i64) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE operations SET import_id = NULL, source = 'banque' WHERE import_id = ?1 AND external_id IS NOT NULL",
+            [import_id],
+        )?;
         tx.execute("DELETE FROM valuations WHERE import_id = ?1", [import_id])?;
         let n = tx.execute("DELETE FROM import_files WHERE id = ?1", [import_id])?;
         if n == 0 {
@@ -242,6 +269,45 @@ impl Store {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Imports mal lus par une ancienne version : un export CSV BoursoBank en
+    /// français (deux colonnes « Solde ») pris pour un relevé qui ne donne
+    /// que le solde après chaque opération. Les montants avaient été déduits
+    /// d'une ligne à l'autre, donc faux, et le nom du compte collé à chaque
+    /// libellé (« CHQ. N.123 · Chq. N.123 · CPT COURANT … »). On les
+    /// reconnaît à ce format et à leurs libellés faits de plusieurs colonnes.
+    pub fn misread_imports(&self) -> Result<Vec<MisreadImport>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT f.id, f.account_id, a.name, f.file_name, f.imported_at,
+                    COUNT(o.id), COALESCE(SUM(o.label LIKE '% · %'), 0)
+             FROM import_files f
+             JOIN accounts a ON a.id = f.account_id
+             LEFT JOIN operations o ON o.import_id = f.id
+             WHERE f.format LIKE '%soldes après chaque opération%'
+             GROUP BY f.id ORDER BY f.id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                MisreadImport {
+                    id: r.get(0)?,
+                    account_id: r.get(1)?,
+                    account_name: r.get(2)?,
+                    file_name: r.get(3)?,
+                    imported_at: r.get(4)?,
+                    operations: r.get(5)?,
+                },
+                r.get::<_, i64>(6)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (m, joined) = row?;
+            if m.operations > 0 && joined * 2 >= m.operations {
+                out.push(m);
+            }
+        }
+        Ok(out)
     }
 
     /// Opérations importées d'un compte, les plus récentes d'abord.
@@ -263,6 +329,69 @@ mod tests {
 
     fn d(s: &str) -> NaiveDate {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn misread_boursobank_import_is_found_and_undone() {
+        let s = Store::in_memory().unwrap();
+        let acc = s
+            .create_account(&NewAccount { name: "Compte courant perso".into(), institution: "BoursoBank".into(), kind: AccountKind::CompteCourant })
+            .unwrap();
+        let commit = |format: &str, hash: &str, ops: Vec<ParsedOp>| ImportCommit {
+            file_name: "export-operations.csv".into(),
+            file_hash: hash.into(),
+            format: format.into(),
+            account_hint: None,
+            account_id: Some(acc.id),
+            new_account: None,
+            operations: ops,
+            valuations: vec![ValuationToWrite { date: d("2026-11-30"), value_cents: -355652, invested_cents: None }],
+            fingerprints: None,
+        };
+        // ce qu'avait enregistré l'ancienne lecture (montants faux, nom du compte dans le libellé)
+        let bad = s
+            .commit_import(&commit("CSV (soldes après chaque opération)", "bad", vec![
+                ParsedOp { date: d("2026-11-30"), label: "CHQ. N.1000001 · Chq. N.1000001 · CPT COURANT CAMILLE".into(), amount_cents: -355652 },
+                ParsedOp { date: d("2026-11-28"), label: "VIR SEPA ACME · Acme · CPT COURANT CAMILLE".into(), amount_cents: 77100 },
+            ]))
+            .unwrap();
+        // un vrai relevé « solde seulement » (une seule colonne de libellé) n'est pas visé
+        let mut ok = commit("CSV (soldes après chaque opération)", "ok", vec![
+            ParsedOp { date: d("2026-10-02"), label: "VERSEMENT".into(), amount_cents: 10000 },
+        ]);
+        ok.valuations.clear();
+        s.commit_import(&ok).unwrap();
+        let found = s.misread_imports().unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].id, found[0].operations, found[0].account_name.as_str()), (bad.import_id, 2, "Compte courant perso"));
+
+        // la banque a transmis depuis une opération rattachée à cet import : elle reste
+        let r = s
+            .save_bank_operations(acc.id, &[crate::store::BankOp {
+                external_id: Some("B1".into()),
+                date: d("2026-11-28"),
+                value_date: None,
+                label: "VIR SEPA ACME".into(),
+                counterparty: None,
+                amount_cents: 77100,
+            }])
+            .unwrap();
+        assert_eq!(r.linked, 1);
+
+        s.undo_import(bad.import_id).unwrap();
+        assert!(s.misread_imports().unwrap().is_empty());
+        let left: Vec<(String, i64, String)> = s
+            .conn
+            .prepare("SELECT label, amount_cents, source FROM operations WHERE account_id = ?1 ORDER BY date")
+            .unwrap()
+            .query_map([acc.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(left.len(), 2, "{left:?}");
+        assert!(left.iter().any(|(_, a, src)| *a == 77100 && src == "banque"));
+        assert!(!left.iter().any(|(_, a, _)| *a == -355652), "le chèque fantôme est retiré");
+        assert!(!s.list_valuations(acc.id).unwrap().iter().any(|v| v.value_cents == -355652));
     }
 
     #[test]

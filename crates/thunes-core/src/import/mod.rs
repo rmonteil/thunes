@@ -109,13 +109,24 @@ pub fn parse(file_name: &str, bytes: &[u8]) -> Result<Parsed> {
 }
 
 /// Lit un fichier qui peut contenir plusieurs comptes (relevé PDF
-/// multi-comptes) : une lecture par compte. N'écrit rien.
+/// multi-comptes, export CSV de tous les comptes) : une lecture par compte.
+/// N'écrit rien.
 pub fn parse_many(file_name: &str, bytes: &[u8]) -> Result<Vec<Parsed>> {
     let lower = file_name.to_lowercase();
-    if !(bytes.starts_with(b"%PDF") || lower.ends_with(".pdf")) {
-        return parse(file_name, bytes).map(|p| vec![p]);
-    }
-    let mut all = pdf::parse_all(bytes)?;
+    let is_pdf = bytes.starts_with(b"%PDF") || lower.ends_with(".pdf");
+    let mut all = if is_pdf {
+        pdf::parse_all(bytes)?
+    } else {
+        let content = text::decode(bytes);
+        if lower.ends_with(".ofx") || lower.ends_with(".qfx") || content.contains("<OFX>") {
+            return parse(file_name, bytes).map(|p| vec![p]);
+        }
+        let all = csv_file::parse_all(&content)?;
+        if all.len() <= 1 {
+            return parse(file_name, bytes).map(|p| vec![p]);
+        }
+        all
+    };
     for p in &mut all {
         if p.institution.is_none() {
             p.institution = guess_institution(&text::normalize(file_name));
@@ -123,10 +134,12 @@ pub fn parse_many(file_name: &str, bytes: &[u8]) -> Result<Vec<Parsed>> {
     }
     all.retain(|p| !(p.operations.is_empty() && p.balances.is_empty() && p.invested.is_empty()));
     for p in &mut all {
-        p.account_kind = guess_kind(file_name, p, None);
+        // export de plusieurs comptes : le nom de chacun (« Livret A ») dit son type
+        let named = if is_pdf { None } else { p.account_hint.as_deref().and_then(|h| kind_in(&text::normalize(h))) };
+        p.account_kind = named.or_else(|| guess_kind(file_name, p, None));
     }
     if all.is_empty() {
-        return Err(Error::Invalid(format!("rien d'exploitable dans « {file_name} » (PDF) : ni opérations ni soldes reconnus")));
+        return Err(Error::Invalid(format!("rien d'exploitable dans « {file_name} » : ni opérations ni soldes reconnus")));
     }
     Ok(all)
 }
