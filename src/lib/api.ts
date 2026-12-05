@@ -1534,6 +1534,7 @@ export const api = {
   savePayslip: (payslip: Payslip) => invoke<number>("save_payslip", { payslip }),
   deletePayslip: (id: number) => invoke<void>("delete_payslip", { id }),
   payslipChecks: (payslip: Payslip) => invoke<string[]>("payslip_checks", { payslip }),
+  payslipEra: (month: string) => invoke<PayslipEra>("payslip_era", { month }),
   savePayExtra: (extra: PayExtra) => invoke<number>("save_pay_extra", { extra }),
   deletePayExtra: (id: number) => invoke<void>("delete_pay_extra", { id }),
   payslipRead: (bytes: number[]) => invoke<PayslipDraft[]>("payslip_read", { bytes }),
@@ -1606,6 +1607,20 @@ export interface PayExtra {
   placed: boolean;
   label: string;
 }
+/** Règles du bulletin selon son mois (prélèvement à la source, mutuelle…). */
+export interface PayslipEra {
+  month: string;
+  /** Prélèvement à la source (depuis janvier 2019). */
+  withholding: boolean;
+  /** Mutuelle d'entreprise obligatoire (depuis janvier 2016). */
+  health_mandatory: boolean;
+  employer_health_taxable: boolean;
+  clarified: boolean;
+  net_social: boolean;
+  overtime_exempt: boolean;
+  net_paid_label: string;
+  facts: { title: string; text: string }[];
+}
 export interface PayslipDraft {
   payslip: Payslip;
   evidence: Record<string, string>;
@@ -1650,6 +1665,8 @@ export interface SalaryYear {
   placed_cents: number;
   monthly_net_cents: number;
   tax_rate: number | null;
+  /** 2019 et après : impôt prélevé à la source. Avant, payé à part. */
+  withholding: boolean;
   net_to_gross: number | null;
   change: number | null;
   inflation: number;

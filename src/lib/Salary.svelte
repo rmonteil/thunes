@@ -8,7 +8,7 @@
   // et le plafond PER (Objectifs) part de leur net imposable.
   import {
     api, errorMessage,
-    type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type QueuedPayslip, type SalaryOverview, type Scope,
+    type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type PayslipEra, type QueuedPayslip, type SalaryOverview, type Scope,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
@@ -340,6 +340,32 @@
     const p = editing.p;
     if (p.tax_rate !== null && p.tax_cents === null && p.net_taxable_cents) p.tax_cents = Math.round(p.net_taxable_cents * p.tax_rate);
   }
+  // Règles du bulletin à sa date (source unique côté Rust) : pas d'impôt à la
+  // source avant 2019, mutuelle facultative avant 2016…
+  let era = $state<PayslipEra | null>(null);
+  $effect(() => {
+    const month = editing?.p.month ?? "";
+    if (!month) return void (era = null);
+    let stale = false;
+    api.payslipEra(month).then((e) => {
+      if (stale || !e) return;
+      era = e;
+      // Avant 2019 : le taux repris du dernier bulletin n'a pas de sens.
+      const p = editing?.p;
+      if (p && !e.withholding && p.tax_cents === null) p.tax_rate = null;
+    }).catch(() => (era = null));
+    return () => { stale = true; };
+  });
+  /** Champ sans objet à la date du bulletin : masqué, sauf s'il a déjà une valeur à corriger. */
+  function hidden(key: keyof Payslip, p: Payslip): boolean {
+    if (!era || era.withholding) return false;
+    return (key === "net_before_tax_cents" || key === "tax_cents") && !p[key];
+  }
+  function fieldLabel(f: { key: keyof Payslip; label: string }): string {
+    if (f.key === "net_paid_cents" && era) return era.net_paid_label;
+    if (f.key === "health_cents" && era && !era.health_mandatory) return "Mutuelle (ta part, si tu en avais une)";
+    return f.label;
+  }
   const suggestedNet = $derived.by(() => {
     const p = editing?.p;
     if (!p || p.net_paid_cents || p.net_before_tax_cents === null || p.tax_cents === null) return null;
@@ -576,7 +602,7 @@
                 <td>{y.year}{#if y.months < 12}<div class="muted small">{y.months} mois</div>{/if}</td>
                 <td class="num">{y.gross_cents ? money0(y.gross_cents) : "—"}</td>
                 <td class="num">{money0(y.net_taxable_cents)}</td>
-                <td class="num">{money0(y.tax_cents)}{#if y.tax_rate !== null}<div class="muted small">{shareOf(y.tax_rate)}</div>{/if}</td>
+                <td class="num">{#if !y.withholding && !y.tax_cents}<span class="muted" title="Avant 2019, l'impôt se payait à part : il n'apparaît pas sur les bulletins.">payé à part</span>{:else}{money0(y.tax_cents)}{/if}{#if y.tax_rate !== null}<div class="muted small">{shareOf(y.tax_rate)}</div>{/if}</td>
                 <td class="num">{money0(y.net_paid_cents)}</td>
                 <td class="num">{y.bonus_cents ? money0(y.bonus_cents) : "—"}</td>
                 <td class="num">{y.interessement_cents + y.participation_cents + y.abondement_cents ? money0(y.interessement_cents + y.participation_cents + y.abondement_cents) : "—"}
@@ -689,6 +715,12 @@
         <p class="muted small">Lu dans <b>{ed.file}</b>{queue.length ? ` (encore ${queue.length} après celui-ci)` : ""}. Compare chaque montant avec ton bulletin : la ligne d'où il vient est indiquée dessous. Rien ne compte avant ta validation. Tu peux fermer à tout moment, même l'application : la vérification reprendra ici, corrections comprises.</p>
         {#each ed.notes as n}<p class="field-warn">{n}</p>{/each}
       {/if}
+      {#if era && era.facts.length && ed.p.month.length === 7}
+        <details class="era" open={!era.withholding}>
+          <summary>Bulletin de {ed.p.month.slice(0, 4)} : {era.withholding ? "à savoir pour le lire" : "pas de prélèvement à la source, à savoir pour le lire"}</summary>
+          <ul>{#each era.facts as f}<li><b>{f.title}.</b> {f.text}</li>{/each}</ul>
+        </details>
+      {/if}
       <div class="form">
         {#if persons.length > 1}
           <label class="field"><span>Personne</span>
@@ -699,9 +731,9 @@
         <label class="field"><span>Employeur <Help entry={PAYSLIP_HELP.employer} /></span>
           <input class="input" list="employers" placeholder="Ex. : ACME SAS" bind:value={ed.p.employer} />
           <datalist id="employers">{#each ov?.employers ?? [] as e}<option value={e}></option>{/each}</datalist></label>
-        {#each AMOUNTS as f (f.key)}
+        {#each AMOUNTS.filter((f) => !hidden(f.key, ed.p)) as f (f.key)}
           {@const v = ed.p[f.key] as number | null}
-          <label class="field"><span>{f.label} <Help entry={PAYSLIP_HELP[f.key]} /></span>
+          <label class="field"><span>{fieldLabel(f)} <Help entry={PAYSLIP_HELP[f.key]} /></span>
             <div class="amount"><input class="input num" inputmode="decimal" placeholder={f.key === "net_paid_cents" ? "obligatoire" : "facultatif"}
               value={v ? amountField(v) : v === 0 && f.key === "tax_cents" ? "0" : ""} onchange={(e) => setAmount(f.key, e.currentTarget.value, e.currentTarget)} /><em>€</em></div>
             {#if ed.evidence[EVIDENCE_KEY[f.key] ?? ""]}<small class="evidence">Lu : « {ed.evidence[EVIDENCE_KEY[f.key] ?? ""]} »</small>{/if}
@@ -709,7 +741,7 @@
               <button class="bridge small" type="button" onclick={() => ed.p.net_paid_cents = suggestedNet ?? 0}>Calculer : {money(suggestedNet)}</button>
             {/if}
           </label>
-          {#if f.key === "tax_cents"}
+          {#if f.key === "tax_cents" && (era?.withholding ?? true)}
             <label class="field"><span>Taux du prélèvement <Help entry={PAYSLIP_HELP.tax_rate} /></span>
               <div class="amount"><input class="input num" inputmode="decimal" placeholder="ex. 5,4"
                 value={ed.p.tax_rate !== null ? String(Math.round(ed.p.tax_rate * 1000) / 10).replace(".", ",") : ""} onchange={(e) => setRate(e.currentTarget.value)} /><em>%</em></div></label>
@@ -721,7 +753,7 @@
         <div class="form">
           {#each DETAILS as f (f.key)}
             {@const v = ed.p[f.key] as number | null}
-            <label class="field"><span>{f.label} <Help entry={PAYSLIP_HELP[f.key]} /></span>
+            <label class="field"><span>{fieldLabel(f)} <Help entry={PAYSLIP_HELP[f.key]} /></span>
               <div class="amount"><input class="input num" inputmode="decimal" placeholder="facultatif"
                 value={v ? amountField(v) : ""} onchange={(e) => setAmount(f.key, e.currentTarget.value, e.currentTarget)} /><em>€</em></div>
               {#if ed.evidence[EVIDENCE_KEY[f.key] ?? ""]}<small class="evidence">Lu : « {ed.evidence[EVIDENCE_KEY[f.key] ?? ""]} »</small>{/if}
@@ -784,6 +816,9 @@
 }} />
 
 <style>
+  .era { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2, rgba(127, 127, 127, 0.08)); font-size: 0.9em; }
+  .era summary { cursor: pointer; font-weight: 600; }
+  .era ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
   .wrap { display: flex; flex-direction: column; gap: 16px; }
   .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

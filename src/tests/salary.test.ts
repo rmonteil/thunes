@@ -4,6 +4,7 @@ import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { cmd: string; args: unknown }[] = [];
+let readMonth = "2026-04";
 // File « à vérifier » telle que le coffre la garde.
 let stored: { file: string; draft: { payslip: { month: string } } }[] = [];
 const slip = {
@@ -54,9 +55,21 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "salary_overview":
         return overview;
       case "payslip_read":
+        if (readMonth !== "2026-04")
+          return [{ payslip: { ...slip, id: 0, month: readMonth, net_before_tax_cents: null, tax_cents: null, tax_rate: null, health_cents: null }, evidence: {}, notes: [], person_guessed: true, ocr: false, found: 1 }];
         return [{ payslip: { ...slip, id: 0, month: "2026-04" }, evidence: { net_paid: "NET PAYÉ EN EUROS 3 059,25" }, notes: [], person_guessed: true, ocr: false, found: 1 }];
       case "payslip_checks":
         return [];
+      case "payslip_era": {
+        const month = (args as { month: string }).month;
+        const withholding = month >= "2019-01";
+        return {
+          month, withholding, health_mandatory: month >= "2016-01", employer_health_taxable: true, clarified: month >= "2018-01",
+          net_social: month >= "2023-07", overtime_exempt: withholding,
+          net_paid_label: withholding ? "Net payé (versé sur ton compte)" : "Net à payer (versé sur ton compte)",
+          facts: withholding ? [] : [{ title: "Pas de prélèvement à la source", text: "Avant janvier 2019, l'impôt se payait à part." }],
+        };
+      }
       case "save_payslip":
         return 2;
       case "payslip_queue":
@@ -94,6 +107,7 @@ describe("écran Salaire", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     calls.length = 0;
+    readMonth = "2026-04";
     stored = [];
     target = document.body.appendChild(document.createElement("div"));
   });
@@ -180,5 +194,26 @@ describe("écran Salaire", () => {
     expect(drawer.textContent).toContain("bulletin-avril.pdf");
     // Rien n'a été enregistré en chemin
     expect(calls.filter((c) => c.cmd === "save_payslip")).toHaveLength(0);
+  });
+
+  it("bulletin de 2014 : ni impôt à la source ni net avant impôt réclamés", async () => {
+    readMonth = "2014-06";
+    app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
+    await settle();
+    const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([new Uint8Array([37, 80, 68, 70])], "bulletin-2014.pdf", { type: "application/pdf" });
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array([37, 80, 68, 70]).buffer });
+    Object.defineProperty(input, "files", { value: [file] });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    flushSync();
+    const drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
+    const text = drawer.textContent ?? "";
+    expect(text).toContain("pas de prélèvement à la source");
+    expect(text).not.toContain("Impôt prélevé à la source");
+    expect(text).not.toContain("Taux du prélèvement");
+    expect(text).not.toContain("Net à payer avant impôt");
+    expect(text).toContain("Net à payer (versé sur ton compte)");
+    expect(text).toContain("Mutuelle (ta part, si tu en avais une)");
   });
 });

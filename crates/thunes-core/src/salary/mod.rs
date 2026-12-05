@@ -8,6 +8,7 @@
 //! budget peut les suivre (`IncomeLine::from_payslips`), et le plafond PER part
 //! de leur net imposable dès qu'il est connu.
 
+pub mod era;
 pub mod pdf;
 pub mod tax;
 
@@ -130,6 +131,11 @@ impl Payslip {
         self.date().map_or(0, |d| d.year())
     }
 
+    /// Règles du bulletin à sa date (prélèvement à la source, mutuelle…).
+    pub fn era(&self) -> era::PayslipEra {
+        era::of(&self.month)
+    }
+
     /// Net avant impôt : écrit sur le bulletin, sinon net versé + impôt prélevé.
     pub fn net_before_tax(&self) -> Cents {
         self.net_before_tax_cents
@@ -191,12 +197,16 @@ impl Payslip {
                     }
                 }
             }
-        if let (Some(n), Some(t)) = (self.net_before_tax_cents, self.tax_cents) {
+        let withholding = era::withholding(&self.month);
+        // Avant 2019, pas d'impôt retenu : le net à payer suit directement le net.
+        let tax = if withholding { self.tax_cents } else { Some(self.tax_cents.unwrap_or(0)) };
+        if let (Some(n), Some(t)) = (self.net_before_tax_cents, tax) {
             let expected = n - t - self.meal_employee_cents.unwrap_or(0);
             let gap = self.net_paid_cents - expected;
             if gap.abs() > tol {
                 out.push(format!(
-                    "Net avant impôt − impôt{} = {}, mais le net versé est {} (écart {}) : acompte, avance, remboursement de frais ou saisie sur salaire ?",
+                    "{}{} = {}, mais le net versé est {} (écart {}) : acompte, avance, remboursement de frais ou saisie sur salaire ?",
+                    if withholding { "Net avant impôt − impôt" } else { "Net" },
                     if self.meal_employee_cents.is_some() { " − titres-restaurant" } else { "" },
                     euros(expected),
                     euros(self.net_paid_cents),
@@ -220,8 +230,20 @@ impl Payslip {
             && n > 0 && !(0.95..=1.3).contains(&(b as f64 / n as f64)) {
                 out.push("Le net imposable s'écarte beaucoup du net avant impôt : vérifie-le (ligne « Net imposable » ou « Net fiscal »).".into());
             }
-        if self.tax_cents.is_none() && self.tax_rate.is_none() {
-            out.push("Impôt prélevé à la source non renseigné : indique 0 si tu n'es pas imposable.".into());
+        if withholding {
+            if self.tax_cents.is_none() && self.tax_rate.is_none() {
+                out.push("Impôt prélevé à la source non renseigné : indique 0 si tu n'es pas imposable.".into());
+            }
+        } else if self.tax_cents.is_some_and(|t| t > 0) {
+            out.push(format!(
+                "Le prélèvement à la source n'existe que depuis janvier 2019 : rien n'a été retenu sur un bulletin de {}. {}",
+                self.month.get(..4).unwrap_or(""),
+                if self.month.as_str() >= "2018-09" {
+                    "La ligne d'impôt de fin 2018 n'était qu'une simulation : vide ce champ."
+                } else {
+                    "Ce montant est sans doute une autre ligne (CSG non déductible, total des retenues…) : vide ce champ."
+                }
+            ));
         }
         out
     }
@@ -330,6 +352,9 @@ pub struct YearStat {
     pub monthly_net_cents: Cents,
     /// Taux moyen du prélèvement à la source sur l'année.
     pub tax_rate: Option<f64>,
+    /// Année du prélèvement à la source (2019 et après) : avant, l'impôt se
+    /// payait à part et n'apparaît pas sur les bulletins.
+    pub withholding: bool,
     /// Part du brut qui arrive en net avant impôt.
     pub net_to_gross: Option<f64>,
     /// Évolution du net mensuel moyen sur un an.
@@ -479,6 +504,7 @@ pub fn report(payslips: &[Payslip], extras: &[PayExtra], persons: &[i64], today:
         y.complete = *year < current_year && y.months >= 11;
         y.monthly_net_cents = per_person.iter().filter(|(m, _)| *m > 0).map(|(m, net)| net / *m as Cents).sum();
         y.tax_rate = tax_base.get(year).filter(|(_, b)| *b > 0).map(|(t, b)| *t as f64 / *b as f64);
+        y.withholding = era::withholding(&format!("{year:04}-12"));
         y.net_to_gross = (y.gross_cents > 0).then(|| y.net_before_tax_cents as f64 / y.gross_cents as f64);
         let (inf, est) = inflation_of(*year, assumed_inflation);
         y.inflation = inf;

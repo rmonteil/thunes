@@ -487,6 +487,7 @@ pub fn run() {
             salary::save_payslip,
             salary::delete_payslip,
             salary::payslip_checks,
+            salary::payslip_era,
             salary::save_pay_extra,
             salary::delete_pay_extra,
             salary::payslip_read,

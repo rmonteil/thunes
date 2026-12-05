@@ -233,6 +233,12 @@ pub fn payslip_checks(state: State<'_, AppState>, payslip: Payslip) -> Result<Ve
     Ok(out)
 }
 
+/// Règles du bulletin selon son mois : champs qui existaient, repères réglementaires.
+#[tauri::command]
+pub fn payslip_era(month: String) -> salary::era::PayslipEra {
+    salary::era::of(&month)
+}
+
 #[tauri::command]
 pub fn save_pay_extra(state: State<'_, AppState>, extra: PayExtra) -> Result<i64> {
     state.with_store(|s| s.save_pay_extra(&extra, Local::now().date_naive()))

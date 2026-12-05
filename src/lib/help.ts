@@ -315,19 +315,19 @@ export const PAYSLIP_HELP: Record<string, HelpEntry> = {
   },
   net_before_tax_cents: {
     title: "Net à payer avant impôt",
-    text: "Le salaire après cotisations, avant le prélèvement à la source. C'est lui qui sert à comparer tes années, quel que soit ton taux d'impôt.",
+    text: "Le salaire après cotisations, avant le prélèvement à la source. C'est lui qui sert à comparer tes années, quel que soit ton taux d'impôt. Avant 2019, il n'y avait pas de prélèvement : le « net à payer » suffit, ce champ n'est pas demandé.",
     example: "Brut 3 500 € − 760 € de cotisations : 2 740 €.",
     where: "Ligne « Net à payer avant impôt sur le revenu », en gras vers le bas du bulletin.",
   },
   net_taxable_cents: {
     title: "Net imposable",
-    text: "Le montant déclaré aux impôts : un peu plus que le net, car une partie de la CSG et ta mutuelle obligatoire payée par l'employeur sont imposables. Sert au plafond PER et à l'estimation de ta tranche d'impôt.",
+    text: "Le montant déclaré aux impôts : un peu plus que le net, car une partie de la CSG et (depuis 2013) la part de mutuelle payée par l'employeur sont imposables. Les heures supplémentaires exonérées (2007-2012, puis depuis 2019) n'y sont pas. Ne le confonds pas avec le « montant net social » (depuis juillet 2023), qui sert à la CAF. Sert au plafond PER et à l'estimation de ta tranche d'impôt.",
     example: "Net avant impôt 2 740 € → net imposable 2 905 €.",
     where: "Ligne « Montant net imposable » ou « Net fiscal ». Ne prends pas la colonne des cumuls annuels.",
   },
   tax_cents: {
     title: "Impôt prélevé à la source",
-    text: "L'impôt sur le revenu retenu par l'employeur ce mois-ci. Mets 0 si tu n'es pas imposable.",
+    text: "L'impôt sur le revenu retenu par l'employeur ce mois-ci. Mets 0 si tu n'es pas imposable. Il n'existe que depuis janvier 2019 : sur un bulletin plus ancien, le champ n'est pas demandé (l'impôt se payait à part).",
     example: "Net imposable 2 905 € × taux de 5,4 % = 156,87 €.",
     where: "Ligne « Impôt sur le revenu prélevé à la source », colonne montant.",
   },
@@ -351,7 +351,7 @@ export const PAYSLIP_HELP: Record<string, HelpEntry> = {
   },
   health_cents: {
     title: "Mutuelle (ta part)",
-    text: "Ce que tu paies pour la complémentaire santé d'entreprise, chaque mois. L'employeur en paie au moins la moitié.",
+    text: "Ce que tu paies pour la complémentaire santé d'entreprise, chaque mois. L'employeur en paie au moins la moitié. Elle n'est obligatoire que depuis janvier 2016 : avant, laisse vide si ton bulletin n'en parle pas.",
     example: "36 € retenus sur ton salaire.",
     where: "Rubrique « Santé », ligne « Complémentaire santé », colonne « part salarié » ou « montant salarié ».",
   },
