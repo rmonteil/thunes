@@ -936,6 +936,8 @@ export interface Insight {
 export interface AccountMeta {
   annual_fee: number | null;
   opened_on: string | null;
+  /** Taux d'un livret bancaire, d'un Livret jeune ou d'un PEL (0.03 = 3 %). */
+  interest_rate?: number | null;
 }
 export type MatchKind = "contient" | "commence_par" | "finit_par" | "egal" | "mot_entier";
 export type RuleSens = "debit" | "credit";
@@ -1577,6 +1579,81 @@ export interface Recommendation {
   advice: string[];
 }
 
+// ---- Revenus passifs (Budget › Revenus passifs)
+
+export interface PassiveSplit {
+  interest_cents: number;
+  rents_cents: number;
+  dividends_cents: number;
+  total_cents: number;
+}
+export interface PassiveMonth extends PassiveSplit {
+  /** « 2026-03 ». */
+  month: string;
+}
+export interface PassiveYear extends PassiveSplit {
+  year: number;
+  /** Année en cours : la fin est estimée. */
+  estimated: boolean;
+  /** Déjà acquis ou encaissé. */
+  done_cents: number;
+  interest_from_bank: boolean;
+  partial: boolean;
+}
+export type RateSource = "reglemente" | "ouverture" | "saisi" | "suppose";
+export interface PassiveLivret {
+  account_id: number;
+  name: string;
+  institution: string;
+  kind: AccountKind;
+  balance_cents: number;
+  rate: number;
+  rate_source: RateSource;
+  earned_ytd_cents: number;
+  this_year_cents: number;
+  next_12m_cents: number;
+  last_year_paid_cents: number | null;
+  last_year_estimated_cents: number | null;
+  tax_rate: number;
+  known_since: string | null;
+  below_inflation: boolean;
+}
+export type PassiveSource = "operations" | "budget" | "aucune";
+export interface PassiveLine {
+  label: string;
+  last_12m_cents: number;
+  count: number;
+  last_date: string | null;
+}
+export interface PassiveTip {
+  title: string;
+  detail: string;
+  view: string | null;
+  tab: string | null;
+}
+export interface PassiveReport {
+  as_of: string;
+  monthly_cents: number;
+  last_12m: PassiveSplit;
+  next_12m: PassiveSplit;
+  months: PassiveMonth[];
+  years: PassiveYear[];
+  projection: PassiveYear[];
+  livrets: PassiveLivret[];
+  rents: { source: PassiveSource; last_12m_cents: number; monthly_cents: number; rental_properties: number; lines: PassiveLine[] };
+  dividends: { source: PassiveSource; last_12m_cents: number; last_12m_gross_cents: number; last_12m_tax_cents: number; lines: PassiveLine[] };
+  expenses_monthly_cents: number;
+  coverage: number | null;
+  fire_possible_monthly_cents: number;
+  fire_target_cents: number;
+  fire_progress: number | null;
+  next_quinzaine: string;
+  deposit_by: string;
+  inflation: number;
+  tips: PassiveTip[];
+  empty: boolean;
+}
+
 export interface JointOverview {
   month: string;
   settings: JointSettings;
@@ -1816,6 +1893,7 @@ export const api = {
   saveCategoryRule: (rule: CategoryRule, index: number | null, reclassify: boolean) =>
     invoke<number>("save_category_rule", { rule, index, reclassify }),
   financeIndicators: (scope: Scope | null = null) => invoke<Indicators>("finance_indicators", { scope }),
+  passiveIncome: (scope: Scope | null = null) => invoke<PassiveReport>("passive_income", { scope }),
   dataGaps: () => invoke<GapsReport>("data_gaps"),
   dismissDataGap: (id: string, dismissed: boolean) => invoke<void>("dismiss_data_gap", { id, dismissed }),
 

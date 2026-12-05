@@ -54,6 +54,9 @@
   let meta = $state<AccountMeta>({ annual_fee: null, opened_on: null });
   const showFee = $derived(FEE_KINDS.includes(account.kind));
   const showOpened = $derived(OPENED_KINDS.includes(account.kind));
+  /** Livrets dont le taux n'est pas fixé par l'État : il sert au calcul des intérêts (Budget › Revenus passifs). */
+  const RATE_KINDS: AccountKind[] = ["autre_livret", "livret_jeune", "pel"];
+  const showRate = $derived(RATE_KINDS.includes(account.kind));
   async function saveMeta() {
     try {
       await api.setAccountMeta(account.id, $state.snapshot(meta) as AccountMeta);
@@ -98,7 +101,7 @@
     [valuations, dm] = await Promise.all([api.listValuations(account.id), api.accountDismemberment(account.id)]);
     hasDonation = dm ? (await api.transmissionReport()).donations.some((d) => d.account_id === account.id) : true;
     if (!resetInputs) return;
-    if (showFee || showOpened) meta = await api.accountMeta(account.id);
+    if (showFee || showOpened || showRate) meta = await api.accountMeta(account.id);
     investedTouched = false;
     prefillInvested();
     await focusRequested();
@@ -519,7 +522,7 @@
     <div class="dm-wrap"><Dismemberment {dm} fullValueCents={valuations[0]?.value_cents ?? 0} accountId={account.id} {hasDonation} /></div>
   {/if}
 
-  {#if showFee || showOpened}
+  {#if showFee || showOpened || showRate}
     <section class="meta">
       <h3 class="muted">Caractéristiques</h3>
       <div class="add-grid">
@@ -538,6 +541,15 @@
               onchange={(e) => { meta.opened_on = e.currentTarget.value || null; saveMeta(); }} />
           </label>
         {/if}
+        {#if showRate}
+          <label class="field">
+            <span>Taux d'intérêt <Help topic="account.interest_rate" ctx={{ kind: account.kind }} /></span>
+            <span class="pct"><input class="input num" data-field="interest_rate" type="number" step="0.05" min="0" max="15"
+              placeholder={account.kind === "pel" ? "selon l'ouverture" : account.kind === "livret_jeune" ? "Livret A" : "1 % supposé"}
+              value={meta.interest_rate != null ? +(meta.interest_rate * 100).toFixed(2) : ""}
+              onchange={(e) => { meta.interest_rate = e.currentTarget.value === "" ? null : parseFloat(e.currentTarget.value) / 100; saveMeta(); }} /><em>%</em></span>
+          </label>
+        {/if}
       </div>
       {#each feeChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
       {#if showFee && meta.annual_fee == null && typical}
@@ -549,6 +561,7 @@
       <p class="muted small-note">
         {#if showFee}Frais de gestion + frais des supports : ils comptent dans les projections et le coût sur 20 ans.{/if}
         {#if showOpened} {OPENED_HELP[account.kind]}{/if}
+        {#if showRate} Le taux sert aux intérêts estimés de Budget › Revenus passifs.{/if}
       </p>
     </section>
   {/if}

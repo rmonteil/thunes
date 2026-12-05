@@ -187,6 +187,10 @@ pub struct AccountMeta {
     /// Date d'ouverture (fiscalité de l'assurance vie et du PEA).
     #[serde(default)]
     pub opened_on: Option<NaiveDate>,
+    /// Taux d'intérêt d'un livret bancaire, d'un Livret jeune ou d'un PEL
+    /// (0.03 = 3 %/an), quand il n'est pas réglementé ou fixé à l'ouverture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interest_rate: Option<f64>,
 }
 
 /// Où va l'épargne mensuelle quand on calcule la date d'indépendance financière.
@@ -279,6 +283,9 @@ impl FinanceProfile {
         for m in self.accounts.values() {
             if m.annual_fee.is_some_and(|f| !(0.0..=0.1).contains(&f)) {
                 return bad("les frais annuels doivent être compris entre 0 % et 10 %");
+            }
+            if m.interest_rate.is_some_and(|r| !(0.0..=0.15).contains(&r)) {
+                return bad("le taux d'intérêt doit être compris entre 0 % et 15 %");
             }
         }
         Ok(())

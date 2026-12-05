@@ -176,6 +176,24 @@ espèces (une valeur saisie à la main le jour même reste prioritaire).
   depuis 2008), indexés sur l'inflation (Insee) ou investis dans un ETF MSCI World (iShares Core,
   en euros) : valeur et rendement annualisé (TRI), par compte et au total.
 
+## Revenus passifs
+
+**Budget › Revenus passifs** répond à « combien mon patrimoine me rapporte-t-il sans travailler ? ».
+
+- **Intérêts des livrets** calculés comme les banques : par quinzaine (1er-15, 16-fin du mois), un
+  versement rapporte à partir de la quinzaine suivante, un retrait cesse de rapporter dès le début de
+  la sienne, intérêts versés le 31 décembre. Taux historiques du Livret A/LDDS et du LEP, CEL aux
+  deux tiers du Livret A, PEL au taux de son année d'ouverture (et à 0 après 15 ans), taux saisi
+  sur la fiche pour un livret bancaire ou un Livret jeune. Le solde vient des opérations du livret,
+  sinon de ses valeurs successives ; les intérêts lus sur le relevé de fin d'année font foi.
+- **Loyers** : opérations classées « Loyers » (ou « LOYER » reçu quand le foyer loue un bien),
+  sinon le loyer du budget. **Dividendes** : avis BoursoBank (`security_txs`), puis opérations
+  classées « Dividendes » sans doublon, sinon le budget.
+- Vue par mois (intérêts acquis), par année (année en cours estimée au 31 décembre) et projection
+  sur 10 ans sans nouveau versement ; part des dépenses de référence couverte, comparée au revenu
+  « possible » du plan (règle des 4 %), et conseils (date limite de versement de la quinzaine,
+  livret sous l'inflation, intérêts imposés, loyer introuvable).
+
 ## Développer
 
 Prérequis : Rust stable, Node 22, pnpm, et les dépendances système de Tauri :

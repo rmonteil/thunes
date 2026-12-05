@@ -59,7 +59,8 @@
         <div><span class="muted small">Objectif{f.pension_monthly_cents !== null ? " (retraites comprises)" : ""}</span><b class="num">{money0(f.target_cents)}</b>
           {#if f.pension_monthly_cents !== null && f.target_without_pension_cents !== f.target_cents}<span class="muted small">{money0(f.target_without_pension_cents)} sans elles</span>{/if}</div>
         <div><span class="muted small">Dépenses annuelles {ind.expenses.source === "operations" ? "réelles" : "prévues"}</span><b class="num">{money0(f.annual_spending_cents)}</b></div>
-        <div><span class="muted small">Revenu passif possible <Help topic="glossary.revenu_passif" /></span><b class="num">{money0(f.passive_income_monthly_cents)} / mois</b></div>
+        <div><span class="muted small">Revenu passif possible <Help topic="glossary.revenu_passif" /></span><b class="num">{money0(f.passive_income_monthly_cents)} / mois</b>
+          <button class="bridge small" onclick={() => go("budget", "passifs")}>Ce que tu touches déjà</button></div>
       </div>
       <p class="lead">
         {#if (f.progress ?? 0) >= 1}
