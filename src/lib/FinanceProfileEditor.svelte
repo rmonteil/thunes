@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ExpenseKind, ExpenseLine, FinanceProfile, Frequency, IncomeKind, IncomeLine } from "./api";
   import { ESSENTIAL, EXPENSE_LABELS, FREQUENCY_LABELS, INCOME_LABELS, newId } from "./financeLabels";
-  import { amountField, money0, parseAmount } from "./format";
+  import { amountField, decimalField, money0, parseAmount, parseDecimal } from "./format";
   import Help from "./Help.svelte";
   import { EXPENSE_HELP, HYPOTHESIS_HELP, INCOME_HELP } from "./help";
   import { checkRate } from "./checks";
@@ -194,8 +194,8 @@
     <div class="grid">
       <label class="field">
         <span>Taux de retrait « sûr » (règle des 4 %) <Help entry={HYPOTHESIS_HELP.withdrawal_rate} /></span>
-        <div class="amount"><input class="input num" type="number" step="0.25" min="1" max="10" value={+(profile.withdrawal_rate * 100).toFixed(2)}
-          onchange={(e) => (profile.withdrawal_rate = (parseFloat(e.currentTarget.value) || 4) / 100)} /><em>%</em></div>
+        <div class="amount"><input class="input num" inputmode="decimal" value={decimalField(profile.withdrawal_rate * 100)}
+          onchange={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null && v > 0 && v <= 10) profile.withdrawal_rate = v / 100; else e.currentTarget.value = decimalField(profile.withdrawal_rate * 100); }} /><em>%</em></div>
       </label>
       <label class="field">
         <span>Dépenses annuelles visées à l'indépendance <Help entry={HYPOTHESIS_HELP.fire_spending} /></span>
@@ -205,12 +205,13 @@
       </label>
       <label class="field">
         <span>Épargne de précaution visée <Help entry={HYPOTHESIS_HELP.emergency} /></span>
-        <div class="amount"><input class="input num" type="number" step="1" min="0" max="60" bind:value={profile.emergency_target_months} /><em>mois</em></div>
+        <div class="amount"><input class="input num" inputmode="numeric" value={decimalField(profile.emergency_target_months, 0)}
+          onchange={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null && v >= 0 && v <= 60) profile.emergency_target_months = Math.round(v); else e.currentTarget.value = decimalField(profile.emergency_target_months, 0); }} /><em>mois</em></div>
       </label>
       <label class="field">
         <span>Inflation supposée <Help entry={HYPOTHESIS_HELP.inflation} /></span>
-        <div class="amount"><input class="input num" type="number" step="0.1" value={+(profile.inflation * 100).toFixed(2)}
-          onchange={(e) => (profile.inflation = (parseFloat(e.currentTarget.value) || 0) / 100)} /><em>%</em></div>
+        <div class="amount"><input class="input num" inputmode="decimal" value={decimalField(profile.inflation * 100)}
+          onchange={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null) profile.inflation = v / 100; else e.currentTarget.value = decimalField(profile.inflation * 100); }} /><em>%</em></div>
         {#each checkRate(profile.inflation * 100, "inflation") as c}<small class="field-warn">{c.message}</small>{/each}
       </label>
       <label class="field">

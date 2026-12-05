@@ -21,13 +21,30 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 import RuleEditor from "../lib/RuleEditor.svelte";
-import { describeRule, suggestPattern } from "../lib/financeLabels";
+import { RULE_CHOICES, RULE_GROUPS, describeRule, patternSuggestions, suggestPattern } from "../lib/financeLabels";
 
 describe("motif proposé et résumé", () => {
   it("prend le début du libellé, sans date ni numéro", () => {
     expect(suggestPattern("CB CARREFOUR CITY 12/11")).toEqual({ pattern: "CB CARREFOUR CITY", kind: "commence_par" });
     expect(suggestPattern("Prlv Netflix.com 4512")).toEqual({ pattern: "PRLV NETFLIX.COM", kind: "commence_par" });
     expect(suggestPattern("12/11 PAIEMENT FREE MOBILE")).toEqual({ pattern: "PAIEMENT FREE MOBILE", kind: "contient" });
+  });
+
+  it("propose des motifs tirés des libellés, les non classés d'abord", () => {
+    const s = patternSuggestions([
+      { label: "CB CARREFOUR 12/11", category_key: "depense:alimentation" },
+      { label: "CB CARREFOUR 13/11", category_key: "depense:alimentation" },
+      { label: "CB CARREFOUR 14/11", category_key: "depense:alimentation" },
+      { label: "PRLV NETFLIX 4512", category_key: "inconnu" },
+      { label: "12", category_key: "inconnu" },
+    ]);
+    expect(s.map((x) => x.label)).toEqual(["PRLV NETFLIX", "CB CARREFOUR"]);
+    expect(s[0]).toMatchObject({ kind: "commence_par", hint: "1 non classée" });
+    expect(s[1].hint).toBe("3 opérations");
+  });
+
+  it("range toutes les catégories en groupes, sans en perdre", () => {
+    expect(RULE_GROUPS.flatMap((g) => g.choices).length).toBe(RULE_CHOICES.length);
   });
 
   it("résume une règle en une phrase", () => {

@@ -9,7 +9,7 @@
     type LifeContract, type Person, type Right, type Union, type Unwind,
   } from "./api";
   import Avatar from "./Avatar.svelte";
-  import { date, money0, parseEuros, shareOf } from "./format";
+  import { date, money0, parseDecimal, parseEuros, shareOf } from "./format";
   import Help from "./Help.svelte";
   import { DraftKeeper } from "./drafts.svelte";
   import SavedBadge from "./SavedBadge.svelte";
@@ -207,7 +207,7 @@
 
   const candidates = $derived(edit ? people.list.filter((p) => !p.archived && p.id !== edit!.c.insured_id) : []);
   const editRanks = $derived(edit ? [...new Set(edit.rows.map((r) => r.b.rank))].sort((a, b) => a - b) : []);
-  const num = (s: string) => parseFloat(s.replace(",", ".")) || 0;
+  const num = (s: string) => parseDecimal(s) ?? 0;
 
   function rankStatus(rank: number): { ok: boolean; text: string; missing: string } {
     if (!edit) return { ok: true, text: "", missing: "" };

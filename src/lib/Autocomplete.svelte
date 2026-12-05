@@ -14,6 +14,8 @@
     invalid = false,
     onpick = undefined,
     describedby = undefined,
+    label = undefined,
+    autofocus = false,
   }: {
     value?: string;
     options: { label: string; hint?: string; keys?: string[] }[];
@@ -22,6 +24,9 @@
     invalid?: boolean;
     onpick?: (label: string) => void;
     describedby?: string;
+    /** Nom lu par les lecteurs d'écran quand le champ n'est pas dans un `<label>`. */
+    label?: string;
+    autofocus?: boolean;
   } = $props();
 
   let open = $state(false);
@@ -66,8 +71,11 @@
 </script>
 
 <div class="ac">
+  <!-- svelte-ignore a11y_autofocus -->
   <input
     class="input"
+    aria-label={label}
+    {autofocus}
     {id}
     {placeholder}
     bind:value
