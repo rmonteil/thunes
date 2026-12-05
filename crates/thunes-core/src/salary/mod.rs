@@ -179,6 +179,66 @@ impl Payslip {
         Ok(())
     }
 
+    /// Champs indispensables à ce mois qui manquent : ceux qu'imprime tout
+    /// bulletin de l'époque (pas d'impôt à la source avant 2019). Un bulletin
+    /// importé auquel il en manque un passe par l'écran « À vérifier ».
+    pub fn missing_required(&self) -> Vec<&'static str> {
+        let mut out = vec![];
+        if self.date().is_none() {
+            out.push("le mois");
+        }
+        if self.employer.trim().is_empty() {
+            out.push("l'employeur");
+        }
+        if self.gross_cents.is_none_or(|v| v <= 0) {
+            out.push("le salaire brut");
+        }
+        if era::withholding(&self.month) && self.net_before_tax_cents.is_none_or(|v| v <= 0) {
+            out.push("le net avant impôt");
+        }
+        if self.net_taxable_cents.is_none_or(|v| v <= 0) {
+            out.push("le net imposable");
+        }
+        if era::withholding(&self.month) && self.tax_cents.is_none() && self.tax_rate.is_none() {
+            out.push("l'impôt prélevé à la source");
+        }
+        if self.net_paid_cents <= 0 {
+            out.push("le net payé");
+        }
+        out
+    }
+
+    /// Détails facultatifs que tout bulletin de l'époque devrait porter : la
+    /// mutuelle (obligatoire depuis 2016, sauf dispense) et le coût employeur
+    /// (bulletin clarifié, 2018). À compléter plus tard, jamais bloquants.
+    pub fn missing_details(&self) -> Vec<&'static str> {
+        let e = self.era();
+        let mut out = vec![];
+        if e.health_mandatory && self.health_cents.is_none() {
+            out.push("la mutuelle");
+        }
+        if e.clarified && self.employer_cost_cents.is_none() {
+            out.push("le coût employeur");
+        }
+        out
+    }
+
+    /// Raisons de montrer un bulletin importé avant de l'enregistrer : champ
+    /// indispensable manquant, montant refusé, ou contrôle de cohérence en
+    /// alerte. Vide : le bulletin peut être enregistré tel quel.
+    pub fn to_check(&self, today: NaiveDate) -> Vec<String> {
+        let mut out = vec![];
+        let missing = self.missing_required();
+        if !missing.is_empty() {
+            out.push(format!("Pas lu sur le bulletin : {}.", join_fr(&missing)));
+        }
+        if let Err(e) = self.validate(today) {
+            out.push(capitalize(&e.to_string()));
+        }
+        out.extend(self.checks());
+        out
+    }
+
     /// Contrôles de cohérence avant enregistrement : des alertes, jamais bloquantes.
     pub fn checks(&self) -> Vec<String> {
         let mut out = vec![];
@@ -430,6 +490,20 @@ fn pct(r: f64) -> String {
 
 pub fn euros(cents: Cents) -> String {
     crate::finance::euros(cents)
+}
+
+/// « a, b et c ».
+pub fn join_fr(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [rest @ .., last] => format!("{} et {last}", rest.join(", ")),
+    }
+}
+
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
 /// Mois « AAAA-MM » des 12 derniers mois révolus et du mois en cours.

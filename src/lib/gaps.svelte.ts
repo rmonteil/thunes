@@ -2,7 +2,7 @@
 // « À faire » (pastille, tiroir, carte de l'Accueil), et la façon de suivre
 // chaque passerelle.
 import { api, errorMessage, type DataGap, type GapArea, type GapFix, type GapsReport, type GapWeight } from "./api";
-import { go, nav, openAccount, openBudgetEditor, openCrypto, openFreelance, openImport, openLifeClause, openNewPerson, openRetirement, openOperations, openPayslipForm, openPayslipQueue, openPerson, openTaxNotice, openTodo, type CryptoTab, type Tab, type View } from "./nav.svelte";
+import { go, nav, openAccount, openBudgetEditor, openCrypto, openFreelance, openImport, openLifeClause, openNewPerson, openRetirement, openOperations, openPayslipForm, openPayslipQueue, openPayslipDetails, openPerson, openTaxNotice, openTodo, type CryptoTab, type Tab, type View } from "./nav.svelte";
 
 export const AREAS: Record<GapArea, string> = {
   securite: "Sécurité",
@@ -103,6 +103,7 @@ export async function runFix(f: GapFix, h: FixHandlers) {
       if (f.field === "uncategorized") openOperations({ uncategorized: true });
       else if (f.field === "payslip") openPayslipForm();
       else if (f.field === "payslip_queue") openPayslipQueue();
+      else if (f.field === "payslip_details") openPayslipDetails();
       else if (f.field === "pending") openTodo("reprendre");
       else if (f.field === "tax_notice") openTaxNotice();
       else if (f.field === "invoice" || f.field === "invoice_queue" || f.field === "invoices_unpaid") openFreelance(f.field);

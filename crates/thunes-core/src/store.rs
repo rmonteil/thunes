@@ -28,7 +28,7 @@ mod projects;
 mod retirement;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};
-pub use salary::{QueueAdd, QueuedPayslip};
+pub use salary::{AutoSaved, QueueAdd, QueuedPayslip};
 pub use documents::{DOCUMENT_MAX_BYTES, DocKind, DocumentEdit, DocumentInfo, NewDocument, mime_for, safe_file_name};
 pub use freelance::{InvoiceQueueAdd, QueuedInvoice};
 pub use securities::SecSave;

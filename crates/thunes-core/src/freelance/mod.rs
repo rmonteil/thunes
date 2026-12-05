@@ -308,6 +308,49 @@ impl Invoice {
 
     /// Contrôles de cohérence, jamais bloquants.
     pub fn checks(&self, activity: Option<&Activity>, today: NaiveDate) -> Vec<String> {
+        let mut out = self.reading_checks(activity);
+        if self.paid_on.is_none() && self.due().is_some_and(|d| d + Days::new(1) < today) {
+            out.push("Échéance passée : relance le client. Des pénalités de retard et une indemnité forfaitaire de 40 € sont dues entre professionnels.".into());
+        }
+        out
+    }
+
+    /// Champs indispensables d'une facture importée qui n'ont pas été lus.
+    pub fn missing_required(&self) -> Vec<&'static str> {
+        let mut out = vec![];
+        if self.number.trim().is_empty() {
+            out.push("le numéro");
+        }
+        if self.client.trim().is_empty() {
+            out.push("le client");
+        }
+        if self.issued_on.is_none() {
+            out.push("la date");
+        }
+        if self.amount_ht_cents <= 0 {
+            out.push("le montant hors taxes");
+        }
+        out
+    }
+
+    /// Raisons de montrer une facture importée avant de l'enregistrer (champ
+    /// indispensable manquant, montant refusé, incohérence de lecture). Une
+    /// échéance passée n'en est pas une : c'est un rappel, pas une erreur.
+    pub fn to_check(&self, activity: Option<&Activity>, today: NaiveDate) -> Vec<String> {
+        let mut out = vec![];
+        let missing = self.missing_required();
+        if !missing.is_empty() {
+            out.push(format!("Pas lu sur la facture : {}.", crate::salary::join_fr(&missing)));
+        }
+        if let Err(e) = self.validate(today) {
+            out.push(e.to_string());
+        }
+        out.extend(self.reading_checks(activity));
+        out
+    }
+
+    /// Contrôles qui signalent une lecture ou une saisie douteuse.
+    fn reading_checks(&self, activity: Option<&Activity>) -> Vec<String> {
         let mut out = vec![];
         if self.number.trim().is_empty() {
             out.push("Sans numéro, la facture n'est pas conforme : la loi impose une numérotation chronologique continue (par exemple 2026-014).".into());
@@ -333,9 +376,6 @@ impl Invoice {
                     out.push(format!("TVA de {:.1} % : les taux français sont 20, 10, 5,5 et 2,1 %. Vérifie le hors taxes et la TVA.", rate * 100.0).replace('.', ","));
                 }
             }
-        }
-        if self.paid_on.is_none() && self.due().is_some_and(|d| d + Days::new(1) < today) {
-            out.push("Échéance passée : relance le client. Des pénalités de retard et une indemnité forfaitaire de 40 € sont dues entre professionnels.".into());
         }
         out
     }
