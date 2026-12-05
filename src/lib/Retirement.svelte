@@ -1,0 +1,574 @@
+<script lang="ts">
+  // Objectifs › Ma retraite : la retraite obligatoire de chaque adulte du foyer.
+  // Ce qui est acquis (relevé de carrière, bulletins), ce qui le sera, et la
+  // pension selon l'âge de départ. C'est la source unique des pensions : le plan
+  // d'épargne (indépendance financière) et les projections la reprennent.
+  import { onMount } from "svelte";
+  import Help from "./Help.svelte";
+  import SavedBadge from "./SavedBadge.svelte";
+  import {
+    api,
+    errorMessage,
+    type PersonRetirement,
+    type RetirementClaim,
+    type RetirementEstimate,
+    type RetirementOverview,
+    type RetirementRecord,
+    type RetirementStatus,
+    type Scope,
+    type StatementDraft,
+  } from "./api";
+  import { dropzone } from "./drop.svelte";
+  import { DraftKeeper, takeResume } from "./drafts.svelte";
+  import { amountField, date, money0, parseAmount, shareOf } from "./format";
+  import { RETIREMENT_HELP as H } from "./help";
+  import { go, nav, openPerson, openPayslipForm } from "./nav.svelte";
+
+  let { scope, version = 0 }: { scope: Scope; version?: number } = $props();
+
+  let ov = $state<RetirementOverview | null>(null);
+  let error = $state("");
+  let selected = $state<number | null>(null);
+  let rec = $state<RetirementRecord | null>(null);
+  let est = $state<RetirementEstimate | null>(null);
+  let saving = $state<"idle" | "saving" | "saved">("idle");
+  let editOpen = $state(false);
+
+  const FILES = [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"];
+  let fileInput: HTMLInputElement | undefined = $state();
+  let reading = $state(false);
+  let readError = $state("");
+  let imported = $state<{ file: string; draft: StatementDraft } | null>(null);
+
+  const current = $derived(ov?.persons.find((p) => p.person.id === selected) ?? null);
+
+  const keeper = new DraftKeeper<{ file: string; draft: StatementDraft } | null>({
+    kind: () => `retirement-import:${selected ?? 0}`,
+    title: () => `Relevé de carrière${current && (ov?.persons.length ?? 0) > 1 ? ` de ${current.person.name}` : ""} à vérifier`,
+    summary: () => (imported ? `${imported.file} : ${imported.draft.found} valeurs lues` : ""),
+    data: () => imported,
+    empty: (d) => d === null,
+  });
+
+  async function load() {
+    try {
+      const s = JSON.parse(JSON.stringify(scope)) as Scope;
+      ov = await api.retirementOverview(s);
+      error = "";
+      if (!ov.persons.some((p) => p.person.id === selected)) {
+        selected = (ov.persons.find((p) => p.person.relation === "moi") ?? ov.persons[0])?.person.id ?? null;
+      }
+      pick();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  function pick() {
+    const p = ov?.persons.find((x) => x.person.id === selected);
+    rec = p ? (JSON.parse(JSON.stringify(p.record)) as RetirementRecord) : null;
+    est = p?.estimate ?? null;
+  }
+
+  onMount(async () => {
+    await load();
+    const resume = takeResume("retirement-import");
+    if (resume) {
+      const id = Number(resume.split(":")[1]);
+      if (ov?.persons.some((p) => p.person.id === id)) {
+        selected = id;
+        pick();
+      }
+    }
+    const d = await keeper.load();
+    if (d?.data) imported = d.data;
+    if (nav.intent === "retirement_import") {
+      nav.intent = null;
+      fileInput?.click();
+    }
+  });
+
+  let seen = 0;
+  $effect(() => {
+    void version;
+    void JSON.stringify(scope);
+    if (seen++ > 0) load();
+  });
+
+  // Enregistrement à la frappe, puis estimation recalculée.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function changed() {
+    if (!rec) return;
+    saving = "saving";
+    clearTimeout(timer);
+    const snapshot = JSON.parse(JSON.stringify(rec)) as RetirementRecord;
+    timer = setTimeout(async () => {
+      try {
+        await api.saveRetirementRecord(snapshot);
+        est = await api.retirementPreview(snapshot);
+        const p = ov?.persons.find((x) => x.person.id === snapshot.person_id);
+        if (p) {
+          p.record = snapshot;
+          p.estimate = est;
+        }
+        saving = "saved";
+        error = "";
+      } catch (e) {
+        error = errorMessage(e);
+        saving = "idle";
+      }
+    }, 350);
+  }
+
+  // ------------------------------------------------------------ import du relevé
+
+  async function readFiles(files: FileList | File[] | null) {
+    const f = files?.[0];
+    if (!f || !rec) return;
+    reading = true;
+    readError = "";
+    try {
+      const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
+      const draft = await api.retirementRead(bytes);
+      imported = { file: f.name, draft };
+      keeper.start();
+    } catch (e) {
+      readError = `${f.name} : ${errorMessage(e)}`;
+    } finally {
+      reading = false;
+      if (fileInput) fileInput.value = "";
+    }
+  }
+
+  function acceptImport() {
+    if (!imported || !rec) return;
+    const r = imported.draft.record;
+    if (r.statement_date) rec.statement_date = r.statement_date;
+    if (r.quarters !== null) rec.quarters = r.quarters;
+    if (r.agirc_arrco_points !== null) rec.agirc_arrco_points = r.agirc_arrco_points;
+    if (r.incomes.length) rec.incomes = r.incomes;
+    for (const o of r.official) {
+      rec.official = [...rec.official.filter((x) => x.age_months !== o.age_months), o];
+    }
+    changed();
+    imported = null;
+    keeper.finish();
+  }
+
+  function closeImport() {
+    imported = null;
+    keeper.finish();
+  }
+
+  const birthMismatch = $derived(
+    imported?.draft.birth_date && current?.person.birth_date && imported.draft.birth_date !== current.person.birth_date,
+  );
+
+  // ------------------------------------------------------------ affichage
+
+  const ageLabel = (m: number) => {
+    const y = Math.floor(m / 12);
+    const r = m % 12;
+    return r ? `${y} ans et ${r} mois` : `${y} ans`;
+  };
+  const CONFIDENCE: Record<string, string> = {
+    officielle: "d'après ton estimation officielle",
+    releve: "d'après ton relevé de carrière",
+    approximative: "ordre de grandeur",
+  };
+  const SOURCE: Record<string, string> = {
+    saisi: "saisi",
+    bulletins: "tes bulletins de paie (12 derniers mois)",
+    budget: "ton budget (salaire net × 1,28)",
+    traitement: "ton traitement indiciaire",
+    aucun: "aucun",
+    inconnu: "inconnu",
+  };
+  const STATUS: { value: RetirementStatus; label: string }[] = [
+    { value: "salarie", label: "Salarié du privé" },
+    { value: "fonctionnaire", label: "Fonctionnaire" },
+    { value: "independant", label: "Indépendant" },
+    { value: "sans_activite", label: "Sans activité" },
+    { value: "retraite", label: "Déjà retraité" },
+  ];
+
+  function claimNote(c: RetirementClaim) {
+    if (c.decote_quarters) return `décote de ${c.decote_quarters} trimestre${c.decote_quarters > 1 ? "s" : ""}`;
+    if (c.surcote_quarters) return `surcote de ${c.surcote_quarters} trimestre${c.surcote_quarters > 1 ? "s" : ""}`;
+    return "taux plein";
+  }
+
+  function chooseAge(age: number) {
+    if (!rec || !est) return;
+    rec.claim_age_months = age === est.full_rate_age_months ? null : age;
+    changed();
+  }
+
+  // Champs numériques : la saisie est lue à la validation (Entrée ou sortie du champ).
+  function setInt(key: "quarters" | "career_start_year" | "children", v: string) {
+    if (!rec) return;
+    const n = v.trim() === "" ? null : Number.parseInt(v.replace(/\s/g, ""), 10);
+    rec[key] = n === null || Number.isNaN(n) ? null : n;
+    changed();
+  }
+  function setPoints(v: string) {
+    if (!rec) return;
+    const c = v.trim() === "" ? null : parseAmount(v);
+    rec.agirc_arrco_points = c === null ? null : c / 100;
+    changed();
+  }
+  function setMoney(key: "annual_income_cents" | "civil_servant_monthly_cents" | "current_pension_cents", v: string) {
+    if (!rec) return;
+    rec[key] = v.trim() === "" ? null : parseAmount(v);
+    changed();
+  }
+  function setAge(key: "stop_age_months", v: string) {
+    if (!rec) return;
+    const n = Number.parseInt(v, 10);
+    rec[key] = v.trim() === "" || Number.isNaN(n) ? null : Math.round(n * 12);
+    changed();
+  }
+  function addOther() {
+    if (!rec) return;
+    rec.other = [...rec.other, { label: "", monthly_gross_cents: 0 }];
+  }
+  function addOfficial() {
+    if (!rec) return;
+    rec.official = [...rec.official, { age_months: (est?.legal_age_months ?? 64 * 12), monthly_cents: 0, gross: true }];
+  }
+
+  const missingAction = (field: string) => {
+    if (field === "statement") return { label: "Importer mon relevé", run: () => fileInput?.click() };
+    if (field === "income" && current && current.payslip_years.length === 0)
+      return { label: "Ajouter un bulletin de paie", run: () => openPayslipForm() };
+    return { label: "Compléter", run: () => (editOpen = true) };
+  };
+</script>
+
+<div class="wrap" use:dropzone={{ accept: FILES, label: "ton relevé de carrière (PDF, scan ou photo)", disabled: reading || !rec, onFiles: readFiles }}>
+  <input bind:this={fileInput} type="file" accept={FILES.join(",")} hidden onchange={(e) => readFiles(e.currentTarget.files)} />
+  {#if error}<p class="error">{error}</p>{/if}
+
+  {#if ov && ov.persons.length === 0}
+    <div class="card">
+      <h3>Ta retraite obligatoire</h3>
+      <p class="muted">Aucun adulte dans ce périmètre. Ajoute ta date de naissance sur ta fiche pour estimer ta retraite.</p>
+      <button class="btn" onclick={() => go("famille", "foyer")}>Ouvrir mon foyer</button>
+    </div>
+  {/if}
+
+  {#if ov && ov.persons.length > 1}
+    <div class="tabs" role="tablist">
+      {#each ov.persons as p (p.person.id)}
+        <button class="tab" class:active={p.person.id === selected} role="tab" aria-selected={p.person.id === selected}
+          onclick={() => { selected = p.person.id; pick(); }}>{p.person.name}</button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if current && rec}
+    {#if !current.person.birth_date}
+      <div class="card">
+        <h3>Il manque la date de naissance{current.person.relation === "moi" ? "" : ` de ${current.person.name}`}</h3>
+        <p class="muted">L'âge légal de départ et le nombre de trimestres exigés dépendent de l'année de naissance.</p>
+        <button class="btn primary" onclick={() => openPerson(current.person.id)}>Indiquer la date de naissance</button>
+      </div>
+    {:else if est}
+      <!-- Pension estimée -->
+      <section class="card hero">
+        <div class="hero-head">
+          <div>
+            <span class="muted">{est.already_retired ? "Pension versée" : `Pension estimée à ${ageLabel(est.chosen.age_months)}`} <Help entry={H.net} /></span>
+            <b class="big num">{money0(est.chosen.net_cents)} <span class="unit">nets / mois</span></b>
+            {#if !est.already_retired}
+              <span class="muted small">à partir de {date(est.chosen.date)} · en euros d'aujourd'hui, avant impôt sur le revenu · {CONFIDENCE[est.confidence]}</span>
+            {/if}
+          </div>
+          <div class="hero-actions">
+            <button class="btn primary" onclick={() => fileInput?.click()} disabled={reading}
+              title="PDF d'info-retraite, scan ou photo : lu sur ton ordinateur, rien ne part sur Internet">
+              {reading ? "Lecture…" : rec.quarters !== null ? "Importer un relevé plus récent" : "Importer mon relevé de carrière"}</button>
+            <span class="muted small">ou glisse-le ici <Help entry={H.statement} /></span>
+          </div>
+        </div>
+        {#if !est.already_retired}
+          <div class="split">
+            <div><span class="muted small">Régime de base</span><b class="num">{money0(est.chosen.base_gross_cents)}</b><span class="muted small">brut</span></div>
+            {#if est.chosen.complementary_gross_cents}<div><span class="muted small">Agirc-Arrco</span><b class="num">{money0(est.chosen.complementary_gross_cents)}</b><span class="muted small">brut</span></div>{/if}
+            {#if est.chosen.other_gross_cents}<div><span class="muted small">Autres régimes</span><b class="num">{money0(est.chosen.other_gross_cents)}</b><span class="muted small">brut</span></div>{/if}
+            {#if est.replacement_rate !== null}
+              <div><span class="muted small">Taux de remplacement <Help entry={H.replacement} /></span><b class="num">{shareOf(est.replacement_rate)}</b><span class="muted small">de ton salaire net actuel</span></div>
+            {/if}
+          </div>
+        {/if}
+        <p class="muted small">Comptée dans ton <button class="bridge" onclick={() => go("objectifs", "plan")}>indépendance financière</button>
+          et repérée sur la courbe des <button class="bridge" onclick={() => go("objectifs", "projections")}>projections</button>.</p>
+      </section>
+
+      {#if readError}<p class="field-warn">{readError}</p>{/if}
+
+      <!-- Vérification d'un relevé importé -->
+      {#if imported}
+        {@const d = imported.draft}
+        <section class="card verify">
+          <div class="card-head">
+            <h3>Vérifie ce que Thunes a lu dans « {imported.file} »</h3>
+            <SavedBadge keeper={keeper as DraftKeeper<unknown>} what="cette vérification" onDiscard={closeImport} />
+          </div>
+          {#if d.found === 0}
+            <p class="field-warn">Rien de reconnu dans ce document. Est-ce bien le relevé de carrière d'info-retraite ? Tu peux aussi saisir les valeurs à la main ci-dessous.</p>
+          {/if}
+          {#if birthMismatch}
+            <p class="field-warn">Date de naissance du relevé : {date(d.birth_date!)}, différente de la fiche de {current.person.name} ({date(current.person.birth_date!)}).
+              Ce relevé est-il le bon ? <button class="bridge" onclick={() => openPerson(current.person.id)}>Corriger la fiche</button></p>
+          {/if}
+          <table>
+            <tbody>
+              {#if d.record.statement_date}<tr><td>Date du relevé</td><td class="num">{date(d.record.statement_date)}</td><td class="ev">{d.evidence.statement_date ?? ""}</td></tr>{/if}
+              {#if d.record.quarters !== null}<tr><td>Trimestres validés</td><td class="num">{d.record.quarters}</td><td class="ev">{d.evidence.quarters ?? "somme des années"}</td></tr>{/if}
+              {#if d.record.agirc_arrco_points !== null}<tr><td>Points Agirc-Arrco</td><td class="num">{d.record.agirc_arrco_points.toLocaleString("fr-FR")}</td><td class="ev">{d.evidence.agirc_arrco_points ?? ""}</td></tr>{/if}
+              {#if d.record.incomes.length}
+                <tr><td>Revenus année par année</td><td class="num">{d.record.incomes.length} années</td>
+                  <td class="ev">{d.record.incomes[0].year} à {d.record.incomes[d.record.incomes.length - 1].year} · total {money0(d.record.incomes.reduce((a, y) => a + y.income_cents, 0))}</td></tr>
+              {/if}
+              {#each d.record.official as o}
+                <tr><td>Estimation à {ageLabel(o.age_months)}</td><td class="num">{money0(o.monthly_cents)} {o.gross ? "brut" : "net"}</td><td class="ev">{d.evidence[`estimation ${o.age_months}`] ?? ""}</td></tr>
+              {/each}
+            </tbody>
+          </table>
+          {#if d.record.incomes.length}
+            <details>
+              <summary class="small">Voir les années</summary>
+              <table class="years">
+                <thead><tr><th>Année</th><th class="right">Revenu</th><th class="right">Trimestres</th><th>Ligne lue</th></tr></thead>
+                <tbody>
+                  {#each d.record.incomes as y}
+                    <tr><td>{y.year}</td><td class="right num">{money0(y.income_cents)}</td><td class="right num">{y.quarters ?? "—"}</td><td class="ev">{d.evidence[`année ${y.year}`] ?? ""}</td></tr>
+                  {/each}
+                </tbody>
+              </table>
+            </details>
+          {/if}
+          {#each d.notes as n}<p class="muted small">{n}</p>{/each}
+          <div class="row">
+            <button class="btn primary" onclick={acceptImport} disabled={d.found === 0}>Enregistrer ces valeurs</button>
+            <button class="btn ghost" onclick={() => (imported = null)}>Fermer</button>
+          </div>
+        </section>
+      {/if}
+
+      <!-- Ce qui manque -->
+      {#if est.missing.length}
+        <section class="card missing">
+          <h3>Pour une estimation plus juste</h3>
+          {#each est.missing as m}
+            {@const a = missingAction(m.field)}
+            <div class="miss"><span>{m.label}</span><button class="bridge" onclick={a.run}>{a.label}</button></div>
+          {/each}
+        </section>
+      {/if}
+
+      {#if !est.already_retired}
+        <!-- Selon l'âge de départ -->
+        <section class="card">
+          <div class="card-head">
+            <h3>Selon l'âge de départ <Help entry={H.claim_age} /></h3>
+            <span class="muted small">âge légal {ageLabel(est.legal_age_months)} · {est.required_quarters} trimestres exigés · taux plein automatique à 67 ans</span>
+          </div>
+          <table class="claims">
+            <thead><tr><th></th><th>Âge</th><th>Date</th><th class="right">Trimestres</th><th>Taux</th><th class="right">Net / mois</th></tr></thead>
+            <tbody>
+              {#each est.claims as c (c.age_months)}
+                <tr class:chosen={c.age_months === est.chosen.age_months}>
+                  <td><input type="radio" name="claim-{rec.person_id}" checked={c.age_months === est.chosen.age_months} onchange={() => chooseAge(c.age_months)}
+                    aria-label="Partir à {ageLabel(c.age_months)}" /></td>
+                  <td>{ageLabel(c.age_months)}{#if c.age_months === est.legal_age_months}<span class="tag">âge légal</span>{/if}{#if c.age_months === est.full_rate_age_months && c.age_months !== est.legal_age_months}<span class="tag good">taux plein</span>{/if}</td>
+                  <td class="muted">{date(c.date)}</td>
+                  <td class="right num">{c.quarters}</td>
+                  <td class:bad={c.decote_quarters > 0} class:good={c.surcote_quarters > 0}>{claimNote(c)}</td>
+                  <td class="right num"><b>{money0(c.net_cents)}</b>{#if c.official}<span class="tag">officiel</span>{/if}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+          <p class="muted small">Par défaut, Thunes retient le premier âge du taux plein. Coche un autre âge pour que le plan d'épargne et les projections le suivent.</p>
+        </section>
+
+        <!-- Carrière -->
+        <section class="card">
+          <h3>Ta carrière</h3>
+          <div class="career">
+            <div>
+              <span class="muted small">Trimestres validés <Help entry={H.quarters} /></span>
+              <b class="num">{est.quarters_now} / {est.required_quarters}</b>
+              <div class="progress"><i style:width="{Math.min(100, (est.quarters_now / est.required_quarters) * 100)}%"></i></div>
+              <span class="muted small">d'après {est.quarters_source === "relevé" ? "ton relevé" : est.quarters_source === "bulletins" ? "tes bulletins de paie" : "une carrière supposée continue"}{est.quarters_source === "relevé" && current.payslip_years.length ? ", complété par tes bulletins" : ""}</span>
+            </div>
+            {#if est.agirc_arrco_points_now !== null}
+              <div>
+                <span class="muted small">Points Agirc-Arrco <Help entry={H.points} /></span>
+                <b class="num">{Math.round(est.agirc_arrco_points_now).toLocaleString("fr-FR")}</b>
+                <span class="muted small">soit {money0((est.agirc_arrco_points_now * (ov?.point_value ?? 1.4587) * 100) / 12)} brut par mois acquis</span>
+              </div>
+            {/if}
+            {#if rec.status !== "fonctionnaire"}
+              <div>
+                <span class="muted small">Salaire annuel moyen</span>
+                <b class="num">{money0(est.average_income_cents)}</b>
+                <span class="muted small">{est.years_counted} meilleures années (25 au plus), plafonnées, euros d'aujourd'hui</span>
+              </div>
+            {/if}
+            <div>
+              <span class="muted small">Revenu retenu d'ici le départ</span>
+              <b class="num">{est.future_income_cents !== null ? `${money0(est.future_income_cents)} / an` : "—"}</b>
+              <span class="muted small">brut, d'après {SOURCE[est.future_income_source]}{est.stop_age_months < est.chosen.age_months ? `, jusqu'à ${ageLabel(est.stop_age_months)}` : ""}</span>
+            </div>
+          </div>
+          {#each est.notes as n}<p class="muted small note">{n}</p>{/each}
+        </section>
+      {/if}
+
+      <!-- Données saisies -->
+      <section class="card">
+        <button class="disclosure" aria-expanded={editOpen} onclick={() => (editOpen = !editOpen)}>
+          <h3>{editOpen ? "▾" : "▸"} Compléter ou corriger</h3>
+          <span class="muted small">{saving === "saving" ? "Enregistrement…" : saving === "saved" ? "Enregistré" : "situation, relevé, âge d'arrêt, autres régimes"}</span>
+        </button>
+        {#if editOpen}
+          <div class="form">
+            <label class="field">Situation <Help entry={H.status} />
+              <select class="input" bind:value={rec.status} onchange={changed}>
+                {#each STATUS as s}<option value={s.value}>{s.label}</option>{/each}
+              </select>
+            </label>
+            {#if rec.status === "retraite"}
+              <label class="field">Pension nette versée par mois <Help entry={H.current_pension} />
+                <input class="input" inputmode="decimal" value={rec.current_pension_cents !== null ? amountField(rec.current_pension_cents) : ""} placeholder="ex. 1 970"
+                  onchange={(e) => setMoney("current_pension_cents", e.currentTarget.value)} /></label>
+            {:else}
+              <label class="field">Date du relevé <Help entry={H.statement_date} />
+                <input class="input" type="date" value={rec.statement_date ?? ""} onchange={(e) => { rec!.statement_date = e.currentTarget.value || null; changed(); }} /></label>
+              <label class="field">Trimestres validés (tous régimes) <Help entry={H.quarters} />
+                <input class="input" inputmode="numeric" value={rec.quarters ?? ""} placeholder="ex. 96" onchange={(e) => setInt("quarters", e.currentTarget.value)} /></label>
+              {#if rec.status === "salarie" || rec.agirc_arrco_points !== null}
+                <label class="field">Points Agirc-Arrco <Help entry={H.points} />
+                  <input class="input" inputmode="decimal" value={rec.agirc_arrco_points !== null ? rec.agirc_arrco_points.toLocaleString("fr-FR") : ""} placeholder="ex. 4 812,5"
+                    onchange={(e) => setPoints(e.currentTarget.value)} /></label>
+              {/if}
+              {#if rec.quarters === null && rec.incomes.length === 0}
+                <label class="field">Année du premier emploi <Help entry={H.career_start} />
+                  <input class="input" inputmode="numeric" value={rec.career_start_year ?? ""} placeholder="ex. 2013" onchange={(e) => setInt("career_start_year", e.currentTarget.value)} /></label>
+              {/if}
+              {#if rec.status === "fonctionnaire"}
+                <label class="field">Traitement indiciaire brut mensuel <Help entry={H.civil_servant} />
+                  <input class="input" inputmode="decimal" value={rec.civil_servant_monthly_cents !== null ? amountField(rec.civil_servant_monthly_cents) : ""} placeholder="ex. 2 470"
+                    onchange={(e) => setMoney("civil_servant_monthly_cents", e.currentTarget.value)} /></label>
+              {/if}
+              {#if rec.status !== "sans_activite"}
+                <label class="field">Revenu annuel brut actuel <Help entry={H.annual_income} />
+                  <input class="input" inputmode="decimal" value={rec.annual_income_cents !== null ? amountField(rec.annual_income_cents) : ""}
+                    placeholder={est.future_income_source === "bulletins" || est.future_income_source === "budget" ? `${amountField(est.future_income_cents ?? 0)} (${SOURCE[est.future_income_source]})` : "ex. 44 600"}
+                    onchange={(e) => setMoney("annual_income_cents", e.currentTarget.value)} /></label>
+                <label class="field">Arrêt de l'activité à (âge) <Help entry={H.stop_age} />
+                  <input class="input" inputmode="numeric" value={rec.stop_age_months !== null ? Math.round(rec.stop_age_months / 12) : ""} placeholder="jusqu'au départ"
+                    onchange={(e) => setAge("stop_age_months", e.currentTarget.value)} /></label>
+              {/if}
+              <label class="field">Enfants eus ou élevés <Help entry={H.children} />
+                <input class="input" inputmode="numeric" value={rec.children ?? ""} placeholder="ceux du foyer" onchange={(e) => setInt("children", e.currentTarget.value)} /></label>
+            {/if}
+          </div>
+          {#if rec.status !== "retraite"}
+            <div class="sub">
+              <h4>Autres régimes <Help entry={H.other} /></h4>
+              {#each rec.other as o, i}
+                <div class="line">
+                  <input class="input" placeholder="ex. Complémentaire des indépendants" bind:value={o.label} onchange={changed} />
+                  <input class="input amount" inputmode="decimal" value={o.monthly_gross_cents ? amountField(o.monthly_gross_cents) : ""} placeholder="€ brut / mois"
+                    onchange={(e) => { o.monthly_gross_cents = parseAmount(e.currentTarget.value) ?? 0; changed(); }} />
+                  <button class="btn ghost" aria-label="Retirer" onclick={() => { rec!.other = rec!.other.filter((_, j) => j !== i); changed(); }}>Retirer</button>
+                </div>
+              {/each}
+              <button class="bridge" onclick={addOther}>+ Ajouter un régime</button>
+            </div>
+            <div class="sub">
+              <h4>Estimations officielles <Help entry={H.official} /></h4>
+              {#each rec.official as o, i}
+                <div class="line">
+                  <span class="muted small">à</span>
+                  <input class="input age" inputmode="numeric" value={Math.floor(o.age_months / 12)} aria-label="Âge (ans)"
+                    onchange={(e) => { o.age_months = (Number.parseInt(e.currentTarget.value, 10) || 64) * 12 + (o.age_months % 12); changed(); }} />
+                  <span class="muted small">ans et</span>
+                  <input class="input age" inputmode="numeric" value={o.age_months % 12} aria-label="Mois"
+                    onchange={(e) => { o.age_months = Math.floor(o.age_months / 12) * 12 + Math.min(11, Number.parseInt(e.currentTarget.value, 10) || 0); changed(); }} />
+                  <span class="muted small">mois :</span>
+                  <input class="input amount" inputmode="decimal" value={o.monthly_cents ? amountField(o.monthly_cents) : ""} placeholder="€ / mois"
+                    onchange={(e) => { o.monthly_cents = parseAmount(e.currentTarget.value) ?? 0; changed(); }} />
+                  <select class="input" bind:value={o.gross} onchange={changed}><option value={true}>brut</option><option value={false}>net</option></select>
+                  <button class="btn ghost" onclick={() => { rec!.official = rec!.official.filter((_, j) => j !== i); changed(); }}>Retirer</button>
+                </div>
+              {/each}
+              <button class="bridge" onclick={addOfficial}>+ Ajouter une estimation</button>
+            </div>
+            {#if rec.incomes.length}
+              <p class="muted small">{rec.incomes.length} années de revenus reprises du relevé ({rec.incomes[0].year} à {rec.incomes[rec.incomes.length - 1].year}).
+                <button class="bridge" onclick={() => { rec!.incomes = []; changed(); }}>Les retirer</button></p>
+            {/if}
+          {/if}
+        {/if}
+      </section>
+    {/if}
+  {/if}
+  {#if ov}
+    <p class="muted small foot">Règles en vigueur au {ov.rules_as_of} : âges et durées après la suspension de la réforme par la loi de financement de la Sécurité sociale pour 2026,
+      point Agirc-Arrco à {ov.point_value.toLocaleString("fr-FR")} €. Estimation indicative ; seule ta caisse fait foi
+      (<button class="bridge" onclick={() => fileInput?.click()}>relevé info-retraite</button>).</p>
+  {/if}
+</div>
+
+<style>
+  .wrap { display: flex; flex-direction: column; gap: 16px; }
+  .card { display: flex; flex-direction: column; gap: 10px; }
+  .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  h3 { font-size: 15px; margin: 0; }
+  h4 { font-size: 13px; margin: 0 0 6px; }
+  p { margin: 0; }
+  .hero-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .hero-head > div:first-child { display: flex; flex-direction: column; gap: 4px; }
+  .hero-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .big { font-size: 30px; }
+  .unit { font-size: 15px; font-weight: 500; color: var(--text-secondary); }
+  .split, .career { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+  .split div, .career > div { display: flex; flex-direction: column; gap: 2px; }
+  .split b, .career b { font-size: 17px; }
+  .progress { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; margin: 4px 0; }
+  .progress i { display: block; height: 100%; background: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--text-secondary); padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--border); }
+  tr:last-child td { border-bottom: none; }
+  .claims tr.chosen td { background: var(--surface-2); }
+  .right { text-align: right; }
+  .num { font-variant-numeric: tabular-nums; }
+  .small { font-size: 12px; }
+  .muted { color: var(--text-secondary); }
+  .error { color: var(--bad); }
+  td.bad { color: var(--bad); }
+  td.good { color: var(--good); }
+  .tag { margin-left: 6px; font-size: 12px; padding: 1px 6px; border-radius: 8px; background: var(--surface-3); color: var(--text-secondary); }
+  .tag.good { color: var(--good); }
+  .ev { color: var(--text-secondary); font-size: 12px; font-family: ui-monospace, monospace; word-break: break-word; }
+  .years { margin-top: 6px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .miss { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 13px; }
+  .note { line-height: 1.5; }
+  .disclosure { all: unset; cursor: pointer; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .disclosure:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .sub { border-top: 1px solid var(--border); padding-top: 10px; }
+  .line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+  .line .input { flex: 1; min-width: 120px; }
+  .line .amount { max-width: 140px; }
+  .line .age { max-width: 60px; min-width: 50px; flex: 0; }
+  .foot { line-height: 1.5; }
+</style>

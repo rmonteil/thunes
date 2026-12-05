@@ -63,6 +63,9 @@ export function resumeWork(kind: string) {
     case "donation":
       nav.resume = kind;
       return go("famille", "donations");
+    case "retirement-import":
+      nav.resume = kind;
+      return go("objectifs", "retraite");
     case "clause":
       return openLifeClause(Number(id));
     case "budget":

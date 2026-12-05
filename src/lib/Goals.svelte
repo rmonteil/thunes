@@ -4,17 +4,18 @@
   // avantages fiscaux. Tout ce qui regarde vers l'avenir, au même endroit.
   import { api, errorMessage, type Indicators, type Person, type Scope } from "./api";
   import Projections from "./Projections.svelte";
+  import Retirement from "./Retirement.svelte";
   import SavingsPlan from "./SavingsPlan.svelte";
   import Projects from "./Projects.svelte";
   import { KIND_LABELS, date, money0, moneyCompact } from "./format";
-  import { go, openAccount } from "./nav.svelte";
+  import { go, openAccount, openRetirement } from "./nav.svelte";
 
   let {
     scope,
     persons = [],
     version = 0,
     part = "plan",
-  }: { scope: Scope; persons?: Person[]; version?: number; part?: "plan" | "projections" | "plafonds" } = $props();
+  }: { scope: Scope; persons?: Person[]; version?: number; part?: "plan" | "projections" | "retraite" | "plafonds" } = $props();
 
   let ind = $state<Indicators | null>(null);
   let error = $state("");
@@ -55,7 +56,8 @@
       <div class="progress"><i style:width="{Math.min(100, (f.progress ?? 0) * 100)}%"></i></div>
       <div class="stats">
         <div><span class="muted small">Patrimoine retenu</span><b class="num">{money0(f.assets_cents)}</b></div>
-        <div><span class="muted small">Objectif</span><b class="num">{money0(f.target_cents)}</b></div>
+        <div><span class="muted small">Objectif{f.pension_monthly_cents !== null ? " (retraites comprises)" : ""}</span><b class="num">{money0(f.target_cents)}</b>
+          {#if f.pension_monthly_cents !== null && f.target_without_pension_cents !== f.target_cents}<span class="muted small">{money0(f.target_without_pension_cents)} sans elles</span>{/if}</div>
         <div><span class="muted small">Dépenses annuelles {ind.expenses.source === "operations" ? "réelles" : "prévues"}</span><b class="num">{money0(f.annual_spending_cents)}</b></div>
         <div><span class="muted small">Revenu passif possible <Help topic="glossary.revenu_passif" /></span><b class="num">{money0(f.passive_income_monthly_cents)} / mois</b></div>
       </div>
@@ -70,8 +72,18 @@
           Au rythme actuel, l'objectif n'est pas atteignable : il faut une épargne mensuelle positive (connecte ta banque ou renseigne ton budget).
         {/if}
       </p>
+      {#if f.pension_monthly_cents !== null}
+        <p class="small">Retraite obligatoire <Help topic="glossary.fire_retraite" /> : <b>{money0(f.pension_monthly_cents)} nets par mois</b>{f.pension_start ? ` à partir de ${date(f.pension_start)}` : ""} en travaillant jusque-là.
+          Ton patrimoine n'a qu'à couvrir tes dépenses jusqu'au départ, puis ce que la pension ne couvre pas.
+          {#if f.target_at_fire_cents !== null && f.pension_at_fire_monthly_cents !== null && f.fire_date}
+            En arrêtant de travailler vers {date(f.fire_date)}, tu valides moins de trimestres : pension estimée à {money0(f.pension_at_fire_monthly_cents)}, objectif {money0(f.target_at_fire_cents)} à cette date.
+          {/if}
+          <button class="bridge" onclick={() => go("objectifs", "retraite")}>Voir ma retraite</button></p>
+      {:else}
+        <p class="muted small">Ta retraite obligatoire n'est pas comptée : <button class="bridge" onclick={() => openRetirement("import")}>importe ton relevé de carrière</button> pour réduire l'objectif d'autant.</p>
+      {/if}
       {#if f.coast_target_cents}
-        <p class="muted small">« Coast FIRE » <Help topic="glossary.coast" /> : avec {money0(f.coast_target_cents)} placés aujourd'hui, sans plus rien verser, tu atteindrais l'objectif à 64 ans.
+        <p class="muted small">« Coast FIRE » <Help topic="glossary.coast" /> : avec {money0(f.coast_target_cents)} placés aujourd'hui, sans plus rien verser, tu atteindrais l'objectif à {f.coast_age ?? 64} ans.
           {f.assets_cents >= f.coast_target_cents ? "C'est déjà le cas." : `Il manque ${money0(f.coast_target_cents - f.assets_cents)}.`}</p>
       {/if}
       <p class="muted small">Pour un calcul avec la fiscalité, les plafonds et l'aléa des marchés, choisis cet objectif dans un scénario de
@@ -93,9 +105,12 @@
 
   {#if part === "projections"}
     {#key JSON.stringify(scope)}
-      <Projections fireTarget={ind?.fire.target_cents ?? null} {version} />
+      <Projections fireTarget={ind?.fire.target_cents ?? null} spendingCents={ind?.fire.annual_spending_cents ?? null}
+        withdrawalRate={ind?.fire.withdrawal_rate ?? 0.04} {version} />
     {/key}
   {/if}
+
+  {#if part === "retraite"}<Retirement {scope} {version} />{/if}
 
   {#if part === "plan"}<SavingsPlan {scope} version={version + bump} />{/if}
 

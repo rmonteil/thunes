@@ -74,6 +74,7 @@ impl F {
             crypto_issues: &issues,
             last_backup: self.last_backup,
             dismissed: &self.dismissed,
+            retirement: &BTreeMap::new(),
         })
     }
 }

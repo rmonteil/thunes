@@ -562,6 +562,105 @@ export interface ProjectionContext {
   reference_inflation: number;
   current_tmi: number | null;
   current_tmi_from_notice: boolean;
+  /** Départs à la retraite prévus (écran Retraite). */
+  retirement: RetirementMarker[];
+}
+
+export interface RetirementMarker {
+  person_id: number;
+  name: string;
+  date: string;
+  age_months: number;
+  monthly_net_cents: number;
+  confidence: RetirementConfidence;
+}
+
+// ------------------------------------------------------------------ retraite
+
+export type RetirementStatus = "salarie" | "fonctionnaire" | "independant" | "sans_activite" | "retraite";
+export type RetirementConfidence = "officielle" | "releve" | "approximative";
+
+export interface YearIncome { year: number; income_cents: number; quarters: number | null }
+export interface OfficialEstimate { age_months: number; monthly_cents: number; gross: boolean }
+export interface OtherPension { label: string; monthly_gross_cents: number }
+
+export interface RetirementRecord {
+  person_id: number;
+  status: RetirementStatus;
+  statement_date: string | null;
+  quarters: number | null;
+  incomes: YearIncome[];
+  agirc_arrco_points: number | null;
+  other: OtherPension[];
+  official: OfficialEstimate[];
+  career_start_year: number | null;
+  annual_income_cents: number | null;
+  civil_servant_monthly_cents: number | null;
+  stop_age_months: number | null;
+  claim_age_months: number | null;
+  children: number | null;
+  current_pension_cents: number | null;
+  note: string;
+}
+
+export interface RetirementClaim {
+  age_months: number;
+  date: string;
+  quarters: number;
+  decote_quarters: number;
+  surcote_quarters: number;
+  full_rate: boolean;
+  base_gross_cents: number;
+  complementary_gross_cents: number;
+  other_gross_cents: number;
+  gross_cents: number;
+  net_cents: number;
+  official: boolean;
+}
+
+export interface RetirementEstimate {
+  person_id: number;
+  legal_age_months: number;
+  required_quarters: number;
+  quarters_now: number;
+  quarters_source: "relevé" | "bulletins" | "supposés";
+  average_income_cents: number;
+  years_counted: number;
+  agirc_arrco_points_now: number | null;
+  future_income_cents: number | null;
+  future_income_source: "saisi" | "bulletins" | "budget" | "traitement" | "aucun" | "inconnu";
+  stop_age_months: number;
+  full_rate_age_months: number;
+  claims: RetirementClaim[];
+  chosen: RetirementClaim;
+  replacement_rate: number | null;
+  calibration: number | null;
+  confidence: RetirementConfidence;
+  notes: string[];
+  missing: { field: string; label: string }[];
+  already_retired: boolean;
+}
+
+export interface PersonRetirement {
+  person: Person;
+  record: RetirementRecord;
+  estimate: RetirementEstimate | null;
+  payslip_years: number[];
+}
+
+export interface RetirementOverview {
+  persons: PersonRetirement[];
+  rules_as_of: string;
+  point_value: number;
+}
+
+export interface StatementDraft {
+  record: RetirementRecord;
+  birth_date: string | null;
+  evidence: Record<string, string>;
+  notes: string[];
+  ocr: boolean;
+  found: number;
 }
 
 // ------------------------------------------------------------------ import
@@ -970,6 +1069,14 @@ export interface Indicators {
     fire_age: number | null;
     coast_target_cents: number | null;
     months_saved_per_100: number | null;
+    /** Objectif sans les retraites (dépenses ÷ taux de retrait). */
+    target_without_pension_cents: number;
+    /** Retraites prévues du périmètre, net mensuel en euros d'aujourd'hui. */
+    pension_monthly_cents: number | null;
+    pension_start: string | null;
+    target_at_fire_cents: number | null;
+    pension_at_fire_monthly_cents: number | null;
+    coast_age: number | null;
   };
   returns: {
     expected_nominal: number | null;
@@ -1387,7 +1494,7 @@ export interface JointOverview {
 
 // ------------------------------------------------------------ ce qu'il manque
 
-export type GapArea = "securite" | "comptes" | "historique" | "famille" | "budget" | "impots" | "transmission" | "immobilier" | "crypto";
+export type GapArea = "securite" | "comptes" | "historique" | "famille" | "budget" | "impots" | "transmission" | "immobilier" | "crypto" | "retraite";
 export type GapWeight = "essentiel" | "utile" | "bonus";
 export interface GapFix {
   label: string;
@@ -1516,6 +1623,10 @@ export const api = {
     invoke<ImportAnalysis[]>("import_batch_analyze", { items }),
 
   projectionContext: (scope?: Scope) => invoke<ProjectionContext>("projection_context", { scope: scope ?? null }),
+  retirementOverview: (scope?: Scope) => invoke<RetirementOverview>("retirement_overview", { scope: scope ?? null }),
+  retirementPreview: (record: RetirementRecord) => invoke<RetirementEstimate | null>("retirement_preview", { record }),
+  saveRetirementRecord: (record: RetirementRecord) => invoke<void>("save_retirement_record", { record }),
+  retirementRead: (bytes: number[]) => invoke<StatementDraft>("retirement_read", { bytes }),
   saveScenarios: (scenarios: Scenario[]) => invoke<void>("save_scenarios", { scenarios }),
   runProjections: (scenarios: Scenario[], scope?: Scope) =>
     invoke<Projection[]>("run_projections", { scenarios, scope: scope ?? null }),
