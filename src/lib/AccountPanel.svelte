@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type Dismemberment as DM, type Valuation } from "./api";
+  import Seg from "./Seg.svelte";
+  import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type FeeEstimate, type Dismemberment as DM, type Valuation } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import DocumentList from "./DocumentList.svelte";
   import Positions from "./Positions.svelte";
@@ -10,7 +11,6 @@
   import Help from "./Help.svelte";
   import { checkDeposit, checkFee, checkInvestedTrend, checkValuation, largestDeposit } from "./checks";
   import { cumulatePreview, firstDrop, investedAt, investedNeighbours, isEstimated } from "./valuations";
-  import { typicalFee } from "./institutions";
   import { go, nav as navState, openCrypto, openImport, openLifeClause, openOperations } from "./nav.svelte";
   import { tick } from "svelte";
   import { personById } from "./scope.svelte";
@@ -58,9 +58,14 @@
   /** Livrets dont le taux n'est pas fixé par l'État : il sert au calcul des intérêts (Revenus et impôt › Revenus du patrimoine). */
   const RATE_KINDS: AccountKind[] = ["autre_livret", "livret_jeune", "pel"];
   const showRate = $derived(RATE_KINDS.includes(account.kind));
+  /** Frais retenus par le moteur (l'estimation unique, la même que Mes comptes). */
+  let fee = $state<FeeEstimate | null>(null);
+  const loadFee = () => (showFee ? api.feeEstimate(account.id).then((f) => (fee = f)).catch(() => (fee = null)) : Promise.resolve());
+
   async function saveMeta() {
     try {
       await api.setAccountMeta(account.id, $state.snapshot(meta) as AccountMeta);
+      loadFee();
       onChanged();
     } catch (err) {
       error = errorMessage(err);
@@ -103,6 +108,7 @@
     hasDonation = dm ? (await api.transmissionReport()).donations.some((d) => d.account_id === account.id) : true;
     if (!resetInputs) return;
     if (showFee || showOpened || showRate) meta = await api.accountMeta(account.id);
+    loadFee();
     investedTouched = false;
     prefillInvested();
     await focusRequested();
@@ -156,7 +162,7 @@
     untrack(() => load(changed));
   });
 
-  const typical = $derived(typicalFee(account.institution, account.kind));
+  const feeText = $derived(fee && fee.source !== "saisi" ? (fee.rate * 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) : null);
   const feeChecks = $derived(checkFee(meta.annual_fee != null ? meta.annual_fee * 100 : null));
   const addChecks = $derived.by(() => {
     if (!newValue.trim()) return [];
@@ -450,10 +456,7 @@
   {/if}
 
   {#if showInvested}
-    <div class="modes" role="tablist" aria-label="Que veux-tu noter ?">
-      <button type="button" role="tab" class:on={mode === "value"} aria-selected={mode === "value"} onclick={() => (mode = "value")}>Mettre à jour la valeur</button>
-      <button type="button" role="tab" class:on={mode === "deposit"} aria-selected={mode === "deposit"} onclick={() => (mode = "deposit")}>J'ai fait un versement</button>
-    </div>
+    <Seg label="Que veux-tu noter ?" options={[{ value: "value", label: "Mettre à jour la valeur" }, { value: "deposit", label: "J'ai fait un versement" }]} bind:value={mode} />
   {/if}
 
   {#if showInvested && mode === "deposit"}
@@ -529,8 +532,8 @@
       <div class="add-grid">
         {#if showFee}
           <label class="field">
-            <span>Frais annuels <Help topic="account.fee" ctx={{ kind: account.kind, institution: account.institution }} /></span>
-            <span class="pct"><input class="input num" data-field="fee" type="number" step="0.05" min="0" max="10" placeholder="estimés"
+            <span>Frais annuels <Help topic="account.fee" ctx={{ kind: account.kind, institution: account.institution, fee }} /></span>
+            <span class="pct"><input class="input num" data-field="fee" type="number" step="0.05" min="0" max="10" placeholder={feeText ? `${feeText} estimés` : "estimés"}
               value={meta.annual_fee != null ? +(meta.annual_fee * 100).toFixed(2) : ""}
               onchange={(e) => { meta.annual_fee = e.currentTarget.value === "" ? null : parseFloat(e.currentTarget.value) / 100; saveMeta(); }} /><em>%</em></span>
           </label>
@@ -553,11 +556,8 @@
         {/if}
       </div>
       {#each feeChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
-      {#if showFee && meta.annual_fee == null && typical}
-        <p class="suggest">
-          Frais habituels chez {account.institution} : {(typical.rate * 100).toLocaleString("fr-FR")} %/an.
-          <button type="button" onclick={() => { meta.annual_fee = typical.rate; saveMeta(); }}>Utiliser</button>
-        </p>
+      {#if showFee && meta.annual_fee == null && fee && feeText}
+        <p class="suggest">Laissé vide : Thunes retient {feeText} %/an ({fee.label}), le même chiffre dans Mes comptes et les projections.</p>
       {/if}
       <p class="muted small-note">
         {#if showFee}Frais de gestion + frais des supports : ils comptent dans les projections et le coût sur 20 ans.{/if}
@@ -711,9 +711,6 @@
   .small-note { font-size: 12px; margin-top: 4px; }
   .list { flex: none; display: flex; flex-direction: column; gap: 2px; }
   .list h3 { font-size: 12px; font-weight: 500; margin-bottom: 8px; }
-  .modes { display: flex; gap: 4px; padding: 3px; border-radius: var(--radius); background: var(--surface-2); }
-  .modes button { flex: 1; border: 0; background: transparent; color: var(--text-secondary); padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; font-size: 13px; }
-  .modes button.on { background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow); }
   .check { white-space: nowrap; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
   .drop { border: 1px solid var(--warn); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; font-size: 13px; }
   .drop .btn { align-self: flex-start; }

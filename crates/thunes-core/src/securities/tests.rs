@@ -196,5 +196,14 @@ fn valuation_and_allocation() {
     assert!((a.fees.weighted_ter.unwrap() - 0.002).abs() < 1e-9);
     assert_eq!(a.fees.annual_cents, 12_00);
     assert!(a.regions.iter().any(|r| r.code == "na"));
+
+    // Frais du compte d'après ses lignes : le fonds (0,2 %) pèse 6 000 sur 6 500 €,
+    // l'action et les espèces ne coûtent rien chaque année.
+    let fee = line_fee(&v).unwrap();
+    assert!((fee - 0.002 * 6_000.0 / 6_500.0).abs() < 1e-9, "{fee}");
+    // Un fonds aux frais inconnus : pas d'estimation par les lignes.
+    let mut unknown = v.clone();
+    unknown.lines[0].security.ter = None;
+    assert_eq!(line_fee(&unknown), None);
 }
 

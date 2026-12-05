@@ -8,6 +8,8 @@
   } from "./format";
   import { cssVar } from "./theme.svelte";
   import Avatar from "./Avatar.svelte";
+  import Help from "./Help.svelte";
+  import Seg from "./Seg.svelte";
   import { CATEGORY_LABELS as CAT } from "./format";
   import { RIGHT_LABELS, people, personById, personColor, scope } from "./scope.svelte";
 
@@ -28,6 +30,7 @@
 
   type Range = "1M" | "6M" | "1A" | "5A" | "Tout";
   const RANGES: Range[] = ["1M", "6M", "1A", "5A", "Tout"];
+  const RANGE_TITLES: Record<Range, string> = { "1M": "1 mois", "6M": "6 mois", "1A": "1 an", "5A": "5 ans", Tout: "Depuis le début" };
   const RANGE_DAYS: Record<Range, number> = { "1M": 30, "6M": 182, "1A": 365, "5A": 1826, Tout: Infinity };
   let range = $state<Range>("1A");
   /** Empilement des graphiques : par type de patrimoine ou par personne. */
@@ -61,6 +64,14 @@
   }
 
   const STALE_DAYS = 45;
+
+  // Mes comptes en un seul tableau : rendement, frais (l'estimation unique du moteur)
+  // et reste à verser viennent des indicateurs, compte par compte.
+  const irrOf = (id: number) => ind?.returns.accounts.find((a) => a.account_id === id)?.irr ?? null;
+  const feeOf = (id: number) => ind?.fees.accounts.find((f) => f.account_id === id) ?? null;
+  const roomOf = (id: number) => ind?.ceilings.accounts.find((c) => c.account_id === id) ?? null;
+  const rate = (x: number | null | undefined, digits = 1) =>
+    x === null || x === undefined ? "—" : `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: digits, minimumFractionDigits: digits })} %`;
   let showArchived = $state(false);
 
   /** Comptes groupés par catégorie, dans l'ordre de la répartition, clôturés à part. */
@@ -295,16 +306,10 @@
       </div>
       <div class="tools">
       {#if canSplitByPerson}
-        <div class="seg" role="tablist" aria-label="Empiler par">
-          <button role="tab" aria-selected={bySplit === "type"} class:active={bySplit === "type"} onclick={() => (split = "type")}>Par type</button>
-          <button role="tab" aria-selected={bySplit === "personne"} class:active={bySplit === "personne"} onclick={() => (split = "personne")}>Par personne</button>
-        </div>
+        <Seg small label="Empiler par" options={[{ value: "type", label: "Par type" }, { value: "personne", label: "Par personne" }]}
+          value={bySplit} onchange={(v) => (split = v as "type" | "personne")} />
       {/if}
-      <div class="seg" role="tablist">
-        {#each RANGES as r}
-          <button role="tab" aria-selected={range === r} class:active={range === r} onclick={() => (range = r)}>{r}</button>
-        {/each}
-      </div>
+      <Seg small label="Période" options={RANGES.map((r) => ({ value: r, label: r, title: RANGE_TITLES[r] }))} bind:value={range} />
       </div>
     </div>
     {#if history.length > 1}
@@ -369,6 +374,9 @@
 {/if}
 
 {#snippet accountRow(s: Dashboard["accounts"][number])}
+  {@const irr = irrOf(s.account.id)}
+  {@const fee = feeOf(s.account.id)}
+  {@const room = roomOf(s.account.id)}
   <tr class:archived={s.account.archived} onclick={() => onOpen(s.account)}>
     <td>
       <div class="acc">
@@ -377,11 +385,10 @@
           <button class="row-link" onclick={(e) => { e.stopPropagation(); onOpen(s.account); }}>
             {s.account.name}{#if s.account.link_id}<span class="auto" title="Mis à jour automatiquement">⟳</span>{/if}
           </button>
-          <div class="muted small">{s.account.institution}</div>
+          <div class="muted small">{KIND_LABELS[s.account.kind]}{s.account.institution ? ` · ${s.account.institution}` : ""}{s.account.archived ? " · clôturé" : ""}</div>
         </div>
       </div>
     </td>
-    <td class="muted">{KIND_LABELS[s.account.kind]}{s.account.archived ? " · clôturé" : ""}</td>
     <td>
       <span class="owners" title={ownersLabel(s)}>
         {#each s.owners as o (o.person_id + o.right)}
@@ -401,6 +408,13 @@
       {#if s.weight < 0.9999}
         <div class="small muted" title="Part comptée dans le périmètre affiché">{shareOf(s.weight)} de {money0(s.full_value_cents)}</div>
       {/if}
+      {#if !s.last_date}
+        <div><span class="pill-warn">jamais mis à jour</span></div>
+      {:else if !s.account.archived && !s.account.link_id && daysSince(s.last_date) > STALE_DAYS}
+        <div><span class="pill-warn" title="Dernière valeur : {date(s.last_date)}">à mettre à jour</span></div>
+      {:else}
+        <div class="small muted" title={date(s.last_date)}>{relDays(s.last_date)}</div>
+      {/if}
     </td>
     <td class="right num" class:up={(s.change_30d?.delta_cents ?? 0) > 0} class:down={(s.change_30d?.delta_cents ?? 0) < 0}>
       {s.change_30d && s.change_30d.delta_cents !== 0 ? signedMoney(s.change_30d.delta_cents) : "—"}
@@ -415,39 +429,50 @@
         <span class="muted">—</span>
       {/if}
     </td>
-    <td class="right small">
-      {#if s.last_date}
-        <span title={date(s.last_date)}>{relDays(s.last_date)}</span>
-        {#if !s.account.archived && !s.account.link_id && daysSince(s.last_date) > STALE_DAYS}
-          <div><span class="pill-warn">à mettre à jour</span></div>
-        {/if}
-      {:else}
-        <span class="pill-warn">jamais</span>
-      {/if}
+    <td class="right num" class:up={(irr ?? 0) > 0} class:down={(irr ?? 0) < 0}>{irr === null ? "—" : rate(irr)}</td>
+    <td class="right num">
+      {#if fee && fee.fee > 0}
+        <span class:est={fee.estimated} title={fee.estimated ? `Estimés : ${fee.fee_label}` : "Frais saisis"}>{rate(fee.fee, 2)}</span>
+        <div class="small muted">{money0(fee.annual_cents)}</div>
+      {:else}<span class="muted">—</span>{/if}
+    </td>
+    <td class="right num">
+      {#if room}{room.room_cents > 0 ? money0(room.room_cents) : "plein"}{:else}<span class="muted">—</span>{/if}
     </td>
   </tr>
 {/snippet}
 
 {#if part === "comptes"}
 <section class="card">
-  <h3>Comptes</h3>
+  <div class="card-head comptes-head">
+    <h3>Comptes</h3>
+    {#if ind && (ind.returns.irr !== null || ind.fees.annual_cents > 0)}
+      <span class="muted small">
+        {#if ind.returns.irr !== null}Rendement global {rate(ind.returns.irr)}/an{/if}
+        {#if ind.returns.irr !== null && ind.fees.annual_cents > 0} · {/if}
+        {#if ind.fees.annual_cents > 0}{money0(ind.fees.annual_cents)} de frais par an ({rate(ind.fees.weighted_fee, 2)}), {moneyCompact(ind.fees.cost_20y_cents)} sur 20 ans <Help topic="glossary.cout_20_ans" />{/if}
+      </span>
+    {/if}
+  </div>
+  <div class="table-scroll">
   <table>
     <thead>
       <tr>
         <th>Compte</th>
-        <th>Type</th>
         <th>Titulaires</th>
         <th class="right">Valeur</th>
-        <th class="right">30 jours</th>
-        <th class="right">Plus-value</th>
-        <th class="right">Mis à jour</th>
+        <th class="right">30 jours <Help topic="glossary.variation_30j" /></th>
+        <th class="right">Plus-value <Help topic="glossary.plus_value" /></th>
+        <th class="right">Rendement / an <Help topic="glossary.tri" /></th>
+        <th class="right">Frais / an <Help topic="account.fee" /></th>
+        <th class="right">Reste à verser <Help topic="glossary.reste_a_verser" /></th>
       </tr>
     </thead>
     {#each groups as g (g.cat)}
       {@const open = !collapsed[g.cat]}
       <tbody class="grp" style:--cat={categoryColorVar(g.cat)}>
         <tr class="group" class:closed={!open} onclick={() => toggleGroup(g.cat)}>
-          <th colspan="3" scope="rowgroup">
+          <th colspan="2" scope="rowgroup">
             <span class="group-title">
               <button class="chevron" class:open aria-expanded={open}
                 aria-label="{open ? 'Replier' : 'Déplier'} {CATEGORY_LABELS[g.cat]}"
@@ -464,7 +489,7 @@
           <th class="right num cat-delta" class:up={g.change30 > 0} class:down={g.change30 < 0}>
             {g.change30 !== 0 ? signedMoney(g.change30) : ""}
           </th>
-          <th colspan="2"></th>
+          <th colspan="4"></th>
         </tr>
         {#if open}
           {#each g.rows as s (s.account.id)}{@render accountRow(s)}{/each}
@@ -474,7 +499,7 @@
     {#if archived.length}
       <tbody>
         <tr class="group">
-          <th colspan="7" scope="rowgroup" class="archived-head">
+          <th colspan="8" scope="rowgroup" class="archived-head">
             <button class="row-link muted" aria-expanded={showArchived} onclick={() => (showArchived = !showArchived)}>
               {showArchived ? "▾" : "▸"} Comptes clôturés ({archived.length})
             </button>
@@ -486,10 +511,18 @@
       </tbody>
     {/if}
   </table>
+  </div>
+  {#if ind && ind.fees.accounts.some((f) => f.estimated && f.fee > 0)}
+    <p class="muted small foot">Frais en italique : estimés (frais de tes fonds, sinon tarif habituel de l'établissement, sinon moyenne du marché). Ouvre le compte pour saisir les frais réels.</p>
+  {/if}
 </section>
 {/if}
 
 <style>
+  .comptes-head { align-items: baseline; flex-wrap: wrap; gap: 8px; }
+  .table-scroll { overflow-x: auto; }
+  .est { font-style: italic; }
+  .foot { margin: 8px 0 0; }
   .stale { color: var(--warn); cursor: pointer; border: 0; background: none; padding: 0; font: inherit; }
   .hero { padding: 4px 4px 0; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
   .label { font-size: 13px; }
@@ -512,17 +545,6 @@
   .card-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
   h3 { font-size: 15px; margin-bottom: 4px; }
   .small { font-size: 12px; }
-  .seg { display: flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 2px; }
-  .seg button {
-    border: none;
-    background: transparent;
-    padding: 4px 10px;
-    border-radius: 6px;
-    cursor: pointer;
-    color: var(--text-secondary);
-    font-size: 12px;
-  }
-  .seg button.active { background: var(--surface-3); color: var(--text-primary); }
   .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .placeholder { height: 200px; display: grid; place-items: center; text-align: center; }

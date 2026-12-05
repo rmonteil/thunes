@@ -14,4 +14,14 @@ describe("conventions de l'interface", () => {
     expect(bad).toEqual([]);
   });
 
+  it("onglets et choix de valeur passent par Tabs et Seg (un seul style, rôles et flèches)", () => {
+    const own = new Set(["Tabs.svelte", "Seg.svelte"]);
+    // Aucune feuille de style locale pour .tab, .tabs, .seg, .periods, .modes, .filters button.
+    const local = /^\s*\.(tabs?|seg|periods|modes)\b[^{]*\{|^\s*\.filters button/m;
+    const badCss = files.filter((f) => !own.has(f) && local.test(read(f).split("<style")[1] ?? ""));
+    expect(badCss).toEqual([]);
+    // Aucun role="tab" écrit à la main hors du composant.
+    const badRole = files.filter((f) => !own.has(f) && /role="tab"/.test(read(f)));
+    expect(badRole).toEqual([]);
+  });
 });

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use crate::model::{AccountKind, Cents};
+use crate::model::Cents;
 
 /// Clé du profil dans la table `settings`.
 pub const PROFILE_KEY: &str = "finance.profile";
@@ -296,16 +296,3 @@ impl FinanceProfile {
     }
 }
 
-/// Frais annuels supposés quand l'utilisateur ne les a pas saisis.
-pub fn default_fee(kind: AccountKind) -> f64 {
-    match kind {
-        // Frais de gestion sur unités de compte ~0,5 à 1 % + frais des fonds.
-        AccountKind::AssuranceVie => 0.0075,
-        AccountKind::Per => 0.008,
-        // Courtier en ligne sans droits de garde, investi en ETF (frais courants 0,2 à 0,4 %).
-        AccountKind::Pea | AccountKind::PeaPme | AccountKind::Cto => 0.003,
-        // Fonds d'épargne salariale : frais courants moyens des FCPE.
-        AccountKind::EpargneSalariale => 0.006,
-        _ => 0.0,
-    }
-}

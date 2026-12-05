@@ -1,5 +1,6 @@
 <script lang="ts">
   import { backdrop } from "./backdrop";
+  import Seg from "./Seg.svelte";
   // Budget › Vue d'ensemble : revenus, dépenses et épargne d'après les opérations,
   // budget prévu contre réel par poste, abonnements. Un seul moteur de calcul
   // (celui de la liste des opérations) : les chiffres sont les mêmes partout.
@@ -279,11 +280,7 @@
 
 <div class="wrap">
   <div class="toolbar">
-    <div class="periods" role="group" aria-label="Période">
-      {#each PERIODS as [p, label]}
-        <button class="tab" class:active={period === p} onclick={() => (period = p)}>{label}</button>
-      {/each}
-    </div>
+    <Seg label="Période" options={PERIODS.map(([value, label]) => ({ value, label }))} bind:value={period} />
     <button class="btn" onclick={() => (editing = true)}>{hasPlan ? "Mon budget" : "Définir mon budget"}</button>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
@@ -497,9 +494,6 @@
 <style>
   .wrap { display: flex; flex-direction: column; gap: 16px; }
   .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .periods { display: flex; gap: 6px; flex-wrap: wrap; }
-  .tab { border: 1px solid var(--border); background: var(--surface-1); padding: 5px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
-  .tab.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
   .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .empty { align-items: flex-start; }
   h3 { font-size: 14px; font-weight: 600; margin: 0; }

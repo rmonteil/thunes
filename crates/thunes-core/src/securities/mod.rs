@@ -384,6 +384,24 @@ pub fn value_positions(
     }
 }
 
+/// Frais annuels moyens d'un compte d'après ses lignes : frais courants de chaque
+/// fonds pondérés par son poids dans le compte (espèces comprises, sans frais),
+/// une action détenue en direct ne coûtant rien chaque année. `None` sans ligne,
+/// ou si un fonds a des frais inconnus (l'estimation serait trop basse).
+pub fn line_fee(view: &PositionsView) -> Option<f64> {
+    let held: Vec<&LineView> = view.lines.iter().filter(|l| l.value_cents > 0).collect();
+    if held.is_empty() {
+        return None;
+    }
+    let mut fee = 0.0;
+    for l in held {
+        if l.security.kind.is_fund() {
+            fee += l.weight * l.security.ter?;
+        }
+    }
+    Some(fee)
+}
+
 // ------------------------------------------------------------------ répartition
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

@@ -3,11 +3,11 @@
   import { onMount, untrack } from "svelte";
   import OwnersEditor from "./OwnersEditor.svelte";
   import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
-  import { api, errorMessage, type Account, type AccountKind } from "./api";
+  import { api, errorMessage, type Account, type AccountKind, type FeeEstimate } from "./api";
   import { INVESTMENT_KINDS, KIND_GROUPS, KIND_LABELS, isDebt, money, parseEuros, today } from "./format";
   import Help from "./Help.svelte";
   import Autocomplete from "./Autocomplete.svelte";
-  import { findInstitution, institutionSuggestions, typicalFee } from "./institutions";
+  import { findInstitution, institutionSuggestions } from "./institutions";
   import { KIND_HINTS } from "./help";
   import { checkFee, checkUnique, checkValuation } from "./checks";
   import { openImport } from "./nav.svelte";
@@ -63,12 +63,15 @@
       return { label: n, keys: known?.aliases, hint: usedInstitutions.includes(n) ? "déjà utilisé" : undefined };
     }),
   );
-  const typical = $derived(typicalFee(institution, kind));
-  // Frais habituels pré-remplis tant que l'utilisateur n'a rien saisi lui-même.
+  // Frais retenus si le champ reste vide : l'estimation unique du moteur (finance::fee).
+  // Rien n'est pré-rempli : un champ vide suit l'estimation, un champ saisi la remplace.
+  let estimate = $state<FeeEstimate | null>(null);
   $effect(() => {
-    const t = typical;
-    if (!editing && !feeTouched) feePct = t ? String(t.rate * 100).replace(".", ",") : "";
+    const [inst, k] = [institution, kind];
+    if (!FEE_KINDS.includes(k)) return;
+    api.typicalFee(inst, k).then((e) => { if (inst === institution && k === kind) estimate = e; }).catch(() => (estimate = null));
   });
+  const estimateText = $derived(estimate && estimate.rate > 0 ? `${(estimate.rate * 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %` : null);
   const valueChecks = $derived(
     checkValuation({
       kind,
@@ -256,10 +259,10 @@
         <div class="row">
           {#if FEE_KINDS.includes(kind)}
             <label class="field">
-              <span>Frais annuels <em class="opt">facultatif</em> <Help topic="account.fee" ctx={{ kind, institution }} /></span>
-              <span class="pct"><input class="input num" bind:value={feePct} inputmode="decimal" placeholder="estimés"
+              <span>Frais annuels <em class="opt">facultatif</em> <Help topic="account.fee" ctx={{ kind, institution, fee: estimate }} /></span>
+              <span class="pct"><input class="input num" bind:value={feePct} inputmode="decimal" placeholder={estimateText ? `${estimateText.replace(" %", "")} estimés` : "estimés"}
                 oninput={() => (feeTouched = true)} /><em>%</em></span>
-              {#if typical && !feeTouched}<small class="suggest">Pré-rempli avec les frais habituels de {institution.trim()}.</small>{/if}
+              {#if estimate && estimateText && !feePct.trim()}<small class="suggest">Laissé vide : Thunes retient {estimateText} ({estimate.label}).</small>{/if}
               {#each feeChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
             </label>
           {/if}

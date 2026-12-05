@@ -222,14 +222,14 @@
         <h4 id="seal-title">Le fichier chiffré pour tes proches <Help entry={DOSSIER_HELP.seal} /></h4>
         <p class="muted small">Un seul fichier .html qui s'ouvre dans n'importe quel navigateur avec ce mot de passe, même sans Thunes. Choisis-en un différent de celui de ton coffre, et transmets-le à part.</p>
         <div class="grid">
-          <label class="field"><span>Mot de passe pour tes proches</span>
+          <label class="field"><span>Mot de passe pour tes proches <Help topic="dossier.password" /></span>
             <input id="seal-password" class="input" type="password" autocomplete="new-password" bind:value={password} aria-invalid={!!sealError && password.length < 8} />
             {#if strength}<small class="muted">Longueur : {strength}</small>{/if}
           </label>
           <label class="field"><span>Le même, une seconde fois</span>
             <input class="input" type="password" autocomplete="new-password" bind:value={password2} onkeydown={(e) => e.key === "Enter" && seal()} />
           </label>
-          <label class="field wide"><span>Indice (facultatif, affiché avant d'ouvrir)</span>
+          <label class="field wide"><span>Indice (facultatif, affiché avant d'ouvrir) <Help topic="dossier.hint" /></span>
             <input class="input" bind:value={input.password_hint} oninput={changed} placeholder="L'enveloppe chez Me Durand / la phrase de notre voyage de noces" />
           </label>
           <label class="check wide">
@@ -266,7 +266,7 @@
     {#each input.contacts as c, i (i)}
       {#if editingContact === i}
         <div class="contact">
-          <label class="field"><span>Rôle</span>
+          <label class="field"><span>Rôle <Help topic="dossier.contact" /></span>
             <select class="input" bind:value={c.role} onchange={changed}>
               {#each Object.entries(CONTACT_ROLE_LABELS) as [k, l] (k)}<option value={k}>{l}</option>{/each}
             </select>

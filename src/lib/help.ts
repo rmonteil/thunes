@@ -1,5 +1,5 @@
-import type { AccountKind } from "./api";
-import { findInstitution, typicalFee } from "./institutions";
+import type { AccountKind, FeeEstimate } from "./api";
+import { findInstitution } from "./institutions";
 
 /**
  * Catalogue unique des aides à la saisie : chaque champ de l'app a son entrée ici,
@@ -14,6 +14,8 @@ export interface HelpEntry {
 export interface HelpCtx {
   kind?: AccountKind;
   institution?: string;
+  /** Frais retenus par le moteur pour ce compte (`api.feeEstimate` / `api.typicalFee`). */
+  fee?: FeeEstimate | null;
 }
 
 const MARKET: AccountKind[] = ["pea", "pea_pme", "cto"];
@@ -85,12 +87,13 @@ function accountInvested(ctx: HelpCtx): HelpEntry {
 }
 
 function accountFee(ctx: HelpCtx): HelpEntry {
-  const typical = ctx.kind && ctx.institution ? typicalFee(ctx.institution, ctx.kind) : null;
+  const f = ctx.fee && ctx.fee.source !== "saisi" ? ctx.fee : null;
+  const rate = f ? `${(f.rate * 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %` : "";
   return {
     title: "Frais annuels",
-    text: "Ce que le placement te coûte chaque année, en % de sa valeur : frais de gestion du contrat ou droits de garde, plus les frais des fonds (ETF, OPCVM). Pas les frais d'entrée payés une seule fois. Laisse vide pour une estimation par défaut.",
-    example: typical
-      ? `${(typical.rate * 100).toLocaleString("fr-FR")} % — ${typical.note}`
+    text: "Ce que le placement te coûte chaque année, en % de sa valeur : frais de gestion du contrat ou droits de garde, plus les frais des fonds (ETF, OPCVM). Pas les frais d'entrée payés une seule fois. Laisse vide : Thunes prend tes frais réels s'il les connaît (lignes du compte), sinon les frais habituels de l'établissement, sinon la moyenne du marché. C'est ce même chiffre qui sert partout (Mes comptes, projections, coût sur 20 ans).",
+    example: f
+      ? `Sans saisie, Thunes retient ${rate} (${f.label}).${f.note ? " " + f.note : ""}`
       : "Assurance vie en ligne à 0,6 % + ETF à 0,2 % : saisis 0,8.",
     where: "Dans le document d'informations clés (DIC) ou le relevé annuel de frais, envoyé chaque année.",
   };
@@ -188,6 +191,75 @@ const STATIC = {
   "life.estate": {
     title: "Héritage hors assurance vie",
     text: "Tes comptes et biens hors assurance vie (ta part, usufruit exclu). Ils passent avant les versements après 70 ans dans le calcul des droits.",
+  },
+  "life.before70": {
+    title: "Versé avant les 70 ans de l'assuré",
+    text: "Le total des primes versées avant les 70 ans de l'assuré. Au décès, chaque bénéficiaire reçoit jusqu'à 152 500 € sans droits sur le capital qui en est issu (gains compris), tous contrats confondus, puis 20 % jusqu'à 700 000 € et 31,25 % au-delà. Laisse vide : Thunes le déduit des versements saisis sur le compte.",
+    example: "40 000 € versés à 55 ans, devenus 60 000 € : deux enfants bénéficiaires reçoivent 30 000 € chacun sans droits.",
+    where: "Relevé annuel du contrat, ligne « cumul des versements » ; ton assureur peut te donner la part versée avant 70 ans.",
+  },
+  "life.after70": {
+    title: "Versé après 70 ans",
+    text: "Les primes versées après les 70 ans de l'assuré : 30 500 € d'abattement en tout, partagés entre les bénéficiaires taxables, puis droits de succession selon le lien de parenté. Les gains de ces versements sont exonérés.",
+    example: "50 000 € versés à 75 ans, devenus 65 000 € au décès : seuls 50 000 − 30 500 = 19 500 € sont taxables.",
+    where: "Relevé annuel ou historique des versements du contrat (date de chaque versement).",
+  },
+  "gift.kinship": {
+    title: "Lien de parenté",
+    text: "Il fixe l'abattement et le barème des droits. Abattements renouvelables tous les 15 ans : 100 000 € entre un parent et un enfant, 31 865 € d'un grand-parent à un petit-enfant, 15 932 € entre frères et sœurs, 7 967 € pour un neveu ou une nièce, 80 724 € entre époux ou partenaires de PACS.",
+    example: "Tu donnes 120 000 € à ta fille : 100 000 € sans droits, les 20 000 € restants taxés à 5 à 20 %.",
+  },
+  "gift.form": {
+    title: "Forme du don",
+    text: "Donation-partage ou donation simple : chez le notaire. Don manuel (virement, chèque, titres) : à déclarer aux impôts sur impots.gouv.fr (formulaire 2735). Don familial de sommes d'argent : 31 865 € de plus sans droits si tu as moins de 80 ans et que le bénéficiaire est majeur. Don pour un logement neuf ou des travaux de rénovation énergétique : jusqu'à 100 000 € de plus par donateur, versé avant fin 2026. Présent d'usage : cadeau d'anniversaire ou de mariage proportionné à tes revenus, sans déclaration.",
+    example: "20 000 € virés à ton fils de 25 ans : don familial de sommes d'argent, déclaré dans le mois.",
+  },
+  "gift.object": {
+    title: "Ce qui est donné",
+    text: "Une somme d'argent ou des titres, ou un de tes comptes et biens. Choisir un compte ou un bien met à jour ses titulaires (case cochée) : le bénéficiaire en devient propriétaire, ou nu-propriétaire.",
+    example: "La maison de famille donnée en nue-propriété à tes deux enfants.",
+  },
+  "gift.right": {
+    title: "Droit transmis",
+    text: "Pleine propriété : tout est donné. Nue-propriété : tu gardes l'usage du bien et ses revenus (l'usufruit) ; les droits ne portent que sur une partie de la valeur, d'autant plus petite que tu es jeune (60 % à 61-70 ans, 70 % à 71-80 ans). À ton décès, le bénéficiaire récupère la pleine propriété sans droits.",
+    example: "Maison de 400 000 € donnée en nue-propriété à 65 ans : droits calculés sur 240 000 €.",
+  },
+  "proj.contribution_growth": {
+    title: "Hausse annuelle des versements",
+    text: "De combien tes versements mensuels augmentent chaque année, par exemple avec ton salaire. 0 % : le même montant jusqu'au bout.",
+    example: "200 €/mois et 2 % par an : 244 €/mois dans 10 ans.",
+  },
+  "proj.usufruct_end": {
+    title: "Décès supposé de l'usufruitier",
+    text: "L'âge auquel Thunes suppose que l'usufruit s'éteint : ta nue-propriété devient alors pleine propriété, sans droits. Une hypothèse, pas une prévision : 87 ans est l'espérance de vie moyenne à 65 ans.",
+  },
+  "dossier.password": {
+    title: "Mot de passe pour tes proches",
+    text: "Il ouvre le fichier chiffré que tu leur remets. Il ne sert qu'à ce fichier : ce n'est pas le mot de passe de Thunes. Donne-le-leur autrement que le fichier (sur papier chez le notaire, de vive voix) ; perdu, personne ne peut ouvrir le fichier, pas même Thunes.",
+    example: "Une phrase de 4 ou 5 mots : « marmotte-velo-cerise-1987 ».",
+  },
+  "dossier.hint": {
+    title: "Indice",
+    text: "Une phrase qui aide tes proches à retrouver le mot de passe sans le donner. Elle s'affiche avant l'ouverture du fichier : n'importe qui peut la lire.",
+    example: "« Le nom de notre premier chien, puis l'année de la maison ».",
+  },
+  "dossier.contact": {
+    title: "Contact",
+    text: "Quelqu'un que tes proches devront joindre : notaire, banquier, assureur, comptable, une personne de confiance. Il apparaît dans le fichier chiffré et l'impression.",
+    example: "Notaire : Me Durand, étude de la place, 04 78 00 00 00.",
+  },
+  "doc.kind": {
+    title: "Sorte de document",
+    text: "Elle range le document (contrat, relevé, acte, avis d'impôt…) et le place au bon endroit du dossier pour tes proches.",
+  },
+  "doc.account": {
+    title: "Rattaché à",
+    text: "Le document s'affiche dans la fiche de ce compte ou de ce bien. Sans compte : il est rangé dans tes papiers personnels.",
+    example: "Les conditions générales de ton assurance vie, rattachées à ce contrat.",
+  },
+  "doc.dossier": {
+    title: "Joindre au dossier pour mes proches",
+    text: "Tes proches le trouveront dans le fichier chiffré et dans l'impression du dossier. Les autres documents restent seulement dans ton coffre.",
   },
   "account.name": { text: "Un nom qui te parle, pour reconnaître le compte dans les listes.", example: "« PEA Bourso », « Livret A de Léa », « AV Linxea »." },
   "account.kind": {
@@ -333,7 +405,13 @@ export const HYPOTHESIS_HELP = {
 /** Termes techniques expliqués simplement, réutilisés partout. */
 export const GLOSSARY = {
   comparaison: { title: "Comparé à…", text: "Thunes rejoue tes versements, aux mêmes dates et pour les mêmes montants, sur un Livret A (taux officiels de chaque période, sans plafond), sur la simple inflation (ce qu'il fallait pour garder ton pouvoir d'achat) et sur un fonds MSCI World (iShares Core MSCI World en euros, dividendes réinvestis, frais déduits).", example: "Si le MSCI World affiche 9 % et ton compte 6 %, tes choix ont rapporté 3 points de moins par an qu'un ETF monde." },
-  tri: { title: "TRI (taux de rendement interne)", text: "Le rendement annuel réel de ton placement, en tenant compte de la date de chaque versement.", example: "Un TRI de 5 % : comme si chaque euro versé avait rapporté 5 % par an." },
+  tri: { title: "Rendement par an (TRI)", text: "Le rendement annuel réel de ton placement, en tenant compte de la date de chaque versement (taux de rendement interne). Il faut au moins un an d'historique avec le total versé.", example: "5 % par an : comme si chaque euro versé avait rapporté 5 % par an." },
+  plus_value: { title: "Plus-value", text: "Valeur actuelle moins total versé. Elle n'est imposable que si tu retires.", example: "13 400 € pour 11 000 € versés : +2 400 €." },
+  variation_30j: { title: "Sur 30 jours", text: "Écart avec la valeur d'il y a 30 jours, versements et retraits compris : ce n'est pas que de la performance.", example: "+600 € dont 500 € versés : 100 € de gain réel." },
+  cout_20_ans: { title: "Coût des frais sur 20 ans", text: "Ce que tes frais actuels te coûteraient en 20 ans, rendement perdu compris : chaque euro prélevé ne rapporte plus rien ensuite.", example: "0,6 % de frais sur 50 000 € : environ 7 000 € en 20 ans." },
+  reste_a_verser: { title: "Reste à verser", text: "Ce que tu peux encore verser avant le plafond : 22 950 € pour un Livret A, 12 000 € pour un LDDS, 150 000 € de versements pour un PEA. « plein » : le plafond est atteint, les intérêts peuvent continuer à s'ajouter.", example: "Livret A à 15 000 € : 7 950 € de reste à verser." },
+  fgdr: { title: "Garantie des dépôts", text: "Si une banque fait faillite, le fonds de garantie des dépôts rembourse jusqu'à 100 000 € par personne et par banque sur les comptes et livrets bancaires. Livret A, LDDS et LEP ont leur propre plafond de 100 000 € en plus. Les titres (PEA, compte-titres) restent à toi : ils sont seulement conservés par la banque.", example: "Deux banques du même groupe comptent parfois comme une seule." },
+  endettement: { title: "Taux d'endettement", text: "Tes mensualités de crédit divisées par tes revenus avant impôt. Les banques visent 35 % au plus, assurance comprise.", example: "1 050 € de mensualités pour 3 000 € de revenus : 35 %." },
   fire: { title: "FIRE (indépendance financière)", text: "Le moment où ton patrimoine placé peut couvrir tes dépenses sans travailler, en n'en retirant qu'un petit pourcentage par an (souvent 3,5 à 4 %).", example: "30 000 € de dépenses par an ÷ 4 % = 750 000 € à atteindre." },
   montecarlo: { title: "Simulation Monte-Carlo", text: "Thunes rejoue des milliers d'avenirs possibles avec des bonnes et mauvaises années tirées au hasard, pour montrer une fourchette plutôt qu'un seul chiffre.", example: "« 8 chances sur 10 d'avoir au moins 300 000 € à 60 ans »." },
   demembrement: { title: "Démembrement", text: "La propriété est coupée en deux : l'usufruitier utilise le bien ou en touche les revenus, le nu-propriétaire le récupère entièrement au décès de l'usufruitier, sans droits de succession.", example: "Des parents donnent la nue-propriété de leur maison à leurs enfants et continuent d'y vivre (usufruit)." },

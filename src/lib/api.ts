@@ -935,6 +935,16 @@ export interface Insight {
   action: InsightAction | null;
 }
 
+/** D'où vient le taux de frais retenu (`finance::fee`, estimation unique). */
+export type FeeSource = "saisi" | "lignes" | "etablissement" | "defaut";
+export interface FeeEstimate {
+  rate: number;
+  source: FeeSource;
+  /** « frais habituels chez BoursoBank », « frais moyens des fonds de ce compte »… */
+  label: string;
+  note: string | null;
+}
+
 export interface AccountMeta {
   annual_fee: number | null;
   opened_on: string | null;
@@ -1199,7 +1209,7 @@ export interface Indicators {
     cost_20y_cents: number;
     accounts: {
       account_id: number; name: string; kind: AccountKind; value_cents: number; fee: number;
-      estimated: boolean; annual_cents: number; cost_20y_cents: number;
+      estimated: boolean; fee_source: FeeSource; fee_label: string; annual_cents: number; cost_20y_cents: number;
     }[];
   };
   ceilings: {
@@ -1909,6 +1919,10 @@ export const api = {
   portfolioAllocation: (scope?: Scope) => invoke<Allocation>("portfolio_allocation", { scope: scope ?? null }),
   accountMeta: (id: number) => invoke<AccountMeta>("account_meta", { id }),
   setAccountMeta: (id: number, meta: AccountMeta) => invoke<void>("set_account_meta", { id, meta }),
+  /** Frais retenus pour un compte : la même estimation sur tous les écrans. */
+  feeEstimate: (id: number) => invoke<FeeEstimate>("fee_estimate", { id }),
+  /** Frais estimés d'un compte en cours de création. */
+  typicalFee: (institution: string, kind: AccountKind) => invoke<FeeEstimate>("typical_fee", { institution, kind }),
   deleteCategoryRule: (index: number, pattern: string) => invoke<void>("delete_category_rule", { index, pattern }),
   previewCategoryRule: (rule: CategoryRule, index: number | null, reclassify: boolean) =>
     invoke<RulePreview>("preview_category_rule", { rule, index, reclassify }),

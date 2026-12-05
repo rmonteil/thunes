@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkFee, checkUnique, checkValuation } from "../lib/checks";
-import { findInstitution, institutionSuggestions, typicalFee } from "../lib/institutions";
+import { findInstitution, institutionSuggestions } from "../lib/institutions";
 import { helpFor } from "../lib/help";
 
 const base = { date: "2026-12-01", today: "2026-12-04", invested: null };
@@ -35,10 +35,11 @@ describe("établissements et aides", () => {
     expect(s[0]).toBe("Ma banque");
     expect(s[1]).toBe("Coinbase");
   });
-  it("connaît les frais BoursoBank", () => {
-    expect(typicalFee("BoursoBank", "pea")?.rate).toBe(0.002);
-    expect(typicalFee("BoursoBank", "assurance_vie")?.rate).toBe(0.0075);
-    expect(helpFor("account.fee", { kind: "assurance_vie", institution: "BoursoBank" }).example).toMatch(/0,75/);
+  it("l'aide des frais reprend l'estimation du moteur", () => {
+    const fee = { rate: 0.0075, source: "etablissement" as const, label: "frais habituels chez BoursoBank", note: "Bourso Vie" };
+    expect(helpFor("account.fee", { kind: "assurance_vie", institution: "BoursoBank", fee }).example).toMatch(/0,75 % \(frais habituels chez BoursoBank\)/);
+    // Des frais saisis n'ont pas besoin d'exemple estimé.
+    expect(helpFor("account.fee", { fee: { ...fee, source: "saisi" } }).example).not.toMatch(/retient/);
   });
   it("explique la valeur d'un compte-titres, espèces comprises", () => {
     expect(helpFor("account.value", { kind: "cto" }).text).toMatch(/espèces/);

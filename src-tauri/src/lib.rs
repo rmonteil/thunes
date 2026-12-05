@@ -499,6 +499,8 @@ pub fn run() {
             finance::save_finance_profile,
             finance::account_meta,
             finance::set_account_meta,
+            finance::fee_estimate,
+            finance::typical_fee,
             finance::delete_category_rule,
             finance::finance_indicators,
             gaps::data_gaps,

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { backdrop } from "./backdrop";
+  import Seg from "./Seg.svelte";
   // Éditeur d'une règle de catégorisation, dans un tiroir : texte cherché
   // (contient, commence par, finit par, est exactement, mot entier), conditions
   // facultatives (sens, montant, compte, exception) et aperçu en direct des
@@ -228,11 +229,8 @@
           </label>
           <div class="field">
             <span>Sens <Help entry={H.sens} /></span>
-            <div class="seg" role="radiogroup" aria-label="Sens">
-              {#each [["", "Entrées et sorties"], ["debit", "Sorties"], ["credit", "Entrées"]] as [v, l]}
-                <button type="button" role="radio" aria-checked={sens === v} class:active={sens === v} onclick={() => (sens = v as RuleSens | "")}>{l}</button>
-              {/each}
-            </div>
+            <Seg label="Sens" options={[{ value: "", label: "Entrées et sorties" }, { value: "debit", label: "Sorties" }, { value: "credit", label: "Entrées" }]}
+              value={sens} onchange={(v) => (sens = v as RuleSens | "")} />
           </div>
           <div class="field">
             <span>Montant <Help entry={H.amount} /></span>
@@ -347,9 +345,6 @@
   .amount { width: 110px; }
   .more { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; margin: 0; }
   legend { font-size: 13px; padding: 0 4px; }
-  .seg { display: inline-flex; gap: 6px; flex-wrap: wrap; }
-  .seg button { border: 1px solid var(--border); background: var(--surface-1); padding: 5px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
-  .seg button.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
   .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; font-size: 13px; text-align: left; align-self: flex-start; }
   .warn { color: var(--warn); font-size: 13px; margin: 0; }
   .preview { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }

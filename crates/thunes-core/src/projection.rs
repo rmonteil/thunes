@@ -474,7 +474,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
             };
             // Ancienneté inconnue : on suppose le compte ouvert aujourd'hui (prudent).
             let age = weighted(&|p| p.age_years.unwrap_or(0.0));
-            let fee = if weight > 0.0 { weighted(&|p| p.annual_fee) } else { crate::finance::profile::default_fee(kind) };
+            let fee = if weight > 0.0 { weighted(&|p| p.annual_fee) } else { crate::finance::fee::default_fee(kind) };
             let debt = (0..=years)
                 .map(|y| held.iter().map(|p| p.debt_by_year.get(y).copied().unwrap_or(0) as f64).sum())
                 .collect();

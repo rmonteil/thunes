@@ -95,6 +95,7 @@ impl Fixture {
             pensions: &self.pensions,
             holders: &self.holders,
             withholding_monthly_cents: self.withholding,
+            line_fees: &BTreeMap::new(),
         })
     }
 }

@@ -12,7 +12,7 @@ use chrono::{Datelike, Months, NaiveDate};
 use serde::Serialize;
 
 use crate::deposits;
-use crate::finance::profile::{FinanceProfile, IncomeKind, default_fee};
+use crate::finance::profile::{FinanceProfile, IncomeKind};
 use crate::freelance::{Activity, Invoice};
 use crate::life_insurance::{Contract, Union};
 use crate::model::{Account, AccountKind, Link, LinkStatus, Valuation};
@@ -182,6 +182,8 @@ pub struct Inputs<'a> {
     /// Découverts annoncés par le solde prévu des comptes courants (calculé au
     /// jour réel : rejoué à une autre date, seuls ceux encore à venir comptent).
     pub overdrafts: &'a [crate::finance::forecast::Overdraft],
+    /// Frais moyens des lignes de chaque compte (`Store::line_fees`).
+    pub line_fees: &'a BTreeMap<i64, f64>,
 }
 
 const MONTHS_FR: [&str; 12] = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
@@ -421,14 +423,15 @@ pub fn report(inp: &Inputs) -> Report {
         }
 
         if invested_kind(a.kind) {
-            let fee = default_fee(a.kind);
+            // Même estimation que Mes comptes et la fiche du compte.
+            let est = crate::finance::fee::for_account(a, inp.profile, inp.line_fees);
             c.check(Weight::Utile, meta.annual_fee.is_none().then(|| Gap {
                 id: format!("fee:{id}"),
                 area: Area::Comptes,
                 weight: Weight::Utile,
                 title: format!("Frais de « {name} »"),
-                why: if fee > 0.0 {
-                    format!("Thunes suppose {} par an (moyenne du marché) : coût des frais et projections sont approximatifs. Le taux est sur le relevé annuel.", format!("{:.2} %", fee * 100.0).replace('.', ","))
+                why: if est.rate > 0.0 {
+                    format!("Thunes suppose {} par an ({}) : coût des frais et projections sont approximatifs. Le taux est sur le relevé annuel.", format!("{:.2} %", est.rate * 100.0).replace('.', ","), est.label)
                 } else {
                     "Sans eux, le coût des frais et les projections ignorent ce que prélève l'enveloppe. Le taux est sur le relevé annuel.".into()
                 },

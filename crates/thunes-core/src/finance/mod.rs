@@ -9,6 +9,7 @@
 //! revenus et dépenses sont filtrées par personne.
 
 pub mod categorize;
+pub mod fee;
 pub mod forecast;
 pub mod profile;
 
@@ -22,7 +23,7 @@ use crate::projection::default_assumption;
 use crate::loan::LoanMonth;
 use crate::realestate::{Property, Usage};
 use categorize::{KindAmount, Operation, Spending};
-use profile::{ExpenseKind, FinanceProfile, IncomeKind, SavingsSource, default_fee};
+use profile::{ExpenseKind, FinanceProfile, IncomeKind, SavingsSource};
 
 // ------------------------------------------------------------------ repères 2026
 
@@ -105,6 +106,8 @@ pub struct Inputs<'a> {
     /// budget (bulletins, ou taux de l'avis) : le taux d'endettement des
     /// banques part des revenus avant impôt.
     pub withholding_monthly_cents: Cents,
+    /// Frais moyens des lignes de chaque compte (`Store::line_fees`), pour l'estimation unique des frais.
+    pub line_fees: &'a BTreeMap<i64, f64>,
 }
 
 // ------------------------------------------------------------------ sorties
@@ -297,6 +300,10 @@ pub struct FeeLine {
     pub value_cents: Cents,
     pub fee: f64,
     pub estimated: bool,
+    /// D'où vient le taux (saisi, lignes, établissement, moyenne du marché).
+    pub fee_source: fee::FeeSource,
+    /// « frais habituels chez BoursoBank », « frais moyens des fonds »…
+    pub fee_label: String,
     pub annual_cents: Cents,
     /// Manque à gagner sur 20 ans (effet cumulé des frais sur les intérêts composés).
     pub cost_20y_cents: Cents,
@@ -1201,15 +1208,15 @@ fn returns(tracks: &[Track], today: NaiveDate, inflation: f64, msci: Option<&BTr
 
 // ------------------------------------------------------------------ frais
 
-fn fees(tracks: &[Track], profile: &FinanceProfile, today: NaiveDate) -> Fees {
+fn fees(tracks: &[Track], profile: &FinanceProfile, line_fees: &BTreeMap<i64, f64>, today: NaiveDate) -> Fees {
     let mut lines = vec![];
     for t in tracks.iter().filter(|t| is_market(t.account.kind)) {
         let value = t.net(today);
         if value <= 0.0 {
             continue;
         }
-        let meta_fee = profile.accounts.get(&t.account.id).and_then(|m| m.annual_fee);
-        let fee = meta_fee.unwrap_or_else(|| default_fee(t.account.kind));
+        let est = fee::for_account(&t.account, profile, line_fees);
+        let fee = est.rate;
         let r = default_assumption(t.account.kind).annual_return;
         let cost = value * ((1.0 + r).powi(20) - (1.0 + r - fee).powi(20));
         lines.push(FeeLine {
@@ -1218,7 +1225,9 @@ fn fees(tracks: &[Track], profile: &FinanceProfile, today: NaiveDate) -> Fees {
             kind: t.account.kind,
             value_cents: c(value),
             fee,
-            estimated: meta_fee.is_none(),
+            estimated: est.estimated(),
+            fee_source: est.source,
+            fee_label: est.label,
             annual_cents: c(value * fee),
             cost_20y_cents: c(cost),
         });
@@ -1905,7 +1914,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     };
     let debt = debt(&tracks, &budget, inp.today, inp.withholding_monthly_cents);
     let returns = returns(&tracks, inp.today, inp.profile.inflation, inp.msci_world);
-    let fees = fees(&tracks, inp.profile, inp.today);
+    let fees = fees(&tracks, inp.profile, inp.line_fees, inp.today);
     let fire = fire(inp, &tracks, &wealth, &budget, &measured, &expenses, &savings, &fees);
     let ceilings = ceilings(&tracks, inp);
     let diversification = diversification(&tracks, &wealth, inp.today);
