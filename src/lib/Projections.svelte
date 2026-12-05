@@ -1,7 +1,7 @@
 <script lang="ts">
   import Help from "./Help.svelte";
   import { onMount, untrack } from "svelte";
-  import { api, errorMessage, type AccountKind, type Assumption, type Position, type Projection, type Scenario } from "./api";
+  import { api, errorMessage, type AccountKind, type Assumption, type Position, type Projection, type RetirementMarker, type Scenario } from "./api";
   import Chart from "./Chart.svelte";
   import { INVESTMENT_KINDS, KIND_CATEGORY, KIND_LABELS, categoryColorVar, date, money0, moneyCompact, percent, shareOf } from "./format";
   import { cssVar } from "./theme.svelte";
@@ -9,7 +9,14 @@
   import { go } from "./nav.svelte";
 
   /** `fireTarget` : objectif d'indépendance financière, proposé comme objectif de scénario. */
-  let { fireTarget = null, version = 0 }: { fireTarget?: number | null; version?: number } = $props();
+  let {
+    fireTarget = null,
+    spendingCents = null,
+    withdrawalRate = 0.04,
+    version = 0,
+  }: { fireTarget?: number | null; spendingCents?: number | null; withdrawalRate?: number; version?: number } = $props();
+  /** Départs à la retraite prévus (Objectifs › Ma retraite). */
+  let retirement = $state<RetirementMarker[]>([]);
   let referenceInflation = $state(0.02);
   let currentTmi = $state<number | null>(null);
   let currentTmiNotice = $state(false);
@@ -39,6 +46,7 @@
       referenceInflation = ctx.reference_inflation;
       currentTmi = ctx.current_tmi;
       currentTmiNotice = ctx.current_tmi_from_notice;
+      retirement = ctx.retirement;
       if (reloading) return;
       // Scénarios enregistrés avant l'ajout de ces réglages.
       scenarios = ctx.scenarios.map((x) => ({
@@ -183,6 +191,32 @@
     return Math.ceil(Math.max(s.usufruct_end_age - Math.min(...ages), 5));
   });
 
+  // Retraite de chaque personne : repère sur la courbe et revenu à cette date.
+  const retirementMarks = $derived.by(() => {
+    if (!r) return [];
+    const last = thisYear + r.years.length - 1;
+    const several = retirement.length > 1;
+    return retirement
+      .map((m) => ({ ...m, year: new Date(m.date + "T00:00:00").getFullYear() }))
+      .filter((m) => m.year <= last)
+      .map((m) => ({ ...m, label: several ? `Retraite de ${m.name}` : "Retraite" }));
+  });
+  const beyondHorizon = $derived(
+    r ? retirement.filter((m) => new Date(m.date + "T00:00:00").getFullYear() > thisYear + r.years.length - 1) : [],
+  );
+  /** Revenu à la retraite (euros d'aujourd'hui) : pensions déjà commencées + retrait du patrimoine médian. */
+  const atRetirement = $derived.by(() => {
+    if (!r || retirementMarks.length === 0) return null;
+    const year = Math.max(...retirementMarks.map((m) => m.year));
+    const k = year - thisYear;
+    const wealth = r.years[Math.min(k, r.years.length - 1)].real[2];
+    const pensions = retirement
+      .filter((m) => new Date(m.date + "T00:00:00").getFullYear() <= year)
+      .reduce((a, m) => a + m.monthly_net_cents, 0);
+    const fromWealth = Math.max(0, (wealth * withdrawalRate) / 12);
+    return { year, wealth, pensions, fromWealth, total: pensions + fromWealth };
+  });
+
   const fanOption = $derived.by(() => {
     if (!r) return {};
     const years = r.years.map((p) => String(thisYear + p.year));
@@ -227,7 +261,22 @@
       series: [
         ...band("Fourchette 10–90 %", 0, 4, 0.14, "a"),
         ...band("Fourchette 25–75 %", 1, 3, 0.22, "b"),
-        { name: "Médiane", type: "line", data: v(2), symbol: "none", lineStyle: { width: 2.5, color } },
+        {
+          name: "Médiane",
+          type: "line",
+          data: v(2),
+          symbol: "none",
+          lineStyle: { width: 2.5, color },
+          markLine: retirementMarks.length
+            ? {
+                symbol: "none",
+                silent: true,
+                lineStyle: { type: "dashed", color: cssVar("var(--text-muted)") },
+                label: { color: cssVar("var(--text-secondary)"), formatter: (p: { name: string }) => p.name },
+                data: retirementMarks.map((m) => ({ xAxis: String(m.year), name: m.label })),
+              }
+            : undefined,
+        },
         {
           name: "Apports",
           type: "line",
@@ -504,7 +553,24 @@
             <span><i class="sw band" style:background={SCENARIO_COLORS[current % SCENARIO_COLORS.length]}></i>1 chance sur 2 / 8 chances sur 10 <Help topic="glossary.montecarlo" /></span>
             <span><i class="sw dash"></i>Apports cumulés</span>
             {#if s.goal_cents && real}<span><i class="sw goal"></i>Objectif</span>{/if}
+            {#if retirementMarks.length}<span><i class="sw dash"></i>Départ à la retraite</span>{/if}
           </div>
+          {#if atRetirement}
+            {@const a = atRetirement}
+            <div class="retire">
+              <div><span class="muted small">À la retraite, en {a.year}</span><b class="num">{money0(a.total)} / mois</b>
+                <span class="muted small">en euros d'aujourd'hui, avant impôt{spendingCents ? ` · ${shareOf(a.total / (spendingCents / 12))} de tes dépenses actuelles` : ""}</span></div>
+              <div><span class="muted small">Retraite obligatoire</span><b class="num">{money0(a.pensions)}</b>
+                <span class="muted small">nets par mois · <button class="bridge" onclick={() => go("objectifs", "retraite")}>détail</button></span></div>
+              <div><span class="muted small">Tiré du patrimoine médian</span><b class="num">{money0(a.fromWealth)}</b>
+                <span class="muted small">{shareOf(withdrawalRate)} par an de {moneyCompact(a.wealth)}, sans l'épuiser</span></div>
+            </div>
+          {/if}
+          {#if beyondHorizon.length}
+            <p class="muted small">{beyondHorizon.map((m) => (retirement.length > 1 ? `${m.name} part` : "Ton départ est prévu") + ` en ${new Date(m.date + "T00:00:00").getFullYear()}`).join(", ")} :
+              <button class="bridge" onclick={() => (s.horizon_years = Math.min(60, Math.max(...beyondHorizon.map((m) => new Date(m.date + "T00:00:00").getFullYear())) - thisYear + 1))}>allonger l'horizon jusque-là</button>
+              pour voir ton revenu à la retraite.</p>
+          {/if}
         </div>
 
         {#if results.length > 1}
@@ -605,6 +671,9 @@
   .seg { display: flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 2px; }
   .seg button { border: none; background: transparent; padding: 4px 10px; border-radius: 6px; cursor: pointer; color: var(--text-secondary); font-size: 12px; }
   .seg button.active { background: var(--surface-3); color: var(--text-primary); }
+  .retire { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .retire div { display: flex; flex-direction: column; gap: 2px; }
+  .retire b { font-size: 17px; }
   .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
