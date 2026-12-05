@@ -6,7 +6,7 @@ use serde::Serialize;
 use tauri::State;
 use thunes_core::import::{self, analyze::Analysis};
 use thunes_core::model::Cents;
-use thunes_core::store::{ImportCommit, ImportRecord, ImportSummary};
+use thunes_core::store::{ImportCommit, ImportRecord, ImportSummary, MisreadImport};
 use thunes_core::{Error, Result};
 
 use crate::AppState;
@@ -95,6 +95,12 @@ pub fn import_commit(state: State<'_, AppState>, input: ImportCommit) -> Result<
 #[tauri::command]
 pub fn list_imports(state: State<'_, AppState>) -> Result<Vec<ImportRecord>> {
     state.with_store(|s| s.list_imports())
+}
+
+/// Imports mal lus par une ancienne version, à retirer puis refaire.
+#[tauri::command]
+pub fn misread_imports(state: State<'_, AppState>) -> Result<Vec<MisreadImport>> {
+    state.with_store(|s| s.misread_imports())
 }
 
 #[tauri::command]
