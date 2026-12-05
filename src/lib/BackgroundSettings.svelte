@@ -1,11 +1,25 @@
 <script lang="ts">
   // Réglages › Préférences : notifications, icône de la barre
   // système, synchro automatique et lancement à l'ouverture de session.
-  // Les rappels eux-mêmes viennent de « Ce qu'il manque » (une seule liste).
+  // Les rappels eux-mêmes viennent de « À faire » (une seule liste), réglables
+  // par famille.
   import { onMount } from "svelte";
-  import { api, errorMessage, type BackgroundPrefs, type BackgroundView } from "./api";
+  import { api, errorMessage, type BackgroundPrefs, type BackgroundView, type ReminderFamily } from "./api";
   import { ago, date } from "./format";
-  import { openGaps } from "./nav.svelte";
+  import { openTodo } from "./nav.svelte";
+
+  const FAMILIES: { id: ReminderFamily; label: string; detail: string }[] = [
+    { id: "echeances", label: "Échéances fiscales", detail: "Versement PER avant le 31 décembre, déclaration de revenus et des cryptos, URSSAF, TVA, nouvel avis d'impôt, 5 ans d'un PEA et 8 ans d'une assurance vie." },
+    { id: "comptes", label: "Mes comptes", detail: "Découvert prévu, connexion bancaire en erreur ou pas synchronisée, accord bancaire à renouveler, relevés à importer." },
+    { id: "sauvegarde", label: "Sauvegarde", detail: "Aucune sauvegarde, ou la dernière a plus d'un mois." },
+    { id: "travaux", label: "Travaux à reprendre", detail: "Saisie ou import commencés, bulletins et factures lus à vérifier." },
+  ];
+
+  function toggleFamily(id: ReminderFamily, on: boolean) {
+    if (!view) return;
+    const muted = view.prefs.muted.filter((f) => f !== id);
+    save({ muted: on ? muted : [...muted, id] });
+  }
 
   let view = $state<BackgroundView | null>(null);
   let error = $state("");
@@ -63,10 +77,8 @@
 <section class="card">
   <h3>Rappels</h3>
   <p class="muted small">
-    Thunes te prévient par une notification du bureau quand une échéance approche : versement PER avant le 31 décembre,
-    déclaration de revenus et des cryptos au printemps, 8 ans d'une assurance vie ou 5 ans d'un PEA, accord bancaire à
-    renouveler, relevés à importer, sauvegarde à refaire, travail commencé à reprendre. Pas de notification la nuit (21 h – 8 h),
-    et un même rappel au plus tous les 14 jours.
+    Thunes te prévient par une notification du bureau quand un point de « À faire » le mérite. Pas de notification la nuit
+    (21 h – 8 h), et un même rappel au plus tous les 14 jours.
   </p>
   {#if view}
     <label class="check">
@@ -75,9 +87,25 @@
         {#if view.prefs.reminders && view.next_reminder}<span class="muted small"> · prochain prévu le {date(view.next_reminder)}</span>{/if}
       </span>
     </label>
+    <fieldset class="families" disabled={!view.prefs.reminders} class:off={!view.prefs.reminders}>
+      <legend class="sr-only">Familles de rappels</legend>
+      {#each FAMILIES as f (f.id)}
+        {@const on = !view.prefs.muted.includes(f.id)}
+        {@const next = view.next_by_family[f.id]}
+        <label class="check">
+          <input type="checkbox" checked={on} onchange={(e) => toggleFamily(f.id, e.currentTarget.checked)} />
+          <span>{f.label}
+            <span class="muted small block">{f.detail}</span>
+            {#if on && view.prefs.reminders}
+              <span class="muted small block">{next ? `Prochain rappel prévu le ${date(next)}.` : "Aucun rappel prévu dans les deux mois qui viennent."}</span>
+            {/if}
+          </span>
+        </label>
+      {/each}
+    </fieldset>
     <p class="muted small">
-      La liste des rappels est celle de <button class="link" onclick={openGaps}>« Ce qu'il manque »</button>, rubrique « À faire bientôt » :
-      « C'est fait » ou « Ignorer » sur un point arrête aussi son rappel.
+      Les rappels reprennent les points de <button class="link" onclick={() => openTodo()}>« À faire »</button> :
+      « C'est fait » ou « Ne me concerne pas » sur un point arrête aussi son rappel.
     </p>
     <div><button class="btn small" onclick={test}>Envoyer une notification d'essai</button></div>
   {/if}
@@ -148,6 +176,9 @@
   .check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; cursor: pointer; }
   .check input { margin-top: 3px; }
   .check.off { opacity: 0.6; }
+  .families { border: none; margin: 0 0 0 24px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .families.off { opacity: 0.6; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .block { display: block; margin-top: 2px; }
   .small { font-size: 12px; }
   .muted { color: var(--text-secondary); }

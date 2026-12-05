@@ -51,7 +51,8 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import RuleEditor from "../lib/RuleEditor.svelte";
 import ImportBatch from "../lib/ImportBatch.svelte";
-import PendingWork from "../lib/PendingWork.svelte";
+import TodoButton from "../lib/TodoButton.svelte";
+import TodoPanel from "../lib/TodoPanel.svelte";
 import { work } from "../lib/drafts.svelte";
 import { nav } from "../lib/nav.svelte";
 import { imports } from "../lib/imports.svelte";
@@ -107,7 +108,7 @@ describe("brouillons", () => {
     // Fermeture : on dit où le retrouver.
     unmount(app);
     app = undefined;
-    expect(work.toast).toContain("À reprendre");
+    expect(work.toast).toContain("À faire");
 
     // Réouverture : la saisie revient.
     app = mount(RuleEditor, { target, props });
@@ -181,17 +182,22 @@ describe("brouillons", () => {
   it("liste le travail à reprendre en haut de page, et l'ouvre ou l'abandonne", async () => {
     vault.set("rule:new", { kind: "rule:new", title: "Nouvelle règle « NETFLIX »", summary: "vers Loisirs", updated_at: "2026-12-05T01:00:00Z", data: {} });
     vault.set("donation", { kind: "donation", title: "Nouvelle donation", summary: "Moi → Léa", updated_at: "2026-12-05T01:00:00Z", data: {} });
-    app = mount(PendingWork, { target });
+    app = mount(TodoButton, { target });
     await settle();
     const pill = target.querySelector<HTMLButtonElement>("button.pill")!;
     expect(pill.textContent).toContain("2");
-    expect(pill.textContent).toContain("À reprendre");
+    expect(pill.textContent).toContain("À faire");
     pill.click();
     flushSync();
-    expect(target.textContent).toContain("Nouvelle règle « NETFLIX »");
-    expect(target.textContent).toContain("coffre chiffré");
+    expect(nav.gapsOpen).toBe(true);
+    const drawer = document.createElement("div");
+    document.body.appendChild(drawer);
+    const panel = mount(TodoPanel, { target: drawer, props: { handlers: { addAccount: () => {}, addProperty: () => {} } } });
+    await settle();
+    expect(drawer.textContent).toContain("Nouvelle règle « NETFLIX »");
+    expect(drawer.textContent).toContain("coffre chiffré");
 
-    const row = (title: string) => [...target.querySelectorAll("li")].find((li) => li.textContent?.includes(title))!;
+    const row = (title: string) => [...drawer.querySelectorAll("li")].find((li) => li.textContent?.includes(title))!;
     // Abandonner : confirmation, puis retiré
     const drop = row("Nouvelle donation").querySelectorAll("button")[1] as HTMLButtonElement;
     drop.click();
@@ -200,6 +206,7 @@ describe("brouillons", () => {
     await settle();
     expect(vault.has("donation")).toBe(false);
     expect(target.querySelector("button.pill")!.textContent).toContain("1");
+    expect(drawer.textContent).not.toContain("Nouvelle donation");
 
     // Reprendre : on va dans Réglages › Catégories, l'éditeur rouvre la règle
     (row("Nouvelle règle").querySelector("button.primary") as HTMLButtonElement).click();
@@ -207,5 +214,7 @@ describe("brouillons", () => {
     expect(nav.view).toBe("reglages");
     expect(nav.settingsTab).toBe("categories");
     expect(nav.resume).toBe("rule:new");
+    expect(nav.gapsOpen).toBe(false);
+    unmount(panel);
   });
 });

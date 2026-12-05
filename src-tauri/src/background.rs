@@ -25,7 +25,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, State, Window, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use thunes_core::model::LinkStatus;
-use thunes_core::reminders::{self, Agenda, Sent};
+use thunes_core::reminders::{self, Agenda, Family, Sent};
 use thunes_core::{Error, Result};
 
 use crate::AppState;
@@ -58,11 +58,13 @@ pub struct Prefs {
     pub sync_hours: u32,
     /// Le message « Thunes continue dans la barre système » a été montré.
     pub hint_shown: bool,
+    /// Familles de rappels coupées (échéances, comptes, sauvegarde, travaux).
+    pub muted: Vec<Family>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { tray: true, reminders: true, background_sync: true, sync_hours: MIN_SYNC_HOURS, hint_shown: false }
+        Self { tray: true, reminders: true, background_sync: true, sync_hours: MIN_SYNC_HOURS, hint_shown: false, muted: vec![] }
     }
 }
 
@@ -75,6 +77,9 @@ pub struct Background {
     quitting: AtomicBool,
     syncing: AtomicBool,
     last_auto_sync: Mutex<Option<DateTime<Local>>>,
+    /// Jours de rappel à venir et leurs familles, calculés coffre ouvert
+    /// (jamais écrits en clair : l'agenda sur disque n'a que les dates).
+    days: Mutex<std::collections::BTreeMap<NaiveDate, std::collections::BTreeSet<Family>>>,
 }
 
 impl Background {
@@ -90,6 +95,7 @@ impl Background {
             quitting: AtomicBool::new(false),
             syncing: AtomicBool::new(false),
             last_auto_sync: Mutex::new(None),
+            days: Mutex::new(Default::default()),
         }
     }
 
@@ -271,21 +277,23 @@ fn quiet(now: DateTime<Local>) -> bool {
 fn reminders_unlocked(app: &AppHandle, now: DateTime<Local>, silent: bool) -> Result<()> {
     let today = now.date_naive();
     let state = app.state::<AppState>();
-    let (message, dates) = state.with_store(|s| {
+    let muted = app.state::<Background>().prefs().muted;
+    let (message, days) = state.with_store(|s| {
         let report = crate::gaps::report(s, today)?;
         let mut sent: Sent = s.get_setting(SENT_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
-        let due = if silent { vec![] } else { reminders::due(&report, &sent, today) };
+        let due = if silent { vec![] } else { reminders::due(&report, &sent, today, &muted) };
         let message = reminders::message(&due);
         reminders::mark_sent(&mut sent, &report, &due, today);
         s.set_setting(SENT_KEY, &serde_json::to_string(&sent).expect("JSON"))?;
-        let dates = crate::gaps::with_inputs(s, today, |base| {
-            reminders::agenda(|day| thunes_core::gaps::report(&thunes_core::gaps::Inputs { today: day, ..*base }), &sent, today)
+        let days = crate::gaps::with_inputs(s, today, |base| {
+            reminders::agenda_by_family(|day| thunes_core::gaps::report(&thunes_core::gaps::Inputs { today: day, ..*base }), &sent, today)
         })?;
-        Ok((message, dates))
+        Ok((message, days))
     })?;
     let bg = app.state::<Background>();
     let mut agenda = bg.agenda();
-    agenda.dates = dates;
+    agenda.dates = reminders::agenda_dates(&days, &muted);
+    *bg.days.lock().expect("verrou empoisonné") = days;
     // Ce qui vient d'être dit en détail n'a pas à être redit coffre verrouillé.
     agenda.notified.retain(|d| (today - *d).num_days() <= reminders::HORIZON_DAYS);
     agenda.notified.insert(today);
@@ -415,6 +423,8 @@ pub struct BackgroundView {
     last_auto_sync: Option<String>,
     /// Prochain jour où un rappel tombera (d'après l'agenda).
     next_reminder: Option<NaiveDate>,
+    /// Prochain rappel de chaque famille (connu une fois le coffre ouvert).
+    next_by_family: std::collections::BTreeMap<Family, NaiveDate>,
 }
 
 #[tauri::command]
@@ -426,13 +436,22 @@ pub fn background_settings(app: AppHandle, bg: State<'_, Background>) -> Backgro
         tray_available: bg.tray_ok.load(Ordering::SeqCst),
         last_auto_sync: bg.last_auto_sync.lock().expect("verrou empoisonné").map(|d| d.to_rfc3339()),
         next_reminder: bg.agenda().dates.range(today..).next().copied(),
+        next_by_family: reminders::next_by_family(&bg.days.lock().expect("verrou empoisonné")),
     }
 }
 
 #[tauri::command]
 pub fn set_background_settings(app: AppHandle, bg: State<'_, Background>, prefs: Prefs) -> Result<BackgroundView> {
     let hint_shown = bg.prefs().hint_shown;
+    let muted = prefs.muted.clone();
     bg.save(Prefs { sync_hours: prefs.sync_hours.clamp(MIN_SYNC_HOURS, 48), hint_shown, ..prefs })?;
+    // Familles coupées ou rétablies : l'agenda du coffre verrouillé suit tout de suite.
+    let days = bg.days.lock().expect("verrou empoisonné").clone();
+    if !days.is_empty() {
+        let mut agenda = bg.agenda();
+        agenda.dates = reminders::agenda_dates(&days, &muted);
+        bg.save_agenda(&agenda);
+    }
     apply_tray(&app);
     Ok(background_settings(app.clone(), bg))
 }

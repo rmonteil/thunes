@@ -199,7 +199,7 @@
       <div class="card-head">
         <div>
           <h3>Historique des opérations</h3>
-          <p class="muted small">Ce que Thunes connaît de chaque compte. Les relevés manquants (mois sans opération, relevés récents) sont listés dans <button class="link inline" onclick={openGaps}>Ce qu'il manque</button>.</p>
+          <p class="muted small">Ce que Thunes connaît de chaque compte. Les relevés manquants (mois sans opération, relevés récents) sont listés dans <button class="link inline" onclick={openGaps}>À faire › À compléter</button>.</p>
         </div>
         <button class="btn" onclick={openImport}>Importer des relevés</button>
       </div>

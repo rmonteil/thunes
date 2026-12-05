@@ -99,7 +99,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("../lib/Chart.svelte", async () => await import("./ChartStub.svelte"));
 
 import Salary from "../lib/Salary.svelte";
-import ImportJobs from "../lib/ImportJobs.svelte";
+import TodoPanel from "../lib/TodoPanel.svelte";
 import { imports } from "../lib/imports.svelte";
 
 /** Récapitulatif de fin d'import → vérification des bulletins incomplets. */
@@ -218,7 +218,7 @@ describe("écran Salaire", () => {
     expect(calls.filter((c) => c.cmd === "save_payslip")).toHaveLength(0);
   });
 
-  it("continue la lecture quand on change de page, la montre dans le menu et la retrouve au retour", async () => {
+  it("continue la lecture quand on change de page, la montre dans « À faire » et la retrouve au retour", async () => {
     let release!: () => void;
     gate = new Promise<void>((r) => (release = r));
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
@@ -234,7 +234,7 @@ describe("écran Salaire", () => {
     // Changement de page : l'écran disparaît, la lecture continue.
     unmount(app);
     target.innerHTML = "";
-    app = mount(ImportJobs, { target });
+    app = mount(TodoPanel, { target, props: { handlers: { addAccount: () => {}, addProperty: () => {} } } });
     flushSync();
     expect(target.textContent).toContain("Bulletins de paie");
     expect(target.textContent).toContain("Lecture en cours");

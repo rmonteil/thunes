@@ -3,7 +3,7 @@
   // chercher une opération, lancer une action. Tout au clavier.
   import type { Account } from "./api";
   import { KIND_LABELS } from "./format";
-  import { go, nav, openBudgetEditor, openCrypto, openGaps, openImport, openOperations } from "./nav.svelte";
+  import { go, nav, openBudgetEditor, openCrypto, openTodo, openImport, openOperations } from "./nav.svelte";
   import { SECTIONS, SETTINGS } from "./pages";
 
   type Action = "add-account" | "add-property" | "sync" | "lock" | "theme-light" | "theme-dark" | "theme-auto";
@@ -33,7 +33,7 @@
         : [{ id: `p-${sec.view}`, group: "Aller à", label: sec.label, hint: sec.question, run: () => go(sec.view) }],
     ),
     { id: "p-classer", group: "Aller à", label: "Opérations à classer", run: () => openOperations({ uncategorized: true }) },
-    { id: "p-manque", group: "Aller à", label: "Ce qu'il manque", hint: "données à compléter, historique manquant, profil", run: () => openGaps() },
+    { id: "p-manque", group: "Aller à", label: "À faire", hint: "échéances, travail à reprendre, données à compléter (ce qu'il manque)", run: () => openTodo() },
     { id: "p-crypto-impots", group: "Aller à", label: "Déclarer mes cryptos", hint: "formulaires 2086, 3916-bis, seuil de 305 €", run: () => openCrypto("impots") },
   ];
   const ACTIONS: Item[] = [

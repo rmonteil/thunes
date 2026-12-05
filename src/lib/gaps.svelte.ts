@@ -1,8 +1,8 @@
-// « Ce qu'il manque » : un seul rapport, partagé par la carte de Patrimoine et
-// le panneau détaillé, et la façon de suivre chaque passerelle.
+// Rapport du moteur (échéances et données à compléter), partagé par la boîte
+// « À faire » (pastille, tiroir, carte de l'Accueil), et la façon de suivre
+// chaque passerelle.
 import { api, errorMessage, type DataGap, type GapArea, type GapFix, type GapsReport, type GapWeight } from "./api";
-import { work } from "./drafts.svelte";
-import { go, nav, openAccount, openBudgetEditor, openCrypto, openFreelance, openImport, openLifeClause, openNewPerson, openRetirement, openOperations, openPayslipForm, openPayslipQueue, openPayslipDetails, openPerson, openTaxNotice, type CryptoTab, type Tab, type View } from "./nav.svelte";
+import { go, nav, openAccount, openBudgetEditor, openCrypto, openFreelance, openImport, openLifeClause, openNewPerson, openRetirement, openOperations, openPayslipForm, openPayslipQueue, openPayslipDetails, openPerson, openTaxNotice, openTodo, type CryptoTab, type Tab, type View } from "./nav.svelte";
 
 export const AREAS: Record<GapArea, string> = {
   securite: "Sécurité",
@@ -27,8 +27,8 @@ export const WEIGHTS: Record<GapWeight, string> = {
 
 export const gaps = $state<{ report: GapsReport | null; error: string; note: string }>({ report: null, error: "", note: "" });
 
-/** Travaux commencés : ils ont leur place dans « À reprendre » (en haut de chaque
- * page) ; le moteur les garde pour les rappels, l'écran ne les répète pas. */
+/** Travaux commencés : la rubrique « À reprendre » les montre depuis la liste du
+ * coffre ; le moteur les garde pour les rappels, l'écran ne les répète pas. */
 const IN_PENDING_WORK = new Set(["drafts", "slipqueue", "invoicequeue"]);
 
 export async function loadGaps() {
@@ -104,10 +104,7 @@ export async function runFix(f: GapFix, h: FixHandlers) {
       else if (f.field === "payslip") openPayslipForm();
       else if (f.field === "payslip_queue") openPayslipQueue();
       else if (f.field === "payslip_details") openPayslipDetails();
-      else if (f.field === "pending") {
-        nav.gapsOpen = false;
-        work.open = true;
-      }
+      else if (f.field === "pending") openTodo("reprendre");
       else if (f.field === "tax_notice") openTaxNotice();
       else if (f.field === "invoice" || f.field === "invoice_queue" || f.field === "invoices_unpaid") openFreelance(f.field);
       else if (f.field === "new_person") openNewPerson();
