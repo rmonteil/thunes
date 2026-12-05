@@ -40,6 +40,8 @@
 
   // Caractéristiques du compte : saisies ici seulement (frais, ouverture).
   const POSITION_KINDS: AccountKind[] = ["pea", "pea_pme", "cto"];
+  /** Le compte a des lignes de titres : sa valeur suit les cours. */
+  let hasLines = $state(false);
   const FEE_KINDS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "scpi", "metaux", "autre"];
   const OPENED_KINDS: AccountKind[] = ["assurance_vie", "pea", "pea_pme", "per", "pel"];
   const OPENED_HELP: Partial<Record<AccountKind, string>> = {
@@ -417,6 +419,11 @@
     <Chart {option} height="140px" />
   {/if}
 
+  {#if POSITION_KINDS.includes(account.kind) && hasLines}
+    <!-- Compte suivi par ses lignes : elles passent avant la saisie manuelle de la valeur. -->
+    <Positions {account} onChanged={() => { load(false); onChanged(); }} onLines={(n) => (hasLines = n > 0)} />
+  {/if}
+
   {#if account.kind === "crypto"}
     <div class="crypto-bridge">
       <p>Coinbase, Binance et tes portefeuilles forment un seul portefeuille crypto, pour les plus-values comme pour l'impôt.</p>
@@ -494,8 +501,8 @@
   {/if}
   {#if error}<p class="error">{error}</p>{/if}
 
-  {#if POSITION_KINDS.includes(account.kind)}
-    <Positions {account} onChanged={() => { load(false); onChanged(); }} />
+  {#if POSITION_KINDS.includes(account.kind) && !hasLines}
+    <Positions {account} onChanged={() => { load(false); onChanged(); }} onLines={(n) => (hasLines = n > 0)} />
   {/if}
 
   {#if dm}

@@ -36,11 +36,14 @@
 
   const cmp = $derived(r.compare);
   const benchValue = (c: Comparison, code: string) => c.benchmarks.find((b) => b.code === code) ?? null;
-  const maxBar = $derived(cmp ? Math.max(cmp.value_cents, ...cmp.benchmarks.map((b) => b.value_cents), 1) : 1);
+  /** Les barres montrent le gain (valeur − versements) : les écarts se voient mieux qu'avec la valeur entière. */
+  const maxBar = $derived(cmp ? Math.max(cmp.value_cents - cmp.invested_cents, ...cmp.benchmarks.map((b) => b.value_cents - cmp.invested_cents), 1) : 1);
+  const barW = (v: number) => `${Math.max(0, (cmp ? v - cmp.invested_cents : 0) / maxBar) * 100}%`;
   const gap = (c: Comparison | null) => {
     const w = c ? benchValue(c, "msci_world") : null;
     return c && w && c.irr !== null && w.irr !== null ? c.irr - w.irr : null;
   };
+  const signed = (c: number) => `${c > 0 ? "+" : ""}${money0(c)}`;
   const year = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
 </script>
 
@@ -97,11 +100,11 @@
         {#if cmp}
           <div class="compare">
             <h4>Comparé à… <Help topic="glossary.comparaison" /></h4>
-            <p class="small">Depuis {year(cmp.since)}, tes versements nets de {money0(cmp.invested_cents)} valent {money0(cmp.value_cents)}. Avec les mêmes versements, aux mêmes dates :</p>
+            <p class="small">Depuis {year(cmp.since)}, tes versements nets de {money0(cmp.invested_cents)} valent {money0(cmp.value_cents)}. Gain obtenu, et celui des mêmes versements aux mêmes dates :</p>
             <ul class="bars">
-              <li class="mine"><span>Tes placements</span><span class="bar"><i style:width="{(cmp.value_cents / maxBar) * 100}%"></i></span><span class="num">{money0(cmp.value_cents)}</span><span class="num muted">{pct(cmp.irr)}/an</span></li>
+              <li class="mine"><span>Tes placements</span><span class="bar"><i style:width={barW(cmp.value_cents)}></i></span><span class="num" class:down={cmp.value_cents < cmp.invested_cents}>{signed(cmp.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(cmp.irr)}/an</span></li>
               {#each cmp.benchmarks as b (b.code)}
-                <li class={b.code}><span>{b.label}</span><span class="bar"><i style:width="{(b.value_cents / maxBar) * 100}%"></i></span><span class="num">{money0(b.value_cents)}</span><span class="num muted">{pct(b.irr)}/an</span></li>
+                <li class={b.code} title="Mêmes versements : {money0(b.value_cents)} aujourd'hui"><span>{b.label}</span><span class="bar"><i style:width={barW(b.value_cents)}></i></span><span class="num" class:down={b.value_cents < cmp.invested_cents}>{signed(b.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(b.irr)}/an</span></li>
               {/each}
             </ul>
             {#if !benchValue(cmp, "msci_world")}<p class="muted small">MSCI World : cours pas encore téléchargés (ils arrivent avec la connexion internet).</p>{/if}

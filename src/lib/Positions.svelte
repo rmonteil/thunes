@@ -8,7 +8,7 @@
   import { dropzone } from "./drop.svelte";
   import { INDICES, KIND_LABEL, SECTORS, isinProblem, looksLikeIsin, parseNumber, pct, qty, unitPrice } from "./securities";
 
-  let { account, onChanged }: { account: Account; onChanged: () => void } = $props();
+  let { account, onChanged, onLines = () => {} }: { account: Account; onChanged: () => void; onLines?: (n: number) => void } = $props();
 
   let view = $state<PositionsView | null>(null);
   let error = $state("");
@@ -17,6 +17,7 @@
 
   async function load() {
     view = await api.positionsView(account.id);
+    onLines(view.lines.length);
     cashInput = view.cash_cents ? (view.cash_cents / 100).toFixed(2).replace(".", ",") : "";
   }
 
@@ -245,6 +246,14 @@
     onChanged();
   }
 
+  /** Curseur dans le champ dès son ouverture, et champ visible. */
+  function focusNow(el: HTMLElement) {
+    requestAnimationFrame(() => {
+      el.focus();
+      el.scrollIntoView?.({ block: "center" });
+    });
+  }
+
   const priceNote = (l: PositionLine) =>
     l.price_source === "pru"
       ? "cours inconnu : prix de revient retenu"
@@ -306,7 +315,7 @@
             </div>
           {:else}
             <button class="line" onclick={() => startEdit(l)} title="Modifier la quantité, le prix de revient ou le cours">
-              <span class="name">{l.security.name}<span class="muted small-note"> · {KIND_LABEL[l.security.kind]}{l.security.ter !== null ? ` · frais ${pct(l.security.ter, 2)}` : ""}</span></span>
+              <span class="name" title="{l.security.name} · {l.security.isin} · {KIND_LABEL[l.security.kind]}{l.security.ter !== null ? ` · frais ${pct(l.security.ter, 2)} par an` : ''}">{l.security.name}</span>
               <span class="num right">{l.price_source === "pru" || !l.price ? "≈ " : ""}{money(l.value_cents)}</span>
               <span class="muted small-note" class:warn={l.stale}>{qty(l.position.quantity)} × {unitPrice(l.price)} · {priceNote(l)}</span>
               <span class="num right small-note" class:up={(l.gain_cents ?? 0) > 0} class:down={(l.gain_cents ?? 0) < 0}>
@@ -338,7 +347,7 @@
     <form class="add" onsubmit={addLine}>
       <label class="field search">
         <span>Titre <Help topic="position.isin" /></span>
-        <input class="input" bind:value={query} oninput={onQuery} placeholder="Nom, mnémonique (CW8) ou ISIN" autocomplete="off" />
+        <input class="input" bind:value={query} oninput={onQuery} placeholder="Nom, mnémonique (CW8) ou ISIN" autocomplete="off" use:focusNow />
         {#if hits.length}
           <ul class="hits" role="listbox">
             {#each hits as h (h.isin)}
@@ -437,7 +446,7 @@
 </section>
 
 <style>
-  .positions { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; border-radius: var(--radius); }
+  .positions { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
   .head { display: flex; justify-content: space-between; align-items: center; }
   h3 { font-size: 12px; font-weight: 500; margin: 0; }
   .small-note { font-size: 12px; }
@@ -447,7 +456,7 @@
   .lines li { border-bottom: 1px solid var(--border); }
   .line { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%; padding: 7px 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .line:hover { background: var(--surface-2); }
-  .name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  .name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .right { text-align: right; }
   .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .total { display: flex; justify-content: space-between; font-size: 13px; padding-top: 2px; }
