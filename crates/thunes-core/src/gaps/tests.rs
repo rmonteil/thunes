@@ -168,6 +168,22 @@ fn family_union_and_birth_dates() {
 }
 
 #[test]
+fn statut_du_couple_ne_s_ignore_pas() {
+    let mut f = F::new();
+    f.persons.push(person(2, Relation::Conjoint, Some("1990-01-01")));
+    f.dismissed.insert("union".into());
+    let r = f.run();
+    let g = r.gaps.iter().find(|g| g.id == "union").expect("le point reste ouvert");
+    assert!(!g.dismissable());
+    assert!(r.dismissed.iter().all(|g| g.id != "union"));
+    let json = serde_json::to_value(g).unwrap();
+    assert_eq!(json["dismissable"], false);
+    assert!(json["why"].as_str().unwrap().contains("mariés"));
+    let other = r.gaps.iter().find(|g| g.id != "union").unwrap();
+    assert_eq!(serde_json::to_value(other).unwrap()["dismissable"], true);
+}
+
+#[test]
 fn dismissed_points_count_as_done() {
     let mut f = F::new();
     let before = f.run();

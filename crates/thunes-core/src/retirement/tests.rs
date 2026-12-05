@@ -147,6 +147,26 @@ fn already_retired_uses_paid_pension() {
 }
 
 #[test]
+fn retired_pension_comes_from_the_budget() {
+    let mut c = ctx(d(1955, 1, 1));
+    c.budget_pension_monthly = Some(1_970_00);
+    // L'ancienne saisie de la page Retraite cède la place au budget.
+    let rec = Record { person_id: 1, status: Status::Retraite, current_pension_cents: Some(1_650_00), ..Record::default() };
+    let e = estimate(&rec, &c).unwrap();
+    assert_eq!(e.chosen.net_cents, 1_970_00);
+    assert_eq!(e.pension_source, PensionSource::Budget);
+    assert!(e.missing.is_empty());
+    // Sans budget : l'ancienne saisie, signalée pour être reportée au budget.
+    c.budget_pension_monthly = None;
+    assert_eq!(estimate(&rec, &c).unwrap().pension_source, PensionSource::Saisie);
+    // Rien du tout : le montant est demandé.
+    let bare = Record { person_id: 1, status: Status::Retraite, ..Record::default() };
+    let e = estimate(&bare, &c).unwrap();
+    assert_eq!(e.pension_source, PensionSource::Inconnue);
+    assert_eq!(e.missing[0].field, "current_pension");
+}
+
+#[test]
 fn no_birth_no_estimate() {
     let c = Context { today: d(2026, 12, 5), ..Context::default() };
     assert!(estimate(&Record::default(), &c).is_none());

@@ -106,7 +106,12 @@ pub struct Record {
     /// Enfants eus ou élevés (sinon : les enfants du foyer).
     pub children: Option<u32>,
     /// Déjà retraité : pension nette mensuelle versée aujourd'hui, tous régimes.
+    /// Ancienne saisie, gardée en repli : la pension se lit dans le budget
+    /// (ligne « Pension, retraite » de la personne), source unique.
     pub current_pension_cents: Option<Cents>,
+    /// La situation a été choisie (réponse à « Touches-tu déjà ta retraite ? »
+    /// ou choix dans la liste) : on ne repose plus la question.
+    pub status_confirmed: bool,
     pub note: String,
 }
 
@@ -127,6 +132,9 @@ pub struct Context {
     pub payslip_trailing_gross: Option<Cents>,
     /// Salaire net versé mensuel du budget (repli sans bulletins).
     pub budget_net_monthly: Option<Cents>,
+    /// Pension nette versée mensuelle du budget (lignes « Pension, retraite »
+    /// de la personne) : la pension d'un retraité, saisie une seule fois.
+    pub budget_pension_monthly: Option<Cents>,
     /// Enfants du foyer.
     pub children: u32,
     /// Inflation supposée pour les années non publiées.
@@ -208,6 +216,23 @@ pub struct Estimate {
     pub notes: Vec<String>,
     pub missing: Vec<Missing>,
     pub already_retired: bool,
+    /// Retraité : d'où vient la pension versée.
+    pub pension_source: PensionSource,
+}
+
+/// D'où vient la pension d'une personne déjà retraitée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PensionSource {
+    /// Pas encore retraité.
+    #[default]
+    Aucune,
+    /// Ligne « Pension, retraite » du budget (source unique).
+    Budget,
+    /// Ancienne saisie de la page Retraite, à reporter dans le budget.
+    Saisie,
+    /// Retraité sans montant connu.
+    Inconnue,
 }
 
 // ------------------------------------------------------------------ calcul
@@ -542,9 +567,16 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
 
     // Déjà retraité : la pension versée est la référence.
     if rec.status == Status::Retraite {
-        let net = rec.current_pension_cents.unwrap_or(0);
-        if rec.current_pension_cents.is_none() {
-            missing.push(Missing { field: "current_pension", label: "Indique le montant de ta pension (relevé de paiement de ta caisse).".into() });
+        let (net, source) = match (ctx.budget_pension_monthly, rec.current_pension_cents) {
+            (Some(b), _) => (b, PensionSource::Budget),
+            (None, Some(m)) => (m, PensionSource::Saisie),
+            (None, None) => (0, PensionSource::Inconnue),
+        };
+        if source == PensionSource::Inconnue {
+            missing.push(Missing {
+                field: "current_pension",
+                label: "Indique le montant de ta pension nette versée chaque mois : il ira dans ton budget, ton impôt et ton plan.".into(),
+            });
         }
         let claim = Claim {
             age_months: age_now,
@@ -581,6 +613,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             notes,
             missing,
             already_retired: true,
+            pension_source: source,
         });
     }
 
@@ -716,6 +749,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
         notes,
         missing,
         already_retired: false,
+        pension_source: PensionSource::Aucune,
     })
 }
 

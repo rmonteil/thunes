@@ -640,6 +640,8 @@ export interface RetirementRecord {
   claim_age_months: number | null;
   children: number | null;
   current_pension_cents: number | null;
+  /** La situation a été choisie : « Touches-tu déjà ta retraite ? » n'est plus posée. */
+  status_confirmed: boolean;
   note: string;
 }
 
@@ -679,6 +681,8 @@ export interface RetirementEstimate {
   notes: string[];
   missing: { field: string; label: string }[];
   already_retired: boolean;
+  /** Retraité : d'où vient la pension versée (le budget est la source unique). */
+  pension_source: "aucune" | "budget" | "saisie" | "inconnue";
 }
 
 export interface PersonRetirement {
@@ -686,6 +690,10 @@ export interface PersonRetirement {
   record: RetirementRecord;
   estimate: RetirementEstimate | null;
   payslip_years: number[];
+  /** Pension nette mensuelle inscrite au budget pour cette personne. */
+  budget_pension_cents: number | null;
+  /** 62 ans ou plus, rien de saisi : demander si la retraite est déjà touchée. */
+  ask_retired: boolean;
 }
 
 export interface RetirementOverview {
@@ -1699,6 +1707,8 @@ export interface DataGap {
   why: string;
   fix: GapFix | null;
   account_id: number | null;
+  /** Faux pour les points qui changent tout le calcul (statut du couple). */
+  dismissable: boolean;
 }
 export interface GapsReport {
   score: number;
@@ -1834,6 +1844,7 @@ export const api = {
   retirementOverview: (scope?: Scope) => invoke<RetirementOverview>("retirement_overview", { scope: scope ?? null }),
   retirementPreview: (record: RetirementRecord) => invoke<RetirementEstimate | null>("retirement_preview", { record }),
   saveRetirementRecord: (record: RetirementRecord) => invoke<void>("save_retirement_record", { record }),
+  setBudgetPension: (personId: number, monthlyCents: number) => invoke<void>("set_budget_pension", { personId, monthlyCents }),
   retirementRead: (bytes: number[]) => invoke<StatementDraft>("retirement_read", { bytes }),
   saveScenarios: (scenarios: Scenario[]) => invoke<void>("save_scenarios", { scenarios }),
   runProjections: (scenarios: Scenario[], scope?: Scope) =>
