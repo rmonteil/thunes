@@ -130,6 +130,8 @@ pub struct Exit {
     pub tmi: f64,
     /// Versements PER déduits du revenu imposable.
     pub per_deducted: bool,
+    /// Couple marié ou pacsé : abattement de l'assurance vie doublé (9 200 €).
+    pub couple: bool,
 }
 
 const PS_2026: f64 = 0.186; // prélèvements sociaux (CSG relevée en 2026)
@@ -157,10 +159,11 @@ pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
         AccountKind::AssuranceVie => {
             if e.held_years >= 8.0 {
                 // 7,5 % sur la part des gains liée aux 150 000 premiers euros de primes,
-                // 12,8 % au-delà ; abattement de 4 600 € (personne seule).
+                // 12,8 % au-delà ; abattement de 4 600 € (9 200 € pour un couple marié ou pacsé).
                 let share_low = if e.basis > 0.0 { (150_000_00.0 / e.basis).min(1.0) } else { 1.0 };
                 let ir_rate = 0.075 * share_low + IR_FLAT * (1.0 - share_low);
-                gain * PS_172 + (gain - 460_000.0).max(0.0) * ir_rate
+                let allowance = if e.couple { 920_000.0 } else { 460_000.0 };
+                gain * PS_172 + (gain - allowance).max(0.0) * ir_rate
             } else {
                 gain * (IR_FLAT + PS_172)
             }
@@ -171,6 +174,9 @@ pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
             let abatement = ((e.held_years.floor() - 2.0) * 0.05).clamp(0.0, 1.0);
             (e.value * 0.115).min(gain * 0.362 * (1.0 - abatement))
         }
+        // Parts de SCPI détenues en direct : plus-values immobilières (19 % et
+        // 17,2 %, abattements pour durée de détention).
+        AccountKind::Scpi => crate::realestate::gain_tax_cents(gain, e.held_years.max(0.0).floor() as u32),
         // Livrets réglementés exonérés ; immobilier : résidence principale supposée.
         _ => 0.0,
     }
@@ -206,6 +212,10 @@ pub struct Scenario {
     /// Versements PER déduits du revenu (cas le plus courant).
     #[serde(default = "yes")]
     pub per_deducted: bool,
+    /// Foyer marié ou pacsé (abattement de l'assurance vie à 9 200 €) : fixé
+    /// par l'application d'après le statut du couple, pas par l'écran.
+    #[serde(default)]
+    pub couple: bool,
     /// Enveloppe qui reçoit les versements une fois un plafond atteint.
     #[serde(default = "default_overflow")]
     pub overflow_kind: AccountKind,
@@ -575,6 +585,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         held_years: p.age + years as f64,
         tmi: scenario.per_tmi,
         per_deducted: scenario.per_deducted,
+        couple: scenario.couple,
     };
     let mut totals = vec![vec![0.0f64; paths]; years + 1];
     let mut finals = vec![vec![0.0f64; paths]; pockets.len()];
@@ -707,6 +718,7 @@ mod tests {
             goal_cents: None,
             per_tmi: 0.11,
             per_deducted: true,
+            couple: false,
             overflow_kind: AccountKind::AssuranceVie,
             usufruct_end_age: DEFAULT_USUFRUCT_END_AGE,
         }
@@ -717,7 +729,7 @@ mod tests {
     }
 
     fn exit(value: f64, basis: f64, held: f64) -> Exit {
-        Exit { value, basis, held_years: held, tmi: 0.11, per_deducted: true }
+        Exit { value, basis, held_years: held, tmi: 0.11, per_deducted: true, couple: false }
     }
 
     #[test]
@@ -799,6 +811,20 @@ mod tests {
         let gold = t(AccountKind::Metaux, exit(10_000_00.0, 9_000_00.0, 1.0));
         assert!((gold - 362_00.0).abs() < 1e-6);
         assert_eq!(t(AccountKind::Cto, exit(9_000_00.0, 10_000_00.0, 1.0)), 0.0);
+    }
+
+    #[test]
+    fn abattement_assurance_vie_du_couple_et_sortie_de_scpi() {
+        let t = exit_tax_cents;
+        // Couple marié ou pacsé : 17,2 % sur tout + 7,5 % au-delà de 9 200 €
+        let mut e = exit(20_000_00.0, 10_000_00.0, 9.0);
+        e.couple = true;
+        assert!((t(AccountKind::AssuranceVie, e) - (1_720_00.0 + 60_00.0)).abs() < 1e-6);
+        // SCPI : 50 000 € investis, 60 000 € au bout de 6 ans ; abattements de
+        // 6 % (impôt) et 1,65 % (prélèvements sociaux) : 19 % × 9 400 + 17,2 % × 9 835
+        let scpi = t(AccountKind::Scpi, exit(60_000_00.0, 50_000_00.0, 6.0));
+        assert!((scpi - (1_786_00.0 + 1_691_62.0)).abs() < 1_00.0, "{scpi}");
+        assert_eq!(t(AccountKind::Scpi, exit(40_000_00.0, 50_000_00.0, 6.0)), 0.0);
     }
 
     #[test]

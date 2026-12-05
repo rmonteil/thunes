@@ -42,6 +42,9 @@ pub fn ceiling_cents(kind: AccountKind) -> Option<Cents> {
     }
 }
 
+/// Plafond commun du PEA et du PEA-PME d'un même titulaire.
+pub const PEA_GLOBAL_CEILING_CENTS: Cents = 225_000_00;
+
 /// Plafond annuel de la Sécurité sociale de l'année précédente (base du plafond
 /// de déduction PER des versements 2026) : 47 100 € (PASS 2025).
 pub const PASS_PREVIOUS_CENTS: Cents = 47_100_00;
@@ -95,6 +98,13 @@ pub struct Inputs<'a> {
     pub reserved: &'a BTreeMap<i64, Cents>,
     /// Retraites obligatoires des personnes retenues (source : `Store::pension_plans`).
     pub pensions: &'a [crate::retirement::PensionPlan],
+    /// Titulaire principal de chaque compte (PEA, PER : comptes individuels).
+    /// Absent : compte du titulaire par défaut.
+    pub holders: &'a HashMap<i64, i64>,
+    /// Impôt sur le revenu prélevé à la source chaque mois sur les revenus du
+    /// budget (bulletins, ou taux de l'avis) : le taux d'endettement des
+    /// banques part des revenus avant impôt.
+    pub withholding_monthly_cents: Cents,
 }
 
 // ------------------------------------------------------------------ sorties
@@ -200,6 +210,10 @@ pub struct LoanLine {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Debt {
+    /// Revenus mensuels retenus : avant impôt à la source, loyers à 70 %.
+    pub income_monthly_cents: Cents,
+    /// « calculé comme les banques : … »
+    pub income_basis: String,
     pub monthly_payments_cents: Cents,
     pub ratio: Option<f64>,
     pub limit: f64,
@@ -337,6 +351,10 @@ pub struct PerCeiling {
     /// Revenu d'indépendant calculé d'après les factures.
     #[serde(default)]
     pub from_invoices: bool,
+    /// Versé cette année sur les PER de la personne (hausses du total versé).
+    pub paid_this_year_cents: Cents,
+    /// Reste déductible cette année : plafond moins les versements de l'année.
+    pub room_cents: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -936,7 +954,19 @@ pub fn borrowable_insured(monthly: f64, annual_rate: f64, years: u32) -> f64 {
     monthly / per_euro
 }
 
-fn debt(tracks: &[Track], budget: &Budget, today: NaiveDate) -> Debt {
+/// Revenus retenus pour le taux d'endettement, calculé comme les banques :
+/// revenus avant impôt à la source, loyers comptés à 70 %.
+pub fn debt_income_cents(budget: &Budget, withholding_monthly_cents: Cents) -> Cents {
+    let rents: Cents = budget.income_by_kind.iter().filter(|k| k.kind == IncomeKind::Loyers).map(|k| k.amount_cents).sum();
+    budget.income_monthly_cents + withholding_monthly_cents.max(0) - c(rents as f64 * (1.0 - DEBT_RENT_SHARE))
+}
+
+/// Part des loyers retenue par les banques (vacance, charges).
+pub const DEBT_RENT_SHARE: f64 = 0.70;
+/// Libellé de la base du taux d'endettement.
+pub const DEBT_INCOME_BASIS: &str = "calculé comme les banques : revenus avant impôt, 70 % des loyers";
+
+fn debt(tracks: &[Track], budget: &Budget, today: NaiveDate, withholding_monthly_cents: Cents) -> Debt {
     let mut loans = vec![];
     let mut property_value = 0.0;
     for t in tracks {
@@ -973,9 +1003,12 @@ fn debt(tracks: &[Track], budget: &Budget, today: NaiveDate) -> Debt {
         .filter(|k| matches!(k.kind, ExpenseKind::CreditImmo | ExpenseKind::CreditConso))
         .map(|k| k.amount_cents)
         .sum();
-    let income = budget.income_monthly_cents as f64;
+    let income_cents = debt_income_cents(budget, withholding_monthly_cents);
+    let income = income_cents as f64;
     let extra = (income > 0.0).then(|| c((income * DEBT_RATIO_LIMIT - monthly as f64).max(0.0)));
     Debt {
+        income_monthly_cents: income_cents,
+        income_basis: DEBT_INCOME_BASIS.into(),
         monthly_payments_cents: monthly,
         ratio: ratio(monthly as f64, income),
         limit: DEBT_RATIO_LIMIT,
@@ -1224,21 +1257,49 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     let today = inp.today;
     let mut accounts = vec![];
     let mut maturities = vec![];
+    // PEA et PEA-PME : le plafond s'apprécie sur le plus haut total versé (un
+    // retrait ne rend pas de place), et les deux plans d'un même titulaire
+    // partagent 225 000 €.
+    let holder = |id: i64| inp.holders.get(&id).copied();
+    let mut pea_used: HashMap<(Option<i64>, AccountKind), Cents> = HashMap::new();
+    let used_of = |t: &Track| -> (Cents, bool) {
+        let invested = t.invested.iter().map(|(_, v)| *v).max();
+        match (t.account.kind, invested) {
+            (AccountKind::Pea | AccountKind::PeaPme, Some(max)) => (max, true),
+            (_, _) => match t.invested_at(today) {
+                Some(i) => (i, true),
+                None => (t.gross_at(today), false),
+            },
+        }
+    };
+    for t in tracks.iter().filter(|t| !t.account.archived && matches!(t.account.kind, AccountKind::Pea | AccountKind::PeaPme)) {
+        *pea_used.entry((holder(t.account.id), t.account.kind)).or_default() += used_of(t).0;
+    }
     for t in tracks.iter().filter(|t| !t.account.archived) {
         let kind = t.account.kind;
         if let Some(limit) = ceiling_cents(kind) {
             // Le plafond est par compte (donc par titulaire) : on ne pondère pas.
-            let invested = t.invested_at(today);
-            let used = invested.unwrap_or_else(|| t.gross_at(today));
+            let (used, from_invested) = used_of(t);
+            let h = holder(t.account.id);
+            let room = match kind {
+                AccountKind::Pea | AccountKind::PeaPme => {
+                    let pea = pea_used.get(&(h, AccountKind::Pea)).copied().unwrap_or(0);
+                    let pme = pea_used.get(&(h, AccountKind::PeaPme)).copied().unwrap_or(0);
+                    let global = PEA_GLOBAL_CEILING_CENTS - pea - pme;
+                    if kind == AccountKind::Pea { (limit - used).min(global) } else { global }
+                }
+                _ => limit - used,
+            }
+            .max(0);
             accounts.push(CeilingLine {
                 account_id: t.account.id,
                 name: t.account.name.clone(),
                 kind,
                 limit_cents: limit,
                 used_cents: used,
-                from_invested: invested.is_some(),
-                fill: used as f64 / limit as f64,
-                room_cents: (limit - used).max(0),
+                from_invested,
+                fill: (limit - room) as f64 / limit as f64,
+                room_cents: room,
             });
         }
         if maturity_years(kind).is_none() {
@@ -1316,16 +1377,36 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     }
     let floor = PASS_PREVIOUS_CENTS as f64 * 0.10;
     let cap = PASS_PREVIOUS_CENTS as f64 * 0.8;
-    let per = pro
+    // Versements de l'année sur les PER de chaque titulaire.
+    let mut paid: BTreeMap<Option<i64>, Cents> = BTreeMap::new();
+    for t in tracks.iter().filter(|t| t.account.kind == AccountKind::Per) {
+        let opened = inp.profile.accounts.get(&t.account.id).and_then(|m| m.opened_on);
+        let p = crate::deposits::paid_in_year(&t.invested, today.year(), opened.is_some_and(|o| o.year() == today.year()));
+        *paid.entry(holder(t.account.id)).or_default() += p;
+    }
+    let mut per: Vec<PerCeiling> = pro
         .into_iter()
-        .map(|(person_id, (annual, base))| PerCeiling {
-            person_id,
-            professional_income_cents: c(annual),
-            ceiling_cents: c((base * 0.10).clamp(floor, cap)),
-            from_payslips: person_id.is_some_and(|p| from_slips.contains(&p)),
-            from_invoices: person_id.is_some_and(|p| from_invoices.contains(&p)),
+        .map(|(person_id, (annual, base))| {
+            let ceiling = c((base * 0.10).clamp(floor, cap));
+            let p = paid.get(&person_id).copied().unwrap_or(0);
+            PerCeiling {
+                person_id,
+                professional_income_cents: c(annual),
+                ceiling_cents: ceiling,
+                from_payslips: person_id.is_some_and(|p| from_slips.contains(&p)),
+                from_invoices: person_id.is_some_and(|p| from_invoices.contains(&p)),
+                paid_this_year_cents: p,
+                room_cents: (ceiling - p).max(0),
+            }
         })
         .collect();
+    // PER sans titulaire connu : versements attribués au premier plafond qui ne les a pas déjà.
+    if let Some(p) = paid.get(&None).copied().filter(|p| *p > 0)
+        && !per.iter().any(|x| x.person_id.is_none())
+        && let Some(first) = per.first_mut() {
+            first.paid_this_year_cents += p;
+            first.room_cents = (first.ceiling_cents - first.paid_this_year_cents).max(0);
+        }
     Ceilings { accounts, maturities, per }
 }
 
@@ -1593,7 +1674,7 @@ fn health(
             label: "Endettement",
             score: if r <= 0.25 { 1.0 } else { 1.0 - lin(r, 0.25, 0.50) },
             weight: 20.0,
-            detail: format!("{} des revenus (limite {})", pct(r), pct(DEBT_RATIO_LIMIT)),
+            detail: format!("{} des revenus avant impôt (limite {})", pct(r), pct(DEBT_RATIO_LIMIT)),
         });
     }
     if let Some(p) = peers {
@@ -1706,7 +1787,7 @@ fn insights(
     }
     if let Some(r) = debt.ratio {
         if r > DEBT_RATIO_LIMIT {
-            push!(Level::Warning, "Taux d'endettement au-dessus de 35 %".into(), format!("{} de tes revenus partent en crédits : au-delà de 35 % (assurance comprise), la plupart des banques refusent un nouveau prêt.", pct(r)));
+            push!(Level::Warning, "Taux d'endettement au-dessus de 35 %".into(), format!("{} de tes revenus partent en crédits ({DEBT_INCOME_BASIS}) : au-delà de 35 % (assurance comprise), la plupart des banques refusent un nouveau prêt.", pct(r)));
         } else if let Some(cap) = debt.borrowing_capacity_25y_cents.filter(|c| *c > 10_000_00) {
             push!(Level::Info, "Capacité d'emprunt".into(), format!("Endettement {} : tu pourrais encore emprunter environ {} sur 25 ans (taux {}).", pct(r), euros(cap), format!("{:.1} %", debt.assumed_rate * 100.0).replace('.', ",")));
         }
@@ -1822,7 +1903,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         gap_cents: target - liquid,
         reserved_cents: c(reserved),
     };
-    let debt = debt(&tracks, &budget, inp.today);
+    let debt = debt(&tracks, &budget, inp.today, inp.withholding_monthly_cents);
     let returns = returns(&tracks, inp.today, inp.profile.inflation, inp.msci_world);
     let fees = fees(&tracks, inp.profile, inp.today);
     let fire = fire(inp, &tracks, &wealth, &budget, &measured, &expenses, &savings, &fees);

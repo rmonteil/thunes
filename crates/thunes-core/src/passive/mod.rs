@@ -39,6 +39,13 @@ pub const PROJECTION_YEARS: i32 = 10;
 /// depuis la hausse de la CSG de 2026) ; PEL et CEL restent à 30 % (12,8 + 17,2).
 pub const PFU_LIVRET: f64 = 0.314;
 pub const PFU_PEL: f64 = 0.30;
+/// Loyers : charges non récupérables, taxe foncière et assurance, forfait en
+/// part du loyer brut quand elles ne sont pas connues.
+pub const RENT_CHARGES_SHARE: f64 = 0.20;
+/// Micro-foncier : 70 % du loyer imposé au barème et aux prélèvements sociaux
+/// (17,2 % : les revenus fonciers sont exclus de la hausse de CSG de 2026).
+pub const RENT_TAXABLE_SHARE: f64 = 0.70;
+pub const RENT_SOCIAL_RATE: f64 = 0.172;
 
 pub struct Inputs<'a> {
     pub accounts: &'a [Account],
@@ -61,6 +68,8 @@ pub struct Inputs<'a> {
     pub fire_possible_monthly_cents: Cents,
     pub fire_target_cents: Cents,
     pub fire_progress: Option<f64>,
+    /// Tranche marginale d'imposition du foyer (impôt des loyers).
+    pub tmi: f64,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, PartialEq)]
@@ -193,8 +202,15 @@ pub struct Report {
     pub rents: Rents,
     pub dividends: Dividends,
     pub expenses_monthly_cents: Cents,
-    /// Part des dépenses couvertes par les revenus passifs des 12 prochains mois.
+    /// Revenus passifs des 12 prochains mois après impôts et charges : intérêts
+    /// nets de leurs prélèvements, loyers nets d'un forfait de charges et du
+    /// micro-foncier à la tranche du foyer, dividendes déjà nets.
+    pub next_12m_after_tax: Split,
+    /// Part des dépenses couvertes par les revenus passifs des 12 prochains
+    /// mois, après impôts et charges.
     pub coverage: Option<f64>,
+    /// La même, avec les montants bruts (loyers avant charges et impôts).
+    pub coverage_gross: Option<f64>,
     pub fire_possible_monthly_cents: Cents,
     pub fire_target_cents: Cents,
     pub fire_progress: Option<f64>,
@@ -470,7 +486,7 @@ pub fn report(inp: &Inputs) -> Report {
             next_12m_cents: c(next),
             last_year_paid_cents: paid.get(&(year - 1)).map(|p| c(*p as f64 * weight)),
             last_year_estimated_cents: last_year_est,
-            tax_rate: rates::tax_rate(a.kind, meta.and_then(|m| m.opened_on)),
+            tax_rate: rates::tax_rate(a.kind, meta.and_then(|m| m.opened_on), today),
             known_since: Some(start),
             below_inflation: rate_now < inp.profile.inflation && current > 0,
         });
@@ -670,11 +686,14 @@ pub fn report(inp: &Inputs) -> Report {
     }
 
     let next = split(next_12m);
-    let coverage = (inp.expenses_monthly_cents > 0).then(|| next.total_cents as f64 / 12.0 / inp.expenses_monthly_cents as f64);
+    let after_tax = after_tax(inp, &livrets, next_12m);
+    let cover = |total: Cents| (inp.expenses_monthly_cents > 0).then(|| total as f64 / 12.0 / inp.expenses_monthly_cents as f64);
+    let coverage = cover(after_tax.total_cents);
+    let coverage_gross = cover(next.total_cents);
     let nq = next_quinzaine(today);
     let deposit_by = nq - Duration::days(1);
 
-    let tips = tips(inp, &livrets, &rental, rent_ops, nq, deposit_by, &next);
+    let tips = tips(inp, &livrets, &rental, rent_ops, nq, deposit_by, &after_tax);
 
     let empty = livrets.is_empty() && rent_source == Source::Aucune && div_source == Source::Aucune && !has_rental;
     let sorted = |m: BTreeMap<String, Line>| {
@@ -708,7 +727,9 @@ pub fn report(inp: &Inputs) -> Report {
             lines: div_lines,
         },
         expenses_monthly_cents: inp.expenses_monthly_cents,
+        next_12m_after_tax: after_tax,
         coverage,
+        coverage_gross,
         fire_possible_monthly_cents: inp.fire_possible_monthly_cents,
         fire_target_cents: inp.fire_target_cents,
         fire_progress: inp.fire_progress,
@@ -718,6 +739,14 @@ pub fn report(inp: &Inputs) -> Report {
         tips,
         empty,
     }
+}
+
+/// Revenus passifs des 12 prochains mois après impôts et charges.
+fn after_tax(inp: &Inputs, livrets: &[Livret], next_12m: [f64; 3]) -> Split {
+    let interest: f64 = livrets.iter().map(|l| l.next_12m_cents as f64 * (1.0 - l.tax_rate)).sum();
+    let rents = next_12m[1];
+    let rents_net = rents * (1.0 - RENT_CHARGES_SHARE) - rents * RENT_TAXABLE_SHARE * (inp.tmi.max(0.0) + RENT_SOCIAL_RATE);
+    Split::new(interest, rents_net.max(0.0), next_12m[2])
 }
 
 fn fr_date(d: NaiveDate) -> String {
@@ -777,6 +806,7 @@ fn tips(inp: &Inputs, livrets: &[Livret], rental: &[&Property], rent_ops: usize,
             Some("operations"),
         ));
     }
+    // Écart calculé après impôts et charges : c'est ce qui paie les dépenses.
     if inp.expenses_monthly_cents > 0 && next.total_cents > 0 {
         let monthly = next.total_cents as f64 / 12.0;
         let gap = inp.expenses_monthly_cents as f64 - monthly;

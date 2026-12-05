@@ -179,6 +179,9 @@ impl Kinship {
 
 pub const FAMILY_CASH_CENTS: Cents = 31_865_00;
 pub const HOUSING_GIFT_CENTS: Cents = 100_000_00;
+/// Don pour un logement : exonération limitée à 300 000 € par bénéficiaire,
+/// tous donateurs confondus (art. 790 A bis).
+pub const HOUSING_GIFT_DONEE_CENTS: Cents = 300_000_00;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Donation {
@@ -329,6 +332,22 @@ fn housing_window_open(date: NaiveDate) -> bool {
     (start..=end).contains(&date)
 }
 
+/// Exonération « don pour un logement » déjà reçue par un bénéficiaire, tous
+/// donateurs confondus (chaque donateur dans sa limite de 100 000 €).
+pub fn housing_received_cents(donations: &[Donation], donee_id: i64, persons: &[Person], date: NaiveDate) -> Cents {
+    let mut donors: BTreeMap<i64, Vec<&Donation>> = BTreeMap::new();
+    for d in donations.iter().filter(|d| d.donee_id == donee_id) {
+        donors.entry(d.donor_id).or_default().push(d);
+    }
+    donors.values().map(|list| recall(list, persons, date).housing_used).sum()
+}
+
+/// Borne le reste du don logement d'un couple par le plafond du bénéficiaire.
+pub fn cap_housing_left(status: &mut AllowanceStatus, donations: &[Donation], persons: &[Person], date: NaiveDate) {
+    let left = (HOUSING_GIFT_DONEE_CENTS - housing_received_cents(donations, status.donee_id, persons, date)).max(0);
+    status.housing_left_cents = status.housing_left_cents.min(left);
+}
+
 /// Situation de chaque couple donateur → bénéficiaire ayant au moins une donation.
 pub fn allowances(donations: &[Donation], persons: &[Person], date: NaiveDate) -> Vec<AllowanceStatus> {
     let mut pairs: BTreeMap<(i64, i64), Vec<&Donation>> = BTreeMap::new();
@@ -340,7 +359,9 @@ pub fn allowances(donations: &[Donation], persons: &[Person], date: NaiveDate) -
         .map(|((donor, donee), list)| {
             // le lien de la donation la plus récente fait foi
             let kinship = list.iter().max_by_key(|d| d.date).map(|d| d.kinship).unwrap_or(Kinship::Autre);
-            status(donor, donee, kinship, &list, persons, date)
+            let mut st = status(donor, donee, kinship, &list, persons, date);
+            cap_housing_left(&mut st, donations, persons, date);
+            st
         })
         .collect()
 }
@@ -651,6 +672,27 @@ mod tests {
         let later = &allowances(&gifts, &persons, d("2030-06-02"))[0];
         assert_eq!(later.allowance_left_cents, 70_000_00);
         assert_eq!(later.housing_left_cents, 0);
+    }
+
+    #[test]
+    fn don_logement_plafonne_par_beneficiaire() {
+        let persons = [person(1, "1960-01-01"), person(2, "1995-01-01"), person(3, "1961-01-01"), person(4, "1940-01-01"), person(5, "1942-01-01")];
+        let from = |donor: i64, kind: DonationKind, value: Cents| Donation { donor_id: donor, ..gift("2025-06-01", kind, value) };
+        // Trois donateurs ont déjà donné 100 000 € chacun pour un logement
+        let gifts = [
+            from(1, DonationKind::DonLogement, 100_000_00),
+            from(3, DonationKind::DonLogement, 100_000_00),
+            from(4, DonationKind::DonLogement, 100_000_00),
+            from(5, DonationKind::DonManuel, 1_000_00),
+        ];
+        let date = d("2026-12-05");
+        assert_eq!(housing_received_cents(&gifts, 2, &persons, date), 300_000_00);
+        let all = allowances(&gifts, &persons, date);
+        let fifth = all.iter().find(|s| s.donor_id == 5).unwrap();
+        assert_eq!(fifth.housing_left_cents, 0);
+        // Avec deux dons seulement, il reste 100 000 € (plafond du donateur)
+        let all = allowances(&gifts[1..], &persons, date);
+        assert_eq!(all.iter().find(|s| s.donor_id == 5).unwrap().housing_left_cents, HOUSING_GIFT_CENTS);
     }
 
     #[test]

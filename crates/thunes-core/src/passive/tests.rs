@@ -57,6 +57,7 @@ struct F {
     weights: HashMap<i64, f64>,
     today: NaiveDate,
     expenses: Cents,
+    tmi: f64,
 }
 
 impl F {
@@ -71,6 +72,7 @@ impl F {
             weights: HashMap::new(),
             today: d(today),
             expenses: 2_000_00,
+            tmi: 0.0,
         }
     }
     fn account(&mut self, id: i64, kind: AccountKind) {
@@ -97,6 +99,7 @@ impl F {
             fire_possible_monthly_cents: 0,
             fire_target_cents: 0,
             fire_progress: None,
+            tmi: self.tmi,
         })
     }
 }
@@ -191,8 +194,20 @@ fn rents_from_operations_then_budget() {
     assert_eq!(r.rents.last_12m_cents, 4_800_00);
     assert_eq!(r.rents.monthly_cents, 400_00);
     assert_eq!(r.rents.lines[0].label, "VIR M DUPONT");
-    // 400 €/mois sur 2 000 € de dépenses.
-    assert!((r.coverage.unwrap() - 0.2).abs() < 1e-9);
+    // 400 €/mois sur 2 000 € de dépenses, en brut.
+    assert!((r.coverage_gross.unwrap() - 0.2).abs() < 1e-9);
+    // Après 20 % de charges et le micro-foncier (tranche à 0 % : 17,2 % sur 70 %) :
+    // 400 × (0,8 − 0,7 × 0,172) = 271,84 € par mois
+    assert!((r.coverage.unwrap() - 271.84 / 2_000.0).abs() < 1e-4, "{:?}", r.coverage);
+    // Tranche à 30 % : 400 × (0,8 − 0,7 × 0,472) = 187,84 € par mois
+    let mut t = F::new("2026-06-30");
+    t.account(3, AccountKind::CompteCourant);
+    for m in 1..=6 {
+        t.op(op(3, &format!("2026-{m:02}-05"), "VIR M DUPONT", 800_00), OpCategory::Revenu(IncomeKind::Loyers));
+    }
+    t.tmi = 0.30;
+    let r30 = t.run();
+    assert_eq!(r30.next_12m_after_tax.rents_cents, (4_800_00.0_f64 * (0.8 - 0.7 * 0.472)).round() as Cents);
 
     let mut g = F::new("2026-06-30");
     g.profile.incomes.push(IncomeLine {
@@ -242,8 +257,11 @@ fn regulated_rates() {
     let meta = crate::finance::profile::AccountMeta { opened_on: Some(d("2010-05-01")), ..Default::default() };
     assert_eq!(livret_rate(AccountKind::Pel, d("2026-01-01"), Some(&meta)), (0.035, RateSource::Ouverture));
     let recent = crate::finance::profile::AccountMeta { opened_on: Some(d("2011-06-01")), ..Default::default() };
-    assert_eq!(livret_rate(AccountKind::Pel, d("2026-07-01"), Some(&recent)).0, 0.0);
+    // PEL de plus de 15 ans : livret ordinaire, taux supposé de la banque et intérêts imposés
+    assert_eq!(livret_rate(AccountKind::Pel, d("2026-07-01"), Some(&recent)), (rates::DEFAULT_OTHER_RATE, RateSource::Suppose));
+    assert_eq!(rates::tax_rate(AccountKind::Pel, Some(d("2011-06-01")), d("2026-07-01")), PFU_LIVRET);
+    assert_eq!(rates::tax_rate(AccountKind::Pel, Some(d("2011-06-01")), d("2026-05-01")), 0.172);
     assert_eq!(livret_rate(AccountKind::AutreLivret, d("2026-01-01"), None), (rates::DEFAULT_OTHER_RATE, RateSource::Suppose));
-    assert_eq!(rates::tax_rate(AccountKind::AutreLivret, None), PFU_LIVRET);
-    assert_eq!(rates::tax_rate(AccountKind::Lep, None), 0.0);
+    assert_eq!(rates::tax_rate(AccountKind::AutreLivret, None, d("2026-01-01")), PFU_LIVRET);
+    assert_eq!(rates::tax_rate(AccountKind::Lep, None, d("2026-01-01")), 0.0);
 }

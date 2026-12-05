@@ -85,7 +85,7 @@ fn controles_de_coherence() {
 }
 
 fn single(net_taxable: Cents) -> Option<TaxEstimate> {
-    estimate_tax(&TaxHousehold { adults: 1, children: 0, lives_alone: true, taxable_cents: tax::taxable_from_salaries(net_taxable) }, None)
+    estimate_tax(&TaxHousehold { adults: 1, children: 0, lives_alone: true, taxable_cents: tax::taxable_from_salaries(net_taxable), effective_rate_extra_cents: 0 }, None)
 }
 
 fn inputs() -> AdviceInputs {
@@ -100,8 +100,12 @@ fn inputs() -> AdviceInputs {
         emergency_target_cents: 12_000_00,
         tax: None,
         per_too_old: false,
+        per_too_old_persons: vec![],
+        per_paid_cents: 0,
         has_pee: false,
         has_per: false,
+        has_lep: false,
+        rfr_cents: None,
         projects_monthly_cents: 0,
         projects_count: 0,
         projects_late: 0,
@@ -286,7 +290,7 @@ fn lecture_d_un_vrai_pdf() {
 
 #[test]
 fn avis_d_impot_fait_foi() {
-    let h = TaxHousehold { adults: 2, children: 2, lives_alone: false, taxable_cents: 50_000_00 };
+    let h = TaxHousehold { adults: 2, children: 2, lives_alone: false, taxable_cents: 50_000_00, effective_rate_extra_cents: 0 };
     let est = estimate_tax(&h, None).unwrap();
     assert_eq!(est.parts, 3.0);
     assert!(!est.from_notice);
@@ -508,4 +512,89 @@ fn annees_sans_prelevement_a_la_source() {
     let y19 = r.years.iter().find(|y| y.year == 2019).unwrap();
     assert!(!y18.withholding && y18.tax_rate.is_none());
     assert!(y19.withholding && y19.tax_rate.is_some());
+}
+
+#[test]
+fn per_reste_deductible_apres_les_versements_de_l_annee() {
+    let slips = year(1, 2025, 6_000_00);
+    let today = d("2026-12-05");
+    let r = report(&slips, &[], &[1], today, 0.02);
+    let mut inp = inputs();
+    inp.emergency_gap_cents = -1_000_00;
+    let mut t = single(r.persons[0].net_taxable_annual_cents).unwrap();
+    t.per_room_cents = Some(5_000_00);
+    inp.tax = Some(t.clone());
+    // 2 000 € déjà versés : il reste 3 000 €, économie calculée sur le reste
+    inp.per_paid_cents = 2_000_00;
+    let a = advice(&r, &inp, &[], &[1], today);
+    let per = a.steps.iter().find(|s| s.key == "per").unwrap();
+    assert_eq!(per.amount_cents, Some(3_000_00));
+    assert_eq!(per.gain_cents, Some(t.saving(3_000_00)));
+    assert!(per.title.contains("encore"), "{}", per.title);
+    assert!(per.detail.contains("déjà versés"));
+    // Plafond atteint : rien de plus à déduire
+    inp.per_paid_cents = 5_000_00;
+    let a = advice(&r, &inp, &[], &[1], today);
+    let per = a.steps.iter().find(|s| s.key == "per").unwrap();
+    assert!(per.done && per.gain_cents.is_none());
+    assert!(per.title.contains("atteint"));
+}
+
+#[test]
+fn per_apres_70_ans_par_personne() {
+    // Deux salariés ; le premier a passé 70 ans : seul le plafond du second compte
+    let mut slips = year(1, 2025, 6_000_00);
+    slips.extend(year(2, 2025, 6_000_00));
+    let today = d("2026-02-10");
+    let r = report(&slips, &[], &[1, 2], today, 0.02);
+    let mut inp = inputs();
+    inp.emergency_gap_cents = -1_000_00;
+    inp.tax = estimate_tax(&TaxHousehold { adults: 2, children: 0, lives_alone: false, taxable_cents: 120_000_00, effective_rate_extra_cents: 0 }, None);
+    inp.per_too_old_persons = vec![1];
+    let a = advice(&r, &inp, &[], &[1, 2], today);
+    let per = a.steps.iter().find(|s| s.key == "per").unwrap();
+    let second = r.persons.iter().find(|p| p.person_id == 2).unwrap().per_ceiling_cents;
+    assert_eq!(per.amount_cents, Some(second));
+    assert!(per.detail.contains("70 ans"));
+}
+
+#[test]
+fn precaution_avant_les_projets_et_lep_d_abord() {
+    let slips = year(1, 2025, 4_500_00);
+    let today = d("2026-02-10");
+    let r = report(&slips, &[], &[1], today, 0.02);
+    let mut inp = inputs();
+    // 2 275 € de reste, 3 000 € de précaution manquante, 500 € par mois de projets
+    inp.projects_monthly_cents = 500_00;
+    inp.projects_count = 1;
+    let a = advice(&r, &inp, &[], &[1], today);
+    let projets = a.steps.iter().find(|s| s.key == "projets").unwrap();
+    assert!(projets.detail.contains("précaution passe d'abord"), "{}", projets.detail);
+    let precaution = &a.steps[0];
+    assert!(precaution.detail.starts_with("Sur un Livret A"));
+    // Avec un LEP, ou un revenu fiscal de référence qui y donne droit
+    inp.has_lep = true;
+    let a = advice(&r, &inp, &[], &[1], today);
+    assert!(a.steps[0].detail.starts_with("D'abord sur ton LEP"), "{}", a.steps[0].detail);
+    inp.has_lep = false;
+    inp.rfr_cents = Some(20_000_00);
+    let a = advice(&r, &inp, &[], &[1], today);
+    assert!(a.steps[0].detail.contains("LEP"));
+    assert_eq!(lep_rfr_limit(1.0), 23_028_00);
+    assert_eq!(lep_rfr_limit(2.0), 23_028_00 + 2 * 6_149_00);
+}
+
+#[test]
+fn impot_estime_avec_pensions_et_loyers() {
+    // Couple de retraités : 5 000 € de pensions nettes par mois, × 1,10 au net imposable
+    let pension = 30_000_00 + 3_000_00;
+    let foyer = [PersonIncome { pensions_cents: pension, ..Default::default() }, PersonIncome { pensions_cents: pension, ..Default::default() }];
+    let taxable = household_taxable(&foyer);
+    assert_eq!(taxable, 66_000_00 - tax::PENSION_ALLOWANCE_CAP_CENTS);
+    let t = estimate_tax(&TaxHousehold { adults: 2, children: 0, lives_alone: false, taxable_cents: taxable, effective_rate_extra_cents: 0 }, None).unwrap();
+    assert_eq!(t.marginal_rate, 0.30);
+    assert!((t.tax_cents - 4_700_00).abs() < 200_00, "{}", t.tax_cents);
+    // Salarié + studio loué 750 € par mois : 6 300 € imposables en plus (micro-foncier)
+    let salarie = [PersonIncome { salaries_cents: 60_000_00, other_cents: (9_000_00_f64 * 0.70) as Cents, ..Default::default() }];
+    assert_eq!(household_taxable(&salarie), tax::taxable_from_salaries(60_000_00) + 6_300_00);
 }

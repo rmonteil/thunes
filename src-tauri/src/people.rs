@@ -88,8 +88,10 @@ pub fn simulate_gift(
         let pair: Vec<&Donation> =
             donations.iter().filter(|d| d.donor_id == donor_id && d.donee_id == donee_id).collect();
         let persons = s.list_persons()?;
+        let mut status = transmission::status(donor_id, donee_id, kinship, &pair, &persons, today);
+        transmission::cap_housing_left(&mut status, &donations, &persons, today);
         Ok(GiftPlan {
-            status: transmission::status(donor_id, donee_id, kinship, &pair, &persons, today),
+            status,
             simulation: transmission::simulate(kinship, kind, &pair, value_cents, today, donor_id, donee_id, &persons),
         })
     })

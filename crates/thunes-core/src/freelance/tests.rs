@@ -234,3 +234,55 @@ Facture acquittée le 20/10/2026
     assert_eq!((d0.invoice.amount_ht_cents, d0.invoice.vat_cents), (5_000_00, 1_000_00));
     assert!(d0.notes.is_empty(), "{:?}", d0.notes);
 }
+
+#[test]
+fn tva_due_des_le_1er_janvier_apres_un_depassement_l_an_dernier() {
+    let today = d("2026-06-15");
+    let a = bnc();
+    // 39 000 € encaissés en 2025, 15 000 € en 2026 : sous le seuil cette année
+    let invoices = vec![inv(1, "2025-03-01", 39_000_00, Some("2025-03-20")), inv(2, "2026-03-01", 15_000_00, Some("2026-03-20"))];
+    let r = report(std::slice::from_ref(&a), &invoices, &[1], today);
+    let alert = r.alerts.iter().find(|x| x.kind == "tva_due").expect("alerte TVA");
+    assert_eq!(alert.level, "urgent");
+    assert!(alert.title.contains("depuis le 1er janvier"), "{}", alert.title);
+    assert!(alert.text.contains(&euros(39_000_00)), "{}", alert.text);
+    // Sous le seuil l'an dernier : rien
+    let invoices = vec![inv(1, "2025-03-01", 30_000_00, Some("2025-03-20")), inv(2, "2026-03-01", 15_000_00, Some("2026-03-20"))];
+    assert!(report(std::slice::from_ref(&a), &invoices, &[1], today).alerts.iter().all(|x| x.kind != "tva_due"));
+    // Déjà redevable de la TVA : pas d'alerte
+    let liable = Activity { vat_liable: true, ..a };
+    let invoices = vec![inv(1, "2025-03-01", 39_000_00, Some("2025-03-20"))];
+    assert!(report(&[liable], &invoices, &[1], today).alerts.iter().all(|x| !x.kind.starts_with("tva")));
+}
+
+#[test]
+fn seuils_apprecies_par_personne() {
+    let today = d("2026-12-01");
+    let a = bnc();
+    let b = Activity { id: 2, name: "Formation".into(), ..bnc() };
+    // Deux activités BNC de 25 000 € chacune : 50 000 € pour la même personne
+    let mut invoices = vec![inv(1, "2026-03-01", 25_000_00, Some("2026-03-20"))];
+    let mut other = inv(2, "2026-04-01", 25_000_00, Some("2026-04-20"));
+    other.activity_id = 2;
+    invoices.push(other);
+    let r = report(&[a.clone(), b.clone()], &invoices, &[1], today);
+    assert!(r.alerts.iter().any(|x| x.kind == "tva_due" && x.title.contains("Conseil + Formation")), "{:?}", r.alerts);
+    // Chaque activité garde ses propres chiffres
+    assert_eq!(r.activities.len(), 2);
+    assert_eq!(r.activities[0].revenue_ytd_cents, 25_000_00);
+    // Deux personnes différentes : chacune sous le seuil
+    let b2 = Activity { person_id: 2, ..b };
+    let r = report(&[a, b2], &invoices, &[1, 2], today);
+    assert!(r.alerts.iter().all(|x| !x.kind.starts_with("tva")), "{:?}", r.alerts);
+}
+
+#[test]
+fn base_du_taux_effectif_avec_le_liberatoire() {
+    let today = d("2026-11-10");
+    let a = Activity { liberatoire: true, ..bnc() };
+    let invoices: Vec<Invoice> = (1..=12).map(|m| inv(m, &format!("2025-{m:02}-01"), 3_000_00, Some(&format!("2025-{m:02}-10")))).collect();
+    let p = &report(&[a], &invoices, &[1], today).persons[0];
+    // 36 000 € × 66 % : hors barème, mais retenus pour le taux effectif
+    assert_eq!(p.taxable_cents, 0);
+    assert_eq!(p.liberatoire_base_cents, 23_760_00);
+}

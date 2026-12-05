@@ -45,5 +45,6 @@ pub(crate) fn report_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<R
         fire_possible_monthly_cents: ind.fire.passive_income_monthly_cents,
         fire_target_cents: ind.fire.target_cents,
         fire_progress: ind.fire.progress,
+        tmi: crate::salary::household_tax(s, scope, today)?.estimate.map_or(0.0, |t| t.marginal_rate),
     }))
 }

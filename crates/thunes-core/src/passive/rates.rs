@@ -86,8 +86,9 @@ pub fn livret_rate(kind: AccountKind, d: NaiveDate, meta: Option<&AccountMeta>) 
                 return (r, RateSource::Saisi);
             }
             match meta.and_then(|m| m.opened_on) {
-                // Un PEL ouvert depuis mars 2011 cesse de rapporter après 15 ans.
-                Some(o) if o >= NaiveDate::from_ymd_opt(2011, 3, 1).expect("date") && d >= o + chrono::Months::new(180) => (0.0, RateSource::Ouverture),
+                // Un PEL ouvert depuis mars 2011 devient à 15 ans un livret
+                // ordinaire, rémunéré au taux de la banque (supposé ici).
+                Some(o) if pel_expired(o, d) => (DEFAULT_OTHER_RATE, RateSource::Suppose),
                 Some(o) => (pel_rate(o), RateSource::Ouverture),
                 None => (0.02, RateSource::Suppose),
             }
@@ -99,10 +100,17 @@ pub fn livret_rate(kind: AccountKind, d: NaiveDate, meta: Option<&AccountMeta>) 
     }
 }
 
-/// Prélèvements sur les intérêts : 0 pour les livrets exonérés.
-pub fn tax_rate(kind: AccountKind, opened_on: Option<NaiveDate>) -> f64 {
+/// PEL ouvert depuis mars 2011 et âgé de plus de 15 ans : livret ordinaire.
+pub fn pel_expired(opened_on: NaiveDate, d: NaiveDate) -> bool {
+    opened_on >= NaiveDate::from_ymd_opt(2011, 3, 1).expect("date") && d >= opened_on + chrono::Months::new(180)
+}
+
+/// Prélèvements sur les intérêts à la date `d` : 0 pour les livrets exonérés.
+pub fn tax_rate(kind: AccountKind, opened_on: Option<NaiveDate>, d: NaiveDate) -> f64 {
     match kind {
         AccountKind::LivretA | AccountKind::Ldds | AccountKind::Lep | AccountKind::LivretJeune => 0.0,
+        // PEL de plus de 15 ans devenu livret ordinaire : intérêts fiscalisés.
+        AccountKind::Pel if opened_on.is_some_and(|o| pel_expired(o, d)) => super::PFU_LIVRET,
         AccountKind::Pel | AccountKind::Cel => {
             // Avant 2018 : exonérés d'impôt sur le revenu (12 premières années du PEL), prélèvements sociaux seuls.
             if opened_on.is_some_and(|o| o < NaiveDate::from_ymd_opt(2018, 1, 1).expect("date")) {

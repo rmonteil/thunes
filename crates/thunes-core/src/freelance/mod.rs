@@ -391,8 +391,9 @@ pub fn split(a: &Activity, revenue: Cents, year: i32) -> Split {
 }
 
 /// Revenu imposable au barème d'une année de chiffre d'affaires (0 avec le
-/// versement libératoire, l'impôt étant déjà payé), et revenu professionnel
-/// retenu pour le plafond PER.
+/// versement libératoire, l'impôt étant déjà payé ; le revenu professionnel
+/// sert alors au taux effectif), et revenu professionnel retenu pour le
+/// plafond PER.
 pub fn taxable(a: &Activity, revenue: Cents, year: i32) -> (Cents, Cents) {
     if revenue <= 0 {
         return (0, 0);
@@ -488,6 +489,8 @@ pub struct Alert {
     /// « info », « attention » ou « urgent ».
     pub level: String,
     pub activity_id: Option<i64>,
+    /// « plafond », « tva », « tva_due » (TVA déjà due : rappel), « retard » ou « urssaf ».
+    pub kind: String,
     pub title: String,
     pub text: String,
 }
@@ -556,6 +559,9 @@ pub struct PersonStat {
     pub professional_cents: Cents,
     /// Impôt déjà payé par le versement libératoire sur l'année de référence.
     pub liberatoire_cents: Cents,
+    /// Revenu après abattement des activités au versement libératoire : hors
+    /// barème, mais ajouté aux autres revenus pour le taux effectif.
+    pub liberatoire_base_cents: Cents,
     /// « 2025 » ou « 12 derniers mois ».
     pub basis: String,
 }
@@ -589,6 +595,7 @@ pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], to
     let mut months: BTreeMap<String, MonthStat> = BTreeMap::new();
     let mut years: BTreeMap<i32, YearStat> = BTreeMap::new();
     let mut per_person: BTreeMap<i64, Vec<&Activity>> = BTreeMap::new();
+    let mut sums: Vec<Sums> = vec![];
 
     for a in &acts {
         per_person.entry(a.person_id).or_default().push(a);
@@ -640,52 +647,33 @@ pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], to
         let declarations = declarations(a, &inv, today);
 
         let name = a.name.trim();
-        if let Some(cap) = cap {
-            if ytd > cap {
-                alerts.push(Alert {
-                    level: "urgent".into(),
-                    activity_id: Some(a.id),
-                    title: format!("{name} : plafond de la micro-entreprise dépassé"),
-                    text: format!("{} encaissés en {year}, pour un plafond de {}. Une année de dépassement est tolérée : si tu le dépasses aussi l'an prochain, tu passes au régime réel au 1er janvier suivant. Parles-en à un expert-comptable.", euros(ytd), euros(cap)),
-                });
-            } else if projected > cap {
-                alerts.push(Alert {
-                    level: "attention".into(),
-                    activity_id: Some(a.id),
-                    title: format!("{name} : plafond micro en vue"),
-                    text: format!("Au rythme actuel, environ {} encaissés en {year}, pour un plafond de {}. Une année de dépassement est tolérée, deux font passer au réel.", euros(projected), euros(cap)),
-                });
-            }
-        }
-        if let (Some(v), Some(vm)) = (vat, vat_major) {
-            if ytd > vm {
-                alerts.push(Alert {
-                    level: "urgent".into(),
-                    activity_id: Some(a.id),
-                    title: format!("{name} : TVA due dès maintenant"),
-                    text: format!("{} encaissés en {year}, au-delà du seuil majoré de {} : la TVA est due sur tes factures depuis le jour du dépassement. Demande un numéro de TVA à ton service des impôts des entreprises et coche « Je facture la TVA ».", euros(ytd), euros(vm)),
-                });
-            } else if ytd > v {
-                alerts.push(Alert {
-                    level: "attention".into(),
-                    activity_id: Some(a.id),
-                    title: format!("{name} : seuil de TVA dépassé"),
-                    text: format!("{} encaissés en {year}, au-delà de {} : tu factureras la TVA à partir du 1er janvier. Si tu dépasses {} d'ici là, c'est dès le jour du dépassement.", euros(ytd), euros(v), euros(vm)),
-                });
-            } else if projected > v {
-                alerts.push(Alert {
-                    level: "info".into(),
-                    activity_id: Some(a.id),
-                    title: format!("{name} : seuil de TVA en vue"),
-                    text: format!("Au rythme actuel, environ {} encaissés en {year} pour un seuil de franchise de {}. Au-delà, tes prix devront inclure 20 % de TVA (ou ta marge baissera).", euros(projected), euros(v)),
-                });
-            }
-        }
+        // Plafonds micro et franchise de TVA : jugés plus bas, par personne.
+        let prev_year = year - 1;
+        let prev_start = a.started_on.filter(|s| s.year() == prev_year);
+        let prev_prorata = prev_start.map_or(1.0, |s| {
+            let pdec31 = NaiveDate::from_ymd_opt(prev_year, 12, 31).expect("date");
+            let pjan1 = NaiveDate::from_ymd_opt(prev_year, 1, 1).expect("date");
+            ((pdec31 - s).num_days() as f64 + 1.0) / ((pdec31 - pjan1).num_days() as f64 + 1.0)
+        });
+        let existed_prev = a.started_on.is_none_or(|s| s.year() <= prev_year);
+        sums.push(Sums {
+            person_id: a.person_id,
+            activity_id: a.id,
+            name: name.to_string(),
+            regime: a.regime,
+            vat_liable: a.vat_liable,
+            ytd,
+            projected,
+            prev: if existed_prev { by_year.get(&prev_year).copied().unwrap_or(0) } else { 0 },
+            prorata,
+            prev_prorata,
+        });
         if overdue > 0 {
             let amount: Cents = unpaid.iter().filter(|i| i.status(today) == InvoiceStatus::EnRetard).map(|i| i.ttc_cents()).sum();
             alerts.push(Alert {
                 level: "attention".into(),
                 activity_id: Some(a.id),
+                kind: "retard".into(),
                 title: format!("{name} : {} en retard de paiement", if overdue > 1 { format!("{overdue} factures") } else { "1 facture".into() }),
                 text: format!("{} à relancer. Entre professionnels, des pénalités de retard et une indemnité forfaitaire de 40 € par facture sont dues.", euros(amount)),
             });
@@ -695,6 +683,7 @@ pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], to
                 alerts.push(Alert {
                     level: "info".into(),
                     activity_id: Some(a.id),
+                    kind: "urssaf".into(),
                     title: format!("{name} : déclaration URSSAF de {} avant le {}", d.label, d.deadline.format("%d/%m")),
                     text: format!("Déclare {} encaissés sur autoentrepreneur.urssaf.fr ; environ {} seront prélevés.", euros(d.revenue_cents), euros(d.due_cents)),
                 });
@@ -717,6 +706,9 @@ pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], to
             declarations,
         });
     }
+    let mut person_alerts = thresholds_alerts(&sums, year);
+    person_alerts.append(&mut alerts);
+    let alerts = person_alerts;
     for (_, y) in years.iter_mut() {
         y.months = months.values().filter(|m| m.month.starts_with(&y.year.to_string()) && m.split.revenue_cents > 0).count() as u32;
     }
@@ -735,6 +727,145 @@ pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], to
     }
 }
 
+/// Encaissements d'une activité, pour juger les seuils par personne.
+struct Sums {
+    person_id: i64,
+    activity_id: i64,
+    name: String,
+    regime: Regime,
+    vat_liable: bool,
+    ytd: Cents,
+    projected: Cents,
+    /// Chiffre d'affaires de l'an dernier.
+    prev: Cents,
+    /// Prorata de l'année en cours (activité créée cette année).
+    prorata: f64,
+    /// Prorata de l'an dernier (activité créée l'an dernier).
+    prev_prorata: f64,
+}
+
+/// Total et part « services » (tout sauf la vente) d'un montant par activité.
+fn total_and_services(group: &[&Sums], f: impl Fn(&Sums) -> Cents) -> (Cents, Cents) {
+    let total = group.iter().map(|s| f(s)).sum();
+    let services = group.iter().filter(|s| s.regime != Regime::MicroVente).map(|s| f(s)).sum();
+    (total, services)
+}
+
+/// Dépasse un seuil global (vente) ou le seuil des services, ou les deux.
+fn over(amount: (Cents, Cents), caps: (Cents, Cents), has_sales: bool) -> Option<Cents> {
+    let (total, services) = amount;
+    let (cap_total, cap_services) = caps;
+    // Sans vente, tout le chiffre d'affaires relève du seuil des services.
+    let services = if has_sales { services } else { total };
+    if has_sales && total > cap_total {
+        Some(cap_total)
+    } else if services > cap_services {
+        Some(cap_services)
+    } else {
+        None
+    }
+}
+
+/// Plafonds micro et franchise de TVA : une entreprise individuelle est un seul
+/// assujetti, les seuils s'apprécient donc par personne, toutes activités
+/// confondues (activités mixtes : seuil de la vente pour le total, dont celui
+/// des services au plus pour les services). La franchise suppose aussi un
+/// chiffre d'affaires de l'an dernier sous le seuil de base (art. 293 B,
+/// version 2025) : sinon la TVA est due dès le 1er janvier.
+fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
+    let mut out = vec![];
+    let persons: BTreeSet<i64> = sums.iter().map(|s| s.person_id).collect();
+    for pid in persons {
+        let all: Vec<&Sums> = sums.iter().filter(|s| s.person_id == pid).collect();
+        let names = |g: &[&Sums]| g.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(" + ");
+        // Plafond du régime micro
+        let micro: Vec<&Sums> = all.iter().copied().filter(|s| s.regime.is_micro()).collect();
+        if !micro.is_empty() {
+            let has_sales = micro.iter().any(|s| s.regime == Regime::MicroVente);
+            let prorata = micro.iter().map(|s| s.prorata).fold(0.0, f64::max);
+            let caps = (c(203_100_00f64 * prorata), c(83_600_00f64 * prorata));
+            let name = names(&micro);
+            let id = Some(micro[0].activity_id);
+            let ytd = total_and_services(&micro, |s| s.ytd);
+            let projected = total_and_services(&micro, |s| s.projected);
+            if let Some(cap) = over(ytd, caps, has_sales) {
+                out.push(Alert {
+                    level: "urgent".into(),
+                    activity_id: id,
+                    kind: "plafond".into(),
+                    title: format!("{name} : plafond de la micro-entreprise dépassé"),
+                    text: format!("{} encaissés en {year}, pour un plafond de {}. Une année de dépassement est tolérée : si tu le dépasses aussi l'an prochain, tu passes au régime réel au 1er janvier suivant. Parles-en à un expert-comptable.", euros(ytd.0), euros(cap)),
+                });
+            } else if let Some(cap) = over(projected, caps, has_sales) {
+                out.push(Alert {
+                    level: "attention".into(),
+                    activity_id: id,
+                    kind: "plafond".into(),
+                    title: format!("{name} : plafond micro en vue"),
+                    text: format!("Au rythme actuel, environ {} encaissés en {year}, pour un plafond de {}. Une année de dépassement est tolérée, deux font passer au réel.", euros(projected.0), euros(cap)),
+                });
+            }
+        }
+        // Franchise de TVA : chiffre d'affaires de toutes les activités de la personne
+        if all.iter().all(|s| s.vat_liable) {
+            continue;
+        }
+        let free: Vec<&Sums> = all.iter().copied().filter(|s| !s.vat_liable).collect();
+        let name = names(&free);
+        let id = Some(free[0].activity_id);
+        let has_sales = all.iter().any(|s| s.regime == Regime::MicroVente);
+        let prorata = all.iter().map(|s| s.prorata).fold(0.0, f64::max);
+        let prev_prorata = all.iter().map(|s| s.prev_prorata).fold(0.0, f64::max);
+        let (sales, services) = (Regime::MicroVente.vat_thresholds_cents(), Regime::MicroBnc.vat_thresholds_cents());
+        let base = (c(sales.0 as f64 * prorata), c(services.0 as f64 * prorata));
+        let major = (c(sales.1 as f64 * prorata), c(services.1 as f64 * prorata));
+        let prev_base = (c(sales.0 as f64 * prev_prorata), c(services.0 as f64 * prev_prorata));
+        let ytd = total_and_services(&all, |s| s.ytd);
+        let projected = total_and_services(&all, |s| s.projected);
+        let prev = total_and_services(&all, |s| s.prev);
+        if let Some(v) = over(prev, prev_base, has_sales) {
+            out.push(Alert {
+                level: "urgent".into(),
+                activity_id: id,
+                kind: "tva_due".into(),
+                title: format!("{name} : TVA due depuis le 1er janvier"),
+                text: format!(
+                    "{} encaissés en {}, au-delà de {} : la franchise s'arrête au 1er janvier {year}. Tes factures de l'année doivent porter la TVA : demande un numéro de TVA à ton service des impôts des entreprises, coche « Je facture la TVA » et fais le point avec un expert-comptable sur la TVA déjà encaissée sans être facturée.",
+                    euros(prev.0),
+                    year - 1,
+                    euros(v)
+                ),
+            });
+        } else if let Some(vm) = over(ytd, major, has_sales) {
+            out.push(Alert {
+                level: "urgent".into(),
+                activity_id: id,
+                kind: "tva_due".into(),
+                title: format!("{name} : TVA due dès maintenant"),
+                text: format!("{} encaissés en {year}, au-delà du seuil majoré de {} : la TVA est due sur tes factures depuis le jour du dépassement. Demande un numéro de TVA à ton service des impôts des entreprises et coche « Je facture la TVA ».", euros(ytd.0), euros(vm)),
+            });
+        } else if let Some(v) = over(ytd, base, has_sales) {
+            let vm = over((Cents::MAX / 2, Cents::MAX / 2), major, has_sales).unwrap_or(0);
+            out.push(Alert {
+                level: "attention".into(),
+                activity_id: id,
+                kind: "tva".into(),
+                title: format!("{name} : seuil de TVA dépassé"),
+                text: format!("{} encaissés en {year}, au-delà de {} : tu factureras la TVA à partir du 1er janvier. Si tu dépasses {} d'ici là, c'est dès le jour du dépassement.", euros(ytd.0), euros(v), euros(vm)),
+            });
+        } else if let Some(v) = over(projected, base, has_sales) {
+            out.push(Alert {
+                level: "info".into(),
+                activity_id: id,
+                kind: "tva".into(),
+                title: format!("{name} : seuil de TVA en vue"),
+                text: format!("Au rythme actuel, environ {} encaissés en {year} pour un seuil de franchise de {}. Au-delà, tes prix devront inclure 20 % de TVA (ou ta marge baissera).", euros(projected.0), euros(v)),
+            });
+        }
+    }
+    out
+}
+
 /// Revenu d'une personne : moyenne mensuelle nette, revenu imposable et professionnel.
 fn person_stat(pid: i64, acts: &[&Activity], invoices: &[Invoice], today: NaiveDate) -> Option<PersonStat> {
     let window_start = first_of(today).checked_sub_months(Months::new(11)).expect("date");
@@ -745,8 +876,8 @@ fn person_stat(pid: i64, acts: &[&Activity], invoices: &[Invoice], today: NaiveD
     let last_year = today.year() - 1;
     let ref_start = NaiveDate::from_ymd_opt(last_year, 2, 1).expect("date");
     let mut full_last_year = true;
-    let (mut tax_ly, mut pro_ly, mut lib_ly) = (0, 0, 0);
-    let (mut tax_12, mut pro_12, mut lib_12) = (0, 0, 0);
+    let (mut tax_ly, mut pro_ly, mut lib_ly, mut base_ly) = (0, 0, 0, 0);
+    let (mut tax_12, mut pro_12, mut lib_12, mut base_12) = (0, 0, 0, 0);
     for a in acts {
         let inv: Vec<&Invoice> = invoices.iter().filter(|i| i.activity_id == a.id).collect();
         if inv.iter().all(|i| i.paid_on.is_none()) {
@@ -775,25 +906,37 @@ fn person_stat(pid: i64, acts: &[&Activity], invoices: &[Invoice], today: NaiveD
         tax_12 += t;
         pro_12 += p;
         lib_12 += split(a, rev12, today.year()).liberatoire_cents;
+        if a.liberatoire {
+            base_12 += p;
+        }
         let rev_ly: Cents = inv.iter().filter(|i| i.paid_on.is_some_and(|p| p.year() == last_year)).map(|i| i.amount_ht_cents).sum();
         let (t, p) = taxable(a, rev_ly, last_year);
         tax_ly += t;
         pro_ly += p;
         lib_ly += split(a, rev_ly, last_year).liberatoire_cents;
+        if a.liberatoire {
+            base_ly += p;
+        }
     }
     if !any {
         return None;
     }
     let since = first.map(|f| first_of(f).max(window_start)).unwrap_or(window_start);
     let months = (((today.year() - since.year()) * 12 + today.month() as i32 - since.month() as i32) + 1).clamp(1, 12) as u32;
-    let (taxable_cents, professional_cents, liberatoire_cents, basis) = if full_last_year {
-        (tax_ly, pro_ly, lib_ly, last_year.to_string())
+    let (taxable_cents, professional_cents, liberatoire_cents, liberatoire_base_cents, basis) = if full_last_year {
+        (tax_ly, pro_ly, lib_ly, base_ly, last_year.to_string())
     } else {
         // Activité récente : 12 derniers mois, ramenés à l'année.
         let f = 12.0 / months as f64;
-        (c(tax_12 as f64 * f), c(pro_12 as f64 * f), c(lib_12 as f64 * f), if months < 12 { format!("{months} derniers mois, ramenés à l'année") } else { "12 derniers mois".into() })
+        (
+            c(tax_12 as f64 * f),
+            c(pro_12 as f64 * f),
+            c(lib_12 as f64 * f),
+            c(base_12 as f64 * f),
+            if months < 12 { format!("{months} derniers mois, ramenés à l'année") } else { "12 derniers mois".into() },
+        )
     };
-    Some(PersonStat { person_id: pid, net_monthly_cents: c(net as f64 / months as f64), months, taxable_cents, professional_cents, liberatoire_cents, basis })
+    Some(PersonStat { person_id: pid, net_monthly_cents: c(net as f64 / months as f64), months, taxable_cents, professional_cents, liberatoire_cents, liberatoire_base_cents, basis })
 }
 
 /// Revenu imposable au barème et revenu professionnel par personne (impôt, PER).

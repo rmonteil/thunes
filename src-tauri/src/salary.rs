@@ -10,7 +10,7 @@ use thunes_core::life_insurance::Union;
 use thunes_core::model::{AccountKind, Cents};
 use thunes_core::people::{Person, Relation, Scope};
 use thunes_core::salary::pdf::{self, PayslipDraft};
-use thunes_core::salary::{self, Advice, AdviceInputs, PayExtra, Payslip, SalaryReport, TaxEstimate, TaxHousehold, TaxNotice, tax};
+use thunes_core::salary::{self, Advice, AdviceInputs, PayExtra, Payslip, PersonIncome, SalaryReport, TaxEstimate, TaxHousehold, TaxNotice};
 use thunes_core::store::{QueueAdd, QueuedPayslip};
 use thunes_core::{Error, Result, Store};
 
@@ -79,47 +79,92 @@ fn tax_household(persons_all: &[Person], scope_persons: &[i64], union: Option<Un
     (adults, children, spouse.is_none())
 }
 
+/// Impôt du foyer fiscal et adultes de ce foyer qui ont 70 ans ou plus (leurs
+/// versements PER ne sont plus déductibles, LF 2026 : la règle est par personne).
+pub struct HouseholdTax {
+    pub estimate: Option<TaxEstimate>,
+    pub adults: Vec<i64>,
+    pub per_too_old: Vec<i64>,
+}
+
+impl HouseholdTax {
+    /// Tous les adultes du foyer ont passé 70 ans : plus aucun versement PER déductible.
+    pub fn all_too_old(&self) -> bool {
+        !self.adults.is_empty() && self.adults.iter().all(|a| self.per_too_old.contains(a))
+    }
+}
+
+/// Coefficient prudent du net versé (après impôt à la source) au net imposable,
+/// pour les salaires et pensions saisis au budget.
+const NET_PAID_TO_TAXABLE: f64 = 1.10;
+
 /// Impôt du foyer fiscal du périmètre : avis d'impôt s'il est saisi, sinon
-/// estimation d'après les bulletins (abattement de 10 % par personne) et les
-/// revenus d'activité du budget. Source unique de la tranche marginale.
-pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<(Option<TaxEstimate>, bool)> {
+/// estimation d'après les bulletins (abattement de 10 % par personne), les
+/// revenus d'activité, pensions et loyers du budget et les factures
+/// d'indépendant. Source unique de la tranche marginale.
+pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<HouseholdTax> {
     let people = s.list_persons()?;
     let persons = scope.resolve_persons(&people);
     let profile = s.finance_profile()?;
     let (adults, children, lives_alone) = tax_household(&people, &persons, s.couple_union()?, today);
     let by_slips = salary::taxable_by_person(&s.list_payslips()?, today);
-    // Factures d'indépendant : revenu après abattement micro (0 avec le versement libératoire).
+    // Factures d'indépendant : revenu après abattement micro ; avec le versement
+    // libératoire, hors barème mais retenu pour le taux effectif.
     let by_invoices = thunes_core::freelance::income_by_person(&s.list_activities()?, &s.list_invoices()?, today);
-    let taxable: Cents = adults
+    let retirement = s.retirement_records()?;
+    let me = s.me()?;
+    // Lignes du foyer sans personne (loyers, pensions) : rattachées au foyer de « Moi ».
+    let shared_to = (adults.len() == 2 || adults.contains(&me)).then(|| adults[0]);
+    let incomes: Vec<PersonIncome> = adults
         .iter()
         .map(|p| {
             let freelance = by_invoices.get(p).map(|st| st.taxable_cents);
-            if let Some(t) = by_slips.get(p) {
-                return tax::taxable_from_salaries(*t) + freelance.unwrap_or(0);
-            }
-            // Sans bulletin : revenus d'activité du budget (net versé). Salaires et
-            // pensions remontés au net imposable puis abattus de 10 % ; un revenu
-            // d'indépendant sans factures est pris tel quel (résultat imposable).
-            let mut salaries = 0.0;
+            let slips = by_slips.get(p).copied();
+            let mut salaries = slips.map_or(0.0, |t| t as f64);
+            let mut pensions = 0.0;
             let mut other = freelance.unwrap_or(0) as f64;
-            for l in profile.incomes.iter().filter(|l| l.person_id == Some(*p) && l.kind.is_professional()) {
+            let mine = |l: &&IncomeLine| l.person_id == Some(*p) || (l.person_id.is_none() && shared_to == Some(*p));
+            for l in profile.incomes.iter().filter(mine) {
                 let annual = l.amount_cents as f64 * l.frequency.per_year();
                 match l.kind {
-                    IncomeKind::Independant if freelance.is_some() => {}
-                    IncomeKind::Independant => other += annual,
                     // micro-foncier : abattement de 30 %
                     IncomeKind::Loyers => other += annual * 0.70,
-                    IncomeKind::Allocations => {}
-                    _ => salaries += annual * 1.10,
+                    // Pensions remontées au net imposable, abattues ensuite pour tout le foyer
+                    IncomeKind::Pension => pensions += annual * NET_PAID_TO_TAXABLE,
+                    // Les bulletins donnent déjà les salaires ; les lignes sans personne restent au foyer.
+                    _ if slips.is_some() || l.person_id.is_none() => {}
+                    // Un revenu d'indépendant sans factures est pris tel quel (résultat imposable).
+                    IncomeKind::Independant if freelance.is_some() => {}
+                    IncomeKind::Independant => other += annual,
+                    IncomeKind::Salaire | IncomeKind::Prime | IncomeKind::TreiziemeMois => salaries += annual * NET_PAID_TO_TAXABLE,
+                    _ => {}
                 }
             }
-            tax::taxable_from_salaries(salaries.round() as Cents) + other.round() as Cents
+            // Déjà retraité sans ligne « Pension » au budget : la pension saisie avec la retraite.
+            let has_pension_line = profile.incomes.iter().any(|l| l.kind == IncomeKind::Pension && mine(&l));
+            if !has_pension_line
+                && let Some(r) = retirement.get(p).filter(|r| r.status == thunes_core::retirement::Status::Retraite)
+                && let Some(m) = r.current_pension_cents {
+                    pensions += m as f64 * 12.0 * NET_PAID_TO_TAXABLE;
+                }
+            PersonIncome { salaries_cents: salaries.round() as Cents, pensions_cents: pensions.round() as Cents, other_cents: other.round() as Cents }
         })
-        .sum();
-    let household = TaxHousehold { adults: adults.len() as u32, children, lives_alone, taxable_cents: taxable };
+        .collect();
+    let extra: Cents = adults.iter().filter_map(|p| by_invoices.get(p)).map(|st| st.liberatoire_base_cents).sum();
+    let household = TaxHousehold {
+        adults: adults.len() as u32,
+        children,
+        lives_alone,
+        taxable_cents: salary::household_taxable(&incomes),
+        effective_rate_extra_cents: extra,
+    };
     let notice = s.tax_notice()?;
-    let too_old = adults.iter().all(|id| people.iter().find(|p| p.id == *id).and_then(|p| p.age_at(today)).is_some_and(|a| a >= 70));
-    Ok((salary::estimate_tax(&household, notice.as_ref()), too_old))
+    let per_too_old = adults
+        .iter()
+        .copied()
+        .filter(|id| people.iter().find(|p| p.id == *id).and_then(|p| p.age_at(today)).is_some_and(|a| a >= 70))
+        .collect();
+    Ok(HouseholdTax { estimate: salary::estimate_tax(&household, notice.as_ref()), adults, per_too_old })
 }
 
 fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview> {
@@ -148,8 +193,16 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
         .map(|l| l.frequency.monthly(l.amount_cents))
         .sum();
 
-    let (tax, per_too_old) = household_tax(s, scope, today)?;
+    let ht = household_tax(s, scope, today)?;
     let accounts = s.list_accounts()?;
+    // Versements de l'année sur les PER des adultes du foyer fiscal de moins de 70 ans.
+    let per_paid: Cents = ind
+        .ceilings
+        .per
+        .iter()
+        .filter(|p| p.person_id.is_none_or(|id| ht.adults.contains(&id) && !ht.per_too_old.contains(&id)))
+        .map(|p| p.paid_this_year_cents)
+        .sum();
     let weights = s.owner_shares(scope)?;
     let projects = crate::projects::summary_for(s, scope, today)?;
     let held = |k: AccountKind| accounts.iter().any(|a| !a.archived && a.kind == k && weights.get(&a.id).copied().unwrap_or(0.0) > 0.0);
@@ -162,10 +215,14 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
         actual_source: source_str(ind.savings.source),
         emergency_gap_cents: ind.emergency.gap_cents,
         emergency_target_cents: ind.emergency.target_cents,
-        tax,
-        per_too_old,
+        rfr_cents: s.tax_notice()?.and_then(|n| n.rfr_cents),
+        tax: ht.estimate.clone(),
+        per_too_old: ht.all_too_old(),
+        per_too_old_persons: ht.per_too_old.clone(),
+        per_paid_cents: per_paid,
         has_pee: held(AccountKind::EpargneSalariale),
         has_per: held(AccountKind::Per),
+        has_lep: held(AccountKind::Lep),
         projects_monthly_cents: projects.monthly_cents,
         projects_count: projects.projects.len(),
         projects_late: projects.late,
@@ -206,7 +263,7 @@ pub fn salary_overview(state: State<'_, AppState>, scope: Option<Scope>) -> Resu
 /// Impôt du foyer (avis ou estimation) : tranche utilisée par la crypto, les projections…
 #[tauri::command]
 pub fn household_tax_estimate(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Option<TaxEstimate>> {
-    state.with_store(|s| Ok(household_tax(s, &scope.unwrap_or_default(), Local::now().date_naive())?.0))
+    state.with_store(|s| Ok(household_tax(s, &scope.unwrap_or_default(), Local::now().date_naive())?.estimate))
 }
 
 #[tauri::command]
@@ -305,9 +362,12 @@ pub fn link_salary_budget(state: State<'_, AppState>, person_id: i64, linked: bo
 }
 
 #[cfg(test)]
+#[allow(clippy::inconsistent_digit_grouping)]
 mod tests {
     use super::*;
+    use chrono::Datelike;
     use thunes_core::people::NewPerson;
+    use thunes_core::salary::tax;
 
     #[test]
     fn foyer_fiscal() {
@@ -325,6 +385,44 @@ mod tests {
         assert_eq!(tax_household(&people, &[me], Some(Union::Concubin), today), (vec![me], 1, false));
         assert_eq!(tax_household(&people, &[lea.id], Some(Union::Concubin), today), (vec![lea.id], 0, false));
         assert_eq!(tax_household(&people, &[lea.id], Some(Union::MarieCommunaute), today).0.len(), 2);
+    }
+
+    fn line(kind: IncomeKind, monthly: Cents, person: Option<i64>) -> IncomeLine {
+        IncomeLine {
+            id: format!("{kind:?}"),
+            person_id: person,
+            label: String::new(),
+            kind,
+            amount_cents: monthly,
+            frequency: thunes_core::finance::profile::Frequency::Mensuel,
+            from_payslips: false,
+            from_invoices: false,
+        }
+    }
+
+    #[test]
+    fn impot_estime_avec_pensions_loyers_et_bulletins() {
+        let s = Store::in_memory().unwrap();
+        let me = s.me().unwrap();
+        let today = Local::now().date_naive();
+        // Retraité seul : 2 500 € de pension nette par mois, sans avis d'impôt
+        let mut profile = s.finance_profile().unwrap();
+        profile.incomes = vec![line(IncomeKind::Pension, 2_500_00, Some(me))];
+        s.save_finance_profile(&profile).unwrap();
+        let t = household_tax(&s, &Scope::default(), today).unwrap().estimate.expect("impôt estimé");
+        assert_eq!(t.taxable_cents, tax::taxable_from_pensions(&[33_000_00]));
+        assert!(t.tax_cents > 0 && t.marginal_rate >= 0.11);
+        // Salarié avec bulletins et un studio loué 750 € par mois (ligne du foyer) :
+        // les loyers comptent aussi dans la branche « bulletins »
+        profile.incomes = vec![line(IncomeKind::Loyers, 750_00, None)];
+        s.save_finance_profile(&profile).unwrap();
+        let year = today.year() - 1;
+        for m in 1..=12 {
+            let slip = Payslip { person_id: me, month: format!("{year}-{m:02}"), net_paid_cents: 3_000_00, net_taxable_cents: Some(3_300_00), ..Default::default() };
+            s.save_payslip(&slip, today).unwrap();
+        }
+        let t = household_tax(&s, &Scope::default(), today).unwrap().estimate.expect("impôt estimé");
+        assert_eq!(t.taxable_cents, tax::taxable_from_salaries(39_600_00) + 6_300_00);
     }
 
     #[test]

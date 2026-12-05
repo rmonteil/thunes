@@ -1,7 +1,7 @@
 //! Commandes des indicateurs financiers : profil (revenus, dépenses, réglages)
 //! et calcul des indicateurs pour un périmètre de personnes et de patrimoine.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{Local, Months, NaiveDate};
 use tauri::State;
@@ -106,11 +106,17 @@ fn per_year_end(s: &thunes_core::Store, scope: &Scope, today: NaiveDate, ind: &m
     if !(today.month() == 12 || (today.month() == 11 && today.day() >= 15)) {
         return Ok(());
     }
-    let (Some(tax), too_old) = crate::salary::household_tax(s, scope, today)? else { return Ok(()) };
-    if too_old || tax.marginal_rate < 0.30 {
+    let ht = crate::salary::household_tax(s, scope, today)?;
+    let Some(tax) = ht.estimate.clone() else { return Ok(()) };
+    if ht.all_too_old() || tax.marginal_rate < 0.30 {
         return Ok(());
     }
-    let room = tax.per_room_cents.unwrap_or_else(|| ind.ceilings.per.iter().map(|p| p.ceiling_cents).sum());
+    // Reste déductible : plafond (avis, ou estimé sans les plus de 70 ans) moins
+    // les versements déjà faits cette année sur les PER du foyer.
+    let young = |p: &finance::PerCeiling| p.person_id.is_none_or(|id| !ht.per_too_old.contains(&id));
+    let paid: Cents = ind.ceilings.per.iter().filter(|p| young(p)).map(|p| p.paid_this_year_cents).sum();
+    let ceiling = tax.per_room_cents.unwrap_or_else(|| ind.ceilings.per.iter().filter(|p| young(p)).map(|p| p.ceiling_cents).sum());
+    let room = (ceiling - paid).max(0);
     if room <= 0 {
         return Ok(());
     }
@@ -119,7 +125,11 @@ fn per_year_end(s: &thunes_core::Store, scope: &Scope, today: NaiveDate, ind: &m
         0,
         Insight {
             level: Level::Info,
-            title: format!("Avant le 31 décembre : jusqu'à {} à verser sur un PER", finance::euros(room)),
+            title: if paid > 0 {
+                format!("Avant le 31 décembre : encore {} à verser sur un PER ({} déjà versés)", finance::euros(room), finance::euros(paid))
+            } else {
+                format!("Avant le 31 décembre : jusqu'à {} à verser sur un PER", finance::euros(room))
+            },
             detail: format!(
                 "Ta tranche est à {} % : un versement encaissé avant le 31 décembre réduit ton impôt {} d'environ {} au plafond{}. Compte 3 à 5 jours ouvrés pour que le versement arrive. L'argent reste bloqué jusqu'à la retraite (sauf achat de la résidence principale).",
                 (tax.marginal_rate * 100.0).round(),
@@ -157,6 +167,8 @@ pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Resu
     let msci = s.security_prices()?.series(thunes_core::securities::MSCI_WORLD);
     let reserved = crate::projects::reserved_all(s, today)?;
     let pensions = s.pension_plans(&persons, today)?;
+    let holders = holders(s, &accounts)?;
+    let withholding = withholding_monthly(s, &profile, &persons, today)?;
     Ok(finance::indicators(&Inputs {
         accounts: &accounts,
         valuations: &valuations,
@@ -173,5 +185,49 @@ pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Resu
         msci_world: (!msci.is_empty()).then_some(&msci),
         reserved: &reserved,
         pensions: &pensions,
+        holders: &holders,
+        withholding_monthly_cents: withholding,
     }))
+}
+
+/// Titulaire principal de chaque compte (le premier propriétaire).
+pub(crate) fn holders(s: &Store, accounts: &[thunes_core::model::Account]) -> Result<HashMap<i64, i64>> {
+    let ownership = s.ownership()?;
+    Ok(accounts.iter().filter_map(|a| ownership.owners_of(a.id).first().map(|o| (a.id, o.person_id))).collect())
+}
+
+/// Impôt prélevé à la source chaque mois sur les revenus des personnes retenues :
+/// moyenne des 12 derniers mois de bulletins, sinon taux de l'avis appliqué aux
+/// salaires, pensions et revenus d'indépendant du budget.
+fn withholding_monthly(s: &Store, profile: &FinanceProfile, persons: &[i64], today: NaiveDate) -> Result<Cents> {
+    let since = today.checked_sub_months(Months::new(12)).unwrap_or(today);
+    let slips = s.list_payslips()?;
+    let mut total = 0.0;
+    let mut with_slips = vec![];
+    for p in persons {
+        let recent: Vec<_> = slips.iter().filter(|x| x.person_id == *p && x.date().is_some_and(|d| d > since && d <= today)).collect();
+        if recent.is_empty() {
+            continue;
+        }
+        with_slips.push(*p);
+        let months: std::collections::BTreeSet<&str> = recent.iter().map(|x| x.month.as_str()).collect();
+        total += recent.iter().map(|x| x.tax_cents.unwrap_or(0)).sum::<Cents>() as f64 / months.len().max(1) as f64;
+    }
+    if let Some(rate) = s.tax_notice()?.and_then(|n| n.withholding_rate).filter(|r| *r > 0.0 && *r < 1.0) {
+        use thunes_core::finance::profile::IncomeKind;
+        let base: f64 = profile
+            .incomes
+            .iter()
+            .filter(|l| matches!(l.kind, IncomeKind::Salaire | IncomeKind::Prime | IncomeKind::TreiziemeMois | IncomeKind::Pension | IncomeKind::Independant))
+            .filter(|l| match l.person_id {
+                Some(p) => persons.contains(&p) && !with_slips.contains(&p),
+                // Ligne du foyer : déjà couverte par les bulletins, sauf une pension.
+                None => with_slips.is_empty() || l.kind == IncomeKind::Pension,
+            })
+            .map(|l| l.frequency.monthly(l.amount_cents))
+            .sum();
+        // Le net versé est après impôt : net avant impôt = net versé / (1 − taux).
+        total += base * rate / (1.0 - rate);
+    }
+    Ok(total.round() as Cents)
 }

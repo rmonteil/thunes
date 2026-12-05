@@ -105,6 +105,30 @@ pub fn invested_drops(invested: &[Option<Cents>]) -> bool {
     known.windows(2).any(|w| w[1] < w[0])
 }
 
+/// Versements d'une année d'après l'historique du total versé (points datés,
+/// dans l'ordre) : somme des hausses datées de l'année. Le premier total connu
+/// ne compte que si le compte a été ouvert cette année-là (sinon il cumule
+/// aussi les années précédentes).
+pub fn paid_in_year(points: &[(NaiveDate, Cents)], year: i32, opened_in_year: bool) -> Cents {
+    use chrono::Datelike;
+    let mut prev: Option<Cents> = None;
+    let mut sum = 0;
+    for (d, inv) in points {
+        if d.year() > year {
+            break;
+        }
+        if d.year() == year {
+            match prev {
+                Some(p) => sum += (inv - p).max(0),
+                None if opened_in_year => sum += (*inv).max(0),
+                None => {}
+            }
+        }
+        prev = Some(*inv);
+    }
+    sum
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,6 +139,18 @@ mod tests {
 
     fn row(date: &str, value: Cents, invested: Option<Cents>, estimated: bool) -> Row {
         Row { date: d(date), value_cents: value, invested_cents: invested, estimated }
+    }
+
+    #[test]
+    fn versements_de_l_annee() {
+        let pts = [(d("2025-12-31"), 10_000_00), (d("2026-03-01"), 12_000_00), (d("2026-10-15"), 17_000_00), (d("2027-01-10"), 20_000_00)];
+        assert_eq!(paid_in_year(&pts, 2026, false), 7_000_00);
+        // Premier total connu dans l'année : compté seulement si le compte y a été ouvert
+        assert_eq!(paid_in_year(&pts[1..], 2026, false), 5_000_00);
+        assert_eq!(paid_in_year(&pts[1..], 2026, true), 17_000_00);
+        // Un retrait ne compte pas comme un versement négatif
+        let pts = [(d("2026-01-01"), 10_000_00), (d("2026-05-01"), 8_000_00), (d("2026-06-01"), 9_000_00)];
+        assert_eq!(paid_in_year(&pts, 2026, false), 1_000_00);
     }
 
     #[test]

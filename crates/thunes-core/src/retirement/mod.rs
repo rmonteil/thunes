@@ -465,7 +465,8 @@ fn claim_at(
     } else {
         let (sam, _) = average_best(&acc.capped);
         let rate = BASE_FULL_RATE - BASE_DECOTE_PER_QUARTER * decote as f64;
-        (sam * rate * prorata * (1.0 + SURCOTE_PER_QUARTER * surcote as f64)).min(now_pass * BASE_FULL_RATE)
+        // Le maximum (50 % du PASS) s'applique avant la surcote, qui s'ajoute au-dessus.
+        (sam * rate * prorata).min(now_pass * BASE_FULL_RATE) * (1.0 + SURCOTE_PER_QUARTER * surcote as f64)
     } * bonus;
     // Agirc-Arrco : coefficient d'anticipation sans taux plein (1 % par trimestre manquant
     // les 12 premiers, puis 1,25 %, soit 22 % au plus).
@@ -672,8 +673,8 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
     if p.quarters_source == "supposés" {
         notes.push("Carrière supposée complète depuis ton premier emploi : le relevé de carrière donnera les vrais trimestres (chômage, études, temps partiel…).".into());
     }
-    if birth.year() >= 1957 && chosen.full_rate && chosen.surcote_quarters == 0 && rec.status == Status::Salarie && chosen.complementary_gross_cents > 0 {
-        notes.push("Partir dès le taux plein : l'Agirc-Arrco retient 10 % de la complémentaire pendant 3 ans (jusqu'à 67 ans au plus), sauf à décaler d'un an ou à avoir un revenu modeste.".into());
+    if chosen.full_rate && rec.status == Status::Salarie && chosen.complementary_gross_cents > 0 {
+        notes.push("La complémentaire Agirc-Arrco n'a plus de malus depuis décembre 2023 : partir au taux plein ne la réduit pas.".into());
     }
     if rec.status != Status::Fonctionnaire && chosen.base_gross_cents > 0 && chosen.base_gross_cents < 900_00 && chosen.full_rate {
         notes.push("Une petite pension de base au taux plein peut être relevée par le minimum contributif (environ 750 à 900 € par mois selon la durée cotisée).".into());

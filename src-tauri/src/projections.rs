@@ -104,6 +104,7 @@ fn default_scenario() -> Scenario {
         goal_cents: None,
         per_tmi: 0.11,
         per_deducted: true,
+        couple: false,
         overflow_kind: AccountKind::AssuranceVie,
             usufruct_end_age: projection::DEFAULT_USUFRUCT_END_AGE,
     }
@@ -167,7 +168,7 @@ pub fn projection_context(state: State<'_, AppState>, scope: Option<Scope>) -> R
     state.with_store(|s| {
         let reference = s.finance_profile()?.inflation;
         let scenarios = load_scenarios(s, reference)?;
-        let (tax, _) = crate::salary::household_tax(s, &scope, Local::now().date_naive())?;
+        let tax = crate::salary::household_tax(s, &scope, Local::now().date_naive())?.estimate;
         Ok(ProjectionContext {
             current_tmi: tax.as_ref().map(|t| t.marginal_rate),
             current_tmi_from_notice: tax.as_ref().is_some_and(|t| t.from_notice),
@@ -191,6 +192,15 @@ pub fn save_scenarios(state: State<'_, AppState>, scenarios: Vec<Scenario>) -> R
     state.with_store(|s| s.set_setting(SCENARIOS_KEY, &json))
 }
 
+/// Couple marié ou pacsé (statut connu, conjoint présent dans le foyer) :
+/// abattement de l'assurance vie doublé à la sortie.
+fn married_couple(s: &thunes_core::Store) -> Result<bool> {
+    use thunes_core::life_insurance::Union;
+    use thunes_core::people::Relation;
+    let spouse = s.list_persons()?.iter().any(|p| p.relation == Relation::Conjoint && p.in_household && !p.archived && p.death_date.is_none());
+    Ok(spouse && s.couple_union()?.is_some_and(|u| u.married() || u == Union::Pacse))
+}
+
 /// Calcule plusieurs scénarios d'un coup (pour la comparaison), hors du thread principal.
 #[tauri::command]
 pub async fn run_projections(
@@ -199,8 +209,8 @@ pub async fn run_projections(
     scope: Option<Scope>,
 ) -> Result<Vec<Projection>> {
     let scope = scope.unwrap_or_default();
-    let (positions, reference) = state.with_store(|s| Ok((positions(s, &scope)?, s.finance_profile()?.inflation)))?;
-    let scenarios: Vec<Scenario> = scenarios.into_iter().map(|sc| with_reference(sc, reference)).collect();
+    let (positions, reference, couple) = state.with_store(|s| Ok((positions(s, &scope)?, s.finance_profile()?.inflation, married_couple(s)?)))?;
+    let scenarios: Vec<Scenario> = scenarios.into_iter().map(|sc| Scenario { couple, ..with_reference(sc, reference) }).collect();
     tauri::async_runtime::spawn_blocking(move || {
         scenarios.iter().map(|s| projection::project(&positions, s, PATHS)).collect()
     })

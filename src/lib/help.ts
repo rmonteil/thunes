@@ -722,7 +722,7 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
   },
   liberatoire: {
     title: "Versement libératoire de l'impôt",
-    text: "Option qui fait payer ton impôt sur le revenu avec tes cotisations : 1 % (vente), 1,7 % (prestations) ou 2,2 % (libéral) du chiffre d'affaires. Ce revenu ne s'ajoute plus au barème. Intéressant si ta tranche d'imposition est d'au moins 11 % ; possible seulement si le revenu fiscal de référence de ton foyer est assez bas.",
+    text: "Option qui fait payer ton impôt sur le revenu avec tes cotisations : 1 % (vente), 1,7 % (prestations) ou 2,2 % (libéral) du chiffre d'affaires. Ce revenu n'est plus imposé au barème, mais son montant après abattement s'ajoute à tes autres revenus pour fixer leur taux (taux effectif) et compte dans ton revenu fiscal de référence. Intéressant si ta tranche d'imposition est d'au moins 11 % ; possible seulement si le revenu fiscal de référence de ton foyer de l'avant-dernière année ne dépasse pas un seuil par part, fixé chaque année.",
     where: "Sur ton compte autoentrepreneur.urssaf.fr : la ligne « versement libératoire » apparaît sur chaque déclaration si tu l'as choisi.",
   },
   vat_liable: {
