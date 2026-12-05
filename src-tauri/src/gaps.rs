@@ -97,6 +97,9 @@ pub fn data_gaps(state: State<'_, AppState>) -> Result<Report> {
 pub fn dismiss_data_gap(state: State<'_, AppState>, id: String, dismissed: bool) -> Result<()> {
     state.with_store(|s| {
         let mut set = self::dismissed(s)?;
+        if dismissed && thunes_core::gaps::NOT_DISMISSABLE.contains(&id.as_str()) {
+            return Err(thunes_core::Error::Invalid("ce point ne peut pas être ignoré : il change tout le calcul".into()));
+        }
         if dismissed {
             set.insert(id);
         } else {

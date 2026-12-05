@@ -178,6 +178,12 @@ fn list_valuations(state: State<'_, AppState>, account_id: i64) -> Result<Vec<Va
     state.with_store(|s| s.list_valuations(account_id))
 }
 
+/// Fiche d'un compte : encours recalculé, soldes par mois, mouvements à part.
+#[tauri::command]
+fn account_history(state: State<'_, AppState>, account_id: i64) -> Result<thunes_core::history::AccountHistory> {
+    state.with_store(|s| s.account_history(account_id, chrono::Local::now().date_naive()))
+}
+
 #[tauri::command]
 fn set_valuation(
     state: State<'_, AppState>,
@@ -424,6 +430,7 @@ pub fn run() {
             delete_account,
             list_valuations,
             set_valuation,
+            account_history,
             delete_valuation,
             add_deposit,
             set_unknown_value,
@@ -494,6 +501,7 @@ pub fn run() {
             retirement::retirement_overview,
             retirement::retirement_preview,
             retirement::save_retirement_record,
+            retirement::set_budget_pension,
             retirement::retirement_read,
             finance::finance_profile,
             finance::save_finance_profile,

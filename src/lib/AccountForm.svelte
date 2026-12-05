@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
   import { onMount, untrack } from "svelte";
   import OwnersEditor from "./OwnersEditor.svelte";
@@ -235,7 +236,7 @@
           <span class="money"><input class="input" bind:value={initialValue} inputmode="decimal"
             aria-invalid={errors.value ? "true" : undefined}
             onblur={() => (initialValue = tidy(initialValue))} oninput={() => (errors.value = undefined)} /></span>
-          <span class="at">au <input class="input date-sm" type="date" max={today()} bind:value={valueDate} aria-label="Date de cette valeur" /></span>
+          <span class="at">au <DateField class="date-sm" max={today()} bind:value={valueDate} aria-label="Date de cette valeur" /></span>
           {#if errors.value}<small class="field-error">{errors.value}</small>{/if}
         </label>
         {#if INVESTMENT_KINDS.includes(kind)}
@@ -269,7 +270,7 @@
           {#if OPENED_KINDS.includes(kind)}
             <label class="field">
               <span>Ouvert le <em class="opt">facultatif</em> <Help topic="account.opened" /></span>
-              <input class="input" type="date" max={today()} bind:value={openedOn} />
+              <DateField max={today()} bind:value={openedOn} />
             </label>
           {/if}
         </div>
@@ -320,7 +321,8 @@
   .pct .input { padding-right: 28px; text-align: right; }
   .pct em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); font-size: 12px; }
   .at { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
-  .date-sm { height: 30px; width: auto; font-size: 12px; padding: 0 8px; }
+  .at :global(.date-sm) { display: inline-block; width: 140px; vertical-align: middle; }
+  .at :global(.date-sm .input) { height: 30px; font-size: 12px; padding: 0 28px 0 8px; }
   .field > span label { color: inherit; }
   .check { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }

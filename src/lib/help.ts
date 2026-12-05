@@ -135,6 +135,12 @@ const STATIC = {
     example: "Tu as versé 500 € et acheté pour 420 € : 80 € d'espèces.",
     where: "Ligne « Espèces » ou « Solde espèces » du PEA ou du compte-titres.",
   },
+  "position.lines": {
+    title: "Portefeuille",
+    text: "Note tes titres (ETF, actions) et leur quantité : la valeur du compte suit alors les cours de la bourse chaque jour, et tu vois où ton argent est placé (pays, secteurs) et les frais de tes fonds. Clique sur une ligne pour changer sa quantité, son prix de revient ou son cours. Une valeur saisie à la main pour aujourd'hui reste prioritaire sur les cours.",
+    example: "15 parts d'un ETF MSCI World à 5,62 € : la ligne vaut 84,30 €, et suit le cours tous les jours.",
+    where: "Tu peux aussi déposer tes avis d'opéré BoursoBank ou un fichier de positions sur cette section.",
+  },
   "position.import": {
     title: "Importer depuis ta banque",
     text: "Dépose tes avis d'opéré (un PDF par achat ou vente) et tes relevés de coupons BoursoBank : Thunes en tire les quantités, le prix de revient et les dividendes. Un fichier CSV de positions (ISIN, quantité, PRU) marche aussi, quelle que soit la banque. Tu vérifies tout avant l'enregistrement.",
@@ -988,8 +994,8 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
   },
   current_pension: {
     title: "Pension versée",
-    text: "Ce que tu touches chaque mois, tous régimes, après prélèvements sociaux et avant impôt.",
-    example: "1 450 € de base + 520 € d'Agirc-Arrco = 1 970 € nets.",
+    text: "Ce qui arrive sur ton compte chaque mois, tous régimes, comme le salaire du budget : après prélèvements sociaux et prélèvement à la source. C'est la ligne « Pension, retraite » de ton budget, saisie une seule fois : l'impôt, le reste à vivre et le plan la reprennent.",
+    example: "1 450 € de base + 520 € d'Agirc-Arrco = 1 970 € versés.",
     where: "Relevé de paiement de ta caisse, ou les virements « CARSAT », « AGIRC-ARRCO » de ton compte.",
   },
   net: {

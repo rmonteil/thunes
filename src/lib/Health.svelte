@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Santé financière, sur l'Accueil : score, quatre repères et ce qu'il
-  // faut retenir. Chaque repère mène à l'écran où vit la donnée.
+  // Santé financière, sur l'Accueil : score, repères et conseils. Chaque repère
+  // mène à l'écran où vit la donnée. Ce qui a une date (découvert prévu…) n'est
+  // pas un conseil : il est dans « À faire › Bientôt », jamais caché par le repli.
   import type { Indicators } from "./api";
   import { moneyCompact, money0 } from "./format";
   import { go, openBudgetEditor, openGift, runInsightAction as runAction } from "./nav.svelte";
@@ -86,7 +87,7 @@
         </div>
       </div>
       <div class="insights">
-        <h3>Ce qu'il faut retenir</h3>
+        <h3>Conseils</h3>
         {#if ind.insights.length === 0 && !housingGift}<p class="muted small">Rien à signaler.</p>{/if}
         <ul>
           {#if housingGift}

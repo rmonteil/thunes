@@ -2,7 +2,7 @@
 // vérifié, saisie d'un bien et de ses prêts, règle, clause…) est gardée en
 // brouillon dans le coffre chiffré au fil de la saisie. Elle se reprend telle
 // quelle après une fermeture, depuis l'écran lui-même ou depuis la liste unique
-// « À reprendre » (bouton en haut de chaque page).
+// « À faire › À reprendre » (pastille en haut de chaque page).
 import { api, errorMessage, type Draft, type PendingWork } from "./api";
 import { go, nav, openAccount, openBudgetEditor, openDossier, openFreelance, openLifeClause, openPayslipQueue, openTransmission } from "./nav.svelte";
 
@@ -10,12 +10,10 @@ export const work = $state<{
   list: PendingWork[];
   /** Opérations nouvelles à revoir : un compteur sur « Opérations », pas un travail commencé. */
   reviews: number;
-  /** Liste « À reprendre » dépliée. */
-  open: boolean;
   /** Message éphémère : « brouillon gardé… ». */
   toast: string;
   toastKey: number;
-}>({ list: [], reviews: 0, open: false, toast: "", toastKey: 0 });
+}>({ list: [], reviews: 0, toast: "", toastKey: 0 });
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 /** Relit la liste « À reprendre » (regroupe les appels rapprochés). */
@@ -43,7 +41,7 @@ function say(msg: string) {
 
 /** Où l'on retrouve une sorte de travail. Tout nouveau brouillon s'ajoute ici. */
 export function resumeWork(kind: string) {
-  work.open = false;
+  nav.gapsOpen = false;
   const [base, id] = kind.split(":");
   switch (base) {
     case "payslips":
@@ -212,7 +210,7 @@ export class DraftKeeper<T> {
       if (p) p();
       const kept = p ? this.last !== "" : this.exists;
       if (this.active && kept) {
-        say(`Brouillon gardé : « ${this.opts.title()} ». Tu le retrouves dans « À reprendre », en haut de chaque page.`);
+        say(`Brouillon gardé : « ${this.opts.title()} ». Tu le retrouves dans « À faire », en haut de chaque page.`);
       }
     });
   }

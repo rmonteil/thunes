@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   // Budget › Opérations : la liste de tout l'historique, filtrable, avec
   // catégories et notes modifiables. Les graphiques sont dans « Vue d'ensemble ».
   import {
@@ -16,8 +17,8 @@
   import Seg from "./Seg.svelte";
   import ReviewBox from "./ReviewBox.svelte";
   import RuleEditor from "./RuleEditor.svelte";
-  import { MATCH_KINDS, RULE_CHOICES, keyLabel, keyToCategory, suggestPattern } from "./financeLabels";
-  import { date, money } from "./format";
+  import { MATCH_KINDS, RULE_GROUPS, keyLabel, keyToCategory, suggestPattern } from "./financeLabels";
+  import { date, money, parseEuros } from "./format";
   import { nav, openAccount, openImport } from "./nav.svelte";
 
   let {
@@ -110,8 +111,8 @@
   }
 
   const euros = (s: string) => {
-    const v = parseFloat(s.replace(/\s/g, "").replace(",", "."));
-    return Number.isFinite(v) ? Math.round(Math.abs(v) * 100) : null;
+    const c = s.trim() ? parseEuros(s) : null;
+    return c === null ? null : Math.abs(c);
   };
 
   function filter(page = true): OperationFilter {
@@ -317,8 +318,8 @@
     <div class="period-row">
       <Seg label="Période" options={PERIODS.map(([value, label]) => ({ value, label }))} bind:value={period} onchange={resetPage} />
       {#if period === "perso"}
-        <input class="input date" type="date" bind:value={from} onchange={resetPage} aria-label="Du" />
-        <input class="input date" type="date" bind:value={to} onchange={resetPage} aria-label="Au" />
+        <DateField class="date" bind:value={from} onchange={resetPage} aria-label="Du" />
+        <DateField class="date" bind:value={to} onchange={resetPage} aria-label="Au" />
       {/if}
     </div>
     <div class="row">
@@ -326,7 +327,7 @@
       <select class="input" bind:value={category} onchange={resetPage} aria-label="Catégorie">
         <option value="">Toutes les catégories</option>
         <option value="_aucune">À classer</option>
-        {#each RULE_CHOICES as c}<option value={c.value}>{c.label}</option>{/each}
+        {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
       </select>
       <select class="input" bind:value={direction} onchange={resetPage} aria-label="Sens">
         <option value="tout">Entrées et sorties</option>
@@ -367,7 +368,7 @@
           <select class="input" bind:value={bulkCategory} aria-label="Catégorie à appliquer">
             <option value="">Classer en…</option>
             <option value="_auto">Catégorie automatique</option>
-            {#each RULE_CHOICES as c}<option value={c.value}>{c.label}</option>{/each}
+            {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
           </select>
           <button class="btn" disabled={!bulkCategory} onclick={applyBulk}>Appliquer</button>
           <button class="btn ghost" title="Classer automatiquement ce type d'opérations, maintenant et à l'avenir"
@@ -432,7 +433,7 @@
                   onchange={(e) => setCategory([o.id], (e.target as HTMLSelectElement).value)}
                   title={o.manual ? "Catégorie choisie à la main" : "Catégorie automatique"}>
                   <option value="">{o.category_key === "inconnu" ? "À classer…" : "Automatique"}</option>
-                  {#each RULE_CHOICES as c}<option value={c.value}>{c.label}</option>{/each}
+                  {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
                 </select>
               </td>
               <td class="num strong" class:pos={o.amount_cents > 0}>{money(o.amount_cents)}</td>
@@ -473,7 +474,7 @@
   .grow { flex: 1; min-width: 240px; width: auto; }
   .row select.input { width: auto; flex: 0 0 auto; max-width: 240px; }
   .amount { width: 90px; }
-  .date { width: 150px; }
+  :global(.date-field.date) { width: 150px; display: inline-block; }
   .chip { border: 1px solid var(--border); background: var(--surface-1); padding: 5px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
   .chip.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
   .check { display: flex; gap: 6px; align-items: center; color: var(--text-secondary); font-size: 13px; }

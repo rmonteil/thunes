@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Autocomplete from "./Autocomplete.svelte";
+  import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
   import Seg from "./Seg.svelte";
   // Revenus et impôt › Factures : activités (micro-entreprise ou réel) et
@@ -11,15 +13,16 @@
   import { dropzone } from "./drop.svelte";
   import {
     api, errorMessage,
-    type Activity, type FreelanceOverview, type Invoice, type InvoiceDraft, type QueuedInvoice, type Regime, type Scope,
+    type Activity, type AutoSaved, type FreelanceOverview, type Invoice, type InvoiceDraft, type QueuedInvoice, type Regime, type Scope,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
   import { FREELANCE_HELP as H } from "./help";
-  import { amountField, date as fmtDate, money, money0, moneyCompact, parseAmount, shareOf, today } from "./format";
+  import { amountField, date as fmtDate, money, money0, moneyCompact, parseAmount, parseDecimal, shareOf, today } from "./format";
   import { nav, openBudgetEditor, openOperations } from "./nav.svelte";
   import { loadGaps } from "./gaps.svelte";
   import { hostImport, importJob, runImport } from "./imports.svelte";
+  import ImportSummary from "./ImportSummary.svelte";
   import { cssVar } from "./theme.svelte";
 
   let {
@@ -30,6 +33,14 @@
   }: { scope: Scope; persons?: { id: number; name: string }[]; version?: number; onChanged?: () => void } = $props();
 
   let ov = $state<FreelanceOverview | null>(null);
+  /** Clients déjà facturés, les plus fréquents d'abord, avec le nombre de factures. */
+  const clientOptions = $derived.by(() => {
+    const count = new Map<string, number>();
+    for (const i of ov?.invoices ?? []) if (i.client.trim()) count.set(i.client, (count.get(i.client) ?? 0) + 1);
+    for (const c of ov?.clients ?? []) if (!count.has(c)) count.set(c, 0);
+    return [...count].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], "fr"))
+      .map(([label, n]) => ({ label, hint: n ? `${n} facture${n > 1 ? "s" : ""}` : "" }));
+  });
   let error = $state("");
 
   async function load() {
@@ -126,8 +137,8 @@
     return x === null ? "" : String(Math.round(x * 1000) / 10).replace(".", ",");
   }
   function parsePct(raw: string): number | null {
-    const v = parseFloat(raw.replace(",", ".").replace("%", "").trim());
-    return Number.isFinite(v) ? Math.round(v * 10) / 1000 : null;
+    const v = parseDecimal(raw);
+    return v !== null ? Math.round(v * 10) / 1000 : null;
   }
   async function saveActivity() {
     if (!act) return;
@@ -168,7 +179,8 @@
   let queueTotal = $state(0);
   let importNote = $state("");
   let savedSkipped = $state<QueuedInvoice[]>([]);
-  let readErrors = $state<string[]>([]);
+  // Récapitulatif de fin d'import : les factures complètes sont déjà enregistrées.
+  let summary = $state<{ saved: AutoSaved[]; duplicates: number; unreadable: string[] } | null>(null);
   let reading = $state(false);
   let progress = $state({ done: 0, total: 0 });
   let checks = $state<string[]>([]);
@@ -261,15 +273,22 @@
     enqueued(await api.enqueueInvoices(found, includeSaved), includeSaved);
   }
   type Enqueued = Awaited<ReturnType<typeof api.enqueueInvoices>>;
-  function enqueued(res: Enqueued, includeSaved: boolean) {
+  function enqueued(res: Enqueued, includeSaved: boolean, unreadable: string[] = []) {
     queue = editing?.draft ? res.queue.slice(1) : res.queue;
-    const parts: string[] = [];
-    if (res.added) parts.push(res.added > 1 ? `${res.added} factures ajoutées à la vérification.` : "1 facture ajoutée à la vérification.");
-    if (res.already_queued) parts.push(res.already_queued > 1 ? `${res.already_queued} étaient déjà en attente : tes corrections sont gardées.` : "1 était déjà en attente : tes corrections sont gardées.");
-    if (!includeSaved) savedSkipped = res.already_saved;
-    importNote = parts.join(" ");
     if (editing) queueTotal += res.added;
-    else if (queue.length) resume();
+    if (includeSaved) {
+      importNote = res.already_queued ? `${res.already_queued > 1 ? `${res.already_queued} étaient` : "1 était"} déjà en attente : tes corrections sont gardées.` : "";
+      if (!editing && queue.length) resume();
+    } else {
+      // Fin d'un import : récapitulatif, seules les factures incomplètes sont à vérifier.
+      savedSkipped = res.already_saved;
+      importNote = "";
+      summary = { saved: res.saved ?? [], duplicates: res.already_saved.length, unreadable };
+      if (res.saved?.length) {
+        load();
+        onChanged();
+      }
+    }
     loadGaps();
   }
   async function includeSaved() {
@@ -296,10 +315,12 @@
       if (editing?.draft) await persist();
     },
     ready: (j) => {
-      readErrors = j.errors;
       const res = j.result as Enqueued | undefined;
-      if (res) enqueued(res, false);
-      else loadQueue();
+      if (res) enqueued(res, false, j.errors);
+      else {
+        loadQueue();
+        if (j.errors.length) summary = { saved: [], duplicates: 0, unreadable: j.errors };
+      }
     },
   });
   async function pickFiles(files: FileList | File[] | null) {
@@ -309,7 +330,6 @@
       error = "Crée d'abord ton activité : les factures s'y rattachent.";
       return;
     }
-    readErrors = [];
     importNote = "";
     savedSkipped = [];
     const list = Array.from(files);
@@ -325,10 +345,15 @@
       },
       finish: async (found) => {
         if (!found.length) return { note: "aucune facture lue" };
-        const res = await api.enqueueInvoices(found, false);
+        // Factures complètes et cohérentes : enregistrées tout de suite. Les autres attendent une vérification.
+        const res = await api.enqueueInvoices(found, false, true);
         const n = res.added + res.already_queued;
         loadGaps();
-        return { note: n ? `${n} facture${n > 1 ? "s" : ""} à vérifier` : "déjà toutes enregistrées", result: res };
+        const parts = [];
+        const nSaved = res.saved?.length ?? 0;
+        if (nSaved) parts.push(`${nSaved} enregistrée${nSaved > 1 ? "s" : ""}`);
+        if (n) parts.push(`${n} à vérifier`);
+        return { note: parts.join(" · ") || "déjà toutes enregistrées", result: res };
       },
     });
   }
@@ -457,7 +482,6 @@
     {/if}
   </div>
   {#if error}<p class="error">{error}</p>{/if}
-  {#each readErrors as e}<p class="field-warn">{e}</p>{/each}
   {#if importNote || savedSkipped.length}
     <p class="muted small">{importNote}
       {#if savedSkipped.length}{savedSkipped.length > 1 ? `${savedSkipped.length} factures sont déjà enregistrées avec ce numéro` : "1 facture est déjà enregistrée avec ce numéro"} : laissées de côté pour ne pas écraser tes corrections.
@@ -667,7 +691,7 @@
             {#each REGIMES as x}<option value={x.value}>{x.label}</option>{/each}
           </select></label>
         <label class="field"><span>Début d'activité <Help entry={H.started_on} /></span>
-          <input class="input" type="date" max={today()} value={a.started_on ?? ""} onchange={(e) => (a.started_on = e.currentTarget.value || null)} /></label>
+          <DateField max={today()} value={a.started_on} onchange={(v) => (a.started_on = v || null)} /></label>
         {#if a.regime === "micro_services" || a.regime === "micro_vente"}
           <label class="check"><input type="checkbox" bind:checked={a.artisan} /> Activité artisanale <Help entry={H.artisan} /></label>
         {/if}
@@ -701,6 +725,15 @@
   </div>
 {/if}
 
+{#if summary && !editing}
+  {@const sm = summary}
+  <ImportSummary noun={{ one: "facture", many: "factures", feminine: true }} saved={sm.saved} toCheck={queue.length}
+    duplicates={sm.duplicates} unreadable={sm.unreadable} keyLabel={(s) => `Facture ${s.key}`}
+    onCheck={() => { summary = null; if (!editing) resume(); }}
+    onIncludeSaved={async () => { summary = null; await includeSaved(); }}
+    onClose={() => (summary = null)} />
+{/if}
+
 {#if editing}
   {@const ed = editing}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -723,14 +756,13 @@
           <input class="input" placeholder="Ex. : 2026-014" bind:value={ed.i.number} />
           {#if ed.evidence.number}<small class="evidence">Lu : « {ed.evidence.number} »</small>{/if}</label>
         <label class="field"><span>Client <Help entry={H.client} /></span>
-          <input class="input" list="clients" placeholder="Ex. : Boulangerie Dupont" bind:value={ed.i.client} />
-          <datalist id="clients">{#each ov?.clients ?? [] as c}<option value={c}></option>{/each}</datalist>
+          <Autocomplete placeholder="Ex. : Boulangerie Dupont" bind:value={ed.i.client} options={clientOptions} />
           {#if ed.evidence.client}<small class="evidence">Lu : « {ed.evidence.client} »</small>{/if}</label>
         <label class="field"><span>Date de la facture <Help entry={H.issued_on} /></span>
-          <input class="input" type="date" value={ed.i.issued_on ?? ""} onchange={(e) => (ed.i.issued_on = e.currentTarget.value || null)} />
+          <DateField value={ed.i.issued_on} onchange={(v) => (ed.i.issued_on = v || null)} />
           {#if ed.evidence.issued_on}<small class="evidence">Lu : « {ed.evidence.issued_on} »</small>{/if}</label>
         <label class="field"><span>Échéance <Help entry={H.due_on} /></span>
-          <input class="input" type="date" value={ed.i.due_on ?? ""} placeholder="30 jours" onchange={(e) => (ed.i.due_on = e.currentTarget.value || null)} />
+          <DateField value={ed.i.due_on} placeholder="30 jours" onchange={(v) => (ed.i.due_on = v || null)} />
           {#if ed.evidence.due_on}<small class="evidence">Lu : « {ed.evidence.due_on} »</small>{:else if !ed.i.due_on && ed.i.issued_on}<small class="muted">Sans date : le {fmtDate(addDays(ed.i.issued_on, 30))}</small>{/if}</label>
         <label class="field"><span>Montant hors taxes <Help entry={H.amount_ht_cents} /></span>
           <div class="amount"><input class="input num" inputmode="decimal" placeholder="obligatoire"
@@ -744,7 +776,7 @@
           {/if}
           {#if ed.evidence.vat_cents}<small class="evidence">Lu : « {ed.evidence.vat_cents} »</small>{/if}</label>
         <label class="field"><span>Encaissée le <Help entry={H.paid_on} /></span>
-          <input class="input" type="date" max={today()} value={ed.i.paid_on ?? ""} onchange={(e) => (ed.i.paid_on = e.currentTarget.value || null)} />
+          <DateField max={today()} value={ed.i.paid_on} onchange={(v) => (ed.i.paid_on = v || null)} />
           {#if ed.evidence.paid_on}<small class="evidence">Lu : « {ed.evidence.paid_on} »</small>{:else if !ed.i.paid_on}<button class="link" type="button" onclick={() => (ed.i.paid_on = today())}>Payée aujourd'hui</button>{/if}</label>
         <label class="field wide"><span>Note</span><input class="input" placeholder="Ex. : acompte, mission de mars…" bind:value={ed.i.note} /></label>
       </div>

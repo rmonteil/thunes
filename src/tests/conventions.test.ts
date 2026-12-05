@@ -24,4 +24,24 @@ describe("conventions de l'interface", () => {
     const badRole = files.filter((f) => !own.has(f) && /role="tab"/.test(read(f)));
     expect(badRole).toEqual([]);
   });
+
+  it("aucun champ de date natif : DateField affiche jj/mm/aaaa quelle que soit la langue du système", () => {
+    const bad = files.filter((f) => /type="date"/.test(read(f)));
+    expect(bad).toEqual([]);
+  });
+
+  it("aucun champ type=\"number\" : les nombres se tapent à la française (virgule, espaces) et passent par parseAmount ou parseDecimal", () => {
+    const bad = files.filter((f) => /type="number"/.test(read(f)));
+    expect(bad).toEqual([]);
+  });
+
+  it("pas de <datalist> : les suggestions passent par Autocomplete (clavier, saisie libre)", () => {
+    const bad = files.filter((f) => /<datalist/.test(read(f)));
+    expect(bad).toEqual([]);
+  });
+
+  it("aucun parseFloat dans les écrans : « 3.300,50 » ou « 4,5 % » seraient mal lus", () => {
+    const bad = files.filter((f) => f.endsWith(".svelte") && /parseFloat\(/.test(read(f)));
+    expect(bad).toEqual([]);
+  });
 });

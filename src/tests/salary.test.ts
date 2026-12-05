@@ -81,10 +81,13 @@ vi.mock("@tauri-apps/api/core", () => ({
         stored = (args as { queue: typeof stored }).queue;
         return null;
       case "enqueue_payslips": {
-        const items = (args as { items: typeof stored }).items;
-        const fresh = items.filter((i) => !stored.some((q) => q.draft.payslip.month === i.draft.payslip.month));
+        // Le coffre enregistre directement les bulletins complets (ici : fichier « complet »).
+        const { items, saveComplete } = args as { items: typeof stored; saveComplete?: boolean };
+        const complete = saveComplete ? items.filter((i) => i.file.includes("complet")) : [];
+        const fresh = items.filter((i) => !complete.includes(i) && !stored.some((q) => q.draft.payslip.month === i.draft.payslip.month));
         stored = [...stored, ...fresh];
-        return { queue: stored, added: fresh.length, already_queued: items.length - fresh.length, already_saved: [] };
+        const saved = complete.map((i, n) => ({ id: 10 + n, file: i.file, key: i.draft.payslip.month, party: "ACME SAS", amount_cents: 305925, missing: ["la mutuelle"] }));
+        return { queue: stored, added: fresh.length, already_queued: items.length - fresh.length - complete.length, already_saved: [], saved };
       }
       default:
         return null;
@@ -96,8 +99,17 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("../lib/Chart.svelte", async () => await import("./ChartStub.svelte"));
 
 import Salary from "../lib/Salary.svelte";
-import ImportJobs from "../lib/ImportJobs.svelte";
+import TodoPanel from "../lib/TodoPanel.svelte";
 import { imports } from "../lib/imports.svelte";
+
+/** Récapitulatif de fin d'import → vérification des bulletins incomplets. */
+async function verifyNow(target: HTMLElement) {
+  const summary = target.querySelector('aside[aria-label="Récapitulatif de l\'import"]')!;
+  expect(summary).not.toBeNull();
+  [...summary.querySelectorAll("button")].find((b) => b.textContent === "Vérifier maintenant")!.click();
+  await settle();
+  flushSync();
+}
 
 async function settle() {
   for (let i = 0; i < 5; i++) {
@@ -157,6 +169,7 @@ describe("écran Salaire", () => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
     await settle();
     flushSync();
+    await verifyNow(target);
     const drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
     expect(drawer).not.toBeNull();
     expect(drawer.textContent).toContain("Vérifier le bulletin 1 sur 1");
@@ -183,6 +196,7 @@ describe("écran Salaire", () => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
     await settle();
     flushSync();
+    await verifyNow(target);
     expect(stored).toHaveLength(1);
     let drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
     [...drawer.querySelectorAll("button")].find((b) => b.textContent === "Finir plus tard")!.click();
@@ -204,7 +218,7 @@ describe("écran Salaire", () => {
     expect(calls.filter((c) => c.cmd === "save_payslip")).toHaveLength(0);
   });
 
-  it("continue la lecture quand on change de page, la montre dans le menu et la retrouve au retour", async () => {
+  it("continue la lecture quand on change de page, la montre dans « À faire » et la retrouve au retour", async () => {
     let release!: () => void;
     gate = new Promise<void>((r) => (release = r));
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
@@ -220,7 +234,7 @@ describe("écran Salaire", () => {
     // Changement de page : l'écran disparaît, la lecture continue.
     unmount(app);
     target.innerHTML = "";
-    app = mount(ImportJobs, { target });
+    app = mount(TodoPanel, { target, props: { handlers: { addAccount: () => {}, addProperty: () => {} } } });
     flushSync();
     expect(target.textContent).toContain("Bulletins de paie");
     expect(target.textContent).toContain("Lecture en cours");
@@ -229,18 +243,66 @@ describe("écran Salaire", () => {
     flushSync();
     // Rangée dans la file à vérifier du coffre, sans l'écran.
     expect(stored).toHaveLength(1);
-    expect(target.textContent).toContain("1 bulletin à vérifier");
+    expect(target.textContent).toContain("1 à vérifier");
     unmount(app);
     target.innerHTML = "";
-    // Retour sur la page : le bulletin lu s'ouvre pour vérification.
+    // Retour sur la page : le récapitulatif, puis le bulletin lu pour vérification.
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
     await settle();
     flushSync();
+    await verifyNow(target);
     const drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
     expect(drawer).not.toBeNull();
     expect(drawer.textContent).toContain("scan-avril.pdf");
     expect(imports.jobs).toHaveLength(0);
     expect(calls.filter((c) => c.cmd === "save_payslip")).toHaveLength(0);
+  });
+
+  it("import en vrac : les bulletins complets sont enregistrés, seuls les incomplets sont à vérifier", async () => {
+    app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
+    await settle();
+    const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const mk = (name: string) => {
+      const f = new File([new Uint8Array([37, 80, 68, 70])], name, { type: "application/pdf" });
+      Object.defineProperty(f, "arrayBuffer", { value: async () => new Uint8Array([37, 80, 68, 70]).buffer });
+      return f;
+    };
+    let n = 0;
+    const months = ["2026-01", "2026-02"];
+    const read = calls.length;
+    // Deux fichiers lus, deux mois différents : « complet » est enregistré directement.
+    readMonth = "2026-04";
+    Object.defineProperty(input, "files", { value: [mk("complet-janvier.pdf"), mk("scan-fevrier.pdf")] });
+    const { invoke } = await import("@tauri-apps/api/core");
+    const original = (invoke as unknown as { getMockImplementation: () => (c: string, a: unknown) => Promise<unknown> }).getMockImplementation();
+    (invoke as unknown as { mockImplementation: (f: (c: string, a: unknown) => Promise<unknown>) => void }).mockImplementation(async (cmd: string, args: unknown) => {
+      if (cmd === "payslip_read") {
+        calls.push({ cmd, args });
+        return [{ payslip: { ...slip, id: 0, month: months[n++] }, evidence: {}, notes: [], person_guessed: true, ocr: false, found: 5 }];
+      }
+      return original(cmd, args);
+    });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    flushSync();
+    (invoke as unknown as { mockImplementation: (f: unknown) => void }).mockImplementation(original);
+    expect(calls.slice(read).filter((c) => c.cmd === "payslip_read")).toHaveLength(2);
+    const enq = calls.find((c) => c.cmd === "enqueue_payslips")!.args as { saveComplete: boolean };
+    expect(enq.saveComplete).toBe(true);
+    // Pas de vérification ouverte d'office : le récapitulatif d'abord.
+    expect(target.querySelector('aside[aria-label="Bulletin de paie"]')).toBeNull();
+    const summary = target.querySelector('aside[aria-label="Récapitulatif de l\'import"]')!;
+    const text = summary.textContent ?? "";
+    expect(text).toContain("Import terminé");
+    expect(text).toMatch(/1\s*enregistré/);
+    expect(text).toMatch(/1\s*à vérifier/);
+    expect(text).toContain("janvier 2026");
+    expect(text).toContain("Ajouter la mutuelle");
+    expect(stored).toHaveLength(1);
+    await verifyNow(target);
+    const drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
+    expect(drawer.textContent).toContain("scan-fevrier.pdf");
+    expect(drawer.textContent).toContain("Vérifier le bulletin 1 sur 1");
   });
 
   it("bulletin de 2014 : ni impôt à la source ni net avant impôt réclamés", async () => {
@@ -254,6 +316,7 @@ describe("écran Salaire", () => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
     await settle();
     flushSync();
+    await verifyNow(target);
     const drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
     const text = drawer.textContent ?? "";
     expect(text).toContain("pas de prélèvement à la source");

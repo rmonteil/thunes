@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
   import Seg from "./Seg.svelte";
   import { onMount, untrack } from "svelte";
@@ -23,7 +24,7 @@
   import SavedBadge from "./SavedBadge.svelte";
   import { PROPERTY_HELP as H } from "./help";
   import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
-  import { PROPERTY_TYPE_LABELS, USAGE_LABELS, departementOf, parseEuros, today, focusOnMount } from "./format";
+  import { PROPERTY_TYPE_LABELS, USAGE_LABELS, departementOf, parseDecimal, parseEuros, today, focusOnMount } from "./format";
 
   let {
     account = null,
@@ -138,10 +139,7 @@
     }
   }
 
-  const num = (s: string) => {
-    const v = parseFloat(s.replace(/\s/g, "").replace(",", "."));
-    return Number.isFinite(v) ? v : null;
-  };
+  const num = parseDecimal;
   const cents = (s: string) => (s.trim() ? parseEuros(s) : 0);
 
   // Contrôles de cohérence (avertissements, jamais bloquants).
@@ -289,7 +287,7 @@
       <div class="grid three">
         <label class="field">
           <span>{received ? "Date de l'acte" : "Date d'achat"} <Help entry={received ? H.date_acte : H.date_achat} /></span>
-          <input class="input" type="date" bind:value={purchaseDate} max={today()} />
+          <DateField bind:value={purchaseDate} max={today()} />
         </label>
         <label class="field">
           <span>{received ? "Valeur dans l'acte (bien entier)" : "Prix d'achat (bien entier)"} <Help entry={received ? H.valeur_acte : H.prix} /></span>

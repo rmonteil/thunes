@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   // Ajout rapide d'une personne depuis la barre des filtres, sans quitter l'écran.
   // Le minimum (prénom, lien, naissance) ; le reste se complète dans sa fiche.
   import { api, errorMessage, type NewPerson, type Relation } from "./api";
@@ -126,7 +127,7 @@
         {/each}
       </div>
       <label class="field"><span>Date de naissance <em class="muted">facultatif</em></span>
-        <input class="input" type="date" bind:value={birth} max={today()} />
+        <DateField bind:value={birth} max={today()} />
       </label>
       <p class="muted small">Elle sert à valoriser un usufruit et à vérifier les conditions des dons d'argent.</p>
       <label class="check">

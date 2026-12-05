@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   // Assurance vie et PER : clause bénéficiaire et fiscalité au décès (990 I, 757 B).
   // Vit dans l'écran Transmission : c'est la seule place où l'on modifie une clause.
   import { tick } from "svelte";
@@ -8,11 +9,12 @@
     type LifeContract, type Person, type Right, type Union, type Unwind,
   } from "./api";
   import Avatar from "./Avatar.svelte";
-  import { date, money0, parseEuros, shareOf } from "./format";
+  import { date, money0, parseDecimal, parseEuros, shareOf } from "./format";
   import Help from "./Help.svelte";
   import { DraftKeeper } from "./drafts.svelte";
   import SavedBadge from "./SavedBadge.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
+  import UnionNotice from "./UnionNotice.svelte";
   import { nav, openPerson } from "./nav.svelte";
   import { RIGHT_LABELS, ageOf, people, personById, personColor } from "./scope.svelte";
 
@@ -205,7 +207,7 @@
 
   const candidates = $derived(edit ? people.list.filter((p) => !p.archived && p.id !== edit!.c.insured_id) : []);
   const editRanks = $derived(edit ? [...new Set(edit.rows.map((r) => r.b.rank))].sort((a, b) => a - b) : []);
-  const num = (s: string) => parseFloat(s.replace(",", ".")) || 0;
+  const num = (s: string) => parseDecimal(s) ?? 0;
 
   function rankStatus(rank: number): { ok: boolean; text: string; missing: string } {
     if (!edit) return { ok: true, text: "", missing: "" };
@@ -386,15 +388,7 @@
   {#if !contracts.length}
     <p class="muted">Aucun contrat d'assurance vie ou de PER. Ajoute-en un depuis Patrimoine pour désigner ses bénéficiaires.</p>
   {:else}
-    {#if spouse && !union}
-      <div class="alert" role="alert">
-        <div>
-          <b>Situation de couple non précisée</b> : mariés, pacsés ou en union libre, cela change tout (un concubin
-          n'est pas exonéré, seul un conjoint marié hérite). En attendant, vous êtes supposés mariés.
-        </div>
-        <button class="btn primary small" onclick={editCouple}>Préciser</button>
-      </div>
-    {/if}
+    <UnionNotice {union} consequence="Un concubin désigné bénéficiaire n'est pas exonéré : au-delà de 152 500 €, il paie des droits." />
     {#if withoutClause.length}
       <div class="alert" role="alert">
         <div>
@@ -758,7 +752,7 @@
                     </span>
                   {/if}
                   {#if row.other && row.b.right === "usufruit"}
-                    <label class="small">Né(e) le <input class="input" type="date" bind:value={row.b.birth_date} /></label>
+                    <label class="small">Né(e) le <DateField bind:value={row.b.birth_date} /></label>
                   {/if}
                   {#if row.other}<button type="button" class="link small" onclick={() => pickPerson(row, String(candidates[0]?.id ?? ""))} disabled={!candidates.length}>Choisir dans mes proches</button>{/if}
                 </div>
@@ -803,7 +797,7 @@
           <textarea class="input" rows="3" bind:value={e.c.clause_text} placeholder="Mon conjoint, à défaut mes enfants nés ou à naître, vivants ou représentés, par parts égales, à défaut mes héritiers."></textarea>
         </label>
         <label class="field narrow"><span>Relue le</span>
-          <input class="input" type="date" bind:value={e.c.reviewed_on} />
+          <DateField bind:value={e.c.reviewed_on} />
         </label>
       </details>
 
@@ -902,7 +896,7 @@
   .ben-row { display: grid; grid-template-columns: 1.3fr 1.2fr 1.4fr 84px 32px; gap: 6px; align-items: center; }
   .heirs { padding: 0 8px; }
   .ben-extra { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; color: var(--text-secondary); }
-  .ben-extra input[type="date"] { width: auto; display: inline-block; }
+  .ben-extra :global(.date-field) { width: 150px; display: inline-block; vertical-align: middle; }
   .rank-actions { display: flex; gap: 8px; }
   .pct { display: flex; align-items: center; gap: 4px; }
   .pct input { width: 64px; text-align: right; }

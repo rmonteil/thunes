@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   import { onMount } from "svelte";
   import Help from "./Help.svelte";
   import { DOC_KIND_LABELS, docsApi, errorMessage, fileSize, type Account, type DocKind, type DocumentEdit, type DocumentInfo } from "./api";
@@ -168,7 +169,7 @@
                   </select>
                 </label>
                 {/if}
-                <label class="field"><span>Date du document</span><input class="input" type="date" bind:value={form.doc_date} /></label>
+                <label class="field"><span>Date du document</span><DateField bind:value={form.doc_date} /></label>
                 <label class="field wide"><span>Note</span><input class="input" bind:value={form.note} placeholder="Original rangé dans le classeur bleu…" /></label>
                 <label class="check wide"><input type="checkbox" bind:checked={form.in_dossier} /> Joindre au dossier pour mes proches <Help topic="doc.dossier" /></label>
                 <div class="actions wide">

@@ -1858,33 +1858,6 @@ fn balance_forecast(inp: &Inputs, tracks: &[Track]) -> forecast::Forecast {
     forecast::forecast(inp.accounts, &balances, inp.operations, &cats, inp.weights, inp.today)
 }
 
-/// Une alerte par compte qui passerait à découvert : en tête de liste.
-fn overdraft_insights(f: &forecast::Forecast) -> Vec<Insight> {
-    f.overdrafts
-        .iter()
-        .map(|o| {
-            let day = |d: NaiveDate| format!("{} {}", d.day(), MONTHS_FR[d.month0() as usize]);
-            let before = o.date.pred_opt().unwrap_or(o.date);
-            Insight {
-                level: Level::Warning,
-                title: format!("Découvert probable le {} sur {}", day(o.date), o.account_name),
-                detail: format!(
-                    "D'après tes opérations régulières et tes dépenses habituelles, le solde descendrait jusqu'à {} le {}{}. Un virement de {} avant le {} l'éviterait.",
-                    euros(o.lowest_cents),
-                    day(o.lowest_date),
-                    o.cause.as_deref().map(|c| format!(" (après « {c} »)")).unwrap_or_default(),
-                    euros(o.top_up_cents),
-                    day(before),
-                ),
-                action: InsightAction::view("Voir le solde prévu", "budget", Some("flux")),
-            }
-        })
-        .collect()
-}
-
-const MONTHS_FR: [&str; 12] = [
-    "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre",
-];
 
 // ------------------------------------------------------------------ assemblage
 
@@ -1954,7 +1927,8 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         });
     }
     let forecast = balance_forecast(inp, &tracks);
-    insights.splice(0..0, overdraft_insights(&forecast));
+    // Le découvert prévu n'est pas un conseil mais une échéance : il vit dans
+    // « À faire › Bientôt » (gaps.rs, point `overdraft:`), et nulle part ailleurs.
     Indicators {
         forecast,
         as_of: inp.today,

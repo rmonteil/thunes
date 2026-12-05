@@ -14,12 +14,13 @@
     type RulePreview,
     type RuleSens,
   } from "./api";
+  import Autocomplete from "./Autocomplete.svelte";
   import Help from "./Help.svelte";
   import { onMount } from "svelte";
   import { DraftKeeper } from "./drafts.svelte";
   import SavedBadge from "./SavedBadge.svelte";
   import { RULE_HELP as H } from "./help";
-  import { MATCH_KINDS, RULE_CHOICES, describeRule, keyLabel, keyToCategory, ruleValue } from "./financeLabels";
+  import { MATCH_KINDS, RULE_GROUPS, describeRule, keyLabel, keyToCategory, patternSuggestions, ruleValue } from "./financeLabels";
   import { amountField, date, money, parseAmount } from "./format";
 
   let {
@@ -157,7 +158,17 @@
   function restore(f: Fields) {
     ({ pattern, kind, except, sens, amountMode, minText, maxText, accountId, category, reclassify, more } = f);
   }
+  /** Motifs tirés des libellés des opérations (non classées d'abord). */
+  let suggestions = $state<ReturnType<typeof patternSuggestions>>([]);
+  function pickPattern(label: string) {
+    const s = suggestions.find((x) => x.label === label);
+    if (s) kind = s.kind;
+  }
+
   onMount(async () => {
+    api.operationsOverview(null, { limit: 3000, sort: "date_desc" })
+      .then((o) => (suggestions = patternSuggestions(o.operations)))
+      .catch(() => {});
     pristine = $state.snapshot(fields()) as Fields;
     const d = await keeper.load();
     // Une règle existante : repris seulement si c'est bien la même règle.
@@ -205,8 +216,8 @@
           <select class="input kind" bind:value={kind} aria-label="Comparaison">
             {#each MATCH_KINDS as m}<option value={m.value}>{m.label}</option>{/each}
           </select>
-          <!-- svelte-ignore a11y_autofocus -->
-          <input class="input grow" bind:value={pattern} placeholder="CB CARREFOUR" aria-label="Texte à chercher" autofocus={!init.pattern} />
+          <div class="grow"><Autocomplete bind:value={pattern} placeholder="CB CARREFOUR" label="Texte à chercher" autofocus={!init.pattern}
+            options={suggestions} onpick={pickPattern} /></div>
         </div>
       </div>
 
@@ -214,7 +225,7 @@
         <span>Alors classer en <Help entry={H.category} /></span>
         <select class="input" bind:value={category} aria-label="Catégorie">
           <option value="" disabled>Choisir une catégorie…</option>
-          {#each RULE_CHOICES as c}<option value={c.value}>{c.label}</option>{/each}
+          {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
         </select>
       </label>
 

@@ -6,10 +6,8 @@
   import { SECTIONS, SETTINGS, hiddenCount, visibleSubs, type Household, type Section } from "./pages";
   import { go, nav, tabOf } from "./nav.svelte";
   import { menu, setShowAll } from "./menu.svelte";
-  import { gaps } from "./gaps.svelte";
   import { ago } from "./format";
   import { work } from "./drafts.svelte";
-  import ImportJobs from "./ImportJobs.svelte";
 
   let {
     household,
@@ -32,7 +30,6 @@
   } = $props();
 
   const hidden = $derived(hiddenCount(household, menu.showAll));
-  const essentials = $derived(gaps.report?.gaps.filter((g) => g.weight === "essentiel").length ?? 0);
 
   const isOn = (s: Section) => nav.view === s.view;
   const subOn = (s: Section, tab: string) => nav.view === s.view && tabOf(s.view) === tab;
@@ -53,7 +50,6 @@
         aria-current={isOn(s) && !subs.length ? "page" : undefined}
         onclick={() => go(s.view, subs.length && !subs.some((x) => x.tab === tabOf(s.view)) ? subs[0].tab : undefined)}>
         <span class="ico"><Icon name={s.icon} /></span>{s.label}
-        {#if s.view === "accueil" && essentials}<span class="badge" title="{essentials} point{essentials > 1 ? 's' : ''} essentiel{essentials > 1 ? 's' : ''} à compléter">{essentials}</span>{/if}
       </button>
       {#each subs as sub (sub.tab)}
         <button class="sub" class:active={subOn(s, sub.tab)} aria-current={subOn(s, sub.tab) ? "page" : undefined}
@@ -70,8 +66,6 @@
   </div>
 
   <div class="spacer"></div>
-
-  <ImportJobs />
 
   {#if hasLinks}
     <button class="item sync" disabled={syncing} onclick={onSync} title="Synchroniser Coinbase, Binance et les banques">
@@ -122,7 +116,6 @@
   .sub .lbl { flex: 1; min-width: 0; text-shadow: none; }
   .sub.active .lbl { text-shadow: 0.35px 0 0 currentColor, -0.35px 0 0 currentColor; }
   .sub .count { font-size: 11px; font-weight: 600; min-width: 18px; padding: 0 5px; border-radius: 9px; text-align: center; background: var(--accent, #3b6); color: #fff; line-height: 17px; }
-  .badge { margin-left: auto; background: var(--accent-fill); color: #fff; border-radius: 999px; font-size: 11px; font-weight: 650; padding: 0 7px; line-height: 18px; }
   .more { margin-top: 8px; padding: 5px 10px 5px 38px; color: var(--link); font-size: 12.5px; }
   .more:hover { text-decoration: underline; }
   .spacer { flex: 1; min-height: 12px; }

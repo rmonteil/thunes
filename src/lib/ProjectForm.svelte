@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   // Saisie d'un projet d'épargne : quoi, combien, pour quand, où est l'argent,
   // combien par mois. L'effort nécessaire se calcule pendant la frappe.
   import { onMount, untrack } from "svelte";
@@ -220,7 +221,7 @@
       </label>
       <label class="field">
         <span>Pour quand ? <em class="opt">facultatif</em> <Help entry={PROJECT_HELP.date} /></span>
-        <input class="input" type="date" min={today()} bind:value={date} />
+        <DateField min={today()} bind:value={date} />
       </label>
     </div>
 

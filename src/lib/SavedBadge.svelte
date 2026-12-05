@@ -47,7 +47,7 @@
       {:else}
         <b>Brouillon enregistré {time(keeper.savedAt)}.</b>
       {/if}
-      Tu peux fermer : tu reprendras ici, ou depuis « À reprendre ».
+      Tu peux fermer : tu reprendras ici, ou depuis « À faire ».
     </span>
   {:else}
     <span class="dot">✓</span>

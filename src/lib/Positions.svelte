@@ -8,6 +8,7 @@
   import { DraftKeeper, refreshWork } from "./drafts.svelte";
   import { hostImport, reading as isReading, runImport } from "./imports.svelte";
   import { dropzone } from "./drop.svelte";
+  import SheetSection from "./SheetSection.svelte";
   import { INDICES, KIND_LABEL, SECTORS, isinProblem, looksLikeIsin, parseNumber, pct, qty, unitPrice } from "./securities";
 
   let { account, onChanged, onLines = () => {} }: { account: Account; onChanged: () => void; onLines?: (n: number) => void } = $props();
@@ -16,6 +17,15 @@
   let error = $state("");
   let info = $state("");
   let refreshing = $state(false);
+  /** Section dépliée : toujours quand il y a des lignes (repliable seulement quand le compte n'en a pas). */
+  let open = $state(false);
+  /** État des cours, sous le titre de la section : date du dernier cours connu. */
+  const status = $derived.by(() => {
+    if (!view?.lines.length) return "facultatif : la valeur suit les cours";
+    if (refreshing) return "mise à jour des cours…";
+    const last = view.lines.map((l) => l.price_date).filter((d): d is string => !!d).sort().pop();
+    return last ? `cours du ${date(last)}` : "cours inconnus";
+  });
 
   async function load() {
     view = await api.positionsView(account.id);
@@ -37,7 +47,7 @@
             ? `Cours non mis à jour (${r.error}) : la valeur garde les derniers cours connus.`
             : r.missing.length
               ? `Cours introuvable pour ${r.missing.join(", ")} : saisis-le à la main en cliquant sur la ligne.`
-              : "Cours à jour.";
+              : "";
       }
     } catch (e) {
       error = errorMessage(e);
@@ -176,6 +186,7 @@
 
   // ------------------------------------------------------------ espèces
   let cashInput = $state("");
+  let editCash = $state(false);
   async function saveCash() {
     const c = cashInput.trim() ? parseEuros(cashInput) : 0;
     if (c === null || c < 0) return void (error = "Espèces invalides : écris par exemple 80 ou 1 250,50.");
@@ -278,6 +289,7 @@
       view = r.view;
       await dropImport();
       info = `✓ ${r.saved.added} opération(s) et ${r.lines} ligne(s) enregistrées.`;
+      setTimeout(() => (info = ""), 6000);
       onChanged();
       refreshQuotes(true);
     } catch (err) {
@@ -321,17 +333,23 @@
         : "cours inconnu";
 </script>
 
-<section class="positions" use:dropzone={{ accept: [".pdf", ".csv", ".txt"], multiple: true, label: "des avis d'opéré, relevés de coupons ou positions", disabled: reading, onFiles: readFiles }}>
-  <div class="head">
-    <h3 class="muted">Lignes du portefeuille <Help topic="position.import" /></h3>
-    {#if view?.lines.length}
-      <button class="btn ghost small" disabled={refreshing} onclick={() => refreshQuotes(true)}>{refreshing ? "Cours…" : "⟳ Cours"}</button>
-    {/if}
-  </div>
+{#snippet tools()}
+  {#if view?.lines.length}
+    <button class="btn ghost small" disabled={refreshing} onclick={() => refreshQuotes(true)} title="Mettre à jour les cours maintenant">{refreshing ? "Cours…" : "⟳ Cours"}</button>
+  {/if}
+  {#if !adding && !preview}
+    <button class="btn ghost small" disabled={reading} onclick={() => fileInput?.click()} title="Avis d'opéré, relevés de coupons BoursoBank ou fichier de positions">{reading ? "Lecture…" : "Importer"}</button>
+    <button class="btn small" onclick={() => { adding = true; query = ""; hits = []; }}>+ Ligne</button>
+  {/if}
+{/snippet}
+
+<div class="positions" use:dropzone={{ accept: [".pdf", ".csv", ".txt"], multiple: true, label: "des avis d'opéré, relevés de coupons ou positions", disabled: reading, onFiles: readFiles }}>
+<SheetSection title="Portefeuille" id="positions" summary={view?.lines.length ? "" : status} collapsible={!view?.lines.length} bind:open actions={tools}>
+  <input bind:this={fileInput} type="file" multiple accept=".pdf,.csv,.txt" hidden onchange={(e) => { readFiles([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ""; }} />
 
   {#if view && !view.lines.length && !adding && !preview}
     <p class="muted small-note">
-      Facultatif : note tes titres (ETF, actions) et leur quantité, et la valeur du compte se met à jour toute seule avec les cours de la bourse. Tu verras aussi où ton argent est placé (pays, secteurs) et les frais de tes fonds.
+      Facultatif : note tes titres et leur quantité, et la valeur du compte suivra les cours de la bourse. Tu peux aussi glisser ici tes avis d'opéré. <Help topic="position.lines" />
     </p>
   {/if}
 
@@ -376,7 +394,7 @@
             <button class="line" onclick={() => startEdit(l)} title="Modifier la quantité, le prix de revient ou le cours">
               <span class="name" title="{l.security.name} · {l.security.isin} · {KIND_LABEL[l.security.kind]}{l.security.ter !== null ? ` · frais ${pct(l.security.ter, 2)} par an` : ''}">{l.security.name}</span>
               <span class="num right">{l.price_source === "pru" || !l.price ? "≈ " : ""}{money(l.value_cents)}</span>
-              <span class="muted small-note" class:warn={l.stale}>{qty(l.position.quantity)} × {unitPrice(l.price)} · {priceNote(l)}</span>
+              <span class="muted small-note sub" class:warn={l.stale}>{qty(l.position.quantity)} × {unitPrice(l.price)}{l.stale || l.price_source !== "marche" ? ` · ${priceNote(l)}` : ""}</span>
               <span class="num right small-note" class:up={(l.gain_cents ?? 0) > 0} class:down={(l.gain_cents ?? 0) < 0}>
                 {#if l.gain_cents !== null}{signedMoney(l.gain_cents)}{l.gain_pct !== null ? ` (${pct(l.gain_pct)})` : ""}{:else}<span class="muted">PRU ?</span>{/if}
               </span>
@@ -384,22 +402,33 @@
           {/if}
         </li>
       {/each}
+      <li>
+        {#if editCash}
+          <div class="cash-edit">
+            <label class="field"><span>Espèces sur le compte <Help topic="position.cash" /></span>
+              <span class="money"><input class="input num" bind:value={cashInput} inputmode="decimal" placeholder="0" use:focusNow
+                onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveCash().then(() => (editCash = false)); } if (e.key === "Escape") { e.stopPropagation(); editCash = false; } }} /></span></label>
+            <button type="button" class="btn ghost small" onclick={() => (editCash = false)}>Annuler</button>
+            <button type="button" class="btn primary small" onclick={() => saveCash().then(() => (editCash = false))}>OK</button>
+          </div>
+        {:else}
+          <button class="line" onclick={() => { cashInput = view?.cash_cents ? (view.cash_cents / 100).toFixed(2).replace(".", ",") : ""; editCash = true; }} title="Modifier les espèces">
+            <span class="name">Espèces</span>
+            <span class="num right">{money(view.cash_cents)}</span>
+            <span class="muted small-note sub">argent pas encore investi</span>
+            <span></span>
+          </button>
+        {/if}
+      </li>
     </ul>
-    <div class="total">
-      <span>Titres + espèces</span>
-      <b class="num">{money(view.total_cents)}</b>
-    </div>
     {#if view.gain_cents !== null}
-      <p class="small-note">Gain sur tes titres actuels <Help topic="position.gain" /> : <b class:up={view.gain_cents > 0} class:down={view.gain_cents < 0}>{signedMoney(view.gain_cents)}</b> sur {money(view.cost_cents ?? 0)} de prix de revient{view.dividends_cents ? `, plus ${money(view.dividends_cents)} de dividendes reçus` : ""}.</p>
+      <div class="gain-row">
+        <span>Gain sur tes titres <Help topic="position.gain" /></span>
+        <b class="num" class:up={view.gain_cents > 0} class:down={view.gain_cents < 0}>{signedMoney(view.gain_cents)}</b>
+        <span class="muted small-note">sur {money0(view.cost_cents ?? 0)} de prix de revient</span>
+        {#if view.dividends_cents}<span class="muted small-note right">+ {money0(view.dividends_cents)} de dividendes</span>{:else}<span></span>{/if}
+      </div>
     {/if}
-    <p class="muted small-note">La valeur du compte suit ces lignes chaque jour. Une valeur saisie à la main pour aujourd'hui reste prioritaire.</p>
-  {/if}
-
-  {#if view && (view.lines.length || adding)}
-    <label class="field cash">
-      <span>Espèces sur le compte <Help topic="position.cash" /></span>
-      <span class="money"><input class="input num" bind:value={cashInput} inputmode="decimal" placeholder="0" onchange={saveCash} /></span>
-    </label>
   {/if}
 
   {#if adding}
@@ -434,6 +463,12 @@
         <button class="btn primary small" disabled={!(picked || unknownIsin) || !newQty.trim()}>Ajouter la ligne</button>
       </div>
     </form>
+    {#if !view?.lines.length}
+      <label class="field cash">
+        <span>Espèces sur le compte <Help topic="position.cash" /></span>
+        <span class="money"><input class="input num" bind:value={cashInput} inputmode="decimal" placeholder="0" onchange={saveCash} /></span>
+      </label>
+    {/if}
   {/if}
 
   {#if preview}
@@ -476,17 +511,15 @@
     </div>
   {/if}
 
-  {#if !adding && !preview}
-    <div class="actions start">
-      <button class="btn small" onclick={() => { adding = true; query = ""; hits = []; }}>+ Ajouter une ligne</button>
-      <button class="btn ghost small" disabled={reading} onclick={() => fileInput?.click()}>{reading ? "Lecture…" : "Importer des avis d'opéré"}</button>
-      <input bind:this={fileInput} type="file" multiple accept=".pdf,.csv,.txt" hidden onchange={(e) => { readFiles([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ""; }} />
+  {#if view?.lines.length || view?.txs}
+    <div class="foot">
+      {#if view?.txs}
+        <button class="link small-note" onclick={toggleTxs} aria-expanded={showTxs}>{showTxs ? "▾" : "▸"} {view.txs} opération{view.txs > 1 ? "s" : ""} importée{view.txs > 1 ? "s" : ""}{view.dividends_cents ? ` · ${money0(view.dividends_cents)} de dividendes` : ""}</button>
+      {:else}<span></span>{/if}
+      {#if view?.lines.length}<span class="muted small-note">{status}</span>{/if}
     </div>
-    <p class="muted small-note drop-hint">Ou glisse ici tes PDF BoursoBank (avis d'opéré, relevés de coupons) ou un fichier de positions.</p>
   {/if}
-
   {#if view?.txs}
-    <button class="link small-note" onclick={toggleTxs}>{showTxs ? "Masquer" : "Voir"} les {view.txs} opération(s) importée(s){view.dividends_cents ? ` · ${money0(view.dividends_cents)} de dividendes` : ""}</button>
     {#if showTxs}
       <ul class="txs">
         {#each txs as t (t.id)}
@@ -502,12 +535,11 @@
 
   {#if info}<p class="field-ok small-note" role="status">{info}</p>{/if}
   {#if error}<p class="field-error">{error}</p>{/if}
-</section>
+</SheetSection>
+</div>
 
 <style>
-  .positions { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
-  .head { display: flex; justify-content: space-between; align-items: center; }
-  h3 { font-size: 12px; font-weight: 500; margin: 0; }
+  .positions { display: flex; flex-direction: column; flex: none; }
   .small-note { font-size: 12px; }
   p { margin: 0; }
   ul { list-style: none; margin: 0; padding: 0; }
@@ -518,12 +550,16 @@
   .name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .right { text-align: right; }
   .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .total { display: flex; justify-content: space-between; font-size: 13px; padding-top: 2px; }
+  .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .gain-row { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; font-size: 13px; align-items: baseline; }
+  .foot { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .foot .muted::first-letter { text-transform: uppercase; }
+  .cash-edit { display: flex; gap: 8px; align-items: flex-end; padding: 6px 0; }
+  .cash-edit .field { flex: 1; }
   .edit, .add, .preview { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
   .actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
-  .actions.start { justify-content: flex-start; }
   .grow { flex: 1; }
   .search { position: relative; }
   .hits { position: absolute; top: 100%; left: 0; right: 0; z-index: 5; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow); max-height: 260px; overflow-y: auto; }
@@ -538,9 +574,8 @@
   .up { color: var(--good); }
   .down { color: var(--bad); }
   .muted { color: var(--text-secondary); }
-  .drop-hint { margin-top: -2px; }
   .pct { position: relative; display: block; }
   .pct .input { width: 100%; padding-right: 28px; text-align: right; }
   .pct em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); font-size: 12px; }
-  :global(.positions.drop-over) { outline: 2px dashed var(--accent); outline-offset: 4px; }
+  :global(.positions.drop-over) { outline: 2px dashed var(--accent); outline-offset: 2px; border-radius: var(--radius); }
 </style>

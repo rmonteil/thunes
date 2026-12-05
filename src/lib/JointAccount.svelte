@@ -10,7 +10,7 @@
     type Account, type JointOverview, type JointPlan, type JointSettings, type Person, type PlanInput, type SplitMode,
   } from "./api";
   import Avatar from "./Avatar.svelte";
-  import { date, money, money0, shareOf, signedMoney } from "./format";
+  import { date, decimalField, money, money0, parseDecimal, shareOf, signedMoney } from "./format";
 
   let {
     accounts = [],
@@ -339,8 +339,9 @@
                 </td>
                 {#if draft.mode === "parts"}
                   <td class="right">
-                    <span class="pct inline"><input class="input sm" type="number" min="0" max="100" step="1" aria-label="Part de {nameOf(p.person_id)}"
-                      value={(p.share_bp ?? 0) / 100} onchange={(e) => (p.share_bp = Math.round((parseFloat(e.currentTarget.value) || 0) * 100))} /></span>
+                    <span class="pct inline"><input class="input sm" inputmode="decimal" aria-label="Part de {nameOf(p.person_id)}"
+                      value={decimalField((p.share_bp ?? 0) / 100)}
+                      onchange={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null && v >= 0 && v <= 100) p.share_bp = Math.round(v * 100); else e.currentTarget.value = decimalField((p.share_bp ?? 0) / 100); }} /></span>
                   </td>
                 {/if}
                 <td class="right amount">{c ? money(c.amount_cents) : "—"}<small class="muted">{c ? shareOf(c.share) : ""}</small></td>

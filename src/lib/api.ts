@@ -36,6 +36,48 @@ export interface Valuation {
   invested_cents: number | null;
 }
 
+/** D'où vient un point de l'encours (voir `thunes_core::history::Origin`). */
+export type HistoryOrigin = "saisi" | "synchro" | "releve" | "calcule" | "estime" | "cours" | "crypto" | "marche";
+
+export interface HistoryPoint {
+  date: string;
+  value_cents: number;
+  invested_cents: number | null;
+  origin: HistoryOrigin;
+}
+
+export interface HistoryMonth extends HistoryPoint {
+  month: string; // AAAA-MM
+  change_cents: number | null;
+}
+
+export interface HistoryMovement {
+  date: string;
+  amount_cents: number;
+  label: string;
+  kind: "operation" | "versement" | "retrait";
+  valuation_id: number | null;
+  operation_id: number | null;
+}
+
+export interface HistoryMismatch {
+  valuation_id: number;
+  date: string;
+  stored_cents: number;
+  computed_cents: number;
+  reference_date: string;
+}
+
+/** Historique d'un compte : encours, un solde par mois, mouvements à part. */
+export interface AccountHistory {
+  points: HistoryPoint[];
+  months: HistoryMonth[];
+  movements: HistoryMovement[];
+  mismatches: HistoryMismatch[];
+  from_operations: boolean;
+  deposits: boolean;
+}
+
 export interface Change {
   days: number;
   delta_cents: number;
@@ -640,6 +682,8 @@ export interface RetirementRecord {
   claim_age_months: number | null;
   children: number | null;
   current_pension_cents: number | null;
+  /** La situation a été choisie : « Touches-tu déjà ta retraite ? » n'est plus posée. */
+  status_confirmed: boolean;
   note: string;
 }
 
@@ -679,6 +723,8 @@ export interface RetirementEstimate {
   notes: string[];
   missing: { field: string; label: string }[];
   already_retired: boolean;
+  /** Retraité : d'où vient la pension versée (le budget est la source unique). */
+  pension_source: "aucune" | "budget" | "saisie" | "inconnue";
 }
 
 export interface PersonRetirement {
@@ -686,6 +732,10 @@ export interface PersonRetirement {
   record: RetirementRecord;
   estimate: RetirementEstimate | null;
   payslip_years: number[];
+  /** Pension nette mensuelle inscrite au budget pour cette personne. */
+  budget_pension_cents: number | null;
+  /** 62 ans ou plus, rien de saisi : demander si la retraite est déjà touchée. */
+  ask_retired: boolean;
 }
 
 export interface RetirementOverview {
@@ -1709,6 +1759,10 @@ export interface DataGap {
   why: string;
   fix: GapFix | null;
   account_id: number | null;
+  /** Date limite d'une échéance (rubrique « echeances »), « AAAA-MM-JJ ». */
+  due: string | null;
+  /** Faux pour les points qui changent tout le calcul (statut du couple). */
+  dismissable: boolean;
 }
 export interface GapsReport {
   score: number;
@@ -1725,13 +1779,18 @@ export interface BackgroundPrefs {
   background_sync: boolean;
   sync_hours: number;
   hint_shown: boolean;
+  /** Familles de rappels coupées. */
+  muted: ReminderFamily[];
 }
+export type ReminderFamily = "echeances" | "comptes" | "sauvegarde" | "travaux";
 export interface BackgroundView {
   prefs: BackgroundPrefs;
   autostart: boolean;
   tray_available: boolean;
   last_auto_sync: string | null;
   next_reminder: string | null;
+  /** Prochain rappel de chaque famille (connu coffre ouvert). */
+  next_by_family: Partial<Record<ReminderFamily, string>>;
 }
 
 export const api = {
@@ -1774,6 +1833,7 @@ export const api = {
     invoke<Account>("update_account", { id, input, archived }),
   deleteAccount: (id: number) => invoke<void>("delete_account", { id }),
   listValuations: (accountId: number) => invoke<Valuation[]>("list_valuations", { accountId }),
+  accountHistory: (accountId: number) => invoke<AccountHistory>("account_history", { accountId }),
   setValuation: (accountId: number, date: string, valueCents: number, investedCents: number | null = null) =>
     invoke<Valuation>("set_valuation", { accountId, date, valueCents, investedCents }),
   deleteValuation: (id: number) => invoke<void>("delete_valuation", { id }),
@@ -1844,6 +1904,7 @@ export const api = {
   retirementOverview: (scope?: Scope) => invoke<RetirementOverview>("retirement_overview", { scope: scope ?? null }),
   retirementPreview: (record: RetirementRecord) => invoke<RetirementEstimate | null>("retirement_preview", { record }),
   saveRetirementRecord: (record: RetirementRecord) => invoke<void>("save_retirement_record", { record }),
+  setBudgetPension: (personId: number, monthlyCents: number) => invoke<void>("set_budget_pension", { personId, monthlyCents }),
   retirementRead: (bytes: number[]) => invoke<StatementDraft>("retirement_read", { bytes }),
   saveScenarios: (scenarios: Scenario[]) => invoke<void>("save_scenarios", { scenarios }),
   runProjections: (scenarios: Scenario[], scope?: Scope) =>
@@ -1876,7 +1937,8 @@ export const api = {
   deletePayExtra: (id: number) => invoke<void>("delete_pay_extra", { id }),
   payslipRead: (bytes: number[]) => invoke<PayslipDraft[]>("payslip_read", { bytes }),
   payslipQueue: () => invoke<QueuedPayslip[]>("payslip_queue"),
-  enqueuePayslips: (items: QueuedPayslip[], includeSaved: boolean) => invoke<QueueAdd>("enqueue_payslips", { items, includeSaved }),
+  enqueuePayslips: (items: QueuedPayslip[], includeSaved: boolean, saveComplete = false) =>
+    invoke<QueueAdd>("enqueue_payslips", { items, includeSaved, saveComplete }),
   setPayslipQueue: (queue: QueuedPayslip[]) => invoke<void>("set_payslip_queue", { queue }),
   operationsReview: (scope: Scope | null) => invoke<OperationsReview>("operations_review", { scope }),
   markOperationsReviewed: (ids: number[]) => invoke<void>("mark_operations_reviewed", { ids }),
@@ -1899,7 +1961,8 @@ export const api = {
   nextInvoiceNumber: (activityId: number) => invoke<string>("next_invoice_number", { activityId }),
   invoiceRead: (bytes: number[], activityId: number) => invoke<InvoiceDraft>("invoice_read", { bytes, activityId }),
   invoiceQueue: () => invoke<QueuedInvoice[]>("invoice_queue"),
-  enqueueInvoices: (items: QueuedInvoice[], includeSaved: boolean) => invoke<InvoiceQueueAdd>("enqueue_invoices", { items, includeSaved }),
+  enqueueInvoices: (items: QueuedInvoice[], includeSaved: boolean, saveComplete = false) =>
+    invoke<InvoiceQueueAdd>("enqueue_invoices", { items, includeSaved, saveComplete }),
   setInvoiceQueue: (queue: QueuedInvoice[]) => invoke<void>("set_invoice_queue", { queue }),
   linkFreelanceBudget: (personId: number, linked: boolean) => invoke<void>("link_freelance_budget", { personId, linked }),
   saveFinanceProfile: (profile: FinanceProfile) => invoke<void>("save_finance_profile", { profile }),
@@ -2059,6 +2122,7 @@ export interface QueuedInvoice {
   draft: InvoiceDraft;
 }
 export interface InvoiceQueueAdd {
+  saved: AutoSaved[];
   queue: QueuedInvoice[];
   added: number;
   already_queued: number;
@@ -2129,7 +2193,21 @@ export interface FreelanceOverview {
   links: { person_id: number; linked: boolean; manual_monthly_cents: number }[];
   persons: number[];
 }
+/** Document importé enregistré directement (récapitulatif de fin d'import). */
+export interface AutoSaved {
+  id: number;
+  file: string;
+  /** Mois du bulletin, numéro de la facture. */
+  key: string;
+  /** Employeur, client. */
+  party: string;
+  amount_cents: number;
+  /** Détails facultatifs absents, à compléter plus tard. */
+  missing: string[];
+}
+
 export interface QueueAdd {
+  saved: AutoSaved[];
   queue: QueuedPayslip[];
   added: number;
   already_queued: number;
@@ -2307,6 +2385,8 @@ export interface SalaryAdvice {
   notes: string[];
 }
 export interface SalaryOverview {
+  /** Bulletins importés à qui il manque un détail facultatif, du plus récent au plus ancien. */
+  to_complete: { id: number; missing: string[] }[];
   report: SalaryReport;
   advice: SalaryAdvice;
   payslips: Payslip[];

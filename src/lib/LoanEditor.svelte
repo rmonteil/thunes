@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   import { dropzone } from "./drop.svelte";
   // Un prêt d'un bien : saisie guidée, aperçu de l'échéance et import du tableau de la banque.
   import { api, errorMessage, type LoanKind, type LoanSummary, type ParsedTable } from "./api";
@@ -166,7 +167,7 @@
       {#if !table.dates_found}
         <label class="field inline">
           <span>Le fichier n'indique pas les dates : 1re échéance le</span>
-          <input class="input" type="date" value={table.first_due} onchange={(e) => read((e.currentTarget as HTMLInputElement).value)} />
+          <DateField value={table.first_due} onchange={(v) => read(v)} />
         </label>
       {/if}
       {#if gap && Math.abs(gap.bank - gap.ours) > 100}
@@ -238,7 +239,7 @@
     </label>
     <label class="field">
       <span>1re échéance <Help entry={H.debut} /></span>
-      <input class="input" type="date" bind:value={draft.firstDue} />
+      <DateField bind:value={draft.firstDue} />
       {#if !draft.firstDue && purchaseDate}<small class="muted">Par défaut : {date(addMonths(purchaseDate, 1))}, un mois après l'achat</small>{/if}
       {#if warn.firstDue}<small class="field-warn">{warn.firstDue}</small>{/if}
     </label>
@@ -337,7 +338,7 @@
         {#each draft.prepayments as p, i (i)}
           {@const max = maxPenalty(draft, p.amount)}
           <div class="row">
-            <input class="input" type="date" bind:value={p.date} aria-label="Date du remboursement" />
+            <DateField bind:value={p.date} aria-label="Date du remboursement" />
             <input class="input num" bind:value={p.amount} placeholder="Montant" inputmode="decimal" aria-label="Montant remboursé" />
             <select class="input" bind:value={p.keep} aria-label="Effet du remboursement">
               <option value={true}>même mensualité, fin plus tôt</option>

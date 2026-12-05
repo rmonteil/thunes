@@ -328,7 +328,7 @@
     {#if progress.phase === "fini" && items.length}<SavedBadge keeper={keeper as DraftKeeper<unknown>} what="la sélection" onDiscard={abandon} />{/if}
   </div>
   <button class="btn ghost" onclick={onClose} disabled={progress.phase === "enregistrement"}
-    title="La sélection reste en brouillon : tu la retrouves ici ou dans « À reprendre »">Fermer</button>
+    title="La sélection reste en brouillon : tu la retrouves ici ou dans « À faire »">Fermer</button>
 </section>
 
 {#if progress.phase === "lecture" || progress.phase === "enregistrement"}
