@@ -10,6 +10,7 @@ mod joint;
 mod operations;
 mod people;
 mod projections;
+mod projects;
 mod salary;
 mod sync;
 
@@ -485,6 +486,12 @@ pub fn run() {
             joint::delete_joint_plan,
             joint::set_joint_paid,
             salary::salary_overview,
+            projects::projects_overview,
+            projects::save_project,
+            projects::delete_project,
+            projects::add_to_project,
+            projects::set_project_done,
+            projects::project_checks,
             salary::save_payslip,
             salary::delete_payslip,
             salary::payslip_checks,

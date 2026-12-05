@@ -1,0 +1,231 @@
+<script lang="ts">
+  // Objectifs › Mon plan d'épargne › « Mes projets » : voyage, voiture, apport…
+  // Un seul moteur (thunes_core::projects) : le plan d'épargne reprend l'effort
+  // mensuel total, l'épargne de précaution ignore l'argent réservé ici.
+  import { api, errorMessage, type Account, type Project, type ProjectKind, type ProjectStatus, type ProjectsSummary, type Scope } from "./api";
+  import { amountField, money0, parseAmount } from "./format";
+  import { nav, openAccount } from "./nav.svelte";
+  import { takeResume } from "./drafts.svelte";
+  import ProjectForm from "./ProjectForm.svelte";
+
+  let { scope, version = 0, onChange = () => {} }: { scope: Scope; version?: number; onChange?: () => void } = $props();
+
+  let sum = $state<ProjectsSummary | null>(null);
+  let accounts = $state<Account[]>([]);
+  let error = $state("");
+  let editing = $state<{ project: Project | null; preset: ProjectKind | null } | null>(null);
+  let adding = $state<number | null>(null);
+  let addValue = $state("");
+  let addInput = $state<HTMLInputElement>();
+  let showDone = $state(false);
+  let tick = $state(0);
+
+  $effect(() => {
+    void version;
+    void tick;
+    const s = JSON.parse(JSON.stringify(scope)) as Scope;
+    api.projectsOverview(s).then((x) => { sum = x; error = ""; }).catch((e) => (error = errorMessage(e)));
+    api.listAccounts().then((a) => (accounts = a)).catch(() => {});
+  });
+
+  // Arrivée depuis le menu « + » ou la reprise d'un brouillon.
+  $effect(() => {
+    if (nav.intent === "new_project") {
+      nav.intent = null;
+      editing = { project: null, preset: null };
+    }
+  });
+  $effect(() => {
+    if (!sum) return;
+    const r = takeResume("project");
+    if (!r) return;
+    const id = Number(r.split(":")[1]);
+    const p = [...sum.projects, ...sum.done].find((x) => x.project.id === id)?.project ?? null;
+    editing = { project: p, preset: null };
+  });
+
+  function refresh() {
+    tick++;
+    onChange();
+  }
+
+  const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+  const monthLabel = (iso: string) => {
+    const [y, m] = iso.split("-").map(Number);
+    return `${MONTHS[m - 1]} ${y}`;
+  };
+  const inMonths = (m: number) => (m >= 24 && m % 12 === 0 ? `${m / 12} ans` : m >= 12 ? `${Math.floor(m / 12)} an${m >= 24 ? "s" : ""}${m % 12 ? ` et ${m % 12} mois` : ""}` : `${m} mois`);
+
+  const BADGE: Record<ProjectStatus["state"], { label: string; cls: string }> = {
+    atteint: { label: "Montant réuni", cls: "good" },
+    a_l_heure: { label: "Dans les temps", cls: "good" },
+    en_retard: { label: "En retard", cls: "warn" },
+    depasse: { label: "Date passée", cls: "warn" },
+    sans_date: { label: "Sans date", cls: "neutral" },
+    realise: { label: "Réalisé", cls: "neutral" },
+  };
+
+  function startAdd(id: number) {
+    adding = id;
+    addValue = "";
+    setTimeout(() => addInput?.focus(), 0);
+  }
+  async function confirmAdd(id: number) {
+    const c = parseAmount(addValue);
+    if (!c) {
+      adding = null;
+      return;
+    }
+    try {
+      await api.addToProject(id, c);
+      adding = null;
+      refresh();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  async function setDone(id: number, done: boolean) {
+    try {
+      await api.setProjectDone(id, done);
+      refresh();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  const EXAMPLES: { kind: ProjectKind; label: string }[] = [
+    { kind: "voyage", label: "Un voyage" },
+    { kind: "voiture", label: "Une voiture" },
+    { kind: "apport", label: "L'apport d'un achat immobilier" },
+    { kind: "travaux", label: "Des travaux" },
+  ];
+</script>
+
+<section class="card projects">
+  <div class="card-head">
+    <h3>Mes projets</h3>
+    {#if sum && sum.projects.length}
+      <span class="muted small">{money0(sum.saved_cents)} réunis sur {money0(sum.target_cents)}{sum.monthly_cents ? ` · ${money0(sum.monthly_cents)} à mettre de côté par mois` : ""}</span>
+    {/if}
+    <button class="btn" onclick={() => (editing = { project: null, preset: null })}>+ Nouveau projet</button>
+  </div>
+  {#if error}<p class="error small">{error}</p>{/if}
+
+  {#if sum && !sum.projects.length}
+    <p class="muted">Un voyage, une voiture, l'apport d'un achat, des travaux : donne un nom, un montant et une date à ce que tu prépares. Thunes calcule l'effort par mois, te dit si tu es dans les temps, et l'intègre à ton plan d'épargne.</p>
+    <div class="examples">
+      {#each EXAMPLES as e}<button class="chip" onclick={() => (editing = { project: null, preset: e.kind })}>{e.label}</button>{/each}
+    </div>
+  {/if}
+
+  {#if sum}
+    {#each sum.notes as n}<p class="small {n.level === 'warning' ? 'field-warn' : 'muted'}">{n.text}</p>{/each}
+    <ul class="list">
+      {#each sum.projects as s (s.project.id)}
+        {@const b = BADGE[s.state]}
+        <li>
+          <div class="top">
+            <button class="name" onclick={() => (editing = { project: s.project, preset: null })} title="Modifier le projet">{s.project.name}</button>
+            <span class="badge {b.cls}">{b.label}</span>
+            <span class="grow"></span>
+            <span class="num"><b>{money0(s.saved_cents)}</b> <span class="muted">/ {money0(s.project.target_cents)}</span></span>
+          </div>
+          <div class="progress"><i class:full={s.progress >= 0.999} class:late={s.state === "en_retard" || s.state === "depasse"} style:width="{Math.round(s.progress * 100)}%"></i></div>
+          <div class="facts small">
+            {#if s.project.target_date}
+              <span>Pour {monthLabel(s.project.target_date)}{s.months_left ? `, dans ${inMonths(s.months_left)}` : ""}</span>
+            {/if}
+            {#if s.state === "atteint"}
+              <span>Tout est là.</span>
+            {:else if s.planned_monthly_cents > 0}
+              <span><b>{money0(s.planned_monthly_cents)}</b> par mois{s.project.monthly_cents && s.needed_monthly_cents && s.needed_monthly_cents !== s.planned_monthly_cents ? ` (il en faudrait ${money0(s.needed_monthly_cents)})` : ""}</span>
+              {#if s.eta && (s.state === "sans_date" || s.state === "en_retard")}<span>montant réuni vers {monthLabel(s.eta)}</span>{/if}
+            {:else if s.state === "sans_date"}
+              <span class="muted">Indique un effort par mois ou une date pour savoir quand tu y seras.</span>
+            {/if}
+            {#if s.account_name && s.project.account_id}
+              <button class="bridge" onclick={() => openAccount(s.project.account_id!)}>{s.project.whole_account ? "" : "part de "}{s.account_name}</button>
+            {/if}
+          </div>
+          {#each s.notes as n}<p class="small {n.level === 'warning' ? 'field-warn' : 'muted'}">{n.text}</p>{/each}
+          {#if s.state !== "atteint"}
+            <details class="small muted"><summary>Où placer cet argent ?</summary>{s.placement}</details>
+          {/if}
+          <div class="actions">
+            {#if adding === s.project.id}
+              <span class="money add"><input class="input" bind:this={addInput} bind:value={addValue} inputmode="decimal" placeholder="200" aria-label="Montant mis de côté"
+                onkeydown={(e) => { if (e.key === "Enter") confirmAdd(s.project.id); if (e.key === "Escape") adding = null; }}
+                onblur={() => { const c = parseAmount(addValue); if (c) addValue = amountField(c); }} /></span>
+              <button class="btn primary sm" onclick={() => confirmAdd(s.project.id)}>Ajouter</button>
+              <button class="btn ghost sm" onclick={() => (adding = null)}>Fermer</button>
+            {:else}
+              {#if !s.project.whole_account && s.state !== "atteint"}
+                <button class="bridge" onclick={() => startAdd(s.project.id)}>J'ai mis de côté</button>
+              {:else if s.project.whole_account && s.state !== "atteint"}
+                <button class="bridge" onclick={() => openAccount(s.project.account_id!, "value")}>Mettre à jour la valeur du compte</button>
+              {/if}
+              {#if s.state === "atteint" || s.state === "depasse"}
+                <button class="bridge" onclick={() => setDone(s.project.id, true)}>C'est fait, je l'ai réalisé</button>
+              {/if}
+            {/if}
+          </div>
+        </li>
+      {/each}
+    </ul>
+    {#if sum.done.length}
+      <button class="link small" onclick={() => (showDone = !showDone)}>{showDone ? "Masquer" : "Voir"} les projets réalisés ({sum.done.length})</button>
+      {#if showDone}
+        <ul class="list done">
+          {#each sum.done as s (s.project.id)}
+            <li class="row small"><span>✓ {s.project.name} · {money0(s.project.target_cents)}{s.project.done_on ? ` · ${monthLabel(s.project.done_on)}` : ""}</span>
+              <button class="link small" onclick={() => setDone(s.project.id, false)}>Remettre en cours</button></li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+  {/if}
+</section>
+
+{#if editing}
+  <ProjectForm project={editing.project} preset={editing.preset} {accounts} reserved={sum?.reserved_by_account ?? {}}
+    onSaved={() => { editing = null; refresh(); }} onClose={() => (editing = null)} />
+{/if}
+
+<style>
+  .card { display: flex; flex-direction: column; gap: 10px; }
+  .card-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .card-head h3 { margin-right: auto; }
+  h3 { font-size: 15px; margin: 0; }
+  p { margin: 0; }
+  .examples { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .chip:hover { border-color: var(--accent); }
+  .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+  .list > li { display: flex; flex-direction: column; gap: 6px; }
+  .top { display: flex; align-items: baseline; gap: 8px; }
+  .name { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--text-primary); cursor: pointer; text-align: left; }
+  .name:hover { text-decoration: underline; }
+  .grow { flex: 1; }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; }
+  .badge.good { color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
+  .badge.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+  .badge.neutral { color: var(--text-secondary); background: var(--surface-3); }
+  .progress { height: 8px; background: var(--surface-3); border-radius: 4px; overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+  .progress i.full { background: var(--good); }
+  .progress i.late { background: var(--warn); }
+  .facts { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--text-secondary); }
+  .facts b { color: var(--text-primary); }
+  .actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .add { width: 140px; }
+  .btn.sm { padding: 2px 10px; height: 30px; font-size: 13px; }
+  details summary { cursor: pointer; color: var(--link); }
+  details { line-height: 1.5; }
+  .row { display: flex; justify-content: space-between; gap: 8px; }
+  .done li { color: var(--text-secondary); }
+  .num { font-variant-numeric: tabular-nums; }
+  .small { font-size: 12px; }
+  .muted { color: var(--text-secondary); }
+  .error { color: var(--bad); }
+  .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; align-self: flex-start; }
+</style>

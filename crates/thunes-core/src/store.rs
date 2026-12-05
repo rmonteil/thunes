@@ -19,6 +19,7 @@ mod salary;
 mod crypto;
 mod deposits;
 mod drafts;
+mod projects;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};
 pub use salary::{QueueAdd, QueuedPayslip};

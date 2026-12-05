@@ -84,6 +84,9 @@ pub struct Inputs<'a> {
     /// Net imposable annuel des salaires d'après les bulletins de paie, par personne :
     /// prioritaire sur le budget pour le plafond PER.
     pub salary_taxable: &'a BTreeMap<i64, Cents>,
+    /// Argent réservé aux projets d'épargne, par compte (projects::Summary) :
+    /// il n'est pas compté dans l'épargne de précaution.
+    pub reserved: &'a BTreeMap<i64, Cents>,
 }
 
 // ------------------------------------------------------------------ sorties
@@ -169,6 +172,8 @@ pub struct Emergency {
     pub target_cents: Cents,
     /// Positif = il manque, négatif = surplus qui pourrait être investi.
     pub gap_cents: Cents,
+    /// Liquidités réservées à des projets d'épargne, retirées de `liquid_cents`.
+    pub reserved_cents: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1630,13 +1635,21 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let savings = savings_rate(&budget, &measured, &spending);
     let monthly_expenses = expenses.monthly_cents;
     let target = c(monthly_expenses as f64 * inp.profile.emergency_target_months);
+    // L'argent mis de côté pour un projet (voyage, apport…) n'est pas une réserve de précaution.
+    let reserved: f64 = tracks
+        .iter()
+        .filter(|t| is_liquid(t.account.kind))
+        .filter_map(|t| inp.reserved.get(&t.account.id).map(|r| (*r as f64 * t.weight).min(t.gross(inp.today).max(0.0))))
+        .sum();
+    let liquid = wealth.liquid_cents - c(reserved);
     let emergency = Emergency {
-        liquid_cents: wealth.liquid_cents,
+        liquid_cents: liquid,
         monthly_expenses_cents: monthly_expenses,
-        months: ratio(wealth.liquid_cents as f64, monthly_expenses as f64),
+        months: ratio(liquid as f64, monthly_expenses as f64),
         target_months: inp.profile.emergency_target_months,
         target_cents: target,
-        gap_cents: target - wealth.liquid_cents,
+        gap_cents: target - liquid,
+        reserved_cents: c(reserved),
     };
     let debt = debt(&tracks, &budget, inp.today);
     let returns = returns(&tracks, inp.today, inp.profile.inflation);

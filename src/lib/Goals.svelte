@@ -5,6 +5,7 @@
   import { api, errorMessage, type Indicators, type Person, type Scope } from "./api";
   import Projections from "./Projections.svelte";
   import SavingsPlan from "./SavingsPlan.svelte";
+  import Projects from "./Projects.svelte";
   import { KIND_LABELS, date, money0, moneyCompact } from "./format";
   import { go, openAccount } from "./nav.svelte";
 
@@ -17,9 +18,12 @@
 
   let ind = $state<Indicators | null>(null);
   let error = $state("");
+  /** Un projet modifié change le plan d'épargne et l'épargne de précaution. */
+  let bump = $state(0);
 
   $effect(() => {
     void version;
+    void bump;
     const s = JSON.parse(JSON.stringify(scope)) as Scope;
     api.financeIndicators(s).then((x) => { ind = x; error = ""; }).catch((e) => (error = errorMessage(e)));
   });
@@ -37,6 +41,8 @@
 
 <div class="wrap">
   {#if error}<p class="error">{error}</p>{/if}
+
+  {#if part === "plan"}<Projects {scope} {version} onChange={() => bump++} />{/if}
 
   {#if ind && part === "plan"}
     {@const f = ind.fire}
@@ -91,7 +97,7 @@
     {/key}
   {/if}
 
-  {#if part === "plan"}<SavingsPlan {scope} {version} />{/if}
+  {#if part === "plan"}<SavingsPlan {scope} version={version + bump} />{/if}
 
   {#if part === "plafonds" && ind && !(ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}
     <p class="card muted">Ni livret, ni PEA, ni assurance vie, ni PER dans ce périmètre : aucun plafond ni échéance à suivre.</p>

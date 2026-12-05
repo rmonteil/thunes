@@ -102,6 +102,9 @@ fn inputs() -> AdviceInputs {
         per_too_old: false,
         has_pee: false,
         has_per: false,
+        projects_monthly_cents: 0,
+        projects_count: 0,
+        projects_late: 0,
     }
 }
 
@@ -136,6 +139,30 @@ fn conseils_dans_l_ordre() {
     assert!(a.steps[0].detail.contains("2 mois"));
     assert_eq!(a.steps[4].amount_cents, Some(2_275_00));
     assert!(a.steps[4].title.starts_with("Ensuite"));
+}
+
+#[test]
+fn les_projets_passent_avant_d_investir() {
+    let slips = year(1, 2025, 4_500_00);
+    let today = d("2026-02-10");
+    let r = report(&slips, &[], &[1], today, 0.02);
+    let mut inp = inputs();
+    inp.emergency_gap_cents = -1_000_00;
+    inp.projects_monthly_cents = 775_00;
+    inp.projects_count = 2;
+    inp.projects_late = 1;
+    let a = advice(&r, &inp, &[], &[1], today);
+    let keys: Vec<&str> = a.steps.iter().map(|s| s.key).collect();
+    assert_eq!(keys, ["precaution", "projets", "abondement", "investir"]);
+    assert!(a.steps[1].title.contains("775"));
+    assert!(a.steps[1].detail.contains("1 projet en retard"));
+    // 2 275 € possibles − 775 € pour les projets
+    assert_eq!(a.steps[3].amount_cents, Some(1_500_00));
+
+    inp.projects_monthly_cents = 3_000_00;
+    let a = advice(&r, &inp, &[], &[1], today);
+    assert!(a.steps[1].detail.contains("mais tu peux épargner"));
+    assert!(!a.steps.iter().any(|s| s.key == "investir"));
 }
 
 #[test]

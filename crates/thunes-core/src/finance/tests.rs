@@ -41,6 +41,7 @@ struct Fixture {
     household: Vec<i64>,
     age: Option<u32>,
     salary_taxable: BTreeMap<i64, Cents>,
+    reserved: BTreeMap<i64, Cents>,
     operations: Vec<categorize::Operation>,
 }
 
@@ -56,6 +57,7 @@ impl Fixture {
             household: vec![1],
             age: None,
             salary_taxable: BTreeMap::new(),
+            reserved: BTreeMap::new(),
             operations: vec![],
         }
     }
@@ -79,6 +81,7 @@ impl Fixture {
             age: self.age,
             today: d("2026-12-03"),
             salary_taxable: &self.salary_taxable,
+            reserved: &self.reserved,
         })
     }
 }
@@ -308,6 +311,22 @@ fn emergency_runway_health_and_peers() {
     assert_eq!(p.bracket, "30 à 39 ans");
     assert!(i.health.score.is_some());
     assert!(i.insights.iter().any(|x| x.title.contains("précaution trop faible")));
+}
+
+#[test]
+fn money_reserved_for_projects_is_not_emergency_savings() {
+    let mut f = Fixture::new();
+    f.profile.expenses = vec![expense(ExpenseKind::Logement, 1_000_00)];
+    f.add(acc(1, AccountKind::LivretA, ""), vec![val(1, "2026-01-01", 5_000_00, None)]);
+    f.add(acc(2, AccountKind::Pel, ""), vec![val(2, "2026-01-01", 9_000_00, None)]);
+    f.weights.insert(1, 0.5);
+    f.reserved.insert(1, 2_000_00);
+    f.reserved.insert(2, 9_000_00);
+    let i = f.run();
+    // Moitié du livret dans le périmètre : 2 500 €, dont 1 000 € réservés ; le PEL n'était pas compté.
+    assert_eq!(i.emergency.reserved_cents, 1_000_00);
+    assert_eq!(i.emergency.liquid_cents, 1_500_00);
+    assert_eq!(i.wealth.liquid_cents, 2_500_00);
 }
 
 #[test]

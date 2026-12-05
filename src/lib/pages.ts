@@ -65,7 +65,7 @@ export const SECTIONS: Section[] = [
     icon: "objectifs",
     question: "Ce que ton épargne te permettra demain.",
     subs: [
-      { tab: "plan", label: "Mon plan d'épargne", question: "Quand tu pourrais vivre de ton patrimoine, et dans quel ordre épargner.", keywords: "fire indépendance financière" },
+      { tab: "plan", label: "Mon plan d'épargne", question: "Tes projets, dans quel ordre épargner, et quand tu pourrais vivre de ton patrimoine.", keywords: "fire indépendance financière projet projets voyage voiture apport travaux mariage objectif épargne" },
       { tab: "projections", label: "Projections", question: "Ce que deviendrait ton patrimoine selon différents scénarios.", keywords: "scénarios simulation avenir" },
       { tab: "plafonds", label: "Plafonds et échéances", question: "Ce que tu peux encore verser, et quand tes placements deviennent avantageux.", keywords: "livret pea per 8 ans 5 ans" },
     ],
