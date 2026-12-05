@@ -87,6 +87,20 @@ pub struct Bench {
     pub irr: Option<f64>,
 }
 
+/// Flat tax (prélèvement forfaitaire unique) sur les gains d'un compte-titres
+/// en 2026 : 12,8 % d'impôt et 18,6 % de prélèvements sociaux (CSG relevée par
+/// la LFSS 2026).
+pub const FLAT_TAX_2026: f64 = 0.314;
+
+/// Ce que vaudrait le placement s'il était vendu aujourd'hui, flat tax payée
+/// sur les gains : la bonne mesure face au Livret A, net d'impôt.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct AfterTax {
+    pub rate: f64,
+    pub value_cents: Cents,
+    pub irr: Option<f64>,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Comparison {
     pub since: NaiveDate,
@@ -95,16 +109,21 @@ pub struct Comparison {
     pub value_cents: Cents,
     pub irr: Option<f64>,
     pub benchmarks: Vec<Bench>,
+    /// Compte-titres seulement : valeur et rendement après flat tax.
+    pub after_tax: Option<AfterTax>,
 }
 
 /// Compare des versements datés (positif = versé, négatif = retiré, en centimes)
-/// et la valeur actuelle aux mêmes versements placés ailleurs.
+/// et la valeur actuelle aux mêmes versements placés ailleurs. `gain_tax` :
+/// taux d'imposition des gains à la sortie (flat tax d'un compte-titres), pour
+/// ajouter la valeur après impôt.
 pub fn compare(
     deposits: &[(NaiveDate, f64)],
     value_cents: f64,
     today: NaiveDate,
     assumed_inflation: f64,
     msci_world: Option<&BTreeMap<NaiveDate, f64>>,
+    gain_tax: Option<f64>,
 ) -> Option<Comparison> {
     let since = deposits.iter().map(|d| d.0).min()?;
     if (today - since).num_days() < 365 {
@@ -139,12 +158,18 @@ pub fn compare(
             benchmarks.push(Bench { code: "msci_world".into(), label: "MSCI World".into(), value_cents: total.round() as Cents, irr: xirr(&flows(total)) });
         }
     }
+    let invested: f64 = deposits.iter().map(|d| d.1).sum();
+    let after_tax = gain_tax.map(|rate| {
+        let net = value_cents - (value_cents - invested).max(0.0) * rate;
+        AfterTax { rate, value_cents: net.round() as Cents, irr: xirr(&flows(net)) }
+    });
     Some(Comparison {
         since,
-        invested_cents: deposits.iter().map(|d| d.1).sum::<f64>().round() as Cents,
+        invested_cents: invested.round() as Cents,
         value_cents: value_cents.round() as Cents,
         irr: xirr(&flows(value_cents)),
         benchmarks,
+        after_tax,
     })
 }
 
@@ -169,7 +194,7 @@ mod tests {
         // 10 000 € versés le 1er février 2023 : 3 % pendant deux ans.
         let deps = [(d("2023-02-01"), 1_000_000.0)];
         let msci: BTreeMap<NaiveDate, f64> = [(d("2023-01-31"), 80.0), (d("2025-01-31"), 100.0)].into_iter().collect();
-        let c = compare(&deps, 1_100_000.0, d("2025-02-01"), 0.02, Some(&msci)).unwrap();
+        let c = compare(&deps, 1_100_000.0, d("2025-02-01"), 0.02, Some(&msci), None).unwrap();
         let livret = &c.benchmarks[0];
         assert!((livret.value_cents - 1_060_900).abs() < 200, "{}", livret.value_cents);
         assert!((livret.irr.unwrap() - 0.03).abs() < 1e-3);
@@ -184,9 +209,25 @@ mod tests {
     #[test]
     fn no_comparison_under_one_year_or_without_market_history() {
         let deps = [(d("2025-06-01"), 100_000.0)];
-        assert!(compare(&deps, 110_000.0, d("2026-01-01"), 0.02, None).is_none());
+        assert!(compare(&deps, 110_000.0, d("2026-01-01"), 0.02, None, None).is_none());
         let deps = [(d("2020-06-01"), 100_000.0)];
-        let c = compare(&deps, 110_000.0, d("2026-01-01"), 0.02, None).unwrap();
+        let c = compare(&deps, 110_000.0, d("2026-01-01"), 0.02, None, None).unwrap();
         assert!(c.benchmarks.iter().all(|b| b.code != "msci_world"));
+    }
+
+    #[test]
+    fn compte_titres_apres_flat_tax() {
+        // 10 000 € versés il y a deux ans, 12 000 € aujourd'hui : 2 000 € de gain,
+        // 628 € de flat tax, 11 372 € nets.
+        let deps = [(d("2023-02-01"), 1_000_000.0)];
+        let c = compare(&deps, 1_200_000.0, d("2025-02-01"), 0.02, None, Some(FLAT_TAX_2026)).unwrap();
+        let t = c.after_tax.unwrap();
+        assert_eq!(t.value_cents, 1_137_200);
+        assert!(t.irr.unwrap() < c.irr.unwrap());
+        // En perte : rien à payer.
+        let c = compare(&deps, 900_000.0, d("2025-02-01"), 0.02, None, Some(FLAT_TAX_2026)).unwrap();
+        assert_eq!(c.after_tax.unwrap().value_cents, 900_000);
+        // Sans taux : pas de ligne après impôt (PEA, assurance vie…).
+        assert!(compare(&deps, 900_000.0, d("2025-02-01"), 0.02, None, None).unwrap().after_tax.is_none());
     }
 }

@@ -240,3 +240,16 @@ fn surcote_au_dessus_du_maximum_de_la_pension_de_base() {
     // Plus de note sur un malus Agirc-Arrco disparu
     assert!(e.notes.iter().all(|n| !n.contains("retient 10 %")));
 }
+
+#[test]
+fn trimestres_avant_2014_a_200_heures_au_smic() {
+    // Temps partiel : 4 % du PASS dans l'année. Avant 2014, il fallait environ
+    // 5 % du PASS (200 h au Smic) par trimestre : 0 trimestre ; depuis, 3,75 %
+    // (150 h) : 1 trimestre.
+    let p = 40_000_00.0;
+    assert_eq!(quarters_for(0.04 * p, p, 2010), 0);
+    assert_eq!(quarters_for(0.04 * p, p, 2014), 1);
+    assert_eq!(quarters_for(0.20 * p, p, 2013), 4);
+    assert_eq!(quarters_for(0.15 * p, p, 2013), 3);
+    assert_eq!(quarters_for(0.15 * p, p, 2020), 4);
+}

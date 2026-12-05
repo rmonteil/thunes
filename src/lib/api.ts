@@ -497,7 +497,9 @@ export interface Allocation {
   known_share: number; top_line: [string, number] | null;
 }
 export interface Bench { code: "livret_a" | "inflation" | "msci_world"; label: string; value_cents: number; irr: number | null }
-export interface Comparison { since: string; invested_cents: number; value_cents: number; irr: number | null; benchmarks: Bench[] }
+/** Compte-titres : valeur et rendement si tout était vendu aujourd'hui, flat tax payée. */
+export interface AfterTax { rate: number; value_cents: number; irr: number | null }
+export interface Comparison { since: string; invested_cents: number; value_cents: number; irr: number | null; benchmarks: Bench[]; after_tax: AfterTax | null }
 
 export interface PriceRefresh { added: number; missing: string[]; error: string | null }
 export interface CryptoImported { saved: { added: number; duplicates: number; replaced: number }; prices: PriceRefresh }

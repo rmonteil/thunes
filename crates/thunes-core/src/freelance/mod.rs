@@ -137,6 +137,15 @@ impl Regime {
     }
 
     /// Franchise en base de TVA : seuil de base et seuil majoré (2026).
+    ///
+    /// Pas de seuil propre aux travaux immobiliers : le seuil de 25 000 € prévu
+    /// par les projets de loi de finances 2025 puis 2026 n'est pas entré en
+    /// vigueur (impots.gouv.fr, fiche « Les régimes réservés aux petites
+    /// entreprises » 2026). Les travaux du bâtiment sont des prestations de
+    /// services (37 500 / 41 250 €) ; un artisan qui fournit les matériaux doit
+    /// rester sous 85 000 € au total et 37 500 € de services, ce que juge la
+    /// vérification par personne qui additionne ses activités
+    /// (BOI-TVA-DECLA-40-10-10-20260701). Vérifié le 05/12/2026.
     pub fn vat_thresholds_cents(self) -> (Cents, Cents) {
         match self {
             Regime::MicroVente => (85_000_00, 93_500_00),
