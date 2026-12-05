@@ -6,7 +6,7 @@
   import { api, errorMessage, type TaxEstimate, type TaxNotice } from "./api";
   import Help from "./Help.svelte";
   import { GLOSSARY, TAX_HELP } from "./help";
-  import { amountField, money0, parseAmount, shareOf } from "./format";
+  import { amountField, money0, parseAmount, parseDecimal, shareOf } from "./format";
   import { go, nav } from "./nav.svelte";
 
   let { tax, onChanged = () => {} }: { tax: TaxEstimate | null; onChanged?: () => void } = $props();
@@ -16,10 +16,7 @@
   let saving = $state(false);
   let f = $state({ year: "", taxable: "", rfr: "", parts: "", rate: "", room: "", alone: false });
 
-  const num = (s: string) => {
-    const v = parseFloat(s.replace(/\s/g, "").replace(",", "."));
-    return Number.isFinite(v) ? v : null;
-  };
+  const num = parseDecimal;
   const cents = (s: string) => (s.trim() ? parseAmount(s) : null);
 
   // Arrivée par « J'ai reçu mon avis d'impôt » : la saisie s'ouvre d'elle-même.
