@@ -45,7 +45,7 @@
   const init = untrack(() => project);
   const editing = init !== null && init.id > 0;
   let name = $state(init?.name ?? "");
-  let kind = $state<ProjectKind>(init?.kind ?? untrack(() => preset) ?? "voyage");
+  let kind = $state<ProjectKind>(init?.kind ?? untrack(() => preset) ?? "autre");
   let target = $state(init ? amountField(init.target_cents) : "");
   let date = $state(init?.target_date ?? "");
   let funding = $state<"whole" | "part" | "none">(init?.account_id ? (init.whole_account ? "whole" : "part") : "none");
@@ -297,15 +297,16 @@
 
     <div class="actions">
       {#if editing}
-        {#if confirmDelete}
-          <span class="small">Supprimer ce projet ? L'argent reste sur ton compte.</span>
-          <button type="button" class="btn danger" disabled={busy} onclick={remove}>Supprimer</button>
-          <button type="button" class="btn ghost" onclick={() => (confirmDelete = false)}>Non</button>
-        {:else}
-          <button type="button" class="btn ghost danger" onclick={() => (confirmDelete = true)}>Supprimer</button>
-        {/if}
+        <div class="left">
+          {#if confirmDelete}
+            <span class="small">Supprimer ce projet ? L'argent reste sur ton compte.</span>
+            <button type="button" class="btn danger" disabled={busy} onclick={remove}>Supprimer</button>
+            <button type="button" class="btn ghost" onclick={() => (confirmDelete = false)}>Non</button>
+          {:else}
+            <button type="button" class="btn ghost danger" onclick={() => (confirmDelete = true)}>Supprimer</button>
+          {/if}
+        </div>
       {/if}
-      <span class="grow"></span>
       <SavedBadge keeper={keeper as DraftKeeper<unknown>} onDiscard={startOver} />
       <button type="button" class="btn ghost" onclick={onClose}>Fermer</button>
       <button class="btn primary" disabled={busy}>{editing ? "Enregistrer" : "Créer le projet"}</button>
@@ -326,8 +327,8 @@
   legend { color: var(--text-secondary); font-size: 13px; margin-bottom: 6px; padding: 0; }
   .radio { display: flex; gap: 8px; align-items: center; font-size: 14px; }
   .late { color: var(--warn); font-weight: 600; }
-  .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .grow { flex: 1; }
+  .actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .left { display: flex; align-items: center; gap: 8px; margin-right: auto; }
   .small { font-size: 13px; }
   .error { color: var(--bad); margin: 0; }
 </style>
