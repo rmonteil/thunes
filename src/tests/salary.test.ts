@@ -101,6 +101,7 @@ vi.mock("../lib/Chart.svelte", async () => await import("./ChartStub.svelte"));
 import Salary from "../lib/Salary.svelte";
 import TodoPanel from "../lib/TodoPanel.svelte";
 import { imports } from "../lib/imports.svelte";
+import { nav } from "../lib/nav.svelte";
 
 /** Récapitulatif de fin d'import → vérification des bulletins incomplets. */
 async function verifyNow(target: HTMLElement) {
@@ -325,5 +326,58 @@ describe("écran Salaire", () => {
     expect(text).not.toContain("Net à payer avant impôt");
     expect(text).toContain("Net à payer (versé sur ton compte)");
     expect(text).toContain("Mutuelle (ta part, si tu en avais une)");
+  });
+
+  it("vérification : les champs manquants sont surlignés, listés et le curseur est sur le premier", async () => {
+    readMonth = "2025-06";
+    app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
+    await settle();
+    const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([new Uint8Array([37, 80, 68, 70])], "scan-juin.pdf", { type: "application/pdf" });
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array([37, 80, 68, 70]).buffer });
+    Object.defineProperty(input, "files", { value: [file] });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    flushSync();
+    await verifyNow(target);
+    const drawer = target.querySelector<HTMLElement>('aside[aria-label="Bulletin de paie"]')!;
+    const missing = [...drawer.querySelectorAll<HTMLElement>(".field.missing")].map((f) => f.dataset.key);
+    expect(missing).toEqual(["net_before_tax_cents", "tax_cents"]);
+    expect([...drawer.querySelectorAll<HTMLElement>(".field.missing-opt")].map((f) => f.dataset.key)).toEqual(["health_cents"]);
+    const chips = drawer.querySelector('[aria-label="Champs à remplir"]')!.textContent ?? "";
+    expect(chips).toContain("À remplir");
+    expect(chips).toContain("Net à payer avant impôt");
+    expect(chips).toContain("Mutuelle (ta part)");
+    expect(document.activeElement).toBe(drawer.querySelector('[data-key="net_before_tax_cents"] input'));
+    // Rempli : le surlignage s'en va.
+    const net = drawer.querySelector<HTMLInputElement>('[data-key="net_before_tax_cents"] input')!;
+    net.value = "3 420";
+    net.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    expect(drawer.querySelector('[data-key="net_before_tax_cents"]')!.classList.contains("missing")).toBe(false);
+  });
+
+  it("compléter un détail facultatif : seuls les champs manquants d'abord, le reste replié", async () => {
+    const original = { to_complete: (overview as Record<string, unknown>).to_complete, payslips: overview.payslips };
+    Object.assign(overview, { to_complete: [{ id: 1, missing: ["la mutuelle"], fields: ["health_cents"] }], payslips: [{ ...slip, health_cents: null }] });
+    try {
+      app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
+      await settle();
+      nav.intent = "payslip_details";
+      await settle();
+      flushSync();
+      const drawer = target.querySelector<HTMLElement>('aside[aria-label="Bulletin de paie"]')!;
+      expect(drawer.textContent).toContain("Compléter le bulletin");
+      const focus = drawer.querySelector<HTMLElement>(".form.focus")!;
+      expect([...focus.querySelectorAll<HTMLElement>("[data-key]")].map((f) => f.dataset.key)).toEqual(["health_cents"]);
+      expect(focus.querySelector(".field.missing-opt")).not.toBeNull();
+      // Le reste du bulletin est replié sous « Voir tout le bulletin ».
+      const rest = [...drawer.querySelectorAll("details")].find((d) => d.textContent?.includes("Voir tout le bulletin"))!;
+      expect(rest.open).toBe(false);
+      expect(rest.querySelector('[data-key="gross_cents"]')).not.toBeNull();
+      expect(document.activeElement).toBe(focus.querySelector("input"));
+    } finally {
+      Object.assign(overview, original);
+    }
   });
 });
