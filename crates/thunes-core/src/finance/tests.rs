@@ -83,6 +83,7 @@ impl Fixture {
             age: self.age,
             today: d("2026-12-03"),
             salary_taxable: &self.salary_taxable,
+            msci_world: None,
             reserved: &self.reserved,
             pensions: &self.pensions,
         })

@@ -21,6 +21,7 @@ mod deposits;
 mod drafts;
 mod documents;
 mod dossier;
+mod securities;
 mod review;
 mod projects;
 mod retirement;
@@ -28,6 +29,7 @@ pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};
 pub use salary::{QueueAdd, QueuedPayslip};
 pub use documents::{DOCUMENT_MAX_BYTES, DocKind, DocumentEdit, DocumentInfo, NewDocument, mime_for, safe_file_name};
+pub use securities::SecSave;
 pub use drafts::{DRAFT_MAX_BYTES, Draft, PendingWork};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
 pub use retirement::PersonRetirement;
@@ -329,6 +331,62 @@ const MIGRATIONS: &[&str] = &[r#"
         amount_cents INTEGER NOT NULL,
         placed       INTEGER NOT NULL DEFAULT 0,
         label        TEXT    NOT NULL DEFAULT ''
+    );
+"#, r#"
+    -- Lignes de bourse (PEA, PEA-PME, CTO) : titres, lignes, opérations et cours.
+    CREATE TABLE securities (
+        isin        TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        symbol      TEXT,
+        currency    TEXT NOT NULL DEFAULT 'EUR',
+        -- etf | action | fonds | obligation | autre
+        kind        TEXT NOT NULL DEFAULT 'autre',
+        index_code  TEXT,
+        country     TEXT,
+        sector      TEXT,
+        ter         REAL,
+        pea         INTEGER,
+        -- l'utilisateur a corrigé la fiche : la recherche de cours ne la remplace plus
+        edited      INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE positions (
+        id          INTEGER PRIMARY KEY,
+        account_id  INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        isin        TEXT    NOT NULL,
+        quantity    REAL    NOT NULL,
+        -- prix de revient unitaire en euros, frais compris
+        pru         REAL,
+        -- saisie | operations | import
+        source      TEXT    NOT NULL DEFAULT 'saisie',
+        UNIQUE (account_id, isin)
+    );
+    -- Achats, ventes et dividendes (revenus passifs).
+    CREATE TABLE security_txs (
+        id           INTEGER PRIMARY KEY,
+        account_id   INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        isin         TEXT    NOT NULL,
+        name         TEXT    NOT NULL DEFAULT '',
+        date         TEXT    NOT NULL,
+        -- achat | vente | dividende
+        kind         TEXT    NOT NULL,
+        quantity     REAL    NOT NULL DEFAULT 0,
+        unit_price   REAL,
+        gross_cents  INTEGER,
+        fees_cents   INTEGER NOT NULL DEFAULT 0,
+        tax_cents    INTEGER NOT NULL DEFAULT 0,
+        net_cents    INTEGER NOT NULL,
+        reference    TEXT    NOT NULL,
+        source       TEXT    NOT NULL,
+        UNIQUE (account_id, reference)
+    );
+    CREATE INDEX security_txs_by_date ON security_txs(date);
+    -- Cours en euros. source : marche | operation | releve | manuel
+    CREATE TABLE security_prices (
+        isin    TEXT NOT NULL,
+        date    TEXT NOT NULL,
+        price   REAL NOT NULL,
+        source  TEXT NOT NULL,
+        PRIMARY KEY (isin, date)
     );
 "#];
 

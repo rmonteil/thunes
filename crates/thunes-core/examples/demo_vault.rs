@@ -341,6 +341,7 @@ fn main() -> thunes_core::Result<()> {
         ..Default::default()
     })?;
     demo_crypto(&s, today)?;
+    demo_positions(&s, pea.id, today)?;
     let _ = crypto;
     demo_dossier(&s, av.id, appart.account_id)?;
     println!("Coffre de démonstration créé dans {dir} (mot de passe : demo1234)");
@@ -465,5 +466,28 @@ c7,2025-09-02 08:00:00 UTC,Buy,SOL,5,EUR,€180.00,€900.00,€913.50,€13.50,
         opened_on: Some(d("2021-11-15")),
         closed_on: None,
     })?;
+    Ok(())
+}
+
+fn demo_positions(s: &Store, pea: i64, today: NaiveDate) -> thunes_core::Result<()> {
+    // Lignes du PEA : cours du jour, et MSCI World mensuel pour les comparaisons.
+    for (isin, q, pru, px) in [("FR001400U5Q4", 4000.0, 5.1, 6.2), ("FR0011871128", 200.0, 45.0, 55.0), ("FR0000120271", 60.0, 52.0, 58.0), ("FR0000120073", 30.0, 150.0, 175.0)] {
+        s.ensure_security(isin, "")?;
+        s.save_position(pea, isin, q, Some(pru), "saisie")?;
+        s.save_security_prices(isin, &[(today, px)], "marche")?;
+    }
+    s.set_securities_cash(pea, 600_00)?;
+    if let Some(v) = s.list_valuations(pea)?.into_iter().find(|v| v.date == today) {
+        s.delete_valuation(v.id)?;
+    }
+    s.refresh_positions_value(pea, today)?;
+    let msci: Vec<(NaiveDate, f64)> = (0..=40u32)
+        .map(|m| {
+            let date = today.checked_sub_months(Months::new(40 - m)).unwrap();
+            (date, 80.0 * 1.009f64.powi(m as i32) * (1.0 + (m as f64 * 0.9).sin() * 0.03))
+        })
+        .collect();
+    s.save_security_prices(thunes_core::securities::MSCI_WORLD, &msci, "marche")?;
+    s.set_setting("securities.quotes_at", &today.to_string())?;
     Ok(())
 }

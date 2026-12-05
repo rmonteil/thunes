@@ -155,6 +155,27 @@ placements (PEA, CTO, assurance vie, PER, crypto…), tu peux aussi saisir le **
 Thunes affiche alors la plus-value latente (valeur − versé) et la performance, par compte et au
 total. Le dernier versé connu est reporté sur les valeurs suivantes, y compris celles des synchros.
 
+## Lignes de bourse (PEA, PEA-PME, compte-titres)
+
+Facultatif : dans la fiche d'un PEA ou d'un compte-titres, la rubrique **Lignes du portefeuille**
+accepte des titres (nom, mnémonique ou code ISIN, contrôlé par sa clé), leur quantité et leur prix
+de revient. La valeur du compte se calcule alors chaque jour : quantités × derniers cours +
+espèces (une valeur saisie à la main le jour même reste prioritaire).
+
+- **Cours** : Yahoo Finance (recherche par ISIN, historique quotidien, sans clé), convertis en euros
+  avec les taux BCE, en cache dans le coffre (`security_prices`), une fois par jour. Un cours
+  introuvable se saisit à la main ; ceux des avis d'opéré servent aussi.
+- **Import** : avis d'opéré et relevés de coupons BoursoBank (PDF, plusieurs à la fois), ou CSV de
+  positions (ISIN, quantité, PRU). Aperçu avant enregistrement : quantités avant → après, PRU au prix
+  moyen pondéré frais compris, opérations déjà connues ignorées. Les dividendes sont gardés
+  (`security_txs`, type `dividende`) pour le suivi des revenus passifs.
+- **Répartition** (Patrimoine › Mes comptes) : régions, pays, secteurs et frais courants des fonds.
+  Catalogue intégré des ETF et actions courants (`securities/catalog.rs`) ; un fonds prend la
+  répartition de l'indice qu'il suit.
+- **Comparé à…** : les mêmes versements, aux mêmes dates, placés sur un Livret A (taux officiels
+  depuis 2008), indexés sur l'inflation (Insee) ou investis dans un ETF MSCI World (iShares Core,
+  en euros) : valeur et rendement annualisé (TRI), par compte et au total.
+
 ## Développer
 
 Prérequis : Rust stable, Node 22, pnpm, et les dépendances système de Tauri :

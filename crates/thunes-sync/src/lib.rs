@@ -8,6 +8,7 @@
 pub mod binance;
 pub mod coinbase;
 pub mod prices;
+pub mod quotes;
 pub mod enable_banking;
 pub mod error;
 pub mod jwt;
