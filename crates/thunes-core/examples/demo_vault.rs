@@ -16,6 +16,7 @@ use thunes_core::realestate::{Acquisition, Loan, Property, PropertyType, Usage};
 use thunes_core::people::Right;
 use thunes_core::transmission::{DonationKind, GiftDeed, GiftShare};
 use thunes_core::store::BankOp;
+use thunes_core::finance::categorize::OpCategory;
 use thunes_core::vault::VaultPaths;
 
 fn d(s: &str) -> NaiveDate {
@@ -227,6 +228,14 @@ fn main() -> thunes_core::Result<()> {
         let list: Vec<BankOp> = ops.iter().filter(|(x, _)| *x == a).map(|(_, o)| o.clone()).collect();
         s.save_bank_operations(a, &list)?;
     }
+    // Classement qui apprend : les opérations des 3 dernières semaines sont « À revoir »,
+    // et deux achats déco reclassés à la main font proposer une règle.
+    let rows = s.all_operation_rows()?;
+    let recent = rows.iter().filter(|r| (today - r.date).num_days() <= 21).map(|r| r.id).min().unwrap_or(0);
+    let old: Vec<String> = rows.iter().filter(|r| r.id >= recent && (today - r.date).num_days() > 21).map(|r| r.id.to_string()).collect();
+    s.set_setting("ops_review", &format!(r#"{{"since_id":{},"reviewed":[{}]}}"#, recent - 1, old.join(",")))?;
+    let deco: Vec<i64> = rows.iter().filter(|r| r.label == "CARTE MAISON DECORATION").map(|r| r.id).take(2).collect();
+    s.set_operations_category(&deco, Some(OpCategory::Depense(ExpenseKind::Shopping)))?;
 
     // Budget prévu et caractéristiques des comptes.
     let mut profile = s.finance_profile()?;

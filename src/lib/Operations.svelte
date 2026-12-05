@@ -10,8 +10,10 @@
     type OperationFilter,
     type OperationRow,
     type OperationsOverview,
+    type RuleSuggestion,
     type Scope,
   } from "./api";
+  import ReviewBox from "./ReviewBox.svelte";
   import RuleEditor from "./RuleEditor.svelte";
   import { MATCH_KINDS, RULE_CHOICES, keyLabel, keyToCategory, suggestPattern } from "./financeLabels";
   import { date, money } from "./format";
@@ -53,11 +55,12 @@
   let loading = $state(false);
   let selected = $state<Set<number>>(new Set());
   let bulkCategory = $state("");
-  /** Proposition de règle après un changement de catégorie. */
-  let rulePrompt = $state<{ pattern: string; kind: MatchKind; category: string } | null>(null);
+  /** Règle proposée après le 2e reclassement identique, montrée sous la liste. */
+  let rulePrompt = $state<RuleSuggestion | null>(null);
   /** Règle en cours de création dans le tiroir. */
   let ruleDraft = $state<Partial<CategoryRule> | null>(null);
   let ruleMsg = $state("");
+  let reviewMsg = $state("");
 
   // Filtre posé depuis un autre écran (catégorie, mois, tiers…).
   let appliedKey = -1;
@@ -184,10 +187,14 @@
   async function setCategory(ids: number[], key: string) {
     try {
       await api.setOperationsCategory(ids, key || null);
-      const one = ids.length === 1 ? data?.operations.find((o) => o.id === ids[0]) : null;
-      const s = one ? suggestFor(one) : null;
       ruleMsg = "";
-      rulePrompt = key && s && s.pattern.length >= 3 ? { ...s, category: key } : null;
+      rulePrompt = null;
+      // Le classement apprend : dès le 2e reclassement identique, une règle est proposée.
+      if (key && ids.length === 1) {
+        const review = await api.operationsReview(scope ? ($state.snapshot(scope) as Scope) : null);
+        rulePrompt = review.suggestions.find((s) => s.ids.includes(ids[0])) ?? null;
+        if (!rulePrompt) ruleMsg = "✓ Classée. Si tu reclasses une autre opération pareille de la même façon, Thunes te proposera une règle.";
+      }
       await load();
       onChanged();
     } catch (e) {
@@ -197,11 +204,22 @@
 
   async function makeRule() {
     if (!rulePrompt) return;
+    const s = rulePrompt;
     try {
-      await api.saveCategoryRule({ pattern: rulePrompt.pattern, kind: rulePrompt.kind, category: keyToCategory(rulePrompt.category) }, null, false);
+      await api.saveCategoryRule(s.rule, null, true);
       rulePrompt = null;
-      ruleMsg = "✓ Règle créée. Retrouve et modifie tes règles dans Réglages › Règles de classement.";
+      ruleMsg = `✓ Règle créée, ${s.matching} opération${s.matching > 1 ? "s" : ""} concernée${s.matching > 1 ? "s" : ""}. Retrouve et modifie tes règles dans Réglages › Règles de classement.`;
       await load();
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  async function dismissRule() {
+    if (!rulePrompt) return;
+    try {
+      await api.dismissRuleSuggestion(rulePrompt.key);
+      rulePrompt = null;
       onChanged();
     } catch (e) {
       error = errorMessage(e);
@@ -278,6 +296,11 @@
 
 <div class="wrap">
   {#if error}<p class="error">{error}</p>{/if}
+
+  <ReviewBox {scope} {accounts} {version} hideKey={rulePrompt?.key ?? null} {onChanged}
+    onCustomize={(rule) => (ruleDraft = { ...rule })}
+    onRuleCreated={(m) => { ruleMsg = ""; rulePrompt = null; reviewMsg = m; load(); }} />
+  {#if reviewMsg}<p class="ok">{reviewMsg}</p>{/if}
 
   {#if gaps.length}
     <div class="banner" role="note">
@@ -362,10 +385,10 @@
 
       {#if rulePrompt}
         <div class="rule">
-          Classer automatiquement toutes les opérations dont le libellé {kindText(rulePrompt.kind)} « <b>{rulePrompt.pattern}</b> » en « {keyLabel(rulePrompt.category)} » ?
+          Tu as classé {rulePrompt.count} fois « <b>{rulePrompt.rule.pattern}</b> » en « {keyLabel(rulePrompt.category_key)} ». Toujours classer ainsi les opérations dont le libellé {kindText(rulePrompt.rule.kind ?? "contient")} « {rulePrompt.rule.pattern} » ({rulePrompt.matching} aujourd'hui, et les prochaines) ?
           <button class="btn small-btn" onclick={makeRule}>Créer la règle</button>
-          <button class="btn ghost small-btn" onclick={() => { ruleDraft = { pattern: rulePrompt!.pattern, kind: rulePrompt!.kind, category: keyToCategory(rulePrompt!.category) }; }}>Personnaliser…</button>
-          <button class="btn ghost small-btn" onclick={() => (rulePrompt = null)}>Non merci</button>
+          <button class="btn ghost small-btn" onclick={() => { ruleDraft = { ...rulePrompt!.rule }; }}>Personnaliser…</button>
+          <button class="btn ghost small-btn" onclick={dismissRule}>Non merci</button>
         </div>
       {/if}
       {#if ruleMsg}<p class="ok">{ruleMsg}</p>{/if}

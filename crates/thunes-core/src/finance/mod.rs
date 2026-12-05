@@ -9,6 +9,7 @@
 //! revenus et dépenses sont filtrées par personne.
 
 pub mod categorize;
+pub mod forecast;
 pub mod profile;
 
 use std::collections::{BTreeMap, HashMap};
@@ -455,6 +456,8 @@ pub struct Indicators {
     pub savings: SavingsRate,
     /// Dépenses mensuelles de référence (précaution, FIRE, autonomie).
     pub expenses: ExpenseBasis,
+    /// Solde prévu des comptes courants (30 jours, fin de mois) et découverts.
+    pub forecast: forecast::Forecast,
 }
 
 /// D'où vient un chiffre de référence.
@@ -1731,6 +1734,46 @@ fn insights(
     out
 }
 
+// ------------------------------------------------------------------ prévision
+
+fn balance_forecast(inp: &Inputs, tracks: &[Track]) -> forecast::Forecast {
+    let balances: HashMap<i64, (NaiveDate, Cents)> = tracks
+        .iter()
+        .filter(|t| t.account.kind == AccountKind::CompteCourant)
+        .filter_map(|t| Some((t.account.id, *t.points.last()?)))
+        .collect();
+    let cats = categorize::Categorizer::new(&inp.profile.category_rules).categorize(inp.operations);
+    forecast::forecast(inp.accounts, &balances, inp.operations, &cats, inp.weights, inp.today)
+}
+
+/// Une alerte par compte qui passerait à découvert : en tête de liste.
+fn overdraft_insights(f: &forecast::Forecast) -> Vec<Insight> {
+    f.overdrafts
+        .iter()
+        .map(|o| {
+            let day = |d: NaiveDate| format!("{} {}", d.day(), MONTHS_FR[d.month0() as usize]);
+            let before = o.date.pred_opt().unwrap_or(o.date);
+            Insight {
+                level: Level::Warning,
+                title: format!("Découvert probable le {} sur {}", day(o.date), o.account_name),
+                detail: format!(
+                    "D'après tes opérations régulières et tes dépenses habituelles, le solde descendrait jusqu'à {} le {}{}. Un virement de {} avant le {} l'éviterait.",
+                    euros(o.lowest_cents),
+                    day(o.lowest_date),
+                    o.cause.as_deref().map(|c| format!(" (après « {c} »)")).unwrap_or_default(),
+                    euros(o.top_up_cents),
+                    day(before),
+                ),
+                action: InsightAction::view("Voir le solde prévu", "budget", Some("flux")),
+            }
+        })
+        .collect()
+}
+
+const MONTHS_FR: [&str; 12] = [
+    "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+];
+
 // ------------------------------------------------------------------ assemblage
 
 pub fn indicators(inp: &Inputs) -> Indicators {
@@ -1798,7 +1841,10 @@ pub fn indicators(inp: &Inputs) -> Indicators {
             action: None,
         });
     }
+    let forecast = balance_forecast(inp, &tracks);
+    insights.splice(0..0, overdraft_insights(&forecast));
     Indicators {
+        forecast,
         as_of: inp.today,
         budget,
         measured,

@@ -635,6 +635,37 @@ export const RULE_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
+/** Solde prévu (Budget › Vue d'ensemble) et boîte « À revoir » (Budget › Opérations). */
+export const FORECAST_HELP = {
+  forecast: {
+    title: "Solde prévu",
+    text: "Le solde de tes comptes courants dans les 30 prochains jours. Thunes part du dernier solde connu, ajoute les opérations qui reviennent chaque mois (salaire, loyer, prélèvements, virements permanents) à leur date habituelle, et retire chaque jour tes dépenses courantes moyennes (carte, achats ponctuels).",
+    example: "Salaire de 2 500 € le 28, loyer de 900 € le 5, 1 000 € de courses par mois : le solde baisse d'environ 33 € par jour et remonte le 28.",
+    where: "Plus ton historique d'opérations est complet (au moins 3 mois), plus la prévision est juste. Une opération exceptionnelle (impôt, gros achat) n'est pas prévue.",
+  },
+  everyday: {
+    title: "Dépenses courantes",
+    text: "Moyenne par jour de tes sorties des 90 derniers jours, hors opérations régulières, épargne et virements entre tes comptes. Elles sont étalées sur chaque jour de la prévision.",
+  },
+  overdraft: {
+    title: "Découvert prévu",
+    text: "Un compte passerait sous zéro avant la fin de la période. Le virement conseillé couvre le point le plus bas, arrondi aux 50 € supérieurs. C'est une estimation : vérifie le solde réel avant de virer.",
+    example: "Solde au plus bas à −120 € le 24 : un virement de 150 € avant le 23 l'évite.",
+  },
+} satisfies Record<string, HelpEntry>;
+
+export const REVIEW_HELP = {
+  review: {
+    title: "À revoir",
+    text: "Les opérations arrivées récemment (synchronisation ou import) et classées automatiquement. Valide la catégorie proposée d'un clic, ou choisis-en une autre : Thunes apprend de tes corrections.",
+    example: "« PRLV FREE MOBILE » classé en Abonnements : corrige en Téléphone et internet deux fois, et Thunes te propose de toujours le faire.",
+    where: "Seules les opérations des 45 derniers jours y entrent : un historique importé d'un coup n'encombre pas la liste.",
+  },
+  suggestion: {
+    title: "Règle proposée",
+    text: "Tu as classé plusieurs fois à la main des opérations au même libellé dans la même catégorie. Une règle le fera pour toi, sur l'historique et les prochaines opérations. Tu pourras la modifier ou la supprimer dans Réglages › Règles de classement.",
+  },
+} satisfies Record<string, HelpEntry>;
 /** Projets d'épargne (Objectifs › Mon plan d'épargne). */
 export const PROJECT_HELP = {
   name: { title: "Nom du projet", text: "Ce que tu veux financer, en clair : il apparaît dans ton plan d'épargne et dans les alertes.", example: "« Voyage au Japon », « Apport maison », « Voiture de Léa »." },
