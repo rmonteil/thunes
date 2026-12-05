@@ -641,6 +641,69 @@ export const RULE_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
+/** Dossier pour mes proches : une question d'aide par consigne (Famille › Dossier pour mes proches). */
+export const DOSSIER_HELP: Record<string, HelpEntry & { label: string; placeholder?: string }> = {
+  message: {
+    label: "Un mot pour tes proches",
+    title: "Un mot pour tes proches",
+    text: "Il s'affiche en tête du dossier. Quelques phrases suffisent : ce qui compte pour toi, ce que tu veux qu'ils sachent d'abord.",
+    placeholder: "Tout est rangé ici. Prenez le temps, rien ne presse sauf les quelques points ci-dessous…",
+  },
+  will: {
+    label: "Testament",
+    title: "Testament",
+    text: "Dis si tu en as un, et où est l'original. Un testament déposé chez un notaire est inscrit au Fichier central des dispositions de dernières volontés (FCDDV) : tout notaire le retrouve.",
+    example: "Testament olographe de 2024, original déposé chez Me Durand à Lyon.",
+    placeholder: "Pas de testament. / Testament chez Me …, déposé en …",
+  },
+  funeral: {
+    label: "Obsèques",
+    title: "Obsèques",
+    text: "Inhumation ou crémation, cérémonie, lieu, musique, don d'organes, contrat obsèques déjà souscrit (et auprès de qui).",
+    example: "Crémation, cendres dispersées en mer. Contrat obsèques chez … n° …",
+    placeholder: "Mes souhaits, et un éventuel contrat obsèques…",
+  },
+  originals: {
+    label: "Où sont les originaux",
+    title: "Où sont les originaux",
+    text: "Actes notariés, livret de famille, contrat de mariage, titres de propriété, coffre-fort à la banque : où les trouver. Les copies peuvent être jointes plus bas.",
+    example: "Classeur bleu, 2e tiroir du bureau. Coffre BNP agence Bellecour, la clé est dans…",
+    placeholder: "Le classeur bleu dans le bureau…",
+  },
+  digital: {
+    label: "Comptes en ligne et accès",
+    title: "Comptes en ligne et accès",
+    text: "Où trouver tes accès : gestionnaire de mots de passe (et comment l'ouvrir), téléphone, ordinateur. N'écris jamais de mot de passe ici : indique plutôt qui connaît le code principal ou où il est rangé.",
+    example: "Mots de passe dans Bitwarden ; le code maître est sous enveloppe chez Me Durand.",
+    placeholder: "Gestionnaire de mots de passe, code du téléphone confié à…",
+  },
+  urgent: {
+    label: "À faire vite",
+    title: "À faire vite",
+    text: "Ce qui ne peut pas attendre : loyer, animaux, abonnements à résilier, échéances à payer, personnes à prévenir.",
+    example: "Le chat chez la voisine (Mme Martin, 06…). Résilier la box et la salle de sport.",
+    placeholder: "Animaux, loyers, abonnements à résilier…",
+  },
+  other: {
+    label: "Autres consignes",
+    title: "Autres consignes",
+    text: "Tout le reste : souvenirs à transmettre, objets à donner à quelqu'un, associations à soutenir.",
+    placeholder: "La montre de papa pour Tom…",
+  },
+  seal: {
+    label: "Fichier chiffré",
+    title: "Le fichier pour tes proches",
+    text: "Un seul fichier .html, qui s'ouvre dans n'importe quel navigateur avec un mot de passe, même sans Thunes, et contient aussi les documents joints. Donne le fichier (clé USB, e-mail, cloud) et le mot de passe séparément, par exemple le mot de passe sous enveloppe chez ton notaire.",
+    where: "Créé dans ton dossier Documents. Refais-le après un changement important : il n'est pas mis à jour tout seul.",
+  },
+  documents: {
+    label: "Documents",
+    title: "Coffre de documents",
+    text: "Les documents sont rangés dans ton coffre chiffré, pas ailleurs sur l'ordinateur. Rattache-les à un compte ou à un bien pour les retrouver sur sa fiche.",
+    example: "Conditions générales d'une assurance vie, offre de prêt, acte d'achat, avis d'impôt, livret de famille.",
+  },
+};
+
 /** Revenus d'indépendant : activité et factures (Budget › Revenus › Indépendant). */
 export const FREELANCE_HELP: Record<string, HelpEntry> = {
   name: {

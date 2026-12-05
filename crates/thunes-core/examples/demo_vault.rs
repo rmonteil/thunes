@@ -377,6 +377,7 @@ fn main() -> thunes_core::Result<()> {
     demo_crypto(&s, today)?;
     demo_positions(&s, pea.id, today)?;
     let _ = crypto;
+    demo_dossier(&s, av.id, appart.account_id)?;
     // Léa : graphiste en micro-entreprise à côté de son salaire, depuis 2025.
     let studio = s.save_activity(
         &thunes_core::freelance::Activity {
@@ -421,6 +422,64 @@ fn main() -> thunes_core::Result<()> {
     }
 
     println!("Coffre de démonstration créé dans {dir} (mot de passe : demo1234)");
+    Ok(())
+}
+
+/// Un PDF d'une page, juste lisible, pour les documents de démonstration.
+fn tiny_pdf(text: &str) -> Vec<u8> {
+    let stream = format!("BT /F1 18 Tf 60 760 Td ({text}) Tj ET");
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_string(),
+        format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+    out
+}
+
+/// Dossier pour mes proches : contacts, consignes, quelques documents.
+fn demo_dossier(s: &Store, av: i64, appart: i64) -> thunes_core::Result<()> {
+    use thunes_core::dossier::{Contact, ContactRole, DossierInput, Wishes};
+    use thunes_core::store::{DocKind, NewDocument};
+    s.save_dossier_input(&DossierInput {
+        contacts: vec![
+            Contact { role: ContactRole::Notaire, name: "Me Claire Durand".into(), organisation: "Étude Durand & associés, Rennes".into(), phone: "02 99 00 00 00".into(), email: "etude.durand@exemple.fr".into(), note: "A l'acte de l'appartement".into() },
+            Contact { role: ContactRole::Banquier, name: "Julien Morel".into(), organisation: "La Banque Postale, Rennes Centre".into(), phone: "02 99 11 11 11".into(), ..Default::default() },
+            Contact { role: ContactRole::Proche, name: "Hugo".into(), phone: "06 00 00 00 00".into(), note: "Mon frère, connaît le code du téléphone".into(), ..Default::default() },
+        ],
+        wishes: Wishes {
+            message: "Tout est rangé ici. Prenez le temps : à part les quelques points « à faire vite », rien ne presse.".into(),
+            will: "Pas de testament pour l'instant.".into(),
+            originals: "Classeur bleu, 2e tiroir du bureau : actes, livret de famille, contrats.".into(),
+            digital: "Mots de passe dans Bitwarden ; le code maître est sous enveloppe chez Me Durand.".into(),
+            urgent: "Résilier la box et la salle de sport. Le chat va chez Hugo.".into(),
+            ..Default::default()
+        },
+        password_hint: "L'enveloppe chez Me Durand".into(),
+        sealed_on: None,
+    })?;
+    let docs: [(&str, Option<i64>, Option<DocKind>); 4] = [
+        ("Conditions générales Yomoni Vie.pdf", Some(av), None),
+        ("Acte d'achat appartement Rennes.pdf", Some(appart), None),
+        ("Offre de prêt Crédit Agricole.pdf", Some(appart), None),
+        ("Livret de famille.pdf", None, Some(DocKind::Identite)),
+    ];
+    for (name, account, kind) in docs {
+        s.add_document(&NewDocument { file_name: name.into(), mime: None, account_id: account, title: String::new(), kind }, &tiny_pdf(name.trim_end_matches(".pdf")))?;
+    }
     Ok(())
 }
 

@@ -19,6 +19,7 @@
   import People from "$lib/People.svelte";
   import LifeInsurance from "$lib/LifeInsurance.svelte";
   import Succession from "$lib/Succession.svelte";
+  import Dossier from "$lib/Dossier.svelte";
   import Realty from "$lib/Realty.svelte";
   import Home from "$lib/Home.svelte";
   import Sidebar from "$lib/Sidebar.svelte";
@@ -400,6 +401,8 @@
           <LifeInsurance accounts={allAccounts} refreshKey={dataVersion} />
         {:else if nav.familleTab === "succession"}
           <Succession refreshKey={dataVersion} />
+        {:else if nav.familleTab === "dossier"}
+          <Dossier accounts={allAccounts} refreshKey={dataVersion} />
         {:else}
           <People accounts={allAccounts} onChanged={refresh} mode={nav.familleTab === "donations" ? "donations" : "personnes"} />
         {/if}

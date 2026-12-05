@@ -2,6 +2,7 @@
   import { api, errorMessage, type Account, type CapitalGain, type Dismemberment as DM, type PropertyReport, type Valuation } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import LoanCard from "./LoanCard.svelte";
+  import DocumentList from "./DocumentList.svelte";
   import { go, openOperations } from "./nav.svelte";
   import { loadPersons, people } from "./scope.svelte";
   import {
@@ -292,6 +293,12 @@
             <button class="btn ghost small-btn" onclick={() => remove(v.id)} aria-label="Supprimer">✕</button>
           </div>
         {/each}
+      </section>
+
+      <section>
+        <h3>Documents</h3>
+        <p class="muted small">Acte d'achat, offre de prêt, assurance emprunteur, taxe foncière.</p>
+        <DocumentList accountId={account.id} compact />
       </section>
     </div>
   {/if}

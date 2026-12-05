@@ -82,6 +82,7 @@ export const SECTIONS: Section[] = [
       { tab: "assurances", label: "Assurances vie", question: "Qui reçoit tes contrats d'assurance vie et de PER, et avec quels impôts.", keywords: "clause bénéficiaire décès", needs: "contrat" },
       { tab: "donations", label: "Donations", question: "Ce que tu peux donner sans droits, et les donations déjà faites.", keywords: "donner abattement transmission", needs: "famille" },
       { tab: "succession", label: "Succession", question: "Ce que chacun recevrait, et les droits à payer.", keywords: "héritage héritiers droits", needs: "famille" },
+      { tab: "dossier", label: "Dossier pour mes proches", question: "Ce que tes proches doivent trouver si tu n'es plus là : comptes, contrats, contacts, consignes et documents.", keywords: "coffre documents papiers testament notaire décès obsèques contacts consignes urgence imprimer" },
     ],
   },
 ];

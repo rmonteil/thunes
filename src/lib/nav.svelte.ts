@@ -5,7 +5,7 @@ export type View = "accueil" | "patrimoine" | "budget" | "objectifs" | "famille"
 export type PatrimoineTab = "vue" | "comptes" | "immobilier" | "crypto";
 export type BudgetTab = "flux" | "salaire" | "passifs" | "operations" | "commun";
 export type ObjectifsTab = "plan" | "projections" | "retraite" | "plafonds";
-export type FamilleTab = "foyer" | "assurances" | "donations" | "succession";
+export type FamilleTab = "foyer" | "assurances" | "donations" | "succession" | "dossier";
 export type SettingsTab = "sources" | "categories" | "hypotheses" | "securite" | "rappels" | "apparence";
 /** Sous-page d'un écran (l'onglet de Budget, de Réglages…). */
 export type Tab = PatrimoineTab | BudgetTab | ObjectifsTab | FamilleTab | SettingsTab;
@@ -56,6 +56,8 @@ export const nav = $state<{
   incomeTab: "salaire" | "independant" | null;
   /** Travail à reprendre (« À reprendre ») : l'écran concerné rouvre son brouillon. */
   resume: string | null;
+  /** Partie du dossier pour mes proches à montrer en arrivant (« documents », « wishes:will »…). */
+  dossierPart: string | null;
 }>({
   view: "accueil",
   patrimoineTab: "vue",
@@ -78,6 +80,7 @@ export const nav = $state<{
   intent: null,
   incomeTab: null,
   resume: null,
+  dossierPart: null,
 });
 
 export type Intent = "payslip" | "payslip_queue" | "tax_notice" | "new_person" | "new_project" | "retirement_import" | "invoice" | "invoice_queue" | "invoices_unpaid";
@@ -159,6 +162,13 @@ export function openPerson(id: number) {
 export function openLifeClause(accountId: number) {
   nav.lifeClauseFor = accountId;
   go("famille", "assurances");
+}
+
+/** Famille › Dossier pour mes proches, éventuellement sur une partie (« documents », « contacts »…). */
+export function openDossier(part: string | null = null) {
+  nav.dossierPart = part;
+  nav.openAccountId = null;
+  go("famille", "dossier");
 }
 
 /** Ouvre la fiche d'un compte, éventuellement avec le curseur dans un champ. */

@@ -2,6 +2,7 @@
 
 mod background;
 mod crypto;
+mod dossier;
 mod dragdrop;
 mod drafts;
 mod finance;
@@ -142,8 +143,9 @@ async fn change_password(state: State<'_, AppState>, old: String, new: String) -
 }
 
 #[tauri::command]
-fn lock(state: State<'_, AppState>) {
+fn lock(app: AppHandle, state: State<'_, AppState>) {
     *state.store.lock().expect("verrou empoisonné") = None;
+    dossier::wipe_open_files(&app);
 }
 
 #[tauri::command]
@@ -402,6 +404,8 @@ pub fn run() {
             // ~/.local/share/fr.thunes.app sous Ubuntu
             let dir = app.path().app_data_dir()?;
             app.manage(AppState { paths: VaultPaths::in_dir(&dir), store: Mutex::new(None) });
+            // Copies en clair de documents ouverts lors d'une session précédente.
+            dossier::wipe_open_files(app.handle());
             app.manage(background::Background::load(&dir));
             background::setup(app.handle());
             Ok(())
@@ -564,6 +568,16 @@ pub fn run() {
             freelance::set_invoice_queue,
             freelance::link_freelance_budget,
             dragdrop::read_dropped_file,
+            dossier::documents_list,
+            dossier::document_add,
+            dossier::document_update,
+            dossier::document_delete,
+            dossier::document_open,
+            dossier::document_save_copy,
+            dossier::dossier_view,
+            dossier::dossier_save,
+            dossier::dossier_print,
+            dossier::dossier_seal,
             background::background_settings,
             background::set_background_settings,
             background::set_autostart,
