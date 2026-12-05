@@ -494,6 +494,7 @@ pub fn run() {
             retirement::retirement_overview,
             retirement::retirement_preview,
             retirement::save_retirement_record,
+            retirement::set_budget_pension,
             retirement::retirement_read,
             finance::finance_profile,
             finance::save_finance_profile,

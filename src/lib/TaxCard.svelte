@@ -5,6 +5,7 @@
   // à l'option barème des cryptos.
   import { api, errorMessage, type TaxEstimate, type TaxNotice } from "./api";
   import Help from "./Help.svelte";
+  import UnionNotice from "./UnionNotice.svelte";
   import { GLOSSARY, TAX_HELP } from "./help";
   import { amountField, money0, parseAmount, shareOf } from "./format";
   import { go, nav } from "./nav.svelte";
@@ -112,6 +113,9 @@
     <h3>Mon impôt</h3>
     <span class="badge" class:ok={tax?.from_notice}>{tax?.from_notice ? "d'après ton avis" : "estimé"}</span>
   </div>
+  {#if tax && !tax.from_notice}
+    <UnionNotice version={tax.tax_cents} consequence="En concubinage, chacun fait sa propre déclaration : l'impôt réel peut être plus élevé." />
+  {/if}
   {#if tax}
     <div class="figures">
       <div><span class="muted small">Impôt sur le revenu</span><b>{money0(tax.tax_cents)}</b><span class="muted small">par an{tax.average_rate !== null ? ` · ${shareOf(tax.average_rate)} en moyenne` : ""}</span></div>

@@ -62,3 +62,9 @@ pub async fn retirement_read(bytes: Vec<u8>) -> Result<StatementDraft> {
         .await
         .map_err(|e| Error::Invalid(e.to_string()))?
 }
+
+/// Pension nette mensuelle d'un retraité, inscrite dans son budget (source unique).
+#[tauri::command]
+pub fn set_budget_pension(state: State<'_, AppState>, person_id: i64, monthly_cents: i64) -> Result<()> {
+    state.with_store(|s| s.set_budget_pension(person_id, monthly_cents))
+}

@@ -2,22 +2,24 @@
   // Transmission › « Succession hors assurance vie » : ce que chaque héritier
   // recevrait et paierait si le décès survenait aujourd'hui. Même actif net que
   // celui qui situe l'assurance vie (art. 757 B) dans le barème : une seule source.
-  import { api, errorMessage, type SuccessionEstimate } from "./api";
+  import { api, errorMessage, type SuccessionEstimate, type Union } from "./api";
   import Avatar from "./Avatar.svelte";
   import Help from "./Help.svelte";
+  import UnionNotice from "./UnionNotice.svelte";
   import { SUCCESSION_HELP } from "./help";
   import { money0, shareOf } from "./format";
   import { personById } from "./scope.svelte";
 
   let { refreshKey = 0 }: { refreshKey?: number } = $props();
   let pacsed = $state(false);
+  let union = $state<Union | null | undefined>(undefined);
   let list = $state<SuccessionEstimate[]>([]);
   let error = $state("");
 
   $effect(() => {
     void refreshKey;
     api.successionReport().then((r) => { list = r; error = ""; }).catch((e) => (error = errorMessage(e)));
-    api.coupleUnion().then((u) => (pacsed = u === "pacse")).catch(() => {});
+    api.coupleUnion().then((u) => { union = u; pacsed = u === "pacse"; }).catch(() => {});
   });
   const frac = (f: number) => (Math.abs(f - 0.25) < 1e-6 ? "1/4" : Math.abs(f - 1) < 1e-6 ? "tout" : shareOf(f));
 </script>
@@ -29,6 +31,7 @@
       <p class="muted small">Tes comptes et biens hors assurance vie, partagés entre tes héritiers légaux (sans testament), et les droits de succession si le décès survenait aujourd'hui.</p>
     </div>
     {#if error}<p class="error">{error}</p>{/if}
+    {#if union !== undefined}<UnionNotice {union} consequence="En concubinage, ton conjoint n'hériterait de rien sans testament et paierait 60 % de droits sur ce qu'il recevrait par testament." />{/if}
     {#each list as s (s.deceased_id)}
       {@const p = personById(s.deceased_id)}
       {@const e = s.estate}

@@ -910,8 +910,8 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
   },
   current_pension: {
     title: "Pension versée",
-    text: "Ce que tu touches chaque mois, tous régimes, après prélèvements sociaux et avant impôt.",
-    example: "1 450 € de base + 520 € d'Agirc-Arrco = 1 970 € nets.",
+    text: "Ce qui arrive sur ton compte chaque mois, tous régimes, comme le salaire du budget : après prélèvements sociaux et prélèvement à la source. C'est la ligne « Pension, retraite » de ton budget, saisie une seule fois : l'impôt, le reste à vivre et le plan la reprennent.",
+    example: "1 450 € de base + 520 € d'Agirc-Arrco = 1 970 € versés.",
     where: "Relevé de paiement de ta caisse, ou les virements « CARSAT », « AGIRC-ARRCO » de ton compte.",
   },
   net: {
