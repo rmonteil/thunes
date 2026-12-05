@@ -323,14 +323,14 @@
                 <td class="right">
                   {#if fromBudget !== null && fromBudget === p.income_cents && !editingIncome.has(p.person_id)}
                     <span class="num">{money0(p.income_cents)}</span>
-                    <button class="link small" title="Revenus réguliers de ton budget prévu (Budget › Vue d'ensemble, bouton Mon budget). Clique pour les changer pour ce mois seulement."
+                    <button class="link small" title="Revenus réguliers de ton budget prévu (Budget › Vue d'ensemble, « Modifier mon budget »). Clique pour les changer pour ce mois seulement."
                       aria-label="Changer les revenus de {nameOf(p.person_id)} pour ce mois"
                       onclick={() => (editingIncome = new Set([...editingIncome, p.person_id]))}>✎</button>
                   {:else}
                     <span class="money inline"><input class="input sm" inputmode="decimal" aria-label="Revenus de {nameOf(p.person_id)}"
                       value={euros(p.income_cents)} onchange={(e) => (p.income_cents = toCents(e.currentTarget.value))} /></span>
                     {#if fromBudget !== null && fromBudget !== p.income_cents}
-                      <button class="link small" title="Revenus réguliers de ton budget prévu (Budget › Vue d'ensemble, bouton Mon budget)"
+                      <button class="link small" title="Revenus réguliers de ton budget prévu (Budget › Vue d'ensemble, « Modifier mon budget »)"
                         onclick={() => { p.income_cents = fromBudget; editingIncome = new Set([...editingIncome].filter((x) => x !== p.person_id)); }}>budget : {money0(fromBudget)}</button>
                     {:else if fromBudget === null}
                       <div class="muted small">à saisir dans ton budget prévu (Budget › Vue d'ensemble)</div>

@@ -25,7 +25,7 @@ pub struct ProjectionContext {
     ceilings: BTreeMap<AccountKind, i64>,
     /// Date des taux réglementés utilisés par défaut.
     rates_as_of: &'static str,
-    /// Inflation de l'hypothèse générale (Réglages › Préférences).
+    /// Inflation générale (réglée dans les Projections, vaut partout).
     reference_inflation: f64,
     /// Tranche marginale actuelle du foyer (avis d'impôt ou estimation) et sa source.
     current_tmi: Option<f64>,
@@ -65,40 +65,65 @@ fn retirement_markers(s: &thunes_core::Store, scope: &Scope) -> Result<Vec<Retir
         .collect())
 }
 
-/// Scénarios enregistrés. Ceux d'avant la v0.10 n'ont pas `inflation_custom` :
-/// une inflation différente de l'hypothèse générale avait été choisie exprès.
+/// Scénarios enregistrés. L'inflation est une seule hypothèse, réglée dans les
+/// Projections et appliquée partout : un scénario qui gardait la sienne
+/// (`inflation_custom`, avant la v0.56) reprend l'hypothèse générale.
 fn load_scenarios(s: &thunes_core::Store, reference: f64) -> Result<Vec<Scenario>> {
     let Some(json) = s.get_setting(SCENARIOS_KEY)? else { return Ok(vec![]) };
     let raw: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
     Ok(raw
         .into_iter()
-        .filter_map(|v| {
-            let legacy = v.get("inflation_custom").is_none();
-            let mut sc: Scenario = serde_json::from_value(v).ok()?;
-            if legacy {
-                sc.inflation_custom = (sc.inflation - reference).abs() > 1e-9;
-            }
-            Some(with_reference(sc, reference))
-        })
+        .filter_map(|v| serde_json::from_value::<Scenario>(v).ok())
+        .map(|sc| with_reference(sc, reference))
         .collect())
 }
 
 fn with_reference(mut sc: Scenario, reference: f64) -> Scenario {
-    if !sc.inflation_custom {
-        sc.inflation = reference;
+    sc.inflation = reference;
+    sc.inflation_custom = false;
+    sc
+}
+
+/// « Situation actuelle » enregistrée avant la v0.56 : toute l'épargne sur un
+/// Livret A déjà plein (le moteur la redirigeait, mais l'écran affichait le
+/// contraire). Ce cas précis, celui de l'ancien scénario de départ, passe sur
+/// l'enveloppe de débordement ; un scénario modifié à la main n'est pas touché.
+fn fix_full_livret(mut sc: Scenario, livret_a_room_cents: i64) -> Scenario {
+    let only_livret = sc.monthly.len() == 1 && sc.monthly.contains_key(&AccountKind::LivretA);
+    if sc.id == "actuel" && only_livret && livret_a_room_cents <= 0 && sc.overflow_kind != AccountKind::LivretA {
+        let amount = sc.monthly.remove(&AccountKind::LivretA).unwrap_or(0);
+        sc.monthly.insert(sc.overflow_kind, amount);
     }
     sc
 }
 
+/// Tranche supposée à la sortie du PER : celle juste en dessous de la tranche
+/// actuelle (les revenus baissent à la retraite), 11 % si elle est inconnue.
+pub(crate) fn exit_tmi(current: Option<f64>) -> f64 {
+    const BRACKETS: [f64; 5] = [0.0, 0.11, 0.30, 0.41, 0.45];
+    match current {
+        Some(t) => BRACKETS.iter().rev().copied().find(|b| *b < t - 1e-9).unwrap_or(0.0),
+        None => 0.11,
+    }
+}
+
 /// Scénario de départ : « si tu continues comme aujourd'hui ». L'épargne mesurée
 /// par Thunes, moins le capital de crédit remboursé (déjà porté par le tableau
-/// d'amortissement), va sur le Livret A puis, au-delà de son plafond, sur
-/// l'enveloppe choisie (assurance vie par défaut).
-fn default_scenario(monthly_savings_cents: i64) -> Scenario {
+/// d'amortissement), remplit d'abord ce qui reste sous le plafond du Livret A
+/// (étalé sur un an), puis va sur l'enveloppe de débordement (assurance vie par
+/// défaut). Un Livret A déjà plein ne reçoit rien.
+fn default_scenario(monthly_savings_cents: i64, livret_a_room_cents: i64, current_tmi: Option<f64>) -> Scenario {
     let mut monthly = BTreeMap::new();
     let saved = (monthly_savings_cents.max(0) as f64 / 1_000.0).round() as i64 * 1_000;
+    let overflow = AccountKind::AssuranceVie;
     if saved > 0 {
-        monthly.insert(AccountKind::LivretA, saved);
+        let to_livret = ((livret_a_room_cents.max(0) / 12) / 1_000 * 1_000).min(saved);
+        if to_livret > 0 {
+            monthly.insert(AccountKind::LivretA, to_livret);
+        }
+        if saved > to_livret {
+            monthly.insert(overflow, saved - to_livret);
+        }
     }
     Scenario {
         id: "actuel".into(),
@@ -110,11 +135,11 @@ fn default_scenario(monthly_savings_cents: i64) -> Scenario {
         contribution_growth: 0.0,
         assumptions: BTreeMap::new(),
         goal_cents: None,
-        per_tmi: 0.11,
+        per_tmi: exit_tmi(current_tmi),
         per_deducted: true,
         couple: false,
-        overflow_kind: AccountKind::AssuranceVie,
-            usufruct_end_age: projection::DEFAULT_USUFRUCT_END_AGE,
+        overflow_kind: overflow,
+        usufruct_end_age: projection::DEFAULT_USUFRUCT_END_AGE,
     }
 }
 
@@ -184,12 +209,17 @@ pub fn projection_context(state: State<'_, AppState>, scope: Option<Scope>) -> R
         } else {
             0
         };
+        let positions = positions(s, &scope)?;
+        let livret_a: i64 = positions.iter().filter(|p| p.kind == AccountKind::LivretA).map(|p| p.value_cents).sum();
+        let room = projection::deposit_ceiling_cents(AccountKind::LivretA).map_or(0, |c| c - livret_a);
+        let current_tmi = tax.as_ref().map(|t| t.marginal_rate);
+        let scenarios: Vec<Scenario> = scenarios.into_iter().map(|sc| fix_full_livret(sc, room)).collect();
         Ok(ProjectionContext {
-            current_tmi: tax.as_ref().map(|t| t.marginal_rate),
+            current_tmi,
             current_tmi_from_notice: tax.as_ref().is_some_and(|t| t.from_notice),
-            positions: positions(s, &scope)?,
+            positions,
             defaults: AccountKind::ALL.iter().map(|k| (*k, projection::default_assumption(*k))).collect(),
-            scenarios: if scenarios.is_empty() { vec![with_reference(default_scenario(savings), reference)] } else { scenarios },
+            scenarios: if scenarios.is_empty() { vec![with_reference(default_scenario(savings, room, current_tmi), reference)] } else { scenarios },
             ceilings: AccountKind::ALL
                 .iter()
                 .filter_map(|k| projection::deposit_ceiling_cents(*k).map(|c| (*k, c)))
@@ -231,4 +261,48 @@ pub async fn run_projections(
     })
     .await
     .map_err(|e| Error::Invalid(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn livret_a_plein_tout_va_sur_l_assurance_vie() {
+        let sc = default_scenario(1_630_00, -4_300_00, Some(0.30));
+        assert_eq!(sc.monthly.get(&AccountKind::LivretA), None);
+        assert_eq!(sc.monthly.get(&AccountKind::AssuranceVie), Some(&1_630_00));
+        assert_eq!(sc.per_tmi, 0.11);
+    }
+
+    #[test]
+    fn livret_a_rempli_sur_un_an_puis_le_reste() {
+        // 6 000 € de place : 500 € par mois sur le Livret A, le reste ailleurs.
+        let sc = default_scenario(800_00, 6_000_00, None);
+        assert_eq!(sc.monthly.get(&AccountKind::LivretA), Some(&500_00));
+        assert_eq!(sc.monthly.get(&AccountKind::AssuranceVie), Some(&300_00));
+        assert_eq!(sc.per_tmi, 0.11);
+    }
+
+    #[test]
+    fn ancien_scenario_de_depart_sur_livret_plein() {
+        let mut old = default_scenario(0, 0, None);
+        old.monthly.insert(AccountKind::LivretA, 1_630_00);
+        let fixed = fix_full_livret(old.clone(), -4_300_00);
+        assert_eq!(fixed.monthly.get(&AccountKind::AssuranceVie), Some(&1_630_00));
+        assert_eq!(fixed.monthly.get(&AccountKind::LivretA), None);
+        // Livret A pas plein, ou scénario modifié : rien ne bouge.
+        assert_eq!(fix_full_livret(old.clone(), 5_000_00).monthly, old.monthly);
+        let mut custom = old.clone();
+        custom.id = "x".into();
+        assert_eq!(fix_full_livret(custom.clone(), -1).monthly, custom.monthly);
+    }
+
+    #[test]
+    fn tranche_de_sortie_du_per() {
+        assert_eq!(exit_tmi(Some(0.41)), 0.30);
+        assert_eq!(exit_tmi(Some(0.45)), 0.41);
+        assert_eq!(exit_tmi(Some(0.11)), 0.0);
+        assert_eq!(exit_tmi(Some(0.0)), 0.0);
+    }
 }

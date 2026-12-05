@@ -188,10 +188,10 @@ pub struct Scenario {
     pub id: String,
     pub name: String,
     pub horizon_years: u32,
-    /// Inflation annuelle (0.02 = 2 %). Sauf `inflation_custom`, c'est l'hypothèse
-    /// générale (Réglages › Préférences) qui s'applique.
+    /// Inflation annuelle (0.02 = 2 %) : l'hypothèse générale, réglée dans les
+    /// Projections. Depuis la v0.56, un scénario ne garde plus la sienne.
     pub inflation: f64,
-    /// Inflation propre à ce scénario (sinon : hypothèse générale).
+    /// Ancienne inflation propre au scénario (remise à faux au chargement depuis la v0.56).
     #[serde(default)]
     pub inflation_custom: bool,
     /// Versements mensuels par type d'enveloppe, en centimes.

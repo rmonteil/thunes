@@ -49,7 +49,7 @@ export const nav = $state<{
   giftAccountId: number | null;
   /** Clause bénéficiaire à ouvrir dans Famille › Assurances vie. */
   lifeClauseFor: number | null;
-  /** Ouvrir le panneau « Mon budget » en arrivant sur Budget. */
+  /** Ouvrir le budget prévu en modification en arrivant sur Budget. */
   budgetEditor: boolean;
   /** Fiche personne à ouvrir dans Famille › Mon foyer. */
   editPersonFor: number | null;
@@ -173,7 +173,13 @@ export function openCrypto(tab: CryptoTab = "positions", txId: number | null = n
   go("patrimoine", "crypto");
 }
 
-/** Budget › Flux, panneau « Mon budget » ouvert. */
+/** Objectifs › Mon plan d'épargne, hypothèses de l'indépendance financière dépliées. */
+export function openHypotheses() {
+  nav.anchor = "hypotheses";
+  go("objectifs", "plan");
+}
+
+/** Budget › Vue d'ensemble, budget prévu en modification dans « Dépenses par poste ». */
 export function openBudgetEditor() {
   go("budget", "flux");
   nav.budgetEditor = true;
@@ -246,7 +252,12 @@ export function legacy(view: string, tab?: string | null): [View, Tab | undefine
     return ["famille", "transmission"];
   }
   if (view === "reglages" && t === "personnes") return ["famille", "foyer"];
-  if (view === "reglages" && (t === "hypotheses" || t === "rappels" || t === "apparence")) {
+  // Les hypothèses de calcul vivent sur le plan d'épargne depuis la v0.56.
+  if (view === "reglages" && t === "hypotheses") {
+    nav.anchor = "hypotheses";
+    return ["objectifs", "plan"];
+  }
+  if (view === "reglages" && (t === "rappels" || t === "apparence")) {
     nav.anchor = t;
     return ["reglages", "preferences"];
   }

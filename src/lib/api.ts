@@ -646,7 +646,7 @@ export interface ProjectionContext {
   scenarios: Scenario[];
   ceilings: Partial<Record<AccountKind, number>>;
   rates_as_of: string;
-  /** Inflation de l'hypothèse générale (Réglages › Préférences). */
+  /** Inflation générale (réglée dans Projections, vaut partout). */
   reference_inflation: number;
   current_tmi: number | null;
   current_tmi_from_notice: boolean;
@@ -1932,6 +1932,8 @@ export const api = {
   listOperations: (accountId: number) => invoke<ParsedOp[]>("list_operations", { accountId }),
 
   financeProfile: () => invoke<FinanceProfile>("finance_profile"),
+  usages: () => invoke<string[] | null>("usages"),
+  setUsages: (usages: string[]) => invoke<void>("set_usages", { usages }),
   salaryOverview: (scope: Scope | null = null) => invoke<SalaryOverview>("salary_overview", { scope }),
   projectsOverview: (scope: Scope | null = null) => invoke<ProjectsSummary>("projects_overview", { scope }),
   saveProject: (project: Project) => invoke<number>("save_project", { project }),

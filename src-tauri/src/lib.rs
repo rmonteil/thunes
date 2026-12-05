@@ -506,6 +506,8 @@ pub fn run() {
             retirement::retirement_read,
             finance::finance_profile,
             finance::save_finance_profile,
+            finance::usages,
+            finance::set_usages,
             finance::account_meta,
             finance::set_account_meta,
             finance::fee_estimate,

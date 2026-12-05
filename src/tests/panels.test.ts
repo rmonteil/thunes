@@ -1,7 +1,7 @@
-// Non-régression : le panneau « Mon budget » se fermait tout seul pendant la saisie.
-// Chaque enregistrement (500 ms après la frappe) rechargeait les données de l'écran
-// principal, qui recréait tout l'écran Budget (`{#key}`) : le panneau se refermait.
-// Une synchro bancaire en arrière-plan avait le même effet.
+// Non-régression : le budget prévu (autrefois un panneau « Mon budget », saisi sur
+// place depuis la v0.56) se fermait tout seul pendant la saisie. Chaque enregistrement
+// (500 ms après la frappe) rechargeait les données de l'écran principal, qui recréait
+// tout l'écran Budget (`{#key}`). Une synchro bancaire en arrière-plan avait le même effet.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -47,7 +47,7 @@ async function settle() {
   }
 }
 
-describe("panneau Mon budget", () => {
+describe("budget prévu, saisi sur place", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount> | undefined;
   beforeEach(() => {
@@ -61,37 +61,67 @@ describe("panneau Mon budget", () => {
     vi.useRealTimers();
   });
 
+  const editor = () => target.querySelector("#budget-postes");
+  const salary = () => target.querySelector<HTMLInputElement>('#budget-postes input[aria-label="Montant : Salaire net versé"]');
+
   it("reste ouvert et garde la saisie quand on tape puis que les données se rechargent", async () => {
     const onRefresh = vi.fn();
     app = mount(BudgetHarness, { target, props: { onRefresh } });
     await settle();
 
+    // Plus de panneau latéral : le budget s'ouvre dans la page.
     const open = [...target.querySelectorAll("button")].find((b) => /budget/i.test(b.textContent ?? ""))!;
     open.click();
     flushSync();
-    expect(target.querySelector('aside[aria-label="Mon budget"]')).not.toBeNull();
+    expect(target.querySelector("aside")).toBeNull();
+    expect(editor()?.textContent).toContain("Mon budget prévu");
 
-    // Saisie dans un champ du panneau.
-    const label = target.querySelector<HTMLInputElement>('aside input[placeholder="Libellé (facultatif)"]')!;
-    label.value = "Salaire net";
-    label.dispatchEvent(new Event("input", { bubbles: true }));
+    // Saisie d'un revenu prévu.
+    const input = salary()!;
+    input.value = "3 500";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
     flushSync();
+    expect(salary()!.value.replace(/\s/g, " ")).toBe("3 500");
 
     // L'enregistrement automatique part, puis l'écran principal recharge les données.
     const before = calls.filter((c) => c === "operations_overview").length;
     await settle();
     expect(calls).toContain("save_finance_profile");
     expect(onRefresh).toHaveBeenCalled();
-    // Les chiffres ont bien été rechargés…
     expect(calls.filter((c) => c === "operations_overview").length).toBeGreaterThan(before);
-    // … sans fermer le panneau ni perdre la saisie.
-    expect(target.querySelector('aside[aria-label="Mon budget"]')).not.toBeNull();
-    expect(target.querySelector<HTMLInputElement>('aside input[placeholder="Libellé (facultatif)"]')!.value).toBe("Salaire net");
+    // … sans refermer la saisie ni perdre ce qui a été tapé.
+    expect(editor()).not.toBeNull();
+    expect(salary()!.value.replace(/\s/g, " ")).toBe("3 500");
 
-    // Une synchro en arrière-plan (nouvelle version des données) ne le ferme pas non plus.
+    // Une synchro en arrière-plan (nouvelle version des données) ne la ferme pas non plus.
     (app as unknown as { bump: () => void }).bump();
     await settle();
-    expect(target.querySelector('aside[aria-label="Mon budget"]')).not.toBeNull();
+    expect(editor()).not.toBeNull();
+
+    // « Terminé » referme.
+    [...target.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Terminé")!.click();
+    flushSync();
+    expect(target.querySelector("#budget-postes input")).toBeNull();
+  });
+
+  it("une cible saisie sur un poste sans ligne crée la ligne, par an pour les impôts", async () => {
+    app = mount(BudgetHarness, { target, props: {} });
+    await settle();
+    [...target.querySelectorAll("button")].find((b) => /budget/i.test(b.textContent ?? ""))!.click();
+    flushSync();
+    const add = target.querySelector<HTMLSelectElement>('#budget-postes select[aria-label="Ajouter un poste"]')!;
+    add.value = "impots";
+    add.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    const unit = target.querySelector<HTMLSelectElement>('#budget-postes select[aria-label="Unité : Impôts"]')!;
+    expect(unit.value).toBe("annuel");
+    const amount = target.querySelector<HTMLInputElement>('#budget-postes input[aria-label="Budget prévu : Impôts"]')!;
+    amount.value = "1 100";
+    amount.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    await settle();
+    expect(calls).toContain("save_finance_profile");
+    expect(target.querySelector("#budget-postes tfoot")?.textContent).toMatch(/92\s*€/);
   });
 });
 

@@ -251,3 +251,21 @@ fn withholding_monthly(s: &Store, profile: &FinanceProfile, persons: &[i64], tod
     }
     Ok(total.round() as Cents)
 }
+
+/// « Ce qui te concerne » (premier lancement, Préférences) : ce que la personne
+/// possède ou fait. Le menu et les écrans masquent le reste. `None` : jamais demandé.
+const USAGES_KEY: &str = "usages";
+const USAGES: [&str; 9] = ["placements", "immobilier", "location", "crypto", "salarie", "independant", "retraite", "couple", "enfants"];
+
+#[tauri::command]
+pub fn usages(state: State<'_, AppState>) -> Result<Option<Vec<String>>> {
+    state.with_store(|s| Ok(s.get_setting(USAGES_KEY)?.and_then(|v| serde_json::from_str(&v).ok())))
+}
+
+#[tauri::command]
+pub fn set_usages(state: State<'_, AppState>, usages: Vec<String>) -> Result<()> {
+    let mut list: Vec<String> = usages.into_iter().filter(|u| USAGES.contains(&u.as_str())).collect();
+    list.sort();
+    list.dedup();
+    state.with_store(|s| s.set_setting(USAGES_KEY, &serde_json::to_string(&list).expect("JSON")))
+}

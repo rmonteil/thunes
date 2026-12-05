@@ -7,12 +7,13 @@
     type Account, type AccountKind, type CategoryRule, type FinanceProfile, type Indicators, type OperationsOverview, type Person,
   } from "./api";
   import Investments from "./Investments.svelte";
-  import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
+  import UsagePicker from "./UsagePicker.svelte";
+  import { detectUsages, saveUsages, usages } from "./usages.svelte";
   import Links from "./Links.svelte";
   import BackgroundSettings from "./BackgroundSettings.svelte";
   import RuleEditor from "./RuleEditor.svelte";
   import Help from "./Help.svelte";
-  import { RULE_HELP } from "./help";
+  import { RULE_HELP, USAGE_HELP } from "./help";
   import { categoryLabel, describeRule, suggestPattern } from "./financeLabels";
   import { date, money0 } from "./format";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -50,9 +51,9 @@
       pwBusy = false;
     }
   }
-  import { nav, openGaps, openImport, openOperations } from "./nav.svelte";
+  import { go, nav, openGaps, openHypotheses, openImport, openOperations } from "./nav.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
-  // Arrivée par une ancienne adresse (« hypothèses », « rappels ») : on montre la bonne carte.
+  // Arrivée par une ancienne adresse (« rappels », « apparence ») : on montre la bonne carte.
   $effect(() => {
     if (nav.settingsTab !== "preferences" || !nav.anchor) return;
     const id = nav.anchor;
@@ -289,6 +290,17 @@
       />
     {/if}
   {:else if nav.settingsTab === "preferences"}
+    <section class="card" id="usages">
+      <h3>Ce qui te concerne <Help entry={USAGE_HELP} /></h3>
+      <p class="muted small">Le menu, le bouton « + Ajouter », le plan d'épargne et les projections n'affichent que ce qui te sert. Enregistré aussitôt.</p>
+      <UsagePicker value={usages.list ?? detectUsages(accounts, persons)} onchange={(v) => saveUsages(v)} />
+      <label class="check">
+        <input type="checkbox" checked={menu.showAll} onchange={(e) => setShowAll(e.currentTarget.checked)} />
+        Afficher quand même toutes les pages dans le menu
+      </label>
+      <p class="muted small">Une page apparaît aussi d'elle-même dès qu'elle sert : Mes cryptos avec un compte crypto, Immobilier avec un bien ou un crédit,
+        Compte commun avec un compte à plusieurs titulaires, Factures avec une facture. La recherche (Ctrl+K) trouve toujours toutes les pages.</p>
+    </section>
     <section class="card" id="apparence">
       <h3>Affichage</h3>
       <h4>Thème</h4>
@@ -305,20 +317,14 @@
         {/each}
       </div>
       <p class="muted small">Agrandit toute la fenêtre, graphiques compris, et se retrouve au prochain lancement. Ctrl + et Ctrl − ajustent ponctuellement.</p>
-      <h4>Menu</h4>
-      <label class="check">
-        <input type="checkbox" checked={menu.showAll} onchange={(e) => setShowAll(e.currentTarget.checked)} />
-        Afficher toutes les pages, même celles qui ne concernent pas encore ton foyer
-      </label>
-      <p class="muted small">Sinon, une page apparaît d'elle-même dès qu'elle sert : Crypto avec un compte crypto, Immobilier avec un bien ou un crédit,
-        Compte commun avec un compte à plusieurs titulaires, Transmission avec un contrat d'assurance vie ou un proche dans ton foyer.
-        La recherche (Ctrl+K) trouve toujours toutes les pages.</p>
       <h4>Raccourcis clavier</h4>
       <p class="muted small">Ctrl+K pour chercher ou aller n'importe où, Ctrl+N pour ajouter quelque chose, Ctrl+I pour importer un relevé,
         Alt+← pour revenir à la page précédente, Échap pour fermer une fenêtre.</p>
     </section>
     <div id="rappels"><BackgroundSettings /></div>
-    <div id="hypotheses">{#if profile}<FinanceProfileEditor bind:profile {persons} section="hypotheses" />{/if}</div>
+    <p class="muted small">Les hypothèses de calcul sont maintenant là où elles servent : taux de retrait et dépenses visées dans
+      <button class="link" onclick={() => openHypotheses()}>Mon plan d'épargne › Indépendance financière</button>, mois de précaution dans l'étape « Précaution »
+      du même plan, inflation et rendements dans <button class="link" onclick={() => go("objectifs", "projections")}>Projections</button>.</p>
   {:else}
     <section class="card">
       <h3>Sécurité</h3>
@@ -353,6 +359,7 @@
 
 <style>
   .check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; cursor: pointer; }
+  .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
   .check input { margin-top: 3px; }
   .wrap { display: flex; flex-direction: column; gap: 16px; }
   .card { display: flex; flex-direction: column; gap: 10px; }

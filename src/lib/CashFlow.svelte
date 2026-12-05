@@ -1,18 +1,17 @@
 <script lang="ts">
-  import { backdrop } from "./backdrop";
   import Seg from "./Seg.svelte";
   // Budget › Vue d'ensemble : revenus, dépenses et épargne d'après les opérations,
-  // budget prévu contre réel par poste, abonnements. Un seul moteur de calcul
+  // budget prévu contre réel par poste (saisi sur place, dans la liste des postes), abonnements. Un seul moteur de calcul
   // (celui de la liste des opérations) : les chiffres sont les mêmes partout.
   import { onMount } from "svelte";
   import {
     api, errorMessage,
-    type ExpenseKind, type FinanceProfile, type IncomeKind, type Indicators, type OperationsOverview, type Person, type Scope,
+    type ExpenseKind, type FinanceProfile, type Indicators, type OperationsOverview, type Person, type Scope,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
   import { FORECAST_HELP, GLOSSARY } from "./help";
-  import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
+  import BudgetLines from "./BudgetLines.svelte";
   import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, monthlyOf } from "./financeLabels";
   import { date, money0, moneyCompact, shareOf } from "./format";
   import { go, isoDate, monthRange, nav, openImport, openOperations, openAccount } from "./nav.svelte";
@@ -37,11 +36,16 @@
   let ov = $state<OperationsOverview | null>(null);
   let ind = $state<Indicators | null>(null);
   let profile = $state<FinanceProfile | null>(null);
+  /** Budget prévu en modification, dans la carte « Dépenses par poste » (plus de panneau latéral). */
   let editing = $state(false);
+  function startEdit() {
+    editing = true;
+    setTimeout(() => document.getElementById("budget-postes")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 60);
+  }
   $effect(() => {
     if (nav.budgetEditor) {
-      editing = true;
       nav.budgetEditor = false;
+      startEdit();
     }
   });
   let error = $state("");
@@ -79,7 +83,7 @@
     }
   }
   // `version` change quand les données changent (synchro, import, budget enregistré) :
-  // on recharge les chiffres sans recréer l'écran, le panneau « Mon budget » reste ouvert.
+  // on recharge les chiffres sans recréer l'écran, le budget en cours de saisie reste ouvert.
   $effect(() => {
     void [period, JSON.stringify(scope), version];
     load();
@@ -157,18 +161,19 @@
   const plannedTotal = $derived(Object.values(planned.exp).reduce((a, b) => a + (b ?? 0), 0));
   const hasPlan = $derived(plannedTotal > 0 || planned.income > 0);
 
-  /** Moyennes réelles par poste, pour préremplir le budget. */
-  const suggestion = $derived.by(() => {
-    if (!ov) return null;
-    const incomes: Partial<Record<IncomeKind, number>> = {};
-    const expenses: Partial<Record<ExpenseKind, number>> = {};
-    for (const c of ov.categories) {
+  /** Dépense réelle moyenne par mois et par poste, à côté de la cible pendant la saisie. */
+  const realByKind = $derived.by(() => {
+    const out: Partial<Record<ExpenseKind, number>> = {};
+    for (const c of ov?.categories ?? []) {
       const [type, kind] = c.key.split(":");
-      if (type === "revenu" && c.total_cents > 0) incomes[kind as IncomeKind] = c.total_cents / months;
-      if (type === "depense" && c.total_cents < 0) expenses[kind as ExpenseKind] = -c.total_cents / months;
+      if (type === "depense" && c.total_cents < 0) out[kind as ExpenseKind] = Math.round(-c.total_cents / months);
     }
-    return { incomes, expenses };
+    return out;
   });
+  /** Écart de plus de 20 % entre revenus prévus et réels : le budget sert de repli ailleurs, on le signale. */
+  const incomeGap = $derived(ov && planned.income > 0 && ov.avg_income_cents > 0 && months >= 3 ? (planned.income - ov.avg_income_cents) / ov.avg_income_cents : null);
+  /** Barre d'un poste : bleu jusqu'à 90 % du prévu, orange jusqu'à 100 %, rouge au-delà. */
+  const barLevel = (ratio: number) => (ratio > 1.0001 ? "over" : ratio >= 0.9 ? "near" : "");
 
   const r = $derived(range());
   const openCat = (key: string) => openOperations({ category: key, from: r.from, to: r.to });
@@ -281,7 +286,7 @@
 <div class="wrap">
   <div class="toolbar">
     <Seg label="Période" options={PERIODS.map(([value, label]) => ({ value, label }))} bind:value={period} />
-    <button class="btn" onclick={() => (editing = true)}>{hasPlan ? "Mon budget" : "Définir mon budget"}</button>
+    {#if !editing}<button class="btn" onclick={startEdit}>{hasPlan ? "Modifier mon budget" : "Définir mon budget"}</button>{/if}
   </div>
   {#if error}<p class="error">{error}</p>{/if}
 
@@ -292,10 +297,11 @@
         Sans opérations, ton budget prévu suffit pour calculer ton taux d'épargne.</p>
       <div class="empty-actions">
         <button class="btn primary" onclick={openImport}>Importer mes relevés</button>
-        <button class="btn" onclick={() => (editing = true)}>Saisir mon budget prévu</button>
+        <button class="btn" onclick={startEdit}>Saisir mon budget prévu</button>
         <button class="btn ghost" onclick={() => go("reglages", "sources")}>Connecter ma banque</button>
       </div>
     </div>
+    {#if editing}{@render editor()}{/if}
   {:else if ov}
     {#if fc}
       <section class="card forecast">
@@ -363,6 +369,10 @@
       <div class="card kpi">
         <span class="muted">Revenus</span><b class="pos">{money0(ov.avg_income_cents)}</b>
         <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{planned.income ? ` · prévu ${money0(planned.income)}` : ""}</span>
+        {#if incomeGap !== null && Math.abs(incomeGap) > 0.2}
+          <span class="field-warn small">Ton budget prévoit {shareOf(Math.abs(incomeGap))} {incomeGap > 0 ? "de plus" : "de moins"} que ce que tu reçois.
+            <button class="link" onclick={startEdit}>Corriger</button></span>
+        {/if}
         <button class="bridge small" onclick={() => go("revenus", "salaire")}>Mon salaire</button>
       </div>
       <div class="card kpi">
@@ -382,15 +392,18 @@
       <p class="muted small">Taux d'épargne de référence : {shareOf(ind.savings.rate)}, {SOURCE_LABEL[ind.savings.source]} (au moins 3 mois d'opérations sont nécessaires pour le mesurer ici).</p>
     {/if}
 
-    <section class="grid2">
+    {#if editing}{@render editor()}{/if}
+    <section class="grid2" class:single={editing}>
       <div class="card">
         <div class="card-head"><h3>Revenus et dépenses par mois</h3><span class="muted small">clique un mois pour voir ses opérations</span></div>
         <Chart option={flowsOption} height="260px" onClick={onFlowsClick} />
       </div>
-      <div class="card">
+      {#if !editing}
+      <div class="card" id="budget-postes">
         <div class="card-head">
           <h3>Dépenses par poste</h3>
-          <span class="muted small">{months > 1 ? "par mois" : "ce mois-ci"}{hasPlan ? " · réel / prévu" : ""}</span>
+          <span class="muted small">{months > 1 ? "par mois" : "ce mois-ci"}{hasPlan ? " · réel / prévu" : ""}
+            · <button class="link" onclick={startEdit}>{hasPlan ? "Modifier mon budget" : "Fixer un budget"}</button></span>
         </div>
         <ul class="budget">
           {#each rows as row (row.key)}
@@ -409,8 +422,9 @@
                 {/if}
               {/if}
               <span class="num"><span>{money0(row.real)}</span>{#if row.plan !== null}<span class="muted">/ {money0(row.plan)}</span>{/if}</span>
-              {#if ratio !== null}
-                <div class="progress" title="{shareOf(ratio)} du prévu"><i class:over={ratio > 1.0001} style:width="{Math.min(100, ratio * 100)}%"></i></div>
+              {#if ratio !== null && row.plan !== null}
+                <div class="progress" title="{shareOf(ratio)} du prévu"><i class={barLevel(ratio)} style:width="{Math.min(100, ratio * 100)}%"></i></div>
+                <span class="left small" class:over={ratio > 1.0001}>{ratio > 1.0001 ? `${money0(row.real - row.plan)} de trop` : `reste ${money0(row.plan - row.real)}`}</span>
               {:else}
                 <div class="progress none"><i style:width="{Math.min(100, (row.real / Math.max(1, rows[0]?.real ?? 1)) * 100)}%"></i></div>
               {/if}
@@ -425,10 +439,11 @@
           {/if}
         </ul>
         {#if !hasPlan}
-          <p class="muted small">Définis un budget pour comparer chaque poste à ta cible, comme dans YNAB ou Monarch.
-            <button class="link" onclick={() => (editing = true)}>Le proposer d'après mes opérations</button></p>
+          <p class="muted small">Fixe une cible par poste pour voir ce qu'il te reste à dépenser chaque mois.
+            <button class="link" onclick={startEdit}>Fixer mon budget</button></p>
         {/if}
       </div>
+      {/if}
     </section>
 
     {#if ov.months.length > 1 && expenseCats.length}
@@ -475,21 +490,16 @@
   {/if}
 </div>
 
-{#if editing && profile}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" use:backdrop={() => (editing = false)}>
-    <aside class="drawer" aria-label="Mon budget">
-      <header>
-        <h2>Mon budget</h2>
-        <button class="btn ghost" onclick={() => (editing = false)} aria-label="Fermer">✕</button>
-      </header>
-      <FinanceProfileEditor bind:profile {persons} section="budget" {suggestion} />
-      <p class="muted small">✓ Chaque modification est enregistrée aussitôt : tu peux fermer quand tu veux.</p>
-    </aside>
-  </div>
-{/if}
-
-<svelte:window onkeydown={(e) => !e.defaultPrevented && e.key === "Escape" && editing && (editing = false)} />
+{#snippet editor()}
+  <section class="card" id="budget-postes">
+    {#if profile}
+      <BudgetLines bind:profile {persons} real={realByKind} autoLoanCents={ind?.budget.auto_loan_monthly_cents ?? 0}
+        periodLabel={(PERIODS.find(([p]) => p === period)?.[1] ?? "").toLowerCase()} onDone={() => (editing = false)} />
+    {:else}
+      <p class="muted">Chargement du budget…</p>
+    {/if}
+  </section>
+{/snippet}
 
 <style>
   .wrap { display: flex; flex-direction: column; gap: 16px; }
@@ -520,6 +530,10 @@
   .progress { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
   .progress i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
   .progress i.over { background: var(--bad); }
+  .progress i.near { background: var(--warn); }
+  .budget li .left { flex: 0 0 100%; text-align: right; color: var(--text-secondary); margin-top: -2px; }
+  .budget li .left.over { color: var(--bad); }
+  .grid2.single { grid-template-columns: 1fr; }
   .progress.none i { background: var(--text-muted); opacity: 0.5; }
   .linklike { background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; }
   .linklike:hover { color: var(--link); }
@@ -529,11 +543,6 @@
   tr:last-child td { border-bottom: none; }
   .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .label { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 20; display: flex; justify-content: flex-end; }
-  .drawer { width: min(860px, 96vw); height: 100%; overflow-y: auto; background: var(--bg); padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--shadow); animation: slide 160ms ease-out; }
-  .drawer header { display: flex; justify-content: space-between; align-items: center; }
-  .drawer h2 { font-size: 18px; margin: 0; }
-  @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
   .forecast .alert { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 13px;
     background: color-mix(in srgb, var(--bad) 12%, transparent); border-radius: var(--radius-sm); padding: 8px 12px; }
   .fc-grid { display: grid; grid-template-columns: 220px 1fr; gap: 16px; align-items: center; }

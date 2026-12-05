@@ -25,7 +25,7 @@ export interface Section {
 }
 
 /** Ce qu'un foyer doit avoir pour qu'une page lui serve. */
-export type Need = "immobilier" | "crypto" | "joint" | "contrat" | "famille" | "transmission";
+export type Need = "immobilier" | "crypto" | "joint" | "contrat" | "famille" | "transmission" | "salarie" | "independant";
 
 export const SECTIONS: Section[] = [
   {
@@ -65,8 +65,8 @@ export const SECTIONS: Section[] = [
     question: "Ce que tu gagnes, ce que ton patrimoine te rapporte, et ton impôt.",
     subs: [
       { tab: "impot", label: "Mon impôt", question: "Ta tranche d'imposition, ton avis d'impôt et ce que tu peux encore verser sur un PER.", keywords: "impôt avis tmi tranche parts plafond per déduction prélèvement à la source" },
-      { tab: "salaire", label: "Salaire", question: "Tes bulletins de paie, ce qu'il te reste chaque mois et ton épargne salariale.", keywords: "salaire bulletin paie net employeur intéressement participation abondement pee" },
-      { tab: "factures", label: "Factures", question: "Tes factures d'indépendant, l'URSSAF et les seuils de la micro-entreprise.", keywords: "facture indépendant micro-entreprise auto-entrepreneur urssaf tva client chiffre d'affaires" },
+      { tab: "salaire", label: "Salaire", question: "Tes bulletins de paie, ce qu'il te reste chaque mois et ton épargne salariale.", keywords: "salaire bulletin paie net employeur intéressement participation abondement pee", needs: "salarie" },
+      { tab: "factures", label: "Factures", question: "Tes factures d'indépendant, l'URSSAF et les seuils de la micro-entreprise.", keywords: "facture indépendant micro-entreprise auto-entrepreneur urssaf tva client chiffre d'affaires", needs: "independant" },
       { tab: "patrimoine", label: "Revenus du patrimoine", question: "Ce que ton patrimoine te rapporte sans travailler : intérêts, loyers et dividendes.", keywords: "revenus passifs intérêts livret quinzaine loyers dividendes coupons rente fire indépendance" },
     ],
   },
@@ -76,8 +76,8 @@ export const SECTIONS: Section[] = [
     icon: "objectifs",
     question: "Ce que ton épargne te permettra demain.",
     subs: [
-      { tab: "plan", label: "Mon plan d'épargne", question: "Tes projets, dans quel ordre épargner, et quand tu pourrais vivre de ton patrimoine.", keywords: "fire indépendance financière projet projets voyage voiture apport travaux mariage objectif épargne" },
-      { tab: "projections", label: "Projections", question: "Ce que deviendrait ton patrimoine selon différents scénarios.", keywords: "scénarios simulation avenir" },
+      { tab: "plan", label: "Mon plan d'épargne", question: "Tes projets, dans quel ordre épargner, et quand tu pourrais vivre de ton patrimoine.", keywords: "fire indépendance financière projet projets voyage voiture apport travaux mariage objectif épargne précaution matelas taux de retrait règle des 4 % hypothèses dépenses visées" },
+      { tab: "projections", label: "Projections", question: "Ce que deviendrait ton patrimoine selon différents scénarios.", keywords: "scénarios simulation avenir inflation rendement volatilité hypothèses comparer variante" },
       { tab: "retraite", label: "Ma retraite", question: "Ce que tu toucheras de ta retraite obligatoire et à quel âge, ou ta pension si tu la touches déjà.", keywords: "pension retraité trimestres relevé de carrière info-retraite agirc arrco âge de départ taux plein" },
     ],
   },
@@ -103,7 +103,7 @@ export const SETTINGS: Section = {
     { tab: "sources", label: "Sources et connexions", question: "Tes banques, Coinbase et Binance, et l'historique de chaque compte.", keywords: "banque connexion synchronisation établissement" },
     { tab: "categories", label: "Règles de classement", question: "Les règles qui classent tes opérations automatiquement.", keywords: "catégories règles classement libellé" },
     { tab: "securite", label: "Sauvegarde et sécurité", question: "Une copie chiffrée de tes données, et ton mot de passe.", keywords: "backup mot de passe" },
-    { tab: "preferences", label: "Préférences", question: "L'affichage, les rappels et les taux utilisés par les calculs.", keywords: "thème sombre clair menu taille du texte police zoom notification rappel barre système démarrage synchronisation automatique hypothèses inflation rendement taux retrait" },
+    { tab: "preferences", label: "Préférences", question: "Ce qui te concerne, l'affichage et les rappels.", keywords: "ce qui me concerne usages onboarding thème sombre clair menu taille du texte police zoom notification rappel barre système démarrage synchronisation automatique" },
   ],
 };
 
@@ -149,6 +149,9 @@ export interface Household {
   joint: boolean;
   contrat: boolean;
   famille: boolean;
+  /** Absents = montrés (avant « Ce qui te concerne »). */
+  salarie?: boolean;
+  independant?: boolean;
 }
 
 /** Pages du menu ; la page affichée y reste toujours, même masquée (arrivée par Ctrl+K ou une passerelle). */
@@ -158,7 +161,9 @@ export function visibleSubs(section: Section, h: Household | null, showAll: bool
 }
 
 function hasNeed(h: Household, n: Need): boolean {
-  return n === "transmission" ? h.famille || h.contrat : h[n];
+  if (n === "transmission") return h.famille || h.contrat;
+  if (n === "salarie" || n === "independant") return h[n] ?? true;
+  return h[n];
 }
 
 /** Pages masquées (pour « Afficher les n pages masquées »). */
