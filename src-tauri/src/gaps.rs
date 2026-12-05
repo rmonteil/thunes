@@ -18,6 +18,12 @@ fn dismissed(s: &Store) -> Result<HashSet<String>> {
 }
 
 pub(crate) fn report(s: &Store, today: NaiveDate) -> Result<Report> {
+    with_inputs(s, today, gaps::report)
+}
+
+/// Rassemble les données du rapport une seule fois ; `f` peut le rejouer à
+/// d'autres dates (agenda des rappels) en changeant `today`.
+pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::Inputs) -> T) -> Result<T> {
     let accounts = s.list_accounts()?;
     let valuations = s.all_valuations()?;
     let profile = s.finance_profile()?;
@@ -44,7 +50,7 @@ pub(crate) fn report(s: &Store, today: NaiveDate) -> Result<Report> {
     let last_backup = s.get_setting("last_backup")?.and_then(|d| NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok());
     let dismissed = dismissed(s)?;
     let drafts: Vec<String> = s.list_drafts()?.into_iter().map(|d| d.title).collect();
-    Ok(gaps::report(&gaps::Inputs {
+    Ok(f(&gaps::Inputs {
         today,
         accounts: &accounts,
         valuations: &valuations,

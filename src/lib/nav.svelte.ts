@@ -6,7 +6,7 @@ export type PatrimoineTab = "vue" | "comptes" | "immobilier" | "crypto";
 export type BudgetTab = "flux" | "salaire" | "operations" | "commun";
 export type ObjectifsTab = "plan" | "projections" | "plafonds";
 export type FamilleTab = "foyer" | "assurances" | "donations" | "succession";
-export type SettingsTab = "sources" | "categories" | "hypotheses" | "securite" | "apparence";
+export type SettingsTab = "sources" | "categories" | "hypotheses" | "securite" | "rappels" | "apparence";
 /** Sous-page d'un écran (l'onglet de Budget, de Réglages…). */
 export type Tab = PatrimoineTab | BudgetTab | ObjectifsTab | FamilleTab | SettingsTab;
 

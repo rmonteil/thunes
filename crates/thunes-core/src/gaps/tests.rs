@@ -30,6 +30,7 @@ struct F {
     payslips_to_check: usize,
     drafts: Vec<String>,
     notice: Option<TaxNotice>,
+    today: NaiveDate,
 }
 
 impl F {
@@ -47,13 +48,14 @@ impl F {
             payslips_to_check: 0,
             drafts: vec![],
             notice: None,
+            today: d("2026-12-04"),
         }
     }
     fn run(&self) -> Report {
         let deps = HashSet::new();
         let issues = BTreeMap::new();
         report(&Inputs {
-            today: d("2026-12-04"),
+            today: self.today,
             accounts: &self.accounts,
             valuations: &self.valuations,
             profile: &self.profile,
@@ -220,4 +222,51 @@ fn travaux_commences_a_reprendre() {
     assert!(g.title.starts_with("2 travaux"));
     assert!(g.why.contains("Import de 12 relevés"));
     assert_eq!(g.fix.as_ref().and_then(|x| x.field.as_deref()), Some("pending"));
+}
+
+#[test]
+fn echeances_per_et_anniversaires_hors_du_score() {
+    let mut f = F::new();
+    f.accounts.push(acc(3, AccountKind::Per));
+    f.accounts.push(acc(4, AccountKind::AssuranceVie));
+    f.profile.accounts.insert(4, AccountMeta { annual_fee: Some(0.005), opened_on: Some(d("2019-01-20")) });
+    f.valuations.push(val(3, "2026-11-30", Some(50_000)));
+    f.valuations.push(val(4, "2026-11-30", Some(50_000)));
+    let r = f.run();
+    let per = r.gaps.iter().find(|g| g.id == "per:2026").expect("rappel PER");
+    assert_eq!(per.area, Area::Echeances);
+    assert!(per.title.contains("28 jours"), "{}", per.title);
+    let av = r.gaps.iter().find(|g| g.id == "anniversary:4:2027").expect("8 ans proches");
+    assert!(av.title.contains("aura 8 ans le 20 janv. 2027"), "{}", av.title);
+
+    // Les échéances ne changent pas le taux de complétude.
+    let mut g = F::new();
+    g.today = d("2026-10-01");
+    g.accounts = f.accounts.clone();
+    g.valuations = f.valuations.clone();
+    g.profile = f.profile.clone();
+    g.last_backup = Some(d("2026-09-20"));
+    f.last_backup = Some(d("2026-11-20"));
+    let without = g.run();
+    assert!(!ids(&without).iter().any(|i| i.starts_with("per:") || i.starts_with("anniversary:")));
+    assert_eq!(without.score, r.score);
+
+    // Ignorée, l'échéance revient l'année suivante (identifiant daté).
+    f.dismissed.insert("per:2026".into());
+    assert!(!ids(&f.run()).contains(&"per:2026".to_string()));
+    f.today = d("2027-11-02");
+    assert!(ids(&f.run()).contains(&"per:2027".to_string()));
+}
+
+#[test]
+fn echeance_declaration() {
+    let mut f = F::new();
+    f.today = d("2027-05-02");
+    f.accounts.push(acc(5, AccountKind::Crypto));
+    f.valuations.push(val(5, "2027-05-01", None));
+    let r = f.run();
+    let c = r.gaps.iter().find(|g| g.id == "crypto_decl:2027").expect("déclaration crypto");
+    assert!(c.why.contains("2086") && c.why.contains("2026"), "{}", c.why);
+    f.today = d("2027-07-01");
+    assert!(!ids(&f.run()).iter().any(|i| i.starts_with("crypto_decl")));
 }

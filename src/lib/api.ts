@@ -1385,7 +1385,7 @@ export interface JointOverview {
 
 // ------------------------------------------------------------ ce qu'il manque
 
-export type GapArea = "securite" | "comptes" | "historique" | "famille" | "budget" | "impots" | "transmission" | "immobilier" | "crypto";
+export type GapArea = "securite" | "echeances" | "comptes" | "historique" | "famille" | "budget" | "impots" | "transmission" | "immobilier" | "crypto";
 export type GapWeight = "essentiel" | "utile" | "bonus";
 export interface GapFix {
   label: string;
@@ -1411,7 +1411,28 @@ export interface GapsReport {
   dismissed: DataGap[];
 }
 
+// ------------------------------------------------------------ arrière-plan et rappels
+
+export interface BackgroundPrefs {
+  tray: boolean;
+  reminders: boolean;
+  background_sync: boolean;
+  sync_hours: number;
+  hint_shown: boolean;
+}
+export interface BackgroundView {
+  prefs: BackgroundPrefs;
+  autostart: boolean;
+  tray_available: boolean;
+  last_auto_sync: string | null;
+  next_reminder: string | null;
+}
+
 export const api = {
+  backgroundSettings: () => invoke<BackgroundView>("background_settings"),
+  setBackgroundSettings: (prefs: BackgroundPrefs) => invoke<BackgroundView>("set_background_settings", { prefs }),
+  setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
+  testReminder: () => invoke<void>("test_reminder"),
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   unlock: (password: string, create: boolean) => invoke<void>("unlock", { password, create }),
   lock: () => invoke<void>("lock"),
