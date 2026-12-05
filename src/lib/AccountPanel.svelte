@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type Dismemberment as DM, type Valuation } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
+  import Positions from "./Positions.svelte";
   import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, money0, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
@@ -38,6 +39,7 @@
   let confirmTrend = $state(false);
 
   // Caractéristiques du compte : saisies ici seulement (frais, ouverture).
+  const POSITION_KINDS: AccountKind[] = ["pea", "pea_pme", "cto"];
   const FEE_KINDS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "scpi", "metaux", "autre"];
   const OPENED_KINDS: AccountKind[] = ["assurance_vie", "pea", "pea_pme", "per", "pel"];
   const OPENED_HELP: Partial<Record<AccountKind, string>> = {
@@ -491,6 +493,10 @@
     </form>
   {/if}
   {#if error}<p class="error">{error}</p>{/if}
+
+  {#if POSITION_KINDS.includes(account.kind)}
+    <Positions {account} onChanged={() => { load(false); onChanged(); }} />
+  {/if}
 
   {#if dm}
     <div class="dm-wrap"><Dismemberment {dm} fullValueCents={valuations[0]?.value_cents ?? 0} accountId={account.id} {hasDonation} /></div>

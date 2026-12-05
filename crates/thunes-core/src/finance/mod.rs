@@ -84,6 +84,8 @@ pub struct Inputs<'a> {
     /// Net imposable annuel des salaires d'après les bulletins de paie, par personne :
     /// prioritaire sur le budget pour le plafond PER.
     pub salary_taxable: &'a BTreeMap<i64, Cents>,
+    /// Cours du MSCI World (ETF en euros) pour comparer les performances, s'ils sont en cache.
+    pub msci_world: Option<&'a BTreeMap<NaiveDate, f64>>,
 }
 
 // ------------------------------------------------------------------ sorties
@@ -235,6 +237,8 @@ pub struct AccountReturn {
     /// Taux de rendement interne annualisé, si au moins 1 an d'historique.
     pub irr: Option<f64>,
     pub expected: f64,
+    /// Mêmes versements placés sur Livret A, protégés de l'inflation ou sur le MSCI World.
+    pub compare: Option<crate::securities::perf::Comparison>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -243,6 +247,8 @@ pub struct Returns {
     pub expected_real: Option<f64>,
     pub irr: Option<f64>,
     pub accounts: Vec<AccountReturn>,
+    /// Comparaison de l'ensemble des placements (au moins 1 an d'historique).
+    pub compare: Option<crate::securities::perf::Comparison>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1070,7 +1076,12 @@ fn account_flows(t: &Track, today: NaiveDate) -> Option<Vec<(NaiveDate, f64)>> {
     Some(flows)
 }
 
-fn returns(tracks: &[Track], today: NaiveDate, inflation: f64) -> Returns {
+/// Versements (positif) tirés des flux d'un TRI, sans la valeur finale.
+fn deposits_of(flows: &[(NaiveDate, f64)]) -> Vec<(NaiveDate, f64)> {
+    flows[..flows.len().saturating_sub(1)].iter().map(|(d, v)| (*d, -v)).collect()
+}
+
+fn returns(tracks: &[Track], today: NaiveDate, inflation: f64, msci: Option<&BTreeMap<NaiveDate, f64>>) -> Returns {
     let mut accounts = vec![];
     let mut all_flows = vec![];
     let (mut wsum, mut vsum) = (0.0, 0.0);
@@ -1086,6 +1097,11 @@ fn returns(tracks: &[Track], today: NaiveDate, inflation: f64) -> Returns {
         }
         let flows = account_flows(t, today);
         let irr = flows.as_deref().and_then(xirr);
+        let compare = flows.as_deref().and_then(|f| {
+            let last = f.last()?.1;
+            let deposits: Vec<(NaiveDate, f64)> = deposits_of(f).into_iter().map(|(d, v)| (d, v * t.weight)).collect();
+            crate::securities::perf::compare(&deposits, last * t.weight, today, inflation, msci)
+        });
         if let Some(f) = flows {
             all_flows.extend(f.into_iter().map(|(d, v)| (d, v * t.weight)));
         }
@@ -1099,15 +1115,25 @@ fn returns(tracks: &[Track], today: NaiveDate, inflation: f64) -> Returns {
             gain_cents: invested.map(|i| c(value) - i),
             irr,
             expected,
+            compare,
         });
     }
     accounts.sort_by_key(|a| std::cmp::Reverse(a.value_cents));
+    let compare = (!all_flows.is_empty())
+        .then(|| {
+            all_flows.sort_by_key(|f| f.0);
+            let value: f64 = all_flows.iter().filter(|f| f.0 == today && f.1 > 0.0).map(|f| f.1).sum();
+            let deposits: Vec<(NaiveDate, f64)> = all_flows.iter().filter(|f| !(f.0 == today && f.1 > 0.0)).map(|(d, v)| (*d, -v)).collect();
+            crate::securities::perf::compare(&deposits, value, today, inflation, msci)
+        })
+        .flatten();
     let expected = ratio(wsum, vsum);
     Returns {
         expected_nominal: expected,
         expected_real: expected.map(|e| (1.0 + e) / (1.0 + inflation) - 1.0),
         irr: xirr(&all_flows),
         accounts,
+        compare,
     }
 }
 
@@ -1639,7 +1665,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         gap_cents: target - wealth.liquid_cents,
     };
     let debt = debt(&tracks, &budget, inp.today);
-    let returns = returns(&tracks, inp.today, inp.profile.inflation);
+    let returns = returns(&tracks, inp.today, inp.profile.inflation, inp.msci_world);
     let fees = fees(&tracks, inp.profile, inp.today);
     let fire = fire(inp, &tracks, &wealth, &budget, &measured, &expenses, &savings, &fees);
     let ceilings = ceilings(&tracks, inp);

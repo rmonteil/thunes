@@ -461,6 +461,44 @@ export interface CryptoPreview {
   note: string | null;
   assets: string[];
 }
+// ------------------------------------------------------------ lignes de bourse
+
+export type SecKind = "etf" | "action" | "fonds" | "obligation" | "autre";
+export interface Security {
+  isin: string; name: string; symbol: string | null; currency: string; kind: SecKind;
+  index_code: string | null; country: string | null; sector: string | null; ter: number | null; pea: boolean | null;
+}
+export interface Position { id: number; account_id: number; isin: string; quantity: number; pru: number | null; source: string }
+export interface PositionLine {
+  position: Position; security: Security; price: number | null; price_date: string | null; price_source: string | null;
+  value_cents: number; cost_cents: number | null; gain_cents: number | null; gain_pct: number | null; weight: number;
+  stale: boolean; dividends_cents: number;
+}
+export interface PositionsView {
+  account_id: number; lines: PositionLine[]; cash_cents: number; total_cents: number; cost_cents: number | null;
+  gain_cents: number | null; oldest_price: string | null; missing_prices: string[]; txs: number; dividends_cents: number;
+}
+export interface SecurityHit { isin: string; name: string; symbol: string | null; kind: SecKind; pea: boolean | null; ter: number | null; known: boolean }
+export type SecTxKind = "achat" | "vente" | "dividende";
+export interface SecTx {
+  id: number; account_id: number; isin: string; name: string; date: string; kind: SecTxKind; quantity: number;
+  unit_price: number | null; gross_cents: number | null; fees_cents: number; tax_cents: number; net_cents: number;
+  reference: string; source: string;
+}
+export interface ParsedLine { isin: string; name: string; quantity: number; pru: number | null; price: number | null }
+export interface ParsedSecDoc { file: string; kind: "operations" | "positions" | "inconnu"; txs: SecTx[]; positions: ParsedLine[]; envelope: string | null; date: string | null; notes: string[] }
+export interface LineChange { isin: string; name: string; before_qty: number; after_qty: number; before_pru: number | null; after_pru: number | null }
+export interface SecImportPreview { docs: ParsedSecDoc[]; txs: SecTx[]; duplicates: number; positions: ParsedLine[]; changes: LineChange[]; envelope_warning: string | null }
+export interface QuoteRefresh { added: number; missing: string[]; error: string | null; skipped: boolean }
+export interface AllocSlice { code: string; label: string; value_cents: number; share: number }
+export interface Allocation {
+  total_cents: number; lines: number; accounts: number; countries: AllocSlice[]; regions: AllocSlice[]; sectors: AllocSlice[]; kinds: AllocSlice[];
+  fees: { weighted_ter: number | null; annual_cents: number; unknown_cents: number; expensive: [string, number][] };
+  known_share: number; top_line: [string, number] | null;
+}
+export interface Bench { code: "livret_a" | "inflation" | "msci_world"; label: string; value_cents: number; irr: number | null }
+export interface Comparison { since: string; invested_cents: number; value_cents: number; irr: number | null; benchmarks: Bench[] }
+
 export interface PriceRefresh { added: number; missing: string[]; error: string | null }
 export interface CryptoImported { saved: { added: number; duplicates: number; replaced: number }; prices: PriceRefresh }
 
@@ -976,7 +1014,9 @@ export interface Indicators {
     accounts: {
       account_id: number; name: string; kind: AccountKind; value_cents: number;
       invested_cents: number | null; gain_cents: number | null; irr: number | null; expected: number;
+      compare: Comparison | null;
     }[];
+    compare: Comparison | null;
   };
   fees: {
     annual_cents: number;
@@ -1550,6 +1590,22 @@ export const api = {
   householdTax: (scope: Scope | null = null) => invoke<TaxEstimate | null>("household_tax_estimate", { scope }),
   setTaxNotice: (notice: TaxNotice) => invoke<void>("set_tax_notice", { notice }),
   saveFinanceProfile: (profile: FinanceProfile) => invoke<void>("save_finance_profile", { profile }),
+  positionsView: (accountId: number) => invoke<PositionsView>("positions_view", { accountId }),
+  securitySearch: (query: string) => invoke<SecurityHit[]>("security_search", { query }),
+  positionSave: (accountId: number, isin: string, name: string, quantity: number, pru: number | null) =>
+    invoke<PositionsView>("position_save", { accountId, isin, name, quantity, pru }),
+  positionDelete: (id: number) => invoke<void>("position_delete", { id }),
+  securitiesSetCash: (accountId: number, cents: number) => invoke<void>("securities_set_cash", { accountId, cents }),
+  securityUpdate: (security: Security) => invoke<void>("security_update", { security }),
+  securitySetPrice: (isin: string, date: string, price: number) => invoke<void>("security_set_price", { isin, date, price }),
+  quotesRefresh: (force = false) => invoke<QuoteRefresh>("quotes_refresh", { force }),
+  securitiesImportPreview: (accountId: number, files: { name: string; bytes: number[] }[]) =>
+    invoke<SecImportPreview>("securities_import_preview", { accountId, files }),
+  securitiesImportCommit: (accountId: number, txs: SecTx[], positions: ParsedLine[]) =>
+    invoke<{ saved: { added: number; duplicates: number }; lines: number; view: PositionsView }>("securities_import_commit", { accountId, txs, positions }),
+  secTxs: (accountId: number) => invoke<SecTx[]>("sec_txs", { accountId }),
+  secTxDelete: (id: number) => invoke<void>("sec_tx_delete", { id }),
+  portfolioAllocation: (scope?: Scope) => invoke<Allocation>("portfolio_allocation", { scope: scope ?? null }),
   accountMeta: (id: number) => invoke<AccountMeta>("account_meta", { id }),
   setAccountMeta: (id: number, meta: AccountMeta) => invoke<void>("set_account_meta", { id, meta }),
   deleteCategoryRule: (index: number, pattern: string) => invoke<void>("delete_category_rule", { index, pattern }),

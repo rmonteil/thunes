@@ -97,6 +97,47 @@ function accountFee(ctx: HelpCtx): HelpEntry {
 }
 
 const STATIC = {
+  "position.isin": {
+    title: "Titre (nom ou code ISIN)",
+    text: "Tape le nom du fonds ou de l'action, son mnémonique (CW8, WPEA…) ou son code ISIN : 2 lettres puis 10 chiffres ou lettres. Thunes vérifie le code et retrouve le cours tout seul.",
+    example: "Amundi PEA Monde : FR001400U5Q4.",
+    where: "Dans ta banque, page « Portefeuille » ou « Positions » du PEA, ou sur un avis d'opéré (« Code ISIN »).",
+  },
+  "position.quantity": {
+    title: "Quantité",
+    text: "Le nombre de parts ou d'actions que tu détiens aujourd'hui sur ce compte, pas le nombre acheté la dernière fois.",
+    example: "Tu as acheté 10 parts puis 5 : saisis 15.",
+    where: "Colonne « Quantité » ou « Nombre » du portefeuille dans ta banque.",
+  },
+  "position.pru": {
+    title: "Prix de revient unitaire (PRU)",
+    text: "Ce que t'a coûté une part en moyenne, frais d'achat compris. Il sert à calculer ta plus-value. Facultatif.",
+    example: "10 parts à 50 € + 5 parts à 56 €, 2 € de frais : (500 + 280 + 2) ÷ 15 = 52,13 €.",
+    where: "Colonne « PRU » ou « Prix de revient » du portefeuille dans ta banque.",
+  },
+  "position.cash": {
+    title: "Espèces",
+    text: "L'argent versé sur le compte mais pas encore investi. Il s'ajoute à la valeur des titres.",
+    example: "Tu as versé 500 € et acheté pour 420 € : 80 € d'espèces.",
+    where: "Ligne « Espèces » ou « Solde espèces » du PEA ou du compte-titres.",
+  },
+  "position.import": {
+    title: "Importer depuis ta banque",
+    text: "Dépose tes avis d'opéré (un PDF par achat ou vente) et tes relevés de coupons BoursoBank : Thunes en tire les quantités, le prix de revient et les dividendes. Un fichier CSV de positions (ISIN, quantité, PRU) marche aussi, quelle que soit la banque. Tu vérifies tout avant l'enregistrement.",
+    where: "BoursoBank : Mes documents › Avis d'opéré et Relevés de coupons. Plusieurs fichiers d'un coup, c'est possible.",
+  },
+  "security.index": {
+    title: "Indice suivi",
+    text: "Un ETF copie un indice : sa répartition par pays et par secteur est celle de l'indice. Choisis-le pour un fonds que Thunes ne connaît pas.",
+    example: "Un ETF « MSCI World » : 70 % d'actions américaines environ.",
+    where: "Dans le nom du fonds ou sur sa fiche (document d'informations clés).",
+  },
+  "security.ter": {
+    title: "Frais courants du fonds",
+    text: "Les frais prélevés chaque année par le fonds lui-même, en plus des frais de ton courtier. Ils sont déjà déduits du cours.",
+    example: "0,20 % sur 10 000 € : 20 € par an.",
+    where: "Document d'informations clés (DIC) du fonds, ligne « Frais courants » ou « TER ».",
+  },
   couple: {
     title: "Situation du couple",
     text: "Elle change la transmission : un époux ou un partenaire de PACS reçoit l'assurance vie sans droits, un concubin non. Sans testament, seul un conjoint marié hérite.",
@@ -274,6 +315,7 @@ export const HYPOTHESIS_HELP = {
 
 /** Termes techniques expliqués simplement, réutilisés partout. */
 export const GLOSSARY = {
+  comparaison: { title: "Comparé à…", text: "Thunes rejoue tes versements, aux mêmes dates et pour les mêmes montants, sur un Livret A (taux officiels de chaque période, sans plafond), sur la simple inflation (ce qu'il fallait pour garder ton pouvoir d'achat) et sur un fonds MSCI World (iShares Core MSCI World en euros, dividendes réinvestis, frais déduits).", example: "Si le MSCI World affiche 9 % et ton compte 6 %, tes choix ont rapporté 3 points de moins par an qu'un ETF monde." },
   tri: { title: "TRI (taux de rendement interne)", text: "Le rendement annuel réel de ton placement, en tenant compte de la date de chaque versement.", example: "Un TRI de 5 % : comme si chaque euro versé avait rapporté 5 % par an." },
   fire: { title: "FIRE (indépendance financière)", text: "Le moment où ton patrimoine placé peut couvrir tes dépenses sans travailler, en n'en retirant qu'un petit pourcentage par an (souvent 3,5 à 4 %).", example: "30 000 € de dépenses par an ÷ 4 % = 750 000 € à atteindre." },
   montecarlo: { title: "Simulation Monte-Carlo", text: "Thunes rejoue des milliers d'avenirs possibles avec des bonnes et mauvaises années tirées au hasard, pour montrer une fourchette plutôt qu'un seul chiffre.", example: "« 8 chances sur 10 d'avoir au moins 300 000 € à 60 ans »." },
