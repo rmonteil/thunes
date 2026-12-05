@@ -18,6 +18,7 @@
   import { amountField, date as fmtDate, money, money0, moneyCompact, parseAmount, shareOf, today } from "./format";
   import { nav, openBudgetEditor, openOperations } from "./nav.svelte";
   import { loadGaps } from "./gaps.svelte";
+  import { hostImport, importJob, runImport } from "./imports.svelte";
   import { cssVar } from "./theme.svelte";
 
   let {
@@ -256,7 +257,10 @@
   });
   async function enqueue(found: QueuedInvoice[], includeSaved: boolean) {
     if (editing?.draft) await persist();
-    const res = await api.enqueueInvoices(found, includeSaved);
+    enqueued(await api.enqueueInvoices(found, includeSaved), includeSaved);
+  }
+  type Enqueued = Awaited<ReturnType<typeof api.enqueueInvoices>>;
+  function enqueued(res: Enqueued, includeSaved: boolean) {
     queue = editing?.draft ? res.queue.slice(1) : res.queue;
     const parts: string[] = [];
     if (res.added) parts.push(res.added > 1 ? `${res.added} factures ajoutées à la vérification.` : "1 facture ajoutée à la vérification.");
@@ -279,42 +283,53 @@
 
   let fileInput: HTMLInputElement | undefined = $state();
   const INVOICE_FILES = [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"];
+  // Lecture hors de l'écran : elle continue si l'on change de page, les factures
+  // lues partent dans la file à vérifier.
+  const job = $derived(importJob("invoices"));
+  $effect(() => {
+    reading = job?.phase === "lecture";
+    progress = { done: job?.done ?? 0, total: job?.total ?? 0 };
+  });
+  hostImport("invoices", {
+    flush: async () => {
+      if (editing?.draft) await persist();
+    },
+    ready: (j) => {
+      readErrors = j.errors;
+      const res = j.result as Enqueued | undefined;
+      if (res) enqueued(res, false);
+      else loadQueue();
+    },
+  });
   async function pickFiles(files: FileList | File[] | null) {
-    if (!files?.length) return;
+    if (!files?.length || reading) return;
     const a = target;
     if (!a) {
       error = "Crée d'abord ton activité : les factures s'y rattachent.";
       return;
     }
-    reading = true;
     readErrors = [];
     importNote = "";
     savedSkipped = [];
     const list = Array.from(files);
-    progress = { done: 0, total: list.length };
-    const found: QueuedInvoice[] = [];
-    let nextIndex = 0;
-    async function worker() {
-      while (nextIndex < list.length) {
-        const f = list[nextIndex++];
-        try {
-          const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
-          found.push({ file: f.name, draft: await api.invoiceRead(bytes, a!.id) });
-        } catch (e) {
-          readErrors.push(`${f.name} : ${errorMessage(e)}`);
-        }
-        progress.done++;
-      }
-    }
-    await Promise.all([worker(), worker()]);
-    reading = false;
     if (fileInput) fileInput.value = "";
-    readErrors.sort();
-    try {
-      if (found.length) await enqueue(found, false);
-    } catch (e) {
-      error = errorMessage(e);
-    }
+    runImport<File, QueuedInvoice>({
+      kind: "invoices",
+      label: "Factures",
+      items: list,
+      concurrency: 2,
+      read: async (f) => {
+        const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
+        return [{ file: f.name, draft: await api.invoiceRead(bytes, a.id) }];
+      },
+      finish: async (found) => {
+        if (!found.length) return { note: "aucune facture lue" };
+        const res = await api.enqueueInvoices(found, false);
+        const n = res.added + res.already_queued;
+        loadGaps();
+        return { note: n ? `${n} facture${n > 1 ? "s" : ""} à vérifier` : "déjà toutes enregistrées", result: res };
+      },
+    });
   }
 
   function setAmount(key: "amount_ht_cents" | "vat_cents", raw: string, input: HTMLInputElement) {
