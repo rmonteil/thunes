@@ -43,8 +43,12 @@
       <div class="title">
         <h3 id="todo-title">À faire</h3>
         <span class="muted small">
-          {#if todo.count}<b class="important">{todo.count} important{todo.count > 1 ? "s" : ""}</b>{" · "}{/if}
-          {#each parts as p, i}{#if i}{" · "}{/if}<button class="link" onclick={() => openTodo(p.section)}>{p.n} {p.label}</button>{/each}
+          {#if todo.count}
+            <!-- Même phrase que la boîte : les points importants, puis les autres (sans les compter deux fois). -->
+            <b class="important">{todo.count} important{todo.count > 1 ? "s" : ""}</b>{#if total > todo.count}{" · "}<button class="link" onclick={() => openTodo()}>{total - todo.count} autre{total - todo.count > 1 ? "s" : ""} quand tu veux</button>{/if}
+          {:else}
+            {#each parts as p, i}{#if i}{" · "}{/if}<button class="link" onclick={() => openTodo(p.section)}>{p.n} {p.label}</button>{/each}
+          {/if}
           {" · "}fiabilité de tes chiffres : {gaps.report.score} %
         </span>
       </div>

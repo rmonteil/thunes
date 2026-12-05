@@ -184,7 +184,31 @@ pub fn apply_to_accounts(s: &Store, report: &Report, txs: &[Tx]) -> Result<()> {
         }
     }
     let now_values: BTreeMap<String, Cents> = report.history.last().map(|s| s.by_location.clone()).unwrap_or_default();
-    let now_total: Cents = now_values.values().sum();
+    // Prix de revient par emplacement : réparti au prorata des valeurs, mais
+    // seulement aux dates où une opération change la répartition. Entre deux
+    // opérations il reste fixe, sinon chaque variation de cours passerait pour
+    // un versement ou un retrait et fausserait le rendement annuel du compte.
+    let tx_dates: BTreeSet<NaiveDate> = txs.iter().map(|t| t.date()).collect();
+    let mut allocs: Vec<BTreeMap<String, Cents>> = Vec::with_capacity(report.history.len());
+    let mut prev: Option<NaiveDate> = None;
+    for snap in &report.history {
+        let event = match prev {
+            None => true,
+            Some(p) => tx_dates.range((std::ops::Bound::Excluded(p), std::ops::Bound::Included(snap.date))).next().is_some(),
+        };
+        let alloc = match allocs.last() {
+            Some(last) if !event => last.clone(),
+            _ => {
+                let total: Cents = snap.by_location.values().sum();
+                snap.by_location
+                    .iter()
+                    .map(|(l, v)| (l.clone(), if total > 0 { (snap.net_acquisition_cents as f64 * *v as f64 / total as f64).round() as Cents } else { 0 }))
+                    .collect()
+            }
+        };
+        allocs.push(alloc);
+        prev = Some(snap.date);
+    }
     for loc in locations {
         let value_now = now_values.get(&loc).copied().unwrap_or(0);
         let Some(account) = platform_account(s, &loc, value_now > 0 || loc != PERSONAL)? else { continue };
@@ -195,7 +219,7 @@ pub fn apply_to_accounts(s: &Store, report: &Report, txs: &[Tx]) -> Result<()> {
         let linked = link_for(s, &loc)?.is_some();
         let existing: HashSet<NaiveDate> = s.list_valuations(account.id)?.into_iter().map(|v| v.date).collect();
         let mut started = false;
-        for snap in &report.history {
+        for (i, snap) in report.history.iter().enumerate() {
             let Some(&value) = snap.by_location.get(&loc) else {
                 if started {
                     // Plateforme vidée : valeur nulle.
@@ -209,13 +233,13 @@ pub fn apply_to_accounts(s: &Store, report: &Report, txs: &[Tx]) -> Result<()> {
             if existing.contains(&snap.date) || (linked && snap.date == today) {
                 continue;
             }
-            let total: Cents = snap.by_location.values().sum();
-            let invested = if total > 0 { (snap.net_acquisition_cents as f64 * value as f64 / total as f64).round() as Cents } else { 0 };
+            let invested = allocs[i].get(&loc).copied().unwrap_or(0);
             s.set_valuation_with_invested(account.id, snap.date, value, Some(invested), HISTORY_SOURCE)?;
         }
-        if now_total > 0 {
-            let share = (report.net_acquisition_cents as f64 * value_now as f64 / now_total as f64).round() as Cents;
-            s.set_latest_invested(account.id, share)?;
+        if value_now > 0
+            && let Some(share) = allocs.last().and_then(|a| a.get(&loc))
+        {
+            s.set_latest_invested(account.id, *share)?;
         }
     }
     Ok(())
@@ -555,4 +579,69 @@ pub fn crypto_use_history(state: State<'_, AppState>, platform: String) -> Resul
         }
         apply_to_accounts(s, &report, &txs)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{DateTime, Utc};
+    use thunes_core::crypto::{Leg, NewTx, TxKind};
+
+    fn tx(id: &str, ts: &str, kind: TxKind, legs: Vec<Leg>, eur: Option<Cents>) -> NewTx {
+        NewTx {
+            platform: "binance".into(),
+            external_id: id.into(),
+            ts: DateTime::parse_from_rfc3339(ts).unwrap().with_timezone(&Utc),
+            kind,
+            legs,
+            eur_cents: eur,
+            label: String::new(),
+        }
+    }
+
+    /// Deux emplacements dont les cours divergent : le prix de revient de chacun ne
+    /// bouge qu'aux opérations, pas avec les cours (sinon le rendement annuel du
+    /// compte serait faux, comme −6 %/an pour +359 %).
+    #[test]
+    fn invested_stays_flat_between_operations() {
+        let s = Store::in_memory().unwrap();
+        s.save_crypto_txs(
+            "binance",
+            "csv",
+            &[
+                tx("b-1", "2025-01-02T10:00:00Z", TxKind::Buy, vec![Leg::new("BTC", 0.01), Leg::new("EUR", -500.0)], Some(500_00)),
+                tx("b-2", "2025-01-02T11:00:00Z", TxKind::Buy, vec![Leg::new("ETH", 1.0), Leg::new("EUR", -500.0)], Some(500_00)),
+                tx("b-3", "2025-02-03T10:00:00Z", TxKind::Withdrawal, vec![Leg::new("ETH", -1.0)], None),
+            ],
+        )
+        .unwrap();
+        let today = Local::now().date_naive();
+        let (mut btc, mut eth) = (vec![], vec![]);
+        let mut d = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+        let mut p = 50_000.0;
+        while d <= today {
+            btc.push((d, p));
+            eth.push((d, 500.0));
+            p *= 1.02;
+            d = d + Days::new(7);
+        }
+        btc.push((today, p));
+        eth.push((today, 500.0));
+        s.save_crypto_prices("BTC", &btc, "marche").unwrap();
+        s.save_crypto_prices("ETH", &eth, "marche").unwrap();
+        let (report, txs) = compute(&s).unwrap();
+        apply_to_accounts(&s, &report, &txs).unwrap();
+        for platform in ["binance", PERSONAL] {
+            let acc = platform_account(&s, platform, false).unwrap().expect("compte créé");
+            let after: Vec<Option<Cents>> = s
+                .list_valuations(acc.id)
+                .unwrap()
+                .into_iter()
+                .filter(|v| v.date > NaiveDate::from_ymd_opt(2025, 2, 10).unwrap() && v.value_cents > 0)
+                .map(|v| v.invested_cents)
+                .collect();
+            assert!(after.len() > 10, "{platform} : {} valeurs", after.len());
+            assert!(after.windows(2).all(|w| w[0] == w[1]), "{platform} : {after:?}");
+        }
+    }
 }
