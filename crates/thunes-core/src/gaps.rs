@@ -35,6 +35,7 @@ pub enum Area {
     Transmission,
     Immobilier,
     Crypto,
+    Retraite,
 }
 
 /// Importance : ce qui fausse les grands chiffres d'abord.
@@ -169,6 +170,8 @@ pub struct Inputs<'a> {
     pub crypto_issues: &'a BTreeMap<String, usize>,
     pub last_backup: Option<NaiveDate>,
     pub dismissed: &'a HashSet<String>,
+    /// Ce qui est saisi de la retraite obligatoire de chaque personne.
+    pub retirement: &'a BTreeMap<i64, crate::retirement::Record>,
 }
 
 const MONTHS_FR: [&str; 12] = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
@@ -585,6 +588,32 @@ pub fn report(inp: &Inputs) -> Report {
         fix: Some(Fix::open("famille", "foyer", "new_person", "Ajouter une personne")),
         account_id: None,
     }));
+
+    // ------------------------------------------------------------ retraite
+    // Adultes en activité du foyer (moi, conjoint) : la retraite pèse dans le FIRE et les projections.
+    for p in alive.iter().filter(|p| p.in_household && matches!(p.relation, Relation::Moi | Relation::Conjoint)) {
+        let Some(age) = p.age_at(today) else { continue };
+        if !(25..67).contains(&age) {
+            continue;
+        }
+        let rec = inp.retirement.get(&p.id);
+        let known = rec.is_some_and(|r| {
+            r.quarters.is_some()
+                || !r.incomes.is_empty()
+                || !r.official.is_empty()
+                || r.status == crate::retirement::Status::Retraite
+        });
+        let who = if p.id == inp.me { "Ta retraite".to_string() } else { format!("La retraite de {}", p.name) };
+        c.check(Weight::Utile, (!known).then(|| Gap {
+            id: format!("retirement:{}", p.id),
+            area: Area::Retraite,
+            weight: Weight::Utile,
+            title: format!("{who} : relevé de carrière"),
+            why: "Trimestres et points acquis : sans eux, la pension est estimée à partir des bulletins de paie seulement, et l'indépendance financière ou les projections en dépendent. Le relevé se télécharge en 2 minutes sur info-retraite.fr.".into(),
+            fix: Some(Fix::open("objectifs", "retraite", "retirement_import", "Importer mon relevé")),
+            account_id: None,
+        }));
+    }
 
     // ------------------------------------------------------------ budget et revenus
     let profile = inp.profile;

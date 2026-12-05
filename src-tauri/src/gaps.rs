@@ -72,6 +72,7 @@ pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::
         crypto_issues: &crypto_issues,
         last_backup,
         dismissed: &dismissed,
+        retirement: &s.retirement_records()?,
     }))
 }
 

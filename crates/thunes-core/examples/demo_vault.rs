@@ -303,6 +303,26 @@ fn main() -> thunes_core::Result<()> {
         }
     }
     s.link_salary_budget(me, true, today)?;
+    // Relevé de carrière de Robin (info-retraite, mars 2026) : premier emploi en 2011.
+    s.save_retirement_record(&thunes_core::retirement::Record {
+        person_id: me,
+        statement_date: Some(d("2026-03-12")),
+        quarters: Some(60),
+        agirc_arrco_points: Some(2_480.5),
+        incomes: (2011..2021)
+            .map(|y| thunes_core::retirement::YearIncome { year: y, income_cents: 26_000_00 + (y as i64 - 2011) * 1_400_00, quarters: Some(4) })
+            .collect(),
+        ..Default::default()
+    })?;
+    // Léa : indépendante, complémentaire saisie d'après le simulateur.
+    s.save_retirement_record(&thunes_core::retirement::Record {
+        person_id: lea,
+        status: thunes_core::retirement::Status::Independant,
+        career_start_year: Some(2013),
+        annual_income_cents: Some(32_000_00),
+        other: vec![thunes_core::retirement::OtherPension { label: "Complémentaire des indépendants".into(), monthly_gross_cents: 210_00 }],
+        ..Default::default()
+    })?;
     demo_crypto(&s, today)?;
     let _ = crypto;
     println!("Coffre de démonstration créé dans {dir} (mot de passe : demo1234)");

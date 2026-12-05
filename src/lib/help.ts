@@ -280,6 +280,7 @@ export const GLOSSARY = {
   demembrement: { title: "Démembrement", text: "La propriété est coupée en deux : l'usufruitier utilise le bien ou en touche les revenus, le nu-propriétaire le récupère entièrement au décès de l'usufruitier, sans droits de succession.", example: "Des parents donnent la nue-propriété de leur maison à leurs enfants et continuent d'y vivre (usufruit)." },
   abattement: { title: "Abattement", text: "Une part exonérée d'impôt. En transmission, chaque enfant reçoit 100 000 € de chaque parent sans droits, renouvelable tous les 15 ans.", example: "Assurance vie : 152 500 € par bénéficiaire pour les versements avant 70 ans." },
   coast: { title: "Coast FIRE", text: "Le montant qui, placé aujourd'hui et sans plus rien verser, grossirait tout seul jusqu'à ton objectif à l'âge de la retraite. Une fois atteint, tu n'as plus qu'à couvrir tes dépenses courantes.", example: "100 000 € placés à 5 % réels pendant 30 ans deviennent environ 430 000 €." },
+  fire_retraite: { title: "Indépendance financière et retraite", text: "Les pensions de retraite prennent le relais de ton patrimoine : il doit couvrir toutes tes dépenses jusqu'au départ, puis seulement ce que la pension ne couvre pas. L'objectif baisse d'autant. Si tu arrêtes de travailler tôt, tu valides moins de trimestres et de points : Thunes recalcule la pension pour chaque date d'arrêt.", example: "30 000 € de dépenses, 18 000 € de pension à 64 ans : il faut tenir jusqu'à 64 ans, puis ne financer que 12 000 € par an (300 000 € à 4 %)." },
   revenu_passif: { title: "Revenu passif possible", text: "Ce que ton patrimoine placé pourrait te verser chaque mois, sans s'épuiser, selon le taux de retrait choisi.", example: "300 000 € × 4 % ÷ 12 = 1 000 € par mois." },
   mediane: { title: "Médiane", text: "Le résultat du milieu : une chance sur deux de faire mieux, une sur deux de faire moins bien. Plus parlant qu'une moyenne, que quelques scénarios très favorables tirent vers le haut." },
   purge_av: { title: "Retrait sans impôt d'une assurance vie", text: "Après 8 ans, les gains retirés chaque année bénéficient d'un abattement de 4 600 € (9 200 € pour un couple marié ou pacsé) sur l'impôt sur le revenu. Un retrait contient du capital et des gains au prorata : on peut donc retirer bien plus que 4 600 €. Retirer puis réinvestir chaque année « purge » les gains sans impôt.", example: "Contrat de 50 000 € dont 10 000 € de gains : 20 % de gains par retrait, donc 23 000 € retirables sans impôt sur le revenu." },
@@ -591,3 +592,96 @@ export const RULE_HELP = {
     text: "Une catégorie choisie à la main l'emporte sur les règles. Coche la case pour que ces opérations suivent désormais la règle.",
   },
 } satisfies Record<string, HelpEntry>;
+
+/** Retraite obligatoire (Objectifs › Ma retraite). */
+export const RETIREMENT_HELP: Record<string, HelpEntry> = {
+  statement: {
+    title: "Relevé de carrière",
+    text: "Le document officiel qui liste, année par année, tes revenus, tes trimestres et tes points dans tous les régimes de retraite obligatoires. Thunes le lit sur ton ordinateur et te montre chaque valeur avant de l'enregistrer.",
+    example: "« Relevé de situation individuelle » de 6 pages : 96 trimestres, 4 812 points Agirc-Arrco.",
+    where: "info-retraite.fr › Se connecter (FranceConnect) › Mon relevé de carrière › Télécharger. À partir de 55 ans, l'« estimation indicative globale » donne en plus le montant par âge de départ.",
+  },
+  status: {
+    title: "Ta situation",
+    text: "Elle décide des régimes qui continuent de s'alimenter jusqu'à ton départ. Salarié du privé : régime général et Agirc-Arrco. Fonctionnaire : pension calculée sur le traitement indiciaire. Indépendant : base alignée sur le régime général, complémentaire à saisir.",
+    example: "Infirmière à l'hôpital public : fonctionnaire. Graphiste en micro-entreprise : indépendant.",
+  },
+  statement_date: {
+    title: "Date du relevé",
+    text: "Les totaux du relevé valent jusqu'au 31 décembre de l'année précédente. Les années suivantes sont complétées par tes bulletins de paie ou ton revenu actuel.",
+    example: "Relevé édité le 12 mars 2026 : trimestres comptés jusqu'à fin 2025.",
+    where: "En haut de la première page (« situation au », « édité le »).",
+  },
+  quarters: {
+    title: "Trimestres validés",
+    text: "Le total tous régimes, y compris les trimestres « assimilés » (chômage, maladie, maternité, service militaire). Il en faut entre 167 et 172 selon ton année de naissance pour partir sans décote.",
+    example: "Né en 1990, en poste depuis 2013 : environ 52 trimestres fin 2025, 172 exigés.",
+    where: "Relevé de carrière, ligne « total des trimestres » ou « durée d'assurance ».",
+  },
+  points: {
+    title: "Points Agirc-Arrco",
+    text: "La retraite complémentaire des salariés du privé se compte en points. Chaque point vaut 1,4587 € de pension par an (depuis le 1er novembre 2026).",
+    example: "4 800 points × 1,4587 € = 7 002 € par an, soit 583 € brut par mois.",
+    where: "Relevé de carrière, partie « Agirc-Arrco » (« nombre total de points »), ou ton espace sur agirc-arrco.fr.",
+  },
+  career_start: {
+    title: "Premier emploi",
+    text: "Sans relevé, Thunes suppose une carrière continue depuis cette année-là, au niveau de ton premier revenu connu. C'est un ordre de grandeur : le relevé donne les vrais trimestres.",
+    example: "Premier CDI en septembre 2013 : 2013.",
+  },
+  annual_income: {
+    title: "Revenu annuel brut actuel",
+    text: "Ce que tu gagnes aujourd'hui, avant cotisations, primes comprises. Il sert pour les années d'ici ton départ, supposé stable en pouvoir d'achat. Avec des bulletins de paie, Thunes prend leurs 12 derniers mois.",
+    example: "2 900 € nets par mois sur 12 mois ≈ 44 600 € brut par an.",
+    where: "Bulletin de décembre, ligne « brut cumulé » ou « cumul annuel brut ».",
+  },
+  civil_servant: {
+    title: "Traitement indiciaire brut",
+    text: "La pension de base d'un fonctionnaire vaut 75 % du traitement indiciaire des 6 derniers mois au taux plein, sans les primes.",
+    example: "Indice majoré 500 : environ 2 470 € de traitement brut mensuel.",
+    where: "Fiche de paie, ligne « traitement brut » ou « traitement indiciaire ».",
+  },
+  stop_age: {
+    title: "Âge d'arrêt de ton activité",
+    text: "Si tu arrêtes de travailler avant de demander ta retraite (indépendance financière, rupture, expatriation), tu valides moins de trimestres et de points. Vide : tu travailles jusqu'au départ.",
+    example: "Arrêt à 55 ans, départ à 67 ans pour éviter la décote.",
+  },
+  claim_age: {
+    title: "Âge de départ",
+    text: "Avant l'âge du taux plein, une décote réduit la pension à vie ; après, une surcote l'augmente de 1,25 % par trimestre. À 67 ans, le taux plein est automatique.",
+    example: "4 trimestres manquants à 64 ans : base réduite de 2,5 points (47,5 % au lieu de 50 %) et complémentaire de 4 %.",
+  },
+  children: {
+    title: "Enfants eus ou élevés",
+    text: "À partir de 3 enfants, la pension de base et la complémentaire sont majorées de 10 %. Les trimestres pour enfants (jusqu'à 8 par enfant pour la mère) figurent déjà sur le relevé.",
+    example: "3 enfants : 1 500 € deviennent 1 650 €.",
+  },
+  other: {
+    title: "Autres régimes",
+    text: "Une pension que Thunes ne calcule pas : complémentaire des indépendants, Ircantec, régime spécial, retraite d'un pays étranger. Indique le montant mensuel brut prévu.",
+    example: "Complémentaire des indépendants : 180 € brut par mois à 64 ans.",
+    where: "Estimation indicative globale ou simulateur « Mon estimation retraite » d'info-retraite.fr.",
+  },
+  official: {
+    title: "Estimation officielle",
+    text: "Le montant donné par ta caisse pour un âge de départ. Thunes s'en sert d'étalon : les autres âges sont ajustés dans la même proportion.",
+    example: "« À 64 ans : 2 310 € brut par mois » sur l'estimation indicative globale.",
+    where: "info-retraite.fr › Mon estimation retraite (simulateur, tous âges) ; estimation indicative globale envoyée à 55, 60 et 65 ans.",
+  },
+  current_pension: {
+    title: "Pension versée",
+    text: "Ce que tu touches chaque mois, tous régimes, après prélèvements sociaux et avant impôt.",
+    example: "1 450 € de base + 520 € d'Agirc-Arrco = 1 970 € nets.",
+    where: "Relevé de paiement de ta caisse, ou les virements « CARSAT », « AGIRC-ARRCO » de ton compte.",
+  },
+  net: {
+    title: "Pension nette",
+    text: "Après CSG, CRDS et Casa au taux normal (9,1 % sur la base, 10,1 % sur la complémentaire), avant impôt sur le revenu. En euros d'aujourd'hui : les pensions suivent à peu près l'inflation.",
+    example: "2 600 € brut ≈ 2 360 € nets.",
+  },
+  replacement: {
+    title: "Taux de remplacement",
+    text: "Ta pension nette comparée à ton salaire net actuel. Les salariés du privé touchent souvent 60 à 75 % de leur dernier salaire ; moins quand le salaire dépasse le plafond de la Sécurité sociale (4 005 € brut par mois en 2026).",
+    example: "Pension de 2 100 € pour un salaire de 3 000 € : 70 %.",
+  },
+};

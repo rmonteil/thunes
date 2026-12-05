@@ -19,11 +19,13 @@ mod salary;
 mod crypto;
 mod deposits;
 mod drafts;
+mod retirement;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};
 pub use salary::{QueueAdd, QueuedPayslip};
 pub use drafts::{DRAFT_MAX_BYTES, Draft, PendingWork};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, ValuationToWrite};
+pub use retirement::PersonRetirement;
 
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.
 const MIGRATIONS: &[&str] = &[r#"
