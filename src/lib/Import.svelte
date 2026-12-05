@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   import { go, nav, openAccount, openCrypto, openOperations } from "./nav.svelte";
   import {
     api,
@@ -554,7 +555,7 @@
             analyse(accountId);
           }}
         >
-          <label class="field"><span>Solde au</span><input class="input" type="date" bind:value={closingDate} required /></label>
+          <label class="field"><span>Solde au</span><DateField bind:value={closingDate} required /></label>
           <label class="field"><span>Montant (€)</span><input class="input" bind:value={closingValue} placeholder="1 234,56" required /></label>
           <button class="btn" disabled={busy}>Recalculer</button>
         </form>

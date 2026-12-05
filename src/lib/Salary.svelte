@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
   import { untrack } from "svelte";
   import { dropzone } from "./drop.svelte";
@@ -798,7 +799,7 @@
         {/if}
         <label class="field"><span>Type</span>
           <select class="input" bind:value={ex.kind}>{#each Object.entries(EXTRA_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}</select></label>
-        <label class="field"><span>Date de versement</span><input class="input" type="date" max={today()} bind:value={ex.date} /></label>
+        <label class="field"><span>Date de versement</span><DateField max={today()} bind:value={ex.date} /></label>
         <label class="field"><span>Montant</span>
           <div class="amount"><input class="input num" inputmode="decimal" placeholder="ex. 1 500" bind:value={extraAmount} /><em>€</em></div></label>
         {#if ex.kind === "interessement" || ex.kind === "participation"}

@@ -132,6 +132,12 @@ const STATIC = {
     example: "Tu as versé 500 € et acheté pour 420 € : 80 € d'espèces.",
     where: "Ligne « Espèces » ou « Solde espèces » du PEA ou du compte-titres.",
   },
+  "position.lines": {
+    title: "Portefeuille",
+    text: "Note tes titres (ETF, actions) et leur quantité : la valeur du compte suit alors les cours de la bourse chaque jour, et tu vois où ton argent est placé (pays, secteurs) et les frais de tes fonds. Clique sur une ligne pour changer sa quantité, son prix de revient ou son cours. Une valeur saisie à la main pour aujourd'hui reste prioritaire sur les cours.",
+    example: "15 parts d'un ETF MSCI World à 5,62 € : la ligne vaut 84,30 €, et suit le cours tous les jours.",
+    where: "Tu peux aussi déposer tes avis d'opéré BoursoBank ou un fichier de positions sur cette section.",
+  },
   "position.import": {
     title: "Importer depuis ta banque",
     text: "Dépose tes avis d'opéré (un PDF par achat ou vente) et tes relevés de coupons BoursoBank : Thunes en tire les quantités, le prix de revient et les dividendes. Un fichier CSV de positions (ISIN, quantité, PRU) marche aussi, quelle que soit la banque. Tu vérifies tout avant l'enregistrement.",
