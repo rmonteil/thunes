@@ -20,6 +20,7 @@ mod crypto;
 mod deposits;
 mod drafts;
 mod securities;
+mod projects;
 mod retirement;
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};

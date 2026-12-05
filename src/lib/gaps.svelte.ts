@@ -6,6 +6,7 @@ import { go, nav, openAccount, openBudgetEditor, openCrypto, openImport, openLif
 
 export const AREAS: Record<GapArea, string> = {
   securite: "Sécurité",
+  echeances: "À faire bientôt",
   comptes: "Comptes et placements",
   historique: "Historique",
   famille: "Famille et profil",

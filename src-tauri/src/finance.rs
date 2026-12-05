@@ -71,8 +71,29 @@ pub fn finance_indicators(state: State<'_, AppState>, scope: Option<Scope>) -> R
     state.with_store(|s| {
         let mut ind = indicators_for(s, &scope, today)?;
         per_year_end(s, &scope, today, &mut ind)?;
+        late_projects(s, &scope, today, &mut ind)?;
         Ok(ind)
     })
+}
+
+/// Projets d'épargne en retard sur leur date : une alerte qui mène au plan.
+fn late_projects(s: &thunes_core::Store, scope: &Scope, today: NaiveDate, ind: &mut Indicators) -> Result<()> {
+    use thunes_core::projects::State as P;
+    let sum = crate::projects::summary_for(s, scope, today)?;
+    for st in sum.projects.iter().filter(|x| matches!(x.state, P::EnRetard | P::Depasse)) {
+        let detail = match (st.state, st.needed_monthly_cents) {
+            (P::Depasse, _) => format!("La date est passée et il manque {}.", finance::euros(st.remaining_cents)),
+            (_, Some(n)) => format!("Il manque {} : il faudrait {} par mois pour tenir la date.", finance::euros(st.remaining_cents), finance::euros(n)),
+            _ => String::new(),
+        };
+        ind.insights.push(Insight {
+            level: Level::Warning,
+            title: format!("Projet « {} » en retard", st.project.name),
+            detail,
+            action: Some(InsightAction { label: "Voir mes projets".into(), view: Some("objectifs".into()), tab: Some("plan".into()), ..Default::default() }),
+        });
+    }
+    Ok(())
 }
 
 /// Du 15 novembre au 31 décembre : rappel de verser sur le PER avant la fin de
@@ -127,6 +148,7 @@ pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Resu
     let age = people.iter().find(|p| p.id == reference).and_then(|p| p.age_at(today));
     let salary_taxable = thunes_core::salary::taxable_by_person(&s.list_payslips()?, today);
     let msci = s.security_prices()?.series(thunes_core::securities::MSCI_WORLD);
+    let reserved = crate::projects::reserved_all(s, today)?;
     let pensions = s.pension_plans(&persons, today)?;
     Ok(finance::indicators(&Inputs {
         accounts: &accounts,
@@ -141,6 +163,7 @@ pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Resu
         today,
         salary_taxable: &salary_taxable,
         msci_world: (!msci.is_empty()).then_some(&msci),
+        reserved: &reserved,
         pensions: &pensions,
     }))
 }

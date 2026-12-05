@@ -1077,6 +1077,8 @@ export interface Indicators {
     target_months: number;
     target_cents: number;
     gap_cents: number;
+    /** Liquidités réservées à des projets d'épargne, retirées de liquid_cents. */
+    reserved_cents: number;
   };
   debt: {
     monthly_payments_cents: number;
@@ -1532,7 +1534,7 @@ export interface JointOverview {
 
 // ------------------------------------------------------------ ce qu'il manque
 
-export type GapArea = "securite" | "comptes" | "historique" | "famille" | "budget" | "impots" | "transmission" | "immobilier" | "crypto" | "retraite";
+export type GapArea = "securite" | "echeances" | "comptes" | "historique" | "famille" | "budget" | "impots" | "transmission" | "immobilier" | "crypto" | "retraite";
 export type GapWeight = "essentiel" | "utile" | "bonus";
 export interface GapFix {
   label: string;
@@ -1558,7 +1560,28 @@ export interface GapsReport {
   dismissed: DataGap[];
 }
 
+// ------------------------------------------------------------ arrière-plan et rappels
+
+export interface BackgroundPrefs {
+  tray: boolean;
+  reminders: boolean;
+  background_sync: boolean;
+  sync_hours: number;
+  hint_shown: boolean;
+}
+export interface BackgroundView {
+  prefs: BackgroundPrefs;
+  autostart: boolean;
+  tray_available: boolean;
+  last_auto_sync: string | null;
+  next_reminder: string | null;
+}
+
 export const api = {
+  backgroundSettings: () => invoke<BackgroundView>("background_settings"),
+  setBackgroundSettings: (prefs: BackgroundPrefs) => invoke<BackgroundView>("set_background_settings", { prefs }),
+  setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
+  testReminder: () => invoke<void>("test_reminder"),
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   unlock: (password: string, create: boolean) => invoke<void>("unlock", { password, create }),
   lock: () => invoke<void>("lock"),
@@ -1682,6 +1705,12 @@ export const api = {
 
   financeProfile: () => invoke<FinanceProfile>("finance_profile"),
   salaryOverview: (scope: Scope | null = null) => invoke<SalaryOverview>("salary_overview", { scope }),
+  projectsOverview: (scope: Scope | null = null) => invoke<ProjectsSummary>("projects_overview", { scope }),
+  saveProject: (project: Project) => invoke<number>("save_project", { project }),
+  deleteProject: (id: number) => invoke<void>("delete_project", { id }),
+  addToProject: (id: number, amountCents: number) => invoke<Project>("add_to_project", { id, amountCents }),
+  setProjectDone: (id: number, done: boolean) => invoke<void>("set_project_done", { id, done }),
+  projectChecks: (project: Project) => invoke<string[]>("project_checks", { project }),
   savePayslip: (payslip: Payslip) => invoke<number>("save_payslip", { payslip }),
   deletePayslip: (id: number) => invoke<void>("delete_payslip", { id }),
   payslipChecks: (payslip: Payslip) => invoke<string[]>("payslip_checks", { payslip }),
@@ -1908,6 +1937,53 @@ export interface TaxNotice {
   withholding_rate: number | null;
   per_room_cents: number | null;
   lives_alone: boolean | null;
+}
+export type ProjectKind = "voyage" | "voiture" | "apport" | "travaux" | "mariage" | "naissance" | "etudes" | "equipement" | "autre";
+export interface Project {
+  id: number;
+  name: string;
+  kind: ProjectKind;
+  target_cents: number;
+  target_date: string | null;
+  account_id: number | null;
+  /** Tout le compte est dédié au projet (sa valeur fait foi). */
+  whole_account: boolean;
+  /** Part réservée du compte, ou montant noté à la main sans compte. */
+  saved_cents: number;
+  /** Effort mensuel choisi ; null = celui qu'il faut pour tenir la date. */
+  monthly_cents: number | null;
+  person_id: number | null;
+  note: string;
+  created_on: string | null;
+  done_on: string | null;
+}
+export type ProjectState = "atteint" | "a_l_heure" | "en_retard" | "depasse" | "sans_date" | "realise";
+export interface ProjectNote { level: "warning" | "info"; text: string }
+export interface ProjectStatus {
+  project: Project;
+  state: ProjectState;
+  saved_cents: number;
+  remaining_cents: number;
+  progress: number;
+  account_name: string | null;
+  account_kind: AccountKind | null;
+  months_left: number | null;
+  needed_monthly_cents: number | null;
+  planned_monthly_cents: number;
+  eta: string | null;
+  measured_monthly_cents: number | null;
+  placement: string;
+  notes: ProjectNote[];
+}
+export interface ProjectsSummary {
+  projects: ProjectStatus[];
+  done: ProjectStatus[];
+  monthly_cents: number;
+  target_cents: number;
+  saved_cents: number;
+  late: number;
+  reserved_by_account: Record<string, number>;
+  notes: ProjectNote[];
 }
 export interface SavingsStep {
   key: string;

@@ -103,6 +103,31 @@ le bouton **Synchroniser** force une synchro.
   d'une valeur saisie ou importée). Une opération déjà importée d'un relevé est reconnue (même
   montant à 4 jours près) et n'est pas comptée deux fois.
 
+## Rappels et arrière-plan
+
+Réglages › **Rappels et arrière-plan** (tout est facultatif et se désactive là).
+
+- **Rappels** : notifications du bureau tirées de « Ce qu'il manque » (pas de second moteur).
+  Rubrique « À faire bientôt » : versement PER avant le 31 décembre (avec le plafond de l'avis
+  d'impôt), déclaration de revenus et des cryptos (2086, 3916-bis) d'avril à juin, 8 ans d'une
+  assurance vie et 5 ans d'un PEA (sur une date d'ouverture saisie). S'y ajoutent les points déjà
+  suivis : sauvegarde, accord bancaire à renouveler, connexion en erreur, relevés à importer,
+  travail à reprendre, bulletins à vérifier. Pas de notification entre 21 h et 8 h, un même point
+  au plus tous les 14 jours ; « C'est fait » ou « Ignorer » l'arrête. Un clic rouvre Thunes sur
+  « Ce qu'il manque ».
+- **Barre système** : fermer la fenêtre garde Thunes dans la barre (ouvrir, synchroniser,
+  verrouiller, quitter). Sous Ubuntu, l'icône passe par AppIndicator (`libayatana-appindicator3-1`,
+  dépendance du paquet) ; sans elle, fermer quitte comme avant.
+- **Synchro en arrière-plan** : toutes les 6, 12 ou 24 h (les banques limitent à 4 accès par jour
+  sans l'utilisateur), y compris fenêtre fermée.
+- **Lancement à l'ouverture de session** : Thunes démarre caché (`--minimized`), coffre verrouillé.
+- **Coffre chiffré** : sa clé n'existe qu'en mémoire après le mot de passe. Fenêtre fermée avec la
+  synchro en arrière-plan, le coffre reste ouvert tant que Thunes tourne ; sans elle, fermer la
+  fenêtre verrouille. Coffre verrouillé, Thunes ne lit rien : il garde en clair
+  `rappels.json` (les **dates** des prochains rappels, sans sujet ni montant, rejouées depuis
+  « Ce qu'il manque » aux 62 jours suivants) et `arriere-plan.json` (les interrupteurs), et dit
+  seulement « un rappel t'attend ».
+
 ## Opérations
 
 Budget › **Opérations** : tout l'historique des comptes, filtrable par personne (barre du

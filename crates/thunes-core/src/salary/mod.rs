@@ -650,6 +650,10 @@ pub struct AdviceInputs {
     pub per_too_old: bool,
     pub has_pee: bool,
     pub has_per: bool,
+    /// Projets d'épargne en cours (projects::Summary) : effort mensuel total.
+    pub projects_monthly_cents: Cents,
+    pub projects_count: usize,
+    pub projects_late: usize,
 }
 
 /// Chiffres de l'avis d'impôt, saisis par l'utilisateur : ils font foi sur l'estimation.
@@ -850,6 +854,41 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
             });
         }
     }
+
+    // 1 bis. Projets d'épargne nommés : l'effort qu'ils demandent est pris avant d'investir.
+    let projects = inp.projects_monthly_cents.max(0);
+    if inp.projects_count > 0 {
+        let n = inp.projects_count;
+        let plural = if n > 1 { "s" } else { "" };
+        let mut detail = if projects == 0 {
+            format!("Le{plural} {n} projet{plural} en cours {} financé{plural} : il ne reste qu'à attendre la date.", if n > 1 { "sont" } else { "est" })
+        } else if has_expenses && projects > left {
+            format!(
+                "Tes {n} projet{plural} demande{} {} par mois, mais tu peux épargner environ {} : repousse une date, vise moins, ou commence par le plus urgent.",
+                if n > 1 { "nt" } else { "" },
+                euros(projects),
+                euros(left)
+            )
+        } else {
+            format!("Un virement programmé juste après la paie vers le compte de chaque projet, pour {n} projet{plural} en cours.")
+        };
+        if inp.projects_late > 0 {
+            detail.push_str(&format!(" {} projet{} en retard sur sa date.", inp.projects_late, if inp.projects_late > 1 { "s" } else { "" }));
+        }
+        steps.push(Step {
+            key: "projets",
+            title: if projects > 0 { format!("Mettre de côté pour tes projets : {} par mois", euros(projects)) } else { "Tes projets sont financés".into() },
+            detail,
+            amount_cents: Some(projects),
+            gain_cents: None,
+            done: projects == 0,
+            skipped: false,
+            view: Some("objectifs"),
+            tab: Some("plan"),
+            action: None,
+        });
+    }
+    let left = (left - projects).max(0);
 
     // 2. Épargne salariale : abondement et intéressement placé
     let since = today.checked_sub_months(Months::new(12)).unwrap_or(today);

@@ -635,6 +635,17 @@ export const RULE_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
+/** Projets d'épargne (Objectifs › Mon plan d'épargne). */
+export const PROJECT_HELP = {
+  name: { title: "Nom du projet", text: "Ce que tu veux financer, en clair : il apparaît dans ton plan d'épargne et dans les alertes.", example: "« Voyage au Japon », « Apport maison », « Voiture de Léa »." },
+  target: { title: "Montant à réunir", text: "La somme dont tu auras besoin à la date du projet, en euros d'aujourd'hui. Pour un achat immobilier, l'apport couvre en général au moins les frais de notaire et de garantie (8 à 10 % du prix dans l'ancien).", example: "Voyage de 3 semaines pour deux : 6 000 €. Apport pour un appartement à 250 000 € : 25 000 €." },
+  date: { title: "Pour quand ?", text: "La date à laquelle l'argent doit être disponible. Elle donne l'effort mensuel nécessaire et le bon placement : plus elle est proche, plus l'argent doit être à l'abri des baisses. Laisse vide si tu n'as pas de date.", example: "Départ en juillet 2027 : choisis le 1er juin 2027 pour avoir l'argent avant de réserver." },
+  funding: { title: "Où est l'argent du projet ?", text: "Un compte entier dédié au projet (sa valeur fait foi, mise à jour par tes relevés), une part d'un compte que tu partages avec autre chose (tu indiques combien est réservé), ou aucun compte précis (tu notes ce qui est de côté).", example: "Un LDDS ouvert pour le voyage : compte entier. 4 000 € du Livret A pour la voiture : part réservée." },
+  saved: { title: "Déjà mis de côté", text: "Ce qui est déjà réservé au projet. Ensuite, le bouton « J'ai mis de côté » l'augmente à chaque virement. Cet argent n'est plus compté dans ton épargne de précaution.", example: "Tu as 10 000 € sur ton Livret A, dont 3 000 € pour le voyage : saisis 3 000 €." },
+  monthly: { title: "Effort par mois", text: "Ce que tu comptes mettre de côté chaque mois pour ce projet. Laisse vide : Thunes prend ce qu'il faut pour tenir la date. Il est retiré de ce que ton plan d'épargne propose d'investir.", example: "Il manque 2 400 € dans 12 mois : 200 € par mois." },
+  person: { title: "Pour qui ?", text: "Un projet du foyer apparaît pour tout le monde. Un projet personnel n'apparaît que lorsqu'on regarde cette personne.", example: "Le permis de conduire de ton fils : projet de ton fils." },
+} satisfies Record<string, HelpEntry>;
+
 /** Retraite obligatoire (Objectifs › Ma retraite). */
 export const RETIREMENT_HELP: Record<string, HelpEntry> = {
   statement: {

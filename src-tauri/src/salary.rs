@@ -147,6 +147,7 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
     let (tax, per_too_old) = household_tax(s, scope, today)?;
     let accounts = s.list_accounts()?;
     let weights = s.owner_shares(scope)?;
+    let projects = crate::projects::summary_for(s, scope, today)?;
     let held = |k: AccountKind| accounts.iter().any(|a| !a.archived && a.kind == k && weights.get(&a.id).copied().unwrap_or(0.0) > 0.0);
     let inp = AdviceInputs {
         other_income_monthly_cents: other.round() as Cents,
@@ -161,6 +162,9 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
         per_too_old,
         has_pee: held(AccountKind::EpargneSalariale),
         has_per: held(AccountKind::Per),
+        projects_monthly_cents: projects.monthly_cents,
+        projects_count: projects.projects.len(),
+        projects_late: projects.late,
     };
     let advice = salary::advice(&report, &inp, &all_extras, &persons, today);
 

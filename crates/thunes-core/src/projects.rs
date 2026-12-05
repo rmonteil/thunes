@@ -1,0 +1,575 @@
+//! Projets d'épargne nommés : un voyage, une voiture, l'apport d'un achat…
+//!
+//! Un projet a un montant cible, une date (facultative) et un financement :
+//! un compte entier qui lui est dédié, une part réservée d'un compte, ou un
+//! montant mis de côté noté à la main. Le moteur en déduit ce qui est déjà là,
+//! l'effort mensuel nécessaire, la date atteinte au rythme prévu, et vérifie
+//! que le placement convient à l'horizon (bourse à court terme, PER bloqué…).
+//!
+//! Ce module est la seule source : le plan d'épargne (salary::advice) reprend
+//! l'effort mensuel total, et l'épargne de précaution ne compte pas l'argent
+//! réservé aux projets.
+
+use std::collections::BTreeMap;
+
+use chrono::{Datelike, Months, NaiveDate};
+use serde::{Deserialize, Serialize};
+
+use crate::model::{Account, AccountKind, Cents, Valuation};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectKind {
+    Voyage,
+    Voiture,
+    /// Apport pour l'achat de la résidence principale.
+    Apport,
+    Travaux,
+    Mariage,
+    Naissance,
+    Etudes,
+    Equipement,
+    #[default]
+    Autre,
+}
+
+impl ProjectKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Voyage => "Voyage",
+            Self::Voiture => "Voiture",
+            Self::Apport => "Apport immobilier",
+            Self::Travaux => "Travaux",
+            Self::Mariage => "Mariage ou pacs",
+            Self::Naissance => "Naissance",
+            Self::Etudes => "Études",
+            Self::Equipement => "Équipement",
+            Self::Autre => "Autre projet",
+        }
+    }
+}
+
+/// Un projet tel que l'utilisateur le saisit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Project {
+    /// 0 = nouveau projet.
+    pub id: i64,
+    pub name: String,
+    pub kind: ProjectKind,
+    pub target_cents: Cents,
+    /// Date à laquelle l'argent doit être là.
+    pub target_date: Option<NaiveDate>,
+    /// Compte qui porte l'argent du projet.
+    pub account_id: Option<i64>,
+    /// true : tout le compte est dédié au projet (sa valeur fait foi).
+    /// false : seule `saved_cents` est réservée sur ce compte.
+    pub whole_account: bool,
+    /// Montant déjà mis de côté : part réservée du compte, ou noté à la main sans compte.
+    pub saved_cents: Cents,
+    /// Effort mensuel choisi ; absent = celui qu'il faut pour tenir la date.
+    pub monthly_cents: Option<Cents>,
+    /// Personne concernée ; absent = projet du foyer.
+    pub person_id: Option<i64>,
+    pub note: String,
+    pub created_on: Option<NaiveDate>,
+    /// Projet réalisé (l'argent a été dépensé) : gardé pour mémoire, hors calculs.
+    pub done_on: Option<NaiveDate>,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            name: String::new(),
+            kind: ProjectKind::Autre,
+            target_cents: 0,
+            target_date: None,
+            account_id: None,
+            whole_account: false,
+            saved_cents: 0,
+            monthly_cents: None,
+            person_id: None,
+            note: String::new(),
+            created_on: None,
+            done_on: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// Le montant est réuni.
+    Atteint,
+    /// Le rythme prévu tient la date.
+    ALHeure,
+    /// Le rythme prévu ne suffit pas pour la date.
+    EnRetard,
+    /// La date est passée sans que le montant soit réuni.
+    Depasse,
+    /// Pas de date : on montre quand le rythme prévu y mène.
+    SansDate,
+    /// Projet réalisé.
+    Realise,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Note {
+    /// « warning » (à corriger) ou « info ».
+    pub level: &'static str,
+    pub text: String,
+}
+
+fn warn(text: impl Into<String>) -> Note {
+    Note { level: "warning", text: text.into() }
+}
+fn info(text: impl Into<String>) -> Note {
+    Note { level: "info", text: text.into() }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Status {
+    pub project: Project,
+    pub state: State,
+    pub saved_cents: Cents,
+    pub remaining_cents: Cents,
+    pub progress: f64,
+    pub account_name: Option<String>,
+    pub account_kind: Option<AccountKind>,
+    /// Mois pleins restants avant la date (0 si elle est passée).
+    pub months_left: Option<i64>,
+    /// Effort mensuel qu'il faut pour tenir la date.
+    pub needed_monthly_cents: Option<Cents>,
+    /// Effort retenu : choisi, sinon celui qu'il faut.
+    pub planned_monthly_cents: Cents,
+    /// Date où le montant est réuni au rythme retenu.
+    pub eta: Option<NaiveDate>,
+    /// Progression constatée du compte dédié sur les 3 derniers mois, par mois.
+    pub measured_monthly_cents: Option<Cents>,
+    /// Où placer l'argent pour cet horizon.
+    pub placement: String,
+    pub notes: Vec<Note>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Summary {
+    pub projects: Vec<Status>,
+    /// Projets réalisés, du plus récent au plus ancien.
+    pub done: Vec<Status>,
+    /// Effort mensuel total des projets en cours.
+    pub monthly_cents: Cents,
+    pub target_cents: Cents,
+    pub saved_cents: Cents,
+    pub late: usize,
+    /// Argent réservé aux projets, par compte (plafonné à la valeur du compte).
+    pub reserved_by_account: BTreeMap<i64, Cents>,
+    /// Problèmes qui touchent plusieurs projets (compte réservé deux fois…).
+    pub notes: Vec<Note>,
+}
+
+pub fn euros(c: Cents) -> String {
+    crate::finance::euros(c)
+}
+
+/// Mois pleins entre deux dates (0 si `to` est passée).
+pub fn months_between(from: NaiveDate, to: NaiveDate) -> i64 {
+    if to <= from {
+        return 0;
+    }
+    let mut m = (to.year() - from.year()) as i64 * 12 + to.month() as i64 - from.month() as i64;
+    if to.day() < from.day() {
+        m -= 1;
+    }
+    m.max(0)
+}
+
+fn add_months(d: NaiveDate, m: i64) -> NaiveDate {
+    d.checked_add_months(Months::new(m.clamp(0, 1200) as u32)).unwrap_or(d)
+}
+
+/// Arrondi à l'euro supérieur.
+fn ceil_euro(c: f64) -> Cents {
+    ((c / 100.0).ceil() * 100.0) as Cents
+}
+
+/// Valeur d'un compte à une date, d'après ses relevés triés.
+fn value_at(points: &[(NaiveDate, Cents)], date: NaiveDate) -> Option<Cents> {
+    let idx = points.partition_point(|(d, _)| *d <= date);
+    (idx > 0).then(|| points[idx - 1].1)
+}
+
+/// Où placer l'argent d'un projet selon le temps qu'il reste.
+pub fn placement_for(months: Option<i64>, kind: ProjectKind) -> String {
+    let base = match months {
+        None => "Sans date, garde l'argent disponible : Livret A ou LDDS, sans risque et retirables à tout moment.".to_string(),
+        Some(m) if m < 24 => "Moins de 2 ans : un livret (Livret A, LDDS, LEP si tu y as droit). Pas de bourse : une baisse n'aurait pas le temps de se rattraper.".to_string(),
+        Some(m) if m < 60 => "Entre 2 et 5 ans : livrets, ou fonds en euros d'une assurance vie (capital garanti). Évite la bourse pour l'essentiel de la somme.".to_string(),
+        Some(m) if m < 96 => "Entre 5 et 8 ans : une assurance vie mêlant fonds en euros et une part d'actions, à sécuriser à l'approche de la date.".to_string(),
+        Some(_) => "Plus de 8 ans : PEA ou assurance vie en actions (fonds indiciels) pour faire travailler l'argent, puis sécuriser progressivement dans les 2 à 3 dernières années.".to_string(),
+    };
+    match kind {
+        ProjectKind::Apport => format!("{base} Le PEL, l'épargne salariale (déblocage pour la résidence principale) et même le PER (sortie anticipée pour la résidence principale) peuvent aussi servir à l'apport."),
+        _ => base,
+    }
+}
+
+/// Le compte convient-il à ce projet ?
+fn account_notes(kind: AccountKind, months: Option<i64>, project: ProjectKind) -> Vec<Note> {
+    let mut out = vec![];
+    let short = months.is_none_or(|m| m < 60);
+    match kind {
+        AccountKind::Per if project != ProjectKind::Apport => out.push(warn(
+            "Un PER est bloqué jusqu'à la retraite : seul l'achat de la résidence principale (ou un accident de la vie) permet d'en sortir avant. Choisis un autre compte pour ce projet.",
+        )),
+        AccountKind::Per => out.push(info("Le PER peut être débloqué pour acheter ta résidence principale ; la part versée déduite de tes impôts sera alors imposée.")),
+        AccountKind::EpargneSalariale => {
+            if matches!(project, ProjectKind::Apport | ProjectKind::Mariage | ProjectKind::Naissance) {
+                out.push(info("L'épargne salariale (PEE) se débloque pour ce type d'événement : demande-le dans les 6 mois qui suivent (acte d'achat, mariage ou pacs, naissance d'un 3e enfant)."));
+            } else {
+                out.push(warn("L'épargne salariale (PEE) est bloquée 5 ans, sauf cas précis (résidence principale, mariage, naissance…). Vérifie que l'argent sera disponible à la date."));
+            }
+        }
+        AccountKind::Pel => out.push(info("Retirer de l'argent d'un PEL le clôture. Il convient si tu le vides pour ce projet.")),
+        AccountKind::Pea | AccountKind::PeaPme if short => out.push(warn(
+            "Projet à moins de 5 ans sur un PEA : la bourse peut baisser au mauvais moment, et un retrait avant 5 ans clôture le plan. Sécurise l'argent sur un livret à l'approche de la date.",
+        )),
+        AccountKind::Cto | AccountKind::Crypto | AccountKind::Scpi | AccountKind::Metaux if short => out.push(warn(
+            "Projet à moins de 5 ans sur un placement risqué : sa valeur peut baisser juste avant la date. Pour l'argent dont tu as besoin bientôt, un livret est plus sûr.",
+        )),
+        AccountKind::Scpi => out.push(info("Les parts de SCPI peuvent mettre des mois à se revendre : prévois la vente bien avant la date.")),
+        AccountKind::AssuranceVie if months.is_some_and(|m| m < 24) => out.push(info(
+            "Sur une assurance vie, garde l'argent du projet sur le fonds en euros (capital garanti) : les unités de compte peuvent baisser.",
+        )),
+        AccountKind::CompteCourant if months.is_none_or(|m| m > 6) => out.push(info(
+            "Sur le compte courant, l'argent ne rapporte rien et se mélange aux dépenses. Un livret dédié rend le projet visible et rapporte des intérêts.",
+        )),
+        _ => {}
+    }
+    out
+}
+
+/// État de chaque projet et total, à partir des comptes et de leurs relevés.
+pub fn summarize(projects: &[Project], accounts: &[Account], valuations: &[Valuation], today: NaiveDate) -> Summary {
+    let mut points: BTreeMap<i64, Vec<(NaiveDate, Cents)>> = BTreeMap::new();
+    for v in valuations {
+        points.entry(v.account_id).or_default().push((v.date, v.value_cents));
+    }
+    for p in points.values_mut() {
+        p.sort();
+    }
+    let value_now = |id: i64| -> Cents {
+        match accounts.iter().find(|a| a.id == id) {
+            Some(a) if !a.archived => points.get(&id).and_then(|p| value_at(p, today)).unwrap_or(0).max(0),
+            _ => 0,
+        }
+    };
+
+    let active: Vec<&Project> = projects.iter().filter(|p| p.done_on.is_none()).collect();
+    let mut notes = vec![];
+
+    // Réservations par compte : un compte entier, ou des parts.
+    let mut reserved: BTreeMap<i64, Cents> = BTreeMap::new();
+    let mut whole: BTreeMap<i64, Vec<&str>> = BTreeMap::new();
+    let mut parts: BTreeMap<i64, Cents> = BTreeMap::new();
+    for p in &active {
+        let Some(id) = p.account_id else { continue };
+        if p.whole_account {
+            whole.entry(id).or_default().push(&p.name);
+        } else {
+            *parts.entry(id).or_default() += p.saved_cents.max(0);
+        }
+    }
+    let account_name = |id: i64| accounts.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| "un compte supprimé".into());
+    for (id, names) in &whole {
+        reserved.insert(*id, value_now(*id));
+        if names.len() > 1 {
+            notes.push(warn(format!(
+                "{} est dédié en entier à plusieurs projets ({}) : son argent est compté deux fois. Réserve plutôt une part du compte à chacun.",
+                account_name(*id),
+                names.join(", ")
+            )));
+        }
+        if parts.contains_key(id) {
+            notes.push(warn(format!("{} est dédié en entier à un projet et partagé avec d'autres : son argent est compté deux fois.", account_name(*id))));
+        }
+    }
+    for (id, total) in &parts {
+        let value = value_now(*id);
+        if !whole.contains_key(id) {
+            reserved.insert(*id, (*total).min(value));
+        }
+        if *total > value {
+            notes.push(warn(format!(
+                "Tu as réservé {} sur {}, qui ne contient que {} : mets la valeur du compte à jour ou réduis une réservation.",
+                euros(*total),
+                account_name(*id),
+                euros(value)
+            )));
+        }
+    }
+
+    let status = |p: &Project| -> Status {
+        let account = p.account_id.and_then(|id| accounts.iter().find(|a| a.id == id));
+        let saved = match (p.account_id, p.whole_account) {
+            (Some(id), true) => value_now(id),
+            (Some(id), false) if account.is_some() => p.saved_cents.max(0).min(value_now(id)),
+            (Some(_), false) => p.saved_cents.max(0),
+            (None, _) => p.saved_cents.max(0),
+        };
+        let target = p.target_cents.max(0);
+        let remaining = (target - saved).max(0);
+        let progress = if target > 0 { (saved as f64 / target as f64).min(1.0) } else { 0.0 };
+        let months_left = p.target_date.map(|d| months_between(today, d));
+        let needed = months_left.map(|m| if remaining == 0 { 0 } else { ceil_euro(remaining as f64 / m.max(1) as f64) });
+        let planned = p.monthly_cents.filter(|m| *m > 0).or(needed).unwrap_or(0);
+        let eta = if remaining == 0 {
+            Some(today)
+        } else if planned > 0 {
+            Some(add_months(today, (remaining as f64 / planned as f64).ceil() as i64))
+        } else {
+            None
+        };
+        let state = if p.done_on.is_some() {
+            State::Realise
+        } else if remaining == 0 {
+            State::Atteint
+        } else {
+            match (p.target_date, needed) {
+                (Some(d), _) if d <= today => State::Depasse,
+                (Some(_), Some(n)) if planned >= n => State::ALHeure,
+                (Some(_), _) => State::EnRetard,
+                (None, _) => State::SansDate,
+            }
+        };
+        // Rythme constaté : seulement pour un compte entier suivi depuis plus de 2 mois.
+        let measured = match (p.account_id, p.whole_account) {
+            (Some(id), true) => points.get(&id).and_then(|pts| {
+                let first = pts.first()?.0;
+                let since = today.checked_sub_months(Months::new(3))?;
+                if (today - first).num_days() < 60 {
+                    return None;
+                }
+                let from = value_at(pts, since.max(first))?;
+                let span = months_between(since.max(first), today).max(1);
+                Some((value_now(id) - from) / span)
+            }),
+            _ => None,
+        };
+        let mut pnotes = vec![];
+        if let Some(a) = account {
+            if a.archived {
+                pnotes.push(warn(format!("Le compte {} est archivé : choisis le compte qui porte maintenant l'argent du projet.", a.name)));
+            }
+            pnotes.extend(account_notes(a.kind, months_left, p.kind));
+        } else if p.account_id.is_some() {
+            pnotes.push(warn("Le compte de ce projet a été supprimé : choisis-en un autre."));
+        }
+        if state == State::EnRetard {
+            if let (Some(n), Some(e)) = (needed, eta) {
+                pnotes.push(warn(format!(
+                    "À {} par mois, le montant sera réuni vers {} : il faudrait {} par mois pour tenir la date, ou repousser la date, ou viser moins.",
+                    euros(planned),
+                    month_label(e),
+                    euros(n)
+                )));
+            }
+        }
+        if state == State::Depasse {
+            pnotes.push(warn(format!("La date est passée et il manque {} : choisis une nouvelle date ou marque le projet comme réalisé.", euros(remaining))));
+        }
+        if let (Some(m), Some(n)) = (measured, needed) {
+            if state == State::EnRetard || state == State::ALHeure {
+                if m >= n && n > 0 {
+                    pnotes.push(info(format!("Sur 3 mois, le compte a progressé de {} par mois : au bon rythme.", euros(m))));
+                } else if n > 0 {
+                    pnotes.push(info(format!("Sur 3 mois, le compte a progressé de {} par mois, moins que les {} nécessaires.", euros(m.max(0)), euros(n))));
+                }
+            }
+        }
+        Status {
+            project: p.clone(),
+            state,
+            saved_cents: saved,
+            remaining_cents: remaining,
+            progress,
+            account_name: account.map(|a| a.name.clone()),
+            account_kind: account.map(|a| a.kind),
+            months_left,
+            needed_monthly_cents: needed,
+            planned_monthly_cents: if state == State::Atteint || state == State::Realise { 0 } else { planned },
+            eta: if state == State::Realise { None } else { eta },
+            measured_monthly_cents: measured,
+            placement: placement_for(months_left, p.kind),
+            notes: pnotes,
+        }
+    };
+
+    let mut list: Vec<Status> = active.iter().map(|p| status(p)).collect();
+    // Les plus proches d'abord, sans date à la fin.
+    list.sort_by_key(|s| (s.project.target_date.is_none(), s.project.target_date, s.project.id));
+    let mut done: Vec<Status> = projects.iter().filter(|p| p.done_on.is_some()).map(status).collect();
+    done.sort_by_key(|s| std::cmp::Reverse(s.project.done_on));
+
+    Summary {
+        monthly_cents: list.iter().map(|s| s.planned_monthly_cents).sum(),
+        target_cents: list.iter().map(|s| s.project.target_cents).sum(),
+        saved_cents: list.iter().map(|s| s.saved_cents.min(s.project.target_cents.max(0))).sum(),
+        late: list.iter().filter(|s| matches!(s.state, State::EnRetard | State::Depasse)).count(),
+        projects: list,
+        done,
+        reserved_by_account: reserved,
+        notes,
+    }
+}
+
+const MONTHS: [&str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
+pub fn month_label(d: NaiveDate) -> String {
+    format!("{} {}", MONTHS[d.month0() as usize], d.year())
+}
+
+/// Contrôles d'un projet en cours de saisie : jamais bloquants.
+pub fn checks(p: &Project, today: NaiveDate) -> Vec<String> {
+    let mut out = vec![];
+    if p.name.trim().is_empty() {
+        out.push("Donne un nom au projet (« Voyage au Japon », « Apport maison »…).".into());
+    }
+    if p.target_cents <= 0 {
+        out.push("Indique le montant à réunir.".into());
+    }
+    if let Some(d) = p.target_date {
+        if d <= today {
+            out.push("La date est déjà passée : choisis une date à venir.".into());
+        } else if d > add_months(today, 40 * 12) {
+            out.push("Date à plus de 40 ans : vérifie l'année.".into());
+        }
+    }
+    if p.account_id.is_none() && p.whole_account {
+        out.push("Choisis le compte dédié au projet.".into());
+    }
+    if p.target_cents > 0 && p.saved_cents > p.target_cents && !p.whole_account {
+        out.push("Le montant mis de côté dépasse l'objectif : le projet est déjà financé.".into());
+    }
+    if p.monthly_cents.is_some_and(|m| m > 0 && p.target_cents > 0 && m > p.target_cents) {
+        out.push("L'effort mensuel dépasse le montant du projet : vérifie les chiffres.".into());
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+    fn account(id: i64, kind: AccountKind) -> Account {
+        Account { id, name: format!("Compte {id}"), institution: String::new(), kind, currency: "EUR".into(), archived: false, created_at: String::new(), link_id: None }
+    }
+    fn val(account_id: i64, date: &str, value: Cents) -> Valuation {
+        Valuation { id: 0, account_id, date: d(date), value_cents: value, source: "manual".into(), invested_cents: None }
+    }
+    fn project(id: i64) -> Project {
+        Project { id, name: format!("Projet {id}"), target_cents: 3_000_00, ..Default::default() }
+    }
+
+    #[test]
+    fn months_are_counted_in_full_months() {
+        assert_eq!(months_between(d("2026-12-05"), d("2027-12-05")), 12);
+        assert_eq!(months_between(d("2026-12-05"), d("2027-12-04")), 11);
+        assert_eq!(months_between(d("2026-12-05"), d("2026-11-01")), 0);
+    }
+
+    #[test]
+    fn manual_project_needs_monthly_effort_to_meet_date() {
+        let today = d("2026-12-05");
+        let p = Project { saved_cents: 600_00, target_date: Some(d("2027-12-05")), ..project(1) };
+        let s = summarize(&[p], &[], &[], today);
+        let st = &s.projects[0];
+        assert_eq!(st.saved_cents, 600_00);
+        assert_eq!(st.remaining_cents, 2_400_00);
+        assert_eq!(st.months_left, Some(12));
+        assert_eq!(st.needed_monthly_cents, Some(200_00));
+        assert_eq!(st.planned_monthly_cents, 200_00);
+        assert_eq!(st.state, State::ALHeure);
+        assert_eq!(s.monthly_cents, 200_00);
+    }
+
+    #[test]
+    fn chosen_effort_too_small_is_late_with_eta() {
+        let today = d("2026-12-05");
+        let p = Project { target_date: Some(d("2027-06-05")), monthly_cents: Some(250_00), ..project(1) };
+        let s = summarize(&[p], &[], &[], today);
+        let st = &s.projects[0];
+        assert_eq!(st.state, State::EnRetard);
+        assert_eq!(st.needed_monthly_cents, Some(500_00));
+        assert_eq!(st.eta, Some(d("2027-12-05")));
+        assert_eq!(s.late, 1);
+        assert!(st.notes.iter().any(|n| n.text.contains("décembre 2027")));
+    }
+
+    #[test]
+    fn whole_account_counts_its_value_and_measures_pace() {
+        let today = d("2026-12-05");
+        let accounts = [account(7, AccountKind::Ldds)];
+        let vals = [val(7, "2026-06-01", 500_00), val(7, "2026-09-05", 1_000_00), val(7, "2026-12-01", 1_600_00)];
+        let p = Project { account_id: Some(7), whole_account: true, target_date: Some(d("2027-12-05")), ..project(1) };
+        let s = summarize(&[p], &accounts, &vals, today);
+        let st = &s.projects[0];
+        assert_eq!(st.saved_cents, 1_600_00);
+        assert_eq!(st.measured_monthly_cents, Some(200_00));
+        assert_eq!(s.reserved_by_account.get(&7), Some(&1_600_00));
+    }
+
+    #[test]
+    fn parts_are_capped_and_overbooking_is_flagged() {
+        let today = d("2026-12-05");
+        let accounts = [account(3, AccountKind::LivretA)];
+        let vals = [val(3, "2026-11-01", 2_000_00)];
+        let a = Project { account_id: Some(3), saved_cents: 1_500_00, ..project(1) };
+        let b = Project { account_id: Some(3), saved_cents: 1_000_00, ..project(2) };
+        let s = summarize(&[a, b], &accounts, &vals, today);
+        assert_eq!(s.reserved_by_account.get(&3), Some(&2_000_00));
+        assert!(s.notes.iter().any(|n| n.text.contains("ne contient que")));
+        assert_eq!(s.projects[0].state, State::SansDate);
+    }
+
+    #[test]
+    fn short_project_on_stock_market_and_per_are_warned() {
+        let today = d("2026-12-05");
+        let accounts = [account(1, AccountKind::Pea), account(2, AccountKind::Per)];
+        let a = Project { account_id: Some(1), whole_account: true, target_date: Some(d("2028-01-01")), ..project(1) };
+        let b = Project { account_id: Some(2), whole_account: true, kind: ProjectKind::Voyage, ..project(2) };
+        let c = Project { account_id: Some(2), whole_account: false, kind: ProjectKind::Apport, ..project(3) };
+        let s = summarize(&[a, b, c], &accounts, &[], today);
+        let by = |id: i64| s.projects.iter().find(|x| x.project.id == id).unwrap();
+        assert!(by(1).notes.iter().any(|n| n.level == "warning" && n.text.contains("PEA")));
+        assert!(by(2).notes.iter().any(|n| n.level == "warning" && n.text.contains("bloqué")));
+        assert!(by(3).notes.iter().all(|n| n.level == "info"));
+        assert!(s.notes.iter().any(|n| n.text.contains("compté deux fois")));
+    }
+
+    #[test]
+    fn reached_past_and_done_projects() {
+        let today = d("2026-12-05");
+        let reached = Project { saved_cents: 3_000_00, monthly_cents: Some(100_00), ..project(1) };
+        let past = Project { saved_cents: 100_00, target_date: Some(d("2026-11-01")), ..project(2) };
+        let done = Project { done_on: Some(d("2026-10-01")), ..project(3) };
+        let s = summarize(&[reached, past, done], &[], &[], today);
+        let by = |id: i64| s.projects.iter().find(|x| x.project.id == id).unwrap();
+        assert_eq!(by(1).state, State::Atteint);
+        assert_eq!(by(1).planned_monthly_cents, 0);
+        assert_eq!(by(2).state, State::Depasse);
+        assert_eq!(s.done.len(), 1);
+        assert_eq!(s.projects.len(), 2);
+    }
+
+    #[test]
+    fn checks_never_block_but_explain() {
+        let today = d("2026-12-05");
+        let p = Project { target_date: Some(d("2026-01-01")), ..Default::default() };
+        let c = checks(&p, today);
+        assert_eq!(c.len(), 3);
+    }
+}
