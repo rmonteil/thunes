@@ -68,7 +68,10 @@ describe("lignes du portefeuille", () => {
     expect(target.textContent?.replace(/\s/g, " ")).toContain("1 000 × 6,00");
     expect(calls.some((c) => c.cmd === "quotes_refresh")).toBe(true);
 
-    (target.querySelector(".actions.start .btn") as HTMLButtonElement).click();
+    // Le bouton d'ajout est dans le titre de la section « Portefeuille ».
+    expect(target.querySelector(".sheet-title")?.textContent).toBe("Portefeuille");
+    expect(target.textContent).toContain("Espèces");
+    [...target.querySelectorAll<HTMLButtonElement>(".sheet-actions button")].find((b) => b.textContent?.includes("+ Ligne"))!.click();
     flushSync();
     const input = target.querySelector(".search input") as HTMLInputElement;
     input.value = "cw8";

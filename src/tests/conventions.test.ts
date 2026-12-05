@@ -14,4 +14,8 @@ describe("conventions de l'interface", () => {
     expect(bad).toEqual([]);
   });
 
+  it("aucun champ de date natif : DateField affiche jj/mm/aaaa quelle que soit la langue du système", () => {
+    const bad = files.filter((f) => /type="date"/.test(read(f)));
+    expect(bad).toEqual([]);
+  });
 });

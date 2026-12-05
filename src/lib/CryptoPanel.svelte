@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   // Portefeuille crypto global (toutes plateformes) : positions, historique
   // complet avec transferts reliés, plus-values et aide à la déclaration.
   // Seul endroit où ces informations s'affichent ; les fiches des comptes
@@ -449,7 +450,7 @@
       <div class="card">
         <h3>Cours de {priceFor.asset}</h3>
         <div class="row">
-          <label class="field"><span>Date</span><input class="input" type="date" bind:value={priceFor.date} /></label>
+          <label class="field"><span>Date</span><DateField bind:value={priceFor.date} /></label>
           <label class="field"><span>Cours en euros pour 1 {priceFor.asset}</span><input class="input" bind:value={priceValue} inputmode="decimal" /></label>
         </div>
         <div class="actions">
@@ -718,8 +719,8 @@
             <label class="field"><span>Adresse de l'organisme</span><input class="input" bind:value={editInfo.address} /></label>
             <label class="field"><span>Pays</span><input class="input" bind:value={editInfo.country} placeholder="Luxembourg" /></label>
             <label class="field"><span>Numéro ou identifiant du compte <Help entry={CRYPTO_HELP.accountRef} /></span><input class="input" bind:value={editInfo.account_ref} /></label>
-            <label class="field"><span>Ouvert le <Help entry={CRYPTO_HELP.opened} /></span><input class="input" type="date" bind:value={editInfo.opened_on} /></label>
-            <label class="field"><span>Clos le <em class="opt">vide si ouvert</em></span><input class="input" type="date" bind:value={editInfo.closed_on} /></label>
+            <label class="field"><span>Ouvert le <Help entry={CRYPTO_HELP.opened} /></span><DateField bind:value={editInfo.opened_on} /></label>
+            <label class="field"><span>Clos le <em class="opt">vide si ouvert</em></span><DateField bind:value={editInfo.closed_on} /></label>
             <div class="actions">
               <button class="btn ghost" onclick={() => (editInfo = null)}>Annuler</button>
               <button class="btn primary" onclick={saveInfo}>Enregistrer</button>

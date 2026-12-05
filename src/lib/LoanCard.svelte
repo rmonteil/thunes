@@ -10,6 +10,11 @@
   import { LOAN_KIND_LABELS } from "./loans";
   import { PROPERTY_HELP } from "./help";
   const IRA = PROPERTY_HELP.ira;
+  import SheetSection from "./SheetSection.svelte";
+  const SPLIT = {
+    title: "Où part ton échéance",
+    text: "Chaque mois, une partie de l'échéance rembourse le capital : elle reste dans ton patrimoine (le restant dû baisse d'autant). Le reste paie les intérêts et l'assurance : ce sont des coûts, comptés comme dépenses dans ton budget. En début de prêt, les intérêts pèsent plus lourd ; la part du capital grandit à chaque échéance.",
+  };
 
   let { loans, month, onEdit, accountId }: { loans: LoanSummary[]; month: LoanMonth; onEdit: () => void; accountId: number } = $props();
 
@@ -99,7 +104,6 @@
     };
   });
 
-  let showTable = $state(false);
   let openYear = $state<number | null>(null);
   const rowsOf = (year: number) =>
     loans.flatMap((l) => l.rows.filter((r) => r.date.startsWith(String(year))).map((r) => ({ ...r, loan: l.label }))).sort((a, b) => a.date.localeCompare(b.date));
@@ -107,8 +111,7 @@
   const pct = (x: number) => (total > 0 ? `${(x / total) * 100}%` : "0");
 </script>
 
-<section>
-  <h3>Crédit{loans.length > 1 ? ` · ${loans.length} prêts` : ""}</h3>
+<SheetSection title={`Crédit${loans.length > 1 ? ` · ${loans.length} prêts` : ""}`}>
   <div class="kv"><span>Capital restant dû (bien entier)</span><b class="num">{money0(remaining)}</b></div>
   <div class="bar"><div style:width={`${Math.max(0, Math.min(1, 1 - remaining / Math.max(1, amount))) * 100}%`}></div></div>
   <div class="kv sub"><span>Remboursé</span><span class="num">{percent(Math.max(0, 1 - remaining / Math.max(1, amount))).replace("+", "")} · fin {end ? date(end) : "—"}</span></div>
@@ -125,12 +128,12 @@
       {#if month.insurance_cents}<span><b class="dot" style:background="var(--series-4)"></b>Assurance {money(month.insurance_cents)}</span>{/if}
     </div>
     <p class="explain">
-      Ce mois-ci, sur <b>{money0(total)}</b> prélevés, <b>{money0(month.principal_cents)}</b> remboursent ton capital (ils
-      restent dans ton patrimoine) et <b>{money0(cost)}</b> paient {month.insurance_cents ? "intérêts et assurance" : "les intérêts"} :
-      des coûts, comptés comme dépenses dans ton budget.
-      {#if cost > month.principal_cents}C'est normal en début de prêt : la part du capital grandit à chaque échéance.{/if}
+      Ce mois-ci : <b>{money0(total)}</b> prélevés, dont <b>{money0(month.principal_cents)}</b> de capital remboursé et <b>{money0(cost)}</b> de coûts. <Help entry={SPLIT} />
     </p>
   {/if}
+</SheetSection>
+
+<SheetSection title="Coût et assurance" id="loan-cost" collapsible open={false} summary={`coût total ${money0(totalCost)}`}>
 
   <div class="kv sub"><span>Déjà payé : capital</span><span class="num">{money0(paid.principal)}</span></div>
   <div class="kv sub"><span>Déjà payé : intérêts</span><span class="num">{money0(paid.interest)}</span></div>
@@ -157,10 +160,10 @@
       Depuis la loi Lemoine, tu peux en changer à tout moment, sans frais : une assurance individuelle sur le capital restant dû coûte souvent deux fois moins.
       Sans questionnaire de santé si la part assurée est sous 200 000 € et que le prêt finit avant tes 60 ans.</p>
   {/if}
+</SheetSection>
 
-  {#if remaining > 0}
-    <details class="sim">
-      <summary>Et si je remboursais une partie maintenant ?</summary>
+{#if remaining > 0}
+  <SheetSection title="Et si je remboursais une partie ?" id="loan-sim" collapsible open={false} summary="simulation">
       <div class="sim-form">
         {#if loans.length > 1}
           <label class="field"><span>Prêt</span>
@@ -181,9 +184,10 @@
         <p class="muted small">Garde d'abord ton épargne de précaution. Rembourser rapporte l'équivalent du taux du prêt ({loans[simLoan]?.rate_pct.toLocaleString("fr-FR")} %) sans risque ; un placement peut rapporter plus, avec du risque.</p>
       {/if}
       {#if simError}<p class="error small">{simError}</p>{/if}
-    </details>
-  {/if}
+  </SheetSection>
+{/if}
 
+<SheetSection title="Échéancier" id="loan-schedule" collapsible open={false} summary={`fin ${end ? date(end) : "—"} · ${fromBank ? "tableau de ta banque" : "calculé d'après le prêt"}`}>
   {#if byYear.length > 1}
     <Chart {option} height="120px" />
   {/if}
@@ -197,10 +201,7 @@
     {/if}
   </p>
 
-  <button class="linklike small" onclick={() => (showTable = !showTable)} aria-expanded={showTable}>
-    {showTable ? "▾" : "▸"} Tableau d'amortissement
-  </button>
-  {#if showTable}
+  {#if byYear.length}
     <table class="amort">
       <thead><tr><th>Année</th><th>Capital</th><th>Intérêts</th>{#if anyInsurance}<th>Assur.</th>{/if}<th>Restant dû</th></tr></thead>
       <tbody>
@@ -227,15 +228,12 @@
       </tbody>
     </table>
   {/if}
-</section>
+</SheetSection>
 
 <style>
-  section { display: flex; flex-direction: column; gap: 6px; }
   .note { padding: 8px 10px; background: var(--surface-2); border-radius: 8px; margin: 0; }
-  .sim summary { cursor: pointer; color: var(--link); font-size: 13px; }
-  .sim-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin: 8px 0; }
+  .sim-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-  h3 { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin: 0 0 4px; }
   .kv { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
   .kv.sub { color: var(--text-secondary); font-size: 13px; }
   .bar { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }

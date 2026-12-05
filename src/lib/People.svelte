@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
   // Personnes du foyer (et tiers), leur patrimoine, et la transmission (donations, abattements).
   import { onMount, untrack } from "svelte";
@@ -640,7 +641,7 @@
       </div>
       <div class="row">
         <label class="field"><span>Date de naissance</span>
-          <input class="input" type="date" bind:value={editing.form.birth_date} max={today()} />
+          <DateField bind:value={editing.form.birth_date} max={today()} />
         </label>
         <label class="field"><span>Couleur</span>
           <input class="input color" type="color" bind:value={editing.form.color} />
@@ -657,7 +658,7 @@
       {/if}
       {#if editing.form.relation !== "moi"}
         <label class="field"><span>Date de décès (le cas échéant)</span>
-          <input class="input" type="date" bind:value={editing.form.death_date} max={today()} />
+          <DateField bind:value={editing.form.death_date} max={today()} />
         </label>
       {/if}
       <p class="muted small">
@@ -701,7 +702,7 @@
           </select>
         </label>
         <label class="field"><span>Date de l'acte</span>
-          <input class="input" type="date" bind:value={deed.d.date} max={today()} />
+          <DateField bind:value={deed.d.date} max={today()} />
         </label>
         <label class="field"><span>Forme</span>
           <select class="input" bind:value={deed.d.kind}>
@@ -822,7 +823,7 @@
       </div>
       <div class="row">
         <label class="field"><span>Date</span>
-          <input class="input" type="date" bind:value={gift.d.date} max={today()} />
+          <DateField bind:value={gift.d.date} max={today()} />
         </label>
         <label class="field"><span>Droit transmis</span>
           <select class="input" bind:value={gift.d.right}>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   // Budget › Opérations : la liste de tout l'historique, filtrable, avec
   // catégories et notes modifiables. Les graphiques sont dans « Vue d'ensemble ».
   import {
@@ -318,8 +319,8 @@
         <button class="tab" class:active={period === p} onclick={() => { period = p; resetPage(); }}>{label}</button>
       {/each}
       {#if period === "perso"}
-        <input class="input date" type="date" bind:value={from} onchange={resetPage} aria-label="Du" />
-        <input class="input date" type="date" bind:value={to} onchange={resetPage} aria-label="Au" />
+        <DateField class="date" bind:value={from} onchange={resetPage} aria-label="Du" />
+        <DateField class="date" bind:value={to} onchange={resetPage} aria-label="Au" />
       {/if}
     </div>
     <div class="row">
@@ -474,7 +475,7 @@
   .grow { flex: 1; min-width: 240px; width: auto; }
   .row select.input { width: auto; flex: 0 0 auto; max-width: 240px; }
   .amount { width: 90px; }
-  .date { width: 150px; }
+  :global(.date-field.date) { width: 150px; display: inline-block; }
   .tab, .chip { border: 1px solid var(--border); background: var(--surface-1); padding: 5px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
   .tab.active, .chip.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
   .check { display: flex; gap: 6px; align-items: center; color: var(--text-secondary); font-size: 13px; }
