@@ -366,7 +366,7 @@
       <div class="card kpi">
         <span class="muted">Revenus</span><b class="pos">{money0(ov.avg_income_cents)}</b>
         <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{planned.income ? ` · prévu ${money0(planned.income)}` : ""}</span>
-        <button class="bridge small" onclick={() => go("budget", "salaire")}>Mon salaire et mon impôt</button>
+        <button class="bridge small" onclick={() => go("revenus", "salaire")}>Mon salaire</button>
       </div>
       <div class="card kpi">
         <span class="muted">Dépenses</span><b>{money0(ov.avg_expense_cents)}</b>

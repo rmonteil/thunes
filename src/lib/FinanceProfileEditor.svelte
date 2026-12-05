@@ -138,7 +138,7 @@
           </select>
           <button class="btn ghost tiny" title="Supprimer" onclick={() => profile.incomes.splice(i, 1)}>✕</button>
           {#if l.from_payslips}<small class="muted full">Suivi par tes bulletins de paie (moyenne des 12 derniers mois, primes lissées) : ne saisis pas tes primes à part.
-            <button class="bridge" onclick={() => go("budget", "salaire")}>Voir mon salaire</button></small>{/if}
+            <button class="bridge" onclick={() => go("revenus", "salaire")}>Voir mon salaire</button></small>{/if}
           {#if l.from_invoices}<small class="muted full">Suivi par tes factures encaissées (net après URSSAF et impôt libératoire, moyenne des 12 derniers mois).
             <button class="bridge" onclick={() => openFreelance()}>Voir mes factures</button></small>{/if}
           {#if badAmount[l.id]}<small class="field-error full">Montant non reconnu : écris par exemple 3 300 ou 3 300,50.</small>{/if}

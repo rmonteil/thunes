@@ -1778,7 +1778,7 @@ fn insights(
     if let Some(m) = emergency.months {
         if m < 3.0 {
             push!(Level::Warning, "Épargne de précaution trop faible".into(), format!("{} de dépenses de côté ; il manque {} pour atteindre {}.", months_str(m), euros(emergency.gap_cents.max(0)), months_str(emergency.target_months)));
-            act!(InsightAction::view("Régler ma cible", "reglages", Some("hypotheses")));
+            act!(InsightAction::view("Régler ma cible", "reglages", Some("preferences")));
         } else if m > emergency.target_months * 2.0 && emergency.gap_cents < 0 {
             push!(Level::Info, "Beaucoup de liquidités qui dorment".into(), format!("{} au-delà de ta cible de précaution pourraient être investis.", euros(-emergency.gap_cents)));
         } else if m >= emergency.target_months {
@@ -1807,7 +1807,7 @@ fn insights(
     for cl in &ceilings.accounts {
         if cl.fill >= 0.999 {
             push!(Level::Info, format!("{} au plafond", cl.name), "Les nouveaux versements devront aller ailleurs (assurance vie, PEA…).".into());
-            act!(InsightAction::view("Voir les plafonds", "objectifs", Some("plafonds")));
+            act!(InsightAction::view("Voir les plafonds", "patrimoine", Some("comptes")));
         }
     }
     for m in &ceilings.maturities {

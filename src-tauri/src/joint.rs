@@ -118,7 +118,7 @@ fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
                     let prev = previous.and_then(|p| p.contributions.iter().find(|c| c.person_id == *id));
                     Participant {
                         person_id: *id,
-                        // Les revenus du budget (Budget › Mon budget) font foi : un
+                        // Les revenus du budget (Budget › Vue d'ensemble, « Mon budget ») font foi : un
                         // changement de salaire y est saisi une fois et repris ici.
                         income_cents: incomes
                             .get(id)

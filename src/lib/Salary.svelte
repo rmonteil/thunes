@@ -2,7 +2,7 @@
   import { backdrop } from "./backdrop";
   import { untrack } from "svelte";
   import { dropzone } from "./drop.svelte";
-  // Budget › Salaire : bulletins de paie (saisis ou importés en PDF, vérifiés
+  // Revenus et impôt › Salaire : bulletins de paie (saisis ou importés en PDF, vérifiés
   // avant enregistrement), évolution année par année face à l'inflation, et ce
   // que le salaire permet d'épargner, avec un plan d'action chiffré.
   // Les bulletins sont la source unique du salaire : le budget peut les suivre,
@@ -13,10 +13,10 @@
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
-  import TaxCard from "./TaxCard.svelte";
+  import { pagePath } from "./pages";
   import { GLOSSARY, PAYSLIP_HELP } from "./help";
   import { amountField, money, money0, moneyCompact, parseAmount, percent, shareOf, today } from "./format";
-  import { go, nav, openBudgetEditor, openFreelance, openImport } from "./nav.svelte";
+  import { go, nav, openBudgetEditor, openFreelance, openImport, openTax } from "./nav.svelte";
   import { loadGaps } from "./gaps.svelte";
   import { cssVar } from "./theme.svelte";
 
@@ -538,10 +538,9 @@
         <button class="btn" onclick={openNew}>Saisir mon dernier bulletin</button>
       </div>
       <p class="muted small">Pas de bulletin de paie ? Retraité, ta pension se saisit dans <button class="bridge" onclick={openBudgetEditor}>Mon budget, ligne Pension</button>.
-        Indépendant ou micro-entrepreneur, suis tes factures : <button class="bridge" onclick={() => openFreelance()}>onglet Indépendant</button>.
-        Ton impôt se suit juste en dessous, avec ou sans bulletin.</p>
+        Indépendant ou micro-entrepreneur, suis tes factures : <button class="bridge" onclick={() => openFreelance()}>{pagePath("revenus", "factures")}</button>.
+        Ton impôt se suit dans <button class="bridge" onclick={openTax}>{pagePath("revenus", "impot")}</button>, avec ou sans bulletin.</p>
     </div>
-    <section class="grid2"><TaxCard tax={ov.advice.tax} onChanged={() => { load(); onChanged(); }} /></section>
   {:else if ov && r}
     <section class="kpis">
       <div class="card kpi">
@@ -623,7 +622,14 @@
     </section>
 
     <section class="grid2">
-      <TaxCard tax={ov.advice.tax} onChanged={() => { load(); onChanged(); }} />
+      {#if ov.advice.tax}
+        {@const t = ov.advice.tax}
+        <button class="card kpi linkcard taxlink" onclick={openTax}>
+          <span class="muted">Mon impôt</span>
+          <b class="num">{money0(t.tax_cents)} <small>par an</small></b>
+          <span class="muted small">tranche à {shareOf(t.marginal_rate)}, {t.from_notice ? "d'après ton avis d'impôt" : "estimée"} · avis d'impôt et plafond PER →</span>
+        </button>
+      {/if}
 
       <div class="card">
         <h3>Ton salaire, ton budget et ton épargne</h3>
@@ -886,4 +892,6 @@
   .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
   .drawer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .danger { color: var(--bad); }
+  .taxlink { text-align: left; font: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 4px; align-self: start; }
+  .taxlink b { font-size: 20px; }
 </style>

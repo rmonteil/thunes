@@ -25,11 +25,11 @@ beforeEach(() => {
 describe("historique de navigation", () => {
   it("Retour ramène aux pages quittées, dans l'ordre", () => {
     go("patrimoine", "comptes");
-    go("budget", "salaire");
+    go("revenus", "salaire");
     openCrypto("impots");
     expect([nav.view, nav.patrimoineTab, nav.cryptoTab]).toEqual(["patrimoine", "crypto", "impots"]);
     expect(back()).toBe(true);
-    expect([nav.view, nav.budgetTab]).toEqual(["budget", "salaire"]);
+    expect([nav.view, nav.revenusTab]).toEqual(["revenus", "salaire"]);
     back();
     expect([nav.view, nav.patrimoineTab]).toEqual(["patrimoine", "comptes"]);
     back();
@@ -53,7 +53,19 @@ describe("historique de navigation", () => {
 
   it("les anciennes adresses mènent aux nouvelles pages", () => {
     go("transmission");
-    expect([nav.view, nav.familleTab]).toEqual(["famille", "donations"]);
+    expect([nav.view, nav.familleTab, nav.transmissionTab]).toEqual(["famille", "transmission", "donations"]);
+    go("famille", "assurances");
+    expect([nav.view, nav.familleTab, nav.transmissionTab]).toEqual(["famille", "transmission", "assurances"]);
+    go("budget", "salaire");
+    expect([nav.view, nav.revenusTab]).toEqual(["revenus", "salaire"]);
+    go("budget", "passifs");
+    expect([nav.view, nav.revenusTab]).toEqual(["revenus", "patrimoine"]);
+    go("objectifs", "plafonds");
+    expect([nav.view, nav.patrimoineTab, nav.anchor]).toEqual(["patrimoine", "comptes", "plafonds"]);
+    nav.anchor = null;
+    go("reglages", "hypotheses");
+    expect([nav.view, nav.settingsTab, nav.anchor]).toEqual(["reglages", "preferences", "hypotheses"]);
+    nav.anchor = null;
     go("reglages", "personnes");
     expect([nav.view, nav.familleTab]).toEqual(["famille", "foyer"]);
     openPerson(3);
@@ -79,7 +91,10 @@ describe("plan de l'application", () => {
     expect(visibleSubs(patrimoine, NONE, false).map((p) => p.tab)).toEqual(["vue", "comptes"]);
     expect(visibleSubs(patrimoine, { ...NONE, crypto: true }, false).map((p) => p.tab)).toEqual(["vue", "comptes", "crypto"]);
     expect(visibleSubs(patrimoine, NONE, true)).toHaveLength(4);
-    expect(hiddenCount(NONE, false)).toBe(6);
+    // Crypto, immobilier, compte commun, transmission.
+    expect(hiddenCount(NONE, false)).toBe(4);
+    const famille = SECTIONS.find((s) => s.view === "famille")!;
+    expect(visibleSubs(famille, { ...NONE, contrat: true }, false).map((p) => p.tab)).toContain("transmission");
     expect(hiddenCount(ALL, false)).toBe(0);
   });
 });
@@ -90,7 +105,8 @@ describe("menu de gauche", () => {
     const c = mount(Sidebar, { target, props: { household: NONE, onSearch: () => {}, onSync: () => {}, onLock: () => {} } });
     flushSync();
     const subs = [...target.querySelectorAll<HTMLButtonElement>("button.sub")].map((b) => b.textContent?.trim());
-    expect(subs).toContain("Salaire, factures et impôts");
+    expect(subs).toContain("Mon impôt");
+    expect(subs).toContain("Factures");
     expect(subs).toContain("Mon foyer");
     expect(subs).not.toContain("Mes cryptos");
     expect(subs).not.toContain("Compte commun");
@@ -99,7 +115,7 @@ describe("menu de gauche", () => {
     expect([nav.view, nav.objectifsTab]).toEqual(["objectifs", "projections"]);
     expect(target.querySelector("button.sub.active")?.textContent?.trim()).toBe("Projections");
     const more = target.querySelector<HTMLButtonElement>("button.more")!;
-    expect(more.textContent).toContain("6 pages masquées");
+    expect(more.textContent).toContain("4 pages masquées");
     more.click();
     flushSync();
     expect([...target.querySelectorAll("button.sub")].map((b) => b.textContent?.trim())).toContain("Mes cryptos");

@@ -202,7 +202,7 @@ const STATIC = {
   },
   "account.interest_rate": {
     title: "Taux d'intérêt du livret",
-    text: "Le taux annuel brut que ta banque applique. Il sert à estimer tes intérêts dans Budget › Revenus passifs. Le Livret A, le LDDS, le LEP et le CEL suivent les taux fixés par l'État : rien à saisir. Un taux promotionnel limité à quelques mois ne compte pas : prends le taux de base.",
+    text: "Le taux annuel brut que ta banque applique. Il sert à estimer tes intérêts dans Revenus et impôt › Revenus du patrimoine. Le Livret A, le LDDS, le LEP et le CEL suivent les taux fixés par l'État : rien à saisir. Un taux promotionnel limité à quelques mois ne compte pas : prends le taux de base.",
     example: "Livret bancaire à 1,5 % : saisis 1,5. PEL ouvert en 2024 : 2,25 % (déjà déduit de la date d'ouverture).",
     where: "Sur le relevé annuel du livret ou dans les conditions tarifaires de la banque.",
   },
@@ -355,7 +355,7 @@ export const GLOSSARY = {
   taux_epargne: { title: "Taux d'épargne", text: "La part de tes revenus que tu mets de côté chaque mois.", example: "3 000 € de revenus, 450 € épargnés : 15 %." },
 } satisfies Record<string, HelpEntry>;
 
-/** Bulletin de paie (Budget › Salaire) : un champ = une ligne du bulletin « clarifié ». */
+/** Bulletin de paie (Revenus et impôt › Salaire) : un champ = une ligne du bulletin « clarifié ». */
 export const PAYSLIP_HELP: Record<string, HelpEntry> = {
   month: {
     title: "Mois du bulletin",
@@ -501,7 +501,7 @@ export const SUCCESSION_HELP: Record<string, HelpEntry> = {
   },
 };
 
-/** Avis d'impôt (Budget › Salaire › Mon impôt) : il fait foi sur l'estimation. */
+/** Avis d'impôt (Revenus et impôt › Mon impôt) : il fait foi sur l'estimation. */
 export const TAX_HELP: Record<string, HelpEntry> = {
   year: {
     title: "Année des revenus",
@@ -715,7 +715,7 @@ export const DOSSIER_HELP: Record<string, HelpEntry & { label: string; placehold
   },
 };
 
-/** Revenus d'indépendant : activité et factures (Budget › Revenus › Indépendant). */
+/** Revenus d'indépendant : activité et factures (Revenus et impôt › Factures). */
 export const FREELANCE_HELP: Record<string, HelpEntry> = {
   name: {
     title: "Nom de l'activité",
@@ -926,7 +926,7 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
   },
 };
 
-/** Revenus passifs (Budget › Revenus passifs). */
+/** Revenus passifs (Revenus et impôt › Revenus du patrimoine). */
 export const PASSIVE_HELP: Record<string, HelpEntry> = {
   page: {
     title: "Revenus passifs",

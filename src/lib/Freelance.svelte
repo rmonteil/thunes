@@ -1,6 +1,6 @@
 <script lang="ts">
   import { backdrop } from "./backdrop";
-  // Budget › Revenus › Indépendant : activités (micro-entreprise ou réel) et
+  // Revenus et impôt › Factures : activités (micro-entreprise ou réel) et
   // factures émises, saisies ou importées en PDF et vérifiées avant
   // enregistrement. Le chiffre d'affaires compte à l'encaissement : cotisations
   // URSSAF, versement libératoire, net, déclaration à faire, seuils micro et TVA.
@@ -462,7 +462,7 @@
         Thunes calcule ce que tu as encaissé, tes cotisations URSSAF et le montant à déclarer, ce qu'il te reste vraiment chaque mois, ton impôt et ton plafond PER.
         Il te prévient avant les seuils de TVA et de la micro-entreprise, et retrouve les paiements de tes clients dans tes opérations.</p>
       <div class="empty-actions"><button class="btn primary" onclick={() => openActivity()}>Décrire mon activité</button></div>
-      <p class="muted small">Ton activité passe par une société (SASU, EURL à l'IS) ? Ce que tu te verses arrive par bulletin de paie (onglet Salaire) ou en dividendes : saisis ces derniers dans <button class="bridge" onclick={openBudgetEditor}>Mon budget</button>.</p>
+      <p class="muted small">Ton activité passe par une société (SASU, EURL à l'IS) ? Ce que tu te verses arrive par bulletin de paie (Revenus et impôt › Salaire) ou en dividendes : saisis ces derniers dans <button class="bridge" onclick={openBudgetEditor}>Mon budget</button>.</p>
     </div>
   {:else if ov && r}
     {#each r.alerts as a}
@@ -607,7 +607,7 @@
           </div>
           <p class="small">Revenu imposable retenu ({p.basis}) : <b class="num">{money0(p.taxable_cents)}</b>
             {#if p.liberatoire_cents}<span class="muted"> · impôt déjà payé par le versement libératoire : {money0(p.liberatoire_cents)}</span>{/if}</p>
-          <p class="muted small">Il s'ajoute à tes autres revenus dans l'estimation de ton impôt (onglet Salaire) et fixe ton plafond PER : 10 % de {money0(p.professional_cents)}, avec un minimum de 10 % du plafond de la Sécurité sociale de l'an dernier (4 710 € pour les versements de 2026).</p>
+          <p class="muted small">Il s'ajoute à tes autres revenus dans l'estimation de ton impôt (Revenus et impôt › Mon impôt) et fixe ton plafond PER : 10 % de {money0(p.professional_cents)}, avec un minimum de 10 % du plafond de la Sécurité sociale de l'an dernier (4 710 € pour les versements de 2026).</p>
         {/each}
         {#each r.activities.filter((s) => s.madelin_ceiling_cents) as s}
           <p class="small">Au réel ({activityOf(s.activity_id)?.name}) : plafond Madelin estimé à <b class="num">{money0(s.madelin_ceiling_cents ?? 0)}</b> de versements PER déductibles du bénéfice.</p>

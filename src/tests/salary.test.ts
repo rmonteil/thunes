@@ -1,4 +1,4 @@
-// Écran Budget › Salaire : chiffres clés, import d'un bulletin PDF vérifié avant
+// Écran Revenus et impôt › Salaire : chiffres clés, import d'un bulletin PDF vérifié avant
 // enregistrement, et lien entre le budget et les bulletins.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -122,9 +122,10 @@ describe("écran Salaire", () => {
     await settle();
     const text = target.textContent ?? "";
     expect(text).toContain("Pouvoir d'achat depuis 2024");
-    // Impôt : une seule carte, tranche et source
+    // Impôt : un résumé qui mène à Revenus et impôt › Mon impôt (seule page de l'avis et du plafond PER)
     expect(text).toContain("Mon impôt");
-    expect(text).toMatch(/Tranche.{0,6}30\s%/);
+    expect(text).toMatch(/tranche à 30\s%/);
+    expect(text).not.toContain("Saisir mon avis");
     // Seules les étapes de paie restent ici ; le plan complet est dans Objectifs
     expect(text).toContain("Placer ton intéressement");
     expect(text).not.toContain("Verser sur un PER");

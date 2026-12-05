@@ -6,7 +6,7 @@
   import Help from "./Help.svelte";
   import { GLOSSARY } from "./help";
   import { money0, shareOf } from "./format";
-  import { go } from "./nav.svelte";
+  import { go, openTax, openTaxNotice } from "./nav.svelte";
 
   let { scope, version = 0 }: { scope: Scope; version?: number } = $props();
   let a = $state<SalaryAdvice | null>(null);
@@ -37,8 +37,8 @@
           <p class="muted small">{s.detail}</p>
           {#if s.gain_cents}<p class="small gain">Gain estimé : {money0(s.gain_cents)} par an</p>{/if}
           {#if s.action && s.view && s.view !== "objectifs"}<button class="bridge" onclick={() => act(s)}>{s.action}</button>{/if}
-          {#if s.key === "abondement" || s.key === "interessement"}<button class="bridge" onclick={() => go("budget", "salaire")}>Noter un versement</button>{/if}
-          {#if s.key === "per"}<button class="bridge" onclick={() => go("budget", "salaire")}>{a.tax?.from_notice ? "Mon impôt" : "Saisir mon avis d'impôt pour un chiffre exact"}</button>{/if}
+          {#if s.key === "abondement" || s.key === "interessement"}<button class="bridge" onclick={() => go("revenus", "salaire")}>Noter un versement</button>{/if}
+          {#if s.key === "per"}<button class="bridge" onclick={() => (a?.tax?.from_notice ? openTax() : openTaxNotice())}>{a.tax?.from_notice ? "Mon impôt et mon plafond PER" : "Saisir mon avis d'impôt pour un chiffre exact"}</button>{/if}
         </li>
       {/each}
     </ol>

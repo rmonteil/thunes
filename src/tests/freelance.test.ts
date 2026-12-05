@@ -1,4 +1,4 @@
-// Écran Budget › Revenus › Indépendant : chiffres clés, alertes, paiement
+// Écran Revenus et impôt › Factures : chiffres clés, alertes, paiement
 // retrouvé dans les opérations, import d'une facture PDF vérifiée avant enregistrement.
 import { mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

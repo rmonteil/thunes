@@ -1,5 +1,5 @@
 <script lang="ts">
-  // « Mon impôt » (Budget › Salaire) : la seule source de la tranche d'imposition.
+  // « Mon impôt » (Revenus et impôt › Salaire) : la seule source de la tranche d'imposition.
   // L'avis d'impôt saisi fait foi ; sans lui, Thunes estime d'après les bulletins
   // et les revenus du budget. La tranche sert ensuite au PER, aux projections et
   // à l'option barème des cryptos.

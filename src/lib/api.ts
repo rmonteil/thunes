@@ -596,7 +596,7 @@ export interface ProjectionContext {
   scenarios: Scenario[];
   ceilings: Partial<Record<AccountKind, number>>;
   rates_as_of: string;
-  /** Inflation de l'hypothèse générale (Réglages › Hypothèses). */
+  /** Inflation de l'hypothèse générale (Réglages › Préférences). */
   reference_inflation: number;
   current_tmi: number | null;
   current_tmi_from_notice: boolean;
@@ -906,7 +906,7 @@ export interface IncomeLine {
   kind: IncomeKind;
   amount_cents: number;
   frequency: Frequency;
-  /** Montant tenu à jour par les bulletins de paie (Budget › Salaire). */
+  /** Montant tenu à jour par les bulletins de paie (Revenus et impôt › Salaire). */
   from_payslips?: boolean;
   /** Montant tenu à jour par les factures encaissées (revenu d'indépendant). */
   from_invoices?: boolean;
@@ -1584,7 +1584,7 @@ export interface Recommendation {
   advice: string[];
 }
 
-// ---- Revenus passifs (Budget › Revenus passifs)
+// ---- Revenus passifs (Revenus et impôt › Revenus du patrimoine)
 
 export interface PassiveSplit {
   interest_cents: number;

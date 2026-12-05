@@ -669,7 +669,7 @@ pub fn report(inp: &Inputs) -> Report {
             "slipqueue".into(), Area::Budget, Weight::Utile,
             format!("{} à vérifier", plural(n, "bulletin importé", "bulletins importés")),
             "Ils sont gardés là où tu t'es arrêté, mais ne comptent dans ton salaire, ton budget et ton plafond PER qu'une fois validés.".into(),
-            Some(Fix::open("budget", "salaire", "payslip_queue", "Reprendre la vérification")), None));
+            Some(Fix::open("revenus", "salaire", "payslip_queue", "Reprendre la vérification")), None));
     }
 
     // Travaux commencés (import en masse, saisie d'un bien, clause…) : rien n'est perdu,
@@ -705,7 +705,7 @@ pub fn report(inp: &Inputs) -> Report {
                 format!("payslips:{pid}"), Area::Budget, Weight::Bonus,
                 format!("Ajouter {who}"),
                 "Un PDF par mois suffit : évolution du salaire face à l'inflation, plafond PER et impôt calculés au plus juste. Indépendant ou retraité : ignore ce point.".into(),
-                Some(Fix::open("budget", "salaire", "payslip", "Ajouter un bulletin")), None)),
+                Some(Fix::open("revenus", "salaire", "payslip", "Ajouter un bulletin")), None)),
             Some(months) => {
                 let first = months.iter().next().cloned().unwrap_or_default();
                 let last = months.iter().next_back().cloned().unwrap_or_default();
@@ -719,7 +719,7 @@ pub fn report(inp: &Inputs) -> Report {
                         weight: Weight::Bonus,
                         title: format!("{} ({})", plural(holes.len(), "bulletin manquant", "bulletins manquants"), p.name),
                         why: format!("Manque : {}. Les moyennes sur 12 mois et le salaire reporté au budget en tiennent compte.", list_months(&holes)),
-                        fix: Some(Fix::open("budget", "salaire", "payslip", "Ajouter les bulletins")),
+                        fix: Some(Fix::open("revenus", "salaire", "payslip", "Ajouter les bulletins")),
                         account_id: None,
                     }));
                     let behind = months_between(l, today).len() as i64 - 1;
@@ -729,7 +729,7 @@ pub fn report(inp: &Inputs) -> Report {
                         weight: Weight::Bonus,
                         title: format!("Derniers bulletins de {}", p.name),
                         why: format!("Le dernier date de {} : ajoute les suivants pour garder le salaire du budget à jour. Changement de situation : ignore ce point.", month_label(&last)),
-                        fix: Some(Fix::open("budget", "salaire", "payslip", "Ajouter les bulletins")),
+                        fix: Some(Fix::open("revenus", "salaire", "payslip", "Ajouter les bulletins")),
                         account_id: None,
                     }));
                 }
@@ -744,7 +744,7 @@ pub fn report(inp: &Inputs) -> Report {
             "invoicequeue".into(), Area::Budget, Weight::Utile,
             format!("{} à vérifier", plural(n, "facture importée", "factures importées")),
             "Elles sont gardées là où tu t'es arrêté, mais ne comptent dans ton chiffre d'affaires, ton budget et ton impôt qu'une fois validées.".into(),
-            Some(Fix::open("budget", "salaire", "invoice_queue", "Reprendre la vérification")), None));
+            Some(Fix::open("revenus", "factures", "invoice_queue", "Reprendre la vérification")), None));
     }
     let with_activity: BTreeSet<i64> = inp.activities.iter().map(|a| a.person_id).collect();
     let freelancers: BTreeSet<i64> = profile
@@ -760,7 +760,7 @@ pub fn report(inp: &Inputs) -> Report {
             format!("invoices:{pid}"), Area::Budget, Weight::Bonus,
             format!("Suivre {who}"),
             "Ton revenu d'indépendant est saisi à la main. Avec tes factures, Thunes calcule ce qui part à l'URSSAF, ce qu'il te reste, ton impôt et ton plafond PER, et te prévient avant les seuils de TVA et de la micro-entreprise.".into(),
-            Some(Fix::open("budget", "salaire", "invoice", "Ajouter mes factures")), None));
+            Some(Fix::open("revenus", "factures", "invoice", "Ajouter mes factures")), None));
     }
     for a in inp.activities.iter().filter(|a| !a.archived) {
         let mine: Vec<&Invoice> = inp.invoices.iter().filter(|i| i.activity_id == a.id).collect();
@@ -774,7 +774,7 @@ pub fn report(inp: &Inputs) -> Report {
             weight: Weight::Utile,
             title: format!("{} sans date d'encaissement ({})", plural(unpaid_old, "facture", "factures"), a.name.trim()),
             why: "Échues depuis plus de deux mois. Si tu as été payé, indique la date : sans elle, la facture ne compte ni dans ton chiffre d'affaires, ni dans ton budget, ni dans ta déclaration URSSAF.".into(),
-            fix: Some(Fix::open("budget", "salaire", "invoices_unpaid", "Voir les factures")),
+            fix: Some(Fix::open("revenus", "factures", "invoices_unpaid", "Voir les factures")),
             account_id: None,
         }));
         let last = mine.iter().filter_map(|i| i.issued_on).max();
@@ -786,7 +786,7 @@ pub fn report(inp: &Inputs) -> Report {
                 weight: Weight::Bonus,
                 title: format!("Dernières factures ({})", a.name.trim()),
                 why: format!("La dernière date de {} : ajoute les suivantes pour garder ton revenu à jour. Activité arrêtée : archive-la.", month_label(&month_key(l))),
-                fix: Some(Fix::open("budget", "salaire", "invoice", "Ajouter une facture")),
+                fix: Some(Fix::open("revenus", "factures", "invoice", "Ajouter une facture")),
                 account_id: None,
             }));
         }
@@ -800,11 +800,11 @@ pub fn report(inp: &Inputs) -> Report {
         let missing = match notice {
             None => gap("tax_notice".into(), Area::Impots, Weight::Utile, "Ton avis d'impôt".into(),
                 "Revenu imposable, parts et plafond PER : avec eux, ta tranche d'imposition est exacte au lieu d'être estimée. Elle sert au conseil PER et à la fiscalité des retraits.".into(),
-                Some(Fix::open("budget", "salaire", "tax_notice", "Saisir mon avis")), None),
+                Some(Fix::open("revenus", "impot", "tax_notice", "Saisir mon avis")), None),
             Some(n) if n.year.is_some_and(|y| y < expected) => gap(format!("tax_notice_old:{expected}"), Area::Impots, Weight::Utile,
                 "Avis d'impôt à mettre à jour".into(),
                 format!("Celui saisi porte sur les revenus {} ; l'avis sur les revenus {expected} est disponible dans ton espace impots.gouv.fr.", n.year.unwrap_or_default()),
-                Some(Fix::open("budget", "salaire", "tax_notice", "Mettre à jour l'avis")), None),
+                Some(Fix::open("revenus", "impot", "tax_notice", "Mettre à jour l'avis")), None),
             Some(_) => None,
         };
         c.check(Weight::Utile, missing);
@@ -1008,7 +1008,7 @@ pub fn report(inp: &Inputs) -> Report {
                     "Ce que tu verses d'ici le 31 décembre se déduit de tes revenus {year}, dans la limite de ton plafond (il est sur ton avis d'impôt), moins ce que tu as déjà versé{already}. Prévois quelques jours : l'assureur doit l'encaisser avant la fin de l'année."
                 ),
             },
-            fix: Some(Fix::view("objectifs", Some("plafonds"), "Voir mon plafond")),
+            fix: Some(Fix::view("revenus", Some("impot"), "Voir mon plafond")),
             account_id: None,
         }));
     }
@@ -1036,7 +1036,7 @@ pub fn report(inp: &Inputs) -> Report {
                     a.name.trim(),
                     d.label
                 ),
-                fix: Some(Fix::view("budget", Some("salaire"), "Voir mon activité")),
+                fix: Some(Fix::view("revenus", Some("factures"), "Voir mon activité")),
                 account_id: None,
             }));
         }
@@ -1052,7 +1052,7 @@ pub fn report(inp: &Inputs) -> Report {
                 weight: Weight::Essentiel,
                 title: al.title.clone(),
                 why: al.text.clone(),
-                fix: Some(Fix::view("budget", Some("salaire"), "Voir mon activité")),
+                fix: Some(Fix::view("revenus", Some("factures"), "Voir mon activité")),
                 account_id: None,
             }));
         }

@@ -1,4 +1,4 @@
-//! Revenus passifs (Budget › Revenus passifs) : intérêts des livrets, loyers et
+//! Revenus passifs (Revenus et impôt › Revenus du patrimoine) : intérêts des livrets, loyers et
 //! dividendes du périmètre, rapprochés des dépenses et de l'indépendance financière.
 
 use chrono::{Datelike, Local, NaiveDate};

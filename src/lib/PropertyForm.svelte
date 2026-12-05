@@ -325,7 +325,7 @@
           Indique la valeur du bien entier en pleine propriété retenue dans l'acte, même si tu n'as reçu que la
           nue-propriété : c'est ton prix d'acquisition si tu revends après l'extinction de l'usufruit. Seuls les
           frais réellement payés comptent (pas de forfait de 7,5 % pour un bien reçu). La donation elle-même
-          (abattements, droits) s'enregistre dans Famille › Donations.
+          (abattements, droits) s'enregistre dans Famille › Transmission › Donations.
         </p>
       {/if}
     </fieldset>

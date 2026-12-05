@@ -4,7 +4,7 @@
 // quelle après une fermeture, depuis l'écran lui-même ou depuis la liste unique
 // « À reprendre » (bouton en haut de chaque page).
 import { api, errorMessage, type Draft, type PendingWork } from "./api";
-import { go, nav, openBudgetEditor, openFreelance, openLifeClause, openPayslipQueue } from "./nav.svelte";
+import { go, nav, openBudgetEditor, openFreelance, openLifeClause, openPayslipQueue, openTransmission } from "./nav.svelte";
 
 export const work = $state<{
   list: PendingWork[];
@@ -68,7 +68,7 @@ export function resumeWork(kind: string) {
       return go("reglages", "categories");
     case "donation":
       nav.resume = kind;
-      return go("famille", "donations");
+      return openTransmission("donations");
     case "retirement-import":
       nav.resume = kind;
       return go("objectifs", "retraite");
