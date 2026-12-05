@@ -703,7 +703,6 @@ pub fn spending(
     let mut by_income: BTreeMap<IncomeKind, f64> = BTreeMap::new();
     let mut unknown: HashMap<String, Unknown> = HashMap::new();
     let mut unknown_total = 0.0;
-    let mut recurring: HashMap<String, Vec<(NaiveDate, Cents, OpCategory)>> = HashMap::new();
     let mut count = 0;
 
     // Mois couverts : du premier mois avec des opérations jusqu'au mois dernier.
@@ -753,9 +752,6 @@ pub fn spending(
                 }
             }
         }
-        if o.amount_cents < 0 && !matches!(c, OpCategory::Interne | OpCategory::Epargne) {
-            recurring.entry(label_stem(&o.full_label())).or_default().push((o.date, o.amount_cents, *c));
-        }
     }
 
     let n = by_month.len().max(1) as f64;
@@ -798,30 +794,16 @@ pub fn spending(
     top_unknown.sort_by_key(|u| std::cmp::Reverse(u.total_cents));
     top_unknown.truncate(15);
 
-    // Récurrents : au moins 3 mois distincts, montants à ±10 % de la médiane.
-    let mut rec: Vec<Recurring> = recurring
+    // Abonnements : le détecteur unique des opérations mensuelles (celui de la
+    // prévision de solde), sorties hors épargne et virements internes.
+    let in_scope: Vec<usize> = (0..owned.len()).filter(|&i| weights.get(&owned[i].account_id).copied().unwrap_or(0.0) > 0.0).collect();
+    let scoped_ops: Vec<Operation> = in_scope.iter().map(|&i| owned[i].clone()).collect();
+    let scoped_cats: Vec<OpCategory> = in_scope.iter().map(|&i| cat[i]).collect();
+    let reference = first_of_month.pred_opt().unwrap_or(first_of_month);
+    let mut rec: Vec<Recurring> = super::forecast::recurring_series(&scoped_ops, &scoped_cats, reference)
         .into_iter()
-        .filter_map(|(label, mut v)| {
-            v.sort_by_key(|x| x.0);
-            let months: HashSet<String> = v.iter().map(|x| month_key(x.0)).collect();
-            if months.len() < 3 || v.len() > months.len() + 1 {
-                return None;
-            }
-            let mut amounts: Vec<Cents> = v.iter().map(|x| -x.1).collect();
-            amounts.sort_unstable();
-            let median = amounts[amounts.len() / 2];
-            if median <= 0 || amounts.iter().any(|a| (*a - median).abs() as f64 > median as f64 * 0.1) {
-                return None;
-            }
-            let last = v.last()?;
-            Some(Recurring {
-                label,
-                category: last.2,
-                monthly_cents: median,
-                months: months.len() as u32,
-                last_date: last.0,
-            })
-        })
+        .filter(|s| s.amount_cents < 0 && !matches!(s.category, OpCategory::Interne | OpCategory::Epargne))
+        .map(|s| Recurring { label: s.label, category: s.category, monthly_cents: -s.amount_cents, months: s.months, last_date: s.last_date })
         .collect();
     rec.sort_by_key(|r| std::cmp::Reverse(r.monthly_cents));
 
