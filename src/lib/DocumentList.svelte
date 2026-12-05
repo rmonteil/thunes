@@ -5,6 +5,7 @@
   import { dropzone } from "./drop.svelte";
   import { date } from "./format";
   import { openDossier } from "./nav.svelte";
+  import { hostImport, reading as isReading, runImport } from "./imports.svelte";
 
   /**
    * Coffre de documents. Avec `accountId` : les documents d'un compte (sa fiche),
@@ -48,26 +49,38 @@
   }
   onMount(load);
 
-  async function addFiles(files: FileList | File[] | null) {
-    if (!files || !files.length) return;
-    busy = true;
+  // Rangement en arrière-plan : on peut changer de page pendant le chiffrement
+  // de gros fichiers, il continue et se voit dans le menu de gauche.
+  const docKind = $derived(`documents:${accountId ?? "coffre"}`);
+  $effect(() => {
+    busy = isReading(docKind);
+  });
+  hostImport((k) => k === `documents:${accountId ?? "coffre"}`, {
+    ready: async (j) => {
+      if (j.errors.length) error = j.errors.join(" ");
+      const ok = (j.result as number | undefined) ?? 0;
+      if (ok) added = ok > 1 ? `✓ ${ok} documents rangés dans le coffre chiffré` : "✓ Document rangé dans le coffre chiffré";
+      await load();
+      onChanged();
+    },
+  });
+  function addFiles(files: FileList | File[] | null) {
+    if (!files || !files.length || busy) return;
     error = "";
     added = "";
     const list = [...files];
-    let ok = 0;
-    for (const f of list) {
-      try {
-        await docsApi.add(f, accountId);
-        ok++;
-      } catch (e) {
-        error = `${f.name} : ${errorMessage(e)}`;
-      }
-    }
-    busy = false;
     if (input) input.value = "";
-    if (ok) added = ok > 1 ? `✓ ${ok} documents rangés dans le coffre chiffré` : "✓ Document rangé dans le coffre chiffré";
-    await load();
-    onChanged();
+    const target = accountId;
+    runImport<File, true>({
+      kind: docKind,
+      label: "Documents",
+      items: list,
+      read: async (f) => {
+        await docsApi.add(f, target);
+        return [true];
+      },
+      finish: async (ok) => ({ note: ok.length > 1 ? `${ok.length} documents rangés` : ok.length ? "document rangé" : "", result: ok.length }),
+    });
   }
 
   function edit(d: DocumentInfo) {

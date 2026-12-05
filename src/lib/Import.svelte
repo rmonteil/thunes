@@ -21,6 +21,7 @@
   import { onMount } from "svelte";
   import { DraftKeeper, fromB64, takeResume, toB64 } from "./drafts.svelte";
   import SavedBadge from "./SavedBadge.svelte";
+  import { hostImport, importSaved, reading, runImport } from "./imports.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
 
   let { accounts, onChanged }: { accounts: Account[]; onChanged: () => void } = $props();
@@ -74,13 +75,31 @@
     }
     return rest;
   }
-  async function importCrypto() {
-    busy = true;
+  // Import et recherche des cours en arrière-plan : on peut changer de page.
+  const cryptoBusy = $derived(reading("import-crypto"));
+  hostImport("import-crypto", {
+    flush: () => cryptoKeeper.flush(),
+    ready: (j) => {
+      if (j.result) {
+        done = j.result as string;
+        cryptoDone = true;
+        crypto = [];
+        cryptoKeeper.finish();
+      }
+      if (j.errors.length) error = j.errors.join(" ");
+      onChanged();
+    },
+  });
+  function importCrypto() {
     error = "";
-    try {
-      const lines: string[] = [];
-      const missing = new Set<string>();
-      for (const c of crypto) {
+    const lines: string[] = [];
+    const missing = new Set<string>();
+    runImport<{ name: string; bytes: number[] }, true>({
+      kind: "import-crypto",
+      label: "Historique crypto",
+      items: crypto.map((c) => ({ name: c.name, bytes: c.bytes })),
+      name: (c) => c.name,
+      read: async (c) => {
         const r = await api.cryptoImport(c.bytes, c.name);
         const { added, duplicates, replaced } = r.saved;
         lines.push(
@@ -90,17 +109,19 @@
               : `${replaced ? `${replaced} ancienne(s) lecture(s) corrigée(s), ` : "rien de nouveau, "}les ${duplicates} opération(s) étaient déjà importées.`),
         );
         r.prices.missing.forEach((m) => missing.add(m));
-      }
-      done = `Historique crypto importé. ${lines.join(" ")}${missing.size ? ` Cours introuvables : ${[...missing].join(", ")}.` : ""}`;
-      cryptoDone = true;
-      crypto = [];
-      cryptoKeeper.finish();
-      onChanged();
-    } catch (e) {
-      error = errorMessage(e);
-    } finally {
-      busy = false;
-    }
+        return [true];
+      },
+      finish: async (ok, errors) => {
+        importSaved();
+        if (!ok.length) return { note: "" };
+        // Tout est enregistré : la liste à importer n'a plus lieu d'être (sauf fichiers en erreur).
+        if (!errors.length) await api.deleteDraft("import-crypto").catch(() => {});
+        return {
+          note: "importé dans Mes cryptos",
+          result: `Historique crypto importé. ${lines.join(" ")}${missing.size ? ` Cours introuvables : ${[...missing].join(", ")}.` : ""}`,
+        };
+      },
+    });
   }
   const KIND_FR: Record<string, string> = { buy: "achats", sell: "ventes", trade: "échanges", deposit: "réceptions", withdrawal: "envois", reward: "revenus", fee: "frais", spend: "paiements" };
 
@@ -246,17 +267,90 @@
   }
   loadHistory();
 
-  async function pick(f: File | undefined) {
-    if (!f) return;
+  // Lecture du fichier en arrière-plan : on peut changer de page, le relevé lu est
+  // gardé en brouillon (« À reprendre ») et retrouvé ici.
+  type Picked = { name: string; bytes: number[]; b64: string; preview: ImportPreview };
+  const readingOne = $derived(reading("import"));
+  hostImport("import", {
+    ready: (j) => {
+      const r = j.result as Picked | undefined;
+      if (j.errors.length) error = j.errors.join(" ");
+      if (!r) return;
+      batch = null;
+      file = { name: r.name, bytes: r.bytes };
+      fileB64 = r.b64;
+      closingDate = "";
+      closingValue = "";
+      showClosing = false;
+      applyPreview(r.preview, null);
+    },
+  });
+  // Un import en masse en cours ou fini pendant l'absence : on le rouvre.
+  hostImport("import-batch", {
+    ready: () => {
+      if (!batch) {
+        preview = null;
+        batch = [];
+      }
+    },
+  });
+  if (reading("import-batch")) batch = [];
+
+  /** Choix par défaut d'un relevé lu : compte reconnu ou nouveau compte nommé d'après la banque. */
+  function defaults(p: ImportPreview, fileName: string) {
+    const base = p.institution ? `${p.institution}` : fileName.replace(/\.[^.]+$/, "");
+    const f = p.format.toLowerCase();
+    return {
+      accountId: p.account_id ?? NEW,
+      newName: p.account_kind ? `${base} ${KIND_LABELS[p.account_kind]}` : base,
+      newInstitution: p.institution ?? "",
+      newKind: p.account_kind ?? (f.includes("pdf") && p.institution === "Yomoni" ? "assurance_vie" : ("compte_courant" as AccountKind)),
+      closingDate: p.analysis.needs_closing_balance && p.analysis.period ? p.analysis.period[1] : "",
+    };
+  }
+
+  function pick(f: File | undefined) {
+    if (!f || readingOne) return;
     error = "";
     done = "";
-    const buf = new Uint8Array(await f.arrayBuffer());
-    file = { name: f.name, bytes: Array.from(buf) };
-    fileB64 = buf.length <= MAX_FILE_DRAFT ? toB64(buf) : "";
-    closingDate = "";
-    closingValue = "";
-    showClosing = false;
-    await analyse(null);
+    single.finish();
+    preview = null;
+    file = null;
+    runImport<File, Picked>({
+      kind: "import",
+      label: "Relevé",
+      items: [f],
+      read: async (f) => {
+        const buf = new Uint8Array(await f.arrayBuffer());
+        const bytes = Array.from(buf);
+        const p = await api.importPreview(f.name, bytes, null, null, null);
+        return [{ name: f.name, bytes, b64: buf.length <= MAX_FILE_DRAFT ? toB64(buf) : "", preview: p }];
+      },
+      finish: async ([r]) => {
+        if (!r) return { note: "" };
+        const d = defaults(r.preview, r.name);
+        const n = r.preview.analysis.operations.filter((o) => !o.duplicate).length;
+        if (r.b64)
+          await api.saveDraft({
+            kind: "import",
+            title: `Import vérifié · ${r.name}`,
+            summary: `${n} opération(s) et ${r.preview.analysis.valuations.filter((v) => v.selected).length} valeur(s) prêtes, rien d'enregistré.`,
+            updated_at: "",
+            data: {
+              file: { name: r.name, b64: r.b64 },
+              accountId: d.accountId,
+              newName: d.newName,
+              newInstitution: d.newInstitution,
+              newKind: d.newKind,
+              closingDate: d.closingDate,
+              closingValue: "",
+              selected: r.preview.analysis.valuations.filter((v) => v.selected).map((v) => v.date),
+              acceptErrors: false,
+            } satisfies SingleDraft,
+          });
+        return { note: `${n} opération${n > 1 ? "s" : ""} à vérifier`, result: r };
+      },
+    });
   }
 
   /** Lit le fichier côté Rust et construit l'aperçu. Rien n'est enregistré. */
@@ -274,26 +368,29 @@
         cents !== null && closingDate ? closingDate : null,
         cents !== null && closingDate ? cents : null,
       );
-      preview = p;
-      rows = p.analysis.valuations.map((v) => ({ ...v }));
-      acceptErrors = false;
-      if (forAccount === null) {
-        accountId = p.account_id ?? NEW;
-        const base = p.institution ? `${p.institution}` : file.name.replace(/\.[^.]+$/, "");
-        newName = p.account_kind ? `${base} ${KIND_LABELS[p.account_kind]}` : base;
-        newInstitution = p.institution ?? "";
-        const f = p.format.toLowerCase();
-        newKind = p.account_kind ?? (f.includes("pdf") && p.institution === "Yomoni" ? "assurance_vie" : "compte_courant");
-      }
-      if (p.analysis.needs_closing_balance) {
-        showClosing = true;
-        if (!closingDate && p.analysis.period) closingDate = p.analysis.period[1];
-      }
+      applyPreview(p, forAccount);
     } catch (e) {
       preview = null;
       error = errorMessage(e);
     } finally {
       busy = false;
+    }
+  }
+
+  function applyPreview(p: ImportPreview, forAccount: number | null) {
+    preview = p;
+    rows = p.analysis.valuations.map((v) => ({ ...v }));
+    acceptErrors = false;
+    const d = defaults(p, file?.name ?? p.file_name);
+    if (forAccount === null) {
+      accountId = d.accountId;
+      newName = d.newName;
+      newInstitution = d.newInstitution;
+      newKind = d.newKind;
+    }
+    if (p.analysis.needs_closing_balance) {
+      showClosing = true;
+      if (!closingDate && d.closingDate) closingDate = d.closingDate;
     }
   }
 
@@ -431,7 +528,7 @@
     <div class="actions">
       <SavedBadge keeper={cryptoKeeper as DraftKeeper<unknown>} what="la liste" />
       <button class="btn ghost" onclick={() => { crypto = []; cryptoKeeper.finish(); }}>Annuler</button>
-      <button class="btn primary" disabled={busy} onclick={importCrypto}>{busy ? "Import et cours…" : "Importer dans Mes cryptos"}</button>
+      <button class="btn primary" disabled={busy || cryptoBusy} onclick={importCrypto}>{cryptoBusy ? "Import et cours…" : "Importer dans Mes cryptos"}</button>
     </div>
   </section>
 {:else if batch}
@@ -450,10 +547,10 @@
   <section class="card">
     <label
       class="drop"
-      use:dropzone={{ accept: IMPORT_EXT, multiple: true, label: "relevés et exports", disabled: busy, onFiles: pickMany }}
+      use:dropzone={{ accept: IMPORT_EXT, multiple: true, label: "relevés et exports", disabled: busy || readingOne, onFiles: pickMany }}
     >
       <input type="file" multiple accept={IMPORT_EXT.join(",")} onchange={(e) => pickMany((e.target as HTMLInputElement).files)} />
-      <span class="big">{busy ? "Lecture…" : "Dépose un ou plusieurs relevés ici, ou clique pour les choisir"}</span>
+      <span class="big">{busy || readingOne ? "Lecture…" : "Dépose un ou plusieurs relevés ici, ou clique pour les choisir"}</span>
       <span class="muted">CSV, OFX ou PDF, jusqu'à des dizaines de relevés d'un coup. Rien n'est enregistré avant ta validation.</span>
     </label>
     <div class="howto">

@@ -4,7 +4,7 @@
 // quelle après une fermeture, depuis l'écran lui-même ou depuis la liste unique
 // « À reprendre » (bouton en haut de chaque page).
 import { api, errorMessage, type Draft, type PendingWork } from "./api";
-import { go, nav, openBudgetEditor, openFreelance, openLifeClause, openPayslipQueue, openTransmission } from "./nav.svelte";
+import { go, nav, openAccount, openBudgetEditor, openDossier, openFreelance, openLifeClause, openPayslipQueue, openTransmission } from "./nav.svelte";
 
 export const work = $state<{
   list: PendingWork[];
@@ -74,6 +74,14 @@ export function resumeWork(kind: string) {
       return go("objectifs", "retraite");
     case "clause":
       return openLifeClause(Number(id));
+    case "securities":
+      // Avis d'opéré lus : dans la fiche du PEA ou du compte-titres.
+      go("patrimoine", "comptes");
+      return openAccount(Number(id));
+    case "documents":
+      if (id === "coffre") return openDossier();
+      go("patrimoine", "comptes");
+      return openAccount(Number(id));
     case "budget":
       return openBudgetEditor();
     case "welcome":
@@ -240,6 +248,12 @@ export class DraftKeeper<T> {
     this.baseline = JSON.stringify(this.opts.data());
     this.curKind = this.kindNow();
     this.active = true;
+  }
+
+  /** Écrit tout de suite la dernière modification en attente. */
+  async flush() {
+    clearTimeout(this.timer);
+    await this.pending?.();
   }
 
   /** Action terminée (ou annulée volontairement) : le brouillon disparaît. */

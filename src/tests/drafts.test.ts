@@ -7,6 +7,8 @@ const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 /** Le coffre : brouillons par sorte. */
 const vault = new Map<string, { kind: string; title: string; summary: string; updated_at: string; data: unknown }>();
 let analyzed: unknown[] = [];
+/** Lecture des relevés en masse, relâchée par le test. */
+let gate: Promise<void> | null = null;
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args: Record<string, unknown>) => {
@@ -24,6 +26,14 @@ vi.mock("@tauri-apps/api/core", () => ({
         return null;
       case "pending_work":
         return [...vault.values()].map(({ kind, title, summary, updated_at }) => ({ kind, title, summary, updated_at }));
+      case "import_batch_read": {
+        if (gate) await gate;
+        const name = args.fileName as string;
+        return [{
+          file_name: name, file_hash: `h-${name}`, index: 0, count: 1, account_id: 7, suggested: true, previous_import: null,
+          parsed: { format: "PDF", institution: "BoursoBank", account_hint: "123", account_kind: "compte_courant", operations: [{ date: "2026-10-02", label: "CB", amount_cents: -1000 }], balances: [] },
+        }];
+      }
       case "import_batch_analyze":
         analyzed = args.items as unknown[];
         return (args.items as unknown[]).map(() => ({
@@ -44,6 +54,7 @@ import ImportBatch from "../lib/ImportBatch.svelte";
 import PendingWork from "../lib/PendingWork.svelte";
 import { work } from "../lib/drafts.svelte";
 import { nav } from "../lib/nav.svelte";
+import { imports } from "../lib/imports.svelte";
 
 const settle = async () => {
   for (let i = 0; i < 5; i++) {
@@ -62,6 +73,8 @@ describe("brouillons", () => {
     vault.clear();
     work.list = [];
     work.toast = "";
+    gate = null;
+    imports.jobs = [];
     target = document.body.appendChild(document.createElement("div"));
   });
   afterEach(() => {
@@ -131,6 +144,38 @@ describe("brouillons", () => {
     // la case décochée par l'utilisateur le reste
     expect(boxes.map((b) => b.checked)).toEqual([true, false]);
     expect(target.textContent).toContain("Repris là où tu t'étais arrêté");
+  });
+
+  it("continue de lire les relevés quand on quitte la page et les range dans le brouillon", async () => {
+    let release!: () => void;
+    gate = new Promise<void>((r) => (release = r));
+    const accounts = [{ id: 7, name: "Courant", institution: "BoursoBank", kind: "compte_courant" as const, currency: "EUR", archived: false, created_at: "", link_id: null }];
+    const files = ["a.pdf", "b.pdf"].map((n) => {
+      const f = new File([new Uint8Array([37])], n);
+      Object.defineProperty(f, "arrayBuffer", { value: async () => new Uint8Array([37]).buffer });
+      return f;
+    });
+    app = mount(ImportBatch, { target, props: { files, accounts, onClose: () => {}, onDone: () => {} } });
+    await settle();
+    expect(target.textContent).toContain("Lecture 0/2");
+    // Changement de page pendant la lecture.
+    unmount(app);
+    app = undefined;
+    target.innerHTML = "";
+    release();
+    await settle();
+    const saved = vault.get("import-batch")!.data as { items: { fresh?: boolean }[] };
+    expect(saved.items).toHaveLength(2);
+    expect(saved.items.every((it) => it.fresh)).toBe(true);
+    expect(imports.jobs[0]).toMatchObject({ kind: "import-batch", phase: "prêt", note: "2 relevés lus, à vérifier" });
+    // Retour : l'écran repart du brouillon, sans relire les fichiers, et contrôle les relevés.
+    calls.length = 0;
+    app = mount(ImportBatch, { target, props: { files: [], accounts, onClose: () => {}, onDone: () => {} } });
+    await settle();
+    expect(calls.some((c) => c.cmd === "import_batch_read")).toBe(false);
+    expect(analyzed).toHaveLength(2);
+    expect(imports.jobs).toHaveLength(0);
+    expect([...target.querySelectorAll<HTMLInputElement>("input[type='checkbox']")].map((b) => b.checked)).toEqual([true, true]);
   });
 
   it("liste le travail à reprendre en haut de page, et l'ouvre ou l'abandonne", async () => {

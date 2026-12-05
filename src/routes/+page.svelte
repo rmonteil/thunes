@@ -40,6 +40,7 @@
   import type { AccountKind, Link, SyncReport } from "$lib/api";
   import { themeChanged } from "$lib/theme.svelte";
   import { appVersion, loadVersion } from "$lib/version.svelte";
+  import { onImportSaved } from "$lib/imports.svelte";
 
   loadVersion();
 
@@ -160,6 +161,8 @@
     }
   }
 
+  // Un import fini en arrière-plan (hors de son écran) rafraîchit les chiffres.
+  onImportSaved(() => refresh());
   async function refresh() {
     try {
       await loadPersons();
