@@ -87,3 +87,32 @@ pub fn save_category_rule(state: State<'_, AppState>, rule: Rule, index: Option<
         Ok(0)
     })
 }
+
+/// Boîte « À revoir » : nouvelles opérations à valider et règles proposées
+/// d'après les reclassements à la main.
+#[tauri::command]
+pub fn operations_review(state: State<'_, AppState>, scope: Option<Scope>) -> Result<thunes_core::review::Review> {
+    let scope = scope.unwrap_or_default();
+    let today = chrono::Local::now().date_naive();
+    state.with_store(|s| {
+        let rows = s.all_operation_rows()?;
+        let rules = s.finance_profile()?.category_rules;
+        let cats = ledger::categorize_all(&rows, &rules);
+        let allowed = s.owner_shares(&scope)?.into_iter().filter(|(_, w)| *w > 0.0).map(|(id, _)| id).collect();
+        let st = s.review_state()?;
+        Ok(thunes_core::review::review(&rows, &cats, &rules, &st, &allowed, today, 200))
+    })
+}
+
+/// Valide des nouvelles opérations : leur catégorie automatique est la bonne.
+#[tauri::command]
+pub fn mark_operations_reviewed(state: State<'_, AppState>, ids: Vec<i64>) -> Result<()> {
+    let today = chrono::Local::now().date_naive();
+    state.with_store(|s| s.mark_operations_reviewed(&ids, today))
+}
+
+/// « Non merci » sur une règle proposée : elle ne revient pas.
+#[tauri::command]
+pub fn dismiss_rule_suggestion(state: State<'_, AppState>, key: String) -> Result<()> {
+    state.with_store(|s| s.dismiss_rule_suggestion(&key))
+}
