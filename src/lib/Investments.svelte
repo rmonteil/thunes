@@ -68,6 +68,15 @@
       {#if ind.debt.loan_to_value !== null}<p class="muted small">Restant dû = {pct(ind.debt.loan_to_value, 0)} de la valeur des biens.</p>{/if}
     </div>
   {/if}
+  {#if ind.debt.borrowing_capacity_25y_cents !== null}
+    <!-- Venu de Mon plan d'épargne (v0.56) : la capacité d'emprunt vit avec les crédits. -->
+    <div class="card">
+      <h3>Capacité d'emprunt <Help topic="glossary.endettement" /></h3>
+      <p><b class="num">{money0(ind.debt.borrowing_capacity_25y_cents)}</b> sur 25 ans, soit {money0(ind.debt.extra_capacity_monthly_cents ?? 0)} par mois de marge à {pct(ind.debt.assumed_rate, 1)},
+        assurance comprise, en restant sous 35 % d'endettement (aujourd'hui {pct(ind.debt.ratio, 1)}).</p>
+      <p class="muted small">Hors apport et frais de notaire. Les banques regardent aussi ton reste à vivre et ton épargne.</p>
+    </div>
+  {/if}
 {:else if part === "etablissements"}
   {#if ind.diversification.institutions.length}
     <div class="card">
@@ -137,6 +146,15 @@
       </div>
     {/if}
   </section>
+{/if}
+
+{#if part === "vue" && ind.peers}
+  <!-- Venu de Mon plan d'épargne (v0.56) : se situer, c'est regarder son patrimoine. -->
+  <div class="card peers">
+    <h3>Face aux ménages de {ind.peers.bracket}</h3>
+    <p>Ton patrimoine brut représente <b class="num">{pct(ind.peers.ratio, 0)}</b> de celui du ménage médian de ton âge ({money0(ind.peers.median_gross_cents)} brut, Insee).
+      {ind.peers.ratio >= 1 ? "Plus de la moitié des ménages de ton âge possèdent moins." : "Plus de la moitié des ménages de ton âge possèdent davantage."}</p>
+  </div>
 {/if}
 
 <style>

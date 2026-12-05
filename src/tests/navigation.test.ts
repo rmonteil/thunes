@@ -64,7 +64,7 @@ describe("historique de navigation", () => {
     expect([nav.view, nav.patrimoineTab, nav.anchor]).toEqual(["patrimoine", "comptes", "plafonds"]);
     nav.anchor = null;
     go("reglages", "hypotheses");
-    expect([nav.view, nav.settingsTab, nav.anchor]).toEqual(["reglages", "preferences", "hypotheses"]);
+    expect([nav.view, nav.objectifsTab, nav.anchor]).toEqual(["objectifs", "plan", "hypotheses"]);
     nav.anchor = null;
     go("reglages", "personnes");
     expect([nav.view, nav.familleTab]).toEqual(["famille", "foyer"]);
@@ -96,6 +96,17 @@ describe("plan de l'application", () => {
     const famille = SECTIONS.find((s) => s.view === "famille")!;
     expect(visibleSubs(famille, { ...NONE, contrat: true }, false).map((p) => p.tab)).toContain("transmission");
     expect(hiddenCount(ALL, false)).toBe(0);
+  });
+
+  it("« Ce qui te concerne » masque Salaire et Factures quand ils ne servent pas", () => {
+    const revenus = SECTIONS.find((s) => s.view === "revenus")!;
+    // Question jamais posée (champs absents) : tout est montré.
+    expect(visibleSubs(revenus, NONE, false).map((p) => p.tab)).toEqual(["impot", "salaire", "factures", "patrimoine"]);
+    const retired = { ...NONE, salarie: false, independant: false };
+    expect(visibleSubs(revenus, retired, false).map((p) => p.tab)).toEqual(["impot", "patrimoine"]);
+    expect(visibleSubs(revenus, { ...retired, independant: true }, false).map((p) => p.tab)).toEqual(["impot", "factures", "patrimoine"]);
+    // La page affichée reste dans le menu (arrivée par Ctrl+K).
+    expect(visibleSubs(revenus, retired, false, "salaire").map((p) => p.tab)).toContain("salaire");
   });
 });
 

@@ -406,7 +406,25 @@ export const HYPOTHESIS_HELP = {
   inflation: { title: "Inflation", text: "La hausse moyenne des prix supposée chaque année. Les projections l'utilisent pour afficher des euros d'aujourd'hui.", example: "2 % : 100 € d'aujourd'hui en vaudront 82 dans 10 ans." },
   savings_source: { title: "Épargne mensuelle", text: "D'où vient l'épargne mensuelle prise pour estimer ta date d'indépendance. « Automatique » prend tes opérations réelles s'il y a au moins 3 mois, sinon l'évolution de ton patrimoine, sinon ton budget prévu." },
   main_residence: { text: "La résidence principale ne produit pas de revenu : la plupart des calculs d'indépendance l'excluent. Coche si tu comptes la vendre ou réduire ton logement." },
+  inflation_global: { title: "Inflation", text: "La hausse moyenne des prix supposée chaque année. Un seul réglage pour toute l'application : projections, indépendance financière, salaire en euros constants. La Banque de France prévoit autour de 2 % à moyen terme.", example: "2 % : 100 € d'aujourd'hui en vaudront 82 dans 10 ans." },
+  per_exit_tmi: { title: "Tranche à la sortie du PER", text: "Les versements déduits aujourd'hui sont imposés à la sortie, à ta tranche de ce moment-là. Par défaut, Thunes prend la tranche juste en dessous de la tienne : les revenus baissent en général à la retraite.", example: "Tranche de 30 % aujourd'hui : 11 % supposée à la retraite." },
 } satisfies Record<string, HelpEntry>;
+
+/** Budget prévu, saisi dans la liste « Dépenses par poste » (Budget › Vue d'ensemble). */
+export const BUDGET_HELP = {
+  planned: { title: "Budget prévu", text: "Ta cible pour ce poste. Thunes la compare à ce que tu dépenses vraiment, d'après tes opérations. Laisse vide pour ne pas suivre ce poste.", example: "Courses : 450 € par mois, alors que tu en dépenses 631 € en moyenne." },
+  unit: { title: "Par mois ou par an", text: "Les dépenses qui tombent une ou deux fois par an (impôts, assurance auto, vacances, cadeaux) se saisissent plus facilement par an : Thunes les lisse sur 12 mois.", example: "Vacances : 1 800 € par an = 150 € par mois." },
+  essential: { title: "Indispensable", text: "Une dépense difficile à réduire : logement, énergie, assurances, crédits, courses. Thunes s'en sert pour calculer ce que tu pourrais épargner au plus, et ton autonomie si tes revenus s'arrêtaient.", example: "Loyer : indispensable. Restaurants : pas indispensable." },
+  fill: { title: "Prendre mes dépenses réelles", text: "Remplit chaque case vide avec ta dépense moyenne de la période choisie, arrondie à 10 €. Tu ajustes ensuite là où tu veux dépenser moins." },
+  incomes: { title: "Revenus prévus", text: "Ce qui arrive sur tes comptes chaque mois, après impôt prélevé à la source (ligne « Net à payer » de la fiche de paie). Les primes se saisissent par an. Ils servent quand il manque des opérations, et au calcul du compte commun." },
+} satisfies Record<string, HelpEntry>;
+
+/** « Ce qui te concerne » (premier lancement, Préférences). */
+export const USAGE_HELP: HelpEntry = {
+  title: "Ce qui te concerne",
+  text: "Thunes masque les pages et les choix qui ne te servent pas. Une page réapparaît d'elle-même dès que tu y ajoutes quelque chose (un compte crypto, une facture…). Tu peux changer d'avis à tout moment dans Réglages › Préférences, et la recherche (Ctrl+K) trouve toujours toutes les pages.",
+  example: "Retraité sans crypto : ni « Factures », ni « Salaire », ni « Mes cryptos » dans le menu.",
+};
 
 /** Termes techniques expliqués simplement, réutilisés partout. */
 export const GLOSSARY = {
@@ -426,6 +444,7 @@ export const GLOSSARY = {
   fire_retraite: { title: "Indépendance financière et retraite", text: "Les pensions de retraite prennent le relais de ton patrimoine : il doit couvrir toutes tes dépenses jusqu'au départ, puis seulement ce que la pension ne couvre pas. L'objectif baisse d'autant. Si tu arrêtes de travailler tôt, tu valides moins de trimestres et de points : Thunes recalcule la pension pour chaque date d'arrêt.", example: "30 000 € de dépenses, 18 000 € de pension à 64 ans : il faut tenir jusqu'à 64 ans, puis ne financer que 12 000 € par an (300 000 € à 4 %)." },
   revenu_passif: { title: "Revenu passif possible", text: "Ce que ton patrimoine placé pourrait te verser chaque mois, sans s'épuiser, selon le taux de retrait choisi.", example: "300 000 € × 4 % ÷ 12 = 1 000 € par mois." },
   mediane: { title: "Médiane", text: "Le résultat du milieu : une chance sur deux de faire mieux, une sur deux de faire moins bien. Plus parlant qu'une moyenne, que quelques scénarios très favorables tirent vers le haut." },
+  mediane_volatile: { title: "Médiane d'un placement très variable", text: "Un placement qui monte et baisse fortement (crypto, actions d'un seul pays) peut finir, dans le cas du milieu, sous sa valeur d'aujourd'hui malgré un bon rendement moyen : une baisse de 50 % demande une hausse de 100 % pour revenir au point de départ. Les quelques très bons scénarios tirent la moyenne vers le haut, pas la médiane.", example: "Crypto à 12 % de rendement moyen et 50 % de volatilité : la médiane à 20 ans peut être sous la valeur actuelle." },
   purge_av: { title: "Retrait sans impôt d'une assurance vie", text: "Après 8 ans, les gains retirés chaque année bénéficient d'un abattement de 4 600 € (9 200 € pour un couple marié ou pacsé) sur l'impôt sur le revenu. Un retrait contient du capital et des gains au prorata : on peut donc retirer bien plus que 4 600 €. Retirer puis réinvestir chaque année « purge » les gains sans impôt.", example: "Contrat de 50 000 € dont 10 000 € de gains : 20 % de gains par retrait, donc 23 000 € retirables sans impôt sur le revenu." },
   flat_tax: { title: "Flat tax (prélèvement forfaitaire unique)", text: "L'impôt sur la plupart des gains de placement : 31,4 % en 2026, soit 12,8 % d'impôt sur le revenu et 18,6 % de prélèvements sociaux. Assurance vie, PEL et CEL restent à 30 % (prélèvements sociaux à 17,2 %). Après 5 ans pour un PEA et 8 ans pour une assurance vie, l'impôt sur le revenu disparaît ou baisse fortement ; seuls restent les prélèvements sociaux.", example: "1 000 € de plus-value sur un compte-titres : 314 € d'impôt." },
   volatilite: { title: "Volatilité", text: "L'ampleur des hausses et des baisses d'une année sur l'autre. Plus elle est forte, plus la fourchette des projections est large.", example: "Actions mondiales : environ 15 %, une année sur six fait pire que −8 %. Fonds euros : presque 0 %." },

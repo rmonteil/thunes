@@ -40,6 +40,13 @@
 
   const pct = (x: number | null | undefined, digits = 0) =>
     x === null || x === undefined ? "—" : `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: digits, minimumFractionDigits: digits })} %`;
+  /** « 5 ans et 11 mois » (autonomie, venue de Mon plan d'épargne en v0.56). */
+  const autonomy = (m: number) => {
+    const t = Math.round(m);
+    const y = Math.floor(t / 12);
+    const r = t % 12;
+    return [y ? `${y} an${y > 1 ? "s" : ""}` : "", r ? `${r} mois` : ""].filter(Boolean).join(" et ") || "moins d'un mois";
+  };
   const months = (x: number | null | undefined) =>
     x === null || x === undefined ? "—" : `${x.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} mois`;
   const level = (score: number) => (score >= 0.75 ? "good" : score >= 0.4 ? "mid" : "low");
@@ -84,6 +91,7 @@
           <span class="muted">Précaution : {money0(ind.emergency.liquid_cents)} disponibles{ind.emergency.reserved_cents > 0 ? ` (hors ${money0(ind.emergency.reserved_cents)} réservés à tes projets)` : ""}, cible {months(ind.emergency.target_months)}
             ({ind.expenses.source === "operations" ? "dépenses réelles" : ind.expenses.source === "budget" ? "dépenses prévues" : "dépenses inconnues"})</span>
           {#if ind.debt.ratio !== null && ind.debt.income_basis}<span class="muted">Endettement {pct(ind.debt.ratio, 1)}, {ind.debt.income_basis}.</span>{/if}
+          {#if ind.runway.financial_months !== null}<span class="muted">Autonomie : {autonomy(ind.runway.financial_months)} si tes revenus s'arrêtaient, en puisant dans tout ton patrimoine financier et en ne gardant que les dépenses indispensables.</span>{/if}
         </div>
       </div>
       <div class="insights">

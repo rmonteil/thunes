@@ -1596,7 +1596,11 @@ fn fire(
         _ => (None, None),
     };
     let at_fire = fire_date.filter(|_| !plans.is_empty());
-    let target = target_now;
+    // Objectif affiché : celui de la date où la trajectoire l'atteint. Celui
+    // d'aujourd'hui (arrêter tout de suite, pension réduite, des années à financer
+    // avant le départ) dépasse souvent « dépenses ÷ taux de retrait » et laissait
+    // croire que la retraite augmentait l'objectif.
+    let target = at_fire.map(&required_at).unwrap_or(target_now);
     Fire {
         annual_spending_cents: c(annual),
         withdrawal_rate: p.withdrawal_rate,
@@ -1800,7 +1804,7 @@ fn insights(
     if let Some(m) = emergency.months {
         if m < 3.0 {
             push!(Level::Warning, "Épargne de précaution trop faible".into(), format!("{} de dépenses de côté ; il manque {} pour atteindre {}.", months_str(m), euros(emergency.gap_cents.max(0)), months_str(emergency.target_months)));
-            act!(InsightAction::view("Régler ma cible", "reglages", Some("preferences")));
+            act!(InsightAction::view("Voir mon plan d'épargne", "objectifs", Some("plan")));
         } else if m > emergency.target_months * 2.0 && emergency.gap_cents < 0 {
             push!(Level::Info, "Beaucoup de liquidités qui dorment".into(), format!("{} au-delà de ta cible de précaution pourraient être investis.", euros(-emergency.gap_cents)));
         } else if m >= emergency.target_months {

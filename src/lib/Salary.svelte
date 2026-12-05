@@ -679,7 +679,7 @@
         <button class="btn primary" onclick={() => fileInput?.click()}>Importer mes bulletins</button>
         <button class="btn" onclick={openNew}>Saisir mon dernier bulletin</button>
       </div>
-      <p class="muted small">Pas de bulletin de paie ? Retraité, ta pension se saisit dans <button class="bridge" onclick={openBudgetEditor}>Mon budget, ligne Pension</button>.
+      <p class="muted small">Pas de bulletin de paie ? Retraité, ta pension se saisit dans <button class="bridge" onclick={openBudgetEditor}>Revenus prévus, ligne Pension</button>.
         Indépendant ou micro-entrepreneur, suis tes factures : <button class="bridge" onclick={() => openFreelance()}>{pagePath("revenus", "factures")}</button>.
         Ton impôt se suit dans <button class="bridge" onclick={openTax}>{pagePath("revenus", "impot")}</button>, avec ou sans bulletin.</p>
     </div>

@@ -4,6 +4,7 @@
   import { onMount, tick } from "svelte";
   import type { Account } from "./api";
   import { INVESTMENT_KINDS, KIND_LABELS } from "./format";
+  import { uses, type Usage } from "./usages.svelte";
   import { go, importFiles, openAccount, openGift, openImport, openFreelance, openNewPerson, openPayslipForm, openProjectForm, openTaxNotice } from "./nav.svelte";
 
   type Action = "add-account" | "add-property";
@@ -28,12 +29,12 @@
     openAccount(a.id, "deposit");
   }
 
-  interface Event { id: string; label: string; hint: string; where: string; keywords: string; run: () => void }
+  interface Event { id: string; label: string; hint: string; where: string; keywords: string; run: () => void; usage?: Usage[] }
   const EVENTS: Event[] = [
     { id: "paie", label: "J'ai reçu ma paie", hint: "Ajoute le bulletin, en PDF ou en photo", where: "Revenus et impôt › Salaire",
-      keywords: "salaire bulletin fiche de paie", run: () => openPayslipForm() },
+      keywords: "salaire bulletin fiche de paie", run: () => openPayslipForm(), usage: ["salarie"] },
     { id: "facture", label: "J'ai fait ou encaissé une facture", hint: "Indépendant ou micro-entrepreneur : Thunes calcule l'URSSAF et ce qu'il te reste", where: "Revenus et impôt › Factures",
-      keywords: "facture indépendant micro-entreprise auto-entrepreneur urssaf client", run: () => openFreelance("invoice") },
+      keywords: "facture indépendant micro-entreprise auto-entrepreneur urssaf client", run: () => openFreelance("invoice"), usage: ["independant"] },
     { id: "releve", label: "J'ai reçu un relevé de compte", hint: "Thunes lit les opérations et te les montre avant d'enregistrer", where: "Importer des relevés",
       keywords: "relevé banque pdf csv ofx export coinbase binance historique", run: () => openImport() },
     { id: "compte", label: "J'ai ouvert un compte ou un placement", hint: "Livret, PEA, assurance vie, PER, crypto…", where: "Patrimoine › Mes comptes",
@@ -41,13 +42,13 @@
     { id: "versement", label: "J'ai versé de l'argent sur un placement", hint: "Choisis le placement : Thunes met le total versé à jour tout seul", where: "Fiche du placement",
       keywords: "versement valeur mise à jour total versé pea assurance vie per", run: () => {} },
     { id: "bien", label: "J'achète un bien ou je prends un crédit", hint: "Le bien, son prêt et l'assurance emprunteur", where: "Patrimoine › Immobilier et crédits",
-      keywords: "maison appartement immobilier prêt emprunt crédit", run: () => { go("patrimoine", "immobilier"); onAction("add-property"); } },
+      keywords: "maison appartement immobilier prêt emprunt crédit", run: () => { go("patrimoine", "immobilier"); onAction("add-property"); }, usage: ["immobilier", "location"] },
     { id: "projet", label: "Je prépare un projet", hint: "Voyage, voiture, apport, travaux : montant, date et effort par mois", where: "Objectifs › Mon plan d'épargne",
       keywords: "projet voyage voiture vacances apport achat travaux études mettre de côté économiser objectif", run: () => openProjectForm() },
     { id: "impot", label: "J'ai reçu mon avis d'impôt", hint: "Il donne ta tranche d'imposition exacte à tous les calculs", where: "Revenus et impôt › Mon impôt",
       keywords: "avis impôt tmi revenu fiscal", run: () => openTaxNotice() },
     { id: "donation", label: "J'ai fait ou reçu une donation", hint: "Argent, bien, nue-propriété", where: "Famille › Transmission › Donations",
-      keywords: "donner don nue-propriété usufruit", run: () => openGift(null) },
+      keywords: "donner don nue-propriété usufruit", run: () => openGift(null), usage: ["enfants"] },
     { id: "heritage", label: "J'ai hérité", hint: "Ajoute ce que tu as reçu : compte, placement ou bien immobilier", where: "Patrimoine › Mes comptes",
       keywords: "héritage succession décès hériter legs", run: () => { go("patrimoine", "comptes"); onAction("add-account"); } },
     { id: "famille", label: "Ma famille change", hint: "Mariage, pacs, naissance, décès", where: "Famille › Mon foyer",
@@ -62,7 +63,8 @@
   const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const shown = $derived.by(() => {
     const words = norm(query.trim()).split(/\s+/).filter(Boolean);
-    if (!words.length) return EVENTS;
+    // Sans recherche : seulement ce qui te concerne. La recherche trouve tout.
+    if (!words.length) return EVENTS.filter((e) => !e.usage || e.usage.some(uses));
     return EVENTS.filter((e) => {
       const hay = norm(`${e.label} ${e.hint} ${e.where} ${e.keywords}`);
       return words.every((w) => hay.includes(w));

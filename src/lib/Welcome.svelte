@@ -1,7 +1,8 @@
 <script lang="ts">
   import DateField from "./DateField.svelte";
-  // Premier lancement : qui tu es, ton foyer, puis ton patrimoine. Une seule carte,
-  // trois étapes ; tout se modifie ensuite dans Famille › Mon foyer.
+  // Premier lancement : qui tu es, ce qui te concerne, ton foyer, puis ton patrimoine.
+  // Une seule carte, quatre étapes ; le foyer se modifie ensuite dans Famille › Mon foyer,
+  // « Ce qui te concerne » dans Réglages › Préférences.
   import { onMount } from "svelte";
   import { api, errorMessage, type AccountKind, type Relation, type Union } from "./api";
   import { loadPersons, people } from "./scope.svelte";
@@ -10,6 +11,9 @@
   import Help from "./Help.svelte";
   import { DraftKeeper } from "./drafts.svelte";
   import SavedBadge from "./SavedBadge.svelte";
+  import UsagePicker from "./UsagePicker.svelte";
+  import { USAGE_HELP } from "./help";
+  import { saveUsages, usages, uses, type Usage } from "./usages.svelte";
 
   let {
     onAddAccount,
@@ -36,14 +40,16 @@
     concubin: "En concubinage",
   };
   let busy = $state(false);
+  let picked = $state<Usage[]>([]);
+  const STEPS = ["Toi", "Ce qui te concerne", "Ton foyer", "Ton patrimoine"];
 
   // L'étape et le foyer en cours de saisie sont gardés en brouillon dans le coffre :
   // on reprend au même endroit, même après avoir fermé Thunes.
-  const keeper = new DraftKeeper<{ step: number; members: Member[] }>({
+  const keeper = new DraftKeeper<{ step: number; members: Member[]; picked?: Usage[]; v?: number }>({
     kind: "welcome",
     title: () => "Premiers pas dans Thunes",
-    summary: () => `Étape ${step} sur 3 : ${["toi", "ton foyer", "ton patrimoine"][step - 1]}`,
-    data: () => ({ step, members }),
+    summary: () => `Étape ${step} sur 4 : ${STEPS[step - 1].toLowerCase()}`,
+    data: () => ({ step, members, picked, v: 2 }),
     empty: (d) => d.step <= 1 && !d.members.some((m) => m.name.trim()),
   });
   onMount(async () => {
@@ -51,10 +57,14 @@
     const me = people.list.find((p) => p.relation === "moi");
     if (me && me.name !== "Moi") name = me.name;
     if (me?.birth_date) birth = me.birth_date;
+    if (usages.list) picked = [...usages.list];
     const d = await keeper.load();
     if (d) {
-      if (d.data.step >= 1 && d.data.step <= 3) step = d.data.step;
+      // Brouillon d'avant l'étape « Ce qui te concerne » (3 étapes) : on décale.
+      const s = d.data.v === 2 ? d.data.step : d.data.step > 1 ? d.data.step + 1 : d.data.step;
+      if (s >= 1 && s <= 4) step = s;
       members = d.data.members ?? [];
+      if (d.data.picked) picked = d.data.picked;
     }
   });
   function goStep(n: number) {
@@ -75,6 +85,23 @@
       else await api.createPerson(input);
       await loadPersons();
       goStep(2);
+    } catch (err) {
+      error = errorMessage(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function saveUsagesStep() {
+    error = "";
+    busy = true;
+    try {
+      await saveUsages(picked);
+      // Le foyer se prépare d'après les réponses : une ligne conjoint, une ligne enfant.
+      const has = (r: Relation) => people.list.some((p) => p.relation === r) || members.some((m) => m.relation === r);
+      if (picked.includes("couple") && !has("conjoint")) add("conjoint");
+      if (picked.includes("enfants") && !has("enfant") && !has("petit_enfant")) add(picked.includes("retraite") ? "petit_enfant" : "enfant");
+      goStep(3);
     } catch (err) {
       error = errorMessage(err);
     } finally {
@@ -103,7 +130,7 @@
       }
       members = [];
       await loadPersons();
-      goStep(3);
+      goStep(4);
     } catch (err) {
       error = errorMessage(err);
     } finally {
@@ -117,7 +144,7 @@
 <div class="card welcome">
   <h2>Bienvenue{name.trim() && step > 1 ? `, ${name.trim()}` : ""}</h2>
   <ol class="steps" aria-label="Étapes">
-    {#each ["Toi", "Ton foyer", "Ton patrimoine"] as label, i}
+    {#each STEPS as label, i}
       <li class:done={step > i + 1} class:current={step === i + 1}>
         <button onclick={() => goStep(i + 1)} disabled={i + 1 > step} aria-current={step === i + 1 ? "step" : undefined}><span>{i + 1}</span>{label}</button>
       </li>
@@ -138,6 +165,16 @@
       <div class="actions"><button class="btn primary" disabled={busy}>Continuer</button></div>
     </form>
   {:else if step === 2}
+    <div class="stack">
+      <p class="muted">Coche ce qui te concerne : Thunes n'affichera que les pages utiles. Comptes, livrets, budget et projets sont pour tout le monde.
+        <Help entry={USAGE_HELP} /></p>
+      <UsagePicker bind:value={picked} />
+      <div class="actions">
+        <span class="muted small grow">Tu pourras changer d'avis dans Réglages › Préférences.</span>
+        <button class="btn primary" disabled={busy} onclick={saveUsagesStep}>Continuer</button>
+      </div>
+    </div>
+  {:else if step === 3}
     <div class="stack">
       <p class="muted">
         Avec qui partages-tu tes comptes ou ton patrimoine ? Ajoute ton conjoint pour un compte joint, tes enfants pour leurs livrets
@@ -169,7 +206,7 @@
       </div>
       <div class="actions">
         {#if members.some((m) => m.name.trim())}<SavedBadge keeper={keeper as DraftKeeper<unknown>} what="ton foyer" />{/if}
-        {#if !members.some((m) => m.name.trim())}<button class="btn ghost" onclick={() => goStep(3)}>Passer</button>{/if}
+        {#if !members.some((m) => m.name.trim())}<button class="btn ghost" onclick={() => { members = []; goStep(4); }}>Passer</button>{/if}
         <button class="btn primary" disabled={busy} onclick={saveHousehold}>Continuer</button>
       </div>
     </div>
@@ -180,12 +217,16 @@
         <button class="tile" onclick={() => onAddAccount("compte_courant")}>
           <b>Un compte ou un livret</b><small>Compte courant, Livret A, LDDS, LEP, PEL…</small>
         </button>
-        <button class="tile" onclick={() => onAddAccount("assurance_vie")}>
-          <b>Un placement</b><small>Assurance vie, PEA, compte-titres, PER, épargne salariale, crypto</small>
-        </button>
-        <button class="tile" onclick={onAddProperty}>
-          <b>Un bien immobilier</b><small>Résidence, locatif, bien reçu ou donné en nue-propriété</small>
-        </button>
+        {#if uses("placements") || uses("crypto") || uses("salarie")}
+          <button class="tile" onclick={() => onAddAccount(uses("placements") || uses("salarie") ? "assurance_vie" : "crypto")}>
+            <b>Un placement</b><small>Assurance vie, PEA, compte-titres, PER, épargne salariale, crypto</small>
+          </button>
+        {/if}
+        {#if uses("immobilier") || uses("location")}
+          <button class="tile" onclick={onAddProperty}>
+            <b>Un bien immobilier</b><small>Résidence, locatif, bien reçu ou donné en nue-propriété</small>
+          </button>
+        {/if}
         <button class="tile" onclick={() => onAddAccount("credit")}>
           <b>Un crédit</b><small>Prêt auto, conso, étudiant (un crédit immobilier se saisit avec son bien)</small>
         </button>
@@ -211,7 +252,8 @@
   .steps .current span, .steps .done span { background: var(--accent-fill); color: #fff; }
   .stack { display: flex; flex-direction: column; gap: 12px; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+  .grow { flex: 1; }
   .member { display: grid; grid-template-columns: 110px 1fr 170px auto auto; gap: 8px; align-items: center; }
   .member > :last-child { grid-column: -2; }
   .steps button:disabled { cursor: default; opacity: 0.6; }

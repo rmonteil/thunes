@@ -1018,9 +1018,10 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
                 gain_cents: None,
                 done: false,
                 skipped: false,
-                view: Some("reglages"),
-                tab: Some("preferences"),
-                action: Some("Régler ma cible".into()),
+                // La cible (en mois) se règle dans l'étape même, sur le plan d'épargne.
+                view: None,
+                tab: None,
+                action: None,
             });
             pending_precaution = true;
         } else {
@@ -1100,7 +1101,7 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
             key: "interessement",
             title: format!("Placer ton intéressement et ta participation ({} perçus sur 12 mois)", euros(not_placed)),
             detail: if tmi > 0.0 {
-                format!("Perçus, ils sont imposés à ta tranche de {}. Placés sur le PEE ou le PER collectif, ils sont exonérés d'impôt sur le revenu (la CSG-CRDS de 9,7 % reste prélevée) : environ {} gardés en plus, et ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…).", pct(tmi), euros(gain))
+                format!("Perçus, ils sont imposés : environ {} d'impôt pour 100 € avec ta tranche. Placés sur le PEE ou le PER collectif, ils sont exonérés d'impôt sur le revenu (la CSG-CRDS de 9,7 % reste prélevée) : environ {} gardés en plus, et ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…).", euros(c(10_000.0 * tmi)), euros(gain))
             } else {
                 "Placés sur le PEE ou le PER collectif, ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…).".into()
             },

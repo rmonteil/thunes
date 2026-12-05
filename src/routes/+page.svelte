@@ -11,6 +11,7 @@
   import AccountForm from "$lib/AccountForm.svelte";
   import AccountPanel from "$lib/AccountPanel.svelte";
   import Welcome from "$lib/Welcome.svelte";
+  import UsageAsk from "$lib/UsageAsk.svelte";
   import PropertyForm from "$lib/PropertyForm.svelte";
   import PropertyPanel from "$lib/PropertyPanel.svelte";
   import Budget from "$lib/Budget.svelte";
@@ -32,6 +33,7 @@
   import { refreshWork, work } from "$lib/drafts.svelte";
   import { pageInfo, sectionOf, visibleSubs, type Household } from "$lib/pages";
   import { menu } from "$lib/menu.svelte";
+  import { loadUsages, usages, type Usage } from "$lib/usages.svelte";
   import Settings from "$lib/Settings.svelte";
   import CommandPalette from "$lib/CommandPalette.svelte";
   import ScopeBar from "$lib/ScopeBar.svelte";
@@ -78,16 +80,22 @@
     if ((data?.accounts ?? []).some((s) => !s.account.archived && s.account.kind === "compte_courant" && s.owners.length > 1)) jointSeen = true;
   });
   /** Ce que possède le foyer : le menu masque les pages qui ne le concernent pas. */
+  // Une page sert si « Ce qui te concerne » la coche, ou dès que des données la concernent.
   const household = $derived.by((): Household | null => {
     if (!allAccounts.length) return null;
     const live = allAccounts.filter((a) => !a.archived);
     const has = (...k: AccountKind[]) => live.some((a) => k.includes(a.kind));
+    const said = usages.list;
+    const ticked = (u: Usage) => !!said?.includes(u);
+    const income = (k: string) => (ind?.budget.income_by_kind ?? []).some((x) => x.kind === k && x.amount_cents > 0);
     return {
-      immobilier: has("immobilier", "credit"),
-      crypto: has("crypto"),
-      joint: jointSeen || people.list.some((p) => !p.archived && p.relation === "conjoint"),
+      immobilier: has("immobilier", "credit") || ticked("immobilier") || ticked("location"),
+      crypto: has("crypto") || ticked("crypto"),
+      joint: jointSeen || people.list.some((p) => !p.archived && p.relation === "conjoint") || ticked("couple"),
       contrat: has("assurance_vie", "per"),
-      famille: people.list.some((p) => !p.archived && p.relation !== "moi"),
+      famille: people.list.some((p) => !p.archived && p.relation !== "moi") || ticked("enfants"),
+      salarie: said === null || ticked("salarie") || income("salaire") || has("epargne_salariale"),
+      independant: said === null || ticked("independant") || income("independant"),
     };
   });
   const me = $derived(people.list.find((p) => p.relation === "moi" && !p.archived) ?? null);
@@ -167,6 +175,7 @@
   async function refresh() {
     try {
       await loadPersons();
+      if (!usages.loaded) await loadUsages();
       [data, properties, allAccounts] = await Promise.all([
         api.dashboard(scopeValue()),
         api.listProperties(),
@@ -406,6 +415,9 @@
           onConnect={() => go("reglages", "sources")}
         />
       {:else if nav.view === "accueil"}
+        {#if usages.loaded && usages.list === null}
+          <UsageAsk accounts={allAccounts} persons={people.list} incomeKinds={(ind?.budget.income_by_kind ?? []).filter((x) => x.amount_cents > 0).map((x) => x.kind)} />
+        {/if}
         {#if data}<Home {data} {ind} {me} version={dataVersion} handlers={gapHandlers} />{/if}
       {:else if nav.view === "patrimoine"}
         {#if nav.patrimoineTab === "crypto"}

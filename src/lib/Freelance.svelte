@@ -502,7 +502,7 @@
         Thunes calcule ce que tu as encaissé, tes cotisations URSSAF et le montant à déclarer, ce qu'il te reste vraiment chaque mois, ton impôt et ton plafond PER.
         Il te prévient avant les seuils de TVA et de la micro-entreprise, et retrouve les paiements de tes clients dans tes opérations.</p>
       <div class="empty-actions"><button class="btn primary" onclick={() => openActivity()}>Décrire mon activité</button></div>
-      <p class="muted small">Ton activité passe par une société (SASU, EURL à l'IS) ? Ce que tu te verses arrive par bulletin de paie (Revenus et impôt › Salaire) ou en dividendes : saisis ces derniers dans <button class="bridge" onclick={openBudgetEditor}>Mon budget</button>.</p>
+      <p class="muted small">Ton activité passe par une société (SASU, EURL à l'IS) ? Ce que tu te verses arrive par bulletin de paie (Revenus et impôt › Salaire) ou en dividendes : saisis ces derniers dans <button class="bridge" onclick={openBudgetEditor}>mes revenus prévus</button>.</p>
     </div>
   {:else if ov && r}
     {#each r.alerts as a}

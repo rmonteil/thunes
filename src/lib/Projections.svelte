@@ -1,6 +1,8 @@
 <script lang="ts">
   import Help from "./Help.svelte";
-  import { HYPOTHESIS_HELP } from "./help";
+  import { GLOSSARY, HYPOTHESIS_HELP } from "./help";
+  import { patchProfile } from "./profile";
+  import { uses } from "./usages.svelte";
   import Seg from "./Seg.svelte";
   import Tabs from "./Tabs.svelte";
   import { onMount, untrack } from "svelte";
@@ -36,6 +38,15 @@
   let loading = $state(true);
 
   const ALL_KINDS = Object.keys(KIND_LABELS) as AccountKind[];
+  /** Enveloppes proposées à l'ajout : seulement celles qui te concernent (« Ce qui te concerne »). */
+  const usefulKind = (k: AccountKind) => {
+    if (k === "credit") return false;
+    if (k === "crypto") return uses("crypto");
+    if (k === "immobilier" || k === "scpi") return uses("immobilier") || uses("location");
+    if (k === "epargne_salariale") return uses("salarie");
+    if (["pea", "pea_pme", "cto", "assurance_vie", "per", "metaux"].includes(k)) return uses("placements") || uses("salarie");
+    return true;
+  };
   const SCENARIO_COLORS = [1, 2, 3, 5, 7, 6].map((i) => `var(--series-${i})`);
 
   /** `reloading` : données changées ailleurs (synchro…), on garde les scénarios en cours d'édition. */
@@ -58,7 +69,7 @@
         per_deducted: x.per_deducted ?? true,
         overflow_kind: x.overflow_kind ?? "assurance_vie",
         usufruct_end_age: x.usufruct_end_age ?? 87,
-        inflation_custom: x.inflation_custom ?? false,
+        inflation_custom: false,
       }));
     } catch (e) {
       error = errorMessage(e);
@@ -153,12 +164,57 @@
   function newId() {
     return Math.random().toString(36).slice(2, 10);
   }
-  function duplicate() {
+  /** Variantes toutes prêtes pour comparer une décision, en un clic. */
+  type Variant = "plus100" | "double" | "prudent" | "stop" | "copie";
+  const VARIANTS: { value: Variant; label: string }[] = [
+    { value: "plus100", label: "Verser 100 € de plus par mois" },
+    { value: "double", label: "Verser deux fois plus" },
+    { value: "prudent", label: "Marchés moins favorables (−2 points)" },
+    { value: "stop", label: "Arrêter de verser" },
+    { value: "copie", label: "Une copie à modifier" },
+  ];
+  function addVariant(v: Variant) {
     const copy: Scenario = JSON.parse(JSON.stringify(s));
     copy.id = newId();
-    copy.name = `${s.name} (variante)`;
+    if (v === "plus100") {
+      const [top] = Object.entries(copy.monthly).filter(([, c]) => (c ?? 0) > 0).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0));
+      const k = (top?.[0] as AccountKind | undefined) ?? copy.overflow_kind;
+      copy.monthly[k] = (copy.monthly[k] ?? 0) + 100_00;
+      copy.name = "+100 € par mois";
+    } else if (v === "double") {
+      for (const k of Object.keys(copy.monthly) as AccountKind[]) copy.monthly[k] = (copy.monthly[k] ?? 0) * 2;
+      copy.name = "Épargne doublée";
+    } else if (v === "prudent") {
+      for (const k of editorKinds) {
+        const a = assumption(k);
+        if (a.volatility > 0.02) copy.assumptions[k] = { ...a, annual_return: Math.max(0, a.annual_return - 0.02) };
+      }
+      copy.name = "Marchés moins favorables";
+    } else if (v === "stop") {
+      copy.monthly = {};
+      copy.name = "Sans nouveaux versements";
+    } else {
+      copy.name = `${s.name} (copie)`;
+    }
     scenarios.push(copy);
     current = scenarios.length - 1;
+  }
+  let variantPick = $state("");
+
+  /** L'inflation est une seule hypothèse pour toute l'application : réglée ici, appliquée partout. */
+  async function setInflation(e: Event & { currentTarget: HTMLInputElement }) {
+    const v = parseDecimal(e.currentTarget.value);
+    if (v === null || v < -5 || v > 20) {
+      e.currentTarget.value = decimalField(referenceInflation * 100);
+      return;
+    }
+    referenceInflation = v / 100;
+    for (const sc of scenarios) sc.inflation = referenceInflation;
+    try {
+      await patchProfile({ inflation: referenceInflation });
+    } catch (err) {
+      error = errorMessage(err);
+    }
   }
   let confirmDelete = $state(false);
   function removeScenario() {
@@ -339,59 +395,22 @@
   <div class="tabs-row">
     <Tabs label="Scénarios" tabs={scenarios.map((sc, i) => ({ value: String(i), label: sc.name, dot: SCENARIO_COLORS[i % SCENARIO_COLORS.length] }))}
       value={String(current)} onchange={(v) => (current = Number(v))} />
-    <button class="btn ghost" onclick={duplicate} title="Créer une variante de ce scénario">+ Variante</button>
+    <select class="input variant" aria-label="Comparer avec une variante" bind:value={variantPick}
+      onchange={() => { if (variantPick) addVariant(variantPick as Variant); variantPick = ""; }}>
+      <option value="">+ Comparer avec…</option>
+      {#each VARIANTS as v}<option value={v.value}>{v.label}</option>{/each}
+    </select>
   </div>
 
   <div class="layout">
     <aside class="card editor">
-      <label class="field">
-        <span>Nom du scénario</span>
-        <input class="input" bind:value={s.name} />
-      </label>
-
-      <div class="field">
-        <span>Horizon : <strong>{s.horizon_years} ans</strong> ({thisYear + s.horizon_years})</span>
-        <input type="range" min="1" max="40" bind:value={s.horizon_years} />
-      </div>
-
-      <div class="grid2">
-        <div class="field">
-          <span>Inflation annuelle <Help entry={HYPOTHESIS_HELP.inflation} /></span>
-          {#if s.inflation_custom}
-            <div class="suffix"><input class="input num" inputmode="decimal" value={decimalField(s.inflation * 100)}
-              oninput={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null) s.inflation = v / 100; }} /><em>%</em></div>
-            <button class="linkbtn small" onclick={() => { s.inflation_custom = false; s.inflation = referenceInflation; }}>
-              revenir à l'hypothèse générale ({percent(referenceInflation).replace("+", "")})</button>
-          {:else}
-            <div class="ref num">{percent(s.inflation).replace("+", "")}
-              <button class="linkbtn small" title="Hypothèse générale, modifiable dans Réglages › Préférences"
-                onclick={() => (s.inflation_custom = true)}>changer pour ce scénario</button></div>
-          {/if}
-        </div>
-        <label class="field">
-          <span>Hausse annuelle versements <Help topic="proj.contribution_growth" /></span>
-          <div class="suffix"><input class="input num" inputmode="decimal" value={decimalField(s.contribution_growth * 100)}
-            oninput={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null) s.contribution_growth = v / 100; }} /><em>%</em></div>
-        </label>
-      </div>
-
-      <label class="field">
-        <span>Objectif de patrimoine (en euros d'aujourd'hui)</span>
-        <div class="suffix"><input class="input num" inputmode="decimal" placeholder="Aucun"
-          value={s.goal_cents ? amountField(s.goal_cents) : ""}
-          onchange={(e) => { const c = parseAmount(e.currentTarget.value); e.currentTarget.setAttribute("aria-invalid", String(c === null)); if (c !== null) { s.goal_cents = c > 0 ? c : null; e.currentTarget.value = c > 0 ? amountField(c) : ""; } }} /><em>€</em></div>
-        {#if fireTarget && s.goal_cents !== fireTarget}
-          <button class="linkbtn small" onclick={() => (s.goal_cents = fireTarget)}>Viser l'indépendance financière ({moneyCompact(fireTarget)})</button>
-        {/if}
-      </label>
-
       <div class="section">
         <div class="section-head">
-          <h4>Versements mensuels</h4>
+          <h4><span class="step">1</span> Ce que tu verses chaque mois</h4>
           <span class="muted num">{money0(totalMonthly)} / mois</span>
         </div>
         {#if s.id === "actuel"}
-          <p class="muted small">Au départ : ce que tu épargnes aujourd'hui (hors capital de crédit, déjà compté), sur le Livret A puis, une fois plein, sur l'enveloppe choisie dans « Fiscalité et plafonds ».</p>
+          <p class="muted small">Au départ : ce que tu épargnes aujourd'hui (hors capital de crédit, déjà compté), sur le Livret A tant qu'il n'est pas plein, puis sur l'enveloppe choisie dans « Fiscalité et plafonds ».</p>
         {/if}
         {#each editorKinds as k (k)}
           <div class="contrib">
@@ -404,21 +423,44 @@
         <div class="contrib add">
           <select class="input" bind:value={addKind} onchange={() => { if (addKind) { extraKinds.push(addKind); addKind = ""; } }}>
             <option value="">+ Ajouter une enveloppe…</option>
-            {#each ALL_KINDS.filter((k) => !editorKinds.includes(k)) as k}<option value={k}>{KIND_LABELS[k]}</option>{/each}
+            {#each ALL_KINDS.filter((k) => !editorKinds.includes(k) && usefulKind(k)) as k}<option value={k}>{KIND_LABELS[k]}</option>{/each}
           </select>
         </div>
+        <label class="field">
+          <span>Hausse de tes versements chaque année <Help topic="proj.contribution_growth" /></span>
+          <div class="suffix"><input class="input num" inputmode="decimal" value={decimalField(s.contribution_growth * 100)}
+            oninput={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null) s.contribution_growth = v / 100; }} /><em>%</em></div>
+        </label>
+      </div>
+
+      <div class="section">
+        <h4><span class="step">2</span> Jusqu'à quand, et pour quoi</h4>
+        <div class="field">
+          <span>Horizon : <strong>{s.horizon_years} ans</strong> ({thisYear + s.horizon_years})</span>
+          <input type="range" min="1" max="40" bind:value={s.horizon_years} aria-label="Horizon en années" />
+        </div>
+        <label class="field">
+          <span>Objectif de patrimoine (en euros d'aujourd'hui)</span>
+          <div class="suffix"><input class="input num" inputmode="decimal" placeholder="Aucun"
+            value={s.goal_cents ? amountField(s.goal_cents) : ""}
+            onchange={(e) => { const c = parseAmount(e.currentTarget.value); e.currentTarget.setAttribute("aria-invalid", String(c === null)); if (c !== null) { s.goal_cents = c > 0 ? c : null; e.currentTarget.value = c > 0 ? amountField(c) : ""; } }} /><em>€</em></div>
+          {#if fireTarget && s.goal_cents !== fireTarget}
+            <button class="linkbtn small" onclick={() => (s.goal_cents = fireTarget)}>Viser l'indépendance financière ({moneyCompact(fireTarget)})</button>
+          {/if}
+        </label>
       </div>
 
       <details class="section">
-        <summary><h4>Hypothèses de rendement</h4></summary>
+        <summary><h4><span class="step">3</span> Hypothèses</h4><span class="muted small">inflation {percent(referenceInflation).replace("+", "")}, rendements</span></summary>
+        <label class="field">
+          <span>Inflation par an <Help entry={HYPOTHESIS_HELP.inflation_global} /></span>
+          <div class="suffix"><input class="input num" inputmode="decimal" value={decimalField(referenceInflation * 100)} onchange={setInflation} /><em>%</em></div>
+          <small class="muted">Vaut pour toute l'application : projections et indépendance financière.</small>
+        </label>
         <p class="muted small">
           Rendement annuel moyen attendu, avant frais, et volatilité (amplitude des variations). Valeurs par défaut
-          prudentes, modifiables. Plus la volatilité est forte, plus la médiane s'éloigne de la moyenne vers le bas :
-          c'est l'effet des fortes baisses.
-        </p>
-        <p class="muted small">
-          Livret A, LDDS, LEP et CEL suivent l'inflation du scénario{ratesAsOf ? ` (Livret A à 1,7 % depuis le ${date(ratesAsOf)})` : ""}.
-          Un PEL garde le taux de son année d'ouverture. Les frais saisis dans la fiche de chaque compte sont déduits du rendement.
+          prudentes, modifiables. Livret A, LDDS, LEP et CEL suivent l'inflation{ratesAsOf ? ` (Livret A à 1,7 % depuis le ${date(ratesAsOf)})` : ""} ;
+          un PEL garde le taux de son année d'ouverture ; les frais de chaque compte sont déduits.
         </p>
         <div class="assump head-row muted small"><span></span><span>Rendement <Help topic="glossary.rendement" /></span><span>Volatilité <Help topic="glossary.volatilite" /></span><span></span></div>
         {#each editorKinds as k (k)}
@@ -437,7 +479,7 @@
       <details class="section">
         <summary><h4>Fiscalité et plafonds</h4></summary>
         <label class="field">
-          <span>Tranche d'imposition à la sortie du PER <Help topic="glossary.tmi" /></span>
+          <span>Tranche d'imposition à la sortie du PER <Help entry={HYPOTHESIS_HELP.per_exit_tmi} /></span>
           <select class="input" value={String(s.per_tmi)} onchange={(e) => (s.per_tmi = +e.currentTarget.value)}>
             {#each [0, 0.11, 0.3, 0.41, 0.45] as t}<option value={String(t)}>{Math.round(t * 100)} %</option>{/each}
           </select>
@@ -473,11 +515,18 @@
         {/if}
       </details>
 
-      {#if scenarios.length > 1}
-        <button class="btn ghost danger" onclick={removeScenario}>
-          {confirmDelete ? "Confirmer la suppression" : "Supprimer ce scénario"}
-        </button>
-      {/if}
+      <details class="section">
+        <summary><h4>Ce scénario</h4><span class="muted small">{s.name}</span></summary>
+        <label class="field">
+          <span>Nom du scénario</span>
+          <input class="input" bind:value={s.name} />
+        </label>
+        {#if scenarios.length > 1}
+          <button class="btn ghost danger" onclick={removeScenario}>
+            {confirmDelete ? "Confirmer la suppression" : "Supprimer ce scénario"}
+          </button>
+        {/if}
+      </details>
     </aside>
 
     <div class="results">
@@ -510,32 +559,19 @@
         </div>
       {/if}
       {#if r && last}
-        <div class="kpis">
-          <div class="card kpi">
-            <div class="muted label">Patrimoine médian en {thisYear + s.horizon_years}</div>
-            <div class="big num">{money0(pick(last)[2])}</div>
-            <div class="muted small">{real ? "en euros d'aujourd'hui" : "en euros courants"}</div>
-          </div>
-          <div class="card kpi">
-            <div class="muted label">Fourchette probable (8 cas sur 10)</div>
-            <div class="mid num">{moneyCompact(pick(last)[0])} – {moneyCompact(pick(last)[4])}</div>
-            <div class="muted small">dont {moneyCompact(real ? last.contributed / Math.pow(1 + s.inflation, s.horizon_years) : last.contributed)} d'apports</div>
-          </div>
-          <div class="card kpi">
-            <div class="muted label">Médiane nette d'impôts <Help topic="glossary.mediane" /></div>
-            <div class="mid num">{money0(real ? r.median_after_tax_real : r.median_after_tax_nominal)}</div>
-            <div class="muted small">si tout était retiré (fiscalité 2026)</div>
-          </div>
+        <!-- La réponse d'abord, en une phrase ; le détail se déplie plus bas. -->
+        <div class="card answer">
+          <p class="lead">
+            En <b>{thisYear + s.horizon_years}</b>, ton patrimoine vaudrait environ <b class="num">{money0(pick(last)[2])}</b>
+            {real ? "d'aujourd'hui" : "(euros courants)"}, entre {moneyCompact(pick(last)[0])} et {moneyCompact(pick(last)[4])} dans 8 cas sur 10. <Help topic="glossary.mediane" />
+          </p>
+          <p class="muted small">Dont {moneyCompact(real ? last.contributed / Math.pow(1 + s.inflation, s.horizon_years) : last.contributed)} de versements.
+            Après impôts, si tout était retiré : {money0(real ? r.median_after_tax_real : r.median_after_tax_nominal)} (fiscalité 2026).</p>
           {#if s.goal_cents}
-            <div class="card kpi">
-              <div class="muted label">Objectif {money0(s.goal_cents)}</div>
-              <div class="mid num">{shareOf(r.goal_probability ?? 0)} de chances</div>
-              <div class="gauge" role="img" aria-label="Probabilité d'atteindre l'objectif">
-                <span style:width={`${Math.round((r.goal_probability ?? 0) * 100)}%`}></span>
-              </div>
-              <div class="muted small">
-                {r.goal_year !== null ? `atteint vers ${thisYear + r.goal_year} (médiane)` : "non atteint dans le scénario médian"}
-              </div>
+            <div class="goal">
+              <span>Objectif {money0(s.goal_cents)} : <b>{shareOf(r.goal_probability ?? 0)} de chances</b>
+                <span class="muted small">· {r.goal_year !== null ? `atteint vers ${thisYear + r.goal_year} dans le cas médian` : "pas atteint dans le cas médian"}</span></span>
+              <div class="gauge" role="img" aria-label="Probabilité d'atteindre l'objectif"><span style:width={`${Math.round((r.goal_probability ?? 0) * 100)}%`}></span></div>
             </div>
           {/if}
         </div>
@@ -595,10 +631,10 @@
           </div>
         {/if}
 
-        <div class="card">
-          <h3>Détail par enveloppe en {thisYear + s.horizon_years} <span class="muted small">(médiane, euros courants)</span></h3>
+        <details class="card fold-detail">
+          <summary><h3>Détail par enveloppe et fiscalité <span class="muted small">en {thisYear + s.horizon_years}, médiane, euros courants</span></h3></summary>
           <table class="cmp">
-            <thead><tr><th>Enveloppe</th><th class="right">Aujourd'hui</th><th class="right">Versements</th><th class="right" title="Rendement moyen retenu, frais déduits">Rendement net</th><th class="right">Médiane</th><th class="right">Impôt estimé</th></tr></thead>
+            <thead><tr><th>Enveloppe</th><th class="right">Aujourd'hui</th><th class="right">Versements</th><th class="right" title="Rendement moyen retenu, frais déduits">Rendement net</th><th class="right">Médiane <Help entry={GLOSSARY.mediane_volatile} /></th><th class="right">Impôt estimé</th></tr></thead>
             <tbody>
               {#each r.by_kind as k}
                 <tr>
@@ -622,7 +658,7 @@
             exonérés, résidence principale supposée. L'immobilier est projeté valeur brute moins le crédit restant.
             * frais déduits. Ce sont des ordres de grandeur, pas un conseil en investissement.
           </p>
-        </div>
+        </details>
       {/if}
     </div>
   </div>
@@ -630,20 +666,33 @@
 
 <style>
   .linkbtn { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-align: left; }
+  .answer { display: flex; flex-direction: column; gap: 6px; }
+  .answer .lead { font-size: 17px; line-height: 1.5; margin: 0; }
+  .answer p { margin: 0; }
+  .answer .goal { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 14px; }
+  .step { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; background: var(--accent-fill); color: #fff; font-size: 12px; align-items: center; justify-content: center; margin-right: 6px; }
+  .variant { width: auto; max-width: 280px; }
+  .fold-detail summary { cursor: pointer; list-style: none; }
+  .fold-detail summary::-webkit-details-marker { display: none; }
+  .fold-detail summary h3::before { content: "▸ "; color: var(--text-secondary); font-size: 12px; }
+  .fold-detail[open] summary h3::before { content: "▾ "; }
+  .fold-detail[open] summary { margin-bottom: 10px; }
   .linkbtn.small { font-size: 12px; }
-  .ref { display: flex; gap: 10px; align-items: baseline; height: 36px; }
   .layout { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
   .editor { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px; max-height: calc(100vh - 140px); overflow-y: auto; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .suffix { position: relative; }
   .suffix em { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); pointer-events: none; }
   .suffix .input { padding-right: 28px; }
   .suffix.small .input { height: 32px; line-height: 30px; }
   input[type="range"] { width: 100%; accent-color: var(--accent); }
   .section { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 14px; }
-  .section-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .section-head .num { white-space: nowrap; font-size: 13px; }
+  .editor > .section:first-child { border-top: none; padding-top: 0; }
   h4 { margin: 0; font-size: 13px; font-weight: 600; display: inline; }
   summary { cursor: pointer; }
+  details.section summary { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .section .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .contrib { display: grid; grid-template-columns: auto 1fr 110px; gap: 10px; align-items: center; }
   .contrib.add { grid-template-columns: 1fr; }
   .contrib.add .input { height: 32px; line-height: 30px; font-size: 13px; }
@@ -652,11 +701,6 @@
   .assump { display: grid; grid-template-columns: 1fr 86px 86px 28px; gap: 6px; align-items: center; }
   .tiny { padding: 2px 6px; }
   .results { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
-  .kpi { padding: 16px; display: flex; flex-direction: column; gap: 4px; }
-  .label { font-size: 12px; }
-  .big { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
-  .mid { font-size: 18px; font-weight: 600; white-space: nowrap; }
   .small { font-size: 12px; }
   .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   h3 { font-size: 15px; margin-bottom: 8px; }
@@ -679,7 +723,7 @@
   .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--text-secondary); }
   .check input { margin-top: 3px; accent-color: var(--accent); }
   .warn-list { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-  .gauge { height: 4px; background: var(--surface-3); border-radius: 2px; overflow: hidden; margin: 2px 0 2px; }
+  .gauge { height: 6px; background: var(--surface-3); border-radius: 2px; overflow: hidden; margin: 2px 0 2px; }
   .gauge span { display: block; height: 100%; background: var(--accent); }
   .right, .cmp th.right { text-align: right; }
   .note { margin: 12px 0 0; line-height: 1.5; }
