@@ -290,6 +290,15 @@ pub struct Returns {
     pub accounts: Vec<AccountReturn>,
     /// Comparaison de l'ensemble des placements (au moins 1 an d'historique).
     pub compare: Option<crate::securities::perf::Comparison>,
+    /// Taux du jour des livrets (pas de TRI : leur rendement est leur taux).
+    pub livret_rates: Vec<LivretRate>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct LivretRate {
+    pub account_id: i64,
+    pub rate: f64,
+    pub source: crate::passive::rates::RateSource,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1206,6 +1215,7 @@ fn returns(tracks: &[Track], today: NaiveDate, inflation: f64, msci: Option<&BTr
         irr: xirr(&all_flows),
         accounts,
         compare,
+        livret_rates: vec![],
     }
 }
 
@@ -1889,7 +1899,15 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         reserved_cents: c(reserved),
     };
     let debt = debt(&tracks, &budget, inp.today, inp.withholding_monthly_cents);
-    let returns = returns(&tracks, inp.today, inp.profile.inflation, inp.msci_world);
+    let mut returns = returns(&tracks, inp.today, inp.profile.inflation, inp.msci_world);
+    returns.livret_rates = tracks
+        .iter()
+        .filter(|t| t.account.kind.is_cash() && t.account.kind != AccountKind::CompteCourant)
+        .map(|t| {
+            let (rate, source) = crate::passive::rates::livret_rate(t.account.kind, inp.today, inp.profile.accounts.get(&t.account.id));
+            LivretRate { account_id: t.account.id, rate, source }
+        })
+        .collect();
     let fees = fees(&tracks, inp.profile, inp.line_fees, inp.today);
     let fire = fire(inp, &tracks, &wealth, &budget, &measured, &expenses, &savings, &fees);
     let ceilings = ceilings(&tracks, inp);

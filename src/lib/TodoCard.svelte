@@ -43,11 +43,12 @@
       <div class="title">
         <h3 id="todo-title">À faire</h3>
         <span class="muted small">
+          {#if todo.count}<b class="important">{todo.count} important{todo.count > 1 ? "s" : ""}</b>{" · "}{/if}
           {#each parts as p, i}{#if i}{" · "}{/if}<button class="link" onclick={() => openTodo(p.section)}>{p.n} {p.label}</button>{/each}
           {" · "}fiabilité de tes chiffres : {gaps.report.score} %
         </span>
       </div>
-      <button class="btn small" onclick={() => openTodo()}>Tout voir ({total})</button>
+      <button class="btn small" onclick={() => openTodo()}>Tout voir</button>
     </div>
     <ul>
       {#each rows as r (r.key)}
@@ -73,6 +74,7 @@
 
 <style>
   .todo { display: flex; flex-direction: column; gap: 10px; }
+  .important { color: var(--bad); font-weight: 600; }
   .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .title { display: flex; flex-direction: column; gap: 2px; }
   h3 { margin: 0; font-size: 15px; }

@@ -15,12 +15,12 @@
 
   const label = $derived(
     todo.count
-      ? `À faire : ${todo.count} point${todo.count > 1 ? "s" : ""}${todo.reading ? ", lecture d'un import en cours" : ""}`
+      ? `À faire : ${todo.count} point${todo.count > 1 ? "s" : ""} important${todo.count > 1 ? "s" : ""}${todo.reading ? ", lecture d'un import en cours" : ""}`
       : todo.reading ? "À faire : lecture d'un import en cours" : "À faire : rien d'urgent",
   );
 </script>
 
-<button class="pill" class:calm={!todo.count && !todo.reading} aria-expanded={nav.gapsOpen} aria-label={label}
+<button class="pill" title={label} class:calm={!todo.count && !todo.reading} aria-expanded={nav.gapsOpen} aria-label={label}
   onclick={() => openTodo(todo.reading ? "reprendre" : null)}>
   {#if todo.reading}
     <span class="spin" aria-hidden="true"></span>

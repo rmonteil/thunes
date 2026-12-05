@@ -390,6 +390,9 @@
           <h4>Versements mensuels</h4>
           <span class="muted num">{money0(totalMonthly)} / mois</span>
         </div>
+        {#if s.id === "actuel"}
+          <p class="muted small">Au départ : ce que tu épargnes aujourd'hui (hors capital de crédit, déjà compté), sur le Livret A puis, une fois plein, sur l'enveloppe choisie dans « Fiscalité et plafonds ».</p>
+        {/if}
         {#each editorKinds as k (k)}
           <div class="contrib">
             <span class="dot" style:background={categoryColorVar(KIND_CATEGORY[k])}></span>

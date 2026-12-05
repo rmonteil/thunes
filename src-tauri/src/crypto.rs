@@ -48,6 +48,11 @@ pub struct PlatformView {
     api_balances_on: Option<NaiveDate>,
     /// Jetons dont la quantité lue par l'API diffère de l'historique.
     gaps: Vec<Gap>,
+    /// Valeur du compte dans le patrimoine (dernière valeur connue), pour repérer
+    /// une valeur saisie à la main qui ne suit plus l'historique.
+    account_value_cents: Option<Cents>,
+    /// Historique sans trou : la valeur du compte peut en être tirée.
+    history_complete: bool,
 }
 
 /// Écart de quantité entre le solde de l'API et l'historique, pour un jeton.
@@ -141,6 +146,17 @@ pub fn platform_account(s: &Store, platform: &str, create: bool) -> Result<Optio
     Ok(Some(s.create_account(&NewAccount { name, institution: label, kind: AccountKind::Crypto })?))
 }
 
+/// Plateformes dont l'historique a un trou (leur valeur n'en est pas tirée).
+fn incomplete_platforms(report: &Report, txs: &[Tx]) -> HashSet<String> {
+    let platform_of: HashMap<i64, &str> = txs.iter().map(|t| (t.id, t.platform.as_str())).collect();
+    report
+        .issues
+        .iter()
+        .filter(|i| i.code == "missing_history")
+        .filter_map(|i| i.tx_id.and_then(|id| platform_of.get(&id).map(|p| p.to_string())))
+        .collect()
+}
+
 pub(crate) fn compute(s: &Store) -> Result<(Report, Vec<Tx>)> {
     let txs = s.list_crypto_txs()?;
     let prices = s.crypto_prices()?;
@@ -219,6 +235,7 @@ fn view(s: &Store) -> Result<CryptoView> {
         }
     }
     let now = report.history.last().map(|s| s.by_location.clone()).unwrap_or_default();
+    let incomplete = incomplete_platforms(&report, &txs);
     let mut platforms = Vec::new();
     for p in names {
         let account = platform_account(s, &p, false)?;
@@ -238,6 +255,10 @@ fn view(s: &Store) -> Result<CryptoView> {
             continue;
         }
         let (api_balances_on, gaps) = if link_id.is_some() { balance_gaps(s, &p, &report)? } else { (None, vec![]) };
+        let account_value_cents = match &account {
+            Some(a) => s.list_valuations(a.id)?.into_iter().max_by_key(|v| v.date).map(|v| v.value_cents),
+            None => None,
+        };
         platforms.push(PlatformView {
             api_balances_on,
             gaps,
@@ -249,6 +270,8 @@ fn view(s: &Store) -> Result<CryptoView> {
             info,
             value_cents: now.get(&p).copied().unwrap_or(0),
             synced_cents: synced,
+            account_value_cents,
+            history_complete: !incomplete.contains(&p),
             platform: p,
         });
     }
@@ -509,5 +532,27 @@ pub fn crypto_forget_platform(state: State<'_, AppState>, platform: String) -> R
         let (report, txs) = compute(s)?;
         apply_to_accounts(s, &report, &txs)?;
         Ok(n)
+    })
+}
+
+/// L'historique fait foi pour une plateforme : les valeurs saisies à la main sur
+/// son compte sont retirées, puis le compte est recalculé (créé au besoin).
+/// Une plateforme connectée garde la valeur lue par l'API.
+#[tauri::command]
+pub fn crypto_use_history(state: State<'_, AppState>, platform: String) -> Result<()> {
+    state.with_store(|s| {
+        if link_for(s, &platform)?.is_some() {
+            return Err(Error::Invalid("Ce compte est connecté : sa valeur vient de l'API.".into()));
+        }
+        let (report, txs) = compute(s)?;
+        if incomplete_platforms(&report, &txs).contains(&platform) {
+            return Err(Error::Invalid("L'historique de cette plateforme a un trou : complète-le d'abord.".into()));
+        }
+        if let Some(a) = platform_account(s, &platform, true)? {
+            for v in s.list_valuations(a.id)?.into_iter().filter(|v| v.source != HISTORY_SOURCE) {
+                s.delete_valuation(v.id)?;
+            }
+        }
+        apply_to_accounts(s, &report, &txs)
     })
 }

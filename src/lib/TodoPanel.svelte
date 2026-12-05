@@ -39,6 +39,7 @@
   const count = (w: GapWeight) => todo.missing.filter((g) => g.weight === w).length;
   const fix = (g: DataGap) => g.fix && runFix(g.fix, handlers);
   const dismissedSoon = $derived((report?.dismissed ?? []).filter((g) => g.area === "echeances"));
+  const todoTotal = $derived(todo.soon.length + todo.resume.length + todo.missing.length);
   const dismissedMissing = $derived((report?.dismissed ?? []).filter((g) => g.area !== "echeances"));
 
   function resume(kind: string) {
@@ -62,6 +63,16 @@
 {#if gaps.note}<p class="ok small">{gaps.note}</p>{/if}
 {#if gaps.error}<p class="error small">{gaps.error}</p>{/if}
 
+{#if todoTotal}
+  <p class="summary">
+    {#if todo.count}<b>{todo.count} point{todo.count > 1 ? "s" : ""} important{todo.count > 1 ? "s" : ""}</b> (le nombre de la pastille){todoTotal > todo.count ? ` · ${todoTotal - todo.count} autre${todoTotal - todo.count > 1 ? "s" : ""} à faire quand tu veux` : ""}.
+    {:else}Rien d'urgent · {todoTotal} point{todoTotal > 1 ? "s" : ""} à faire quand tu veux.{/if}
+  </p>
+{/if}
+
+{#if !todo.soon.length && !dismissedSoon.length}
+  <p class="empty-line" id="todo-bientot">✓ <b>Bientôt</b> : aucune échéance dans les semaines qui viennent.</p>
+{:else}
 <section class="card" id="todo-bientot" aria-labelledby="todo-bientot-h">
   <h3 id="todo-bientot-h">Bientôt <span class="muted small">{todo.soon.length || ""}</span></h3>
   <p class="muted small">Ce qui a une date : versement PER avant le 31 décembre, déclarations, découvert prévu, 5 ans d'un PEA ou 8 ans d'une assurance vie. « C'est fait » le range jusqu'à la prochaine fois.</p>
@@ -85,7 +96,11 @@
     </details>
   {/if}
 </section>
+{/if}
 
+{#if !todo.resume.length}
+  <p class="empty-line" id="todo-reprendre">✓ <b>À reprendre</b> : rien en cours, tout ce que tu as commencé est terminé.</p>
+{:else}
 <section class="card" id="todo-reprendre" aria-labelledby="todo-reprendre-h">
   <h3 id="todo-reprendre-h">À reprendre <span class="muted small">{todo.resume.length || ""}</span></h3>
   <p class="muted small">Ce que tu as commencé sans le terminer, gardé dans ton coffre chiffré là où tu t'es arrêté : saisies, imports, fichiers lus à vérifier. Rien de cela n'est encore dans tes chiffres.</p>
@@ -120,10 +135,9 @@
         </li>
       {/each}
     </ul>
-  {:else}
-    <p class="small">✓ Rien en cours : tout ce que tu as commencé est terminé.</p>
   {/if}
 </section>
+{/if}
 
 {#if report}
   <section class="card" id="todo-completer" aria-labelledby="todo-completer-h">
@@ -174,6 +188,8 @@
   h4 { margin: 8px 0 0; font-size: 13px; display: flex; gap: 8px; align-items: baseline; color: var(--text-secondary); }
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
   p { margin: 0; }
+  .summary { font-size: 14px; }
+  .empty-line { font-size: 13px; color: var(--text-secondary); padding: 10px 16px; border: 1px dashed var(--border); border-radius: 10px; scroll-margin-top: 12px; }
   .work { gap: 8px; }
   .work li { display: flex; gap: 10px; align-items: center; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
   .what { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; font-size: 13px; }

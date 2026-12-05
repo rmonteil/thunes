@@ -68,8 +68,16 @@
   // Mes comptes en un seul tableau : rendement, frais (l'estimation unique du moteur)
   // et reste à verser viennent des indicateurs, compte par compte.
   const irrOf = (id: number) => ind?.returns.accounts.find((a) => a.account_id === id)?.irr ?? null;
+  const livretOf = (id: number) => ind?.returns.livret_rates?.find((l) => l.account_id === id) ?? null;
+  const RATE_SOURCE = { reglemente: "Taux réglementé du jour", ouverture: "Taux du PEL, fixé à son ouverture", saisi: "Taux saisi sur la fiche du compte", suppose: "Taux supposé : précise-le sur la fiche du compte" } as const;
   const feeOf = (id: number) => ind?.fees.accounts.find((f) => f.account_id === id) ?? null;
   const roomOf = (id: number) => ind?.ceilings.accounts.find((c) => c.account_id === id) ?? null;
+  /** Détail du plafond, dans l'infobulle de « Reste à verser » (la seule place de cette info). */
+  function roomTitle(c: NonNullable<ReturnType<typeof roomOf>>) {
+    const used = `${money0(c.used_cents)} sur un plafond de ${money0(c.limit_cents)}`;
+    if (c.room_cents > 0) return `${used}${c.from_invested ? " (versements)" : " (d'après la valeur, intérêts compris)"} : encore ${money0(c.room_cents)} de versements possibles.`;
+    return c.from_invested ? `Plafond de versements atteint (${used}).` : `Plafond atteint grâce aux intérêts (${used}) : plus de versement possible, mais rien à retirer, les intérêts continuent de courir.`;
+  }
   const rate = (x: number | null | undefined, digits = 1) =>
     x === null || x === undefined ? "—" : `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: digits, minimumFractionDigits: digits })} %`;
   let showArchived = $state(false);
@@ -377,6 +385,7 @@
   {@const irr = irrOf(s.account.id)}
   {@const fee = feeOf(s.account.id)}
   {@const room = roomOf(s.account.id)}
+  {@const livret = livretOf(s.account.id)}
   <tr class:archived={s.account.archived} onclick={() => onOpen(s.account)}>
     <td>
       <div class="acc">
@@ -405,13 +414,17 @@
     </td>
     <td class="right num">
       {money0(s.value_cents)}
+      {#if s.loan_cents}
+        <div class="small muted nowrap" title="Valeur du bien moins le capital restant dû : c'est ce qui t'appartient vraiment.">{money0(s.value_cents + s.loan_cents)} brut</div>
+        <div class="small muted nowrap">− {money0(s.loan_cents)} de crédit</div>
+      {/if}
       {#if s.weight < 0.9999}
         <div class="small muted" title="Part comptée dans le périmètre affiché">{shareOf(s.weight)} de {money0(s.full_value_cents)}</div>
       {/if}
       {#if !s.last_date}
         <div><span class="pill-warn">jamais mis à jour</span></div>
       {:else if !s.account.archived && !s.account.link_id && daysSince(s.last_date) > STALE_DAYS}
-        <div><span class="pill-warn" title="Dernière valeur : {date(s.last_date)}">à mettre à jour</span></div>
+        <div><span class="pill-warn" title="Dernière valeur : {date(s.last_date)}. Ouvre la fiche pour l'actualiser.">à actualiser</span></div>
       {:else}
         <div class="small muted" title={date(s.last_date)}>{relDays(s.last_date)}</div>
       {/if}
@@ -429,15 +442,19 @@
         <span class="muted">—</span>
       {/if}
     </td>
-    <td class="right num" class:up={(irr ?? 0) > 0} class:down={(irr ?? 0) < 0}>{irr === null ? "—" : rate(irr)}</td>
+    {#if irr === null && livret}
+      <td class="right num"><span class:est={livret.source === "suppose"} title="{RATE_SOURCE[livret.source]}. Les livrets n'ont pas de plus-value : leur rendement est leur taux.">{(livret.rate * 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %</span><div class="small muted">taux</div></td>
+    {:else}
+      <td class="right num" class:up={(irr ?? 0) > 0} class:down={(irr ?? 0) < 0}>{irr === null ? "—" : rate(irr)}</td>
+    {/if}
     <td class="right num">
       {#if fee && fee.fee > 0}
-        <span class:est={fee.estimated} title={fee.estimated ? `Estimés : ${fee.fee_label}` : "Frais saisis"}>{rate(fee.fee, 2)}</span>
+        <span class="nowrap" class:est={fee.estimated} title={fee.estimated ? `Estimés : ${fee.fee_label}` : "Frais saisis"}>{rate(fee.fee, 2)}</span>
         <div class="small muted">{money0(fee.annual_cents)}</div>
       {:else}<span class="muted">—</span>{/if}
     </td>
     <td class="right num">
-      {#if room}{room.room_cents > 0 ? money0(room.room_cents) : "plein"}{:else}<span class="muted">—</span>{/if}
+      {#if room}<span title={roomTitle(room)}>{room.room_cents > 0 ? money0(room.room_cents) : "plein"}</span>{:else}<span class="muted">—</span>{/if}
     </td>
   </tr>
 {/snippet}
@@ -513,7 +530,7 @@
   </table>
   </div>
   {#if ind && ind.fees.accounts.some((f) => f.estimated && f.fee > 0)}
-    <p class="muted small foot">Frais en italique : estimés (frais de tes fonds, sinon tarif habituel de l'établissement, sinon moyenne du marché). Ouvre le compte pour saisir les frais réels.</p>
+    <p class="muted small foot">Frais en italique : estimés (frais de tes fonds, sinon tarif habituel de l'établissement, sinon moyenne du marché). Ouvre le compte pour saisir les frais réels.{#if data.accounts.some((a) => a.loan_cents)} Les crédits immobiliers sont déduits de leur bien (valeur brute et crédit sous la valeur), c'est pourquoi ils ne figurent pas dans les Dettes.{/if}</p>
   {/if}
 </section>
 {/if}
@@ -564,7 +581,7 @@
   .acc { display: flex; align-items: center; gap: 10px; }
   .pill-warn {
     display: inline-block; margin-top: 3px; font-size: 12px; color: var(--warn);
-    border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 999px; padding: 0 7px;
+    border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 999px; padding: 0 7px; white-space: nowrap;
   }
   .row-link { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
   .row-link:hover { text-decoration: underline; }
@@ -596,6 +613,7 @@
   tr.group th.up { color: var(--good); }
   tr.group th.down { color: var(--bad); }
   tbody.grp td:first-child { padding-left: 44px; }
+  .nowrap { white-space: nowrap; }
   .group-link { margin-left: 4px; font-weight: 400; font-size: 12px; }
   tr.group th.archived-head { background: none; font-size: 12px; font-weight: 600; color: var(--text-secondary); box-shadow: none; padding-top: 18px; }
   .auto { color: var(--text-muted); font-size: 12px; margin-left: 6px; }

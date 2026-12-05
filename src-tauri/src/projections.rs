@@ -90,14 +90,23 @@ fn with_reference(mut sc: Scenario, reference: f64) -> Scenario {
     sc
 }
 
-fn default_scenario() -> Scenario {
+/// Scénario de départ : « si tu continues comme aujourd'hui ». L'épargne mesurée
+/// par Thunes, moins le capital de crédit remboursé (déjà porté par le tableau
+/// d'amortissement), va sur le Livret A puis, au-delà de son plafond, sur
+/// l'enveloppe choisie (assurance vie par défaut).
+fn default_scenario(monthly_savings_cents: i64) -> Scenario {
+    let mut monthly = BTreeMap::new();
+    let saved = (monthly_savings_cents.max(0) as f64 / 1_000.0).round() as i64 * 1_000;
+    if saved > 0 {
+        monthly.insert(AccountKind::LivretA, saved);
+    }
     Scenario {
         id: "actuel".into(),
         name: "Situation actuelle".into(),
         horizon_years: 20,
         inflation: 0.02,
         inflation_custom: false,
-        monthly: BTreeMap::new(),
+        monthly,
         contribution_growth: 0.0,
         assumptions: BTreeMap::new(),
         goal_cents: None,
@@ -168,13 +177,19 @@ pub fn projection_context(state: State<'_, AppState>, scope: Option<Scope>) -> R
     state.with_store(|s| {
         let reference = s.finance_profile()?.inflation;
         let scenarios = load_scenarios(s, reference)?;
-        let tax = crate::salary::household_tax(s, &scope, Local::now().date_naive())?.estimate;
+        let today = Local::now().date_naive();
+        let tax = crate::salary::household_tax(s, &scope, today)?.estimate;
+        let savings = if scenarios.is_empty() {
+            crate::finance::indicators_for(s, &scope, today).map(|i| i.savings.monthly_cents - i.savings.loan_principal_cents).unwrap_or(0)
+        } else {
+            0
+        };
         Ok(ProjectionContext {
             current_tmi: tax.as_ref().map(|t| t.marginal_rate),
             current_tmi_from_notice: tax.as_ref().is_some_and(|t| t.from_notice),
             positions: positions(s, &scope)?,
             defaults: AccountKind::ALL.iter().map(|k| (*k, projection::default_assumption(*k))).collect(),
-            scenarios: if scenarios.is_empty() { vec![with_reference(default_scenario(), reference)] } else { scenarios },
+            scenarios: if scenarios.is_empty() { vec![with_reference(default_scenario(savings), reference)] } else { scenarios },
             ceilings: AccountKind::ALL
                 .iter()
                 .filter_map(|k| projection::deposit_ceiling_cents(*k).map(|c| (*k, c)))

@@ -120,6 +120,8 @@ export interface AccountSummary {
   /** Valeur du compte entier (bien : net du crédit). */
   full_value_cents: number;
   owners: Owner[];
+  /** Bien financé à crédit : capital restant dû (même quote-part que la valeur, déjà déduit). */
+  loan_cents?: number | null;
 }
 
 export interface Dashboard {
@@ -486,6 +488,10 @@ export interface CryptoPlatform {
   info: CryptoPlatformInfo;
   value_cents: number;
   synced_cents: number | null;
+  /** Valeur du compte dans le patrimoine (dernière connue). */
+  account_value_cents: number | null;
+  /** Historique sans trou : la valeur du compte peut en être tirée. */
+  history_complete: boolean;
   api_balances_on: string | null;
   gaps: { asset: string; api_qty: number; history_qty: number; value_cents: number | null }[];
 }
@@ -1254,6 +1260,8 @@ export interface Indicators {
       compare: Comparison | null;
     }[];
     compare: Comparison | null;
+    /** Taux du jour des livrets (leur rendement est leur taux). */
+    livret_rates: { account_id: number; rate: number; source: "reglemente" | "ouverture" | "saisi" | "suppose" }[];
   };
   fees: {
     annual_cents: number;
@@ -1874,6 +1882,8 @@ export const api = {
     invoke<void>("crypto_review", { review }),
   cryptoSetPlatform: (info: CryptoPlatformInfo) => invoke<void>("crypto_set_platform", { info }),
   cryptoForgetPlatform: (platform: string) => invoke<number>("crypto_forget_platform", { platform }),
+  /** L'historique fait foi : retire les valeurs saisies à la main du compte de la plateforme. */
+  cryptoUseHistory: (platform: string) => invoke<void>("crypto_use_history", { platform }),
   bankSetup: (appId: string, privateKey: string) => invoke<BankSetup>("bank_setup", { appId, privateKey }),
   bankAuthorize: (input: {
     link_id?: number;

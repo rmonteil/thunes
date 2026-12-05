@@ -46,7 +46,7 @@
                 {p ? TYPES[p.property_type] ?? "Bien" : "Bien"}{p?.commune_name ? ` · ${p.commune_name}` : ""}{p?.surface_m2 ? ` · ${p.surface_m2} m²` : ""}{p && USAGES[p.usage] ? ` · ${USAGES[p.usage]}` : ""}
               </div>
             </td>
-            <td class="right num">{money0(s.value_cents)}{#if s.weight < 0.9999}<div class="muted small">ta part</div>{/if}</td>
+            <td class="right num">{money0(s.value_cents)}{#if s.loan_cents}<div class="muted small">{money0(s.value_cents + s.loan_cents)} − {money0(s.loan_cents)} de crédit</div>{/if}{#if s.weight < 0.9999}<div class="muted small">ta part</div>{/if}</td>
           </tr>
         {/each}
       </tbody>
