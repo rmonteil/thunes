@@ -18,6 +18,7 @@
   import { amountField, money, money0, moneyCompact, parseAmount, percent, shareOf, today } from "./format";
   import { go, nav, openBudgetEditor, openFreelance, openImport, openTax } from "./nav.svelte";
   import { loadGaps } from "./gaps.svelte";
+  import { hostImport, importJob, runImport } from "./imports.svelte";
   import { cssVar } from "./theme.svelte";
 
   let {
@@ -255,7 +256,10 @@
   // Ajoute les bulletins lus à la file, sans doublon (côté coffre).
   async function enqueue(found: QueuedPayslip[], includeSaved: boolean) {
     if (editing?.draft) await persist();
-    const res = await api.enqueuePayslips(found, includeSaved);
+    enqueued(await api.enqueuePayslips(found, includeSaved), includeSaved);
+  }
+  type Enqueued = Awaited<ReturnType<typeof api.enqueuePayslips>>;
+  function enqueued(res: Enqueued, includeSaved: boolean) {
     queue = editing?.draft ? res.queue.slice(1) : res.queue;
     const parts: string[] = [];
     if (res.added) parts.push(res.added > 1 ? `${res.added} bulletins ajoutés à la vérification.` : "1 bulletin ajouté à la vérification.");
@@ -278,45 +282,58 @@
 
   let fileInput: HTMLInputElement | undefined = $state();
   const PAYSLIP_FILES = [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"];
-  let progress = $state({ done: 0, total: 0 });
+  // La lecture (OCR des scans compris) se fait hors de l'écran : on peut changer
+  // de page, elle continue et les bulletins lus partent dans la file à vérifier.
+  const job = $derived(importJob("payslips"));
+  const progress = $derived({ done: job?.done ?? 0, total: job?.total ?? 0 });
+  $effect(() => {
+    reading = job?.phase === "lecture";
+  });
+  hostImport("payslips", {
+    flush: async () => {
+      if (editing?.draft) await persist();
+    },
+    ready: (j) => {
+      readErrors = j.errors;
+      const res = j.result as Enqueued | undefined;
+      if (res) enqueued(res, false);
+      else loadQueue();
+    },
+  });
   async function pickFiles(files: FileList | File[] | null) {
-    if (!files?.length) return;
-    reading = true;
+    if (!files?.length || reading) return;
     readErrors = [];
-    const list = Array.from(files);
-    progress = { done: 0, total: list.length };
     importNote = "";
     savedSkipped = [];
-    const found: QueuedPayslip[] = [];
-    // Deux fichiers à la fois : un scan prend quelques secondes à lire.
-    let nextIndex = 0;
-    async function worker() {
-      while (nextIndex < list.length) {
-        const f = list[nextIndex++];
-        try {
-          const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
-          const drafts = await api.payslipRead(bytes);
-          drafts.forEach((draft, i) => found.push({ file: drafts.length > 1 ? `${f.name} (bulletin ${i + 1} sur ${drafts.length})` : f.name, draft }));
-        } catch (e) {
-          readErrors.push(`${f.name} : ${errorMessage(e)}`);
-        }
-        progress.done++;
-      }
-    }
-    await Promise.all([worker(), worker()]);
-    reading = false;
+    const list = Array.from(files);
     if (fileInput) fileInput.value = "";
-    readErrors.sort();
-    // Employeur illisible sur un scan : celui des autres bulletins du lot (le plus fréquent).
-    const counts = new Map<string, number>();
-    for (const f of found) if (f.draft.payslip.employer) counts.set(f.draft.payslip.employer, (counts.get(f.draft.payslip.employer) ?? 0) + 1);
-    const usual = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ov?.payslips[0]?.employer ?? "";
-    for (const f of found) if (!f.draft.payslip.employer && usual) f.draft.payslip.employer = usual;
-    try {
-      if (found.length) await enqueue(found, false);
-    } catch (e) {
-      error = errorMessage(e);
-    }
+    const usualBefore = ov?.payslips[0]?.employer ?? "";
+    runImport<File, QueuedPayslip>({
+      kind: "payslips",
+      label: "Bulletins de paie",
+      items: list,
+      concurrency: 2,
+      read: async (f) => {
+        const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
+        const drafts = await api.payslipRead(bytes);
+        return drafts.map((draft, i) => ({ file: drafts.length > 1 ? `${f.name} (bulletin ${i + 1} sur ${drafts.length})` : f.name, draft }));
+      },
+      finish: async (found) => {
+        // Employeur illisible sur un scan : celui des autres bulletins du lot (le plus fréquent).
+        const counts = new Map<string, number>();
+        for (const f of found) if (f.draft.payslip.employer) counts.set(f.draft.payslip.employer, (counts.get(f.draft.payslip.employer) ?? 0) + 1);
+        const usual = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? usualBefore;
+        for (const f of found) if (!f.draft.payslip.employer && usual) f.draft.payslip.employer = usual;
+        if (!found.length) return { note: "aucun bulletin lu" };
+        const res = await api.enqueuePayslips(found, false);
+        const n = res.added + res.already_queued;
+        loadGaps();
+        return {
+          note: n ? `${n} bulletin${n > 1 ? "s" : ""} à vérifier` : "déjà tous enregistrés",
+          result: res,
+        };
+      },
+    });
   }
 
   function setAmount(key: keyof Payslip, raw: string, input: HTMLInputElement) {

@@ -20,6 +20,7 @@
   } from "./api";
   import { dropzone } from "./drop.svelte";
   import { DraftKeeper, takeResume } from "./drafts.svelte";
+  import { hostImport, imports, runImport } from "./imports.svelte";
   import { amountField, date, money0, parseAmount, shareOf } from "./format";
   import { RETIREMENT_HELP as H } from "./help";
   import { go, nav, openPerson, openPayslipForm } from "./nav.svelte";
@@ -122,22 +123,46 @@
 
   // ------------------------------------------------------------ import du relevé
 
+  // Lecture (OCR comprise) hors de l'écran : on peut changer de page, le relevé lu
+  // est gardé en brouillon et retrouvé ici.
+  const job = $derived(imports.jobs.find((j) => j.kind.startsWith("retirement-import:")));
+  $effect(() => {
+    reading = job?.phase === "lecture";
+  });
+  hostImport((k) => k.startsWith("retirement-import:"), {
+    ready: (j) => {
+      readError = j.errors[0] ?? "";
+      const r = j.result as { file: string; draft: StatementDraft } | undefined;
+      if (!r) return;
+      const id = Number(j.kind.split(":")[1]);
+      if (id !== selected && ov?.persons.some((p) => p.person.id === id)) {
+        selected = id;
+        pick();
+      }
+      if (id === selected) {
+        imported = r;
+        keeper.start();
+      }
+    },
+  });
   async function readFiles(files: FileList | File[] | null) {
     const f = files?.[0];
-    if (!f || !rec) return;
-    reading = true;
+    if (!f || !rec || reading) return;
     readError = "";
-    try {
-      const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
-      const draft = await api.retirementRead(bytes);
-      imported = { file: f.name, draft };
-      keeper.start();
-    } catch (e) {
-      readError = `${f.name} : ${errorMessage(e)}`;
-    } finally {
-      reading = false;
-      if (fileInput) fileInput.value = "";
-    }
+    if (fileInput) fileInput.value = "";
+    const kind = `retirement-import:${selected ?? 0}`;
+    const who = current && (ov?.persons.length ?? 0) > 1 ? ` de ${current.person.name}` : "";
+    runImport<File, { file: string; draft: StatementDraft }>({
+      kind,
+      label: "Relevé de carrière",
+      items: [f],
+      read: async (f) => [{ file: f.name, draft: await api.retirementRead(Array.from(new Uint8Array(await f.arrayBuffer()))) }],
+      finish: async ([r]) => {
+        if (!r) return { note: "" };
+        await api.saveDraft({ kind, title: `Relevé de carrière${who} à vérifier`, summary: `${r.file} : ${r.draft.found} valeurs lues`, updated_at: "", data: r });
+        return { note: `${r.draft.found} valeurs lues, à vérifier`, result: r };
+      },
+    });
   }
 
   function acceptImport() {

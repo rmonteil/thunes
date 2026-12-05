@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { cmd: string; args: unknown }[] = [];
 let readMonth = "2026-04";
+/** Lecture d'un scan qui prend du temps : relâchée par le test. */
+let gate: Promise<void> | null = null;
 // File « à vérifier » telle que le coffre la garde.
 let stored: { file: string; draft: { payslip: { month: string } } }[] = [];
 const slip = {
@@ -55,6 +57,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "salary_overview":
         return overview;
       case "payslip_read":
+        if (gate) await gate;
         if (readMonth !== "2026-04")
           return [{ payslip: { ...slip, id: 0, month: readMonth, net_before_tax_cents: null, tax_cents: null, tax_rate: null, health_cents: null }, evidence: {}, notes: [], person_guessed: true, ocr: false, found: 1 }];
         return [{ payslip: { ...slip, id: 0, month: "2026-04" }, evidence: { net_paid: "NET PAYÉ EN EUROS 3 059,25" }, notes: [], person_guessed: true, ocr: false, found: 1 }];
@@ -93,6 +96,8 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("../lib/Chart.svelte", async () => await import("./ChartStub.svelte"));
 
 import Salary from "../lib/Salary.svelte";
+import ImportJobs from "../lib/ImportJobs.svelte";
+import { imports } from "../lib/imports.svelte";
 
 async function settle() {
   for (let i = 0; i < 5; i++) {
@@ -109,6 +114,8 @@ describe("écran Salaire", () => {
     calls.length = 0;
     readMonth = "2026-04";
     stored = [];
+    gate = null;
+    imports.jobs = [];
     target = document.body.appendChild(document.createElement("div"));
   });
   afterEach(() => {
@@ -194,6 +201,45 @@ describe("écran Salaire", () => {
     drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
     expect(drawer.textContent).toContain("bulletin-avril.pdf");
     // Rien n'a été enregistré en chemin
+    expect(calls.filter((c) => c.cmd === "save_payslip")).toHaveLength(0);
+  });
+
+  it("continue la lecture quand on change de page, la montre dans le menu et la retrouve au retour", async () => {
+    let release!: () => void;
+    gate = new Promise<void>((r) => (release = r));
+    app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
+    await settle();
+    const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([new Uint8Array([37, 80, 68, 70])], "scan-avril.pdf", { type: "application/pdf" });
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array([37, 80, 68, 70]).buffer });
+    Object.defineProperty(input, "files", { value: [file] });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    flushSync();
+    expect(target.textContent).toContain("Lecture 0 sur 1");
+    // Changement de page : l'écran disparaît, la lecture continue.
+    unmount(app);
+    target.innerHTML = "";
+    app = mount(ImportJobs, { target });
+    flushSync();
+    expect(target.textContent).toContain("Bulletins de paie");
+    expect(target.textContent).toContain("Lecture en cours");
+    release();
+    await settle();
+    flushSync();
+    // Rangée dans la file à vérifier du coffre, sans l'écran.
+    expect(stored).toHaveLength(1);
+    expect(target.textContent).toContain("1 bulletin à vérifier");
+    unmount(app);
+    target.innerHTML = "";
+    // Retour sur la page : le bulletin lu s'ouvre pour vérification.
+    app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
+    await settle();
+    flushSync();
+    const drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
+    expect(drawer).not.toBeNull();
+    expect(drawer.textContent).toContain("scan-avril.pdf");
+    expect(imports.jobs).toHaveLength(0);
     expect(calls.filter((c) => c.cmd === "save_payslip")).toHaveLength(0);
   });
 

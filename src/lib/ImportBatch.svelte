@@ -13,6 +13,7 @@
   } from "./api";
   import { KIND_LABELS, date, money } from "./format";
   import { DraftKeeper } from "./drafts.svelte";
+  import { hostImport, importJob, reading, runImport } from "./imports.svelte";
   import SavedBadge from "./SavedBadge.svelte";
 
   let {
@@ -36,7 +37,8 @@
     /** Déjà enregistré (sorti du brouillon). */
     saved?: boolean;
   }
-  type SavedItem = Pick<Item, "section" | "accountId" | "chosen" | "include">;
+  /** `fresh` : lu en arrière-plan, pas encore contrôlé (sa case suivra le contrôle). */
+  type SavedItem = Pick<Item, "section" | "accountId" | "chosen" | "include"> & { fresh?: boolean };
   interface BatchDraft {
     items: SavedItem[];
     failures: { name: string; error: string }[];
@@ -82,32 +84,78 @@
 
   const groupKey = (s: BatchSection) => s.parsed.account_hint ?? `${s.parsed.institution ?? "?"}#${s.file_name}#${s.index}`;
 
-  async function readAll() {
-    progress = { done: 0, total: files.length, phase: "lecture" };
-    const read: Item[] = [];
-    const draft = await keeper.load();
-    if (draft) {
-      for (const it of draft.data.items) read.push({ ...it, analysis: null, open: false });
-      failures = draft.data.failures ?? [];
-      newAccounts = draft.data.newAccounts ?? {};
-      acceptErrors = draft.data.acceptErrors ?? false;
-    }
-    const known = new Set(read.map((it) => itemKey(it.section)));
-    for (const k of known) restored.add(k);
-    for (const f of files) {
-      try {
-        const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
-        const sections = await api.importBatchRead(f.name, bytes);
+  // La lecture des fichiers se fait hors de l'écran (imports.svelte.ts) : on peut
+  // changer de page, elle continue, et les relevés lus sont ajoutés au brouillon.
+  // L'écran (ouvert ou rouvert plus tard) repart toujours de ce brouillon.
+  const job = $derived(importJob("import-batch"));
+  $effect(() => {
+    if (job?.phase === "lecture") progress = { done: job.done, total: job.total, phase: "lecture" };
+  });
+  hostImport("import-batch", {
+    flush: () => keeper.flush(),
+    ready: () => {
+      loadDraft();
+    },
+  });
+
+  function readAll() {
+    if (files.length && !reading("import-batch")) startReading(files);
+    else if (!reading("import-batch")) loadDraft();
+    else progress = { done: job?.done ?? 0, total: job?.total ?? 0, phase: "lecture" };
+  }
+
+  function startReading(list: File[]) {
+    progress = { done: 0, total: list.length, phase: "lecture" };
+    runImport<File, BatchSection>({
+      kind: "import-batch",
+      label: "Relevés",
+      items: list,
+      read: (f) => f.arrayBuffer().then((b) => api.importBatchRead(f.name, Array.from(new Uint8Array(b)))),
+      finish: async (sections, errors) => {
+        const d = await api.getDraft<BatchDraft>("import-batch");
+        const saved: SavedItem[] = d?.data.items ?? [];
+        const known = new Set(saved.map((it) => itemKey(it.section)));
+        let added = 0;
         for (const s of sections) {
           // Relevé déjà dans le brouillon : on garde ses choix.
           if (known.has(itemKey(s))) continue;
           known.add(itemKey(s));
-          read.push({ section: s, accountId: s.account_id ?? NEW, chosen: false, analysis: null, include: true, open: false });
+          saved.push({ section: s, accountId: s.account_id ?? NEW, chosen: false, include: true, fresh: true });
+          added++;
         }
-      } catch (e) {
-        failures.push({ name: f.name, error: errorMessage(e) });
+        const fails = [
+          ...(d?.data.failures ?? []),
+          ...errors.map((e) => {
+            const at = e.indexOf(" : ");
+            return at > 0 ? { name: e.slice(0, at), error: e.slice(at + 3) } : { name: "", error: e };
+          }),
+        ];
+        if (saved.length || fails.length)
+          await api.saveDraft({
+            kind: "import-batch",
+            title: `Import de ${saved.length} relevé${saved.length > 1 ? "s" : ""}`,
+            summary: "Lus, à contrôler et à valider : rien n'est enregistré avant ta validation.",
+            updated_at: "",
+            data: { items: saved, failures: fails, newAccounts: d?.data.newAccounts ?? {}, acceptErrors: d?.data.acceptErrors ?? false } satisfies BatchDraft,
+          });
+        return { note: added ? `${added} relevé${added > 1 ? "s" : ""} lu${added > 1 ? "s" : ""}, à vérifier` : "rien de nouveau" };
+      },
+    });
+  }
+
+  async function loadDraft() {
+    progress = { done: 0, total: 0, phase: "analyse" };
+    const read: Item[] = [];
+    const draft = await keeper.load();
+    restored.clear();
+    if (draft) {
+      for (const { fresh, ...it } of draft.data.items) {
+        read.push({ ...it, analysis: null, open: false });
+        if (!fresh) restored.add(itemKey(it.section));
       }
-      progress.done++;
+      failures = draft.data.failures ?? [];
+      newAccounts = draft.data.newAccounts ?? {};
+      acceptErrors = draft.data.acceptErrors ?? false;
     }
     // Les relevés d'un même numéro de compte suivent le premier compte reconnu.
     for (const it of read) {

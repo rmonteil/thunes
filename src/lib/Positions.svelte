@@ -5,6 +5,8 @@
   import { api, errorMessage, type Account, type LineChange, type ParsedLine, type PositionLine, type PositionsView, type SecImportPreview, type SecTx, type SecurityHit } from "./api";
   import { date, money, money0, parseEuros, signedMoney, today } from "./format";
   import Help from "./Help.svelte";
+  import { DraftKeeper, refreshWork } from "./drafts.svelte";
+  import { hostImport, reading as isReading, runImport } from "./imports.svelte";
   import { dropzone } from "./drop.svelte";
   import { INDICES, KIND_LABEL, SECTORS, isinProblem, looksLikeIsin, parseNumber, pct, qty, unitPrice } from "./securities";
 
@@ -53,6 +55,7 @@
       editId = null;
       preview = null;
       await load();
+      await restoreImport();
       if (view?.lines.length) refreshQuotes(false);
     });
   });
@@ -187,26 +190,82 @@
   }
 
   // ------------------------------------------------------------ import
-  let reading = $state(false);
+  // Lecture des documents hors de l'écran : on peut changer de page ou fermer la
+  // fiche, ce qui a été lu est gardé en brouillon et retrouvé ici.
+  const secKind = $derived(`securities:${account.id}`);
+  const reading = $derived(isReading(secKind));
   let preview = $state<SecImportPreview | null>(null);
   let keepTx = $state<Record<string, boolean>>({});
   let keepPos = $state<Record<string, boolean>>({});
   let fileInput: HTMLInputElement | undefined = $state();
-  async function readFiles(files: File[]) {
-    if (!files.length) return;
-    reading = true;
-    error = "";
-    try {
-      const payload = await Promise.all(files.map(async (f) => ({ name: f.name, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) })));
-      const p = await api.securitiesImportPreview(account.id, payload);
-      keepTx = Object.fromEntries(p.txs.map((t) => [t.reference, true]));
-      keepPos = Object.fromEntries(p.positions.map((x) => [x.isin, true]));
-      preview = p;
-    } catch (err) {
-      error = errorMessage(err);
-    } finally {
-      reading = false;
+  type SecDraft = { preview: SecImportPreview; keepTx: Record<string, boolean>; keepPos: Record<string, boolean> };
+  const secTitle = () => `Documents de la banque à vérifier · ${account.name}`;
+  const secSummary = (p: SecImportPreview) => `${p.txs.length} opération(s) et ${p.positions.length} ligne(s) lues, rien d'enregistré.`;
+  const keeper = new DraftKeeper<SecDraft | null>({
+    kind: () => secKind,
+    title: secTitle,
+    summary: () => (preview ? secSummary(preview) : ""),
+    data: () => (preview ? { preview, keepTx, keepPos } : null),
+    empty: (d) => d === null,
+  });
+  async function restoreImport() {
+    const d = await keeper.load();
+    if (d?.data && !preview) {
+      keepTx = d.data.keepTx;
+      keepPos = d.data.keepPos;
+      preview = d.data.preview;
     }
+  }
+  async function dropImport() {
+    const kind = secKind;
+    preview = null;
+    await keeper.finish();
+    await api.deleteDraft(kind).catch(() => {});
+    refreshWork();
+  }
+  function showPreview(p: SecImportPreview) {
+    keepTx = Object.fromEntries(p.txs.map((t) => [t.reference, true]));
+    keepPos = Object.fromEntries(p.positions.map((x) => [x.isin, true]));
+    preview = p;
+  }
+  hostImport((k) => k === `securities:${account.id}`, {
+    flush: () => keeper.flush(),
+    ready: (j) => {
+      if (j.errors.length) error = j.errors.join(" ");
+      if (j.result) showPreview(j.result as SecImportPreview);
+    },
+  });
+  function readFiles(files: File[]) {
+    if (!files.length || reading) return;
+    error = "";
+    const id = account.id;
+    const kind = secKind;
+    const title = secTitle();
+    runImport<File[], SecImportPreview>({
+      kind,
+      label: "Documents de la banque",
+      items: [files],
+      name: (fs) => fs.map((f) => f.name).join(", "),
+      read: async (fs) => {
+        const payload = await Promise.all(fs.map(async (f) => ({ name: f.name, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) })));
+        return [await api.securitiesImportPreview(id, payload)];
+      },
+      finish: async ([p]) => {
+        if (!p) return { note: "" };
+        await api.saveDraft({
+          kind,
+          title,
+          summary: secSummary(p),
+          updated_at: "",
+          data: {
+            preview: p,
+            keepTx: Object.fromEntries(p.txs.map((t) => [t.reference, true])),
+            keepPos: Object.fromEntries(p.positions.map((x) => [x.isin, true])),
+          } satisfies SecDraft,
+        });
+        return { note: `${p.txs.length + p.positions.length} élément(s) à vérifier`, result: p };
+      },
+    });
   }
   const unreadable = $derived(preview ? preview.docs.filter((d) => d.kind === "inconnu" || (!d.txs.length && !d.positions.length)) : []);
   const notes = $derived(preview ? preview.docs.flatMap((d) => d.notes.map((n) => `${d.file} : ${n}`)) : []);
@@ -217,7 +276,7 @@
     try {
       const r = await api.securitiesImportCommit(account.id, txs, positions);
       view = r.view;
-      preview = null;
+      await dropImport();
       info = `✓ ${r.saved.added} opération(s) et ${r.lines} ligne(s) enregistrées.`;
       onChanged();
       refreshQuotes(true);
@@ -411,7 +470,7 @@
       {#each unreadable as d}<small class="field-warn">{d.file} : rien n'a pu être lu.</small>{/each}
       {#each notes as n}<small class="field-warn">{n}</small>{/each}
       <div class="actions">
-        <button class="btn ghost small" onclick={() => (preview = null)}>Annuler</button>
+        <button class="btn ghost small" onclick={dropImport}>Annuler</button>
         <button class="btn primary small" disabled={!Object.values(keepTx).some(Boolean) && !Object.values(keepPos).some(Boolean)} onclick={commit}>Enregistrer</button>
       </div>
     </div>

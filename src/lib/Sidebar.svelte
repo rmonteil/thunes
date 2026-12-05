@@ -9,6 +9,7 @@
   import { gaps } from "./gaps.svelte";
   import { ago } from "./format";
   import { work } from "./drafts.svelte";
+  import ImportJobs from "./ImportJobs.svelte";
 
   let {
     household,
@@ -69,6 +70,8 @@
   </div>
 
   <div class="spacer"></div>
+
+  <ImportJobs />
 
   {#if hasLinks}
     <button class="item sync" disabled={syncing} onclick={onSync} title="Synchroniser Coinbase, Binance et les banques">
