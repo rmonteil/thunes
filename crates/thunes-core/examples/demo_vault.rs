@@ -549,7 +549,7 @@ c7,2025-09-02 08:00:00 UTC,Buy,SOL,5,EUR,€180.00,€900.00,€913.50,€13.50,
 /// import (crypto.rs `apply_to_accounts`) : une valeur par instantané, source
 /// « crypto_historique », prix de revient réparti aux dates d'opération.
 fn demo_crypto_accounts(s: &Store, coinbase: i64, today: NaiveDate) -> thunes_core::Result<()> {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
     use thunes_core::crypto::{PERSONAL, tax};
     let txs = s.list_crypto_txs()?;
     let report = tax::analyze(&txs, &s.crypto_prices()?, today);
@@ -558,25 +558,12 @@ fn demo_crypto_accounts(s: &Store, coinbase: i64, today: NaiveDate) -> thunes_co
         let a = s.create_account(&NewAccount { name: name.into(), institution: institution.into(), kind: AccountKind::Crypto })?;
         accounts.insert(platform.to_string(), a.id);
     }
-    let tx_dates: BTreeSet<NaiveDate> = txs.iter().map(|t| t.date()).collect();
-    let mut alloc: BTreeMap<String, i64> = BTreeMap::new();
-    let mut prev: Option<NaiveDate> = None;
-    for snap in &report.history {
-        let event = prev.is_none_or(|p| tx_dates.range((std::ops::Bound::Excluded(p), std::ops::Bound::Included(snap.date))).next().is_some());
-        if event {
-            let total: i64 = snap.by_location.values().sum();
-            alloc = snap
-                .by_location
-                .iter()
-                .map(|(l, v)| (l.clone(), if total > 0 { (snap.net_acquisition_cents as f64 * *v as f64 / total as f64).round() as i64 } else { 0 }))
-                .collect();
-        }
+    for (snap, alloc) in report.history.iter().zip(tax::location_costs(&report, &txs)) {
         for (loc, value) in &snap.by_location {
             if let Some(id) = accounts.get(loc) {
                 s.set_valuation_with_invested(*id, snap.date, *value, Some(alloc.get(loc).copied().unwrap_or(0)), "crypto_historique")?;
             }
         }
-        prev = Some(snap.date);
     }
     Ok(())
 }
