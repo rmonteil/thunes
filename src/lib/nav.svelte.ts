@@ -57,8 +57,10 @@ export const nav = $state<{
   cryptoTab: CryptoTab;
   /** Opération crypto à mettre en avant dans l'historique. */
   cryptoTx: number | null;
-  /** Panneau « Ce qu'il manque » ouvert. */
+  /** Tiroir « À faire » ouvert (Bientôt, À reprendre, À compléter). */
   gapsOpen: boolean;
+  /** Rubrique du tiroir « À faire » à amener à l'écran. */
+  todoSection: TodoSection | null;
   /** Formulaire à ouvrir en arrivant sur la page (bulletin, avis d'impôt, nouvelle personne). */
   intent: Intent | null;
   /** Travail à reprendre (« À reprendre ») : l'écran concerné rouvre son brouillon. */
@@ -87,6 +89,7 @@ export const nav = $state<{
   cryptoTab: "positions",
   cryptoTx: null,
   gapsOpen: false,
+  todoSection: null,
   intent: null,
   resume: null,
   dossierPart: null,
@@ -142,9 +145,17 @@ export function openNewPerson() {
   go("famille", "foyer");
 }
 
-/** Ouvre le panneau « Ce qu'il manque » (toutes les données à compléter). */
-export function openGaps() {
+export type TodoSection = "bientot" | "reprendre" | "completer";
+
+/** Ouvre le tiroir « À faire », éventuellement sur une rubrique. */
+export function openTodo(section: TodoSection | null = null) {
+  nav.todoSection = section;
   nav.gapsOpen = true;
+}
+
+/** Ouvre « À faire » sur les données à compléter (ancien « Ce qu'il manque »). */
+export function openGaps() {
+  openTodo("completer");
 }
 
 export type CryptoTab = "positions" | "historique" | "impots";

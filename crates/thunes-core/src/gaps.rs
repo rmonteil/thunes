@@ -122,6 +122,10 @@ pub struct Gap {
     pub fix: Option<Fix>,
     /// Compte concerné, pour regrouper ou filtrer.
     pub account_id: Option<i64>,
+    /// Date limite d'une échéance (rubrique « À faire bientôt ») : trie la
+    /// rubrique « Bientôt » de « À faire » et nourrit la tuile « Prochaine
+    /// échéance » de l'Accueil. Aucune pour une donnée à compléter.
+    pub due: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -268,7 +272,7 @@ impl Checker<'_> {
 
 #[allow(clippy::too_many_arguments)]
 fn gap(id: String, area: Area, weight: Weight, title: String, why: String, fix: Option<Fix>, account_id: Option<i64>) -> Option<Gap> {
-    Some(Gap { id, area, weight, title, why, fix, account_id })
+    Some(Gap { id, area, weight, title, why, fix, account_id, due: None })
 }
 
 pub fn report(inp: &Inputs) -> Report {
@@ -331,6 +335,7 @@ pub fn report(inp: &Inputs) -> Report {
                     why: format!("Il expire le {} : renouvelle-le avant pour ne pas perdre de jours d'opérations.", date_label(exp)),
                     fix: fix.clone(),
                     account_id: None,
+                    due: Some(exp),
                 }));
             }
         }
@@ -346,6 +351,7 @@ pub fn report(inp: &Inputs) -> Report {
         why: "Le compte où arrive ton salaire donne tes vraies dépenses et ton taux d'épargne mesuré.".into(),
         fix: Some(Fix::new(FixKind::AddAccount, "Ajouter un compte")),
         account_id: None,
+        due: None,
     }));
     let has_home = inp.properties.iter().any(|p| p.usage == Usage::ResidencePrincipale);
     c.check(Weight::Bonus, (!has_home).then(|| Gap {
@@ -356,6 +362,7 @@ pub fn report(inp: &Inputs) -> Report {
         why: "Souvent la plus grosse part du patrimoine, avec son crédit. Locataire ou logé : ignore ce point.".into(),
         fix: Some(Fix::new(FixKind::AddProperty, "Ajouter mon logement")),
         account_id: None,
+        due: None,
     }));
 
     let fees = &inp.profile.accounts;
@@ -379,6 +386,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: "Ce compte compte pour 0 € dans ton patrimoine.".into(),
             fix: Some(Fix::account(id, "value", "Saisir la valeur")),
             account_id: Some(id),
+            due: None,
         }));
         if let Some(last) = v.last().filter(|_| !synced && !crypto_auto) {
             // Les versements saisis sans valeur ne donnent qu'une estimation.
@@ -396,6 +404,7 @@ pub fn report(inp: &Inputs) -> Report {
                 why,
                 fix: Some(Fix::account(id, "value", "Mettre à jour")),
                 account_id: Some(id),
+                due: None,
             }));
         }
 
@@ -417,6 +426,7 @@ pub fn report(inp: &Inputs) -> Report {
                 why: why.into(),
                 fix: Some(Fix::account(id, "opened", "Indiquer la date")),
                 account_id: Some(id),
+                due: None,
             }));
         }
 
@@ -434,6 +444,7 @@ pub fn report(inp: &Inputs) -> Report {
                 },
                 fix: Some(Fix::account(id, "fee", "Saisir les frais")),
                 account_id: Some(id),
+                due: None,
             }));
             // Dernier total versé connu : la dernière valeur peut venir des lignes
             // de bourse, sans total versé, sans que celui-ci manque.
@@ -447,6 +458,7 @@ pub fn report(inp: &Inputs) -> Report {
                     why: "Sans lui, impossible de séparer tes versements de tes gains : plus-value, performance et fiscalité des retraits restent inconnues.".into(),
                     fix: Some(Fix::account(id, "invested", "Saisir le total versé")),
                     account_id: Some(id),
+                    due: None,
                 }));
             }
             // Total versé qui baisse : un versement du jour saisi à la place du cumul.
@@ -459,6 +471,7 @@ pub fn report(inp: &Inputs) -> Report {
                 why: "Le total versé est le cumul de tes versements depuis l'ouverture : il ne baisse qu'après un retrait. Sinon, ce sont sans doute des versements du jour, que Thunes peut additionner en un clic.".into(),
                 fix: Some(Fix::account(id, "history", "Vérifier l'historique")),
                 account_id: Some(id),
+                due: None,
             }));
         }
 
@@ -479,6 +492,7 @@ pub fn report(inp: &Inputs) -> Report {
                         ),
                         fix: Some(Fix::account(id, "value", "Ajouter des valeurs passées")),
                         account_id: Some(id),
+                        due: None,
                     }));
                 } else if !synced {
                     let single = v.len() == 1 && (today - first.date).num_days() > 30;
@@ -490,6 +504,7 @@ pub fn report(inp: &Inputs) -> Report {
                         why: "Ajoute quelques valeurs passées (relevés annuels) pour voir son évolution et sa performance.".into(),
                         fix: Some(Fix::account(id, "value", "Ajouter des valeurs passées")),
                         account_id: Some(id),
+                        due: None,
                     }));
                 }
             }
@@ -510,6 +525,7 @@ pub fn report(inp: &Inputs) -> Report {
                 why: "Tes dépenses réelles, leur classement et ton taux d'épargne mesuré viennent des opérations. Un relevé PDF ou CSV de ta banque suffit.".into(),
                 fix: Some(import_fix.clone()),
                 account_id: Some(id),
+                due: None,
             }));
             if let Some(cov) = cov.filter(|c| !c.months.is_empty())
                 && let (Some(first), Some(last)) = (cov.first, cov.last) {
@@ -522,6 +538,7 @@ pub fn report(inp: &Inputs) -> Report {
                         why: format!("Manque : {}. Ces trous faussent les moyennes de dépenses ; il s'agit souvent d'un relevé oublié.", list_months(&holes)),
                         fix: Some(import_fix.clone()),
                         account_id: Some(id),
+                        due: None,
                     }));
                     if !synced {
                         let days = (today - last).num_days();
@@ -533,6 +550,7 @@ pub fn report(inp: &Inputs) -> Report {
                             why: format!("Les opérations s'arrêtent le {} : importe les relevés suivants pour suivre le budget des derniers mois.", date_label(last)),
                             fix: Some(import_fix.clone()),
                             account_id: Some(id),
+                            due: None,
                         }));
                     }
                     let known = months_between(first, today).len();
@@ -544,6 +562,7 @@ pub fn report(inp: &Inputs) -> Report {
                         why: format!("Opérations connues depuis {} : 12 mois lissent les dépenses de l'année (impôts, vacances, assurances).", month_label(&month_key(first))),
                         fix: Some(import_fix),
                         account_id: Some(id),
+                        due: None,
                     }));
                 }
         }
@@ -560,6 +579,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: "Elle fixe l'horizon des projections et de la retraite, la comparaison avec les ménages de ton âge et la fiscalité de l'assurance vie (70 ans).".into(),
             fix: Some(Fix::person(me.id, "Compléter ma fiche")),
             account_id: None,
+            due: None,
         }));
     }
     for p in alive.iter().filter(|p| p.id != inp.me) {
@@ -578,6 +598,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: why.into(),
             fix: Some(Fix::person(p.id, "Compléter sa fiche")),
             account_id: None,
+            due: None,
         }));
     }
     let spouse = alive.iter().find(|p| p.relation == Relation::Conjoint && p.in_household);
@@ -590,6 +611,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: "Impôt commun ou non, droits de succession, exonération de l'assurance vie : tout en dépend. En attendant, Thunes calcule comme si vous étiez mariés.".into(),
             fix: Some(Fix::person(sp.id, "Préciser le statut")),
             account_id: None,
+            due: None,
         }));
     }
     c.check(Weight::Bonus, (alive.len() <= 1).then(|| Gap {
@@ -600,6 +622,7 @@ pub fn report(inp: &Inputs) -> Report {
         why: "Parts fiscales, transmission et compte commun en dépendent. Si tu vis seul, ignore ce point.".into(),
         fix: Some(Fix::open("famille", "foyer", "new_person", "Ajouter une personne")),
         account_id: None,
+        due: None,
     }));
 
     // ------------------------------------------------------------ retraite
@@ -625,6 +648,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: "Trimestres et points acquis : sans eux, la pension est estimée à partir des bulletins de paie seulement, et l'indépendance financière ou les projections en dépendent. Le relevé se télécharge en 2 minutes sur info-retraite.fr.".into(),
             fix: Some(Fix::open("objectifs", "retraite", "retirement_import", "Importer mon relevé")),
             account_id: None,
+            due: None,
         }));
     }
 
@@ -639,6 +663,7 @@ pub fn report(inp: &Inputs) -> Report {
         why: "Salaire, primes, pensions… Sans eux, pas de taux d'épargne, de taux d'endettement ni d'estimation d'impôt.".into(),
         fix: Some(Fix::new(FixKind::BudgetEditor, "Ouvrir mon budget")),
         account_id: None,
+        due: None,
     }));
     if !has_ops {
         c.check(Weight::Utile, profile.expenses.is_empty().then(|| Gap {
@@ -649,6 +674,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: "Loyer, crédit, courses… Sans dépenses ni opérations importées, l'épargne de précaution et l'indépendance financière sont calculées à l'aveugle.".into(),
             fix: Some(Fix::new(FixKind::BudgetEditor, "Ouvrir mon budget")),
             account_id: None,
+            due: None,
         }));
     } else {
         c.check(Weight::Utile, (inp.unknown_share > 0.15).then(|| Gap {
@@ -659,6 +685,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: "Le détail des dépenses et les comparaisons au budget en sont faussés. Une règle par libellé fréquent règle aussi les mois à venir.".into(),
             fix: Some(Fix::open("budget", "operations", "uncategorized", "Classer mes opérations")),
             account_id: None,
+            due: None,
         }));
     }
 
@@ -721,6 +748,7 @@ pub fn report(inp: &Inputs) -> Report {
                         why: format!("Manque : {}. Les moyennes sur 12 mois et le salaire reporté au budget en tiennent compte.", list_months(&holes)),
                         fix: Some(Fix::open("revenus", "salaire", "payslip", "Ajouter les bulletins")),
                         account_id: None,
+                        due: None,
                     }));
                     let behind = months_between(l, today).len() as i64 - 1;
                     c.check(Weight::Bonus, (behind > 2).then(|| Gap {
@@ -731,6 +759,7 @@ pub fn report(inp: &Inputs) -> Report {
                         why: format!("Le dernier date de {} : ajoute les suivants pour garder le salaire du budget à jour. Changement de situation : ignore ce point.", month_label(&last)),
                         fix: Some(Fix::open("revenus", "salaire", "payslip", "Ajouter les bulletins")),
                         account_id: None,
+                        due: None,
                     }));
                 }
             }
@@ -776,6 +805,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: "Échues depuis plus de deux mois. Si tu as été payé, indique la date : sans elle, la facture ne compte ni dans ton chiffre d'affaires, ni dans ton budget, ni dans ta déclaration URSSAF.".into(),
             fix: Some(Fix::open("revenus", "factures", "invoices_unpaid", "Voir les factures")),
             account_id: None,
+            due: None,
         }));
         let last = mine.iter().filter_map(|i| i.issued_on).max();
         if let Some(l) = last {
@@ -788,6 +818,7 @@ pub fn report(inp: &Inputs) -> Report {
                 why: format!("La dernière date de {} : ajoute les suivantes pour garder ton revenu à jour. Activité arrêtée : archive-la.", month_label(&month_key(l))),
                 fix: Some(Fix::open("revenus", "factures", "invoice", "Ajouter une facture")),
                 account_id: None,
+                due: None,
             }));
         }
     }
@@ -823,6 +854,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: "Sans elle, Thunes ne peut pas dire qui touchera ce contrat ni estimer les droits au décès. Elle figure dans ton contrat ou ton espace client.".into(),
             fix: fix.clone(),
             account_id: Some(id),
+            due: None,
         }));
         if a.kind == AccountKind::AssuranceVie && !ct.beneficiaries.is_empty() {
             let insured_70 = [Some(ct.insured_id), ct.co_insured_id]
@@ -839,6 +871,7 @@ pub fn report(inp: &Inputs) -> Report {
                     why: "Ils suivent une autre fiscalité au décès (abattement global de 30 500 €) : Thunes les estime à partir des versements cumulés. Ton assureur peut te donner le montant.".into(),
                     fix: fix.clone(),
                     account_id: Some(id),
+                    due: None,
                 }));
             }
         }
@@ -852,6 +885,7 @@ pub fn report(inp: &Inputs) -> Report {
                 why: "Mariage, naissance, séparation, décès : une clause ancienne peut ne plus correspondre à ta famille.".into(),
                 fix,
                 account_id: Some(id),
+                due: None,
             }));
         }
     }
@@ -894,6 +928,7 @@ pub fn report(inp: &Inputs) -> Report {
             },
             fix: Some(Fix::account(id, "place", "Compléter le bien")),
             account_id: Some(id),
+            due: None,
         }));
         if located && let Some(dep) = crate::dvf::departement_of(&p.commune_code) {
             c.check(Weight::Utile, (!inp.market_deps.contains(&dep)).then(|| Gap {
@@ -904,6 +939,7 @@ pub fn report(inp: &Inputs) -> Report {
                 why: format!("Ils ne sont pas encore téléchargés : la valeur de « {} » ne suit pas les ventes réelles de son secteur (données publiques DVF).", a.name),
                 fix: Some(Fix::account(id, "market", "Ouvrir le bien")),
                 account_id: Some(id),
+                due: None,
             }));
         }
         for (i, l) in p.loans.iter().enumerate() {
@@ -920,6 +956,7 @@ pub fn report(inp: &Inputs) -> Report {
                 why: "Le coût réel du crédit, la mensualité totale et la couverture en cas de décès en dépendent. Le taux est sur l'offre de prêt.".into(),
                 fix: Some(Fix::account(id, "loan", "Compléter le prêt")),
                 account_id: Some(id),
+                due: None,
             }));
             c.check(Weight::Bonus, l.bank_schedule.is_empty().then(|| Gap {
                 id: format!("loantable:{id}:{i}"),
@@ -929,6 +966,7 @@ pub fn report(inp: &Inputs) -> Report {
                 why: "Importé depuis la banque, il donne le capital restant dû exact au lieu d'un calcul théorique.".into(),
                 fix: Some(Fix::account(id, "loan", "Importer le tableau")),
                 account_id: Some(id),
+                due: None,
             }));
         }
     }
@@ -943,6 +981,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: "Sans les achats passés, pas de prix de revient : plus-values imposables (formulaire 2086) et performance sont impossibles à calculer. Un export CSV de chaque plateforme suffit.".into(),
             fix: Some(Fix { tab: Some("historique".into()), ..Fix::new(FixKind::Crypto, "Ouvrir mes cryptos") }),
             account_id: None,
+            due: None,
         }));
     }
     if inp.crypto_txs > 0 {
@@ -966,6 +1005,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: format!("{} : les plus-values déclarées pourraient être fausses.", parts.join(", ")),
             fix: Some(Fix { tab: Some("historique".into()), ..Fix::new(FixKind::Crypto, "Vérifier") }),
             account_id: None,
+            due: None,
         }));
     }
 
@@ -1010,6 +1050,7 @@ pub fn report(inp: &Inputs) -> Report {
             },
             fix: Some(Fix::view("revenus", Some("impot"), "Voir mon plafond")),
             account_id: None,
+            due: Some(ymd(12, 31)),
         }));
     }
 
@@ -1038,6 +1079,7 @@ pub fn report(inp: &Inputs) -> Report {
                 ),
                 fix: Some(Fix::view("revenus", Some("factures"), "Voir mon activité")),
                 account_id: None,
+                due: Some(d.deadline),
             }));
         }
     }
@@ -1054,6 +1096,7 @@ pub fn report(inp: &Inputs) -> Report {
                 why: al.text.clone(),
                 fix: Some(Fix::view("revenus", Some("factures"), "Voir mon activité")),
                 account_id: None,
+                due: None,
             }));
         }
     }
@@ -1076,6 +1119,7 @@ pub fn report(inp: &Inputs) -> Report {
             ),
             fix: Some(Fix::view("budget", Some("flux"), "Voir le solde prévu")),
             account_id: Some(o.account_id),
+            due: Some(o.date),
         }));
     }
 
@@ -1094,6 +1138,7 @@ pub fn report(inp: &Inputs) -> Report {
             ),
             fix: Some(Fix { tab: Some("impots".into()), ..Fix::new(FixKind::Crypto, "Préparer ma déclaration") }),
             account_id: None,
+            due: None,
         }));
     } else if earns {
         c.remind(season.then(|| Gap {
@@ -1107,6 +1152,7 @@ pub fn report(inp: &Inputs) -> Report {
             ),
             fix: None,
             account_id: None,
+            due: None,
         }));
     }
 
@@ -1143,6 +1189,7 @@ pub fn report(inp: &Inputs) -> Report {
             why: (if before { why_before } else { why_after }).into(),
             fix: Some(Fix { id: Some(a.id), ..Fix::new(FixKind::Account, "Ouvrir le compte") }),
             account_id: Some(a.id),
+            due: Some(day),
         }));
     }
 

@@ -1,7 +1,10 @@
 <script lang="ts">
-  // Une ligne « ce qu'il manque » : quoi, pourquoi ça compte, où le compléter.
+  // Une ligne de « À faire » : quoi, pourquoi ça compte, où le faire. L'action
+  // vient d'abord ; « C'est fait » (échéance) ou « Ne me concerne pas » ensuite.
   import type { DataGap, GapFix } from "./api";
   import { WEIGHTS } from "./gaps.svelte";
+  import { date } from "./format";
+  import { daysUntil, inDays } from "./todo.svelte";
 
   let {
     gap,
@@ -16,18 +19,22 @@
   <div class="text">
     <b>{gap.title}</b>
     <span class="sr-only"> ({WEIGHTS[gap.weight]})</span>
+    {#if gap.due && !dismissed}
+      {@const n = daysUntil(gap.due)}
+      <span class="due" class:close={n <= 7}>{n >= 0 ? `${inDays(n)} · ` : ""}{date(gap.due)}</span>
+    {/if}
     <div class="muted small">{gap.why}</div>
   </div>
   <span class="acts">
     {#if dismissed}
       <button class="btn ghost small" onclick={onDismiss}>Rétablir</button>
     {:else}
-      {#if gap.area === "echeances"}
-        <button class="btn ghost small" title="Ne plus le rappeler cette fois-ci (il reviendra à la prochaine échéance)" onclick={onDismiss}>C'est fait</button>
-      {:else}
-        <button class="btn ghost small" title="Ne concerne pas ma situation : ne plus le signaler" onclick={onDismiss}>Ignorer</button>
-      {/if}
       {#if gap.fix}<button class="btn small" onclick={() => onFix(gap.fix!)}>{gap.fix.label}</button>{/if}
+      {#if gap.area === "echeances"}
+        <button class="btn ghost small" aria-label="C'est fait : ne plus le rappeler jusqu'à la prochaine échéance" onclick={onDismiss}>C'est fait</button>
+      {:else}
+        <button class="btn ghost small" aria-label="Ne me concerne pas : ne plus le signaler (il compte alors comme fait)" onclick={onDismiss}>Ne me concerne pas</button>
+      {/if}
     {/if}
   </span>
 </li>
@@ -41,6 +48,8 @@
   .dot.bonus { background: var(--text-muted); }
   .text { min-width: 0; }
   .text b { font-weight: 550; }
+  .due { display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--text-secondary); background: var(--surface-3); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+  .due.close { color: var(--bad); }
   .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
   .small { font-size: 12px; }
   .muted { color: var(--text-secondary); }

@@ -5,7 +5,7 @@
   import DropOverlay from "$lib/DropOverlay.svelte";
   import { listenWindowDrops, setDropFallback } from "$lib/drop.svelte";
   import Dashboard from "$lib/Dashboard.svelte";
-  import DataGapsPanel from "$lib/DataGapsPanel.svelte";
+  import TodoPanel from "$lib/TodoPanel.svelte";
   import Investments from "$lib/Investments.svelte";
   import AccountForm from "$lib/AccountForm.svelte";
   import AccountPanel from "$lib/AccountPanel.svelte";
@@ -27,7 +27,7 @@
   import Sidebar from "$lib/Sidebar.svelte";
   import AddMenu from "$lib/AddMenu.svelte";
   import Icon from "$lib/Icon.svelte";
-  import PendingWork from "$lib/PendingWork.svelte";
+  import TodoButton from "$lib/TodoButton.svelte";
   import { refreshWork, work } from "$lib/drafts.svelte";
   import { pageInfo, sectionOf, visibleSubs, type Household } from "$lib/pages";
   import { menu } from "$lib/menu.svelte";
@@ -35,7 +35,7 @@
   import CommandPalette from "$lib/CommandPalette.svelte";
   import ScopeBar from "$lib/ScopeBar.svelte";
   import { loadPersons, people, personsScope, scope, scopeValue } from "$lib/scope.svelte";
-  import { back, go, history, importFiles, nav, openGaps, openImport, tabOf, type TransmissionTab } from "$lib/nav.svelte";
+  import { back, go, history, importFiles, nav, openImport, openTodo, tabOf, type TransmissionTab } from "$lib/nav.svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import type { AccountKind, Link, SyncReport } from "$lib/api";
   import { themeChanged } from "$lib/theme.svelte";
@@ -270,7 +270,7 @@
         refreshStatus();
       }).then((u) => unlisten.push(u));
       listen("open-gaps", () => {
-        if (status?.unlocked) openGaps();
+        if (status?.unlocked) openTodo();
       }).then((u) => unlisten.push(u));
     }
     const onKey = (e: KeyboardEvent) => {
@@ -380,7 +380,7 @@
           {#if syncNote}
             <button class="note warn" onclick={() => go("reglages", "sources")}>⚠ {syncNote}</button>
           {/if}
-          <PendingWork />
+          <TodoButton />
           <button class="btn primary" onclick={() => (addMenu = true)} title="Ajouter un compte, un bulletin, un relevé, une donation… (Ctrl+N)">+ Ajouter</button>
         </div>
       </header>
@@ -511,12 +511,12 @@
 {#if status?.unlocked && nav.gapsOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="drawer-veil" onclick={(e) => e.target === e.currentTarget && (nav.gapsOpen = false)}>
-    <aside class="drawer" aria-label="Ce qu'il manque">
+    <aside class="drawer" aria-label="À faire">
       <header>
-        <h2>Ce qu'il manque <span class="muted sub">données à compléter pour des chiffres justes</span></h2>
+        <h2>À faire <span class="muted sub">bientôt, à reprendre, à compléter</span></h2>
         <button class="btn ghost" onclick={() => (nav.gapsOpen = false)} aria-label="Fermer">✕</button>
       </header>
-      <DataGapsPanel handlers={gapHandlers} />
+      <TodoPanel handlers={gapHandlers} />
     </aside>
   </div>
 {/if}

@@ -1,7 +1,7 @@
 // Imports en arrière-plan : la lecture des fichiers (PDF, scans passés à l'OCR,
 // relevés en masse, factures, avis d'opéré…) ne dépend plus de l'écran qui l'a
-// lancée. Elle continue quand on change de page, se voit dans le menu de gauche
-// (« Imports en cours ») et son résultat est rangé dans le coffre (file « à
+// lancée. Elle continue quand on change de page, se voit sur la pastille « À faire »
+// (et dans sa rubrique « À reprendre ») et son résultat est rangé dans le coffre (file « à
 // vérifier » ou brouillon) dès qu'elle se termine. En revenant sur l'écran, on
 // retrouve sa progression ou ce qui a été lu, là où on l'avait laissé.
 import { untrack } from "svelte";
@@ -137,7 +137,7 @@ export async function runImport<T, R>(o: RunOptions<T, R>): Promise<void> {
   job.result = result;
   refreshWork();
   // L'écran est (toujours ou de nouveau) ouvert : il reprend la main.
-  // Sinon le résultat reste dans le menu de gauche jusqu'à ce qu'on aille le voir.
+  // Sinon le résultat reste dans « À faire › À reprendre » jusqu'à ce qu'on aille le voir.
   const now = [...hosts].filter((h) => h.match(o.kind));
   if (now.length) {
     imports.jobs = imports.jobs.filter((j) => j !== job);

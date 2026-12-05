@@ -1,0 +1,91 @@
+<script lang="ts">
+  // Carte « À faire » de l'Accueil : les trois premiers points de la boîte
+  // unique (Bientôt, puis À reprendre, puis À compléter). Le reste est dans le
+  // tiroir « À faire », ouvert par la pastille en haut de chaque page.
+  import { onMount } from "svelte";
+  import { gaps, loadGaps, dismissGap, runFix, type FixHandlers } from "./gaps.svelte";
+  import type { DataGap } from "./api";
+  import { resumeWork } from "./drafts.svelte";
+  import { dismissImport } from "./imports.svelte";
+  import { openTodo, type TodoSection } from "./nav.svelte";
+  import { todo, type ResumeItem } from "./todo.svelte";
+  import GapItem from "./GapItem.svelte";
+
+  let { version = 0, handlers }: { version?: number; handlers: FixHandlers } = $props();
+
+  onMount(loadGaps);
+  $effect(() => {
+    void version;
+    loadGaps();
+  });
+
+  type Row = { key: string; gap: DataGap; work?: undefined } | { key: string; work: ResumeItem; gap?: undefined };
+  const rows = $derived(
+    [
+      ...todo.soon.map((g) => ({ key: g.id, gap: g })),
+      ...todo.resume.map((w) => ({ key: `w:${w.kind}`, work: w })),
+      ...todo.missing.map((g) => ({ key: g.id, gap: g })),
+    ].slice(0, 3) as Row[],
+  );
+  const total = $derived(todo.soon.length + todo.resume.length + todo.missing.length);
+  const parts = $derived(
+    [
+      todo.soon.length ? { n: todo.soon.length, label: "bientôt", section: "bientot" as TodoSection } : null,
+      todo.resume.length ? { n: todo.resume.length, label: "à reprendre", section: "reprendre" as TodoSection } : null,
+      todo.missing.length ? { n: todo.missing.length, label: "à compléter", section: "completer" as TodoSection } : null,
+    ].filter((p) => p !== null),
+  );
+</script>
+
+{#if gaps.report && total}
+  <section class="card todo" aria-labelledby="todo-title">
+    <div class="head">
+      <div class="title">
+        <h3 id="todo-title">À faire</h3>
+        <span class="muted small">
+          {#each parts as p, i}{#if i}{" · "}{/if}<button class="link" onclick={() => openTodo(p.section)}>{p.n} {p.label}</button>{/each}
+          {" · "}fiabilité de tes chiffres : {gaps.report.score} %
+        </span>
+      </div>
+      <button class="btn small" onclick={() => openTodo()}>Tout voir ({total})</button>
+    </div>
+    <ul>
+      {#each rows as r (r.key)}
+        {#if r.gap}
+          <GapItem gap={r.gap} onFix={(f) => runFix(f, handlers)} onDismiss={() => dismissGap(r.gap)} />
+        {:else}
+          {@const w = r.work}
+          <li class="work">
+            <span class="dot" aria-hidden="true"></span>
+            <div class="text">
+              <b>{w.work?.title ?? w.job?.label}</b>
+              <div class="muted small">{w.job?.phase === "lecture" ? `Lecture en cours : ${w.job.done} sur ${w.job.total}` : (w.work?.summary ?? w.job?.note ?? "")}</div>
+            </div>
+            <button class="btn small" onclick={() => { dismissImport(w.kind); resumeWork(w.kind); }}>{w.job?.phase === "lecture" ? "Voir" : "Reprendre"}</button>
+          </li>
+        {/if}
+      {/each}
+    </ul>
+    {#if gaps.note}<p class="ok small">{gaps.note}</p>{/if}
+    {#if gaps.error}<p class="error small">{gaps.error}</p>{/if}
+  </section>
+{/if}
+
+<style>
+  .todo { display: flex; flex-direction: column; gap: 10px; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .title { display: flex; flex-direction: column; gap: 2px; }
+  h3 { margin: 0; font-size: 15px; }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .work { display: grid; grid-template-columns: 12px 1fr auto; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--border); }
+  .work:first-child { border-top: none; }
+  .work .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+  .text { min-width: 0; }
+  .text b { font-weight: 550; }
+  .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
+  .link:hover { text-decoration: underline; }
+  .small { font-size: 12px; }
+  .muted { color: var(--text-secondary); }
+  .ok { color: var(--good); margin: 0; }
+  .error { margin: 0; }
+</style>

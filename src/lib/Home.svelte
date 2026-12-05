@@ -3,10 +3,11 @@
   // rien : chaque chiffre vient de sa page et y mène (une info, un seul endroit).
   import type { Dashboard, Indicators, Person } from "./api";
   import Health from "./Health.svelte";
-  import DataGaps from "./DataGaps.svelte";
-  import type { FixHandlers } from "./gaps.svelte";
+  import TodoCard from "./TodoCard.svelte";
+  import { runFix, type FixHandlers } from "./gaps.svelte";
   import { date, money0, percent, shareOf, signedMoney } from "./format";
-  import { go, openBudgetEditor } from "./nav.svelte";
+  import { go, openBudgetEditor, openTodo } from "./nav.svelte";
+  import { daysUntil, inDays, todo } from "./todo.svelte";
 
   let {
     data,
@@ -19,7 +20,9 @@
   const hour = new Date().getHours();
   const hello = $derived(`${hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour"}${me ? ` ${me.name}` : ""}`);
   const main30 = $derived(data.changes.find((c) => c.days === 30) ?? null);
-  /** Prochaine échéance fiscale d'un PEA ou d'une assurance vie (Patrimoine › Mes comptes). */
+  /** Prochaine échéance : la première de « À faire › Bientôt » (une donnée, un endroit). */
+  const soon = $derived(todo.next);
+  /** Sans échéance proche : la prochaine date d'un PEA ou d'une assurance vie (Plafonds et échéances). */
   const next = $derived(
     (ind?.ceilings.maturities ?? [])
       .filter((m) => !m.mature && m.matures_on)
@@ -51,19 +54,29 @@
       <span class="go">Renseigner mon budget →</span>
     {/if}
   </button>
-  <button class="card tile" onclick={() => go("objectifs", "plafonds")}>
-    <span class="cap">Prochaine échéance</span>
-    {#if next}
-      <b class="mid">{next.name} : {next.kind === "assurance_vie" ? "8 ans" : "5 ans"}</b>
-      <span class="small muted">{next.opened_estimated ? "au plus tard le " : "le "}{date(next.matures_on!)} : fiscalité plus douce sur les retraits</span>
-    {:else}
-      <span class="small muted">Aucune échéance de PEA ou d'assurance vie à venir.</span>
-    {/if}
-    <span class="go">Voir plafonds et échéances →</span>
-  </button>
+  {#if soon}
+    {@const n = daysUntil(soon.due!)}
+    <button class="card tile" onclick={() => (soon.fix ? runFix(soon.fix, handlers) : openTodo("bientot"))}>
+      <span class="cap">Prochaine échéance</span>
+      <b class="mid">{soon.title}</b>
+      <span class="small" class:down={n <= 7}>{inDays(n)}, le {date(soon.due!)}{todo.soon.length > 1 ? ` · ${todo.soon.length - 1} autre${todo.soon.length > 2 ? "s" : ""} ensuite` : ""}</span>
+      <span class="go">{soon.fix?.label ?? "Voir"} →</span>
+    </button>
+  {:else}
+    <button class="card tile" onclick={() => go("objectifs", "plafonds")}>
+      <span class="cap">Prochaine échéance</span>
+      {#if next}
+        <b class="mid">{next.name} : {next.kind === "assurance_vie" ? "8 ans" : "5 ans"}</b>
+        <span class="small muted">{next.opened_estimated ? "au plus tard le " : "le "}{date(next.matures_on!)} : fiscalité plus douce sur les retraits</span>
+      {:else}
+        <span class="small muted">Rien à faire dans les semaines qui viennent, et aucune échéance de PEA ou d'assurance vie à venir.</span>
+      {/if}
+      <span class="go">Voir plafonds et échéances →</span>
+    </button>
+  {/if}
 </section>
 
-<DataGaps {version} {handlers} />
+<TodoCard {version} {handlers} />
 
 {#if ind}<Health {ind} />{/if}
 

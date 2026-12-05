@@ -1699,6 +1699,8 @@ export interface DataGap {
   why: string;
   fix: GapFix | null;
   account_id: number | null;
+  /** Date limite d'une échéance (rubrique « echeances »), « AAAA-MM-JJ ». */
+  due: string | null;
 }
 export interface GapsReport {
   score: number;
@@ -1715,13 +1717,18 @@ export interface BackgroundPrefs {
   background_sync: boolean;
   sync_hours: number;
   hint_shown: boolean;
+  /** Familles de rappels coupées. */
+  muted: ReminderFamily[];
 }
+export type ReminderFamily = "echeances" | "comptes" | "sauvegarde" | "travaux";
 export interface BackgroundView {
   prefs: BackgroundPrefs;
   autostart: boolean;
   tray_available: boolean;
   last_auto_sync: string | null;
   next_reminder: string | null;
+  /** Prochain rappel de chaque famille (connu coffre ouvert). */
+  next_by_family: Partial<Record<ReminderFamily, string>>;
 }
 
 export const api = {
