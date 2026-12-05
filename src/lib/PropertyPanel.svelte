@@ -1,8 +1,10 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   import { api, errorMessage, type Account, type CapitalGain, type Dismemberment as DM, type PropertyReport, type Valuation } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import LoanCard from "./LoanCard.svelte";
   import DocumentList from "./DocumentList.svelte";
+  import SheetSection from "./SheetSection.svelte";
   import { go, openOperations } from "./nav.svelte";
   import { loadPersons, people } from "./scope.svelte";
   import {
@@ -127,6 +129,22 @@
     (report?.owner_gains ?? []).filter((g) => people.list.find((p) => p.id === g.person_id)?.in_household),
   );
   const personName = (id: number) => people.list.find((p) => p.id === id)?.name ?? "?";
+  /** Résumés des sections repliées. */
+  const gainSummary = $derived.by(() => {
+    if (!report) return "";
+    const gains = ownGains.length ? ownGains.map((g) => g.gain) : [report.gain];
+    if (gains.every((g) => g.exempt)) return "exonérée";
+    const net = gains.reduce((s, g) => s + g.net_gain_cents, 0);
+    const tax = gains.reduce((s, g) => s + g.ir_cents + g.ps_cents + (g.surtax_cents ?? 0), 0);
+    return `${signedMoney(net)} après ${money0(tax)} d'impôt`;
+  });
+  const marketSummary = $derived.by(() => {
+    const pts = report?.index?.points ?? [];
+    const last = pts[pts.length - 1];
+    const prev = pts[pts.length - 2];
+    if (!last) return "";
+    return `${perM2(last.median_m2)} en ${last.year}${prev ? ` (${percent(last.median_m2 / prev.median_m2 - 1)} sur un an)` : ""}`;
+  });
   const netWhole = $derived(report ? report.market_value_cents - report.loan_remaining_cents : 0);
 
 </script>
@@ -199,8 +217,7 @@
         <Chart {option} height="130px" />
       {/if}
 
-      <section>
-        <h3>Valeur du bien</h3>
+      <SheetSection title="Valeur du bien">
         <div class="kv">
           <span>Valeur estimée (bien entier)</span>
           <b class="num">{money0(report.market_value_cents)}</b>
@@ -221,10 +238,10 @@
             <span class="num">{money0(report.median_value_cents)}</span>
           </div>
         {/if}
-      </section>
+      </SheetSection>
 
       {#if dm}
-        <Dismemberment {dm} fullValueCents={netWhole} accountId={account.id} {hasDonation} />
+        <div class="card-wrap"><Dismemberment {dm} fullValueCents={netWhole} accountId={account.id} {hasDonation} /></div>
       {/if}
 
       {#if report.loans.length}
@@ -235,8 +252,7 @@
         </div>
       {/if}
 
-      <section>
-        <h3>Plus-value si tu vendais aujourd'hui</h3>
+      <SheetSection title="Si tu vendais aujourd'hui" id="property-gain" collapsible open={false} summary={gainSummary}>
         {#if ownGains.length}
           <p class="muted small">
             Bien démembré : le prix de vente se répartit selon le barème fiscal à l'âge actuel de l'usufruitier, et
@@ -252,14 +268,13 @@
         {:else}
           {@render gainRows(report.gain)}
         {/if}
-      </section>
+      </SheetSection>
 
       {#if report.index}
-        <section>
-          <h3>
-            Marché : {report.index.level === "commune" ? report.index.name : `département ${report.index.code}`}
-            ({report.index.housing === "maison" ? "maisons" : "appartements"})
-          </h3>
+        <SheetSection title="Prix du marché" id="property-market" collapsible open={false} summary={marketSummary}>
+          <p class="muted small">
+            {report.index.level === "commune" ? report.index.name : `Département ${report.index.code}`}, {report.index.housing === "maison" ? "maisons" : "appartements"} : prix médian au m² des ventes réelles (DVF, data.gouv.fr).
+          </p>
           <div class="market">
             {#each report.index.points as p, i (p.year)}
               {@const prev = report.index.points[i - 1]}
@@ -271,17 +286,16 @@
               <span class="muted num small">{p.sales} ventes</span>
             {/each}
           </div>
-          <p class="muted small">Prix médian au m² des ventes réelles (DVF, data.gouv.fr).</p>
-        </section>
+        </SheetSection>
       {/if}
 
       {#each report.notes as n}<p class="note">{n}</p>{/each}
 
-      <section>
-        <h3>Ajuster la valeur</h3>
-        <p class="muted small">Une estimation d'agence ou de notaire ? Elle remplace l'estimation automatique à cette date, qui repart ensuite de ta valeur.</p>
+      <SheetSection title="Ajuster la valeur" id="property-adjust" collapsible open={false}
+        summary={manual.length ? `${manual.length} estimation${manual.length > 1 ? "s" : ""} saisie${manual.length > 1 ? "s" : ""}` : "estimation d'agence ou de notaire"}>
+        <p class="muted small">Elle remplace l'estimation automatique à cette date, qui repart ensuite de ta valeur.</p>
         <form class="add" onsubmit={add}>
-          <input class="input" type="date" bind:value={newDate} max={today()} />
+          <DateField bind:value={newDate} max={today()} />
           <input class="input num" bind:value={newValue} placeholder="Valeur €" inputmode="decimal" />
           <button class="btn primary" disabled={!newValue.trim()}>Ajouter</button>
         </form>
@@ -293,13 +307,11 @@
             <button class="btn ghost small-btn" onclick={() => remove(v.id)} aria-label="Supprimer">✕</button>
           </div>
         {/each}
-      </section>
+      </SheetSection>
 
-      <section>
-        <h3>Documents</h3>
-        <p class="muted small">Acte d'achat, offre de prêt, assurance emprunteur, taxe foncière.</p>
+      <SheetSection title="Documents" id="docs" collapsible open={false} summary="acte, prêt, taxe foncière…">
         <DocumentList accountId={account.id} compact />
-      </section>
+      </SheetSection>
     </div>
   {/if}
 
@@ -335,9 +347,8 @@
   header { display: flex; justify-content: space-between; align-items: flex-start; }
   .kind { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; }
   .value { font-size: 26px; font-weight: 600; margin-top: 6px; }
-  .scroll { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; margin-right: -8px; padding-right: 8px; }
-  section { display: flex; flex-direction: column; gap: 6px; }
-  h3 { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin: 0 0 4px; }
+  .scroll { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; margin-right: -8px; padding-right: 8px; }
+  .card-wrap { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; flex: none; }
   .owner-gain { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--border); }
   .who-gain { font-weight: 500; }
   .kv { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }

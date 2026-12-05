@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   // Assurance vie et PER : clause bénéficiaire et fiscalité au décès (990 I, 757 B).
   // Vit dans l'écran Transmission : c'est la seule place où l'on modifie une clause.
   import { tick } from "svelte";
@@ -751,7 +752,7 @@
                     </span>
                   {/if}
                   {#if row.other && row.b.right === "usufruit"}
-                    <label class="small">Né(e) le <input class="input" type="date" bind:value={row.b.birth_date} /></label>
+                    <label class="small">Né(e) le <DateField bind:value={row.b.birth_date} /></label>
                   {/if}
                   {#if row.other}<button type="button" class="link small" onclick={() => pickPerson(row, String(candidates[0]?.id ?? ""))} disabled={!candidates.length}>Choisir dans mes proches</button>{/if}
                 </div>
@@ -796,7 +797,7 @@
           <textarea class="input" rows="3" bind:value={e.c.clause_text} placeholder="Mon conjoint, à défaut mes enfants nés ou à naître, vivants ou représentés, par parts égales, à défaut mes héritiers."></textarea>
         </label>
         <label class="field narrow"><span>Relue le</span>
-          <input class="input" type="date" bind:value={e.c.reviewed_on} />
+          <DateField bind:value={e.c.reviewed_on} />
         </label>
       </details>
 
@@ -895,7 +896,7 @@
   .ben-row { display: grid; grid-template-columns: 1.3fr 1.2fr 1.4fr 84px 32px; gap: 6px; align-items: center; }
   .heirs { padding: 0 8px; }
   .ben-extra { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; color: var(--text-secondary); }
-  .ben-extra input[type="date"] { width: auto; display: inline-block; }
+  .ben-extra :global(.date-field) { width: 150px; display: inline-block; vertical-align: middle; }
   .rank-actions { display: flex; gap: 8px; }
   .pct { display: flex; align-items: center; gap: 4px; }
   .pct input { width: 64px; text-align: right; }

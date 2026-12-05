@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   // Objectifs › Ma retraite : la retraite obligatoire de chaque adulte du foyer.
   // Ce qui est acquis (relevé de carrière, bulletins), ce qui le sera, et la
   // pension selon l'âge de départ. C'est la source unique des pensions : le plan
@@ -534,7 +535,7 @@
                   {#if current.budget_pension_cents}· <button class="bridge" onclick={() => openBudgetEditor()}>modifier</button>{/if}</span></p>
             {:else}
               <label class="field">Date du relevé <Help entry={H.statement_date} />
-                <input class="input" type="date" value={rec.statement_date ?? ""} onchange={(e) => { rec!.statement_date = e.currentTarget.value || null; changed(); }} /></label>
+                <DateField value={rec.statement_date} onchange={(v) => { rec!.statement_date = v || null; changed(); }} /></label>
               <label class="field">Trimestres validés (tous régimes) <Help entry={H.quarters} />
                 <input class="input" inputmode="numeric" value={rec.quarters ?? ""} placeholder="ex. 96" onchange={(e) => setInt("quarters", e.currentTarget.value)} /></label>
               {#if rec.status === "salarie" || rec.agirc_arrco_points !== null}

@@ -1,9 +1,12 @@
 <script lang="ts">
+  import DateField from "./DateField.svelte";
   import { untrack } from "svelte";
+  import { frDate } from "./dates";
   import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type Dismemberment as DM, type Valuation } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import DocumentList from "./DocumentList.svelte";
   import Positions from "./Positions.svelte";
+  import SheetSection from "./SheetSection.svelte";
   import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, money0, parseEuros, percent, signedMoney, today } from "./format";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
@@ -43,6 +46,20 @@
   const POSITION_KINDS: AccountKind[] = ["pea", "pea_pme", "cto"];
   /** Le compte a des lignes de titres : sa valeur suit les cours. */
   let hasLines = $state(false);
+  /** Sections repliables de la fiche (ouvertes d'office quand une alerte pointe un de leurs champs). */
+  let updateOpen = $state(false);
+  let metaOpen = $state(false);
+  let historyOpen = $state(false);
+  let modeTouched = false;
+  function onLines(n: number) {
+    hasLines = n > 0;
+    // Avec des lignes, la valeur suit les cours : on note d'abord un versement.
+    if (hasLines && !modeTouched && INVESTMENT_KINDS.includes(account.kind)) mode = "deposit";
+  }
+  const modeOrder = $derived<("value" | "deposit")[]>(hasLines ? ["deposit", "value"] : ["value", "deposit"]);
+  const updateTitle = $derived(
+    hasLines ? "Noter un versement ou corriger la valeur" : isDebt(account.kind) ? "Mettre à jour le restant dû" : INVESTMENT_KINDS.includes(account.kind) ? "Mettre à jour" : "Mettre à jour le solde",
+  );
   const FEE_KINDS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "scpi", "metaux", "autre"];
   const OPENED_KINDS: AccountKind[] = ["assurance_vie", "pea", "pea_pme", "per", "pel"];
   const OPENED_HELP: Partial<Record<AccountKind, string>> = {
@@ -58,6 +75,28 @@
   /** Livrets dont le taux n'est pas fixé par l'État : il sert au calcul des intérêts (Revenus et impôt › Revenus du patrimoine). */
   const RATE_KINDS: AccountKind[] = ["autre_livret", "livret_jeune", "pel"];
   const showRate = $derived(RATE_KINDS.includes(account.kind));
+  const pctText = (r: number) => (+(r * 100).toFixed(2)).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+  function setRate(key: "annual_fee" | "interest_rate", text: string) {
+    const t = text.trim().replace(/\s|%/g, "").replace(",", ".");
+    if (!t) meta[key] = null;
+    else {
+      const x = Number(t);
+      if (!Number.isFinite(x) || x < 0 || x > 15) return void (error = "Taux invalide : écris par exemple 0,5 (pour 0,5 %).");
+      meta[key] = x / 100;
+    }
+    error = "";
+    saveMeta();
+  }
+  /** Résumé de la section repliée « Caractéristiques ». */
+  const metaSummary = $derived(
+    [
+      showFee ? (meta.annual_fee != null ? `frais ${pctText(meta.annual_fee)} %/an` : "frais à préciser") : "",
+      showOpened ? (meta.opened_on ? `ouvert le ${frDate(meta.opened_on)}` : "date d'ouverture à préciser") : "",
+      showRate && meta.interest_rate != null ? `taux ${pctText(meta.interest_rate)} %` : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
   async function saveMeta() {
     try {
       await api.setAccountMeta(account.id, $state.snapshot(meta) as AccountMeta);
@@ -114,6 +153,10 @@
     if (!f) return;
     navState.focusField = null;
     if (f === "deposit" && showInvested) mode = "deposit";
+    if (f === "value" || f === "invested") mode = "value";
+    if (["value", "invested", "deposit"].includes(f)) updateOpen = true;
+    if (["fee", "opened", "interest_rate"].includes(f)) metaOpen = true;
+    if (f === "history") historyOpen = true;
     await tick();
     const el = panel?.querySelector<HTMLInputElement>(`[data-field="${f}"]`);
     if (!el) return;
@@ -204,6 +247,17 @@
 
   // Historique : versement du jour saisi à la place du cumul.
   const drop = $derived(showInvested ? firstDrop(valuations) : null);
+  // Une anomalie du total versé ouvre l'historique, où elle se corrige.
+  $effect(() => {
+    if (drop) historyOpen = true;
+  });
+  const historySummary = $derived(
+    drop
+      ? "⚠ total versé à corriger"
+      : valuations.length
+        ? `${valuations.length} valeur${valuations.length > 1 ? "s" : ""} · dernière le ${date(valuations[0].date)}`
+        : "aucune valeur",
+  );
   const repair = $derived(drop ? cumulatePreview(valuations) : []);
   let repairing = $state(false);
   async function cumulate() {
@@ -407,23 +461,20 @@
       <div class="kind">
         <span class="dot" style:background={categoryColorVar(KIND_CATEGORY[account.kind])}></span>
         {KIND_LABELS[account.kind]}{account.institution ? ` · ${account.institution}` : ""}
+        {#if account.link_id}<span class="chip" title="Mis à jour automatiquement par la synchro">⟳ synchronisé</span>{/if}
       </div>
       <h2>{account.name}</h2>
       <div class="value num">{valuations[0] ? `${isEstimated(valuations[0]) ? "≈ " : ""}${money(valuations[0].value_cents)}` : "—"}</div>
-      {#if valuations[0] && isEstimated(valuations[0])}
-        <div class="stale small-note">Valeur estimée d'après tes versements : saisis la valeur d'aujourd'hui pour un chiffre juste.</div>
-      {/if}
       {#if gain}
         <div class="gain num" class:up={gain.delta > 0} class:down={gain.delta < 0}>
           {signedMoney(gain.delta)}{gain.pct !== null ? ` (${percent(gain.pct)})` : ""}
-          <span class="muted">de plus-value latente sur {money(gain.inv)} {account.kind === "crypto" ? "de prix de revient" : "versés"}</span>
+          <span class="muted">sur {money0(gain.inv)} {account.kind === "crypto" ? "de prix de revient" : "versés"}</span>
         </div>
-        {#if gain.stale}
-          <div class="stale small-note">⚠ Total versé du {date(gain.on)} : mets-le à jour pour une plus-value juste.</div>
-        {/if}
       {/if}
-      {#if account.link_id}
-        <div class="muted small-note">⟳ Mis à jour automatiquement</div>
+      {#if valuations[0] && isEstimated(valuations[0])}
+        <div class="stale small-note">Valeur estimée d'après tes versements : saisis la valeur d'aujourd'hui pour un chiffre juste.</div>
+      {:else if gain?.stale}
+        <div class="stale small-note">⚠ Total versé du {date(gain.on)} : mets-le à jour pour une plus-value juste.</div>
       {/if}
     </div>
     <button class="btn ghost" onclick={onClose} aria-label="Fermer">✕</button>
@@ -433,122 +484,142 @@
     <Chart {option} height="140px" />
   {/if}
 
+  {#if account.kind === "crypto"}
+    <SheetSection title="Portefeuille crypto">
+      <p class="muted small-note">Coinbase, Binance et tes portefeuilles forment un seul portefeuille, pour les plus-values comme pour l'impôt.</p>
+      <div class="bridge-actions">
+        <button class="btn small" onclick={() => openCrypto("positions")}>Mes cryptos</button>
+        <button class="btn ghost small" onclick={() => openCrypto("historique")}>Historique</button>
+        <button class="btn ghost small" onclick={() => openCrypto("impots")}>Déclarer</button>
+      </div>
+    </SheetSection>
+  {/if}
+
   {#if POSITION_KINDS.includes(account.kind) && hasLines}
     <!-- Compte suivi par ses lignes : elles passent avant la saisie manuelle de la valeur. -->
-    <Positions {account} onChanged={() => { load(false); onChanged(); }} onLines={(n) => (hasLines = n > 0)} />
+    <Positions {account} onChanged={() => { load(false); onChanged(); }} onLines={onLines} />
   {/if}
 
-  {#if account.kind === "crypto"}
-    <div class="crypto-bridge">
-      <p>Coinbase, Binance et tes portefeuilles forment un seul portefeuille crypto, pour les plus-values comme pour l'impôt.</p>
-      <div class="bridge-actions">
-        <button class="btn" onclick={() => openCrypto("positions")}>Mes cryptos</button>
-        <button class="btn ghost" onclick={() => openCrypto("historique")}>Historique</button>
-        <button class="btn ghost" onclick={() => openCrypto("impots")}>Déclarer</button>
+  <SheetSection title={updateTitle} id="update-lines" collapsible={hasLines} bind:open={updateOpen}>
+    {#if showInvested}
+      <div class="modes" role="tablist" aria-label="Que veux-tu noter ?">
+        {#each modeOrder as m (m)}
+          <button type="button" role="tab" class:on={mode === m} aria-selected={mode === m} onclick={() => { mode = m; modeTouched = true; }}>
+            {m === "deposit" ? "J'ai fait un versement" : hasLines ? "Corriger la valeur" : "Mettre à jour la valeur"}
+          </button>
+        {/each}
       </div>
-    </div>
-  {/if}
+    {/if}
 
-  {#if showInvested}
-    <div class="modes" role="tablist" aria-label="Que veux-tu noter ?">
-      <button type="button" role="tab" class:on={mode === "value"} aria-selected={mode === "value"} onclick={() => (mode = "value")}>Mettre à jour la valeur</button>
-      <button type="button" role="tab" class:on={mode === "deposit"} aria-selected={mode === "deposit"} onclick={() => (mode = "deposit")}>J'ai fait un versement</button>
-    </div>
-  {/if}
-
-  {#if showInvested && mode === "deposit"}
-    <form class="add with-invested" onsubmit={addDeposit}>
-      <p class="muted small-note">Note chaque versement, même ancien : Thunes tient le total versé à jour tout seul. La valeur du compte ce jour-là est facultative.</p>
-      <div class="add-grid">
-        <label class="field">
-          <span>Date <Help topic="valuation.date" /></span>
-          <input class="input" type="date" bind:value={newDate} max={today()} />
-        </label>
-        <label class="field">
-          <span>Montant versé <Help topic="deposit.amount" /></span>
-          <span class="money"><input class="input" data-field="deposit" bind:value={depositAmount} inputmode="decimal" placeholder="200" /></span>
-        </label>
-        <div class="field">
-          <span>Valeur du jour <Help topic="deposit.value" /></span>
-          {#if depositValueKnown}
-            <span class="money"><input class="input" bind:value={newValue} inputmode="decimal" aria-label="Valeur du compte ce jour-là" /></span>
-          {/if}
-          <label class="check"><input type="checkbox" checked={!depositValueKnown} onchange={(e) => (depositValueKnown = !e.currentTarget.checked)} /> Je ne sais pas</label>
-        </div>
-      </div>
-      {#each depositChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
-      {#if depositDone}<p class="field-ok" role="status">{depositDone}</p>{/if}
-      {#if depositTotal}
-        <p class="small-note">
-          Total versé au {date(newDate)} : <b class="num">{money(depositTotal.total)}</b>{#if depositTotal.later}, et les {depositTotal.later > 1 ? `${depositTotal.later} lignes suivantes augmentent` : "ligne suivante augmente"} d'autant{/if}.
-          {#if !depositValueKnown}<span class="muted">La valeur de ce jour-là sera estimée (≈).</span>{/if}
-        </p>
-      {/if}
-      <button class="btn primary" disabled={!depositAmount.trim() || (depositValueKnown && !newValue.trim())}>Ajouter ce versement</button>
-    </form>
-  {:else}
-    <form class="add" class:with-invested={showInvested} onsubmit={add}>
-      {#if !showInvested}<h3 class="muted">Ajouter une valeur</h3>{/if}
-      <div class="add-grid">
-        <label class="field">
-          <span>Date <Help topic="valuation.date" /></span>
-          <input class="input" type="date" bind:value={newDate} max={today()} onchange={prefillInvested} />
-        </label>
-        <label class="field">
-          <span>{isDebt(account.kind) ? "Restant dû" : showInvested ? "Valeur totale" : "Valeur"} <Help topic="account.value" ctx={{ kind: account.kind, institution: account.institution }} /></span>
-          <span class="money"><input class="input" data-field="value" bind:value={newValue} inputmode="decimal" /></span>
-        </label>
-        {#if showInvested}
+    {#if showInvested && mode === "deposit"}
+      <form class="add with-invested" onsubmit={addDeposit}>
+        <div class="add-grid">
           <label class="field">
-            <span>Total versé <Help topic="account.invested" ctx={{ kind: account.kind, institution: account.institution }} /></span>
-            <span class="money"><input class="input" data-field="invested" bind:value={newInvested} inputmode="decimal"
-              oninput={() => { investedTouched = true; confirmTrend = false; }} /></span>
+            <span>Date <Help topic="valuation.date" /></span>
+            <DateField bind:value={newDate} max={today()} />
           </label>
+          <label class="field">
+            <span>Montant versé <Help topic="deposit.amount" /></span>
+            <span class="money"><input class="input" data-field="deposit" bind:value={depositAmount} inputmode="decimal" placeholder="200" /></span>
+          </label>
+          <div class="field">
+            <span>Valeur du jour <Help topic="deposit.value" /></span>
+            {#if depositValueKnown}
+              <span class="money"><input class="input" bind:value={newValue} inputmode="decimal" aria-label="Valeur du compte ce jour-là" /></span>
+            {/if}
+            <label class="check"><input type="checkbox" checked={!depositValueKnown} onchange={(e) => (depositValueKnown = !e.currentTarget.checked)} /> Je ne sais pas</label>
+          </div>
+        </div>
+        {#each depositChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
+        {#if depositDone}<p class="field-ok" role="status">{depositDone}</p>{/if}
+        {#if depositTotal}
+          <p class="small-note">
+            Total versé au {date(newDate)} : <b class="num">{money(depositTotal.total)}</b>{#if depositTotal.later}, et les {depositTotal.later > 1 ? `${depositTotal.later} lignes suivantes augmentent` : "ligne suivante augmente"} d'autant{/if}.
+            {#if !depositValueKnown}<span class="muted">La valeur de ce jour-là sera estimée (≈).</span>{/if}
+          </p>
         {/if}
-      </div>
-      {#each [...addChecks, ...trendChecks] as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
-      {#if showInvested && !trendChecks.length}
-        <p class="muted small-note">Total versé = cumul de tous tes versements depuis l'ouverture, pas le versement du jour. Il est prérempli avec celui connu à cette date.</p>
-      {/if}
-      <button class="btn primary" disabled={!newValue.trim()}>{confirmTrend ? "Enregistrer quand même (retrait)" : "Ajouter cette valeur"}</button>
-    </form>
-  {/if}
-  {#if error}<p class="error">{error}</p>{/if}
+        <button class="btn primary" disabled={!depositAmount.trim() || (depositValueKnown && !newValue.trim())}>Ajouter ce versement</button>
+      </form>
+    {:else}
+      <form class="add" class:with-invested={showInvested} onsubmit={add}>
+        <div class="add-grid">
+          <label class="field">
+            <span>Date <Help topic="valuation.date" /></span>
+            <DateField bind:value={newDate} max={today()} onchange={prefillInvested} />
+          </label>
+          <label class="field">
+            <span>{isDebt(account.kind) ? "Restant dû" : showInvested ? "Valeur totale" : "Valeur"} <Help topic="account.value" ctx={{ kind: account.kind, institution: account.institution }} /></span>
+            <span class="money"><input class="input" data-field="value" bind:value={newValue} inputmode="decimal" /></span>
+          </label>
+          {#if showInvested}
+            <label class="field">
+              <span>Total versé <Help topic="account.invested" ctx={{ kind: account.kind, institution: account.institution }} /></span>
+              <span class="money"><input class="input" data-field="invested" bind:value={newInvested} inputmode="decimal"
+                oninput={() => { investedTouched = true; confirmTrend = false; }} /></span>
+            </label>
+          {/if}
+        </div>
+        {#each [...addChecks, ...trendChecks] as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
+        {#if hasLines}
+          <p class="muted small-note">Une valeur saisie pour aujourd'hui remplace celle calculée avec les cours.</p>
+        {/if}
+        <button class="btn primary" disabled={!newValue.trim()}>{confirmTrend ? "Enregistrer quand même (retrait)" : "Ajouter cette valeur"}</button>
+      </form>
+    {/if}
+    {#if error}<p class="error">{error}</p>{/if}
+  </SheetSection>
 
   {#if POSITION_KINDS.includes(account.kind) && !hasLines}
-    <Positions {account} onChanged={() => { load(false); onChanged(); }} onLines={(n) => (hasLines = n > 0)} />
+    <Positions {account} onChanged={() => { load(false); onChanged(); }} onLines={onLines} />
   {/if}
 
   {#if dm}
-    <div class="dm-wrap"><Dismemberment {dm} fullValueCents={valuations[0]?.value_cents ?? 0} accountId={account.id} {hasDonation} /></div>
+    <div class="card-wrap"><Dismemberment {dm} fullValueCents={valuations[0]?.value_cents ?? 0} accountId={account.id} {hasDonation} /></div>
+  {/if}
+
+  {#if hasClause && clause !== null}
+    <SheetSection title="Bénéficiaires" tone={clause ? "default" : "warn"}>
+      <p class="small-note">{clause || "Aucun bénéficiaire désigné : le capital rejoindrait la succession."}</p>
+      <button class="bridge start" onclick={() => { openLifeClause(account.id); onClose(); }}>
+        {clause ? "Clause et fiscalité au décès" : "Désigner les bénéficiaires"}
+      </button>
+    </SheetSection>
+  {/if}
+
+  {#if projects.length}
+    <SheetSection title="Projets">
+      {#each projects as p}
+        <p class="small-note">{p.whole ? `Compte dédié au projet « ${p.name} »` : `${money0(p.cents)} réservés au projet « ${p.name} »`}</p>
+      {/each}
+      <button class="bridge start" onclick={() => { go("objectifs", "plan"); onClose(); }}>Voir mes projets</button>
+    </SheetSection>
   {/if}
 
   {#if showFee || showOpened || showRate}
-    <section class="meta">
-      <h3 class="muted">Caractéristiques</h3>
+    <SheetSection title="Caractéristiques" id="meta" collapsible bind:open={metaOpen} summary={metaSummary}>
       <div class="add-grid">
         {#if showFee}
           <label class="field">
             <span>Frais annuels <Help topic="account.fee" ctx={{ kind: account.kind, institution: account.institution }} /></span>
-            <span class="pct"><input class="input num" data-field="fee" type="number" step="0.05" min="0" max="10" placeholder="estimés"
-              value={meta.annual_fee != null ? +(meta.annual_fee * 100).toFixed(2) : ""}
-              onchange={(e) => { meta.annual_fee = e.currentTarget.value === "" ? null : parseFloat(e.currentTarget.value) / 100; saveMeta(); }} /><em>%</em></span>
+            <span class="pct"><input class="input num" data-field="fee" inputmode="decimal" placeholder="estimés"
+              value={meta.annual_fee != null ? pctText(meta.annual_fee) : ""}
+              onchange={(e) => setRate("annual_fee", e.currentTarget.value)} /><em>%</em></span>
           </label>
         {/if}
         {#if showOpened}
           <label class="field">
             <span>Ouvert le <Help topic="account.opened" /></span>
-            <input class="input" data-field="opened" type="date" max={today()} value={meta.opened_on ?? ""}
-              onchange={(e) => { meta.opened_on = e.currentTarget.value || null; saveMeta(); }} />
+            <DateField data-field="opened" max={today()} value={meta.opened_on}
+              onchange={(v) => { meta.opened_on = v || null; saveMeta(); }} />
           </label>
         {/if}
         {#if showRate}
           <label class="field">
             <span>Taux d'intérêt <Help topic="account.interest_rate" ctx={{ kind: account.kind }} /></span>
-            <span class="pct"><input class="input num" data-field="interest_rate" type="number" step="0.05" min="0" max="15"
+            <span class="pct"><input class="input num" data-field="interest_rate" inputmode="decimal"
               placeholder={account.kind === "pel" ? "selon l'ouverture" : account.kind === "livret_jeune" ? "Livret A" : "1 % supposé"}
-              value={meta.interest_rate != null ? +(meta.interest_rate * 100).toFixed(2) : ""}
-              onchange={(e) => { meta.interest_rate = e.currentTarget.value === "" ? null : parseFloat(e.currentTarget.value) / 100; saveMeta(); }} /><em>%</em></span>
+              value={meta.interest_rate != null ? pctText(meta.interest_rate) : ""}
+              onchange={(e) => setRate("interest_rate", e.currentTarget.value)} /><em>%</em></span>
           </label>
         {/if}
       </div>
@@ -559,41 +630,11 @@
           <button type="button" onclick={() => { meta.annual_fee = typical.rate; saveMeta(); }}>Utiliser</button>
         </p>
       {/if}
-      <p class="muted small-note">
-        {#if showFee}Frais de gestion + frais des supports : ils comptent dans les projections et le coût sur 20 ans.{/if}
-        {#if showOpened} {OPENED_HELP[account.kind]}{/if}
-        {#if showRate} Le taux sert aux intérêts estimés de Revenus et impôt › Revenus du patrimoine.{/if}
-      </p>
-    </section>
+      {#if showOpened && OPENED_HELP[account.kind]}<p class="muted small-note">{OPENED_HELP[account.kind]}</p>{/if}
+    </SheetSection>
   {/if}
 
-  {#if projects.length}
-    <section class="meta">
-      <h3 class="muted">Projets</h3>
-      {#each projects as p}
-        <p class="small-note">{p.whole ? `Compte dédié au projet « ${p.name} »` : `${money0(p.cents)} réservés au projet « ${p.name} »`}</p>
-      {/each}
-      <button class="btn ghost small" onclick={() => { go("objectifs", "plan"); onClose(); }}>Voir mes projets →</button>
-    </section>
-  {/if}
-
-  {#if hasClause && clause !== null}
-    <section class="meta">
-      <h3 class="muted">Bénéficiaires</h3>
-      <p class="small-note">{clause || "Aucun bénéficiaire désigné : le capital rejoindrait la succession."}</p>
-      <button class="btn ghost small" onclick={() => { openLifeClause(account.id); onClose(); }}>
-        {clause ? "Clause et fiscalité au décès" : "Désigner les bénéficiaires"} →
-      </button>
-    </section>
-  {/if}
-
-  <section class="meta">
-    <h3 class="muted">Documents</h3>
-    <DocumentList accountId={account.id} compact />
-  </section>
-
-  <div class="list">
-    <h3 class="muted">Historique {showInvested ? "des valeurs et versements" : "des valeurs"}</h3>
+  <SheetSection title="Historique" id="history" collapsible bind:open={historyOpen} summary={historySummary} tone={drop ? "warn" : "default"}>
     {#if drop}
       <div class="drop">
         <p>
@@ -608,64 +649,70 @@
         <button class="btn small" data-field="history" disabled={repairing} onclick={cumulate}>Additionner mes versements</button>
       </div>
     {/if}
-    {#if showInvested && valuations.length > 1}
-      <p class="muted small-note">Clique sur une ligne pour la modifier.</p>
-    {/if}
-    {#each valuations as v (v.id)}
-      {#if editId === v.id}
-        <form class="edit" onsubmit={saveEdit}>
-          <div class="add-grid" class:three={showInvested}>
-            <label class="field"><span>Date</span><input class="input" type="date" bind:value={editDate} max={today()} /></label>
-            <div class="field">
-              <span>{isDebt(account.kind) ? "Restant dû" : "Valeur"}</span>
-              {#if !editUnknown}<span class="money"><input class="input" bind:value={editValue} inputmode="decimal" aria-label="Valeur" /></span>{/if}
+    <div class="list">
+      {#if valuations.length}
+        <div class="list-head muted"><span>Date</span><span>{showInvested ? "Valeur · total versé" : "Valeur"}</span></div>
+      {/if}
+      {#each valuations as v (v.id)}
+        {#if editId === v.id}
+          <form class="edit" onsubmit={saveEdit}>
+            <div class="add-grid" class:three={showInvested}>
+              <label class="field"><span>Date</span><DateField bind:value={editDate} max={today()} /></label>
+              <div class="field">
+                <span>{isDebt(account.kind) ? "Restant dû" : "Valeur"}</span>
+                {#if !editUnknown}<span class="money"><input class="input" bind:value={editValue} inputmode="decimal" aria-label="Valeur" /></span>{/if}
+                {#if showInvested}
+                  <label class="check"><input type="checkbox" bind:checked={editUnknown} /> Je ne sais pas</label>
+                {/if}
+              </div>
               {#if showInvested}
-                <label class="check"><input type="checkbox" bind:checked={editUnknown} /> Je ne sais pas</label>
+                <label class="field"><span>Total versé (cumul)</span><span class="money"><input class="input" bind:value={editInvested} inputmode="decimal" /></span></label>
               {/if}
             </div>
-            {#if showInvested}
-              <label class="field"><span>Total versé (cumul)</span><span class="money"><input class="input" bind:value={editInvested} inputmode="decimal" /></span></label>
+            {#each editChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
+            {#if editError}<small class="field-error">{editError}</small>{/if}
+            <div class="edit-actions">
+              <button type="button" class="btn ghost small danger" onclick={() => { editId = null; remove(v.id); }}>Supprimer</button>
+              <span class="grow"></span>
+              <button type="button" class="btn ghost small" onclick={() => (editId = null)}>Annuler</button>
+              <button class="btn primary small" disabled={!editUnknown && !editValue.trim()}>Enregistrer</button>
+            </div>
+          </form>
+        {:else}
+          <div class="item" class:estimated={isEstimated(v)}>
+            <button class="row" onclick={() => startEdit(v)} title={isEstimated(v) ? "Valeur estimée par Thunes d'après tes versements. Clique pour la modifier." : "Modifier cette ligne"}>
+              <span class="muted nowrap">{date(v.date)}</span>
+              <span class="num">
+                {isEstimated(v) ? "≈ " : ""}{money(v.value_cents)}
+                {#if isEstimated(v)}<span class="muted small-note"> estimée</span>{/if}
+                {#if v.invested_cents !== null}<span class="muted small-note"> · versé {money0(v.invested_cents)}</span>{/if}
+              </span>
+            </button>
+            {#if removing === v.id}
+              <button class="btn danger small" onclick={() => remove(v.id)} title={isEstimated(v) && v.invested_cents !== null ? "Le total versé des lignes suivantes baissera d'autant." : undefined}>Supprimer ?</button>
+            {:else}
+              <button class="btn ghost small" onclick={() => remove(v.id)} aria-label="Supprimer la ligne du {date(v.date)}">✕</button>
             {/if}
           </div>
-          {#each editChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
-          {#if editError}<small class="field-error">{editError}</small>{/if}
-          <div class="edit-actions">
-            <button type="button" class="btn ghost small danger" onclick={() => { editId = null; remove(v.id); }}>Supprimer</button>
-            <span class="grow"></span>
-            <button type="button" class="btn ghost small" onclick={() => (editId = null)}>Annuler</button>
-            <button class="btn primary small" disabled={!editUnknown && !editValue.trim()}>Enregistrer</button>
-          </div>
-        </form>
+        {/if}
       {:else}
-        <div class="item" class:estimated={isEstimated(v)}>
-          <button class="row" onclick={() => startEdit(v)} title={isEstimated(v) ? "Valeur estimée par Thunes d'après tes versements. Clique pour la modifier." : "Modifier cette ligne"}>
-            <span class="muted nowrap">{date(v.date)}</span>
-            <span class="num">
-              {isEstimated(v) ? "≈ " : ""}{money(v.value_cents)}
-              {#if isEstimated(v)}<span class="muted small-note"> estimée</span>{/if}
-              {#if v.invested_cents !== null}<span class="muted small-note"> · versé {money(v.invested_cents)}</span>{/if}
-            </span>
-          </button>
-          {#if removing === v.id}
-            <button class="btn danger small" onclick={() => remove(v.id)} title={isEstimated(v) && v.invested_cents !== null ? "Le total versé des lignes suivantes baissera d'autant." : undefined}>Supprimer ?</button>
-          {:else}
-            <button class="btn ghost small" onclick={() => remove(v.id)} aria-label="Supprimer la ligne du {date(v.date)}">✕</button>
-          {/if}
-        </div>
-      {/if}
-    {:else}
-      <p class="muted">Aucune valeur saisie. Ajoute le solde actuel ci-dessus.</p>
-    {/each}
-  </div>
-
-  <nav class="bridges" aria-label="Aller plus loin">
-    {#if hasOps}
-      <button class="bridge" onclick={() => { openOperations({ accountIds: [account.id] }); onClose(); }}>Voir ses opérations</button>
-    {/if}
+        <p class="muted small-note">Aucune valeur saisie pour l'instant.</p>
+      {/each}
+    </div>
     {#if !account.link_id}
-      <button class="bridge" onclick={openImport}>Importer un relevé</button>
+      <button class="bridge start" onclick={openImport}>Importer un relevé</button>
     {/if}
-  </nav>
+  </SheetSection>
+
+  <SheetSection title="Documents" id="docs" collapsible open={false} summary="relevés, contrats, avis…">
+    <DocumentList accountId={account.id} compact />
+  </SheetSection>
+
+  {#if hasOps}
+    <nav class="bridges" aria-label="Aller plus loin">
+      <button class="bridge" onclick={() => { openOperations({ accountIds: [account.id] }); onClose(); }}>Voir ses opérations</button>
+    </nav>
+  {/if}
 
   <footer>
     <button class="btn" onclick={onEdit}>Modifier</button>
@@ -694,7 +741,7 @@
     display: flex;
     flex-direction: column;
     overflow-y: auto;
-    gap: 16px;
+    gap: 12px;
     z-index: 10;
     animation: slide 160ms ease-out;
   }
@@ -703,14 +750,17 @@
   .kind { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; }
   .value { font-size: 26px; font-weight: 600; margin-top: 6px; }
   .add { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
-  .add h3 { font-size: 12px; font-weight: 500; }
   .add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .add.with-invested .add-grid { grid-template-columns: 1.1fr 1fr 1fr; }
+  .add.with-invested .add-grid { grid-template-columns: minmax(132px, 1.2fr) 1fr 1fr; }
   .add .btn { align-self: flex-end; }
   .gain { font-size: 13px; margin-top: 4px; }
   .small-note { font-size: 12px; margin-top: 4px; }
   .list { flex: none; display: flex; flex-direction: column; gap: 2px; }
-  .list h3 { font-size: 12px; font-weight: 500; margin-bottom: 8px; }
+  .list-head { display: flex; justify-content: space-between; font-size: 11px; padding: 0 8px 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-secondary); }
+  .card-wrap { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; flex: none; }
+  .start { align-self: flex-start; }
+  .gain .muted { color: var(--text-secondary); }
   .modes { display: flex; gap: 4px; padding: 3px; border-radius: var(--radius); background: var(--surface-2); }
   .modes button { flex: 1; border: 0; background: transparent; color: var(--text-secondary); padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; font-size: 13px; }
   .modes button.on { background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow); }
@@ -718,7 +768,7 @@
   .drop { border: 1px solid var(--warn); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; font-size: 13px; }
   .drop .btn { align-self: flex-start; }
   .edit { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
-  .edit .add-grid.three { grid-template-columns: 1.1fr 1fr 1fr; }
+  .edit .add-grid.three { grid-template-columns: minmax(132px, 1.2fr) 1fr 1fr; }
   .edit-actions { display: flex; gap: 8px; align-items: center; }
   .grow { flex: 1; }
   .nowrap { white-space: nowrap; }
@@ -736,9 +786,6 @@
   .item:hover { background: var(--surface-2); }
   .small { padding: 2px 8px; }
   .note { font-size: 12px; flex-basis: 100%; }
-  .dm-wrap { padding: 4px 0; }
-  .meta { display: flex; flex-direction: column; gap: 8px; }
-  .meta h3 { font-size: 12px; font-weight: 500; }
   .pct { position: relative; display: block; }
   .pct .input { width: 100%; padding-right: 28px; text-align: right; }
   .pct em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); font-size: 12px; }
@@ -747,7 +794,5 @@
   :global(.input.flash) { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); transition: box-shadow 300ms; }
   footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 16px; }
   p { margin: 0; }
-  .crypto-bridge { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: var(--surface-1); }
-  .crypto-bridge p { margin: 0 0 8px; font-size: 13px; color: var(--text-secondary); }
   .bridge-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 </style>
