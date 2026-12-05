@@ -7,6 +7,8 @@
   import { checkBirthDate } from "./checks";
   import { today, focusOnMount } from "./format";
   import Help from "./Help.svelte";
+  import { DraftKeeper } from "./drafts.svelte";
+  import SavedBadge from "./SavedBadge.svelte";
 
   let {
     onAddAccount,
@@ -34,26 +36,28 @@
   };
   let busy = $state(false);
 
-  // Le choix d'étape survit à un rechargement de l'écran (le coffre reste vide entre-temps).
+  // L'étape et le foyer en cours de saisie sont gardés en brouillon dans le coffre :
+  // on reprend au même endroit, même après avoir fermé Thunes.
+  const keeper = new DraftKeeper<{ step: number; members: Member[] }>({
+    kind: "welcome",
+    title: () => "Premiers pas dans Thunes",
+    summary: () => `Étape ${step} sur 3 : ${["toi", "ton foyer", "ton patrimoine"][step - 1]}`,
+    data: () => ({ step, members }),
+    empty: (d) => d.step <= 1 && !d.members.some((m) => m.name.trim()),
+  });
   onMount(async () => {
     if (!people.list.length) await loadPersons();
     const me = people.list.find((p) => p.relation === "moi");
     if (me && me.name !== "Moi") name = me.name;
     if (me?.birth_date) birth = me.birth_date;
-    try {
-      const s = Number(sessionStorage.getItem("thunes.welcome.step"));
-      if (s >= 1 && s <= 3) step = s;
-    } catch {
-      /* stockage indisponible */
+    const d = await keeper.load();
+    if (d) {
+      if (d.data.step >= 1 && d.data.step <= 3) step = d.data.step;
+      members = d.data.members ?? [];
     }
   });
   function goStep(n: number) {
     step = n;
-    try {
-      sessionStorage.setItem("thunes.welcome.step", String(n));
-    } catch {
-      /* idem */
-    }
   }
 
   const birthChecks = $derived(checkBirthDate(birth, today()));
@@ -163,6 +167,7 @@
         <button class="btn ghost" onclick={() => add("autre")}>+ Autre</button>
       </div>
       <div class="actions">
+        {#if members.some((m) => m.name.trim())}<SavedBadge keeper={keeper as DraftKeeper<unknown>} what="ton foyer" />{/if}
         {#if !members.some((m) => m.name.trim())}<button class="btn ghost" onclick={() => goStep(3)}>Passer</button>{/if}
         <button class="btn primary" disabled={busy} onclick={saveHousehold}>Continuer</button>
       </div>

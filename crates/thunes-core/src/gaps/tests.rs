@@ -28,6 +28,7 @@ struct F {
     dismissed: HashSet<String>,
     payslips: Vec<Payslip>,
     payslips_to_check: usize,
+    drafts: Vec<String>,
     notice: Option<TaxNotice>,
 }
 
@@ -44,6 +45,7 @@ impl F {
             dismissed: HashSet::new(),
             payslips: vec![],
             payslips_to_check: 0,
+            drafts: vec![],
             notice: None,
         }
     }
@@ -62,6 +64,7 @@ impl F {
             contracts: &[],
             payslips: &self.payslips,
             payslips_to_check: self.payslips_to_check,
+            drafts: &self.drafts,
             tax_notice: self.notice.as_ref(),
             properties: &[],
             market_deps: &deps,
@@ -205,4 +208,16 @@ fn deposits_only_and_invested_that_drops() {
 
 fn ids_of(f: &F) -> Vec<String> {
     ids(&f.run())
+}
+
+#[test]
+fn travaux_commences_a_reprendre() {
+    let mut f = F::new();
+    assert!(!ids_of(&f).contains(&"drafts".to_string()));
+    f.drafts = vec!["Import de 12 relevés".into(), "Nouveau bien".into()];
+    let r = f.run();
+    let g = r.gaps.iter().find(|g| g.id == "drafts").expect("point « à reprendre »");
+    assert!(g.title.starts_with("2 travaux"));
+    assert!(g.why.contains("Import de 12 relevés"));
+    assert_eq!(g.fix.as_ref().and_then(|x| x.field.as_deref()), Some("pending"));
 }

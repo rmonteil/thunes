@@ -7,7 +7,7 @@ use chrono::{DateTime, Days, Local, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use thunes_core::model::{AccountKind, Link, LinkStatus, NewAccount, Provider};
-use thunes_core::store::BankOp;
+use thunes_core::store::{BankOp, Draft};
 use thunes_core::{Error, Result};
 use thunes_sync::{SyncError, binance, coinbase, enable_banking as eb};
 
@@ -38,7 +38,10 @@ pub fn list_links(state: State<'_, AppState>) -> Result<Vec<Link>> {
 
 #[tauri::command]
 pub fn delete_link(state: State<'_, AppState>, id: i64) -> Result<()> {
-    state.with_store(|s| s.delete_link(id))
+    state.with_store(|s| {
+        s.delete_draft(&history_draft_kind(id))?;
+        s.delete_link(id)
+    })
 }
 
 // ----------------------------------------------------------------- Coinbase
@@ -238,7 +241,7 @@ async fn fetch_bank(config: &eb::Config, mode: History) -> std::result::Result<V
             None => None,
         };
         let state = config.history.get(&account.uid).cloned().unwrap_or_default();
-        let full = mode == History::Full || !state.full_done;
+        let full = mode == History::Full || !state.full_done || state.full_pending;
         let since: Option<NaiveDate> = if full {
             None
         } else {
@@ -306,6 +309,7 @@ fn apply_bank(s: &thunes_core::Store, link: &Link, cfg: &mut eb::Config, fetched
                     (x, y) => x.or(y),
                 };
                 if f.full {
+                    state.full_pending = false;
                     if fetched.truncated {
                         problems.push(format!("{} : historique tronqué (trop de pages)", f.account.display_name()));
                     } else {
@@ -504,7 +508,11 @@ async fn sync_one(state: &State<'_, AppState>, id: i64, mode: History) -> SyncRe
             let mut cfg: eb::Config = serde_json::from_str(&config)
                 .map_err(|e| SyncError::Invalid(e.to_string()))?;
             let fetched = fetch_bank(&cfg, mode).await?;
-            Ok(state.with_store(|s| apply_bank(s, &link, &mut cfg, fetched)))
+            Ok(state.with_store(|s| {
+                let r = apply_bank(s, &link, &mut cfg, fetched)?;
+                settle_history_draft(s, link.id, None)?;
+                Ok(r)
+            }))
         }
         .await,
     };
@@ -536,7 +544,55 @@ pub async fn sync_link(state: State<'_, AppState>, id: i64) -> Result<SyncReport
 /// que la banque accepte de fournir, pour chaque compte de la connexion.
 #[tauri::command]
 pub async fn bank_fetch_history(state: State<'_, AppState>, id: i64) -> Result<SyncReport> {
-    Ok(sync_one(&state, id, History::Full).await)
+    // Noté avant de commencer : si l'application est fermée pendant la
+    // récupération (longue), la synchro suivante la reprend, et elle figure dans
+    // « À reprendre ».
+    state.with_store(|s| {
+        let link = s.get_link(id)?;
+        if link.provider != Provider::EnableBanking {
+            return Ok(());
+        }
+        let mut cfg = bank_config(s, id)?;
+        let uids: Vec<String> = cfg.accounts.iter().filter(|a| cfg.is_followed(a)).map(|a| a.uid.clone()).collect();
+        for uid in uids {
+            cfg.history.entry(uid).or_default().full_pending = true;
+        }
+        save_bank_config(s, id, &cfg)?;
+        s.save_draft(&Draft {
+            kind: history_draft_kind(id),
+            title: format!("Historique complet · {}", link.label),
+            summary: "Récupération commencée : relance-la, elle reprend d'elle-même.".into(),
+            updated_at: String::new(),
+            data: serde_json::json!({ "link_id": id }),
+        })?;
+        Ok(())
+    })?;
+    let report = sync_one(&state, id, History::Full).await;
+    state.with_store(|s| settle_history_draft(s, id, (!report.ok).then_some(report.message.as_str())))?;
+    Ok(report)
+}
+
+fn history_draft_kind(link_id: i64) -> String {
+    format!("bank-history:{link_id}")
+}
+
+/// Retire le brouillon « historique complet » quand plus aucun compte n'attend,
+/// sinon y note la raison de l'échec.
+fn settle_history_draft(s: &thunes_core::Store, link_id: i64, problem: Option<&str>) -> Result<()> {
+    let kind = history_draft_kind(link_id);
+    let Some(mut draft) = s.get_draft(&kind)? else { return Ok(()) };
+    let pending = match bank_config(s, link_id) {
+        Ok(cfg) => cfg.accounts.iter().filter(|a| cfg.is_followed(a)).any(|a| cfg.history.get(&a.uid).is_some_and(|h| h.full_pending)),
+        Err(_) => false, // connexion supprimée
+    };
+    if !pending {
+        return s.delete_draft(&kind);
+    }
+    if let Some(p) = problem {
+        draft.summary = format!("Pas encore terminée ({p}). Relance-la : elle reprend d'elle-même.");
+        s.save_draft(&draft)?;
+    }
+    Ok(())
 }
 
 /// Synchronise toutes les connexions actives (les expirées attendent une reconnexion).

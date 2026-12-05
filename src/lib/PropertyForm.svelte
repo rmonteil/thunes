@@ -16,8 +16,10 @@
   } from "./api";
   import OwnersEditor from "./OwnersEditor.svelte";
   import LoanEditor from "./LoanEditor.svelte";
-  import { draftFromLoan, emptyDraft, loanFromDraft, type LoanDraft } from "./loans";
+  import { draftFromLoan, emptyDraft, loanFromDraft, rekey, type LoanDraft } from "./loans";
   import Help from "./Help.svelte";
+  import { DraftKeeper } from "./drafts.svelte";
+  import SavedBadge from "./SavedBadge.svelte";
   import { PROPERTY_HELP as H } from "./help";
   import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
   import { PROPERTY_TYPE_LABELS, USAGE_LABELS, departementOf, parseEuros, today, focusOnMount } from "./format";
@@ -69,6 +71,35 @@
   const depNorm = $derived(departement.trim().toUpperCase().padStart(2, "0"));
   const imported = $derived(imports.find((i) => i.departement === depNorm));
 
+  // Brouillon : toute la saisie, prêts et tableau de la banque compris.
+  const fields = () => ({
+    name, archived, propertyType, usage, address, departement, communeCode, surface, acquisition,
+    purchaseDate, price, notary, agency, works, owners, loans,
+  });
+  type Fields = ReturnType<typeof fields>;
+  const keeper = new DraftKeeper<Fields>({
+    kind: `property:${initial.account?.id ?? "new"}`,
+    title: () => (editing ? `Modification du bien « ${initial.account!.name} »` : `Nouveau bien${name.trim() ? ` « ${name.trim()} »` : ""}`),
+    summary: () => {
+      const n = loans.length;
+      const bank = loans.filter((l) => l.bankSchedule.length).length;
+      return [price.trim() ? `prix ${price.trim()} €` : "", n ? `${n} prêt${n > 1 ? "s" : ""}${bank ? ` (dont ${bank} avec le tableau de la banque)` : ""}` : ""]
+        .filter(Boolean).join(", ") || "Saisie commencée";
+    },
+    data: fields,
+  });
+  function restore(d: Fields) {
+    ({ name, archived, propertyType, usage, address, departement, communeCode, surface, acquisition, purchaseDate, price, notary, agency, works, owners } = d);
+    loans = rekey(d.loans ?? []);
+  }
+  async function startOver() {
+    await keeper.discard();
+    const d = pristine;
+    if (d) restore(structuredClone(d));
+    keeper.start();
+  }
+  let pristine: Fields | null = null;
+
   onMount(() => {
     api.marketImports().then((v) => (imports = v));
     (async () => {
@@ -78,6 +109,9 @@
         const me = people.list.find((p) => p.relation === "moi");
         owners = me ? [{ person_id: me.id, pct: "100", right: "pleine_propriete" }] : [];
       }
+      pristine = $state.snapshot(fields()) as Fields;
+      const d = await keeper.load();
+      if (d) restore(d.data);
     })();
     const un = listen<MarketProgress>("market-progress", (e) => (downloading = e.payload));
     return () => {
@@ -163,6 +197,7 @@
         ? await api.updateProperty(initial.account!.id, name, initial.account!.institution, archived, property)
         : await api.createProperty(name, "", property);
       await api.setAccountOwners(saved.account_id, ownerList);
+      await keeper.finish();
       onSaved(saved.account_id);
     } catch (err) {
       error = errorMessage(err);
@@ -337,7 +372,8 @@
     {#if error}<p class="error">{error}</p>{/if}
 
     <div class="actions">
-      <button type="button" class="btn ghost" onclick={onClose}>Annuler</button>
+      <SavedBadge keeper={keeper as DraftKeeper<unknown>} what="ta saisie" onDiscard={startOver} />
+      <button type="button" class="btn ghost" onclick={onClose}>Fermer</button>
       <button class="btn primary" disabled={busy || !name.trim() || !price.trim()}>
         {editing ? "Enregistrer" : "Ajouter le bien"}
       </button>

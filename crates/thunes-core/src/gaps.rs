@@ -152,6 +152,8 @@ pub struct Inputs<'a> {
     pub payslips: &'a [Payslip],
     /// Bulletins importés qui attendent d'être vérifiés.
     pub payslips_to_check: usize,
+    /// Travaux commencés et gardés en brouillon (titres) : import, saisie d'un bien…
+    pub drafts: &'a [String],
     pub tax_notice: Option<&'a TaxNotice>,
     pub properties: &'a [Property],
     /// Départements dont les prix du marché sont téléchargés.
@@ -613,6 +615,19 @@ pub fn report(inp: &Inputs) -> Report {
             format!("{} à vérifier", plural(n, "bulletin importé", "bulletins importés")),
             "Ils sont gardés là où tu t'es arrêté, mais ne comptent dans ton salaire, ton budget et ton plafond PER qu'une fois validés.".into(),
             Some(Fix::open("budget", "salaire", "payslip_queue", "Reprendre la vérification")), None));
+    }
+
+    // Travaux commencés (import en masse, saisie d'un bien, clause…) : rien n'est perdu,
+    // mais rien ne compte tant qu'ils ne sont pas terminés.
+    if !inp.drafts.is_empty() {
+        let n = inp.drafts.len();
+        let shown: Vec<&str> = inp.drafts.iter().take(3).map(String::as_str).collect();
+        let more = if n > 3 { format!(" et {} autre(s)", n - 3) } else { String::new() };
+        c.check(Weight::Utile, gap(
+            "drafts".into(), Area::Historique, Weight::Utile,
+            format!("{} à reprendre", plural(n, "travail commencé", "travaux commencés")),
+            format!("{}{more}. Tout est gardé là où tu t'es arrêté, mais rien ne compte tant que ce n'est pas terminé.", shown.join(" · ")),
+            Some(Fix::open("accueil", "", "pending", "Voir ce qui reste à reprendre")), None));
     }
 
     // Bulletins de paie : salaire déclaré au budget sans bulletin, ou mois manquants.

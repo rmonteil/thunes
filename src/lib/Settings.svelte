@@ -49,6 +49,7 @@
     }
   }
   import { nav, openGaps, openImport, openOperations } from "./nav.svelte";
+  import ResumeBanner from "./ResumeBanner.svelte";
   import { menu, setShowAll } from "./menu.svelte";
 
   type ThemeMode = "auto" | "light" | "dark";
@@ -135,6 +136,7 @@
   async function deleteRule(i: number, r: CategoryRule) {
     try {
       await api.deleteCategoryRule(i, r.pattern);
+      await api.deleteDraft(`rule:${i}`);
       ruleEdit = null;
       await loadRules();
       onChanged();
@@ -155,6 +157,28 @@
   }
 
   const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "Compte supprimé";
+
+  // Règle gardée en brouillon : rouverte dans l'éditeur, qui reprend la saisie.
+  async function resumeRule(kind: string) {
+    const id = kind.split(":")[1];
+    if (id === "new") {
+      const d = await api.getDraft<{ init: Partial<CategoryRule> }>(kind);
+      ruleEdit = { index: null, rule: d?.data.init ?? {} };
+      return;
+    }
+    if (!profile) await loadRules();
+    const i = Number(id);
+    const r = profile?.category_rules[i];
+    if (r) ruleEdit = { index: i, rule: r };
+    else await api.deleteDraft(kind); // la règle n'existe plus
+  }
+  $effect(() => {
+    const r = nav.resume;
+    if (!r?.startsWith("rule:")) return;
+    nav.resume = null;
+    ruleMsg = "";
+    resumeRule(r);
+  });
 </script>
 
 <div class="wrap">
@@ -190,6 +214,7 @@
       {/if}
     </section>
   {:else if nav.settingsTab === "categories"}
+    <ResumeBanner kinds={["rule"]} hide={ruleEdit ? [`rule:${ruleEdit.index ?? "new"}`] : []} onResume={(k) => { ruleMsg = ""; resumeRule(k); }} />
     <section class="card">
       <div class="rules-head">
         <h3>Mes règles <Help entry={RULE_HELP.priority} /></h3>

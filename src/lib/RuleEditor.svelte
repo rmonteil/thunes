@@ -14,6 +14,9 @@
     type RuleSens,
   } from "./api";
   import Help from "./Help.svelte";
+  import { onMount } from "svelte";
+  import { DraftKeeper } from "./drafts.svelte";
+  import SavedBadge from "./SavedBadge.svelte";
   import { RULE_HELP as H } from "./help";
   import { MATCH_KINDS, RULE_CHOICES, describeRule, keyLabel, keyToCategory, ruleValue } from "./financeLabels";
   import { amountField, date, money, parseAmount } from "./format";
@@ -138,11 +141,39 @@
     }, 200);
   });
 
+  // Brouillon de la règle (une nouvelle, ou la modification d'une règle précise).
+  const fields = () => ({ pattern, kind, except, sens, amountMode, minText, maxText, accountId, category, reclassify, more });
+  type Fields = ReturnType<typeof fields>;
+  // svelte-ignore state_referenced_locally
+  const ruleIndex = index;
+  const keeper = new DraftKeeper<{ init: Partial<CategoryRule>; f: Fields }>({
+    kind: `rule:${ruleIndex ?? "new"}`,
+    title: () => (ruleIndex === null ? "Nouvelle règle de catégorie" : "Modification d'une règle de catégorie") + (pattern.trim() ? ` « ${pattern.trim()} »` : ""),
+    summary: () => (category ? `vers ${keyLabel(category)}` : "Catégorie pas encore choisie"),
+    data: () => ({ init, f: fields() }),
+  });
+  let pristine: Fields | null = null;
+  function restore(f: Fields) {
+    ({ pattern, kind, except, sens, amountMode, minText, maxText, accountId, category, reclassify, more } = f);
+  }
+  onMount(async () => {
+    pristine = $state.snapshot(fields()) as Fields;
+    const d = await keeper.load();
+    // Une règle existante : repris seulement si c'est bien la même règle.
+    if (d && (ruleIndex === null || JSON.stringify(d.data.init) === JSON.stringify(init))) restore(d.data.f);
+  });
+  async function startOver() {
+    await keeper.discard();
+    if (pristine) restore(structuredClone(pristine));
+    keeper.start();
+  }
+
   async function save() {
     if (!rule) return;
     saving = true;
     try {
       const n = await api.saveCategoryRule(rule, index, reclassify);
+      await keeper.finish();
       onSaved(n);
     } catch (e) {
       error = errorMessage(e);
@@ -295,8 +326,8 @@
             <button type="button" class="btn ghost danger" onclick={() => (confirmDelete = true)}>Supprimer la règle</button>
           {/if}
         {/if}
-        <span class="spacer"></span>
-        <button type="button" class="btn ghost" onclick={onClose}>Annuler</button>
+        <SavedBadge keeper={keeper as DraftKeeper<unknown>} what="la règle" onDiscard={startOver} />
+        <button type="button" class="btn ghost" onclick={onClose}>Fermer</button>
         <button class="btn primary" disabled={!rule || saving}>{index === null ? "Créer la règle" : "Enregistrer"}</button>
       </footer>
     </form>
@@ -338,5 +369,4 @@
   .nowrap { white-space: nowrap; }
   .pos { color: var(--good); }
   footer { display: flex; gap: 8px; align-items: center; position: sticky; bottom: -24px; background: var(--bg); padding: 12px 0; }
-  .spacer { flex: 1; }
 </style>

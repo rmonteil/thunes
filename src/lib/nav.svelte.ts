@@ -52,6 +52,8 @@ export const nav = $state<{
   gapsOpen: boolean;
   /** Formulaire à ouvrir en arrivant sur la page (bulletin, avis d'impôt, nouvelle personne). */
   intent: Intent | null;
+  /** Travail à reprendre (« À reprendre ») : l'écran concerné rouvre son brouillon. */
+  resume: string | null;
 }>({
   view: "accueil",
   patrimoineTab: "vue",
@@ -72,6 +74,7 @@ export const nav = $state<{
   cryptoTx: null,
   gapsOpen: false,
   intent: null,
+  resume: null,
 });
 
 export type Intent = "payslip" | "payslip_queue" | "tax_notice" | "new_person";

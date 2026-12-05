@@ -11,6 +11,8 @@
   import { KIND_HINTS } from "./help";
   import { checkFee, checkUnique, checkValuation } from "./checks";
   import { openImport } from "./nav.svelte";
+  import { DraftKeeper } from "./drafts.svelte";
+  import SavedBadge from "./SavedBadge.svelte";
 
   let {
     account = null,
@@ -112,7 +114,29 @@
       const me = people.list.find((p) => p.relation === "moi");
       owners = me ? [{ person_id: me.id, pct: "100", right: "pleine_propriete" }] : [];
     }
+    pristine = $state.snapshot(fields()) as Fields;
+    const d = await keeper.load();
+    if (d) restore(d.data);
   });
+
+  // Brouillon de la saisie (gardé si la fenêtre est fermée avant la fin).
+  const fields = () => ({ name, institution, kind, archived, initialValue, initialInvested, valueDate, feePct, feeTouched, openedOn, owners });
+  type Fields = ReturnType<typeof fields>;
+  let pristine: Fields | null = null;
+  const keeper = new DraftKeeper<Fields>({
+    kind: `account:${initial?.id ?? "new"}`,
+    title: () => (editing ? `Modification du compte « ${initial!.name} »` : `Nouveau compte · ${name.trim() || defaultName}`),
+    summary: () => (initialValue.trim() ? `valeur ${initialValue.trim()} €` : "Saisie commencée"),
+    data: fields,
+  });
+  function restore(d: Fields) {
+    ({ name, institution, kind, archived, initialValue, initialInvested, valueDate, feePct, feeTouched, openedOn, owners } = d);
+  }
+  async function startOver() {
+    await keeper.discard();
+    if (pristine) restore(structuredClone(pristine));
+    keeper.start();
+  }
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -151,6 +175,7 @@
         const opened = OPENED_KINDS.includes(kind) && openedOn ? openedOn : null;
         if (fee !== null || opened) await api.setAccountMeta(saved.id, { annual_fee: fee, opened_on: opened });
       }
+      await keeper.finish();
       onSaved(saved);
     } catch (err) {
       error = errorMessage(err);
@@ -258,7 +283,8 @@
     {#if error}<p class="error">{error}</p>{/if}
 
     <div class="actions">
-      <button type="button" class="btn ghost" onclick={onClose}>Annuler</button>
+      <SavedBadge keeper={keeper as DraftKeeper<unknown>} onDiscard={startOver} />
+      <button type="button" class="btn ghost" onclick={onClose}>Fermer</button>
       <button class="btn primary" disabled={busy}>
         {editing ? "Enregistrer" : "Créer le compte"}
       </button>

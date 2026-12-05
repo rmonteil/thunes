@@ -6,7 +6,10 @@
   import { ago } from "./format";
   import Help from "./Help.svelte";
   import { CRYPTO_HELP } from "./help";
-  import { openCrypto } from "./nav.svelte";
+  import { nav, openCrypto } from "./nav.svelte";
+  import { DraftKeeper, refreshWork } from "./drafts.svelte";
+  import SavedBadge from "./SavedBadge.svelte";
+  import ResumeBanner from "./ResumeBanner.svelte";
 
   let {
     onChanged,
@@ -22,6 +25,7 @@
   let formEl = $state<HTMLElement | null>(null);
   /** Ouvre un formulaire d'ajout et le fait défiler à l'écran. */
   async function open(kind: "coinbase" | "binance" | "bank") {
+    if (kind === "bank" && adding !== "bank") return openBank();
     if (kind === "bank") resetBank();
     adding = adding === kind ? null : kind;
     await tick();
@@ -75,14 +79,33 @@
 
   async function sync(id: number, full = false) {
     busy = id;
+    if (full) refreshWork(true); // la récupération figure tout de suite dans « À reprendre »
     try {
       reports[id] = full ? await api.bankFetchHistory(id) : await api.syncLink(id);
     } finally {
       busy = null;
       await load();
       onChanged();
+      refreshWork();
     }
   }
+
+  /** « Tout l'historique » interrompu (fermeture, banque injoignable) : relancé d'ici. */
+  function resumeHistory(kind: string) {
+    const id = Number(kind.split(":")[1]);
+    if (Number.isFinite(id) && busy === null) sync(id, true);
+  }
+  $effect(() => {
+    const r = nav.resume;
+    if (r === "bank-connect") {
+      nav.resume = null;
+      if (adding !== "bank") openBank();
+      return;
+    }
+    if (!r?.startsWith("bank-history:")) return;
+    nav.resume = null;
+    resumeHistory(r);
+  });
 
   async function remove(id: number) {
     await api.deleteLink(id);
@@ -199,6 +222,69 @@
     bkAuthUrl = bkReturn = bkFilter = "";
   }
 
+  // Brouillon de la connexion bancaire (configuration en trois étapes, ~20 min) :
+  // clé, banque choisie, autorisation en cours. Gardé dans le coffre chiffré.
+  interface BankDraft {
+    step: 1 | 2 | 3;
+    appId: string;
+    key: string;
+    choice: Aspsp | null;
+    redirect: string;
+    linkId: number | null;
+    authUrl: string;
+  }
+  const BK_STEPS = ["la clé Enable Banking", "le choix de la banque", "l'autorisation"];
+  const bankKeeper = new DraftKeeper<BankDraft>({
+    kind: "bank-connect",
+    title: () => `Connexion bancaire${bkChoice ? ` · ${bkChoice.name}` : ""}`,
+    summary: () => `Étape ${bkStep} sur 3 : ${BK_STEPS[bkStep - 1]}`,
+    data: () => ({ step: bkStep, appId: bkAppId, key: bkKey, choice: bkChoice, redirect: bkRedirect, linkId: bkLinkId, authUrl: bkAuthUrl }),
+    empty: (d) => !d.appId.trim() && !d.key.trim() && d.linkId === null,
+    paused: () => adding !== "bank" || bkBusy,
+  });
+  async function openBank() {
+    resetBank();
+    adding = "bank";
+    await tick();
+    formEl?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const d = await bankKeeper.load();
+    if (!d) return;
+    const b = d.data;
+    bkAppId = b.appId;
+    bkKey = b.key;
+    bkRedirect = b.redirect;
+    bkLinkId = b.linkId;
+    bkAuthUrl = b.authUrl;
+    bkChoice = b.choice;
+    if (b.step === 3 && b.linkId !== null) return void (bkStep = 3);
+    if (b.step === 2 && b.appId && b.key) {
+      // la liste des banques se relit (elle n'est pas gardée)
+      bkBusy = true;
+      try {
+        const setup = await api.bankSetup(b.appId, b.key);
+        bkAspsps = setup.aspsps;
+        bkRedirects = setup.redirect_urls;
+        if (!bkRedirects.includes(bkRedirect)) bkRedirect = setup.redirect_urls[0] ?? "";
+        bkChoice = b.choice ? (setup.aspsps.find((a) => a.name === b.choice!.name && a.country === b.choice!.country) ?? null) : null;
+        bkStep = 2;
+      } catch (err) {
+        bkError = errorMessage(err);
+      } finally {
+        bkBusy = false;
+      }
+    }
+  }
+  async function startOverBank() {
+    await bankKeeper.discard();
+    resetBank();
+    bkAppId = bkKey = "";
+    bankKeeper.start();
+  }
+  function closeBank() {
+    adding = null;
+    resetBank();
+  }
+
   async function bankCheck(e: SubmitEvent) {
     e.preventDefault();
     bkError = "";
@@ -243,6 +329,7 @@
     bkBusy = true;
     try {
       const r = await api.bankComplete(bkLinkId!, bkReturn);
+      await bankKeeper.finish();
       reports[r.link_id] = r;
       adding = null;
       resetBank();
@@ -255,6 +342,12 @@
     }
   }
 </script>
+
+<ResumeBanner
+  kinds={["bank-history", "bank-connect"]}
+  hide={[...(busy !== null ? [`bank-history:${busy}`] : []), ...(adding === "bank" ? ["bank-connect"] : [])]}
+  onResume={(k) => (k === "bank-connect" ? openBank() : resumeHistory(k))}
+/>
 
 <section class="card">
   <div class="head">
@@ -334,6 +427,9 @@
           {#if (l.provider === "coinbase" || l.provider === "binance") && l.status !== "error"}
             <button class="linklike small" onclick={() => openCrypto("positions")}>Voir mes cryptos (toutes plateformes)</button>
           {/if}
+          {#if busy === l.id && l.provider === "enable_banking"}
+            <div class="small muted">Tu peux fermer Thunes sans rien perdre : une récupération interrompue reprend d'elle-même à la synchro suivante.</div>
+          {/if}
           {#if (l.provider === "coinbase" || l.provider === "binance") && l.status === "error"}
             <div class="small muted">Si la clé a été révoquée, supprime cette connexion puis ajoute-en une nouvelle.</div>
           {/if}
@@ -348,7 +444,7 @@
           {#if l.provider === "enable_banking" && l.status === "active"}
             <button class="btn ghost" disabled={busy !== null} onclick={() => sync(l.id, true)}
               title="Redemande toutes les opérations que la banque accepte de fournir (souvent 13 à 24 mois au mieux)">
-              Tout l'historique
+              {busy === l.id ? "Récupération…" : "Tout l'historique"}
             </button>
           {/if}
           {#if confirmDelete === l.id}
@@ -446,6 +542,7 @@
 {#if adding === "bank"}
   <section class="card form" bind:this={formEl}>
     <h3>Connecter une banque</h3>
+    <SavedBadge keeper={bankKeeper as DraftKeeper<unknown>} what="la configuration" onDiscard={startOverBank} />
     <ol class="stepper" aria-label="Étapes">
       {#each ["Clé Enable Banking", "Choix de la banque", "Autorisation"] as label, i}
         <li class:done={bkStep > i + 1} class:current={bkStep === i + 1}><span>{i + 1}</span>{label}</li>
@@ -542,7 +639,7 @@
         </label>
         {#if bkError}<p class="error">{bkError}</p>{/if}
         <div class="form-actions">
-          <button type="button" class="btn ghost" onclick={() => { adding = null; resetBank(); }}>Annuler</button>
+          <button type="button" class="btn ghost" onclick={closeBank}>Fermer</button>
           <button class="btn primary" disabled={bkBusy || !bkReturn.trim()}>{bkBusy ? "Synchronisation…" : "Terminer"}</button>
         </div>
       </form>
