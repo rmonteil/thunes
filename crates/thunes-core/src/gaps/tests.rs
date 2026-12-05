@@ -88,6 +88,7 @@ impl F {
             dismissed: &self.dismissed,
             retirement: &BTreeMap::new(),
             overdrafts: &self.overdrafts,
+            line_fees: &BTreeMap::new(),
         })
     }
 }

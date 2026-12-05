@@ -2,6 +2,7 @@
   import Autocomplete from "./Autocomplete.svelte";
   import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
+  import Seg from "./Seg.svelte";
   // Revenus et impôt › Factures : activités (micro-entreprise ou réel) et
   // factures émises, saisies ou importées en PDF et vérifiées avant
   // enregistrement. Le chiffre d'affaires compte à l'encaissement : cotisations
@@ -569,10 +570,7 @@
 
     <section class="card">
         <div class="card-head"><h3>Factures</h3>
-          <div class="periods">
-            <button class="tab" class:active={invoiceFilter === "toutes"} onclick={() => (invoiceFilter = "toutes")}>Toutes ({ov.invoices.length})</button>
-            <button class="tab" class:active={invoiceFilter === "attente"} onclick={() => (invoiceFilter = "attente")}>À encaisser ({unpaidCount})</button>
-          </div>
+          <Seg small label="Factures affichées" options={[{ value: "toutes", label: `Toutes (${ov.invoices.length})` }, { value: "attente", label: `À encaisser (${unpaidCount})` }]} bind:value={invoiceFilter} />
         </div>
         {#if shownInvoices.length}
           <div class="scroll">
@@ -832,9 +830,6 @@
   .progress i { display: block; height: 100%; background: var(--accent); }
   .progress i.full { background: var(--bad); }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .periods { display: flex; gap: 6px; }
-  .tab { border: 1px solid var(--border); background: var(--surface-1); padding: 4px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
-  .tab.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
   @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
   .chart { min-height: 240px; }

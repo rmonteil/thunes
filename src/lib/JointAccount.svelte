@@ -1,5 +1,6 @@
 <script lang="ts">
   import { parseAmount } from "./format";
+  import Seg from "./Seg.svelte";
   // Compte commun : chacun saisit ses revenus du mois, on fixe le budget, et
   // l'application calcule le virement de chacun. Elle conseille aussi le budget
   // d'après les dépenses réelles du compte, après une synchronisation.
@@ -291,11 +292,7 @@
           </label>
         </div>
 
-        <div class="modes" role="radiogroup" aria-label="Répartition">
-          {#each MODES as m}
-            <button role="radio" aria-checked={draft.mode === m.key} class:active={draft.mode === m.key} title={m.help} onclick={() => setMode(m.key)}>{m.label}</button>
-          {/each}
-        </div>
+        <Seg label="Répartition" options={MODES.map((m) => ({ value: m.key, label: m.label, title: m.help }))} value={draft.mode} onchange={setMode} />
         <p class="muted small help">{MODES.find((m) => m.key === draft!.mode)?.help}</p>
 
         <table class="tbl">
@@ -568,9 +565,6 @@
   .budget { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
   .grow { flex: 1; min-width: 200px; }
   .big-input .input { height: 46px; font-size: 22px; font-weight: 600; }
-  .modes { display: flex; gap: 4px; background: var(--surface-2); padding: 3px; border-radius: var(--radius-sm); flex-wrap: wrap; }
-  .modes button { flex: 1; border: none; background: transparent; padding: 7px 10px; border-radius: 6px; cursor: pointer; color: var(--text-secondary); font-size: 13px; white-space: nowrap; }
-  .modes button.active { background: var(--surface-3); color: var(--text-primary); box-shadow: var(--shadow); }
   .help { margin-top: -6px; }
 
   .tbl { width: 100%; border-collapse: collapse; }

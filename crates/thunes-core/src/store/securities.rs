@@ -279,6 +279,30 @@ impl Store {
         Ok(securities::value_positions(account_id, &positions, &secs, &prices, cash, &txs, today))
     }
 
+    /// Frais moyens des lignes de chaque compte qui en a (voir `securities::line_fee`) :
+    /// une des sources de l'estimation unique des frais (`finance::fee`).
+    pub fn line_fees(&self, today: NaiveDate) -> Result<BTreeMap<i64, f64>> {
+        let positions = self.list_positions(None)?;
+        if positions.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let secs = self.securities()?;
+        let prices = self.security_prices()?;
+        let cash = self.securities_cash()?;
+        let mut by_account: BTreeMap<i64, Vec<Position>> = BTreeMap::new();
+        for p in positions {
+            by_account.entry(p.account_id).or_default().push(p);
+        }
+        let mut out = BTreeMap::new();
+        for (id, pos) in by_account {
+            let view = securities::value_positions(id, &pos, &secs, &prices, cash.get(&id).copied().unwrap_or(0), &[], today);
+            if let Some(f) = securities::line_fee(&view) {
+                out.insert(id, f);
+            }
+        }
+        Ok(out)
+    }
+
     /// Valeur du jour d'un compte qui a des lignes : quantités × cours + espèces.
     /// Une valeur saisie à la main le même jour est conservée.
     pub fn refresh_positions_value(&self, account_id: i64, today: NaiveDate) -> Result<Option<Valuation>> {

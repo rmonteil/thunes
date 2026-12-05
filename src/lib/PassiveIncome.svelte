@@ -3,6 +3,7 @@
   // dividendes. Un seul moteur (thunes_core::passive) ; les dépenses et le
   // « possible » viennent des indicateurs, comme partout ailleurs.
   import { api, errorMessage, type PassiveReport, type PassiveSplit, type RateSource, type Scope } from "./api";
+  import Seg from "./Seg.svelte";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
   import { PASSIVE_HELP } from "./help";
@@ -152,11 +153,7 @@
       <div class="card-head">
         <h3>{mode === "projection" ? "Si tu ne verses plus rien" : "Revenus passifs"}
           {#if mode === "projection"}<Help entry={PASSIVE_HELP.projection} />{/if}</h3>
-        <div class="periods" role="tablist">
-          <button class="tab" role="tab" aria-selected={mode === "mois"} class:active={mode === "mois"} onclick={() => (mode = "mois")}>Par mois</button>
-          <button class="tab" role="tab" aria-selected={mode === "annees"} class:active={mode === "annees"} onclick={() => (mode = "annees")}>Par année</button>
-          <button class="tab" role="tab" aria-selected={mode === "projection"} class:active={mode === "projection"} onclick={() => (mode = "projection")}>Projection</button>
-        </div>
+        <Seg label="Affichage" options={[{ value: "mois", label: "Par mois" }, { value: "annees", label: "Par année" }, { value: "projection", label: "Projection" }]} bind:value={mode} />
       </div>
       {#if shown.length}
         <Chart {option} height="260px" />
@@ -340,9 +337,6 @@
   .progress { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
   .progress i { display: block; height: 100%; background: var(--good); border-radius: 3px; }
   .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  .periods { display: flex; gap: 6px; flex-wrap: wrap; }
-  .tab { border: 1px solid var(--border); background: var(--surface-1); padding: 5px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
-  .tab.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
   @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }

@@ -1,5 +1,8 @@
 <script lang="ts">
   import Help from "./Help.svelte";
+  import { HYPOTHESIS_HELP } from "./help";
+  import Seg from "./Seg.svelte";
+  import Tabs from "./Tabs.svelte";
   import { onMount, untrack } from "svelte";
   import { api, errorMessage, type AccountKind, type Assumption, type Position, type Projection, type RetirementMarker, type Scenario } from "./api";
   import Chart from "./Chart.svelte";
@@ -333,12 +336,9 @@
 {#if loading}
   <div class="muted">Chargement…</div>
 {:else if s}
-  <div class="tabs">
-    {#each scenarios as sc, i (sc.id)}
-      <button class="tab" class:active={i === current} onclick={() => (current = i)}>
-        <span class="dot" style:background={SCENARIO_COLORS[i % SCENARIO_COLORS.length]}></span>{sc.name}
-      </button>
-    {/each}
+  <div class="tabs-row">
+    <Tabs label="Scénarios" tabs={scenarios.map((sc, i) => ({ value: String(i), label: sc.name, dot: SCENARIO_COLORS[i % SCENARIO_COLORS.length] }))}
+      value={String(current)} onchange={(v) => (current = Number(v))} />
     <button class="btn ghost" onclick={duplicate} title="Créer une variante de ce scénario">+ Variante</button>
   </div>
 
@@ -356,7 +356,7 @@
 
       <div class="grid2">
         <div class="field">
-          <span>Inflation annuelle</span>
+          <span>Inflation annuelle <Help entry={HYPOTHESIS_HELP.inflation} /></span>
           {#if s.inflation_custom}
             <div class="suffix"><input class="input num" inputmode="decimal" value={decimalField(s.inflation * 100)}
               oninput={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null) s.inflation = v / 100; }} /><em>%</em></div>
@@ -369,7 +369,7 @@
           {/if}
         </div>
         <label class="field">
-          <span>Hausse annuelle versements</span>
+          <span>Hausse annuelle versements <Help topic="proj.contribution_growth" /></span>
           <div class="suffix"><input class="input num" inputmode="decimal" value={decimalField(s.contribution_growth * 100)}
             oninput={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null) s.contribution_growth = v / 100; }} /><em>%</em></div>
         </label>
@@ -458,7 +458,7 @@
         </label>
         {#if dismembered.length}
           <label class="field">
-            <span>Décès supposé de l'usufruitier à</span>
+            <span>Décès supposé de l'usufruitier à <Help topic="proj.usufruct_end" /></span>
             <div class="suffix"><input class="input num" inputmode="numeric" value={s.usufruct_end_age}
               onchange={(e) => { const v = parseDecimal(e.currentTarget.value); if (v !== null && v >= 60 && v <= 110) s.usufruct_end_age = Math.round(v); else e.currentTarget.value = String(s.usufruct_end_age); }} /><em>ans</em></div>
           </label>
@@ -540,10 +540,8 @@
         <div class="card">
           <div class="card-head">
             <h3>Évolution projetée</h3>
-            <div class="seg">
-              <button class:active={real} onclick={() => (real = true)}>Euros d'aujourd'hui</button>
-              <button class:active={!real} onclick={() => (real = false)}>Euros courants</button>
-            </div>
+            <Seg small label="Unité" options={[{ value: "reel", label: "Euros d'aujourd'hui" }, { value: "courant", label: "Euros courants" }]}
+              value={real ? "reel" : "courant"} onchange={(v) => (real = v === "reel")} />
           </div>
           <Chart option={fanOption} height="320px" />
           <div class="legend">
@@ -631,13 +629,6 @@
   .linkbtn { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-align: left; }
   .linkbtn.small { font-size: 12px; }
   .ref { display: flex; gap: 10px; align-items: baseline; height: 36px; }
-  .tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-  .tab {
-    display: inline-flex; align-items: center; gap: 8px;
-    border: 1px solid var(--border); background: var(--surface-1);
-    padding: 7px 14px; border-radius: 999px; cursor: pointer; color: var(--text-secondary);
-  }
-  .tab.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
   .layout { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
   .editor { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px; max-height: calc(100vh - 140px); overflow-y: auto; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -666,9 +657,6 @@
   .small { font-size: 12px; }
   .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   h3 { font-size: 15px; margin-bottom: 8px; }
-  .seg { display: flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 2px; }
-  .seg button { border: none; background: transparent; padding: 4px 10px; border-radius: 6px; cursor: pointer; color: var(--text-secondary); font-size: 12px; }
-  .seg button.active { background: var(--surface-3); color: var(--text-primary); }
   .retire { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
   .retire div { display: flex; flex-direction: column; gap: 2px; }
   .retire b { font-size: 17px; }

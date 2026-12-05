@@ -53,6 +53,7 @@ pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::
     }
     let last_backup = s.get_setting("last_backup")?.and_then(|d| NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok());
     let dismissed = dismissed(s)?;
+    let line_fees = s.line_fees(today)?;
     let drafts: Vec<String> = s.list_drafts()?.into_iter().map(|d| d.title).collect();
     Ok(f(&gaps::Inputs {
         today,
@@ -82,6 +83,7 @@ pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::
         dismissed: &dismissed,
         retirement: &s.retirement_records()?,
         overdrafts: &overdrafts,
+        line_fees: &line_fees,
     }))
 }
 

@@ -14,6 +14,7 @@
     type RuleSuggestion,
     type Scope,
   } from "./api";
+  import Seg from "./Seg.svelte";
   import ReviewBox from "./ReviewBox.svelte";
   import RuleEditor from "./RuleEditor.svelte";
   import { MATCH_KINDS, RULE_GROUPS, keyLabel, keyToCategory, suggestPattern } from "./financeLabels";
@@ -314,10 +315,8 @@
   {/if}
 
   <section class="card filters">
-    <div class="periods">
-      {#each PERIODS as [p, label]}
-        <button class="tab" class:active={period === p} onclick={() => { period = p; resetPage(); }}>{label}</button>
-      {/each}
+    <div class="period-row">
+      <Seg label="Période" options={PERIODS.map(([value, label]) => ({ value, label }))} bind:value={period} onchange={resetPage} />
       {#if period === "perso"}
         <DateField class="date" bind:value={from} onchange={resetPage} aria-label="Du" />
         <DateField class="date" bind:value={to} onchange={resetPage} aria-label="Au" />
@@ -470,14 +469,14 @@
   .banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 13px;
     background: color-mix(in srgb, var(--warn) 12%, transparent); border-radius: var(--radius-sm); padding: 8px 12px; }
   .filters { gap: 10px; }
-  .periods, .row { display: flex; gap: 8px; align-items: center; }
+  .period-row, .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .wrap-row { flex-wrap: wrap; }
   .grow { flex: 1; min-width: 240px; width: auto; }
   .row select.input { width: auto; flex: 0 0 auto; max-width: 240px; }
   .amount { width: 90px; }
   :global(.date-field.date) { width: 150px; display: inline-block; }
-  .tab, .chip { border: 1px solid var(--border); background: var(--surface-1); padding: 5px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
-  .tab.active, .chip.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
+  .chip { border: 1px solid var(--border); background: var(--surface-1); padding: 5px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+  .chip.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
   .check { display: flex; gap: 6px; align-items: center; color: var(--text-secondary); font-size: 13px; }
   .spacer { flex: 1; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }

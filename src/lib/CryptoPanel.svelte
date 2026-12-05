@@ -5,6 +5,8 @@
   // Seul endroit où ces informations s'affichent ; les fiches des comptes
   // Coinbase / Binance y renvoient.
   import { tick, untrack } from "svelte";
+  import Seg from "./Seg.svelte";
+  import Tabs from "./Tabs.svelte";
   import {
     api,
     errorMessage,
@@ -319,10 +321,8 @@
     </details>
   {/if}
 
-  <div class="tabs" role="tablist">
-    {#each TABS as [k, l]}
-      <button role="tab" class="tab" aria-selected={nav.cryptoTab === k} class:active={nav.cryptoTab === k} onclick={() => setTab(k)}>{l}</button>
-    {/each}
+  <div class="tabs-row">
+    <Tabs label="Crypto" tabs={TABS.map(([value, label]) => ({ value, label }))} value={nav.cryptoTab} onchange={(k) => setTab(k)} />
     <span class="spacer"></span>
     <button class="btn ghost small-btn" disabled={refreshing} onclick={() => refreshPrices(true)}
       title="Télécharge les cours historiques manquants (Binance, Coinbase, BCE)">
@@ -564,11 +564,8 @@
       </div>
     {:else}
       {#if taxYears.length}
-        <div class="seg" role="tablist" aria-label="Année">
-          {#each taxYears as y (y.year)}
-            <button role="tab" class:active={year?.year === y.year} aria-selected={year?.year === y.year} onclick={() => (yearSel = y.year)}>{y.year}{y.old_regime ? " (ancien régime)" : ""}</button>
-          {/each}
-        </div>
+        <Seg label="Année" options={taxYears.map((y) => ({ value: y.year, label: `${y.year}${y.old_regime ? " (ancien régime)" : ""}` }))}
+          value={year?.year ?? taxYears[0].year} onchange={(v) => (yearSel = v)} />
       {/if}
 
       {#if year}
@@ -789,9 +786,6 @@
   fieldset { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
   legend { color: var(--text-secondary); font-size: 13px; }
   .opt { color: var(--text-secondary); font-style: normal; font-size: 12px; }
-  .seg { display: inline-flex; gap: 4px; background: var(--surface-2); padding: 3px; border-radius: var(--radius-sm); align-self: flex-start; }
-  .seg button { border: none; background: none; padding: 4px 12px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; color: var(--text-secondary); }
-  .seg button.active { background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow-sm, none); }
   .steps h3 { margin-top: 0; }
   .scroll { overflow-x: auto; }
   .form2086 td.code { color: var(--text-secondary); width: 40px; }

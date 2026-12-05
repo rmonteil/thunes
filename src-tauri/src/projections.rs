@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use chrono::{Local, Months};
 use serde::Serialize;
 use tauri::State;
-use thunes_core::finance::profile::default_fee;
 use thunes_core::model::AccountKind;
 use thunes_core::projection::{self, Assumption, Position, Projection, Scenario};
 use thunes_core::people::Scope;
@@ -119,6 +118,7 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
     let ownership = store.ownership()?;
     let persons = store.list_persons()?;
     let selected = scope.resolve_persons(&persons);
+    let line_fees = store.line_fees(today)?;
     Ok(db
         .accounts
         .iter()
@@ -128,7 +128,7 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
             let age_years = meta
                 .and_then(|m| m.opened_on)
                 .map(|o| (today - o).num_days().max(0) as f64 / 365.25);
-            let annual_fee = meta.and_then(|m| m.annual_fee).unwrap_or_else(|| default_fee(a.account.kind));
+            let annual_fee = thunes_core::finance::fee::for_account(&a.account, &profile, &line_fees).rate;
             // Bien immobilier : valeur brute et capital restant dû, au prorata de la part détenue.
             let loan = properties.iter().find(|p| p.account_id == a.account.id).filter(|p| !p.loans.is_empty());
             let (value_cents, debt_by_year) = match loan {

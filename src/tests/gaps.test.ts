@@ -59,11 +59,11 @@ describe("À faire", () => {
     expect(headings.some((h) => h?.startsWith("Famille et profil"))).toBe(true);
 
     // filtre « Essentiel »
-    const essential = [...target.querySelectorAll<HTMLButtonElement>(".filters button")].find((b) => b.textContent?.includes("Essentiel"))!;
+    const essential = [...target.querySelectorAll<HTMLButtonElement>("[role=radio]")].find((b) => b.textContent?.includes("Essentiel"))!;
     essential.click();
     flushSync();
     expect(target.textContent).not.toContain("Frais de « AV »");
-    [...target.querySelectorAll<HTMLButtonElement>(".filters button")][0].click();
+    [...target.querySelectorAll<HTMLButtonElement>("[role=radio]")][0].click();
     flushSync();
 
     // le statut du couple ne s'ignore pas

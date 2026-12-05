@@ -775,11 +775,11 @@
       <details>
         <summary>Versements, unités de compte, texte exact et relecture</summary>
         <div class="row">
-          <label class="field"><span>Versé avant les 70 ans de l'assuré</span>
+          <label class="field"><span>Versé avant les 70 ans de l'assuré <Help topic="life.before70" /></span>
             <input class="input num" bind:value={e.before} inputmode="decimal"
               placeholder={editEstimate ? money0(editEstimate.premiums_before_70_cents) : "auto"} />
           </label>
-          <label class="field"><span>Versé après 70 ans</span>
+          <label class="field"><span>Versé après 70 ans <Help topic="life.after70" /></span>
             <input class="input num" bind:value={e.after} inputmode="decimal"
               placeholder={editEstimate ? money0(editEstimate.premiums_after_70_cents) : "auto"} />
           </label>

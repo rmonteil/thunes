@@ -4,8 +4,9 @@
   import { onMount } from "svelte";
   import {
     api, errorMessage,
-    type Account, type AccountKind, type CategoryRule, type FinanceProfile, type OperationsOverview, type Person,
+    type Account, type AccountKind, type CategoryRule, type FinanceProfile, type Indicators, type OperationsOverview, type Person,
   } from "./api";
+  import Investments from "./Investments.svelte";
   import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
   import Links from "./Links.svelte";
   import BackgroundSettings from "./BackgroundSettings.svelte";
@@ -84,14 +85,17 @@
   let profile = $state<FinanceProfile | null>(null);
   let coverage = $state<OperationsOverview["coverage"]>([]);
   let unknown = $state<{ label: string; count: number; total_cents: number }[]>([]);
+  /** Indicateurs du foyer : la carte « Par établissement » des Sources. */
+  let ind = $state<Indicators | null>(null);
   let error = $state("");
 
   async function loadRules() {
     try {
       profile = await api.financeProfile();
       firstSnapshot = true;
-      const ind = await api.financeIndicators(null);
-      unknown = ind.spending.top_unknown;
+      const i = await api.financeIndicators(null);
+      unknown = i.spending.top_unknown;
+      ind = i;
     } catch (e) {
       error = errorMessage(e);
     }
@@ -222,6 +226,7 @@
         <p class="muted">Aucune opération pour l'instant.</p>
       {/if}
     </section>
+    {#if ind}<Investments {ind} part="etablissements" />{/if}
   {:else if nav.settingsTab === "categories"}
     <ResumeBanner kinds={["rule"]} hide={ruleEdit ? [`rule:${ruleEdit.index ?? "new"}`] : []} onResume={(k) => { ruleMsg = ""; resumeRule(k); }} />
     <section class="card">

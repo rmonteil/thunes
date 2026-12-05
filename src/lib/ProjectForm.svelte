@@ -3,6 +3,7 @@
   // Saisie d'un projet d'épargne : quoi, combien, pour quand, où est l'argent,
   // combien par mois. L'effort nécessaire se calcule pendant la frappe.
   import { onMount, untrack } from "svelte";
+  import Seg from "./Seg.svelte";
   import { backdrop } from "./backdrop";
   import { api, errorMessage, type Account, type Project, type ProjectKind } from "./api";
   import { KIND_LABELS, amountField, money0, parseAmount, today } from "./format";
@@ -202,11 +203,7 @@
 
     <div class="field">
       <span>C'est pour…</span>
-      <div class="chips" role="radiogroup" aria-label="Sorte de projet">
-        {#each KINDS as k}
-          <button type="button" class="chip" class:on={kind === k.kind} role="radio" aria-checked={kind === k.kind} onclick={() => pickKind(k.kind)}>{k.label}</button>
-        {/each}
-      </div>
+      <Seg label="Sorte de projet" options={KINDS.map((k) => ({ value: k.kind, label: k.label }))} value={kind} onchange={pickKind} />
     </div>
 
     <label class="field">
@@ -321,9 +318,6 @@
   h2 { margin: 0; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
   .opt { font-style: normal; color: var(--text-muted); margin-left: 4px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
-  .chip.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
   fieldset { border: 0; padding: 0; margin: 0; }
   legend { color: var(--text-secondary); font-size: 13px; margin-bottom: 6px; padding: 0; }
   .radio { display: flex; gap: 8px; align-items: center; font-size: 14px; }

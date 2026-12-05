@@ -1,8 +1,10 @@
 <script lang="ts">
   import DateField from "./DateField.svelte";
   import { untrack } from "svelte";
+  import Seg from "./Seg.svelte";
+  import Tabs from "./Tabs.svelte";
   import { frDate } from "./dates";
-  import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type Dismemberment as DM, type Valuation } from "./api";
+  import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type FeeEstimate, type Dismemberment as DM, type Valuation } from "./api";
   import type { AccountHistory, HistoryMovement, HistoryOrigin } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import DocumentList from "./DocumentList.svelte";
@@ -14,7 +16,6 @@
   import Help from "./Help.svelte";
   import { checkDeposit, checkFee, checkInvestedTrend, checkValuation, largestDeposit } from "./checks";
   import { cumulatePreview, firstDrop, investedAt, investedNeighbours, isEstimated } from "./valuations";
-  import { typicalFee } from "./institutions";
   import { go, nav as navState, openCrypto, openImport, openLifeClause, openOperations } from "./nav.svelte";
   import { tick } from "svelte";
   import { personById } from "./scope.svelte";
@@ -78,6 +79,10 @@
   /** Livrets dont le taux n'est pas fixé par l'État : il sert au calcul des intérêts (Revenus et impôt › Revenus du patrimoine). */
   const RATE_KINDS: AccountKind[] = ["autre_livret", "livret_jeune", "pel"];
   const showRate = $derived(RATE_KINDS.includes(account.kind));
+  /** Frais retenus par le moteur (l'estimation unique, la même que Mes comptes). */
+  let fee = $state<FeeEstimate | null>(null);
+  const loadFee = () => (showFee ? api.feeEstimate(account.id).then((f) => (fee = f)).catch(() => (fee = null)) : Promise.resolve());
+
   const pctText = (r: number) => (+(r * 100).toFixed(2)).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
   function setRate(key: "annual_fee" | "interest_rate", text: string) {
     const t = text.trim().replace(/\s|%/g, "").replace(",", ".");
@@ -103,6 +108,7 @@
   async function saveMeta() {
     try {
       await api.setAccountMeta(account.id, $state.snapshot(meta) as AccountMeta);
+      loadFee();
       onChanged();
     } catch (err) {
       error = errorMessage(err);
@@ -149,6 +155,7 @@
     hasDonation = dm ? (await api.transmissionReport()).donations.some((d) => d.account_id === account.id) : true;
     if (!resetInputs) return;
     if (showFee || showOpened || showRate) meta = await api.accountMeta(account.id);
+    loadFee();
     investedTouched = false;
     prefillInvested();
     await focusRequested();
@@ -206,7 +213,7 @@
     untrack(() => load(changed));
   });
 
-  const typical = $derived(typicalFee(account.institution, account.kind));
+  const feeText = $derived(fee && fee.source !== "saisi" ? (fee.rate * 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) : null);
   const feeChecks = $derived(checkFee(meta.annual_fee != null ? meta.annual_fee * 100 : null));
   const addChecks = $derived.by(() => {
     if (!newValue.trim()) return [];
@@ -589,13 +596,8 @@
 
   <SheetSection title={updateTitle} id="update-lines" collapsible={hasLines} bind:open={updateOpen}>
     {#if showInvested}
-      <div class="modes" role="tablist" aria-label="Que veux-tu noter ?">
-        {#each modeOrder as m (m)}
-          <button type="button" role="tab" class:on={mode === m} aria-selected={mode === m} onclick={() => { mode = m; modeTouched = true; }}>
-            {m === "deposit" ? "J'ai fait un versement" : hasLines ? "Corriger la valeur" : "Mettre à jour la valeur"}
-          </button>
-        {/each}
-      </div>
+      <Seg label="Que veux-tu noter ?" value={mode} onchange={(m) => { mode = m; modeTouched = true; }}
+        options={modeOrder.map((m) => ({ value: m, label: m === "deposit" ? "J'ai fait un versement" : hasLines ? "Corriger la valeur" : "Mettre à jour la valeur" }))} />
     {/if}
 
     {#if showInvested && mode === "deposit"}
@@ -687,8 +689,8 @@
       <div class="add-grid">
         {#if showFee}
           <label class="field">
-            <span>Frais annuels <Help topic="account.fee" ctx={{ kind: account.kind, institution: account.institution }} /></span>
-            <span class="pct"><input class="input num" data-field="fee" inputmode="decimal" placeholder="estimés"
+            <span>Frais annuels <Help topic="account.fee" ctx={{ kind: account.kind, institution: account.institution, fee }} /></span>
+            <span class="pct"><input class="input num" data-field="fee" inputmode="decimal" placeholder={feeText ? `${feeText} estimés` : "estimés"}
               value={meta.annual_fee != null ? pctText(meta.annual_fee) : ""}
               onchange={(e) => setRate("annual_fee", e.currentTarget.value)} /><em>%</em></span>
           </label>
@@ -711,11 +713,8 @@
         {/if}
       </div>
       {#each feeChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
-      {#if showFee && meta.annual_fee == null && typical}
-        <p class="suggest">
-          Frais habituels chez {account.institution} : {(typical.rate * 100).toLocaleString("fr-FR")} %/an.
-          <button type="button" onclick={() => { meta.annual_fee = typical.rate; saveMeta(); }}>Utiliser</button>
-        </p>
+      {#if showFee && meta.annual_fee == null && fee && feeText}
+        <p class="suggest">Laissé vide : Thunes retient {feeText} %/an ({fee.label}), le même chiffre dans Mes comptes et les projections.</p>
       {/if}
       {#if showOpened && OPENED_HELP[account.kind]}<p class="muted small-note">{OPENED_HELP[account.kind]}</p>{/if}
     </SheetSection>
@@ -737,12 +736,8 @@
       </div>
     {/if}
     {#if hist && hist.movements.length}
-      <div class="tabs" role="tablist" aria-label="Que veux-tu voir ?">
-        <button type="button" role="tab" class:on={historyTab === "soldes"} aria-selected={historyTab === "soldes"} onclick={() => (historyTab = "soldes")}>Solde mois par mois</button>
-        <button type="button" role="tab" class:on={historyTab === "mouvements"} aria-selected={historyTab === "mouvements"} onclick={() => (historyTab = "mouvements")}>
-          {movementsTitle} ({hist.movements.length})
-        </button>
-      </div>
+      <Tabs label="Que veux-tu voir ?" bind:value={historyTab}
+        tabs={[{ value: "soldes", label: "Solde mois par mois" }, { value: "mouvements", label: movementsTitle, badge: hist.movements.length }]} />
     {/if}
     {#if hist && historyTab === "mouvements" && hist.movements.length}
       <div class="list">
@@ -922,9 +917,6 @@
   .card-wrap { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; flex: none; }
   .start { align-self: flex-start; }
   .gain .muted { color: var(--text-secondary); }
-  .modes { display: flex; gap: 4px; padding: 3px; border-radius: var(--radius); background: var(--surface-2); }
-  .modes button { flex: 1; border: 0; background: transparent; color: var(--text-secondary); padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; font-size: 13px; }
-  .modes button.on { background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow); }
   .check { white-space: nowrap; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
   .drop { border: 1px solid var(--warn); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; font-size: 13px; }
   .drop .btn { align-self: flex-start; }
@@ -957,9 +949,6 @@
   p { margin: 0; }
   .bridge-actions { display: flex; gap: 6px; flex-wrap: wrap; }
   /* Historique : solde mois par mois et mouvements, en deux onglets séparés. */
-  .tabs { display: flex; gap: 4px; padding: 3px; border-radius: var(--radius); background: var(--surface-2); margin-bottom: 8px; }
-  .tabs button { flex: 1; border: 0; background: transparent; color: var(--text-secondary); padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; font-size: 13px; }
-  .tabs button.on { background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow); }
   .month .cap { text-transform: capitalize; }
   .month { row-gap: 0; }
   .month .right { text-align: right; margin-top: 0; }

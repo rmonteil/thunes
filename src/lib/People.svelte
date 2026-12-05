@@ -561,12 +561,12 @@
           {#each active.filter((p) => p.id !== simDonor) as p}<option value={p.id}>{p.name}</option>{/each}
         </select>
       </label>
-      <label class="field"><span>Lien de parenté</span>
+      <label class="field"><span>Lien de parenté <Help topic="gift.kinship" /></span>
         <select class="input" bind:value={simKinship}>
           {#each Object.entries(KINSHIP_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
         </select>
       </label>
-      <label class="field"><span>Forme</span>
+      <label class="field"><span>Forme <Help topic="gift.form" /></span>
         <select class="input" bind:value={simKind}>
           {#each Object.entries(KIND_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
         </select>
@@ -704,7 +704,7 @@
         <label class="field"><span>Date de l'acte</span>
           <DateField bind:value={deed.d.date} max={today()} />
         </label>
-        <label class="field"><span>Forme</span>
+        <label class="field"><span>Forme <Help topic="gift.form" /></span>
           <select class="input" bind:value={deed.d.kind}>
             {#each Object.entries(KIND_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
           </select>
@@ -713,14 +713,14 @@
       {#if KIND_HELP[deed.d.kind]}<p class="muted small help">{KIND_HELP[deed.d.kind]}</p>{/if}
 
       <div class="row">
-        <label class="field"><span>Ce qui est donné</span>
+        <label class="field"><span>Ce qui est donné <Help topic="gift.object" /></span>
           <select class="input" bind:value={deed.d.account_id}
             onchange={() => deed && (deed.d.update_owners = !!deed.d.account_id)}>
             <option value={null}>Une somme d'argent, des titres…</option>
             {#each accounts.filter((a) => !a.archived) as a}<option value={a.id}>{a.name}</option>{/each}
           </select>
         </label>
-        <label class="field"><span>Droit transmis</span>
+        <label class="field"><span>Droit transmis <Help topic="gift.right" /></span>
           <select class="input" bind:value={deed.d.right}>
             <option value="pleine_propriete">Pleine propriété</option>
             <option value="nue_propriete">Nue-propriété (le donateur garde l'usufruit)</option>
@@ -810,12 +810,12 @@
         </label>
       </div>
       <div class="row">
-        <label class="field"><span>Forme</span>
+        <label class="field"><span>Forme <Help topic="gift.form" /></span>
           <select class="input" bind:value={gift.d.kind}>
             {#each Object.entries(KIND_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
           </select>
         </label>
-        <label class="field"><span>Lien de parenté</span>
+        <label class="field"><span>Lien de parenté <Help topic="gift.kinship" /></span>
           <select class="input" bind:value={gift.d.kinship}>
             {#each Object.entries(KINSHIP_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
           </select>
@@ -825,7 +825,7 @@
         <label class="field"><span>Date</span>
           <DateField bind:value={gift.d.date} max={today()} />
         </label>
-        <label class="field"><span>Droit transmis</span>
+        <label class="field"><span>Droit transmis <Help topic="gift.right" /></span>
           <select class="input" bind:value={gift.d.right}>
             {#each Object.entries(RIGHT_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
           </select>

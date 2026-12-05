@@ -1,6 +1,7 @@
 <script lang="ts">
   import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
+  import Seg from "./Seg.svelte";
   import { onMount, untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import {
@@ -281,12 +282,8 @@
 
     <fieldset>
       <legend>Acquisition</legend>
-      <div class="seg" role="radiogroup" aria-label="Mode d'acquisition">
-        {#each [["achat", "Achat"], ["donation", "Donation"], ["succession", "Succession"]] as [k, l]}
-          <button type="button" role="radio" aria-checked={acquisition === k} class:on={acquisition === k}
-            onclick={() => (acquisition = k as Acquisition)}>{l}</button>
-        {/each}
-      </div>
+      <div class="acq"><Seg label="Mode d'acquisition" options={[{ value: "achat", label: "Achat" }, { value: "donation", label: "Donation" }, { value: "succession", label: "Succession" }]}
+        value={acquisition} onchange={(v) => (acquisition = v as Acquisition)} /></div>
       <div class="grid three">
         <label class="field">
           <span>{received ? "Date de l'acte" : "Date d'achat"} <Help entry={received ? H.date_acte : H.date_achat} /></span>
@@ -397,12 +394,7 @@
   fieldset { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px 14px; margin: 0; }
   legend { padding: 0 6px; color: var(--text-secondary); font-size: 12px; }
   .check { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
-  .seg { display: inline-flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 2px; margin-bottom: 12px; }
-  .seg button {
-    border: none; background: transparent; padding: 5px 12px; border-radius: 6px; cursor: pointer;
-    color: var(--text-secondary); font-size: 13px;
-  }
-  .seg button.on { background: var(--surface-3); color: var(--text-primary); }
+  .acq { margin-bottom: 12px; }
   .loan-actions { display: flex; gap: 8px; margin-top: 4px; }
   .hint { color: var(--text-muted); font-size: 12px; margin: 10px 0 0; line-height: 1.5; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }

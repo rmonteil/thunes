@@ -7,6 +7,7 @@
   import Dashboard from "$lib/Dashboard.svelte";
   import TodoPanel from "$lib/TodoPanel.svelte";
   import Investments from "$lib/Investments.svelte";
+  import Tabs from "$lib/Tabs.svelte";
   import AccountForm from "$lib/AccountForm.svelte";
   import AccountPanel from "$lib/AccountPanel.svelte";
   import Welcome from "$lib/Welcome.svelte";
@@ -417,10 +418,10 @@
           <Realty {data} {ind} {properties} onOpen={(a) => (selected = a)} onAdd={() => (propertyForm = { account: null })} />
         {:else if data && nav.patrimoineTab === "comptes"}
           <Dashboard {data} {ind} part="comptes" onOpen={(a) => (selected = a)} />
-          {#if ind}<Investments {ind} onOpen={(id) => (selected = allAccounts.find((a) => a.id === id) ?? null)} />{/if}
           <Goals scope={scopeValue()} persons={people.list} version={dataVersion} part="plafonds" />
         {:else if data}
           <Dashboard {data} {ind} part="vue" onOpen={(a) => (selected = a)} />
+          {#if ind}<Investments {ind} part="vue" />{/if}
           <p><button class="bridge" onclick={() => go("patrimoine", "comptes")}>Le détail compte par compte, avec frais et rendement : Mes comptes</button></p>
         {/if}
       {:else if nav.view === "budget"}
@@ -431,12 +432,7 @@
         <Goals scope={scopeValue()} persons={people.list} version={dataVersion} part={nav.objectifsTab} />
       {:else if nav.view === "famille"}
         {#if nav.familleTab === "transmission"}
-          <div class="tabs" role="tablist" aria-label="Transmission">
-            {#each TRANSMISSION_TABS as t (t.tab)}
-              <button class="tab" role="tab" class:active={nav.transmissionTab === t.tab} aria-selected={nav.transmissionTab === t.tab}
-                onclick={() => (nav.transmissionTab = t.tab)}>{t.label}</button>
-            {/each}
-          </div>
+          <Tabs label="Transmission" tabs={TRANSMISSION_TABS.map((t) => ({ value: t.tab, label: t.label }))} bind:value={nav.transmissionTab} />
           {#if nav.transmissionTab === "assurances"}
             <LifeInsurance accounts={allAccounts} refreshKey={dataVersion} />
           {:else if nav.transmissionTab === "donations"}

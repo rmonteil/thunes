@@ -3,6 +3,7 @@
   // 1. Bientôt (échéances datées), 2. À reprendre (travail commencé, imports en
   // cours), 3. À compléter (données manquantes, avec la fiabilité des chiffres).
   import { onMount, tick } from "svelte";
+  import Seg from "./Seg.svelte";
   import { AREAS, AREA_ORDER, WEIGHTS, dismissGap, gaps, loadGaps, runFix, type FixHandlers } from "./gaps.svelte";
   import type { DataGap, GapWeight } from "./api";
   import { discardWork, refreshWork, resumeWork } from "./drafts.svelte";
@@ -26,6 +27,7 @@
     tick().then(() => document.getElementById(`todo-${s}`)?.scrollIntoView({ block: "start" }));
   });
 
+  const WEIGHT_DOT: Record<GapWeight, string> = { essentiel: "var(--bad)", utile: "var(--warn)", bonus: "var(--text-muted)" };
   let weight = $state<GapWeight | "tout">("tout");
   let showDismissed = $state(false);
   let confirm = $state<string | null>(null);
@@ -136,16 +138,10 @@
       pas de bulletin de paie…) se range avec « Ne me concerne pas » : il compte alors comme fait.
     </p>
     {#if todo.missing.length}
-      <div class="filters" role="radiogroup" aria-label="Importance">
-        <button role="radio" aria-checked={weight === "tout"} class:active={weight === "tout"} onclick={() => (weight = "tout")}>Tout ({todo.missing.length})</button>
-        {#each ["essentiel", "utile", "bonus"] as GapWeight[] as w}
-          {#if count(w)}
-            <button role="radio" aria-checked={weight === w} class:active={weight === w} onclick={() => (weight = w)}>
-              <span class="dot {w}" aria-hidden="true"></span>{WEIGHTS[w]} ({count(w)})
-            </button>
-          {/if}
-        {/each}
-      </div>
+      <Seg label="Importance" bind:value={weight} options={[
+        { value: "tout", label: `Tout (${todo.missing.length})` },
+        ...(["essentiel", "utile", "bonus"] as GapWeight[]).filter((w) => count(w)).map((w) => ({ value: w, label: `${WEIGHTS[w]} (${count(w)})`, dot: WEIGHT_DOT[w] })),
+      ]} />
       {#each groups as g (g.area)}
         <h4>{AREAS[g.area]} <span class="muted small">{g.items.length}</span></h4>
         <ul>
@@ -189,13 +185,6 @@
   .bar { height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; display: block; }
   .bar.big { height: 8px; border-radius: 4px; }
   .bar span { display: block; height: 100%; background: var(--accent-fill, var(--accent)); transition: width 200ms; }
-  .filters { display: flex; gap: 6px; flex-wrap: wrap; }
-  .filters button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface-1); padding: 6px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font: inherit; font-size: 13px; }
-  .filters button.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; }
-  .dot.essentiel { background: var(--bad); }
-  .dot.utile { background: var(--warn); }
-  .dot.bonus { background: var(--text-muted); }
   .small { font-size: 12px; }
   .muted { color: var(--text-secondary); }
   .ok { color: var(--good); margin: 0; }

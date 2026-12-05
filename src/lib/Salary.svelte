@@ -2,6 +2,7 @@
   import Autocomplete from "./Autocomplete.svelte";
   import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
+  import Seg from "./Seg.svelte";
   import { untrack } from "svelte";
   import { dropzone } from "./drop.svelte";
   // Revenus et impôt › Salaire : bulletins de paie (saisis ou importés en PDF, vérifiés
@@ -663,10 +664,7 @@
     <section class="card">
       <div class="card-head">
         <h3>Évolution de ton salaire</h3>
-        <div class="periods" role="group" aria-label="Affichage">
-          <button class="tab" class:active={chartMode === "annees"} onclick={() => (chartMode = "annees")}>Par année</button>
-          <button class="tab" class:active={chartMode === "mois"} onclick={() => (chartMode = "mois")}>Par mois</button>
-        </div>
+        <Seg small label="Affichage" options={[{ value: "annees", label: "Par année" }, { value: "mois", label: "Par mois" }]} bind:value={chartMode} />
       </div>
       {#if chartMode === "annees"}
         <Chart option={yearsOption} height="260px" />
@@ -951,9 +949,6 @@
   .kpi { gap: 2px; }
   .kpi b { font-size: 22px; font-variant-numeric: tabular-nums; }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .periods { display: flex; gap: 6px; }
-  .tab { border: 1px solid var(--border); background: var(--surface-1); padding: 4px 12px; border-radius: 999px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
-  .tab.active { background: var(--surface-3); color: var(--text-primary); border-color: var(--text-muted); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
   @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
   .scroll { overflow-x: auto; }

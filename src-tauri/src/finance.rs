@@ -38,6 +38,24 @@ pub fn account_meta(state: State<'_, AppState>, id: i64) -> Result<AccountMeta> 
     state.with_store(|s| Ok(s.finance_profile()?.accounts.get(&id).cloned().unwrap_or_default()))
 }
 
+/// Frais annuels retenus pour un compte : l'estimation unique (`finance::fee`),
+/// la même que Mes comptes, « Ce qu'il manque » et les projections.
+#[tauri::command]
+pub fn fee_estimate(state: State<'_, AppState>, id: i64) -> Result<thunes_core::finance::fee::FeeEstimate> {
+    state.with_store(|s| {
+        let account = s.get_account(id)?;
+        let profile = s.finance_profile()?;
+        let lines = s.line_fees(Local::now().date_naive())?;
+        Ok(thunes_core::finance::fee::for_account(&account, &profile, &lines))
+    })
+}
+
+/// Frais estimés d'un compte en cours de création (pas encore de lignes ni de saisie).
+#[tauri::command]
+pub fn typical_fee(institution: String, kind: thunes_core::model::AccountKind) -> thunes_core::finance::fee::FeeEstimate {
+    thunes_core::finance::fee::estimate(kind, &institution, None, None)
+}
+
 #[tauri::command]
 pub fn set_account_meta(state: State<'_, AppState>, id: i64, meta: AccountMeta) -> Result<()> {
     state.with_store(|s| {
@@ -169,6 +187,7 @@ pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Resu
     let pensions = s.pension_plans(&persons, today)?;
     let holders = holders(s, &accounts)?;
     let withholding = withholding_monthly(s, &profile, &persons, today)?;
+    let line_fees = s.line_fees(today)?;
     Ok(finance::indicators(&Inputs {
         accounts: &accounts,
         valuations: &valuations,
@@ -187,6 +206,7 @@ pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Resu
         pensions: &pensions,
         holders: &holders,
         withholding_monthly_cents: withholding,
+        line_fees: &line_fees,
     }))
 }
 

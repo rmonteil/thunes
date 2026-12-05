@@ -5,6 +5,7 @@
   // pension selon l'âge de départ. C'est la source unique des pensions : le plan
   // d'épargne (indépendance financière) et les projections la reprennent.
   import { onMount } from "svelte";
+  import Tabs from "./Tabs.svelte";
   import Help from "./Help.svelte";
   import SavedBadge from "./SavedBadge.svelte";
   import {
@@ -318,12 +319,8 @@
   {/if}
 
   {#if ov && ov.persons.length > 1}
-    <div class="tabs" role="tablist">
-      {#each ov.persons as p (p.person.id)}
-        <button class="tab" class:active={p.person.id === selected} role="tab" aria-selected={p.person.id === selected}
-          onclick={() => { selected = p.person.id; pick(); }}>{p.person.name}</button>
-      {/each}
-    </div>
+    <Tabs label="Personne" tabs={ov.persons.map((p) => ({ value: String(p.person.id), label: p.person.name }))}
+      value={String(selected)} onchange={(v) => { selected = Number(v); pick(); }} />
   {/if}
 
   {#if current && rec}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import DateField from "./DateField.svelte";
   import { onMount } from "svelte";
+  import Help from "./Help.svelte";
   import { DOC_KIND_LABELS, docsApi, errorMessage, fileSize, type Account, type DocKind, type DocumentEdit, type DocumentInfo } from "./api";
   import { dropzone } from "./drop.svelte";
   import { date } from "./format";
@@ -155,13 +156,13 @@
             {#if editing === d.id}
               <div class="edit">
                 <label class="field"><span>Nom</span><input class="input" bind:value={form.title} /></label>
-                <label class="field"><span>Sorte</span>
+                <label class="field"><span>Sorte <Help topic="doc.kind" /></span>
                   <select class="input" bind:value={form.kind}>
                     {#each Object.entries(DOC_KIND_LABELS) as [k, l] (k)}<option value={k}>{l}</option>{/each}
                   </select>
                 </label>
 {#if accounts.length}
-                <label class="field"><span>Rattaché à</span>
+                <label class="field"><span>Rattaché à <Help topic="doc.account" /></span>
                   <select class="input" bind:value={form.account_id}>
                     <option value={null}>Papiers personnels (aucun compte)</option>
                     {#each accounts.filter((a) => !a.archived) as a (a.id)}<option value={a.id}>{a.name}{a.institution ? ` · ${a.institution}` : ""}</option>{/each}
@@ -170,7 +171,7 @@
                 {/if}
                 <label class="field"><span>Date du document</span><DateField bind:value={form.doc_date} /></label>
                 <label class="field wide"><span>Note</span><input class="input" bind:value={form.note} placeholder="Original rangé dans le classeur bleu…" /></label>
-                <label class="check wide"><input type="checkbox" bind:checked={form.in_dossier} /> Joindre au dossier pour mes proches</label>
+                <label class="check wide"><input type="checkbox" bind:checked={form.in_dossier} /> Joindre au dossier pour mes proches <Help topic="doc.dossier" /></label>
                 <div class="actions wide">
                   <button class="btn primary" onclick={() => save(d.id)}>Enregistrer</button>
                   <button class="btn ghost" onclick={() => (editing = null)}>Fermer</button>
