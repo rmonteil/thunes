@@ -6,6 +6,7 @@ mod dossier;
 mod dragdrop;
 mod drafts;
 mod finance;
+mod freelance;
 mod gaps;
 mod import;
 mod joint;
@@ -553,6 +554,19 @@ pub fn run() {
             salary::tax_notice,
             salary::household_tax_estimate,
             salary::set_tax_notice,
+            freelance::freelance_overview,
+            freelance::save_activity,
+            freelance::delete_activity,
+            freelance::save_invoice,
+            freelance::delete_invoice,
+            freelance::set_invoice_paid,
+            freelance::invoice_checks,
+            freelance::next_invoice_number,
+            freelance::invoice_read,
+            freelance::invoice_queue,
+            freelance::enqueue_invoices,
+            freelance::set_invoice_queue,
+            freelance::link_freelance_budget,
             dragdrop::read_dropped_file,
             dossier::documents_list,
             dossier::document_add,

@@ -908,6 +908,8 @@ export interface IncomeLine {
   frequency: Frequency;
   /** Montant tenu à jour par les bulletins de paie (Budget › Salaire). */
   from_payslips?: boolean;
+  /** Montant tenu à jour par les factures encaissées (revenu d'indépendant). */
+  from_invoices?: boolean;
 }
 export interface ExpenseLine {
   id: string;
@@ -1203,7 +1205,7 @@ export interface Indicators {
       from_invested: boolean; fill: number; room_cents: number;
     }[];
     maturities: { account_id: number; name: string; kind: AccountKind; opened_on: string | null; matures_on: string | null; mature: boolean; opened_estimated: boolean; tax_free_withdrawal_cents: number | null }[];
-    per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number; from_payslips: boolean }[];
+    per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number; from_payslips: boolean; from_invoices?: boolean }[];
   };
   diversification: {
     liquid_share: number | null;
@@ -1868,6 +1870,19 @@ export const api = {
   taxNotice: () => invoke<TaxNotice>("tax_notice"),
   householdTax: (scope: Scope | null = null) => invoke<TaxEstimate | null>("household_tax_estimate", { scope }),
   setTaxNotice: (notice: TaxNotice) => invoke<void>("set_tax_notice", { notice }),
+  freelanceOverview: (scope: Scope | null = null) => invoke<FreelanceOverview>("freelance_overview", { scope }),
+  saveActivity: (activity: Activity) => invoke<number>("save_activity", { activity }),
+  deleteActivity: (id: number) => invoke<void>("delete_activity", { id }),
+  saveInvoice: (invoice: Invoice) => invoke<number>("save_invoice", { invoice }),
+  deleteInvoice: (id: number) => invoke<void>("delete_invoice", { id }),
+  setInvoicePaid: (id: number, paidOn: string | null) => invoke<void>("set_invoice_paid", { id, paidOn }),
+  invoiceChecks: (invoice: Invoice) => invoke<string[]>("invoice_checks", { invoice }),
+  nextInvoiceNumber: (activityId: number) => invoke<string>("next_invoice_number", { activityId }),
+  invoiceRead: (bytes: number[], activityId: number) => invoke<InvoiceDraft>("invoice_read", { bytes, activityId }),
+  invoiceQueue: () => invoke<QueuedInvoice[]>("invoice_queue"),
+  enqueueInvoices: (items: QueuedInvoice[], includeSaved: boolean) => invoke<InvoiceQueueAdd>("enqueue_invoices", { items, includeSaved }),
+  setInvoiceQueue: (queue: QueuedInvoice[]) => invoke<void>("set_invoice_queue", { queue }),
+  linkFreelanceBudget: (personId: number, linked: boolean) => invoke<void>("link_freelance_budget", { personId, linked }),
   saveFinanceProfile: (profile: FinanceProfile) => invoke<void>("save_finance_profile", { profile }),
   positionsView: (accountId: number) => invoke<PositionsView>("positions_view", { accountId }),
   securitySearch: (query: string) => invoke<SecurityHit[]>("security_search", { query }),
@@ -1975,6 +1990,121 @@ export interface PayslipDraft {
 export interface QueuedPayslip {
   file: string;
   draft: PayslipDraft;
+}
+// ------------------------------------------------ revenus d'indépendant
+
+export type Regime = "micro_vente" | "micro_services" | "micro_bnc" | "micro_cipav" | "reel";
+export interface Activity {
+  id: number;
+  person_id: number;
+  name: string;
+  regime: Regime;
+  artisan: boolean;
+  liberatoire: boolean;
+  vat_liable: boolean;
+  quarterly: boolean;
+  started_on: string | null;
+  /** Taux de cotisations personnalisé (ACRE…), 0,128 = 12,8 %. */
+  rate_override: number | null;
+  /** Au réel : charges en part du chiffre d'affaires. */
+  expense_rate: number | null;
+  archived: boolean;
+}
+export interface Invoice {
+  id: number;
+  activity_id: number;
+  number: string;
+  client: string;
+  issued_on: string | null;
+  due_on: string | null;
+  amount_ht_cents: number;
+  vat_cents: number;
+  paid_on: string | null;
+  note: string;
+  source: string;
+}
+export interface InvoiceDraft {
+  invoice: Invoice;
+  evidence: Record<string, string>;
+  notes: string[];
+  ocr: boolean;
+  found: number;
+  vat_exempt_mention: boolean;
+}
+export interface QueuedInvoice {
+  file: string;
+  draft: InvoiceDraft;
+}
+export interface InvoiceQueueAdd {
+  queue: QueuedInvoice[];
+  added: number;
+  already_queued: number;
+  already_saved: QueuedInvoice[];
+}
+export interface FreelanceSplit {
+  revenue_cents: number;
+  social_cents: number;
+  cfp_cents: number;
+  liberatoire_cents: number;
+  expenses_cents: number;
+  net_cents: number;
+}
+export interface Declaration {
+  activity_id: number;
+  label: string;
+  from: string;
+  to: string;
+  deadline: string;
+  revenue_cents: number;
+  due_cents: number;
+  running: boolean;
+}
+export interface ActivityStat {
+  activity_id: number;
+  person_id: number;
+  year: number;
+  revenue_ytd_cents: number;
+  revenue_projected_cents: number;
+  ca_cap_cents: number | null;
+  vat_threshold_cents: number | null;
+  vat_threshold_major_cents: number | null;
+  unpaid_cents: number;
+  unpaid_count: number;
+  overdue_count: number;
+  urssaf_rate: number;
+  madelin_ceiling_cents: number | null;
+  declarations: Declaration[];
+}
+export interface FreelanceAlert {
+  level: "info" | "attention" | "urgent";
+  activity_id: number | null;
+  title: string;
+  text: string;
+}
+export interface FreelanceReport {
+  activities: ActivityStat[];
+  months: (FreelanceSplit & { month: string; invoiced_cents: number })[];
+  years: (FreelanceSplit & { year: number; invoices: number; taxable_cents: number; professional_cents: number; months: number })[];
+  persons: { person_id: number; net_monthly_cents: number; months: number; taxable_cents: number; professional_cents: number; liberatoire_cents: number; basis: string }[];
+  alerts: FreelanceAlert[];
+  invoices: number;
+}
+export interface PaymentMatch {
+  invoice_id: number;
+  operation_id: number;
+  account_id: number;
+  date: string;
+  label: string;
+  amount_cents: number;
+}
+export interface FreelanceOverview {
+  report: FreelanceReport;
+  activities: Activity[];
+  invoices: Invoice[];
+  clients: string[];
+  matches: PaymentMatch[];
+  links: { person_id: number; linked: boolean; manual_monthly_cents: number }[];
+  persons: number[];
 }
 export interface QueueAdd {
   queue: QueuedPayslip[];

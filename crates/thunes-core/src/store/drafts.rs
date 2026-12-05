@@ -121,7 +121,17 @@ impl Store {
                 updated_at: String::new(),
             });
         }
-        // Ajouter ici les autres files « à vérifier » (factures importées…).
+        let invoices = self.invoice_queue()?;
+        if !invoices.is_empty() {
+            let n = invoices.len();
+            out.push(PendingWork {
+                kind: "invoices".into(),
+                title: if n > 1 { format!("{n} factures importées à vérifier") } else { "1 facture importée à vérifier".into() },
+                summary: "Vérification gardée là où tu t'es arrêté.".into(),
+                updated_at: String::new(),
+            });
+        }
+        // Ajouter ici les autres files « à vérifier ».
         Ok(out)
     }
 }

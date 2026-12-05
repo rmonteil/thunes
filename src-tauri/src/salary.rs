@@ -88,20 +88,24 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<(Opti
     let profile = s.finance_profile()?;
     let (adults, children, lives_alone) = tax_household(&people, &persons, s.couple_union()?, today);
     let by_slips = salary::taxable_by_person(&s.list_payslips()?, today);
+    // Factures d'indépendant : revenu après abattement micro (0 avec le versement libératoire).
+    let by_invoices = thunes_core::freelance::income_by_person(&s.list_activities()?, &s.list_invoices()?, today);
     let taxable: Cents = adults
         .iter()
         .map(|p| {
+            let freelance = by_invoices.get(p).map(|st| st.taxable_cents);
             if let Some(t) = by_slips.get(p) {
-                return tax::taxable_from_salaries(*t);
+                return tax::taxable_from_salaries(*t) + freelance.unwrap_or(0);
             }
             // Sans bulletin : revenus d'activité du budget (net versé). Salaires et
             // pensions remontés au net imposable puis abattus de 10 % ; un revenu
-            // d'indépendant est pris tel quel (résultat imposable).
+            // d'indépendant sans factures est pris tel quel (résultat imposable).
             let mut salaries = 0.0;
-            let mut other = 0.0;
+            let mut other = freelance.unwrap_or(0) as f64;
             for l in profile.incomes.iter().filter(|l| l.person_id == Some(*p) && l.kind.is_professional()) {
                 let annual = l.amount_cents as f64 * l.frequency.per_year();
                 match l.kind {
+                    IncomeKind::Independant if freelance.is_some() => {}
                     IncomeKind::Independant => other += annual,
                     // micro-foncier : abattement de 30 %
                     IncomeKind::Loyers => other += annual * 0.70,

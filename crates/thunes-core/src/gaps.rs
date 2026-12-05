@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use crate::deposits;
 use crate::finance::profile::{FinanceProfile, IncomeKind, default_fee};
+use crate::freelance::{Activity, Invoice};
 use crate::life_insurance::{Contract, Union};
 use crate::model::{Account, AccountKind, Link, LinkStatus, Valuation};
 use crate::people::{Person, Relation};
@@ -156,6 +157,10 @@ pub struct Inputs<'a> {
     pub payslips: &'a [Payslip],
     /// Bulletins importés qui attendent d'être vérifiés.
     pub payslips_to_check: usize,
+    pub activities: &'a [Activity],
+    pub invoices: &'a [Invoice],
+    /// Factures importées qui attendent d'être vérifiées.
+    pub invoices_to_check: usize,
     /// Travaux commencés et gardés en brouillon (titres) : import, saisie d'un bien…
     pub drafts: &'a [String],
     pub tax_notice: Option<&'a TaxNotice>,
@@ -726,8 +731,63 @@ pub fn report(inp: &Inputs) -> Report {
         }
     }
 
+    // Factures d'indépendant : à vérifier, absentes, sans encaissement ou plus à jour.
+    if inp.invoices_to_check > 0 {
+        let n = inp.invoices_to_check;
+        c.check(Weight::Utile, gap(
+            "invoicequeue".into(), Area::Budget, Weight::Utile,
+            format!("{} à vérifier", plural(n, "facture importée", "factures importées")),
+            "Elles sont gardées là où tu t'es arrêté, mais ne comptent dans ton chiffre d'affaires, ton budget et ton impôt qu'une fois validées.".into(),
+            Some(Fix::open("budget", "salaire", "invoice_queue", "Reprendre la vérification")), None));
+    }
+    let with_activity: BTreeSet<i64> = inp.activities.iter().map(|a| a.person_id).collect();
+    let freelancers: BTreeSet<i64> = profile
+        .incomes
+        .iter()
+        .filter(|l| l.kind == IncomeKind::Independant && !l.from_invoices)
+        .filter_map(|l| l.person_id.or(Some(inp.me)))
+        .collect();
+    for pid in freelancers.difference(&with_activity) {
+        let Some(p) = person(*pid).filter(|p| !p.archived) else { continue };
+        let who = if p.id == inp.me { "tes factures d'indépendant".to_string() } else { format!("les factures d'indépendant de {}", p.name) };
+        c.check(Weight::Bonus, gap(
+            format!("invoices:{pid}"), Area::Budget, Weight::Bonus,
+            format!("Suivre {who}"),
+            "Ton revenu d'indépendant est saisi à la main. Avec tes factures, Thunes calcule ce qui part à l'URSSAF, ce qu'il te reste, ton impôt et ton plafond PER, et te prévient avant les seuils de TVA et de la micro-entreprise.".into(),
+            Some(Fix::open("budget", "salaire", "invoice", "Ajouter mes factures")), None));
+    }
+    for a in inp.activities.iter().filter(|a| !a.archived) {
+        let mine: Vec<&Invoice> = inp.invoices.iter().filter(|i| i.activity_id == a.id).collect();
+        let unpaid_old = mine
+            .iter()
+            .filter(|i| i.paid_on.is_none() && i.due().is_some_and(|d| d.checked_add_days(chrono::Days::new(60)).is_some_and(|x| x < today)))
+            .count();
+        c.check(Weight::Utile, (unpaid_old > 0).then(|| Gap {
+            id: format!("invoiceunpaid:{}:{unpaid_old}", a.id),
+            area: Area::Budget,
+            weight: Weight::Utile,
+            title: format!("{} sans date d'encaissement ({})", plural(unpaid_old, "facture", "factures"), a.name.trim()),
+            why: "Échues depuis plus de deux mois. Si tu as été payé, indique la date : sans elle, la facture ne compte ni dans ton chiffre d'affaires, ni dans ton budget, ni dans ta déclaration URSSAF.".into(),
+            fix: Some(Fix::open("budget", "salaire", "invoices_unpaid", "Voir les factures")),
+            account_id: None,
+        }));
+        let last = mine.iter().filter_map(|i| i.issued_on).max();
+        if let Some(l) = last {
+            let behind = months_between(l, today).len() as i64 - 1;
+            c.check(Weight::Bonus, (behind > 3).then(|| Gap {
+                id: format!("invoicerecent:{}:{}", a.id, month_key(l)),
+                area: Area::Budget,
+                weight: Weight::Bonus,
+                title: format!("Dernières factures ({})", a.name.trim()),
+                why: format!("La dernière date de {} : ajoute les suivantes pour garder ton revenu à jour. Activité arrêtée : archive-la.", month_label(&month_key(l))),
+                fix: Some(Fix::open("budget", "salaire", "invoice", "Ajouter une facture")),
+                account_id: None,
+            }));
+        }
+    }
+
     // ------------------------------------------------------------ impôts
-    let earns = !profile.incomes.is_empty() || !inp.payslips.is_empty();
+    let earns = !profile.incomes.is_empty() || !inp.payslips.is_empty() || !inp.invoices.is_empty();
     if earns {
         let notice = inp.tax_notice.filter(|n| !n.is_empty());
         let expected = if today.month() >= 9 { today.year() - 1 } else { today.year() - 2 };

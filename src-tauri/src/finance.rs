@@ -1,11 +1,14 @@
 //! Commandes des indicateurs financiers : profil (revenus, dépenses, réglages)
 //! et calcul des indicateurs pour un périmètre de personnes et de patrimoine.
 
+use std::collections::BTreeMap;
+
 use chrono::{Local, Months, NaiveDate};
 use tauri::State;
 use thunes_core::{Result, Store};
 use thunes_core::finance::{self, Indicators, Inputs, Insight, InsightAction, Level};
 use thunes_core::finance::profile::{AccountMeta, FinanceProfile};
+use thunes_core::model::Cents;
 use thunes_core::people::Scope;
 
 use crate::AppState;
@@ -147,6 +150,10 @@ pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Resu
     let reference = if persons.len() == 1 { persons[0] } else { me };
     let age = people.iter().find(|p| p.id == reference).and_then(|p| p.age_at(today));
     let salary_taxable = thunes_core::salary::taxable_by_person(&s.list_payslips()?, today);
+    let freelance_pro: BTreeMap<i64, Cents> = thunes_core::freelance::income_by_person(&s.list_activities()?, &s.list_invoices()?, today)
+        .into_iter()
+        .map(|(p, st)| (p, st.professional_cents))
+        .collect();
     let msci = s.security_prices()?.series(thunes_core::securities::MSCI_WORLD);
     let reserved = crate::projects::reserved_all(s, today)?;
     let pensions = s.pension_plans(&persons, today)?;
@@ -162,6 +169,7 @@ pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Resu
         age,
         today,
         salary_taxable: &salary_taxable,
+        freelance_pro: &freelance_pro,
         msci_world: (!msci.is_empty()).then_some(&msci),
         reserved: &reserved,
         pensions: &pensions,

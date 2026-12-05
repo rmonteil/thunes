@@ -14,6 +14,7 @@ pub mod dossier;
 pub mod dvf;
 pub mod error;
 pub mod finance;
+pub mod freelance;
 pub mod gaps;
 pub mod import;
 pub mod joint;

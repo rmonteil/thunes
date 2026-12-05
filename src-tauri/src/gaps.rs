@@ -33,6 +33,8 @@ pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::
     let union = s.couple_union()?;
     let contracts = s.life_contracts()?;
     let payslips = s.list_payslips()?;
+    let activities = s.list_activities()?;
+    let invoices = s.list_invoices()?;
     let notice = s.tax_notice()?;
     let properties = s.list_properties()?;
     let market_deps: HashSet<String> = s.market_imports()?.into_iter().map(|m| m.departement).collect();
@@ -62,6 +64,9 @@ pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::
         contracts: &contracts,
         payslips: &payslips,
         payslips_to_check: s.payslip_queue()?.len(),
+        activities: &activities,
+        invoices: &invoices,
+        invoices_to_check: s.invoice_queue()?.len(),
         drafts: &drafts,
         tax_notice: notice.as_ref(),
         properties: &properties,

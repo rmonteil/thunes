@@ -704,6 +704,82 @@ export const DOSSIER_HELP: Record<string, HelpEntry & { label: string; placehold
   },
 };
 
+/** Revenus d'indépendant : activité et factures (Budget › Revenus › Indépendant). */
+export const FREELANCE_HELP: Record<string, HelpEntry> = {
+  name: {
+    title: "Nom de l'activité",
+    text: "Pour t'y retrouver si tu en as plusieurs : ton nom commercial ou ce que tu fais.",
+    example: "« Graphisme », « Cours de yoga », « Location meublée ».",
+  },
+  regime: {
+    title: "Type d'activité",
+    text: "Il fixe les cotisations URSSAF, l'abattement pour l'impôt et les plafonds. Vente : tu revends des marchandises, tu fais de la restauration ou de l'hébergement. Prestations commerciales ou artisanales : tu vends un service manuel, commercial ou artisanal (BIC). Libéral : tu vends un savoir-faire intellectuel (conseil, informatique, formation, création). Au réel : tu n'es pas en micro-entreprise, un comptable établit ton bénéfice.",
+    where: "Sur ton attestation d'immatriculation (avis de situation Insee ou extrait du registre national des entreprises), et en haut de ta déclaration sur autoentrepreneur.urssaf.fr.",
+  },
+  artisan: {
+    title: "Activité artisanale",
+    text: "Coche si tu es inscrit comme artisan (métiers manuels : coiffure, bâtiment, réparation…). La contribution à la formation professionnelle passe de 0,1 % à 0,3 % du chiffre d'affaires.",
+  },
+  liberatoire: {
+    title: "Versement libératoire de l'impôt",
+    text: "Option qui fait payer ton impôt sur le revenu avec tes cotisations : 1 % (vente), 1,7 % (prestations) ou 2,2 % (libéral) du chiffre d'affaires. Ce revenu ne s'ajoute plus au barème. Intéressant si ta tranche d'imposition est d'au moins 11 % ; possible seulement si le revenu fiscal de référence de ton foyer est assez bas.",
+    where: "Sur ton compte autoentrepreneur.urssaf.fr : la ligne « versement libératoire » apparaît sur chaque déclaration si tu l'as choisi.",
+  },
+  vat_liable: {
+    title: "Je facture la TVA",
+    text: "En micro-entreprise, tu es normalement en « franchise en base » : pas de TVA, et la mention « TVA non applicable, art. 293 B du CGI » sur tes factures. Coche si tu as dépassé le seuil ou choisi de facturer la TVA. Thunes surveille les seuils pour toi.",
+  },
+  quarterly: {
+    title: "Déclaration trimestrielle",
+    text: "Tu déclares ton chiffre d'affaires à l'URSSAF chaque mois ou chaque trimestre, selon ton choix à la création. Thunes calcule le montant à déclarer pour la bonne période et te rappelle la date limite.",
+    where: "Sur autoentrepreneur.urssaf.fr, rubrique « Mon compte » : périodicité de déclaration.",
+  },
+  started_on: {
+    title: "Début d'activité",
+    text: "L'année de création, les plafonds de la micro-entreprise et de la TVA sont réduits au prorata des jours d'activité.",
+    where: "Sur l'avis de situation Insee (date de début d'activité).",
+  },
+  rate_override: {
+    title: "Taux de cotisations personnalisé",
+    text: "À remplir seulement si ton taux n'est pas le taux normal, par exemple avec l'ACRE la première année. Laisse vide sinon : Thunes applique le barème de l'année d'encaissement (2026 : 12,3 % vente, 21,2 % prestations, 25,6 % libéral, 23,2 % Cipav).",
+    where: "Sur ta dernière déclaration URSSAF, le taux appliqué à ton chiffre d'affaires.",
+  },
+  expense_rate: {
+    title: "Charges de l'activité",
+    text: "Au réel seulement : tes frais (matériel, loyer, déplacements…) en part de ton chiffre d'affaires. Sert à estimer ton bénéfice et tes cotisations, en attendant les chiffres de ton comptable.",
+    example: "20 000 € de frais pour 100 000 € de chiffre d'affaires : 20 %.",
+  },
+  number: {
+    title: "Numéro de facture",
+    text: "Obligatoire, unique et chronologique, sans trou. Thunes propose la suite du dernier numéro.",
+    example: "2026-014, puis 2026-015.",
+  },
+  client: {
+    title: "Client",
+    text: "Le nom de ton client. Il aide Thunes à retrouver le virement correspondant dans tes opérations bancaires.",
+  },
+  issued_on: { title: "Date de la facture", text: "Le jour où tu l'as émise.", where: "En haut de la facture, près du numéro." },
+  due_on: {
+    title: "Échéance",
+    text: "Date limite de paiement. Sans échéance écrite, c'est 30 jours après la facture. Passé ce délai, Thunes te propose de relancer.",
+  },
+  amount_ht_cents: {
+    title: "Montant hors taxes",
+    text: "Ton chiffre d'affaires, c'est le hors taxes. En franchise de TVA, le hors taxes et le total sont identiques.",
+    where: "Ligne « Total HT » de la facture.",
+  },
+  vat_cents: {
+    title: "TVA facturée",
+    text: "0 en franchise en base. Sinon, le montant de TVA de la facture : il ne fait pas partie de ton chiffre d'affaires, tu le reverses à l'État.",
+    where: "Ligne « TVA 20 % » de la facture.",
+  },
+  paid_on: {
+    title: "Encaissée le",
+    text: "Le jour où l'argent est arrivé sur ton compte. En micro-entreprise, c'est cette date qui compte pour l'URSSAF et l'impôt, pas celle de la facture. Laisse vide tant que tu n'es pas payé.",
+    where: "Dans tes opérations bancaires : Thunes te propose le virement quand il le trouve.",
+  },
+};
+
 /** Solde prévu (Budget › Vue d'ensemble) et boîte « À revoir » (Budget › Opérations). */
 export const FORECAST_HELP = {
   forecast: {

@@ -52,6 +52,8 @@ export const nav = $state<{
   gapsOpen: boolean;
   /** Formulaire à ouvrir en arrivant sur la page (bulletin, avis d'impôt, nouvelle personne). */
   intent: Intent | null;
+  /** Budget › Revenus : salaire ou indépendant (null = au choix de la page). */
+  incomeTab: "salaire" | "independant" | null;
   /** Travail à reprendre (« À reprendre ») : l'écran concerné rouvre son brouillon. */
   resume: string | null;
   /** Partie du dossier pour mes proches à montrer en arrivant (« documents », « wishes:will »…). */
@@ -76,27 +78,39 @@ export const nav = $state<{
   cryptoTx: null,
   gapsOpen: false,
   intent: null,
+  incomeTab: null,
   resume: null,
   dossierPart: null,
 });
 
-export type Intent = "payslip" | "payslip_queue" | "tax_notice" | "new_person" | "new_project" | "retirement_import";
+export type Intent = "payslip" | "payslip_queue" | "tax_notice" | "new_person" | "new_project" | "retirement_import" | "invoice" | "invoice_queue" | "invoices_unpaid";
 
 /** Budget › Salaire et impôts, formulaire d'un nouveau bulletin ouvert. */
 export function openPayslipForm() {
   nav.intent = "payslip";
+  nav.incomeTab = "salaire";
   go("budget", "salaire");
 }
 
 /** Budget › Salaire et impôts, reprise des bulletins importés à vérifier. */
 export function openPayslipQueue() {
   nav.intent = "payslip_queue";
+  nav.incomeTab = "salaire";
   go("budget", "salaire");
 }
 
 /** Budget › Salaire et impôts, saisie de l'avis d'impôt ouverte. */
 export function openTaxNotice() {
   nav.intent = "tax_notice";
+  nav.incomeTab = "salaire";
+  go("budget", "salaire");
+}
+
+/** Budget › Revenus › Indépendant (factures). Avec une intention : nouvelle
+ * facture, reprise des factures importées, ou factures non encaissées. */
+export function openFreelance(intent: "invoice" | "invoice_queue" | "invoices_unpaid" | null = null) {
+  nav.incomeTab = "independant";
+  nav.intent = intent;
   go("budget", "salaire");
 }
 

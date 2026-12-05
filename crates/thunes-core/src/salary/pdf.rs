@@ -89,7 +89,7 @@ fn missing_message(packages: &str) -> String {
     )
 }
 
-fn is_image(b: &[u8]) -> bool {
+pub(crate) fn is_image(b: &[u8]) -> bool {
     b.starts_with(&[0xFF, 0xD8, 0xFF])
         || b.starts_with(b"\x89PNG")
         || b.starts_with(b"II*\0")

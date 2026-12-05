@@ -24,7 +24,7 @@ fn val(account_id: i64, date: &str, value: Cents, invested: Option<Cents>) -> Va
 }
 
 fn income(person: Option<i64>, kind: IncomeKind, amount: Cents, frequency: Frequency) -> IncomeLine {
-    IncomeLine { id: String::new(), person_id: person, label: String::new(), kind, amount_cents: amount, frequency, from_payslips: false }
+    IncomeLine { id: String::new(), person_id: person, label: String::new(), kind, amount_cents: amount, frequency, from_payslips: false, from_invoices: false }
 }
 
 fn expense(kind: ExpenseKind, amount: Cents) -> ExpenseLine {
@@ -41,6 +41,7 @@ struct Fixture {
     household: Vec<i64>,
     age: Option<u32>,
     salary_taxable: BTreeMap<i64, Cents>,
+    freelance_pro: BTreeMap<i64, Cents>,
     reserved: BTreeMap<i64, Cents>,
     operations: Vec<categorize::Operation>,
     pensions: Vec<crate::retirement::PensionPlan>,
@@ -58,6 +59,7 @@ impl Fixture {
             household: vec![1],
             age: None,
             salary_taxable: BTreeMap::new(),
+            freelance_pro: BTreeMap::new(),
             reserved: BTreeMap::new(),
             operations: vec![],
             pensions: vec![],
@@ -83,6 +85,7 @@ impl Fixture {
             age: self.age,
             today: d("2026-12-03"),
             salary_taxable: &self.salary_taxable,
+            freelance_pro: &self.freelance_pro,
             msci_world: None,
             reserved: &self.reserved,
             pensions: &self.pensions,
@@ -324,6 +327,13 @@ fn fees_ceilings_and_maturities() {
     assert_eq!(per.len(), 1);
     assert!(per[0].from_payslips);
     assert_eq!(per[0].ceiling_cents, 7_200_00);
+    // Factures d'indépendant : 60 000 € de revenu professionnel remplacent la ligne du budget.
+    f.profile.incomes.push(income(Some(1), IncomeKind::Independant, 1_000_00, Frequency::Mensuel));
+    f.freelance_pro.insert(1, 60_000_00);
+    let per = f.run().ceilings.per;
+    assert!(per[0].from_invoices);
+    assert_eq!(per[0].professional_income_cents, 80_000_00 + 60_000_00);
+    f.freelance_pro.clear();
     assert!(i.insights.iter().any(|x| x.title.contains("Frais élevés")));
     assert!(i.insights.iter().any(|x| x.title.contains("au plafond")));
     assert!(i.insights.iter().any(|x| x.title.contains("cap fiscal")));
