@@ -837,7 +837,13 @@ fn ratio(a: Cents, b: Cents) -> Option<f64> {
 }
 
 /// Plafond de revenu fiscal de référence pour ouvrir un LEP en 2026 : 23 028 €
-/// pour une part, plus 6 149 € par demi-part supplémentaire.
+/// pour une part, plus 6 149 € par demi-part supplémentaire (35 326 € pour deux
+/// parts, 47 624 € pour trois). Ce sont les plafonds 2025 (22 823 € pour une
+/// part) relevés de 0,9 % par la loi de finances 2026 (CMF art. R221-34, qui
+/// renvoie au I de l'article 1417 du CGI). Sources : La finance pour tous,
+/// « Livret d'épargne populaire : plafonds de revenus pour 2026 » (22/04/2026),
+/// concordant avec le tableau 2025 d'economie.gouv.fr ; service-public.fr (F2367)
+/// n'était pas joignable depuis l'environnement de vérification (05/12/2026).
 pub fn lep_rfr_limit(parts: f64) -> Cents {
     let halves = ((parts.max(1.0) - 1.0) * 2.0).round() as Cents;
     23_028_00 + halves * 6_149_00

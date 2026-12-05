@@ -22,11 +22,13 @@ pub const BRACKETS: [(Cents, f64); 5] = [
 pub const PRO_ALLOWANCE_CAP_CENTS: Cents = 14_555_00;
 pub const PRO_ALLOWANCE_FLOOR_CENTS: Cents = 509_00;
 
-/// Abattement de 10 % sur les pensions et retraites (revenus 2025) : plancher
-/// par retraité, plafond global pour le foyer fiscal (4 399 € pour les revenus
-/// 2024, indexé de 0,9 %).
+/// Abattement de 10 % sur les pensions et retraites (revenus 2025, déclarés en
+/// 2026) : plancher de 454 € par retraité, plafond de 4 439 € pour tout le foyer
+/// fiscal. Revenus 2024 : 450 € et 4 399 €, indexés de 0,9 % comme le barème
+/// (CGI art. 158-5-a ; impots.gouv.fr, page « Pensions de retraite » ; brochure
+/// pratique IR 2025 pour les montants 2024 ; vérifié le 05/12/2026).
 pub const PENSION_ALLOWANCE_CAP_CENTS: Cents = 4_439_00;
-pub const PENSION_ALLOWANCE_FLOOR_CENTS: Cents = 446_00;
+pub const PENSION_ALLOWANCE_FLOOR_CENTS: Cents = 454_00;
 
 /// Plafonnement du quotient familial (revenus 2025) : avantage maximal par
 /// demi-part au-delà de la base (1 part seul, 2 parts en couple), et pour la
