@@ -41,6 +41,21 @@
     }
   }
 
+  /** Plateforme en cours d'alignement sur son historique. */
+  let aligning = $state<string | null>(null);
+  async function useHistory(platform: string) {
+    aligning = platform;
+    try {
+      await api.cryptoUseHistory(platform);
+      await load();
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      aligning = null;
+    }
+  }
+
   /** Cours manquants ou anciens : on les met à jour en arrière-plan. */
   async function refreshPrices(force = false) {
     if (!view || (!force && !stalePrices())) return;
@@ -346,6 +361,17 @@
             {#if !p.csv_range && !p.link_id && p.platform !== "perso"}Aucune source{/if}
             {#if p.platform === "perso"}Cryptos envoyées hors des plateformes{/if}
           </div>
+          {#if !p.link_id && p.history_complete && p.value_cents > 0 && Math.abs((p.account_value_cents ?? 0) - p.value_cents) > Math.max(1000, p.value_cents * 0.01)}
+            <div class="mismatch small" role="status">
+              <span>
+                {#if p.account_id}Ton patrimoine compte <b class="num">{money0(p.account_value_cents ?? 0)}</b> pour ce compte, l'historique en trouve <b class="num">{money0(p.value_cents)}</b> : une valeur saisie à la main ne suit plus l'historique.
+                {:else}Ces <b class="num">{money0(p.value_cents)}</b> ne sont pas encore comptés dans ton patrimoine.{/if}
+              </span>
+              <button class="btn small" disabled={aligning === p.platform} onclick={() => useHistory(p.platform)}>
+                {p.account_id ? "Prendre la valeur de l'historique" : "Les compter"}
+              </button>
+            </div>
+          {/if}
           {#if p.gaps.length}
             <details class="gaps">
               <summary class="field-warn">
@@ -742,6 +768,7 @@
 {/if}
 
 <style>
+  .mismatch { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
   .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
   .kpis > div { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
   .kpis strong { font-size: 20px; }

@@ -65,6 +65,9 @@ pub struct AccountSummary {
     pub full_value_cents: Cents,
     /// Titulaires du compte (vide si non renseigné).
     pub owners: Vec<Owner>,
+    /// Bien financé à crédit : capital restant dû, à la même quote-part que la
+    /// valeur (la valeur affichée en est déjà nette).
+    pub loan_cents: Option<Cents>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -414,6 +417,11 @@ fn build(
             weight: s.weight,
             full_value_cents: full,
             owners: owners.get(&s.account.id).cloned().unwrap_or_default(),
+            loan_cents: props
+                .get(&s.account.id)
+                .map(|p| p.loan_remaining_cents(today))
+                .filter(|l| *l > 0)
+                .map(|l| s.scale(l)),
         });
     }
     summaries.sort_by(|a, b| {
@@ -604,6 +612,9 @@ mod tests {
         // 3 échéances payées : reste 97 000 € ; (300 000 − 97 000) × 50 % = 101 500 €
         let immo = db.accounts.iter().find(|a| a.account.id == 1).unwrap();
         assert_eq!(immo.value_cents, 101_500_00);
+        // Capital restant dû à la même quote-part : brut = 101 500 + 48 500 = 150 000 €.
+        assert_eq!(immo.loan_cents, Some(48_500_00));
+        assert_eq!(db.accounts.iter().find(|a| a.account.id == 2).unwrap().loan_cents, None);
         assert_eq!(db.total_cents, 111_500_00);
         // un point par mois pendant le crédit
         let dates: Vec<_> = db.history.iter().map(|p| p.date).collect();

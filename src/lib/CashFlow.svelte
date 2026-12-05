@@ -374,8 +374,8 @@
         <span class="muted small">{rate !== null ? `${shareOf(rate)} des revenus` : "—"}{ov.savings_cents ? ` · dont ${money0(ov.savings_cents / months)} placés` : ""}{loanPrincipal ? ` · dont ${money0(loanPrincipal)} de capital de prêt remboursé` : ""}</span>
       </div>
       <button class="card kpi linkcard" onclick={() => openOperations({ uncategorized: true, from: r.from, to: r.to })} disabled={!toClassifyCount}>
-        <span class="muted">À classer</span><b>{toClassifyCount}</b>
-        <span class="muted small">{toClassifyCount ? `${toClassify ? `${shareOf(ov.unknown_share)} des dépenses · ` : ""}les classer →` : "toutes les opérations ont une catégorie"}</span>
+        <span class="muted">Sans catégorie</span><b>{toClassifyCount}</b>
+        <span class="muted small">{toClassifyCount ? `${(PERIODS.find(([p]) => p === period)?.[1] ?? "").toLowerCase()} · ${toClassify ? `${shareOf(ov.unknown_share)} des dépenses · ` : ""}les classer →` : "toutes les opérations ont une catégorie"}</span>
       </button>
     </section>
     {#if ind && ind.savings.source !== "operations" && ind.savings.rate !== null}

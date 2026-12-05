@@ -43,11 +43,16 @@
       <div class="title">
         <h3 id="todo-title">À faire</h3>
         <span class="muted small">
-          {#each parts as p, i}{#if i}{" · "}{/if}<button class="link" onclick={() => openTodo(p.section)}>{p.n} {p.label}</button>{/each}
+          {#if todo.count}
+            <!-- Même phrase que la boîte : les points importants, puis les autres (sans les compter deux fois). -->
+            <b class="important">{todo.count} important{todo.count > 1 ? "s" : ""}</b>{#if total > todo.count}{" · "}<button class="link" onclick={() => openTodo()}>{total - todo.count} autre{total - todo.count > 1 ? "s" : ""} quand tu veux</button>{/if}
+          {:else}
+            {#each parts as p, i}{#if i}{" · "}{/if}<button class="link" onclick={() => openTodo(p.section)}>{p.n} {p.label}</button>{/each}
+          {/if}
           {" · "}fiabilité de tes chiffres : {gaps.report.score} %
         </span>
       </div>
-      <button class="btn small" onclick={() => openTodo()}>Tout voir ({total})</button>
+      <button class="btn small" onclick={() => openTodo()}>Tout voir</button>
     </div>
     <ul>
       {#each rows as r (r.key)}
@@ -73,6 +78,7 @@
 
 <style>
   .todo { display: flex; flex-direction: column; gap: 10px; }
+  .important { color: var(--bad); font-weight: 600; }
   .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .title { display: flex; flex-direction: column; gap: 2px; }
   h3 { margin: 0; font-size: 15px; }

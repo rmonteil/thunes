@@ -128,21 +128,8 @@
   {#if part === "plafonds" && ind && (ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}
     <!-- Carte de Patrimoine › Mes comptes : ce qu'on peut encore verser, et quand un placement devient avantageux. -->
     <details class="fold" id="plafonds" bind:open={foldOpen}>
-      <summary><h3>Plafonds et échéances</h3><span class="muted small">Ce que tu peux encore verser, et quand tes placements deviennent avantageux</span></summary>
+      <summary><h3><span class="chev" aria-hidden="true">▸</span> Échéances et plafond PER</h3><span class="muted small">Quand tes placements deviennent avantageux, et ce que tu peux encore déduire sur un PER. Ce que tu peux verser sur chaque compte est dans la colonne « Reste à verser » du tableau.</span></summary>
     <section class="grid">
-      <div class="card">
-        <h3>Plafonds de versement</h3>
-        {#each ind.ceilings.accounts as c}
-          <div class="ceil">
-            <div class="row-between"><span><button class="bridge plain" onclick={() => openAccount(c.account_id)}>{c.name}</button>{#if c.name !== KIND_LABELS[c.kind]} <span class="muted small">{KIND_LABELS[c.kind]}</span>{/if}</span>
-              <span class="num small">{money0(c.used_cents)} / {money0(c.limit_cents)}</span></div>
-            <div class="progress thin"><i class:full={c.fill >= 0.999} style:width="{Math.min(100, c.fill * 100)}%"></i></div>
-            <div class="muted small">{c.room_cents > 0 ? `encore ${money0(c.room_cents)} de versements possibles` : c.from_invested ? "plafond atteint" : "plafond atteint avec les intérêts : plus de versement possible, les intérêts continuent de courir"}{c.from_invested || c.room_cents <= 0 ? "" : " · d'après la valeur (intérêts compris)"}</div>
-          </div>
-        {/each}
-        {#if ind.ceilings.accounts.length === 0}<p class="muted small">Aucun livret ni PEA dans le périmètre.</p>{/if}
-        {#if ind.ceilings.per.length}<p class="small">Plafond de déduction PER : <button class="bridge plain" onclick={openTax}>{ind.ceilings.per.length > 1 ? "un par personne, " : ""}{money0(ind.ceilings.per.reduce((n, p) => n + (p.room_cents ?? p.ceiling_cents), 0))} encore déductibles cette année</button> <span class="muted">(détail et source dans {pagePath("revenus", "impot")})</span></p>{/if}
-      </div>
       <div class="card">
         <h3>Avantages fiscaux à l'ancienneté</h3>
         <table>
@@ -157,6 +144,7 @@
             {#if ind.ceilings.maturities.length === 0}<tr><td class="muted">Ni assurance vie ni PEA.</td></tr>{/if}
           </tbody>
         </table>
+        {#if ind.ceilings.per.length}<p class="small">Plafond de déduction PER : <button class="bridge plain" onclick={openTax}>{ind.ceilings.per.length > 1 ? "un par personne, " : ""}{money0(ind.ceilings.per.reduce((n, p) => n + (p.room_cents ?? p.ceiling_cents), 0))} encore déductibles cette année</button> <span class="muted">(détail et source dans {pagePath("revenus", "impot")})</span></p>{/if}
       </div>
     </section>
     </details>
@@ -177,15 +165,15 @@
   .kpi { gap: 4px; }
   .kpi b { font-size: 22px; }
   .progress { height: 10px; background: var(--surface-3); border-radius: 5px; overflow: hidden; }
-  .progress.thin { height: 6px; margin: 4px 0; }
   .progress i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
-  .progress i.full { background: var(--good); }
   .fold { display: flex; flex-direction: column; gap: 12px; }
   .fold summary { cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
   .fold summary h3 { display: inline; }
+  .fold summary { list-style: none; }
+  .fold summary::-webkit-details-marker { display: none; }
+  .chev { display: inline-block; font-size: 12px; color: var(--text-secondary); transition: transform 0.15s; }
+  .fold[open] .chev { transform: rotate(90deg); }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
-  .ceil { margin-bottom: 10px; }
-  .row-between { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   td { padding: 8px; border-bottom: 1px solid var(--border); }
   tr:last-child td { border-bottom: none; }

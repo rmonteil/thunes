@@ -564,3 +564,17 @@ fn endettement_calcule_comme_les_banques() {
     f.profile.incomes.push(income(Some(1), IncomeKind::Loyers, 1_000_00, Frequency::Mensuel));
     assert_eq!(f.run().debt.income_monthly_cents, 4_200_00 + 700_00);
 }
+
+#[test]
+fn livrets_show_their_rate_not_an_irr() {
+    let mut f = Fixture::new();
+    f.add(acc(1, AccountKind::LivretA, "LBP"), vec![val(1, "2026-01-01", 10_000_00, None)]);
+    f.add(acc(2, AccountKind::CompteCourant, "LBP"), vec![val(2, "2026-01-01", 1_000_00, None)]);
+    f.add(acc(3, AccountKind::Pea, "Bourso"), vec![val(3, "2026-01-01", 1_000_00, Some(1_000_00))]);
+    let r = f.run().returns;
+    assert_eq!(r.livret_rates.len(), 1, "ni compte courant ni PEA : {:?}", r.livret_rates);
+    let l = &r.livret_rates[0];
+    assert_eq!(l.account_id, 1);
+    assert_eq!(l.rate, crate::passive::rates::livret_rate(AccountKind::LivretA, d("2026-12-03"), None).0);
+    assert_eq!(l.source, crate::passive::rates::RateSource::Reglemente);
+}
