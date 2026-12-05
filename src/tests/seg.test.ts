@@ -11,7 +11,7 @@ describe("Seg et Tabs", () => {
     let picked = "";
     const c = mount(Seg, {
       target,
-      props: { label: "Période", value: "1A", options: [{ value: "1M", label: "1M" }, { value: "1A", label: "1A" }, { value: "Tout", label: "Tout" }], onchange: (v: string) => (picked = v) },
+      props: { label: "Période", value: "1A", options: [{ value: "1M", label: "1M" }, { value: "1A", label: "1A" }, { value: "Tout", label: "Tout" }], onchange: (v: string | number) => (picked = String(v)) },
     });
     flushSync();
     const group = target.querySelector('[role="radiogroup"]')!;
@@ -33,7 +33,7 @@ describe("Seg et Tabs", () => {
     let picked = "";
     const c = mount(Tabs, {
       target,
-      props: { label: "Transmission", value: "a", tabs: [{ value: "a", label: "A" }, { value: "b", label: "B", badge: 3 }], onchange: (v: string) => (picked = v) },
+      props: { label: "Transmission", value: "a", tabs: [{ value: "a", label: "A" }, { value: "b", label: "B", badge: 3 }], onchange: (v: string | number) => (picked = String(v)) },
     });
     flushSync();
     const list = target.querySelector('[role="tablist"]')!;

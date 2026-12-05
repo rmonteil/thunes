@@ -229,11 +229,13 @@ fn revalue(cents: f64, year: i32, today: NaiveDate, inflation: f64) -> f64 {
     (year..today.year()).fold(cents, |v, y| v * (1.0 + crate::salary::inflation_of(y, inflation).0))
 }
 
-fn quarters_for(income: f64, pass_of_year: f64) -> u32 {
+/// Trimestres validés par le revenu d'une année (200 heures au Smic avant 2014,
+/// 150 depuis).
+fn quarters_for(income: f64, pass_of_year: f64, year: i32) -> u32 {
     if income <= 0.0 {
         return 0;
     }
-    ((income / (QUARTER_SHARE_OF_PASS * pass_of_year)).floor() as u32).min(4)
+    ((income / (quarter_share_of_pass(year) * pass_of_year)).floor() as u32).min(4)
 }
 
 fn points_for(income: f64, pass_value: f64) -> f64 {
@@ -300,7 +302,7 @@ fn past(rec: &Record, ctx: &Context) -> Past {
         .map(|(y, (income, q))| {
             let p = pass(*y) as f64;
             let capped = revalue(income.min(p), *y, today, ctx.inflation);
-            (*y, Year { capped, quarters: q.unwrap_or_else(|| quarters_for(*income, p)) })
+            (*y, Year { capped, quarters: q.unwrap_or_else(|| quarters_for(*income, p, *y)) })
         })
         .collect();
     // Trimestres : le relevé (jusqu'à la fin de l'année qui précède sa date), puis les années suivantes.
@@ -395,7 +397,7 @@ fn accrue(past: &Past, future: Option<f64>, rec: &Record, ctx: &Context, stop: N
                 break;
             }
             let earned = income * months as f64 / 12.0;
-            let q = quarters_for(earned, now_pass);
+            let q = quarters_for(earned, now_pass, y);
             if reach.is_none() && quarters + q >= required && q > 0 {
                 // Un trimestre est validé dès que le revenu cumulé de l'année atteint le seuil.
                 let needed = (required - quarters) as f64;
