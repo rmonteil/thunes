@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backdrop } from "./backdrop";
   // Budget › Revenus › Indépendant : activités (micro-entreprise ou réel) et
   // factures émises, saisies ou importées en PDF et vérifiées avant
   // enregistrement. Le chiffre d'affaires compte à l'encaissement : cotisations
@@ -586,7 +587,7 @@
               </tbody>
             </table>
           </div>
-          <p class="muted small">« Imposable » : ce qui s'ajoute à tes autres revenus pour l'impôt, après l'abattement forfaitaire de la micro-entreprise (71 %, 50 % ou 34 %). Avec le versement libératoire, rien : l'impôt est déjà payé.
+          <p class="muted small">« Imposable » : ce qui s'ajoute à tes autres revenus pour l'impôt, après l'abattement forfaitaire de la micro-entreprise (71 %, 50 % ou 34 %). Avec le versement libératoire, l'impôt de cette activité est déjà payé, mais son revenu après abattement relève le taux appliqué à tes autres revenus.
             À reporter sur ta déclaration de revenus (2042 C PRO) : le chiffre d'affaires encaissé, pas l'imposable.</p>
         {:else}
           <p class="muted small">Les années apparaissent dès la première facture encaissée.</p>
@@ -606,7 +607,7 @@
           </div>
           <p class="small">Revenu imposable retenu ({p.basis}) : <b class="num">{money0(p.taxable_cents)}</b>
             {#if p.liberatoire_cents}<span class="muted"> · impôt déjà payé par le versement libératoire : {money0(p.liberatoire_cents)}</span>{/if}</p>
-          <p class="muted small">Il s'ajoute à tes autres revenus dans l'estimation de ton impôt (onglet Salaire) et fixe ton plafond PER : 10 % de {money0(p.professional_cents)}, au moins 4 806 €.</p>
+          <p class="muted small">Il s'ajoute à tes autres revenus dans l'estimation de ton impôt (onglet Salaire) et fixe ton plafond PER : 10 % de {money0(p.professional_cents)}, avec un minimum de 10 % du plafond de la Sécurité sociale de l'an dernier (4 710 € pour les versements de 2026).</p>
         {/each}
         {#each r.activities.filter((s) => s.madelin_ceiling_cents) as s}
           <p class="small">Au réel ({activityOf(s.activity_id)?.name}) : plafond Madelin estimé à <b class="num">{money0(s.madelin_ceiling_cents ?? 0)}</b> de versements PER déductibles du bénéfice.</p>
@@ -639,7 +640,7 @@
 {#if act}
   {@const a = act}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (act = null)}>
+  <div class="backdrop" use:backdrop={() => (act = null)}>
     <aside class="drawer narrow" aria-label="Activité d'indépendant">
       <header><h2>{a.id ? "Modifier l'activité" : "Mon activité d'indépendant"}</h2><button class="btn ghost" onclick={() => (act = null)} aria-label="Fermer">✕</button></header>
       <div class="form one">
@@ -690,7 +691,7 @@
 {#if editing}
   {@const ed = editing}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && closeEditor()}>
+  <div class="backdrop" use:backdrop={() => closeEditor()}>
     <aside class="drawer" aria-label="Facture">
       <header>
         <h2>{ed.file ? `Vérifier la facture ${queueTotal - queue.length} sur ${queueTotal}` : ed.i.id ? "Facture" : "Nouvelle facture"}</h2>

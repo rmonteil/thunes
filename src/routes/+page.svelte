@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { api, errorMessage, type Account, type Dashboard as DashboardData, type Indicators, type Property, type VaultStatus } from "$lib/api";
   import Unlock from "$lib/Unlock.svelte";
   import DropOverlay from "$lib/DropOverlay.svelte";
@@ -307,6 +307,25 @@
       mq.removeEventListener("change", onScheme);
     };
   });
+
+  // Changement de page : on repart du haut, et le titre prend le focus quand on
+  // arrive par le menu (lecteur d'écran, clavier). Une passerelle qui vise un
+  // champ garde la main : elle place le focus après ce rendu.
+  let pageTitle: HTMLHeadingElement | undefined = $state();
+  let lastPage = "";
+  $effect(() => {
+    const key = `${nav.view}/${tabOf(nav.view) ?? ""}`;
+    if (key === lastPage) return;
+    const first = lastPage === "";
+    lastPage = key;
+    if (first) return;
+    tick().then(() => {
+      window.scrollTo(0, 0);
+      for (let el = pageTitle?.parentElement; el; el = el.parentElement) if (el.scrollTop) el.scrollTop = 0;
+      const a = document.activeElement;
+      if (!a || a === document.body || a.closest("nav.side, .palette, [role='dialog']")) pageTitle?.focus({ preventScroll: true });
+    });
+  });
 </script>
 
 <DropOverlay canImport={!!status?.unlocked} />
@@ -343,7 +362,7 @@
               {/if}
             </div>
           {/if}
-          <h1>{info.title}</h1>
+          <h1 tabindex="-1" bind:this={pageTitle}>{info.title}</h1>
           {#if info.question}<p class="question">{info.question}</p>{/if}
         </div>
         <div class="top-actions">
@@ -496,6 +515,7 @@
   .drawer { width: min(980px, 96vw); height: 100%; overflow-y: auto; background: var(--bg); padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--shadow); }
   .drawer header { display: flex; justify-content: space-between; align-items: center; }
   .drawer h2 { font-size: 18px; margin: 0; }
+  h1:focus { outline: none; }
   main { padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1400px; width: 100%; box-sizing: border-box; min-width: 0; }
   .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
   .titles { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

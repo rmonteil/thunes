@@ -129,11 +129,11 @@
         <span class="muted small">aux soldes, taux et loyers d'aujourd'hui</span>
       </div>
       <div class="card kpi">
-        <span class="muted">Dépenses couvertes <Help entry={PASSIVE_HELP.coverage} /></span>
+        <span class="muted">Dépenses couvertes, après impôts <Help entry={PASSIVE_HELP.coverage} /></span>
         {#if r.coverage !== null}
           <b>{shareOf(r.coverage)}</b>
           <div class="progress" title="{shareOf(r.coverage)} de {money0(r.expenses_monthly_cents)} par mois"><i style:width="{Math.min(100, r.coverage * 100)}%"></i></div>
-          <span class="muted small">de {money0(r.expenses_monthly_cents)} de dépenses par mois</span>
+          <span class="muted small">de {money0(r.expenses_monthly_cents)} de dépenses par mois{r.coverage_gross != null && r.coverage_gross !== r.coverage ? ` · ${shareOf(r.coverage_gross)} avant impôts et charges` : ""}</span>
         {:else}
           <b>—</b>
           <button class="bridge small" onclick={openBudgetEditor}>Indiquer mes dépenses</button>

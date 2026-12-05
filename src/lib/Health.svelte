@@ -58,7 +58,7 @@
     <span class="kpis">
       <span class="kpi"><span class="muted small">Précaution</span>
         <b class="num" class:down={(ind.emergency.months ?? 99) < 3}>{months(ind.emergency.months)}</b></span>
-      <span class="kpi"><span class="muted small">Endettement</span>
+      <span class="kpi" title={ind.debt.income_basis ?? ""}><span class="muted small">Endettement</span>
         <b class="num" class:down={(ind.debt.ratio ?? 0) > ind.debt.limit}>{pct(ind.debt.ratio, 1)}</b></span>
       <span class="kpi"><span class="muted small">Indépendance</span><b class="num">{pct(ind.fire.progress)}</b></span>
     </span>
@@ -82,6 +82,7 @@
           <button class="link" onclick={() => go("objectifs", "plan")}>Indépendance : objectif {moneyCompact(ind.fire.target_cents)} →</button>
           <span class="muted">Précaution : {money0(ind.emergency.liquid_cents)} disponibles{ind.emergency.reserved_cents > 0 ? ` (hors ${money0(ind.emergency.reserved_cents)} réservés à tes projets)` : ""}, cible {months(ind.emergency.target_months)}
             ({ind.expenses.source === "operations" ? "dépenses réelles" : ind.expenses.source === "budget" ? "dépenses prévues" : "dépenses inconnues"})</span>
+          {#if ind.debt.ratio !== null && ind.debt.income_basis}<span class="muted">Endettement {pct(ind.debt.ratio, 1)}, {ind.debt.income_basis}.</span>{/if}
         </div>
       </div>
       <div class="insights">

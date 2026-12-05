@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { refreshWork } from "./drafts.svelte";
   // Budget › Opérations : boîte « À revoir ». Les nouvelles opérations (synchro,
   // import) se valident d'un clic ou se reclassent ; après deux reclassements
   // identiques, une règle est proposée. Les règles restent gérées dans
@@ -68,6 +69,7 @@
       await f();
       await load();
       onChanged();
+      refreshWork();
     } catch (e) {
       error = errorMessage(e);
     } finally {

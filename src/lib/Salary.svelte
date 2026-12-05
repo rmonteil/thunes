@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backdrop } from "./backdrop";
   import { untrack } from "svelte";
   import { dropzone } from "./drop.svelte";
   // Budget › Salaire : bulletins de paie (saisis ou importés en PDF, vérifiés
@@ -705,7 +706,7 @@
 {#if editing}
   {@const ed = editing}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && closeEditor()}>
+  <div class="backdrop" use:backdrop={() => closeEditor()}>
     <aside class="drawer" aria-label="Bulletin de paie">
       <header>
         <h2>{ed.file ? `Vérifier le bulletin ${queueTotal - queue.length} sur ${queueTotal}` : ed.p.id ? "Corriger le bulletin" : "Nouveau bulletin"}</h2>
@@ -777,7 +778,7 @@
 {#if extra}
   {@const ex = extra}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (extra = null)}>
+  <div class="backdrop" use:backdrop={() => (extra = null)}>
     <aside class="drawer narrow" aria-label="Épargne salariale">
       <header>
         <h2>{ex.id ? "Modifier" : "Ajouter"} : épargne salariale ou prime</h2>

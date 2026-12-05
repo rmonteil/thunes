@@ -109,8 +109,19 @@ const STATIC = {
     example: "Tu as acheté 10 parts puis 5 : saisis 15.",
     where: "Colonne « Quantité » ou « Nombre » du portefeuille dans ta banque.",
   },
+  "position.price": {
+    title: "Cours du jour",
+    text: "Le prix d'une part aujourd'hui. Thunes le récupère tout seul chaque jour quand le titre est connu ; ne le saisis que s'il manque (fonds peu courant, titre non coté).",
+    example: "Un ETF MSCI World à 112,40 € la part.",
+    where: "Colonne « Cours » ou « Dernier cours » du portefeuille dans ta banque.",
+  },
+  "position.gain": {
+    title: "Gain sur tes titres actuels",
+    text: "Valeur des titres que tu détiens aujourd'hui moins ce qu'ils t'ont coûté (quantité × PRU). Il ne compte ni les espèces du compte, ni les titres déjà vendus. La plus-value du compte, plus haut sur la fiche, compare la valeur totale du compte à tout ce que tu y as versé : les deux chiffres diffèrent dès que tu as vendu des titres, reçu des dividendes ou laissé des espèces.",
+    example: "Titres achetés 30 000 €, valant 36 000 € : gain de 6 000 €. Avec 1 500 € de gains déjà encaissés sur des titres vendus, la plus-value du compte est de 7 500 €.",
+  },
   "position.pru": {
-    title: "Prix de revient unitaire (PRU)",
+    title: "Prix d'achat moyen (PRU)",
     text: "Ce que t'a coûté une part en moyenne, frais d'achat compris. Il sert à calculer ta plus-value. Facultatif.",
     example: "10 parts à 50 € + 5 parts à 56 €, 2 € de frais : (500 + 280 + 2) ÷ 15 = 52,13 €.",
     where: "Colonne « PRU » ou « Prix de revient » du portefeuille dans ta banque.",
@@ -942,8 +953,8 @@ export const PASSIVE_HELP: Record<string, HelpEntry> = {
   },
   coverage: {
     title: "Part de tes dépenses couvertes",
-    text: "Revenus passifs attendus sur les 12 prochains mois, divisés par tes dépenses de référence (les mêmes que pour l'épargne de précaution et l'indépendance financière). À 100 %, ton patrimoine paie déjà ton train de vie sans y toucher.",
-    example: "300 € par mois de revenus passifs pour 2 000 € de dépenses : 15 %.",
+    text: "Revenus passifs attendus sur les 12 prochains mois, après impôts et charges, divisés par tes dépenses de référence (les mêmes que pour l'épargne de précaution et l'indépendance financière). Les loyers perdent un forfait de 20 % de charges puis l'impôt du micro-foncier à ta tranche (plus 17,2 % de prélèvements sociaux) ; les intérêts imposables perdent la flat tax. À 100 %, ton patrimoine paie déjà ton train de vie sans y toucher.",
+    example: "Un studio loué 750 € par mois rapporte environ 370 € nets à la tranche de 30 % : pour 2 000 € de dépenses, il en couvre 18 %, pas 37 %.",
   },
   real_vs_possible: {
     title: "Ce que tu touches, ce que tu pourrais toucher",

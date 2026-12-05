@@ -3,7 +3,7 @@
   import { onMount, untrack } from "svelte";
   import { api, errorMessage, type AccountKind, type Assumption, type Position, type Projection, type RetirementMarker, type Scenario } from "./api";
   import Chart from "./Chart.svelte";
-  import { INVESTMENT_KINDS, KIND_CATEGORY, KIND_LABELS, categoryColorVar, date, money0, moneyCompact, percent, shareOf } from "./format";
+  import { INVESTMENT_KINDS, KIND_CATEGORY, KIND_LABELS, amountField, categoryColorVar, date, money0, moneyCompact, parseAmount, percent, shareOf } from "./format";
   import { cssVar } from "./theme.svelte";
   import { scopeValue } from "./scope.svelte";
   import { go } from "./nav.svelte";
@@ -130,9 +130,6 @@
   }
   const totalMonthly = $derived(s ? Object.values(s.monthly).reduce((a: number, b) => a + (b ?? 0), 0) : 0);
 
-  function euros(cents: number | null | undefined) {
-    return cents ? Math.round(cents / 100) : 0;
-  }
   function setMonthly(k: AccountKind, eurosValue: number) {
     s.monthly[k] = Math.max(0, Math.round((eurosValue || 0) * 100));
   }
@@ -380,9 +377,9 @@
 
       <label class="field">
         <span>Objectif de patrimoine (en euros d'aujourd'hui)</span>
-        <div class="suffix"><input class="input num" type="number" step="1000" min="0" placeholder="Aucun"
-          value={s.goal_cents ? s.goal_cents / 100 : ""}
-          oninput={(e) => { const v = +e.currentTarget.value; s.goal_cents = v > 0 ? Math.round(v * 100) : null; }} /><em>€</em></div>
+        <div class="suffix"><input class="input num" inputmode="decimal" placeholder="Aucun"
+          value={s.goal_cents ? amountField(s.goal_cents) : ""}
+          onchange={(e) => { const c = parseAmount(e.currentTarget.value); e.currentTarget.setAttribute("aria-invalid", String(c === null)); if (c !== null) { s.goal_cents = c > 0 ? c : null; e.currentTarget.value = c > 0 ? amountField(c) : ""; } }} /><em>€</em></div>
         {#if fireTarget && s.goal_cents !== fireTarget}
           <button class="linkbtn small" onclick={() => (s.goal_cents = fireTarget)}>Viser l'indépendance financière ({moneyCompact(fireTarget)})</button>
         {/if}
@@ -397,8 +394,8 @@
           <div class="contrib">
             <span class="dot" style:background={categoryColorVar(KIND_CATEGORY[k])}></span>
             <span class="kname">{KIND_LABELS[k]}<small class="muted">{startValue(k) ? ` · ${money0(startValue(k))}` : ""}</small></span>
-            <div class="suffix small"><input class="input num" type="number" min="0" step="50" value={euros(s.monthly[k])}
-              oninput={(e) => setMonthly(k, +e.currentTarget.value)} /><em>€</em></div>
+            <div class="suffix small"><input class="input num" inputmode="decimal" value={amountField(s.monthly[k] ?? 0)}
+              onchange={(e) => { const c = parseAmount(e.currentTarget.value); e.currentTarget.setAttribute("aria-invalid", String(c === null)); if (c !== null) { setMonthly(k, c / 100); e.currentTarget.value = amountField(c); } }} /><em>€</em></div>
           </div>
         {/each}
         <div class="contrib add">

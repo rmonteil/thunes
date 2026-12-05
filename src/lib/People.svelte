@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backdrop } from "./backdrop";
   // Personnes du foyer (et tiers), leur patrimoine, et la transmission (donations, abattements).
   import { onMount, untrack } from "svelte";
   import {
@@ -438,7 +439,7 @@
   const accountName = (id: number | null) => accounts.find((a) => a.id === id)?.name ?? "";
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === "Escape") { editing = null; gift = null; deed = null; } }} />
+<svelte:window onkeydown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { editing = null; gift = null; deed = null; } }} />
 
 {#if error}<p class="error">{error}</p>{/if}
 
@@ -621,7 +622,7 @@
 
 {#if editing}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (editing = null)}>
+  <div class="backdrop" use:backdrop={() => (editing = null)}>
     <form class="card modal" onsubmit={savePerson}>
       <h2>{editing.id === null ? "Nouvelle personne" : editing.form.name}</h2>
       <div class="row">
@@ -689,7 +690,7 @@
 
 {#if deed}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (deed = null)}>
+  <div class="backdrop" use:backdrop={() => (deed = null)}>
     <form class="card modal wide" onsubmit={saveDeed}>
       <h2>Nouvelle donation</h2>
       <div class="row three">
@@ -790,7 +791,7 @@
 
 {#if gift}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (gift = null)}>
+  <div class="backdrop" use:backdrop={() => (gift = null)}>
     <form class="card modal" onsubmit={saveGift}>
       <h2>{gift.d.id ? "Modifier la donation" : "Nouvelle donation"}</h2>
       <div class="row">

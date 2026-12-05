@@ -8,6 +8,7 @@
   import { menu, setShowAll } from "./menu.svelte";
   import { gaps } from "./gaps.svelte";
   import { ago } from "./format";
+  import { work } from "./drafts.svelte";
 
   let {
     household,
@@ -55,7 +56,7 @@
       </button>
       {#each subs as sub (sub.tab)}
         <button class="sub" class:active={subOn(s, sub.tab)} aria-current={subOn(s, sub.tab) ? "page" : undefined}
-          onclick={() => go(s.view, sub.tab)}>{sub.label}</button>
+          onclick={() => go(s.view, sub.tab)}><span class="lbl">{sub.label}</span>{#if sub.tab === "operations" && work.reviews}<span class="count" title="{work.reviews} opération{work.reviews > 1 ? 's' : ''} nouvelle{work.reviews > 1 ? 's' : ''} à revoir">{work.reviews}</span>{/if}</button>
       {/each}
     {/each}
     {#if hidden}
@@ -81,7 +82,7 @@
   {#if nav.view === "reglages"}
     {#each SETTINGS.subs as sub (sub.tab)}
       <button class="sub" class:active={subOn(SETTINGS, sub.tab)} aria-current={subOn(SETTINGS, sub.tab) ? "page" : undefined}
-        onclick={() => go("reglages", sub.tab)}>{sub.label}</button>
+        onclick={() => go("reglages", sub.tab)}><span class="lbl">{sub.label}</span></button>
     {/each}
   {/if}
   <button class="item" onclick={onLock}><span class="ico"><Icon name="lock" /></span>Verrouiller</button>
@@ -112,7 +113,12 @@
   .item.open .ico { color: var(--accent); }
   .sub { padding: 4px 10px 4px 38px; color: var(--text-secondary); font-size: 13.5px; }
   .sub:hover:not(.active) { background: var(--surface-2); color: var(--text-primary); }
-  .sub.active { background: var(--accent-soft, var(--surface-3)); color: var(--text-primary); font-weight: 600; }
+  .sub.active { background: var(--accent-soft, var(--surface-3)); color: var(--text-primary); }
+  /* Le gras ne change pas la largeur : le menu ne bouge pas sous le clic. */
+  .sub { display: flex; align-items: center; gap: 6px; }
+  .sub .lbl { flex: 1; min-width: 0; text-shadow: none; }
+  .sub.active .lbl { text-shadow: 0.35px 0 0 currentColor, -0.35px 0 0 currentColor; }
+  .sub .count { font-size: 11px; font-weight: 600; min-width: 18px; padding: 0 5px; border-radius: 9px; text-align: center; background: var(--accent, #3b6); color: #fff; line-height: 17px; }
   .badge { margin-left: auto; background: var(--accent-fill); color: #fff; border-radius: 999px; font-size: 11px; font-weight: 650; padding: 0 7px; line-height: 18px; }
   .more { margin-top: 8px; padding: 5px 10px 5px 38px; color: var(--link); font-size: 12.5px; }
   .more:hover { text-decoration: underline; }
