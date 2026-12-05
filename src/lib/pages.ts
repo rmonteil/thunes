@@ -95,6 +95,7 @@ export const SETTINGS: Section = {
     { tab: "categories", label: "Règles de classement", question: "Les règles qui classent tes opérations automatiquement.", keywords: "catégories règles classement libellé" },
     { tab: "hypotheses", label: "Hypothèses", question: "Les taux utilisés par les calculs : inflation, rendements, retrait.", keywords: "inflation rendement taux" },
     { tab: "securite", label: "Sauvegarde et sécurité", question: "Une copie chiffrée de tes données, et ton mot de passe.", keywords: "backup mot de passe" },
+    { tab: "rappels", label: "Rappels et arrière-plan", question: "Les échéances qu'on te rappelle, et la synchro quand la fenêtre est fermée.", keywords: "notification rappel barre système démarrage synchronisation automatique" },
     { tab: "apparence", label: "Apparence et menu", question: "Le thème, et les pages affichées dans le menu.", keywords: "thème sombre clair menu" },
   ],
 };

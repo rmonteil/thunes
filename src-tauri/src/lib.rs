@@ -1,5 +1,6 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
+mod background;
 mod crypto;
 mod dragdrop;
 mod drafts;
@@ -43,6 +44,10 @@ impl AppState {
         let store = guard.as_ref().ok_or_else(|| Error::Invalid("coffre verrouillé".into()))?;
         f(store)
     }
+
+    pub(crate) fn is_unlocked(&self) -> bool {
+        self.store.lock().expect("verrou empoisonné").is_some()
+    }
 }
 
 #[derive(Serialize)]
@@ -64,7 +69,7 @@ fn vault_status(state: State<'_, AppState>) -> VaultStatus {
 /// Crée ou ouvre le coffre. La dérivation de clé (Argon2id) est volontairement
 /// lente : on la fait hors du thread principal.
 #[tauri::command]
-async fn unlock(state: State<'_, AppState>, password: String, create: bool) -> Result<()> {
+async fn unlock(app: AppHandle, state: State<'_, AppState>, password: String, create: bool) -> Result<()> {
     let paths = state.paths.clone();
     let store = tauri::async_runtime::spawn_blocking(move || {
         let password = zeroize::Zeroizing::new(password);
@@ -73,6 +78,7 @@ async fn unlock(state: State<'_, AppState>, password: String, create: bool) -> R
     .await
     .map_err(|e| Error::Invalid(e.to_string()))??;
     *state.store.lock().expect("verrou empoisonné") = Some(store);
+    background::after_unlock(&app);
     Ok(())
 }
 
@@ -380,12 +386,21 @@ async fn import_market_prices(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![background::MINIMIZED_ARG]),
+        ))
         .manage(dragdrop::Dropped::default())
-        .on_window_event(dragdrop::on_window_event)
+        .on_window_event(|w, e| {
+            dragdrop::on_window_event(w, e);
+            background::on_window_event(w, e);
+        })
         .setup(|app| {
             // ~/.local/share/fr.thunes.app sous Ubuntu
             let dir = app.path().app_data_dir()?;
             app.manage(AppState { paths: VaultPaths::in_dir(&dir), store: Mutex::new(None) });
+            app.manage(background::Background::load(&dir));
+            background::setup(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -516,6 +531,10 @@ pub fn run() {
             salary::household_tax_estimate,
             salary::set_tax_notice,
             dragdrop::read_dropped_file,
+            background::background_settings,
+            background::set_background_settings,
+            background::set_autostart,
+            background::test_reminder,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");

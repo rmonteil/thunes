@@ -1171,6 +1171,20 @@ fn fees(tracks: &[Track], profile: &FinanceProfile, today: NaiveDate) -> Fees {
 /// Abattement annuel sur les gains d'un rachat d'assurance vie de plus de 8 ans (personne seule).
 const AV_GAINS_ALLOWANCE_CENTS: Cents = 4_600_00;
 
+/// Cap fiscal d'une enveloppe : 8 ans pour l'assurance vie, 5 ans pour le PEA.
+pub fn maturity_years(kind: AccountKind) -> Option<u32> {
+    match kind {
+        AccountKind::AssuranceVie => Some(8),
+        AccountKind::Pea | AccountKind::PeaPme => Some(5),
+        _ => None,
+    }
+}
+
+/// Date du cap fiscal (plafonds et échéances, rappels).
+pub fn matures_on(kind: AccountKind, opened: NaiveDate) -> Option<NaiveDate> {
+    opened.checked_add_months(Months::new(maturity_years(kind)? * 12))
+}
+
 fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     let today = inp.today;
     let mut accounts = vec![];
@@ -1192,14 +1206,12 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
                 room_cents: (limit - used).max(0),
             });
         }
-        let years = match kind {
-            AccountKind::AssuranceVie => 8,
-            AccountKind::Pea | AccountKind::PeaPme => 5,
-            _ => continue,
-        };
+        if maturity_years(kind).is_none() {
+            continue;
+        }
         let typed = inp.profile.accounts.get(&t.account.id).and_then(|m| m.opened_on);
         let opened = typed.or_else(|| t.first_date());
-        let matures = opened.and_then(|o| o.checked_add_months(Months::new(years * 12)));
+        let matures = opened.and_then(|o| matures_on(kind, o));
         let mature = matures.is_some_and(|m| m <= today);
         // Purge annuelle des gains : 4 600 € de gains sortent sans impôt sur le revenu.
         let value = t.gross_at(today);

@@ -25,6 +25,7 @@ pub mod people;
 pub mod projection;
 pub mod projects;
 pub mod realestate;
+pub mod reminders;
 pub mod retirement;
 pub mod salary;
 pub mod store;

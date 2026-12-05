@@ -17,6 +17,7 @@
         "height": 820,
         "minWidth": 960,
         "minHeight": 640,
+        "visible": false,
         "zoomHotkeysEnabled": true
       }
     ],
@@ -46,7 +47,7 @@
     "shortDescription": "Suivi de patrimoine en local et chiffré",
     "linux": {
       "deb": {
-        "depends": ["tesseract-ocr", "tesseract-ocr-fra", "poppler-utils"]
+        "depends": ["tesseract-ocr", "tesseract-ocr-fra", "poppler-utils", "libayatana-appindicator3-1"]
       }
     }
   }
