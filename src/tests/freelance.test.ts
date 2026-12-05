@@ -53,7 +53,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "enqueue_invoices": {
         const items = (args as { items: typeof stored }).items;
         stored = [...stored, ...items];
-        return { queue: stored, added: items.length, already_queued: 0, already_saved: [] };
+        return { queue: stored, added: items.length, already_queued: 0, already_saved: [], saved: [] };
       }
       case "invoice_read":
         return {
@@ -121,6 +121,12 @@ describe("écran Indépendant", () => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
     await settle();
     expect(calls.some((c) => c.cmd === "invoice_read" && (c.args as { activityId: number }).activityId === 7)).toBe(true);
+    // Récapitulatif de fin d'import : la facture incomplète est à vérifier.
+    expect((calls.find((c) => c.cmd === "enqueue_invoices")!.args as { saveComplete: boolean }).saveComplete).toBe(true);
+    const summary = target.querySelector('aside[aria-label="Récapitulatif de l\'import"]')!;
+    expect(summary.textContent).toMatch(/1\s*à vérifier/);
+    [...summary.querySelectorAll("button")].find((b) => b.textContent === "Vérifier maintenant")!.click();
+    await settle();
     const drawer = target.querySelector('aside[aria-label="Facture"]')!;
     expect(drawer.textContent).toContain("Vérifier la facture 1 sur 1");
     expect(drawer.textContent).toContain("Total HT 950,00");

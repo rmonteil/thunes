@@ -11,10 +11,11 @@
   // et le plafond PER (Objectifs) part de leur net imposable.
   import {
     api, errorMessage,
-    type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type PayslipEra, type QueuedPayslip, type SalaryOverview, type Scope,
+    type AutoSaved, type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type PayslipEra, type QueuedPayslip, type SalaryOverview, type Scope,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
+  import ImportSummary from "./ImportSummary.svelte";
   import { pagePath } from "./pages";
   import { GLOSSARY, PAYSLIP_HELP } from "./help";
   import { amountField, money, money0, moneyCompact, parseAmount, parseDecimal, percent, shareOf, today } from "./format";
@@ -131,7 +132,13 @@
   let importNote = $state("");
   let savedSkipped = $state<QueuedPayslip[]>([]);
   let queueTotal = $state(0);
-  let readErrors = $state<string[]>([]);
+  // Récapitulatif de fin d'import : les bulletins complets sont déjà enregistrés,
+  // seuls les incomplets attendent une vérification.
+  type Summary = { saved: AutoSaved[]; duplicates: number; unreadable: string[] };
+  let summary = $state<Summary | null>(null);
+  // Complétion des détails facultatifs (mutuelle, coût employeur), un bulletin après l'autre.
+  let completing = $state(false);
+  let visited = new Set<number>();
   let reading = $state(false);
   let checks = $state<string[]>([]);
   let saving = $state(false);
@@ -234,6 +241,7 @@
   }
   // Fermer : le bulletin affiché retourne en tête de file, corrections comprises.
   async function closeEditor() {
+    completing = false;
     const c = current();
     editing = null;
     if (!c) return;
@@ -261,17 +269,73 @@
     enqueued(await api.enqueuePayslips(found, includeSaved), includeSaved);
   }
   type Enqueued = Awaited<ReturnType<typeof api.enqueuePayslips>>;
-  function enqueued(res: Enqueued, includeSaved: boolean) {
+  function enqueued(res: Enqueued, includeSaved: boolean, unreadable: string[] = []) {
     queue = editing?.draft ? res.queue.slice(1) : res.queue;
-    const parts: string[] = [];
-    if (res.added) parts.push(res.added > 1 ? `${res.added} bulletins ajoutés à la vérification.` : "1 bulletin ajouté à la vérification.");
-    if (res.already_queued) parts.push(res.already_queued > 1 ? `${res.already_queued} étaient déjà en attente : tes corrections sont gardées.` : "1 était déjà en attente : tes corrections sont gardées.");
-    if (!includeSaved) savedSkipped = res.already_saved;
-    importNote = parts.join(" ");
     if (editing) queueTotal += res.added;
-    else if (queue.length) resume();
+    if (includeSaved) {
+      // « Les vérifier quand même » : on part directement dans la vérification.
+      importNote = res.already_queued ? `${res.already_queued > 1 ? `${res.already_queued} étaient` : "1 était"} déjà en attente : tes corrections sont gardées.` : "";
+      if (!editing && queue.length) resume();
+    } else {
+      // Fin d'un import : récapitulatif d'abord, la vérification ne concerne que les incomplets.
+      savedSkipped = res.already_saved;
+      importNote = "";
+      summary = { saved: res.saved ?? [], duplicates: res.already_saved.length, unreadable };
+      if (res.saved?.length) {
+        load();
+        onChanged();
+      }
+    }
     loadGaps();
   }
+  function closeSummary() {
+    summary = null;
+  }
+  function checkNow() {
+    summary = null;
+    if (!editing) resume();
+  }
+  async function verifySaved() {
+    summary = null;
+    await includeSaved();
+  }
+  // Bulletin enregistré directement, il lui manque un détail facultatif.
+  async function completeSaved(s: AutoSaved) {
+    if (!ov?.payslips.some((x) => x.id === s.id)) await load();
+    const p = ov?.payslips.find((x) => x.id === s.id);
+    if (!p) return;
+    summary = null;
+    completing = true;
+    visited = new Set([p.id]);
+    openEdit(p);
+  }
+  const toComplete = $derived(new Map((ov?.to_complete ?? []).map((t) => [t.id, t.missing])));
+  function nextToComplete(after: number | null): boolean {
+    if (after === null) visited = new Set();
+    else visited.add(after);
+    const id = (ov?.to_complete ?? []).map((t) => t.id).find((i) => !visited.has(i));
+    const p = id !== undefined ? ov?.payslips.find((x) => x.id === id) : undefined;
+    if (!p) return false;
+    visited.add(p.id);
+    openEdit(p);
+    return true;
+  }
+  function skipToComplete() {
+    const id = editing?.p.id ?? null;
+    editing = null;
+    if (!nextToComplete(id)) completing = false;
+  }
+  const leftToComplete = $derived((ov?.to_complete ?? []).filter((t) => !visited.has(t.id) && t.id !== editing?.p.id).length);
+  $effect(() => {
+    if (nav.intent === "payslip_details" && ov) {
+      nav.intent = null;
+      untrack(() => {
+        if (editing) return;
+        completing = true;
+        if (!nextToComplete(null)) completing = false;
+      });
+    }
+  });
   async function includeSaved() {
     const items = savedSkipped;
     savedSkipped = [];
@@ -296,15 +360,17 @@
       if (editing?.draft) await persist();
     },
     ready: (j) => {
-      readErrors = j.errors;
       const res = j.result as Enqueued | undefined;
-      if (res) enqueued(res, false);
-      else loadQueue();
+      if (res) enqueued(res, false, j.errors);
+      else {
+        loadQueue();
+        // Aucun bulletin lu : le récapitulatif liste les fichiers illisibles.
+        if (j.errors.length) summary = { saved: [], duplicates: 0, unreadable: j.errors };
+      }
     },
   });
   async function pickFiles(files: FileList | File[] | null) {
     if (!files?.length || reading) return;
-    readErrors = [];
     importNote = "";
     savedSkipped = [];
     const list = Array.from(files);
@@ -327,13 +393,15 @@
         const usual = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? usualBefore;
         for (const f of found) if (!f.draft.payslip.employer && usual) f.draft.payslip.employer = usual;
         if (!found.length) return { note: "aucun bulletin lu" };
-        const res = await api.enqueuePayslips(found, false);
+        // Bulletins complets et cohérents : enregistrés tout de suite. Les autres attendent une vérification.
+        const res = await api.enqueuePayslips(found, false, true);
         const n = res.added + res.already_queued;
         loadGaps();
-        return {
-          note: n ? `${n} bulletin${n > 1 ? "s" : ""} à vérifier` : "déjà tous enregistrés",
-          result: res,
-        };
+        const parts = [];
+        const nSaved = res.saved?.length ?? 0;
+        if (nSaved) parts.push(`${nSaved} enregistré${nSaved > 1 ? "s" : ""}`);
+        if (n) parts.push(`${n} à vérifier`);
+        return { note: parts.join(" · ") || "déjà tous enregistrés", result: res };
       },
     });
   }
@@ -423,11 +491,17 @@
       await api.savePayslip($state.snapshot(p) as Payslip);
       formError = "";
       const fromQueue = !!editing.draft;
+      const savedId = p.id;
       if (queue.length && fromQueue) next();
       else editing = null;
       if (fromQueue) await persist();
       await load();
       onChanged();
+      // Détails facultatifs : on enchaîne sur le bulletin suivant qui en manque.
+      if (completing && !fromQueue) {
+        if (!nextToComplete(savedId)) completing = false;
+        loadGaps();
+      }
     } catch (e) {
       formError = errorMessage(e);
     } finally {
@@ -531,7 +605,6 @@
     </div>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
-  {#each readErrors as e}<p class="field-warn">{e}</p>{/each}
   {#if importNote || savedSkipped.length}
     <p class="muted small">{importNote}
       {#if savedSkipped.length}{savedSkipped.length > 1 ? `${savedSkipped.length} bulletins sont déjà enregistrés pour leur mois` : "1 bulletin est déjà enregistré pour son mois"} : laissés de côté pour ne pas écraser tes corrections.
@@ -690,12 +763,13 @@
 
     <section class="grid2">
       <div class="card">
-        <div class="card-head"><h3>Bulletins</h3><span class="muted small">{ov.payslips.length} enregistrés · clique pour corriger</span></div>
+        <div class="card-head"><h3>Bulletins</h3><span class="muted small">{ov.payslips.length} enregistrés · clique pour corriger
+          {#if ov.to_complete?.length}· <button class="bridge small" onclick={() => { completing = true; if (!nextToComplete(null)) completing = false; }}>{ov.to_complete.length > 1 ? `${ov.to_complete.length} à compléter` : "1 à compléter"}</button>{/if}</span></div>
         <table class="compact">
           <tbody>
             {#each showAll ? ov.payslips : ov.payslips.slice(0, 12) as p (p.id)}
               <tr class="clickable" onclick={() => openEdit(p)}>
-                <td>{monthLabel(p.month, true)}<div class="muted small">{several ? `${nameOf(p.person_id)} · ` : ""}{p.employer || "Employeur non précisé"}{p.source === "pdf" ? " · PDF" : ""}</div></td>
+                <td>{monthLabel(p.month, true)}<div class="muted small">{several ? `${nameOf(p.person_id)} · ` : ""}{p.employer || "Employeur non précisé"}{p.source === "pdf" ? " · PDF" : ""}{toComplete.has(p.id) ? " · à compléter" : ""}</div></td>
                 <td class="num">{p.gross_cents ? money0(p.gross_cents) : "—"}<div class="muted small">brut</div></td>
                 <td class="num">{money(p.net_paid_cents)}<div class="muted small">net payé</div></td>
               </tr>
@@ -728,15 +802,25 @@
   {/if}
 </div>
 
+{#if summary && !editing}
+  <ImportSummary noun={{ one: "bulletin", many: "bulletins" }} saved={summary.saved} toCheck={queue.length}
+    duplicates={summary.duplicates} unreadable={summary.unreadable} keyLabel={(s) => monthLabel(s.key, true)}
+    onCheck={checkNow} onIncludeSaved={verifySaved} onComplete={completeSaved} onClose={closeSummary} />
+{/if}
+
 {#if editing}
   {@const ed = editing}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" use:backdrop={() => closeEditor()}>
     <aside class="drawer" aria-label="Bulletin de paie">
       <header>
-        <h2>{ed.file ? `Vérifier le bulletin ${queueTotal - queue.length} sur ${queueTotal}` : ed.p.id ? "Corriger le bulletin" : "Nouveau bulletin"}</h2>
+        <h2>{ed.file ? `Vérifier le bulletin ${queueTotal - queue.length} sur ${queueTotal}` : completing ? `Compléter le bulletin de ${monthLabel(ed.p.month, true)}` : ed.p.id ? "Corriger le bulletin" : "Nouveau bulletin"}</h2>
         <button class="btn ghost" onclick={closeEditor} aria-label="Fermer" title={ed.draft ? "Fermer : ce bulletin et les suivants restent à vérifier, même après avoir quitté Thunes" : "Fermer"}>✕</button>
       </header>
+      {#if !ed.file && toComplete.get(ed.p.id)}
+        <p class="note small">Il manque {toComplete.get(ed.p.id)?.join(" et ")} (facultatif). Recopie {toComplete.get(ed.p.id)?.length === 1 ? "la ligne" : "les lignes"} de ton bulletin ; sans ligne de mutuelle (dispense), laisse vide.
+          {leftToComplete ? `Encore ${leftToComplete} bulletin${leftToComplete > 1 ? "s" : ""} après celui-ci.` : ""}</p>
+      {/if}
       {#if ed.file}
         <p class="muted small">Lu dans <b>{ed.file}</b>{queue.length ? ` (encore ${queue.length} après celui-ci)` : ""}. Compare chaque montant avec ton bulletin : la ligne d'où il vient est indiquée dessous. Rien ne compte avant ta validation. Tu peux fermer à tout moment, même l'application : la vérification reprendra ici, corrections comprises.</p>
         {#each ed.notes as n}<p class="field-warn">{n}</p>{/each}
@@ -774,7 +858,7 @@
           {/if}
         {/each}
       </div>
-      <details open={!!ed.file || DETAILS.some((d) => ed.p[d.key] !== null)}>
+      <details open={!!ed.file || completing || DETAILS.some((d) => ed.p[d.key] !== null)}>
         <summary>Primes, mutuelle, titres-restaurant… (facultatif)</summary>
         <div class="form">
           {#each DETAILS as f (f.key)}
@@ -791,7 +875,8 @@
       {#each checks as c}<p class="field-warn">{c}</p>{/each}
       {#if formError}<p class="field-error">{formError}</p>{/if}
       <div class="drawer-actions">
-        <button class="btn primary" onclick={save} disabled={saving}>{ed.file && queue.length ? "Enregistrer et passer au suivant" : "Enregistrer"}</button>
+        <button class="btn primary" onclick={save} disabled={saving}>{(ed.file && queue.length) || (completing && leftToComplete) ? "Enregistrer et passer au suivant" : "Enregistrer"}</button>
+        {#if completing && leftToComplete}<button class="btn" onclick={skipToComplete}>Passer</button>{/if}
         {#if ed.draft}<button class="btn" onclick={skip} title="Retire ce bulletin de la file sans l'enregistrer">{queue.length ? "Ignorer ce bulletin" : "Ignorer"}</button>
           <button class="btn ghost" onclick={closeEditor}>Finir plus tard</button>{/if}
         {#if ed.p.id}<button class="btn ghost danger" onclick={() => remove(ed.p)}>{armed === `le bulletin de ${monthLabel(ed.p.month, true)}` ? "Confirmer la suppression" : "Supprimer"}</button>{/if}

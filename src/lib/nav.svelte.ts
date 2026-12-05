@@ -92,7 +92,7 @@ export const nav = $state<{
   dossierPart: null,
 });
 
-export type Intent = "payslip" | "payslip_queue" | "tax_notice" | "new_person" | "new_project" | "retirement_import" | "invoice" | "invoice_queue" | "invoices_unpaid";
+export type Intent = "payslip" | "payslip_queue" | "payslip_details" | "tax_notice" | "new_person" | "new_project" | "retirement_import" | "invoice" | "invoice_queue" | "invoices_unpaid";
 
 /** Revenus et impôt › Salaire, formulaire d'un nouveau bulletin ouvert. */
 export function openPayslipForm() {
@@ -103,6 +103,12 @@ export function openPayslipForm() {
 /** Revenus et impôt › Salaire, reprise des bulletins importés à vérifier. */
 export function openPayslipQueue() {
   nav.intent = "payslip_queue";
+  go("revenus", "salaire");
+}
+
+/** Revenus et impôt › Salaire, bulletins importés dont il manque un détail facultatif, un par un. */
+export function openPayslipDetails() {
+  nav.intent = "payslip_details";
   go("revenus", "salaire");
 }
 

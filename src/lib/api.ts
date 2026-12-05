@@ -1877,7 +1877,8 @@ export const api = {
   deletePayExtra: (id: number) => invoke<void>("delete_pay_extra", { id }),
   payslipRead: (bytes: number[]) => invoke<PayslipDraft[]>("payslip_read", { bytes }),
   payslipQueue: () => invoke<QueuedPayslip[]>("payslip_queue"),
-  enqueuePayslips: (items: QueuedPayslip[], includeSaved: boolean) => invoke<QueueAdd>("enqueue_payslips", { items, includeSaved }),
+  enqueuePayslips: (items: QueuedPayslip[], includeSaved: boolean, saveComplete = false) =>
+    invoke<QueueAdd>("enqueue_payslips", { items, includeSaved, saveComplete }),
   setPayslipQueue: (queue: QueuedPayslip[]) => invoke<void>("set_payslip_queue", { queue }),
   operationsReview: (scope: Scope | null) => invoke<OperationsReview>("operations_review", { scope }),
   markOperationsReviewed: (ids: number[]) => invoke<void>("mark_operations_reviewed", { ids }),
@@ -1900,7 +1901,8 @@ export const api = {
   nextInvoiceNumber: (activityId: number) => invoke<string>("next_invoice_number", { activityId }),
   invoiceRead: (bytes: number[], activityId: number) => invoke<InvoiceDraft>("invoice_read", { bytes, activityId }),
   invoiceQueue: () => invoke<QueuedInvoice[]>("invoice_queue"),
-  enqueueInvoices: (items: QueuedInvoice[], includeSaved: boolean) => invoke<InvoiceQueueAdd>("enqueue_invoices", { items, includeSaved }),
+  enqueueInvoices: (items: QueuedInvoice[], includeSaved: boolean, saveComplete = false) =>
+    invoke<InvoiceQueueAdd>("enqueue_invoices", { items, includeSaved, saveComplete }),
   setInvoiceQueue: (queue: QueuedInvoice[]) => invoke<void>("set_invoice_queue", { queue }),
   linkFreelanceBudget: (personId: number, linked: boolean) => invoke<void>("link_freelance_budget", { personId, linked }),
   saveFinanceProfile: (profile: FinanceProfile) => invoke<void>("save_finance_profile", { profile }),
@@ -2056,6 +2058,7 @@ export interface QueuedInvoice {
   draft: InvoiceDraft;
 }
 export interface InvoiceQueueAdd {
+  saved: AutoSaved[];
   queue: QueuedInvoice[];
   added: number;
   already_queued: number;
@@ -2126,7 +2129,21 @@ export interface FreelanceOverview {
   links: { person_id: number; linked: boolean; manual_monthly_cents: number }[];
   persons: number[];
 }
+/** Document importé enregistré directement (récapitulatif de fin d'import). */
+export interface AutoSaved {
+  id: number;
+  file: string;
+  /** Mois du bulletin, numéro de la facture. */
+  key: string;
+  /** Employeur, client. */
+  party: string;
+  amount_cents: number;
+  /** Détails facultatifs absents, à compléter plus tard. */
+  missing: string[];
+}
+
 export interface QueueAdd {
+  saved: AutoSaved[];
   queue: QueuedPayslip[];
   added: number;
   already_queued: number;
@@ -2304,6 +2321,8 @@ export interface SalaryAdvice {
   notes: string[];
 }
 export interface SalaryOverview {
+  /** Bulletins importés à qui il manque un détail facultatif, du plus récent au plus ancien. */
+  to_complete: { id: number; missing: string[] }[];
   report: SalaryReport;
   advice: SalaryAdvice;
   payslips: Payslip[];

@@ -12,7 +12,7 @@
   import { dropzone } from "./drop.svelte";
   import {
     api, errorMessage,
-    type Activity, type FreelanceOverview, type Invoice, type InvoiceDraft, type QueuedInvoice, type Regime, type Scope,
+    type Activity, type AutoSaved, type FreelanceOverview, type Invoice, type InvoiceDraft, type QueuedInvoice, type Regime, type Scope,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
@@ -21,6 +21,7 @@
   import { nav, openBudgetEditor, openOperations } from "./nav.svelte";
   import { loadGaps } from "./gaps.svelte";
   import { hostImport, importJob, runImport } from "./imports.svelte";
+  import ImportSummary from "./ImportSummary.svelte";
   import { cssVar } from "./theme.svelte";
 
   let {
@@ -177,7 +178,8 @@
   let queueTotal = $state(0);
   let importNote = $state("");
   let savedSkipped = $state<QueuedInvoice[]>([]);
-  let readErrors = $state<string[]>([]);
+  // Récapitulatif de fin d'import : les factures complètes sont déjà enregistrées.
+  let summary = $state<{ saved: AutoSaved[]; duplicates: number; unreadable: string[] } | null>(null);
   let reading = $state(false);
   let progress = $state({ done: 0, total: 0 });
   let checks = $state<string[]>([]);
@@ -270,15 +272,22 @@
     enqueued(await api.enqueueInvoices(found, includeSaved), includeSaved);
   }
   type Enqueued = Awaited<ReturnType<typeof api.enqueueInvoices>>;
-  function enqueued(res: Enqueued, includeSaved: boolean) {
+  function enqueued(res: Enqueued, includeSaved: boolean, unreadable: string[] = []) {
     queue = editing?.draft ? res.queue.slice(1) : res.queue;
-    const parts: string[] = [];
-    if (res.added) parts.push(res.added > 1 ? `${res.added} factures ajoutées à la vérification.` : "1 facture ajoutée à la vérification.");
-    if (res.already_queued) parts.push(res.already_queued > 1 ? `${res.already_queued} étaient déjà en attente : tes corrections sont gardées.` : "1 était déjà en attente : tes corrections sont gardées.");
-    if (!includeSaved) savedSkipped = res.already_saved;
-    importNote = parts.join(" ");
     if (editing) queueTotal += res.added;
-    else if (queue.length) resume();
+    if (includeSaved) {
+      importNote = res.already_queued ? `${res.already_queued > 1 ? `${res.already_queued} étaient` : "1 était"} déjà en attente : tes corrections sont gardées.` : "";
+      if (!editing && queue.length) resume();
+    } else {
+      // Fin d'un import : récapitulatif, seules les factures incomplètes sont à vérifier.
+      savedSkipped = res.already_saved;
+      importNote = "";
+      summary = { saved: res.saved ?? [], duplicates: res.already_saved.length, unreadable };
+      if (res.saved?.length) {
+        load();
+        onChanged();
+      }
+    }
     loadGaps();
   }
   async function includeSaved() {
@@ -305,10 +314,12 @@
       if (editing?.draft) await persist();
     },
     ready: (j) => {
-      readErrors = j.errors;
       const res = j.result as Enqueued | undefined;
-      if (res) enqueued(res, false);
-      else loadQueue();
+      if (res) enqueued(res, false, j.errors);
+      else {
+        loadQueue();
+        if (j.errors.length) summary = { saved: [], duplicates: 0, unreadable: j.errors };
+      }
     },
   });
   async function pickFiles(files: FileList | File[] | null) {
@@ -318,7 +329,6 @@
       error = "Crée d'abord ton activité : les factures s'y rattachent.";
       return;
     }
-    readErrors = [];
     importNote = "";
     savedSkipped = [];
     const list = Array.from(files);
@@ -334,10 +344,15 @@
       },
       finish: async (found) => {
         if (!found.length) return { note: "aucune facture lue" };
-        const res = await api.enqueueInvoices(found, false);
+        // Factures complètes et cohérentes : enregistrées tout de suite. Les autres attendent une vérification.
+        const res = await api.enqueueInvoices(found, false, true);
         const n = res.added + res.already_queued;
         loadGaps();
-        return { note: n ? `${n} facture${n > 1 ? "s" : ""} à vérifier` : "déjà toutes enregistrées", result: res };
+        const parts = [];
+        const nSaved = res.saved?.length ?? 0;
+        if (nSaved) parts.push(`${nSaved} enregistrée${nSaved > 1 ? "s" : ""}`);
+        if (n) parts.push(`${n} à vérifier`);
+        return { note: parts.join(" · ") || "déjà toutes enregistrées", result: res };
       },
     });
   }
@@ -466,7 +481,6 @@
     {/if}
   </div>
   {#if error}<p class="error">{error}</p>{/if}
-  {#each readErrors as e}<p class="field-warn">{e}</p>{/each}
   {#if importNote || savedSkipped.length}
     <p class="muted small">{importNote}
       {#if savedSkipped.length}{savedSkipped.length > 1 ? `${savedSkipped.length} factures sont déjà enregistrées avec ce numéro` : "1 facture est déjà enregistrée avec ce numéro"} : laissées de côté pour ne pas écraser tes corrections.
@@ -711,6 +725,15 @@
       </div>
     </aside>
   </div>
+{/if}
+
+{#if summary && !editing}
+  {@const sm = summary}
+  <ImportSummary noun={{ one: "facture", many: "factures", feminine: true }} saved={sm.saved} toCheck={queue.length}
+    duplicates={sm.duplicates} unreadable={sm.unreadable} keyLabel={(s) => `Facture ${s.key}`}
+    onCheck={() => { summary = null; if (!editing) resume(); }}
+    onIncludeSaved={async () => { summary = null; await includeSaved(); }}
+    onClose={() => (summary = null)} />
 {/if}
 
 {#if editing}

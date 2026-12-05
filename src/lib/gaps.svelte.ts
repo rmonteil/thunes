@@ -2,7 +2,7 @@
 // le panneau détaillé, et la façon de suivre chaque passerelle.
 import { api, errorMessage, type DataGap, type GapArea, type GapFix, type GapsReport, type GapWeight } from "./api";
 import { work } from "./drafts.svelte";
-import { go, nav, openAccount, openBudgetEditor, openCrypto, openFreelance, openImport, openLifeClause, openNewPerson, openRetirement, openOperations, openPayslipForm, openPayslipQueue, openPerson, openTaxNotice, type CryptoTab, type Tab, type View } from "./nav.svelte";
+import { go, nav, openAccount, openBudgetEditor, openCrypto, openFreelance, openImport, openLifeClause, openNewPerson, openRetirement, openOperations, openPayslipForm, openPayslipQueue, openPayslipDetails, openPerson, openTaxNotice, type CryptoTab, type Tab, type View } from "./nav.svelte";
 
 export const AREAS: Record<GapArea, string> = {
   securite: "Sécurité",
@@ -103,6 +103,7 @@ export async function runFix(f: GapFix, h: FixHandlers) {
       if (f.field === "uncategorized") openOperations({ uncategorized: true });
       else if (f.field === "payslip") openPayslipForm();
       else if (f.field === "payslip_queue") openPayslipQueue();
+      else if (f.field === "payslip_details") openPayslipDetails();
       else if (f.field === "pending") {
         nav.gapsOpen = false;
         work.open = true;
