@@ -14,6 +14,7 @@
   import { DraftKeeper } from "./drafts.svelte";
   import SavedBadge from "./SavedBadge.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
+  import UnionNotice from "./UnionNotice.svelte";
   import { nav, openPerson } from "./nav.svelte";
   import { RIGHT_LABELS, ageOf, people, personById, personColor } from "./scope.svelte";
 
@@ -387,15 +388,7 @@
   {#if !contracts.length}
     <p class="muted">Aucun contrat d'assurance vie ou de PER. Ajoute-en un depuis Patrimoine pour désigner ses bénéficiaires.</p>
   {:else}
-    {#if spouse && !union}
-      <div class="alert" role="alert">
-        <div>
-          <b>Situation de couple non précisée</b> : mariés, pacsés ou en union libre, cela change tout (un concubin
-          n'est pas exonéré, seul un conjoint marié hérite). En attendant, vous êtes supposés mariés.
-        </div>
-        <button class="btn primary small" onclick={editCouple}>Préciser</button>
-      </div>
-    {/if}
+    <UnionNotice {union} consequence="Un concubin désigné bénéficiaire n'est pas exonéré : au-delà de 152 500 €, il paie des droits." />
     {#if withoutClause.length}
       <div class="alert" role="alert">
         <div>

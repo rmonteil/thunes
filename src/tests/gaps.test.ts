@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const calls: [string, unknown][] = [];
 let dismissed = false;
-const gap = (id: string, area: string, weight: string, title: string, fix: unknown = null) => ({ id, area, weight, title, why: "pourquoi", fix, account_id: null });
+const gap = (id: string, area: string, weight: string, title: string, fix: unknown = null) => ({ id, area, weight, title, why: "pourquoi", fix, account_id: null, dismissable: id !== "union" });
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args: unknown) => {
     calls.push([cmd, args]);
@@ -18,6 +18,7 @@ vi.mock("@tauri-apps/api/core", () => ({
         gaps: [
           gap("birth:me", "famille", "essentiel", "Ta date de naissance", { label: "Compléter ma fiche", kind: "person", id: 1, field: null, view: null, tab: null }),
           gap("fee:7", "comptes", "utile", "Frais de « AV »", { label: "Saisir les frais", kind: "account", id: 7, field: "fee", view: null, tab: null }),
+          gap("union", "famille", "essentiel", "Ton statut avec Léa : marié, pacsé, concubin ?", { label: "Préciser le statut", kind: "person", id: 2, field: null, view: null, tab: null }),
           ...(dismissed ? [] : [home]),
         ],
         dismissed: dismissed ? [home] : [],
@@ -55,6 +56,11 @@ describe("Ce qu'il manque", () => {
     expect(target.textContent).not.toContain("Frais de « AV »");
     [...target.querySelectorAll<HTMLButtonElement>(".filters button")][0].click();
     flushSync();
+
+    // le statut du couple ne s'ignore pas
+    const unionRow = [...target.querySelectorAll("li")].find((li) => li.textContent?.includes("Ton statut avec Léa"))!;
+    expect(unionRow.textContent).not.toContain("Ignorer");
+    expect(unionRow.textContent).toContain("Préciser le statut");
 
     // ignorer un point : il passe dans « Points ignorés »
     const homeRow = [...target.querySelectorAll("li")].find((li) => li.textContent?.includes("résidence principale"))!;
