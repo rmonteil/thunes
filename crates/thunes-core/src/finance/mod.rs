@@ -1162,7 +1162,8 @@ fn returns(tracks: &[Track], today: NaiveDate, inflation: f64, msci: Option<&BTr
         let compare = flows.as_deref().and_then(|f| {
             let last = f.last()?.1;
             let deposits: Vec<(NaiveDate, f64)> = deposits_of(f).into_iter().map(|(d, v)| (d, v * t.weight)).collect();
-            crate::securities::perf::compare(&deposits, last * t.weight, today, inflation, msci)
+            let tax = (t.account.kind == AccountKind::Cto).then_some(crate::securities::perf::FLAT_TAX_2026);
+            crate::securities::perf::compare(&deposits, last * t.weight, today, inflation, msci, tax)
         });
         if let Some(f) = flows {
             all_flows.extend(f.into_iter().map(|(d, v)| (d, v * t.weight)));
@@ -1186,7 +1187,9 @@ fn returns(tracks: &[Track], today: NaiveDate, inflation: f64, msci: Option<&BTr
             all_flows.sort_by_key(|f| f.0);
             let value: f64 = all_flows.iter().filter(|f| f.0 == today && f.1 > 0.0).map(|f| f.1).sum();
             let deposits: Vec<(NaiveDate, f64)> = all_flows.iter().filter(|f| !(f.0 == today && f.1 > 0.0)).map(|(d, v)| (*d, -v)).collect();
-            crate::securities::perf::compare(&deposits, value, today, inflation, msci)
+            // Que des comptes-titres : la ligne après flat tax vaut aussi pour le total.
+            let tax = accounts.iter().all(|a| a.kind == AccountKind::Cto).then_some(crate::securities::perf::FLAT_TAX_2026);
+            crate::securities::perf::compare(&deposits, value, today, inflation, msci, tax)
         })
         .flatten();
     let expected = ratio(wsum, vsum);

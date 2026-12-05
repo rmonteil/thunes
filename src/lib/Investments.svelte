@@ -107,6 +107,9 @@
                 <li class={b.code} title="Mêmes versements : {money0(b.value_cents)} aujourd'hui"><span>{b.label}</span><span class="bar"><i style:width={barW(b.value_cents)}></i></span><span class="num" class:down={b.value_cents < cmp.invested_cents}>{signed(b.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(b.irr)}/an</span></li>
               {/each}
             </ul>
+            {#each rows.filter((a) => a.compare?.after_tax) as a (a.account_id)}
+              <p class="small">{rows.length > 1 ? `${a.name} après flat tax` : "Après flat tax"} ({pct(a.compare!.after_tax!.rate, 1)} des gains, si tu vendais tout aujourd'hui) : {money0(a.compare!.after_tax!.value_cents)}, soit <b>{pct(a.compare!.after_tax!.irr)}/an</b>. C'est ce rendement qu'il faut comparer au Livret A, déjà net d'impôt.</p>
+            {/each}
             {#if !benchValue(cmp, "msci_world")}<p class="muted small">MSCI World : cours pas encore téléchargés (ils arrivent avec la connexion internet).</p>{/if}
             {#if cmp.irr !== null && benchValue(cmp, "inflation")?.irr != null && cmp.irr < benchValue(cmp, "inflation")!.irr!}
               <p class="small down">Tes placements rapportent moins que l'inflation : ton argent perd du pouvoir d'achat.</p>
