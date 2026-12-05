@@ -23,7 +23,7 @@
   import SavedBadge from "./SavedBadge.svelte";
   import { PROPERTY_HELP as H } from "./help";
   import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
-  import { PROPERTY_TYPE_LABELS, USAGE_LABELS, departementOf, parseEuros, today, focusOnMount } from "./format";
+  import { PROPERTY_TYPE_LABELS, USAGE_LABELS, departementOf, parseDecimal, parseEuros, today, focusOnMount } from "./format";
 
   let {
     account = null,
@@ -138,10 +138,7 @@
     }
   }
 
-  const num = (s: string) => {
-    const v = parseFloat(s.replace(/\s/g, "").replace(",", "."));
-    return Number.isFinite(v) ? v : null;
-  };
+  const num = parseDecimal;
   const cents = (s: string) => (s.trim() ? parseEuros(s) : 0);
 
   // Contrôles de cohérence (avertissements, jamais bloquants).
