@@ -446,6 +446,60 @@ fn snapshot_dates(first: NaiveDate, today: NaiveDate) -> Vec<NaiveDate> {
     out
 }
 
+/// Prix de revient de chaque emplacement (plateforme ou portefeuille personnel),
+/// pour chaque instantané de `report.history`. Il ne change qu'aux dates des
+/// opérations, et seulement pour les emplacements qu'elles touchent : sinon une
+/// variation de cours, ou un achat sur une autre plateforme, passerait pour un
+/// versement ou un retrait et fausserait le rendement annuel du compte.
+/// La somme des emplacements vaut toujours le prix d'acquisition net restant.
+pub fn location_costs(report: &Report, txs: &[Tx]) -> Vec<BTreeMap<String, Cents>> {
+    let split = |pool: Cents, values: &[(&String, Cents)]| -> BTreeMap<String, Cents> {
+        let total: Cents = values.iter().map(|(_, v)| *v).sum();
+        values
+            .iter()
+            .map(|(l, v)| ((*l).clone(), if total > 0 { (pool as f64 * *v as f64 / total as f64).round() as Cents } else { 0 }))
+            .collect()
+    };
+    let mut out: Vec<BTreeMap<String, Cents>> = Vec::with_capacity(report.history.len());
+    let mut prev: Option<NaiveDate> = None;
+    for snap in &report.history {
+        let all: Vec<(&String, Cents)> = snap.by_location.iter().map(|(l, v)| (l, *v)).collect();
+        let in_range: Vec<&Tx> = match prev {
+            None => vec![],
+            Some(p) => txs.iter().filter(|t| t.date() > p && t.date() <= snap.date).collect(),
+        };
+        let alloc = match out.last() {
+            None => split(snap.net_acquisition_cents, &all),
+            Some(last) if in_range.is_empty() => last.clone(),
+            Some(last) => {
+                let touched = |l: &str| {
+                    in_range.iter().any(|t| t.platform == l || (l == PERSONAL && matches!(t.kind, TxKind::Withdrawal | TxKind::Deposit)))
+                };
+                let mut kept: BTreeMap<String, Cents> = BTreeMap::new();
+                let mut moved: Vec<(&String, Cents)> = vec![];
+                for (l, v) in &all {
+                    match last.get(*l) {
+                        Some(c) if !touched(l) && *v > 0 => {
+                            kept.insert((*l).clone(), *c);
+                        }
+                        _ => moved.push((l, *v)),
+                    }
+                }
+                let pool = snap.net_acquisition_cents - kept.values().sum::<Cents>();
+                if pool < 0 || moved.iter().all(|(_, v)| *v <= 0) {
+                    split(snap.net_acquisition_cents, &all)
+                } else {
+                    kept.extend(split(pool, &moved));
+                    kept
+                }
+            }
+        };
+        out.push(alloc);
+        prev = Some(snap.date);
+    }
+    out
+}
+
 /// Calcule tout le rapport. `txs` peut être dans n'importe quel ordre.
 pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
     let mut txs: Vec<Tx> = txs.to_vec();
