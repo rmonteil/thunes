@@ -2,6 +2,7 @@
 
 mod crypto;
 mod dragdrop;
+mod drafts;
 mod finance;
 mod gaps;
 mod import;
@@ -494,6 +495,10 @@ pub fn run() {
             salary::payslip_queue,
             salary::enqueue_payslips,
             salary::set_payslip_queue,
+            drafts::pending_work,
+            drafts::get_draft,
+            drafts::save_draft,
+            drafts::delete_draft,
             salary::link_salary_budget,
             salary::tax_notice,
             salary::household_tax_estimate,

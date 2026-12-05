@@ -12,6 +12,8 @@
     type ImportAnalysis,
   } from "./api";
   import { KIND_LABELS, date, money } from "./format";
+  import { DraftKeeper } from "./drafts.svelte";
+  import SavedBadge from "./SavedBadge.svelte";
 
   let {
     files,
@@ -31,6 +33,15 @@
     analysis: ImportAnalysis | null;
     include: boolean;
     open: boolean;
+    /** Déjà enregistré (sorti du brouillon). */
+    saved?: boolean;
+  }
+  type SavedItem = Pick<Item, "section" | "accountId" | "chosen" | "include">;
+  interface BatchDraft {
+    items: SavedItem[];
+    failures: { name: string; error: string }[];
+    newAccounts: Record<string, { name: string; institution: string; kind: AccountKind }>;
+    acceptErrors: boolean;
   }
 
   let items = $state<Item[]>([]);
@@ -41,16 +52,56 @@
   /** Comptes à créer, par numéro de compte trouvé dans les relevés. */
   let newAccounts = $state<Record<string, { name: string; institution: string; kind: AccountKind }>>({});
 
+  // Brouillon : relevés lus, comptes choisis, cases cochées. Repris à la réouverture ;
+  // les relevés déjà enregistrés en sortent au fur et à mesure.
+  const remaining = $derived(items.filter((it) => !it.saved));
+  const keeper = new DraftKeeper<BatchDraft>({
+    kind: "import-batch",
+    title: () => `Import de ${remaining.length} relevé${remaining.length > 1 ? "s" : ""}`,
+    summary: () =>
+      progress.phase === "enregistrement" || items.some((it) => it.saved)
+        ? `${items.filter((it) => it.saved).length} déjà enregistré(s), ${remaining.length} restant(s)`
+        : "Lus et contrôlés, comptes choisis : rien n'est enregistré avant ta validation.",
+    data: () => ({
+      items: remaining.map((it) => ({ section: it.section, accountId: it.accountId, chosen: it.chosen, include: it.include })),
+      failures,
+      newAccounts,
+      acceptErrors,
+    }),
+    empty: (d) => d.items.length === 0,
+    paused: () => progress.phase === "lecture",
+  });
+  const itemKey = (s: BatchSection) => `${s.file_hash}#${s.index}`;
+  /** Relevés repris du brouillon, avant leur première analyse. */
+  const restored = new Set<string>();
+
+  async function abandon() {
+    await keeper.finish();
+    onClose();
+  }
+
   const groupKey = (s: BatchSection) => s.parsed.account_hint ?? `${s.parsed.institution ?? "?"}#${s.file_name}#${s.index}`;
 
   async function readAll() {
     progress = { done: 0, total: files.length, phase: "lecture" };
     const read: Item[] = [];
+    const draft = await keeper.load();
+    if (draft) {
+      for (const it of draft.data.items) read.push({ ...it, analysis: null, open: false });
+      failures = draft.data.failures ?? [];
+      newAccounts = draft.data.newAccounts ?? {};
+      acceptErrors = draft.data.acceptErrors ?? false;
+    }
+    const known = new Set(read.map((it) => itemKey(it.section)));
+    for (const k of known) restored.add(k);
     for (const f of files) {
       try {
         const bytes = Array.from(new Uint8Array(await f.arrayBuffer()));
         const sections = await api.importBatchRead(f.name, bytes);
         for (const s of sections) {
+          // Relevé déjà dans le brouillon : on garde ses choix.
+          if (known.has(itemKey(s))) continue;
+          known.add(itemKey(s));
           read.push({ section: s, accountId: s.account_id ?? NEW, chosen: false, analysis: null, include: true, open: false });
         }
       } catch (e) {
@@ -60,7 +111,7 @@
     }
     // Les relevés d'un même numéro de compte suivent le premier compte reconnu.
     for (const it of read) {
-      if (it.accountId !== NEW) continue;
+      if (it.accountId !== NEW || it.chosen) continue;
       const twin = read.find((o) => o.accountId !== NEW && groupKey(o.section) === groupKey(it.section));
       if (twin) it.accountId = twin.accountId;
     }
@@ -100,10 +151,15 @@
         })),
       );
       res.forEach((a, i) => {
+        const before = items[i].analysis;
         items[i].analysis = a;
-        // Un relevé en erreur ou sans rien de neuf n'est pas coché d'office.
-        items[i].include = !hasError(a) && (a.new_operations > 0 || a.valuations.some((v) => v.selected && !sameAsExisting(v)));
+        // Un relevé en erreur ou sans rien de neuf n'est pas coché d'office ;
+        // un relevé repris d'un brouillon garde sa case, sauf s'il n'a plus rien de neuf.
+        const useful = a.new_operations > 0 || a.valuations.some((v) => v.selected && !sameAsExisting(v));
+        if (before || !restored.has(itemKey(items[i].section))) items[i].include = !hasError(a) && useful;
+        else items[i].include = items[i].include && useful;
       });
+      restored.clear();
     } catch (e) {
       error = errorMessage(e);
     }
@@ -159,6 +215,7 @@
         const newOps = a.operations.filter((o) => !o.duplicate);
         const valuations = a.valuations.filter((v) => v.selected && !sameAsExisting(v));
         if (newOps.length === 0 && valuations.length === 0) {
+          it.saved = true;
           progress.done++;
           continue;
         }
@@ -177,12 +234,18 @@
         ops += r.operations_added;
         vals += r.valuations_written;
         saved++;
+        it.saved = true;
         progress.done++;
       }
+      await keeper.finish();
       onDone(`${saved} relevé(s) enregistré(s) : ${ops} opération(s) et ${vals} valeur(s) ajoutées.`);
     } catch (e) {
-      error = `${errorMessage(e)} (${saved} relevé(s) déjà enregistré(s), annulables dans l'historique des imports)`;
+      error = `${errorMessage(e)} (${saved} relevé(s) déjà enregistré(s), annulables dans l'historique des imports ; les autres restent en brouillon)`;
+      // Les relevés enregistrés quittent la liste ; un compte créé sert aux suivants.
+      for (const it of items) if (!it.saved && it.accountId === NEW && created[groupKey(it.section)]) it.accountId = created[groupKey(it.section)];
+      items = items.filter((it) => !it.saved);
       progress = { ...progress, phase: "fini" };
+      analyseAll();
     }
   }
 
@@ -202,7 +265,7 @@
 
 <section class="card head">
   <div>
-    <h2>Import de {files.length} fichier{files.length > 1 ? "s" : ""}</h2>
+    <h2>{files.length ? `Import de ${files.length} fichier${files.length > 1 ? "s" : ""}` : "Import en masse repris"}</h2>
     <p class="muted">
       {#if progress.phase === "lecture"}
         Lecture {progress.done}/{progress.total}…
@@ -214,8 +277,10 @@
         {items.length} relevé{items.length > 1 ? "s" : ""} lu{items.length > 1 ? "s" : ""} · rien n'est enregistré avant ta validation.
       {/if}
     </p>
+    {#if progress.phase === "fini" && items.length}<SavedBadge keeper={keeper as DraftKeeper<unknown>} what="la sélection" onDiscard={abandon} />{/if}
   </div>
-  <button class="btn ghost" onclick={onClose} disabled={progress.phase === "enregistrement"}>Fermer</button>
+  <button class="btn ghost" onclick={onClose} disabled={progress.phase === "enregistrement"}
+    title="La sélection reste en brouillon : tu la retrouves ici ou dans « À reprendre »">Fermer</button>
 </section>
 
 {#if progress.phase === "lecture" || progress.phase === "enregistrement"}

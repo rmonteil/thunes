@@ -50,6 +50,10 @@ export interface LoanDraft {
 }
 
 let nextKey = 1;
+/** Prêts repris d'un brouillon : nouvelles clés, pour ne jamais en doubler une. */
+export function rekey(loans: LoanDraft[]): LoanDraft[] {
+  return loans.map((l) => ({ ...l, key: nextKey++ }));
+}
 const field = (c: number | null | undefined) => (c ? amountField(c) : "");
 const num = (s: string) => {
   const v = parseFloat(s.replace(/[\s  %]/g, "").replace(",", "."));

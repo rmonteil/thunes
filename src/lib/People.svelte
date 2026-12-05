@@ -9,6 +9,9 @@
   } from "./api";
   import Avatar from "./Avatar.svelte";
   import Help from "./Help.svelte";
+  import { DraftKeeper } from "./drafts.svelte";
+  import SavedBadge from "./SavedBadge.svelte";
+  import ResumeBanner from "./ResumeBanner.svelte";
   import { go, nav, openPerson } from "./nav.svelte";
   import { date, money0, parseEuros, percent, shareOf, today } from "./format";
   import {
@@ -264,9 +267,47 @@
       full,
       donees: evenRows(ids),
     };
+    deedPristine = JSON.stringify(deed);
     deedLines = [];
     deedError = "";
   }
+
+  // Brouillon de la donation en cours de saisie (fenêtre fermée : gardée, pas effacée).
+  type DeedDraft = NonNullable<typeof deed>;
+  let deedPristine = "";
+  const deedKeeper = new DraftKeeper<DeedDraft | null>({
+    kind: "donation",
+    title: () => `Nouvelle donation${deed?.full.trim() ? ` de ${deed.full.trim()} €` : ""}`,
+    summary: () => {
+      if (!deed) return "";
+      const donor = personById(deed.d.donor_id)?.name ?? "?";
+      const to = deed.donees.map((r) => personById(r.person_id)?.name ?? "?").join(", ");
+      return `${donor} → ${to || "bénéficiaires à choisir"}`;
+    },
+    data: () => deed,
+    empty: (d) => !d || JSON.stringify(d) === deedPristine,
+    paused: () => deed === null,
+  });
+  deedKeeper.start();
+  async function resumeDeed() {
+    const d = await api.getDraft<DeedDraft | null>("donation");
+    if (!d?.data) return;
+    deedPristine = "";
+    deed = d.data;
+    deedLines = [];
+    deedError = "";
+  }
+  async function startOverDeed() {
+    await deedKeeper.discard();
+    deed = null;
+    deedKeeper.start();
+  }
+  $effect(() => {
+    const r = nav.resume;
+    if (r !== "donation" || mode !== "donations") return;
+    nav.resume = null;
+    resumeDeed();
+  });
 
   /** Lit la saisie ; renvoie l'acte complet ou un message d'erreur. */
   function deedInput(): GiftDeed | string {
@@ -306,6 +347,8 @@
     try {
       await api.recordGift(input);
       deed = null;
+      await deedKeeper.finish();
+      deedKeeper.start();
       await load();
       onChanged();
     } catch (err) {
@@ -431,6 +474,8 @@
 </p>
 
 {:else}
+
+<ResumeBanner kinds={["donation"]} hide={deed ? ["donation"] : []} onResume={resumeDeed} />
 
 <section class="card">
   <div class="card-head">
@@ -735,8 +780,8 @@
       </label>
       {#if deedError && (deed.full || deed.d.account_id)}<p class="error small">{deedError}</p>{/if}
       <div class="actions">
-        <span class="spacer"></span>
-        <button type="button" class="btn ghost" onclick={() => (deed = null)}>Annuler</button>
+        <SavedBadge keeper={deedKeeper as DraftKeeper<unknown>} what="la donation" onDiscard={startOverDeed} />
+        <button type="button" class="btn ghost" onclick={() => (deed = null)}>Fermer</button>
         <button class="btn primary" disabled={!deedLines.length}>Enregistrer</button>
       </div>
     </form>

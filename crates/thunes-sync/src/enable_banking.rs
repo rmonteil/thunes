@@ -75,6 +75,10 @@ pub struct HistoryState {
     /// Dernière récupération complète (horodatage RFC 3339).
     #[serde(default)]
     pub full_at: Option<String>,
+    /// « Tout l'historique » demandé mais pas encore obtenu (fermeture de
+    /// l'application, banque injoignable…) : la prochaine synchro le redemande.
+    #[serde(default)]
+    pub full_pending: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

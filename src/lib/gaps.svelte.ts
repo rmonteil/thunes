@@ -1,6 +1,7 @@
 // « Ce qu'il manque » : un seul rapport, partagé par la carte de Patrimoine et
 // le panneau détaillé, et la façon de suivre chaque passerelle.
 import { api, errorMessage, type DataGap, type GapArea, type GapFix, type GapsReport, type GapWeight } from "./api";
+import { work } from "./drafts.svelte";
 import { go, nav, openAccount, openBudgetEditor, openCrypto, openImport, openLifeClause, openNewPerson, openOperations, openPayslipForm, openPayslipQueue, openPerson, openTaxNotice, type CryptoTab, type Tab, type View } from "./nav.svelte";
 
 export const AREAS: Record<GapArea, string> = {
@@ -94,6 +95,10 @@ export async function runFix(f: GapFix, h: FixHandlers) {
       if (f.field === "uncategorized") openOperations({ uncategorized: true });
       else if (f.field === "payslip") openPayslipForm();
       else if (f.field === "payslip_queue") openPayslipQueue();
+      else if (f.field === "pending") {
+        nav.gapsOpen = false;
+        work.open = true;
+      }
       else if (f.field === "tax_notice") openTaxNotice();
       else if (f.field === "new_person") openNewPerson();
       else if (f.view) go(f.view as View, (f.tab ?? undefined) as Tab | undefined);

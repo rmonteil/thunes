@@ -17,6 +17,10 @@
   import { KIND_LABELS, date, money, parseEuros, signedMoney } from "./format";
   import ImportBatch from "./ImportBatch.svelte";
   import { dropzone } from "./drop.svelte";
+  import { onMount } from "svelte";
+  import { DraftKeeper, fromB64, takeResume, toB64 } from "./drafts.svelte";
+  import SavedBadge from "./SavedBadge.svelte";
+  import ResumeBanner from "./ResumeBanner.svelte";
 
   let { accounts, onChanged }: { accounts: Account[]; onChanged: () => void } = $props();
 
@@ -89,6 +93,7 @@
       done = `Historique crypto importé. ${lines.join(" ")}${missing.size ? ` Cours introuvables : ${[...missing].join(", ")}.` : ""}`;
       cryptoDone = true;
       crypto = [];
+      cryptoKeeper.finish();
       onChanged();
     } catch (e) {
       error = errorMessage(e);
@@ -130,6 +135,111 @@
     pickMany(files);
   });
 
+  // ------------------------------------------------------------ brouillons
+  // Import vérifié d'un fichier : le fichier (chiffré dans le coffre) et les choix.
+  const MAX_FILE_DRAFT = 15 * 1024 * 1024;
+  interface SingleDraft {
+    file: { name: string; b64: string };
+    accountId: number;
+    newName: string;
+    newInstitution: string;
+    newKind: AccountKind;
+    closingDate: string;
+    closingValue: string;
+    /** Dates des valeurs cochées. */
+    selected: string[];
+    acceptErrors: boolean;
+  }
+  let fileB64 = "";
+  const single = new DraftKeeper<SingleDraft | null>({
+    kind: "import",
+    title: () => `Import vérifié · ${file?.name ?? "fichier"}`,
+    summary: () => {
+      const n = preview?.analysis.operations.filter((o) => !o.duplicate).length ?? 0;
+      return `${n} opération(s) et ${rows.filter((r) => r.selected).length} valeur(s) prêtes, rien d'enregistré.`;
+    },
+    data: () =>
+      file && preview && fileB64
+        ? {
+            file: { name: file.name, b64: fileB64 },
+            accountId,
+            newName,
+            newInstitution,
+            newKind,
+            closingDate,
+            closingValue,
+            selected: rows.filter((r) => r.selected).map((r) => r.date),
+            acceptErrors,
+          }
+        : null,
+    empty: (d) => d === null,
+    paused: () => busy,
+  });
+  // Historiques crypto lus mais pas encore importés.
+  type CryptoDraft = { name: string; b64: string; preview: CryptoPreview }[];
+  const cryptoKeeper = new DraftKeeper<CryptoDraft>({
+    kind: "import-crypto",
+    title: () => `Historique crypto · ${crypto.map((c) => c.preview.label).join(", ")}`,
+    summary: () => `${crypto.reduce((n, c) => n + c.preview.count, 0)} opération(s) lues, pas encore importées.`,
+    data: () => crypto.filter((c) => c.bytes.length <= MAX_FILE_DRAFT).map((c) => ({ name: c.name, b64: toB64(c.bytes), preview: c.preview })),
+    empty: (d) => d.length === 0,
+  });
+
+  async function restoreSingle(d: SingleDraft) {
+    file = { name: d.file.name, bytes: fromB64(d.file.b64) };
+    fileB64 = d.file.b64;
+    closingDate = d.closingDate;
+    closingValue = d.closingValue;
+    showClosing = !!(d.closingDate || d.closingValue);
+    await analyse(d.accountId);
+    if (!preview) return;
+    accountId = d.accountId;
+    newName = d.newName;
+    newInstitution = d.newInstitution;
+    newKind = d.newKind;
+    const sel = new Set(d.selected);
+    for (const r of rows) r.selected = sel.has(r.date);
+    acceptErrors = d.acceptErrors;
+  }
+
+  /** Import en masse gardé en brouillon : rouvert tel quel. */
+  function resumeBatch() {
+    preview = null;
+    batch = [];
+  }
+  async function resumeSingle() {
+    const d = await api.getDraft<SingleDraft | null>("import");
+    if (d?.data) {
+      batch = null;
+      await restoreSingle(d.data);
+    }
+  }
+  function resumeKind(kind: string) {
+    if (kind === "import-batch") resumeBatch();
+    else if (kind === "import") resumeSingle();
+    else if (kind === "import-crypto") cryptoKeeper.load().then((d) => restoreCrypto(d?.data));
+  }
+  function restoreCrypto(d: CryptoDraft | undefined) {
+    if (!d?.length) return;
+    const names = new Set(crypto.map((c) => c.name));
+    crypto = [...crypto, ...d.filter((c) => !names.has(c.name)).map((c) => ({ name: c.name, bytes: fromB64(c.b64), preview: c.preview }))];
+  }
+
+  onMount(async () => {
+    const [d1, d2] = await Promise.all([single.load(), cryptoKeeper.load()]);
+    restoreCrypto(d2?.data);
+    const asked = takeResume("import") ?? takeResume("import-batch") ?? takeResume("import-crypto");
+    if (asked === "import-batch") resumeBatch();
+    else if (d1?.data && !file && !batch) await restoreSingle(d1.data);
+  });
+  // « Reprendre » choisi alors que la page est déjà ouverte.
+  $effect(() => {
+    const r = nav.resume;
+    if (!r || !r.startsWith("import")) return;
+    nav.resume = null;
+    resumeKind(r);
+  });
+
   async function loadHistory() {
     history = await api.listImports();
   }
@@ -141,6 +251,7 @@
     done = "";
     const buf = new Uint8Array(await f.arrayBuffer());
     file = { name: f.name, bytes: Array.from(buf) };
+    fileB64 = buf.length <= MAX_FILE_DRAFT ? toB64(buf) : "";
     closingDate = "";
     closingValue = "";
     showClosing = false;
@@ -190,6 +301,8 @@
   }
 
   function reset() {
+    single.finish();
+    fileB64 = "";
     file = null;
     preview = null;
     rows = [];
@@ -280,6 +393,12 @@
 {/if}
 {#if error}<p class="error">{error}</p>{/if}
 
+<ResumeBanner
+  kinds={["import", "import-batch", "import-crypto"]}
+  hide={[...(batch ? ["import-batch"] : []), ...(preview ? ["import"] : []), ...(crypto.length ? ["import-crypto"] : [])]}
+  onResume={resumeKind}
+/>
+
 {#if crypto.length}
   <section class="card crypto">
     <h2>Historique crypto à importer</h2>
@@ -309,7 +428,8 @@
       compteront pas comme des ventes. Tu pourras tout vérifier dans « Mes cryptos ».
     </p>
     <div class="actions">
-      <button class="btn ghost" onclick={() => (crypto = [])}>Annuler</button>
+      <SavedBadge keeper={cryptoKeeper as DraftKeeper<unknown>} what="la liste" />
+      <button class="btn ghost" onclick={() => { crypto = []; cryptoKeeper.finish(); }}>Annuler</button>
       <button class="btn primary" disabled={busy} onclick={importCrypto}>{busy ? "Import et cours…" : "Importer dans Mes cryptos"}</button>
     </div>
   </section>
@@ -508,6 +628,7 @@
     {#if hasErrors}
       <label class="accept"><input type="checkbox" bind:checked={acceptErrors} /> J'ai vu les incohérences signalées, enregistrer quand même</label>
     {/if}
+    <SavedBadge keeper={single as DraftKeeper<unknown>} what="cette vérification" />
     <div class="spacer"></div>
     <button class="btn ghost" onclick={reset}>Abandonner</button>
     <button class="btn primary" disabled={!canSave} onclick={save}>

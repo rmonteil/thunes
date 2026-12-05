@@ -1541,6 +1541,10 @@ export const api = {
   payslipQueue: () => invoke<QueuedPayslip[]>("payslip_queue"),
   enqueuePayslips: (items: QueuedPayslip[], includeSaved: boolean) => invoke<QueueAdd>("enqueue_payslips", { items, includeSaved }),
   setPayslipQueue: (queue: QueuedPayslip[]) => invoke<void>("set_payslip_queue", { queue }),
+  pendingWork: () => invoke<PendingWork[]>("pending_work"),
+  getDraft: <T = unknown>(kind: string) => invoke<Draft<T> | null>("get_draft", { kind }),
+  saveDraft: (draft: Draft) => invoke<string>("save_draft", { draft }),
+  deleteDraft: (kind: string) => invoke<void>("delete_draft", { kind }),
   linkSalaryBudget: (personId: number, linked: boolean) => invoke<void>("link_salary_budget", { personId, linked }),
   taxNotice: () => invoke<TaxNotice>("tax_notice"),
   householdTax: (scope: Scope | null = null) => invoke<TaxEstimate | null>("household_tax_estimate", { scope }),
@@ -1774,4 +1778,20 @@ export interface SalaryOverview {
   employers: string[];
   links: { person_id: number; linked_line: string | null; manual_monthly_cents: number }[];
   persons: number[];
+}
+
+/** Brouillon d'une action en plusieurs étapes, gardé chiffré dans le coffre. */
+export interface Draft<T = unknown> {
+  kind: string;
+  title: string;
+  summary: string;
+  updated_at: string;
+  data: T;
+}
+/** Un travail à reprendre (brouillon ou file à vérifier). */
+export interface PendingWork {
+  kind: string;
+  title: string;
+  summary: string;
+  updated_at: string;
 }

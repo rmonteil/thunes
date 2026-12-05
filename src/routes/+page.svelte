@@ -24,6 +24,8 @@
   import Sidebar from "$lib/Sidebar.svelte";
   import AddMenu from "$lib/AddMenu.svelte";
   import Icon from "$lib/Icon.svelte";
+  import PendingWork from "$lib/PendingWork.svelte";
+  import { refreshWork, work } from "$lib/drafts.svelte";
   import { pageInfo, sectionOf, visibleSubs, type Household } from "$lib/pages";
   import { menu } from "$lib/menu.svelte";
   import Settings from "$lib/Settings.svelte";
@@ -95,10 +97,10 @@
   // Message éphémère en bas à droite.
   let toast = $state("");
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  function notify(msg: string) {
+  function notify(msg: string, ms = 4000) {
     toast = msg;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (toast = ""), 4000);
+    toastTimer = setTimeout(() => (toast = ""), ms);
   }
 
   // Thème : automatique (système), clair ou sombre. Les graphiques se redessinent
@@ -162,6 +164,7 @@
       ]);
       if (selected) selected = allAccounts.find((a) => a.id === selected!.id) ?? null;
       dataVersion++;
+      refreshWork();
       ind = await api.financeIndicators(scopeValue());
     } catch (e) {
       error = errorMessage(e);
@@ -175,6 +178,34 @@
     selected = null;
     await refreshStatus();
   }
+
+  // « Brouillon gardé… » : dit à la fermeture d'un écran où retrouver son travail.
+  $effect(() => {
+    if (!work.toastKey) return;
+    notify(work.toast, 7000);
+  });
+
+  // Premiers pas terminés dès qu'il y a un compte : leur brouillon n'a plus lieu d'être.
+  $effect(() => {
+    if (allAccounts.length && work.list.some((w) => w.kind === "welcome")) api.deleteDraft("welcome").then(() => refreshWork());
+  });
+
+  // Reprise d'un formulaire de compte ou de bien depuis « À reprendre ».
+  $effect(() => {
+    const r = nav.resume;
+    if (!r || !(r.startsWith("property:") || r.startsWith("account:"))) return;
+    nav.resume = null;
+    const id = r.split(":")[1];
+    const account = id === "new" ? null : (allAccounts.find((a) => a.id === Number(id)) ?? null);
+    if (id !== "new" && !account) return;
+    if (r.startsWith("property:")) {
+      form = null;
+      propertyForm = { account };
+    } else {
+      propertyForm = null;
+      form = { account };
+    }
+  });
 
   // Un écran demande l'ouverture d'un compte (palette, tableau des placements…).
   $effect(() => {
@@ -294,6 +325,7 @@
           {#if syncNote}
             <button class="note warn" onclick={() => go("reglages", "sources")}>⚠ {syncNote}</button>
           {/if}
+          <PendingWork />
           <button class="btn primary" onclick={() => (addMenu = true)} title="Ajouter un compte, un bulletin, un relevé, une donation… (Ctrl+N)">+ Ajouter</button>
         </div>
       </header>

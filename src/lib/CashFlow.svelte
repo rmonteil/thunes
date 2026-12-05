@@ -379,7 +379,7 @@
         <button class="btn ghost" onclick={() => (editing = false)} aria-label="Fermer">✕</button>
       </header>
       <FinanceProfileEditor bind:profile {persons} section="budget" {suggestion} />
-      <p class="muted small">Enregistré automatiquement.</p>
+      <p class="muted small">✓ Chaque modification est enregistrée aussitôt : tu peux fermer quand tu veux.</p>
     </aside>
   </div>
 {/if}

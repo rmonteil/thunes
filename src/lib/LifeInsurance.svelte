@@ -10,6 +10,9 @@
   import Avatar from "./Avatar.svelte";
   import { date, money0, parseEuros, shareOf } from "./format";
   import Help from "./Help.svelte";
+  import { DraftKeeper } from "./drafts.svelte";
+  import SavedBadge from "./SavedBadge.svelte";
+  import ResumeBanner from "./ResumeBanner.svelte";
   import { nav, openPerson } from "./nav.svelte";
   import { RIGHT_LABELS, ageOf, people, personById, personColor } from "./scope.svelte";
 
@@ -145,6 +148,24 @@
   const euros = (c: number | null) => (c === null ? "" : String(c / 100).replace(".", ","));
   const snapshot = () => JSON.stringify(edit ? [edit.c, edit.rows, edit.before, edit.after, edit.uc] : null);
 
+  // Brouillon de la clause en cours de modification (un par contrat).
+  type ClauseDraft = { c: LifeContract; rows: Row[]; before: string; after: string; uc: string };
+  const clauseKeeper = new DraftKeeper<ClauseDraft | null>({
+    kind: () => `clause:${edit?.c.account_id ?? 0}`,
+    title: () => `Clause bénéficiaire · ${edit ? accountName(edit.c.account_id) : ""}`,
+    summary: () => (edit ? `${edit.rows.length} bénéficiaire(s) saisi(s), pas encore enregistrée` : ""),
+    data: () => (edit ? { c: edit.c, rows: edit.rows, before: edit.before, after: edit.after, uc: edit.uc } : null),
+    empty: () => !edit || snapshot() === edit.initial,
+    paused: () => edit === null,
+  });
+  async function startOverClause() {
+    if (!edit) return;
+    const id = edit.c.account_id;
+    await clauseKeeper.discard();
+    edit = null;
+    open(id);
+  }
+
   function open(accountId: number) {
     const c = contractOf(accountId);
     if (!c) return;
@@ -162,6 +183,10 @@
     };
     edit.initial = snapshot();
     tick().then(() => document.getElementById("clause-title")?.focus());
+    clauseKeeper.load().then((d) => {
+      if (!d?.data || !edit || edit.c.account_id !== accountId) return;
+      Object.assign(edit, { c: d.data.c, rows: d.data.rows, before: d.data.before, after: d.data.after, uc: d.data.uc });
+    });
   }
 
   /** Change d'assuré ; si c'était le co-assuré, les deux s'échangent. */
@@ -171,12 +196,9 @@
     edit.c.insured_id = id;
   }
 
-  function close(force = false) {
+  // Fermer ne perd rien : une clause modifiée reste en brouillon (« À reprendre »).
+  function close(_force = false) {
     if (!edit) return;
-    if (!force && snapshot() !== edit.initial) {
-      edit.confirmClose = true;
-      return;
-    }
     edit = null;
     opener?.focus();
   }
@@ -325,6 +347,7 @@
         co_insured_id: edit.c.co_insured_id === edit.c.insured_id ? null : edit.c.co_insured_id,
         beneficiaries,
       });
+      await clauseKeeper.finish();
       close(true);
       await load();
     } catch (err) {
@@ -346,6 +369,8 @@
 </script>
 
 <svelte:window onkeydown={(e) => { if (e.key === "Escape" && edit) { e.preventDefault(); close(); } }} />
+
+<ResumeBanner kinds={["clause"]} hide={edit ? [`clause:${edit.c.account_id}`] : []} onResume={(k) => open(Number(k.split(":")[1]))} />
 
 <section class="card life" aria-labelledby="life-title">
   <div>
@@ -791,8 +816,8 @@
         {:else if problems.length}
           <span class="small bad" role="status">{problems[0]}</span>
         {/if}
-        <span class="spacer"></span>
-        <button type="button" class="btn ghost" onclick={() => close()}>Annuler</button>
+        <SavedBadge keeper={clauseKeeper as DraftKeeper<unknown>} what="la clause" onDiscard={startOverClause} />
+        <button type="button" class="btn ghost" onclick={() => close()}>Fermer</button>
         <button class="btn primary" disabled={problems.length > 0}>Enregistrer</button>
       </div>
     </form>
@@ -892,5 +917,4 @@
     display: flex; gap: 8px; align-items: center; position: sticky; bottom: 0; background: var(--surface-1);
     padding: 12px 0 16px; border-top: 1px solid var(--border); margin-top: 4px;
   }
-  .spacer { flex: 1; }
 </style>

@@ -43,6 +43,7 @@ pub(crate) fn report(s: &Store, today: NaiveDate) -> Result<Report> {
     }
     let last_backup = s.get_setting("last_backup")?.and_then(|d| NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok());
     let dismissed = dismissed(s)?;
+    let drafts: Vec<String> = s.list_drafts()?.into_iter().map(|d| d.title).collect();
     Ok(gaps::report(&gaps::Inputs {
         today,
         accounts: &accounts,
@@ -55,6 +56,7 @@ pub(crate) fn report(s: &Store, today: NaiveDate) -> Result<Report> {
         contracts: &contracts,
         payslips: &payslips,
         payslips_to_check: s.payslip_queue()?.len(),
+        drafts: &drafts,
         tax_notice: notice.as_ref(),
         properties: &properties,
         market_deps: &market_deps,
