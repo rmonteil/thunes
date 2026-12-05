@@ -10,6 +10,7 @@ mod joint;
 mod operations;
 mod people;
 mod projections;
+mod retirement;
 mod salary;
 mod securities;
 mod sync;
@@ -465,6 +466,10 @@ pub fn run() {
             projections::projection_context,
             projections::save_scenarios,
             projections::run_projections,
+            retirement::retirement_overview,
+            retirement::retirement_preview,
+            retirement::save_retirement_record,
+            retirement::retirement_read,
             finance::finance_profile,
             finance::save_finance_profile,
             finance::account_meta,

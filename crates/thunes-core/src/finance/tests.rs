@@ -42,6 +42,7 @@ struct Fixture {
     age: Option<u32>,
     salary_taxable: BTreeMap<i64, Cents>,
     operations: Vec<categorize::Operation>,
+    pensions: Vec<crate::retirement::PensionPlan>,
 }
 
 impl Fixture {
@@ -57,6 +58,7 @@ impl Fixture {
             age: None,
             salary_taxable: BTreeMap::new(),
             operations: vec![],
+            pensions: vec![],
         }
     }
 
@@ -80,6 +82,7 @@ impl Fixture {
             today: d("2026-12-03"),
             salary_taxable: &self.salary_taxable,
             msci_world: None,
+            pensions: &self.pensions,
         })
     }
 }
@@ -255,6 +258,38 @@ fn fire_target_and_date() {
     assert!(m > 36 && m < 120, "{m}");
     assert!(fire.months_saved_per_100.unwrap() >= 0);
     assert!(fire.coast_target_cents.unwrap() < 600_000_00);
+}
+
+#[test]
+fn fire_counts_the_state_pension() {
+    use crate::retirement::{Confidence, PensionPlan, PensionStream};
+    let mut f = Fixture::new();
+    f.age = Some(40);
+    f.profile.incomes = vec![income(Some(1), IncomeKind::Salaire, 4_000_00, Frequency::Mensuel)];
+    f.profile.expenses = vec![expense(ExpenseKind::Logement, 2_000_00)];
+    f.add(acc(1, AccountKind::Pea, ""), vec![val(1, "2026-01-01", 300_000_00, Some(200_000_00))]);
+    let without = f.run().fire;
+    let stream = |start: &str, monthly: Cents| PensionStream {
+        person_id: 1,
+        start: d(start),
+        monthly_net_cents: monthly,
+        age_months: 64 * 12,
+        confidence: Confidence::Releve,
+    };
+    // Départ prévu en 2050 avec 1 500 €/mois ; moins si l'on s'arrête avant.
+    f.pensions = vec![PensionPlan {
+        person_id: 1,
+        planned: stream("2050-01-01", 1_500_00),
+        if_stopping: (2026..2050).map(|y| (y, stream("2053-01-01", 1_500_00 * (y - 2000) as i64 / 50))).collect(),
+    }];
+    let fire = f.run().fire;
+    assert_eq!(fire.target_without_pension_cents, 600_000_00);
+    assert_eq!(fire.pension_monthly_cents, Some(1_500_00));
+    assert!(fire.target_cents < 600_000_00, "{}", fire.target_cents);
+    assert!(fire.months_to_fire.unwrap() < without.months_to_fire.unwrap());
+    assert!(fire.target_at_fire_cents.is_some());
+    assert!(fire.pension_at_fire_monthly_cents.unwrap() < 1_500_00);
+    assert!(fire.coast_target_cents.unwrap() < without.coast_target_cents.unwrap());
 }
 
 #[test]
