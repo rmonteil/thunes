@@ -144,6 +144,19 @@ pub fn parse_many(file_name: &str, bytes: &[u8]) -> Result<Vec<Parsed>> {
     Ok(all)
 }
 
+/// Le numéro de compte écrit dans un fichier (« CPT COURANT 98765432 »,
+/// « 00098765432 ») se retrouve-t-il dans cet IBAN ? Les zéros de tête sont
+/// ignorés ; un numéro de moins de 6 chiffres ne suffit pas.
+pub fn account_number_in_iban(hint: &str, iban: &str) -> bool {
+    let iban: String = iban.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase();
+    // le numéro de compte est dans le BBAN, après le code pays et la clé
+    let bban = iban.get(4..).unwrap_or("");
+    hint.split(|c: char| !c.is_ascii_digit())
+        .map(|run| run.trim_start_matches('0'))
+        .filter(|run| run.len() >= 6)
+        .any(|run| bban.contains(run))
+}
+
 /// Empreinte SHA-256 du fichier, pour reconnaître un fichier déjà importé.
 pub fn file_hash(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
