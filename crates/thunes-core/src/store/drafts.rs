@@ -111,6 +111,16 @@ impl Store {
                 updated_at: String::new(),
             });
         }
+        let today = chrono::Local::now().date_naive();
+        let n = self.review_count(today)?;
+        if n > 0 {
+            out.push(PendingWork {
+                kind: "ops-review".into(),
+                title: if n > 1 { format!("{n} nouvelles opérations à revoir") } else { "1 nouvelle opération à revoir".into() },
+                summary: "Vérifie leur catégorie en un clic : l'application apprend de tes corrections.".into(),
+                updated_at: String::new(),
+            });
+        }
         // Ajouter ici les autres files « à vérifier » (factures importées…).
         Ok(out)
     }

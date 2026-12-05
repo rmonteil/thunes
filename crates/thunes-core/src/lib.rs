@@ -24,6 +24,7 @@ pub mod model;
 pub mod people;
 pub mod projection;
 pub mod realestate;
+pub mod review;
 pub mod salary;
 pub mod store;
 pub mod transmission;

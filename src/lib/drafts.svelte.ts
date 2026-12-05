@@ -70,6 +70,9 @@ export function resumeWork(kind: string) {
     case "bank-connect":
       nav.resume = kind;
       return go("reglages", "sources");
+    case "ops-review":
+      nav.resume = kind;
+      return go("budget", "operations");
     default:
       return go("accueil");
   }

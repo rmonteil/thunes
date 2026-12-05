@@ -9,10 +9,10 @@
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
-  import { GLOSSARY } from "./help";
+  import { FORECAST_HELP, GLOSSARY } from "./help";
   import FinanceProfileEditor from "./FinanceProfileEditor.svelte";
   import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, monthlyOf } from "./financeLabels";
-  import { money0, moneyCompact, shareOf } from "./format";
+  import { date, money0, moneyCompact, shareOf } from "./format";
   import { go, isoDate, monthRange, nav, openImport, openOperations, openAccount } from "./nav.svelte";
   import { cssVar } from "./theme.svelte";
 
@@ -228,6 +228,49 @@
     };
   });
 
+  // ------------------------------------------------ solde prévu
+
+  const fc = $derived(ind?.forecast.available ? ind.forecast : null);
+  const dayLabel = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  const accountLabel = (id: number) => fc?.accounts.find((a) => a.account_id === id)?.name ?? "";
+  const forecastOption = $derived.by(() => {
+    if (!fc) return {};
+    const bad = cssVar("var(--bad)");
+    const line = cssVar("var(--series-1)");
+    return {
+      animation: false,
+      grid: { left: 8, right: 12, top: 12, bottom: 4, containLabel: true },
+      tooltip: { trigger: "axis", ...tooltip(), valueFormatter: (v: number) => money0(v * 100) },
+      xAxis: { type: "category", boundaryGap: false, data: fc.daily.map((p) => dayLabel(p.date)), ...axis(), axisTick: { show: false } },
+      yAxis: yAxis(),
+      visualMap: { show: false, dimension: 1, pieces: [{ lt: 0, color: bad }, { gte: 0, color: line }] },
+      series: [
+        {
+          name: "Solde prévu",
+          type: "line",
+          symbol: "none",
+          lineStyle: { width: 2 },
+          areaStyle: { opacity: 0.08 },
+          data: fc.daily.map((p) => p.balance_cents / 100),
+          markLine: { silent: true, symbol: "none", label: { show: false }, lineStyle: { color: bad, type: "dashed", width: 1 }, data: [{ yAxis: 0 }] },
+          markPoint: {
+            symbol: "circle",
+            symbolSize: 7,
+            label: { show: false },
+            itemStyle: { color: cssVar("var(--text-secondary)") },
+            data: fc.events
+              .filter((e) => Math.abs(e.amount_cents) >= 10000)
+              .map((e) => {
+                const i = fc.daily.findIndex((p) => p.date === e.date);
+                return i < 0 ? null : { coord: [i, fc.daily[i].balance_cents / 100], name: e.label };
+              })
+              .filter(Boolean),
+          },
+        },
+      ],
+    };
+  });
+
   const SOURCE_LABEL = { operations: "d'après tes opérations", patrimoine: "d'après l'évolution de ton patrimoine", budget: "d'après ton budget prévu", aucune: "" } as const;
 </script>
 
@@ -254,6 +297,68 @@
       </div>
     </div>
   {:else if ov}
+    {#if fc}
+      <section class="card forecast">
+        <div class="card-head">
+          <h3>Solde prévu <Help entry={FORECAST_HELP.forecast} /></h3>
+          <span class="muted small">comptes courants · d'après tes opérations régulières et tes dépenses habituelles</span>
+        </div>
+        {#each fc.overdrafts as o (o.account_id)}
+          <div class="alert" role="alert">
+            <span><b>Découvert probable le {dayLabel(o.date)}</b> sur {o.account_name} : jusqu'à {money0(o.lowest_cents)} le {dayLabel(o.lowest_date)}{o.cause ? `, après « ${o.cause} »` : ""}.
+              Un virement de <b>{money0(o.top_up_cents)}</b> avant le {dayLabel(o.date)} l'éviterait. <Help entry={FORECAST_HELP.overdraft} /></span>
+            <button class="btn small-btn" onclick={() => openAccount(o.account_id)}>Voir le compte</button>
+          </div>
+        {/each}
+        <div class="fc-grid">
+          <div class="fc-kpis">
+            <div><span class="muted small">Aujourd'hui</span><b>{money0(fc.balance_cents)}</b></div>
+            <div><span class="muted small">Fin du mois ({dayLabel(fc.month_end ?? "")})</span><b class:neg={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b></div>
+            <div><span class="muted small">Dans 30 jours</span><b class:neg={fc.in_30_days_cents < 0}>{money0(fc.in_30_days_cents)}</b></div>
+            <div><span class="muted small">Dépenses courantes <Help entry={FORECAST_HELP.everyday} /></span><span class="small">{money0(fc.everyday_monthly_cents)} par mois, étalées chaque jour</span></div>
+          </div>
+          <Chart option={forecastOption} height="200px" />
+        </div>
+        {#if fc.accounts.length > 1}
+          <table class="compact">
+            <tbody>
+              {#each fc.accounts as a (a.account_id)}
+                <tr>
+                  <td class="label"><button class="linklike" onclick={() => openAccount(a.account_id)}>{a.name}</button></td>
+                  <td class="num muted small">aujourd'hui {money0(a.balance_cents)}</td>
+                  <td class="num" class:neg={a.end_of_month_cents < 0}>fin du mois {money0(a.end_of_month_cents)}</td>
+                  <td class="num" class:neg={a.lowest_cents < 0}><span class="muted small">au plus bas</span> {money0(a.lowest_cents)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+        {#each fc.accounts.filter((a) => a.stale) as a (a.account_id)}
+          <p class="field-warn">Le dernier solde connu de {a.name} date du {date(a.balance_date)} : la prévision part de là.
+            <button class="bridge" onclick={() => go("reglages", "sources")}>Synchroniser</button> <button class="bridge" onclick={openImport}>Importer un relevé</button></p>
+        {/each}
+        {#if fc.events.length}
+          <details>
+            <summary class="muted small">{fc.events.length} opération{fc.events.length > 1 ? "s" : ""} attendue{fc.events.length > 1 ? "s" : ""} d'ici le {dayLabel(fc.horizon_end ?? "")}</summary>
+            <table class="compact">
+              <tbody>
+                {#each fc.events as e, i (i)}
+                  <tr>
+                    <td class="nowrap muted small">{dayLabel(e.date)}{e.late ? " (en retard)" : ""}</td>
+                    <td class="label"><button class="linklike" onclick={() => openOperations({ text: e.label })}>{e.label}</button>
+                      {#if fc.accounts.length > 1}<span class="muted small"> · {accountLabel(e.account_id)}</span>{/if}</td>
+                    <td class="num" class:pos={e.amount_cents > 0}>{money0(e.amount_cents)}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </details>
+        {:else}
+          <p class="muted small">Aucune opération mensuelle repérée pour l'instant : il faut au moins 3 mois d'opérations. La prévision ne compte que tes dépenses courantes.</p>
+        {/if}
+      </section>
+    {/if}
+
     <section class="kpis">
       <div class="card kpi">
         <span class="muted">Revenus</span><b class="pos">{money0(ov.avg_income_cents)}</b>
@@ -432,5 +537,15 @@
   .drawer header { display: flex; justify-content: space-between; align-items: center; }
   .drawer h2 { font-size: 18px; margin: 0; }
   @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
+  .forecast .alert { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 13px;
+    background: color-mix(in srgb, var(--bad) 12%, transparent); border-radius: var(--radius-sm); padding: 8px 12px; }
+  .fc-grid { display: grid; grid-template-columns: 220px 1fr; gap: 16px; align-items: center; }
+  @media (max-width: 800px) { .fc-grid { grid-template-columns: 1fr; } }
+  .fc-kpis { display: flex; flex-direction: column; gap: 10px; }
+  .fc-kpis > div { display: flex; flex-direction: column; gap: 1px; }
+  .fc-kpis b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .nowrap { white-space: nowrap; }
+  .small-btn { padding: 4px 10px; font-size: 12px; }
+  summary { cursor: pointer; }
   .empty-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 </style>

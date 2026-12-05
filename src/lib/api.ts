@@ -923,8 +923,67 @@ export interface Wealth {
 /** D'où vient un chiffre de référence. */
 export type Source = "operations" | "patrimoine" | "budget" | "aucune";
 
+/** Opération attendue dans la prévision de solde. */
+export interface ForecastEvent { date: string; account_id: number; label: string; amount_cents: number; category: OpCategory; late: boolean }
+export interface Overdraft {
+  account_id: number;
+  account_name: string;
+  date: string;
+  lowest_cents: number;
+  lowest_date: string;
+  top_up_cents: number;
+  cause: string | null;
+}
+export interface AccountForecast {
+  account_id: number;
+  name: string;
+  balance_cents: number;
+  balance_date: string;
+  stale: boolean;
+  end_of_month_cents: number;
+  in_30_days_cents: number;
+  lowest_cents: number;
+  lowest_date: string;
+  everyday_monthly_cents: number;
+  overdraft: Overdraft | null;
+}
+/** Solde prévu des comptes courants : 30 jours et fin de mois. */
+export interface Forecast {
+  available: boolean;
+  month_end: string | null;
+  horizon_end: string | null;
+  accounts: AccountForecast[];
+  daily: { date: string; balance_cents: number }[];
+  balance_cents: number;
+  end_of_month_cents: number;
+  in_30_days_cents: number;
+  events: ForecastEvent[];
+  everyday_monthly_cents: number;
+  overdrafts: Overdraft[];
+}
+
+/** Règle proposée après plusieurs reclassements identiques. */
+export interface RuleSuggestion {
+  key: string;
+  rule: CategoryRule;
+  category_key: string;
+  count: number;
+  matching: number;
+  examples: string[];
+  ids: number[];
+}
+/** Boîte « À revoir » : nouvelles opérations et règles proposées. */
+export interface OperationsReview {
+  operations: OperationRow[];
+  total: number;
+  unknown: number;
+  suggestions: RuleSuggestion[];
+}
+
 export interface Indicators {
   as_of: string;
+  /** Solde prévu des comptes courants et découverts annoncés. */
+  forecast: Forecast;
   /** Le taux d'épargne de référence (opérations, sinon patrimoine, sinon budget). */
   savings: { rate: number | null; monthly_cents: number; income_monthly_cents: number; source: Source; months: number; loan_principal_cents: number };
   /** Dépenses mensuelles retenues : réelles dès 3 mois d'opérations, sinon budget. */
@@ -1541,6 +1600,9 @@ export const api = {
   payslipQueue: () => invoke<QueuedPayslip[]>("payslip_queue"),
   enqueuePayslips: (items: QueuedPayslip[], includeSaved: boolean) => invoke<QueueAdd>("enqueue_payslips", { items, includeSaved }),
   setPayslipQueue: (queue: QueuedPayslip[]) => invoke<void>("set_payslip_queue", { queue }),
+  operationsReview: (scope: Scope | null) => invoke<OperationsReview>("operations_review", { scope }),
+  markOperationsReviewed: (ids: number[]) => invoke<void>("mark_operations_reviewed", { ids }),
+  dismissRuleSuggestion: (key: string) => invoke<void>("dismiss_rule_suggestion", { key }),
   pendingWork: () => invoke<PendingWork[]>("pending_work"),
   getDraft: <T = unknown>(kind: string) => invoke<Draft<T> | null>("get_draft", { kind }),
   saveDraft: (draft: Draft) => invoke<string>("save_draft", { draft }),
