@@ -31,6 +31,7 @@
   import Icon from "$lib/Icon.svelte";
   import TodoButton from "$lib/TodoButton.svelte";
   import { discreet, loadDiscreet, toggleDiscreet } from "$lib/discreet.svelte";
+  import { refreshCustomCats } from "$lib/customCategories.svelte";
   import { refreshWork, work } from "$lib/drafts.svelte";
   import { pageInfo, sectionOf, visibleSubs, type Household } from "$lib/pages";
   import { menu } from "$lib/menu.svelte";
@@ -167,6 +168,7 @@
   async function refreshStatus() {
     status = await api.vaultStatus();
     if (status.unlocked) {
+      refreshCustomCats();
       await refresh();
       syncAll(true);
       // Cours de bourse des lignes PEA/CTO : une fois par jour, en arrière-plan.

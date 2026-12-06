@@ -492,11 +492,13 @@ fn main() -> thunes_core::Result<()> {
                     SplitPart {
                         amount_cents: r.amount_cents - home,
                         category: OpCategory::Depense(ExpenseKind::Alimentation),
+                        custom: None,
                         note: String::new(),
                     },
                     SplitPart {
                         amount_cents: home,
                         category: OpCategory::Depense(ExpenseKind::Shopping),
+                        custom: None,
                         note: "Linge de maison".into(),
                     },
                 ]),

@@ -1105,10 +1105,45 @@ export const OPS_HELP = {
     example: "« Vacances Bretagne 2026 » sur le péage, l'hôtel, les restaurants et les courses sur place : Thunes affiche le coût total du séjour.",
     where: "Sélectionne plusieurs opérations pour les étiqueter d'un coup. Majuscules et accents ne comptent pas : « vacances » rejoint « Vacances ».",
   },
+  refund: {
+    title: "Classer un remboursement",
+    text: "De l'argent qui te revient pour une dépense (Sécu, mutuelle, achat retourné, ami qui te rend sa part, note de frais) se classe dans la catégorie de cette dépense, pas en revenu. Thunes le déduit de la dépense : tes dépenses montrent ce que tu as vraiment payé, et tes revenus comme ton taux d'épargne ne sont pas gonflés.",
+    example: "Resto à 60 €, ton ami te vire 30 € : classe les 30 € en Restaurants, la sortie te coûte 30 €. Remboursement CPAM de 25 € : Santé.",
+    where: "Dans la liste, choisis la dépense d'origine sous « Remboursement d'une dépense ». Un virement qui mélange un remboursement et autre chose se ventile. Si un même remboursement revient (CPAM, mutuelle, un même ami), crée une règle « en entrée ».",
+  },
+  unknownIncome: {
+    title: "Argent reçu non classé",
+    text: "Tant qu'une entrée d'argent n'est pas classée, Thunes la compte comme un revenu. Si c'est un remboursement, tes revenus et ton taux d'épargne sont alors surestimés : classe-la dans la dépense d'origine.",
+    example: "Ton ami te rend 30 € pour le resto : non classés, ils gonflent tes revenus de 30 € ; classés en Restaurants, ils réduisent la dépense.",
+  },
   tagTotals: {
     title: "Total par étiquette",
     text: "Ce que représentent les opérations de chaque étiquette, sur la période et les filtres choisis (sauf le filtre d'étiquette lui-même). Les virements entre tes comptes ne comptent pas. Clique une étiquette pour ne voir que ses opérations.",
     example: "Travaux cuisine : −8 450 € en 23 opérations, de mars à juin.",
+  },
+} satisfies Record<string, HelpEntry>;
+
+/** Catégories personnalisées (Réglages › Catégories, listes de catégories des opérations). */
+export const CUSTOM_CAT_HELP = {
+  what: {
+    title: "Mes catégories",
+    text: "Crée tes propres catégories quand celles de Thunes sont trop larges : la cantine, le ménage, le club de foot, les croquettes du chat. Chacune est rangée dans une catégorie de Thunes : tes totaux par catégorie, ton budget, ton taux d'épargne et ton impôt restent justes, et tu vois en plus le détail.",
+    example: "« Cantine » dans Enfants, garde : tes 80 € de cantine comptent dans Enfants (budget, bilan) et apparaissent à part dans Opérations et dans « Dépenses par poste ».",
+    where: "Tu peux aussi en créer une directement depuis la liste de catégories d'une opération : « + Nouvelle catégorie… ».",
+  },
+  name: {
+    title: "Nom",
+    text: "Un nom court que tu reconnaîtras dans les listes. Deux catégories ne peuvent pas porter le même nom (majuscules et accents ne comptent pas).",
+    example: "Cantine, Ménage, Club de foot, Animaux.",
+  },
+  parent: {
+    title: "Rangée dans",
+    text: "La catégorie de Thunes qui l'englobe. C'est elle que comptent le budget, le bilan du mois et les indicateurs. Si tu la changes plus tard, ses opérations et ses règles suivent.",
+    example: "Ménage à domicile : « Loyer, charges » ou « Autres dépenses ». Rémunération d'une plateforme : « Revenu d'indépendant ».",
+  },
+  delete: {
+    title: "Supprimer une catégorie",
+    text: "Ses opérations, parts de ventilation et règles reviennent dans la catégorie où elle était rangée : rien ne se perd et tes totaux ne bougent pas.",
   },
 } satisfies Record<string, HelpEntry>;
 

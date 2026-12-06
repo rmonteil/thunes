@@ -883,6 +883,8 @@ export interface OperationRow {
   amount_cents: number;
   source: "import" | "banque";
   category: OpCategory | null;
+  /** Catégorie personnalisée choisie à la main, rangée sous `category`. */
+  custom?: number | null;
   note: string;
   /** Compte en devise : montant d'origine (`amount_cents` est alors en euros, au taux BCE du jour). */
   native?: { cents: number; currency: string } | null;
@@ -896,11 +898,14 @@ export interface OperationRow {
   /** Parts d'une opération ventilée (à la main ou par une règle), vide sinon. */
   parts?: { amount_cents: number; category_key: string; note: string }[];
   split_by_rule?: boolean;
+  /** Remboursement : argent reçu classé dans une dépense, qu'il réduit. */
+  refund?: boolean;
 }
 
 export interface SplitPart {
   amount_cents: number;
   category: OpCategory;
+  custom?: number | null;
   note?: string;
 }
 
@@ -1009,6 +1014,13 @@ export interface OperationsOverview {
   unknown_share: number;
   tag_stats: TagStat[];
   all_tags: string[];
+  /** Détail par catégorie personnalisée (« perso:7 »), aussi compté dans le parent. */
+  subcategories: { key: string; total_cents: number; count: number; monthly_cents: number }[];
+  /** Remboursements déjà déduits des dépenses, en positif. */
+  refunds_cents: number;
+  /** Argent reçu non classé, compté en revenu (souvent des remboursements à classer). */
+  unknown_income_cents: number;
+  unknown_income_count: number;
 }
 
 export interface ImportSummary {
@@ -1129,11 +1141,14 @@ export interface CategoryRule {
   account_id?: number | null;
   /** Catégorie, ou catégorie du reste quand la règle ventile. */
   category: OpCategory;
+  /** Catégorie personnalisée rangée sous `category`. */
+  custom?: number | null;
   /** Parts découpées avant le reste : pourcentage ou montant fixe (centimes). */
   shares?: RuleShare[];
 }
 export interface RuleShare {
   category: OpCategory;
+  custom?: number | null;
   percent?: number | null;
   amount_cents?: number | null;
 }
@@ -1170,6 +1185,16 @@ export interface FinanceProfile {
   emergency_target_months: number;
   inflation: number;
   category_rules: CategoryRule[];
+  custom_categories?: CustomCategory[];
+}
+
+/** Catégorie créée par l'utilisateur, rangée sous une catégorie de Thunes. */
+export interface CustomCategory {
+  id: number;
+  name: string;
+  parent: OpCategory;
+  /** Opérations qui la portent (liste des réglages). */
+  count?: number;
 }
 
 export interface KindAmount<K> {
@@ -2017,6 +2042,12 @@ export const api = {
     invoke<OperationsOverview>("operations_overview", { scope, filter }),
   setOperationsCategory: (ids: number[], category: string | null, rule: string | null = null) =>
     invoke<number>("set_operations_category", { ids, category, rule }),
+  customCategories: () => invoke<CustomCategory[]>("custom_categories"),
+  /** Crée (`id` null) ou modifie une catégorie personnalisée ; `parent` en clé (« depense:enfants »). */
+  saveCustomCategory: (id: number | null, name: string, parent: string) =>
+    invoke<CustomCategory>("save_custom_category", { id, name, parent }),
+  /** Supprime une catégorie personnalisée : rend le nombre d'opérations revenues dans le parent. */
+  deleteCustomCategory: (id: number) => invoke<number>("delete_custom_category", { id }),
   setOperationNote: (id: number, note: string) => invoke<void>("set_operation_note", { id, note }),
   /** Ventile une opération (`parts` null : annule la ventilation). Catégories en clés. */
   setOperationSplits: (id: number, parts: { amount_cents: number; category: string; note: string }[] | null) =>

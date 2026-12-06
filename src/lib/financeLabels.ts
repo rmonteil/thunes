@@ -1,5 +1,6 @@
 import type { CategoryRule, ExpenseKind, Frequency, IncomeKind, MatchKind, OpCategory } from "./api";
 import { money } from "./format";
+import { customCats } from "./customCategories.svelte";
 
 export const INCOME_LABELS: Record<IncomeKind, string> = {
   salaire: "Salaire net versé",
@@ -79,12 +80,49 @@ export const RULE_CHOICES: { value: string; label: string; category: OpCategory 
   { value: "interne", label: "Virement interne (ignoré)", category: { type: "interne" } },
 ];
 
-/** Les mêmes choix rangés par groupe, pour des `<optgroup>`. */
+/** Les mêmes choix rangés par groupe, pour des `<optgroup>` (sans les catégories personnalisées). */
 export const RULE_GROUPS: { label: string; choices: typeof RULE_CHOICES }[] = [
   { label: "Dépenses", choices: RULE_CHOICES.filter((c) => c.category.type === "depense") },
   { label: "Revenus", choices: RULE_CHOICES.filter((c) => c.category.type === "revenu") },
   { label: "Épargne et virements", choices: RULE_CHOICES.filter((c) => c.category.type !== "depense" && c.category.type !== "revenu") },
 ];
+
+/** Préfixe des clés de catégories personnalisées (« perso:7 »), comme côté Rust. */
+export const CUSTOM_PREFIX = "perso:";
+export const customKey = (id: number) => `${CUSTOM_PREFIX}${id}`;
+/** Identifiant de catégorie personnalisée d'une clé, ou null. */
+export function keyToCustom(key: string): number | null {
+  if (!key.startsWith(CUSTOM_PREFIX)) return null;
+  const n = Number(key.slice(CUSTOM_PREFIX.length));
+  return Number.isInteger(n) ? n : null;
+}
+const findCustom = (id: number) => customCats.list.find((c) => c.id === id);
+/** Clé d'une catégorie, avec sa catégorie personnalisée éventuelle. */
+export const refValue = (c: OpCategory, custom?: number | null) => (custom != null ? customKey(custom) : ruleValue(c));
+
+/**
+ * Catégories proposées par groupe, chaque catégorie personnalisée juste sous
+ * sa catégorie parente (« Enfants, garde › Cantine »).
+ */
+export function ruleGroups(): { label: string; choices: typeof RULE_CHOICES }[] {
+  const customs = customCats.list;
+  if (!customs.length) return RULE_GROUPS;
+  return RULE_GROUPS.map((g) => ({
+    ...g,
+    choices: g.choices.flatMap((c) => [
+      c,
+      ...customs
+        .filter((x) => ruleValue(x.parent) === c.value)
+        .sort((a, b) => a.name.localeCompare(b.name, "fr"))
+        .map((x) => ({ value: customKey(x.id), label: `${c.label.replace(/^Revenu : /, "")} › ${x.name}`, category: x.parent })),
+    ]),
+  }));
+}
+
+/** Pour de l'argent reçu, les dépenses se lisent « remboursement d'une dépense » : c'est ainsi qu'on classe un remboursement. */
+/** Groupes de catégories à proposer pour une opération de ce montant. */
+export const groupsFor = (amountCents: number) =>
+  amountCents > 0 ? ruleGroups().map((g) => (g.label === "Dépenses" ? { ...g, label: "Remboursement d'une dépense" } : g)) : ruleGroups();
 
 /**
  * Motifs de règle proposés à partir des libellés d'opérations : un motif par
@@ -114,15 +152,24 @@ export const ruleValue = (c: OpCategory) => ("kind" in c ? `${c.type}:${c.kind}`
 
 export const newId = () => Math.random().toString(36).slice(2, 10);
 
-/** Catégorie à partir de sa clé (« depense:logement », « epargne »…). */
+/** Catégorie à partir de sa clé (« depense:logement », « epargne »…) ; une catégorie personnalisée donne son parent. */
 export function keyToCategory(key: string): OpCategory {
+  const custom = keyToCustom(key);
+  if (custom !== null) return findCustom(custom)?.parent ?? { type: "inconnu" };
   if (key.includes(":")) {
     const [type, kind] = key.split(":");
     return { type, kind } as OpCategory;
   }
   return { type: key } as OpCategory;
 }
-export const keyLabel = (key: string) => (key === "ventilee" ? "Ventilée" : categoryLabel(keyToCategory(key)));
+export function keyLabel(key: string): string {
+  if (key === "ventilee") return "Ventilée";
+  const custom = keyToCustom(key);
+  if (custom !== null) return findCustom(custom)?.name ?? "Catégorie supprimée";
+  return categoryLabel(keyToCategory(key));
+}
+/** Libellé d'une catégorie avec sa catégorie personnalisée éventuelle. */
+export const refLabel = (c: OpCategory, custom?: number | null) => keyLabel(refValue(c, custom));
 
 /** Montant mensuel d'une ligne de budget, quelle que soit sa fréquence. */
 export const PER_YEAR: Record<Frequency, number> = { mensuel: 12, trimestriel: 4, annuel: 1 };

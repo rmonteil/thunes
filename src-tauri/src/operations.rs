@@ -3,6 +3,7 @@
 
 use tauri::State;
 use thunes_core::finance::categorize::Rule;
+use thunes_core::finance::custom::{CustomCategory, resolve_key};
 use thunes_core::finance::split::SplitPart;
 use thunes_core::ledger::{self, Filter, Overview, RulePreview};
 use thunes_core::people::Scope;
@@ -36,23 +37,27 @@ pub fn set_operations_category(
     category: Option<String>,
     rule: Option<String>,
 ) -> Result<usize> {
-    let cat = match category.as_deref() {
-        None | Some("") => None,
-        Some(k) => Some(
-            ledger::parse_category_key(k)
-                .ok_or_else(|| Error::Invalid(format!("catégorie inconnue : {k}")))?,
-        ),
-    };
     state.with_store(|s| {
+        let mut profile = s.finance_profile()?;
+        let (cat, custom) = match category.as_deref() {
+            None | Some("") => (None, None),
+            Some(k) => {
+                let (c, cu) = resolve_key(k, &profile.custom_categories)
+                    .ok_or_else(|| Error::Invalid(format!("catégorie inconnue : {k}")))?;
+                (Some(c), cu)
+            }
+        };
         if let (Some(pattern), Some(c)) =
             (rule.as_deref().map(str::trim).filter(|p| p.len() >= 3), cat)
         {
-            let mut profile = s.finance_profile()?;
-            profile.category_rules =
-                ledger::with_rule(&profile.category_rules, None, &Rule::contains(pattern, c));
+            let rule = Rule {
+                custom,
+                ..Rule::contains(pattern, c)
+            };
+            profile.category_rules = ledger::with_rule(&profile.category_rules, None, &rule);
             s.save_finance_profile(&profile)?;
         }
-        s.set_operations_category(&ids, cat)
+        s.set_operations_category_custom(&ids, cat, custom)
     })
 }
 
@@ -72,23 +77,28 @@ pub fn set_operation_splits(
     id: i64,
     parts: Option<Vec<PartInput>>,
 ) -> Result<()> {
-    let parts = parts
-        .map(|ps| {
-            ps.into_iter()
-                .map(|p| {
-                    let category = ledger::parse_category_key(&p.category).ok_or_else(|| {
-                        Error::Invalid("choisis une catégorie pour chaque part".into())
-                    })?;
-                    Ok(SplitPart {
-                        amount_cents: p.amount_cents,
-                        category,
-                        note: p.note,
+    state.with_store(|s| {
+        let customs = s.custom_categories()?;
+        let parts = parts
+            .map(|ps| {
+                ps.into_iter()
+                    .map(|p| {
+                        let (category, custom) =
+                            resolve_key(&p.category, &customs).ok_or_else(|| {
+                                Error::Invalid("choisis une catégorie pour chaque part".into())
+                            })?;
+                        Ok(SplitPart {
+                            amount_cents: p.amount_cents,
+                            category,
+                            custom,
+                            note: p.note,
+                        })
                     })
-                })
-                .collect::<Result<Vec<_>>>()
-        })
-        .transpose()?;
-    state.with_store(|s| s.set_operation_splits(id, parts.as_deref()))
+                    .collect::<Result<Vec<_>>>()
+            })
+            .transpose()?;
+        s.set_operation_splits(id, parts.as_deref())
+    })
 }
 
 /// Ajoute et retire des étiquettes sur des opérations.
@@ -208,4 +218,48 @@ pub fn mark_operations_reviewed(state: State<'_, AppState>, ids: Vec<i64>) -> Re
 #[tauri::command]
 pub fn dismiss_rule_suggestion(state: State<'_, AppState>, key: String) -> Result<()> {
     state.with_store(|s| s.dismiss_rule_suggestion(&key))
+}
+
+/// Catégorie personnalisée et nombre d'opérations qui la portent.
+#[derive(serde::Serialize)]
+pub struct CustomCategoryInfo {
+    #[serde(flatten)]
+    pub category: CustomCategory,
+    pub count: usize,
+}
+
+/// Catégories personnalisées (Réglages › Catégories et listes de catégories).
+#[tauri::command]
+pub fn custom_categories(state: State<'_, AppState>) -> Result<Vec<CustomCategoryInfo>> {
+    state.with_store(|s| {
+        let counts = s.custom_category_counts()?;
+        Ok(s.custom_categories()?
+            .into_iter()
+            .map(|c| CustomCategoryInfo {
+                count: counts.get(&c.id).copied().unwrap_or(0),
+                category: c,
+            })
+            .collect())
+    })
+}
+
+/// Crée (`id` absent) ou modifie une catégorie personnalisée ; `parent` est la
+/// clé de sa catégorie de rattachement (« depense:enfants »).
+#[tauri::command]
+pub fn save_custom_category(
+    state: State<'_, AppState>,
+    id: Option<u32>,
+    name: String,
+    parent: String,
+) -> Result<CustomCategory> {
+    let parent = ledger::parse_category_key(&parent)
+        .ok_or_else(|| Error::Invalid("choisis où ranger ta catégorie".into()))?;
+    state.with_store(|s| s.save_custom_category(id, &name, parent))
+}
+
+/// Supprime une catégorie personnalisée : ses opérations reviennent dans la
+/// catégorie parente. Rend le nombre d'opérations concernées.
+#[tauri::command]
+pub fn delete_custom_category(state: State<'_, AppState>, id: u32) -> Result<usize> {
+    state.with_store(|s| s.delete_custom_category(id))
 }

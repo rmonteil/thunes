@@ -19,10 +19,11 @@
   import ReviewBox from "./ReviewBox.svelte";
   import RuleEditor from "./RuleEditor.svelte";
   import SplitEditor from "./SplitEditor.svelte";
+  import CustomCategoryForm from "./CustomCategoryForm.svelte";
   import Autocomplete from "./Autocomplete.svelte";
   import Help from "./Help.svelte";
   import { OPS_HELP } from "./help";
-  import { MATCH_KINDS, RULE_GROUPS, keyLabel, keyToCategory, suggestPattern } from "./financeLabels";
+  import { MATCH_KINDS, customKey, groupsFor, keyLabel, keyToCategory, keyToCustom, ruleGroups, ruleValue, suggestPattern } from "./financeLabels";
   import { date, money, moneyIn, parseEuros } from "./format";
   import { nav, openAccount, openImport } from "./nav.svelte";
 
@@ -227,6 +228,7 @@
       ...s,
       sens: o ? (o.amount_cents < 0 ? "debit" : "credit") : null,
       category: categoryKey && categoryKey !== "_auto" ? keyToCategory(categoryKey) : undefined,
+      custom: categoryKey ? keyToCustom(categoryKey) : null,
     };
   }
 
@@ -305,7 +307,22 @@
 
   // Ventilation : un éditeur ouvert sous la ligne de l'opération.
   let splitting = $state<number | null>(null);
+  /** Opération pour laquelle on crée une catégorie personnalisée (« + Nouvelle catégorie… »). */
+  let creatingFor = $state<number | null>(null);
+  /** Rangement proposé : la catégorie actuelle si c'est une dépense ou un revenu, sinon selon le sens. */
+  function parentFor(o: OperationRow) {
+    const k = o.category_key.startsWith("perso:") ? ruleValue(keyToCategory(o.category_key)) : o.category_key;
+    if (k.startsWith("depense:") || k.startsWith("revenu:")) return k;
+    return o.amount_cents < 0 ? "depense:autre" : "revenu:autre";
+  }
   function categoryChange(o: OperationRow, value: string, el: HTMLSelectElement) {
+    if (value === "_new") {
+      el.value = o.parts?.length ? "_split" : o.category_key === "inconnu" ? "" : o.category_key;
+      splitting = null;
+      creatingFor = o.id;
+      return;
+    }
+    creatingFor = null;
     if (value === "_split") {
       el.value = o.parts?.length ? "_split" : o.category_key === "inconnu" ? "" : o.category_key;
       ruleMsg = "";
@@ -415,6 +432,12 @@
   const pages = $derived(data ? Math.ceil(data.total / PAGE) : 0);
   /** Comptes avec des mois sans aucune opération : des relevés manquent sans doute. */
   const gaps = $derived((data?.coverage ?? []).filter((c) => c.gaps.length));
+  /** Ne voir que l'argent reçu non classé (remboursements probables). */
+  function showUnknownCredits() {
+    category = "_aucune";
+    direction = "credits";
+    resetPage();
+  }
   const credits = $derived(data ? data.income_cents : 0);
   const debits = $derived(data ? data.expense_cents : 0);
 </script>
@@ -472,7 +495,7 @@
       <select class="input" bind:value={category} onchange={resetPage} aria-label="Catégorie">
         <option value="">Toutes les catégories</option>
         <option value="_aucune">À classer</option>
-        {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
+        {#each ruleGroups() as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
       </select>
       <select class="input" bind:value={direction} onchange={resetPage} aria-label="Sens">
         <option value="tout">Entrées et sorties</option>
@@ -533,6 +556,16 @@
     {/if}
   </section>
 
+  {#if data?.unknown_income_count && !(category === "_aucune" && direction === "credits")}
+    <div class="banner" role="note">
+      <span>
+        <b>{money(data.unknown_income_cents)} reçus non classés</b> ({data.unknown_income_count} opération{data.unknown_income_count > 1 ? "s" : ""}) comptent comme des revenus.
+        Si ce sont des remboursements (Sécu, achat retourné, part d'un ami), classe-les dans la dépense d'origine. <Help entry={OPS_HELP.unknownIncome} />
+      </span>
+      <button class="btn small-btn" onclick={showUnknownCredits}>Les voir</button>
+    </div>
+  {/if}
+
   {#if data}
     <section class="card">
       <div class="list-head">
@@ -541,6 +574,7 @@
           <span class="muted small">
             <span class="pos">+{money(credits)}</span> · −{money(debits)}
             {#if data.savings_cents} · {money(data.savings_cents)} vers tes placements{/if}
+            {#if data.refunds_cents} · dont {money(data.refunds_cents)} de remboursements déduits des dépenses <Help entry={OPS_HELP.refund} />{/if}
           </span>
         {/if}
         <span class="spacer"></span>
@@ -549,7 +583,7 @@
           <select class="input" bind:value={bulkCategory} aria-label="Catégorie à appliquer">
             <option value="">Classer en…</option>
             <option value="_auto">Catégorie automatique</option>
-            {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
+            {#each ruleGroups() as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
           </select>
           <button class="btn" disabled={!bulkCategory} onclick={applyBulk}>Appliquer</button>
           <button class="btn ghost" title="Classer automatiquement ce type d'opérations, maintenant et à l'avenir"
@@ -644,8 +678,10 @@
                   title={o.parts?.length ? "Répartie sur plusieurs catégories : choisis « Ventilée » pour modifier, ou une seule catégorie pour annuler" : o.manual ? "Catégorie choisie à la main" : "Catégorie automatique"}>
                   <option value="">{o.category_key === "inconnu" ? "À classer…" : "Automatique"}</option>
                   <option value="_split">{o.parts?.length ? `Ventilée (${o.parts.length} parts)…` : "Ventiler sur plusieurs catégories…"}</option>
-                  {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
+                  <option value="_new">+ Nouvelle catégorie…</option>
+                  {#each groupsFor(o.amount_cents) as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
                 </select>
+                {#if o.refund}<span class="refund" title="Argent reçu classé dans une dépense : il réduit cette dépense au lieu de compter comme un revenu">remboursement</span>{/if}
               </td>
               <td class="num strong" class:pos={o.amount_cents > 0}>
                 {#if o.native}
@@ -655,6 +691,14 @@
                 {:else}{money(o.amount_cents)}{/if}
               </td>
             </tr>
+            {#if creatingFor === o.id}
+              <tr class="split-row">
+                <td colspan="6">
+                  <CustomCategoryForm parentKey={parentFor(o)} onClose={() => (creatingFor = null)}
+                    onSaved={(c) => { creatingFor = null; setCategory([o.id], customKey(c.id)); }} />
+                </td>
+              </tr>
+            {/if}
             {#if splitting === o.id}
               <tr class="split-row">
                 <td colspan="6">
@@ -690,6 +734,7 @@
   .small { font-size: 12px; }
   .error { color: var(--bad); margin: 0; }
   .pos { color: var(--good); }
+  .refund { display: block; margin-top: 2px; font-size: 11px; color: var(--text-secondary); }
   .banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 13px;
     background: color-mix(in srgb, var(--warn) 12%, transparent); border-radius: var(--radius-sm); padding: 8px 12px; }
   .banner.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); }

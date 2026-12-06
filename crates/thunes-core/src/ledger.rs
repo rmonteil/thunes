@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::finance::categorize::{
     Categorizer, OpCategory, Operation, Rule, label_stem, normalize, rule_matches,
 };
+use crate::finance::custom::custom_key;
 use crate::finance::profile::{ExpenseKind, IncomeKind};
 use crate::finance::split::expand_splits;
 use crate::model::Cents;
@@ -121,6 +122,9 @@ pub struct LedgerOp {
     pub parts: Vec<LedgerPart>,
     /// Ventilée par une règle (et non à la main).
     pub split_by_rule: bool,
+    /// Remboursement : argent reçu classé dans une catégorie de dépense, qu'il
+    /// réduit (en tout ou pour une part).
+    pub refund: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -208,6 +212,16 @@ pub struct Overview {
     pub tag_stats: Vec<TagStat>,
     /// Toutes les étiquettes du périmètre, les plus utilisées d'abord (pour l'autocomplétion).
     pub all_tags: Vec<String>,
+    /// Détail par catégorie personnalisée (« perso:7 ») : ces montants sont
+    /// aussi comptés dans la catégorie parente de `categories`.
+    pub subcategories: Vec<CategoryStat>,
+    /// Remboursements déjà déduits des dépenses (crédits classés en dépense), en positif.
+    pub refunds_cents: Cents,
+    /// Argent reçu non classé, compté en revenu faute de mieux : souvent des
+    /// remboursements (Sécu, achat retourné, part d'un ami) à classer.
+    pub unknown_income_cents: Cents,
+    /// Nombre d'opérations derrière `unknown_income_cents`.
+    pub unknown_income_count: usize,
 }
 
 fn month_key(d: NaiveDate) -> String {
@@ -271,9 +285,64 @@ pub fn categorize_all(rows: &[OperationRow], rules: &[Rule]) -> Vec<OpCategory> 
         .collect()
 }
 
-fn pieces_key(pieces: &[(Cents, OpCategory)]) -> String {
+/// Part d'une opération : montant, catégorie et catégorie personnalisée.
+pub type Piece = (Cents, OpCategory, Option<u32>);
+
+/// Clé d'une part : « perso:7 » pour une catégorie personnalisée, sinon celle de la catégorie.
+fn piece_key(p: &Piece) -> String {
+    match p.2 {
+        Some(id) => custom_key(id),
+        None => category_key(&p.1),
+    }
+}
+
+/// Comme [`categorize_pieces`], avec la catégorie personnalisée de chaque part :
+/// celle choisie à la main (opération ou part de ventilation), sinon celle de
+/// la règle qui la classe. Elle n'est gardée que si la part a bien la
+/// catégorie parente (un virement interne détecté l'emporte, par exemple).
+pub fn categorize_pieces_custom(rows: &[OperationRow], rules: &[Rule]) -> Vec<Vec<Piece>> {
+    let pieces = categorize_pieces(rows, rules);
+    let has_custom = rows
+        .iter()
+        .any(|r| r.custom.is_some() || r.splits.iter().any(|p| p.custom.is_some()))
+        || rules
+            .iter()
+            .any(|r| r.custom.is_some() || r.shares.iter().any(|s| s.custom.is_some()));
+    if !has_custom {
+        return pieces
+            .into_iter()
+            .map(|ps| ps.into_iter().map(|(a, c)| (a, c, None)).collect())
+            .collect();
+    }
+    let cat = Categorizer::new(rules);
+    rows.iter()
+        .zip(pieces)
+        .map(|(r, ps)| {
+            let refs: Vec<(OpCategory, Option<u32>)> = if ps.len() > 1 && !r.splits.is_empty() {
+                r.splits.iter().map(|p| (p.category, p.custom)).collect()
+            } else if let Some(c) = r.category {
+                vec![(c, r.custom)]
+            } else {
+                cat.rule_refs(&as_operation(r)).unwrap_or_default()
+            };
+            let same = refs.len() == ps.len();
+            ps.into_iter()
+                .enumerate()
+                .map(|(i, (a, c))| {
+                    let cu = same
+                        .then(|| refs[i])
+                        .filter(|(rc, _)| *rc == c)
+                        .and_then(|(_, cu)| cu);
+                    (a, c, cu)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn pieces_key(pieces: &[Piece]) -> String {
     match pieces {
-        [one] => category_key(&one.1),
+        [one] => piece_key(one),
         [] => category_key(&OpCategory::Inconnu),
         _ => SPLIT_KEY.into(),
     }
@@ -308,7 +377,7 @@ pub fn overview(
             (cents as f64 * w).round() as Cents
         }
     };
-    let pieces = categorize_pieces(rows, rules);
+    let pieces = categorize_pieces_custom(rows, rules);
     let text = normalize(f.text.trim());
     let wanted: HashSet<&str> = f.categories.iter().map(String::as_str).collect();
     let accounts: HashSet<i64> = f.accounts.iter().copied().collect();
@@ -366,10 +435,12 @@ pub fn overview(
     });
 
     // Parts comptées d'une opération retenue : celles des catégories demandées.
-    let counted = |ps: &[(Cents, OpCategory)]| -> Vec<(Cents, OpCategory)> {
+    let counted = |ps: &[Piece]| -> Vec<Piece> {
         ps.iter()
-            .filter(|(_, c)| {
-                (wanted.is_empty() || wanted.contains(category_key(c).as_str()))
+            .filter(|(_, c, cu)| {
+                (wanted.is_empty()
+                    || wanted.contains(category_key(c).as_str())
+                    || cu.is_some_and(|id| wanted.contains(custom_key(id).as_str())))
                     && (!f.uncategorized || *c == OpCategory::Inconnu)
                     && (f.include_internal
                         || *c != OpCategory::Interne
@@ -379,7 +450,7 @@ pub fn overview(
             .collect()
     };
 
-    let base: Vec<(&OperationRow, &Vec<(Cents, OpCategory)>)> = rows
+    let base: Vec<(&OperationRow, &Vec<Piece>)> = rows
         .iter()
         .zip(&pieces)
         .filter(|(r, ps)| {
@@ -414,7 +485,7 @@ pub fn overview(
             continue;
         }
         let (mut inc, mut exp, mut tot) = (0, 0, 0);
-        for (a, c) in counted(ps) {
+        for (a, c, _) in counted(ps) {
             let (i, e, _) = flows(&c, part(r, a));
             inc += i;
             exp += e;
@@ -448,7 +519,7 @@ pub fn overview(
             .then_with(|| a.tag.cmp(&b.tag))
     });
 
-    let mut selected: Vec<(&OperationRow, &Vec<(Cents, OpCategory)>)> = base
+    let mut selected: Vec<(&OperationRow, &Vec<Piece>)> = base
         .into_iter()
         .filter(|(r, _)| {
             wanted_tags
@@ -466,17 +537,26 @@ pub fn overview(
     o.total = selected.len();
     let mut months: BTreeMap<String, MonthStat> = BTreeMap::new();
     let mut by_cat: HashMap<String, (Cents, usize)> = HashMap::new();
+    let mut by_custom: HashMap<String, (Cents, usize)> = HashMap::new();
     let mut by_cp: HashMap<String, (Cents, usize)> = HashMap::new();
     let mut unknown_expense: Cents = 0;
     for (r, ps) in &selected {
         let mut cp_amount: Cents = 0;
-        for (a, c) in counted(ps) {
+        let mut unknown_income = false;
+        for (a, c, cu) in counted(ps) {
             let (inc, exp, sav) = flows(&c, part(r, a));
             o.income_cents += inc;
             o.expense_cents += exp;
             o.savings_cents += sav;
             if matches!(c, OpCategory::Inconnu) {
                 unknown_expense += exp;
+                if inc > 0 {
+                    o.unknown_income_cents += inc;
+                    unknown_income = true;
+                }
+            }
+            if matches!(c, OpCategory::Depense(_)) && exp < 0 {
+                o.refunds_cents -= exp;
             }
             let m = months
                 .entry(month_key(r.date))
@@ -494,9 +574,17 @@ pub fn overview(
             let e = by_cat.entry(key).or_default();
             e.0 += part(r, a);
             e.1 += 1;
+            if let Some(id) = cu {
+                let e = by_custom.entry(custom_key(id)).or_default();
+                e.0 += part(r, a);
+                e.1 += 1;
+            }
             if a < 0 && !matches!(c, OpCategory::Interne) {
                 cp_amount += part(r, a);
             }
+        }
+        if unknown_income {
+            o.unknown_income_count += 1;
         }
         if cp_amount != 0 {
             let name = r
@@ -544,6 +632,17 @@ pub fn overview(
         .collect();
     categories.sort_by_key(|c| (c.total_cents, c.key.clone()));
     o.categories = categories;
+    let mut subs: Vec<CategoryStat> = by_custom
+        .into_iter()
+        .map(|(key, (total, count))| CategoryStat {
+            key,
+            total_cents: total,
+            count,
+            monthly_cents: -total / n,
+        })
+        .collect();
+    subs.sort_by_key(|c| (c.total_cents, c.key.clone()));
+    o.subcategories = subs;
     let mut cps: Vec<CounterpartyStat> = by_cp
         .into_iter()
         .map(|(label, (total, count))| CounterpartyStat {
@@ -556,14 +655,14 @@ pub fn overview(
     cps.truncate(10);
     o.top_counterparties = cps;
 
-    let to_op = |(r, ps): &(&OperationRow, &Vec<(Cents, OpCategory)>)| ledger_op(r, ps);
-    let mut largest: Vec<&(&OperationRow, &Vec<(Cents, OpCategory)>)> = selected
+    let to_op = |(r, ps): &(&OperationRow, &Vec<Piece>)| ledger_op(r, ps);
+    let mut largest: Vec<&(&OperationRow, &Vec<Piece>)> = selected
         .iter()
         .filter(|(r, ps)| {
             r.amount_cents < 0
                 && ps
                     .iter()
-                    .any(|(_, c)| !matches!(c, OpCategory::Interne | OpCategory::Epargne))
+                    .any(|(_, c, _)| !matches!(c, OpCategory::Interne | OpCategory::Epargne))
         })
         .collect();
     largest.sort_by_key(|(r, _)| r.amount_cents);
@@ -589,13 +688,13 @@ pub fn overview(
     o
 }
 
-fn ledger_op(r: &OperationRow, ps: &[(Cents, OpCategory)]) -> LedgerOp {
+fn ledger_op(r: &OperationRow, ps: &[Piece]) -> LedgerOp {
     let parts: Vec<LedgerPart> = if ps.len() > 1 {
         ps.iter()
             .enumerate()
-            .map(|(i, (a, c))| LedgerPart {
-                amount_cents: *a,
-                category_key: category_key(c),
+            .map(|(i, p)| LedgerPart {
+                amount_cents: p.0,
+                category_key: piece_key(p),
                 note: r.splits.get(i).map(|p| p.note.clone()).unwrap_or_default(),
             })
             .collect()
@@ -607,6 +706,9 @@ fn ledger_op(r: &OperationRow, ps: &[(Cents, OpCategory)]) -> LedgerOp {
         category_key: pieces_key(ps),
         manual: r.category.is_some() || !r.splits.is_empty(),
         split_by_rule: ps.len() > 1 && r.splits.is_empty(),
+        refund: ps
+            .iter()
+            .any(|(a, c, _)| *a > 0 && matches!(c, OpCategory::Depense(_))),
         parts,
     }
 }
@@ -696,7 +798,7 @@ pub fn rule_preview(
     rule: &Rule,
     reclassify: bool,
 ) -> RulePreview {
-    let before: Vec<String> = categorize_pieces(rows, rules)
+    let before: Vec<String> = categorize_pieces_custom(rows, rules)
         .iter()
         .map(|p| pieces_key(p))
         .collect();
@@ -718,12 +820,12 @@ pub fn rule_preview(
     } else {
         rows
     };
-    let after: Vec<String> = categorize_pieces(rows_after, &next)
+    let after: Vec<String> = categorize_pieces_custom(rows_after, &next)
         .iter()
         .map(|p| pieces_key(p))
         .collect();
     let target = if rule.shares.is_empty() {
-        category_key(&rule.category)
+        piece_key(&(0, rule.category, rule.custom))
     } else {
         SPLIT_KEY.to_owned()
     };
@@ -788,6 +890,7 @@ mod tests {
             amount_cents: amount,
             source: "banque".into(),
             category: None,
+            custom: None,
             note: String::new(),
             splits: vec![],
             tags: vec![],
@@ -886,6 +989,129 @@ mod tests {
     }
 
     #[test]
+    fn refunds_reduce_expenses_and_unknown_credits_are_flagged() {
+        let allowed: HashMap<i64, f64> = [(1, 1.0), (2, 1.0)].into();
+        let mut rs = rows();
+        rs.push(row(8, 1, "2026-10-10", "CB RESTO LE PETIT", -6000));
+        // Un ami rend sa part : non classé, il compte en revenu et il est signalé.
+        rs.push(row(9, 1, "2026-10-11", "VIR M DUPONT", 3000));
+        // Remboursement de la mutuelle : reconnu en Santé, il réduit les dépenses.
+        rs.push(row(
+            10,
+            1,
+            "2026-10-12",
+            "VIR MUTUELLE GENERALE PRESTATIONS",
+            1500,
+        ));
+        let r = overview(&rs, &[], &allowed, &Filter::default());
+        assert_eq!(r.unknown_income_cents, 3000);
+        assert_eq!(r.unknown_income_count, 1);
+        assert_eq!(r.refunds_cents, 1500);
+        assert_eq!(r.income_cents, 300000 + 3000);
+        assert_eq!(r.expense_cents, 90000 + 12050 + 2000 + 6000 - 1500);
+        let mutuelle = r.operations.iter().find(|o| o.row.id == 10).unwrap();
+        assert_eq!(mutuelle.category_key, "depense:sante");
+        assert!(mutuelle.refund);
+
+        // Classé à la main dans Restaurants : il sort des revenus et réduit la dépense.
+        rs[8].category = Some(OpCategory::Depense(ExpenseKind::Restaurants));
+        let r = overview(&rs, &[], &allowed, &Filter::default());
+        assert_eq!(r.unknown_income_cents, 0);
+        assert_eq!(r.refunds_cents, 4500);
+        assert_eq!(r.income_cents, 300000);
+        assert_eq!(r.expense_cents, 90000 + 12050 + 2000 + 6000 - 1500 - 3000);
+        assert!(r.operations.iter().find(|o| o.row.id == 9).unwrap().refund);
+        // Une cotisation de mutuelle (débit) reste une assurance.
+        rs.push(row(11, 1, "2026-10-13", "PRLV MUTUELLE GENERALE", -4000));
+        let r = overview(&rs, &[], &allowed, &Filter::default());
+        let cotis = r.operations.iter().find(|o| o.row.id == 11).unwrap();
+        assert_eq!(cotis.category_key, "depense:assurances");
+        assert!(!cotis.refund);
+    }
+
+    #[test]
+    fn custom_categories_show_under_their_parent() {
+        use crate::finance::split::{RuleShare, SplitPart};
+        let enfants = OpCategory::Depense(ExpenseKind::Enfants);
+        let alim = OpCategory::Depense(ExpenseKind::Alimentation);
+        let allowed: HashMap<i64, f64> = [(1, 1.0), (2, 1.0)].into();
+        let mut rs = rows();
+        rs.push(row(8, 1, "2026-10-10", "PRLV CANTINE", -8000));
+        rs.push(row(9, 1, "2026-10-11", "CB GOUTER", -1000));
+        rs.push(row(10, 1, "2026-10-12", "CB LECLERC", -6000));
+        rs[7].category = Some(enfants);
+        rs[7].custom = Some(1);
+        rs[9].splits = vec![
+            SplitPart {
+                amount_cents: -4000,
+                category: alim,
+                custom: None,
+                note: String::new(),
+            },
+            SplitPart {
+                amount_cents: -2000,
+                category: enfants,
+                custom: Some(1),
+                note: String::new(),
+            },
+        ];
+        let rules = vec![
+            Rule {
+                custom: Some(1),
+                ..Rule::contains("GOUTER", enfants)
+            },
+            // Règle à parts : 50 % en « Cantine », le reste en Courses.
+            Rule {
+                shares: vec![RuleShare {
+                    category: enfants,
+                    custom: Some(1),
+                    percent: Some(50.0),
+                    amount_cents: None,
+                }],
+                ..Rule::contains("CARREFOUR", alim)
+            },
+        ];
+        let r = overview(&rs, &rules, &allowed, &Filter::default());
+        let key = |id| r.operations.iter().find(|o| o.row.id == id).unwrap();
+        assert_eq!(key(8).category_key, "perso:1");
+        assert_eq!(key(9).category_key, "perso:1");
+        assert_eq!(key(10).parts[1].category_key, "perso:1");
+        assert_eq!(key(3).parts[0].category_key, "perso:1");
+        // Les totaux par catégorie restent au niveau du parent, le détail à part.
+        let enfants_total = r
+            .categories
+            .iter()
+            .find(|c| c.key == "depense:enfants")
+            .unwrap()
+            .total_cents;
+        assert_eq!(enfants_total, -8000 - 1000 - 2000 - 6025);
+        assert_eq!(r.subcategories[0].key, "perso:1");
+        assert_eq!(r.subcategories[0].total_cents, enfants_total);
+        // Filtrer la catégorie perso ou son parent.
+        for k in ["perso:1", "depense:enfants"] {
+            let f = Filter {
+                categories: vec![k.into()],
+                ..Default::default()
+            };
+            let r = overview(&rs, &rules, &allowed, &f);
+            assert_eq!(r.total, 4, "{k}");
+            assert_eq!(r.expense_cents, -enfants_total, "{k}");
+        }
+        // Aperçu d'une règle vers la catégorie perso.
+        let p = rule_preview(
+            &rs,
+            &[],
+            None,
+            &Rule {
+                custom: Some(1),
+                ..Rule::contains("GOUTER", enfants)
+            },
+            false,
+        );
+        assert_eq!(p.samples[0].after_key, "perso:1");
+    }
+
+    #[test]
     fn manual_category_wins() {
         let mut rs = rows();
         rs[5].category = Some(OpCategory::Depense(ExpenseKind::Loisirs));
@@ -915,11 +1141,13 @@ mod tests {
             SplitPart {
                 amount_cents: -10000,
                 category: alim,
+                custom: None,
                 note: String::new(),
             },
             SplitPart {
                 amount_cents: -2050,
                 category: loisirs,
+                custom: None,
                 note: "jeu de plage".into(),
             },
         ];
@@ -980,6 +1208,7 @@ mod tests {
         let mut rule = Rule::contains("CB TRUC", alim);
         rule.shares = vec![RuleShare {
             category: loisirs,
+            custom: None,
             percent: Some(25.0),
             amount_cents: None,
         }];

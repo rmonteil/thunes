@@ -56,6 +56,8 @@ pub struct OperationRow {
     pub source: String,
     /// Catégorie choisie à la main.
     pub category: Option<OpCategory>,
+    /// Catégorie personnalisée choisie à la main (rangée sous `category`).
+    pub custom: Option<u32>,
     pub note: String,
     /// Ventilation saisie à la main (vide si l'opération n'est pas ventilée).
     pub splits: Vec<SplitPart>,
@@ -73,8 +75,31 @@ pub struct NativeAmount {
     pub currency: String,
 }
 
+/// Catégorie manuelle stockée : `{"type":"depense","kind":"enfants"}`, avec
+/// éventuellement `"custom": 7` pour une catégorie personnalisée.
 pub(crate) fn parse_category(raw: Option<String>) -> Option<OpCategory> {
-    raw.and_then(|s| serde_json::from_str(&s).ok())
+    let mut v: serde_json::Value = serde_json::from_str(&raw?).ok()?;
+    if let Some(o) = v.as_object_mut() {
+        o.remove("custom");
+    }
+    serde_json::from_value(v).ok()
+}
+
+/// Catégorie personnalisée d'une catégorie manuelle stockée.
+pub(crate) fn parse_custom(raw: Option<&str>) -> Option<u32> {
+    let v: serde_json::Value = serde_json::from_str(raw?).ok()?;
+    v.get("custom")?
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+}
+
+/// JSON stocké d'une catégorie manuelle (voir [`parse_category`]).
+pub(crate) fn category_json(category: OpCategory, custom: Option<u32>) -> String {
+    let mut v = serde_json::to_value(category).expect("JSON");
+    if let (Some(id), Some(o)) = (custom, v.as_object_mut()) {
+        o.insert("custom".into(), id.into());
+    }
+    v.to_string()
 }
 
 pub(crate) fn parse_splits(raw: Option<String>) -> Vec<SplitPart> {
@@ -278,6 +303,7 @@ impl Store {
             );
             let native = conv(account_id, amount, date);
             let mut splits = parse_splits(r.get(10)?);
+            let raw_category: Option<String> = r.get(8)?;
             if let Some((eur, _)) = &native {
                 super::fx::scale_parts(&mut splits, amount, *eur);
             }
@@ -293,7 +319,8 @@ impl Store {
                 counterparty: r.get(5)?,
                 amount_cents: native.as_ref().map_or(amount, |n| n.0),
                 source: r.get(7)?,
-                category: parse_category(r.get(8)?),
+                custom: parse_custom(raw_category.as_deref()),
+                category: parse_category(raw_category),
                 note: r.get(9)?,
                 splits,
                 tags: parse_tags(r.get(11)?),
@@ -313,7 +340,18 @@ impl Store {
         ids: &[i64],
         category: Option<OpCategory>,
     ) -> Result<usize> {
-        let json = category.map(|c| serde_json::to_string(&c).expect("JSON"));
+        self.set_operations_category_custom(ids, category, None)
+    }
+
+    /// Comme [`Self::set_operations_category`], avec une catégorie
+    /// personnalisée rangée sous `category`.
+    pub fn set_operations_category_custom(
+        &self,
+        ids: &[i64],
+        category: Option<OpCategory>,
+        custom: Option<u32>,
+    ) -> Result<usize> {
+        let json = category.map(|c| category_json(c, custom));
         let tx = self.conn.unchecked_transaction()?;
         let mut n = 0;
         {
@@ -631,6 +669,94 @@ mod tests {
     }
 
     #[test]
+    fn custom_categories_follow_parent_and_return_on_delete() {
+        use crate::finance::categorize::Rule;
+        use crate::finance::split::SplitPart;
+        let s = Store::in_memory().unwrap();
+        let acc = account(&s);
+        s.save_bank_operations(
+            acc,
+            &[
+                bank(Some("1"), "2026-11-04", "PRLV CANTINE MAIRIE", -8000),
+                bank(Some("2"), "2026-11-05", "CB CARREFOUR", -5000),
+            ],
+        )
+        .unwrap();
+        let rows = s.all_operation_rows().unwrap();
+        let id_of = |l: &str| rows.iter().find(|r| r.label == l).unwrap().id;
+        let (cantine, carrefour) = (id_of("PRLV CANTINE MAIRIE"), id_of("CB CARREFOUR"));
+        let enfants = OpCategory::Depense(ExpenseKind::Enfants);
+        let sante = OpCategory::Depense(ExpenseKind::Sante);
+        let alim = OpCategory::Depense(ExpenseKind::Alimentation);
+        let c = s.save_custom_category(None, "Cantine", enfants).unwrap();
+        s.set_operations_category_custom(&[cantine], Some(enfants), Some(c.id))
+            .unwrap();
+        s.set_operation_splits(
+            carrefour,
+            Some(&[
+                SplitPart {
+                    amount_cents: -3000,
+                    category: alim,
+                    custom: None,
+                    note: String::new(),
+                },
+                SplitPart {
+                    amount_cents: -2000,
+                    category: enfants,
+                    custom: Some(c.id),
+                    note: String::new(),
+                },
+            ]),
+        )
+        .unwrap();
+        let mut p = s.finance_profile().unwrap();
+        p.category_rules.push(Rule {
+            custom: Some(c.id),
+            ..Rule::contains("GOUTER", enfants)
+        });
+        s.save_finance_profile(&p).unwrap();
+        let row = |id| {
+            s.all_operation_rows()
+                .unwrap()
+                .into_iter()
+                .find(|r| r.id == id)
+                .unwrap()
+        };
+        assert_eq!(row(cantine).custom, Some(c.id));
+        // Les indicateurs ne voient que la catégorie parente.
+        assert!(
+            s.operations_since(d("2026-01-01"))
+                .unwrap()
+                .iter()
+                .all(|o| o.category.is_some())
+        );
+        assert_eq!(s.custom_category_counts().unwrap()[&c.id], 2);
+
+        // Nouveau parent : opérations, parts et règles suivent.
+        s.save_custom_category(Some(c.id), "Cantine", sante)
+            .unwrap();
+        assert_eq!(row(cantine).category, Some(sante));
+        assert_eq!(row(cantine).custom, Some(c.id));
+        assert_eq!(row(carrefour).splits[1].category, sante);
+        assert_eq!(
+            s.finance_profile().unwrap().category_rules[0].category,
+            sante
+        );
+
+        // Suppression : tout revient dans le parent, sans catégorie personnalisée.
+        assert_eq!(s.delete_custom_category(c.id).unwrap(), 2);
+        assert_eq!(
+            (row(cantine).category, row(cantine).custom),
+            (Some(sante), None)
+        );
+        assert_eq!(row(carrefour).splits[1].custom, None);
+        let p = s.finance_profile().unwrap();
+        assert!(p.custom_categories.is_empty());
+        assert_eq!(p.category_rules[0].custom, None);
+        assert!(s.delete_custom_category(c.id).is_err());
+    }
+
+    #[test]
     fn splits_flow_into_indicators_and_tags_merge() {
         use crate::finance::split::SplitPart;
         let s = Store::in_memory().unwrap();
@@ -656,11 +782,13 @@ mod tests {
             SplitPart {
                 amount_cents: -3000,
                 category: loisirs,
+                custom: None,
                 note: " livres ".into(),
             },
             SplitPart {
                 amount_cents: -2000,
                 category: alim,
+                custom: None,
                 note: String::new(),
             },
         ];

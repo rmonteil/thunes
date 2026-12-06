@@ -539,6 +539,7 @@ mod tests {
         let mut rule = Rule::contains("LOYER", OpCategory::Depense(ExpenseKind::Logement));
         rule.shares = vec![RuleShare {
             category: OpCategory::Depense(ExpenseKind::Energie),
+            custom: None,
             percent: Some(20.0),
             amount_cents: None,
         }];
