@@ -3,7 +3,7 @@
 // l'accueil lisent tous ce catalogue : on ne décrit une page qu'ici.
 import type { Tab, View } from "./nav.svelte";
 
-export type IconName = "home" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "lock" | "plus" | "back" | "sync" | "search";
+export type IconName = "home" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "lock" | "plus" | "back" | "sync" | "search" | "assistant";
 
 export interface SubPage {
   tab: Tab;
@@ -112,6 +112,12 @@ export const IMPORT_PAGE = {
   question: "Dépose tes relevés : Thunes les lit et te montre tout avant d'enregistrer.",
 };
 
+/** Assistant IA local et facultatif : une page à part, comme l'import. */
+export const ASSISTANT_PAGE = {
+  label: "Assistant",
+  question: "Pose tes questions sur tes finances : une IA qui tourne sur ton ordinateur répond d'après tes données.",
+};
+
 const ALL = [...SECTIONS, SETTINGS];
 
 export function sectionOf(view: View): Section | null {
@@ -125,6 +131,7 @@ export function subOf(view: View, tab: Tab | null): SubPage | null {
 /** Titre, question et fil d'Ariane d'une page. */
 export function pageInfo(view: View, tab: Tab | null): { title: string; question: string; crumbs: string[] } {
   if (view === "import") return { title: IMPORT_PAGE.label, question: IMPORT_PAGE.question, crumbs: [] };
+  if (view === "assistant") return { title: ASSISTANT_PAGE.label, question: ASSISTANT_PAGE.question, crumbs: [] };
   const s = sectionOf(view);
   const sub = subOf(view, tab);
   if (!s) return { title: "", question: "", crumbs: [] };
@@ -135,7 +142,7 @@ export function pageInfo(view: View, tab: Tab | null): { title: string; question
 /** Chemin d'une page tel que le menu l'affiche : « Famille › Mon foyer ». À utiliser dans les messages. */
 export function pagePath(view: View, tab: Tab | null = null): string {
   const s = sectionOf(view);
-  if (!s) return view === "import" ? IMPORT_PAGE.label : "";
+  if (!s) return view === "import" ? IMPORT_PAGE.label : view === "assistant" ? ASSISTANT_PAGE.label : "";
   const sub = subOf(view, tab);
   return sub ? `${s.label} › ${sub.label}` : s.label;
 }

@@ -12,6 +12,7 @@ pub mod quotes;
 pub mod enable_banking;
 pub mod error;
 pub mod jwt;
+pub mod llm;
 
 pub use error::{Result, SyncError};
 

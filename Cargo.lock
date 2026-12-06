@@ -5032,7 +5032,7 @@ dependencies = [
 
 [[package]]
 name = "thunes"
-version = "0.59.1"
+version = "0.63.0"
 dependencies = [
  "chrono",
  "flate2",
@@ -5044,6 +5044,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-opener",
+ "tempfile",
  "thunes-core",
  "thunes-sync",
  "zeroize",
@@ -5051,7 +5052,7 @@ dependencies = [
 
 [[package]]
 name = "thunes-core"
-version = "0.59.1"
+version = "0.63.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -5076,7 +5077,7 @@ dependencies = [
 
 [[package]]
 name = "thunes-sync"
-version = "0.59.1"
+version = "0.63.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
