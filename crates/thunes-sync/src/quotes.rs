@@ -45,7 +45,10 @@ impl Default for Quotes {
 }
 
 /// Places préférées, dans l'ordre : Paris, puis les autres places européennes cotant en euros.
-const PREFERRED: &[&str] = &["PAR", "AMS", "GER", "FRA", "MIL", "BRU", "MCE", "LIS", "EBS", "LSE", "NMS", "NYQ", "NGM", "NCM"];
+const PREFERRED: &[&str] = &[
+    "PAR", "AMS", "GER", "FRA", "MIL", "BRU", "MCE", "LIS", "EBS", "LSE", "NMS", "NYQ", "NGM",
+    "NCM",
+];
 
 impl Quotes {
     pub fn with_origins(yahoo: &str, ecb: &str) -> Self {
@@ -67,50 +70,98 @@ impl Quotes {
         let resp = self
             .http
             .get(format!("{}/v1/finance/search", self.yahoo))
-            .query(&[("q", isin), ("quotesCount", "10"), ("newsCount", "0"), ("listsCount", "0")])
+            .query(&[
+                ("q", isin),
+                ("quotesCount", "10"),
+                ("newsCount", "0"),
+                ("listsCount", "0"),
+            ])
             .send()
             .await;
         let v: Value = read_json("Yahoo Finance (recherche)", resp).await?;
         let quotes = v["quotes"].as_array().cloned().unwrap_or_default();
-        let rank = |q: &Value| PREFERRED.iter().position(|p| q["exchange"].as_str() == Some(*p)).unwrap_or(PREFERRED.len());
-        let best = quotes.iter().filter(|q| q["symbol"].is_string()).min_by_key(|q| rank(q));
+        let rank = |q: &Value| {
+            PREFERRED
+                .iter()
+                .position(|p| q["exchange"].as_str() == Some(*p))
+                .unwrap_or(PREFERRED.len())
+        };
+        let best = quotes
+            .iter()
+            .filter(|q| q["symbol"].is_string())
+            .min_by_key(|q| rank(q));
         Ok(best.map(|q| Found {
             symbol: q["symbol"].as_str().unwrap_or_default().to_owned(),
-            name: q["longname"].as_str().or(q["shortname"].as_str()).unwrap_or_default().to_owned(),
+            name: q["longname"]
+                .as_str()
+                .or(q["shortname"].as_str())
+                .unwrap_or_default()
+                .to_owned(),
             exchange: q["exchange"].as_str().unwrap_or_default().to_owned(),
             quote_type: q["quoteType"].as_str().unwrap_or_default().to_owned(),
-            sector: q["sector"].as_str().filter(|s| !s.is_empty()).map(str::to_owned),
+            sector: q["sector"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
         }))
     }
 
     /// Clôtures quotidiennes d'un symbole depuis `from`, et leur devise.
-    pub async fn history(&self, symbol: &str, from: NaiveDate, to: NaiveDate) -> Result<(String, Series)> {
-        let ts = |d: NaiveDate| Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap()).timestamp().to_string();
+    pub async fn history(
+        &self,
+        symbol: &str,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<(String, Series)> {
+        let ts = |d: NaiveDate| {
+            Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap())
+                .timestamp()
+                .to_string()
+        };
         let resp = self
             .http
             .get(format!("{}/v8/finance/chart/{}", self.yahoo, symbol))
-            .query(&[("period1", ts(from)), ("period2", ts(to + Days::new(1))), ("interval", "1d".into()), ("events", "div".into())])
+            .query(&[
+                ("period1", ts(from)),
+                ("period2", ts(to + Days::new(1))),
+                ("interval", "1d".into()),
+                ("events", "div".into()),
+            ])
             .send()
             .await;
         let v: Value = read_json("Yahoo Finance (cours)", resp).await?;
         let r = &v["chart"]["result"][0];
         if r.is_null() {
-            let detail = v["chart"]["error"]["description"].as_str().unwrap_or("titre introuvable").to_owned();
-            return Err(SyncError::Http { service: "Yahoo Finance (cours)", status: 404, detail });
+            let detail = v["chart"]["error"]["description"]
+                .as_str()
+                .unwrap_or("titre introuvable")
+                .to_owned();
+            return Err(SyncError::Http {
+                service: "Yahoo Finance (cours)",
+                status: 404,
+                detail,
+            });
         }
         let currency = r["meta"]["currency"].as_str().unwrap_or("EUR").to_owned();
         let mut out = Series::new();
         let times = r["timestamp"].as_array().cloned().unwrap_or_default();
-        let closes = r["indicators"]["quote"][0]["close"].as_array().cloned().unwrap_or_default();
+        let closes = r["indicators"]["quote"][0]["close"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         for (t, c) in times.iter().zip(closes.iter()) {
-            let (Some(t), Some(c)) = (t.as_i64(), c.as_f64()) else { continue };
+            let (Some(t), Some(c)) = (t.as_i64(), c.as_f64()) else {
+                continue;
+            };
             if let Some(d) = Utc.timestamp_opt(t, 0).single() {
                 out.insert(d.date_naive(), c);
             }
         }
         // Dernier cours du jour (marché ouvert) si l'historique s'arrête la veille.
-        if let (Some(p), Some(t)) = (r["meta"]["regularMarketPrice"].as_f64(), r["meta"]["regularMarketTime"].as_i64())
-            && let Some(d) = Utc.timestamp_opt(t, 0).single()
+        if let (Some(p), Some(t)) = (
+            r["meta"]["regularMarketPrice"].as_f64(),
+            r["meta"]["regularMarketTime"].as_i64(),
+        ) && let Some(d) = Utc.timestamp_opt(t, 0).single()
         {
             out.entry(d.date_naive()).or_insert(p);
         }
@@ -124,19 +175,35 @@ impl Quotes {
 
     /// Euros pour 1 unité de devise, par jour (taux de référence de la BCE).
     async fn to_eur(&mut self, currency: &str, from: NaiveDate) -> Result<Series> {
-        let have = self.fx.get(currency).is_some_and(|s| s.keys().next().is_some_and(|d| *d <= from + Days::new(5)));
+        let have = self
+            .fx
+            .get(currency)
+            .is_some_and(|s| s.keys().next().is_some_and(|d| *d <= from + Days::new(5)));
         if !have {
             // Une semaine avant : le premier cours peut tomber un jour sans taux.
-            let fetched = crate::fx::fetch(&self.ecb, &[currency.to_owned()], from - Days::new(7)).await?;
+            let fetched =
+                crate::fx::fetch(&self.ecb, &[currency.to_owned()], from - Days::new(7)).await?;
             let series = fetched.get(currency).cloned().unwrap_or_default();
-            self.fx.entry(currency.to_owned()).or_default().extend(series);
+            self.fx
+                .entry(currency.to_owned())
+                .or_default()
+                .extend(series);
         }
-        Ok(self.fx.get(currency).map(|s| s.iter().map(|(d, r)| (*d, 1.0 / r)).collect()).unwrap_or_default())
+        Ok(self
+            .fx
+            .get(currency)
+            .map(|s| s.iter().map(|(d, r)| (*d, 1.0 / r)).collect())
+            .unwrap_or_default())
     }
 
     /// Clôtures en euros et devise de cotation. Les cotations en pence (GBp, GBX)
     /// sont ramenées en livres.
-    pub async fn eur_history(&mut self, symbol: &str, from: NaiveDate, to: NaiveDate) -> Result<(String, Series)> {
+    pub async fn eur_history(
+        &mut self,
+        symbol: &str,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<(String, Series)> {
         let (currency, series) = self.history(symbol, from, to).await?;
         let (currency, div) = match currency.as_str() {
             "GBp" | "GBX" => ("GBP".to_owned(), 100.0),
@@ -145,9 +212,14 @@ impl Quotes {
             _ => (currency.to_uppercase(), 1.0),
         };
         if currency == "EUR" {
-            return Ok((currency, series.into_iter().map(|(d, p)| (d, p / div)).collect()));
+            return Ok((
+                currency,
+                series.into_iter().map(|(d, p)| (d, p / div)).collect(),
+            ));
         }
-        let Some(first) = series.keys().next().copied() else { return Ok((currency, series)) };
+        let Some(first) = series.keys().next().copied() else {
+            return Ok((currency, series));
+        };
         let fx = self.to_eur(&currency, first).await?;
         let out = series
             .into_iter()
@@ -189,7 +261,10 @@ mod tests {
         let mut q = Quotes::with_origins(&server.url(), &server.url());
         let f = q.search("US0378331005").await.unwrap().unwrap();
         assert_eq!(f.symbol, "APPLE.PA");
-        let (cur, s) = q.eur_history("AAPL", d("2024-01-02"), d("2024-01-04")).await.unwrap();
+        let (cur, s) = q
+            .eur_history("AAPL", d("2024-01-02"), d("2024-01-04"))
+            .await
+            .unwrap();
         assert_eq!(cur, "USD");
         assert!((s[&d("2024-01-02")] - 160.0).abs() < 1e-9);
         assert!(!s.contains_key(&d("2024-01-03")));
@@ -206,6 +281,10 @@ mod tests {
             .create_async()
             .await;
         let q = Quotes::with_origins(&server.url(), &server.url());
-        assert!(q.history("NOPE", d("2024-01-01"), d("2024-01-02")).await.is_err());
+        assert!(
+            q.history("NOPE", d("2024-01-01"), d("2024-01-02"))
+                .await
+                .is_err()
+        );
     }
 }

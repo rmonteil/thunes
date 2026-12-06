@@ -8,8 +8,8 @@
 #![allow(clippy::inconsistent_digit_grouping)]
 
 pub mod analytics;
-pub mod bilan;
 pub mod assistant;
+pub mod bilan;
 pub mod crypto;
 pub mod deposits;
 pub mod dossier;
@@ -33,9 +33,9 @@ pub mod projection;
 pub mod projects;
 pub mod realestate;
 pub mod recap;
-pub mod review;
 pub mod reminders;
 pub mod retirement;
+pub mod review;
 pub mod salary;
 pub mod securities;
 pub mod store;

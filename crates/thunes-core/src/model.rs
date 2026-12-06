@@ -152,12 +152,18 @@ impl AccountKind {
             | Self::Lep
             | Self::LivretJeune
             | Self::AutreLivret => Liquidity::Immediate,
-            Self::Pea | Self::PeaPme | Self::Cto | Self::AssuranceVie | Self::Crypto | Self::Metaux => {
-                Liquidity::Jours
-            }
-            Self::Pel | Self::Cel | Self::Per | Self::EpargneSalariale | Self::Immobilier | Self::Scpi => {
-                Liquidity::Bloquee
-            }
+            Self::Pea
+            | Self::PeaPme
+            | Self::Cto
+            | Self::AssuranceVie
+            | Self::Crypto
+            | Self::Metaux => Liquidity::Jours,
+            Self::Pel
+            | Self::Cel
+            | Self::Per
+            | Self::EpargneSalariale
+            | Self::Immobilier
+            | Self::Scpi => Liquidity::Bloquee,
             Self::Autre | Self::Credit => Liquidity::Jours,
         }
     }

@@ -26,6 +26,9 @@ describe("repérage des montants dans un texte", () => {
 
   it("le masque n'est pas lui-même un montant (pas de boucle)", () => {
     expect(maskText(MASK)).toBe(MASK);
+    // Une date suivie d'une virgule n'est pas avalée avec le montant.
+    expect(maskText("CARTE DARTY le 17/11, 649 € (nouvelle dépense)")).toBe(`CARTE DARTY le 17/11, ${MASK} (nouvelle dépense)`);
+    expect(maskText("3 273 €, 532 € de plus")).toBe(`${MASK}, ${MASK} de plus`);
   });
 });
 

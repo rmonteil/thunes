@@ -6,8 +6,8 @@ use chrono::{Local, Months};
 use serde::Serialize;
 use tauri::State;
 use thunes_core::model::AccountKind;
-use thunes_core::projection::{self, Assumption, Position, Projection, Scenario};
 use thunes_core::people::Scope;
+use thunes_core::projection::{self, Assumption, Position, Projection, Scenario};
 use thunes_core::{Error, Result};
 
 use crate::AppState;
@@ -56,7 +56,11 @@ fn retirement_markers(s: &thunes_core::Store, scope: &Scope) -> Result<Vec<Retir
         .filter(|p| p.planned.start >= today)
         .map(|p| RetirementMarker {
             person_id: p.person_id,
-            name: names.iter().find(|x| x.id == p.person_id).map(|x| x.name.clone()).unwrap_or_default(),
+            name: names
+                .iter()
+                .find(|x| x.id == p.person_id)
+                .map(|x| x.name.clone())
+                .unwrap_or_default(),
             date: p.planned.start,
             age_months: p.planned.age_months,
             monthly_net_cents: p.planned.monthly_net_cents,
@@ -69,7 +73,9 @@ fn retirement_markers(s: &thunes_core::Store, scope: &Scope) -> Result<Vec<Retir
 /// Projections et appliquée partout : un scénario qui gardait la sienne
 /// (`inflation_custom`, avant la v0.56) reprend l'hypothèse générale.
 fn load_scenarios(s: &thunes_core::Store, reference: f64) -> Result<Vec<Scenario>> {
-    let Some(json) = s.get_setting(SCENARIOS_KEY)? else { return Ok(vec![]) };
+    let Some(json) = s.get_setting(SCENARIOS_KEY)? else {
+        return Ok(vec![]);
+    };
     let raw: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
     Ok(raw
         .into_iter()
@@ -90,7 +96,11 @@ fn with_reference(mut sc: Scenario, reference: f64) -> Scenario {
 /// l'enveloppe de débordement ; un scénario modifié à la main n'est pas touché.
 fn fix_full_livret(mut sc: Scenario, livret_a_room_cents: i64) -> Scenario {
     let only_livret = sc.monthly.len() == 1 && sc.monthly.contains_key(&AccountKind::LivretA);
-    if sc.id == "actuel" && only_livret && livret_a_room_cents <= 0 && sc.overflow_kind != AccountKind::LivretA {
+    if sc.id == "actuel"
+        && only_livret
+        && livret_a_room_cents <= 0
+        && sc.overflow_kind != AccountKind::LivretA
+    {
         let amount = sc.monthly.remove(&AccountKind::LivretA).unwrap_or(0);
         sc.monthly.insert(sc.overflow_kind, amount);
     }
@@ -102,7 +112,11 @@ fn fix_full_livret(mut sc: Scenario, livret_a_room_cents: i64) -> Scenario {
 /// d'amortissement), remplit d'abord ce qui reste sous le plafond du Livret A
 /// (étalé sur un an), puis va sur l'enveloppe de débordement (assurance vie par
 /// défaut). Un Livret A déjà plein ne reçoit rien.
-fn default_scenario(monthly_savings_cents: i64, livret_a_room_cents: i64, per_exit_tmi: f64) -> Scenario {
+fn default_scenario(
+    monthly_savings_cents: i64,
+    livret_a_room_cents: i64,
+    per_exit_tmi: f64,
+) -> Scenario {
     let mut monthly = BTreeMap::new();
     let saved = (monthly_savings_cents.max(0) as f64 / 1_000.0).round() as i64 * 1_000;
     let overflow = AccountKind::AssuranceVie;
@@ -152,14 +166,20 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
             let age_years = meta
                 .and_then(|m| m.opened_on)
                 .map(|o| (today - o).num_days().max(0) as f64 / 365.25);
-            let annual_fee = thunes_core::finance::fee::for_account(&a.account, &profile, &line_fees).rate;
+            let annual_fee =
+                thunes_core::finance::fee::for_account(&a.account, &profile, &line_fees).rate;
             // Bien immobilier : valeur brute et capital restant dû, au prorata de la part détenue.
-            let loan = properties.iter().find(|p| p.account_id == a.account.id).filter(|p| !p.loans.is_empty());
+            let loan = properties
+                .iter()
+                .find(|p| p.account_id == a.account.id)
+                .filter(|p| !p.loans.is_empty());
             let (value_cents, debt_by_year) = match loan {
                 Some(prop) => {
                     // Tableau d'amortissement réel : différé, paliers, remboursements anticipés.
                     let debt_at = |y: u32| {
-                        let d = today.checked_add_months(Months::new(12 * y)).unwrap_or(today);
+                        let d = today
+                            .checked_add_months(Months::new(12 * y))
+                            .unwrap_or(today);
                         (prop.loan_remaining_cents(d) as f64 * a.weight).round() as i64
                     };
                     let debts: Vec<i64> = (0..=60).map(debt_at).collect();
@@ -180,14 +200,23 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
                     _ => None,
                 },
                 // Bien démembré : la nue-propriété grandit avec l'âge de l'usufruitier.
-                share_outlook: ownership.share_outlook(a.account.id, &selected, &persons, today, 60),
+                share_outlook: ownership.share_outlook(
+                    a.account.id,
+                    &selected,
+                    &persons,
+                    today,
+                    60,
+                ),
             }
         })
         .collect())
 }
 
 #[tauri::command]
-pub fn projection_context(state: State<'_, AppState>, scope: Option<Scope>) -> Result<ProjectionContext> {
+pub fn projection_context(
+    state: State<'_, AppState>,
+    scope: Option<Scope>,
+) -> Result<ProjectionContext> {
     let scope = scope.unwrap_or_default();
     state.with_store(|s| {
         let reference = s.finance_profile()?.inflation;
@@ -198,21 +227,41 @@ pub fn projection_context(state: State<'_, AppState>, scope: Option<Scope>) -> R
         let per_exit_tmi = crate::salary::per_exit(s, &ht, today).tmi;
         let tax = ht.estimate;
         let savings = if scenarios.is_empty() {
-            crate::finance::indicators_for(s, &scope, today).map(|i| i.savings.monthly_cents - i.savings.loan_principal_cents).unwrap_or(0)
+            crate::finance::indicators_for(s, &scope, today)
+                .map(|i| i.savings.monthly_cents - i.savings.loan_principal_cents)
+                .unwrap_or(0)
         } else {
             0
         };
         let positions = positions(s, &scope)?;
-        let livret_a: i64 = positions.iter().filter(|p| p.kind == AccountKind::LivretA).map(|p| p.value_cents).sum();
-        let room = projection::deposit_ceiling_cents(AccountKind::LivretA).map_or(0, |c| c - livret_a);
+        let livret_a: i64 = positions
+            .iter()
+            .filter(|p| p.kind == AccountKind::LivretA)
+            .map(|p| p.value_cents)
+            .sum();
+        let room =
+            projection::deposit_ceiling_cents(AccountKind::LivretA).map_or(0, |c| c - livret_a);
         let current_tmi = tax.as_ref().map(|t| t.marginal_rate);
-        let scenarios: Vec<Scenario> = scenarios.into_iter().map(|sc| fix_full_livret(sc, room)).collect();
+        let scenarios: Vec<Scenario> = scenarios
+            .into_iter()
+            .map(|sc| fix_full_livret(sc, room))
+            .collect();
         Ok(ProjectionContext {
             current_tmi,
             current_tmi_from_notice: tax.as_ref().is_some_and(|t| t.from_notice),
             positions,
-            defaults: AccountKind::ALL.iter().map(|k| (*k, projection::default_assumption(*k))).collect(),
-            scenarios: if scenarios.is_empty() { vec![with_reference(default_scenario(savings, room, per_exit_tmi), reference)] } else { scenarios },
+            defaults: AccountKind::ALL
+                .iter()
+                .map(|k| (*k, projection::default_assumption(*k)))
+                .collect(),
+            scenarios: if scenarios.is_empty() {
+                vec![with_reference(
+                    default_scenario(savings, room, per_exit_tmi),
+                    reference,
+                )]
+            } else {
+                scenarios
+            },
             ceilings: AccountKind::ALL
                 .iter()
                 .filter_map(|k| projection::deposit_ceiling_cents(*k).map(|c| (*k, c)))
@@ -235,8 +284,12 @@ pub fn save_scenarios(state: State<'_, AppState>, scenarios: Vec<Scenario>) -> R
 fn married_couple(s: &thunes_core::Store) -> Result<bool> {
     use thunes_core::life_insurance::Union;
     use thunes_core::people::Relation;
-    let spouse = s.list_persons()?.iter().any(|p| p.relation == Relation::Conjoint && p.in_household && !p.archived && p.death_date.is_none());
-    Ok(spouse && s.couple_union()?.is_some_and(|u| u.married() || u == Union::Pacse))
+    let spouse = s.list_persons()?.iter().any(|p| {
+        p.relation == Relation::Conjoint && p.in_household && !p.archived && p.death_date.is_none()
+    });
+    Ok(spouse
+        && s.couple_union()?
+            .is_some_and(|u| u.married() || u == Union::Pacse))
 }
 
 /// Calcule plusieurs scénarios d'un coup (pour la comparaison), hors du thread principal.
@@ -247,10 +300,25 @@ pub async fn run_projections(
     scope: Option<Scope>,
 ) -> Result<Vec<Projection>> {
     let scope = scope.unwrap_or_default();
-    let (positions, reference, couple) = state.with_store(|s| Ok((positions(s, &scope)?, s.finance_profile()?.inflation, married_couple(s)?)))?;
-    let scenarios: Vec<Scenario> = scenarios.into_iter().map(|sc| Scenario { couple, ..with_reference(sc, reference) }).collect();
+    let (positions, reference, couple) = state.with_store(|s| {
+        Ok((
+            positions(s, &scope)?,
+            s.finance_profile()?.inflation,
+            married_couple(s)?,
+        ))
+    })?;
+    let scenarios: Vec<Scenario> = scenarios
+        .into_iter()
+        .map(|sc| Scenario {
+            couple,
+            ..with_reference(sc, reference)
+        })
+        .collect();
     tauri::async_runtime::spawn_blocking(move || {
-        scenarios.iter().map(|s| projection::project(&positions, s, PATHS)).collect()
+        scenarios
+            .iter()
+            .map(|s| projection::project(&positions, s, PATHS))
+            .collect()
     })
     .await
     .map_err(|e| Error::Invalid(e.to_string()))
@@ -282,7 +350,10 @@ mod tests {
         let mut old = default_scenario(0, 0, 0.11);
         old.monthly.insert(AccountKind::LivretA, 1_630_00);
         let fixed = fix_full_livret(old.clone(), -4_300_00);
-        assert_eq!(fixed.monthly.get(&AccountKind::AssuranceVie), Some(&1_630_00));
+        assert_eq!(
+            fixed.monthly.get(&AccountKind::AssuranceVie),
+            Some(&1_630_00)
+        );
         assert_eq!(fixed.monthly.get(&AccountKind::LivretA), None);
         // Livret A pas plein, ou scénario modifié : rien ne bouge.
         assert_eq!(fix_full_livret(old.clone(), 5_000_00).monthly, old.monthly);

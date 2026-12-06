@@ -39,16 +39,34 @@ fn cotisations_micro_2026() {
     let a = bnc();
     let s = split(&a, 1_000_00, 2026);
     // 25,6 % + CFP 0,2 %
-    assert_eq!((s.social_cents, s.cfp_cents, s.liberatoire_cents, s.net_cents), (256_00, 2_00, 0, 742_00));
-    let lib = Activity { liberatoire: true, ..a.clone() };
+    assert_eq!(
+        (
+            s.social_cents,
+            s.cfp_cents,
+            s.liberatoire_cents,
+            s.net_cents
+        ),
+        (256_00, 2_00, 0, 742_00)
+    );
+    let lib = Activity {
+        liberatoire: true,
+        ..a.clone()
+    };
     assert_eq!(split(&lib, 1_000_00, 2026).liberatoire_cents, 22_00);
     // Barème de l'année d'encaissement
     assert_eq!(split(&a, 1_000_00, 2025).social_cents, 246_00);
-    let vente = Activity { regime: Regime::MicroVente, artisan: true, ..a.clone() };
+    let vente = Activity {
+        regime: Regime::MicroVente,
+        artisan: true,
+        ..a.clone()
+    };
     let s = split(&vente, 1_000_00, 2026);
     assert_eq!((s.social_cents, s.cfp_cents), (123_00, 3_00));
     // Taux personnalisé (ACRE)
-    let acre = Activity { rate_override: Some(0.128), ..a };
+    let acre = Activity {
+        rate_override: Some(0.128),
+        ..a
+    };
     assert_eq!(split(&acre, 1_000_00, 2026).social_cents, 128_00);
 }
 
@@ -60,10 +78,17 @@ fn revenu_imposable_et_per() {
     // abattement minimal de 305 €
     assert_eq!(taxable(&a, 400_00, 2026), (95_00, 95_00));
     // versement libératoire : rien au barème, mais revenu pro pour le PER
-    let lib = Activity { liberatoire: true, ..a.clone() };
+    let lib = Activity {
+        liberatoire: true,
+        ..a.clone()
+    };
     assert_eq!(taxable(&lib, 30_000_00, 2026), (0, 19_800_00));
     // réel : CA - charges - cotisations
-    let reel = Activity { regime: Regime::Reel, expense_rate: Some(0.2), ..a };
+    let reel = Activity {
+        regime: Regime::Reel,
+        expense_rate: Some(0.2),
+        ..a
+    };
     let (t, _) = taxable(&reel, 100_000_00, 2026);
     assert_eq!(t, 80_000_00 - 24_800_00);
     // Madelin : 10 % + 15 % entre 1 et 8 PASS ; plancher 10 % du PASS
@@ -88,8 +113,15 @@ fn statut_et_controles() {
     let checks = v.checks(Some(&bnc()), today);
     assert!(checks.iter().any(|c| c.contains("franchise")));
     v.vat_cents = 150_00;
-    let vat = Activity { vat_liable: true, ..bnc() };
-    assert!(v.checks(Some(&vat), today).iter().any(|c| c.contains("15,0 %")));
+    let vat = Activity {
+        vat_liable: true,
+        ..bnc()
+    };
+    assert!(
+        v.checks(Some(&vat), today)
+            .iter()
+            .any(|c| c.contains("15,0 %"))
+    );
 }
 
 #[test]
@@ -105,7 +137,12 @@ fn rapport_budget_et_alertes() {
                 continue;
             }
             id += 1;
-            invoices.push(inv(id, &format!("{y}-{m:02}-01"), 3_000_00, Some(&format!("{y}-{m:02}-20"))));
+            invoices.push(inv(
+                id,
+                &format!("{y}-{m:02}-01"),
+                3_000_00,
+                Some(&format!("{y}-{m:02}-20")),
+            ));
         }
     }
     // une facture en retard
@@ -125,37 +162,64 @@ fn rapport_budget_et_alertes() {
     assert_eq!(st.declarations[0].revenue_cents, 3_000_00);
     assert_eq!(st.declarations[0].due_cents, 774_00);
     assert_eq!(st.declarations[0].deadline, d("2026-11-30"));
-    assert!(r.alerts.iter().any(|a| a.title.contains("déclaration URSSAF")));
+    assert!(
+        r.alerts
+            .iter()
+            .any(|a| a.title.contains("déclaration URSSAF"))
+    );
     // Budget : 12 derniers mois = déc. 2025 à nov. 2026, 11 encaissements
     let p = &r.persons[0];
     assert_eq!(p.months, 12);
-    let expected_net = (split(&a, 3_000_00, 2025).net_cents + 10 * split(&a, 3_000_00, 2026).net_cents) / 12;
+    let expected_net =
+        (split(&a, 3_000_00, 2025).net_cents + 10 * split(&a, 3_000_00, 2026).net_cents) / 12;
     assert!((p.net_monthly_cents - expected_net).abs() <= 1);
     // Activité ouverte avant février 2025 : l'impôt part de 2025 (36 000 € × 66 %)
     assert_eq!(p.basis, "2025");
     assert_eq!(p.taxable_cents, 23_760_00);
-    assert_eq!(linked_monthly(&[a], &invoices, 1, today), Some(p.net_monthly_cents));
+    assert_eq!(
+        linked_monthly(&[a], &invoices, 1, today),
+        Some(p.net_monthly_cents)
+    );
 }
 
 #[test]
 fn seuils_tva_et_plafond_proratises() {
     let today = d("2026-09-30");
-    let a = Activity { started_on: Some(d("2026-07-01")), ..bnc() };
-    let invoices = vec![inv(1, "2026-07-01", 20_000_00, Some("2026-07-10")), inv(2, "2026-08-01", 2_000_00, Some("2026-08-10"))];
+    let a = Activity {
+        started_on: Some(d("2026-07-01")),
+        ..bnc()
+    };
+    let invoices = vec![
+        inv(1, "2026-07-01", 20_000_00, Some("2026-07-10")),
+        inv(2, "2026-08-01", 2_000_00, Some("2026-08-10")),
+    ];
     let r = report(&[a], &invoices, &[1], today);
     let st = &r.activities[0];
     // créée le 1er juillet : 184 jours sur 365
-    assert_eq!(st.vat_threshold_cents, Some((37_500_00f64 * 184.0 / 365.0).round() as Cents));
-    assert!(r.alerts.iter().any(|x| x.level == "urgent" && x.title.contains("TVA")));
+    assert_eq!(
+        st.vat_threshold_cents,
+        Some((37_500_00f64 * 184.0 / 365.0).round() as Cents)
+    );
+    assert!(
+        r.alerts
+            .iter()
+            .any(|x| x.level == "urgent" && x.title.contains("TVA"))
+    );
     // activité récente : impôt sur les mois écoulés ramenés à l'année
     assert!(r.persons[0].basis.contains("derniers mois"));
 }
 
 #[test]
 fn trimestriel() {
-    let a = Activity { quarterly: true, ..bnc() };
+    let a = Activity {
+        quarterly: true,
+        ..bnc()
+    };
     let today = d("2026-04-20");
-    let invs = vec![inv(1, "2026-01-05", 1_000_00, Some("2026-02-01")), inv(2, "2026-04-05", 500_00, Some("2026-04-10"))];
+    let invs = vec![
+        inv(1, "2026-01-05", 1_000_00, Some("2026-02-01")),
+        inv(2, "2026-04-05", 500_00, Some("2026-04-10")),
+    ];
     let refs: Vec<&Invoice> = invs.iter().collect();
     let ds = declarations(&a, &refs, today);
     assert_eq!(ds[0].label, "1er trimestre 2026");
@@ -177,13 +241,36 @@ fn rapprochement_des_paiements() {
     b.vat_cents = 200_00;
     b.client = "Globex".into();
     let credits = [
-        Credit { id: 10, account_id: 5, date: d("2026-02-20"), label: "VIR ACME", amount_cents: 1_200_00 },
-        Credit { id: 11, account_id: 5, date: d("2026-03-20"), label: "VIR SEPA GLOBEX CORP", amount_cents: 1_200_00 },
-        Credit { id: 12, account_id: 5, date: d("2026-03-25"), label: "VIR SEPA ACME SAS", amount_cents: 1_200_00 },
+        Credit {
+            id: 10,
+            account_id: 5,
+            date: d("2026-02-20"),
+            label: "VIR ACME",
+            amount_cents: 1_200_00,
+        },
+        Credit {
+            id: 11,
+            account_id: 5,
+            date: d("2026-03-20"),
+            label: "VIR SEPA GLOBEX CORP",
+            amount_cents: 1_200_00,
+        },
+        Credit {
+            id: 12,
+            account_id: 5,
+            date: d("2026-03-25"),
+            label: "VIR SEPA ACME SAS",
+            amount_cents: 1_200_00,
+        },
     ];
     let m = match_payments(&[a, b], &credits);
     // avant l'émission : écarté ; le nom du client départage
-    assert_eq!(m.iter().map(|x| (x.invoice_id, x.operation_id)).collect::<Vec<_>>(), [(1, 12), (2, 11)]);
+    assert_eq!(
+        m.iter()
+            .map(|x| (x.invoice_id, x.operation_id))
+            .collect::<Vec<_>>(),
+        [(1, 12), (2, 11)]
+    );
 }
 
 #[test]
@@ -208,7 +295,10 @@ Date d'échéance : 11/04/2026
     assert_eq!(d0.invoice.client, "Boulangerie Dupont SARL");
     assert_eq!(d0.invoice.issued_on, Some(d("2026-03-12")));
     assert_eq!(d0.invoice.due_on, Some(d("2026-04-11")));
-    assert_eq!((d0.invoice.amount_ht_cents, d0.invoice.vat_cents), (950_00, 0));
+    assert_eq!(
+        (d0.invoice.amount_ht_cents, d0.invoice.vat_cents),
+        (950_00, 0)
+    );
     assert!(d0.vat_exempt_mention);
     assert_eq!(d0.found, 4);
 }
@@ -231,7 +321,10 @@ Facture acquittée le 20/10/2026
     assert_eq!(d0.invoice.client, "Globex Corporation");
     assert_eq!(d0.invoice.issued_on, Some(d("2026-10-05")));
     assert_eq!(d0.invoice.paid_on, Some(d("2026-10-20")));
-    assert_eq!((d0.invoice.amount_ht_cents, d0.invoice.vat_cents), (5_000_00, 1_000_00));
+    assert_eq!(
+        (d0.invoice.amount_ht_cents, d0.invoice.vat_cents),
+        (5_000_00, 1_000_00)
+    );
     assert!(d0.notes.is_empty(), "{:?}", d0.notes);
 }
 
@@ -240,47 +333,100 @@ fn tva_due_des_le_1er_janvier_apres_un_depassement_l_an_dernier() {
     let today = d("2026-06-15");
     let a = bnc();
     // 39 000 € encaissés en 2025, 15 000 € en 2026 : sous le seuil cette année
-    let invoices = vec![inv(1, "2025-03-01", 39_000_00, Some("2025-03-20")), inv(2, "2026-03-01", 15_000_00, Some("2026-03-20"))];
+    let invoices = vec![
+        inv(1, "2025-03-01", 39_000_00, Some("2025-03-20")),
+        inv(2, "2026-03-01", 15_000_00, Some("2026-03-20")),
+    ];
     let r = report(std::slice::from_ref(&a), &invoices, &[1], today);
-    let alert = r.alerts.iter().find(|x| x.kind == "tva_due").expect("alerte TVA");
+    let alert = r
+        .alerts
+        .iter()
+        .find(|x| x.kind == "tva_due")
+        .expect("alerte TVA");
     assert_eq!(alert.level, "urgent");
-    assert!(alert.title.contains("depuis le 1er janvier"), "{}", alert.title);
+    assert!(
+        alert.title.contains("depuis le 1er janvier"),
+        "{}",
+        alert.title
+    );
     assert!(alert.text.contains(&euros(39_000_00)), "{}", alert.text);
     // Sous le seuil l'an dernier : rien
-    let invoices = vec![inv(1, "2025-03-01", 30_000_00, Some("2025-03-20")), inv(2, "2026-03-01", 15_000_00, Some("2026-03-20"))];
-    assert!(report(std::slice::from_ref(&a), &invoices, &[1], today).alerts.iter().all(|x| x.kind != "tva_due"));
+    let invoices = vec![
+        inv(1, "2025-03-01", 30_000_00, Some("2025-03-20")),
+        inv(2, "2026-03-01", 15_000_00, Some("2026-03-20")),
+    ];
+    assert!(
+        report(std::slice::from_ref(&a), &invoices, &[1], today)
+            .alerts
+            .iter()
+            .all(|x| x.kind != "tva_due")
+    );
     // Déjà redevable de la TVA : pas d'alerte
-    let liable = Activity { vat_liable: true, ..a };
+    let liable = Activity {
+        vat_liable: true,
+        ..a
+    };
     let invoices = vec![inv(1, "2025-03-01", 39_000_00, Some("2025-03-20"))];
-    assert!(report(&[liable], &invoices, &[1], today).alerts.iter().all(|x| !x.kind.starts_with("tva")));
+    assert!(
+        report(&[liable], &invoices, &[1], today)
+            .alerts
+            .iter()
+            .all(|x| !x.kind.starts_with("tva"))
+    );
 }
 
 #[test]
 fn seuils_apprecies_par_personne() {
     let today = d("2026-12-01");
     let a = bnc();
-    let b = Activity { id: 2, name: "Formation".into(), ..bnc() };
+    let b = Activity {
+        id: 2,
+        name: "Formation".into(),
+        ..bnc()
+    };
     // Deux activités BNC de 25 000 € chacune : 50 000 € pour la même personne
     let mut invoices = vec![inv(1, "2026-03-01", 25_000_00, Some("2026-03-20"))];
     let mut other = inv(2, "2026-04-01", 25_000_00, Some("2026-04-20"));
     other.activity_id = 2;
     invoices.push(other);
     let r = report(&[a.clone(), b.clone()], &invoices, &[1], today);
-    assert!(r.alerts.iter().any(|x| x.kind == "tva_due" && x.title.contains("Conseil + Formation")), "{:?}", r.alerts);
+    assert!(
+        r.alerts
+            .iter()
+            .any(|x| x.kind == "tva_due" && x.title.contains("Conseil + Formation")),
+        "{:?}",
+        r.alerts
+    );
     // Chaque activité garde ses propres chiffres
     assert_eq!(r.activities.len(), 2);
     assert_eq!(r.activities[0].revenue_ytd_cents, 25_000_00);
     // Deux personnes différentes : chacune sous le seuil
     let b2 = Activity { person_id: 2, ..b };
     let r = report(&[a, b2], &invoices, &[1, 2], today);
-    assert!(r.alerts.iter().all(|x| !x.kind.starts_with("tva")), "{:?}", r.alerts);
+    assert!(
+        r.alerts.iter().all(|x| !x.kind.starts_with("tva")),
+        "{:?}",
+        r.alerts
+    );
 }
 
 #[test]
 fn base_du_taux_effectif_avec_le_liberatoire() {
     let today = d("2026-11-10");
-    let a = Activity { liberatoire: true, ..bnc() };
-    let invoices: Vec<Invoice> = (1..=12).map(|m| inv(m, &format!("2025-{m:02}-01"), 3_000_00, Some(&format!("2025-{m:02}-10")))).collect();
+    let a = Activity {
+        liberatoire: true,
+        ..bnc()
+    };
+    let invoices: Vec<Invoice> = (1..=12)
+        .map(|m| {
+            inv(
+                m,
+                &format!("2025-{m:02}-01"),
+                3_000_00,
+                Some(&format!("2025-{m:02}-10")),
+            )
+        })
+        .collect();
     let p = &report(&[a], &invoices, &[1], today).persons[0];
     // 36 000 € × 66 % : hors barème, mais retenus pour le taux effectif
     assert_eq!(p.taxable_cents, 0);

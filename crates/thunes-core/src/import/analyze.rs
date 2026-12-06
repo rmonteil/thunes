@@ -43,7 +43,11 @@ pub struct PreviewOp {
 /// Repère les opérations déjà présentes : même empreinte qu'une opération
 /// importée, ou même montant qu'une opération reçue de la banque à
 /// `MATCH_DAYS` jours près (chaque opération existante ne sert qu'une fois).
-pub fn find_duplicates(ops: &[ParsedOp], fps: &[String], existing: &[ExistingOp]) -> Vec<Option<String>> {
+pub fn find_duplicates(
+    ops: &[ParsedOp],
+    fps: &[String],
+    existing: &[ExistingOp],
+) -> Vec<Option<String>> {
     let known: HashSet<&str> = existing.iter().map(|e| e.fingerprint.as_str()).collect();
     let mut used: HashSet<usize> = HashSet::new();
     ops.iter()
@@ -138,7 +142,12 @@ pub fn euros(cents: Cents) -> String {
         }
         grouped.push(ch);
     }
-    format!("{}{},{:02} €", if neg { "−" } else { "" }, grouped, abs % 100)
+    format!(
+        "{}{},{:02} €",
+        if neg { "−" } else { "" },
+        grouped,
+        abs % 100
+    )
 }
 
 fn fr(d: NaiveDate) -> String {
@@ -146,12 +155,20 @@ fn fr(d: NaiveDate) -> String {
 }
 
 fn month_end(d: NaiveDate) -> NaiveDate {
-    let (y, m) = if d.month() == 12 { (d.year() + 1, 1) } else { (d.year(), d.month() + 1) };
+    let (y, m) = if d.month() == 12 {
+        (d.year() + 1, 1)
+    } else {
+        (d.year(), d.month() + 1)
+    };
     NaiveDate::from_ymd_opt(y, m, 1).expect("date valide") - Days::new(1)
 }
 
 fn check(level: Level, title: impl Into<String>, detail: impl Into<String>) -> Check {
-    Check { level, title: title.into(), detail: detail.into() }
+    Check {
+        level,
+        title: title.into(),
+        detail: detail.into(),
+    }
 }
 
 /// Construit l'aperçu d'un import.
@@ -210,18 +227,29 @@ pub fn analyze(
             format!("{duplicate_operations} opération(s) déjà présente(s) dans Thunes (relevé déjà importé ou synchro bancaire) : elles ne seront pas ajoutées une deuxième fois."),
         ));
     }
-    let future: Vec<&ParsedOp> = parsed.operations.iter().filter(|o| o.date > today).collect();
+    let future: Vec<&ParsedOp> = parsed
+        .operations
+        .iter()
+        .filter(|o| o.date > today)
+        .collect();
     if !future.is_empty() {
         checks.push(check(
             Level::Warning,
             "Dates dans le futur",
-            format!("{} opération(s) datée(s) après aujourd'hui (ex. le {}).", future.len(), fr(future[0].date)),
+            format!(
+                "{} opération(s) datée(s) après aujourd'hui (ex. le {}).",
+                future.len(),
+                fr(future[0].date)
+            ),
         ));
     }
 
     let op_dates = || parsed.operations.iter().map(|o| o.date);
     let stated_dates = parsed.balances.iter().map(|b| b.date);
-    let period = match (op_dates().chain(stated_dates.clone()).min(), op_dates().chain(stated_dates).max()) {
+    let period = match (
+        op_dates().chain(stated_dates.clone()).min(),
+        op_dates().chain(stated_dates).max(),
+    ) {
         (Some(a), Some(b)) => Some((a, b)),
         _ => None,
     };
@@ -243,13 +271,15 @@ pub fn analyze(
             .cloned(),
     };
     if let Some(a) = &anchor
-        && a.date_guessed && closing.is_none() {
-            checks.push(check(
+        && a.date_guessed
+        && closing.is_none()
+    {
+        checks.push(check(
                 Level::Warning,
                 "Date du solde supposée",
                 format!("Le solde {} n'est pas daté dans le fichier ; il est considéré au {}. Corrige-le si besoin.", euros(a.value_cents), fr(a.date)),
             ));
-        }
+    }
 
     let mut valuations: Vec<ProposedValuation> = Vec::new();
     let mut needs_closing_balance = false;
@@ -278,7 +308,11 @@ pub fn analyze(
                 };
                 // Cohérence : les autres soldes écrits dans le fichier doivent retomber juste.
                 let mut verified = 0;
-                for b in parsed.balances.iter().filter(|b| !(b.date == a.date && b.value_cents == a.value_cents)) {
+                for b in parsed
+                    .balances
+                    .iter()
+                    .filter(|b| !(b.date == a.date && b.value_cents == a.value_cents))
+                {
                     let computed = balance_at(b.date);
                     if computed == b.value_cents {
                         verified += 1;
@@ -302,7 +336,10 @@ pub fn analyze(
                 }
 
                 let first = op_dates().min().expect("au moins une opération");
-                let last = op_dates().max().expect("au moins une opération").max(a.date);
+                let last = op_dates()
+                    .max()
+                    .expect("au moins une opération")
+                    .max(a.date);
                 let mut dates: Vec<NaiveDate> = vec![first - Days::new(1)];
                 let mut m = month_end(first);
                 while m < last {
@@ -316,14 +353,26 @@ pub fn analyze(
                 dates.sort();
                 dates.dedup();
                 for d in dates {
-                    let from_file = parsed.balances.iter().find(|b| b.date == d && b.value_cents == balance_at(d));
+                    let from_file = parsed
+                        .balances
+                        .iter()
+                        .find(|b| b.date == d && b.value_cents == balance_at(d));
                     let is_anchor = d == a.date;
                     valuations.push(ProposedValuation {
                         date: d,
                         value_cents: balance_at(d),
                         invested_cents: None,
-                        origin: if is_anchor || from_file.is_some() { "fichier" } else { "calculé" }.into(),
-                        evidence: if is_anchor { Some(a.evidence.clone()) } else { from_file.map(|b| b.evidence.clone()) },
+                        origin: if is_anchor || from_file.is_some() {
+                            "fichier"
+                        } else {
+                            "calculé"
+                        }
+                        .into(),
+                        evidence: if is_anchor {
+                            Some(a.evidence.clone())
+                        } else {
+                            from_file.map(|b| b.evidence.clone())
+                        },
                         existing: None,
                         selected: true,
                     });
@@ -334,10 +383,11 @@ pub fn analyze(
         // Pas d'opérations (PDF, série de valeurs) : on propose les valeurs écrites.
         let mut balances: Vec<&StatedBalance> = parsed.balances.iter().collect();
         if let Some(a) = &anchor
-            && closing.is_some() {
-                balances.retain(|b| b.date != a.date);
-                balances.push(a);
-            }
+            && closing.is_some()
+        {
+            balances.retain(|b| b.date != a.date);
+            balances.push(a);
+        }
         balances.sort_by_key(|b| b.date);
         let mut seen_dates = HashSet::new();
         for b in balances {
@@ -359,8 +409,15 @@ pub fn analyze(
                 "Le fichier contient plusieurs montants candidats pour une même date : seul le premier est coché, choisis le bon.",
             ));
         }
-        let opening = parsed.balances.iter().find(|b| b.kind == BalanceKind::Opening);
-        let closing_b = parsed.balances.iter().filter(|b| b.kind == BalanceKind::Closing).max_by_key(|b| b.date);
+        let opening = parsed
+            .balances
+            .iter()
+            .find(|b| b.kind == BalanceKind::Opening);
+        let closing_b = parsed
+            .balances
+            .iter()
+            .filter(|b| b.kind == BalanceKind::Closing)
+            .max_by_key(|b| b.date);
         match (opening, closing_b, parsed.totals) {
             (Some(o), Some(c), Some((debit, credit))) => {
                 let expected = o.value_cents - debit + credit;
@@ -411,34 +468,49 @@ pub fn analyze(
             _ => checks.push(check(
                 Level::Info,
                 "Versements non rattachés",
-                format!("Total versé {} au {} : aucune valeur proche à laquelle le rattacher.", euros(inv.cents), fr(inv.date)),
+                format!(
+                    "Total versé {} au {} : aucune valeur proche à laquelle le rattacher.",
+                    euros(inv.cents),
+                    fr(inv.date)
+                ),
             )),
         }
     }
 
     // ---- comparaison avec ce qui est déjà enregistré
-    let by_date: BTreeMap<NaiveDate, &ExistingValuation> = existing.iter().map(|e| (e.date, e)).collect();
+    let by_date: BTreeMap<NaiveDate, &ExistingValuation> =
+        existing.iter().map(|e| (e.date, e)).collect();
     let mut conflicts = Vec::new();
     let mut identical = 0;
     for v in &mut valuations {
         if v.date > today {
             v.selected = false;
         }
-        let Some(e) = by_date.get(&v.date) else { continue };
+        let Some(e) = by_date.get(&v.date) else {
+            continue;
+        };
         v.existing = Some((*e).clone());
-        if e.value_cents == v.value_cents && (v.invested_cents.is_none() || v.invested_cents == e.invested_cents) {
+        if e.value_cents == v.value_cents
+            && (v.invested_cents.is_none() || v.invested_cents == e.invested_cents)
+        {
             identical += 1;
             v.selected = false;
         } else {
             v.selected = false;
             conflicts.push(format!(
                 "{} : {} dans Thunes ({}) contre {} ici",
-                fr(v.date), euros(e.value_cents), source_label(&e.source), euros(v.value_cents)
+                fr(v.date),
+                euros(e.value_cents),
+                source_label(&e.source),
+                euros(v.value_cents)
             ));
         }
     }
     let compared = valuations.iter().filter(|v| v.existing.is_some()).count();
-    if conflicts.len() >= 3 && conflicts.len() * 2 > valuations.len() && conflicts.len() * 2 > compared {
+    if conflicts.len() >= 3
+        && conflicts.len() * 2 > valuations.len()
+        && conflicts.len() * 2 > compared
+    {
         checks.push(check(
             Level::Warning,
             "Est-ce le bon compte ?",
@@ -452,7 +524,11 @@ pub fn analyze(
         ));
     }
     if !conflicts.is_empty() {
-        let more = if conflicts.len() > 4 { format!(" … et {} autre(s)", conflicts.len() - 4) } else { String::new() };
+        let more = if conflicts.len() > 4 {
+            format!(" … et {} autre(s)", conflicts.len() - 4)
+        } else {
+            String::new()
+        };
         checks.push(check(
             Level::Warning,
             "Écarts avec tes données",
@@ -464,15 +540,31 @@ pub fn analyze(
         ));
     }
     if identical > 0 {
-        checks.push(check(Level::Ok, "Déjà à jour", format!("{identical} valeur(s) identique(s) à celles déjà enregistrées.")));
+        checks.push(check(
+            Level::Ok,
+            "Déjà à jour",
+            format!("{identical} valeur(s) identique(s) à celles déjà enregistrées."),
+        ));
     }
     if valuations.iter().any(|v| v.value_cents < 0) {
-        checks.push(check(Level::Info, "Solde négatif", "Au moins un solde proposé est négatif : vérifie que c'est bien le cas."));
+        checks.push(check(
+            Level::Info,
+            "Solde négatif",
+            "Au moins un solde proposé est négatif : vérifie que c'est bien le cas.",
+        ));
     }
 
     // Les erreurs d'abord, puis les alertes…
     checks.sort_by_key(|c| std::cmp::Reverse(c.level as u8));
-    Analysis { operations, new_operations, duplicate_operations, period, valuations, checks, needs_closing_balance }
+    Analysis {
+        operations,
+        new_operations,
+        duplicate_operations,
+        period,
+        valuations,
+        checks,
+        needs_closing_balance,
+    }
 }
 
 fn source_label(s: &str) -> &str {
@@ -493,10 +585,20 @@ mod tests {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
     fn op(date: &str, cents: Cents) -> ParsedOp {
-        ParsedOp { date: d(date), label: "x".into(), amount_cents: cents }
+        ParsedOp {
+            date: d(date),
+            label: "x".into(),
+            amount_cents: cents,
+        }
     }
     fn bal(date: &str, cents: Cents, kind: BalanceKind) -> StatedBalance {
-        StatedBalance { date: d(date), value_cents: cents, kind, evidence: "e".into(), date_guessed: false }
+        StatedBalance {
+            date: d(date),
+            value_cents: cents,
+            kind,
+            evidence: "e".into(),
+            date_guessed: false,
+        }
     }
     fn today() -> NaiveDate {
         d("2026-12-03")
@@ -504,22 +606,55 @@ mod tests {
 
     #[test]
     fn fingerprints_rank_identical_operations() {
-        let fps = fingerprints(&[op("2026-11-02", -500), op("2026-11-02", -500), op("2026-11-03", -500)]);
-        assert_eq!(fps, vec!["2026-11-02|-500|0", "2026-11-02|-500|1", "2026-11-03|-500|0"]);
+        let fps = fingerprints(&[
+            op("2026-11-02", -500),
+            op("2026-11-02", -500),
+            op("2026-11-03", -500),
+        ]);
+        assert_eq!(
+            fps,
+            vec![
+                "2026-11-02|-500|0",
+                "2026-11-02|-500|1",
+                "2026-11-03|-500|0"
+            ]
+        );
     }
 
     #[test]
     fn rebuilds_month_end_balances_and_checks_consistency() {
         let p = Parsed {
-            operations: vec![op("2026-10-15", -10000), op("2026-11-05", 50000), op("2026-11-20", -2000)],
-            balances: vec![bal("2026-11-20", 148000, BalanceKind::Closing), bal("2026-10-31", 100000, BalanceKind::Closing)],
+            operations: vec![
+                op("2026-10-15", -10000),
+                op("2026-11-05", 50000),
+                op("2026-11-20", -2000),
+            ],
+            balances: vec![
+                bal("2026-11-20", 148000, BalanceKind::Closing),
+                bal("2026-10-31", 100000, BalanceKind::Closing),
+            ],
             ..Default::default()
         };
         let a = analyze(&p, &[], &[], None, None, today());
-        let got: Vec<(NaiveDate, Cents)> = a.valuations.iter().map(|v| (v.date, v.value_cents)).collect();
-        assert_eq!(got, vec![(d("2026-10-14"), 110000), (d("2026-10-31"), 100000), (d("2026-11-20"), 148000)]);
+        let got: Vec<(NaiveDate, Cents)> = a
+            .valuations
+            .iter()
+            .map(|v| (v.date, v.value_cents))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (d("2026-10-14"), 110000),
+                (d("2026-10-31"), 100000),
+                (d("2026-11-20"), 148000)
+            ]
+        );
         assert_eq!(a.valuations[1].origin, "fichier");
-        assert!(a.checks.iter().any(|c| c.level == Level::Ok && c.title == "Soldes cohérents"));
+        assert!(
+            a.checks
+                .iter()
+                .any(|c| c.level == Level::Ok && c.title == "Soldes cohérents")
+        );
         assert!(!a.checks.iter().any(|c| c.level == Level::Error));
     }
 
@@ -527,7 +662,10 @@ mod tests {
     fn flags_missing_operations() {
         let p = Parsed {
             operations: vec![op("2026-11-05", 50000)],
-            balances: vec![bal("2026-11-30", 150000, BalanceKind::Closing), bal("2026-10-31", 90000, BalanceKind::Closing)],
+            balances: vec![
+                bal("2026-11-30", 150000, BalanceKind::Closing),
+                bal("2026-10-31", 90000, BalanceKind::Closing),
+            ],
             ..Default::default()
         };
         let a = analyze(&p, &[], &[], None, None, today());
@@ -537,14 +675,29 @@ mod tests {
 
     #[test]
     fn duplicates_and_missing_balance() {
-        let p = Parsed { operations: vec![op("2026-11-05", 100), op("2026-11-06", 200)], ..Default::default() };
-        let known = vec![ExistingOp { date: d("2026-11-05"), amount_cents: 100, fingerprint: "2026-11-05|100|0".into(), from_bank: false }];
+        let p = Parsed {
+            operations: vec![op("2026-11-05", 100), op("2026-11-06", 200)],
+            ..Default::default()
+        };
+        let known = vec![ExistingOp {
+            date: d("2026-11-05"),
+            amount_cents: 100,
+            fingerprint: "2026-11-05|100|0".into(),
+            from_bank: false,
+        }];
         let a = analyze(&p, &known, &[], None, None, today());
         assert_eq!((a.new_operations, a.duplicate_operations), (1, 1));
         assert!(a.needs_closing_balance);
         assert!(a.valuations.is_empty());
 
-        let a = analyze(&p, &known, &[], Some((d("2026-11-06"), 1000)), None, today());
+        let a = analyze(
+            &p,
+            &known,
+            &[],
+            Some((d("2026-11-06"), 1000)),
+            None,
+            today(),
+        );
         assert!(!a.needs_closing_balance);
         assert_eq!(a.valuations.last().unwrap().value_cents, 1000);
         assert_eq!(a.valuations[0].value_cents, 700);
@@ -554,14 +707,30 @@ mod tests {
     fn history_over_another_contract_asks_for_the_account() {
         // L'historique d'une assurance vie déposé sur le PER : mêmes fins de mois, autres montants.
         let months = ["2026-07-31", "2026-08-31", "2026-09-30", "2026-10-31"];
-        let p = Parsed { balances: months.iter().map(|m| bal(m, 50000, BalanceKind::Closing)).collect(), ..Default::default() };
+        let p = Parsed {
+            balances: months
+                .iter()
+                .map(|m| bal(m, 50000, BalanceKind::Closing))
+                .collect(),
+            ..Default::default()
+        };
         let existing: Vec<_> = months
             .iter()
-            .map(|m| ExistingValuation { date: d(m), value_cents: 580000, invested_cents: None, source: "import".into() })
+            .map(|m| ExistingValuation {
+                date: d(m),
+                value_cents: 580000,
+                invested_cents: None,
+                source: "import".into(),
+            })
             .collect();
         let a = analyze(&p, &[], &existing, None, None, today());
         assert!(a.valuations.iter().all(|v| !v.selected));
-        assert!(a.checks.iter().any(|c| c.title == "Est-ce le bon compte ?" && c.detail.contains("4 valeur(s) sur 4")));
+        assert!(
+            a.checks
+                .iter()
+                .any(|c| c.title == "Est-ce le bon compte ?"
+                    && c.detail.contains("4 valeur(s) sur 4"))
+        );
         // Un compte vide ne déclenche rien.
         let a = analyze(&p, &[], &[], None, None, today());
         assert!(a.valuations.iter().all(|v| v.selected));
@@ -571,31 +740,58 @@ mod tests {
     #[test]
     fn conflicts_with_existing_values_are_unchecked() {
         let p = Parsed {
-            balances: vec![bal("2026-10-31", 100000, BalanceKind::Closing), bal("2026-11-30", 120000, BalanceKind::Closing)],
-            invested: vec![StatedInvested { date: d("2026-11-30"), cents: 110000, evidence: "e".into() }],
+            balances: vec![
+                bal("2026-10-31", 100000, BalanceKind::Closing),
+                bal("2026-11-30", 120000, BalanceKind::Closing),
+            ],
+            invested: vec![StatedInvested {
+                date: d("2026-11-30"),
+                cents: 110000,
+                evidence: "e".into(),
+            }],
             ..Default::default()
         };
         let existing = vec![
-            ExistingValuation { date: d("2026-10-31"), value_cents: 100000, invested_cents: None, source: "manual".into() },
-            ExistingValuation { date: d("2026-11-30"), value_cents: 119000, invested_cents: None, source: "sync".into() },
+            ExistingValuation {
+                date: d("2026-10-31"),
+                value_cents: 100000,
+                invested_cents: None,
+                source: "manual".into(),
+            },
+            ExistingValuation {
+                date: d("2026-11-30"),
+                value_cents: 119000,
+                invested_cents: None,
+                source: "sync".into(),
+            },
         ];
         let a = analyze(&p, &[], &existing, None, None, today());
         assert!(a.valuations.iter().all(|v| !v.selected));
         assert_eq!(a.valuations[1].invested_cents, Some(110000));
-        assert!(a.checks.iter().any(|c| c.title == "Écarts avec tes données"));
+        assert!(
+            a.checks
+                .iter()
+                .any(|c| c.title == "Écarts avec tes données")
+        );
         assert!(a.checks.iter().any(|c| c.title == "Déjà à jour"));
     }
 
     #[test]
     fn statement_totals() {
         let p = Parsed {
-            balances: vec![bal("2026-09-30", 100000, BalanceKind::Opening), bal("2026-10-31", 75500, BalanceKind::Closing)],
+            balances: vec![
+                bal("2026-09-30", 100000, BalanceKind::Opening),
+                bal("2026-10-31", 75500, BalanceKind::Closing),
+            ],
             totals: Some((54500, 30000)),
             ..Default::default()
         };
         let a = analyze(&p, &[], &[], None, None, today());
         assert!(a.checks.iter().any(|c| c.title == "Relevé cohérent"));
-        let p = Parsed { totals: Some((54500, 30100)), ..p };
+        let p = Parsed {
+            totals: Some((54500, 30100)),
+            ..p
+        };
         let a = analyze(&p, &[], &[], None, None, today());
         assert_eq!(a.checks[0].title, "Relevé incohérent");
     }
@@ -608,12 +804,30 @@ mod tests {
 
     #[test]
     fn bank_operations_count_as_duplicates_within_a_few_days() {
-        let op = |date: &str, amount: Cents| ParsedOp { date: d(date), label: "X".into(), amount_cents: amount };
-        let ops = vec![op("2026-11-02", -4500), op("2026-11-02", -4500), op("2026-11-20", -999)];
+        let op = |date: &str, amount: Cents| ParsedOp {
+            date: d(date),
+            label: "X".into(),
+            amount_cents: amount,
+        };
+        let ops = vec![
+            op("2026-11-02", -4500),
+            op("2026-11-02", -4500),
+            op("2026-11-20", -999),
+        ];
         let fps = fingerprints(&ops);
         let existing = vec![
-            ExistingOp { date: d("2026-11-04"), amount_cents: -4500, fingerprint: "bank|E1".into(), from_bank: true },
-            ExistingOp { date: d("2026-11-10"), amount_cents: -999, fingerprint: "bank|E2".into(), from_bank: true },
+            ExistingOp {
+                date: d("2026-11-04"),
+                amount_cents: -4500,
+                fingerprint: "bank|E1".into(),
+                from_bank: true,
+            },
+            ExistingOp {
+                date: d("2026-11-10"),
+                amount_cents: -999,
+                fingerprint: "bank|E2".into(),
+                from_bank: true,
+            },
         ];
         let dups = find_duplicates(&ops, &fps, &existing);
         // Une seule opération bancaire de 45 € : un seul doublon ; 9,99 € dix jours plus tôt n'en est pas un.

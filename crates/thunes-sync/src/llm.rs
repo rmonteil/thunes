@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use thunes_core::assistant::{EngineKind, LLAMA_CPP_LEGACY_URL, LLAMA_CPP_URL, LM_STUDIO_URL, OLLAMA_URL, is_local_url};
+use thunes_core::assistant::{
+    EngineKind, LLAMA_CPP_LEGACY_URL, LLAMA_CPP_URL, LM_STUDIO_URL, OLLAMA_URL, is_local_url,
+};
 
 use crate::{Result, SyncError};
 
@@ -41,7 +43,11 @@ pub struct Msg {
 
 impl Msg {
     pub fn new(role: &str, content: impl Into<String>) -> Self {
-        Self { role: role.into(), content: content.into(), ..Default::default() }
+        Self {
+            role: role.into(),
+            content: content.into(),
+            ..Default::default()
+        }
     }
 }
 
@@ -105,7 +111,11 @@ fn check_local(url: &str) -> Result<String> {
 /// Base OpenAI : on accepte « http://127.0.0.1:9931 » comme « …/v1 ».
 fn openai_base(url: &str) -> String {
     let u = url.trim_end_matches('/');
-    if u.ends_with("/v1") { u.to_owned() } else { format!("{u}/v1") }
+    if u.ends_with("/v1") {
+        u.to_owned()
+    } else {
+        format!("{u}/v1")
+    }
 }
 
 async fn get_json(http: &reqwest::Client, url: &str) -> Result<Value> {
@@ -122,7 +132,11 @@ pub async fn detect(extra: Option<&str>) -> Vec<Found> {
     let mut found = Vec::new();
     let http = client(Duration::from_secs(5));
     let mut ollama = vec![OLLAMA_URL.to_owned()];
-    let mut openai = vec![LLAMA_CPP_URL.to_owned(), LLAMA_CPP_LEGACY_URL.to_owned(), LM_STUDIO_URL.to_owned()];
+    let mut openai = vec![
+        LLAMA_CPP_URL.to_owned(),
+        LLAMA_CPP_LEGACY_URL.to_owned(),
+        LM_STUDIO_URL.to_owned(),
+    ];
     if let Some(u) = extra.filter(|u| is_local_url(u)) {
         let u = u.trim_end_matches('/').to_owned();
         if !ollama.contains(&u) && !openai.contains(&u) {
@@ -149,12 +163,28 @@ pub async fn detect(extra: Option<&str>) -> Vec<Found> {
 async fn probe_ollama(http: &reqwest::Client, url: &str) -> Result<Found> {
     let url = check_local(url)?;
     let version = get_json(http, &format!("{url}/api/version")).await?;
-    let version = version.get("version").and_then(Value::as_str).map(str::to_owned);
+    let version = version
+        .get("version")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let tags = get_json(http, &format!("{url}/api/tags")).await?;
     let mut models = Vec::new();
-    for m in tags.get("models").and_then(Value::as_array).into_iter().flatten() {
-        let Some(name) = m.get("name").or_else(|| m.get("model")).and_then(Value::as_str) else { continue };
-        let show = post_json(http, &format!("{url}/api/show"), &json!({"model": name})).await.ok();
+    for m in tags
+        .get("models")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(name) = m
+            .get("name")
+            .or_else(|| m.get("model"))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        let show = post_json(http, &format!("{url}/api/show"), &json!({"model": name}))
+            .await
+            .ok();
         let tools = show
             .as_ref()
             .and_then(|s| s.get("capabilities"))
@@ -163,11 +193,19 @@ async fn probe_ollama(http: &reqwest::Client, url: &str) -> Result<Found> {
         models.push(ModelInfo {
             name: name.to_owned(),
             size_bytes: m.get("size").and_then(Value::as_u64),
-            parameter_size: m.pointer("/details/parameter_size").and_then(Value::as_str).map(str::to_owned),
+            parameter_size: m
+                .pointer("/details/parameter_size")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
             tools,
         });
     }
-    Ok(Found { kind: EngineKind::Ollama, url, version, models })
+    Ok(Found {
+        kind: EngineKind::Ollama,
+        url,
+        version,
+        models,
+    })
 }
 
 async fn probe_openai(http: &reqwest::Client, url: &str) -> Result<Found> {
@@ -179,9 +217,19 @@ async fn probe_openai(http: &reqwest::Client, url: &str) -> Result<Found> {
         .into_iter()
         .flatten()
         .filter_map(|m| m.get("id").and_then(Value::as_str))
-        .map(|id| ModelInfo { name: id.to_owned(), size_bytes: None, parameter_size: None, tools: None })
+        .map(|id| ModelInfo {
+            name: id.to_owned(),
+            size_bytes: None,
+            parameter_size: None,
+            tools: None,
+        })
         .collect();
-    Ok(Found { kind: EngineKind::OpenAi, url, version: None, models })
+    Ok(Found {
+        kind: EngineKind::OpenAi,
+        url,
+        version: None,
+        models,
+    })
 }
 
 /// Corps de requête Ollama `/api/chat`.
@@ -256,8 +304,16 @@ pub fn parse_reply(kind: EngineKind, body: &Value) -> Result<Msg> {
         EngineKind::Ollama => body.get("message"),
         EngineKind::OpenAi => body.pointer("/choices/0/message"),
     }
-    .ok_or_else(|| SyncError::Parse { service: SERVICE, detail: "réponse sans message".into() })?;
-    let content = message.get("content").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+    .ok_or_else(|| SyncError::Parse {
+        service: SERVICE,
+        detail: "réponse sans message".into(),
+    })?;
+    let content = message
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
     let tool_calls = message
         .get("tool_calls")
         .and_then(Value::as_array)
@@ -267,27 +323,50 @@ pub fn parse_reply(kind: EngineKind, body: &Value) -> Result<Msg> {
         .filter_map(|(i, c)| {
             let f = c.get("function")?;
             Some(ToolCall {
-                id: c.get("id").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| format!("appel_{i}")),
+                id: c
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("appel_{i}")),
                 name: f.get("name")?.as_str()?.to_owned(),
                 arguments: arguments(f.get("arguments")),
             })
         })
         .collect();
-    Ok(Msg { role: "assistant".into(), content, tool_calls, ..Default::default() })
+    Ok(Msg {
+        role: "assistant".into(),
+        content,
+        tool_calls,
+        ..Default::default()
+    })
 }
 
 /// Un tour de conversation : renvoie le message du modèle (texte ou appels d'outils).
 pub async fn chat(engine: &Engine, messages: &[Msg], tools: &[Value]) -> Result<Msg> {
     let url = check_local(&engine.url)?;
     if engine.model.trim().is_empty() {
-        return Err(SyncError::Invalid("choisis un modèle pour l'assistant".into()));
+        return Err(SyncError::Invalid(
+            "choisis un modèle pour l'assistant".into(),
+        ));
     }
     // Un petit ordinateur sans carte graphique peut mettre plusieurs minutes.
     let http = client(Duration::from_secs(600));
     let body = match engine.kind {
-        EngineKind::Ollama => post_json(&http, &format!("{url}/api/chat"), &ollama_body(&engine.model, messages, tools)).await?,
+        EngineKind::Ollama => {
+            post_json(
+                &http,
+                &format!("{url}/api/chat"),
+                &ollama_body(&engine.model, messages, tools),
+            )
+            .await?
+        }
         EngineKind::OpenAi => {
-            post_json(&http, &format!("{}/chat/completions", openai_base(&url)), &openai_body(&engine.model, messages, tools)).await?
+            post_json(
+                &http,
+                &format!("{}/chat/completions", openai_base(&url)),
+                &openai_body(&engine.model, messages, tools),
+            )
+            .await?
         }
     };
     parse_reply(engine.kind, &body)
@@ -300,9 +379,18 @@ mod tests {
     #[test]
     fn refuse_une_adresse_distante() {
         assert!(check_local("http://example.com:11434").is_err());
-        assert_eq!(check_local("http://127.0.0.1:11434/").unwrap(), "http://127.0.0.1:11434");
-        assert_eq!(openai_base("http://127.0.0.1:9931"), "http://127.0.0.1:9931/v1");
-        assert_eq!(openai_base("http://127.0.0.1:9931/v1/"), "http://127.0.0.1:9931/v1");
+        assert_eq!(
+            check_local("http://127.0.0.1:11434/").unwrap(),
+            "http://127.0.0.1:11434"
+        );
+        assert_eq!(
+            openai_base("http://127.0.0.1:9931"),
+            "http://127.0.0.1:9931/v1"
+        );
+        assert_eq!(
+            openai_base("http://127.0.0.1:9931/v1/"),
+            "http://127.0.0.1:9931/v1"
+        );
     }
 
     #[test]
@@ -328,19 +416,35 @@ mod tests {
             Msg::new("user", "Combien ?"),
             Msg {
                 role: "assistant".into(),
-                tool_calls: vec![ToolCall { id: "c1".into(), name: "patrimoine".into(), arguments: json!({}) }],
+                tool_calls: vec![ToolCall {
+                    id: "c1".into(),
+                    name: "patrimoine".into(),
+                    arguments: json!({}),
+                }],
                 ..Default::default()
             },
-            Msg { role: "tool".into(), content: "{}".into(), tool_call_id: Some("c1".into()), tool_name: Some("patrimoine".into()), ..Default::default() },
+            Msg {
+                role: "tool".into(),
+                content: "{}".into(),
+                tool_call_id: Some("c1".into()),
+                tool_name: Some("patrimoine".into()),
+                ..Default::default()
+            },
         ];
         let o = ollama_body("qwen3.5:9b", &msgs, &[json!({"type": "function"})]);
         assert_eq!(o["stream"], false);
         assert_eq!(o["options"]["num_ctx"], OLLAMA_NUM_CTX);
-        assert_eq!(o["messages"][1]["tool_calls"][0]["function"]["name"], "patrimoine");
+        assert_eq!(
+            o["messages"][1]["tool_calls"][0]["function"]["name"],
+            "patrimoine"
+        );
         assert_eq!(o["messages"][2]["tool_name"], "patrimoine");
         let a = openai_body("m", &msgs, &[]);
         assert!(a.get("tools").is_none());
-        assert_eq!(a["messages"][1]["tool_calls"][0]["function"]["arguments"], "{}");
+        assert_eq!(
+            a["messages"][1]["tool_calls"][0]["function"]["arguments"],
+            "{}"
+        );
         assert_eq!(a["messages"][2]["tool_call_id"], "c1");
     }
 
@@ -348,10 +452,20 @@ mod tests {
     async fn dialogue_avec_un_ollama_simule() {
         let mut server = mockito::Server::new_async().await;
         let reply = json!({"message": {"role": "assistant", "content": "Bonjour"}});
-        let m = server.mock("POST", "/api/chat").with_body(reply.to_string()).create_async().await;
+        let m = server
+            .mock("POST", "/api/chat")
+            .with_body(reply.to_string())
+            .create_async()
+            .await;
         // mockito écoute sur 127.0.0.1 : adresse locale acceptée.
-        let engine = Engine { kind: EngineKind::Ollama, url: server.url(), model: "qwen3.5:9b".into() };
-        let out = chat(&engine, &[Msg::new("user", "Salut")], &[]).await.unwrap();
+        let engine = Engine {
+            kind: EngineKind::Ollama,
+            url: server.url(),
+            model: "qwen3.5:9b".into(),
+        };
+        let out = chat(&engine, &[Msg::new("user", "Salut")], &[])
+            .await
+            .unwrap();
         assert_eq!(out.content, "Bonjour");
         m.assert_async().await;
     }

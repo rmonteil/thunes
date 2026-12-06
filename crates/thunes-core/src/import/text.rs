@@ -66,7 +66,11 @@ pub fn parse_amount(raw: &str) -> Option<Cents> {
     } else if let Some(t) = s.strip_prefix('+') {
         s = t.to_owned();
     }
-    if s.is_empty() || !s.chars().all(|c| c.is_ascii_digit() || c == ',' || c == '.') {
+    if s.is_empty()
+        || !s
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == ',' || c == '.')
+    {
         return None;
     }
     // Séparateur décimal : le dernier des deux s'ils sont présents, sinon
@@ -78,7 +82,11 @@ pub fn parse_amount(raw: &str) -> Option<Cents> {
         (Some(p), None) | (None, Some(p)) => {
             let after = s.len() - p - 1;
             let count = s.matches(s.as_bytes()[p] as char).count();
-            if count == 1 && after != 3 { Some(p) } else { None }
+            if count == 1 && after != 3 {
+                Some(p)
+            } else {
+                None
+            }
         }
         (None, None) => None,
     };
@@ -90,7 +98,11 @@ pub fn parse_amount(raw: &str) -> Option<Cents> {
     if frac_part.contains([',', '.']) || (int_digits.is_empty() && frac_part.is_empty()) {
         return None;
     }
-    let int: i64 = if int_digits.is_empty() { 0 } else { int_digits.parse().ok()? };
+    let int: i64 = if int_digits.is_empty() {
+        0
+    } else {
+        int_digits.parse().ok()?
+    };
     let mut frac: String = frac_part.chars().take(3).collect();
     while frac.len() < 3 {
         frac.push('0');
@@ -101,8 +113,18 @@ pub fn parse_amount(raw: &str) -> Option<Cents> {
 }
 
 const MONTHS: [&str; 12] = [
-    "janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre",
-    "novembre", "decembre",
+    "janvier",
+    "fevrier",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "aout",
+    "septembre",
+    "octobre",
+    "novembre",
+    "decembre",
 ];
 
 /// Lit une date isolée : 31/12/2026, 31/12/26, 2026-12-31, 31-12-2026, 31.12.2026,
@@ -110,20 +132,24 @@ const MONTHS: [&str; 12] = [
 pub fn parse_date(raw: &str) -> Option<NaiveDate> {
     let s = raw.trim().trim_matches('"');
     // année sur 2 chiffres : à traiter avant %Y, qui accepterait « 26 » comme l'an 26
-    if s.len() == 8 && s.as_bytes()[5] == b'/'
-        && let Ok(d) = NaiveDate::parse_from_str(s, "%d/%m/%y") {
-            return Some(d);
-        }
+    if s.len() == 8
+        && s.as_bytes()[5] == b'/'
+        && let Ok(d) = NaiveDate::parse_from_str(s, "%d/%m/%y")
+    {
+        return Some(d);
+    }
     for fmt in ["%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%d.%m.%Y", "%Y/%m/%d"] {
         if let Ok(d) = NaiveDate::parse_from_str(s, fmt) {
             return Some(d);
         }
     }
     // Date ISO suivie d'une heure (2026-12-31T00:00:00)
-    if s.len() > 10 && s.as_bytes()[4] == b'-'
-        && let Ok(d) = NaiveDate::parse_from_str(&s[..10], "%Y-%m-%d") {
-            return Some(d);
-        }
+    if s.len() > 10
+        && s.as_bytes()[4] == b'-'
+        && let Ok(d) = NaiveDate::parse_from_str(&s[..10], "%Y-%m-%d")
+    {
+        return Some(d);
+    }
     if s.len() >= 8 && s[..8].chars().all(|c| c.is_ascii_digit()) {
         return NaiveDate::parse_from_str(&s[..8], "%Y%m%d").ok();
     }
@@ -131,7 +157,11 @@ pub fn parse_date(raw: &str) -> Option<NaiveDate> {
     let parts: Vec<&str> = n.split(' ').collect();
     if parts.len() == 3 {
         let day: u32 = parts[0].trim_end_matches("er").parse().ok()?;
-        let month = MONTHS.iter().position(|m| parts[1].trim_end_matches('.').len() >= 3 && m.starts_with(parts[1].trim_end_matches('.')))? as u32 + 1;
+        let month = MONTHS.iter().position(|m| {
+            parts[1].trim_end_matches('.').len() >= 3
+                && m.starts_with(parts[1].trim_end_matches('.'))
+        })? as u32
+            + 1;
         let year: i32 = parts[2].parse().ok()?;
         return NaiveDate::from_ymd_opt(year, month, day);
     }
@@ -141,7 +171,9 @@ pub fn parse_date(raw: &str) -> Option<NaiveDate> {
 /// Toutes les dates trouvées dans une ligne de texte libre, avec leur position.
 pub fn find_dates(line: &str) -> Vec<(usize, NaiveDate)> {
     let re = date_regex();
-    re.find_iter(line).filter_map(|m| parse_date(m.as_str()).map(|d| (m.start(), d))).collect()
+    re.find_iter(line)
+        .filter_map(|m| parse_date(m.as_str()).map(|d| (m.start(), d)))
+        .collect()
 }
 
 /// Tous les montants « avec centimes » trouvés dans une ligne de texte libre.
@@ -226,9 +258,15 @@ mod tests {
         assert_eq!(find_dates(line)[0].1, d("2026-10-31"));
         assert_eq!(find_amounts(line).last().unwrap().1, 123456);
         assert_eq!(find_amounts("Compte n° 12345678 année 2026"), vec![]);
-        let v: Vec<i64> = find_amounts("au 30/09/2026 123 456,78").into_iter().map(|a| a.1).collect();
+        let v: Vec<i64> = find_amounts("au 30/09/2026 123 456,78")
+            .into_iter()
+            .map(|a| a.1)
+            .collect();
         assert_eq!(v, vec![12345678]);
-        let v: Vec<i64> = find_amounts("Total 545,00 300,00").into_iter().map(|a| a.1).collect();
+        let v: Vec<i64> = find_amounts("Total 545,00 300,00")
+            .into_iter()
+            .map(|a| a.1)
+            .collect();
         assert_eq!(v, vec![54500, 30000]);
     }
 

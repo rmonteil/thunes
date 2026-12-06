@@ -23,7 +23,9 @@ pub fn numbers_in(text: &str) -> Vec<Found> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < chars.len() {
-        if !chars[i].is_ascii_digit() || (i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_')) {
+        if !chars[i].is_ascii_digit()
+            || (i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_'))
+        {
             i += 1;
             continue;
         }
@@ -31,12 +33,15 @@ pub fn numbers_in(text: &str) -> Vec<Found> {
         let mut raw = String::new();
         while i < chars.len() {
             let c = chars[i];
-            let separator = (c == '.' || c == ',') && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit());
+            let separator =
+                (c == '.' || c == ',') && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit());
             if c.is_ascii_digit() || separator {
                 raw.push(c);
                 i += 1;
             } else if is_space(c)
-                && chars.get(i + 1..i + 4).is_some_and(|g| g.iter().all(|d| d.is_ascii_digit()))
+                && chars
+                    .get(i + 1..i + 4)
+                    .is_some_and(|g| g.iter().all(|d| d.is_ascii_digit()))
                 && !chars.get(i + 4).is_some_and(|d| d.is_ascii_digit())
                 && raw.chars().rev().take_while(|d| d.is_ascii_digit()).count() <= 3
             {
@@ -52,7 +57,10 @@ pub fn numbers_in(text: &str) -> Vec<Found> {
         while chars.get(j).is_some_and(|c| is_space(*c)) {
             j += 1;
         }
-        let rest: String = chars[j..chars.len().min(j + 8)].iter().collect::<String>().to_lowercase();
+        let rest: String = chars[j..chars.len().min(j + 8)]
+            .iter()
+            .collect::<String>()
+            .to_lowercase();
         let mult = if rest.starts_with("k€") || rest.starts_with("k ") || rest == "k" {
             1_000.0
         } else if rest.starts_with("m€") || rest.starts_with("million") {
@@ -65,7 +73,10 @@ pub fn numbers_in(text: &str) -> Vec<Found> {
         if mult != 1.0 {
             values = values.into_iter().map(|v| v * mult).collect();
         }
-        out.push(Found { text: chars[start..i].iter().collect::<String>().trim().to_owned(), values });
+        out.push(Found {
+            text: chars[start..i].iter().collect::<String>().trim().to_owned(),
+            values,
+        });
     }
     out
 }
@@ -78,7 +89,11 @@ fn readings(raw: &str) -> Vec<f64> {
     let mut v = Vec::new();
     if has_dot && has_comma {
         // Le dernier séparateur est la décimale.
-        let (thousands, decimal) = if raw.rfind('.') > raw.rfind(',') { (',', '.') } else { ('.', ',') };
+        let (thousands, decimal) = if raw.rfind('.') > raw.rfind(',') {
+            (',', '.')
+        } else {
+            ('.', ',')
+        };
         v.extend(parse(raw.replace(thousands, "").replace(decimal, ".")));
     } else if has_dot || has_comma {
         let sep = if has_dot { '.' } else { ',' };
@@ -122,7 +137,9 @@ fn matches(x: f64, known: &[f64]) -> bool {
         let tol = (0.5f64).max(b.abs() * 0.01);
         (a - b).abs() <= tol || (a.abs() - b.abs()).abs() <= tol
     };
-    known.iter().any(|&k| close(x, k) || (k.abs() <= 2.0 && close(x, k * 100.0)))
+    known
+        .iter()
+        .any(|&k| close(x, k) || (k.abs() <= 2.0 && close(x, k * 100.0)))
 }
 
 /// Nombres de la réponse qu'on ne retrouve ni dans les résultats des outils ni
@@ -135,11 +152,17 @@ pub fn unverified(answer: &str, question: &str, known: &[f64]) -> Vec<String> {
     }
     let mut out: Vec<String> = Vec::new();
     for f in numbers_in(answer) {
-        let trivial = f.values.iter().all(|v| v.abs() < 13.0 || (v.fract() == 0.0 && (1900.0..=2100.0).contains(v)));
+        let trivial = f
+            .values
+            .iter()
+            .all(|v| v.abs() < 13.0 || (v.fract() == 0.0 && (1900.0..=2100.0).contains(v)));
         if trivial {
             continue;
         }
-        let ok = f.values.iter().any(|&v| matches(v, known) || asked.iter().any(|&a| (a - v).abs() < 1e-9));
+        let ok = f
+            .values
+            .iter()
+            .any(|&v| matches(v, known) || asked.iter().any(|&a| (a - v).abs() < 1e-9));
         if !ok && !out.contains(&f.text) {
             out.push(f.text);
         }
@@ -158,7 +181,10 @@ mod tests {
 
     #[test]
     fn lit_les_nombres_a_la_francaise() {
-        assert_eq!(vals("Tu as 12 345,67 € et 3,5 %"), vec![vec![12_345.67], vec![3.5]]);
+        assert_eq!(
+            vals("Tu as 12 345,67 € et 3,5 %"),
+            vec![vec![12_345.67], vec![3.5]]
+        );
         assert_eq!(vals("12\u{202f}345 €"), vec![vec![12_345.0]]);
         assert_eq!(vals("environ 12 k€"), vec![vec![12_000.0]]);
         assert_eq!(vals("1,2 M€"), vec![vec![1_200_000.0]]);

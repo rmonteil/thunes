@@ -67,7 +67,14 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { tray: true, reminders: true, background_sync: true, sync_hours: MIN_SYNC_HOURS, hint_shown: false, muted: vec![] }
+        Self {
+            tray: true,
+            reminders: true,
+            background_sync: true,
+            sync_hours: MIN_SYNC_HOURS,
+            hint_shown: false,
+            muted: vec![],
+        }
     }
 }
 
@@ -117,18 +124,27 @@ impl Background {
 
     fn save(&self, prefs: Prefs) -> Result<()> {
         std::fs::create_dir_all(&self.dir)?;
-        write_atomic(&self.dir.join(PREFS_FILE), &serde_json::to_vec_pretty(&prefs).expect("JSON"))?;
+        write_atomic(
+            &self.dir.join(PREFS_FILE),
+            &serde_json::to_vec_pretty(&prefs).expect("JSON"),
+        )?;
         *self.prefs.lock().expect("verrou empoisonné") = prefs;
         Ok(())
     }
 
     fn agenda(&self) -> Agenda {
-        std::fs::read_to_string(self.dir.join(AGENDA_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        std::fs::read_to_string(self.dir.join(AGENDA_FILE))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
     }
 
     fn save_agenda(&self, a: &Agenda) {
         let _ = std::fs::create_dir_all(&self.dir);
-        let _ = write_atomic(&self.dir.join(AGENDA_FILE), &serde_json::to_vec(a).expect("JSON"));
+        let _ = write_atomic(
+            &self.dir.join(AGENDA_FILE),
+            &serde_json::to_vec(a).expect("JSON"),
+        );
     }
 
     fn tray_active(&self) -> bool {
@@ -154,7 +170,9 @@ pub fn show_window(app: &AppHandle) {
 
 /// Fermer la fenêtre : avec l'icône, Thunes continue en arrière-plan.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    let WindowEvent::CloseRequested { api, .. } = event else { return };
+    let WindowEvent::CloseRequested { api, .. } = event else {
+        return;
+    };
     let app = window.app_handle();
     let bg = app.state::<Background>();
     if bg.quitting.load(Ordering::SeqCst) || !bg.tray_active() {
@@ -168,7 +186,10 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         lock_vault(app);
     }
     if !prefs.hint_shown {
-        let _ = bg.save(Prefs { hint_shown: true, ..prefs.clone() });
+        let _ = bg.save(Prefs {
+            hint_shown: true,
+            ..prefs.clone()
+        });
         let body = if prefs.background_sync {
             "Thunes reste dans la barre système pour synchroniser tes comptes et te rappeler les échéances. Pour le quitter : clic sur l'icône, « Quitter Thunes »."
         } else {
@@ -179,7 +200,10 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 fn lock_vault(app: &AppHandle) {
-    *app.state::<AppState>().store.lock().expect("verrou empoisonné") = None;
+    *app.state::<AppState>()
+        .store
+        .lock()
+        .expect("verrou empoisonné") = None;
     let _ = app.emit("vault-locked", ());
 }
 
@@ -213,13 +237,20 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "lock" => lock_vault(app),
             "quit" => {
-                app.state::<Background>().quitting.store(true, Ordering::SeqCst);
+                app.state::<Background>()
+                    .quitting
+                    .store(true, Ordering::SeqCst);
                 app.exit(0);
             }
             _ => {}
         })
         .on_tray_icon_event(|tray, e| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = e
+            {
                 show_window(tray.app_handle());
             }
         });
@@ -262,13 +293,20 @@ fn set_tooltip(app: &AppHandle, text: &str) {
 fn notify(app: &AppHandle, title: &str, body: &str, open_gaps: bool) {
     let app = app.clone();
     let (title, body) = if app.state::<Background>().discreet.load(Ordering::SeqCst) {
-        (reminders::mask_amounts(title), reminders::mask_amounts(body))
+        (
+            reminders::mask_amounts(title),
+            reminders::mask_amounts(body),
+        )
     } else {
         (title.to_string(), body.to_string())
     };
     std::thread::spawn(move || {
         let mut n = notify_rust::Notification::new();
-        n.appname("Thunes").summary(&title).body(&body).icon("thunes").action("default", "Ouvrir Thunes");
+        n.appname("Thunes")
+            .summary(&title)
+            .body(&body)
+            .icon("thunes")
+            .action("default", "Ouvrir Thunes");
         #[cfg(all(unix, not(target_os = "macos")))]
         n.hint(notify_rust::Hint::DesktopEntry("Thunes".into()));
         match n.show() {
@@ -296,13 +334,29 @@ fn reminders_unlocked(app: &AppHandle, now: DateTime<Local>, silent: bool) -> Re
     let muted = app.state::<Background>().prefs().muted;
     let (message, days) = state.with_store(|s| {
         let report = crate::gaps::report(s, today)?;
-        let mut sent: Sent = s.get_setting(SENT_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
-        let due = if silent { vec![] } else { reminders::due(&report, &sent, today, &muted) };
+        let mut sent: Sent = s
+            .get_setting(SENT_KEY)?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default();
+        let due = if silent {
+            vec![]
+        } else {
+            reminders::due(&report, &sent, today, &muted)
+        };
         let message = reminders::message(&due);
         reminders::mark_sent(&mut sent, &report, &due, today);
         s.set_setting(SENT_KEY, &serde_json::to_string(&sent).expect("JSON"))?;
         let days = crate::gaps::with_inputs(s, today, |base| {
-            reminders::agenda_by_family(|day| thunes_core::gaps::report(&thunes_core::gaps::Inputs { today: day, ..*base }), &sent, today)
+            reminders::agenda_by_family(
+                |day| {
+                    thunes_core::gaps::report(&thunes_core::gaps::Inputs {
+                        today: day,
+                        ..*base
+                    })
+                },
+                &sent,
+                today,
+            )
         })?;
         Ok((message, days))
     })?;
@@ -311,7 +365,9 @@ fn reminders_unlocked(app: &AppHandle, now: DateTime<Local>, silent: bool) -> Re
     agenda.dates = reminders::agenda_dates(&days, &muted);
     *bg.days.lock().expect("verrou empoisonné") = days;
     // Ce qui vient d'être dit en détail n'a pas à être redit coffre verrouillé.
-    agenda.notified.retain(|d| (today - *d).num_days() <= reminders::HORIZON_DAYS);
+    agenda
+        .notified
+        .retain(|d| (today - *d).num_days() <= reminders::HORIZON_DAYS);
     agenda.notified.insert(today);
     bg.save_agenda(&agenda);
     if let Some((title, body)) = message {
@@ -340,16 +396,29 @@ fn reminders_locked(app: &AppHandle, today: NaiveDate) {
 
 /// Une connexion attend une synchro depuis plus de `hours` heures.
 fn sync_due(app: &AppHandle, hours: u32) -> bool {
-    let links = app.state::<AppState>().with_store(|s| s.list_links()).unwrap_or_default();
+    let links = app
+        .state::<AppState>()
+        .with_store(|s| s.list_links())
+        .unwrap_or_default();
     let limit = chrono::Duration::hours(i64::from(hours.max(MIN_SYNC_HOURS)));
-    links.iter().filter(|l| l.status != LinkStatus::Expired).any(|l| {
-        l.last_sync_at
-            .as_deref()
-            .and_then(|t| DateTime::parse_from_rfc3339(t).ok().map(|d| d.with_timezone(&Utc)).or_else(|| {
-                chrono::NaiveDateTime::parse_from_str(t.get(..19)?, "%Y-%m-%d %H:%M:%S").ok().map(|n| n.and_utc())
-            }))
-            .is_none_or(|d| Utc::now() - d > limit)
-    })
+    links
+        .iter()
+        .filter(|l| l.status != LinkStatus::Expired)
+        .any(|l| {
+            l.last_sync_at
+                .as_deref()
+                .and_then(|t| {
+                    DateTime::parse_from_rfc3339(t)
+                        .ok()
+                        .map(|d| d.with_timezone(&Utc))
+                        .or_else(|| {
+                            chrono::NaiveDateTime::parse_from_str(t.get(..19)?, "%Y-%m-%d %H:%M:%S")
+                                .ok()
+                                .map(|n| n.and_utc())
+                        })
+                })
+                .is_none_or(|d| Utc::now() - d > limit)
+        })
 }
 
 #[derive(Clone, Serialize)]
@@ -371,10 +440,22 @@ async fn sync_now(app: &AppHandle, manual: bool) {
     let tooltip = format!("Thunes · synchronisé à {}", Local::now().format("%H:%M"));
     set_tooltip(app, &tooltip);
     if let Ok(reports) = result {
-        let failed: Vec<String> = reports.iter().filter(|r| !r.ok).map(|r| r.label.clone()).collect();
+        let failed: Vec<String> = reports
+            .iter()
+            .filter(|r| !r.ok)
+            .map(|r| r.label.clone())
+            .collect();
         let ok = reports.len() - failed.len();
-        if manual && !app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false)) {
-            let body = if failed.is_empty() { format!("{ok} connexion(s) à jour.") } else { format!("En erreur : {}.", failed.join(", ")) };
+        if manual
+            && !app
+                .get_webview_window("main")
+                .is_some_and(|w| w.is_visible().unwrap_or(false))
+        {
+            let body = if failed.is_empty() {
+                format!("{ok} connexion(s) à jour.")
+            } else {
+                format!("En erreur : {}.", failed.join(", "))
+            };
             notify(app, "Synchronisation terminée", &body, !failed.is_empty());
         }
         let _ = app.emit("background-synced", Synced { ok, failed });
@@ -450,17 +531,29 @@ pub fn background_settings(app: AppHandle, bg: State<'_, Background>) -> Backgro
         prefs: bg.prefs(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         tray_available: bg.tray_ok.load(Ordering::SeqCst),
-        last_auto_sync: bg.last_auto_sync.lock().expect("verrou empoisonné").map(|d| d.to_rfc3339()),
+        last_auto_sync: bg
+            .last_auto_sync
+            .lock()
+            .expect("verrou empoisonné")
+            .map(|d| d.to_rfc3339()),
         next_reminder: bg.agenda().dates.range(today..).next().copied(),
         next_by_family: reminders::next_by_family(&bg.days.lock().expect("verrou empoisonné")),
     }
 }
 
 #[tauri::command]
-pub fn set_background_settings(app: AppHandle, bg: State<'_, Background>, prefs: Prefs) -> Result<BackgroundView> {
+pub fn set_background_settings(
+    app: AppHandle,
+    bg: State<'_, Background>,
+    prefs: Prefs,
+) -> Result<BackgroundView> {
     let hint_shown = bg.prefs().hint_shown;
     let muted = prefs.muted.clone();
-    bg.save(Prefs { sync_hours: prefs.sync_hours.clamp(MIN_SYNC_HOURS, 48), hint_shown, ..prefs })?;
+    bg.save(Prefs {
+        sync_hours: prefs.sync_hours.clamp(MIN_SYNC_HOURS, 48),
+        hint_shown,
+        ..prefs
+    })?;
     // Familles coupées ou rétablies : l'agenda du coffre verrouillé suit tout de suite.
     let days = bg.days.lock().expect("verrou empoisonné").clone();
     if !days.is_empty() {
@@ -490,12 +583,20 @@ pub fn discreet_mode(bg: State<'_, Background>) -> bool {
 pub fn set_discreet_mode(bg: State<'_, Background>, on: bool) -> Result<()> {
     bg.discreet.store(on, Ordering::SeqCst);
     std::fs::create_dir_all(&bg.dir)?;
-    write_atomic(&bg.dir.join(DISCREET_FILE), serde_json::json!({ "discreet": on }).to_string().as_bytes())?;
+    write_atomic(
+        &bg.dir.join(DISCREET_FILE),
+        serde_json::json!({ "discreet": on }).to_string().as_bytes(),
+    )?;
     Ok(())
 }
 
 /// Notification d'essai, pour vérifier que le bureau les affiche.
 #[tauri::command]
 pub fn test_reminder(app: AppHandle) {
-    notify(&app, "Les rappels de Thunes fonctionnent", "C'est ici qu'apparaîtront tes échéances : versement PER, déclaration, sauvegarde, accord bancaire à renouveler…", false);
+    notify(
+        &app,
+        "Les rappels de Thunes fonctionnent",
+        "C'est ici qu'apparaîtront tes échéances : versement PER, déclaration, sauvegarde, accord bancaire à renouveler…",
+        false,
+    );
 }

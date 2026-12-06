@@ -100,7 +100,7 @@
           <h3>Comparé à… <Help topic="glossary.comparaison" /></h3>
           <span class="muted small">Rendement global {pct(r.irr)}/an</span>
         </div>
-        <p class="small">Depuis {year(cmp.since)}, tes versements nets de {money0(cmp.invested_cents)} valent {money0(cmp.value_cents)}. Gain obtenu, et celui des mêmes versements aux mêmes dates :</p>
+        <p class="small">Depuis {year(cmp.since)}, tes versements nets de {money0(cmp.invested_cents)} valent {money0(cmp.value_cents)}. Gain obtenu, et celui des mêmes versements aux mêmes dates :<span class="muted"> (seulement les placements dont on connaît la date de chaque versement : c'est pourquoi ce gain diffère de la plus-value latente plus haut)</span></p>
         <ul class="bars">
           <li class="mine"><span>Tes placements</span><span class="bar"><i style:width={barW(cmp.value_cents)}></i></span><span class="num" class:down={cmp.value_cents < cmp.invested_cents}>{signed(cmp.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(cmp.irr)}/an</span></li>
           {#each cmp.benchmarks as b (b.code)}

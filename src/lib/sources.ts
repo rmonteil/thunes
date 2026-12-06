@@ -85,6 +85,12 @@ export const SOURCES = {
   micro_seuils: { label: "Seuils du régime micro", site: SPE, url: spe("F32353") },
   tva_franchise: { label: "Franchise en base de TVA", site: SPE, url: spe("F21746") },
   cfp: { label: "Contribution à la formation professionnelle", site: SPE, url: spe("F23459") },
+  // Crédit
+  hcsf: {
+    label: "Taux d'effort de 35 % au plus et durée de 25 ans (décision D-HCSF-2021-7, réponse du ministre publiée au JO du 9 janvier 2024)",
+    site: "assemblee-nationale.fr",
+    url: "https://www.assemblee-nationale.fr/dyn/16/questions/QANR5L16QE13486",
+  },
   // Comptes en devises
   bce_taux: {
     label: "Taux de change de référence de l'euro (publiés chaque jour ouvré vers 16 h)",

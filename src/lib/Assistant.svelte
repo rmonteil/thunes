@@ -124,6 +124,19 @@
   const gb = (b: number | null) => (b ? `${(b / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Go` : "");
   const engineName = (s: AssistantSettings | AssistantFound) =>
     ("kind" in s ? s.kind : s.engine) === "ollama" ? "Ollama" : "serveur compatible OpenAI (llama.cpp, LM Studio…)";
+
+  /** Commande d'installation officielle sous Linux (ollama.com/download/linux, relue le 06/12/2026). */
+  const OLLAMA_INSTALL = "curl -fsSL https://ollama.com/install.sh | sh";
+  let copied = $state("");
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = text;
+      setTimeout(() => (copied === text ? (copied = "") : null), 2000);
+    } catch {
+      copied = "";
+    }
+  }
 </script>
 
 <section class="card intro">
@@ -177,14 +190,15 @@
       <ol class="steps">
         <li>
           Installe <button class="link" onclick={() => openUrl("https://ollama.com/download")}>Ollama</button> (gratuit, licence MIT), le plus simple
-          pour faire tourner un modèle chez soi.
+          pour faire tourner un modèle chez soi. Sous Linux, d'après sa page de téléchargement, une commande à coller dans un terminal suffit :
+          <span class="cmd"><code>{OLLAMA_INSTALL}</code><button class="btn small" onclick={() => copy(OLLAMA_INSTALL)}>{copied === OLLAMA_INSTALL ? "Copié ✓" : "Copier"}</button></span>
         </li>
         <li>
           Dans un terminal, télécharge un modèle qui sait consulter des outils :
           <ul class="suggest">
             {#each SUGGESTED_MODELS as s (s.name)}
               <li>
-                <code>ollama pull {s.name}</code>
+                <span class="cmd"><code>ollama pull {s.name}</code><button class="btn small" onclick={() => copy(`ollama pull ${s.name}`)}>{copied === `ollama pull ${s.name}` ? "Copié ✓" : "Copier"}</button></span>
                 <span class="muted small">— {s.size}, licence {s.license}. {s.who}
                   <button class="link" onclick={() => openUrl(s.url)}>Fiche du modèle</button></span>
               </li>
@@ -308,4 +322,5 @@
   .tiny { font-size: 11.5px; }
   .ask { display: flex; gap: 8px; align-items: flex-end; }
   .ask textarea { flex: 1; resize: vertical; min-height: 44px; font: inherit; }
+  .cmd { display: inline-flex; align-items: center; gap: 8px; margin: 2px 0; }
 </style>

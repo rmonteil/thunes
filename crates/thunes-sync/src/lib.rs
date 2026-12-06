@@ -7,13 +7,13 @@
 
 pub mod binance;
 pub mod coinbase;
-pub mod prices;
-pub mod quotes;
 pub mod enable_banking;
-pub mod fx;
 pub mod error;
+pub mod fx;
 pub mod jwt;
 pub mod llm;
+pub mod prices;
+pub mod quotes;
 
 pub use error::{Result, SyncError};
 

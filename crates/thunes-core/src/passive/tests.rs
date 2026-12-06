@@ -21,11 +21,27 @@ fn acc(id: i64, kind: AccountKind) -> Account {
 }
 
 fn val(account_id: i64, date: &str, value: Cents) -> Valuation {
-    Valuation { id: 0, account_id, date: d(date), value_cents: value, source: "manual".into(), invested_cents: None }
+    Valuation {
+        id: 0,
+        account_id,
+        date: d(date),
+        value_cents: value,
+        source: "manual".into(),
+        invested_cents: None,
+    }
 }
 
 fn op(account_id: i64, date: &str, label: &str, amount: Cents) -> Operation {
-    Operation { account_id, date: d(date), label: label.into(), counterparty: None, amount_cents: amount, category: None, splits: vec![], split: None }
+    Operation {
+        account_id,
+        date: d(date),
+        label: label.into(),
+        counterparty: None,
+        amount_cents: amount,
+        category: None,
+        splits: vec![],
+        split: None,
+    }
 }
 
 fn div(account_id: i64, date: &str, net: Cents, tax: Cents) -> SecTx {
@@ -116,7 +132,10 @@ fn livret_a_interest_follows_rate_changes_by_quinzaine() {
     let r = f.run();
     // 2025 : 2 quinzaines à 3 %, 12 à 2,4 %, 10 à 1,7 %.
     let expected: f64 = 10_000_00.0 * (2.0 * 0.03 + 12.0 * 0.024 + 10.0 * 0.017) / 24.0;
-    assert_eq!(year(&r, 2025).split.interest_cents, expected.round() as Cents);
+    assert_eq!(
+        year(&r, 2025).split.interest_cents,
+        expected.round() as Cents
+    );
     assert!(!year(&r, 2025).partial);
     // 12 prochains mois au taux du jour (1,5 % en mars 2026).
     assert_eq!(r.next_12m.interest_cents, 150_00);
@@ -129,18 +148,29 @@ fn deposit_waits_for_next_quinzaine_and_withdrawal_loses_current_one() {
         let mut f = F::new("2026-01-20");
         f.account(1, AccountKind::Ldds);
         f.valuations.push(val(1, "2025-12-31", 0));
-        f.op(op(1, "2025-01-01", "VIR SOLDE INITIAL", 5_000_00), OpCategory::Interne);
+        f.op(
+            op(1, "2025-01-01", "VIR SOLDE INITIAL", 5_000_00),
+            OpCategory::Interne,
+        );
         f.op(op(1, deposit_day, "VIR", amount), OpCategory::Interne);
         // L'ancre : le solde du 31/12/2025.
         f.valuations[0].value_cents = 5_000_00 + amount;
         f.run()
     };
-    let on_15 = year(&base("2025-03-15", 2_400_00), 2025).split.interest_cents;
-    let on_16 = year(&base("2025-03-16", 2_400_00), 2025).split.interest_cents;
+    let on_15 = year(&base("2025-03-15", 2_400_00), 2025)
+        .split
+        .interest_cents;
+    let on_16 = year(&base("2025-03-16", 2_400_00), 2025)
+        .split
+        .interest_cents;
     // Une quinzaine d'écart : 2 400 € × 2,4 % ÷ 24 = 2,40 €.
     assert_eq!(on_15 - on_16, 2_40);
-    let out_15 = year(&base("2025-03-15", -2_400_00), 2025).split.interest_cents;
-    let out_16 = year(&base("2025-03-16", -2_400_00), 2025).split.interest_cents;
+    let out_15 = year(&base("2025-03-15", -2_400_00), 2025)
+        .split
+        .interest_cents;
+    let out_16 = year(&base("2025-03-16", -2_400_00), 2025)
+        .split
+        .interest_cents;
     // Retirer le 16 plutôt que le 15 garde la quinzaine du 1er au 15.
     assert_eq!(out_16 - out_15, 2_40);
 }
@@ -151,14 +181,22 @@ fn bank_statement_interest_wins_over_estimate() {
     f.account(1, AccountKind::LivretA);
     f.valuations.push(val(1, "2026-01-31", 10_215_00));
     f.op(op(1, "2024-12-01", "VIR", 10_000_00), OpCategory::Interne);
-    f.op(op(1, "2025-12-31", "INTERETS 2025", 215_00), OpCategory::Inconnu);
+    f.op(
+        op(1, "2025-12-31", "INTERETS 2025", 215_00),
+        OpCategory::Inconnu,
+    );
     let r = f.run();
     let y = year(&r, 2025);
     assert_eq!(y.split.interest_cents, 215_00);
     assert!(y.interest_from_bank);
     assert_eq!(r.livrets[0].last_year_paid_cents, Some(215_00));
     // Mois : la forme estimée, recalée sur le relevé.
-    let sum: Cents = r.months.iter().filter(|m| m.month.starts_with("2025")).map(|m| m.split.interest_cents).sum();
+    let sum: Cents = r
+        .months
+        .iter()
+        .filter(|m| m.month.starts_with("2025"))
+        .map(|m| m.split.interest_cents)
+        .sum();
     assert!((sum - 215_00).abs() <= 12);
 }
 
@@ -170,9 +208,15 @@ fn dividends_from_notices_are_not_counted_twice() {
     f.sec_txs.push(div(2, "2026-05-28", 85_00, 0));
     f.sec_txs.push(div(2, "2025-09-15", 40_00, 0));
     // Le même dividende vu sur le relevé du PEA : déjà compté.
-    f.op(op(2, "2026-05-29", "DIVIDENDE TOTALENERGIES", 85_00), OpCategory::Revenu(IncomeKind::Dividendes));
+    f.op(
+        op(2, "2026-05-29", "DIVIDENDE TOTALENERGIES", 85_00),
+        OpCategory::Revenu(IncomeKind::Dividendes),
+    );
     // Un dividende sur un compte sans avis : compté.
-    f.op(op(3, "2026-04-10", "DIVIDENDE AIR LIQUIDE", 30_00), OpCategory::Revenu(IncomeKind::Dividendes));
+    f.op(
+        op(3, "2026-04-10", "DIVIDENDE AIR LIQUIDE", 30_00),
+        OpCategory::Revenu(IncomeKind::Dividendes),
+    );
     let r = f.run();
     assert_eq!(r.dividends.source, Source::Operations);
     assert_eq!(r.dividends.last_12m_cents, 155_00);
@@ -187,7 +231,10 @@ fn rents_from_operations_then_budget() {
     let mut f = F::new("2026-06-30");
     f.account(3, AccountKind::CompteCourant);
     for m in 1..=6 {
-        f.op(op(3, &format!("2026-{m:02}-05"), "VIR M DUPONT", 800_00), OpCategory::Revenu(IncomeKind::Loyers));
+        f.op(
+            op(3, &format!("2026-{m:02}-05"), "VIR M DUPONT", 800_00),
+            OpCategory::Revenu(IncomeKind::Loyers),
+        );
     }
     let r = f.run();
     assert_eq!(r.rents.source, Source::Operations);
@@ -198,16 +245,26 @@ fn rents_from_operations_then_budget() {
     assert!((r.coverage_gross.unwrap() - 0.2).abs() < 1e-9);
     // Après 20 % de charges et le micro-foncier (tranche à 0 % : 17,2 % sur 70 %) :
     // 400 × (0,8 − 0,7 × 0,172) = 271,84 € par mois
-    assert!((r.coverage.unwrap() - 271.84 / 2_000.0).abs() < 1e-4, "{:?}", r.coverage);
+    assert!(
+        (r.coverage.unwrap() - 271.84 / 2_000.0).abs() < 1e-4,
+        "{:?}",
+        r.coverage
+    );
     // Tranche à 30 % : 400 × (0,8 − 0,7 × 0,472) = 187,84 € par mois
     let mut t = F::new("2026-06-30");
     t.account(3, AccountKind::CompteCourant);
     for m in 1..=6 {
-        t.op(op(3, &format!("2026-{m:02}-05"), "VIR M DUPONT", 800_00), OpCategory::Revenu(IncomeKind::Loyers));
+        t.op(
+            op(3, &format!("2026-{m:02}-05"), "VIR M DUPONT", 800_00),
+            OpCategory::Revenu(IncomeKind::Loyers),
+        );
     }
     t.tmi = 0.30;
     let r30 = t.run();
-    assert_eq!(r30.next_12m_after_tax.rents_cents, (4_800_00.0_f64 * (0.8 - 0.7 * 0.472)).round() as Cents);
+    assert_eq!(
+        r30.next_12m_after_tax.rents_cents,
+        (4_800_00.0_f64 * (0.8 - 0.7 * 0.472)).round() as Cents
+    );
 
     let mut g = F::new("2026-06-30");
     g.profile.incomes.push(IncomeLine {
@@ -259,14 +316,41 @@ fn regulated_rates() {
     assert_eq!(rates::lep_rate(d("2014-09-01")), 0.0125);
     assert_eq!(rates::lep_rate(d("2019-12-31")), 0.0125);
     assert_eq!(rates::cel_rate(d("2023-03-01")), 0.02);
-    let meta = crate::finance::profile::AccountMeta { opened_on: Some(d("2010-05-01")), ..Default::default() };
-    assert_eq!(livret_rate(AccountKind::Pel, d("2026-01-01"), Some(&meta)), (0.035, RateSource::Ouverture));
-    let recent = crate::finance::profile::AccountMeta { opened_on: Some(d("2011-06-01")), ..Default::default() };
+    let meta = crate::finance::profile::AccountMeta {
+        opened_on: Some(d("2010-05-01")),
+        ..Default::default()
+    };
+    assert_eq!(
+        livret_rate(AccountKind::Pel, d("2026-01-01"), Some(&meta)),
+        (0.035, RateSource::Ouverture)
+    );
+    let recent = crate::finance::profile::AccountMeta {
+        opened_on: Some(d("2011-06-01")),
+        ..Default::default()
+    };
     // PEL de plus de 15 ans : livret ordinaire, taux supposé de la banque et intérêts imposés
-    assert_eq!(livret_rate(AccountKind::Pel, d("2026-07-01"), Some(&recent)), (rates::DEFAULT_OTHER_RATE, RateSource::Suppose));
-    assert_eq!(rates::tax_rate(AccountKind::Pel, Some(d("2011-06-01")), d("2026-07-01")), PFU_LIVRET);
-    assert_eq!(rates::tax_rate(AccountKind::Pel, Some(d("2011-06-01")), d("2026-05-01")), 0.172);
-    assert_eq!(livret_rate(AccountKind::AutreLivret, d("2026-01-01"), None), (rates::DEFAULT_OTHER_RATE, RateSource::Suppose));
-    assert_eq!(rates::tax_rate(AccountKind::AutreLivret, None, d("2026-01-01")), PFU_LIVRET);
-    assert_eq!(rates::tax_rate(AccountKind::Lep, None, d("2026-01-01")), 0.0);
+    assert_eq!(
+        livret_rate(AccountKind::Pel, d("2026-07-01"), Some(&recent)),
+        (rates::DEFAULT_OTHER_RATE, RateSource::Suppose)
+    );
+    assert_eq!(
+        rates::tax_rate(AccountKind::Pel, Some(d("2011-06-01")), d("2026-07-01")),
+        PFU_LIVRET
+    );
+    assert_eq!(
+        rates::tax_rate(AccountKind::Pel, Some(d("2011-06-01")), d("2026-05-01")),
+        0.172
+    );
+    assert_eq!(
+        livret_rate(AccountKind::AutreLivret, d("2026-01-01"), None),
+        (rates::DEFAULT_OTHER_RATE, RateSource::Suppose)
+    );
+    assert_eq!(
+        rates::tax_rate(AccountKind::AutreLivret, None, d("2026-01-01")),
+        PFU_LIVRET
+    );
+    assert_eq!(
+        rates::tax_rate(AccountKind::Lep, None, d("2026-01-01")),
+        0.0
+    );
 }

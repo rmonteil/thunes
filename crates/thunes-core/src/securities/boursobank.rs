@@ -50,7 +50,15 @@ pub struct ParsedDoc {
 
 impl ParsedDoc {
     fn empty(file: &str) -> Self {
-        Self { file: file.into(), kind: DocKind::Inconnu, txs: vec![], positions: vec![], envelope: None, date: None, notes: vec![] }
+        Self {
+            file: file.into(),
+            kind: DocKind::Inconnu,
+            txs: vec![],
+            positions: vec![],
+            envelope: None,
+            date: None,
+            notes: vec![],
+        }
     }
 }
 
@@ -64,13 +72,20 @@ pub fn parse_file(file: &str, bytes: &[u8]) -> ParsedDoc {
                 let text: Vec<String> = lines.iter().map(|l| l.text()).collect();
                 parse_text(file, &text.join("\n"))
             }
-            Ok(Ok(_)) => with_note(file, "ce PDF ne contient pas de texte (document scanné ?) : il ne peut pas être lu automatiquement"),
+            Ok(Ok(_)) => with_note(
+                file,
+                "ce PDF ne contient pas de texte (document scanné ?) : il ne peut pas être lu automatiquement",
+            ),
             _ => with_note(file, "PDF illisible"),
         };
     }
     let content = text::decode(bytes);
     let doc = parse_positions_csv(file, &content);
-    if doc.kind == DocKind::Inconnu { parse_text(file, &content) } else { doc }
+    if doc.kind == DocKind::Inconnu {
+        parse_text(file, &content)
+    } else {
+        doc
+    }
 }
 
 fn with_note(file: &str, note: &str) -> ParsedDoc {
@@ -89,7 +104,10 @@ fn envelope_in(text: &str) -> Option<String> {
         Some("PEA-PME".into())
     } else if n.contains("compte pea") || n.contains(" pea ") {
         Some("PEA".into())
-    } else if n.contains("compte titres ordinaire") || n.contains("compte-titres ordinaire") || n.contains(" cto ") {
+    } else if n.contains("compte titres ordinaire")
+        || n.contains("compte-titres ordinaire")
+        || n.contains(" cto ")
+    {
         Some("CTO".into())
     } else {
         None
@@ -105,12 +123,20 @@ pub fn parse_text(file: &str, text: &str) -> ParsedDoc {
         doc.kind = DocKind::Operations;
         doc.txs = coupons(text);
         if doc.txs.is_empty() {
-            doc.notes.push("relevé de coupons reconnu, mais aucune ligne de dividende n'a pu être lue".into());
+            doc.notes.push(
+                "relevé de coupons reconnu, mais aucune ligne de dividende n'a pu être lue".into(),
+            );
         }
         return doc;
     }
-    let notice = upper.contains("OPERATION DE BOURSE") || upper.contains("OPÉRATION DE BOURSE") || upper.contains("AVIS D'OPERE") || upper.contains("AVIS D'OPÉRÉ");
-    if notice && upper.contains("ISIN") && (upper.contains("COURS EXÉCUTÉ") || upper.contains("COURS EXECUTE")) {
+    let notice = upper.contains("OPERATION DE BOURSE")
+        || upper.contains("OPÉRATION DE BOURSE")
+        || upper.contains("AVIS D'OPERE")
+        || upper.contains("AVIS D'OPÉRÉ");
+    if notice
+        && upper.contains("ISIN")
+        && (upper.contains("COURS EXÉCUTÉ") || upper.contains("COURS EXECUTE"))
+    {
         doc.kind = DocKind::Operations;
         // Un fichier peut regrouper plusieurs avis.
         static SPLIT: OnceLock<Regex> = OnceLock::new();
@@ -133,7 +159,10 @@ pub fn parse_text(file: &str, text: &str) -> ParsedDoc {
 }
 
 fn number(raw: &str) -> Option<f64> {
-    let s: String = raw.chars().filter(|c| !c.is_whitespace() && *c != '\u{a0}' && *c != '\u{202f}').collect();
+    let s: String = raw
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '\u{a0}' && *c != '\u{202f}')
+        .collect();
     let s = s.replace(',', ".");
     s.parse::<f64>().ok().filter(|x| x.is_finite())
 }
@@ -152,29 +181,65 @@ fn trade(block: &str) -> Result<SecTx, String> {
     if !isin_valid(&isin) {
         return Err(format!("code ISIN {isin} illisible ou faux"));
     }
-    let side = re(&SIDE, r"\b(ACHAT|VENTE)\b").captures(&block.to_uppercase()).map(|c| c[1].to_owned()).ok_or("ni achat ni vente trouvé dans l'avis")?;
-    let kind = if side == "ACHAT" { TxKind::Achat } else { TxKind::Vente };
-    let price = re(&PRICE, r"(?i)cours\s+ex[ée]cut[ée]\s*:?\s*([0-9][0-9 \u{a0}]*(?:,[0-9]+)?)").captures(block).and_then(|c| number(&c[1]));
+    let side = re(&SIDE, r"\b(ACHAT|VENTE)\b")
+        .captures(&block.to_uppercase())
+        .map(|c| c[1].to_owned())
+        .ok_or("ni achat ni vente trouvé dans l'avis")?;
+    let kind = if side == "ACHAT" {
+        TxKind::Achat
+    } else {
+        TxKind::Vente
+    };
+    let price = re(
+        &PRICE,
+        r"(?i)cours\s+ex[ée]cut[ée]\s*:?\s*([0-9][0-9 \u{a0}]*(?:,[0-9]+)?)",
+    )
+    .captures(block)
+    .and_then(|c| number(&c[1]));
     // « 29/05/2024 400 NOM DE LA VALEUR » : date d'exécution, quantité, nom.
-    let line_re = re(&LINE, r"(?m)^\s*(\d{2}/\d{2}/\d{4})\s+(\d+(?:,\d+)?)\s+(\S.*?)\s*$");
+    let line_re = re(
+        &LINE,
+        r"(?m)^\s*(\d{2}/\d{2}/\d{4})\s+(\d+(?:,\d+)?)\s+(\S.*?)\s*$",
+    );
     let (date, quantity, name) = line_re
         .captures_iter(block)
         .find_map(|c| {
-            let name = c[3].split("Référence").next().unwrap_or("").split("Type d'ordre").next().unwrap_or("").trim().to_owned();
+            let name = c[3]
+                .split("Référence")
+                .next()
+                .unwrap_or("")
+                .split("Type d'ordre")
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_owned();
             let d = parse_date(&c[1])?;
             let q = number(&c[2])?;
-            (q > 0.0 && !name.is_empty() && !name.starts_with(|ch: char| ch.is_ascii_digit())).then_some((d, q, name))
+            (q > 0.0 && !name.is_empty() && !name.starts_with(|ch: char| ch.is_ascii_digit()))
+                .then_some((d, q, name))
         })
         .ok_or("date, quantité ou nom du titre introuvables dans l'avis")?;
-    let reference = re(&REF, r"(?i)r[ée]f[ée]rence\s*:\s*(\d{5,})").captures(block).map(|c| format!("ordre:{}", &c[1]));
+    let reference = re(&REF, r"(?i)r[ée]f[ée]rence\s*:\s*(\d{5,})")
+        .captures(block)
+        .map(|c| format!("ordre:{}", &c[1]));
     // Montants : du premier « Montant … brut » à « Sous réserve » : premier = brut, dernier = net.
     let lower = block.to_lowercase();
     let start = lower.find("montant").unwrap_or(0);
-    let end = lower[start..].find("sous réserve").map_or(block.len(), |e| start + e);
-    let amounts: Vec<Cents> = block[start..end].lines().flat_map(find_amounts).map(|(_, c)| c.abs()).collect();
+    let end = lower[start..]
+        .find("sous réserve")
+        .map_or(block.len(), |e| start + e);
+    let amounts: Vec<Cents> = block[start..end]
+        .lines()
+        .flat_map(find_amounts)
+        .map(|(_, c)| c.abs())
+        .collect();
     let computed = price.map(|p| (p * quantity * 100.0).round() as Cents);
     let gross = amounts.first().copied().or(computed);
-    let net = amounts.last().copied().or(gross).ok_or("montant de l'opération introuvable")?;
+    let net = amounts
+        .last()
+        .copied()
+        .or(gross)
+        .ok_or("montant de l'opération introuvable")?;
     let gross = gross.unwrap_or(net);
     let fees = match kind {
         TxKind::Achat => net - gross,
@@ -184,12 +249,17 @@ fn trade(block: &str) -> Result<SecTx, String> {
     if let Some(c) = computed
         && (c - gross).abs() > 100 + gross / 100
     {
-        return Err(format!("{name} : quantité × cours ({}) ne correspond pas au montant brut ({}) : avis à vérifier", euros(c), euros(gross)));
+        return Err(format!(
+            "{name} : quantité × cours ({}) ne correspond pas au montant brut ({}) : avis à vérifier",
+            euros(c),
+            euros(gross)
+        ));
     }
     Ok(SecTx {
         id: 0,
         account_id: 0,
-        reference: reference.unwrap_or_else(|| format!("{}:{date}:{isin}:{quantity}:{net}", kind.as_str())),
+        reference: reference
+            .unwrap_or_else(|| format!("{}:{date}:{isin}:{quantity}:{net}", kind.as_str())),
         isin,
         name,
         date,
@@ -211,16 +281,26 @@ fn euros(c: Cents) -> String {
 /// Lignes d'un relevé de coupons : « 15/02/2024 248 NOM (ISIN) brut … net ».
 fn coupons(text: &str) -> Vec<SecTx> {
     static LINE: OnceLock<Regex> = OnceLock::new();
-    let line_re = re(&LINE, r"(?m)^\s*(\d{2}/\d{2}/\d{4})\s+(\d+(?:,\d+)?)\s+(.+?)\s*\(([A-Z]{2}[A-Z0-9]{9}[0-9])\)\s*(.*)$");
+    let line_re = re(
+        &LINE,
+        r"(?m)^\s*(\d{2}/\d{2}/\d{4})\s+(\d+(?:,\d+)?)\s+(.+?)\s*\(([A-Z]{2}[A-Z0-9]{9}[0-9])\)\s*(.*)$",
+    );
     let mut out = vec![];
     for c in line_re.captures_iter(text) {
-        let (Some(date), Some(quantity)) = (parse_date(&c[1]), number(&c[2])) else { continue };
+        let (Some(date), Some(quantity)) = (parse_date(&c[1]), number(&c[2])) else {
+            continue;
+        };
         let isin = c[4].to_owned();
         if !isin_valid(&isin) {
             continue;
         }
-        let amounts: Vec<Cents> = find_amounts(&c[5]).into_iter().map(|(_, a)| a.abs()).collect();
-        let (Some(&gross), Some(&net)) = (amounts.first(), amounts.last()) else { continue };
+        let amounts: Vec<Cents> = find_amounts(&c[5])
+            .into_iter()
+            .map(|(_, a)| a.abs())
+            .collect();
+        let (Some(&gross), Some(&net)) = (amounts.first(), amounts.last()) else {
+            continue;
+        };
         out.push(SecTx {
             id: 0,
             account_id: 0,
@@ -244,31 +324,80 @@ fn coupons(text: &str) -> Vec<SecTx> {
 /// Fichier de positions (CSV) : colonnes reconnues en français ou en anglais.
 pub fn parse_positions_csv(file: &str, content: &str) -> ParsedDoc {
     let mut doc = ParsedDoc::empty(file);
-    let Some(header_line) = content.lines().find(|l| !l.trim().is_empty()) else { return doc };
-    let sep = [';', '\t', ','].into_iter().max_by_key(|s| header_line.matches(*s).count()).unwrap_or(';');
-    let cells = |l: &str| -> Vec<String> { l.split(sep).map(|c| c.trim().trim_matches('"').trim().to_owned()).collect() };
-    let header: Vec<String> = cells(header_line).iter().map(|h| text::normalize(h)).collect();
-    let col = |names: &[&str]| header.iter().position(|h| names.iter().any(|n| h == n));
-    let (Some(ci), Some(cq)) = (col(&["isin", "code isin", "code"]), col(&["quantity", "quantite", "qte", "nombre", "nombre de titres", "qty"])) else {
+    let Some(header_line) = content.lines().find(|l| !l.trim().is_empty()) else {
         return doc;
     };
-    let cn = col(&["name", "nom", "libelle", "valeur", "titre", "nom de la valeur"]);
-    let cp = col(&["buyingprice", "pru", "prix de revient", "prix de revient unitaire", "prix d'achat", "prix moyen", "cours moyen d'achat", "pam"]);
+    let sep = [';', '\t', ',']
+        .into_iter()
+        .max_by_key(|s| header_line.matches(*s).count())
+        .unwrap_or(';');
+    let cells = |l: &str| -> Vec<String> {
+        l.split(sep)
+            .map(|c| c.trim().trim_matches('"').trim().to_owned())
+            .collect()
+    };
+    let header: Vec<String> = cells(header_line)
+        .iter()
+        .map(|h| text::normalize(h))
+        .collect();
+    let col = |names: &[&str]| header.iter().position(|h| names.iter().any(|n| h == n));
+    let (Some(ci), Some(cq)) = (
+        col(&["isin", "code isin", "code"]),
+        col(&[
+            "quantity",
+            "quantite",
+            "qte",
+            "nombre",
+            "nombre de titres",
+            "qty",
+        ]),
+    ) else {
+        return doc;
+    };
+    let cn = col(&[
+        "name",
+        "nom",
+        "libelle",
+        "valeur",
+        "titre",
+        "nom de la valeur",
+    ]);
+    let cp = col(&[
+        "buyingprice",
+        "pru",
+        "prix de revient",
+        "prix de revient unitaire",
+        "prix d'achat",
+        "prix moyen",
+        "cours moyen d'achat",
+        "pam",
+    ]);
     let cl = col(&["lastprice", "cours", "dernier cours", "cours actuel"]);
     let num = |v: &[String], i: Option<usize>| -> Option<f64> {
         let raw = v.get(i?)?;
-        number(raw.trim_end_matches(['€', ' ']).trim_end_matches("EUR").trim()).or_else(|| parse_amount(raw).map(|c| c as f64 / 100.0))
+        number(
+            raw.trim_end_matches(['€', ' '])
+                .trim_end_matches("EUR")
+                .trim(),
+        )
+        .or_else(|| parse_amount(raw).map(|c| c as f64 / 100.0))
     };
     for l in content.lines().skip_while(|l| l.trim().is_empty()).skip(1) {
         let v = cells(l);
-        let Some(isin) = v.get(ci).map(|s| s.to_uppercase()) else { continue };
+        let Some(isin) = v.get(ci).map(|s| s.to_uppercase()) else {
+            continue;
+        };
         if !isin_valid(&isin) {
             if !isin.is_empty() {
-                doc.notes.push(format!("ligne ignorée : « {isin} » n'est pas un code ISIN valide"));
+                doc.notes.push(format!(
+                    "ligne ignorée : « {isin} » n'est pas un code ISIN valide"
+                ));
             }
             continue;
         }
-        let Some(quantity) = num(&v, Some(cq)).filter(|q| *q > 0.0) else { continue };
+        let Some(quantity) = num(&v, Some(cq)).filter(|q| *q > 0.0) else {
+            continue;
+        };
         doc.positions.push(ParsedLine {
             name: cn.and_then(|i| v.get(i)).cloned().unwrap_or_default(),
             isin,

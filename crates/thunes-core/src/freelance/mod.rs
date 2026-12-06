@@ -84,15 +84,33 @@ impl Regime {
     /// d'encaissement (barèmes URSSAF ; 2026 : décret n° 2025-943).
     pub fn social_rate(self, year: i32) -> f64 {
         match self {
-            Regime::MicroVente => if year <= 2022 { 0.128 } else { 0.123 },
-            Regime::MicroServices => if year <= 2022 { 0.22 } else { 0.212 },
+            Regime::MicroVente => {
+                if year <= 2022 {
+                    0.128
+                } else {
+                    0.123
+                }
+            }
+            Regime::MicroServices => {
+                if year <= 2022 {
+                    0.22
+                } else {
+                    0.212
+                }
+            }
             Regime::MicroBnc => match year {
                 ..=2023 => 0.22,
                 2024 => 0.231,
                 2025 => 0.246,
                 _ => 0.256,
             },
-            Regime::MicroCipav => if year <= 2023 { 0.222 } else { 0.232 },
+            Regime::MicroCipav => {
+                if year <= 2023 {
+                    0.222
+                } else {
+                    0.232
+                }
+            }
             Regime::Reel => 0.0,
         }
     }
@@ -101,7 +119,13 @@ impl Regime {
     /// artisan, 0,2 % profession libérale.
     pub fn cfp_rate(self, artisan: bool) -> f64 {
         match self {
-            Regime::MicroVente | Regime::MicroServices => if artisan { 0.003 } else { 0.001 },
+            Regime::MicroVente | Regime::MicroServices => {
+                if artisan {
+                    0.003
+                } else {
+                    0.001
+                }
+            }
             Regime::MicroBnc | Regime::MicroCipav => 0.002,
             Regime::Reel => 0.0,
         }
@@ -193,25 +217,36 @@ pub struct Activity {
 impl Activity {
     pub fn validate(&self) -> Result<()> {
         if self.name.trim().is_empty() {
-            return Err(Error::Invalid("Donne un nom à ton activité (par exemple « Graphisme »).".into()));
+            return Err(Error::Invalid(
+                "Donne un nom à ton activité (par exemple « Graphisme »).".into(),
+            ));
         }
         if let Some(r) = self.rate_override
-            && !(0.0..=0.5).contains(&r) {
-                return Err(Error::Invalid("Taux de cotisations invalide : entre 0 et 50 %.".into()));
-            }
+            && !(0.0..=0.5).contains(&r)
+        {
+            return Err(Error::Invalid(
+                "Taux de cotisations invalide : entre 0 et 50 %.".into(),
+            ));
+        }
         if let Some(r) = self.expense_rate
-            && !(0.0..=0.95).contains(&r) {
-                return Err(Error::Invalid("Part des charges invalide : entre 0 et 95 %.".into()));
-            }
+            && !(0.0..=0.95).contains(&r)
+        {
+            return Err(Error::Invalid(
+                "Part des charges invalide : entre 0 et 95 %.".into(),
+            ));
+        }
         if self.liberatoire && !self.regime.is_micro() {
-            return Err(Error::Invalid("Le versement libératoire n'existe qu'en micro-entreprise.".into()));
+            return Err(Error::Invalid(
+                "Le versement libératoire n'existe qu'en micro-entreprise.".into(),
+            ));
         }
         Ok(())
     }
 
     /// Cotisations sociales de l'année d'encaissement.
     pub fn social_rate(&self, year: i32) -> f64 {
-        self.rate_override.unwrap_or_else(|| self.regime.social_rate(year))
+        self.rate_override
+            .unwrap_or_else(|| self.regime.social_rate(year))
     }
 
     /// Tout ce qui part à l'URSSAF, en part du chiffre d'affaires (micro).
@@ -219,7 +254,13 @@ impl Activity {
         if !self.regime.is_micro() {
             return 0.0;
         }
-        self.social_rate(year) + self.regime.cfp_rate(self.artisan) + if self.liberatoire { self.regime.liberatoire_rate() } else { 0.0 }
+        self.social_rate(year)
+            + self.regime.cfp_rate(self.artisan)
+            + if self.liberatoire {
+                self.regime.liberatoire_rate()
+            } else {
+                0.0
+            }
     }
 }
 
@@ -272,7 +313,10 @@ impl Invoice {
     }
 
     pub fn due(&self) -> Option<NaiveDate> {
-        self.due_on.or_else(|| self.issued_on.and_then(|d| d.checked_add_days(Days::new(DEFAULT_PAYMENT_DAYS))))
+        self.due_on.or_else(|| {
+            self.issued_on
+                .and_then(|d| d.checked_add_days(Days::new(DEFAULT_PAYMENT_DAYS)))
+        })
     }
 
     pub fn status(&self, today: NaiveDate) -> InvoiceStatus {
@@ -290,7 +334,9 @@ impl Invoice {
             return Err(Error::Invalid("Indique la date de la facture.".into()));
         };
         if self.amount_ht_cents <= 0 {
-            return Err(Error::Invalid("Le montant hors taxes doit être positif.".into()));
+            return Err(Error::Invalid(
+                "Le montant hors taxes doit être positif.".into(),
+            ));
         }
         if self.vat_cents < 0 {
             return Err(Error::Invalid("La TVA ne peut pas être négative.".into()));
@@ -340,7 +386,10 @@ impl Invoice {
         let mut out = vec![];
         let missing = self.missing_required();
         if !missing.is_empty() {
-            out.push(format!("Pas lu sur la facture : {}.", crate::salary::join_fr(&missing)));
+            out.push(format!(
+                "Pas lu sur la facture : {}.",
+                crate::salary::join_fr(&missing)
+            ));
         }
         if let Err(e) = self.validate(today) {
             out.push(e.to_string());
@@ -356,12 +405,15 @@ impl Invoice {
             out.push("Sans numéro, la facture n'est pas conforme : la loi impose une numérotation chronologique continue (par exemple 2026-014).".into());
         }
         if self.client.trim().is_empty() {
-            out.push("Indique le client : il sert à retrouver le paiement dans tes opérations.".into());
+            out.push(
+                "Indique le client : il sert à retrouver le paiement dans tes opérations.".into(),
+            );
         }
         if let (Some(i), Some(p)) = (self.issued_on, self.paid_on)
-            && p + Days::new(60) < i {
-                out.push("Encaissée plus de deux mois avant d'être émise : vérifie les dates (un acompte se facture à part).".into());
-            }
+            && p + Days::new(60) < i
+        {
+            out.push("Encaissée plus de deux mois avant d'être émise : vérifie les dates (un acompte se facture à part).".into());
+        }
         if let Some(a) = activity {
             if !a.vat_liable && self.vat_cents > 0 {
                 out.push("TVA facturée alors que l'activité est en franchise en base : si tu as dépassé le seuil, coche « Je facture la TVA » dans l'activité.".into());
@@ -395,7 +447,10 @@ fn first_of(d: NaiveDate) -> NaiveDate {
 }
 
 fn last_of_month(d: NaiveDate) -> NaiveDate {
-    first_of(d).checked_add_months(Months::new(1)).expect("date") - Days::new(1)
+    first_of(d)
+        .checked_add_months(Months::new(1))
+        .expect("date")
+        - Days::new(1)
 }
 
 // ------------------------------------------------------------------ calculs
@@ -429,13 +484,31 @@ pub fn split(a: &Activity, revenue: Cents, year: i32) -> Split {
     if a.regime.is_micro() {
         let social = c(r * a.social_rate(year));
         let cfp = c(r * a.regime.cfp_rate(a.artisan));
-        let lib = if a.liberatoire { c(r * a.regime.liberatoire_rate()) } else { 0 };
-        Split { revenue_cents: revenue, social_cents: social, cfp_cents: cfp, liberatoire_cents: lib, expenses_cents: 0, net_cents: revenue - social - cfp - lib }
+        let lib = if a.liberatoire {
+            c(r * a.regime.liberatoire_rate())
+        } else {
+            0
+        };
+        Split {
+            revenue_cents: revenue,
+            social_cents: social,
+            cfp_cents: cfp,
+            liberatoire_cents: lib,
+            expenses_cents: 0,
+            net_cents: revenue - social - cfp - lib,
+        }
     } else {
         let expenses = c(r * a.expense_rate.unwrap_or(0.0));
         let base = (revenue - expenses).max(0) as f64;
         let social = c(base * a.rate_override.unwrap_or(REAL_SOCIAL_RATE));
-        Split { revenue_cents: revenue, social_cents: social, cfp_cents: 0, liberatoire_cents: 0, expenses_cents: expenses, net_cents: revenue - expenses - social }
+        Split {
+            revenue_cents: revenue,
+            social_cents: social,
+            cfp_cents: 0,
+            liberatoire_cents: 0,
+            expenses_cents: expenses,
+            net_cents: revenue - expenses - social,
+        }
     }
 }
 
@@ -484,7 +557,20 @@ pub struct Declaration {
     pub running: bool,
 }
 
-const MONTHS_FR: [&str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const MONTHS_FR: [&str; 12] = [
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+];
 
 /// Période (mois ou trimestre) qui contient `d`.
 fn period_of(a: &Activity, d: NaiveDate) -> (NaiveDate, NaiveDate, String) {
@@ -492,11 +578,23 @@ fn period_of(a: &Activity, d: NaiveDate) -> (NaiveDate, NaiveDate, String) {
         let q = (d.month() - 1) / 3;
         let from = NaiveDate::from_ymd_opt(d.year(), q * 3 + 1, 1).expect("date");
         let to = last_of_month(from.checked_add_months(Months::new(2)).expect("date"));
-        let label = format!("{} trimestre {}", if q == 0 { "1er".to_string() } else { format!("{}e", q + 1) }, d.year());
+        let label = format!(
+            "{} trimestre {}",
+            if q == 0 {
+                "1er".to_string()
+            } else {
+                format!("{}e", q + 1)
+            },
+            d.year()
+        );
         (from, to, label)
     } else {
         let from = first_of(d);
-        (from, last_of_month(d), format!("{} {}", MONTHS_FR[d.month0() as usize], d.year()))
+        (
+            from,
+            last_of_month(d),
+            format!("{} {}", MONTHS_FR[d.month0() as usize], d.year()),
+        )
     }
 }
 
@@ -511,7 +609,11 @@ pub fn declarations(a: &Activity, invoices: &[&Invoice], today: NaiveDate) -> Ve
     let mut out = vec![];
     for (day, running) in [(prev_day, false), (today, true)] {
         let (from, to, label) = period_of(a, day);
-        let revenue: Cents = invoices.iter().filter(|i| i.paid_on.is_some_and(|p| p >= from && p <= to)).map(|i| i.amount_ht_cents).sum();
+        let revenue: Cents = invoices
+            .iter()
+            .filter(|i| i.paid_on.is_some_and(|p| p >= from && p <= to))
+            .map(|i| i.amount_ht_cents)
+            .sum();
         // Déclaration (et paiement) au plus tard le dernier jour du mois qui suit la période.
         let deadline = last_of_month(to + Days::new(1));
         // Période close dont la date limite est passée : déjà déclarée.
@@ -634,10 +736,19 @@ fn active_months(a: &Activity, invoices: &[&Invoice]) -> Option<NaiveDate> {
 }
 
 /// Analyse des factures des activités du périmètre.
-pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], today: NaiveDate) -> FreelanceReport {
-    let acts: Vec<&Activity> = activities.iter().filter(|a| persons.contains(&a.person_id)).collect();
+pub fn report(
+    activities: &[Activity],
+    invoices: &[Invoice],
+    persons: &[i64],
+    today: NaiveDate,
+) -> FreelanceReport {
+    let acts: Vec<&Activity> = activities
+        .iter()
+        .filter(|a| persons.contains(&a.person_id))
+        .collect();
     let ids: BTreeSet<i64> = acts.iter().map(|a| a.id).collect();
-    let by_act = |id: i64| -> Vec<&Invoice> { invoices.iter().filter(|i| i.activity_id == id).collect() };
+    let by_act =
+        |id: i64| -> Vec<&Invoice> { invoices.iter().filter(|i| i.activity_id == id).collect() };
     let year = today.year();
     let mut stats = vec![];
     let mut alerts = vec![];
@@ -656,20 +767,49 @@ pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], to
                 *by_month.entry(month_key(p)).or_default() += i.amount_ht_cents;
             }
             if let Some(d) = i.issued_on {
-                let m = months.entry(month_key(d)).or_insert_with(|| MonthStat { month: month_key(d), split: Split::default(), invoiced_cents: 0 });
+                let m = months.entry(month_key(d)).or_insert_with(|| MonthStat {
+                    month: month_key(d),
+                    split: Split::default(),
+                    invoiced_cents: 0,
+                });
                 m.invoiced_cents += i.amount_ht_cents;
-                years.entry(d.year()).or_insert_with(|| YearStat { year: d.year(), split: Split::default(), invoices: 0, taxable_cents: 0, professional_cents: 0, months: 0 }).invoices += 1;
+                years
+                    .entry(d.year())
+                    .or_insert_with(|| YearStat {
+                        year: d.year(),
+                        split: Split::default(),
+                        invoices: 0,
+                        taxable_cents: 0,
+                        professional_cents: 0,
+                        months: 0,
+                    })
+                    .invoices += 1;
             }
         }
         let mut by_year: BTreeMap<i32, Cents> = BTreeMap::new();
         for (m, rev) in &by_month {
             let y: i32 = m[..4].parse().unwrap_or(year);
             let s = split(a, *rev, y);
-            months.entry(m.clone()).or_insert_with(|| MonthStat { month: m.clone(), split: Split::default(), invoiced_cents: 0 }).split.add(s);
+            months
+                .entry(m.clone())
+                .or_insert_with(|| MonthStat {
+                    month: m.clone(),
+                    split: Split::default(),
+                    invoiced_cents: 0,
+                })
+                .split
+                .add(s);
             *by_year.entry(y).or_default() += rev;
         }
         for (y, rev) in &by_year {
-            let e = years.entry(*y).or_insert_with(|| YearStat { year: *y, split: Split::default(), invoices: 0, taxable_cents: 0, professional_cents: 0, months: 0 });
+            let e = years.entry(*y).or_insert_with(|| YearStat {
+                year: *y,
+                split: Split::default(),
+                invoices: 0,
+                taxable_cents: 0,
+                professional_cents: 0,
+                months: 0,
+            });
             e.split.add(split(a, *rev, *y));
             let (t, p) = taxable(a, *rev, *y);
             e.taxable_cents += t;
@@ -685,14 +825,31 @@ pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], to
         let elapsed_from = start.unwrap_or(jan1);
         let elapsed = ((today - elapsed_from).num_days() as f64 + 1.0).max(30.0);
         let remaining_span = ((dec31 - elapsed_from).num_days() as f64 + 1.0).max(1.0);
-        let projected = if today >= dec31 { ytd } else { c(ytd as f64 * (remaining_span / elapsed).max(1.0)) };
-        let prorata = start.map_or(1.0, |s| ((dec31 - s).num_days() as f64 + 1.0) / days_in_year);
+        let projected = if today >= dec31 {
+            ytd
+        } else {
+            c(ytd as f64 * (remaining_span / elapsed).max(1.0))
+        };
+        let prorata = start.map_or(1.0, |s| {
+            ((dec31 - s).num_days() as f64 + 1.0) / days_in_year
+        });
         let cap = a.regime.ca_cap_cents().map(|x| c(x as f64 * prorata));
         let (vat, vat_major) = a.regime.vat_thresholds_cents();
-        let (vat, vat_major) = if a.vat_liable { (None, None) } else { (Some(c(vat as f64 * prorata)), Some(c(vat_major as f64 * prorata))) };
+        let (vat, vat_major) = if a.vat_liable {
+            (None, None)
+        } else {
+            (
+                Some(c(vat as f64 * prorata)),
+                Some(c(vat_major as f64 * prorata)),
+            )
+        };
         let unpaid: Vec<&&Invoice> = inv.iter().filter(|i| i.paid_on.is_none()).collect();
-        let overdue = unpaid.iter().filter(|i| i.status(today) == InvoiceStatus::EnRetard).count() as u32;
-        let madelin = (!a.regime.is_micro()).then(|| madelin_ceiling(taxable(a, projected, year).1));
+        let overdue = unpaid
+            .iter()
+            .filter(|i| i.status(today) == InvoiceStatus::EnRetard)
+            .count() as u32;
+        let madelin =
+            (!a.regime.is_micro()).then(|| madelin_ceiling(taxable(a, projected, year).1));
         let declarations = declarations(a, &inv, today);
 
         let name = a.name.trim();
@@ -713,12 +870,20 @@ pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], to
             vat_liable: a.vat_liable,
             ytd,
             projected,
-            prev: if existed_prev { by_year.get(&prev_year).copied().unwrap_or(0) } else { 0 },
+            prev: if existed_prev {
+                by_year.get(&prev_year).copied().unwrap_or(0)
+            } else {
+                0
+            },
             prorata,
             prev_prorata,
         });
         if overdue > 0 {
-            let amount: Cents = unpaid.iter().filter(|i| i.status(today) == InvoiceStatus::EnRetard).map(|i| i.ttc_cents()).sum();
+            let amount: Cents = unpaid
+                .iter()
+                .filter(|i| i.status(today) == InvoiceStatus::EnRetard)
+                .map(|i| i.ttc_cents())
+                .sum();
             alerts.push(Alert {
                 level: "attention".into(),
                 activity_id: Some(a.id),
@@ -727,16 +892,20 @@ pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], to
                 text: format!("{} à relancer. Entre professionnels, des pénalités de retard et une indemnité forfaitaire de 40 € par facture sont dues.", euros(amount)),
             });
         }
-        if let Some(d) = declarations.iter().find(|d| !d.running && d.revenue_cents > 0)
-            && today <= d.deadline && (d.deadline - today).num_days() <= 31 {
-                alerts.push(Alert {
+        if let Some(d) = declarations
+            .iter()
+            .find(|d| !d.running && d.revenue_cents > 0)
+            && today <= d.deadline
+            && (d.deadline - today).num_days() <= 31
+        {
+            alerts.push(Alert {
                     level: "info".into(),
                     activity_id: Some(a.id),
                     kind: "urssaf".into(),
                     title: format!("{name} : déclaration URSSAF de {} avant le {}", d.label, d.deadline.format("%d/%m")),
                     text: format!("Déclare {} encaissés sur autoentrepreneur.urssaf.fr ; environ {} seront prélevés.", euros(d.revenue_cents), euros(d.due_cents)),
                 });
-            }
+        }
 
         stats.push(ActivityStat {
             activity_id: a.id,
@@ -759,7 +928,10 @@ pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], to
     person_alerts.append(&mut alerts);
     let alerts = person_alerts;
     for (_, y) in years.iter_mut() {
-        y.months = months.values().filter(|m| m.month.starts_with(&y.year.to_string()) && m.split.revenue_cents > 0).count() as u32;
+        y.months = months
+            .values()
+            .filter(|m| m.month.starts_with(&y.year.to_string()) && m.split.revenue_cents > 0)
+            .count() as u32;
     }
 
     let persons_out = per_person
@@ -772,7 +944,10 @@ pub fn report(activities: &[Activity], invoices: &[Invoice], persons: &[i64], to
         years: years.into_values().collect(),
         persons: persons_out,
         alerts,
-        invoices: invoices.iter().filter(|i| ids.contains(&i.activity_id)).count() as u32,
+        invoices: invoices
+            .iter()
+            .filter(|i| ids.contains(&i.activity_id))
+            .count() as u32,
     }
 }
 
@@ -796,7 +971,11 @@ struct Sums {
 /// Total et part « services » (tout sauf la vente) d'un montant par activité.
 fn total_and_services(group: &[&Sums], f: impl Fn(&Sums) -> Cents) -> (Cents, Cents) {
     let total = group.iter().map(|s| f(s)).sum();
-    let services = group.iter().filter(|s| s.regime != Regime::MicroVente).map(|s| f(s)).sum();
+    let services = group
+        .iter()
+        .filter(|s| s.regime != Regime::MicroVente)
+        .map(|s| f(s))
+        .sum();
     (total, services)
 }
 
@@ -826,9 +1005,18 @@ fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
     let persons: BTreeSet<i64> = sums.iter().map(|s| s.person_id).collect();
     for pid in persons {
         let all: Vec<&Sums> = sums.iter().filter(|s| s.person_id == pid).collect();
-        let names = |g: &[&Sums]| g.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(" + ");
+        let names = |g: &[&Sums]| {
+            g.iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>()
+                .join(" + ")
+        };
         // Plafond du régime micro
-        let micro: Vec<&Sums> = all.iter().copied().filter(|s| s.regime.is_micro()).collect();
+        let micro: Vec<&Sums> = all
+            .iter()
+            .copied()
+            .filter(|s| s.regime.is_micro())
+            .collect();
         if !micro.is_empty() {
             let has_sales = micro.iter().any(|s| s.regime == Regime::MicroVente);
             let prorata = micro.iter().map(|s| s.prorata).fold(0.0, f64::max);
@@ -865,10 +1053,16 @@ fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
         let has_sales = all.iter().any(|s| s.regime == Regime::MicroVente);
         let prorata = all.iter().map(|s| s.prorata).fold(0.0, f64::max);
         let prev_prorata = all.iter().map(|s| s.prev_prorata).fold(0.0, f64::max);
-        let (sales, services) = (Regime::MicroVente.vat_thresholds_cents(), Regime::MicroBnc.vat_thresholds_cents());
+        let (sales, services) = (
+            Regime::MicroVente.vat_thresholds_cents(),
+            Regime::MicroBnc.vat_thresholds_cents(),
+        );
         let base = (c(sales.0 as f64 * prorata), c(services.0 as f64 * prorata));
         let major = (c(sales.1 as f64 * prorata), c(services.1 as f64 * prorata));
-        let prev_base = (c(sales.0 as f64 * prev_prorata), c(services.0 as f64 * prev_prorata));
+        let prev_base = (
+            c(sales.0 as f64 * prev_prorata),
+            c(services.0 as f64 * prev_prorata),
+        );
         let ytd = total_and_services(&all, |s| s.ytd);
         let projected = total_and_services(&all, |s| s.projected);
         let prev = total_and_services(&all, |s| s.prev);
@@ -916,8 +1110,15 @@ fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
 }
 
 /// Revenu d'une personne : moyenne mensuelle nette, revenu imposable et professionnel.
-fn person_stat(pid: i64, acts: &[&Activity], invoices: &[Invoice], today: NaiveDate) -> Option<PersonStat> {
-    let window_start = first_of(today).checked_sub_months(Months::new(11)).expect("date");
+fn person_stat(
+    pid: i64,
+    acts: &[&Activity],
+    invoices: &[Invoice],
+    today: NaiveDate,
+) -> Option<PersonStat> {
+    let window_start = first_of(today)
+        .checked_sub_months(Months::new(11))
+        .expect("date");
     let mut net = 0;
     let mut first: Option<NaiveDate> = None;
     let mut any = false;
@@ -958,7 +1159,11 @@ fn person_stat(pid: i64, acts: &[&Activity], invoices: &[Invoice], today: NaiveD
         if a.liberatoire {
             base_12 += p;
         }
-        let rev_ly: Cents = inv.iter().filter(|i| i.paid_on.is_some_and(|p| p.year() == last_year)).map(|i| i.amount_ht_cents).sum();
+        let rev_ly: Cents = inv
+            .iter()
+            .filter(|i| i.paid_on.is_some_and(|p| p.year() == last_year))
+            .map(|i| i.amount_ht_cents)
+            .sum();
         let (t, p) = taxable(a, rev_ly, last_year);
         tax_ly += t;
         pro_ly += p;
@@ -970,33 +1175,72 @@ fn person_stat(pid: i64, acts: &[&Activity], invoices: &[Invoice], today: NaiveD
     if !any {
         return None;
     }
-    let since = first.map(|f| first_of(f).max(window_start)).unwrap_or(window_start);
-    let months = (((today.year() - since.year()) * 12 + today.month() as i32 - since.month() as i32) + 1).clamp(1, 12) as u32;
-    let (taxable_cents, professional_cents, liberatoire_cents, liberatoire_base_cents, basis) = if full_last_year {
-        (tax_ly, pro_ly, lib_ly, base_ly, last_year.to_string())
-    } else {
-        // Activité récente : 12 derniers mois, ramenés à l'année.
-        let f = 12.0 / months as f64;
-        (
-            c(tax_12 as f64 * f),
-            c(pro_12 as f64 * f),
-            c(lib_12 as f64 * f),
-            c(base_12 as f64 * f),
-            if months < 12 { format!("{months} derniers mois, ramenés à l'année") } else { "12 derniers mois".into() },
-        )
-    };
-    Some(PersonStat { person_id: pid, net_monthly_cents: c(net as f64 / months as f64), months, taxable_cents, professional_cents, liberatoire_cents, liberatoire_base_cents, basis })
+    let since = first
+        .map(|f| first_of(f).max(window_start))
+        .unwrap_or(window_start);
+    let months =
+        (((today.year() - since.year()) * 12 + today.month() as i32 - since.month() as i32) + 1)
+            .clamp(1, 12) as u32;
+    let (taxable_cents, professional_cents, liberatoire_cents, liberatoire_base_cents, basis) =
+        if full_last_year {
+            (tax_ly, pro_ly, lib_ly, base_ly, last_year.to_string())
+        } else {
+            // Activité récente : 12 derniers mois, ramenés à l'année.
+            let f = 12.0 / months as f64;
+            (
+                c(tax_12 as f64 * f),
+                c(pro_12 as f64 * f),
+                c(lib_12 as f64 * f),
+                c(base_12 as f64 * f),
+                if months < 12 {
+                    format!("{months} derniers mois, ramenés à l'année")
+                } else {
+                    "12 derniers mois".into()
+                },
+            )
+        };
+    Some(PersonStat {
+        person_id: pid,
+        net_monthly_cents: c(net as f64 / months as f64),
+        months,
+        taxable_cents,
+        professional_cents,
+        liberatoire_cents,
+        liberatoire_base_cents,
+        basis,
+    })
 }
 
 /// Revenu imposable au barème et revenu professionnel par personne (impôt, PER).
-pub fn income_by_person(activities: &[Activity], invoices: &[Invoice], today: NaiveDate) -> BTreeMap<i64, PersonStat> {
-    let ids: Vec<i64> = activities.iter().map(|a| a.person_id).collect::<BTreeSet<_>>().into_iter().collect();
-    report(activities, invoices, &ids, today).persons.into_iter().map(|p| (p.person_id, p)).collect()
+pub fn income_by_person(
+    activities: &[Activity],
+    invoices: &[Invoice],
+    today: NaiveDate,
+) -> BTreeMap<i64, PersonStat> {
+    let ids: Vec<i64> = activities
+        .iter()
+        .map(|a| a.person_id)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    report(activities, invoices, &ids, today)
+        .persons
+        .into_iter()
+        .map(|p| (p.person_id, p))
+        .collect()
 }
 
 /// Net mensuel que suit la ligne de budget d'une personne.
-pub fn linked_monthly(activities: &[Activity], invoices: &[Invoice], person_id: i64, today: NaiveDate) -> Option<Cents> {
-    let acts: Vec<&Activity> = activities.iter().filter(|a| a.person_id == person_id).collect();
+pub fn linked_monthly(
+    activities: &[Activity],
+    invoices: &[Invoice],
+    person_id: i64,
+    today: NaiveDate,
+) -> Option<Cents> {
+    let acts: Vec<&Activity> = activities
+        .iter()
+        .filter(|a| a.person_id == person_id)
+        .collect();
     person_stat(person_id, &acts, invoices, today).map(|p| p.net_monthly_cents)
 }
 
@@ -1030,7 +1274,10 @@ pub fn match_payments(invoices: &[Invoice], credits: &[Credit<'_>]) -> Vec<Payme
     use crate::import::text::normalize;
     let mut used: BTreeSet<i64> = BTreeSet::new();
     let mut out = vec![];
-    let mut pending: Vec<&Invoice> = invoices.iter().filter(|i| i.paid_on.is_none() && i.issued_on.is_some()).collect();
+    let mut pending: Vec<&Invoice> = invoices
+        .iter()
+        .filter(|i| i.paid_on.is_none() && i.issued_on.is_some())
+        .collect();
     pending.sort_by_key(|i| i.issued_on);
     for inv in pending {
         let issued = inv.issued_on.expect("filtré");
@@ -1039,7 +1286,12 @@ pub fn match_payments(invoices: &[Invoice], credits: &[Credit<'_>]) -> Vec<Payme
         let words: Vec<&str> = client.split(' ').filter(|w| w.len() >= 3).collect();
         let best = credits
             .iter()
-            .filter(|op| !used.contains(&op.id) && op.amount_cents == inv.ttc_cents() && op.date >= issued && op.date <= limit)
+            .filter(|op| {
+                !used.contains(&op.id)
+                    && op.amount_cents == inv.ttc_cents()
+                    && op.date >= issued
+                    && op.date <= limit
+            })
             .max_by_key(|op| {
                 let l = normalize(op.label);
                 let hits = words.iter().filter(|w| l.contains(**w)).count() as i64;
@@ -1047,7 +1299,14 @@ pub fn match_payments(invoices: &[Invoice], credits: &[Credit<'_>]) -> Vec<Payme
             });
         if let Some(op) = best {
             used.insert(op.id);
-            out.push(PaymentMatch { invoice_id: inv.id, operation_id: op.id, account_id: op.account_id, date: op.date, label: op.label.to_string(), amount_cents: op.amount_cents });
+            out.push(PaymentMatch {
+                invoice_id: inv.id,
+                operation_id: op.id,
+                account_id: op.account_id,
+                date: op.date,
+                label: op.label.to_string(),
+                amount_cents: op.amount_cents,
+            });
         }
     }
     out

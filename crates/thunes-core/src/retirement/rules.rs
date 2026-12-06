@@ -89,7 +89,11 @@ pub const QUARTER_SHARE_OF_PASS_BEFORE_2014: f64 = 0.05;
 
 /// Part du PASS qui valide un trimestre l'année `year`.
 pub fn quarter_share_of_pass(year: i32) -> f64 {
-    if year < 2014 { QUARTER_SHARE_OF_PASS_BEFORE_2014 } else { QUARTER_SHARE_OF_PASS }
+    if year < 2014 {
+        QUARTER_SHARE_OF_PASS_BEFORE_2014
+    } else {
+        QUARTER_SHARE_OF_PASS
+    }
 }
 
 /// Taux plein du régime général et des régimes alignés (indépendants).

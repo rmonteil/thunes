@@ -63,6 +63,7 @@
   import { menu, setShowAll } from "./menu.svelte";
   import { assistant } from "./assistant.svelte";
   import { TEXT_SIZES, setTextSize, textSize } from "./textsize.svelte";
+  import { discreet, setDiscreet } from "./discreet.svelte";
 
   type ThemeMode = "auto" | "light" | "dark";
   let {
@@ -318,9 +319,15 @@
         {/each}
       </div>
       <p class="muted small">Agrandit toute la fenêtre, graphiques compris, et se retrouve au prochain lancement. Ctrl + et Ctrl − ajustent ponctuellement.</p>
+      <h4>Mode discret</h4>
+      <div class="theme" role="radiogroup" aria-label="Mode discret">
+        <button role="radio" aria-checked={!discreet.on} class:active={!discreet.on} onclick={() => setDiscreet(false)}>Montants affichés</button>
+        <button role="radio" aria-checked={discreet.on} class:active={discreet.on} onclick={() => setDiscreet(true)}>Montants masqués</button>
+      </div>
+      <p class="muted small">Cache tous les montants (les pourcentages restent) pour montrer l'écran sans dévoiler tes chiffres. Aussi avec l'œil en haut à droite ou Ctrl+Maj+M, et retenu au prochain lancement.</p>
       <h4>Raccourcis clavier</h4>
       <p class="muted small">Ctrl+K pour chercher ou aller n'importe où, Ctrl+N pour ajouter quelque chose, Ctrl+I pour importer un relevé,
-        Alt+← pour revenir à la page précédente, Échap pour fermer une fenêtre.</p>
+        Ctrl+Maj+M pour masquer les montants, Alt+← pour revenir à la page précédente, Échap pour fermer une fenêtre.</p>
     </section>
     <div id="rappels"><BackgroundSettings /></div>
     <section class="card" id="assistant">

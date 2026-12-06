@@ -70,6 +70,7 @@
   let ruleDraft = $state<Partial<CategoryRule> | null>(null);
   let ruleMsg = $state("");
   let reviewMsg = $state("");
+  let filtersEl = $state<HTMLElement | null>(null);
 
   // Filtre posé depuis un autre écran (catégorie, mois, tiers…).
   let appliedKey = -1;
@@ -92,6 +93,8 @@
     direction = "tout";
     minEuros = maxEuros = "";
     offset = 0;
+    // Arrivé avec une recherche ou un filtre : on montre les résultats, pas la boîte « À revoir » au-dessus.
+    setTimeout(() => filtersEl?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
   });
 
   const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "Compte supprimé";
@@ -456,7 +459,7 @@
     </div>
   {/if}
 
-  <section class="card filters">
+  <section class="card filters" bind:this={filtersEl}>
     <div class="period-row">
       <Seg label="Période" options={PERIODS.map(([value, label]) => ({ value, label }))} bind:value={period} onchange={resetPage} />
       {#if period === "perso"}
@@ -629,7 +632,7 @@
                 {/if}
                 {#if o.parts?.length && splitting !== o.id}
                   <div class="parts">
-                    {#each o.parts as p}<span>{money(p.amount_cents)} {keyLabel(p.category_key)}{p.note ? ` (${p.note})` : ""}</span>{/each}
+                    {#each o.parts as p}<span>{keyLabel(p.category_key)} {money(Math.abs(p.amount_cents))}{p.note ? ` (${p.note})` : ""}</span>{/each}
                     {#if o.split_by_rule}<span class="muted">· par une règle</span>{/if}
                   </div>
                 {/if}
@@ -742,7 +745,7 @@
   .tag-form { display: inline-flex; gap: 4px; margin-left: 6px; align-items: center; vertical-align: middle; }
   .tag-form :global(input) { padding: 2px 6px; font-size: 12px; width: 180px; }
   .parts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--text-secondary); padding-top: 2px; white-space: normal; }
-  .parts span + span:not(.muted)::before { content: "+ "; color: var(--text-muted); }
+  .parts span + span:not(.muted)::before { content: "· "; color: var(--text-muted); }
   tr.open td { border-bottom: 0; }
   .split-row td { padding: 0 8px 8px; }
   .note-btn:focus { opacity: 1; }

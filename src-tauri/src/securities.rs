@@ -10,8 +10,8 @@ use thunes_core::model::{AccountKind, Cents};
 use thunes_core::people::Scope;
 use thunes_core::securities::boursobank::{self, DocKind, ParsedDoc, ParsedLine};
 use thunes_core::securities::{
-    self, Allocation, MSCI_WORLD, PositionsView, SecKind, SecTx, Security, TxKind, catalog, holdings_from_txs, normalize_isin,
-    supports_positions,
+    self, Allocation, MSCI_WORLD, PositionsView, SecKind, SecTx, Security, TxKind, catalog,
+    holdings_from_txs, normalize_isin, supports_positions,
 };
 use thunes_core::store::SecSave;
 use thunes_core::{Error, Result, Store};
@@ -67,9 +67,22 @@ pub fn security_search(state: State<'_, AppState>, query: String) -> Result<Vec<
         let mut vault: Vec<Security> = s.securities()?.into_values().collect();
         vault.sort_by(|a, b| a.name.cmp(&b.name));
         for sec in vault {
-            let hay = thunes_core::import::text::normalize(&format!("{} {} {}", sec.name, sec.isin, sec.symbol.as_deref().unwrap_or("")));
+            let hay = thunes_core::import::text::normalize(&format!(
+                "{} {} {}",
+                sec.name,
+                sec.isin,
+                sec.symbol.as_deref().unwrap_or("")
+            ));
             if q.split_whitespace().all(|w| hay.contains(w)) && seen.insert(sec.isin.clone()) {
-                out.push(SecurityHit { isin: sec.isin, name: sec.name, symbol: sec.symbol, kind: sec.kind, pea: sec.pea, ter: sec.ter, known: true });
+                out.push(SecurityHit {
+                    isin: sec.isin,
+                    name: sec.name,
+                    symbol: sec.symbol,
+                    kind: sec.kind,
+                    pea: sec.pea,
+                    ter: sec.ter,
+                    known: true,
+                });
             }
         }
         for e in catalog::search(&query, 12) {
@@ -104,7 +117,13 @@ pub fn position_save(
         let sec = s.ensure_security(&isin, &name)?;
         // Nom saisi pour un titre inconnu du catalogue : on le garde.
         if sec.name == sec.isin && !name.trim().is_empty() {
-            s.upsert_security(&Security { name: name.trim().into(), ..sec }, false)?;
+            s.upsert_security(
+                &Security {
+                    name: name.trim().into(),
+                    ..sec
+                },
+                false,
+            )?;
         }
         s.save_position(account_id, &isin, quantity, pru, "saisie")?;
         s.refresh_positions_value(account_id, today())?;
@@ -122,9 +141,15 @@ pub fn position_delete(state: State<'_, AppState>, id: i64) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn securities_set_cash(state: State<'_, AppState>, account_id: i64, cents: Cents) -> Result<()> {
+pub fn securities_set_cash(
+    state: State<'_, AppState>,
+    account_id: i64,
+    cents: Cents,
+) -> Result<()> {
     if cents < 0 {
-        return Err(Error::Invalid("les espèces ne peuvent pas être négatives".into()));
+        return Err(Error::Invalid(
+            "les espèces ne peuvent pas être négatives".into(),
+        ));
     }
     state.with_store(|s| {
         s.set_securities_cash(account_id, cents)?;
@@ -138,14 +163,21 @@ pub fn securities_set_cash(state: State<'_, AppState>, account_id: i64, cents: C
 pub fn security_update(state: State<'_, AppState>, security: Security) -> Result<()> {
     let isin = normalize_isin(&security.isin).map_err(Error::Invalid)?;
     if security.ter.is_some_and(|t| !(0.0..=0.05).contains(&t)) {
-        return Err(Error::Invalid("frais courants entre 0 et 5 % par an".into()));
+        return Err(Error::Invalid(
+            "frais courants entre 0 et 5 % par an".into(),
+        ));
     }
     state.with_store(|s| s.upsert_security(&Security { isin, ..security }, true))
 }
 
 /// Cours saisi à la main (titre que la recherche ne trouve pas).
 #[tauri::command]
-pub fn security_set_price(state: State<'_, AppState>, isin: String, date: NaiveDate, price: f64) -> Result<()> {
+pub fn security_set_price(
+    state: State<'_, AppState>,
+    isin: String,
+    date: NaiveDate,
+    price: f64,
+) -> Result<()> {
     if !(price.is_finite() && price > 0.0) {
         return Err(Error::Invalid("le cours doit être positif".into()));
     }
@@ -199,15 +231,32 @@ pub async fn quotes_refresh(state: State<'_, AppState>, force: bool) -> Result<Q
         let mut needs = vec![];
         for (isin, from) in first {
             let sec = secs.get(&isin);
-            let from = prices.last_date(&isin).map_or(from, |d| (d + Days::new(1)).max(from).min(today));
+            let from = prices
+                .last_date(&isin)
+                .map_or(from, |d| (d + Days::new(1)).max(from).min(today));
             if prices.last_date(&isin).is_some_and(|d| d >= today) {
                 continue;
             }
-            needs.push(Need { name: sec.map_or_else(|| isin.clone(), |x| x.name.clone()), symbol: sec.and_then(|x| x.symbol.clone()), isin, from });
+            needs.push(Need {
+                name: sec.map_or_else(|| isin.clone(), |x| x.name.clone()),
+                symbol: sec.and_then(|x| x.symbol.clone()),
+                isin,
+                from,
+            });
         }
         // MSCI World : depuis le premier relevé d'un placement de marché.
-        let market: HashSet<i64> = s.list_accounts()?.into_iter().filter(|a| a.kind.is_market()).map(|a| a.id).collect();
-        let earliest = s.all_valuations()?.into_iter().filter(|v| market.contains(&v.account_id)).map(|v| v.date).min();
+        let market: HashSet<i64> = s
+            .list_accounts()?
+            .into_iter()
+            .filter(|a| a.kind.is_market())
+            .map(|a| a.id)
+            .collect();
+        let earliest = s
+            .all_valuations()?
+            .into_iter()
+            .filter(|v| market.contains(&v.account_id))
+            .map(|v| v.date)
+            .min();
         if let Some(e) = earliest {
             let start = NaiveDate::from_ymd_opt(MSCI_START.0, MSCI_START.1, MSCI_START.2).unwrap();
             let from = e.max(start) - Days::new(10);
@@ -217,7 +266,12 @@ pub async fn quotes_refresh(state: State<'_, AppState>, force: bool) -> Result<Q
                 _ => from,
             };
             if from <= today {
-                needs.push(Need { isin: MSCI_WORLD.into(), name: "MSCI World".into(), symbol: Some(MSCI_SYMBOL.into()), from });
+                needs.push(Need {
+                    isin: MSCI_WORLD.into(),
+                    name: "MSCI World".into(),
+                    symbol: Some(MSCI_SYMBOL.into()),
+                    from,
+                });
             }
         }
         Ok(Some(needs))
@@ -249,7 +303,11 @@ pub async fn quotes_refresh(state: State<'_, AppState>, force: bool) -> Result<Q
                         };
                     }
                     if sec.sector.is_none() {
-                        sec.sector = f.sector.as_deref().and_then(catalog::sector_from_english).map(str::to_owned);
+                        sec.sector = f
+                            .sector
+                            .as_deref()
+                            .and_then(catalog::sector_from_english)
+                            .map(str::to_owned);
                     }
                     symbol = Some(f.symbol);
                     update = Some(sec);
@@ -353,10 +411,19 @@ fn kind_envelope(kind: AccountKind) -> &'static str {
 
 /// Lit des avis d'opéré, relevés de coupons ou fichiers de positions, sans rien enregistrer.
 #[tauri::command]
-pub async fn securities_import_preview(state: State<'_, AppState>, account_id: i64, files: Vec<FileIn>) -> Result<ImportPreview> {
-    let docs: Vec<ParsedDoc> = tauri::async_runtime::spawn_blocking(move || files.iter().map(|f| boursobank::parse_file(&f.name, &f.bytes)).collect())
-        .await
-        .map_err(|e| Error::Invalid(e.to_string()))?;
+pub async fn securities_import_preview(
+    state: State<'_, AppState>,
+    account_id: i64,
+    files: Vec<FileIn>,
+) -> Result<ImportPreview> {
+    let docs: Vec<ParsedDoc> = tauri::async_runtime::spawn_blocking(move || {
+        files
+            .iter()
+            .map(|f| boursobank::parse_file(&f.name, &f.bytes))
+            .collect()
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))?;
     state.with_store(|s| {
         let account = s.get_account(account_id)?;
         if !supports_positions(account.kind) {
@@ -429,7 +496,12 @@ pub struct ImportDone {
 
 /// Enregistre ce que l'aperçu a montré (et que l'utilisateur a gardé).
 #[tauri::command]
-pub fn securities_import_commit(state: State<'_, AppState>, account_id: i64, txs: Vec<SecTx>, positions: Vec<ParsedLine>) -> Result<ImportDone> {
+pub fn securities_import_commit(
+    state: State<'_, AppState>,
+    account_id: i64,
+    txs: Vec<SecTx>,
+    positions: Vec<ParsedLine>,
+) -> Result<ImportDone> {
     let today = today();
     state.with_store(|s| {
         for t in &txs {
@@ -439,7 +511,11 @@ pub fn securities_import_commit(state: State<'_, AppState>, account_id: i64, txs
             }
         }
         let saved = s.save_sec_txs(account_id, &txs)?;
-        let mut isins: Vec<String> = txs.iter().filter(|t| t.kind != TxKind::Dividende).map(|t| t.isin.clone()).collect();
+        let mut isins: Vec<String> = txs
+            .iter()
+            .filter(|t| t.kind != TxKind::Dividende)
+            .map(|t| t.isin.clone())
+            .collect();
         isins.sort();
         isins.dedup();
         s.apply_holdings(account_id, &isins)?;
@@ -451,7 +527,11 @@ pub fn securities_import_commit(state: State<'_, AppState>, account_id: i64, txs
             }
         }
         s.refresh_positions_value(account_id, today)?;
-        Ok(ImportDone { saved, lines: positions.len(), view: s.positions_view(account_id, today)? })
+        Ok(ImportDone {
+            saved,
+            lines: positions.len(),
+            view: s.positions_view(account_id, today)?,
+        })
     })
 }
 
@@ -464,10 +544,22 @@ pub fn sec_txs(state: State<'_, AppState>, account_id: i64) -> Result<Vec<SecTx>
 #[tauri::command]
 pub fn sec_tx_delete(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| {
-        let tx = s.list_sec_txs(None)?.into_iter().find(|t| t.id == id).ok_or(Error::NotFound)?;
+        let tx = s
+            .list_sec_txs(None)?
+            .into_iter()
+            .find(|t| t.id == id)
+            .ok_or(Error::NotFound)?;
         let account = s.delete_sec_tx(id)?;
-        let from_ops = s.list_positions(Some(account))?.iter().any(|p| p.isin == tx.isin && p.source == "operations");
-        if from_ops || !s.list_positions(Some(account))?.iter().any(|p| p.isin == tx.isin) {
+        let from_ops = s
+            .list_positions(Some(account))?
+            .iter()
+            .any(|p| p.isin == tx.isin && p.source == "operations");
+        if from_ops
+            || !s
+                .list_positions(Some(account))?
+                .iter()
+                .any(|p| p.isin == tx.isin)
+        {
             s.apply_holdings(account, std::slice::from_ref(&tx.isin))?;
         }
         s.refresh_positions_value(account, today())?;
@@ -479,7 +571,10 @@ pub fn sec_tx_delete(state: State<'_, AppState>, id: i64) -> Result<()> {
 
 /// Répartition des lignes de tous les comptes du périmètre (part de chacun).
 #[tauri::command]
-pub fn portfolio_allocation(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Allocation> {
+pub fn portfolio_allocation(
+    state: State<'_, AppState>,
+    scope: Option<Scope>,
+) -> Result<Allocation> {
     let scope = scope.unwrap_or_default();
     let today = today();
     state.with_store(|s| {
@@ -491,7 +586,10 @@ pub fn portfolio_allocation(state: State<'_, AppState>, scope: Option<Scope>) ->
                 views.push((w, s.positions_view(id, today)?));
             }
         }
-        let lines: Vec<(f64, &securities::LineView)> = views.iter().flat_map(|(w, v)| v.lines.iter().map(move |l| (*w, l))).collect();
+        let lines: Vec<(f64, &securities::LineView)> = views
+            .iter()
+            .flat_map(|(w, v)| v.lines.iter().map(move |l| (*w, l)))
+            .collect();
         Ok(securities::allocation(&lines, views.len()))
     })
 }

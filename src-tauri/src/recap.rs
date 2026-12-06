@@ -27,10 +27,22 @@ fn worth_at(s: &Store, scope: &Scope, date: NaiveDate) -> Result<Option<Worth>> 
     if db.history.first().is_none_or(|p| p.date > date) {
         return Ok(None);
     }
-    Ok(Some(Worth { total_cents: db.total_cents, by_category: db.by_category.iter().map(|x| (x.key, x.value_cents)).collect() }))
+    Ok(Some(Worth {
+        total_cents: db.total_cents,
+        by_category: db
+            .by_category
+            .iter()
+            .map(|x| (x.key, x.value_cents))
+            .collect(),
+    }))
 }
 
-pub(crate) fn recap_for(s: &Store, scope: &Scope, month: NaiveDate, today: NaiveDate) -> Result<RecapView> {
+pub(crate) fn recap_for(
+    s: &Store,
+    scope: &Scope,
+    month: NaiveDate,
+    today: NaiveDate,
+) -> Result<RecapView> {
     let from = recap::first_day(month);
     let to = recap::last_day(month).min(today);
     let rows = s.all_operation_rows()?;
@@ -47,7 +59,11 @@ pub(crate) fn recap_for(s: &Store, scope: &Scope, month: NaiveDate, today: Naive
         .find(|m| m.month == key && !m.unknown)
         .filter(|_| ind.measured.excluded_accounts.is_empty())
         .map(|m| m.savings_cents);
-    let planned = if profile.expenses.is_empty() { vec![] } else { ind.budget.expenses_by_kind.clone() };
+    let planned = if profile.expenses.is_empty() {
+        vec![]
+    } else {
+        ind.budget.expenses_by_kind.clone()
+    };
     let r = recap::recap(&recap::Inputs {
         month: from,
         today,
@@ -59,22 +75,41 @@ pub(crate) fn recap_for(s: &Store, scope: &Scope, month: NaiveDate, today: Naive
         measured_savings_cents: measured,
         planned: &planned,
     });
-    let first_op = rows.iter().filter(|r| weights.get(&r.account_id).is_some_and(|w| *w > 0.0)).map(|r| r.date).min();
-    let first_val = s.all_valuations()?.iter().filter(|v| weights.get(&v.account_id).is_some_and(|w| *w > 0.0)).map(|v| v.date).min();
+    let first_op = rows
+        .iter()
+        .filter(|r| weights.get(&r.account_id).is_some_and(|w| *w > 0.0))
+        .map(|r| r.date)
+        .min();
+    let first_val = s
+        .all_valuations()?
+        .iter()
+        .filter(|v| weights.get(&v.account_id).is_some_and(|w| *w > 0.0))
+        .map(|v| v.date)
+        .min();
     let first = match (first_op, first_val) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
     };
-    Ok(RecapView { recap: r, first_month: first.map(recap::month_key), current_month: recap::month_key(today) })
+    Ok(RecapView {
+        recap: r,
+        first_month: first.map(recap::month_key),
+        current_month: recap::month_key(today),
+    })
 }
 
 /// Bilan d'un mois (« 2026-11 ») ; par défaut le dernier mois terminé.
 #[tauri::command]
-pub fn monthly_recap(state: State<'_, AppState>, scope: Option<Scope>, month: Option<String>) -> Result<RecapView> {
+pub fn monthly_recap(
+    state: State<'_, AppState>,
+    scope: Option<Scope>,
+    month: Option<String>,
+) -> Result<RecapView> {
     let scope = scope.unwrap_or_default();
     let today = Local::now().date_naive();
     let month = match month.as_deref() {
-        Some(m) => recap::parse_month(m).ok_or_else(|| Error::Invalid(format!("mois invalide : {m}")))?,
+        Some(m) => {
+            recap::parse_month(m).ok_or_else(|| Error::Invalid(format!("mois invalide : {m}")))?
+        }
         None => recap::default_month(today),
     };
     if (month.year(), month.month()) > (today.year(), today.month()) {

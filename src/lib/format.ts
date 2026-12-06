@@ -28,7 +28,10 @@ export function moneyIn(cents: number, currency: string | null | undefined, digi
     }
     byCurrency.set(key, f);
   }
-  return discreet.on ? MASK : f.format(cents / 100);
+  if (!discreet.on) return f.format(cents / 100);
+  // Masqué, mais avec le symbole de sa devise (« •••• $US ») : on cache le montant, pas la devise.
+  const sym = f.formatToParts(0).find((p) => p.type === "currency")?.value;
+  return sym && cur !== "EUR" ? `•••• ${sym}` : MASK;
 }
 /** Vrai pour une devise autre que l'euro. */
 export const isForeign = (currency: string | null | undefined) => !!currency && currency.toUpperCase() !== "EUR";

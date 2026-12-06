@@ -9,8 +9,8 @@ use super::Store;
 use crate::error::{Error, Result};
 use crate::model::{Cents, Valuation};
 use crate::securities::{
-    self, PositionsView, Position, Prices, SecKind, SecTx, Security, TxKind, VALUE_SOURCE, holdings_from_txs, round_qty,
-    supports_positions,
+    self, Position, PositionsView, Prices, SecKind, SecTx, Security, TxKind, VALUE_SOURCE,
+    holdings_from_txs, round_qty, supports_positions,
 };
 
 const CASH_KEY: &str = "securities.cash";
@@ -33,7 +33,14 @@ fn security_from_row(r: &Row) -> rusqlite::Result<Security> {
 const SECURITY_SELECT: &str = "SELECT isin, name, symbol, currency, kind, index_code, country, sector, ter, pea FROM securities";
 
 fn position_from_row(r: &Row) -> rusqlite::Result<Position> {
-    Ok(Position { id: r.get(0)?, account_id: r.get(1)?, isin: r.get(2)?, quantity: r.get(3)?, pru: r.get(4)?, source: r.get(5)? })
+    Ok(Position {
+        id: r.get(0)?,
+        account_id: r.get(1)?,
+        isin: r.get(2)?,
+        quantity: r.get(3)?,
+        pru: r.get(4)?,
+        source: r.get(5)?,
+    })
 }
 
 fn tx_from_row(r: &Row) -> rusqlite::Result<SecTx> {
@@ -68,11 +75,20 @@ impl Store {
     pub fn securities(&self) -> Result<HashMap<String, Security>> {
         let mut stmt = self.conn.prepare(SECURITY_SELECT)?;
         let rows = stmt.query_map([], security_from_row)?;
-        Ok(rows.map(|r| r.map(|s| (s.isin.clone(), s))).collect::<std::result::Result<_, _>>()?)
+        Ok(rows
+            .map(|r| r.map(|s| (s.isin.clone(), s)))
+            .collect::<std::result::Result<_, _>>()?)
     }
 
     pub fn security(&self, isin: &str) -> Result<Option<Security>> {
-        Ok(self.conn.query_row(&format!("{SECURITY_SELECT} WHERE isin = ?1"), [isin], security_from_row).optional()?)
+        Ok(self
+            .conn
+            .query_row(
+                &format!("{SECURITY_SELECT} WHERE isin = ?1"),
+                [isin],
+                security_from_row,
+            )
+            .optional()?)
     }
 
     /// Enregistre une fiche. `edited` = correction de l'utilisateur ; sinon, une
@@ -80,7 +96,11 @@ impl Store {
     pub fn upsert_security(&self, s: &Security, edited: bool) -> Result<()> {
         let was_edited: bool = self
             .conn
-            .query_row("SELECT edited FROM securities WHERE isin = ?1", [&s.isin], |r| r.get::<_, i64>(0))
+            .query_row(
+                "SELECT edited FROM securities WHERE isin = ?1",
+                [&s.isin],
+                |r| r.get::<_, i64>(0),
+            )
             .optional()?
             .is_some_and(|e| e != 0);
         if was_edited && !edited {
@@ -107,7 +127,9 @@ impl Store {
         if let Some(s) = self.security(isin)? {
             return Ok(s);
         }
-        let s = securities::catalog::entry(isin).map(|e| e.security()).unwrap_or_else(|| Security::unknown(isin, name));
+        let s = securities::catalog::entry(isin)
+            .map(|e| e.security())
+            .unwrap_or_else(|| Security::unknown(isin, name));
         self.upsert_security(&s, false)?;
         Ok(s)
     }
@@ -124,16 +146,27 @@ impl Store {
     }
 
     /// Ajoute ou remplace la ligne d'un titre dans un compte.
-    pub fn save_position(&self, account_id: i64, isin: &str, quantity: f64, pru: Option<f64>, source: &str) -> Result<Position> {
+    pub fn save_position(
+        &self,
+        account_id: i64,
+        isin: &str,
+        quantity: f64,
+        pru: Option<f64>,
+        source: &str,
+    ) -> Result<Position> {
         let account = self.get_account(account_id)?;
         if !supports_positions(account.kind) {
-            return Err(Error::Invalid("les lignes de titres ne concernent que les PEA, PEA-PME et comptes-titres".into()));
+            return Err(Error::Invalid(
+                "les lignes de titres ne concernent que les PEA, PEA-PME et comptes-titres".into(),
+            ));
         }
         if !(quantity.is_finite() && quantity > 0.0) {
             return Err(Error::Invalid("la quantité doit être positive".into()));
         }
         if pru.is_some_and(|p| !(p.is_finite() && p > 0.0)) {
-            return Err(Error::Invalid("le prix de revient doit être positif".into()));
+            return Err(Error::Invalid(
+                "le prix de revient doit être positif".into(),
+            ));
         }
         self.conn.execute(
             "INSERT INTO positions (account_id, isin, quantity, pru, source) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -151,16 +184,24 @@ impl Store {
     pub fn delete_position(&self, id: i64) -> Result<i64> {
         let account_id: i64 = self
             .conn
-            .query_row("SELECT account_id FROM positions WHERE id = ?1", [id], |r| r.get(0))
+            .query_row(
+                "SELECT account_id FROM positions WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .optional()?
             .ok_or(Error::NotFound)?;
-        self.conn.execute("DELETE FROM positions WHERE id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM positions WHERE id = ?1", [id])?;
         Ok(account_id)
     }
 
     /// Espèces non investies de chaque compte-titres.
     pub fn securities_cash(&self) -> Result<BTreeMap<i64, Cents>> {
-        Ok(self.get_setting(CASH_KEY)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
+        Ok(self
+            .get_setting(CASH_KEY)?
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default())
     }
 
     pub fn set_securities_cash(&self, account_id: i64, cents: Cents) -> Result<()> {
@@ -212,10 +253,15 @@ impl Store {
     pub fn delete_sec_tx(&self, id: i64) -> Result<i64> {
         let account_id: i64 = self
             .conn
-            .query_row("SELECT account_id FROM security_txs WHERE id = ?1", [id], |r| r.get(0))
+            .query_row(
+                "SELECT account_id FROM security_txs WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .optional()?
             .ok_or(Error::NotFound)?;
-        self.conn.execute("DELETE FROM security_txs WHERE id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM security_txs WHERE id = ?1", [id])?;
         Ok(account_id)
     }
 
@@ -229,7 +275,10 @@ impl Store {
                     self.save_position(account_id, isin, h.quantity, h.pru, "operations")?;
                 }
                 Some(_) => {
-                    self.conn.execute("DELETE FROM positions WHERE account_id = ?1 AND isin = ?2", params![account_id, isin])?;
+                    self.conn.execute(
+                        "DELETE FROM positions WHERE account_id = ?1 AND isin = ?2",
+                        params![account_id, isin],
+                    )?;
                 }
                 None => {}
             }
@@ -240,13 +289,25 @@ impl Store {
     // ------------------------------------------------------------- cours
 
     pub fn security_prices(&self) -> Result<Prices> {
-        let mut stmt = self.conn.prepare("SELECT isin, date, price, source FROM security_prices")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT isin, date, price, source FROM security_prices")?;
         let mut out = Prices::default();
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, f64>(2)?, r.get::<_, String>(3)?)))?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, f64>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
         for row in rows {
             let (isin, date, price, source) = row?;
             if let Ok(d) = date.parse::<NaiveDate>() {
-                out.by_isin.entry(isin).or_default().insert(d, (price, source));
+                out.by_isin
+                    .entry(isin)
+                    .or_default()
+                    .insert(d, (price, source));
             }
         }
         Ok(out)
@@ -254,12 +315,20 @@ impl Store {
 
     /// Devise de cotation lue avec les cours (Yahoo Finance).
     pub fn set_security_currency(&self, isin: &str, currency: &str) -> Result<()> {
-        self.conn.execute("UPDATE securities SET currency = ?2 WHERE isin = ?1", params![isin, currency])?;
+        self.conn.execute(
+            "UPDATE securities SET currency = ?2 WHERE isin = ?1",
+            params![isin, currency],
+        )?;
         Ok(())
     }
 
     /// Enregistre des cours. Un cours du marché ne remplace pas un cours saisi à la main.
-    pub fn save_security_prices(&self, isin: &str, points: &[(NaiveDate, f64)], source: &str) -> Result<usize> {
+    pub fn save_security_prices(
+        &self,
+        isin: &str,
+        points: &[(NaiveDate, f64)],
+        source: &str,
+    ) -> Result<usize> {
         let tx = self.conn.unchecked_transaction()?;
         let mut n = 0;
         for (d, p) in points.iter().filter(|(_, p)| p.is_finite() && *p > 0.0) {
@@ -280,10 +349,19 @@ impl Store {
         let positions = self.list_positions(Some(account_id))?;
         let secs = self.securities()?;
         let prices = self.security_prices()?;
-        let cash = self.securities_cash()?.get(&account_id).copied().unwrap_or(0);
+        let cash = self
+            .securities_cash()?
+            .get(&account_id)
+            .copied()
+            .unwrap_or(0);
         let txs = self.list_sec_txs(Some(account_id))?;
-        let mut view = securities::value_positions(account_id, &positions, &secs, &prices, cash, &txs, today);
-        if view.lines.iter().any(|l| crate::fx::is_foreign(&l.security.currency)) {
+        let mut view =
+            securities::value_positions(account_id, &positions, &secs, &prices, cash, &txs, today);
+        if view
+            .lines
+            .iter()
+            .any(|l| crate::fx::is_foreign(&l.security.currency))
+        {
             securities::apply_fx(&mut view, &txs, &self.fx_table()?);
         }
         Ok(view)
@@ -305,7 +383,15 @@ impl Store {
         }
         let mut out = BTreeMap::new();
         for (id, pos) in by_account {
-            let view = securities::value_positions(id, &pos, &secs, &prices, cash.get(&id).copied().unwrap_or(0), &[], today);
+            let view = securities::value_positions(
+                id,
+                &pos,
+                &secs,
+                &prices,
+                cash.get(&id).copied().unwrap_or(0),
+                &[],
+                today,
+            );
             if let Some(f) = securities::line_fee(&view) {
                 out.insert(id, f);
             }
@@ -315,7 +401,11 @@ impl Store {
 
     /// Valeur du jour d'un compte qui a des lignes : quantités × cours + espèces.
     /// Une valeur saisie à la main le même jour est conservée.
-    pub fn refresh_positions_value(&self, account_id: i64, today: NaiveDate) -> Result<Option<Valuation>> {
+    pub fn refresh_positions_value(
+        &self,
+        account_id: i64,
+        today: NaiveDate,
+    ) -> Result<Option<Valuation>> {
         let view = self.positions_view(account_id, today)?;
         if view.lines.is_empty() {
             // Plus aucune ligne : la valeur calculée du jour n'a plus lieu d'être.
@@ -337,13 +427,22 @@ impl Store {
             return Ok(None);
         }
         // Compte-titres en devise : la valeur s'enregistre dans sa devise.
-        let Some(total) = self.eur_to_account(account_id, view.total_cents, today)? else { return Ok(None) };
-        Ok(Some(self.set_valuation(account_id, today, total, VALUE_SOURCE)?))
+        let Some(total) = self.eur_to_account(account_id, view.total_cents, today)? else {
+            return Ok(None);
+        };
+        Ok(Some(self.set_valuation(
+            account_id,
+            today,
+            total,
+            VALUE_SOURCE,
+        )?))
     }
 
     /// Comptes qui ont au moins une ligne.
     pub fn accounts_with_positions(&self) -> Result<Vec<i64>> {
-        let mut stmt = self.conn.prepare("SELECT DISTINCT account_id FROM positions ORDER BY account_id")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT account_id FROM positions ORDER BY account_id")?;
         let rows = stmt.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -359,37 +458,73 @@ mod tests {
     }
 
     fn pea(s: &Store) -> i64 {
-        s.create_account(&NewAccount { name: "PEA".into(), institution: "BoursoBank".into(), kind: AccountKind::Pea }).unwrap().id
+        s.create_account(&NewAccount {
+            name: "PEA".into(),
+            institution: "BoursoBank".into(),
+            kind: AccountKind::Pea,
+        })
+        .unwrap()
+        .id
     }
 
     #[test]
     fn lines_value_the_account_without_touching_manual_values() {
         let s = Store::in_memory().unwrap();
         let id = pea(&s);
-        s.set_valuation_with_invested(id, d("2026-01-01"), 5_000_00, Some(5_000_00), "manual").unwrap();
+        s.set_valuation_with_invested(id, d("2026-01-01"), 5_000_00, Some(5_000_00), "manual")
+            .unwrap();
         s.ensure_security("FR001400U5Q4", "").unwrap();
-        s.save_position(id, "FR001400U5Q4", 1000.0, Some(5.0), "saisie").unwrap();
-        s.save_security_prices("FR001400U5Q4", &[(d("2026-12-04"), 6.0)], "marche").unwrap();
+        s.save_position(id, "FR001400U5Q4", 1000.0, Some(5.0), "saisie")
+            .unwrap();
+        s.save_security_prices("FR001400U5Q4", &[(d("2026-12-04"), 6.0)], "marche")
+            .unwrap();
         s.set_securities_cash(id, 120_00).unwrap();
-        let v = s.refresh_positions_value(id, d("2026-12-05")).unwrap().unwrap();
+        let v = s
+            .refresh_positions_value(id, d("2026-12-05"))
+            .unwrap()
+            .unwrap();
         assert_eq!((v.value_cents, v.source.as_str()), (6_120_00, VALUE_SOURCE));
         // Le versé de janvier reste la référence.
         assert_eq!(s.list_valuations(id).unwrap().len(), 2);
         // Une valeur saisie le jour même l'emporte.
-        s.set_valuation(id, d("2026-12-06"), 7_000_00, "manual").unwrap();
-        assert!(s.refresh_positions_value(id, d("2026-12-06")).unwrap().is_none());
+        s.set_valuation(id, d("2026-12-06"), 7_000_00, "manual")
+            .unwrap();
+        assert!(
+            s.refresh_positions_value(id, d("2026-12-06"))
+                .unwrap()
+                .is_none()
+        );
         // Ligne retirée : la valeur calculée du jour disparaît.
         let p = s.list_positions(Some(id)).unwrap()[0].id;
         s.delete_position(p).unwrap();
-        assert!(s.refresh_positions_value(id, d("2026-12-05")).unwrap().is_none());
-        assert!(s.list_valuations(id).unwrap().iter().all(|v| v.source != VALUE_SOURCE));
+        assert!(
+            s.refresh_positions_value(id, d("2026-12-05"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            s.list_valuations(id)
+                .unwrap()
+                .iter()
+                .all(|v| v.source != VALUE_SOURCE)
+        );
     }
 
     #[test]
     fn only_brokerage_accounts_have_lines() {
         let s = Store::in_memory().unwrap();
-        let livret = s.create_account(&NewAccount { name: "Livret".into(), institution: String::new(), kind: AccountKind::LivretA }).unwrap().id;
-        assert!(s.save_position(livret, "FR001400U5Q4", 1.0, None, "saisie").is_err());
+        let livret = s
+            .create_account(&NewAccount {
+                name: "Livret".into(),
+                institution: String::new(),
+                kind: AccountKind::LivretA,
+            })
+            .unwrap()
+            .id;
+        assert!(
+            s.save_position(livret, "FR001400U5Q4", 1.0, None, "saisie")
+                .is_err()
+        );
     }
 
     #[test]
@@ -397,17 +532,43 @@ mod tests {
         let s = Store::in_memory().unwrap();
         let id = pea(&s);
         let t = |r: &str, kind, q, net| SecTx {
-            id: 0, account_id: 0, isin: "LU1681043599".into(), name: "CW8".into(), date: d("2024-01-08"), kind, quantity: q,
-            unit_price: None, gross_cents: None, fees_cents: 0, tax_cents: 0, net_cents: net, reference: r.into(), source: "boursobank".into(),
+            id: 0,
+            account_id: 0,
+            isin: "LU1681043599".into(),
+            name: "CW8".into(),
+            date: d("2024-01-08"),
+            kind,
+            quantity: q,
+            unit_price: None,
+            gross_cents: None,
+            fees_cents: 0,
+            tax_cents: 0,
+            net_cents: net,
+            reference: r.into(),
+            source: "boursobank".into(),
         };
-        let r = s.save_sec_txs(id, &[t("a", TxKind::Achat, 10.0, 4_000_00), t("b", TxKind::Dividende, 10.0, 12_00)]).unwrap();
+        let r = s
+            .save_sec_txs(
+                id,
+                &[
+                    t("a", TxKind::Achat, 10.0, 4_000_00),
+                    t("b", TxKind::Dividende, 10.0, 12_00),
+                ],
+            )
+            .unwrap();
         assert_eq!(r.added, 2);
-        let r = s.save_sec_txs(id, &[t("a", TxKind::Achat, 10.0, 4_000_00)]).unwrap();
+        let r = s
+            .save_sec_txs(id, &[t("a", TxKind::Achat, 10.0, 4_000_00)])
+            .unwrap();
         assert_eq!(r.duplicates, 1);
         s.apply_holdings(id, &["LU1681043599".into()]).unwrap();
         let p = &s.list_positions(Some(id)).unwrap()[0];
-        assert_eq!((p.quantity, p.pru, p.source.as_str()), (10.0, Some(400.0), "operations"));
-        s.save_sec_txs(id, &[t("c", TxKind::Vente, 10.0, 4_100_00)]).unwrap();
+        assert_eq!(
+            (p.quantity, p.pru, p.source.as_str()),
+            (10.0, Some(400.0), "operations")
+        );
+        s.save_sec_txs(id, &[t("c", TxKind::Vente, 10.0, 4_100_00)])
+            .unwrap();
         s.apply_holdings(id, &["LU1681043599".into()]).unwrap();
         assert!(s.list_positions(Some(id)).unwrap().is_empty());
     }
@@ -415,9 +576,18 @@ mod tests {
     #[test]
     fn manual_price_wins_over_market_and_edited_security_is_kept() {
         let s = Store::in_memory().unwrap();
-        s.save_security_prices("X", &[(d("2026-01-01"), 10.0)], "manuel").unwrap();
-        s.save_security_prices("X", &[(d("2026-01-01"), 11.0)], "marche").unwrap();
-        assert_eq!(s.security_prices().unwrap().at("X", d("2026-01-02")).unwrap().1, 10.0);
+        s.save_security_prices("X", &[(d("2026-01-01"), 10.0)], "manuel")
+            .unwrap();
+        s.save_security_prices("X", &[(d("2026-01-01"), 11.0)], "marche")
+            .unwrap();
+        assert_eq!(
+            s.security_prices()
+                .unwrap()
+                .at("X", d("2026-01-02"))
+                .unwrap()
+                .1,
+            10.0
+        );
         let mut sec = Security::unknown("FR0010315770", "Mon fonds");
         sec.ter = Some(0.003);
         s.upsert_security(&sec, true).unwrap();
@@ -425,6 +595,9 @@ mod tests {
         auto.symbol = Some("WLD.PA".into());
         s.upsert_security(&auto, false).unwrap();
         let got = s.security("FR0010315770").unwrap().unwrap();
-        assert_eq!((got.name.as_str(), got.ter, got.symbol.as_deref()), ("Mon fonds", Some(0.003), Some("WLD.PA")));
+        assert_eq!(
+            (got.name.as_str(), got.ter, got.symbol.as_deref()),
+            ("Mon fonds", Some(0.003), Some("WLD.PA"))
+        );
     }
 }

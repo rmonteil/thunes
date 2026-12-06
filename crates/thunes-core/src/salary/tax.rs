@@ -50,7 +50,8 @@ pub fn taxable_from_salaries(net_taxable_cents: Cents) -> Cents {
     if net_taxable_cents <= 0 {
         return 0;
     }
-    let allowance = (net_taxable_cents / 10).clamp(PRO_ALLOWANCE_FLOOR_CENTS, PRO_ALLOWANCE_CAP_CENTS);
+    let allowance =
+        (net_taxable_cents / 10).clamp(PRO_ALLOWANCE_FLOOR_CENTS, PRO_ALLOWANCE_CAP_CENTS);
     (net_taxable_cents - allowance).max(0)
 }
 
@@ -137,17 +138,34 @@ pub fn compute_effective(taxable_cents: Cents, extra_cents: Cents, h: Household)
     let (t_all, r_all) = gross(total, h.parts);
     let (t_base, r_base) = gross(total, base);
     let cap = h.qf_cap();
-    let (mut tax, bracket_rate, qf_capped) = if t_base - t_all > cap { (t_base - cap, r_base, true) } else { (t_all, r_all, false) };
+    let (mut tax, bracket_rate, qf_capped) = if t_base - t_all > cap {
+        (t_base - cap, r_base, true)
+    } else {
+        (t_all, r_all, false)
+    };
     if extra > 0 {
-        tax = if total > 0 { tax * taxable_cents.max(0) as f64 / total as f64 } else { 0.0 };
+        tax = if total > 0 {
+            tax * taxable_cents.max(0) as f64 / total as f64
+        } else {
+            0.0
+        };
     }
-    let limit = if h.couple { DECOTE_COUPLE_CENTS } else { DECOTE_SINGLE_CENTS } as f64;
+    let limit = if h.couple {
+        DECOTE_COUPLE_CENTS
+    } else {
+        DECOTE_SINGLE_CENTS
+    } as f64;
     let mut decote = 0.0;
     if tax > 0.0 && tax < limit / DECOTE_RATE {
         decote = (limit - DECOTE_RATE * tax).min(tax);
         tax -= decote;
     }
-    Computed { tax_cents: tax.round() as Cents, bracket_rate, qf_capped, decote_cents: decote.round() as Cents }
+    Computed {
+        tax_cents: tax.round() as Cents,
+        bracket_rate,
+        qf_capped,
+        decote_cents: decote.round() as Cents,
+    }
 }
 
 /// Taux marginal réel : impôt en plus pour 1 000 € de revenu en plus. Seul
@@ -169,15 +187,25 @@ pub fn saving_from_deduction(taxable_cents: Cents, deduction_cents: Cents, h: Ho
 }
 
 /// Impôt évité par une déduction, avec des revenus retenus pour le taux effectif.
-pub fn saving_from_deduction_with(taxable_cents: Cents, extra_cents: Cents, deduction_cents: Cents, h: Household) -> Cents {
+pub fn saving_from_deduction_with(
+    taxable_cents: Cents,
+    extra_cents: Cents,
+    deduction_cents: Cents,
+    h: Household,
+) -> Cents {
     let d = deduction_cents.clamp(0, taxable_cents.max(0));
-    compute_effective(taxable_cents, extra_cents, h).tax_cents - compute_effective(taxable_cents - d, extra_cents, h).tax_cents
+    compute_effective(taxable_cents, extra_cents, h).tax_cents
+        - compute_effective(taxable_cents - d, extra_cents, h).tax_cents
 }
 
 /// Impôt brut (après plafonnement et décote) et tranche, pour une personne seule
 /// ou un foyer dont on ne connaît que les parts.
 pub fn income_tax(taxable_cents: Cents, parts: f64) -> (Cents, f64) {
-    let h = Household { parts, couple: parts >= 2.0, single_parent: false };
+    let h = Household {
+        parts,
+        couple: parts >= 2.0,
+        single_parent: false,
+    };
     let r = compute(taxable_cents, h);
     (r.tax_cents, r.bracket_rate)
 }
@@ -193,7 +221,11 @@ pub fn parts(adults: u32, children: u32, lives_alone: bool) -> f64 {
         2 => 1.0,
         n => 1.0 + (n - 2) as f64,
     };
-    let single_parent = if adults == 1.0 && children > 0 && lives_alone { 0.5 } else { 0.0 };
+    let single_parent = if adults == 1.0 && children > 0 && lives_alone {
+        0.5
+    } else {
+        0.0
+    };
     adults + kids + single_parent
 }
 
@@ -202,7 +234,11 @@ mod tests {
     use super::*;
 
     fn h(parts: f64, couple: bool, single_parent: bool) -> Household {
-        Household { parts, couple, single_parent }
+        Household {
+            parts,
+            couple,
+            single_parent,
+        }
     }
 
     #[test]
@@ -210,7 +246,10 @@ mod tests {
         // 30 000 € pour une part : (29 579 − 11 600) × 11 % + 421 × 30 %, au-dessus de la décote
         let r = compute(30_000_00, h(1.0, false, false));
         assert_eq!(r.bracket_rate, 0.30);
-        assert_eq!(r.tax_cents, ((17_979.0 * 0.11 + 421.0 * 0.30) * 100.0_f64).round() as Cents);
+        assert_eq!(
+            r.tax_cents,
+            ((17_979.0 * 0.11 + 421.0 * 0.30) * 100.0_f64).round() as Cents
+        );
         assert_eq!(compute(10_000_00, h(1.0, false, false)).tax_cents, 0);
         assert_eq!(compute(200_000_00, h(1.0, false, false)).bracket_rate, 0.45);
     }
@@ -249,7 +288,10 @@ mod tests {
         let g = saving_from_deduction(31_000_00, 3_100_00, h(1.0, false, false));
         assert!((g - 697_00).abs() < 2_00, "{g}");
         // Sans décote (60 000 €, une part) : 3 100 × 30 %
-        assert!((saving_from_deduction(60_000_00, 3_100_00, h(1.0, false, false)) - 930_00).abs() < 1_00);
+        assert!(
+            (saving_from_deduction(60_000_00, 3_100_00, h(1.0, false, false)) - 930_00).abs()
+                < 1_00
+        );
     }
 
     #[test]
@@ -273,17 +315,30 @@ mod tests {
         // Sans le libératoire : 2 948 € − 149 € de décote, tranche à 11 %
         let seul = compute(50_000_00, h(2.0, true, false));
         assert_eq!(seul.bracket_rate, 0.11);
-        assert!((seul.tax_cents - 2_799_00).abs() < 3_00, "{}", seul.tax_cents);
-        assert_eq!(compute_effective(0, 26_400_00, h(2.0, true, false)).tax_cents, 0);
+        assert!(
+            (seul.tax_cents - 2_799_00).abs() < 3_00,
+            "{}",
+            seul.tax_cents
+        );
+        assert_eq!(
+            compute_effective(0, 26_400_00, h(2.0, true, false)).tax_cents,
+            0
+        );
     }
 
     #[test]
     fn abattement_des_pensions() {
         // Couple de retraités, 66 000 € de pensions : abattement plafonné pour le foyer
-        assert_eq!(taxable_from_pensions(&[33_000_00, 33_000_00]), 66_000_00 - PENSION_ALLOWANCE_CAP_CENTS);
+        assert_eq!(
+            taxable_from_pensions(&[33_000_00, 33_000_00]),
+            66_000_00 - PENSION_ALLOWANCE_CAP_CENTS
+        );
         // Petite pension : 10 %, avec un plancher par retraité
         assert_eq!(taxable_from_pensions(&[20_000_00]), 18_000_00);
-        assert_eq!(taxable_from_pensions(&[3_000_00]), 3_000_00 - PENSION_ALLOWANCE_FLOOR_CENTS);
+        assert_eq!(
+            taxable_from_pensions(&[3_000_00]),
+            3_000_00 - PENSION_ALLOWANCE_FLOOR_CENTS
+        );
         assert_eq!(taxable_from_pensions(&[300_00]), 0);
         assert_eq!(taxable_from_pensions(&[]), 0);
     }
@@ -291,7 +346,13 @@ mod tests {
     #[test]
     fn abattement_dix_pour_cent() {
         assert_eq!(taxable_from_salaries(40_000_00), 36_000_00);
-        assert_eq!(taxable_from_salaries(200_000_00), 200_000_00 - PRO_ALLOWANCE_CAP_CENTS);
-        assert_eq!(taxable_from_salaries(3_000_00), 3_000_00 - PRO_ALLOWANCE_FLOOR_CENTS);
+        assert_eq!(
+            taxable_from_salaries(200_000_00),
+            200_000_00 - PRO_ALLOWANCE_CAP_CENTS
+        );
+        assert_eq!(
+            taxable_from_salaries(3_000_00),
+            3_000_00 - PRO_ALLOWANCE_FLOOR_CENTS
+        );
     }
 }

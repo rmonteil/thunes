@@ -513,16 +513,27 @@ pub fn capital_gain_part(
 
     let sale = scale(market_value_cents, sale_fraction);
     let cost = scale(p.purchase_price_cents, price_fraction)
-        + scale(p.notary_fees_cents + p.agency_fees_cents + p.works_cents, fees_fraction);
+        + scale(
+            p.notary_fees_cents + p.agency_fees_cents + p.works_cents,
+            fees_fraction,
+        );
     let price = p.purchase_price_cents as f64 * price_fraction;
     // Frais d'acquisition : réels ou forfait 7,5 % du prix. Le forfait est
     // réservé aux achats : pour un bien reçu, seuls comptent les droits et
     // frais d'acte réellement payés.
     let real_fees = (p.notary_fees_cents + p.agency_fees_cents) as f64 * fees_fraction;
-    let fees = if p.acquisition.is_free() { real_fees } else { real_fees.max(price * 0.075) };
+    let fees = if p.acquisition.is_free() {
+        real_fees
+    } else {
+        real_fees.max(price * 0.075)
+    };
     // Travaux : réels, ou forfait 15 % après 5 ans de détention.
     let real_works = p.works_cents as f64 * fees_fraction;
-    let works = if years > 5 { real_works.max(price * 0.15) } else { real_works };
+    let works = if years > 5 {
+        real_works.max(price * 0.15)
+    } else {
+        real_works
+    };
     let basis = (price + fees + works).round() as Cents;
     let taxable = (sale - basis).max(0);
     let exempt = p.usage == Usage::ResidencePrincipale;
@@ -668,7 +679,12 @@ pub fn report(
     };
 
     let loan_remaining = property.loan_remaining_cents(today);
-    let loans: Vec<_> = property.loans.iter().enumerate().map(|(i, l)| crate::loan::summary(i, l, today)).collect();
+    let loans: Vec<_> = property
+        .loans
+        .iter()
+        .enumerate()
+        .map(|(i, l)| crate::loan::summary(i, l, today))
+        .collect();
     let gain = capital_gain(property, market_value, today);
     if property.usage == Usage::Locatif {
         notes.push(
@@ -686,7 +702,8 @@ pub fn report(
         high_cents: high,
         median_value_cents,
         loan_remaining_cents: loan_remaining,
-        loan_payment_cents: (!property.loans.is_empty()).then(|| property.loan_month(today).total_cents()),
+        loan_payment_cents: (!property.loans.is_empty())
+            .then(|| property.loan_month(today).total_cents()),
         loan_month: property.loan_month(today),
         loans,
         net_value_cents: property.net_value_cents(market_value, today),
@@ -759,7 +776,10 @@ mod tests {
         assert!(!g.exempt);
         p.acquisition = Acquisition::Achat;
         let g = capital_gain(&p, p.purchase_price_cents + 50_000_00, d("2026-01-01"));
-        assert_eq!(g.tax_basis_cents, (p.purchase_price_cents as f64 * 1.075).round() as Cents);
+        assert_eq!(
+            g.tax_basis_cents,
+            (p.purchase_price_cents as f64 * 1.075).round() as Cents
+        );
     }
 
     #[test]

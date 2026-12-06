@@ -6,7 +6,9 @@ use crate::dossier::{date_fr, euros};
 use crate::model::Cents;
 
 /// Couleurs des catégories, dans l'ordre fixe de l'application (thème clair).
-const SERIES: [u32; 8] = [0x257de0, 0xf47230, 0x00b894, 0xf2a600, 0xee7fac, 0x008a17, 0x6a4ce2, 0x6b7280];
+const SERIES: [u32; 8] = [
+    0x257de0, 0xf47230, 0x00b894, 0xf2a600, 0xee7fac, 0x008a17, 0x6a4ce2, 0x6b7280,
+];
 /// Couleurs des personnes (répartition par personne).
 const PEOPLE: [u32; 6] = [0x257de0, 0xee7fac, 0x00b894, 0xf2a600, 0x6a4ce2, 0xf47230];
 
@@ -36,7 +38,11 @@ fn compact(euros_value: f64) -> String {
     let sign = if euros_value < 0.0 { "−" } else { "" };
     if a >= 1_000_000.0 {
         let v = a / 1_000_000.0;
-        let s = if (v - v.round()).abs() < 0.05 { format!("{}", v.round() as i64) } else { format!("{v:.1}").replace('.', ",") };
+        let s = if (v - v.round()).abs() < 0.05 {
+            format!("{}", v.round() as i64)
+        } else {
+            format!("{v:.1}").replace('.', ",")
+        };
         format!("{sign}{s} M€")
     } else if a >= 1_000.0 {
         format!("{sign}{} k€", (a / 1_000.0).round() as i64)
@@ -62,26 +68,72 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
     let s = b.options.sections;
     // Une colonne « Retenu » seulement si une quote-part ou un démembrement
     // fait différer la valeur retenue de la valeur du compte entier.
-    let partial = b.properties.iter().any(|p| p.counted_cents != p.value_cents)
-        || b.groups.iter().flat_map(|g| &g.rows).any(|r| r.counted_cents != r.value_cents)
+    let partial = b
+        .properties
+        .iter()
+        .any(|p| p.counted_cents != p.value_cents)
+        || b.groups
+            .iter()
+            .flat_map(|g| &g.rows)
+            .any(|r| r.counted_cents != r.value_cents)
         || b.debts.iter().any(|r| r.counted_cents != r.remaining_cents);
 
     // ------------------------------------------------------------ en-tête
     let y = d.y();
-    d.text(MARGIN, y - 8.0, "DOCUMENT DÉCLARATIF ÉTABLI AVEC THUNES", Font::Bold, 7.5, MUTED);
+    d.text(
+        MARGIN,
+        y - 8.0,
+        "DOCUMENT DÉCLARATIF ÉTABLI AVEC THUNES",
+        Font::Bold,
+        7.5,
+        MUTED,
+    );
     d.text(MARGIN, y - 38.0, "Bilan patrimonial", Font::Bold, 26.0, INK);
     d.text(MARGIN, y - 58.0, &b.scope_label, Font::Regular, 12.0, INK);
-    let by = if b.author.trim().is_empty() { String::new() } else { format!(" · établi par {}", b.author) };
-    d.text(MARGIN, y - 74.0, &format!("Situation au {}{by} · {}", date_fr(b.as_of), b.options.audience.label()), Font::Regular, 9.0, MUTED);
+    let by = if b.author.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" · établi par {}", b.author)
+    };
+    d.text(
+        MARGIN,
+        y - 74.0,
+        &format!(
+            "Situation au {}{by} · {}",
+            date_fr(b.as_of),
+            b.options.audience.label()
+        ),
+        Font::Regular,
+        9.0,
+        MUTED,
+    );
     d.gap(92.0);
 
     let t = &b.totals;
-    let change = t.change_12m_cents.map(|c| format!("{} sur 12 mois", signed(c))).unwrap_or_else(|| "Actif brut moins passif".into());
+    let change = t
+        .change_12m_cents
+        .map(|c| format!("{} sur 12 mois", signed(c)))
+        .unwrap_or_else(|| "Actif brut moins passif".into());
     d.cards(&[
         ("Patrimoine net".into(), e0(t.net_cents), change, ACCENT),
-        ("Actif brut".into(), e0(t.gross_cents), "Avant déduction des dettes".into(), INK),
-        ("Passif".into(), e0(t.debt_cents), "Capital restant dû et dettes".into(), INK),
-        ("Disponible".into(), e0(t.liquid_cents), "Comptes courants et livrets".into(), INK),
+        (
+            "Actif brut".into(),
+            e0(t.gross_cents),
+            "Avant déduction des dettes".into(),
+            INK,
+        ),
+        (
+            "Passif".into(),
+            e0(t.debt_cents),
+            "Capital restant dû et dettes".into(),
+            INK,
+        ),
+        (
+            "Disponible".into(),
+            e0(t.liquid_cents),
+            "Comptes courants et livrets".into(),
+            INK,
+        ),
     ]);
     d.paragraph(
         &format!(
@@ -98,7 +150,11 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
     // ------------------------------------------------------------ répartition
     if !b.by_category.is_empty() {
         d.section("Répartition de l'actif brut", 60.0);
-        let parts: Vec<_> = b.by_category.iter().map(|c| (c.label.clone(), e0(c.value_cents), c.share, color(c.color))).collect();
+        let parts: Vec<_> = b
+            .by_category
+            .iter()
+            .map(|c| (c.label.clone(), e0(c.value_cents), c.share, color(c.color)))
+            .collect();
         d.split_bar(&parts);
     }
     if b.by_person.len() > 1 {
@@ -107,16 +163,31 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
             .by_person
             .iter()
             .enumerate()
-            .map(|(i, p)| (p.label.clone(), e0(p.value_cents), p.share, Rgb::hex(PEOPLE[i % PEOPLE.len()])))
+            .map(|(i, p)| {
+                (
+                    p.label.clone(),
+                    e0(p.value_cents),
+                    p.share,
+                    Rgb::hex(PEOPLE[i % PEOPLE.len()]),
+                )
+            })
             .collect();
         d.split_bar(&parts);
         if b.has_dismemberment {
-            d.paragraph("Usufruit et nue-propriété comptés selon le barème fiscal (article 669 du CGI).", 8.0, MUTED);
+            d.paragraph(
+                "Usufruit et nue-propriété comptés selon le barème fiscal (article 669 du CGI).",
+                8.0,
+                MUTED,
+            );
         }
     }
     if s.history && b.history.len() >= 3 {
         d.section("Évolution du patrimoine net", 170.0);
-        let pts: Vec<_> = b.history.iter().map(|(dt, c)| (*dt, *c as f64 / 100.0)).collect();
+        let pts: Vec<_> = b
+            .history
+            .iter()
+            .map(|(dt, c)| (*dt, *c as f64 / 100.0))
+            .collect();
         d.line_chart(&pts, compact);
     }
 
@@ -127,7 +198,15 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
             d.paragraph(&format!("Couple : {u}."), 9.0, INK);
         }
         if f.children > 0 {
-            d.paragraph(&format!("{} enfant{} dans le foyer.", f.children, if f.children > 1 { "s" } else { "" }), 9.0, INK);
+            d.paragraph(
+                &format!(
+                    "{} enfant{} dans le foyer.",
+                    f.children,
+                    if f.children > 1 { "s" } else { "" }
+                ),
+                9.0,
+                INK,
+            );
         }
         d.gap(4.0);
         let rows: Vec<Row> = f
@@ -137,18 +216,32 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                 Row::new(vec![
                     m.name.clone(),
                     m.relation.clone(),
-                    m.birth_date.map(date_fr).unwrap_or_else(|| "non indiquée".into()),
+                    m.birth_date
+                        .map(date_fr)
+                        .unwrap_or_else(|| "non indiquée".into()),
                     m.age.map(|a| format!("{a} ans")).unwrap_or_default(),
                 ])
             })
             .collect();
-        d.table(&[Col::left("Personne", 3.0), Col::left("Lien", 2.0), Col::left("Date de naissance", 2.0), Col::right("Âge", 1.0)], &rows);
+        d.table(
+            &[
+                Col::left("Personne", 3.0),
+                Col::left("Lien", 2.0),
+                Col::left("Date de naissance", 2.0),
+                Col::right("Âge", 1.0),
+            ],
+            &rows,
+        );
     }
 
     // ------------------------------------------------------------ actif
     d.section("Actif", 80.0);
     let re_total: Cents = b.properties.iter().map(|p| p.counted_cents).sum();
-    d.subtitle("Immobilier", (!b.properties.is_empty()).then(|| e0(re_total)).as_deref(), 40.0);
+    d.subtitle(
+        "Immobilier",
+        (!b.properties.is_empty()).then(|| e0(re_total)).as_deref(),
+        40.0,
+    );
     if b.properties.is_empty() {
         d.none("Néant.");
     } else {
@@ -167,7 +260,11 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
             .iter()
             .map(|p| {
                 let mut cells = vec![
-                    if p.description.is_empty() { p.name.clone() } else { format!("{}\n{}", p.name, p.description) },
+                    if p.description.is_empty() {
+                        p.name.clone()
+                    } else {
+                        format!("{}\n{}", p.name, p.description)
+                    },
                     p.usage.clone(),
                     format!("{}\n{}", date_fr(p.acquired_on), e0(p.purchase_price_cents)),
                     p.owners.clone(),
@@ -180,7 +277,14 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
             })
             .collect();
         if partial {
-            rows.push(Row::total(vec!["Total retenu".into(), String::new(), String::new(), String::new(), String::new(), e0(re_total)]));
+            rows.push(Row::total(vec![
+                "Total retenu".into(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                e0(re_total),
+            ]));
         }
         d.table(&cols, &rows);
     }
@@ -188,7 +292,11 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
     for g in &b.groups {
         d.subtitle(&g.title, Some(&e0(g.total_cents)), 40.0);
         let show_gain = g.rows.iter().any(|r| r.invested_cents.is_some());
-        let mut cols = vec![Col::left("Compte", 3.0), Col::left("Titulaires", 2.0), Col::left("Ouvert le", 1.4)];
+        let mut cols = vec![
+            Col::left("Compte", 3.0),
+            Col::left("Titulaires", 2.0),
+            Col::left("Ouvert le", 1.4),
+        ];
         if show_gain {
             cols.push(Col::right("Versé · plus-value", 1.8));
         }
@@ -200,9 +308,18 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
             .rows
             .iter()
             .map(|r| {
-                let sub = [r.institution.as_str(), r.kind.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+                let sub = [r.institution.as_str(), r.kind.as_str()]
+                    .iter()
+                    .filter(|x| !x.is_empty())
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(" · ");
                 let mut cells = vec![
-                    if sub.is_empty() { r.name.clone() } else { format!("{}\n{}", r.name, sub) },
+                    if sub.is_empty() {
+                        r.name.clone()
+                    } else {
+                        format!("{}\n{}", r.name, sub)
+                    },
                     r.owners.clone(),
                     r.opened_on.map(date_fr).unwrap_or_default(),
                 ];
@@ -229,7 +346,11 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
 
     if s.positions {
         for p in &b.positions {
-            d.subtitle(&format!("Lignes de « {} »", p.account), Some(&e0(p.total_cents)), 40.0);
+            d.subtitle(
+                &format!("Lignes de « {} »", p.account),
+                Some(&e0(p.total_cents)),
+                40.0,
+            );
             let mut rows: Vec<Row> = p
                 .lines
                 .iter()
@@ -237,17 +358,31 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                     Row::new(vec![
                         format!("{}\n{}", l.name, l.isin),
                         fmt_qty(l.quantity),
-                        l.price.map(|x| format!("{} €", fmt_dec(x, 2))).unwrap_or_else(|| "—".into()),
+                        l.price
+                            .map(|x| format!("{} €", fmt_dec(x, 2)))
+                            .unwrap_or_else(|| "—".into()),
                         e0(l.value_cents),
                         pct(l.weight),
                     ])
                 })
                 .collect();
             if p.cash_cents != 0 {
-                rows.push(Row::new(vec!["Espèces".into(), String::new(), String::new(), e0(p.cash_cents), String::new()]));
+                rows.push(Row::new(vec![
+                    "Espèces".into(),
+                    String::new(),
+                    String::new(),
+                    e0(p.cash_cents),
+                    String::new(),
+                ]));
             }
             d.table(
-                &[Col::left("Titre", 4.0), Col::right("Quantité", 1.3), Col::right("Cours", 1.4), Col::right("Valeur", 1.6), Col::right("Poids", 1.0)],
+                &[
+                    Col::left("Titre", 4.0),
+                    Col::right("Quantité", 1.3),
+                    Col::right("Cours", 1.4),
+                    Col::right("Valeur", 1.6),
+                    Col::right("Poids", 1.0),
+                ],
                 &rows,
             );
         }
@@ -316,12 +451,22 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
         d.section("Revenus, charges et endettement", 80.0);
         let mut facts = vec![
             ("Revenus mensuels".to_string(), e0(bu.income_monthly_cents)),
-            ("Dépenses mensuelles".to_string(), format!("{} ({})", e0(bu.expenses_monthly_cents), bu.expenses_source)),
-            ("Mensualités de crédit".to_string(), e0(bu.loan_payments_monthly_cents)),
+            (
+                "Dépenses mensuelles".to_string(),
+                format!("{} ({})", e0(bu.expenses_monthly_cents), bu.expenses_source),
+            ),
+            (
+                "Mensualités de crédit".to_string(),
+                e0(bu.loan_payments_monthly_cents),
+            ),
             (
                 "Taux d'endettement".to_string(),
                 match bu.debt_ratio {
-                    Some(r) => format!("{} (plafond du HCSF, décision D-HCSF-2021-7 : {} au plus)", pct(r), pct(bu.debt_limit)),
+                    Some(r) => format!(
+                        "{} (plafond du HCSF, décision D-HCSF-2021-7 : {} au plus)",
+                        pct(r),
+                        pct(bu.debt_limit)
+                    ),
                     None => "non calculable (revenus inconnus)".into(),
                 },
             ),
@@ -330,7 +475,9 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                 format!(
                     "{}{} ({})",
                     e0(bu.savings_monthly_cents),
-                    bu.savings_rate.map(|r| format!(", soit {} des revenus", pct(r))).unwrap_or_default(),
+                    bu.savings_rate
+                        .map(|r| format!(", soit {} des revenus", pct(r)))
+                        .unwrap_or_default(),
                     bu.savings_source
                 ),
             ),
@@ -344,14 +491,27 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                 facts.push(("Revenu net imposable".into(), e0(r)));
             }
             if let Some(p) = tx.parts {
-                facts.push(("Parts de quotient familial".into(), fmt_dec(p, 2).trim_end_matches('0').trim_end_matches(',').to_string()));
+                facts.push((
+                    "Parts de quotient familial".into(),
+                    fmt_dec(p, 2)
+                        .trim_end_matches('0')
+                        .trim_end_matches(',')
+                        .to_string(),
+                ));
             }
             if let Some(r) = tx.withholding_rate {
                 facts.push(("Taux du prélèvement à la source".into(), pct(r)));
             }
         }
         d.facts(&facts);
-        d.paragraph(&format!("Taux d'endettement {}.", bu.debt_income_basis.trim_end_matches('.')), 8.0, MUTED);
+        d.paragraph(
+            &format!(
+                "Taux d'endettement {}.",
+                bu.debt_income_basis.trim_end_matches('.')
+            ),
+            8.0,
+            MUTED,
+        );
     }
 
     // ------------------------------------------------------------ transmission
@@ -372,15 +532,26 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                     } else {
                         "non indiqués".into()
                     };
-                    Row { plain: vec![3], ..Row::new(vec![
-                        format!("{}\n{} · {}", c.name, c.insurer, c.kind),
-                        c.insured.clone(),
-                        c.value_cents.map(e0).unwrap_or_default(),
-                        benef,
-                    ]) }
+                    Row {
+                        plain: vec![3],
+                        ..Row::new(vec![
+                            format!("{}\n{} · {}", c.name, c.insurer, c.kind),
+                            c.insured.clone(),
+                            c.value_cents.map(e0).unwrap_or_default(),
+                            benef,
+                        ])
+                    }
                 })
                 .collect();
-            d.table(&[Col::left("Contrat", 2.8), Col::left("Assuré", 1.8), Col::right("Valeur de rachat", 1.6), Col::left("Bénéficiaires", 3.6)], &rows);
+            d.table(
+                &[
+                    Col::left("Contrat", 2.8),
+                    Col::left("Assuré", 1.8),
+                    Col::right("Valeur de rachat", 1.6),
+                    Col::left("Bénéficiaires", 3.6),
+                ],
+                &rows,
+            );
         }
         d.subtitle("Donations des 15 dernières années", None, 30.0);
         if tr.donations.is_empty() {
@@ -389,10 +560,24 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
             let rows: Vec<Row> = tr
                 .donations
                 .iter()
-                .map(|x| Row::new(vec![date_fr(x.date), x.donor.clone(), x.donee.clone(), x.kind.clone(), e0(x.value_cents)]))
+                .map(|x| {
+                    Row::new(vec![
+                        date_fr(x.date),
+                        x.donor.clone(),
+                        x.donee.clone(),
+                        x.kind.clone(),
+                        e0(x.value_cents),
+                    ])
+                })
                 .collect();
             d.table(
-                &[Col::left("Date", 1.3), Col::left("Donateur", 2.0), Col::left("Bénéficiaire", 2.0), Col::left("Nature", 2.2), Col::right("Montant", 1.5)],
+                &[
+                    Col::left("Date", 1.3),
+                    Col::left("Donateur", 2.0),
+                    Col::left("Bénéficiaire", 2.0),
+                    Col::left("Nature", 2.2),
+                    Col::right("Montant", 1.5),
+                ],
                 &rows,
             );
         }
@@ -406,7 +591,11 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
         INK,
     );
     d.bullet("Origine de chaque valeur : « synchronisé » (lu chez l'établissement), « relevé importé », « cours du jour » (lignes de bourse), « recalculé » (d'après les opérations), « estimé », « déclaré » (saisi à la main).", 8.5, INK);
-    d.bullet("Assurance vie et PER : valeur de rachat (encours du contrat) à la date indiquée.", 8.5, INK);
+    d.bullet(
+        "Assurance vie et PER : valeur de rachat (encours du contrat) à la date indiquée.",
+        8.5,
+        INK,
+    );
     if b.has_estimated_property {
         d.bullet(
             &format!("Immobilier « estimation DVF » : prix d'achat actualisé selon l'évolution du prix médian au m² des ventes de la commune (données Demandes de valeurs foncières de la DGFiP, {DVF_URL}). Ce n'est pas une expertise."),
@@ -422,14 +611,21 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
         d.bullet("« Retenu » : part de la valeur comptée dans ce bilan (quote-part de détention, démembrement, personnes choisies).", 8.5, INK);
     }
 
-    let footer = format!("Bilan patrimonial · {} · situation au {}", b.scope_label, date_fr(b.as_of));
+    let footer = format!(
+        "Bilan patrimonial · {} · situation au {}",
+        b.scope_label,
+        date_fr(b.as_of)
+    );
     d.finish("Bilan patrimonial", &b.author, &footer, b.as_of)
 }
 
 /// Nombre à `n` décimales avec virgule et espaces de milliers.
 fn fmt_dec(v: f64, n: usize) -> String {
     let s = format!("{:.*}", n, v.abs());
-    let (int, frac) = s.split_once('.').map(|(a, b)| (a.to_string(), Some(b.to_string()))).unwrap_or((s.clone(), None));
+    let (int, frac) = s
+        .split_once('.')
+        .map(|(a, b)| (a.to_string(), Some(b.to_string())))
+        .unwrap_or((s.clone(), None));
     let mut grouped = String::new();
     for (i, ch) in int.chars().enumerate() {
         if i > 0 && (int.len() - i) % 3 == 0 {

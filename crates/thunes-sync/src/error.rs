@@ -3,15 +3,28 @@ pub enum SyncError {
     #[error("clé d'API invalide : {0}")]
     Key(String),
     #[error("accès refusé par {service} : vérifie la clé d'API et ses droits ({detail})")]
-    Unauthorized { service: &'static str, detail: String },
+    Unauthorized {
+        service: &'static str,
+        detail: String,
+    },
     #[error("l'autorisation bancaire a expiré : reconnecte la banque")]
     Expired,
     #[error("{service} a répondu {status} : {detail}")]
-    Http { service: &'static str, status: u16, detail: String },
+    Http {
+        service: &'static str,
+        status: u16,
+        detail: String,
+    },
     #[error("impossible de joindre {service} : {detail}")]
-    Network { service: &'static str, detail: String },
+    Network {
+        service: &'static str,
+        detail: String,
+    },
     #[error("réponse inattendue de {service} : {detail}")]
-    Parse { service: &'static str, detail: String },
+    Parse {
+        service: &'static str,
+        detail: String,
+    },
     #[error("{0}")]
     Invalid(String),
 }
@@ -23,24 +36,37 @@ pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
     service: &'static str,
     resp: std::result::Result<reqwest::Response, reqwest::Error>,
 ) -> Result<T> {
-    let resp = resp.map_err(|e| SyncError::Network { service, detail: e.to_string() })?;
+    let resp = resp.map_err(|e| SyncError::Network {
+        service,
+        detail: e.to_string(),
+    })?;
     let status = resp.status();
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| SyncError::Network { service, detail: e.to_string() })?;
+    let body = resp.text().await.map_err(|e| SyncError::Network {
+        service,
+        detail: e.to_string(),
+    })?;
     if !status.is_success() {
         let detail: String = body.chars().take(300).collect();
         let lower = detail.to_ascii_lowercase();
-        if lower.contains("expired_session") || lower.contains("session expired") || lower.contains("expired session") {
+        if lower.contains("expired_session")
+            || lower.contains("session expired")
+            || lower.contains("expired session")
+        {
             return Err(SyncError::Expired);
         }
         if status.as_u16() == 401 || status.as_u16() == 403 {
             return Err(SyncError::Unauthorized { service, detail });
         }
-        return Err(SyncError::Http { service, status: status.as_u16(), detail });
+        return Err(SyncError::Http {
+            service,
+            status: status.as_u16(),
+            detail,
+        });
     }
-    serde_json::from_str(&body).map_err(|e| SyncError::Parse { service, detail: e.to_string() })
+    serde_json::from_str(&body).map_err(|e| SyncError::Parse {
+        service,
+        detail: e.to_string(),
+    })
 }
 
 /// Convertit un montant décimal texte (« -1234.5 ») en centimes, sans passer par un flottant.

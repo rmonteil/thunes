@@ -14,7 +14,15 @@ fn d(s: &str) -> NaiveDate {
 }
 
 fn person(name: &str, relation: Relation, born: &str) -> NewPerson {
-    NewPerson { name: name.into(), relation, birth_date: Some(d(born)), color: None, in_household: true, archived: false, death_date: None }
+    NewPerson {
+        name: name.into(),
+        relation,
+        birth_date: Some(d(born)),
+        color: None,
+        in_household: true,
+        archived: false,
+        death_date: None,
+    }
 }
 
 /// Foyer de deux personnes : compte joint, livret, assurance vie, appartement à
@@ -22,25 +30,52 @@ fn person(name: &str, relation: Relation, born: &str) -> NewPerson {
 fn household(dir: &std::path::Path, today: NaiveDate) -> Store {
     let s = Store::create(&VaultPaths::in_dir(dir), "motdepasse-test").unwrap();
     let me = s.me().unwrap();
-    s.update_person(me, &person("Robin", Relation::Moi, "1988-09-21")).unwrap();
-    let lea = s.create_person(&person("Léa", Relation::Conjoint, "1990-09-02")).unwrap().id;
-    s.create_person(&person("Emma", Relation::Enfant, "2016-05-20")).unwrap();
+    s.update_person(me, &person("Robin", Relation::Moi, "1988-09-21"))
+        .unwrap();
+    let lea = s
+        .create_person(&person("Léa", Relation::Conjoint, "1990-09-02"))
+        .unwrap()
+        .id;
+    s.create_person(&person("Emma", Relation::Enfant, "2016-05-20"))
+        .unwrap();
     s.set_couple_union(Some(Union::Pacse)).unwrap();
 
-    let acc = |name: &str, inst: &str, kind| s.create_account(&NewAccount { name: name.into(), institution: inst.into(), kind }).unwrap();
-    let joint = acc("Compte joint", "La Banque Postale", AccountKind::CompteCourant);
-    s.set_account_owners(joint.id, &[Owner::full(me, 5_000), Owner::full(lea, 5_000)]).unwrap();
+    let acc = |name: &str, inst: &str, kind| {
+        s.create_account(&NewAccount {
+            name: name.into(),
+            institution: inst.into(),
+            kind,
+        })
+        .unwrap()
+    };
+    let joint = acc(
+        "Compte joint",
+        "La Banque Postale",
+        AccountKind::CompteCourant,
+    );
+    s.set_account_owners(joint.id, &[Owner::full(me, 5_000), Owner::full(lea, 5_000)])
+        .unwrap();
     let livret = acc("Livret A", "BoursoBank", AccountKind::LivretA);
     let av = acc("Assurance vie", "Yomoni", AccountKind::AssuranceVie);
     let auto = acc("Crédit auto", "Cetelem", AccountKind::Credit);
     for m in (0..=24).rev() {
         let date = today.checked_sub_months(Months::new(m)).unwrap();
         let k = (24 - m) as i64;
-        s.set_valuation(joint.id, date, 2_000_00 + k * 50_00, "banque").unwrap();
-        s.set_valuation(livret.id, date, 10_000_00 + k * 200_00, "manual").unwrap();
-        s.set_valuation_with_invested(av.id, date, 20_000_00 + k * 600_00, Some(20_000_00 + k * 500_00), "import").unwrap();
+        s.set_valuation(joint.id, date, 2_000_00 + k * 50_00, "banque")
+            .unwrap();
+        s.set_valuation(livret.id, date, 10_000_00 + k * 200_00, "manual")
+            .unwrap();
+        s.set_valuation_with_invested(
+            av.id,
+            date,
+            20_000_00 + k * 600_00,
+            Some(20_000_00 + k * 500_00),
+            "import",
+        )
+        .unwrap();
     }
-    s.set_valuation(auto.id, today, -8_000_00, "manual").unwrap();
+    s.set_valuation(auto.id, today, -8_000_00, "manual")
+        .unwrap();
     s.save_life_contract(&Contract {
         account_id: av.id,
         insured_id: me,
@@ -55,7 +90,12 @@ fn household(dir: &std::path::Path, today: NaiveDate) -> Store {
     })
     .unwrap();
 
-    let mut loan = Loan::simple(200_000_00, 3.4, 300, today.checked_sub_months(Months::new(24)).unwrap());
+    let mut loan = Loan::simple(
+        200_000_00,
+        3.4,
+        300,
+        today.checked_sub_months(Months::new(24)).unwrap(),
+    );
     loan.label = "Prêt principal".into();
     let prop = Property {
         account_id: 0,
@@ -75,7 +115,11 @@ fn household(dir: &std::path::Path, today: NaiveDate) -> Store {
         acquisition: Default::default(),
     };
     let appart = s.create_property("Appartement Rennes", "", &prop).unwrap();
-    s.set_account_owners(appart.account_id, &[Owner::full(me, 5_000), Owner::full(lea, 5_000)]).unwrap();
+    s.set_account_owners(
+        appart.account_id,
+        &[Owner::full(me, 5_000), Owner::full(lea, 5_000)],
+    )
+    .unwrap();
     s
 }
 
@@ -86,16 +130,33 @@ fn household_bilan_matches_indicators_and_renders() {
     let s = household(dir.path(), today);
     let scope = Scope::default();
     let ind = s.indicators(&scope, today).unwrap();
-    let b = s.bilan(&scope, today, &ind, BilanOptions::default()).unwrap();
+    let b = s
+        .bilan(&scope, today, &ind, BilanOptions::default())
+        .unwrap();
 
     // Mêmes totaux que l'accueil, et des lignes qui s'additionnent.
     assert_eq!(b.totals.net_cents, ind.wealth.net_cents);
-    assert_eq!(b.totals.net_cents, b.totals.gross_cents - b.totals.debt_cents);
-    let assets: i64 = b.properties.iter().map(|p| p.counted_cents).sum::<i64>() + b.groups.iter().map(|g| g.total_cents).sum::<i64>();
-    assert!((assets - b.totals.gross_cents).abs() <= 100, "actif {assets} vs {}", b.totals.gross_cents);
+    assert_eq!(
+        b.totals.net_cents,
+        b.totals.gross_cents - b.totals.debt_cents
+    );
+    let assets: i64 = b.properties.iter().map(|p| p.counted_cents).sum::<i64>()
+        + b.groups.iter().map(|g| g.total_cents).sum::<i64>();
+    assert!(
+        (assets - b.totals.gross_cents).abs() <= 100,
+        "actif {assets} vs {}",
+        b.totals.gross_cents
+    );
     let debts: i64 = b.debts.iter().map(|r| r.counted_cents).sum();
-    assert!((debts - b.totals.debt_cents).abs() <= 100, "passif {debts} vs {}", b.totals.debt_cents);
-    assert_eq!(b.by_category.iter().map(|c| c.value_cents).sum::<i64>(), assets);
+    assert!(
+        (debts - b.totals.debt_cents).abs() <= 100,
+        "passif {debts} vs {}",
+        b.totals.debt_cents
+    );
+    assert_eq!(
+        b.by_category.iter().map(|c| c.value_cents).sum::<i64>(),
+        assets
+    );
 
     assert_eq!(b.scope_label, "Foyer de Robin et Léa");
     let f = b.family.as_ref().unwrap();
@@ -106,15 +167,38 @@ fn household_bilan_matches_indicators_and_renders() {
     let p = &b.properties[0];
     assert_eq!(p.description, "Appartement, 68 m² · Rennes");
     assert_eq!(p.owners, "Robin 50 %, Léa 50 %");
-    let loan = b.debts.iter().find(|r| r.label == "Prêt principal").unwrap();
+    let loan = b
+        .debts
+        .iter()
+        .find(|r| r.label == "Prêt principal")
+        .unwrap();
     assert!(loan.monthly_cents.unwrap() > 900_00 && loan.remaining_cents < 200_000_00);
-    assert!(b.debts.iter().any(|r| r.label == "Crédit auto" && r.remaining_cents == 8_000_00));
+    assert!(
+        b.debts
+            .iter()
+            .any(|r| r.label == "Crédit auto" && r.remaining_cents == 8_000_00)
+    );
 
     // Origine des valeurs : synchronisé, relevé, déclaré.
     let rows: Vec<_> = b.groups.iter().flat_map(|g| &g.rows).collect();
-    assert_eq!(rows.iter().find(|r| r.name == "Compte joint").unwrap().origin, ValueOrigin::Synchro);
-    assert_eq!(rows.iter().find(|r| r.name == "Assurance vie").unwrap().origin, ValueOrigin::Releve);
-    assert_eq!(rows.iter().find(|r| r.name == "Livret A").unwrap().origin, ValueOrigin::Saisi);
+    assert_eq!(
+        rows.iter()
+            .find(|r| r.name == "Compte joint")
+            .unwrap()
+            .origin,
+        ValueOrigin::Synchro
+    );
+    assert_eq!(
+        rows.iter()
+            .find(|r| r.name == "Assurance vie")
+            .unwrap()
+            .origin,
+        ValueOrigin::Releve
+    );
+    assert_eq!(
+        rows.iter().find(|r| r.name == "Livret A").unwrap().origin,
+        ValueOrigin::Saisi
+    );
     assert!(b.verified_share > 0.0 && b.verified_share < 1.0);
 
     // Historique mensuel sur 2 ans, variation sur 12 mois.
@@ -128,8 +212,25 @@ fn household_bilan_matches_indicators_and_renders() {
     let pdf = render_pdf(&b);
     assert!(pdf.starts_with(b"%PDF-"));
     let text = pdf_extract::extract_text_from_mem(&pdf).unwrap();
-    for needle in ["Bilan patrimonial", "Foyer de Robin et Léa", "Situation familiale", "Pacsés", "Immobilier", "Appartement Rennes", "Passif", "Prêt principal", "Crédit auto", "Revenus, charges et endettement", "Transmission", "Méthode et sources", "€"] {
-        assert!(text.contains(needle), "« {needle} » absent du PDF :\n{text}");
+    for needle in [
+        "Bilan patrimonial",
+        "Foyer de Robin et Léa",
+        "Situation familiale",
+        "Pacsés",
+        "Immobilier",
+        "Appartement Rennes",
+        "Passif",
+        "Prêt principal",
+        "Crédit auto",
+        "Revenus, charges et endettement",
+        "Transmission",
+        "Méthode et sources",
+        "€",
+    ] {
+        assert!(
+            text.contains(needle),
+            "« {needle} » absent du PDF :\n{text}"
+        );
     }
 }
 
@@ -139,14 +240,25 @@ fn bank_audience_leaves_out_transmission_and_person_scope_is_partial() {
     let today = d("2026-12-06");
     let s = household(dir.path(), today);
     let me = s.me().unwrap();
-    let scope = Scope { persons: vec![me], categories: vec![] };
+    let scope = Scope {
+        persons: vec![me],
+        categories: vec![],
+    };
     let ind = s.indicators(&scope, today).unwrap();
-    let options = BilanOptions { audience: Audience::Banque, sections: Audience::Banque.defaults() };
+    let options = BilanOptions {
+        audience: Audience::Banque,
+        sections: Audience::Banque.defaults(),
+    };
     let b = s.bilan(&scope, today, &ind, options).unwrap();
     assert_eq!(b.scope_label, "Patrimoine de Robin");
     assert_eq!(b.totals.net_cents, ind.wealth.net_cents);
     // Compte joint à 50 % : valeur entière et part retenue.
-    let joint = b.groups.iter().flat_map(|g| &g.rows).find(|r| r.name == "Compte joint").unwrap();
+    let joint = b
+        .groups
+        .iter()
+        .flat_map(|g| &g.rows)
+        .find(|r| r.name == "Compte joint")
+        .unwrap();
     assert_eq!(joint.counted_cents * 2, joint.value_cents);
     let debts: i64 = b.debts.iter().map(|r| r.counted_cents).sum();
     assert!((debts - b.totals.debt_cents).abs() <= 100);

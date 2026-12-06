@@ -135,11 +135,19 @@ pub fn parse_many(file_name: &str, bytes: &[u8]) -> Result<Vec<Parsed>> {
     all.retain(|p| !(p.operations.is_empty() && p.balances.is_empty() && p.invested.is_empty()));
     for p in &mut all {
         // export de plusieurs comptes : le nom de chacun (« Livret A ») dit son type
-        let named = if is_pdf { None } else { p.account_hint.as_deref().and_then(|h| kind_in(&text::normalize(h))) };
+        let named = if is_pdf {
+            None
+        } else {
+            p.account_hint
+                .as_deref()
+                .and_then(|h| kind_in(&text::normalize(h)))
+        };
         p.account_kind = named.or_else(|| guess_kind(file_name, p, None));
     }
     if all.is_empty() {
-        return Err(Error::Invalid(format!("rien d'exploitable dans « {file_name} » : ni opérations ni soldes reconnus")));
+        return Err(Error::Invalid(format!(
+            "rien d'exploitable dans « {file_name} » : ni opérations ni soldes reconnus"
+        )));
     }
     Ok(all)
 }
@@ -148,7 +156,11 @@ pub fn parse_many(file_name: &str, bytes: &[u8]) -> Result<Vec<Parsed>> {
 /// « 00098765432 ») se retrouve-t-il dans cet IBAN ? Les zéros de tête sont
 /// ignorés ; un numéro de moins de 6 chiffres ne suffit pas.
 pub fn account_number_in_iban(hint: &str, iban: &str) -> bool {
-    let iban: String = iban.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase();
+    let iban: String = iban
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_uppercase();
     // le numéro de compte est dans le BBAN, après le code pays et la clé
     let bban = iban.get(4..).unwrap_or("");
     hint.split(|c: char| !c.is_ascii_digit())
@@ -167,7 +179,11 @@ pub fn file_hash(bytes: &[u8]) -> String {
 /// série de valeurs sans opérations (historique d'un placement), dans son
 /// contenu. Un relevé bancaire n'est pas lu : ses libellés et ses encarts
 /// publicitaires parlent souvent d'assurance vie ou de PER.
-pub(crate) fn guess_kind(file_name: &str, parsed: &Parsed, bytes: Option<&[u8]>) -> Option<AccountKind> {
+pub(crate) fn guess_kind(
+    file_name: &str,
+    parsed: &Parsed,
+    bytes: Option<&[u8]>,
+) -> Option<AccountKind> {
     if let Some(k) = kind_in(&text::normalize(file_name)) {
         return Some(k);
     }
@@ -175,14 +191,22 @@ pub(crate) fn guess_kind(file_name: &str, parsed: &Parsed, bytes: Option<&[u8]>)
         return None;
     }
     let content = text::decode(bytes?);
-    kind_in(&text::normalize(content.get(..content.len().min(2000)).unwrap_or(&content)))
+    kind_in(&text::normalize(
+        content.get(..content.len().min(2000)).unwrap_or(&content),
+    ))
 }
 
 /// Type de contrat nommé dans un texte normalisé, mots entiers seulement
 /// (« per » ne doit pas sortir de « opération » ni de « période »).
 pub(crate) fn kind_in(normalized: &str) -> Option<AccountKind> {
-    let words: String = normalized.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
-    let words = format!(" {} ", words.split_whitespace().collect::<Vec<_>>().join(" "));
+    let words: String = normalized
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    let words = format!(
+        " {} ",
+        words.split_whitespace().collect::<Vec<_>>().join(" ")
+    );
     const KINDS: [(&str, AccountKind); 14] = [
         (" plan epargne retraite ", AccountKind::Per),
         (" plan d epargne retraite ", AccountKind::Per),
@@ -236,8 +260,18 @@ pub fn debug_pdf_lines(bytes: &[u8]) -> Vec<String> {
             lines
                 .iter()
                 .map(|l| {
-                    let cells: Vec<String> = l.cells.iter().map(|c| format!("[{:.0}-{:.0}] {}", c.x0, c.x1, c.text)).collect();
-                    format!("p{} y{:.1} s{:.1} | {}", l.page, l.y, l.size, cells.join(" | "))
+                    let cells: Vec<String> = l
+                        .cells
+                        .iter()
+                        .map(|c| format!("[{:.0}-{:.0}] {}", c.x0, c.x1, c.text))
+                        .collect();
+                    format!(
+                        "p{} y{:.1} s{:.1} | {}",
+                        l.page,
+                        l.y,
+                        l.size,
+                        cells.join(" | ")
+                    )
                 })
                 .collect()
         })
@@ -252,7 +286,10 @@ mod kind_tests {
     fn contract_kind_from_file_name_and_content() {
         let k = |s: &str| kind_in(&text::normalize(s));
         assert_eq!(k("yomoni-per-historique.csv"), Some(AccountKind::Per));
-        assert_eq!(k("Yomoni assurance-vie immo.csv"), Some(AccountKind::AssuranceVie));
+        assert_eq!(
+            k("Yomoni assurance-vie immo.csv"),
+            Some(AccountKind::AssuranceVie)
+        );
         assert_eq!(k("Plan d'épargne retraite"), Some(AccountKind::Per));
         assert_eq!(k("releve PEA PME 2026.pdf"), Some(AccountKind::PeaPme));
         assert_eq!(k("export_pea.csv"), Some(AccountKind::Pea));
@@ -267,7 +304,10 @@ mod kind_tests {
         assert_eq!(p.account_kind, Some(AccountKind::AssuranceVie));
         // un relevé avec opérations ne se fie qu'au nom du fichier
         let ops = "Date;Libellé;Montant\n02/11/2026;Versement PER Yomoni;-100,00\n";
-        assert_eq!(parse("releve.csv", ops.as_bytes()).unwrap().account_kind, None);
+        assert_eq!(
+            parse("releve.csv", ops.as_bytes()).unwrap().account_kind,
+            None
+        );
     }
 }
 
@@ -276,7 +316,10 @@ mod iban_tests {
     #[test]
     fn account_number_found_in_iban() {
         let iban = "FR76 1234 5000 0100 0987 6543 210";
-        assert!(super::account_number_in_iban("CPT COURANT CAMILLE 98765432", iban));
+        assert!(super::account_number_in_iban(
+            "CPT COURANT CAMILLE 98765432",
+            iban
+        ));
         assert!(super::account_number_in_iban("00098765432", iban));
         assert!(!super::account_number_in_iban("CPT JOINT 98395432", iban));
         assert!(!super::account_number_in_iban("Livret 123", iban));

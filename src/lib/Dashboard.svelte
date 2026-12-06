@@ -293,7 +293,7 @@
           <span class="muted">sur 1 an</span>
         {/if}
       </div>
-      <div class="muted hint">Variations versements compris : ce n'est pas que de la performance.</div>
+      <div class="muted hint">Variations avec tes versements, biens achetés et donations ou héritages reçus : ce n'est pas que de la performance.</div>
     {/if}
     <button class="bridge export" onclick={openBilan} title="Pour un banquier, un notaire ou un conseiller en patrimoine">Exporter le bilan patrimonial (PDF)</button>
   </div>

@@ -8,12 +8,13 @@ use crate::error::{Error, Result};
 use std::collections::HashMap;
 
 use crate::life_insurance::{
-    self, Beneficiary, Context, Contract, ContractInput, Estate, Exemption, InsuredEstimate, SuccessionEstimate, Union, Unwind,
+    self, Beneficiary, Context, Contract, ContractInput, Estate, Exemption, InsuredEstimate,
+    SuccessionEstimate, Union, Unwind,
 };
 use crate::model::Cents;
-use crate::people::{Person, Relation, Scope};
 use crate::model::{AccountKind, Valuation};
 use crate::people::Right;
+use crate::people::{Person, Relation, Scope};
 use crate::transmission::Kinship;
 
 const UNION_KEY: &str = "couple_union";
@@ -28,7 +29,9 @@ impl Store {
     pub fn life_contract(&self, account_id: i64) -> Result<Contract> {
         let account = self.get_account(account_id)?;
         if !has_clause(account.kind) {
-            return Err(Error::Invalid("seuls l'assurance vie et le PER ont une clause bénéficiaire".into()));
+            return Err(Error::Invalid(
+                "seuls l'assurance vie et le PER ont une clause bénéficiaire".into(),
+            ));
         }
         let row = self
             .conn
@@ -113,7 +116,9 @@ impl Store {
         c.validate()?;
         let account = self.get_account(c.account_id)?;
         if !has_clause(account.kind) {
-            return Err(Error::Invalid("seuls l'assurance vie et le PER ont une clause bénéficiaire".into()));
+            return Err(Error::Invalid(
+                "seuls l'assurance vie et le PER ont une clause bénéficiaire".into(),
+            ));
         }
         self.get_person(c.insured_id)?;
         if let Some(id) = c.co_insured_id {
@@ -144,7 +149,10 @@ impl Store {
                 c.uc_share_bp
             ],
         )?;
-        tx.execute("DELETE FROM life_beneficiaries WHERE account_id = ?1", [c.account_id])?;
+        tx.execute(
+            "DELETE FROM life_beneficiaries WHERE account_id = ?1",
+            [c.account_id],
+        )?;
         for b in &c.beneficiaries {
             tx.execute(
                 "INSERT INTO life_beneficiaries (account_id, rank, person_id, label, kinship, share_bp, right,
@@ -173,15 +181,20 @@ impl Store {
         let contracts = self.life_contracts()?;
         let accounts = self.list_accounts()?;
         let meta = self.finance_profile()?.accounts;
-        let valuations: Vec<Vec<Valuation>> =
-            contracts.iter().map(|c| self.list_valuations(c.account_id)).collect::<Result<_>>()?;
+        let valuations: Vec<Vec<Valuation>> = contracts
+            .iter()
+            .map(|c| self.list_valuations(c.account_id))
+            .collect::<Result<_>>()?;
         let inputs: Vec<ContractInput<'_>> = contracts
             .iter()
             .zip(&valuations)
             .filter_map(|(c, vals)| {
                 let a = accounts.iter().find(|a| a.id == c.account_id)?;
                 // valorisations triées de la plus récente à la plus ancienne
-                let value = vals.iter().find(|v| v.date <= date).map_or(0, |v| v.value_cents);
+                let value = vals
+                    .iter()
+                    .find(|v| v.date <= date)
+                    .map_or(0, |v| v.value_cents);
                 Some(ContractInput {
                     contract: c,
                     name: a.name.clone(),
@@ -194,7 +207,14 @@ impl Store {
             .collect();
         let persons = self.list_persons()?;
         let ctx = self.life_context(&contracts, &inputs, &persons, date, absent)?;
-        Ok(life_insurance::estimate(&inputs, &persons, &self.list_donations()?, date, absent, &ctx))
+        Ok(life_insurance::estimate(
+            &inputs,
+            &persons,
+            &self.list_donations()?,
+            date,
+            absent,
+            &ctx,
+        ))
     }
 
     /// Statut du couple « Moi » / conjoint, s'il a été précisé.
@@ -215,9 +235,21 @@ impl Store {
         date: NaiveDate,
         absent: &[i64],
     ) -> Result<Context> {
-        let mut ids: Vec<i64> = contracts.iter().flat_map(|c| std::iter::once(c.insured_id).chain(c.co_insured_id)).collect();
+        let mut ids: Vec<i64> = contracts
+            .iter()
+            .flat_map(|c| std::iter::once(c.insured_id).chain(c.co_insured_id))
+            .collect();
         // « Moi » et le conjoint : leur succession est estimée même sans contrat
-        ids.extend(persons.iter().filter(|p| matches!(p.relation, Relation::Moi | Relation::Conjoint) && !p.archived && p.alive_at(date)).map(|p| p.id));
+        ids.extend(
+            persons
+                .iter()
+                .filter(|p| {
+                    matches!(p.relation, Relation::Moi | Relation::Conjoint)
+                        && !p.archived
+                        && p.alive_at(date)
+                })
+                .map(|p| p.id),
+        );
         ids.sort_unstable();
         ids.dedup();
         let union = self.couple_union()?;
@@ -236,7 +268,11 @@ impl Store {
         union: Option<Union>,
     ) -> Result<HashMap<i64, Estate>> {
         // un absent prédécédé n'hérite pas (simplification : un renonçant à la clause resterait héritier)
-        let present: Vec<Person> = persons.iter().filter(|p| !absent.contains(&p.id)).cloned().collect();
+        let present: Vec<Person> = persons
+            .iter()
+            .filter(|p| !absent.contains(&p.id))
+            .cloned()
+            .collect();
         let couple: Vec<i64> = persons
             .iter()
             .filter(|p| matches!(p.relation, Relation::Moi | Relation::Conjoint))
@@ -247,9 +283,13 @@ impl Store {
         let properties = self.list_properties()?;
         let mut estates = HashMap::new();
         for &id in ids {
-            let Some(p) = persons.iter().find(|p| p.id == id) else { continue };
+            let Some(p) = persons.iter().find(|p| p.id == id) else {
+                continue;
+            };
             let heirs = life_insurance::heirs_of(p, &present, union, date);
-            let has_kids = present.iter().any(|k| k.relation == Relation::Enfant && !k.archived && k.alive_at(date));
+            let has_kids = present
+                .iter()
+                .any(|k| k.relation == Relation::Enfant && !k.archived && k.alive_at(date));
             if heirs.is_empty() {
                 continue;
             }
@@ -259,28 +299,39 @@ impl Store {
                     && !q.archived
                     && q.alive_at(date)
                     && q.in_household
-                    && (matches!(q.relation, Relation::Moi | Relation::Conjoint) && union != Some(Union::Concubin)
+                    && (matches!(q.relation, Relation::Moi | Relation::Conjoint)
+                        && union != Some(Union::Concubin)
                         || q.relation == Relation::Enfant && q.age_at(date).is_some_and(|a| a < 18))
             });
             // communauté : les biens des époux en pleine propriété sont communs, pour moitié chacun
-            let community = union == Some(Union::MarieCommunaute) && couple.contains(&id) && couple.len() == 2;
-            let mut e = Estate { heirs, complete: has_kids, ..Default::default() };
-            for a in dashboard.accounts.iter().filter(|a| !a.account.archived && !has_clause(a.account.kind)) {
+            let community =
+                union == Some(Union::MarieCommunaute) && couple.contains(&id) && couple.len() == 2;
+            let mut e = Estate {
+                heirs,
+                complete: has_kids,
+                ..Default::default()
+            };
+            for a in dashboard
+                .accounts
+                .iter()
+                .filter(|a| !a.account.archived && !has_clause(a.account.kind))
+            {
                 let us_rate = ownership.usufruct_rate_of(a.account.id, persons, date);
                 let owners = ownership.owners_of(a.account.id);
                 let mut factor = 0.0;
                 if community {
                     let common: u32 = owners
                         .iter()
-                        .filter(|o| couple.contains(&o.person_id) && o.right == Right::PleinePropriete)
+                        .filter(|o| {
+                            couple.contains(&o.person_id) && o.right == Right::PleinePropriete
+                        })
                         .map(|o| o.share_bp)
                         .sum();
                     factor += f64::from(common) / f64::from(crate::people::FULL_SHARE) / 2.0;
                 }
-                for o in owners
-                    .iter()
-                    .filter(|o| o.person_id == id && !(community && o.right == Right::PleinePropriete))
-                {
+                for o in owners.iter().filter(|o| {
+                    o.person_id == id && !(community && o.right == Right::PleinePropriete)
+                }) {
                     let share = f64::from(o.share_bp) / f64::from(crate::people::FULL_SHARE);
                     factor += share
                         * match o.right {
@@ -304,23 +355,38 @@ impl Store {
                             .iter()
                             .map(|l| {
                                 let quota = l.insurance.as_ref().map_or(0.0, |i| {
-                                    if i.borrowers.is_empty() || i.borrowers.iter().all(|b| b.person_id.is_none()) {
+                                    if i.borrowers.is_empty()
+                                        || i.borrowers.iter().all(|b| b.person_id.is_none())
+                                    {
                                         1.0
                                     } else {
-                                        i.borrowers.iter().filter(|b| b.person_id == Some(id)).map(|b| b.quota_pct / 100.0).sum::<f64>().min(1.0)
+                                        i.borrowers
+                                            .iter()
+                                            .filter(|b| b.person_id == Some(id))
+                                            .map(|b| b.quota_pct / 100.0)
+                                            .sum::<f64>()
+                                            .min(1.0)
                                     }
                                 });
                                 l.remaining_cents(date) as f64 * quota
                             })
                             .sum();
-                        let rp = pr.usage == crate::realestate::Usage::ResidencePrincipale && survivor_at_home;
-                        let allowance = if rp { gross * life_insurance::MAIN_HOME_ALLOWANCE } else { 0.0 };
+                        let rp = pr.usage == crate::realestate::Usage::ResidencePrincipale
+                            && survivor_at_home;
+                        let allowance = if rp {
+                            gross * life_insurance::MAIN_HOME_ALLOWANCE
+                        } else {
+                            0.0
+                        };
                         e.gross_cents += (gross * factor).round() as Cents;
                         e.main_home_allowance_cents += (allowance * factor).round() as Cents;
                         e.insurance_repaid_cents += (covered * factor).round() as Cents;
-                        e.debts_cents += ((debt as f64 - covered).max(0.0) * factor).round() as Cents;
+                        e.debts_cents +=
+                            ((debt as f64 - covered).max(0.0) * factor).round() as Cents;
                     }
-                    None if a.full_value_cents < 0 => e.debts_cents += (-a.full_value_cents as f64 * factor).round() as Cents,
+                    None if a.full_value_cents < 0 => {
+                        e.debts_cents += (-a.full_value_cents as f64 * factor).round() as Cents
+                    }
                     None => e.gross_cents += (a.full_value_cents as f64 * factor).round() as Cents,
                 }
             }
@@ -335,15 +401,25 @@ impl Store {
                     .filter(|c| {
                         let ct = c.contract;
                         match ct.co_insured_id {
-                            Some(co) => ct.unwind == Unwind::SecondDeces && (co == id || ct.insured_id == id),
+                            Some(co) => {
+                                ct.unwind == Unwind::SecondDeces
+                                    && (co == id || ct.insured_id == id)
+                            }
                             None => ct.insured_id != id,
                         }
                     })
                     .filter(|c| {
                         c.contract.co_insured_id.is_some()
-                            || persons.iter().find(|q| q.id == c.contract.insured_id).is_some_and(|q| {
-                                matches!((p.relation, q.relation), (Relation::Moi, Relation::Conjoint) | (Relation::Conjoint, Relation::Moi))
-                            })
+                            || persons
+                                .iter()
+                                .find(|q| q.id == c.contract.insured_id)
+                                .is_some_and(|q| {
+                                    matches!(
+                                        (p.relation, q.relation),
+                                        (Relation::Moi, Relation::Conjoint)
+                                            | (Relation::Conjoint, Relation::Moi)
+                                    )
+                                })
                     })
                     .map(|c| c.value_cents.max(0) / 2)
                     .sum()
@@ -356,12 +432,21 @@ impl Store {
     }
 
     /// Droits de succession hors assurance vie de « Moi » et du conjoint.
-    pub fn succession_estimates(&self, date: NaiveDate, absent: &[i64]) -> Result<Vec<SuccessionEstimate>> {
+    pub fn succession_estimates(
+        &self,
+        date: NaiveDate,
+        absent: &[i64],
+    ) -> Result<Vec<SuccessionEstimate>> {
         let persons = self.list_persons()?;
         let union = self.couple_union()?;
         let ids: Vec<i64> = persons
             .iter()
-            .filter(|p| matches!(p.relation, Relation::Moi | Relation::Conjoint) && !p.archived && p.alive_at(date) && !absent.contains(&p.id))
+            .filter(|p| {
+                matches!(p.relation, Relation::Moi | Relation::Conjoint)
+                    && !p.archived
+                    && p.alive_at(date)
+                    && !absent.contains(&p.id)
+            })
             .map(|p| p.id)
             .collect();
         let estates = self.estates(&ids, &[], &persons, date, absent, union)?;
@@ -370,7 +455,14 @@ impl Store {
             .iter()
             .filter_map(|id| {
                 let p = persons.iter().find(|p| p.id == *id)?;
-                Some(life_insurance::succession_duties(p, estates.get(id)?, &persons, &donations, union, date))
+                Some(life_insurance::succession_duties(
+                    p,
+                    estates.get(id)?,
+                    &persons,
+                    &donations,
+                    union,
+                    date,
+                ))
             })
             .collect())
     }
@@ -397,7 +489,11 @@ mod tests {
             })
             .unwrap();
         let av = s
-            .create_account(&NewAccount { name: "AV".into(), institution: "Yomoni".into(), kind: AccountKind::AssuranceVie })
+            .create_account(&NewAccount {
+                name: "AV".into(),
+                institution: "Yomoni".into(),
+                kind: AccountKind::AssuranceVie,
+            })
             .unwrap();
         let d = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
         s.set_valuation(av.id, d, 200_000_00, "manuel").unwrap();
@@ -424,18 +520,26 @@ mod tests {
         assert_eq!(s.couple_union().unwrap(), None);
         s.set_couple_union(Some(Union::Pacse)).unwrap();
         assert_eq!(s.couple_union().unwrap(), Some(Union::Pacse));
-        let est = s.life_estimate(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[]).unwrap();
+        let est = s
+            .life_estimate(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[])
+            .unwrap();
         assert_eq!(est[0].beneficiaries[0].duties_990i_cents, 9_500_00);
         // une personne désignée ne peut pas être supprimée
         assert!(s.delete_person(kid.id).is_err());
         // un compte courant n'a pas de clause
         let cc = s
-            .create_account(&NewAccount { name: "CC".into(), institution: String::new(), kind: AccountKind::CompteCourant })
+            .create_account(&NewAccount {
+                name: "CC".into(),
+                institution: String::new(),
+                kind: AccountKind::CompteCourant,
+            })
             .unwrap();
         assert!(s.life_contract(cc.id).is_err());
         // l'héritage hors assurance vie est retenu pour le 757 B
         s.set_valuation(cc.id, d, 30_000_00, "manuel").unwrap();
-        let est = s.life_estimate(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[]).unwrap();
+        let est = s
+            .life_estimate(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[])
+            .unwrap();
         let estate = est[0].estate.as_ref().unwrap();
         // forfait obsèques de 1 500 € déduit
         assert_eq!(estate.gross_cents, 30_000_00);
@@ -454,13 +558,17 @@ mod tests {
         })
         .unwrap();
         s.set_couple_union(Some(Union::MarieCommunaute)).unwrap();
-        let est = s.life_estimate(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[]).unwrap();
+        let est = s
+            .life_estimate(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[])
+            .unwrap();
         let estate = est[0].estate.as_ref().unwrap();
         assert_eq!(estate.value_cents, 13_500_00);
         assert!(estate.complete);
         assert_eq!(estate.heirs.len(), 2);
         // succession hors assurance vie : enfant sous l'abattement, conjoint exonéré
-        let succ = s.succession_estimates(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[]).unwrap();
+        let succ = s
+            .succession_estimates(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[])
+            .unwrap();
         assert_eq!(succ.len(), 2);
         assert_eq!(succ[0].duties_cents, 0);
         assert!(succ[0].heirs.iter().any(|h| h.exempt));
@@ -472,17 +580,50 @@ mod tests {
         use crate::realestate::{Property, PropertyType, Usage};
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
-        let person = |name: &str, relation| NewPerson { name: name.into(), relation, birth_date: None, color: None, in_household: true, archived: false, death_date: None };
+        let person = |name: &str, relation| NewPerson {
+            name: name.into(),
+            relation,
+            birth_date: None,
+            color: None,
+            in_household: true,
+            archived: false,
+            death_date: None,
+        };
         let spouse = s.create_person(&person("Léa", Relation::Conjoint)).unwrap();
         let k1 = s.create_person(&person("Emma", Relation::Enfant)).unwrap();
         s.create_person(&person("Hugo", Relation::Enfant)).unwrap();
         s.set_couple_union(Some(Union::MarieSeparation)).unwrap();
         let d = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
         // Livret de 150 000 € à moi seul
-        let cc = s.create_account(&NewAccount { name: "Livret".into(), institution: String::new(), kind: AccountKind::LivretA }).unwrap();
+        let cc = s
+            .create_account(&NewAccount {
+                name: "Livret".into(),
+                institution: String::new(),
+                kind: AccountKind::LivretA,
+            })
+            .unwrap();
         s.set_valuation(cc.id, d, 150_000_00, "manuel").unwrap();
-        let mut loan = Loan::simple(250_000_00, 3.0, 300, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap());
-        loan.insurance = Some(Insurance { rate_pct: 0.3, base: InsuranceBase::Initial, monthly_cents: None, borrowers: vec![Borrower { person_id: Some(me), quota_pct: 100.0 }, Borrower { person_id: Some(spouse.id), quota_pct: 100.0 }] });
+        let mut loan = Loan::simple(
+            250_000_00,
+            3.0,
+            300,
+            NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
+        );
+        loan.insurance = Some(Insurance {
+            rate_pct: 0.3,
+            base: InsuranceBase::Initial,
+            monthly_cents: None,
+            borrowers: vec![
+                Borrower {
+                    person_id: Some(me),
+                    quota_pct: 100.0,
+                },
+                Borrower {
+                    person_id: Some(spouse.id),
+                    quota_pct: 100.0,
+                },
+            ],
+        });
         let p = Property {
             account_id: 0,
             property_type: PropertyType::Appartement,
@@ -501,8 +642,13 @@ mod tests {
             acquisition: Default::default(),
         };
         let acc = s.create_property("Appartement", "", &p).unwrap();
-        let owner = |person_id, share_bp| crate::people::Owner { person_id, share_bp, right: Right::PleinePropriete };
-        s.set_account_owners(acc.account_id, &[owner(me, 5_000), owner(spouse.id, 5_000)]).unwrap();
+        let owner = |person_id, share_bp| crate::people::Owner {
+            person_id,
+            share_bp,
+            right: Right::PleinePropriete,
+        };
+        s.set_account_owners(acc.account_id, &[owner(me, 5_000), owner(spouse.id, 5_000)])
+            .unwrap();
         s.set_account_owners(cc.id, &[owner(me, 10_000)]).unwrap();
         let succ = s.succession_estimates(d, &[]).unwrap();
         let mine = succ.iter().find(|x| x.deceased_id == me).unwrap();
@@ -510,8 +656,14 @@ mod tests {
         // l'assurance solde ma part du prêt : pas de dette, abattement de 20 % sur ma moitié
         assert_eq!(e.debts_cents, 0);
         assert!(e.insurance_repaid_cents > 0);
-        assert_eq!(e.main_home_allowance_cents, (e.gross_cents - 150_000_00) / 5);
-        assert_eq!(e.value_cents, e.gross_cents - e.main_home_allowance_cents - 1_500_00);
+        assert_eq!(
+            e.main_home_allowance_cents,
+            (e.gross_cents - 150_000_00) / 5
+        );
+        assert_eq!(
+            e.value_cents,
+            e.gross_cents - e.main_home_allowance_cents - 1_500_00
+        );
         // conjoint 1/4, enfants 3/8 chacun, abattement de 100 000 €
         let emma = mine.heirs.iter().find(|h| h.person_id == k1.id).unwrap();
         assert_eq!(emma.fraction, 0.375);

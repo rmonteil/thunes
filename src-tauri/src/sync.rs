@@ -53,7 +53,11 @@ pub async fn add_coinbase(
     key_name: String,
     private_key: String,
 ) -> Result<SyncReport> {
-    let config = coinbase::Config { key_name, private_key, history_at: None };
+    let config = coinbase::Config {
+        key_name,
+        private_key,
+        history_at: None,
+    };
     let client = coinbase::Client::new(&config).map_err(sync_err)?;
     let snapshot = client.snapshot().await.map_err(sync_err)?;
     let json = serde_json::to_string(&config).expect("JSON");
@@ -64,8 +68,16 @@ pub async fn add_coinbase(
 
 /// Vérifie la clé Binance (lecture seule) puis enregistre la connexion et lit l'historique.
 #[tauri::command]
-pub async fn add_binance(state: State<'_, AppState>, api_key: String, secret_key: String) -> Result<SyncReport> {
-    let config = binance::Config { api_key, secret_key, ..Default::default() };
+pub async fn add_binance(
+    state: State<'_, AppState>,
+    api_key: String,
+    secret_key: String,
+) -> Result<SyncReport> {
+    let config = binance::Config {
+        api_key,
+        secret_key,
+        ..Default::default()
+    };
     let client = binance::Client::new(&config).map_err(sync_err)?;
     let balances = client.balances().await.map_err(sync_err)?;
     let rates = coinbase::public_eur_rates().await.map_err(sync_err)?;
@@ -77,28 +89,67 @@ pub async fn add_binance(state: State<'_, AppState>, api_key: String, secret_key
 }
 
 /// Valeur totale du compte de la plateforme, au cours du jour.
-fn apply_snapshot(s: &thunes_core::Store, link: &Link, snap: &coinbase::Snapshot, name: &str, source: &str) -> Result<SyncReport> {
+fn apply_snapshot(
+    s: &thunes_core::Store,
+    link: &Link,
+    snap: &coinbase::Snapshot,
+    name: &str,
+    source: &str,
+) -> Result<SyncReport> {
     let account = s.upsert_linked_account(
         link.id,
         "portfolio",
-        &NewAccount { name: name.into(), institution: name.into(), kind: AccountKind::Crypto },
+        &NewAccount {
+            name: name.into(),
+            institution: name.into(),
+            kind: AccountKind::Crypto,
+        },
     )?;
-    s.set_valuation(account.id, Local::now().date_naive(), snap.total_cents, source)?;
+    s.set_valuation(
+        account.id,
+        Local::now().date_naive(),
+        snap.total_cents,
+        source,
+    )?;
     // Quantités par jeton, pour les comparer à l'historique dans « Mes cryptos ».
-    crate::crypto::save_api_balances(s, source, &snap.holdings.iter().map(|h| (h.currency.clone(), h.amount)).collect::<Vec<_>>())?;
+    crate::crypto::save_api_balances(
+        s,
+        source,
+        &snap
+            .holdings
+            .iter()
+            .map(|h| (h.currency.clone(), h.amount))
+            .collect::<Vec<_>>(),
+    )?;
     s.record_sync(link.id, LinkStatus::Active, None)?;
-    let mut message = format!("{} actifs valorisés", snap.holdings.len() - snap.unpriced().len());
+    let mut message = format!(
+        "{} actifs valorisés",
+        snap.holdings.len() - snap.unpriced().len()
+    );
     let unpriced = snap.unpriced();
     if !unpriced.is_empty() {
         message.push_str(&format!(" · sans cours : {}", unpriced.join(", ")));
     }
-    Ok(SyncReport { link_id: link.id, label: link.label.clone(), ok: true, message })
+    Ok(SyncReport {
+        link_id: link.id,
+        label: link.label.clone(),
+        ok: true,
+        message,
+    })
 }
 
 /// Ajoute l'historique lu par l'API au portefeuille crypto ; renvoie un résumé.
-fn save_history(s: &thunes_core::Store, platform: &str, txs: &[thunes_core::crypto::NewTx]) -> Result<String> {
+fn save_history(
+    s: &thunes_core::Store,
+    platform: &str,
+    txs: &[thunes_core::crypto::NewTx],
+) -> Result<String> {
     let r = s.save_crypto_txs(platform, "api", txs)?;
-    Ok(if r.added > 0 { format!(" · {} opération(s) ajoutée(s) à l'historique", r.added) } else { String::new() })
+    Ok(if r.added > 0 {
+        format!(" · {} opération(s) ajoutée(s) à l'historique", r.added)
+    } else {
+        String::new()
+    })
 }
 
 // ------------------------------------------------------------------ banques
@@ -115,7 +166,10 @@ pub async fn bank_setup(app_id: String, private_key: String) -> Result<BankSetup
     let client = eb::Client::new(&app_id, &private_key).map_err(sync_err)?;
     let app = client.application().await.map_err(sync_err)?;
     let aspsps = client.aspsps("FR").await.map_err(sync_err)?;
-    Ok(BankSetup { redirect_urls: app.redirect_urls, aspsps })
+    Ok(BankSetup {
+        redirect_urls: app.redirect_urls,
+        aspsps,
+    })
 }
 
 #[derive(Deserialize)]
@@ -136,12 +190,17 @@ pub struct BankAuthorizeResult {
 
 /// Étape 2 : démarre l'autorisation et renvoie l'URL de connexion à la banque.
 #[tauri::command]
-pub async fn bank_authorize(state: State<'_, AppState>, input: BankAuthorize) -> Result<BankAuthorizeResult> {
+pub async fn bank_authorize(
+    state: State<'_, AppState>,
+    input: BankAuthorize,
+) -> Result<BankAuthorizeResult> {
     let mut config = match input.link_id {
         Some(id) => serde_json::from_str::<eb::Config>(&state.with_store(|s| s.link_config(id))?)
             .map_err(|e| Error::Invalid(e.to_string()))?,
         None => {
-            let aspsp = input.aspsp.ok_or_else(|| Error::Invalid("choisis une banque".into()))?;
+            let aspsp = input
+                .aspsp
+                .ok_or_else(|| Error::Invalid("choisis une banque".into()))?;
             eb::Config {
                 app_id: input.app_id.unwrap_or_default(),
                 private_key: input.private_key.unwrap_or_default(),
@@ -162,7 +221,10 @@ pub async fn bank_authorize(state: State<'_, AppState>, input: BankAuthorize) ->
     };
     let client = eb::Client::new(&config.app_id, &config.private_key).map_err(sync_err)?;
     let csrf = random_state();
-    let url = client.start_auth(&aspsp, &config.redirect_url, &csrf).await.map_err(sync_err)?;
+    let url = client
+        .start_auth(&aspsp, &config.redirect_url, &csrf)
+        .await
+        .map_err(sync_err)?;
     config.pending_state = Some(csrf);
     let json = serde_json::to_string(&config).expect("JSON");
 
@@ -171,7 +233,9 @@ pub async fn bank_authorize(state: State<'_, AppState>, input: BankAuthorize) ->
             s.set_link_config(id, &json, config.valid_until.as_deref())?;
             Ok(id)
         }
-        None => Ok(s.create_link(Provider::EnableBanking, &config.aspsp_name, &json)?.id),
+        None => Ok(s
+            .create_link(Provider::EnableBanking, &config.aspsp_name, &json)?
+            .id),
     })?;
     Ok(BankAuthorizeResult { link_id, url })
 }
@@ -183,9 +247,11 @@ pub async fn bank_complete(
     link_id: i64,
     redirected_url: String,
 ) -> Result<SyncReport> {
-    let mut config: eb::Config = serde_json::from_str(&state.with_store(|s| s.link_config(link_id))?)
-        .map_err(|e| Error::Invalid(e.to_string()))?;
-    let code = eb::code_from_redirect(&redirected_url, config.pending_state.as_deref()).map_err(sync_err)?;
+    let mut config: eb::Config =
+        serde_json::from_str(&state.with_store(|s| s.link_config(link_id))?)
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+    let code = eb::code_from_redirect(&redirected_url, config.pending_state.as_deref())
+        .map_err(sync_err)?;
     let client = eb::Client::new(&config.app_id, &config.private_key).map_err(sync_err)?;
     let session = client.create_session(&code).await.map_err(sync_err)?;
     config.session_id = Some(session.session_id);
@@ -224,14 +290,23 @@ struct AccountFetch {
 const OVERLAP_DAYS: u64 = 10;
 
 /// Lit les soldes et les opérations de tous les comptes d'une session bancaire.
-async fn fetch_bank(config: &eb::Config, mode: History) -> std::result::Result<Vec<AccountFetch>, SyncError> {
+async fn fetch_bank(
+    config: &eb::Config,
+    mode: History,
+) -> std::result::Result<Vec<AccountFetch>, SyncError> {
     if config.session_id.is_none() {
-        return Err(SyncError::Invalid("connexion inachevée : termine l'autorisation".into()));
+        return Err(SyncError::Invalid(
+            "connexion inachevée : termine l'autorisation".into(),
+        ));
     }
-    if let Some(until) = config.valid_until.as_deref().and_then(|v| DateTime::parse_from_rfc3339(v).ok())
-        && until < Utc::now() {
-            return Err(SyncError::Expired);
-        }
+    if let Some(until) = config
+        .valid_until
+        .as_deref()
+        .and_then(|v| DateTime::parse_from_rfc3339(v).ok())
+        && until < Utc::now()
+    {
+        return Err(SyncError::Expired);
+    }
     let client = eb::Client::new(&config.app_id, &config.private_key)?;
     let mut out = Vec::new();
     // Les comptes ignorés (cartes, choix de l'utilisateur) ne sont même pas interrogés.
@@ -240,12 +315,23 @@ async fn fetch_bank(config: &eb::Config, mode: History) -> std::result::Result<V
         // Compte en devise : suivi dans sa devise (convertie en euros au taux BCE).
         let (balance, currency) = match eb::pick_balance(&balances) {
             Some((cents, currency)) => (Some(cents), currency),
-            None => (None, account.currency.clone().unwrap_or_else(|| "EUR".into()).to_ascii_uppercase()),
+            None => (
+                None,
+                account
+                    .currency
+                    .clone()
+                    .unwrap_or_else(|| "EUR".into())
+                    .to_ascii_uppercase(),
+            ),
         };
         if !thunes_core::fx::is_known(&currency) {
             continue; // devise que la BCE ne publie pas : impossible à convertir
         }
-        let state = config.history.get(&account.uid).cloned().unwrap_or_default();
+        let state = config
+            .history
+            .get(&account.uid)
+            .cloned()
+            .unwrap_or_default();
         let full = mode == History::Full || !state.full_done || state.full_pending;
         let since: Option<NaiveDate> = if full {
             None
@@ -263,13 +349,24 @@ async fn fetch_bank(config: &eb::Config, mode: History) -> std::result::Result<V
             Err(SyncError::Expired) => return Err(SyncError::Expired),
             Err(e) => Err(e.to_string()),
         };
-        out.push(AccountFetch { account: account.clone(), balance, currency, transactions, full });
+        out.push(AccountFetch {
+            account: account.clone(),
+            balance,
+            currency,
+            transactions,
+            full,
+        });
     }
     Ok(out)
 }
 
 /// Enregistre soldes et opérations ; met à jour l'état de l'historique dans `cfg`.
-fn apply_bank(s: &thunes_core::Store, link: &Link, cfg: &mut eb::Config, fetched: Vec<AccountFetch>) -> Result<SyncReport> {
+fn apply_bank(
+    s: &thunes_core::Store,
+    link: &Link,
+    cfg: &mut eb::Config,
+    fetched: Vec<AccountFetch>,
+) -> Result<SyncReport> {
     let today = Local::now().date_naive();
     let (mut accounts, mut added, mut linked) = (0, 0, 0);
     let mut oldest: Option<NaiveDate> = None;
@@ -277,12 +374,20 @@ fn apply_bank(s: &thunes_core::Store, link: &Link, cfg: &mut eb::Config, fetched
     for f in fetched {
         let mut kind = f.account.guess_kind();
         if thunes_core::fx::is_foreign(&f.currency) && !thunes_core::fx::allows_currency(kind) {
-            kind = if kind.is_cash() { AccountKind::AutreLivret } else { AccountKind::CompteCourant };
+            kind = if kind.is_cash() {
+                AccountKind::AutreLivret
+            } else {
+                AccountKind::CompteCourant
+            };
         }
         let mut a = s.upsert_linked_account(
             link.id,
             &f.account.uid,
-            &NewAccount { name: f.account.display_name(), institution: cfg.aspsp_name.clone(), kind },
+            &NewAccount {
+                name: f.account.display_name(),
+                institution: cfg.aspsp_name.clone(),
+                kind,
+            },
         )?;
         if a.currency != f.currency {
             // La banque fait foi : les montants qu'elle transmet sont dans cette devise.
@@ -294,7 +399,10 @@ fn apply_bank(s: &thunes_core::Store, link: &Link, cfg: &mut eb::Config, fetched
         }
         let state = cfg.history.entry(f.account.uid.clone()).or_default();
         match f.transactions {
-            Err(e) => problems.push(format!("{} : opérations non lues ({e})", f.account.display_name())),
+            Err(e) => problems.push(format!(
+                "{} : opérations non lues ({e})",
+                f.account.display_name()
+            )),
             Ok(fetched) => {
                 let ops: Vec<BankOp> = fetched
                     .transactions
@@ -320,7 +428,10 @@ fn apply_bank(s: &thunes_core::Store, link: &Link, cfg: &mut eb::Config, fetched
                 if f.full {
                     state.full_pending = false;
                     if fetched.truncated {
-                        problems.push(format!("{} : historique tronqué (trop de pages)", f.account.display_name()));
+                        problems.push(format!(
+                            "{} : historique tronqué (trop de pages)",
+                            f.account.display_name()
+                        ));
                     } else {
                         state.full_done = true;
                         state.full_at = Some(Utc::now().to_rfc3339());
@@ -366,7 +477,12 @@ fn apply_bank(s: &thunes_core::Store, link: &Link, cfg: &mut eb::Config, fetched
     if !problems.is_empty() {
         message.push_str(&format!(" · ⚠ {}", problems.join(" ; ")));
     }
-    Ok(SyncReport { link_id: link.id, label: link.label.clone(), ok: true, message })
+    Ok(SyncReport {
+        link_id: link.id,
+        label: link.label.clone(),
+        ok: true,
+        message,
+    })
 }
 
 // ------------------------------------------------- comptes suivis ou ignorés
@@ -386,7 +502,9 @@ pub struct RemoteAccount {
 
 fn bank_config(s: &thunes_core::Store, link_id: i64) -> Result<eb::Config> {
     if s.get_link(link_id)?.provider != Provider::EnableBanking {
-        return Err(Error::Invalid("cette connexion n'est pas une banque".into()));
+        return Err(Error::Invalid(
+            "cette connexion n'est pas une banque".into(),
+        ));
     }
     serde_json::from_str(&s.link_config(link_id)?).map_err(|e| Error::Invalid(e.to_string()))
 }
@@ -430,7 +548,12 @@ fn set_followed(s: &thunes_core::Store, link_id: i64, uid: &str, followed: bool)
 }
 
 #[tauri::command]
-pub fn set_bank_account_followed(state: State<'_, AppState>, id: i64, uid: String, followed: bool) -> Result<()> {
+pub fn set_bank_account_followed(
+    state: State<'_, AppState>,
+    id: i64,
+    uid: String,
+    followed: bool,
+) -> Result<()> {
     state.with_store(|s| set_followed(s, id, &uid, followed))
 }
 
@@ -452,78 +575,107 @@ async fn sync_one(state: &State<'_, AppState>, id: i64, mode: History) -> SyncRe
     let (link, config) = match read {
         Ok(x) => x,
         Err(e) => {
-            return SyncReport { link_id: id, label: String::new(), ok: false, message: e.to_string() };
+            return SyncReport {
+                link_id: id,
+                label: String::new(),
+                ok: false,
+                message: e.to_string(),
+            };
         }
     };
 
     let result: std::result::Result<Result<SyncReport>, SyncError> = match link.provider {
-        Provider::Coinbase => async {
-            let mut cfg: coinbase::Config = serde_json::from_str(&config)
-                .map_err(|e| SyncError::Invalid(e.to_string()))?;
-            let client = coinbase::Client::new(&cfg)?;
-            let snap = client.snapshot().await?;
-            // Historique complet : au premier passage, puis une fois par jour au plus.
-            let due = mode == History::Full
-                || cfg
-                    .history_at
-                    .as_deref()
-                    .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
-                    .is_none_or(|t| Utc::now() - t.with_timezone(&Utc) > chrono::Duration::hours(20));
-            let history = if due { Some(client.history().await) } else { None };
-            Ok(state.with_store(|s| {
-                let mut report = apply_snapshot(s, &link, &snap, "Coinbase", "coinbase")?;
-                match history {
-                    Some(Ok(txs)) => {
-                        report.message.push_str(&save_history(s, "coinbase", &txs)?);
-                        cfg.history_at = Some(Utc::now().to_rfc3339());
-                        s.set_link_config(link.id, &serde_json::to_string(&cfg).expect("JSON"), None)?;
+        Provider::Coinbase => {
+            async {
+                let mut cfg: coinbase::Config =
+                    serde_json::from_str(&config).map_err(|e| SyncError::Invalid(e.to_string()))?;
+                let client = coinbase::Client::new(&cfg)?;
+                let snap = client.snapshot().await?;
+                // Historique complet : au premier passage, puis une fois par jour au plus.
+                let due = mode == History::Full
+                    || cfg
+                        .history_at
+                        .as_deref()
+                        .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+                        .is_none_or(|t| {
+                            Utc::now() - t.with_timezone(&Utc) > chrono::Duration::hours(20)
+                        });
+                let history = if due {
+                    Some(client.history().await)
+                } else {
+                    None
+                };
+                Ok(state.with_store(|s| {
+                    let mut report = apply_snapshot(s, &link, &snap, "Coinbase", "coinbase")?;
+                    match history {
+                        Some(Ok(txs)) => {
+                            report.message.push_str(&save_history(s, "coinbase", &txs)?);
+                            cfg.history_at = Some(Utc::now().to_rfc3339());
+                            s.set_link_config(
+                                link.id,
+                                &serde_json::to_string(&cfg).expect("JSON"),
+                                None,
+                            )?;
+                        }
+                        Some(Err(e)) => report
+                            .message
+                            .push_str(&format!(" · ⚠ historique non lu ({e})")),
+                        None => {}
                     }
-                    Some(Err(e)) => report.message.push_str(&format!(" · ⚠ historique non lu ({e})")),
-                    None => {}
-                }
-                Ok(report)
-            }))
+                    Ok(report)
+                }))
+            }
+            .await
         }
-        .await,
-        Provider::Binance => async {
-            let mut cfg: binance::Config = serde_json::from_str(&config)
-                .map_err(|e| SyncError::Invalid(e.to_string()))?;
-            let client = binance::Client::new(&cfg)?;
-            let balances = client.balances().await?;
-            let rates = coinbase::public_eur_rates().await?;
-            let snap = coinbase::valuate(balances, &rates);
-            let known: std::collections::BTreeSet<String> = state
-                .with_store(|s| s.list_crypto_txs())
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|t| t.platform == "binance")
-                .flat_map(|t| t.legs.into_iter().map(|l| l.asset))
-                .collect();
-            let history = client.history(&mut cfg, &known).await;
-            Ok(state.with_store(|s| {
-                let mut report = apply_snapshot(s, &link, &snap, "Binance", "binance")?;
-                match history {
-                    Ok(txs) => {
-                        report.message.push_str(&save_history(s, "binance", &txs)?);
-                        s.set_link_config(link.id, &serde_json::to_string(&cfg).expect("JSON"), None)?;
+        Provider::Binance => {
+            async {
+                let mut cfg: binance::Config =
+                    serde_json::from_str(&config).map_err(|e| SyncError::Invalid(e.to_string()))?;
+                let client = binance::Client::new(&cfg)?;
+                let balances = client.balances().await?;
+                let rates = coinbase::public_eur_rates().await?;
+                let snap = coinbase::valuate(balances, &rates);
+                let known: std::collections::BTreeSet<String> = state
+                    .with_store(|s| s.list_crypto_txs())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|t| t.platform == "binance")
+                    .flat_map(|t| t.legs.into_iter().map(|l| l.asset))
+                    .collect();
+                let history = client.history(&mut cfg, &known).await;
+                Ok(state.with_store(|s| {
+                    let mut report = apply_snapshot(s, &link, &snap, "Binance", "binance")?;
+                    match history {
+                        Ok(txs) => {
+                            report.message.push_str(&save_history(s, "binance", &txs)?);
+                            s.set_link_config(
+                                link.id,
+                                &serde_json::to_string(&cfg).expect("JSON"),
+                                None,
+                            )?;
+                        }
+                        Err(e) => report
+                            .message
+                            .push_str(&format!(" · ⚠ historique non lu ({e})")),
                     }
-                    Err(e) => report.message.push_str(&format!(" · ⚠ historique non lu ({e})")),
-                }
-                Ok(report)
-            }))
+                    Ok(report)
+                }))
+            }
+            .await
         }
-        .await,
-        Provider::EnableBanking => async {
-            let mut cfg: eb::Config = serde_json::from_str(&config)
-                .map_err(|e| SyncError::Invalid(e.to_string()))?;
-            let fetched = fetch_bank(&cfg, mode).await?;
-            Ok(state.with_store(|s| {
-                let r = apply_bank(s, &link, &mut cfg, fetched)?;
-                settle_history_draft(s, link.id, None)?;
-                Ok(r)
-            }))
+        Provider::EnableBanking => {
+            async {
+                let mut cfg: eb::Config =
+                    serde_json::from_str(&config).map_err(|e| SyncError::Invalid(e.to_string()))?;
+                let fetched = fetch_bank(&cfg, mode).await?;
+                Ok(state.with_store(|s| {
+                    let r = apply_bank(s, &link, &mut cfg, fetched)?;
+                    settle_history_draft(s, link.id, None)?;
+                    Ok(r)
+                }))
+            }
+            .await
         }
-        .await,
     };
 
     let (status, message) = match result {
@@ -531,7 +683,9 @@ async fn sync_one(state: &State<'_, AppState>, id: i64, mode: History) -> SyncRe
             if matches!(link.provider, Provider::Coinbase | Provider::Binance) {
                 let r = crate::crypto::refresh(state).await;
                 if let Some(e) = r.error {
-                    report.message.push_str(&format!(" · cours non mis à jour ({e})"));
+                    report
+                        .message
+                        .push_str(&format!(" · cours non mis à jour ({e})"));
                 }
             }
             return report;
@@ -541,7 +695,12 @@ async fn sync_one(state: &State<'_, AppState>, id: i64, mode: History) -> SyncRe
         Err(e) => (LinkStatus::Error, e.to_string()),
     };
     let _ = state.with_store(|s| s.record_sync(id, status, Some(&message)));
-    SyncReport { link_id: id, label: link.label, ok: false, message }
+    SyncReport {
+        link_id: id,
+        label: link.label,
+        ok: false,
+        message,
+    }
 }
 
 #[tauri::command]
@@ -562,7 +721,12 @@ pub async fn bank_fetch_history(state: State<'_, AppState>, id: i64) -> Result<S
             return Ok(());
         }
         let mut cfg = bank_config(s, id)?;
-        let uids: Vec<String> = cfg.accounts.iter().filter(|a| cfg.is_followed(a)).map(|a| a.uid.clone()).collect();
+        let uids: Vec<String> = cfg
+            .accounts
+            .iter()
+            .filter(|a| cfg.is_followed(a))
+            .map(|a| a.uid.clone())
+            .collect();
         for uid in uids {
             cfg.history.entry(uid).or_default().full_pending = true;
         }
@@ -577,7 +741,9 @@ pub async fn bank_fetch_history(state: State<'_, AppState>, id: i64) -> Result<S
         Ok(())
     })?;
     let report = sync_one(&state, id, History::Full).await;
-    state.with_store(|s| settle_history_draft(s, id, (!report.ok).then_some(report.message.as_str())))?;
+    state.with_store(|s| {
+        settle_history_draft(s, id, (!report.ok).then_some(report.message.as_str()))
+    })?;
     Ok(report)
 }
 
@@ -589,16 +755,23 @@ fn history_draft_kind(link_id: i64) -> String {
 /// sinon y note la raison de l'échec.
 fn settle_history_draft(s: &thunes_core::Store, link_id: i64, problem: Option<&str>) -> Result<()> {
     let kind = history_draft_kind(link_id);
-    let Some(mut draft) = s.get_draft(&kind)? else { return Ok(()) };
+    let Some(mut draft) = s.get_draft(&kind)? else {
+        return Ok(());
+    };
     let pending = match bank_config(s, link_id) {
-        Ok(cfg) => cfg.accounts.iter().filter(|a| cfg.is_followed(a)).any(|a| cfg.history.get(&a.uid).is_some_and(|h| h.full_pending)),
+        Ok(cfg) => cfg
+            .accounts
+            .iter()
+            .filter(|a| cfg.is_followed(a))
+            .any(|a| cfg.history.get(&a.uid).is_some_and(|h| h.full_pending)),
         Err(_) => false, // connexion supprimée
     };
     if !pending {
         return s.delete_draft(&kind);
     }
     if let Some(p) = problem {
-        draft.summary = format!("Pas encore terminée ({p}). Relance-la : elle reprend d'elle-même.");
+        draft.summary =
+            format!("Pas encore terminée ({p}). Relance-la : elle reprend d'elle-même.");
         s.save_draft(&draft)?;
     }
     Ok(())
@@ -614,7 +787,10 @@ pub async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>> {
     let _one = RUNNING.lock().await;
     let links = state.with_store(|s| s.list_links())?;
     let mut reports = Vec::new();
-    for link in links.into_iter().filter(|l| l.status != LinkStatus::Expired) {
+    for link in links
+        .into_iter()
+        .filter(|l| l.status != LinkStatus::Expired)
+    {
         reports.push(sync_one(&state, link.id, History::Auto).await);
     }
     Ok(reports)

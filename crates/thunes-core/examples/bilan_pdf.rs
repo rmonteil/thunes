@@ -22,7 +22,15 @@ fn main() -> thunes_core::Result<()> {
     let today = Local::now().date_naive();
     let scope = Scope::default();
     let ind = s.indicators(&scope, today)?;
-    let b = s.bilan(&scope, today, &ind, BilanOptions { audience, sections: audience.defaults() })?;
+    let b = s.bilan(
+        &scope,
+        today,
+        &ind,
+        BilanOptions {
+            audience,
+            sections: audience.defaults(),
+        },
+    )?;
     std::fs::write(&out, render_pdf(&b)).expect("écriture");
     println!("{out}");
     Ok(())

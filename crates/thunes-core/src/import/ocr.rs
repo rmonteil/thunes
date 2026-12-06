@@ -16,7 +16,10 @@ const DPI: f64 = 300.0;
 
 /// Ce qui manque pour lire un scan, en clair.
 pub fn missing_tools(pdf: bool) -> Option<String> {
-    let tesseract = Command::new("tesseract").arg("--version").output().is_ok_and(|o| o.status.success());
+    let tesseract = Command::new("tesseract")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
     let poppler = !pdf || Command::new("pdftoppm").arg("-v").output().is_ok();
     match (tesseract, poppler) {
         (true, true) => None,
@@ -31,8 +34,20 @@ fn language() -> &'static str {
     static LANG: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
     LANG.get_or_init(|| {
         let out = Command::new("tesseract").arg("--list-langs").output();
-        let list = out.map(|o| format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))).unwrap_or_default();
-        if list.lines().any(|l| l.trim() == "fra") { "fra" } else { "eng" }
+        let list = out
+            .map(|o| {
+                format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&o.stdout),
+                    String::from_utf8_lossy(&o.stderr)
+                )
+            })
+            .unwrap_or_default();
+        if list.lines().any(|l| l.trim() == "fra") {
+            "fra"
+        } else {
+            "eng"
+        }
     })
 }
 
@@ -68,10 +83,15 @@ impl Drop for TempDir {
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>, String> {
     let name = cmd.get_program().to_string_lossy().to_string();
-    let out = cmd.output().map_err(|e| format!("{name} introuvable ({e})"))?;
+    let out = cmd
+        .output()
+        .map_err(|e| format!("{name} introuvable ({e})"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("{name} a échoué : {}", err.lines().last().unwrap_or("erreur inconnue")));
+        return Err(format!(
+            "{name} a échoué : {}",
+            err.lines().last().unwrap_or("erreur inconnue")
+        ));
     }
     Ok(out.stdout)
 }
@@ -81,13 +101,22 @@ fn run(cmd: &mut Command) -> Result<Vec<u8>, String> {
 pub fn image(bytes: &[u8]) -> Result<Vec<Line>, String> {
     use image::ImageDecoder;
     let dir = TempDir::new().map_err(|e| e.to_string())?;
-    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
-    let mut decoder = reader.into_decoder().map_err(|e| format!("image illisible ({e})"))?;
-    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut img = image::DynamicImage::from_decoder(decoder).map_err(|e| format!("image illisible ({e})"))?;
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    let mut decoder = reader
+        .into_decoder()
+        .map_err(|e| format!("image illisible ({e})"))?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img =
+        image::DynamicImage::from_decoder(decoder).map_err(|e| format!("image illisible ({e})"))?;
     img.apply_orientation(orientation);
     let path = dir.0.join("page.png");
-    img.to_luma8().save_with_format(&path, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    img.to_luma8()
+        .save_with_format(&path, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
     page(&path, 1)
 }
 
@@ -96,7 +125,10 @@ pub fn pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
     let dir = TempDir::new().map_err(|e| e.to_string())?;
     let input = dir.0.join("document.pdf");
     std::fs::write(&input, bytes).map_err(|e| e.to_string())?;
-    run(Command::new("pdftoppm").args(["-r", &DPI.to_string(), "-gray", "-png"]).arg(&input).arg(dir.0.join("page")))?;
+    run(Command::new("pdftoppm")
+        .args(["-r", &DPI.to_string(), "-gray", "-png"])
+        .arg(&input)
+        .arg(dir.0.join("page")))?;
     let mut pages: Vec<PathBuf> = std::fs::read_dir(&dir.0)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -109,7 +141,9 @@ pub fn pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
     }
     // Les pages sont lues en parallèle (Tesseract n'utilise qu'un cœur par
     // page), par lots pour ne pas saturer l'ordinateur.
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8);
+    let threads = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .clamp(1, 8);
     let mut lines = vec![];
     for (chunk_index, chunk) in pages.chunks(threads).enumerate() {
         let results: Vec<Result<Vec<Line>, String>> = std::thread::scope(|s| {
@@ -118,7 +152,13 @@ pub fn pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
                 .enumerate()
                 .map(|(i, p)| s.spawn(move || page(p, (chunk_index * threads + i) as u32 + 1)))
                 .collect();
-            handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("lecture interrompue".into()))).collect()
+            handles
+                .into_iter()
+                .map(|h| {
+                    h.join()
+                        .unwrap_or_else(|_| Err("lecture interrompue".into()))
+                })
+                .collect()
         });
         for r in results {
             lines.extend(r?);
@@ -145,24 +185,56 @@ fn page(path: &Path, number: u32) -> Result<Vec<Line>, String> {
         _ => img.rotate270(),
     };
     let turned = path.with_extension("droite.png");
-    img.save_with_format(&turned, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    img.save_with_format(&turned, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
     let again = recognize(&turned)?;
-    Ok(lines_of(if confidence(&again) > confidence(&hocr) { &again } else { &hocr }, number))
+    Ok(lines_of(
+        if confidence(&again) > confidence(&hocr) {
+            &again
+        } else {
+            &hocr
+        },
+        number,
+    ))
 }
 
 /// Confiance moyenne de Tesseract dans les mots lus (0 à 100).
 fn confidence(hocr: &str) -> f64 {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| regex::Regex::new(r"x_wconf (\d+)").expect("regex confiance"));
-    let values: Vec<f64> = re.captures_iter(hocr).filter_map(|c| c[1].parse().ok()).collect();
-    if values.len() < 20 { 0.0 } else { values.iter().sum::<f64>() / values.len() as f64 }
+    let values: Vec<f64> = re
+        .captures_iter(hocr)
+        .filter_map(|c| c[1].parse().ok())
+        .collect();
+    if values.len() < 20 {
+        0.0
+    } else {
+        values.iter().sum::<f64>() / values.len() as f64
+    }
 }
 
 /// Rotation (dans le sens des aiguilles d'une montre) qui remet la page droite, d'après Tesseract.
 fn rotation(path: &Path) -> u32 {
-    let out = Command::new("tesseract").arg(path).arg("stdout").args(["--psm", "0"]).env("OMP_THREAD_LIMIT", "1").output();
-    let text = out.map(|o| format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))).unwrap_or_default();
-    let value = |key: &str| text.lines().find_map(|l| l.trim().strip_prefix(key)).and_then(|v| v.trim().parse::<f64>().ok());
+    let out = Command::new("tesseract")
+        .arg(path)
+        .arg("stdout")
+        .args(["--psm", "0"])
+        .env("OMP_THREAD_LIMIT", "1")
+        .output();
+    let text = out
+        .map(|o| {
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            )
+        })
+        .unwrap_or_default();
+    let value = |key: &str| {
+        text.lines()
+            .find_map(|l| l.trim().strip_prefix(key))
+            .and_then(|v| v.trim().parse::<f64>().ok())
+    };
     match (value("Rotate:"), value("Orientation confidence:")) {
         (Some(r), Some(c)) if c >= 1.5 && [90.0, 180.0, 270.0].contains(&r) => r as u32,
         _ => 0,
@@ -193,16 +265,25 @@ fn recognize(image: &Path) -> Result<String, String> {
 fn prop<'a>(title: &'a str, key: &str) -> Option<Vec<f64>> {
     title.split(';').map(str::trim).find_map(|p| {
         let rest = p.strip_prefix(key)?.strip_prefix(' ')?;
-        Some(rest.split_whitespace().filter_map(|v| v.parse().ok()).collect())
+        Some(
+            rest.split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect(),
+        )
     })
 }
 
 fn unescape(s: &str) -> String {
     static NUM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let num = NUM.get_or_init(|| regex::Regex::new(r"&#(x?)([0-9a-fA-F]+);").expect("regex entité"));
+    let num =
+        NUM.get_or_init(|| regex::Regex::new(r"&#(x?)([0-9a-fA-F]+);").expect("regex entité"));
     let s = num.replace_all(s, |c: &regex::Captures| {
         let radix = if c[1].is_empty() { 10 } else { 16 };
-        u32::from_str_radix(&c[2], radix).ok().and_then(char::from_u32).map(String::from).unwrap_or_default()
+        u32::from_str_radix(&c[2], radix)
+            .ok()
+            .and_then(char::from_u32)
+            .map(String::from)
+            .unwrap_or_default()
     });
     s.replace("&lt;", "<")
         .replace("&gt;", ">")
@@ -218,10 +299,14 @@ pub(crate) fn words_of(hocr: &str) -> Vec<Word> {
     static LINE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static WORD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let line_re = LINE.get_or_init(|| {
-        regex::Regex::new(r#"class=['"]ocr_(?:line|caption|header|textfloat)['"][^>]*title=['"]([^'"]*)['"]"#).expect("regex ligne")
+        regex::Regex::new(
+            r#"class=['"]ocr_(?:line|caption|header|textfloat)['"][^>]*title=['"]([^'"]*)['"]"#,
+        )
+        .expect("regex ligne")
     });
     let word_re = WORD.get_or_init(|| {
-        regex::Regex::new(r#"class=['"]ocrx_word['"][^>]*title=['"]([^'"]*)['"][^>]*>(.*?)</span>"#).expect("regex mot")
+        regex::Regex::new(r#"class=['"]ocrx_word['"][^>]*title=['"]([^'"]*)['"][^>]*>(.*?)</span>"#)
+            .expect("regex mot")
     });
     let tag = regex::Regex::new(r"<[^>]+>").expect("regex balise");
     // Lignes : position dans le texte, cadre, ligne de base (pente, décalage) et taille.
@@ -238,12 +323,18 @@ pub(crate) fn words_of(hocr: &str) -> Vec<Word> {
         .filter_map(|c| {
             let b = prop(&c[1], "bbox").filter(|b| b.len() == 4)?;
             let base = prop(&c[1], "baseline").unwrap_or_default();
-            let size = prop(&c[1], "x_size").and_then(|v| v.first().copied()).unwrap_or(b[3] - b[1]);
+            let size = prop(&c[1], "x_size")
+                .and_then(|v| v.first().copied())
+                .unwrap_or(b[3] - b[1]);
             Some(OcrLine {
                 at: c.get(0)?.start(),
                 x0: b[0],
                 bottom: b[3],
-                slope: base.first().copied().filter(|s| s.abs() < 0.1).unwrap_or(0.0),
+                slope: base
+                    .first()
+                    .copied()
+                    .filter(|s| s.abs() < 0.1)
+                    .unwrap_or(0.0),
                 offset: base.get(1).copied().unwrap_or(0.0),
                 size,
             })
@@ -256,7 +347,9 @@ pub(crate) fn words_of(hocr: &str) -> Vec<Word> {
     let scale = 72.0 / DPI;
     let mut out = vec![];
     for c in word_re.captures_iter(hocr) {
-        let Some(b) = prop(&c[1], "bbox").filter(|b| b.len() == 4) else { continue };
+        let Some(b) = prop(&c[1], "bbox").filter(|b| b.len() == 4) else {
+            continue;
+        };
         let text = unescape(&tag.replace_all(&c[2], ""));
         let text = text.trim();
         if text.is_empty() {
@@ -267,7 +360,10 @@ pub(crate) fn words_of(hocr: &str) -> Vec<Word> {
         // Ordonnée de la ligne de base (pas du bas du mot : les jambages de « p »
         // ou « q » le descendent), ramenée à une page droite.
         let (y, line_size) = match line {
-            Some(l) => (l.bottom + l.offset + l.slope * (b[0] - l.x0) - slope * b[0], l.size),
+            Some(l) => (
+                l.bottom + l.offset + l.slope * (b[0] - l.x0) - slope * b[0],
+                l.size,
+            ),
             None => (b[3] - slope * b[0], b[3] - b[1]),
         };
         out.push(Word {

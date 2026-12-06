@@ -21,14 +21,21 @@ impl Prices {
 
     pub fn insert(&mut self, asset: &str, date: NaiveDate, eur: f64) {
         if eur.is_finite() && eur > 0.0 {
-            self.by_asset.entry(asset.to_string()).or_default().insert(date, eur);
+            self.by_asset
+                .entry(asset.to_string())
+                .or_default()
+                .insert(date, eur);
         }
     }
 
     /// N'écrase pas un cours déjà connu (les cours des opérations passent après ceux du marché).
     pub fn insert_if_missing(&mut self, asset: &str, date: NaiveDate, eur: f64) {
         if eur.is_finite() && eur > 0.0 {
-            self.by_asset.entry(asset.to_string()).or_default().entry(date).or_insert(eur);
+            self.by_asset
+                .entry(asset.to_string())
+                .or_default()
+                .entry(date)
+                .or_insert(eur);
         }
     }
 
@@ -39,7 +46,9 @@ impl Prices {
             return Some(1.0);
         }
         let series = self.by_asset.get(asset)?;
-        let lo = date.checked_sub_days(Days::new(BEFORE_DAYS)).unwrap_or(date);
+        let lo = date
+            .checked_sub_days(Days::new(BEFORE_DAYS))
+            .unwrap_or(date);
         if let Some((_, p)) = series.range(lo..=date).next_back() {
             return Some(*p);
         }
@@ -52,7 +61,11 @@ impl Prices {
         if asset == "EUR" {
             return Some((NaiveDate::MAX, 1.0));
         }
-        self.by_asset.get(asset)?.iter().next_back().map(|(d, p)| (*d, *p))
+        self.by_asset
+            .get(asset)?
+            .iter()
+            .next_back()
+            .map(|(d, p)| (*d, *p))
     }
 
     /// Dates déjà couvertes pour un actif (première, dernière).
@@ -68,7 +81,9 @@ impl Prices {
 
 /// Valeur en euros d'une quantité.
 pub fn value_cents(prices: &Prices, asset: &str, qty: f64, date: NaiveDate) -> Option<i64> {
-    prices.get(asset, date).map(|p| (qty * p * 100.0).round() as i64)
+    prices
+        .get(asset, date)
+        .map(|p| (qty * p * 100.0).round() as i64)
 }
 
 #[cfg(test)]
@@ -85,7 +100,11 @@ mod tests {
         p.insert("BTC", d("2024-01-01"), 40_000.0);
         p.insert("BTC", d("2024-01-10"), 42_000.0);
         assert_eq!(p.get("BTC", d("2024-01-05")), Some(40_000.0));
-        assert_eq!(p.get("BTC", d("2024-01-09")), Some(42_000.0), "le lendemain sert à défaut");
+        assert_eq!(
+            p.get("BTC", d("2024-01-09")),
+            Some(42_000.0),
+            "le lendemain sert à défaut"
+        );
         assert_eq!(p.get("BTC", d("2023-12-01")), None);
         assert_eq!(p.get("EUR", d("2023-12-01")), Some(1.0));
     }

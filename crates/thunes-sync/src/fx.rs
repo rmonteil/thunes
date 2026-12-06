@@ -30,21 +30,39 @@ pub async fn fetch(origin: &str, currencies: &[String], from: NaiveDate) -> Resu
     if wanted.is_empty() {
         return Ok(Rates::new());
     }
-    let url = format!("{}/service/data/EXR/D.{}.EUR.SP00.A", origin.trim_end_matches('/'), wanted.join("+"));
+    let url = format!(
+        "{}/service/data/EXR/D.{}.EUR.SP00.A",
+        origin.trim_end_matches('/'),
+        wanted.join("+")
+    );
     let resp = crate::http_client()
         .get(url)
-        .query(&[("format", "csvdata"), ("detail", "dataonly"), ("startPeriod", &from.to_string())])
+        .query(&[
+            ("format", "csvdata"),
+            ("detail", "dataonly"),
+            ("startPeriod", &from.to_string()),
+        ])
         .send()
         .await
-        .map_err(|e| SyncError::Network { service: SERVICE, detail: e.to_string() })?;
+        .map_err(|e| SyncError::Network {
+            service: SERVICE,
+            detail: e.to_string(),
+        })?;
     let status = resp.status().as_u16();
-    let body = resp.text().await.map_err(|e| SyncError::Network { service: SERVICE, detail: e.to_string() })?;
+    let body = resp.text().await.map_err(|e| SyncError::Network {
+        service: SERVICE,
+        detail: e.to_string(),
+    })?;
     // La BCE répond 404 quand aucune donnée ne correspond (rien de nouveau depuis `from`).
     if status == 404 {
         return Ok(Rates::new());
     }
     if !(200..300).contains(&status) {
-        return Err(SyncError::Http { service: SERVICE, status, detail: body.chars().take(300).collect() });
+        return Err(SyncError::Http {
+            service: SERVICE,
+            status,
+            detail: body.chars().take(300).collect(),
+        });
     }
     parse_csv(&body)
 }
@@ -52,19 +70,32 @@ pub async fn fetch(origin: &str, currencies: &[String], from: NaiveDate) -> Resu
 /// Lit la réponse `csvdata` : colonnes nommées dans l'en-tête (CURRENCY, TIME_PERIOD, OBS_VALUE).
 pub fn parse_csv(body: &str) -> Result<Rates> {
     let mut lines = body.lines().filter(|l| !l.trim().is_empty());
-    let Some(header) = lines.next() else { return Ok(Rates::new()) };
-    let cols: Vec<&str> = header.trim_start_matches('\u{feff}').split(',').map(str::trim).collect();
+    let Some(header) = lines.next() else {
+        return Ok(Rates::new());
+    };
+    let cols: Vec<&str> = header
+        .trim_start_matches('\u{feff}')
+        .split(',')
+        .map(str::trim)
+        .collect();
     let idx = |name: &str| {
         cols.iter()
             .position(|c| *c == name)
-            .ok_or_else(|| SyncError::Parse { service: SERVICE, detail: format!("colonne {name} absente") })
+            .ok_or_else(|| SyncError::Parse {
+                service: SERVICE,
+                detail: format!("colonne {name} absente"),
+            })
     };
     let (ic, id, iv) = (idx("CURRENCY")?, idx("TIME_PERIOD")?, idx("OBS_VALUE")?);
     let mut out = Rates::new();
     for line in lines {
         let f: Vec<&str> = line.split(',').map(str::trim).collect();
-        let (Some(c), Some(d), Some(v)) = (f.get(ic), f.get(id), f.get(iv)) else { continue };
-        let (Ok(d), Ok(v)) = (d.parse::<NaiveDate>(), v.parse::<f64>()) else { continue };
+        let (Some(c), Some(d), Some(v)) = (f.get(ic), f.get(id), f.get(iv)) else {
+            continue;
+        };
+        let (Ok(d), Ok(v)) = (d.parse::<NaiveDate>(), v.parse::<f64>()) else {
+            continue;
+        };
         if v > 0.0 && v.is_finite() {
             out.entry((*c).to_owned()).or_default().insert(d, v);
         }
@@ -101,7 +132,10 @@ EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-12-04,1.0801\n";
         let mut server = mockito::Server::new_async().await;
         server
             .mock("GET", "/service/data/EXR/D.USD+CHF.EUR.SP00.A")
-            .match_query(mockito::Matcher::UrlEncoded("startPeriod".into(), "2026-12-01".into()))
+            .match_query(mockito::Matcher::UrlEncoded(
+                "startPeriod".into(),
+                "2026-12-01".into(),
+            ))
             .with_body(SAMPLE)
             .create_async()
             .await;
@@ -112,10 +146,23 @@ EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-12-04,1.0801\n";
             .with_body("No results found.")
             .create_async()
             .await;
-        let r = fetch(&server.url(), &["usd".into(), "CHF".into(), "EUR".into()], d("2026-12-01")).await.unwrap();
+        let r = fetch(
+            &server.url(),
+            &["usd".into(), "CHF".into(), "EUR".into()],
+            d("2026-12-01"),
+        )
+        .await
+        .unwrap();
         assert_eq!(r["CHF"][&d("2026-12-04")], 0.9223);
-        let none = fetch(&server.url(), &["JPY".into()], d("2026-12-05")).await.unwrap();
+        let none = fetch(&server.url(), &["JPY".into()], d("2026-12-05"))
+            .await
+            .unwrap();
         assert!(none.is_empty());
-        assert!(fetch(&server.url(), &["EUR".into()], d("2026-12-05")).await.unwrap().is_empty());
+        assert!(
+            fetch(&server.url(), &["EUR".into()], d("2026-12-05"))
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 }

@@ -23,9 +23,9 @@
 use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
 
-use super::{euros, tax, TaxEstimate};
+use super::{TaxEstimate, euros, tax};
 use crate::model::{AccountKind, Cents};
-use crate::projection::{exit_tax_cents, Exit};
+use crate::projection::{Exit, exit_tax_cents};
 
 /// Impôt non réclamé en dessous de ce montant (avant crédits d'impôt).
 pub const RECOVERY_THRESHOLD_CENTS: Cents = 61_00;
@@ -84,7 +84,12 @@ pub struct ExitGuess {
 pub fn bracket_below(current: Option<f64>) -> f64 {
     const RATES: [f64; 5] = [0.0, 0.11, 0.30, 0.41, 0.45];
     match current {
-        Some(t) => RATES.iter().rev().copied().find(|b| *b < t - 1e-9).unwrap_or(0.0),
+        Some(t) => RATES
+            .iter()
+            .rev()
+            .copied()
+            .find(|b| *b < t - 1e-9)
+            .unwrap_or(0.0),
         None => 0.11,
     }
 }
@@ -92,18 +97,45 @@ pub fn bracket_below(current: Option<f64>) -> f64 {
 /// Tranche à la sortie et horizon, d'après les pensions nettes mensuelles
 /// estimées des adultes du foyer et leur premier départ. Sans pension connue,
 /// la tranche juste en dessous de l'actuelle.
-pub fn guess_exit(current: Option<&TaxEstimate>, pensions_net_monthly: &[Cents], first_retirement: Option<NaiveDate>, today: NaiveDate) -> ExitGuess {
+pub fn guess_exit(
+    current: Option<&TaxEstimate>,
+    pensions_net_monthly: &[Cents],
+    first_retirement: Option<NaiveDate>,
+    today: NaiveDate,
+) -> ExitGuess {
     let known_date = first_retirement.is_some_and(|d| d > today);
-    let years = first_retirement.filter(|d| *d > today).map_or(DEFAULT_HORIZON_YEARS, |d| ((d - today).num_days() as f64 / 365.25).max(1.0));
-    let pensions: Vec<Cents> = pensions_net_monthly.iter().filter(|p| **p > 0).map(|p| (*p as f64 * 12.0 * PENSION_TAXABLE_PER_NET).round() as Cents).collect();
+    let years = first_retirement
+        .filter(|d| *d > today)
+        .map_or(DEFAULT_HORIZON_YEARS, |d| {
+            ((d - today).num_days() as f64 / 365.25).max(1.0)
+        });
+    let pensions: Vec<Cents> = pensions_net_monthly
+        .iter()
+        .filter(|p| **p > 0)
+        .map(|p| (*p as f64 * 12.0 * PENSION_TAXABLE_PER_NET).round() as Cents)
+        .collect();
     match current {
         Some(t) if !pensions.is_empty() => {
             // À la retraite, les enfants ne sont en général plus à charge : parts de base.
-            let h = tax::Household { parts: t.household().base_parts(), couple: t.couple, single_parent: false };
+            let h = tax::Household {
+                parts: t.household().base_parts(),
+                couple: t.couple,
+                single_parent: false,
+            };
             let taxable = tax::taxable_from_pensions(&pensions);
-            ExitGuess { tmi: tax::effective_marginal(taxable, h), years, from_pension: true, known_date }
+            ExitGuess {
+                tmi: tax::effective_marginal(taxable, h),
+                years,
+                from_pension: true,
+                known_date,
+            }
         }
-        _ => ExitGuess { tmi: bracket_below(current.map(|t| t.marginal_rate)), years, from_pension: false, known_date },
+        _ => ExitGuess {
+            tmi: bracket_below(current.map(|t| t.marginal_rate)),
+            years,
+            from_pension: false,
+            known_date,
+        },
     }
 }
 
@@ -192,9 +224,25 @@ fn compare(v: Cents, s: Cents, exit: &ExitGuess, couple: bool) -> Compared {
     let f = (1.0 + ASSUMED_RETURN).powf(n);
     let net = |kind: AccountKind, basis: f64, deducted: bool| {
         let value = basis * f;
-        value - exit_tax_cents(kind, Exit { value, basis, held_years: n, tmi: exit.tmi, per_deducted: deducted, couple })
+        value
+            - exit_tax_cents(
+                kind,
+                Exit {
+                    value,
+                    basis,
+                    held_years: n,
+                    tmi: exit.tmi,
+                    per_deducted: deducted,
+                    couple,
+                },
+            )
     };
-    Compared { effort, per: net(AccountKind::Per, v, true), pea: net(AccountKind::Pea, effort, false), av: net(AccountKind::AssuranceVie, effort, false) }
+    Compared {
+        effort,
+        per: net(AccountKind::Per, v, true),
+        pea: net(AccountKind::Pea, effort, false),
+        av: net(AccountKind::AssuranceVie, effort, false),
+    }
 }
 
 /// Plus grand versement (par pas de 100 €, sans dépasser `room`) dont chaque
@@ -225,20 +273,42 @@ pub fn evaluate(inp: &PerInputs) -> PerAdvice {
     let room = (inp.ceiling_cents - inp.paid_cents.max(0)).max(0);
     let gross = t.gross_tax_cents();
     let net = t.net_tax_at(t.taxable_cents);
-    let useful = if inp.all_too_old { 0 } else { useful_amount(t, room, inp.exit.tmi) };
-    let capacity = inp.yearly_capacity_cents.map(|c| c.max(0) / STEP_CENTS * STEP_CENTS);
+    let useful = if inp.all_too_old {
+        0
+    } else {
+        useful_amount(t, room, inp.exit.tmi)
+    };
+    let capacity = inp
+        .yearly_capacity_cents
+        .map(|c| c.max(0) / STEP_CENTS * STEP_CENTS);
     let mut amount = useful.min(capacity.unwrap_or(Cents::MAX));
     if amount <= 0 {
         // Rien d'utile (ou pas d'épargne possible) : on chiffre un versement
         // modeste pour montrer ce qu'il rapporterait.
-        amount = if useful > 0 { useful.min(1_000_00) } else { room.min(1_000_00) };
+        amount = if useful > 0 {
+            useful.min(1_000_00)
+        } else {
+            room.min(1_000_00)
+        };
     }
     let s = saving(t, amount);
     let s_room = saving(t, room);
     let cmp = compare(amount, s, &inp.exit, t.couple);
-    let (best, best_name) = if cmp.av > cmp.pea { (cmp.av, "assurance vie") } else { (cmp.pea, "PEA") };
-    let advantage = if best > 0.0 { cmp.per / best - 1.0 } else { 0.0 };
-    let rate = if amount > 0 { s as f64 / amount as f64 } else { 0.0 };
+    let (best, best_name) = if cmp.av > cmp.pea {
+        (cmp.av, "assurance vie")
+    } else {
+        (cmp.pea, "PEA")
+    };
+    let advantage = if best > 0.0 {
+        cmp.per / best - 1.0
+    } else {
+        0.0
+    };
+    let rate = if amount > 0 {
+        s as f64 / amount as f64
+    } else {
+        0.0
+    };
 
     let verdict = if inp.all_too_old {
         Verdict::TropAge
@@ -289,11 +359,27 @@ pub fn evaluate(inp: &PerInputs) -> PerAdvice {
 }
 
 fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, String) {
-    let ceiling_src = if a.ceiling_from_notice { "d'après ton avis d'impôt, reports compris" } else { "estimé d'après tes revenus, hors reports" };
-    let paid_note = if a.paid_cents > 0 { format!(", dont {} déjà versés cette année", euros(a.paid_cents)) } else { String::new() };
+    let ceiling_src = if a.ceiling_from_notice {
+        "d'après ton avis d'impôt, reports compris"
+    } else {
+        "estimé d'après tes revenus, hors reports"
+    };
+    let paid_note = if a.paid_cents > 0 {
+        format!(", dont {} déjà versés cette année", euros(a.paid_cents))
+    } else {
+        String::new()
+    };
     let years = a.exit.years.round() as i64;
-    let horizon = if a.exit.known_date { format!("ta retraite, dans environ {years} ans") } else { "ta retraite".to_string() };
-    let exit_src = if a.exit.from_pension { "d'après ta retraite estimée" } else { "supposée une tranche en dessous de la tienne" };
+    let horizon = if a.exit.known_date {
+        format!("ta retraite, dans environ {years} ans")
+    } else {
+        "ta retraite".to_string()
+    };
+    let exit_src = if a.exit.from_pension {
+        "d'après ta retraite estimée"
+    } else {
+        "supposée une tranche en dessous de la tienne"
+    };
     let old_note = if inp.some_too_old && !inp.all_too_old {
         " Les versements faits à partir de 70 ans ne sont plus déductibles : seul compte le plafond des membres du foyer plus jeunes."
     } else {
@@ -301,12 +387,18 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
     };
     let carry = "Ce qui reste de ton plafond se reporte sur les années suivantes (3 ans pour les plafonds 2023 à 2025, 5 ans à partir de 2026) : ton avis d'impôt indique ce qui expire en premier.";
     let credits_note = if a.credits_cents > 0 {
-        format!(" Tes crédits d'impôt ({}, emploi à domicile, garde d'enfant…) te sont remboursés de toute façon : ils ne changent rien au calcul.", euros(a.credits_cents))
+        format!(
+            " Tes crédits d'impôt ({}, emploi à domicile, garde d'enfant…) te sont remboursés de toute façon : ils ne changent rien au calcul.",
+            euros(a.credits_cents)
+        )
     } else {
         String::new()
     };
     let reductions_note = if a.reductions_cents > 0 {
-        format!(" Calcul fait sur ton impôt après tes réductions d'impôt ({}).", euros(a.reductions_cents))
+        format!(
+            " Calcul fait sur ton impôt après tes réductions d'impôt ({}).",
+            euros(a.reductions_cents)
+        )
     } else if !inp.tax.from_notice {
         " Si tu as des réductions d'impôt (dons, investissement locatif, frais de scolarité…), indique-les avec ton avis d'impôt : elles peuvent rendre le PER inutile.".to_string()
     } else {
@@ -321,7 +413,10 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
         rate_str(a.exit.tmi)
     );
     let unlock = "L'argent est bloqué jusqu'à la retraite, sauf pour acheter ta résidence principale ou en cas d'accident de la vie (invalidité, décès du conjoint, fin des droits au chômage, surendettement).";
-    let year_end = format!("Pour réduire l'impôt sur les revenus {}, le versement doit être encaissé avant le 31 décembre.", inp.today.year());
+    let year_end = format!(
+        "Pour réduire l'impôt sur les revenus {}, le versement doit être encaissé avant le 31 décembre.",
+        inp.today.year()
+    );
     match a.verdict {
         Verdict::TropAge => (
             "PER : versements plus déductibles après 70 ans".into(),
@@ -405,19 +500,39 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::salary::{estimate_tax, TaxHousehold, TaxNotice};
+    use crate::salary::{TaxHousehold, TaxNotice, estimate_tax};
 
     fn d(s: &str) -> NaiveDate {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
 
     fn est(adults: u32, taxable: Cents, reductions: Cents, credits: Cents) -> TaxEstimate {
-        let n = TaxNotice { taxable_cents: Some(taxable), reductions_cents: Some(reductions).filter(|r| *r > 0), credits_cents: Some(credits).filter(|c| *c > 0), ..Default::default() };
-        estimate_tax(&TaxHousehold { adults, children: 0, lives_alone: false, taxable_cents: taxable, effective_rate_extra_cents: 0 }, Some(&n)).unwrap()
+        let n = TaxNotice {
+            taxable_cents: Some(taxable),
+            reductions_cents: Some(reductions).filter(|r| *r > 0),
+            credits_cents: Some(credits).filter(|c| *c > 0),
+            ..Default::default()
+        };
+        estimate_tax(
+            &TaxHousehold {
+                adults,
+                children: 0,
+                lives_alone: false,
+                taxable_cents: taxable,
+                effective_rate_extra_cents: 0,
+            },
+            Some(&n),
+        )
+        .unwrap()
     }
 
     fn exit(tmi: f64) -> ExitGuess {
-        ExitGuess { tmi, years: 25.0, from_pension: false, known_date: true }
+        ExitGuess {
+            tmi,
+            years: 25.0,
+            from_pension: false,
+            known_date: true,
+        }
     }
 
     fn inputs(t: &TaxEstimate, ceiling: Cents) -> PerInputs<'_> {
@@ -442,14 +557,22 @@ mod tests {
         let mut inp = inputs(&t, 4_500_00);
         let a = evaluate(&inp);
         assert_eq!(a.verdict, Verdict::Interessant, "{a:?}");
-        assert!((a.saving_cents - 1_350_00).abs() <= 1_00, "{}", a.saving_cents);
+        assert!(
+            (a.saving_cents - 1_350_00).abs() <= 1_00,
+            "{}",
+            a.saving_cents
+        );
         assert!((a.advantage - 0.227).abs() < 0.01, "{}", a.advantage);
         // Plafond plus grand : montant utile ≈ 45 000 − 29 579 = 15 421 €
         // (sortie à 16 % : la tranche à 11 % d'une personne seule est en zone de décote)
         inp.ceiling_cents = 30_000_00;
         inp.exit = exit(0.16);
         let a = evaluate(&inp);
-        assert!((a.useful_cents - 15_421_00).abs() <= 150_00, "{}", a.useful_cents);
+        assert!(
+            (a.useful_cents - 15_421_00).abs() <= 150_00,
+            "{}",
+            a.useful_cents
+        );
         assert!(a.detail.contains("tranche du dessous"));
         // Capacité d'épargne : le montant s'y limite
         inp.exit = exit(0.11);
@@ -465,10 +588,18 @@ mod tests {
         // Seul, 31 000 €, 2 000 € de réductions : l'impôt restant (≈ 404 €) borne l'économie.
         let t = est(1, 31_000_00, 2_000_00, 0);
         let a = evaluate(&inp_with(&t, 3_100_00));
-        assert!((a.net_tax_cents - 404_00).abs() <= 2_00, "{}", a.net_tax_cents);
+        assert!(
+            (a.net_tax_cents - 404_00).abs() <= 2_00,
+            "{}",
+            a.net_tax_cents
+        );
         assert!((a.saving_room_cents - a.net_tax_cents).abs() <= 1, "{a:?}");
         // Seul le début du versement est utile (≈ 1 150 €), et il rapporte bien plus de 30 %.
-        assert!(a.useful_cents > 900_00 && a.useful_cents < 1_400_00, "{}", a.useful_cents);
+        assert!(
+            a.useful_cents > 900_00 && a.useful_cents < 1_400_00,
+            "{}",
+            a.useful_cents
+        );
         assert!(a.saving_rate > 0.30);
         assert_eq!(a.verdict, Verdict::Interessant);
         // Réductions qui effacent tout l'impôt : aucune économie
@@ -490,7 +621,11 @@ mod tests {
         let a = evaluate(&inputs(&with, 3_000_00));
         let b = evaluate(&inputs(&without, 3_000_00));
         assert_eq!(a.saving_room_cents, b.saving_room_cents);
-        assert!((a.saving_room_cents - 479_00).abs() <= 3_00, "{}", a.saving_room_cents);
+        assert!(
+            (a.saving_room_cents - 479_00).abs() <= 3_00,
+            "{}",
+            a.saving_room_cents
+        );
         assert_ne!(a.verdict, Verdict::Interessant);
         assert!(a.detail.contains("remboursés"));
     }
@@ -520,11 +655,19 @@ mod tests {
         let t = est(1, 45_000_00, 0, 0);
         // 1 800 € nets de pension par mois : ≈ 22 360 € imposables, tranche à 11 %
         // en zone de décote, soit 16 % réels.
-        let g = guess_exit(Some(&t), &[1_800_00], Some(d("2050-01-01")), d("2026-12-05"));
+        let g = guess_exit(
+            Some(&t),
+            &[1_800_00],
+            Some(d("2050-01-01")),
+            d("2026-12-05"),
+        );
         assert!(g.from_pension && g.known_date);
         assert!((g.tmi - 0.16).abs() < 0.005, "{}", g.tmi);
         assert!((g.years - 23.1).abs() < 0.2);
         let g = guess_exit(Some(&t), &[], None, d("2026-12-05"));
-        assert_eq!((g.tmi, g.years, g.from_pension), (0.11, DEFAULT_HORIZON_YEARS, false));
+        assert_eq!(
+            (g.tmi, g.years, g.from_pension),
+            (0.11, DEFAULT_HORIZON_YEARS, false)
+        );
     }
 }

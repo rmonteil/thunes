@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, HashSet};
 use chrono::{Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 
-use crate::finance::categorize::{Categorizer, MatchKind, OpCategory, Rule, RuleSens, normalize, rule_matches};
+use crate::finance::categorize::{
+    Categorizer, MatchKind, OpCategory, Rule, RuleSens, normalize, rule_matches,
+};
 use crate::ledger::{LedgerOp, category_key};
 use crate::model::Cents;
 use crate::store::OperationRow;
@@ -83,25 +85,45 @@ pub fn suggest_pattern(label: &str) -> (String, MatchKind) {
     if lead.chars().count() >= 3 {
         return (lead, MatchKind::CommencePar);
     }
-    let best = runs.iter().map(join).max_by_key(|s| s.len()).unwrap_or_default();
-    (if best.is_empty() { upper } else { best }, MatchKind::Contient)
+    let best = runs
+        .iter()
+        .map(join)
+        .max_by_key(|s| s.len())
+        .unwrap_or_default();
+    (
+        if best.is_empty() { upper } else { best },
+        MatchKind::Contient,
+    )
 }
 
 /// Le texte dont on tire le motif : le bénéficiaire s'il est donné, sinon le libellé.
 fn source_text(r: &OperationRow) -> &str {
-    r.counterparty.as_deref().map(str::trim).filter(|c| !c.is_empty()).unwrap_or(&r.label)
+    r.counterparty
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .unwrap_or(&r.label)
 }
 
 fn sens_of(amount: Cents) -> RuleSens {
-    if amount < 0 { RuleSens::Debit } else { RuleSens::Credit }
+    if amount < 0 {
+        RuleSens::Debit
+    } else {
+        RuleSens::Credit
+    }
 }
 
 /// Règles à proposer d'après les catégories choisies à la main.
-pub fn rule_suggestions(rows: &[OperationRow], rules: &[Rule], dismissed: &[String]) -> Vec<RuleSuggestion> {
+pub fn rule_suggestions(
+    rows: &[OperationRow],
+    rules: &[Rule],
+    dismissed: &[String],
+) -> Vec<RuleSuggestion> {
     let dismissed: HashSet<&str> = dismissed.iter().map(String::as_str).collect();
     let categorizer = Categorizer::new(rules);
     // (motif normalisé, sens) → catégorie → opérations
-    let mut groups: BTreeMap<(String, bool), BTreeMap<String, Vec<&OperationRow>>> = BTreeMap::new();
+    let mut groups: BTreeMap<(String, bool), BTreeMap<String, Vec<&OperationRow>>> =
+        BTreeMap::new();
     let mut kinds: BTreeMap<(String, bool), (String, MatchKind)> = BTreeMap::new();
     for r in rows {
         let Some(c) = r.category else { continue };
@@ -115,20 +137,38 @@ pub fn rule_suggestions(rows: &[OperationRow], rules: &[Rule], dismissed: &[Stri
         }
         let k = (norm, r.amount_cents < 0);
         kinds.entry(k.clone()).or_insert((pattern, kind));
-        groups.entry(k).or_default().entry(category_key(&c)).or_default().push(r);
+        groups
+            .entry(k)
+            .or_default()
+            .entry(category_key(&c))
+            .or_default()
+            .push(r);
     }
     let mut out = vec![];
     for (k, by_cat) in groups {
         // Une catégorie nettement majoritaire, choisie au moins deux fois.
         let total: usize = by_cat.values().map(Vec::len).sum();
-        let Some((cat_key, ops)) = by_cat.iter().max_by_key(|(_, v)| v.len()) else { continue };
+        let Some((cat_key, ops)) = by_cat.iter().max_by_key(|(_, v)| v.len()) else {
+            continue;
+        };
         if ops.len() < LEARN_AFTER || ops.len() * 2 <= total {
             continue;
         }
-        let Some(category) = ops[0].category else { continue };
+        let Some(category) = ops[0].category else {
+            continue;
+        };
         let (pattern, kind) = kinds[&k].clone();
-        let rule = Rule { kind, sens: Some(sens_of(ops[0].amount_cents)), ..Rule::contains(&pattern, category) };
-        let key = format!("{}|{}|{}", if k.1 { "debit" } else { "credit" }, k.0, cat_key);
+        let rule = Rule {
+            kind,
+            sens: Some(sens_of(ops[0].amount_cents)),
+            ..Rule::contains(&pattern, category)
+        };
+        let key = format!(
+            "{}|{}|{}",
+            if k.1 { "debit" } else { "credit" },
+            k.0,
+            cat_key
+        );
         if dismissed.contains(key.as_str()) {
             continue;
         }
@@ -145,7 +185,10 @@ pub fn rule_suggestions(rows: &[OperationRow], rules: &[Rule], dismissed: &[Stri
         if !ops.iter().all(|r| rule_matches(&rule, &as_op(r))) {
             continue;
         }
-        let matching = rows.iter().filter(|r| rule_matches(&rule, &as_op(r))).count();
+        let matching = rows
+            .iter()
+            .filter(|r| rule_matches(&rule, &as_op(r)))
+            .count();
         let mut examples: Vec<String> = ops.iter().map(|r| r.label.trim().to_owned()).collect();
         examples.dedup();
         examples.truncate(3);
@@ -215,11 +258,20 @@ pub fn review(
     });
     Review {
         total: pending.len(),
-        unknown: pending.iter().filter(|(_, c)| **c == OpCategory::Inconnu).count(),
+        unknown: pending
+            .iter()
+            .filter(|(_, c)| **c == OpCategory::Inconnu)
+            .count(),
         operations: pending
             .iter()
             .take(limit)
-            .map(|(r, c)| LedgerOp { row: (*r).clone(), category_key: category_key(c), manual: false, parts: vec![], split_by_rule: false })
+            .map(|(r, c)| LedgerOp {
+                row: (*r).clone(),
+                category_key: category_key(c),
+                manual: false,
+                parts: vec![],
+                split_by_rule: false,
+            })
             .collect(),
         suggestions: rule_suggestions(rows, rules, &state.dismissed),
     }
@@ -230,7 +282,13 @@ mod tests {
     use super::*;
     use crate::finance::profile::ExpenseKind;
 
-    fn row(id: i64, date: &str, label: &str, amount: Cents, cat: Option<OpCategory>) -> OperationRow {
+    fn row(
+        id: i64,
+        date: &str,
+        label: &str,
+        amount: Cents,
+        cat: Option<OpCategory>,
+    ) -> OperationRow {
         OperationRow {
             id,
             account_id: 1,
@@ -250,8 +308,14 @@ mod tests {
 
     #[test]
     fn pattern_is_the_leading_words() {
-        assert_eq!(suggest_pattern("PRLV FREE MOBILE 0612345"), ("PRLV FREE MOBILE".into(), MatchKind::CommencePar));
-        assert_eq!(suggest_pattern("CB 12/11 BOULANGERIE PAUL"), ("BOULANGERIE PAUL".into(), MatchKind::Contient));
+        assert_eq!(
+            suggest_pattern("PRLV FREE MOBILE 0612345"),
+            ("PRLV FREE MOBILE".into(), MatchKind::CommencePar)
+        );
+        assert_eq!(
+            suggest_pattern("CB 12/11 BOULANGERIE PAUL"),
+            ("BOULANGERIE PAUL".into(), MatchKind::Contient)
+        );
     }
 
     #[test]
@@ -295,13 +359,23 @@ mod tests {
         let rows = vec![
             row(5, "2026-12-04", "CB TRUC INCONNU", -1_000, None),
             row(6, "2026-12-03", "CB CARREFOUR", -5_000, None),
-            row(7, "2026-12-02", "CB LIDL", -2_000, Some(OpCategory::Depense(ExpenseKind::Alimentation))),
+            row(
+                7,
+                "2026-12-02",
+                "CB LIDL",
+                -2_000,
+                Some(OpCategory::Depense(ExpenseKind::Alimentation)),
+            ),
             row(8, "2026-09-01", "CB LIDL", -2_000, None),
             row(3, "2026-12-01", "CB LIDL", -2_000, None),
             row(9, "2026-12-01", "CB MONOP", -2_000, None),
         ];
         let cats = crate::ledger::categorize_all(&rows, &[]);
-        let state = ReviewState { since_id: 4, reviewed: vec![9], dismissed: vec![] };
+        let state = ReviewState {
+            since_id: 4,
+            reviewed: vec![9],
+            dismissed: vec![],
+        };
         let r = review(&rows, &cats, &[], &state, &HashSet::from([1]), today, 50);
         let ids: Vec<i64> = r.operations.iter().map(|o| o.row.id).collect();
         // Non classée d'abord ; ni classée à la main, ni ancienne, ni d'avant, ni validée.

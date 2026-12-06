@@ -3,45 +3,52 @@
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use crate::error::{Error, Result};
 use crate::dvf::{self, HousingType, Level, PriceStat};
-use crate::model::{Account, AccountKind, Cents, Link, LinkStatus, NewAccount, Provider, Valuation};
-use crate::realestate::{self, Acquisition, Anchor, Loan, MarketIndex, Property, PropertyReport, PropertyType, Usage};
+use crate::error::{Error, Result};
+use crate::model::{
+    Account, AccountKind, Cents, Link, LinkStatus, NewAccount, Provider, Valuation,
+};
+use crate::realestate::{
+    self, Acquisition, Anchor, Loan, MarketIndex, Property, PropertyReport, PropertyType, Usage,
+};
 use crate::vault::{self, VaultPaths};
 
-mod imports;
-mod people;
+mod bilan;
+mod crypto;
+mod deposits;
+mod documents;
+mod dossier;
+mod drafts;
 mod finance;
+mod freelance;
+mod fx;
+mod history;
+mod imports;
+mod indicators;
 mod joint;
 mod life;
 mod operations;
-mod salary;
-mod freelance;
-mod crypto;
-mod deposits;
-mod drafts;
-mod documents;
-mod dossier;
-mod bilan;
-mod indicators;
-mod securities;
-mod review;
+mod people;
 mod projects;
 mod retirement;
-mod history;
-mod fx;
-pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, NativeAmount, OperationRow};
+mod review;
+mod salary;
+mod securities;
 pub use crypto::{CryptoSave, PlatformInfo};
-pub use salary::{AutoSaved, QueueAdd, QueuedPayslip};
-pub use documents::{DOCUMENT_MAX_BYTES, DocKind, DocumentEdit, DocumentInfo, NewDocument, mime_for, safe_file_name};
-pub use freelance::{InvoiceQueueAdd, QueuedInvoice};
-pub use securities::SecSave;
+pub use documents::{
+    DOCUMENT_MAX_BYTES, DocKind, DocumentEdit, DocumentInfo, NewDocument, mime_for, safe_file_name,
+};
 pub use drafts::{DRAFT_MAX_BYTES, Draft, PendingWork};
+pub use freelance::{InvoiceQueueAdd, QueuedInvoice};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, MisreadImport, ValuationToWrite};
+pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, NativeAmount, OperationRow};
 pub use retirement::PersonRetirement;
+pub use salary::{AutoSaved, QueueAdd, QueuedPayslip};
+pub use securities::SecSave;
 
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.
-const MIGRATIONS: &[&str] = &[r#"
+const MIGRATIONS: &[&str] = &[
+    r#"
     CREATE TABLE accounts (
         id           INTEGER PRIMARY KEY,
         name         TEXT    NOT NULL,
@@ -60,7 +67,8 @@ const MIGRATIONS: &[&str] = &[r#"
         UNIQUE (account_id, date)
     );
     CREATE INDEX valuations_by_date ON valuations(date);
-"#, r#"
+"#,
+    r#"
     -- Connexions automatiques (Coinbase, banques). `config` contient les clés
     -- d'API : il n'est lisible qu'une fois le coffre déverrouillé.
     CREATE TABLE links (
@@ -78,11 +86,13 @@ const MIGRATIONS: &[&str] = &[r#"
     ALTER TABLE accounts ADD COLUMN external_id TEXT;
     CREATE UNIQUE INDEX accounts_by_external_id ON accounts(link_id, external_id)
         WHERE link_id IS NOT NULL;
-"#, r#"
+"#,
+    r#"
     -- Cumul des versements à la date de la valorisation (facultatif) :
     -- permet de calculer la plus-value latente (valeur - versé).
     ALTER TABLE valuations ADD COLUMN invested_cents INTEGER;
-"#, r#"
+"#,
+    r#"
     -- Immobilier : fiche des biens et prix du marché (DVF) agrégés.
     CREATE TABLE properties (
         account_id            INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
@@ -122,10 +132,12 @@ const MIGRATIONS: &[&str] = &[r#"
         years        TEXT NOT NULL,
         imported_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
-"#, r#"
+"#,
+    r#"
     -- Réglages et scénarios de projection (JSON), partagé avec le chantier projections.
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-"#, r#"
+"#,
+    r#"
     -- Import vérifié de relevés : fichiers importés et opérations qu'ils contenaient.
     CREATE TABLE import_files (
         id            INTEGER PRIMARY KEY,
@@ -154,7 +166,8 @@ const MIGRATIONS: &[&str] = &[r#"
     CREATE INDEX operations_by_account_date ON operations(account_id, date);
     -- Valorisation écrite par un import (pour pouvoir l'annuler).
     ALTER TABLE valuations ADD COLUMN import_id INTEGER REFERENCES import_files(id) ON DELETE SET NULL;
-"#, r#"
+"#,
+    r#"
     -- 7 : personnes et titulaires (comptes joints, comptes des enfants…)
     CREATE TABLE persons (
         id           INTEGER PRIMARY KEY,
@@ -195,7 +208,8 @@ const MIGRATIONS: &[&str] = &[r#"
     INSERT INTO account_owners (account_id, person_id, share_bp)
         SELECT a.id, 1, COALESCE(MAX(1, MIN(10000, CAST(ROUND(p.share_pct * 100) AS INTEGER))), 10000)
         FROM accounts a LEFT JOIN properties p ON p.account_id = a.id;
-"#, r#"
+"#,
+    r#"
     -- compte commun : un plan par mois, un virement par personne
     CREATE TABLE joint_months (
         month              TEXT    PRIMARY KEY,
@@ -221,7 +235,8 @@ const MIGRATIONS: &[&str] = &[r#"
         paid          INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (month, person_id)
     );
-"#, r#"
+"#,
+    r#"
     -- 9 : opérations synchronisées avec la banque, catégories et notes retouchées à la main.
     -- source : import (fichier) | banque (synchro DSP2)
     ALTER TABLE operations ADD COLUMN source TEXT NOT NULL DEFAULT 'import';
@@ -234,7 +249,8 @@ const MIGRATIONS: &[&str] = &[r#"
     ALTER TABLE operations ADD COLUMN note TEXT NOT NULL DEFAULT '';
     CREATE UNIQUE INDEX operations_by_external ON operations(account_id, external_id) WHERE external_id IS NOT NULL;
     CREATE INDEX operations_by_date ON operations(date);
-"#, r#"
+"#,
+    r#"
     -- 10 : assurance vie et PER, clause bénéficiaire
     CREATE TABLE life_contracts (
         account_id               INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
@@ -257,24 +273,28 @@ const MIGRATIONS: &[&str] = &[r#"
         accepted    INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX life_beneficiaries_by_account ON life_beneficiaries(account_id);
-"#, r#"
+"#,
+    r#"
     -- 11 : date de décès (extinction de l'usufruit) et mode d'acquisition d'un bien.
     ALTER TABLE persons ADD COLUMN death_date TEXT;
     -- achat | donation | succession
     ALTER TABLE properties ADD COLUMN acquisition TEXT NOT NULL DEFAULT 'achat';
-"#, r#"
+"#,
+    r#"
     -- 12 : exonérations et handicap des bénéficiaires, co-souscription, part en unités de compte.
     ALTER TABLE life_beneficiaries ADD COLUMN exemption TEXT NOT NULL DEFAULT 'aucune';
     ALTER TABLE life_beneficiaries ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE life_contracts ADD COLUMN co_insured_id INTEGER REFERENCES persons(id);
     ALTER TABLE life_contracts ADD COLUMN unwind TEXT NOT NULL DEFAULT 'premier_deces';
     ALTER TABLE life_contracts ADD COLUMN uc_share_bp INTEGER;
-"#, r#"
+"#,
+    r#"
     -- 13 : prêts complets d'un bien (JSON : assurance, différé, paliers, PTZ,
     -- remboursements anticipés, tableau de la banque). Les anciennes colonnes
     -- loan_* restent lues tant que `loans` est vide.
     ALTER TABLE properties ADD COLUMN loans TEXT;
-"#, r#"
+"#,
+    r#"
     -- 14 : cryptos, historique des opérations de toutes les plateformes et cours en euros.
     CREATE TABLE crypto_txs (
         id              INTEGER PRIMARY KEY,
@@ -306,7 +326,8 @@ const MIGRATIONS: &[&str] = &[r#"
         source TEXT NOT NULL,
         PRIMARY KEY (asset, date)
     );
-"#, r#"
+"#,
+    r#"
     -- 15 : bulletins de paie et épargne salariale (suivi du salaire)
     CREATE TABLE payslips (
         id                    INTEGER PRIMARY KEY,
@@ -338,7 +359,8 @@ const MIGRATIONS: &[&str] = &[r#"
         placed       INTEGER NOT NULL DEFAULT 0,
         label        TEXT    NOT NULL DEFAULT ''
     );
-"#, r#"
+"#,
+    r#"
     -- Lignes de bourse (PEA, PEA-PME, CTO) : titres, lignes, opérations et cours.
     CREATE TABLE securities (
         isin        TEXT PRIMARY KEY,
@@ -394,7 +416,8 @@ const MIGRATIONS: &[&str] = &[r#"
         source  TEXT NOT NULL,
         PRIMARY KEY (isin, date)
     );
-"#, r#"
+"#,
+    r#"
     -- 17 : revenus d'indépendant (activités et factures émises)
     CREATE TABLE freelance_activities (
         id            INTEGER PRIMARY KEY,
@@ -424,12 +447,14 @@ const MIGRATIONS: &[&str] = &[r#"
         source          TEXT    NOT NULL DEFAULT 'saisie'
     );
     CREATE INDEX invoices_by_activity ON invoices(activity_id, issued_on);
-"#, r#"
+"#,
+    r#"
     -- 18 : opérations ventilées sur plusieurs catégories et étiquettes libres
     -- splits : JSON [{amount_cents, category, note}] ; tags : JSON ["Vacances 2026", …]
     ALTER TABLE operations ADD COLUMN splits TEXT;
     ALTER TABLE operations ADD COLUMN tags TEXT;
-"#, r#"
+"#,
+    r#"
     -- 19 : taux de change de référence de la BCE, en unités de devise pour 1 €.
     -- Un compte en devise (accounts.currency) garde ses montants dans sa devise.
     -- source : bce | manuel
@@ -440,7 +465,8 @@ const MIGRATIONS: &[&str] = &[r#"
         source   TEXT NOT NULL DEFAULT 'bce',
         PRIMARY KEY (currency, date)
     );
-"#];
+"#,
+];
 
 pub struct Store {
     conn: Connection,
@@ -483,10 +509,9 @@ impl Store {
     }
 
     fn migrate(&mut self) -> Result<()> {
-        let version: usize = self
-            .conn
-            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?
-            as usize;
+        let version: usize =
+            self.conn
+                .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? as usize;
         let tx = self.conn.transaction()?;
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
             tx.execute_batch(sql)?;
@@ -547,7 +572,9 @@ impl Store {
     }
 
     pub fn delete_account(&self, id: i64) -> Result<()> {
-        let n = self.conn.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
+        let n = self
+            .conn
+            .execute("DELETE FROM accounts WHERE id = ?1", [id])?;
         if n == 0 {
             return Err(Error::NotFound);
         }
@@ -600,7 +627,14 @@ impl Store {
                            import_id = NULL,
                            invested_cents = CASE WHEN ?6 THEN excluded.invested_cents
                                                  ELSE valuations.invested_cents END",
-            params![account_id, date.to_string(), value_cents, invested.flatten(), source, replace_invested],
+            params![
+                account_id,
+                date.to_string(),
+                value_cents,
+                invested.flatten(),
+                source,
+                replace_invested
+            ],
         )?;
         // Bien immobilier : une valeur saisie sert de nouveau point de départ aux estimations.
         self.refresh_estimates(account_id)?;
@@ -617,9 +651,15 @@ impl Store {
     pub fn delete_valuation(&self, id: i64) -> Result<()> {
         let account_id: Option<i64> = self
             .conn
-            .query_row("SELECT account_id FROM valuations WHERE id = ?1", [id], |r| r.get(0))
+            .query_row(
+                "SELECT account_id FROM valuations WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .optional()?;
-        let Some(account_id) = account_id else { return Err(Error::NotFound) };
+        let Some(account_id) = account_id else {
+            return Err(Error::NotFound);
+        };
         // Un versement retiré de l'historique sort aussi des cumuls suivants.
         let deposit = self.deposit_amount(account_id, id)?;
         let tx = self.conn.unchecked_transaction()?;
@@ -639,9 +679,9 @@ impl Store {
 
     /// Valorisations d'un compte, de la plus récente à la plus ancienne.
     pub fn list_valuations(&self, account_id: i64) -> Result<Vec<Valuation>> {
-        let mut stmt = self.conn.prepare(
-            &format!("{VALUATION_SELECT} WHERE account_id = ?1 ORDER BY date DESC"),
-        )?;
+        let mut stmt = self.conn.prepare(&format!(
+            "{VALUATION_SELECT} WHERE account_id = ?1 ORDER BY date DESC"
+        ))?;
         let rows = stmt.query_map([account_id], valuation_from_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -654,7 +694,9 @@ impl Store {
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
         Ok(self
             .conn
-            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
             .optional()?)
     }
 
@@ -779,9 +821,9 @@ impl Store {
     /// Toutes les valorisations, triées par date croissante, en euros : celles
     /// des comptes en devise sont converties (voir `fx::valuations_in_eur`).
     pub fn all_valuations(&self) -> Result<Vec<Valuation>> {
-        let mut stmt = self.conn.prepare(
-            &format!("{VALUATION_SELECT} ORDER BY date, account_id"),
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare(&format!("{VALUATION_SELECT} ORDER BY date, account_id"))?;
         let rows = stmt.query_map([], valuation_from_row)?;
         let rows: Vec<Valuation> = rows.collect::<std::result::Result<_, _>>()?;
         self.valuations_in_eur(rows)
@@ -806,7 +848,11 @@ impl Store {
         // titulaire par défaut : « Moi », à la quote-part de la fiche
         tx.execute(
             "INSERT INTO account_owners (account_id, person_id, share_bp) VALUES (?1, ?2, ?3)",
-            params![id, self.me()?, ((p.share_pct * 100.0).round() as i64).clamp(1, 10_000)],
+            params![
+                id,
+                self.me()?,
+                ((p.share_pct * 100.0).round() as i64).clamp(1, 10_000)
+            ],
         )?;
         tx.commit()?;
         self.refresh_estimates(id)?;
@@ -825,7 +871,11 @@ impl Store {
         p.validate()?;
         self.update_account(
             account_id,
-            &NewAccount { name: name.into(), institution: institution.into(), kind: AccountKind::Immobilier },
+            &NewAccount {
+                name: name.into(),
+                institution: institution.into(),
+                kind: AccountKind::Immobilier,
+            },
             archived,
         )?;
         upsert_property(&self.conn, account_id, p)?;
@@ -845,15 +895,25 @@ impl Store {
     }
 
     pub fn list_properties(&self) -> Result<Vec<Property>> {
-        let mut stmt = self.conn.prepare(&format!("SELECT {PROPERTY_COLUMNS} FROM properties"))?;
+        let mut stmt = self
+            .conn
+            .prepare(&format!("SELECT {PROPERTY_COLUMNS} FROM properties"))?;
         let rows = stmt.query_map([], property_from_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Remplace les prix du marché d'un département par de nouvelles statistiques.
-    pub fn replace_market_prices(&self, departement: &str, years: &[i32], stats: &[PriceStat]) -> Result<()> {
+    pub fn replace_market_prices(
+        &self,
+        departement: &str,
+        years: &[i32],
+        stats: &[PriceStat],
+    ) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute("DELETE FROM market_prices WHERE departement = ?1", [departement])?;
+        tx.execute(
+            "DELETE FROM market_prices WHERE departement = ?1",
+            [departement],
+        )?;
         {
             let mut ins = tx.prepare(
                 "INSERT OR REPLACE INTO market_prices
@@ -875,7 +935,11 @@ impl Store {
                 ])?;
             }
         }
-        let years = years.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
+        let years = years
+            .iter()
+            .map(i32::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
         tx.execute(
             "INSERT INTO market_imports (departement, years) VALUES (?1, ?2)
              ON CONFLICT (departement) DO UPDATE SET years = excluded.years,
@@ -891,9 +955,9 @@ impl Store {
 
     /// Départements déjà téléchargés : (code, années, date d'import).
     pub fn market_imports(&self) -> Result<Vec<MarketImport>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT departement, years, imported_at FROM market_imports ORDER BY departement")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT departement, years, imported_at FROM market_imports ORDER BY departement",
+        )?;
         let rows = stmt.query_map([], |r| {
             let years: String = r.get(1)?;
             Ok(MarketImport {
@@ -913,14 +977,24 @@ impl Store {
              GROUP BY code ORDER BY name COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([departement], |r| {
-            Ok(Commune { code: r.get(0)?, name: r.get(1)?, sales: r.get(2)? })
+            Ok(Commune {
+                code: r.get(0)?,
+                name: r.get(1)?,
+                sales: r.get(2)?,
+            })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Statistiques utiles pour une commune : la sienne et celles de son département.
-    pub fn market_prices_for(&self, commune_code: &str, housing: HousingType) -> Result<Vec<PriceStat>> {
-        let Some(dep) = dvf::departement_of(commune_code) else { return Ok(Vec::new()) };
+    pub fn market_prices_for(
+        &self,
+        commune_code: &str,
+        housing: HousingType,
+    ) -> Result<Vec<PriceStat>> {
+        let Some(dep) = dvf::departement_of(commune_code) else {
+            return Ok(Vec::new());
+        };
         let mut stmt = self.conn.prepare(
             "SELECT level, code, name, housing, year, sales, median_m2, q1_m2, q3_m2 FROM market_prices
              WHERE housing = ?1 AND ((level = 'commune' AND code = ?2) OR (level = 'departement' AND code = ?3))
@@ -945,7 +1019,9 @@ impl Store {
     }
 
     fn market_index(&self, p: &Property) -> Result<Option<MarketIndex>> {
-        let Some(housing) = p.property_type.housing() else { return Ok(None) };
+        let Some(housing) = p.property_type.housing() else {
+            return Ok(None);
+        };
         if p.commune_code.is_empty() {
             return Ok(None);
         }
@@ -956,7 +1032,9 @@ impl Store {
     /// Recalcule les valeurs automatiques d'un bien : le point « achat » et les
     /// estimations de marché. Les valeurs saisies à la main ne sont jamais touchées.
     pub fn refresh_estimates(&self, account_id: i64) -> Result<()> {
-        let Some(p) = self.get_property(account_id)? else { return Ok(()) };
+        let Some(p) = self.get_property(account_id)? else {
+            return Ok(());
+        };
         let today = chrono::Local::now().date_naive();
         let index = self.market_index(&p)?;
 
@@ -974,13 +1052,19 @@ impl Store {
                 let mut stmt = tx.prepare(
                     "SELECT date, value_cents FROM valuations WHERE account_id = ?1 AND date >= ?2 ORDER BY date",
                 )?;
-                let rows = stmt.query_map(params![account_id, p.purchase_date.to_string()], |r| {
-                    let date: String = r.get(0)?;
-                    Ok((date, r.get::<_, Cents>(1)?))
-                })?;
+                let rows =
+                    stmt.query_map(params![account_id, p.purchase_date.to_string()], |r| {
+                        let date: String = r.get(0)?;
+                        Ok((date, r.get::<_, Cents>(1)?))
+                    })?;
                 rows.filter_map(|r| r.ok())
                     .filter_map(|(d, v)| {
-                        NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok().map(|date| Anchor { date, value_cents: v })
+                        NaiveDate::parse_from_str(&d, "%Y-%m-%d")
+                            .ok()
+                            .map(|date| Anchor {
+                                date,
+                                value_cents: v,
+                            })
                     })
                     .collect()
             };
@@ -1043,8 +1127,14 @@ impl Store {
                     Right::NuePropriete => (share * bare(us_now), share * bare(us_then)),
                     _ => (share, share),
                 };
-                let gain = realestate::capital_gain_part(p, market_value_cents, today, sale, price, share);
-                realestate::OwnerGain { person_id: o.person_id, right: o.right, sale_fraction: sale, gain }
+                let gain =
+                    realestate::capital_gain_part(p, market_value_cents, today, sale, price, share);
+                realestate::OwnerGain {
+                    person_id: o.person_id,
+                    right: o.right,
+                    sale_fraction: sale,
+                    gain,
+                }
             })
             .collect())
     }
@@ -1215,7 +1305,11 @@ mod tests {
     }
 
     fn new(name: &str, kind: AccountKind) -> NewAccount {
-        NewAccount { name: name.into(), institution: "BoursoBank".into(), kind }
+        NewAccount {
+            name: name.into(),
+            institution: "BoursoBank".into(),
+            kind,
+        }
     }
 
     #[test]
@@ -1225,11 +1319,16 @@ mod tests {
         assert_eq!(a.name, "PEA");
         assert_eq!(a.kind, AccountKind::Pea);
 
-        let a = s.update_account(a.id, &new("PEA Bourso", AccountKind::Pea), true).unwrap();
+        let a = s
+            .update_account(a.id, &new("PEA Bourso", AccountKind::Pea), true)
+            .unwrap();
         assert_eq!(a.name, "PEA Bourso");
         assert!(a.archived);
 
-        assert!(matches!(s.create_account(&new(" ", AccountKind::Pea)), Err(Error::Invalid(_))));
+        assert!(matches!(
+            s.create_account(&new(" ", AccountKind::Pea)),
+            Err(Error::Invalid(_))
+        ));
         s.delete_account(a.id).unwrap();
         assert!(s.list_accounts().unwrap().is_empty());
         assert!(matches!(s.delete_account(a.id), Err(Error::NotFound)));
@@ -1238,11 +1337,16 @@ mod tests {
     #[test]
     fn valuation_upsert_and_cascade() {
         let s = Store::in_memory().unwrap();
-        let a = s.create_account(&new("Livret A", AccountKind::LivretA)).unwrap();
-        s.set_valuation(a.id, d("2026-01-01"), 1_000_00, "manual").unwrap();
-        s.set_valuation(a.id, d("2026-02-01"), 1_200_00, "manual").unwrap();
+        let a = s
+            .create_account(&new("Livret A", AccountKind::LivretA))
+            .unwrap();
+        s.set_valuation(a.id, d("2026-01-01"), 1_000_00, "manual")
+            .unwrap();
+        s.set_valuation(a.id, d("2026-02-01"), 1_200_00, "manual")
+            .unwrap();
         // même date : remplace
-        s.set_valuation(a.id, d("2026-02-01"), 1_250_00, "manual").unwrap();
+        s.set_valuation(a.id, d("2026-02-01"), 1_250_00, "manual")
+            .unwrap();
 
         let v = s.list_valuations(a.id).unwrap();
         assert_eq!(v.len(), 2);
@@ -1255,10 +1359,18 @@ mod tests {
         ));
 
         // montant versé : conservé par une synchro, remplacé par une saisie manuelle
-        s.set_valuation_with_invested(a.id, d("2026-03-01"), 1_300_00, Some(1_000_00), "manual").unwrap();
-        let v = s.set_valuation(a.id, d("2026-03-01"), 1_310_00, "banque").unwrap();
-        assert_eq!((v.value_cents, v.invested_cents), (1_310_00, Some(1_000_00)));
-        let v = s.set_valuation_with_invested(a.id, d("2026-03-01"), 1_310_00, None, "manual").unwrap();
+        s.set_valuation_with_invested(a.id, d("2026-03-01"), 1_300_00, Some(1_000_00), "manual")
+            .unwrap();
+        let v = s
+            .set_valuation(a.id, d("2026-03-01"), 1_310_00, "banque")
+            .unwrap();
+        assert_eq!(
+            (v.value_cents, v.invested_cents),
+            (1_310_00, Some(1_000_00))
+        );
+        let v = s
+            .set_valuation_with_invested(a.id, d("2026-03-01"), 1_310_00, None, "manual")
+            .unwrap();
         assert_eq!(v.invested_cents, None);
 
         s.delete_account(a.id).unwrap();
@@ -1268,7 +1380,9 @@ mod tests {
     #[test]
     fn links_and_linked_accounts() {
         let s = Store::in_memory().unwrap();
-        let link = s.create_link(Provider::Coinbase, "Coinbase", r#"{"key":"secret"}"#).unwrap();
+        let link = s
+            .create_link(Provider::Coinbase, "Coinbase", r#"{"key":"secret"}"#)
+            .unwrap();
         assert_eq!(link.status, LinkStatus::Active);
         assert!(link.last_sync_at.is_none());
         assert_eq!(s.link_config(link.id).unwrap(), r#"{"key":"secret"}"#);
@@ -1276,20 +1390,31 @@ mod tests {
         let a1 = s
             .upsert_linked_account(link.id, "wallet", &new("Coinbase", AccountKind::Crypto))
             .unwrap();
-        s.update_account(a1.id, &new("Mes cryptos", AccountKind::Crypto), false).unwrap();
+        s.update_account(a1.id, &new("Mes cryptos", AccountKind::Crypto), false)
+            .unwrap();
         let a2 = s
             .upsert_linked_account(link.id, "wallet", &new("Coinbase", AccountKind::Crypto))
             .unwrap();
         assert_eq!(a1.id, a2.id);
-        assert_eq!(a2.name, "Mes cryptos", "un compte existant n'est pas renommé");
+        assert_eq!(
+            a2.name, "Mes cryptos",
+            "un compte existant n'est pas renommé"
+        );
         assert_eq!(a2.link_id, Some(link.id));
-        assert_eq!(s.find_linked_account(link.id, "wallet").unwrap(), Some(a1.id));
+        assert_eq!(
+            s.find_linked_account(link.id, "wallet").unwrap(),
+            Some(a1.id)
+        );
         assert_eq!(s.find_linked_account(link.id, "autre").unwrap(), None);
-        assert_eq!(s.account_remote(a1.id).unwrap(), Some((link.id, "wallet".to_string())));
+        assert_eq!(
+            s.account_remote(a1.id).unwrap(),
+            Some((link.id, "wallet".to_string()))
+        );
 
         s.record_sync(link.id, LinkStatus::Active, None).unwrap();
         assert!(s.get_link(link.id).unwrap().last_sync_at.is_some());
-        s.record_sync(link.id, LinkStatus::Error, Some("boom")).unwrap();
+        s.record_sync(link.id, LinkStatus::Error, Some("boom"))
+            .unwrap();
         let l = s.get_link(link.id).unwrap();
         assert_eq!(l.status, LinkStatus::Error);
         assert_eq!(l.last_error.as_deref(), Some("boom"));
@@ -1332,7 +1457,8 @@ mod tests {
         {
             let s = Store::create(&paths, "mot de passe solide").unwrap();
             let a = s.create_account(&new("CTO", AccountKind::Cto)).unwrap();
-            s.set_valuation(a.id, d("2026-03-01"), 5_000_00, "manual").unwrap();
+            s.set_valuation(a.id, d("2026-03-01"), 5_000_00, "manual")
+                .unwrap();
         }
         let s = Store::open(&paths, "mot de passe solide").unwrap();
         assert_eq!(s.list_accounts().unwrap().len(), 1);
@@ -1361,7 +1487,10 @@ mod tests {
             acquisition: Default::default(),
         };
         let created = s.create_property("T2 Rennes", "", &p).unwrap();
-        assert_eq!(s.get_account(created.account_id).unwrap().kind, AccountKind::Immobilier);
+        assert_eq!(
+            s.get_account(created.account_id).unwrap().kind,
+            AccountKind::Immobilier
+        );
         assert_eq!(created.loans, p.loans);
         // sans prix du marché : seul le point d'achat
         let v = s.list_valuations(created.account_id).unwrap();
@@ -1379,8 +1508,16 @@ mod tests {
             q1_m2: median * 0.8,
             q3_m2: median * 1.2,
         };
-        s.replace_market_prices("35", &[2021, 2022, 2023], &[stat(2021, 3_000.0), stat(2022, 3_300.0), stat(2023, 3_150.0)])
-            .unwrap();
+        s.replace_market_prices(
+            "35",
+            &[2021, 2022, 2023],
+            &[
+                stat(2021, 3_000.0),
+                stat(2022, 3_300.0),
+                stat(2023, 3_150.0),
+            ],
+        )
+        .unwrap();
         assert_eq!(s.market_communes("35").unwrap()[0].name, "Rennes");
         assert_eq!(s.market_imports().unwrap()[0].years, vec![2021, 2022, 2023]);
 
@@ -1389,13 +1526,19 @@ mod tests {
         assert_eq!(sources, ["estimation", "estimation", "estimation", "achat"]);
 
         // une valeur manuelle devient le nouveau point de départ
-        s.set_valuation(created.account_id, d("2022-07-01"), 200_000_00, "manual").unwrap();
+        s.set_valuation(created.account_id, d("2022-07-01"), 200_000_00, "manual")
+            .unwrap();
         let v = s.list_valuations(created.account_id).unwrap();
         let last = &v[0];
         assert_eq!(last.date, d("2023-07-01"));
-        assert_eq!(last.value_cents, (200_000_00f64 * 3_150.0 / 3_300.0).round() as i64);
+        assert_eq!(
+            last.value_cents,
+            (200_000_00f64 * 3_150.0 / 3_300.0).round() as i64
+        );
 
-        let r = s.property_report(created.account_id, d("2024-01-01")).unwrap();
+        let r = s
+            .property_report(created.account_id, d("2024-01-01"))
+            .unwrap();
         assert_eq!(r.market_value_cents, last.value_cents);
         assert!(r.index.is_some());
         assert!(r.net_value_cents < r.market_value_cents / 2);

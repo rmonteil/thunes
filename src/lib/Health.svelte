@@ -102,7 +102,7 @@
           {#if housingGift}
             <li class="info">
               <span class="icon" aria-hidden="true">ℹ</span>
-              <div><b>Don logement sans droits jusqu'au 31/12/2026</b><div class="muted small">Chaque parent ou grand-parent peut donner jusqu'à 100 000 € sans droits à un enfant ou petit-enfant pour un logement neuf ou une rénovation énergétique de sa résidence principale. Les fonds doivent être utilisés dans les 6 mois. La prolongation en 2027 n'est pas encore votée.<SourceLink id="donation_exonerations" /></div>
+              <div><b>Don logement sans droits jusqu'au 31/12/2026</b><div class="muted small">Chacun peut donner jusqu'à 100 000 € sans droits à son enfant, petit-enfant ou arrière-petit-enfant (à un neveu ou une nièce s'il n'a pas de descendants) pour un logement neuf ou une rénovation énergétique de sa résidence principale, et 300 000 € au plus par bénéficiaire, tous donateurs confondus. Les fonds doivent être utilisés dans les 6 mois. La prolongation en 2027 n'est pas encore votée.<SourceLink id="donation_exonerations" /></div>
                 <button class="bridge" onclick={() => openGift(null)}>Simuler un don</button></div>
             </li>
           {/if}

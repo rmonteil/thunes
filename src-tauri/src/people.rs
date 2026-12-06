@@ -4,10 +4,12 @@ use chrono::Local;
 use serde::Serialize;
 use tauri::State;
 use thunes_core::Result;
-use thunes_core::model::Cents;
 use thunes_core::life_insurance::{self, Beneficiary, Contract, InsuredEstimate, Union};
+use thunes_core::model::Cents;
 use thunes_core::people::{Dismemberment, NewPerson, Owner, Person};
-use thunes_core::transmission::{self, AllowanceStatus, Donation, DonationKind, GiftDeed, GiftLine, GiftSimulation, Kinship};
+use thunes_core::transmission::{
+    self, AllowanceStatus, Donation, DonationKind, GiftDeed, GiftLine, GiftSimulation, Kinship,
+};
 
 use crate::AppState;
 
@@ -37,7 +39,11 @@ pub fn get_account_owners(state: State<'_, AppState>, account_id: i64) -> Result
 }
 
 #[tauri::command]
-pub fn set_account_owners(state: State<'_, AppState>, account_id: i64, owners: Vec<Owner>) -> Result<Vec<Owner>> {
+pub fn set_account_owners(
+    state: State<'_, AppState>,
+    account_id: i64,
+    owners: Vec<Owner>,
+) -> Result<Vec<Owner>> {
     state.with_store(|s| s.set_account_owners(account_id, &owners))
 }
 
@@ -51,8 +57,12 @@ pub struct TransmissionReport {
 pub fn transmission_report(state: State<'_, AppState>) -> Result<TransmissionReport> {
     state.with_store(|s| {
         let donations = s.list_donations()?;
-        let allowances = transmission::allowances(&donations, &s.list_persons()?, Local::now().date_naive());
-        Ok(TransmissionReport { donations, allowances })
+        let allowances =
+            transmission::allowances(&donations, &s.list_persons()?, Local::now().date_naive());
+        Ok(TransmissionReport {
+            donations,
+            allowances,
+        })
     })
 }
 
@@ -85,14 +95,25 @@ pub fn simulate_gift(
     state.with_store(|s| {
         let today = Local::now().date_naive();
         let donations = s.list_donations()?;
-        let pair: Vec<&Donation> =
-            donations.iter().filter(|d| d.donor_id == donor_id && d.donee_id == donee_id).collect();
+        let pair: Vec<&Donation> = donations
+            .iter()
+            .filter(|d| d.donor_id == donor_id && d.donee_id == donee_id)
+            .collect();
         let persons = s.list_persons()?;
         let mut status = transmission::status(donor_id, donee_id, kinship, &pair, &persons, today);
         transmission::cap_housing_left(&mut status, &donations, &persons, today);
         Ok(GiftPlan {
             status,
-            simulation: transmission::simulate(kinship, kind, &pair, value_cents, today, donor_id, donee_id, &persons),
+            simulation: transmission::simulate(
+                kinship,
+                kind,
+                &pair,
+                value_cents,
+                today,
+                donor_id,
+                donee_id,
+                &persons,
+            ),
         })
     })
 }
@@ -108,7 +129,10 @@ pub struct LifeInsuranceReport {
 /// Clauses bénéficiaires et estimation « si le décès survenait aujourd'hui ».
 /// `absent` : personnes supposées prédécédées ou qui renoncent.
 #[tauri::command]
-pub fn life_insurance_report(state: State<'_, AppState>, absent: Vec<i64>) -> Result<LifeInsuranceReport> {
+pub fn life_insurance_report(
+    state: State<'_, AppState>,
+    absent: Vec<i64>,
+) -> Result<LifeInsuranceReport> {
     state.with_store(|s| {
         Ok(LifeInsuranceReport {
             contracts: s.life_contracts()?,
@@ -120,7 +144,9 @@ pub fn life_insurance_report(state: State<'_, AppState>, absent: Vec<i64>) -> Re
 
 /// Droits de succession hors assurance vie de « Moi » et du conjoint, aujourd'hui.
 #[tauri::command]
-pub fn succession_report(state: State<'_, AppState>) -> Result<Vec<thunes_core::life_insurance::SuccessionEstimate>> {
+pub fn succession_report(
+    state: State<'_, AppState>,
+) -> Result<Vec<thunes_core::life_insurance::SuccessionEstimate>> {
     state.with_store(|s| s.succession_estimates(Local::now().date_naive(), &[]))
 }
 
@@ -163,8 +189,12 @@ pub fn record_gift(state: State<'_, AppState>, deed: GiftDeed) -> Result<Vec<Don
 
 /// Démembrement d'un compte ou d'un bien aujourd'hui, et ses prochaines étapes.
 #[tauri::command]
-pub fn account_dismemberment(state: State<'_, AppState>, account_id: i64) -> Result<Option<Dismemberment>> {
+pub fn account_dismemberment(
+    state: State<'_, AppState>,
+    account_id: i64,
+) -> Result<Option<Dismemberment>> {
     state.with_store(|s| {
-        Ok(s.ownership()?.dismemberment(account_id, &s.list_persons()?, Local::now().date_naive()))
+        Ok(s.ownership()?
+            .dismemberment(account_id, &s.list_persons()?, Local::now().date_naive()))
     })
 }

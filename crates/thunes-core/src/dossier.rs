@@ -31,7 +31,8 @@ pub const FUNERAL_WITHDRAWAL_2026: &str = "5 965 €";
 /// Plafond 2026 des frais bancaires de succession (1 % des avoirs, au plus).
 pub const BANK_SUCCESSION_FEES_CAP_2026: &str = "857 €";
 /// Source officielle des deux plafonds ci-dessus (vérifiée le 06/12/2026).
-pub const DECES_BANQUE_SOURCE: &str = "https://www.service-public.fr/particuliers/actualites/A14406";
+pub const DECES_BANQUE_SOURCE: &str =
+    "https://www.service-public.fr/particuliers/actualites/A14406";
 
 // ------------------------------------------------------------------ saisie
 
@@ -88,7 +89,10 @@ pub struct Contact {
 
 impl Contact {
     fn is_empty(&self) -> bool {
-        self.name.trim().is_empty() && self.organisation.trim().is_empty() && self.phone.trim().is_empty() && self.email.trim().is_empty()
+        self.name.trim().is_empty()
+            && self.organisation.trim().is_empty()
+            && self.phone.trim().is_empty()
+            && self.email.trim().is_empty()
     }
 }
 
@@ -119,9 +123,17 @@ pub struct Wishes {
 
 impl Wishes {
     pub fn is_empty(&self) -> bool {
-        [&self.message, &self.will, &self.funeral, &self.originals, &self.digital, &self.urgent, &self.other]
-            .iter()
-            .all(|s| s.trim().is_empty())
+        [
+            &self.message,
+            &self.will,
+            &self.funeral,
+            &self.originals,
+            &self.digital,
+            &self.urgent,
+            &self.other,
+        ]
+        .iter()
+        .all(|s| s.trim().is_empty())
     }
 }
 
@@ -145,7 +157,13 @@ impl DossierInput {
     pub fn cleaned(mut self) -> Self {
         self.contacts.retain(|c| !c.is_empty());
         for c in &mut self.contacts {
-            for f in [&mut c.name, &mut c.organisation, &mut c.phone, &mut c.email, &mut c.note] {
+            for f in [
+                &mut c.name,
+                &mut c.organisation,
+                &mut c.phone,
+                &mut c.email,
+                &mut c.note,
+            ] {
                 *f = f.trim().to_string();
             }
         }
@@ -309,7 +327,11 @@ pub fn euros(c: Cents) -> String {
         grouped.push(ch);
     }
     let sign = if neg { "−" } else { "" };
-    if cents == 0 { format!("{sign}{grouped}\u{a0}€") } else { format!("{sign}{grouped},{cents:02}\u{a0}€") }
+    if cents == 0 {
+        format!("{sign}{grouped}\u{a0}€")
+    } else {
+        format!("{sign}{grouped},{cents:02}\u{a0}€")
+    }
 }
 
 pub fn date_fr(d: NaiveDate) -> String {
@@ -366,9 +388,17 @@ fn docs_html(docs: &[DocRef], linked: bool) -> String {
     let items: Vec<String> = docs
         .iter()
         .map(|d| {
-            let label = format!("{} <small>({}, {})</small>", esc(&d.title), esc(&d.kind), size_label(d.size));
+            let label = format!(
+                "{} <small>({}, {})</small>",
+                esc(&d.title),
+                esc(&d.kind),
+                size_label(d.size)
+            );
             if linked {
-                format!(r##"<a class="doc" data-doc="{}" href="#">📎 {label}</a>"##, d.id)
+                format!(
+                    r##"<a class="doc" data-doc="{}" href="#">📎 {label}</a>"##,
+                    d.id
+                )
             } else {
                 format!(r#"<span class="doc">📎 {label}</span>"#)
             }
@@ -411,7 +441,11 @@ footer{margin-top:40px;color:#6b7385;font-size:12px}
 /// (fichier chiffré, qui les contient) ; sinon une simple liste (impression).
 pub fn render_html(d: &Dossier, linked: bool) -> String {
     let mut h = String::new();
-    let title = if d.owner_name.trim().is_empty() { "Dossier pour mes proches".to_string() } else { format!("Dossier de {} pour ses proches", d.owner_name.trim()) };
+    let title = if d.owner_name.trim().is_empty() {
+        "Dossier pour mes proches".to_string()
+    } else {
+        format!("Dossier de {} pour ses proches", d.owner_name.trim())
+    };
     h.push_str(&format!(
         "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{}</title><style>{STYLE}</style></head><body><main>",
         esc(&title)
@@ -424,7 +458,10 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
     ));
 
     if !d.wishes.message.trim().is_empty() {
-        h.push_str(&format!("<div class=\"box note\"><h3>Un mot pour vous</h3><p>{}</p></div>", para(&d.wishes.message)));
+        h.push_str(&format!(
+            "<div class=\"box note\"><h3>Un mot pour vous</h3><p>{}</p></div>",
+            para(&d.wishes.message)
+        ));
     }
 
     // Premières démarches : générales, mais adaptées à ce qu'il y a dans le dossier.
@@ -439,7 +476,13 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         None => "<li><b>Contacter un notaire</b> : il est indispensable s'il y a un bien immobilier, un testament, une donation ou plus de 5 000 € d'avoirs. Il établit l'acte de notoriété et la déclaration de succession (à déposer dans les 6 mois).</li>".into(),
     });
     let banks: Vec<String> = {
-        let mut b: Vec<String> = d.accounts.iter().chain(d.debts.iter()).map(|a| a.institution.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        let mut b: Vec<String> = d
+            .accounts
+            .iter()
+            .chain(d.debts.iter())
+            .map(|a| a.institution.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
         b.sort();
         b.dedup();
         b
@@ -456,7 +499,10 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
     }
     h.push_str("<li><b>Retrouver tous les comptes</b> : le notaire (ou un héritier) peut interroger le fichier FICOBA, qui liste les comptes bancaires ouverts en France.</li>");
     if !d.wishes.urgent.trim().is_empty() {
-        h.push_str(&format!("<li><b>À faire vite</b> : {}</li>", para(&d.wishes.urgent)));
+        h.push_str(&format!(
+            "<li><b>À faire vite</b> : {}</li>",
+            para(&d.wishes.urgent)
+        ));
     }
     h.push_str("</ol>");
 
@@ -474,8 +520,16 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
             if !c.note.is_empty() {
                 who.push_str(&format!("<br><small>{}</small>", para(&c.note)));
             }
-            let reach = [c.phone.as_str(), c.email.as_str()].iter().filter(|s| !s.is_empty()).map(|s| esc(s)).collect::<Vec<_>>().join("<br>");
-            h.push_str(&format!("<tr><td>{}</td><td>{who}</td><td>{reach}</td></tr>", c.role.label()));
+            let reach = [c.phone.as_str(), c.email.as_str()]
+                .iter()
+                .filter(|s| !s.is_empty())
+                .map(|s| esc(s))
+                .collect::<Vec<_>>()
+                .join("<br>");
+            h.push_str(&format!(
+                "<tr><td>{}</td><td>{who}</td><td>{reach}</td></tr>",
+                c.role.label()
+            ));
         }
         h.push_str("</table>");
     }
@@ -492,7 +546,10 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         h.push_str("<h2>Mes consignes</h2>");
         for (label, text) in wishes {
             if !text.trim().is_empty() {
-                h.push_str(&format!("<div class=\"box\"><h3>{label}</h3><p>{}</p></div>", para(text)));
+                h.push_str(&format!(
+                    "<div class=\"box\"><h3>{label}</h3><p>{}</p></div>",
+                    para(text)
+                ));
             }
         }
     }
@@ -522,13 +579,25 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         h.push_str("<h2>Assurances vie et PER</h2><p class=\"lead\">Versés directement aux bénéficiaires par l'assureur, en dehors de la succession.</p>");
         for c in &d.contracts {
             h.push_str("<div class=\"box\">");
-            let kind = if same_name(&c.name, &c.kind) { String::new() } else { format!("{} · ", esc(&c.kind)) };
+            let kind = if same_name(&c.name, &c.kind) {
+                String::new()
+            } else {
+                format!("{} · ", esc(&c.kind))
+            };
             h.push_str(&format!(
                 "<h3>{} <small>· {kind}{}</small></h3>",
                 esc(&c.name),
-                if c.insurer.is_empty() { "assureur non indiqué".into() } else { esc(&c.insurer) }
+                if c.insurer.is_empty() {
+                    "assureur non indiqué".into()
+                } else {
+                    esc(&c.insurer)
+                }
             ));
-            h.push_str(&format!("<p>Assuré : <b>{}</b> · Valeur : {}</p>", esc(&c.insured), value_cell(c.value_cents, c.value_date).replace("<br>", " ")));
+            h.push_str(&format!(
+                "<p>Assuré : <b>{}</b> · Valeur : {}</p>",
+                esc(&c.insured),
+                value_cell(c.value_cents, c.value_date).replace("<br>", " ")
+            ));
             if c.beneficiaries.is_empty() && c.clause_text.trim().is_empty() {
                 h.push_str("<p class=\"empty\">Bénéficiaires non indiqués : voir la clause chez l'assureur (à défaut, la clause type « mon conjoint, à défaut mes enfants, à défaut mes héritiers »).</p>");
             } else {
@@ -536,11 +605,17 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
                     h.push_str(&format!("<div class=\"ben\">{}</div>", esc(b)));
                 }
                 if !c.clause_text.trim().is_empty() {
-                    h.push_str(&format!("<div class=\"clause\">« {} »</div>", esc(c.clause_text.trim())));
+                    h.push_str(&format!(
+                        "<div class=\"clause\">« {} »</div>",
+                        esc(c.clause_text.trim())
+                    ));
                 }
             }
             if let Some(r) = c.reviewed_on {
-                h.push_str(&format!("<p><small>Clause relue le {}.</small></p>", date_fr(r)));
+                h.push_str(&format!(
+                    "<p><small>Clause relue le {}.</small></p>",
+                    date_fr(r)
+                ));
             }
             h.push_str(&docs_html(&c.documents, linked));
             h.push_str("</div>");
@@ -568,7 +643,11 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
             name.push_str(&docs_html(&a.documents, linked));
             h.push_str(&format!(
                 "<tr><td>{}</td><td>{name}</td><td>{}</td><td class=\"num\">{}</td></tr>",
-                if a.institution.is_empty() { "<small>non indiqué</small>".into() } else { esc(&a.institution) },
+                if a.institution.is_empty() {
+                    "<small>non indiqué</small>".into()
+                } else {
+                    esc(&a.institution)
+                },
                 esc(&a.owners),
                 value_cell(a.value_cents, a.value_date)
             ));
@@ -581,11 +660,19 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         h.push_str("<h2>Immobilier</h2>");
         for p in &d.properties {
             h.push_str("<div class=\"box\">");
-            h.push_str(&format!("<h3>{} <small>· {}</small></h3>", esc(&p.name), esc(&p.usage)));
+            h.push_str(&format!(
+                "<h3>{} <small>· {}</small></h3>",
+                esc(&p.name),
+                esc(&p.usage)
+            ));
             if !p.address.trim().is_empty() {
                 h.push_str(&format!("<p>{}</p>", esc(&p.address)));
             }
-            h.push_str(&format!("<p>Propriétaires : {} · Valeur estimée : {}</p>", esc(&p.owners), value_cell(p.value_cents, p.value_date).replace("<br>", " ")));
+            h.push_str(&format!(
+                "<p>Propriétaires : {} · Valeur estimée : {}</p>",
+                esc(&p.owners),
+                value_cell(p.value_cents, p.value_date).replace("<br>", " ")
+            ));
             for l in &p.loans {
                 h.push_str(&format!(
                     "<p>Crédit « {} » : reste {} jusqu'au {}. Assurance emprunteur : {}.</p>",
@@ -701,36 +788,78 @@ for(var j=0;j<links.length;j++){var u=urls[links[j].getAttribute('data-doc')];if
 /// Chiffre la page et les documents dans un seul fichier HTML : il s'ouvre dans
 /// n'importe quel navigateur récent, demande le mot de passe et déchiffre tout
 /// sur place (AES-256-GCM, clé PBKDF2-SHA256), sans rien envoyer nulle part.
-pub fn seal(html: &str, docs: &[SealedDoc], password: &str, hint: &str, owner_name: &str, created: NaiveDate) -> Result<String> {
-    seal_with(html, docs, password, hint, owner_name, created, PBKDF2_ITERATIONS)
+pub fn seal(
+    html: &str,
+    docs: &[SealedDoc],
+    password: &str,
+    hint: &str,
+    owner_name: &str,
+    created: NaiveDate,
+) -> Result<String> {
+    seal_with(
+        html,
+        docs,
+        password,
+        hint,
+        owner_name,
+        created,
+        PBKDF2_ITERATIONS,
+    )
 }
 
-fn seal_with(html: &str, docs: &[SealedDoc], password: &str, hint: &str, owner_name: &str, created: NaiveDate, iterations: u32) -> Result<String> {
+fn seal_with(
+    html: &str,
+    docs: &[SealedDoc],
+    password: &str,
+    hint: &str,
+    owner_name: &str,
+    created: NaiveDate,
+    iterations: u32,
+) -> Result<String> {
     if password.chars().count() < MIN_PASSWORD_LEN {
         return Err(Error::PasswordTooShort(MIN_PASSWORD_LEN));
     }
     if !hint.trim().is_empty() && hint.to_lowercase().contains(&password.to_lowercase()) {
-        return Err(Error::Invalid("l'indice ne doit pas contenir le mot de passe".into()));
+        return Err(Error::Invalid(
+            "l'indice ne doit pas contenir le mot de passe".into(),
+        ));
     }
     let payload = Payload {
         html: html.to_string(),
         docs: docs
             .iter()
-            .map(|d| PayloadDoc { id: d.id, name: d.file_name.clone(), mime: d.mime.clone(), data: B64.encode(&d.bytes) })
+            .map(|d| PayloadDoc {
+                id: d.id,
+                name: d.file_name.clone(),
+                mime: d.mime.clone(),
+                data: B64.encode(&d.bytes),
+            })
             .collect(),
     };
-    let plain = Zeroizing::new(serde_json::to_vec(&payload).map_err(|e| Error::Invalid(e.to_string()))?);
+    let plain =
+        Zeroizing::new(serde_json::to_vec(&payload).map_err(|e| Error::Invalid(e.to_string()))?);
     let mut salt = [0u8; 16];
     let mut iv = [0u8; 12];
     getrandom::fill(&mut salt).map_err(|e| Error::Crypto(e.to_string()))?;
     getrandom::fill(&mut iv).map_err(|e| Error::Crypto(e.to_string()))?;
     let key = derive(password, &salt, iterations);
-    let cipher = Aes256Gcm::new_from_slice(key.as_ref()).map_err(|e| Error::Crypto(e.to_string()))?;
-    let ct = cipher.encrypt(Nonce::from_slice(&iv), plain.as_slice()).map_err(|e| Error::Crypto(e.to_string()))?;
+    let cipher =
+        Aes256Gcm::new_from_slice(key.as_ref()).map_err(|e| Error::Crypto(e.to_string()))?;
+    let ct = cipher
+        .encrypt(Nonce::from_slice(&iv), plain.as_slice())
+        .map_err(|e| Error::Crypto(e.to_string()))?;
     let p = serde_json::json!({ "v": 1, "iter": iterations, "salt": B64.encode(salt), "iv": B64.encode(iv), "ct": B64.encode(ct) });
     let who = owner_name.trim();
-    let intro = if who.is_empty() { "Ce dossier a été préparé pour toi".to_string() } else { format!("{} a préparé ce dossier pour toi", esc(who)) };
-    let hint_html = if hint.trim().is_empty() { String::new() } else { format!("<p class=\"hint\">Indice : {}</p>", esc(hint.trim())) };
+    let intro = if who.is_empty() {
+        "Ce dossier a été préparé pour toi".to_string()
+    } else {
+        format!("{} a préparé ce dossier pour toi", esc(who))
+    };
+    let hint_html = if hint.trim().is_empty() {
+        String::new()
+    } else {
+        format!("<p class=\"hint\">Indice : {}</p>", esc(hint.trim()))
+    };
     Ok(format!(
         r#"<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dossier pour mes proches (chiffré)</title>
 <style>body{{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;background:#f5f6f8;color:#1d2433;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center}}
@@ -749,22 +878,50 @@ input{{font:inherit;width:100%;padding:10px 12px;border:1px solid #c9ced8;border
 
 /// Déchiffre un fichier produit par [`seal`] (tests, et vérification après écriture).
 pub fn unseal(file: &str, password: &str) -> Result<(String, Vec<SealedDoc>)> {
-    let start = file.find("var P=").ok_or_else(|| Error::Invalid("fichier non reconnu".into()))? + 6;
-    let end = start + file[start..].find(";\n").ok_or_else(|| Error::Invalid("fichier non reconnu".into()))?;
-    let p: serde_json::Value = serde_json::from_str(&file[start..end]).map_err(|e| Error::Invalid(e.to_string()))?;
+    let start = file
+        .find("var P=")
+        .ok_or_else(|| Error::Invalid("fichier non reconnu".into()))?
+        + 6;
+    let end = start
+        + file[start..]
+            .find(";\n")
+            .ok_or_else(|| Error::Invalid("fichier non reconnu".into()))?;
+    let p: serde_json::Value =
+        serde_json::from_str(&file[start..end]).map_err(|e| Error::Invalid(e.to_string()))?;
     let get = |k: &str| -> Result<Vec<u8>> {
-        B64.decode(p[k].as_str().ok_or_else(|| Error::Invalid("fichier non reconnu".into()))?).map_err(|e| Error::Invalid(e.to_string()))
+        B64.decode(
+            p[k].as_str()
+                .ok_or_else(|| Error::Invalid("fichier non reconnu".into()))?,
+        )
+        .map_err(|e| Error::Invalid(e.to_string()))
     };
-    let iterations = p["iter"].as_u64().ok_or_else(|| Error::Invalid("fichier non reconnu".into()))? as u32;
+    let iterations = p["iter"]
+        .as_u64()
+        .ok_or_else(|| Error::Invalid("fichier non reconnu".into()))? as u32;
     let key = derive(password, &get("salt")?, iterations);
-    let cipher = Aes256Gcm::new_from_slice(key.as_ref()).map_err(|e| Error::Crypto(e.to_string()))?;
+    let cipher =
+        Aes256Gcm::new_from_slice(key.as_ref()).map_err(|e| Error::Crypto(e.to_string()))?;
     let iv = get("iv")?;
-    let plain = Zeroizing::new(cipher.decrypt(Nonce::from_slice(&iv), get("ct")?.as_slice()).map_err(|_| Error::WrongPassword)?);
-    let payload: Payload = serde_json::from_slice(&plain).map_err(|e| Error::Invalid(e.to_string()))?;
+    let plain = Zeroizing::new(
+        cipher
+            .decrypt(Nonce::from_slice(&iv), get("ct")?.as_slice())
+            .map_err(|_| Error::WrongPassword)?,
+    );
+    let payload: Payload =
+        serde_json::from_slice(&plain).map_err(|e| Error::Invalid(e.to_string()))?;
     let docs = payload
         .docs
         .into_iter()
-        .map(|d| Ok(SealedDoc { id: d.id, file_name: d.name, mime: d.mime, bytes: B64.decode(d.data).map_err(|e| Error::Invalid(e.to_string()))? }))
+        .map(|d| {
+            Ok(SealedDoc {
+                id: d.id,
+                file_name: d.name,
+                mime: d.mime,
+                bytes: B64
+                    .decode(d.data)
+                    .map_err(|e| Error::Invalid(e.to_string()))?,
+            })
+        })
         .collect::<Result<_>>()?;
     Ok((payload.html, docs))
 }
@@ -774,12 +931,22 @@ mod tests {
     use super::*;
 
     pub(crate) fn sample() -> Dossier {
-        let doc = DocRef { id: 7, title: "Conditions <générales>".into(), kind: "Contrat".into(), file_name: "cg.pdf".into(), size: 2048 };
+        let doc = DocRef {
+            id: 7,
+            title: "Conditions <générales>".into(),
+            kind: "Contrat".into(),
+            file_name: "cg.pdf".into(),
+            size: 2048,
+        };
         Dossier {
             generated_on: NaiveDate::from_ymd_opt(2026, 12, 5).unwrap(),
             owner_name: "Robin".into(),
             couple: Some("Mariés (communauté)".into()),
-            persons: vec![PersonLine { name: "Julie".into(), relation: "Conjoint".into(), birth_date: None }],
+            persons: vec![PersonLine {
+                name: "Julie".into(),
+                relation: "Conjoint".into(),
+                birth_date: None,
+            }],
             accounts: vec![AccountLine {
                 id: 1,
                 name: "Livret A".into(),
@@ -808,8 +975,16 @@ mod tests {
             properties: vec![],
             debts: vec![],
             donations: vec![],
-            contacts: vec![Contact { role: ContactRole::Notaire, name: "Me Durand".into(), phone: "01 02 03 04 05".into(), ..Default::default() }],
-            wishes: Wishes { message: "Je vous aime <3".into(), ..Default::default() },
+            contacts: vec![Contact {
+                role: ContactRole::Notaire,
+                name: "Me Durand".into(),
+                phone: "01 02 03 04 05".into(),
+                ..Default::default()
+            }],
+            wishes: Wishes {
+                message: "Je vous aime <3".into(),
+                ..Default::default()
+            },
             personal_documents: vec![],
             document_count: 1,
             document_bytes: 2048,
@@ -836,16 +1011,44 @@ mod tests {
     #[test]
     fn seal_roundtrip_and_wrong_password() {
         let html = render_html(&sample(), true);
-        let docs = vec![SealedDoc { id: 7, file_name: "cg.pdf".into(), mime: "application/pdf".into(), bytes: b"%PDF-1.7".to_vec() }];
-        let file = seal_with(&html, &docs, "correct horse", "le cheval", "Robin", NaiveDate::from_ymd_opt(2026, 12, 5).unwrap(), 1_000).unwrap();
+        let docs = vec![SealedDoc {
+            id: 7,
+            file_name: "cg.pdf".into(),
+            mime: "application/pdf".into(),
+            bytes: b"%PDF-1.7".to_vec(),
+        }];
+        let file = seal_with(
+            &html,
+            &docs,
+            "correct horse",
+            "le cheval",
+            "Robin",
+            NaiveDate::from_ymd_opt(2026, 12, 5).unwrap(),
+            1_000,
+        )
+        .unwrap();
         assert!(!file.contains("Livret A"), "rien en clair");
         assert!(file.contains("Indice : le cheval"));
         let (h, d) = unseal(&file, "correct horse").unwrap();
         assert_eq!(h, html);
         assert_eq!(d[0].bytes, b"%PDF-1.7");
-        assert!(matches!(unseal(&file, "mauvais mot"), Err(Error::WrongPassword)));
+        assert!(matches!(
+            unseal(&file, "mauvais mot"),
+            Err(Error::WrongPassword)
+        ));
         assert!(seal_with(&html, &docs, "court", "", "", NaiveDate::MIN, 1_000).is_err());
-        assert!(seal_with(&html, &docs, "correct horse", "c'est correct horse", "", NaiveDate::MIN, 1_000).is_err());
+        assert!(
+            seal_with(
+                &html,
+                &docs,
+                "correct horse",
+                "c'est correct horse",
+                "",
+                NaiveDate::MIN,
+                1_000
+            )
+            .is_err()
+        );
     }
 
     #[test]

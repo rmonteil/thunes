@@ -181,15 +181,20 @@ pub struct Report {
 /// Relie chaque envoi à la réception correspondante sur une autre plateforme :
 /// même actif, quantité reçue un peu inférieure (frais de réseau), dans les 10 jours.
 pub fn match_transfers(txs: &[Tx]) -> Vec<(usize, usize)> {
-    let eligible = |t: &Tx, kind: TxKind| t.kind == kind && matches!(t.class, Class::Auto | Class::Own);
-    let deposits: Vec<usize> = (0..txs.len()).filter(|&i| eligible(&txs[i], TxKind::Deposit)).collect();
+    let eligible =
+        |t: &Tx, kind: TxKind| t.kind == kind && matches!(t.class, Class::Auto | Class::Own);
+    let deposits: Vec<usize> = (0..txs.len())
+        .filter(|&i| eligible(&txs[i], TxKind::Deposit))
+        .collect();
     let mut used = vec![false; txs.len()];
     let mut out = Vec::new();
     for (wi, w) in txs.iter().enumerate() {
         if !eligible(w, TxKind::Withdrawal) {
             continue;
         }
-        let Some((asset, wq)) = w.main_crypto() else { continue };
+        let Some((asset, wq)) = w.main_crypto() else {
+            continue;
+        };
         let wq = wq.abs();
         let mut best: Option<(usize, f64)> = None;
         for &di in &deposits {
@@ -197,7 +202,9 @@ pub fn match_transfers(txs: &[Tx]) -> Vec<(usize, usize)> {
             if used[di] || d.platform == w.platform {
                 continue;
             }
-            let Some((da, dq)) = d.main_crypto() else { continue };
+            let Some((da, dq)) = d.main_crypto() else {
+                continue;
+            };
             if da != asset || dq <= 0.0 {
                 continue;
             }
@@ -238,7 +245,10 @@ impl State<'_> {
         if is_fiat(asset) || qty.abs() < EPS {
             return;
         }
-        *self.pos.entry((loc.to_string(), asset.to_string())).or_default() += qty;
+        *self
+            .pos
+            .entry((loc.to_string(), asset.to_string()))
+            .or_default() += qty;
     }
 
     /// Retire une quantité ; signale (une fois) un historique incomplet si le solde devient négatif.
@@ -270,7 +280,10 @@ impl State<'_> {
     }
 
     fn qty(&self, loc: &str, asset: &str) -> f64 {
-        self.pos.get(&(loc.to_string(), asset.to_string())).copied().unwrap_or(0.0)
+        self.pos
+            .get(&(loc.to_string(), asset.to_string()))
+            .copied()
+            .unwrap_or(0.0)
     }
 
     fn fiat_eur(&mut self, asset: &str, qty: f64, date: NaiveDate, tx: &Tx) -> f64 {
@@ -338,7 +351,16 @@ impl State<'_> {
 
     /// Enregistre une cession (vente, paiement ou don) et renvoie la ligne 2086.
     #[allow(clippy::too_many_arguments)]
-    fn cession(&mut self, tx: &Tx, nature: &'static str, asset: String, qty: f64, price: f64, fees: f64, taxable: bool) -> Cession {
+    fn cession(
+        &mut self,
+        tx: &Tx,
+        nature: &'static str,
+        asset: String,
+        qty: f64,
+        price: f64,
+        fees: f64,
+        taxable: bool,
+    ) -> Cession {
         let date = tx.date();
         let (computed, missing) = self.portfolio(date);
         let manual = tx.portfolio_cents.filter(|v| *v > 0);
@@ -433,7 +455,11 @@ fn snapshot_dates(first: NaiveDate, today: NaiveDate) -> Vec<NaiveDate> {
     let mut out = Vec::new();
     let (mut y, mut m) = (first.year(), first.month());
     loop {
-        let next = if m == 12 { NaiveDate::from_ymd_opt(y + 1, 1, 1) } else { NaiveDate::from_ymd_opt(y, m + 1, 1) };
+        let next = if m == 12 {
+            NaiveDate::from_ymd_opt(y + 1, 1, 1)
+        } else {
+            NaiveDate::from_ymd_opt(y, m + 1, 1)
+        };
         let Some(next) = next else { break };
         let end = next.pred_opt().unwrap_or(next);
         if end >= today {
@@ -457,7 +483,16 @@ pub fn location_costs(report: &Report, txs: &[Tx]) -> Vec<BTreeMap<String, Cents
         let total: Cents = values.iter().map(|(_, v)| *v).sum();
         values
             .iter()
-            .map(|(l, v)| ((*l).clone(), if total > 0 { (pool as f64 * *v as f64 / total as f64).round() as Cents } else { 0 }))
+            .map(|(l, v)| {
+                (
+                    (*l).clone(),
+                    if total > 0 {
+                        (pool as f64 * *v as f64 / total as f64).round() as Cents
+                    } else {
+                        0
+                    },
+                )
+            })
             .collect()
     };
     let mut out: Vec<BTreeMap<String, Cents>> = Vec::with_capacity(report.history.len());
@@ -466,14 +501,21 @@ pub fn location_costs(report: &Report, txs: &[Tx]) -> Vec<BTreeMap<String, Cents
         let all: Vec<(&String, Cents)> = snap.by_location.iter().map(|(l, v)| (l, *v)).collect();
         let in_range: Vec<&Tx> = match prev {
             None => vec![],
-            Some(p) => txs.iter().filter(|t| t.date() > p && t.date() <= snap.date).collect(),
+            Some(p) => txs
+                .iter()
+                .filter(|t| t.date() > p && t.date() <= snap.date)
+                .collect(),
         };
         let alloc = match out.last() {
             None => split(snap.net_acquisition_cents, &all),
             Some(last) if in_range.is_empty() => last.clone(),
             Some(last) => {
                 let touched = |l: &str| {
-                    in_range.iter().any(|t| t.platform == l || (l == PERSONAL && matches!(t.kind, TxKind::Withdrawal | TxKind::Deposit)))
+                    in_range.iter().any(|t| {
+                        t.platform == l
+                            || (l == PERSONAL
+                                && matches!(t.kind, TxKind::Withdrawal | TxKind::Deposit))
+                    })
                 };
                 let mut kept: BTreeMap<String, Cents> = BTreeMap::new();
                 let mut moved: Vec<(&String, Cents)> = vec![];
@@ -520,10 +562,16 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
         issues: Vec::new(),
         missing_reported: Default::default(),
     };
-    let mut report = Report { tx_count: txs.len(), ..Default::default() };
+    let mut report = Report {
+        tx_count: txs.len(),
+        ..Default::default()
+    };
     let mut cessions: Vec<Cession> = Vec::new();
     let mut invested = 0.0;
-    let dates = txs.first().map(|t| snapshot_dates(t.date(), today)).unwrap_or_default();
+    let dates = txs
+        .first()
+        .map(|t| snapshot_dates(t.date(), today))
+        .unwrap_or_default();
     let mut next_snap = 0;
     let mut platforms: Vec<String> = Vec::new();
 
@@ -543,8 +591,17 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
             platforms.push(tx.platform.clone());
         }
         let loc = tx.platform.as_str();
-        let mut role = TxRole { tx_id: tx.id, role: "frais", matched_id: None, taxable: false, value_cents: None };
-        let main_value = tx.main_crypto().and_then(|(a, q)| st.crypto_eur(&a, q.abs(), date)).map(cents);
+        let mut role = TxRole {
+            tx_id: tx.id,
+            role: "frais",
+            matched_id: None,
+            taxable: false,
+            value_cents: None,
+        };
+        let main_value = tx
+            .main_crypto()
+            .and_then(|(a, q)| st.crypto_eur(&a, q.abs(), date))
+            .map(cents);
         role.value_cents = tx.eur_cents.or(main_value);
 
         match tx.kind {
@@ -597,7 +654,11 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
                         .unwrap_or(0.0);
                 }
                 // La valeur globale se mesure juste avant la cession.
-                let nature = if tx.kind == TxKind::Spend { "paiement" } else { "vente" };
+                let nature = if tx.kind == TxKind::Spend {
+                    "paiement"
+                } else {
+                    "vente"
+                };
                 let (asset, qty) = sold.clone().unwrap_or_default();
                 let c = st.cession(tx, nature, asset, qty, price, fees, true);
                 for l in tx.legs.iter().filter(|l| !is_fiat(&l.asset)) {
@@ -628,18 +689,27 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
                     TxKind::Reward => "revenu",
                     _ => "frais",
                 };
-                if tx.kind == TxKind::Reward && let Some(acq) = tx.acq_cents {
+                if tx.kind == TxKind::Reward
+                    && let Some(acq) = tx.acq_cents
+                {
                     st.acquisitions += acq as f64 / 100.0;
                 }
             }
             TxKind::Withdrawal => {
-                let Some((asset, q)) = tx.main_crypto() else { continue };
+                let Some((asset, q)) = tx.main_crypto() else {
+                    continue;
+                };
                 let q = q.abs();
                 // Frais facturés à part (jambe « fee ») : sortent aussi.
                 for l in tx.legs.iter().filter(|l| l.fee) {
                     st.remove(loc, &l.asset, -l.qty, tx);
                 }
-                let fee_in_main: f64 = tx.legs.iter().filter(|l| l.fee && l.asset == asset).map(|l| -l.qty).sum();
+                let fee_in_main: f64 = tx
+                    .legs
+                    .iter()
+                    .filter(|l| l.fee && l.asset == asset)
+                    .map(|l| -l.qty)
+                    .sum();
                 let sent = (q - fee_in_main).max(0.0);
                 if let Some(&di) = deposit_of.get(&i) {
                     let d = &txs[di];
@@ -666,7 +736,15 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
                                 .or_else(|| st.crypto_eur(&asset, sent, date))
                                 .unwrap_or(0.0);
                             let payment = tx.class == Class::Payment;
-                            let c = st.cession(tx, if payment { "paiement" } else { "don" }, asset.clone(), sent, value, 0.0, payment);
+                            let c = st.cession(
+                                tx,
+                                if payment { "paiement" } else { "don" },
+                                asset.clone(),
+                                sent,
+                                value,
+                                0.0,
+                                payment,
+                            );
                             st.remove(loc, &asset, sent, tx);
                             role.role = if payment { "cession" } else { "don" };
                             role.taxable = payment;
@@ -706,7 +784,9 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
                         st.remove(loc, &l.asset, -l.qty, tx);
                     }
                 } else {
-                    let Some((asset, q)) = tx.main_crypto() else { continue };
+                    let Some((asset, q)) = tx.main_crypto() else {
+                        continue;
+                    };
                     let q = q.abs();
                     let in_personal = st.qty(PERSONAL, &asset);
                     let own = match tx.class {
@@ -762,21 +842,34 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
     let mut by_asset: BTreeMap<String, Vec<Location>> = BTreeMap::new();
     for ((loc, a), q) in &st.pos {
         if *q > 1e-10 {
-            by_asset.entry(a.clone()).or_default().push(Location { platform: loc.clone(), qty: *q });
+            by_asset.entry(a.clone()).or_default().push(Location {
+                platform: loc.clone(),
+                qty: *q,
+            });
         }
     }
     let mut complete = true;
     for (asset, locations) in by_asset {
         let qty: f64 = locations.iter().map(|l| l.qty).sum();
-        let price = prices.get(&asset, today).or_else(|| prices.latest(&asset).map(|(_, p)| p));
+        let price = prices
+            .get(&asset, today)
+            .or_else(|| prices.latest(&asset).map(|(_, p)| p));
         let value = price.map(|p| cents(qty * p));
         // Poussières sans cours : ignorées dans la complétude.
         if value.is_none() {
             complete = false;
         }
-        report.holdings.push(Holding { asset, qty, price_eur: price, value_cents: value, locations });
+        report.holdings.push(Holding {
+            asset,
+            qty,
+            price_eur: price,
+            value_cents: value,
+            locations,
+        });
     }
-    report.holdings.sort_by_key(|h| std::cmp::Reverse(h.value_cents.unwrap_or(0)));
+    report
+        .holdings
+        .sort_by_key(|h| std::cmp::Reverse(h.value_cents.unwrap_or(0)));
     report.value_cents = report.holdings.iter().filter_map(|h| h.value_cents).sum();
     report.value_complete = complete;
     report.acquisitions_cents = cents(st.acquisitions);
@@ -846,7 +939,9 @@ mod tests {
             platform: platform.into(),
             source: "csv".into(),
             external_id: id.to_string(),
-            ts: DateTime::parse_from_rfc3339(ts).unwrap().with_timezone(&Utc),
+            ts: DateTime::parse_from_rfc3339(ts)
+                .unwrap()
+                .with_timezone(&Utc),
             kind,
             legs,
             eur_cents: None,
@@ -871,9 +966,31 @@ mod tests {
         prices.insert("BTC", d("2024-06-01"), 15_000.0);
         prices.insert("BTC", d("2024-09-01"), 15_000.0);
         let txs = vec![
-            tx(1, "binance", "2024-01-01T10:00:00Z", TxKind::Buy, vec![Leg::new("BTC", 0.1), Leg::new("EUR", -1000.0)]),
-            tx(2, "binance", "2024-06-01T10:00:00Z", TxKind::Sell, vec![Leg::new("BTC", -0.02), Leg::new("EUR", 300.0)]),
-            tx(3, "binance", "2024-09-01T10:00:00Z", TxKind::Sell, vec![Leg::new("BTC", -0.02), Leg::new("EUR", 300.0), Leg::fee("EUR", 3.0)]),
+            tx(
+                1,
+                "binance",
+                "2024-01-01T10:00:00Z",
+                TxKind::Buy,
+                vec![Leg::new("BTC", 0.1), Leg::new("EUR", -1000.0)],
+            ),
+            tx(
+                2,
+                "binance",
+                "2024-06-01T10:00:00Z",
+                TxKind::Sell,
+                vec![Leg::new("BTC", -0.02), Leg::new("EUR", 300.0)],
+            ),
+            tx(
+                3,
+                "binance",
+                "2024-09-01T10:00:00Z",
+                TxKind::Sell,
+                vec![
+                    Leg::new("BTC", -0.02),
+                    Leg::new("EUR", 300.0),
+                    Leg::fee("EUR", 3.0),
+                ],
+            ),
         ];
         let r = analyze(&txs, &prices, d("2024-12-31"));
         let y = &r.years[0];
@@ -899,10 +1016,19 @@ mod tests {
     #[test]
     fn selling_what_never_came_in_is_reported() {
         let prices = Prices::new();
-        let txs = vec![tx(1, "coinbase", "2024-06-01T10:00:00Z", TxKind::Sell, vec![Leg::new("BTC", -0.02), Leg::new("EUR", 300.0)])];
+        let txs = vec![tx(
+            1,
+            "coinbase",
+            "2024-06-01T10:00:00Z",
+            TxKind::Sell,
+            vec![Leg::new("BTC", -0.02), Leg::new("EUR", 300.0)],
+        )];
         let r = analyze(&txs, &prices, d("2024-12-31"));
         assert!(r.issues.iter().any(|i| i.code == "missing_history"));
-        assert_eq!(r.years[0].cessions[0].portfolio_cents, 300_00, "jamais moins que le prix de cession");
+        assert_eq!(
+            r.years[0].cessions[0].portfolio_cents, 300_00,
+            "jamais moins que le prix de cession"
+        );
     }
 
     #[test]
@@ -910,8 +1036,20 @@ mod tests {
         let mut prices = Prices::new();
         prices.insert("BTC", d("2017-01-01"), 1_000.0);
         prices.insert("BTC", d("2018-01-01"), 10_000.0);
-        let mut sale = tx(2, "coinbase", "2018-01-01T10:00:00Z", TxKind::Sell, vec![Leg::new("BTC", -0.5), Leg::new("EUR", 5_000.0)]);
-        let buy = tx(1, "coinbase", "2017-01-01T10:00:00Z", TxKind::Buy, vec![Leg::new("BTC", 1.0), Leg::new("EUR", -1_000.0)]);
+        let mut sale = tx(
+            2,
+            "coinbase",
+            "2018-01-01T10:00:00Z",
+            TxKind::Sell,
+            vec![Leg::new("BTC", -0.5), Leg::new("EUR", 5_000.0)],
+        );
+        let buy = tx(
+            1,
+            "coinbase",
+            "2017-01-01T10:00:00Z",
+            TxKind::Buy,
+            vec![Leg::new("BTC", 1.0), Leg::new("EUR", -1_000.0)],
+        );
         let r = analyze(&[buy.clone(), sale.clone()], &prices, d("2019-12-31"));
         assert!(r.issues.iter().any(|i| i.code == "old_regime"));
         assert_eq!(r.net_acquisition_cents, 500_00);
@@ -928,10 +1066,34 @@ mod tests {
         prices.insert("ETH", d("2023-01-01"), 1_000.0);
         prices.insert("ETH", d("2023-03-01"), 2_000.0);
         let txs = vec![
-            tx(1, "binance", "2023-01-01T10:00:00Z", TxKind::Buy, vec![Leg::new("ETH", 1.0), Leg::new("EUR", -1000.0)]),
-            tx(2, "binance", "2023-02-01T10:00:00Z", TxKind::Withdrawal, vec![Leg::new("ETH", -1.0)]),
-            tx(3, "coinbase", "2023-02-01T10:20:00Z", TxKind::Deposit, vec![Leg::new("ETH", 0.995)]),
-            tx(4, "coinbase", "2023-03-01T10:00:00Z", TxKind::Sell, vec![Leg::new("ETH", -0.1), Leg::new("EUR", 200.0)]),
+            tx(
+                1,
+                "binance",
+                "2023-01-01T10:00:00Z",
+                TxKind::Buy,
+                vec![Leg::new("ETH", 1.0), Leg::new("EUR", -1000.0)],
+            ),
+            tx(
+                2,
+                "binance",
+                "2023-02-01T10:00:00Z",
+                TxKind::Withdrawal,
+                vec![Leg::new("ETH", -1.0)],
+            ),
+            tx(
+                3,
+                "coinbase",
+                "2023-02-01T10:20:00Z",
+                TxKind::Deposit,
+                vec![Leg::new("ETH", 0.995)],
+            ),
+            tx(
+                4,
+                "coinbase",
+                "2023-03-01T10:00:00Z",
+                TxKind::Sell,
+                vec![Leg::new("ETH", -0.1), Leg::new("EUR", 200.0)],
+            ),
         ];
         let r = analyze(&txs, &prices, d("2023-12-31"));
         assert_eq!(r.transfers.len(), 1);
@@ -940,7 +1102,10 @@ mod tests {
         assert_eq!(c.portfolio_cents, 1_990_00);
         // 200 − 1000 × 200 / 1990
         assert_eq!(c.gain_cents, 200_00 - 100_50);
-        assert!(r.years[0].exempt, "200 € de cessions : sous le seuil de 305 €");
+        assert!(
+            r.years[0].exempt,
+            "200 € de cessions : sous le seuil de 305 €"
+        );
         assert_eq!(r.years[0].box_3an_cents, 0);
         let eth = &r.holdings[0];
         assert!((eth.qty - 0.895).abs() < 1e-9);
@@ -954,8 +1119,20 @@ mod tests {
         prices.insert("BTC", d("2022-01-01"), 40_000.0);
         prices.insert("USDT", d("2022-01-01"), 0.9);
         let txs = vec![
-            tx(1, "binance", "2022-01-01T10:00:00Z", TxKind::Buy, vec![Leg::new("BTC", 0.1), Leg::new("EUR", -4000.0)]),
-            tx(2, "binance", "2022-01-02T10:00:00Z", TxKind::Trade, vec![Leg::new("BTC", -0.1), Leg::new("USDT", 4400.0)]),
+            tx(
+                1,
+                "binance",
+                "2022-01-01T10:00:00Z",
+                TxKind::Buy,
+                vec![Leg::new("BTC", 0.1), Leg::new("EUR", -4000.0)],
+            ),
+            tx(
+                2,
+                "binance",
+                "2022-01-02T10:00:00Z",
+                TxKind::Trade,
+                vec![Leg::new("BTC", -0.1), Leg::new("USDT", 4400.0)],
+            ),
         ];
         let r = analyze(&txs, &prices, d("2022-12-31"));
         assert!(r.years.is_empty());
@@ -967,9 +1144,27 @@ mod tests {
     fn unmatched_withdrawal_stays_in_personal_wallet_then_comes_back() {
         let prices = Prices::new();
         let txs = vec![
-            tx(1, "coinbase", "2021-01-01T10:00:00Z", TxKind::Buy, vec![Leg::new("BTC", 1.0), Leg::new("EUR", -20000.0)]),
-            tx(2, "coinbase", "2021-02-01T10:00:00Z", TxKind::Withdrawal, vec![Leg::new("BTC", -1.0)]),
-            tx(3, "coinbase", "2022-02-01T10:00:00Z", TxKind::Deposit, vec![Leg::new("BTC", 0.5)]),
+            tx(
+                1,
+                "coinbase",
+                "2021-01-01T10:00:00Z",
+                TxKind::Buy,
+                vec![Leg::new("BTC", 1.0), Leg::new("EUR", -20000.0)],
+            ),
+            tx(
+                2,
+                "coinbase",
+                "2021-02-01T10:00:00Z",
+                TxKind::Withdrawal,
+                vec![Leg::new("BTC", -1.0)],
+            ),
+            tx(
+                3,
+                "coinbase",
+                "2022-02-01T10:00:00Z",
+                TxKind::Deposit,
+                vec![Leg::new("BTC", 0.5)],
+            ),
         ];
         let r = analyze(&txs, &prices, d("2022-12-31"));
         assert_eq!(r.issues.len(), 1, "{:?}", r.issues);
@@ -985,8 +1180,20 @@ mod tests {
         prices.insert("BTC", d("2025-01-01"), 100_000.0);
         prices.insert("BTC", d("2025-06-01"), 50_000.0);
         let txs = vec![
-            tx(1, "coinbase", "2025-01-01T10:00:00Z", TxKind::Buy, vec![Leg::new("BTC", 0.1), Leg::new("EUR", -10_000.0)]),
-            tx(2, "coinbase", "2025-06-01T10:00:00Z", TxKind::Sell, vec![Leg::new("BTC", -0.05), Leg::new("EUR", 2_500.0)]),
+            tx(
+                1,
+                "coinbase",
+                "2025-01-01T10:00:00Z",
+                TxKind::Buy,
+                vec![Leg::new("BTC", 0.1), Leg::new("EUR", -10_000.0)],
+            ),
+            tx(
+                2,
+                "coinbase",
+                "2025-06-01T10:00:00Z",
+                TxKind::Sell,
+                vec![Leg::new("BTC", -0.05), Leg::new("EUR", 2_500.0)],
+            ),
         ];
         let r = analyze(&txs, &prices, d("2025-12-31"));
         let y = &r.years[0];
@@ -1002,10 +1209,19 @@ mod tests {
         prices.insert("BTC", d("2024-01-31"), 40_000.0);
         prices.insert("BTC", d("2024-02-29"), 50_000.0);
         prices.insert("BTC", d("2024-03-15"), 60_000.0);
-        let txs = vec![tx(1, "binance", "2024-01-10T10:00:00Z", TxKind::Buy, vec![Leg::new("BTC", 0.1), Leg::new("EUR", -4000.0)])];
+        let txs = vec![tx(
+            1,
+            "binance",
+            "2024-01-10T10:00:00Z",
+            TxKind::Buy,
+            vec![Leg::new("BTC", 0.1), Leg::new("EUR", -4000.0)],
+        )];
         let r = analyze(&txs, &prices, d("2024-03-15"));
         let dates: Vec<_> = r.history.iter().map(|s| s.date).collect();
-        assert_eq!(dates, vec![d("2024-01-31"), d("2024-02-29"), d("2024-03-15")]);
+        assert_eq!(
+            dates,
+            vec![d("2024-01-31"), d("2024-02-29"), d("2024-03-15")]
+        );
         assert_eq!(r.history[1].by_location["binance"], 5_000_00);
         assert_eq!(r.history[1].net_acquisition_cents, 4_000_00);
     }

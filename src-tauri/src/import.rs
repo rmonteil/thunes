@@ -30,7 +30,10 @@ pub struct ImportPreview {
 /// lit dans la fiche du PEA ou du compte-titres (lignes du portefeuille).
 fn not_a_trade_notice(name: &str, bytes: &[u8]) -> Result<()> {
     use thunes_core::securities::boursobank::{DocKind, parse_file};
-    if (name.to_ascii_lowercase().ends_with(".pdf") || bytes.starts_with(b"%PDF")) && { let d = parse_file(name, bytes); d.kind == DocKind::Operations && !d.txs.is_empty() } {
+    if (name.to_ascii_lowercase().ends_with(".pdf") || bytes.starts_with(b"%PDF")) && {
+        let d = parse_file(name, bytes);
+        d.kind == DocKind::Operations && !d.txs.is_empty()
+    } {
         return Err(Error::Invalid(format!(
             "« {name} » est un avis d'opéré ou un relevé de coupons : importe-le depuis la fiche de ton PEA ou compte-titres (Patrimoine › Mes comptes), rubrique « Lignes du portefeuille »"
         )));
@@ -52,7 +55,11 @@ fn suggest_account(
             if link.provider != thunes_core::model::Provider::EnableBanking {
                 continue;
             }
-            let Ok(cfg) = serde_json::from_str::<thunes_sync::enable_banking::Config>(&s.link_config(link.id)?) else { continue };
+            let Ok(cfg) = serde_json::from_str::<thunes_sync::enable_banking::Config>(
+                &s.link_config(link.id)?,
+            ) else {
+                continue;
+            };
             for a in &cfg.accounts {
                 if let Some(iban) = &a.iban
                     && import::account_number_in_iban(hint, iban)
@@ -89,7 +96,12 @@ pub async fn import_preview(
         let (account_id, suggested) = match account_id {
             Some(id) => (Some(id), false),
             None => {
-                let g = suggest_account(s, parsed.account_hint.as_deref(), parsed.institution.as_deref(), parsed.account_kind)?;
+                let g = suggest_account(
+                    s,
+                    parsed.account_hint.as_deref(),
+                    parsed.institution.as_deref(),
+                    parsed.account_kind,
+                )?;
                 (g, g.is_some())
             }
         };
@@ -99,8 +111,14 @@ pub async fn import_preview(
         };
         let previous = s.previous_import_of(&hash)?;
         let closing = closing_date.zip(closing_cents);
-        let analysis =
-            import::analyze(&parsed, &known, &existing, closing, previous.as_deref(), Local::now().date_naive());
+        let analysis = import::analyze(
+            &parsed,
+            &known,
+            &existing,
+            closing,
+            previous.as_deref(),
+            Local::now().date_naive(),
+        );
         Ok(ImportPreview {
             file_name,
             file_hash: hash,
@@ -137,7 +155,10 @@ pub fn undo_import(state: State<'_, AppState>, id: i64) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn list_operations(state: State<'_, AppState>, account_id: i64) -> Result<Vec<import::ParsedOp>> {
+pub fn list_operations(
+    state: State<'_, AppState>,
+    account_id: i64,
+) -> Result<Vec<import::ParsedOp>> {
     state.with_store(|s| s.list_operations(account_id, 200))
 }
 
@@ -160,7 +181,11 @@ pub struct BatchSection {
 /// Import en masse, étape 1 : lit un fichier (appelée fichier par fichier
 /// pour afficher l'avancement). N'enregistre rien.
 #[tauri::command]
-pub async fn import_batch_read(state: State<'_, AppState>, file_name: String, bytes: Vec<u8>) -> Result<Vec<BatchSection>> {
+pub async fn import_batch_read(
+    state: State<'_, AppState>,
+    file_name: String,
+    bytes: Vec<u8>,
+) -> Result<Vec<BatchSection>> {
     let name = file_name.clone();
     let (all, hash) = tauri::async_runtime::spawn_blocking(move || {
         let hash = import::file_hash(&bytes);
@@ -175,7 +200,12 @@ pub async fn import_batch_read(state: State<'_, AppState>, file_name: String, by
         all.into_iter()
             .enumerate()
             .map(|(index, parsed)| {
-                let g = suggest_account(s, parsed.account_hint.as_deref(), parsed.institution.as_deref(), parsed.account_kind)?;
+                let g = suggest_account(
+                    s,
+                    parsed.account_hint.as_deref(),
+                    parsed.institution.as_deref(),
+                    parsed.account_kind,
+                )?;
                 Ok(BatchSection {
                     file_name: file_name.clone(),
                     file_hash: hash.clone(),
@@ -203,13 +233,20 @@ pub struct BatchItem {
 /// chacun voyant les opérations des précédents : une opération présente sur
 /// deux relevés qui se chevauchent n'est comptée qu'une fois.
 #[tauri::command]
-pub fn import_batch_analyze(state: State<'_, AppState>, items: Vec<BatchItem>) -> Result<Vec<Analysis>> {
+pub fn import_batch_analyze(
+    state: State<'_, AppState>,
+    items: Vec<BatchItem>,
+) -> Result<Vec<Analysis>> {
     let today = Local::now().date_naive();
     state.with_store(|s| {
         let mut order: Vec<usize> = (0..items.len()).collect();
         let start = |i: usize| {
             let p = &items[i].parsed;
-            p.operations.iter().map(|o| o.date).chain(p.balances.iter().map(|b| b.date)).min()
+            p.operations
+                .iter()
+                .map(|o| o.date)
+                .chain(p.balances.iter().map(|b| b.date))
+                .min()
         };
         order.sort_by_key(|&i| (start(i), i));
         let mut known: std::collections::HashMap<i64, Vec<import::ExistingOp>> = Default::default();
@@ -220,20 +257,31 @@ pub fn import_batch_analyze(state: State<'_, AppState>, items: Vec<BatchItem>) -
                 Some(id) => {
                     let list = match known.entry(id) {
                         std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                        std::collections::hash_map::Entry::Vacant(e) => e.insert(s.existing_operations(id)?),
+                        std::collections::hash_map::Entry::Vacant(e) => {
+                            e.insert(s.existing_operations(id)?)
+                        }
                     };
                     (list.clone(), s.existing_valuations(id)?)
                 }
                 None => Default::default(),
             };
-            let a = import::analyze(&item.parsed, &ops, &vals, None, item.previous_import.as_deref(), today);
+            let a = import::analyze(
+                &item.parsed,
+                &ops,
+                &vals,
+                None,
+                item.previous_import.as_deref(),
+                today,
+            );
             if let Some(id) = item.account_id {
                 let list = known.get_mut(&id).expect("chargé");
-                list.extend(a.operations.iter().filter(|o| !o.duplicate).map(|o| import::ExistingOp {
-                    date: o.op.date,
-                    amount_cents: o.op.amount_cents,
-                    fingerprint: o.fingerprint.clone(),
-                    from_bank: false,
+                list.extend(a.operations.iter().filter(|o| !o.duplicate).map(|o| {
+                    import::ExistingOp {
+                        date: o.op.date,
+                        amount_cents: o.op.amount_cents,
+                        fingerprint: o.fingerprint.clone(),
+                        from_bank: false,
+                    }
                 }));
             }
             out[i] = Some(a);

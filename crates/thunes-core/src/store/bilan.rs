@@ -9,8 +9,9 @@ use chrono::{Datelike, Months, NaiveDate};
 use super::Store;
 use super::dossier::{owners_text, relation_label, usage_label};
 use crate::bilan::{
-    AssetGroup, AssetRow, Bilan, BilanOptions, Budget, ContractRow, DebtRow, DonationRow, Family, FamilyMember, PositionRow, PositionsBlock,
-    PropertyRow, Share, TaxLine, Totals, Transmission, ValueOrigin,
+    AssetGroup, AssetRow, Bilan, BilanOptions, Budget, ContractRow, DebtRow, DonationRow, Family,
+    FamilyMember, PositionRow, PositionsBlock, PropertyRow, Share, TaxLine, Totals, Transmission,
+    ValueOrigin,
 };
 use crate::dossier::kind_label;
 use crate::error::Result;
@@ -79,12 +80,17 @@ fn join_names(names: &[String]) -> String {
 /// Dernier jour du mois de `d`.
 fn month_end(d: NaiveDate) -> NaiveDate {
     let first = NaiveDate::from_ymd_opt(d.year(), d.month(), 1).unwrap_or(d);
-    first.checked_add_months(Months::new(1)).and_then(|n| n.pred_opt()).unwrap_or(d)
+    first
+        .checked_add_months(Months::new(1))
+        .and_then(|n| n.pred_opt())
+        .unwrap_or(d)
 }
 
 /// Patrimoine net en fin de mois (au plus 10 ans), d'après l'historique.
 fn monthly_history(points: &[(NaiveDate, Cents)], today: NaiveDate) -> Vec<(NaiveDate, Cents)> {
-    let Some(first) = points.iter().map(|p| p.0).min() else { return vec![] };
+    let Some(first) = points.iter().map(|p| p.0).min() else {
+        return vec![];
+    };
     let start = first.max(today.checked_sub_months(Months::new(120)).unwrap_or(first));
     let mut out = Vec::new();
     let mut m = month_end(start);
@@ -105,18 +111,34 @@ fn monthly_history(points: &[(NaiveDate, Cents)], today: NaiveDate) -> Vec<(Naiv
 impl Store {
     /// Le bilan patrimonial d'un périmètre, à partir des indicateurs du même
     /// périmètre (calculés par l'appelant, qui a les données de salaire, etc.).
-    pub fn bilan(&self, scope: &Scope, today: NaiveDate, ind: &Indicators, options: BilanOptions) -> Result<Bilan> {
+    pub fn bilan(
+        &self,
+        scope: &Scope,
+        today: NaiveDate,
+        ind: &Indicators,
+        options: BilanOptions,
+    ) -> Result<Bilan> {
         let persons = self.list_persons()?;
         let names: HashMap<i64, String> = persons.iter().map(|p| (p.id, p.name.clone())).collect();
         let me = self.me()?;
         let ownership = self.ownership()?;
         let db = self.dashboard(scope, today)?;
-        let properties: HashMap<i64, crate::realestate::Property> = self.list_properties()?.into_iter().map(|p| (p.account_id, p)).collect();
+        let properties: HashMap<i64, crate::realestate::Property> = self
+            .list_properties()?
+            .into_iter()
+            .map(|p| (p.account_id, p))
+            .collect();
         let meta = self.finance_profile()?.accounts;
         // Dernière valeur (date, montant, origine) de chaque compte.
         let mut last: HashMap<i64, (NaiveDate, Cents, String)> = HashMap::new();
-        for v in self.all_valuations()?.into_iter().filter(|v| v.date <= today) {
-            let e = last.entry(v.account_id).or_insert((v.date, v.value_cents, v.source.clone()));
+        for v in self
+            .all_valuations()?
+            .into_iter()
+            .filter(|v| v.date <= today)
+        {
+            let e = last
+                .entry(v.account_id)
+                .or_insert((v.date, v.value_cents, v.source.clone()));
             if v.date >= e.0 {
                 *e = (v.date, v.value_cents, v.source);
             }
@@ -145,7 +167,10 @@ impl Store {
                 has_dismemberment = true;
             }
             let owners_label = if owners.is_empty() {
-                names.get(&me).map(|n| format!("{n} 100 %")).unwrap_or_default()
+                names
+                    .get(&me)
+                    .map(|n| format!("{n} 100 %"))
+                    .unwrap_or_default()
             } else {
                 owners_text(&owners, &names)
             };
@@ -187,17 +212,27 @@ impl Store {
                 gross += counted_gross;
                 *by_cat.entry(color_of(cat)).or_default() += counted_gross;
                 // Crédits du bien, à la même quote-part.
-                let w = if s.full_value_cents != 0 { s.weight } else { s.weight.max(0.0) };
+                let w = if s.full_value_cents != 0 {
+                    s.weight
+                } else {
+                    s.weight.max(0.0)
+                };
                 for l in p.loans.iter().filter(|l| l.remaining_cents(today) > 0) {
                     let remaining = l.remaining_cents(today);
                     let insurance = match &l.insurance {
                         None => "non indiquée".to_string(),
-                        Some(i) if i.borrowers.is_empty() => names.get(&me).map(|n| format!("{n} 100 %")).unwrap_or_default(),
+                        Some(i) if i.borrowers.is_empty() => names
+                            .get(&me)
+                            .map(|n| format!("{n} 100 %"))
+                            .unwrap_or_default(),
                         Some(i) => i
                             .borrowers
                             .iter()
                             .map(|b| {
-                                let n = b.person_id.and_then(|p| names.get(&p).cloned()).unwrap_or_else(|| "co-emprunteur".into());
+                                let n = b
+                                    .person_id
+                                    .and_then(|p| names.get(&p).cloned())
+                                    .unwrap_or_else(|| "co-emprunteur".into());
                                 format!("{n} {} %", b.quota_pct.round() as i64)
                             })
                             .collect::<Vec<_>>()
@@ -210,7 +245,11 @@ impl Store {
                         _ => "Crédit immobilier",
                     };
                     debts.push(DebtRow {
-                        label: if l.label.trim().is_empty() { "Prêt".into() } else { l.label.trim().to_string() },
+                        label: if l.label.trim().is_empty() {
+                            "Prêt".into()
+                        } else {
+                            l.label.trim().to_string()
+                        },
                         nature: format!("{nature} · {}", a.name),
                         borrowed_cents: Some(l.amount_cents),
                         rate_pct: Some(l.rate_pct),
@@ -230,7 +269,11 @@ impl Store {
                 debts.push(DebtRow {
                     label: a.name.clone(),
                     nature: if a.kind == AccountKind::Credit {
-                        if a.institution.is_empty() { "Crédit".into() } else { format!("Crédit · {}", a.institution) }
+                        if a.institution.is_empty() {
+                            "Crédit".into()
+                        } else {
+                            format!("Crédit · {}", a.institution)
+                        }
                     } else {
                         format!("Solde débiteur · {}", kind_label(a.kind))
                     },
@@ -252,8 +295,17 @@ impl Store {
             }
             *by_cat.entry(color_of(cat)).or_default() += s.value_cents;
             let idx = color_of(cat);
-            let title = if cat == Category::Immobilier { "Pierre-papier (SCPI)".to_string() } else { category_label(cat).to_string() };
-            let g = groups.entry(idx).or_insert_with(|| AssetGroup { title, color: idx, rows: vec![], total_cents: 0 });
+            let title = if cat == Category::Immobilier {
+                "Pierre-papier (SCPI)".to_string()
+            } else {
+                category_label(cat).to_string()
+            };
+            let g = groups.entry(idx).or_insert_with(|| AssetGroup {
+                title,
+                color: idx,
+                rows: vec![],
+                total_cents: 0,
+            });
             g.total_cents += s.value_cents;
             g.rows.push(AssetRow {
                 account_id: a.id,
@@ -309,7 +361,11 @@ impl Store {
                     label: category_label(*c).into(),
                     color: i,
                     value_cents: v,
-                    share: if assets_total > 0 { v as f64 / assets_total as f64 } else { 0.0 },
+                    share: if assets_total > 0 {
+                        v as f64 / assets_total as f64
+                    } else {
+                        0.0
+                    },
                 })
             })
             .collect();
@@ -329,7 +385,8 @@ impl Store {
         };
 
         // Historique et variation sur 12 mois.
-        let points: Vec<(NaiveDate, Cents)> = db.history.iter().map(|h| (h.date, h.total_cents)).collect();
+        let points: Vec<(NaiveDate, Cents)> =
+            db.history.iter().map(|h| (h.date, h.total_cents)).collect();
         let history = monthly_history(&points, today);
         let change_12m_cents = today.checked_sub_months(Months::new(12)).and_then(|from| {
             let idx = points.partition_point(|p| p.0 <= from);
@@ -338,23 +395,41 @@ impl Store {
 
         // Périmètre et famille.
         let selected = scope.resolve_persons(&persons);
-        let household: Vec<&crate::people::Person> =
-            persons.iter().filter(|p| p.in_household && !p.archived && p.death_date.is_none()).collect();
+        let household: Vec<&crate::people::Person> = persons
+            .iter()
+            .filter(|p| p.in_household && !p.archived && p.death_date.is_none())
+            .collect();
         let who = if scope.persons.is_empty() {
             let couple: Vec<String> = household
                 .iter()
                 .filter(|p| matches!(p.relation, Relation::Moi | Relation::Conjoint))
                 .map(|p| p.name.clone())
                 .collect();
-            if couple.len() > 1 { format!("Foyer de {}", join_names(&couple)) } else { format!("Patrimoine de {}", join_names(&couple)) }
+            if couple.len() > 1 {
+                format!("Foyer de {}", join_names(&couple))
+            } else {
+                format!("Patrimoine de {}", join_names(&couple))
+            }
         } else {
-            let chosen: Vec<String> = persons.iter().filter(|p| selected.contains(&p.id)).map(|p| p.name.clone()).collect();
+            let chosen: Vec<String> = persons
+                .iter()
+                .filter(|p| selected.contains(&p.id))
+                .map(|p| p.name.clone())
+                .collect();
             format!("Patrimoine de {}", join_names(&chosen))
         };
         let scope_label = if scope.categories.is_empty() {
             who
         } else {
-            format!("{who} · {}", scope.categories.iter().map(|c| category_label(*c)).collect::<Vec<_>>().join(", "))
+            format!(
+                "{who} · {}",
+                scope
+                    .categories
+                    .iter()
+                    .map(|c| category_label(*c))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         };
 
         let dossier = self.dossier(today)?;
@@ -369,14 +444,25 @@ impl Store {
                 })
                 .collect(),
             union: dossier.couple.clone(),
-            children: household.iter().filter(|p| p.relation == Relation::Enfant).count(),
+            children: household
+                .iter()
+                .filter(|p| p.relation == Relation::Enfant)
+                .count(),
         };
 
         // Revenus et charges : les chiffres de référence des indicateurs.
         let sv = &ind.savings;
-        let income = if sv.income_monthly_cents > 0 { sv.income_monthly_cents } else { ind.budget.income_monthly_cents };
+        let income = if sv.income_monthly_cents > 0 {
+            sv.income_monthly_cents
+        } else {
+            ind.budget.income_monthly_cents
+        };
         let notice = self.tax_notice()?;
-        let budget = (income > 0 || ind.expenses.monthly_cents > 0 || ind.debt.monthly_payments_cents > 0 || notice.is_some()).then(|| Budget {
+        let budget = (income > 0
+            || ind.expenses.monthly_cents > 0
+            || ind.debt.monthly_payments_cents > 0
+            || notice.is_some())
+        .then(|| Budget {
             income_monthly_cents: income,
             expenses_monthly_cents: ind.expenses.monthly_cents,
             expenses_source: match ind.expenses.source {
@@ -401,8 +487,15 @@ impl Store {
         });
 
         // Transmission : contrats du périmètre et donations des 15 dernières années.
-        let in_scope: std::collections::HashSet<i64> = db.accounts.iter().filter(|s| s.weight > 0.0).map(|s| s.account.id).collect();
-        let since = today.checked_sub_months(Months::new(15 * 12)).unwrap_or(today);
+        let in_scope: std::collections::HashSet<i64> = db
+            .accounts
+            .iter()
+            .filter(|s| s.weight > 0.0)
+            .map(|s| s.account.id)
+            .collect();
+        let since = today
+            .checked_sub_months(Months::new(15 * 12))
+            .unwrap_or(today);
         let selected_names: Vec<&String> = selected.iter().filter_map(|id| names.get(id)).collect();
         let transmission = Transmission {
             contracts: dossier
@@ -424,8 +517,18 @@ impl Store {
                 .donations
                 .iter()
                 .filter(|g| g.date >= since)
-                .filter(|g| scope.persons.is_empty() || selected_names.contains(&&g.donor) || selected_names.contains(&&g.donee))
-                .map(|g| DonationRow { date: g.date, donor: g.donor.clone(), donee: g.donee.clone(), kind: g.kind.clone(), value_cents: g.value_cents })
+                .filter(|g| {
+                    scope.persons.is_empty()
+                        || selected_names.contains(&&g.donor)
+                        || selected_names.contains(&&g.donee)
+                })
+                .map(|g| DonationRow {
+                    date: g.date,
+                    donor: g.donor.clone(),
+                    donee: g.donee.clone(),
+                    kind: g.kind.clone(),
+                    value_cents: g.value_cents,
+                })
                 .collect(),
         };
 
@@ -454,7 +557,11 @@ impl Store {
             budget,
             transmission: Some(transmission),
             history,
-            verified_share: if gross > 0 { verified as f64 / gross as f64 } else { 0.0 },
+            verified_share: if gross > 0 {
+                verified as f64 / gross as f64
+            } else {
+                0.0
+            },
             has_dismemberment,
             has_estimated_property,
         })
@@ -471,15 +578,30 @@ mod tests {
 
     #[test]
     fn history_is_sampled_at_month_ends() {
-        let pts = vec![(d("2026-01-15"), 100), (d("2026-03-02"), 300), (d("2026-03-20"), 350)];
+        let pts = vec![
+            (d("2026-01-15"), 100),
+            (d("2026-03-02"), 300),
+            (d("2026-03-20"), 350),
+        ];
         let h = monthly_history(&pts, d("2026-04-10"));
-        assert_eq!(h, vec![(d("2026-01-31"), 100), (d("2026-02-28"), 100), (d("2026-03-31"), 350), (d("2026-04-10"), 350)]);
+        assert_eq!(
+            h,
+            vec![
+                (d("2026-01-31"), 100),
+                (d("2026-02-28"), 100),
+                (d("2026-03-31"), 350),
+                (d("2026-04-10"), 350)
+            ]
+        );
         assert!(monthly_history(&[], d("2026-04-10")).is_empty());
     }
 
     #[test]
     fn joins_names_in_french() {
-        assert_eq!(join_names(&["A".into(), "B".into(), "C".into()]), "A, B et C");
+        assert_eq!(
+            join_names(&["A".into(), "B".into(), "C".into()]),
+            "A, B et C"
+        );
         assert_eq!(join_names(&["A".into()]), "A");
     }
 }

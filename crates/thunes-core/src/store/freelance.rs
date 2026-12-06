@@ -28,7 +28,14 @@ impl QueuedInvoice {
     fn key(&self) -> (i64, String) {
         let i = &self.draft.invoice;
         let n = i.number.trim().to_lowercase();
-        (i.activity_id, if n.is_empty() { format!("?{}", self.file) } else { n })
+        (
+            i.activity_id,
+            if n.is_empty() {
+                format!("?{}", self.file)
+            } else {
+                n
+            },
+        )
     }
 }
 
@@ -91,14 +98,20 @@ fn ymd(d: Option<NaiveDate>) -> Option<String> {
 
 impl Store {
     pub fn list_activities(&self) -> Result<Vec<Activity>> {
-        let mut stmt = self.conn.prepare(&format!("SELECT {ACTIVITY_COLS} FROM freelance_activities ORDER BY archived, id"))?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {ACTIVITY_COLS} FROM freelance_activities ORDER BY archived, id"
+        ))?;
         let rows = stmt.query_map([], activity_from_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     pub fn get_activity(&self, id: i64) -> Result<Activity> {
         self.conn
-            .query_row(&format!("SELECT {ACTIVITY_COLS} FROM freelance_activities WHERE id = ?1"), [id], activity_from_row)
+            .query_row(
+                &format!("SELECT {ACTIVITY_COLS} FROM freelance_activities WHERE id = ?1"),
+                [id],
+                activity_from_row,
+            )
             .optional()?
             .ok_or(Error::NotFound)
     }
@@ -139,7 +152,11 @@ impl Store {
             )?;
             let id = self.conn.last_insert_rowid();
             let profile = self.finance_profile()?;
-            if !profile.incomes.iter().any(|l| l.person_id == Some(a.person_id) && l.from_invoices) {
+            if !profile
+                .incomes
+                .iter()
+                .any(|l| l.person_id == Some(a.person_id) && l.from_invoices)
+            {
                 self.link_freelance_budget(a.person_id, true, today)?;
             }
             id
@@ -150,14 +167,18 @@ impl Store {
 
     /// Supprime une activité et ses factures.
     pub fn delete_activity(&self, id: i64, today: NaiveDate) -> Result<()> {
-        self.conn.execute("DELETE FROM invoices WHERE activity_id = ?1", [id])?;
-        self.conn.execute("DELETE FROM freelance_activities WHERE id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM invoices WHERE activity_id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM freelance_activities WHERE id = ?1", [id])?;
         self.sync_freelance_budget(today)
     }
 
     /// Toutes les factures, de la plus ancienne à la plus récente.
     pub fn list_invoices(&self) -> Result<Vec<Invoice>> {
-        let mut stmt = self.conn.prepare(&format!("SELECT {INVOICE_COLS} FROM invoices ORDER BY issued_on, id"))?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {INVOICE_COLS} FROM invoices ORDER BY issued_on, id"
+        ))?;
         let rows = stmt.query_map([], invoice_from_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -191,9 +212,13 @@ impl Store {
         i.validate(today)?;
         self.get_activity(i.activity_id)?;
         if let Some(e) = self.find_invoice(i.activity_id, &i.number)?
-            && e.id != i.id {
-                return Err(Error::Invalid(format!("La facture n° {} existe déjà pour cette activité.", i.number.trim())));
-            }
+            && e.id != i.id
+        {
+            return Err(Error::Invalid(format!(
+                "La facture n° {} existe déjà pour cette activité.",
+                i.number.trim()
+            )));
+        }
         let values = params![
             i.activity_id,
             i.number.trim(),
@@ -204,7 +229,11 @@ impl Store {
             i.vat_cents,
             ymd(i.paid_on),
             i.note,
-            if i.source.is_empty() { "saisie" } else { i.source.as_str() },
+            if i.source.is_empty() {
+                "saisie"
+            } else {
+                i.source.as_str()
+            },
         ];
         let id = if i.id > 0 {
             let n = self.conn.execute(
@@ -228,11 +257,21 @@ impl Store {
     }
 
     /// Marque une facture payée (ou non payée avec `None`).
-    pub fn set_invoice_paid(&self, id: i64, paid_on: Option<NaiveDate>, today: NaiveDate) -> Result<()> {
+    pub fn set_invoice_paid(
+        &self,
+        id: i64,
+        paid_on: Option<NaiveDate>,
+        today: NaiveDate,
+    ) -> Result<()> {
         if paid_on.is_some_and(|p| p > today) {
-            return Err(Error::Invalid("La date d'encaissement est dans le futur.".into()));
+            return Err(Error::Invalid(
+                "La date d'encaissement est dans le futur.".into(),
+            ));
         }
-        let n = self.conn.execute("UPDATE invoices SET paid_on = ?1 WHERE id = ?2", params![ymd(paid_on), id])?;
+        let n = self.conn.execute(
+            "UPDATE invoices SET paid_on = ?1 WHERE id = ?2",
+            params![ymd(paid_on), id],
+        )?;
         if n == 0 {
             return Err(Error::NotFound);
         }
@@ -240,7 +279,8 @@ impl Store {
     }
 
     pub fn delete_invoice(&self, id: i64, today: NaiveDate) -> Result<()> {
-        self.conn.execute("DELETE FROM invoices WHERE id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM invoices WHERE id = ?1", [id])?;
         self.sync_freelance_budget(today)
     }
 
@@ -255,37 +295,59 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?;
-        Ok(last.and_then(|n| increment(&n)).unwrap_or_else(|| format!("{}-001", chrono::Datelike::year(&today))))
+        Ok(last
+            .and_then(|n| increment(&n))
+            .unwrap_or_else(|| format!("{}-001", chrono::Datelike::year(&today))))
     }
 
     pub fn invoice_queue(&self) -> Result<Vec<QueuedInvoice>> {
-        Ok(self.get_setting(INVOICE_QUEUE_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+        Ok(self
+            .get_setting(INVOICE_QUEUE_KEY)?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default())
     }
 
     pub fn set_invoice_queue(&self, queue: &[QueuedInvoice]) -> Result<()> {
         if queue.is_empty() {
-            self.conn.execute("DELETE FROM settings WHERE key = ?1", [INVOICE_QUEUE_KEY])?;
+            self.conn
+                .execute("DELETE FROM settings WHERE key = ?1", [INVOICE_QUEUE_KEY])?;
             return Ok(());
         }
-        self.set_setting(INVOICE_QUEUE_KEY, &serde_json::to_string(queue).map_err(|e| Error::Invalid(e.to_string()))?)
+        self.set_setting(
+            INVOICE_QUEUE_KEY,
+            &serde_json::to_string(queue).map_err(|e| Error::Invalid(e.to_string()))?,
+        )
     }
 
     /// Ajoute des factures lues à la file, sans doublon.
-    pub fn enqueue_invoices(&self, items: Vec<QueuedInvoice>, include_saved: bool) -> Result<InvoiceQueueAdd> {
+    pub fn enqueue_invoices(
+        &self,
+        items: Vec<QueuedInvoice>,
+        include_saved: bool,
+    ) -> Result<InvoiceQueueAdd> {
         self.import_invoices(items, include_saved, None)
     }
 
     /// Range des factures lues : avec `save_complete`, celles dont le numéro, le
     /// client, la date et le montant sont lus et cohérents sont enregistrées
     /// directement ; les autres vont dans la file « à vérifier ». Sans doublon.
-    pub fn import_invoices(&self, items: Vec<QueuedInvoice>, include_saved: bool, save_complete: Option<NaiveDate>) -> Result<InvoiceQueueAdd> {
+    pub fn import_invoices(
+        &self,
+        items: Vec<QueuedInvoice>,
+        include_saved: bool,
+        save_complete: Option<NaiveDate>,
+    ) -> Result<InvoiceQueueAdd> {
         let mut queue = self.invoice_queue()?;
         let mut added: Vec<QueuedInvoice> = vec![];
         let mut already_queued = 0;
         let mut already_saved = vec![];
         let mut saved = vec![];
         for mut it in items {
-            if queue.iter().chain(added.iter()).any(|q| q.key() == it.key()) {
+            if queue
+                .iter()
+                .chain(added.iter())
+                .any(|q| q.key() == it.key())
+            {
                 already_queued += 1;
                 continue;
             }
@@ -310,30 +372,52 @@ impl Store {
                 }
                 let missing = i.missing_required();
                 if !missing.is_empty() {
-                    it.draft.notes.insert(0, format!("À vérifier : {} pas lu sur la facture.", crate::salary::join_fr(&missing)));
+                    it.draft.notes.insert(
+                        0,
+                        format!(
+                            "À vérifier : {} pas lu sur la facture.",
+                            crate::salary::join_fr(&missing)
+                        ),
+                    );
                 }
             }
             added.push(it);
         }
         if !saved.is_empty()
-            && let Some(today) = save_complete {
-                self.sync_freelance_budget(today)?;
-            }
+            && let Some(today) = save_complete
+        {
+            self.sync_freelance_budget(today)?;
+        }
         added.sort_by_key(|a| a.draft.invoice.issued_on);
         saved.sort_by(|a, b| a.key.cmp(&b.key));
         let n = added.len();
         queue.extend(added);
         self.set_invoice_queue(&queue)?;
-        Ok(InvoiceQueueAdd { queue, added: n, already_queued, already_saved, saved })
+        Ok(InvoiceQueueAdd {
+            queue,
+            added: n,
+            already_queued,
+            already_saved,
+            saved,
+        })
     }
 
     /// Relie la ligne « Revenu d'indépendant » du budget d'une personne à ses
     /// factures (la crée au besoin), ou défait ce lien.
-    pub fn link_freelance_budget(&self, person_id: i64, linked: bool, today: NaiveDate) -> Result<()> {
+    pub fn link_freelance_budget(
+        &self,
+        person_id: i64,
+        linked: bool,
+        today: NaiveDate,
+    ) -> Result<()> {
         let mut profile = self.finance_profile()?;
         let person = self.get_person(person_id)?;
         let mut found = false;
-        for l in profile.incomes.iter_mut().filter(|l| l.person_id == Some(person_id) && l.kind == IncomeKind::Independant) {
+        for l in profile
+            .incomes
+            .iter_mut()
+            .filter(|l| l.person_id == Some(person_id) && l.kind == IncomeKind::Independant)
+        {
             l.from_invoices = linked && !found;
             found = true;
         }
@@ -366,11 +450,12 @@ impl Store {
         for l in profile.incomes.iter_mut().filter(|l| l.from_invoices) {
             let Some(pid) = l.person_id else { continue };
             if let Some(m) = freelance::linked_monthly(&acts, &invoices, pid, today)
-                && (l.amount_cents != m || l.frequency != Frequency::Mensuel) {
-                    l.amount_cents = m;
-                    l.frequency = Frequency::Mensuel;
-                    changed = true;
-                }
+                && (l.amount_cents != m || l.frequency != Frequency::Mensuel)
+            {
+                l.amount_cents = m;
+                l.frequency = Frequency::Mensuel;
+                changed = true;
+            }
         }
         if changed {
             self.save_finance_profile(&profile)?;
@@ -383,10 +468,18 @@ impl Store {
 /// nombre en gardant ses zéros.
 fn increment(n: &str) -> Option<String> {
     let end = n.rfind(|c: char| c.is_ascii_digit())? + 1;
-    let start = n[..end].rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + 1);
+    let start = n[..end]
+        .rfind(|c: char| !c.is_ascii_digit())
+        .map_or(0, |i| i + 1);
     let digits = &n[start..end];
     let next = digits.parse::<u64>().ok()? + 1;
-    Some(format!("{}{:0width$}{}", &n[..start], next, &n[end..], width = digits.len()))
+    Some(format!(
+        "{}{:0width$}{}",
+        &n[..start],
+        next,
+        &n[end..],
+        width = digits.len()
+    ))
 }
 
 #[cfg(test)]
@@ -445,7 +538,8 @@ mod tests {
         assert_eq!(s.next_invoice_number(id, today).unwrap(), "2026-002");
         // pas encore payée : le budget n'a rien à suivre
         assert_eq!(s.finance_profile().unwrap().incomes[0].amount_cents, 0);
-        s.set_invoice_paid(iid, Some(d("2026-03-20")), today).unwrap();
+        s.set_invoice_paid(iid, Some(d("2026-03-20")), today)
+            .unwrap();
         // 1 000 € - 25,8 % sur 2 mois (activité de 2025 : moyenne sur le mois du premier encaissement)
         let line = s.finance_profile().unwrap().incomes[0].amount_cents;
         assert!(line > 0);
@@ -470,13 +564,24 @@ mod tests {
         let q = |n: &str, f: &str| QueuedInvoice {
             file: f.into(),
             draft: InvoiceDraft {
-                invoice: Invoice { activity_id: id, number: n.into(), issued_on: Some(d("2026-02-01")), amount_ht_cents: 100_00, ..Default::default() },
+                invoice: Invoice {
+                    activity_id: id,
+                    number: n.into(),
+                    issued_on: Some(d("2026-02-01")),
+                    amount_ht_cents: 100_00,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
         };
         s.save_invoice(&q("F1", "a").draft.invoice, today).unwrap();
-        let r = s.enqueue_invoices(vec![q("F1", "a"), q("F2", "b"), q("", "c")], false).unwrap();
-        assert_eq!((r.added, r.already_queued, r.already_saved.len()), (2, 0, 1));
+        let r = s
+            .enqueue_invoices(vec![q("F1", "a"), q("F2", "b"), q("", "c")], false)
+            .unwrap();
+        assert_eq!(
+            (r.added, r.already_queued, r.already_saved.len()),
+            (2, 0, 1)
+        );
         let r = s.enqueue_invoices(vec![q("f2", "b2")], false).unwrap();
         assert_eq!(r.already_queued, 1);
         assert_eq!(s.invoice_queue().unwrap().len(), 2);
@@ -494,22 +599,54 @@ mod tests {
             file: format!("{n}.pdf"),
             draft: InvoiceDraft {
                 invoice: Invoice {
-                    activity_id: id, number: n.into(), client: client.into(), issued_on: Some(d("2026-01-10")),
-                    amount_ht_cents: 1_000_00, vat_cents: vat, source: "pdf".into(), ..Default::default()
+                    activity_id: id,
+                    number: n.into(),
+                    client: client.into(),
+                    issued_on: Some(d("2026-01-10")),
+                    amount_ht_cents: 1_000_00,
+                    vat_cents: vat,
+                    source: "pdf".into(),
+                    ..Default::default()
                 },
                 ..Default::default()
             },
         };
         // F1 complète (échéance passée non payée : simple rappel, pas une erreur) ;
         // F2 sans client ; F3 avec de la TVA en franchise : à vérifier.
-        let r = s.import_invoices(vec![q("F1", "Acme", 0), q("F2", "", 0), q("F3", "Acme", 200_00)], false, Some(today)).unwrap();
+        let r = s
+            .import_invoices(
+                vec![q("F1", "Acme", 0), q("F2", "", 0), q("F3", "Acme", 200_00)],
+                false,
+                Some(today),
+            )
+            .unwrap();
         assert_eq!(r.saved.len(), 1);
-        assert_eq!((r.saved[0].key.as_str(), r.saved[0].amount_cents), ("F1", 1_000_00));
+        assert_eq!(
+            (r.saved[0].key.as_str(), r.saved[0].amount_cents),
+            ("F1", 1_000_00)
+        );
         assert_eq!(r.added, 2);
-        assert!(r.queue.iter().find(|x| x.draft.invoice.number == "F2").unwrap().draft.notes[0].contains("le client"));
+        assert!(
+            r.queue
+                .iter()
+                .find(|x| x.draft.invoice.number == "F2")
+                .unwrap()
+                .draft
+                .notes[0]
+                .contains("le client")
+        );
         assert_eq!(s.list_invoices().unwrap().len(), 1);
         // Réimport : F1 est un doublon, F2 et F3 déjà en attente
-        let r = s.import_invoices(vec![q("F1", "Acme", 0), q("F2", "", 0), q("F3", "Acme", 200_00)], false, Some(today)).unwrap();
-        assert_eq!((r.saved.len(), r.already_saved.len(), r.already_queued), (0, 1, 2));
+        let r = s
+            .import_invoices(
+                vec![q("F1", "Acme", 0), q("F2", "", 0), q("F3", "Acme", 200_00)],
+                false,
+                Some(today),
+            )
+            .unwrap();
+        assert_eq!(
+            (r.saved.len(), r.already_saved.len(), r.already_queued),
+            (0, 1, 2)
+        );
     }
 }

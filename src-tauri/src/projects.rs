@@ -11,14 +11,21 @@ use crate::AppState;
 /// Projets visibles dans un périmètre : ceux du foyer, et ceux des personnes choisies.
 pub(crate) fn in_scope(s: &Store, scope: &Scope) -> Result<Vec<Project>> {
     let persons = scope.resolve_persons(&s.list_persons()?);
-    Ok(s.list_projects()?.into_iter().filter(|p| p.person_id.is_none_or(|id| persons.contains(&id))).collect())
+    Ok(s.list_projects()?
+        .into_iter()
+        .filter(|p| p.person_id.is_none_or(|id| persons.contains(&id)))
+        .collect())
 }
 
 /// État des projets du périmètre.
 pub(crate) fn summary_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Summary> {
-    Ok(projects::summarize(&in_scope(s, scope)?, &s.list_accounts()?, &s.all_valuations()?, today))
+    Ok(projects::summarize(
+        &in_scope(s, scope)?,
+        &s.list_accounts()?,
+        &s.all_valuations()?,
+        today,
+    ))
 }
-
 
 #[tauri::command]
 pub fn projects_overview(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Summary> {

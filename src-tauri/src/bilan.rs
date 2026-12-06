@@ -24,7 +24,11 @@ fn build(state: &State<'_, AppState>, scope: &Scope, options: BilanOptions) -> R
 
 /// Le contenu du bilan, pour l'aperçu avant d'écrire le fichier.
 #[tauri::command]
-pub fn bilan_preview(state: State<'_, AppState>, scope: Option<Scope>, options: BilanOptions) -> Result<Bilan> {
+pub fn bilan_preview(
+    state: State<'_, AppState>,
+    scope: Option<Scope>,
+    options: BilanOptions,
+) -> Result<Bilan> {
     build(&state, &scope.unwrap_or_default(), options)
 }
 
@@ -35,13 +39,21 @@ pub struct BilanFile {
 }
 
 fn documents_dir(app: &AppHandle) -> Result<PathBuf> {
-    app.path().document_dir().or_else(|_| app.path().home_dir()).map_err(|e| Error::Invalid(e.to_string()))
+    app.path()
+        .document_dir()
+        .or_else(|_| app.path().home_dir())
+        .map_err(|e| Error::Invalid(e.to_string()))
 }
 
 /// Écrit le PDF dans ~/Documents (« bilan-patrimonial-AAAA-MM-JJ.pdf », suffixé
 /// s'il existe déjà) et renvoie son chemin.
 #[tauri::command]
-pub fn bilan_export(app: AppHandle, state: State<'_, AppState>, scope: Option<Scope>, options: BilanOptions) -> Result<BilanFile> {
+pub fn bilan_export(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    scope: Option<Scope>,
+    options: BilanOptions,
+) -> Result<BilanFile> {
     let bilan = build(&state, &scope.unwrap_or_default(), options)?;
     let pdf = render_pdf(&bilan);
     let dir = documents_dir(&app)?;
@@ -54,15 +66,25 @@ pub fn bilan_export(app: AppHandle, state: State<'_, AppState>, scope: Option<Sc
         n += 1;
     }
     std::fs::write(&path, &pdf)?;
-    Ok(BilanFile { path, bytes: pdf.len() })
+    Ok(BilanFile {
+        path,
+        bytes: pdf.len(),
+    })
 }
 
 /// Ouvre un bilan déjà écrit (seulement un fichier créé par `bilan_export`).
 #[tauri::command]
 pub fn bilan_open(app: AppHandle, path: PathBuf) -> Result<()> {
     let dir = documents_dir(&app)?;
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    if path.parent() != Some(dir.as_path()) || !name.starts_with(PREFIX) || !name.ends_with(".pdf") || !path.is_file() {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    if path.parent() != Some(dir.as_path())
+        || !name.starts_with(PREFIX)
+        || !name.ends_with(".pdf")
+        || !path.is_file()
+    {
         return Err(Error::Invalid("fichier introuvable".into()));
     }
     crate::dossier::open(&app, &path)

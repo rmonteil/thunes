@@ -104,14 +104,18 @@ impl Client {
     pub fn with_origin(config: &Config, origin: &str) -> Result<Self> {
         let key_name = config.key_name.trim().to_string();
         if key_name.is_empty() {
-            return Err(SyncError::Invalid("le nom de la clé Coinbase est obligatoire".into()));
+            return Err(SyncError::Invalid(
+                "le nom de la clé Coinbase est obligatoire".into(),
+            ));
         }
         let host = url::Url::parse(origin)
             .ok()
-            .and_then(|u| u.host_str().map(|h| match u.port() {
-                Some(p) => format!("{h}:{p}"),
-                None => h.to_string(),
-            }))
+            .and_then(|u| {
+                u.host_str().map(|h| match u.port() {
+                    Some(p) => format!("{h}:{p}"),
+                    None => h.to_string(),
+                })
+            })
             .ok_or_else(|| SyncError::Invalid("adresse d'API invalide".into()))?;
         Ok(Self {
             http: crate::http_client(),
@@ -152,7 +156,9 @@ impl Client {
             let page: AccountsPage = read_json(SERVICE, req.send().await).await?;
             for a in page.accounts {
                 let qty = |x: &Option<Amount>| {
-                    x.as_ref().and_then(|a| a.value.parse::<f64>().ok()).unwrap_or(0.0)
+                    x.as_ref()
+                        .and_then(|a| a.value.parse::<f64>().ok())
+                        .unwrap_or(0.0)
                 };
                 let amount = qty(&a.available_balance) + qty(&a.hold);
                 if amount != 0.0 {
@@ -164,7 +170,10 @@ impl Client {
             }
             cursor = page.cursor;
         }
-        Err(SyncError::Parse { service: SERVICE, detail: "pagination sans fin".into() })
+        Err(SyncError::Parse {
+            service: SERVICE,
+            detail: "pagination sans fin".into(),
+        })
     }
 
     /// Nombre d'unités de chaque actif pour 1 €.
@@ -174,7 +183,11 @@ impl Client {
 
     pub async fn snapshot(&self) -> Result<Snapshot> {
         let balances = self.balances().await?;
-        let rates = if balances.is_empty() { HashMap::new() } else { self.eur_rates().await? };
+        let rates = if balances.is_empty() {
+            HashMap::new()
+        } else {
+            self.eur_rates().await?
+        };
         Ok(valuate(balances, &rates))
     }
 }
@@ -202,10 +215,16 @@ impl Client {
         while let Some(uri) = next.take() {
             let v = self.get_v2(&uri).await?;
             out.extend(v["data"].as_array().cloned().unwrap_or_default());
-            next = v["pagination"]["next_uri"].as_str().filter(|s| !s.is_empty()).map(String::from);
+            next = v["pagination"]["next_uri"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(String::from);
             pages += 1;
             if pages > 500 {
-                return Err(SyncError::Parse { service: SERVICE, detail: "pagination sans fin".into() });
+                return Err(SyncError::Parse {
+                    service: SERVICE,
+                    detail: "pagination sans fin".into(),
+                });
             }
         }
         Ok(out)
@@ -217,14 +236,25 @@ impl Client {
         let mut raw = Vec::new();
         for a in &accounts {
             let Some(id) = a["id"].as_str() else { continue };
-            let currency = a["currency"]["code"].as_str().or_else(|| a["currency"].as_str()).unwrap_or("").to_uppercase();
+            let currency = a["currency"]["code"]
+                .as_str()
+                .or_else(|| a["currency"].as_str())
+                .unwrap_or("")
+                .to_uppercase();
             // Portefeuilles jamais utilisés : solde nul et aucune mise à jour depuis leur création.
-            if a["balance"]["amount"].as_str().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0) == 0.0
+            if a["balance"]["amount"]
+                .as_str()
+                .and_then(|s| s.parse::<f64>().ok())
+                .unwrap_or(0.0)
+                == 0.0
                 && a["created_at"] == a["updated_at"]
             {
                 continue;
             }
-            for t in self.all_v2(&format!("/v2/accounts/{id}/transactions?limit=100")).await? {
+            for t in self
+                .all_v2(&format!("/v2/accounts/{id}/transactions?limit=100"))
+                .await?
+            {
                 raw.push((currency.clone(), t));
             }
         }
@@ -237,7 +267,11 @@ impl Client {
 pub fn history_from_v2(raw: &[(String, serde_json::Value)]) -> Vec<NewTx> {
     use std::collections::BTreeMap;
     use thunes_core::crypto::{Leg, TxKind, is_fiat, kind_from_legs, normalize_asset};
-    let num = |v: &serde_json::Value| v.as_str().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+    let num = |v: &serde_json::Value| {
+        v.as_str()
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
     let mut out = Vec::new();
     type Group = (chrono::DateTime<Utc>, Vec<Leg>, Option<i64>, String);
     let mut groups: BTreeMap<String, Group> = BTreeMap::new();
@@ -245,22 +279,39 @@ pub fn history_from_v2(raw: &[(String, serde_json::Value)]) -> Vec<NewTx> {
         if t["status"].as_str().is_some_and(|s| s != "completed") {
             continue;
         }
-        let Some(ts) = t["created_at"].as_str().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc)) else { continue };
+        let Some(ts) = t["created_at"]
+            .as_str()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|d| d.with_timezone(&Utc))
+        else {
+            continue;
+        };
         let ty = t["type"].as_str().unwrap_or("").to_lowercase();
         let asset = normalize_asset(t["amount"]["currency"].as_str().unwrap_or(""));
         let qty = num(&t["amount"]["amount"]);
-        let native_cur = t["native_amount"]["currency"].as_str().unwrap_or("EUR").to_uppercase();
+        let native_cur = t["native_amount"]["currency"]
+            .as_str()
+            .unwrap_or("EUR")
+            .to_uppercase();
         let native = num(&t["native_amount"]["amount"]).abs();
         let eur = (native_cur == "EUR").then(|| (native * 100.0).round() as i64);
         let id = t["id"].as_str().unwrap_or("").to_string();
-        let title = t["details"]["title"].as_str().or_else(|| t["description"].as_str()).unwrap_or(&ty).to_string();
+        let title = t["details"]["title"]
+            .as_str()
+            .or_else(|| t["description"].as_str())
+            .unwrap_or(&ty)
+            .to_string();
         let group_key = match ty.as_str() {
             "trade" => t["trade"]["id"].as_str().map(|g| format!("trade-{g}")),
-            "advanced_trade_fill" => t["advanced_trade_fill"]["order_id"].as_str().map(|g| format!("atf-{g}")),
+            "advanced_trade_fill" => t["advanced_trade_fill"]["order_id"]
+                .as_str()
+                .map(|g| format!("atf-{g}")),
             _ => None,
         };
         if let Some(key) = group_key {
-            let e = groups.entry(key).or_insert((ts, vec![], None, title.clone()));
+            let e = groups
+                .entry(key)
+                .or_insert((ts, vec![], None, title.clone()));
             e.0 = e.0.min(ts);
             e.1.push(Leg::new(&asset, qty));
             if e.2.is_none() && !is_fiat(&asset) {
@@ -272,21 +323,65 @@ pub fn history_from_v2(raw: &[(String, serde_json::Value)]) -> Vec<NewTx> {
             continue;
         }
         let (kind, legs) = match ty.as_str() {
-            "buy" => (TxKind::Buy, vec![Leg::new(&asset, qty.abs()), Leg::new(&native_cur, -native)]),
-            "sell" => (TxKind::Sell, vec![Leg::new(&asset, -qty.abs()), Leg::new(&native_cur, native)]),
-            "send" | "receive" | "transfer" | "tx" if qty < 0.0 => (TxKind::Withdrawal, vec![Leg::new(&asset, qty)]),
-            "send" | "receive" | "transfer" | "tx" => (TxKind::Deposit, vec![Leg::new(&asset, qty)]),
-            k if ["reward", "interest", "inflation", "earn", "airdrop", "incentive", "staking_reward"].iter().any(|w| k.contains(w)) && qty > 0.0 => {
+            "buy" => (
+                TxKind::Buy,
+                vec![Leg::new(&asset, qty.abs()), Leg::new(&native_cur, -native)],
+            ),
+            "sell" => (
+                TxKind::Sell,
+                vec![Leg::new(&asset, -qty.abs()), Leg::new(&native_cur, native)],
+            ),
+            "send" | "receive" | "transfer" | "tx" if qty < 0.0 => {
+                (TxKind::Withdrawal, vec![Leg::new(&asset, qty)])
+            }
+            "send" | "receive" | "transfer" | "tx" => {
+                (TxKind::Deposit, vec![Leg::new(&asset, qty)])
+            }
+            k if [
+                "reward",
+                "interest",
+                "inflation",
+                "earn",
+                "airdrop",
+                "incentive",
+                "staking_reward",
+            ]
+            .iter()
+            .any(|w| k.contains(w))
+                && qty > 0.0 =>
+            {
                 (TxKind::Reward, vec![Leg::new(&asset, qty)])
             }
             _ => continue, // mouvements internes (pro, exchange, staking_transfer…)
         };
-        out.push(NewTx { platform: "coinbase".into(), external_id: id, ts, kind, legs, eur_cents: eur, label: title });
+        out.push(NewTx {
+            platform: "coinbase".into(),
+            external_id: id,
+            ts,
+            kind,
+            legs,
+            eur_cents: eur,
+            label: title,
+        });
     }
     for (key, (ts, legs, eur, title)) in groups {
-        let Some(kind) = kind_from_legs(&legs) else { continue };
-        let eur = legs.iter().find(|l| l.asset == "EUR").map(|l| (l.qty.abs() * 100.0).round() as i64).or(eur);
-        out.push(NewTx { platform: "coinbase".into(), external_id: key, ts, kind, legs, eur_cents: eur, label: title });
+        let Some(kind) = kind_from_legs(&legs) else {
+            continue;
+        };
+        let eur = legs
+            .iter()
+            .find(|l| l.asset == "EUR")
+            .map(|l| (l.qty.abs() * 100.0).round() as i64)
+            .or(eur);
+        out.push(NewTx {
+            platform: "coinbase".into(),
+            external_id: key,
+            ts,
+            kind,
+            legs,
+            eur_cents: eur,
+            label: title,
+        });
     }
     out.sort_by_key(|t| t.ts);
     out
@@ -300,7 +395,10 @@ pub async fn public_eur_rates() -> Result<HashMap<String, f64>> {
 async fn eur_rates_at(http: &reqwest::Client, origin: &str) -> Result<HashMap<String, f64>> {
     let rates: Rates = read_json(
         SERVICE,
-        http.get(format!("{origin}/v2/exchange-rates")).query(&[("currency", "EUR")]).send().await,
+        http.get(format!("{origin}/v2/exchange-rates"))
+            .query(&[("currency", "EUR")])
+            .send()
+            .await,
     )
     .await?;
     Ok(rates
@@ -316,15 +414,26 @@ pub fn valuate(balances: HashMap<String, f64>, eur_rates: &HashMap<String, f64>)
     let mut holdings: Vec<Holding> = balances
         .into_iter()
         .map(|(currency, amount)| {
-            let rate = if currency == "EUR" { Some(1.0) } else { eur_rates.get(&currency).copied() };
+            let rate = if currency == "EUR" {
+                Some(1.0)
+            } else {
+                eur_rates.get(&currency).copied()
+            };
             let value_cents = rate
                 .filter(|r| *r > 0.0)
                 .map(|r| (amount / r * 100.0).round() as i64);
-            Holding { currency, amount, value_cents }
+            Holding {
+                currency,
+                amount,
+                value_cents,
+            }
         })
         .collect();
     holdings.sort_by_key(|h| std::cmp::Reverse(h.value_cents.unwrap_or(0)));
-    Snapshot { total_cents: holdings.iter().filter_map(|h| h.value_cents).sum(), holdings }
+    Snapshot {
+        total_cents: holdings.iter().filter_map(|h| h.value_cents).sum(),
+        holdings,
+    }
 }
 
 #[cfg(test)]
@@ -366,19 +475,28 @@ mod tests {
                 mockito::Matcher::UrlEncoded("limit".into(), "250".into()),
                 mockito::Matcher::UrlEncoded("cursor".into(), "abc".into()),
             ]))
-            .with_body(r#"{"accounts":[
+            .with_body(
+                r#"{"accounts":[
                 {"uuid":"3","currency":"eth","available_balance":{"value":"2","currency":"ETH"}}
-            ],"has_next":false,"cursor":"","size":1}"#)
+            ],"has_next":false,"cursor":"","size":1}"#,
+            )
             .create_async()
             .await;
         let rates = server
             .mock("GET", "/v2/exchange-rates")
-            .match_query(mockito::Matcher::UrlEncoded("currency".into(), "EUR".into()))
+            .match_query(mockito::Matcher::UrlEncoded(
+                "currency".into(),
+                "EUR".into(),
+            ))
             .with_body(r#"{"data":{"currency":"EUR","rates":{"BTC":"0.00001","ETH":"0.0005"}}}"#)
             .create_async()
             .await;
 
-        let config = Config { key_name: "my-key".into(), private_key: test_ec_pem(), history_at: None };
+        let config = Config {
+            key_name: "my-key".into(),
+            private_key: test_ec_pem(),
+            history_at: None,
+        };
         let client = Client::with_origin(&config, &server.url()).unwrap();
         let s = client.snapshot().await.unwrap();
 
@@ -392,17 +510,43 @@ mod tests {
     #[test]
     fn groups_v2_transactions() {
         let raw: Vec<(String, serde_json::Value)> = vec![
-            ("BTC".into(), serde_json::json!({"id":"a","type":"buy","status":"completed","amount":{"amount":"0.01","currency":"BTC"},"native_amount":{"amount":"400.00","currency":"EUR"},"created_at":"2021-01-01T10:00:00Z"})),
-            ("BTC".into(), serde_json::json!({"id":"b","type":"trade","status":"completed","amount":{"amount":"-0.002","currency":"BTC"},"native_amount":{"amount":"-80.00","currency":"EUR"},"created_at":"2021-02-01T10:00:00Z","trade":{"id":"T1"}})),
-            ("ETH".into(), serde_json::json!({"id":"c","type":"trade","status":"completed","amount":{"amount":"0.05","currency":"ETH"},"native_amount":{"amount":"80.00","currency":"EUR"},"created_at":"2021-02-01T10:00:01Z","trade":{"id":"T1"}})),
-            ("BTC".into(), serde_json::json!({"id":"d","type":"send","status":"completed","amount":{"amount":"-0.001","currency":"BTC"},"native_amount":{"amount":"-40.00","currency":"EUR"},"created_at":"2021-03-01T10:00:00Z"})),
-            ("EUR".into(), serde_json::json!({"id":"e","type":"fiat_deposit","status":"completed","amount":{"amount":"100","currency":"EUR"},"native_amount":{"amount":"100","currency":"EUR"},"created_at":"2021-03-02T10:00:00Z"})),
-            ("ETH".into(), serde_json::json!({"id":"f","type":"staking_reward","status":"completed","amount":{"amount":"0.0001","currency":"ETH"},"native_amount":{"amount":"0.2","currency":"EUR"},"created_at":"2021-04-01T10:00:00Z"})),
+            (
+                "BTC".into(),
+                serde_json::json!({"id":"a","type":"buy","status":"completed","amount":{"amount":"0.01","currency":"BTC"},"native_amount":{"amount":"400.00","currency":"EUR"},"created_at":"2021-01-01T10:00:00Z"}),
+            ),
+            (
+                "BTC".into(),
+                serde_json::json!({"id":"b","type":"trade","status":"completed","amount":{"amount":"-0.002","currency":"BTC"},"native_amount":{"amount":"-80.00","currency":"EUR"},"created_at":"2021-02-01T10:00:00Z","trade":{"id":"T1"}}),
+            ),
+            (
+                "ETH".into(),
+                serde_json::json!({"id":"c","type":"trade","status":"completed","amount":{"amount":"0.05","currency":"ETH"},"native_amount":{"amount":"80.00","currency":"EUR"},"created_at":"2021-02-01T10:00:01Z","trade":{"id":"T1"}}),
+            ),
+            (
+                "BTC".into(),
+                serde_json::json!({"id":"d","type":"send","status":"completed","amount":{"amount":"-0.001","currency":"BTC"},"native_amount":{"amount":"-40.00","currency":"EUR"},"created_at":"2021-03-01T10:00:00Z"}),
+            ),
+            (
+                "EUR".into(),
+                serde_json::json!({"id":"e","type":"fiat_deposit","status":"completed","amount":{"amount":"100","currency":"EUR"},"native_amount":{"amount":"100","currency":"EUR"},"created_at":"2021-03-02T10:00:00Z"}),
+            ),
+            (
+                "ETH".into(),
+                serde_json::json!({"id":"f","type":"staking_reward","status":"completed","amount":{"amount":"0.0001","currency":"ETH"},"native_amount":{"amount":"0.2","currency":"EUR"},"created_at":"2021-04-01T10:00:00Z"}),
+            ),
         ];
         let txs = history_from_v2(&raw);
         use thunes_core::crypto::TxKind;
         let kinds: Vec<TxKind> = txs.iter().map(|t| t.kind).collect();
-        assert_eq!(kinds, vec![TxKind::Buy, TxKind::Trade, TxKind::Withdrawal, TxKind::Reward]);
+        assert_eq!(
+            kinds,
+            vec![
+                TxKind::Buy,
+                TxKind::Trade,
+                TxKind::Withdrawal,
+                TxKind::Reward
+            ]
+        );
         assert_eq!(txs[1].legs.len(), 2);
         assert_eq!(txs[0].eur_cents, Some(400_00));
     }
@@ -417,8 +561,15 @@ mod tests {
             .with_body("Unauthorized")
             .create_async()
             .await;
-        let config = Config { key_name: "k".into(), private_key: test_ec_pem(), history_at: None };
+        let config = Config {
+            key_name: "k".into(),
+            private_key: test_ec_pem(),
+            history_at: None,
+        };
         let client = Client::with_origin(&config, &server.url()).unwrap();
-        assert!(matches!(client.snapshot().await, Err(SyncError::Unauthorized { .. })));
+        assert!(matches!(
+            client.snapshot().await,
+            Err(SyncError::Unauthorized { .. })
+        ));
     }
 }

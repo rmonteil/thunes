@@ -7,16 +7,16 @@
 
 use chrono::{Datelike, Local, Months, NaiveDate};
 use thunes_core::Store;
+use thunes_core::finance::categorize::OpCategory;
 use thunes_core::finance::profile::{ExpenseKind, ExpenseLine, Frequency, IncomeKind, IncomeLine};
 use thunes_core::joint::{JointSettings, SplitMode};
 use thunes_core::loan::{Borrower, Deferral, Insurance, InsuranceBase, LoanKind};
 use thunes_core::model::{AccountKind, NewAccount};
+use thunes_core::people::Right;
 use thunes_core::people::{NewPerson, Owner, Relation};
 use thunes_core::realestate::{Acquisition, Loan, Property, PropertyType, Usage};
-use thunes_core::people::Right;
-use thunes_core::transmission::{DonationKind, GiftDeed, GiftShare};
 use thunes_core::store::BankOp;
-use thunes_core::finance::categorize::OpCategory;
+use thunes_core::transmission::{DonationKind, GiftDeed, GiftShare};
 use thunes_core::vault::VaultPaths;
 
 fn d(s: &str) -> NaiveDate {
@@ -40,13 +40,27 @@ fn main() -> thunes_core::Result<()> {
     };
     let me = s.me()?;
     s.update_person(me, &person("Robin", Relation::Moi, "1988-09-21"))?;
-    let lea = s.create_person(&person("Léa", Relation::Conjoint, "1990-09-02"))?.id;
-    let emma = s.create_person(&person("Emma", Relation::Enfant, "2016-05-20"))?.id;
+    let lea = s
+        .create_person(&person("Léa", Relation::Conjoint, "1990-09-02"))?
+        .id;
+    let emma = s
+        .create_person(&person("Emma", Relation::Enfant, "2016-05-20"))?
+        .id;
     let full = Owner::full;
 
-    let acc = |name: &str, inst: &str, kind| s.create_account(&NewAccount { name: name.into(), institution: inst.into(), kind });
+    let acc = |name: &str, inst: &str, kind| {
+        s.create_account(&NewAccount {
+            name: name.into(),
+            institution: inst.into(),
+            kind,
+        })
+    };
     let courant = acc("Compte courant", "BoursoBank", AccountKind::CompteCourant)?;
-    let joint = acc("Compte joint", "La Banque Postale", AccountKind::CompteCourant)?;
+    let joint = acc(
+        "Compte joint",
+        "La Banque Postale",
+        AccountKind::CompteCourant,
+    )?;
     s.set_account_owners(joint.id, &[full(me, 5_000), full(lea, 5_000)])?;
     let livret = acc("Livret A", "BoursoBank", AccountKind::LivretA)?;
     let ldds = acc("LDDS", "La Banque Postale", AccountKind::Ldds)?;
@@ -66,10 +80,43 @@ fn main() -> thunes_core::Result<()> {
     // voiture, l'apport d'une maison noté sans compte précis.
     use thunes_core::projects::{Project, ProjectKind};
     let in_months = |m: u32| today.checked_add_months(Months::new(m)).unwrap();
-    s.save_project(&Project { name: "Voyage au Japon".into(), kind: ProjectKind::Voyage, target_cents: 14_000_00, target_date: Some(in_months(10)), account_id: Some(ldds.id), whole_account: true, ..Default::default() }, today)?;
-    s.save_project(&Project { name: "Voiture familiale".into(), kind: ProjectKind::Voiture, target_cents: 15_000_00, target_date: Some(in_months(18)), account_id: Some(livret.id), saved_cents: 6_000_00, monthly_cents: Some(400_00), ..Default::default() }, today)?;
-    s.save_project(&Project { name: "Apport maison".into(), kind: ProjectKind::Apport, target_cents: 40_000_00, target_date: Some(in_months(48)), account_id: Some(pea.id), saved_cents: 10_000_00, ..Default::default() }, today)?;
-
+    s.save_project(
+        &Project {
+            name: "Voyage au Japon".into(),
+            kind: ProjectKind::Voyage,
+            target_cents: 14_000_00,
+            target_date: Some(in_months(10)),
+            account_id: Some(ldds.id),
+            whole_account: true,
+            ..Default::default()
+        },
+        today,
+    )?;
+    s.save_project(
+        &Project {
+            name: "Voiture familiale".into(),
+            kind: ProjectKind::Voiture,
+            target_cents: 15_000_00,
+            target_date: Some(in_months(18)),
+            account_id: Some(livret.id),
+            saved_cents: 6_000_00,
+            monthly_cents: Some(400_00),
+            ..Default::default()
+        },
+        today,
+    )?;
+    s.save_project(
+        &Project {
+            name: "Apport maison".into(),
+            kind: ProjectKind::Apport,
+            target_cents: 40_000_00,
+            target_date: Some(in_months(48)),
+            account_id: Some(pea.id),
+            saved_cents: 10_000_00,
+            ..Default::default()
+        },
+        today,
+    )?;
 
     // Valeurs mensuelles sur 30 mois.
     let series = [
@@ -92,9 +139,14 @@ fn main() -> thunes_core::Result<()> {
             let t = m as f64 / months as f64;
             let wobble = (m as f64 * 1.7 + i as f64).sin() * noise;
             let v = (start as f64 + (end - start) as f64 * t) * (1.0 + wobble * t);
-            let inv = invested.then(|| (start as f64 + (end - start) as f64 * 0.78 * t).round() as i64);
+            let inv =
+                invested.then(|| (start as f64 + (end - start) as f64 * 0.78 * t).round() as i64);
             // Le versé n'est plus saisi depuis 5 mois sur l'assurance vie : plus-value à confirmer.
-            let inv = if id == av.id && m > months - 5 { None } else { inv };
+            let inv = if id == av.id && m > months - 5 {
+                None
+            } else {
+                inv
+            };
             s.set_valuation_with_invested(id, date, v.round() as i64, inv, "manual")?;
         }
     }
@@ -125,23 +177,41 @@ fn main() -> thunes_core::Result<()> {
         rate_pct: 0.30,
         base: InsuranceBase::Initial,
         monthly_cents: None,
-        borrowers: vec![Borrower { person_id: Some(me), quota_pct: 100.0 }, Borrower { person_id: Some(lea), quota_pct: 100.0 }],
+        borrowers: vec![
+            Borrower {
+                person_id: Some(me),
+                quota_pct: 100.0,
+            },
+            Borrower {
+                person_id: Some(lea),
+                quota_pct: 100.0,
+            },
+        ],
     });
     let mut ptz = Loan::simple(30_000_00, 0.0, 240, d("2023-03-01"));
     ptz.label = "PTZ".into();
     ptz.kind = LoanKind::Ptz;
     ptz.deferral = Deferral::Total;
     ptz.deferral_months = 60;
-    let prop = Property { loans: vec![bank, ptz], ..prop };
+    let prop = Property {
+        loans: vec![bank, ptz],
+        ..prop
+    };
     let appart = s.create_property("Appartement Rennes", "", &prop)?;
     s.set_account_owners(appart.account_id, &[full(me, 5_000), full(lea, 5_000)])?;
 
     // Maison de famille : le père a donné la nue-propriété à ses deux fils et garde l'usufruit.
     let papa = s
-        .create_person(&NewPerson { in_household: false, ..person("Papa", Relation::Parent, "1958-03-10") })?
+        .create_person(&NewPerson {
+            in_household: false,
+            ..person("Papa", Relation::Parent, "1958-03-10")
+        })?
         .id;
     let hugo = s
-        .create_person(&NewPerson { in_household: false, ..person("Hugo", Relation::FrereSoeur, "1991-07-14") })?
+        .create_person(&NewPerson {
+            in_household: false,
+            ..person("Hugo", Relation::FrereSoeur, "1991-07-14")
+        })?
         .id;
     let maison = s.create_property(
         "Maison de Papa",
@@ -160,7 +230,12 @@ fn main() -> thunes_core::Result<()> {
             ..prop.clone()
         },
     )?;
-    let share = |p| GiftShare { person_id: p, share_bp: 5_000, kinship: None, duties_paid_cents: Some(3_394_35) };
+    let share = |p| GiftShare {
+        person_id: p,
+        share_bp: 5_000,
+        kinship: None,
+        duties_paid_cents: Some(3_394_35),
+    };
     s.record_gift(&GiftDeed {
         date: d("2026-10-15"),
         donor_id: papa,
@@ -176,25 +251,55 @@ fn main() -> thunes_core::Result<()> {
     // Opérations bancaires sur 14 mois.
     let mut seed: u64 = 7;
     let mut rnd = |n: i64| {
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((seed >> 33) as i64).rem_euclid(n)
     };
     let mut ops: Vec<(i64, BankOp)> = Vec::new();
     let mut push = |acc: i64, d: NaiveDate, label: &str, cents: i64| {
         let n = ops.len();
-        ops.push((acc, BankOp { external_id: Some(format!("{acc}-{n}")), date: d, value_date: None, label: label.into(), counterparty: None, amount_cents: cents }));
+        ops.push((
+            acc,
+            BankOp {
+                external_id: Some(format!("{acc}-{n}")),
+                date: d,
+                value_date: None,
+                label: label.into(),
+                counterparty: None,
+                amount_cents: cents,
+            },
+        ));
     };
-    let mut m = today.with_day(1).unwrap().checked_sub_months(Months::new(14)).unwrap();
+    let mut m = today
+        .with_day(1)
+        .unwrap()
+        .checked_sub_months(Months::new(14))
+        .unwrap();
     while m <= today {
         let day = |n: u32| m.with_day(n.min(28)).unwrap();
         let ok = |dd: NaiveDate| dd <= today;
-        let mut p = |acc: i64, dd: NaiveDate, l: &str, c: i64| if ok(dd) { push(acc, dd, l, c) };
-        p(courant.id, day(1), "VIR SEPA EXEMPLE SAS SALAIRE", 3_250_00 + rnd(150_00));
+        let mut p = |acc: i64, dd: NaiveDate, l: &str, c: i64| {
+            if ok(dd) {
+                push(acc, dd, l, c)
+            }
+        };
+        p(
+            courant.id,
+            day(1),
+            "VIR SEPA EXEMPLE SAS SALAIRE",
+            3_250_00 + rnd(150_00),
+        );
         p(courant.id, day(3), "VIR INST VERS COMPTE JOINT", -1_300_00);
         p(joint.id, day(4), "VIREMENT DE ROBIN", 1_300_00);
         p(joint.id, day(4), "VIREMENT DE LEA", 1_100_00);
         p(joint.id, day(5), "PRELEVEMENT ECHEANCE PRET", -1_148_00);
-        p(joint.id, day(6), "PRELEVEMENT EDF ELECTRICITE", -82_00 - rnd(30_00));
+        p(
+            joint.id,
+            day(6),
+            "PRELEVEMENT EDF ELECTRICITE",
+            -82_00 - rnd(30_00),
+        );
         p(joint.id, day(6), "PRLV FREE TELECOM", -34_99);
         p(courant.id, day(7), "PRLV CETELEM CREDIT AUTO", -320_00);
         p(courant.id, day(8), "PRLV SEPA SOSH", -15_99);
@@ -203,36 +308,96 @@ fn main() -> thunes_core::Result<()> {
         p(courant.id, day(20), "VIR PERMANENT VERS LIVRET A", -400_00);
         p(courant.id, day(21), "VIR YOMONI ASSURANCE VIE", -300_00);
         for k in 0..(9 + rnd(5)) {
-            let shops = [("CARTE E.LECLERC", 55_00), ("CARTE AUCHAN", 35_00), ("CARTE CARREFOUR CITY", 18_00), ("CARTE BIOCOOP", 28_00)];
+            let shops = [
+                ("CARTE E.LECLERC", 55_00),
+                ("CARTE AUCHAN", 35_00),
+                ("CARTE CARREFOUR CITY", 18_00),
+                ("CARTE BIOCOOP", 28_00),
+            ];
             let (l, base) = shops[rnd(4) as usize];
-            p(joint.id, day(2 + (k as u32 * 3) % 26), l, -(base + rnd(50_00)));
+            p(
+                joint.id,
+                day(2 + (k as u32 * 3) % 26),
+                l,
+                -(base + rnd(50_00)),
+            );
         }
         for k in 0..(3 + rnd(4)) {
-            let r = [("CARTE BRASSERIE DU COIN", 28_00), ("CARTE PIZZERIA NAPOLI", 22_00), ("CARTE UBER EATS", 24_00), ("CARTE CINEMA PATHE", 12_00)];
+            let r = [
+                ("CARTE BRASSERIE DU COIN", 28_00),
+                ("CARTE PIZZERIA NAPOLI", 22_00),
+                ("CARTE UBER EATS", 24_00),
+                ("CARTE CINEMA PATHE", 12_00),
+            ];
             let (l, base) = r[rnd(4) as usize];
             p(courant.id, day(7 + k as u32 * 5), l, -(base + rnd(30_00)));
         }
-        p(courant.id, day(11), "CARTE SNCF CONNECT", -(40_00 + rnd(90_00)));
-        p(courant.id, day(13), "CARTE MAISON DECORATION", -(20_00 + rnd(60_00)));
+        p(
+            courant.id,
+            day(11),
+            "CARTE SNCF CONNECT",
+            -(40_00 + rnd(90_00)),
+        );
+        p(
+            courant.id,
+            day(13),
+            "CARTE MAISON DECORATION",
+            -(20_00 + rnd(60_00)),
+        );
         if m.month() == 7 || m.month() == 8 {
             p(courant.id, day(10), "CARTE AIRBNB", -(700_00 + rnd(300_00)));
         }
         if m.month().is_multiple_of(3) {
-            p(courant.id, day(12), "CARTE AMAZON EU SARL", -(40_00 + rnd(150_00)));
-            p(courant.id, day(18), "CARTE PHARMACIE DU PARC", -(8_00 + rnd(25_00)));
-            p(courant.id, day(24), "CARTE GARAGE MARTIN", -(90_00 + rnd(300_00)));
+            p(
+                courant.id,
+                day(12),
+                "CARTE AMAZON EU SARL",
+                -(40_00 + rnd(150_00)),
+            );
+            p(
+                courant.id,
+                day(18),
+                "CARTE PHARMACIE DU PARC",
+                -(8_00 + rnd(25_00)),
+            );
+            p(
+                courant.id,
+                day(24),
+                "CARTE GARAGE MARTIN",
+                -(90_00 + rnd(300_00)),
+            );
         }
         if m.month() == 9 {
-            p(joint.id, day(15), "PRELEVEMENT DGFIP TAXE FONCIERE", -1_120_00);
+            p(
+                joint.id,
+                day(15),
+                "PRELEVEMENT DGFIP TAXE FONCIERE",
+                -1_120_00,
+            );
         }
         // Guide de la déclaration : ménage déclaré en CESU, dons ponctuels.
-        p(courant.id, day(9), "PRLV URSSAF CESU", -(160_00 + rnd(20_00)));
+        p(
+            courant.id,
+            day(9),
+            "PRLV URSSAF CESU",
+            -(160_00 + rnd(20_00)),
+        );
         if m.month() == 12 || m.month() == 6 {
             p(courant.id, day(19), "PRLV DON RESTOS DU COEUR", -50_00);
-            p(courant.id, day(19), "CARTE DON MEDECINS SANS FRONTIERES", -40_00);
+            p(
+                courant.id,
+                day(19),
+                "CARTE DON MEDECINS SANS FRONTIERES",
+                -40_00,
+            );
         }
         // Bilan du mois : un gros achat jamais vu le mois dernier.
-        if m == today.with_day(1).unwrap().checked_sub_months(Months::new(1)).unwrap() {
+        if m == today
+            .with_day(1)
+            .unwrap()
+            .checked_sub_months(Months::new(1))
+            .unwrap()
+        {
             p(courant.id, day(17), "CARTE DARTY LAVE-LINGE", -649_00);
         }
         // Une place de parking louée : revenu passif (classé « Loyers » plus bas).
@@ -240,16 +405,40 @@ fn main() -> thunes_core::Result<()> {
         m = m.checked_add_months(Months::new(1)).unwrap();
     }
     for a in [courant.id, joint.id] {
-        let list: Vec<BankOp> = ops.iter().filter(|(x, _)| *x == a).map(|(_, o)| o.clone()).collect();
+        let list: Vec<BankOp> = ops
+            .iter()
+            .filter(|(x, _)| *x == a)
+            .map(|(_, o)| o.clone())
+            .collect();
         s.save_bank_operations(a, &list)?;
     }
     // Classement qui apprend : les opérations des 3 dernières semaines sont « À revoir »,
     // et deux achats déco reclassés à la main font proposer une règle.
     let rows = s.all_operation_rows()?;
-    let recent = rows.iter().filter(|r| (today - r.date).num_days() <= 21).map(|r| r.id).min().unwrap_or(0);
-    let old: Vec<String> = rows.iter().filter(|r| r.id >= recent && (today - r.date).num_days() > 21).map(|r| r.id.to_string()).collect();
-    s.set_setting("ops_review", &format!(r#"{{"since_id":{},"reviewed":[{}]}}"#, recent - 1, old.join(",")))?;
-    let parking: Vec<i64> = rows.iter().filter(|r| r.label == "VIR LOCATION PARKING M DUPONT").map(|r| r.id).collect();
+    let recent = rows
+        .iter()
+        .filter(|r| (today - r.date).num_days() <= 21)
+        .map(|r| r.id)
+        .min()
+        .unwrap_or(0);
+    let old: Vec<String> = rows
+        .iter()
+        .filter(|r| r.id >= recent && (today - r.date).num_days() > 21)
+        .map(|r| r.id.to_string())
+        .collect();
+    s.set_setting(
+        "ops_review",
+        &format!(
+            r#"{{"since_id":{},"reviewed":[{}]}}"#,
+            recent - 1,
+            old.join(",")
+        ),
+    )?;
+    let parking: Vec<i64> = rows
+        .iter()
+        .filter(|r| r.label == "VIR LOCATION PARKING M DUPONT")
+        .map(|r| r.id)
+        .collect();
     s.set_operations_category(&parking, Some(OpCategory::Revenu(IncomeKind::Loyers)))?;
     // Dividendes du PEA (avis de coupons) : revenus passifs.
     {
@@ -281,42 +470,90 @@ fn main() -> thunes_core::Result<()> {
         }
         s.save_sec_txs(pea.id, &txs)?;
     }
-    let deco: Vec<i64> = rows.iter().filter(|r| r.label == "CARTE MAISON DECORATION").map(|r| r.id).take(2).collect();
+    let deco: Vec<i64> = rows
+        .iter()
+        .filter(|r| r.label == "CARTE MAISON DECORATION")
+        .map(|r| r.id)
+        .take(2)
+        .collect();
     s.set_operations_category(&deco, Some(OpCategory::Depense(ExpenseKind::Shopping)))?;
     // Ventilation et étiquettes : un plein de courses avec un achat pour la maison,
     // et les dépenses du dernier séjour Airbnb regroupées sous « Vacances ».
     {
         use thunes_core::finance::split::SplitPart;
-        if let Some(r) = rows.iter().find(|r| r.label == "CARTE E.LECLERC" && r.amount_cents <= -30_00) {
+        if let Some(r) = rows
+            .iter()
+            .find(|r| r.label == "CARTE E.LECLERC" && r.amount_cents <= -30_00)
+        {
             let home = -(r.amount_cents.abs() / 3);
-            s.set_operation_splits(r.id, Some(&[
-                SplitPart { amount_cents: r.amount_cents - home, category: OpCategory::Depense(ExpenseKind::Alimentation), note: String::new() },
-                SplitPart { amount_cents: home, category: OpCategory::Depense(ExpenseKind::Shopping), note: "Linge de maison".into() },
-            ]))?;
+            s.set_operation_splits(
+                r.id,
+                Some(&[
+                    SplitPart {
+                        amount_cents: r.amount_cents - home,
+                        category: OpCategory::Depense(ExpenseKind::Alimentation),
+                        note: String::new(),
+                    },
+                    SplitPart {
+                        amount_cents: home,
+                        category: OpCategory::Depense(ExpenseKind::Shopping),
+                        note: "Linge de maison".into(),
+                    },
+                ]),
+            )?;
         }
         if let Some(trip) = rows.iter().find(|r| r.label == "CARTE AIRBNB") {
             let month = trip.date.format("%Y-%m").to_string();
             let ids: Vec<i64> = rows
                 .iter()
                 .filter(|r| r.date.format("%Y-%m").to_string() == month)
-                .filter(|r| ["CARTE AIRBNB", "CARTE SNCF CONNECT", "CARTE BRASSERIE DU COIN", "CARTE PIZZERIA NAPOLI"].contains(&r.label.as_str()))
+                .filter(|r| {
+                    [
+                        "CARTE AIRBNB",
+                        "CARTE SNCF CONNECT",
+                        "CARTE BRASSERIE DU COIN",
+                        "CARTE PIZZERIA NAPOLI",
+                    ]
+                    .contains(&r.label.as_str())
+                })
                 .map(|r| r.id)
                 .collect();
             s.edit_operations_tags(&ids, &[format!("Vacances {}", trip.date.format("%Y"))], &[])?;
         }
-        let garage: Vec<i64> = rows.iter().filter(|r| r.label == "CARTE GARAGE MARTIN").map(|r| r.id).collect();
+        let garage: Vec<i64> = rows
+            .iter()
+            .filter(|r| r.label == "CARTE GARAGE MARTIN")
+            .map(|r| r.id)
+            .collect();
         s.edit_operations_tags(&garage, &["Voiture".into()], &[])?;
     }
 
     // Budget prévu et caractéristiques des comptes.
     let mut profile = s.finance_profile()?;
-    let inc = |person, kind, amount, frequency| IncomeLine { id: format!("i{amount}"), person_id: Some(person), label: String::new(), kind, amount_cents: amount, frequency, from_payslips: false, from_invoices: false };
+    let inc = |person, kind, amount, frequency| IncomeLine {
+        id: format!("i{amount}"),
+        person_id: Some(person),
+        label: String::new(),
+        kind,
+        amount_cents: amount,
+        frequency,
+        from_payslips: false,
+        from_invoices: false,
+    };
     profile.incomes = vec![
         inc(me, IncomeKind::Salaire, 3_300_00, Frequency::Mensuel),
         inc(me, IncomeKind::Prime, 4_000_00, Frequency::Annuel),
         inc(lea, IncomeKind::Salaire, 2_600_00, Frequency::Mensuel),
     ];
-    let exp = |kind, amount| ExpenseLine { id: format!("e{amount}"), person_id: None, label: String::new(), kind, amount_cents: amount, frequency: Frequency::Mensuel, essential: None };
+    let exp = |kind, amount| ExpenseLine {
+        id: format!("e{amount}"),
+        person_id: None,
+        label: String::new(),
+        kind,
+        amount_cents: amount,
+        frequency: Frequency::Mensuel,
+        essential: None,
+    };
     profile.expenses = vec![
         exp(ExpenseKind::Alimentation, 450_00),
         exp(ExpenseKind::Energie, 90_00),
@@ -326,9 +563,30 @@ fn main() -> thunes_core::Result<()> {
         exp(ExpenseKind::Transport, 80_00),
         exp(ExpenseKind::Shopping, 60_00),
     ];
-    profile.accounts.insert(av.id, thunes_core::finance::profile::AccountMeta { annual_fee: Some(0.016), opened_on: Some(d("2019-03-01")), ..Default::default() });
-    profile.accounts.insert(pea.id, thunes_core::finance::profile::AccountMeta { annual_fee: None, opened_on: Some(d("2021-06-01")), ..Default::default() });
-    profile.accounts.insert(pel.id, thunes_core::finance::profile::AccountMeta { annual_fee: None, opened_on: Some(d("2024-02-01")), ..Default::default() });
+    profile.accounts.insert(
+        av.id,
+        thunes_core::finance::profile::AccountMeta {
+            annual_fee: Some(0.016),
+            opened_on: Some(d("2019-03-01")),
+            ..Default::default()
+        },
+    );
+    profile.accounts.insert(
+        pea.id,
+        thunes_core::finance::profile::AccountMeta {
+            annual_fee: None,
+            opened_on: Some(d("2021-06-01")),
+            ..Default::default()
+        },
+    );
+    profile.accounts.insert(
+        pel.id,
+        thunes_core::finance::profile::AccountMeta {
+            annual_fee: None,
+            opened_on: Some(d("2024-02-01")),
+            ..Default::default()
+        },
+    );
     s.save_finance_profile(&profile)?;
     s.save_joint_settings(&JointSettings {
         account_id: Some(joint.id),
@@ -340,7 +598,8 @@ fn main() -> thunes_core::Result<()> {
     })?;
     // clause bénéficiaire type : Léa, à défaut Emma, à défaut mes héritiers
     let mut clause = s.life_contract(av.id)?;
-    clause.beneficiaries = thunes_core::life_insurance::standard_clause(&s.get_person(me)?, &s.list_persons()?);
+    clause.beneficiaries =
+        thunes_core::life_insurance::standard_clause(&s.get_person(me)?, &s.list_persons()?);
     clause.reviewed_on = Some(d("2019-03-01"));
     clause.uc_share_bp = Some(6_000);
     s.save_life_contract(&clause)?;
@@ -363,7 +622,11 @@ fn main() -> thunes_core::Result<()> {
             &thunes_core::salary::Payslip {
                 person_id: me,
                 month: month.format("%Y-%m").to_string(),
-                employer: if month.year() >= 2023 { "NOVALYS SAS".into() } else { "DATAPRISM SARL".into() },
+                employer: if month.year() >= 2023 {
+                    "NOVALYS SAS".into()
+                } else {
+                    "DATAPRISM SARL".into()
+                },
                 gross_cents: Some(gross),
                 net_before_tax_cents: Some(net_before),
                 net_taxable_cents: Some(taxable),
@@ -384,10 +647,25 @@ fn main() -> thunes_core::Result<()> {
         )?;
         month = month.checked_add_months(Months::new(1)).unwrap();
     }
-    for (y, amount, placed) in [(2024, 1_800_00, true), (2025, 2_100_00, false), (2026, 2_300_00, false)] {
+    for (y, amount, placed) in [
+        (2024, 1_800_00, true),
+        (2025, 2_100_00, false),
+        (2026, 2_300_00, false),
+    ] {
         let date = d(&format!("{y}-05-15"));
         if date <= today {
-            s.save_pay_extra(&thunes_core::salary::PayExtra { id: 0, person_id: me, date, kind: thunes_core::salary::ExtraKind::Interessement, amount_cents: amount, placed, label: format!("Intéressement {}", y - 1) }, today)?;
+            s.save_pay_extra(
+                &thunes_core::salary::PayExtra {
+                    id: 0,
+                    person_id: me,
+                    date,
+                    kind: thunes_core::salary::ExtraKind::Interessement,
+                    amount_cents: amount,
+                    placed,
+                    label: format!("Intéressement {}", y - 1),
+                },
+                today,
+            )?;
         }
     }
     s.link_salary_budget(me, true, today)?;
@@ -398,7 +676,11 @@ fn main() -> thunes_core::Result<()> {
         quarters: Some(60),
         agirc_arrco_points: Some(2_480.5),
         incomes: (2011..2021)
-            .map(|y| thunes_core::retirement::YearIncome { year: y, income_cents: 26_000_00 + (y as i64 - 2011) * 1_400_00, quarters: Some(4) })
+            .map(|y| thunes_core::retirement::YearIncome {
+                year: y,
+                income_cents: 26_000_00 + (y as i64 - 2011) * 1_400_00,
+                quarters: Some(4),
+            })
             .collect(),
         ..Default::default()
     })?;
@@ -408,7 +690,10 @@ fn main() -> thunes_core::Result<()> {
         status: thunes_core::retirement::Status::Independant,
         career_start_year: Some(2013),
         annual_income_cents: Some(32_000_00),
-        other: vec![thunes_core::retirement::OtherPension { label: "Complémentaire des indépendants".into(), monthly_gross_cents: 210_00 }],
+        other: vec![thunes_core::retirement::OtherPension {
+            label: "Complémentaire des indépendants".into(),
+            monthly_gross_cents: 210_00,
+        }],
         ..Default::default()
     })?;
     demo_crypto(&s, today)?;
@@ -433,7 +718,12 @@ fn main() -> thunes_core::Result<()> {
         },
         today,
     )?;
-    let clients = ["Boulangerie Dupont", "Agence Horizon", "Mairie de Villeurbanne", "Café des Arts"];
+    let clients = [
+        "Boulangerie Dupont",
+        "Agence Horizon",
+        "Mairie de Villeurbanne",
+        "Café des Arts",
+    ];
     let mut month = d("2025-02-01");
     let mut n = 0;
     while month < today.with_day(1).unwrap() {
@@ -441,7 +731,8 @@ fn main() -> thunes_core::Result<()> {
         let amount = [650_00, 900_00, 1_200_00, 480_00][n % 4];
         let issued = month.with_day(8).unwrap();
         // les deux dernières factures ne sont pas encore payées
-        let paid = (month.checked_add_months(Months::new(2)).unwrap() <= today).then(|| issued + chrono::Days::new(18 + (n as u64 % 3) * 7));
+        let paid = (month.checked_add_months(Months::new(2)).unwrap() <= today)
+            .then(|| issued + chrono::Days::new(18 + (n as u64 % 3) * 7));
         s.save_invoice(
             &thunes_core::freelance::Invoice {
                 activity_id: studio,
@@ -483,7 +774,13 @@ fn tiny_pdf(text: &str) -> Vec<u8> {
     for o in offsets {
         out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
     }
-    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objs.len() + 1
+        )
+        .as_bytes(),
+    );
     out
 }
 
@@ -515,7 +812,16 @@ fn demo_dossier(s: &Store, av: i64, appart: i64) -> thunes_core::Result<()> {
         ("Livret de famille.pdf", None, Some(DocKind::Identite)),
     ];
     for (name, account, kind) in docs {
-        s.add_document(&NewDocument { file_name: name.into(), mime: None, account_id: account, title: String::new(), kind }, &tiny_pdf(name.trim_end_matches(".pdf")))?;
+        s.add_document(
+            &NewDocument {
+                file_name: name.into(),
+                mime: None,
+                account_id: account,
+                title: String::new(),
+                kind,
+            },
+            &tiny_pdf(name.trim_end_matches(".pdf")),
+        )?;
     }
     Ok(())
 }
@@ -552,9 +858,45 @@ c7,2025-09-02 08:00:00 UTC,Buy,SOL,5,EUR,€180.00,€900.00,€913.50,€13.50,
     }
     // Cours synthétiques, une valeur par semaine (interpolation linéaire entre des repères).
     let marks: [(&str, &[(&str, f64)]); 3] = [
-        ("BTC", &[("2020-01-01", 6500.0), ("2021-04-01", 50000.0), ("2021-11-01", 58000.0), ("2022-06-15", 20000.0), ("2023-01-01", 16000.0), ("2024-03-10", 64000.0), ("2025-03-14", 78000.0), ("2025-10-01", 100000.0), ("2026-12-31", 82000.0)]),
-        ("ETH", &[("2020-01-01", 120.0), ("2021-05-01", 2800.0), ("2022-02-01", 2400.0), ("2022-06-15", 1000.0), ("2023-06-01", 1700.0), ("2024-03-10", 3500.0), ("2025-06-01", 2200.0), ("2026-12-31", 2900.0)]),
-        ("SOL", &[("2020-04-01", 0.6), ("2021-05-01", 40.0), ("2021-11-01", 200.0), ("2022-12-31", 10.0), ("2024-03-01", 150.0), ("2025-09-01", 180.0), ("2026-12-31", 140.0)]),
+        (
+            "BTC",
+            &[
+                ("2020-01-01", 6500.0),
+                ("2021-04-01", 50000.0),
+                ("2021-11-01", 58000.0),
+                ("2022-06-15", 20000.0),
+                ("2023-01-01", 16000.0),
+                ("2024-03-10", 64000.0),
+                ("2025-03-14", 78000.0),
+                ("2025-10-01", 100000.0),
+                ("2026-12-31", 82000.0),
+            ],
+        ),
+        (
+            "ETH",
+            &[
+                ("2020-01-01", 120.0),
+                ("2021-05-01", 2800.0),
+                ("2022-02-01", 2400.0),
+                ("2022-06-15", 1000.0),
+                ("2023-06-01", 1700.0),
+                ("2024-03-10", 3500.0),
+                ("2025-06-01", 2200.0),
+                ("2026-12-31", 2900.0),
+            ],
+        ),
+        (
+            "SOL",
+            &[
+                ("2020-04-01", 0.6),
+                ("2021-05-01", 40.0),
+                ("2021-11-01", 200.0),
+                ("2022-12-31", 10.0),
+                ("2024-03-01", 150.0),
+                ("2025-09-01", 180.0),
+                ("2026-12-31", 140.0),
+            ],
+        ),
     ];
     for (asset, pts) in marks {
         let pts: Vec<(NaiveDate, f64)> = pts.iter().map(|(x, p)| (d(x), *p)).collect();
@@ -564,9 +906,17 @@ c7,2025-09-02 08:00:00 UTC,Buy,SOL,5,EUR,€180.00,€900.00,€913.50,€13.50,
             let i = pts.iter().rposition(|(x, _)| *x <= day).unwrap_or(0);
             let (d0, p0) = pts[i];
             let (d1, p1) = pts.get(i + 1).copied().unwrap_or((d0, p0));
-            let t = if d1 > d0 { (day - d0).num_days() as f64 / (d1 - d0).num_days() as f64 } else { 0.0 };
+            let t = if d1 > d0 {
+                (day - d0).num_days() as f64 / (d1 - d0).num_days() as f64
+            } else {
+                0.0
+            };
             out.push((day, p0 + (p1 - p0) * t));
-            day = if day + chrono::Days::new(7) > today && day < today { today } else { day + chrono::Days::new(7) };
+            day = if day + chrono::Days::new(7) > today && day < today {
+                today
+            } else {
+                day + chrono::Days::new(7)
+            };
         }
         s.save_crypto_prices(asset, &out, "marche")?;
     }
@@ -592,14 +942,35 @@ fn demo_crypto_accounts(s: &Store, coinbase: i64, today: NaiveDate) -> thunes_co
     let txs = s.list_crypto_txs()?;
     let report = tax::analyze(&txs, &s.crypto_prices()?, today);
     let mut accounts: BTreeMap<String, i64> = BTreeMap::from([("coinbase".to_string(), coinbase)]);
-    for (platform, name, institution) in [("binance", "Binance", "Binance"), (PERSONAL, "Portefeuille crypto personnel", "Portefeuille personnel")] {
-        let a = s.create_account(&NewAccount { name: name.into(), institution: institution.into(), kind: AccountKind::Crypto })?;
+    for (platform, name, institution) in [
+        ("binance", "Binance", "Binance"),
+        (
+            PERSONAL,
+            "Portefeuille crypto personnel",
+            "Portefeuille personnel",
+        ),
+    ] {
+        let a = s.create_account(&NewAccount {
+            name: name.into(),
+            institution: institution.into(),
+            kind: AccountKind::Crypto,
+        })?;
         accounts.insert(platform.to_string(), a.id);
     }
-    for (snap, alloc) in report.history.iter().zip(tax::location_costs(&report, &txs)) {
+    for (snap, alloc) in report
+        .history
+        .iter()
+        .zip(tax::location_costs(&report, &txs))
+    {
         for (loc, value) in &snap.by_location {
             if let Some(id) = accounts.get(loc) {
-                s.set_valuation_with_invested(*id, snap.date, *value, Some(alloc.get(loc).copied().unwrap_or(0)), "crypto_historique")?;
+                s.set_valuation_with_invested(
+                    *id,
+                    snap.date,
+                    *value,
+                    Some(alloc.get(loc).copied().unwrap_or(0)),
+                    "crypto_historique",
+                )?;
             }
         }
     }
@@ -608,20 +979,32 @@ fn demo_crypto_accounts(s: &Store, coinbase: i64, today: NaiveDate) -> thunes_co
 
 fn demo_positions(s: &Store, pea: i64, today: NaiveDate) -> thunes_core::Result<()> {
     // Lignes du PEA : cours du jour, et MSCI World mensuel pour les comparaisons.
-    for (isin, q, pru, px) in [("FR001400U5Q4", 4000.0, 5.1, 6.2), ("FR0011871128", 200.0, 45.0, 55.0), ("FR0000120271", 60.0, 52.0, 58.0), ("FR0000120073", 30.0, 150.0, 175.0)] {
+    for (isin, q, pru, px) in [
+        ("FR001400U5Q4", 4000.0, 5.1, 6.2),
+        ("FR0011871128", 200.0, 45.0, 55.0),
+        ("FR0000120271", 60.0, 52.0, 58.0),
+        ("FR0000120073", 30.0, 150.0, 175.0),
+    ] {
         s.ensure_security(isin, "")?;
         s.save_position(pea, isin, q, Some(pru), "saisie")?;
         s.save_security_prices(isin, &[(today, px)], "marche")?;
     }
     s.set_securities_cash(pea, 600_00)?;
-    if let Some(v) = s.list_valuations(pea)?.into_iter().find(|v| v.date == today) {
+    if let Some(v) = s
+        .list_valuations(pea)?
+        .into_iter()
+        .find(|v| v.date == today)
+    {
         s.delete_valuation(v.id)?;
     }
     s.refresh_positions_value(pea, today)?;
     let msci: Vec<(NaiveDate, f64)> = (0..=40u32)
         .map(|m| {
             let date = today.checked_sub_months(Months::new(40 - m)).unwrap();
-            (date, 80.0 * 1.009f64.powi(m as i32) * (1.0 + (m as f64 * 0.9).sin() * 0.03))
+            (
+                date,
+                80.0 * 1.009f64.powi(m as i32) * (1.0 + (m as f64 * 0.9).sin() * 0.03),
+            )
         })
         .collect();
     s.save_security_prices(thunes_core::securities::MSCI_WORLD, &msci, "marche")?;

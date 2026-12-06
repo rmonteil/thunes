@@ -23,11 +23,15 @@ fn blocks<'a>(content: &'a str, name: &str) -> Vec<&'a str> {
     let mut rest = content;
     while let Some(i) = rest.find(&open) {
         let after = &rest[i + open.len()..];
-        let end = [after.find(&close), after.find(&open), after.find("</BANKTRANLIST>")]
-            .into_iter()
-            .flatten()
-            .min()
-            .unwrap_or(after.len());
+        let end = [
+            after.find(&close),
+            after.find(&open),
+            after.find("</BANKTRANLIST>"),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(after.len());
         out.push(&after[..end]);
         rest = &after[end..];
     }
@@ -39,10 +43,17 @@ pub fn parse(content: &str) -> Result<Parsed> {
     let upper_tags = uppercase_tags(content);
     let c = upper_tags.as_str();
     if !c.contains("<OFX>") {
-        return Err(Error::Invalid("fichier OFX invalide : balise <OFX> absente".into()));
+        return Err(Error::Invalid(
+            "fichier OFX invalide : balise <OFX> absente".into(),
+        ));
     }
-    let mut p = Parsed { format: "OFX".into(), ..Default::default() };
-    p.institution = tag(c, "ORG").and_then(|o| guess_institution(&normalize(o))).or_else(|| guess_institution(&normalize(c)));
+    let mut p = Parsed {
+        format: "OFX".into(),
+        ..Default::default()
+    };
+    p.institution = tag(c, "ORG")
+        .and_then(|o| guess_institution(&normalize(o)))
+        .or_else(|| guess_institution(&normalize(c)));
     p.account_hint = tag(c, "ACCTID").map(str::to_owned);
 
     let mut skipped = 0;
@@ -59,10 +70,16 @@ pub fn parse(content: &str) -> Result<Parsed> {
             .map(decode_entities)
             .collect::<Vec<_>>()
             .join(" · ");
-        p.operations.push(ParsedOp { date, label, amount_cents: amount });
+        p.operations.push(ParsedOp {
+            date,
+            label,
+            amount_cents: amount,
+        });
     }
     if skipped > 0 {
-        p.notes.push(format!("{skipped} opération(s) ignorée(s) : date ou montant illisible."));
+        p.notes.push(format!(
+            "{skipped} opération(s) ignorée(s) : date ou montant illisible."
+        ));
     }
     if let Some(bal) = blocks(c, "LEDGERBAL").first() {
         let value = tag(bal, "BALAMT").and_then(parse_amount);
@@ -72,7 +89,11 @@ pub fn parse(content: &str) -> Result<Parsed> {
                 date,
                 value_cents: value,
                 kind: BalanceKind::Closing,
-                evidence: format!("LEDGERBAL {} au {}", tag(bal, "BALAMT").unwrap_or(""), date.format("%d/%m/%Y")),
+                evidence: format!(
+                    "LEDGERBAL {} au {}",
+                    tag(bal, "BALAMT").unwrap_or(""),
+                    date.format("%d/%m/%Y")
+                ),
                 date_guessed: false,
             });
         }
@@ -95,7 +116,11 @@ fn uppercase_tags(content: &str) -> String {
 }
 
 fn decode_entities(s: &str) -> String {
-    s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&apos;", "'").replace("&quot;", "\"")
+    s.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&apos;", "'")
+        .replace("&quot;", "\"")
 }
 
 #[cfg(test)]

@@ -16,7 +16,9 @@ use thunes_core::life_insurance::Union;
 use thunes_core::model::{AccountKind, Cents};
 use thunes_core::people::{Relation, Scope};
 use thunes_core::realestate::Usage;
-use thunes_core::salary::declaration::{self as decl, Child, CryptoYear, Declarant, ForeignAccount, Guide, Inputs, Micro, Rental, Spent};
+use thunes_core::salary::declaration::{
+    self as decl, Child, CryptoYear, Declarant, ForeignAccount, Guide, Inputs, Micro, Rental, Spent,
+};
 use thunes_core::securities::TxKind;
 use thunes_core::{Result, Store};
 
@@ -31,14 +33,32 @@ struct Checks {
 }
 
 fn checks(s: &Store) -> Result<Checks> {
-    Ok(s.get_setting(CHECKS_KEY)?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default())
+    Ok(s.get_setting(CHECKS_KEY)?
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default())
 }
 
 /// Libellé bancaire lisible : sans « PRLV », « CARTE », dates ni numéros,
 /// en minuscules avec majuscules initiales (« Restos du Coeur »).
 fn short(label: &str) -> String {
-    const NOISE: &[&str] = &["PRLV", "PRELEVEMENT", "PRELEV", "CARTE", "CB", "VIR", "VIREMENT", "SEPA", "INST", "DON", "DE", "EUROPEEN", "FACTURE"];
-    const SMALL: &[&str] = &["du", "de", "des", "la", "le", "les", "et", "sans", "pour", "aux", "au"];
+    const NOISE: &[&str] = &[
+        "PRLV",
+        "PRELEVEMENT",
+        "PRELEV",
+        "CARTE",
+        "CB",
+        "VIR",
+        "VIREMENT",
+        "SEPA",
+        "INST",
+        "DON",
+        "DE",
+        "EUROPEEN",
+        "FACTURE",
+    ];
+    const SMALL: &[&str] = &[
+        "du", "de", "des", "la", "le", "les", "et", "sans", "pour", "aux", "au",
+    ];
     let words: Vec<String> = label
         .split_whitespace()
         .filter(|w| w.chars().any(|c| c.is_alphabetic()) && !w.chars().any(|c| c.is_ascii_digit()))
@@ -53,7 +73,8 @@ fn short(label: &str) -> String {
                 w.to_owned()
             } else {
                 let mut c = l.chars();
-                c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+                c.next()
+                    .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
             }
         })
         .collect();
@@ -62,7 +83,8 @@ fn short(label: &str) -> String {
 
 fn title_case(s: &str) -> String {
     let mut c = s.chars();
-    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+    c.next()
+        .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
 fn add(spent: &mut Spent, label: &str, amount: Cents) {
@@ -98,11 +120,17 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         .iter()
         .filter_map(|id| people.iter().find(|p| p.id == *id))
         .map(|p| {
-            let mine: Vec<_> = slips.iter().filter(|x| x.person_id == p.id && x.month.starts_with(&prefix)).collect();
+            let mine: Vec<_> = slips
+                .iter()
+                .filter(|x| x.person_id == p.id && x.month.starts_with(&prefix))
+                .collect();
             let months: BTreeSet<&str> = mine.iter().map(|x| x.month.as_str()).collect();
             let taxable: Cents = mine.iter().filter_map(|x| x.net_taxable_cents).sum();
             let per = ind.ceilings.per.iter().find(|c| c.person_id == Some(p.id));
-            let acts: Vec<_> = activities.iter().filter(|a| a.person_id == p.id && !a.archived).collect();
+            let acts: Vec<_> = activities
+                .iter()
+                .filter(|a| a.person_id == p.id && !a.archived)
+                .collect();
             let micro = acts
                 .iter()
                 .filter(|a| a.regime.is_micro())
@@ -117,8 +145,13 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                         .sum(),
                 })
                 .collect();
-            let pension = retirement.get(&p.id).is_some_and(|r| r.status == thunes_core::retirement::Status::Retraite)
-                || profile.incomes.iter().any(|l| l.kind == IncomeKind::Pension && l.person_id == Some(p.id));
+            let pension = retirement
+                .get(&p.id)
+                .is_some_and(|r| r.status == thunes_core::retirement::Status::Retraite)
+                || profile
+                    .incomes
+                    .iter()
+                    .any(|l| l.kind == IncomeKind::Pension && l.person_id == Some(p.id));
             Declarant {
                 person_id: p.id,
                 name: p.name.clone(),
@@ -145,23 +178,40 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
             person_id: p.id,
             name: p.name.clone(),
             birth_date: p.birth_date,
-            counted: p.in_household && p.age_at(NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or(today)).is_none_or(|a| a < 21),
+            counted: p.in_household
+                && p.age_at(NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or(today))
+                    .is_none_or(|a| a < 21),
             in_household: p.in_household,
         })
         .collect();
-    let has_partner = people.iter().any(|p| p.relation == Relation::Conjoint && p.in_household && p.death_date.is_none() && !p.archived);
+    let has_partner = people.iter().any(|p| {
+        p.relation == Relation::Conjoint && p.in_household && p.death_date.is_none() && !p.archived
+    });
     let concubins = has_partner && s.couple_union()? == Some(Union::Concubin);
     let single_parent = ht.estimate.as_ref().is_some_and(|e| e.single_parent);
 
     // Opérations de l'année, sur les comptes du périmètre.
-    let ops: Vec<_> = s.operations_since(NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or(today))?.into_iter().filter(|o| in_year(o.date)).collect();
+    let ops: Vec<_> = s
+        .operations_since(NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or(today))?
+        .into_iter()
+        .filter(|o| in_year(o.date))
+        .collect();
     let cats = Categorizer::new(&profile.category_rules).categorize(&ops);
-    let (mut donations, mut home_help, mut childcare, mut alimony) = (Spent::default(), Spent::default(), Spent::default(), Spent::default());
+    let (mut donations, mut home_help, mut childcare, mut alimony) = (
+        Spent::default(),
+        Spent::default(),
+        Spent::default(),
+        Spent::default(),
+    );
     let (mut alimony_received, mut union_dues) = (Spent::default(), Spent::default());
     let mut aid = 0;
     let mut home_help_advance = false;
     let mut foreign_interest = 0;
-    let foreign_ids: BTreeSet<i64> = accounts.iter().filter(|a| decl::is_foreign_bank(&a.institution, &a.name)).map(|a| a.id).collect();
+    let foreign_ids: BTreeSet<i64> = accounts
+        .iter()
+        .filter(|a| decl::is_foreign_bank(&a.institution, &a.name))
+        .map(|a| a.id)
+        .collect();
     let mut active_ids: BTreeSet<i64> = BTreeSet::new();
     for (o, c) in ops.iter().zip(&cats) {
         active_ids.insert(o.account_id);
@@ -173,7 +223,9 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
             let amount = (o.amount_cents as f64 * w(o.account_id)).round() as Cents;
             if decl::is_alimony(&label) {
                 add(&mut alimony_received, &label, amount);
-            } else if foreign_ids.contains(&o.account_id) && thunes_core::finance::categorize::normalize(&label).contains("INTERET") {
+            } else if foreign_ids.contains(&o.account_id)
+                && thunes_core::finance::categorize::normalize(&label).contains("INTERET")
+            {
                 foreign_interest += amount;
             }
             continue;
@@ -188,7 +240,8 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         } else if decl::is_childcare(&label) {
             add(&mut childcare, &label, amount);
         } else if decl::is_home_help(&label) {
-            home_help_advance |= thunes_core::finance::categorize::normalize(&label).contains("AVANCE IMMEDIATE");
+            home_help_advance |=
+                thunes_core::finance::categorize::normalize(&label).contains("AVANCE IMMEDIATE");
             add(&mut home_help, &label, amount);
         } else if *c == OpCategory::Depense(ExpenseKind::Dons) {
             if decl::is_aid_charity(&label) {
@@ -200,29 +253,52 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
 
     // Loyers de l'année (mêmes chiffres que Revenus du patrimoine) et intérêts d'emprunt des biens loués.
     let passive = crate::passive::report_for(s, scope, today)?;
-    let rents_cents = passive.years.iter().find(|y| y.year == year).map_or(0, |y| y.split.rents_cents);
+    let rents_cents = passive
+        .years
+        .iter()
+        .find(|y| y.year == year)
+        .map_or(0, |y| y.split.rents_cents);
     let rents_from_budget = passive.rents.source == thunes_core::passive::Source::Budget;
     let rentals: Vec<Rental> = s
         .list_properties()?
         .iter()
         .filter(|p| p.usage == Usage::Locatif && w(p.account_id) > 0.0)
         .map(|p| {
-            let rows: Vec<_> = p.loans.iter().flat_map(|l| l.schedule()).filter(|r| in_year(r.date)).collect();
+            let rows: Vec<_> = p
+                .loans
+                .iter()
+                .flat_map(|l| l.schedule())
+                .filter(|r| in_year(r.date))
+                .collect();
             let k = w(p.account_id);
             Rental {
-                name: accounts.iter().find(|a| a.id == p.account_id).map_or_else(String::new, |a| a.name.clone()),
-                interest_cents: (rows.iter().map(|r| r.interest_cents).sum::<Cents>() as f64 * k).round() as Cents,
-                insurance_cents: (rows.iter().map(|r| r.insurance_cents).sum::<Cents>() as f64 * k).round() as Cents,
+                name: accounts
+                    .iter()
+                    .find(|a| a.id == p.account_id)
+                    .map_or_else(String::new, |a| a.name.clone()),
+                interest_cents: (rows.iter().map(|r| r.interest_cents).sum::<Cents>() as f64 * k)
+                    .round() as Cents,
+                insurance_cents: (rows.iter().map(|r| r.insurance_cents).sum::<Cents>() as f64 * k)
+                    .round() as Cents,
             }
         })
         .collect();
 
     // Dividendes et coupons bruts sur compte-titres (le PEA n'a rien à déclarer).
-    let kind_of: HashMap<i64, (AccountKind, bool)> =
-        accounts.iter().map(|a| (a.id, (a.kind, decl::is_foreign_bank(&a.institution, &a.name)))).collect();
+    let kind_of: HashMap<i64, (AccountKind, bool)> = accounts
+        .iter()
+        .map(|a| {
+            (
+                a.id,
+                (a.kind, decl::is_foreign_bank(&a.institution, &a.name)),
+            )
+        })
+        .collect();
     let (mut div_fr, mut div_foreign, mut foreign_sales) = (0, 0, 0);
     for t in s.list_sec_txs(None)?.iter().filter(|t| in_year(t.date)) {
-        let Some((kind, foreign)) = kind_of.get(&t.account_id) else { continue };
+        let Some((kind, foreign)) = kind_of.get(&t.account_id) else {
+            continue;
+        };
         if *kind != AccountKind::Cto || w(t.account_id) <= 0.0 {
             continue;
         }
@@ -235,40 +311,83 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         if t.kind != TxKind::Dividende {
             continue;
         }
-        let gross = (t.gross_cents.unwrap_or(t.net_cents + t.tax_cents) as f64 * w(t.account_id)).round() as Cents;
-        if *foreign { div_foreign += gross } else { div_fr += gross }
+        let gross = (t.gross_cents.unwrap_or(t.net_cents + t.tax_cents) as f64 * w(t.account_id))
+            .round() as Cents;
+        if *foreign {
+            div_foreign += gross
+        } else {
+            div_fr += gross
+        }
     }
 
     // Cryptos : plus-values de l'année et plateformes étrangères (3916-bis).
     let (crypto, mut platforms) = match crate::crypto::compute(s) {
         Ok((report, _)) => (
-            report.years.iter().find(|y| y.year == year).map(|y| CryptoYear {
-                gain_cents: y.box_3an_cents,
-                loss_cents: y.box_3bn_cents,
-                cessions: y.cessions.len(),
-                exempt: y.exempt,
-            }),
-            report.platforms.iter().filter(|p| decl::is_foreign_crypto(p)).map(|p| title_case(p)).collect::<Vec<_>>(),
+            report
+                .years
+                .iter()
+                .find(|y| y.year == year)
+                .map(|y| CryptoYear {
+                    gain_cents: y.box_3an_cents,
+                    loss_cents: y.box_3bn_cents,
+                    cessions: y.cessions.len(),
+                    exempt: y.exempt,
+                }),
+            report
+                .platforms
+                .iter()
+                .filter(|p| decl::is_foreign_crypto(p))
+                .map(|p| title_case(p))
+                .collect::<Vec<_>>(),
         ),
         Err(_) => (None, vec![]),
     };
     let live = |a: &&thunes_core::model::Account| !a.archived && w(a.id) > 0.0;
-    for a in accounts.iter().filter(live).filter(|a| a.kind == AccountKind::Crypto) {
-        let name = if a.institution.is_empty() { &a.name } else { &a.institution };
-        if decl::is_foreign_crypto(name) && !platforms.iter().any(|p| p.eq_ignore_ascii_case(name)) {
+    for a in accounts
+        .iter()
+        .filter(live)
+        .filter(|a| a.kind == AccountKind::Crypto)
+    {
+        let name = if a.institution.is_empty() {
+            &a.name
+        } else {
+            &a.institution
+        };
+        if decl::is_foreign_crypto(name) && !platforms.iter().any(|p| p.eq_ignore_ascii_case(name))
+        {
             platforms.push(name.clone());
         }
     }
     // Comptes fermés dans l'année : ils se déclarent aussi.
-    let declared = |a: &&thunes_core::model::Account| (!a.archived || active_ids.contains(&a.id)) && w(a.id) > 0.0;
+    let declared = |a: &&thunes_core::model::Account| {
+        (!a.archived || active_ids.contains(&a.id)) && w(a.id) > 0.0
+    };
     let foreign_accounts = accounts
         .iter()
         .filter(declared)
-        .filter(|a| !matches!(a.kind, AccountKind::Crypto | AccountKind::Immobilier | AccountKind::Credit))
-        .filter(|a| decl::is_foreign_bank(&a.institution, &a.name))
-        .map(|a| ForeignAccount { account_id: Some(a.id), name: a.name.clone(), institution: a.institution.clone() })
+        .filter(|a| {
+            !matches!(
+                a.kind,
+                AccountKind::Crypto | AccountKind::Immobilier | AccountKind::Credit
+            )
+        })
+        // Un compte en devise est presque toujours tenu à l'étranger (Wise, Revolut…) :
+        // en cas de doute, le déclarer ne coûte rien.
+        .filter(|a| {
+            decl::is_foreign_bank(&a.institution, &a.name) || decl::is_foreign_currency(&a.currency)
+        })
+        .map(|a| ForeignAccount {
+            account_id: Some(a.id),
+            name: a.name.clone(),
+            institution: a.institution.clone(),
+        })
         .collect();
-    let holds = |kinds: &[AccountKind]| accounts.iter().filter(live).any(|a| kinds.contains(&a.kind));
+    let holds = |kinds: &[AccountKind]| {
+        accounts
+            .iter()
+            .filter(live)
+            .any(|a| kinds.contains(&a.kind))
+    };
 
     Ok(Inputs {
         year,
@@ -296,7 +415,12 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         union_dues,
         foreign_interest_cents: foreign_interest,
         foreign_sales,
-        holds_livrets: holds(&[AccountKind::LivretA, AccountKind::Ldds, AccountKind::Lep, AccountKind::LivretJeune]),
+        holds_livrets: holds(&[
+            AccountKind::LivretA,
+            AccountKind::Ldds,
+            AccountKind::Lep,
+            AccountKind::LivretJeune,
+        ]),
         holds_pea: holds(&[AccountKind::Pea, AccountKind::PeaPme]),
         holds_life_insurance: holds(&[AccountKind::AssuranceVie]),
     })
@@ -325,7 +449,10 @@ pub fn declaration_check(state: State<'_, AppState>, id: String, done: bool) -> 
     state.with_store(|s| {
         let mut c = checks(s)?;
         if c.year != year {
-            c = Checks { year, done: BTreeSet::new() };
+            c = Checks {
+                year,
+                done: BTreeSet::new(),
+            };
         }
         if done {
             c.done.insert(id.clone());

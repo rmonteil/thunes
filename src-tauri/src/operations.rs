@@ -11,7 +11,11 @@ use thunes_core::{Error, Result};
 use crate::AppState;
 
 #[tauri::command]
-pub fn operations_overview(state: State<'_, AppState>, scope: Option<Scope>, filter: Option<Filter>) -> Result<Overview> {
+pub fn operations_overview(
+    state: State<'_, AppState>,
+    scope: Option<Scope>,
+    filter: Option<Filter>,
+) -> Result<Overview> {
     let scope = scope.unwrap_or_default();
     let filter = filter.unwrap_or_default();
     state.with_store(|s| {
@@ -34,12 +38,18 @@ pub fn set_operations_category(
 ) -> Result<usize> {
     let cat = match category.as_deref() {
         None | Some("") => None,
-        Some(k) => Some(ledger::parse_category_key(k).ok_or_else(|| Error::Invalid(format!("catégorie inconnue : {k}")))?),
+        Some(k) => Some(
+            ledger::parse_category_key(k)
+                .ok_or_else(|| Error::Invalid(format!("catégorie inconnue : {k}")))?,
+        ),
     };
     state.with_store(|s| {
-        if let (Some(pattern), Some(c)) = (rule.as_deref().map(str::trim).filter(|p| p.len() >= 3), cat) {
+        if let (Some(pattern), Some(c)) =
+            (rule.as_deref().map(str::trim).filter(|p| p.len() >= 3), cat)
+        {
             let mut profile = s.finance_profile()?;
-            profile.category_rules = ledger::with_rule(&profile.category_rules, None, &Rule::contains(pattern, c));
+            profile.category_rules =
+                ledger::with_rule(&profile.category_rules, None, &Rule::contains(pattern, c));
             s.save_finance_profile(&profile)?;
         }
         s.set_operations_category(&ids, cat)
@@ -57,14 +67,23 @@ pub struct PartInput {
 
 /// Ventile une opération sur plusieurs catégories (`parts` absent : annule la ventilation).
 #[tauri::command]
-pub fn set_operation_splits(state: State<'_, AppState>, id: i64, parts: Option<Vec<PartInput>>) -> Result<()> {
+pub fn set_operation_splits(
+    state: State<'_, AppState>,
+    id: i64,
+    parts: Option<Vec<PartInput>>,
+) -> Result<()> {
     let parts = parts
         .map(|ps| {
             ps.into_iter()
                 .map(|p| {
-                    let category = ledger::parse_category_key(&p.category)
-                        .ok_or_else(|| Error::Invalid("choisis une catégorie pour chaque part".into()))?;
-                    Ok(SplitPart { amount_cents: p.amount_cents, category, note: p.note })
+                    let category = ledger::parse_category_key(&p.category).ok_or_else(|| {
+                        Error::Invalid("choisis une catégorie pour chaque part".into())
+                    })?;
+                    Ok(SplitPart {
+                        amount_cents: p.amount_cents,
+                        category,
+                        note: p.note,
+                    })
                 })
                 .collect::<Result<Vec<_>>>()
         })
@@ -74,7 +93,12 @@ pub fn set_operation_splits(state: State<'_, AppState>, id: i64, parts: Option<V
 
 /// Ajoute et retire des étiquettes sur des opérations.
 #[tauri::command]
-pub fn edit_operations_tags(state: State<'_, AppState>, ids: Vec<i64>, add: Vec<String>, remove: Vec<String>) -> Result<usize> {
+pub fn edit_operations_tags(
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    add: Vec<String>,
+    remove: Vec<String>,
+) -> Result<usize> {
     state.with_store(|s| s.edit_operations_tags(&ids, &add, &remove))
 }
 
@@ -101,7 +125,13 @@ pub fn preview_category_rule(
     state.with_store(|s| {
         let rows = s.all_operation_rows()?;
         let rules = s.finance_profile()?.category_rules;
-        Ok(ledger::rule_preview(&rows, &rules, index, &rule, reclassify.unwrap_or(false)))
+        Ok(ledger::rule_preview(
+            &rows,
+            &rules,
+            index,
+            &rule,
+            reclassify.unwrap_or(false),
+        ))
     })
 }
 
@@ -109,13 +139,27 @@ pub fn preview_category_rule(
 /// Avec `reclassify`, les opérations visées classées à la main repassent sur la règle.
 /// Rend le nombre d'opérations reclassées.
 #[tauri::command]
-pub fn save_category_rule(state: State<'_, AppState>, rule: Rule, index: Option<usize>, reclassify: Option<bool>) -> Result<usize> {
+pub fn save_category_rule(
+    state: State<'_, AppState>,
+    rule: Rule,
+    index: Option<usize>,
+    reclassify: Option<bool>,
+) -> Result<usize> {
     rule.validate()?;
-    let rule = Rule { pattern: rule.pattern.trim().to_owned(), except: rule.except.map(|e| e.trim().to_owned()).filter(|e| !e.is_empty()), ..rule };
+    let rule = Rule {
+        pattern: rule.pattern.trim().to_owned(),
+        except: rule
+            .except
+            .map(|e| e.trim().to_owned())
+            .filter(|e| !e.is_empty()),
+        ..rule
+    };
     state.with_store(|s| {
         let mut profile = s.finance_profile()?;
         if index.is_some_and(|i| i >= profile.category_rules.len()) {
-            return Err(Error::Invalid("cette règle n'existe plus : rouvre la liste des règles".into()));
+            return Err(Error::Invalid(
+                "cette règle n'existe plus : rouvre la liste des règles".into(),
+            ));
         }
         profile.category_rules = ledger::with_rule(&profile.category_rules, index, &rule);
         s.save_finance_profile(&profile)?;
@@ -130,16 +174,26 @@ pub fn save_category_rule(state: State<'_, AppState>, rule: Rule, index: Option<
 /// Boîte « À revoir » : nouvelles opérations à valider et règles proposées
 /// d'après les reclassements à la main.
 #[tauri::command]
-pub fn operations_review(state: State<'_, AppState>, scope: Option<Scope>) -> Result<thunes_core::review::Review> {
+pub fn operations_review(
+    state: State<'_, AppState>,
+    scope: Option<Scope>,
+) -> Result<thunes_core::review::Review> {
     let scope = scope.unwrap_or_default();
     let today = chrono::Local::now().date_naive();
     state.with_store(|s| {
         let rows = s.all_operation_rows()?;
         let rules = s.finance_profile()?.category_rules;
         let cats = ledger::categorize_all(&rows, &rules);
-        let allowed = s.owner_shares(&scope)?.into_iter().filter(|(_, w)| *w > 0.0).map(|(id, _)| id).collect();
+        let allowed = s
+            .owner_shares(&scope)?
+            .into_iter()
+            .filter(|(_, w)| *w > 0.0)
+            .map(|(id, _)| id)
+            .collect();
         let st = s.review_state()?;
-        Ok(thunes_core::review::review(&rows, &cats, &rules, &st, &allowed, today, 200))
+        Ok(thunes_core::review::review(
+            &rows, &cats, &rules, &st, &allowed, today, 200,
+        ))
     })
 }
 

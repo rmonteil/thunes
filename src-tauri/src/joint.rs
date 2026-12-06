@@ -55,7 +55,10 @@ fn profile_incomes(s: &Store) -> Result<HashMap<i64, Cents>> {
             *out.entry(p).or_default() += monthly;
         }
     }
-    Ok(out.into_iter().map(|(k, v)| (k, v.round() as Cents)).collect())
+    Ok(out
+        .into_iter()
+        .map(|(k, v)| (k, v.round() as Cents))
+        .collect())
 }
 
 /// Tout ce qu'il faut pour l'écran, calculé en une fois.
@@ -69,13 +72,18 @@ fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
         None => None,
     };
     let balance = match &account {
-        Some(a) => s.latest_value(a.id)?.map(|(date, cents)| Balance { date, cents }),
+        Some(a) => s
+            .latest_value(a.id)?
+            .map(|(date, cents)| Balance { date, cents }),
         None => None,
     };
     let rules = s.finance_profile()?.category_rules;
     let since = today.checked_sub_months(Months::new(25)).unwrap_or(today);
     let ops = s.operations_since(since)?;
-    let activity = account.as_ref().map(|a| joint::activity(a.id, &ops, &rules, today)).unwrap_or_default();
+    let activity = account
+        .as_ref()
+        .map(|a| joint::activity(a.id, &ops, &rules, today))
+        .unwrap_or_default();
 
     let mut plans = s.joint_plans()?;
     if let Some(a) = &account {
@@ -115,7 +123,8 @@ fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
                 .persons
                 .iter()
                 .map(|id| {
-                    let prev = previous.and_then(|p| p.contributions.iter().find(|c| c.person_id == *id));
+                    let prev =
+                        previous.and_then(|p| p.contributions.iter().find(|c| c.person_id == *id));
                     Participant {
                         person_id: *id,
                         // Les revenus du budget (Budget › Vue d'ensemble, « Mon budget ») font foi : un
@@ -156,7 +165,10 @@ fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
         plan,
         draft,
         recommendation,
-        activity: activity.into_iter().filter(|m| m.month >= keep_from).collect(),
+        activity: activity
+            .into_iter()
+            .filter(|m| m.month >= keep_from)
+            .collect(),
         reviews: reviews.into_iter().rev().collect(),
         plans: plans.into_iter().rev().collect(),
         profile_incomes: incomes,
@@ -209,6 +221,11 @@ pub fn delete_joint_plan(state: State<'_, AppState>, month: String) -> Result<Jo
 }
 
 #[tauri::command]
-pub fn set_joint_paid(state: State<'_, AppState>, month: String, person_id: i64, paid: bool) -> Result<()> {
+pub fn set_joint_paid(
+    state: State<'_, AppState>,
+    month: String,
+    person_id: i64,
+    paid: bool,
+) -> Result<()> {
     state.with_store(|s| s.set_joint_paid(&month, person_id, paid))
 }

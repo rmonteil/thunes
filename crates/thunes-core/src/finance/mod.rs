@@ -19,9 +19,9 @@ use std::collections::{BTreeMap, HashMap};
 use chrono::{Datelike, Months, NaiveDate};
 use serde::Serialize;
 
+use crate::loan::LoanMonth;
 use crate::model::{Account, AccountKind, Category, Cents, Valuation};
 use crate::projection::default_assumption;
-use crate::loan::LoanMonth;
 use crate::realestate::{Property, Usage};
 use categorize::{KindAmount, Operation, Spending};
 use profile::{ExpenseKind, FinanceProfile, IncomeKind, SavingsSource};
@@ -482,10 +482,20 @@ pub struct InsightAction {
 
 impl InsightAction {
     fn view(label: &str, view: &str, tab: Option<&str>) -> Option<Self> {
-        Some(Self { label: label.into(), view: Some(view.into()), tab: tab.map(Into::into), ..Default::default() })
+        Some(Self {
+            label: label.into(),
+            view: Some(view.into()),
+            tab: tab.map(Into::into),
+            ..Default::default()
+        })
     }
     fn account(label: &str, account_id: i64, field: &str) -> Option<Self> {
-        Some(Self { label: label.into(), account_id: Some(account_id), field: Some(field.into()), ..Default::default() })
+        Some(Self {
+            label: label.into(),
+            account_id: Some(account_id),
+            field: Some(field.into()),
+            ..Default::default()
+        })
     }
 }
 
@@ -560,7 +570,11 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
     if spending.months.len() >= MIN_REAL_MONTHS && spending.avg_income_cents > 0 {
         // Les échéances de prêt sont des dépenses dans les relevés ; leur part
         // « capital » enrichit pourtant (la dette baisse) : on la rajoute.
-        let paid = spending.avg_by_expense.iter().find(|k| k.kind == ExpenseKind::CreditImmo).map_or(0, |k| k.amount_cents);
+        let paid = spending
+            .avg_by_expense
+            .iter()
+            .find(|k| k.kind == ExpenseKind::CreditImmo)
+            .map_or(0, |k| k.amount_cents);
         let principal = budget.loan_principal_monthly_cents.clamp(0, paid);
         let monthly = spending.avg_income_cents - spending.avg_expense_cents + principal;
         return SavingsRate {
@@ -574,7 +588,11 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
     }
     // Mesure sur le patrimoine exploitable : 6 mois connus dont 3 avec un mouvement
     // (sinon les relevés sont trop rares pour refléter l'épargne réelle).
-    let active = measured.months.iter().filter(|m| !m.unknown && m.savings_cents != 0).count();
+    let active = measured
+        .months
+        .iter()
+        .filter(|m| !m.unknown && m.savings_cents != 0)
+        .count();
     let usable = measured.months_known >= 6 && active >= 3 && budget.has_incomes;
     if let (Some(avg), true) = (measured.monthly_avg_cents, usable) {
         return SavingsRate {
@@ -596,11 +614,19 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
             loan_principal_cents: budget.loan_principal_monthly_cents,
         };
     }
-    SavingsRate { rate: None, monthly_cents: 0, income_monthly_cents: 0, source: Source::Aucune, months: 0, loan_principal_cents: 0 }
+    SavingsRate {
+        rate: None,
+        monthly_cents: 0,
+        income_monthly_cents: 0,
+        source: Source::Aucune,
+        months: 0,
+        loan_principal_cents: 0,
+    }
 }
 
 fn expense_basis(budget: &Budget, spending: &Spending) -> ExpenseBasis {
-    if spending.months.len() >= MIN_REAL_MONTHS || (!budget.has_expenses && spending.operations > 0) {
+    if spending.months.len() >= MIN_REAL_MONTHS || (!budget.has_expenses && spending.operations > 0)
+    {
         let essential = spending
             .avg_by_expense
             .iter()
@@ -620,7 +646,11 @@ fn expense_basis(budget: &Budget, spending: &Spending) -> ExpenseBasis {
             source: Source::Budget,
         };
     }
-    ExpenseBasis { monthly_cents: 0, essential_monthly_cents: 0, source: Source::Aucune }
+    ExpenseBasis {
+        monthly_cents: 0,
+        essential_monthly_cents: 0,
+        source: Source::Aucune,
+    }
 }
 
 // ------------------------------------------------------------------ séries
@@ -668,7 +698,8 @@ impl Track<'_> {
     }
 
     fn loan_at(&self, date: NaiveDate) -> f64 {
-        self.property.map_or(0.0, |p| p.loan_remaining_cents(date) as f64 * self.weight)
+        self.property
+            .map_or(0.0, |p| p.loan_remaining_cents(date) as f64 * self.weight)
     }
 
     /// Valeur brute pondérée (bien entier × poids pour l'immobilier).
@@ -702,7 +733,10 @@ fn tracks<'a>(inp: &Inputs<'a>) -> Vec<Track<'a>> {
             Some(Track {
                 account: a,
                 points: vals.iter().map(|v| (v.date, v.value_cents)).collect(),
-                invested: vals.iter().filter_map(|v| Some((v.date, v.invested_cents?))).collect(),
+                invested: vals
+                    .iter()
+                    .filter_map(|v| Some((v.date, v.invested_cents?)))
+                    .collect(),
                 property: props.get(&a.id).copied(),
                 weight,
             })
@@ -731,7 +765,11 @@ fn household_factor(inp: &Inputs) -> f64 {
         inp.profile
             .incomes
             .iter()
-            .filter_map(|l| l.person_id.filter(|p| pred(*p)).map(|_| l.frequency.monthly(l.amount_cents)))
+            .filter_map(|l| {
+                l.person_id
+                    .filter(|p| pred(*p))
+                    .map(|_| l.frequency.monthly(l.amount_cents))
+            })
             .sum()
     };
     let total = personal(&|p| inp.household.contains(&p));
@@ -739,7 +777,11 @@ fn household_factor(inp: &Inputs) -> f64 {
     if total > 0.0 {
         mine / total
     } else {
-        let n = inp.persons.iter().filter(|p| inp.household.contains(p)).count();
+        let n = inp
+            .persons
+            .iter()
+            .filter(|p| inp.household.contains(p))
+            .count();
         n as f64 / inp.household.len() as f64
     }
 }
@@ -803,25 +845,49 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
         recurring_income_monthly_cents: c(recurring),
         variable_income_monthly_cents: c(variable),
         passive_income_monthly_cents: c(passive),
-        income_by_kind: sort(by_income.into_iter().map(|(kind, v)| KindAmount { kind, amount_cents: c(v) }).collect()),
+        income_by_kind: sort(
+            by_income
+                .into_iter()
+                .map(|(kind, v)| KindAmount {
+                    kind,
+                    amount_cents: c(v),
+                })
+                .collect(),
+        ),
         expenses_monthly_cents: c(expenses),
         essential_monthly_cents: c(essential),
         discretionary_monthly_cents: c(expenses - essential),
-        expenses_by_kind: sort(by_expense.into_iter().map(|(kind, v)| KindAmount { kind, amount_cents: c(v) }).collect()),
+        expenses_by_kind: sort(
+            by_expense
+                .into_iter()
+                .map(|(kind, v)| KindAmount {
+                    kind,
+                    amount_cents: c(v),
+                })
+                .collect(),
+        ),
         auto_loan_monthly_cents: c(auto_loans),
         loan_principal_monthly_cents: c(principal),
         loan_interest_monthly_cents: month.interest_cents,
         loan_insurance_monthly_cents: month.insurance_cents,
         loan_account_ids: tracks
             .iter()
-            .filter(|t| t.weight > 0.0 && t.property.is_some_and(|p| p.loan_month(inp.today).total_cents() > 0))
+            .filter(|t| {
+                t.weight > 0.0
+                    && t.property
+                        .is_some_and(|p| p.loan_month(inp.today).total_cents() > 0)
+            })
             .map(|t| t.account.id)
             .collect(),
         savings_capacity_monthly_cents: c(income - expenses),
         remaining_to_live_monthly_cents: c(income - essential),
-        savings_rate: (expenses > 0.0).then_some(()).and(ratio(income - expenses + principal, income)),
+        savings_rate: (expenses > 0.0)
+            .then_some(())
+            .and(ratio(income - expenses + principal, income)),
         max_savings_rate: ratio(income - essential + principal, income),
-        savings_rate_without_bonus: (expenses > 0.0).then_some(()).and(ratio(recurring - expenses + principal, recurring)),
+        savings_rate_without_bonus: (expenses > 0.0)
+            .then_some(())
+            .and(ratio(recurring - expenses + principal, recurring)),
         has_incomes: income > 0.0,
         has_expenses: expenses > 0.0,
     }
@@ -830,7 +896,11 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
 /// Capital remboursé sur le dernier mois (part épargne des mensualités).
 fn loan_principal(tracks: &[Track], today: NaiveDate) -> f64 {
     let before = today.checked_sub_months(Months::new(1)).unwrap_or(today);
-    tracks.iter().filter(|t| t.property.is_some()).map(|t| t.loan_at(before) - t.loan_at(today)).sum()
+    tracks
+        .iter()
+        .filter(|t| t.property.is_some())
+        .map(|t| t.loan_at(before) - t.loan_at(today))
+        .sum()
 }
 
 /// Échéance du mois de tous les biens (capital, intérêts, assurance), à la quote-part.
@@ -851,11 +921,18 @@ fn month_start(d: NaiveDate) -> NaiveDate {
 }
 
 /// Épargne constituée entre deux dates, et comptes impossibles à mesurer.
-fn saved_between(tracks: &[Track], start: NaiveDate, end: NaiveDate, excluded: &mut Vec<String>) -> (f64, bool) {
+fn saved_between(
+    tracks: &[Track],
+    start: NaiveDate,
+    end: NaiveDate,
+    excluded: &mut Vec<String>,
+) -> (f64, bool) {
     let mut total = 0.0;
     let mut any_known = false;
     for t in tracks {
-        let Some(first) = t.first_date() else { continue };
+        let Some(first) = t.first_date() else {
+            continue;
+        };
         if let Some(p) = t.property {
             // Capital remboursé + apport à l'achat.
             any_known |= first <= start;
@@ -896,10 +973,17 @@ fn measured(tracks: &[Track], today: NaiveDate, income_monthly: f64) -> Measured
     let mut excluded = vec![];
     let mut months = vec![];
     for i in (1..=12u32).rev() {
-        let start = current.checked_sub_months(Months::new(i)).unwrap_or(current);
+        let start = current
+            .checked_sub_months(Months::new(i))
+            .unwrap_or(current);
         let end = start.checked_add_months(Months::new(1)).unwrap_or(current);
         // Différence entre la veille du mois et son dernier jour.
-        let (saved, known) = saved_between(tracks, start.pred_opt().unwrap_or(start), end.pred_opt().unwrap_or(end), &mut excluded);
+        let (saved, known) = saved_between(
+            tracks,
+            start.pred_opt().unwrap_or(start),
+            end.pred_opt().unwrap_or(end),
+            &mut excluded,
+        );
         months.push(MonthSavings {
             month: format!("{:04}-{:02}", start.year(), start.month()),
             savings_cents: if known { c(saved) } else { 0 },
@@ -949,7 +1033,10 @@ fn wealth(tracks: &[Track], today: NaiveDate) -> Wealth {
     }
     let mut by_category: Vec<_> = by_cat
         .into_iter()
-        .map(|(kind, v)| KindAmount { kind, amount_cents: c(v) })
+        .map(|(kind, v)| KindAmount {
+            kind,
+            amount_cents: c(v),
+        })
         .filter(|k| k.amount_cents != 0)
         .collect();
     by_category.sort_by_key(|k| std::cmp::Reverse(k.amount_cents));
@@ -972,7 +1059,11 @@ fn wealth(tracks: &[Track], today: NaiveDate) -> Wealth {
 pub fn borrowable(monthly: f64, annual_rate: f64, years: u32) -> f64 {
     let n = years as f64 * 12.0;
     let r = annual_rate / 12.0;
-    if r == 0.0 { monthly * n } else { monthly * (1.0 - (1.0 + r).powf(-n)) / r }
+    if r == 0.0 {
+        monthly * n
+    } else {
+        monthly * (1.0 - (1.0 + r).powf(-n)) / r
+    }
 }
 
 /// Taux supposés pour la capacité d'emprunt (courtiers, novembre 2026 : 3,7 %
@@ -990,16 +1081,28 @@ pub fn borrowable_insured(monthly: f64, annual_rate: f64, years: u32) -> f64 {
 /// Revenus retenus pour le taux d'endettement, calculé comme les banques :
 /// revenus avant impôt à la source, loyers comptés à 70 %.
 pub fn debt_income_cents(budget: &Budget, withholding_monthly_cents: Cents) -> Cents {
-    let rents: Cents = budget.income_by_kind.iter().filter(|k| k.kind == IncomeKind::Loyers).map(|k| k.amount_cents).sum();
-    budget.income_monthly_cents + withholding_monthly_cents.max(0) - c(rents as f64 * (1.0 - DEBT_RENT_SHARE))
+    let rents: Cents = budget
+        .income_by_kind
+        .iter()
+        .filter(|k| k.kind == IncomeKind::Loyers)
+        .map(|k| k.amount_cents)
+        .sum();
+    budget.income_monthly_cents + withholding_monthly_cents.max(0)
+        - c(rents as f64 * (1.0 - DEBT_RENT_SHARE))
 }
 
 /// Part des loyers retenue par les banques (vacance, charges).
 pub const DEBT_RENT_SHARE: f64 = 0.70;
 /// Libellé de la base du taux d'endettement.
-pub const DEBT_INCOME_BASIS: &str = "calculé comme les banques : revenus avant impôt, 70 % des loyers";
+pub const DEBT_INCOME_BASIS: &str =
+    "calculé comme les banques : revenus avant impôt, 70 % des loyers";
 
-fn debt(tracks: &[Track], budget: &Budget, today: NaiveDate, withholding_monthly_cents: Cents) -> Debt {
+fn debt(
+    tracks: &[Track],
+    budget: &Budget,
+    today: NaiveDate,
+    withholding_monthly_cents: Cents,
+) -> Debt {
     let mut loans = vec![];
     let mut property_value = 0.0;
     for t in tracks {
@@ -1014,7 +1117,11 @@ fn debt(tracks: &[Track], budget: &Budget, today: NaiveDate, withholding_monthly
             loans.push(LoanLine {
                 account_id: t.account.id,
                 name: if p.loans.len() > 1 {
-                    let label = if l.label.trim().is_empty() { format!("prêt {}", i + 1) } else { l.label.trim().to_owned() };
+                    let label = if l.label.trim().is_empty() {
+                        format!("prêt {}", i + 1)
+                    } else {
+                        l.label.trim().to_owned()
+                    };
                     format!("{} · {label}", t.account.name)
                 } else {
                     t.account.name.clone()
@@ -1046,11 +1153,15 @@ fn debt(tracks: &[Track], budget: &Budget, today: NaiveDate, withholding_monthly
         ratio: ratio(monthly as f64, income),
         limit: DEBT_RATIO_LIMIT,
         remaining_cents: remaining,
-        loan_to_value: (remaining > 0).then_some(()).and(ratio(remaining as f64, property_value)),
+        loan_to_value: (remaining > 0)
+            .then_some(())
+            .and(ratio(remaining as f64, property_value)),
         loans,
         extra_capacity_monthly_cents: extra,
-        borrowing_capacity_20y_cents: extra.map(|m| c(borrowable_insured(m as f64, ASSUMED_MORTGAGE_RATE_20Y, 20))),
-        borrowing_capacity_25y_cents: extra.map(|m| c(borrowable_insured(m as f64, ASSUMED_MORTGAGE_RATE, 25))),
+        borrowing_capacity_20y_cents: extra
+            .map(|m| c(borrowable_insured(m as f64, ASSUMED_MORTGAGE_RATE_20Y, 20))),
+        borrowing_capacity_25y_cents: extra
+            .map(|m| c(borrowable_insured(m as f64, ASSUMED_MORTGAGE_RATE, 25))),
         assumed_rate: ASSUMED_MORTGAGE_RATE,
     }
 }
@@ -1118,7 +1229,12 @@ fn ifi(tracks: &[Track], today: NaiveDate) -> Ifi {
         }
     }
     let taxable = c((gross - allowance - debts).max(0.0));
-    Ifi { taxable_cents: taxable, duty_cents: ifi_duty(taxable), main_home_allowance_cents: c(allowance), debts_cents: c(debts) }
+    Ifi {
+        taxable_cents: taxable,
+        duty_cents: ifi_duty(taxable),
+        main_home_allowance_cents: c(allowance),
+        debts_cents: c(debts),
+    }
 }
 
 // ------------------------------------------------------------------ rendement
@@ -1173,10 +1289,18 @@ fn account_flows(t: &Track, today: NaiveDate) -> Option<Vec<(NaiveDate, f64)>> {
 
 /// Versements (positif) tirés des flux d'un TRI, sans la valeur finale.
 fn deposits_of(flows: &[(NaiveDate, f64)]) -> Vec<(NaiveDate, f64)> {
-    flows[..flows.len().saturating_sub(1)].iter().map(|(d, v)| (*d, -v)).collect()
+    flows[..flows.len().saturating_sub(1)]
+        .iter()
+        .map(|(d, v)| (*d, -v))
+        .collect()
 }
 
-fn returns(tracks: &[Track], today: NaiveDate, inflation: f64, msci: Option<&BTreeMap<NaiveDate, f64>>) -> Returns {
+fn returns(
+    tracks: &[Track],
+    today: NaiveDate,
+    inflation: f64,
+    msci: Option<&BTreeMap<NaiveDate, f64>>,
+) -> Returns {
     let mut accounts = vec![];
     let mut all_flows = vec![];
     let (mut wsum, mut vsum) = (0.0, 0.0);
@@ -1194,9 +1318,20 @@ fn returns(tracks: &[Track], today: NaiveDate, inflation: f64, msci: Option<&BTr
         let irr = flows.as_deref().and_then(xirr);
         let compare = flows.as_deref().and_then(|f| {
             let last = f.last()?.1;
-            let deposits: Vec<(NaiveDate, f64)> = deposits_of(f).into_iter().map(|(d, v)| (d, v * t.weight)).collect();
-            let tax = (t.account.kind == AccountKind::Cto).then_some(crate::securities::perf::FLAT_TAX_2026);
-            crate::securities::perf::compare(&deposits, last * t.weight, today, inflation, msci, tax)
+            let deposits: Vec<(NaiveDate, f64)> = deposits_of(f)
+                .into_iter()
+                .map(|(d, v)| (d, v * t.weight))
+                .collect();
+            let tax = (t.account.kind == AccountKind::Cto)
+                .then_some(crate::securities::perf::FLAT_TAX_2026);
+            crate::securities::perf::compare(
+                &deposits,
+                last * t.weight,
+                today,
+                inflation,
+                msci,
+                tax,
+            )
         });
         if let Some(f) = flows {
             all_flows.extend(f.into_iter().map(|(d, v)| (d, v * t.weight)));
@@ -1218,10 +1353,21 @@ fn returns(tracks: &[Track], today: NaiveDate, inflation: f64, msci: Option<&BTr
     let compare = (!all_flows.is_empty())
         .then(|| {
             all_flows.sort_by_key(|f| f.0);
-            let value: f64 = all_flows.iter().filter(|f| f.0 == today && f.1 > 0.0).map(|f| f.1).sum();
-            let deposits: Vec<(NaiveDate, f64)> = all_flows.iter().filter(|f| !(f.0 == today && f.1 > 0.0)).map(|(d, v)| (*d, -v)).collect();
+            let value: f64 = all_flows
+                .iter()
+                .filter(|f| f.0 == today && f.1 > 0.0)
+                .map(|f| f.1)
+                .sum();
+            let deposits: Vec<(NaiveDate, f64)> = all_flows
+                .iter()
+                .filter(|f| !(f.0 == today && f.1 > 0.0))
+                .map(|(d, v)| (*d, -v))
+                .collect();
             // Que des comptes-titres : la ligne après flat tax vaut aussi pour le total.
-            let tax = accounts.iter().all(|a| a.kind == AccountKind::Cto).then_some(crate::securities::perf::FLAT_TAX_2026);
+            let tax = accounts
+                .iter()
+                .all(|a| a.kind == AccountKind::Cto)
+                .then_some(crate::securities::perf::FLAT_TAX_2026);
             crate::securities::perf::compare(&deposits, value, today, inflation, msci, tax)
         })
         .flatten();
@@ -1238,7 +1384,12 @@ fn returns(tracks: &[Track], today: NaiveDate, inflation: f64, msci: Option<&BTr
 
 // ------------------------------------------------------------------ frais
 
-fn fees(tracks: &[Track], profile: &FinanceProfile, line_fees: &BTreeMap<i64, f64>, today: NaiveDate) -> Fees {
+fn fees(
+    tracks: &[Track],
+    profile: &FinanceProfile,
+    line_fees: &BTreeMap<i64, f64>,
+    today: NaiveDate,
+) -> Fees {
     let mut lines = vec![];
     for t in tracks.iter().filter(|t| is_market(t.account.kind)) {
         let value = t.net(today);
@@ -1311,8 +1462,12 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
             },
         }
     };
-    for t in tracks.iter().filter(|t| !t.account.archived && matches!(t.account.kind, AccountKind::Pea | AccountKind::PeaPme)) {
-        *pea_used.entry((holder(t.account.id), t.account.kind)).or_default() += used_of(t).0;
+    for t in tracks.iter().filter(|t| {
+        !t.account.archived && matches!(t.account.kind, AccountKind::Pea | AccountKind::PeaPme)
+    }) {
+        *pea_used
+            .entry((holder(t.account.id), t.account.kind))
+            .or_default() += used_of(t).0;
     }
     for t in tracks.iter().filter(|t| !t.account.archived) {
         let kind = t.account.kind;
@@ -1323,9 +1478,16 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
             let room = match kind {
                 AccountKind::Pea | AccountKind::PeaPme => {
                     let pea = pea_used.get(&(h, AccountKind::Pea)).copied().unwrap_or(0);
-                    let pme = pea_used.get(&(h, AccountKind::PeaPme)).copied().unwrap_or(0);
+                    let pme = pea_used
+                        .get(&(h, AccountKind::PeaPme))
+                        .copied()
+                        .unwrap_or(0);
                     let global = PEA_GLOBAL_CEILING_CENTS - pea - pme;
-                    if kind == AccountKind::Pea { (limit - used).min(global) } else { global }
+                    if kind == AccountKind::Pea {
+                        (limit - used).min(global)
+                    } else {
+                        global
+                    }
                 }
                 _ => limit - used,
             }
@@ -1344,7 +1506,11 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         if maturity_years(kind).is_none() {
             continue;
         }
-        let typed = inp.profile.accounts.get(&t.account.id).and_then(|m| m.opened_on);
+        let typed = inp
+            .profile
+            .accounts
+            .get(&t.account.id)
+            .and_then(|m| m.opened_on);
         let opened = typed.or_else(|| t.first_date());
         let matures = opened.and_then(|o| matures_on(kind, o));
         let mature = matures.is_some_and(|m| m <= today);
@@ -1378,7 +1544,12 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     let hh = household_factor(inp);
     // Les bulletins de paie donnent le vrai net imposable : ils remplacent les
     // salaires et primes du budget de la personne.
-    let from_slips: Vec<i64> = inp.salary_taxable.keys().copied().filter(|p| inp.persons.contains(p)).collect();
+    let from_slips: Vec<i64> = inp
+        .salary_taxable
+        .keys()
+        .copied()
+        .filter(|p| inp.persons.contains(p))
+        .collect();
     for p in &from_slips {
         let annual = inp.salary_taxable[p] as f64;
         let e = pro.entry(Some(*p)).or_default();
@@ -1387,18 +1558,31 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     }
     // Les factures donnent le vrai revenu d'indépendant (après abattement micro) :
     // elles remplacent la ligne « Revenu d'indépendant » du budget.
-    let from_invoices: Vec<i64> = inp.freelance_pro.keys().copied().filter(|p| inp.persons.contains(p)).collect();
+    let from_invoices: Vec<i64> = inp
+        .freelance_pro
+        .keys()
+        .copied()
+        .filter(|p| inp.persons.contains(p))
+        .collect();
     for p in &from_invoices {
         let annual = inp.freelance_pro[p] as f64;
         let e = pro.entry(Some(*p)).or_default();
         e.0 += annual;
         e.1 += annual;
     }
-    for l in inp.profile.incomes.iter().filter(|l| l.kind.is_professional()) {
-        if l.kind != IncomeKind::Independant && l.person_id.is_some_and(|p| from_slips.contains(&p)) {
+    for l in inp
+        .profile
+        .incomes
+        .iter()
+        .filter(|l| l.kind.is_professional())
+    {
+        if l.kind != IncomeKind::Independant && l.person_id.is_some_and(|p| from_slips.contains(&p))
+        {
             continue;
         }
-        if l.kind == IncomeKind::Independant && l.person_id.is_some_and(|p| from_invoices.contains(&p)) {
+        if l.kind == IncomeKind::Independant
+            && l.person_id.is_some_and(|p| from_invoices.contains(&p))
+        {
             continue;
         }
         let f = line_factor(l.person_id, inp, hh);
@@ -1419,8 +1603,16 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     // Versements de l'année sur les PER de chaque titulaire.
     let mut paid: BTreeMap<Option<i64>, Cents> = BTreeMap::new();
     for t in tracks.iter().filter(|t| t.account.kind == AccountKind::Per) {
-        let opened = inp.profile.accounts.get(&t.account.id).and_then(|m| m.opened_on);
-        let p = crate::deposits::paid_in_year(&t.invested, today.year(), opened.is_some_and(|o| o.year() == today.year()));
+        let opened = inp
+            .profile
+            .accounts
+            .get(&t.account.id)
+            .and_then(|m| m.opened_on);
+        let p = crate::deposits::paid_in_year(
+            &t.invested,
+            today.year(),
+            opened.is_some_and(|o| o.year() == today.year()),
+        );
         *paid.entry(holder(t.account.id)).or_default() += p;
     }
     let mut per: Vec<PerCeiling> = pro
@@ -1442,22 +1634,37 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     // PER sans titulaire connu : versements attribués au premier plafond qui ne les a pas déjà.
     if let Some(p) = paid.get(&None).copied().filter(|p| *p > 0)
         && !per.iter().any(|x| x.person_id.is_none())
-        && let Some(first) = per.first_mut() {
-            first.paid_this_year_cents += p;
-            first.room_cents = (first.ceiling_cents - first.paid_this_year_cents).max(0);
-        }
-    Ceilings { accounts, maturities, per }
+        && let Some(first) = per.first_mut()
+    {
+        first.paid_this_year_cents += p;
+        first.room_cents = (first.ceiling_cents - first.paid_this_year_cents).max(0);
+    }
+    Ceilings {
+        accounts,
+        maturities,
+        per,
+    }
 }
 
 // ------------------------------------------------------------------ diversification
 
 fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diversification {
     let net = wealth.net_cents as f64;
-    let cat = |k: Category| wealth.by_category.iter().find(|x| x.kind == k).map_or(0, |x| x.amount_cents) as f64;
+    let cat = |k: Category| {
+        wealth
+            .by_category
+            .iter()
+            .find(|x| x.kind == k)
+            .map_or(0, |x| x.amount_cents) as f64
+    };
     let market = cat(Category::Bourse) + cat(Category::AssuranceRetraite);
     let mut inst: BTreeMap<String, (f64, f64)> = BTreeMap::new();
     for t in tracks.iter().filter(|t| t.property.is_none()) {
-        let name = if t.account.institution.trim().is_empty() { "Sans établissement".to_string() } else { t.account.institution.trim().to_string() };
+        let name = if t.account.institution.trim().is_empty() {
+            "Sans établissement".to_string()
+        } else {
+            t.account.institution.trim().to_string()
+        };
         let e = inst.entry(name).or_default();
         let v = t.net(today);
         e.1 += v;
@@ -1465,7 +1672,11 @@ fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diver
         // comptes courants, PEL et autres livrets bancaires.
         if matches!(
             t.account.kind,
-            AccountKind::CompteCourant | AccountKind::Pel | AccountKind::Cel | AccountKind::LivretJeune | AccountKind::AutreLivret
+            AccountKind::CompteCourant
+                | AccountKind::Pel
+                | AccountKind::Cel
+                | AccountKind::LivretJeune
+                | AccountKind::AutreLivret
         ) {
             e.0 += v;
         }
@@ -1487,7 +1698,9 @@ fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diver
         real_estate_share: ratio(wealth.real_estate_net_cents as f64, net),
         market_share: ratio(market, net),
         crypto_share: ratio(cat(Category::Crypto), net),
-        largest_category_share: largest.as_ref().and_then(|l| ratio(l.amount_cents as f64, net)),
+        largest_category_share: largest
+            .as_ref()
+            .and_then(|l| ratio(l.amount_cents as f64, net)),
         largest_category: largest,
         institutions,
     }
@@ -1524,7 +1737,10 @@ fn fire(
     fees: &Fees,
 ) -> Fire {
     let p = inp.profile;
-    let annual = p.fire_annual_spending_cents.map(|x| x as f64).unwrap_or(expenses.monthly_cents as f64 * 12.0);
+    let annual = p
+        .fire_annual_spending_cents
+        .map(|x| x as f64)
+        .unwrap_or(expenses.monthly_cents as f64 * 12.0);
     let target = annual / p.withdrawal_rate;
     let assets = if p.fire_include_main_residence {
         wealth.net_cents as f64
@@ -1534,7 +1750,10 @@ fn fire(
     // Rendement attendu des actifs retenus.
     let (mut w, mut v) = (0.0, 0.0);
     for t in tracks {
-        if !p.fire_include_main_residence && t.property.is_some_and(|pr| pr.usage == Usage::ResidencePrincipale) {
+        if !p.fire_include_main_residence
+            && t.property
+                .is_some_and(|pr| pr.usage == Usage::ResidencePrincipale)
+        {
             continue;
         }
         let val = t.net(inp.today);
@@ -1544,19 +1763,36 @@ fn fire(
         }
     }
     // Rendement net des frais réels des placements.
-    let nominal = if v > 0.0 { w / v - fees.annual_cents as f64 / v } else { 0.0 };
+    let nominal = if v > 0.0 {
+        w / v - fees.annual_cents as f64 / v
+    } else {
+        0.0
+    };
     let real = (1.0 + nominal) / (1.0 + p.inflation) - 1.0;
     // Mesure exploitable : au moins 6 mois connus, dont 3 avec un mouvement
     // (sinon les relevés sont trop rares pour refléter l'épargne réelle).
-    let active = measured.months.iter().filter(|m| !m.unknown && m.savings_cents != 0).count();
-    let usable = measured.monthly_avg_cents.filter(|_| measured.months_known >= 6 && active >= 3);
+    let active = measured
+        .months
+        .iter()
+        .filter(|m| !m.unknown && m.savings_cents != 0)
+        .count();
+    let usable = measured
+        .monthly_avg_cents
+        .filter(|_| measured.months_known >= 6 && active >= 3);
     let (monthly, source) = match (p.savings_source, usable) {
         // Automatique : le taux d'épargne de référence (opérations, patrimoine ou budget).
         (SavingsSource::Auto, _) if savings.source != Source::Aucune => (
             savings.monthly_cents as f64,
-            if savings.source == Source::Budget { SavingsSource::Declared } else { SavingsSource::Measured },
+            if savings.source == Source::Budget {
+                SavingsSource::Declared
+            } else {
+                SavingsSource::Measured
+            },
         ),
-        (SavingsSource::Declared, _) | (SavingsSource::Auto, None) => (budget.savings_capacity_monthly_cents as f64, SavingsSource::Declared),
+        (SavingsSource::Declared, _) | (SavingsSource::Auto, None) => (
+            budget.savings_capacity_monthly_cents as f64,
+            SavingsSource::Declared,
+        ),
         (_, Some(m)) => (m as f64, SavingsSource::Measured),
         (SavingsSource::Measured, None) => (0.0, SavingsSource::Measured),
     };
@@ -1568,7 +1804,8 @@ fn fire(
         if plans.is_empty() {
             return target;
         }
-        let streams: Vec<&crate::retirement::PensionStream> = plans.iter().map(|pl| pl.stopping_in(date.year())).collect();
+        let streams: Vec<&crate::retirement::PensionStream> =
+            plans.iter().map(|pl| pl.stopping_in(date.year())).collect();
         crate::retirement::required_capital(annual, p.withdrawal_rate, real, date, &streams)
     };
     let target_now = required_at(inp.today);
@@ -1587,7 +1824,11 @@ fn fire(
                 a = a * (1.0 + r) + monthly + extra;
                 // Objectif recalculé chaque trimestre (il bouge lentement).
                 if m % 3 == 0 {
-                    need = required_at(inp.today.checked_add_months(Months::new(m)).unwrap_or(inp.today));
+                    need = required_at(
+                        inp.today
+                            .checked_add_months(Months::new(m))
+                            .unwrap_or(inp.today),
+                    );
                 }
             }
             if a >= need {
@@ -1599,15 +1840,25 @@ fn fire(
     let months = months_to(0.0);
     let with_100 = months_to(100_00.0);
     let fire_date = months.and_then(|m| inp.today.checked_add_months(Months::new(m)));
-    let planned: Vec<&crate::retirement::PensionStream> = plans.iter().map(|pl| &pl.planned).collect();
+    let planned: Vec<&crate::retirement::PensionStream> =
+        plans.iter().map(|pl| &pl.planned).collect();
     let pension_total: Cents = planned.iter().map(|s| s.monthly_net_cents).sum();
     let last_start = planned.iter().map(|s| s.start).max();
     // « Coast FIRE » : sans plus rien verser, atteindre l'objectif au départ à la retraite prévu.
     let (coast, coast_age) = match (last_start, inp.age) {
         (Some(last), Some(age)) if last > inp.today => {
             let years = (last - inp.today).num_days() as f64 / 365.25;
-            let need = crate::retirement::required_capital(annual, p.withdrawal_rate, real, last, &planned);
-            (Some(c(need / (1.0 + real).powf(years))), Some(age + years.round() as u32))
+            let need = crate::retirement::required_capital(
+                annual,
+                p.withdrawal_rate,
+                real,
+                last,
+                &planned,
+            );
+            (
+                Some(c(need / (1.0 + real).powf(years))),
+                Some(age + years.round() as u32),
+            )
         }
         (None, Some(a)) if a < 64 => (Some(c(target / (1.0 + real).powi(64 - a as i32))), Some(64)),
         _ => (None, None),
@@ -1626,7 +1877,12 @@ fn fire(
         pension_monthly_cents: (!plans.is_empty()).then_some(pension_total),
         pension_start: planned.iter().map(|s| s.start).min(),
         target_at_fire_cents: at_fire.map(|d| c(required_at(d))),
-        pension_at_fire_monthly_cents: at_fire.map(|d| plans.iter().map(|pl| pl.stopping_in(d.year()).monthly_net_cents).sum()),
+        pension_at_fire_monthly_cents: at_fire.map(|d| {
+            plans
+                .iter()
+                .map(|pl| pl.stopping_in(d.year()).monthly_net_cents)
+                .sum()
+        }),
         coast_age,
         assets_cents: c(assets),
         progress: ratio(assets, target),
@@ -1672,7 +1928,9 @@ pub fn euros(cents: Cents) -> String {
 
 fn peers(age: Option<u32>, wealth: &Wealth) -> Option<Peers> {
     let age = age?;
-    let (_, _, bracket, median) = INSEE_MEDIAN_BY_AGE.iter().find(|(lo, hi, _, _)| (*lo..=*hi).contains(&age))?;
+    let (_, _, bracket, median) = INSEE_MEDIAN_BY_AGE
+        .iter()
+        .find(|(lo, hi, _, _)| (*lo..=*hi).contains(&age))?;
     Some(Peers {
         age,
         bracket,
@@ -1708,16 +1966,28 @@ fn health(
             label: "Épargne de précaution",
             score: lin(m, 0.0, emergency.target_months.max(1.0)),
             weight: 20.0,
-            detail: format!("{} de dépenses (cible {})", months_str(m), months_str(emergency.target_months)),
+            detail: format!(
+                "{} de dépenses (cible {})",
+                months_str(m),
+                months_str(emergency.target_months)
+            ),
         });
     }
     if let Some(r) = debt.ratio {
         parts.push(ScorePart {
             key: "endettement",
             label: "Endettement",
-            score: if r <= 0.25 { 1.0 } else { 1.0 - lin(r, 0.25, 0.50) },
+            score: if r <= 0.25 {
+                1.0
+            } else {
+                1.0 - lin(r, 0.25, 0.50)
+            },
             weight: 20.0,
-            detail: format!("{} des revenus avant impôt (limite {})", pct(r), pct(DEBT_RATIO_LIMIT)),
+            detail: format!(
+                "{} des revenus avant impôt (limite {})",
+                pct(r),
+                pct(DEBT_RATIO_LIMIT)
+            ),
         });
     }
     if let Some(p) = peers {
@@ -1758,7 +2028,9 @@ fn health(
         });
     }
     let total_w: f64 = parts.iter().map(|p| p.weight).sum();
-    let score = (parts.len() >= 3).then(|| (parts.iter().map(|p| p.score * p.weight).sum::<f64>() / total_w * 100.0).round() as u32);
+    let score = (parts.len() >= 3).then(|| {
+        (parts.iter().map(|p| p.score * p.weight).sum::<f64>() / total_w * 100.0).round() as u32
+    });
     Health { score, parts }
 }
 
@@ -1780,7 +2052,13 @@ fn insights(
     let mut out = vec![];
     macro_rules! push {
         ($l:expr, $t:expr, $d:expr $(,)?) => {
-            out.push(Insight { level: $l, title: $t, detail: $d, action: None, source: None })
+            out.push(Insight {
+                level: $l,
+                title: $t,
+                detail: $d,
+                action: None,
+                source: None,
+            })
         };
     }
     // La source se pose sur la dernière alerte ajoutée.
@@ -1806,7 +2084,11 @@ fn insights(
             push!(
                 Level::Info,
                 format!("Tu pourrais épargner jusqu'à {}", pct(max)),
-                format!("Tu épargnes {} ; {} par mois partent en dépenses non contraintes.", pct(rate), euros(gap)),
+                format!(
+                    "Tu épargnes {} ; {} par mois partent en dépenses non contraintes.",
+                    pct(rate),
+                    euros(gap)
+                ),
             );
         }
     }
@@ -1817,48 +2099,155 @@ fn insights(
         _ => None,
     };
     if let (Some(declared), Some(real), Some(by)) = (budget.savings_rate, savings.rate, measured_by)
-        && declared - real > 0.10 {
-            let detail = if savings.source == Source::Operations && budget.has_expenses && spending.avg_expense_cents > budget.expenses_monthly_cents * 115 / 100 {
-                format!("Budget : {} d'épargne ; mesuré sur {by} : {}. Tu dépenses {} par mois en moyenne contre {} prévus : complète ton budget.", pct(declared), pct(real), euros(spending.avg_expense_cents), euros(budget.expenses_monthly_cents))
-            } else {
-                format!("Budget : {} d'épargne ; mesuré sur {by} : {}. Des dépenses manquent sans doute dans ton budget.", pct(declared), pct(real))
-            };
-            push!(Level::Warning, "Ton épargne réelle est sous ton budget".into(), detail);
-            act!(InsightAction::view("Comparer prévu et réel", "budget", Some("flux")));
-        }
+        && declared - real > 0.10
+    {
+        let detail = if savings.source == Source::Operations
+            && budget.has_expenses
+            && spending.avg_expense_cents > budget.expenses_monthly_cents * 115 / 100
+        {
+            format!(
+                "Budget : {} d'épargne ; mesuré sur {by} : {}. Tu dépenses {} par mois en moyenne contre {} prévus : complète ton budget.",
+                pct(declared),
+                pct(real),
+                euros(spending.avg_expense_cents),
+                euros(budget.expenses_monthly_cents)
+            )
+        } else {
+            format!(
+                "Budget : {} d'épargne ; mesuré sur {by} : {}. Des dépenses manquent sans doute dans ton budget.",
+                pct(declared),
+                pct(real)
+            )
+        };
+        push!(
+            Level::Warning,
+            "Ton épargne réelle est sous ton budget".into(),
+            detail
+        );
+        act!(InsightAction::view(
+            "Comparer prévu et réel",
+            "budget",
+            Some("flux")
+        ));
+    }
     if let Some(m) = emergency.months {
         if m < 3.0 {
-            push!(Level::Warning, "Épargne de précaution trop faible".into(), format!("{} de dépenses de côté ; il manque {} pour atteindre {}.", months_str(m), euros(emergency.gap_cents.max(0)), months_str(emergency.target_months)));
-            act!(InsightAction::view("Voir mon plan d'épargne", "objectifs", Some("plan")));
+            push!(
+                Level::Warning,
+                "Épargne de précaution trop faible".into(),
+                format!(
+                    "{} de dépenses de côté ; il manque {} pour atteindre {}.",
+                    months_str(m),
+                    euros(emergency.gap_cents.max(0)),
+                    months_str(emergency.target_months)
+                )
+            );
+            act!(InsightAction::view(
+                "Voir mon plan d'épargne",
+                "objectifs",
+                Some("plan")
+            ));
         } else if m > emergency.target_months * 2.0 && emergency.gap_cents < 0 {
-            push!(Level::Info, "Beaucoup de liquidités qui dorment".into(), format!("{} au-delà de ta cible de précaution pourraient être investis.", euros(-emergency.gap_cents)));
+            push!(
+                Level::Info,
+                "Beaucoup de liquidités qui dorment".into(),
+                format!(
+                    "{} au-delà de ta cible de précaution pourraient être investis.",
+                    euros(-emergency.gap_cents)
+                )
+            );
         } else if m >= emergency.target_months {
-            push!(Level::Good, "Épargne de précaution au complet".into(), format!("{} de dépenses couvertes.", months_str(m)));
+            push!(
+                Level::Good,
+                "Épargne de précaution au complet".into(),
+                format!("{} de dépenses couvertes.", months_str(m))
+            );
         }
     }
     if let Some(r) = debt.ratio {
         if r > DEBT_RATIO_LIMIT {
-            push!(Level::Warning, "Taux d'endettement au-dessus de 35 %".into(), format!("{} de tes revenus partent en crédits ({DEBT_INCOME_BASIS}) : au-delà de 35 % (assurance comprise), la plupart des banques refusent un nouveau prêt.", pct(r)));
+            push!(
+                Level::Warning,
+                "Taux d'endettement au-dessus de 35 %".into(),
+                format!(
+                    "{} de tes revenus partent en crédits ({DEBT_INCOME_BASIS}) : au-delà de 35 % (plafond fixé aux banques par le Haut Conseil de stabilité financière), la plupart refusent un nouveau prêt.",
+                    pct(r)
+                )
+            );
+            src!("hcsf");
         } else if let Some(cap) = debt.borrowing_capacity_25y_cents.filter(|c| *c > 10_000_00) {
-            push!(Level::Info, "Capacité d'emprunt".into(), format!("Endettement {} : tu pourrais encore emprunter environ {} sur 25 ans (taux {}).", pct(r), euros(cap), format!("{:.1} %", debt.assumed_rate * 100.0).replace('.', ",")));
+            push!(
+                Level::Info,
+                "Capacité d'emprunt".into(),
+                format!(
+                    "Endettement {} : tu pourrais encore emprunter environ {} sur 25 ans (taux {}).",
+                    pct(r),
+                    euros(cap),
+                    format!("{:.1} %", debt.assumed_rate * 100.0).replace('.', ",")
+                )
+            );
+            src!("hcsf");
         }
     }
     if let Some(p) = fire.progress {
         if p >= 1.0 {
-            push!(Level::Good, "Indépendance financière atteinte".into(), format!("Ton patrimoine peut verser {} par mois selon la règle des {}.", euros(fire.passive_income_monthly_cents), pct(fire.withdrawal_rate)));
+            push!(
+                Level::Good,
+                "Indépendance financière atteinte".into(),
+                format!(
+                    "Ton patrimoine peut verser {} par mois selon la règle des {}.",
+                    euros(fire.passive_income_monthly_cents),
+                    pct(fire.withdrawal_rate)
+                )
+            );
         } else if let (Some(d), Some(saved)) = (fire.fire_date, fire.months_saved_per_100) {
-            push!(Level::Info, format!("Indépendance financière vers {}", d.year()), format!("{} de l'objectif ({}). Épargner 100 € de plus par mois te ferait gagner {} mois.", pct(p), euros(fire.target_cents), saved));
-            act!(InsightAction::view("Voir mes objectifs", "objectifs", Some("plan")));
+            push!(
+                Level::Info,
+                format!("Indépendance financière vers {}", d.year()),
+                format!(
+                    "{} de l'objectif ({}). Épargner 100 € de plus par mois te ferait gagner {} mois.",
+                    pct(p),
+                    euros(fire.target_cents),
+                    saved
+                )
+            );
+            act!(InsightAction::view(
+                "Voir mes objectifs",
+                "objectifs",
+                Some("plan")
+            ));
         }
     }
     for f in fees.accounts.iter().filter(|f| f.fee >= 0.01) {
-        push!(Level::Warning, format!("Frais élevés sur {}", f.name), format!("{:.2} %/an, soit {} par an et environ {} de manque à gagner sur 20 ans.", f.fee * 100.0, euros(f.annual_cents), euros(f.cost_20y_cents)).replace('.', ","));
-        act!(InsightAction::account("Vérifier les frais", f.account_id, "fee"));
+        push!(
+            Level::Warning,
+            format!("Frais élevés sur {}", f.name),
+            format!(
+                "{:.2} %/an, soit {} par an et environ {} de manque à gagner sur 20 ans.",
+                f.fee * 100.0,
+                euros(f.annual_cents),
+                euros(f.cost_20y_cents)
+            )
+            .replace('.', ",")
+        );
+        act!(InsightAction::account(
+            "Vérifier les frais",
+            f.account_id,
+            "fee"
+        ));
     }
     for cl in &ceilings.accounts {
         if cl.fill >= 0.999 {
-            push!(Level::Info, format!("{} au plafond", cl.name), "Les nouveaux versements devront aller ailleurs (assurance vie, PEA…).".into());
-            act!(InsightAction::view("Voir les plafonds", "patrimoine", Some("comptes")));
+            push!(
+                Level::Info,
+                format!("{} au plafond", cl.name),
+                "Les nouveaux versements devront aller ailleurs (assurance vie, PEA…).".into()
+            );
+            act!(InsightAction::view(
+                "Voir les plafonds",
+                "patrimoine",
+                Some("comptes")
+            ));
             src!(ceiling_source(cl.kind));
         }
     }
@@ -1866,20 +2255,39 @@ fn insights(
         match (m.matures_on, m.mature) {
             (Some(d), false) if (d - today).num_days() <= 365 => {
                 push!(
-                Level::Info,
-                format!("{} passe un cap fiscal le {}", m.name, d.format("%d/%m/%Y")),
-                if m.kind == AccountKind::AssuranceVie { "Après 8 ans : abattement annuel de 4 600 € (9 200 € pour un couple) sur les gains retirés.".into() } else { "Après 5 ans : retraits possibles sans clôturer le PEA, gains soumis aux seuls prélèvements sociaux.".into() },
-            );
-                src!(if m.kind == AccountKind::AssuranceVie { "assurance_vie" } else { "pea_impot" });
+                    Level::Info,
+                    format!("{} passe un cap fiscal le {}", m.name, d.format("%d/%m/%Y")),
+                    if m.kind == AccountKind::AssuranceVie {
+                        "Après 8 ans : abattement annuel de 4 600 € (9 200 € pour un couple) sur les gains retirés.".into()
+                    } else {
+                        "Après 5 ans : retraits possibles sans clôturer le PEA, gains soumis aux seuls prélèvements sociaux.".into()
+                    },
+                );
+                src!(if m.kind == AccountKind::AssuranceVie {
+                    "assurance_vie"
+                } else {
+                    "pea_impot"
+                });
             }
             _ => {}
         }
     }
     if let Some(cs) = div.crypto_share.filter(|c| *c > 0.15) {
-        push!(Level::Warning, "Forte exposition crypto".into(), format!("{} de ton patrimoine net, sur un actif très volatil.", pct(cs)));
+        push!(
+            Level::Warning,
+            "Forte exposition crypto".into(),
+            format!(
+                "{} de ton patrimoine net, sur un actif très volatil.",
+                pct(cs)
+            )
+        );
     }
     for i in div.institutions.iter().filter(|i| i.over_guarantee) {
-        push!(Level::Warning, format!("Plus de 100 000 € de dépôts chez {}", i.institution), "La garantie des dépôts couvre 100 000 € par personne et par banque.".into());
+        push!(
+            Level::Warning,
+            format!("Plus de 100 000 € de dépôts chez {}", i.institution),
+            "La garantie des dépôts couvre 100 000 € par personne et par banque.".into()
+        );
         src!("fgdr");
     }
     out.sort_by_key(|i| match i.level {
@@ -1899,16 +2307,28 @@ fn balance_forecast(inp: &Inputs, tracks: &[Track]) -> forecast::Forecast {
         .filter_map(|t| Some((t.account.id, *t.points.last()?)))
         .collect();
     let cats = categorize::Categorizer::new(&inp.profile.category_rules).categorize(inp.operations);
-    forecast::forecast(inp.accounts, &balances, inp.operations, &cats, inp.weights, inp.today)
+    forecast::forecast(
+        inp.accounts,
+        &balances,
+        inp.operations,
+        &cats,
+        inp.weights,
+        inp.today,
+    )
 }
-
 
 // ------------------------------------------------------------------ assemblage
 
 pub fn indicators(inp: &Inputs) -> Indicators {
     let tracks = tracks(inp);
     let budget = budget(inp, &tracks);
-    let spending = categorize::spending(inp.operations, inp.weights, &inp.profile.category_rules, inp.today, 12);
+    let spending = categorize::spending(
+        inp.operations,
+        inp.weights,
+        &inp.profile.category_rules,
+        inp.today,
+        12,
+    );
     let measured = measured(&tracks, inp.today, budget.income_monthly_cents as f64);
     let wealth = wealth(&tracks, inp.today);
 
@@ -1920,7 +2340,11 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let reserved: f64 = tracks
         .iter()
         .filter(|t| is_liquid(t.account.kind))
-        .filter_map(|t| inp.reserved.get(&t.account.id).map(|r| (*r as f64 * t.weight).min(t.gross(inp.today).max(0.0))))
+        .filter_map(|t| {
+            inp.reserved
+                .get(&t.account.id)
+                .map(|r| (*r as f64 * t.weight).min(t.gross(inp.today).max(0.0)))
+        })
         .sum();
     let liquid = wealth.liquid_cents - c(reserved);
     let emergency = Emergency {
@@ -1938,25 +2362,61 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         .iter()
         .filter(|t| t.account.kind.is_cash() && t.account.kind != AccountKind::CompteCourant)
         .map(|t| {
-            let (rate, source) = crate::passive::rates::livret_rate(t.account.kind, inp.today, inp.profile.accounts.get(&t.account.id));
-            LivretRate { account_id: t.account.id, rate, source }
+            let (rate, source) = crate::passive::rates::livret_rate(
+                t.account.kind,
+                inp.today,
+                inp.profile.accounts.get(&t.account.id),
+            );
+            LivretRate {
+                account_id: t.account.id,
+                rate,
+                source,
+            }
         })
         .collect();
     let fees = fees(&tracks, inp.profile, inp.line_fees, inp.today);
-    let fire = fire(inp, &tracks, &wealth, &budget, &measured, &expenses, &savings, &fees);
+    let fire = fire(
+        inp, &tracks, &wealth, &budget, &measured, &expenses, &savings, &fees,
+    );
     let ceilings = ceilings(&tracks, inp);
     let diversification = diversification(&tracks, &wealth, inp.today);
     let runway = Runway {
         liquid_months: emergency.months,
-        financial_months: ratio(wealth.financial_cents.max(0) as f64, expenses.essential_monthly_cents as f64),
+        financial_months: ratio(
+            wealth.financial_cents.max(0) as f64,
+            expenses.essential_monthly_cents as f64,
+        ),
     };
     // La médiane Insee porte sur des ménages : pas de comparaison pour une personne seule
     // d'un foyer qui en compte plusieurs.
     let individual = inp.persons.len() == 1 && inp.household.len() > 1;
-    let peers = if individual { None } else { peers(inp.age, &wealth) };
-    let health = health(&savings, &emergency, &debt, &fees, &diversification, peers.as_ref(), &fire);
+    let peers = if individual {
+        None
+    } else {
+        peers(inp.age, &wealth)
+    };
+    let health = health(
+        &savings,
+        &emergency,
+        &debt,
+        &fees,
+        &diversification,
+        peers.as_ref(),
+        &fire,
+    );
     let ifi = ifi(&tracks, inp.today);
-    let mut insights = insights(&budget, &savings, &spending, &emergency, &debt, &fire, &fees, &ceilings, &diversification, inp.today);
+    let mut insights = insights(
+        &budget,
+        &savings,
+        &spending,
+        &emergency,
+        &debt,
+        &fire,
+        &fees,
+        &ceilings,
+        &diversification,
+        inp.today,
+    );
     if ifi.taxable_cents >= IFI_THRESHOLD_CENTS {
         insights.push(Insight {
             level: Level::Warning,
