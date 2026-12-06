@@ -36,3 +36,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 flate2 = "1"
 
 
+
+[dev-dependencies]
+# Application simulée pour tester les outils de l'assistant sur un vrai coffre
+tauri = { version = "2", features = ["tray-icon", "test"] }
+tempfile = "3"

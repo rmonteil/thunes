@@ -1,5 +1,6 @@
 //! Couche Tauri : expose le cœur métier (`thunes-core`) à l'interface.
 
+mod assistant;
 mod background;
 mod crypto;
 mod declaration;
@@ -611,6 +612,10 @@ pub fn run() {
             background::set_discreet_mode,
             background::set_autostart,
             background::test_reminder,
+            assistant::assistant_settings,
+            assistant::assistant_save,
+            assistant::assistant_detect,
+            assistant::assistant_ask,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");

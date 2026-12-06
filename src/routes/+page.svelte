@@ -45,6 +45,8 @@
   import { themeChanged } from "$lib/theme.svelte";
   import { appVersion, loadVersion } from "$lib/version.svelte";
   import { onImportSaved } from "$lib/imports.svelte";
+  import Assistant from "$lib/Assistant.svelte";
+  import { assistant, loadAssistant, resetAssistant } from "$lib/assistant.svelte";
 
   loadVersion();
 
@@ -179,6 +181,7 @@
     try {
       await loadPersons();
       if (!usages.loaded) await loadUsages();
+      if (!assistant.loaded) await loadAssistant();
       [data, properties, allAccounts] = await Promise.all([
         api.dashboard(scopeValue()),
         api.listProperties(),
@@ -195,6 +198,7 @@
 
   async function lock() {
     await api.lock();
+    resetAssistant();
     data = null;
     ind = null;
     selected = null;
@@ -414,7 +418,7 @@
 
       {#if error}<p class="error">{error}</p>{/if}
 
-      {#if allAccounts.length === 0 || nav.view === "import" || nav.view === "reglages" || nav.view === "famille"}
+      {#if allAccounts.length === 0 || nav.view === "import" || nav.view === "assistant" || nav.view === "reglages" || nav.view === "famille"}
         <!-- Pas de filtre : coffre vide, import, réglages et famille concernent tout le foyer. -->
       {:else if nav.view === "budget" || nav.view === "revenus"}
         {#if !(nav.view === "budget" && nav.budgetTab === "commun")}<ScopeBar onChange={refresh} categories={false} />{/if}
@@ -424,6 +428,8 @@
 
       {#if nav.view === "import"}
         <Import accounts={allAccounts} onChanged={refresh} />
+      {:else if nav.view === "assistant"}
+        <Assistant />
       {:else if allAccounts.length === 0 && (nav.view === "accueil" || nav.view === "patrimoine")}
         <Welcome
           onAddAccount={(kind) => (form = { account: null, preset: kind ? { kind } : undefined })}
