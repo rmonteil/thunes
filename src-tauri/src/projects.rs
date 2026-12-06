@@ -19,10 +19,6 @@ pub(crate) fn summary_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<
     Ok(projects::summarize(&in_scope(s, scope)?, &s.list_accounts()?, &s.all_valuations()?, today))
 }
 
-/// Argent réservé aux projets, par compte, tous projets confondus (épargne de précaution).
-pub(crate) fn reserved_all(s: &Store, today: NaiveDate) -> Result<std::collections::BTreeMap<i64, thunes_core::model::Cents>> {
-    Ok(projects::summarize(&s.list_projects()?, &s.list_accounts()?, &s.all_valuations()?, today).reserved_by_account)
-}
 
 #[tauri::command]
 pub fn projects_overview(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Summary> {

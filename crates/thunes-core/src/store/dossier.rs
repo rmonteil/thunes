@@ -19,7 +19,7 @@ const KEY: &str = "dossier";
 /// Au-delà, on rappelle de refaire le fichier pour les proches.
 const STALE_DAYS: i64 = 365;
 
-fn relation_label(r: Relation) -> &'static str {
+pub(super) fn relation_label(r: Relation) -> &'static str {
     match r {
         Relation::Moi => "Moi",
         Relation::Conjoint => "Conjoint(e)",
@@ -32,7 +32,7 @@ fn relation_label(r: Relation) -> &'static str {
     }
 }
 
-fn usage_label(u: Usage) -> &'static str {
+pub(super) fn usage_label(u: Usage) -> &'static str {
     match u.as_str() {
         "residence_principale" => "Résidence principale",
         "residence_secondaire" => "Résidence secondaire",
@@ -54,7 +54,7 @@ fn donation_label(kind: &str) -> &'static str {
     }
 }
 
-fn right_suffix(r: Right) -> &'static str {
+pub(super) fn right_suffix(r: Right) -> &'static str {
     match r {
         Right::PleinePropriete => "",
         Right::Usufruit => " en usufruit",
@@ -67,7 +67,7 @@ fn pct(bp: u32) -> String {
     if (p - p.round()).abs() < 0.005 { format!("{} %", p.round() as i64) } else { format!("{p:.2} %").replace('.', ",") }
 }
 
-fn owners_text(owners: &[Owner], names: &HashMap<i64, String>) -> String {
+pub(super) fn owners_text(owners: &[Owner], names: &HashMap<i64, String>) -> String {
     let parts: Vec<String> = owners
         .iter()
         .map(|o| format!("{} {}{}", names.get(&o.person_id).cloned().unwrap_or_else(|| "?".into()), pct(o.share_bp), right_suffix(o.right)))

@@ -3,6 +3,7 @@
 mod background;
 mod crypto;
 mod declaration;
+mod bilan;
 mod dossier;
 mod dragdrop;
 mod drafts;
@@ -596,6 +597,9 @@ pub fn run() {
             dossier::dossier_save,
             dossier::dossier_print,
             dossier::dossier_seal,
+            bilan::bilan_preview,
+            bilan::bilan_export,
+            bilan::bilan_open,
             background::background_settings,
             background::set_background_settings,
             background::set_autostart,

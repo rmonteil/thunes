@@ -3319,6 +3319,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdf-writer"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f5e456864a7a304047bff84977dc6fb162bd956475d40ba50b2dcecaada7f753"
+dependencies = [
+ "bitflags",
+ "itoa",
+ "memchr",
+ "ryu",
+]
+
+[[package]]
 name = "pem-rfc7468"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5032,7 +5044,7 @@ dependencies = [
 
 [[package]]
 name = "thunes"
-version = "0.59.1"
+version = "0.64.0"
 dependencies = [
  "chrono",
  "flate2",
@@ -5051,7 +5063,7 @@ dependencies = [
 
 [[package]]
 name = "thunes-core"
-version = "0.59.1"
+version = "0.64.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -5064,6 +5076,7 @@ dependencies = [
  "image",
  "pbkdf2",
  "pdf-extract",
+ "pdf-writer",
  "regex",
  "rusqlite",
  "serde",
@@ -5076,7 +5089,7 @@ dependencies = [
 
 [[package]]
 name = "thunes-sync"
-version = "0.59.1"
+version = "0.64.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
