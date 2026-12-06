@@ -23,7 +23,7 @@
   import Help from "./Help.svelte";
   import { DOSSIER_HELP } from "./help";
   import { date } from "./format";
-  import { nav, openLifeClause } from "./nav.svelte";
+  import { nav, openBilan, openLifeClause } from "./nav.svelte";
 
   let { accounts = [], refreshKey = 0 }: { accounts?: Account[]; refreshKey?: number } = $props();
 
@@ -196,6 +196,7 @@
         {#if counts.length}Il contient {counts.join(", ")}.{:else}Il est encore vide.{/if}
         Les comptes, contrats, crédits et donations viennent du reste de l'app : rien à ressaisir. Tu complètes ici les contacts, les consignes et les documents.
       </p>
+      <p class="small">Pour un notaire, un banquier ou un conseiller, qui attend des valeurs plutôt que des consignes : <button class="bridge" onclick={openBilan}>le bilan patrimonial en PDF</button></p>
       <p class="small">
         {#if d?.sealed_on}Fichier remis à tes proches : créé le <b>{date(d.sealed_on)}</b>.{:else}<b class="warn">Aucun fichier remis à tes proches pour l'instant.</b>{/if}
       </p>

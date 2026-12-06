@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { openAccount, openCrypto } from "./nav.svelte";
+  import { openAccount, openBilan, openCrypto } from "./nav.svelte";
   import { api, type Account, type Category, type Dashboard, type FxSummary, type HistoryPoint, type Indicators } from "./api";
   import Chart from "./Chart.svelte";
   import {
@@ -295,6 +295,7 @@
       </div>
       <div class="muted hint">Variations versements compris : ce n'est pas que de la performance.</div>
     {/if}
+    <button class="bridge export" onclick={openBilan} title="Pour un banquier, un notaire ou un conseiller en patrimoine">Exporter le bilan patrimonial (PDF)</button>
   </div>
   <div class="side">
     {#if data.gain}
@@ -580,6 +581,7 @@
   .stale { color: var(--warn); cursor: pointer; border: 0; background: none; padding: 0; font: inherit; }
   .hero { padding: 4px 4px 0; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
   .label { font-size: 13px; }
+  .export { margin-top: 6px; }
   .total { font-size: 40px; font-weight: 650; letter-spacing: -0.02em; margin: 4px 0 6px; }
   .trend { font-size: 15px; font-weight: 550; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
   .trend .muted { font-weight: 400; }

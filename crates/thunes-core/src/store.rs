@@ -22,6 +22,8 @@ mod deposits;
 mod drafts;
 mod documents;
 mod dossier;
+mod bilan;
+mod indicators;
 mod securities;
 mod review;
 mod projects;

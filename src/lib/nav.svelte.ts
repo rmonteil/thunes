@@ -67,6 +67,8 @@ export const nav = $state<{
   resume: string | null;
   /** Partie du dossier pour mes proches à montrer en arrivant (« documents », « wishes:will »…). */
   dossierPart: string | null;
+  /** Fenêtre « Bilan patrimonial en PDF » ouverte. */
+  bilanOpen: boolean;
   /** Mois du bilan à montrer en arrivant sur Budget › Bilan du mois (« 2026-11 »). */
   recapMonth: string | null;
 }>({
@@ -95,6 +97,7 @@ export const nav = $state<{
   intent: null,
   resume: null,
   dossierPart: null,
+  bilanOpen: false,
   recapMonth: null,
 });
 
@@ -211,6 +214,11 @@ export function openDossier(part: string | null = null) {
   nav.dossierPart = part;
   nav.openAccountId = null;
   go("famille", "dossier");
+}
+
+/** Fenêtre d'export du bilan patrimonial en PDF (pour un banquier, un notaire, un conseiller). */
+export function openBilan() {
+  nav.bilanOpen = true;
 }
 
 /** Ouvre la fiche d'un compte, éventuellement avec le curseur dans un champ. */

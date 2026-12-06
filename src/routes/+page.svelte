@@ -37,6 +37,7 @@
   import { loadUsages, usages, type Usage } from "$lib/usages.svelte";
   import Settings from "$lib/Settings.svelte";
   import CommandPalette from "$lib/CommandPalette.svelte";
+  import BilanExport from "$lib/BilanExport.svelte";
   import ScopeBar from "$lib/ScopeBar.svelte";
   import { loadPersons, people, personsScope, scope, scopeValue } from "$lib/scope.svelte";
   import { back, go, history, importFiles, nav, openImport, openTodo, tabOf, type TransmissionTab } from "$lib/nav.svelte";
@@ -558,6 +559,10 @@
 
 {#if status?.unlocked && palette}
   <CommandPalette accounts={allAccounts} onClose={() => (palette = false)} onAction={paletteAction} />
+{/if}
+
+{#if status?.unlocked && nav.bilanOpen}
+  <BilanExport onClose={() => (nav.bilanOpen = false)} />
 {/if}
 
 {#if toast}<div class="toast" role="status">✓ {toast}</div>{/if}

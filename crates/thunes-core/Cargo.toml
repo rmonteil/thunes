@@ -26,6 +26,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 aes-gcm = "0.10"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 base64 = "0.22"
+# Bilan patrimonial : PDF écrit directement (polices standard, aucune police embarquée)
+pdf-writer = "0.15"
 
 [dev-dependencies]
 serde_json = "1"

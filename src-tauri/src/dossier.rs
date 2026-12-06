@@ -45,7 +45,7 @@ fn write_private(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn open(app: &AppHandle, path: &std::path::Path) -> Result<()> {
+pub(crate) fn open(app: &AppHandle, path: &std::path::Path) -> Result<()> {
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(|e| Error::Invalid(format!("impossible d'ouvrir le fichier : {e}")))
