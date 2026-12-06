@@ -157,7 +157,7 @@
       <div class="row">
         <label class="field"><span>Ton prénom</span>
           <input class="input" bind:value={name} placeholder="Ex. Claire" use:focusOnMount /></label>
-        <label class="field"><span>Ta date de naissance <Help entry={{ text: "Elle sert à estimer l'âge de ton indépendance financière, ta retraite, et la valeur d'un usufruit (qui dépend de l'âge de l'usufruitier).", example: "Usufruitier de 74 ans : l'usufruit vaut 30 % du bien, la nue-propriété 70 %." }} /></span>
+        <label class="field"><span>Ta date de naissance <Help entry={{ source: "demembrement", text: "Elle sert à estimer l'âge de ton indépendance financière, ta retraite, et la valeur d'un usufruit (qui dépend de l'âge de l'usufruitier).", example: "Usufruitier de 74 ans : l'usufruit vaut 30 % du bien, la nue-propriété 70 %." }} /></span>
           <DateField max={today()} bind:value={birth} />
           {#each birthChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
         </label>

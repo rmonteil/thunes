@@ -9,7 +9,8 @@
   import Help from "./Help.svelte";
   import Autocomplete from "./Autocomplete.svelte";
   import { findInstitution, institutionSuggestions } from "./institutions";
-  import { KIND_HINTS } from "./help";
+  import { KIND_HINTS, KIND_SOURCES } from "./help";
+  import SourceLink from "./SourceLink.svelte";
   import { checkFee, checkUnique, checkValuation } from "./checks";
   import { openImport } from "./nav.svelte";
   import { DraftKeeper } from "./drafts.svelte";
@@ -204,7 +205,7 @@
             </optgroup>
           {/each}
         </select>
-        {#if KIND_HINTS[kind]}<small class="suggest">{KIND_HINTS[kind]}</small>{/if}
+        {#if KIND_HINTS[kind]}<small class="suggest">{KIND_HINTS[kind]}{#if KIND_SOURCES[kind]}<SourceLink id={KIND_SOURCES[kind]!} />{/if}</small>{/if}
         {#each uniqueChecks as c}<small class="field-warn">{c.message}</small>{/each}
       </label>
       <div class="field">

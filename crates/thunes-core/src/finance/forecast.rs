@@ -75,14 +75,21 @@ pub fn recurring_series(ops: &[Operation], cats: &[OpCategory], reference: Naive
     type Seen = Vec<(NaiveDate, Cents, OpCategory)>;
     let mut groups: HashMap<(i64, String, bool), Seen> = HashMap::new();
     for (o, c) in ops.iter().zip(cats) {
-        if o.amount_cents == 0 || o.date > reference {
+        // Opération ventilée : une seule occurrence, pour son montant total
+        // (catégorie de la première part).
+        let amount = match o.split {
+            Some(s) if s.index > 0 => continue,
+            Some(s) => s.total_cents,
+            None => o.amount_cents,
+        };
+        if amount == 0 || o.date > reference {
             continue;
         }
         let stem = label_stem(&o.full_label());
         if stem.chars().filter(|c| c.is_alphabetic()).count() < 3 {
             continue;
         }
-        groups.entry((o.account_id, stem, o.amount_cents > 0)).or_default().push((o.date, o.amount_cents, *c));
+        groups.entry((o.account_id, stem, amount > 0)).or_default().push((o.date, amount, *c));
     }
     let ref_month = month_index(reference);
     let mut out: Vec<Series> = groups
@@ -378,7 +385,7 @@ mod tests {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
     fn op(date: &str, label: &str, amount_cents: Cents) -> Operation {
-        Operation { account_id: 1, date: d(date), label: label.into(), counterparty: None, amount_cents, category: None }
+        Operation { account_id: 1, date: d(date), label: label.into(), counterparty: None, amount_cents, category: None, splits: vec![], split: None }
     }
     fn account() -> Account {
         Account {
@@ -422,6 +429,20 @@ mod tests {
         assert!(!labels.iter().any(|l| l.0 == "CB CARREFOUR"));
         // Arrêtée depuis plus de 45 jours : plus active.
         assert!(recurring_series(&ops, &cats, d("2027-02-20")).is_empty());
+    }
+
+    #[test]
+    fn split_monthly_payment_stays_one_series() {
+        use crate::finance::categorize::Rule;
+        use crate::finance::profile::ExpenseKind;
+        use crate::finance::split::{RuleShare, expand_splits};
+        // Le loyer ventilé (80 % logement, 20 % charges en énergie) reste une échéance de 900 €.
+        let mut rule = Rule::contains("LOYER", OpCategory::Depense(ExpenseKind::Logement));
+        rule.shares = vec![RuleShare { category: OpCategory::Depense(ExpenseKind::Energie), percent: Some(20.0), amount_cents: None }];
+        let ops = expand_splits(history(), std::slice::from_ref(&rule));
+        let cats = Categorizer::new(&[rule]).categorize(&ops);
+        let s = recurring_series(&ops, &cats, d("2026-12-06"));
+        assert!(s.iter().any(|s| s.label == "PRLV LOYER AGENCE" && s.amount_cents == -90_000), "{s:?}");
     }
 
     #[test]

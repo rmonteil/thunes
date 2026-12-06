@@ -114,7 +114,7 @@ impl Kinship {
         match self {
             Self::LigneDirecte => 100_000_00,
             Self::PetitEnfant => 31_865_00,
-            Self::ArrierePetitEnfant => 5_460_00,
+            Self::ArrierePetitEnfant => 5_310_00, // art. 790 D (service-public F14203)
             Self::Epoux => 80_724_00,
             Self::FrereSoeur => 15_932_00,
             Self::NeveuNiece => 7_967_00,
@@ -747,6 +747,20 @@ mod tests {
         assert_eq!(effective_kinship(k, Some(Union::Concubin)), Kinship::Autre);
         // 50 000 € donnés à un concubin : 60 % sans abattement
         assert_eq!(Kinship::Autre.duties_cents(50_000_00 - Kinship::Autre.allowance_cents()), 30_000_00);
+    }
+
+    #[test]
+    fn gift_allowances_match_service_public() {
+        // service-public.fr F14203, vérifié le 06/12/2026.
+        assert_eq!(Kinship::LigneDirecte.allowance_cents(), 100_000_00);
+        assert_eq!(Kinship::PetitEnfant.allowance_cents(), 31_865_00);
+        assert_eq!(Kinship::ArrierePetitEnfant.allowance_cents(), 5_310_00);
+        assert_eq!(Kinship::Epoux.allowance_cents(), 80_724_00);
+        assert_eq!(Kinship::FrereSoeur.allowance_cents(), 15_932_00);
+        assert_eq!(Kinship::NeveuNiece.allowance_cents(), 7_967_00);
+        // Exemple de la fiche : 100 000 € taxables en ligne directe = 18 194,35 €
+        // (la fiche arrondit à 18 194 €).
+        assert_eq!(Kinship::LigneDirecte.duties_cents(100_000_00), 18_194_35);
     }
 
     #[test]

@@ -400,27 +400,25 @@ pub fn recap(inp: &Inputs) -> Recap {
     // le même libellé, ou jamais vues et importantes.
     let mut unusual_ops = vec![];
     if this.is_some() && has_history && complete {
-        let cats = ledger::categorize_all(inp.rows, inp.rules);
-        let part = |r: &OperationRow| {
-            let w = inp.weights.get(&r.account_id).copied().unwrap_or(0.0);
-            (r.amount_cents as f64 * w).round() as Cents
-        };
+        // Parts de chaque opération (une opération ventilée compte pour chacune de ses parts).
+        let pieces = ledger::categorize_pieces(inp.rows, inp.rules);
         let mut seen: HashMap<String, Vec<Cents>> = HashMap::new();
         let mut candidates = vec![];
-        for (r, c) in inp.rows.iter().zip(&cats) {
-            if inp.weights.get(&r.account_id).copied().unwrap_or(0.0) <= 0.0
-                || r.amount_cents >= 0
-                || matches!(c, OpCategory::Interne | OpCategory::Epargne | OpCategory::Revenu(_))
-                || r.date < history_from
-                || r.date > to
-            {
+        for (r, parts) in inp.rows.iter().zip(&pieces) {
+            let w = inp.weights.get(&r.account_id).copied().unwrap_or(0.0);
+            if w <= 0.0 || r.date < history_from || r.date > to {
                 continue;
             }
-            let amount = -part(r);
-            if r.date < from {
-                seen.entry(op_name(r)).or_default().push(amount);
-            } else {
-                candidates.push((r, c, amount));
+            for (cents, c) in parts {
+                if *cents >= 0 || matches!(c, OpCategory::Interne | OpCategory::Epargne | OpCategory::Revenu(_)) {
+                    continue;
+                }
+                let amount = -(*cents as f64 * w).round() as Cents;
+                if r.date < from {
+                    seen.entry(op_name(r)).or_default().push(amount);
+                } else {
+                    candidates.push((r, c, amount));
+                }
             }
         }
         for (r, c, amount) in candidates {

@@ -17,6 +17,8 @@ fn row(id: i64, date: &str, label: &str, amount: Cents, cat: Option<OpCategory>)
         source: "banque".into(),
         category: cat,
         note: String::new(),
+        splits: vec![],
+        tags: vec![],
     }
 }
 
@@ -172,6 +174,23 @@ fn revenus_par_poste() {
     assert_eq!(r.incomes.len(), 1);
     assert_eq!(r.incomes[0].key, "revenu:salaire");
     assert_eq!(r.incomes[0].previous_cents, Some(3000_00));
+}
+
+#[test]
+fn une_operation_ventilee_compte_par_parts() {
+    use crate::finance::split::SplitPart;
+    let mut v = rows();
+    // 600 € ventilés : 500 € d'électroménager, 100 € de courses.
+    let big = v.iter_mut().find(|r| r.label == "MAGASIN ELECTROMENAGER").unwrap();
+    big.category = None;
+    big.splits = vec![
+        SplitPart { amount_cents: -500_00, category: OpCategory::Depense(ExpenseKind::Shopping), note: String::new() },
+        SplitPart { amount_cents: -100_00, category: OpCategory::Depense(ExpenseKind::Alimentation), note: String::new() },
+    ];
+    let r = run(&v, &[], None);
+    let shop: Vec<Cents> = r.unusual_ops.iter().filter(|o| o.label == "MAGASIN ELECTROMENAGER").map(|o| o.amount_cents).collect();
+    assert_eq!(shop, [500_00]);
+    assert_eq!(r.flows.unwrap().current.expense_cents, 2400_00);
 }
 
 #[test]
