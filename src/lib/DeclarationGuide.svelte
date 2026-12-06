@@ -4,14 +4,29 @@
   // salary::declaration d'après les données déjà dans Thunes. Chaque ligne dit
   // quoi reporter et où ; la règle générale est dans la bulle « ? », qui vient
   // du catalogue unique DECLARATION_HELP (help.ts).
-  import { api, errorMessage, type DeclarationGroup, type DeclarationGuide, type DeclarationItem, type DeclarationLink, type Scope } from "./api";
+  import { api, errorMessage, type DeclarationBucket, type DeclarationCorrection, type DeclarationGroup, type DeclarationGuide, type DeclarationItem, type DeclarationLink, type DeclarationOp, type Scope } from "./api";
   import Help from "./Help.svelte";
   import Seg from "./Seg.svelte";
   import { DECLARATION_HELP } from "./help";
-  import { money0 } from "./format";
+  import { date as fmtDate, money, money0 } from "./format";
   import { go, openCrypto, openFreelance, openOperations, openRetirement, openTaxNotice } from "./nav.svelte";
 
   let { scope, version = 0, gain = $bindable(0) }: { scope: Scope; version?: number; gain?: number } = $props();
+
+  /** Lignes alimentées par les opérations, en clair (menu « Mettre dans… »). */
+  const BUCKETS: { id: DeclarationBucket; label: string; income?: boolean }[] = [
+    { id: "dons", label: "Dons" },
+    { id: "emploi_domicile", label: "Emploi à domicile" },
+    { id: "garde_enfant", label: "Garde d'enfant hors du domicile" },
+    { id: "pension_alimentaire", label: "Pension alimentaire versée" },
+    { id: "syndicat", label: "Cotisations syndicales" },
+    { id: "pension_recue", label: "Pension alimentaire reçue", income: true },
+  ];
+  const bucketLabel = (b: DeclarationBucket | null) => BUCKETS.find((x) => x.id === b)?.label ?? "";
+  let opsOpen = $state<Record<string, boolean>>({});
+  let correctionsOpen = $state(false);
+  let busyOp = $state<number | null>(null);
+  let reload = $state(0);
 
   let guide = $state<DeclarationGuide | null>(null);
   let error = $state("");
@@ -23,6 +38,7 @@
 
   $effect(() => {
     void version;
+    void reload;
     const s = JSON.parse(JSON.stringify(scope)) as Scope;
     api
       .declarationGuide(s)
@@ -135,6 +151,30 @@
     }
   }
 
+  /** Retire une opération d'une ligne, la met dans une autre, ou annule la correction (null). */
+  async function moveOp(op: DeclarationOp, bucket: DeclarationBucket | "aucune" | null) {
+    busyOp = op.id;
+    try {
+      await api.declarationSetOp(op.id, bucket);
+      error = "";
+      reload++;
+    } catch (e) {
+      error = `Impossible d'enregistrer : ${errorMessage(e)}`;
+    } finally {
+      busyOp = null;
+    }
+  }
+
+  /** Ouvre l'opération dans la page Opérations, où l'on change sa catégorie. */
+  function recategorize(op: DeclarationOp) {
+    openOperations({ text: op.label, from: op.date, to: op.date });
+  }
+
+  const correctionText = (c: DeclarationCorrection) =>
+    c.chosen
+      ? `Mise dans « ${bucketLabel(c.chosen)} »${c.detected ? ` au lieu de « ${bucketLabel(c.detected)} »` : ""}`
+      : `Retirée de « ${bucketLabel(c.detected) || "la déclaration"} »`;
+
   const gainText = (i: DeclarationItem) => {
     if (!i.gain_cents) return "";
     if (i.uncertain) return `≈ ${money0(i.gain_cents)} si ça te concerne`;
@@ -186,7 +226,48 @@
           <span class="form" title={item.form}>{FORM_LABEL[item.form] ?? item.form}</span>
           {#if guide?.tax_known && !item.gain_cents && (item.help === "dons" || item.help === "scolarite")}<span class="small muted">Rien à gagner : tu ne paies pas d'impôt</span>{/if}
           <button class="link" aria-expanded={!!open[item.id]} onclick={() => (open = { ...open, [item.id]: !open[item.id] })}>{open[item.id] ? "Masquer" : "Détails"}</button>
+          {#if item.ops.length}
+            <button class="link" aria-expanded={!!opsOpen[item.id]} aria-controls={`decl-ops-${item.id}`} onclick={() => (opsOpen = { ...opsOpen, [item.id]: !opsOpen[item.id] })}>
+              {opsOpen[item.id] ? "Masquer les opérations" : `Voir ${item.ops.length > 1 ? `les ${item.ops.length} opérations` : "l'opération"}`}
+            </button>
+          {/if}
         </div>
+        {#if opsOpen[item.id] && item.ops.length}
+          {@const income = BUCKETS.find((b) => b.id === item.id)?.income ?? false}
+          <div class="ops" id={`decl-ops-${item.id}`}>
+            <p class="small muted">Comptées dans cette ligne <Help entry={DECLARATION_HELP.operations} /> Une opération n'a rien à faire là ? Retire-la ou mets-la dans la bonne ligne.</p>
+            <ul class="oplist">
+              {#each item.ops as op (op.id + op.date + op.amount_cents)}
+                <li class="op">
+                  <span class="small muted num">{fmtDate(op.date)}</span>
+                  <span class="oplabel" title={op.label}>{op.label}</span>
+                  {#if op.by_user}<span class="small muted">ajoutée par toi</span>{/if}
+                  <span class="num opamount">{money(op.amount_cents)}</span>
+                  <span class="opacts">
+                    {#if op.by_user}
+                      <button class="link" disabled={busyOp === op.id} onclick={() => moveOp(op, null)}>Annuler</button>
+                    {:else}
+                      <button class="link" disabled={busyOp === op.id} onclick={() => moveOp(op, "aucune")}>Retirer de cette ligne</button>
+                    {/if}
+                    <select
+                      class="small"
+                      aria-label={`Mettre « ${op.label} » dans une autre ligne`}
+                      disabled={busyOp === op.id}
+                      onchange={(e) => {
+                        const v = (e.currentTarget as HTMLSelectElement).value as DeclarationBucket;
+                        if (v) moveOp(op, v);
+                      }}
+                    >
+                      <option value="">Mettre dans…</option>
+                      {#each BUCKETS.filter((b) => !!b.income === income && b.id !== item.id) as b}<option value={b.id}>{b.label}</option>{/each}
+                    </select>
+                    <button class="link" onclick={() => recategorize(op)}>Changer sa catégorie</button>
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
         {#if open[item.id]}
           <p class="small detail">{item.detail}</p>
           {#if item.link}<p><button class="bridge small" onclick={LINKS[item.link].run}>{LINKS[item.link].label}</button></p>{/if}
@@ -290,6 +371,32 @@
       </div>
     {/if}
 
+    {#if guide.corrections.length}
+      <div class="group corrections">
+        <h4>
+          Opérations corrigées <span class="count">{guide.corrections.length}</span>
+          <Help entry={DECLARATION_HELP.corrections} />
+          <button class="link" aria-expanded={correctionsOpen} onclick={() => (correctionsOpen = !correctionsOpen)}>{correctionsOpen ? "Replier" : "Afficher"}</button>
+        </h4>
+        {#if correctionsOpen}
+          <ul class="oplist">
+            {#each guide.corrections as c (c.op.id)}
+              <li class="op">
+                <span class="small muted num">{fmtDate(c.op.date)}</span>
+                <span class="oplabel" title={c.op.label}>{c.op.label}</span>
+                <span class="num opamount">{money(c.op.amount_cents)}</span>
+                <span class="small muted">{correctionText(c)}</span>
+                <span class="opacts">
+                  <button class="link" disabled={busyOp === c.op.id} onclick={() => moveOp(c.op, null)}>Annuler</button>
+                  <button class="link" onclick={() => recategorize(c.op)}>Changer sa catégorie</button>
+                </span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
+
     {#if guide.nothing_to_declare.length}
       <p class="small muted">Rien à déclarer pour : {guide.nothing_to_declare.join(" ; ")}.</p>
     {/if}
@@ -335,6 +442,14 @@
   .detail { color: var(--text-secondary); }
   .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; font-size: 13px; }
   .acts { display: flex; gap: 12px; flex-wrap: wrap; }
+  .ops { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
+  .oplist { gap: 6px; }
+  .op { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0; }
+  .oplabel { font-size: 13px; flex: 1 1 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opamount { font-size: 13px; }
+  .opacts { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .opacts select { font-size: 12px; padding: 2px 4px; }
+  .link:disabled { opacity: 0.5; cursor: default; }
   p { margin: 0; }
   .small { font-size: 13px; }
   .muted { color: var(--text-secondary); }

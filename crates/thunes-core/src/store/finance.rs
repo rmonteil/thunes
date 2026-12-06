@@ -33,10 +33,35 @@ impl Store {
     ///
     /// En euros : celles d'un compte en devise au taux BCE de leur date.
     pub fn operations_since(&self, since: NaiveDate) -> Result<Vec<Operation>> {
+        let ops: Vec<Operation> = self
+            .raw_operations_since(since)?
+            .into_iter()
+            .map(|(_, o)| o)
+            .collect();
+        let rules = self.finance_profile()?.category_rules;
+        Ok(crate::finance::split::expand_splits(ops, &rules))
+    }
+
+    /// Comme `operations_since`, avec l'identifiant de chaque opération (les
+    /// parts d'une opération ventilée portent l'identifiant de l'opération).
+    pub fn operations_with_ids_since(&self, since: NaiveDate) -> Result<Vec<(i64, Operation)>> {
+        let rules = self.finance_profile()?.category_rules;
+        Ok(self
+            .raw_operations_since(since)?
+            .into_iter()
+            .flat_map(|(id, o)| {
+                crate::finance::split::expand_splits(vec![o], &rules)
+                    .into_iter()
+                    .map(move |p| (id, p))
+            })
+            .collect())
+    }
+
+    fn raw_operations_since(&self, since: NaiveDate) -> Result<Vec<(i64, Operation)>> {
         let mut stmt = self.conn.prepare(
             // Libellé et contrepartie, comme la page Opérations : une opération a la
             // même catégorie sur tous les écrans.
-            "SELECT account_id, date, label, counterparty, amount_cents, category, splits
+            "SELECT account_id, date, label, counterparty, amount_cents, category, splits, id
              FROM operations WHERE date >= ?1 ORDER BY date, id",
         )?;
         let conv = self.op_converter()?;
@@ -49,20 +74,21 @@ impl Store {
             let eur = conv(account_id, amount, date).map_or(amount, |c| c.0);
             let mut splits = super::operations::parse_splits(r.get(6)?);
             super::fx::scale_parts(&mut splits, amount, eur);
-            Ok(Operation {
-                account_id,
-                date,
-                label: r.get(2)?,
-                counterparty: r.get(3)?,
-                amount_cents: eur,
-                category: super::operations::parse_category(r.get(5)?),
-                splits,
-                split: None,
-            })
+            Ok((
+                r.get(7)?,
+                Operation {
+                    account_id,
+                    date,
+                    label: r.get(2)?,
+                    counterparty: r.get(3)?,
+                    amount_cents: eur,
+                    category: super::operations::parse_category(r.get(5)?),
+                    splits,
+                    split: None,
+                },
+            ))
         })?;
-        let ops: Vec<Operation> = rows.collect::<std::result::Result<_, _>>()?;
-        let rules = self.finance_profile()?.category_rules;
-        Ok(crate::finance::split::expand_splits(ops, &rules))
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 }
 

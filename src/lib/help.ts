@@ -927,6 +927,16 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
     example: "180 € de cotisations : 119 € de crédit.",
     where: "Reçu du syndicat. Annexe 2042 RICI, cases 7AC (déclarant 1), 7AE (déclarant 2).",
   },
+  operations: {
+    title: "Opérations comptées",
+    text: "Thunes repère ces opérations d'après leur catégorie et leur libellé. Une opération classée Transport, Courses, Restaurants, Énergie, crédit ou impôts n'est jamais comptée ici. Si l'une n'a rien à faire là (un péage pris pour un syndicat, par exemple), retire-la ou mets-la dans la bonne ligne : Thunes s'en souvient, et tu peux annuler à tout moment en bas du guide.",
+    example: "« Autoroutes du Sud » n'est pas le syndicat SUD : « Retirer de cette ligne ».",
+    where: "Pour changer la catégorie de l'opération dans ton budget, « Changer sa catégorie » ouvre la page Opérations.",
+  },
+  corrections: {
+    title: "Opérations corrigées",
+    text: "Les opérations que tu as retirées d'une ligne ou mises dans une autre. « Annuler » rend la main à Thunes : l'opération retourne là où il l'avait repérée, ou nulle part.",
+  },
   case_t: {
     source: "brochure_ir",
     title: "Case T : parent isolé",

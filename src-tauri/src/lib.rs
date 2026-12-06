@@ -648,6 +648,7 @@ pub fn run() {
             salary::per_verdict,
             declaration::declaration_guide,
             declaration::declaration_check,
+            declaration::declaration_set_op,
             salary::household_tax_estimate,
             salary::set_tax_notice,
             freelance::freelance_overview,

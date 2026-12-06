@@ -2086,6 +2086,9 @@ export const api = {
   perVerdict: (scope: Scope | null = null) => invoke<PerAdvice | null>("per_verdict", { scope }),
   declarationGuide: (scope: Scope | null = null) => invoke<DeclarationGuide>("declaration_guide", { scope }),
   declarationCheck: (id: string, done: boolean) => invoke<void>("declaration_check", { id, done }),
+  /** Corrige une opération du guide : `bucket` = ligne où la compter, "aucune" = nulle part, null = annuler la correction. */
+  declarationSetOp: (id: number, bucket: DeclarationBucket | "aucune" | null) =>
+    invoke<void>("declaration_set_op", { id, bucket }),
   setTaxNotice: (notice: TaxNotice) => invoke<void>("set_tax_notice", { notice }),
   freelanceOverview: (scope: Scope | null = null) => invoke<FreelanceOverview>("freelance_overview", { scope }),
   saveActivity: (activity: Activity) => invoke<number>("save_activity", { activity }),
@@ -2455,6 +2458,24 @@ export type DeclarationGroup = "oublier" | "gagner" | "verifier" | "regarder";
 export type DeclarationLink =
   | "payslips" | "freelance" | "plan" | "crypto_tax" | "accounts" | "realty"
   | "operations" | "family" | "tax_notice" | "passive" | "retirement";
+/** Lignes du guide alimentées par les opérations bancaires (identifiants des lignes). */
+export type DeclarationBucket =
+  | "dons" | "emploi_domicile" | "garde_enfant" | "pension_alimentaire" | "pension_recue" | "syndicat";
+export interface DeclarationOp {
+  id: number;
+  date: string;
+  label: string;
+  /** Montant compté (part du périmètre), positif. */
+  amount_cents: number;
+  /** Mise dans cette ligne par l'utilisateur. */
+  by_user: boolean;
+}
+export interface DeclarationCorrection {
+  op: DeclarationOp;
+  detected: DeclarationBucket | null;
+  /** null = comptée nulle part. */
+  chosen: DeclarationBucket | null;
+}
 export interface DeclarationCase {
   code: string;
   who: string;
@@ -2475,6 +2496,8 @@ export interface DeclarationItem {
   link: DeclarationLink | null;
   done: boolean;
   uncertain: boolean;
+  /** Opérations comptées dans cette ligne (vide si la ligne ne vient pas des opérations). */
+  ops: DeclarationOp[];
 }
 export interface DeclarationGuide {
   year: number;
@@ -2484,6 +2507,8 @@ export interface DeclarationGuide {
   total_gain_cents: number;
   nothing_to_declare: string[];
   tax_known: boolean;
+  /** Opérations retirées d'une ligne ou mises dans une autre par l'utilisateur. */
+  corrections: DeclarationCorrection[];
 }
 
 export interface PerAdvice {
