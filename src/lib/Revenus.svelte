@@ -3,13 +3,14 @@
   // plafond PER), Salaire, Factures et Revenus du patrimoine. La sous-page se
   // choisit dans le menu de gauche.
   import { api, errorMessage, type Indicators, type PerAdvice, type Person, type Scope, type TaxEstimate } from "./api";
+  import DeclarationGuide from "./DeclarationGuide.svelte";
   import PerVerdict from "./PerVerdict.svelte";
   import Freelance from "./Freelance.svelte";
   import PassiveIncome from "./PassiveIncome.svelte";
   import Salary from "./Salary.svelte";
   import TaxCard from "./TaxCard.svelte";
   import { money0 } from "./format";
-  import { go, nav, openFreelance, openPayslipForm, openTaxNotice } from "./nav.svelte";
+  import { go, nav, openFreelance, openPayslipForm } from "./nav.svelte";
 
   let {
     scope,
@@ -23,6 +24,9 @@
   let per = $state<PerAdvice | null>(null);
   let error = $state("");
   let bump = $state(0);
+  let declGain = $state(0);
+  // Pendant la campagne de déclaration (avril à juin), le guide passe en tête de page.
+  const season = (() => { const m = new Date().getMonth() + 1; return m >= 4 && m <= 6; })();
 
   $effect(() => {
     if (nav.revenusTab !== "impot") return;
@@ -51,10 +55,11 @@
     <PassiveIncome {scope} {version} />
   {:else}
     {#if error}<p class="error">{error}</p>{/if}
+    {#if season}<DeclarationGuide {scope} version={version + bump} bind:gain={declGain} />{/if}
     <section class="grid2">
-      <TaxCard {tax} onChanged={() => { bump++; onChanged(); }} />
+      <TaxCard {tax} declarationGain={declGain} onChanged={() => { bump++; onChanged(); }} />
       {#if ind}
-        <div class="card per">
+        <div class="card per" id="per-card">
           <h3>Plafond PER : ce que tu peux encore déduire</h3>
           {#each ind.ceilings.per as p}
             <div class="line">
@@ -64,13 +69,12 @@
                 <p class="muted small">Source : ton avis d'impôt (rubrique « plafond épargne retraite »), plafonds non utilisés des années passées compris.</p>
               {:else if p.from_invoices}
                 <p class="muted small">Source : ton revenu d'indépendant d'après tes factures ({money0(p.professional_income_cents)} par an{p.from_payslips ? ", salaires compris" : ""}, après abattement micro). Au réel, le plafond Madelin peut être plus élevé (voir tes factures). Le montant exact figure sur ton avis d'impôt.</p>
-                <p class="acts"><button class="bridge small" onclick={() => openTaxNotice()}>Saisir mon avis d'impôt</button><button class="bridge small" onclick={() => openFreelance()}>Voir mes factures</button></p>
+                <p class="acts"><button class="bridge small" onclick={() => openFreelance()}>Voir mes factures</button></p>
               {:else if p.from_payslips}
                 <p class="muted small">Source : le net imposable de tes bulletins de paie ({money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées (reportables 5 ans).</p>
-                <p class="acts"><button class="bridge small" onclick={() => openTaxNotice()}>Saisir mon avis d'impôt</button></p>
               {:else}
                 <p class="muted small">Source : estimation, 10 % de tes revenus d'activité remontés du net versé au net imposable (au moins 4 710 €). Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.</p>
-                <p class="acts"><button class="bridge small" onclick={() => openTaxNotice()}>Saisir mon avis d'impôt</button><button class="bridge small" onclick={() => openPayslipForm()}>Ajouter mes bulletins de paie</button></p>
+                <p class="acts"><button class="bridge small" onclick={() => openPayslipForm()}>Ajouter mes bulletins de paie</button></p>
               {/if}
             </div>
           {/each}
@@ -78,13 +82,14 @@
           {#if per}
             <PerVerdict p={per} compact />
             <p class="muted small"><button class="bridge plain" onclick={() => go("objectifs", "plan")}>Le détail dans ton plan d'épargne</button></p>
+            <p class="muted small">Après un versement : <button class="bridge plain" onclick={() => document.getElementById("decl-per")?.scrollIntoView({ behavior: "smooth", block: "center" })}>la case de ta déclaration</button></p>
           {:else}
             <p class="muted small">Un versement sur un PER se déduit de ton revenu imposable. Pour savoir s'il est intéressant pour toi, Thunes a besoin de ton impôt : saisis ton avis ou tes revenus.</p>
           {/if}
         </div>
       {/if}
     </section>
-    <p class="muted small">Tes revenus viennent de tes <button class="bridge plain" onclick={() => go("revenus", "salaire")}>bulletins de paie</button>, de tes <button class="bridge plain" onclick={() => go("revenus", "factures")}>factures</button>, de tes <button class="bridge plain" onclick={() => go("revenus", "patrimoine")}>placements et loyers</button> et de ton budget.</p>
+    {#if !season}<DeclarationGuide {scope} version={version + bump} bind:gain={declGain} />{/if}
   {/if}
 </div>
 

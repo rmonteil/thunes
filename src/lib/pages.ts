@@ -64,7 +64,7 @@ export const SECTIONS: Section[] = [
     icon: "revenus",
     question: "Ce que tu gagnes, ce que ton patrimoine te rapporte, et ton impôt.",
     subs: [
-      { tab: "impot", label: "Mon impôt", question: "Ta tranche d'imposition, ton avis d'impôt et ce que tu peux encore verser sur un PER.", keywords: "impôt avis tmi tranche parts plafond per déduction prélèvement à la source" },
+      { tab: "impot", label: "Mon impôt", question: "Ta tranche d'imposition, ton avis d'impôt, ton plafond PER et les cases à ne pas oublier dans ta déclaration.", keywords: "impôt avis tmi tranche parts plafond per déduction prélèvement à la source déclaration de revenus cases 2042 oubli réduction crédit d'impôt frais réels dons emploi à domicile 3916" },
       { tab: "salaire", label: "Salaire", question: "Tes bulletins de paie, ce qu'il te reste chaque mois et ton épargne salariale.", keywords: "salaire bulletin paie net employeur intéressement participation abondement pee", needs: "salarie" },
       { tab: "factures", label: "Factures", question: "Tes factures d'indépendant, l'URSSAF et les seuils de la micro-entreprise.", keywords: "facture indépendant micro-entreprise auto-entrepreneur urssaf tva client chiffre d'affaires", needs: "independant" },
       { tab: "patrimoine", label: "Revenus du patrimoine", question: "Ce que ton patrimoine te rapporte sans travailler : intérêts, loyers et dividendes.", keywords: "revenus passifs intérêts livret quinzaine loyers dividendes coupons rente fire indépendance" },

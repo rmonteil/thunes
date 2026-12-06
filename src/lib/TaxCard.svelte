@@ -10,7 +10,7 @@
   import { amountField, money0, parseAmount, parseDecimal, shareOf } from "./format";
   import { go, nav } from "./nav.svelte";
 
-  let { tax, onChanged = () => {} }: { tax: TaxEstimate | null; onChanged?: () => void } = $props();
+  let { tax, declarationGain = 0, onChanged = () => {} }: { tax: TaxEstimate | null; declarationGain?: number; onChanged?: () => void } = $props();
 
   let editing = $state(false);
   let error = $state("");
@@ -128,6 +128,9 @@
       <div><span class="muted small">Foyer fiscal</span><b>{parts(tax.parts)}</b>
         <button class="bridge" onclick={() => go("famille", "foyer")}>{tax.from_notice ? "Mon foyer" : "calculées d'après ton foyer"}</button></div>
     </div>
+    {#if declarationGain > 0}
+      <p class="small">Avec ta déclaration : jusqu'à <b>{money0(declarationGain)}</b> de moins. <button class="bridge" onclick={() => document.getElementById("declaration")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Voir les cases</button></p>
+    {/if}
     <p class="muted small">
       Revenu imposable {money0(tax.taxable_cents)}.
       {#if tax.qf_capped}Le quotient familial est plafonné : tes enfants réduisent l'impôt de 1 807 € par demi-part au plus, donc ta tranche reste {shareOf(tax.marginal_rate)}.{/if}

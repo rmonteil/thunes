@@ -221,6 +221,12 @@ fn main() -> thunes_core::Result<()> {
         if m.month() == 9 {
             p(joint.id, day(15), "PRELEVEMENT DGFIP TAXE FONCIERE", -1_120_00);
         }
+        // Guide de la déclaration : ménage déclaré en CESU, dons ponctuels.
+        p(courant.id, day(9), "PRLV URSSAF CESU", -(160_00 + rnd(20_00)));
+        if m.month() == 12 || m.month() == 6 {
+            p(courant.id, day(19), "PRLV DON RESTOS DU COEUR", -50_00);
+            p(courant.id, day(19), "CARTE DON MEDECINS SANS FRONTIERES", -40_00);
+        }
         // Une place de parking louée : revenu passif (classé « Loyers » plus bas).
         p(courant.id, day(5), "VIR LOCATION PARKING M DUPONT", 85_00);
         m = m.checked_add_months(Months::new(1)).unwrap();
