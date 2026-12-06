@@ -8,6 +8,7 @@
 //! budget peut les suivre (`IncomeLine::from_payslips`), et le plafond PER part
 //! de leur net imposable dès qu'il est connu.
 
+pub mod declaration;
 pub mod era;
 pub mod pdf;
 pub mod per;

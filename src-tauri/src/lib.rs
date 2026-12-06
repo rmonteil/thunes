@@ -2,6 +2,7 @@
 
 mod background;
 mod crypto;
+mod declaration;
 mod dossier;
 mod dragdrop;
 mod drafts;
@@ -567,6 +568,8 @@ pub fn run() {
             salary::link_salary_budget,
             salary::tax_notice,
             salary::per_verdict,
+            declaration::declaration_guide,
+            declaration::declaration_check,
             salary::household_tax_estimate,
             salary::set_tax_notice,
             freelance::freelance_overview,

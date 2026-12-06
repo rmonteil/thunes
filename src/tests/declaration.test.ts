@@ -1,0 +1,100 @@
+// Mon impôt › Ma déclaration : groupes, consigne d'une phrase, cases cochées
+// enregistrées, total qui ne baisse pas quand on coche, mode « ordre de la déclaration ».
+import { mount, tick, unmount } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const calls: { cmd: string; args: unknown }[] = [];
+const item = (over: Record<string, unknown>) => ({
+  help: "per", group: "gagner", form: "2042", title: "", action: "", detail: "Précision longue", cases: [], gain_cents: null, gain_kind: null,
+  fine_cents: null, link: null, done: false, uncertain: false, ...over,
+});
+const guide = {
+  year: 2026, filing_year: 2027, partial_year: true, total_gain_cents: 120000, tax_known: true,
+  nothing_to_declare: ["PEA : rien tant que tu ne retires pas"],
+  items: [
+    item({ id: "micro:2:5UE", help: "micro", group: "oublier", form: "2042 C PRO", title: "Chiffre d'affaires de « Studio »", action: "Reporte 8 490 € en case 5UE (Léa).", cases: [{ code: "5UE", who: "Léa", amount_cents: 849000 }], link: "freelance" }),
+    item({ id: "crypto_3916bis", help: "crypto_3916bis", group: "oublier", form: "3916-bis", title: "Comptes crypto à l'étranger", action: "Déclare tes 2 comptes.", cases: [{ code: "8UU", who: "", amount_cents: null }], fine_cents: 150000 }),
+    item({ id: "per", title: "Versements sur ton PER", action: "Reporte tes versements en case 6NS.", cases: [{ code: "6NS", who: "", amount_cents: 300000 }], gain_cents: 90000, gain_kind: "deduction", link: "plan" }),
+    item({ id: "emploi_domicile", help: "emploi_domicile", form: "2042 RICI", title: "Emploi à domicile", action: "Reporte le total en 7DB.", cases: [{ code: "7DB", who: "", amount_cents: null }], gain_cents: 30000, gain_kind: "credit" }),
+    item({ id: "salaires:1", help: "salaires", group: "verifier", title: "Tes salaires", action: "Vérifie la case 1AJ.", cases: [{ code: "1AJ", who: "", amount_cents: 4000000 }] }),
+    item({ id: "frais_reels:1", help: "frais_reels", group: "regarder", title: "Tu fais plus de 17 km pour aller travailler ?", action: "Seulement si oui." }),
+  ],
+};
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async (cmd: string, args: unknown) => {
+    calls.push({ cmd, args });
+    if (cmd === "declaration_guide") return JSON.parse(JSON.stringify(guide));
+    return null;
+  }),
+}));
+
+import DeclarationGuide from "../lib/DeclarationGuide.svelte";
+
+const flush = async () => {
+  for (let i = 0; i < 5; i++) {
+    await Promise.resolve();
+    await tick();
+  }
+};
+
+describe("Ma déclaration", () => {
+  let target: HTMLElement;
+  let app: ReturnType<typeof mount> | undefined;
+  beforeEach(() => {
+    calls.length = 0;
+    localStorage.clear();
+    target = document.body.appendChild(document.createElement("div"));
+  });
+  afterEach(() => {
+    if (app) unmount(app);
+    target.remove();
+  });
+
+  it("résume, groupe et dit quoi faire en une phrase", async () => {
+    app = mount(DeclarationGuide, { target, props: { scope: { persons: [], categories: [] } } });
+    await flush();
+    const text = (target.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("Ma déclaration 2027");
+    expect(text).toContain("5 cases à remplir au printemps 2027");
+    expect(text).toContain("1 500 € d'amende évitée");
+    expect(text).toContain("Reporte 8 490 € en case 5UE (Léa).");
+    expect(text).toContain("Annexe indépendants");
+    expect(text).not.toContain("2042 C PRO");
+    expect(text).toContain("Case 8UU à cocher");
+    expect(text).toContain("pour toi, même sans impôt");
+    expect(text).toContain("À regarder si ça te concerne");
+    // « À vérifier » est replié par défaut, le détail n'apparaît qu'au clic.
+    expect(text).not.toContain("Vérifie la case 1AJ.");
+    expect(text).not.toContain("Précision longue");
+    // Pas de case à cocher pour une simple question.
+    expect(target.querySelectorAll('[data-group="regarder"] input[type="checkbox"]').length).toBe(0);
+  });
+
+  it("enregistre une case cochée sans faire baisser le total", async () => {
+    app = mount(DeclarationGuide, { target, props: { scope: { persons: [], categories: [] } } });
+    await flush();
+    const box = target.querySelector<HTMLInputElement>('#decl-per input[type="checkbox"]')!;
+    box.click();
+    await flush();
+    expect(calls.find((c) => c.cmd === "declaration_check")?.args).toEqual({ id: "per", done: true });
+    const text = (target.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("1 200 €");
+    expect(text).toContain("900 € déjà sécurisés");
+    expect(text).toContain("1 sur 5 faite");
+  });
+
+  it("suit l'ordre de la déclaration en ligne, rubriques à cocher d'abord", async () => {
+    app = mount(DeclarationGuide, { target, props: { scope: { persons: [], categories: [] } } });
+    await flush();
+    const seg = [...target.querySelectorAll("button, [role=radio]")].find((b) => b.textContent?.includes("Dans l'ordre de la déclaration")) as HTMLElement;
+    seg.click();
+    await flush();
+    const text = (target.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("coche d'abord ces rubriques");
+    expect(text).toContain("Revenus des indépendants (2042 C PRO)");
+    const titles = [...target.querySelectorAll("li .title")].map((t) => t.textContent);
+    expect(titles.indexOf("Tes salaires")).toBeLessThan(titles.indexOf("Versements sur ton PER"));
+    expect(titles.indexOf("Comptes crypto à l'étranger")).toBeGreaterThan(titles.indexOf("Emploi à domicile"));
+  });
+});

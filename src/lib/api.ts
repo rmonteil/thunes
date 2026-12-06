@@ -1976,6 +1976,8 @@ export const api = {
   taxNotice: () => invoke<TaxNotice>("tax_notice"),
   householdTax: (scope: Scope | null = null) => invoke<TaxEstimate | null>("household_tax_estimate", { scope }),
   perVerdict: (scope: Scope | null = null) => invoke<PerAdvice | null>("per_verdict", { scope }),
+  declarationGuide: (scope: Scope | null = null) => invoke<DeclarationGuide>("declaration_guide", { scope }),
+  declarationCheck: (id: string, done: boolean) => invoke<void>("declaration_check", { id, done }),
   setTaxNotice: (notice: TaxNotice) => invoke<void>("set_tax_notice", { notice }),
   freelanceOverview: (scope: Scope | null = null) => invoke<FreelanceOverview>("freelance_overview", { scope }),
   saveActivity: (activity: Activity) => invoke<number>("save_activity", { activity }),
@@ -2333,6 +2335,42 @@ export interface TaxEstimate {
 }
 export type PerVerdictKind = "interessant" | "neutre" | "pas_interessant" | "pas_maintenant" | "impot_nul" | "plafond_atteint" | "trop_age";
 /** Intérêt d'un versement PER (moteur unique salary::per). */
+/** Guide de la déclaration de revenus (moteur salary::declaration). */
+export type DeclarationGroup = "oublier" | "gagner" | "verifier" | "regarder";
+export type DeclarationLink =
+  | "payslips" | "freelance" | "plan" | "crypto_tax" | "accounts" | "realty"
+  | "operations" | "family" | "tax_notice" | "passive" | "retirement";
+export interface DeclarationCase {
+  code: string;
+  who: string;
+  amount_cents: number | null;
+}
+export interface DeclarationItem {
+  id: string;
+  help: string;
+  group: DeclarationGroup;
+  form: string;
+  title: string;
+  action: string;
+  detail: string;
+  cases: DeclarationCase[];
+  gain_cents: number | null;
+  gain_kind: "credit" | "reduction" | "deduction" | null;
+  fine_cents: number | null;
+  link: DeclarationLink | null;
+  done: boolean;
+  uncertain: boolean;
+}
+export interface DeclarationGuide {
+  year: number;
+  filing_year: number;
+  partial_year: boolean;
+  items: DeclarationItem[];
+  total_gain_cents: number;
+  nothing_to_declare: string[];
+  tax_known: boolean;
+}
+
 export interface PerAdvice {
   verdict: PerVerdictKind;
   title: string;

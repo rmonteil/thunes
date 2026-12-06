@@ -662,6 +662,202 @@ export const TAX_HELP: Record<string, HelpEntry> = {
 };
 
 /** Conseil PER : d'où viennent les chiffres (moteur salary::per). */
+/**
+ * Guide de la déclaration de revenus (Mon impôt) : une entrée par clé `help`
+ * des cases du moteur salary::declaration. Règles des revenus 2026 (déclaration
+ * du printemps 2027), audit thunes/audits/audit-metier-declaration.md.
+ */
+export const DECLARATION_HELP: Record<string, HelpEntry> = {
+  guide: {
+    title: "Guide de ma déclaration",
+    text: "Thunes relit ce qu'il sait de ton année (bulletins, factures, PER, loyers, dividendes, cryptos, comptes, dépenses) et liste les cases qui te concernent. Les gains sont estimés avec ton impôt actuel : le barème des revenus 2026 sera fixé par la loi de finances 2027.",
+    example: "4 000 € versés sur un PER, revenu imposable de 40 000 € pour une part : environ 1 200 € d'impôt en moins (calcul exact fait par Thunes), à condition de remplir la case 6NS.",
+    where: "Sur impots.gouv.fr, espace particulier, « Déclarer mes revenus », d'avril à début juin selon ton département.",
+  },
+  total: {
+    title: "Ce que ta déclaration peut te faire gagner",
+    text: "Somme des gains estimés ligne par ligne avec ton impôt actuel (chaque gain est calculé seul, le total est un ordre de grandeur). Les lignes « si ça te concerne » ne sont pas comptées. L'amende évitée est celle des comptes à l'étranger non déclarés.",
+  },
+  groupe_oublier: {
+    title: "À ne pas oublier",
+    text: "Ces revenus ou ces comptes ne sont pas préremplis par les impôts : sans toi, les cases restent vides, et un oubli peut coûter un redressement ou une amende.",
+  },
+  groupe_gagner: {
+    title: "Peut te faire gagner de l'argent",
+    text: "Des dépenses et des options qui baissent ton impôt. Un crédit d'impôt est versé même si tu ne paies pas d'impôt ; une réduction ne peut pas dépasser ton impôt.",
+  },
+  groupe_verifier: {
+    title: "À vérifier",
+    text: "Les impôts préremplissent ces montants d'après ce que déclarent ton employeur, ta caisse de retraite ou ta banque. Compare-les avec ce que Thunes connaît ; corrige seulement s'ils sont faux.",
+  },
+  groupe_regarder: {
+    title: "À regarder si ça te concerne",
+    text: "Des choix qui ne sont intéressants que dans certaines situations : Thunes ne sait pas trancher pour toi, réponds à la question.",
+  },
+  micro: {
+    title: "Chiffre d'affaires micro-entrepreneur",
+    text: "Chiffre d'affaires hors taxes encaissé du 1er janvier au 31 décembre, pas le bénéfice : les impôts retirent l'abattement (71 % vente, 50 % services, 34 % libéral). Avec le versement libératoire, il se déclare aussi, dans les cases 5TA, 5TB ou 5TE.",
+    example: "Graphiste en micro BNC, 30 000 € encaissés sans versement libératoire : 30 000 € en case 5HQ, imposés sur 19 800 €.",
+    where: "Annexe 2042 C PRO, rubrique « Revenus des professions non salariées », régime micro. Ton total encaissé est aussi sur autoentrepreneur.urssaf.fr.",
+  },
+  reel: {
+    title: "Activité au réel",
+    text: "Au réel, le bénéfice se calcule sur une déclaration professionnelle (2031 en BIC, 2035 en BNC), déposée avant la déclaration de revenus, puis se reporte sur la 2042 C PRO.",
+    where: "Liasse fiscale établie par toi ou ton comptable.",
+  },
+  per: {
+    title: "Versements sur un PER",
+    text: "Les versements sur un plan d'épargne retraite individuel se déduisent du revenu imposable, dans la limite de ton plafond. Ils ne sont pas toujours préremplis : sans la case, pas de déduction. Depuis 2026, les versements faits à partir de 70 ans ne sont plus déductibles.",
+    example: "3 000 € versés, revenu imposable de 36 000 € pour une part : environ 900 € d'impôt en moins.",
+    where: "Attestation fiscale de ton assureur ou de ta banque (février). Cases 6NS (déclarant 1), 6NT (déclarant 2). Ton plafond est sur ton avis d'impôt.",
+  },
+  per_mutualisation: {
+    title: "Mutualiser les plafonds PER",
+    text: "Un couple marié ou pacsé peut additionner ses plafonds : si l'un verse plus que son propre plafond, la case 6QR lui permet d'utiliser celui de l'autre.",
+    example: "Robin verse 10 000 € pour un plafond de 6 000 €, Léa a 5 000 € de plafond inutilisé : avec 6QR, les 10 000 € sont déductibles.",
+    where: "Déclaration 2042, rubrique « Charges déductibles », case 6QR à cocher.",
+  },
+  pension_alimentaire: {
+    title: "Pension alimentaire versée",
+    text: "Une pension versée à un enfant majeur (case 6EL, plafonnée par enfant) ou à un enfant mineur ou un ex-conjoint en vertu d'un jugement (case 6GU) se déduit du revenu. Elle est imposable chez celui qui la reçoit.",
+    example: "300 € par mois à un étudiant de 20 ans non rattaché : 3 600 € en case 6EL.",
+    where: "Tes virements, le jugement ou la convention de divorce.",
+  },
+  enfant_majeur: {
+    title: "Enfant majeur : rattacher ou déduire",
+    text: "Un enfant majeur de moins de 21 ans (25 ans s'il étudie) peut être rattaché à ta déclaration (une demi-part, avantage plafonné) ou rester seul, et tu déduis alors l'aide que tu lui verses. S'il vit chez toi, un forfait de 4 075 € est admis sans justificatif. Pas les deux à la fois.",
+    example: "Forte tranche (41 %) : 4 075 € déduits font gagner environ 1 670 €, une demi-part au plus 1 807 € : à comparer.",
+    where: "Déclaration 2042, case 6EL ; ton enfant fait sa propre déclaration et y reporte la pension reçue.",
+  },
+  scolarite: {
+    title: "Frais de scolarité",
+    text: "Réduction d'impôt forfaitaire par enfant à charge scolarisé au 31 décembre : 61 € au collège, 153 € au lycée, 183 € dans le supérieur. On indique le nombre d'enfants dans chaque case, pas un montant. Une réduction diminue l'impôt sans jamais être remboursée.",
+    example: "Un collégien et un lycéen : 1 en case 7EA, 1 en case 7EC, 214 € de moins.",
+    where: "Annexe 2042 RICI, rubrique « Enfants à charge poursuivant leurs études ». Montants des revenus 2025, maintenus sauf changement de la loi de finances.",
+  },
+  emploi_domicile: {
+    title: "Emploi à domicile",
+    text: "Ménage, soutien scolaire, garde d'enfant à domicile, jardinage, aide aux personnes âgées : crédit d'impôt de 50 % des dépenses, aides déduites, dans la limite de 12 000 € par an, plus 1 500 € par enfant à charge ou par membre du foyer de plus de 65 ans (15 000 € au plus ; la première année, 15 000 € et jusqu'à 18 000 €). Un crédit est remboursé même si tu ne paies pas d'impôt.",
+    example: "2 400 € de ménage déclarés en CESU : 1 200 € de crédit.",
+    where: "Attestation fiscale du CESU ou de l'organisme (février). Annexe 2042 RICI, case 7DB (7DQ la première année). L'avance immédiate déjà perçue est préremplie.",
+  },
+  garde_enfant: {
+    title: "Garde d'un jeune enfant hors du domicile",
+    text: "Crèche, micro-crèche, assistante maternelle, garderie : crédit de 50 % des frais retenus dans la limite de 3 500 € par enfant de moins de 6 ans au 1er janvier (1 750 € de crédit au plus), hors repas et après déduction du complément de libre choix (CMG) de la CAF. Remboursé même sans impôt.",
+    example: "4 200 € de crèche, 600 € de CMG : 3 500 € retenus, 1 750 € de crédit.",
+    where: "Attestation annuelle de la crèche, ou relevé Pajemploi. Annexe 2042 RICI, cases 7GA, 7GB, 7GC (une par enfant).",
+  },
+  dons: {
+    title: "Dons aux associations",
+    text: "Réduction de 66 % des dons aux organismes d'intérêt général, dans la limite de 20 % du revenu imposable. 75 % jusqu'à 2 000 € pour les organismes d'aide aux personnes en difficulté (repas, logement, soins). Une réduction ne peut pas dépasser ton impôt et n'est pas remboursée.",
+    example: "200 € aux Restos du cœur et 100 € à une autre association : 150 € + 66 € = 216 € d'impôt en moins.",
+    where: "Reçus fiscaux des associations. Annexe 2042 RICI, cases 7UD (75 %) et 7UF (66 %).",
+  },
+  foncier_micro: {
+    title: "Loyers au micro-foncier",
+    text: "Jusqu'à 15 000 € de loyers bruts dans l'année (location vide), tu déclares le brut et les impôts retirent 30 % pour les charges. Les charges récupérables payées par le locataire ne comptent pas.",
+    example: "800 € de loyer par mois : 9 600 € en case 4BE, imposés sur 6 720 €.",
+    where: "Tes quittances ou tes relevés. Déclaration 2042, rubrique « Revenus fonciers », case 4BE.",
+  },
+  foncier_option_reel: {
+    title: "Régime réel des revenus fonciers",
+    text: "Au réel, tu déduis tes vraies charges : intérêts et assurance d'emprunt, taxe foncière, assurance, travaux, frais de gestion. Intéressant si elles dépassent 30 % des loyers, souvent les premières années d'un crédit. Le choix vaut pour 3 ans.",
+    example: "9 600 € de loyers, 4 300 € d'intérêts et d'assurance : 5 280 € imposés au lieu de 6 720 €.",
+    where: "Déclaration 2044, puis case 4BA de la 2042. Intérêts : tableau d'amortissement ou attestation annuelle de la banque.",
+  },
+  foncier_reel: {
+    title: "Loyers au régime réel",
+    text: "Au-delà de 15 000 € de loyers bruts, la déclaration 2044 est obligatoire : on y déclare les loyers et on déduit les charges réelles.",
+    where: "Déclaration 2044 (en ligne, rubrique « Revenus fonciers »), résultat reporté en 4BA.",
+  },
+  dividendes: {
+    title: "Dividendes préremplis",
+    text: "Ta banque française déclare tes dividendes et coupons, et a déjà retenu un acompte de 12,8 % (sauf dispense). Vérifie le prérempli : le brut en 2DC, l'acompte en 2CK.",
+    where: "Imprimé fiscal unique (IFU) envoyé par ta banque en février, rubrique « Revenus de capitaux mobiliers ».",
+  },
+  dividendes_etranger: {
+    title: "Dividendes d'un courtier étranger",
+    text: "Un courtier sans IFU français (Trade Republic Allemagne, Degiro, Interactive Brokers…) ne déclare rien pour toi : reporte le brut et, si tu l'as payé, l'acompte de 12,8 % (formulaire 2778-DIV).",
+    example: "300 € de dividendes bruts en 2026 : 300 € en case 2DC.",
+    where: "Relevé fiscal annuel du courtier. Cases 2DC (dividendes), 2TR (intérêts), 2CK (acompte payé).",
+  },
+  option_bareme: {
+    title: "Option pour le barème (case 2OP)",
+    text: "Par défaut, dividendes et intérêts sont taxés à 12,8 % (plus les prélèvements sociaux). L'option pour le barème applique ta tranche, avec un abattement de 40 % sur les dividendes : gagnante si ta tranche est de 0 ou 11 %. Elle vaut pour tous les revenus de placement du foyer de l'année.",
+    example: "1 000 € de dividendes, tranche à 11 % : 66 € au barème au lieu de 128 €.",
+    where: "Déclaration 2042, case 2OP. Le simulateur d'impôts permet de comparer avant de cocher.",
+  },
+  crypto_2086: {
+    title: "Ventes de cryptos (2086)",
+    text: "Chaque vente de cryptos contre des euros ou un bien se déclare sur le formulaire 2086 ; le total va en case 3AN (plus-value) ou 3BN (moins-value). Pas d'impôt si le total des ventes de l'année ne dépasse pas 305 €. Les échanges entre cryptos ne sont pas imposables.",
+    where: "Mes cryptos › Déclarer : Thunes a préparé chaque ligne du formulaire.",
+  },
+  crypto_3cn: {
+    title: "Option pour le barème des cryptos (3CN)",
+    text: "La plus-value crypto est taxée à 12,8 % par défaut. Si ta tranche est plus basse, l'option 3CN applique le barème, indépendamment de l'option 2OP des dividendes.",
+    where: "Annexe 2042 C, case 3CN.",
+  },
+  crypto_3916bis: {
+    title: "Comptes crypto à l'étranger (3916-bis)",
+    text: "Un compte ouvert sur une plateforme étrangère (Coinbase, Binance, Kraken…) se déclare chaque année, même sans vente et même vide. L'oubli coûte 750 € par compte (1 500 € au-delà de 50 000 €). Un portefeuille personnel (Ledger, Metamask) ne se déclare pas.",
+    where: "Sur impots.gouv.fr, Annexes › « 3916-3916 bis », et case 8UU cochée. Mes cryptos › Déclarer pré-remplit chaque compte.",
+  },
+  comptes_etranger: {
+    title: "Comptes à l'étranger (3916)",
+    text: "Tout compte bancaire, de paiement ou titres ouvert, utilisé ou fermé à l'étranger dans l'année se déclare, même sans argent dessus (Revolut, N26, Trade Republic, Wise, PayPal…). Même avec un IBAN français, déclare en cas de doute : c'est gratuit, l'oubli coûte 1 500 € par compte.",
+    where: "Sur impots.gouv.fr, Annexes › « 3916-3916 bis », et case 8UU cochée. Il faut le nom et l'adresse de l'établissement et le numéro du compte.",
+  },
+  frais_reels: {
+    title: "Frais réels ou abattement de 10 %",
+    text: "Par défaut, 10 % de ton salaire sont retirés pour tes frais professionnels. Si tes frais réels sont plus élevés (trajets, repas, double résidence, déménagement pour un nouvel emploi), déclare-les à la place, avec justificatifs. Choix par personne.",
+    example: "15 km aller (30 km aller-retour) par jour en voiture de 5 CV, 218 jours : 6 540 km, environ 3 730 € de frais kilométriques.",
+    where: "Déclaration 2042, cases 1AK (déclarant 1) et 1BK (déclarant 2). Barème kilométrique sur impots.gouv.fr.",
+  },
+  salaires: {
+    title: "Salaires préremplis",
+    text: "Ton employeur déclare ton net imposable : vérifie qu'il correspond à tes bulletins. Les heures supplémentaires exonérées (jusqu'à 7 500 €) ont leur propre case (1GH).",
+    where: "Bulletin de décembre, ligne « cumul net imposable ». Cases 1AJ (déclarant 1), 1BJ (déclarant 2).",
+  },
+  pensions: {
+    title: "Retraite préremplie",
+    text: "Les caisses de retraite déclarent tes pensions, complémentaires comprises. Vérifie le total ; une pension étrangère n'est pas préremplie.",
+    where: "Relevé fiscal annuel de chaque caisse (février), ou info-retraite.fr. Cases 1AS (déclarant 1), 1BS (déclarant 2).",
+  },
+  pension_recue: {
+    title: "Pension alimentaire reçue",
+    text: "Une pension alimentaire reçue (ex-conjoint, parent) est imposable chez celui qui la reçoit, et elle n'est jamais préremplie.",
+    example: "250 € par mois reçus pour toi : 3 000 € en case 1AO.",
+    where: "Tes relevés, le jugement ou la convention. Déclaration 2042, cases 1AO (déclarant 1) et 1BO (déclarant 2).",
+  },
+  interets_etranger: {
+    title: "Intérêts d'un compte à l'étranger",
+    text: "Les intérêts versés par une banque ou un courtier étranger (Revolut, Trade Republic, N26…) ne sont pas préremplis : déclare-les toi-même.",
+    example: "120 € d'intérêts Trade Republic en 2026 : 120 € en case 2TR.",
+    where: "Relevé fiscal annuel de l'établissement. Case 2TR ; 2CK seulement pour l'acompte que tu as payé (formulaire 2778).",
+  },
+  plus_values_etranger: {
+    title: "Plus-values d'un compte-titres étranger",
+    text: "Un courtier étranger ne calcule pas ta plus-value pour les impôts : fais-le au prix moyen d'achat de chaque titre, après frais.",
+    where: "Formulaire 2074 si besoin, puis cases 3VG (gain) ou 3VH (perte) de la 2042.",
+  },
+  syndicat: {
+    title: "Cotisations syndicales",
+    text: "Crédit d'impôt de 66 % des cotisations versées à un syndicat de salariés, dans la limite de 1 % de tes salaires. Pas cumulable avec les frais réels (elles sont alors à inclure dans tes frais).",
+    example: "180 € de cotisations : 119 € de crédit.",
+    where: "Reçu du syndicat. Annexe 2042 RICI, cases 7AC (déclarant 1), 7AE (déclarant 2).",
+  },
+  case_t: {
+    title: "Case T : parent isolé",
+    text: "Tu vis seul(e) avec au moins un enfant à charge : la case T donne une demi-part supplémentaire. Elle est interdite si tu vis en couple, même sans être marié(e).",
+    where: "Déclaration 2042, situation du foyer, case T.",
+  },
+  concubins: {
+    title: "Couple non marié ni pacsé",
+    text: "En concubinage, chacun fait sa déclaration. Un enfant ne peut être rattaché qu'à un seul parent : comparez les deux, ce n'est pas toujours le plus imposé qui y gagne le plus.",
+    where: "Chacun sur son espace impots.gouv.fr.",
+  },
+};
+
 export const PER_HELP = {
   verdict: {
     title: "Le PER est-il intéressant pour toi ?",
