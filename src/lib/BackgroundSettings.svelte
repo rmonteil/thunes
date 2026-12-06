@@ -13,6 +13,7 @@
     { id: "comptes", label: "Mes comptes", detail: "Découvert prévu, connexion bancaire en erreur ou pas synchronisée, accord bancaire à renouveler, relevés à importer." },
     { id: "sauvegarde", label: "Sauvegarde", detail: "Aucune sauvegarde, ou la dernière a plus d'un mois." },
     { id: "travaux", label: "Travaux à reprendre", detail: "Saisie ou import commencés, bulletins et factures lus à vérifier." },
+    { id: "bilan", label: "Bilan du mois", detail: "Le 1er du mois, ton bilan du mois écoulé : patrimoine, dépenses, revenus, épargne et dépenses inhabituelles." },
   ];
 
   function toggleFamily(id: ReminderFamily, on: boolean) {

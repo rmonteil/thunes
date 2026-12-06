@@ -1,8 +1,9 @@
 <script lang="ts">
-  // Budget : vue d'ensemble (flux, budget prévu, solde prévu), opérations, compte commun.
+  // Budget : vue d'ensemble (flux, budget prévu, solde prévu), bilan du mois, opérations, compte commun.
   // Les revenus (salaire, factures, impôt, revenus du patrimoine) ont leur section.
   import type { Account, Person, Scope } from "./api";
   import CashFlow from "./CashFlow.svelte";
+  import Recap from "./Recap.svelte";
   import JointAccount from "./JointAccount.svelte";
   import Operations from "./Operations.svelte";
   import { nav, openImport } from "./nav.svelte";
@@ -19,6 +20,8 @@
 <div class="wrap">
   {#if nav.budgetTab === "flux"}
     <CashFlow {scope} {persons} {version} {onChanged} />
+  {:else if nav.budgetTab === "bilan"}
+    <Recap {scope} {version} />
   {:else if nav.budgetTab === "operations"}
     <Operations {scope} {accounts} {version} {onChanged} />
   {:else}

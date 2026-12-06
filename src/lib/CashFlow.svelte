@@ -14,7 +14,7 @@
   import BudgetLines from "./BudgetLines.svelte";
   import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, monthlyOf } from "./financeLabels";
   import { date, money0, moneyCompact, shareOf } from "./format";
-  import { go, isoDate, monthRange, nav, openImport, openOperations, openAccount } from "./nav.svelte";
+  import { go, isoDate, monthRange, nav, openImport, openOperations, openAccount, openRecap } from "./nav.svelte";
   import { cssVar } from "./theme.svelte";
 
   let {
@@ -395,7 +395,7 @@
     {#if editing}{@render editor()}{/if}
     <section class="grid2" class:single={editing}>
       <div class="card">
-        <div class="card-head"><h3>Revenus et dépenses par mois</h3><span class="muted small">clique un mois pour voir ses opérations</span></div>
+        <div class="card-head"><h3>Revenus et dépenses par mois</h3><span class="muted small">clique un mois pour voir ses opérations · <button class="bridge" onclick={() => openRecap()}>Bilan du mois dernier</button></span></div>
         <Chart option={flowsOption} height="260px" onClick={onFlowsClick} />
       </div>
       {#if !editing}
