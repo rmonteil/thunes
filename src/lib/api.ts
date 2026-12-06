@@ -2782,3 +2782,68 @@ export const assistantApi = {
   detect: () => invoke<AssistantFound[]>("assistant_detect"),
   ask: (question: string, history: AssistantTurn[]) => invoke<AssistantAnswer>("assistant_ask", { question, history }),
 };
+
+// ------------------------------------------------------------ bilan patrimonial (PDF)
+
+export type BilanAudience = "banque" | "notaire" | "conseiller" | "moi";
+export interface BilanSections {
+  family: boolean;
+  budget: boolean;
+  transmission: boolean;
+  positions: boolean;
+  history: boolean;
+}
+export interface BilanOptions {
+  audience: BilanAudience;
+  sections: BilanSections;
+}
+export type ValueOrigin = "synchro" | "releve" | "cours" | "calcule" | "estime" | "prix_achat" | "estimation_marche" | "saisi";
+export interface BilanAssetRow {
+  account_id: number;
+  name: string;
+  institution: string;
+  kind: string;
+  value_cents: number;
+  value_date: string | null;
+  origin: ValueOrigin;
+  counted_cents: number;
+}
+export interface BilanPropertyRow {
+  account_id: number;
+  name: string;
+  value_cents: number;
+  value_date: string | null;
+  origin: ValueOrigin;
+  counted_cents: number;
+}
+export interface Bilan {
+  as_of: string;
+  scope_label: string;
+  totals: { gross_cents: number; debt_cents: number; net_cents: number; liquid_cents: number; change_12m_cents: number | null };
+  properties: BilanPropertyRow[];
+  groups: { title: string; rows: BilanAssetRow[]; total_cents: number }[];
+  positions: { account: string }[];
+  debts: { label: string; counted_cents: number }[];
+  budget: { income_monthly_cents: number; debt_ratio: number | null } | null;
+  transmission: { contracts: { account_id: number; name: string; beneficiaries: string[]; clause_text: string }[]; donations: unknown[] } | null;
+  history: [string, number][];
+  verified_share: number;
+}
+export interface BilanFile {
+  path: string;
+  bytes: number;
+}
+
+/** Rubriques par défaut selon le destinataire (même règle que le cœur, `Audience::defaults`). */
+export const BILAN_DEFAULTS: Record<BilanAudience, BilanSections> = {
+  banque: { family: true, budget: true, transmission: false, positions: false, history: false },
+  notaire: { family: true, budget: false, transmission: true, positions: false, history: false },
+  conseiller: { family: true, budget: true, transmission: true, positions: true, history: true },
+  moi: { family: true, budget: true, transmission: true, positions: true, history: true },
+};
+
+export const bilanApi = {
+  preview: (scope: Scope, options: BilanOptions) => invoke<Bilan>("bilan_preview", { scope, options }),
+  export: (scope: Scope, options: BilanOptions) => invoke<BilanFile>("bilan_export", { scope, options }),
+  open: (path: string) => invoke<void>("bilan_open", { path }),
+};
