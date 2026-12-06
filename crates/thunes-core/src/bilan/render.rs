@@ -10,8 +10,9 @@ const SERIES: [u32; 8] = [0x257de0, 0xf47230, 0x00b894, 0xf2a600, 0xee7fac, 0x00
 /// Couleurs des personnes (répartition par personne).
 const PEOPLE: [u32; 6] = [0x257de0, 0xee7fac, 0x00b894, 0xf2a600, 0x6a4ce2, 0xf47230];
 
-/// Barème de l'usufruit (article 669 du CGI), sur Légifrance.
-pub const ART_669_URL: &str = "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006310173";
+/// Barème de l'usufruit (article 669 du CGI) : même source que l'aide de l'app
+/// (`demembrement` dans sources.ts, BOFiP).
+pub const ART_669_URL: &str = "https://bofip.impots.gouv.fr/bofip/2323-PGP.html/identifiant=BOI-ENR-DMTG-10-40-10-50-20131223";
 /// Données « Demandes de valeurs foncières » (DGFiP) sur data.gouv.fr.
 pub const DVF_URL: &str = "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/";
 
@@ -415,7 +416,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
     }
     d.bullet("Crédits immobiliers : capital restant dû calculé d'après le tableau d'amortissement du prêt. Les biens figurent à leur valeur brute à l'actif, leurs crédits au passif.", 8.5, INK);
     if b.has_dismemberment {
-        d.bullet(&format!("Usufruit et nue-propriété : part économique selon le barème de l'article 669 du CGI ({ART_669_URL})."), 8.5, INK);
+        d.bullet(&format!("Usufruit et nue-propriété : part économique selon le barème de l'article 669 du CGI (BOFiP : {ART_669_URL})."), 8.5, INK);
     }
     if partial {
         d.bullet("« Retenu » : part de la valeur comptée dans ce bilan (quote-part de détention, démembrement, personnes choisies).", 8.5, INK);
