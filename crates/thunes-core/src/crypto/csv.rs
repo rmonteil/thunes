@@ -675,6 +675,12 @@ const BINANCE_REWARD: &[&str] = &[
     "minage",
 ];
 
+/// Opération du relevé Binance qui est un achat de crypto avec de la monnaie
+/// (« Buy Crypto With Fiat », « Buy Crypto », « Achat de crypto »…).
+fn is_fiat_buy(op: &str) -> bool {
+    op.contains("buy crypto") || op.contains("achat de crypto") || op.contains("acheter des crypto")
+}
+
 /// Binance écrit parfois les deux côtés d'une même opération (conversion, échange,
 /// achat) à une ou deux secondes d'écart : seuls, ils passeraient pour une récompense
 /// et des frais. Deux groupes voisins qui n'ont chacun qu'un sens (que des entrées,
@@ -814,7 +820,10 @@ fn binance(format: BinanceFormat, h: &Head, text: &str) -> Result<ParsedFile> {
                     || op == "retrait"
                     || op.contains("crypto withdraw")
                     || op.contains("retrait de crypto");
-                if op.contains("fiat") || (is_fiat(&coin) && (deposit || withdraw)) {
+                // « Buy Crypto With Fiat » : achat par carte ou virement. Le relevé ne donne
+                // souvent que la crypto reçue ; regroupé plus bas, puis classé en achat.
+                let fiat_buy = is_fiat_buy(&op);
+                if !fiat_buy && (op.contains("fiat") || (is_fiat(&coin) && (deposit || withdraw))) {
                     bump(&mut skipped, "Dépôt ou retrait d'euros");
                     continue;
                 }
@@ -1037,10 +1046,13 @@ fn binance(format: BinanceFormat, h: &Head, text: &str) -> Result<ParsedFile> {
     }
     for (ts, lines) in merge_split_rows(groups) {
         let legs: Vec<Leg> = lines.iter().map(|(l, _)| l.clone()).collect();
-        let Some(kind) = kind_from_legs(&legs) else {
+        let Some(mut kind) = kind_from_legs(&legs) else {
             bump(&mut skipped, "Mouvement d'euros seul");
             continue;
         };
+        if kind == TxKind::Reward && lines.iter().any(|(_, o)| is_fiat_buy(&fold(o))) {
+            kind = TxKind::Buy;
+        }
         let mut ops: Vec<&str> = lines.iter().map(|(_, o)| o.as_str()).collect();
         ops.dedup();
         let legs_desc = super::fingerprint("binance", ts, &legs);
