@@ -423,6 +423,11 @@ const MIGRATIONS: &[&str] = &[r#"
         source          TEXT    NOT NULL DEFAULT 'saisie'
     );
     CREATE INDEX invoices_by_activity ON invoices(activity_id, issued_on);
+"#, r#"
+    -- 18 : opérations ventilées sur plusieurs catégories et étiquettes libres
+    -- splits : JSON [{amount_cents, category, note}] ; tags : JSON ["Vacances 2026", …]
+    ALTER TABLE operations ADD COLUMN splits TEXT;
+    ALTER TABLE operations ADD COLUMN tags TEXT;
 "#];
 
 pub struct Store {

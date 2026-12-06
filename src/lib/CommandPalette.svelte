@@ -6,7 +6,7 @@
   import { go, nav, openBilan, openBudgetEditor, openCrypto, openTodo, openImport, openOperations } from "./nav.svelte";
   import { SECTIONS, SETTINGS } from "./pages";
 
-  type Action = "add-account" | "add-property" | "sync" | "lock" | "theme-light" | "theme-dark" | "theme-auto";
+  type Action = "discreet" | "add-account" | "add-property" | "sync" | "lock" | "theme-light" | "theme-dark" | "theme-auto";
   let {
     accounts,
     onClose,
@@ -47,6 +47,7 @@
     { id: "a-bilan", group: "Actions", label: "Exporter le bilan patrimonial (PDF)", hint: "pour un banquier, un notaire ou un conseiller : actif, passif, revenus, transmission", run: () => openBilan() },
     { id: "a-backup", group: "Actions", label: "Créer une sauvegarde", hint: "copie chiffrée de toutes tes données", run: () => go("reglages", "securite") },
     { id: "a-budget", group: "Actions", label: "Modifier mon budget", hint: "revenus, dépenses prévues", run: () => openBudgetEditor() },
+    { id: "a-discreet", group: "Actions", label: "Mode discret : masquer ou montrer les montants", hint: "Ctrl+Maj+M · cacher les soldes pour montrer l'écran", run: () => onAction("discreet") },
     { id: "a-lock", group: "Actions", label: "Verrouiller le coffre", run: () => onAction("lock") },
   ];
 

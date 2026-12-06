@@ -30,6 +30,7 @@
   import AddMenu from "$lib/AddMenu.svelte";
   import Icon from "$lib/Icon.svelte";
   import TodoButton from "$lib/TodoButton.svelte";
+  import { discreet, loadDiscreet, toggleDiscreet } from "$lib/discreet.svelte";
   import { refreshWork, work } from "$lib/drafts.svelte";
   import { pageInfo, sectionOf, visibleSubs, type Household } from "$lib/pages";
   import { menu } from "$lib/menu.svelte";
@@ -241,7 +242,14 @@
     addProperty: () => (propertyForm = { account: null }),
   };
 
+  // Mode discret : montants masqués partout (œil en haut à droite, Ctrl+Maj+M).
+  async function switchDiscreet() {
+    await toggleDiscreet();
+    notify(discreet.on ? "Montants masqués (Ctrl+Maj+M pour les revoir)" : "Montants affichés", 2500);
+  }
+
   function paletteAction(a: string) {
+    if (a === "discreet") switchDiscreet();
     if (a === "add-account") form = { account: null };
     else if (a === "add-property") propertyForm = { account: null };
     else if (a === "sync") syncAll(false);
@@ -264,6 +272,7 @@
     const onScheme = () => { if (theme === "auto") themeChanged(); };
     mq.addEventListener("change", onScheme);
     refreshStatus();
+    loadDiscreet();
     // Arrière-plan (barre système) : synchro faite, coffre verrouillé depuis
     // l'icône, clic sur une notification de rappel.
     const unlisten: UnlistenFn[] = [];
@@ -287,7 +296,10 @@
     const onKey = (e: KeyboardEvent) => {
       if (!status?.unlocked || e.defaultPrevented) return;
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "k") {
+      if (mod && e.shiftKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        switchDiscreet();
+      } else if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         palette = !palette;
       } else if (mod && e.key.toLowerCase() === "i") {
@@ -391,6 +403,9 @@
           {#if syncNote}
             <button class="note warn" onclick={() => go("reglages", "sources")}>⚠ {syncNote}</button>
           {/if}
+          <button class="btn ghost eye" class:on={discreet.on} onclick={switchDiscreet} aria-pressed={discreet.on}
+            title={discreet.on ? "Montrer les montants (Ctrl+Maj+M)" : "Masquer les montants, pour montrer l'écran sans les dévoiler (Ctrl+Maj+M)"}
+            aria-label={discreet.on ? "Montrer les montants" : "Masquer les montants"}><Icon name={discreet.on ? "eye-off" : "eye"} size={18} /></button>
           <TodoButton />
           <button class="btn primary" onclick={() => (addMenu = true)} title="Ajouter un compte, un bulletin, un relevé, une donation… (Ctrl+N)">+ Ajouter</button>
         </div>
@@ -547,6 +562,8 @@
 <style>
   .app { display: grid; grid-template-columns: 236px 1fr; min-height: 100vh; }
   .top-actions { display: flex; gap: 8px; align-items: center; flex: none; }
+  .eye { display: inline-flex; align-items: center; padding: 6px 8px; }
+  .eye.on { color: var(--accent); background: var(--accent-soft); }
   .note { border: none; background: none; cursor: pointer; font-size: 13px; }
   .drawer-veil { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 25; display: flex; justify-content: flex-end; }
   .drawer { width: min(980px, 96vw); height: 100%; overflow-y: auto; background: var(--bg); padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--shadow); }

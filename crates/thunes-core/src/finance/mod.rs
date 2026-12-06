@@ -12,6 +12,7 @@ pub mod categorize;
 pub mod fee;
 pub mod forecast;
 pub mod profile;
+pub mod split;
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -40,6 +41,19 @@ pub fn ceiling_cents(kind: AccountKind) -> Option<Cents> {
         // PEA + PEA-PME : 225 000 € cumulés
         AccountKind::PeaPme => Some(225_000_00),
         _ => None,
+    }
+}
+
+/// Source officielle du plafond d'une enveloppe (identifiant de `src/lib/sources.ts`).
+pub fn ceiling_source(kind: AccountKind) -> &'static str {
+    match kind {
+        AccountKind::LivretA => "livret_a",
+        AccountKind::Ldds => "ldds",
+        AccountKind::Lep => "lep",
+        AccountKind::Pel => "pel",
+        AccountKind::Cel => "cel",
+        AccountKind::LivretJeune => "livret_jeune",
+        _ => "pea",
     }
 }
 
@@ -448,6 +462,9 @@ pub struct Insight {
     pub detail: String,
     /// Où corriger ou approfondir : un écran, ou le champ d'un compte.
     pub action: Option<InsightAction>,
+    /// Source officielle du chiffre cité : identifiant de la table unique
+    /// `src/lib/sources.ts` (lien affiché sous l'alerte).
+    pub source: Option<&'static str>,
 }
 
 /// Passerelle d'une alerte vers l'endroit où agir.
@@ -1763,7 +1780,15 @@ fn insights(
     let mut out = vec![];
     macro_rules! push {
         ($l:expr, $t:expr, $d:expr $(,)?) => {
-            out.push(Insight { level: $l, title: $t, detail: $d, action: None })
+            out.push(Insight { level: $l, title: $t, detail: $d, action: None, source: None })
+        };
+    }
+    // La source se pose sur la dernière alerte ajoutée.
+    macro_rules! src {
+        ($s:expr) => {
+            if let Some(last) = out.last_mut() {
+                last.source = Some($s);
+            }
         };
     }
     // L'action se pose sur la dernière alerte ajoutée.
@@ -1834,15 +1859,19 @@ fn insights(
         if cl.fill >= 0.999 {
             push!(Level::Info, format!("{} au plafond", cl.name), "Les nouveaux versements devront aller ailleurs (assurance vie, PEA…).".into());
             act!(InsightAction::view("Voir les plafonds", "patrimoine", Some("comptes")));
+            src!(ceiling_source(cl.kind));
         }
     }
     for m in &ceilings.maturities {
         match (m.matures_on, m.mature) {
-            (Some(d), false) if (d - today).num_days() <= 365 => push!(
+            (Some(d), false) if (d - today).num_days() <= 365 => {
+                push!(
                 Level::Info,
                 format!("{} passe un cap fiscal le {}", m.name, d.format("%d/%m/%Y")),
                 if m.kind == AccountKind::AssuranceVie { "Après 8 ans : abattement annuel de 4 600 € (9 200 € pour un couple) sur les gains retirés.".into() } else { "Après 5 ans : retraits possibles sans clôturer le PEA, gains soumis aux seuls prélèvements sociaux.".into() },
-            ),
+            );
+                src!(if m.kind == AccountKind::AssuranceVie { "assurance_vie" } else { "pea_impot" });
+            }
             _ => {}
         }
     }
@@ -1851,6 +1880,7 @@ fn insights(
     }
     for i in div.institutions.iter().filter(|i| i.over_guarantee) {
         push!(Level::Warning, format!("Plus de 100 000 € de dépôts chez {}", i.institution), "La garantie des dépôts couvre 100 000 € par personne et par banque.".into());
+        src!("fgdr");
     }
     out.sort_by_key(|i| match i.level {
         Level::Warning => 0,
@@ -1936,6 +1966,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
                 euros(ifi.taxable_cents)
             ),
             action: InsightAction::view("Voir mes biens", "patrimoine", Some("immobilier")),
+            source: Some("ifi"),
         });
     } else if ifi.taxable_cents >= 1_100_000_00 {
         insights.push(Insight {
@@ -1946,6 +1977,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
                 euros(ifi.taxable_cents)
             ),
             action: None,
+            source: Some("ifi"),
         });
     }
     let forecast = balance_forecast(inp, &tracks);

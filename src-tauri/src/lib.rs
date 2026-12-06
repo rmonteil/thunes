@@ -496,6 +496,9 @@ pub fn run() {
             operations::preview_category_rule,
             operations::save_category_rule,
             operations::set_operation_note,
+            operations::set_operation_splits,
+            operations::edit_operations_tags,
+            operations::rename_tag,
             operations::operations_review,
             operations::mark_operations_reviewed,
             operations::dismiss_rule_suggestion,
@@ -602,6 +605,8 @@ pub fn run() {
             bilan::bilan_open,
             background::background_settings,
             background::set_background_settings,
+            background::discreet_mode,
+            background::set_discreet_mode,
             background::set_autostart,
             background::test_reminder,
         ])
