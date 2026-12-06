@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SourceLink from "./SourceLink.svelte";
   import DateField from "./DateField.svelte";
   // Assurance vie et PER : clause bénéficiaire et fiscalité au décès (990 I, 757 B).
   // Vit dans l'écran Transmission : c'est la seule place où l'on modifie une clause.
@@ -620,6 +621,7 @@
         <li><b>Couples et contrats à deux.</b> Dénouement au premier décès, le capital est versé au décès de chacun ; au second décès, le contrat continue pour le survivant et n'est taxé qu'à son décès (le plus jeune est supposé survivre). Contrats non dénoués en communauté (ceux du conjoint, ou co-souscrits au second décès) : la moitié entre dans le partage civil (Praslicka) sans être taxée (réponse Ciot, 2016).</li>
         <li><b>Prélèvements sociaux et limites.</b> Au décès, 17,2 % sur les gains des unités de compte d'une assurance vie (estimés au prorata de la part en unités de compte), retenus avant les droits ; rien sur un PER. « Mes héritiers » est réparti selon les parts d'héritage : enfants à parts égales, conjoint marié pour un quart (exonéré). Non pris en compte : représentation, enfants du conjoint, parents et frères et sœurs héritiers sans enfant. L'assureur et le notaire font foi.</li>
       </ul>
+      <p class="small muted">Sources officielles : <SourceLink id="assurance_vie" /> <SourceLink id="succession_droits" /></p>
     </details>
   {/if}
 </section>

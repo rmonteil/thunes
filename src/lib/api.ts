@@ -1,5 +1,6 @@
 // Appels typés vers le cœur Rust (src-tauri/src/lib.rs).
 import { invoke } from "@tauri-apps/api/core";
+import type { SourceId } from "./sources";
 
 export type AccountKind =
   | "compte_courant" | "livret_a" | "ldds" | "lep" | "pel" | "autre_livret"
@@ -1023,6 +1024,8 @@ export interface Insight {
   title: string;
   detail: string;
   action: InsightAction | null;
+  /** Source officielle du chiffre cité (identifiant de `sources.ts`). */
+  source?: SourceId | null;
 }
 
 /** D'où vient le taux de frais retenu (`finance::fee`, estimation unique). */

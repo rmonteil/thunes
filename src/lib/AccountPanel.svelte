@@ -9,7 +9,6 @@
   import Dismemberment from "./Dismemberment.svelte";
   import DocumentList from "./DocumentList.svelte";
   import Positions from "./Positions.svelte";
-  import FxSource from "./FxSource.svelte";
   import SheetSection from "./SheetSection.svelte";
   import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, isForeign, money as moneyEur, money0 as money0Eur, moneyIn, parseEuros, percent, signedMoney as signedEur, today } from "./format";
   import type { ForeignAccount } from "./api";
@@ -161,6 +160,7 @@
     title: "Compte en devise",
     text: `Les montants de ce compte restent en ${account.currency}, comme sur tes relevés. Pour ton patrimoine, Thunes les convertit en euros avec le taux de référence publié par la Banque centrale européenne chaque jour ouvré vers 16 h : la valeur du jour au dernier taux, chaque opération au taux de sa date. L'effet de change est ce que la variation du cours a fait gagner ou perdre en euros, à montant en devise égal.`,
     example: "1 000 $ quand 1 € = 1,25 $ valent 800 €. Si l'euro baisse à 1,00 $, les mêmes 1 000 $ valent 1 000 € : +200 € d'effet de change.",
+    source: "bce_taux" as const,
   });
   async function retryFx() {
     await api.fxRefresh(true).catch(() => {});
@@ -593,7 +593,7 @@
           {#if fxInfo?.eur_cents != null}
             <span class="num">≈ {money0Eur(fxInfo.eur_cents)}</span>
             {#if fxRate}<span class="muted"> · 1 € = {fxRate.rate.toLocaleString("fr-FR", { maximumFractionDigits: 4 })} {account.currency} (taux BCE du {date(fxRate.date)})</span>{/if}
-            <Help entry={FX_HELP()} label="Conversion en euros" /><FxSource />
+            <Help entry={FX_HELP()} label="Conversion en euros" />
           {:else if valuations[0]}
             <span class="warn-text">Taux de change BCE pas encore téléchargé : ce compte compte pour 0 € dans ton patrimoine.</span>
             <button class="btn ghost small" onclick={retryFx}>Réessayer</button>

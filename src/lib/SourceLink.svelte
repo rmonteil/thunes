@@ -1,20 +1,21 @@
 <script lang="ts">
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { SOURCES, SOURCES_CHECKED_ON, type SourceId } from "./sources";
 
-  /** Lien vers la source officielle des taux de change : la page des taux de référence de la BCE. */
-  const ECB_RATES_URL =
-    "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.fr.html";
+  /** Lien court vers une source officielle de la table unique `sources.ts`, ouvert dans le navigateur. */
+  let { id }: { id: SourceId } = $props();
+  const s = $derived(SOURCES[id]);
 </script>
 
 <button
   type="button"
   class="srclink"
-  title="Taux de référence de l'euro publiés par la Banque centrale européenne"
+  title={`${s.label} (vérifié le ${SOURCES_CHECKED_ON})`}
   onclick={(e) => {
     e.preventDefault();
     e.stopPropagation();
-    openUrl(ECB_RATES_URL).catch(() => {});
-  }}>Source : ecb.europa.eu ↗</button>
+    openUrl(s.url).catch(() => {});
+  }}>Source : {s.site} ↗</button>
 
 <style>
   .srclink {

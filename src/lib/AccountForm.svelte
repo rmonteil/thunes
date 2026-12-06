@@ -7,10 +7,10 @@
   import { api, errorMessage, type Account, type AccountKind, type CurrencyInfo, type FeeEstimate } from "./api";
   import { INVESTMENT_KINDS, KIND_GROUPS, KIND_LABELS, isDebt, money, parseEuros, today } from "./format";
   import Help from "./Help.svelte";
-  import FxSource from "./FxSource.svelte";
   import Autocomplete from "./Autocomplete.svelte";
   import { findInstitution, institutionSuggestions } from "./institutions";
-  import { KIND_HINTS } from "./help";
+  import { KIND_HINTS, KIND_SOURCES } from "./help";
+  import SourceLink from "./SourceLink.svelte";
   import { checkFee, checkUnique, checkValuation } from "./checks";
   import { openImport } from "./nav.svelte";
   import { DraftKeeper } from "./drafts.svelte";
@@ -220,7 +220,7 @@
             </optgroup>
           {/each}
         </select>
-        {#if KIND_HINTS[kind]}<small class="suggest">{KIND_HINTS[kind]}</small>{/if}
+        {#if KIND_HINTS[kind]}<small class="suggest">{KIND_HINTS[kind]}{#if KIND_SOURCES[kind]}<SourceLink id={KIND_SOURCES[kind]!} />{/if}</small>{/if}
         {#each uniqueChecks as c}<small class="field-warn">{c.message}</small>{/each}
       </label>
       <div class="field">
@@ -244,7 +244,7 @@
             <option value={c.code}>{c.code} · {c.name}</option>
           {/each}
         </select>
-        {#if currency !== "EUR"}<small class="suggest">Montants saisis et affichés en {currency} ; ton patrimoine les compte en euros au taux du jour de la BCE. <FxSource /></small>{/if}
+        {#if currency !== "EUR"}<small class="suggest">Montants saisis et affichés en {currency} ; ton patrimoine les compte en euros au taux du jour de la BCE. <SourceLink id="bce_taux" /></small>{/if}
       </label>
       {#if editing && currency !== initialCurrency}
         <fieldset class="convert">
