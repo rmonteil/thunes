@@ -1,6 +1,6 @@
 {
   "name": "thunes",
-  "version": "0.63.0",
+  "version": "0.67.0",
   "description": "Suivi de patrimoine en local et chiffr\u00e9",
   "type": "module",
   "scripts": {
