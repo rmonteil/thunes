@@ -228,6 +228,7 @@ pub async fn quotes_refresh(state: State<'_, AppState>, force: bool) -> Result<Q
     };
     let mut q = Quotes::default();
     let mut found: Vec<(String, Option<Security>, Vec<(NaiveDate, f64)>)> = vec![];
+    let mut currencies: Vec<(String, String)> = vec![];
     for n in needs {
         let mut symbol = n.symbol.clone();
         let mut update = None;
@@ -266,8 +267,19 @@ pub async fn quotes_refresh(state: State<'_, AppState>, force: bool) -> Result<Q
         }
         let symbol = symbol.unwrap_or_default();
         match q.eur_history(&symbol, n.from, today).await {
-            Ok(series) if !series.is_empty() => found.push((n.isin, update, series.into_iter().collect())),
-            Ok(_) => {
+            Ok((currency, series)) if !series.is_empty() => {
+                let currency = match currency.as_str() {
+                    "GBp" | "GBX" => "GBP".to_owned(),
+                    "ZAc" | "ZAC" => "ZAR".to_owned(),
+                    "ILA" => "ILS".to_owned(),
+                    c => c.to_ascii_uppercase(),
+                };
+                if n.isin != MSCI_WORLD {
+                    currencies.push((n.isin.clone(), currency));
+                }
+                found.push((n.isin, update, series.into_iter().collect()))
+            }
+            Ok((_, _)) => {
                 if let Some(sec) = update {
                     found.push((n.isin, Some(sec), vec![]));
                 }
@@ -288,6 +300,11 @@ pub async fn quotes_refresh(state: State<'_, AppState>, force: bool) -> Result<Q
             }
             out.added += s.save_security_prices(isin, points, "marche")?;
         }
+        // Devise de cotation (affichage du cours d'origine) et taux BCE lus au passage.
+        for (isin, currency) in &currencies {
+            s.set_security_currency(isin, currency)?;
+        }
+        s.save_fx_rates(q.fx_rates(), "bce")?;
         if out.error.is_none() {
             s.set_setting(REFRESHED_KEY, &today.to_string())?;
         }

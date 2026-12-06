@@ -10,6 +10,7 @@ mod dragdrop;
 mod drafts;
 mod finance;
 mod freelance;
+mod fx;
 mod gaps;
 mod import;
 mod joint;
@@ -471,6 +472,11 @@ pub fn run() {
             securities::security_update,
             securities::security_set_price,
             securities::quotes_refresh,
+            fx::fx_currencies,
+            fx::fx_summary,
+            fx::fx_refresh,
+            fx::set_account_currency,
+            fx::set_fx_rate,
             securities::securities_import_preview,
             securities::securities_import_commit,
             securities::sec_txs,

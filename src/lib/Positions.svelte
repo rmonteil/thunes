@@ -3,7 +3,7 @@
   // cours automatiques, espèces, import des documents de la banque.
   import { untrack } from "svelte";
   import { api, errorMessage, type Account, type LineChange, type ParsedLine, type PositionLine, type PositionsView, type SecImportPreview, type SecTx, type SecurityHit } from "./api";
-  import { date, money, money0, parseEuros, signedMoney, today } from "./format";
+  import { date, money, money0, moneyIn, parseEuros, signedMoney, today } from "./format";
   import Help from "./Help.svelte";
   import { DraftKeeper, refreshWork } from "./drafts.svelte";
   import { hostImport, reading as isReading, runImport } from "./imports.svelte";
@@ -394,9 +394,10 @@
             <button class="line" onclick={() => startEdit(l)} title="Modifier la quantité, le prix de revient ou le cours">
               <span class="name" title="{l.security.name} · {l.security.isin} · {KIND_LABEL[l.security.kind]}{l.security.ter !== null ? ` · frais ${pct(l.security.ter, 2)} par an` : ''}">{l.security.name}</span>
               <span class="num right">{l.price_source === "pru" || !l.price ? "≈ " : ""}{money(l.value_cents)}</span>
-              <span class="muted small-note sub" class:warn={l.stale}>{qty(l.position.quantity)} × {unitPrice(l.price)}{l.stale || l.price_source !== "marche" ? ` · ${priceNote(l)}` : ""}</span>
+              <span class="muted small-note sub" class:warn={l.stale}>{qty(l.position.quantity)} × {unitPrice(l.price)}{l.native_price !== null ? ` (${moneyIn(Math.round(l.native_price * 100), l.security.currency)})` : ""}{l.stale || l.price_source !== "marche" ? ` · ${priceNote(l)}` : ""}</span>
               <span class="num right small-note" class:up={(l.gain_cents ?? 0) > 0} class:down={(l.gain_cents ?? 0) < 0}>
                 {#if l.gain_cents !== null}{signedMoney(l.gain_cents)}{l.gain_pct !== null ? ` (${pct(l.gain_pct)})` : ""}{:else}<span class="muted">PRU ?</span>{/if}
+                {#if l.fx_effect_cents}<span class="muted fxe" title="Part de la plus-value due à la variation du {l.security.currency} face à l'euro depuis tes achats (taux BCE)">dont change {signedMoney(l.fx_effect_cents)}</span>{/if}
               </span>
             </button>
           {/if}
@@ -578,4 +579,5 @@
   .pct .input { width: 100%; padding-right: 28px; text-align: right; }
   .pct em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); font-size: 12px; }
   :global(.positions.drop-over) { outline: 2px dashed var(--accent); outline-offset: 2px; border-radius: var(--radius); }
+  .fxe { display: block; }
 </style>

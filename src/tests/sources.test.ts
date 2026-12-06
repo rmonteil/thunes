@@ -18,6 +18,7 @@ const OFFICIAL = [
   "www.urssaf.fr",
   "reglementation.agirc-arrco.fr",
   "www.garantiedesdepots.fr",
+  "www.ecb.europa.eu",
 ];
 
 /** Chiffres réglementaires sans ambiguïté : une aide qui les cite doit donner sa source. */

@@ -29,7 +29,8 @@ mod review;
 mod projects;
 mod retirement;
 mod history;
-pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, OperationRow};
+mod fx;
+pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, NativeAmount, OperationRow};
 pub use crypto::{CryptoSave, PlatformInfo};
 pub use salary::{AutoSaved, QueueAdd, QueuedPayslip};
 pub use documents::{DOCUMENT_MAX_BYTES, DocKind, DocumentEdit, DocumentInfo, NewDocument, mime_for, safe_file_name};
@@ -428,6 +429,17 @@ const MIGRATIONS: &[&str] = &[r#"
     -- splits : JSON [{amount_cents, category, note}] ; tags : JSON ["Vacances 2026", …]
     ALTER TABLE operations ADD COLUMN splits TEXT;
     ALTER TABLE operations ADD COLUMN tags TEXT;
+"#, r#"
+    -- 19 : taux de change de référence de la BCE, en unités de devise pour 1 €.
+    -- Un compte en devise (accounts.currency) garde ses montants dans sa devise.
+    -- source : bce | manuel
+    CREATE TABLE fx_rates (
+        currency TEXT NOT NULL,
+        date     TEXT NOT NULL,
+        rate     REAL NOT NULL,
+        source   TEXT NOT NULL DEFAULT 'bce',
+        PRIMARY KEY (currency, date)
+    );
 "#];
 
 pub struct Store {
@@ -764,13 +776,15 @@ impl Store {
         self.get_account(account.id)
     }
 
-    /// Toutes les valorisations, triées par date croissante.
+    /// Toutes les valorisations, triées par date croissante, en euros : celles
+    /// des comptes en devise sont converties (voir `fx::valuations_in_eur`).
     pub fn all_valuations(&self) -> Result<Vec<Valuation>> {
         let mut stmt = self.conn.prepare(
             &format!("{VALUATION_SELECT} ORDER BY date, account_id"),
         )?;
         let rows = stmt.query_map([], valuation_from_row)?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        let rows: Vec<Valuation> = rows.collect::<std::result::Result<_, _>>()?;
+        self.valuations_in_eur(rows)
     }
 
     // ------------------------------------------------------------- immobilier

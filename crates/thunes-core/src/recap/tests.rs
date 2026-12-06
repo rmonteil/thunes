@@ -19,6 +19,7 @@ fn row(id: i64, date: &str, label: &str, amount: Cents, cat: Option<OpCategory>)
         note: String::new(),
         splits: vec![],
         tags: vec![],
+        native: None,
     }
 }
 

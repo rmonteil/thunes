@@ -17,6 +17,7 @@ pub mod dvf;
 pub mod error;
 pub mod finance;
 pub mod freelance;
+pub mod fx;
 pub mod gaps;
 pub mod history;
 pub mod import;

@@ -4,7 +4,7 @@
   import { onMount, untrack } from "svelte";
   import OwnersEditor from "./OwnersEditor.svelte";
   import { loadPersons, ownersToRows, people, rowsToOwners, type OwnerRow } from "./scope.svelte";
-  import { api, errorMessage, type Account, type AccountKind, type FeeEstimate } from "./api";
+  import { api, errorMessage, type Account, type AccountKind, type CurrencyInfo, type FeeEstimate } from "./api";
   import { INVESTMENT_KINDS, KIND_GROUPS, KIND_LABELS, isDebt, money, parseEuros, today } from "./format";
   import Help from "./Help.svelte";
   import Autocomplete from "./Autocomplete.svelte";
@@ -44,6 +44,18 @@
   let institution = $state(initial?.institution ?? start?.institution ?? "");
   let kind = $state<AccountKind>(initial?.kind ?? start?.kind ?? "livret_a");
   let archived = $state(initial?.archived ?? false);
+  /** Devise du compte : euros sauf compte à l'étranger (moteur `thunes_core::fx`). */
+  let currency = $state(initial?.currency ?? "EUR");
+  const initialCurrency = initial?.currency ?? "EUR";
+  /** Changement de devise d'un compte existant : les montants saisis étaient dans l'ancienne devise. */
+  let convertExisting = $state(true);
+  let currencies = $state<CurrencyInfo[]>([]);
+  /** Types qui peuvent être tenus dans une autre devise (comme `fx::allows_currency`). */
+  const FX_KINDS: AccountKind[] = ["compte_courant", "autre_livret", "cto", "autre"];
+  const curSuffix = $derived(currency !== "EUR" ? currency : undefined);
+  $effect(() => {
+    if (!FX_KINDS.includes(kind) && currency !== "EUR") currency = "EUR";
+  });
   let initialValue = $state("");
   let initialInvested = $state("");
   let valueDate = $state(today());
@@ -110,6 +122,7 @@
     // `autofocus` est ignoré par WebKitGTK dans une fenêtre déjà affichée : le focus reste
     // derrière la modale, et Entrée activerait un bouton de l'écran.
     (editing ? nameInput : kindSelect)?.focus();
+    api.fxCurrencies().then((c) => (currencies = c)).catch(() => {});
     api.listAccounts().then((list) => {
       usedInstitutions = [...new Set(list.map((a) => a.institution.trim()).filter(Boolean))];
     });
@@ -125,17 +138,17 @@
   });
 
   // Brouillon de la saisie (gardé si la fenêtre est fermée avant la fin).
-  const fields = () => ({ name, institution, kind, archived, initialValue, initialInvested, valueDate, feePct, feeTouched, openedOn, owners });
+  const fields = () => ({ name, institution, kind, archived, currency, initialValue, initialInvested, valueDate, feePct, feeTouched, openedOn, owners });
   type Fields = ReturnType<typeof fields>;
   let pristine: Fields | null = null;
   const keeper = new DraftKeeper<Fields>({
     kind: `account:${initial?.id ?? "new"}`,
     title: () => (editing ? `Modification du compte « ${initial!.name} »` : `Nouveau compte · ${name.trim() || defaultName}`),
-    summary: () => (initialValue.trim() ? `valeur ${initialValue.trim()} €` : "Saisie commencée"),
+    summary: () => (initialValue.trim() ? `valeur ${initialValue.trim()} ${currency === "EUR" ? "€" : currency}` : "Saisie commencée"),
     data: fields,
   });
   function restore(d: Fields) {
-    ({ name, institution, kind, archived, initialValue, initialInvested, valueDate, feePct, feeTouched, openedOn, owners } = d);
+    ({ name, institution, kind, archived, currency, initialValue, initialInvested, valueDate, feePct, feeTouched, openedOn, owners } = d);
   }
   async function startOver() {
     await keeper.discard();
@@ -170,9 +183,11 @@
     busy = true;
     try {
       const input = { name: finalName, institution: institution.trim(), kind };
-      const saved = editing
+      let saved = editing
         ? await api.updateAccount(initial!.id, input, archived)
         : await api.createAccount(input);
+      // Devise d'abord : la valeur saisie ci-dessous est dans cette devise.
+      if (currency !== initialCurrency) saved = await api.setAccountCurrency(saved.id, currency, editing && convertExisting);
       await api.setAccountOwners(saved.id, ownerList);
       if (cents !== null) await api.setValuation(saved.id, valueDate || today(), cents, invested);
       if (!editing && (FEE_KINDS.includes(kind) || OPENED_KINDS.includes(kind))) {
@@ -221,6 +236,25 @@
       {#if errors.name}<small class="field-error">{errors.name}</small>{/if}
     </label>
 
+    {#if FX_KINDS.includes(kind)}
+      <label class="field">
+        <span>Devise <Help topic="account.currency" /></span>
+        <select class="input" bind:value={currency}>
+          {#each currencies.length ? currencies : [{ code: "EUR", name: "euro", symbol: "€" }] as c}
+            <option value={c.code}>{c.code} · {c.name}</option>
+          {/each}
+        </select>
+        {#if currency !== "EUR"}<small class="suggest">Montants saisis et affichés en {currency} ; ton patrimoine les compte en euros au taux du jour de la BCE. <SourceLink id="bce_taux" /></small>{/if}
+      </label>
+      {#if editing && currency !== initialCurrency}
+        <fieldset class="convert">
+          <legend>Les montants déjà enregistrés pour ce compte sont en :</legend>
+          <label class="check"><input type="radio" name="convert" value={true} bind:group={convertExisting} /> {initialCurrency} : les convertir en {currency} au taux BCE de leur date</label>
+          <label class="check"><input type="radio" name="convert" value={false} bind:group={convertExisting} /> {currency} : ils sont déjà justes, ne rien changer</label>
+        </fieldset>
+      {/if}
+    {/if}
+
     {#if owners.length}
       <OwnersEditor bind:rows={owners} />
     {/if}
@@ -234,7 +268,7 @@
       <div class="row">
         <label class="field">
           <span>{isDebt(kind) ? "Capital restant dû" : "Valeur actuelle"} <em class="opt">facultatif</em> <Help topic="account.value" ctx={{ kind, institution }} /></span>
-          <span class="money"><input class="input" bind:value={initialValue} inputmode="decimal"
+          <span class="money" data-cur={curSuffix}><input class="input" bind:value={initialValue} inputmode="decimal"
             aria-invalid={errors.value ? "true" : undefined}
             onblur={() => (initialValue = tidy(initialValue))} oninput={() => (errors.value = undefined)} /></span>
           <span class="at">au <DateField class="date-sm" max={today()} bind:value={valueDate} aria-label="Date de cette valeur" /></span>
@@ -243,7 +277,7 @@
         {#if INVESTMENT_KINDS.includes(kind)}
           <label class="field">
             <span>Total versé <em class="opt">facultatif</em> <Help topic="account.invested" ctx={{ kind, institution }} /></span>
-            <span class="money"><input class="input" bind:value={initialInvested} inputmode="decimal"
+            <span class="money" data-cur={curSuffix}><input class="input" bind:value={initialInvested} inputmode="decimal"
               aria-invalid={errors.invested ? "true" : undefined}
               onblur={() => (initialInvested = tidy(initialInvested))} oninput={() => (errors.invested = undefined)} /></span>
             {#if errors.invested}<small class="field-error">{errors.invested}</small>{/if}
@@ -325,6 +359,8 @@
   .at :global(.date-sm) { display: inline-block; width: 140px; vertical-align: middle; }
   .at :global(.date-sm .input) { height: 30px; font-size: 12px; padding: 0 28px 0 8px; }
   .field > span label { color: inherit; }
+  .convert { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+  .convert legend { color: var(--text-secondary); padding: 0 4px; }
   .check { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   p { margin: 0; }

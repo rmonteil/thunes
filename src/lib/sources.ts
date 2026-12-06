@@ -85,6 +85,12 @@ export const SOURCES = {
   micro_seuils: { label: "Seuils du régime micro", site: SPE, url: spe("F32353") },
   tva_franchise: { label: "Franchise en base de TVA", site: SPE, url: spe("F21746") },
   cfp: { label: "Contribution à la formation professionnelle", site: SPE, url: spe("F23459") },
+  // Comptes en devises
+  bce_taux: {
+    label: "Taux de change de référence de l'euro (publiés chaque jour ouvré vers 16 h)",
+    site: "ecb.europa.eu",
+    url: "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.fr.html",
+  },
 } satisfies Record<string, OfficialSource>;
 
 export type SourceId = keyof typeof SOURCES;

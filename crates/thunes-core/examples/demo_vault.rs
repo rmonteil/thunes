@@ -59,6 +59,9 @@ fn main() -> thunes_core::Result<()> {
     let livret_emma = acc("Livret A Emma", "La Banque Postale", AccountKind::LivretA)?;
     s.set_account_owners(livret_emma.id, &[full(emma, 10_000)])?;
     let auto = acc("Crédit auto", "Cetelem", AccountKind::Credit)?;
+    // Compte en dollars (Wise) : montants en USD, convertis au taux BCE (téléchargé à l'ouverture).
+    let wise = acc("Wise USD", "Wise", AccountKind::CompteCourant)?;
+    s.set_account_currency(wise.id, "USD", false)?;
     // Projets d'épargne : le LDDS est dédié au voyage, une part du Livret A à la
     // voiture, l'apport d'une maison noté sans compte précis.
     use thunes_core::projects::{Project, ProjectKind};
@@ -80,6 +83,7 @@ fn main() -> thunes_core::Result<()> {
         (courant.id, 2_100_00, 3_400_00, 0.2, false),
         (joint.id, 900_00, 1_600_00, 0.3, false),
         (auto.id, -14_000_00, -6_200_00, 0.0, false),
+        (wise.id, 2_500_00, 4_000_00, 0.05, false),
     ];
     let months = 30u32;
     for (i, (id, start, end, noise, invested)) in series.into_iter().enumerate() {

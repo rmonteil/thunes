@@ -23,7 +23,7 @@
   import Help from "./Help.svelte";
   import { OPS_HELP } from "./help";
   import { MATCH_KINDS, RULE_GROUPS, keyLabel, keyToCategory, suggestPattern } from "./financeLabels";
-  import { date, money, parseEuros } from "./format";
+  import { date, money, moneyIn, parseEuros } from "./format";
   import { nav, openAccount, openImport } from "./nav.svelte";
 
   let {
@@ -390,10 +390,11 @@
       const amount = (c: number) => (c / 100).toFixed(2).replace(".", ",");
       const cat = (o: OperationRow) =>
         o.parts?.length ? o.parts.map((p) => `${amount(p.amount_cents)} ${keyLabel(p.category_key)}`).join(" + ") : keyLabel(o.category_key);
-      const lines = ["date;compte;libellé;contrepartie;catégorie;montant;note;étiquettes"].concat(
+      const lines = ["date;compte;libellé;contrepartie;catégorie;montant en euros;note;étiquettes;montant en devise;devise"].concat(
         all.operations.map((o) =>
           [o.date, esc(accountName(o.account_id)), esc(o.label), esc(o.counterparty ?? ""), esc(cat(o)),
-            amount(o.amount_cents), esc(o.note), esc((o.tags ?? []).join(", "))].join(";"),
+            amount(o.amount_cents), esc(o.note), esc((o.tags ?? []).join(", ")),
+            o.native ? amount(o.native.cents) : "", o.native?.currency ?? ""].join(";"),
         ),
       );
       const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv" });
@@ -643,7 +644,13 @@
                   {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
                 </select>
               </td>
-              <td class="num strong" class:pos={o.amount_cents > 0}>{money(o.amount_cents)}</td>
+              <td class="num strong" class:pos={o.amount_cents > 0}>
+                {#if o.native}
+                  <!-- Compte en devise : montant d'origine, puis son équivalent au taux BCE du jour de l'opération. -->
+                  {moneyIn(o.native.cents, o.native.currency)}
+                  <small class="muted native" title="Converti au taux de référence BCE du {date(o.date)}">≈ {money(o.amount_cents)}</small>
+                {:else}{money(o.amount_cents)}{/if}
+              </td>
             </tr>
             {#if splitting === o.id}
               <tr class="split-row">
@@ -719,6 +726,7 @@
   .pager { display: flex; justify-content: center; align-items: center; gap: 12px; }
   .acc-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .acc-link:hover { color: var(--accent); text-decoration: underline; }
+  .native { display: block; font-weight: 400; font-size: 12px; }
   .label.editing { overflow: visible; }
   .tags-row { gap: 6px; }
   .tag-chip { display: inline-flex; gap: 6px; align-items: center; }

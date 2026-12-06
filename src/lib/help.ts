@@ -285,6 +285,12 @@ export const STATIC = {
     text: "Le type d'enveloppe : il fixe la fiscalité, les plafonds et la façon dont Thunes projette ce placement.",
     example: "Un contrat chez un assureur → Assurance vie. Des actions hors PEA → Compte-titres. Un PERCO ou PERECO → PER.",
   },
+  "account.currency": {
+    text: "La devise dans laquelle la banque tient le compte. Les montants se saisissent et s'affichent dans cette devise, comme sur tes relevés ; ton patrimoine les compte en euros au taux de référence de la Banque centrale européenne (BCE), mis à jour chaque jour ouvré.",
+    example: "Un compte Wise ou Revolut en dollars, un compte dans une banque suisse en francs, un compte-titres chez un courtier américain.",
+    where: "Sur ton relevé ou dans l'application de la banque, à côté du solde (USD, CHF, GBP…).",
+    source: "bce_taux",
+  },
   "account.institution": { text: "La banque, l'assureur ou la plateforme qui tient le compte. Commence à taper pour choisir dans la liste.", example: "BoursoBank, Crédit Agricole, Linxea, Coinbase…" },
   "account.opened": {
     source: ["assurance_vie", "pea_impot"],

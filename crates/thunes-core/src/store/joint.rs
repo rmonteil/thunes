@@ -172,15 +172,17 @@ impl Store {
     }
 
     /// Dernier solde connu d'un compte (valeur et date).
+    /// Dernière valeur d'un compte, en euros (un compte en devise est converti au dernier taux).
     pub fn latest_value(&self, account_id: i64) -> Result<Option<(chrono::NaiveDate, Cents)>> {
-        Ok(self
+        let raw: Option<(chrono::NaiveDate, Cents)> = self
             .conn
             .query_row(
                 "SELECT date, value_cents FROM valuations WHERE account_id = ?1 ORDER BY date DESC LIMIT 1",
                 [account_id],
                 |r| Ok((super::parse_date(0, &r.get::<_, String>(0)?)?, r.get(1)?)),
             )
-            .optional()?)
+            .optional()?;
+        raw.map(|(d, c)| Ok((d, self.latest_in_eur(account_id, c)?))).transpose()
     }
 }
 

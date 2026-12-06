@@ -1,6 +1,7 @@
 //! Cours de bourse quotidiens, sans clé d'API :
 //! - Yahoo Finance : recherche d'un titre par son ISIN, puis historique des clôtures ;
-//! - BCE (Frankfurter) : conversion en euros des titres cotés en dollars, livres…
+//! - BCE (portail de données officiel, voir `fx`) : conversion en euros des titres
+//!   cotés en dollars, livres…
 //!
 //! Ces services ne sont pas officiels et peuvent changer : un cours manquant se
 //! saisit à la main, et les cours lus sur les avis d'opéré servent aussi.
@@ -13,7 +14,7 @@ use serde_json::Value;
 use crate::error::{Result, SyncError, read_json};
 
 pub const YAHOO: &str = "https://query2.finance.yahoo.com";
-pub const ECB: &str = "https://api.frankfurter.app";
+pub const ECB: &str = crate::fx::ECB_DATA;
 
 pub type Series = BTreeMap<NaiveDate, f64>;
 
@@ -33,7 +34,8 @@ pub struct Quotes {
     http: reqwest::Client,
     yahoo: String,
     ecb: String,
-    fx: BTreeMap<String, Series>,
+    /// Taux BCE lus (unités de devise pour 1 €), à enregistrer dans le coffre.
+    fx: crate::fx::Rates,
 }
 
 impl Default for Quotes {
@@ -56,7 +58,7 @@ impl Quotes {
                 .expect("client HTTP"),
             yahoo: yahoo.trim_end_matches('/').into(),
             ecb: ecb.trim_end_matches('/').into(),
-            fx: BTreeMap::new(),
+            fx: crate::fx::Rates::new(),
         }
     }
 
@@ -115,32 +117,26 @@ impl Quotes {
         Ok((currency, out))
     }
 
-    /// Euros pour 1 unité de devise, par jour (taux BCE).
-    async fn to_eur(&mut self, currency: &str, from: NaiveDate, to: NaiveDate) -> Result<Series> {
-        if let Some(s) = self.fx.get(currency)
-            && s.keys().next().is_some_and(|d| *d <= from + Days::new(5))
-        {
-            return Ok(s.clone());
-        }
-        let resp = self
-            .http
-            .get(format!("{}/{from}..{to}", self.ecb))
-            .query(&[("from", currency), ("to", "EUR")])
-            .send()
-            .await;
-        let v: Value = read_json("BCE (taux de change)", resp).await?;
-        let mut out = Series::new();
-        for (d, r) in v["rates"].as_object().into_iter().flatten() {
-            if let (Ok(d), Some(p)) = (d.parse::<NaiveDate>(), r["EUR"].as_f64()) {
-                out.insert(d, p);
-            }
-        }
-        self.fx.insert(currency.to_owned(), out.clone());
-        Ok(out)
+    /// Taux BCE lus pendant les conversions (unités de devise pour 1 €).
+    pub fn fx_rates(&self) -> &crate::fx::Rates {
+        &self.fx
     }
 
-    /// Clôtures en euros. Les cotations en pence (GBp, GBX) sont ramenées en livres.
-    pub async fn eur_history(&mut self, symbol: &str, from: NaiveDate, to: NaiveDate) -> Result<Series> {
+    /// Euros pour 1 unité de devise, par jour (taux de référence de la BCE).
+    async fn to_eur(&mut self, currency: &str, from: NaiveDate) -> Result<Series> {
+        let have = self.fx.get(currency).is_some_and(|s| s.keys().next().is_some_and(|d| *d <= from + Days::new(5)));
+        if !have {
+            // Une semaine avant : le premier cours peut tomber un jour sans taux.
+            let fetched = crate::fx::fetch(&self.ecb, &[currency.to_owned()], from - Days::new(7)).await?;
+            let series = fetched.get(currency).cloned().unwrap_or_default();
+            self.fx.entry(currency.to_owned()).or_default().extend(series);
+        }
+        Ok(self.fx.get(currency).map(|s| s.iter().map(|(d, r)| (*d, 1.0 / r)).collect()).unwrap_or_default())
+    }
+
+    /// Clôtures en euros et devise de cotation. Les cotations en pence (GBp, GBX)
+    /// sont ramenées en livres.
+    pub async fn eur_history(&mut self, symbol: &str, from: NaiveDate, to: NaiveDate) -> Result<(String, Series)> {
         let (currency, series) = self.history(symbol, from, to).await?;
         let (currency, div) = match currency.as_str() {
             "GBp" | "GBX" => ("GBP".to_owned(), 100.0),
@@ -149,14 +145,15 @@ impl Quotes {
             _ => (currency.to_uppercase(), 1.0),
         };
         if currency == "EUR" {
-            return Ok(series.into_iter().map(|(d, p)| (d, p / div)).collect());
+            return Ok((currency, series.into_iter().map(|(d, p)| (d, p / div)).collect()));
         }
-        let Some(first) = series.keys().next().copied() else { return Ok(series) };
-        let fx = self.to_eur(&currency, first, to).await?;
-        Ok(series
+        let Some(first) = series.keys().next().copied() else { return Ok((currency, series)) };
+        let fx = self.to_eur(&currency, first).await?;
+        let out = series
             .into_iter()
             .filter_map(|(d, p)| fx.range(..=d).next_back().map(|(_, r)| (d, p / div * r)))
-            .collect())
+            .collect();
+        Ok((currency, out))
     }
 }
 
@@ -184,18 +181,19 @@ mod tests {
             .create_async()
             .await;
         server
-            .mock("GET", mockito::Matcher::Regex(r"^/2024-01-02\.\.".into()))
+            .mock("GET", "/service/data/EXR/D.USD.EUR.SP00.A")
             .match_query(mockito::Matcher::Any)
-            .with_body(r#"{"rates":{"2024-01-02":{"EUR":0.9},"2024-01-04":{"EUR":0.92}}}"#)
+            .with_body("KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2024-01-02,1.25\nEXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2024-01-04,1.0\n")
             .create_async()
             .await;
         let mut q = Quotes::with_origins(&server.url(), &server.url());
         let f = q.search("US0378331005").await.unwrap().unwrap();
         assert_eq!(f.symbol, "APPLE.PA");
-        let s = q.eur_history("AAPL", d("2024-01-02"), d("2024-01-04")).await.unwrap();
-        assert!((s[&d("2024-01-02")] - 180.0).abs() < 1e-9);
+        let (cur, s) = q.eur_history("AAPL", d("2024-01-02"), d("2024-01-04")).await.unwrap();
+        assert_eq!(cur, "USD");
+        assert!((s[&d("2024-01-02")] - 160.0).abs() < 1e-9);
         assert!(!s.contains_key(&d("2024-01-03")));
-        assert!((s[&d("2024-01-04")] - 193.2).abs() < 1e-9);
+        assert_eq!(q.fx_rates()["USD"][&d("2024-01-04")], 1.0);
     }
 
     #[tokio::test]

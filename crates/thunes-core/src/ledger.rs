@@ -663,6 +663,7 @@ mod tests {
             note: String::new(),
             splits: vec![],
             tags: vec![],
+            native: None,
         }
     }
 
