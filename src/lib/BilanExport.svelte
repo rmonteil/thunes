@@ -192,7 +192,7 @@
 <style>
   .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.5); display: grid; place-items: center; z-index: 20; }
   .modal { width: 760px; max-width: 96vw; max-height: 92vh; overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; }
-  .body { overflow: auto; display: flex; flex-direction: column; gap: 14px; min-height: 0; padding-right: 4px; }
+  .body { overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; min-height: 0; padding-right: 4px; }
   .head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
   .head h2 { margin: 0 0 4px; }
   .head p { margin: 0; }
