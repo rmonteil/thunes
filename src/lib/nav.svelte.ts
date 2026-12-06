@@ -3,7 +3,7 @@
 
 export type View = "accueil" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import";
 export type PatrimoineTab = "vue" | "comptes" | "immobilier" | "crypto";
-export type BudgetTab = "flux" | "operations" | "commun";
+export type BudgetTab = "flux" | "bilan" | "operations" | "commun";
 /** Revenus et impôt (v0.45) : l'impôt, le salaire, les factures et ce que rapporte le patrimoine. */
 export type RevenusTab = "impot" | "salaire" | "factures" | "patrimoine";
 export type ObjectifsTab = "plan" | "projections" | "retraite";
@@ -67,6 +67,8 @@ export const nav = $state<{
   resume: string | null;
   /** Partie du dossier pour mes proches à montrer en arrivant (« documents », « wishes:will »…). */
   dossierPart: string | null;
+  /** Mois du bilan à montrer en arrivant sur Budget › Bilan du mois (« 2026-11 »). */
+  recapMonth: string | null;
 }>({
   view: "accueil",
   patrimoineTab: "vue",
@@ -93,6 +95,7 @@ export const nav = $state<{
   intent: null,
   resume: null,
   dossierPart: null,
+  recapMonth: null,
 });
 
 export type Intent = "payslip" | "payslip_queue" | "payslip_details" | "tax_notice" | "new_person" | "new_project" | "retirement_import" | "invoice" | "invoice_queue" | "invoices_unpaid";
@@ -330,6 +333,12 @@ export function importFiles(files: File[]) {
 export const pad = (n: number) => String(n).padStart(2, "0");
 export const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 /** Premier et dernier jour d'un mois « 2026-11 ». */
+/** Budget › Bilan du mois, sur un mois donné (par défaut le dernier mois terminé). */
+export function openRecap(month: string | null = null) {
+  nav.recapMonth = month;
+  go("budget", "bilan");
+}
+
 export function monthRange(m: string): { from: string; to: string } {
   const [y, mo] = m.split("-").map(Number);
   return { from: `${m}-01`, to: isoDate(new Date(y, mo, 0)) };

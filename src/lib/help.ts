@@ -1298,3 +1298,22 @@ export const PASSIVE_HELP: Record<string, HelpEntry> = {
     text: "Les livrets gardent leur solde du jour et leurs intérêts s'ajoutent chaque année, au taux du jour. Les loyers et dividendes suivent l'inflation retenue dans les hypothèses. Tes versements futurs ne sont pas comptés : c'est un plancher, pas un objectif.",
   },
 };
+
+/** Budget › Bilan du mois (moteur `thunes_core::recap`). */
+export const RECAP_HELP = {
+  recap: {
+    title: "Bilan du mois",
+    text: "Ce qui a bougé pendant le mois : ton patrimoine net, ce que tu as dépensé et gagné, ce qu'il t'est resté, comparés au mois précédent, à ta moyenne des 3 mois d'avant et à ton budget. Les chiffres sont ceux de Budget › Vue d'ensemble et de Patrimoine : rien n'est recalculé autrement.",
+    where: "Le 1er de chaque mois, Thunes te prévient que le bilan du mois écoulé est prêt (réglable dans Réglages › Préférences › Rappels).",
+  },
+  unusual: {
+    title: "Ce qui sort de l'habitude",
+    text: "Un poste est en hausse quand il dépasse sa moyenne des 3 mois précédents d'au moins 50 € et d'au moins 30 %. Une dépense est inhabituelle quand elle coûte au moins 100 € et au moins deux fois son montant habituel pour le même commerçant, ou quand elle n'a jamais été vue en 6 mois et dépasse 150 €.",
+    example: "Train : 50 € par mois d'habitude, 200 € ce mois-ci → signalé. Courses : 400 € d'habitude, 700 € ce mois-ci → poste en hausse.",
+    where: "Il faut au moins 2 mois d'opérations avant le mois du bilan pour juger de l'habitude.",
+  },
+  worth: {
+    title: "D'où vient la variation",
+    text: "La variation du patrimoine net se partage entre ce que tu as mis de côté (versements, livrets, capital de crédit remboursé) et le reste : hausse ou baisse des marchés, des cryptos et de la valeur de tes biens. Le partage n'est fait que si tous tes placements ont un « total versé » renseigné.",
+  },
+};

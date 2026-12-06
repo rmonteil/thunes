@@ -33,15 +33,17 @@ pub enum Family {
     Sauvegarde,
     /// Travaux commencés, bulletins et factures importés à vérifier.
     Travaux,
+    /// Bilan du mois écoulé, au début de chaque mois.
+    Bilan,
 }
 
 impl Family {
-    pub const ALL: [Family; 4] = [Family::Echeances, Family::Comptes, Family::Sauvegarde, Family::Travaux];
+    pub const ALL: [Family; 5] = [Family::Echeances, Family::Comptes, Family::Sauvegarde, Family::Travaux, Family::Bilan];
 }
 
 /// Points de « À faire » qui donnent lieu à une notification (préfixe
 /// d'identifiant), avec leur famille.
-const NOTIFY: [(&str, Family); 16] = [
+const NOTIFY: [(&str, Family); 17] = [
     ("backup", Family::Sauvegarde),          // sauvegarde absente ou ancienne
     ("link:", Family::Comptes),              // connexion expirée ou en erreur
     ("linksync:", Family::Comptes),          // connexion non synchronisée depuis 10 jours
@@ -58,6 +60,7 @@ const NOTIFY: [(&str, Family); 16] = [
     ("drafts", Family::Travaux),             // travaux commencés à reprendre
     ("slipqueue", Family::Travaux),          // bulletins importés à vérifier
     ("invoicequeue", Family::Travaux),       // factures importées à vérifier
+    ("recap:", Family::Bilan),               // bilan du mois écoulé
 ];
 
 /// Famille d'un point, s'il donne lieu à une notification.

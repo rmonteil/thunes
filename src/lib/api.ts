@@ -894,6 +894,49 @@ export interface MonthStat {
   by_category: Record<string, number>;
 }
 
+/** Bilan du mois (Budget › Bilan du mois), moteur `thunes_core::recap`. */
+export interface RecapTotals {
+  month: string;
+  income_cents: number;
+  expense_cents: number;
+  placed_cents: number;
+  left_cents: number;
+  rate: number | null;
+}
+export interface RecapLine {
+  key: string;
+  amount_cents: number;
+  previous_cents: number | null;
+  average_cents: number | null;
+  planned_cents: number | null;
+  unusual: boolean;
+}
+export interface MonthlyRecap {
+  month: string;
+  label: string;
+  from: string;
+  to: string;
+  complete: boolean;
+  worth: {
+    start_cents: number;
+    end_cents: number;
+    delta_cents: number;
+    pct: number | null;
+    savings_cents: number | null;
+    market_cents: number | null;
+    by_category: { category: Category; start_cents: number; end_cents: number; delta_cents: number }[];
+  } | null;
+  flows: { current: RecapTotals; previous: RecapTotals | null; average: RecapTotals | null; average_months: number } | null;
+  expenses: RecapLine[];
+  incomes: RecapLine[];
+  unusual_ops: { id: number; account_id: number; date: string; label: string; category_key: string; amount_cents: number; usual_cents: number | null }[];
+  budget: { planned_cents: number; spent_cents: number; over: [string, number][] } | null;
+  highlights: string[];
+  has_history: boolean;
+  first_month: string | null;
+  current_month: string;
+}
+
 export interface OperationsOverview {
   operations: OperationRow[];
   total: number;
@@ -1802,7 +1845,7 @@ export interface BackgroundPrefs {
   /** Familles de rappels coupées. */
   muted: ReminderFamily[];
 }
-export type ReminderFamily = "echeances" | "comptes" | "sauvegarde" | "travaux";
+export type ReminderFamily = "echeances" | "comptes" | "sauvegarde" | "travaux" | "bilan";
 export interface BackgroundView {
   prefs: BackgroundPrefs;
   autostart: boolean;
@@ -2022,6 +2065,7 @@ export const api = {
   saveCategoryRule: (rule: CategoryRule, index: number | null, reclassify: boolean) =>
     invoke<number>("save_category_rule", { rule, index, reclassify }),
   financeIndicators: (scope: Scope | null = null) => invoke<Indicators>("finance_indicators", { scope }),
+  monthlyRecap: (scope: Scope | null = null, month: string | null = null) => invoke<MonthlyRecap>("monthly_recap", { scope, month }),
   passiveIncome: (scope: Scope | null = null) => invoke<PassiveReport>("passive_income", { scope }),
   dataGaps: () => invoke<GapsReport>("data_gaps"),
   dismissDataGap: (id: string, dismissed: boolean) => invoke<void>("dismiss_data_gap", { id, dismissed }),

@@ -54,6 +54,7 @@ export const SECTIONS: Section[] = [
     question: "Ce qui rentre, ce qui sort, et où va ton argent.",
     subs: [
       { tab: "flux", label: "Vue d'ensemble", question: "Ce qui rentre, ce qui sort, et ce que tu épargnes chaque mois.", keywords: "revenus dépenses épargne budget prévu solde prévu découvert" },
+      { tab: "bilan", label: "Bilan du mois", question: "Ce qui a bougé le mois dernier : patrimoine, dépenses, revenus et épargne, et ce qui sort de l'habitude.", keywords: "récap récapitulatif mensuel résumé mois dernier dépenses inhabituelles comparaison mois précédent évolution" },
       { tab: "operations", label: "Opérations", question: "Toutes tes opérations bancaires, à rechercher et à classer.", keywords: "transactions classer catégories à revoir" },
       { tab: "commun", label: "Compte commun", question: "Combien chacun doit verser sur le compte commun ce mois-ci.", keywords: "virement couple", needs: "joint" },
     ],
