@@ -385,3 +385,33 @@ fn echeances_urssaf_tva_et_decouvert() {
     f.today = d("2026-11-10");
     assert!(!ids_of(&f).iter().any(|i| i.starts_with("urssaf:")));
 }
+
+#[test]
+fn bilan_du_mois_les_dix_premiers_jours() {
+    let mut f = F::new();
+    f.accounts.push(acc(3, AccountKind::CompteCourant));
+    let mut cov = OpsCoverage { first: Some(d("2026-10-02")), last: Some(d("2026-11-28")), ..Default::default() };
+    cov.months.insert("2026-10".into());
+    cov.months.insert("2026-11".into());
+    f.ops.insert(3, cov);
+    f.today = d("2026-12-01");
+    let r = f.run();
+    let g = r.gaps.iter().find(|g| g.id == "recap:2026-11").expect("bilan de novembre");
+    assert_eq!(g.area, Area::Echeances);
+    assert_eq!(g.title, "Ton bilan de novembre est prêt");
+    assert_eq!(g.due, Some(d("2026-12-10")));
+    assert_eq!(crate::reminders::family(g), Some(crate::reminders::Family::Bilan));
+    // Après le 10, ou une fois lu, il disparaît.
+    f.today = d("2026-12-11");
+    assert!(!ids_of(&f).iter().any(|i| i.starts_with("recap:")));
+    f.today = d("2026-12-05");
+    f.dismissed.insert("recap:2026-11".into());
+    assert!(!ids_of(&f).iter().any(|i| i.starts_with("recap:")));
+    // Rien en octobre : pas de bilan à annoncer le 1er novembre.
+    f.ops.get_mut(&3).unwrap().months.remove("2026-10");
+    f.today = d("2026-11-01");
+    assert!(!ids_of(&f).iter().any(|i| i.starts_with("recap:")));
+    // Une valeur saisie à la main pendant le mois suffit.
+    f.valuations.push(val(3, "2026-10-15", None));
+    assert!(ids_of(&f).contains(&"recap:2026-10".to_string()));
+}
