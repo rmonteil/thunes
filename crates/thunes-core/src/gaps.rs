@@ -1108,6 +1108,26 @@ pub fn report(inp: &Inputs) -> Report {
         }));
     }
 
+    // Bilan du mois écoulé : signalé les premiers jours du mois suivant, s'il
+    // y a eu des opérations ou des valeurs saisies ce mois-là. L'identifiant
+    // porte le mois : ouvrir le bilan (ou « C'est fait ») le range.
+    {
+        let last = crate::recap::default_month(today);
+        let key = crate::recap::month_key(last);
+        let end = crate::recap::last_day(last);
+        let active = inp.ops.values().any(|c| c.months.contains(&key)) || inp.valuations.iter().any(|v| v.date >= last && v.date <= end);
+        c.remind((today.day() <= crate::recap::NOTICE_DAYS && active).then(|| Gap {
+            id: format!("recap:{key}"),
+            area: Area::Echeances,
+            weight: Weight::Utile,
+            title: format!("Ton bilan {} est prêt", crate::recap::of_month(last)),
+            why: "Ce qui a bougé le mois dernier : patrimoine, dépenses, revenus et épargne, comparés au mois d'avant et à ton budget, avec les dépenses inhabituelles.".into(),
+            fix: Some(Fix::view("budget", Some("bilan"), "Voir mon bilan")),
+            account_id: None,
+            due: Some(today.with_day(crate::recap::NOTICE_DAYS).unwrap_or(today)),
+        }));
+    }
+
     // Déclarations URSSAF des micro-entrepreneurs : dans les 10 jours avant la
     // date limite d'une période close avec du chiffre d'affaires. L'identifiant
     // porte la fin de période : un point ignoré revient à la période suivante.

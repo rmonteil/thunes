@@ -18,6 +18,7 @@ mod passive;
 mod people;
 mod projections;
 mod projects;
+mod recap;
 mod retirement;
 mod salary;
 mod securities;
@@ -526,6 +527,7 @@ pub fn run() {
             finance::typical_fee,
             finance::delete_category_rule,
             finance::finance_indicators,
+            recap::monthly_recap,
             gaps::data_gaps,
             gaps::dismiss_data_gap,
             people::list_persons,

@@ -75,7 +75,7 @@
 {:else}
 <section class="card" id="todo-bientot" aria-labelledby="todo-bientot-h">
   <h3 id="todo-bientot-h">Bientôt <span class="muted small">{todo.soon.length || ""}</span></h3>
-  <p class="muted small">Ce qui a une date : versement PER avant le 31 décembre, déclarations, découvert prévu, 5 ans d'un PEA ou 8 ans d'une assurance vie. « C'est fait » le range jusqu'à la prochaine fois.</p>
+  <p class="muted small">Ce qui a une date : versement PER avant le 31 décembre, déclarations, découvert prévu, 5 ans d'un PEA ou 8 ans d'une assurance vie, bilan du mois écoulé. « C'est fait » le range jusqu'à la prochaine fois.</p>
   {#if todo.soon.length}
     <ul>
       {#each todo.soon as item (item.id)}
