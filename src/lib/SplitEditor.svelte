@@ -5,7 +5,7 @@
   import { api, errorMessage, type OperationRow } from "./api";
   import Help from "./Help.svelte";
   import { OPS_HELP } from "./help";
-  import { RULE_GROUPS, keyLabel, ruleValue } from "./financeLabels";
+  import { groupsFor, keyLabel, refValue } from "./financeLabels";
   import { money, parseEuros } from "./format";
 
   let { op, onClose, onSaved }: { op: OperationRow; onClose: () => void; onSaved: (msg: string) => void } = $props();
@@ -17,7 +17,7 @@
   const usable = (k: string) => (k && k !== "inconnu" && k !== "ventilee" ? k : "");
 
   function initial(): Line[] {
-    if (op.splits?.length) return op.splits.map((p) => ({ euros: fmt(p.amount_cents), key: ruleValue(p.category), note: p.note ?? "" }));
+    if (op.splits?.length) return op.splits.map((p) => ({ euros: fmt(p.amount_cents), key: refValue(p.category, p.custom), note: p.note ?? "" }));
     if (op.parts?.length) return op.parts.map((p) => ({ euros: fmt(p.amount_cents), key: usable(p.category_key), note: p.note }));
     return [
       { euros: "", key: usable(op.category_key), note: "" },
@@ -127,7 +127,7 @@
       <span class="eur">€</span>
       <select class="input cat" bind:value={l.key} aria-label="Catégorie de la part {i + 1}" class:missing={!l.key}>
         <option value="">Catégorie…</option>
-        {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
+        {#each groupsFor(op.amount_cents) as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
       </select>
       <input class="input note" bind:value={l.note} placeholder="Note (facultatif)" aria-label="Note de la part {i + 1}" maxlength="120" />
       {#if left !== 0 && !(i === 0 && firstAuto)}

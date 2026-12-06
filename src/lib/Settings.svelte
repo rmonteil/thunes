@@ -12,9 +12,11 @@
   import Links from "./Links.svelte";
   import BackgroundSettings from "./BackgroundSettings.svelte";
   import RuleEditor from "./RuleEditor.svelte";
+  import CustomCategoryForm from "./CustomCategoryForm.svelte";
+  import { customCats, refreshCustomCats } from "./customCategories.svelte";
   import Help from "./Help.svelte";
-  import { RULE_HELP, USAGE_HELP } from "./help";
-  import { categoryLabel, describeRule, suggestPattern } from "./financeLabels";
+  import { CUSTOM_CAT_HELP, RULE_HELP, USAGE_HELP } from "./help";
+  import { categoryLabel, customKey, describeRule, refLabel, suggestPattern } from "./financeLabels";
   import { date, money0 } from "./format";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -94,6 +96,7 @@
 
   async function loadRules() {
     try {
+      refreshCustomCats();
       profile = await api.financeProfile();
       firstSnapshot = true;
       const i = await api.financeIndicators(null);
@@ -154,6 +157,34 @@
       await api.deleteCategoryRule(i, r.pattern);
       await api.deleteDraft(`rule:${i}`);
       ruleEdit = null;
+      await loadRules();
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  // Mes catégories : création, modification (nom, rangement) et suppression.
+  /** Catégorie en cours d'édition : « new » ou son identifiant. */
+  let catEdit = $state<number | "new" | null>(null);
+  let catMsg = $state("");
+  let removingCat = $state<number | null>(null);
+  async function catSaved(name: string, isNew: boolean) {
+    catEdit = null;
+    catMsg = `✓ Catégorie « ${name} » ${isNew ? "créée" : "enregistrée"}.`;
+    await loadRules();
+    onChanged();
+  }
+  async function deleteCat(id: number) {
+    if (removingCat !== id) {
+      removingCat = id;
+      return;
+    }
+    removingCat = null;
+    try {
+      const n = await api.deleteCustomCategory(id);
+      catMsg = `✓ Catégorie supprimée${n ? ` : ${n} opération${n > 1 ? "s reviennent" : " revient"} dans sa catégorie de départ` : ""}.`;
+      await refreshCustomCats();
       await loadRules();
       onChanged();
     } catch (e) {
@@ -232,6 +263,46 @@
     {#if ind}<Investments {ind} part="etablissements" />{/if}
   {:else if nav.settingsTab === "categories"}
     <ResumeBanner kinds={["rule"]} hide={ruleEdit ? [`rule:${ruleEdit.index ?? "new"}`] : []} onResume={(k) => { ruleMsg = ""; resumeRule(k); }} />
+    <section class="card" id="mes-categories">
+      <div class="rules-head">
+        <h3>Mes catégories <Help entry={CUSTOM_CAT_HELP.what} /></h3>
+        <button class="btn primary" onclick={() => { catMsg = ""; catEdit = "new"; }}>+ Nouvelle catégorie</button>
+      </div>
+      <p class="muted small">Pour suivre à part ce qui compte pour toi (cantine, ménage, club de foot…). Chaque catégorie est rangée dans une catégorie de Thunes, qui reste celle du budget et des indicateurs.</p>
+      {#if catMsg}<p class="ok small">{catMsg}</p>{/if}
+      {#if catEdit === "new"}
+        <CustomCategoryForm onClose={() => (catEdit = null)} onSaved={(c) => catSaved(c.name, true)} />
+      {/if}
+      {#if customCats.list.length}
+        <table>
+          <tbody>
+            {#each customCats.list as c (c.id)}
+              {#if catEdit === c.id}
+                <tr><td colspan="4"><CustomCategoryForm initial={c} onClose={() => (catEdit = null)} onSaved={(x) => catSaved(x.name, false)} /></td></tr>
+              {:else}
+                <tr>
+                  <td><button class="linklike" title="Modifier la catégorie" onclick={() => { catMsg = ""; catEdit = c.id; }}>{c.name}</button></td>
+                  <td class="muted nowrap">dans {categoryLabel(c.parent)}</td>
+                  <td class="muted small nowrap">{c.count ? `${c.count} opération${c.count > 1 ? "s" : ""}` : "aucune opération"}</td>
+                  <td class="right nowrap">
+                    <button class="btn ghost tiny" onclick={() => { catMsg = ""; catEdit = c.id; }}>Modifier</button>
+                    {#if c.count}<button class="btn ghost tiny" onclick={() => openOperations({ category: customKey(c.id), from: null, to: null })}>Voir</button>{/if}
+                    {#if removingCat === c.id}
+                      <button class="btn danger tiny" title="Ses opérations et règles reviennent dans {categoryLabel(c.parent)}" onclick={() => deleteCat(c.id)}>Supprimer ?</button>
+                      <Help entry={CUSTOM_CAT_HELP.delete} />
+                    {:else}
+                      <button class="btn ghost tiny" aria-label="Supprimer la catégorie {c.name}" onclick={() => deleteCat(c.id)}>✕</button>
+                    {/if}
+                  </td>
+                </tr>
+              {/if}
+            {/each}
+          </tbody>
+        </table>
+      {:else if catEdit !== "new"}
+        <p class="muted">Aucune catégorie à toi pour l'instant.</p>
+      {/if}
+    </section>
     <section class="card">
       <div class="rules-head">
         <h3>Mes règles <Help entry={RULE_HELP.priority} /></h3>
@@ -245,7 +316,7 @@
             {#each profile.category_rules as r, i (i + ":" + r.pattern)}
               <tr>
                 <td><button class="linklike" title="Modifier la règle" onclick={() => { ruleMsg = ""; ruleEdit = { index: i, rule: r }; }}>{describeRule(r, accountName)}</button></td>
-                <td class="nowrap">→ {categoryLabel(r.category)}</td>
+                <td class="nowrap">→ {refLabel(r.category, r.custom)}</td>
                 <td class="right nowrap">
                   <button class="btn ghost tiny" onclick={() => { ruleMsg = ""; ruleEdit = { index: i, rule: r }; }}>Modifier</button>
                   {#if r.pattern.trim()}<button class="btn ghost tiny" onclick={() => openOperations({ text: r.pattern, from: null, to: null })}>Voir</button>{/if}

@@ -15,6 +15,7 @@ use crate::vault::{self, VaultPaths};
 
 mod bilan;
 mod crypto;
+mod custom;
 mod deposits;
 mod documents;
 mod dossier;

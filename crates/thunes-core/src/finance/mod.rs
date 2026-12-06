@@ -9,6 +9,7 @@
 //! revenus et dépenses sont filtrées par personne.
 
 pub mod categorize;
+pub mod custom;
 pub mod fee;
 pub mod forecast;
 pub mod profile;

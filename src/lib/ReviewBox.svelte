@@ -7,7 +7,7 @@
   import { api, errorMessage, type Account, type CategoryRule, type OperationsReview, type RuleSuggestion, type Scope } from "./api";
   import Help from "./Help.svelte";
   import { REVIEW_HELP } from "./help";
-  import { MATCH_KINDS, RULE_GROUPS, keyLabel } from "./financeLabels";
+  import { MATCH_KINDS, groupsFor, keyLabel } from "./financeLabels";
   import { date, money } from "./format";
   import { nav } from "./nav.svelte";
 
@@ -131,7 +131,7 @@
                   value={o.category_key === "inconnu" ? "" : o.category_key}
                   onchange={(e) => classify(o.id, (e.target as HTMLSelectElement).value)}>
                   {#if o.category_key === "inconnu"}<option value="">À classer…</option>{/if}
-                  {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
+                  {#each groupsFor(o.amount_cents) as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
                 </select>
               </td>
               <td class="num strong" class:pos={o.amount_cents > 0}>{money(o.amount_cents)}</td>

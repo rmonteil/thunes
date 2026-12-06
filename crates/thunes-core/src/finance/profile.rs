@@ -241,6 +241,9 @@ pub struct FinanceProfile {
     /// Règles de catégorisation ajoutées par l'utilisateur (prioritaires).
     #[serde(default)]
     pub category_rules: Vec<crate::finance::categorize::Rule>,
+    /// Catégories créées par l'utilisateur, chacune rangée sous une catégorie de Thunes.
+    #[serde(default)]
+    pub custom_categories: Vec<crate::finance::custom::CustomCategory>,
 }
 
 fn default_withdrawal_rate() -> f64 {
@@ -266,6 +269,7 @@ impl Default for FinanceProfile {
             emergency_target_months: default_emergency_months(),
             inflation: default_inflation(),
             category_rules: vec![],
+            custom_categories: vec![],
         }
     }
 }

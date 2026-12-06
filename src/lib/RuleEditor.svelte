@@ -20,7 +20,7 @@
   import { DraftKeeper } from "./drafts.svelte";
   import SavedBadge from "./SavedBadge.svelte";
   import { RULE_HELP as H } from "./help";
-  import { MATCH_KINDS, RULE_GROUPS, describeRule, keyLabel, keyToCategory, patternSuggestions, ruleValue } from "./financeLabels";
+  import { MATCH_KINDS, describeRule, keyLabel, keyToCategory, keyToCustom, patternSuggestions, refValue, ruleGroups } from "./financeLabels";
   import { amountField, date, decimalField, money, parseAmount, parseDecimal } from "./format";
 
   let {
@@ -57,15 +57,15 @@
   let minText = $state(init.min_cents != null ? amountField(init.min_cents) : "");
   let maxText = $state(init.max_cents != null ? amountField(init.max_cents) : "");
   let accountId = $state<number | "">(init.account_id ?? "");
-  let category = $state(init.category ? ruleValue(init.category) : "");
+  let category = $state(init.category ? refValue(init.category, init.custom) : "");
   let reclassify = $state(false);
   /** Parts découpées avant le reste : « 20 % en Shopping », « 5 € en Loisirs ». */
   type ShareLine = { value: string; unit: "pct" | "eur"; key: string };
   let shares = $state<ShareLine[]>(
     (init.shares ?? []).map((x) =>
       x.amount_cents != null
-        ? { value: amountField(x.amount_cents), unit: "eur" as const, key: ruleValue(x.category) }
-        : { value: decimalField(x.percent ?? 0), unit: "pct" as const, key: ruleValue(x.category) },
+        ? { value: amountField(x.amount_cents), unit: "eur" as const, key: refValue(x.category, x.custom) }
+        : { value: decimalField(x.percent ?? 0), unit: "pct" as const, key: refValue(x.category, x.custom) },
     ),
   );
   let more = $state(!!(init.except || init.sens || init.min_cents != null || init.max_cents != null || init.account_id != null));
@@ -101,8 +101,8 @@
   const ruleShares = $derived(
     shares.map((x) =>
       x.unit === "pct"
-        ? { category: keyToCategory(x.key), percent: parseDecimal(x.value) ?? 0, amount_cents: null }
-        : { category: keyToCategory(x.key), percent: null, amount_cents: parseAmount(x.value) ?? 0 },
+        ? { category: keyToCategory(x.key), custom: keyToCustom(x.key), percent: parseDecimal(x.value) ?? 0, amount_cents: null }
+        : { category: keyToCategory(x.key), custom: keyToCustom(x.key), percent: null, amount_cents: parseAmount(x.value) ?? 0 },
     ),
   );
   const sharesText = $derived(
@@ -126,6 +126,7 @@
       max_cents: max,
       account_id: acc,
       category: keyToCategory(category),
+      custom: keyToCustom(category),
       shares: ruleShares,
     };
   });
@@ -266,7 +267,7 @@
               <span class="muted">en</span>
               <select class="input grow" bind:value={x.key} aria-label="Catégorie de la part {i + 1}">
                 <option value="" disabled>Catégorie…</option>
-                {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
+                {#each ruleGroups() as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
               </select>
               <button type="button" class="btn ghost" aria-label="Retirer la part {i + 1}" onclick={() => shares.splice(i, 1)}>✕</button>
             </div>
@@ -279,7 +280,7 @@
         <span>{shares.length ? "Et le reste en" : "Alors classer en"} <Help entry={H.category} /></span>
         <select class="input" bind:value={category} aria-label="Catégorie">
           <option value="" disabled>Choisir une catégorie…</option>
-          {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
+          {#each ruleGroups() as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
         </select>
       </label>
 

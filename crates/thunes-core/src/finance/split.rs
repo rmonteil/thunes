@@ -25,6 +25,9 @@ pub struct SplitPart {
     /// Montant signé, du même signe que l'opération.
     pub amount_cents: Cents,
     pub category: OpCategory,
+    /// Catégorie personnalisée rangée sous `category`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<u32>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
 }
@@ -34,6 +37,9 @@ pub struct SplitPart {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuleShare {
     pub category: OpCategory,
+    /// Catégorie personnalisée rangée sous `category`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<u32>,
     /// Pourcentage du montant (0 à 100, exclus 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub percent: Option<f64>,
@@ -125,11 +131,25 @@ pub fn share_amounts(
     shares: &[RuleShare],
     rest: OpCategory,
 ) -> Vec<(Cents, OpCategory)> {
+    share_amounts_custom(total, shares, (rest, None))
+        .into_iter()
+        .map(|(a, c, _)| (a, c))
+        .collect()
+}
+
+/// Comme [`share_amounts`], avec la catégorie personnalisée de chaque part
+/// (deux parts ne fusionnent que si elles ont la même catégorie personnalisée).
+pub fn share_amounts_custom(
+    total: Cents,
+    shares: &[RuleShare],
+    rest: (OpCategory, Option<u32>),
+) -> Vec<(Cents, OpCategory, Option<u32>)> {
+    type Ref = (OpCategory, Option<u32>);
     let sign = total.signum();
     let abs = total.abs();
     let mut left = abs;
-    let mut out: Vec<(Cents, OpCategory)> = Vec::new();
-    let push = |a: Cents, c: OpCategory, out: &mut Vec<(Cents, OpCategory)>| {
+    let mut out: Vec<(Cents, Ref)> = Vec::new();
+    let push = |a: Cents, c: Ref, out: &mut Vec<(Cents, Ref)>| {
         if a == 0 {
             return;
         }
@@ -141,17 +161,19 @@ pub fn share_amounts(
     for s in shares.iter().filter(|s| s.amount_cents.is_some()) {
         let a = s.amount_cents.unwrap_or(0).clamp(0, left);
         left -= a;
-        push(a, s.category, &mut out);
+        push(a, (s.category, s.custom), &mut out);
     }
     let base = left;
     for s in shares.iter().filter(|s| s.amount_cents.is_none()) {
         let a = ((base as f64) * s.percent.unwrap_or(0.0) / 100.0).round() as Cents;
         let a = a.clamp(0, left);
         left -= a;
-        push(a, s.category, &mut out);
+        push(a, (s.category, s.custom), &mut out);
     }
     push(left, rest, &mut out);
-    out.into_iter().map(|(a, c)| (a * sign, c)).collect()
+    out.into_iter()
+        .map(|(a, (c, cu))| (a * sign, c, cu))
+        .collect()
 }
 
 /// Remplace chaque opération ventilée (à la main, ou par une règle à parts)
@@ -209,6 +231,7 @@ mod tests {
         SplitPart {
             amount_cents: a,
             category: c,
+            custom: None,
             note: String::new(),
         }
     }
@@ -243,6 +266,7 @@ mod tests {
         // 30 % maison, le reste alimentation, sur 100,01 € : rien ne se perd à l'arrondi.
         let shares = [RuleShare {
             category: MAISON,
+            custom: None,
             percent: Some(30.0),
             amount_cents: None,
         }];
@@ -252,11 +276,13 @@ mod tests {
         let shares = [
             RuleShare {
                 category: LOISIRS,
+                custom: None,
                 percent: None,
                 amount_cents: Some(1000),
             },
             RuleShare {
                 category: MAISON,
+                custom: None,
                 percent: Some(50.0),
                 amount_cents: None,
             },
@@ -268,6 +294,7 @@ mod tests {
         // Montant fixe plus grand que l'opération : plafonné, pas de part négative.
         let shares = [RuleShare {
             category: LOISIRS,
+            custom: None,
             percent: None,
             amount_cents: Some(9000),
         }];
@@ -275,6 +302,7 @@ mod tests {
         assert!(
             validate_shares(&[RuleShare {
                 category: LOISIRS,
+                custom: None,
                 percent: Some(120.0),
                 amount_cents: None
             }])
@@ -283,6 +311,7 @@ mod tests {
         assert!(
             validate_shares(&[RuleShare {
                 category: LOISIRS,
+                custom: None,
                 percent: Some(10.0),
                 amount_cents: Some(3)
             }])
@@ -296,6 +325,7 @@ mod tests {
         rule.kind = MatchKind::Contient;
         rule.shares = vec![RuleShare {
             category: MAISON,
+            custom: None,
             percent: Some(25.0),
             amount_cents: None,
         }];

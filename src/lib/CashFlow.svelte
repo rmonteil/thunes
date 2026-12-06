@@ -12,7 +12,7 @@
   import Help from "./Help.svelte";
   import { FORECAST_HELP, GLOSSARY } from "./help";
   import BudgetLines from "./BudgetLines.svelte";
-  import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, monthlyOf } from "./financeLabels";
+  import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, keyToCategory, monthlyOf, ruleValue } from "./financeLabels";
   import { date, money0, moneyCompact, shareOf } from "./format";
   import { go, isoDate, monthRange, nav, openImport, openOperations, openAccount, openRecap } from "./nav.svelte";
   import { cssVar } from "./theme.svelte";
@@ -158,6 +158,11 @@
       })
       .sort((a, b) => Math.max(b.real, b.plan ?? 0) - Math.max(a.real, a.plan ?? 0));
   });
+  /** Détail d'un poste par catégorie personnalisée (« dont Cantine 80 € »), par mois. */
+  const subsOf = (key: string) =>
+    (ov?.subcategories ?? [])
+      .filter((s) => s.total_cents < 0 && ruleValue(keyToCategory(s.key)) === key)
+      .map((s) => ({ key: s.key, label: keyLabel(s.key), real: Math.round(-s.total_cents / months) }));
   const plannedTotal = $derived(Object.values(planned.exp).reduce((a, b) => a + (b ?? 0), 0));
   const hasPlan = $derived(plannedTotal > 0 || planned.income > 0);
 
@@ -428,6 +433,9 @@
               {:else}
                 <div class="progress none"><i style:width="{Math.min(100, (row.real / Math.max(1, rows[0]?.real ?? 1)) * 100)}%"></i></div>
               {/if}
+              {#if subsOf(row.key).length}
+                <span class="subs muted small">dont {#each subsOf(row.key) as s, i}{i ? " · " : ""}<button class="bridge" title="Voir les opérations « {s.label} »" onclick={() => openCat(s.key)}>{s.label}</button> {money0(s.real)}{/each}</span>
+              {/if}
             </li>
           {/each}
           {#if toClassify}
@@ -527,6 +535,7 @@
   .budget li .progress { flex: 0 0 100%; }
   .budget li .num { display: inline-flex; gap: 4px; }
   .budget li .loan-split { flex: 1 1 auto; }
+  .budget li .subs { flex: 0 0 100%; }
   .progress { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
   .progress i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
   .progress i.over { background: var(--bad); }

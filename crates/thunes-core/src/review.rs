@@ -271,6 +271,7 @@ pub fn review(
                 manual: false,
                 parts: vec![],
                 split_by_rule: false,
+                refund: r.amount_cents > 0 && matches!(c, OpCategory::Depense(_)),
             })
             .collect(),
         suggestions: rule_suggestions(rows, rules, &state.dismissed),
@@ -299,6 +300,7 @@ mod tests {
             amount_cents: amount,
             source: "banque".into(),
             category: cat,
+            custom: None,
             note: String::new(),
             splits: vec![],
             tags: vec![],

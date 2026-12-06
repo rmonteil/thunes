@@ -470,6 +470,7 @@ mod tests {
         let part = |c| SplitPart {
             amount_cents: c,
             category: OpCategory::Epargne,
+            custom: None,
             note: String::new(),
         };
         let mut parts = vec![part(-3_333), part(-3_333), part(-3_334)];

@@ -76,6 +76,9 @@ pub struct Rule {
     pub account_id: Option<i64>,
     /// Catégorie, ou catégorie du reste quand la règle ventile l'opération.
     pub category: OpCategory,
+    /// Catégorie personnalisée rangée sous `category` (voir `finance::custom`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<u32>,
     /// Parts découpées avant le reste (pourcentage ou montant fixe) : la règle
     /// ventile alors chaque opération trouvée sur plusieurs catégories.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -94,6 +97,7 @@ impl Rule {
             max_cents: None,
             account_id: None,
             category,
+            custom: None,
             shares: vec![],
         }
     }
@@ -183,6 +187,7 @@ struct Compiled {
     max: Option<Cents>,
     account: Option<i64>,
     category: OpCategory,
+    custom: Option<u32>,
     shares: Vec<super::split::RuleShare>,
 }
 
@@ -197,6 +202,7 @@ impl Compiled {
             max: r.max_cents,
             account: r.account_id,
             category: r.category,
+            custom: r.custom,
             shares: r.shares.clone(),
         }
     }
@@ -320,6 +326,15 @@ pub fn normalize(s: &str) -> String {
 use ExpenseKind as E;
 use IncomeKind as I;
 use OpCategory::{Depense as D, Epargne, Interne, Revenu as R};
+
+/// Mutuelles santé : ce qu'elles versent rembourse des soins.
+const HEALTH_INSURERS: &[&str] = &[
+    "MUTUELLE",
+    "HARMONIE",
+    "MGEN",
+    "ALAN ",
+    "COMPLEMENTAIRE SANTE",
+];
 
 /// Règles intégrées (libellés des banques françaises, en majuscules sans accents).
 const BUILTIN: &[(&str, OpCategory)] = &[
@@ -644,7 +659,40 @@ impl Categorizer {
         }) {
             return r.category;
         }
-        self.by_builtin(&o.full_label())
+        let label = o.full_label();
+        let c = self.by_builtin(&label);
+        // Argent reçu d'une mutuelle santé : c'est un remboursement de soins
+        // (il réduit la Santé), pas une cotisation d'assurance qui rentre.
+        if o.amount_cents > 0 && c == OpCategory::Depense(ExpenseKind::Assurances) {
+            let l = format!("{} ", normalize(&label));
+            if HEALTH_INSURERS.iter().any(|p| matches_words(&l, p)) {
+                return OpCategory::Depense(ExpenseKind::Sante);
+            }
+        }
+        c
+    }
+
+    /// Catégories (et catégories personnalisées) que la règle de l'utilisateur
+    /// qui classe l'opération donne à ses parts, dans l'ordre de la ventilation
+    /// (une seule part si elle ne ventile pas). `None` sans règle.
+    pub fn rule_refs(&self, o: &Operation) -> Option<Vec<(OpCategory, Option<u32>)>> {
+        let r = self.user.iter().find(|r| {
+            r.matches(
+                &o.label,
+                o.counterparty.as_deref(),
+                o.amount_cents,
+                o.account_id,
+            )
+        })?;
+        if r.shares.is_empty() || o.amount_cents == 0 {
+            return Some(vec![(r.category, r.custom)]);
+        }
+        Some(
+            super::split::share_amounts_custom(o.amount_cents, &r.shares, (r.category, r.custom))
+                .into_iter()
+                .map(|(_, c, cu)| (c, cu))
+                .collect(),
+        )
     }
 
     /// Parts de l'opération si la règle qui la classe la ventile.

@@ -16,6 +16,7 @@ fn row(id: i64, date: &str, label: &str, amount: Cents, cat: Option<OpCategory>)
         amount_cents: amount,
         source: "banque".into(),
         category: cat,
+        custom: None,
         note: String::new(),
         splits: vec![],
         tags: vec![],
@@ -267,11 +268,13 @@ fn une_operation_ventilee_compte_par_parts() {
         SplitPart {
             amount_cents: -500_00,
             category: OpCategory::Depense(ExpenseKind::Shopping),
+            custom: None,
             note: String::new(),
         },
         SplitPart {
             amount_cents: -100_00,
             category: OpCategory::Depense(ExpenseKind::Alimentation),
+            custom: None,
             note: String::new(),
         },
     ];
