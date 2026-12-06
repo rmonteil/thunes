@@ -9,7 +9,7 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::{Leg, NewTx, TxKind, is_fiat, kind_from_legs, normalize_asset};
+use super::{Leg, NewTx, TxKind, is_fiat, kind_from_legs, net_legs, normalize_asset};
 use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, Serialize)]
@@ -675,6 +675,53 @@ const BINANCE_REWARD: &[&str] = &[
     "minage",
 ];
 
+/// Opération du relevé Binance qui est un achat de crypto avec de la monnaie
+/// (« Buy Crypto With Fiat », « Buy Crypto », « Achat de crypto »…).
+fn is_fiat_buy(op: &str) -> bool {
+    op.contains("buy crypto") || op.contains("achat de crypto") || op.contains("acheter des crypto")
+}
+
+/// Binance écrit parfois les deux côtés d'une même opération (conversion, échange,
+/// achat) à une ou deux secondes d'écart : seuls, ils passeraient pour une récompense
+/// et des frais. Deux groupes voisins qui n'ont chacun qu'un sens (que des entrées,
+/// ou que des sorties) et se complètent sont réunis.
+fn merge_split_rows(
+    groups: BTreeMap<DateTime<Utc>, Vec<(Leg, String)>>,
+) -> Vec<(DateTime<Utc>, Vec<(Leg, String)>)> {
+    let side = |lines: &[(Leg, String)]| -> Option<bool> {
+        let main: Vec<Leg> = lines
+            .iter()
+            .filter(|(l, _)| !l.fee)
+            .map(|(l, _)| l.clone())
+            .collect();
+        let net = net_legs(&main);
+        let ins = net.iter().any(|(_, q)| *q > 0.0);
+        let outs = net.iter().any(|(_, q)| *q < 0.0);
+        match (ins, outs) {
+            (true, false) => Some(true),
+            (false, true) => Some(false),
+            _ => None,
+        }
+    };
+    let mut out: Vec<(DateTime<Utc>, Vec<(Leg, String)>)> = Vec::new();
+    let mut merged_last = false;
+    for (ts, lines) in groups {
+        if let Some((prev_ts, prev)) = out.last_mut()
+            && !merged_last
+            && ts - *prev_ts <= chrono::Duration::seconds(2)
+            && let (Some(a), Some(b)) = (side(prev), side(&lines))
+            && a != b
+        {
+            prev.extend(lines);
+            merged_last = true;
+            continue;
+        }
+        merged_last = false;
+        out.push((ts, lines));
+    }
+    out
+}
+
 fn binance(format: BinanceFormat, h: &Head, text: &str) -> Result<ParsedFile> {
     let need = |i: Option<usize>, what: &str| {
         i.ok_or_else(|| Error::Invalid(format!("{} : colonne {what} absente", format.label())))
@@ -773,7 +820,10 @@ fn binance(format: BinanceFormat, h: &Head, text: &str) -> Result<ParsedFile> {
                     || op == "retrait"
                     || op.contains("crypto withdraw")
                     || op.contains("retrait de crypto");
-                if op.contains("fiat") || (is_fiat(&coin) && (deposit || withdraw)) {
+                // « Buy Crypto With Fiat » : achat par carte ou virement. Le relevé ne donne
+                // souvent que la crypto reçue ; regroupé plus bas, puis classé en achat.
+                let fiat_buy = is_fiat_buy(&op);
+                if !fiat_buy && (op.contains("fiat") || (is_fiat(&coin) && (deposit || withdraw))) {
                     bump(&mut skipped, "Dépôt ou retrait d'euros");
                     continue;
                 }
@@ -994,12 +1044,15 @@ fn binance(format: BinanceFormat, h: &Head, text: &str) -> Result<ParsedFile> {
             BinanceFormat::Fiat => bump(&mut skipped, "Dépôt ou retrait d'euros"),
         }
     }
-    for (ts, lines) in groups {
+    for (ts, lines) in merge_split_rows(groups) {
         let legs: Vec<Leg> = lines.iter().map(|(l, _)| l.clone()).collect();
-        let Some(kind) = kind_from_legs(&legs) else {
+        let Some(mut kind) = kind_from_legs(&legs) else {
             bump(&mut skipped, "Mouvement d'euros seul");
             continue;
         };
+        if kind == TxKind::Reward && lines.iter().any(|(_, o)| is_fiat_buy(&fold(o))) {
+            kind = TxKind::Buy;
+        }
         let mut ops: Vec<&str> = lines.iter().map(|(_, o)| o.as_str()).collect();
         ops.dedup();
         let legs_desc = super::fingerprint("binance", ts, &legs);
@@ -1138,6 +1191,25 @@ mod tests {
         assert!(f.txs[0].legs.iter().any(|l| l.fee && l.asset == "BTC"));
         assert_eq!(f.txs[2].legs[0].asset, "ETH");
         assert!(f.skipped.iter().any(|(w, _)| w.contains("Subscription")));
+    }
+
+    #[test]
+    fn binance_convert_rows_a_second_apart_stay_one_conversion() {
+        // Binance écrit parfois les deux lignes d'une conversion à une seconde d'écart.
+        let t = "User_ID,UTC_Time,Account,Operation,Coin,Change,Remark\n\
+1,2026-09-06 12:00:00,Spot,Binance Convert,XLM,-354,\n\
+1,2026-09-06 12:00:01,Spot,Binance Convert,BTC,0.00781293,\n\
+1,2026-09-06 12:10:00,Spot,Binance Convert,ETH,0.1,\n\
+1,2026-09-06 12:30:00,Spot,Binance Convert,ADA,-50,\n";
+        let f = parse(t.as_bytes()).unwrap();
+        assert_eq!(f.txs[0].kind, TxKind::Trade);
+        assert_eq!(
+            f.txs[0].net(),
+            vec![("XLM".to_string(), -354.0), ("BTC".to_string(), 0.00781293)]
+        );
+        // Trop loin l'une de l'autre : pas réunies.
+        assert_eq!(f.txs.len(), 3);
+        assert_eq!(f.txs[1].kind, TxKind::Reward);
     }
 
     #[test]

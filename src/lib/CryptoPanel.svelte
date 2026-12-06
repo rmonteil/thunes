@@ -550,6 +550,12 @@
                     <span class="money"><input class="input" bind:value={rAcq} inputmode="decimal" placeholder="1 500" /></span>
                   </label>
                 {/if}
+              {:else if t.kind === "buy" && t.eur_cents === null && !t.legs.some((l) => !l.fee && l.qty < 0)}
+                <label class="field">
+                  <span>Prix payé en euros, frais compris <em class="opt">absent de l'export</em></span>
+                  <span class="money"><input class="input" bind:value={rAcq} inputmode="decimal" placeholder="valeur de marché du jour" /></span>
+                  <small class="muted">Le relevé Binance ne donne pas le montant payé par carte ou virement : retrouve-le sur ton relevé bancaire, ou importe l'historique « Acheter des cryptos ».</small>
+                </label>
               {:else if t.kind === "reward"}
                 <label class="field">
                   <span>Valeur déjà imposée, à ajouter au prix d'acquisition <em class="opt">facultatif</em></span>

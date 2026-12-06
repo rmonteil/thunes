@@ -621,6 +621,31 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
                 if paid <= 0.0 {
                     paid = tx.eur_cents.unwrap_or(0) as f64 / 100.0;
                 }
+                // Montant payé absent de l'export (relevé Binance : « Buy Crypto With Fiat »
+                // ne donne que la crypto reçue) : prix saisi, sinon valeur de marché du jour.
+                if paid <= 0.0 {
+                    if let Some(c) = tx.acq_cents {
+                        paid = c as f64 / 100.0;
+                    } else {
+                        let market = tx
+                            .main_crypto()
+                            .and_then(|(a, q)| st.crypto_eur(&a, q.abs(), date));
+                        paid = market.unwrap_or(0.0);
+                        st.issues.push(Issue {
+                            tx_id: Some(tx.id),
+                            code: "buy_price_estimated",
+                            message: format!(
+                                "Achat du {} : l'export ne donne pas le montant payé. {} Importe l'historique « Acheter des cryptos » de {} (ou saisis le prix payé) pour le montant exact.",
+                                date.format("%d/%m/%Y"),
+                                match market {
+                                    Some(v) => format!("Thunes retient la valeur de marché du jour ({}).", euros(v)),
+                                    None => "Sans cours ce jour-là, il est compté 0 €.".to_string(),
+                                },
+                                super::platform_label(loc)
+                            ),
+                        });
+                    }
+                }
                 st.acquisitions += paid;
                 invested += paid;
                 role.role = "achat";

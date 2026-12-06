@@ -85,11 +85,22 @@ impl Store {
             return Ok(out);
         }
         let fmt = |t: &DateTime<Utc>| t.format(TS_FORMAT).to_string();
-        let csv_until: Option<String> = self.conn.query_row(
-            "SELECT MAX(ts) FROM crypto_txs WHERE platform = ?1 AND source = 'csv'",
+        let (csv_from, csv_until): (Option<String>, Option<String>) = self.conn.query_row(
+            "SELECT MIN(ts), MAX(ts) FROM crypto_txs WHERE platform = ?1 AND source = 'csv'",
             [platform],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        // Précisions de l'utilisateur sur des opérations d'exports partiels remplacées par le relevé complet.
+        let mut carried: Vec<Tx> = Vec::new();
+        // Achats par carte lus ailleurs (historique « Acheter des cryptos », API) : ils donnent
+        // le montant payé que le relevé complet n'a pas.
+        let mut paid_buys: Vec<(DateTime<Utc>, Vec<Leg>, Option<Cents>)> = Vec::new();
+        let is_paid_buy = |kind: TxKind, legs: &[Leg]| {
+            kind == TxKind::Buy
+                && legs
+                    .iter()
+                    .any(|l| crate::crypto::is_fiat(&l.asset) && l.qty < 0.0)
+        };
         if source == "csv" {
             let (lo, hi) = (
                 txs.iter().map(|t| t.ts).min().unwrap(),
@@ -116,10 +127,33 @@ impl Store {
                         .execute("DELETE FROM crypto_txs WHERE id = ?1", [id])?;
                 }
             }
+            // Le relevé complet fait aussi foi face aux exports partiels (conversions, trades,
+            // dépôts…) : Binance n'y écrit pas toujours la même seconde ni le même découpage
+            // (un ordre en plusieurs exécutions), donc l'empreinte ne suffit pas à reconnaître
+            // un doublon, et une opération comptée deux fois fausse les quantités.
+            let partial: Vec<Tx> = self
+                .conn
+                .prepare(&format!(
+                    "{TX_SELECT} WHERE platform = ?1 AND source = 'csv_partiel' AND ts >= ?2 AND ts <= ?3"
+                ))?
+                .query_map(params![platform, fmt(&lo), fmt(&hi)], tx_from_row)?
+                .collect::<std::result::Result<_, _>>()?;
+            for p in partial {
+                if is_paid_buy(p.kind, &p.legs) {
+                    paid_buys.push((p.ts, p.legs.clone(), p.eur_cents));
+                }
+                out.replaced += self
+                    .conn
+                    .execute("DELETE FROM crypto_txs WHERE id = ?1", [p.id])?;
+                if p.class != Class::Auto
+                    || p.acq_cents.is_some()
+                    || p.portfolio_cents.is_some()
+                    || !p.note.is_empty()
+                {
+                    carried.push(p);
+                }
+            }
         }
-        let mut exists_fp = self
-            .conn
-            .prepare("SELECT 1 FROM crypto_txs WHERE fp = ?1 LIMIT 1")?;
         // Un dépôt ou un retrait lu dans deux exports (relevé, historique des dépôts, API)
         // n'a pas toujours la même heure : même quantité à quelques heures près = doublon.
         // Seulement face aux opérations déjà là : deux dépôts identiques d'un même fichier restent deux.
@@ -128,6 +162,9 @@ impl Store {
                 .query_row("SELECT COALESCE(MAX(id), 0) FROM crypto_txs", [], |r| {
                     r.get(0)
                 })?;
+        let mut exists_fp = self
+            .conn
+            .prepare("SELECT 1 FROM crypto_txs WHERE fp = ?1 AND id <= ?2 LIMIT 1")?;
         let mut near = self.conn.prepare("SELECT fp FROM crypto_txs WHERE platform = ?1 AND kind = ?2 AND ts >= ?3 AND ts <= ?4 AND id <= ?5")?;
         let tail = |fp: &str| fp.splitn(3, '|').nth(2).unwrap_or("").to_string();
         let mut insert = self.conn.prepare(
@@ -137,12 +174,26 @@ impl Store {
         )?;
         for t in txs {
             let ts = fmt(&t.ts);
-            if source == "api" && csv_until.as_deref().is_some_and(|u| ts.as_str() <= u) {
+            // API, ou export partiel, sur la période d'un relevé complet : déjà dans le relevé.
+            let covered = match source {
+                "api" => csv_until.as_deref().is_some_and(|u| ts.as_str() <= u),
+                "csv_partiel" => {
+                    csv_from.as_deref().is_some_and(|f| ts.as_str() >= f)
+                        && csv_until.as_deref().is_some_and(|u| ts.as_str() <= u)
+                }
+                _ => false,
+            };
+            if covered {
+                if is_paid_buy(t.kind, &t.legs) {
+                    paid_buys.push((t.ts, t.legs.clone(), t.eur_cents));
+                }
                 out.duplicates += 1;
                 continue;
             }
             let fp = fingerprint(platform, t.ts, &t.legs);
-            if exists_fp.exists([&fp])? {
+            // Seulement face aux opérations déjà là : deux exécutions identiques d'un même
+            // ordre, dans un même fichier, restent deux (le réimport, lui, bute sur l'identifiant).
+            if exists_fp.exists(params![&fp, before])? {
                 out.duplicates += 1;
                 continue;
             }
@@ -185,7 +236,90 @@ impl Store {
                 out.added += 1;
             }
         }
+        drop((exists_fp, near, insert));
+        self.carry_reviews(platform, &carried)?;
+        self.fill_buy_amounts(platform, &paid_buys)?;
         Ok(out)
+    }
+
+    /// Le relevé Binance écrit un achat par carte (« Buy Crypto With Fiat ») sans le
+    /// montant payé. Un achat lu ailleurs (même actif, même quantité à 1 % près, à
+    /// quelques heures près) le complète : jambes et montant en euros.
+    fn fill_buy_amounts(
+        &self,
+        platform: &str,
+        buys: &[(DateTime<Utc>, Vec<Leg>, Option<Cents>)],
+    ) -> Result<()> {
+        if buys.is_empty() {
+            return Ok(());
+        }
+        let candidates: Vec<Tx> = self
+            .conn
+            .prepare(&format!(
+                "{TX_SELECT} WHERE platform = ?1 AND source = 'csv' AND kind = 'buy' AND eur_cents IS NULL"
+            ))?
+            .query_map([platform], tx_from_row)?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut used = std::collections::HashSet::new();
+        for (ts, legs, eur) in buys {
+            let main = crate::crypto::net_legs(legs)
+                .into_iter()
+                .filter(|(a, q)| !crate::crypto::is_fiat(a) && *q > 0.0)
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((asset, q)) = main else { continue };
+            let found = candidates.iter().find(|c| {
+                !used.contains(&c.id)
+                    && (c.ts - *ts).abs() <= chrono::Duration::hours(6)
+                    && !c.legs.iter().any(|l| l.qty < 0.0 && !l.fee)
+                    && c.main_crypto()
+                        .is_some_and(|(a, cq)| a == asset && (cq - q).abs() <= q.abs() * 0.01)
+            });
+            if let Some(c) = found {
+                used.insert(c.id);
+                self.conn.execute(
+                    "UPDATE crypto_txs SET legs = ?2, eur_cents = ?3 WHERE id = ?1",
+                    params![c.id, serde_json::to_string(legs).expect("JSON"), eur],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Reporte le classement d'un envoi ou d'une réception (portefeuille à moi, don,
+    /// prix d'acquisition…) sur la même opération lue dans le relevé complet :
+    /// même type, même actif, quantité proche, à quelques heures près.
+    fn carry_reviews(&self, platform: &str, carried: &[Tx]) -> Result<()> {
+        if carried.is_empty() {
+            return Ok(());
+        }
+        let candidates: Vec<Tx> = self
+            .conn
+            .prepare(&format!(
+                "{TX_SELECT} WHERE platform = ?1 AND source = 'csv' AND class = 'auto' AND acq_cents IS NULL ORDER BY ts, id"
+            ))?
+            .query_map([platform], tx_from_row)?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut used = std::collections::HashSet::new();
+        for p in carried {
+            let Some((asset, q)) = p.main_crypto() else {
+                continue;
+            };
+            let best = candidates
+                .iter()
+                .filter(|c| c.kind == p.kind && !used.contains(&c.id))
+                .filter(|c| (c.ts - p.ts).abs() <= chrono::Duration::hours(6))
+                .filter_map(|c| {
+                    let (a, cq) = c.main_crypto()?;
+                    let gap = (cq.abs() - q.abs()).abs() / q.abs().max(1e-12);
+                    (a == asset && gap < 0.05).then_some((c, gap))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((c, _)) = best {
+                used.insert(c.id);
+                self.set_crypto_tx_review(c.id, p.class, p.acq_cents, p.portfolio_cents, &p.note)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn list_crypto_txs(&self) -> Result<Vec<Tx>> {
@@ -405,6 +539,129 @@ mod tests {
         );
         let range = s.crypto_range("binance", "csv").unwrap().unwrap();
         assert_eq!(range.1.to_rfc3339(), "2021-07-01T10:30:00+00:00");
+    }
+
+    #[test]
+    fn complete_statement_replaces_overlapping_partial_exports() {
+        use crate::crypto::{csv, prices::Prices, tax};
+        let s = Store::in_memory().unwrap();
+        let save = |text: &str, name: &str| {
+            let f = csv::parse_named(text.as_bytes(), Some(name)).unwrap();
+            let src = if f.complete { "csv" } else { "csv_partiel" };
+            s.save_crypto_txs("binance", src, &f.txs).unwrap()
+        };
+        // Exports partiels d'abord : un retrait classé par l'utilisateur, et un ordre
+        // XLM/BTC exécuté en deux fois, une seconde avant ce que dit le relevé.
+        save(
+            "Durée,Jeton,Réseau,Montant,Frais,Adresse,ID de transaction,Statut\n\
+2021-06-01 08:00:00,BTC,BTC,0.004,0.0001,bc1q,dd44,Completed\n",
+            "Binance-Historique-de-retraits.csv",
+        );
+        let wd = s.list_crypto_txs().unwrap()[0].id;
+        s.set_crypto_tx_review(wd, Class::Own, None, None, "Ledger")
+            .unwrap();
+        save(
+            "Date(UTC),Pair,Side,Price,Executed,Amount,Fee\n\
+2021-05-10 09:59:59,XLMBTC,BUY,0.00001,300XLM,0.003BTC,0.3XLM\n\
+2021-05-10 09:59:59,XLMBTC,BUY,0.00001,300XLM,0.003BTC,0.3XLM\n",
+            "trades.csv",
+        );
+        // Puis le relevé complet.
+        let r = save(
+            "User_ID,UTC_Time,Account,Operation,Coin,Change,Remark\n\
+1,2021-05-03 10:51:00,Spot,Deposit,BTC,0.01473475,\n\
+1,2021-05-10 10:00:00,Spot,Transaction Spend,BTC,-0.006,\n\
+1,2021-05-10 10:00:00,Spot,Transaction Buy,XLM,600,\n\
+1,2021-05-10 10:00:00,Spot,Transaction Fee,XLM,-0.6,\n\
+1,2021-06-01 08:00:00,Spot,Withdraw,BTC,-0.0041,Withdraw fee is included\n\
+1,2026-09-06 13:00:00,Spot,Withdraw,BTC,-0.00463475,Withdraw fee is included\n",
+            "statement.csv",
+        );
+        assert_eq!(r.replaced, 3);
+        let txs = s.list_crypto_txs().unwrap();
+        assert_eq!(txs.len(), 4);
+        assert!(txs.iter().all(|t| t.source == "csv"));
+        // Le classement du retrait est gardé.
+        let w = txs
+            .iter()
+            .find(|t| t.ts.to_rfc3339().starts_with("2021-06-01"))
+            .unwrap();
+        assert_eq!((w.class, w.note.as_str()), (Class::Own, "Ledger"));
+        // Plus de BTC « sortis sans entrée connue ».
+        let today = "2026-12-06".parse().unwrap();
+        let report = tax::analyze(&txs, &Prices::default(), today);
+        assert!(
+            !report.issues.iter().any(|i| i.code == "missing_history"),
+            "{:?}",
+            report.issues
+        );
+        // Un export partiel réimporté ensuite sur la période du relevé n'ajoute rien.
+        let again = save(
+            "Date(UTC),Pair,Side,Price,Executed,Amount,Fee\n\
+2021-05-10 09:59:59,XLMBTC,BUY,0.00001,300XLM,0.003BTC,0.3XLM\n",
+            "trades.csv",
+        );
+        assert_eq!((again.added, again.duplicates), (0, 1));
+    }
+
+    #[test]
+    fn binance_fiat_buy_in_statement_counts_and_gets_its_price() {
+        use crate::crypto::{csv, prices::Prices, tax};
+        let s = Store::in_memory().unwrap();
+        let save = |text: &str| {
+            let f = csv::parse(text.as_bytes()).unwrap();
+            let src = if f.complete { "csv" } else { "csv_partiel" };
+            s.save_crypto_txs("binance", src, &f.txs).unwrap()
+        };
+        // Relevé français réel (anonymisé) : l'achat par carte n'a que la ligne BTC.
+        save(
+            "\u{feff}Identifiant utilisateur,Durée,Compte,Opération,Jeton,Change,Remarque\n\
+1,2021-05-03 10:51:09,Spot,Deposit,BTC,0.01473475,\n\
+1,2021-05-20 19:44:11,Spot,Binance Convert,ETH,0.10670385,\n\
+1,2021-05-20 19:44:11,Spot,Binance Convert,BTC,-0.0075,\n\
+1,2021-05-20 19:47:33,Spot,Binance Convert,BNB,0.3689549,\n\
+1,2021-05-20 19:47:33,Spot,Binance Convert,BTC,-0.0036,\n\
+1,2021-05-20 19:49:12,Spot,Binance Convert,ETH,0.05159296,\n\
+1,2021-05-20 19:49:12,Spot,Binance Convert,BTC,-0.00363475,\n\
+1,2024-03-05 08:37:53,Spot,Binance Convert,BNB,-0.3689549,\n\
+1,2024-03-05 08:37:53,Spot,Binance Convert,BTC,0.00231658,\n\
+1,2024-03-05 09:48:21,Spot,Buy Crypto With Fiat,BTC,0.00781293,Ref - N1\n\
+1,2026-09-06 14:16:33,Spot,Withdraw,BTC,-0.01012951,Withdraw fee is included\n",
+        );
+        let txs = s.list_crypto_txs().unwrap();
+        let buy = txs
+            .iter()
+            .find(|t| t.label.starts_with("Buy Crypto"))
+            .unwrap();
+        assert_eq!(buy.kind, TxKind::Buy);
+        let today = "2026-12-06".parse().unwrap();
+        let report = tax::analyze(&txs, &Prices::default(), today);
+        assert!(
+            !report.issues.iter().any(|i| i.code == "missing_history"),
+            "{:?}",
+            report.issues
+        );
+        assert!(
+            report
+                .issues
+                .iter()
+                .any(|i| i.code == "buy_price_estimated")
+        );
+        // L'historique « Acheter des cryptos » donne ensuite le montant payé.
+        let r = save(
+            "Date(UTC),Method,Amount,Price,Fees,Final Amount,Status,Transaction ID\n\
+2024-03-05 09:48:00,Card,500.00 EUR,61000 EUR/BTC,9.90 EUR,0.00781293 BTC,Completed,x1\n",
+        );
+        assert_eq!(r.added, 0);
+        let buy = s.get_crypto_tx(buy.id).unwrap();
+        assert_eq!(buy.eur_cents, Some(490_10));
+        let report = tax::analyze(&s.list_crypto_txs().unwrap(), &Prices::default(), today);
+        assert!(
+            !report
+                .issues
+                .iter()
+                .any(|i| i.code == "buy_price_estimated")
+        );
     }
 
     #[test]
