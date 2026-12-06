@@ -120,9 +120,51 @@ pub fn extract(bytes: &[u8]) -> Result<Vec<Line>, String> {
         doc.decrypt("")
             .map_err(|_| "PDF protégé par un mot de passe".to_string())?;
     }
+    add_fallback_encodings(&mut doc);
     let mut c = Collector::default();
     pdf_extract::output_doc(&doc, &mut c).map_err(|e| e.to_string())?;
     Ok(lines_from(c.glyphs))
+}
+
+/// Police simple sans `/Encoding` mais avec une table de caractères (police
+/// CFF embarquée ou `/ToUnicode`) : pdf-extract s'arrête net (panique) dès
+/// qu'un caractère manque dans cette table, faute d'encodage de secours.
+/// C'est le cas de certains relevés La Banque Postale (polices
+/// « EX_CFF_… »). On leur donne WinAnsi comme secours : la table de la
+/// police reste prioritaire, rien ne change pour les PDF qui passaient déjà.
+fn add_fallback_encodings(doc: &mut pdf_extract::Document) {
+    use pdf_extract::Object;
+    let simple = |d: &pdf_extract::Dictionary| {
+        matches!(d.get(b"Type"), Ok(Object::Name(n)) if n == b"Font")
+            && matches!(d.get(b"Subtype"), Ok(Object::Name(n))
+                if n == b"Type1" || n == b"MMType1" || n == b"TrueType")
+            && d.get(b"Encoding").is_err()
+    };
+    let has_font_file3 = |doc: &pdf_extract::Document, d: &pdf_extract::Dictionary| {
+        let desc = match d.get(b"FontDescriptor") {
+            Ok(Object::Reference(id)) => doc.get_dictionary(*id).ok(),
+            Ok(Object::Dictionary(desc)) => Some(desc),
+            _ => None,
+        };
+        desc.is_some_and(|desc| desc.get(b"FontFile3").is_ok())
+    };
+    let ids: Vec<_> = doc
+        .objects
+        .iter()
+        .filter_map(|(id, o)| match o {
+            Object::Dictionary(d)
+                if simple(d) && (d.has(b"ToUnicode") || has_font_file3(doc, d)) =>
+            {
+                Some(*id)
+            }
+            _ => None,
+        })
+        .collect();
+    for id in ids {
+        if let Ok(Object::Dictionary(d)) = doc.get_object_mut(id) {
+            d.set("Encoding", Object::Name(b"WinAnsiEncoding".to_vec()));
+        }
+    }
 }
 
 /// Mot reconnu par l'OCR, avec son cadre (en points, comme un PDF).

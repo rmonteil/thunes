@@ -175,3 +175,85 @@ fn reads_a_bank_amortization_table_pdf() {
     let r = &t.rows[3];
     assert!(r.interest_cents + r.insurance_cents > r.principal_cents);
 }
+
+/// Relevé fictif dont la police n'a pas d'`/Encoding` et une table
+/// `/ToUnicode` incomplète (le « ¤ » des en-têtes n'y est pas), comme les
+/// polices « EX_CFF_… » de certains relevés La Banque Postale : la lecture
+/// paniquait (« mise en page non prise en charge »).
+fn statement_with_incomplete_font_map() -> Vec<u8> {
+    use pdf_extract::{Dictionary, Object, Stream, dictionary};
+    let mut doc = pdf_extract::Document::with_version("1.4");
+    // ToUnicode : seulement l'ASCII imprimable, pas l'octet 0xA4.
+    let cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
+        /CMapName /Test def 1 begincodespacerange <00> <FF> endcodespacerange\n\
+        1 beginbfrange <20> <7E> <0020> endbfrange\n\
+        endcmap CMapName currentdict /CMap defineresource pop end end";
+    let tu = doc.add_object(Stream::new(Dictionary::new(), cmap.as_bytes().to_vec()));
+    let font = doc.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "EX_CFF_Fictive",
+        "FirstChar" => 32, "LastChar" => 255,
+        "Widths" => vec![Object::Integer(500); 224],
+        "FontDescriptor" => dictionary! {
+            "Type" => "FontDescriptor", "FontName" => "EX_CFF_Fictive", "Flags" => 32,
+        },
+        "ToUnicode" => tu,
+    });
+    let rows: [(f64, f64, &[u8]); 9] = [
+        (40.0, 800.0, b"La Banque Postale"),
+        (40.0, 780.0, b"Releve de votre CCP n 12 345 67 A 000"),
+        (40.0, 700.0, b"Date"),
+        (90.0, 700.0, b"Operation"),
+        (400.0, 700.0, b"Debit (\xa4)"),
+        (480.0, 700.0, b"Credit (\xa4)"),
+        (200.0, 680.0, b"Ancien solde au 30/06/2026"),
+        (490.0, 680.0, b"100,00"),
+        (40.0, 660.0, b"02/07"),
+    ];
+    let mut ops = String::new();
+    let add = |x: f64, y: f64, t: &[u8], ops: &mut String| {
+        let esc: String = t
+            .iter()
+            .map(|&b| match b {
+                b'(' | b')' | b'\\' => format!("\\{}", b as char),
+                0x20..=0x7e => (b as char).to_string(),
+                _ => format!("\\{:03o}", b),
+            })
+            .collect();
+        ops.push_str(&format!("BT /F1 9 Tf {x} {y} Td ({esc}) Tj ET\n"));
+    };
+    for (x, y, t) in rows {
+        add(x, y, t, &mut ops);
+    }
+    add(90.0, 660.0, b"ACHAT CB BOULANGERIE", &mut ops);
+    add(410.0, 660.0, b"10,00", &mut ops);
+    add(200.0, 640.0, b"Nouveau solde au 31/07/2026", &mut ops);
+    add(490.0, 640.0, b"90,00", &mut ops);
+    let content = doc.add_object(Stream::new(Dictionary::new(), ops.into_bytes()));
+    let pages = doc.new_object_id();
+    let page = doc.add_object(dictionary! {
+        "Type" => "Page", "Parent" => pages, "Contents" => content,
+        "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+    });
+    doc.objects.insert(
+        pages,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1,
+        }),
+    );
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
+    doc.trailer.set("Root", catalog);
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn reads_a_statement_whose_font_map_is_incomplete() {
+    let bytes = statement_with_incomplete_font_map();
+    let p = import::parse("releve.pdf", &bytes).expect("relevé lisible");
+    assert_eq!(p.institution.as_deref(), Some("La Banque Postale"));
+    assert_eq!(p.operations.len(), 1, "{:?}", p.operations);
+    assert_eq!(p.operations[0].amount_cents, -1000);
+    check_balances(&p);
+}
