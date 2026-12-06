@@ -32,6 +32,7 @@ struct F {
     invoices: Vec<crate::freelance::Invoice>,
     drafts: Vec<String>,
     notice: Option<TaxNotice>,
+    per_worth: Option<bool>,
     overdrafts: Vec<crate::finance::forecast::Overdraft>,
     today: NaiveDate,
 }
@@ -53,6 +54,7 @@ impl F {
             invoices: vec![],
             drafts: vec![],
             notice: None,
+            per_worth: None,
             overdrafts: vec![],
             today: d("2026-12-04"),
         }
@@ -77,6 +79,7 @@ impl F {
             invoices_to_check: 0,
             drafts: &self.drafts,
             tax_notice: self.notice.as_ref(),
+            per_worth: self.per_worth,
             properties: &[],
             market_deps: &deps,
             ops: &self.ops,
@@ -345,6 +348,12 @@ fn rappel_per_apres_les_versements_de_l_annee() {
     // Plafond atteint : plus de rappel
     f.valuations.push(val(3, "2026-11-15", Some(15_000_00)));
     assert!(!ids_of(&f).contains(&"per:2026".to_string()));
+    // Le moteur PER juge le versement inintéressant : pas de rappel non plus
+    f.valuations.pop();
+    f.per_worth = Some(false);
+    assert!(!ids_of(&f).contains(&"per:2026".to_string()));
+    f.per_worth = Some(true);
+    assert!(ids_of(&f).contains(&"per:2026".to_string()));
 }
 
 #[test]

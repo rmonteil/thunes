@@ -1,12 +1,13 @@
 <script lang="ts">
   // Objectifs › « Ton plan, dans l'ordre » : précaution, projets, épargne salariale,
-  // PER selon la tranche, puis placements. Calculé une seule fois (moteur
+  // PER selon son intérêt réel (moteur salary::per), puis placements. Calculé une seule fois (moteur
   // salary::advice) ; Salaire n'en montre que la partie paie. C'est la réponse à
   // la question de la page : elle vient en premier, une ligne par étape, et
   // l'explication se déplie sous « Pourquoi ? ». La cible de précaution se règle
   // dans l'étape même (elle était dans Préférences avant la v0.56).
   import { api, type FinanceProfile, type SalaryAdvice, type SavingsStep, type Scope } from "./api";
   import Help from "./Help.svelte";
+  import PerVerdict from "./PerVerdict.svelte";
   import { GLOSSARY, HYPOTHESIS_HELP } from "./help";
   import { decimalField, money0, parseDecimal, shareOf } from "./format";
   import { go, openTax, openTaxNotice } from "./nav.svelte";
@@ -66,6 +67,7 @@
             </label>
             {#if freelanceHint}<p class="field-warn small">Indépendant(e) : tes revenus varient, 6 mois de dépenses sont plus prudents.</p>{/if}
           {/if}
+          {#if s.key === "per" && a.per}<div class="per-box"><PerVerdict p={a.per} /></div>{/if}
           <div class="actions">
             {#if s.action && s.view && s.view !== "objectifs"}<button class="bridge" onclick={() => act(s)}>{s.action}</button>{/if}
             {#if s.key === "abondement" || s.key === "interessement"}<button class="bridge" onclick={() => go("revenus", "salaire")}>Noter un versement</button>{/if}
@@ -99,7 +101,7 @@
   .done .dot { border-color: var(--good); color: var(--good); }
   .skipped .dot { border-color: var(--text-secondary); color: var(--text-secondary); }
   .gain { color: var(--good); font-weight: 600; }
-  .actions, .target, .steps .field-warn { margin-left: 32px; }
+  .actions, .target, .steps .field-warn, .per-box { margin-left: 32px; }
   .actions { display: flex; gap: 6px 16px; flex-wrap: wrap; align-items: baseline; }
   .target { display: inline-flex; gap: 6px; align-items: center; color: var(--text-secondary); }
   .target input { width: 56px; height: 28px; text-align: right; padding: 2px 8px; }

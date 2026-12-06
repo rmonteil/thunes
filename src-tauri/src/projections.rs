@@ -97,22 +97,12 @@ fn fix_full_livret(mut sc: Scenario, livret_a_room_cents: i64) -> Scenario {
     sc
 }
 
-/// Tranche supposée à la sortie du PER : celle juste en dessous de la tranche
-/// actuelle (les revenus baissent à la retraite), 11 % si elle est inconnue.
-pub(crate) fn exit_tmi(current: Option<f64>) -> f64 {
-    const BRACKETS: [f64; 5] = [0.0, 0.11, 0.30, 0.41, 0.45];
-    match current {
-        Some(t) => BRACKETS.iter().rev().copied().find(|b| *b < t - 1e-9).unwrap_or(0.0),
-        None => 0.11,
-    }
-}
-
 /// Scénario de départ : « si tu continues comme aujourd'hui ». L'épargne mesurée
 /// par Thunes, moins le capital de crédit remboursé (déjà porté par le tableau
 /// d'amortissement), remplit d'abord ce qui reste sous le plafond du Livret A
 /// (étalé sur un an), puis va sur l'enveloppe de débordement (assurance vie par
 /// défaut). Un Livret A déjà plein ne reçoit rien.
-fn default_scenario(monthly_savings_cents: i64, livret_a_room_cents: i64, current_tmi: Option<f64>) -> Scenario {
+fn default_scenario(monthly_savings_cents: i64, livret_a_room_cents: i64, per_exit_tmi: f64) -> Scenario {
     let mut monthly = BTreeMap::new();
     let saved = (monthly_savings_cents.max(0) as f64 / 1_000.0).round() as i64 * 1_000;
     let overflow = AccountKind::AssuranceVie;
@@ -135,7 +125,7 @@ fn default_scenario(monthly_savings_cents: i64, livret_a_room_cents: i64, curren
         contribution_growth: 0.0,
         assumptions: BTreeMap::new(),
         goal_cents: None,
-        per_tmi: exit_tmi(current_tmi),
+        per_tmi: per_exit_tmi,
         per_deducted: true,
         couple: false,
         overflow_kind: overflow,
@@ -203,7 +193,10 @@ pub fn projection_context(state: State<'_, AppState>, scope: Option<Scope>) -> R
         let reference = s.finance_profile()?.inflation;
         let scenarios = load_scenarios(s, reference)?;
         let today = Local::now().date_naive();
-        let tax = crate::salary::household_tax(s, &scope, today)?.estimate;
+        let ht = crate::salary::household_tax(s, &scope, today)?;
+        // Tranche à la sortie du PER : même estimation que le conseil PER.
+        let per_exit_tmi = crate::salary::per_exit(s, &ht, today).tmi;
+        let tax = ht.estimate;
         let savings = if scenarios.is_empty() {
             crate::finance::indicators_for(s, &scope, today).map(|i| i.savings.monthly_cents - i.savings.loan_principal_cents).unwrap_or(0)
         } else {
@@ -219,7 +212,7 @@ pub fn projection_context(state: State<'_, AppState>, scope: Option<Scope>) -> R
             current_tmi_from_notice: tax.as_ref().is_some_and(|t| t.from_notice),
             positions,
             defaults: AccountKind::ALL.iter().map(|k| (*k, projection::default_assumption(*k))).collect(),
-            scenarios: if scenarios.is_empty() { vec![with_reference(default_scenario(savings, room, current_tmi), reference)] } else { scenarios },
+            scenarios: if scenarios.is_empty() { vec![with_reference(default_scenario(savings, room, per_exit_tmi), reference)] } else { scenarios },
             ceilings: AccountKind::ALL
                 .iter()
                 .filter_map(|k| projection::deposit_ceiling_cents(*k).map(|c| (*k, c)))
@@ -269,7 +262,7 @@ mod tests {
 
     #[test]
     fn livret_a_plein_tout_va_sur_l_assurance_vie() {
-        let sc = default_scenario(1_630_00, -4_300_00, Some(0.30));
+        let sc = default_scenario(1_630_00, -4_300_00, 0.11);
         assert_eq!(sc.monthly.get(&AccountKind::LivretA), None);
         assert_eq!(sc.monthly.get(&AccountKind::AssuranceVie), Some(&1_630_00));
         assert_eq!(sc.per_tmi, 0.11);
@@ -278,7 +271,7 @@ mod tests {
     #[test]
     fn livret_a_rempli_sur_un_an_puis_le_reste() {
         // 6 000 € de place : 500 € par mois sur le Livret A, le reste ailleurs.
-        let sc = default_scenario(800_00, 6_000_00, None);
+        let sc = default_scenario(800_00, 6_000_00, 0.11);
         assert_eq!(sc.monthly.get(&AccountKind::LivretA), Some(&500_00));
         assert_eq!(sc.monthly.get(&AccountKind::AssuranceVie), Some(&300_00));
         assert_eq!(sc.per_tmi, 0.11);
@@ -286,7 +279,7 @@ mod tests {
 
     #[test]
     fn ancien_scenario_de_depart_sur_livret_plein() {
-        let mut old = default_scenario(0, 0, None);
+        let mut old = default_scenario(0, 0, 0.11);
         old.monthly.insert(AccountKind::LivretA, 1_630_00);
         let fixed = fix_full_livret(old.clone(), -4_300_00);
         assert_eq!(fixed.monthly.get(&AccountKind::AssuranceVie), Some(&1_630_00));
@@ -296,13 +289,5 @@ mod tests {
         let mut custom = old.clone();
         custom.id = "x".into();
         assert_eq!(fix_full_livret(custom.clone(), -1).monthly, custom.monthly);
-    }
-
-    #[test]
-    fn tranche_de_sortie_du_per() {
-        assert_eq!(exit_tmi(Some(0.41)), 0.30);
-        assert_eq!(exit_tmi(Some(0.45)), 0.41);
-        assert_eq!(exit_tmi(Some(0.11)), 0.0);
-        assert_eq!(exit_tmi(Some(0.0)), 0.0);
     }
 }

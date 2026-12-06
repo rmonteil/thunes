@@ -10,6 +10,7 @@
 
 pub mod era;
 pub mod pdf;
+pub mod per;
 pub mod tax;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -775,6 +776,9 @@ pub struct AdviceInputs {
     /// Versements faits cette année sur les PER du foyer fiscal (hausses du
     /// total versé datées de l'année) : à retrancher du plafond.
     pub per_paid_cents: Cents,
+    /// Tranche à la sortie du PER et horizon, d'après la retraite estimée
+    /// (`per::guess_exit`) ; absent : une tranche en dessous de l'actuelle.
+    pub per_exit: Option<per::ExitGuess>,
     pub has_pee: bool,
     pub has_per: bool,
     /// Le foyer a un LEP : la précaution s'y place d'abord.
@@ -804,11 +808,23 @@ pub struct TaxNotice {
     pub per_room_cents: Option<Cents>,
     /// Case T : parent qui vit seul.
     pub lives_alone: Option<bool>,
+    /// Réductions d'impôt (dons, investissement locatif, frais de scolarité…) :
+    /// non remboursables, elles ne peuvent pas rendre l'impôt négatif.
+    pub reductions_cents: Option<Cents>,
+    /// Crédits d'impôt (emploi à domicile, garde d'enfant…) : remboursés même
+    /// au-delà de l'impôt, ils ne changent pas l'intérêt d'une déduction.
+    pub credits_cents: Option<Cents>,
 }
 
 impl TaxNotice {
     pub fn is_empty(&self) -> bool {
-        self.taxable_cents.is_none() && self.parts.is_none() && self.withholding_rate.is_none() && self.per_room_cents.is_none() && self.rfr_cents.is_none()
+        self.taxable_cents.is_none()
+            && self.parts.is_none()
+            && self.withholding_rate.is_none()
+            && self.per_room_cents.is_none()
+            && self.rfr_cents.is_none()
+            && self.reductions_cents.is_none()
+            && self.credits_cents.is_none()
     }
 }
 
@@ -836,6 +852,11 @@ pub struct TaxEstimate {
     /// Revenu retenu pour le seul taux effectif (micro au versement
     /// libératoire, après abattement) : il relève le taux appliqué au reste.
     pub effective_rate_extra_cents: Cents,
+    /// Réductions et crédits d'impôt de l'avis (0 s'ils ne sont pas saisis).
+    pub reductions_cents: Cents,
+    pub credits_cents: Cents,
+    /// Impôt après réductions, 0 sous le seuil de recouvrement de 61 € (avant crédits).
+    pub net_tax_cents: Cents,
 }
 
 impl TaxEstimate {
@@ -843,9 +864,29 @@ impl TaxEstimate {
         tax::Household { parts: self.parts, couple: self.couple, single_parent: self.single_parent }
     }
 
-    /// Impôt évité par une déduction (versement PER), tranche par tranche.
+    /// Impôt du barème (plafonnement et décote compris) pour un revenu imposable.
+    fn bareme_at(&self, taxable_cents: Cents) -> Cents {
+        tax::compute_effective(taxable_cents.max(0), self.effective_rate_extra_cents, self.household()).tax_cents
+    }
+
+    /// Impôt du barème au revenu actuel, avant réductions et crédits.
+    pub fn gross_tax_cents(&self) -> Cents {
+        self.bareme_at(self.taxable_cents)
+    }
+
+    /// Impôt réellement dû pour un revenu imposable : barème, moins les
+    /// réductions (sans devenir négatif), ramené à 0 sous 61 €. Les crédits
+    /// d'impôt, remboursés de toute façon, n'y entrent pas.
+    pub fn net_tax_at(&self, taxable_cents: Cents) -> Cents {
+        let t = (self.bareme_at(taxable_cents) - self.reductions_cents.max(0)).max(0);
+        if t < per::RECOVERY_THRESHOLD_CENTS { 0 } else { t }
+    }
+
+    /// Impôt évité par une déduction (versement PER), tranche par tranche, sur
+    /// l'impôt réellement dû (réductions et seuil de 61 € compris).
     pub fn saving(&self, deduction_cents: Cents) -> Cents {
-        tax::saving_from_deduction_with(self.taxable_cents, self.effective_rate_extra_cents, deduction_cents, self.household())
+        let d = deduction_cents.clamp(0, self.taxable_cents.max(0));
+        self.net_tax_at(self.taxable_cents) - self.net_tax_at(self.taxable_cents - d)
     }
 }
 
@@ -912,6 +953,13 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
         withholding_rate: notice.and_then(|n| n.withholding_rate),
         computed_parts,
         effective_rate_extra_cents: extra,
+        reductions_cents: notice.and_then(|n| n.reductions_cents).unwrap_or(0).max(0),
+        credits_cents: notice.and_then(|n| n.credits_cents).unwrap_or(0).max(0),
+        net_tax_cents: 0,
+    })
+    .map(|mut t| {
+        t.net_tax_cents = t.net_tax_at(t.taxable_cents);
+        t
     })
 }
 
@@ -951,6 +999,8 @@ pub struct Advice {
     pub tax: Option<TaxEstimate>,
     pub steps: Vec<Step>,
     pub notes: Vec<String>,
+    /// Intérêt d'un versement PER (source unique : `per::evaluate`).
+    pub per: Option<per::PerAdvice>,
 }
 
 fn ratio(a: Cents, b: Cents) -> Option<f64> {
@@ -1147,88 +1197,45 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
         });
     }
 
-    // 3. PER : intéressant à partir de la tranche à 30 %. Le reste déductible
-    // est le plafond moins ce qui a déjà été versé cette année.
+    // 3. PER : verdict du moteur unique (salary::per) — économie réelle sur
+    // l'impôt dû, montant utile, sortie imposée, comparaison PEA / assurance vie.
     let computed_ceiling: Cents = r.persons.iter().filter(|p| !inp.per_too_old_persons.contains(&p.person_id)).map(|p| p.per_ceiling_cents).sum();
     let from_notice = tax.as_ref().and_then(|t| t.per_room_cents);
     let ceiling = from_notice.unwrap_or(computed_ceiling);
-    let ceiling_src = if from_notice.is_some() { "d'après ton avis d'impôt, reports compris" } else { "estimé d'après tes bulletins, hors reports" };
-    let paid = inp.per_paid_cents.max(0);
-    let room = (ceiling - paid).max(0);
-    let paid_note = if paid > 0 { format!(" ({} de plafond, dont {} déjà versés cette année)", euros(ceiling), euros(paid)) } else { String::new() };
-    let old_note = if !inp.per_too_old && !inp.per_too_old_persons.is_empty() {
-        " Les versements faits à partir de 70 ans ne sont plus déductibles : seul compte le plafond des membres du foyer plus jeunes."
-    } else {
-        ""
-    };
-    if let Some(t) = tax.as_ref().filter(|_| ceiling > 0) {
-        if inp.per_too_old {
-            steps.push(Step {
-                key: "per",
-                title: "PER : versements plus déductibles après 70 ans".into(),
-                detail: "Depuis 2026, les versements faits à partir de 70 ans ne réduisent plus l'impôt. Pour transmettre, l'assurance vie reste plus adaptée.".into(),
-                amount_cents: None,
-                gain_cents: None,
-                done: false,
-                skipped: true,
-                view: None,
-                tab: None,
-                action: None,
-            });
-        } else if room == 0 {
-            steps.push(Step {
-                key: "per",
-                title: "PER : plafond de l'année atteint".into(),
-                detail: format!(
-                    "Tu as déjà versé {} cette année, pour un plafond {ceiling_src} de {} : un versement de plus ne serait pas déductible.{old_note}",
-                    euros(paid),
-                    euros(ceiling)
-                ),
-                amount_cents: Some(ceiling),
-                gain_cents: None,
-                done: true,
-                skipped: false,
-                view: None,
-                tab: None,
-                action: None,
-            });
-        } else if tmi >= 0.30 || t.marginal_rate >= 0.30 {
-            let gain = t.saving(room);
-            steps.push(Step {
-                key: "per",
-                title: if paid > 0 {
-                    format!("Verser sur un PER : encore {} déductibles cette année", euros(room))
-                } else {
-                    format!("Verser sur un PER : jusqu'à {} déductibles cette année", euros(room))
-                },
-                detail: format!(
-                    "Plafond {ceiling_src}{paid_note}. Avec ta tranche à {}, chaque 100 € versés réduisent ton impôt d'environ {}. Jusqu'au plafond, l'économie atteint {} (calculée tranche par tranche). Pour l'impôt de cette année, le versement doit être encaissé avant le 31 décembre. L'argent est bloqué jusqu'à la retraite (sauf achat de la résidence principale) et imposé à la sortie : l'intérêt est fort si ta tranche baisse à la retraite.{old_note}",
-                    pct(t.marginal_rate),
-                    euros(c(10_000.0 * tmi)),
-                    euros(gain)
-                ),
-                amount_cents: Some(room),
-                gain_cents: Some(gain),
-                done: false,
-                skipped: false,
-                view: Some("objectifs"),
-                tab: None,
-                action: Some("Voir les plafonds".into()),
-            });
-        } else {
-            steps.push(Step {
-                key: "per",
-                title: "PER : pas prioritaire pour toi aujourd'hui".into(),
-                detail: format!("Ta tranche est de {} : la déduction rapporte peu, et les sommes seront imposées à la sortie. Privilégie le PEA ou l'assurance vie, plus souples. Ce qui reste de ton plafond ({}) n'est pas perdu : à partir de 2026, ce qui n'est pas utilisé se reporte sur 5 ans (3 ans pour les plafonds 2024 et 2025).", pct(t.marginal_rate), euros(room)),
-                amount_cents: Some(room),
-                gain_cents: None,
-                done: false,
-                skipped: true,
-                view: None,
-                tab: None,
-                action: None,
-            });
-        }
+    let per_advice = tax.as_ref().filter(|_| ceiling > 0).map(|t| {
+        per::evaluate(&per::PerInputs {
+            tax: t,
+            ceiling_cents: ceiling,
+            ceiling_from_notice: from_notice.is_some(),
+            paid_cents: inp.per_paid_cents,
+            all_too_old: inp.per_too_old,
+            some_too_old: !inp.per_too_old_persons.is_empty(),
+            exit: inp.per_exit.clone().unwrap_or_else(|| per::guess_exit(Some(t), &[], None, today)),
+            precaution_gap_cents: if inp.emergency_target_cents > 0 { inp.emergency_gap_cents.max(0) } else { 0 },
+            // Capacité d'épargne sur un an, seulement si revenus et dépenses sont connus.
+            yearly_capacity_cents: (has_expenses && income > 0).then_some(left * 12),
+            today,
+        })
+    });
+    if let Some(p) = &per_advice {
+        use per::Verdict as V;
+        let shown_gain = matches!(p.verdict, V::Interessant | V::Neutre | V::PasMaintenant);
+        steps.push(Step {
+            key: "per",
+            title: p.title.clone(),
+            detail: p.detail.clone(),
+            amount_cents: match p.verdict {
+                V::TropAge | V::ImpotNul => None,
+                V::PlafondAtteint => Some(p.ceiling_cents),
+                _ => Some(p.amount_cents),
+            },
+            gain_cents: shown_gain.then_some(p.saving_cents),
+            done: p.verdict == V::PlafondAtteint,
+            skipped: matches!(p.verdict, V::TropAge | V::ImpotNul | V::PasInteressant | V::Neutre),
+            view: (p.verdict == V::Interessant).then_some("objectifs"),
+            tab: None,
+            action: (p.verdict == V::Interessant).then(|| "Voir les plafonds".into()),
+        });
     }
 
     // 4. Le reste : placements de long terme
@@ -1282,6 +1289,7 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
         tax,
         steps,
         notes,
+        per: per_advice,
     }
 }
 

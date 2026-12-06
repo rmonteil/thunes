@@ -178,14 +178,30 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
     Ok(HouseholdTax { estimate: salary::estimate_tax(&household, notice.as_ref()), adults, per_too_old })
 }
 
-fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview> {
+/// Tranche à la sortie du PER et horizon de blocage : pensions estimées des
+/// adultes du foyer fiscal (écran Retraite) et leur premier départ. Source
+/// unique pour le conseil PER et les projections.
+pub(crate) fn per_exit(s: &Store, ht: &HouseholdTax, today: NaiveDate) -> salary::per::ExitGuess {
+    let plans = s.pension_plans(&ht.adults, today).unwrap_or_default();
+    let pensions: Vec<Cents> = plans.iter().map(|p| p.planned.monthly_net_cents).collect();
+    let first = plans.iter().map(|p| p.planned.start).filter(|d| *d > today).min();
+    salary::per::guess_exit(ht.estimate.as_ref(), &pensions, first, today)
+}
+
+/// Conseil PER du périmètre (verdict du moteur unique), pour le rappel de fin
+/// d'année et la boîte « À faire ».
+pub(crate) fn per_advice(s: &Store, scope: &Scope, today: NaiveDate, ind: &Indicators) -> Result<Option<salary::per::PerAdvice>> {
+    Ok(household_advice(s, scope, today, ind)?.1.per)
+}
+
+/// Bulletins du périmètre et plan d'épargne (avec le conseil PER).
+fn household_advice(s: &Store, scope: &Scope, today: NaiveDate, ind: &Indicators) -> Result<(salary::SalaryReport, salary::Advice)> {
     let people = s.list_persons()?;
     let persons = scope.resolve_persons(&people);
     let all_slips = s.list_payslips()?;
     let all_extras = s.list_pay_extras()?;
     let profile = s.finance_profile()?;
     let report = salary::report(&all_slips, &all_extras, &persons, today, profile.inflation);
-    let ind: Indicators = indicators_for(s, scope, today)?;
 
     // Autres revenus du périmètre : tout sauf les salaires déjà donnés par les bulletins.
     let with_slips: Vec<i64> = report.persons.iter().map(|p| p.person_id).collect();
@@ -231,6 +247,7 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
         per_too_old: ht.all_too_old(),
         per_too_old_persons: ht.per_too_old.clone(),
         per_paid_cents: per_paid,
+        per_exit: Some(per_exit(s, &ht, today)),
         has_pee: held(AccountKind::EpargneSalariale),
         has_per: held(AccountKind::Per),
         has_lep: held(AccountKind::Lep),
@@ -239,6 +256,17 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
         projects_late: projects.late,
     };
     let advice = salary::advice(&report, &inp, &all_extras, &persons, today);
+    Ok((report, advice))
+}
+
+fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview> {
+    let people = s.list_persons()?;
+    let persons = scope.resolve_persons(&people);
+    let all_slips = s.list_payslips()?;
+    let all_extras = s.list_pay_extras()?;
+    let profile = s.finance_profile()?;
+    let ind: Indicators = indicators_for(s, scope, today)?;
+    let (report, advice) = household_advice(s, scope, today, &ind)?;
 
     let mut employers: Vec<String> = all_slips.iter().map(|p| p.employer.clone()).filter(|e| !e.is_empty()).collect();
     employers.sort();
@@ -283,6 +311,17 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
 pub fn salary_overview(state: State<'_, AppState>, scope: Option<Scope>) -> Result<SalaryOverview> {
     let today = Local::now().date_naive();
     state.with_store(|s| overview(s, &scope.unwrap_or_default(), today))
+}
+
+/// Intérêt d'un versement PER pour le périmètre (verdict du moteur unique).
+#[tauri::command]
+pub fn per_verdict(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Option<salary::per::PerAdvice>> {
+    let today = Local::now().date_naive();
+    let scope = scope.unwrap_or_default();
+    state.with_store(|s| {
+        let ind = indicators_for(s, &scope, today)?;
+        per_advice(s, &scope, today, &ind)
+    })
 }
 
 /// Impôt du foyer (avis ou estimation) : tranche utilisée par la crypto, les projections…

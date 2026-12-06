@@ -42,6 +42,16 @@ pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::
     // Part des dépenses sans catégorie et découverts prévus : ceux des indicateurs.
     let ind = if ops.is_empty() { None } else { Some(crate::finance::indicators_for(s, &Scope::default(), today)?) };
     let unknown_share = ind.as_ref().map_or(0.0, |i| i.spending.unknown_share);
+    // Verdict du moteur PER pour le rappel de fin d'année (seulement quand il sert).
+    let per_worth = if accounts.iter().any(|a| a.kind == thunes_core::model::AccountKind::Per && !a.archived) {
+        let ind_all = match &ind {
+            Some(i) => Some(i.clone()),
+            None => crate::finance::indicators_for(s, &Scope::default(), today).ok(),
+        };
+        ind_all.and_then(|i| crate::salary::per_advice(s, &Scope::default(), today, &i).ok().flatten()).map(|p| p.worth_it())
+    } else {
+        None
+    };
     let overdrafts = ind.map(|i| i.forecast.overdrafts).unwrap_or_default();
     let mut crypto_issues: BTreeMap<String, usize> = BTreeMap::new();
     let crypto_txs = s.list_crypto_txs()?.len();
@@ -72,6 +82,7 @@ pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::
         invoices_to_check: s.invoice_queue()?.len(),
         drafts: &drafts,
         tax_notice: notice.as_ref(),
+        per_worth,
         properties: &properties,
         market_deps: &market_deps,
         ops: &ops,

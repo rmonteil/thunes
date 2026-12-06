@@ -118,42 +118,27 @@ fn late_projects(s: &thunes_core::Store, scope: &Scope, today: NaiveDate, ind: &
 }
 
 /// Du 15 novembre au 31 décembre : rappel de verser sur le PER avant la fin de
-/// l'année si la tranche le justifie (gain calculé tranche par tranche).
+/// l'année, seulement si le moteur PER (salary::per) le juge intéressant.
 fn per_year_end(s: &thunes_core::Store, scope: &Scope, today: NaiveDate, ind: &mut Indicators) -> Result<()> {
     use chrono::Datelike;
     if !(today.month() == 12 || (today.month() == 11 && today.day() >= 15)) {
         return Ok(());
     }
-    let ht = crate::salary::household_tax(s, scope, today)?;
-    let Some(tax) = ht.estimate.clone() else { return Ok(()) };
-    if ht.all_too_old() || tax.marginal_rate < 0.30 {
+    let Some(p) = crate::salary::per_advice(s, scope, today, ind)? else { return Ok(()) };
+    if !p.worth_it() {
         return Ok(());
     }
-    // Reste déductible : plafond (avis, ou estimé sans les plus de 70 ans) moins
-    // les versements déjà faits cette année sur les PER du foyer.
-    let young = |p: &finance::PerCeiling| p.person_id.is_none_or(|id| !ht.per_too_old.contains(&id));
-    let paid: Cents = ind.ceilings.per.iter().filter(|p| young(p)).map(|p| p.paid_this_year_cents).sum();
-    let ceiling = tax.per_room_cents.unwrap_or_else(|| ind.ceilings.per.iter().filter(|p| young(p)).map(|p| p.ceiling_cents).sum());
-    let room = (ceiling - paid).max(0);
-    if room <= 0 {
-        return Ok(());
-    }
-    let gain = tax.saving(room);
     ind.insights.insert(
         0,
         Insight {
             level: Level::Info,
-            title: if paid > 0 {
-                format!("Avant le 31 décembre : encore {} à verser sur un PER ({} déjà versés)", finance::euros(room), finance::euros(paid))
-            } else {
-                format!("Avant le 31 décembre : jusqu'à {} à verser sur un PER", finance::euros(room))
-            },
+            title: format!("Avant le 31 décembre : {} sur un PER, environ {} d'impôt en moins", finance::euros(p.amount_cents), finance::euros(p.saving_cents)),
             detail: format!(
-                "Ta tranche est à {} % : un versement encaissé avant le 31 décembre réduit ton impôt {} d'environ {} au plafond{}. Compte 3 à 5 jours ouvrés pour que le versement arrive. L'argent reste bloqué jusqu'à la retraite (sauf achat de la résidence principale).",
-                (tax.marginal_rate * 100.0).round(),
+                "Un versement encaissé avant le 31 décembre réduit ton impôt {} d'environ {} ({} % du versement){}. Compte 3 à 5 jours ouvrés pour que le versement arrive. L'argent reste bloqué jusqu'à la retraite (sauf achat de la résidence principale ou accident de la vie) et sera imposé à la sortie : le détail est dans ton plan d'épargne.",
                 today.year() + 1,
-                finance::euros(gain),
-                if tax.per_room_cents.is_some() { " (plafond de ton avis d'impôt)" } else { " (plafond estimé : le montant exact est sur ton avis d'impôt)" }
+                finance::euros(p.saving_cents),
+                (p.saving_rate * 100.0).round(),
+                if p.ceiling_from_notice { " (plafond de ton avis d'impôt)" } else { " (plafond estimé : le montant exact est sur ton avis d'impôt)" }
             ),
             action: Some(InsightAction { label: "Voir mon plan d'épargne".into(), view: Some("objectifs".into()), tab: Some("plan".into()), ..Default::default() }),
         },

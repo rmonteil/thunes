@@ -1975,6 +1975,7 @@ export const api = {
   linkSalaryBudget: (personId: number, linked: boolean) => invoke<void>("link_salary_budget", { personId, linked }),
   taxNotice: () => invoke<TaxNotice>("tax_notice"),
   householdTax: (scope: Scope | null = null) => invoke<TaxEstimate | null>("household_tax_estimate", { scope }),
+  perVerdict: (scope: Scope | null = null) => invoke<PerAdvice | null>("per_verdict", { scope }),
   setTaxNotice: (notice: TaxNotice) => invoke<void>("set_tax_notice", { notice }),
   freelanceOverview: (scope: Scope | null = null) => invoke<FreelanceOverview>("freelance_overview", { scope }),
   saveActivity: (activity: Activity) => invoke<number>("save_activity", { activity }),
@@ -2324,6 +2325,38 @@ export interface TaxEstimate {
   per_room_cents: number | null;
   withholding_rate: number | null;
   computed_parts: number;
+  /** Réductions et crédits d'impôt de l'avis (0 s'ils ne sont pas saisis). */
+  reductions_cents: number;
+  credits_cents: number;
+  /** Impôt après réductions, 0 sous le seuil de 61 €. */
+  net_tax_cents: number;
+}
+export type PerVerdictKind = "interessant" | "neutre" | "pas_interessant" | "pas_maintenant" | "impot_nul" | "plafond_atteint" | "trop_age";
+/** Intérêt d'un versement PER (moteur unique salary::per). */
+export interface PerAdvice {
+  verdict: PerVerdictKind;
+  title: string;
+  detail: string;
+  ceiling_cents: number;
+  ceiling_from_notice: boolean;
+  paid_cents: number;
+  room_cents: number;
+  gross_tax_cents: number;
+  net_tax_cents: number;
+  reductions_cents: number;
+  credits_cents: number;
+  useful_cents: number;
+  amount_cents: number;
+  saving_cents: number;
+  saving_rate: number;
+  saving_room_cents: number;
+  exit: { tmi: number; years: number; from_pension: boolean; known_date: boolean };
+  effort_cents: number;
+  per_net_cents: number;
+  pea_net_cents: number;
+  av_net_cents: number;
+  advantage: number;
+  best_alternative: string;
 }
 export interface TaxNotice {
   year: number | null;
@@ -2333,6 +2366,8 @@ export interface TaxNotice {
   withholding_rate: number | null;
   per_room_cents: number | null;
   lives_alone: boolean | null;
+  reductions_cents?: number | null;
+  credits_cents?: number | null;
 }
 export type ProjectKind = "voyage" | "voiture" | "apport" | "travaux" | "mariage" | "naissance" | "etudes" | "equipement" | "autre";
 export interface Project {
@@ -2408,6 +2443,7 @@ export interface SalaryAdvice {
   tax: TaxEstimate | null;
   steps: SavingsStep[];
   notes: string[];
+  per: PerAdvice | null;
 }
 export interface SalaryOverview {
   /** Bulletins importés à qui il manque un détail facultatif, du plus récent au plus ancien. */
