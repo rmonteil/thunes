@@ -603,6 +603,8 @@ pub fn run() {
             dossier::dossier_seal,
             background::background_settings,
             background::set_background_settings,
+            background::discreet_mode,
+            background::set_discreet_mode,
             background::set_autostart,
             background::test_reminder,
         ])

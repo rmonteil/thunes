@@ -1,4 +1,5 @@
 import type { AccountKind, Category } from "./api";
+import { discreet, MASK } from "./discreet.svelte";
 
 const eur = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const eur0 = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
@@ -7,10 +8,11 @@ const pct = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDi
 const share = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 });
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 
-export const money = (cents: number) => eur.format(cents / 100);
-export const money0 = (cents: number) => eur0.format(cents / 100);
-export const moneyCompact = (cents: number) => eurCompact.format(cents / 100);
-export const signedMoney = (cents: number) => (cents > 0 ? "+" : "") + eur0.format(cents / 100);
+// Point unique d'affichage des montants : en mode discret, MASK partout.
+export const money = (cents: number) => (discreet.on ? MASK : eur.format(cents / 100));
+export const money0 = (cents: number) => (discreet.on ? MASK : eur0.format(cents / 100));
+export const moneyCompact = (cents: number) => (discreet.on ? MASK : eurCompact.format(cents / 100));
+export const signedMoney = (cents: number) => (discreet.on ? MASK : (cents > 0 ? "+" : "") + eur0.format(cents / 100));
 export const percent = (x: number) => pct.format(x);
 export const shareOf = (x: number) => share.format(x);
 export const date = (iso: string) => dateFmt.format(new Date(iso + "T00:00:00"));
@@ -166,7 +168,7 @@ export const USAGE_LABELS: Record<Usage, string> = {
 };
 
 const m2Fmt = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
-export const perM2 = (euros: number) => `${m2Fmt.format(euros)}/m²`;
+export const perM2 = (euros: number) => (discreet.on ? `${MASK}/m²` : `${m2Fmt.format(euros)}/m²`);
 
 /** Département d'un code commune INSEE (« 2A », « 974 »…). */
 export function departementOf(code: string): string {

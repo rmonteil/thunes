@@ -3,7 +3,7 @@
 // l'accueil lisent tous ce catalogue : on ne décrit une page qu'ici.
 import type { Tab, View } from "./nav.svelte";
 
-export type IconName = "home" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "lock" | "plus" | "back" | "sync" | "search";
+export type IconName = "home" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "lock" | "plus" | "back" | "sync" | "search" | "eye" | "eye-off";
 
 export interface SubPage {
   tab: Tab;
