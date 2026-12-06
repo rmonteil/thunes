@@ -61,6 +61,7 @@
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
   });
   import { menu, setShowAll } from "./menu.svelte";
+  import { assistant } from "./assistant.svelte";
   import { TEXT_SIZES, setTextSize, textSize } from "./textsize.svelte";
 
   type ThemeMode = "auto" | "light" | "dark";
@@ -322,6 +323,12 @@
         Alt+← pour revenir à la page précédente, Échap pour fermer une fenêtre.</p>
     </section>
     <div id="rappels"><BackgroundSettings /></div>
+    <section class="card" id="assistant">
+      <h3>Assistant IA local</h3>
+      <p class="muted small">Facultatif. Une IA qui tourne sur ton ordinateur répond à tes questions d'après tes données, sans rien envoyer sur internet.
+        {assistant.settings?.enabled ? `Activé, avec ${assistant.settings.model}.` : "Désactivé."}</p>
+      <button class="bridge" onclick={() => go("assistant")}>{assistant.settings?.enabled ? "Ouvrir l'assistant" : "Découvrir et activer l'assistant"}</button>
+    </section>
     <p class="muted small">Les hypothèses de calcul sont maintenant là où elles servent : taux de retrait et dépenses visées dans
       <button class="link" onclick={() => openHypotheses()}>Mon plan d'épargne › Indépendance financière</button>, mois de précaution dans l'étape « Précaution »
       du même plan, inflation et rendements dans <button class="link" onclick={() => go("objectifs", "projections")}>Projections</button>.</p>
