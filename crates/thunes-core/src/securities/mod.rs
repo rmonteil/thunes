@@ -304,6 +304,10 @@ pub struct LineView {
     pub stale: bool,
     /// Dividendes nets reçus sur ce titre (opérations importées).
     pub dividends_cents: Cents,
+    /// Titre coté dans une autre devise : cours dans cette devise (`security.currency`).
+    pub native_price: Option<f64>,
+    /// Part de la plus-value due au change depuis les achats (voir `apply_fx`).
+    pub fx_effect_cents: Option<Cents>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -361,6 +365,8 @@ pub fn value_positions(
             gain_pct: cost.filter(|c| *c > 0).map(|c| (value - c) as f64 / c as f64),
             weight: 0.0,
             dividends_cents: dividends,
+            native_price: None,
+            fx_effect_cents: None,
         });
     }
     let total: Cents = lines.iter().map(|l| l.value_cents).sum::<Cents>() + cash_cents;
@@ -381,6 +387,33 @@ pub fn value_positions(
         txs: txs.len(),
         dividends_cents: txs.iter().filter(|t| t.kind == TxKind::Dividende).map(|t| t.net_cents).sum(),
         lines,
+    }
+}
+
+/// Titres cotés en devise : cours dans leur devise (cours en euros × taux BCE
+/// du jour du cours) et effet de change depuis les achats. Les achats connus
+/// (avis d'opéré) donnent le taux moyen d'achat, pondéré par les quantités :
+/// effet = quantité × cours en devise × (€ pour 1 unité aujourd'hui − à l'achat).
+pub fn apply_fx(view: &mut PositionsView, txs: &[SecTx], fx: &crate::fx::FxTable) {
+    for l in &mut view.lines {
+        let cur = l.security.currency.as_str();
+        if !crate::fx::is_foreign(cur) || l.price_source.as_deref() == Some("pru") {
+            continue;
+        }
+        let (Some(price), Some(date)) = (l.price, l.price_date) else { continue };
+        let Some(e_now) = fx.eur_per_unit(cur, date) else { continue };
+        let native = price / e_now;
+        l.native_price = Some(native);
+        let buys: Vec<(f64, f64)> = txs
+            .iter()
+            .filter(|t| t.isin == l.position.isin && t.kind == TxKind::Achat && t.quantity > 0.0)
+            .filter_map(|t| fx.eur_per_unit(cur, t.date).map(|e| (t.quantity, e)))
+            .collect();
+        let qty: f64 = buys.iter().map(|b| b.0).sum();
+        if qty > 0.0 {
+            let e_buy = buys.iter().map(|(q, e)| q * e).sum::<f64>() / qty;
+            l.fx_effect_cents = Some((l.position.quantity * native * (e_now - e_buy) * 100.0).round() as Cents);
+        }
     }
 }
 

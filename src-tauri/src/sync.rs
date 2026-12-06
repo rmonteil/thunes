@@ -211,6 +211,8 @@ enum History {
 struct AccountFetch {
     account: eb::BankAccount,
     balance: Option<i64>,
+    /// Devise du compte (EUR, USD…).
+    currency: String,
     /// Opérations, ou l'erreur rencontrée en les lisant (les soldes restent valables).
     transactions: std::result::Result<eb::Fetched, String>,
     /// La récupération demandait tout l'historique.
@@ -235,11 +237,14 @@ async fn fetch_bank(config: &eb::Config, mode: History) -> std::result::Result<V
     // Les comptes ignorés (cartes, choix de l'utilisateur) ne sont même pas interrogés.
     for account in config.accounts.iter().filter(|a| config.is_followed(a)) {
         let balances = client.balances(&account.uid).await?;
-        let balance = match eb::pick_balance(&balances) {
-            Some((cents, currency)) if currency == "EUR" => Some(cents),
-            Some(_) => continue, // compte en devise : pas suivi
-            None => None,
+        // Compte en devise : suivi dans sa devise (convertie en euros au taux BCE).
+        let (balance, currency) = match eb::pick_balance(&balances) {
+            Some((cents, currency)) => (Some(cents), currency),
+            None => (None, account.currency.clone().unwrap_or_else(|| "EUR".into()).to_ascii_uppercase()),
         };
+        if !thunes_core::fx::is_known(&currency) {
+            continue; // devise que la BCE ne publie pas : impossible à convertir
+        }
         let state = config.history.get(&account.uid).cloned().unwrap_or_default();
         let full = mode == History::Full || !state.full_done || state.full_pending;
         let since: Option<NaiveDate> = if full {
@@ -258,7 +263,7 @@ async fn fetch_bank(config: &eb::Config, mode: History) -> std::result::Result<V
             Err(SyncError::Expired) => return Err(SyncError::Expired),
             Err(e) => Err(e.to_string()),
         };
-        out.push(AccountFetch { account: account.clone(), balance, transactions, full });
+        out.push(AccountFetch { account: account.clone(), balance, currency, transactions, full });
     }
     Ok(out)
 }
@@ -270,15 +275,19 @@ fn apply_bank(s: &thunes_core::Store, link: &Link, cfg: &mut eb::Config, fetched
     let mut oldest: Option<NaiveDate> = None;
     let mut problems: Vec<String> = Vec::new();
     for f in fetched {
-        let a = s.upsert_linked_account(
+        let mut kind = f.account.guess_kind();
+        if thunes_core::fx::is_foreign(&f.currency) && !thunes_core::fx::allows_currency(kind) {
+            kind = if kind.is_cash() { AccountKind::AutreLivret } else { AccountKind::CompteCourant };
+        }
+        let mut a = s.upsert_linked_account(
             link.id,
             &f.account.uid,
-            &NewAccount {
-                name: f.account.display_name(),
-                institution: cfg.aspsp_name.clone(),
-                kind: f.account.guess_kind(),
-            },
+            &NewAccount { name: f.account.display_name(), institution: cfg.aspsp_name.clone(), kind },
         )?;
+        if a.currency != f.currency {
+            // La banque fait foi : les montants qu'elle transmet sont dans cette devise.
+            a = s.set_account_currency(a.id, &f.currency, false)?;
+        }
         if let Some(cents) = f.balance {
             s.set_valuation(a.id, today, cents, "banque")?;
             accounts += 1;
@@ -290,7 +299,7 @@ fn apply_bank(s: &thunes_core::Store, link: &Link, cfg: &mut eb::Config, fetched
                 let ops: Vec<BankOp> = fetched
                     .transactions
                     .into_iter()
-                    .filter(|t| t.currency == "EUR")
+                    .filter(|t| t.currency.eq_ignore_ascii_case(&a.currency))
                     .map(|t| BankOp {
                         external_id: t.external_id,
                         date: t.date,

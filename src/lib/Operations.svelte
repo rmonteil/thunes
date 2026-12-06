@@ -19,7 +19,7 @@
   import ReviewBox from "./ReviewBox.svelte";
   import RuleEditor from "./RuleEditor.svelte";
   import { MATCH_KINDS, RULE_GROUPS, keyLabel, keyToCategory, suggestPattern } from "./financeLabels";
-  import { date, money, parseEuros } from "./format";
+  import { date, money, moneyIn, parseEuros } from "./format";
   import { nav, openAccount, openImport } from "./nav.svelte";
 
   let {
@@ -304,10 +304,11 @@
     try {
       const all = await api.operationsOverview(scope ? ($state.snapshot(scope) as Scope) : null, filter(false));
       const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
-      const lines = ["date;compte;libellé;contrepartie;catégorie;montant;note"].concat(
+      const lines = ["date;compte;libellé;contrepartie;catégorie;montant en euros;note;montant en devise;devise"].concat(
         all.operations.map((o) =>
           [o.date, esc(accountName(o.account_id)), esc(o.label), esc(o.counterparty ?? ""), esc(keyLabel(o.category_key)),
-            (o.amount_cents / 100).toFixed(2).replace(".", ","), esc(o.note)].join(";"),
+            (o.amount_cents / 100).toFixed(2).replace(".", ","), esc(o.note),
+            o.native ? (o.native.cents / 100).toFixed(2).replace(".", ",") : "", o.native?.currency ?? ""].join(";"),
         ),
       );
       const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv" });
@@ -491,7 +492,13 @@
                   {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
                 </select>
               </td>
-              <td class="num strong" class:pos={o.amount_cents > 0}>{money(o.amount_cents)}</td>
+              <td class="num strong" class:pos={o.amount_cents > 0}>
+                {#if o.native}
+                  <!-- Compte en devise : montant d'origine, puis son équivalent au taux BCE du jour de l'opération. -->
+                  {moneyIn(o.native.cents, o.native.currency)}
+                  <small class="muted native" title="Converti au taux de référence BCE du {date(o.date)}">≈ {money(o.amount_cents)}</small>
+                {:else}{money(o.amount_cents)}{/if}
+              </td>
             </tr>
           {/each}
         </tbody>
@@ -560,4 +567,5 @@
   .pager { display: flex; justify-content: center; align-items: center; gap: 12px; }
   .acc-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .acc-link:hover { color: var(--accent); text-decoration: underline; }
+  .native { display: block; font-weight: 400; font-size: 12px; }
 </style>

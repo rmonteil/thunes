@@ -167,6 +167,8 @@
       syncAll(true);
       // Cours de bourse des lignes PEA/CTO : une fois par jour, en arrière-plan.
       api.quotesRefresh(false).then((r) => { if (!r.skipped && r.added) refresh(); }).catch(() => {});
+      // Taux de change BCE des comptes en devises : une fois par jour.
+      api.fxRefresh(false).then((r) => { if (!r.skipped && r.added) refresh(); }).catch(() => {});
     }
   }
 

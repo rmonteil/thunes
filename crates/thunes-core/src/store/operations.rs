@@ -56,6 +56,16 @@ pub struct OperationRow {
     /// Catégorie choisie à la main.
     pub category: Option<OpCategory>,
     pub note: String,
+    /// Compte en devise : montant d'origine (`amount_cents` est alors en euros,
+    /// au taux BCE de la date).
+    pub native: Option<NativeAmount>,
+}
+
+/// Montant dans la devise du compte.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NativeAmount {
+    pub cents: Cents,
+    pub currency: String,
 }
 
 pub(crate) fn parse_category(raw: Option<String>) -> Option<OpCategory> {
@@ -193,18 +203,22 @@ impl Store {
             "SELECT id, account_id, date, value_date, label, counterparty, amount_cents, source, category, note
              FROM operations ORDER BY date DESC, id DESC",
         )?;
+        let conv = self.op_converter()?;
         let rows = stmt.query_map([], |r| {
+            let (account_id, date, amount): (i64, NaiveDate, Cents) = (r.get(1)?, parse_date(2, &r.get::<_, String>(2)?)?, r.get(6)?);
+            let native = conv(account_id, amount, date);
             Ok(OperationRow {
                 id: r.get(0)?,
-                account_id: r.get(1)?,
-                date: parse_date(2, &r.get::<_, String>(2)?)?,
+                account_id,
+                date,
                 value_date: r.get::<_, Option<String>>(3)?.map(|s| parse_date(3, &s)).transpose()?,
                 label: r.get(4)?,
                 counterparty: r.get(5)?,
-                amount_cents: r.get(6)?,
+                amount_cents: native.as_ref().map_or(amount, |n| n.0),
                 source: r.get(7)?,
                 category: parse_category(r.get(8)?),
                 note: r.get(9)?,
+                native: native.map(|(_, currency)| NativeAmount { cents: amount, currency }),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

@@ -8,6 +8,25 @@ const share = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFraction
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 
 export const money = (cents: number) => eur.format(cents / 100);
+
+const byCurrency = new Map<string, Intl.NumberFormat>();
+/** Montant dans une devise (compte en dollars, en francs suisses…) : « 1 234,56 $US ». */
+export function moneyIn(cents: number, currency: string | null | undefined, digits?: 0) {
+  const cur = (currency || "EUR").toUpperCase();
+  const key = cur + (digits === 0 ? "0" : "");
+  let f = byCurrency.get(key);
+  if (!f) {
+    try {
+      f = new Intl.NumberFormat("fr-FR", { style: "currency", currency: cur, ...(digits === 0 ? { maximumFractionDigits: 0 } : {}) });
+    } catch {
+      f = digits === 0 ? eur0 : eur;
+    }
+    byCurrency.set(key, f);
+  }
+  return f.format(cents / 100);
+}
+/** Vrai pour une devise autre que l'euro. */
+export const isForeign = (currency: string | null | undefined) => !!currency && currency.toUpperCase() !== "EUR";
 export const money0 = (cents: number) => eur0.format(cents / 100);
 export const moneyCompact = (cents: number) => eurCompact.format(cents / 100);
 export const signedMoney = (cents: number) => (cents > 0 ? "+" : "") + eur0.format(cents / 100);
@@ -24,7 +43,11 @@ export const today = () => {
  * « 3.300,50 » (point des milliers), « 1,5k » ou « 2 k€ » (milliers). Null si illisible.
  */
 export function parseEuros(input: string): number | null {
-  let clean = input.replace(/[\s\u00a0\u202f€]/g, "").replace(/eur(os?)?$/i, "");
+  // Symboles et codes de devise acceptés (comptes en devises) : « 1 200 $ », « CHF 300 ».
+  let clean = input
+    .replace(/[\s\u00a0\u202f€$£¥₹₩₺₪₱฿]/g, "")
+    .replace(/eur(os?)?$/i, "")
+    .replace(/^[A-Z]{3}(?=[-\d])|(?<=\d)[A-Z]{2,3}$/g, "");
   let factor = 1;
   if (/k$/i.test(clean)) {
     factor = 1000;

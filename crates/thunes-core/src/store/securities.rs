@@ -252,6 +252,12 @@ impl Store {
         Ok(out)
     }
 
+    /// Devise de cotation lue avec les cours (Yahoo Finance).
+    pub fn set_security_currency(&self, isin: &str, currency: &str) -> Result<()> {
+        self.conn.execute("UPDATE securities SET currency = ?2 WHERE isin = ?1", params![isin, currency])?;
+        Ok(())
+    }
+
     /// Enregistre des cours. Un cours du marché ne remplace pas un cours saisi à la main.
     pub fn save_security_prices(&self, isin: &str, points: &[(NaiveDate, f64)], source: &str) -> Result<usize> {
         let tx = self.conn.unchecked_transaction()?;
@@ -276,7 +282,11 @@ impl Store {
         let prices = self.security_prices()?;
         let cash = self.securities_cash()?.get(&account_id).copied().unwrap_or(0);
         let txs = self.list_sec_txs(Some(account_id))?;
-        Ok(securities::value_positions(account_id, &positions, &secs, &prices, cash, &txs, today))
+        let mut view = securities::value_positions(account_id, &positions, &secs, &prices, cash, &txs, today);
+        if view.lines.iter().any(|l| crate::fx::is_foreign(&l.security.currency)) {
+            securities::apply_fx(&mut view, &txs, &self.fx_table()?);
+        }
+        Ok(view)
     }
 
     /// Frais moyens des lignes de chaque compte qui en a (voir `securities::line_fee`) :
@@ -326,7 +336,9 @@ impl Store {
         if existing.as_deref().is_some_and(|s| s != VALUE_SOURCE) {
             return Ok(None);
         }
-        Ok(Some(self.set_valuation(account_id, today, view.total_cents, VALUE_SOURCE)?))
+        // Compte-titres en devise : la valeur s'enregistre dans sa devise.
+        let Some(total) = self.eur_to_account(account_id, view.total_cents, today)? else { return Ok(None) };
+        Ok(Some(self.set_valuation(account_id, today, total, VALUE_SOURCE)?))
     }
 
     /// Comptes qui ont au moins une ligne.

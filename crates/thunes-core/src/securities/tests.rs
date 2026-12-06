@@ -207,3 +207,24 @@ fn valuation_and_allocation() {
     assert_eq!(line_fee(&unknown), None);
 }
 
+
+#[test]
+fn dollar_line_shows_native_price_and_fx_effect() {
+    let mut sec = Security::unknown("LU1681043599", "Titre en dollars");
+    sec.currency = "USD".into();
+    let secs = HashMap::from([(sec.isin.clone(), sec)]);
+    let pos = Position { id: 1, account_id: 1, isin: "LU1681043599".into(), quantity: 10.0, pru: Some(80.0), source: "saisie".into() };
+    let mut prices = Prices::default();
+    // 100 $ le 01/12, à 1 $ = 1 € : 100 €.
+    prices.by_isin.insert("LU1681043599".into(), BTreeMap::from([(d("2026-12-01"), (100.0, "marche".to_owned()))]));
+    let mut fx = crate::fx::FxTable::default();
+    fx.insert("USD", d("2026-01-02"), 1.25);
+    fx.insert("USD", d("2026-12-01"), 1.0);
+    let txs = vec![tx("2026-01-05", TxKind::Achat, 10.0, 800_00)];
+    let mut view = value_positions(1, &[pos], &secs, &prices, 0, &txs, d("2026-12-06"));
+    apply_fx(&mut view, &txs, &fx);
+    let l = &view.lines[0];
+    assert_eq!(l.native_price, Some(100.0));
+    // 1 000 $ achetés quand 1 $ = 0,80 €, valent 1 000 € : +200 € dus au change.
+    assert_eq!(l.fx_effect_cents, Some(200_00));
+}

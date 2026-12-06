@@ -239,6 +239,7 @@ mod tests {
             source: "banque".into(),
             category: cat,
             note: String::new(),
+            native: None,
         }
     }
 

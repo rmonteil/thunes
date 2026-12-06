@@ -7,6 +7,7 @@ use super::{Store, parse_date};
 use crate::error::{Error, Result};
 use crate::finance::categorize::Operation;
 use crate::finance::profile::{FinanceProfile, PROFILE_KEY};
+use crate::model::Cents;
 
 impl Store {
     /// Profil financier (vide par défaut).
@@ -23,7 +24,8 @@ impl Store {
         self.set_setting(PROFILE_KEY, &json)
     }
 
-    /// Opérations de tous les comptes depuis une date, les plus anciennes d'abord.
+    /// Opérations de tous les comptes depuis une date, les plus anciennes d'abord,
+    /// en euros (celles d'un compte en devise au taux BCE de leur date).
     pub fn operations_since(&self, since: NaiveDate) -> Result<Vec<Operation>> {
         let mut stmt = self.conn.prepare(
             // Libellé et contrepartie, comme la page Opérations : une opération a la
@@ -31,13 +33,15 @@ impl Store {
             "SELECT account_id, date, label, counterparty, amount_cents, category
              FROM operations WHERE date >= ?1 ORDER BY date, id",
         )?;
+        let conv = self.op_converter()?;
         let rows = stmt.query_map(params![since.format("%Y-%m-%d").to_string()], |r| {
+            let (account_id, date, amount): (i64, NaiveDate, Cents) = (r.get(0)?, parse_date(1, &r.get::<_, String>(1)?)?, r.get(4)?);
             Ok(Operation {
-                account_id: r.get(0)?,
-                date: parse_date(1, &r.get::<_, String>(1)?)?,
+                account_id,
+                date,
                 label: r.get(2)?,
                 counterparty: r.get(3)?,
-                amount_cents: r.get(4)?,
+                amount_cents: conv(account_id, amount, date).map_or(amount, |c| c.0),
                 category: super::operations::parse_category(r.get(5)?),
             })
         })?;

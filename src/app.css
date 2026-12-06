@@ -181,6 +181,8 @@ label:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--focus);
 /* Champ montant avec suffixe « € ». */
 .money { position: relative; display: block; }
 .money .input { padding-right: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+.money[data-cur]::after { content: attr(data-cur); }
+.money[data-cur] .input { padding-right: 48px; }
 .money::after { content: "€"; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--text-secondary); pointer-events: none; }
 
 /* Encadré d'information. */

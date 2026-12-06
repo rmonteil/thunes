@@ -503,6 +503,7 @@ mod tests {
             source: "banque".into(),
             category: None,
             note: String::new(),
+            native: None,
         }
     }
 

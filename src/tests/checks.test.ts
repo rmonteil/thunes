@@ -116,6 +116,18 @@ describe("montants tapés à la main et versements (v0.30)", () => {
     expect(parseEuros("1,000,000")).toBe(100000000);
     expect(parseEuros("abc")).toBeNull();
   });
+  it("accepte les montants des comptes en devises", async () => {
+    const { parseEuros, moneyIn, isForeign } = await import("../lib/format");
+    expect(parseEuros("1 200 $")).toBe(120000);
+    expect(parseEuros("CHF 300")).toBe(30000);
+    expect(parseEuros("250,5 USD")).toBe(25050);
+    expect(parseEuros("£12.30")).toBe(1230);
+    expect(parseEuros("-40 GBP")).toBe(-4000);
+    expect(moneyIn(123456, "USD").replace(/\s/g, " ")).toMatch(/1 234,56/);
+    expect(moneyIn(100, "EUR")).toMatch(/€/);
+    expect(isForeign("USD")).toBe(true);
+    expect(isForeign("EUR")).toBe(false);
+  });
   it("lit les taux et nombres à la française", async () => {
     const { parseDecimal, decimalField } = await import("../lib/format");
     expect(parseDecimal("4,5")).toBe(4.5);

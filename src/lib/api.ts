@@ -21,6 +21,20 @@ export interface Account {
   link_id: number | null;
 }
 
+/** Comptes en devises (moteur `thunes_core::fx`, taux de référence de la BCE). */
+export interface CurrencyInfo { code: string; name: string; symbol: string }
+export interface FxEffect { from: string; to: string; cents: number; rate_from: number; rate_to: number; currency_change: number }
+export interface ForeignAccount {
+  account_id: number; name: string; currency: string;
+  native_cents: number | null; value_date: string | null; eur_cents: number | null; effect_12m: FxEffect | null;
+}
+export interface CurrencyExposure {
+  currency: string; name: string; native_cents: number; eur_cents: number | null; effect_12m_cents: number | null;
+  rate: number | null; rate_date: string | null; change_12m: number | null; accounts: ForeignAccount[];
+}
+export interface FxSummary { exposures: CurrencyExposure[]; missing_rates: string[]; latest_rate_date: string | null; source_url: string }
+export interface FxRefresh { skipped: boolean; added: number; error: string | null }
+
 export interface NewAccount {
   name: string;
   institution: string;
@@ -521,6 +535,10 @@ export interface PositionLine {
   position: Position; security: Security; price: number | null; price_date: string | null; price_source: string | null;
   value_cents: number; cost_cents: number | null; gain_cents: number | null; gain_pct: number | null; weight: number;
   stale: boolean; dividends_cents: number;
+  /** Titre coté en devise : cours dans la devise de `security.currency`. */
+  native_price: number | null;
+  /** Part de la plus-value due au change depuis les achats. */
+  fx_effect_cents: number | null;
 }
 export interface PositionsView {
   account_id: number; lines: PositionLine[]; cash_cents: number; total_cents: number; cost_cents: number | null;
@@ -865,6 +883,8 @@ export interface OperationRow {
   source: "import" | "banque";
   category: OpCategory | null;
   note: string;
+  /** Compte en devise : montant d'origine (`amount_cents` est alors en euros, au taux BCE du jour). */
+  native: { cents: number; currency: string } | null;
   /** Catégorie retenue : « depense:alimentation », « epargne »… */
   category_key: string;
   manual: boolean;
@@ -2003,6 +2023,12 @@ export const api = {
   securityUpdate: (security: Security) => invoke<void>("security_update", { security }),
   securitySetPrice: (isin: string, date: string, price: number) => invoke<void>("security_set_price", { isin, date, price }),
   quotesRefresh: (force = false) => invoke<QuoteRefresh>("quotes_refresh", { force }),
+  fxCurrencies: () => invoke<CurrencyInfo[]>("fx_currencies"),
+  fxSummary: () => invoke<FxSummary>("fx_summary"),
+  fxRefresh: (force = false) => invoke<FxRefresh>("fx_refresh", { force }),
+  /** `convert` : les montants déjà saisis étaient dans l'ancienne devise (convertis au taux BCE de leur date). */
+  setAccountCurrency: (id: number, currency: string, convert: boolean) => invoke<Account>("set_account_currency", { id, currency, convert }),
+  setFxRate: (currency: string, date: string, rate: number) => invoke<FxSummary>("set_fx_rate", { currency, date, rate }),
   securitiesImportPreview: (accountId: number, files: { name: string; bytes: number[] }[]) =>
     invoke<SecImportPreview>("securities_import_preview", { accountId, files }),
   securitiesImportCommit: (accountId: number, txs: SecTx[], positions: ParsedLine[]) =>

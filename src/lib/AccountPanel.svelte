@@ -9,8 +9,10 @@
   import Dismemberment from "./Dismemberment.svelte";
   import DocumentList from "./DocumentList.svelte";
   import Positions from "./Positions.svelte";
+  import FxSource from "./FxSource.svelte";
   import SheetSection from "./SheetSection.svelte";
-  import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, money, money0, parseEuros, percent, signedMoney, today } from "./format";
+  import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, isForeign, money as moneyEur, money0 as money0Eur, moneyIn, parseEuros, percent, signedMoney as signedEur, today } from "./format";
+  import type { ForeignAccount } from "./api";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
   import Help from "./Help.svelte";
@@ -26,6 +28,17 @@
     onEdit,
     onClose,
   }: { account: Account; onChanged: () => void; onEdit: () => void; onClose: () => void } = $props();
+
+  // La fiche parle dans la devise du compte (dollars, francs suisses…) ; l'équivalent
+  // en euros au taux BCE est affiché à côté (moteur unique `thunes_core::fx`).
+  const foreign = $derived(isForeign(account.currency));
+  const curSuffix = $derived(foreign ? account.currency : undefined);
+  const money = (c: number) => (foreign ? moneyIn(c, account.currency) : moneyEur(c));
+  const money0 = (c: number) => (foreign ? moneyIn(c, account.currency, 0) : money0Eur(c));
+  const signedMoney = (c: number) => (foreign ? (c > 0 ? "+" : "") + moneyIn(c, account.currency, 0) : signedEur(c));
+  /** Compte en devise : valeur en euros, taux et effet de change sur 12 mois. */
+  let fxInfo = $state<ForeignAccount | null>(null);
+  let fxRate = $state<{ rate: number; date: string } | null>(null);
 
   let valuations = $state<Valuation[]>([]);
   /** Encours recalculé, soldes par mois et mouvements (moteur unique `thunes_core::history`). */
@@ -144,9 +157,26 @@
   }
 
   let panel: HTMLElement | undefined = $state();
+  const FX_HELP = () => ({
+    title: "Compte en devise",
+    text: `Les montants de ce compte restent en ${account.currency}, comme sur tes relevés. Pour ton patrimoine, Thunes les convertit en euros avec le taux de référence publié par la Banque centrale européenne chaque jour ouvré vers 16 h : la valeur du jour au dernier taux, chaque opération au taux de sa date. L'effet de change est ce que la variation du cours a fait gagner ou perdre en euros, à montant en devise égal.`,
+    example: "1 000 $ quand 1 € = 1,25 $ valent 800 €. Si l'euro baisse à 1,00 $, les mêmes 1 000 $ valent 1 000 € : +200 € d'effet de change.",
+  });
+  async function retryFx() {
+    await api.fxRefresh(true).catch(() => {});
+    await load(false);
+    onChanged();
+  }
   async function load(resetInputs = true) {
     if (resetInputs) loadClause().catch(() => {});
     loadProjects().catch(() => (projects = []));
+    if (isForeign(account.currency))
+      api.fxSummary().then((sum) => {
+        const e = sum.exposures.find((x) => x.currency === account.currency);
+        fxInfo = e?.accounts.find((a) => a.account_id === account.id) ?? null;
+        fxRate = e?.rate && e.rate_date ? { rate: e.rate, date: e.rate_date } : null;
+      }).catch(() => (fxInfo = null));
+    else fxInfo = null;
     [valuations, dm, hist] = await Promise.all([
       api.listValuations(account.id),
       api.accountDismemberment(account.id),
@@ -558,6 +588,24 @@
       </div>
       <h2>{account.name}</h2>
       <div class="value num">{valuations[0] ? `${isEstimated(valuations[0]) ? "≈ " : ""}${money(valuations[0].value_cents)}` : "—"}</div>
+      {#if foreign}
+        <div class="fx small-note">
+          {#if fxInfo?.eur_cents != null}
+            <span class="num">≈ {money0Eur(fxInfo.eur_cents)}</span>
+            {#if fxRate}<span class="muted"> · 1 € = {fxRate.rate.toLocaleString("fr-FR", { maximumFractionDigits: 4 })} {account.currency} (taux BCE du {date(fxRate.date)})</span>{/if}
+            <Help entry={FX_HELP()} label="Conversion en euros" /><FxSource />
+          {:else if valuations[0]}
+            <span class="warn-text">Taux de change BCE pas encore téléchargé : ce compte compte pour 0 € dans ton patrimoine.</span>
+            <button class="btn ghost small" onclick={retryFx}>Réessayer</button>
+          {/if}
+          {#if fxInfo?.effect_12m && fxInfo.effect_12m.cents !== 0}
+            <div class="num" class:up={fxInfo.effect_12m.cents > 0} class:down={fxInfo.effect_12m.cents < 0}>
+              Effet de change depuis le {date(fxInfo.effect_12m.from)} : {signedEur(fxInfo.effect_12m.cents)}
+              <span class="muted">({account.currency} {fxInfo.effect_12m.currency_change >= 0 ? "en hausse" : "en baisse"} de {percent(Math.abs(fxInfo.effect_12m.currency_change)).replace(/^[+−-]/, "")} face à l'euro)</span>
+            </div>
+          {/if}
+        </div>
+      {/if}
       {#if gain}
         <div class="gain num" class:up={gain.delta > 0} class:down={gain.delta < 0}>
           {signedMoney(gain.delta)}{gain.pct !== null ? ` (${percent(gain.pct)})` : ""}
@@ -609,12 +657,12 @@
           </label>
           <label class="field">
             <span>Montant versé <Help topic="deposit.amount" /></span>
-            <span class="money"><input class="input" data-field="deposit" bind:value={depositAmount} inputmode="decimal" placeholder="200" /></span>
+            <span class="money" data-cur={curSuffix}><input class="input" data-field="deposit" bind:value={depositAmount} inputmode="decimal" placeholder="200" /></span>
           </label>
           <div class="field">
             <span>Valeur du jour <Help topic="deposit.value" /></span>
             {#if depositValueKnown}
-              <span class="money"><input class="input" bind:value={newValue} inputmode="decimal" aria-label="Valeur du compte ce jour-là" /></span>
+              <span class="money" data-cur={curSuffix}><input class="input" bind:value={newValue} inputmode="decimal" aria-label="Valeur du compte ce jour-là" /></span>
             {/if}
             <label class="check"><input type="checkbox" checked={!depositValueKnown} onchange={(e) => (depositValueKnown = !e.currentTarget.checked)} /> Je ne sais pas</label>
           </div>
@@ -638,12 +686,12 @@
           </label>
           <label class="field">
             <span>{isDebt(account.kind) ? "Restant dû" : showInvested ? "Valeur totale" : "Valeur"} <Help topic="account.value" ctx={{ kind: account.kind, institution: account.institution }} /></span>
-            <span class="money"><input class="input" data-field="value" bind:value={newValue} inputmode="decimal" /></span>
+            <span class="money" data-cur={curSuffix}><input class="input" data-field="value" bind:value={newValue} inputmode="decimal" /></span>
           </label>
           {#if showInvested}
             <label class="field">
               <span>Total versé <Help topic="account.invested" ctx={{ kind: account.kind, institution: account.institution }} /></span>
-              <span class="money"><input class="input" data-field="invested" bind:value={newInvested} inputmode="decimal"
+              <span class="money" data-cur={curSuffix}><input class="input" data-field="invested" bind:value={newInvested} inputmode="decimal"
                 oninput={() => { investedTouched = true; confirmTrend = false; }} /></span>
             </label>
           {/if}
@@ -812,13 +860,13 @@
                 <label class="field"><span>Date</span><DateField bind:value={editDate} max={today()} /></label>
                 <div class="field">
                   <span>{isDebt(account.kind) ? "Restant dû" : "Valeur"}</span>
-                  {#if !editUnknown}<span class="money"><input class="input" bind:value={editValue} inputmode="decimal" aria-label="Valeur" /></span>{/if}
+                  {#if !editUnknown}<span class="money" data-cur={curSuffix}><input class="input" bind:value={editValue} inputmode="decimal" aria-label="Valeur" /></span>{/if}
                   {#if showInvested}
                     <label class="check"><input type="checkbox" bind:checked={editUnknown} /> Je ne sais pas</label>
                   {/if}
                 </div>
                 {#if showInvested}
-                  <label class="field"><span>Total versé (cumul)</span><span class="money"><input class="input" bind:value={editInvested} inputmode="decimal" /></span></label>
+                  <label class="field"><span>Total versé (cumul)</span><span class="money" data-cur={curSuffix}><input class="input" bind:value={editInvested} inputmode="decimal" /></span></label>
                 {/if}
               </div>
               {#each editChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
@@ -905,6 +953,7 @@
   header { display: flex; justify-content: space-between; align-items: flex-start; }
   .kind { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; }
   .value { font-size: 26px; font-weight: 600; margin-top: 6px; }
+  .fx { color: var(--text-secondary); }
   .add { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
   .add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .add.with-invested .add-grid { grid-template-columns: minmax(132px, 1.2fr) 1fr 1fr; }

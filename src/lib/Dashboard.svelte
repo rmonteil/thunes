@@ -1,14 +1,15 @@
 <script lang="ts">
   import { openAccount, openCrypto } from "./nav.svelte";
-  import type { Account, Category, Dashboard, HistoryPoint, Indicators } from "./api";
+  import { api, type Account, type Category, type Dashboard, type FxSummary, type HistoryPoint, type Indicators } from "./api";
   import Chart from "./Chart.svelte";
   import {
     CATEGORIES, CATEGORY_LABELS, KIND_CATEGORY, KIND_LABELS, categoryColorVar,
-    date, money, money0, moneyCompact, percent, shareOf, signedMoney,
+    date, isForeign, money, money0, moneyCompact, moneyIn, percent, shareOf, signedMoney,
   } from "./format";
   import { cssVar } from "./theme.svelte";
   import Avatar from "./Avatar.svelte";
   import Help from "./Help.svelte";
+  import FxSource from "./FxSource.svelte";
   import Seg from "./Seg.svelte";
   import { CATEGORY_LABELS as CAT } from "./format";
   import { RIGHT_LABELS, people, personById, personColor, scope } from "./scope.svelte";
@@ -64,6 +65,22 @@
   }
 
   const STALE_DAYS = 45;
+
+  // Comptes en devises : montant d'origine à côté des euros, exposition et effet de change
+  // (moteur unique `thunes_core::fx`, taux de référence de la BCE).
+  let fx = $state<FxSummary | null>(null);
+  $effect(() => {
+    if (!data.accounts.some((a) => isForeign(a.account.currency))) return void (fx = null);
+    api.fxSummary().then((f) => (fx = f)).catch(() => (fx = null));
+  });
+  const nativeOf = (id: number) => fx?.exposures.flatMap((e) => e.accounts).find((a) => a.account_id === id) ?? null;
+  const fxEur = $derived(fx?.exposures.reduce((t, e) => t + (e.eur_cents ?? 0), 0) ?? 0);
+  const fxEffect = $derived(fx?.exposures.reduce((t, e) => t + (e.effect_12m_cents ?? 0), 0) ?? 0);
+  const fxHelp = $derived({
+    title: "Patrimoine en devises",
+    text: "Tes comptes tenus en dollars, francs suisses… sont comptés en euros au dernier taux de référence publié par la Banque centrale européenne (chaque jour ouvré vers 16 h). L'effet de change est ce que la variation de ces devises face à l'euro t'a fait gagner ou perdre sur 12 mois, à montant en devise égal.",
+    example: "10 000 $ quand 1 € = 1,10 $ valent 9 091 €. Si l'euro monte à 1,20 $, ils ne valent plus que 8 333 € : −758 € d'effet de change.",
+  });
 
   // Mes comptes en un seul tableau : rendement, frais (l'estimation unique du moteur)
   // et reste à verser viennent des indicateurs, compte par compte.
@@ -374,6 +391,24 @@
         {/each}
         {/if}
       </ul>
+      {#if fx?.exposures.length}
+        <div class="fx-box small">
+          <div>
+            <b>En devises</b> <Help entry={fxHelp} label="Patrimoine en devises" />
+            <span class="num">{money0(fxEur)}</span>{#if data.total_cents > 0}<span class="muted"> · {shareOf(fxEur / data.total_cents)}</span>{/if}
+          </div>
+          {#each fx.exposures as e}
+            <div class="muted">
+              {moneyIn(e.native_cents, e.currency, 0)}
+              {#if e.rate && e.rate_date} · 1 € = {e.rate.toLocaleString("fr-FR", { maximumFractionDigits: 4 })} {e.currency} au {date(e.rate_date)}{/if}
+              {#if e.change_12m !== null} · {e.currency} {percent(e.change_12m)} en 1 an{/if}
+            </div>
+          {/each}
+          <div><FxSource /></div>
+          {#if fxEffect}<div class="num" class:up={fxEffect > 0} class:down={fxEffect < 0}>Effet de change sur 12 mois : {signedMoney(fxEffect)}</div>{/if}
+          {#if fx.missing_rates.length}<div class="warn-text">Taux BCE manquant pour {fx.missing_rates.join(", ")} : ces comptes comptent pour 0 € (connexion internet nécessaire).</div>{/if}
+        </div>
+      {/if}
     {:else}
       <div class="placeholder muted">Aucun solde pour l'instant.</div>
     {/if}
@@ -414,6 +449,9 @@
     </td>
     <td class="right num">
       {money0(s.value_cents)}
+      {#if isForeign(s.account.currency) && nativeOf(s.account.id)?.native_cents != null}
+        <div class="small muted nowrap" title="Valeur dans la devise du compte, convertie au taux BCE du jour">{moneyIn(nativeOf(s.account.id)!.native_cents!, s.account.currency, 0)}</div>
+      {/if}
       {#if s.loan_cents}
         <div class="small muted nowrap" title="Valeur du bien moins le capital restant dû : c'est ce qui t'appartient vraiment.">{money0(s.value_cents + s.loan_cents)} brut</div>
         <div class="small muted nowrap">− {money0(s.loan_cents)} de crédit</div>
@@ -617,4 +655,8 @@
   .group-link { margin-left: 4px; font-weight: 400; font-size: 12px; }
   tr.group th.archived-head { background: none; font-size: 12px; font-weight: 600; color: var(--text-secondary); box-shadow: none; padding-top: 18px; }
   .auto { color: var(--text-muted); font-size: 12px; margin-left: 6px; }
+  .fx-box { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+  .fx-box b { font-weight: 600; }
+  .fx-box .warn-text { color: var(--warn); }
+  .fx-box .num { margin-left: 6px; }
 </style>
