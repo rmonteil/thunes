@@ -610,8 +610,8 @@
             </p>
           {:else if year.exempt}
             <p class="callout ok-box">
-              Exonéré : le total des ventes du foyer ({money0(year.total_price_cents)}) ne dépasse pas 305 €. Pas d'impôt ni de 2086
-              à déposer. Ces ventes réduisent quand même ton prix d'acquisition pour la suite, et le 3916-bis reste dû.
+              Exonéré : le total des ventes du foyer ({money0(year.total_price_cents)}) ne dépasse pas 305 €. Pas d'impôt, mais le
+              formulaire 2086 se joint quand même à la déclaration (notice officielle). Ces ventes réduisent quand même ton prix d'acquisition pour la suite, et le 3916-bis reste dû.
             </p>
           {:else if year.gain_cents > 0}
             <p>
@@ -683,7 +683,7 @@
         <section class="card steps">
           <h3>2. Déclaration de revenus (2042 C)</h3>
           {#if year.exempt}
-            <p>Rien à reporter : cessions exonérées (305 € ou moins).</p>
+            <p>Pas d'impôt : cessions exonérées (305 € ou moins). Joins quand même la 2086, même vide de gain.</p>
           {:else if year.box_3an_cents > 0}
             <p>Case <strong>3AN</strong> (plus-value) : <button class="copy big" onclick={() => copy(year.box_3an_cents, "3an")}>{copied === "3an" ? "copié ✓" : money0(year.box_3an_cents)}</button></p>
           {:else}

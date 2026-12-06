@@ -8,7 +8,11 @@
 use crate::model::Cents;
 
 /// Barème 2026 (revenus 2025), loi de finances pour 2026 : limites hautes des
-/// tranches pour une part, en centimes, et taux.
+/// tranches pour une part, en centimes, et taux. Barème, abattements de 10 %,
+/// plafonnement du quotient familial et décote vérifiés le 06/12/2026 dans la
+/// brochure pratique IR 2026 d'impots.gouv.fr (« Chiffres clés » et « Calcul de
+/// l'impôt »). Le barème des revenus 2026 viendra de la loi de finances 2027
+/// (le projet propose +2,1 % sur les tranches, pas encore voté).
 pub const BRACKETS: [(Cents, f64); 5] = [
     (11_600_00, 0.0),
     (29_579_00, 0.11),

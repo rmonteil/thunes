@@ -733,7 +733,7 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
     title: "Frais de scolarité",
     text: "Réduction d'impôt forfaitaire par enfant à charge scolarisé au 31 décembre : 61 € au collège, 153 € au lycée, 183 € dans le supérieur. On indique le nombre d'enfants dans chaque case, pas un montant. Une réduction diminue l'impôt sans jamais être remboursée.",
     example: "Un collégien et un lycéen : 1 en case 7EA, 1 en case 7EC, 214 € de moins.",
-    where: "Annexe 2042 RICI, rubrique « Enfants à charge poursuivant leurs études ». Montants des revenus 2025, maintenus sauf changement de la loi de finances.",
+    where: "Annexe 2042 RICI, rubrique « Enfants à charge poursuivant leurs études ». Montants des revenus 2025 : la loi de finances 2026 a gardé la réduction, celle de 2027 peut encore la changer.",
   },
   emploi_domicile: {
     title: "Emploi à domicile",
@@ -783,18 +783,18 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
   },
   option_bareme: {
     title: "Option pour le barème (case 2OP)",
-    text: "Par défaut, dividendes et intérêts sont taxés à 12,8 % (plus les prélèvements sociaux). L'option pour le barème applique ta tranche, avec un abattement de 40 % sur les dividendes : gagnante si ta tranche est de 0 ou 11 %. Elle vaut pour tous les revenus de placement du foyer de l'année.",
+    text: "Par défaut, dividendes et intérêts sont taxés à 12,8 % (plus les prélèvements sociaux). L'option pour le barème applique ta tranche, avec un abattement de 40 % sur les dividendes : gagnante si ta tranche est de 0 ou 11 %. Elle vaut pour tous les revenus de placement du foyer de l'année. Depuis la loi de finances 2026, elle n'est plus irrévocable.",
     example: "1 000 € de dividendes, tranche à 11 % : 66 € au barème au lieu de 128 €.",
     where: "Déclaration 2042, case 2OP. Le simulateur d'impôts permet de comparer avant de cocher.",
   },
   crypto_2086: {
     title: "Ventes de cryptos (2086)",
-    text: "Chaque vente de cryptos contre des euros ou un bien se déclare sur le formulaire 2086 ; le total va en case 3AN (plus-value) ou 3BN (moins-value). Pas d'impôt si le total des ventes de l'année ne dépasse pas 305 €. Les échanges entre cryptos ne sont pas imposables.",
+    text: "Chaque vente de cryptos contre des euros ou un bien se déclare sur le formulaire 2086 ; le total va en case 3AN (plus-value) ou 3BN (moins-value). Pas d'impôt si le total des ventes de l'année ne dépasse pas 305 €, mais la 2086 se joint quand même. Les échanges entre cryptos ne sont pas imposables.",
     where: "Mes cryptos › Déclarer : Thunes a préparé chaque ligne du formulaire.",
   },
   crypto_3cn: {
     title: "Option pour le barème des cryptos (3CN)",
-    text: "La plus-value crypto est taxée à 12,8 % par défaut. Si ta tranche est plus basse, l'option 3CN applique le barème, indépendamment de l'option 2OP des dividendes.",
+    text: "La plus-value crypto est taxée à 12,8 % par défaut. Si ta tranche est plus basse, l'option 3CN applique le barème, indépendamment de l'option 2OP des dividendes. Elle porte sur toutes les ventes de cryptos du foyer de l'année et ne se retire pas une fois la déclaration faite.",
     where: "Annexe 2042 C, case 3CN.",
   },
   crypto_3916bis: {
@@ -908,7 +908,7 @@ export const CRYPTO_HELP = {
   exemption: {
     title: "Seuil de 305 €",
     text: "Si le total des ventes contre des euros (et paiements en crypto) de l'année ne dépasse pas 305 € pour tout le foyer fiscal (conjoint compris), les plus-values de l'année sont exonérées. C'est le total des prix de vente qui compte, pas le gain. Les échanges entre cryptos et les dons n'entrent pas dans ce total.",
-    example: "Ventes de 120 € et 150 € dans l'année : 270 € ≤ 305 €, exonéré.",
+    example: "Ventes de 120 € et 150 € dans l'année : 270 € ≤ 305 €, exonéré. Le formulaire 2086 se joint quand même à la déclaration (brochure officielle de l'impôt sur le revenu).",
   },
   portfolio: {
     title: "Valeur globale du portefeuille (ligne 212)",
