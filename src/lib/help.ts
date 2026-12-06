@@ -983,6 +983,38 @@ export const RULE_HELP = {
     title: "Opérations classées à la main",
     text: "Une catégorie choisie à la main l'emporte sur les règles. Coche la case pour que ces opérations suivent désormais la règle.",
   },
+  shares: {
+    title: "Répartir sur plusieurs catégories",
+    text: "Pour un achat qui mélange toujours plusieurs choses, la règle découpe chaque opération trouvée : d'abord les montants fixes, puis les pourcentages, et ce qui reste va dans la catégorie choisie au-dessus. Le montant total ne change pas : seule sa répartition entre catégories change, dans le budget et les dépenses.",
+    example: "« CB CARREFOUR » : 20 % en Maison et shopping, le reste en Alimentation. Sur un ticket de 85 €, 17 € vont en Shopping et 68 € en Alimentation.",
+    where: "Une ventilation faite à la main sur une opération passe avant celle de la règle.",
+  },
+} satisfies Record<string, HelpEntry>;
+
+/** Ventilation et étiquettes des opérations (Budget › Opérations). */
+export const OPS_HELP = {
+  split: {
+    title: "Ventiler une opération",
+    text: "Une seule opération sur ton relevé, mais plusieurs choses achetées : répartis son montant entre plusieurs catégories. Le budget, les dépenses par catégorie, le compte commun et le solde prévu comptent chaque part dans sa catégorie. La somme des parts doit tomber pile sur le montant de l'opération.",
+    example: "Ticket Carrefour de 120 € : 95 € de courses (Alimentation) et 25 € pour une lampe (Shopping).",
+    where: "Ton ticket de caisse ou ta facture détaillent ce que tu as payé. Pour annuler, choisis simplement une catégorie unique dans la liste.",
+  },
+  remainder: {
+    title: "Reste à répartir",
+    text: "Ce qu'il manque (ou ce qui dépasse) pour que les parts fassent exactement le montant de l'opération. « Mettre le reste ici » complète la part de ton choix ; « Parts égales » divise le montant à parts égales entre toutes les parts.",
+    example: "Opération de 50 € avec une part de 30 € : il reste 20 € à répartir.",
+  },
+  tags: {
+    title: "Étiquettes",
+    text: "Des mots à toi pour regrouper des opérations de catégories différentes : un voyage, des travaux, un mariage, des frais à te faire rembourser. Une opération peut en porter plusieurs. Elles ne changent rien au budget : elles servent à retrouver et additionner.",
+    example: "« Vacances Bretagne 2026 » sur le péage, l'hôtel, les restaurants et les courses sur place : Thunes affiche le coût total du séjour.",
+    where: "Sélectionne plusieurs opérations pour les étiqueter d'un coup. Majuscules et accents ne comptent pas : « vacances » rejoint « Vacances ».",
+  },
+  tagTotals: {
+    title: "Total par étiquette",
+    text: "Ce que représentent les opérations de chaque étiquette, sur la période et les filtres choisis (sauf le filtre d'étiquette lui-même). Les virements entre tes comptes ne comptent pas. Clique une étiquette pour ne voir que ses opérations.",
+    example: "Travaux cuisine : −8 450 € en 23 opérations, de mars à juin.",
+  },
 } satisfies Record<string, HelpEntry>;
 
 /** Dossier pour mes proches : une question d'aide par consigne (Famille › Dossier pour mes proches). */

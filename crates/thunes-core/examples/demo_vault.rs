@@ -275,6 +275,30 @@ fn main() -> thunes_core::Result<()> {
     }
     let deco: Vec<i64> = rows.iter().filter(|r| r.label == "CARTE MAISON DECORATION").map(|r| r.id).take(2).collect();
     s.set_operations_category(&deco, Some(OpCategory::Depense(ExpenseKind::Shopping)))?;
+    // Ventilation et étiquettes : un plein de courses avec un achat pour la maison,
+    // et les dépenses du dernier séjour Airbnb regroupées sous « Vacances ».
+    {
+        use thunes_core::finance::split::SplitPart;
+        if let Some(r) = rows.iter().find(|r| r.label == "CARTE E.LECLERC" && r.amount_cents <= -30_00) {
+            let home = -(r.amount_cents.abs() / 3);
+            s.set_operation_splits(r.id, Some(&[
+                SplitPart { amount_cents: r.amount_cents - home, category: OpCategory::Depense(ExpenseKind::Alimentation), note: String::new() },
+                SplitPart { amount_cents: home, category: OpCategory::Depense(ExpenseKind::Shopping), note: "Linge de maison".into() },
+            ]))?;
+        }
+        if let Some(trip) = rows.iter().find(|r| r.label == "CARTE AIRBNB") {
+            let month = trip.date.format("%Y-%m").to_string();
+            let ids: Vec<i64> = rows
+                .iter()
+                .filter(|r| r.date.format("%Y-%m").to_string() == month)
+                .filter(|r| ["CARTE AIRBNB", "CARTE SNCF CONNECT", "CARTE BRASSERIE DU COIN", "CARTE PIZZERIA NAPOLI"].contains(&r.label.as_str()))
+                .map(|r| r.id)
+                .collect();
+            s.edit_operations_tags(&ids, &[format!("Vacances {}", trip.date.format("%Y"))], &[])?;
+        }
+        let garage: Vec<i64> = rows.iter().filter(|r| r.label == "CARTE GARAGE MARTIN").map(|r| r.id).collect();
+        s.edit_operations_tags(&garage, &["Voiture".into()], &[])?;
+    }
 
     // Budget prévu et caractéristiques des comptes.
     let mut profile = s.finance_profile()?;
