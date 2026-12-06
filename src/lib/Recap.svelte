@@ -227,7 +227,7 @@
             <span>Marchés, cryptos et biens : <b class="num" class:up={r.worth.market_cents > 0} class:down={r.worth.market_cents < 0}>{signedMoney(r.worth.market_cents)}</b></span>
           </p>
         {/if}
-        <table class="compact">
+        <table class="compact worth">
           <tbody>
             {#each r.worth.by_category as c (c.category)}
               <tr>
@@ -288,4 +288,8 @@
   .up { color: var(--good); }
   .down { color: var(--bad); }
   .empty { text-align: left; }
+  .worth { width: 100%; max-width: 640px; border-collapse: collapse; }
+  .worth td { padding: 4px 0; }
+  .worth td:nth-child(2) { text-align: right; padding-right: 24px; }
+  .worth td:nth-child(3) { text-align: right; width: 110px; }
 </style>

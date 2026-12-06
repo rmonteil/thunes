@@ -273,8 +273,10 @@ pub fn key_label(key: &str) -> String {
     l.to_owned()
 }
 
+/// « 2,7 % » (une décimale, comme à l'écran), « 28 % » si elle est nulle.
 fn pct_str(x: f64) -> String {
-    format!("{} %", ((x * 100.0).round() as i64).abs())
+    let t = (x * 1000.0).round().abs() as i64;
+    if t % 10 == 0 { format!("{} %", t / 10) } else { format!("{},{} %", t / 10, t % 10) }
 }
 
 /// Nom de l'opération pour regrouper ses répétitions : la contrepartie, sinon le libellé.

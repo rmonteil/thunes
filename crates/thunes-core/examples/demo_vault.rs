@@ -227,6 +227,10 @@ fn main() -> thunes_core::Result<()> {
             p(courant.id, day(19), "PRLV DON RESTOS DU COEUR", -50_00);
             p(courant.id, day(19), "CARTE DON MEDECINS SANS FRONTIERES", -40_00);
         }
+        // Bilan du mois : un gros achat jamais vu le mois dernier.
+        if m == today.with_day(1).unwrap().checked_sub_months(Months::new(1)).unwrap() {
+            p(courant.id, day(17), "CARTE DARTY LAVE-LINGE", -649_00);
+        }
         // Une place de parking louée : revenu passif (classé « Loyers » plus bas).
         p(courant.id, day(5), "VIR LOCATION PARKING M DUPONT", 85_00);
         m = m.checked_add_months(Months::new(1)).unwrap();

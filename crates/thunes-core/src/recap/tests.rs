@@ -179,5 +179,7 @@ fn noms_de_mois() {
     assert_eq!(of_month(d("2026-10-01")), "d'octobre");
     assert_eq!(of_month(d("2026-11-01")), "de novembre");
     assert_eq!(default_month(d("2026-01-03")), d("2025-12-01"));
+    assert_eq!(pct_str(0.0274), "2,7 %");
+    assert_eq!(pct_str(-0.28), "28 %");
     assert_eq!(last_day(d("2028-02-10")), d("2028-02-29"));
 }
