@@ -1,5 +1,6 @@
 // Lignes de bourse : contrôles et libellés côté interface (mêmes codes que le cœur Rust).
 import type { SecKind } from "./api";
+import { discreet, MASK, shownQty } from "./discreet.svelte";
 
 /** Code ISIN valide : 2 lettres, 9 caractères, chiffre de contrôle (Luhn). */
 export function isinValid(raw: string): boolean {
@@ -64,11 +65,11 @@ export const SECTORS: { code: string; label: string }[] = [
 ];
 
 /** Quantité « à la française » : 15, 2,5, 0,123456. */
-export const qty = (q: number) => q.toLocaleString("fr-FR", { maximumFractionDigits: 6 });
+export const qty = (q: number) => shownQty(q.toLocaleString("fr-FR", { maximumFractionDigits: 6 }));
 
 /** Cours ou PRU : 2 à 4 décimales. */
 export const unitPrice = (p: number | null) =>
-  p === null ? "—" : `${p.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: p < 10 ? 4 : 2 })} €`;
+  p === null ? "—" : discreet.on ? MASK : `${p.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: p < 10 ? 4 : 2 })} €`;
 
 /** Nombre décimal saisi (virgule ou point, espaces) ; null si invalide. */
 export function parseNumber(raw: string): number | null {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownQty } from "./discreet.svelte";
   import DateField from "./DateField.svelte";
   // Portefeuille crypto global (toutes plateformes) : positions, historique
   // complet avec transferts reliés, plus-values et aide à la déclaration.
@@ -96,7 +97,7 @@
   });
   const pctPlain = (x: number) => `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
   const shortDate = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
-  const qty = (q: number) => q.toLocaleString("fr-FR", { maximumFractionDigits: Math.abs(q) >= 1 ? 4 : 8 });
+  const qty = (q: number) => shownQty(q.toLocaleString("fr-FR", { maximumFractionDigits: Math.abs(q) >= 1 ? 4 : 8 }));
   const flatRate = (y: number) => 0.128 + (y >= 2025 ? 0.186 : 0.172);
   const thisYear = new Date().getFullYear();
   /** Impôt si tout était vendu aujourd'hui (flat tax de l'année en cours). */
