@@ -12,6 +12,8 @@
 //!
 //! Réglages en clair, à côté du coffre (`arriere-plan.json`) : ils doivent être
 //! lus avant le déverrouillage et ne contiennent que des interrupteurs.
+//! Le mode discret (`discret.json`) est rangé à part : l'interface le change
+//! seule, sans repasser par les réglages d'arrière-plan.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -32,6 +34,7 @@ use crate::AppState;
 
 const PREFS_FILE: &str = "arriere-plan.json";
 const AGENDA_FILE: &str = "rappels.json";
+const DISCREET_FILE: &str = "discret.json";
 /// Rappels déjà envoyés (dans le coffre, avec les sujets).
 const SENT_KEY: &str = "reminders_sent";
 /// Argument passé par le lancement à l'ouverture de session : démarrer caché.
@@ -80,6 +83,8 @@ pub struct Background {
     /// Jours de rappel à venir et leurs familles, calculés coffre ouvert
     /// (jamais écrits en clair : l'agenda sur disque n'a que les dates).
     days: Mutex<std::collections::BTreeMap<NaiveDate, std::collections::BTreeSet<Family>>>,
+    /// Mode discret : montants masqués, y compris dans les notifications.
+    discreet: AtomicBool,
 }
 
 impl Background {
@@ -96,6 +101,13 @@ impl Background {
             syncing: AtomicBool::new(false),
             last_auto_sync: Mutex::new(None),
             days: Mutex::new(Default::default()),
+            discreet: AtomicBool::new(
+                std::fs::read_to_string(dir.join(DISCREET_FILE))
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                    .and_then(|v| v.get("discreet").and_then(|d| d.as_bool()))
+                    .unwrap_or(false),
+            ),
         }
     }
 
@@ -249,7 +261,11 @@ fn set_tooltip(app: &AppHandle, text: &str) {
 /// panneau « Ce qu'il manque » où se trouve le détail).
 fn notify(app: &AppHandle, title: &str, body: &str, open_gaps: bool) {
     let app = app.clone();
-    let (title, body) = (title.to_string(), body.to_string());
+    let (title, body) = if app.state::<Background>().discreet.load(Ordering::SeqCst) {
+        (reminders::mask_amounts(title), reminders::mask_amounts(body))
+    } else {
+        (title.to_string(), body.to_string())
+    };
     std::thread::spawn(move || {
         let mut n = notify_rust::Notification::new();
         n.appname("Thunes").summary(&title).body(&body).icon("thunes").action("default", "Ouvrir Thunes");
@@ -462,6 +478,20 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool> {
     let r = if enabled { al.enable() } else { al.disable() };
     r.map_err(|e| Error::Invalid(format!("Lancement au démarrage impossible à régler : {e}")))?;
     Ok(al.is_enabled().unwrap_or(enabled))
+}
+
+/// Mode discret mémorisé (lu avant le mot de passe : rien de secret).
+#[tauri::command]
+pub fn discreet_mode(bg: State<'_, Background>) -> bool {
+    bg.discreet.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+pub fn set_discreet_mode(bg: State<'_, Background>, on: bool) -> Result<()> {
+    bg.discreet.store(on, Ordering::SeqCst);
+    std::fs::create_dir_all(&bg.dir)?;
+    write_atomic(&bg.dir.join(DISCREET_FILE), serde_json::json!({ "discreet": on }).to_string().as_bytes())?;
+    Ok(())
 }
 
 /// Notification d'essai, pour vérifier que le bureau les affiche.

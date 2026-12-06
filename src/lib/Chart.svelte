@@ -9,6 +9,7 @@
   import type { EChartsCoreOption } from "echarts/core";
   // @ts-expect-error : fichier de langue fourni sans types
   import langFR from "echarts/i18n/langFR-obj.js";
+  import { discreet, discreetChartOption } from "./discreet.svelte";
 
   echarts.use([BarChart, LineChart, PieChart, AriaComponent, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
   echarts.registerLocale("FR", langFR);
@@ -22,12 +23,14 @@
   // Description textuelle générée pour les lecteurs d'écran.
   const withAria = (o: EChartsCoreOption): EChartsCoreOption => ({ aria: { enabled: true }, ...o });
 
+  const prepared = (o: EChartsCoreOption) => (discreet.on ? (discreetChartOption(withAria(o)) as EChartsCoreOption) : withAria(o));
+
   let el: HTMLDivElement;
   let chart: echarts.ECharts | undefined;
 
   onMount(() => {
     chart = echarts.init(el, null, { renderer: "canvas", locale: "FR" });
-    chart.setOption(withAria(option));
+    chart.setOption(prepared(option));
     if (onClick) {
       chart.on("click", (p) => onClick(p as unknown as { dataIndex: number; seriesIndex: number; name: string }));
       el.style.cursor = "pointer";
@@ -41,7 +44,7 @@
   });
 
   $effect(() => {
-    chart?.setOption(withAria(option), { notMerge: true });
+    chart?.setOption(prepared(option), { notMerge: true });
   });
 </script>
 

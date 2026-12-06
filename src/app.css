@@ -287,3 +287,7 @@ html.files-dragging [data-dropzone] {
 @keyframes nudge { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
 .nudge { animation: nudge 0.25s ease-in-out 2; }
 @media (prefers-reduced-motion: reduce) { .nudge { animation: none; outline: 2px solid var(--warn); } }
+
+/* Mode discret : les champs de montant restent en points tant qu'on n'y écrit pas
+   (comme un mot de passe) ; un clic dedans les montre pour les corriger. */
+html.discreet input[inputmode="decimal"]:not(:focus) { -webkit-text-security: disc; }
