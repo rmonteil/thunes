@@ -7,9 +7,13 @@
 //! réductions) : jamais « tranche × montant ».
 //!
 //! Règles et cases vérifiées pour la déclaration du printemps 2027 (revenus
-//! 2026) : audit thunes/audits/audit-metier-declaration.md (06/12/2026). Le
-//! barème des revenus 2026 n'étant pas encore voté, les gains sont estimés au
-//! barème en vigueur, ce que l'écran signale.
+//! 2026) : audit thunes/audits/audit-metier-declaration.md, puis relecture sur
+//! les sources officielles (brochure pratique IR 2026 d'impots.gouv.fr,
+//! formulaires 2042, 2042 C, 2042 C PRO, 2042 RICI, 2044 et 3916 millésime
+//! 2026, BOFiP, service-public.gouv.fr ; 06/12/2026) :
+//! thunes/audits/verification-sources-officielles.md. Le barème des revenus
+//! 2026 n'étant pas encore voté (le PLF 2027 propose +2,1 %), les gains sont
+//! estimés avec les règles et montants en vigueur, ce que l'écran signale.
 
 use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
@@ -19,20 +23,32 @@ use crate::finance::categorize::normalize;
 use crate::freelance::Regime;
 use crate::model::Cents;
 
-/// Plafond de la pension déductible versée à un enfant majeur (revenus 2025, LF 2026).
+// Montants des revenus 2025 (brochure pratique IR 2026, impots.gouv.fr), les
+// derniers votés : ceux des revenus 2026 seront fixés par la loi de finances 2027.
+
+/// Plafond de la pension déductible versée à un enfant majeur (brochure IR 2026, p. 228).
 pub const ADULT_CHILD_PENSION_CAP_CENTS: Cents = 6_855_00;
-/// Forfait de logement et nourriture d'un enfant majeur hébergé, sans justificatif.
+/// Forfait de logement et nourriture d'un enfant majeur hébergé toute l'année,
+/// sans justificatif ; doublé s'il est marié ou pacsé, au prorata des mois sinon
+/// (brochure IR 2026, p. 228).
 pub const ADULT_CHILD_LODGING_CENTS: Cents = 4_075_00;
-/// Dons aux organismes d'aide aux personnes en difficulté : 75 % jusqu'à 2 000 € (LF 2026).
+/// Dons aux organismes d'aide aux personnes en difficulté : 75 % jusqu'à 2 000 €
+/// (LF 2026 art. 28, dons faits depuis le 14/10/2025 ; brochure IR 2026, nouveautés).
 pub const AID_DONATION_CAP_CENTS: Cents = 2_000_00;
-/// Emploi à domicile : 12 000 € + 1 500 € par enfant à charge, 15 000 € au plus.
+/// Emploi à domicile : 12 000 € + 1 500 € par enfant à charge et par membre du
+/// foyer de plus de 65 ans au 31 décembre, 15 000 € au plus (brochure IR 2026,
+/// p. 238). La première année d'emploi direct (case 7DQ) : 15 000 € + 1 500 €,
+/// 18 000 € au plus ; 20 000 € avec une carte d'invalidité.
 pub const HOME_HELP_BASE_CENTS: Cents = 12_000_00;
+pub const HOME_HELP_STEP_CENTS: Cents = 1_500_00;
 pub const HOME_HELP_MAX_CENTS: Cents = 15_000_00;
-/// Garde hors du domicile d'un enfant de moins de 6 ans : 3 500 € par enfant.
+/// Garde hors du domicile d'un enfant de moins de 6 ans au 1er janvier : 3 500 €
+/// par enfant, 1 750 € en résidence alternée (brochure IR 2026, 2042 RICI).
 pub const CHILDCARE_CAP_CENTS: Cents = 3_500_00;
-/// Micro-foncier : loyers bruts jusqu'à 15 000 €, abattement de 30 %.
+/// Micro-foncier : loyers bruts jusqu'à 15 000 €, abattement de 30 % (formulaire 2042, case 4BE).
 pub const MICRO_FONCIER_CAP_CENTS: Cents = 15_000_00;
-/// Prélèvements sociaux sur les revenus fonciers (17,2 %, hors hausse LFSS 2026).
+/// Prélèvements sociaux sur les revenus fonciers : 17,2 %, les revenus fonciers
+/// restant à 9,2 % de CSG (LFSS 2026 art. 12 ; brochure IR 2026, nouveautés).
 pub const LAND_SOCIAL_RATE: f64 = 0.172;
 /// Impôt sur le revenu du prélèvement forfaitaire unique.
 pub const PFU_IR_RATE: f64 = 0.128;
@@ -159,6 +175,8 @@ pub struct Declarant {
     pub per_too_old: bool,
     /// 70 ans fêtés pendant l'année : seuls les versements d'avant l'anniversaire comptent.
     pub per_turns_70: bool,
+    /// Date de naissance (majoration du plafond de l'emploi à domicile après 65 ans).
+    pub birth_date: Option<NaiveDate>,
     pub micro: Vec<Micro>,
     /// Activité au réel (pas de case micro, déclaration professionnelle).
     pub real_regime: bool,
@@ -354,6 +372,16 @@ pub fn km_per_day_for(amount_cents: Cents) -> u32 {
     let a = amount_cents as f64 / 100.0;
     let yearly = if a <= 5_000.0 * 0.636 { a / 0.636 } else { ((a - 1_395.0) / 0.357).min(20_000.0) };
     (yearly / 218.0 / 2.0).round().max(1.0) as u32
+}
+
+/// Limite des dépenses d'emploi à domicile (hors première année et invalidité) :
+/// 12 000 €, plus 1 500 € par enfant à charge et par déclarant de plus de 65 ans
+/// au 31 décembre, 15 000 € au plus.
+pub fn home_help_cap(inp: &Inputs) -> Cents {
+    let end = NaiveDate::from_ymd_opt(inp.year, 12, 31).expect("date");
+    let kids = inp.children.iter().filter(|c| c.counted).count() as Cents;
+    let seniors = inp.declarants.iter().filter(|d| age_at(d.birth_date, end).is_some_and(|a| a >= 65)).count() as Cents;
+    (HOME_HELP_BASE_CENTS + (kids + seniors) * HOME_HELP_STEP_CENTS).min(HOME_HELP_MAX_CENTS)
 }
 
 fn age_at(birth: Option<NaiveDate>, d: NaiveDate) -> Option<i32> {
@@ -568,10 +596,10 @@ pub fn guide(inp: &Inputs) -> Guide {
                         "2042",
                         format!("{} : déduire une pension plutôt que le rattacher", c.name),
                         format!(
-                            "{} a {age} ans. Le rattacher te donne une demi-part ; ne pas le rattacher et déduire {} ({}, montant à vérifier sur la notice) ferait baisser ton impôt d'environ {}. Il déclare alors cette somme : à comparer avec ses revenus, souvent trop faibles pour être imposés chez un étudiant.",
+                            "{} a {age} ans. Le rattacher te donne une demi-part ; ne pas le rattacher et déduire {} ({}, montant des revenus 2025) ferait baisser ton impôt d'environ {}. Il déclare alors cette somme : à comparer avec ses revenus, souvent trop faibles pour être imposés chez un étudiant.",
                             c.name,
                             euros(deduction),
-                            "forfait pour un enfant logé et nourri chez toi, sans justificatif",
+                            "forfait pour un enfant logé et nourri chez toi toute l'année, sans justificatif",
                             euros(gain)
                         ),
                         vec![case("6EL", c.name.clone(), Some(deduction))],
@@ -588,7 +616,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                 "2042",
                 format!("{} : pension pour un enfant majeur", c.name),
                 format!(
-                    "{} a {age} ans et vit chez toi : tu peux déduire {} de forfait (logement et nourriture, montant à vérifier sur la notice), sans justificatif, s'il n'est pas rattaché à ta déclaration. Étudiant de moins de 25 ans, il peut aussi demander à être rattaché.",
+                    "{} a {age} ans et vit chez toi : tu peux déduire {} de forfait (logement et nourriture, montant des revenus 2025), sans justificatif, s'il n'est pas rattaché à ta déclaration et n'a pas de ressources suffisantes ; au prorata des mois s'il n'a vécu chez toi qu'une partie de l'année, le double s'il est marié ou pacsé. Étudiant de moins de 25 ans, il peut aussi demander à être rattaché.",
                     c.name,
                     euros(ADULT_CHILD_LODGING_CENTS)
                 ),
@@ -621,22 +649,18 @@ pub fn guide(inp: &Inputs) -> Guide {
             "2042 RICI",
             "Frais de scolarité de tes enfants",
             format!(
-                "D'après leur âge, tes enfants sont sans doute au collège, au lycée ou dans le supérieur : {} de réduction en tout. Chaque case attend un nombre d'enfants, pas un montant. Vérifie le niveau de chacun au 31 décembre {year}. Sous réserve du maintien de cette réduction par la loi de finances (à vérifier sur la notice).",
+                "D'après leur âge, tes enfants sont sans doute au collège, au lycée ou dans le supérieur : {} de réduction en tout. Chaque case attend un nombre d'enfants, pas un montant. Vérifie le niveau de chacun au 31 décembre {year}. La loi de finances 2026 a gardé cette réduction ; celle de 2027 pourrait encore la changer.",
                 euros(school_total)
             ),
             school,
             e.map(|e| usable_reduction(e, school_total)),
             Some(Link::Family),
         );
-        if let Some(last) = b.items.last_mut() {
-            last.uncertain = true;
-        }
     }
 
     // --- Emploi à domicile (crédit d'impôt).
     if inp.home_help.total_cents > 0 {
-        let kids = inp.children.iter().filter(|c| c.counted).count() as Cents;
-        let cap = (HOME_HELP_BASE_CENTS + kids * 1_500_00).min(HOME_HELP_MAX_CENTS);
+        let cap = home_help_cap(inp);
         let credit = inp.home_help.total_cents.min(cap) / 2;
         b.push(
             "emploi_domicile",
@@ -652,9 +676,10 @@ pub fn guide(inp: &Inputs) -> Guide {
                 )
             } else {
                 format!(
-                    "Au moins {} repérés en {year}{so_far} ({}). Crédit d'impôt de 50 %, remboursé même si tu ne paies pas d'impôt. Reporte le total de l'attestation fiscale (salaires et cotisations), moins les aides (CESU préfinancé, APA).",
+                    "Au moins {} repérés en {year}{so_far} ({}). Crédit d'impôt de 50 % des dépenses retenues dans la limite de {}, remboursé même si tu ne paies pas d'impôt. Reporte le total de l'attestation fiscale (salaires et cotisations), moins les aides (CESU préfinancé, APA), puis détaille-le par type de service (ménage, jardinage, soutien scolaire…) comme le demande l'annexe. Premier emploi direct d'un salarié cette année : coche aussi 7DQ, la limite monte de 3 000 €.",
                     euros(inp.home_help.total_cents),
-                    inp.home_help.labels.join(", ")
+                    inp.home_help.labels.join(", "),
+                    euros(cap)
                 )
             },
             vec![case("7DB", "", None)],
@@ -825,7 +850,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                     "2042",
                     "Option pour le barème sur tes dividendes",
                     format!(
-                        "Avec ta tranche, tes dividendes seraient moins imposés au barème (abattement de 40 %) qu'à la flat tax de 12,8 % : environ {} d'impôt au lieu de {}. Calcul fait sur les seuls dividendes : l'option vaut pour tous les revenus de placement du foyer de l'année (intérêts, coupons et plus-values compris, cryptos à part), et elle relève ton revenu fiscal de référence. En plus, 6,8 % de CSG deviennent déductibles l'année suivante. Vérifie avec le simulateur des impôts avant de cocher.",
+                        "Avec ta tranche, tes dividendes seraient moins imposés au barème (abattement de 40 %) qu'à la flat tax de 12,8 % : environ {} d'impôt au lieu de {}. Calcul fait sur les seuls dividendes : l'option vaut pour tous les revenus de placement du foyer de l'année (intérêts, coupons et plus-values compris, cryptos à part), et elle relève ton revenu fiscal de référence. En plus, 6,8 % de CSG deviennent déductibles l'année suivante. Vérifie avec le simulateur des impôts avant de cocher ; depuis la loi de finances 2026, l'option n'est plus irrévocable.",
                         euros(bareme),
                         euros(flat)
                     ),
@@ -846,7 +871,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             cases.push(case("3BN", "", Some(c.loss_cents)));
         }
         let detail = if c.exempt {
-            format!("{} vente(s) contre des euros en {year}, pour 305 € ou moins en tout : pas d'impôt. Vérifie sur la notice 2086 si le formulaire reste à joindre.", c.cessions)
+            format!("{} vente(s) contre des euros en {year}, pour 305 € ou moins en tout pour le foyer : pas d'impôt. Le formulaire 2086 se joint quand même à la déclaration, même sous ce seuil.", c.cessions)
         } else {
             format!("{} vente(s) contre des euros en {year}{so_far}. Thunes a préparé chaque ligne du formulaire 2086 ; reporte le total en 3AN (gain) ou 3BN (perte).", c.cessions)
         };
@@ -863,7 +888,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                         Group::Gagner,
                         "2042 C",
                         "Option pour le barème sur tes cryptos",
-                        "Avec ta tranche, ta plus-value crypto serait moins imposée au barème qu'à 12,8 %. Cette option, à part de celle des dividendes, se coche en case 3CN.",
+                        "Avec ta tranche, ta plus-value crypto serait moins imposée au barème qu'à 12,8 %. Cette option, à part de celle des dividendes, se coche en case 3CN. Elle vaut pour toutes les ventes de cryptos du foyer de l'année et ne peut plus être retirée une fois la déclaration faite.",
                         vec![case("3CN", "", None)],
                         Some(gain),
                         Some(Link::CryptoTax),
@@ -982,7 +1007,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             "2042 RICI",
             "Cotisations syndicales",
             format!(
-                "{} de cotisations repérées en {year}{so_far} ({}). Crédit d'impôt de 66 %, dans la limite de 1 % de tes salaires, remboursé même sans impôt. Pas cumulable avec les frais réels.",
+                "{} de cotisations repérées en {year}{so_far} ({}). Crédit d'impôt de 66 %, dans la limite de 1 % des salaires et pensions, remboursé même sans impôt. Case 7AC pour le déclarant 1, 7AE pour le déclarant 2. Pas cumulable avec les frais réels.",
                 euros(inp.union_dues.total_cents),
                 inp.union_dues.labels.join(", ")
             ),
@@ -1139,7 +1164,7 @@ fn action_for(it: &Item, inp: &Inputs) -> String {
         "dividendes_etranger" => format!("Reporte {} bruts en case 2DC : ton courtier étranger ne le fait pas.", first_amount(it)),
         "dividendes" => format!("Vérifie que la case 2DC affiche {} (relevé de ta banque en février).", first_amount(it)),
         "option_bareme" => "Coche la case 2OP si le simulateur des impôts le confirme.".into(),
-        "crypto_2086" if inp.crypto.as_ref().is_some_and(|c| c.exempt) => "Rien à payer : 305 € de ventes ou moins.".into(),
+        "crypto_2086" if inp.crypto.as_ref().is_some_and(|c| c.exempt) => "Rien à payer (305 € de ventes ou moins), mais joins quand même le formulaire 2086 préparé par Thunes.".into(),
         "crypto_2086" => match (amount(it, "3AN"), amount(it, "3BN")) {
             (Some(g), _) => format!("Reporte {} en case 3AN et joins le formulaire 2086 préparé par Thunes.", euros(g)),
             (None, Some(l)) => format!("Reporte {} en case 3BN et joins le formulaire 2086 préparé par Thunes.", euros(l)),
@@ -1317,8 +1342,39 @@ mod tests {
         assert_eq!(s.cases.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(), vec!["7EA", "7EC"]);
         assert!(s.cases.iter().all(|c| c.amount_cents.is_none()));
         assert_eq!(s.gain_cents, Some(214_00));
-        assert!(s.uncertain);
-        assert_eq!(g.total_gain_cents, 0);
+        // Réduction maintenue par la LF 2026 (brochure IR 2026) : comptée dans le total.
+        assert!(!s.uncertain);
+        assert_eq!(g.total_gain_cents, 214_00);
+    }
+
+    #[test]
+    fn emploi_domicile_majore_apres_65_ans() {
+        // Brochure IR 2026 p. 238 : +1 500 € par enfant à charge et par membre du
+        // foyer de plus de 65 ans au 31 décembre, 15 000 € au plus.
+        let mut inp = base();
+        assert_eq!(home_help_cap(&inp), 12_000_00);
+        inp.declarants[0].birth_date = NaiveDate::from_ymd_opt(1961, 12, 31);
+        assert_eq!(home_help_cap(&inp), 13_500_00);
+        inp.declarants[0].birth_date = NaiveDate::from_ymd_opt(1962, 1, 1);
+        assert_eq!(home_help_cap(&inp), 12_000_00, "64 ans au 31/12/2026");
+        inp.declarants[0].birth_date = NaiveDate::from_ymd_opt(1950, 1, 1);
+        inp.children = (0..3).map(|i| Child { person_id: 10 + i, name: "E".into(), birth_date: NaiveDate::from_ymd_opt(2015, 1, 1), counted: true, in_household: true }).collect();
+        assert_eq!(home_help_cap(&inp), 15_000_00);
+        inp.home_help = Spent { total_cents: 20_000_00, count: 12, labels: vec!["CESU".into()] };
+        let g = guide(&inp);
+        assert_eq!(item(&g, "emploi_domicile").unwrap().gain_cents, Some(7_500_00));
+    }
+
+    #[test]
+    fn crypto_sous_305_euros_joindre_la_2086() {
+        // Brochure IR 2026 p. 149 : la 2086 se joint même sous le seuil de 305 €.
+        let mut inp = base();
+        inp.crypto = Some(CryptoYear { gain_cents: 50_00, loss_cents: 0, cessions: 1, exempt: true });
+        let g = guide(&inp);
+        let c = item(&g, "crypto_2086").unwrap();
+        assert!(c.detail.contains("se joint quand même"), "{}", c.detail);
+        assert!(c.action.contains("2086"), "{}", c.action);
+        assert!(item(&g, "crypto_3cn").is_none());
     }
 
     #[test]

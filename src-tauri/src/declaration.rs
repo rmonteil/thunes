@@ -130,6 +130,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                 // 70 ans jugés sur l'année des versements, pas à la date du jour.
                 per_too_old: p.birth_date.is_some_and(|b| b.year() + 70 < year),
                 per_turns_70: p.birth_date.is_some_and(|b| b.year() + 70 == year),
+                birth_date: p.birth_date,
                 micro,
                 real_regime: acts.iter().any(|a| a.regime == Regime::Reel),
             }
