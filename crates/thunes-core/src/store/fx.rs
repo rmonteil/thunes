@@ -236,6 +236,24 @@ impl Store {
     }
 }
 
+/// Parts d'une opération ventilée d'un compte en devise, ramenées en euros au
+/// prorata : la somme des parts reste exactement le montant converti.
+pub(crate) fn scale_parts(parts: &mut [crate::finance::split::SplitPart], native_total: Cents, eur_total: Cents) {
+    if parts.is_empty() || native_total == 0 || native_total == eur_total {
+        return;
+    }
+    let mut done = 0;
+    let n = parts.len();
+    for (i, p) in parts.iter_mut().enumerate() {
+        p.amount_cents = if i + 1 == n {
+            eur_total - done
+        } else {
+            (p.amount_cents as f64 * eur_total as f64 / native_total as f64).round() as Cents
+        };
+        done += p.amount_cents;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +323,17 @@ mod tests {
         let la = s.create_account(&NewAccount { name: "LA".into(), institution: String::new(), kind: AccountKind::LivretA }).unwrap();
         assert!(s.set_account_currency(la.id, "USD", false).is_err());
         assert!(s.set_account_currency(a.id, "XXX", false).is_err());
+    }
+
+    #[test]
+    fn split_parts_keep_the_converted_total() {
+        use crate::finance::categorize::OpCategory;
+        use crate::finance::split::SplitPart;
+        let part = |c| SplitPart { amount_cents: c, category: OpCategory::Epargne, note: String::new() };
+        let mut parts = vec![part(-3_333), part(-3_333), part(-3_334)];
+        scale_parts(&mut parts, -10_000, -8_001);
+        assert_eq!(parts.iter().map(|p| p.amount_cents).sum::<Cents>(), -8_001);
+        assert_eq!(parts[0].amount_cents, -2_667);
     }
 
     #[test]

@@ -885,10 +885,33 @@ export interface OperationRow {
   category: OpCategory | null;
   note: string;
   /** Compte en devise : montant d'origine (`amount_cents` est alors en euros, au taux BCE du jour). */
-  native: { cents: number; currency: string } | null;
-  /** Catégorie retenue : « depense:alimentation », « epargne »… */
+  native?: { cents: number; currency: string } | null;
+  /** Ventilation saisie à la main (vide sinon). */
+  splits?: SplitPart[];
+  /** Étiquettes libres. */
+  tags?: string[];
+  /** Catégorie retenue : « depense:alimentation », « epargne »… ou « ventilee ». */
   category_key: string;
   manual: boolean;
+  /** Parts d'une opération ventilée (à la main ou par une règle), vide sinon. */
+  parts?: { amount_cents: number; category_key: string; note: string }[];
+  split_by_rule?: boolean;
+}
+
+export interface SplitPart {
+  amount_cents: number;
+  category: OpCategory;
+  note?: string;
+}
+
+export interface TagStat {
+  tag: string;
+  count: number;
+  total_cents: number;
+  income_cents: number;
+  expense_cents: number;
+  first: string;
+  last: string;
 }
 
 export interface OperationFilter {
@@ -902,6 +925,8 @@ export interface OperationFilter {
   direction?: "tout" | "credits" | "debits";
   include_internal?: boolean;
   uncategorized?: boolean;
+  /** Opérations portant toutes ces étiquettes. */
+  tags?: string[];
   sort?: "date_desc" | "date_asc" | "montant_asc" | "montant_desc";
   offset?: number;
   limit?: number | null;
@@ -939,6 +964,8 @@ export interface OperationsOverview {
     gaps: string[];
   }[];
   unknown_share: number;
+  tag_stats: TagStat[];
+  all_tags: string[];
 }
 
 export interface ImportSummary {
@@ -1057,7 +1084,15 @@ export interface CategoryRule {
   min_cents?: number | null;
   max_cents?: number | null;
   account_id?: number | null;
+  /** Catégorie, ou catégorie du reste quand la règle ventile. */
   category: OpCategory;
+  /** Parts découpées avant le reste : pourcentage ou montant fixe (centimes). */
+  shares?: RuleShare[];
+}
+export interface RuleShare {
+  category: OpCategory;
+  percent?: number | null;
+  amount_cents?: number | null;
 }
 export interface RuleSample {
   id: number;
@@ -1940,6 +1975,13 @@ export const api = {
   setOperationsCategory: (ids: number[], category: string | null, rule: string | null = null) =>
     invoke<number>("set_operations_category", { ids, category, rule }),
   setOperationNote: (id: number, note: string) => invoke<void>("set_operation_note", { id, note }),
+  /** Ventile une opération (`parts` null : annule la ventilation). Catégories en clés. */
+  setOperationSplits: (id: number, parts: { amount_cents: number; category: string; note: string }[] | null) =>
+    invoke<void>("set_operation_splits", { id, parts }),
+  editOperationsTags: (ids: number[], add: string[], remove: string[] = []) =>
+    invoke<number>("edit_operations_tags", { ids, add, remove }),
+  /** Renomme une étiquette partout ; `to` vide la supprime. */
+  renameTag: (from: string, to: string) => invoke<number>("rename_tag", { from, to }),
   importBatchRead: (fileName: string, bytes: number[]) =>
     invoke<BatchSection[]>("import_batch_read", { fileName, bytes }),
   importBatchAnalyze: (items: { parsed: ParsedFile; account_id: number | null; previous_import: string | null }[]) =>

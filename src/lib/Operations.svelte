@@ -18,6 +18,10 @@
   import Seg from "./Seg.svelte";
   import ReviewBox from "./ReviewBox.svelte";
   import RuleEditor from "./RuleEditor.svelte";
+  import SplitEditor from "./SplitEditor.svelte";
+  import Autocomplete from "./Autocomplete.svelte";
+  import Help from "./Help.svelte";
+  import { OPS_HELP } from "./help";
   import { MATCH_KINDS, RULE_GROUPS, keyLabel, keyToCategory, suggestPattern } from "./financeLabels";
   import { date, money, moneyIn, parseEuros } from "./format";
   import { nav, openAccount, openImport } from "./nav.svelte";
@@ -51,6 +55,8 @@
   let maxEuros = $state("");
   let includeInternal = $state(false);
   let sort = $state<NonNullable<OperationFilter["sort"]>>("date_desc");
+  /** Étiquette filtrée (vide = toutes). */
+  let tag = $state("");
   let offset = $state(0);
 
   let data = $state<OperationsOverview | null>(null);
@@ -82,6 +88,7 @@
       to = p.to ?? "";
     }
     includeInternal = p.category === "interne";
+    tag = "";
     direction = "tout";
     minEuros = maxEuros = "";
     offset = 0;
@@ -124,6 +131,7 @@
       accounts: accountIds,
       categories: category && category !== "_aucune" ? [category] : [],
       uncategorized: category === "_aucune",
+      tags: tag ? [tag] : [],
       direction,
       min_cents: euros(minEuros),
       max_cents: euros(maxEuros),
@@ -186,7 +194,7 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastText = "";
   $effect(() => {
-    void [period, from, to, accountIds.join(","), category, direction, minEuros, maxEuros, includeInternal, sort, offset, JSON.stringify(scope), version];
+    void [period, from, to, accountIds.join(","), category, tag, direction, minEuros, maxEuros, includeInternal, sort, offset, JSON.stringify(scope), version];
     const t = text;
     clearTimeout(timer);
     if (t !== lastText) {
@@ -292,6 +300,81 @@
     }
   }
 
+  // Ventilation : un éditeur ouvert sous la ligne de l'opération.
+  let splitting = $state<number | null>(null);
+  function categoryChange(o: OperationRow, value: string, el: HTMLSelectElement) {
+    if (value === "_split") {
+      el.value = o.parts?.length ? "_split" : o.category_key === "inconnu" ? "" : o.category_key;
+      ruleMsg = "";
+      splitting = o.id;
+      return;
+    }
+    splitting = null;
+    setCategory([o.id], value);
+  }
+  async function splitSaved(msg: string) {
+    splitting = null;
+    rulePrompt = null;
+    ruleMsg = msg;
+    await load();
+    onChanged();
+  }
+
+  // Étiquettes : ajout sur une opération ou sur la sélection.
+  let tagging = $state<number | "bulk" | null>(null);
+  let tagDraft = $state("");
+  const tagOptions = $derived((data?.all_tags ?? []).map((t) => ({ label: t })));
+  function startTag(target: number | "bulk") {
+    tagging = target;
+    tagDraft = "";
+  }
+  async function addTag(value = tagDraft) {
+    const t = value.trim();
+    if (!t || tagging === null) return;
+    const ids = tagging === "bulk" ? [...selected] : [tagging];
+    try {
+      await api.editOperationsTags(ids, [t]);
+      if (tagging === "bulk") ruleMsg = `✓ Étiquette « ${t} » ajoutée à ${ids.length} opération${ids.length > 1 ? "s" : ""}.`;
+      tagging = null;
+      tagDraft = "";
+      await load();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  async function removeTag(id: number, t: string) {
+    try {
+      await api.editOperationsTags([id], [], [t]);
+      await load();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  function filterTag(t: string) {
+    tag = tag.toLowerCase() === t.toLowerCase() ? "" : t;
+    renaming = false;
+    resetPage();
+  }
+  // Renommer ou supprimer l'étiquette filtrée, sur toutes les opérations.
+  let renaming = $state(false);
+  let renameDraft = $state("");
+  async function renameTag(to: string) {
+    const from = tag;
+    try {
+      const n = await api.renameTag(from, to);
+      ruleMsg = to.trim()
+        ? `✓ « ${from} » renommée en « ${to.trim()} » sur ${n} opération${n > 1 ? "s" : ""}.`
+        : `✓ Étiquette « ${from} » retirée de ${n} opération${n > 1 ? "s" : ""}.`;
+      renaming = false;
+      tag = to.trim();
+      resetPage();
+      await load();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  const activeTag = $derived(tag ? data?.tag_stats.find((t) => t.tag.toLowerCase() === tag.toLowerCase()) : undefined);
+
   function toggle(id: number) {
     const s = new Set(selected);
     if (s.has(id)) s.delete(id);
@@ -304,11 +387,14 @@
     try {
       const all = await api.operationsOverview(scope ? ($state.snapshot(scope) as Scope) : null, filter(false));
       const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
-      const lines = ["date;compte;libellé;contrepartie;catégorie;montant en euros;note;montant en devise;devise"].concat(
+      const amount = (c: number) => (c / 100).toFixed(2).replace(".", ",");
+      const cat = (o: OperationRow) =>
+        o.parts?.length ? o.parts.map((p) => `${amount(p.amount_cents)} ${keyLabel(p.category_key)}`).join(" + ") : keyLabel(o.category_key);
+      const lines = ["date;compte;libellé;contrepartie;catégorie;montant en euros;note;étiquettes;montant en devise;devise"].concat(
         all.operations.map((o) =>
-          [o.date, esc(accountName(o.account_id)), esc(o.label), esc(o.counterparty ?? ""), esc(keyLabel(o.category_key)),
-            (o.amount_cents / 100).toFixed(2).replace(".", ","), esc(o.note),
-            o.native ? (o.native.cents / 100).toFixed(2).replace(".", ",") : "", o.native?.currency ?? ""].join(";"),
+          [o.date, esc(accountName(o.account_id)), esc(o.label), esc(o.counterparty ?? ""), esc(cat(o)),
+            amount(o.amount_cents), esc(o.note), esc((o.tags ?? []).join(", ")),
+            o.native ? amount(o.native.cents) : "", o.native?.currency ?? ""].join(";"),
         ),
       );
       const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv" });
@@ -406,6 +492,42 @@
       <span class="spacer"></span>
       <label class="check"><input type="checkbox" bind:checked={includeInternal} onchange={resetPage} /> Virements entre mes comptes</label>
     </div>
+    {#if data?.tag_stats.length || tag}
+      <div class="row wrap-row tags-row">
+        <span class="muted small">Étiquettes <Help entry={OPS_HELP.tagTotals} /></span>
+        {#each data?.tag_stats ?? [] as t (t.tag)}
+          <button class="chip tag-chip" class:active={tag.toLowerCase() === t.tag.toLowerCase()} onclick={() => filterTag(t.tag)}
+            title="{t.count} opération{t.count > 1 ? 's' : ''}, du {date(t.first)} au {date(t.last)}">
+            # {t.tag} <span class="tag-total" class:pos={t.total_cents > 0}>{money(t.total_cents)}</span>
+          </button>
+        {/each}
+      </div>
+      {#if tag}
+        <div class="tag-focus">
+          {#if activeTag}
+            <span>
+              <b># {activeTag.tag}</b> : {activeTag.expense_cents ? `${money(activeTag.expense_cents)} dépensés` : ""}{activeTag.expense_cents && activeTag.income_cents ? ", " : ""}{activeTag.income_cents ? `${money(activeTag.income_cents)} reçus` : ""}
+              sur {activeTag.count} opération{activeTag.count > 1 ? "s" : ""}, du {date(activeTag.first)} au {date(activeTag.last)}.
+            </span>
+          {:else}
+            <span>Aucune opération « {tag} » avec ces filtres.</span>
+          {/if}
+          <span class="spacer"></span>
+          {#if renaming}
+            <form class="row" onsubmit={(e) => { e.preventDefault(); renameTag(renameDraft); }}>
+              <!-- svelte-ignore a11y_autofocus -->
+              <input class="input small-input" bind:value={renameDraft} aria-label="Nouveau nom de l'étiquette" autofocus maxlength="40" />
+              <button class="btn small-btn" disabled={!renameDraft.trim()}>Renommer</button>
+              <button type="button" class="btn ghost small-btn" onclick={() => (renaming = false)}>Annuler</button>
+            </form>
+          {:else}
+            <button class="btn ghost small-btn" onclick={() => { renaming = true; renameDraft = tag; }}>Renommer</button>
+            <button class="btn ghost small-btn" title="Retire cette étiquette de toutes les opérations (les opérations restent)" onclick={() => renameTag("")}>Retirer partout</button>
+            <button class="btn ghost small-btn" onclick={() => filterTag(tag)}>Toutes les opérations</button>
+          {/if}
+        </div>
+      {/if}
+    {/if}
   </section>
 
   {#if data}
@@ -429,6 +551,15 @@
           <button class="btn" disabled={!bulkCategory} onclick={applyBulk}>Appliquer</button>
           <button class="btn ghost" title="Classer automatiquement ce type d'opérations, maintenant et à l'avenir"
             onclick={() => newRuleFrom(data?.operations.find((o) => selected.has(o.id)), bulkCategory)}>Créer une règle…</button>
+          {#if tagging === "bulk"}
+            <form class="tag-form" onsubmit={(e) => { e.preventDefault(); addTag(); }}>
+              <Autocomplete bind:value={tagDraft} options={tagOptions} placeholder="Étiquette" label="Étiquette à ajouter" autofocus onpick={(t) => addTag(t)} />
+              <button class="btn small-btn" disabled={!tagDraft.trim()}>Ajouter</button>
+              <button type="button" class="btn ghost small-btn" onclick={() => (tagging = null)}>✕</button>
+            </form>
+          {:else}
+            <button class="btn ghost" title="Regroupe ces opérations sous un même mot (un voyage, des travaux…)" onclick={() => startTag("bulk")}># Étiqueter…</button>
+          {/if}
         {/if}
         <select class="input" bind:value={sort} onchange={resetPage} aria-label="Tri">
           <option value="date_desc">Plus récentes</option>
@@ -466,11 +597,11 @@
         </thead>
         <tbody>
           {#each data.operations as o (o.id)}
-            <tr class:internal={o.category_key === "interne"}>
+            <tr class:internal={o.category_key === "interne"} class:open={splitting === o.id}>
               <td><input type="checkbox" checked={selected.has(o.id)} onchange={() => toggle(o.id)} aria-label="Sélectionner" /></td>
               <td class="nowrap">{date(o.date)}</td>
               <td class="acc"><button class="acc-link" title="Ouvrir la fiche de {accountName(o.account_id)}" onclick={() => openAccount(o.account_id)}>{accountName(o.account_id)}</button></td>
-              <td class="label">
+              <td class="label" class:editing={tagging === o.id}>
                 <span title={o.label}>{o.label}</span>
                 {#if o.counterparty && !o.label.toUpperCase().includes(o.counterparty.toUpperCase())}<span class="muted small"> · {o.counterparty}</span>{/if}
                 {#if editing === o.id}
@@ -482,13 +613,34 @@
                 {:else}
                   <button class="note-btn" class:has={!!o.note} title={o.note || "Ajouter une note"} onclick={() => editNote(o)}>{o.note ? `✎ ${o.note}` : "✎"}</button>
                 {/if}
+                {#each o.tags ?? [] as t}
+                  <span class="tag">
+                    <button class="tag-name" title="Voir les opérations « {t} »" onclick={() => filterTag(t)}># {t}</button><button class="tag-x" aria-label="Retirer l'étiquette {t}" title="Retirer l'étiquette" onclick={() => removeTag(o.id, t)}>✕</button>
+                  </span>
+                {/each}
+                {#if tagging === o.id}
+                  <form class="tag-form" onsubmit={(e) => { e.preventDefault(); addTag(); }}>
+                    <Autocomplete bind:value={tagDraft} options={tagOptions} placeholder="Étiquette" label="Étiquette à ajouter" autofocus onpick={(t) => addTag(t)} />
+                    <button class="btn small-btn" disabled={!tagDraft.trim()}>OK</button>
+                    <button type="button" class="btn ghost small-btn" onclick={() => (tagging = null)}>✕</button>
+                  </form>
+                {:else}
+                  <button class="note-btn" title="Ajouter une étiquette (voyage, travaux…)" onclick={() => startTag(o.id)}>#</button>
+                {/if}
+                {#if o.parts?.length && splitting !== o.id}
+                  <div class="parts">
+                    {#each o.parts as p}<span>{money(p.amount_cents)} {keyLabel(p.category_key)}{p.note ? ` (${p.note})` : ""}</span>{/each}
+                    {#if o.split_by_rule}<span class="muted">· par une règle</span>{/if}
+                  </div>
+                {/if}
               </td>
               <td>
                 <select class="input cat" class:unknown={o.category_key === "inconnu"} class:manual={o.manual}
-                  value={o.category_key === "inconnu" ? "" : o.category_key}
-                  onchange={(e) => setCategory([o.id], (e.target as HTMLSelectElement).value)}
-                  title={o.manual ? "Catégorie choisie à la main" : "Catégorie automatique"}>
+                  value={o.parts?.length ? "_split" : o.category_key === "inconnu" ? "" : o.category_key}
+                  onchange={(e) => categoryChange(o, (e.target as HTMLSelectElement).value, e.target as HTMLSelectElement)}
+                  title={o.parts?.length ? "Répartie sur plusieurs catégories : choisis « Ventilée » pour modifier, ou une seule catégorie pour annuler" : o.manual ? "Catégorie choisie à la main" : "Catégorie automatique"}>
                   <option value="">{o.category_key === "inconnu" ? "À classer…" : "Automatique"}</option>
+                  <option value="_split">{o.parts?.length ? `Ventilée (${o.parts.length} parts)…` : "Ventiler sur plusieurs catégories…"}</option>
                   {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
                 </select>
               </td>
@@ -500,6 +652,13 @@
                 {:else}{money(o.amount_cents)}{/if}
               </td>
             </tr>
+            {#if splitting === o.id}
+              <tr class="split-row">
+                <td colspan="6">
+                  <SplitEditor op={o} onClose={() => (splitting = null)} onSaved={splitSaved} />
+                </td>
+              </tr>
+            {/if}
           {/each}
         </tbody>
       </table>
@@ -568,4 +727,23 @@
   .acc-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .acc-link:hover { color: var(--accent); text-decoration: underline; }
   .native { display: block; font-weight: 400; font-size: 12px; }
+  .label.editing { overflow: visible; }
+  .tags-row { gap: 6px; }
+  .tag-chip { display: inline-flex; gap: 6px; align-items: center; }
+  .tag-total { font-variant-numeric: tabular-nums; color: var(--text-primary); }
+  .tag-focus { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; padding: 8px 12px;
+    background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: var(--radius-sm); }
+  .small-input { width: 200px; padding: 3px 8px; font-size: 13px; }
+  .tag { display: inline-flex; align-items: center; margin-left: 6px; border-radius: 999px; background: var(--surface-3); font-size: 12px; }
+  .tag-name { border: 0; background: none; padding: 1px 4px 1px 8px; color: var(--text-secondary); cursor: pointer; font: inherit; }
+  .tag-name:hover { color: var(--link); }
+  .tag-x { border: 0; background: none; padding: 1px 6px 1px 2px; color: var(--text-muted); cursor: pointer; font-size: 12px; opacity: 0; }
+  .tag:hover .tag-x, .tag-x:focus { opacity: 1; }
+  .tag-form { display: inline-flex; gap: 4px; margin-left: 6px; align-items: center; vertical-align: middle; }
+  .tag-form :global(input) { padding: 2px 6px; font-size: 12px; width: 180px; }
+  .parts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--text-secondary); padding-top: 2px; white-space: normal; }
+  .parts span + span:not(.muted)::before { content: "+ "; color: var(--text-muted); }
+  tr.open td { border-bottom: 0; }
+  .split-row td { padding: 0 8px 8px; }
+  .note-btn:focus { opacity: 1; }
 </style>

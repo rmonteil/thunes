@@ -3,6 +3,7 @@
 
 use tauri::State;
 use thunes_core::finance::categorize::Rule;
+use thunes_core::finance::split::SplitPart;
 use thunes_core::ledger::{self, Filter, Overview, RulePreview};
 use thunes_core::people::Scope;
 use thunes_core::{Error, Result};
@@ -43,6 +44,44 @@ pub fn set_operations_category(
         }
         s.set_operations_category(&ids, cat)
     })
+}
+
+/// Part saisie sur la page : catégorie sous forme de clé (« depense:loisirs »).
+#[derive(serde::Deserialize)]
+pub struct PartInput {
+    pub amount_cents: i64,
+    pub category: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Ventile une opération sur plusieurs catégories (`parts` absent : annule la ventilation).
+#[tauri::command]
+pub fn set_operation_splits(state: State<'_, AppState>, id: i64, parts: Option<Vec<PartInput>>) -> Result<()> {
+    let parts = parts
+        .map(|ps| {
+            ps.into_iter()
+                .map(|p| {
+                    let category = ledger::parse_category_key(&p.category)
+                        .ok_or_else(|| Error::Invalid("choisis une catégorie pour chaque part".into()))?;
+                    Ok(SplitPart { amount_cents: p.amount_cents, category, note: p.note })
+                })
+                .collect::<Result<Vec<_>>>()
+        })
+        .transpose()?;
+    state.with_store(|s| s.set_operation_splits(id, parts.as_deref()))
+}
+
+/// Ajoute et retire des étiquettes sur des opérations.
+#[tauri::command]
+pub fn edit_operations_tags(state: State<'_, AppState>, ids: Vec<i64>, add: Vec<String>, remove: Vec<String>) -> Result<usize> {
+    state.with_store(|s| s.edit_operations_tags(&ids, &add, &remove))
+}
+
+/// Renomme une étiquette partout (`to` vide : la supprime de toutes les opérations).
+#[tauri::command]
+pub fn rename_tag(state: State<'_, AppState>, from: String, to: String) -> Result<usize> {
+    state.with_store(|s| s.rename_tag(&from, &to))
 }
 
 #[tauri::command]

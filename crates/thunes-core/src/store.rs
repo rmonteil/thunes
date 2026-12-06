@@ -423,7 +423,12 @@ const MIGRATIONS: &[&str] = &[r#"
     );
     CREATE INDEX invoices_by_activity ON invoices(activity_id, issued_on);
 "#, r#"
-    -- 18 : taux de change de référence de la BCE, en unités de devise pour 1 €.
+    -- 18 : opérations ventilées sur plusieurs catégories et étiquettes libres
+    -- splits : JSON [{amount_cents, category, note}] ; tags : JSON ["Vacances 2026", …]
+    ALTER TABLE operations ADD COLUMN splits TEXT;
+    ALTER TABLE operations ADD COLUMN tags TEXT;
+"#, r#"
+    -- 19 : taux de change de référence de la BCE, en unités de devise pour 1 €.
     -- Un compte en devise (accounts.currency) garde ses montants dans sa devise.
     -- source : bce | manuel
     CREATE TABLE fx_rates (

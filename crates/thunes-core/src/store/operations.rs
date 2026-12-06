@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::{Store, parse_date};
 use crate::error::{Error, Result};
 use crate::finance::categorize::{OpCategory, normalize};
+use crate::finance::split::{SplitPart, validate_parts};
 use crate::model::Cents;
 
 /// Écart de dates toléré entre la même opération vue par la banque (date
@@ -56,6 +57,10 @@ pub struct OperationRow {
     /// Catégorie choisie à la main.
     pub category: Option<OpCategory>,
     pub note: String,
+    /// Ventilation saisie à la main (vide si l'opération n'est pas ventilée).
+    pub splits: Vec<SplitPart>,
+    /// Étiquettes libres (« Vacances Bretagne 2026 », « Travaux cuisine »…).
+    pub tags: Vec<String>,
     /// Compte en devise : montant d'origine (`amount_cents` est alors en euros,
     /// au taux BCE de la date).
     pub native: Option<NativeAmount>,
@@ -70,6 +75,33 @@ pub struct NativeAmount {
 
 pub(crate) fn parse_category(raw: Option<String>) -> Option<OpCategory> {
     raw.and_then(|s| serde_json::from_str(&s).ok())
+}
+
+pub(crate) fn parse_splits(raw: Option<String>) -> Vec<SplitPart> {
+    raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+fn parse_tags(raw: Option<String>) -> Vec<String> {
+    raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+/// Longueur maximale d'une étiquette.
+pub const TAG_MAX_CHARS: usize = 40;
+
+/// Étiquette nettoyée : espaces superflus retirés, longueur bornée ; `None` si vide.
+pub fn clean_tag(raw: &str) -> Option<String> {
+    let t: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let t: String = t.trim_start_matches('#').trim().chars().take(TAG_MAX_CHARS).collect();
+    (!t.is_empty()).then_some(t)
+}
+
+/// Clé de comparaison d'une étiquette : sans accents ni casse.
+pub fn tag_key(t: &str) -> String {
+    normalize(t)
+}
+
+fn tags_json(tags: &[String]) -> Option<String> {
+    (!tags.is_empty()).then(|| serde_json::to_string(tags).expect("JSON"))
 }
 
 /// Identifiant de repli quand la banque n'en fournit pas : date, montant,
@@ -200,13 +232,17 @@ impl Store {
 
     pub fn all_operation_rows(&self) -> Result<Vec<OperationRow>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, account_id, date, value_date, label, counterparty, amount_cents, source, category, note
+            "SELECT id, account_id, date, value_date, label, counterparty, amount_cents, source, category, note, splits, tags
              FROM operations ORDER BY date DESC, id DESC",
         )?;
         let conv = self.op_converter()?;
         let rows = stmt.query_map([], |r| {
             let (account_id, date, amount): (i64, NaiveDate, Cents) = (r.get(1)?, parse_date(2, &r.get::<_, String>(2)?)?, r.get(6)?);
             let native = conv(account_id, amount, date);
+            let mut splits = parse_splits(r.get(10)?);
+            if let Some((eur, _)) = &native {
+                super::fx::scale_parts(&mut splits, amount, *eur);
+            }
             Ok(OperationRow {
                 id: r.get(0)?,
                 account_id,
@@ -218,6 +254,8 @@ impl Store {
                 source: r.get(7)?,
                 category: parse_category(r.get(8)?),
                 note: r.get(9)?,
+                splits,
+                tags: parse_tags(r.get(11)?),
                 native: native.map(|(_, currency)| NativeAmount { cents: amount, currency }),
             })
         })?;
@@ -225,14 +263,110 @@ impl Store {
     }
 
     /// Fixe (ou efface avec `None`) la catégorie de plusieurs opérations.
+    /// Une opération ventilée redevient d'une seule catégorie.
     pub fn set_operations_category(&self, ids: &[i64], category: Option<OpCategory>) -> Result<usize> {
         let json = category.map(|c| serde_json::to_string(&c).expect("JSON"));
         let tx = self.conn.unchecked_transaction()?;
         let mut n = 0;
         {
-            let mut stmt = tx.prepare("UPDATE operations SET category = ?2 WHERE id = ?1")?;
+            let mut stmt = tx.prepare("UPDATE operations SET category = ?2, splits = NULL WHERE id = ?1")?;
             for id in ids {
                 n += stmt.execute(params![id, json])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Ventile une opération sur plusieurs catégories (`None` : annule la
+    /// ventilation, l'opération revient à sa catégorie automatique).
+    pub fn set_operation_splits(&self, id: i64, parts: Option<&[SplitPart]>) -> Result<()> {
+        let amount: Cents = self
+            .conn
+            .query_row("SELECT amount_cents FROM operations WHERE id = ?1", [id], |r| r.get(0))
+            .map_err(|_| Error::NotFound)?;
+        let json = match parts {
+            Some(p) => {
+                validate_parts(amount, p)?;
+                let clean: Vec<SplitPart> =
+                    p.iter().map(|x| SplitPart { note: x.note.trim().to_owned(), ..x.clone() }).collect();
+                Some(serde_json::to_string(&clean).expect("JSON"))
+            }
+            None => None,
+        };
+        self.conn.execute("UPDATE operations SET splits = ?2, category = NULL WHERE id = ?1", params![id, json])?;
+        Ok(())
+    }
+
+    /// Toutes les étiquettes utilisées, avec leur graphie d'origine.
+    fn known_tags(&self) -> Result<BTreeMap<String, String>> {
+        let mut stmt = self.conn.prepare("SELECT tags FROM operations WHERE tags IS NOT NULL")?;
+        let rows = stmt.query_map([], |r| r.get::<_, Option<String>>(0))?;
+        let mut out = BTreeMap::new();
+        for raw in rows {
+            for t in parse_tags(raw?) {
+                out.entry(tag_key(&t)).or_insert(t);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Ajoute et retire des étiquettes sur plusieurs opérations.
+    /// Une étiquette déjà utilisée garde sa graphie (« vacances » rejoint « Vacances »).
+    pub fn edit_operations_tags(&self, ids: &[i64], add: &[String], remove: &[String]) -> Result<usize> {
+        let known = self.known_tags()?;
+        let add: Vec<String> = add
+            .iter()
+            .filter_map(|t| clean_tag(t))
+            .map(|t| known.get(&tag_key(&t)).cloned().unwrap_or(t))
+            .collect();
+        let remove: HashSet<String> = remove.iter().map(|t| tag_key(t)).collect();
+        let tx = self.conn.unchecked_transaction()?;
+        let mut n = 0;
+        {
+            let mut get = tx.prepare("SELECT tags FROM operations WHERE id = ?1")?;
+            let mut set = tx.prepare("UPDATE operations SET tags = ?2 WHERE id = ?1")?;
+            for id in ids {
+                let Some(raw) = get.query_row([id], |r| r.get::<_, Option<String>>(0)).ok() else { continue };
+                let mut tags: Vec<String> = parse_tags(raw).into_iter().filter(|t| !remove.contains(&tag_key(t))).collect();
+                for t in &add {
+                    if !tags.iter().any(|x| tag_key(x) == tag_key(t)) {
+                        tags.push(t.clone());
+                    }
+                }
+                n += set.execute(params![id, tags_json(&tags)])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Renomme une étiquette partout (`to` vide : la supprime partout).
+    /// Si le nouveau nom existe déjà, les deux étiquettes fusionnent.
+    pub fn rename_tag(&self, from: &str, to: &str) -> Result<usize> {
+        let from = tag_key(from);
+        let to = clean_tag(to);
+        let tx = self.conn.unchecked_transaction()?;
+        let rows: Vec<(i64, Vec<String>)> = {
+            let mut stmt = tx.prepare("SELECT id, tags FROM operations WHERE tags IS NOT NULL")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, parse_tags(r.get(1)?))))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        let mut n = 0;
+        {
+            let mut set = tx.prepare("UPDATE operations SET tags = ?2 WHERE id = ?1")?;
+            for (id, tags) in rows {
+                if !tags.iter().any(|t| tag_key(t) == from) {
+                    continue;
+                }
+                let mut out: Vec<String> = Vec::new();
+                for t in tags {
+                    let t = if tag_key(&t) == from { match &to { Some(x) => x.clone(), None => continue } } else { t };
+                    if !out.iter().any(|x| tag_key(x) == tag_key(&t)) {
+                        out.push(t);
+                    }
+                }
+                n += set.execute(params![id, tags_json(&out)])?;
             }
         }
         tx.commit()?;
@@ -392,6 +526,51 @@ mod tests {
         s.set_operations_category(&[id], None).unwrap();
         assert_eq!(s.all_operation_rows().unwrap()[0].category, None);
         assert!(s.set_operation_note(999, "x").is_err());
+    }
+
+    #[test]
+    fn splits_flow_into_indicators_and_tags_merge() {
+        use crate::finance::split::SplitPart;
+        let s = Store::in_memory().unwrap();
+        let acc = account(&s);
+        s.save_bank_operations(acc, &[bank(Some("1"), "2026-11-04", "CB FNAC", -5000), bank(Some("2"), "2026-11-05", "CB SNCF", -2000)]).unwrap();
+        let id = s.all_operation_rows().unwrap().iter().find(|r| r.label == "CB FNAC").unwrap().id;
+        let loisirs = OpCategory::Depense(ExpenseKind::Loisirs);
+        let alim = OpCategory::Depense(ExpenseKind::Alimentation);
+        let parts = vec![
+            SplitPart { amount_cents: -3000, category: loisirs, note: " livres ".into() },
+            SplitPart { amount_cents: -2000, category: alim, note: String::new() },
+        ];
+        // La somme doit tomber juste.
+        let bad = [parts[0].clone(), SplitPart { amount_cents: -1000, ..parts[1].clone() }];
+        assert!(s.set_operation_splits(id, Some(&bad)).is_err());
+        s.set_operations_category(&[id], Some(alim)).unwrap();
+        s.set_operation_splits(id, Some(&parts)).unwrap();
+        let row = s.all_operation_rows().unwrap().into_iter().find(|r| r.id == id).unwrap();
+        assert_eq!((row.category, row.splits.len(), row.splits[0].note.as_str()), (None, 2, "livres"));
+        // Les indicateurs lisent les parts.
+        let ops = s.operations_since(d("2026-01-01")).unwrap();
+        let fnac: Vec<(Cents, Option<OpCategory>)> = ops.iter().filter(|o| o.label == "CB FNAC").map(|o| (o.amount_cents, o.category)).collect();
+        assert_eq!(fnac, vec![(-3000, Some(loisirs)), (-2000, Some(alim))]);
+        // Choisir une catégorie unique annule la ventilation.
+        s.set_operations_category(&[id], Some(alim)).unwrap();
+        assert!(s.all_operation_rows().unwrap().iter().find(|r| r.id == id).unwrap().splits.is_empty());
+        s.set_operation_splits(id, Some(&parts)).unwrap();
+        s.set_operation_splits(id, None).unwrap();
+        assert_eq!(s.operations_since(d("2026-01-01")).unwrap().len(), 2);
+
+        // Étiquettes : graphie conservée, doublons fusionnés, renommage et suppression.
+        let ids: Vec<i64> = s.all_operation_rows().unwrap().iter().map(|r| r.id).collect();
+        s.edit_operations_tags(&[id], &["Vacances  Bretagne".into()], &[]).unwrap();
+        s.edit_operations_tags(&ids, &["#vacances bretagne".into(), "Pro".into()], &[]).unwrap();
+        let tags = |s: &Store| s.all_operation_rows().unwrap().into_iter().map(|r| (r.label, r.tags)).collect::<Vec<_>>();
+        assert!(tags(&s).iter().all(|(_, t)| t == &vec!["Vacances Bretagne".to_string(), "Pro".to_string()]));
+        s.edit_operations_tags(&[id], &[], &["PRO".into()]).unwrap();
+        s.rename_tag("vacances bretagne", "Pro").unwrap();
+        let t = tags(&s);
+        assert!(t.iter().all(|(_, t)| t == &vec!["Pro".to_string()]), "{t:?}");
+        s.rename_tag("pro", "").unwrap();
+        assert!(tags(&s).iter().all(|(_, t)| t.is_empty()));
     }
 
     #[test]

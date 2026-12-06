@@ -14,6 +14,7 @@ use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::finance::categorize::{Categorizer, OpCategory, Operation, Rule, label_stem, normalize, rule_matches};
+use crate::finance::split::expand_splits;
 use crate::finance::profile::{ExpenseKind, IncomeKind};
 use crate::model::Cents;
 use crate::store::OperationRow;
@@ -84,20 +85,50 @@ pub struct Filter {
     pub include_internal: bool,
     /// Seulement les opérations sans catégorie reconnue.
     pub uncategorized: bool,
+    /// Seulement les opérations portant toutes ces étiquettes.
+    pub tags: Vec<String>,
     pub sort: Sort,
     pub offset: usize,
     /// Nombre de lignes renvoyées (défaut 200).
     pub limit: Option<usize>,
 }
 
+/// Clé d'une opération ventilée sur plusieurs catégories.
+pub const SPLIT_KEY: &str = "ventilee";
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LedgerOp {
     #[serde(flatten)]
     pub row: OperationRow,
-    /// Catégorie retenue (manuelle, règle ou détection).
+    /// Catégorie retenue (manuelle, règle ou détection) ; « ventilee » si
+    /// l'opération est répartie sur plusieurs catégories.
     pub category_key: String,
-    /// Choisie à la main.
+    /// Choisie à la main (catégorie ou ventilation).
     pub manual: bool,
+    /// Parts d'une opération ventilée (vide sinon), dans l'ordre.
+    pub parts: Vec<LedgerPart>,
+    /// Ventilée par une règle (et non à la main).
+    pub split_by_rule: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LedgerPart {
+    pub amount_cents: Cents,
+    pub category_key: String,
+    pub note: String,
+}
+
+/// Total des opérations d'une étiquette (dans les filtres en cours, hors filtre d'étiquette).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TagStat {
+    pub tag: String,
+    pub count: usize,
+    /// Somme signée, virements entre ses comptes exclus.
+    pub total_cents: Cents,
+    pub income_cents: Cents,
+    pub expense_cents: Cents,
+    pub first: NaiveDate,
+    pub last: NaiveDate,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -161,6 +192,10 @@ pub struct Overview {
     pub coverage: Vec<Coverage>,
     /// Part des dépenses (en montant) sans catégorie reconnue.
     pub unknown_share: f64,
+    /// Totaux par étiquette, selon les filtres (sauf celui des étiquettes).
+    pub tag_stats: Vec<TagStat>,
+    /// Toutes les étiquettes du périmètre, les plus utilisées d'abord (pour l'autocomplétion).
+    pub all_tags: Vec<String>,
 }
 
 fn month_key(d: NaiveDate) -> String {
@@ -189,11 +224,41 @@ fn flows(c: &OpCategory, amount: Cents) -> (Cents, Cents, Cents) {
     }
 }
 
-/// Catégorise toutes les opérations (règles, catégories manuelles, virements
-/// internes détectés entre les comptes) : une catégorie par ligne.
-pub fn categorize_all(rows: &[OperationRow], rules: &[Rule]) -> Vec<OpCategory> {
+/// Parts de chaque opération, catégorisées : une seule part pour une
+/// opération ordinaire, plusieurs pour une opération ventilée (à la main ou
+/// par une règle à parts). Les virements internes sont détectés au passage.
+pub fn categorize_pieces(rows: &[OperationRow], rules: &[Rule]) -> Vec<Vec<(Cents, OpCategory)>> {
     let ops: Vec<Operation> = rows.iter().map(as_operation).collect();
-    Categorizer::new(rules).categorize(&ops)
+    let expanded = expand_splits(ops, rules);
+    let cats = Categorizer::new(rules).categorize(&expanded);
+    let mut out: Vec<Vec<(Cents, OpCategory)>> = Vec::with_capacity(rows.len());
+    for (o, c) in expanded.iter().zip(cats) {
+        match o.split {
+            Some(s) if s.index > 0 => {
+                if let Some(last) = out.last_mut() {
+                    last.push((o.amount_cents, c));
+                }
+            }
+            _ => out.push(vec![(o.amount_cents, c)]),
+        }
+    }
+    out
+}
+
+/// Catégorie de chaque opération (la plus grosse part pour une opération ventilée).
+pub fn categorize_all(rows: &[OperationRow], rules: &[Rule]) -> Vec<OpCategory> {
+    categorize_pieces(rows, rules)
+        .into_iter()
+        .map(|p| p.iter().max_by_key(|(a, _)| a.abs()).map_or(OpCategory::Inconnu, |(_, c)| *c))
+        .collect()
+}
+
+fn pieces_key(pieces: &[(Cents, OpCategory)]) -> String {
+    match pieces {
+        [one] => category_key(&one.1),
+        [] => category_key(&OpCategory::Inconnu),
+        _ => SPLIT_KEY.into(),
+    }
 }
 
 /// Construit la vue filtrée.
@@ -202,19 +267,25 @@ pub fn categorize_all(rows: &[OperationRow], rules: &[Rule]) -> Vec<OpCategory> 
 /// part de chacun. La liste montre les opérations entières ; les totaux, moyennes
 /// et catégories sont comptés à hauteur de la quote-part (compte joint à 50 %
 /// pour une personne), comme les indicateurs.
+///
+/// Une opération ventilée compte part par part : filtrer une catégorie montre
+/// l'opération, mais seuls les montants des parts de cette catégorie entrent
+/// dans les totaux.
 pub fn overview(rows: &[OperationRow], rules: &[Rule], weights: &HashMap<i64, f64>, f: &Filter) -> Overview {
     let allowed: HashSet<i64> = weights.iter().filter(|(_, w)| **w > 0.0).map(|(id, _)| *id).collect();
     let part = |r: &OperationRow, cents: Cents| -> Cents {
         let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
         if w >= 1.0 { cents } else { (cents as f64 * w).round() as Cents }
     };
-    let cats = categorize_all(rows, rules);
+    let pieces = categorize_pieces(rows, rules);
     let text = normalize(f.text.trim());
     let wanted: HashSet<&str> = f.categories.iter().map(String::as_str).collect();
     let accounts: HashSet<i64> = f.accounts.iter().copied().collect();
+    let wanted_tags: Vec<String> = f.tags.iter().map(|t| normalize(t)).filter(|t| !t.is_empty()).collect();
 
     // Couverture : sur tout l'historique du périmètre, indépendamment des autres filtres.
     let mut cov: BTreeMap<i64, (NaiveDate, NaiveDate, usize, usize, HashSet<String>)> = BTreeMap::new();
+    let mut tag_use: HashMap<String, (String, usize)> = HashMap::new();
     for r in rows.iter().filter(|r| allowed.contains(&r.account_id)) {
         let e = cov.entry(r.account_id).or_insert((r.date, r.date, 0, 0, HashSet::new()));
         e.0 = e.0.min(r.date);
@@ -225,6 +296,9 @@ pub fn overview(rows: &[OperationRow], rules: &[Rule], weights: &HashMap<i64, f6
             e.3 += 1;
         }
         e.4.insert(month_key(r.date));
+        for t in &r.tags {
+            tag_use.entry(normalize(t)).or_insert_with(|| (t.clone(), 0)).1 += 1;
+        }
     }
     let coverage = cov
         .into_iter()
@@ -238,16 +312,28 @@ pub fn overview(rows: &[OperationRow], rules: &[Rule], weights: &HashMap<i64, f6
             gaps: months_between(first, last).into_iter().filter(|m| !months.contains(m)).collect(),
         })
         .collect();
+    let mut all_tags: Vec<(String, usize)> = tag_use.into_values().collect();
+    all_tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| normalize(&a.0).cmp(&normalize(&b.0))));
 
-    let mut selected: Vec<(&OperationRow, &OpCategory)> = rows
+    // Parts comptées d'une opération retenue : celles des catégories demandées.
+    let counted = |ps: &[(Cents, OpCategory)]| -> Vec<(Cents, OpCategory)> {
+        ps.iter()
+            .filter(|(_, c)| {
+                (wanted.is_empty() || wanted.contains(category_key(c).as_str()))
+                    && (!f.uncategorized || *c == OpCategory::Inconnu)
+                    && (f.include_internal || *c != OpCategory::Interne || wanted.contains("interne"))
+            })
+            .copied()
+            .collect()
+    };
+
+    let base: Vec<(&OperationRow, &Vec<(Cents, OpCategory)>)> = rows
         .iter()
-        .zip(&cats)
-        .filter(|(r, c)| {
+        .zip(&pieces)
+        .filter(|(r, ps)| {
             allowed.contains(&r.account_id)
                 && (accounts.is_empty() || accounts.contains(&r.account_id))
-                && (f.include_internal || **c != OpCategory::Interne || wanted.contains("interne"))
-                && (wanted.is_empty() || wanted.contains(category_key(c).as_str()))
-                && (!f.uncategorized || **c == OpCategory::Inconnu)
+                && !counted(ps).is_empty()
                 && f.from.is_none_or(|d| r.date >= d)
                 && f.to.is_none_or(|d| r.date <= d)
                 && f.min_cents.is_none_or(|m| r.amount_cents.abs() >= m)
@@ -260,36 +346,86 @@ pub fn overview(rows: &[OperationRow], rules: &[Rule], weights: &HashMap<i64, f6
                 && (text.is_empty()
                     || normalize(&r.label).contains(&text)
                     || r.counterparty.as_deref().is_some_and(|c| normalize(c).contains(&text))
-                    || normalize(&r.note).contains(&text))
+                    || normalize(&r.note).contains(&text)
+                    || r.splits.iter().any(|p| normalize(&p.note).contains(&text))
+                    || r.tags.iter().any(|t| normalize(t).contains(&text)))
         })
         .collect();
 
-    let mut o = Overview { coverage, ..Default::default() };
+    // Totaux par étiquette, avant le filtre d'étiquettes : la liste des
+    // étiquettes sert aussi à choisir celle à filtrer.
+    let mut by_tag: HashMap<String, TagStat> = HashMap::new();
+    for (r, ps) in &base {
+        if r.tags.is_empty() {
+            continue;
+        }
+        let (mut inc, mut exp, mut tot) = (0, 0, 0);
+        for (a, c) in counted(ps) {
+            let (i, e, _) = flows(&c, part(r, a));
+            inc += i;
+            exp += e;
+            if c != OpCategory::Interne {
+                tot += part(r, a);
+            }
+        }
+        for t in &r.tags {
+            let s = by_tag.entry(normalize(t)).or_insert_with(|| TagStat {
+                tag: t.clone(),
+                count: 0,
+                total_cents: 0,
+                income_cents: 0,
+                expense_cents: 0,
+                first: r.date,
+                last: r.date,
+            });
+            s.count += 1;
+            s.total_cents += tot;
+            s.income_cents += inc;
+            s.expense_cents += exp;
+            s.first = s.first.min(r.date);
+            s.last = s.last.max(r.date);
+        }
+    }
+    let mut tag_stats: Vec<TagStat> = by_tag.into_values().collect();
+    tag_stats.sort_by(|a, b| b.expense_cents.cmp(&a.expense_cents).then(b.count.cmp(&a.count)).then_with(|| a.tag.cmp(&b.tag)));
+
+    let mut selected: Vec<(&OperationRow, &Vec<(Cents, OpCategory)>)> = base
+        .into_iter()
+        .filter(|(r, _)| wanted_tags.iter().all(|w| r.tags.iter().any(|t| normalize(t) == *w)))
+        .collect();
+
+    let mut o = Overview { coverage, tag_stats, all_tags: all_tags.into_iter().map(|(t, _)| t).collect(), ..Default::default() };
     o.total = selected.len();
     let mut months: BTreeMap<String, MonthStat> = BTreeMap::new();
     let mut by_cat: HashMap<String, (Cents, usize)> = HashMap::new();
     let mut by_cp: HashMap<String, (Cents, usize)> = HashMap::new();
     let mut unknown_expense: Cents = 0;
-    for (r, c) in &selected {
-        let (inc, exp, sav) = flows(c, part(r, r.amount_cents));
-        o.income_cents += inc;
-        o.expense_cents += exp;
-        o.savings_cents += sav;
-        if matches!(c, OpCategory::Inconnu) {
-            unknown_expense += exp;
+    for (r, ps) in &selected {
+        let mut cp_amount: Cents = 0;
+        for (a, c) in counted(ps) {
+            let (inc, exp, sav) = flows(&c, part(r, a));
+            o.income_cents += inc;
+            o.expense_cents += exp;
+            o.savings_cents += sav;
+            if matches!(c, OpCategory::Inconnu) {
+                unknown_expense += exp;
+            }
+            let m = months.entry(month_key(r.date)).or_insert_with(|| MonthStat { month: month_key(r.date), ..Default::default() });
+            m.income_cents += inc;
+            m.expense_cents += exp;
+            m.savings_cents += sav;
+            let key = category_key(&c);
+            if exp != 0 {
+                *m.by_category.entry(key.clone()).or_default() += exp;
+            }
+            let e = by_cat.entry(key).or_default();
+            e.0 += part(r, a);
+            e.1 += 1;
+            if a < 0 && !matches!(c, OpCategory::Interne) {
+                cp_amount += part(r, a);
+            }
         }
-        let m = months.entry(month_key(r.date)).or_insert_with(|| MonthStat { month: month_key(r.date), ..Default::default() });
-        m.income_cents += inc;
-        m.expense_cents += exp;
-        m.savings_cents += sav;
-        let key = category_key(c);
-        if exp != 0 {
-            *m.by_category.entry(key.clone()).or_default() += exp;
-        }
-        let e = by_cat.entry(key).or_default();
-        e.0 += part(r, r.amount_cents);
-        e.1 += 1;
-        if r.amount_cents < 0 && !matches!(c, OpCategory::Interne) {
+        if cp_amount != 0 {
             let name = r
                 .counterparty
                 .clone()
@@ -298,7 +434,7 @@ pub fn overview(rows: &[OperationRow], rules: &[Rule], weights: &HashMap<i64, f6
                 .unwrap_or_else(|| label_stem(&r.label));
             if !name.is_empty() {
                 let e = by_cp.entry(name).or_default();
-                e.0 += part(r, r.amount_cents);
+                e.0 += cp_amount;
                 e.1 += 1;
             }
         }
@@ -331,14 +467,10 @@ pub fn overview(rows: &[OperationRow], rules: &[Rule], weights: &HashMap<i64, f6
     cps.truncate(10);
     o.top_counterparties = cps;
 
-    let to_op = |(r, c): &(&OperationRow, &OpCategory)| LedgerOp {
-        row: (*r).clone(),
-        category_key: category_key(c),
-        manual: r.category.is_some(),
-    };
-    let mut largest: Vec<&(&OperationRow, &OpCategory)> = selected
+    let to_op = |(r, ps): &(&OperationRow, &Vec<(Cents, OpCategory)>)| ledger_op(r, ps);
+    let mut largest: Vec<&(&OperationRow, &Vec<(Cents, OpCategory)>)> = selected
         .iter()
-        .filter(|(r, c)| r.amount_cents < 0 && !matches!(c, OpCategory::Interne | OpCategory::Epargne))
+        .filter(|(r, ps)| r.amount_cents < 0 && ps.iter().any(|(_, c)| !matches!(c, OpCategory::Interne | OpCategory::Epargne)))
         .collect();
     largest.sort_by_key(|(r, _)| r.amount_cents);
     o.largest_expenses = largest.into_iter().take(5).map(to_op).collect();
@@ -352,6 +484,28 @@ pub fn overview(rows: &[OperationRow], rules: &[Rule], weights: &HashMap<i64, f6
     let limit = f.limit.unwrap_or(200).min(5_000);
     o.operations = selected.iter().skip(f.offset).take(limit).map(to_op).collect();
     o
+}
+
+fn ledger_op(r: &OperationRow, ps: &[(Cents, OpCategory)]) -> LedgerOp {
+    let parts: Vec<LedgerPart> = if ps.len() > 1 {
+        ps.iter()
+            .enumerate()
+            .map(|(i, (a, c))| LedgerPart {
+                amount_cents: *a,
+                category_key: category_key(c),
+                note: r.splits.get(i).map(|p| p.note.clone()).unwrap_or_default(),
+            })
+            .collect()
+    } else {
+        vec![]
+    };
+    LedgerOp {
+        row: r.clone(),
+        category_key: pieces_key(ps),
+        manual: r.category.is_some() || !r.splits.is_empty(),
+        split_by_rule: ps.len() > 1 && r.splits.is_empty(),
+        parts,
+    }
 }
 
 /// Opération touchée par une règle, pour l'aperçu.
@@ -415,13 +569,15 @@ fn as_operation(r: &OperationRow) -> Operation {
         counterparty: r.counterparty.clone(),
         amount_cents: r.amount_cents,
         category: r.category,
+        splits: r.splits.clone(),
+        split: None,
     }
 }
 
 /// Identifiants des opérations classées à la main que la règle viserait.
 pub fn manual_ids_matching(rows: &[OperationRow], rule: &Rule) -> Vec<i64> {
     rows.iter()
-        .filter(|r| r.category.is_some() && rule_matches(rule, &as_operation(r)))
+        .filter(|r| (r.category.is_some() || !r.splits.is_empty()) && rule_matches(rule, &as_operation(r)))
         .map(|r| r.id)
         .collect()
 }
@@ -429,7 +585,7 @@ pub fn manual_ids_matching(rows: &[OperationRow], rule: &Rule) -> Vec<i64> {
 /// Ce que changerait la règle `rule` (nouvelle, ou à la place de celle d'indice `index`).
 /// `reclassify` : les opérations classées à la main repassent aussi sur la règle.
 pub fn rule_preview(rows: &[OperationRow], rules: &[Rule], index: Option<usize>, rule: &Rule, reclassify: bool) -> RulePreview {
-    let before = categorize_all(rows, rules);
+    let before: Vec<String> = categorize_pieces(rows, rules).iter().map(|p| pieces_key(p)).collect();
     let next = with_rule(rules, index, rule);
     let after_rows: Vec<OperationRow>;
     let rows_after: &[OperationRow] = if reclassify {
@@ -439,6 +595,7 @@ pub fn rule_preview(rows: &[OperationRow], rules: &[Rule], index: Option<usize>,
                 let mut r = r.clone();
                 if rule_matches(rule, &as_operation(&r)) {
                     r.category = None;
+                    r.splits.clear();
                 }
                 r
             })
@@ -447,13 +604,14 @@ pub fn rule_preview(rows: &[OperationRow], rules: &[Rule], index: Option<usize>,
     } else {
         rows
     };
-    let after = categorize_all(rows_after, &next);
+    let after: Vec<String> = categorize_pieces(rows_after, &next).iter().map(|p| pieces_key(p)).collect();
+    let target = if rule.shares.is_empty() { category_key(&rule.category) } else { SPLIT_KEY.to_owned() };
     let mut p = RulePreview::default();
     let mut idx: Vec<usize> = (0..rows.len()).filter(|&i| rule_matches(rule, &as_operation(&rows[i]))).collect();
     idx.sort_by(|&a, &b| rows[b].date.cmp(&rows[a].date).then(rows[b].id.cmp(&rows[a].id)));
     for &i in &idx {
         let r = &rows[i];
-        let manual = r.category.is_some() && !reclassify;
+        let manual = (r.category.is_some() || !r.splits.is_empty()) && !reclassify;
         p.matched += 1;
         p.total_cents += r.amount_cents;
         p.first = Some(p.first.map_or(r.date, |d| d.min(r.date)));
@@ -463,7 +621,7 @@ pub fn rule_preview(rows: &[OperationRow], rules: &[Rule], index: Option<usize>,
         }
         if manual {
             p.manual += 1;
-        } else if after[i] != rule.category && after[i] != OpCategory::Interne {
+        } else if after[i] != target && after[i] != category_key(&OpCategory::Interne) {
             p.other_rule += 1;
         }
         if p.samples.len() < SAMPLES {
@@ -474,8 +632,8 @@ pub fn rule_preview(rows: &[OperationRow], rules: &[Rule], index: Option<usize>,
                 label: r.label.clone(),
                 counterparty: r.counterparty.clone(),
                 amount_cents: r.amount_cents,
-                before_key: category_key(&before[i]),
-                after_key: category_key(&after[i]),
+                before_key: before[i].clone(),
+                after_key: after[i].clone(),
                 manual,
             });
         }
@@ -503,6 +661,8 @@ mod tests {
             source: "banque".into(),
             category: None,
             note: String::new(),
+            splits: vec![],
+            tags: vec![],
             native: None,
         }
     }
@@ -577,6 +737,52 @@ mod tests {
         assert_eq!(r.total, 1);
         assert!(r.operations[0].manual);
         assert_eq!(r.unknown_share, 0.0);
+    }
+
+    #[test]
+    fn split_operations_count_part_by_part_and_tags_total() {
+        use crate::finance::split::{RuleShare, SplitPart};
+        let alim = OpCategory::Depense(ExpenseKind::Alimentation);
+        let loisirs = OpCategory::Depense(ExpenseKind::Loisirs);
+        let mut rs = rows();
+        // CB CARREFOUR 120,50 € : 100 € de courses, 20,50 € de loisirs, étiquetée « Vacances ».
+        rs[2].splits = vec![
+            SplitPart { amount_cents: -10000, category: alim, note: String::new() },
+            SplitPart { amount_cents: -2050, category: loisirs, note: "jeu de plage".into() },
+        ];
+        rs[2].tags = vec!["Vacances".into()];
+        rs[5].tags = vec!["vacances".into(), "Pro".into()];
+        let allowed: HashMap<i64, f64> = [(1, 1.0), (2, 1.0)].into();
+        let all = overview(&rs, &[], &allowed, &Filter::default());
+        let op = all.operations.iter().find(|o| o.row.id == 3).unwrap();
+        assert_eq!((op.category_key.as_str(), op.manual, op.split_by_rule), (SPLIT_KEY, true, false));
+        assert_eq!(op.parts[1].note, "jeu de plage");
+        assert_eq!(all.expense_cents, 90000 + 12050 + 2000);
+        assert_eq!(all.categories.iter().find(|c| c.key == "depense:loisirs").unwrap().total_cents, -2050);
+        // Filtrer une catégorie montre l'opération, mais ne compte que sa part.
+        let f = Filter { categories: vec!["depense:loisirs".into()], ..Default::default() };
+        let r = overview(&rs, &[], &allowed, &f);
+        assert_eq!((r.total, r.expense_cents), (1, 2050));
+        // Étiquettes : graphies fusionnées, total et filtre.
+        assert_eq!(all.all_tags, vec!["Vacances".to_string(), "Pro".to_string()]);
+        let v = all.tag_stats.iter().find(|t| t.tag == "Vacances").unwrap();
+        assert_eq!((v.count, v.expense_cents, v.total_cents), (2, 14050, -14050));
+        let f = Filter { tags: vec!["VACANCES".into(), "pro".into()], ..Default::default() };
+        let r = overview(&rs, &[], &allowed, &f);
+        assert_eq!((r.total, r.operations[0].row.id), (1, 6));
+        assert_eq!(r.tag_stats.len(), 2, "les totaux ignorent le filtre d'étiquettes");
+        let f = Filter { text: "plage".into(), ..Default::default() };
+        assert_eq!(overview(&rs, &[], &allowed, &f).total, 1);
+
+        // Règle à parts : 25 % loisirs, le reste en courses.
+        let mut rule = Rule::contains("CB TRUC", alim);
+        rule.shares = vec![RuleShare { category: loisirs, percent: Some(25.0), amount_cents: None }];
+        let r = overview(&rows(), std::slice::from_ref(&rule), &allowed, &Filter::default());
+        let op = r.operations.iter().find(|o| o.row.id == 6).unwrap();
+        assert!(op.split_by_rule && !op.manual);
+        assert_eq!(op.parts.iter().map(|p| p.amount_cents).collect::<Vec<_>>(), vec![-500, -1500]);
+        let p = rule_preview(&rows(), &[], None, &rule, false);
+        assert_eq!((p.matched, p.other_rule, p.samples[0].after_key.as_str()), (1, 0, SPLIT_KEY));
     }
 
     #[test]
