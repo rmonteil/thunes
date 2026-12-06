@@ -197,6 +197,9 @@ pub struct Inputs<'a> {
     /// Travaux commencés et gardés en brouillon (titres) : import, saisie d'un bien…
     pub drafts: &'a [String],
     pub tax_notice: Option<&'a TaxNotice>,
+    /// Verdict du moteur PER (salary::per) : un versement est-il intéressant ?
+    /// None si l'impôt est inconnu (le rappel reste alors général).
+    pub per_worth: Option<bool>,
     pub properties: &'a [Property],
     /// Départements dont les prix du marché sont téléchargés.
     pub market_deps: &'a HashSet<String>,
@@ -1069,8 +1072,9 @@ pub fn report(inp: &Inputs) -> Report {
     let between = |from: NaiveDate, to: NaiveDate| (from..=to).contains(&today);
 
     // Versement PER : déductible des revenus de l'année s'il est fait avant le 31
-    // décembre, dans la limite du plafond moins ce qui a déjà été versé.
-    if has(AccountKind::Per) {
+    // décembre, dans la limite du plafond moins ce qui a déjà été versé. Pas de
+    // rappel quand le moteur PER juge le versement inintéressant.
+    if has(AccountKind::Per) && inp.per_worth != Some(false) {
         let paid: i64 = accounts
             .iter()
             .filter(|a| a.kind == AccountKind::Per)

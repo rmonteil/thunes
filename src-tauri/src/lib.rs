@@ -566,6 +566,7 @@ pub fn run() {
             drafts::delete_draft,
             salary::link_salary_budget,
             salary::tax_notice,
+            salary::per_verdict,
             salary::household_tax_estimate,
             salary::set_tax_notice,
             freelance::freelance_overview,

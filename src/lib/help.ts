@@ -407,7 +407,7 @@ export const HYPOTHESIS_HELP = {
   savings_source: { title: "Épargne mensuelle", text: "D'où vient l'épargne mensuelle prise pour estimer ta date d'indépendance. « Automatique » prend tes opérations réelles s'il y a au moins 3 mois, sinon l'évolution de ton patrimoine, sinon ton budget prévu." },
   main_residence: { text: "La résidence principale ne produit pas de revenu : la plupart des calculs d'indépendance l'excluent. Coche si tu comptes la vendre ou réduire ton logement." },
   inflation_global: { title: "Inflation", text: "La hausse moyenne des prix supposée chaque année. Un seul réglage pour toute l'application : projections, indépendance financière, salaire en euros constants. La Banque de France prévoit autour de 2 % à moyen terme.", example: "2 % : 100 € d'aujourd'hui en vaudront 82 dans 10 ans." },
-  per_exit_tmi: { title: "Tranche à la sortie du PER", text: "Les versements déduits aujourd'hui sont imposés à la sortie, à ta tranche de ce moment-là. Par défaut, Thunes prend la tranche juste en dessous de la tienne : les revenus baissent en général à la retraite.", example: "Tranche de 30 % aujourd'hui : 11 % supposée à la retraite." },
+  per_exit_tmi: { title: "Tranche à la sortie du PER", text: "Les versements déduits aujourd'hui sont imposés à la sortie, à ta tranche de ce moment-là. Thunes la calcule d'après ta retraite estimée (écran Retraite) ; sans elle, il prend la tranche juste en dessous de la tienne, car les revenus baissent en général à la retraite. Sortir par morceaux sur plusieurs années évite de monter de tranche.", example: "1 800 € nets de pension par mois, seul : tranche à 11 %, environ 16 % réels avec la décote." },
 } satisfies Record<string, HelpEntry>;
 
 /** Budget prévu, saisi dans la liste « Dépenses par poste » (Budget › Vue d'ensemble). */
@@ -647,7 +647,41 @@ export const TAX_HELP: Record<string, HelpEntry> = {
     text: "Case T de la déclaration : un parent qui élève seul ses enfants a une demi-part en plus. Elle n'est pas due en concubinage.",
     where: "Ta déclaration de revenus, cadre « Situation du foyer », case T.",
   },
+  reductions: {
+    title: "Réductions d'impôt",
+    text: "Dons aux associations, investissement locatif (Pinel, Denormandie), frais de scolarité, souscription au capital de PME… Elles diminuent l'impôt mais ne sont jamais remboursées : si ton impôt est déjà effacé par elles, un versement PER ne te fait rien gagner.",
+    example: "1 000 € de dons : 660 € de réduction d'impôt.",
+    where: "Avis d'impôt, cadre « Détail du calcul », ligne « Réductions d'impôt ». Additionne-les si l'avis les détaille.",
+  },
+  credits: {
+    title: "Crédits d'impôt",
+    text: "Emploi d'un salarié à domicile (ménage, jardinage), garde d'enfant de moins de 6 ans, borne de recharge… Ils sont remboursés même si tu ne paies pas d'impôt : ils ne changent donc rien à l'intérêt du PER. Thunes les note pour te le montrer.",
+    example: "4 000 € de ménage à domicile : 2 000 € de crédit d'impôt.",
+    where: "Avis d'impôt, cadre « Détail du calcul », ligne « Crédits d'impôt » (ou « Restitution »).",
+  },
 };
+
+/** Conseil PER : d'où viennent les chiffres (moteur salary::per). */
+export const PER_HELP = {
+  verdict: {
+    title: "Le PER est-il intéressant pour toi ?",
+    text: "Thunes calcule ce que ton impôt baisserait vraiment (décote, quotient familial et réductions d'impôt compris), puis compare, pour le même effort, ce qu'il te resterait à la retraite après impôt avec un PER, un PEA et une assurance vie. Le PER n'est conseillé que s'il fait nettement mieux (au moins 10 %) : sinon, l'argent bloqué jusqu'à la retraite ne vaut pas la peine.",
+    example: "Seul, 45 000 € de revenu imposable : 4 500 € versés, 1 350 € d'impôt en moins. À la retraite (tranche à 11 %), environ 23 % de plus qu'avec un PEA.",
+  },
+  saving: {
+    title: "Économie d'impôt",
+    text: "La différence entre ton impôt sans le versement et avec, calculée tranche par tranche sur l'impôt que tu paies vraiment : après décote et réductions d'impôt. Un impôt inférieur à 61 € n'est pas réclamé. Les crédits d'impôt (emploi à domicile, garde d'enfant) sont remboursés de toute façon et ne comptent pas.",
+  },
+  useful: {
+    title: "Montant utile",
+    text: "Au-delà, ton revenu passe dans la tranche du dessous : chaque euro versé en plus ne fait presque plus baisser l'impôt, alors qu'il sera imposé à la sortie. Thunes s'arrête là, même si ton plafond permet de verser plus.",
+    example: "45 000 € de revenu imposable, seul : utile jusqu'à environ 15 400 €, ce qui ramène le revenu à 29 579 €, bas de la tranche à 30 %.",
+  },
+  compare: {
+    title: "Comparaison à effort égal",
+    text: "Pour le PER, ce que tu verses moins l'impôt évité ; pour le PEA et l'assurance vie, ce même effort placé directement. Même rendement supposé (4 % par an) jusqu'à ta retraite : seule la fiscalité change. À la sortie, le PER impose les versements déduits à ta tranche d'alors et les gains à 31,4 % ; le PEA prélève 18,6 % sur les gains après 5 ans ; l'assurance vie 17,2 % plus 7,5 % au-delà de l'abattement après 8 ans.",
+  },
+} satisfies Record<string, HelpEntry>;
 
 /** Portefeuille crypto et déclaration (article 150 VH bis du CGI). */
 export const CRYPTO_HELP = {

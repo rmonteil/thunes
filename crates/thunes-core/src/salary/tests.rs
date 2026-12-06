@@ -102,6 +102,7 @@ fn inputs() -> AdviceInputs {
         per_too_old: false,
         per_too_old_persons: vec![],
         per_paid_cents: 0,
+        per_exit: None,
         has_pee: false,
         has_per: false,
         has_lep: false,
@@ -179,8 +180,9 @@ fn per_peu_interessant_a_11_pour_cent() {
     inp.emergency_gap_cents = -1_000_00;
     let a = advice(&r, &inp, &[], &[1], today);
     let per = a.steps.iter().find(|s| s.key == "per").unwrap();
-    assert!(!per.done && per.skipped);
-    assert!(per.title.contains("pas prioritaire"));
+    assert!(!per.done && per.skipped, "{:?}", a.per);
+    assert!(per.gain_cents.is_none() || a.per.as_ref().unwrap().verdict == super::per::Verdict::Neutre);
+    assert!(per.action.is_none());
     assert!(a.steps[0].done);
 }
 
@@ -528,9 +530,8 @@ fn per_reste_deductible_apres_les_versements_de_l_annee() {
     inp.per_paid_cents = 2_000_00;
     let a = advice(&r, &inp, &[], &[1], today);
     let per = a.steps.iter().find(|s| s.key == "per").unwrap();
-    assert_eq!(per.amount_cents, Some(3_000_00));
+    assert_eq!(per.amount_cents, Some(3_000_00), "{:?}", a.per);
     assert_eq!(per.gain_cents, Some(t.saving(3_000_00)));
-    assert!(per.title.contains("encore"), "{}", per.title);
     assert!(per.detail.contains("déjà versés"));
     // Plafond atteint : rien de plus à déduire
     inp.per_paid_cents = 5_000_00;

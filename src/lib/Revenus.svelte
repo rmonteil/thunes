@@ -2,7 +2,8 @@
   // Revenus et impôt : Mon impôt (la seule page qui montre la tranche et le
   // plafond PER), Salaire, Factures et Revenus du patrimoine. La sous-page se
   // choisit dans le menu de gauche.
-  import { api, errorMessage, type Indicators, type Person, type Scope, type TaxEstimate } from "./api";
+  import { api, errorMessage, type Indicators, type PerAdvice, type Person, type Scope, type TaxEstimate } from "./api";
+  import PerVerdict from "./PerVerdict.svelte";
   import Freelance from "./Freelance.svelte";
   import PassiveIncome from "./PassiveIncome.svelte";
   import Salary from "./Salary.svelte";
@@ -19,6 +20,7 @@
 
   let tax = $state<TaxEstimate | null>(null);
   let ind = $state<Indicators | null>(null);
+  let per = $state<PerAdvice | null>(null);
   let error = $state("");
   let bump = $state(0);
 
@@ -27,10 +29,11 @@
     void version;
     void bump;
     const s = JSON.parse(JSON.stringify(scope)) as Scope;
-    Promise.all([api.householdTax(s), api.financeIndicators(s)])
-      .then(([t, i]) => {
+    Promise.all([api.householdTax(s), api.financeIndicators(s), api.perVerdict(s)])
+      .then(([t, i, p]) => {
         tax = t;
         ind = i;
+        per = p;
         error = "";
       })
       .catch((e) => (error = errorMessage(e)));
@@ -72,7 +75,12 @@
             </div>
           {/each}
           {#if !ind.ceilings.per.length}<p class="muted small">Aucun revenu d'activité connu : renseigne ton salaire ou tes factures pour estimer ton plafond.</p>{/if}
-          <p class="muted small">Un versement sur un PER se déduit de ton revenu imposable : à {tax ? `${Math.round(tax.marginal_rate * 100)} %` : "ta tranche"}, 1 000 € versés font environ {tax ? money0(1000_00 * tax.marginal_rate) : "—"} d'impôt en moins. <button class="bridge plain" onclick={() => go("objectifs", "plan")}>Ce que ton plan d'épargne en dit</button></p>
+          {#if per}
+            <PerVerdict p={per} compact />
+            <p class="muted small"><button class="bridge plain" onclick={() => go("objectifs", "plan")}>Le détail dans ton plan d'épargne</button></p>
+          {:else}
+            <p class="muted small">Un versement sur un PER se déduit de ton revenu imposable. Pour savoir s'il est intéressant pour toi, Thunes a besoin de ton impôt : saisis ton avis ou tes revenus.</p>
+          {/if}
         </div>
       {/if}
     </section>
