@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SourceLink from "./SourceLink.svelte";
   // Santé financière, sur l'Accueil : score, repères et conseils. Chaque repère
   // mène à l'écran où vit la donnée. Ce qui a une date (découvert prévu…) n'est
   // pas un conseil : il est dans « À faire › Bientôt », jamais caché par le repli.
@@ -101,14 +102,14 @@
           {#if housingGift}
             <li class="info">
               <span class="icon" aria-hidden="true">ℹ</span>
-              <div><b>Don logement sans droits jusqu'au 31/12/2026</b><div class="muted small">Chaque parent ou grand-parent peut donner jusqu'à 100 000 € sans droits à un enfant ou petit-enfant pour un logement neuf ou une rénovation énergétique de sa résidence principale. Les fonds doivent être utilisés dans les 6 mois. La prolongation en 2027 n'est pas encore votée.</div>
+              <div><b>Don logement sans droits jusqu'au 31/12/2026</b><div class="muted small">Chaque parent ou grand-parent peut donner jusqu'à 100 000 € sans droits à un enfant ou petit-enfant pour un logement neuf ou une rénovation énergétique de sa résidence principale. Les fonds doivent être utilisés dans les 6 mois. La prolongation en 2027 n'est pas encore votée.<SourceLink id="donation_exonerations" /></div>
                 <button class="bridge" onclick={() => openGift(null)}>Simuler un don</button></div>
             </li>
           {/if}
           {#each ind.insights.slice(0, 6) as i}
             <li class={i.level}>
               <span class="icon" aria-hidden="true">{i.level === "warning" ? "⚠" : i.level === "good" ? "✓" : "ℹ"}</span>
-              <div><b>{i.title}</b><div class="muted small">{i.detail}</div>
+              <div><b>{i.title}</b><div class="muted small">{i.detail}{#if i.source}<SourceLink id={i.source} />{/if}</div>
                 {#if i.action}<button class="bridge" onclick={() => runAction(i.action!)}>{i.action.label}</button>{/if}</div>
             </li>
           {/each}

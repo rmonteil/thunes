@@ -253,6 +253,11 @@ fn quinzaine_dates_and_tips() {
 fn regulated_rates() {
     assert_eq!(rates::lep_rate(d("2023-03-01")), 0.061);
     assert_eq!(rates::lep_rate(d("2026-12-01")), 0.025);
+    // Anciens taux de service-public.fr (F2367) : 1,50 % d'août 2013 à juillet 2014,
+    // 1,25 % d'août 2014 à janvier 2020.
+    assert_eq!(rates::lep_rate(d("2014-01-15")), 0.015);
+    assert_eq!(rates::lep_rate(d("2014-09-01")), 0.0125);
+    assert_eq!(rates::lep_rate(d("2019-12-31")), 0.0125);
     assert_eq!(rates::cel_rate(d("2023-03-01")), 0.02);
     let meta = crate::finance::profile::AccountMeta { opened_on: Some(d("2010-05-01")), ..Default::default() };
     assert_eq!(livret_rate(AccountKind::Pel, d("2026-01-01"), Some(&meta)), (0.035, RateSource::Ouverture));
