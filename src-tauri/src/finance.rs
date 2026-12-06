@@ -112,6 +112,7 @@ fn late_projects(s: &thunes_core::Store, scope: &Scope, today: NaiveDate, ind: &
             title: format!("Projet « {} » en retard", st.project.name),
             detail,
             action: Some(InsightAction { label: "Voir mes projets".into(), view: Some("objectifs".into()), tab: Some("plan".into()), ..Default::default() }),
+            source: None,
         });
     }
     Ok(())
@@ -141,6 +142,7 @@ fn per_year_end(s: &thunes_core::Store, scope: &Scope, today: NaiveDate, ind: &m
                 if p.ceiling_from_notice { " (plafond de ton avis d'impôt)" } else { " (plafond estimé : le montant exact est sur ton avis d'impôt)" }
             ),
             action: Some(InsightAction { label: "Voir mon plan d'épargne".into(), view: Some("objectifs".into()), tab: Some("plan".into()), ..Default::default() }),
+            source: Some("per"),
         },
     );
     Ok(())

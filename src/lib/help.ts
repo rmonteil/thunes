@@ -1,5 +1,6 @@
 import type { AccountKind, FeeEstimate } from "./api";
 import { findInstitution } from "./institutions";
+import type { SourceId } from "./sources";
 
 /**
  * Catalogue unique des aides à la saisie : chaque champ de l'app a son entrée ici,
@@ -10,6 +11,8 @@ export interface HelpEntry {
   text: string;
   example?: string;
   where?: string;
+  /** Sources officielles des chiffres cités (table unique `sources.ts`), affichées en lien. */
+  source?: SourceId | SourceId[];
 }
 export interface HelpCtx {
   kind?: AccountKind;
@@ -65,7 +68,7 @@ function accountValue(ctx: HelpCtx): HelpEntry {
       example: "40 parts × 190 € de prix de retrait : saisis 7 600 €.",
     };
   if (k === "metaux")
-    return { text: "Le prix auquel tu pourrais revendre aujourd'hui (cours de rachat), pas le prix d'achat.", example: "2 napoléons au cours de rachat du jour (par exemple 650 € pièce) : saisis 1 300 €.", where: "À la revente : taxe de 11,5 % du prix, ou 36,2 % de la plus-value avec un abattement de 5 % par an au-delà de 2 ans (exonération après 22 ans) si tu as la facture." };
+    return { source: ["metaux", "plus_value_immo"], text: "Le prix auquel tu pourrais revendre aujourd'hui (cours de rachat), pas le prix d'achat.", example: "2 napoléons au cours de rachat du jour (par exemple 650 € pièce) : saisis 1 300 €.", where: "À la revente : taxe de 11,5 % du prix, ou 36,2 % de la plus-value avec un abattement de 5 % par an au-delà de 2 ans (exonération après 22 ans) si tu as la facture." };
   if (k && SAVINGS.includes(k))
     return { title: "Solde", text: "Le solde affiché par ta banque aujourd'hui.", example: "Livret A : 12 480,35 €." };
   return { title: "Valeur actuelle", text: "Ce que vaut ce placement aujourd'hui si tu le revendais.", example: "12 345,67" };
@@ -99,7 +102,7 @@ function accountFee(ctx: HelpCtx): HelpEntry {
   };
 }
 
-const STATIC = {
+export const STATIC = {
   "position.isin": {
     title: "Titre (nom ou code ISIN)",
     text: "Tape le nom du fonds ou de l'action, son mnémonique (CW8, WPEA…) ou son code ISIN : 2 lettres puis 10 chiffres ou lettres. Thunes vérifie le code et retrouve le cours tout seul.",
@@ -159,6 +162,7 @@ const STATIC = {
     where: "Document d'informations clés (DIC) du fonds, ligne « Frais courants » ou « TER ».",
   },
   couple: {
+    source: ["assurance_vie", "succession_droits"],
     title: "Situation du couple",
     text: "Elle change la transmission : un époux ou un partenaire de PACS reçoit l'assurance vie sans droits, un concubin non. Sans testament, seul un conjoint marié hérite.",
     where: "Livret de famille ou contrat de mariage. Sans contrat de mariage : communauté légale.",
@@ -174,21 +178,25 @@ const STATIC = {
     where: "Conditions particulières, rubrique « dénouement ».",
   },
   "life.siblingExempt": {
+    source: "succession_droits",
     title: "Frère ou sœur exonéré",
     text: "Aucun droit si, au jour du décès, ton frère ou ta sœur : 1) est célibataire, veuf, divorcé ou séparé ; 2) a plus de 50 ans ou une infirmité qui l'empêche de travailler ; 3) a vécu avec toi les 5 années précédentes.",
     example: "Ta sœur de 62 ans, veuve, qui habite chez toi depuis 2018.",
   },
   "life.charity": {
+    source: "succession_droits",
     title: "Organisme exonéré",
     text: "Association ou fondation reconnue d'utilité publique, fonds de dotation, État, commune ou établissement public : aucun droit. Une simple association qui délivre des reçus fiscaux n'est pas forcément exonérée.",
     example: "Fondation de France, Institut Pasteur.",
   },
   "life.disabled": {
+    source: "succession_droits",
     title: "Bénéficiaire handicapé",
     text: "Une personne qui, à cause d'une infirmité, ne peut pas travailler ou suivre une scolarité normale : 159 325 € d'abattement en plus, sur les versements après 70 ans et la succession.",
     example: "Un enfant titulaire d'une carte d'invalidité.",
   },
   "life.uc": {
+    source: "assurance_vie",
     title: "Part en unités de compte",
     text: "La part du contrat placée hors fonds euros (actions, ETF, SCPI…). Sur ses gains, les prélèvements sociaux (17,2 %) sont retenus au décès ; le fonds euros les paie chaque année. Rien n'est prélevé sur un PER versé au décès.",
     example: "Contrat de 50 000 € dont 20 000 € en unités de compte : saisis 40.",
@@ -199,23 +207,27 @@ const STATIC = {
     text: "Tes comptes et biens hors assurance vie (ta part, usufruit exclu). Ils passent avant les versements après 70 ans dans le calcul des droits.",
   },
   "life.before70": {
+    source: "assurance_vie",
     title: "Versé avant les 70 ans de l'assuré",
     text: "Le total des primes versées avant les 70 ans de l'assuré. Au décès, chaque bénéficiaire reçoit jusqu'à 152 500 € sans droits sur le capital qui en est issu (gains compris), tous contrats confondus, puis 20 % jusqu'à 700 000 € et 31,25 % au-delà. Laisse vide : Thunes le déduit des versements saisis sur le compte.",
     example: "40 000 € versés à 55 ans, devenus 60 000 € : deux enfants bénéficiaires reçoivent 30 000 € chacun sans droits.",
     where: "Relevé annuel du contrat, ligne « cumul des versements » ; ton assureur peut te donner la part versée avant 70 ans.",
   },
   "life.after70": {
+    source: "assurance_vie",
     title: "Versé après 70 ans",
     text: "Les primes versées après les 70 ans de l'assuré : 30 500 € d'abattement en tout, partagés entre les bénéficiaires taxables, puis droits de succession selon le lien de parenté. Les gains de ces versements sont exonérés.",
     example: "50 000 € versés à 75 ans, devenus 65 000 € au décès : seuls 50 000 − 30 500 = 19 500 € sont taxables.",
     where: "Relevé annuel ou historique des versements du contrat (date de chaque versement).",
   },
   "gift.kinship": {
+    source: "donation_droits",
     title: "Lien de parenté",
     text: "Il fixe l'abattement et le barème des droits. Abattements renouvelables tous les 15 ans : 100 000 € entre un parent et un enfant, 31 865 € d'un grand-parent à un petit-enfant, 15 932 € entre frères et sœurs, 7 967 € pour un neveu ou une nièce, 80 724 € entre époux ou partenaires de PACS.",
     example: "Tu donnes 120 000 € à ta fille : 100 000 € sans droits, les 20 000 € restants taxés à 5 à 20 %.",
   },
   "gift.form": {
+    source: "donation_exonerations",
     title: "Forme du don",
     text: "Donation-partage ou donation simple : chez le notaire. Don manuel (virement, chèque, titres) : à déclarer aux impôts sur impots.gouv.fr (formulaire 2735). Don familial de sommes d'argent : 31 865 € de plus sans droits si tu as moins de 80 ans et que le bénéficiaire est majeur. Don pour un logement neuf ou des travaux de rénovation énergétique : jusqu'à 100 000 € de plus par donateur, versé avant fin 2026. Présent d'usage : cadeau d'anniversaire ou de mariage proportionné à tes revenus, sans déclaration.",
     example: "20 000 € virés à ton fils de 25 ans : don familial de sommes d'argent, déclaré dans le mois.",
@@ -226,6 +238,7 @@ const STATIC = {
     example: "La maison de famille donnée en nue-propriété à tes deux enfants.",
   },
   "gift.right": {
+    source: "demembrement",
     title: "Droit transmis",
     text: "Pleine propriété : tout est donné. Nue-propriété : tu gardes l'usage du bien et ses revenus (l'usufruit) ; les droits ne portent que sur une partie de la valeur, d'autant plus petite que tu es jeune (60 % à 61-70 ans, 70 % à 71-80 ans). À ton décès, le bénéficiaire récupère la pleine propriété sans droits.",
     example: "Maison de 400 000 € donnée en nue-propriété à 65 ans : droits calculés sur 240 000 €.",
@@ -274,11 +287,13 @@ const STATIC = {
   },
   "account.institution": { text: "La banque, l'assureur ou la plateforme qui tient le compte. Commence à taper pour choisir dans la liste.", example: "BoursoBank, Crédit Agricole, Linxea, Coinbase…" },
   "account.opened": {
+    source: ["assurance_vie", "pea_impot"],
     title: "Date d'ouverture",
     text: "Elle compte pour la fiscalité : 8 ans pour l'assurance vie, 5 ans pour le PEA. Pour une assurance vie, prends la date d'effet du contrat ; pour un PEA, la date du premier versement.",
     where: "Sur les conditions particulières du contrat ou le premier relevé.",
   },
   "account.interest_rate": {
+    source: ["pel", "livret_a"],
     title: "Taux d'intérêt du livret",
     text: "Le taux annuel brut que ta banque applique. Il sert à estimer tes intérêts dans Revenus et impôt › Revenus du patrimoine. Le Livret A, le LDDS, le LEP et le CEL suivent les taux fixés par l'État : rien à saisir. Un taux promotionnel limité à quelques mois ne compte pas : prends le taux de base.",
     example: "Livret bancaire à 1,5 % : saisis 1,5. PEL ouvert en 2024 : 2,25 % (déjà déduit de la date d'ouverture).",
@@ -312,9 +327,9 @@ export const PROPERTY_HELP = {
   prix: { text: "Le prix net vendeur inscrit dans l'acte, pour 100 % du bien, même si tu n'en possèdes qu'une part (ta part se règle dans Propriétaires).", example: "Acheté 350 000 francs en 1978 : 350 000 ÷ 6,55957 = 53 357 €." },
   valeur_acte: { text: "La valeur du bien entier en pleine propriété retenue dans l'acte, même si tu n'as reçu que la nue-propriété. Elle sert de prix d'acquisition pour la plus-value.", where: "Dans l'acte de donation ou la déclaration de succession, chez le notaire." },
   surface: { text: "La surface habitable (loi Carrez pour un appartement), sans cave, garage ni balcon. Elle sert à estimer la valeur avec le prix au m² du quartier.", example: "Appartement de 3 pièces : 62 m²." },
-  notaire: { text: "Droits de mutation et émoluments du notaire. Pré-remplis à 8 % du prix dans l'ancien (environ 7,5 % pour un primo-accédant, 2 à 3 % dans le neuf).", where: "Sur le décompte du notaire remis après la vente." },
+  notaire: { source: "notaire", text: "Droits de mutation et émoluments du notaire. Pré-remplis à 8 % du prix dans l'ancien (environ 7,5 % pour un primo-accédant, 2 à 3 % dans le neuf).", where: "Sur le décompte du notaire remis après la vente." },
   agence: { text: "Seulement si tu les as payés en plus du prix. Prix annoncé « FAI » (frais d'agence inclus) : laisse 0." },
-  travaux: { text: "Agrandissement, rénovation, construction, avec factures d'entreprise. Ils réduisent l'impôt sur la plus-value d'un bien locatif ou secondaire. Pas l'entretien courant. Après 5 ans de détention, un forfait de 15 % du prix s'applique si c'est plus favorable. Ne compte pas les travaux déjà déduits de tes revenus fonciers." },
+  travaux: { source: "plus_value_immo", text: "Agrandissement, rénovation, construction, avec factures d'entreprise. Ils réduisent l'impôt sur la plus-value d'un bien locatif ou secondaire. Pas l'entretien courant. Après 5 ans de détention, un forfait de 15 % du prix s'applique si c'est plus favorable. Ne compte pas les travaux déjà déduits de tes revenus fonciers." },
   proprietaires: {
     title: "Propriétaires",
     text: "Qui possède le bien, et comment. Acheté à deux : 50 % chacun. Donné à tes enfants en gardant le droit d'y vivre : usufruit pour toi, nue-propriété pour eux (bouton « Donation avec réserve d'usufruit »).",
@@ -363,6 +378,20 @@ export const KIND_HINTS: Partial<Record<AccountKind, string>> = {
   credit: "Crédit conso, auto, étudiant, prêt familial. Le crédit immobilier se saisit avec son bien.",
 };
 
+/** Source officielle du plafond ou de la règle cités dans `KIND_HINTS`. */
+export const KIND_SOURCES: Partial<Record<AccountKind, SourceId>> = {
+  livret_a: "livret_a",
+  ldds: "ldds",
+  lep: "lep",
+  livret_jeune: "livret_jeune",
+  pel: "pel",
+  cel: "cel",
+  pea: "pea",
+  pea_pme: "pea",
+  assurance_vie: "assurance_vie",
+  per: "per",
+};
+
 /** Aide par type de revenu du budget prévu. */
 export const INCOME_HELP: Record<string, HelpEntry> = {
   salaire: {
@@ -392,7 +421,7 @@ export const EXPENSE_HELP: Record<string, HelpEntry> = {
   credit_immo: { text: "Les mensualités de crédits immobiliers saisis avec tes biens sont déjà comptées : n'ajoute ici que les autres." },
   credit_conso: { text: "Mensualités de crédit auto, travaux, conso, LOA.", example: "LOA voiture 289 € par mois." },
   impots: { text: "Les impôts payés à part : taxe foncière, solde ou acomptes d'impôt sur le revenu prélevés sur ton compte, taxe d'habitation d'une résidence secondaire. L'impôt déjà retenu sur ta fiche de paie n'est pas à saisir ici.", example: "Taxe foncière 1 100 € par an." },
-  urssaf: { title: "Cotisations sociales (URSSAF)", text: "Pour un indépendant : les cotisations et contributions payées à l'URSSAF, et l'impôt versé en libératoire.", example: "Micro-entrepreneur en prestations de services commerciales ou artisanales (BIC, 21,2 %) : 4 000 € encaissés, environ 850 € de cotisations. En profession libérale, compte plutôt 25 %." },
+  urssaf: { source: "micro_cotisations", title: "Cotisations sociales (URSSAF)", text: "Pour un indépendant : les cotisations et contributions payées à l'URSSAF, et l'impôt versé en libératoire.", example: "Micro-entrepreneur en prestations de services commerciales ou artisanales (BIC, 21,2 %) : 4 000 € encaissés, environ 850 € de cotisations. En profession libérale, compte plutôt 25 %." },
   assurances: { text: "Habitation, auto, mutuelle, prévoyance, assurance emprunteur si elle est payée à part." },
   enfants: { text: "Crèche, nounou (après aides CAF et crédit d'impôt), cantine, activités.", example: "Nounou 900 € − CMG 400 € : 500 € par mois." },
   vacances: { text: "Le budget vacances de l'année entière : saisis-le par an.", example: "2 500 € par an." },
@@ -407,7 +436,7 @@ export const HYPOTHESIS_HELP = {
   savings_source: { title: "Épargne mensuelle", text: "D'où vient l'épargne mensuelle prise pour estimer ta date d'indépendance. « Automatique » prend tes opérations réelles s'il y a au moins 3 mois, sinon l'évolution de ton patrimoine, sinon ton budget prévu." },
   main_residence: { text: "La résidence principale ne produit pas de revenu : la plupart des calculs d'indépendance l'excluent. Coche si tu comptes la vendre ou réduire ton logement." },
   inflation_global: { title: "Inflation", text: "La hausse moyenne des prix supposée chaque année. Un seul réglage pour toute l'application : projections, indépendance financière, salaire en euros constants. La Banque de France prévoit autour de 2 % à moyen terme.", example: "2 % : 100 € d'aujourd'hui en vaudront 82 dans 10 ans." },
-  per_exit_tmi: { title: "Tranche à la sortie du PER", text: "Les versements déduits aujourd'hui sont imposés à la sortie, à ta tranche de ce moment-là. Thunes la calcule d'après ta retraite estimée (écran Retraite) ; sans elle, il prend la tranche juste en dessous de la tienne, car les revenus baissent en général à la retraite. Sortir par morceaux sur plusieurs années évite de monter de tranche.", example: "1 800 € nets de pension par mois, seul : tranche à 11 %, environ 16 % réels avec la décote." },
+  per_exit_tmi: { source: "brochure_ir", title: "Tranche à la sortie du PER", text: "Les versements déduits aujourd'hui sont imposés à la sortie, à ta tranche de ce moment-là. Thunes la calcule d'après ta retraite estimée (écran Retraite) ; sans elle, il prend la tranche juste en dessous de la tienne, car les revenus baissent en général à la retraite. Sortir par morceaux sur plusieurs années évite de monter de tranche.", example: "1 800 € nets de pension par mois, seul : tranche à 11 %, environ 16 % réels avec la décote." },
 } satisfies Record<string, HelpEntry>;
 
 /** Budget prévu, saisi dans la liste « Dépenses par poste » (Budget › Vue d'ensemble). */
@@ -428,30 +457,30 @@ export const USAGE_HELP: HelpEntry = {
 
 /** Termes techniques expliqués simplement, réutilisés partout. */
 export const GLOSSARY = {
-  comparaison: { title: "Comparé à…", text: "Thunes rejoue tes versements, aux mêmes dates et pour les mêmes montants, sur un Livret A (taux officiels de chaque période, sans plafond), sur la simple inflation (ce qu'il fallait pour garder ton pouvoir d'achat) et sur un fonds MSCI World (iShares Core MSCI World en euros, dividendes réinvestis, frais déduits). Le Livret A est net d'impôt, un compte-titres non : pour lui, Thunes affiche aussi le rendement après flat tax (31,4 % des gains).", example: "Si le MSCI World affiche 9 % et ton compte 6 %, tes choix ont rapporté 3 points de moins par an qu'un ETF monde." },
+  comparaison: { source: ["livret_a", "revenus_mobiliers"], title: "Comparé à…", text: "Thunes rejoue tes versements, aux mêmes dates et pour les mêmes montants, sur un Livret A (taux officiels de chaque période, sans plafond), sur la simple inflation (ce qu'il fallait pour garder ton pouvoir d'achat) et sur un fonds MSCI World (iShares Core MSCI World en euros, dividendes réinvestis, frais déduits). Le Livret A est net d'impôt, un compte-titres non : pour lui, Thunes affiche aussi le rendement après flat tax (31,4 % des gains).", example: "Si le MSCI World affiche 9 % et ton compte 6 %, tes choix ont rapporté 3 points de moins par an qu'un ETF monde." },
   tri: { title: "Rendement par an (TRI)", text: "Le rendement annuel réel de ton placement, en tenant compte de la date de chaque versement (taux de rendement interne). Il faut au moins un an d'historique avec le total versé.", example: "5 % par an : comme si chaque euro versé avait rapporté 5 % par an." },
   plus_value: { title: "Plus-value", text: "Valeur actuelle moins total versé. Elle n'est imposable que si tu retires.", example: "13 400 € pour 11 000 € versés : +2 400 €." },
   variation_30j: { title: "Sur 30 jours", text: "Écart avec la valeur d'il y a 30 jours, versements et retraits compris : ce n'est pas que de la performance.", example: "+600 € dont 500 € versés : 100 € de gain réel." },
   cout_20_ans: { title: "Coût des frais sur 20 ans", text: "Ce que tes frais actuels te coûteraient en 20 ans, rendement perdu compris : chaque euro prélevé ne rapporte plus rien ensuite.", example: "0,6 % de frais sur 50 000 € : environ 7 000 € en 20 ans." },
-  reste_a_verser: { title: "Reste à verser", text: "Ce que tu peux encore verser avant le plafond : 22 950 € pour un Livret A, 12 000 € pour un LDDS, 150 000 € de versements pour un PEA. « plein » : le plafond est atteint, les intérêts peuvent continuer à s'ajouter.", example: "Livret A à 15 000 € : 7 950 € de reste à verser." },
-  fgdr: { title: "Garantie des dépôts", text: "Si une banque fait faillite, le fonds de garantie des dépôts rembourse jusqu'à 100 000 € par personne et par banque sur les comptes et livrets bancaires. Livret A, LDDS et LEP ont leur propre plafond de 100 000 € en plus. Les titres (PEA, compte-titres) restent à toi : ils sont seulement conservés par la banque.", example: "Deux banques du même groupe comptent parfois comme une seule." },
+  reste_a_verser: { source: ["livret_a", "ldds", "pea"], title: "Reste à verser", text: "Ce que tu peux encore verser avant le plafond : 22 950 € pour un Livret A, 12 000 € pour un LDDS, 150 000 € de versements pour un PEA. « plein » : le plafond est atteint, les intérêts peuvent continuer à s'ajouter.", example: "Livret A à 15 000 € : 7 950 € de reste à verser." },
+  fgdr: { source: "fgdr", title: "Garantie des dépôts", text: "Si une banque fait faillite, le fonds de garantie des dépôts rembourse jusqu'à 100 000 € par personne et par banque sur les comptes et livrets bancaires. Livret A, LDDS et LEP ont leur propre plafond de 100 000 € en plus. Les titres (PEA, compte-titres) restent à toi : ils sont seulement conservés par la banque.", example: "Deux banques du même groupe comptent parfois comme une seule." },
   endettement: { title: "Taux d'endettement", text: "Tes mensualités de crédit divisées par tes revenus avant impôt. Les banques visent 35 % au plus, assurance comprise.", example: "1 050 € de mensualités pour 3 000 € de revenus : 35 %." },
   fire: { title: "FIRE (indépendance financière)", text: "Le moment où ton patrimoine placé peut couvrir tes dépenses sans travailler, en n'en retirant qu'un petit pourcentage par an (souvent 3,5 à 4 %).", example: "30 000 € de dépenses par an ÷ 4 % = 750 000 € à atteindre." },
   montecarlo: { title: "Simulation Monte-Carlo", text: "Thunes rejoue des milliers d'avenirs possibles avec des bonnes et mauvaises années tirées au hasard, pour montrer une fourchette plutôt qu'un seul chiffre.", example: "« 8 chances sur 10 d'avoir au moins 300 000 € à 60 ans »." },
-  demembrement: { title: "Démembrement", text: "La propriété est coupée en deux : l'usufruitier utilise le bien ou en touche les revenus, le nu-propriétaire le récupère entièrement au décès de l'usufruitier, sans droits de succession.", example: "Des parents donnent la nue-propriété de leur maison à leurs enfants et continuent d'y vivre (usufruit)." },
-  abattement: { title: "Abattement", text: "Une part exonérée d'impôt. En transmission, chaque enfant reçoit 100 000 € de chaque parent sans droits, renouvelable tous les 15 ans.", example: "Assurance vie : 152 500 € par bénéficiaire pour les versements avant 70 ans." },
+  demembrement: { source: "demembrement", title: "Démembrement", text: "La propriété est coupée en deux : l'usufruitier utilise le bien ou en touche les revenus, le nu-propriétaire le récupère entièrement au décès de l'usufruitier, sans droits de succession.", example: "Des parents donnent la nue-propriété de leur maison à leurs enfants et continuent d'y vivre (usufruit)." },
+  abattement: { source: ["succession_droits", "assurance_vie"], title: "Abattement", text: "Une part exonérée d'impôt. En transmission, chaque enfant reçoit 100 000 € de chaque parent sans droits, renouvelable tous les 15 ans.", example: "Assurance vie : 152 500 € par bénéficiaire pour les versements avant 70 ans." },
   coast: { title: "Coast FIRE", text: "Le montant qui, placé aujourd'hui et sans plus rien verser, grossirait tout seul jusqu'à ton objectif à l'âge de la retraite. Une fois atteint, tu n'as plus qu'à couvrir tes dépenses courantes.", example: "100 000 € placés à 5 % réels pendant 30 ans deviennent environ 430 000 €." },
   fire_retraite: { title: "Indépendance financière et retraite", text: "Les pensions de retraite prennent le relais de ton patrimoine : il doit couvrir toutes tes dépenses jusqu'au départ, puis seulement ce que la pension ne couvre pas. L'objectif baisse d'autant. Si tu arrêtes de travailler tôt, tu valides moins de trimestres et de points : Thunes recalcule la pension pour chaque date d'arrêt.", example: "30 000 € de dépenses, 18 000 € de pension à 64 ans : il faut tenir jusqu'à 64 ans, puis ne financer que 12 000 € par an (300 000 € à 4 %)." },
   revenu_passif: { title: "Revenu passif possible", text: "Ce que ton patrimoine placé pourrait te verser chaque mois, sans s'épuiser, selon le taux de retrait choisi.", example: "300 000 € × 4 % ÷ 12 = 1 000 € par mois." },
   mediane: { title: "Médiane", text: "Le résultat du milieu : une chance sur deux de faire mieux, une sur deux de faire moins bien. Plus parlant qu'une moyenne, que quelques scénarios très favorables tirent vers le haut." },
   mediane_volatile: { title: "Médiane d'un placement très variable", text: "Un placement qui monte et baisse fortement (crypto, actions d'un seul pays) peut finir, dans le cas du milieu, sous sa valeur d'aujourd'hui malgré un bon rendement moyen : une baisse de 50 % demande une hausse de 100 % pour revenir au point de départ. Les quelques très bons scénarios tirent la moyenne vers le haut, pas la médiane.", example: "Crypto à 12 % de rendement moyen et 50 % de volatilité : la médiane à 20 ans peut être sous la valeur actuelle." },
-  purge_av: { title: "Retrait sans impôt d'une assurance vie", text: "Après 8 ans, les gains retirés chaque année bénéficient d'un abattement de 4 600 € (9 200 € pour un couple marié ou pacsé) sur l'impôt sur le revenu. Un retrait contient du capital et des gains au prorata : on peut donc retirer bien plus que 4 600 €. Retirer puis réinvestir chaque année « purge » les gains sans impôt.", example: "Contrat de 50 000 € dont 10 000 € de gains : 20 % de gains par retrait, donc 23 000 € retirables sans impôt sur le revenu." },
-  flat_tax: { title: "Flat tax (prélèvement forfaitaire unique)", text: "L'impôt sur la plupart des gains de placement : 31,4 % en 2026, soit 12,8 % d'impôt sur le revenu et 18,6 % de prélèvements sociaux. Assurance vie, PEL et CEL restent à 30 % (prélèvements sociaux à 17,2 %). Après 5 ans pour un PEA et 8 ans pour une assurance vie, l'impôt sur le revenu disparaît ou baisse fortement ; seuls restent les prélèvements sociaux.", example: "1 000 € de plus-value sur un compte-titres : 314 € d'impôt." },
+  purge_av: { source: "assurance_vie", title: "Retrait sans impôt d'une assurance vie", text: "Après 8 ans, les gains retirés chaque année bénéficient d'un abattement de 4 600 € (9 200 € pour un couple marié ou pacsé) sur l'impôt sur le revenu. Un retrait contient du capital et des gains au prorata : on peut donc retirer bien plus que 4 600 €. Retirer puis réinvestir chaque année « purge » les gains sans impôt.", example: "Contrat de 50 000 € dont 10 000 € de gains : 20 % de gains par retrait, donc 23 000 € retirables sans impôt sur le revenu." },
+  flat_tax: { source: ["revenus_mobiliers", "pea_impot", "assurance_vie", "pel"], title: "Flat tax (prélèvement forfaitaire unique)", text: "L'impôt sur la plupart des gains de placement : 31,4 % en 2026, soit 12,8 % d'impôt sur le revenu et 18,6 % de prélèvements sociaux. Assurance vie, PEL et CEL restent à 30 % (prélèvements sociaux à 17,2 %). Après 5 ans pour un PEA et 8 ans pour une assurance vie, l'impôt sur le revenu disparaît ou baisse fortement ; seuls restent les prélèvements sociaux.", example: "1 000 € de plus-value sur un compte-titres : 314 € d'impôt." },
   volatilite: { title: "Volatilité", text: "L'ampleur des hausses et des baisses d'une année sur l'autre. Plus elle est forte, plus la fourchette des projections est large.", example: "Actions mondiales : environ 15 %, une année sur six fait pire que −8 %. Fonds euros : presque 0 %." },
-  tmi: { title: "Tranche marginale d'imposition (TMI)", text: "Le taux d'impôt sur ta dernière tranche de revenus. Elle détermine l'économie d'impôt d'un versement sur un PER et l'impôt à la sortie.", example: "Célibataire avec 35 000 € de revenu imposable : 30 %.", where: "Sur ton avis d'impôt ou le simulateur impots.gouv.fr." },
-  rendement: { title: "Rendement annuel", text: "Le gain moyen espéré par an, avant frais (les frais de chaque compte sont déduits ensuite). Une valeur prudente évite les mauvaises surprises.", example: "Fonds euros 2,5 %, ETF monde 6 à 7 %, Livret A 1,7 %." },
+  tmi: { source: "brochure_ir", title: "Tranche marginale d'imposition (TMI)", text: "Le taux d'impôt sur ta dernière tranche de revenus. Elle détermine l'économie d'impôt d'un versement sur un PER et l'impôt à la sortie.", example: "Célibataire avec 35 000 € de revenu imposable : 30 %.", where: "Sur ton avis d'impôt ou le simulateur impots.gouv.fr." },
+  rendement: { source: "livret_a", title: "Rendement annuel", text: "Le gain moyen espéré par an, avant frais (les frais de chaque compte sont déduits ensuite). Une valeur prudente évite les mauvaises surprises.", example: "Fonds euros 2,5 %, ETF monde 6 à 7 %, Livret A 1,7 %." },
   taeg: { title: "TAEG (taux annuel effectif global)", text: "Le vrai coût du crédit en pourcentage : intérêts, assurance, frais de dossier et garantie compris. C'est lui qu'on compare entre deux offres, pas le taux nominal.", example: "Taux nominal 3,5 %, TAEG 4,1 % une fois l'assurance et les frais ajoutés.", where: "Offre de prêt, page « coût total du crédit »." },
-  tmi_reelle: { title: "Ce que coûte 1 000 € de revenu en plus", text: "La tranche ne suffit pas toujours : avec la décote (petits impôts) ou le plafonnement du quotient familial (familles), un euro de plus coûte plus ou moins que le taux de la tranche. Thunes calcule l'impôt réel avec et sans 1 000 € de plus.", example: "Célibataire à 20 000 € imposables : tranche 11 %, mais 1 000 € de plus coûtent 160 € à cause de la décote." },
+  tmi_reelle: { source: "brochure_ir", title: "Ce que coûte 1 000 € de revenu en plus", text: "La tranche ne suffit pas toujours : avec la décote (petits impôts) ou le plafonnement du quotient familial (familles), un euro de plus coûte plus ou moins que le taux de la tranche. Thunes calcule l'impôt réel avec et sans 1 000 € de plus.", example: "Célibataire à 20 000 € imposables : tranche 11 %, mais 1 000 € de plus coûtent 160 € à cause de la décote." },
   epargne_periode: { title: "Épargne", text: "Revenus moins dépenses de tes comptes courants : c'est le seul taux d'épargne de l'app. Les virements vers tes placements sont de l'épargne, pas des dépenses ; le capital remboursé de ton crédit immobilier aussi. Les intérêts et l'assurance du crédit restent des dépenses.", example: "3 000 € de revenus, 2 400 € de dépenses dont 500 € de capital de prêt : 1 100 € épargnés, 37 %." },
   epargne_max: { title: "Épargne maximale", text: "Ce qu'il resterait si tu ne gardais que les dépenses contraintes (logement, crédits, impôts, assurances, énergie, alimentation, transport…). C'est un plafond théorique, pas un objectif.", example: "3 000 € de revenus − 1 500 € de dépenses contraintes : 1 500 € par mois au maximum." },
   pouvoir_achat: { title: "Pouvoir d'achat", text: "L'évolution de ton salaire une fois l'inflation retirée. Positif : tu peux acheter plus qu'avant avec ton salaire. Négatif : les prix ont monté plus vite que lui.", example: "Salaire +6 %, inflation +4 % : pouvoir d'achat ≈ +1,9 %." },
@@ -584,20 +613,24 @@ export const SUCCESSION_HELP: Record<string, HelpEntry> = {
     example: "Moitié d'un appartement à 400 000 € + livret de 20 000 € : 220 000 €.",
   },
   main_home: {
+    source: "succession_calcul",
     title: "Abattement de 20 % sur la résidence principale",
     text: "Si le conjoint, le partenaire de PACS ou un enfant mineur vit encore dans la résidence principale au décès, sa valeur est réduite de 20 % pour le calcul des droits.",
     example: "Part de 250 000 € de la résidence principale : 200 000 € retenus.",
   },
   debts: {
+    source: "succession_calcul",
     title: "Dettes déductibles",
     text: "Le capital restant dû des crédits, sauf la part que l'assurance emprunteur rembourse au décès (selon la quotité de la personne décédée).",
     example: "Prêt de 200 000 € assuré à 50 % sur la tête du défunt : 100 000 € de dette déductible.",
   },
   funeral: {
+    source: "succession_calcul",
     title: "Frais d'obsèques",
     text: "Déductibles sans justificatif dans la limite de 1 500 € (plus avec les factures).",
   },
   allowance: {
+    source: "succession_droits",
     title: "Abattement",
     text: "Part reçue sans droits : 100 000 € par enfant et par parent, diminués des donations de moins de 15 ans. Le conjoint marié ou pacsé est exonéré.",
     example: "Donation de 40 000 € il y a 6 ans : il reste 60 000 € d'abattement.",
@@ -607,53 +640,62 @@ export const SUCCESSION_HELP: Record<string, HelpEntry> = {
 /** Avis d'impôt (Revenus et impôt › Mon impôt) : il fait foi sur l'estimation. */
 export const TAX_HELP: Record<string, HelpEntry> = {
   year: {
+    source: "brochure_ir",
     title: "Année des revenus",
     text: "L'avis reçu à l'été porte sur les revenus de l'année précédente.",
     example: "Avis reçu en août 2026 : revenus 2025.",
     where: "En haut de l'avis : « Avis d'impôt 2026 sur les revenus de l'année 2025 ».",
   },
   taxable: {
+    source: "brochure_ir",
     title: "Revenu net imposable",
     text: "Le total de tes revenus après l'abattement de 10 % sur les salaires et les déductions (versements PER, pensions alimentaires…). C'est la base de l'impôt.",
     example: "Deux salaires de 30 000 € nets imposables : environ 54 000 € après abattement.",
     where: "Avis d'impôt, cadre « Détail des revenus », ligne « Revenu net imposable » (ou « Revenu imposable »).",
   },
   rfr: {
+    source: ["brochure_ir", "lep"],
     title: "Revenu fiscal de référence",
     text: "Sert à vérifier tes droits : LEP, exonérations, aides. Il ajoute au revenu imposable certains revenus exonérés ou taxés à part (plus-values, dividendes au prélèvement forfaitaire).",
     example: "LEP 2026 : revenu fiscal de référence 2024 sous 23 028 € pour une part.",
     where: "Avis d'impôt, première page, cadre « Vos références », ligne « Revenu fiscal de référence ».",
   },
   parts: {
+    source: "brochure_ir",
     title: "Nombre de parts",
     text: "Le quotient familial : 1 part par adulte imposé, une demi-part pour chacun des deux premiers enfants, une part entière à partir du troisième. Une garde alternée compte pour moitié.",
     example: "Couple marié avec 2 enfants : 3 parts.",
     where: "Avis d'impôt, première page, « Nombre de parts ».",
   },
   withholding: {
+    source: "brochure_ir",
     title: "Taux de prélèvement à la source",
     text: "Le taux appliqué à ton salaire chaque mois. Il est recalculé chaque septembre d'après ce dernier avis.",
     example: "7,5 % sur 3 000 € nets imposables : 225 € retenus par mois.",
     where: "Avis d'impôt, dernière page « Votre taux de prélèvement à la source », ou ton bulletin de paie.",
   },
   per_room: {
+    source: ["per", "brochure_ir"],
     title: "Plafond épargne retraite disponible",
     text: "Ce que tu peux verser sur un PER cette année en le déduisant de tes revenus, reports des années passées compris. Pour un couple, additionne les deux montants (on peut mutualiser).",
     example: "Plafond 2026 de 4 710 € + 3 900 € non utilisés des années passées : 8 610 €.",
     where: "Avis d'impôt, dernière page, cadre « Plafond épargne retraite », colonne « Plafond pour les cotisations versées en 2026 ».",
   },
   lives_alone: {
+    source: "brochure_ir",
     title: "Je vis seul(e) avec mes enfants",
     text: "Case T de la déclaration : un parent qui élève seul ses enfants a une demi-part en plus. Elle n'est pas due en concubinage.",
     where: "Ta déclaration de revenus, cadre « Situation du foyer », case T.",
   },
   reductions: {
+    source: "brochure_ir",
     title: "Réductions d'impôt",
     text: "Dons aux associations, investissement locatif (Pinel, Denormandie), frais de scolarité, souscription au capital de PME… Elles diminuent l'impôt mais ne sont jamais remboursées : si ton impôt est déjà effacé par elles, un versement PER ne te fait rien gagner.",
     example: "1 000 € de dons : 660 € de réduction d'impôt.",
     where: "Avis d'impôt, cadre « Détail du calcul », ligne « Réductions d'impôt ». Additionne-les si l'avis les détaille.",
   },
   credits: {
+    source: "brochure_ir",
     title: "Crédits d'impôt",
     text: "Emploi d'un salarié à domicile (ménage, jardinage), garde d'enfant de moins de 6 ans, borne de recharge… Ils sont remboursés même si tu ne paies pas d'impôt : ils ne changent donc rien à l'intérêt du PER. Thunes les note pour te le montrer.",
     example: "4 000 € de ménage à domicile : 2 000 € de crédit d'impôt.",
@@ -669,189 +711,224 @@ export const TAX_HELP: Record<string, HelpEntry> = {
  */
 export const DECLARATION_HELP: Record<string, HelpEntry> = {
   guide: {
+    source: "brochure_ir",
     title: "Guide de ma déclaration",
     text: "Thunes relit ce qu'il sait de ton année (bulletins, factures, PER, loyers, dividendes, cryptos, comptes, dépenses) et liste les cases qui te concernent. Les gains sont estimés avec ton impôt actuel : le barème des revenus 2026 sera fixé par la loi de finances 2027.",
     example: "4 000 € versés sur un PER, revenu imposable de 40 000 € pour une part : environ 1 200 € d'impôt en moins (calcul exact fait par Thunes), à condition de remplir la case 6NS.",
     where: "Sur impots.gouv.fr, espace particulier, « Déclarer mes revenus », d'avril à début juin selon ton département.",
   },
   total: {
+    source: "brochure_ir",
     title: "Ce que ta déclaration peut te faire gagner",
     text: "Somme des gains estimés ligne par ligne avec ton impôt actuel (chaque gain est calculé seul, le total est un ordre de grandeur). Les lignes « si ça te concerne » ne sont pas comptées. L'amende évitée est celle des comptes à l'étranger non déclarés.",
   },
   groupe_oublier: {
+    source: "brochure_ir",
     title: "À ne pas oublier",
     text: "Ces revenus ou ces comptes ne sont pas préremplis par les impôts : sans toi, les cases restent vides, et un oubli peut coûter un redressement ou une amende.",
   },
   groupe_gagner: {
+    source: "brochure_ir",
     title: "Peut te faire gagner de l'argent",
     text: "Des dépenses et des options qui baissent ton impôt. Un crédit d'impôt est versé même si tu ne paies pas d'impôt ; une réduction ne peut pas dépasser ton impôt.",
   },
   groupe_verifier: {
+    source: "brochure_ir",
     title: "À vérifier",
     text: "Les impôts préremplissent ces montants d'après ce que déclarent ton employeur, ta caisse de retraite ou ta banque. Compare-les avec ce que Thunes connaît ; corrige seulement s'ils sont faux.",
   },
   groupe_regarder: {
+    source: "brochure_ir",
     title: "À regarder si ça te concerne",
     text: "Des choix qui ne sont intéressants que dans certaines situations : Thunes ne sait pas trancher pour toi, réponds à la question.",
   },
   micro: {
+    source: ["brochure_ir", "micro_seuils"],
     title: "Chiffre d'affaires micro-entrepreneur",
     text: "Chiffre d'affaires hors taxes encaissé du 1er janvier au 31 décembre, pas le bénéfice : les impôts retirent l'abattement (71 % vente, 50 % services, 34 % libéral). Avec le versement libératoire, il se déclare aussi, dans les cases 5TA, 5TB ou 5TE.",
     example: "Graphiste en micro BNC, 30 000 € encaissés sans versement libératoire : 30 000 € en case 5HQ, imposés sur 19 800 €.",
     where: "Annexe 2042 C PRO, rubrique « Revenus des professions non salariées », régime micro. Ton total encaissé est aussi sur autoentrepreneur.urssaf.fr.",
   },
   reel: {
+    source: "brochure_ir",
     title: "Activité au réel",
     text: "Au réel, le bénéfice se calcule sur une déclaration professionnelle (2031 en BIC, 2035 en BNC), déposée avant la déclaration de revenus, puis se reporte sur la 2042 C PRO.",
     where: "Liasse fiscale établie par toi ou ton comptable.",
   },
   per: {
+    source: ["per", "brochure_ir"],
     title: "Versements sur un PER",
     text: "Les versements sur un plan d'épargne retraite individuel se déduisent du revenu imposable, dans la limite de ton plafond. Ils ne sont pas toujours préremplis : sans la case, pas de déduction. Depuis 2026, les versements faits à partir de 70 ans ne sont plus déductibles.",
     example: "3 000 € versés, revenu imposable de 36 000 € pour une part : environ 900 € d'impôt en moins.",
     where: "Attestation fiscale de ton assureur ou de ta banque (février). Cases 6NS (déclarant 1), 6NT (déclarant 2). Ton plafond est sur ton avis d'impôt.",
   },
   per_mutualisation: {
+    source: ["per", "brochure_ir"],
     title: "Mutualiser les plafonds PER",
     text: "Un couple marié ou pacsé peut additionner ses plafonds : si l'un verse plus que son propre plafond, la case 6QR lui permet d'utiliser celui de l'autre.",
     example: "Robin verse 10 000 € pour un plafond de 6 000 €, Léa a 5 000 € de plafond inutilisé : avec 6QR, les 10 000 € sont déductibles.",
     where: "Déclaration 2042, rubrique « Charges déductibles », case 6QR à cocher.",
   },
   pension_alimentaire: {
+    source: "brochure_ir",
     title: "Pension alimentaire versée",
     text: "Une pension versée à un enfant majeur (case 6EL, plafonnée par enfant) ou à un enfant mineur ou un ex-conjoint en vertu d'un jugement (case 6GU) se déduit du revenu. Elle est imposable chez celui qui la reçoit.",
     example: "300 € par mois à un étudiant de 20 ans non rattaché : 3 600 € en case 6EL.",
     where: "Tes virements, le jugement ou la convention de divorce.",
   },
   enfant_majeur: {
+    source: "brochure_ir",
     title: "Enfant majeur : rattacher ou déduire",
     text: "Un enfant majeur de moins de 21 ans (25 ans s'il étudie) peut être rattaché à ta déclaration (une demi-part, avantage plafonné) ou rester seul, et tu déduis alors l'aide que tu lui verses. S'il vit chez toi, un forfait de 4 075 € est admis sans justificatif. Pas les deux à la fois.",
     example: "Forte tranche (41 %) : 4 075 € déduits font gagner environ 1 670 €, une demi-part au plus 1 807 € : à comparer.",
     where: "Déclaration 2042, case 6EL ; ton enfant fait sa propre déclaration et y reporte la pension reçue.",
   },
   scolarite: {
+    source: "brochure_ir",
     title: "Frais de scolarité",
     text: "Réduction d'impôt forfaitaire par enfant à charge scolarisé au 31 décembre : 61 € au collège, 153 € au lycée, 183 € dans le supérieur. On indique le nombre d'enfants dans chaque case, pas un montant. Une réduction diminue l'impôt sans jamais être remboursée.",
     example: "Un collégien et un lycéen : 1 en case 7EA, 1 en case 7EC, 214 € de moins.",
     where: "Annexe 2042 RICI, rubrique « Enfants à charge poursuivant leurs études ». Montants des revenus 2025 : la loi de finances 2026 a gardé la réduction, celle de 2027 peut encore la changer.",
   },
   emploi_domicile: {
+    source: "brochure_ir",
     title: "Emploi à domicile",
     text: "Ménage, soutien scolaire, garde d'enfant à domicile, jardinage, aide aux personnes âgées : crédit d'impôt de 50 % des dépenses, aides déduites, dans la limite de 12 000 € par an, plus 1 500 € par enfant à charge ou par membre du foyer de plus de 65 ans (15 000 € au plus ; la première année, 15 000 € et jusqu'à 18 000 €). Un crédit est remboursé même si tu ne paies pas d'impôt.",
     example: "2 400 € de ménage déclarés en CESU : 1 200 € de crédit.",
     where: "Attestation fiscale du CESU ou de l'organisme (février). Annexe 2042 RICI, case 7DB (7DQ la première année). L'avance immédiate déjà perçue est préremplie.",
   },
   garde_enfant: {
+    source: "brochure_ir",
     title: "Garde d'un jeune enfant hors du domicile",
     text: "Crèche, micro-crèche, assistante maternelle, garderie : crédit de 50 % des frais retenus dans la limite de 3 500 € par enfant de moins de 6 ans au 1er janvier (1 750 € de crédit au plus), hors repas et après déduction du complément de libre choix (CMG) de la CAF. Remboursé même sans impôt.",
     example: "4 200 € de crèche, 600 € de CMG : 3 500 € retenus, 1 750 € de crédit.",
     where: "Attestation annuelle de la crèche, ou relevé Pajemploi. Annexe 2042 RICI, cases 7GA, 7GB, 7GC (une par enfant).",
   },
   dons: {
+    source: "brochure_ir",
     title: "Dons aux associations",
     text: "Réduction de 66 % des dons aux organismes d'intérêt général, dans la limite de 20 % du revenu imposable. 75 % jusqu'à 2 000 € pour les organismes d'aide aux personnes en difficulté (repas, logement, soins). Une réduction ne peut pas dépasser ton impôt et n'est pas remboursée.",
     example: "200 € aux Restos du cœur et 100 € à une autre association : 150 € + 66 € = 216 € d'impôt en moins.",
     where: "Reçus fiscaux des associations. Annexe 2042 RICI, cases 7UD (75 %) et 7UF (66 %).",
   },
   foncier_micro: {
+    source: "brochure_ir",
     title: "Loyers au micro-foncier",
     text: "Jusqu'à 15 000 € de loyers bruts dans l'année (location vide), tu déclares le brut et les impôts retirent 30 % pour les charges. Les charges récupérables payées par le locataire ne comptent pas.",
     example: "800 € de loyer par mois : 9 600 € en case 4BE, imposés sur 6 720 €.",
     where: "Tes quittances ou tes relevés. Déclaration 2042, rubrique « Revenus fonciers », case 4BE.",
   },
   foncier_option_reel: {
+    source: "brochure_ir",
     title: "Régime réel des revenus fonciers",
     text: "Au réel, tu déduis tes vraies charges : intérêts et assurance d'emprunt, taxe foncière, assurance, travaux, frais de gestion. Intéressant si elles dépassent 30 % des loyers, souvent les premières années d'un crédit. Le choix vaut pour 3 ans.",
     example: "9 600 € de loyers, 4 300 € d'intérêts et d'assurance : 5 280 € imposés au lieu de 6 720 €.",
     where: "Déclaration 2044, puis case 4BA de la 2042. Intérêts : tableau d'amortissement ou attestation annuelle de la banque.",
   },
   foncier_reel: {
+    source: "brochure_ir",
     title: "Loyers au régime réel",
     text: "Au-delà de 15 000 € de loyers bruts, la déclaration 2044 est obligatoire : on y déclare les loyers et on déduit les charges réelles.",
     where: "Déclaration 2044 (en ligne, rubrique « Revenus fonciers »), résultat reporté en 4BA.",
   },
   dividendes: {
+    source: ["revenus_mobiliers", "brochure_ir"],
     title: "Dividendes préremplis",
     text: "Ta banque française déclare tes dividendes et coupons, et a déjà retenu un acompte de 12,8 % (sauf dispense). Vérifie le prérempli : le brut en 2DC, l'acompte en 2CK.",
     where: "Imprimé fiscal unique (IFU) envoyé par ta banque en février, rubrique « Revenus de capitaux mobiliers ».",
   },
   dividendes_etranger: {
+    source: "brochure_ir",
     title: "Dividendes d'un courtier étranger",
     text: "Un courtier sans IFU français (Trade Republic Allemagne, Degiro, Interactive Brokers…) ne déclare rien pour toi : reporte le brut et, si tu l'as payé, l'acompte de 12,8 % (formulaire 2778-DIV).",
     example: "300 € de dividendes bruts en 2026 : 300 € en case 2DC.",
     where: "Relevé fiscal annuel du courtier. Cases 2DC (dividendes), 2TR (intérêts), 2CK (acompte payé).",
   },
   option_bareme: {
+    source: ["revenus_mobiliers", "brochure_ir"],
     title: "Option pour le barème (case 2OP)",
     text: "Par défaut, dividendes et intérêts sont taxés à 12,8 % (plus les prélèvements sociaux). L'option pour le barème applique ta tranche, avec un abattement de 40 % sur les dividendes : gagnante si ta tranche est de 0 ou 11 %. Elle vaut pour tous les revenus de placement du foyer de l'année. Depuis la loi de finances 2026, elle n'est plus irrévocable.",
     example: "1 000 € de dividendes, tranche à 11 % : 66 € au barème au lieu de 128 €.",
     where: "Déclaration 2042, case 2OP. Le simulateur d'impôts permet de comparer avant de cocher.",
   },
   crypto_2086: {
+    source: "brochure_ir",
     title: "Ventes de cryptos (2086)",
     text: "Chaque vente de cryptos contre des euros ou un bien se déclare sur le formulaire 2086 ; le total va en case 3AN (plus-value) ou 3BN (moins-value). Pas d'impôt si le total des ventes de l'année ne dépasse pas 305 €, mais la 2086 se joint quand même. Les échanges entre cryptos ne sont pas imposables.",
     where: "Mes cryptos › Déclarer : Thunes a préparé chaque ligne du formulaire.",
   },
   crypto_3cn: {
+    source: ["crypto", "brochure_ir"],
     title: "Option pour le barème des cryptos (3CN)",
     text: "La plus-value crypto est taxée à 12,8 % par défaut. Si ta tranche est plus basse, l'option 3CN applique le barème, indépendamment de l'option 2OP des dividendes. Elle porte sur toutes les ventes de cryptos du foyer de l'année et ne se retire pas une fois la déclaration faite.",
     where: "Annexe 2042 C, case 3CN.",
   },
   crypto_3916bis: {
+    source: ["crypto", "brochure_ir"],
     title: "Comptes crypto à l'étranger (3916-bis)",
     text: "Un compte ouvert sur une plateforme étrangère (Coinbase, Binance, Kraken…) se déclare chaque année, même sans vente et même vide. L'oubli coûte 750 € par compte (1 500 € au-delà de 50 000 €). Un portefeuille personnel (Ledger, Metamask) ne se déclare pas.",
     where: "Sur impots.gouv.fr, Annexes › « 3916-3916 bis », et case 8UU cochée. Mes cryptos › Déclarer pré-remplit chaque compte.",
   },
   comptes_etranger: {
+    source: "brochure_ir",
     title: "Comptes à l'étranger (3916)",
     text: "Tout compte bancaire, de paiement ou titres ouvert, utilisé ou fermé à l'étranger dans l'année se déclare, même sans argent dessus (Revolut, N26, Trade Republic, Wise, PayPal…). Même avec un IBAN français, déclare en cas de doute : c'est gratuit, l'oubli coûte 1 500 € par compte.",
     where: "Sur impots.gouv.fr, Annexes › « 3916-3916 bis », et case 8UU cochée. Il faut le nom et l'adresse de l'établissement et le numéro du compte.",
   },
   frais_reels: {
+    source: "brochure_ir",
     title: "Frais réels ou abattement de 10 %",
     text: "Par défaut, 10 % de ton salaire sont retirés pour tes frais professionnels. Si tes frais réels sont plus élevés (trajets, repas, double résidence, déménagement pour un nouvel emploi), déclare-les à la place, avec justificatifs. Choix par personne.",
     example: "15 km aller (30 km aller-retour) par jour en voiture de 5 CV, 218 jours : 6 540 km, environ 3 730 € de frais kilométriques.",
     where: "Déclaration 2042, cases 1AK (déclarant 1) et 1BK (déclarant 2). Barème kilométrique sur impots.gouv.fr.",
   },
   salaires: {
+    source: "brochure_ir",
     title: "Salaires préremplis",
     text: "Ton employeur déclare ton net imposable : vérifie qu'il correspond à tes bulletins. Les heures supplémentaires exonérées (jusqu'à 7 500 €) ont leur propre case (1GH).",
     where: "Bulletin de décembre, ligne « cumul net imposable ». Cases 1AJ (déclarant 1), 1BJ (déclarant 2).",
   },
   pensions: {
+    source: "brochure_ir",
     title: "Retraite préremplie",
     text: "Les caisses de retraite déclarent tes pensions, complémentaires comprises. Vérifie le total ; une pension étrangère n'est pas préremplie.",
     where: "Relevé fiscal annuel de chaque caisse (février), ou info-retraite.fr. Cases 1AS (déclarant 1), 1BS (déclarant 2).",
   },
   pension_recue: {
+    source: "brochure_ir",
     title: "Pension alimentaire reçue",
     text: "Une pension alimentaire reçue (ex-conjoint, parent) est imposable chez celui qui la reçoit, et elle n'est jamais préremplie.",
     example: "250 € par mois reçus pour toi : 3 000 € en case 1AO.",
     where: "Tes relevés, le jugement ou la convention. Déclaration 2042, cases 1AO (déclarant 1) et 1BO (déclarant 2).",
   },
   interets_etranger: {
+    source: "brochure_ir",
     title: "Intérêts d'un compte à l'étranger",
     text: "Les intérêts versés par une banque ou un courtier étranger (Revolut, Trade Republic, N26…) ne sont pas préremplis : déclare-les toi-même.",
     example: "120 € d'intérêts Trade Republic en 2026 : 120 € en case 2TR.",
     where: "Relevé fiscal annuel de l'établissement. Case 2TR ; 2CK seulement pour l'acompte que tu as payé (formulaire 2778).",
   },
   plus_values_etranger: {
+    source: "brochure_ir",
     title: "Plus-values d'un compte-titres étranger",
     text: "Un courtier étranger ne calcule pas ta plus-value pour les impôts : fais-le au prix moyen d'achat de chaque titre, après frais.",
     where: "Formulaire 2074 si besoin, puis cases 3VG (gain) ou 3VH (perte) de la 2042.",
   },
   syndicat: {
+    source: "brochure_ir",
     title: "Cotisations syndicales",
     text: "Crédit d'impôt de 66 % des cotisations versées à un syndicat de salariés, dans la limite de 1 % de tes salaires. Pas cumulable avec les frais réels (elles sont alors à inclure dans tes frais).",
     example: "180 € de cotisations : 119 € de crédit.",
     where: "Reçu du syndicat. Annexe 2042 RICI, cases 7AC (déclarant 1), 7AE (déclarant 2).",
   },
   case_t: {
+    source: "brochure_ir",
     title: "Case T : parent isolé",
     text: "Tu vis seul(e) avec au moins un enfant à charge : la case T donne une demi-part supplémentaire. Elle est interdite si tu vis en couple, même sans être marié(e).",
     where: "Déclaration 2042, situation du foyer, case T.",
   },
   concubins: {
+    source: "brochure_ir",
     title: "Couple non marié ni pacsé",
     text: "En concubinage, chacun fait sa déclaration. Un enfant ne peut être rattaché qu'à un seul parent : comparez les deux, ce n'est pas toujours le plus imposé qui y gagne le plus.",
     where: "Chacun sur son espace impots.gouv.fr.",
@@ -860,20 +937,24 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
 
 export const PER_HELP = {
   verdict: {
+    source: ["per", "brochure_ir"],
     title: "Le PER est-il intéressant pour toi ?",
     text: "Thunes calcule ce que ton impôt baisserait vraiment (décote, quotient familial et réductions d'impôt compris), puis compare, pour le même effort, ce qu'il te resterait à la retraite après impôt avec un PER, un PEA et une assurance vie. Le PER n'est conseillé que s'il fait nettement mieux (au moins 10 %) : sinon, l'argent bloqué jusqu'à la retraite ne vaut pas la peine.",
     example: "Seul, 45 000 € de revenu imposable : 4 500 € versés, 1 350 € d'impôt en moins. À la retraite (tranche à 11 %), environ 23 % de plus qu'avec un PEA.",
   },
   saving: {
+    source: ["per", "brochure_ir"],
     title: "Économie d'impôt",
     text: "La différence entre ton impôt sans le versement et avec, calculée tranche par tranche sur l'impôt que tu paies vraiment : après décote et réductions d'impôt. Un impôt inférieur à 61 € n'est pas réclamé. Les crédits d'impôt (emploi à domicile, garde d'enfant) sont remboursés de toute façon et ne comptent pas.",
   },
   useful: {
+    source: ["per", "brochure_ir"],
     title: "Montant utile",
     text: "Au-delà, ton revenu passe dans la tranche du dessous : chaque euro versé en plus ne fait presque plus baisser l'impôt, alors qu'il sera imposé à la sortie. Thunes s'arrête là, même si ton plafond permet de verser plus.",
     example: "45 000 € de revenu imposable, seul : utile jusqu'à environ 15 400 €, ce qui ramène le revenu à 29 579 €, bas de la tranche à 30 %.",
   },
   compare: {
+    source: ["per", "brochure_ir"],
     title: "Comparaison à effort égal",
     text: "Pour le PER, ce que tu verses moins l'impôt évité ; pour le PEA et l'assurance vie, ce même effort placé directement. Même rendement supposé (4 % par an) jusqu'à ta retraite : seule la fiscalité change. À la sortie, le PER impose les versements déduits à ta tranche d'alors et les gains à 31,4 % ; le PEA prélève 18,6 % sur les gains après 5 ans ; l'assurance vie 17,2 % plus 7,5 % au-delà de l'abattement après 8 ans.",
   },
@@ -897,25 +978,30 @@ export const CRYPTO_HELP = {
     where: "Coinbase : Profil › Relevés › Générer un rapport › Historique des transactions (CSV). Binance : Commandes › Historique des transactions › Générer tous les relevés, depuis la création du compte (une année par fichier si besoin).",
   },
   latent: {
+    source: "crypto",
     title: "Plus-value latente",
     text: "Ce que tu gagnerais si tu vendais tout aujourd'hui : valeur actuelle de toutes tes cryptos moins le prix d'acquisition restant (ce que tu as payé en euros, diminué de la part déjà « consommée » par tes ventes passées). C'est la méthode fiscale française : un seul portefeuille, toutes plateformes confondues.",
     example: "Tu as payé 10 000 €, déjà vendu une partie dont 2 000 € de prix d'acquisition ; tout vaut 15 000 € : 15 000 − 8 000 = 7 000 € de plus-value latente.",
   },
   acquisition: {
+    source: "crypto",
     title: "Prix total d'acquisition",
     text: "La somme payée en euros (frais compris) pour tous tes achats de cryptos, sur toutes les plateformes, depuis le premier. Les échanges crypto contre crypto (stablecoins comme USDC ou USDT compris) ne le changent pas. Il baisse après chaque vente ou don de la « fraction de capital initial » cédée. Staking et airdrops comptent pour 0 €.",
   },
   exemption: {
+    source: "crypto",
     title: "Seuil de 305 €",
     text: "Si le total des ventes contre des euros (et paiements en crypto) de l'année ne dépasse pas 305 € pour tout le foyer fiscal (conjoint compris), les plus-values de l'année sont exonérées. C'est le total des prix de vente qui compte, pas le gain. Les échanges entre cryptos et les dons n'entrent pas dans ce total.",
     example: "Ventes de 120 € et 150 € dans l'année : 270 € ≤ 305 €, exonéré. Le formulaire 2086 se joint quand même à la déclaration (brochure officielle de l'impôt sur le revenu).",
   },
   portfolio: {
+    source: "crypto",
     title: "Valeur globale du portefeuille (ligne 212)",
     text: "La valeur de toutes tes cryptos, toutes plateformes et portefeuilles personnels confondus, juste avant la vente. Thunes la calcule avec les cours du jour ; tu peux la corriger si tu as un chiffre plus précis.",
     where: "Les plateformes n'affichent pas toujours l'historique de la valeur : utilise un cours de clôture du jour (CoinGecko, CoinMarketCap) multiplié par tes quantités.",
   },
   ownWallet: {
+    source: "crypto",
     text: "Envoi vers un portefeuille à toi (Ledger, Metamask…) : les cryptos restent dans ton portefeuille global, ce n'est pas une vente. Un portefeuille personnel ne se déclare pas sur le 3916-bis.",
   },
   extPrice: {
@@ -924,6 +1010,7 @@ export const CRYPTO_HELP = {
     example: "0,05 BTC achetés 1 500 € sur une autre plateforme : saisis 1 500.",
   },
   platformEntity: {
+    source: "crypto",
     title: "Organisme qui tient le compte",
     text: "Le nom et l'adresse de la société avec laquelle tu as signé (dans les conditions d'utilisation ou en bas des relevés). C'est elle qui détermine si le compte est « à l'étranger ».",
     where: "Coinbase : Coinbase Luxembourg S.A., 22-24 boulevard Royal, L-2449 Luxembourg (depuis 2025 ; avant : Coinbase Europe Ltd, Dublin, Irlande). Binance : regarde l'entité indiquée dans tes conditions d'utilisation.",
@@ -934,10 +1021,12 @@ export const CRYPTO_HELP = {
     where: "Binance : Profil, sous ton pseudo. Coinbase : Paramètres › Profil.",
   },
   opened: {
+    source: "crypto",
     title: "Ouverture et clôture",
     text: "Date d'ouverture du compte (ta première opération à défaut). Laisse « clôture » vide si le compte est toujours ouvert : il se déclare chaque année, même vide ou sans opération.",
   },
   simulate: {
+    source: "crypto",
     title: "Et si je vendais ?",
     text: "Montant que tu envisages de vendre contre des euros. Thunes applique la formule officielle avec la valeur actuelle du portefeuille.",
     example: "Vendre 2 000 € quand le portefeuille vaut 10 000 € et le prix d'acquisition restant 6 000 € : plus-value = 2 000 − 6 000 × 2 000 / 10 000 = 800 €.",
@@ -1056,20 +1145,24 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
     example: "« Graphisme », « Cours de yoga », « Location meublée ».",
   },
   regime: {
+    source: ["micro_cotisations", "micro_seuils"],
     title: "Type d'activité",
     text: "Il fixe les cotisations URSSAF, l'abattement pour l'impôt et les plafonds. Vente : tu revends des marchandises, tu fais de la restauration ou de l'hébergement. Prestations commerciales ou artisanales : tu vends un service manuel, commercial ou artisanal (BIC). Libéral : tu vends un savoir-faire intellectuel (conseil, informatique, formation, création). Au réel : tu n'es pas en micro-entreprise, un comptable établit ton bénéfice.",
     where: "Sur ton attestation d'immatriculation (avis de situation Insee ou extrait du registre national des entreprises), et en haut de ta déclaration sur autoentrepreneur.urssaf.fr.",
   },
   artisan: {
+    source: "cfp",
     title: "Activité artisanale",
     text: "Coche si tu es inscrit comme artisan (métiers manuels : coiffure, bâtiment, réparation…). La contribution à la formation professionnelle passe de 0,1 % à 0,3 % du chiffre d'affaires.",
   },
   liberatoire: {
+    source: "micro_cotisations",
     title: "Versement libératoire de l'impôt",
     text: "Option qui fait payer ton impôt sur le revenu avec tes cotisations : 1 % (vente), 1,7 % (prestations) ou 2,2 % (libéral) du chiffre d'affaires. Ce revenu n'est plus imposé au barème, mais son montant après abattement s'ajoute à tes autres revenus pour fixer leur taux (taux effectif) et compte dans ton revenu fiscal de référence. Intéressant si ta tranche d'imposition est d'au moins 11 % ; possible seulement si le revenu fiscal de référence de ton foyer de l'avant-dernière année ne dépasse pas un seuil par part, fixé chaque année.",
     where: "Sur ton compte autoentrepreneur.urssaf.fr : la ligne « versement libératoire » apparaît sur chaque déclaration si tu l'as choisi.",
   },
   vat_liable: {
+    source: "tva_franchise",
     title: "Je facture la TVA",
     text: "En micro-entreprise, tu es normalement en « franchise en base » : pas de TVA, et la mention « TVA non applicable, art. 293 B du CGI » sur tes factures. Coche si tu as dépassé le seuil ou choisi de facturer la TVA. Thunes surveille les seuils pour toi.",
   },
@@ -1084,6 +1177,7 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
     where: "Sur l'avis de situation Insee (date de début d'activité).",
   },
   rate_override: {
+    source: "micro_cotisations",
     title: "Taux de cotisations personnalisé",
     text: "À remplir seulement si ton taux n'est pas le taux normal, par exemple avec l'ACRE la première année. Laisse vide sinon : Thunes applique le barème de l'année d'encaissement (2026 : 12,3 % vente, 21,2 % prestations, 25,6 % libéral, 23,2 % Cipav).",
     where: "Sur ta dernière déclaration URSSAF, le taux appliqué à ton chiffre d'affaires.",
@@ -1113,6 +1207,7 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
     where: "Ligne « Total HT » de la facture.",
   },
   vat_cents: {
+    source: "tva_franchise",
     title: "TVA facturée",
     text: "0 en franchise en base. Sinon, le montant de TVA de la facture : il ne fait pas partie de ton chiffre d'affaires, tu le reverses à l'État.",
     where: "Ligne « TVA 20 % » de la facture.",
@@ -1158,7 +1253,7 @@ export const REVIEW_HELP = {
 /** Projets d'épargne (Objectifs › Mon plan d'épargne). */
 export const PROJECT_HELP = {
   name: { title: "Nom du projet", text: "Ce que tu veux financer, en clair : il apparaît dans ton plan d'épargne et dans les alertes.", example: "« Voyage au Japon », « Apport maison », « Voiture de Léa »." },
-  target: { title: "Montant à réunir", text: "La somme dont tu auras besoin à la date du projet, en euros d'aujourd'hui. Pour un achat immobilier, l'apport couvre en général au moins les frais de notaire et de garantie (8 à 10 % du prix dans l'ancien).", example: "Voyage de 3 semaines pour deux : 6 000 €. Apport pour un appartement à 250 000 € : 25 000 €." },
+  target: { source: "notaire", title: "Montant à réunir", text: "La somme dont tu auras besoin à la date du projet, en euros d'aujourd'hui. Pour un achat immobilier, l'apport couvre en général au moins les frais de notaire et de garantie (8 à 10 % du prix dans l'ancien).", example: "Voyage de 3 semaines pour deux : 6 000 €. Apport pour un appartement à 250 000 € : 25 000 €." },
   date: { title: "Pour quand ?", text: "La date à laquelle l'argent doit être disponible. Elle donne l'effort mensuel nécessaire et le bon placement : plus elle est proche, plus l'argent doit être à l'abri des baisses. Laisse vide si tu n'as pas de date.", example: "Départ en juillet 2027 : choisis le 1er juin 2027 pour avoir l'argent avant de réserver." },
   funding: { title: "Où est l'argent du projet ?", text: "Un compte entier dédié au projet (sa valeur fait foi, mise à jour par tes relevés), une part d'un compte que tu partages avec autre chose (tu indiques combien est réservé), ou aucun compte précis (tu notes ce qui est de côté).", example: "Un LDDS ouvert pour le voyage : compte entier. 4 000 € du Livret A pour la voiture : part réservée." },
   saved: { title: "Déjà mis de côté", text: "Ce qui est déjà réservé au projet. Ensuite, le bouton « J'ai mis de côté » l'augmente à chaque virement. Cet argent n'est plus compté dans ton épargne de précaution.", example: "Tu as 10 000 € sur ton Livret A, dont 3 000 € pour le voyage : saisis 3 000 €." },
@@ -1192,6 +1287,7 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     where: "Relevé de carrière, ligne « total des trimestres » ou « durée d'assurance ».",
   },
   points: {
+    source: "agirc_arrco",
     title: "Points Agirc-Arrco",
     text: "La retraite complémentaire des salariés du privé se compte en points. Chaque point vaut 1,4587 € de pension par an (depuis le 1er novembre 2026).",
     example: "4 800 points × 1,4587 € = 7 002 € par an, soit 583 € brut par mois.",
@@ -1215,11 +1311,13 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     where: "Fiche de paie, ligne « traitement brut » ou « traitement indiciaire ».",
   },
   stop_age: {
+    source: "retraite_age",
     title: "Âge d'arrêt de ton activité",
     text: "Si tu arrêtes de travailler avant de demander ta retraite (indépendance financière, rupture, expatriation), tu valides moins de trimestres et de points. Vide : tu travailles jusqu'au départ.",
     example: "Arrêt à 55 ans, départ à 67 ans pour éviter la décote.",
   },
   claim_age: {
+    source: "retraite_age",
     title: "Âge de départ",
     text: "Avant l'âge du taux plein, une décote réduit la pension à vie ; après, une surcote l'augmente de 1,25 % par trimestre. À 67 ans, le taux plein est automatique.",
     example: "4 trimestres manquants à 64 ans : base réduite de 2,5 points (47,5 % au lieu de 50 %) et complémentaire de 4 %.",
@@ -1253,6 +1351,7 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     example: "2 600 € brut ≈ 2 360 € nets.",
   },
   replacement: {
+    source: "pass",
     title: "Taux de remplacement",
     text: "Ta pension nette comparée à ton salaire net actuel. Les salariés du privé touchent souvent 60 à 75 % de leur dernier salaire ; moins quand le salaire dépasse le plafond de la Sécurité sociale (4 005 € brut par mois en 2026).",
     example: "Pension de 2 100 € pour un salaire de 3 000 € : 70 %.",
@@ -1266,6 +1365,7 @@ export const PASSIVE_HELP: Record<string, HelpEntry> = {
     text: "Ce que ton patrimoine te rapporte sans que tu travailles : intérêts des livrets, loyers encaissés, dividendes et coupons. Les plus-values des placements ne sont pas comptées : elles ne se touchent qu'en vendant.",
   },
   quinzaine: {
+    source: ["livret_a", "lep"],
     title: "Intérêts calculés à la quinzaine",
     text: "Sur les livrets réglementés, les banques comptent les intérêts par quinzaine : du 1er au 15 et du 16 à la fin du mois. Un versement rapporte à partir de la quinzaine suivante ; un retrait cesse de rapporter dès le début de sa quinzaine. Les intérêts de l'année sont versés le 31 décembre et rapportent à leur tour l'année suivante.",
     example: "5 000 € versés le 15 mars rapportent dès le 16 mars ; versés le 16, ils attendent le 1er avril.",
@@ -1285,6 +1385,7 @@ export const PASSIVE_HELP: Record<string, HelpEntry> = {
     text: "Les dividendes lus sur tes avis BoursoBank et relevés de coupons (fiche du PEA ou du compte-titres), puis les opérations classées « Dividendes ». Les montants sont nets : ce qui est arrivé sur le compte, après retenues et prélèvements.",
   },
   coverage: {
+    source: ["revenus_mobiliers", "brochure_ir"],
     title: "Part de tes dépenses couvertes",
     text: "Revenus passifs attendus sur les 12 prochains mois, après impôts et charges, divisés par tes dépenses de référence (les mêmes que pour l'épargne de précaution et l'indépendance financière). Les loyers perdent un forfait de 20 % de charges puis l'impôt du micro-foncier à ta tranche (plus 17,2 % de prélèvements sociaux) ; les intérêts imposables perdent la flat tax. À 100 %, ton patrimoine paie déjà ton train de vie sans y toucher.",
     example: "Un studio loué 750 € par mois rapporte environ 370 € nets à la tranche de 30 % : pour 2 000 € de dépenses, il en couvre 18 %, pas 37 %.",
