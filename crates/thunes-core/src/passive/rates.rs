@@ -9,8 +9,9 @@ use crate::model::AccountKind;
 use crate::projection::pel_rate;
 use crate::securities::perf::livret_a_rate;
 
-/// Taux du LEP avec leur date d'effet (depuis 2020 d'après les arrêtés publiés ;
-/// avant, ordre de grandeur suffisant pour des intérêts anciens).
+/// Taux du LEP avec leur date d'effet. Depuis août 2010 : tableau des anciens
+/// taux de service-public.fr (F2367), vérifié le 06/12/2026 ; avant, ordre de
+/// grandeur suffisant pour des intérêts anciens.
 pub const LEP_RATES: &[((i32, u32), f64)] = &[
     ((2008, 8), 0.0550),
     ((2009, 2), 0.0400),
@@ -20,9 +21,8 @@ pub const LEP_RATES: &[((i32, u32), f64)] = &[
     ((2011, 2), 0.0250),
     ((2011, 8), 0.0275),
     ((2013, 2), 0.0225),
-    ((2013, 8), 0.0175),
-    ((2014, 8), 0.0150),
-    ((2015, 8), 0.0125),
+    ((2013, 8), 0.0150),
+    ((2014, 8), 0.0125),
     ((2020, 2), 0.0100),
     ((2022, 2), 0.0220),
     ((2022, 8), 0.0460),

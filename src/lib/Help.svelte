@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import { helpFor, type HelpCtx, type HelpKey, type HelpEntry } from "./help";
+  import { SOURCES_CHECKED_ON, sourcesOf } from "./sources";
 
   /**
    * Petit « ? » à côté d'un libellé : un clic (ou Entrée) affiche l'explication du champ,
@@ -8,6 +10,7 @@
   let { topic, ctx = {}, entry = null, label = "" }: { topic?: HelpKey; ctx?: HelpCtx; entry?: HelpEntry | null; label?: string } = $props();
 
   const h = $derived(entry ?? (topic ? helpFor(topic, ctx) : null));
+  const sources = $derived(sourcesOf(h?.source));
   let open = $state(false);
   let btn: HTMLButtonElement | undefined = $state();
   let pos = $state({ top: 0, left: 0, above: false });
@@ -59,11 +62,19 @@
       if (open && !(e.relatedTarget as HTMLElement | null)?.closest?.(`#${id}`)) open = false;
     }}>?</button>
   {#if open}
-    <div {id} class="bubble" role="tooltip" class:above={pos.above} style:top="{pos.top}px" style:left="{pos.left}px">
+    <div {id} class="bubble" role="dialog" aria-label={h.title || label || "Aide"} class:above={pos.above} style:top="{pos.top}px" style:left="{pos.left}px">
       {#if h.title}<strong>{h.title}</strong>{/if}
       <p>{h.text}</p>
       {#if h.example}<p class="ex"><span>Exemple</span> {h.example}</p>{/if}
       {#if h.where}<p class="where"><span>Où le trouver</span> {h.where}</p>{/if}
+      {#if sources.length}
+        <div class="src">
+          <span>Source officielle{sources.length > 1 ? "s" : ""}, vérifiée le {SOURCES_CHECKED_ON}</span>
+          {#each sources as s (s.id)}
+            <button type="button" class="srclink" title={s.url} onclick={() => openUrl(s.url).catch(() => {})}>{s.label}<small>{s.site} ↗</small></button>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
 {/if}
@@ -118,5 +129,22 @@
     letter-spacing: 0.04em;
     color: var(--text-secondary);
   }
-  .ex, .where { padding-top: 6px; border-top: 1px solid var(--border); }
+  .ex, .where, .src { padding-top: 6px; border-top: 1px solid var(--border); }
+  .src { display: flex; flex-direction: column; gap: 4px; }
+  .srclink {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--link);
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .srclink:hover { text-decoration: underline; }
+  .srclink:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  .srclink small { font-size: 12px; color: var(--text-secondary); }
 </style>
