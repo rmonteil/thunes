@@ -1,7 +1,7 @@
 // Navigation partagée : n'importe quel écran (ou la palette Ctrl+K) peut ouvrir
 // une page, un onglet, ou les opérations déjà filtrées.
 
-export type View = "accueil" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import";
+export type View = "accueil" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "assistant";
 export type PatrimoineTab = "vue" | "comptes" | "immobilier" | "crypto";
 export type BudgetTab = "flux" | "bilan" | "operations" | "commun";
 /** Revenus et impôt (v0.45) : l'impôt, le salaire, les factures et ce que rapporte le patrimoine. */
