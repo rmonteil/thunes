@@ -110,6 +110,20 @@ pub fn message(items: &[&Gap]) -> Option<(String, String)> {
     }
 }
 
+/// Ce qui remplace un montant en mode discret (même masque que l'interface).
+pub const MASK: &str = "•••• €";
+
+/// Mode discret : remplace chaque montant en euros d'un texte (« 1 234,56 € »,
+/// « 3,5 k€ », « 250 €/mois ») par [`MASK`]. Sert aux notifications du bureau,
+/// qui s'affichent par-dessus tout, y compris quand on montre son écran.
+pub fn mask_amounts(text: &str) -> String {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(r"[-+−]?\d(?:[\d\u{a0}\u{202f} .,]*\d)?[\s\u{a0}\u{202f}]?(?:k|M|Md|Mds)?[\s\u{a0}\u{202f}]?€").expect("motif valide")
+    });
+    re.replace_all(text, MASK).into_owned()
+}
+
 /// Agenda en clair, lisible coffre verrouillé : seulement des dates.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Agenda {
@@ -173,6 +187,14 @@ pub fn agenda(report_at: impl Fn(NaiveDate) -> Report, sent: &Sent, today: Naive
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mode_discret_masque_les_montants() {
+        use super::mask_amounts;
+        assert_eq!(mask_amounts("Il te reste 4\u{202f}312\u{a0}€ de plafond PER"), "Il te reste •••• € de plafond PER");
+        assert_eq!(mask_amounts("Versement de 250 €/mois, -1 234,56 € et 3,5 k€"), "Versement de •••• €/mois, •••• € et •••• €");
+        assert_eq!(mask_amounts("Déclaration avant le 22 mai 2026, taux 3 %"), "Déclaration avant le 22 mai 2026, taux 3 %");
+    }
+
     use super::*;
     use crate::gaps::{Area, Weight};
 

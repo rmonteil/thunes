@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withAmounts } from "./discreet.svelte";
   import { parseAmount } from "./format";
   import Seg from "./Seg.svelte";
   // Compte commun : chacun saisit ses revenus du mois, on fixe le budget, et
@@ -188,12 +189,13 @@
 
   async function copySummary() {
     if (!preview || !ov) return;
-    const lines = [
-      `Compte commun — ${monthTitle(ov.month)}`,
-      `Budget : ${money0(preview.budget_cents)}${preview.balance_used_cents ? ` (solde déjà sur le compte : ${signedMoney(-preview.balance_used_cents)})` : ""}`,
-      ...preview.contributions.map((c) => `• ${nameOf(c.person_id)} : ${money(c.amount_cents)}`),
-      `Total à virer : ${money(preview.total_cents)}`,
-    ];
+    const p = preview;
+    const lines = withAmounts(() => [
+      `Compte commun — ${monthTitle(ov!.month)}`,
+      `Budget : ${money0(p.budget_cents)}${p.balance_used_cents ? ` (solde déjà sur le compte : ${signedMoney(-p.balance_used_cents)})` : ""}`,
+      ...p.contributions.map((c) => `• ${nameOf(c.person_id)} : ${money(c.amount_cents)}`),
+      `Total à virer : ${money(p.total_cents)}`,
+    ]);
     try {
       await navigator.clipboard.writeText(lines.join("\n"));
       copied = true;
