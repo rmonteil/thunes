@@ -171,6 +171,8 @@ fn as_op(r: &OperationRow) -> crate::finance::categorize::Operation {
         counterparty: r.counterparty.clone(),
         amount_cents: r.amount_cents,
         category: r.category,
+        splits: vec![],
+        split: None,
     }
 }
 
@@ -199,6 +201,7 @@ pub fn review(
             r.id > state.since_id
                 && r.date >= from
                 && r.category.is_none()
+                && r.splits.is_empty()
                 && **c != OpCategory::Interne
                 && !reviewed.contains(&r.id)
                 && allowed.contains(&r.account_id)
@@ -216,7 +219,7 @@ pub fn review(
         operations: pending
             .iter()
             .take(limit)
-            .map(|(r, c)| LedgerOp { row: (*r).clone(), category_key: category_key(c), manual: false })
+            .map(|(r, c)| LedgerOp { row: (*r).clone(), category_key: category_key(c), manual: false, parts: vec![], split_by_rule: false })
             .collect(),
         suggestions: rule_suggestions(rows, rules, &state.dismissed),
     }
@@ -239,6 +242,8 @@ mod tests {
             source: "banque".into(),
             category: cat,
             note: String::new(),
+            splits: vec![],
+            tags: vec![],
         }
     }
 

@@ -24,11 +24,15 @@ impl Store {
     }
 
     /// Opérations de tous les comptes depuis une date, les plus anciennes d'abord.
+    ///
+    /// Une opération ventilée (à la main ou par une règle à parts) est rendue
+    /// en autant d'opérations que de parts, chacune avec sa catégorie : tous
+    /// les indicateurs comptent ainsi les parts sans traitement particulier.
     pub fn operations_since(&self, since: NaiveDate) -> Result<Vec<Operation>> {
         let mut stmt = self.conn.prepare(
             // Libellé et contrepartie, comme la page Opérations : une opération a la
             // même catégorie sur tous les écrans.
-            "SELECT account_id, date, label, counterparty, amount_cents, category
+            "SELECT account_id, date, label, counterparty, amount_cents, category, splits
              FROM operations WHERE date >= ?1 ORDER BY date, id",
         )?;
         let rows = stmt.query_map(params![since.format("%Y-%m-%d").to_string()], |r| {
@@ -39,9 +43,13 @@ impl Store {
                 counterparty: r.get(3)?,
                 amount_cents: r.get(4)?,
                 category: super::operations::parse_category(r.get(5)?),
+                splits: super::operations::parse_splits(r.get(6)?),
+                split: None,
             })
         })?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        let ops: Vec<Operation> = rows.collect::<std::result::Result<_, _>>()?;
+        let rules = self.finance_profile()?.category_rules;
+        Ok(crate::finance::split::expand_splits(ops, &rules))
     }
 }
 

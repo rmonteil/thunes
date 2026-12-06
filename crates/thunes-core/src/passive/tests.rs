@@ -25,7 +25,7 @@ fn val(account_id: i64, date: &str, value: Cents) -> Valuation {
 }
 
 fn op(account_id: i64, date: &str, label: &str, amount: Cents) -> Operation {
-    Operation { account_id, date: d(date), label: label.into(), counterparty: None, amount_cents: amount, category: None }
+    Operation { account_id, date: d(date), label: label.into(), counterparty: None, amount_cents: amount, category: None, splits: vec![], split: None }
 }
 
 fn div(account_id: i64, date: &str, net: Cents, tax: Cents) -> SecTx {

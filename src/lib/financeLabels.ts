@@ -122,7 +122,7 @@ export function keyToCategory(key: string): OpCategory {
   }
   return { type: key } as OpCategory;
 }
-export const keyLabel = (key: string) => categoryLabel(keyToCategory(key));
+export const keyLabel = (key: string) => (key === "ventilee" ? "Ventilée" : categoryLabel(keyToCategory(key)));
 
 /** Montant mensuel d'une ligne de budget, quelle que soit sa fréquence. */
 export const PER_YEAR: Record<Frequency, number> = { mensuel: 12, trimestriel: 4, annuel: 1 };
