@@ -74,7 +74,12 @@ pub struct Rule {
     /// Seulement les opérations de ce compte.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<i64>,
+    /// Catégorie, ou catégorie du reste quand la règle ventile l'opération.
     pub category: OpCategory,
+    /// Parts découpées avant le reste (pourcentage ou montant fixe) : la règle
+    /// ventile alors chaque opération trouvée sur plusieurs catégories.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shares: Vec<super::split::RuleShare>,
 }
 
 impl Rule {
@@ -89,6 +94,7 @@ impl Rule {
             max_cents: None,
             account_id: None,
             category,
+            shares: vec![],
         }
     }
 
@@ -114,7 +120,7 @@ impl Rule {
         {
             return bad("le montant minimum dépasse le montant maximum");
         }
-        Ok(())
+        super::split::validate_shares(&self.shares)
     }
 
     /// Même cible (motif, comparaison, conditions) : une seule règle à la fois.
@@ -161,6 +167,7 @@ struct Compiled {
     max: Option<Cents>,
     account: Option<i64>,
     category: OpCategory,
+    shares: Vec<super::split::RuleShare>,
 }
 
 impl Compiled {
@@ -174,6 +181,7 @@ impl Compiled {
             max: r.max_cents,
             account: r.account_id,
             category: r.category,
+            shares: r.shares.clone(),
         }
     }
 
@@ -235,6 +243,12 @@ pub struct Operation {
     /// Catégorie choisie à la main : prioritaire sur toutes les règles.
     #[serde(default)]
     pub category: Option<OpCategory>,
+    /// Ventilation saisie à la main (vide sinon). Lue par `split::expand_splits`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub splits: Vec<super::split::SplitPart>,
+    /// Part d'une opération ventilée (posé par `split::expand_splits`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<super::split::SplitInfo>,
 }
 
 impl Operation {
@@ -581,6 +595,15 @@ impl Categorizer {
         self.by_builtin(&o.full_label())
     }
 
+    /// Parts de l'opération si la règle qui la classe la ventile.
+    pub fn rule_split(&self, o: &Operation) -> Option<Vec<(Cents, OpCategory)>> {
+        let r = self.user.iter().find(|r| r.matches(&o.label, o.counterparty.as_deref(), o.amount_cents, o.account_id))?;
+        if r.shares.is_empty() || o.amount_cents == 0 {
+            return None;
+        }
+        Some(super::split::share_amounts(o.amount_cents, &r.shares, r.category))
+    }
+
     /// Catégorise des opérations de plusieurs comptes ; détecte les virements internes.
     pub fn categorize(&self, ops: &[Operation]) -> Vec<OpCategory> {
         let mut cats: Vec<OpCategory> =
@@ -829,7 +852,7 @@ mod tests {
     }
 
     fn op(account_id: i64, date: &str, label: &str, amount_cents: Cents) -> Operation {
-        Operation { account_id, date: d(date), label: label.into(), counterparty: None, amount_cents, category: None }
+        Operation { account_id, date: d(date), label: label.into(), counterparty: None, amount_cents, category: None, splits: vec![], split: None }
     }
 
     #[test]

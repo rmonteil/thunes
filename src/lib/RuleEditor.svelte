@@ -21,7 +21,7 @@
   import SavedBadge from "./SavedBadge.svelte";
   import { RULE_HELP as H } from "./help";
   import { MATCH_KINDS, RULE_GROUPS, describeRule, keyLabel, keyToCategory, patternSuggestions, ruleValue } from "./financeLabels";
-  import { amountField, date, money, parseAmount } from "./format";
+  import { amountField, date, decimalField, money, parseAmount, parseDecimal } from "./format";
 
   let {
     accounts,
@@ -59,6 +59,15 @@
   let accountId = $state<number | "">(init.account_id ?? "");
   let category = $state(init.category ? ruleValue(init.category) : "");
   let reclassify = $state(false);
+  /** Parts découpées avant le reste : « 20 % en Shopping », « 5 € en Loisirs ». */
+  type ShareLine = { value: string; unit: "pct" | "eur"; key: string };
+  let shares = $state<ShareLine[]>(
+    (init.shares ?? []).map((x) =>
+      x.amount_cents != null
+        ? { value: amountField(x.amount_cents), unit: "eur" as const, key: ruleValue(x.category) }
+        : { value: decimalField(x.percent ?? 0), unit: "pct" as const, key: ruleValue(x.category) },
+    ),
+  );
   let more = $state(!!(init.except || init.sens || init.min_cents != null || init.max_cents != null || init.account_id != null));
 
   let preview = $state<RulePreview | null>(null);
@@ -79,9 +88,30 @@
     return "";
   });
 
+  const shareError = $derived.by(() => {
+    let pct = 0;
+    for (const x of shares) {
+      if (!x.key) return "Choisis une catégorie pour chaque part.";
+      const v = x.unit === "pct" ? parseDecimal(x.value) : parseAmount(x.value);
+      if (v === null || v <= 0) return x.unit === "pct" ? "Pourcentage illisible : écris par exemple 20." : "Montant illisible : écris par exemple 5,90.";
+      if (x.unit === "pct") pct += v;
+    }
+    return pct > 100 ? "Les pourcentages dépassent 100 %." : "";
+  });
+  const ruleShares = $derived(
+    shares.map((x) =>
+      x.unit === "pct"
+        ? { category: keyToCategory(x.key), percent: parseDecimal(x.value) ?? 0, amount_cents: null }
+        : { category: keyToCategory(x.key), percent: null, amount_cents: parseAmount(x.value) ?? 0 },
+    ),
+  );
+  const sharesText = $derived(
+    shares.map((x) => `${x.unit === "pct" ? `${x.value.trim()} %` : `${x.value.trim()} €`} en ${keyLabel(x.key)}`).join(", "),
+  );
+
   /** Règle telle qu'elle serait enregistrée (null si incomplète). */
   const rule = $derived.by((): CategoryRule | null => {
-    if (!category || amountError) return null;
+    if (!category || amountError || shareError) return null;
     const p = pattern.trim();
     const min = amountMode === "tout" || !minText.trim() ? null : minCents;
     const max = amountMode === "tout" ? null : amountMode === "exact" ? min : maxText.trim() ? maxCents : null;
@@ -96,6 +126,7 @@
       max_cents: max,
       account_id: acc,
       category: keyToCategory(category),
+      shares: ruleShares,
     };
   });
 
@@ -104,7 +135,7 @@
       ? "Indique un texte à chercher (ou, dans « Plus de conditions », un montant ou un compte)."
       : !category
         ? "Choisis la catégorie à donner."
-        : "",
+        : shareError,
   );
 
   /** Conseils non bloquants. */
@@ -144,7 +175,7 @@
   });
 
   // Brouillon de la règle (une nouvelle, ou la modification d'une règle précise).
-  const fields = () => ({ pattern, kind, except, sens, amountMode, minText, maxText, accountId, category, reclassify, more });
+  const fields = () => ({ pattern, kind, except, sens, amountMode, minText, maxText, accountId, category, reclassify, more, shares });
   type Fields = ReturnType<typeof fields>;
   // svelte-ignore state_referenced_locally
   const ruleIndex = index;
@@ -157,6 +188,7 @@
   let pristine: Fields | null = null;
   function restore(f: Fields) {
     ({ pattern, kind, except, sens, amountMode, minText, maxText, accountId, category, reclassify, more } = f);
+    shares = f.shares ?? [];
   }
   /** Motifs tirés des libellés des opérations (non classées d'abord). */
   let suggestions = $state<ReturnType<typeof patternSuggestions>>([]);
@@ -221,8 +253,30 @@
         </div>
       </div>
 
+      {#if shares.length}
+        <fieldset class="more">
+          <legend>Répartir chaque opération <Help entry={H.shares} /></legend>
+          {#each shares as x, i (i)}
+            <div class="row">
+              <span class="money"><input class="input amount" bind:value={x.value} placeholder={x.unit === "pct" ? "20" : "5,00"} aria-label="Part {i + 1}" inputmode="decimal" /></span>
+              <select class="input unit" bind:value={x.unit} aria-label="Unité de la part {i + 1}">
+                <option value="pct">%</option>
+                <option value="eur">€</option>
+              </select>
+              <span class="muted">en</span>
+              <select class="input grow" bind:value={x.key} aria-label="Catégorie de la part {i + 1}">
+                <option value="" disabled>Catégorie…</option>
+                {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
+              </select>
+              <button type="button" class="btn ghost" aria-label="Retirer la part {i + 1}" onclick={() => shares.splice(i, 1)}>✕</button>
+            </div>
+          {/each}
+          <button type="button" class="link" onclick={() => shares.push({ value: "", unit: "pct", key: "" })}>+ Une autre part</button>
+        </fieldset>
+      {/if}
+
       <label class="field">
-        <span>Alors classer en <Help entry={H.category} /></span>
+        <span>{shares.length ? "Et le reste en" : "Alors classer en"} <Help entry={H.category} /></span>
         <select class="input" bind:value={category} aria-label="Catégorie">
           <option value="" disabled>Choisir une catégorie…</option>
           {#each RULE_GROUPS as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
@@ -273,6 +327,10 @@
         </fieldset>
       {/if}
 
+      {#if !shares.length}
+        <button type="button" class="link" onclick={() => shares.push({ value: "", unit: "pct", key: "" })}>+ Répartir sur plusieurs catégories (ex. 20 % en Shopping, le reste en Alimentation)</button>
+      {/if}
+
       {#each warnings as w}<p class="warn">⚠ {w}</p>{/each}
       {#if error}<p class="field-error">{error}</p>{/if}
 
@@ -281,7 +339,7 @@
         {#if missing}
           <p class="muted">{missing}</p>
         {:else if rule && preview}
-          <p class="summary">{describeRule(rule, accountName)} → <b>{keyLabel(category)}</b></p>
+          <p class="summary">{describeRule(rule, accountName)} → {#if shares.length}{sharesText}, le reste en {/if}<b>{keyLabel(category)}</b></p>
           {#if preview.matched === 0}
             <p class="muted">Aucune opération ne correspond pour l'instant. La règle s'appliquera aux prochaines opérations importées ou synchronisées.</p>
           {:else}
@@ -353,6 +411,7 @@
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .grow { flex: 1; min-width: 200px; }
   .kind { width: auto; flex: 0 0 auto; }
+  .unit { width: auto; flex: 0 0 auto; }
   .amount { width: 110px; }
   .more { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; margin: 0; }
   legend { font-size: 13px; padding: 0 4px; }

@@ -12,6 +12,7 @@ pub mod categorize;
 pub mod fee;
 pub mod forecast;
 pub mod profile;
+pub mod split;
 
 use std::collections::{BTreeMap, HashMap};
 
