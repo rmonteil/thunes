@@ -14,7 +14,9 @@ use crate::AppState;
 const DISMISSED_KEY: &str = "data_gaps_dismissed";
 
 fn dismissed(s: &Store) -> Result<HashSet<String>> {
-    Ok(s.get_setting(DISMISSED_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+    Ok(s.get_setting(DISMISSED_KEY)?
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default())
 }
 
 pub(crate) fn report(s: &Store, today: NaiveDate) -> Result<Report> {
@@ -23,7 +25,11 @@ pub(crate) fn report(s: &Store, today: NaiveDate) -> Result<Report> {
 
 /// Rassemble les données du rapport une seule fois ; `f` peut le rejouer à
 /// d'autres dates (agenda des rappels) en changeant `today`.
-pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::Inputs) -> T) -> Result<T> {
+pub(crate) fn with_inputs<T>(
+    s: &Store,
+    today: NaiveDate,
+    f: impl FnOnce(&gaps::Inputs) -> T,
+) -> Result<T> {
     let accounts = s.list_accounts()?;
     let valuations = s.all_valuations()?;
     let profile = s.finance_profile()?;
@@ -37,18 +43,35 @@ pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::
     let invoices = s.list_invoices()?;
     let notice = s.tax_notice()?;
     let properties = s.list_properties()?;
-    let market_deps: HashSet<String> = s.market_imports()?.into_iter().map(|m| m.departement).collect();
+    let market_deps: HashSet<String> = s
+        .market_imports()?
+        .into_iter()
+        .map(|m| m.departement)
+        .collect();
     let ops = s.operations_coverage()?;
     // Part des dépenses sans catégorie et découverts prévus : ceux des indicateurs.
-    let ind = if ops.is_empty() { None } else { Some(crate::finance::indicators_for(s, &Scope::default(), today)?) };
+    let ind = if ops.is_empty() {
+        None
+    } else {
+        Some(crate::finance::indicators_for(s, &Scope::default(), today)?)
+    };
     let unknown_share = ind.as_ref().map_or(0.0, |i| i.spending.unknown_share);
     // Verdict du moteur PER pour le rappel de fin d'année (seulement quand il sert).
-    let per_worth = if accounts.iter().any(|a| a.kind == thunes_core::model::AccountKind::Per && !a.archived) {
+    let per_worth = if accounts
+        .iter()
+        .any(|a| a.kind == thunes_core::model::AccountKind::Per && !a.archived)
+    {
         let ind_all = match &ind {
             Some(i) => Some(i.clone()),
             None => crate::finance::indicators_for(s, &Scope::default(), today).ok(),
         };
-        ind_all.and_then(|i| crate::salary::per_advice(s, &Scope::default(), today, &i).ok().flatten()).map(|p| p.worth_it())
+        ind_all
+            .and_then(|i| {
+                crate::salary::per_advice(s, &Scope::default(), today, &i)
+                    .ok()
+                    .flatten()
+            })
+            .map(|p| p.worth_it())
     } else {
         None
     };
@@ -61,7 +84,9 @@ pub(crate) fn with_inputs<T>(s: &Store, today: NaiveDate, f: impl FnOnce(&gaps::
             *crypto_issues.entry(i.code.to_string()).or_default() += 1;
         }
     }
-    let last_backup = s.get_setting("last_backup")?.and_then(|d| NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok());
+    let last_backup = s
+        .get_setting("last_backup")?
+        .and_then(|d| NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok());
     let dismissed = dismissed(s)?;
     let line_fees = s.line_fees(today)?;
     let drafts: Vec<String> = s.list_drafts()?.into_iter().map(|d| d.title).collect();
@@ -109,7 +134,9 @@ pub fn dismiss_data_gap(state: State<'_, AppState>, id: String, dismissed: bool)
     state.with_store(|s| {
         let mut set = self::dismissed(s)?;
         if dismissed && thunes_core::gaps::NOT_DISMISSABLE.contains(&id.as_str()) {
-            return Err(thunes_core::Error::Invalid("ce point ne peut pas être ignoré : il change tout le calcul".into()));
+            return Err(thunes_core::Error::Invalid(
+                "ce point ne peut pas être ignoré : il change tout le calcul".into(),
+            ));
         }
         if dismissed {
             set.insert(id);

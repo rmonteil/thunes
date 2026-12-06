@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use chrono::{Datelike, Days, Months, NaiveDate};
 use serde::Serialize;
 
-use super::categorize::{Operation, OpCategory, label_stem};
+use super::categorize::{OpCategory, Operation, label_stem};
 use super::profile::ExpenseKind;
 use crate::model::{Account, AccountKind, Cents};
 
@@ -53,7 +53,9 @@ fn on_day(d: NaiveDate, day: u32) -> NaiveDate {
 
 pub fn month_end(d: NaiveDate) -> NaiveDate {
     let first = d.with_day(1).unwrap_or(d);
-    first.checked_add_months(Months::new(1)).map_or(d, |n| n - Days::new(1))
+    first
+        .checked_add_months(Months::new(1))
+        .map_or(d, |n| n - Days::new(1))
 }
 
 /// Une sortie de plus de 3 fois la médiane est ponctuelle : hors des dépenses courantes.
@@ -71,7 +73,11 @@ fn median(mut v: Vec<i64>) -> i64 {
 /// plus d'une fois par mois (un doublon toléré), au moins 80 % des derniers
 /// montants à ±10 % (sorties) ou ±20 % (entrées : primes, heures sup) de la
 /// médiane, et vue il y a moins de 45 jours.
-pub fn recurring_series(ops: &[Operation], cats: &[OpCategory], reference: NaiveDate) -> Vec<Series> {
+pub fn recurring_series(
+    ops: &[Operation],
+    cats: &[OpCategory],
+    reference: NaiveDate,
+) -> Vec<Series> {
     type Seen = Vec<(NaiveDate, Cents, OpCategory)>;
     let mut groups: HashMap<(i64, String, bool), Seen> = HashMap::new();
     for (o, c) in ops.iter().zip(cats) {
@@ -89,7 +95,10 @@ pub fn recurring_series(ops: &[Operation], cats: &[OpCategory], reference: Naive
         if stem.chars().filter(|c| c.is_alphabetic()).count() < 3 {
             continue;
         }
-        groups.entry((o.account_id, stem, amount > 0)).or_default().push((o.date, amount, *c));
+        groups
+            .entry((o.account_id, stem, amount > 0))
+            .or_default()
+            .push((o.date, amount, *c));
     }
     let ref_month = month_index(reference);
     let mut out: Vec<Series> = groups
@@ -111,7 +120,10 @@ pub fn recurring_series(ops: &[Operation], cats: &[OpCategory], reference: Naive
             let tail: Vec<_> = v.iter().rev().take(6).collect();
             let med = median(tail.iter().map(|x| x.1).collect());
             let tol = if credit { 0.2 } else { 0.1 };
-            let close = tail.iter().filter(|x| ((x.1 - med).abs() as f64) <= med.abs() as f64 * tol).count();
+            let close = tail
+                .iter()
+                .filter(|x| ((x.1 - med).abs() as f64) <= med.abs() as f64 * tol)
+                .count();
             if (close as f64) < tail.len() as f64 * 0.8 {
                 return None;
             }
@@ -208,18 +220,30 @@ pub struct Forecast {
 /// Prochaines échéances d'une série après `start`, jusqu'à `end` inclus.
 fn schedule(s: &Series, start: NaiveDate, end: NaiveDate) -> Vec<(NaiveDate, bool)> {
     let mut out = vec![];
-    let mut next = on_day(s.last_date.checked_add_months(Months::new(1)).unwrap_or(s.last_date), s.day);
+    let mut next = on_day(
+        s.last_date
+            .checked_add_months(Months::new(1))
+            .unwrap_or(s.last_date),
+        s.day,
+    );
     // Attendue avant la date de départ et pas encore vue : en retard (une semaine
     // au plus), sinon on considère ce mois-là comme sauté.
     while next <= start {
         if (start - next).num_days() <= 7 {
             out.push((start + Days::new(1), true));
         }
-        next = on_day(next.checked_add_months(Months::new(1)).unwrap_or(end), s.day);
+        next = on_day(
+            next.checked_add_months(Months::new(1)).unwrap_or(end),
+            s.day,
+        );
     }
     while next <= end {
         out.push((next, false));
-        next = on_day(next.checked_add_months(Months::new(1)).unwrap_or(end + Days::new(1)), s.day);
+        next = on_day(
+            next.checked_add_months(Months::new(1))
+                .unwrap_or(end + Days::new(1)),
+            s.day,
+        );
         if next <= start {
             break;
         }
@@ -249,20 +273,42 @@ pub fn forecast(
     let in_30 = today + Days::new(30);
     let current: Vec<&Account> = accounts
         .iter()
-        .filter(|a| a.kind == AccountKind::CompteCourant && !a.archived && weights.get(&a.id).copied().unwrap_or(0.0) > 0.0)
+        .filter(|a| {
+            a.kind == AccountKind::CompteCourant
+                && !a.archived
+                && weights.get(&a.id).copied().unwrap_or(0.0) > 0.0
+        })
         .collect();
     let series = recurring_series(ops, cats, today);
     let regular: HashSet<(i64, String, bool)> = series.iter().map(Series::key).collect();
 
-    let mut out = Forecast { month_end: Some(month_end_d), horizon_end: Some(horizon), ..Default::default() };
+    let mut out = Forecast {
+        month_end: Some(month_end_d),
+        horizon_end: Some(horizon),
+        ..Default::default()
+    };
     let mut total: BTreeMap<NaiveDate, f64> = BTreeMap::new();
     for a in current {
-        let Some(&(bal_date, bal)) = balances.get(&a.id) else { continue };
+        let Some(&(bal_date, bal)) = balances.get(&a.id) else {
+            continue;
+        };
         let w = weights.get(&a.id).copied().unwrap_or(0.0).min(1.0);
-        let mine: Vec<(&Operation, &OpCategory)> = ops.iter().zip(cats).filter(|(o, _)| o.account_id == a.id).collect();
+        let mine: Vec<(&Operation, &OpCategory)> = ops
+            .iter()
+            .zip(cats)
+            .filter(|(o, _)| o.account_id == a.id)
+            .collect();
         // Opérations passées après le dernier solde (relevé importé, synchro partielle).
-        let after: Vec<_> = mine.iter().filter(|(o, _)| o.date > bal_date && o.date <= today).collect();
-        let start = after.iter().map(|(o, _)| o.date).max().unwrap_or(bal_date).min(today);
+        let after: Vec<_> = mine
+            .iter()
+            .filter(|(o, _)| o.date > bal_date && o.date <= today)
+            .collect();
+        let start = after
+            .iter()
+            .map(|(o, _)| o.date)
+            .max()
+            .unwrap_or(bal_date)
+            .min(today);
         let start_bal = bal + after.iter().map(|(o, _)| o.amount_cents).sum::<Cents>();
 
         // Dépenses courantes : sorties non régulières des 90 jours avant le départ.
@@ -285,7 +331,11 @@ pub fn forecast(
                 })
                 .map(|(o, _)| -o.amount_cents)
                 .collect();
-            let limit = if outflows.len() >= 5 { median(outflows.clone()) * ONE_OFF_FACTOR } else { Cents::MAX };
+            let limit = if outflows.len() >= 5 {
+                median(outflows.clone()) * ONE_OFF_FACTOR
+            } else {
+                Cents::MAX
+            };
             let spent: Cents = outflows.iter().filter(|x| **x <= limit).sum();
             spent as f64 / covered as f64
         } else {
@@ -296,14 +346,16 @@ pub fn forecast(
             .iter()
             .filter(|s| s.account_id == a.id)
             .flat_map(|s| {
-                schedule(s, start, horizon).into_iter().map(move |(date, late)| Event {
-                    date,
-                    account_id: a.id,
-                    label: s.label.clone(),
-                    amount_cents: s.amount_cents,
-                    category: s.category,
-                    late,
-                })
+                schedule(s, start, horizon)
+                    .into_iter()
+                    .map(move |(date, late)| Event {
+                        date,
+                        account_id: a.id,
+                        label: s.label.clone(),
+                        amount_cents: s.amount_cents,
+                        category: s.category,
+                        late,
+                    })
             })
             .collect();
         events.sort_by_key(|e| (e.date, e.amount_cents));
@@ -326,8 +378,17 @@ pub fn forecast(
                 balance += ev.next().map_or(0, |e| e.amount_cents) as f64;
             }
         }
-        let at = |d: NaiveDate| points.iter().rev().find(|p| p.0 <= d).map_or(start_bal as f64, |p| p.1);
-        let (lowest_date, lowest) = points.iter().copied().fold((today, f64::MAX), |m, p| if p.1 < m.1 { p } else { m });
+        let at = |d: NaiveDate| {
+            points
+                .iter()
+                .rev()
+                .find(|p| p.0 <= d)
+                .map_or(start_bal as f64, |p| p.1)
+        };
+        let (lowest_date, lowest) = points
+            .iter()
+            .copied()
+            .fold((today, f64::MAX), |m, p| if p.1 < m.1 { p } else { m });
         let overdraft = points.iter().find(|p| p.1 < -50.0).map(|p| {
             let cause = events
                 .iter()
@@ -349,7 +410,8 @@ pub fn forecast(
         }
         out.everyday_monthly_cents += (everyday_daily * 30.4 * w).round() as Cents;
         out.balance_cents += (start_bal as f64 * w).round() as Cents;
-        out.events.extend(events.into_iter().filter(|e| e.date >= today));
+        out.events
+            .extend(events.into_iter().filter(|e| e.date >= today));
         if let Some(o) = &overdraft {
             out.overdrafts.push(o.clone());
         }
@@ -361,14 +423,30 @@ pub fn forecast(
             stale: (today - start).num_days() > 7,
             end_of_month_cents: at(month_end_d).round() as Cents,
             in_30_days_cents: at(in_30).round() as Cents,
-            lowest_cents: if points.is_empty() { start_bal } else { lowest.round() as Cents },
+            lowest_cents: if points.is_empty() {
+                start_bal
+            } else {
+                lowest.round() as Cents
+            },
             lowest_date,
             everyday_monthly_cents: (everyday_daily * 30.4).round() as Cents,
             overdraft,
         });
     }
-    out.daily = total.into_iter().map(|(date, v)| DayPoint { date, balance_cents: v.round() as Cents }).collect();
-    let at = |d: NaiveDate| out.daily.iter().rev().find(|p| p.date <= d).map_or(out.balance_cents, |p| p.balance_cents);
+    out.daily = total
+        .into_iter()
+        .map(|(date, v)| DayPoint {
+            date,
+            balance_cents: v.round() as Cents,
+        })
+        .collect();
+    let at = |d: NaiveDate| {
+        out.daily
+            .iter()
+            .rev()
+            .find(|p| p.date <= d)
+            .map_or(out.balance_cents, |p| p.balance_cents)
+    };
     out.end_of_month_cents = at(month_end_d);
     out.in_30_days_cents = at(in_30);
     out.events.sort_by_key(|e| (e.date, e.amount_cents));
@@ -385,7 +463,16 @@ mod tests {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
     fn op(date: &str, label: &str, amount_cents: Cents) -> Operation {
-        Operation { account_id: 1, date: d(date), label: label.into(), counterparty: None, amount_cents, category: None, splits: vec![], split: None }
+        Operation {
+            account_id: 1,
+            date: d(date),
+            label: label.into(),
+            counterparty: None,
+            amount_cents,
+            category: None,
+            splits: vec![],
+            split: None,
+        }
     }
     fn account() -> Account {
         Account {
@@ -403,8 +490,14 @@ mod tests {
     /// Six mois : salaire le 28, loyer le 5, Netflix le 12, courses chaque semaine.
     fn history() -> Vec<Operation> {
         let mut ops = vec![];
-        for m in ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"] {
-            ops.push(op(&format!("{m}-28"), "VIR SALAIRE ACME", 250_000 + if m == "2026-09" { 20_000 } else { 0 }));
+        for m in [
+            "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11",
+        ] {
+            ops.push(op(
+                &format!("{m}-28"),
+                "VIR SALAIRE ACME",
+                250_000 + if m == "2026-09" { 20_000 } else { 0 },
+            ));
             ops.push(op(&format!("{m}-05"), "PRLV LOYER AGENCE 0526", -90_000));
             ops.push(op(&format!("{m}-12"), &format!("PRLV NETFLIX {m}"), -1_399));
             for day in ["03", "10", "17", "24"] {
@@ -421,8 +514,14 @@ mod tests {
         let ops = history();
         let cats = Categorizer::new(&[]).categorize(&ops);
         let s = recurring_series(&ops, &cats, d("2026-12-06"));
-        let labels: Vec<_> = s.iter().map(|s| (s.label.as_str(), s.amount_cents, s.day)).collect();
-        assert!(labels.contains(&("VIR SALAIRE ACME", 250_000, 28)), "{labels:?}");
+        let labels: Vec<_> = s
+            .iter()
+            .map(|s| (s.label.as_str(), s.amount_cents, s.day))
+            .collect();
+        assert!(
+            labels.contains(&("VIR SALAIRE ACME", 250_000, 28)),
+            "{labels:?}"
+        );
         assert!(labels.contains(&("PRLV LOYER AGENCE", -90_000, 5)));
         assert!(labels.contains(&("PRLV NETFLIX", -1_399, 12)));
         // Courses chaque semaine : pas une opération mensuelle.
@@ -438,11 +537,19 @@ mod tests {
         use crate::finance::split::{RuleShare, expand_splits};
         // Le loyer ventilé (80 % logement, 20 % charges en énergie) reste une échéance de 900 €.
         let mut rule = Rule::contains("LOYER", OpCategory::Depense(ExpenseKind::Logement));
-        rule.shares = vec![RuleShare { category: OpCategory::Depense(ExpenseKind::Energie), percent: Some(20.0), amount_cents: None }];
+        rule.shares = vec![RuleShare {
+            category: OpCategory::Depense(ExpenseKind::Energie),
+            percent: Some(20.0),
+            amount_cents: None,
+        }];
         let ops = expand_splits(history(), std::slice::from_ref(&rule));
         let cats = Categorizer::new(&[rule]).categorize(&ops);
         let s = recurring_series(&ops, &cats, d("2026-12-06"));
-        assert!(s.iter().any(|s| s.label == "PRLV LOYER AGENCE" && s.amount_cents == -90_000), "{s:?}");
+        assert!(
+            s.iter()
+                .any(|s| s.label == "PRLV LOYER AGENCE" && s.amount_cents == -90_000),
+            "{s:?}"
+        );
     }
 
     #[test]
@@ -455,9 +562,17 @@ mod tests {
         assert!(f.available);
         let a = &f.accounts[0];
         // Courses : 1 000 € par mois environ, lissés sur 90 jours.
-        assert!((a.everyday_monthly_cents - 100_000).abs() < 15_000, "{}", a.everyday_monthly_cents);
+        assert!(
+            (a.everyday_monthly_cents - 100_000).abs() < 15_000,
+            "{}",
+            a.everyday_monthly_cents
+        );
         // Netflix le 12, salaire le 28, loyer de janvier le 5 : dans les 30 jours.
-        let ev: Vec<_> = f.events.iter().map(|e| (e.date, e.label.as_str())).collect();
+        let ev: Vec<_> = f
+            .events
+            .iter()
+            .map(|e| (e.date, e.label.as_str()))
+            .collect();
         assert_eq!(ev[0], (d("2026-12-12"), "PRLV NETFLIX"));
         assert!(ev.contains(&(d("2026-12-28"), "VIR SALAIRE ACME")));
         assert!(ev.contains(&(d("2027-01-05"), "PRLV LOYER AGENCE")));
@@ -465,7 +580,10 @@ mod tests {
         assert!(!ev.contains(&(d("2026-12-05"), "PRLV LOYER AGENCE")));
         // 600 € de départ, ~33 €/jour de courses : à découvert avant le salaire.
         let o = a.overdraft.as_ref().expect("découvert prévu");
-        assert!(o.date > d("2026-12-12") && o.date < d("2026-12-28"), "{o:?}");
+        assert!(
+            o.date > d("2026-12-12") && o.date < d("2026-12-28"),
+            "{o:?}"
+        );
         assert!(o.top_up_cents >= -o.lowest_cents && o.top_up_cents % 5_000 == 0);
         // Fin de mois : remonté grâce au salaire.
         assert!(a.end_of_month_cents > 0);
@@ -479,7 +597,8 @@ mod tests {
         let cats = Categorizer::new(&[]).categorize(&ops);
         let balances = HashMap::from([(1, (d("2026-12-06"), 60_000))]);
         let w = HashMap::from([(1, 1.0)]);
-        let base = forecast(&[account()], &balances, &ops, &cats, &w, d("2026-12-06")).accounts[0].everyday_monthly_cents;
+        let base = forecast(&[account()], &balances, &ops, &cats, &w, d("2026-12-06")).accounts[0]
+            .everyday_monthly_cents;
         // Une sortie de 1 200 € en octobre (achat ponctuel) ne gonfle pas les dépenses courantes
         let mut with = ops.clone();
         with.push(op("2026-10-15", "CB MEUBLES DUPONT", -120_000));
@@ -502,7 +621,14 @@ mod tests {
         assert!(!a.stale);
         assert!(a.overdraft.is_none());
         // Pas de solde : pas de prévision pour ce compte.
-        let f = forecast(&[account()], &HashMap::new(), &ops, &cats, &w, d("2026-12-08"));
+        let f = forecast(
+            &[account()],
+            &HashMap::new(),
+            &ops,
+            &cats,
+            &w,
+            d("2026-12-08"),
+        );
         assert!(!f.available);
     }
 }

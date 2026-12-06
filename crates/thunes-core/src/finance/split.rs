@@ -67,8 +67,15 @@ pub fn validate_parts(total: Cents, parts: &[SplitPart]) -> Result<()> {
     if parts.iter().any(|p| p.amount_cents == 0) {
         return bad("chaque part doit avoir un montant".into());
     }
-    if parts.iter().any(|p| p.amount_cents.signum() != total.signum()) {
-        let sens = if total < 0 { "des sorties" } else { "des entrées" };
+    if parts
+        .iter()
+        .any(|p| p.amount_cents.signum() != total.signum())
+    {
+        let sens = if total < 0 {
+            "des sorties"
+        } else {
+            "des entrées"
+        };
         return bad(format!("toutes les parts sont {sens}, comme l'opération"));
     }
     let sum: Cents = parts.iter().map(|p| p.amount_cents).sum();
@@ -113,7 +120,11 @@ pub fn validate_shares(shares: &[RuleShare]) -> Result<()> {
 /// Parts d'une opération de montant `total` selon une règle : d'abord les
 /// montants fixes, puis les pourcentages, et le reste dans `rest`.
 /// Les parts nulles sont omises ; la somme vaut toujours `total`.
-pub fn share_amounts(total: Cents, shares: &[RuleShare], rest: OpCategory) -> Vec<(Cents, OpCategory)> {
+pub fn share_amounts(
+    total: Cents,
+    shares: &[RuleShare],
+    rest: OpCategory,
+) -> Vec<(Cents, OpCategory)> {
     let sign = total.signum();
     let abs = total.abs();
     let mut left = abs;
@@ -154,7 +165,10 @@ pub fn expand_splits(ops: Vec<Operation>, rules: &[Rule]) -> Vec<Operation> {
     let mut out = Vec::with_capacity(ops.len());
     for mut o in ops {
         let parts: Vec<(Cents, OpCategory)> = if !o.splits.is_empty() {
-            std::mem::take(&mut o.splits).into_iter().map(|p| (p.amount_cents, p.category)).collect()
+            std::mem::take(&mut o.splits)
+                .into_iter()
+                .map(|p| (p.amount_cents, p.category))
+                .collect()
         } else if let (Some(c), None) = (&cat, o.category) {
             c.rule_split(&o).unwrap_or_default()
         } else {
@@ -169,7 +183,10 @@ pub fn expand_splits(ops: Vec<Operation>, rules: &[Rule]) -> Vec<Operation> {
             out.push(Operation {
                 amount_cents: amount,
                 category: Some(category),
-                split: Some(SplitInfo { index: i as u16, total_cents: total }),
+                split: Some(SplitInfo {
+                    index: i as u16,
+                    total_cents: total,
+                }),
                 ..o.clone()
             });
         }
@@ -189,7 +206,11 @@ mod tests {
     const LOISIRS: OpCategory = OpCategory::Depense(ExpenseKind::Loisirs);
 
     fn part(a: Cents, c: OpCategory) -> SplitPart {
-        SplitPart { amount_cents: a, category: c, note: String::new() }
+        SplitPart {
+            amount_cents: a,
+            category: c,
+            note: String::new(),
+        }
     }
 
     fn op(label: &str, amount: Cents) -> Operation {
@@ -208,7 +229,9 @@ mod tests {
     #[test]
     fn parts_must_add_up() {
         assert!(validate_parts(-5000, &[part(-3000, ALIM), part(-2000, MAISON)]).is_ok());
-        let e = validate_parts(-5000, &[part(-3000, ALIM), part(-1000, MAISON)]).unwrap_err().to_string();
+        let e = validate_parts(-5000, &[part(-3000, ALIM), part(-1000, MAISON)])
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("il reste -10,00 €"), "{e}");
         assert!(validate_parts(-5000, &[part(-5000, ALIM)]).is_err());
         assert!(validate_parts(-5000, &[part(-6000, ALIM), part(1000, MAISON)]).is_err());
@@ -218,35 +241,86 @@ mod tests {
     #[test]
     fn rule_shares_cover_the_whole_amount() {
         // 30 % maison, le reste alimentation, sur 100,01 € : rien ne se perd à l'arrondi.
-        let shares = [RuleShare { category: MAISON, percent: Some(30.0), amount_cents: None }];
+        let shares = [RuleShare {
+            category: MAISON,
+            percent: Some(30.0),
+            amount_cents: None,
+        }];
         let v = share_amounts(-10001, &shares, ALIM);
         assert_eq!(v, vec![(-3000, MAISON), (-7001, ALIM)]);
         // Montant fixe d'abord, pourcentage sur le reste.
         let shares = [
-            RuleShare { category: LOISIRS, percent: None, amount_cents: Some(1000) },
-            RuleShare { category: MAISON, percent: Some(50.0), amount_cents: None },
+            RuleShare {
+                category: LOISIRS,
+                percent: None,
+                amount_cents: Some(1000),
+            },
+            RuleShare {
+                category: MAISON,
+                percent: Some(50.0),
+                amount_cents: None,
+            },
         ];
-        assert_eq!(share_amounts(-5000, &shares, ALIM), vec![(-1000, LOISIRS), (-2000, MAISON), (-2000, ALIM)]);
+        assert_eq!(
+            share_amounts(-5000, &shares, ALIM),
+            vec![(-1000, LOISIRS), (-2000, MAISON), (-2000, ALIM)]
+        );
         // Montant fixe plus grand que l'opération : plafonné, pas de part négative.
-        let shares = [RuleShare { category: LOISIRS, percent: None, amount_cents: Some(9000) }];
+        let shares = [RuleShare {
+            category: LOISIRS,
+            percent: None,
+            amount_cents: Some(9000),
+        }];
         assert_eq!(share_amounts(-5000, &shares, ALIM), vec![(-5000, LOISIRS)]);
-        assert!(validate_shares(&[RuleShare { category: LOISIRS, percent: Some(120.0), amount_cents: None }]).is_err());
-        assert!(validate_shares(&[RuleShare { category: LOISIRS, percent: Some(10.0), amount_cents: Some(3) }]).is_err());
+        assert!(
+            validate_shares(&[RuleShare {
+                category: LOISIRS,
+                percent: Some(120.0),
+                amount_cents: None
+            }])
+            .is_err()
+        );
+        assert!(
+            validate_shares(&[RuleShare {
+                category: LOISIRS,
+                percent: Some(10.0),
+                amount_cents: Some(3)
+            }])
+            .is_err()
+        );
     }
 
     #[test]
     fn expands_manual_and_rule_splits() {
         let mut rule = Rule::contains("CARREFOUR", ALIM);
         rule.kind = MatchKind::Contient;
-        rule.shares = vec![RuleShare { category: MAISON, percent: Some(25.0), amount_cents: None }];
+        rule.shares = vec![RuleShare {
+            category: MAISON,
+            percent: Some(25.0),
+            amount_cents: None,
+        }];
         let mut manual = op("FNAC", -5000);
         manual.splits = vec![part(-3000, LOISIRS), part(-2000, MAISON)];
         let mut forced = op("CARREFOUR MARKET", -2000);
         forced.category = Some(LOISIRS);
-        let ops = vec![op("CARREFOUR MARKET", -8000), manual, forced, op("SNCF", -4000)];
+        let ops = vec![
+            op("CARREFOUR MARKET", -8000),
+            manual,
+            forced,
+            op("SNCF", -4000),
+        ];
         let out = expand_splits(ops, &[rule]);
-        let v: Vec<(&str, Cents, Option<OpCategory>, Option<u16>)> =
-            out.iter().map(|o| (o.label.as_str(), o.amount_cents, o.category, o.split.map(|s| s.index))).collect();
+        let v: Vec<(&str, Cents, Option<OpCategory>, Option<u16>)> = out
+            .iter()
+            .map(|o| {
+                (
+                    o.label.as_str(),
+                    o.amount_cents,
+                    o.category,
+                    o.split.map(|s| s.index),
+                )
+            })
+            .collect();
         assert_eq!(
             v,
             vec![

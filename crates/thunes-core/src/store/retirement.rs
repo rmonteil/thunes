@@ -37,12 +37,18 @@ pub const ASK_RETIRED_FROM_AGE: u32 = 62;
 
 /// Pension du budget attribuée à une personne : ses lignes « Pension, retraite »,
 /// et pour « Moi » les lignes du foyer sans personne.
-pub fn budget_pension(profile: &crate::finance::profile::FinanceProfile, person: &Person) -> Option<i64> {
+pub fn budget_pension(
+    profile: &crate::finance::profile::FinanceProfile,
+    person: &Person,
+) -> Option<i64> {
     let total: f64 = profile
         .incomes
         .iter()
         .filter(|l| l.kind == IncomeKind::Pension)
-        .filter(|l| l.person_id == Some(person.id) || (l.person_id.is_none() && person.relation == Relation::Moi))
+        .filter(|l| {
+            l.person_id == Some(person.id)
+                || (l.person_id.is_none() && person.relation == Relation::Moi)
+        })
         .map(|l| l.frequency.monthly(l.amount_cents))
         .sum();
     (total > 0.0).then_some(total.round() as i64)
@@ -51,7 +57,9 @@ pub fn budget_pension(profile: &crate::finance::profile::FinanceProfile, person:
 fn should_ask_retired(rec: &Record, person: &Person, today: NaiveDate) -> bool {
     !rec.status_confirmed
         && rec.status == retirement::Status::Salarie
-        && person.age_at(today).is_some_and(|a| a >= ASK_RETIRED_FROM_AGE)
+        && person
+            .age_at(today)
+            .is_some_and(|a| a >= ASK_RETIRED_FROM_AGE)
         && rec.quarters.is_none()
         && rec.incomes.is_empty()
         && rec.official.is_empty()
@@ -68,13 +76,21 @@ impl Store {
 
     /// Enregistre (ou efface, si vide) ce que l'on sait de la retraite d'une personne.
     pub fn save_retirement_record(&self, record: &Record) -> Result<()> {
-        if !self.list_persons()?.iter().any(|p| p.id == record.person_id) {
+        if !self
+            .list_persons()?
+            .iter()
+            .any(|p| p.id == record.person_id)
+        {
             return Err(Error::Invalid("personne inconnue".into()));
         }
         if record.quarters.is_some_and(|q| q > 260) {
-            return Err(Error::Invalid("plus de 260 trimestres : vérifie le total du relevé".into()));
+            return Err(Error::Invalid(
+                "plus de 260 trimestres : vérifie le total du relevé".into(),
+            ));
         }
-        if record.incomes.iter().any(|y| y.income_cents < 0) || record.other.iter().any(|o| o.monthly_gross_cents < 0) {
+        if record.incomes.iter().any(|y| y.income_cents < 0)
+            || record.other.iter().any(|o| o.monthly_gross_cents < 0)
+        {
             return Err(Error::Invalid("un montant est négatif".into()));
         }
         let mut all = self.retirement_records()?;
@@ -105,7 +121,8 @@ impl Store {
             return Err(Error::Invalid("un montant est négatif".into()));
         }
         let mut profile = self.finance_profile()?;
-        let is_his = |l: &IncomeLine| l.kind == IncomeKind::Pension && l.person_id == Some(person_id);
+        let is_his =
+            |l: &IncomeLine| l.kind == IncomeKind::Pension && l.person_id == Some(person_id);
         if monthly_cents == 0 {
             profile.incomes.retain(|l| !is_his(l));
         } else if let Some(i) = profile.incomes.iter().position(is_his) {
@@ -127,7 +144,11 @@ impl Store {
             });
         }
         self.save_finance_profile(&profile)?;
-        if let Some(mut r) = self.retirement_records()?.remove(&person_id).filter(|r| r.current_pension_cents.is_some()) {
+        if let Some(mut r) = self
+            .retirement_records()?
+            .remove(&person_id)
+            .filter(|r| r.current_pension_cents.is_some())
+        {
             r.current_pension_cents = None;
             self.save_retirement_record(&r)?;
         }
@@ -136,7 +157,11 @@ impl Store {
 
     /// Ce que Thunes sait par ailleurs d'une personne : bulletins, budget, enfants.
     pub fn retirement_context(&self, person: &Person, today: NaiveDate) -> Result<Context> {
-        let payslips: Vec<_> = self.list_payslips()?.into_iter().filter(|p| p.person_id == person.id).collect();
+        let payslips: Vec<_> = self
+            .list_payslips()?
+            .into_iter()
+            .filter(|p| p.person_id == person.id)
+            .collect();
         let mut years: BTreeMap<i32, (i64, u32)> = BTreeMap::new();
         for p in payslips.iter().filter(|p| p.gross_cents.is_some()) {
             let e = years.entry(p.year()).or_default();
@@ -152,7 +177,9 @@ impl Store {
         // Plusieurs bulletins un même mois (deux employeurs) : on compte les mois distincts.
         let months = payslips
             .iter()
-            .filter(|p| p.gross_cents.is_some() && p.date().is_some_and(|d| d > since && d <= today))
+            .filter(|p| {
+                p.gross_cents.is_some() && p.date().is_some_and(|d| d > since && d <= today)
+            })
             .map(|p| p.month.clone())
             .collect::<std::collections::BTreeSet<_>>()
             .len();
@@ -167,7 +194,10 @@ impl Store {
         let persons = self.list_persons()?;
         // Enfants du foyer, quand la personne en est un parent (moi ou conjoint).
         let children = if matches!(person.relation, Relation::Moi | Relation::Conjoint) {
-            persons.iter().filter(|p| p.relation == Relation::Enfant).count() as u32
+            persons
+                .iter()
+                .filter(|p| p.relation == Relation::Enfant)
+                .count() as u32
         } else {
             0
         };
@@ -184,23 +214,43 @@ impl Store {
     }
 
     /// Adultes du foyer (ou des personnes données), avec leur estimation.
-    pub fn retirement_overview(&self, persons: &[i64], today: NaiveDate) -> Result<Vec<PersonRetirement>> {
+    pub fn retirement_overview(
+        &self,
+        persons: &[i64],
+        today: NaiveDate,
+    ) -> Result<Vec<PersonRetirement>> {
         let records = self.retirement_records()?;
         let mut out = Vec::new();
         for p in self.list_persons()? {
-            if !persons.contains(&p.id) || p.archived || !p.alive_at(today) || p.age_at(today).is_some_and(|a| a < 16) {
+            if !persons.contains(&p.id)
+                || p.archived
+                || !p.alive_at(today)
+                || p.age_at(today).is_some_and(|a| a < 16)
+            {
                 continue;
             }
-            if p.age_at(today).is_none() && !matches!(p.relation, Relation::Moi | Relation::Conjoint) {
+            if p.age_at(today).is_none()
+                && !matches!(p.relation, Relation::Moi | Relation::Conjoint)
+            {
                 continue;
             }
-            let record = records.get(&p.id).cloned().unwrap_or(Record { person_id: p.id, ..Record::default() });
+            let record = records.get(&p.id).cloned().unwrap_or(Record {
+                person_id: p.id,
+                ..Record::default()
+            });
             let ctx = self.retirement_context(&p, today)?;
             let estimate = retirement::estimate(&record, &ctx);
             let payslip_years = ctx.payslip_years.keys().copied().collect();
             let ask_retired = should_ask_retired(&record, &p, today);
             let budget_pension_cents = ctx.budget_pension_monthly;
-            out.push(PersonRetirement { person: p, record, estimate, payslip_years, budget_pension_cents, ask_retired });
+            out.push(PersonRetirement {
+                person: p,
+                record,
+                estimate,
+                payslip_years,
+                budget_pension_cents,
+                ask_retired,
+            });
         }
         Ok(out)
     }
@@ -214,12 +264,17 @@ impl Store {
                 continue;
             }
             // Sans rien de saisi ni de bulletins, pas d'estimation silencieuse.
-            let record = records.get(&p.id).cloned().unwrap_or(Record { person_id: p.id, ..Record::default() });
+            let record = records.get(&p.id).cloned().unwrap_or(Record {
+                person_id: p.id,
+                ..Record::default()
+            });
             let ctx = self.retirement_context(&p, today)?;
             if record.is_empty() && ctx.payslip_years.len() < 2 {
                 continue;
             }
-            if let Some(plan) = retirement::plan(&record, &ctx).filter(|pl| pl.planned.monthly_net_cents > 0) {
+            if let Some(plan) =
+                retirement::plan(&record, &ctx).filter(|pl| pl.planned.monthly_net_cents > 0)
+            {
                 out.push(plan);
             }
         }
@@ -240,8 +295,16 @@ mod tests {
     }
 
     fn person(s: &Store, name: &str, relation: Relation, birth: NaiveDate) -> Person {
-        s.create_person(&NewPerson { name: name.into(), relation, birth_date: Some(birth), color: None, in_household: true, archived: false, death_date: None })
-            .unwrap()
+        s.create_person(&NewPerson {
+            name: name.into(),
+            relation,
+            birth_date: Some(birth),
+            color: None,
+            in_household: true,
+            archived: false,
+            death_date: None,
+        })
+        .unwrap()
     }
 
     #[test]
@@ -254,14 +317,31 @@ mod tests {
         assert!(row(&s).ask_retired);
 
         // « Oui, je suis retraité », puis le montant : il va dans le budget.
-        let rec = Record { person_id: jean.id, status: retirement::Status::Retraite, status_confirmed: true, current_pension_cents: Some(1_500_00), ..Record::default() };
+        let rec = Record {
+            person_id: jean.id,
+            status: retirement::Status::Retraite,
+            status_confirmed: true,
+            current_pension_cents: Some(1_500_00),
+            ..Record::default()
+        };
         s.save_retirement_record(&rec).unwrap();
         assert!(!row(&s).ask_retired);
         s.set_budget_pension(jean.id, 1_970_00).unwrap();
         let profile = s.finance_profile().unwrap();
-        let lines: Vec<_> = profile.incomes.iter().filter(|l| l.kind == IncomeKind::Pension).collect();
+        let lines: Vec<_> = profile
+            .incomes
+            .iter()
+            .filter(|l| l.kind == IncomeKind::Pension)
+            .collect();
         assert_eq!(lines.len(), 1);
-        assert_eq!((lines[0].person_id, lines[0].amount_cents, lines[0].frequency), (Some(jean.id), 1_970_00, Frequency::Mensuel));
+        assert_eq!(
+            (
+                lines[0].person_id,
+                lines[0].amount_cents,
+                lines[0].frequency
+            ),
+            (Some(jean.id), 1_970_00, Frequency::Mensuel)
+        );
         let r = row(&s);
         assert_eq!(r.budget_pension_cents, Some(1_970_00));
         // L'ancienne saisie est effacée : une seule source.
@@ -272,15 +352,31 @@ mod tests {
 
         // Modifier met à jour la même ligne.
         s.set_budget_pension(jean.id, 2_000_00).unwrap();
-        let n = s.finance_profile().unwrap().incomes.iter().filter(|l| l.kind == IncomeKind::Pension).count();
+        let n = s
+            .finance_profile()
+            .unwrap()
+            .incomes
+            .iter()
+            .filter(|l| l.kind == IncomeKind::Pension)
+            .count();
         assert_eq!(n, 1);
         assert_eq!(row(&s).budget_pension_cents, Some(2_000_00));
 
         // « Pas encore » : la question ne revient pas.
         let paul = person(&s, "Paul", Relation::Parent, d(1963, 1, 1));
-        let ask = |s: &Store| s.retirement_overview(&[paul.id], today).unwrap().remove(0).ask_retired;
+        let ask = |s: &Store| {
+            s.retirement_overview(&[paul.id], today)
+                .unwrap()
+                .remove(0)
+                .ask_retired
+        };
         assert!(ask(&s));
-        s.save_retirement_record(&Record { person_id: paul.id, status_confirmed: true, ..Record::default() }).unwrap();
+        s.save_retirement_record(&Record {
+            person_id: paul.id,
+            status_confirmed: true,
+            ..Record::default()
+        })
+        .unwrap();
         assert!(!ask(&s));
     }
 }

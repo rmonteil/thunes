@@ -36,7 +36,11 @@ pub struct Rgb(pub f32, pub f32, pub f32);
 
 impl Rgb {
     pub const fn hex(v: u32) -> Self {
-        Rgb(((v >> 16) & 0xff) as f32 / 255.0, ((v >> 8) & 0xff) as f32 / 255.0, (v & 0xff) as f32 / 255.0)
+        Rgb(
+            ((v >> 16) & 0xff) as f32 / 255.0,
+            ((v >> 8) & 0xff) as f32 / 255.0,
+            (v & 0xff) as f32 / 255.0,
+        )
     }
 }
 
@@ -92,7 +96,11 @@ pub fn width(s: &str, font: Font, size: f32) -> f32 {
         Font::Regular => &HELVETICA,
         Font::Bold => &HELVETICA_BOLD,
     };
-    s.chars().map(|c| table[win_ansi(c) as usize] as f32).sum::<f32>() * size / 1000.0
+    s.chars()
+        .map(|c| table[win_ansi(c) as usize] as f32)
+        .sum::<f32>()
+        * size
+        / 1000.0
 }
 
 /// Coupe un texte en lignes d'au plus `max` points (un mot trop long est coupé).
@@ -101,7 +109,11 @@ pub fn wrap(s: &str, font: Font, size: f32, max: f32) -> Vec<String> {
     for para in s.split('\n') {
         let mut line = String::new();
         for word in para.split(' ').filter(|w| !w.is_empty()) {
-            let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+            let candidate = if line.is_empty() {
+                word.to_string()
+            } else {
+                format!("{line} {word}")
+            };
             if width(&candidate, font, size) <= max {
                 line = candidate;
                 continue;
@@ -157,10 +169,18 @@ pub struct Col {
 
 impl Col {
     pub fn left(title: &str, weight: f32) -> Self {
-        Self { title: title.into(), weight, align: Align::Left }
+        Self {
+            title: title.into(),
+            weight,
+            align: Align::Left,
+        }
     }
     pub fn right(title: &str, weight: f32) -> Self {
-        Self { title: title.into(), weight, align: Align::Right }
+        Self {
+            title: title.into(),
+            weight,
+            align: Align::Right,
+        }
     }
 }
 
@@ -178,10 +198,18 @@ pub struct Row {
 
 impl Row {
     pub fn new(cells: Vec<String>) -> Self {
-        Self { cells, ..Default::default() }
+        Self {
+            cells,
+            ..Default::default()
+        }
     }
     pub fn total(cells: Vec<String>) -> Self {
-        Self { cells, bold: true, total: true, plain: vec![] }
+        Self {
+            cells,
+            bold: true,
+            total: true,
+            plain: vec![],
+        }
     }
 }
 
@@ -202,7 +230,12 @@ impl Default for Doc {
 
 impl Doc {
     pub fn new() -> Self {
-        Self { pages: Vec::new(), cur: Content::new(), y: TOP, section: None }
+        Self {
+            pages: Vec::new(),
+            cur: Content::new(),
+            y: TOP,
+            section: None,
+        }
     }
 
     pub fn y(&self) -> f32 {
@@ -232,7 +265,10 @@ impl Doc {
     }
 
     pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Rgb) {
-        self.cur.set_fill_rgb(color.0, color.1, color.2).rect(x, y, w, h).fill_nonzero();
+        self.cur
+            .set_fill_rgb(color.0, color.1, color.2)
+            .rect(x, y, w, h)
+            .fill_nonzero();
     }
 
     pub fn hline(&mut self, x1: f32, x2: f32, y: f32, color: Rgb, w: f32) {
@@ -249,7 +285,14 @@ impl Doc {
         self.pages.push(done);
         self.y = TOP;
         if let Some(s) = self.section.clone() {
-            self.text(MARGIN, self.y - 9.0, &format!("{s} (suite)"), Font::Bold, 9.0, MUTED);
+            self.text(
+                MARGIN,
+                self.y - 9.0,
+                &format!("{s} (suite)"),
+                Font::Bold,
+                9.0,
+                MUTED,
+            );
             self.y -= 22.0;
         }
     }
@@ -316,7 +359,14 @@ impl Doc {
             if i == 0 {
                 self.text(MARGIN + 2.0, self.y - size, "•", Font::Regular, size, MUTED);
             }
-            self.text(MARGIN + 12.0, self.y - size, line, Font::Regular, size, color);
+            self.text(
+                MARGIN + 12.0,
+                self.y - size,
+                line,
+                Font::Regular,
+                size,
+                color,
+            );
             self.y -= lead;
         }
     }
@@ -341,13 +391,27 @@ impl Doc {
             let x = MARGIN + i as f32 * (w + gap);
             let top = self.y;
             self.fill_rect(x, top - h, w, h, SOFT);
-            self.text(x + 9.0, top - 15.0, &ellipsize(label, Font::Regular, 8.5, w - 18.0), Font::Regular, 8.5, MUTED);
+            self.text(
+                x + 9.0,
+                top - 15.0,
+                &ellipsize(label, Font::Regular, 8.5, w - 18.0),
+                Font::Regular,
+                8.5,
+                MUTED,
+            );
             let mut size = 17.0;
             while width(value, Font::Bold, size) > w - 18.0 && size > 9.0 {
                 size -= 0.5;
             }
             self.text(x + 9.0, top - 36.0, value, Font::Bold, size, *color);
-            self.text(x + 9.0, top - 50.0, &ellipsize(sub, Font::Regular, 7.5, w - 18.0), Font::Regular, 7.5, MUTED);
+            self.text(
+                x + 9.0,
+                top - 50.0,
+                &ellipsize(sub, Font::Regular, 7.5, w - 18.0),
+                Font::Regular,
+                7.5,
+                MUTED,
+            );
         }
         self.y -= h + 10.0;
     }
@@ -358,16 +422,33 @@ impl Doc {
         let label_w = 128.0;
         for pair in items.chunks(2) {
             let mut h: f32 = 0.0;
-            let wrapped: Vec<Vec<String>> = pair.iter().map(|(_, v)| wrap(v, Font::Regular, 9.0, col_w - label_w - 10.0)).collect();
+            let wrapped: Vec<Vec<String>> = pair
+                .iter()
+                .map(|(_, v)| wrap(v, Font::Regular, 9.0, col_w - label_w - 10.0))
+                .collect();
             for w in &wrapped {
                 h = h.max(w.len() as f32 * 12.0);
             }
             self.ensure(h + 4.0);
             for (i, ((label, _), lines)) in pair.iter().zip(&wrapped).enumerate() {
                 let x = MARGIN + i as f32 * col_w;
-                self.text(x, self.y - 9.0, &ellipsize(label, Font::Regular, 8.5, label_w - 6.0), Font::Regular, 8.5, MUTED);
+                self.text(
+                    x,
+                    self.y - 9.0,
+                    &ellipsize(label, Font::Regular, 8.5, label_w - 6.0),
+                    Font::Regular,
+                    8.5,
+                    MUTED,
+                );
                 for (j, l) in lines.iter().enumerate() {
-                    self.text(x + label_w, self.y - 9.0 - j as f32 * 12.0, l, Font::Regular, 9.0, INK);
+                    self.text(
+                        x + label_w,
+                        self.y - 9.0 - j as f32 * 12.0,
+                        l,
+                        Font::Regular,
+                        9.0,
+                        INK,
+                    );
                 }
             }
             self.y -= h + 4.0;
@@ -378,7 +459,10 @@ impl Doc {
     /// Tableau : en-tête répété sur chaque page, cellules sur plusieurs lignes.
     pub fn table(&mut self, cols: &[Col], rows: &[Row]) {
         let total_w: f32 = cols.iter().map(|c| c.weight).sum();
-        let widths: Vec<f32> = cols.iter().map(|c| c.weight / total_w * CONTENT_W).collect();
+        let widths: Vec<f32> = cols
+            .iter()
+            .map(|c| c.weight / total_w * CONTENT_W)
+            .collect();
         let pad = 4.0;
         let size = 8.5;
         let lead = 11.0;
@@ -389,7 +473,9 @@ impl Doc {
                 let title = ellipsize(&c.title, Font::Bold, 7.5, w - 2.0 * pad);
                 match c.align {
                     Align::Left => doc.text(x + pad, doc.y - 10.0, &title, Font::Bold, 7.5, MUTED),
-                    Align::Right => doc.text_right(x + w - pad, doc.y - 10.0, &title, Font::Bold, 7.5, MUTED),
+                    Align::Right => {
+                        doc.text_right(x + w - pad, doc.y - 10.0, &title, Font::Bold, 7.5, MUTED)
+                    }
                 }
                 x += w;
             }
@@ -430,7 +516,11 @@ impl Doc {
             let mut x = MARGIN;
             for ((lines, w), c) in cells.iter().zip(&widths).zip(cols) {
                 for (j, (l, secondary)) in lines.iter().enumerate() {
-                    let (f, s, color) = if *secondary { (Font::Regular, 7.5, MUTED) } else { (font, size, INK) };
+                    let (f, s, color) = if *secondary {
+                        (Font::Regular, 7.5, MUTED)
+                    } else {
+                        (font, size, INK)
+                    };
                     let ty = self.y - 3.0 - size - j as f32 * lead;
                     match c.align {
                         Align::Left => self.text(x + pad, ty, l, f, s, color),
@@ -466,9 +556,23 @@ impl Doc {
             for (i, p) in chunk.iter().enumerate() {
                 let x = MARGIN + i as f32 * col_w;
                 self.fill_rect(x, self.y - 8.0, 8.0, 8.0, p.3);
-                self.text(x + 13.0, self.y - 8.0, &ellipsize(&p.0, Font::Regular, 9.0, col_w - 140.0), Font::Regular, 9.0, INK);
+                self.text(
+                    x + 13.0,
+                    self.y - 8.0,
+                    &ellipsize(&p.0, Font::Regular, 9.0, col_w - 140.0),
+                    Font::Regular,
+                    9.0,
+                    INK,
+                );
                 let pct = format!("{} %", fmt_pct1(p.2 * 100.0));
-                self.text_right(x + col_w - 12.0, self.y - 8.0, &pct, Font::Regular, 9.0, MUTED);
+                self.text_right(
+                    x + col_w - 12.0,
+                    self.y - 8.0,
+                    &pct,
+                    Font::Regular,
+                    9.0,
+                    MUTED,
+                );
                 self.text_right(x + col_w - 58.0, self.y - 8.0, &p.1, Font::Bold, 9.0, INK);
             }
             self.y -= 14.0;
@@ -487,7 +591,9 @@ impl Doc {
         let right = MARGIN + CONTENT_W;
         let top = self.y - 6.0;
         let bottom = top - h + 18.0;
-        let (mut lo, mut hi) = points.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+        let (mut lo, mut hi) = points
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
         if lo > 0.0 {
             lo = 0.0;
         }
@@ -510,12 +616,20 @@ impl Doc {
         }
         // Aire sous la courbe puis la courbe.
         let soft = Rgb(0.145 * 0.25 + 0.75, 0.49 * 0.25 + 0.75, 0.878 * 0.25 + 0.75);
-        self.cur.set_fill_rgb(soft.0, soft.1, soft.2).move_to(px(points[0].0), py(lo.max(0.0).min(hi)));
+        self.cur
+            .set_fill_rgb(soft.0, soft.1, soft.2)
+            .move_to(px(points[0].0), py(lo.max(0.0).min(hi)));
         for p in points {
             self.cur.line_to(px(p.0), py(p.1));
         }
-        self.cur.line_to(px(points[points.len() - 1].0), py(lo.max(0.0).min(hi))).close_path().fill_nonzero();
-        self.cur.set_stroke_rgb(ACCENT.0, ACCENT.1, ACCENT.2).set_line_width(1.6).move_to(px(points[0].0), py(points[0].1));
+        self.cur
+            .line_to(px(points[points.len() - 1].0), py(lo.max(0.0).min(hi)))
+            .close_path()
+            .fill_nonzero();
+        self.cur
+            .set_stroke_rgb(ACCENT.0, ACCENT.1, ACCENT.2)
+            .set_line_width(1.6)
+            .move_to(px(points[0].0), py(points[0].1));
         for p in &points[1..] {
             self.cur.line_to(px(p.0), py(p.1));
         }
@@ -530,7 +644,14 @@ impl Doc {
             if x > right - 10.0 {
                 continue;
             }
-            self.text(x, bottom - 12.0, &year.to_string(), Font::Regular, 7.5, MUTED);
+            self.text(
+                x,
+                bottom - 12.0,
+                &year.to_string(),
+                Font::Regular,
+                7.5,
+                MUTED,
+            );
         }
         self.y = top - h - 4.0;
     }
@@ -538,7 +659,13 @@ impl Doc {
     // ------------------------------------------------------------ fin
 
     /// Assemble le fichier : pied de page sur chaque page (`footer`, « page n/N »).
-    pub fn finish(mut self, title: &str, author: &str, footer: &str, created: NaiveDate) -> Vec<u8> {
+    pub fn finish(
+        mut self,
+        title: &str,
+        author: &str,
+        footer: &str,
+        created: NaiveDate,
+    ) -> Vec<u8> {
         let last = std::mem::replace(&mut self.cur, Content::new());
         self.pages.push(last);
         let n = self.pages.len();
@@ -555,35 +682,67 @@ impl Doc {
             next += 2;
         }
         pdf.catalog(catalog).pages(tree);
-        pdf.pages(tree).kids(ids.iter().map(|i| i.0)).count(n as i32);
-        pdf.type1_font(regular).base_font(Name(b"Helvetica")).encoding_predefined(Name(b"WinAnsiEncoding"));
-        pdf.type1_font(bold).base_font(Name(b"Helvetica-Bold")).encoding_predefined(Name(b"WinAnsiEncoding"));
+        pdf.pages(tree)
+            .kids(ids.iter().map(|i| i.0))
+            .count(n as i32);
+        pdf.type1_font(regular)
+            .base_font(Name(b"Helvetica"))
+            .encoding_predefined(Name(b"WinAnsiEncoding"));
+        pdf.type1_font(bold)
+            .base_font(Name(b"Helvetica-Bold"))
+            .encoding_predefined(Name(b"WinAnsiEncoding"));
         {
             use chrono::Datelike;
             let mut i = pdf.document_info(info);
-            i.title(TextStr(title)).creator(TextStr("Thunes")).producer(TextStr(concat!("Thunes ", env!("CARGO_PKG_VERSION"))));
+            i.title(TextStr(title))
+                .creator(TextStr("Thunes"))
+                .producer(TextStr(concat!("Thunes ", env!("CARGO_PKG_VERSION"))));
             if !author.is_empty() {
                 i.author(TextStr(author));
             }
-            i.creation_date(Date::new(created.year() as u16).month(created.month() as u8).day(created.day() as u8));
+            i.creation_date(
+                Date::new(created.year() as u16)
+                    .month(created.month() as u8)
+                    .day(created.day() as u8),
+            );
             i.finish();
         }
         for (k, mut content) in self.pages.into_iter().enumerate() {
             // Pied de page.
             let fy = 30.0;
-            content.set_stroke_rgb(LINE.0, LINE.1, LINE.2).set_line_width(0.5).move_to(MARGIN, fy + 12.0).line_to(MARGIN + CONTENT_W, fy + 12.0).stroke();
+            content
+                .set_stroke_rgb(LINE.0, LINE.1, LINE.2)
+                .set_line_width(0.5)
+                .move_to(MARGIN, fy + 12.0)
+                .line_to(MARGIN + CONTENT_W, fy + 12.0)
+                .stroke();
             let foot = encode(&ellipsize(footer, Font::Regular, 7.5, CONTENT_W - 70.0));
-            content.set_fill_rgb(MUTED.0, MUTED.1, MUTED.2).begin_text().set_font(Font::Regular.name(), 7.5).next_line(MARGIN, fy).show(Str(&foot)).end_text();
+            content
+                .set_fill_rgb(MUTED.0, MUTED.1, MUTED.2)
+                .begin_text()
+                .set_font(Font::Regular.name(), 7.5)
+                .next_line(MARGIN, fy)
+                .show(Str(&foot))
+                .end_text();
             let num = format!("page {} / {}", k + 1, n);
             let w = width(&num, Font::Regular, 7.5);
             let num = encode(&num);
-            content.begin_text().set_font(Font::Regular.name(), 7.5).next_line(MARGIN + CONTENT_W - w, fy).show(Str(&num)).end_text();
+            content
+                .begin_text()
+                .set_font(Font::Regular.name(), 7.5)
+                .next_line(MARGIN + CONTENT_W - w, fy)
+                .show(Str(&num))
+                .end_text();
             let (page_id, content_id) = ids[k];
             let mut page = pdf.page(page_id);
-            page.parent(tree).media_box(Rect::new(0.0, 0.0, PAGE_W, PAGE_H)).contents(content_id);
+            page.parent(tree)
+                .media_box(Rect::new(0.0, 0.0, PAGE_W, PAGE_H))
+                .contents(content_id);
             let mut res = page.resources();
             let mut fonts = res.fonts();
-            fonts.pair(Font::Regular.name(), regular).pair(Font::Bold.name(), bold);
+            fonts
+                .pair(Font::Regular.name(), regular)
+                .pair(Font::Bold.name(), bold);
             fonts.finish();
             res.finish();
             page.finish();
@@ -626,7 +785,13 @@ mod tests {
 
     #[test]
     fn encodes_french_text_in_win_ansi() {
-        assert_eq!(encode("Été à 12\u{202f}345\u{a0}€ – œuvre"), vec![0xc9, b't', 0xe9, b' ', 0xe0, b' ', b'1', b'2', 0xa0, b'3', b'4', b'5', 0xa0, 0x80, b' ', 0x96, b' ', 0x9c, b'u', b'v', b'r', b'e']);
+        assert_eq!(
+            encode("Été à 12\u{202f}345\u{a0}€ – œuvre"),
+            vec![
+                0xc9, b't', 0xe9, b' ', 0xe0, b' ', b'1', b'2', 0xa0, b'3', b'4', b'5', 0xa0, 0x80,
+                b' ', 0x96, b' ', 0x9c, b'u', b'v', b'r', b'e'
+            ]
+        );
         assert_eq!(encode("−1"), vec![0x96, b'1']);
         assert_eq!(encode("日"), vec![b'?']);
     }
@@ -661,13 +826,27 @@ mod tests {
     fn breaks_long_tables_across_pages() {
         let mut d = Doc::new();
         d.section("Actif", 40.0);
-        let rows: Vec<Row> = (0..120).map(|i| Row::new(vec![format!("Compte {i}"), "1 000 €".into()])).collect();
-        d.table(&[Col::left("Compte", 3.0), Col::right("Valeur", 1.0)], &rows);
+        let rows: Vec<Row> = (0..120)
+            .map(|i| Row::new(vec![format!("Compte {i}"), "1 000 €".into()]))
+            .collect();
+        d.table(
+            &[Col::left("Compte", 3.0), Col::right("Valeur", 1.0)],
+            &rows,
+        );
         assert!(d.page_count() >= 3);
-        let bytes = d.finish("Bilan", "", "pied", NaiveDate::from_ymd_opt(2026, 12, 6).unwrap());
+        let bytes = d.finish(
+            "Bilan",
+            "",
+            "pied",
+            NaiveDate::from_ymd_opt(2026, 12, 6).unwrap(),
+        );
         assert!(bytes.starts_with(b"%PDF-"));
         let s = String::from_utf8_lossy(&bytes);
         assert!(s.contains("/Helvetica-Bold") && s.contains("/WinAnsiEncoding"));
-        assert!(s.contains("(Actif \\(suite\\))") || s.contains("(Actif (suite))") || s.contains("Actif \\(suite\\)"));
+        assert!(
+            s.contains("(Actif \\(suite\\))")
+                || s.contains("(Actif (suite))")
+                || s.contains("Actif \\(suite\\)")
+        );
     }
 }

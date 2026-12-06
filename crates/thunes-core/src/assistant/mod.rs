@@ -43,7 +43,12 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: false, engine: EngineKind::Ollama, url: OLLAMA_URL.into(), model: String::new() }
+        Self {
+            enabled: false,
+            engine: EngineKind::Ollama,
+            url: OLLAMA_URL.into(),
+            model: String::new(),
+        }
     }
 }
 
@@ -59,7 +64,10 @@ pub const LM_STUDIO_URL: &str = "http://127.0.0.1:1234";
 /// Vrai si l'adresse désigne cet ordinateur (boucle locale) : la seule
 /// destination autorisée pour les données du coffre.
 pub fn is_local_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://")) else {
+    let Some(rest) = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+    else {
         return false;
     };
     // Pas d'identifiants « user@hôte » : ils servent à déguiser une adresse.
@@ -80,7 +88,11 @@ pub fn is_local_url(url: &str) -> bool {
         return true;
     }
     let parts: Vec<&str> = host.split('.').collect();
-    parts.len() == 4 && parts[0] == "127" && parts.iter().all(|p| !p.is_empty() && p.len() <= 3 && p.parse::<u8>().is_ok())
+    parts.len() == 4
+        && parts[0] == "127"
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.len() <= 3 && p.parse::<u8>().is_ok())
 }
 
 /// Un outil proposé au modèle.
@@ -244,11 +256,33 @@ fn round(x: f64, d: i32) -> f64 {
 
 /// Clés sans intérêt pour le modèle (identifiants techniques, styles…).
 const DROPPED: &[&str] = &[
-    "fingerprint", "digest", "color", "icon", "svg", "raw", "bytes", "link_id", "external_id", "import_id",
-    "created_at", "archived", "currency", "dismissable", "fix",
+    "fingerprint",
+    "digest",
+    "color",
+    "icon",
+    "svg",
+    "raw",
+    "bytes",
+    "link_id",
+    "external_id",
+    "import_id",
+    "created_at",
+    "archived",
+    "currency",
+    "dismissable",
+    "fix",
 ];
 /// Séries dont seuls les derniers points comptent.
-const RECENT_FIRST: &[&str] = &["history", "months", "points", "series", "years", "monthly", "values", "valuations"];
+const RECENT_FIRST: &[&str] = &[
+    "history",
+    "months",
+    "points",
+    "series",
+    "years",
+    "monthly",
+    "values",
+    "valuations",
+];
 
 /// Met un résultat d'outil sous une forme courte et sans piège pour un petit modèle :
 /// centimes convertis en euros (`total_cents` → `total_eur`), valeurs vides
@@ -266,7 +300,9 @@ fn compact_in(v: &Value, max_items: usize, key: &str) -> Value {
                 if DROPPED.contains(&k.as_str()) || is_empty(val) {
                     continue;
                 }
-                let base = k.strip_suffix("_cents").or(if k == "cents" { Some("montant") } else { None });
+                let base =
+                    k.strip_suffix("_cents")
+                        .or(if k == "cents" { Some("montant") } else { None });
                 if let Some(base) = base {
                     out.insert(format!("{base}_eur"), cents_to_eur(val));
                 } else {
@@ -279,20 +315,39 @@ fn compact_in(v: &Value, max_items: usize, key: &str) -> Value {
             let n = items.len();
             let keep = max_items.max(1);
             if n <= keep {
-                return Value::Array(items.iter().map(|x| compact_in(x, max_items, key)).collect());
+                return Value::Array(
+                    items
+                        .iter()
+                        .map(|x| compact_in(x, max_items, key))
+                        .collect(),
+                );
             }
             let recent = RECENT_FIRST.contains(&key);
-            let slice = if recent { &items[n - keep..] } else { &items[..keep] };
-            let mut out: Vec<Value> = slice.iter().map(|x| compact_in(x, max_items, key)).collect();
+            let slice = if recent {
+                &items[n - keep..]
+            } else {
+                &items[..keep]
+            };
+            let mut out: Vec<Value> = slice
+                .iter()
+                .map(|x| compact_in(x, max_items, key))
+                .collect();
             let note = if recent {
                 format!("({} éléments plus anciens non montrés)", n - keep)
             } else {
                 format!("(et {} autres éléments non montrés)", n - keep)
             };
-            if recent { out.insert(0, Value::String(note)) } else { out.push(Value::String(note)) }
+            if recent {
+                out.insert(0, Value::String(note))
+            } else {
+                out.push(Value::String(note))
+            }
             Value::Array(out)
         }
-        Value::Number(n) if n.is_f64() => n.as_f64().map(|x| json!(round(x, 4))).unwrap_or(Value::Null),
+        Value::Number(n) if n.is_f64() => n
+            .as_f64()
+            .map(|x| json!(round(x, 4)))
+            .unwrap_or(Value::Null),
         _ => v.clone(),
     }
 }
@@ -309,7 +364,10 @@ fn is_empty(v: &Value) -> bool {
 
 fn cents_to_eur(v: &Value) -> Value {
     match v {
-        Value::Number(n) => n.as_f64().map(|c| json!(round(c / 100.0, 2))).unwrap_or(Value::Null),
+        Value::Number(n) => n
+            .as_f64()
+            .map(|c| json!(round(c / 100.0, 2)))
+            .unwrap_or(Value::Null),
         Value::Array(a) => Value::Array(a.iter().map(cents_to_eur).collect()),
         other => other.clone(),
     }
@@ -335,7 +393,13 @@ mod tests {
 
     #[test]
     fn seules_les_adresses_de_cet_ordinateur_sont_acceptees() {
-        for ok in ["http://127.0.0.1:11434", "http://localhost:9931/v1", "http://[::1]:8080", "https://127.0.0.2", "http://LOCALHOST"] {
+        for ok in [
+            "http://127.0.0.1:11434",
+            "http://localhost:9931/v1",
+            "http://[::1]:8080",
+            "https://127.0.0.2",
+            "http://LOCALHOST",
+        ] {
             assert!(is_local_url(ok), "{ok}");
         }
         for ko in [
@@ -370,9 +434,15 @@ mod tests {
         assert_eq!(c["rate"], json!(0.0346));
         assert!(c.get("fingerprint").is_none() && c.get("note").is_none());
         assert_eq!(c["accounts"][1]["value_eur"], json!(2.5));
-        assert_eq!(c["accounts"][2], json!("(et 1 autres éléments non montrés)"));
+        assert_eq!(
+            c["accounts"][2],
+            json!("(et 1 autres éléments non montrés)")
+        );
         // Les séries gardent les points les plus récents.
-        assert_eq!(c["history"], json!(["(2 éléments plus anciens non montrés)", 3, 4]));
+        assert_eq!(
+            c["history"],
+            json!(["(2 éléments plus anciens non montrés)", 3, 4])
+        );
         assert_eq!(c["slice"]["montant_eur"], json!(9.9));
     }
 
@@ -386,7 +456,10 @@ mod tests {
     fn chaque_outil_a_un_schema() {
         let s = tool_schemas();
         assert_eq!(s.len(), TOOLS.len());
-        assert!(s.iter().all(|t| t["function"]["parameters"]["type"] == "object"));
+        assert!(
+            s.iter()
+                .all(|t| t["function"]["parameters"]["type"] == "object")
+        );
         assert!(tool("operations").is_some() && tool("inconnu").is_none());
         let names: std::collections::HashSet<_> = TOOLS.iter().map(|t| t.name).collect();
         assert_eq!(names.len(), TOOLS.len());

@@ -187,7 +187,11 @@ pub struct Owner {
 
 impl Owner {
     pub fn full(person_id: i64, share_bp: u32) -> Self {
-        Self { person_id, share_bp, right: Right::PleinePropriete }
+        Self {
+            person_id,
+            share_bp,
+            right: Right::PleinePropriete,
+        }
     }
 }
 
@@ -210,7 +214,11 @@ impl Scope {
     /// Identifiants des personnes effectivement retenues.
     pub fn resolve_persons(&self, persons: &[Person]) -> Vec<i64> {
         if self.persons.is_empty() {
-            persons.iter().filter(|p| p.in_household).map(|p| p.id).collect()
+            persons
+                .iter()
+                .filter(|p| p.in_household)
+                .map(|p| p.id)
+                .collect()
         } else {
             self.persons.clone()
         }
@@ -245,23 +253,47 @@ impl Ownership {
     }
 
     /// État de l'usufruit d'un compte à une date.
-    pub fn usufruct_at(&self, account_id: i64, persons: &[Person], date: NaiveDate) -> UsufructState {
+    pub fn usufruct_at(
+        &self,
+        account_id: i64,
+        persons: &[Person],
+        date: NaiveDate,
+    ) -> UsufructState {
         let person = |id: i64| persons.iter().find(|p| p.id == id);
-        let usufruct: Vec<Owner> =
-            self.owners_of(account_id).into_iter().filter(|o| o.right == Right::Usufruit).collect();
+        let usufruct: Vec<Owner> = self
+            .owners_of(account_id)
+            .into_iter()
+            .filter(|o| o.right == Right::Usufruit)
+            .collect();
         let total: u32 = usufruct.iter().map(|o| o.share_bp).sum();
-        let alive: Vec<&Owner> =
-            usufruct.iter().filter(|o| person(o.person_id).is_none_or(|p| p.alive_at(date))).collect();
+        let alive: Vec<&Owner> = usufruct
+            .iter()
+            .filter(|o| person(o.person_id).is_none_or(|p| p.alive_at(date)))
+            .collect();
         let alive_bp: u32 = alive.iter().map(|o| o.share_bp).sum();
         if total == 0 {
-            return UsufructState { rate: 0.5, alive_fraction: 1.0 };
+            return UsufructState {
+                rate: 0.5,
+                alive_fraction: 1.0,
+            };
         }
         if alive_bp == 0 {
-            return UsufructState { rate: 0.0, alive_fraction: 0.0 };
+            return UsufructState {
+                rate: 0.0,
+                alive_fraction: 0.0,
+            };
         }
-        let rate = |id: i64| person(id).and_then(|p| p.age_at(date)).map_or(0.5, usufruct_rate);
+        let rate = |id: i64| {
+            person(id)
+                .and_then(|p| p.age_at(date))
+                .map_or(0.5, usufruct_rate)
+        };
         UsufructState {
-            rate: alive.iter().map(|o| rate(o.person_id) * f64::from(o.share_bp)).sum::<f64>() / f64::from(alive_bp),
+            rate: alive
+                .iter()
+                .map(|o| rate(o.person_id) * f64::from(o.share_bp))
+                .sum::<f64>()
+                / f64::from(alive_bp),
             alive_fraction: f64::from(alive_bp) / f64::from(total),
         }
     }
@@ -272,15 +304,28 @@ impl Ownership {
     /// nue-propriété (art. 617 du Code civil) : les nus-propriétaires
     /// deviennent pleins propriétaires de cette part, sans droits (art. 1133
     /// du CGI). Aucune clause de réversion n'est supposée.
-    pub fn economic_shares(&self, account_id: i64, persons: &[Person], date: NaiveDate) -> Vec<(i64, f64)> {
+    pub fn economic_shares(
+        &self,
+        account_id: i64,
+        persons: &[Person],
+        date: NaiveDate,
+    ) -> Vec<(i64, f64)> {
         let owners = self.owners_of(account_id);
         let dismembered = owners.iter().any(|o| o.right != Right::PleinePropriete);
         let us = if dismembered {
             self.usufruct_at(account_id, persons, date)
         } else {
-            UsufructState { rate: 0.0, alive_fraction: 0.0 }
+            UsufructState {
+                rate: 0.0,
+                alive_fraction: 0.0,
+            }
         };
-        let alive = |id: i64| persons.iter().find(|p| p.id == id).is_none_or(|p| p.alive_at(date));
+        let alive = |id: i64| {
+            persons
+                .iter()
+                .find(|p| p.id == id)
+                .is_none_or(|p| p.alive_at(date))
+        };
         let mut out: Vec<(i64, f64)> = Vec::new();
         for o in owners {
             let factor = match o.right {
@@ -309,9 +354,14 @@ impl Ownership {
             .filter_map(|o| persons.iter().find(|p| p.id == o.person_id))
             .flat_map(|p| {
                 let birthdays = p.birth_date.into_iter().flat_map(|b| {
-                    USUFRUCT_STEPS.iter().filter_map(move |&age| b.checked_add_months(chrono::Months::new(12 * age)))
+                    USUFRUCT_STEPS
+                        .iter()
+                        .filter_map(move |&age| b.checked_add_months(chrono::Months::new(12 * age)))
                 });
-                birthdays.chain(p.death_date).filter(|d| p.death_date.is_none_or(|death| *d <= death)).collect::<Vec<_>>()
+                birthdays
+                    .chain(p.death_date)
+                    .filter(|d| p.death_date.is_none_or(|death| *d <= death))
+                    .collect::<Vec<_>>()
             })
             .collect();
         dates.sort_unstable();
@@ -320,7 +370,13 @@ impl Ownership {
     }
 
     /// Part économique (0..1) d'un compte qui revient aux personnes données.
-    pub fn share_of(&self, account_id: i64, selected: &[i64], persons: &[Person], date: NaiveDate) -> f64 {
+    pub fn share_of(
+        &self,
+        account_id: i64,
+        selected: &[i64],
+        persons: &[Person],
+        date: NaiveDate,
+    ) -> f64 {
         self.economic_shares(account_id, persons, date)
             .iter()
             .filter(|(p, _)| selected.contains(p))
@@ -394,7 +450,12 @@ pub struct Dismemberment {
 
 impl Ownership {
     /// Démembrement d'un compte à une date ; `None` s'il n'est pas démembré.
-    pub fn dismemberment(&self, account_id: i64, persons: &[Person], date: NaiveDate) -> Option<Dismemberment> {
+    pub fn dismemberment(
+        &self,
+        account_id: i64,
+        persons: &[Person],
+        date: NaiveDate,
+    ) -> Option<Dismemberment> {
         let owners = self.owners_of(account_id);
         if owners.iter().all(|o| o.right == Right::PleinePropriete) {
             return None;
@@ -428,7 +489,9 @@ impl Ownership {
                     .filter_map(|u| {
                         let p = person(u.person_id)?;
                         let is_birthday = p.birth_date.is_some_and(|b| {
-                            USUFRUCT_STEPS.iter().any(|&a| b.checked_add_months(chrono::Months::new(12 * a)) == Some(d))
+                            USUFRUCT_STEPS.iter().any(|&a| {
+                                b.checked_add_months(chrono::Months::new(12 * a)) == Some(d)
+                            })
                         });
                         if p.death_date == Some(d) {
                             Some((u.person_id, None))
@@ -496,11 +559,24 @@ impl Ownership {
             return None;
         }
         // Dans le futur, on ne connaît pas les décès : seules les dates de naissance comptent.
-        let alive: Vec<Person> =
-            persons.iter().map(|p| if p.alive_at(today) { Person { death_date: None, ..p.clone() } } else { p.clone() }).collect();
+        let alive: Vec<Person> = persons
+            .iter()
+            .map(|p| {
+                if p.alive_at(today) {
+                    Person {
+                        death_date: None,
+                        ..p.clone()
+                    }
+                } else {
+                    p.clone()
+                }
+            })
+            .collect();
         let by_year = (0..=years)
             .map(|y| {
-                let d = today.checked_add_months(chrono::Months::new(12 * y)).unwrap_or(today);
+                let d = today
+                    .checked_add_months(chrono::Months::new(12 * y))
+                    .unwrap_or(today);
                 self.share_of(account_id, selected, &alive, d)
             })
             .collect();
@@ -508,7 +584,10 @@ impl Ownership {
             .iter()
             .map(|p| {
                 let is_us = usufructuaries.iter().any(|u| u.id == p.id);
-                Person { death_date: if is_us { Some(today) } else { p.death_date }, ..p.clone() }
+                Person {
+                    death_date: if is_us { Some(today) } else { p.death_date },
+                    ..p.clone()
+                }
             })
             .collect();
         let usufructuary_age = usufructuaries
@@ -533,8 +612,18 @@ pub fn validate_owners(owners: &[Owner]) -> crate::Result<()> {
     if owners.iter().any(|o| o.share_bp == 0) {
         return invalid("chaque titulaire doit avoir une quote-part positive");
     }
-    let sum = |r: Right| -> u32 { owners.iter().filter(|o| o.right == r).map(|o| o.share_bp).sum() };
-    let (pp, us, np) = (sum(Right::PleinePropriete), sum(Right::Usufruit), sum(Right::NuePropriete));
+    let sum = |r: Right| -> u32 {
+        owners
+            .iter()
+            .filter(|o| o.right == r)
+            .map(|o| o.share_bp)
+            .sum()
+    };
+    let (pp, us, np) = (
+        sum(Right::PleinePropriete),
+        sum(Right::Usufruit),
+        sum(Right::NuePropriete),
+    );
     if pp + us > FULL_SHARE || pp + np > FULL_SHARE {
         return invalid("le total des quote-parts dépasse 100 %");
     }
@@ -587,10 +676,10 @@ mod tests {
             person(4, Relation::Autre, false), // frère, hors foyer
         ];
         let accounts = [
-            acc(10, AccountKind::Pea),          // à moi (aucun titulaire enregistré)
+            acc(10, AccountKind::Pea),           // à moi (aucun titulaire enregistré)
             acc(11, AccountKind::CompteCourant), // joint 50/50 avec conjoint
-            acc(12, AccountKind::LivretA),      // livret de l'enfant
-            acc(13, AccountKind::Immobilier),   // 50 % moi, 50 % frère
+            acc(12, AccountKind::LivretA),       // livret de l'enfant
+            acc(13, AccountKind::Immobilier),    // 50 % moi, 50 % frère
         ];
         let o = Owner::full;
         let ownership = Ownership {
@@ -609,17 +698,35 @@ mod tests {
         assert_eq!(foyer[&12], 1.0);
         assert_eq!(foyer[&13], 0.5); // la part du frère n'est pas au foyer
 
-        let moi = ownership.weights_at(&accounts, &persons, &Scope { persons: vec![1], categories: vec![] }, t);
-        assert_eq!((moi[&10], moi[&11], moi[&12], moi[&13]), (1.0, 0.5, 0.0, 0.5));
+        let moi = ownership.weights_at(
+            &accounts,
+            &persons,
+            &Scope {
+                persons: vec![1],
+                categories: vec![],
+            },
+            t,
+        );
+        assert_eq!(
+            (moi[&10], moi[&11], moi[&12], moi[&13]),
+            (1.0, 0.5, 0.0, 0.5)
+        );
 
         let enfant_et_moi_livrets = ownership.weights_at(
             &accounts,
             &persons,
-            &Scope { persons: vec![1, 3], categories: vec![Category::EpargneReglementee] },
+            &Scope {
+                persons: vec![1, 3],
+                categories: vec![Category::EpargneReglementee],
+            },
             t,
         );
         assert_eq!(
-            (enfant_et_moi_livrets[&10], enfant_et_moi_livrets[&12], enfant_et_moi_livrets[&13]),
+            (
+                enfant_et_moi_livrets[&10],
+                enfant_et_moi_livrets[&12],
+                enfant_et_moi_livrets[&13]
+            ),
             (0.0, 1.0, 0.0)
         );
     }
@@ -634,7 +741,11 @@ mod tests {
         assert!(validate_owners(&[o(1, 5_000), o(1, 5_000)]).is_err());
         assert!(validate_owners(&[o(1, 0)]).is_err());
         // démembrement : usufruit 100 % + nue-propriété 2 × 50 %
-        let d = |p, s, right| Owner { person_id: p, share_bp: s, right };
+        let d = |p, s, right| Owner {
+            person_id: p,
+            share_bp: s,
+            right,
+        };
         assert!(
             validate_owners(&[
                 d(1, 10_000, Right::Usufruit),
@@ -643,8 +754,20 @@ mod tests {
             ])
             .is_ok()
         );
-        assert!(validate_owners(&[d(1, 10_000, Right::Usufruit), d(2, 10_000, Right::PleinePropriete)]).is_err());
-        assert!(validate_owners(&[d(1, 10_000, Right::Usufruit), d(1, 10_000, Right::NuePropriete)]).is_ok());
+        assert!(
+            validate_owners(&[
+                d(1, 10_000, Right::Usufruit),
+                d(2, 10_000, Right::PleinePropriete)
+            ])
+            .is_err()
+        );
+        assert!(
+            validate_owners(&[
+                d(1, 10_000, Right::Usufruit),
+                d(1, 10_000, Right::NuePropriete)
+            ])
+            .is_ok()
+        );
     }
 
     #[test]
@@ -661,13 +784,25 @@ mod tests {
         // Moi (né en 1965, 61 ans) garde l'usufruit, mes deux enfants ont la nue-propriété.
         let mut me = person(1, Relation::Moi, true);
         me.birth_date = NaiveDate::from_ymd_opt(1965, 6, 1);
-        let persons = [me, person(2, Relation::Enfant, true), person(3, Relation::Enfant, true)];
-        let d = |p, s, right| Owner { person_id: p, share_bp: s, right };
+        let persons = [
+            me,
+            person(2, Relation::Enfant, true),
+            person(3, Relation::Enfant, true),
+        ];
+        let d = |p, s, right| Owner {
+            person_id: p,
+            share_bp: s,
+            right,
+        };
         let ownership = Ownership {
             default_person: 1,
             owners: HashMap::from([(
                 7,
-                vec![d(1, 10_000, Right::Usufruit), d(2, 5_000, Right::NuePropriete), d(3, 5_000, Right::NuePropriete)],
+                vec![
+                    d(1, 10_000, Right::Usufruit),
+                    d(2, 5_000, Right::NuePropriete),
+                    d(3, 5_000, Right::NuePropriete),
+                ],
             )]),
         };
         let t = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
@@ -685,13 +820,25 @@ mod tests {
         // Papa (né le 10/03/1958) garde l'usufruit, Robin et son frère ont chacun 50 % de la nue-propriété.
         let mut papa = person(4, Relation::Parent, false);
         papa.birth_date = NaiveDate::from_ymd_opt(1958, 3, 10);
-        let persons = [person(1, Relation::Moi, true), person(5, Relation::FrereSoeur, false), papa.clone()];
-        let d = |p, s, right| Owner { person_id: p, share_bp: s, right };
+        let persons = [
+            person(1, Relation::Moi, true),
+            person(5, Relation::FrereSoeur, false),
+            papa.clone(),
+        ];
+        let d = |p, s, right| Owner {
+            person_id: p,
+            share_bp: s,
+            right,
+        };
         let ownership = Ownership {
             default_person: 1,
             owners: HashMap::from([(
                 9,
-                vec![d(4, 10_000, Right::Usufruit), d(1, 5_000, Right::NuePropriete), d(5, 5_000, Right::NuePropriete)],
+                vec![
+                    d(4, 10_000, Right::Usufruit),
+                    d(1, 5_000, Right::NuePropriete),
+                    d(5, 5_000, Right::NuePropriete),
+                ],
             )]),
         };
         let t = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
@@ -702,7 +849,10 @@ mod tests {
         assert_eq!(dm.ended_on, None);
         assert_eq!(dm.usufructuaries[0].age, Some(68));
         // prochaines marches : 71 ans le 10/03/2029 (70 %), 81, 91
-        assert_eq!(dm.next_steps[0].date, NaiveDate::from_ymd_opt(2029, 3, 10).unwrap());
+        assert_eq!(
+            dm.next_steps[0].date,
+            NaiveDate::from_ymd_opt(2029, 3, 10).unwrap()
+        );
         assert_eq!(dm.next_steps[0].age, Some(71));
         assert!((dm.next_steps[0].bare_rate - 0.7).abs() < 1e-9);
         assert_eq!(dm.next_steps.len(), 3);
@@ -710,7 +860,11 @@ mod tests {
         // décès le 01/06/2035 : l'usufruit s'éteint, Robin a 50 % en pleine propriété
         let mut dead = papa;
         dead.death_date = NaiveDate::from_ymd_opt(2035, 6, 1);
-        let persons = [person(1, Relation::Moi, true), person(5, Relation::FrereSoeur, false), dead];
+        let persons = [
+            person(1, Relation::Moi, true),
+            person(5, Relation::FrereSoeur, false),
+            dead,
+        ];
         let before = NaiveDate::from_ymd_opt(2035, 5, 31).unwrap();
         let after = NaiveDate::from_ymd_opt(2035, 6, 1).unwrap();
         assert!((ownership.share_of(9, &[1], &persons, before) - 0.35).abs() < 1e-9);
@@ -735,12 +889,20 @@ mod tests {
         b.birth_date = NaiveDate::from_ymd_opt(1960, 1, 1);
         b.death_date = NaiveDate::from_ymd_opt(2025, 1, 1);
         let persons = [a, b, person(3, Relation::Enfant, true)];
-        let d = |p, s, right| Owner { person_id: p, share_bp: s, right };
+        let d = |p, s, right| Owner {
+            person_id: p,
+            share_bp: s,
+            right,
+        };
         let ownership = Ownership {
             default_person: 1,
             owners: HashMap::from([(
                 1,
-                vec![d(1, 5_000, Right::Usufruit), d(2, 5_000, Right::Usufruit), d(3, 10_000, Right::NuePropriete)],
+                vec![
+                    d(1, 5_000, Right::Usufruit),
+                    d(2, 5_000, Right::Usufruit),
+                    d(3, 10_000, Right::NuePropriete),
+                ],
             )]),
         };
         let t = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
@@ -755,13 +917,25 @@ mod tests {
     fn share_outlook_for_projections() {
         let mut papa = person(4, Relation::Parent, false);
         papa.birth_date = NaiveDate::from_ymd_opt(1958, 3, 10);
-        let persons = [person(1, Relation::Moi, true), person(5, Relation::FrereSoeur, false), papa];
-        let d = |p, s, right| Owner { person_id: p, share_bp: s, right };
+        let persons = [
+            person(1, Relation::Moi, true),
+            person(5, Relation::FrereSoeur, false),
+            papa,
+        ];
+        let d = |p, s, right| Owner {
+            person_id: p,
+            share_bp: s,
+            right,
+        };
         let ownership = Ownership {
             default_person: 1,
             owners: HashMap::from([(
                 9,
-                vec![d(4, 10_000, Right::Usufruit), d(1, 5_000, Right::NuePropriete), d(5, 5_000, Right::NuePropriete)],
+                vec![
+                    d(4, 10_000, Right::Usufruit),
+                    d(1, 5_000, Right::NuePropriete),
+                    d(5, 5_000, Right::NuePropriete),
+                ],
             )]),
         };
         let t = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();

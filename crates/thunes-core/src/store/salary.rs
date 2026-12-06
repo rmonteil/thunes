@@ -27,7 +27,11 @@ impl QueuedPayslip {
     /// Même personne, même mois, même employeur ; sans mois lu, même fichier.
     fn key(&self) -> (i64, String, String) {
         let p = &self.draft.payslip;
-        let month = if p.month.is_empty() { format!("?{}", self.file) } else { p.month.clone() };
+        let month = if p.month.is_empty() {
+            format!("?{}", self.file)
+        } else {
+            p.month.clone()
+        };
         (p.person_id, month, p.employer.trim().to_lowercase())
     }
 }
@@ -101,35 +105,52 @@ impl Store {
 
     pub fn set_tax_notice(&self, notice: &TaxNotice) -> Result<()> {
         if let Some(p) = notice.parts
-            && !(1.0..=20.0).contains(&p) {
-                return Err(Error::Invalid("Nombre de parts invalide : entre 1 et 20.".into()));
-            }
+            && !(1.0..=20.0).contains(&p)
+        {
+            return Err(Error::Invalid(
+                "Nombre de parts invalide : entre 1 et 20.".into(),
+            ));
+        }
         if let Some(r) = notice.withholding_rate
-            && !(0.0..=0.5).contains(&r) {
-                return Err(Error::Invalid("Taux de prélèvement invalide : entre 0 et 50 %.".into()));
-            }
+            && !(0.0..=0.5).contains(&r)
+        {
+            return Err(Error::Invalid(
+                "Taux de prélèvement invalide : entre 0 et 50 %.".into(),
+            ));
+        }
         let v = serde_json::to_string(notice).map_err(|e| Error::Invalid(e.to_string()))?;
         self.set_setting(TAX_NOTICE_KEY, &v)
     }
 
     /// Bulletins importés qui attendent d'être vérifiés.
     pub fn payslip_queue(&self) -> Result<Vec<QueuedPayslip>> {
-        Ok(self.get_setting(PAYSLIP_QUEUE_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+        Ok(self
+            .get_setting(PAYSLIP_QUEUE_KEY)?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default())
     }
 
     /// Remplace la file (bulletin validé ou ignoré, correction en cours).
     pub fn set_payslip_queue(&self, queue: &[QueuedPayslip]) -> Result<()> {
         if queue.is_empty() {
-            self.conn.execute("DELETE FROM settings WHERE key = ?1", [PAYSLIP_QUEUE_KEY])?;
+            self.conn
+                .execute("DELETE FROM settings WHERE key = ?1", [PAYSLIP_QUEUE_KEY])?;
             return Ok(());
         }
-        self.set_setting(PAYSLIP_QUEUE_KEY, &serde_json::to_string(queue).map_err(|e| Error::Invalid(e.to_string()))?)
+        self.set_setting(
+            PAYSLIP_QUEUE_KEY,
+            &serde_json::to_string(queue).map_err(|e| Error::Invalid(e.to_string()))?,
+        )
     }
 
     /// Ajoute des bulletins lus à la file, sans doublon : un bulletin déjà en
     /// attente garde sa version (et ses corrections) ; un bulletin déjà
     /// enregistré n'est repris que si `include_saved`.
-    pub fn enqueue_payslips(&self, items: Vec<QueuedPayslip>, include_saved: bool) -> Result<QueueAdd> {
+    pub fn enqueue_payslips(
+        &self,
+        items: Vec<QueuedPayslip>,
+        include_saved: bool,
+    ) -> Result<QueueAdd> {
         self.import_payslips(items, include_saved, None)
     }
 
@@ -137,7 +158,12 @@ impl Store {
     /// indispensables sont lus et cohérents sont enregistrés directement ; les
     /// autres (et tous ceux qu'on demande à revoir) vont dans la file « à
     /// vérifier », avec la raison en tête de leurs notes. Sans doublon.
-    pub fn import_payslips(&self, items: Vec<QueuedPayslip>, include_saved: bool, save_complete: Option<NaiveDate>) -> Result<QueueAdd> {
+    pub fn import_payslips(
+        &self,
+        items: Vec<QueuedPayslip>,
+        include_saved: bool,
+        save_complete: Option<NaiveDate>,
+    ) -> Result<QueueAdd> {
         let mut queue = self.payslip_queue()?;
         let mut added = vec![];
         let mut already_queued = 0;
@@ -148,12 +174,21 @@ impl Store {
         let me = self.me()?;
         let others_paid = self.list_payslips()?.iter().any(|p| p.person_id != me);
         for mut it in items {
-            if queue.iter().chain(added.iter()).any(|q: &QueuedPayslip| q.key() == it.key()) {
+            if queue
+                .iter()
+                .chain(added.iter())
+                .any(|q: &QueuedPayslip| q.key() == it.key())
+            {
                 already_queued += 1;
                 continue;
             }
             let p = &it.draft.payslip;
-            if !include_saved && !p.month.is_empty() && self.find_payslip(p.person_id, &p.month, &p.employer)?.is_some() {
+            if !include_saved
+                && !p.month.is_empty()
+                && self
+                    .find_payslip(p.person_id, &p.month, &p.employer)?
+                    .is_some()
+            {
                 already_saved.push(it);
                 continue;
             }
@@ -177,35 +212,59 @@ impl Store {
                 // La raison d'abord ; les contrôles de cohérence s'affichent déjà en direct.
                 let missing = p.missing_required();
                 if !missing.is_empty() {
-                    it.draft.notes.insert(0, format!("À vérifier : {} pas lu sur le bulletin.", salary::join_fr(&missing)));
+                    it.draft.notes.insert(
+                        0,
+                        format!(
+                            "À vérifier : {} pas lu sur le bulletin.",
+                            salary::join_fr(&missing)
+                        ),
+                    );
                 }
                 if why.iter().any(|w| w.starts_with("Nom du salarié")) {
-                    it.draft.notes.insert(0, "À vérifier : nom du salarié pas reconnu, choisis à qui est ce bulletin.".into());
+                    it.draft.notes.insert(
+                        0,
+                        "À vérifier : nom du salarié pas reconnu, choisis à qui est ce bulletin."
+                            .into(),
+                    );
                 }
             }
             added.push(it);
         }
         if !saved.is_empty()
-            && let Some(today) = save_complete {
-                self.sync_salary_budget(today)?;
-            }
+            && let Some(today) = save_complete
+        {
+            self.sync_salary_budget(today)?;
+        }
         added.sort_by(|a, b| a.draft.payslip.month.cmp(&b.draft.payslip.month));
         saved.sort_by(|a, b| a.key.cmp(&b.key));
         let n = added.len();
         queue.extend(added);
         self.set_payslip_queue(&queue)?;
-        Ok(QueueAdd { queue, added: n, already_queued, already_saved, saved })
+        Ok(QueueAdd {
+            queue,
+            added: n,
+            already_queued,
+            already_saved,
+            saved,
+        })
     }
 
     /// Tous les bulletins, du plus ancien au plus récent.
     pub fn list_payslips(&self) -> Result<Vec<Payslip>> {
-        let mut stmt = self.conn.prepare(&format!("SELECT {PAYSLIP_COLS} FROM payslips ORDER BY month, person_id, id"))?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {PAYSLIP_COLS} FROM payslips ORDER BY month, person_id, id"
+        ))?;
         let rows = stmt.query_map([], payslip_from_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Bulletin déjà enregistré pour la même personne, le même mois et le même employeur.
-    pub fn find_payslip(&self, person_id: i64, month: &str, employer: &str) -> Result<Option<Payslip>> {
+    pub fn find_payslip(
+        &self,
+        person_id: i64,
+        month: &str,
+        employer: &str,
+    ) -> Result<Option<Payslip>> {
         Ok(self
             .conn
             .query_row(
@@ -229,12 +288,18 @@ impl Store {
         p.validate(today)?;
         self.get_person(p.person_id)?;
         let employer = p.employer.trim();
-        let existing = self.find_payslip(p.person_id, &p.month, employer)?.map(|x| x.id);
+        let existing = self
+            .find_payslip(p.person_id, &p.month, employer)?
+            .map(|x| x.id);
         let id = if p.id > 0 { Some(p.id) } else { existing };
         if let (Some(e), Some(i)) = (existing, id)
-            && e != i {
-                return Err(Error::Invalid(format!("un bulletin de {} existe déjà pour ce mois et cet employeur", p.month)));
-            }
+            && e != i
+        {
+            return Err(Error::Invalid(format!(
+                "un bulletin de {} existe déjà pour ce mois et cet employeur",
+                p.month
+            )));
+        }
         let values = params![
             p.person_id,
             p.month,
@@ -252,7 +317,11 @@ impl Store {
             p.meal_employer_cents,
             p.employer_cost_cents,
             p.note,
-            if p.source.is_empty() { "saisie" } else { p.source.as_str() },
+            if p.source.is_empty() {
+                "saisie"
+            } else {
+                p.source.as_str()
+            },
         ];
         let id = match id {
             Some(id) => {
@@ -283,7 +352,8 @@ impl Store {
     }
 
     pub fn delete_payslip(&self, id: i64, today: NaiveDate) -> Result<()> {
-        self.conn.execute("DELETE FROM payslips WHERE id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM payslips WHERE id = ?1", [id])?;
         self.sync_salary_budget(today)
     }
 
@@ -328,7 +398,8 @@ impl Store {
     }
 
     pub fn delete_pay_extra(&self, id: i64) -> Result<()> {
-        self.conn.execute("DELETE FROM pay_extras WHERE id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM pay_extras WHERE id = ?1", [id])?;
         Ok(())
     }
 
@@ -339,7 +410,11 @@ impl Store {
         let mut profile = self.finance_profile()?;
         let person = self.get_person(person_id)?;
         let mut found = false;
-        for l in profile.incomes.iter_mut().filter(|l| l.person_id == Some(person_id) && l.kind == IncomeKind::Salaire) {
+        for l in profile
+            .incomes
+            .iter_mut()
+            .filter(|l| l.person_id == Some(person_id) && l.kind == IncomeKind::Salaire)
+        {
             // Une seule ligne suit les bulletins : les autres restent manuelles.
             l.from_payslips = linked && !found;
             found = true;
@@ -372,11 +447,13 @@ impl Store {
         for l in profile.incomes.iter_mut().filter(|l| l.from_payslips) {
             let Some(pid) = l.person_id else { continue };
             if let Some(m) = salary::linked_monthly(&slips, pid, today)
-                && (l.amount_cents != m || l.frequency != crate::finance::profile::Frequency::Mensuel) {
-                    l.amount_cents = m;
-                    l.frequency = crate::finance::profile::Frequency::Mensuel;
-                    changed = true;
-                }
+                && (l.amount_cents != m
+                    || l.frequency != crate::finance::profile::Frequency::Mensuel)
+            {
+                l.amount_cents = m;
+                l.frequency = crate::finance::profile::Frequency::Mensuel;
+                changed = true;
+            }
         }
         if changed {
             self.save_finance_profile(&profile)?;
@@ -412,26 +489,41 @@ mod tests {
             from_invoices: false,
         });
         s.save_finance_profile(&profile).unwrap();
-        let mut p = Payslip { person_id: me, month: "2026-02".into(), employer: "ACME".into(), net_paid_cents: 2_800_00, ..Default::default() };
+        let mut p = Payslip {
+            person_id: me,
+            month: "2026-02".into(),
+            employer: "ACME".into(),
+            net_paid_cents: 2_800_00,
+            ..Default::default()
+        };
         let id = s.save_payslip(&p, today).unwrap();
         p.month = "2026-03".into();
         p.net_paid_cents = 3_000_00;
         s.save_payslip(&p, today).unwrap();
         assert_eq!(s.list_payslips().unwrap().len(), 2);
         // la ligne de budget suit la moyenne des bulletins
-        assert_eq!(s.finance_profile().unwrap().incomes[0].amount_cents, 2_900_00);
+        assert_eq!(
+            s.finance_profile().unwrap().incomes[0].amount_cents,
+            2_900_00
+        );
         // même mois, même employeur : remplacé, pas dupliqué
         p.net_paid_cents = 3_100_00;
         s.save_payslip(&p, today).unwrap();
         assert_eq!(s.list_payslips().unwrap().len(), 2);
-        assert_eq!(s.finance_profile().unwrap().incomes[0].amount_cents, 2_950_00);
+        assert_eq!(
+            s.finance_profile().unwrap().incomes[0].amount_cents,
+            2_950_00
+        );
         // modifier un bulletin vers un mois déjà pris est refusé
         let mut first = s.list_payslips().unwrap()[0].clone();
         assert_eq!(first.id, id);
         first.month = "2026-03".into();
         assert!(s.save_payslip(&first, today).is_err());
         s.delete_payslip(id, today).unwrap();
-        assert_eq!(s.finance_profile().unwrap().incomes[0].amount_cents, 3_100_00);
+        assert_eq!(
+            s.finance_profile().unwrap().incomes[0].amount_cents,
+            3_100_00
+        );
         // délier, puis relier : la ligne existante est reprise, pas dupliquée
         s.link_salary_budget(me, false, today).unwrap();
         assert!(!s.finance_profile().unwrap().incomes[0].from_payslips);
@@ -452,7 +544,13 @@ mod tests {
         let item = |month: &str, file: &str| QueuedPayslip {
             file: file.into(),
             draft: PayslipDraft {
-                payslip: Payslip { person_id: me, month: month.into(), employer: "ACME".into(), net_paid_cents: 2_000_00, ..Default::default() },
+                payslip: Payslip {
+                    person_id: me,
+                    month: month.into(),
+                    employer: "ACME".into(),
+                    net_paid_cents: 2_000_00,
+                    ..Default::default()
+                },
                 evidence: Default::default(),
                 notes: vec![],
                 person_guessed: false,
@@ -461,21 +559,48 @@ mod tests {
             },
         };
         assert!(s.payslip_queue().unwrap().is_empty());
-        s.save_payslip(&item("2026-01", "a").draft.payslip, today).unwrap();
-        let r = s.enqueue_payslips(vec![item("2026-03", "c"), item("2026-01", "a"), item("2026-02", "b")], false).unwrap();
-        assert_eq!((r.added, r.already_queued, r.already_saved.len()), (2, 0, 1));
+        s.save_payslip(&item("2026-01", "a").draft.payslip, today)
+            .unwrap();
+        let r = s
+            .enqueue_payslips(
+                vec![
+                    item("2026-03", "c"),
+                    item("2026-01", "a"),
+                    item("2026-02", "b"),
+                ],
+                false,
+            )
+            .unwrap();
+        assert_eq!(
+            (r.added, r.already_queued, r.already_saved.len()),
+            (2, 0, 1)
+        );
         // triés par mois, et retrouvés après « fermeture »
         let q = s.payslip_queue().unwrap();
-        assert_eq!(q.iter().map(|x| x.file.as_str()).collect::<Vec<_>>(), ["b", "c"]);
+        assert_eq!(
+            q.iter().map(|x| x.file.as_str()).collect::<Vec<_>>(),
+            ["b", "c"]
+        );
         // correction en cours gardée ; un réimport ne l'écrase pas et ne double rien
         let mut q2 = q.clone();
         q2[0].draft.payslip.net_paid_cents = 2_100_00;
         s.set_payslip_queue(&q2).unwrap();
-        let r = s.enqueue_payslips(vec![item("2026-02", "b"), item("2026-03", "c"), item("", "illisible")], false).unwrap();
+        let r = s
+            .enqueue_payslips(
+                vec![
+                    item("2026-02", "b"),
+                    item("2026-03", "c"),
+                    item("", "illisible"),
+                ],
+                false,
+            )
+            .unwrap();
         assert_eq!((r.added, r.already_queued), (1, 2));
         assert_eq!(r.queue[0].draft.payslip.net_paid_cents, 2_100_00);
         // un bulletin déjà enregistré n'est repris que sur demande
-        let r = s.enqueue_payslips(vec![item("2026-01", "a")], true).unwrap();
+        let r = s
+            .enqueue_payslips(vec![item("2026-01", "a")], true)
+            .unwrap();
         assert_eq!(r.added, 1);
         s.set_payslip_queue(&[]).unwrap();
         assert!(s.payslip_queue().unwrap().is_empty());
@@ -487,44 +612,95 @@ mod tests {
         let me = s.me().unwrap();
         let today = d("2026-04-15");
         let full = |month: &str| Payslip {
-            person_id: me, month: month.into(), employer: "ACME".into(), source: "pdf".into(),
-            gross_cents: Some(3_000_00), net_before_tax_cents: Some(2_350_00), net_taxable_cents: Some(2_450_00),
-            tax_cents: Some(100_00), tax_rate: Some(0.041), net_paid_cents: 2_250_00,
-            health_cents: Some(40_00), employer_cost_cents: Some(4_200_00), ..Default::default()
+            person_id: me,
+            month: month.into(),
+            employer: "ACME".into(),
+            source: "pdf".into(),
+            gross_cents: Some(3_000_00),
+            net_before_tax_cents: Some(2_350_00),
+            net_taxable_cents: Some(2_450_00),
+            tax_cents: Some(100_00),
+            tax_rate: Some(0.041),
+            net_paid_cents: 2_250_00,
+            health_cents: Some(40_00),
+            employer_cost_cents: Some(4_200_00),
+            ..Default::default()
         };
         let item = |p: Payslip, file: &str| QueuedPayslip {
             file: file.into(),
-            draft: PayslipDraft { payslip: p, evidence: Default::default(), notes: vec![], person_guessed: true, ocr: true, found: 5 },
+            draft: PayslipDraft {
+                payslip: p,
+                evidence: Default::default(),
+                notes: vec![],
+                person_guessed: true,
+                ocr: true,
+                found: 5,
+            },
         };
         // Complet ; complet sans mutuelle (facultatif) ; sans impôt (indispensable
         // depuis 2019) ; 2015 sans impôt ni net avant impôt (n'existaient pas) ;
         // incohérent (net payé ≠ net avant impôt − impôt).
-        let no_health = Payslip { health_cents: None, ..full("2026-02") };
-        let no_tax = Payslip { tax_cents: None, tax_rate: None, ..full("2026-03") };
-        let old = Payslip {
-            month: "2015-06".into(), net_before_tax_cents: None, tax_cents: None, tax_rate: None, net_paid_cents: 2_350_00,
-            health_cents: None, employer_cost_cents: None, ..full("2015-06")
+        let no_health = Payslip {
+            health_cents: None,
+            ..full("2026-02")
         };
-        let odd = Payslip { net_paid_cents: 1_900_00, ..full("2025-12") };
+        let no_tax = Payslip {
+            tax_cents: None,
+            tax_rate: None,
+            ..full("2026-03")
+        };
+        let old = Payslip {
+            month: "2015-06".into(),
+            net_before_tax_cents: None,
+            tax_cents: None,
+            tax_rate: None,
+            net_paid_cents: 2_350_00,
+            health_cents: None,
+            employer_cost_cents: None,
+            ..full("2015-06")
+        };
+        let odd = Payslip {
+            net_paid_cents: 1_900_00,
+            ..full("2025-12")
+        };
         let r = s
             .import_payslips(
-                vec![item(full("2026-01"), "a"), item(no_health, "b"), item(no_tax, "c"), item(old, "d"), item(odd, "e")],
+                vec![
+                    item(full("2026-01"), "a"),
+                    item(no_health, "b"),
+                    item(no_tax, "c"),
+                    item(old, "d"),
+                    item(odd, "e"),
+                ],
                 false,
                 Some(today),
             )
             .unwrap();
-        assert_eq!(r.saved.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(), ["2015-06", "2026-01", "2026-02"]);
+        assert_eq!(
+            r.saved.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(),
+            ["2015-06", "2026-01", "2026-02"]
+        );
         assert_eq!(r.saved[2].missing, ["la mutuelle"]);
-        assert!(r.saved[0].missing.is_empty(), "pas de mutuelle obligatoire ni de coût employeur en 2015");
-        assert_eq!(r.queue.iter().map(|x| x.file.as_str()).collect::<Vec<_>>(), ["e", "c"]);
+        assert!(
+            r.saved[0].missing.is_empty(),
+            "pas de mutuelle obligatoire ni de coût employeur en 2015"
+        );
+        assert_eq!(
+            r.queue.iter().map(|x| x.file.as_str()).collect::<Vec<_>>(),
+            ["e", "c"]
+        );
         assert!(r.queue[1].draft.notes[0].contains("l'impôt prélevé à la source"));
         assert_eq!(s.list_payslips().unwrap().len(), 3);
         // Le budget suit les bulletins enregistrés d'un coup (une seule mise à jour)
         // et un réimport ne double rien.
-        let r = s.import_payslips(vec![item(full("2026-01"), "a")], false, Some(today)).unwrap();
+        let r = s
+            .import_payslips(vec![item(full("2026-01"), "a")], false, Some(today))
+            .unwrap();
         assert_eq!((r.saved.len(), r.already_saved.len()), (0, 1));
         // « Les vérifier quand même » : jamais enregistré sans vérification.
-        let r = s.import_payslips(vec![item(full("2026-01"), "a")], true, Some(today)).unwrap();
+        let r = s
+            .import_payslips(vec![item(full("2026-01"), "a")], true, Some(today))
+            .unwrap();
         assert_eq!((r.saved.len(), r.added), (0, 1));
     }
 
@@ -535,18 +711,37 @@ mod tests {
         let today = d("2026-04-15");
         let lea = s
             .create_person(&crate::people::NewPerson {
-                name: "Léa".into(), relation: crate::people::Relation::Conjoint, birth_date: None, color: None,
-                in_household: true, archived: false, death_date: None,
+                name: "Léa".into(),
+                relation: crate::people::Relation::Conjoint,
+                birth_date: None,
+                color: None,
+                in_household: true,
+                archived: false,
+                death_date: None,
             })
             .unwrap();
         let p = |person_id: i64, month: &str| Payslip {
-            person_id, month: month.into(), employer: "ACME".into(), gross_cents: Some(3_000_00), net_before_tax_cents: Some(2_350_00),
-            net_taxable_cents: Some(2_450_00), tax_cents: Some(0), net_paid_cents: 2_350_00, ..Default::default()
+            person_id,
+            month: month.into(),
+            employer: "ACME".into(),
+            gross_cents: Some(3_000_00),
+            net_before_tax_cents: Some(2_350_00),
+            net_taxable_cents: Some(2_450_00),
+            tax_cents: Some(0),
+            net_paid_cents: 2_350_00,
+            ..Default::default()
         };
         s.save_payslip(&p(lea.id, "2026-01"), today).unwrap();
         let item = QueuedPayslip {
             file: "x".into(),
-            draft: PayslipDraft { payslip: p(me, "2026-02"), evidence: Default::default(), notes: vec![], person_guessed: false, ocr: false, found: 5 },
+            draft: PayslipDraft {
+                payslip: p(me, "2026-02"),
+                evidence: Default::default(),
+                notes: vec![],
+                person_guessed: false,
+                ocr: false,
+                found: 5,
+            },
         };
         let r = s.import_payslips(vec![item], false, Some(today)).unwrap();
         assert!(r.saved.is_empty());
@@ -557,15 +752,39 @@ mod tests {
     fn epargne_salariale() {
         let s = Store::in_memory().unwrap();
         let lea = s
-            .create_person(&NewPerson { name: "Léa".into(), relation: Relation::Conjoint, birth_date: None, color: None, in_household: true, archived: false, death_date: None })
+            .create_person(&NewPerson {
+                name: "Léa".into(),
+                relation: Relation::Conjoint,
+                birth_date: None,
+                color: None,
+                in_household: true,
+                archived: false,
+                death_date: None,
+            })
             .unwrap();
-        let e = PayExtra { id: 0, person_id: lea.id, date: d("2026-05-02"), kind: ExtraKind::Interessement, amount_cents: 1_500_00, placed: true, label: "Intéressement 2025".into() };
+        let e = PayExtra {
+            id: 0,
+            person_id: lea.id,
+            date: d("2026-05-02"),
+            kind: ExtraKind::Interessement,
+            amount_cents: 1_500_00,
+            placed: true,
+            label: "Intéressement 2025".into(),
+        };
         let id = s.save_pay_extra(&e, d("2026-06-01")).unwrap();
         let all = s.list_pay_extras().unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].kind, ExtraKind::Interessement);
         assert!(all[0].placed);
-        s.save_pay_extra(&PayExtra { id, amount_cents: 1_600_00, ..e.clone() }, d("2026-06-01")).unwrap();
+        s.save_pay_extra(
+            &PayExtra {
+                id,
+                amount_cents: 1_600_00,
+                ..e.clone()
+            },
+            d("2026-06-01"),
+        )
+        .unwrap();
         assert_eq!(s.list_pay_extras().unwrap()[0].amount_cents, 1_600_00);
         s.delete_pay_extra(id).unwrap();
         assert!(s.list_pay_extras().unwrap().is_empty());

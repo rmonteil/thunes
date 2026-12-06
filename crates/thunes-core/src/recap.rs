@@ -12,10 +12,10 @@ use std::collections::{BTreeMap, HashMap};
 use chrono::{Datelike, Months, NaiveDate};
 use serde::Serialize;
 
-use crate::finance::categorize::{OpCategory, Rule, label_stem, normalize};
-use crate::finance::profile::ExpenseKind;
 use crate::finance::categorize::KindAmount;
+use crate::finance::categorize::{OpCategory, Rule, label_stem, normalize};
 use crate::finance::euros;
+use crate::finance::profile::ExpenseKind;
 use crate::ledger::{self, Filter, MonthStat, category_key};
 use crate::model::{Category, Cents};
 use crate::store::OperationRow;
@@ -35,7 +35,20 @@ pub const UNUSUAL_CAT_SHARE: f64 = 0.3;
 /// Jours du mois suivant pendant lesquels le bilan est signalé dans « À faire ».
 pub const NOTICE_DAYS: u32 = 10;
 
-const MONTHS_FR: [&str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const MONTHS_FR: [&str; 12] = [
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+];
 
 /// « 2026-11 ».
 pub fn month_key(d: NaiveDate) -> String {
@@ -50,7 +63,11 @@ pub fn month_name(d: NaiveDate) -> &'static str {
 /// « d'octobre », « de novembre » : élision devant une voyelle.
 pub fn of_month(d: NaiveDate) -> String {
     let n = month_name(d);
-    if n.starts_with(['a', 'o']) { format!("d'{n}") } else { format!("de {n}") }
+    if n.starts_with(['a', 'o']) {
+        format!("d'{n}")
+    } else {
+        format!("de {n}")
+    }
 }
 
 /// Premier jour du mois d'une date.
@@ -60,7 +77,10 @@ pub fn first_day(d: NaiveDate) -> NaiveDate {
 
 /// Dernier jour du mois d'une date.
 pub fn last_day(d: NaiveDate) -> NaiveDate {
-    first_day(d).checked_add_months(Months::new(1)).and_then(|n| n.pred_opt()).unwrap_or(d)
+    first_day(d)
+        .checked_add_months(Months::new(1))
+        .and_then(|n| n.pred_opt())
+        .unwrap_or(d)
 }
 
 /// « 2026-11 » → 1er novembre 2026.
@@ -70,7 +90,9 @@ pub fn parse_month(s: &str) -> Option<NaiveDate> {
 
 /// Mois dont on fait le bilan par défaut : le dernier mois terminé.
 pub fn default_month(today: NaiveDate) -> NaiveDate {
-    first_day(today).checked_sub_months(Months::new(1)).unwrap_or(today)
+    first_day(today)
+        .checked_sub_months(Months::new(1))
+        .unwrap_or(today)
 }
 
 // ------------------------------------------------------------------ entrées
@@ -233,7 +255,11 @@ fn median(v: &mut [Cents]) -> Option<Cents> {
     }
     v.sort_unstable();
     let n = v.len();
-    Some(if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2 })
+    Some(if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        (v[n / 2 - 1] + v[n / 2]) / 2
+    })
 }
 
 /// Libellé court d'un poste, pour les phrases.
@@ -276,12 +302,20 @@ pub fn key_label(key: &str) -> String {
 /// « 2,7 % » (une décimale, comme à l'écran), « 28 % » si elle est nulle.
 fn pct_str(x: f64) -> String {
     let t = (x * 1000.0).round().abs() as i64;
-    if t % 10 == 0 { format!("{} %", t / 10) } else { format!("{},{} %", t / 10, t % 10) }
+    if t % 10 == 0 {
+        format!("{} %", t / 10)
+    } else {
+        format!("{},{} %", t / 10, t % 10)
+    }
 }
 
 /// Nom de l'opération pour regrouper ses répétitions : la contrepartie, sinon le libellé.
 fn op_name(r: &OperationRow) -> String {
-    r.counterparty.as_deref().map(normalize).filter(|c| !c.is_empty()).unwrap_or_else(|| label_stem(&r.label))
+    r.counterparty
+        .as_deref()
+        .map(normalize)
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| label_stem(&r.label))
 }
 
 pub fn recap(inp: &Inputs) -> Recap {
@@ -289,7 +323,9 @@ pub fn recap(inp: &Inputs) -> Recap {
     let end = last_day(inp.month);
     let complete = inp.today > end;
     let to = if complete { end } else { inp.today.max(from) };
-    let history_from = from.checked_sub_months(Months::new(HISTORY_MONTHS)).unwrap_or(from);
+    let history_from = from
+        .checked_sub_months(Months::new(HISTORY_MONTHS))
+        .unwrap_or(from);
     let key = month_key(from);
 
     // Flux : le moteur des opérations, sur le mois et les mois d'avant.
@@ -297,10 +333,23 @@ pub fn recap(inp: &Inputs) -> Recap {
         inp.rows,
         inp.rules,
         inp.weights,
-        &Filter { from: Some(history_from), to: Some(to), limit: Some(0), ..Default::default() },
+        &Filter {
+            from: Some(history_from),
+            to: Some(to),
+            limit: Some(0),
+            ..Default::default()
+        },
     );
-    let this = span.months.iter().find(|m| m.month == key).filter(|m| has_ops(m));
-    let before: Vec<&MonthStat> = span.months.iter().filter(|m| m.month < key && has_ops(m)).collect();
+    let this = span
+        .months
+        .iter()
+        .find(|m| m.month == key)
+        .filter(|m| has_ops(m));
+    let before: Vec<&MonthStat> = span
+        .months
+        .iter()
+        .filter(|m| m.month < key && has_ops(m))
+        .collect();
     let prev_key = month_key(from.checked_sub_months(Months::new(1)).unwrap_or(from));
     let previous = before.iter().find(|m| m.month == prev_key).copied();
     let recent: Vec<&MonthStat> = before.iter().rev().take(AVERAGE_MONTHS).copied().collect();
@@ -312,16 +361,37 @@ pub fn recap(inp: &Inputs) -> Recap {
             let inc = recent.iter().map(|m| m.income_cents).sum::<Cents>() / n;
             let exp = recent.iter().map(|m| m.expense_cents).sum::<Cents>() / n;
             let sav = recent.iter().map(|m| m.savings_cents).sum::<Cents>() / n;
-            totals(&MonthStat { month: "moyenne".into(), income_cents: inc, expense_cents: exp, savings_cents: sav, by_category: BTreeMap::new() })
+            totals(&MonthStat {
+                month: "moyenne".into(),
+                income_cents: inc,
+                expense_cents: exp,
+                savings_cents: sav,
+                by_category: BTreeMap::new(),
+            })
         });
-        Flows { current: totals(m), previous: previous.map(totals), average, average_months: recent.len() as u32 }
+        Flows {
+            current: totals(m),
+            previous: previous.map(totals),
+            average,
+            average_months: recent.len() as u32,
+        }
     });
 
     // Postes de dépense : réel, mois précédent, moyenne, prévu.
-    let planned: HashMap<String, Cents> =
-        inp.planned.iter().filter(|k| k.amount_cents > 0).map(|k| (category_key(&OpCategory::Depense(k.kind)), k.amount_cents)).collect();
-    let mut keys: Vec<String> = this.map(|m| m.by_category.keys().cloned().collect()).unwrap_or_default();
-    for k in recent.iter().flat_map(|m| m.by_category.keys()).chain(planned.keys()) {
+    let planned: HashMap<String, Cents> = inp
+        .planned
+        .iter()
+        .filter(|k| k.amount_cents > 0)
+        .map(|k| (category_key(&OpCategory::Depense(k.kind)), k.amount_cents))
+        .collect();
+    let mut keys: Vec<String> = this
+        .map(|m| m.by_category.keys().cloned().collect())
+        .unwrap_or_default();
+    for k in recent
+        .iter()
+        .flat_map(|m| m.by_category.keys())
+        .chain(planned.keys())
+    {
         if !keys.contains(k) {
             keys.push(k.clone());
         }
@@ -329,14 +399,25 @@ pub fn recap(inp: &Inputs) -> Recap {
     let mut expenses: Vec<Line> = if this.is_some() {
         keys.iter()
             .map(|k| {
-                let amount = this.and_then(|m| m.by_category.get(k)).copied().unwrap_or(0);
-                let average = (!recent.is_empty()).then(|| recent.iter().map(|m| m.by_category.get(k).copied().unwrap_or(0)).sum::<Cents>() / recent.len() as Cents);
+                let amount = this
+                    .and_then(|m| m.by_category.get(k))
+                    .copied()
+                    .unwrap_or(0);
+                let average = (!recent.is_empty()).then(|| {
+                    recent
+                        .iter()
+                        .map(|m| m.by_category.get(k).copied().unwrap_or(0))
+                        .sum::<Cents>()
+                        / recent.len() as Cents
+                });
                 let unusual = has_history
                     && complete
                     && average.is_some_and(|a| {
                         // Un poste nouveau se voit déjà dans les dépenses inhabituelles.
                         let over = amount - a;
-                        a > 0 && over >= UNUSUAL_CAT_MIN_CENTS && over as f64 >= a as f64 * UNUSUAL_CAT_SHARE
+                        a > 0
+                            && over >= UNUSUAL_CAT_MIN_CENTS
+                            && over as f64 >= a as f64 * UNUSUAL_CAT_SHARE
                     });
                 Line {
                     key: k.clone(),
@@ -347,7 +428,11 @@ pub fn recap(inp: &Inputs) -> Recap {
                     unusual,
                 }
             })
-            .filter(|l| l.amount_cents != 0 || l.planned_cents.is_some() || l.average_cents.unwrap_or(0) != 0)
+            .filter(|l| {
+                l.amount_cents != 0
+                    || l.planned_cents.is_some()
+                    || l.average_cents.unwrap_or(0) != 0
+            })
             .collect()
     } else {
         vec![]
@@ -356,7 +441,17 @@ pub fn recap(inp: &Inputs) -> Recap {
 
     // Revenus du mois par poste, comparés au mois précédent.
     let month_ov = |from: NaiveDate, to: NaiveDate| {
-        ledger::overview(inp.rows, inp.rules, inp.weights, &Filter { from: Some(from), to: Some(to), limit: Some(0), ..Default::default() })
+        ledger::overview(
+            inp.rows,
+            inp.rules,
+            inp.weights,
+            &Filter {
+                from: Some(from),
+                to: Some(to),
+                limit: Some(0),
+                ..Default::default()
+            },
+        )
     };
     let mut incomes = vec![];
     if let Some(m) = this {
@@ -364,8 +459,12 @@ pub fn recap(inp: &Inputs) -> Recap {
         let prev_from = from.checked_sub_months(Months::new(1)).unwrap_or(from);
         let prev = previous.map(|_| month_ov(prev_from, from.pred_opt().unwrap_or(from)));
         let by_key = |ov: &ledger::Overview| -> BTreeMap<String, Cents> {
-            let mut out: BTreeMap<String, Cents> =
-                ov.categories.iter().filter(|c| c.key.starts_with("revenu:")).map(|c| (c.key.clone(), c.total_cents)).collect();
+            let mut out: BTreeMap<String, Cents> = ov
+                .categories
+                .iter()
+                .filter(|c| c.key.starts_with("revenu:"))
+                .map(|c| (c.key.clone(), c.total_cents))
+                .collect();
             // Le reste des rentrées (crédits non classés) : « autres revenus ».
             let rest = ov.income_cents - out.values().sum::<Cents>();
             if rest != 0 {
@@ -389,7 +488,14 @@ pub fn recap(inp: &Inputs) -> Recap {
         // Un revenu habituel absent ce mois-ci se voit aussi.
         if let Some(p) = &prev_k {
             for (k, v) in p.iter().filter(|(k, _)| !cur_k.contains_key(*k)) {
-                incomes.push(Line { key: k.clone(), amount_cents: 0, previous_cents: Some(*v), average_cents: None, planned_cents: None, unusual: false });
+                incomes.push(Line {
+                    key: k.clone(),
+                    amount_cents: 0,
+                    previous_cents: Some(*v),
+                    average_cents: None,
+                    planned_cents: None,
+                    unusual: false,
+                });
             }
         }
         incomes.sort_by_key(|l| (std::cmp::Reverse(l.amount_cents), l.key.clone()));
@@ -410,7 +516,12 @@ pub fn recap(inp: &Inputs) -> Recap {
                 continue;
             }
             for (cents, c) in parts {
-                if *cents >= 0 || matches!(c, OpCategory::Interne | OpCategory::Epargne | OpCategory::Revenu(_)) {
+                if *cents >= 0
+                    || matches!(
+                        c,
+                        OpCategory::Interne | OpCategory::Epargne | OpCategory::Revenu(_)
+                    )
+                {
                     continue;
                 }
                 let amount = -(*cents as f64 * w).round() as Cents;
@@ -424,7 +535,11 @@ pub fn recap(inp: &Inputs) -> Recap {
         for (r, c, amount) in candidates {
             let usual = seen.get_mut(&op_name(r)).and_then(|v| median(v));
             let flagged = match usual {
-                Some(u) => amount >= UNUSUAL_OP_MIN_CENTS && amount >= 2 * u && amount - u >= UNUSUAL_CAT_MIN_CENTS,
+                Some(u) => {
+                    amount >= UNUSUAL_OP_MIN_CENTS
+                        && amount >= 2 * u
+                        && amount - u >= UNUSUAL_CAT_MIN_CENTS
+                }
                 None => amount >= NEW_OP_MIN_CENTS,
             };
             if flagged {
@@ -432,7 +547,11 @@ pub fn recap(inp: &Inputs) -> Recap {
                     id: r.id,
                     account_id: r.account_id,
                     date: r.date,
-                    label: r.counterparty.clone().filter(|c| !c.trim().is_empty()).unwrap_or_else(|| r.label.clone()),
+                    label: r
+                        .counterparty
+                        .clone()
+                        .filter(|c| !c.trim().is_empty())
+                        .unwrap_or_else(|| r.label.clone()),
                     category_key: category_key(c),
                     amount_cents: amount,
                     usual_cents: usual,
@@ -454,7 +573,11 @@ pub fn recap(inp: &Inputs) -> Recap {
             })
             .collect();
         over.sort_by_key(|(_, d)| std::cmp::Reverse(*d));
-        BudgetCheck { planned_cents: planned.values().sum(), spent_cents: this.map_or(0, |m| m.expense_cents), over }
+        BudgetCheck {
+            planned_cents: planned.values().sum(),
+            spent_cents: this.map_or(0, |m| m.expense_cents),
+            over,
+        }
     });
 
     // Patrimoine : variation et part qui vient de l'épargne.
@@ -470,7 +593,12 @@ pub fn recap(inp: &Inputs) -> Recap {
                 .map(|c| {
                     let s = a.by_category.get(c).copied().unwrap_or(0);
                     let e = b.by_category.get(c).copied().unwrap_or(0);
-                    CategoryDelta { category: *c, start_cents: s, end_cents: e, delta_cents: e - s }
+                    CategoryDelta {
+                        category: *c,
+                        start_cents: s,
+                        end_cents: e,
+                        delta_cents: e - s,
+                    }
                 })
                 .filter(|d| d.delta_cents != 0)
                 .collect();
@@ -512,19 +640,50 @@ pub fn recap(inp: &Inputs) -> Recap {
 fn highlights(r: &Recap, from: NaiveDate) -> Vec<String> {
     let mut out = vec![];
     let prev = from.checked_sub_months(Months::new(1)).unwrap_or(from);
-    let since = if r.complete { "" } else { " depuis le début du mois" };
+    let since = if r.complete {
+        ""
+    } else {
+        " depuis le début du mois"
+    };
 
     if let Some(w) = &r.worth {
-        let verb = if w.delta_cents >= 0 { "gagné" } else { "perdu" };
-        let pct = w.pct.map(|p| format!(" ({}{})", if w.delta_cents >= 0 { "+" } else { "-" }, pct_str(p))).unwrap_or_default();
+        let verb = if w.delta_cents >= 0 {
+            "gagné"
+        } else {
+            "perdu"
+        };
+        let pct = w
+            .pct
+            .map(|p| {
+                format!(
+                    " ({}{})",
+                    if w.delta_cents >= 0 { "+" } else { "-" },
+                    pct_str(p)
+                )
+            })
+            .unwrap_or_default();
         let split = match (w.savings_cents, w.market_cents) {
             (Some(s), Some(m)) if s != 0 || m != 0 => {
-                let mk = if m >= 0 { format!("{} de hausse des marchés et des biens", euros(m)) } else { format!("{} de baisse des marchés et des biens", euros(-m)) };
-                if s >= 0 { format!(" : {} mis de côté et {mk}", euros(s)) } else { format!(" : {} puisés dans ton épargne et {mk}", euros(-s)) }
+                let mk = if m >= 0 {
+                    format!("{} de hausse des marchés et des biens", euros(m))
+                } else {
+                    format!("{} de baisse des marchés et des biens", euros(-m))
+                };
+                if s >= 0 {
+                    format!(
+                        " : {} d'épargne (versements et crédits remboursés) et {mk}",
+                        euros(s)
+                    )
+                } else {
+                    format!(" : {} puisés dans ton épargne et {mk}", euros(-s))
+                }
             }
             _ => String::new(),
         };
-        out.push(format!("Ton patrimoine net a {verb} {}{pct}{since}{split}.", euros(w.delta_cents.abs())));
+        out.push(format!(
+            "Ton patrimoine net a {verb} {}{pct}{since}{split}.",
+            euros(w.delta_cents.abs())
+        ));
     }
 
     if let Some(f) = &r.flows {
@@ -535,33 +694,65 @@ fn highlights(r: &Recap, from: NaiveDate) -> Vec<String> {
                 if d.abs() < 10_00 {
                     format!(", autant qu'en {}", month_name(prev))
                 } else {
-                    format!(", {} de {} qu'en {}", euros(d.abs()), if d > 0 { "plus" } else { "moins" }, month_name(prev))
+                    format!(
+                        ", {} de {} qu'en {}",
+                        euros(d.abs()),
+                        if d > 0 { "plus" } else { "moins" },
+                        month_name(prev)
+                    )
                 }
             }
             _ => String::new(),
         };
-        out.push(format!("Tu as dépensé {}{since}{cmp}.", euros(c.expense_cents)));
+        out.push(format!(
+            "Tu as dépensé {}{since}{cmp}.",
+            euros(c.expense_cents)
+        ));
         if c.income_cents > 0 {
             if c.left_cents >= 0 {
                 out.push(format!(
                     "Il te reste {} sur {} de revenus{}.",
                     euros(c.left_cents),
                     euros(c.income_cents),
-                    c.rate.map(|x| format!(", soit {} mis de côté", pct_str(x))).unwrap_or_default()
+                    c.rate
+                        .map(|x| format!(", soit {} mis de côté", pct_str(x)))
+                        .unwrap_or_default()
                 ));
             } else {
-                out.push(format!("Tes dépenses ont dépassé tes revenus ({}) de {}.", euros(c.income_cents), euros(-c.left_cents)));
+                out.push(format!(
+                    "Tes dépenses ont dépassé tes revenus ({}) de {}.",
+                    euros(c.income_cents),
+                    euros(-c.left_cents)
+                ));
             }
         }
     }
 
-    if let Some(l) = r.expenses.iter().filter(|l| l.unusual).max_by_key(|l| l.amount_cents - l.average_cents.unwrap_or(0)) {
+    if let Some(l) = r
+        .expenses
+        .iter()
+        .filter(|l| l.unusual)
+        .max_by_key(|l| l.amount_cents - l.average_cents.unwrap_or(0))
+    {
         let a = l.average_cents.unwrap_or(0);
-        out.push(format!("Poste en hausse : {}, {} au lieu de {} d'habitude.", key_label(&l.key), euros(l.amount_cents), euros(a)));
+        out.push(format!(
+            "Poste en hausse : {}, {} au lieu de {} d'habitude.",
+            key_label(&l.key),
+            euros(l.amount_cents),
+            euros(a)
+        ));
     }
     if let Some(o) = r.unusual_ops.first() {
-        let usual = o.usual_cents.map(|u| format!(" (d'habitude {})", euros(u))).unwrap_or_else(|| " (nouvelle dépense)".into());
-        out.push(format!("Dépense inhabituelle : {} le {}, {}{usual}.", o.label.trim(), o.date.format("%d/%m"), euros(o.amount_cents)));
+        let usual = o
+            .usual_cents
+            .map(|u| format!(" (d'habitude {})", euros(u)))
+            .unwrap_or_else(|| " (nouvelle dépense)".into());
+        out.push(format!(
+            "Dépense inhabituelle : {} le {}, {}{usual}.",
+            o.label.trim(),
+            o.date.format("%d/%m"),
+            euros(o.amount_cents)
+        ));
     }
     if let Some(b) = r.budget.as_ref().filter(|_| r.complete) {
         match b.over.first() {
@@ -572,7 +763,11 @@ fn highlights(r: &Recap, from: NaiveDate) -> Vec<String> {
                 key_label(k),
                 euros(*d)
             )),
-            None if b.spent_cents <= b.planned_cents => out.push(format!("Budget tenu : {} dépensés pour {} prévus.", euros(b.spent_cents), euros(b.planned_cents))),
+            None if b.spent_cents <= b.planned_cents => out.push(format!(
+                "Budget tenu : {} dépensés pour {} prévus.",
+                euros(b.spent_cents),
+                euros(b.planned_cents)
+            )),
             None => {}
         }
     }

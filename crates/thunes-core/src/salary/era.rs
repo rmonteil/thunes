@@ -60,7 +60,10 @@ pub struct PayslipEra {
 }
 
 fn fact(title: &str, text: &str) -> EraFact {
-    EraFact { title: title.into(), text: text.into() }
+    EraFact {
+        title: title.into(),
+        text: text.into(),
+    }
 }
 
 /// Le prélèvement à la source s'applique-t-il à ce mois ? Un mois illisible
@@ -71,7 +74,11 @@ pub fn withholding(month: &str) -> bool {
 
 /// Les règles du bulletin d'un mois « AAAA-MM ».
 pub fn of(month: &str) -> PayslipEra {
-    let m = if month.len() >= 7 { &month[..7] } else { "9999-12" };
+    let m = if month.len() >= 7 {
+        &month[..7]
+    } else {
+        "9999-12"
+    };
     let withholding = m >= PAS_FROM;
     let health_mandatory = m >= HEALTH_MANDATORY_FROM;
     let employer_health_taxable = m >= EMPLOYER_HEALTH_TAXABLE_FROM;
@@ -135,7 +142,10 @@ pub fn of(month: &str) -> PayslipEra {
             },
         ));
     }
-    if ("2018-12".."2019-04").contains(&m) || ("2020-01".."2020-12").contains(&m) || ("2021-06".."2022-04").contains(&m) {
+    if ("2018-12".."2019-04").contains(&m)
+        || ("2020-01".."2020-12").contains(&m)
+        || ("2021-06".."2022-04").contains(&m)
+    {
         facts.push(fact(
             "Prime exceptionnelle de pouvoir d'achat",
             "La « prime Macron » versée à cette période est exonérée d'impôt et de cotisations (dans la limite de 1 000 € ou 2 000 €) : elle s'ajoute au net payé sans entrer dans le net imposable.",
@@ -173,7 +183,11 @@ pub fn of(month: &str) -> PayslipEra {
         clarified,
         net_social,
         overtime_exempt,
-        net_paid_label: if withholding { "Net payé (versé sur ton compte)".into() } else { "Net à payer (versé sur ton compte)".into() },
+        net_paid_label: if withholding {
+            "Net payé (versé sur ton compte)".into()
+        } else {
+            "Net à payer (versé sur ton compte)".into()
+        },
         facts,
     }
 }
@@ -185,12 +199,27 @@ mod tests {
     #[test]
     fn dates_cles() {
         let e = of("2012-05");
-        assert!(!e.withholding && !e.health_mandatory && !e.employer_health_taxable && !e.clarified && e.overtime_exempt);
-        assert!(e.facts.iter().any(|f| f.title == "Pas de prélèvement à la source"));
+        assert!(
+            !e.withholding
+                && !e.health_mandatory
+                && !e.employer_health_taxable
+                && !e.clarified
+                && e.overtime_exempt
+        );
+        assert!(
+            e.facts
+                .iter()
+                .any(|f| f.title == "Pas de prélèvement à la source")
+        );
         assert!(!of("2012-09").overtime_exempt);
         let e = of("2016-01");
         assert!(e.health_mandatory && !e.withholding && !e.clarified);
-        assert!(of("2018-11").facts.iter().any(|f| f.title.contains("information")));
+        assert!(
+            of("2018-11")
+                .facts
+                .iter()
+                .any(|f| f.title.contains("information"))
+        );
         let e = of("2019-01");
         assert!(e.withholding && e.clarified && e.overtime_exempt && !e.net_social);
         assert!(of("2023-07").net_social);

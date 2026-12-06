@@ -13,14 +13,22 @@ fn isin_checksum() {
     assert!(!isin_valid("FR0010315771"));
     assert!(!isin_valid("FR001031577"));
     assert_eq!(normalize_isin(" fr00 1031 5770 ").unwrap(), "FR0010315770");
-    assert!(normalize_isin("FR0010315771").unwrap_err().contains("contrôle"));
+    assert!(
+        normalize_isin("FR0010315771")
+            .unwrap_err()
+            .contains("contrôle")
+    );
 }
 
 #[test]
 fn every_catalog_entry_is_valid_and_classified() {
     let mut seen = std::collections::HashSet::new();
     for e in catalog::ENTRIES {
-        assert!(isin_valid(e.isin), "ISIN faux dans le catalogue : {}", e.isin);
+        assert!(
+            isin_valid(e.isin),
+            "ISIN faux dans le catalogue : {}",
+            e.isin
+        );
         assert!(seen.insert(e.isin), "doublon {}", e.isin);
         let s = e.security();
         let (c, sec, known) = catalog::breakdown(&s);
@@ -29,7 +37,11 @@ fn every_catalog_entry_is_valid_and_classified() {
         assert!((total - 2.0).abs() < 1e-9);
     }
     assert_eq!(catalog::search("cw8", 5)[0].isin, "LU1681043599");
-    assert!(catalog::search("monde", 10).iter().any(|e| e.isin == "FR001400U5Q4"));
+    assert!(
+        catalog::search("monde", 10)
+            .iter()
+            .any(|e| e.isin == "FR001400U5Q4")
+    );
     assert_eq!(catalog::search("oreal", 5)[0].name, "L'Oréal");
 }
 
@@ -64,8 +76,17 @@ fn weighted_average_cost_with_sales() {
     assert_eq!(h.quantity, 5.0);
     // PRU inchangé par la vente : (3 148,33 + 1 500) / 10
     assert!((h.pru.unwrap() - 464.833).abs() < 1e-3);
-    let all_sold = holdings_from_txs(&[tx("2024-01-08", TxKind::Achat, 2.0, 100_00), tx("2024-02-08", TxKind::Vente, 2.0, 120_00)]);
-    assert_eq!(all_sold["LU1681043599"], Holding { quantity: 0.0, pru: None });
+    let all_sold = holdings_from_txs(&[
+        tx("2024-01-08", TxKind::Achat, 2.0, 100_00),
+        tx("2024-02-08", TxKind::Vente, 2.0, 120_00),
+    ]);
+    assert_eq!(
+        all_sold["LU1681043599"],
+        Holding {
+            quantity: 0.0,
+            pru: None
+        }
+    );
 }
 
 const AVIS_ACHAT: &str = "OPERATION DE BOURSE
@@ -110,16 +131,25 @@ fn boursobank_trade_notices() {
     assert_eq!(doc.kind, DocKind::Operations);
     assert_eq!(doc.envelope.as_deref(), Some("PEA"));
     let t = &doc.txs[0];
-    assert_eq!((t.kind, t.date, t.quantity, t.isin.as_str()), (TxKind::Achat, d("2024-01-08"), 7.0, "LU1681043599"));
+    assert_eq!(
+        (t.kind, t.date, t.quantity, t.isin.as_str()),
+        (TxKind::Achat, d("2024-01-08"), 7.0, "LU1681043599")
+    );
     assert_eq!(t.name, "AM.MSCI WORLD UCITS ETF EUR C");
-    assert_eq!((t.gross_cents, t.fees_cents, t.net_cents), (Some(3_132_67), 15_66, 3_148_33));
+    assert_eq!(
+        (t.gross_cents, t.fees_cents, t.net_cents),
+        (Some(3_132_67), 15_66, 3_148_33)
+    );
     assert_eq!(t.reference, "ordre:123456789012");
     assert!((t.unit_price.unwrap() - 447.5239).abs() < 1e-9);
 
     let doc = parse_text("vente.pdf", AVIS_VENTE);
     assert!(doc.notes.is_empty(), "{:?}", doc.notes);
     let t = &doc.txs[0];
-    assert_eq!((t.kind, t.quantity, t.net_cents, t.fees_cents), (TxKind::Vente, 42.0, 858_78, 4_32));
+    assert_eq!(
+        (t.kind, t.quantity, t.net_cents, t.fees_cents),
+        (TxKind::Vente, 42.0, 858_78, 4_32)
+    );
     assert_eq!(t.name, "AM.PEA MSCI EM.MKTS UC.ETF FCP");
 
     // Deux avis dans un même fichier.
@@ -152,9 +182,15 @@ TOTAL EUR 0,00 12,09 28,24 0,00 28,24
     assert_eq!(doc.kind, DocKind::Operations);
     assert_eq!(doc.txs.len(), 2);
     let axa = &doc.txs[0];
-    assert_eq!((axa.kind, axa.quantity, axa.net_cents, axa.tax_cents), (TxKind::Dividende, 6.0, 13_92, 0));
+    assert_eq!(
+        (axa.kind, axa.quantity, axa.net_cents, axa.tax_cents),
+        (TxKind::Dividende, 6.0, 13_92, 0)
+    );
     let us = &doc.txs[1];
-    assert_eq!((us.gross_cents, us.net_cents, us.tax_cents), (Some(40_33), 28_24, 12_09));
+    assert_eq!(
+        (us.gross_cents, us.net_cents, us.tax_cents),
+        (Some(40_33), 28_24, 12_09)
+    );
     assert_eq!(us.name, "ISHS DEV MK PRO US");
 }
 
@@ -176,14 +212,38 @@ fn positions_csv_french_and_english_headers() {
 #[test]
 fn valuation_and_allocation() {
     let mut secs = HashMap::new();
-    secs.insert("FR001400U5Q4".to_owned(), catalog::entry("FR001400U5Q4").unwrap().security());
-    secs.insert("FR0000120271".to_owned(), catalog::entry("FR0000120271").unwrap().security());
+    secs.insert(
+        "FR001400U5Q4".to_owned(),
+        catalog::entry("FR001400U5Q4").unwrap().security(),
+    );
+    secs.insert(
+        "FR0000120271".to_owned(),
+        catalog::entry("FR0000120271").unwrap().security(),
+    );
     let positions = vec![
-        Position { id: 1, account_id: 1, isin: "FR001400U5Q4".into(), quantity: 1000.0, pru: Some(5.0), source: "saisie".into() },
-        Position { id: 2, account_id: 1, isin: "FR0000120271".into(), quantity: 10.0, pru: None, source: "saisie".into() },
+        Position {
+            id: 1,
+            account_id: 1,
+            isin: "FR001400U5Q4".into(),
+            quantity: 1000.0,
+            pru: Some(5.0),
+            source: "saisie".into(),
+        },
+        Position {
+            id: 2,
+            account_id: 1,
+            isin: "FR0000120271".into(),
+            quantity: 10.0,
+            pru: None,
+            source: "saisie".into(),
+        },
     ];
     let mut prices = Prices::default();
-    prices.by_isin.entry("FR001400U5Q4".into()).or_default().insert(d("2026-12-04"), (6.0, "marche".into()));
+    prices
+        .by_isin
+        .entry("FR001400U5Q4".into())
+        .or_default()
+        .insert(d("2026-12-04"), (6.0, "marche".into()));
     let v = value_positions(1, &positions, &secs, &prices, 500_00, &[], d("2026-12-05"));
     assert_eq!(v.total_cents, 6_000_00 + 500_00);
     assert_eq!(v.missing_prices, vec!["FR0000120271".to_owned()]);
@@ -207,16 +267,25 @@ fn valuation_and_allocation() {
     assert_eq!(line_fee(&unknown), None);
 }
 
-
 #[test]
 fn dollar_line_shows_native_price_and_fx_effect() {
     let mut sec = Security::unknown("LU1681043599", "Titre en dollars");
     sec.currency = "USD".into();
     let secs = HashMap::from([(sec.isin.clone(), sec)]);
-    let pos = Position { id: 1, account_id: 1, isin: "LU1681043599".into(), quantity: 10.0, pru: Some(80.0), source: "saisie".into() };
+    let pos = Position {
+        id: 1,
+        account_id: 1,
+        isin: "LU1681043599".into(),
+        quantity: 10.0,
+        pru: Some(80.0),
+        source: "saisie".into(),
+    };
     let mut prices = Prices::default();
     // 100 $ le 01/12, à 1 $ = 1 € : 100 €.
-    prices.by_isin.insert("LU1681043599".into(), BTreeMap::from([(d("2026-12-01"), (100.0, "marche".to_owned()))]));
+    prices.by_isin.insert(
+        "LU1681043599".into(),
+        BTreeMap::from([(d("2026-12-01"), (100.0, "marche".to_owned()))]),
+    );
     let mut fx = crate::fx::FxTable::default();
     fx.insert("USD", d("2026-01-02"), 1.25);
     fx.insert("USD", d("2026-12-01"), 1.0);

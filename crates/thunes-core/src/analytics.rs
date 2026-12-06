@@ -134,16 +134,18 @@ impl Series<'_> {
     fn full_at(&self, date: NaiveDate) -> Cents {
         let gross = self.gross_at(date);
         match self.property {
-            Some(p) if date >= p.purchase_date => {
-                gross - p.loan_remaining_cents(date)
-            }
+            Some(p) if date >= p.purchase_date => gross - p.loan_remaining_cents(date),
             Some(_) => 0,
             None => gross,
         }
     }
 
     fn scale(&self, c: Cents) -> Cents {
-        if self.weight == 1.0 { c } else { (c as f64 * self.weight).round() as Cents }
+        if self.weight == 1.0 {
+            c
+        } else {
+            (c as f64 * self.weight).round() as Cents
+        }
     }
 
     /// Parts et poids en vigueur à une date.
@@ -159,7 +161,11 @@ impl Series<'_> {
     fn value_at(&self, date: NaiveDate) -> Cents {
         let full = self.full_at(date);
         let (_, weight) = self.shares_at(date);
-        if weight == 1.0 { full } else { (full as f64 * weight).round() as Cents }
+        if weight == 1.0 {
+            full
+        } else {
+            (full as f64 * weight).round() as Cents
+        }
     }
 
     fn gross_at(&self, date: NaiveDate) -> Cents {
@@ -201,7 +207,11 @@ fn slices<K: Ord + Copy>(map: BTreeMap<K, Cents>, total: Cents) -> Vec<Slice<K>>
         .map(|(key, value_cents)| Slice {
             key,
             value_cents,
-            share: if total > 0 { value_cents as f64 / total as f64 } else { 0.0 },
+            share: if total > 0 {
+                value_cents as f64 / total as f64
+            } else {
+                0.0
+            },
         })
         .collect();
     v.sort_by_key(|s| std::cmp::Reverse(s.value_cents));
@@ -216,12 +226,23 @@ pub fn dashboard(
     properties: &[Property],
     today: NaiveDate,
 ) -> Dashboard {
-    let props: HashMap<i64, f64> = properties.iter().map(|p| (p.account_id, p.share())).collect();
+    let props: HashMap<i64, f64> = properties
+        .iter()
+        .map(|p| (p.account_id, p.share()))
+        .collect();
     let shares = accounts
         .iter()
         .map(|a| (a.id, vec![(0, props.get(&a.id).copied().unwrap_or(1.0))]))
         .collect();
-    let mut db = build(accounts, valuations, properties, shares, HashMap::new(), &HashMap::new(), today);
+    let mut db = build(
+        accounts,
+        valuations,
+        properties,
+        shares,
+        HashMap::new(),
+        &HashMap::new(),
+        today,
+    );
     db.by_person.clear();
     for p in &mut db.history {
         p.by_person.clear();
@@ -276,11 +297,19 @@ pub fn dashboard_scoped(
             let before = first.pred_opt().unwrap_or(first);
             let mut steps = vec![(NaiveDate::MIN, at(before))];
             steps.extend(changes.into_iter().map(|d| (d, at(d))));
-            Some((a.id, steps.into_iter().map(|(d, (s, w))| (d, s, w)).collect()))
+            Some((
+                a.id,
+                steps.into_iter().map(|(d, (s, w))| (d, s, w)).collect(),
+            ))
         })
         .collect();
-    let owners = accounts.iter().map(|a| (a.id, ownership.owners_of(a.id))).collect();
-    build(accounts, valuations, properties, shares, dated, &owners, today)
+    let owners = accounts
+        .iter()
+        .map(|a| (a.id, ownership.owners_of(a.id)))
+        .collect();
+    build(
+        accounts, valuations, properties, shares, dated, &owners, today,
+    )
 }
 
 fn build(
@@ -312,7 +341,10 @@ fn build(
             Series {
                 account: a,
                 points: vals.iter().map(|v| (v.date, v.value_cents)).collect(),
-                invested: vals.iter().filter_map(|v| Some((v.date, v.invested_cents?))).collect(),
+                invested: vals
+                    .iter()
+                    .filter_map(|v| Some((v.date, v.invested_cents?)))
+                    .collect(),
                 property: props.get(&a.id).copied(),
                 shares,
                 weight,
@@ -332,14 +364,22 @@ fn build(
     for s in &series {
         if let Some(p) = s.property {
             for loan in &p.loans {
-                dates.extend(realestate::month_starts(loan.start_date, loan.end_date().min(today)));
+                dates.extend(realestate::month_starts(
+                    loan.start_date,
+                    loan.end_date().min(today),
+                ));
             }
         }
     }
     // Un point à chaque changement de part d'un compte démembré.
     for s in series.iter().filter(|s| !s.points.is_empty()) {
         let start = s.points[0].0;
-        dates.extend(s.dated.iter().map(|d| d.0).filter(|d| *d > start && *d <= today));
+        dates.extend(
+            s.dated
+                .iter()
+                .map(|d| d.0)
+                .filter(|d| *d > start && *d <= today),
+        );
     }
     if !dates.is_empty() {
         dates.insert(today);
@@ -361,7 +401,12 @@ fn build(
             }
             by_category.retain(|_, v| *v != 0);
             by_person.retain(|_, v| *v != 0);
-            HistoryPoint { date, total_cents: total, by_category, by_person }
+            HistoryPoint {
+                date,
+                total_cents: total,
+                by_category,
+                by_person,
+            }
         })
         .collect();
 
@@ -390,7 +435,13 @@ fn build(
             .invested_at(today)
             .filter(|_| !(s.account.archived && value == 0))
             .map(|i| s.scale(i));
-        let invested_on = invested.and_then(|_| s.invested.iter().rev().find(|(d, _)| *d <= today).map(|(d, _)| *d));
+        let invested_on = invested.and_then(|_| {
+            s.invested
+                .iter()
+                .rev()
+                .find(|(d, _)| *d <= today)
+                .map(|(d, _)| *d)
+        });
         let stale = match (invested_on, s.last().map(|p| p.0)) {
             (Some(i), Some(v)) => (v - i).num_days() > STALE_INVESTED_DAYS,
             _ => false,
@@ -413,7 +464,10 @@ fn build(
             change_30d,
             invested_cents: invested,
             invested_on,
-            gain: invested.map(|inv| Gain { stale, ..Gain::new(value, inv) }),
+            gain: invested.map(|inv| Gain {
+                stale,
+                ..Gain::new(value, inv)
+            }),
             weight: s.weight,
             full_value_cents: full,
             owners: owners.get(&s.account.id).cloned().unwrap_or_default(),
@@ -519,7 +573,10 @@ mod tests {
 
     #[test]
     fn forward_fills_and_sums_accounts() {
-        let accounts = [acc(1, AccountKind::LivretA, false), acc(2, AccountKind::Pea, false)];
+        let accounts = [
+            acc(1, AccountKind::LivretA, false),
+            acc(2, AccountKind::Pea, false),
+        ];
         let vals = [
             val(1, "2026-01-01", 10_000_00),
             val(2, "2026-02-01", 5_000_00),
@@ -539,12 +596,18 @@ mod tests {
             ]
         );
         assert_eq!(db.history[1].by_category[&Category::Bourse], 5_000_00);
-        assert_eq!(db.history[1].by_category[&Category::EpargneReglementee], 10_000_00);
+        assert_eq!(
+            db.history[1].by_category[&Category::EpargneReglementee],
+            10_000_00
+        );
     }
 
     #[test]
     fn allocation_shares_and_changes() {
-        let accounts = [acc(1, AccountKind::LivretA, false), acc(2, AccountKind::Crypto, false)];
+        let accounts = [
+            acc(1, AccountKind::LivretA, false),
+            acc(2, AccountKind::Crypto, false),
+        ];
         let vals = [
             val(1, "2025-01-01", 7_500_00),
             val(2, "2025-01-01", 2_500_00),
@@ -568,8 +631,14 @@ mod tests {
 
     #[test]
     fn archived_account_drops_after_last_valuation() {
-        let accounts = [acc(1, AccountKind::Cto, true), acc(2, AccountKind::Pea, false)];
-        let vals = [val(1, "2026-01-01", 1_000_00), val(2, "2026-01-01", 2_000_00)];
+        let accounts = [
+            acc(1, AccountKind::Cto, true),
+            acc(2, AccountKind::Pea, false),
+        ];
+        let vals = [
+            val(1, "2026-01-01", 1_000_00),
+            val(2, "2026-01-01", 2_000_00),
+        ];
         let db = dashboard(&accounts, &vals, &[], d("2026-06-01"));
         assert_eq!(db.history[0].total_cents, 3_000_00);
         assert_eq!(db.total_cents, 2_000_00);
@@ -589,8 +658,14 @@ mod tests {
     #[test]
     fn property_counts_share_net_of_loan() {
         use crate::realestate::{Loan, PropertyType, Usage};
-        let accounts = [acc(1, AccountKind::Immobilier, false), acc(2, AccountKind::LivretA, false)];
-        let vals = [val(1, "2026-01-01", 300_000_00), val(2, "2025-12-01", 10_000_00)];
+        let accounts = [
+            acc(1, AccountKind::Immobilier, false),
+            acc(2, AccountKind::LivretA, false),
+        ];
+        let vals = [
+            val(1, "2026-01-01", 300_000_00),
+            val(2, "2025-12-01", 10_000_00),
+        ];
         let prop = Property {
             account_id: 1,
             property_type: PropertyType::Appartement,
@@ -614,7 +689,14 @@ mod tests {
         assert_eq!(immo.value_cents, 101_500_00);
         // Capital restant dû à la même quote-part : brut = 101 500 + 48 500 = 150 000 €.
         assert_eq!(immo.loan_cents, Some(48_500_00));
-        assert_eq!(db.accounts.iter().find(|a| a.account.id == 2).unwrap().loan_cents, None);
+        assert_eq!(
+            db.accounts
+                .iter()
+                .find(|a| a.account.id == 2)
+                .unwrap()
+                .loan_cents,
+            None
+        );
         assert_eq!(db.total_cents, 111_500_00);
         // un point par mois pendant le crédit
         let dates: Vec<_> = db.history.iter().map(|p| p.date).collect();
@@ -638,13 +720,21 @@ mod tests {
         };
         let mut me = person(1, Relation::Moi);
         me.birth_date = Some(d("1965-01-01")); // 61 ans : usufruit 40 %
-        let persons = [me, person(2, Relation::Conjoint), person(3, Relation::Enfant)];
+        let persons = [
+            me,
+            person(2, Relation::Conjoint),
+            person(3, Relation::Enfant),
+        ];
         let accounts = [
             acc(1, AccountKind::CompteCourant, false), // joint 50/50
             acc(2, AccountKind::LivretA, false),       // livret de l'enfant
             acc(3, AccountKind::Cto, false),           // usufruit moi, nue-propriété enfant
         ];
-        let vals = [val(1, "2026-01-01", 2_000_00), val(2, "2026-01-01", 1_000_00), val(3, "2026-01-01", 10_000_00)];
+        let vals = [
+            val(1, "2026-01-01", 2_000_00),
+            val(2, "2026-01-01", 1_000_00),
+            val(3, "2026-01-01", 10_000_00),
+        ];
         let o = Owner::full;
         let ownership = Ownership {
             default_person: 1,
@@ -654,29 +744,62 @@ mod tests {
                 (
                     3,
                     vec![
-                        Owner { person_id: 1, share_bp: 10_000, right: Right::Usufruit },
-                        Owner { person_id: 3, share_bp: 10_000, right: Right::NuePropriete },
+                        Owner {
+                            person_id: 1,
+                            share_bp: 10_000,
+                            right: Right::Usufruit,
+                        },
+                        Owner {
+                            person_id: 3,
+                            share_bp: 10_000,
+                            right: Right::NuePropriete,
+                        },
                     ],
                 ),
             ]),
         };
         let today = d("2026-12-03");
-        let foyer = dashboard_scoped(&accounts, &vals, &[], &ownership, &persons, &Scope::default(), today);
+        let foyer = dashboard_scoped(
+            &accounts,
+            &vals,
+            &[],
+            &ownership,
+            &persons,
+            &Scope::default(),
+            today,
+        );
         assert_eq!(foyer.total_cents, 13_000_00);
-        let by_person: HashMap<i64, Cents> = foyer.by_person.iter().map(|s| (s.key, s.value_cents)).collect();
+        let by_person: HashMap<i64, Cents> = foyer
+            .by_person
+            .iter()
+            .map(|s| (s.key, s.value_cents))
+            .collect();
         assert_eq!(by_person[&1], 1_000_00 + 4_000_00);
         assert_eq!(by_person[&2], 1_000_00);
         assert_eq!(by_person[&3], 1_000_00 + 6_000_00);
 
-        let moi = Scope { persons: vec![1], categories: vec![] };
+        let moi = Scope {
+            persons: vec![1],
+            categories: vec![],
+        };
         let db = dashboard_scoped(&accounts, &vals, &[], &ownership, &persons, &moi, today);
         assert_eq!(db.total_cents, 5_000_00);
-        assert_eq!(db.accounts.len(), 2, "le livret de l'enfant est hors périmètre");
+        assert_eq!(
+            db.accounts.len(),
+            2,
+            "le livret de l'enfant est hors périmètre"
+        );
         let cto = db.accounts.iter().find(|a| a.account.id == 3).unwrap();
-        assert_eq!((cto.value_cents, cto.full_value_cents), (4_000_00, 10_000_00));
+        assert_eq!(
+            (cto.value_cents, cto.full_value_cents),
+            (4_000_00, 10_000_00)
+        );
         assert!((cto.weight - 0.4).abs() < 1e-9);
 
-        let bourse = Scope { persons: vec![], categories: vec![Category::Bourse] };
+        let bourse = Scope {
+            persons: vec![],
+            categories: vec![Category::Bourse],
+        };
         let db = dashboard_scoped(&accounts, &vals, &[], &ownership, &persons, &bourse, today);
         assert_eq!(db.total_cents, 10_000_00);
         assert_eq!(db.history.last().unwrap().by_person[&3], 6_000_00);

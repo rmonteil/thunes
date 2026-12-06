@@ -7,8 +7,8 @@ use chrono::NaiveDate;
 use super::Store;
 use super::documents::DocumentInfo;
 use crate::dossier::{
-    AccountLine, ContractLine, DocRef, Dossier, DossierInput, DonationLine, LoanLine, Missing, PersonLine, PropertyLine, SealedDoc,
-    kind_label,
+    AccountLine, ContractLine, DocRef, DonationLine, Dossier, DossierInput, LoanLine, Missing,
+    PersonLine, PropertyLine, SealedDoc, kind_label,
 };
 use crate::error::{Error, Result};
 use crate::model::AccountKind;
@@ -64,29 +64,59 @@ pub(super) fn right_suffix(r: Right) -> &'static str {
 
 fn pct(bp: u32) -> String {
     let p = bp as f64 / 100.0;
-    if (p - p.round()).abs() < 0.005 { format!("{} %", p.round() as i64) } else { format!("{p:.2} %").replace('.', ",") }
+    if (p - p.round()).abs() < 0.005 {
+        format!("{} %", p.round() as i64)
+    } else {
+        format!("{p:.2} %").replace('.', ",")
+    }
 }
 
 pub(super) fn owners_text(owners: &[Owner], names: &HashMap<i64, String>) -> String {
     let parts: Vec<String> = owners
         .iter()
-        .map(|o| format!("{} {}{}", names.get(&o.person_id).cloned().unwrap_or_else(|| "?".into()), pct(o.share_bp), right_suffix(o.right)))
+        .map(|o| {
+            format!(
+                "{} {}{}",
+                names
+                    .get(&o.person_id)
+                    .cloned()
+                    .unwrap_or_else(|| "?".into()),
+                pct(o.share_bp),
+                right_suffix(o.right)
+            )
+        })
         .collect();
-    let total: u32 = owners.iter().filter(|o| o.right != Right::Usufruit).map(|o| o.share_bp).sum();
+    let total: u32 = owners
+        .iter()
+        .filter(|o| o.right != Right::Usufruit)
+        .map(|o| o.share_bp)
+        .sum();
     let mut s = parts.join(", ");
-    if total < 10_000 && !owners.is_empty() && owners.iter().all(|o| o.right == Right::PleinePropriete) {
+    if total < 10_000
+        && !owners.is_empty()
+        && owners.iter().all(|o| o.right == Right::PleinePropriete)
+    {
         s.push_str(&format!(" (reste {} à un tiers)", pct(10_000 - total)));
     }
     s
 }
 
 fn doc_ref(d: &DocumentInfo) -> DocRef {
-    DocRef { id: d.id, title: d.title.clone(), kind: d.kind.label().into(), file_name: d.file_name.clone(), size: d.size }
+    DocRef {
+        id: d.id,
+        title: d.title.clone(),
+        kind: d.kind.label().into(),
+        file_name: d.file_name.clone(),
+        size: d.size,
+    }
 }
 
 impl Store {
     pub fn dossier_input(&self) -> Result<DossierInput> {
-        Ok(self.get_setting(KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+        Ok(self
+            .get_setting(KEY)?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default())
     }
 
     pub fn save_dossier_input(&self, input: &DossierInput) -> Result<DossierInput> {
@@ -106,7 +136,11 @@ impl Store {
         let me = self.me()?;
         let ownership = self.ownership()?;
         let meta = self.finance_profile()?.accounts;
-        let docs: Vec<DocumentInfo> = self.list_documents()?.into_iter().filter(|d| d.in_dossier).collect();
+        let docs: Vec<DocumentInfo> = self
+            .list_documents()?
+            .into_iter()
+            .filter(|d| d.in_dossier)
+            .collect();
         let mut by_account: HashMap<i64, Vec<DocRef>> = HashMap::new();
         let mut personal = Vec::new();
         for d in &docs {
@@ -115,9 +149,16 @@ impl Store {
                 None => personal.push(doc_ref(d)),
             }
         }
-        let contracts_by_account: HashMap<i64, crate::life_insurance::Contract> =
-            self.life_contracts()?.into_iter().map(|c| (c.account_id, c)).collect();
-        let properties: HashMap<i64, crate::realestate::Property> = self.list_properties()?.into_iter().map(|p| (p.account_id, p)).collect();
+        let contracts_by_account: HashMap<i64, crate::life_insurance::Contract> = self
+            .life_contracts()?
+            .into_iter()
+            .map(|c| (c.account_id, c))
+            .collect();
+        let properties: HashMap<i64, crate::realestate::Property> = self
+            .list_properties()?
+            .into_iter()
+            .map(|p| (p.account_id, p))
+            .collect();
 
         let mut accounts = Vec::new();
         let mut contracts = Vec::new();
@@ -134,7 +175,10 @@ impl Store {
                     let insured_id = c.map(|c| c.insured_id).unwrap_or(me);
                     let mut insured = names.get(&insured_id).cloned().unwrap_or_default();
                     if let Some(co) = c.and_then(|c| c.co_insured_id) {
-                        insured.push_str(&format!(" et {}", names.get(&co).cloned().unwrap_or_default()));
+                        insured.push_str(&format!(
+                            " et {}",
+                            names.get(&co).cloned().unwrap_or_default()
+                        ));
                         if c.map(|c| c.unwind) == Some(crate::life_insurance::Unwind::SecondDeces) {
                             insured.push_str(" (versé au second décès)");
                         }
@@ -150,11 +194,18 @@ impl Store {
                                 .iter()
                                 .filter(|b| b.rank == *r)
                                 .map(|b| {
-                                    let n = b.person_id.and_then(|p| names.get(&p).cloned()).unwrap_or_else(|| b.label.clone());
+                                    let n = b
+                                        .person_id
+                                        .and_then(|p| names.get(&p).cloned())
+                                        .unwrap_or_else(|| b.label.clone());
                                     format!("{n} ({}{})", pct(b.share_bp), right_suffix(b.right))
                                 })
                                 .collect();
-                            let prefix = if i == 0 { "1. ".to_string() } else { "À défaut : ".to_string() };
+                            let prefix = if i == 0 {
+                                "1. ".to_string()
+                            } else {
+                                "À défaut : ".to_string()
+                            };
                             lines.push(format!("{prefix}{}", who.join(", ")));
                         }
                     }
@@ -186,17 +237,27 @@ impl Store {
                                 .iter()
                                 .filter(|l| l.remaining_cents(today) > 0)
                                 .map(|l| LoanLine {
-                                    label: if l.label.trim().is_empty() { "Prêt".into() } else { l.label.clone() },
+                                    label: if l.label.trim().is_empty() {
+                                        "Prêt".into()
+                                    } else {
+                                        l.label.clone()
+                                    },
                                     remaining_cents: l.remaining_cents(today),
                                     end_date: l.end_date(),
                                     insurance: match &l.insurance {
                                         None => "non indiquée".into(),
-                                        Some(i) if i.borrowers.is_empty() => format!("{} 100 %", names.get(&me).cloned().unwrap_or_default()),
+                                        Some(i) if i.borrowers.is_empty() => format!(
+                                            "{} 100 %",
+                                            names.get(&me).cloned().unwrap_or_default()
+                                        ),
                                         Some(i) => i
                                             .borrowers
                                             .iter()
                                             .map(|b| {
-                                                let n = b.person_id.and_then(|p| names.get(&p).cloned()).unwrap_or_else(|| "co-emprunteur".into());
+                                                let n = b
+                                                    .person_id
+                                                    .and_then(|p| names.get(&p).cloned())
+                                                    .unwrap_or_else(|| "co-emprunteur".into());
                                                 format!("{n} {} %", b.quota_pct.round() as i64)
                                             })
                                             .collect::<Vec<_>>()
@@ -231,11 +292,20 @@ impl Store {
                         automatic: a.link_id.is_some(),
                         documents,
                     };
-                    if kind == AccountKind::Credit { debts.push(line) } else { accounts.push(line) }
+                    if kind == AccountKind::Credit {
+                        debts.push(line)
+                    } else {
+                        accounts.push(line)
+                    }
                 }
             }
         }
-        accounts.sort_by(|a, b| a.institution.to_lowercase().cmp(&b.institution.to_lowercase()).then(a.name.cmp(&b.name)));
+        accounts.sort_by(|a, b| {
+            a.institution
+                .to_lowercase()
+                .cmp(&b.institution.to_lowercase())
+                .then(a.name.cmp(&b.name))
+        });
         // Documents d'un compte archivé : avec les papiers personnels, pour ne rien perdre.
         for (_, d) in by_account {
             personal.extend(d);
@@ -267,22 +337,43 @@ impl Store {
         let persons_lines = persons
             .iter()
             .filter(|p| !p.archived && p.id != me && p.death_date.is_none())
-            .map(|p| PersonLine { name: p.name.clone(), relation: relation_label(p.relation).into(), birth_date: p.birth_date })
+            .map(|p| PersonLine {
+                name: p.name.clone(),
+                relation: relation_label(p.relation).into(),
+                birth_date: p.birth_date,
+            })
             .collect();
 
         // Ce qui manque, du plus utile au moins utile.
         use crate::dossier::ContactRole;
-        if !input.contacts.iter().any(|c| c.role == ContactRole::Notaire) {
-            missing.push(Missing { text: "Ajoute le notaire de la famille, s'il y en a un.".into(), action: "contacts".into() });
+        if !input
+            .contacts
+            .iter()
+            .any(|c| c.role == ContactRole::Notaire)
+        {
+            missing.push(Missing {
+                text: "Ajoute le notaire de la famille, s'il y en a un.".into(),
+                action: "contacts".into(),
+            });
         }
         if input.wishes.will.trim().is_empty() {
-            missing.push(Missing { text: "Dis si tu as un testament, et où se trouve l'original.".into(), action: "wishes:will".into() });
+            missing.push(Missing {
+                text: "Dis si tu as un testament, et où se trouve l'original.".into(),
+                action: "wishes:will".into(),
+            });
         }
         if input.wishes.originals.trim().is_empty() {
-            missing.push(Missing { text: "Indique où sont rangés les papiers originaux (actes, livret de famille…).".into(), action: "wishes:originals".into() });
+            missing.push(Missing {
+                text: "Indique où sont rangés les papiers originaux (actes, livret de famille…)."
+                    .into(),
+                action: "wishes:originals".into(),
+            });
         }
         if docs.is_empty() {
-            missing.push(Missing { text: "Joins les documents importants : contrats, actes, offres de prêt.".into(), action: "documents".into() });
+            missing.push(Missing {
+                text: "Joins les documents importants : contrats, actes, offres de prêt.".into(),
+                action: "documents".into(),
+            });
         }
         match input.sealed_on {
             None => missing.push(Missing { text: "Crée le fichier chiffré et confie-le à tes proches, avec son mot de passe à part.".into(), action: "seal".into() }),
@@ -317,7 +408,12 @@ impl Store {
     /// Le fichier chiffré pour les proches (une page HTML autonome), avec les
     /// documents joints s'ils ne dépassent pas la limite. Renvoie aussi le nombre
     /// de documents joints.
-    pub fn seal_dossier(&self, today: NaiveDate, password: &str, with_documents: bool) -> Result<(String, usize)> {
+    pub fn seal_dossier(
+        &self,
+        today: NaiveDate,
+        password: &str,
+        with_documents: bool,
+    ) -> Result<(String, usize)> {
         let d = self.dossier(today)?;
         let html = crate::dossier::render_html(&d, true);
         let mut docs = Vec::new();
@@ -329,10 +425,22 @@ impl Store {
                 )));
             }
             for info in self.list_documents()?.into_iter().filter(|x| x.in_dossier) {
-                docs.push(SealedDoc { id: info.id, file_name: info.file_name.clone(), mime: info.mime.clone(), bytes: self.document_content(info.id)? });
+                docs.push(SealedDoc {
+                    id: info.id,
+                    file_name: info.file_name.clone(),
+                    mime: info.mime.clone(),
+                    bytes: self.document_content(info.id)?,
+                });
             }
         }
-        let file = crate::dossier::seal(&html, &docs, password, &d.password_hint, &d.owner_name, today)?;
+        let file = crate::dossier::seal(
+            &html,
+            &docs,
+            password,
+            &d.password_hint,
+            &d.owner_name,
+            today,
+        )?;
         let mut input = self.dossier_input()?;
         input.sealed_on = Some(today);
         let json = serde_json::to_string(&input).map_err(|e| Error::Invalid(e.to_string()))?;
@@ -352,12 +460,50 @@ mod tests {
     fn dossier_gathers_accounts_contracts_documents_and_missing() {
         let s = Store::in_memory().unwrap();
         let today = NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();
-        let livret = s.create_account(&NewAccount { name: "Livret A".into(), institution: "BoursoBank".into(), kind: AccountKind::LivretA }).unwrap();
-        s.set_valuation(livret.id, today, 10_000_00, "manual").unwrap();
-        let av = s.create_account(&NewAccount { name: "Yomoni Vie".into(), institution: "Suravenir".into(), kind: AccountKind::AssuranceVie }).unwrap();
-        s.create_account(&NewAccount { name: "Prêt auto".into(), institution: "Cetelem".into(), kind: AccountKind::Credit }).unwrap();
-        s.add_document(&NewDocument { file_name: "cg.pdf".into(), mime: None, account_id: Some(av.id), title: String::new(), kind: None }, b"pdf").unwrap();
-        s.add_document(&NewDocument { file_name: "testament.pdf".into(), mime: None, account_id: None, title: String::new(), kind: None }, b"t").unwrap();
+        let livret = s
+            .create_account(&NewAccount {
+                name: "Livret A".into(),
+                institution: "BoursoBank".into(),
+                kind: AccountKind::LivretA,
+            })
+            .unwrap();
+        s.set_valuation(livret.id, today, 10_000_00, "manual")
+            .unwrap();
+        let av = s
+            .create_account(&NewAccount {
+                name: "Yomoni Vie".into(),
+                institution: "Suravenir".into(),
+                kind: AccountKind::AssuranceVie,
+            })
+            .unwrap();
+        s.create_account(&NewAccount {
+            name: "Prêt auto".into(),
+            institution: "Cetelem".into(),
+            kind: AccountKind::Credit,
+        })
+        .unwrap();
+        s.add_document(
+            &NewDocument {
+                file_name: "cg.pdf".into(),
+                mime: None,
+                account_id: Some(av.id),
+                title: String::new(),
+                kind: None,
+            },
+            b"pdf",
+        )
+        .unwrap();
+        s.add_document(
+            &NewDocument {
+                file_name: "testament.pdf".into(),
+                mime: None,
+                account_id: None,
+                title: String::new(),
+                kind: None,
+            },
+            b"t",
+        )
+        .unwrap();
 
         let d = s.dossier(today).unwrap();
         assert_eq!(d.accounts.len(), 1);
@@ -368,16 +514,28 @@ mod tests {
         assert_eq!(d.debts.len(), 1);
         assert_eq!(d.personal_documents.len(), 1);
         assert_eq!(d.document_count, 2);
-        assert!(d.missing.iter().any(|m| m.action == format!("clause:{}", av.id)));
+        assert!(
+            d.missing
+                .iter()
+                .any(|m| m.action == format!("clause:{}", av.id))
+        );
         assert!(d.missing.iter().any(|m| m.action == "contacts"));
         assert!(d.missing.iter().any(|m| m.action == "seal"));
 
         s.save_dossier_input(&DossierInput {
             contacts: vec![
-                Contact { role: ContactRole::Notaire, name: " Me Durand ".into(), ..Default::default() },
+                Contact {
+                    role: ContactRole::Notaire,
+                    name: " Me Durand ".into(),
+                    ..Default::default()
+                },
                 Contact::default(),
             ],
-            wishes: Wishes { will: "Chez Me Durand".into(), originals: "Armoire bureau".into(), ..Default::default() },
+            wishes: Wishes {
+                will: "Chez Me Durand".into(),
+                originals: "Armoire bureau".into(),
+                ..Default::default()
+            },
             password_hint: "".into(),
             sealed_on: Some(NaiveDate::MIN), // ignoré : posé seulement à la création du fichier
         })
@@ -395,6 +553,10 @@ mod tests {
         assert_eq!(docs.len(), 2);
         let d = s.dossier(today).unwrap();
         assert_eq!(d.sealed_on, Some(today));
-        assert!(d.missing.iter().all(|m| m.action != "seal" && m.action != "contacts" && m.action != "wishes:will"));
+        assert!(
+            d.missing
+                .iter()
+                .all(|m| m.action != "seal" && m.action != "contacts" && m.action != "wishes:will")
+        );
     }
 }

@@ -23,18 +23,40 @@ fn main() {
             }
         };
         for p in parsed {
-            println!("  {} · {:?} · compte {:?} · {} opérations", p.format, p.institution, p.account_hint, p.operations.len());
+            println!(
+                "  {} · {:?} · compte {:?} · {} opérations",
+                p.format,
+                p.institution,
+                p.account_hint,
+                p.operations.len()
+            );
             for b in &p.balances {
-                println!("  solde {:?} {} {} (date supposée : {})", b.kind, b.date, b.value_cents, b.date_guessed);
+                println!(
+                    "  solde {:?} {} {} (date supposée : {})",
+                    b.kind, b.date, b.value_cents, b.date_guessed
+                );
             }
             if std::env::var("DETAIL").is_ok() {
                 for o in &p.operations {
                     println!("    {} {:>10} {}", o.date, o.amount_cents, o.label);
                 }
             }
-            let debit: i64 = p.operations.iter().filter(|o| o.amount_cents < 0).map(|o| -o.amount_cents).sum();
-            let credit: i64 = p.operations.iter().filter(|o| o.amount_cents > 0).map(|o| o.amount_cents).sum();
-            println!("  débits {debit} · crédits {credit} · totaux annoncés {:?}", p.totals);
+            let debit: i64 = p
+                .operations
+                .iter()
+                .filter(|o| o.amount_cents < 0)
+                .map(|o| -o.amount_cents)
+                .sum();
+            let credit: i64 = p
+                .operations
+                .iter()
+                .filter(|o| o.amount_cents > 0)
+                .map(|o| o.amount_cents)
+                .sum();
+            println!(
+                "  débits {debit} · crédits {credit} · totaux annoncés {:?}",
+                p.totals
+            );
             let a = import::analyze(&p, &[], &[], None, None, Local::now().date_naive());
             for c in a.checks {
                 let mark = match c.level {

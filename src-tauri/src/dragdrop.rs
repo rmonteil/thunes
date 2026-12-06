@@ -32,7 +32,10 @@ impl Dropped {
 /// Branché sur les événements de fenêtre : mémorise les chemins dès le survol.
 pub(crate) fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     use tauri::Manager;
-    if let WindowEvent::DragDrop(DragDropEvent::Enter { paths, .. } | DragDropEvent::Drop { paths, .. }) = event {
+    if let WindowEvent::DragDrop(
+        DragDropEvent::Enter { paths, .. } | DragDropEvent::Drop { paths, .. },
+    ) = event
+    {
         if let Some(state) = window.try_state::<Dropped>() {
             state.allow(paths);
         }
@@ -41,18 +44,29 @@ pub(crate) fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
 
 /// Lit un fichier qui vient d'être déposé dans la fenêtre (octets bruts, sans passer par JSON).
 #[tauri::command]
-pub(crate) fn read_dropped_file(path: String, dropped: State<'_, Dropped>) -> Result<tauri::ipc::Response, String> {
+pub(crate) fn read_dropped_file(
+    path: String,
+    dropped: State<'_, Dropped>,
+) -> Result<tauri::ipc::Response, String> {
     let p = PathBuf::from(&path);
     if !dropped.contains(&p) {
         return Err("Ce fichier n'a pas été déposé dans Thunes.".into());
     }
-    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+    let name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.clone());
     let meta = std::fs::metadata(&p).map_err(|e| format!("{name} : lecture impossible ({e})."))?;
     if meta.is_dir() {
-        return Err(format!("{name} est un dossier : dépose plutôt les fichiers qu'il contient."));
+        return Err(format!(
+            "{name} est un dossier : dépose plutôt les fichiers qu'il contient."
+        ));
     }
     if meta.len() > MAX_BYTES {
-        return Err(format!("{name} est trop volumineux ({} Mo).", meta.len() / 1_048_576));
+        return Err(format!(
+            "{name} est trop volumineux ({} Mo).",
+            meta.len() / 1_048_576
+        ));
     }
     let bytes = std::fs::read(&p).map_err(|e| format!("{name} : lecture impossible ({e})."))?;
     Ok(tauri::ipc::Response::new(bytes))

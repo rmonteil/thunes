@@ -13,7 +13,8 @@ impl Store {
     /// Profil financier (vide par défaut).
     pub fn finance_profile(&self) -> Result<FinanceProfile> {
         match self.get_setting(PROFILE_KEY)? {
-            Some(json) => serde_json::from_str(&json).map_err(|e| Error::Invalid(format!("profil financier illisible : {e}"))),
+            Some(json) => serde_json::from_str(&json)
+                .map_err(|e| Error::Invalid(format!("profil financier illisible : {e}"))),
             None => Ok(FinanceProfile::default()),
         }
     }
@@ -40,7 +41,11 @@ impl Store {
         )?;
         let conv = self.op_converter()?;
         let rows = stmt.query_map(params![since.format("%Y-%m-%d").to_string()], |r| {
-            let (account_id, date, amount): (i64, NaiveDate, Cents) = (r.get(0)?, parse_date(1, &r.get::<_, String>(1)?)?, r.get(4)?);
+            let (account_id, date, amount): (i64, NaiveDate, Cents) = (
+                r.get(0)?,
+                parse_date(1, &r.get::<_, String>(1)?)?,
+                r.get(4)?,
+            );
             let eur = conv(account_id, amount, date).map_or(amount, |c| c.0);
             let mut splits = super::operations::parse_splits(r.get(6)?);
             super::fx::scale_parts(&mut splits, amount, eur);
@@ -85,6 +90,10 @@ mod tests {
         assert_eq!(s.finance_profile().unwrap(), p);
         p.withdrawal_rate = 2.0;
         assert!(s.save_finance_profile(&p).is_err());
-        assert!(s.operations_since(NaiveDate::from_ymd_opt(2020, 1, 1).unwrap()).unwrap().is_empty());
+        assert!(
+            s.operations_since(NaiveDate::from_ymd_opt(2020, 1, 1).unwrap())
+                .unwrap()
+                .is_empty()
+        );
     }
 }

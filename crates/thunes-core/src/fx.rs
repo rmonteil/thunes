@@ -21,8 +21,7 @@ use serde::Serialize;
 use crate::model::{Account, AccountKind, Cents};
 
 /// Page officielle des taux de référence de la BCE (citée dans les aides).
-pub const SOURCE_URL: &str =
-    "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.fr.html";
+pub const SOURCE_URL: &str = "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.fr.html";
 
 /// Devises publiées par la BCE (29 au 06/12/2026, liste lue sur
 /// <https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml>) : code, nom, symbole.
@@ -72,7 +71,13 @@ pub fn is_foreign(code: &str) -> bool {
 /// réglementés, PEA, assurances vie, PER, crédits et biens restent en euros ;
 /// les cryptos ont leur propre suivi en euros.
 pub fn allows_currency(kind: AccountKind) -> bool {
-    matches!(kind, AccountKind::CompteCourant | AccountKind::AutreLivret | AccountKind::Cto | AccountKind::Autre)
+    matches!(
+        kind,
+        AccountKind::CompteCourant
+            | AccountKind::AutreLivret
+            | AccountKind::Cto
+            | AccountKind::Autre
+    )
 }
 
 /// Taux BCE : unités de devise pour 1 €, par devise et par jour.
@@ -84,7 +89,10 @@ pub struct FxTable {
 impl FxTable {
     pub fn insert(&mut self, currency: &str, date: NaiveDate, rate: f64) {
         if rate > 0.0 && rate.is_finite() {
-            self.rates.entry(currency.to_owned()).or_default().insert(date, rate);
+            self.rates
+                .entry(currency.to_owned())
+                .or_default()
+                .insert(date, rate);
         }
     }
 
@@ -95,22 +103,31 @@ impl FxTable {
             return Some((date, 1.0));
         }
         let s = self.rates.get(currency)?;
-        s.range(..=date).next_back().or_else(|| s.iter().next()).map(|(d, r)| (*d, *r))
+        s.range(..=date)
+            .next_back()
+            .or_else(|| s.iter().next())
+            .map(|(d, r)| (*d, *r))
     }
 
     /// Dernier taux connu.
     pub fn latest(&self, currency: &str) -> Option<(NaiveDate, f64)> {
-        self.rates.get(currency)?.iter().next_back().map(|(d, r)| (*d, *r))
+        self.rates
+            .get(currency)?
+            .iter()
+            .next_back()
+            .map(|(d, r)| (*d, *r))
     }
 
     /// Montant en devise → centimes d'euro, au taux de la date.
     pub fn to_eur(&self, cents: Cents, currency: &str, date: NaiveDate) -> Option<Cents> {
-        self.rate(currency, date).map(|(_, r)| (cents as f64 / r).round() as Cents)
+        self.rate(currency, date)
+            .map(|(_, r)| (cents as f64 / r).round() as Cents)
     }
 
     /// Centimes d'euro → montant en devise, au taux de la date.
     pub fn from_eur(&self, eur_cents: Cents, currency: &str, date: NaiveDate) -> Option<Cents> {
-        self.rate(currency, date).map(|(_, r)| (eur_cents as f64 * r).round() as Cents)
+        self.rate(currency, date)
+            .map(|(_, r)| (eur_cents as f64 * r).round() as Cents)
     }
 
     /// Euros pour 1 unité de devise à une date.
@@ -138,7 +155,13 @@ pub struct FxEffect {
 /// valeurs successives (`points`, montants en devise, dans n'importe quel ordre).
 /// À chaque nouveau taux, le montant détenu la veille (dernière valeur connue)
 /// gagne ou perd la variation : effet = Σ montant détenu × (variation des euros pour 1 unité).
-pub fn effect(points: &[(NaiveDate, Cents)], fx: &FxTable, currency: &str, from: NaiveDate, to: NaiveDate) -> Option<FxEffect> {
+pub fn effect(
+    points: &[(NaiveDate, Cents)],
+    fx: &FxTable,
+    currency: &str,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Option<FxEffect> {
     if !is_foreign(currency) || from >= to {
         return None;
     }
@@ -152,7 +175,12 @@ pub fn effect(points: &[(NaiveDate, Cents)], fx: &FxTable, currency: &str, from:
     let series = fx.rates.get(currency)?;
     let (_, rate_from) = fx.rate(currency, from)?;
     let (_, rate_to) = fx.rate(currency, to)?;
-    let held = |d: NaiveDate| pts.iter().take_while(|p| p.0 <= d).last().map_or(0, |p| p.1);
+    let held = |d: NaiveDate| {
+        pts.iter()
+            .take_while(|p| p.0 <= d)
+            .last()
+            .map_or(0, |p| p.1)
+    };
     let mut total = 0.0;
     let mut prev_e = 1.0 / rate_from;
     for (d, r) in series.range((from + Days::new(1))..=to) {
@@ -216,7 +244,10 @@ pub fn name(code: &str) -> &'static str {
     if code == "EUR" {
         return "euro";
     }
-    CURRENCIES.iter().find(|(c, _, _)| *c == code).map_or("devise", |(_, n, _)| n)
+    CURRENCIES
+        .iter()
+        .find(|(c, _, _)| *c == code)
+        .map_or("devise", |(_, n, _)| n)
 }
 
 /// Résumé des comptes en devise. `native` : valeurs en devise de chaque compte (date, montant).
@@ -227,19 +258,28 @@ pub fn summarize(
     today: NaiveDate,
 ) -> FxSummary {
     let mut by_cur: BTreeMap<String, Vec<ForeignAccount>> = BTreeMap::new();
-    for a in accounts.iter().filter(|a| !a.archived && is_foreign(&a.currency)) {
+    for a in accounts
+        .iter()
+        .filter(|a| !a.archived && is_foreign(&a.currency))
+    {
         let pts = native.get(&a.id).cloned().unwrap_or_default();
         let last = pts.iter().max_by_key(|p| p.0).copied();
         let year_ago = today.checked_sub_days(Days::new(365)).unwrap_or(today);
-        by_cur.entry(a.currency.clone()).or_default().push(ForeignAccount {
-            account_id: a.id,
-            name: a.name.clone(),
-            currency: a.currency.clone(),
-            native_cents: last.map(|p| p.1),
-            value_date: last.map(|p| p.0),
-            eur_cents: last.and_then(|p| fx.latest(&a.currency).map(|(_, r)| (p.1 as f64 / r).round() as Cents)),
-            effect_12m: effect(&pts, fx, &a.currency, year_ago, today),
-        });
+        by_cur
+            .entry(a.currency.clone())
+            .or_default()
+            .push(ForeignAccount {
+                account_id: a.id,
+                name: a.name.clone(),
+                currency: a.currency.clone(),
+                native_cents: last.map(|p| p.1),
+                value_date: last.map(|p| p.0),
+                eur_cents: last.and_then(|p| {
+                    fx.latest(&a.currency)
+                        .map(|(_, r)| (p.1 as f64 / r).round() as Cents)
+                }),
+                effect_12m: effect(&pts, fx, &a.currency, year_ago, today),
+            });
     }
     let mut missing = vec![];
     let exposures = by_cur
@@ -250,8 +290,12 @@ pub fn summarize(
                 missing.push(cur.clone());
             }
             let year_ago = today.checked_sub_days(Days::new(365)).unwrap_or(today);
-            let change = latest.and_then(|(_, r)| fx.rate(&cur, year_ago).map(|(_, r0)| r0 / r - 1.0));
-            let effects: Vec<Cents> = accounts.iter().filter_map(|a| a.effect_12m.as_ref().map(|e| e.cents)).collect();
+            let change =
+                latest.and_then(|(_, r)| fx.rate(&cur, year_ago).map(|(_, r0)| r0 / r - 1.0));
+            let effects: Vec<Cents> = accounts
+                .iter()
+                .filter_map(|a| a.effect_12m.as_ref().map(|e| e.cents))
+                .collect();
             CurrencyExposure {
                 name: name(&cur).to_owned(),
                 native_cents: accounts.iter().filter_map(|a| a.native_cents).sum(),
@@ -268,7 +312,11 @@ pub fn summarize(
     FxSummary {
         exposures,
         missing_rates: missing,
-        latest_rate_date: fx.rates.values().filter_map(|s| s.keys().next_back().copied()).max(),
+        latest_rate_date: fx
+            .rates
+            .values()
+            .filter_map(|s| s.keys().next_back().copied())
+            .max(),
         source_url: SOURCE_URL,
     }
 }
@@ -293,7 +341,10 @@ mod tests {
     fn converts_with_the_last_published_rate() {
         let t = table();
         // Samedi : taux du vendredi.
-        assert_eq!(t.rate("USD", d("2026-12-05")), Some((d("2026-12-04"), 1.0801)));
+        assert_eq!(
+            t.rate("USD", d("2026-12-05")),
+            Some((d("2026-12-04"), 1.0801))
+        );
         assert_eq!(t.to_eur(1_080_10, "USD", d("2026-12-05")), Some(1_000_00));
         // Avant le premier taux : le premier connu.
         assert_eq!(t.rate("USD", d("2020-01-01")).unwrap().1, 1.0957);

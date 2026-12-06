@@ -9,7 +9,10 @@ fn main() -> thunes_core::Result<()> {
     let (file, n) = s.seal_dossier(chrono::Local::now().date_naive(), &a[3], true)?;
     std::fs::write(&a[4], file)?;
     let d = s.dossier(chrono::Local::now().date_naive())?;
-    std::fs::write(format!("{}.clair.html", a[4]), thunes_core::dossier::render_html(&d, false))?;
+    std::fs::write(
+        format!("{}.clair.html", a[4]),
+        thunes_core::dossier::render_html(&d, false),
+    )?;
     println!("{} ({n} documents)", a[4]);
     Ok(())
 }

@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashSet};
 use chrono::{Datelike, Duration, NaiveDate};
 use serde::Serialize;
 
-use crate::finance::categorize::{normalize, OpCategory, Operation};
+use crate::finance::categorize::{OpCategory, Operation, normalize};
 use crate::finance::profile::{ExpenseKind, FinanceProfile, IncomeKind};
 use crate::model::{Account, AccountKind, Cents, Valuation};
 use crate::realestate::{Property, Usage};
@@ -26,7 +26,7 @@ pub mod rates;
 #[cfg(test)]
 mod tests;
 
-pub use rates::{livret_rate, RateSource};
+pub use rates::{RateSource, livret_rate};
 
 /// Années affichées dans l'historique (année en cours comprise).
 pub const YEARS_SHOWN: i32 = 6;
@@ -83,7 +83,12 @@ pub struct Split {
 impl Split {
     fn new(i: f64, r: f64, d: f64) -> Self {
         let (i, r, d) = (c(i), c(r), c(d));
-        Self { interest_cents: i, rents_cents: r, dividends_cents: d, total_cents: i + r + d }
+        Self {
+            interest_cents: i,
+            rents_cents: r,
+            dividends_cents: d,
+            total_cents: i + r + d,
+        }
     }
 }
 
@@ -276,7 +281,9 @@ impl Ledger {
         let mut ops: Vec<&Operation> = ops.to_vec();
         ops.sort_by_key(|o| o.date);
         let from_values = |vals: &[&Valuation]| -> Ledger {
-            let Some(first) = vals.first() else { return Ledger::default() };
+            let Some(first) = vals.first() else {
+                return Ledger::default();
+            };
             let mut moves = vec![];
             let mut prev = first.value_cents;
             for v in &vals[1..] {
@@ -285,17 +292,34 @@ impl Ledger {
                 }
                 prev = v.value_cents;
             }
-            Ledger { start: Some(first.date), start_cents: first.value_cents, moves }
+            Ledger {
+                start: Some(first.date),
+                start_cents: first.value_cents,
+                moves,
+            }
         };
         let (Some(anchor), Some(first_op)) = (vals.last(), ops.first()) else {
             return from_values(&vals);
         };
         // Solde juste avant la première opération.
-        let before: Cents = anchor.value_cents - ops.iter().filter(|o| o.date <= anchor.date).map(|o| o.amount_cents).sum::<Cents>();
+        let before: Cents = anchor.value_cents
+            - ops
+                .iter()
+                .filter(|o| o.date <= anchor.date)
+                .map(|o| o.amount_cents)
+                .sum::<Cents>();
         let day_before = first_op.date - Duration::days(1);
-        let older: Vec<&Valuation> = vals.iter().copied().filter(|v| v.date <= day_before).collect();
+        let older: Vec<&Valuation> = vals
+            .iter()
+            .copied()
+            .filter(|v| v.date <= day_before)
+            .collect();
         let mut led = if older.is_empty() {
-            Ledger { start: Some(day_before), start_cents: before, moves: vec![] }
+            Ledger {
+                start: Some(day_before),
+                start_cents: before,
+                moves: vec![],
+            }
         } else {
             let mut l = from_values(&older);
             let at = l.balance_at(day_before).unwrap_or(before);
@@ -304,7 +328,8 @@ impl Ledger {
             }
             l
         };
-        led.moves.extend(ops.iter().map(|o| (o.date, o.amount_cents)));
+        led.moves
+            .extend(ops.iter().map(|o| (o.date, o.amount_cents)));
         led.moves.sort_by_key(|m| m.0);
         led
     }
@@ -315,7 +340,15 @@ impl Ledger {
         if d < start {
             return None;
         }
-        Some(self.start_cents + self.moves.iter().take_while(|m| m.0 <= d).map(|m| m.1).sum::<Cents>())
+        Some(
+            self.start_cents
+                + self
+                    .moves
+                    .iter()
+                    .take_while(|m| m.0 <= d)
+                    .map(|m| m.1)
+                    .sum::<Cents>(),
+        )
     }
 
     /// Solde qui porte intérêt pendant la quinzaine qui commence le jour `s` :
@@ -325,13 +358,24 @@ impl Ledger {
     pub fn earning(&self, s: NaiveDate) -> Option<Cents> {
         let base = self.balance_at(s - Duration::days(1))?;
         let end = next_quinzaine(s);
-        let out: Cents = self.moves.iter().filter(|m| m.0 >= s && m.0 < end && m.1 < 0).map(|m| m.1).sum();
+        let out: Cents = self
+            .moves
+            .iter()
+            .filter(|m| m.0 >= s && m.0 < end && m.1 < 0)
+            .map(|m| m.1)
+            .sum();
         Some((base + out).max(0))
     }
 }
 
 /// Intérêts acquis chaque quinzaine d'une année : (début de quinzaine, intérêts en centimes, solde connu).
-fn year_accruals(led: &Ledger, year: i32, rate: impl Fn(NaiveDate) -> f64, today: NaiveDate, current: Cents) -> Vec<(NaiveDate, f64, bool)> {
+fn year_accruals(
+    led: &Ledger,
+    year: i32,
+    rate: impl Fn(NaiveDate) -> f64,
+    today: NaiveDate,
+    current: Cents,
+) -> Vec<(NaiveDate, f64, bool)> {
     quinzaines(year)
         .map(|s| {
             let r = rate(s);
@@ -379,7 +423,9 @@ pub fn report(inp: &Inputs) -> Report {
     let first_year = year - YEARS_SHOWN + 1;
     let (ty, tm) = ym(today);
     let first_month = add_months(ty, tm, -(MONTHS_SHOWN as i32) + 1);
-    let month_keys: Vec<(i32, u32)> = (0..MONTHS_SHOWN as i32).map(|i| add_months(first_month.0, first_month.1, i)).collect();
+    let month_keys: Vec<(i32, u32)> = (0..MONTHS_SHOWN as i32)
+        .map(|i| add_months(first_month.0, first_month.1, i))
+        .collect();
     let ttm_from = today - Duration::days(365);
     let w = |id: i64| inp.weights.get(&id).copied().unwrap_or(0.0);
 
@@ -399,8 +445,16 @@ pub fn report(inp: &Inputs) -> Report {
         if weight <= 0.0 {
             continue;
         }
-        let vals: Vec<&Valuation> = inp.valuations.iter().filter(|v| v.account_id == a.id).collect();
-        let ops: Vec<&Operation> = inp.operations.iter().filter(|o| o.account_id == a.id).collect();
+        let vals: Vec<&Valuation> = inp
+            .valuations
+            .iter()
+            .filter(|v| v.account_id == a.id)
+            .collect();
+        let ops: Vec<&Operation> = inp
+            .operations
+            .iter()
+            .filter(|o| o.account_id == a.id)
+            .collect();
         let led = Ledger::build(&vals, &ops);
         let Some(start) = led.start else { continue };
         let current = led.balance_at(today).unwrap_or(0).max(0);
@@ -463,9 +517,18 @@ pub fn report(inp: &Inputs) -> Report {
                 by_year.entry(y).or_default()[0] += if y == year && *s > today { 0.0 } else { v };
             }
             if y == year {
-                let rest: f64 = acc.iter().filter(|q| q.0 > today).map(|q| q.1 * weight).sum();
+                let rest: f64 = acc
+                    .iter()
+                    .filter(|q| q.0 > today)
+                    .map(|q| q.1 * weight)
+                    .sum();
                 let assumed: f64 = known_from
-                    .map(|k| acc.iter().filter(|q| q.0 < k).map(|q| led.start_cents.max(0) as f64 * rate_at(q.0) / 24.0 * weight).sum())
+                    .map(|k| {
+                        acc.iter()
+                            .filter(|q| q.0 < k)
+                            .map(|q| led.start_cents.max(0) as f64 * rate_at(q.0) / 24.0 * weight)
+                            .sum()
+                    })
                     .unwrap_or(0.0);
                 by_year.entry(y).or_default()[0] += rest + assumed;
                 this_year = ytd + rest + assumed;
@@ -510,7 +573,12 @@ pub fn report(inp: &Inputs) -> Report {
     let mut rent_lines: BTreeMap<String, Line> = BTreeMap::new();
     let mut div_lines: BTreeMap<String, Line> = BTreeMap::new();
     let add_line = |lines: &mut BTreeMap<String, Line>, label: &str, d: NaiveDate, amount: f64| {
-        let l = lines.entry(label.to_owned()).or_insert(Line { label: label.to_owned(), last_12m_cents: 0, count: 0, last_date: None });
+        let l = lines.entry(label.to_owned()).or_insert(Line {
+            label: label.to_owned(),
+            last_12m_cents: 0,
+            count: 0,
+            last_date: None,
+        });
         if d > ttm_from {
             l.last_12m_cents += c(amount);
             l.count += 1;
@@ -538,7 +606,8 @@ pub fn report(inp: &Inputs) -> Report {
         book(2, t.date, amount);
         add_line(&mut div_lines, &t.name, t.date, amount);
         if t.date > ttm_from && t.date <= today {
-            gross_12m += t.gross_cents.unwrap_or(t.net_cents + t.tax_cents) as f64 * w(t.account_id);
+            gross_12m +=
+                t.gross_cents.unwrap_or(t.net_cents + t.tax_cents) as f64 * w(t.account_id);
             tax_12m += t.tax_cents as f64 * w(t.account_id);
         }
     }
@@ -547,18 +616,25 @@ pub fn report(inp: &Inputs) -> Report {
             continue;
         }
         let amount = o.amount_cents as f64 * w(o.account_id);
-        let label = o.counterparty.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| o.label.clone());
+        let label = o
+            .counterparty
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| o.label.clone());
         match cat {
             OpCategory::Revenu(IncomeKind::Loyers) => {}
             // « LOYER » est d'abord une dépense ; reçu, c'est un loyer si le foyer loue un bien.
-            OpCategory::Depense(ExpenseKind::Logement) if has_rental && normalize(&o.label).contains("LOYER") => {}
+            OpCategory::Depense(ExpenseKind::Logement)
+                if has_rental && normalize(&o.label).contains("LOYER") => {}
             OpCategory::Revenu(IncomeKind::Dividendes) => {
                 let dup = accounts_with_div_txs.contains(&o.account_id)
-                    || div_txs.iter().any(|t| t.net_cents == o.amount_cents && (t.date - o.date).num_days().abs() <= 7);
+                    || div_txs.iter().any(|t| {
+                        t.net_cents == o.amount_cents && (t.date - o.date).num_days().abs() <= 7
+                    });
                 if !dup {
                     book(2, o.date, amount);
                     add_line(&mut div_lines, &label, o.date, amount);
-                            }
+                }
                 continue;
             }
             _ => continue,
@@ -652,7 +728,10 @@ pub fn report(inp: &Inputs) -> Report {
     let split = |a: [f64; 3]| Split::new(a[0], a[1], a[2]);
     let months: Vec<Month> = month_keys
         .iter()
-        .map(|&(y, m)| Month { month: format!("{y}-{m:02}"), split: split(by_month.get(&(y, m)).copied().unwrap_or_default()) })
+        .map(|&(y, m)| Month {
+            month: format!("{y}-{m:02}"),
+            split: split(by_month.get(&(y, m)).copied().unwrap_or_default()),
+        })
         .collect();
     let mut years: Vec<Year> = (first_year..=year)
         .map(|y| {
@@ -661,7 +740,11 @@ pub fn report(inp: &Inputs) -> Report {
                 year: y,
                 split: s,
                 estimated: y == year,
-                done_cents: if y == year { split(done_year).total_cents } else { s.total_cents },
+                done_cents: if y == year {
+                    split(done_year).total_cents
+                } else {
+                    s.total_cents
+                },
                 interest_from_bank: interest_from_bank.contains(&y),
                 partial: partial.contains(&y),
             }
@@ -673,7 +756,10 @@ pub fn report(inp: &Inputs) -> Report {
 
     // Projection : livrets capitalisés au taux du jour, loyers et dividendes indexés sur l'inflation.
     let infl = inp.profile.inflation;
-    let mut balances: Vec<(f64, f64)> = livrets.iter().map(|l| (l.balance_cents as f64, l.rate)).collect();
+    let mut balances: Vec<(f64, f64)> = livrets
+        .iter()
+        .map(|l| (l.balance_cents as f64, l.rate))
+        .collect();
     let mut projection = vec![];
     for i in 1..=PROJECTION_YEARS {
         let interest: f64 = balances.iter().map(|(b, r)| b * r).sum();
@@ -682,12 +768,22 @@ pub fn report(inp: &Inputs) -> Report {
         }
         let g = (1.0 + infl).powi(i - 1);
         let s = Split::new(interest, next_12m[1] * g, next_12m[2] * g);
-        projection.push(Year { year: year + i, split: s, estimated: true, done_cents: 0, interest_from_bank: false, partial: false });
+        projection.push(Year {
+            year: year + i,
+            split: s,
+            estimated: true,
+            done_cents: 0,
+            interest_from_bank: false,
+            partial: false,
+        });
     }
 
     let next = split(next_12m);
     let after_tax = after_tax(inp, &livrets, next_12m);
-    let cover = |total: Cents| (inp.expenses_monthly_cents > 0).then(|| total as f64 / 12.0 / inp.expenses_monthly_cents as f64);
+    let cover = |total: Cents| {
+        (inp.expenses_monthly_cents > 0)
+            .then(|| total as f64 / 12.0 / inp.expenses_monthly_cents as f64)
+    };
     let coverage = cover(after_tax.total_cents);
     let coverage_gross = cover(next.total_cents);
     let nq = next_quinzaine(today);
@@ -695,7 +791,10 @@ pub fn report(inp: &Inputs) -> Report {
 
     let tips = tips(inp, &livrets, &rental, rent_ops, nq, deposit_by, &after_tax);
 
-    let empty = livrets.is_empty() && rent_source == Source::Aucune && div_source == Source::Aucune && !has_rental;
+    let empty = livrets.is_empty()
+        && rent_source == Source::Aucune
+        && div_source == Source::Aucune
+        && !has_rental;
     let sorted = |m: BTreeMap<String, Line>| {
         let mut v: Vec<Line> = m.into_values().filter(|l| l.last_12m_cents > 0).collect();
         v.sort_by(|a, b| b.last_12m_cents.cmp(&a.last_12m_cents));
@@ -743,19 +842,48 @@ pub fn report(inp: &Inputs) -> Report {
 
 /// Revenus passifs des 12 prochains mois après impôts et charges.
 fn after_tax(inp: &Inputs, livrets: &[Livret], next_12m: [f64; 3]) -> Split {
-    let interest: f64 = livrets.iter().map(|l| l.next_12m_cents as f64 * (1.0 - l.tax_rate)).sum();
+    let interest: f64 = livrets
+        .iter()
+        .map(|l| l.next_12m_cents as f64 * (1.0 - l.tax_rate))
+        .sum();
     let rents = next_12m[1];
-    let rents_net = rents * (1.0 - RENT_CHARGES_SHARE) - rents * RENT_TAXABLE_SHARE * (inp.tmi.max(0.0) + RENT_SOCIAL_RATE);
+    let rents_net = rents * (1.0 - RENT_CHARGES_SHARE)
+        - rents * RENT_TAXABLE_SHARE * (inp.tmi.max(0.0) + RENT_SOCIAL_RATE);
     Split::new(interest, rents_net.max(0.0), next_12m[2])
 }
 
 fn fr_date(d: NaiveDate) -> String {
-    const M: [&str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-    let day = if d.day() == 1 { "1er".to_owned() } else { d.day().to_string() };
+    const M: [&str; 12] = [
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre",
+    ];
+    let day = if d.day() == 1 {
+        "1er".to_owned()
+    } else {
+        d.day().to_string()
+    };
     format!("{day} {}", M[d.month0() as usize])
 }
 
-fn tips(inp: &Inputs, livrets: &[Livret], rental: &[&Property], rent_ops: usize, nq: NaiveDate, deposit_by: NaiveDate, next: &Split) -> Vec<Tip> {
+fn tips(
+    inp: &Inputs,
+    livrets: &[Livret],
+    rental: &[&Property],
+    rent_ops: usize,
+    nq: NaiveDate,
+    deposit_by: NaiveDate,
+    next: &Split,
+) -> Vec<Tip> {
     let mut out = vec![];
     let tip = |title: String, detail: String, view: Option<&str>, tab: Option<&str>| Tip {
         title,
@@ -775,7 +903,11 @@ fn tips(inp: &Inputs, livrets: &[Livret], rental: &[&Property], rent_ops: usize,
             None,
         ));
     }
-    if let Some(l) = livrets.iter().filter(|l| l.below_inflation && l.balance_cents >= 1_000_00).max_by_key(|l| l.balance_cents) {
+    if let Some(l) = livrets
+        .iter()
+        .filter(|l| l.below_inflation && l.balance_cents >= 1_000_00)
+        .max_by_key(|l| l.balance_cents)
+    {
         out.push(tip(
             format!("{} rapporte moins que l'inflation", l.name),
             format!(
@@ -787,7 +919,11 @@ fn tips(inp: &Inputs, livrets: &[Livret], rental: &[&Property], rent_ops: usize,
             Some("plan"),
         ));
     }
-    if let Some(l) = livrets.iter().filter(|l| l.tax_rate > 0.0 && l.balance_cents > 0).max_by_key(|l| l.balance_cents) {
+    if let Some(l) = livrets
+        .iter()
+        .filter(|l| l.tax_rate > 0.0 && l.balance_cents > 0)
+        .max_by_key(|l| l.balance_cents)
+    {
         out.push(tip(
             format!("Les intérêts de {} sont imposés", l.name),
             format!(

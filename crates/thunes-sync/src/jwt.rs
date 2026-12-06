@@ -27,7 +27,9 @@ impl SigningKey {
             }
             return p256::ecdsa::SigningKey::from_pkcs8_pem(&secret)
                 .map(Self::Es256)
-                .map_err(|_| SyncError::Key("clé PEM Coinbase illisible (attendu : clé EC P-256)".into()));
+                .map_err(|_| {
+                    SyncError::Key("clé PEM Coinbase illisible (attendu : clé EC P-256)".into())
+                });
         }
         let compact: String = secret.split_whitespace().collect();
         let raw = STANDARD
@@ -150,7 +152,10 @@ pub(crate) mod tests {
     #[test]
     fn es256_accepts_escaped_newlines() {
         let pem = test_ec_pem().replace('\n', "\\n");
-        assert!(matches!(SigningKey::coinbase(&pem).unwrap(), SigningKey::Es256(_)));
+        assert!(matches!(
+            SigningKey::coinbase(&pem).unwrap(),
+            SigningKey::Es256(_)
+        ));
     }
 
     #[test]
@@ -185,6 +190,9 @@ pub(crate) mod tests {
     fn rejects_garbage_keys() {
         assert!(SigningKey::coinbase("pas une clé").is_err());
         assert!(SigningKey::coinbase(&STANDARD.encode([1u8; 10])).is_err());
-        assert!(SigningKey::rsa("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----").is_err());
+        assert!(
+            SigningKey::rsa("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----")
+                .is_err()
+        );
     }
 }

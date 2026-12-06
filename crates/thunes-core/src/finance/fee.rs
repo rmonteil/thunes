@@ -69,10 +69,18 @@ const BOURSO_MARKET: &str = "Pas de droits de garde chez BoursoBank, mais les fo
 const YOMONI: &str = "Yomoni annonce environ 1,6 %/an tout compris (gestion + assureur + ETF).";
 
 const fn t(rate: f64, note: &'static str) -> Tariff {
-    Tariff { rate, note, all_in: false }
+    Tariff {
+        rate,
+        note,
+        all_in: false,
+    }
 }
 const fn all_in(rate: f64, note: &'static str) -> Tariff {
-    Tariff { rate, note, all_in: true }
+    Tariff {
+        rate,
+        note,
+        all_in: true,
+    }
 }
 
 /// Ordres de grandeur fin 2026, à confirmer sur le relevé annuel de frais.
@@ -83,9 +91,27 @@ const INSTITUTIONS: &[Institution] = &[
         tariffs: &[
             (AccountKind::Pea, t(0.002, BOURSO_MARKET)),
             (AccountKind::Cto, t(0.002, BOURSO_MARKET)),
-            (AccountKind::PeaPme, t(0.0, "Pas de droits de garde chez BoursoBank : seuls les frais de courtage à chaque ordre.")),
-            (AccountKind::AssuranceVie, t(0.0075, "Bourso Vie : environ 0,75 %/an de frais de gestion (fonds euros et unités de compte), plus les frais propres à chaque unité de compte (0,1 à 0,4 % pour un ETF, 1 à 2 % pour un fonds actif).")),
-            (AccountKind::Per, t(0.005, "PER BoursoBank : environ 0,5 %/an de frais de gestion, plus les frais des supports.")),
+            (
+                AccountKind::PeaPme,
+                t(
+                    0.0,
+                    "Pas de droits de garde chez BoursoBank : seuls les frais de courtage à chaque ordre.",
+                ),
+            ),
+            (
+                AccountKind::AssuranceVie,
+                t(
+                    0.0075,
+                    "Bourso Vie : environ 0,75 %/an de frais de gestion (fonds euros et unités de compte), plus les frais propres à chaque unité de compte (0,1 à 0,4 % pour un ETF, 1 à 2 % pour un fonds actif).",
+                ),
+            ),
+            (
+                AccountKind::Per,
+                t(
+                    0.005,
+                    "PER BoursoBank : environ 0,5 %/an de frais de gestion, plus les frais des supports.",
+                ),
+            ),
         ],
     },
     Institution {
@@ -94,7 +120,13 @@ const INSTITUTIONS: &[Institution] = &[
         tariffs: &[
             (AccountKind::AssuranceVie, all_in(0.016, YOMONI)),
             (AccountKind::Per, all_in(0.016, YOMONI)),
-            (AccountKind::Pea, all_in(0.016, "Yomoni annonce environ 1,6 %/an tout compris (gestion + ETF).")),
+            (
+                AccountKind::Pea,
+                all_in(
+                    0.016,
+                    "Yomoni annonce environ 1,6 %/an tout compris (gestion + ETF).",
+                ),
+            ),
         ],
     },
 ];
@@ -108,13 +140,18 @@ fn institution(name: &str) -> Option<&'static Institution> {
     if n.is_empty() {
         return None;
     }
-    INSTITUTIONS.iter().find(|i| norm(i.name) == n || i.aliases.iter().any(|a| *a == n))
+    INSTITUTIONS
+        .iter()
+        .find(|i| norm(i.name) == n || i.aliases.iter().any(|a| *a == n))
 }
 
 /// Tarif habituel d'un établissement pour ce type de compte, s'il est connu.
 pub fn typical(institution_name: &str, kind: AccountKind) -> Option<(&'static str, Tariff)> {
     let i = institution(institution_name)?;
-    i.tariffs.iter().find(|(k, _)| *k == kind).map(|(_, t)| (i.name, *t))
+    i.tariffs
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map(|(_, t)| (i.name, *t))
 }
 
 /// Moyenne du marché quand on ne sait rien d'autre.
@@ -139,9 +176,19 @@ fn pct(rate: f64) -> String {
 
 /// L'estimation unique. `entered` : frais saisis ; `lines` : frais moyens des
 /// lignes du compte (voir `Store::line_fees`).
-pub fn estimate(kind: AccountKind, institution_name: &str, entered: Option<f64>, lines: Option<f64>) -> FeeEstimate {
+pub fn estimate(
+    kind: AccountKind,
+    institution_name: &str,
+    entered: Option<f64>,
+    lines: Option<f64>,
+) -> FeeEstimate {
     if let Some(rate) = entered {
-        return FeeEstimate { rate, source: FeeSource::Saisi, label: "frais saisis".into(), note: None };
+        return FeeEstimate {
+            rate,
+            source: FeeSource::Saisi,
+            label: "frais saisis".into(),
+            note: None,
+        };
     }
     let tariff = typical(institution_name, kind);
     let from_tariff = |(name, t): (&str, Tariff)| FeeEstimate {
@@ -183,7 +230,12 @@ pub fn for_account(
     line_fees: &std::collections::BTreeMap<i64, f64>,
 ) -> FeeEstimate {
     let entered = profile.accounts.get(&account.id).and_then(|m| m.annual_fee);
-    estimate(account.kind, &account.institution, entered, line_fees.get(&account.id).copied())
+    estimate(
+        account.kind,
+        &account.institution,
+        entered,
+        line_fees.get(&account.id).copied(),
+    )
 }
 
 #[cfg(test)]

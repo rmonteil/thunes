@@ -49,7 +49,9 @@ export function withAmounts<T>(fn: () => T): T {
  * Un montant en euros dans un texte : « 1 234,56 € », « -12 € », « 3,5 k€ »,
  * « 1,2 M€ », « 250 €/mois ». Espaces normales, insécables et fines acceptées.
  */
-const AMOUNT = /[-+−]?\d(?:[\d   .,]*\d)?[\s  ]?(?:k|M|Md|Mds)?[\s  ]?€/g;
+// Un séparateur (espace, point, ou virgule suivie d'un chiffre) est toujours suivi
+// d'un chiffre : dans « le 17/11, 649 € », seul « 649 € » est un montant.
+const AMOUNT = /[-+\u2212]?\d(?:(?:[ \u00a0\u202f.]|,(?=\d))?\d)*[\s\u00a0\u202f]?(?:k|M|Md|Mds)?[\s\u00a0\u202f]?€/g;
 
 /** Remplace chaque montant d'un texte par MASK (rien d'autre ne change). */
 export function maskText(text: string): string {

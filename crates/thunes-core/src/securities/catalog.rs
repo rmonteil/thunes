@@ -30,67 +30,188 @@ pub struct Index {
 }
 
 const WORLD_SECTORS: &[(&str, f64)] = &[
-    ("it", 0.26), ("fin", 0.165), ("ind", 0.11), ("cd", 0.10), ("hc", 0.095), ("com", 0.085),
-    ("cs", 0.055), ("en", 0.035), ("mat", 0.03), ("ut", 0.027), ("re", 0.02),
+    ("it", 0.26),
+    ("fin", 0.165),
+    ("ind", 0.11),
+    ("cd", 0.10),
+    ("hc", 0.095),
+    ("com", 0.085),
+    ("cs", 0.055),
+    ("en", 0.035),
+    ("mat", 0.03),
+    ("ut", 0.027),
+    ("re", 0.02),
 ];
 const US_SECTORS: &[(&str, f64)] = &[
-    ("it", 0.33), ("fin", 0.13), ("cd", 0.105), ("com", 0.10), ("hc", 0.09), ("ind", 0.085),
-    ("cs", 0.05), ("en", 0.03), ("ut", 0.025), ("re", 0.02), ("mat", 0.02),
+    ("it", 0.33),
+    ("fin", 0.13),
+    ("cd", 0.105),
+    ("com", 0.10),
+    ("hc", 0.09),
+    ("ind", 0.085),
+    ("cs", 0.05),
+    ("en", 0.03),
+    ("ut", 0.025),
+    ("re", 0.02),
+    ("mat", 0.02),
 ];
 const EUROPE_SECTORS: &[(&str, f64)] = &[
-    ("fin", 0.23), ("ind", 0.18), ("hc", 0.14), ("cs", 0.09), ("cd", 0.08), ("it", 0.075),
-    ("mat", 0.055), ("en", 0.045), ("ut", 0.045), ("com", 0.04), ("re", 0.01),
+    ("fin", 0.23),
+    ("ind", 0.18),
+    ("hc", 0.14),
+    ("cs", 0.09),
+    ("cd", 0.08),
+    ("it", 0.075),
+    ("mat", 0.055),
+    ("en", 0.045),
+    ("ut", 0.045),
+    ("com", 0.04),
+    ("re", 0.01),
 ];
 const EM_SECTORS: &[(&str, f64)] = &[
-    ("it", 0.26), ("fin", 0.23), ("cd", 0.12), ("com", 0.10), ("ind", 0.07), ("mat", 0.06),
-    ("en", 0.045), ("cs", 0.04), ("hc", 0.035), ("ut", 0.025), ("re", 0.015),
+    ("it", 0.26),
+    ("fin", 0.23),
+    ("cd", 0.12),
+    ("com", 0.10),
+    ("ind", 0.07),
+    ("mat", 0.06),
+    ("en", 0.045),
+    ("cs", 0.04),
+    ("hc", 0.035),
+    ("ut", 0.025),
+    ("re", 0.015),
 ];
 
 pub const INDICES: &[Index] = &[
     Index {
         code: "msci_world",
         label: "MSCI World (pays développés)",
-        countries: &[("US", 0.72), ("JP", 0.055), ("GB", 0.035), ("CA", 0.03), ("FR", 0.027), ("DE", 0.023), ("CH", 0.023), ("AU", 0.017), ("NL", 0.012), ("OTHER_DEV", 0.058)],
+        countries: &[
+            ("US", 0.72),
+            ("JP", 0.055),
+            ("GB", 0.035),
+            ("CA", 0.03),
+            ("FR", 0.027),
+            ("DE", 0.023),
+            ("CH", 0.023),
+            ("AU", 0.017),
+            ("NL", 0.012),
+            ("OTHER_DEV", 0.058),
+        ],
         sectors: WORLD_SECTORS,
     },
     Index {
         code: "all_world",
         label: "Monde entier (MSCI ACWI, FTSE All-World)",
-        countries: &[("US", 0.63), ("JP", 0.055), ("GB", 0.033), ("CN", 0.028), ("CA", 0.027), ("FR", 0.024), ("TW", 0.02), ("IN", 0.02), ("DE", 0.02), ("CH", 0.02), ("OTHER_DEV", 0.073), ("OTHER_EM", 0.05)],
+        countries: &[
+            ("US", 0.63),
+            ("JP", 0.055),
+            ("GB", 0.033),
+            ("CN", 0.028),
+            ("CA", 0.027),
+            ("FR", 0.024),
+            ("TW", 0.02),
+            ("IN", 0.02),
+            ("DE", 0.02),
+            ("CH", 0.02),
+            ("OTHER_DEV", 0.073),
+            ("OTHER_EM", 0.05),
+        ],
         sectors: WORLD_SECTORS,
     },
-    Index { code: "sp500", label: "S&P 500 (États-Unis)", countries: &[("US", 1.0)], sectors: US_SECTORS },
+    Index {
+        code: "sp500",
+        label: "S&P 500 (États-Unis)",
+        countries: &[("US", 1.0)],
+        sectors: US_SECTORS,
+    },
     Index {
         code: "nasdaq100",
         label: "Nasdaq-100 (technologie américaine)",
         countries: &[("US", 0.97), ("OTHER_DEV", 0.03)],
-        sectors: &[("it", 0.52), ("com", 0.16), ("cd", 0.13), ("hc", 0.05), ("cs", 0.05), ("ind", 0.045), ("ut", 0.015), ("fin", 0.01), ("mat", 0.01), ("en", 0.005)],
+        sectors: &[
+            ("it", 0.52),
+            ("com", 0.16),
+            ("cd", 0.13),
+            ("hc", 0.05),
+            ("cs", 0.05),
+            ("ind", 0.045),
+            ("ut", 0.015),
+            ("fin", 0.01),
+            ("mat", 0.01),
+            ("en", 0.005),
+        ],
     },
     Index {
         code: "msci_em",
         label: "MSCI Emerging Markets (pays émergents)",
-        countries: &[("CN", 0.27), ("TW", 0.19), ("IN", 0.17), ("KR", 0.11), ("BR", 0.04), ("SA", 0.035), ("ZA", 0.03), ("MX", 0.02), ("OTHER_EM", 0.135)],
+        countries: &[
+            ("CN", 0.27),
+            ("TW", 0.19),
+            ("IN", 0.17),
+            ("KR", 0.11),
+            ("BR", 0.04),
+            ("SA", 0.035),
+            ("ZA", 0.03),
+            ("MX", 0.02),
+            ("OTHER_EM", 0.135),
+        ],
         sectors: EM_SECTORS,
     },
     Index {
         code: "europe",
         label: "Europe (STOXX Europe 600, MSCI Europe)",
-        countries: &[("GB", 0.22), ("FR", 0.15), ("CH", 0.14), ("DE", 0.14), ("NL", 0.07), ("SE", 0.055), ("IT", 0.045), ("ES", 0.045), ("DK", 0.04), ("OTHER_EU", 0.095)],
+        countries: &[
+            ("GB", 0.22),
+            ("FR", 0.15),
+            ("CH", 0.14),
+            ("DE", 0.14),
+            ("NL", 0.07),
+            ("SE", 0.055),
+            ("IT", 0.045),
+            ("ES", 0.045),
+            ("DK", 0.04),
+            ("OTHER_EU", 0.095),
+        ],
         sectors: EUROPE_SECTORS,
     },
     Index {
         code: "emu",
         label: "Zone euro (MSCI EMU, Euro Stoxx)",
-        countries: &[("FR", 0.30), ("DE", 0.27), ("NL", 0.15), ("ES", 0.09), ("IT", 0.085), ("OTHER_EU", 0.105)],
+        countries: &[
+            ("FR", 0.30),
+            ("DE", 0.27),
+            ("NL", 0.15),
+            ("ES", 0.09),
+            ("IT", 0.085),
+            ("OTHER_EU", 0.105),
+        ],
         sectors: EUROPE_SECTORS,
     },
     Index {
         code: "cac40",
         label: "CAC 40 (France)",
         countries: &[("FR", 1.0)],
-        sectors: &[("cd", 0.22), ("ind", 0.21), ("cs", 0.10), ("fin", 0.10), ("hc", 0.08), ("mat", 0.07), ("it", 0.07), ("en", 0.06), ("ut", 0.04), ("com", 0.03), ("re", 0.02)],
+        sectors: &[
+            ("cd", 0.22),
+            ("ind", 0.21),
+            ("cs", 0.10),
+            ("fin", 0.10),
+            ("hc", 0.08),
+            ("mat", 0.07),
+            ("it", 0.07),
+            ("en", 0.06),
+            ("ut", 0.04),
+            ("com", 0.03),
+            ("re", 0.02),
+        ],
     },
-    Index { code: "japan", label: "Japon (MSCI Japan, Topix)", countries: &[("JP", 1.0)], sectors: WORLD_SECTORS },
+    Index {
+        code: "japan",
+        label: "Japon (MSCI Japan, Topix)",
+        countries: &[("JP", 1.0)],
+        sectors: WORLD_SECTORS,
+    },
 ];
 
 pub fn index(code: &str) -> Option<&'static Index> {
@@ -111,29 +232,165 @@ pub struct Entry {
     pub aliases: &'static str,
 }
 
-const fn etf(isin: &'static str, name: &'static str, symbol: &'static str, index: &'static str, ter: f64, pea: bool, aliases: &'static str) -> Entry {
-    Entry { isin, name, symbol, kind: SecKind::Etf, index_or_sector: index, ter: Some(ter), pea, aliases }
+const fn etf(
+    isin: &'static str,
+    name: &'static str,
+    symbol: &'static str,
+    index: &'static str,
+    ter: f64,
+    pea: bool,
+    aliases: &'static str,
+) -> Entry {
+    Entry {
+        isin,
+        name,
+        symbol,
+        kind: SecKind::Etf,
+        index_or_sector: index,
+        ter: Some(ter),
+        pea,
+        aliases,
+    }
 }
-const fn stock(isin: &'static str, name: &'static str, symbol: &'static str, sector: &'static str, pea: bool) -> Entry {
-    Entry { isin, name, symbol, kind: SecKind::Action, index_or_sector: sector, ter: None, pea, aliases: "" }
+const fn stock(
+    isin: &'static str,
+    name: &'static str,
+    symbol: &'static str,
+    sector: &'static str,
+    pea: bool,
+) -> Entry {
+    Entry {
+        isin,
+        name,
+        symbol,
+        kind: SecKind::Action,
+        index_or_sector: sector,
+        ter: None,
+        pea,
+        aliases: "",
+    }
 }
 
 pub const ENTRIES: &[Entry] = &[
     // ETF éligibles au PEA
-    etf("FR001400U5Q4", "Amundi PEA Monde (MSCI World) UCITS ETF", "DCAM.PA", "msci_world", 0.0020, true, "dcam monde world"),
-    etf("IE0002XZSHO1", "iShares MSCI World Swap PEA UCITS ETF", "WPEA.PA", "msci_world", 0.0025, true, "wpea monde world"),
-    etf("LU1681043599", "Amundi MSCI World UCITS ETF EUR (C)", "CW8.PA", "msci_world", 0.0038, true, "cw8 monde world"),
-    etf("FR0011871128", "Amundi PEA S&P 500 UCITS ETF", "PSP5.PA", "sp500", 0.0012, true, "psp5 sp500 s&p usa etats-unis"),
-    etf("FR0011550185", "BNP Paribas Easy S&P 500 UCITS ETF EUR (C)", "ESE.PA", "sp500", 0.0015, true, "ese sp500 s&p usa etats-unis"),
-    etf("FR0011871110", "Amundi PEA Nasdaq-100 UCITS ETF", "PUST.PA", "nasdaq100", 0.0030, true, "pust nasdaq tech"),
-    etf("FR0013412020", "Amundi PEA MSCI Emerging Markets UCITS ETF", "PAEEM.PA", "msci_em", 0.0030, true, "paeem emergents emerging"),
-    etf("FR0007052782", "Amundi CAC 40 UCITS ETF Dist", "C40.PA", "cac40", 0.0025, true, "c40 cac france"),
+    etf(
+        "FR001400U5Q4",
+        "Amundi PEA Monde (MSCI World) UCITS ETF",
+        "DCAM.PA",
+        "msci_world",
+        0.0020,
+        true,
+        "dcam monde world",
+    ),
+    etf(
+        "IE0002XZSHO1",
+        "iShares MSCI World Swap PEA UCITS ETF",
+        "WPEA.PA",
+        "msci_world",
+        0.0025,
+        true,
+        "wpea monde world",
+    ),
+    etf(
+        "LU1681043599",
+        "Amundi MSCI World UCITS ETF EUR (C)",
+        "CW8.PA",
+        "msci_world",
+        0.0038,
+        true,
+        "cw8 monde world",
+    ),
+    etf(
+        "FR0011871128",
+        "Amundi PEA S&P 500 UCITS ETF",
+        "PSP5.PA",
+        "sp500",
+        0.0012,
+        true,
+        "psp5 sp500 s&p usa etats-unis",
+    ),
+    etf(
+        "FR0011550185",
+        "BNP Paribas Easy S&P 500 UCITS ETF EUR (C)",
+        "ESE.PA",
+        "sp500",
+        0.0015,
+        true,
+        "ese sp500 s&p usa etats-unis",
+    ),
+    etf(
+        "FR0011871110",
+        "Amundi PEA Nasdaq-100 UCITS ETF",
+        "PUST.PA",
+        "nasdaq100",
+        0.0030,
+        true,
+        "pust nasdaq tech",
+    ),
+    etf(
+        "FR0013412020",
+        "Amundi PEA MSCI Emerging Markets UCITS ETF",
+        "PAEEM.PA",
+        "msci_em",
+        0.0030,
+        true,
+        "paeem emergents emerging",
+    ),
+    etf(
+        "FR0007052782",
+        "Amundi CAC 40 UCITS ETF Dist",
+        "C40.PA",
+        "cac40",
+        0.0025,
+        true,
+        "c40 cac france",
+    ),
     // ETF de compte-titres (non éligibles au PEA)
-    etf("IE00B4L5Y983", "iShares Core MSCI World UCITS ETF (Acc)", "IWDA.AS", "msci_world", 0.0020, false, "iwda swda monde world"),
-    etf("IE00BK5BQT80", "Vanguard FTSE All-World UCITS ETF (Acc)", "VWCE.DE", "all_world", 0.0019, false, "vwce monde all world"),
-    etf("IE00B3RBWM25", "Vanguard FTSE All-World UCITS ETF (Dist)", "VWRL.AS", "all_world", 0.0019, false, "vwrl monde all world"),
-    etf("IE00B5BMR087", "iShares Core S&P 500 UCITS ETF (Acc)", "CSPX.AS", "sp500", 0.0007, false, "cspx sxr8 sp500 s&p usa"),
-    etf("IE00BKM4GZ66", "iShares Core MSCI EM IMI UCITS ETF (Acc)", "EMIM.AS", "msci_em", 0.0018, false, "emim emergents emerging"),
+    etf(
+        "IE00B4L5Y983",
+        "iShares Core MSCI World UCITS ETF (Acc)",
+        "IWDA.AS",
+        "msci_world",
+        0.0020,
+        false,
+        "iwda swda monde world",
+    ),
+    etf(
+        "IE00BK5BQT80",
+        "Vanguard FTSE All-World UCITS ETF (Acc)",
+        "VWCE.DE",
+        "all_world",
+        0.0019,
+        false,
+        "vwce monde all world",
+    ),
+    etf(
+        "IE00B3RBWM25",
+        "Vanguard FTSE All-World UCITS ETF (Dist)",
+        "VWRL.AS",
+        "all_world",
+        0.0019,
+        false,
+        "vwrl monde all world",
+    ),
+    etf(
+        "IE00B5BMR087",
+        "iShares Core S&P 500 UCITS ETF (Acc)",
+        "CSPX.AS",
+        "sp500",
+        0.0007,
+        false,
+        "cspx sxr8 sp500 s&p usa",
+    ),
+    etf(
+        "IE00BKM4GZ66",
+        "iShares Core MSCI EM IMI UCITS ETF (Acc)",
+        "EMIM.AS",
+        "msci_em",
+        0.0018,
+        false,
+        "emim emergents emerging",
+    ),
     // Actions du CAC 40
     stock("FR0000120271", "TotalEnergies", "TTE.PA", "en", true),
     stock("FR0000121014", "LVMH", "MC.PA", "cd", true),
@@ -169,7 +426,13 @@ pub const ENTRIES: &[Entry] = &[
     stock("FR0000120172", "Carrefour", "CA.PA", "cs", true),
     stock("FR0000120503", "Bouygues", "EN.PA", "ind", true),
     stock("FR0000120404", "Accor", "AC.PA", "cd", true),
-    stock("FR0013326246", "Unibail-Rodamco-Westfield", "URW.PA", "re", true),
+    stock(
+        "FR0013326246",
+        "Unibail-Rodamco-Westfield",
+        "URW.PA",
+        "re",
+        true,
+    ),
     stock("FR0014000MR3", "Eurofins Scientific", "ERF.PA", "hc", true),
     stock("FR0000051807", "Teleperformance", "TEP.PA", "ind", true),
     stock("FR0010220475", "Alstom", "ALO.PA", "ind", true),
@@ -194,7 +457,11 @@ impl Entry {
             isin: self.isin.into(),
             name: self.name.into(),
             symbol: Some(self.symbol.into()),
-            currency: if self.symbol.contains('.') { "EUR".into() } else { "USD".into() },
+            currency: if self.symbol.contains('.') {
+                "EUR".into()
+            } else {
+                "USD".into()
+            },
             kind: self.kind,
             index_code: fund.then(|| self.index_or_sector.into()),
             country: (!fund).then(|| country_of_isin(self.isin).into()),
@@ -219,7 +486,13 @@ pub fn search(query: &str, limit: usize) -> Vec<&'static Entry> {
     let mut hits: Vec<(usize, &Entry)> = ENTRIES
         .iter()
         .filter_map(|e| {
-            let hay = fold(&format!("{} {} {} {}", e.name, e.isin, e.symbol.split('.').next().unwrap_or(""), e.aliases));
+            let hay = fold(&format!(
+                "{} {} {} {}",
+                e.name,
+                e.isin,
+                e.symbol.split('.').next().unwrap_or(""),
+                e.aliases
+            ));
             if !words.iter().all(|w| hay.contains(w)) {
                 return None;
             }
@@ -257,16 +530,30 @@ pub fn breakdown(s: &Security) -> (Vec<(String, f64)>, Vec<(String, f64)>, bool)
         return (norm(i.countries), norm(i.sectors), true);
     }
     if s.kind == SecKind::Action {
-        let country = s.country.clone().unwrap_or_else(|| country_of_isin(&s.isin).to_owned());
-        let sector = s.sector.clone().filter(|x| SECTORS.iter().any(|(c, _)| c == x));
+        let country = s
+            .country
+            .clone()
+            .unwrap_or_else(|| country_of_isin(&s.isin).to_owned());
+        let sector = s
+            .sector
+            .clone()
+            .filter(|x| SECTORS.iter().any(|(c, _)| c == x));
         let known = sector.is_some() && country != "?";
-        return (vec![(country, 1.0)], vec![(sector.unwrap_or_else(|| "?".into()), 1.0)], known);
+        return (
+            vec![(country, 1.0)],
+            vec![(sector.unwrap_or_else(|| "?".into()), 1.0)],
+            known,
+        );
     }
     (unknown(), unknown(), false)
 }
 
 pub fn sector_label(code: &str) -> String {
-    SECTORS.iter().find(|(c, _)| *c == code).map_or("Non renseigné", |(_, l)| l).to_owned()
+    SECTORS
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or("Non renseigné", |(_, l)| l)
+        .to_owned()
 }
 
 pub fn kind_label(code: &str) -> &'static str {
@@ -280,18 +567,54 @@ pub fn kind_label(code: &str) -> &'static str {
 }
 
 const COUNTRIES: &[(&str, &str)] = &[
-    ("US", "États-Unis"), ("FR", "France"), ("JP", "Japon"), ("GB", "Royaume-Uni"), ("CA", "Canada"),
-    ("DE", "Allemagne"), ("CH", "Suisse"), ("AU", "Australie"), ("NL", "Pays-Bas"), ("CN", "Chine"),
-    ("TW", "Taïwan"), ("IN", "Inde"), ("KR", "Corée du Sud"), ("BR", "Brésil"), ("SA", "Arabie saoudite"),
-    ("ZA", "Afrique du Sud"), ("MX", "Mexique"), ("SE", "Suède"), ("DK", "Danemark"), ("IT", "Italie"),
-    ("ES", "Espagne"), ("BE", "Belgique"), ("IE", "Irlande"), ("LU", "Luxembourg"), ("FI", "Finlande"),
-    ("NO", "Norvège"), ("AT", "Autriche"), ("PT", "Portugal"), ("HK", "Hong Kong"), ("SG", "Singapour"),
-    ("NZ", "Nouvelle-Zélande"), ("IL", "Israël"),
-    ("OTHER_DEV", "Autres pays développés"), ("OTHER_EM", "Autres pays émergents"), ("OTHER_EU", "Autres pays d'Europe"),
+    ("US", "États-Unis"),
+    ("FR", "France"),
+    ("JP", "Japon"),
+    ("GB", "Royaume-Uni"),
+    ("CA", "Canada"),
+    ("DE", "Allemagne"),
+    ("CH", "Suisse"),
+    ("AU", "Australie"),
+    ("NL", "Pays-Bas"),
+    ("CN", "Chine"),
+    ("TW", "Taïwan"),
+    ("IN", "Inde"),
+    ("KR", "Corée du Sud"),
+    ("BR", "Brésil"),
+    ("SA", "Arabie saoudite"),
+    ("ZA", "Afrique du Sud"),
+    ("MX", "Mexique"),
+    ("SE", "Suède"),
+    ("DK", "Danemark"),
+    ("IT", "Italie"),
+    ("ES", "Espagne"),
+    ("BE", "Belgique"),
+    ("IE", "Irlande"),
+    ("LU", "Luxembourg"),
+    ("FI", "Finlande"),
+    ("NO", "Norvège"),
+    ("AT", "Autriche"),
+    ("PT", "Portugal"),
+    ("HK", "Hong Kong"),
+    ("SG", "Singapour"),
+    ("NZ", "Nouvelle-Zélande"),
+    ("IL", "Israël"),
+    ("OTHER_DEV", "Autres pays développés"),
+    ("OTHER_EM", "Autres pays émergents"),
+    ("OTHER_EU", "Autres pays d'Europe"),
 ];
 
 pub fn country_label(code: &str) -> String {
-    COUNTRIES.iter().find(|(c, _)| *c == code).map_or_else(|| if code == "?" { "Non renseigné".into() } else { code.to_owned() }, |(_, l)| (*l).to_owned())
+    COUNTRIES.iter().find(|(c, _)| *c == code).map_or_else(
+        || {
+            if code == "?" {
+                "Non renseigné".into()
+            } else {
+                code.to_owned()
+            }
+        },
+        |(_, l)| (*l).to_owned(),
+    )
 }
 
 pub fn region_of(code: &str) -> &'static str {

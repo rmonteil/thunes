@@ -23,7 +23,10 @@ pub const MSCI_WORLD: &str = "MSCI_WORLD";
 
 /// Comptes qui peuvent avoir des lignes.
 pub fn supports_positions(kind: AccountKind) -> bool {
-    matches!(kind, AccountKind::Pea | AccountKind::PeaPme | AccountKind::Cto)
+    matches!(
+        kind,
+        AccountKind::Pea | AccountKind::PeaPme | AccountKind::Cto
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -90,7 +93,11 @@ impl Security {
     pub fn unknown(isin: &str, name: &str) -> Self {
         Self {
             isin: isin.to_owned(),
-            name: if name.trim().is_empty() { isin.to_owned() } else { name.trim().to_owned() },
+            name: if name.trim().is_empty() {
+                isin.to_owned()
+            } else {
+                name.trim().to_owned()
+            },
             symbol: None,
             currency: "EUR".into(),
             kind: SecKind::Autre,
@@ -179,7 +186,11 @@ pub struct SecTx {
 pub fn isin_valid(isin: &str) -> bool {
     let s = isin.trim().to_ascii_uppercase();
     let b = s.as_bytes();
-    if b.len() != 12 || !b[..2].iter().all(u8::is_ascii_alphabetic) || !b[2..11].iter().all(u8::is_ascii_alphanumeric) || !b[11].is_ascii_digit() {
+    if b.len() != 12
+        || !b[..2].iter().all(u8::is_ascii_alphabetic)
+        || !b[2..11].iter().all(u8::is_ascii_alphanumeric)
+        || !b[11].is_ascii_digit()
+    {
         return false;
     }
     let mut digits = Vec::with_capacity(24);
@@ -211,12 +222,21 @@ pub fn isin_valid(isin: &str) -> bool {
 
 /// ISIN en majuscules sans espaces, ou une explication si le code est faux.
 pub fn normalize_isin(raw: &str) -> Result<String, String> {
-    let s: String = raw.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_uppercase();
+    let s: String = raw
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_uppercase();
     if s.len() != 12 {
-        return Err(format!("un code ISIN a 12 caractères (2 lettres puis 10 chiffres ou lettres) : « {s} » en a {}", s.len()));
+        return Err(format!(
+            "un code ISIN a 12 caractères (2 lettres puis 10 chiffres ou lettres) : « {s} » en a {}",
+            s.len()
+        ));
     }
     if !isin_valid(&s) {
-        return Err(format!("« {s} » n'est pas un code ISIN valide : vérifie chaque caractère (le dernier chiffre sert de contrôle)"));
+        return Err(format!(
+            "« {s} » n'est pas un code ISIN valide : vérifie chaque caractère (le dernier chiffre sert de contrôle)"
+        ));
     }
     Ok(s)
 }
@@ -233,7 +253,8 @@ pub struct Holding {
 
 pub fn holdings_from_txs(txs: &[SecTx]) -> BTreeMap<String, Holding> {
     let mut sorted: Vec<&SecTx> = txs.iter().collect();
-    sorted.sort_by(|a, b| (a.date, a.kind != TxKind::Achat).cmp(&(b.date, b.kind != TxKind::Achat)));
+    sorted
+        .sort_by(|a, b| (a.date, a.kind != TxKind::Achat).cmp(&(b.date, b.kind != TxKind::Achat)));
     let mut acc: BTreeMap<String, (f64, f64)> = BTreeMap::new();
     for t in sorted {
         let e = acc.entry(t.isin.clone()).or_insert((0.0, 0.0));
@@ -255,7 +276,15 @@ pub fn holdings_from_txs(txs: &[SecTx]) -> BTreeMap<String, Holding> {
         }
     }
     acc.into_iter()
-        .map(|(isin, (q, cost))| (isin, Holding { quantity: round_qty(q), pru: (q > 1e-9).then(|| cost / q) }))
+        .map(|(isin, (q, cost))| {
+            (
+                isin,
+                Holding {
+                    quantity: round_qty(q),
+                    pru: (q > 1e-9).then(|| cost / q),
+                },
+            )
+        })
         .collect()
 }
 
@@ -275,10 +304,17 @@ pub struct Prices {
 impl Prices {
     /// Dernier cours connu au plus tard à `date`, avec sa date et sa source.
     pub fn at(&self, isin: &str, date: NaiveDate) -> Option<(NaiveDate, f64, &str)> {
-        self.by_isin.get(isin)?.range(..=date).next_back().map(|(d, (p, s))| (*d, *p, s.as_str()))
+        self.by_isin
+            .get(isin)?
+            .range(..=date)
+            .next_back()
+            .map(|(d, (p, s))| (*d, *p, s.as_str()))
     }
     pub fn series(&self, isin: &str) -> BTreeMap<NaiveDate, f64> {
-        self.by_isin.get(isin).map(|m| m.iter().map(|(d, (p, _))| (*d, *p)).collect()).unwrap_or_default()
+        self.by_isin
+            .get(isin)
+            .map(|m| m.iter().map(|(d, (p, _))| (*d, *p)).collect())
+            .unwrap_or_default()
     }
     pub fn last_date(&self, isin: &str) -> Option<NaiveDate> {
         self.by_isin.get(isin)?.keys().next_back().copied()
@@ -338,7 +374,10 @@ pub fn value_positions(
     let mut missing = vec![];
     let mut oldest: Option<NaiveDate> = None;
     for p in positions.iter().filter(|p| p.quantity > 0.0) {
-        let security = securities.get(&p.isin).cloned().unwrap_or_else(|| Security::unknown(&p.isin, ""));
+        let security = securities
+            .get(&p.isin)
+            .cloned()
+            .unwrap_or_else(|| Security::unknown(&p.isin, ""));
         let (price, date, source) = match prices.at(&p.isin, today) {
             Some((d, px, s)) => (Some(px), Some(d), Some(s.to_owned())),
             None => {
@@ -351,7 +390,11 @@ pub fn value_positions(
         }
         let value = price.map_or(0, |px| (px * p.quantity * 100.0).round() as Cents);
         let cost = p.pru.map(|pru| (pru * p.quantity * 100.0).round() as Cents);
-        let dividends = txs.iter().filter(|t| t.isin == p.isin && t.kind == TxKind::Dividende).map(|t| t.net_cents).sum();
+        let dividends = txs
+            .iter()
+            .filter(|t| t.isin == p.isin && t.kind == TxKind::Dividende)
+            .map(|t| t.net_cents)
+            .sum();
         lines.push(LineView {
             stale: date.is_none_or(|d| (today - d).num_days() > 7),
             position: p.clone(),
@@ -362,7 +405,9 @@ pub fn value_positions(
             value_cents: value,
             cost_cents: cost,
             gain_cents: cost.map(|c| value - c),
-            gain_pct: cost.filter(|c| *c > 0).map(|c| (value - c) as f64 / c as f64),
+            gain_pct: cost
+                .filter(|c| *c > 0)
+                .map(|c| (value - c) as f64 / c as f64),
             weight: 0.0,
             dividends_cents: dividends,
             native_price: None,
@@ -371,10 +416,15 @@ pub fn value_positions(
     }
     let total: Cents = lines.iter().map(|l| l.value_cents).sum::<Cents>() + cash_cents;
     for l in &mut lines {
-        l.weight = if total > 0 { l.value_cents as f64 / total as f64 } else { 0.0 };
+        l.weight = if total > 0 {
+            l.value_cents as f64 / total as f64
+        } else {
+            0.0
+        };
     }
     lines.sort_by_key(|l| std::cmp::Reverse(l.value_cents));
-    let cost = (!lines.is_empty() && lines.iter().all(|l| l.cost_cents.is_some())).then(|| lines.iter().filter_map(|l| l.cost_cents).sum::<Cents>());
+    let cost = (!lines.is_empty() && lines.iter().all(|l| l.cost_cents.is_some()))
+        .then(|| lines.iter().filter_map(|l| l.cost_cents).sum::<Cents>());
     let invested_value: Cents = lines.iter().map(|l| l.value_cents).sum();
     PositionsView {
         account_id,
@@ -385,7 +435,11 @@ pub fn value_positions(
         oldest_price: oldest,
         missing_prices: missing,
         txs: txs.len(),
-        dividends_cents: txs.iter().filter(|t| t.kind == TxKind::Dividende).map(|t| t.net_cents).sum(),
+        dividends_cents: txs
+            .iter()
+            .filter(|t| t.kind == TxKind::Dividende)
+            .map(|t| t.net_cents)
+            .sum(),
         lines,
     }
 }
@@ -400,8 +454,12 @@ pub fn apply_fx(view: &mut PositionsView, txs: &[SecTx], fx: &crate::fx::FxTable
         if !crate::fx::is_foreign(cur) || l.price_source.as_deref() == Some("pru") {
             continue;
         }
-        let (Some(price), Some(date)) = (l.price, l.price_date) else { continue };
-        let Some(e_now) = fx.eur_per_unit(cur, date) else { continue };
+        let (Some(price), Some(date)) = (l.price, l.price_date) else {
+            continue;
+        };
+        let Some(e_now) = fx.eur_per_unit(cur, date) else {
+            continue;
+        };
         let native = price / e_now;
         l.native_price = Some(native);
         let buys: Vec<(f64, f64)> = txs
@@ -412,7 +470,8 @@ pub fn apply_fx(view: &mut PositionsView, txs: &[SecTx], fx: &crate::fx::FxTable
         let qty: f64 = buys.iter().map(|b| b.0).sum();
         if qty > 0.0 {
             let e_buy = buys.iter().map(|(q, e)| q * e).sum::<f64>() / qty;
-            l.fx_effect_cents = Some((l.position.quantity * native * (e_now - e_buy) * 100.0).round() as Cents);
+            l.fx_effect_cents =
+                Some((l.position.quantity * native * (e_now - e_buy) * 100.0).round() as Cents);
         }
     }
 }
@@ -487,7 +546,9 @@ pub fn allocation(lines: &[(f64, &LineView)], accounts: usize) -> Allocation {
             continue;
         }
         total += v;
-        *kinds.entry(l.security.kind.as_str().to_owned()).or_default() += v;
+        *kinds
+            .entry(l.security.kind.as_str().to_owned())
+            .or_default() += v;
         let (c, s, k) = catalog::breakdown(&l.security);
         if k {
             known += v;
@@ -518,14 +579,25 @@ pub fn allocation(lines: &[(f64, &LineView)], accounts: usize) -> Allocation {
         let mut out: Vec<Slice> = m
             .into_iter()
             .filter(|(_, v)| *v >= 0.5)
-            .map(|(code, v)| Slice { label: label(&code), code, value_cents: v.round() as Cents, share: if total > 0.0 { v / total } else { 0.0 } })
+            .map(|(code, v)| Slice {
+                label: label(&code),
+                code,
+                value_cents: v.round() as Cents,
+                share: if total > 0.0 { v / total } else { 0.0 },
+            })
             .collect();
-        out.sort_by(|a, b| b.value_cents.cmp(&a.value_cents).then(a.label.cmp(&b.label)));
+        out.sort_by(|a, b| {
+            b.value_cents
+                .cmp(&a.value_cents)
+                .then(a.label.cmp(&b.label))
+        });
         out
     };
     let mut regions: HashMap<String, f64> = HashMap::new();
     for (code, v) in &countries {
-        *regions.entry(catalog::region_of(code).to_owned()).or_default() += v;
+        *regions
+            .entry(catalog::region_of(code).to_owned())
+            .or_default() += v;
     }
     expensive.sort_by(|a, b| b.1.total_cmp(&a.1));
     expensive.dedup();

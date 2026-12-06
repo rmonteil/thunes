@@ -38,36 +38,48 @@ pub enum Family {
 }
 
 impl Family {
-    pub const ALL: [Family; 5] = [Family::Echeances, Family::Comptes, Family::Sauvegarde, Family::Travaux, Family::Bilan];
+    pub const ALL: [Family; 5] = [
+        Family::Echeances,
+        Family::Comptes,
+        Family::Sauvegarde,
+        Family::Travaux,
+        Family::Bilan,
+    ];
 }
 
 /// Points de « À faire » qui donnent lieu à une notification (préfixe
 /// d'identifiant), avec leur famille.
 const NOTIFY: [(&str, Family); 17] = [
-    ("backup", Family::Sauvegarde),          // sauvegarde absente ou ancienne
-    ("link:", Family::Comptes),              // connexion expirée ou en erreur
-    ("linksync:", Family::Comptes),          // connexion non synchronisée depuis 10 jours
-    ("consent:", Family::Comptes),           // accord bancaire qui expire sous 15 jours
-    ("recent:", Family::Comptes),            // relevés récents à importer
-    ("overdraft:", Family::Comptes),         // découvert prévu sous 30 jours
-    ("per:", Family::Echeances),             // versement PER avant le 31 décembre
-    ("crypto_decl:", Family::Echeances),     // déclaration des cryptos
-    ("impots_decl:", Family::Echeances),     // déclaration de revenus
-    ("anniversary:", Family::Echeances),     // 8 ans d'une assurance vie, 5 ans d'un PEA
-    ("tax_notice_old:", Family::Echeances),  // nouvel avis d'impôt disponible
-    ("urssaf:", Family::Echeances),          // déclaration URSSAF d'une micro-entreprise sous 10 jours
-    ("vat:", Family::Echeances),             // TVA devenue due (franchise perdue)
-    ("drafts", Family::Travaux),             // travaux commencés à reprendre
-    ("slipqueue", Family::Travaux),          // bulletins importés à vérifier
-    ("invoicequeue", Family::Travaux),       // factures importées à vérifier
-    ("recap:", Family::Bilan),               // bilan du mois écoulé
+    ("backup", Family::Sauvegarde),      // sauvegarde absente ou ancienne
+    ("link:", Family::Comptes),          // connexion expirée ou en erreur
+    ("linksync:", Family::Comptes),      // connexion non synchronisée depuis 10 jours
+    ("consent:", Family::Comptes),       // accord bancaire qui expire sous 15 jours
+    ("recent:", Family::Comptes),        // relevés récents à importer
+    ("overdraft:", Family::Comptes),     // découvert prévu sous 30 jours
+    ("per:", Family::Echeances),         // versement PER avant le 31 décembre
+    ("crypto_decl:", Family::Echeances), // déclaration des cryptos
+    ("impots_decl:", Family::Echeances), // déclaration de revenus
+    ("anniversary:", Family::Echeances), // 8 ans d'une assurance vie, 5 ans d'un PEA
+    ("tax_notice_old:", Family::Echeances), // nouvel avis d'impôt disponible
+    ("urssaf:", Family::Echeances),      // déclaration URSSAF d'une micro-entreprise sous 10 jours
+    ("vat:", Family::Echeances),         // TVA devenue due (franchise perdue)
+    ("drafts", Family::Travaux),         // travaux commencés à reprendre
+    ("slipqueue", Family::Travaux),      // bulletins importés à vérifier
+    ("invoicequeue", Family::Travaux),   // factures importées à vérifier
+    ("recap:", Family::Bilan),           // bilan du mois écoulé
 ];
 
 /// Famille d'un point, s'il donne lieu à une notification.
 pub fn family(g: &Gap) -> Option<Family> {
     NOTIFY
         .iter()
-        .find(|(p, _)| if p.ends_with(':') { g.id.starts_with(p) } else { g.id == *p })
+        .find(|(p, _)| {
+            if p.ends_with(':') {
+                g.id.starts_with(p)
+            } else {
+                g.id == *p
+            }
+        })
         .map(|(_, f)| *f)
 }
 
@@ -80,12 +92,20 @@ pub type Sent = BTreeMap<String, NaiveDate>;
 
 /// Points à notifier aujourd'hui : ouverts, notifiables, d'une famille non
 /// coupée, pas rappelés depuis `REPEAT_DAYS`.
-pub fn due<'a>(report: &'a Report, sent: &Sent, today: NaiveDate, muted: &[Family]) -> Vec<&'a Gap> {
+pub fn due<'a>(
+    report: &'a Report,
+    sent: &Sent,
+    today: NaiveDate,
+    muted: &[Family],
+) -> Vec<&'a Gap> {
     report
         .gaps
         .iter()
         .filter(|g| family(g).is_some_and(|f| !muted.contains(&f)))
-        .filter(|g| sent.get(&g.id).is_none_or(|d| (today - *d).num_days() >= REPEAT_DAYS))
+        .filter(|g| {
+            sent.get(&g.id)
+                .is_none_or(|d| (today - *d).num_days() >= REPEAT_DAYS)
+        })
         .collect()
 }
 
@@ -107,8 +127,15 @@ pub fn message(items: &[&Gap]) -> Option<(String, String)> {
         many => {
             let titles: Vec<&str> = many.iter().take(3).map(|g| g.title.as_str()).collect();
             let more = many.len().saturating_sub(3);
-            let tail = if more > 0 { format!("\n… et {more} autre{}", if more > 1 { "s" } else { "" }) } else { String::new() };
-            Some((format!("Thunes : {} rappels", many.len()), format!("{}{tail}", titles.join("\n"))))
+            let tail = if more > 0 {
+                format!("\n… et {more} autre{}", if more > 1 { "s" } else { "" })
+            } else {
+                String::new()
+            };
+            Some((
+                format!("Thunes : {} rappels", many.len()),
+                format!("{}{tail}", titles.join("\n")),
+            ))
         }
     }
 }
@@ -141,7 +168,11 @@ impl Agenda {
     /// Jour à signaler coffre verrouillé : le plus récent jour passé de l'agenda
     /// qui n'a pas encore été signalé.
     pub fn locked_due(&self, today: NaiveDate) -> Option<NaiveDate> {
-        self.dates.range(..=today).next_back().copied().filter(|d| !self.notified.contains(d))
+        self.dates
+            .range(..=today)
+            .next_back()
+            .copied()
+            .filter(|d| !self.notified.contains(d))
     }
 }
 
@@ -150,7 +181,11 @@ impl Agenda {
 /// point déjà rappelé est à rappeler de nouveau. Mêmes règles que `due`, donc
 /// aucun seuil dupliqué. Chaque jour porte les familles qui y tombent : le
 /// calcul d'un point ne dépend pas des autres, on filtre donc après coup.
-pub fn agenda_by_family(report_at: impl Fn(NaiveDate) -> Report, sent: &Sent, today: NaiveDate) -> BTreeMap<NaiveDate, BTreeSet<Family>> {
+pub fn agenda_by_family(
+    report_at: impl Fn(NaiveDate) -> Report,
+    sent: &Sent,
+    today: NaiveDate,
+) -> BTreeMap<NaiveDate, BTreeSet<Family>> {
     let mut sent = sent.clone();
     let mut days = BTreeMap::new();
     for i in 1..=HORIZON_DAYS {
@@ -169,8 +204,14 @@ pub fn agenda_by_family(report_at: impl Fn(NaiveDate) -> Report, sent: &Sent, to
 }
 
 /// Jours de l'agenda pour les familles non coupées.
-pub fn agenda_dates(days: &BTreeMap<NaiveDate, BTreeSet<Family>>, muted: &[Family]) -> BTreeSet<NaiveDate> {
-    days.iter().filter(|(_, f)| f.iter().any(|f| !muted.contains(f))).map(|(d, _)| *d).collect()
+pub fn agenda_dates(
+    days: &BTreeMap<NaiveDate, BTreeSet<Family>>,
+    muted: &[Family],
+) -> BTreeSet<NaiveDate> {
+    days.iter()
+        .filter(|(_, f)| f.iter().any(|f| !muted.contains(f)))
+        .map(|(d, _)| *d)
+        .collect()
 }
 
 /// Prochain jour de rappel de chaque famille.
@@ -184,7 +225,12 @@ pub fn next_by_family(days: &BTreeMap<NaiveDate, BTreeSet<Family>>) -> BTreeMap<
     out
 }
 
-pub fn agenda(report_at: impl Fn(NaiveDate) -> Report, sent: &Sent, today: NaiveDate, muted: &[Family]) -> BTreeSet<NaiveDate> {
+pub fn agenda(
+    report_at: impl Fn(NaiveDate) -> Report,
+    sent: &Sent,
+    today: NaiveDate,
+    muted: &[Family],
+) -> BTreeSet<NaiveDate> {
     agenda_dates(&agenda_by_family(report_at, sent, today), muted)
 }
 
@@ -193,9 +239,18 @@ mod tests {
     #[test]
     fn mode_discret_masque_les_montants() {
         use super::mask_amounts;
-        assert_eq!(mask_amounts("Il te reste 4\u{202f}312\u{a0}€ de plafond PER"), "Il te reste •••• € de plafond PER");
-        assert_eq!(mask_amounts("Versement de 250 €/mois, -1 234,56 € et 3,5 k€"), "Versement de •••• €/mois, •••• € et •••• €");
-        assert_eq!(mask_amounts("Déclaration avant le 22 mai 2026, taux 3 %"), "Déclaration avant le 22 mai 2026, taux 3 %");
+        assert_eq!(
+            mask_amounts("Il te reste 4\u{202f}312\u{a0}€ de plafond PER"),
+            "Il te reste •••• € de plafond PER"
+        );
+        assert_eq!(
+            mask_amounts("Versement de 250 €/mois, -1 234,56 € et 3,5 k€"),
+            "Versement de •••• €/mois, •••• € et •••• €"
+        );
+        assert_eq!(
+            mask_amounts("Déclaration avant le 22 mai 2026, taux 3 %"),
+            "Déclaration avant le 22 mai 2026, taux 3 %"
+        );
     }
 
     use super::*;
@@ -206,18 +261,45 @@ mod tests {
     }
 
     fn g(id: &str) -> Gap {
-        Gap { id: id.into(), area: Area::Echeances, weight: Weight::Utile, title: format!("titre {id}"), why: "pourquoi".into(), fix: None, account_id: None, due: None }
+        Gap {
+            id: id.into(),
+            area: Area::Echeances,
+            weight: Weight::Utile,
+            title: format!("titre {id}"),
+            why: "pourquoi".into(),
+            fix: None,
+            account_id: None,
+            due: None,
+        }
     }
 
     fn report(ids: &[&str]) -> Report {
-        Report { score: 50, checks: 3, gaps: ids.iter().map(|i| g(i)).collect(), dismissed: vec![] }
+        Report {
+            score: 50,
+            checks: 3,
+            gaps: ids.iter().map(|i| g(i)).collect(),
+            dismissed: vec![],
+        }
     }
 
     #[test]
     fn seuls_certains_points_sont_rappeles() {
-        let r = report(&["backup", "per:2026", "fee:3", "consent:2", "birth:me", "anniversary:4:2027"]);
-        let ids: Vec<&str> = due(&r, &Sent::new(), d("2026-12-05"), &[]).iter().map(|g| g.id.as_str()).collect();
-        assert_eq!(ids, ["backup", "per:2026", "consent:2", "anniversary:4:2027"]);
+        let r = report(&[
+            "backup",
+            "per:2026",
+            "fee:3",
+            "consent:2",
+            "birth:me",
+            "anniversary:4:2027",
+        ]);
+        let ids: Vec<&str> = due(&r, &Sent::new(), d("2026-12-05"), &[])
+            .iter()
+            .map(|g| g.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            ["backup", "per:2026", "consent:2", "anniversary:4:2027"]
+        );
     }
 
     #[test]
@@ -269,25 +351,54 @@ mod tests {
 
     #[test]
     fn familles_coupees() {
-        let r = report(&["backup", "per:2026", "overdraft:3:2026-12-20", "drafts", "invoicequeue"]);
-        let ids = |muted: &[Family]| due(&r, &Sent::new(), d("2026-12-05"), muted).iter().map(|g| g.id.clone()).collect::<Vec<_>>();
+        let r = report(&[
+            "backup",
+            "per:2026",
+            "overdraft:3:2026-12-20",
+            "drafts",
+            "invoicequeue",
+        ]);
+        let ids = |muted: &[Family]| {
+            due(&r, &Sent::new(), d("2026-12-05"), muted)
+                .iter()
+                .map(|g| g.id.clone())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(ids(&[]).len(), 5);
-        assert_eq!(ids(&[Family::Travaux, Family::Sauvegarde]), ["per:2026", "overdraft:3:2026-12-20"]);
-        assert_eq!(ids(&[Family::Echeances]), ["backup", "overdraft:3:2026-12-20", "drafts", "invoicequeue"]);
+        assert_eq!(
+            ids(&[Family::Travaux, Family::Sauvegarde]),
+            ["per:2026", "overdraft:3:2026-12-20"]
+        );
+        assert_eq!(
+            ids(&[Family::Echeances]),
+            ["backup", "overdraft:3:2026-12-20", "drafts", "invoicequeue"]
+        );
     }
 
     #[test]
     fn agenda_par_famille() {
-        let at = |day: NaiveDate| report(if day >= d("2026-10-10") { &["backup"] } else { &[] });
+        let at = |day: NaiveDate| {
+            report(if day >= d("2026-10-10") {
+                &["backup"]
+            } else {
+                &[]
+            })
+        };
         let days = agenda_by_family(at, &Sent::new(), d("2026-10-01"));
-        assert_eq!(next_by_family(&days).get(&Family::Sauvegarde), Some(&d("2026-10-10")));
+        assert_eq!(
+            next_by_family(&days).get(&Family::Sauvegarde),
+            Some(&d("2026-10-10"))
+        );
         assert!(agenda_dates(&days, &[Family::Sauvegarde]).is_empty());
         assert_eq!(agenda_dates(&days, &[]).first(), Some(&d("2026-10-10")));
     }
 
     #[test]
     fn agenda_verrouille() {
-        let mut a = Agenda { dates: [d("2026-12-01"), d("2026-12-10")].into(), notified: BTreeSet::new() };
+        let mut a = Agenda {
+            dates: [d("2026-12-01"), d("2026-12-10")].into(),
+            notified: BTreeSet::new(),
+        };
         assert_eq!(a.locked_due(d("2026-11-30")), None);
         assert_eq!(a.locked_due(d("2026-12-05")), Some(d("2026-12-01")));
         a.notified.insert(d("2026-12-01"));

@@ -58,9 +58,27 @@ impl Audience {
 
     pub fn defaults(self) -> Sections {
         match self {
-            Self::Banque => Sections { family: true, budget: true, transmission: false, positions: false, history: false },
-            Self::Notaire => Sections { family: true, budget: false, transmission: true, positions: false, history: false },
-            Self::Conseiller | Self::Moi => Sections { family: true, budget: true, transmission: true, positions: true, history: true },
+            Self::Banque => Sections {
+                family: true,
+                budget: true,
+                transmission: false,
+                positions: false,
+                history: false,
+            },
+            Self::Notaire => Sections {
+                family: true,
+                budget: false,
+                transmission: true,
+                positions: false,
+                history: false,
+            },
+            Self::Conseiller | Self::Moi => Sections {
+                family: true,
+                budget: true,
+                transmission: true,
+                positions: true,
+                history: true,
+            },
         }
     }
 }

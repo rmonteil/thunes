@@ -229,7 +229,7 @@ export const STATIC = {
   "gift.form": {
     source: "donation_exonerations",
     title: "Forme du don",
-    text: "Donation-partage ou donation simple : chez le notaire. Don manuel (virement, chèque, titres) : à déclarer aux impôts sur impots.gouv.fr (formulaire 2735). Don familial de sommes d'argent : 31 865 € de plus sans droits si tu as moins de 80 ans et que le bénéficiaire est majeur. Don pour un logement neuf ou des travaux de rénovation énergétique : jusqu'à 100 000 € de plus par donateur, versé avant fin 2026. Présent d'usage : cadeau d'anniversaire ou de mariage proportionné à tes revenus, sans déclaration.",
+    text: "Donation-partage ou donation simple : chez le notaire. Don manuel (virement, chèque, titres) : à déclarer aux impôts sur impots.gouv.fr (formulaire 2735). Don familial de sommes d'argent : 31 865 € de plus sans droits si tu as moins de 80 ans et que le bénéficiaire est majeur. Don pour un logement neuf ou des travaux de rénovation énergétique : jusqu'à 100 000 € de plus par donateur (300 000 € au plus par bénéficiaire), versé avant fin 2026. Présent d'usage : cadeau d'anniversaire ou de mariage proportionné à tes revenus, sans déclaration.",
     example: "20 000 € virés à ton fils de 25 ans : don familial de sommes d'argent, déclaré dans le mois.",
   },
   "gift.object": {
@@ -470,7 +470,7 @@ export const GLOSSARY = {
   cout_20_ans: { title: "Coût des frais sur 20 ans", text: "Ce que tes frais actuels te coûteraient en 20 ans, rendement perdu compris : chaque euro prélevé ne rapporte plus rien ensuite.", example: "0,6 % de frais sur 50 000 € : environ 7 000 € en 20 ans." },
   reste_a_verser: { source: ["livret_a", "ldds", "pea"], title: "Reste à verser", text: "Ce que tu peux encore verser avant le plafond : 22 950 € pour un Livret A, 12 000 € pour un LDDS, 150 000 € de versements pour un PEA. « plein » : le plafond est atteint, les intérêts peuvent continuer à s'ajouter.", example: "Livret A à 15 000 € : 7 950 € de reste à verser." },
   fgdr: { source: "fgdr", title: "Garantie des dépôts", text: "Si une banque fait faillite, le fonds de garantie des dépôts rembourse jusqu'à 100 000 € par personne et par banque sur les comptes et livrets bancaires. Livret A, LDDS et LEP ont leur propre plafond de 100 000 € en plus. Les titres (PEA, compte-titres) restent à toi : ils sont seulement conservés par la banque.", example: "Deux banques du même groupe comptent parfois comme une seule." },
-  endettement: { title: "Taux d'endettement", text: "Tes mensualités de crédit divisées par tes revenus avant impôt. Les banques visent 35 % au plus, assurance comprise.", example: "1 050 € de mensualités pour 3 000 € de revenus : 35 %." },
+  endettement: { source: "hcsf", title: "Taux d'endettement", text: "Tes mensualités de crédit divisées par tes revenus avant impôt. Les banques doivent rester à 35 % au plus (sauf une petite part de leurs prêts), sur 25 ans au plus : c'est la règle du Haut Conseil de stabilité financière.", example: "1 050 € de mensualités pour 3 000 € de revenus : 35 %." },
   fire: { title: "FIRE (indépendance financière)", text: "Le moment où ton patrimoine placé peut couvrir tes dépenses sans travailler, en n'en retirant qu'un petit pourcentage par an (souvent 3,5 à 4 %).", example: "30 000 € de dépenses par an ÷ 4 % = 750 000 € à atteindre." },
   montecarlo: { title: "Simulation Monte-Carlo", text: "Thunes rejoue des milliers d'avenirs possibles avec des bonnes et mauvaises années tirées au hasard, pour montrer une fourchette plutôt qu'un seul chiffre.", example: "« 8 chances sur 10 d'avoir au moins 300 000 € à 60 ans »." },
   demembrement: { source: "demembrement", title: "Démembrement", text: "La propriété est coupée en deux : l'usufruitier utilise le bien ou en touche les revenus, le nu-propriétaire le récupère entièrement au décès de l'usufruitier, sans droits de succession.", example: "Des parents donnent la nue-propriété de leur maison à leurs enfants et continuent d'y vivre (usufruit)." },
@@ -1453,6 +1453,6 @@ export const RECAP_HELP = {
   },
   worth: {
     title: "D'où vient la variation",
-    text: "La variation du patrimoine net se partage entre ce que tu as mis de côté (versements, livrets, capital de crédit remboursé) et le reste : hausse ou baisse des marchés, des cryptos et de la valeur de tes biens. Le partage n'est fait que si tous tes placements ont un « total versé » renseigné.",
+    text: "La variation du patrimoine net se partage entre ce que tu as mis de côté (versements, livrets, capital de crédit remboursé) et le reste : hausse ou baisse des marchés, des cryptos et de la valeur de tes biens. Le partage n'est fait que si tous tes placements ont un « total versé » renseigné. Ce chiffre est plus grand que « Il te reste » : celui-ci ne compte que ce qui entre et sort de tes comptes courants, alors que l'épargne du patrimoine compte aussi le capital de tes crédits remboursé chaque mois, les intérêts des livrets et l'épargne salariale.",
   },
 };

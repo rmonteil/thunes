@@ -78,7 +78,9 @@ pub struct MisreadImport {
 impl Store {
     /// Empreintes des opérations déjà importées pour un compte.
     pub fn operation_fingerprints(&self, account_id: i64) -> Result<HashSet<String>> {
-        let mut stmt = self.conn.prepare("SELECT fingerprint FROM operations WHERE account_id = ?1")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT fingerprint FROM operations WHERE account_id = ?1")?;
         let rows = stmt.query_map([account_id], |r| r.get::<_, String>(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -157,7 +159,9 @@ impl Store {
     /// Enregistre ce qui a été validé, en une seule transaction : tout ou rien.
     pub fn commit_import(&self, c: &ImportCommit) -> Result<ImportSummary> {
         if c.operations.is_empty() && c.valuations.is_empty() {
-            return Err(Error::Invalid("rien à enregistrer : aucune opération ni valeur cochée".into()));
+            return Err(Error::Invalid(
+                "rien à enregistrer : aucune opération ni valeur cochée".into(),
+            ));
         }
         let tx = self.conn.unchecked_transaction()?;
         let account_id = match (c.account_id, &c.new_account) {
@@ -165,7 +169,11 @@ impl Store {
             (None, Some(new)) => self.create_account(new)?.id,
             (None, None) => return Err(Error::Invalid("choisis le compte à alimenter".into())),
         };
-        let dates = c.operations.iter().map(|o| o.date).chain(c.valuations.iter().map(|v| v.date));
+        let dates = c
+            .operations
+            .iter()
+            .map(|o| o.date)
+            .chain(c.valuations.iter().map(|v| v.date));
         let (start, end) = (dates.clone().min(), dates.max());
         tx.execute(
             "INSERT INTO import_files (account_id, file_name, file_hash, format, account_hint, period_start, period_end)
@@ -190,12 +198,22 @@ impl Store {
             )?;
             let fps = match &c.fingerprints {
                 Some(f) if f.len() == c.operations.len() => f.clone(),
-                Some(_) => return Err(Error::Invalid("empreintes incohérentes avec les opérations".into())),
+                Some(_) => {
+                    return Err(Error::Invalid(
+                        "empreintes incohérentes avec les opérations".into(),
+                    ));
+                }
                 None => fingerprints(&c.operations),
             };
             for (op, fp) in c.operations.iter().zip(fps) {
-                operations_added +=
-                    stmt.execute(params![account_id, import_id, op.date.to_string(), op.label.trim(), op.amount_cents, fp])?;
+                operations_added += stmt.execute(params![
+                    account_id,
+                    import_id,
+                    op.date.to_string(),
+                    op.label.trim(),
+                    op.amount_cents,
+                    fp
+                ])?;
             }
             let mut stmt = tx.prepare(
                 "INSERT INTO valuations (account_id, date, value_cents, invested_cents, source, import_id)
@@ -207,15 +225,30 @@ impl Store {
                     import_id = excluded.import_id",
             )?;
             for v in &c.valuations {
-                stmt.execute(params![account_id, v.date.to_string(), v.value_cents, v.invested_cents, import_id])?;
+                stmt.execute(params![
+                    account_id,
+                    v.date.to_string(),
+                    v.value_cents,
+                    v.invested_cents,
+                    import_id
+                ])?;
             }
         }
         tx.execute(
             "UPDATE import_files SET operations = ?2, valuations = ?3 WHERE id = ?1",
-            params![import_id, operations_added as i64, c.valuations.len() as i64],
+            params![
+                import_id,
+                operations_added as i64,
+                c.valuations.len() as i64
+            ],
         )?;
         tx.commit()?;
-        Ok(ImportSummary { import_id, account_id, operations_added, valuations_written: c.valuations.len() })
+        Ok(ImportSummary {
+            import_id,
+            account_id,
+            operations_added,
+            valuations_written: c.valuations.len(),
+        })
     }
 
     /// Historique des imports, du plus récent au plus ancien.
@@ -226,7 +259,9 @@ impl Store {
              FROM import_files f JOIN accounts a ON a.id = f.account_id ORDER BY f.id DESC",
         )?;
         let opt_date = |r: &rusqlite::Row<'_>, i: usize| -> rusqlite::Result<Option<NaiveDate>> {
-            r.get::<_, Option<String>>(i)?.map(|s| parse_date(i, &s)).transpose()
+            r.get::<_, Option<String>>(i)?
+                .map(|s| parse_date(i, &s))
+                .transpose()
         };
         let rows = stmt.query_map([], |r| {
             Ok(ImportRecord {
@@ -316,7 +351,11 @@ impl Store {
             "SELECT date, label, amount_cents FROM operations WHERE account_id = ?1 ORDER BY date DESC, id DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![account_id, limit as i64], |r| {
-            Ok(ParsedOp { date: parse_date(0, &r.get::<_, String>(0)?)?, label: r.get(1)?, amount_cents: r.get(2)? })
+            Ok(ParsedOp {
+                date: parse_date(0, &r.get::<_, String>(0)?)?,
+                label: r.get(1)?,
+                amount_cents: r.get(2)?,
+            })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -335,7 +374,11 @@ mod tests {
     fn misread_boursobank_import_is_found_and_undone() {
         let s = Store::in_memory().unwrap();
         let acc = s
-            .create_account(&NewAccount { name: "Compte courant perso".into(), institution: "BoursoBank".into(), kind: AccountKind::CompteCourant })
+            .create_account(&NewAccount {
+                name: "Compte courant perso".into(),
+                institution: "BoursoBank".into(),
+                kind: AccountKind::CompteCourant,
+            })
             .unwrap();
         let commit = |format: &str, hash: &str, ops: Vec<ParsedOp>| ImportCommit {
             file_name: "export-operations.csv".into(),
@@ -345,36 +388,68 @@ mod tests {
             account_id: Some(acc.id),
             new_account: None,
             operations: ops,
-            valuations: vec![ValuationToWrite { date: d("2026-11-30"), value_cents: -355652, invested_cents: None }],
+            valuations: vec![ValuationToWrite {
+                date: d("2026-11-30"),
+                value_cents: -355652,
+                invested_cents: None,
+            }],
             fingerprints: None,
         };
         // ce qu'avait enregistré l'ancienne lecture (montants faux, nom du compte dans le libellé)
         let bad = s
-            .commit_import(&commit("CSV (soldes après chaque opération)", "bad", vec![
-                ParsedOp { date: d("2026-11-30"), label: "CHQ. N.1000001 · Chq. N.1000001 · CPT COURANT CAMILLE".into(), amount_cents: -355652 },
-                ParsedOp { date: d("2026-11-28"), label: "VIR SEPA ACME · Acme · CPT COURANT CAMILLE".into(), amount_cents: 77100 },
-            ]))
+            .commit_import(&commit(
+                "CSV (soldes après chaque opération)",
+                "bad",
+                vec![
+                    ParsedOp {
+                        date: d("2026-11-30"),
+                        label: "CHQ. N.1000001 · Chq. N.1000001 · CPT COURANT CAMILLE".into(),
+                        amount_cents: -355652,
+                    },
+                    ParsedOp {
+                        date: d("2026-11-28"),
+                        label: "VIR SEPA ACME · Acme · CPT COURANT CAMILLE".into(),
+                        amount_cents: 77100,
+                    },
+                ],
+            ))
             .unwrap();
         // un vrai relevé « solde seulement » (une seule colonne de libellé) n'est pas visé
-        let mut ok = commit("CSV (soldes après chaque opération)", "ok", vec![
-            ParsedOp { date: d("2026-10-02"), label: "VERSEMENT".into(), amount_cents: 10000 },
-        ]);
+        let mut ok = commit(
+            "CSV (soldes après chaque opération)",
+            "ok",
+            vec![ParsedOp {
+                date: d("2026-10-02"),
+                label: "VERSEMENT".into(),
+                amount_cents: 10000,
+            }],
+        );
         ok.valuations.clear();
         s.commit_import(&ok).unwrap();
         let found = s.misread_imports().unwrap();
         assert_eq!(found.len(), 1);
-        assert_eq!((found[0].id, found[0].operations, found[0].account_name.as_str()), (bad.import_id, 2, "Compte courant perso"));
+        assert_eq!(
+            (
+                found[0].id,
+                found[0].operations,
+                found[0].account_name.as_str()
+            ),
+            (bad.import_id, 2, "Compte courant perso")
+        );
 
         // la banque a transmis depuis une opération rattachée à cet import : elle reste
         let r = s
-            .save_bank_operations(acc.id, &[crate::store::BankOp {
-                external_id: Some("B1".into()),
-                date: d("2026-11-28"),
-                value_date: None,
-                label: "VIR SEPA ACME".into(),
-                counterparty: None,
-                amount_cents: 77100,
-            }])
+            .save_bank_operations(
+                acc.id,
+                &[crate::store::BankOp {
+                    external_id: Some("B1".into()),
+                    date: d("2026-11-28"),
+                    value_date: None,
+                    label: "VIR SEPA ACME".into(),
+                    counterparty: None,
+                    amount_cents: 77100,
+                }],
+            )
             .unwrap();
         assert_eq!(r.linked, 1);
 
@@ -389,20 +464,43 @@ mod tests {
             .map(|r| r.unwrap())
             .collect();
         assert_eq!(left.len(), 2, "{left:?}");
-        assert!(left.iter().any(|(_, a, src)| *a == 77100 && src == "banque"));
-        assert!(!left.iter().any(|(_, a, _)| *a == -355652), "le chèque fantôme est retiré");
-        assert!(!s.list_valuations(acc.id).unwrap().iter().any(|v| v.value_cents == -355652));
+        assert!(
+            left.iter()
+                .any(|(_, a, src)| *a == 77100 && src == "banque")
+        );
+        assert!(
+            !left.iter().any(|(_, a, _)| *a == -355652),
+            "le chèque fantôme est retiré"
+        );
+        assert!(
+            !s.list_valuations(acc.id)
+                .unwrap()
+                .iter()
+                .any(|v| v.value_cents == -355652)
+        );
     }
 
     #[test]
     fn commit_dedup_and_undo() {
         let s = Store::in_memory().unwrap();
         let acc = s
-            .create_account(&NewAccount { name: "Courant".into(), institution: "BoursoBank".into(), kind: AccountKind::CompteCourant })
+            .create_account(&NewAccount {
+                name: "Courant".into(),
+                institution: "BoursoBank".into(),
+                kind: AccountKind::CompteCourant,
+            })
             .unwrap();
         let ops = vec![
-            ParsedOp { date: d("2026-11-02"), label: "A".into(), amount_cents: -500 },
-            ParsedOp { date: d("2026-11-02"), label: "B".into(), amount_cents: -500 },
+            ParsedOp {
+                date: d("2026-11-02"),
+                label: "A".into(),
+                amount_cents: -500,
+            },
+            ParsedOp {
+                date: d("2026-11-02"),
+                label: "B".into(),
+                amount_cents: -500,
+            },
         ];
         let commit = ImportCommit {
             file_name: "releve.csv".into(),
@@ -412,7 +510,11 @@ mod tests {
             account_id: Some(acc.id),
             new_account: None,
             operations: ops.clone(),
-            valuations: vec![ValuationToWrite { date: d("2026-11-30"), value_cents: 10000, invested_cents: None }],
+            valuations: vec![ValuationToWrite {
+                date: d("2026-11-30"),
+                value_cents: 10000,
+                invested_cents: None,
+            }],
             fingerprints: None,
         };
         let r = s.commit_import(&commit).unwrap();
@@ -423,10 +525,22 @@ mod tests {
         let r2 = s.commit_import(&commit).unwrap();
         assert_eq!(r2.operations_added, 0);
         assert!(s.previous_import_of("abc").unwrap().is_some());
-        assert_eq!(s.suggest_import_account(Some("00040123"), None, None).unwrap(), Some(acc.id));
-        assert_eq!(s.suggest_import_account(None, Some("Boursobank"), None).unwrap(), Some(acc.id));
+        assert_eq!(
+            s.suggest_import_account(Some("00040123"), None, None)
+                .unwrap(),
+            Some(acc.id)
+        );
+        assert_eq!(
+            s.suggest_import_account(None, Some("Boursobank"), None)
+                .unwrap(),
+            Some(acc.id)
+        );
         // Type de contrat connu : seul un compte de ce type convient.
-        assert_eq!(s.suggest_import_account(None, Some("Boursobank"), Some(AccountKind::Pea)).unwrap(), None);
+        assert_eq!(
+            s.suggest_import_account(None, Some("Boursobank"), Some(AccountKind::Pea))
+                .unwrap(),
+            None
+        );
         assert_eq!(s.list_imports().unwrap().len(), 2);
 
         // Une valeur retouchée à la main n'est plus rattachée à l'import.
@@ -436,7 +550,8 @@ mod tests {
         assert!(s.operation_fingerprints(acc.id).unwrap().is_empty());
 
         let r3 = s.commit_import(&commit).unwrap();
-        s.set_valuation(acc.id, d("2026-11-30"), 12000, "manual").unwrap();
+        s.set_valuation(acc.id, d("2026-11-30"), 12000, "manual")
+            .unwrap();
         s.undo_import(r3.import_id).unwrap();
         assert_eq!(s.list_valuations(acc.id).unwrap()[0].value_cents, 12000);
         assert!(s.undo_import(999).is_err());
@@ -445,37 +560,78 @@ mod tests {
     #[test]
     fn commit_can_create_the_account() {
         let s = Store::in_memory().unwrap();
-        let parsed = import::parse("valeurs.csv", "date;valeur\n31/10/2026;1 000,00\n".as_bytes()).unwrap();
+        let parsed = import::parse(
+            "valeurs.csv",
+            "date;valeur\n31/10/2026;1 000,00\n".as_bytes(),
+        )
+        .unwrap();
         let commit = ImportCommit {
             file_name: "valeurs.csv".into(),
             file_hash: "h".into(),
             format: parsed.format.clone(),
             account_hint: None,
             account_id: None,
-            new_account: Some(NewAccount { name: "Yomoni".into(), institution: "Yomoni".into(), kind: AccountKind::AssuranceVie }),
+            new_account: Some(NewAccount {
+                name: "Yomoni".into(),
+                institution: "Yomoni".into(),
+                kind: AccountKind::AssuranceVie,
+            }),
             operations: vec![],
-            valuations: vec![ValuationToWrite { date: d("2026-10-31"), value_cents: 100000, invested_cents: Some(90000) }],
+            valuations: vec![ValuationToWrite {
+                date: d("2026-10-31"),
+                value_cents: 100000,
+                invested_cents: Some(90000),
+            }],
             fingerprints: None,
         };
         let r = s.commit_import(&commit).unwrap();
         let v = s.list_valuations(r.account_id).unwrap();
-        assert_eq!((v[0].value_cents, v[0].invested_cents, v[0].source.as_str()), (100000, Some(90000), "import"));
+        assert_eq!(
+            (v[0].value_cents, v[0].invested_cents, v[0].source.as_str()),
+            (100000, Some(90000), "import")
+        );
     }
 
     #[test]
     fn suggestion_follows_contract_kind() {
         let s = Store::in_memory().unwrap();
         let new = |name: &str, kind| {
-            s.create_account(&NewAccount { name: name.into(), institution: "Yomoni".into(), kind }).unwrap().id
+            s.create_account(&NewAccount {
+                name: name.into(),
+                institution: "Yomoni".into(),
+                kind,
+            })
+            .unwrap()
+            .id
         };
         let per = new("PER", AccountKind::Per);
         // Un seul compte Yomoni : un fichier d'assurance vie ne doit pas y aller.
-        assert_eq!(s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::AssuranceVie)).unwrap(), None);
-        assert_eq!(s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::Per)).unwrap(), Some(per));
+        assert_eq!(
+            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::AssuranceVie))
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::Per))
+                .unwrap(),
+            Some(per)
+        );
         let av = new("Assurance vie Immo", AccountKind::AssuranceVie);
-        assert_eq!(s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::AssuranceVie)).unwrap(), Some(av));
-        assert_eq!(s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::Per)).unwrap(), Some(per));
+        assert_eq!(
+            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::AssuranceVie))
+                .unwrap(),
+            Some(av)
+        );
+        assert_eq!(
+            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::Per))
+                .unwrap(),
+            Some(per)
+        );
         // Type inconnu et deux comptes : on laisse choisir.
-        assert_eq!(s.suggest_import_account(None, Some("Yomoni"), None).unwrap(), None);
+        assert_eq!(
+            s.suggest_import_account(None, Some("Yomoni"), None)
+                .unwrap(),
+            None
+        );
     }
 }

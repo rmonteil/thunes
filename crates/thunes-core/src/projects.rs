@@ -122,10 +122,16 @@ pub struct Note {
 }
 
 fn warn(text: impl Into<String>) -> Note {
-    Note { level: "warning", text: text.into() }
+    Note {
+        level: "warning",
+        text: text.into(),
+    }
 }
 fn info(text: impl Into<String>) -> Note {
-    Note { level: "info", text: text.into() }
+    Note {
+        level: "info",
+        text: text.into(),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -185,7 +191,8 @@ pub fn months_between(from: NaiveDate, to: NaiveDate) -> i64 {
 }
 
 fn add_months(d: NaiveDate, m: i64) -> NaiveDate {
-    d.checked_add_months(Months::new(m.clamp(0, 1200) as u32)).unwrap_or(d)
+    d.checked_add_months(Months::new(m.clamp(0, 1200) as u32))
+        .unwrap_or(d)
 }
 
 /// Arrondi à l'euro supérieur.
@@ -209,7 +216,9 @@ pub fn placement_for(months: Option<i64>, kind: ProjectKind) -> String {
         Some(_) => "Plus de 8 ans : PEA ou assurance vie en actions (fonds indiciels) pour faire travailler l'argent, puis sécuriser progressivement dans les 2 à 3 dernières années.".to_string(),
     };
     match kind {
-        ProjectKind::Apport => format!("{base} Le PEL, l'épargne salariale (déblocage pour la résidence principale) et même le PER (sortie anticipée pour la résidence principale) peuvent aussi servir à l'apport."),
+        ProjectKind::Apport => format!(
+            "{base} Le PEL, l'épargne salariale (déblocage pour la résidence principale) et même le PER (sortie anticipée pour la résidence principale) peuvent aussi servir à l'apport."
+        ),
         _ => base,
     }
 }
@@ -250,17 +259,29 @@ fn account_notes(kind: AccountKind, months: Option<i64>, project: ProjectKind) -
 }
 
 /// État de chaque projet et total, à partir des comptes et de leurs relevés.
-pub fn summarize(projects: &[Project], accounts: &[Account], valuations: &[Valuation], today: NaiveDate) -> Summary {
+pub fn summarize(
+    projects: &[Project],
+    accounts: &[Account],
+    valuations: &[Valuation],
+    today: NaiveDate,
+) -> Summary {
     let mut points: BTreeMap<i64, Vec<(NaiveDate, Cents)>> = BTreeMap::new();
     for v in valuations {
-        points.entry(v.account_id).or_default().push((v.date, v.value_cents));
+        points
+            .entry(v.account_id)
+            .or_default()
+            .push((v.date, v.value_cents));
     }
     for p in points.values_mut() {
         p.sort();
     }
     let value_now = |id: i64| -> Cents {
         match accounts.iter().find(|a| a.id == id) {
-            Some(a) if !a.archived => points.get(&id).and_then(|p| value_at(p, today)).unwrap_or(0).max(0),
+            Some(a) if !a.archived => points
+                .get(&id)
+                .and_then(|p| value_at(p, today))
+                .unwrap_or(0)
+                .max(0),
             _ => 0,
         }
     };
@@ -280,7 +301,13 @@ pub fn summarize(projects: &[Project], accounts: &[Account], valuations: &[Valua
             *parts.entry(id).or_default() += p.saved_cents.max(0);
         }
     }
-    let account_name = |id: i64| accounts.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| "un compte supprimé".into());
+    let account_name = |id: i64| {
+        accounts
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.name.clone())
+            .unwrap_or_else(|| "un compte supprimé".into())
+    };
     for (id, names) in &whole {
         reserved.insert(*id, value_now(*id));
         if names.len() > 1 {
@@ -310,7 +337,9 @@ pub fn summarize(projects: &[Project], accounts: &[Account], valuations: &[Valua
     }
 
     let status = |p: &Project| -> Status {
-        let account = p.account_id.and_then(|id| accounts.iter().find(|a| a.id == id));
+        let account = p
+            .account_id
+            .and_then(|id| accounts.iter().find(|a| a.id == id));
         let saved = match (p.account_id, p.whole_account) {
             (Some(id), true) => value_now(id),
             (Some(id), false) if account.is_some() => p.saved_cents.max(0).min(value_now(id)),
@@ -319,14 +348,27 @@ pub fn summarize(projects: &[Project], accounts: &[Account], valuations: &[Valua
         };
         let target = p.target_cents.max(0);
         let remaining = (target - saved).max(0);
-        let progress = if target > 0 { (saved as f64 / target as f64).min(1.0) } else { 0.0 };
+        let progress = if target > 0 {
+            (saved as f64 / target as f64).min(1.0)
+        } else {
+            0.0
+        };
         let months_left = p.target_date.map(|d| months_between(today, d));
-        let needed = months_left.map(|m| if remaining == 0 { 0 } else { ceil_euro(remaining as f64 / m.max(1) as f64) });
+        let needed = months_left.map(|m| {
+            if remaining == 0 {
+                0
+            } else {
+                ceil_euro(remaining as f64 / m.max(1) as f64)
+            }
+        });
         let planned = p.monthly_cents.filter(|m| *m > 0).or(needed).unwrap_or(0);
         let eta = if remaining == 0 {
             Some(today)
         } else if planned > 0 {
-            Some(add_months(today, (remaining as f64 / planned as f64).ceil() as i64))
+            Some(add_months(
+                today,
+                (remaining as f64 / planned as f64).ceil() as i64,
+            ))
         } else {
             None
         };
@@ -363,7 +405,9 @@ pub fn summarize(projects: &[Project], accounts: &[Account], valuations: &[Valua
             }
             pnotes.extend(account_notes(a.kind, months_left, p.kind));
         } else if p.account_id.is_some() {
-            pnotes.push(warn("Le compte de ce projet a été supprimé : choisis-en un autre."));
+            pnotes.push(warn(
+                "Le compte de ce projet a été supprimé : choisis-en un autre.",
+            ));
         }
         if state == State::EnRetard {
             if let (Some(n), Some(e)) = (needed, eta) {
@@ -381,7 +425,10 @@ pub fn summarize(projects: &[Project], accounts: &[Account], valuations: &[Valua
         if let (Some(m), Some(n)) = (measured, needed) {
             if state == State::EnRetard || state == State::ALHeure {
                 if m >= n && n > 0 {
-                    pnotes.push(info(format!("Sur 3 mois, le compte a progressé de {} par mois : au bon rythme.", euros(m))));
+                    pnotes.push(info(format!(
+                        "Sur 3 mois, le compte a progressé de {} par mois : au bon rythme.",
+                        euros(m)
+                    )));
                 } else if n > 0 {
                     pnotes.push(info(format!("Sur 3 mois, le compte a progressé de {} par mois, moins que les {} nécessaires.", euros(m.max(0)), euros(n))));
                 }
@@ -397,7 +444,11 @@ pub fn summarize(projects: &[Project], accounts: &[Account], valuations: &[Valua
             account_kind: account.map(|a| a.kind),
             months_left,
             needed_monthly_cents: needed,
-            planned_monthly_cents: if state == State::Atteint || state == State::Realise { 0 } else { planned },
+            planned_monthly_cents: if state == State::Atteint || state == State::Realise {
+                0
+            } else {
+                planned
+            },
             eta: if state == State::Realise { None } else { eta },
             measured_monthly_cents: measured,
             placement: placement_for(months_left, p.kind),
@@ -407,15 +458,31 @@ pub fn summarize(projects: &[Project], accounts: &[Account], valuations: &[Valua
 
     let mut list: Vec<Status> = active.iter().map(|p| status(p)).collect();
     // Les plus proches d'abord, sans date à la fin.
-    list.sort_by_key(|s| (s.project.target_date.is_none(), s.project.target_date, s.project.id));
-    let mut done: Vec<Status> = projects.iter().filter(|p| p.done_on.is_some()).map(status).collect();
+    list.sort_by_key(|s| {
+        (
+            s.project.target_date.is_none(),
+            s.project.target_date,
+            s.project.id,
+        )
+    });
+    let mut done: Vec<Status> = projects
+        .iter()
+        .filter(|p| p.done_on.is_some())
+        .map(status)
+        .collect();
     done.sort_by_key(|s| std::cmp::Reverse(s.project.done_on));
 
     Summary {
         monthly_cents: list.iter().map(|s| s.planned_monthly_cents).sum(),
         target_cents: list.iter().map(|s| s.project.target_cents).sum(),
-        saved_cents: list.iter().map(|s| s.saved_cents.min(s.project.target_cents.max(0))).sum(),
-        late: list.iter().filter(|s| matches!(s.state, State::EnRetard | State::Depasse)).count(),
+        saved_cents: list
+            .iter()
+            .map(|s| s.saved_cents.min(s.project.target_cents.max(0)))
+            .sum(),
+        late: list
+            .iter()
+            .filter(|s| matches!(s.state, State::EnRetard | State::Depasse))
+            .count(),
         projects: list,
         done,
         reserved_by_account: reserved,
@@ -423,7 +490,20 @@ pub fn summarize(projects: &[Project], accounts: &[Account], valuations: &[Valua
     }
 }
 
-const MONTHS: [&str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const MONTHS: [&str; 12] = [
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+];
 
 pub fn month_label(d: NaiveDate) -> String {
     format!("{} {}", MONTHS[d.month0() as usize], d.year())
@@ -451,7 +531,9 @@ pub fn checks(p: &Project, today: NaiveDate) -> Vec<String> {
     if p.target_cents > 0 && p.saved_cents > p.target_cents && !p.whole_account {
         out.push("Le montant mis de côté dépasse l'objectif : le projet est déjà financé.".into());
     }
-    if p.monthly_cents.is_some_and(|m| m > 0 && p.target_cents > 0 && m > p.target_cents) {
+    if p.monthly_cents
+        .is_some_and(|m| m > 0 && p.target_cents > 0 && m > p.target_cents)
+    {
         out.push("L'effort mensuel dépasse le montant du projet : vérifie les chiffres.".into());
     }
     out
@@ -465,13 +547,34 @@ mod tests {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
     fn account(id: i64, kind: AccountKind) -> Account {
-        Account { id, name: format!("Compte {id}"), institution: String::new(), kind, currency: "EUR".into(), archived: false, created_at: String::new(), link_id: None }
+        Account {
+            id,
+            name: format!("Compte {id}"),
+            institution: String::new(),
+            kind,
+            currency: "EUR".into(),
+            archived: false,
+            created_at: String::new(),
+            link_id: None,
+        }
     }
     fn val(account_id: i64, date: &str, value: Cents) -> Valuation {
-        Valuation { id: 0, account_id, date: d(date), value_cents: value, source: "manual".into(), invested_cents: None }
+        Valuation {
+            id: 0,
+            account_id,
+            date: d(date),
+            value_cents: value,
+            source: "manual".into(),
+            invested_cents: None,
+        }
     }
     fn project(id: i64) -> Project {
-        Project { id, name: format!("Projet {id}"), target_cents: 3_000_00, ..Default::default() }
+        Project {
+            id,
+            name: format!("Projet {id}"),
+            target_cents: 3_000_00,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -484,7 +587,11 @@ mod tests {
     #[test]
     fn manual_project_needs_monthly_effort_to_meet_date() {
         let today = d("2026-12-05");
-        let p = Project { saved_cents: 600_00, target_date: Some(d("2027-12-05")), ..project(1) };
+        let p = Project {
+            saved_cents: 600_00,
+            target_date: Some(d("2027-12-05")),
+            ..project(1)
+        };
         let s = summarize(&[p], &[], &[], today);
         let st = &s.projects[0];
         assert_eq!(st.saved_cents, 600_00);
@@ -499,7 +606,11 @@ mod tests {
     #[test]
     fn chosen_effort_too_small_is_late_with_eta() {
         let today = d("2026-12-05");
-        let p = Project { target_date: Some(d("2027-06-05")), monthly_cents: Some(250_00), ..project(1) };
+        let p = Project {
+            target_date: Some(d("2027-06-05")),
+            monthly_cents: Some(250_00),
+            ..project(1)
+        };
         let s = summarize(&[p], &[], &[], today);
         let st = &s.projects[0];
         assert_eq!(st.state, State::EnRetard);
@@ -513,8 +624,17 @@ mod tests {
     fn whole_account_counts_its_value_and_measures_pace() {
         let today = d("2026-12-05");
         let accounts = [account(7, AccountKind::Ldds)];
-        let vals = [val(7, "2026-06-01", 500_00), val(7, "2026-09-05", 1_000_00), val(7, "2026-12-01", 1_600_00)];
-        let p = Project { account_id: Some(7), whole_account: true, target_date: Some(d("2027-12-05")), ..project(1) };
+        let vals = [
+            val(7, "2026-06-01", 500_00),
+            val(7, "2026-09-05", 1_000_00),
+            val(7, "2026-12-01", 1_600_00),
+        ];
+        let p = Project {
+            account_id: Some(7),
+            whole_account: true,
+            target_date: Some(d("2027-12-05")),
+            ..project(1)
+        };
         let s = summarize(&[p], &accounts, &vals, today);
         let st = &s.projects[0];
         assert_eq!(st.saved_cents, 1_600_00);
@@ -527,8 +647,16 @@ mod tests {
         let today = d("2026-12-05");
         let accounts = [account(3, AccountKind::LivretA)];
         let vals = [val(3, "2026-11-01", 2_000_00)];
-        let a = Project { account_id: Some(3), saved_cents: 1_500_00, ..project(1) };
-        let b = Project { account_id: Some(3), saved_cents: 1_000_00, ..project(2) };
+        let a = Project {
+            account_id: Some(3),
+            saved_cents: 1_500_00,
+            ..project(1)
+        };
+        let b = Project {
+            account_id: Some(3),
+            saved_cents: 1_000_00,
+            ..project(2)
+        };
         let s = summarize(&[a, b], &accounts, &vals, today);
         assert_eq!(s.reserved_by_account.get(&3), Some(&2_000_00));
         assert!(s.notes.iter().any(|n| n.text.contains("ne contient que")));
@@ -539,13 +667,38 @@ mod tests {
     fn short_project_on_stock_market_and_per_are_warned() {
         let today = d("2026-12-05");
         let accounts = [account(1, AccountKind::Pea), account(2, AccountKind::Per)];
-        let a = Project { account_id: Some(1), whole_account: true, target_date: Some(d("2028-01-01")), ..project(1) };
-        let b = Project { account_id: Some(2), whole_account: true, kind: ProjectKind::Voyage, ..project(2) };
-        let c = Project { account_id: Some(2), whole_account: false, kind: ProjectKind::Apport, ..project(3) };
+        let a = Project {
+            account_id: Some(1),
+            whole_account: true,
+            target_date: Some(d("2028-01-01")),
+            ..project(1)
+        };
+        let b = Project {
+            account_id: Some(2),
+            whole_account: true,
+            kind: ProjectKind::Voyage,
+            ..project(2)
+        };
+        let c = Project {
+            account_id: Some(2),
+            whole_account: false,
+            kind: ProjectKind::Apport,
+            ..project(3)
+        };
         let s = summarize(&[a, b, c], &accounts, &[], today);
         let by = |id: i64| s.projects.iter().find(|x| x.project.id == id).unwrap();
-        assert!(by(1).notes.iter().any(|n| n.level == "warning" && n.text.contains("PEA")));
-        assert!(by(2).notes.iter().any(|n| n.level == "warning" && n.text.contains("bloqué")));
+        assert!(
+            by(1)
+                .notes
+                .iter()
+                .any(|n| n.level == "warning" && n.text.contains("PEA"))
+        );
+        assert!(
+            by(2)
+                .notes
+                .iter()
+                .any(|n| n.level == "warning" && n.text.contains("bloqué"))
+        );
         assert!(by(3).notes.iter().all(|n| n.level == "info"));
         assert!(s.notes.iter().any(|n| n.text.contains("compté deux fois")));
     }
@@ -553,9 +706,20 @@ mod tests {
     #[test]
     fn reached_past_and_done_projects() {
         let today = d("2026-12-05");
-        let reached = Project { saved_cents: 3_000_00, monthly_cents: Some(100_00), ..project(1) };
-        let past = Project { saved_cents: 100_00, target_date: Some(d("2026-11-01")), ..project(2) };
-        let done = Project { done_on: Some(d("2026-10-01")), ..project(3) };
+        let reached = Project {
+            saved_cents: 3_000_00,
+            monthly_cents: Some(100_00),
+            ..project(1)
+        };
+        let past = Project {
+            saved_cents: 100_00,
+            target_date: Some(d("2026-11-01")),
+            ..project(2)
+        };
+        let done = Project {
+            done_on: Some(d("2026-10-01")),
+            ..project(3)
+        };
         let s = summarize(&[reached, past, done], &[], &[], today);
         let by = |id: i64| s.projects.iter().find(|x| x.project.id == id).unwrap();
         assert_eq!(by(1).state, State::Atteint);
@@ -568,7 +732,10 @@ mod tests {
     #[test]
     fn checks_never_block_but_explain() {
         let today = d("2026-12-05");
-        let p = Project { target_date: Some(d("2026-01-01")), ..Default::default() };
+        let p = Project {
+            target_date: Some(d("2026-01-01")),
+            ..Default::default()
+        };
         let c = checks(&p, today);
         assert_eq!(c.len(), 3);
     }

@@ -154,13 +154,14 @@
           </div>
           <ul class="lines">
             {#each r.expenses.filter((l) => l.amount_cents > 0 || l.planned_cents) as l (l.key)}
+              {@const over = !l.unusual && l.planned_cents !== null && l.amount_cents > l.planned_cents * 1.1 && l.amount_cents - l.planned_cents >= 2000 && r.complete}
               <li title={lineTitle(l)}>
                 <button class="linklike" onclick={() => openCat(l.key)}>{keyLabel(l.key)}</button>
-                {#if l.unusual}<span class="tag warn">en hausse</span>{:else if l.planned_cents !== null && l.amount_cents > l.planned_cents * 1.1 && l.amount_cents - l.planned_cents >= 2000 && r.complete}<span class="tag bad">au-dessus du prévu</span>{:else}<span></span>{/if}
+                {#if l.unusual}<span class="tag warn">en hausse</span>{:else if over}<span class="tag bad">au-dessus du prévu</span>{:else}<span></span>{/if}
                 <span class="num">{money0(l.amount_cents)}</span>
                 <div class="bar">
                   {#if l.average_cents}<i class="avg" style:width="{(l.average_cents / maxExpense) * 100}%"></i>{/if}
-                  <i class="cur" class:hot={l.unusual} style:width="{(l.amount_cents / maxExpense) * 100}%"></i>
+                  <i class="cur" class:hot={l.unusual} class:over style:width="{(l.amount_cents / maxExpense) * 100}%"></i>
                   {#if l.planned_cents}<i class="plan" style:left="{Math.min(100, (l.planned_cents / maxExpense) * 100)}%"></i>{/if}
                 </div>
                 <span class="small muted ref">
@@ -223,7 +224,7 @@
         </div>
         {#if r.worth.savings_cents !== null && r.worth.market_cents !== null}
           <p class="small split">
-            <span>Mis de côté : <b class="num">{signedMoney(r.worth.savings_cents)}</b></span>
+            <span>Ton épargne (versements et crédits remboursés) : <b class="num">{signedMoney(r.worth.savings_cents)}</b></span>
             <span>Marchés, cryptos et biens : <b class="num" class:up={r.worth.market_cents > 0} class:down={r.worth.market_cents < 0}>{signedMoney(r.worth.market_cents)}</b></span>
           </p>
         {/if}
@@ -271,6 +272,7 @@
   .bar .avg { background: var(--text-muted); opacity: 0.35; }
   .bar .cur { background: var(--accent, var(--link)); opacity: 0.85; height: 4px; top: 2px; }
   .bar .cur.hot { background: var(--warn, #d97706); }
+  .bar .cur.over { background: var(--bad, #dc2626); }
   .bar .plan { width: 2px; top: -3px; bottom: -3px; background: var(--text-primary, currentColor); border-radius: 0; }
   .ref { grid-column: 1 / -1; }
   .tag { font-size: 11px; padding: 1px 6px; border-radius: 8px; }

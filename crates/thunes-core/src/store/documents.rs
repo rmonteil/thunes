@@ -87,7 +87,10 @@ impl DocKind {
     }
 
     pub fn parse(s: &str) -> Self {
-        Self::ALL.into_iter().find(|k| k.as_str() == s).unwrap_or_default()
+        Self::ALL
+            .into_iter()
+            .find(|k| k.as_str() == s)
+            .unwrap_or_default()
     }
 
     pub fn label(self) -> &'static str {
@@ -113,17 +116,44 @@ impl DocKind {
             Self::Testament
         } else if has(&["avis", "impot", "impôt"]) {
             Self::AvisImpot
-        } else if has(&["pret", "prêt", "amortissement", "emprunt", "credit", "crédit"]) {
+        } else if has(&[
+            "pret",
+            "prêt",
+            "amortissement",
+            "emprunt",
+            "credit",
+            "crédit",
+        ]) {
             Self::Pret
         } else if has(&["acte", "notaire", "notari", "donation", "mariage", "pacs"]) {
             Self::Acte
         } else if has(&["releve", "relevé", "situation"]) {
             Self::Releve
-        } else if has(&["contrat", "conditions", "adhesion", "adhésion", "avenant", "clause"]) {
+        } else if has(&[
+            "contrat",
+            "conditions",
+            "adhesion",
+            "adhésion",
+            "avenant",
+            "clause",
+        ]) {
             Self::Contrat
-        } else if has(&["livret de famille", "livret_famille", "identite", "identité", "passeport", "cni"]) {
+        } else if has(&[
+            "livret de famille",
+            "livret_famille",
+            "identite",
+            "identité",
+            "passeport",
+            "cni",
+        ]) {
             Self::Identite
-        } else if has(&["obseques", "obsèques", "prevoyance", "prévoyance", "assurance"]) {
+        } else if has(&[
+            "obseques",
+            "obsèques",
+            "prevoyance",
+            "prévoyance",
+            "assurance",
+        ]) {
             Self::Assurance
         } else if has(&["facture"]) {
             Self::Facture
@@ -234,7 +264,11 @@ pub fn safe_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("").trim();
     let clean: String = base.chars().filter(|c| !c.is_control()).collect();
     let clean = clean.trim_start_matches('.').trim();
-    if clean.is_empty() { "document".into() } else { clean.chars().take(160).collect() }
+    if clean.is_empty() {
+        "document".into()
+    } else {
+        clean.chars().take(160).collect()
+    }
 }
 
 fn title_from(file_name: &str) -> String {
@@ -286,7 +320,11 @@ impl Store {
         if let Some(id) = existing {
             return self.get_document(id);
         }
-        let title = if new.title.trim().is_empty() { title_from(&file_name) } else { new.title.trim().to_string() };
+        let title = if new.title.trim().is_empty() {
+            title_from(&file_name)
+        } else {
+            new.title.trim().to_string()
+        };
         let kind = new.kind.unwrap_or_else(|| DocKind::guess(&file_name));
         let mime = new
             .mime
@@ -304,7 +342,11 @@ impl Store {
 
     pub fn get_document(&self, id: i64) -> Result<DocumentInfo> {
         self.conn
-            .query_row(&format!("SELECT {COLS} FROM documents WHERE id = ?1"), [id], info_from_row)
+            .query_row(
+                &format!("SELECT {COLS} FROM documents WHERE id = ?1"),
+                [id],
+                info_from_row,
+            )
             .optional()?
             .ok_or(Error::NotFound)
     }
@@ -320,7 +362,9 @@ impl Store {
 
     pub fn document_content(&self, id: i64) -> Result<Vec<u8>> {
         self.conn
-            .query_row("SELECT content FROM documents WHERE id = ?1", [id], |r| r.get(0))
+            .query_row("SELECT content FROM documents WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
             .optional()?
             .ok_or(Error::NotFound)
     }
@@ -333,7 +377,12 @@ impl Store {
         if let Some(a) = edit.account_id {
             self.get_account(a)?;
         }
-        let date = match edit.doc_date.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        let date = match edit
+            .doc_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+        {
             Some(d) => Some(
                 chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
                     .map_err(|_| Error::Invalid("date du document invalide".into()))?
@@ -352,7 +401,8 @@ impl Store {
     }
 
     pub fn delete_document(&self, id: i64) -> Result<()> {
-        self.conn.execute("DELETE FROM documents WHERE id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM documents WHERE id = ?1", [id])?;
         Ok(())
     }
 }
@@ -363,16 +413,26 @@ mod tests {
     use crate::model::{AccountKind, NewAccount};
 
     fn account(s: &Store) -> i64 {
-        s.create_account(&NewAccount { name: "Contrat Linxea".into(), institution: "Spirica".into(), kind: AccountKind::AssuranceVie })
-            .unwrap()
-            .id
+        s.create_account(&NewAccount {
+            name: "Contrat Linxea".into(),
+            institution: "Spirica".into(),
+            kind: AccountKind::AssuranceVie,
+        })
+        .unwrap()
+        .id
     }
 
     #[test]
     fn documents_roundtrip_dedup_and_detach_on_account_delete() {
         let s = Store::in_memory().unwrap();
         let a = account(&s);
-        let new = NewDocument { file_name: "../Offre_de_pret 2021.pdf".into(), mime: None, account_id: Some(a), title: String::new(), kind: None };
+        let new = NewDocument {
+            file_name: "../Offre_de_pret 2021.pdf".into(),
+            mime: None,
+            account_id: Some(a),
+            title: String::new(),
+            kind: None,
+        };
         let d = s.add_document(&new, b"%PDF-1.4 bonjour").unwrap();
         assert_eq!(d.file_name, "Offre_de_pret 2021.pdf");
         assert_eq!(d.title, "Offre de pret 2021");
@@ -387,17 +447,52 @@ mod tests {
         let e = s
             .update_document(
                 d.id,
-                &DocumentEdit { account_id: None, title: "Testament olographe".into(), kind: DocKind::Testament, doc_date: Some("2024-03-02".into()), note: "Original chez Me Durand".into(), in_dossier: false },
+                &DocumentEdit {
+                    account_id: None,
+                    title: "Testament olographe".into(),
+                    kind: DocKind::Testament,
+                    doc_date: Some("2024-03-02".into()),
+                    note: "Original chez Me Durand".into(),
+                    in_dossier: false,
+                },
             )
             .unwrap();
         assert_eq!(e.kind, DocKind::Testament);
         assert_eq!(e.doc_date.as_deref(), Some("2024-03-02"));
         assert!(!e.in_dossier);
-        assert!(s.update_document(d.id, &DocumentEdit { title: " ".into(), ..DocumentEdit { account_id: None, title: String::new(), kind: DocKind::Autre, doc_date: None, note: String::new(), in_dossier: true } }).is_err());
+        assert!(
+            s.update_document(
+                d.id,
+                &DocumentEdit {
+                    title: " ".into(),
+                    ..DocumentEdit {
+                        account_id: None,
+                        title: String::new(),
+                        kind: DocKind::Autre,
+                        doc_date: None,
+                        note: String::new(),
+                        in_dossier: true
+                    }
+                }
+            )
+            .is_err()
+        );
 
-        let d2 = s.add_document(&NewDocument { account_id: Some(a), ..new.clone() }, b"autre").unwrap();
+        let d2 = s
+            .add_document(
+                &NewDocument {
+                    account_id: Some(a),
+                    ..new.clone()
+                },
+                b"autre",
+            )
+            .unwrap();
         s.delete_account(a).unwrap();
-        assert_eq!(s.get_document(d2.id).unwrap().account_id, None, "le document reste, détaché");
+        assert_eq!(
+            s.get_document(d2.id).unwrap().account_id,
+            None,
+            "le document reste, détaché"
+        );
         s.delete_document(d2.id).unwrap();
         assert!(matches!(s.get_document(d2.id), Err(Error::NotFound)));
     }
@@ -405,9 +500,18 @@ mod tests {
     #[test]
     fn rejects_empty_and_huge_files() {
         let s = Store::in_memory().unwrap();
-        let n = NewDocument { file_name: "a.pdf".into(), mime: None, account_id: None, title: String::new(), kind: None };
+        let n = NewDocument {
+            file_name: "a.pdf".into(),
+            mime: None,
+            account_id: None,
+            title: String::new(),
+            kind: None,
+        };
         assert!(s.add_document(&n, b"").is_err());
-        assert!(s.add_document(&n, &vec![0u8; DOCUMENT_MAX_BYTES + 1]).is_err());
+        assert!(
+            s.add_document(&n, &vec![0u8; DOCUMENT_MAX_BYTES + 1])
+                .is_err()
+        );
     }
 
     #[test]

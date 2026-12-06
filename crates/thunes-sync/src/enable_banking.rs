@@ -56,7 +56,10 @@ pub struct Config {
 impl Config {
     /// Le compte distant doit-il être synchronisé ?
     pub fn is_followed(&self, account: &BankAccount) -> bool {
-        self.follow.get(&account.uid).copied().unwrap_or(!account.is_card())
+        self.follow
+            .get(&account.uid)
+            .copied()
+            .unwrap_or(!account.is_card())
     }
 }
 
@@ -106,18 +109,29 @@ impl BankAccount {
             .split(|c: char| !c.is_alphanumeric() && c != '*')
             .filter(|w| !w.is_empty())
             .collect();
-        const CARD_WORDS: [&str; 9] =
-            ["carte", "cartes", "card", "cb", "visa", "mastercard", "amex", "maestro", "electron"];
+        const CARD_WORDS: [&str; 9] = [
+            "carte",
+            "cartes",
+            "card",
+            "cb",
+            "visa",
+            "mastercard",
+            "amex",
+            "maestro",
+            "electron",
+        ];
         if words.iter().any(|w| CARD_WORDS.contains(w)) {
             return true;
         }
         // numéro masqué : 4974 **** **** 1234, 4974XXXXXXXX1234…
         let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-        compact.split(|c: char| !(c.is_ascii_digit() || c == '*' || c == 'x')).any(|chunk| {
-            let masked = chunk.chars().filter(|c| *c == '*' || *c == 'x').count();
-            let digits = chunk.chars().filter(|c| c.is_ascii_digit()).count();
-            chunk.len() >= 12 && masked >= 4 && digits >= 4
-        })
+        compact
+            .split(|c: char| !(c.is_ascii_digit() || c == '*' || c == 'x'))
+            .any(|chunk| {
+                let masked = chunk.chars().filter(|c| *c == '*' || *c == 'x').count();
+                let digits = chunk.chars().filter(|c| c.is_ascii_digit()).count();
+                chunk.len() >= 12 && masked >= 4 && digits >= 4
+            })
     }
 
     /// Libellé lisible : nom du produit, ou fin d'IBAN.
@@ -134,8 +148,14 @@ impl BankAccount {
     /// Devine le type d'enveloppe à partir du libellé et du type DSP2.
     /// On compare des mots entiers : « cel » ne doit pas reconnaître « Excellence ».
     pub fn guess_kind(&self) -> AccountKind {
-        let n = self.name.to_lowercase().replace(['-', '\'', '’', '.', '_'], " ");
-        let words: Vec<&str> = n.split_whitespace().filter(|w| !matches!(*w, "d" | "de" | "du" | "l")).collect();
+        let n = self
+            .name
+            .to_lowercase()
+            .replace(['-', '\'', '’', '.', '_'], " ");
+        let words: Vec<&str> = n
+            .split_whitespace()
+            .filter(|w| !matches!(*w, "d" | "de" | "du" | "l"))
+            .collect();
         let word = |w: &str| words.contains(&w);
         let phrase = |p: &str| format!(" {} ", words.join(" ")).contains(&format!(" {p} "));
         if phrase("livret a") || word("livreta") {
@@ -146,9 +166,13 @@ impl BankAccount {
             AccountKind::Lep
         } else if phrase("livret jeune") {
             AccountKind::LivretJeune
-        } else if word("pel") || phrase("plan épargne logement") || phrase("plan epargne logement") {
+        } else if word("pel") || phrase("plan épargne logement") || phrase("plan epargne logement")
+        {
             AccountKind::Pel
-        } else if word("cel") || phrase("compte épargne logement") || phrase("compte epargne logement") {
+        } else if word("cel")
+            || phrase("compte épargne logement")
+            || phrase("compte epargne logement")
+        {
             AccountKind::Cel
         } else if phrase("pea pme") {
             AccountKind::PeaPme
@@ -160,7 +184,9 @@ impl BankAccount {
             AccountKind::AssuranceVie
         } else if word("per") || word("perin") || word("retraite") {
             AccountKind::Per
-        } else if word("livret") || word("épargne") || word("epargne")
+        } else if word("livret")
+            || word("épargne")
+            || word("epargne")
             || self.cash_account_type.as_deref() == Some("SVGS")
         {
             AccountKind::AutreLivret
@@ -355,9 +381,10 @@ impl RawTransaction {
     /// Normalise ; `None` pour une opération non comptabilisée ou illisible.
     pub fn normalize(&self) -> Option<Transaction> {
         if let Some(st) = self.status.as_deref()
-            && st != "BOOK" {
-                return None;
-            }
+            && st != "BOOK"
+        {
+            return None;
+        }
         let raw = parse_cents(&self.transaction_amount.amount)?;
         // L'API donne un montant positif et le sens à part ; certaines banques
         // signent déjà le montant : on respecte alors le signe fourni.
@@ -369,11 +396,15 @@ impl RawTransaction {
         let date = parse_day(&self.booking_date)
             .or_else(|| parse_day(&self.transaction_date))
             .or_else(|| parse_day(&self.value_date))?;
-        let counterparty = if amount_cents < 0 { &self.creditor } else { &self.debtor }
-            .as_ref()
-            .and_then(|p| p.name.clone())
-            .map(|n| n.trim().to_string())
-            .filter(|n| !n.is_empty());
+        let counterparty = if amount_cents < 0 {
+            &self.creditor
+        } else {
+            &self.debtor
+        }
+        .as_ref()
+        .and_then(|p| p.name.clone())
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty());
         let mut parts: Vec<String> = self
             .remittance_information
             .iter()
@@ -387,7 +418,11 @@ impl RawTransaction {
             label = counterparty
                 .clone()
                 .or_else(|| self.note.clone())
-                .or_else(|| self.bank_transaction_code.as_ref().and_then(|c| c.description.clone()))
+                .or_else(|| {
+                    self.bank_transaction_code
+                        .as_ref()
+                        .and_then(|c| c.description.clone())
+                })
                 .unwrap_or_else(|| "Opération".into());
         }
         let external_id = self
@@ -425,7 +460,12 @@ pub const MAX_PAGES: usize = 1_000;
 /// comptable intrajournalier, puis prévisionnel, puis disponible.
 pub fn pick_balance(balances: &[Balance]) -> Option<(i64, String)> {
     const PREFERENCE: [&str; 6] = ["CLBD", "ITBD", "XPCD", "CLAV", "ITAV", "OPBD"];
-    let rank = |t: &str| PREFERENCE.iter().position(|p| *p == t).unwrap_or(PREFERENCE.len());
+    let rank = |t: &str| {
+        PREFERENCE
+            .iter()
+            .position(|p| *p == t)
+            .unwrap_or(PREFERENCE.len())
+    };
     balances
         .iter()
         .filter(|b| parse_cents(&b.balance_amount.amount).is_some())
@@ -442,18 +482,26 @@ pub fn pick_balance(balances: &[Balance]) -> Option<(i64, String)> {
 pub fn code_from_redirect(redirected: &str, expected_state: Option<&str>) -> Result<String> {
     let url = url::Url::parse(redirected.trim())
         .map_err(|_| SyncError::Invalid("colle l'adresse complète de la page de retour".into()))?;
-    let get = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
+    let get = |k: &str| {
+        url.query_pairs()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.into_owned())
+    };
     if let Some(err) = get("error") {
         let desc = get("error_description").unwrap_or_default();
-        return Err(SyncError::Invalid(format!("la banque a refusé l'accès : {err} {desc}")));
+        return Err(SyncError::Invalid(format!(
+            "la banque a refusé l'accès : {err} {desc}"
+        )));
     }
     if let (Some(expected), Some(state)) = (expected_state, get("state"))
-        && expected != state {
-            return Err(SyncError::Invalid(
-                "cette adresse ne correspond pas à la demande en cours : relance la connexion".into(),
-            ));
-        }
-    get("code").ok_or_else(|| SyncError::Invalid("aucun code d'autorisation dans cette adresse".into()))
+        && expected != state
+    {
+        return Err(SyncError::Invalid(
+            "cette adresse ne correspond pas à la demande en cours : relance la connexion".into(),
+        ));
+    }
+    get("code")
+        .ok_or_else(|| SyncError::Invalid("aucun code d'autorisation dans cette adresse".into()))
 }
 
 pub struct Client {
@@ -471,7 +519,9 @@ impl Client {
     pub fn with_origin(app_id: &str, private_key: &str, origin: &str) -> Result<Self> {
         let app_id = app_id.trim().to_string();
         if app_id.is_empty() {
-            return Err(SyncError::Invalid("l'identifiant d'application est obligatoire".into()));
+            return Err(SyncError::Invalid(
+                "l'identifiant d'application est obligatoire".into(),
+            ));
         }
         Ok(Self {
             http: crate::http_client(),
@@ -492,7 +542,11 @@ impl Client {
         jwt::encode(&self.key, json!({ "kid": self.app_id }), &claims)
     }
 
-    async fn get<T: serde::de::DeserializeOwned>(&self, path: &str, query: &[(&str, &str)]) -> Result<T> {
+    async fn get<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<T> {
         let req = self
             .http
             .get(format!("{}{path}", self.origin))
@@ -501,7 +555,11 @@ impl Client {
         read_json(SERVICE, req.send().await).await
     }
 
-    async fn post<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T> {
+    async fn post<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<T> {
         let req = self
             .http
             .post(format!("{}{path}", self.origin))
@@ -521,7 +579,10 @@ impl Client {
         struct R {
             aspsps: Vec<Aspsp>,
         }
-        let mut list = self.get::<R>("/aspsps", &[("country", country)]).await?.aspsps;
+        let mut list = self
+            .get::<R>("/aspsps", &[("country", country)])
+            .await?
+            .aspsps;
         list.retain(|a| a.psu_types.is_empty() || a.psu_types.iter().any(|t| t == "personal"));
         list.sort_by_key(|a| a.name.to_lowercase());
         Ok(list)
@@ -604,7 +665,11 @@ impl Client {
     ///
     /// Une page vide peut porter une clé de suite : on continue tant qu'il y en a une,
     /// en renvoyant exactement les mêmes paramètres.
-    pub async fn transactions(&self, account_uid: &str, since: Option<NaiveDate>) -> Result<Fetched> {
+    pub async fn transactions(
+        &self,
+        account_uid: &str,
+        since: Option<NaiveDate>,
+    ) -> Result<Fetched> {
         let path = format!("/accounts/{account_uid}/transactions");
         let since_s = since.map(|d| d.format("%Y-%m-%d").to_string());
         let mut out = Fetched::default();
@@ -620,7 +685,11 @@ impl Client {
             }
             let page: TransactionsPage = self.get(&path, &q).await?;
             out.pages += 1;
-            out.transactions.extend(page.transactions.iter().filter_map(RawTransaction::normalize));
+            out.transactions.extend(
+                page.transactions
+                    .iter()
+                    .filter_map(RawTransaction::normalize),
+            );
             match page.continuation_key.filter(|k| !k.is_empty()) {
                 Some(next) if Some(&next) != key.as_ref() => {
                     if out.pages >= MAX_PAGES {
@@ -650,7 +719,10 @@ mod tests {
 
     fn bal(t: &str, amount: &str) -> Balance {
         Balance {
-            balance_amount: BalanceAmount { currency: "EUR".into(), amount: amount.into() },
+            balance_amount: BalanceAmount {
+                currency: "EUR".into(),
+                amount: amount.into(),
+            },
             balance_type: t.into(),
             reference_date: None,
         }
@@ -658,9 +730,16 @@ mod tests {
 
     #[test]
     fn picks_booked_balance_first() {
-        let b = [bal("ITAV", "90.00"), bal("CLBD", "100.50"), bal("XPCD", "80")];
+        let b = [
+            bal("ITAV", "90.00"),
+            bal("CLBD", "100.50"),
+            bal("XPCD", "80"),
+        ];
         assert_eq!(pick_balance(&b), Some((10_050, "EUR".into())));
-        assert_eq!(pick_balance(&[bal("OTHR", "12")]), Some((1_200, "EUR".into())));
+        assert_eq!(
+            pick_balance(&[bal("OTHR", "12")]),
+            Some((1_200, "EUR".into()))
+        );
         assert_eq!(pick_balance(&[]), None);
     }
 
@@ -676,14 +755,35 @@ mod tests {
         };
         assert_eq!(acc("Livret A", None).guess_kind(), AccountKind::LivretA);
         assert_eq!(acc("LDDS", None).guess_kind(), AccountKind::Ldds);
-        assert_eq!(acc("Compte de dépôt", Some("CACC")).guess_kind(), AccountKind::CompteCourant);
-        assert_eq!(acc("Livret Bourso+", None).guess_kind(), AccountKind::AutreLivret);
+        assert_eq!(
+            acc("Compte de dépôt", Some("CACC")).guess_kind(),
+            AccountKind::CompteCourant
+        );
+        assert_eq!(
+            acc("Livret Bourso+", None).guess_kind(),
+            AccountKind::AutreLivret
+        );
         assert_eq!(acc("", Some("SVGS")).guess_kind(), AccountKind::AutreLivret);
-        assert_eq!(acc("Plan d'épargne logement", None).guess_kind(), AccountKind::Pel);
-        assert_eq!(acc("Compte d'épargne logement", None).guess_kind(), AccountKind::Cel);
-        assert_eq!(acc("Compte Excellence", Some("CACC")).guess_kind(), AccountKind::CompteCourant);
-        assert_eq!(acc("Livret d'Épargne Populaire", None).guess_kind(), AccountKind::Lep);
-        assert_eq!(acc("Compte Marcel Vie", Some("CACC")).guess_kind(), AccountKind::CompteCourant);
+        assert_eq!(
+            acc("Plan d'épargne logement", None).guess_kind(),
+            AccountKind::Pel
+        );
+        assert_eq!(
+            acc("Compte d'épargne logement", None).guess_kind(),
+            AccountKind::Cel
+        );
+        assert_eq!(
+            acc("Compte Excellence", Some("CACC")).guess_kind(),
+            AccountKind::CompteCourant
+        );
+        assert_eq!(
+            acc("Livret d'Épargne Populaire", None).guess_kind(),
+            AccountKind::Lep
+        );
+        assert_eq!(
+            acc("Compte Marcel Vie", Some("CACC")).guess_kind(),
+            AccountKind::CompteCourant
+        );
     }
 
     #[test]
@@ -719,7 +819,11 @@ mod tests {
             cash_account_type: None,
             details: String::new(),
         };
-        let current = BankAccount { uid: "a".into(), name: "Compte de dépôt".into(), ..card.clone() };
+        let current = BankAccount {
+            uid: "a".into(),
+            name: "Compte de dépôt".into(),
+            ..card.clone()
+        };
         assert!(!cfg.is_followed(&card));
         assert!(cfg.is_followed(&current));
         cfg.follow.insert("c".into(), true);
@@ -775,7 +879,14 @@ mod tests {
         assert_eq!(t[0].counterparty.as_deref(), Some("EDF"));
         assert_eq!(t[0].external_id.as_deref(), Some("E1"));
         assert_eq!(t[0].value_date, NaiveDate::from_ymd_opt(2026, 11, 2));
-        assert_eq!((t[1].amount_cents, t[1].label.as_str(), t[1].currency.as_str()), (250000, "ACME SAS", "EUR"));
+        assert_eq!(
+            (
+                t[1].amount_cents,
+                t[1].label.as_str(),
+                t[1].currency.as_str()
+            ),
+            (250000, "ACME SAS", "EUR")
+        );
         assert_eq!(t[2].amount_cents, -720);
         assert_eq!(t[2].date, NaiveDate::from_ymd_opt(2026, 11, 30).unwrap());
     }
@@ -811,7 +922,10 @@ mod tests {
             .await;
         let recent = server
             .mock("GET", "/accounts/acc-1/transactions")
-            .match_query(mockito::Matcher::UrlEncoded("date_from".into(), "2026-11-20".into()))
+            .match_query(mockito::Matcher::UrlEncoded(
+                "date_from".into(),
+                "2026-11-20".into(),
+            ))
             .with_body(r#"{"transactions":[]}"#)
             .create_async()
             .await;
@@ -820,12 +934,21 @@ mod tests {
         let f = c.transactions("acc-1", None).await.unwrap();
         assert_eq!(f.pages, 3);
         assert!(!f.truncated);
-        assert_eq!(f.transactions.iter().map(|t| t.amount_cents).collect::<Vec<_>>(), [-100, 200]);
+        assert_eq!(
+            f.transactions
+                .iter()
+                .map(|t| t.amount_cents)
+                .collect::<Vec<_>>(),
+            [-100, 200]
+        );
         first.assert_async().await;
         second.assert_async().await;
         third.assert_async().await;
 
-        let f = c.transactions("acc-1", NaiveDate::from_ymd_opt(2026, 11, 20)).await.unwrap();
+        let f = c
+            .transactions("acc-1", NaiveDate::from_ymd_opt(2026, 11, 20))
+            .await
+            .unwrap();
         assert!(f.transactions.is_empty());
         recent.assert_async().await;
     }
@@ -879,9 +1002,15 @@ mod tests {
 
         let c = Client::with_origin("app-id", &test_rsa_pem(), &server.url()).unwrap();
         let banks = c.aspsps("FR").await.unwrap();
-        assert_eq!(banks.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Boursorama", "La Banque Postale"]);
+        assert_eq!(
+            banks.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(),
+            ["Boursorama", "La Banque Postale"]
+        );
 
-        let url = c.start_auth(&banks[0], "https://ex.org/cb", "s1").await.unwrap();
+        let url = c
+            .start_auth(&banks[0], "https://ex.org/cb", "s1")
+            .await
+            .unwrap();
         assert_eq!(url, "https://bank.example/login");
         auth.assert_async().await;
 

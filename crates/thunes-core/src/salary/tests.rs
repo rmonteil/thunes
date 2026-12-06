@@ -20,7 +20,9 @@ fn slip(person: i64, month: &str, net_before: Cents, tax: Cents) -> Payslip {
 }
 
 fn year(person: i64, y: i32, net_before: Cents) -> Vec<Payslip> {
-    (1..=12).map(|m| slip(person, &format!("{y}-{m:02}"), net_before, net_before / 20)).collect()
+    (1..=12)
+        .map(|m| slip(person, &format!("{y}-{m:02}"), net_before, net_before / 20))
+        .collect()
 }
 
 #[test]
@@ -60,12 +62,18 @@ fn moyenne_12_mois_et_plafond_per() {
     let taxable = 12 * (3_000_00 + 100_00);
     assert_eq!(p.net_taxable_annual_cents, taxable);
     // 10 % de 33 480 € = 3 348 €, sous le plancher de 10 % du PASS
-    assert_eq!(p.per_ceiling_cents, crate::finance::PASS_PREVIOUS_CENTS / 10);
+    assert_eq!(
+        p.per_ceiling_cents,
+        crate::finance::PASS_PREVIOUS_CENTS / 10
+    );
     assert_eq!(per_ceiling(80_000_00), 7_200_00);
     assert_eq!(linked_monthly(&slips, 1, d("2026-03-10")), Some(2_850_00));
     assert_eq!(linked_monthly(&slips, 3, d("2026-03-10")), None);
     // Plancher : 10 % du PASS
-    assert_eq!(per_ceiling(1_000_00), crate::finance::PASS_PREVIOUS_CENTS / 10);
+    assert_eq!(
+        per_ceiling(1_000_00),
+        crate::finance::PASS_PREVIOUS_CENTS / 10
+    );
 }
 
 #[test]
@@ -85,7 +93,16 @@ fn controles_de_coherence() {
 }
 
 fn single(net_taxable: Cents) -> Option<TaxEstimate> {
-    estimate_tax(&TaxHousehold { adults: 1, children: 0, lives_alone: true, taxable_cents: tax::taxable_from_salaries(net_taxable), effective_rate_extra_cents: 0 }, None)
+    estimate_tax(
+        &TaxHousehold {
+            adults: 1,
+            children: 0,
+            lives_alone: true,
+            taxable_cents: tax::taxable_from_salaries(net_taxable),
+            effective_rate_extra_cents: 0,
+        },
+        None,
+    )
 }
 
 fn inputs() -> AdviceInputs {
@@ -135,7 +152,16 @@ fn conseils_dans_l_ordre() {
     assert_eq!(a.possible_monthly_cents, 2_275_00);
     assert_eq!(a.max_monthly_cents, 2_875_00);
     let keys: Vec<&str> = a.steps.iter().map(|s| s.key).collect();
-    assert_eq!(keys, ["precaution", "interessement", "abondement", "per", "investir"]);
+    assert_eq!(
+        keys,
+        [
+            "precaution",
+            "interessement",
+            "abondement",
+            "per",
+            "investir"
+        ]
+    );
     let tax = a.tax.unwrap();
     assert_eq!(tax.marginal_rate, 0.30);
     // intéressement perçu : 2 000 € × 30 %
@@ -181,7 +207,9 @@ fn per_peu_interessant_a_11_pour_cent() {
     let a = advice(&r, &inp, &[], &[1], today);
     let per = a.steps.iter().find(|s| s.key == "per").unwrap();
     assert!(!per.done && per.skipped, "{:?}", a.per);
-    assert!(per.gain_cents.is_none() || a.per.as_ref().unwrap().verdict == super::per::Verdict::Neutre);
+    assert!(
+        per.gain_cents.is_none() || a.per.as_ref().unwrap().verdict == super::per::Verdict::Neutre
+    );
     assert!(per.action.is_none());
     assert!(a.steps[0].done);
 }
@@ -292,18 +320,33 @@ fn lecture_d_un_vrai_pdf() {
 
 #[test]
 fn avis_d_impot_fait_foi() {
-    let h = TaxHousehold { adults: 2, children: 2, lives_alone: false, taxable_cents: 50_000_00, effective_rate_extra_cents: 0 };
+    let h = TaxHousehold {
+        adults: 2,
+        children: 2,
+        lives_alone: false,
+        taxable_cents: 50_000_00,
+        effective_rate_extra_cents: 0,
+    };
     let est = estimate_tax(&h, None).unwrap();
     assert_eq!(est.parts, 3.0);
     assert!(!est.from_notice);
     // L'avis : 80 000 € imposables, plafonnement du quotient familial, tranche 30 %
-    let notice = TaxNotice { taxable_cents: Some(80_000_00), parts: Some(3.0), per_room_cents: Some(12_000_00), ..Default::default() };
+    let notice = TaxNotice {
+        taxable_cents: Some(80_000_00),
+        parts: Some(3.0),
+        per_room_cents: Some(12_000_00),
+        ..Default::default()
+    };
     let t = estimate_tax(&h, Some(&notice)).unwrap();
     assert!(t.from_notice && t.qf_capped);
     assert_eq!(t.marginal_rate, 0.30);
     assert_eq!(t.per_room_cents, Some(12_000_00));
     // Avis vide : ignoré
-    assert!(!estimate_tax(&h, Some(&TaxNotice::default())).unwrap().from_notice);
+    assert!(
+        !estimate_tax(&h, Some(&TaxNotice::default()))
+            .unwrap()
+            .from_notice
+    );
 }
 
 #[test]
@@ -332,9 +375,15 @@ fn per_plus_deductible_apres_70_ans() {
 #[test]
 fn montants_de_bulletin() {
     let a = |t: &str| super::pdf::amounts_for_tests(t);
-    assert_eq!(a("Salaire de base  151.67  27.6917  4 200.00"), vec![15167, 2769, 420000]);
+    assert_eq!(
+        a("Salaire de base  151.67  27.6917  4 200.00"),
+        vec![15167, 2769, 420000]
+    );
     assert_eq!(a("Net payé : 2 900,26 euros"), vec![290026]);
-    assert_eq!(a("PAS  3 432.86  - 9.3000  319.26"), vec![343286, -930, 31926]);
+    assert_eq!(
+        a("PAS  3 432.86  - 9.3000  319.26"),
+        vec![343286, -930, 31926]
+    );
     assert_eq!(a("Brut 4.200,00"), vec![420000]);
     assert_eq!(a("Entrée : 01.06.2012  APEC 0,024"), vec![2]);
     assert_eq!(a("Matricule A12.50"), Vec::<i64>::new());
@@ -404,7 +453,11 @@ NET A PAYER                                                 2549.05
     assert_eq!(p.net_taxable_cents, Some(2_592_30));
     assert_eq!(p.net_paid_cents, 2_549_05);
     // Avant 2019, pas de prélèvement à la source : rien à signaler.
-    assert!(!d.notes.iter().any(|n| n.contains("impôt")), "{:?}", d.notes);
+    assert!(
+        !d.notes.iter().any(|n| n.contains("impôt")),
+        "{:?}",
+        d.notes
+    );
 }
 
 /// Faux gras : chaque mot écrit deux fois au même endroit ; brut absent, déduit
@@ -431,9 +484,18 @@ Impôt sur le revenu prélevé à la source     3446.00    14.00   482.44
 #[test]
 fn employeur_mal_lu() {
     let known = vec!["GROUPE ALLO-MEDIA".to_string(), "NOVALYS SAS".to_string()];
-    assert_eq!(pdf::closest_employer("GROY/PE ALLO-MEDIA", &known).as_deref(), Some("GROUPE ALLO-MEDIA"));
-    assert_eq!(pdf::closest_employer("GROU", &known).as_deref(), Some("GROUPE ALLO-MEDIA"));
-    assert_eq!(pdf::closest_employer("Novalys", &known).as_deref(), Some("NOVALYS SAS"));
+    assert_eq!(
+        pdf::closest_employer("GROY/PE ALLO-MEDIA", &known).as_deref(),
+        Some("GROUPE ALLO-MEDIA")
+    );
+    assert_eq!(
+        pdf::closest_employer("GROU", &known).as_deref(),
+        Some("GROUPE ALLO-MEDIA")
+    );
+    assert_eq!(
+        pdf::closest_employer("Novalys", &known).as_deref(),
+        Some("NOVALYS SAS")
+    );
     assert_eq!(pdf::closest_employer("GROUPE ALLO-MEDIA", &known), None);
     assert_eq!(pdf::closest_employer("Boulangerie Martin", &known), None);
 }
@@ -442,9 +504,17 @@ fn employeur_mal_lu() {
 #[test]
 fn plusieurs_bulletins_dans_un_pdf() {
     let mut lines = vec![];
-    for (page, month) in [(1, "01/02/2018 au 28/02/2018"), (2, ""), (3, "01/01/2018 au 31/01/2018")] {
+    for (page, month) in [
+        (1, "01/02/2018 au 28/02/2018"),
+        (2, ""),
+        (3, "01/01/2018 au 31/01/2018"),
+    ] {
         let text = format!("Période du {month}\nSALAIRE BRUT   4200.00\nNET A PAYER   3200.54\n");
-        let text = if month.is_empty() { "Suite du bulletin\nTotal des retenues  694.13\n".to_string() } else { text };
+        let text = if month.is_empty() {
+            "Suite du bulletin\nTotal des retenues  694.13\n".to_string()
+        } else {
+            text
+        };
         for mut l in lines_from_text(&text) {
             l.page = page;
             lines.push(l);
@@ -471,7 +541,11 @@ fn bulletin_d_avant_le_prelevement_a_la_source() {
     assert!(p.checks().is_empty(), "{:?}", p.checks());
     // Un « impôt » saisi sur un bulletin de 2014 est forcément une autre ligne.
     p.tax_cents = Some(80_00);
-    assert!(p.checks().iter().any(|c| c.contains("janvier 2019")), "{:?}", p.checks());
+    assert!(
+        p.checks().iter().any(|c| c.contains("janvier 2019")),
+        "{:?}",
+        p.checks()
+    );
     // Le même bulletin en 2019 doit indiquer l'impôt.
     let mut q = p.clone();
     q.month = "2019-06".into();
@@ -497,7 +571,11 @@ NET A PAYER                             2330.00
     assert_eq!(p.tax_cents, None);
     assert_eq!(p.tax_rate, None);
     assert_eq!(p.net_paid_cents, 2_330_00);
-    assert!(d.notes.iter().any(|n| n.contains("écartée")), "{:?}", d.notes);
+    assert!(
+        d.notes.iter().any(|n| n.contains("écartée")),
+        "{:?}",
+        d.notes
+    );
     assert!(p.checks().is_empty(), "{:?}", p.checks());
 }
 
@@ -550,11 +628,25 @@ fn per_apres_70_ans_par_personne() {
     let r = report(&slips, &[], &[1, 2], today, 0.02);
     let mut inp = inputs();
     inp.emergency_gap_cents = -1_000_00;
-    inp.tax = estimate_tax(&TaxHousehold { adults: 2, children: 0, lives_alone: false, taxable_cents: 120_000_00, effective_rate_extra_cents: 0 }, None);
+    inp.tax = estimate_tax(
+        &TaxHousehold {
+            adults: 2,
+            children: 0,
+            lives_alone: false,
+            taxable_cents: 120_000_00,
+            effective_rate_extra_cents: 0,
+        },
+        None,
+    );
     inp.per_too_old_persons = vec![1];
     let a = advice(&r, &inp, &[], &[1, 2], today);
     let per = a.steps.iter().find(|s| s.key == "per").unwrap();
-    let second = r.persons.iter().find(|p| p.person_id == 2).unwrap().per_ceiling_cents;
+    let second = r
+        .persons
+        .iter()
+        .find(|p| p.person_id == 2)
+        .unwrap()
+        .per_ceiling_cents;
     assert_eq!(per.amount_cents, Some(second));
     assert!(per.detail.contains("70 ans"));
 }
@@ -570,13 +662,21 @@ fn precaution_avant_les_projets_et_lep_d_abord() {
     inp.projects_count = 1;
     let a = advice(&r, &inp, &[], &[1], today);
     let projets = a.steps.iter().find(|s| s.key == "projets").unwrap();
-    assert!(projets.detail.contains("précaution passe d'abord"), "{}", projets.detail);
+    assert!(
+        projets.detail.contains("précaution passe d'abord"),
+        "{}",
+        projets.detail
+    );
     let precaution = &a.steps[0];
     assert!(precaution.detail.starts_with("Sur un Livret A"));
     // Avec un LEP, ou un revenu fiscal de référence qui y donne droit
     inp.has_lep = true;
     let a = advice(&r, &inp, &[], &[1], today);
-    assert!(a.steps[0].detail.starts_with("D'abord sur ton LEP"), "{}", a.steps[0].detail);
+    assert!(
+        a.steps[0].detail.starts_with("D'abord sur ton LEP"),
+        "{}",
+        a.steps[0].detail
+    );
     inp.has_lep = false;
     inp.rfr_cents = Some(20_000_00);
     let a = advice(&r, &inp, &[], &[1], today);
@@ -589,15 +689,41 @@ fn precaution_avant_les_projets_et_lep_d_abord() {
 fn impot_estime_avec_pensions_et_loyers() {
     // Couple de retraités : 5 000 € de pensions nettes par mois, × 1,10 au net imposable
     let pension = 30_000_00 + 3_000_00;
-    let foyer = [PersonIncome { pensions_cents: pension, ..Default::default() }, PersonIncome { pensions_cents: pension, ..Default::default() }];
+    let foyer = [
+        PersonIncome {
+            pensions_cents: pension,
+            ..Default::default()
+        },
+        PersonIncome {
+            pensions_cents: pension,
+            ..Default::default()
+        },
+    ];
     let taxable = household_taxable(&foyer);
     assert_eq!(taxable, 66_000_00 - tax::PENSION_ALLOWANCE_CAP_CENTS);
-    let t = estimate_tax(&TaxHousehold { adults: 2, children: 0, lives_alone: false, taxable_cents: taxable, effective_rate_extra_cents: 0 }, None).unwrap();
+    let t = estimate_tax(
+        &TaxHousehold {
+            adults: 2,
+            children: 0,
+            lives_alone: false,
+            taxable_cents: taxable,
+            effective_rate_extra_cents: 0,
+        },
+        None,
+    )
+    .unwrap();
     assert_eq!(t.marginal_rate, 0.30);
     assert!((t.tax_cents - 4_700_00).abs() < 200_00, "{}", t.tax_cents);
     // Salarié + studio loué 750 € par mois : 6 300 € imposables en plus (micro-foncier)
-    let salarie = [PersonIncome { salaries_cents: 60_000_00, other_cents: (9_000_00_f64 * 0.70) as Cents, ..Default::default() }];
-    assert_eq!(household_taxable(&salarie), tax::taxable_from_salaries(60_000_00) + 6_300_00);
+    let salarie = [PersonIncome {
+        salaries_cents: 60_000_00,
+        other_cents: (9_000_00_f64 * 0.70) as Cents,
+        ..Default::default()
+    }];
+    assert_eq!(
+        household_taxable(&salarie),
+        tax::taxable_from_salaries(60_000_00) + 6_300_00
+    );
 }
 
 /// Bulletins réels (Silae, 2019-2026) : les titres-restaurant sont déjà retirés
@@ -639,8 +765,15 @@ fn facultatif_manquant_jamais_a_verifier() {
     let mut p = slip(1, "2024-05", 2_500_00, 125_00);
     p.tax_rate = Some(0.05);
     p.net_taxable_cents = Some(2_500_00);
-    assert_eq!(p.missing_details(), vec!["la mutuelle", "le coût employeur"]);
-    assert!(p.to_check(d("2024-06-01")).is_empty(), "{:?}", p.to_check(d("2024-06-01")));
+    assert_eq!(
+        p.missing_details(),
+        vec!["la mutuelle", "le coût employeur"]
+    );
+    assert!(
+        p.to_check(d("2024-06-01")).is_empty(),
+        "{:?}",
+        p.to_check(d("2024-06-01"))
+    );
 }
 
 /// Activité partielle ou indemnités journalières : le net dépasse le brut,
@@ -659,9 +792,21 @@ fn net_superieur_au_brut_explique() {
         net_paid_cents: 283_764,
         ..Default::default()
     };
-    assert!(p.checks().iter().any(|c| c.contains("indemnités")), "{:?}", p.checks());
-    assert!(p.to_check(d("2020-05-01")).is_empty(), "{:?}", p.to_check(d("2020-05-01")));
+    assert!(
+        p.checks().iter().any(|c| c.contains("indemnités")),
+        "{:?}",
+        p.checks()
+    );
+    assert!(
+        p.to_check(d("2020-05-01")).is_empty(),
+        "{:?}",
+        p.to_check(d("2020-05-01"))
+    );
     // Net payé incohérent : le brut est peut-être mal lu, on le montre.
     p.net_paid_cents = 2_500_00;
-    assert!(p.to_check(d("2020-05-01")).iter().any(|c| c.contains("vérifie les deux montants")));
+    assert!(
+        p.to_check(d("2020-05-01"))
+            .iter()
+            .any(|c| c.contains("vérifie les deux montants"))
+    );
 }

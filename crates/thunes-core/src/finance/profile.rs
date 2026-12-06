@@ -55,7 +55,10 @@ pub enum IncomeKind {
 impl IncomeKind {
     /// Revenu d'activité (sert au plafond de déduction PER).
     pub fn is_professional(self) -> bool {
-        matches!(self, Self::Salaire | Self::Prime | Self::TreiziemeMois | Self::Independant)
+        matches!(
+            self,
+            Self::Salaire | Self::Prime | Self::TreiziemeMois | Self::Independant
+        )
     }
 
     /// Revenu régulier et prévisible (le reste est variable : primes, intéressement…).
@@ -295,4 +298,3 @@ impl FinanceProfile {
         Ok(())
     }
 }
-

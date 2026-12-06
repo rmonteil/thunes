@@ -234,6 +234,19 @@
     }
   });
 
+  // Changer de page ferme la fiche ouverte : elle appartenait à la page quittée
+  // (avant, la fiche d'un compte restait par-dessus « Mon impôt » ou les Préférences).
+  // Déclaré avant l'effet suivant : une passerelle qui change de page PUIS ouvre un compte garde sa fiche.
+  let sheetPage = "";
+  $effect(() => {
+    const page = `${nav.view}/${tabOf(nav.view) ?? ""}`;
+    if (sheetPage && page !== sheetPage) {
+      selected = null;
+      nav.gapsOpen = false;
+    }
+    sheetPage = page;
+  });
+
   // Un écran demande l'ouverture d'un compte (palette, tableau des placements…).
   $effect(() => {
     const id = nav.openAccountId;

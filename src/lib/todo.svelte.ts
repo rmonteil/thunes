@@ -68,9 +68,14 @@ export function resumeOf(list: PendingWork[], jobs: ImportJob[]): ResumeItem[] {
  * cours), travail à reprendre, et données essentielles manquantes.
  */
 export function countOf(soon: DataGap[], resume: ResumeItem[], missing: DataGap[], now = new Date()): number {
-  const urgent = soon.filter((g) => !g.due || daysUntil(g.due, now) <= SOON_DAYS).length;
+  const urgent = soon.filter((g) => !isNotice(g) && (!g.due || daysUntil(g.due, now) <= SOON_DAYS)).length;
   const essentials = missing.filter((g) => g.weight === "essentiel").length;
   return urgent + resume.filter((r) => r.work || r.job?.phase === "lecture").length + essentials;
+}
+
+/** Point d'information daté (bilan du mois) : pas une échéance, jamais en rouge. */
+export function isNotice(g: DataGap): boolean {
+  return g.id.startsWith("recap:");
 }
 
 class Todo {
@@ -80,8 +85,9 @@ class Todo {
   count = $derived(countOf(this.soon, this.resume, this.missing));
   /** Une lecture de fichiers tourne (la pastille le montre). */
   reading = $derived(imports.jobs.find((j) => j.phase === "lecture") ?? null);
-  /** La prochaine échéance datée (tuile de l'Accueil). */
-  next = $derived(this.soon.find((g) => g.due) ?? null);
+  /** La prochaine échéance datée (tuile de l'Accueil). Le bilan du mois n'en
+   *  est pas une : sa date dit seulement jusqu'à quand le point reste affiché. */
+  next = $derived(this.soon.find((g) => g.due && !isNotice(g)) ?? null);
 }
 
 export const todo = new Todo();

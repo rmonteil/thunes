@@ -61,7 +61,9 @@ fn apply_key(conn: &Connection, key: &str) -> Result<()> {
 
 /// Vérifie que la clé ouvre bien la base (SQLCipher ne le dit qu'à la première lecture).
 fn check_key(conn: &Connection) -> Result<()> {
-    match conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)) {
+    match conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+        r.get::<_, i64>(0)
+    }) {
         Ok(_) => Ok(()),
         Err(rusqlite::Error::SqliteFailure(e, _))
             if e.code == rusqlite::ErrorCode::NotADatabase =>
@@ -141,7 +143,10 @@ pub fn restore_backup(paths: &VaultPaths, bytes: &[u8], password: &str) -> Resul
     let (salt, db) = body.split_at(SALT_LEN);
     let dir = paths.db.parent().map(Path::to_path_buf).unwrap_or_default();
     fs::create_dir_all(&dir)?;
-    let staging = VaultPaths { db: dir.join("thunes.db.restauration"), salt: dir.join("thunes.salt.restauration") };
+    let staging = VaultPaths {
+        db: dir.join("thunes.db.restauration"),
+        salt: dir.join("thunes.salt.restauration"),
+    };
     fs::write(&staging.db, db)?;
     fs::write(&staging.salt, salt)?;
     // Vérification : le mot de passe ouvre bien la sauvegarde.
@@ -180,7 +185,10 @@ pub fn prepare_rekey(conn: &Connection, paths: &VaultPaths, old: &str, new: &str
     getrandom::fill(&mut salt).map_err(|e| Error::Crypto(e.to_string()))?;
     let key = derive_key(new, &salt)?;
     let target = staged.db.to_string_lossy().into_owned();
-    conn.execute("ATTACH DATABASE ?1 AS rekeyed KEY ?2", rusqlite::params![target, key.as_str()])?;
+    conn.execute(
+        "ATTACH DATABASE ?1 AS rekeyed KEY ?2",
+        rusqlite::params![target, key.as_str()],
+    )?;
     let res = (|| -> Result<()> {
         conn.query_row("SELECT sqlcipher_export('rekeyed')", [], |_| Ok(()))?;
         let version: i64 = conn.query_row("PRAGMA main.user_version", [], |r| r.get(0))?;
@@ -197,10 +205,15 @@ pub fn prepare_rekey(conn: &Connection, paths: &VaultPaths, old: &str, new: &str
 pub fn finish_rekey(paths: &VaultPaths) -> Result<()> {
     let staged = rekey_paths(paths);
     if !staged.db.exists() || !staged.salt.exists() {
-        return Err(Error::Invalid("changement de mot de passe non préparé".into()));
+        return Err(Error::Invalid(
+            "changement de mot de passe non préparé".into(),
+        ));
     }
     let dir = paths.db.parent().map(Path::to_path_buf).unwrap_or_default();
-    let old = VaultPaths { db: dir.join("thunes.db.ancien"), salt: dir.join("thunes.salt.ancien") };
+    let old = VaultPaths {
+        db: dir.join("thunes.db.ancien"),
+        salt: dir.join("thunes.salt.ancien"),
+    };
     for ext in ["db-wal", "db-shm"] {
         let _ = fs::remove_file(paths.db.with_extension(ext));
     }
@@ -217,7 +230,10 @@ pub fn finish_rekey(paths: &VaultPaths) -> Result<()> {
 
 fn rekey_paths(paths: &VaultPaths) -> VaultPaths {
     let dir = paths.db.parent().map(Path::to_path_buf).unwrap_or_default();
-    VaultPaths { db: dir.join("thunes.db.nouveau"), salt: dir.join("thunes.salt.nouveau") }
+    VaultPaths {
+        db: dir.join("thunes.db.nouveau"),
+        salt: dir.join("thunes.salt.nouveau"),
+    }
 }
 
 #[cfg(unix)]
@@ -246,7 +262,10 @@ mod tests {
         let x: i64 = conn.query_row("SELECT x FROM t", [], |r| r.get(0)).unwrap();
         assert_eq!(x, 42);
 
-        assert!(matches!(open(&paths, "wrong password"), Err(Error::WrongPassword)));
+        assert!(matches!(
+            open(&paths, "wrong password"),
+            Err(Error::WrongPassword)
+        ));
     }
 
     #[test]
@@ -269,12 +288,18 @@ mod tests {
         let paths = VaultPaths::in_dir(dir.path());
         let bytes = {
             let conn = create(&paths, "correct horse").unwrap();
-            conn.execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE t(x); INSERT INTO t VALUES (7);").unwrap();
+            conn.execute_batch(
+                "PRAGMA journal_mode = WAL; CREATE TABLE t(x); INSERT INTO t VALUES (7);",
+            )
+            .unwrap();
             backup_bytes(&conn, &paths).unwrap()
         };
         let other = tempfile::tempdir().unwrap();
         let target = VaultPaths::in_dir(other.path());
-        assert!(matches!(restore_backup(&target, &bytes, "wrong password"), Err(Error::WrongPassword)));
+        assert!(matches!(
+            restore_backup(&target, &bytes, "wrong password"),
+            Err(Error::WrongPassword)
+        ));
         assert!(!target.db.exists());
         restore_backup(&target, &bytes, "correct horse").unwrap();
         let conn = open(&target, "correct horse").unwrap();
@@ -290,14 +315,22 @@ mod tests {
         {
             let conn = create(&paths, "correct horse").unwrap();
             conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA user_version = 9; CREATE TABLE t(x); INSERT INTO t VALUES (42);").unwrap();
-            assert!(matches!(prepare_rekey(&conn, &paths, "mauvais mot", "nouveau secret"), Err(Error::WrongPassword)));
+            assert!(matches!(
+                prepare_rekey(&conn, &paths, "mauvais mot", "nouveau secret"),
+                Err(Error::WrongPassword)
+            ));
             prepare_rekey(&conn, &paths, "correct horse", "nouveau secret").unwrap();
         }
         finish_rekey(&paths).unwrap();
-        assert!(matches!(open(&paths, "correct horse"), Err(Error::WrongPassword)));
+        assert!(matches!(
+            open(&paths, "correct horse"),
+            Err(Error::WrongPassword)
+        ));
         let conn = open(&paths, "nouveau secret").unwrap();
         let x: i64 = conn.query_row("SELECT x FROM t", [], |r| r.get(0)).unwrap();
-        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let v: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
         assert_eq!((x, v), (42, 9));
     }
 
@@ -305,8 +338,14 @@ mod tests {
     fn rejects_short_password_and_double_creation() {
         let dir = tempfile::tempdir().unwrap();
         let paths = VaultPaths::in_dir(dir.path());
-        assert!(matches!(create(&paths, "court"), Err(Error::PasswordTooShort(_))));
+        assert!(matches!(
+            create(&paths, "court"),
+            Err(Error::PasswordTooShort(_))
+        ));
         create(&paths, "correct horse").unwrap();
-        assert!(matches!(create(&paths, "correct horse"), Err(Error::VaultExists)));
+        assert!(matches!(
+            create(&paths, "correct horse"),
+            Err(Error::VaultExists)
+        ));
     }
 }

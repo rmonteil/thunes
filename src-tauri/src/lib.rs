@@ -2,12 +2,12 @@
 
 mod assistant;
 mod background;
+mod bilan;
 mod crypto;
 mod declaration;
-mod bilan;
 mod dossier;
-mod dragdrop;
 mod drafts;
+mod dragdrop;
 mod finance;
 mod freelance;
 mod fx;
@@ -32,11 +32,11 @@ use chrono::{Datelike, Local, NaiveDate};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use thunes_core::analytics::Dashboard;
-use thunes_core::people::Scope;
 use thunes_core::dvf;
-use thunes_core::model::{Account, Cents, NewAccount, Valuation};
 use thunes_core::loan::{Loan, LoanSummary};
 use thunes_core::loan_table::ParsedTable;
+use thunes_core::model::{Account, Cents, NewAccount, Valuation};
+use thunes_core::people::Scope;
 use thunes_core::realestate::{Property, PropertyReport};
 use thunes_core::store::{Commune, MarketImport};
 use thunes_core::vault::VaultPaths;
@@ -50,7 +50,9 @@ pub(crate) struct AppState {
 impl AppState {
     pub(crate) fn with_store<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
         let guard = self.store.lock().expect("verrou empoisonné");
-        let store = guard.as_ref().ok_or_else(|| Error::Invalid("coffre verrouillé".into()))?;
+        let store = guard
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("coffre verrouillé".into()))?;
         f(store)
     }
 
@@ -78,11 +80,20 @@ fn vault_status(state: State<'_, AppState>) -> VaultStatus {
 /// Crée ou ouvre le coffre. La dérivation de clé (Argon2id) est volontairement
 /// lente : on la fait hors du thread principal.
 #[tauri::command]
-async fn unlock(app: AppHandle, state: State<'_, AppState>, password: String, create: bool) -> Result<()> {
+async fn unlock(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    password: String,
+    create: bool,
+) -> Result<()> {
     let paths = state.paths.clone();
     let store = tauri::async_runtime::spawn_blocking(move || {
         let password = zeroize::Zeroizing::new(password);
-        if create { Store::create(&paths, &password) } else { Store::open(&paths, &password) }
+        if create {
+            Store::create(&paths, &password)
+        } else {
+            Store::open(&paths, &password)
+        }
     })
     .await
     .map_err(|e| Error::Invalid(e.to_string()))??;
@@ -101,7 +112,10 @@ fn export_backup(app: AppHandle, state: State<'_, AppState>) -> Result<PathBuf> 
         .or_else(|_| app.path().home_dir())
         .map_err(|e| Error::Invalid(e.to_string()))?;
     std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("thunes-sauvegarde-{}.thunes", Local::now().format("%Y-%m-%d")));
+    let path = dir.join(format!(
+        "thunes-sauvegarde-{}.thunes",
+        Local::now().format("%Y-%m-%d")
+    ));
     std::fs::write(&path, bytes)?;
     state.with_store(|s| s.set_setting("last_backup", &Local::now().date_naive().to_string()))?;
     Ok(path)
@@ -114,7 +128,11 @@ fn last_backup(state: State<'_, AppState>) -> Result<Option<String>> {
 
 /// Remplace le coffre par une sauvegarde (vérifiée avec son mot de passe), puis l'ouvre.
 #[tauri::command]
-async fn restore_backup(state: State<'_, AppState>, bytes: Vec<u8>, password: String) -> Result<()> {
+async fn restore_backup(
+    state: State<'_, AppState>,
+    bytes: Vec<u8>,
+    password: String,
+) -> Result<()> {
     *state.store.lock().expect("verrou empoisonné") = None;
     let paths = state.paths.clone();
     let store = tauri::async_runtime::spawn_blocking(move || {
@@ -185,7 +203,10 @@ fn list_valuations(state: State<'_, AppState>, account_id: i64) -> Result<Vec<Va
 
 /// Fiche d'un compte : encours recalculé, soldes par mois, mouvements à part.
 #[tauri::command]
-fn account_history(state: State<'_, AppState>, account_id: i64) -> Result<thunes_core::history::AccountHistory> {
+fn account_history(
+    state: State<'_, AppState>,
+    account_id: i64,
+) -> Result<thunes_core::history::AccountHistory> {
     state.with_store(|s| s.account_history(account_id, chrono::Local::now().date_naive()))
 }
 
@@ -222,7 +243,12 @@ fn add_deposit(
 
 /// Ligne dont la valeur est inconnue (« je ne sais pas ») : elle sera estimée.
 #[tauri::command]
-fn set_unknown_value(state: State<'_, AppState>, account_id: i64, date: NaiveDate, invested_cents: Cents) -> Result<Valuation> {
+fn set_unknown_value(
+    state: State<'_, AppState>,
+    account_id: i64,
+    date: NaiveDate,
+    invested_cents: Cents,
+) -> Result<Valuation> {
     state.with_store(|s| s.set_unknown_value(account_id, date, invested_cents))
 }
 
@@ -280,9 +306,14 @@ fn list_properties(state: State<'_, AppState>) -> Result<Vec<Property>> {
 }
 
 #[tauri::command]
-fn get_property_report(state: State<'_, AppState>, account_id: i64) -> Result<Option<PropertyReport>> {
+fn get_property_report(
+    state: State<'_, AppState>,
+    account_id: i64,
+) -> Result<Option<PropertyReport>> {
     state.with_store(|s| match s.get_property(account_id)? {
-        Some(_) => s.property_report(account_id, Local::now().date_naive()).map(Some),
+        Some(_) => s
+            .property_report(account_id, Local::now().date_naive())
+            .map(Some),
         None => Ok(None),
     })
 }
@@ -297,9 +328,19 @@ fn loan_prepay_simulation(
     keep_payment: bool,
 ) -> Result<thunes_core::loan::PrepaySimulation> {
     state.with_store(|s| {
-        let p = s.get_property(account_id)?.ok_or_else(|| Error::Invalid("Bien introuvable.".into()))?;
-        let loan = p.loans.get(index).ok_or_else(|| Error::Invalid("Prêt introuvable.".into()))?;
-        Ok(thunes_core::loan::simulate_prepayment(loan, Local::now().date_naive(), amount_cents, keep_payment))
+        let p = s
+            .get_property(account_id)?
+            .ok_or_else(|| Error::Invalid("Bien introuvable.".into()))?;
+        let loan = p
+            .loans
+            .get(index)
+            .ok_or_else(|| Error::Invalid("Prêt introuvable.".into()))?;
+        Ok(thunes_core::loan::simulate_prepayment(
+            loan,
+            Local::now().date_naive(),
+            amount_cents,
+            keep_payment,
+        ))
     })
 }
 
@@ -307,12 +348,20 @@ fn loan_prepay_simulation(
 #[tauri::command]
 fn loan_preview(loan: Loan) -> Result<LoanSummary> {
     thunes_core::loan::validate(&loan)?;
-    Ok(thunes_core::loan::summary(0, &loan, Local::now().date_naive()))
+    Ok(thunes_core::loan::summary(
+        0,
+        &loan,
+        Local::now().date_naive(),
+    ))
 }
 
 /// Lit le tableau d'amortissement de la banque, sans rien enregistrer.
 #[tauri::command]
-async fn loan_table_preview(file_name: String, bytes: Vec<u8>, first_due: NaiveDate) -> Result<ParsedTable> {
+async fn loan_table_preview(
+    file_name: String,
+    bytes: Vec<u8>,
+    first_due: NaiveDate,
+) -> Result<ParsedTable> {
     tauri::async_runtime::spawn_blocking(move || {
         // pdf-extract peut paniquer sur un PDF mal formé : erreur, pas arrêt de l'app
         std::panic::catch_unwind(|| thunes_core::loan_table::parse(&file_name, &bytes, first_due))
@@ -359,16 +408,27 @@ async fn import_market_prices(
     for (i, year) in years.iter().enumerate() {
         let _ = app.emit(
             "market-progress",
-            MarketProgress { departement: dep.clone(), year: *year, step: i + 1, steps: years.len() },
+            MarketProgress {
+                departement: dep.clone(),
+                year: *year,
+                step: i + 1,
+                steps: years.len(),
+            },
         );
         let url = dvf::department_url(*year, &dep);
-        let net = |e: reqwest::Error| Error::Invalid(format!("téléchargement impossible ({year}) : {e}"));
+        let net =
+            |e: reqwest::Error| Error::Invalid(format!("téléchargement impossible ({year}) : {e}"));
         let resp = client.get(&url).send().await.map_err(net)?;
         // année pas (encore ou plus) publiée
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             continue;
         }
-        let bytes = resp.error_for_status().map_err(net)?.bytes().await.map_err(net)?;
+        let bytes = resp
+            .error_for_status()
+            .map_err(net)?
+            .bytes()
+            .await
+            .map_err(net)?;
         files.push((*year, bytes));
     }
 
@@ -387,7 +447,9 @@ async fn import_market_prices(
     .map_err(|e| Error::Invalid(e.to_string()))??;
 
     if found.is_empty() {
-        return Err(Error::Invalid(format!("aucune donnée DVF disponible pour le département {dep}")));
+        return Err(Error::Invalid(format!(
+            "aucune donnée DVF disponible pour le département {dep}"
+        )));
     }
     state.with_store(|s| {
         s.replace_market_prices(&dep, &found, &stats)?;
@@ -414,7 +476,10 @@ pub fn run() {
         .setup(|app| {
             // ~/.local/share/fr.thunes.app sous Ubuntu
             let dir = app.path().app_data_dir()?;
-            app.manage(AppState { paths: VaultPaths::in_dir(&dir), store: Mutex::new(None) });
+            app.manage(AppState {
+                paths: VaultPaths::in_dir(&dir),
+                store: Mutex::new(None),
+            });
             // Copies en clair de documents ouverts lors d'une session précédente.
             dossier::wipe_open_files(app.handle());
             app.manage(background::Background::load(&dir));

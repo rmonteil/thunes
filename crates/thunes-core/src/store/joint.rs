@@ -13,13 +13,17 @@ impl Store {
     /// détenu par au moins deux personnes du foyer, et ses titulaires.
     pub fn joint_settings(&self) -> Result<JointSettings> {
         if let Some(json) = self.get_setting(SETTINGS_KEY)? {
-            return serde_json::from_str(&json)
-                .map_err(|e| Error::Invalid(format!("réglages du compte commun illisibles : {e}")));
+            return serde_json::from_str(&json).map_err(|e| {
+                Error::Invalid(format!("réglages du compte commun illisibles : {e}"))
+            });
         }
         let mut s = JointSettings::default();
         let persons = self.list_persons()?;
-        let household: Vec<i64> =
-            persons.iter().filter(|p| p.in_household && !p.archived).map(|p| p.id).collect();
+        let household: Vec<i64> = persons
+            .iter()
+            .filter(|p| p.in_household && !p.archived)
+            .map(|p| p.id)
+            .collect();
         let ownership = self.ownership()?;
         let candidate = self
             .list_accounts()?
@@ -102,7 +106,8 @@ impl Store {
     }
 
     pub fn delete_joint_plan(&self, month: &str) -> Result<()> {
-        self.conn.execute("DELETE FROM joint_months WHERE month = ?1", [month])?;
+        self.conn
+            .execute("DELETE FROM joint_months WHERE month = ?1", [month])?;
         Ok(())
     }
 
@@ -165,7 +170,11 @@ impl Store {
             plan.total_cents = plan.contributions.iter().map(|c| c.amount_cents).sum();
             let total = plan.total_cents;
             for c in &mut plan.contributions {
-                c.share = if total > 0 { c.amount_cents as f64 / total as f64 } else { 0.0 };
+                c.share = if total > 0 {
+                    c.amount_cents as f64 / total as f64
+                } else {
+                    0.0
+                };
             }
         }
         Ok(plans)
@@ -182,7 +191,8 @@ impl Store {
                 |r| Ok((super::parse_date(0, &r.get::<_, String>(0)?)?, r.get(1)?)),
             )
             .optional()?;
-        raw.map(|(d, c)| Ok((d, self.latest_in_eur(account_id, c)?))).transpose()
+        raw.map(|(d, c)| Ok((d, self.latest_in_eur(account_id, c)?)))
+            .transpose()
     }
 }
 
@@ -209,14 +219,26 @@ mod tests {
             })
             .unwrap();
         let acc = s
-            .create_account(&NewAccount { name: "Joint".into(), institution: "Bourso".into(), kind: AccountKind::CompteCourant })
+            .create_account(&NewAccount {
+                name: "Joint".into(),
+                institution: "Bourso".into(),
+                kind: AccountKind::CompteCourant,
+            })
             .unwrap();
-        s.set_account_owners(acc.id, &[Owner::full(me, 5_000), Owner::full(partner.id, 5_000)]).unwrap();
+        s.set_account_owners(
+            acc.id,
+            &[Owner::full(me, 5_000), Owner::full(partner.id, 5_000)],
+        )
+        .unwrap();
 
         let settings = s.joint_settings().unwrap();
         assert_eq!(settings.account_id, Some(acc.id));
         assert_eq!(settings.persons, vec![me, partner.id]);
-        s.save_joint_settings(&JointSettings { cushion_cents: 200_00, ..settings.clone() }).unwrap();
+        s.save_joint_settings(&JointSettings {
+            cushion_cents: 200_00,
+            ..settings.clone()
+        })
+        .unwrap();
         assert_eq!(s.joint_settings().unwrap().cushion_cents, 200_00);
 
         let input = PlanInput {
@@ -227,8 +249,18 @@ mod tests {
             cushion_cents: 0,
             rounding_cents: 100,
             participants: vec![
-                Participant { person_id: me, income_cents: 3_000_00, share_bp: None, paid: false },
-                Participant { person_id: partner.id, income_cents: 2_000_00, share_bp: None, paid: false },
+                Participant {
+                    person_id: me,
+                    income_cents: 3_000_00,
+                    share_bp: None,
+                    paid: false,
+                },
+                Participant {
+                    person_id: partner.id,
+                    income_cents: 2_000_00,
+                    share_bp: None,
+                    paid: false,
+                },
             ],
             note: "Noël".into(),
         };

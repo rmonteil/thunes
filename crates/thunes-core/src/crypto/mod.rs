@@ -18,7 +18,10 @@ use crate::model::Cents;
 
 /// Monnaies ayant cours légal : les échanger contre des cryptos est un achat
 /// ou une cession ; tout le reste (stablecoins compris) est un actif numérique.
-pub const FIAT: &[&str] = &["EUR", "USD", "GBP", "CHF", "CAD", "AUD", "JPY", "TRY", "BRL", "PLN", "SEK", "NOK", "DKK", "CZK", "RON", "HUF"];
+pub const FIAT: &[&str] = &[
+    "EUR", "USD", "GBP", "CHF", "CAD", "AUD", "JPY", "TRY", "BRL", "PLN", "SEK", "NOK", "DKK",
+    "CZK", "RON", "HUF",
+];
 
 pub fn is_fiat(asset: &str) -> bool {
     FIAT.contains(&asset)
@@ -35,7 +38,9 @@ pub fn platform_label(p: &str) -> String {
         PERSONAL => "Portefeuille personnel".into(),
         other => {
             let mut c = other.chars();
-            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
         }
     }
 }
@@ -51,10 +56,18 @@ pub struct Leg {
 
 impl Leg {
     pub fn new(asset: &str, qty: f64) -> Self {
-        Self { asset: normalize_asset(asset), qty, fee: false }
+        Self {
+            asset: normalize_asset(asset),
+            qty,
+            fee: false,
+        }
     }
     pub fn fee(asset: &str, qty: f64) -> Self {
-        Self { asset: normalize_asset(asset), qty: -qty.abs(), fee: true }
+        Self {
+            asset: normalize_asset(asset),
+            qty: -qty.abs(),
+            fee: true,
+        }
     }
 }
 
@@ -226,7 +239,11 @@ pub fn paris_date(ts: DateTime<Utc>) -> NaiveDate {
         }
         d.and_hms_opt(1, 0, 0).expect("heure").and_utc()
     };
-    let offset = if ts >= last_sunday(3) && ts < last_sunday(10) { 2 } else { 1 };
+    let offset = if ts >= last_sunday(3) && ts < last_sunday(10) {
+        2
+    } else {
+        1
+    };
     (ts + Duration::hours(offset)).date_naive()
 }
 
@@ -272,7 +289,11 @@ pub fn fingerprint(platform: &str, ts: DateTime<Utc>, legs: &[Leg]) -> String {
         .map(|(a, q)| format!("{a}:{:.6}", q))
         .collect();
     parts.sort();
-    format!("{platform}|{}|{}", ts.format("%Y-%m-%dT%H:%M:%S"), parts.join(","))
+    format!(
+        "{platform}|{}|{}",
+        ts.format("%Y-%m-%dT%H:%M:%S"),
+        parts.join(",")
+    )
 }
 
 #[cfg(test)]
@@ -281,18 +302,43 @@ mod tests {
 
     #[test]
     fn classifies_legs() {
-        assert_eq!(kind_from_legs(&[Leg::new("BTC", 0.1), Leg::new("EUR", -300.0)]), Some(TxKind::Buy));
-        assert_eq!(kind_from_legs(&[Leg::new("BTC", -0.1), Leg::new("eur", 300.0), Leg::fee("EUR", 1.0)]), Some(TxKind::Sell));
-        assert_eq!(kind_from_legs(&[Leg::new("BTC", -0.1), Leg::new("USDT", 3000.0)]), Some(TxKind::Trade));
-        assert_eq!(kind_from_legs(&[Leg::new("ETH", 0.01)]), Some(TxKind::Reward));
+        assert_eq!(
+            kind_from_legs(&[Leg::new("BTC", 0.1), Leg::new("EUR", -300.0)]),
+            Some(TxKind::Buy)
+        );
+        assert_eq!(
+            kind_from_legs(&[
+                Leg::new("BTC", -0.1),
+                Leg::new("eur", 300.0),
+                Leg::fee("EUR", 1.0)
+            ]),
+            Some(TxKind::Sell)
+        );
+        assert_eq!(
+            kind_from_legs(&[Leg::new("BTC", -0.1), Leg::new("USDT", 3000.0)]),
+            Some(TxKind::Trade)
+        );
+        assert_eq!(
+            kind_from_legs(&[Leg::new("ETH", 0.01)]),
+            Some(TxKind::Reward)
+        );
     }
 
     #[test]
     fn dates_are_in_paris_time() {
         let t = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
-        assert_eq!(paris_date(t("2025-12-31T23:30:00Z")).to_string(), "2026-01-01");
-        assert_eq!(paris_date(t("2025-12-31T22:30:00Z")).to_string(), "2025-12-31");
-        assert_eq!(paris_date(t("2025-07-01T22:30:00Z")).to_string(), "2025-07-02");
+        assert_eq!(
+            paris_date(t("2025-12-31T23:30:00Z")).to_string(),
+            "2026-01-01"
+        );
+        assert_eq!(
+            paris_date(t("2025-12-31T22:30:00Z")).to_string(),
+            "2025-12-31"
+        );
+        assert_eq!(
+            paris_date(t("2025-07-01T22:30:00Z")).to_string(),
+            "2025-07-02"
+        );
     }
 
     #[test]

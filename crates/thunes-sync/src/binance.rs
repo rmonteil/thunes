@@ -51,7 +51,9 @@ fn str_f64(v: &Value) -> f64 {
 }
 
 fn ms(v: &Value) -> Option<DateTime<Utc>> {
-    let n = v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))?;
+    let n = v
+        .as_i64()
+        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))?;
     Utc.timestamp_millis_opt(n).single()
 }
 
@@ -59,7 +61,9 @@ fn text_ts(v: &Value) -> Option<DateTime<Utc>> {
     if let Some(t) = ms(v) {
         return Some(t);
     }
-    NaiveDateTime::parse_from_str(v.as_str()?, "%Y-%m-%d %H:%M:%S").ok().map(|d| d.and_utc())
+    NaiveDateTime::parse_from_str(v.as_str()?, "%Y-%m-%d %H:%M:%S")
+        .ok()
+        .map(|d| d.and_utc())
 }
 
 impl Client {
@@ -70,7 +74,9 @@ impl Client {
     pub fn with_origin(config: &Config, origin: &str) -> Result<Self> {
         let (k, s) = (config.api_key.trim(), config.secret_key.trim());
         if k.is_empty() || s.is_empty() {
-            return Err(SyncError::Invalid("la clé d'API et la clé secrète Binance sont obligatoires".into()));
+            return Err(SyncError::Invalid(
+                "la clé d'API et la clé secrète Binance sont obligatoires".into(),
+            ));
         }
         Ok(Self {
             http: crate::http_client(),
@@ -86,13 +92,30 @@ impl Client {
         hex::encode(mac.finalize().into_bytes())
     }
 
-    async fn signed(&self, method: reqwest::Method, path: &str, params: &[(&str, String)]) -> Result<Value> {
-        let mut q: Vec<String> = params.iter().map(|(k, v)| format!("{k}={}", urlencode(v))).collect();
+    async fn signed(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        params: &[(&str, String)],
+    ) -> Result<Value> {
+        let mut q: Vec<String> = params
+            .iter()
+            .map(|(k, v)| format!("{k}={}", urlencode(v)))
+            .collect();
         q.push("recvWindow=10000".into());
         q.push(format!("timestamp={}", Utc::now().timestamp_millis()));
         let query = q.join("&");
-        let url = format!("{}{path}?{query}&signature={}", self.origin, self.sign(&query));
-        let resp = self.http.request(method, url).header("X-MBX-APIKEY", &self.api_key).send().await;
+        let url = format!(
+            "{}{path}?{query}&signature={}",
+            self.origin,
+            self.sign(&query)
+        );
+        let resp = self
+            .http
+            .request(method, url)
+            .header("X-MBX-APIKEY", &self.api_key)
+            .send()
+            .await;
         read_json(SERVICE, resp).await
     }
 
@@ -108,14 +131,29 @@ impl Client {
                 *out.entry(normalize_asset(asset)).or_default() += q;
             }
         };
-        let account = self.get("/api/v3/account", &[("omitZeroBalances", "true".into())]).await?;
+        let account = self
+            .get("/api/v3/account", &[("omitZeroBalances", "true".into())])
+            .await?;
         for b in account["balances"].as_array().into_iter().flatten() {
-            add(b["asset"].as_str().unwrap_or(""), str_f64(&b["free"]) + str_f64(&b["locked"]));
+            add(
+                b["asset"].as_str().unwrap_or(""),
+                str_f64(&b["free"]) + str_f64(&b["locked"]),
+            );
         }
         // Les portefeuilles suivants sont facultatifs : une clé sans ces droits garde les soldes Spot.
-        if let Ok(funding) = self.signed(reqwest::Method::POST, "/sapi/v1/asset/get-funding-asset", &[]).await {
+        if let Ok(funding) = self
+            .signed(
+                reqwest::Method::POST,
+                "/sapi/v1/asset/get-funding-asset",
+                &[],
+            )
+            .await
+        {
             for b in funding.as_array().into_iter().flatten() {
-                add(b["asset"].as_str().unwrap_or(""), str_f64(&b["free"]) + str_f64(&b["locked"]) + str_f64(&b["freeze"]));
+                add(
+                    b["asset"].as_str().unwrap_or(""),
+                    str_f64(&b["free"]) + str_f64(&b["locked"]) + str_f64(&b["freeze"]),
+                );
             }
         }
         for (path, field) in [
@@ -123,7 +161,13 @@ impl Client {
             ("/sapi/v1/simple-earn/locked/position", "amount"),
         ] {
             let mut page = 1;
-            while let Ok(v) = self.get(path, &[("size", "100".into()), ("current", page.to_string())]).await {
+            while let Ok(v) = self
+                .get(
+                    path,
+                    &[("size", "100".into()), ("current", page.to_string())],
+                )
+                .await
+            {
                 let rows = v["rows"].as_array().cloned().unwrap_or_default();
                 for r in &rows {
                     add(r["asset"].as_str().unwrap_or(""), str_f64(&r[field]));
@@ -139,7 +183,15 @@ impl Client {
 
     /// Paires existantes : symbole → (actif, cotation).
     async fn symbols(&self) -> Result<HashMap<String, (String, String)>> {
-        let v: Value = read_json(SERVICE, self.http.get(format!("{}/api/v3/exchangeInfo", self.origin)).query(&[("permissions", "SPOT")]).send().await).await?;
+        let v: Value = read_json(
+            SERVICE,
+            self.http
+                .get(format!("{}/api/v3/exchangeInfo", self.origin))
+                .query(&[("permissions", "SPOT")])
+                .send()
+                .await,
+        )
+        .await?;
         Ok(v["symbols"]
             .as_array()
             .into_iter()
@@ -147,14 +199,21 @@ impl Client {
             .filter_map(|s| {
                 Some((
                     s["symbol"].as_str()?.to_string(),
-                    (s["baseAsset"].as_str()?.to_string(), s["quoteAsset"].as_str()?.to_string()),
+                    (
+                        s["baseAsset"].as_str()?.to_string(),
+                        s["quoteAsset"].as_str()?.to_string(),
+                    ),
                 ))
             })
             .collect())
     }
 
     /// Historique depuis `config` (premier passage : un an), et état mis à jour.
-    pub async fn history(&self, config: &mut Config, known_assets: &BTreeSet<String>) -> Result<Vec<NewTx>> {
+    pub async fn history(
+        &self,
+        config: &mut Config,
+        known_assets: &BTreeSet<String>,
+    ) -> Result<Vec<NewTx>> {
         let now = Utc::now();
         let since = config
             .history_until_ms
@@ -166,18 +225,29 @@ impl Client {
 
         // Dépôts et retraits : fenêtres de 90 jours.
         for (from, to) in windows(since, now, 89) {
-            let p = [("startTime", from.timestamp_millis().to_string()), ("endTime", to.timestamp_millis().to_string())];
+            let p = [
+                ("startTime", from.timestamp_millis().to_string()),
+                ("endTime", to.timestamp_millis().to_string()),
+            ];
             let deposits = self.get("/sapi/v1/capital/deposit/hisrec", &p).await?;
             for d in deposits.as_array().into_iter().flatten() {
                 if d["status"].as_i64().unwrap_or(1) != 1 {
                     continue;
                 }
                 let coin = normalize_asset(d["coin"].as_str().unwrap_or(""));
-                let Some(ts) = ms(&d["insertTime"]) else { continue };
+                let Some(ts) = ms(&d["insertTime"]) else {
+                    continue;
+                };
                 assets.insert(coin.clone());
                 out.push(NewTx {
                     platform: "binance".into(),
-                    external_id: format!("dep-{}", d["id"].as_str().map(String::from).unwrap_or_else(|| d["txId"].to_string())),
+                    external_id: format!(
+                        "dep-{}",
+                        d["id"]
+                            .as_str()
+                            .map(String::from)
+                            .unwrap_or_else(|| d["txId"].to_string())
+                    ),
                     ts,
                     kind: TxKind::Deposit,
                     legs: vec![Leg::new(&coin, str_f64(&d["amount"]))],
@@ -191,7 +261,9 @@ impl Client {
                     continue;
                 }
                 let coin = normalize_asset(w["coin"].as_str().unwrap_or(""));
-                let Some(ts) = text_ts(&w["applyTime"]) else { continue };
+                let Some(ts) = text_ts(&w["applyTime"]) else {
+                    continue;
+                };
                 assets.insert(coin.clone());
                 let mut legs = vec![Leg::new(&coin, -str_f64(&w["amount"]).abs())];
                 let fee = str_f64(&w["transactionFee"]);
@@ -210,14 +282,31 @@ impl Client {
             }
             // Achats par carte (« Buy Crypto ») : fenêtres de 90 jours.
             if let Ok(pay) = self
-                .get("/sapi/v1/fiat/payments", &[("transactionType", "0".into()), ("beginTime", p[0].1.clone()), ("endTime", p[1].1.clone())])
+                .get(
+                    "/sapi/v1/fiat/payments",
+                    &[
+                        ("transactionType", "0".into()),
+                        ("beginTime", p[0].1.clone()),
+                        ("endTime", p[1].1.clone()),
+                    ],
+                )
                 .await
             {
                 for o in pay["data"].as_array().into_iter().flatten() {
-                    if !o["status"].as_str().unwrap_or("").eq_ignore_ascii_case("completed") {
+                    if !o["status"]
+                        .as_str()
+                        .unwrap_or("")
+                        .eq_ignore_ascii_case("completed")
+                    {
                         continue;
                     }
-                    let (Some(ts), fiat, crypto) = (ms(&o["createTime"]), o["fiatCurrency"].as_str().unwrap_or("EUR"), o["cryptoCurrency"].as_str().unwrap_or("")) else { continue };
+                    let (Some(ts), fiat, crypto) = (
+                        ms(&o["createTime"]),
+                        o["fiatCurrency"].as_str().unwrap_or("EUR"),
+                        o["cryptoCurrency"].as_str().unwrap_or(""),
+                    ) else {
+                        continue;
+                    };
                     let paid = str_f64(&o["sourceAmount"]);
                     assets.insert(normalize_asset(crypto));
                     out.push(NewTx {
@@ -225,7 +314,10 @@ impl Client {
                         external_id: format!("pay-{}", o["orderNo"].as_str().unwrap_or_default()),
                         ts,
                         kind: TxKind::Buy,
-                        legs: vec![Leg::new(crypto, str_f64(&o["obtainAmount"])), Leg::new(fiat, -paid)],
+                        legs: vec![
+                            Leg::new(crypto, str_f64(&o["obtainAmount"])),
+                            Leg::new(fiat, -paid),
+                        ],
                         eur_cents: (fiat == "EUR").then(|| (paid * 100.0).round() as i64),
                         label: "Achat par carte".into(),
                     });
@@ -234,24 +326,50 @@ impl Client {
         }
         // Conversions : fenêtres de 30 jours.
         for (from, to) in windows(since, now, 29) {
-            let p = [("startTime", from.timestamp_millis().to_string()), ("endTime", to.timestamp_millis().to_string()), ("limit", "1000".into())];
-            let Ok(flow) = self.get("/sapi/v1/convert/tradeFlow", &p).await else { break };
+            let p = [
+                ("startTime", from.timestamp_millis().to_string()),
+                ("endTime", to.timestamp_millis().to_string()),
+                ("limit", "1000".into()),
+            ];
+            let Ok(flow) = self.get("/sapi/v1/convert/tradeFlow", &p).await else {
+                break;
+            };
             for c in flow["list"].as_array().into_iter().flatten() {
                 if c["orderStatus"].as_str() != Some("SUCCESS") {
                     continue;
                 }
-                let Some(ts) = ms(&c["createTime"]) else { continue };
-                let (fa, ta) = (c["fromAsset"].as_str().unwrap_or(""), c["toAsset"].as_str().unwrap_or(""));
+                let Some(ts) = ms(&c["createTime"]) else {
+                    continue;
+                };
+                let (fa, ta) = (
+                    c["fromAsset"].as_str().unwrap_or(""),
+                    c["toAsset"].as_str().unwrap_or(""),
+                );
                 assets.insert(normalize_asset(fa));
                 assets.insert(normalize_asset(ta));
-                let legs = vec![Leg::new(fa, -str_f64(&c["fromAmount"])), Leg::new(ta, str_f64(&c["toAmount"]))];
-                let Some(kind) = kind_from_legs(&legs) else { continue };
+                let legs = vec![
+                    Leg::new(fa, -str_f64(&c["fromAmount"])),
+                    Leg::new(ta, str_f64(&c["toAmount"])),
+                ];
+                let Some(kind) = kind_from_legs(&legs) else {
+                    continue;
+                };
                 out.push(NewTx {
                     platform: "binance".into(),
-                    external_id: format!("cv-{}", c["orderId"].as_i64().map(|i| i.to_string()).or_else(|| c["quoteId"].as_str().map(String::from)).unwrap_or_default()),
+                    external_id: format!(
+                        "cv-{}",
+                        c["orderId"]
+                            .as_i64()
+                            .map(|i| i.to_string())
+                            .or_else(|| c["quoteId"].as_str().map(String::from))
+                            .unwrap_or_default()
+                    ),
                     ts,
                     kind,
-                    eur_cents: legs.iter().find(|l| l.asset == "EUR").map(|l| (l.qty.abs() * 100.0).round() as i64),
+                    eur_cents: legs
+                        .iter()
+                        .find(|l| l.asset == "EUR")
+                        .map(|l| (l.qty.abs() * 100.0).round() as i64),
                     legs,
                     label: "Conversion".into(),
                 });
@@ -263,32 +381,57 @@ impl Client {
         let symbols = self.symbols().await?;
         let mut pairs: Vec<(String, String, String)> = symbols
             .into_iter()
-            .filter(|(_, (b, q))| assets.contains(&normalize_asset(b)) && (QUOTES.contains(&q.as_str()) || assets.contains(q)))
+            .filter(|(_, (b, q))| {
+                assets.contains(&normalize_asset(b))
+                    && (QUOTES.contains(&q.as_str()) || assets.contains(q))
+            })
             .map(|(s, (b, q))| (s, b, q))
             .collect();
         pairs.sort();
         for (symbol, base, quote) in pairs {
-            let mut from_id = config.last_trade_id.get(&symbol).map(|i| i + 1).unwrap_or(0);
+            let mut from_id = config
+                .last_trade_id
+                .get(&symbol)
+                .map(|i| i + 1)
+                .unwrap_or(0);
             for _ in 0..200 {
-                let trades = self.get("/api/v3/myTrades", &[("symbol", symbol.clone()), ("fromId", from_id.to_string()), ("limit", "1000".into())]).await?;
+                let trades = self
+                    .get(
+                        "/api/v3/myTrades",
+                        &[
+                            ("symbol", symbol.clone()),
+                            ("fromId", from_id.to_string()),
+                            ("limit", "1000".into()),
+                        ],
+                    )
+                    .await?;
                 let list = trades.as_array().cloned().unwrap_or_default();
                 for t in &list {
                     let Some(ts) = ms(&t["time"]) else { continue };
                     let id = t["id"].as_i64().unwrap_or(0);
                     let buyer = t["isBuyer"].as_bool().unwrap_or(false);
                     let sign = if buyer { 1.0 } else { -1.0 };
-                    let mut legs = vec![Leg::new(&base, sign * str_f64(&t["qty"])), Leg::new(&quote, -sign * str_f64(&t["quoteQty"]))];
+                    let mut legs = vec![
+                        Leg::new(&base, sign * str_f64(&t["qty"])),
+                        Leg::new(&quote, -sign * str_f64(&t["quoteQty"])),
+                    ];
                     let fee = str_f64(&t["commission"]);
                     if fee > 0.0 {
-                        legs.push(Leg::fee(t["commissionAsset"].as_str().unwrap_or(&quote), fee));
+                        legs.push(Leg::fee(
+                            t["commissionAsset"].as_str().unwrap_or(&quote),
+                            fee,
+                        ));
                     }
-                    let Some(kind) = kind_from_legs(&legs) else { continue };
+                    let Some(kind) = kind_from_legs(&legs) else {
+                        continue;
+                    };
                     out.push(NewTx {
                         platform: "binance".into(),
                         external_id: format!("tr-{symbol}-{id}"),
                         ts,
                         kind,
-                        eur_cents: (is_fiat(&quote) && quote == "EUR").then(|| (str_f64(&t["quoteQty"]) * 100.0).round() as i64),
+                        eur_cents: (is_fiat(&quote) && quote == "EUR")
+                            .then(|| (str_f64(&t["quoteQty"]) * 100.0).round() as i64),
                         legs,
                         label: format!("{} {symbol}", if buyer { "Achat" } else { "Vente" }),
                     });
@@ -311,7 +454,11 @@ fn urlencode(s: &str) -> String {
 }
 
 /// Découpe [from, to] en fenêtres de `days` jours.
-fn windows(from: DateTime<Utc>, to: DateTime<Utc>, days: i64) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+fn windows(
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+    days: i64,
+) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
     let mut out = Vec::new();
     let mut start = from;
     while start < to {
@@ -332,7 +479,8 @@ mod tests {
         let c = Client::with_origin(
             &Config {
                 api_key: "vmPUZE6mv9SD5VNHk4HlWFsOr6aKE2zvsw0MuIgwCIPy6utIco14y7Ju91duEh8A".into(),
-                secret_key: "NhqPtmdSJYdKjVHjA7PZj4Mge3R5YNiP1e3UZjInClVN65XAbvqqM6A7H5fATj0j".into(),
+                secret_key: "NhqPtmdSJYdKjVHjA7PZj4Mge3R5YNiP1e3UZjInClVN65XAbvqqM6A7H5fATj0j"
+                    .into(),
                 ..Default::default()
             },
             "http://localhost",
@@ -359,17 +507,38 @@ mod tests {
         server.mock("GET", "/api/v3/account").match_query(key.clone()).match_header("x-mbx-apikey", "k")
             .with_body(r#"{"balances":[{"asset":"BTC","free":"0.5","locked":"0.1"},{"asset":"LDETH","free":"2","locked":"0"}]}"#)
             .expect_at_least(1).create_async().await;
-        server.mock("POST", "/sapi/v1/asset/get-funding-asset").match_query(mockito::Matcher::Any)
-            .with_body(r#"[{"asset":"USDT","free":"10","locked":"0","freeze":"0"}]"#).expect_at_least(1).create_async().await;
-        server.mock("GET", "/sapi/v1/simple-earn/flexible/position").match_query(mockito::Matcher::Any)
-            .with_body(r#"{"rows":[{"asset":"ETH","totalAmount":"1"}],"total":1}"#).expect_at_least(1).create_async().await;
-        server.mock("GET", "/sapi/v1/simple-earn/locked/position").match_query(mockito::Matcher::Any)
-            .with_status(403).with_body("{}").expect_at_least(1).create_async().await;
+        server
+            .mock("POST", "/sapi/v1/asset/get-funding-asset")
+            .match_query(mockito::Matcher::Any)
+            .with_body(r#"[{"asset":"USDT","free":"10","locked":"0","freeze":"0"}]"#)
+            .expect_at_least(1)
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/sapi/v1/simple-earn/flexible/position")
+            .match_query(mockito::Matcher::Any)
+            .with_body(r#"{"rows":[{"asset":"ETH","totalAmount":"1"}],"total":1}"#)
+            .expect_at_least(1)
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/sapi/v1/simple-earn/locked/position")
+            .match_query(mockito::Matcher::Any)
+            .with_status(403)
+            .with_body("{}")
+            .expect_at_least(1)
+            .create_async()
+            .await;
         server.mock("GET", "/sapi/v1/capital/deposit/hisrec").match_query(mockito::Matcher::Any)
             .with_body(r#"[{"id":"d1","amount":"0.1","coin":"BTC","network":"BTC","status":1,"insertTime":1704103200000,"txId":"x"}]"#).create_async().await;
         server.mock("GET", "/sapi/v1/capital/withdraw/history").match_query(mockito::Matcher::Any)
             .with_body(r#"[{"id":"w1","amount":"0.05","transactionFee":"0.0001","coin":"BTC","status":6,"applyTime":"2024-02-01 10:00:00","network":"BTC"}]"#).create_async().await;
-        server.mock("GET", "/sapi/v1/fiat/payments").match_query(mockito::Matcher::Any).with_body(r#"{"data":[]}"#).create_async().await;
+        server
+            .mock("GET", "/sapi/v1/fiat/payments")
+            .match_query(mockito::Matcher::Any)
+            .with_body(r#"{"data":[]}"#)
+            .create_async()
+            .await;
         server.mock("GET", "/sapi/v1/convert/tradeFlow").match_query(mockito::Matcher::Any)
             .with_body(r#"{"list":[{"orderId":7,"orderStatus":"SUCCESS","fromAsset":"USDT","fromAmount":"10","toAsset":"ETH","toAmount":"0.005","createTime":1704103300000}]}"#).create_async().await;
         server.mock("GET", "/api/v3/exchangeInfo").match_query(mockito::Matcher::Any)
@@ -377,7 +546,11 @@ mod tests {
         server.mock("GET", "/api/v3/myTrades").match_query(mockito::Matcher::UrlEncoded("symbol".into(), "BTCEUR".into()))
             .with_body(r#"[{"symbol":"BTCEUR","id":42,"price":"40000","qty":"0.01","quoteQty":"400","commission":"0.4","commissionAsset":"EUR","time":1704103400000,"isBuyer":true}]"#).create_async().await;
 
-        let mut config = Config { api_key: "k".into(), secret_key: "s".into(), ..Default::default() };
+        let mut config = Config {
+            api_key: "k".into(),
+            secret_key: "s".into(),
+            ..Default::default()
+        };
         let c = Client::with_origin(&config, &server.url()).unwrap();
         let b = c.balances().await.unwrap();
         assert!((b["BTC"] - 0.6).abs() < 1e-9);
@@ -385,7 +558,12 @@ mod tests {
         assert_eq!(b["USDT"], 10.0);
         let txs = c.history(&mut config, &BTreeSet::new()).await.unwrap();
         let kinds: Vec<TxKind> = txs.iter().map(|t| t.kind).collect();
-        assert!(kinds.contains(&TxKind::Deposit) && kinds.contains(&TxKind::Withdrawal) && kinds.contains(&TxKind::Trade) && kinds.contains(&TxKind::Buy));
+        assert!(
+            kinds.contains(&TxKind::Deposit)
+                && kinds.contains(&TxKind::Withdrawal)
+                && kinds.contains(&TxKind::Trade)
+                && kinds.contains(&TxKind::Buy)
+        );
         assert_eq!(config.last_trade_id["BTCEUR"], 42);
         assert!(config.history_until_ms.is_some());
         let buy = txs.iter().find(|t| t.kind == TxKind::Buy).unwrap();

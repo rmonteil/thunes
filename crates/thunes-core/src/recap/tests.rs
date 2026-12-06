@@ -26,7 +26,9 @@ fn row(id: i64, date: &str, label: &str, amount: Cents, cat: Option<OpCategory>)
 const COURSES: Option<OpCategory> = Some(OpCategory::Depense(ExpenseKind::Alimentation));
 const LOYER: Option<OpCategory> = Some(OpCategory::Depense(ExpenseKind::Logement));
 const TRAIN: Option<OpCategory> = Some(OpCategory::Depense(ExpenseKind::Transport));
-const SALAIRE: Option<OpCategory> = Some(OpCategory::Revenu(crate::finance::profile::IncomeKind::Salaire));
+const SALAIRE: Option<OpCategory> = Some(OpCategory::Revenu(
+    crate::finance::profile::IncomeKind::Salaire,
+));
 
 /// Août à octobre : 3 000 € de salaire, 900 € de loyer, 400 € de courses, 50 € de train.
 /// Novembre : courses à 700 €, train à 200 €, un achat jamais vu de 600 €.
@@ -38,7 +40,12 @@ fn rows() -> Vec<OperationRow> {
         v.push(row(id, date, label, amount, cat));
     };
     for m in ["08", "09", "10"] {
-        push(&format!("2026-{m}-01"), "VIR SALAIRE ACME", 3000_00, SALAIRE);
+        push(
+            &format!("2026-{m}-01"),
+            "VIR SALAIRE ACME",
+            3000_00,
+            SALAIRE,
+        );
         push(&format!("2026-{m}-03"), "PRLV LOYER", -900_00, LOYER);
         push(&format!("2026-{m}-10"), "CARREFOUR", -400_00, COURSES);
         push(&format!("2026-{m}-15"), "SNCF", -50_00, TRAIN);
@@ -47,7 +54,12 @@ fn rows() -> Vec<OperationRow> {
     push("2026-11-03", "PRLV LOYER", -900_00, LOYER);
     push("2026-11-10", "CARREFOUR", -700_00, COURSES);
     push("2026-11-15", "SNCF", -200_00, TRAIN);
-    push("2026-11-20", "MAGASIN ELECTROMENAGER", -600_00, Some(OpCategory::Depense(ExpenseKind::Shopping)));
+    push(
+        "2026-11-20",
+        "MAGASIN ELECTROMENAGER",
+        -600_00,
+        Some(OpCategory::Depense(ExpenseKind::Shopping)),
+    );
     push("2026-12-02", "CARREFOUR", -80_00, COURSES);
     v
 }
@@ -57,10 +69,17 @@ fn weights() -> HashMap<i64, f64> {
 }
 
 fn worth(total: Cents) -> Worth {
-    Worth { total_cents: total, by_category: BTreeMap::from([(Category::Liquidites, total)]) }
+    Worth {
+        total_cents: total,
+        by_category: BTreeMap::from([(Category::Liquidites, total)]),
+    }
 }
 
-fn run(rows: &[OperationRow], planned: &[KindAmount<ExpenseKind>], measured: Option<Cents>) -> Recap {
+fn run(
+    rows: &[OperationRow],
+    planned: &[KindAmount<ExpenseKind>],
+    measured: Option<Cents>,
+) -> Recap {
     let w = weights();
     recap(&Inputs {
         month: d("2026-11-15"),
@@ -96,25 +115,62 @@ fn flux_du_mois_compares_au_mois_precedent_et_a_la_moyenne() {
 #[test]
 fn postes_et_depenses_inhabituels() {
     let r = run(&rows(), &[], None);
-    let courses = r.expenses.iter().find(|l| l.key == "depense:alimentation").unwrap();
+    let courses = r
+        .expenses
+        .iter()
+        .find(|l| l.key == "depense:alimentation")
+        .unwrap();
     assert_eq!(courses.amount_cents, 700_00);
     assert_eq!(courses.average_cents, Some(400_00));
     assert!(courses.unusual);
-    let loyer = r.expenses.iter().find(|l| l.key == "depense:logement").unwrap();
+    let loyer = r
+        .expenses
+        .iter()
+        .find(|l| l.key == "depense:logement")
+        .unwrap();
     assert!(!loyer.unusual);
     // Train : 200 € au lieu de 50 € ; achat jamais vu de 600 €.
-    let ops: Vec<(&str, Cents, Option<Cents>)> = r.unusual_ops.iter().map(|o| (o.label.as_str(), o.amount_cents, o.usual_cents)).collect();
+    let ops: Vec<(&str, Cents, Option<Cents>)> = r
+        .unusual_ops
+        .iter()
+        .map(|o| (o.label.as_str(), o.amount_cents, o.usual_cents))
+        .collect();
     // Courses à 700 € au lieu de 400 € : moins du double, le poste suffit.
-    assert_eq!(ops, [("MAGASIN ELECTROMENAGER", 600_00, None), ("SNCF", 200_00, Some(50_00))]);
-    let shopping = r.expenses.iter().find(|l| l.key == "depense:shopping").unwrap();
+    assert_eq!(
+        ops,
+        [
+            ("MAGASIN ELECTROMENAGER", 600_00, None),
+            ("SNCF", 200_00, Some(50_00))
+        ]
+    );
+    let shopping = r
+        .expenses
+        .iter()
+        .find(|l| l.key == "depense:shopping")
+        .unwrap();
     assert!(!shopping.unusual);
-    assert!(r.highlights.iter().any(|h| h.starts_with("Poste en hausse : courses")), "{:?}", r.highlights);
-    assert!(r.highlights.iter().any(|h| h.contains("MAGASIN ELECTROMENAGER") && h.contains("nouvelle dépense")), "{:?}", r.highlights);
+    assert!(
+        r.highlights
+            .iter()
+            .any(|h| h.starts_with("Poste en hausse : courses")),
+        "{:?}",
+        r.highlights
+    );
+    assert!(
+        r.highlights
+            .iter()
+            .any(|h| h.contains("MAGASIN ELECTROMENAGER") && h.contains("nouvelle dépense")),
+        "{:?}",
+        r.highlights
+    );
 }
 
 #[test]
 fn sans_historique_rien_n_est_inhabituel() {
-    let only_nov: Vec<OperationRow> = rows().into_iter().filter(|r| r.date >= d("2026-11-01")).collect();
+    let only_nov: Vec<OperationRow> = rows()
+        .into_iter()
+        .filter(|r| r.date >= d("2026-11-01"))
+        .collect();
     let r = run(&only_nov, &[], None);
     assert!(!r.has_history);
     assert!(r.unusual_ops.is_empty());
@@ -130,21 +186,37 @@ fn patrimoine_separe_epargne_et_marches() {
     assert_eq!(w.savings_cents, Some(450_00));
     assert_eq!(w.market_cents, Some(150_00));
     assert!((w.pct.unwrap() - 0.03).abs() < 1e-9);
-    assert!(r.highlights[0].starts_with("Ton patrimoine net a gagné 600"), "{}", r.highlights[0]);
-    assert!(r.highlights[0].contains("mis de côté"), "{}", r.highlights[0]);
+    assert!(
+        r.highlights[0].starts_with("Ton patrimoine net a gagné 600"),
+        "{}",
+        r.highlights[0]
+    );
+    assert!(r.highlights[0].contains("d'épargne"), "{}", r.highlights[0]);
 }
 
 #[test]
 fn budget_prevu_contre_reel() {
     let planned = [
-        KindAmount { kind: ExpenseKind::Alimentation, amount_cents: 450_00 },
-        KindAmount { kind: ExpenseKind::Logement, amount_cents: 900_00 },
+        KindAmount {
+            kind: ExpenseKind::Alimentation,
+            amount_cents: 450_00,
+        },
+        KindAmount {
+            kind: ExpenseKind::Logement,
+            amount_cents: 900_00,
+        },
     ];
     let r = run(&rows(), &planned, None);
     let b = r.budget.unwrap();
     assert_eq!(b.planned_cents, 1350_00);
     assert_eq!(b.over, vec![("depense:alimentation".to_string(), 250_00)]);
-    assert!(r.highlights.iter().any(|h| h.starts_with("Budget dépassé sur 1 poste")), "{:?}", r.highlights);
+    assert!(
+        r.highlights
+            .iter()
+            .any(|h| h.starts_with("Budget dépassé sur 1 poste")),
+        "{:?}",
+        r.highlights
+    );
 }
 
 #[test]
@@ -166,7 +238,11 @@ fn mois_en_cours_partiel() {
     assert_eq!(r.to, d("2026-12-05"));
     assert_eq!(r.flows.as_ref().unwrap().current.expense_cents, 80_00);
     assert!(r.unusual_ops.is_empty());
-    assert!(r.highlights.iter().any(|h| h.contains("depuis le début du mois")));
+    assert!(
+        r.highlights
+            .iter()
+            .any(|h| h.contains("depuis le début du mois"))
+    );
 }
 
 #[test]
@@ -182,14 +258,30 @@ fn une_operation_ventilee_compte_par_parts() {
     use crate::finance::split::SplitPart;
     let mut v = rows();
     // 600 € ventilés : 500 € d'électroménager, 100 € de courses.
-    let big = v.iter_mut().find(|r| r.label == "MAGASIN ELECTROMENAGER").unwrap();
+    let big = v
+        .iter_mut()
+        .find(|r| r.label == "MAGASIN ELECTROMENAGER")
+        .unwrap();
     big.category = None;
     big.splits = vec![
-        SplitPart { amount_cents: -500_00, category: OpCategory::Depense(ExpenseKind::Shopping), note: String::new() },
-        SplitPart { amount_cents: -100_00, category: OpCategory::Depense(ExpenseKind::Alimentation), note: String::new() },
+        SplitPart {
+            amount_cents: -500_00,
+            category: OpCategory::Depense(ExpenseKind::Shopping),
+            note: String::new(),
+        },
+        SplitPart {
+            amount_cents: -100_00,
+            category: OpCategory::Depense(ExpenseKind::Alimentation),
+            note: String::new(),
+        },
     ];
     let r = run(&v, &[], None);
-    let shop: Vec<Cents> = r.unusual_ops.iter().filter(|o| o.label == "MAGASIN ELECTROMENAGER").map(|o| o.amount_cents).collect();
+    let shop: Vec<Cents> = r
+        .unusual_ops
+        .iter()
+        .filter(|o| o.label == "MAGASIN ELECTROMENAGER")
+        .map(|o| o.amount_cents)
+        .collect();
     assert_eq!(shop, [500_00]);
     assert_eq!(r.flows.unwrap().current.expense_cents, 2400_00);
 }

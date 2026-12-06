@@ -117,7 +117,10 @@ pub struct Record {
 
 impl Record {
     pub fn is_empty(&self) -> bool {
-        Record { person_id: self.person_id, ..Record::default() } == *self
+        Record {
+            person_id: self.person_id,
+            ..Record::default()
+        } == *self
     }
 }
 
@@ -242,7 +245,9 @@ fn add_months(d: NaiveDate, m: u32) -> NaiveDate {
 }
 
 fn months_between(a: NaiveDate, b: NaiveDate) -> i64 {
-    (b.year() - a.year()) as i64 * 12 + b.month() as i64 - a.month() as i64 - i64::from(b.day() < a.day())
+    (b.year() - a.year()) as i64 * 12 + b.month() as i64
+        - a.month() as i64
+        - i64::from(b.day() < a.day())
 }
 
 fn c(x: f64) -> Cents {
@@ -251,7 +256,9 @@ fn c(x: f64) -> Cents {
 
 /// Revalorise un montant de l'année `year` en euros d'aujourd'hui.
 fn revalue(cents: f64, year: i32, today: NaiveDate, inflation: f64) -> f64 {
-    (year..today.year()).fold(cents, |v, y| v * (1.0 + crate::salary::inflation_of(y, inflation).0))
+    (year..today.year()).fold(cents, |v, y| {
+        v * (1.0 + crate::salary::inflation_of(y, inflation).0)
+    })
 }
 
 /// Trimestres validés par le revenu d'une année (200 heures au Smic avant 2014,
@@ -327,13 +334,22 @@ fn past(rec: &Record, ctx: &Context) -> Past {
         .map(|(y, (income, q))| {
             let p = pass(*y) as f64;
             let capped = revalue(income.min(p), *y, today, ctx.inflation);
-            (*y, Year { capped, quarters: q.unwrap_or_else(|| quarters_for(*income, p, *y)) })
+            (
+                *y,
+                Year {
+                    capped,
+                    quarters: q.unwrap_or_else(|| quarters_for(*income, p, *y)),
+                },
+            )
         })
         .collect();
     // Trimestres : le relevé (jusqu'à la fin de l'année qui précède sa date), puis les années suivantes.
     let (quarters, source) = match rec.quarters {
         Some(q) => (
-            q + years.range(statement_year..this_year).map(|(_, y)| y.quarters).sum::<u32>(),
+            q + years
+                .range(statement_year..this_year)
+                .map(|(_, y)| y.quarters)
+                .sum::<u32>(),
             "relevé",
         ),
         None => (
@@ -361,13 +377,20 @@ fn past(rec: &Record, ctx: &Context) -> Past {
             Some(
                 nominal
                     .iter()
-                    .map(|(y, (income, _))| points_for(revalue(*income, *y, today, ctx.inflation), now_pass))
+                    .map(|(y, (income, _))| {
+                        points_for(revalue(*income, *y, today, ctx.inflation), now_pass)
+                    })
                     .sum(),
             )
         }
         None => None,
     };
-    Past { years, quarters, quarters_source: source, points }
+    Past {
+        years,
+        quarters,
+        quarters_source: source,
+        points,
+    }
 }
 
 /// Revenu annuel brut pour les années à venir (euros d'aujourd'hui) et sa source.
@@ -379,7 +402,10 @@ fn future_income(rec: &Record, ctx: &Context) -> (Option<Cents>, &'static str) {
         && let Some(t) = rec.civil_servant_monthly_cents
     {
         // Le traitement indiciaire compte pour les trimestres ; les primes s'ajoutent (RAFP, non estimé).
-        return (Some(rec.annual_income_cents.unwrap_or(t * 12)), "traitement");
+        return (
+            Some(rec.annual_income_cents.unwrap_or(t * 12)),
+            "traitement",
+        );
     }
     if let Some(x) = rec.annual_income_cents {
         return (Some(x), "saisi");
@@ -405,14 +431,22 @@ struct Accrual {
     reach_required: Option<NaiveDate>,
 }
 
-fn accrue(past: &Past, future: Option<f64>, rec: &Record, ctx: &Context, stop: NaiveDate, required: u32) -> Accrual {
+fn accrue(
+    past: &Past,
+    future: Option<f64>,
+    rec: &Record,
+    ctx: &Context,
+    stop: NaiveDate,
+    required: u32,
+) -> Accrual {
     let today = ctx.today;
     let this_year = today.year();
     let now_pass = pass(this_year) as f64;
     let mut quarters = past.quarters;
     let mut capped: Vec<f64> = past.years.values().map(|y| y.capped).collect();
     let mut points = past.points;
-    let mut reach = (quarters >= required).then_some(NaiveDate::from_ymd_opt(this_year, 1, 1).unwrap_or(today));
+    let mut reach =
+        (quarters >= required).then_some(NaiveDate::from_ymd_opt(this_year, 1, 1).unwrap_or(today));
     if let Some(income) = future.filter(|x| *x > 0.0) {
         let mut y = this_year;
         loop {
@@ -426,7 +460,8 @@ fn accrue(past: &Past, future: Option<f64>, rec: &Record, ctx: &Context, stop: N
             if reach.is_none() && quarters + q >= required && q > 0 {
                 // Un trimestre est validé dès que le revenu cumulé de l'année atteint le seuil.
                 let needed = (required - quarters) as f64;
-                let month = (needed * QUARTER_SHARE_OF_PASS * now_pass / (income / 12.0)).ceil() as u32;
+                let month =
+                    (needed * QUARTER_SHARE_OF_PASS * now_pass / (income / 12.0)).ceil() as u32;
                 reach = Some(add_months(start, month.min(12)));
             }
             quarters += q;
@@ -443,7 +478,12 @@ fn accrue(past: &Past, future: Option<f64>, rec: &Record, ctx: &Context, stop: N
             }
         }
     }
-    Accrual { quarters, capped, points, reach_required: reach }
+    Accrual {
+        quarters,
+        capped,
+        points,
+        reach_required: reach,
+    }
 }
 
 fn average_best(capped: &[f64]) -> (f64, u32) {
@@ -482,7 +522,11 @@ fn claim_at(
         _ => 0,
     };
     let children = rec.children.unwrap_or(ctx.children);
-    let bonus = if children >= 3 { 1.0 + CHILDREN_BONUS } else { 1.0 };
+    let bonus = if children >= 3 {
+        1.0 + CHILDREN_BONUS
+    } else {
+        1.0
+    };
     let prorata = (acc.quarters.min(required) as f64) / required as f64;
     let now_pass = pass(ctx.today.year()) as f64;
     let base_annual = if rec.status == Status::Fonctionnaire {
@@ -493,12 +537,14 @@ fn claim_at(
         let (sam, _) = average_best(&acc.capped);
         let rate = BASE_FULL_RATE - BASE_DECOTE_PER_QUARTER * decote as f64;
         // Le maximum (50 % du PASS) s'applique avant la surcote, qui s'ajoute au-dessus.
-        (sam * rate * prorata).min(now_pass * BASE_FULL_RATE) * (1.0 + SURCOTE_PER_QUARTER * surcote as f64)
+        (sam * rate * prorata).min(now_pass * BASE_FULL_RATE)
+            * (1.0 + SURCOTE_PER_QUARTER * surcote as f64)
     } * bonus;
     // Agirc-Arrco : coefficient d'anticipation sans taux plein (1 % par trimestre manquant
     // les 12 premiers, puis 1,25 %, soit 22 % au plus).
     let aa_coef = 1.0 - (decote.min(12) as f64 * 0.01 + decote.saturating_sub(12) as f64 * 0.0125);
-    let compl_annual = acc.points.unwrap_or(0.0) * AGIRC_ARRCO_POINT_VALUE * 100.0 * aa_coef * bonus;
+    let compl_annual =
+        acc.points.unwrap_or(0.0) * AGIRC_ARRCO_POINT_VALUE * 100.0 * aa_coef * bonus;
     let other: f64 = rec.other.iter().map(|o| o.monthly_gross_cents as f64).sum();
     let base = base_annual / 12.0;
     let compl = compl_annual / 12.0;
@@ -522,17 +568,33 @@ fn claim_at(
 
 /// Net d'un montant officiel (brut converti au taux moyen des prélèvements).
 fn official_net(o: &OfficialEstimate) -> Cents {
-    if o.gross { c(o.monthly_cents as f64 * (1.0 - (BASE_SOCIAL_RATE + COMPLEMENTARY_SOCIAL_RATE) / 2.0)) } else { o.monthly_cents }
+    if o.gross {
+        c(o.monthly_cents as f64 * (1.0 - (BASE_SOCIAL_RATE + COMPLEMENTARY_SOCIAL_RATE) / 2.0))
+    } else {
+        o.monthly_cents
+    }
 }
 
 fn scale(cl: &mut Claim, k: f64) {
-    for v in [&mut cl.base_gross_cents, &mut cl.complementary_gross_cents, &mut cl.gross_cents, &mut cl.net_cents] {
+    for v in [
+        &mut cl.base_gross_cents,
+        &mut cl.complementary_gross_cents,
+        &mut cl.gross_cents,
+        &mut cl.net_cents,
+    ] {
         *v = c(*v as f64 * k);
     }
 }
 
 /// Premier âge (≥ âge légal) où la durée exigée est atteinte en travaillant jusque-là ; 67 ans au plus.
-fn full_rate_age(birth: NaiveDate, past: &Past, future: Option<f64>, rec: &Record, ctx: &Context, stop: Option<u32>) -> u32 {
+fn full_rate_age(
+    birth: NaiveDate,
+    past: &Past,
+    future: Option<f64>,
+    rec: &Record,
+    ctx: &Context,
+    stop: Option<u32>,
+) -> u32 {
     let (legal, _) = generation(birth);
     let mut a = legal.max(months_between(birth, ctx.today).max(0) as u32);
     while a < FULL_RATE_AGE_MONTHS {
@@ -637,8 +699,10 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
     ages.sort_unstable();
     ages.dedup();
     let chosen_age = rec.claim_age_months.map_or(full, |x| x.max(first));
-    let mut claims: Vec<Claim> =
-        ages.iter().map(|&a| claim_at(birth, &p, future, rec, ctx, a, stop_rec.unwrap_or(a))).collect();
+    let mut claims: Vec<Claim> = ages
+        .iter()
+        .map(|&a| claim_at(birth, &p, future, rec, ctx, a, stop_rec.unwrap_or(a)))
+        .collect();
 
     // Étalonnage sur l'estimation officielle la plus proche du départ retenu.
     let mut calibration = None;
@@ -649,7 +713,15 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
         .min_by_key(|o| (o.age_months as i64 - chosen_age as i64).abs());
     if let Some(o) = official {
         // L'estimation officielle suppose une activité poursuivie jusqu'au départ.
-        let at = claim_at(birth, &p, future, rec, ctx, o.age_months, rec.stop_age_months.unwrap_or(o.age_months));
+        let at = claim_at(
+            birth,
+            &p,
+            future,
+            rec,
+            ctx,
+            o.age_months,
+            rec.stop_age_months.unwrap_or(o.age_months),
+        );
         let k = official_net(o) as f64 / at.net_cents.max(1) as f64;
         if (0.4..=2.5).contains(&k) {
             calibration = Some(k);
@@ -664,7 +736,11 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             ));
         }
         for cl in claims.iter_mut().filter(|_| stop_override.is_none()) {
-            if let Some(o) = rec.official.iter().find(|o| (o.age_months as i64 - cl.age_months as i64).abs() <= 1) {
+            if let Some(o) = rec
+                .official
+                .iter()
+                .find(|o| (o.age_months as i64 - cl.age_months as i64).abs() <= 1)
+            {
                 let net = official_net(o);
                 let k = net as f64 / cl.net_cents.max(1) as f64;
                 scale(cl, k);
@@ -673,7 +749,11 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             }
         }
     }
-    let chosen = claims.iter().find(|c| c.age_months == chosen_age).cloned().unwrap_or_else(|| claims[0].clone());
+    let chosen = claims
+        .iter()
+        .find(|c| c.age_months == chosen_age)
+        .cloned()
+        .unwrap_or_else(|| claims[0].clone());
 
     // Ce qui manque, ce qu'il faut savoir.
     let has_statement = rec.quarters.is_some() || !rec.incomes.is_empty();
@@ -693,10 +773,21 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             },
         });
     }
-    if !has_statement && rec.career_start_year.is_none() && ctx.payslip_years.len() < 3 && rec.official.is_empty() {
-        missing.push(Missing { field: "career_start", label: "Indique l'année de ton premier emploi.".into() });
+    if !has_statement
+        && rec.career_start_year.is_none()
+        && ctx.payslip_years.len() < 3
+        && rec.official.is_empty()
+    {
+        missing.push(Missing {
+            field: "career_start",
+            label: "Indique l'année de ton premier emploi.".into(),
+        });
     }
-    if rec.status == Status::Salarie && rec.agirc_arrco_points.is_none() && has_statement && rec.official.is_empty() {
+    if rec.status == Status::Salarie
+        && rec.agirc_arrco_points.is_none()
+        && has_statement
+        && rec.official.is_empty()
+    {
         missing.push(Missing { field: "points", label: "Ajoute tes points Agirc-Arrco (relevé de carrière, partie « Retraite complémentaire »).".into() });
     }
     if rec.status == Status::Independant && rec.other.is_empty() && rec.official.is_empty() {
@@ -711,7 +802,11 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
     if chosen.full_rate && rec.status == Status::Salarie && chosen.complementary_gross_cents > 0 {
         notes.push("La complémentaire Agirc-Arrco n'a plus de malus depuis décembre 2023 : partir au taux plein ne la réduit pas.".into());
     }
-    if rec.status != Status::Fonctionnaire && chosen.base_gross_cents > 0 && chosen.base_gross_cents < 900_00 && chosen.full_rate {
+    if rec.status != Status::Fonctionnaire
+        && chosen.base_gross_cents > 0
+        && chosen.base_gross_cents < 900_00
+        && chosen.full_rate
+    {
         notes.push("Une petite pension de base au taux plein peut être relevée par le minimum contributif (environ 750 à 900 € par mois selon la durée cotisée).".into());
     }
     let confidence = if calibration.is_some() || chosen.official {
@@ -722,7 +817,14 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
         Confidence::Approximative
     };
     let (sam, years_counted) = {
-        let acc = accrue(&p, future, rec, ctx, add_months(birth, stop_rec.unwrap_or(chosen_age).min(chosen_age)).max(ctx.today), required);
+        let acc = accrue(
+            &p,
+            future,
+            rec,
+            ctx,
+            add_months(birth, stop_rec.unwrap_or(chosen_age).min(chosen_age)).max(ctx.today),
+            required,
+        );
         average_best(&acc.capped)
     };
     let replacement_rate = future
@@ -756,7 +858,11 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
 /// « 62 ans et 9 mois ».
 pub fn age_label(months: u32) -> String {
     let (y, m) = (months / 12, months % 12);
-    if m == 0 { format!("{y} ans") } else { format!("{y} ans et {m} mois") }
+    if m == 0 {
+        format!("{y} ans")
+    } else {
+        format!("{y} ans et {m} mois")
+    }
 }
 
 // ------------------------------------------------------------------ foyer
@@ -803,7 +909,9 @@ pub fn plan(rec: &Record, ctx: &Context) -> Option<PensionPlan> {
     if !e.already_retired {
         let last = add_months(birth, e.chosen.age_months).year();
         for y in ctx.today.year()..=last.min(ctx.today.year() + 45) {
-            let stop = NaiveDate::from_ymd_opt(y, 1, 1).unwrap_or(ctx.today).max(ctx.today);
+            let stop = NaiveDate::from_ymd_opt(y, 1, 1)
+                .unwrap_or(ctx.today)
+                .max(ctx.today);
             if let Some(cl) = claim_if_stopping(rec, ctx, stop) {
                 if_stopping.push((
                     y,
@@ -818,13 +926,21 @@ pub fn plan(rec: &Record, ctx: &Context) -> Option<PensionPlan> {
             }
         }
     }
-    Some(PensionPlan { person_id: rec.person_id, planned, if_stopping })
+    Some(PensionPlan {
+        person_id: rec.person_id,
+        planned,
+        if_stopping,
+    })
 }
 
 impl PensionPlan {
     /// Flux si l'activité s'arrête l'année `year` (au-delà du départ prévu : le départ prévu).
     pub fn stopping_in(&self, year: i32) -> &PensionStream {
-        self.if_stopping.iter().find(|(y, _)| *y == year).map(|(_, s)| s).unwrap_or(&self.planned)
+        self.if_stopping
+            .iter()
+            .find(|(y, _)| *y == year)
+            .map(|(_, s)| s)
+            .unwrap_or(&self.planned)
     }
 }
 
@@ -832,18 +948,34 @@ impl PensionPlan {
 /// `spending` (euros d'aujourd'hui) indéfiniment, quand des pensions prennent
 /// le relais : dépenses entières jusqu'au premier départ, puis la part non
 /// couverte, et la règle de retrait au-delà du dernier départ.
-pub fn required_capital(spending: f64, withdrawal_rate: f64, real_return: f64, at: NaiveDate, pensions: &[&PensionStream]) -> f64 {
+pub fn required_capital(
+    spending: f64,
+    withdrawal_rate: f64,
+    real_return: f64,
+    at: NaiveDate,
+    pensions: &[&PensionStream],
+) -> f64 {
     if withdrawal_rate <= 0.0 {
         return 0.0;
     }
-    let total: f64 = pensions.iter().map(|p| p.monthly_net_cents as f64 * 12.0).sum();
-    let last = pensions.iter().map(|p| months_between(at, p.start).max(0)).max().unwrap_or(0);
+    let total: f64 = pensions
+        .iter()
+        .map(|p| p.monthly_net_cents as f64 * 12.0)
+        .sum();
+    let last = pensions
+        .iter()
+        .map(|p| months_between(at, p.start).max(0))
+        .max()
+        .unwrap_or(0);
     let rm = (1.0 + real_return).powf(1.0 / 12.0) - 1.0;
     let mut pv = 0.0;
     let mut disc = 1.0;
     for m in 0..last {
-        let paid: f64 =
-            pensions.iter().filter(|p| months_between(at, p.start) <= m).map(|p| p.monthly_net_cents as f64 * 12.0).sum();
+        let paid: f64 = pensions
+            .iter()
+            .filter(|p| months_between(at, p.start) <= m)
+            .map(|p| p.monthly_net_cents as f64 * 12.0)
+            .sum();
         pv += ((spending - paid) / 12.0).max(0.0) * disc;
         disc /= 1.0 + rm;
     }

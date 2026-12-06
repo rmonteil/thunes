@@ -9,11 +9,18 @@ fn main() {
     let why = args.iter().any(|a| a == "--why");
     for path in args.iter().filter(|a| !a.starts_with("--")) {
         let bytes = std::fs::read(path).expect("lecture du fichier");
-        let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = std::path::Path::new(path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
         if show_lines {
             match thunes_core::salary::pdf::read_lines(&bytes) {
                 Ok((lines, ocr)) => {
-                    println!("--- {name} ({} lignes{})", lines.len(), if ocr { ", OCR" } else { "" });
+                    println!(
+                        "--- {name} ({} lignes{})",
+                        lines.len(),
+                        if ocr { ", OCR" } else { "" }
+                    );
                     for l in &lines {
                         println!("{:>4} {:6.1} | {}", l.page, l.y, l.text());
                     }
@@ -33,7 +40,11 @@ fn main() {
                     println!(
                         "{name} | {} | {} | {} | facultatifs manquants : {:?} | notes : {:?}",
                         p.month,
-                        if reasons.is_empty() { "ENREGISTRÉ" } else { "À VÉRIFIER" },
+                        if reasons.is_empty() {
+                            "ENREGISTRÉ"
+                        } else {
+                            "À VÉRIFIER"
+                        },
                         reasons.join(" / "),
                         p.missing_details(),
                         d.notes
@@ -43,7 +54,10 @@ fn main() {
             Ok(drafts) if brief => {
                 for d in drafts {
                     let p = &d.payslip;
-                    let e = |c: Option<i64>| c.map(|v| format!("{:.2}", v as f64 / 100.0)).unwrap_or_else(|| "-".into());
+                    let e = |c: Option<i64>| {
+                        c.map(|v| format!("{:.2}", v as f64 / 100.0))
+                            .unwrap_or_else(|| "-".into())
+                    };
                     println!(
                         "{name} | {} | {} | brut {} | net payé {} | avant impôt {} | imposable {} | PAS {} | coût {} | {}{} | {ms} ms",
                         p.month,

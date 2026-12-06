@@ -52,9 +52,25 @@ fn detect_columns(header: &[String]) -> Columns {
                 Some(_) if !value_date && h.contains("op") => c.date = Some(i),
                 _ => {}
             }
-        } else if is(&["accountnum", "numerocompte", "numerodecompte", "numcompte", "n°compte", "n°decompte", "iban"]) {
+        } else if is(&[
+            "accountnum",
+            "numerocompte",
+            "numerodecompte",
+            "numcompte",
+            "n°compte",
+            "n°decompte",
+            "iban",
+        ]) {
             c.account_num = Some(i);
-        } else if is(&["accountlabel", "intitulecompte", "intituleducompte", "nomcompte", "nomducompte", "libellecompte", "libelleducompte"]) {
+        } else if is(&[
+            "accountlabel",
+            "intitulecompte",
+            "intituleducompte",
+            "nomcompte",
+            "nomducompte",
+            "libellecompte",
+            "libelleducompte",
+        ]) {
             c.account_label = Some(i);
         } else if is(&["franc"]) {
             // ancienne colonne « Montant(FRANCS) » de La Banque Postale : vide ou en double
@@ -73,11 +89,23 @@ fn detect_columns(header: &[String]) -> Columns {
             c.debit = c.debit.or(Some(i));
         } else if is(&["credit"]) {
             c.credit = c.credit.or(Some(i));
-        } else if is(&["montant", "amount", "somme"]) || ["value", "eur", "euros", "mouvement", "mouvements"].contains(&h.as_str()) {
+        } else if is(&["montant", "amount", "somme"])
+            || ["value", "eur", "euros", "mouvement", "mouvements"].contains(&h.as_str())
+        {
             c.amount = c.amount.or(Some(i));
         } else if is(&["valorisation", "valeur", "encours"]) {
             value_col = value_col.or(Some(i));
-        } else if is(&["libelle", "label", "description", "intitule", "nature", "detail", "memo", "commentaire", "comment"]) {
+        } else if is(&[
+            "libelle",
+            "label",
+            "description",
+            "intitule",
+            "nature",
+            "detail",
+            "memo",
+            "commentaire",
+            "comment",
+        ]) {
             // libellé principal d'abord ; les commentaires complètent
             c.label.push(i);
         }
@@ -101,15 +129,23 @@ fn detect_columns(header: &[String]) -> Columns {
 
 fn looks_like_header(row: &[String]) -> bool {
     let c = detect_columns(row);
-    c.date.is_some() && (c.amount.is_some() || c.debit.is_some() || c.credit.is_some() || c.balance.is_some())
+    c.date.is_some()
+        && (c.amount.is_some() || c.debit.is_some() || c.credit.is_some() || c.balance.is_some())
 }
 
 fn detect_delimiter(content: &str) -> u8 {
-    let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).take(40).collect();
+    let lines: Vec<&str> = content
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .take(40)
+        .collect();
     let mut best = (b';', 0usize);
     for d in *b";\t,|" {
         // nombre de lignes qui ont au moins 2 séparateurs
-        let score = lines.iter().filter(|l| l.bytes().filter(|&b| b == d).count() >= 2).count();
+        let score = lines
+            .iter()
+            .filter(|l| l.bytes().filter(|&b| b == d).count() >= 2)
+            .count();
         if score > best.1 {
             best = (d, score);
         }
@@ -123,7 +159,9 @@ fn detect_delimiter(content: &str) -> u8 {
 pub fn parse(content: &str) -> Result<Parsed> {
     let mut all = parse_all(content)?;
     let n = all.len();
-    let best = (0..n).max_by_key(|&i| (all[i].operations.len(), std::cmp::Reverse(i))).unwrap_or(0);
+    let best = (0..n)
+        .max_by_key(|&i| (all[i].operations.len(), std::cmp::Reverse(i)))
+        .unwrap_or(0);
     let mut p = all.swap_remove(best);
     if n > 1 {
         p.notes.push(format!(
@@ -176,7 +214,13 @@ pub fn parse_all(content: &str) -> Result<Vec<Parsed>> {
         }
     }
     if groups.len() <= 1 {
-        return Ok(vec![parse_section(header, &cols, &rows[..header_at], &data, &normalized_all)]);
+        return Ok(vec![parse_section(
+            header,
+            &cols,
+            &rows[..header_at],
+            &data,
+            &normalized_all,
+        )]);
     }
     Ok(groups
         .into_iter()
@@ -193,12 +237,19 @@ fn parse_section(
     data: &[&Vec<String>],
     normalized_all: &str,
 ) -> Parsed {
-    let mut p = Parsed { format: "CSV".into(), ..Default::default() };
+    let mut p = Parsed {
+        format: "CSV".into(),
+        ..Default::default()
+    };
     let header_norm: Vec<String> = header.iter().map(|h| normalize(h)).collect();
-    if header_norm.iter().any(|h| h == "accountbalance" || h == "dateop" || h == "categorie parente") {
+    if header_norm
+        .iter()
+        .any(|h| h == "accountbalance" || h == "dateop" || h == "categorie parente")
+    {
         p.format = "CSV BoursoBank".into();
         p.institution = Some("BoursoBank".into());
-    } else if normalized_all.contains("compte tenu en") || normalized_all.contains("banque postale") {
+    } else if normalized_all.contains("compte tenu en") || normalized_all.contains("banque postale")
+    {
         p.format = "CSV La Banque Postale".into();
         p.institution = Some("La Banque Postale".into());
     } else {
@@ -209,8 +260,15 @@ fn parse_section(
     let mut preamble_balance = None;
     let mut preamble_date = None;
     for row in preamble {
-        let Some(key) = row.first().map(|k| normalize(k)) else { continue };
-        let value = row.iter().skip(1).find(|v| !v.is_empty()).cloned().unwrap_or_default();
+        let Some(key) = row.first().map(|k| normalize(k)) else {
+            continue;
+        };
+        let value = row
+            .iter()
+            .skip(1)
+            .find(|v| !v.is_empty())
+            .cloned()
+            .unwrap_or_default();
         if key.contains("solde") && !key.contains("franc") {
             preamble_balance = parse_amount(&value).map(|c| (c, row.join(" ; ")));
             if let Some(d) = row.iter().find_map(|v| parse_date(v)) {
@@ -267,28 +325,50 @@ fn parse_section(
                 continue;
             };
             let invested = parse_amount(get(row, cols.invested));
-            series.push(SeriesRow { date, value, label, invested, evidence: row.join(" ; ") });
+            series.push(SeriesRow {
+                date,
+                value,
+                label,
+                invested,
+                evidence: row.join(" ; "),
+            });
             continue;
         }
-        let amount = match (cols.amount, parse_amount(get(row, cols.debit)), parse_amount(get(row, cols.credit))) {
+        let amount = match (
+            cols.amount,
+            parse_amount(get(row, cols.debit)),
+            parse_amount(get(row, cols.credit)),
+        ) {
             (Some(_), _, _) => parse_amount(get(row, cols.amount)),
-            (None, d, c) if d.is_some() || c.is_some() => Some(c.unwrap_or(0).abs() - d.unwrap_or(0).abs()),
+            (None, d, c) if d.is_some() || c.is_some() => {
+                Some(c.unwrap_or(0).abs() - d.unwrap_or(0).abs())
+            }
             _ => None,
         };
         let Some(amount) = amount else {
             skipped += 1;
             continue;
         };
-        p.operations.push(ParsedOp { date, label, amount_cents: amount });
+        p.operations.push(ParsedOp {
+            date,
+            label,
+            amount_cents: amount,
+        });
         if let Some(b) = balance {
             *account_balance_col.entry(b).or_default() += 1;
             row_balances.push((date, b, row.join(" ; ")));
             chain_rows.push((amount, b));
-            value_rows.push((parse_date(get(row, cols.value_date)).unwrap_or(date), amount, b));
+            value_rows.push((
+                parse_date(get(row, cols.value_date)).unwrap_or(date),
+                amount,
+                b,
+            ));
         }
     }
     if skipped > 0 {
-        p.notes.push(format!("{skipped} ligne(s) ignorée(s) : date ou montant illisible."));
+        p.notes.push(format!(
+            "{skipped} ligne(s) ignorée(s) : date ou montant illisible."
+        ));
     }
     if valuation_series {
         read_series(&mut p, series, cols);
@@ -299,26 +379,46 @@ fn parse_section(
     // Solde de fin de chaque journée, en supposant le fichier trié par date.
     let by_day: BTreeMap<NaiveDate, (i64, String)> = {
         let chronological = row_balances.first().map(|r| r.0) <= row_balances.last().map(|r| r.0);
-        let iter: Box<dyn Iterator<Item = &(NaiveDate, i64, String)>> =
-            if chronological { Box::new(row_balances.iter()) } else { Box::new(row_balances.iter().rev()) };
+        let iter: Box<dyn Iterator<Item = &(NaiveDate, i64, String)>> = if chronological {
+            Box::new(row_balances.iter())
+        } else {
+            Box::new(row_balances.iter().rev())
+        };
         iter.map(|(d, v, e)| (*d, (*v, e.clone()))).collect()
     };
     // Ces soldes de fin de journée se rejoignent-ils par les opérations ?
-    let days_consistent = by_day.iter().zip(by_day.iter().skip(1)).all(|((d1, (v1, _)), (d2, (v2, _)))| {
-        let between: Cents = p.operations.iter().filter(|o| o.date > *d1 && o.date <= *d2).map(|o| o.amount_cents).sum();
-        v1 + between == *v2
-    });
+    let days_consistent =
+        by_day
+            .iter()
+            .zip(by_day.iter().skip(1))
+            .all(|((d1, (v1, _)), (d2, (v2, _)))| {
+                let between: Cents = p
+                    .operations
+                    .iter()
+                    .filter(|o| o.date > *d1 && o.date <= *d2)
+                    .map(|o| o.amount_cents)
+                    .sum();
+                v1 + between == *v2
+            });
     if account_balance_col.len() == 1 && row_balances.len() > 1 {
         // BoursoBank : la même valeur sur chaque ligne = solde du compte au moment de l'export.
         let (date, value, evidence) = row_balances[0].clone();
         let date = last_op.unwrap_or(date);
-        p.balances.push(StatedBalance { date, value_cents: value, kind: BalanceKind::Closing, evidence, date_guessed: true });
+        p.balances.push(StatedBalance {
+            date,
+            value_cents: value,
+            kind: BalanceKind::Closing,
+            evidence,
+            date_guessed: true,
+        });
         p.notes.push(
             "Le solde de ce fichier est celui du jour de l'export. Il est rattaché à la dernière opération : \
              si ta période s'arrête avant aujourd'hui, corrige le solde de fin ci-dessous."
                 .into(),
         );
-    } else if !days_consistent && cols.value_date.is_some() && row_balances.len() == p.operations.len()
+    } else if !days_consistent
+        && cols.value_date.is_some()
+        && row_balances.len() == p.operations.len()
         && let Some((value, evidence)) = value_day_closing(&value_rows, &row_balances)
     {
         // Soldes de fin de journée en date de valeur, qui se rejoignent tous par
@@ -326,7 +426,13 @@ fn parse_section(
         // du jour où elles ont été faites ; seul le dernier solde, qui suit
         // toutes les opérations, sert de point de départ.
         let date = last_op.expect("au moins une opération");
-        p.balances.push(StatedBalance { date, value_cents: value, kind: BalanceKind::Closing, evidence, date_guessed: false });
+        p.balances.push(StatedBalance {
+            date,
+            value_cents: value,
+            kind: BalanceKind::Closing,
+            evidence,
+            date_guessed: false,
+        });
         p.notes.push(format!(
             "Les soldes du fichier sont ceux de fin de journée en date de valeur. Ils se rejoignent tous au centime par les \
              {} opérations : aucune ne manque. Le dernier sert de point de départ pour reconstituer l'historique.",
@@ -343,7 +449,13 @@ fn parse_section(
         // les opérations, est rattaché à une date, celle de la dernière opération.
         let (_, value, evidence) = row_balances[last].clone();
         let date = last_op.unwrap_or(row_balances[last].0);
-        p.balances.push(StatedBalance { date, value_cents: value, kind: BalanceKind::Closing, evidence, date_guessed: false });
+        p.balances.push(StatedBalance {
+            date,
+            value_cents: value,
+            kind: BalanceKind::Closing,
+            evidence,
+            date_guessed: false,
+        });
         p.notes.push(format!(
             "Les soldes du fichier s'enchaînent au centime d'une opération à l'autre ({} opérations) : aucune ne manque. \
              Le solde après la dernière opération sert de point de départ pour reconstituer l'historique.",
@@ -353,14 +465,26 @@ fn parse_section(
         if days_consistent || cols.value_date.is_none() {
             // Solde courant ligne à ligne : on garde le solde de fin de chaque journée.
             for (date, (value, evidence)) in by_day {
-                p.balances.push(StatedBalance { date, value_cents: value, kind: BalanceKind::Closing, evidence, date_guessed: false });
+                p.balances.push(StatedBalance {
+                    date,
+                    value_cents: value,
+                    kind: BalanceKind::Closing,
+                    evidence,
+                    date_guessed: false,
+                });
             }
         } else {
             // Soldes intermédiaires qu'on ne sait pas raccorder aux opérations
             // (date de valeur, ordre du fichier…) : seul le plus récent est repris.
             let (_, (value, evidence)) = by_day.into_iter().next_back().expect("au moins un solde");
             let date = last_op.expect("au moins une opération");
-            p.balances.push(StatedBalance { date, value_cents: value, kind: BalanceKind::Closing, evidence, date_guessed: true });
+            p.balances.push(StatedBalance {
+                date,
+                value_cents: value,
+                kind: BalanceKind::Closing,
+                evidence,
+                date_guessed: true,
+            });
             p.notes.push(
                 "Les soldes intermédiaires du fichier ne se raccordent pas aux dates des opérations : seul le plus récent \
                  est repris, rattaché à la dernière opération. Vérifie-le avec le solde affiché par ta banque."
@@ -370,9 +494,18 @@ fn parse_section(
     } else if let Some((value, evidence)) = preamble_balance {
         let (date, guessed) = match preamble_date {
             Some(d) => (d, false),
-            None => (last_op.unwrap_or_else(|| chrono::Local::now().date_naive()), true),
+            None => (
+                last_op.unwrap_or_else(|| chrono::Local::now().date_naive()),
+                true,
+            ),
         };
-        p.balances.push(StatedBalance { date, value_cents: value, kind: BalanceKind::Closing, evidence, date_guessed: guessed });
+        p.balances.push(StatedBalance {
+            date,
+            value_cents: value,
+            kind: BalanceKind::Closing,
+            evidence,
+            date_guessed: guessed,
+        });
         if guessed {
             p.notes.push("Le solde indiqué en tête de fichier n'a pas de date : il est rattaché à la dernière opération.".into());
         }
@@ -382,7 +515,10 @@ fn parse_section(
 
 /// Soldes de fin de journée en date de valeur : s'ils se rejoignent tous
 /// par les montants des opérations, le dernier (avec sa ligne) ; sinon rien.
-fn value_day_closing(rows: &[(NaiveDate, Cents, Cents)], evidence: &[(NaiveDate, i64, String)]) -> Option<(Cents, String)> {
+fn value_day_closing(
+    rows: &[(NaiveDate, Cents, Cents)],
+    evidence: &[(NaiveDate, i64, String)],
+) -> Option<(Cents, String)> {
     let mut by_day: BTreeMap<NaiveDate, (Cents, Cents, usize)> = BTreeMap::new(); // somme, solde, ligne
     for (i, &(d, amount, balance)) in rows.iter().enumerate() {
         let e = by_day.entry(d).or_insert((0, balance, i));
@@ -419,7 +555,8 @@ fn chain_end(rows: &[(Cents, Cents)]) -> Option<usize> {
         return Some(n - 1);
     }
     // autre ordre : on suit la chaîne d'un solde à l'autre
-    let mut by_before: std::collections::HashMap<Cents, Vec<usize>> = std::collections::HashMap::new();
+    let mut by_before: std::collections::HashMap<Cents, Vec<usize>> =
+        std::collections::HashMap::new();
     let mut balances: std::collections::HashMap<Cents, usize> = std::collections::HashMap::new();
     for (i, &(amount, after)) in rows.iter().enumerate() {
         by_before.entry(after - amount).or_default().push(i);
@@ -434,7 +571,11 @@ fn chain_end(rows: &[(Cents, Cents)]) -> Option<usize> {
     let mut cur = start;
     used[cur] = true;
     for _ in 1..n {
-        let next = by_before.get(&rows[cur].1)?.iter().copied().find(|&j| !used[j])?;
+        let next = by_before
+            .get(&rows[cur].1)?
+            .iter()
+            .copied()
+            .find(|&j| !used[j])?;
         used[next] = true;
         cur = next;
     }
@@ -445,7 +586,12 @@ fn chain_end(rows: &[(Cents, Cents)]) -> Option<usize> {
 /// suggéré par la banque, commentaire). Une colonne qui ne fait que répéter
 /// une autre (« CHQ. N.123 » et « Chq. N.123 ») n'est pas reprise.
 fn join_labels<'a>(parts: impl Iterator<Item = &'a str>) -> String {
-    let key = |s: &str| normalize(s).chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let key = |s: &str| {
+        normalize(s)
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+    };
     let mut kept: Vec<(&str, String)> = Vec::new();
     for part in parts.map(str::trim).filter(|s| !s.is_empty()) {
         let k = key(part);
@@ -459,7 +605,10 @@ fn join_labels<'a>(parts: impl Iterator<Item = &'a str>) -> String {
         }
         kept.push((part, k));
     }
-    kept.into_iter().map(|(s, _)| s).collect::<Vec<_>>().join(" · ")
+    kept.into_iter()
+        .map(|(s, _)| s)
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// Ligne d'un fichier sans colonne de montant : une date et une valeur.
@@ -498,7 +647,11 @@ fn read_series(p: &mut Parsed, mut rows: Vec<SeriesRow>, cols: &Columns) {
                     first_day_ops += 1;
                     continue;
                 }
-                p.operations.push(ParsedOp { date: cur.date, label: cur.label.clone(), amount_cents: cur.value - prev.value });
+                p.operations.push(ParsedOp {
+                    date: cur.date,
+                    label: cur.label.clone(),
+                    amount_cents: cur.value - prev.value,
+                });
             }
             let mut by_day: BTreeMap<NaiveDate, &SeriesRow> = BTreeMap::new();
             for r in &rows {
@@ -523,7 +676,11 @@ fn read_series(p: &mut Parsed, mut rows: Vec<SeriesRow>, cols: &Columns) {
         } else {
             p.format = format!("{} (relevé d'opérations)", p.format);
             for r in rows {
-                p.operations.push(ParsedOp { date: r.date, label: r.label, amount_cents: r.value });
+                p.operations.push(ParsedOp {
+                    date: r.date,
+                    label: r.label,
+                    amount_cents: r.value,
+                });
             }
             p.notes.push(
                 "Plusieurs lignes le même jour avec un libellé : la colonne de valeurs est lue comme le montant de chaque \
@@ -535,7 +692,11 @@ fn read_series(p: &mut Parsed, mut rows: Vec<SeriesRow>, cols: &Columns) {
     }
     for r in rows {
         if let Some(inv) = r.invested {
-            p.invested.push(StatedInvested { date: r.date, cents: inv, evidence: r.evidence.clone() });
+            p.invested.push(StatedInvested {
+                date: r.date,
+                cents: inv,
+                evidence: r.evidence.clone(),
+            });
         }
         p.balances.push(StatedBalance {
             date: r.date,
@@ -589,7 +750,13 @@ mod tests {
     fn debit_credit_and_running_balance() {
         let csv = "Date,Libellé,Débit,Crédit,Solde\n01/10/2026,A,10.00,,990.00\n02/10/2026,B,,20.00,1010.00\n02/10/2026,C,5.00,,1005.00\n";
         let p = parse(csv).unwrap();
-        assert_eq!(p.operations.iter().map(|o| o.amount_cents).collect::<Vec<_>>(), vec![-1000, 2000, -500]);
+        assert_eq!(
+            p.operations
+                .iter()
+                .map(|o| o.amount_cents)
+                .collect::<Vec<_>>(),
+            vec![-1000, 2000, -500]
+        );
         assert_eq!(p.balances.len(), 2);
         assert_eq!(p.balances[1].value_cents, 100500);
     }
@@ -605,7 +772,11 @@ mod tests {
 
     fn no_same_day_warning(p: &Parsed) {
         let a = super::super::analyze(p, &[], &[], None, None, d("2026-12-04"));
-        assert!(!a.checks.iter().any(|c| c.title.contains("même date")), "{:?}", a.checks);
+        assert!(
+            !a.checks.iter().any(|c| c.title.contains("même date")),
+            "{:?}",
+            a.checks
+        );
     }
 
     #[test]
@@ -626,7 +797,13 @@ mod tests {
         let raw = b"Num\xe9ro Compte   ;1234567A020\r\nType   ;Livret A\r\nCompte tenu en   ;euros\r\nDate   ;04/12/2026\r\nSolde (EUROS)   ;5 432,10\r\nSolde (FRANCS)   ;35 631,58\r\n\r\nDate;Libell\xe9;Montant(EUROS);Montant(FRANCS)\r\n02/12/2026;\"VIREMENT DE M. X\";100,00;\r\n02/12/2026;\"VIREMENT POUR M. X\";-40,00;\r\n01/12/2026;\"VIREMENT DE M. X\";20,00;\r\n";
         let p = super::super::parse("releve-livret-a.csv", raw).unwrap();
         assert_eq!(p.format, "CSV La Banque Postale");
-        assert_eq!(p.operations.iter().map(|o| o.amount_cents).collect::<Vec<_>>(), vec![10000, -4000, 2000]);
+        assert_eq!(
+            p.operations
+                .iter()
+                .map(|o| o.amount_cents)
+                .collect::<Vec<_>>(),
+            vec![10000, -4000, 2000]
+        );
         assert_eq!(p.balances.len(), 1);
         assert_eq!(p.balances[0].value_cents, 543210);
         no_same_day_warning(&p);
@@ -637,15 +814,30 @@ mod tests {
         // du plus récent au plus ancien, deux opérations le 02/12
         let csv = "Date;Libellé;Solde\n02/12/2026;RETRAIT;1 050,00\n02/12/2026;VERSEMENT;1 100,00\n01/12/2026;VERSEMENT;1 000,00\n30/11/2026;OUVERTURE;900,00\n";
         let p = parse(csv).unwrap();
-        assert_eq!(p.operations.iter().map(|o| (o.date, o.amount_cents)).collect::<Vec<_>>(), vec![
-            (d("2026-12-01"), 10000),
-            (d("2026-12-02"), 10000),
-            (d("2026-12-02"), -5000),
-        ]);
+        assert_eq!(
+            p.operations
+                .iter()
+                .map(|o| (o.date, o.amount_cents))
+                .collect::<Vec<_>>(),
+            vec![
+                (d("2026-12-01"), 10000),
+                (d("2026-12-02"), 10000),
+                (d("2026-12-02"), -5000),
+            ]
+        );
         assert_eq!(p.operations[2].label, "RETRAIT");
-        assert_eq!(p.balances.iter().map(|b| b.value_cents).collect::<Vec<_>>(), vec![90000, 100000, 105000]);
+        assert_eq!(
+            p.balances.iter().map(|b| b.value_cents).collect::<Vec<_>>(),
+            vec![90000, 100000, 105000]
+        );
         let a = super::super::analyze(&p, &[], &[], None, None, d("2026-12-04"));
-        assert!(!a.checks.iter().any(|c| c.title.contains("même date") || c.title.contains("incohérent")), "{:?}", a.checks);
+        assert!(
+            !a.checks
+                .iter()
+                .any(|c| c.title.contains("même date") || c.title.contains("incohérent")),
+            "{:?}",
+            a.checks
+        );
         assert_eq!(a.valuations.last().unwrap().value_cents, 105000);
         assert_eq!(a.valuations.first().unwrap().value_cents, 90000);
     }
@@ -658,7 +850,13 @@ mod tests {
         assert!(p.balances.is_empty());
         let csv = "Date;Libellé;Valeur;Solde\n02/12/2026;VERSEMENT;100,00;1 100,00\n02/12/2026;RETRAIT;-30,00;1 070,00\n";
         let p = parse(csv).unwrap();
-        assert_eq!(p.operations.iter().map(|o| o.amount_cents).collect::<Vec<_>>(), vec![10000, -3000]);
+        assert_eq!(
+            p.operations
+                .iter()
+                .map(|o| o.amount_cents)
+                .collect::<Vec<_>>(),
+            vec![10000, -3000]
+        );
         assert_eq!(p.balances.len(), 1);
         assert_eq!(p.balances[0].value_cents, 107000);
     }
@@ -667,7 +865,13 @@ mod tests {
     fn signed_debit_credit_column() {
         let csv = "Date;Libellé;Débit/Crédit\n02/12/2026;A;-10,00\n03/12/2026;B;25,00\n";
         let p = parse(csv).unwrap();
-        assert_eq!(p.operations.iter().map(|o| o.amount_cents).collect::<Vec<_>>(), vec![-1000, 2500]);
+        assert_eq!(
+            p.operations
+                .iter()
+                .map(|o| o.amount_cents)
+                .collect::<Vec<_>>(),
+            vec![-1000, 2500]
+        );
     }
 
     /// Export BoursoBank en français : deux colonnes « Solde » (montant, puis
@@ -687,27 +891,50 @@ mod tests {
         assert_eq!(all.len(), 2, "un compte par numéro");
         let p = &all[0];
         assert_eq!(p.format, "CSV BoursoBank");
-        assert_eq!(p.account_hint.as_deref(), Some("CPT COURANT CAMILLE 00040111111"));
         assert_eq!(
-            p.operations.iter().map(|o| (o.label.as_str(), o.amount_cents)).collect::<Vec<_>>(),
+            p.account_hint.as_deref(),
+            Some("CPT COURANT CAMILLE 00040111111")
+        );
+        assert_eq!(
+            p.operations
+                .iter()
+                .map(|o| (o.label.as_str(), o.amount_cents))
+                .collect::<Vec<_>>(),
             vec![
                 ("CHQ. N.1000001", -12000),
                 ("CARTE 28/11/26 G20 CB*1234 · Supermarchés G20", -894),
                 ("VIR SEPA ACME · novembre", 321000),
             ]
         );
-        assert!(!p.operations.iter().any(|o| o.label.contains("CPT COURANT")), "le nom du compte n'est pas un libellé");
+        assert!(
+            !p.operations.iter().any(|o| o.label.contains("CPT COURANT")),
+            "le nom du compte n'est pas un libellé"
+        );
         // soldes de fin de journée : la ligne la plus récente du jour
-        assert_eq!(p.balances.iter().map(|b| (b.date, b.value_cents)).collect::<Vec<_>>(), vec![
-            (d("2026-11-28"), 241894),
-            (d("2026-11-30"), 229000),
-        ]);
+        assert_eq!(
+            p.balances
+                .iter()
+                .map(|b| (b.date, b.value_cents))
+                .collect::<Vec<_>>(),
+            vec![(d("2026-11-28"), 241894), (d("2026-11-30"), 229000),]
+        );
         let a = super::super::analyze(p, &[], &[], None, None, d("2026-12-04"));
-        assert!(!a.checks.iter().any(|c| c.title.contains("incohérent")), "{:?}", a.checks);
+        assert!(
+            !a.checks.iter().any(|c| c.title.contains("incohérent")),
+            "{:?}",
+            a.checks
+        );
 
         let livret = &all[1];
         assert_eq!(livret.account_hint.as_deref(), Some("LIVRET A 00040222222"));
-        assert_eq!(livret.operations.iter().map(|o| o.amount_cents).collect::<Vec<_>>(), vec![-100000, 1200]);
+        assert_eq!(
+            livret
+                .operations
+                .iter()
+                .map(|o| o.amount_cents)
+                .collect::<Vec<_>>(),
+            vec![-100000, 1200]
+        );
 
         // lecture simple : le compte qui a le plus d'opérations, l'autre signalé
         let one = parse(BOURSO_FR).unwrap();
@@ -718,7 +945,10 @@ mod tests {
         let many = super::super::parse_many("export-operations.csv", BOURSO_FR.as_bytes()).unwrap();
         assert_eq!(many.len(), 2);
         assert_eq!(many[0].account_kind, None);
-        assert_eq!(many[1].account_kind, Some(crate::model::AccountKind::LivretA));
+        assert_eq!(
+            many[1].account_kind,
+            Some(crate::model::AccountKind::LivretA)
+        );
         assert_eq!(many[1].institution.as_deref(), Some("BoursoBank"));
     }
 
@@ -734,9 +964,18 @@ mod tests {
             2026-11-27;2026-11-27;\"VIR SALAIRE\";;;;\"1 000,00\";;00040111111;CPT;1170.00;Non\n";
         let p = parse(csv).unwrap();
         assert_eq!(p.balances.len(), 1);
-        assert_eq!((p.balances[0].date, p.balances[0].value_cents), (d("2026-11-30"), 100000));
+        assert_eq!(
+            (p.balances[0].date, p.balances[0].value_cents),
+            (d("2026-11-30"), 100000)
+        );
         let a = super::super::analyze(&p, &[], &[], None, None, d("2026-12-04"));
-        assert!(!a.checks.iter().any(|c| matches!(c.level, super::super::analyze::Level::Error)), "{:?}", a.checks);
+        assert!(
+            !a.checks
+                .iter()
+                .any(|c| matches!(c.level, super::super::analyze::Level::Error)),
+            "{:?}",
+            a.checks
+        );
         // avant le salaire : 170 €
         assert_eq!(a.valuations.first().map(|v| v.value_cents), Some(17000));
     }
@@ -755,12 +994,36 @@ mod tests {
              2020-09-26\t2020-09-29\tCARTE 26/09 Y\tY\tA\tB\t-50\t\t98765432\tCPT COURANT CAMILLE\t550\tNon\n"
         );
         let p = parse(&csv).unwrap();
-        assert_eq!(p.account_hint.as_deref(), Some("CPT COURANT CAMILLE 98765432"));
-        assert_eq!(p.operations.iter().map(|o| o.amount_cents).collect::<Vec<_>>(), vec![-40000, -50, 100050, -5000]);
-        assert_eq!(p.balances.iter().map(|b| (b.date, b.value_cents)).collect::<Vec<_>>(), vec![(d("2020-09-28"), 55000)]);
+        assert_eq!(
+            p.account_hint.as_deref(),
+            Some("CPT COURANT CAMILLE 98765432")
+        );
+        assert_eq!(
+            p.operations
+                .iter()
+                .map(|o| o.amount_cents)
+                .collect::<Vec<_>>(),
+            vec![-40000, -50, 100050, -5000]
+        );
+        assert_eq!(
+            p.balances
+                .iter()
+                .map(|b| (b.date, b.value_cents))
+                .collect::<Vec<_>>(),
+            vec![(d("2020-09-28"), 55000)]
+        );
         let a = super::super::analyze(&p, &[], &[], None, None, d("2026-12-04"));
-        assert!(!a.checks.iter().any(|c| matches!(c.level, super::super::analyze::Level::Error)), "{:?}", a.checks);
-        assert_eq!(a.valuations.first().map(|v| (v.date, v.value_cents)), Some((d("2020-09-25"), 0)));
+        assert!(
+            !a.checks
+                .iter()
+                .any(|c| matches!(c.level, super::super::analyze::Level::Error)),
+            "{:?}",
+            a.checks
+        );
+        assert_eq!(
+            a.valuations.first().map(|v| (v.date, v.value_cents)),
+            Some((d("2020-09-25"), 0))
+        );
     }
 
     /// Soldes qu'on ne sait raccorder ni par jour d'opération, ni par date de
@@ -777,21 +1040,43 @@ mod tests {
         assert_eq!(p.balances[0].value_cents, 50000);
         assert!(p.balances[0].date_guessed);
         let a = super::super::analyze(&p, &[], &[], None, None, d("2026-12-04"));
-        assert!(!a.checks.iter().any(|c| matches!(c.level, super::super::analyze::Level::Error)), "{:?}", a.checks);
+        assert!(
+            !a.checks
+                .iter()
+                .any(|c| matches!(c.level, super::super::analyze::Level::Error)),
+            "{:?}",
+            a.checks
+        );
     }
 
     #[test]
     fn chain_in_any_order() {
         // ordre mélangé : 0 → +10 → 10, −3 → 7, +5 → 12
-        assert_eq!(chain_end(&[(-300, 700), (1200 - 700, 1200), (1000, 1000)]), Some(1));
-        assert_eq!(chain_end(&[(-300, 700), (500, 1300)]), None, "trou : 700 + 500 ≠ 1300");
+        assert_eq!(
+            chain_end(&[(-300, 700), (1200 - 700, 1200), (1000, 1000)]),
+            Some(1)
+        );
+        assert_eq!(
+            chain_end(&[(-300, 700), (500, 1300)]),
+            None,
+            "trou : 700 + 500 ≠ 1300"
+        );
     }
 
     #[test]
     fn labels_repeated_in_another_column_are_dropped() {
-        assert_eq!(join_labels(["CHQ. N.1000001", "Chq. N.1000001", ""].into_iter()), "CHQ. N.1000001");
-        assert_eq!(join_labels(["PRLV EDF", "PRLV EDF ECH 03/11"].into_iter()), "PRLV EDF ECH 03/11");
-        assert_eq!(join_labels(["CARTE G20", "Supermarchés G20"].into_iter()), "CARTE G20 · Supermarchés G20");
+        assert_eq!(
+            join_labels(["CHQ. N.1000001", "Chq. N.1000001", ""].into_iter()),
+            "CHQ. N.1000001"
+        );
+        assert_eq!(
+            join_labels(["PRLV EDF", "PRLV EDF ECH 03/11"].into_iter()),
+            "PRLV EDF ECH 03/11"
+        );
+        assert_eq!(
+            join_labels(["CARTE G20", "Supermarchés G20"].into_iter()),
+            "CARTE G20 · Supermarchés G20"
+        );
     }
 
     #[test]

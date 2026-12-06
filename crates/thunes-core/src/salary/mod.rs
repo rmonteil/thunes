@@ -64,7 +64,10 @@ pub const INFLATION: [(i32, f64); 26] = [
 
 /// Inflation d'une année : la valeur Insee si elle est publiée, sinon l'hypothèse.
 pub fn inflation_of(year: i32, assumed: f64) -> (f64, bool) {
-    INFLATION.iter().find(|(y, _)| *y == year).map_or((assumed, true), |(_, r)| (*r, false))
+    INFLATION
+        .iter()
+        .find(|(y, _)| *y == year)
+        .map_or((assumed, true), |(_, r)| (*r, false))
 }
 
 // ------------------------------------------------------------------ données
@@ -140,13 +143,17 @@ impl Payslip {
 
     /// Net avant impôt : écrit sur le bulletin, sinon net versé + impôt prélevé.
     pub fn net_before_tax(&self) -> Cents {
-        self.net_before_tax_cents
-            .unwrap_or(self.net_paid_cents + self.tax_cents.unwrap_or(0) + self.meal_employee_cents.unwrap_or(0))
+        self.net_before_tax_cents.unwrap_or(
+            self.net_paid_cents
+                + self.tax_cents.unwrap_or(0)
+                + self.meal_employee_cents.unwrap_or(0),
+        )
     }
 
     /// Net imposable : écrit sur le bulletin, sinon le net avant impôt (approximation).
     pub fn net_taxable(&self) -> Cents {
-        self.net_taxable_cents.unwrap_or_else(|| self.net_before_tax())
+        self.net_taxable_cents
+            .unwrap_or_else(|| self.net_before_tax())
     }
 
     pub fn validate(&self, today: NaiveDate) -> Result<()> {
@@ -214,7 +221,10 @@ impl Payslip {
     /// mutuelle (obligatoire depuis 2016, sauf dispense) et le coût employeur
     /// (bulletin clarifié, 2018). À compléter plus tard, jamais bloquants.
     pub fn missing_details(&self) -> Vec<&'static str> {
-        self.missing_detail_fields().into_iter().map(|(_, label)| label).collect()
+        self.missing_detail_fields()
+            .into_iter()
+            .map(|(_, label)| label)
+            .collect()
     }
 
     /// Comme `missing_details`, avec le nom du champ (`health_cents`…) pour
@@ -245,7 +255,12 @@ impl Payslip {
         if let Err(e) = self.validate(today) {
             out.push(capitalize(&e.to_string()));
         }
-        out.extend(self.alerts().into_iter().filter(|a| a.blocking).map(|a| a.text));
+        out.extend(
+            self.alerts()
+                .into_iter()
+                .filter(|a| a.blocking)
+                .map(|a| a.text),
+        );
         out
     }
 
@@ -254,10 +269,18 @@ impl Payslip {
     /// exemple, les retirent déjà avant la ligne « Net à payer avant impôt »).
     /// `None` quand un des montants manque.
     fn net_chain_ok(&self) -> Option<bool> {
-        let tax = if era::withholding(&self.month) { self.tax_cents? } else { self.tax_cents.unwrap_or(0) };
+        let tax = if era::withholding(&self.month) {
+            self.tax_cents?
+        } else {
+            self.tax_cents.unwrap_or(0)
+        };
         let n = self.net_before_tax_cents?;
         let meal = self.meal_employee_cents.unwrap_or(0);
-        Some([n - tax, n - tax - meal].iter().any(|e| (self.net_paid_cents - e).abs() <= 2_00))
+        Some(
+            [n - tax, n - tax - meal]
+                .iter()
+                .any(|e| (self.net_paid_cents - e).abs() <= 2_00),
+        )
     }
 
     /// Contrôles de cohérence avant enregistrement : des alertes, jamais bloquantes.
@@ -270,39 +293,46 @@ impl Payslip {
     /// une situation normale à signaler (indemnités hors brut…).
     pub fn alerts(&self) -> Vec<Alert> {
         let mut out = vec![];
-        let block = |t: String| Alert { text: t, blocking: true };
+        let block = |t: String| Alert {
+            text: t,
+            blocking: true,
+        };
         let chain_ok = self.net_chain_ok();
         if let (Some(g), Some(n)) = (self.gross_cents, self.net_before_tax_cents)
-            && g > 0 {
-                if n > g {
-                    // Net payé cohérent au centime près : les montants sont bien
-                    // lus, le net dépasse le brut à cause d'indemnités versées
-                    // hors salaire brut (activité partielle, indemnités journalières…).
-                    if chain_ok == Some(true) {
-                        out.push(Alert {
+            && g > 0
+        {
+            if n > g {
+                // Net payé cohérent au centime près : les montants sont bien
+                // lus, le net dépasse le brut à cause d'indemnités versées
+                // hors salaire brut (activité partielle, indemnités journalières…).
+                if chain_ok == Some(true) {
+                    out.push(Alert {
                             text: "Le net avant impôt dépasse le brut : normal si le mois comporte des indemnités hors salaire brut (activité partielle, indemnités journalières de la Sécurité sociale…).".into(),
                             blocking: false,
                         });
-                    } else {
-                        out.push(block("Le net avant impôt dépasse le brut : vérifie les deux montants.".into()));
-                    }
                 } else {
-                    let r = n as f64 / g as f64;
-                    if !(0.6..=0.9).contains(&r) {
-                        out.push(block(format!(
+                    out.push(block(
+                        "Le net avant impôt dépasse le brut : vérifie les deux montants.".into(),
+                    ));
+                }
+            } else {
+                let r = n as f64 / g as f64;
+                if !(0.6..=0.9).contains(&r) {
+                    out.push(block(format!(
                             "Le net représente {} du brut, d'habitude entre 75 et 80 % : vérifie le brut.",
                             pct(r)
                         )));
-                    }
                 }
             }
+        }
         let withholding = era::withholding(&self.month);
         if chain_ok == Some(false)
-            && let Some(n) = self.net_before_tax_cents {
-                let t = self.tax_cents.unwrap_or(0);
-                let expected = n - t - self.meal_employee_cents.unwrap_or(0);
-                let gap = self.net_paid_cents - expected;
-                out.push(block(format!(
+            && let Some(n) = self.net_before_tax_cents
+        {
+            let t = self.tax_cents.unwrap_or(0);
+            let expected = n - t - self.meal_employee_cents.unwrap_or(0);
+            let gap = self.net_paid_cents - expected;
+            out.push(block(format!(
                     "{}{} = {}, mais le net versé est {} (écart {}) : acompte, avance, remboursement de frais ou saisie sur salaire ?",
                     if withholding { "Net avant impôt − impôt" } else { "Net" },
                     if self.meal_employee_cents.is_some() { " − titres-restaurant" } else { "" },
@@ -310,8 +340,9 @@ impl Payslip {
                     euros(self.net_paid_cents),
                     euros(gap)
                 )));
-            }
-        if let (Some(b), Some(r), Some(t)) = (self.net_taxable_cents, self.tax_rate, self.tax_cents) {
+        }
+        if let (Some(b), Some(r), Some(t)) = (self.net_taxable_cents, self.tax_rate, self.tax_cents)
+        {
             let expected = (b as f64 * r).round() as Cents;
             if (expected - t).abs() > 1_00 {
                 out.push(block(format!(
@@ -324,9 +355,11 @@ impl Payslip {
             }
         }
         if let (Some(b), Some(n)) = (self.net_taxable_cents, self.net_before_tax_cents)
-            && n > 0 && !(0.95..=1.3).contains(&(b as f64 / n as f64)) {
-                out.push(block("Le net imposable s'écarte beaucoup du net avant impôt : vérifie-le (ligne « Net imposable » ou « Net fiscal »).".into()));
-            }
+            && n > 0
+            && !(0.95..=1.3).contains(&(b as f64 / n as f64))
+        {
+            out.push(block("Le net imposable s'écarte beaucoup du net avant impôt : vérifie-le (ligne « Net imposable » ou « Net fiscal »).".into()));
+        }
         if withholding {
             if self.tax_cents.is_none() && self.tax_rate.is_none() {
                 // Déjà compté dans les champs indispensables manquants.
@@ -426,7 +459,9 @@ impl PayExtra {
             return Err(Error::Invalid("le montant doit être positif".into()));
         }
         if self.date > today {
-            return Err(Error::Invalid("la date ne peut pas être dans le futur".into()));
+            return Err(Error::Invalid(
+                "la date ne peut pas être dans le futur".into(),
+            ));
         }
         Ok(())
     }
@@ -534,7 +569,9 @@ fn c(x: f64) -> Cents {
 }
 
 fn pct(r: f64) -> String {
-    format!("{:.1} %", r * 100.0).replace('.', ",").replace(",0 %", " %")
+    format!("{:.1} %", r * 100.0)
+        .replace('.', ",")
+        .replace(",0 %", " %")
 }
 
 pub fn euros(cents: Cents) -> String {
@@ -552,7 +589,8 @@ pub fn join_fr(items: &[&str]) -> String {
 
 fn capitalize(s: &str) -> String {
     let mut c = s.chars();
-    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+    c.next()
+        .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
 /// Mois « AAAA-MM » des 12 derniers mois révolus et du mois en cours.
@@ -571,9 +609,21 @@ pub fn per_ceiling(net_taxable_annual: Cents) -> Cents {
 }
 
 /// Analyse des bulletins et compléments des personnes retenues.
-pub fn report(payslips: &[Payslip], extras: &[PayExtra], persons: &[i64], today: NaiveDate, assumed_inflation: f64) -> SalaryReport {
-    let slips: Vec<&Payslip> = payslips.iter().filter(|p| persons.contains(&p.person_id) && p.date().is_some()).collect();
-    let extras: Vec<&PayExtra> = extras.iter().filter(|e| persons.contains(&e.person_id)).collect();
+pub fn report(
+    payslips: &[Payslip],
+    extras: &[PayExtra],
+    persons: &[i64],
+    today: NaiveDate,
+    assumed_inflation: f64,
+) -> SalaryReport {
+    let slips: Vec<&Payslip> = payslips
+        .iter()
+        .filter(|p| persons.contains(&p.person_id) && p.date().is_some())
+        .collect();
+    let extras: Vec<&PayExtra> = extras
+        .iter()
+        .filter(|e| persons.contains(&e.person_id))
+        .collect();
 
     // ---- années
     let mut years: BTreeMap<i32, YearStat> = BTreeMap::new();
@@ -582,7 +632,10 @@ pub fn report(payslips: &[Payslip], extras: &[PayExtra], persons: &[i64], today:
     let mut net_by: BTreeMap<(i32, i64), Cents> = BTreeMap::new();
     let mut tax_base: BTreeMap<i32, (Cents, Cents)> = BTreeMap::new();
     for p in &slips {
-        let y = years.entry(p.year()).or_insert_with(|| YearStat { year: p.year(), ..Default::default() });
+        let y = years.entry(p.year()).or_insert_with(|| YearStat {
+            year: p.year(),
+            ..Default::default()
+        });
         y.gross_cents += p.gross_cents.unwrap_or(0);
         y.net_before_tax_cents += p.net_before_tax();
         y.net_taxable_cents += p.net_taxable();
@@ -594,7 +647,10 @@ pub fn report(payslips: &[Payslip], extras: &[PayExtra], persons: &[i64], today:
         y.meal_employee_cents += p.meal_employee_cents.unwrap_or(0);
         y.meal_employer_cents += p.meal_employer_cents.unwrap_or(0);
         y.employer_cost_cents += p.employer_cost_cents.unwrap_or(0);
-        covered.entry((p.year(), p.person_id)).or_default().insert(p.month.clone());
+        covered
+            .entry((p.year(), p.person_id))
+            .or_default()
+            .insert(p.month.clone());
         *net_by.entry((p.year(), p.person_id)).or_default() += p.net_before_tax();
         if let Some(t) = p.tax_cents {
             let e = tax_base.entry(p.year()).or_default();
@@ -603,7 +659,10 @@ pub fn report(payslips: &[Payslip], extras: &[PayExtra], persons: &[i64], today:
         }
     }
     for e in &extras {
-        let y = years.entry(e.date.year()).or_insert_with(|| YearStat { year: e.date.year(), ..Default::default() });
+        let y = years.entry(e.date.year()).or_insert_with(|| YearStat {
+            year: e.date.year(),
+            ..Default::default()
+        });
         match e.kind {
             ExtraKind::Interessement => y.interessement_cents += e.amount_cents,
             ExtraKind::Participation => y.participation_cents += e.amount_cents,
@@ -620,35 +679,53 @@ pub fn report(payslips: &[Payslip], extras: &[PayExtra], persons: &[i64], today:
         let per_person: Vec<(usize, Cents)> = covered
             .iter()
             .filter(|((yy, _), _)| yy == year)
-            .map(|((yy, pid), months)| (months.len(), net_by.get(&(*yy, *pid)).copied().unwrap_or(0)))
+            .map(|((yy, pid), months)| {
+                (months.len(), net_by.get(&(*yy, *pid)).copied().unwrap_or(0))
+            })
             .collect();
         y.months = per_person.iter().map(|(m, _)| *m as u32).max().unwrap_or(0);
         // Année passée avec (presque) tous ses bulletins.
         y.complete = *year < current_year && y.months >= 11;
-        y.monthly_net_cents = per_person.iter().filter(|(m, _)| *m > 0).map(|(m, net)| net / *m as Cents).sum();
-        y.tax_rate = tax_base.get(year).filter(|(_, b)| *b > 0).map(|(t, b)| *t as f64 / *b as f64);
+        y.monthly_net_cents = per_person
+            .iter()
+            .filter(|(m, _)| *m > 0)
+            .map(|(m, net)| net / *m as Cents)
+            .sum();
+        y.tax_rate = tax_base
+            .get(year)
+            .filter(|(_, b)| *b > 0)
+            .map(|(t, b)| *t as f64 / *b as f64);
         y.withholding = era::withholding(&format!("{year:04}-12"));
-        y.net_to_gross = (y.gross_cents > 0).then(|| y.net_before_tax_cents as f64 / y.gross_cents as f64);
+        y.net_to_gross =
+            (y.gross_cents > 0).then(|| y.net_before_tax_cents as f64 / y.gross_cents as f64);
         let (inf, est) = inflation_of(*year, assumed_inflation);
         y.inflation = inf;
         y.inflation_estimated = est;
         if y.monthly_net_cents > 0 {
             if let Some((py, pm)) = prev_monthly
-                && py == year - 1 && pm > 0 {
-                    let ch = y.monthly_net_cents as f64 / pm as f64 - 1.0;
-                    y.change = Some(ch);
-                    y.real_change = Some((1.0 + ch) / (1.0 + inf) - 1.0);
-                }
+                && py == year - 1
+                && pm > 0
+            {
+                let ch = y.monthly_net_cents as f64 / pm as f64 - 1.0;
+                y.change = Some(ch);
+                y.real_change = Some((1.0 + ch) / (1.0 + inf) - 1.0);
+            }
             prev_monthly = Some((*year, y.monthly_net_cents));
         }
     }
 
     // ---- tendance : de la première à la dernière année avec au moins 3 mois
-    let usable: Vec<&YearStat> = years.values().filter(|y| y.months >= 3 && y.monthly_net_cents > 0).collect();
+    let usable: Vec<&YearStat> = years
+        .values()
+        .filter(|y| y.months >= 3 && y.monthly_net_cents > 0)
+        .collect();
     let trend = match (usable.first(), usable.last()) {
         (Some(a), Some(b)) if b.year > a.year => {
             let nominal = b.monthly_net_cents as f64 / a.monthly_net_cents as f64 - 1.0;
-            let inflation = ((a.year + 1)..=b.year).map(|y| 1.0 + inflation_of(y, assumed_inflation).0).product::<f64>() - 1.0;
+            let inflation = ((a.year + 1)..=b.year)
+                .map(|y| 1.0 + inflation_of(y, assumed_inflation).0)
+                .product::<f64>()
+                - 1.0;
             Some(Trend {
                 from_year: a.year,
                 to_year: b.year,
@@ -686,26 +763,47 @@ pub fn report(payslips: &[Payslip], extras: &[PayExtra], persons: &[i64], today:
     let pids: BTreeSet<i64> = slips.iter().map(|p| p.person_id).collect();
     for pid in pids {
         let mine: Vec<&&Payslip> = slips.iter().filter(|p| p.person_id == pid).collect();
-        let last = mine.iter().max_by(|a, b| a.month.cmp(&b.month)).expect("au moins un bulletin");
+        let last = mine
+            .iter()
+            .max_by(|a, b| a.month.cmp(&b.month))
+            .expect("au moins un bulletin");
         let recent: Vec<&&&Payslip> = mine.iter().filter(|p| window.contains(&p.month)).collect();
         let recent_months: BTreeSet<&str> = recent.iter().map(|p| p.month.as_str()).collect();
         let n = recent_months.len() as Cents;
         let sum = |f: &dyn Fn(&Payslip) -> Cents| -> Cents { recent.iter().map(|p| f(p)).sum() };
-        let (net_paid_monthly, net_before_monthly) =
-            if n > 0 { (sum(&|p| p.net_paid_cents) / n, sum(&|p| p.net_before_tax()) / n) } else { (0, 0) };
+        let (net_paid_monthly, net_before_monthly) = if n > 0 {
+            (
+                sum(&|p| p.net_paid_cents) / n,
+                sum(&|p| p.net_before_tax()) / n,
+            )
+        } else {
+            (0, 0)
+        };
         // Plafond PER des versements de cette année : revenus de l'an dernier s'ils sont complets.
         let last_year = today.year() - 1;
-        let ly: Vec<&&Payslip> = mine.iter().filter(|p| p.year() == last_year).copied().collect();
+        let ly: Vec<&&Payslip> = mine
+            .iter()
+            .filter(|p| p.year() == last_year)
+            .copied()
+            .collect();
         let ly_months: BTreeSet<&str> = ly.iter().map(|p| p.month.as_str()).collect();
         let (taxable, taxable_year) = if ly_months.len() >= 11 {
-            (ly.iter().map(|p| p.net_taxable()).sum::<Cents>(), Some(last_year))
+            (
+                ly.iter().map(|p| p.net_taxable()).sum::<Cents>(),
+                Some(last_year),
+            )
         } else if n > 0 {
             (sum(&|p| p.net_taxable()) * 12 / n, None)
         } else {
             let all_months: BTreeSet<&str> = mine.iter().map(|p| p.month.as_str()).collect();
-            (mine.iter().map(|p| p.net_taxable()).sum::<Cents>() * 12 / all_months.len().max(1) as Cents, None)
+            (
+                mine.iter().map(|p| p.net_taxable()).sum::<Cents>() * 12
+                    / all_months.len().max(1) as Cents,
+                None,
+            )
         };
-        let ratio = (net_before_monthly > 0).then(|| net_before_monthly as f64 / INSEE_MEDIAN_NET_MONTHLY_CENTS as f64);
+        let ratio = (net_before_monthly > 0)
+            .then(|| net_before_monthly as f64 / INSEE_MEDIAN_NET_MONTHLY_CENTS as f64);
         people.push(PersonSalary {
             person_id: pid,
             employer: last.employer.clone(),
@@ -737,7 +835,10 @@ pub fn report(payslips: &[Payslip], extras: &[PayExtra], persons: &[i64], today:
 /// ligne « Salaire » du budget reliée aux bulletins.
 pub fn linked_monthly(payslips: &[Payslip], person_id: i64, today: NaiveDate) -> Option<Cents> {
     let r = report(payslips, &[], &[person_id], today, 0.02);
-    r.persons.first().filter(|p| p.months_12m > 0).map(|p| p.net_paid_monthly_cents)
+    r.persons
+        .first()
+        .filter(|p| p.months_12m > 0)
+        .map(|p| p.net_paid_monthly_cents)
 }
 
 /// Net imposable annuel de chaque personne qui a des bulletins (plafond PER).
@@ -862,12 +963,21 @@ pub struct TaxEstimate {
 
 impl TaxEstimate {
     pub fn household(&self) -> tax::Household {
-        tax::Household { parts: self.parts, couple: self.couple, single_parent: self.single_parent }
+        tax::Household {
+            parts: self.parts,
+            couple: self.couple,
+            single_parent: self.single_parent,
+        }
     }
 
     /// Impôt du barème (plafonnement et décote compris) pour un revenu imposable.
     fn bareme_at(&self, taxable_cents: Cents) -> Cents {
-        tax::compute_effective(taxable_cents.max(0), self.effective_rate_extra_cents, self.household()).tax_cents
+        tax::compute_effective(
+            taxable_cents.max(0),
+            self.effective_rate_extra_cents,
+            self.household(),
+        )
+        .tax_cents
     }
 
     /// Impôt du barème au revenu actuel, avant réductions et crédits.
@@ -880,7 +990,11 @@ impl TaxEstimate {
     /// d'impôt, remboursés de toute façon, n'y entrent pas.
     pub fn net_tax_at(&self, taxable_cents: Cents) -> Cents {
         let t = (self.bareme_at(taxable_cents) - self.reductions_cents.max(0)).max(0);
-        if t < per::RECOVERY_THRESHOLD_CENTS { 0 } else { t }
+        if t < per::RECOVERY_THRESHOLD_CENTS {
+            0
+        } else {
+            t
+        }
     }
 
     /// Impôt évité par une déduction (versement PER), tranche par tranche, sur
@@ -918,7 +1032,10 @@ pub struct PersonIncome {
 /// Revenu net imposable du foyer : abattement de 10 % des salaires par
 /// personne, abattement des pensions plafonné pour tout le foyer.
 pub fn household_taxable(persons: &[PersonIncome]) -> Cents {
-    let salaries: Cents = persons.iter().map(|p| tax::taxable_from_salaries(p.salaries_cents)).sum();
+    let salaries: Cents = persons
+        .iter()
+        .map(|p| tax::taxable_from_salaries(p.salaries_cents))
+        .sum();
     let pensions: Vec<Cents> = persons.iter().map(|p| p.pensions_cents).collect();
     let other: Cents = persons.iter().map(|p| p.other_cents).sum();
     salaries + tax::taxable_from_pensions(&pensions) + other
@@ -929,13 +1046,22 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
     let notice = notice.filter(|n| !n.is_empty());
     let lives_alone = notice.and_then(|n| n.lives_alone).unwrap_or(h.lives_alone);
     let computed_parts = tax::parts(h.adults, h.children, lives_alone);
-    let taxable = notice.and_then(|n| n.taxable_cents).unwrap_or(h.taxable_cents);
+    let taxable = notice
+        .and_then(|n| n.taxable_cents)
+        .unwrap_or(h.taxable_cents);
     if taxable <= 0 {
         return None;
     }
-    let parts = notice.and_then(|n| n.parts).filter(|p| *p >= 1.0).unwrap_or(computed_parts);
+    let parts = notice
+        .and_then(|n| n.parts)
+        .filter(|p| *p >= 1.0)
+        .unwrap_or(computed_parts);
     let couple = h.adults >= 2 && parts >= 2.0;
-    let household = tax::Household { parts, couple, single_parent: !couple && lives_alone && h.children > 0 };
+    let household = tax::Household {
+        parts,
+        couple,
+        single_parent: !couple && lives_alone && h.children > 0,
+    };
     let extra = h.effective_rate_extra_cents.max(0);
     let r = tax::compute_effective(taxable, extra, household);
     Some(TaxEstimate {
@@ -1023,7 +1149,13 @@ pub fn lep_rfr_limit(parts: f64) -> Cents {
 
 /// Statistiques d'épargne et plan d'action dans l'ordre conseillé : précaution,
 /// abondement de l'employeur, PER si la tranche le justifie, puis placements.
-pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons: &[i64], today: NaiveDate) -> Advice {
+pub fn advice(
+    r: &SalaryReport,
+    inp: &AdviceInputs,
+    extras: &[PayExtra],
+    persons: &[i64],
+    today: NaiveDate,
+) -> Advice {
     let salary: Cents = r.persons.iter().map(|p| p.net_paid_monthly_cents).sum();
     let income = salary + inp.other_income_monthly_cents;
     let possible = income - inp.expenses_monthly_cents;
@@ -1055,7 +1187,8 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
     if inp.emergency_target_cents > 0 {
         if inp.emergency_gap_cents > 0 {
             let monthly = left.min(inp.emergency_gap_cents);
-            let months = (monthly > 0).then(|| (inp.emergency_gap_cents as f64 / monthly as f64).ceil() as i64);
+            let months = (monthly > 0)
+                .then(|| (inp.emergency_gap_cents as f64 / monthly as f64).ceil() as i64);
             precaution_monthly = monthly;
             precaution_months = months;
             steps.push(Step {
@@ -1079,7 +1212,10 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
             steps.push(Step {
                 key: "precaution",
                 title: "Épargne de précaution au complet".into(),
-                detail: format!("Tes liquidités couvrent ta cible de {}. Le surplus peut travailler ailleurs.", euros(inp.emergency_target_cents)),
+                detail: format!(
+                    "Tes liquidités couvrent ta cible de {}. Le surplus peut travailler ailleurs.",
+                    euros(inp.emergency_target_cents)
+                ),
                 amount_cents: None,
                 gain_cents: None,
                 done: true,
@@ -1097,15 +1233,24 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
         let n = inp.projects_count;
         let plural = if n > 1 { "s" } else { "" };
         let mut detail = if projects == 0 {
-            format!("Le{plural} {n} projet{plural} en cours {} financé{plural} : il ne reste qu'à attendre la date.", if n > 1 { "sont" } else { "est" })
+            format!(
+                "Le{plural} {n} projet{plural} en cours {} financé{plural} : il ne reste qu'à attendre la date.",
+                if n > 1 { "sont" } else { "est" }
+            )
         } else if has_expenses && precaution_monthly > 0 && projects > left - precaution_monthly {
             // La précaution passe d'abord : elle prend sa part du reste avant les projets.
             format!(
                 "Ta précaution passe d'abord : {} par mois{}. Il reste environ {} par mois pour {} projet{plural}, qui demande{} {} : repousse une date, vise moins, ou commence par le plus urgent une fois la précaution complète.",
                 euros(precaution_monthly),
-                precaution_months.map(|m| format!(" pendant {m} mois")).unwrap_or_default(),
+                precaution_months
+                    .map(|m| format!(" pendant {m} mois"))
+                    .unwrap_or_default(),
                 euros(left - precaution_monthly),
-                if n > 1 { format!("tes {n}") } else { "ton".into() },
+                if n > 1 {
+                    format!("tes {n}")
+                } else {
+                    "ton".into()
+                },
                 if n > 1 { "nt" } else { "" },
                 euros(projects)
             )
@@ -1117,14 +1262,27 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
                 euros(left)
             )
         } else {
-            format!("Un virement programmé juste après la paie vers le compte de chaque projet, pour {n} projet{plural} en cours.")
+            format!(
+                "Un virement programmé juste après la paie vers le compte de chaque projet, pour {n} projet{plural} en cours."
+            )
         };
         if inp.projects_late > 0 {
-            detail.push_str(&format!(" {} projet{} en retard sur sa date.", inp.projects_late, if inp.projects_late > 1 { "s" } else { "" }));
+            detail.push_str(&format!(
+                " {} projet{} en retard sur sa date.",
+                inp.projects_late,
+                if inp.projects_late > 1 { "s" } else { "" }
+            ));
         }
         steps.push(Step {
             key: "projets",
-            title: if projects > 0 { format!("Mettre de côté pour tes projets : {} par mois", euros(projects)) } else { "Tes projets sont financés".into() },
+            title: if projects > 0 {
+                format!(
+                    "Mettre de côté pour tes projets : {} par mois",
+                    euros(projects)
+                )
+            } else {
+                "Tes projets sont financés".into()
+            },
             detail,
             amount_cents: Some(projects),
             gain_cents: None,
@@ -1139,11 +1297,20 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
 
     // 2. Épargne salariale : abondement et intéressement placé
     let since = today.checked_sub_months(Months::new(12)).unwrap_or(today);
-    let recent: Vec<&PayExtra> = extras.iter().filter(|e| persons.contains(&e.person_id) && e.date > since).collect();
-    let matched: Cents = recent.iter().filter(|e| e.kind == ExtraKind::Abondement).map(|e| e.amount_cents).sum();
+    let recent: Vec<&PayExtra> = extras
+        .iter()
+        .filter(|e| persons.contains(&e.person_id) && e.date > since)
+        .collect();
+    let matched: Cents = recent
+        .iter()
+        .filter(|e| e.kind == ExtraKind::Abondement)
+        .map(|e| e.amount_cents)
+        .sum();
     let not_placed: Cents = recent
         .iter()
-        .filter(|e| matches!(e.kind, ExtraKind::Interessement | ExtraKind::Participation) && !e.placed)
+        .filter(|e| {
+            matches!(e.kind, ExtraKind::Interessement | ExtraKind::Participation) && !e.placed
+        })
         .map(|e| e.amount_cents)
         .sum();
     if not_placed > 0 {
@@ -1200,7 +1367,12 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
 
     // 3. PER : verdict du moteur unique (salary::per) — économie réelle sur
     // l'impôt dû, montant utile, sortie imposée, comparaison PEA / assurance vie.
-    let computed_ceiling: Cents = r.persons.iter().filter(|p| !inp.per_too_old_persons.contains(&p.person_id)).map(|p| p.per_ceiling_cents).sum();
+    let computed_ceiling: Cents = r
+        .persons
+        .iter()
+        .filter(|p| !inp.per_too_old_persons.contains(&p.person_id))
+        .map(|p| p.per_ceiling_cents)
+        .sum();
     let from_notice = tax.as_ref().and_then(|t| t.per_room_cents);
     let ceiling = from_notice.unwrap_or(computed_ceiling);
     let per_advice = tax.as_ref().filter(|_| ceiling > 0).map(|t| {
@@ -1211,8 +1383,15 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
             paid_cents: inp.per_paid_cents,
             all_too_old: inp.per_too_old,
             some_too_old: !inp.per_too_old_persons.is_empty(),
-            exit: inp.per_exit.clone().unwrap_or_else(|| per::guess_exit(Some(t), &[], None, today)),
-            precaution_gap_cents: if inp.emergency_target_cents > 0 { inp.emergency_gap_cents.max(0) } else { 0 },
+            exit: inp
+                .per_exit
+                .clone()
+                .unwrap_or_else(|| per::guess_exit(Some(t), &[], None, today)),
+            precaution_gap_cents: if inp.emergency_target_cents > 0 {
+                inp.emergency_gap_cents.max(0)
+            } else {
+                0
+            },
             // Capacité d'épargne sur un an, seulement si revenus et dépenses sont connus.
             yearly_capacity_cents: (has_expenses && income > 0).then_some(left * 12),
             today,
@@ -1232,7 +1411,10 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
             },
             gain_cents: shown_gain.then_some(p.saving_cents),
             done: p.verdict == V::PlafondAtteint,
-            skipped: matches!(p.verdict, V::TropAge | V::ImpotNul | V::PasInteressant | V::Neutre),
+            skipped: matches!(
+                p.verdict,
+                V::TropAge | V::ImpotNul | V::PasInteressant | V::Neutre
+            ),
             view: (p.verdict == V::Interessant).then_some("objectifs"),
             tab: None,
             action: (p.verdict == V::Interessant).then(|| "Voir les plafonds".into()),
@@ -1261,18 +1443,32 @@ pub fn advice(r: &SalaryReport, inp: &AdviceInputs, extras: &[PayExtra], persons
 
     // Statistiques complémentaires
     if let Some(t) = &r.trend
-        && t.to_year > t.from_year {
-            notes.push(if t.real >= 0.0 {
+        && t.to_year > t.from_year
+    {
+        notes.push(if t.real >= 0.0 {
                 format!("Depuis {}, ton salaire net a progressé de {} et l'inflation de {} : ton pouvoir d'achat a gagné {}.", t.from_year, pct(t.nominal), pct(t.inflation), pct(t.real))
             } else {
                 format!("Depuis {}, ton salaire net a progressé de {} mais l'inflation de {} : ton pouvoir d'achat a reculé de {}. Un argument pour ta prochaine négociation.", t.from_year, pct(t.nominal), pct(t.inflation), pct(-t.real))
             });
-        }
-    if let Some(y) = r.years.iter().rev().find(|y| y.meal_employer_cents > 0) {
-        notes.push(format!("Titres-restaurant {} : {} payés par ton employeur, sans impôt ni cotisations.", y.year, euros(y.meal_employer_cents)));
     }
-    if let Some(y) = r.years.iter().rev().find(|y| y.health_cents + y.provident_cents > 0) {
-        notes.push(format!("Mutuelle et prévoyance {} : {} de ta poche sur l'année.", y.year, euros(y.health_cents + y.provident_cents)));
+    if let Some(y) = r.years.iter().rev().find(|y| y.meal_employer_cents > 0) {
+        notes.push(format!(
+            "Titres-restaurant {} : {} payés par ton employeur, sans impôt ni cotisations.",
+            y.year,
+            euros(y.meal_employer_cents)
+        ));
+    }
+    if let Some(y) = r
+        .years
+        .iter()
+        .rev()
+        .find(|y| y.health_cents + y.provident_cents > 0)
+    {
+        notes.push(format!(
+            "Mutuelle et prévoyance {} : {} de ta poche sur l'année.",
+            y.year,
+            euros(y.health_cents + y.provident_cents)
+        ));
     }
 
     Advice {

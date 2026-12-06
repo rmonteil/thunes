@@ -4,7 +4,7 @@
   import type { DataGap, GapFix } from "./api";
   import { WEIGHTS } from "./gaps.svelte";
   import { date } from "./format";
-  import { daysUntil, inDays } from "./todo.svelte";
+  import { daysUntil, inDays, isNotice } from "./todo.svelte";
 
   let {
     gap,
@@ -21,7 +21,11 @@
     <span class="sr-only"> ({WEIGHTS[gap.weight]})</span>
     {#if gap.due && !dismissed}
       {@const n = daysUntil(gap.due)}
-      <span class="due" class:close={n <= 7}>{n >= 0 ? `${inDays(n)} · ` : ""}{date(gap.due)}</span>
+      {#if isNotice(gap)}
+        <span class="due">à lire avant le {date(gap.due)}</span>
+      {:else}
+        <span class="due" class:close={n <= 7}>{n >= 0 ? `${inDays(n)} · ` : ""}{date(gap.due)}</span>
+      {/if}
     {/if}
     <div class="muted small">{gap.why}</div>
   </div>

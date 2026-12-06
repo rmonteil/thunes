@@ -70,7 +70,11 @@ pub fn cel_rate(d: NaiveDate) -> f64 {
 }
 
 /// Taux d'un livret à une date, et sa source.
-pub fn livret_rate(kind: AccountKind, d: NaiveDate, meta: Option<&AccountMeta>) -> (f64, RateSource) {
+pub fn livret_rate(
+    kind: AccountKind,
+    d: NaiveDate,
+    meta: Option<&AccountMeta>,
+) -> (f64, RateSource) {
     let custom = meta.and_then(|m| m.interest_rate);
     match kind {
         AccountKind::LivretA | AccountKind::Ldds => (livret_a_rate(d), RateSource::Reglemente),
@@ -102,13 +106,16 @@ pub fn livret_rate(kind: AccountKind, d: NaiveDate, meta: Option<&AccountMeta>) 
 
 /// PEL ouvert depuis mars 2011 et âgé de plus de 15 ans : livret ordinaire.
 pub fn pel_expired(opened_on: NaiveDate, d: NaiveDate) -> bool {
-    opened_on >= NaiveDate::from_ymd_opt(2011, 3, 1).expect("date") && d >= opened_on + chrono::Months::new(180)
+    opened_on >= NaiveDate::from_ymd_opt(2011, 3, 1).expect("date")
+        && d >= opened_on + chrono::Months::new(180)
 }
 
 /// Prélèvements sur les intérêts à la date `d` : 0 pour les livrets exonérés.
 pub fn tax_rate(kind: AccountKind, opened_on: Option<NaiveDate>, d: NaiveDate) -> f64 {
     match kind {
-        AccountKind::LivretA | AccountKind::Ldds | AccountKind::Lep | AccountKind::LivretJeune => 0.0,
+        AccountKind::LivretA | AccountKind::Ldds | AccountKind::Lep | AccountKind::LivretJeune => {
+            0.0
+        }
         // PEL de plus de 15 ans devenu livret ordinaire : intérêts fiscalisés.
         AccountKind::Pel if opened_on.is_some_and(|o| pel_expired(o, d)) => super::PFU_LIVRET,
         AccountKind::Pel | AccountKind::Cel => {

@@ -273,25 +273,66 @@ pub struct Inputs {
 /// Établissements étrangers (formulaire 3916), même avec un IBAN français :
 /// en cas de doute, déclarer ne coûte rien, l'oubli coûte 1 500 € par compte.
 const FOREIGN_BANKS: &[&str] = &[
-    "REVOLUT", "N26", "TRADE REPUBLIC", "DEGIRO", "INTERACTIVE BROKERS", "IBKR", "WISE", "TRANSFERWISE", "BUNQ", "PAYPAL",
-    "SCALABLE", "ETORO", "FREEDOM24", "XTB", "VIVID", "LIGHTYEAR", "TRADING 212", "TRADING212", "CHASE", "UBS",
+    "REVOLUT",
+    "N26",
+    "TRADE REPUBLIC",
+    "DEGIRO",
+    "INTERACTIVE BROKERS",
+    "IBKR",
+    "WISE",
+    "TRANSFERWISE",
+    "BUNQ",
+    "PAYPAL",
+    "SCALABLE",
+    "ETORO",
+    "FREEDOM24",
+    "XTB",
+    "VIVID",
+    "LIGHTYEAR",
+    "TRADING 212",
+    "TRADING212",
+    "CHASE",
+    "UBS",
 ];
 
 /// Plateformes crypto étrangères (formulaire 3916-bis). Un portefeuille
 /// personnel (Ledger, Metamask…) ne se déclare pas.
 const FOREIGN_CRYPTO: &[&str] = &[
-    "COINBASE", "BINANCE", "KRAKEN", "BITPANDA", "CRYPTO.COM", "CRYPTO COM", "BYBIT", "KUCOIN", "BITSTAMP", "OKX", "GEMINI",
-    "BITVAVO", "BITGET", "NEXO", "YOUNG PLATFORM", "BITFINEX",
+    "COINBASE",
+    "BINANCE",
+    "KRAKEN",
+    "BITPANDA",
+    "CRYPTO.COM",
+    "CRYPTO COM",
+    "BYBIT",
+    "KUCOIN",
+    "BITSTAMP",
+    "OKX",
+    "GEMINI",
+    "BITVAVO",
+    "BITGET",
+    "NEXO",
+    "YOUNG PLATFORM",
+    "BITFINEX",
 ];
 
 fn has_word(label: &str, words: &[&str]) -> bool {
     let l = format!(" {} ", normalize(label));
-    words.iter().any(|w| l.contains(&format!(" {w} ")) || (w.len() > 5 && l.contains(w)))
+    words
+        .iter()
+        .any(|w| l.contains(&format!(" {w} ")) || (w.len() > 5 && l.contains(w)))
 }
 
 /// Compte tenu par un établissement étranger (3916).
 pub fn is_foreign_bank(institution: &str, name: &str) -> bool {
     has_word(institution, FOREIGN_BANKS) || has_word(name, FOREIGN_BANKS)
+}
+
+/// Compte tenu dans une autre devise que l'euro : indice fort d'un compte à
+/// l'étranger (formulaire 3916), à déclarer en cas de doute.
+pub fn is_foreign_currency(currency: &str) -> bool {
+    let c = currency.trim();
+    !c.is_empty() && !c.eq_ignore_ascii_case("EUR")
 }
 
 /// Plateforme crypto étrangère (3916-bis).
@@ -301,8 +342,17 @@ pub fn is_foreign_crypto(platform: &str) -> bool {
 
 /// Dons à un organisme d'aide aux personnes en difficulté (75 %).
 const AID_CHARITIES: &[&str] = &[
-    "RESTOS DU COEUR", "RESTAURANTS DU COEUR", "SECOURS POPULAIRE", "SECOURS CATHOLIQUE", "ABBE PIERRE", "EMMAUS",
-    "BANQUE ALIMENTAIRE", "BANQUES ALIMENTAIRES", "CROIX ROUGE", "ARMEE DU SALUT", "PETITS FRERES DES PAUVRES",
+    "RESTOS DU COEUR",
+    "RESTAURANTS DU COEUR",
+    "SECOURS POPULAIRE",
+    "SECOURS CATHOLIQUE",
+    "ABBE PIERRE",
+    "EMMAUS",
+    "BANQUE ALIMENTAIRE",
+    "BANQUES ALIMENTAIRES",
+    "CROIX ROUGE",
+    "ARMEE DU SALUT",
+    "PETITS FRERES DES PAUVRES",
 ];
 
 pub fn is_aid_charity(label: &str) -> bool {
@@ -311,8 +361,22 @@ pub fn is_aid_charity(label: &str) -> bool {
 
 /// Emploi d'un salarié à domicile (ménage, soutien scolaire, garde à domicile).
 const HOME_HELP: &[&str] = &[
-    "CESU", "O2 CARE", "SHIVA", "AXEOO", "ADHAP", "ACADOMIA", "COMPLETUDE", "ANACOURS", "WECANDOO", "DOMIDOM", "ADMR",
-    "GENERALE DES SERVICES", "APEF", "FAMILY SPHERE", "KANGOUROU KIDS", "YOOPIES",
+    "CESU",
+    "O2 CARE",
+    "SHIVA",
+    "AXEOO",
+    "ADHAP",
+    "ACADOMIA",
+    "COMPLETUDE",
+    "ANACOURS",
+    "WECANDOO",
+    "DOMIDOM",
+    "ADMR",
+    "GENERALE DES SERVICES",
+    "APEF",
+    "FAMILY SPHERE",
+    "KANGOUROU KIDS",
+    "YOOPIES",
 ];
 
 pub fn is_home_help(label: &str) -> bool {
@@ -321,8 +385,19 @@ pub fn is_home_help(label: &str) -> bool {
 
 /// Garde hors du domicile : crèche, assistante maternelle (Pajemploi), garderie.
 const CHILDCARE: &[&str] = &[
-    "CRECHE", "MICRO CRECHE", "MICROCRECHE", "PAJEMPLOI", "PEOPLE AND BABY", "PEOPLE BABY", "BABILOU", "PETITS CHAPERONS",
-    "ASSISTANTE MATERNELLE", "ASS MATERNELLE", "GARDERIE", "HALTE GARDERIE", "MULTI ACCUEIL",
+    "CRECHE",
+    "MICRO CRECHE",
+    "MICROCRECHE",
+    "PAJEMPLOI",
+    "PEOPLE AND BABY",
+    "PEOPLE BABY",
+    "BABILOU",
+    "PETITS CHAPERONS",
+    "ASSISTANTE MATERNELLE",
+    "ASS MATERNELLE",
+    "GARDERIE",
+    "HALTE GARDERIE",
+    "MULTI ACCUEIL",
 ];
 
 pub fn is_childcare(label: &str) -> bool {
@@ -330,7 +405,21 @@ pub fn is_childcare(label: &str) -> bool {
 }
 
 /// Cotisations syndicales (crédit d'impôt de 66 %).
-const UNIONS: &[&str] = &["CFDT", "CGT", "FORCE OUVRIERE", "UNSA", "CFE CGC", "CFTC", "SNES", "SNUIPP", "FSU", "SUD", "SOLIDAIRES", "SGEN", "COTISATION SYNDICALE"];
+const UNIONS: &[&str] = &[
+    "CFDT",
+    "CGT",
+    "FORCE OUVRIERE",
+    "UNSA",
+    "CFE CGC",
+    "CFTC",
+    "SNES",
+    "SNUIPP",
+    "FSU",
+    "SUD",
+    "SOLIDAIRES",
+    "SGEN",
+    "COTISATION SYNDICALE",
+];
 
 pub fn is_union_dues(label: &str) -> bool {
     has_word(label, UNIONS)
@@ -346,9 +435,19 @@ pub fn is_alimony(label: &str) -> bool {
 
 /// Impôt réellement dû avec un autre nombre de parts (enfant détaché du foyer).
 fn net_tax_with_parts(e: &TaxEstimate, taxable: Cents, parts: f64, single_parent: bool) -> Cents {
-    let h = tax::Household { parts: parts.max(e.household().base_parts()), couple: e.couple, single_parent };
-    let t = (tax::compute_effective(taxable.max(0), e.effective_rate_extra_cents, h).tax_cents - e.reductions_cents.max(0)).max(0);
-    if t < per::RECOVERY_THRESHOLD_CENTS { 0 } else { t }
+    let h = tax::Household {
+        parts: parts.max(e.household().base_parts()),
+        couple: e.couple,
+        single_parent,
+    };
+    let t = (tax::compute_effective(taxable.max(0), e.effective_rate_extra_cents, h).tax_cents
+        - e.reductions_cents.max(0))
+    .max(0);
+    if t < per::RECOVERY_THRESHOLD_CENTS {
+        0
+    } else {
+        t
+    }
 }
 
 /// Impôt en plus si un revenu s'ajoute au revenu imposable.
@@ -370,7 +469,11 @@ fn pro_allowance(salaries: Cents) -> Cents {
 /// dont les frais égalent un montant (barème kilométrique en vigueur).
 pub fn km_per_day_for(amount_cents: Cents) -> u32 {
     let a = amount_cents as f64 / 100.0;
-    let yearly = if a <= 5_000.0 * 0.636 { a / 0.636 } else { ((a - 1_395.0) / 0.357).min(20_000.0) };
+    let yearly = if a <= 5_000.0 * 0.636 {
+        a / 0.636
+    } else {
+        ((a - 1_395.0) / 0.357).min(20_000.0)
+    };
     (yearly / 218.0 / 2.0).round().max(1.0) as u32
 }
 
@@ -380,7 +483,11 @@ pub fn km_per_day_for(amount_cents: Cents) -> u32 {
 pub fn home_help_cap(inp: &Inputs) -> Cents {
     let end = NaiveDate::from_ymd_opt(inp.year, 12, 31).expect("date");
     let kids = inp.children.iter().filter(|c| c.counted).count() as Cents;
-    let seniors = inp.declarants.iter().filter(|d| age_at(d.birth_date, end).is_some_and(|a| a >= 65)).count() as Cents;
+    let seniors = inp
+        .declarants
+        .iter()
+        .filter(|d| age_at(d.birth_date, end).is_some_and(|a| a >= 65))
+        .count() as Cents;
     (HOME_HELP_BASE_CENTS + (kids + seniors) * HOME_HELP_STEP_CENTS).min(HOME_HELP_MAX_CENTS)
 }
 
@@ -422,7 +529,18 @@ struct Builder<'a> {
 
 impl Builder<'_> {
     #[allow(clippy::too_many_arguments)]
-    fn push(&mut self, id: impl Into<String>, help: &'static str, group: Group, form: &'static str, title: impl Into<String>, detail: impl Into<String>, cases: Vec<Case>, gain: Option<Cents>, link: Option<Link>) {
+    fn push(
+        &mut self,
+        id: impl Into<String>,
+        help: &'static str,
+        group: Group,
+        form: &'static str,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+        cases: Vec<Case>,
+        gain: Option<Cents>,
+        link: Option<Link>,
+    ) {
         self.items.push(Item {
             id: id.into(),
             help,
@@ -442,18 +560,28 @@ impl Builder<'_> {
     }
 
     fn who(&self, i: usize) -> String {
-        if self.inp.declarants.len() > 1 { self.inp.declarants[i].name.clone() } else { String::new() }
+        if self.inp.declarants.len() > 1 {
+            self.inp.declarants[i].name.clone()
+        } else {
+            String::new()
+        }
     }
 }
 
 fn case(code: impl Into<String>, who: impl Into<String>, amount: Option<Cents>) -> Case {
-    Case { code: code.into(), who: who.into(), amount_cents: amount }
+    Case {
+        code: code.into(),
+        who: who.into(),
+        amount_cents: amount,
+    }
 }
 
 /// Construit le guide.
 pub fn guide(inp: &Inputs) -> Guide {
     let year = inp.year;
-    let today = inp.today.unwrap_or_else(|| NaiveDate::from_ymd_opt(year + 1, 1, 1).expect("date"));
+    let today = inp
+        .today
+        .unwrap_or_else(|| NaiveDate::from_ymd_opt(year + 1, 1, 1).expect("date"));
     let end = NaiveDate::from_ymd_opt(year, 12, 31).expect("date");
     let partial_year = today <= end;
     let e = inp.estimate.as_ref();
@@ -498,16 +626,32 @@ pub fn guide(inp: &Inputs) -> Guide {
     }
 
     // --- PER : la déduction n'existe que si on la déclare.
-    let per_payers: Vec<(usize, &Declarant)> = inp.declarants.iter().enumerate().filter(|(_, d)| d.per_paid_cents > 0).collect();
+    let per_payers: Vec<(usize, &Declarant)> = inp
+        .declarants
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.per_paid_cents > 0)
+        .collect();
     if !per_payers.is_empty() {
         // Versements déductibles : plafonnés (plafond de l'avis s'il est connu, sinon
         // plafond estimé de chacun, partagé entre époux) ; rien après 70 ans.
-        let young: Vec<&(usize, &Declarant)> = per_payers.iter().filter(|(_, d)| !d.per_too_old && !d.per_turns_70).collect();
+        let young: Vec<&(usize, &Declarant)> = per_payers
+            .iter()
+            .filter(|(_, d)| !d.per_too_old && !d.per_turns_70)
+            .collect();
         let paid: Cents = young.iter().map(|(_, d)| d.per_paid_cents).sum();
         let ceilings: Option<Cents> = inp.declarants.iter().map(|d| d.per_ceiling_cents).sum();
-        let room = e.and_then(|e| e.per_room_cents).or(if inp.concubins { None } else { ceilings });
+        let room = e
+            .and_then(|e| e.per_room_cents)
+            .or(if inp.concubins { None } else { ceilings });
         let deductible = if inp.concubins {
-            young.iter().map(|(_, d)| d.per_ceiling_cents.map_or(d.per_paid_cents, |c| d.per_paid_cents.min(c))).sum()
+            young
+                .iter()
+                .map(|(_, d)| {
+                    d.per_ceiling_cents
+                        .map_or(d.per_paid_cents, |c| d.per_paid_cents.min(c))
+                })
+                .sum()
         } else {
             room.map_or(paid, |r| paid.min(r))
         };
@@ -515,24 +659,50 @@ pub fn guide(inp: &Inputs) -> Guide {
         let cases = per_payers
             .iter()
             .filter(|(_, d)| !d.per_too_old)
-            .map(|(i, d)| case(code(*i, "6NS", "6NT"), b.who(*i), (!d.per_turns_70).then_some(d.per_paid_cents)))
+            .map(|(i, d)| {
+                case(
+                    code(*i, "6NS", "6NT"),
+                    b.who(*i),
+                    (!d.per_turns_70).then_some(d.per_paid_cents),
+                )
+            })
             .collect();
         let mut detail = format!(
             "{} versés sur ton PER en {year}{so_far}. Ce n'est pas toujours prérempli : sans cette case, pas de déduction. Au-delà de ton plafond (voir ton avis), l'excédent n'est pas déduit.",
             euros(per_payers.iter().map(|(_, d)| d.per_paid_cents).sum())
         );
-        let old: Vec<&str> = per_payers.iter().filter(|(_, d)| d.per_too_old).map(|(_, d)| d.name.as_str()).collect();
+        let old: Vec<&str> = per_payers
+            .iter()
+            .filter(|(_, d)| d.per_too_old)
+            .map(|(_, d)| d.name.as_str())
+            .collect();
         if !old.is_empty() {
             detail.push_str(&format!(" Versements faits à partir de 70 ans ({}) : plus déductibles depuis 2026. En échange, ils ne seront pas imposés à la sortie, seuls leurs gains le seront.", old.join(", ")));
         }
         for (_, d) in per_payers.iter().filter(|(_, d)| d.per_turns_70) {
             detail.push_str(&format!(" {} a eu 70 ans en {year} : seuls les versements faits avant son anniversaire sont déductibles, reporte-les d'après l'attestation de l'assureur.", d.name));
         }
-        b.push("per", "per", Group::Gagner, "2042", "Versements sur ton PER", detail, cases, gain, Some(Link::Plan));
+        b.push(
+            "per",
+            "per",
+            Group::Gagner,
+            "2042",
+            "Versements sur ton PER",
+            detail,
+            cases,
+            gain,
+            Some(Link::Plan),
+        );
         // Mutualisation : un conjoint dépasse son plafond, l'autre a de la marge.
         if inp.declarants.len() == 2 && !inp.concubins {
-            let over = inp.declarants.iter().any(|d| d.per_ceiling_cents.is_some_and(|c| d.per_paid_cents > c));
-            let room = inp.declarants.iter().any(|d| d.per_ceiling_cents.is_some_and(|c| d.per_paid_cents < c));
+            let over = inp
+                .declarants
+                .iter()
+                .any(|d| d.per_ceiling_cents.is_some_and(|c| d.per_paid_cents > c));
+            let room = inp
+                .declarants
+                .iter()
+                .any(|d| d.per_ceiling_cents.is_some_and(|c| d.per_paid_cents < c));
             if over && room {
                 b.push(
                     "per_mutualisation",
@@ -570,7 +740,9 @@ pub fn guide(inp: &Inputs) -> Guide {
 
     // --- Enfants majeurs : rattacher ou déduire une pension.
     for c in &inp.children {
-        let Some(age) = age_at(c.birth_date, end) else { continue };
+        let Some(age) = age_at(c.birth_date, end) else {
+            continue;
+        };
         if !(18..=25).contains(&age) {
             continue;
         }
@@ -586,7 +758,12 @@ pub fn guide(inp: &Inputs) -> Guide {
                 }
                 let deduction = ADULT_CHILD_LODGING_CENTS;
                 let now = e.net_tax_at(e.taxable_cents);
-                let alt = net_tax_with_parts(e, e.taxable_cents - deduction, e.parts - delta, still_single_parent);
+                let alt = net_tax_with_parts(
+                    e,
+                    e.taxable_cents - deduction,
+                    e.parts - delta,
+                    still_single_parent,
+                );
                 let gain = now - alt;
                 if gain > 50_00 {
                     b.push(
@@ -631,7 +808,9 @@ pub fn guide(inp: &Inputs) -> Guide {
     let mut school: Vec<Case> = vec![];
     let mut school_total = 0;
     for c in inp.children.iter().filter(|c| c.counted) {
-        let Some(age) = age_at(c.birth_date, end) else { continue };
+        let Some(age) = age_at(c.birth_date, end) else {
+            continue;
+        };
         let (code, amount) = match age {
             11..=14 => ("7EA", 61_00),
             15..=17 => ("7EC", 153_00),
@@ -691,12 +870,21 @@ pub fn guide(inp: &Inputs) -> Guide {
     // --- Garde hors domicile d'un enfant de moins de 6 ans (crédit d'impôt).
     let jan1 = NaiveDate::from_ymd_opt(year, 1, 1).expect("date");
     let _ = jan1;
-    let young: Vec<&Child> = inp.children.iter().filter(|c| c.in_household && c.birth_date.is_some_and(|d| d.year() >= year - 6)).collect();
+    let young: Vec<&Child> = inp
+        .children
+        .iter()
+        .filter(|c| c.in_household && c.birth_date.is_some_and(|d| d.year() >= year - 6))
+        .collect();
     if inp.childcare.total_cents > 0 && !young.is_empty() {
         let cap = CHILDCARE_CAP_CENTS * young.len() as Cents;
         let base = inp.childcare.total_cents.min(cap);
         let codes = ["7GA", "7GB", "7GC"];
-        let cases = young.iter().take(3).enumerate().map(|(i, c)| case(codes[i], c.name.clone(), None)).collect();
+        let cases = young
+            .iter()
+            .take(3)
+            .enumerate()
+            .map(|(i, c)| case(codes[i], c.name.clone(), None))
+            .collect();
         b.push(
             "garde_enfant",
             "garde_enfant",
@@ -751,8 +939,16 @@ pub fn guide(inp: &Inputs) -> Guide {
     // --- Loyers (location nue).
     if inp.rents_cents > 0 {
         let rents = inp.rents_cents;
-        let charges: Cents = inp.rentals.iter().map(|r| r.interest_cents + r.insurance_cents + 20_00).sum();
-        let source = if inp.rents_from_budget { "d'après ton budget" } else { "encaissés d'après tes relevés" };
+        let charges: Cents = inp
+            .rentals
+            .iter()
+            .map(|r| r.interest_cents + r.insurance_cents + 20_00)
+            .sum();
+        let source = if inp.rents_from_budget {
+            "d'après ton budget"
+        } else {
+            "encaissés d'après tes relevés"
+        };
         if rents > MICRO_FONCIER_CAP_CENTS {
             b.push(
                 "foncier_reel",
@@ -785,7 +981,8 @@ pub fn guide(inp: &Inputs) -> Guide {
                 Some(Link::Passive),
             );
             if diff > 0 && charges as f64 > rents as f64 * 0.3 {
-                let gain = e.map(|e| e.saving(diff) + (diff as f64 * LAND_SOCIAL_RATE).round() as Cents);
+                let gain =
+                    e.map(|e| e.saving(diff) + (diff as f64 * LAND_SOCIAL_RATE).round() as Cents);
                 b.push(
                     "foncier_option_reel",
                     "foncier_option_reel",
@@ -837,13 +1034,14 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
     if dividends > 0
-        && let Some(e) = e {
-            // Option pour le barème : 40 % d'abattement, contre 12,8 % de flat tax.
-            let flat = (dividends as f64 * PFU_IR_RATE).round() as Cents;
-            let bareme = extra_tax(e, (dividends as f64 * 0.6).round() as Cents);
-            let gain = flat - bareme;
-            if gain > 20_00 {
-                b.push(
+        && let Some(e) = e
+    {
+        // Option pour le barème : 40 % d'abattement, contre 12,8 % de flat tax.
+        let flat = (dividends as f64 * PFU_IR_RATE).round() as Cents;
+        let bareme = extra_tax(e, (dividends as f64 * 0.6).round() as Cents);
+        let gain = flat - bareme;
+        if gain > 20_00 {
+            b.push(
                     "option_bareme",
                     "option_bareme",
                     Group::Gagner,
@@ -858,8 +1056,8 @@ pub fn guide(inp: &Inputs) -> Guide {
                     Some(gain),
                     Some(Link::Passive),
                 );
-            }
         }
+    }
 
     // --- Cryptos.
     if let Some(c) = inp.crypto.as_ref().filter(|c| c.cessions > 0) {
@@ -871,18 +1069,35 @@ pub fn guide(inp: &Inputs) -> Guide {
             cases.push(case("3BN", "", Some(c.loss_cents)));
         }
         let detail = if c.exempt {
-            format!("{} vente(s) contre des euros en {year}, pour 305 € ou moins en tout pour le foyer : pas d'impôt. Le formulaire 2086 se joint quand même à la déclaration, même sous ce seuil.", c.cessions)
+            format!(
+                "{} vente(s) contre des euros en {year}, pour 305 € ou moins en tout pour le foyer : pas d'impôt. Le formulaire 2086 se joint quand même à la déclaration, même sous ce seuil.",
+                c.cessions
+            )
         } else {
-            format!("{} vente(s) contre des euros en {year}{so_far}. Thunes a préparé chaque ligne du formulaire 2086 ; reporte le total en 3AN (gain) ou 3BN (perte).", c.cessions)
+            format!(
+                "{} vente(s) contre des euros en {year}{so_far}. Thunes a préparé chaque ligne du formulaire 2086 ; reporte le total en 3AN (gain) ou 3BN (perte).",
+                c.cessions
+            )
         };
-        b.push("crypto_2086", "crypto_2086", Group::Oublier, "2086", "Ventes de cryptos", detail, cases, None, Some(Link::CryptoTax));
+        b.push(
+            "crypto_2086",
+            "crypto_2086",
+            Group::Oublier,
+            "2086",
+            "Ventes de cryptos",
+            detail,
+            cases,
+            None,
+            Some(Link::CryptoTax),
+        );
         if c.gain_cents > 0
             && !c.exempt
-            && let Some(e) = e {
-                let flat = (c.gain_cents as f64 * PFU_IR_RATE).round() as Cents;
-                let gain = flat - extra_tax(e, c.gain_cents);
-                if gain > 20_00 {
-                    b.push(
+            && let Some(e) = e
+        {
+            let flat = (c.gain_cents as f64 * PFU_IR_RATE).round() as Cents;
+            let gain = flat - extra_tax(e, c.gain_cents);
+            if gain > 20_00 {
+                b.push(
                         "crypto_3cn",
                         "crypto_3cn",
                         Group::Gagner,
@@ -893,8 +1108,8 @@ pub fn guide(inp: &Inputs) -> Guide {
                         Some(gain),
                         Some(Link::CryptoTax),
                     );
-                }
             }
+        }
     }
     if !inp.crypto_platforms.is_empty() {
         let n = inp.crypto_platforms.len() as Cents;
@@ -919,7 +1134,17 @@ pub fn guide(inp: &Inputs) -> Guide {
 
     // --- Comptes bancaires à l'étranger.
     if !inp.foreign_accounts.is_empty() {
-        let names: Vec<String> = inp.foreign_accounts.iter().map(|a| if a.institution.is_empty() { a.name.clone() } else { a.institution.clone() }).collect();
+        let names: Vec<String> = inp
+            .foreign_accounts
+            .iter()
+            .map(|a| {
+                if a.institution.is_empty() {
+                    a.name.clone()
+                } else {
+                    a.institution.clone()
+                }
+            })
+            .collect();
         let mut uniq = names.clone();
         uniq.sort();
         uniq.dedup();
@@ -999,7 +1224,11 @@ pub fn guide(inp: &Inputs) -> Guide {
     // --- Cotisations syndicales (crédit, pas cumulable avec les frais réels).
     if inp.union_dues.total_cents > 0 {
         let salaries: Cents = inp.declarants.iter().filter_map(|d| d.salaries_cents).sum();
-        let base = if salaries > 0 { inp.union_dues.total_cents.min(salaries / 100) } else { inp.union_dues.total_cents };
+        let base = if salaries > 0 {
+            inp.union_dues.total_cents.min(salaries / 100)
+        } else {
+            inp.union_dues.total_cents
+        };
         b.push(
             "syndicat",
             "syndicat",
@@ -1019,8 +1248,14 @@ pub fn guide(inp: &Inputs) -> Guide {
 
     // --- Frais réels : à comparer avec l'abattement de 10 %.
     for (i, d) in inp.declarants.iter().enumerate() {
-        let Some(s) = d.salaries_cents.filter(|s| *s > 0) else { continue };
-        let annual = if d.payslip_months > 0 && d.payslip_months < 12 { s * 12 / d.payslip_months as Cents } else { s };
+        let Some(s) = d.salaries_cents.filter(|s| *s > 0) else {
+            continue;
+        };
+        let annual = if d.payslip_months > 0 && d.payslip_months < 12 {
+            s * 12 / d.payslip_months as Cents
+        } else {
+            s
+        };
         let allowance = pro_allowance(annual);
         let km = km_per_day_for(allowance);
         b.push(
@@ -1043,7 +1278,9 @@ pub fn guide(inp: &Inputs) -> Guide {
 
     // --- Prérempli à vérifier.
     for (i, d) in inp.declarants.iter().enumerate() {
-        let Some(s) = d.salaries_cents.filter(|s| *s > 0) else { continue };
+        let Some(s) = d.salaries_cents.filter(|s| *s > 0) else {
+            continue;
+        };
         let complete = d.payslip_months >= 12;
         b.push(
             format!("salaires:{}", d.person_id),
@@ -1109,7 +1346,12 @@ pub fn guide(inp: &Inputs) -> Guide {
             _ => GainKind::Deduction,
         });
     }
-    let total_gain_cents = b.items.iter().filter(|i| !i.uncertain).filter_map(|i| i.gain_cents).sum();
+    let total_gain_cents = b
+        .items
+        .iter()
+        .filter(|i| !i.uncertain)
+        .filter_map(|i| i.gain_cents)
+        .sum();
     let mut nothing = vec![];
     if inp.holds_livrets {
         nothing.push("Livret A, LDDS, LEP : intérêts exonérés".to_owned());
@@ -1122,15 +1364,29 @@ pub fn guide(inp: &Inputs) -> Guide {
     }
     let mut items = b.items;
     items.sort_by_key(|i| i.group);
-    Guide { year, filing_year: year + 1, partial_year, items, total_gain_cents, nothing_to_declare: nothing, tax_known: e.is_some() }
+    Guide {
+        year,
+        filing_year: year + 1,
+        partial_year,
+        items,
+        total_gain_cents,
+        nothing_to_declare: nothing,
+        tax_known: e.is_some(),
+    }
 }
 
 fn amount(it: &Item, code: &str) -> Option<Cents> {
-    it.cases.iter().find(|c| c.code == code).and_then(|c| c.amount_cents)
+    it.cases
+        .iter()
+        .find(|c| c.code == code)
+        .and_then(|c| c.amount_cents)
 }
 
 fn first_amount(it: &Item) -> String {
-    it.cases.iter().find_map(|c| c.amount_cents).map_or_else(String::new, euros)
+    it.cases
+        .iter()
+        .find_map(|c| c.amount_cents)
+        .map_or_else(String::new, euros)
 }
 
 /// Cases d'un item, « 6NS et 6NT ».
@@ -1141,7 +1397,13 @@ fn codes(it: &Item) -> String {
 
 /// Consigne d'une phrase, à partir des cases et des montants de l'item.
 fn action_for(it: &Item, inp: &Inputs) -> String {
-    let who = |it: &Item| it.cases.first().map(|c| c.who.clone()).filter(|w| !w.is_empty()).map_or_else(String::new, |w| format!(" ({w})"));
+    let who = |it: &Item| {
+        it.cases
+            .first()
+            .map(|c| c.who.clone())
+            .filter(|w| !w.is_empty())
+            .map_or_else(String::new, |w| format!(" ({w})"))
+    };
     match it.help {
         "micro" => format!("Reporte {} en case {}{} : ce que tu as encaissé, hors taxes. Pas le bénéfice.", first_amount(it), codes(it), who(it)),
         "reel" => "Reporte le bénéfice de ta déclaration professionnelle (2031 ou 2035) sur l'annexe des indépendants.".into(),
@@ -1198,7 +1460,11 @@ fn action_for(it: &Item, inp: &Inputs) -> String {
 /// Année des revenus que le guide prépare : jusqu'à fin juin, la déclaration
 /// en cours (année précédente) ; ensuite, l'année en cours, à préparer.
 pub fn guide_year(today: NaiveDate) -> i32 {
-    if today.month() <= 6 { today.year() - 1 } else { today.year() }
+    if today.month() <= 6 {
+        today.year() - 1
+    } else {
+        today.year()
+    }
 }
 
 #[cfg(test)]
@@ -1207,15 +1473,38 @@ mod tests {
     use crate::salary::{TaxHousehold, estimate_tax};
 
     fn est(adults: u32, children: u32, taxable: Cents) -> TaxEstimate {
-        estimate_tax(&TaxHousehold { adults, children, lives_alone: false, taxable_cents: taxable, effective_rate_extra_cents: 0 }, None).unwrap()
+        estimate_tax(
+            &TaxHousehold {
+                adults,
+                children,
+                lives_alone: false,
+                taxable_cents: taxable,
+                effective_rate_extra_cents: 0,
+            },
+            None,
+        )
+        .unwrap()
     }
 
     fn me(per: Cents) -> Declarant {
-        Declarant { person_id: 1, name: "Robin".into(), salaries_cents: Some(40_000_00), payslip_months: 12, per_paid_cents: per, ..Default::default() }
+        Declarant {
+            person_id: 1,
+            name: "Robin".into(),
+            salaries_cents: Some(40_000_00),
+            payslip_months: 12,
+            per_paid_cents: per,
+            ..Default::default()
+        }
     }
 
     fn base() -> Inputs {
-        Inputs { year: 2026, today: NaiveDate::from_ymd_opt(2026, 12, 6), estimate: Some(est(1, 0, 36_000_00)), declarants: vec![me(0)], ..Default::default() }
+        Inputs {
+            year: 2026,
+            today: NaiveDate::from_ymd_opt(2026, 12, 6),
+            estimate: Some(est(1, 0, 36_000_00)),
+            declarants: vec![me(0)],
+            ..Default::default()
+        }
     }
 
     fn item<'a>(g: &'a Guide, id: &str) -> Option<&'a Item> {
@@ -1224,8 +1513,14 @@ mod tests {
 
     #[test]
     fn annee_preparee() {
-        assert_eq!(guide_year(NaiveDate::from_ymd_opt(2026, 12, 6).unwrap()), 2026);
-        assert_eq!(guide_year(NaiveDate::from_ymd_opt(2027, 4, 15).unwrap()), 2026);
+        assert_eq!(
+            guide_year(NaiveDate::from_ymd_opt(2026, 12, 6).unwrap()),
+            2026
+        );
+        assert_eq!(
+            guide_year(NaiveDate::from_ymd_opt(2027, 4, 15).unwrap()),
+            2026
+        );
     }
 
     #[test]
@@ -1237,7 +1532,10 @@ mod tests {
         assert_eq!(per.cases[0].code, "6NS");
         assert_eq!(per.cases[0].amount_cents, Some(3_000_00));
         // 36 000 € pour une part : tranche à 30 %, 3 000 € déduits ≈ 900 €
-        assert_eq!(per.gain_cents, inp.estimate.as_ref().map(|e| e.saving(3_000_00)));
+        assert_eq!(
+            per.gain_cents,
+            inp.estimate.as_ref().map(|e| e.saving(3_000_00))
+        );
         assert!((per.gain_cents.unwrap() - 900_00).abs() < 5_00);
         assert!(g.partial_year);
     }
@@ -1249,16 +1547,35 @@ mod tests {
         d.per_ceiling_cents = Some(5_000_00);
         inp.declarants = vec![d];
         let g = guide(&inp);
-        assert_eq!(item(&g, "per").unwrap().gain_cents, inp.estimate.as_ref().map(|e| e.saving(5_000_00)));
+        assert_eq!(
+            item(&g, "per").unwrap().gain_cents,
+            inp.estimate.as_ref().map(|e| e.saving(5_000_00))
+        );
     }
 
     #[test]
     fn parent_isole_detacher_le_dernier_enfant_retire_la_case_t() {
         let mut inp = base();
-        let mut e = estimate_tax(&TaxHousehold { adults: 1, children: 1, lives_alone: true, taxable_cents: 60_000_00, effective_rate_extra_cents: 0 }, None).unwrap();
+        let mut e = estimate_tax(
+            &TaxHousehold {
+                adults: 1,
+                children: 1,
+                lives_alone: true,
+                taxable_cents: 60_000_00,
+                effective_rate_extra_cents: 0,
+            },
+            None,
+        )
+        .unwrap();
         e.per_room_cents = None;
         inp.estimate = Some(e);
-        inp.children = vec![Child { person_id: 5, name: "Lou".into(), birth_date: NaiveDate::from_ymd_opt(2007, 2, 1), counted: true, in_household: true }];
+        inp.children = vec![Child {
+            person_id: 5,
+            name: "Lou".into(),
+            birth_date: NaiveDate::from_ymd_opt(2007, 2, 1),
+            counted: true,
+            in_household: true,
+        }];
         // Sans case T, détacher coûte 4 262 € d'avantage contre ≈ 1 220 € de déduction : rien à proposer.
         assert!(item(&guide(&inp), "enfant_majeur:5").is_none());
     }
@@ -1269,7 +1586,11 @@ mod tests {
         let mut d = me(3_000_00);
         d.per_too_old = true;
         inp.declarants = vec![d];
-        let per = guide(&inp).items.into_iter().find(|i| i.id == "per").unwrap();
+        let per = guide(&inp)
+            .items
+            .into_iter()
+            .find(|i| i.id == "per")
+            .unwrap();
         assert_eq!(per.gain_cents, None);
         assert!(per.cases.is_empty());
         assert!(per.detail.contains("seuls leurs gains"));
@@ -1282,7 +1603,12 @@ mod tests {
         assert_eq!(micro_case(Regime::MicroServices, true, 0), "5TB");
         assert_eq!(micro_case(Regime::MicroVente, false, 1), "5LO");
         let mut inp = base();
-        inp.declarants[0].micro = vec![Micro { activity: "Studio".into(), regime: Regime::MicroBnc, liberatoire: true, ca_cents: 20_000_00 }];
+        inp.declarants[0].micro = vec![Micro {
+            activity: "Studio".into(),
+            regime: Regime::MicroBnc,
+            liberatoire: true,
+            ca_cents: 20_000_00,
+        }];
         let g = guide(&inp);
         let m = g.items.iter().find(|i| i.id.starts_with("micro:")).unwrap();
         assert_eq!(m.group, Group::Oublier);
@@ -1295,34 +1621,65 @@ mod tests {
         // Foyer non imposable : les dons ne rapportent rien, l'emploi à domicile si.
         let mut inp = base();
         inp.estimate = Some(est(1, 0, 12_000_00));
-        inp.donations = Spent { total_cents: 500_00, count: 2, labels: vec!["UNICEF".into()] };
-        inp.home_help = Spent { total_cents: 2_000_00, count: 10, labels: vec!["CESU".into()] };
+        inp.donations = Spent {
+            total_cents: 500_00,
+            count: 2,
+            labels: vec!["UNICEF".into()],
+        };
+        inp.home_help = Spent {
+            total_cents: 2_000_00,
+            count: 10,
+            labels: vec!["CESU".into()],
+        };
         let g = guide(&inp);
         assert_eq!(item(&g, "dons").unwrap().gain_cents, None);
-        assert_eq!(item(&g, "emploi_domicile").unwrap().gain_cents, Some(1_000_00));
+        assert_eq!(
+            item(&g, "emploi_domicile").unwrap().gain_cents,
+            Some(1_000_00)
+        );
         // Avance immédiate : crédit déjà touché, montant prérempli à garder.
         inp.home_help_advance = true;
         let g = guide(&inp);
         assert_eq!(item(&g, "emploi_domicile").unwrap().gain_cents, None);
-        assert_eq!(item(&g, "emploi_domicile").unwrap().cases[0].amount_cents, None);
+        assert_eq!(
+            item(&g, "emploi_domicile").unwrap().cases[0].amount_cents,
+            None
+        );
     }
 
     #[test]
     fn dons_a_75_pour_cent() {
         let mut inp = base();
-        inp.donations = Spent { total_cents: 1_000_00, count: 2, labels: vec![] };
+        inp.donations = Spent {
+            total_cents: 1_000_00,
+            count: 2,
+            labels: vec![],
+        };
         inp.aid_donations_cents = 400_00;
         let g = guide(&inp);
         let d = item(&g, "dons").unwrap();
-        assert_eq!(d.cases.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(), vec!["7UD", "7UF"]);
+        assert_eq!(
+            d.cases.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(),
+            vec!["7UD", "7UF"]
+        );
         assert_eq!(d.gain_cents, Some(300_00 + 396_00));
     }
 
     #[test]
     fn garde_enfant_moins_de_6_ans() {
         let mut inp = base();
-        inp.children = vec![Child { person_id: 2, name: "Léo".into(), birth_date: NaiveDate::from_ymd_opt(2023, 3, 1), counted: true, in_household: true }];
-        inp.childcare = Spent { total_cents: 5_000_00, count: 12, labels: vec!["Crèche".into()] };
+        inp.children = vec![Child {
+            person_id: 2,
+            name: "Léo".into(),
+            birth_date: NaiveDate::from_ymd_opt(2023, 3, 1),
+            counted: true,
+            in_household: true,
+        }];
+        inp.childcare = Spent {
+            total_cents: 5_000_00,
+            count: 12,
+            labels: vec!["Crèche".into()],
+        };
         let g = guide(&inp);
         let c = item(&g, "garde_enfant").unwrap();
         assert_eq!(c.gain_cents, Some(1_750_00));
@@ -1333,13 +1690,34 @@ mod tests {
     fn scolarite_selon_l_age() {
         let mut inp = base();
         inp.children = vec![
-            Child { person_id: 2, name: "A".into(), birth_date: NaiveDate::from_ymd_opt(2013, 5, 1), counted: true, in_household: true },
-            Child { person_id: 3, name: "B".into(), birth_date: NaiveDate::from_ymd_opt(2010, 5, 1), counted: true, in_household: true },
-            Child { person_id: 4, name: "C".into(), birth_date: NaiveDate::from_ymd_opt(2020, 5, 1), counted: true, in_household: true },
+            Child {
+                person_id: 2,
+                name: "A".into(),
+                birth_date: NaiveDate::from_ymd_opt(2013, 5, 1),
+                counted: true,
+                in_household: true,
+            },
+            Child {
+                person_id: 3,
+                name: "B".into(),
+                birth_date: NaiveDate::from_ymd_opt(2010, 5, 1),
+                counted: true,
+                in_household: true,
+            },
+            Child {
+                person_id: 4,
+                name: "C".into(),
+                birth_date: NaiveDate::from_ymd_opt(2020, 5, 1),
+                counted: true,
+                in_household: true,
+            },
         ];
         let g = guide(&inp);
         let s = item(&g, "scolarite").unwrap();
-        assert_eq!(s.cases.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(), vec!["7EA", "7EC"]);
+        assert_eq!(
+            s.cases.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(),
+            vec!["7EA", "7EC"]
+        );
         assert!(s.cases.iter().all(|c| c.amount_cents.is_none()));
         assert_eq!(s.gain_cents, Some(214_00));
         // Réduction maintenue par la LF 2026 (brochure IR 2026) : comptée dans le total.
@@ -1358,18 +1736,38 @@ mod tests {
         inp.declarants[0].birth_date = NaiveDate::from_ymd_opt(1962, 1, 1);
         assert_eq!(home_help_cap(&inp), 12_000_00, "64 ans au 31/12/2026");
         inp.declarants[0].birth_date = NaiveDate::from_ymd_opt(1950, 1, 1);
-        inp.children = (0..3).map(|i| Child { person_id: 10 + i, name: "E".into(), birth_date: NaiveDate::from_ymd_opt(2015, 1, 1), counted: true, in_household: true }).collect();
+        inp.children = (0..3)
+            .map(|i| Child {
+                person_id: 10 + i,
+                name: "E".into(),
+                birth_date: NaiveDate::from_ymd_opt(2015, 1, 1),
+                counted: true,
+                in_household: true,
+            })
+            .collect();
         assert_eq!(home_help_cap(&inp), 15_000_00);
-        inp.home_help = Spent { total_cents: 20_000_00, count: 12, labels: vec!["CESU".into()] };
+        inp.home_help = Spent {
+            total_cents: 20_000_00,
+            count: 12,
+            labels: vec!["CESU".into()],
+        };
         let g = guide(&inp);
-        assert_eq!(item(&g, "emploi_domicile").unwrap().gain_cents, Some(7_500_00));
+        assert_eq!(
+            item(&g, "emploi_domicile").unwrap().gain_cents,
+            Some(7_500_00)
+        );
     }
 
     #[test]
     fn crypto_sous_305_euros_joindre_la_2086() {
         // Brochure IR 2026 p. 149 : la 2086 se joint même sous le seuil de 305 €.
         let mut inp = base();
-        inp.crypto = Some(CryptoYear { gain_cents: 50_00, loss_cents: 0, cessions: 1, exempt: true });
+        inp.crypto = Some(CryptoYear {
+            gain_cents: 50_00,
+            loss_cents: 0,
+            cessions: 1,
+            exempt: true,
+        });
         let g = guide(&inp);
         let c = item(&g, "crypto_2086").unwrap();
         assert!(c.detail.contains("se joint quand même"), "{}", c.detail);
@@ -1387,21 +1785,38 @@ mod tests {
         // Tranche à 30 % : 18 % > 12,8 %
         inp.estimate = Some(est(1, 0, 50_000_00));
         assert!(item(&guide(&inp), "option_bareme").is_none());
-        assert_eq!(item(&guide(&inp), "dividendes").unwrap().group, Group::Verifier);
+        assert_eq!(
+            item(&guide(&inp), "dividendes").unwrap().group,
+            Group::Verifier
+        );
     }
 
     #[test]
     fn foncier_reel_si_interets_eleves() {
         let mut inp = base();
         inp.rents_cents = 9_600_00;
-        inp.rentals = vec![Rental { name: "Studio".into(), interest_cents: 4_000_00, insurance_cents: 300_00 }];
+        inp.rentals = vec![Rental {
+            name: "Studio".into(),
+            interest_cents: 4_000_00,
+            insurance_cents: 300_00,
+        }];
         let g = guide(&inp);
-        assert_eq!(item(&g, "foncier_micro").unwrap().cases[0].amount_cents, Some(9_600_00));
+        assert_eq!(
+            item(&g, "foncier_micro").unwrap().cases[0].amount_cents,
+            Some(9_600_00)
+        );
         let r = item(&g, "foncier_option_reel").unwrap();
         // 6 720 € imposables au micro contre 5 280 € au réel : 1 440 € × (30 % + 17,2 %)
-        assert!((r.gain_cents.unwrap() - 680_00).abs() < 10_00, "{:?}", r.gain_cents);
+        assert!(
+            (r.gain_cents.unwrap() - 680_00).abs() < 10_00,
+            "{:?}",
+            r.gain_cents
+        );
         inp.rents_cents = 20_000_00;
-        assert_eq!(item(&guide(&inp), "foncier_reel").unwrap().group, Group::Oublier);
+        assert_eq!(
+            item(&guide(&inp), "foncier_reel").unwrap().group,
+            Group::Oublier
+        );
     }
 
     #[test]
@@ -1409,14 +1824,27 @@ mod tests {
         assert!(is_foreign_bank("Trade Republic", ""));
         assert!(is_foreign_bank("", "Compte Revolut"));
         assert!(!is_foreign_bank("BoursoBank", "Compte joint"));
+        assert!(is_foreign_currency("USD"));
+        assert!(!is_foreign_currency("EUR"));
+        assert!(!is_foreign_currency(""));
         assert!(is_foreign_crypto("coinbase"));
         assert!(!is_foreign_crypto("Ledger"));
         let mut inp = base();
-        inp.foreign_accounts = vec![ForeignAccount { account_id: Some(3), name: "Revolut".into(), institution: "Revolut".into() }];
+        inp.foreign_accounts = vec![ForeignAccount {
+            account_id: Some(3),
+            name: "Revolut".into(),
+            institution: "Revolut".into(),
+        }];
         inp.crypto_platforms = vec!["Coinbase".into(), "Binance".into()];
         let g = guide(&inp);
-        assert_eq!(item(&g, "comptes_etranger").unwrap().fine_cents, Some(1_500_00));
-        assert_eq!(item(&g, "crypto_3916bis").unwrap().fine_cents, Some(1_500_00));
+        assert_eq!(
+            item(&g, "comptes_etranger").unwrap().fine_cents,
+            Some(1_500_00)
+        );
+        assert_eq!(
+            item(&g, "crypto_3916bis").unwrap().fine_cents,
+            Some(1_500_00)
+        );
     }
 
     #[test]
@@ -1425,7 +1853,13 @@ mod tests {
         // à 1 807 € contre 4 075 € déduits à 41 % (≈ 1 670 €) : le rattachement gagne.
         let mut inp = base();
         inp.estimate = Some(est(2, 1, 150_000_00));
-        inp.children = vec![Child { person_id: 5, name: "Lou".into(), birth_date: NaiveDate::from_ymd_opt(2007, 2, 1), counted: true, in_household: true }];
+        inp.children = vec![Child {
+            person_id: 5,
+            name: "Lou".into(),
+            birth_date: NaiveDate::from_ymd_opt(2007, 2, 1),
+            counted: true,
+            in_household: true,
+        }];
         assert!(item(&guide(&inp), "enfant_majeur:5").is_none());
         // Enfant de 23 ans au foyer, non compté : forfait proposé, gain chiffré.
         inp.children[0].birth_date = NaiveDate::from_ymd_opt(2003, 2, 1);
@@ -1451,6 +1885,9 @@ mod tests {
         let f = item(&g, "frais_reels:1").unwrap();
         assert!(f.detail.contains("17 km"), "{}", f.detail);
         assert!(km_per_day_for(4_000_00) > 10);
-        assert_eq!(item(&g, "salaires:1").unwrap().cases[0].amount_cents, Some(40_000_00));
+        assert_eq!(
+            item(&g, "salaires:1").unwrap().cases[0].amount_cents,
+            Some(40_000_00)
+        );
     }
 }

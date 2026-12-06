@@ -6,8 +6,10 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use super::{Store, parse_date};
 use crate::error::{Error, Result};
+use crate::people::{
+    FULL_SHARE, NewPerson, Owner, Ownership, Person, Relation, Right, Scope, validate_owners,
+};
 use crate::transmission::{self, Donation, DonationKind, GiftDeed, GiftLine, Kinship};
-use crate::people::{FULL_SHARE, NewPerson, Owner, Ownership, Person, Relation, Right, Scope, validate_owners};
 
 const PERSON_SELECT: &str =
     "SELECT id, name, relation, birth_date, color, in_household, archived, death_date FROM persons";
@@ -23,11 +25,15 @@ fn person_from_row(r: &Row<'_>) -> rusqlite::Result<Person> {
         color: r.get(4)?,
         in_household: r.get(5)?,
         archived: r.get(6)?,
-        death_date: r.get::<_, Option<String>>(7)?.map(|d| parse_date(7, &d)).transpose()?,
+        death_date: r
+            .get::<_, Option<String>>(7)?
+            .map(|d| parse_date(7, &d))
+            .transpose()?,
     })
 }
 
-const DONATION_SELECT: &str = "SELECT id, date, donor_id, donee_id, kind, kinship, value_cents, right, account_id,
+const DONATION_SELECT: &str =
+    "SELECT id, date, donor_id, donee_id, kind, kinship, value_cents, right, account_id,
     duties_paid_cents, note FROM donations";
 
 fn donation_from_row(r: &Row<'_>) -> rusqlite::Result<Donation> {
@@ -58,13 +64,22 @@ fn clean(new: &NewPerson) -> Result<(String, Option<String>)> {
     if let (Some(b), Some(d)) = (new.birth_date, new.death_date)
         && d < b
     {
-        return Err(Error::Invalid("la date de décès précède la date de naissance".into()));
+        return Err(Error::Invalid(
+            "la date de décès précède la date de naissance".into(),
+        ));
     }
-    let color = new.color.as_deref().map(str::trim).filter(|c| !c.is_empty());
+    let color = new
+        .color
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
     if let Some(c) = color {
-        let ok = c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+        let ok =
+            c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
         if !ok {
-            return Err(Error::Invalid("couleur invalide (format #rrggbb attendu)".into()));
+            return Err(Error::Invalid(
+                "couleur invalide (format #rrggbb attendu)".into(),
+            ));
         }
     }
     Ok((name.to_string(), color.map(str::to_string)))
@@ -72,7 +87,10 @@ fn clean(new: &NewPerson) -> Result<(String, Option<String>)> {
 
 /// Écrit les titulaires d'un compte dans une transaction ouverte.
 fn write_owners(tx: &rusqlite::Transaction<'_>, account_id: i64, owners: &[Owner]) -> Result<()> {
-    tx.execute("DELETE FROM account_owners WHERE account_id = ?1", [account_id])?;
+    tx.execute(
+        "DELETE FROM account_owners WHERE account_id = ?1",
+        [account_id],
+    )?;
     for o in owners {
         tx.execute(
             "INSERT INTO account_owners (account_id, person_id, share_bp, right) VALUES (?1, ?2, ?3, ?4)",
@@ -80,7 +98,11 @@ fn write_owners(tx: &rusqlite::Transaction<'_>, account_id: i64, owners: &[Owner
         )?;
     }
     // part détenue par les personnes suivies (pleine propriété ou nue-propriété)
-    let mut total: u32 = owners.iter().filter(|o| o.right != Right::Usufruit).map(|o| o.share_bp).sum();
+    let mut total: u32 = owners
+        .iter()
+        .filter(|o| o.right != Right::Usufruit)
+        .map(|o| o.share_bp)
+        .sum();
     if total == 0 {
         total = FULL_SHARE; // seulement de l'usufruit : la fiche garde le bien entier
     }
@@ -103,7 +125,11 @@ impl Store {
 
     pub fn get_person(&self, id: i64) -> Result<Person> {
         self.conn
-            .query_row(&format!("{PERSON_SELECT} WHERE id = ?1"), [id], person_from_row)
+            .query_row(
+                &format!("{PERSON_SELECT} WHERE id = ?1"),
+                [id],
+                person_from_row,
+            )
             .optional()?
             .ok_or(Error::NotFound)
     }
@@ -148,7 +174,11 @@ impl Store {
                 color,
                 is_me || new.in_household,
                 !is_me && new.archived,
-                if is_me { None } else { new.death_date.map(|d| d.to_string()) }
+                if is_me {
+                    None
+                } else {
+                    new.death_date.map(|d| d.to_string())
+                }
             ],
         )?;
         self.get_person(id)
@@ -160,8 +190,11 @@ impl Store {
         if p.relation == Relation::Moi {
             return Err(Error::Invalid("« Moi » ne peut pas être supprimé".into()));
         }
-        let owned: i64 =
-            self.conn.query_row("SELECT COUNT(*) FROM account_owners WHERE person_id = ?1", [id], |r| r.get(0))?;
+        let owned: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM account_owners WHERE person_id = ?1",
+            [id],
+            |r| r.get(0),
+        )?;
         let gifts: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM donations WHERE donor_id = ?1 OR donee_id = ?1",
             [id],
@@ -191,7 +224,8 @@ impl Store {
                 p.name
             )));
         }
-        self.conn.execute("DELETE FROM persons WHERE id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM persons WHERE id = ?1", [id])?;
         Ok(())
     }
 
@@ -199,7 +233,11 @@ impl Store {
     pub fn me(&self) -> Result<i64> {
         Ok(self
             .conn
-            .query_row("SELECT id FROM persons WHERE relation = 'moi' ORDER BY id LIMIT 1", [], |r| r.get(0))
+            .query_row(
+                "SELECT id FROM persons WHERE relation = 'moi' ORDER BY id LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
             .optional()?
             .unwrap_or(1))
     }
@@ -212,13 +250,23 @@ impl Store {
             .prepare("SELECT account_id, person_id, share_bp, right FROM account_owners ORDER BY account_id, share_bp DESC")?;
         let rows = stmt.query_map([], |r| {
             let right: String = r.get(3)?;
-            Ok((r.get::<_, i64>(0)?, Owner { person_id: r.get(1)?, share_bp: r.get(2)?, right: Right::parse(&right) }))
+            Ok((
+                r.get::<_, i64>(0)?,
+                Owner {
+                    person_id: r.get(1)?,
+                    share_bp: r.get(2)?,
+                    right: Right::parse(&right),
+                },
+            ))
         })?;
         for row in rows {
             let (account, owner) = row?;
             owners.entry(account).or_default().push(owner);
         }
-        Ok(Ownership { owners, default_person: self.me()? })
+        Ok(Ownership {
+            owners,
+            default_person: self.me()?,
+        })
     }
 
     pub fn account_owners(&self, account_id: i64) -> Result<Vec<Owner>> {
@@ -242,7 +290,9 @@ impl Store {
     // ------------------------------------------------------------ donations
 
     pub fn list_donations(&self) -> Result<Vec<Donation>> {
-        let mut stmt = self.conn.prepare(&format!("{DONATION_SELECT} ORDER BY date DESC, id DESC"))?;
+        let mut stmt = self
+            .conn
+            .prepare(&format!("{DONATION_SELECT} ORDER BY date DESC, id DESC"))?;
         let rows = stmt.query_map([], donation_from_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -287,13 +337,22 @@ impl Store {
             d.id
         };
         self.conn
-            .query_row(&format!("{DONATION_SELECT} WHERE id = ?1"), [id], donation_from_row)
+            .query_row(
+                &format!("{DONATION_SELECT} WHERE id = ?1"),
+                [id],
+                donation_from_row,
+            )
             .map_err(Into::into)
     }
 
     /// Valeur reçue, abattement et droits de chaque bénéficiaire d'une donation à enregistrer.
     pub fn plan_gift(&self, deed: &GiftDeed) -> Result<Vec<GiftLine>> {
-        transmission::plan_gift(deed, &self.list_donations()?, &self.list_persons()?, self.couple_union()?)
+        transmission::plan_gift(
+            deed,
+            &self.list_donations()?,
+            &self.list_persons()?,
+            self.couple_union()?,
+        )
     }
 
     /// Enregistre une donation à un ou plusieurs bénéficiaires (une ligne par
@@ -303,11 +362,18 @@ impl Store {
         let owners = match (deed.update_owners, deed.account_id) {
             (true, Some(account_id)) => {
                 self.get_account(account_id)?;
-                let donee_right =
-                    if deed.right == Right::NuePropriete { Right::NuePropriete } else { Right::PleinePropriete };
+                let donee_right = if deed.right == Right::NuePropriete {
+                    Right::NuePropriete
+                } else {
+                    Right::PleinePropriete
+                };
                 let mut owners: Vec<Owner> = Vec::new();
                 if deed.right == Right::NuePropriete {
-                    owners.push(Owner { person_id: deed.donor_id, share_bp: FULL_SHARE, right: Right::Usufruit });
+                    owners.push(Owner {
+                        person_id: deed.donor_id,
+                        share_bp: FULL_SHARE,
+                        right: Right::Usufruit,
+                    });
                 }
                 owners.extend(deed.donees.iter().map(|d| Owner {
                     person_id: d.person_id,
@@ -347,18 +413,30 @@ impl Store {
             write_owners(&tx, *account_id, owners)?;
         }
         tx.commit()?;
-        Ok(self.list_donations()?.into_iter().filter(|d| ids.contains(&d.id)).collect())
+        Ok(self
+            .list_donations()?
+            .into_iter()
+            .filter(|d| ids.contains(&d.id))
+            .collect())
     }
 
     pub fn delete_donation(&self, id: i64) -> Result<()> {
-        if self.conn.execute("DELETE FROM donations WHERE id = ?1", [id])? == 0 {
+        if self
+            .conn
+            .execute("DELETE FROM donations WHERE id = ?1", [id])?
+            == 0
+        {
             return Err(Error::NotFound);
         }
         Ok(())
     }
 
     /// Tableau de bord d'un périmètre (personnes, types de patrimoine).
-    pub fn dashboard(&self, scope: &Scope, today: chrono::NaiveDate) -> Result<crate::analytics::Dashboard> {
+    pub fn dashboard(
+        &self,
+        scope: &Scope,
+        today: chrono::NaiveDate,
+    ) -> Result<crate::analytics::Dashboard> {
         Ok(crate::analytics::dashboard_scoped(
             &self.list_accounts()?,
             &self.all_valuations()?,
@@ -375,8 +453,14 @@ impl Store {
         self.owner_shares_at(scope, chrono::Local::now().date_naive())
     }
 
-    pub fn owner_shares_at(&self, scope: &Scope, date: chrono::NaiveDate) -> Result<HashMap<i64, f64>> {
-        Ok(self.ownership()?.weights_at(&self.list_accounts()?, &self.list_persons()?, scope, date))
+    pub fn owner_shares_at(
+        &self,
+        scope: &Scope,
+        date: chrono::NaiveDate,
+    ) -> Result<HashMap<i64, f64>> {
+        Ok(self
+            .ownership()?
+            .weights_at(&self.list_accounts()?, &self.list_persons()?, scope, date))
     }
 }
 
@@ -388,7 +472,15 @@ mod tests {
     use crate::model::{AccountKind, Category, NewAccount};
 
     fn np(name: &str, relation: Relation) -> NewPerson {
-        NewPerson { name: name.into(), relation, birth_date: None, color: None, in_household: true, archived: false, death_date: None }
+        NewPerson {
+            name: name.into(),
+            relation,
+            birth_date: None,
+            color: None,
+            in_household: true,
+            archived: false,
+            death_date: None,
+        }
     }
 
     #[test]
@@ -401,31 +493,57 @@ mod tests {
         assert!(s.create_person(&np("Moi bis", Relation::Moi)).is_err());
 
         let joint = s
-            .create_account(&NewAccount { name: "Joint".into(), institution: String::new(), kind: AccountKind::CompteCourant })
+            .create_account(&NewAccount {
+                name: "Joint".into(),
+                institution: String::new(),
+                kind: AccountKind::CompteCourant,
+            })
             .unwrap();
         let livret = s
-            .create_account(&NewAccount { name: "Livret Tom".into(), institution: String::new(), kind: AccountKind::LivretA })
+            .create_account(&NewAccount {
+                name: "Livret Tom".into(),
+                institution: String::new(),
+                kind: AccountKind::LivretA,
+            })
             .unwrap();
         // sans titulaire enregistré : à moi
-        assert_eq!(s.account_owners(joint.id).unwrap(), vec![Owner::full(me, FULL_SHARE)]);
+        assert_eq!(
+            s.account_owners(joint.id).unwrap(),
+            vec![Owner::full(me, FULL_SHARE)]
+        );
 
         s.set_account_owners(
             joint.id,
             &[Owner::full(me, 5_000), Owner::full(lea.id, 5_000)],
         )
         .unwrap();
-        s.set_account_owners(livret.id, &[Owner::full(tom.id, FULL_SHARE)]).unwrap();
-        assert!(s.set_account_owners(livret.id, &[Owner::full(999, 1)]).is_err());
+        s.set_account_owners(livret.id, &[Owner::full(tom.id, FULL_SHARE)])
+            .unwrap();
+        assert!(
+            s.set_account_owners(livret.id, &[Owner::full(999, 1)])
+                .is_err()
+        );
 
-        let w = s.owner_shares(&Scope { persons: vec![me], categories: vec![] }).unwrap();
+        let w = s
+            .owner_shares(&Scope {
+                persons: vec![me],
+                categories: vec![],
+            })
+            .unwrap();
         assert_eq!((w[&joint.id], w[&livret.id]), (0.5, 0.0));
-        let w = s.owner_shares(&Scope { persons: vec![], categories: vec![Category::EpargneReglementee] }).unwrap();
+        let w = s
+            .owner_shares(&Scope {
+                persons: vec![],
+                categories: vec![Category::EpargneReglementee],
+            })
+            .unwrap();
         assert_eq!((w[&joint.id], w[&livret.id]), (0.0, 1.0));
 
         // on ne supprime pas une personne qui détient encore un compte
         assert!(s.delete_person(tom.id).is_err());
         assert!(s.delete_person(me).is_err());
-        s.set_account_owners(livret.id, &[Owner::full(me, FULL_SHARE)]).unwrap();
+        s.set_account_owners(livret.id, &[Owner::full(me, FULL_SHARE)])
+            .unwrap();
         s.delete_person(tom.id).unwrap();
 
         // donations : enregistrées, et bloquent la suppression
@@ -444,10 +562,16 @@ mod tests {
         };
         let saved = s.save_donation(&gift).unwrap();
         assert_eq!(saved.note, "anniversaire");
-        let updated = s.save_donation(&Donation { value_cents: 12_000_00, ..saved.clone() }).unwrap();
+        let updated = s
+            .save_donation(&Donation {
+                value_cents: 12_000_00,
+                ..saved.clone()
+            })
+            .unwrap();
         assert_eq!((updated.id, updated.value_cents), (saved.id, 12_000_00));
         assert_eq!(s.list_donations().unwrap().len(), 1);
-        s.set_account_owners(joint.id, &[Owner::full(me, FULL_SHARE)]).unwrap();
+        s.set_account_owners(joint.id, &[Owner::full(me, FULL_SHARE)])
+            .unwrap();
         assert!(s.delete_person(lea.id).is_err());
         s.delete_donation(saved.id).unwrap();
         s.delete_person(lea.id).unwrap();
@@ -456,7 +580,10 @@ mod tests {
         let mut upd = np("Robin", Relation::Enfant);
         upd.in_household = false;
         let me_p = s.update_person(me, &upd).unwrap();
-        assert_eq!((me_p.name.as_str(), me_p.relation, me_p.in_household), ("Robin", Relation::Moi, true));
+        assert_eq!(
+            (me_p.name.as_str(), me_p.relation, me_p.in_household),
+            ("Robin", Relation::Moi, true)
+        );
     }
 
     #[test]
@@ -491,7 +618,12 @@ mod tests {
                 ..np("Papa", Relation::Parent)
             })
             .unwrap();
-        let frere = s.create_person(&NewPerson { in_household: false, ..np("Hugo", Relation::FrereSoeur) }).unwrap();
+        let frere = s
+            .create_person(&NewPerson {
+                in_household: false,
+                ..np("Hugo", Relation::FrereSoeur)
+            })
+            .unwrap();
         let house = s
             .create_property(
                 "Maison de Papa",
@@ -516,9 +648,17 @@ mod tests {
             )
             .unwrap();
         assert_eq!(house.acquisition, Acquisition::Donation);
-        assert_eq!(s.get_property(house.account_id).unwrap().unwrap().usage, Usage::OccupeParUnProche);
+        assert_eq!(
+            s.get_property(house.account_id).unwrap().unwrap().usage,
+            Usage::OccupeParUnProche
+        );
 
-        let share = |p: i64| transmission::GiftShare { person_id: p, share_bp: 5_000, kinship: None, duties_paid_cents: None };
+        let share = |p: i64| transmission::GiftShare {
+            person_id: p,
+            share_bp: 5_000,
+            kinship: None,
+            duties_paid_cents: None,
+        };
         let deed = GiftDeed {
             date: d("2026-11-15"),
             donor_id: papa.id,
@@ -532,20 +672,37 @@ mod tests {
         };
         let saved = s.record_gift(&deed).unwrap();
         assert_eq!(saved.len(), 2);
-        assert!(saved.iter().all(|g| g.value_cents == 120_000_00 && g.kinship == Kinship::LigneDirecte));
+        assert!(
+            saved
+                .iter()
+                .all(|g| g.value_cents == 120_000_00 && g.kinship == Kinship::LigneDirecte)
+        );
         let owners = s.account_owners(house.account_id).unwrap();
         assert_eq!(owners.len(), 3);
-        assert!(owners.contains(&Owner { person_id: papa.id, share_bp: FULL_SHARE, right: Right::Usufruit }));
-        assert_eq!(s.get_property(house.account_id).unwrap().unwrap().share_pct, 100.0);
+        assert!(owners.contains(&Owner {
+            person_id: papa.id,
+            share_bp: FULL_SHARE,
+            right: Right::Usufruit
+        }));
+        assert_eq!(
+            s.get_property(house.account_id).unwrap().unwrap().share_pct,
+            100.0
+        );
 
-        let mine = Scope { persons: vec![me], categories: vec![] };
+        let mine = Scope {
+            persons: vec![me],
+            categories: vec![],
+        };
         let w = s.owner_shares_at(&mine, d("2026-12-04")).unwrap();
         assert!((w[&house.account_id] - 0.3).abs() < 1e-9);
 
         // vente en 2030 (Papa 72 ans : nue-propriété 70 %) à 460 000 € :
         // Robin touche 50 % × 70 % = 161 000 €, pour un prix d'acquisition de 50 % × 60 % × 400 000 = 120 000 €
-        s.set_valuation(house.account_id, d("2030-01-01"), 460_000_00, "manual").unwrap();
-        let r = s.property_report(house.account_id, d("2030-01-01")).unwrap();
+        s.set_valuation(house.account_id, d("2030-01-01"), 460_000_00, "manual")
+            .unwrap();
+        let r = s
+            .property_report(house.account_id, d("2030-01-01"))
+            .unwrap();
         let mine_gain = r.owner_gains.iter().find(|g| g.person_id == me).unwrap();
         assert_eq!(mine_gain.gain.sale_price_cents, 161_000_00);
         // base : 120 000 + frais réels 50 % × 9 000 (pas de forfait pour un bien reçu)
@@ -564,7 +721,14 @@ mod tests {
         assert!((w[&house.account_id] - 0.5).abs() < 1e-9);
         // historique : la part de Robin grimpe à 35 % le 10/03/2029 (71 ans), puis 50 % au décès (valeur 460 000 € depuis 2030)
         let db = s.dashboard(&mine, d("2040-06-01")).unwrap();
-        let at = |date: &str| db.history.iter().rev().find(|h| h.date <= d(date)).unwrap().total_cents;
+        let at = |date: &str| {
+            db.history
+                .iter()
+                .rev()
+                .find(|h| h.date <= d(date))
+                .unwrap()
+                .total_cents
+        };
         assert_eq!(at("2027-01-01"), 120_000_00);
         assert_eq!(at("2029-03-10"), 140_000_00);
         assert_eq!(at("2040-01-01"), 230_000_00); // 50 % de 460 000 €

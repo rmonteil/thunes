@@ -70,8 +70,19 @@
       }));
     const all = [...PAGES, ...ACTIONS, ...accountItems];
     const words = q.split(/\s+/).filter(Boolean);
+    // Le titre d'abord : « Revenus du patrimoine » tapé en entier doit ouvrir cette
+    // page, pas une autre dont seuls les mots-clés contiennent ces mots.
+    const score = (i: Item) => {
+      const label = norm(i.label);
+      if (label.includes(q)) return label.endsWith(q) ? 0 : 1;
+      return words.every((w) => label.includes(w)) ? 2 : 3;
+    };
     const found = words.length
-      ? all.filter((i) => words.every((w) => norm(`${i.label} ${i.hint ?? ""}`).includes(w)))
+      ? all
+          .filter((i) => words.every((w) => norm(`${i.label} ${i.hint ?? ""}`).includes(w)))
+          .map((i, n) => ({ i, n, s: score(i) }))
+          .sort((a, b) => a.s - b.s || a.n - b.n)
+          .map((x) => x.i)
       : [...PAGES.slice(0, 6), ...ACTIONS.slice(0, 3)];
     if (q.length >= 2) {
       found.push({ id: "search", group: "Opérations", label: `Chercher « ${query.trim()} » dans les opérations`, run: () => openOperations({ text: query.trim(), from: null, to: null }) });

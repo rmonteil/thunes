@@ -21,7 +21,10 @@ pub struct RetirementOverview {
 }
 
 #[tauri::command]
-pub fn retirement_overview(state: State<'_, AppState>, scope: Option<Scope>) -> Result<RetirementOverview> {
+pub fn retirement_overview(
+    state: State<'_, AppState>,
+    scope: Option<Scope>,
+) -> Result<RetirementOverview> {
     let scope = scope.unwrap_or_default();
     let today = Local::now().date_naive();
     state.with_store(|s| {
@@ -65,6 +68,10 @@ pub async fn retirement_read(bytes: Vec<u8>) -> Result<StatementDraft> {
 
 /// Pension nette mensuelle d'un retraité, inscrite dans son budget (source unique).
 #[tauri::command]
-pub fn set_budget_pension(state: State<'_, AppState>, person_id: i64, monthly_cents: i64) -> Result<()> {
+pub fn set_budget_pension(
+    state: State<'_, AppState>,
+    person_id: i64,
+    monthly_cents: i64,
+) -> Result<()> {
     state.with_store(|s| s.set_budget_pension(person_id, monthly_cents))
 }

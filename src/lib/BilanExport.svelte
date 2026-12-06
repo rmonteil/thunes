@@ -18,7 +18,7 @@
   ];
   const SECTIONS: { key: keyof BilanSections; label: string; hint: string }[] = [
     { key: "family", label: "Situation familiale", hint: "Membres du foyer, âges, mariage ou PACS." },
-    { key: "budget", label: "Revenus, charges et endettement", hint: "Revenus et dépenses du mois, mensualités, taux d'endettement, épargne, avis d'impôt." },
+    { key: "budget", label: "Revenus, charges et endettement", hint: "Revenus et dépenses par mois (moyennes mesurées), mensualités, taux d'endettement, épargne, avis d'impôt." },
     { key: "transmission", label: "Transmission", hint: "Bénéficiaires des assurances vie et PER, donations des 15 dernières années." },
     { key: "positions", label: "Lignes de bourse", hint: "Le détail de chaque PEA et compte-titres (titre, ISIN, quantité, cours)." },
     { key: "history", label: "Évolution du patrimoine", hint: "La courbe du patrimoine net, mois par mois." },

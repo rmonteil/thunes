@@ -193,7 +193,11 @@ pub fn annuity(balance: Cents, monthly_rate: f64, months: u32) -> Cents {
     }
     let p = balance as f64;
     let n = months as f64;
-    let m = if monthly_rate == 0.0 { p / n } else { p * monthly_rate / (1.0 - (1.0 + monthly_rate).powf(-n)) };
+    let m = if monthly_rate == 0.0 {
+        p / n
+    } else {
+        p * monthly_rate / (1.0 - (1.0 + monthly_rate).powf(-n))
+    };
     m.round() as Cents
 }
 
@@ -222,7 +226,11 @@ impl LoanMonth {
 
     pub fn scaled(self, w: f64) -> Self {
         let s = |c: Cents| (c as f64 * w).round() as Cents;
-        Self { principal_cents: s(self.principal_cents), interest_cents: s(self.interest_cents), insurance_cents: s(self.insurance_cents) }
+        Self {
+            principal_cents: s(self.principal_cents),
+            interest_cents: s(self.interest_cents),
+            insurance_cents: s(self.insurance_cents),
+        }
     }
 
     pub fn add(&mut self, o: Self) {
@@ -258,11 +266,17 @@ impl Loan {
     }
 
     fn deferral_len(&self) -> u32 {
-        if self.deferral == Deferral::Aucun { 0 } else { self.deferral_months.min(self.months.saturating_sub(1)) }
+        if self.deferral == Deferral::Aucun {
+            0
+        } else {
+            self.deferral_months.min(self.months.saturating_sub(1))
+        }
     }
 
     fn insurance_at(&self, remaining: Cents) -> Cents {
-        self.insurance.as_ref().map_or(0, |i| i.monthly(self.amount_cents, remaining))
+        self.insurance
+            .as_ref()
+            .map_or(0, |i| i.monthly(self.amount_cents, remaining))
     }
 
     /// Le tableau de la banque contient-il l'assurance ?
@@ -273,10 +287,18 @@ impl Loan {
     /// Tableau d'amortissement complet, échéance par échéance.
     pub fn schedule(&self) -> Vec<ScheduleRow> {
         let bank = &self.bank_schedule;
-        let n = if bank.is_empty() { self.months } else { bank.len() as u32 };
+        let n = if bank.is_empty() {
+            self.months
+        } else {
+            bank.len() as u32
+        };
         let r = self.monthly_rate();
         let deferral = self.deferral_len();
-        let mut prepays: Vec<&Prepayment> = self.prepayments.iter().filter(|p| p.amount_cents > 0).collect();
+        let mut prepays: Vec<&Prepayment> = self
+            .prepayments
+            .iter()
+            .filter(|p| p.amount_cents > 0)
+            .collect();
         prepays.sort_by_key(|p| p.date);
         let mut next_prepay = 0;
         let bank_insurance = self.bank_has_insurance();
@@ -321,7 +343,8 @@ impl Loan {
                 if this_phase != phase {
                     // Après un remboursement anticipé sur le tableau de la banque, la
                     // mensualité de la banque continue (si on l'a gardée).
-                    let inherited = phase == usize::MAX && payment.is_some() && step_payment.is_none();
+                    let inherited =
+                        phase == usize::MAX && payment.is_some() && step_payment.is_none();
                     phase = this_phase;
                     if !inherited {
                         payment = None;
@@ -335,8 +358,14 @@ impl Loan {
                 } else if self.kind == LoanKind::InFine {
                     (if k == n { balance } else { 0 }, interest)
                 } else {
-                    let p = step_payment.unwrap_or_else(|| *payment.get_or_insert_with(|| annuity(balance, r, left)));
-                    let principal = if k == n { balance } else { (p - interest).clamp(0, balance) };
+                    let p = step_payment.unwrap_or_else(|| {
+                        *payment.get_or_insert_with(|| annuity(balance, r, left))
+                    });
+                    let principal = if k == n {
+                        balance
+                    } else {
+                        (p - interest).clamp(0, balance)
+                    };
                     (principal, interest)
                 };
                 balance -= principal;
@@ -384,7 +413,9 @@ impl Loan {
             return 0;
         }
         let rows = self.schedule();
-        Self::row_at(&rows, date).map_or(self.amount_cents, |r| r.remaining_cents).max(0)
+        Self::row_at(&rows, date)
+            .map_or(self.amount_cents, |r| r.remaining_cents)
+            .max(0)
     }
 
     /// Échéance du mois de `date` (la prochaine si le prêt n'a pas commencé à
@@ -408,7 +439,9 @@ impl Loan {
     /// d'amortissement si le prêt n'a pas commencé).
     pub fn payment_cents(&self) -> Cents {
         let rows = self.schedule();
-        rows.get(self.deferral_len() as usize).or(rows.last()).map_or(0, |r| r.payment_cents)
+        rows.get(self.deferral_len() as usize)
+            .or(rows.last())
+            .map_or(0, |r| r.payment_cents)
     }
 
     /// Date de la dernière échéance.
@@ -429,13 +462,27 @@ impl Loan {
             return None;
         }
         let month_index = |d: NaiveDate| {
-            ((d.year() - self.start_date.year()) * 12 + d.month() as i32 - self.start_date.month() as i32).max(0) as f64
+            ((d.year() - self.start_date.year()) * 12 + d.month() as i32
+                - self.start_date.month() as i32)
+                .max(0) as f64
         };
         let flows: Vec<(f64, f64)> = rows
             .iter()
-            .map(|r| (month_index(r.date), (r.payment_cents + r.insurance_cents + r.prepaid_cents + r.penalty_cents) as f64))
+            .map(|r| {
+                (
+                    month_index(r.date),
+                    (r.payment_cents + r.insurance_cents + r.prepaid_cents + r.penalty_cents)
+                        as f64,
+                )
+            })
             .collect();
-        let npv = |m: f64| received - flows.iter().map(|(t, f)| f / (1.0 + m).powf(*t)).sum::<f64>();
+        let npv = |m: f64| {
+            received
+                - flows
+                    .iter()
+                    .map(|(t, f)| f / (1.0 + m).powf(*t))
+                    .sum::<f64>()
+        };
         // Coûts nuls : TAEG nul.
         if npv(0.0) >= 0.0 {
             return Some(0.0);
@@ -454,7 +501,16 @@ impl Loan {
 
 /// Contrôles bloquants d'un prêt (les avertissements sont dans l'interface).
 pub fn validate(l: &Loan) -> crate::error::Result<()> {
-    let invalid = |m: &str| Err(crate::error::Error::Invalid(format!("crédit{} : {m}", if l.label.is_empty() { String::new() } else { format!(" « {} »", l.label) })));
+    let invalid = |m: &str| {
+        Err(crate::error::Error::Invalid(format!(
+            "crédit{} : {m}",
+            if l.label.is_empty() {
+                String::new()
+            } else {
+                format!(" « {} »", l.label)
+            }
+        )))
+    };
     if l.amount_cents <= 0 || l.months == 0 || l.months > 600 {
         return invalid("montant et durée doivent être renseignés (durée ≤ 50 ans)");
     }
@@ -467,14 +523,21 @@ pub fn validate(l: &Loan) -> crate::error::Result<()> {
     if l.steps.iter().any(|s| s.months == 0 || s.payment_cents < 0) {
         return invalid("palier invalide");
     }
-    if [l.fees_cents, l.guarantee_cents].iter().any(|c| *c < 0) || l.prepayments.iter().any(|p| p.amount_cents < 0 || p.penalty_cents < 0) {
+    if [l.fees_cents, l.guarantee_cents].iter().any(|c| *c < 0)
+        || l.prepayments
+            .iter()
+            .any(|p| p.amount_cents < 0 || p.penalty_cents < 0)
+    {
         return invalid("montants négatifs");
     }
     if let Some(i) = &l.insurance {
         if !(0.0..5.0).contains(&i.rate_pct) || i.monthly_cents.is_some_and(|m| m < 0) {
             return invalid("assurance invalide");
         }
-        if i.borrowers.iter().any(|b| !(0.0..=100.0).contains(&b.quota_pct)) {
+        if i.borrowers
+            .iter()
+            .any(|b| !(0.0..=100.0).contains(&b.quota_pct))
+        {
             return invalid("une quotité d'assurance est comprise entre 0 et 100 % par personne");
         }
     }
@@ -549,36 +612,69 @@ pub struct PrepaySimulation {
 }
 
 /// Simule un remboursement anticipé à une date, avec le même moteur que le reste.
-pub fn simulate_prepayment(loan: &Loan, date: NaiveDate, amount_cents: Cents, keep_payment: bool) -> PrepaySimulation {
+pub fn simulate_prepayment(
+    loan: &Loan,
+    date: NaiveDate,
+    amount_cents: Cents,
+    keep_payment: bool,
+) -> PrepaySimulation {
     let before = loan.schedule();
     let remaining = loan.remaining_cents(date);
     let amount = amount_cents.clamp(0, remaining);
     let penalty = if matches!(loan.kind, LoanKind::Ptz | LoanKind::Employeur) {
         0
     } else {
-        ((amount as f64 * loan.rate_pct / 100.0 / 2.0).min(remaining as f64 * 0.03)).round() as Cents
+        ((amount as f64 * loan.rate_pct / 100.0 / 2.0).min(remaining as f64 * 0.03)).round()
+            as Cents
     };
     let mut l = loan.clone();
-    l.prepayments.push(Prepayment { date, amount_cents: amount, keep_payment, penalty_cents: 0 });
+    l.prepayments.push(Prepayment {
+        date,
+        amount_cents: amount,
+        keep_payment,
+        penalty_cents: 0,
+    });
     let after = l.schedule();
-    let sum = |rows: &[ScheduleRow], f: fn(&ScheduleRow) -> Cents| rows.iter().filter(|r| r.date > date).map(f).sum::<Cents>();
-    let next = |rows: &[ScheduleRow]| rows.iter().find(|r| r.date > date && r.remaining_cents >= 0).map_or(0, |r| r.payment_cents + r.insurance_cents);
-    let later = |rows: &[ScheduleRow]| rows.iter().filter(|r| r.date > date).nth(1).map_or(0, |r| r.payment_cents + r.insurance_cents);
+    let sum = |rows: &[ScheduleRow], f: fn(&ScheduleRow) -> Cents| {
+        rows.iter().filter(|r| r.date > date).map(f).sum::<Cents>()
+    };
+    let next = |rows: &[ScheduleRow]| {
+        rows.iter()
+            .find(|r| r.date > date && r.remaining_cents >= 0)
+            .map_or(0, |r| r.payment_cents + r.insurance_cents)
+    };
+    let later = |rows: &[ScheduleRow]| {
+        rows.iter()
+            .filter(|r| r.date > date)
+            .nth(1)
+            .map_or(0, |r| r.payment_cents + r.insurance_cents)
+    };
     PrepaySimulation {
-        interest_saved_cents: sum(&before, |r| r.interest_cents) - sum(&after, |r| r.interest_cents),
-        insurance_saved_cents: sum(&before, |r| r.insurance_cents) - sum(&after, |r| r.insurance_cents),
+        interest_saved_cents: sum(&before, |r| r.interest_cents)
+            - sum(&after, |r| r.interest_cents),
+        insurance_saved_cents: sum(&before, |r| r.insurance_cents)
+            - sum(&after, |r| r.insurance_cents),
         penalty_cents: penalty,
         end_date: before.last().map_or(loan.start_date, |r| r.date),
-        new_end_date: after.iter().rev().find(|r| r.payment_cents > 0 || r.prepaid_cents > 0).map_or(loan.start_date, |r| r.date),
+        new_end_date: after
+            .iter()
+            .rev()
+            .find(|r| r.payment_cents > 0 || r.prepaid_cents > 0)
+            .map_or(loan.start_date, |r| r.date),
         payment_cents: next(&before),
-        new_payment_cents: if keep_payment { next(&before) } else { later(&after) },
+        new_payment_cents: if keep_payment {
+            next(&before)
+        } else {
+            later(&after)
+        },
     }
 }
 
 pub fn summary(index: usize, loan: &Loan, today: NaiveDate) -> LoanSummary {
     let rows = loan.schedule();
     let past: Vec<&ScheduleRow> = rows.iter().filter(|r| r.date <= today).collect();
-    let sum = |f: fn(&ScheduleRow) -> Cents, rs: &[&ScheduleRow]| rs.iter().map(|r| f(r)).sum::<Cents>();
+    let sum =
+        |f: fn(&ScheduleRow) -> Cents, rs: &[&ScheduleRow]| rs.iter().map(|r| f(r)).sum::<Cents>();
     let all: Vec<&ScheduleRow> = rows.iter().collect();
     let remaining = loan.remaining_cents(today);
     let fees = loan.fees_cents + loan.guarantee_cents + sum(|r| r.penalty_cents, &all);
@@ -588,7 +684,14 @@ pub fn summary(index: usize, loan: &Loan, today: NaiveDate) -> LoanSummary {
     for r in &rows {
         let y = r.date.year();
         if by_year.last().is_none_or(|l| l.year != y) {
-            by_year.push(YearRow { year: y, principal_cents: 0, interest_cents: 0, insurance_cents: 0, prepaid_cents: 0, remaining_cents: 0 });
+            by_year.push(YearRow {
+                year: y,
+                principal_cents: 0,
+                interest_cents: 0,
+                insurance_cents: 0,
+                prepaid_cents: 0,
+                remaining_cents: 0,
+            });
         }
         let l = by_year.last_mut().expect("année");
         l.principal_cents += r.principal_cents;
@@ -601,21 +704,35 @@ pub fn summary(index: usize, loan: &Loan, today: NaiveDate) -> LoanSummary {
         .insurance
         .as_ref()
         .map(|i| {
-            let borrowers = if i.borrowers.is_empty() { vec![Borrower { person_id: None, quota_pct: 100.0 }] } else { i.borrowers.clone() };
+            let borrowers = if i.borrowers.is_empty() {
+                vec![Borrower {
+                    person_id: None,
+                    quota_pct: 100.0,
+                }]
+            } else {
+                i.borrowers.clone()
+            };
             borrowers
                 .into_iter()
                 .map(|b| Coverage {
                     person_id: b.person_id,
                     quota_pct: b.quota_pct,
-                    covered_cents: (remaining as f64 * (b.quota_pct / 100.0).min(1.0)).round() as Cents,
+                    covered_cents: (remaining as f64 * (b.quota_pct / 100.0).min(1.0)).round()
+                        as Cents,
                 })
                 .collect()
         })
         .unwrap_or_default();
-    let insurance_initial_rate_pct = loan.insurance.as_ref().filter(|i| i.base == InsuranceBase::Initial && loan.amount_cents > 0).map(|i| match i.monthly_cents {
-        Some(m) => m as f64 * 12.0 / loan.amount_cents as f64 * 100.0 / i.total_quota().max(0.01),
-        None => i.rate_pct,
-    });
+    let insurance_initial_rate_pct = loan
+        .insurance
+        .as_ref()
+        .filter(|i| i.base == InsuranceBase::Initial && loan.amount_cents > 0)
+        .map(|i| match i.monthly_cents {
+            Some(m) => {
+                m as f64 * 12.0 / loan.amount_cents as f64 * 100.0 / i.total_quota().max(0.01)
+            }
+            None => i.rate_pct,
+        });
     LoanSummary {
         index,
         label: loan.label.clone(),
@@ -683,7 +800,16 @@ mod tests {
             rate_pct: 0.30,
             base: InsuranceBase::Initial,
             monthly_cents: None,
-            borrowers: vec![Borrower { person_id: Some(1), quota_pct: 100.0 }, Borrower { person_id: Some(2), quota_pct: 100.0 }],
+            borrowers: vec![
+                Borrower {
+                    person_id: Some(1),
+                    quota_pct: 100.0,
+                },
+                Borrower {
+                    person_id: Some(2),
+                    quota_pct: 100.0,
+                },
+            ],
         });
         let rows = l.schedule();
         // 0,30 % × 200 000 / 12 × 2 assurés = 100 € par mois, constant
@@ -706,7 +832,11 @@ mod tests {
         l.deferral = Deferral::Total;
         l.deferral_months = 60;
         let rows = l.schedule();
-        assert!(rows[..60].iter().all(|r| r.payment_cents == 0 && r.remaining_cents == 100_000_00));
+        assert!(
+            rows[..60]
+                .iter()
+                .all(|r| r.payment_cents == 0 && r.remaining_cents == 100_000_00)
+        );
         assert_eq!(rows[60].payment_cents, 1_666_67);
         assert_eq!(rows.last().unwrap().remaining_cents, 0);
 
@@ -731,7 +861,10 @@ mod tests {
     #[test]
     fn steps_then_annuity() {
         let mut l = Loan::simple(100_000_00, 3.0, 120, d("2024-01-01"));
-        l.steps = vec![LoanStep { months: 24, payment_cents: 500_00 }];
+        l.steps = vec![LoanStep {
+            months: 24,
+            payment_cents: 500_00,
+        }];
         let rows = l.schedule();
         assert_eq!(rows[0].payment_cents, 500_00);
         assert_eq!(rows[23].payment_cents, 500_00);
@@ -754,12 +887,20 @@ mod tests {
     fn prepayment_shortens_or_lowers() {
         let base = Loan::simple(200_000_00, 3.0, 240, d("2020-01-15"));
         let mut l = base.clone();
-        l.prepayments = vec![Prepayment { date: d("2025-01-20"), amount_cents: 30_000_00, keep_payment: true, penalty_cents: 900_00 }];
+        l.prepayments = vec![Prepayment {
+            date: d("2025-01-20"),
+            amount_cents: 30_000_00,
+            keep_payment: true,
+            penalty_cents: 900_00,
+        }];
         let rows = l.schedule();
         assert!(rows.len() < 240);
         assert_eq!(rows[100].payment_cents, 1_109_20);
         // appliqué à l'échéance qui suit (15/02/2025)
-        assert_eq!(l.remaining_cents(d("2025-02-01")), base.remaining_cents(d("2025-02-01")));
+        assert_eq!(
+            l.remaining_cents(d("2025-02-01")),
+            base.remaining_cents(d("2025-02-01"))
+        );
         let before = base.remaining_cents(d("2025-02-20"));
         assert_eq!(l.remaining_cents(d("2025-02-20")), before - 30_000_00);
         assert!(l.total_interest_cents() < base.total_interest_cents());
@@ -786,7 +927,12 @@ mod tests {
         l.bank_schedule = bank.clone();
         assert_eq!(l.schedule(), bank);
         assert_eq!(l.month_at(d("2024-02-10")).insurance_cents, 5_00);
-        l.prepayments = vec![Prepayment { date: d("2024-06-01"), amount_cents: 2_000_00, keep_payment: true, penalty_cents: 0 }];
+        l.prepayments = vec![Prepayment {
+            date: d("2024-06-01"),
+            amount_cents: 2_000_00,
+            keep_payment: true,
+            penalty_cents: 0,
+        }];
         let rows = l.schedule();
         assert_eq!(rows[4].remaining_cents, bank[4].remaining_cents - 2_000_00);
         assert!(rows.len() < 12);
@@ -795,18 +941,30 @@ mod tests {
 
     #[test]
     fn old_loans_deserialize() {
-        let l: Loan = serde_json::from_str(r#"{"amount_cents":100,"rate_pct":1.0,"months":12,"start_date":"2024-01-01"}"#).unwrap();
+        let l: Loan = serde_json::from_str(
+            r#"{"amount_cents":100,"rate_pct":1.0,"months":12,"start_date":"2024-01-01"}"#,
+        )
+        .unwrap();
         assert_eq!(l, Loan::simple(100, 1.0, 12, d("2024-01-01")));
     }
 
     #[test]
     fn simulation_remboursement_anticipe() {
         let mut l = Loan::simple(200_000_00, 3.5, 300, d("2024-01-05"));
-        l.insurance = Some(Insurance { rate_pct: 0.3, base: InsuranceBase::Initial, monthly_cents: None, borrowers: vec![] });
+        l.insurance = Some(Insurance {
+            rate_pct: 0.3,
+            base: InsuranceBase::Initial,
+            monthly_cents: None,
+            borrowers: vec![],
+        });
         let sim = simulate_prepayment(&l, d("2026-06-10"), 30_000_00, true);
         // même mensualité : le prêt finit plus tôt, intérêts et assurance économisés
         assert!(sim.new_end_date < sim.end_date);
-        assert!(sim.interest_saved_cents > 10_000_00, "{}", sim.interest_saved_cents);
+        assert!(
+            sim.interest_saved_cents > 10_000_00,
+            "{}",
+            sim.interest_saved_cents
+        );
         assert!(sim.insurance_saved_cents > 0);
         // indemnités : 6 mois d'intérêts sur 30 000 € à 3,5 % = 525 €
         assert_eq!(sim.penalty_cents, 525_00);
@@ -815,9 +973,15 @@ mod tests {
         assert_eq!(sim.new_end_date, sim.end_date);
         assert!(sim.new_payment_cents < sim.payment_cents);
         // assurance sur le capital initial : taux signalé
-        assert_eq!(summary(0, &l, d("2026-06-10")).insurance_initial_rate_pct, Some(0.3));
+        assert_eq!(
+            summary(0, &l, d("2026-06-10")).insurance_initial_rate_pct,
+            Some(0.3)
+        );
         // PTZ : pas d'indemnités
         l.kind = LoanKind::Ptz;
-        assert_eq!(simulate_prepayment(&l, d("2026-06-10"), 30_000_00, true).penalty_cents, 0);
+        assert_eq!(
+            simulate_prepayment(&l, d("2026-06-10"), 30_000_00, true).penalty_cents,
+            0
+        );
     }
 }

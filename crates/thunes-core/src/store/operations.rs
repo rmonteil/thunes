@@ -78,11 +78,13 @@ pub(crate) fn parse_category(raw: Option<String>) -> Option<OpCategory> {
 }
 
 pub(crate) fn parse_splits(raw: Option<String>) -> Vec<SplitPart> {
-    raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    raw.and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
 }
 
 fn parse_tags(raw: Option<String>) -> Vec<String> {
-    raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    raw.and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
 }
 
 /// Longueur maximale d'une étiquette.
@@ -91,7 +93,12 @@ pub const TAG_MAX_CHARS: usize = 40;
 /// Étiquette nettoyée : espaces superflus retirés, longueur bornée ; `None` si vide.
 pub fn clean_tag(raw: &str) -> Option<String> {
     let t: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    let t: String = t.trim_start_matches('#').trim().chars().take(TAG_MAX_CHARS).collect();
+    let t: String = t
+        .trim_start_matches('#')
+        .trim()
+        .chars()
+        .take(TAG_MAX_CHARS)
+        .collect();
     (!t.is_empty()).then_some(t)
 }
 
@@ -113,7 +120,9 @@ fn synthetic_ids(ops: &[BankOp]) -> Vec<String> {
             Some(id) => id.clone(),
             None => {
                 let label = normalize(&o.label);
-                let n = seen.entry((o.date, o.amount_cents, label.clone())).or_default();
+                let n = seen
+                    .entry((o.date, o.amount_cents, label.clone()))
+                    .or_default();
                 let id = format!("h:{}|{}|{}|{}", o.date, o.amount_cents, label, n);
                 *n += 1;
                 id
@@ -123,7 +132,11 @@ fn synthetic_ids(ops: &[BankOp]) -> Vec<String> {
 }
 
 fn month_end(d: NaiveDate) -> NaiveDate {
-    let (y, m) = if d.month() == 12 { (d.year() + 1, 1) } else { (d.year(), d.month() + 1) };
+    let (y, m) = if d.month() == 12 {
+        (d.year() + 1, 1)
+    } else {
+        (d.year(), d.month() + 1)
+    };
     NaiveDate::from_ymd_opt(y, m, 1).expect("date valide") - Days::new(1)
 }
 
@@ -140,9 +153,16 @@ impl Store {
         // Opérations importées non rattachées : (id, date, montant)
         let mut unlinked: Vec<(i64, NaiveDate, Cents)> = Vec::new();
         {
-            let mut stmt = tx.prepare("SELECT id, date, amount_cents, external_id FROM operations WHERE account_id = ?1")?;
+            let mut stmt = tx.prepare(
+                "SELECT id, date, amount_cents, external_id FROM operations WHERE account_id = ?1",
+            )?;
             let rows = stmt.query_map([account_id], |r| {
-                Ok((r.get::<_, i64>(0)?, parse_date(1, &r.get::<_, String>(1)?)?, r.get::<_, Cents>(2)?, r.get::<_, Option<String>>(3)?))
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    parse_date(1, &r.get::<_, String>(1)?)?,
+                    r.get::<_, Cents>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                ))
             })?;
             for row in rows {
                 let (id, date, amount, ext) = row?;
@@ -180,7 +200,11 @@ impl Store {
                 };
                 let candidate = unlinked
                     .iter()
-                    .filter(|(id, d, amount)| *amount == op.amount_cents && !used.contains(id) && distance(*d) <= MATCH_DAYS)
+                    .filter(|(id, d, amount)| {
+                        *amount == op.amount_cents
+                            && !used.contains(id)
+                            && distance(*d) <= MATCH_DAYS
+                    })
                     .min_by_key(|(_, d, _)| distance(*d))
                     .map(|(id, _, _)| *id);
                 let value_date = op.value_date.map(|d| d.to_string());
@@ -212,12 +236,22 @@ impl Store {
     /// Toutes les opérations, des plus récentes aux plus anciennes.
     /// Couverture des opérations par compte : mois présents, première et
     /// dernière date (pour « ce qu'il manque »).
-    pub fn operations_coverage(&self) -> Result<std::collections::HashMap<i64, crate::gaps::OpsCoverage>> {
+    pub fn operations_coverage(
+        &self,
+    ) -> Result<std::collections::HashMap<i64, crate::gaps::OpsCoverage>> {
         let mut stmt = self.conn.prepare(
             "SELECT account_id, substr(date, 1, 7), MIN(date), MAX(date) FROM operations GROUP BY account_id, substr(date, 1, 7)",
         )?;
-        let mut out: std::collections::HashMap<i64, crate::gaps::OpsCoverage> = std::collections::HashMap::new();
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?;
+        let mut out: std::collections::HashMap<i64, crate::gaps::OpsCoverage> =
+            std::collections::HashMap::new();
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
         for row in rows {
             let (id, month, min, max) = row?;
             let e = out.entry(id).or_default();
@@ -237,7 +271,11 @@ impl Store {
         )?;
         let conv = self.op_converter()?;
         let rows = stmt.query_map([], |r| {
-            let (account_id, date, amount): (i64, NaiveDate, Cents) = (r.get(1)?, parse_date(2, &r.get::<_, String>(2)?)?, r.get(6)?);
+            let (account_id, date, amount): (i64, NaiveDate, Cents) = (
+                r.get(1)?,
+                parse_date(2, &r.get::<_, String>(2)?)?,
+                r.get(6)?,
+            );
             let native = conv(account_id, amount, date);
             let mut splits = parse_splits(r.get(10)?);
             if let Some((eur, _)) = &native {
@@ -247,7 +285,10 @@ impl Store {
                 id: r.get(0)?,
                 account_id,
                 date,
-                value_date: r.get::<_, Option<String>>(3)?.map(|s| parse_date(3, &s)).transpose()?,
+                value_date: r
+                    .get::<_, Option<String>>(3)?
+                    .map(|s| parse_date(3, &s))
+                    .transpose()?,
                 label: r.get(4)?,
                 counterparty: r.get(5)?,
                 amount_cents: native.as_ref().map_or(amount, |n| n.0),
@@ -256,7 +297,10 @@ impl Store {
                 note: r.get(9)?,
                 splits,
                 tags: parse_tags(r.get(11)?),
-                native: native.map(|(_, currency)| NativeAmount { cents: amount, currency }),
+                native: native.map(|(_, currency)| NativeAmount {
+                    cents: amount,
+                    currency,
+                }),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -264,12 +308,17 @@ impl Store {
 
     /// Fixe (ou efface avec `None`) la catégorie de plusieurs opérations.
     /// Une opération ventilée redevient d'une seule catégorie.
-    pub fn set_operations_category(&self, ids: &[i64], category: Option<OpCategory>) -> Result<usize> {
+    pub fn set_operations_category(
+        &self,
+        ids: &[i64],
+        category: Option<OpCategory>,
+    ) -> Result<usize> {
         let json = category.map(|c| serde_json::to_string(&c).expect("JSON"));
         let tx = self.conn.unchecked_transaction()?;
         let mut n = 0;
         {
-            let mut stmt = tx.prepare("UPDATE operations SET category = ?2, splits = NULL WHERE id = ?1")?;
+            let mut stmt =
+                tx.prepare("UPDATE operations SET category = ?2, splits = NULL WHERE id = ?1")?;
             for id in ids {
                 n += stmt.execute(params![id, json])?;
             }
@@ -283,24 +332,38 @@ impl Store {
     pub fn set_operation_splits(&self, id: i64, parts: Option<&[SplitPart]>) -> Result<()> {
         let amount: Cents = self
             .conn
-            .query_row("SELECT amount_cents FROM operations WHERE id = ?1", [id], |r| r.get(0))
+            .query_row(
+                "SELECT amount_cents FROM operations WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .map_err(|_| Error::NotFound)?;
         let json = match parts {
             Some(p) => {
                 validate_parts(amount, p)?;
-                let clean: Vec<SplitPart> =
-                    p.iter().map(|x| SplitPart { note: x.note.trim().to_owned(), ..x.clone() }).collect();
+                let clean: Vec<SplitPart> = p
+                    .iter()
+                    .map(|x| SplitPart {
+                        note: x.note.trim().to_owned(),
+                        ..x.clone()
+                    })
+                    .collect();
                 Some(serde_json::to_string(&clean).expect("JSON"))
             }
             None => None,
         };
-        self.conn.execute("UPDATE operations SET splits = ?2, category = NULL WHERE id = ?1", params![id, json])?;
+        self.conn.execute(
+            "UPDATE operations SET splits = ?2, category = NULL WHERE id = ?1",
+            params![id, json],
+        )?;
         Ok(())
     }
 
     /// Toutes les étiquettes utilisées, avec leur graphie d'origine.
     fn known_tags(&self) -> Result<BTreeMap<String, String>> {
-        let mut stmt = self.conn.prepare("SELECT tags FROM operations WHERE tags IS NOT NULL")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT tags FROM operations WHERE tags IS NOT NULL")?;
         let rows = stmt.query_map([], |r| r.get::<_, Option<String>>(0))?;
         let mut out = BTreeMap::new();
         for raw in rows {
@@ -313,7 +376,12 @@ impl Store {
 
     /// Ajoute et retire des étiquettes sur plusieurs opérations.
     /// Une étiquette déjà utilisée garde sa graphie (« vacances » rejoint « Vacances »).
-    pub fn edit_operations_tags(&self, ids: &[i64], add: &[String], remove: &[String]) -> Result<usize> {
+    pub fn edit_operations_tags(
+        &self,
+        ids: &[i64],
+        add: &[String],
+        remove: &[String],
+    ) -> Result<usize> {
         let known = self.known_tags()?;
         let add: Vec<String> = add
             .iter()
@@ -327,8 +395,13 @@ impl Store {
             let mut get = tx.prepare("SELECT tags FROM operations WHERE id = ?1")?;
             let mut set = tx.prepare("UPDATE operations SET tags = ?2 WHERE id = ?1")?;
             for id in ids {
-                let Some(raw) = get.query_row([id], |r| r.get::<_, Option<String>>(0)).ok() else { continue };
-                let mut tags: Vec<String> = parse_tags(raw).into_iter().filter(|t| !remove.contains(&tag_key(t))).collect();
+                let Some(raw) = get.query_row([id], |r| r.get::<_, Option<String>>(0)).ok() else {
+                    continue;
+                };
+                let mut tags: Vec<String> = parse_tags(raw)
+                    .into_iter()
+                    .filter(|t| !remove.contains(&tag_key(t)))
+                    .collect();
                 for t in &add {
                     if !tags.iter().any(|x| tag_key(x) == tag_key(t)) {
                         tags.push(t.clone());
@@ -361,7 +434,14 @@ impl Store {
                 }
                 let mut out: Vec<String> = Vec::new();
                 for t in tags {
-                    let t = if tag_key(&t) == from { match &to { Some(x) => x.clone(), None => continue } } else { t };
+                    let t = if tag_key(&t) == from {
+                        match &to {
+                            Some(x) => x.clone(),
+                            None => continue,
+                        }
+                    } else {
+                        t
+                    };
                     if !out.iter().any(|x| tag_key(x) == tag_key(&t)) {
                         out.push(t);
                     }
@@ -374,7 +454,10 @@ impl Store {
     }
 
     pub fn set_operation_note(&self, id: i64, note: &str) -> Result<()> {
-        let n = self.conn.execute("UPDATE operations SET note = ?2 WHERE id = ?1", params![id, note.trim()])?;
+        let n = self.conn.execute(
+            "UPDATE operations SET note = ?2 WHERE id = ?1",
+            params![id, note.trim()],
+        )?;
         if n == 0 {
             return Err(Error::NotFound);
         }
@@ -415,7 +498,10 @@ impl Store {
                 "SELECT date, amount_cents FROM operations WHERE account_id = ?1 AND date > ?2 ORDER BY date DESC",
             )?;
             let rows = stmt.query_map(params![account_id, from.to_string()], |r| {
-                Ok((parse_date(0, &r.get::<_, String>(0)?)?, r.get::<_, Cents>(1)?))
+                Ok((
+                    parse_date(0, &r.get::<_, String>(0)?)?,
+                    r.get::<_, Cents>(1)?,
+                ))
             })?;
             rows.collect::<std::result::Result<_, _>>()?
         };
@@ -438,7 +524,8 @@ impl Store {
             )?;
             for d in dates.into_iter().rev() {
                 let after: Cents = ops.iter().filter(|(od, _)| *od > d).map(|(_, a)| a).sum();
-                written += stmt.execute(params![account_id, d.to_string(), balance_today - after])?;
+                written +=
+                    stmt.execute(params![account_id, d.to_string(), balance_today - after])?;
             }
         }
         tx.commit()?;
@@ -470,9 +557,13 @@ mod tests {
     }
 
     fn account(s: &Store) -> i64 {
-        s.create_account(&NewAccount { name: "Courant".into(), institution: "BoursoBank".into(), kind: AccountKind::CompteCourant })
-            .unwrap()
-            .id
+        s.create_account(&NewAccount {
+            name: "Courant".into(),
+            institution: "BoursoBank".into(),
+            kind: AccountKind::CompteCourant,
+        })
+        .unwrap()
+        .id
     }
 
     #[test]
@@ -487,7 +578,11 @@ mod tests {
             account_hint: None,
             account_id: Some(acc),
             new_account: None,
-            operations: vec![ParsedOp { date: d("2026-11-02"), label: "PRLV EDF".into(), amount_cents: -4500 }],
+            operations: vec![ParsedOp {
+                date: d("2026-11-02"),
+                label: "PRLV EDF".into(),
+                amount_cents: -4500,
+            }],
             valuations: vec![],
             fingerprints: None,
         })
@@ -501,7 +596,10 @@ mod tests {
         ];
         let r = s.save_bank_operations(acc, &ops).unwrap();
         assert_eq!((r.added, r.linked, r.known), (3, 1, 0));
-        assert_eq!((r.oldest, r.newest), (Some(d("2026-11-04")), Some(d("2026-11-05"))));
+        assert_eq!(
+            (r.oldest, r.newest),
+            (Some(d("2026-11-04")), Some(d("2026-11-05")))
+        );
         // Deuxième synchro : rien de nouveau.
         let r = s.save_bank_operations(acc, &ops).unwrap();
         assert_eq!((r.added, r.linked, r.known), (0, 0, 4));
@@ -515,14 +613,18 @@ mod tests {
     fn categories_and_notes() {
         let s = Store::in_memory().unwrap();
         let acc = account(&s);
-        s.save_bank_operations(acc, &[bank(Some("1"), "2026-11-04", "CB TRUC", -1000)]).unwrap();
+        s.save_bank_operations(acc, &[bank(Some("1"), "2026-11-04", "CB TRUC", -1000)])
+            .unwrap();
         let id = s.all_operation_rows().unwrap()[0].id;
         let cat = OpCategory::Depense(ExpenseKind::Loisirs);
         assert_eq!(s.set_operations_category(&[id], Some(cat)).unwrap(), 1);
         s.set_operation_note(id, " cadeau ").unwrap();
         let row = &s.all_operation_rows().unwrap()[0];
         assert_eq!((row.category, row.note.as_str()), (Some(cat), "cadeau"));
-        assert_eq!(s.operations_since(d("2026-01-01")).unwrap()[0].category, Some(cat));
+        assert_eq!(
+            s.operations_since(d("2026-01-01")).unwrap()[0].category,
+            Some(cat)
+        );
         s.set_operations_category(&[id], None).unwrap();
         assert_eq!(s.all_operation_rows().unwrap()[0].category, None);
         assert!(s.set_operation_note(999, "x").is_err());
@@ -533,42 +635,109 @@ mod tests {
         use crate::finance::split::SplitPart;
         let s = Store::in_memory().unwrap();
         let acc = account(&s);
-        s.save_bank_operations(acc, &[bank(Some("1"), "2026-11-04", "CB FNAC", -5000), bank(Some("2"), "2026-11-05", "CB SNCF", -2000)]).unwrap();
-        let id = s.all_operation_rows().unwrap().iter().find(|r| r.label == "CB FNAC").unwrap().id;
+        s.save_bank_operations(
+            acc,
+            &[
+                bank(Some("1"), "2026-11-04", "CB FNAC", -5000),
+                bank(Some("2"), "2026-11-05", "CB SNCF", -2000),
+            ],
+        )
+        .unwrap();
+        let id = s
+            .all_operation_rows()
+            .unwrap()
+            .iter()
+            .find(|r| r.label == "CB FNAC")
+            .unwrap()
+            .id;
         let loisirs = OpCategory::Depense(ExpenseKind::Loisirs);
         let alim = OpCategory::Depense(ExpenseKind::Alimentation);
         let parts = vec![
-            SplitPart { amount_cents: -3000, category: loisirs, note: " livres ".into() },
-            SplitPart { amount_cents: -2000, category: alim, note: String::new() },
+            SplitPart {
+                amount_cents: -3000,
+                category: loisirs,
+                note: " livres ".into(),
+            },
+            SplitPart {
+                amount_cents: -2000,
+                category: alim,
+                note: String::new(),
+            },
         ];
         // La somme doit tomber juste.
-        let bad = [parts[0].clone(), SplitPart { amount_cents: -1000, ..parts[1].clone() }];
+        let bad = [
+            parts[0].clone(),
+            SplitPart {
+                amount_cents: -1000,
+                ..parts[1].clone()
+            },
+        ];
         assert!(s.set_operation_splits(id, Some(&bad)).is_err());
         s.set_operations_category(&[id], Some(alim)).unwrap();
         s.set_operation_splits(id, Some(&parts)).unwrap();
-        let row = s.all_operation_rows().unwrap().into_iter().find(|r| r.id == id).unwrap();
-        assert_eq!((row.category, row.splits.len(), row.splits[0].note.as_str()), (None, 2, "livres"));
+        let row = s
+            .all_operation_rows()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.id == id)
+            .unwrap();
+        assert_eq!(
+            (row.category, row.splits.len(), row.splits[0].note.as_str()),
+            (None, 2, "livres")
+        );
         // Les indicateurs lisent les parts.
         let ops = s.operations_since(d("2026-01-01")).unwrap();
-        let fnac: Vec<(Cents, Option<OpCategory>)> = ops.iter().filter(|o| o.label == "CB FNAC").map(|o| (o.amount_cents, o.category)).collect();
+        let fnac: Vec<(Cents, Option<OpCategory>)> = ops
+            .iter()
+            .filter(|o| o.label == "CB FNAC")
+            .map(|o| (o.amount_cents, o.category))
+            .collect();
         assert_eq!(fnac, vec![(-3000, Some(loisirs)), (-2000, Some(alim))]);
         // Choisir une catégorie unique annule la ventilation.
         s.set_operations_category(&[id], Some(alim)).unwrap();
-        assert!(s.all_operation_rows().unwrap().iter().find(|r| r.id == id).unwrap().splits.is_empty());
+        assert!(
+            s.all_operation_rows()
+                .unwrap()
+                .iter()
+                .find(|r| r.id == id)
+                .unwrap()
+                .splits
+                .is_empty()
+        );
         s.set_operation_splits(id, Some(&parts)).unwrap();
         s.set_operation_splits(id, None).unwrap();
         assert_eq!(s.operations_since(d("2026-01-01")).unwrap().len(), 2);
 
         // Étiquettes : graphie conservée, doublons fusionnés, renommage et suppression.
-        let ids: Vec<i64> = s.all_operation_rows().unwrap().iter().map(|r| r.id).collect();
-        s.edit_operations_tags(&[id], &["Vacances  Bretagne".into()], &[]).unwrap();
-        s.edit_operations_tags(&ids, &["#vacances bretagne".into(), "Pro".into()], &[]).unwrap();
-        let tags = |s: &Store| s.all_operation_rows().unwrap().into_iter().map(|r| (r.label, r.tags)).collect::<Vec<_>>();
-        assert!(tags(&s).iter().all(|(_, t)| t == &vec!["Vacances Bretagne".to_string(), "Pro".to_string()]));
+        let ids: Vec<i64> = s
+            .all_operation_rows()
+            .unwrap()
+            .iter()
+            .map(|r| r.id)
+            .collect();
+        s.edit_operations_tags(&[id], &["Vacances  Bretagne".into()], &[])
+            .unwrap();
+        s.edit_operations_tags(&ids, &["#vacances bretagne".into(), "Pro".into()], &[])
+            .unwrap();
+        let tags = |s: &Store| {
+            s.all_operation_rows()
+                .unwrap()
+                .into_iter()
+                .map(|r| (r.label, r.tags))
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            tags(&s)
+                .iter()
+                .all(|(_, t)| t == &vec!["Vacances Bretagne".to_string(), "Pro".to_string()])
+        );
         s.edit_operations_tags(&[id], &[], &["PRO".into()]).unwrap();
         s.rename_tag("vacances bretagne", "Pro").unwrap();
         let t = tags(&s);
-        assert!(t.iter().all(|(_, t)| t == &vec!["Pro".to_string()]), "{t:?}");
+        assert!(
+            t.iter().all(|(_, t)| t == &vec!["Pro".to_string()]),
+            "{t:?}"
+        );
         s.rename_tag("pro", "").unwrap();
         assert!(tags(&s).iter().all(|(_, t)| t.is_empty()));
     }
@@ -588,16 +757,31 @@ mod tests {
         .unwrap();
         // Une valeur saisie à la main fin octobre est conservée.
         s.set_valuation(acc, d("2026-10-31"), 99, "manual").unwrap();
-        let n = s.rebuild_balance_history(acc, 300000, d("2026-12-04"), d("2026-09-09")).unwrap();
+        let n = s
+            .rebuild_balance_history(acc, 300000, d("2026-12-04"), d("2026-09-09"))
+            .unwrap();
         assert_eq!(n, 3);
-        let v: Vec<(NaiveDate, Cents, String)> =
-            s.list_valuations(acc).unwrap().into_iter().map(|v| (v.date, v.value_cents, v.source)).collect();
+        let v: Vec<(NaiveDate, Cents, String)> = s
+            .list_valuations(acc)
+            .unwrap()
+            .into_iter()
+            .map(|v| (v.date, v.value_cents, v.source))
+            .collect();
         assert!(v.contains(&(d("2026-09-09"), 185000, "historique".into())));
         assert!(v.contains(&(d("2026-09-30"), 385000, "historique".into())));
         assert!(v.contains(&(d("2026-10-31"), 99, "manual".into())));
         assert!(v.contains(&(d("2026-11-30"), 300000, "historique".into())));
         // Recalcul : les valeurs « historique » sont mises à jour.
-        s.rebuild_balance_history(acc, 310000, d("2026-12-04"), d("2026-09-09")).unwrap();
-        assert_eq!(s.list_valuations(acc).unwrap().iter().find(|v| v.date == d("2026-11-30")).unwrap().value_cents, 310000);
+        s.rebuild_balance_history(acc, 310000, d("2026-12-04"), d("2026-09-09"))
+            .unwrap();
+        assert_eq!(
+            s.list_valuations(acc)
+                .unwrap()
+                .iter()
+                .find(|v| v.date == d("2026-11-30"))
+                .unwrap()
+                .value_cents,
+            310000
+        );
     }
 }

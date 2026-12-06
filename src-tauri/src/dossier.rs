@@ -18,7 +18,11 @@ use crate::AppState;
 
 /// Dossier temporaire des fichiers ouverts (sous le cache de l'application).
 fn open_dir(app: &AppHandle) -> Result<PathBuf> {
-    let dir = app.path().app_cache_dir().map_err(|e| Error::Invalid(e.to_string()))?.join("ouverts");
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| Error::Invalid(e.to_string()))?
+        .join("ouverts");
     Ok(dir)
 }
 
@@ -38,7 +42,10 @@ fn write_private(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<PathBuf> {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
     }
     // Un sous-dossier par ouverture : deux documents de même nom ne s'écrasent pas.
-    let sub = dir.join(format!("{}", Local::now().timestamp_nanos_opt().unwrap_or_default()));
+    let sub = dir.join(format!(
+        "{}",
+        Local::now().timestamp_nanos_opt().unwrap_or_default()
+    ));
     std::fs::create_dir_all(&sub)?;
     let path = sub.join(safe_file_name(name));
     std::fs::write(&path, bytes)?;
@@ -78,14 +85,18 @@ pub fn documents_list(state: State<'_, AppState>) -> Result<Vec<DocumentInfo>> {
 /// Range un fichier dans le coffre. Corps brut = le fichier ; en-tête `x-doc` =
 /// `NewDocument` en JSON, encodé pour URL (évite de passer les octets en JSON).
 #[tauri::command]
-pub fn document_add(state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> Result<DocumentInfo> {
+pub fn document_add(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<DocumentInfo> {
     let bytes = body_bytes(request.body())?;
     let meta = request
         .headers()
         .get("x-doc")
         .and_then(|v| v.to_str().ok())
         .ok_or_else(|| Error::Invalid("description du document manquante".into()))?;
-    let new: NewDocument = serde_json::from_str(&percent_decode(meta)).map_err(|e| Error::Invalid(e.to_string()))?;
+    let new: NewDocument =
+        serde_json::from_str(&percent_decode(meta)).map_err(|e| Error::Invalid(e.to_string()))?;
     state.with_store(|s| s.add_document(&new, &bytes))
 }
 
@@ -110,7 +121,11 @@ fn body_bytes(body: &tauri::ipc::InvokeBody) -> Result<std::borrow::Cow<'_, [u8]
 }
 
 #[tauri::command]
-pub fn document_update(state: State<'_, AppState>, id: i64, edit: DocumentEdit) -> Result<DocumentInfo> {
+pub fn document_update(
+    state: State<'_, AppState>,
+    id: i64,
+    edit: DocumentEdit,
+) -> Result<DocumentInfo> {
     state.with_store(|s| s.update_document(id, &edit))
 }
 
@@ -164,7 +179,11 @@ pub struct DossierView {
 pub fn dossier_view(state: State<'_, AppState>) -> Result<DossierView> {
     state.with_store(|s| {
         let dossier = s.dossier(Local::now().date_naive())?;
-        Ok(DossierView { input: s.dossier_input()?, html: render_html(&dossier, false), dossier })
+        Ok(DossierView {
+            input: s.dossier_input()?,
+            html: render_html(&dossier, false),
+            dossier,
+        })
     })
 }
 
@@ -176,7 +195,8 @@ pub fn dossier_save(state: State<'_, AppState>, input: DossierInput) -> Result<D
 /// Ouvre la version imprimable dans le navigateur (copie temporaire, effacée au verrouillage).
 #[tauri::command]
 pub fn dossier_print(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
-    let html = state.with_store(|s| Ok(render_html(&s.dossier(Local::now().date_naive())?, false)))?;
+    let html =
+        state.with_store(|s| Ok(render_html(&s.dossier(Local::now().date_naive())?, false)))?;
     let html = html.replace("</body>", "<script>window.addEventListener('load',function(){setTimeout(function(){window.print()},300)})</script></body>");
     let path = write_private(&app, "dossier-pour-mes-proches.html", html.as_bytes())?;
     open(&app, &path)
@@ -203,7 +223,9 @@ pub async fn dossier_seal(app: AppHandle, request: SealRequest) -> Result<Sealed
     let app2 = app.clone();
     let (file, documents) = tauri::async_runtime::spawn_blocking(move || {
         let state = app2.state::<AppState>();
-        state.with_store(|s| s.seal_dossier(Local::now().date_naive(), &password, request.with_documents))
+        state.with_store(|s| {
+            s.seal_dossier(Local::now().date_naive(), &password, request.with_documents)
+        })
     })
     .await
     .map_err(|e| Error::Invalid(e.to_string()))??;
@@ -213,9 +235,16 @@ pub async fn dossier_seal(app: AppHandle, request: SealRequest) -> Result<Sealed
         .or_else(|_| app.path().home_dir())
         .map_err(|e| Error::Invalid(e.to_string()))?;
     std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("dossier-pour-mes-proches-{}.html", Local::now().format("%Y-%m-%d")));
+    let path = dir.join(format!(
+        "dossier-pour-mes-proches-{}.html",
+        Local::now().format("%Y-%m-%d")
+    ));
     std::fs::write(&path, file.as_bytes())?;
-    Ok(Sealed { path, documents, bytes: file.len() })
+    Ok(Sealed {
+        path,
+        documents,
+        bytes: file.len(),
+    })
 }
 
 #[cfg(test)]
@@ -226,17 +255,26 @@ mod tests {
     #[test]
     fn accepts_raw_and_json_array_bodies() {
         let pdf = b"%PDF-1.7\n\xe9".to_vec();
-        assert_eq!(&*body_bytes(&InvokeBody::Raw(pdf.clone())).unwrap(), pdf.as_slice());
+        assert_eq!(
+            &*body_bytes(&InvokeBody::Raw(pdf.clone())).unwrap(),
+            pdf.as_slice()
+        );
         // Canal de secours de Tauri sous Linux : Uint8Array -> tableau JSON.
         let json = serde_json::json!(pdf.iter().map(|&b| b as u64).collect::<Vec<_>>());
-        assert_eq!(&*body_bytes(&InvokeBody::Json(json)).unwrap(), pdf.as_slice());
+        assert_eq!(
+            &*body_bytes(&InvokeBody::Json(json)).unwrap(),
+            pdf.as_slice()
+        );
         assert!(body_bytes(&InvokeBody::Json(serde_json::json!([1, 256]))).is_err());
         assert!(body_bytes(&InvokeBody::Json(serde_json::json!({"a": 1}))).is_err());
     }
 
     #[test]
     fn decodes_percent_encoded_json() {
-        assert_eq!(percent_decode("%7B%22a%22%3A%22%C3%A9%22%7D"), r#"{"a":"é"}"#);
+        assert_eq!(
+            percent_decode("%7B%22a%22%3A%22%C3%A9%22%7D"),
+            r#"{"a":"é"}"#
+        );
         assert_eq!(percent_decode("abc%2"), "abc%2");
         assert_eq!(percent_decode("100%"), "100%");
     }

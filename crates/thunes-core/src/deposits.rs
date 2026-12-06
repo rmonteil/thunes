@@ -138,18 +138,32 @@ mod tests {
     }
 
     fn row(date: &str, value: Cents, invested: Option<Cents>, estimated: bool) -> Row {
-        Row { date: d(date), value_cents: value, invested_cents: invested, estimated }
+        Row {
+            date: d(date),
+            value_cents: value,
+            invested_cents: invested,
+            estimated,
+        }
     }
 
     #[test]
     fn versements_de_l_annee() {
-        let pts = [(d("2025-12-31"), 10_000_00), (d("2026-03-01"), 12_000_00), (d("2026-10-15"), 17_000_00), (d("2027-01-10"), 20_000_00)];
+        let pts = [
+            (d("2025-12-31"), 10_000_00),
+            (d("2026-03-01"), 12_000_00),
+            (d("2026-10-15"), 17_000_00),
+            (d("2027-01-10"), 20_000_00),
+        ];
         assert_eq!(paid_in_year(&pts, 2026, false), 7_000_00);
         // Premier total connu dans l'année : compté seulement si le compte y a été ouvert
         assert_eq!(paid_in_year(&pts[1..], 2026, false), 5_000_00);
         assert_eq!(paid_in_year(&pts[1..], 2026, true), 17_000_00);
         // Un retrait ne compte pas comme un versement négatif
-        let pts = [(d("2026-01-01"), 10_000_00), (d("2026-05-01"), 8_000_00), (d("2026-06-01"), 9_000_00)];
+        let pts = [
+            (d("2026-01-01"), 10_000_00),
+            (d("2026-05-01"), 8_000_00),
+            (d("2026-06-01"), 9_000_00),
+        ];
         assert_eq!(paid_in_year(&pts, 2026, false), 1_000_00);
     }
 
@@ -183,7 +197,10 @@ mod tests {
 
     #[test]
     fn keeps_the_last_gain_after_the_last_known_value() {
-        let rows = [row("2024-01-01", 1_200_00, Some(1_000_00), false), row("2024-06-01", 0, Some(1_500_00), true)];
+        let rows = [
+            row("2024-01-01", 1_200_00, Some(1_000_00), false),
+            row("2024-06-01", 0, Some(1_500_00), true),
+        ];
         assert_eq!(estimate(&rows), vec![None, Some(1_700_00)]);
     }
 
@@ -211,7 +228,10 @@ mod tests {
 
     #[test]
     fn only_deposits_means_value_equals_invested() {
-        let rows = [row("2024-01-01", 0, Some(500_00), true), row("2024-02-01", 0, Some(800_00), true)];
+        let rows = [
+            row("2024-01-01", 0, Some(500_00), true),
+            row("2024-02-01", 0, Some(800_00), true),
+        ];
         assert_eq!(estimate(&rows), vec![Some(500_00), Some(800_00)]);
     }
 
@@ -227,13 +247,15 @@ mod tests {
 
     #[test]
     fn cumulates_daily_deposits() {
-        assert_eq!(cumulate(&[Some(1_000_00), None, Some(500_00), Some(200_00)]), vec![
-            Some(1_000_00),
-            None,
-            Some(1_500_00),
-            Some(1_700_00)
-        ]);
+        assert_eq!(
+            cumulate(&[Some(1_000_00), None, Some(500_00), Some(200_00)]),
+            vec![Some(1_000_00), None, Some(1_500_00), Some(1_700_00)]
+        );
         assert!(invested_drops(&[Some(1_000_00), None, Some(500_00)]));
-        assert!(!invested_drops(&[Some(1_000_00), Some(1_000_00), Some(1_500_00)]));
+        assert!(!invested_drops(&[
+            Some(1_000_00),
+            Some(1_000_00),
+            Some(1_500_00)
+        ]));
     }
 }

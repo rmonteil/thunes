@@ -7,7 +7,10 @@
 
 pub fn eval(expr: &str) -> Result<f64, String> {
     let tokens = tokenize(expr)?;
-    let mut p = Parser { tokens: &tokens, pos: 0 };
+    let mut p = Parser {
+        tokens: &tokens,
+        pos: 0,
+    };
     let v = p.expr()?;
     if p.pos != tokens.len() {
         return Err("expression mal formée".into());
@@ -42,7 +45,9 @@ fn tokenize(s: &str) -> Result<Vec<Tok>, String> {
                     text.push('.');
                 } else if (d == ' ' || d == '\u{a0}' || d == '\u{202f}')
                     && i + 3 < chars.len() + 1
-                    && chars.get(i + 1..i + 4).is_some_and(|g| g.iter().all(|x| x.is_ascii_digit()))
+                    && chars
+                        .get(i + 1..i + 4)
+                        .is_some_and(|g| g.iter().all(|x| x.is_ascii_digit()))
                     && !chars.get(i + 4).is_some_and(|x| x.is_ascii_digit())
                 {
                     // Espace de milliers : « 12 345 ».
@@ -51,7 +56,9 @@ fn tokenize(s: &str) -> Result<Vec<Tok>, String> {
                 }
                 i += 1;
             }
-            let v: f64 = text.parse().map_err(|_| format!("nombre illisible : {text}"))?;
+            let v: f64 = text
+                .parse()
+                .map_err(|_| format!("nombre illisible : {text}"))?;
             out.push(Tok::Num(v));
             if chars.get(i) == Some(&'%') {
                 out.push(Tok::Op('*'));

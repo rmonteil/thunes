@@ -53,7 +53,10 @@ pub fn parse(bytes: &[u8], today: NaiveDate) -> Result<StatementDraft> {
     let mut d = parse_text(&texts, today);
     d.ocr = ocr;
     if ocr {
-        d.notes.push("Document lu par reconnaissance de texte : compare chaque valeur avec le relevé.".into());
+        d.notes.push(
+            "Document lu par reconnaissance de texte : compare chaque valeur avec le relevé."
+                .into(),
+        );
     }
     Ok(d)
 }
@@ -76,7 +79,9 @@ fn has(t: &str, words: &[&str]) -> bool {
 /// Entier seul (« 4 », « 128 »).
 fn integer(cell: &str) -> Option<u32> {
     let t = cell.trim().trim_end_matches(['T', 't']).trim();
-    (!t.is_empty() && t.len() <= 3 && t.chars().all(|c| c.is_ascii_digit())).then(|| t.parse().ok()).flatten()
+    (!t.is_empty() && t.len() <= 3 && t.chars().all(|c| c.is_ascii_digit()))
+        .then(|| t.parse().ok())
+        .flatten()
 }
 
 /// Nombre décimal de points (« 6 543,21 », « 1234.5 »).
@@ -85,14 +90,25 @@ fn decimal(cell: &str) -> Option<f64> {
 }
 
 fn cells(line: &str) -> Vec<String> {
-    line.split("  ").map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+    line.split("  ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Âge écrit « 62 ans et 9 mois », « 64 ans », « à 67 ans ».
 fn age_in(t: &str) -> Option<u32> {
     let i = t.find(" ans")?;
     let before = t[..i].trim_end();
-    let digits: String = before.chars().rev().take_while(|c| c.is_ascii_digit()).collect::<Vec<_>>().into_iter().rev().collect();
+    let digits: String = before
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     let years: u32 = digits.parse().ok()?;
     if !(50..=75).contains(&years) {
         return None;
@@ -112,10 +128,18 @@ fn age_in(t: &str) -> Option<u32> {
 fn euros(line: &str) -> Vec<i64> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {
-        regex::Regex::new(r"(\d{1,3}(?:[ \u{a0}\u{202f}.]\d{3})*(?:,\d{1,2})?)\s?(?:€|euros?\b)").expect("regex")
+        regex::Regex::new(r"(\d{1,3}(?:[ \u{a0}\u{202f}.]\d{3})*(?:,\d{1,2})?)\s?(?:€|euros?\b)")
+            .expect("regex")
     });
-    let mut out: Vec<i64> = re.captures_iter(line).filter_map(|c| parse_amount(&c[1])).collect();
-    out.extend(crate::import::text::find_amounts(line).into_iter().map(|(_, c)| c));
+    let mut out: Vec<i64> = re
+        .captures_iter(line)
+        .filter_map(|c| parse_amount(&c[1]))
+        .collect();
+    out.extend(
+        crate::import::text::find_amounts(line)
+            .into_iter()
+            .map(|(_, c)| c),
+    );
     out
 }
 
@@ -131,50 +155,131 @@ pub fn parse_text(lines: &[String], today: NaiveDate) -> StatementDraft {
             continue;
         }
         // Date de naissance.
-        if d.birth_date.is_none() && (t.contains("ne le") || t.contains("nee le") || t.contains("ne(e) le") || t.contains("date de naissance"))
-            && let Some((_, date)) = find_dates(raw).into_iter().find(|(_, x)| x.year() > 1920 && *x < today)
+        if d.birth_date.is_none()
+            && (t.contains("ne le")
+                || t.contains("nee le")
+                || t.contains("ne(e) le")
+                || t.contains("date de naissance"))
+            && let Some((_, date)) = find_dates(raw)
+                .into_iter()
+                .find(|(_, x)| x.year() > 1920 && *x < today)
         {
             d.birth_date = Some(date);
             d.evidence.insert("birth_date".into(), raw.trim().into());
         }
         // Date du relevé.
         if d.record.statement_date.is_none()
-            && has(&t, &["situation au", "releve au", "edite le", "date d'edition", "etabli le", "arrete au", "donnees connues au", "au titre de vos droits au"])
-            && let Some((_, date)) = find_dates(raw).into_iter().find(|(_, x)| *x <= today && x.year() > 1990)
+            && has(
+                &t,
+                &[
+                    "situation au",
+                    "releve au",
+                    "edite le",
+                    "date d'edition",
+                    "etabli le",
+                    "arrete au",
+                    "donnees connues au",
+                    "au titre de vos droits au",
+                ],
+            )
+            && let Some((_, date)) = find_dates(raw)
+                .into_iter()
+                .find(|(_, x)| *x <= today && x.year() > 1990)
         {
             d.record.statement_date = Some(date);
-            d.evidence.insert("statement_date".into(), raw.trim().into());
+            d.evidence
+                .insert("statement_date".into(), raw.trim().into());
         }
         // Changement de section.
         if has(&t, &["agirc", "arrco"]) {
             section = Section::AgircArrco;
-        } else if has(&t, &["ircantec", "rafp", "cnavpl", "cipav", "carmf", "carpimko", "complementaire des independants", "rci ", "retraite additionnelle"]) {
+        } else if has(
+            &t,
+            &[
+                "ircantec",
+                "rafp",
+                "cnavpl",
+                "cipav",
+                "carmf",
+                "carpimko",
+                "complementaire des independants",
+                "rci ",
+                "retraite additionnelle",
+            ],
+        ) {
             section = Section::OtherPoints;
-        } else if has(&t, &["regime general", "assurance retraite", "cnav", "carsat", "securite sociale des independants", "msa salaries", "regime de base", "salaires et revenus"]) {
+        } else if has(
+            &t,
+            &[
+                "regime general",
+                "assurance retraite",
+                "cnav",
+                "carsat",
+                "securite sociale des independants",
+                "msa salaries",
+                "regime de base",
+                "salaires et revenus",
+            ],
+        ) {
             section = Section::Base;
-        } else if has(&t, &["estimation indicative", "montant estime", "montant mensuel estime", "si vous partez", "depart a "]) {
+        } else if has(
+            &t,
+            &[
+                "estimation indicative",
+                "montant estime",
+                "montant mensuel estime",
+                "si vous partez",
+                "depart a ",
+            ],
+        ) {
             section = Section::Estimate;
         }
 
         // Total des trimestres (tous régimes).
-        if t.contains("trimestre") && has(&t, &["total", "duree d'assurance", "nombre de trimestres", "tous regimes"]) && !t.contains("requis") && !t.contains("necessaire") {
-            if let Some(q) = cells(raw).iter().rev().filter_map(|c| integer(c)).find(|q| (1..=250).contains(q)).or_else(|| {
-                t.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse::<u32>().ok()).rfind(|q| (5..=250).contains(q))
-            }) {
+        if t.contains("trimestre")
+            && has(
+                &t,
+                &[
+                    "total",
+                    "duree d'assurance",
+                    "nombre de trimestres",
+                    "tous regimes",
+                ],
+            )
+            && !t.contains("requis")
+            && !t.contains("necessaire")
+        {
+            if let Some(q) = cells(raw)
+                .iter()
+                .rev()
+                .filter_map(|c| integer(c))
+                .find(|q| (1..=250).contains(q))
+                .or_else(|| {
+                    t.split(|c: char| !c.is_ascii_digit())
+                        .filter_map(|n| n.parse::<u32>().ok())
+                        .rfind(|q| (5..=250).contains(q))
+                })
+            {
                 d.record.quarters = Some(q);
                 d.evidence.insert("quarters".into(), raw.trim().into());
             }
             continue;
         }
         // Points.
-        if t.contains("point") && (t.contains("total") || t.contains("nombre") || t.contains("acquis")) {
-            let value = cells(raw).iter().rev().filter_map(|c| decimal(c)).find(|p| *p > 0.0).or_else(|| {
-                t.split_whitespace().filter_map(decimal).rfind(|p| *p > 0.0)
-            });
+        if t.contains("point")
+            && (t.contains("total") || t.contains("nombre") || t.contains("acquis"))
+        {
+            let value = cells(raw)
+                .iter()
+                .rev()
+                .filter_map(|c| decimal(c))
+                .find(|p| *p > 0.0)
+                .or_else(|| t.split_whitespace().filter_map(decimal).rfind(|p| *p > 0.0));
             if let Some(p) = value {
                 if section == Section::AgircArrco || has(&t, &["agirc", "arrco"]) {
                     d.record.agirc_arrco_points = Some(p);
-                    d.evidence.insert("agirc_arrco_points".into(), raw.trim().into());
+                    d.evidence
+                        .insert("agirc_arrco_points".into(), raw.trim().into());
                 } else if section == Section::OtherPoints {
                     other_points.push(raw.trim().into());
                 }
@@ -208,8 +313,15 @@ pub fn parse_text(lines: &[String], today: NaiveDate) -> StatementDraft {
                 .filter(|_| first.len() == 4 || !first.as_bytes()[4].is_ascii_digit());
             if let Some(y) = year {
                 let rest: Vec<&String> = cs.iter().skip(1).collect();
-                let income = rest.iter().filter_map(|c| parse_amount(c)).find(|a| *a >= 100_00 && !c_is_int_small(a));
-                let quarters = rest.iter().rev().filter_map(|c| integer(c)).find(|q| *q <= 4);
+                let income = rest
+                    .iter()
+                    .filter_map(|c| parse_amount(c))
+                    .find(|a| *a >= 100_00 && !c_is_int_small(a));
+                let quarters = rest
+                    .iter()
+                    .rev()
+                    .filter_map(|c| integer(c))
+                    .find(|q| *q <= 4);
                 if income.is_some() || quarters.is_some() {
                     let e = incomes.entry(y).or_insert((0, None, String::new()));
                     e.0 += income.unwrap_or(0);
@@ -225,11 +337,19 @@ pub fn parse_text(lines: &[String], today: NaiveDate) -> StatementDraft {
         }
     }
     for (y, (income, q, line)) in incomes {
-        d.record.incomes.push(YearIncome { year: y, income_cents: income, quarters: q });
+        d.record.incomes.push(YearIncome {
+            year: y,
+            income_cents: income,
+            quarters: q,
+        });
         d.evidence.insert(format!("année {y}"), line);
     }
     for (age, (amount, gross, line)) in official {
-        d.record.official.push(OfficialEstimate { age_months: age, monthly_cents: amount, gross });
+        d.record.official.push(OfficialEstimate {
+            age_months: age,
+            monthly_cents: amount,
+            gross,
+        });
         d.evidence.insert(format!("estimation {age}"), line);
     }
     if !other_points.is_empty() {
