@@ -16,10 +16,11 @@
 //! estimés avec les règles et montants en vigueur, ce que l'écran signale.
 
 use chrono::{Datelike, NaiveDate};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{TaxEstimate, per, tax};
-use crate::finance::categorize::normalize;
+use crate::finance::categorize::{OpCategory, matches_words, normalize};
+use crate::finance::profile::ExpenseKind;
 use crate::freelance::Regime;
 use crate::model::Cents;
 
@@ -129,6 +130,9 @@ pub struct Item {
     pub done: bool,
     /// Règle pas encore confirmée pour l'année : gain hors du total.
     pub uncertain: bool,
+    /// Opérations comptées dans ce montant (repérées ou ajoutées par toi),
+    /// pour pouvoir en retirer une ou la mettre dans une autre case.
+    pub ops: Vec<OpRef>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -146,6 +150,8 @@ pub struct Guide {
     pub nothing_to_declare: Vec<String>,
     /// Impôt connu (avis ou estimation) : sans lui, pas de gain chiffré.
     pub tax_known: bool,
+    /// Opérations que tu as retirées d'une case ou mises dans une autre.
+    pub corrections: Vec<Correction>,
 }
 
 // ------------------------------------------------------------------ entrées
@@ -222,6 +228,76 @@ pub struct Spent {
     pub count: u32,
     /// Bénéficiaires repérés (libellés courts), pour le détail.
     pub labels: Vec<String>,
+    /// Opérations comptées (montrées sous la ligne du guide).
+    pub ops: Vec<OpRef>,
+}
+
+/// Opération de l'année comptée dans une case du guide.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OpRef {
+    pub id: i64,
+    pub date: NaiveDate,
+    pub label: String,
+    /// Montant compté (part du périmètre), toujours positif.
+    pub amount_cents: Cents,
+    /// Mise dans cette case par toi, pas repérée par Thunes.
+    pub by_user: bool,
+}
+
+/// Case du guide alimentée par des opérations bancaires. Les noms sérialisés
+/// sont les identifiants des lignes du guide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Bucket {
+    Dons,
+    EmploiDomicile,
+    GardeEnfant,
+    PensionAlimentaire,
+    PensionRecue,
+    Syndicat,
+}
+
+impl Bucket {
+    pub const ALL: [Self; 6] = [
+        Self::Dons,
+        Self::EmploiDomicile,
+        Self::GardeEnfant,
+        Self::PensionAlimentaire,
+        Self::PensionRecue,
+        Self::Syndicat,
+    ];
+
+    /// Identifiant de la ligne du guide.
+    pub fn item_id(self) -> &'static str {
+        match self {
+            Self::Dons => "dons",
+            Self::EmploiDomicile => "emploi_domicile",
+            Self::GardeEnfant => "garde_enfant",
+            Self::PensionAlimentaire => "pension_alimentaire",
+            Self::PensionRecue => "pension_recue",
+            Self::Syndicat => "syndicat",
+        }
+    }
+
+    pub fn from_item_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.item_id() == id)
+    }
+
+    /// Argent reçu (pension) plutôt que dépensé.
+    pub fn is_income(self) -> bool {
+        self == Self::PensionRecue
+    }
+}
+
+/// Opération corrigée par toi : retirée de la case où Thunes l'avait mise
+/// (`chosen` vide) ou mise dans une autre case.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Correction {
+    pub op: OpRef,
+    /// Case où Thunes l'avait repérée, s'il l'avait repérée.
+    pub detected: Option<Bucket>,
+    /// Case choisie par toi ; vide = comptée nulle part.
+    pub chosen: Option<Bucket>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -262,6 +338,8 @@ pub struct Inputs {
     pub foreign_interest_cents: Cents,
     /// Ventes de titres sur un compte-titres étranger (3VG à calculer soi-même).
     pub foreign_sales: u32,
+    /// Opérations corrigées par toi (montrées en bas du guide, annulables).
+    pub corrections: Vec<Correction>,
     /// Placements détenus sans rien à déclarer.
     pub holds_livrets: bool,
     pub holds_pea: bool,
@@ -404,7 +482,8 @@ pub fn is_childcare(label: &str) -> bool {
     has_word(label, CHILDCARE)
 }
 
-/// Cotisations syndicales (crédit d'impôt de 66 %).
+/// Cotisations syndicales (crédit d'impôt de 66 %) : noms de syndicats sans
+/// autre sens courant, cherchés en mots entiers.
 const UNIONS: &[&str] = &[
     "CFDT",
     "CGT",
@@ -415,14 +494,100 @@ const UNIONS: &[&str] = &[
     "SNES",
     "SNUIPP",
     "FSU",
-    "SUD",
-    "SOLIDAIRES",
     "SGEN",
     "COTISATION SYNDICALE",
+    "COTIS SYNDICALE",
+    "ADHESION SYNDICALE",
 ];
 
+/// Noms de syndicats qui sont aussi des mots courants (« Autoroutes du Sud »,
+/// « épargne solidaire ») : comptés seulement avec un mot qui parle de syndicat.
+const UNIONS_AMBIGUOUS: &[&str] = &["SUD", "SOLIDAIRES", "FO"];
+const UNION_CONTEXT: &[&str] = &["SYNDICAT", "SYNDICALE", "SYNDICAL", "SYNDICAUX"];
+
+/// Libellés qui ne sont jamais une cotisation syndicale : péages, syndic de
+/// copropriété, cotisation de carte ou de mutuelle…
+const NOT_UNION: &[&str] = &[
+    "AUTOROUTE",
+    "PEAGE",
+    "COPROPRIETE",
+    "COPROPRIETAIRES",
+    "COPRO",
+    "SYNDIC",
+    "CARTE",
+    "MUTUELLE",
+    "ASSURANCE",
+    "BANQUE",
+    "CREDIT",
+    "CAISSE",
+    "PACKAGE",
+    "FRAIS",
+];
+
+fn any_word(l: &str, words: &[&str]) -> bool {
+    words.iter().any(|w| matches_words(l, w))
+}
+
 pub fn is_union_dues(label: &str) -> bool {
-    has_word(label, UNIONS)
+    let l = format!(" {} ", normalize(label));
+    if any_word(&l, NOT_UNION) {
+        return false;
+    }
+    any_word(&l, UNIONS) || (any_word(&l, UNIONS_AMBIGUOUS) && any_word(&l, UNION_CONTEXT))
+}
+
+/// Catégories qui ne peuvent pas être un don, un emploi à domicile, une garde
+/// d'enfant, une pension ou une cotisation syndicale : un péage classé
+/// Transport n'est jamais compté, quel que soit son libellé.
+fn unrelated(cat: &OpCategory) -> bool {
+    use ExpenseKind as E;
+    match cat {
+        OpCategory::Interne | OpCategory::Epargne => true,
+        OpCategory::Depense(k) => matches!(
+            k,
+            E::Transport
+                | E::Alimentation
+                | E::Restaurants
+                | E::Shopping
+                | E::Energie
+                | E::Telecom
+                | E::Vacances
+                | E::Loisirs
+                | E::CreditImmo
+                | E::CreditConso
+                | E::Impots
+                | E::Urssaf
+        ),
+        _ => false,
+    }
+}
+
+/// Case du guide où compter une opération de l'année, d'après son libellé
+/// complet, son sens et sa catégorie. Une opération corrigée par toi suit ton
+/// choix (voir `Correction`), pas cette fonction.
+pub fn detect(label: &str, amount_cents: Cents, cat: &OpCategory) -> Option<Bucket> {
+    if unrelated(cat) {
+        return None;
+    }
+    if amount_cents > 0 {
+        return is_alimony(label).then_some(Bucket::PensionRecue);
+    }
+    if amount_cents == 0 {
+        return None;
+    }
+    if is_union_dues(label) {
+        Some(Bucket::Syndicat)
+    } else if is_alimony(label) {
+        Some(Bucket::PensionAlimentaire)
+    } else if is_childcare(label) {
+        Some(Bucket::GardeEnfant)
+    } else if is_home_help(label) {
+        Some(Bucket::EmploiDomicile)
+    } else if *cat == OpCategory::Depense(ExpenseKind::Dons) {
+        Some(Bucket::Dons)
+    } else {
+        None
+    }
 }
 
 /// Pension alimentaire versée ou reçue.
@@ -556,6 +721,7 @@ impl Builder<'_> {
             link,
             done: false,
             uncertain: false,
+            ops: vec![],
         });
     }
 
@@ -1364,6 +1530,11 @@ pub fn guide(inp: &Inputs) -> Guide {
     }
     let mut items = b.items;
     items.sort_by_key(|i| i.group);
+    for it in &mut items {
+        if let Some(bk) = Bucket::from_item_id(&it.id) {
+            it.ops = inp.spent(bk).ops.clone();
+        }
+    }
     Guide {
         year,
         filing_year: year + 1,
@@ -1372,6 +1543,32 @@ pub fn guide(inp: &Inputs) -> Guide {
         total_gain_cents,
         nothing_to_declare: nothing,
         tax_known: e.is_some(),
+        corrections: inp.corrections.clone(),
+    }
+}
+
+impl Inputs {
+    /// Dépenses (ou pension reçue) comptées dans une case.
+    pub fn spent(&self, b: Bucket) -> &Spent {
+        match b {
+            Bucket::Dons => &self.donations,
+            Bucket::EmploiDomicile => &self.home_help,
+            Bucket::GardeEnfant => &self.childcare,
+            Bucket::PensionAlimentaire => &self.alimony,
+            Bucket::PensionRecue => &self.alimony_received,
+            Bucket::Syndicat => &self.union_dues,
+        }
+    }
+
+    pub fn spent_mut(&mut self, b: Bucket) -> &mut Spent {
+        match b {
+            Bucket::Dons => &mut self.donations,
+            Bucket::EmploiDomicile => &mut self.home_help,
+            Bucket::GardeEnfant => &mut self.childcare,
+            Bucket::PensionAlimentaire => &mut self.alimony,
+            Bucket::PensionRecue => &mut self.alimony_received,
+            Bucket::Syndicat => &mut self.union_dues,
+        }
     }
 }
 
@@ -1625,11 +1822,13 @@ mod tests {
             total_cents: 500_00,
             count: 2,
             labels: vec!["UNICEF".into()],
+            ..Default::default()
         };
         inp.home_help = Spent {
             total_cents: 2_000_00,
             count: 10,
             labels: vec!["CESU".into()],
+            ..Default::default()
         };
         let g = guide(&inp);
         assert_eq!(item(&g, "dons").unwrap().gain_cents, None);
@@ -1654,6 +1853,7 @@ mod tests {
             total_cents: 1_000_00,
             count: 2,
             labels: vec![],
+            ..Default::default()
         };
         inp.aid_donations_cents = 400_00;
         let g = guide(&inp);
@@ -1679,6 +1879,7 @@ mod tests {
             total_cents: 5_000_00,
             count: 12,
             labels: vec!["Crèche".into()],
+            ..Default::default()
         };
         let g = guide(&inp);
         let c = item(&g, "garde_enfant").unwrap();
@@ -1750,6 +1951,7 @@ mod tests {
             total_cents: 20_000_00,
             count: 12,
             labels: vec!["CESU".into()],
+            ..Default::default()
         };
         let g = guide(&inp);
         assert_eq!(
@@ -1877,6 +2079,85 @@ mod tests {
         assert!(is_aid_charity("DON RESTOS DU COEUR"));
         assert!(is_alimony("VIR PENSION ALIMENTAIRE MARS"));
         assert!(!is_home_help("CARREFOUR"));
+    }
+
+    #[test]
+    fn syndicats_sans_faux_positifs() {
+        // Péage : « Sud » n'est pas le syndicat SUD.
+        assert!(!is_union_dues("PRLV SEPA AUTOROUTES DU SUD LA"));
+        assert!(!is_union_dues("AUTOROUTES DU SUD DE LA FRANCE"));
+        assert!(!is_union_dues("CB PEAGE SUD OUEST"));
+        assert!(!is_union_dues("PRLV CREDIT AGRICOLE SUD RHONE ALPES"));
+        assert!(!is_union_dues("COTISATION CARTE CGT"));
+        assert!(!is_union_dues("PRLV SYNDIC FONCIA CFDT"));
+        assert!(!is_union_dues(
+            "SYNDICAT DES COPROPRIETAIRES RESIDENCE DU SUD"
+        ));
+        assert!(!is_union_dues("VIR EPARGNE SOLIDAIRE"));
+        assert!(!is_union_dues("VIR FO DUPONT"));
+        assert!(!is_union_dues("CB SUDOKU MAG"));
+        // Vrais syndicats.
+        assert!(is_union_dues("PRLV SEPA CFDT COTISATION"));
+        assert!(is_union_dues("PRLV CGT UD 75"));
+        assert!(is_union_dues("PRLV SEPA SYNDICAT SUD EDUCATION"));
+        assert!(is_union_dues("UNION SYNDICALE SOLIDAIRES"));
+        assert!(is_union_dues("PRLV FO SYNDICAT DES CADRES"));
+        assert!(is_union_dues("COTISATION SYNDICALE 2026"));
+    }
+
+    #[test]
+    fn categorie_prime_sur_le_libelle() {
+        use crate::finance::profile::ExpenseKind as E;
+        let transport = OpCategory::Depense(E::Transport);
+        // Même avec un libellé de syndicat, une opération classée Transport ne compte pas.
+        assert_eq!(detect("PRLV CFDT", -12_00, &transport), None);
+        assert_eq!(
+            detect("PRLV CFDT", -12_00, &OpCategory::Inconnu),
+            Some(Bucket::Syndicat)
+        );
+        assert_eq!(
+            detect(
+                "PRLV SEPA AUTOROUTES DU SUD LA",
+                -30_00,
+                &OpCategory::Inconnu
+            ),
+            None
+        );
+        assert_eq!(
+            detect("DON UNICEF", -50_00, &OpCategory::Depense(E::Dons)),
+            Some(Bucket::Dons)
+        );
+        assert_eq!(
+            detect("VIR PENSION ALIMENTAIRE", 300_00, &OpCategory::Inconnu),
+            Some(Bucket::PensionRecue)
+        );
+        assert_eq!(
+            detect("PRLV URSSAF CESU", -80_00, &OpCategory::Interne),
+            None
+        );
+        for b in Bucket::ALL {
+            assert_eq!(Bucket::from_item_id(b.item_id()), Some(b));
+        }
+    }
+
+    #[test]
+    fn operations_rattachees_a_la_ligne() {
+        let mut inp = base();
+        inp.union_dues = Spent {
+            total_cents: 120_00,
+            count: 1,
+            labels: vec!["CFDT".into()],
+            ops: vec![OpRef {
+                id: 7,
+                date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+                label: "PRLV CFDT".into(),
+                amount_cents: 120_00,
+                by_user: false,
+            }],
+        };
+        let g = guide(&inp);
+        assert_eq!(item(&g, "syndicat").unwrap().ops[0].id, 7);
+        assert!(item(&g, "frais_reels:1").unwrap().ops.is_empty());
     }
 
     #[test]

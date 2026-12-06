@@ -4,20 +4,21 @@
 //! `thunes_core::salary::declaration`. Les cases cochées (« c'est fait ») sont
 //! gardées par année dans le réglage `declaration_checks`, sans migration.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use thunes_core::finance::categorize::{Categorizer, OpCategory};
-use thunes_core::finance::profile::{ExpenseKind, IncomeKind};
+use thunes_core::finance::profile::IncomeKind;
 use thunes_core::freelance::Regime;
 use thunes_core::life_insurance::Union;
 use thunes_core::model::{AccountKind, Cents};
 use thunes_core::people::{Relation, Scope};
 use thunes_core::realestate::Usage;
 use thunes_core::salary::declaration::{
-    self as decl, Child, CryptoYear, Declarant, ForeignAccount, Guide, Inputs, Micro, Rental, Spent,
+    self as decl, Bucket, Child, Correction, CryptoYear, Declarant, ForeignAccount, Guide, Inputs,
+    Micro, OpRef, Rental, Spent,
 };
 use thunes_core::securities::TxKind;
 use thunes_core::{Result, Store};
@@ -25,6 +26,17 @@ use thunes_core::{Result, Store};
 use crate::AppState;
 
 const CHECKS_KEY: &str = "declaration_checks";
+/// Opérations corrigées dans le guide : id → case choisie (`null` = comptée
+/// nulle part). Sans migration ; une opération supprimée laisse une entrée inerte.
+const OPS_KEY: &str = "declaration_ops";
+
+type OpChoices = BTreeMap<i64, Option<Bucket>>;
+
+fn op_choices(s: &Store) -> Result<OpChoices> {
+    Ok(s.get_setting(OPS_KEY)?
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default())
+}
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Checks {
@@ -87,9 +99,10 @@ fn title_case(s: &str) -> String {
         .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
-fn add(spent: &mut Spent, label: &str, amount: Cents) {
+fn add(spent: &mut Spent, label: &str, amount: Cents, op: OpRef) {
     spent.total_cents += amount;
     spent.count += 1;
+    spent.ops.push(op);
     let l = short(label);
     if spent.labels.len() < 3 && !spent.labels.contains(&l) {
         spent.labels.push(l);
@@ -191,19 +204,15 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
     let single_parent = ht.estimate.as_ref().is_some_and(|e| e.single_parent);
 
     // Opérations de l'année, sur les comptes du périmètre.
-    let ops: Vec<_> = s
-        .operations_since(NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or(today))?
+    let (ids, ops): (Vec<i64>, Vec<_>) = s
+        .operations_with_ids_since(NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or(today))?
         .into_iter()
-        .filter(|o| in_year(o.date))
-        .collect();
+        .filter(|(_, o)| in_year(o.date))
+        .unzip();
     let cats = Categorizer::new(&profile.category_rules).categorize(&ops);
-    let (mut donations, mut home_help, mut childcare, mut alimony) = (
-        Spent::default(),
-        Spent::default(),
-        Spent::default(),
-        Spent::default(),
-    );
-    let (mut alimony_received, mut union_dues) = (Spent::default(), Spent::default());
+    let choices = op_choices(s)?;
+    let mut spent: HashMap<Bucket, Spent> = HashMap::new();
+    let mut corrections: Vec<Correction> = vec![];
     let mut aid = 0;
     let mut home_help_advance = false;
     let mut foreign_interest = 0;
@@ -213,43 +222,70 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         .map(|a| a.id)
         .collect();
     let mut active_ids: BTreeSet<i64> = BTreeSet::new();
-    for (o, c) in ops.iter().zip(&cats) {
+    for ((o, c), &id) in ops.iter().zip(&cats).zip(&ids) {
         active_ids.insert(o.account_id);
-        if w(o.account_id) <= 0.0 || *c == OpCategory::Interne || *c == OpCategory::Epargne {
+        if w(o.account_id) <= 0.0 {
             continue;
         }
         let label = o.full_label();
-        if o.amount_cents > 0 {
-            let amount = (o.amount_cents as f64 * w(o.account_id)).round() as Cents;
-            if decl::is_alimony(&label) {
-                add(&mut alimony_received, &label, amount);
-            } else if foreign_ids.contains(&o.account_id)
-                && thunes_core::finance::categorize::normalize(&label).contains("INTERET")
-            {
-                foreign_interest += amount;
+        let amount = (o.amount_cents.abs() as f64 * w(o.account_id)).round() as Cents;
+        let detected = decl::detect(&label, o.amount_cents, c);
+        let op = |by_user| OpRef {
+            id,
+            date: o.date,
+            label: label.clone(),
+            amount_cents: amount,
+            by_user,
+        };
+        let bucket = match choices.get(&id) {
+            Some(chosen) => {
+                // Une opération ventilée n'est montrée qu'une fois.
+                if corrections.last().is_none_or(|x| x.op.id != id) {
+                    corrections.push(Correction {
+                        op: op(chosen.is_some()),
+                        detected,
+                        chosen: *chosen,
+                    });
+                }
+                // Une case de dépense ne prend pas un crédit, ni l'inverse.
+                chosen.filter(|b| b.is_income() == (o.amount_cents > 0))
             }
-            continue;
+            None => detected,
+        };
+        if o.amount_cents > 0
+            && bucket.is_none()
+            && *c != OpCategory::Interne
+            && *c != OpCategory::Epargne
+            && foreign_ids.contains(&o.account_id)
+            && thunes_core::finance::categorize::normalize(&label).contains("INTERET")
+        {
+            foreign_interest += amount;
         }
-        let amount = (-o.amount_cents as f64 * w(o.account_id)).round() as Cents;
-        if decl::is_union_dues(&label) {
-            add(&mut union_dues, &label, amount);
+        let Some(b) = bucket else {
             continue;
-        }
-        if decl::is_alimony(&label) {
-            add(&mut alimony, &label, amount);
-        } else if decl::is_childcare(&label) {
-            add(&mut childcare, &label, amount);
-        } else if decl::is_home_help(&label) {
-            home_help_advance |=
-                thunes_core::finance::categorize::normalize(&label).contains("AVANCE IMMEDIATE");
-            add(&mut home_help, &label, amount);
-        } else if *c == OpCategory::Depense(ExpenseKind::Dons) {
-            if decl::is_aid_charity(&label) {
-                aid += amount;
+        };
+        match b {
+            Bucket::EmploiDomicile => {
+                home_help_advance |= thunes_core::finance::categorize::normalize(&label)
+                    .contains("AVANCE IMMEDIATE");
             }
-            add(&mut donations, &label, amount);
+            Bucket::Dons if decl::is_aid_charity(&label) => aid += amount,
+            _ => {}
         }
+        let by_user = choices.contains_key(&id);
+        add(spent.entry(b).or_default(), &label, amount, op(by_user));
     }
+    let mut take = |b: Bucket| spent.remove(&b).unwrap_or_default();
+    let (donations, home_help, childcare) = (
+        take(Bucket::Dons),
+        take(Bucket::EmploiDomicile),
+        take(Bucket::GardeEnfant),
+    );
+    let (alimony, alimony_received, union_dues) = (
+        take(Bucket::PensionAlimentaire),
+        take(Bucket::PensionRecue),
+        take(Bucket::Syndicat),
+    );
 
     // Loyers de l'année (mêmes chiffres que Revenus du patrimoine) et intérêts d'emprunt des biens loués.
     let passive = crate::passive::report_for(s, scope, today)?;
@@ -414,6 +450,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         alimony_received,
         union_dues,
         foreign_interest_cents: foreign_interest,
+        corrections,
         foreign_sales,
         holds_livrets: holds(&[
             AccountKind::LivretA,
@@ -442,6 +479,34 @@ pub fn declaration_guide(state: State<'_, AppState>, scope: Option<Scope>) -> Re
     state.with_store(|s| guide_for(s, &scope.unwrap_or_default(), Local::now().date_naive()))
 }
 
+/// Corrige une opération dans le guide : `bucket` = identifiant de la ligne où
+/// la compter, `"aucune"` pour ne la compter nulle part, `null` pour revenir à
+/// ce que Thunes repère tout seul.
+#[tauri::command]
+pub fn declaration_set_op(
+    state: State<'_, AppState>,
+    id: i64,
+    bucket: Option<String>,
+) -> Result<()> {
+    state.with_store(|s| set_op(s, id, bucket.as_deref()))
+}
+
+fn set_op(s: &Store, id: i64, bucket: Option<&str>) -> Result<()> {
+    let choice = match bucket {
+        None => None,
+        Some("aucune") => Some(None),
+        Some(b) => Some(Some(Bucket::from_item_id(b).ok_or_else(|| {
+            thunes_core::Error::Invalid(format!("Ligne du guide inconnue : {b}"))
+        })?)),
+    };
+    let mut c = op_choices(s)?;
+    match choice {
+        None => c.remove(&id),
+        Some(v) => c.insert(id, v),
+    };
+    s.set_setting(OPS_KEY, &serde_json::to_string(&c).unwrap_or_default())
+}
+
 /// Coche ou décoche une case du guide (« c'est fait ») pour l'année du guide.
 #[tauri::command]
 pub fn declaration_check(state: State<'_, AppState>, id: String, done: bool) -> Result<()> {
@@ -461,4 +526,92 @@ pub fn declaration_check(state: State<'_, AppState>, id: String, done: bool) -> 
         }
         s.set_setting(CHECKS_KEY, &serde_json::to_string(&c).unwrap_or_default())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use thunes_core::model::NewAccount;
+    use thunes_core::store::BankOp;
+    use thunes_core::vault::VaultPaths;
+
+    fn op(day: u32, label: &str, amount_cents: Cents) -> BankOp {
+        BankOp {
+            external_id: None,
+            date: NaiveDate::from_ymd_opt(2026, 3, day).unwrap(),
+            value_date: None,
+            label: label.into(),
+            counterparty: None,
+            amount_cents,
+        }
+    }
+
+    /// Le péage n'est plus une cotisation syndicale ; une opération retirée ou
+    /// déplacée suit ton choix, et « Annuler » rend la main à Thunes.
+    #[test]
+    fn peage_ignore_et_corrections_memorisees() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = VaultPaths::in_dir(dir.path());
+        let s = Store::create(&paths, "test1234").unwrap();
+        let acc = s
+            .create_account(&NewAccount {
+                name: "Compte courant".into(),
+                institution: "BoursoBank".into(),
+                kind: AccountKind::CompteCourant,
+            })
+            .unwrap();
+        s.save_bank_operations(
+            acc.id,
+            &[
+                op(2, "PRLV SEPA AUTOROUTES DU SUD LA", -31_20),
+                op(3, "PRLV SEPA CFDT COTISATION", -15_00),
+                op(4, "VIR MME DUPONT MENAGE", -60_00),
+            ],
+        )
+        .unwrap();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        let scope = Scope::default();
+        let inp = inputs_for(&s, &scope, today).unwrap();
+        assert_eq!(inp.union_dues.total_cents, 15_00);
+        assert_eq!(inp.union_dues.ops.len(), 1);
+        let cfdt = inp.union_dues.ops[0].id;
+        let menage = s
+            .operations_with_ids_since(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap())
+            .unwrap()
+            .into_iter()
+            .find(|(_, o)| o.label.contains("MENAGE"))
+            .unwrap()
+            .0;
+
+        // Retirée de la ligne : comptée nulle part, montrée dans les corrections.
+        set_op(&s, cfdt, Some("aucune")).unwrap();
+        // Ajoutée à la main dans l'emploi à domicile.
+        set_op(&s, menage, Some("emploi_domicile")).unwrap();
+        let inp = inputs_for(&s, &scope, today).unwrap();
+        assert_eq!(inp.union_dues.total_cents, 0);
+        assert_eq!(inp.home_help.total_cents, 60_00);
+        assert!(inp.home_help.ops[0].by_user);
+        assert_eq!(inp.corrections.len(), 2);
+        let c = inp.corrections.iter().find(|c| c.op.id == cfdt).unwrap();
+        assert_eq!((c.detected, c.chosen), (Some(Bucket::Syndicat), None));
+
+        // Une dépense ne va pas dans la pension reçue (un crédit).
+        set_op(&s, menage, Some("pension_recue")).unwrap();
+        assert_eq!(
+            inputs_for(&s, &scope, today)
+                .unwrap()
+                .alimony_received
+                .total_cents,
+            0
+        );
+        assert!(set_op(&s, menage, Some("inconnue")).is_err());
+
+        // Annuler : retour à ce que Thunes repère.
+        set_op(&s, cfdt, None).unwrap();
+        set_op(&s, menage, None).unwrap();
+        let inp = inputs_for(&s, &scope, today).unwrap();
+        assert_eq!(inp.union_dues.total_cents, 15_00);
+        assert_eq!(inp.home_help.total_cents, 0);
+        assert!(inp.corrections.is_empty());
+    }
 }
