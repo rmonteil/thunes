@@ -8,6 +8,7 @@
   import { menu, setShowAll } from "./menu.svelte";
   import { ago } from "./format";
   import { work } from "./drafts.svelte";
+  import { assistant } from "./assistant.svelte";
 
   let {
     household,
@@ -67,6 +68,12 @@
 
   <div class="spacer"></div>
 
+  {#if assistant.settings?.enabled}
+    <button class="item" class:active={nav.view === "assistant"} aria-current={nav.view === "assistant" ? "page" : undefined}
+      onclick={() => go("assistant")} title="Pose tes questions à l'IA locale">
+      <span class="ico"><Icon name="assistant" /></span>Assistant
+    </button>
+  {/if}
   {#if hasLinks}
     <button class="item sync" disabled={syncing} onclick={onSync} title="Synchroniser Coinbase, Binance et les banques">
       <span class="row"><span class="ico" class:spin={syncing}><Icon name="sync" /></span>{syncing ? "Synchronisation…" : "Synchroniser"}</span>

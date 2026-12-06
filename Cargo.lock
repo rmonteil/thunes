@@ -5056,6 +5056,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-opener",
+ "tempfile",
  "thunes-core",
  "thunes-sync",
  "zeroize",

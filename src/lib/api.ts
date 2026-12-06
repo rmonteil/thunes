@@ -2684,6 +2684,61 @@ export function fileSize(bytes: number): string {
   return `${Math.max(1, Math.ceil(bytes / 1024))} ko`;
 }
 
+// ---- Assistant IA local (facultatif) ----
+
+export type AssistantEngine = "ollama" | "open_ai";
+
+export interface AssistantSettings {
+  enabled: boolean;
+  engine: AssistantEngine;
+  url: string;
+  model: string;
+}
+
+export interface AssistantModel {
+  name: string;
+  size_bytes: number | null;
+  parameter_size: string | null;
+  /** Sait appeler des outils ; null quand le moteur ne le dit pas. */
+  tools: boolean | null;
+}
+
+export interface AssistantFound {
+  kind: AssistantEngine;
+  url: string;
+  version: string | null;
+  models: AssistantModel[];
+}
+
+export interface AssistantSource {
+  tool: string;
+  label: string;
+  view: string;
+  tab: string;
+  detail: string | null;
+}
+
+export interface AssistantAnswer {
+  text: string;
+  sources: AssistantSource[];
+  /** Nombres de la réponse introuvables dans les données lues. */
+  unverified: string[];
+  no_data: boolean;
+  seconds: number;
+}
+
+export interface AssistantTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export const assistantApi = {
+  settings: () => invoke<AssistantSettings>("assistant_settings"),
+  save: (settings: AssistantSettings) => invoke<void>("assistant_save", { settings }),
+  detect: () => invoke<AssistantFound[]>("assistant_detect"),
+  ask: (question: string, history: AssistantTurn[]) => invoke<AssistantAnswer>("assistant_ask", { question, history }),
+};
+
 // ------------------------------------------------------------ bilan patrimonial (PDF)
 
 export type BilanAudience = "banque" | "notaire" | "conseiller" | "moi";

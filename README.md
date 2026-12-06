@@ -129,6 +129,25 @@ Réglages › **Rappels et arrière-plan** (tout est facultatif et se désactive
   « Ce qu'il manque » aux 62 jours suivants) et `arriere-plan.json` (les interrupteurs), et dit
   seulement « un rappel t'attend ».
 
+## Assistant IA local (facultatif)
+
+Désactivé par défaut. Une fois activé (page « Assistant », ou Réglages › Préférences), on pose ses
+questions en français (« combien j'ai dépensé en restaurants en novembre ? »).
+
+- **Tout reste sur l'ordinateur** : le modèle tourne dans [Ollama](https://ollama.com) (licence MIT,
+  `http://127.0.0.1:11434`) ou un serveur compatible OpenAI comme `llama-server` de
+  [llama.cpp](https://github.com/ggml-org/llama.cpp) (port 9931 par défaut) ou LM Studio. Thunes refuse
+  toute adresse hors de la boucle locale et n'utilise jamais de proxy pour ces appels.
+- **Des faits, pas d'invention** : le modèle n'a accès qu'à des outils en lecture seule qui appellent les
+  mêmes commandes que les écrans (patrimoine, budget, opérations filtrées, impôt, PER, salaire, revenus du
+  patrimoine, projets, retraite, bourse, crypto, transmission, à faire) et à une calculatrice exacte.
+  Chaque nombre de la réponse est comparé aux données lues ; ceux qu'on ne retrouve pas sont affichés
+  « à vérifier ». Chaque réponse liste ses sources, cliquables vers la page concernée.
+- **Rien n'est écrit** : l'assistant ne modifie rien, la conversation reste en mémoire et disparaît au
+  verrouillage.
+- Modèles conseillés (appel d'outils, licence Apache 2.0) : `qwen3.5:9b` (6,6 Go), `qwen3.5:4b` (4,0 Go)
+  pour un petit ordinateur, `ministral-3:8b` (6,0 Go). Un modèle sans appel d'outils est refusé.
+
 ## Opérations
 
 Budget › **Opérations** : tout l'historique des comptes, filtrable par personne (barre du
