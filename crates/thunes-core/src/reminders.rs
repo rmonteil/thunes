@@ -49,7 +49,7 @@ impl Family {
 
 /// Points de « À faire » qui donnent lieu à une notification (préfixe
 /// d'identifiant), avec leur famille.
-const NOTIFY: [(&str, Family); 17] = [
+const NOTIFY: [(&str, Family); 19] = [
     ("backup", Family::Sauvegarde),      // sauvegarde absente ou ancienne
     ("link:", Family::Comptes),          // connexion expirée ou en erreur
     ("linksync:", Family::Comptes),      // connexion non synchronisée depuis 10 jours
@@ -67,6 +67,8 @@ const NOTIFY: [(&str, Family); 17] = [
     ("slipqueue", Family::Travaux),      // bulletins importés à vérifier
     ("invoicequeue", Family::Travaux),   // factures importées à vérifier
     ("recap:", Family::Bilan),           // bilan du mois écoulé
+    ("rappro:", Family::Comptes),        // mois terminé à rapprocher avec le relevé
+    ("rapprorev:", Family::Comptes),     // mois rapproché qui a changé
 ];
 
 /// Famille d'un point, s'il donne lieu à une notification.

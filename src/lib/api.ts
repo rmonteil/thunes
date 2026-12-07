@@ -84,6 +84,58 @@ export interface HistoryMismatch {
 }
 
 /** Historique d'un compte : encours, un solde par mois, mouvements à part. */
+/** Rapprochement bancaire mensuel (moteur unique `thunes_core::reconcile`). */
+export type ReconcileStatus = "a_rapprocher" | "en_cours" | "rapproche" | "a_revoir";
+export interface ReconcileLine {
+  id: number;
+  date: string;
+  label: string;
+  amount_cents: number;
+  pointed: boolean;
+  carried: boolean;
+  after_end: boolean;
+}
+export interface ReconcileHint {
+  text: string;
+  op_id: number | null;
+  action: "point" | "unpoint" | "point_all" | "import" | null;
+}
+export interface ReconcileMonth {
+  month: string;
+  start: string;
+  end: string;
+  month_end: string;
+  status: ReconcileStatus;
+  validated_on: string | null;
+  opening_cents: number | null;
+  opening_from: "saisi" | "mois_precedent" | "thunes" | null;
+  thunes_opening_cents: number | null;
+  closing_cents: number | null;
+  closing_from: "saisi" | "releve" | null;
+  thunes_closing_cents: number | null;
+  lines: ReconcileLine[];
+  pointed_cents: number;
+  unpointed_cents: number;
+  expected_cents: number | null;
+  gap_cents: number | null;
+  hints: ReconcileHint[];
+  changes: string[];
+  can_validate: boolean;
+  previous_pending: string | null;
+}
+export interface ReconcileOverview {
+  months: { month: string; status: ReconcileStatus }[];
+  followed: boolean;
+  next: string | null;
+  to_review: string[];
+}
+export interface ReconcileInput {
+  opening_cents: number | null;
+  closing_cents: number | null;
+  statement_date: string | null;
+  pointed: number[] | null;
+}
+
 export interface AccountHistory {
   points: HistoryPoint[];
   months: HistoryMonth[];
@@ -2006,6 +2058,12 @@ export const api = {
   deleteAccount: (id: number) => invoke<void>("delete_account", { id }),
   listValuations: (accountId: number) => invoke<Valuation[]>("list_valuations", { accountId }),
   accountHistory: (accountId: number) => invoke<AccountHistory>("account_history", { accountId }),
+  reconcileOverview: (accountId: number) => invoke<ReconcileOverview>("reconcile_overview", { accountId }),
+  reconcileMonth: (accountId: number, month: string) => invoke<ReconcileMonth>("reconcile_month", { accountId, month }),
+  reconcileUpdate: (accountId: number, month: string, input: ReconcileInput) =>
+    invoke<ReconcileMonth>("reconcile_update", { accountId, month, input }),
+  reconcileValidate: (accountId: number, month: string) => invoke<ReconcileMonth>("reconcile_validate", { accountId, month }),
+  reconcileReopen: (accountId: number, month: string) => invoke<ReconcileMonth>("reconcile_reopen", { accountId, month }),
   setValuation: (accountId: number, date: string, valueCents: number, investedCents: number | null = null) =>
     invoke<Valuation>("set_valuation", { accountId, date, valueCents, investedCents }),
   deleteValuation: (id: number) => invoke<void>("delete_valuation", { id }),

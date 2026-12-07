@@ -241,6 +241,9 @@ pub struct Inputs<'a> {
     pub overdrafts: &'a [crate::finance::forecast::Overdraft],
     /// Frais moyens des lignes de chaque compte (`Store::line_fees`).
     pub line_fees: &'a BTreeMap<i64, f64>,
+    /// Comptes rapprochés chaque mois qui attendent le relevé suivant ou une
+    /// vérification (`Store::reconcile_dues`).
+    pub reconcile: &'a [crate::reconcile::ReconcileDue],
 }
 
 const MONTHS_FR: [&str; 12] = [
@@ -1375,6 +1378,45 @@ pub fn report(inp: &Inputs) -> Report {
             account_id: None,
             due: Some(today.with_day(crate::recap::NOTICE_DAYS).unwrap_or(today)),
         }));
+    }
+
+    // Rapprochement bancaire : seulement pour les comptes que l'utilisateur
+    // rapproche déjà (un mois validé). Le mois suivant est rappelé une fois
+    // terminé (les relevés arrivent dans les premiers jours), avant le 15 du
+    // mois d'après ; un mois validé qui a changé est signalé.
+    for r in inp.reconcile {
+        if let Some(next) = &r.next {
+            let end = crate::reconcile::month_start(next)
+                .map(crate::reconcile::last_day)
+                .unwrap_or(today);
+            let more = if r.late > 0 {
+                format!(" (et {})", plural(r.late, "autre mois", "autres mois"))
+            } else {
+                String::new()
+            };
+            c.remind(Some(Gap {
+                id: format!("rappro:{}:{next}", r.account_id),
+                area: Area::Echeances,
+                weight: Weight::Utile,
+                title: format!("Rapprocher {} de {}{more}", month_label(next), r.account_name),
+                why: "Compare le solde de ton relevé à celui de Thunes et coche les opérations : tu repères une opération oubliée, en double ou un prélèvement que tu ne connais pas.".into(),
+                fix: Some(Fix::account(r.account_id, &format!("reconcile:{next}"), "Rapprocher")),
+                account_id: Some(r.account_id),
+                due: Some((end + chrono::Duration::days(15)).max(today)),
+            }));
+        }
+        for m in &r.to_review {
+            c.remind(Some(Gap {
+                id: format!("rapprorev:{}:{m}", r.account_id),
+                area: Area::Comptes,
+                weight: Weight::Utile,
+                title: format!("{} : le mois de {} rapproché a changé", r.account_name, month_label(m)),
+                why: "Une opération est arrivée ou a disparu dans un mois déjà validé : vérifie-le avec ton relevé, puis valide-le à nouveau.".into(),
+                fix: Some(Fix::account(r.account_id, &format!("reconcile:{m}"), "Vérifier le mois")),
+                account_id: Some(r.account_id),
+                due: None,
+            }));
+        }
     }
 
     // Déclarations URSSAF des micro-entrepreneurs : dans les 10 jours avant la
