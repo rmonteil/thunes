@@ -1,12 +1,12 @@
 <script lang="ts">
   import Seg from "./Seg.svelte";
   // Budget › Vue d'ensemble : revenus, dépenses et épargne d'après les opérations,
-  // budget prévu contre réel par poste (saisi sur place, dans la liste des postes), abonnements. Un seul moteur de calcul
+  // budget prévu contre réel par poste (saisi sur place, dans la liste des postes), résumé des opérations permanentes. Un seul moteur de calcul
   // (celui de la liste des opérations) : les chiffres sont les mêmes partout.
   import { onMount } from "svelte";
   import {
     api, errorMessage,
-    type ExpenseKind, type FinanceProfile, type Indicators, type OperationsOverview, type Person, type Scope,
+    type ExpenseKind, type FinanceProfile, type Indicators, type OperationsOverview, type Person, type Scope, type StandingOverview,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
@@ -35,6 +35,8 @@
   let period = $state<Period>("12m");
   let ov = $state<OperationsOverview | null>(null);
   let ind = $state<Indicators | null>(null);
+  /** Opérations permanentes (résumé ; elles se gèrent dans leur onglet). */
+  let standing = $state<StandingOverview | null>(null);
   let profile = $state<FinanceProfile | null>(null);
   /** Budget prévu en modification, dans la carte « Dépenses par poste » (plus de panneau latéral). */
   let editing = $state(false);
@@ -73,9 +75,10 @@
   async function load() {
     try {
       const r = range();
-      [ov, ind] = await Promise.all([
+      [ov, ind, standing] = await Promise.all([
         api.operationsOverview(scope, { ...r, limit: 0 }),
         api.financeIndicators(scope),
+        api.standingOverview().catch(() => null),
       ]);
       error = "";
     } catch (e) {
@@ -247,6 +250,7 @@
   const fc = $derived(ind?.forecast.available ? ind.forecast : null);
   /** Vrai disponible : même solde que la prévision, enveloppes et projets déduits. */
   const av = $derived(ind?.available ?? null);
+  const upcomingTotal = $derived(fc?.after_upcoming_cents ?? 0);
   const dayLabel = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   const accountLabel = (id: number) => fc?.accounts.find((a) => a.account_id === id)?.name ?? "";
   const forecastOption = $derived.by(() => {
@@ -325,11 +329,12 @@
         {/each}
         <div class="fc-grid">
           <div class="fc-kpis">
-            <div><span class="muted small">Aujourd'hui</span><b>{money0(fc.balance_cents)}</b></div>
+            <div><span class="muted small">Aujourd'hui <Help entry={FORECAST_HELP.balances} /></span><b>{money0(fc.balance_cents)}</b></div>
             {#if av && av.provisions_cents + av.projects_cents > 0}
               <div><span class="muted small">Vrai disponible <Help entry={PROVISION_HELP.available} /></span><b class:neg={av.available_cents < 0}>{money0(av.available_cents)}</b>
                 <button class="linklike small muted" onclick={() => go("objectifs", "plan")}>après {[av.provisions_cents ? `${money0(av.provisions_cents)} d'enveloppes` : "", av.projects_cents ? `${money0(av.projects_cents)} réservés aux projets` : ""].filter(Boolean).join(" et ")}</button></div>
             {/if}
+            <div><span class="muted small">À venir, après les opérations prévues</span><b class:neg={upcomingTotal < 0}>{money0(upcomingTotal)}</b></div>
             <div><span class="muted small">Fin du mois ({dayLabel(fc.month_end ?? "")})</span><b class:neg={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b></div>
             <div><span class="muted small">Dans 30 jours</span><b class:neg={fc.in_30_days_cents < 0}>{money0(fc.in_30_days_cents)}</b></div>
             <div><span class="muted small">Dépenses courantes <Help entry={FORECAST_HELP.everyday} /></span><span class="small">{money0(fc.everyday_monthly_cents)} par mois, étalées chaque jour</span></div>
@@ -362,7 +367,7 @@
                 {#each fc.events as e, i (i)}
                   <tr>
                     <td class="nowrap muted small">{dayLabel(e.date)}{e.late ? " (en retard)" : ""}</td>
-                    <td class="label"><button class="linklike" onclick={() => openOperations({ text: e.label })}>{e.label}</button>
+                    <td class="label">{#if e.standing_id !== null}<button class="linklike" onclick={() => go("budget", "permanentes")}>{e.label}</button>{:else}<button class="linklike" onclick={() => openOperations({ text: e.label })}>{e.label}</button>{/if}
                       {#if fc.accounts.length > 1}<span class="muted small"> · {accountLabel(e.account_id)}</span>{/if}</td>
                     <td class="num" class:pos={e.amount_cents > 0}>{money0(e.amount_cents)}</td>
                   </tr>
@@ -371,7 +376,7 @@
             </table>
           </details>
         {:else}
-          <p class="muted small">Aucune opération mensuelle repérée pour l'instant : il faut au moins 3 mois d'opérations. La prévision ne compte que tes dépenses courantes.</p>
+          <p class="muted small">Aucune opération attendue pour l'instant. <button class="bridge" onclick={() => go("budget", "permanentes")}>Ajoute tes opérations permanentes</button> (loyer, salaire, assurances) : sans elles, la prévision ne compte que tes dépenses courantes.</p>
         {/if}
       </section>
     {/if}
@@ -466,22 +471,24 @@
 
     <section class="grid2">
       <div class="card">
-        <h3>Abonnements et prélèvements réguliers</h3>
-        {#if ind?.spending.recurring.length}
+        <div class="card-head"><h3>Opérations permanentes</h3><button class="bridge" onclick={() => go("budget", "permanentes")}>Les gérer</button></div>
+        {#if standing && standing.rows.some((r) => r.active)}
           <table class="compact">
             <tbody>
-              {#each ind.spending.recurring.slice(0, 12) as rec}
+              {#each standing.rows.filter((r) => r.active && r.order.amount_cents < 0).sort((a, b) => a.monthly_cents - b.monthly_cents).slice(0, 10) as r (r.order.id)}
                 <tr>
-                  <td class="label"><button class="linklike" onclick={() => openOperations({ text: rec.label })}>{rec.label}</button>
-                    <div class="muted small">{categoryLabel(rec.category)} · {rec.months} mois</div></td>
-                  <td class="num">{money0(rec.monthly_cents)}<span class="muted small"> / mois</span></td>
+                  <td class="label">{r.order.label}<div class="muted small">{r.order.category ? categoryLabel(r.order.category) : "Catégorie d'après tes règles"}</div></td>
+                  <td class="num">{money0(-r.monthly_cents)}<span class="muted small"> / mois</span></td>
                 </tr>
               {/each}
             </tbody>
           </table>
-          <p class="muted small">Soit {money0(ind.spending.recurring.reduce((a, x) => a + x.monthly_cents, 0) * 12)} par an.</p>
+          <p class="muted small">{money0(standing.monthly_out_cents)} de sorties par mois, soit {money0(standing.monthly_out_cents * 12)} par an.</p>
         {:else}
-          <p class="muted">Aucun prélèvement régulier repéré sur les 12 derniers mois.</p>
+          <p class="muted">Loyer, abonnements, assurances, impôts : déclare ce qui revient à date fixe pour prévoir ton solde.</p>
+        {/if}
+        {#if standing?.suggestions.length}
+          <p class="small"><button class="bridge" onclick={() => go("budget", "permanentes")}>{standing.suggestions.length} repérée{standing.suggestions.length > 1 ? "s" : ""} dans tes opérations, à confirmer</button></p>
         {/if}
       </div>
       <div class="card">

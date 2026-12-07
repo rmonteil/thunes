@@ -6,6 +6,10 @@
 //!   détecteur de l'application : la liste des abonnements du budget le lit aussi.
 //! - Les **dépenses courantes** (carte, achats ponctuels) sont lissées par jour,
 //!   d'après les 90 derniers jours hors opérations régulières.
+//! - Les **opérations permanentes** saisies ou confirmées (`crate::standing`)
+//!   passent en priorité : elles remplacent la série détectée qu'elles
+//!   couvrent et ajoutent les échéances trimestrielles ou annuelles. Une
+//!   opération permanente suspendue fait taire sa série.
 //! - Un **découvert** est annoncé dès qu'un compte passerait sous zéro, avec le
 //!   virement qui l'éviterait.
 
@@ -17,6 +21,7 @@ use serde::Serialize;
 use super::categorize::{OpCategory, Operation, label_stem};
 use super::profile::ExpenseKind;
 use crate::model::{Account, AccountKind, Cents};
+use crate::standing::StandingOrder;
 
 /// Une opération qui revient chaque mois.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -45,7 +50,7 @@ fn month_index(d: NaiveDate) -> i32 {
 }
 
 /// Jour `day` du mois de `d`, ramené au dernier jour du mois si besoin.
-fn on_day(d: NaiveDate, day: u32) -> NaiveDate {
+pub(crate) fn on_day(d: NaiveDate, day: u32) -> NaiveDate {
     let first = d.with_day(1).unwrap_or(d);
     let last = month_end(d).day();
     first.with_day(day.clamp(1, last)).unwrap_or(first)
@@ -155,6 +160,8 @@ pub struct Event {
     pub category: OpCategory,
     /// Attendue plus tôt d'après l'habitude, pas encore passée.
     pub late: bool,
+    /// Opération permanente d'où vient l'échéance ; absente = repérée dans l'historique.
+    pub standing_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -189,6 +196,9 @@ pub struct AccountForecast {
     /// Solde trop ancien (plus de 7 jours) : la prévision part de là.
     pub stale: bool,
     pub end_of_month_cents: Cents,
+    /// Solde après les opérations attendues d'ici la fin du mois (prélèvements,
+    /// virements, salaire), sans les dépenses courantes : le « solde à venir ».
+    pub after_upcoming_cents: Cents,
     pub in_30_days_cents: Cents,
     pub lowest_cents: Cents,
     pub lowest_date: NaiveDate,
@@ -209,6 +219,8 @@ pub struct Forecast {
     pub daily: Vec<DayPoint>,
     pub balance_cents: Cents,
     pub end_of_month_cents: Cents,
+    /// Solde à venir (opérations attendues d'ici la fin du mois, sans les dépenses courantes).
+    pub after_upcoming_cents: Cents,
     pub in_30_days_cents: Cents,
     /// Opérations attendues d'aujourd'hui à la fin de la période, par date.
     pub events: Vec<Event>,
@@ -251,6 +263,48 @@ fn schedule(s: &Series, start: NaiveDate, end: NaiveDate) -> Vec<(NaiveDate, boo
     out
 }
 
+/// Échéances des opérations permanentes actives du compte, de `start` (exclu)
+/// à `end`. Une échéance déjà passée sur le compte (opération reconnue à
+/// ±10 jours) n'est pas comptée deux fois ; une échéance de la semaine passée,
+/// pas encore vue, est attendue demain (en retard).
+fn standing_events(
+    orders: &[StandingOrder],
+    account_id: i64,
+    mine: &[(&Operation, &OpCategory)],
+    start: NaiveDate,
+    end: NaiveDate,
+    today: NaiveDate,
+) -> Vec<Event> {
+    let ops: Vec<Operation> = mine.iter().map(|(o, _)| (*o).clone()).collect();
+    let mut out = vec![];
+    for so in orders
+        .iter()
+        .filter(|o| o.account_id == account_id && !o.paused)
+    {
+        let category = so.category.unwrap_or(OpCategory::Inconnu);
+        for due in so.occurrences(start - Days::new(7), end) {
+            if so.paid(due, &ops, today) {
+                continue;
+            }
+            let (date, late) = if due <= start {
+                (start + Days::new(1), true)
+            } else {
+                (due, false)
+            };
+            out.push(Event {
+                date,
+                account_id,
+                label: so.label.clone(),
+                amount_cents: so.amount_cents,
+                category,
+                late,
+                standing_id: Some(so.id),
+            });
+        }
+    }
+    out
+}
+
 fn round_up_50(cents: Cents) -> Cents {
     let step = 50_00;
     ((cents + step - 1) / step).max(1) * step
@@ -260,12 +314,14 @@ fn round_up_50(cents: Cents) -> Cents {
 ///
 /// `balances` : dernier solde connu de chaque compte (date, centimes).
 /// `cats` : catégorie de chaque opération (même ordre que `ops`).
+/// `orders` : opérations permanentes (toutes, suspendues comprises).
 pub fn forecast(
     accounts: &[Account],
     balances: &HashMap<i64, (NaiveDate, Cents)>,
     ops: &[Operation],
     cats: &[OpCategory],
     weights: &HashMap<i64, f64>,
+    orders: &[StandingOrder],
     today: NaiveDate,
 ) -> Forecast {
     let month_end_d = month_end(today);
@@ -279,7 +335,11 @@ pub fn forecast(
                 && weights.get(&a.id).copied().unwrap_or(0.0) > 0.0
         })
         .collect();
-    let series = recurring_series(ops, cats, today);
+    // Une série couverte par une opération permanente laisse la place à celle-ci.
+    let series: Vec<Series> = recurring_series(ops, cats, today)
+        .into_iter()
+        .filter(|s| !orders.iter().any(|o| o.covers(s)))
+        .collect();
     let regular: HashSet<(i64, String, bool)> = series.iter().map(Series::key).collect();
 
     let mut out = Forecast {
@@ -328,6 +388,7 @@ pub fn forecast(
                         && matches!(c, OpCategory::Depense(_) | OpCategory::Inconnu)
                         && **c != OpCategory::Depense(ExpenseKind::Impots)
                         && !regular.contains(&(a.id, label_stem(&o.full_label()), false))
+                        && !orders.iter().any(|so| so.matches(o))
                 })
                 .map(|(o, _)| -o.amount_cents)
                 .collect();
@@ -355,9 +416,11 @@ pub fn forecast(
                         amount_cents: s.amount_cents,
                         category: s.category,
                         late,
+                        standing_id: None,
                     })
             })
             .collect();
+        events.extend(standing_events(orders, a.id, &mine, start, horizon, today));
         events.sort_by_key(|e| (e.date, e.amount_cents));
 
         // Solde jour par jour, de la date de départ à la fin de la période.
@@ -405,11 +468,18 @@ pub fn forecast(
                 cause,
             }
         });
+        let after_upcoming = start_bal
+            + events
+                .iter()
+                .filter(|e| e.date <= month_end_d)
+                .map(|e| e.amount_cents)
+                .sum::<Cents>();
         for (d, v) in &points {
             *total.entry(*d).or_default() += v * w;
         }
         out.everyday_monthly_cents += (everyday_daily * 30.4 * w).round() as Cents;
         out.balance_cents += (start_bal as f64 * w).round() as Cents;
+        out.after_upcoming_cents += (after_upcoming as f64 * w).round() as Cents;
         out.events
             .extend(events.into_iter().filter(|e| e.date >= today));
         if let Some(o) = &overdraft {
@@ -422,6 +492,7 @@ pub fn forecast(
             balance_date: start,
             stale: (today - start).num_days() > 7,
             end_of_month_cents: at(month_end_d).round() as Cents,
+            after_upcoming_cents: after_upcoming,
             in_30_days_cents: at(in_30).round() as Cents,
             lowest_cents: if points.is_empty() {
                 start_bal
@@ -559,7 +630,15 @@ mod tests {
         let cats = Categorizer::new(&[]).categorize(&ops);
         let balances = HashMap::from([(1, (d("2026-12-06"), 60_000))]);
         let w = HashMap::from([(1, 1.0)]);
-        let f = forecast(&[account()], &balances, &ops, &cats, &w, d("2026-12-06"));
+        let f = forecast(
+            &[account()],
+            &balances,
+            &ops,
+            &cats,
+            &w,
+            &[],
+            d("2026-12-06"),
+        );
         assert!(f.available);
         let a = &f.accounts[0];
         // Courses : 1 000 € par mois environ, lissés sur 90 jours.
@@ -598,13 +677,30 @@ mod tests {
         let cats = Categorizer::new(&[]).categorize(&ops);
         let balances = HashMap::from([(1, (d("2026-12-06"), 60_000))]);
         let w = HashMap::from([(1, 1.0)]);
-        let base = forecast(&[account()], &balances, &ops, &cats, &w, d("2026-12-06")).accounts[0]
+        let base = forecast(
+            &[account()],
+            &balances,
+            &ops,
+            &cats,
+            &w,
+            &[],
+            d("2026-12-06"),
+        )
+        .accounts[0]
             .everyday_monthly_cents;
         // Une sortie de 1 200 € en octobre (achat ponctuel) ne gonfle pas les dépenses courantes
         let mut with = ops.clone();
         with.push(op("2026-10-15", "CB MEUBLES DUPONT", -120_000));
         let cats2 = Categorizer::new(&[]).categorize(&with);
-        let a = forecast(&[account()], &balances, &with, &cats2, &w, d("2026-12-06"));
+        let a = forecast(
+            &[account()],
+            &balances,
+            &with,
+            &cats2,
+            &w,
+            &[],
+            d("2026-12-06"),
+        );
         assert_eq!(a.accounts[0].everyday_monthly_cents, base);
     }
 
@@ -615,7 +711,15 @@ mod tests {
         // Solde du 30 novembre : le loyer et les courses de décembre passés s'y ajoutent.
         let balances = HashMap::from([(1, (d("2026-11-30"), 500_000))]);
         let w = HashMap::from([(1, 1.0)]);
-        let f = forecast(&[account()], &balances, &ops, &cats, &w, d("2026-12-08"));
+        let f = forecast(
+            &[account()],
+            &balances,
+            &ops,
+            &cats,
+            &w,
+            &[],
+            d("2026-12-08"),
+        );
         let a = &f.accounts[0];
         assert_eq!(a.balance_cents, 500_000 - 25_000 - 90_000);
         assert_eq!(a.balance_date, d("2026-12-05"));
@@ -628,8 +732,78 @@ mod tests {
             &ops,
             &cats,
             &w,
+            &[],
             d("2026-12-08"),
         );
         assert!(!f.available);
+    }
+
+    #[test]
+    fn standing_orders_take_priority() {
+        use crate::standing::{Frequency, StandingOrder};
+        let ops = history();
+        let cats = Categorizer::new(&[]).categorize(&ops);
+        let balances = HashMap::from([(1, (d("2026-12-06"), 300_000))]);
+        let w = HashMap::from([(1, 1.0)]);
+        // Le loyer confirmé à 950 € (hausse annoncée), une assurance trimestrielle,
+        // Netflix suspendu.
+        let orders = vec![
+            StandingOrder {
+                id: 1,
+                account_id: 1,
+                label: "Loyer".into(),
+                amount_cents: -95_000,
+                first_date: d("2026-01-05"),
+                match_label: "LOYER AGENCE".into(),
+                ..Default::default()
+            },
+            StandingOrder {
+                id: 2,
+                account_id: 1,
+                label: "Assurance auto".into(),
+                amount_cents: -18_000,
+                frequency: Frequency::Trimestrielle,
+                first_date: d("2026-03-20"),
+                ..Default::default()
+            },
+            StandingOrder {
+                id: 3,
+                account_id: 1,
+                label: "Netflix".into(),
+                amount_cents: -1_399,
+                match_label: "NETFLIX".into(),
+                first_date: d("2026-01-12"),
+                paused: true,
+                ..Default::default()
+            },
+        ];
+        let f = forecast(
+            &[account()],
+            &balances,
+            &ops,
+            &cats,
+            &w,
+            &orders,
+            d("2026-12-06"),
+        );
+        let ev: Vec<_> = f
+            .events
+            .iter()
+            .map(|e| (e.date, e.label.as_str(), e.amount_cents, e.standing_id))
+            .collect();
+        assert!(
+            ev.contains(&(d("2026-12-20"), "Assurance auto", -18_000, Some(2))),
+            "{ev:?}"
+        );
+        // Le loyer de décembre est passé (5/12) : seul celui de janvier, au nouveau montant.
+        assert!(ev.contains(&(d("2027-01-05"), "Loyer", -95_000, Some(1))));
+        assert!(!ev.iter().any(|e| e.1 == "PRLV LOYER AGENCE"));
+        assert!(
+            !ev.iter()
+                .any(|e| e.1.contains("NETFLIX") || e.1 == "Netflix")
+        );
+        // Solde à venir : aujourd'hui + assurance + salaire d'ici la fin du mois.
+        let a = &f.accounts[0];
+        assert_eq!(a.after_upcoming_cents, 300_000 - 18_000 + 250_000);
     }
 }

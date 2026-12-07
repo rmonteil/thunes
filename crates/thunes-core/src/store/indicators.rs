@@ -54,6 +54,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
     let holders = holders(s, &accounts)?;
     let withholding = withholding_monthly(s, &profile, &persons, today)?;
     let line_fees = s.line_fees(today)?;
+    let standing = s.list_standing_orders()?;
     Ok(finance::indicators(&Inputs {
         accounts: &accounts,
         valuations: &valuations,
@@ -75,6 +76,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         holders: &holders,
         withholding_monthly_cents: withholding,
         line_fees: &line_fees,
+        standing: &standing,
     }))
 }
 

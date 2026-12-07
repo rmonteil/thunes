@@ -115,23 +115,87 @@ pub fn populate(s: &Store, today: NaiveDate) -> crate::Result<()> {
         },
         today,
     )?;
-    // Dépenses qui reviennent : la taxe foncière d'octobre, l'assurance auto annuelle
-    // (enveloppe sur le livret), et l'entretien de la chaudière.
-    for (name, amount, due, account) in [
-        ("Taxe foncière", 1_350_00, (2027, 10, 15), None),
-        ("Assurance auto", 720_00, (2027, 3, 1), Some(livret.id)),
-        ("Entretien de la chaudière", 180_00, (2027, 9, 20), None),
-    ] {
-        s.save_project(
-            &Project {
-                name: name.into(),
-                kind: ProjectKind::Provision,
-                target_cents: amount,
-                period_months: 12,
-                target_date: chrono::NaiveDate::from_ymd_opt(due.0, due.1, due.2),
-                account_id: account,
+    // Opérations permanentes : la taxe foncière (annuelle) et l'assurance
+    // habitation (trimestrielle) que le détecteur mensuel ne voit pas, le
+    // salaire confirmé ; les autres séries restent proposées à confirmer.
+    {
+        use crate::finance::categorize::OpCategory;
+        use crate::finance::profile::{ExpenseKind, IncomeKind};
+        use crate::standing::{Frequency, StandingOrder};
+        let on = |m: u32, d: u32| {
+            let y = if m >= today.month() {
+                today.year()
+            } else {
+                today.year() + 1
+            };
+            chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap()
+        };
+        let fonciere = s.save_standing_order(
+            &StandingOrder {
+                account_id: joint.id,
+                label: "Taxe foncière".into(),
+                amount_cents: -1_150_00,
+                category: Some(OpCategory::Depense(ExpenseKind::Impots)),
+                frequency: Frequency::Annuelle,
+                first_date: on(9, 15),
+                match_label: "TAXE FONCIERE".into(),
                 ..Default::default()
             },
+            today,
+        )?;
+        s.save_standing_order(
+            &StandingOrder {
+                account_id: joint.id,
+                label: "Assurance habitation".into(),
+                amount_cents: -96_00,
+                frequency: Frequency::Trimestrielle,
+                first_date: today
+                    .with_day(1)
+                    .unwrap()
+                    .checked_add_months(Months::new(1))
+                    .unwrap()
+                    .with_day(10)
+                    .unwrap(),
+                match_label: "MAIF".into(),
+                ..Default::default()
+            },
+            today,
+        )?;
+        s.save_standing_order(
+            &StandingOrder {
+                account_id: courant.id,
+                label: "Salaire".into(),
+                amount_cents: 3_250_00,
+                category: Some(OpCategory::Revenu(IncomeKind::Salaire)),
+                first_date: today.with_day(1).unwrap(),
+                match_label: "EXEMPLE SAS".into(),
+                ..Default::default()
+            },
+            today,
+        )?;
+        // Dépenses qui reviennent : la taxe foncière (liée à son opération
+        // permanente), l'assurance auto annuelle (enveloppe sur le livret) et
+        // l'entretien de la chaudière ; l'assurance habitation reste proposée.
+        let provision = |name: &str, amount, due: (u32, u32), account, standing| Project {
+            name: name.into(),
+            kind: ProjectKind::Provision,
+            target_cents: amount,
+            period_months: 12,
+            target_date: Some(on(due.0, due.1)),
+            account_id: account,
+            standing_id: standing,
+            ..Default::default()
+        };
+        s.save_project(
+            &provision("Taxe foncière", 0, (9, 15), None, Some(fonciere)),
+            today,
+        )?;
+        s.save_project(
+            &provision("Assurance auto", 720_00, (3, 1), Some(livret.id), None),
+            today,
+        )?;
+        s.save_project(
+            &provision("Entretien de la chaudière", 180_00, (9, 20), None, None),
             today,
         )?;
     }

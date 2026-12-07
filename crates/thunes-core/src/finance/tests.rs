@@ -131,6 +131,7 @@ impl Fixture {
             holders: &self.holders,
             withholding_monthly_cents: self.withholding,
             line_fees: &BTreeMap::new(),
+            standing: &[],
         })
     }
 }

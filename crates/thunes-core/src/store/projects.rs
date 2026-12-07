@@ -34,9 +34,22 @@ impl Store {
         ))
     }
 
-    /// Échéanciers des opérations permanentes de sortie, pour les provisions.
-    pub fn provision_schedules(&self, _today: NaiveDate) -> Result<Vec<Schedule>> {
-        Ok(vec![])
+    /// Échéanciers des opérations permanentes de sortie, pour les provisions : les
+    /// suspendues et terminées gardent leur montant mais n'ont plus d'échéance.
+    pub fn provision_schedules(&self, today: NaiveDate) -> Result<Vec<Schedule>> {
+        Ok(self
+            .list_standing_orders()?
+            .into_iter()
+            .filter(|o| o.amount_cents < 0)
+            .map(|o| Schedule {
+                id: o.id,
+                label: o.label.clone(),
+                amount_cents: -o.amount_cents,
+                period_months: o.frequency.months(),
+                next_due: o.next_due(today),
+                account_id: Some(o.account_id),
+            })
+            .collect())
     }
 
     /// Tous les projets, réalisés compris, dans l'ordre de création.
@@ -224,6 +237,62 @@ mod tests {
             .find(|p| p.id == id2)
             .unwrap();
         assert_eq!((p2.period_months, p2.standing_id), (0, None));
+    }
+
+    #[test]
+    fn provisions_follow_their_standing_order() {
+        use crate::standing::{Frequency, StandingOrder};
+        let s = Store::in_memory().unwrap();
+        let acc = s
+            .create_account(&NewAccount {
+                name: "Courant".into(),
+                institution: String::new(),
+                kind: AccountKind::CompteCourant,
+            })
+            .unwrap()
+            .id;
+        let order = |label: &str, amount, frequency| StandingOrder {
+            account_id: acc,
+            label: label.into(),
+            amount_cents: amount,
+            frequency,
+            first_date: NaiveDate::from_ymd_opt(2026, 10, 15).unwrap(),
+            ..Default::default()
+        };
+        let tax = s
+            .save_standing_order(
+                &order("Taxe foncière", -1_200_00, Frequency::Annuelle),
+                today(),
+            )
+            .unwrap();
+        s.save_standing_order(
+            &order("Assurance", -300_00, Frequency::Trimestrielle),
+            today(),
+        )
+        .unwrap();
+        s.save_standing_order(&order("Salaire", 3_000_00, Frequency::Annuelle), today())
+            .unwrap();
+        s.save_project(
+            &Project {
+                name: "Taxe foncière".into(),
+                kind: crate::projects::ProjectKind::Provision,
+                standing_id: Some(tax),
+                ..Default::default()
+            },
+            today(),
+        )
+        .unwrap();
+        let sum = s.projects_summary(&Scope::default(), today()).unwrap();
+        let st = &sum.provisions[0];
+        assert_eq!(st.project.target_cents, 1_200_00);
+        assert_eq!(
+            st.project.target_date,
+            NaiveDate::from_ymd_opt(2027, 10, 15)
+        );
+        assert_eq!(st.project.account_id, Some(acc));
+        assert_eq!(st.planned_monthly_cents, 100_00);
+        assert_eq!(sum.suggestions.len(), 1);
+        assert_eq!(sum.suggestions[0].label, "Assurance");
     }
 
     #[test]

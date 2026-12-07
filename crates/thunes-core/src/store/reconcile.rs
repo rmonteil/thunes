@@ -38,14 +38,21 @@ impl Store {
     }
 
     pub fn reconcile_state(&self, account_id: i64) -> Result<AccountState> {
-        Ok(self.reconcile_all()?.remove(&account_id).unwrap_or_default())
+        Ok(self
+            .reconcile_all()?
+            .remove(&account_id)
+            .unwrap_or_default())
     }
 
     fn reconcile_parts(
         &self,
         account_id: i64,
         today: NaiveDate,
-    ) -> Result<(Vec<crate::history::Op>, Vec<crate::history::Point>, Vec<crate::model::Valuation>)> {
+    ) -> Result<(
+        Vec<crate::history::Op>,
+        Vec<crate::history::Point>,
+        Vec<crate::model::Valuation>,
+    )> {
         let account = self.get_account(account_id)?;
         let vals = self.list_valuations(account_id)?;
         let ops = self.account_ops(account_id)?;
@@ -54,7 +61,12 @@ impl Store {
     }
 
     /// Un mois à rapprocher (AAAA-MM).
-    pub fn reconcile_month(&self, account_id: i64, month: &str, today: NaiveDate) -> Result<MonthView> {
+    pub fn reconcile_month(
+        &self,
+        account_id: i64,
+        month: &str,
+        today: NaiveDate,
+    ) -> Result<MonthView> {
         let (ops, points, vals) = self.reconcile_parts(account_id, today)?;
         let state = self.reconcile_state(account_id)?;
         reconcile::month_view(month, &ops, &points, &vals, &state)
@@ -75,7 +87,8 @@ impl Store {
         input: &ReconcileInput,
         today: NaiveDate,
     ) -> Result<MonthView> {
-        reconcile::month_start(month).ok_or_else(|| Error::Invalid(format!("Mois invalide : {month}")))?;
+        reconcile::month_start(month)
+            .ok_or_else(|| Error::Invalid(format!("Mois invalide : {month}")))?;
         let mut all = self.reconcile_all()?;
         let state = all.entry(account_id).or_default();
         let s = state.entry(month.to_string()).or_default();
@@ -98,7 +111,12 @@ impl Store {
     }
 
     /// Valide un mois sans écart : il devient rapproché et verrouillé.
-    pub fn reconcile_validate(&self, account_id: i64, month: &str, today: NaiveDate) -> Result<MonthView> {
+    pub fn reconcile_validate(
+        &self,
+        account_id: i64,
+        month: &str,
+        today: NaiveDate,
+    ) -> Result<MonthView> {
         let view = self.reconcile_month(account_id, month, today)?;
         let mut all = self.reconcile_all()?;
         let s = all
@@ -112,7 +130,12 @@ impl Store {
     }
 
     /// Rouvre un mois rapproché (les saisies sont gardées).
-    pub fn reconcile_reopen(&self, account_id: i64, month: &str, today: NaiveDate) -> Result<MonthView> {
+    pub fn reconcile_reopen(
+        &self,
+        account_id: i64,
+        month: &str,
+        today: NaiveDate,
+    ) -> Result<MonthView> {
         let mut all = self.reconcile_all()?;
         if let Some(s) = all.get_mut(&account_id).and_then(|a| a.get_mut(month)) {
             s.validated_on = None;
@@ -130,7 +153,9 @@ impl Store {
             if !state.values().any(|s| s.validated_on.is_some()) {
                 continue;
             }
-            let Ok(account) = self.get_account(*id) else { continue };
+            let Ok(account) = self.get_account(*id) else {
+                continue;
+            };
             if account.archived {
                 continue;
             }
@@ -141,7 +166,11 @@ impl Store {
             out.push(ReconcileDue {
                 account_id: *id,
                 account_name: account.name.clone(),
-                late: o.next.as_deref().map(|n| reconcile::late_after(n, today)).unwrap_or(0),
+                late: o
+                    .next
+                    .as_deref()
+                    .map(|n| reconcile::late_after(n, today))
+                    .unwrap_or(0),
                 next: o.next,
                 to_review: o.to_review,
             });
@@ -156,9 +185,9 @@ impl Store {
         if all.is_empty() {
             return Ok(());
         }
-        let mut stmt = self
-            .conn
-            .prepare("SELECT account_id, id FROM operations WHERE import_id = ?1 AND external_id IS NULL")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT account_id, id FROM operations WHERE import_id = ?1 AND external_id IS NULL",
+        )?;
         let rows: Vec<(i64, i64)> = stmt
             .query_map([import_id], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<std::result::Result<_, _>>()?;
@@ -210,7 +239,8 @@ mod tests {
                 valuations: vec![],
             })
             .unwrap();
-        s.set_valuation(acc.id, d("2026-12-05"), 1_700_00, "banque").unwrap();
+        s.set_valuation(acc.id, d("2026-12-05"), 1_700_00, "banque")
+            .unwrap();
         let today = d("2026-12-06");
         let v = s.reconcile_month(acc.id, "2026-11", today).unwrap();
         assert_eq!(v.opening_cents, Some(500_00));
@@ -231,7 +261,10 @@ mod tests {
         let v = s.reconcile_validate(acc.id, "2026-11", today).unwrap();
         assert_eq!(v.status, reconcile::Status::Rapproche);
         // Verrouillé : pas de modification, pas de retrait du relevé.
-        assert!(s.reconcile_update(acc.id, "2026-11", &ReconcileInput::default(), today).is_err());
+        assert!(
+            s.reconcile_update(acc.id, "2026-11", &ReconcileInput::default(), today)
+                .is_err()
+        );
         let import_id = s.list_imports().unwrap()[0].id;
         let _ = sum;
         assert!(s.undo_import(import_id).is_err());

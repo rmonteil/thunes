@@ -36,6 +36,7 @@ mod retirement;
 mod review;
 mod salary;
 mod securities;
+mod standing;
 pub use crypto::{CryptoSave, PlatformInfo};
 pub use documents::{
     DOCUMENT_MAX_BYTES, DocKind, DocumentEdit, DocumentInfo, NewDocument, mime_for, safe_file_name,
@@ -48,6 +49,7 @@ pub use reconcile::ReconcileInput;
 pub use retirement::PersonRetirement;
 pub use salary::{AutoSaved, QueueAdd, QueuedPayslip};
 pub use securities::SecSave;
+pub use standing::{StandingOverview, StandingRow};
 
 /// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.
 const MIGRATIONS: &[&str] = &[

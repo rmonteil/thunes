@@ -3,7 +3,7 @@
 
 export type View = "accueil" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "assistant";
 export type PatrimoineTab = "vue" | "comptes" | "immobilier" | "crypto";
-export type BudgetTab = "flux" | "bilan" | "operations" | "commun";
+export type BudgetTab = "flux" | "bilan" | "operations" | "permanentes" | "commun";
 /** Revenus et impôt (v0.45) : l'impôt, le salaire, les factures et ce que rapporte le patrimoine. */
 export type RevenusTab = "impot" | "salaire" | "factures" | "patrimoine";
 export type ObjectifsTab = "plan" | "projections" | "retraite";
