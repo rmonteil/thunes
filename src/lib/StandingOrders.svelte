@@ -3,10 +3,10 @@
   // salaire, abonnements, assurances, impôts). Une seule source
   // (thunes_core::standing) : la prévision de solde la lit en priorité, et les
   // suggestions viennent du détecteur unique des opérations mensuelles.
-  import { api, errorMessage, FREQUENCIES, type Account, type StandingOrder, type StandingOverview, type StandingRow } from "./api";
+  import { api, errorMessage, FREQUENCIES, type Account, type ProjectsSummary, type StandingOrder, type StandingOverview, type StandingRow } from "./api";
   import { date, money0 } from "./format";
   import { categoryLabel } from "./financeLabels";
-  import { openOperations } from "./nav.svelte";
+  import { go, openOperations } from "./nav.svelte";
   import Help from "./Help.svelte";
   import { STANDING_HELP } from "./help";
   import StandingOrderForm from "./StandingOrderForm.svelte";
@@ -21,11 +21,17 @@
   let showAllSuggestions = $state(false);
   let busy = $state(false);
 
+  /** Enveloppes des dépenses qui reviennent (Mes projets), pour la passerelle de chaque ligne. */
+  let envelopes = $state<ProjectsSummary | null>(null);
   $effect(() => {
     void version;
     void tick;
     api.standingOverview().then((x) => { ov = x; error = ""; }).catch((e) => (error = errorMessage(e)));
+    api.projectsOverview().then((x) => (envelopes = x)).catch(() => (envelopes = null));
   });
+  const envelopeOf = (id: number) => envelopes?.provisions.find((p) => p.project.standing_id === id) ?? null;
+  const suggestedEnvelope = (id: number) => envelopes?.suggestions.some((x) => x.id === id) ?? false;
+  const internal = (o: StandingOrder) => o.category?.type === "interne";
 
   const freqLabel = (f: StandingOrder["frequency"]) => FREQUENCIES.find((x) => x.value === f)?.label ?? "";
   const active = $derived(ov?.rows.filter((r) => r.active) ?? []);
@@ -49,7 +55,8 @@
     }
     const d = new Date(y, m, e.day);
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    editing = { label: e.label, amount_cents: e.amount_cents, frequency: e.frequency, first_date: iso };
+    // Le montant d'un exemple n'est pas celui de la personne : seul le sens est repris.
+    editing = { label: e.label, amount_cents: Math.sign(e.amount_cents), frequency: e.frequency, first_date: iso };
   }
 
   function saved() {
@@ -78,8 +85,8 @@
 
 <div class="wrap">
   <div class="toolbar">
-    <p class="muted intro">Ce qui revient à date fixe sur tes comptes. Thunes s'en sert pour prévoir ton solde et t'avertir d'un découvert. <Help entry={STANDING_HELP.page} /></p>
-    <button class="btn primary" onclick={() => (editing = {})}>+ Ajouter</button>
+    <p class="muted intro">Thunes s'en sert pour prévoir ton solde et t'avertir d'un découvert. <Help entry={STANDING_HELP.page} /></p>
+    <button class="btn primary" onclick={() => (editing = {})}>+ Opération permanente</button>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
 
@@ -95,7 +102,7 @@
             {#each showAllSuggestions ? ov.suggestions : ov.suggestions.slice(0, 5) as s (s.key)}
               <tr>
                 <td class="label"><b>{s.order.label}</b>
-                  <div class="muted small">« {s.order.match_label} » · vue {s.months} mois, la dernière fois le {date(s.last_date)}{multiAccounts || accounts.filter((a) => a.kind === "compte_courant").length > 1 ? ` · ${accounts.find((a) => a.id === s.order.account_id)?.name ?? ""}` : ""}</div></td>
+                  <div class="muted small">{#if internal(s.order)}virement entre tes comptes · {/if}« {s.order.match_label} » · vue {s.months} mois, la dernière fois le {date(s.last_date)}{multiAccounts || accounts.filter((a) => a.kind === "compte_courant").length > 1 ? ` · ${accounts.find((a) => a.id === s.order.account_id)?.name ?? ""}` : ""}</div></td>
                 <td class="num" class:pos={s.order.amount_cents > 0}>{money0(s.order.amount_cents)}<div class="muted small">chaque mois</div></td>
                 <td class="acts">
                   <button class="btn small-btn" disabled={busy} onclick={() => keep(s.order)}>Garder</button>
@@ -126,6 +133,9 @@
         <div class="card kpi"><span class="muted">Entrées prévues</span><b class="pos">{money0(ov.monthly_in_cents)}</b><span class="muted small">par mois</span></div>
         <div class="card kpi"><span class="muted">Reste après</span><b class:neg={ov.monthly_in_cents < ov.monthly_out_cents}>{money0(ov.monthly_in_cents - ov.monthly_out_cents)}</b><span class="muted small">par mois, avant tes dépenses courantes</span></div>
       </section>
+      {#if ov.suggestions.length}
+        <p class="muted small pending">Ces totaux ne comptent que les opérations gardées : {ov.suggestions.length} repérée{ov.suggestions.length > 1 ? "s" : ""} plus haut attend{ov.suggestions.length > 1 ? "ent" : ""} ta confirmation. Les virements entre tes comptes n'y entrent pas.</p>
+      {/if}
 
       <section class="card">
         <table class="compact list">
@@ -135,7 +145,13 @@
               <tr class:off={!r.active}>
                 <td class="label"><button class="linklike" onclick={() => (editing = r.order)}>{r.order.label}</button>
                   <div class="muted small">{r.order.category ? categoryLabel(r.order.category) : "Catégorie d'après tes règles"}{multiAccounts ? ` · ${r.account_name}` : ""}
-                    {#if r.last_seen} · <button class="link" onclick={() => openOperations({ text: r.order.match_label || r.order.label })}>vue le {date(r.last_seen)}</button>{/if}</div></td>
+                    {#if r.last_seen} · <button class="link" onclick={() => openOperations({ text: r.order.match_label || r.order.label })}>vue le {date(r.last_seen)}</button>{/if}</div>
+                  {#if envelopeOf(r.order.id)}
+                    {@const e = envelopeOf(r.order.id)!}
+                    <button class="bridge small" onclick={() => go("objectifs", "plan")}>enveloppe : {money0(e.saved_cents)} de côté sur {money0(e.project.target_cents)}</button>
+                  {:else if r.active && suggestedEnvelope(r.order.id)}
+                    <button class="bridge small" onclick={() => go("objectifs", "plan")}>lui créer une enveloppe dans Mes projets</button>
+                  {/if}</td>
                 <td class="small">{freqLabel(r.order.frequency)}</td>
                 <td class="small nowrap">{#if r.order.paused}Suspendue{:else if r.next_due}{dayLabel(r.next_due)}{:else}Terminée{/if}
                   {#if r.order.end_date && r.active}<div class="muted small">jusqu'au {date(r.order.end_date)}</div>{/if}</td>
@@ -181,6 +197,8 @@
   .acts .btn { margin-left: 4px; }
   .off { opacity: 0.6; }
   .examples { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pending { margin: -4px 0 0; }
+  .bridge.small { font-size: 12px; }
   .error { color: var(--bad); }
   .linklike { background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; font-weight: 600; }
   .linklike:hover { color: var(--link); text-decoration: underline; }

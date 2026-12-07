@@ -464,6 +464,22 @@
   function toggleReco(m: string) {
     recoMonth = recoMonth === m ? null : m;
   }
+  /** Le dernier mois terminé : celui dont le relevé vient d'arriver. */
+  const lastMonth = (() => {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  })();
+  const lastMonthLabel = new Date(lastMonth + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "long" });
+  /** Passerelle du haut de la fiche : ouvre le rapprochement du mois sous « Solde mois par mois ». */
+  async function openReco(m: string) {
+    historyOpen = true;
+    historyTab = "soldes";
+    recoMonth = m;
+    await tick();
+    panel?.querySelector(`[aria-label^="Rapprocher"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
 
   async function addDeposit(e: SubmitEvent) {
     e.preventDefault();
@@ -645,10 +661,16 @@
       {/if}
       {#if fc}
         <div class="balances">
-          <div><span class="muted">À venir <Help entry={FORECAST_HELP.balances} /></span><b class="num" class:down={fc.after_upcoming_cents < 0}>{money0(fc.after_upcoming_cents)}</b><span class="muted">après les opérations prévues d'ici la fin du mois</span></div>
-          <div><span class="muted">Fin du mois</span><b class="num" class:down={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b><span class="muted">avec tes dépenses courantes</span></div>
+          <div><span class="muted">Fin du mois <Help entry={FORECAST_HELP.balances} /></span><b class="num" class:down={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b><span class="muted">avec les opérations prévues et tes dépenses courantes</span></div>
+          <div><span class="muted">Au plus bas</span><b class="num" class:down={fc.lowest_cents < 0}>{money0(fc.lowest_cents)}</b><span class="muted">le {dayShort(fc.lowest_date)}, sur les 30 prochains jours</span></div>
         </div>
         {#if fc.overdraft}<div class="stale small-note">⚠ Découvert probable le {dayShort(fc.overdraft.date)} : un virement de {money0(fc.overdraft.top_up_cents)} l'éviterait.</div>{/if}
+      {/if}
+      {#if reconcilable}
+        <div class="small-note">
+          {#if recoStatus(lastMonth) === "rapproche"}<span class="muted">✓ {lastMonthLabel} rapproché avec ton relevé.</span>
+          {:else}<button class="bridge" onclick={() => openReco(lastMonth)}>Rapprocher {lastMonthLabel} avec mon relevé</button>{/if}
+        </div>
       {/if}
       {#if gain}
         <div class="gain num" class:up={gain.delta > 0} class:down={gain.delta < 0}>

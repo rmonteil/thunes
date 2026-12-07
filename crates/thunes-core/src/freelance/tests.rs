@@ -432,3 +432,35 @@ fn base_du_taux_effectif_avec_le_liberatoire() {
     assert_eq!(p.taxable_cents, 0);
     assert_eq!(p.liberatoire_base_cents, 23_760_00);
 }
+
+#[test]
+fn cotisations_dues_non_payees() {
+    let a = bnc();
+    let invs = vec![
+        inv(1, "2026-10-20", 1_000_00, Some("2026-11-05")),
+        inv(2, "2026-12-01", 2_000_00, Some("2026-12-03")),
+    ];
+    let today = d("2026-12-07");
+    let rate = a.urssaf_rate(2026);
+    let due = |c: Cents| (c as f64 * rate).round() as Cents;
+    // novembre (close, à payer avant le 31 décembre) + décembre (en cours)
+    let all = unpaid_dues(std::slice::from_ref(&a), &invs, &[1], &[], today);
+    assert_eq!(all, due(1_000_00) + due(2_000_00));
+    // un prélèvement URSSAF depuis le 30 novembre : novembre est payé
+    let paid = [(d("2026-12-04"), "PRLV URSSAF MICRO")];
+    assert_eq!(
+        unpaid_dues(std::slice::from_ref(&a), &invs, &[1], &paid, today),
+        due(2_000_00)
+    );
+    // le CESU n'est pas une cotisation d'indépendant
+    let cesu = [(d("2026-12-04"), "PRLV URSSAF CESU")];
+    assert_eq!(
+        unpaid_dues(std::slice::from_ref(&a), &invs, &[1], &cesu, today),
+        all
+    );
+    // une autre personne du foyer : rien
+    assert_eq!(
+        unpaid_dues(std::slice::from_ref(&a), &invs, &[2], &[], today),
+        0
+    );
+}

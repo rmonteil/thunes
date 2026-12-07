@@ -1327,9 +1327,9 @@ export const FORECAST_HELP = {
     example: "Solde au plus bas à −120 € le 24 : un virement de 150 € avant le 23 l'évite.",
   },
   balances: {
-    title: "Aujourd'hui, à venir, fin du mois",
-    text: "Aujourd'hui : le dernier solde connu du compte, plus les opérations passées depuis. À venir : ce qu'il restera une fois passées les opérations attendues d'ici la fin du mois (prélèvements, virements, salaire), comme le « solde à venir » de ta banque. Fin du mois : la prévision, qui retire en plus tes dépenses courantes (carte, courses).",
-    example: "1 500 € aujourd'hui, loyer de 900 € le 5 et salaire de 2 500 € le 28 : 3 100 € à venir ; avec 1 000 € de courses dans le mois, environ 2 100 € en fin de mois.",
+    title: "Aujourd'hui, fin du mois, au plus bas",
+    text: "Aujourd'hui : le dernier solde connu du compte, plus les opérations passées depuis. Fin du mois : la prévision, avec les opérations attendues (prélèvements, virements, salaire) et tes dépenses courantes habituelles (carte, courses). Au plus bas : le point le plus bas de la prévision dans les 30 prochains jours, celui qui dit s'il y a un risque de découvert. Pour savoir ce que tu peux dépenser, regarde le « vrai disponible » dans Budget › Vue d'ensemble.",
+    example: "1 500 € aujourd'hui, loyer de 900 € le 5 et salaire de 2 500 € le 28, environ 1 000 € de courses dans le mois : 2 100 € en fin de mois, 500 € au plus bas le 27.",
     where: "Ajoute tes opérations permanentes dans Budget › Opérations permanentes pour une prévision juste.",
   },
 } satisfies Record<string, HelpEntry>;
@@ -1339,7 +1339,8 @@ export const STANDING_HELP = {
   page: {
     title: "Opérations permanentes",
     text: "Ce qui revient à date fixe sur tes comptes : loyer, salaire, abonnements, assurances, impôts, virements vers ton épargne. Thunes s'en sert pour prévoir ton solde et t'avertir d'un découvert. Les échéances trimestrielles ou annuelles (taxe foncière, assurance auto) ne se devinent pas toutes seules : ajoute-les ici.",
-    example: "Loyer 900 € le 5 de chaque mois ; taxe foncière 1 200 € chaque 15 octobre ; assurance auto 180 € chaque trimestre.",
+    source: "taxe_fonciere_dates",
+    example: "Loyer 900 € le 5 de chaque mois ; taxe foncière 1 200 € chaque 15 octobre (date limite 2026, 20 octobre en ligne) ; assurance auto 180 € chaque trimestre.",
     where: "Tes prélèvements sont sur tes relevés (« PRLV »), et ton échéancier d'impôts locaux sur impots.gouv.fr, espace particulier, rubrique Paiements.",
   },
   suggestions: {
@@ -1423,10 +1424,10 @@ export const PROVISION_HELP = {
   name: { title: "Nom de la dépense", text: "Ce que tu paies, en clair : il apparaît dans tes enveloppes et ton plan d'épargne.", example: "« Taxe foncière », « Assurance auto », « Révision de la voiture »." },
   amount: { title: "Montant de chaque échéance", text: "Ce que tu paies à chaque fois, pas le total de l'année. Reprends le dernier avis ou la dernière facture ; arrondis un peu au-dessus si le montant augmente chaque année.", example: "Taxe foncière 2026 de 1 143 € : saisis 1 200 € pour avoir de la marge." },
   period: { title: "Tous les combien ?", text: "Le temps entre deux paiements. Thunes divise le montant par ce nombre de mois pour savoir combien mettre de côté chaque mois.", example: "Assurance auto payée chaque trimestre 150 € : 50 € par mois." },
-  due: { title: "Prochaine échéance", text: "La date du prochain paiement. Les suivantes s'en déduisent avec le rythme choisi : pas besoin de la changer chaque année.", example: "Taxe foncière : le 15 octobre (date limite de paiement de l'avis).", where: "Sur ton avis d'impôt, ton échéancier d'assurance ou ton dernier relevé." },
+  due: { source: ["taxe_fonciere_dates", "mensualisation"], title: "Prochaine échéance", text: "La date du prochain paiement. Les suivantes s'en déduisent avec le rythme choisi : pas besoin de la changer chaque année. Taxe foncière : la date limite est le 15 octobre (20 octobre en payant en ligne, prélèvement à partir du 26 octobre en 2026). Plutôt que de la provisionner, tu peux aussi la mensualiser : en adhérant avant le 15 décembre sur impots.gouv.fr, les prélèvements commencent le 15 janvier.", example: "Taxe foncière payée en ligne : le 20 octobre.", where: "Sur ton avis d'impôt, ton échéancier d'assurance ou ton dernier relevé." },
   account: { title: "Où attend l'enveloppe ?", text: "Par défaut, l'argent reste sur tes comptes courants et Thunes le retire de ce que tu peux dépenser. Si tu fais un virement chaque mois vers un livret à part, choisis ce livret : l'enveloppe rapporte alors des intérêts et ne sert plus de précaution.", example: "Virement automatique de 100 € par mois vers un LDDS « Impôts »." },
   standing: { title: "Opération permanente liée", text: "Si la dépense est déjà enregistrée comme opération permanente (Budget), lie-la : son montant, son rythme et sa date font alors foi, et l'enveloppe suit leurs changements.", example: "Opération permanente « Assurance habitation, 480 € chaque année le 1er juillet »." },
-  available: { title: "Vrai disponible", text: "Le solde de tes comptes courants moins l'argent qui y est déjà promis : les enveloppes de tes dépenses qui reviennent et les parts réservées à tes projets. C'est ce que tu peux dépenser sans entamer ce qui est prévu.", example: "2 000 € sur le compte, 600 € d'enveloppe pour la taxe foncière : 1 400 € vraiment disponibles." },
+  available: { source: "micro_declaration", title: "Vrai disponible", text: "Ce que tu peux dépenser d'ici la fin du mois sans toucher à ce qui est déjà promis : le solde de tes comptes courants, moins les sorties prévues avant la fin du mois (loyer, prélèvements, opérations permanentes), les enveloppes de tes dépenses qui reviennent, les parts réservées à tes projets et, si tu es indépendant, les cotisations URSSAF des factures déjà encaissées. Les rentrées attendues (salaire) ne sont pas comptées tant qu'elles ne sont pas arrivées.", example: "2 000 € sur le compte, loyer de 700 € le 5, 300 € d'enveloppe pour la taxe foncière : 1 000 € vraiment disponibles.", where: "La « Fin du mois » à côté ajoute tes dépenses courantes habituelles : c'est une estimation, le vrai disponible est ce qui reste à répartir." },
 } satisfies Record<string, HelpEntry>;
 
 /** Retraite obligatoire (Objectifs › Ma retraite). */

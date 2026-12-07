@@ -221,6 +221,9 @@ pub struct Forecast {
     pub end_of_month_cents: Cents,
     /// Solde à venir (opérations attendues d'ici la fin du mois, sans les dépenses courantes).
     pub after_upcoming_cents: Cents,
+    /// Sorties attendues d'ici la fin du mois (positif), sans les virements entre
+    /// ses propres comptes : l'argent déjà promis, retiré du « vrai disponible ».
+    pub upcoming_out_cents: Cents,
     pub in_30_days_cents: Cents,
     /// Opérations attendues d'aujourd'hui à la fin de la période, par date.
     pub events: Vec<Event>,
@@ -480,6 +483,14 @@ pub fn forecast(
         out.everyday_monthly_cents += (everyday_daily * 30.4 * w).round() as Cents;
         out.balance_cents += (start_bal as f64 * w).round() as Cents;
         out.after_upcoming_cents += (after_upcoming as f64 * w).round() as Cents;
+        let promised: Cents = events
+            .iter()
+            .filter(|e| {
+                e.date <= month_end_d && e.amount_cents < 0 && e.category != OpCategory::Interne
+            })
+            .map(|e| -e.amount_cents)
+            .sum();
+        out.upcoming_out_cents += (promised as f64 * w).round() as Cents;
         out.events
             .extend(events.into_iter().filter(|e| e.date >= today));
         if let Some(o) = &overdraft {

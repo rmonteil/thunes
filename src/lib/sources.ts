@@ -4,7 +4,7 @@
  * la bulle d'aide affiche un lien qui s'ouvre dans le navigateur du système.
  *
  * Règle : une source n'entre ici qu'après avoir été relue sur le site officiel
- * (impots.gouv.fr, service-public.fr, BOFiP, urssaf.fr, agirc-arrco.fr…) et
+ * (impots.gouv.fr, service-public.gouv.fr, BOFiP, urssaf.fr, agirc-arrco.fr…) et
  * comparée au chiffre de l'app. Rapport : thunes/audits/verification-sources-officielles.md.
  */
 export interface OfficialSource {
@@ -16,13 +16,13 @@ export interface OfficialSource {
 }
 
 /** Date de la dernière relecture de toute la table. */
-export const SOURCES_CHECKED_ON = "06/12/2026";
+export const SOURCES_CHECKED_ON = "07/12/2026";
 
-const SP = "service-public.fr";
+const SP = "service-public.gouv.fr";
 const SPE = "entreprendre.service-public.gouv.fr";
 const IMPOTS = "impots.gouv.fr";
 const BOFIP = "bofip.impots.gouv.fr";
-const sp = (id: string) => `https://www.service-public.fr/particuliers/vosdroits/${id}`;
+const sp = (id: string) => `https://www.service-public.gouv.fr/particuliers/vosdroits/${id}`;
 const spe = (id: string) => `https://entreprendre.service-public.gouv.fr/vosdroits/${id}`;
 
 export const SOURCES = {
@@ -53,7 +53,7 @@ export const SOURCES = {
   donation_exonerations: { label: "Dons d'argent exonérés (don familial, logement)", site: SP, url: sp("F10203") },
   succession_droits: { label: "Abattements et barème des droits de succession", site: SP, url: sp("F35794") },
   succession_calcul: { label: "Succession : résidence principale (−20 %), dettes, frais funéraires", site: SP, url: sp("F14198") },
-  deces_banque: { label: "Décès : frais d'obsèques payés par la banque, frais bancaires plafonnés", site: SP, url: "https://www.service-public.fr/particuliers/actualites/A14406" },
+  deces_banque: { label: "Décès : frais d'obsèques payés par la banque, frais bancaires plafonnés", site: SP, url: "https://www.service-public.gouv.fr/particuliers/actualites/A14406" },
   demembrement: {
     label: "Valeur de l'usufruit et de la nue-propriété selon l'âge (art. 669 du CGI)",
     site: BOFIP,
@@ -85,6 +85,18 @@ export const SOURCES = {
   micro_seuils: { label: "Seuils du régime micro", site: SPE, url: spe("F32353") },
   tva_franchise: { label: "Franchise en base de TVA", site: SPE, url: spe("F21746") },
   cfp: { label: "Contribution à la formation professionnelle", site: SPE, url: spe("F23459") },
+  micro_declaration: { label: "Micro-entrepreneur : déclarer son chiffre d'affaires chaque mois ou trimestre, avant la fin du mois suivant", site: SPE, url: spe("F23257") },
+  // Impôts locaux
+  taxe_fonciere_dates: {
+    label: "Taxe foncière 2026 : paiement au plus tard le 15 octobre, le 20 octobre en ligne (prélèvement à partir du 26 octobre)",
+    site: SP,
+    url: "https://www.service-public.gouv.fr/particuliers/actualites/A15144",
+  },
+  mensualisation: {
+    label: "Mensualiser la taxe foncière : adhésion avant le 15 décembre, prélèvements dès le 15 janvier",
+    site: IMPOTS,
+    url: "https://www.impots.gouv.fr/particulier/questions/je-veux-me-mensualiser-pour-la-taxe-dhabitation-ou-la-taxe-fonciere-dois-je",
+  },
   // Crédit
   hcsf: {
     label: "Taux d'effort de 35 % au plus et durée de 25 ans (décision D-HCSF-2021-7, réponse du ministre publiée au JO du 9 janvier 2024)",

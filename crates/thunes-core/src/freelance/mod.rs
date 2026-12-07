@@ -634,6 +634,36 @@ pub fn declarations(a: &Activity, invoices: &[&Invoice], today: NaiveDate) -> Ve
     out
 }
 
+/// Cotisations URSSAF déjà dues et pas encore payées, pour les personnes
+/// données : celles de la période en cours (factures déjà encaissées) et celles
+/// de la période close dont la date limite n'est pas passée, sauf si un
+/// prélèvement URSSAF (hors CESU) est passé depuis sa fin. Cet argent est promis :
+/// il sort du « vrai disponible » (audit métier v10).
+pub fn unpaid_dues(
+    activities: &[Activity],
+    invoices: &[Invoice],
+    persons: &[i64],
+    payments: &[(NaiveDate, &str)],
+    today: NaiveDate,
+) -> Cents {
+    let paid_after = |d: NaiveDate| {
+        payments.iter().any(|(date, label)| {
+            let l = label.to_uppercase();
+            *date > d && l.contains("URSSAF") && !l.contains("CESU")
+        })
+    };
+    activities
+        .iter()
+        .filter(|a| !a.archived && persons.contains(&a.person_id))
+        .flat_map(|a| {
+            let mine: Vec<&Invoice> = invoices.iter().filter(|i| i.activity_id == a.id).collect();
+            declarations(a, &mine, today)
+        })
+        .filter(|d| d.running || !paid_after(d.to))
+        .map(|d| d.due_cents)
+        .sum()
+}
+
 /// Point d'attention (plafond, TVA, retard de paiement…).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Alert {

@@ -57,6 +57,16 @@ afterEach(() => {
 });
 
 describe("écran d'ouverture à plusieurs coffres", () => {
+  it("seulement la démo : un vrai bouton pour commencer, avec l'avertissement du mot de passe", async () => {
+    await show(status([v("principal", "Démonstration", { demo: true })]));
+    expect(button("+ Nouveau coffre")).toBeUndefined();
+    button("Commencer avec mes vraies données")!.click();
+    await settle();
+    expect(target.textContent).toContain("Il n'existe aucun moyen de le récupérer");
+    expect((target.querySelector("input.input") as HTMLInputElement).value).toBe("Mon coffre");
+    expect(button("Créer mon coffre")).toBeDefined();
+  });
+
   it("sans coffre : création du premier, avec un nom proposé et la démo à côté", async () => {
     await show(status([]));
     expect((target.querySelector('input[placeholder^="Ex."]') as HTMLInputElement).value).toBe("Mon coffre");

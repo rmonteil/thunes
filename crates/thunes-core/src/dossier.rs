@@ -32,7 +32,7 @@ pub const FUNERAL_WITHDRAWAL_2026: &str = "5 965 €";
 pub const BANK_SUCCESSION_FEES_CAP_2026: &str = "857 €";
 /// Source officielle des deux plafonds ci-dessus (vérifiée le 06/12/2026).
 pub const DECES_BANQUE_SOURCE: &str =
-    "https://www.service-public.fr/particuliers/actualites/A14406";
+    "https://www.service-public.gouv.fr/particuliers/actualites/A14406";
 
 // ------------------------------------------------------------------ saisie
 
@@ -488,7 +488,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         b
     };
     h.push_str(&format!(
-        "<li><b>Prévenir les banques et plateformes</b>{} avec un acte de décès. Les comptes personnels sont bloqués ; un compte joint continue de fonctionner pour le cotitulaire. Les frais d'obsèques peuvent être payés sur les comptes, sur facture, jusqu'à {FUNERAL_WITHDRAWAL_2026} (2026). Les frais bancaires de succession sont plafonnés à 1 % des avoirs et {BANK_SUCCESSION_FEES_CAP_2026} (<a href=\"{DECES_BANQUE_SOURCE}\">source : service-public.fr</a>).</li>",
+        "<li><b>Prévenir les banques et plateformes</b>{} avec un acte de décès. Les comptes personnels sont bloqués ; un compte joint continue de fonctionner pour le cotitulaire. Les frais d'obsèques peuvent être payés sur les comptes, sur facture, jusqu'à {FUNERAL_WITHDRAWAL_2026} (2026). Les frais bancaires de succession sont plafonnés à 1 % des avoirs et {BANK_SUCCESSION_FEES_CAP_2026} (<a href=\"{DECES_BANQUE_SOURCE}\">source : service-public.gouv.fr</a>).</li>",
         if banks.is_empty() { String::new() } else { format!(" ({})", esc(&banks.join(", "))) }
     ));
     if !d.contracts.is_empty() {

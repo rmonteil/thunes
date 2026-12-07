@@ -743,6 +743,14 @@ pub fn provision_status(
     }
 }
 
+/// Une échéance mérite qu'on propose une enveloppe quand elle pèse sur le mois
+/// où elle tombe : au moins 150 €, ou un rythme d'au moins 6 mois. Une petite
+/// assurance trimestrielle de 30 € n'a pas besoin d'enveloppe (audit métier v10).
+pub const ENVELOPE_MIN_CENTS: Cents = 150_00;
+fn worth_an_envelope(s: &Schedule) -> bool {
+    s.amount_cents >= ENVELOPE_MIN_CENTS || s.period_months >= 6
+}
+
 /// Toutes les dépenses qui reviennent : enveloppes, total mensuel, suggestions.
 pub fn provisions(
     list: &[Project],
@@ -770,7 +778,15 @@ pub fn provisions(
     done.sort_by_key(|s| std::cmp::Reverse(s.project.done_on));
     let mut by_account: BTreeMap<i64, Cents> = BTreeMap::new();
     let mut unassigned = 0;
+    let month_end = crate::finance::forecast::month_end(today);
     for s in &active {
+        // Échéance liée à une opération permanente qui tombe d'ici la fin du mois :
+        // la prévision la compte déjà comme sortie à venir, l'enveloppe ne doit pas
+        // être retirée une deuxième fois du « vrai disponible ».
+        if s.project.standing_id.is_some() && s.project.target_date.is_some_and(|d| d <= month_end)
+        {
+            continue;
+        }
         let usable = s
             .project
             .account_id
@@ -784,6 +800,7 @@ pub fn provisions(
     let suggestions = schedules
         .iter()
         .filter(|s| s.period_months >= 2 && s.amount_cents > 0 && s.next_due.is_some())
+        .filter(|s| worth_an_envelope(s))
         .filter(|s| !linked.contains(&s.id))
         .cloned()
         .collect();
@@ -1185,6 +1202,14 @@ mod tests {
                 amount_cents: 13_00,
                 period_months: 1,
                 next_due: Some(d("2027-04-20")),
+                account_id: None,
+            },
+            Schedule {
+                id: 9,
+                label: "Petite assurance".into(),
+                amount_cents: 30_00,
+                period_months: 3,
+                next_due: Some(d("2027-05-01")),
                 account_id: None,
             },
             Schedule {

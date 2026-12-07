@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Store;
 use crate::error::{Error, Result};
-use crate::finance::categorize::Categorizer;
+use crate::finance::categorize::{Categorizer, OpCategory};
 use crate::finance::forecast::recurring_series;
 use crate::model::{AccountKind, Cents};
 use crate::standing::{StandingOrder, Suggestion, suggestions};
@@ -139,13 +139,24 @@ impl Store {
             .into_iter()
             .filter(|s| current.contains(&s.account_id))
             .collect();
+        let names: Vec<String> = self
+            .list_persons()?
+            .into_iter()
+            .filter_map(|p| p.name.split_whitespace().next().map(str::to_string))
+            .collect();
+        let mut sugg = suggestions(&series, &saved.orders, &saved.dismissed);
+        for s in &mut sugg {
+            s.order.label = crate::standing::with_names(&s.order.label, &names);
+        }
         let mut out = StandingOverview {
-            suggestions: suggestions(&series, &saved.orders, &saved.dismissed),
+            suggestions: sugg,
             ..Default::default()
         };
         for o in saved.orders {
             let active = o.is_active(today);
-            if active {
+            // Un virement entre ses propres comptes courants n'est ni une entrée ni une sortie.
+            let internal = o.category == Some(OpCategory::Interne);
+            if active && !internal {
                 let m = o.monthly_cents();
                 if m < 0 {
                     out.monthly_out_cents -= m;
