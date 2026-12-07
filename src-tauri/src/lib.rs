@@ -20,6 +20,7 @@ mod people;
 mod projections;
 mod projects;
 mod recap;
+mod reconcile;
 mod retirement;
 mod salary;
 mod securities;
@@ -597,6 +598,11 @@ pub fn run() {
             finance::delete_category_rule,
             finance::finance_indicators,
             recap::monthly_recap,
+            reconcile::reconcile_overview,
+            reconcile::reconcile_month,
+            reconcile::reconcile_update,
+            reconcile::reconcile_validate,
+            reconcile::reconcile_reopen,
             gaps::data_gaps,
             gaps::dismiss_data_gap,
             people::list_persons,

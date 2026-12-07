@@ -1501,3 +1501,33 @@ export const RECAP_HELP = {
     text: "La variation du patrimoine net se partage entre ce que tu as mis de côté (versements, livrets, capital de crédit remboursé) et le reste : hausse ou baisse des marchés, des cryptos et de la valeur de tes biens. Le partage n'est fait que si tous tes placements ont un « total versé » renseigné. Ce chiffre est plus grand que « Il te reste » : celui-ci ne compte que ce qui entre et sort de tes comptes courants, alors que l'épargne du patrimoine compte aussi le capital de tes crédits remboursé chaque mois, les intérêts des livrets et l'épargne salariale.",
   },
 };
+
+/** Fiche compte › Historique › Solde mois par mois : rapprochement (moteur `thunes_core::reconcile`). */
+export const RECONCILE_HELP = {
+  reconcile: {
+    title: "Rapprocher un mois",
+    text: "Comparer le relevé de ta banque à ce que Thunes connaît : on part du solde de début du relevé, on coche les opérations qui y figurent, et le total doit retomber sur le solde de fin. Tu repères ainsi une opération oubliée, comptée deux fois, ou un prélèvement que tu ne connais pas. Une fois validé, le mois est verrouillé : le relevé qui contient ses opérations ne peut plus être retiré, et Thunes te prévient si une opération y arrive ensuite.",
+    where: "Sur ton relevé mensuel (PDF dans l'espace client de ta banque) : « ancien solde » ou « solde au » en haut, « nouveau solde » en bas.",
+  },
+  opening: {
+    title: "Solde de début du relevé",
+    text: "Le solde au début de la période du relevé. Thunes le préremplit avec le solde de fin du mois précédent si tu l'as rapproché, sinon avec le solde qu'il calcule d'après tes opérations. Corrige-le s'il diffère de ton relevé.",
+    example: "« Ancien solde au 31/10/2026 : 1 245,30 € » → écris 1245,30.",
+    where: "En haut du relevé : « ancien solde », « solde précédent » ou « solde au ».",
+  },
+  closing: {
+    title: "Solde de fin du relevé",
+    text: "Le solde à la dernière date du relevé. Si tu as importé le relevé PDF de ce mois, Thunes l'a déjà lu. Découvert : écris un nombre négatif.",
+    example: "« Nouveau solde au 30/11/2026 : 1 532,18 € » → écris 1532,18. Découvert de 85 € → −85.",
+    where: "En bas du relevé : « nouveau solde » ou « solde au ».",
+  },
+  statement_date: {
+    title: "Fin du relevé",
+    text: "Certaines banques arrêtent le relevé à une autre date que la fin du mois (le 5, le 25…). Les opérations après cette date ne sont pas cochées d'office : elles passeront sur le relevé suivant.",
+    example: "Relevé du 26 octobre au 25 novembre : choisis le 25/11.",
+  },
+  carried: {
+    title: "Reportée",
+    text: "Opération d'un mois précédent qui n'était pas sur son relevé (paiement par carte débité plus tard, chèque encaissé après…). Elle apparaît ici jusqu'à ce que tu la coches.",
+  },
+};
