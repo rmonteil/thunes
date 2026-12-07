@@ -10,11 +10,11 @@ use thunes_core::{Result, Store};
 
 use crate::AppState;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn passive_income(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Report> {
     let scope = scope.unwrap_or_default();
     let today = Local::now().date_naive();
-    state.with_store(|s| report_for(s, &scope, today))
+    state.with_reader(|s| report_for(s, &scope, today))
 }
 
 pub(crate) fn report_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Report> {

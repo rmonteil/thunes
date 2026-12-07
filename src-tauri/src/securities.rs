@@ -37,9 +37,9 @@ fn refresh_values(s: &Store) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn positions_view(state: State<'_, AppState>, account_id: i64) -> Result<PositionsView> {
-    state.with_store(|s| s.positions_view(account_id, today()))
+    state.with_reader(|s| s.positions_view(account_id, today()))
 }
 
 #[derive(Serialize)]
@@ -55,7 +55,7 @@ pub struct SecurityHit {
 }
 
 /// Titres qui correspondent à une recherche : ceux du coffre puis ceux du catalogue.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn security_search(state: State<'_, AppState>, query: String) -> Result<Vec<SecurityHit>> {
     let q = thunes_core::import::text::normalize(&query);
     if q.trim().len() < 2 {
@@ -103,7 +103,7 @@ pub fn security_search(state: State<'_, AppState>, query: String) -> Result<Vec<
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn position_save(
     state: State<'_, AppState>,
     account_id: i64,
@@ -131,7 +131,7 @@ pub fn position_save(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn position_delete(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| {
         let account = s.delete_position(id)?;
@@ -140,7 +140,7 @@ pub fn position_delete(state: State<'_, AppState>, id: i64) -> Result<()> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn securities_set_cash(
     state: State<'_, AppState>,
     account_id: i64,
@@ -159,7 +159,7 @@ pub fn securities_set_cash(
 }
 
 /// Correction d'une fiche (type, indice suivi, pays, secteur, frais) par l'utilisateur.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn security_update(state: State<'_, AppState>, security: Security) -> Result<()> {
     let isin = normalize_isin(&security.isin).map_err(Error::Invalid)?;
     if security.ter.is_some_and(|t| !(0.0..=0.05).contains(&t)) {
@@ -171,7 +171,7 @@ pub fn security_update(state: State<'_, AppState>, security: Security) -> Result
 }
 
 /// Cours saisi à la main (titre que la recherche ne trouve pas).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn security_set_price(
     state: State<'_, AppState>,
     isin: String,
@@ -495,7 +495,7 @@ pub struct ImportDone {
 }
 
 /// Enregistre ce que l'aperçu a montré (et que l'utilisateur a gardé).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn securities_import_commit(
     state: State<'_, AppState>,
     account_id: i64,
@@ -535,13 +535,13 @@ pub fn securities_import_commit(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sec_txs(state: State<'_, AppState>, account_id: i64) -> Result<Vec<SecTx>> {
     state.with_store(|s| s.list_sec_txs(Some(account_id)))
 }
 
 /// Retire une opération importée ; la ligne est recalculée si elle venait des opérations.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sec_tx_delete(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| {
         let tx = s
@@ -570,14 +570,14 @@ pub fn sec_tx_delete(state: State<'_, AppState>, id: i64) -> Result<()> {
 // ------------------------------------------------------------------ répartition
 
 /// Répartition des lignes de tous les comptes du périmètre (part de chacun).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn portfolio_allocation(
     state: State<'_, AppState>,
     scope: Option<Scope>,
 ) -> Result<Allocation> {
     let scope = scope.unwrap_or_default();
     let today = today();
-    state.with_store(|s| {
+    state.with_reader(|s| {
         let weights = s.owner_shares(&scope)?;
         let mut views = vec![];
         for id in s.accounts_with_positions()? {

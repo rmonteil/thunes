@@ -15,7 +15,7 @@ use chrono::{Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::finance::categorize::{
-    Categorizer, MatchKind, OpCategory, Rule, RuleSens, normalize, rule_matches,
+    Categorizer, MatchKind, OpCategory, Rule, RuleMatcher, RuleSens, normalize,
 };
 use crate::ledger::{LedgerOp, category_key};
 use crate::model::Cents;
@@ -182,13 +182,19 @@ pub fn rule_suggestions(
             continue;
         }
         // Le motif doit retrouver les opérations reclassées.
-        if !ops.iter().all(|r| rule_matches(&rule, &as_op(r))) {
+        let matcher = RuleMatcher::new(&rule);
+        let hits = |r: &OperationRow| {
+            matcher.matches(
+                &r.label,
+                r.counterparty.as_deref(),
+                r.amount_cents,
+                r.account_id,
+            )
+        };
+        if !ops.iter().all(|r| hits(r)) {
             continue;
         }
-        let matching = rows
-            .iter()
-            .filter(|r| rule_matches(&rule, &as_op(r)))
-            .count();
+        let matching = rows.iter().filter(|r| hits(r)).count();
         let mut examples: Vec<String> = ops.iter().map(|r| r.label.trim().to_owned()).collect();
         examples.dedup();
         examples.truncate(3);

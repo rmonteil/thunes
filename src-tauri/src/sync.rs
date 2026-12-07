@@ -31,12 +31,12 @@ pub struct SyncReport {
 
 // ------------------------------------------------------------------ lecture
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_links(state: State<'_, AppState>) -> Result<Vec<Link>> {
-    state.with_store(|s| s.list_links())
+    state.with_reader(|s| s.list_links())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_link(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| {
         s.delete_draft(&history_draft_kind(id))?;
@@ -515,7 +515,7 @@ fn save_bank_config(s: &thunes_core::Store, link_id: i64, cfg: &eb::Config) -> R
 }
 
 /// Comptes transmis par la banque pour une connexion.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn bank_accounts(state: State<'_, AppState>, id: i64) -> Result<Vec<RemoteAccount>> {
     state.with_store(|s| {
         let cfg = bank_config(s, id)?;
@@ -547,7 +547,7 @@ fn set_followed(s: &thunes_core::Store, link_id: i64, uid: &str, followed: bool)
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_bank_account_followed(
     state: State<'_, AppState>,
     id: i64,

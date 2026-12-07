@@ -17,6 +17,8 @@ mod joint;
 mod operations;
 mod passive;
 mod people;
+#[cfg(test)]
+mod perf_bench;
 mod projections;
 mod projects;
 mod recap;
@@ -50,9 +52,128 @@ pub(crate) struct AppState {
     /// Coffre ouvert (ou en cours d'ouverture) ; `None` tant qu'aucun n'est choisi.
     current: Mutex<Option<VaultEntry>>,
     store: Mutex<Option<Store>>,
+    /// Connexions de lecture seule du coffre ouvert, prêtes à resservir (voir `with_reader`).
+    readers: Mutex<Vec<(u64, Store)>>,
+    /// Lecteurs ouverts en ce moment (au repos ou en service).
+    readers_open: std::sync::atomic::AtomicUsize,
+    /// Change à chaque ouverture ou fermeture : un lecteur d'un ancien coffre n'est pas réutilisé.
+    generation: std::sync::atomic::AtomicU64,
 }
 
+/// Lecteurs au plus : de quoi charger un écran et ses voisins en parallèle.
+const MAX_READERS: usize = 3;
+
 impl AppState {
+    fn new(vaults: Vaults, current: Option<VaultEntry>, store: Option<Store>) -> Self {
+        Self {
+            vaults,
+            current: Mutex::new(current),
+            store: Mutex::new(store),
+            readers: Mutex::new(Vec::new()),
+            readers_open: Default::default(),
+            generation: Default::default(),
+        }
+    }
+
+    /// Ouvre (`Some`) ou ferme (`None`) le coffre ; les lecteurs de l'ancien sont fermés.
+    pub(crate) fn set_store(&self, store: Option<Store>) {
+        use std::sync::atomic::Ordering;
+        let mut guard = self.store.lock().expect("verrou empoisonné");
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        // Les lecteurs en service de l'ancien coffre se ferment d'eux-mêmes à leur retour.
+        self.readers.lock().expect("verrou empoisonné").clear();
+        self.readers_open.store(0, Ordering::SeqCst);
+        *guard = store;
+    }
+
+    /// Ouvre les lecteurs du coffre qui vient d'être ouvert et leur fait lire
+    /// l'historique (valeurs, opérations) en tâche de fond : les premiers écrans
+    /// n'attendent ni l'ouverture des connexions ni cette première lecture.
+    pub(crate) fn warm_readers(app: &AppHandle) {
+        use std::sync::atomic::Ordering;
+        let state = app.state::<AppState>();
+        let generation = state.generation.load(Ordering::SeqCst);
+        let fresh: Vec<Store> = {
+            let guard = state.store.lock().expect("verrou empoisonné");
+            let Some(main) = guard.as_ref() else { return };
+            (0..MAX_READERS)
+                .map_while(|_| main.reader().ok().flatten())
+                .collect()
+        };
+        if fresh.is_empty() {
+            return;
+        }
+        state.readers_open.fetch_add(fresh.len(), Ordering::SeqCst);
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let warmed: Vec<Store> = std::thread::scope(|scope| {
+                let handles: Vec<_> = fresh
+                    .into_iter()
+                    .map(|r| {
+                        scope.spawn(move || {
+                            let _ = r.all_valuations_shared();
+                            let _ = r.operation_rows_shared();
+                            r
+                        })
+                    })
+                    .collect();
+                handles.into_iter().filter_map(|h| h.join().ok()).collect()
+            });
+            let state = app.state::<AppState>();
+            let mut readers = state.readers.lock().expect("verrou empoisonné");
+            if state.generation.load(Ordering::SeqCst) == generation {
+                readers.extend(warmed.into_iter().map(|r| (generation, r)));
+            }
+        });
+    }
+
+    /// Lecture seule en parallèle des autres commandes : un lecteur libre (ou un
+    /// nouveau, jusqu'à `MAX_READERS`), sinon le coffre principal. Réservé aux
+    /// commandes qui n'écrivent rien (le lecteur refuse toute écriture).
+    pub(crate) fn with_reader<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
+        use std::sync::atomic::Ordering;
+        let generation = self.generation.load(Ordering::SeqCst);
+        let idle = {
+            let mut readers = self.readers.lock().expect("verrou empoisonné");
+            readers.retain(|(g, _)| *g == generation);
+            readers.pop()
+        };
+        let reader = match idle {
+            Some((_, r)) => Some(r),
+            None if self.readers_open.fetch_add(1, Ordering::SeqCst) < MAX_READERS => {
+                let opened = self
+                    .store
+                    .lock()
+                    .expect("verrou empoisonné")
+                    .as_ref()
+                    .map(Store::reader)
+                    .transpose()
+                    .ok()
+                    .flatten()
+                    .flatten();
+                if opened.is_none() {
+                    self.readers_open.fetch_sub(1, Ordering::SeqCst);
+                }
+                opened
+            }
+            None => {
+                self.readers_open.fetch_sub(1, Ordering::SeqCst);
+                None
+            }
+        };
+        let Some(reader) = reader else {
+            return self.with_store(f);
+        };
+        let out = f(&reader);
+        let mut readers = self.readers.lock().expect("verrou empoisonné");
+        if self.generation.load(Ordering::SeqCst) == generation {
+            readers.push((generation, reader));
+        } else {
+            drop(reader);
+        }
+        out
+    }
+
     pub(crate) fn with_store<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
         let guard = self.store.lock().expect("verrou empoisonné");
         let store = guard
@@ -85,15 +206,15 @@ impl AppState {
     #[cfg(test)]
     pub(crate) fn opened_for_test(paths: &VaultPaths, store: Store) -> Self {
         let dir = paths.db.parent().expect("dossier du coffre");
-        Self {
-            vaults: Vaults::new(dir),
-            current: Mutex::new(Some(VaultEntry {
+        Self::new(
+            Vaults::new(dir),
+            Some(VaultEntry {
                 id: thunes_core::vaults::MAIN_ID.into(),
                 name: thunes_core::vaults::MAIN_NAME.into(),
                 ..Default::default()
-            })),
-            store: Mutex::new(Some(store)),
-        }
+            }),
+            Some(store),
+        )
     }
 
     /// Dossier du coffre ouvert (agenda des rappels, fichiers de travail).
@@ -139,7 +260,7 @@ struct VaultStatus {
     demo_password: &'static str,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn vault_status(state: State<'_, AppState>) -> VaultStatus {
     let reg = state.vaults.load();
     let unlocked = state.is_unlocked();
@@ -161,13 +282,14 @@ fn vault_status(state: State<'_, AppState>) -> VaultStatus {
 /// Le coffre est ouvert : on le retient comme coffre courant.
 fn opened(app: &AppHandle, state: &AppState, entry: &VaultEntry, store: Store) {
     // Le coffre précédent est fermé avant que le nouveau ne devienne courant.
-    *state.store.lock().expect("verrou empoisonné") = None;
+    state.set_store(None);
     let entry = state
         .vaults
         .touch(&entry.id)
         .unwrap_or_else(|_| entry.clone());
     *state.current.lock().expect("verrou empoisonné") = Some(entry);
-    *state.store.lock().expect("verrou empoisonné") = Some(store);
+    state.set_store(Some(store));
+    AppState::warm_readers(app);
     background::after_unlock(app);
 }
 
@@ -252,7 +374,7 @@ async fn create_demo_vault(app: AppHandle, state: State<'_, AppState>) -> Result
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_vault(state: State<'_, AppState>, id: String, name: String) -> Result<()> {
     let e = state.vaults.rename(&id, &name)?;
     let mut cur = state.current.lock().expect("verrou empoisonné");
@@ -262,7 +384,7 @@ fn rename_vault(state: State<'_, AppState>, id: String, name: String) -> Result<
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_vault_reminders(state: State<'_, AppState>, id: String, on: bool) -> Result<()> {
     let e = state.vaults.set_locked_reminders(&id, on)?;
     let mut cur = state.current.lock().expect("verrou empoisonné");
@@ -273,7 +395,7 @@ fn set_vault_reminders(state: State<'_, AppState>, id: String, on: bool) -> Resu
 }
 
 /// Supprime un coffre fermé. Garde-fou : son nom retapé à l'identique.
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_vault(state: State<'_, AppState>, id: String, confirm: String) -> Result<()> {
     let entry = state.vaults.get(&id)?;
     if state.is_unlocked() && state.current().is_some_and(|c| c.id == id) {
@@ -291,7 +413,7 @@ fn delete_vault(state: State<'_, AppState>, id: String, confirm: String) -> Resu
 }
 
 /// Écrit une sauvegarde chiffrée dans le dossier Documents et renvoie son chemin.
-#[tauri::command]
+#[tauri::command(async)]
 fn export_backup(app: AppHandle, state: State<'_, AppState>) -> Result<PathBuf> {
     let paths = state.paths()?;
     let bytes = state.with_store(|s| s.backup_bytes(&paths))?;
@@ -317,9 +439,9 @@ fn export_backup(app: AppHandle, state: State<'_, AppState>) -> Result<PathBuf> 
     Ok(path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn last_backup(state: State<'_, AppState>) -> Result<Option<String>> {
-    state.with_store(|s| s.get_setting("last_backup"))
+    state.with_reader(|s| s.get_setting("last_backup"))
 }
 
 /// Restaure une sauvegarde (vérifiée avec son mot de passe) dans un nouveau
@@ -361,34 +483,34 @@ async fn change_password(state: State<'_, AppState>, old: String, new: String) -
     let paths = state.paths()?;
     state.with_store(|s| s.prepare_rekey(&paths, &old, &new))?;
     // Le coffre doit être fermé pour remplacer ses fichiers.
-    *state.store.lock().expect("verrou empoisonné") = None;
+    state.set_store(None);
     let store = tauri::async_runtime::spawn_blocking(move || {
         thunes_core::vault::finish_rekey(&paths)?;
         Store::open(&paths, &new)
     })
     .await
     .map_err(|e| Error::Invalid(e.to_string()))??;
-    *state.store.lock().expect("verrou empoisonné") = Some(store);
+    state.set_store(Some(store));
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn lock(app: AppHandle, state: State<'_, AppState>) {
-    *state.store.lock().expect("verrou empoisonné") = None;
+    state.set_store(None);
     dossier::wipe_open_files(&app);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_accounts(state: State<'_, AppState>) -> Result<Vec<Account>> {
-    state.with_store(|s| s.list_accounts())
+    state.with_reader(|s| s.list_accounts())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn create_account(state: State<'_, AppState>, input: NewAccount) -> Result<Account> {
     state.with_store(|s| s.create_account(&input))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn update_account(
     state: State<'_, AppState>,
     id: i64,
@@ -398,26 +520,26 @@ fn update_account(
     state.with_store(|s| s.update_account(id, &input, archived))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_account(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| sync::delete_account(s, id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_valuations(state: State<'_, AppState>, account_id: i64) -> Result<Vec<Valuation>> {
-    state.with_store(|s| s.list_valuations(account_id))
+    state.with_reader(|s| s.list_valuations(account_id))
 }
 
 /// Fiche d'un compte : encours recalculé, soldes par mois, mouvements à part.
-#[tauri::command]
+#[tauri::command(async)]
 fn account_history(
     state: State<'_, AppState>,
     account_id: i64,
 ) -> Result<thunes_core::history::AccountHistory> {
-    state.with_store(|s| s.account_history(account_id, chrono::Local::now().date_naive()))
+    state.with_reader(|s| s.account_history(account_id, chrono::Local::now().date_naive()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_valuation(
     state: State<'_, AppState>,
     account_id: i64,
@@ -430,14 +552,14 @@ fn set_valuation(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_valuation(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_valuation(id))
 }
 
 /// Versement du jour : le total versé se cumule tout seul ; sans valeur
 /// connue, Thunes l'estime.
-#[tauri::command]
+#[tauri::command(async)]
 fn add_deposit(
     state: State<'_, AppState>,
     account_id: i64,
@@ -449,7 +571,7 @@ fn add_deposit(
 }
 
 /// Ligne dont la valeur est inconnue (« je ne sais pas ») : elle sera estimée.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_unknown_value(
     state: State<'_, AppState>,
     account_id: i64,
@@ -459,7 +581,7 @@ fn set_unknown_value(
     state.with_store(|s| s.set_unknown_value(account_id, date, invested_cents))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn update_valuation(
     state: State<'_, AppState>,
     id: i64,
@@ -471,21 +593,21 @@ fn update_valuation(
 }
 
 /// Transforme des « versements du jour » saisis par erreur en cumul.
-#[tauri::command]
+#[tauri::command(async)]
 fn cumulate_invested(state: State<'_, AppState>, account_id: i64) -> Result<()> {
     state.with_store(|s| s.cumulate_invested(account_id))
 }
 
 /// Tableau de bord d'un périmètre (personnes, types de patrimoine) ; sans
 /// périmètre, tout le foyer.
-#[tauri::command]
+#[tauri::command(async)]
 fn get_dashboard(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Dashboard> {
-    state.with_store(|s| s.dashboard(&scope.unwrap_or_default(), Local::now().date_naive()))
+    state.with_reader(|s| s.dashboard(&scope.unwrap_or_default(), Local::now().date_naive()))
 }
 
 // ------------------------------------------------------------------ immobilier
 
-#[tauri::command]
+#[tauri::command(async)]
 fn create_property(
     state: State<'_, AppState>,
     name: String,
@@ -495,7 +617,7 @@ fn create_property(
     state.with_store(|s| s.create_property(&name, &institution, &property))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn update_property(
     state: State<'_, AppState>,
     account_id: i64,
@@ -507,12 +629,12 @@ fn update_property(
     state.with_store(|s| s.update_property(account_id, &name, &institution, archived, &property))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_properties(state: State<'_, AppState>) -> Result<Vec<Property>> {
-    state.with_store(|s| s.list_properties())
+    state.with_reader(|s| s.list_properties())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_property_report(
     state: State<'_, AppState>,
     account_id: i64,
@@ -526,7 +648,7 @@ fn get_property_report(
 }
 
 /// « Et si je remboursais ? » : simulation d'un remboursement anticipé, sans rien enregistrer.
-#[tauri::command]
+#[tauri::command(async)]
 fn loan_prepay_simulation(
     state: State<'_, AppState>,
     account_id: i64,
@@ -552,7 +674,7 @@ fn loan_prepay_simulation(
 }
 
 /// Aperçu d'un prêt pendant la saisie (tableau, coût total, TAEG).
-#[tauri::command]
+#[tauri::command(async)]
 fn loan_preview(loan: Loan) -> Result<LoanSummary> {
     thunes_core::loan::validate(&loan)?;
     Ok(thunes_core::loan::summary(
@@ -578,12 +700,12 @@ async fn loan_table_preview(
     .map_err(|e| Error::Invalid(e.to_string()))?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn market_imports(state: State<'_, AppState>) -> Result<Vec<MarketImport>> {
     state.with_store(|s| s.market_imports())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn market_communes(state: State<'_, AppState>, departement: String) -> Result<Vec<Commune>> {
     let dep = dvf::normalize_departement(&departement)?;
     state.with_store(|s| s.market_communes(&dep))
@@ -683,11 +805,7 @@ pub fn run() {
         .setup(|app| {
             // ~/.local/share/fr.thunes.app sous Ubuntu
             let dir = app.path().app_data_dir()?;
-            app.manage(AppState {
-                vaults: Vaults::new(&dir),
-                current: Mutex::new(None),
-                store: Mutex::new(None),
-            });
+            app.manage(AppState::new(Vaults::new(&dir), None, None));
             // Copies en clair de documents ouverts lors d'une session précédente.
             dossier::wipe_open_files(app.handle());
             app.manage(background::Background::load(&dir));

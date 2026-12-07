@@ -15,7 +15,7 @@
 // L'état est gardé par le moteur (fichier discret.json, lisible coffre fermé)
 // pour que les notifications du bureau masquent aussi les montants.
 
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./ipc";
 
 /** Ce qui remplace un montant : longueur fixe, pour ne pas trahir l'ordre de grandeur. */
 export const MASK = "•••• €";

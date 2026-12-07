@@ -407,59 +407,59 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn salary_overview(state: State<'_, AppState>, scope: Option<Scope>) -> Result<SalaryOverview> {
     let today = Local::now().date_naive();
-    state.with_store(|s| overview(s, &scope.unwrap_or_default(), today))
+    state.with_reader(|s| overview(s, &scope.unwrap_or_default(), today))
 }
 
 /// Intérêt d'un versement PER pour le périmètre (verdict du moteur unique).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn per_verdict(
     state: State<'_, AppState>,
     scope: Option<Scope>,
 ) -> Result<Option<salary::per::PerAdvice>> {
     let today = Local::now().date_naive();
     let scope = scope.unwrap_or_default();
-    state.with_store(|s| {
+    state.with_reader(|s| {
         let ind = indicators_for(s, &scope, today)?;
         per_advice(s, &scope, today, &ind)
     })
 }
 
 /// Impôt du foyer (avis ou estimation) : tranche utilisée par la crypto, les projections…
-#[tauri::command]
+#[tauri::command(async)]
 pub fn household_tax_estimate(
     state: State<'_, AppState>,
     scope: Option<Scope>,
 ) -> Result<Option<TaxEstimate>> {
-    state.with_store(|s| {
+    state.with_reader(|s| {
         Ok(household_tax(s, &scope.unwrap_or_default(), Local::now().date_naive())?.estimate)
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn tax_notice(state: State<'_, AppState>) -> Result<TaxNotice> {
-    state.with_store(|s| Ok(s.tax_notice()?.unwrap_or_default()))
+    state.with_reader(|s| Ok(s.tax_notice()?.unwrap_or_default()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_tax_notice(state: State<'_, AppState>, notice: TaxNotice) -> Result<()> {
     state.with_store(|s| s.set_tax_notice(&notice))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_payslip(state: State<'_, AppState>, payslip: Payslip) -> Result<i64> {
     state.with_store(|s| s.save_payslip(&payslip, Local::now().date_naive()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_payslip(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_payslip(id, Local::now().date_naive()))
 }
 
 /// Contrôles de cohérence d'un bulletin en cours de saisie (jamais bloquants).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn payslip_checks(state: State<'_, AppState>, payslip: Payslip) -> Result<Vec<String>> {
     let mut out = payslip.checks();
     if payslip.person_id > 0
@@ -479,17 +479,17 @@ pub fn payslip_checks(state: State<'_, AppState>, payslip: Payslip) -> Result<Ve
 }
 
 /// Règles du bulletin selon son mois : champs qui existaient, repères réglementaires.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn payslip_era(month: String) -> salary::era::PayslipEra {
     salary::era::of(&month)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_pay_extra(state: State<'_, AppState>, extra: PayExtra) -> Result<i64> {
     state.with_store(|s| s.save_pay_extra(&extra, Local::now().date_naive()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_pay_extra(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_pay_extra(id))
 }
@@ -528,7 +528,7 @@ pub async fn payslip_read(state: State<'_, AppState>, bytes: Vec<u8>) -> Result<
 }
 
 /// Bulletins importés qui attendent d'être vérifiés (repris à la réouverture).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn payslip_queue(state: State<'_, AppState>) -> Result<Vec<QueuedPayslip>> {
     state.with_store(|s| s.payslip_queue())
 }
@@ -536,7 +536,7 @@ pub fn payslip_queue(state: State<'_, AppState>) -> Result<Vec<QueuedPayslip>> {
 /// Ajoute des bulletins lus à la file, sans doublon.
 /// Avec `save_complete`, les bulletins complets et cohérents sont enregistrés
 /// directement : seuls les autres passent par la vérification.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn enqueue_payslips(
     state: State<'_, AppState>,
     items: Vec<QueuedPayslip>,
@@ -550,14 +550,14 @@ pub fn enqueue_payslips(
 }
 
 /// Remplace la file : bulletin validé ou ignoré, correction en cours.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_payslip_queue(state: State<'_, AppState>, queue: Vec<QueuedPayslip>) -> Result<()> {
     state.with_store(|s| s.set_payslip_queue(&queue))
 }
 
 /// Relie la ligne « Salaire » du budget d'une personne à ses bulletins (la crée
 /// au besoin), ou défait ce lien.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn link_salary_budget(state: State<'_, AppState>, person_id: i64, linked: bool) -> Result<()> {
     state.with_store(|s| s.link_salary_budget(person_id, linked, Local::now().date_naive()))
 }

@@ -14,18 +14,11 @@
   import UsageAsk from "$lib/UsageAsk.svelte";
   import PropertyForm from "$lib/PropertyForm.svelte";
   import PropertyPanel from "$lib/PropertyPanel.svelte";
-  import Budget from "$lib/Budget.svelte";
-  import Revenus from "$lib/Revenus.svelte";
   import { initTextSize } from "$lib/textsize.svelte";
-  import Goals from "$lib/Goals.svelte";
-  import Import from "$lib/Import.svelte";
-  import CryptoPanel from "$lib/CryptoPanel.svelte";
-  import People from "$lib/People.svelte";
-  import LifeInsurance from "$lib/LifeInsurance.svelte";
-  import Succession from "$lib/Succession.svelte";
-  import Dossier from "$lib/Dossier.svelte";
   import Realty from "$lib/Realty.svelte";
   import Home from "$lib/Home.svelte";
+  import Lazy from "$lib/Lazy.svelte";
+  import { preloadScreens } from "$lib/lazy";
   import Sidebar from "$lib/Sidebar.svelte";
   import AddMenu from "$lib/AddMenu.svelte";
   import Icon from "$lib/Icon.svelte";
@@ -36,9 +29,7 @@
   import { pageInfo, sectionOf, visibleSubs, type Household } from "$lib/pages";
   import { menu } from "$lib/menu.svelte";
   import { loadUsages, usages, type Usage } from "$lib/usages.svelte";
-  import Settings from "$lib/Settings.svelte";
   import CommandPalette from "$lib/CommandPalette.svelte";
-  import BilanExport from "$lib/BilanExport.svelte";
   import ScopeBar from "$lib/ScopeBar.svelte";
   import { loadPersons, people, personsScope, scope, scopeValue } from "$lib/scope.svelte";
   import { back, go, history, importFiles, nav, openImport, openTodo, tabOf, type TransmissionTab } from "$lib/nav.svelte";
@@ -47,7 +38,6 @@
   import { themeChanged } from "$lib/theme.svelte";
   import { appVersion, loadVersion } from "$lib/version.svelte";
   import { onImportSaved } from "$lib/imports.svelte";
-  import Assistant from "$lib/Assistant.svelte";
   import { assistant, loadAssistant, resetAssistant } from "$lib/assistant.svelte";
 
   loadVersion();
@@ -165,11 +155,12 @@
     }
   }
 
-  async function refreshStatus() {
-    status = await api.vaultStatus();
+  async function refreshStatus(known?: VaultStatus) {
+    status = known ?? (await api.vaultStatus());
     if (status.unlocked) {
       refreshCustomCats();
       await refresh();
+      preloadScreens();
       syncAll(true);
       // Cours de bourse des lignes PEA/CTO : une fois par jour, en arrière-plan.
       api.quotesRefresh(false).then((r) => { if (!r.skipped && r.added) refresh(); }).catch(() => {});
@@ -180,20 +171,27 @@
 
   // Un import fini en arrière-plan (hors de son écran) rafraîchit les chiffres.
   onImportSaved(() => refresh());
+  // Tout part en même temps : le cœur lit en parallèle (voir l'audit de performances).
   async function refresh() {
     try {
-      await loadPersons();
-      if (!usages.loaded) await loadUsages();
-      if (!assistant.loaded) await loadAssistant();
-      [data, properties, allAccounts] = await Promise.all([
+      const asked = JSON.stringify(scopeValue());
+      const indicators = api.financeIndicators(scopeValue());
+      indicators.catch(() => {});
+      [, , , data, properties, allAccounts] = await Promise.all([
+        loadPersons(),
+        usages.loaded ? null : loadUsages(),
+        assistant.loaded ? null : loadAssistant(),
         api.dashboard(scopeValue()),
         api.listProperties(),
         api.listAccounts(),
       ]);
+      // Une personne supprimée a quitté le filtre entre-temps : chiffres à relire.
+      const scopeChanged = JSON.stringify(scopeValue()) !== asked;
+      if (scopeChanged) data = await api.dashboard(scopeValue());
       if (selected) selected = allAccounts.find((a) => a.id === selected!.id) ?? null;
       dataVersion++;
-      refreshWork();
-      ind = await api.financeIndicators(scopeValue());
+      refreshWork(true);
+      ind = scopeChanged ? await api.financeIndicators(scopeValue()) : await indicators;
     } catch (e) {
       error = errorMessage(e);
     }
@@ -219,7 +217,7 @@
       return;
     }
     try { localStorage.setItem(VAULT_KEY, id); } catch { /* idem */ }
-    await refreshStatus();
+    await refreshStatus(next);
   }
 
   async function lock() {
@@ -467,9 +465,9 @@
       {/if}
 
       {#if nav.view === "import"}
-        <Import accounts={allAccounts} onChanged={refresh} />
+        <Lazy screen="import" accounts={allAccounts} onChanged={refresh} />
       {:else if nav.view === "assistant"}
-        <Assistant />
+        <Lazy screen="assistant" />
       {:else if allAccounts.length === 0 && (nav.view === "accueil" || nav.view === "patrimoine")}
         <Welcome
           onAddAccount={(kind) => (form = { account: null, preset: kind ? { kind } : undefined })}
@@ -484,7 +482,7 @@
         {#if data}<Home {data} {ind} {me} version={dataVersion} handlers={gapHandlers} />{/if}
       {:else if nav.view === "patrimoine"}
         {#if nav.patrimoineTab === "crypto"}
-          <CryptoPanel version={dataVersion} onChanged={refresh} />
+          <Lazy screen="crypto" version={dataVersion} onChanged={refresh} />
         {:else if data && data.accounts.length === 0}
           <div class="card empty">
             <p class="muted">Rien dans ce périmètre. Change les filtres ci-dessus, ou renseigne les titulaires de tes comptes.</p>
@@ -493,42 +491,42 @@
           <Realty {data} {ind} {properties} onOpen={(a) => (selected = a)} onAdd={() => (propertyForm = { account: null })} />
         {:else if data && nav.patrimoineTab === "comptes"}
           <Dashboard {data} {ind} part="comptes" onOpen={(a) => (selected = a)} />
-          <Goals scope={scopeValue()} persons={people.list} version={dataVersion} part="plafonds" />
+          <Lazy screen="goals" scope={scopeValue()} persons={people.list} version={dataVersion} part="plafonds" />
         {:else if data}
           <Dashboard {data} {ind} part="vue" onOpen={(a) => (selected = a)} />
           {#if ind}<Investments {ind} part="vue" />{/if}
           <p><button class="bridge" onclick={() => go("patrimoine", "comptes")}>Le détail compte par compte, avec frais et rendement : Mes comptes</button></p>
         {/if}
       {:else if nav.view === "budget"}
-        <Budget scope={personsScope()} accounts={allAccounts} persons={people.list} version={dataVersion} onChanged={refresh} />
+        <Lazy screen="budget" scope={personsScope()} accounts={allAccounts} persons={people.list} version={dataVersion} onChanged={refresh} />
       {:else if nav.view === "revenus"}
-        <Revenus scope={personsScope()} persons={people.list} version={dataVersion} onChanged={refresh} />
+        <Lazy screen="revenus" scope={personsScope()} persons={people.list} version={dataVersion} onChanged={refresh} />
       {:else if nav.view === "objectifs"}
-        <Goals scope={scopeValue()} persons={people.list} version={dataVersion} part={nav.objectifsTab} />
+        <Lazy screen="goals" scope={scopeValue()} persons={people.list} version={dataVersion} part={nav.objectifsTab} />
       {:else if nav.view === "famille"}
         {#if nav.familleTab === "transmission"}
           <Tabs label="Transmission" tabs={TRANSMISSION_TABS.map((t) => ({ value: t.tab, label: t.label }))} bind:value={nav.transmissionTab} />
           {#if nav.transmissionTab === "assurances"}
-            <LifeInsurance accounts={allAccounts} refreshKey={dataVersion} />
+            <Lazy screen="lifeInsurance" accounts={allAccounts} refreshKey={dataVersion} />
           {:else if nav.transmissionTab === "donations"}
-            <People accounts={allAccounts} onChanged={refresh} mode="donations" />
+            <Lazy screen="people" accounts={allAccounts} onChanged={refresh} mode="donations" />
           {:else}
-            <Succession refreshKey={dataVersion} />
+            <Lazy screen="succession" refreshKey={dataVersion} />
           {/if}
         {:else if nav.familleTab === "dossier"}
-          <Dossier accounts={allAccounts} refreshKey={dataVersion} />
+          <Lazy screen="dossier" accounts={allAccounts} refreshKey={dataVersion} />
         {:else}
-          <People accounts={allAccounts} onChanged={refresh} mode="personnes" />
+          <Lazy screen="people" accounts={allAccounts} onChanged={refresh} mode="personnes" />
         {/if}
       {:else if nav.view === "reglages"}
-        <Settings
+        <Lazy screen="settings"
           accounts={allAccounts}
           persons={people.list}
           {theme}
           onTheme={applyTheme}
           onLock={lock}
           onChanged={refresh}
-          onAddAccount={(kind, institution) => (form = { account: null, preset: { kind, institution } })}
+          onAddAccount={(kind: AccountKind, institution?: string) => (form = { account: null, preset: { kind, institution } })}
         />
       {/if}
     </main>
@@ -602,7 +600,7 @@
 {/if}
 
 {#if status?.unlocked && nav.bilanOpen}
-  <BilanExport onClose={() => (nav.bilanOpen = false)} />
+  <Lazy screen="bilan" onClose={() => (nav.bilanOpen = false)} />
 {/if}
 
 {#if toast}<div class="toast" role="status">✓ {toast}</div>{/if}

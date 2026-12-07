@@ -1,0 +1,22 @@
+import fs from "node:fs";
+const r = JSON.parse(fs.readFileSync(process.argv[2]));
+const med = (a) => { const s=[...a].sort((x,y)=>x-y); return s[Math.floor(s.length/2)]; };
+const line = (k, arr) => {
+  const ok = arr.filter(x=>!x.error);
+  const calls = ok[ok.length-1]?.calls ?? [];
+  const counts = {}; for (const c of calls) counts[c.cmd]=(counts[c.cmd]||0)+1;
+  const dup = Object.entries(counts).filter(([,n])=>n>1).map(([c,n])=>`${c}×${n}`).join(" ");
+  console.log(`${k.padEnd(45)} prêt ${String(med(ok.map(x=>x.settled))).padStart(5)} ms  gel ${String(med(ok.map(x=>x.maxGap))).padStart(4)} ms  appels ${String(calls.length).padStart(2)}  ${dup}`);
+};
+console.log("startup", r.startup.map(x=>x.unlockScreenMs));
+line("Déverrouillage", r.unlock);
+for (const [k, v] of Object.entries(r.pages)) line(k, v);
+line("Rafraîchissement (accueil)", r.refresh.filter(x=>x.page==="Accueil"));
+line("Rafraîchissement (opérations)", r.refresh.filter(x=>x.page!=="Accueil"));
+line("Fiche compte courant", r.account);
+const all = {}; const push=(c)=>{(all[c.cmd]??=[]).push(c.ms)};
+for (const u of r.unlock) u.calls?.forEach(push);
+for (const v of Object.values(r.pages)) for (const x of v) x.calls?.forEach(push);
+for (const x of [...r.refresh, ...r.account]) x.calls?.forEach(push);
+console.log("\nCommandes les plus lentes (médiane, max, nb):");
+Object.entries(all).map(([c,a])=>[c,med(a),Math.max(...a),a.length]).sort((a,b)=>b[1]-a[1]).slice(0,30).forEach(([c,m,mx,n])=>console.log(`  ${c.padEnd(32)} ${String(m).padStart(6)} ${String(mx).padStart(6)} ${n}`));

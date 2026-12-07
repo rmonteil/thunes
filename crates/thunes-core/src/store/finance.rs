@@ -1,13 +1,10 @@
 //! Stockage du profil financier et lecture des opérations pour les indicateurs.
 
-use chrono::NaiveDate;
-use rusqlite::params;
-
-use super::{Store, parse_date};
+use super::Store;
 use crate::error::{Error, Result};
 use crate::finance::categorize::Operation;
 use crate::finance::profile::{FinanceProfile, PROFILE_KEY};
-use crate::model::Cents;
+use chrono::NaiveDate;
 
 impl Store {
     /// Profil financier (vide par défaut).
@@ -58,37 +55,31 @@ impl Store {
     }
 
     fn raw_operations_since(&self, since: NaiveDate) -> Result<Vec<(i64, Operation)>> {
-        let mut stmt = self.conn.prepare(
-            // Libellé et contrepartie, comme la page Opérations : une opération a la
-            // même catégorie sur tous les écrans.
-            "SELECT account_id, date, label, counterparty, amount_cents, category, splits, id
-             FROM operations WHERE date >= ?1 ORDER BY date, id",
-        )?;
-        let conv = self.op_converter()?;
-        let rows = stmt.query_map(params![since.format("%Y-%m-%d").to_string()], |r| {
-            let (account_id, date, amount): (i64, NaiveDate, Cents) = (
-                r.get(0)?,
-                parse_date(1, &r.get::<_, String>(1)?)?,
-                r.get(4)?,
-            );
-            let eur = conv(account_id, amount, date).map_or(amount, |c| c.0);
-            let mut splits = super::operations::parse_splits(r.get(6)?);
-            super::fx::scale_parts(&mut splits, amount, eur);
-            Ok((
-                r.get(7)?,
-                Operation {
-                    account_id,
-                    date,
-                    label: r.get(2)?,
-                    counterparty: r.get(3)?,
-                    amount_cents: eur,
-                    category: super::operations::parse_category(r.get(5)?),
-                    splits,
-                    split: None,
-                },
-            ))
-        })?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        // Tirées de l'historique déjà lu (voir `operation_rows_shared`) plutôt que
+        // relues en base à chaque indicateur. Libellé et contrepartie, comme la
+        // page Opérations : une opération a la même catégorie sur tous les écrans.
+        let rows = self.operation_rows_shared()?;
+        // L'historique est rangé du plus récent au plus ancien (date, puis id).
+        Ok(rows
+            .iter()
+            .rev()
+            .filter(|r| r.date >= since)
+            .map(|r| {
+                (
+                    r.id,
+                    Operation {
+                        account_id: r.account_id,
+                        date: r.date,
+                        label: r.label.clone(),
+                        counterparty: r.counterparty.clone(),
+                        amount_cents: r.amount_cents,
+                        category: r.category,
+                        splits: r.splits.clone(),
+                        split: None,
+                    },
+                )
+            })
+            .collect())
     }
 }
 

@@ -225,6 +225,20 @@ impl Compiled {
         amount: Cents,
         account: i64,
     ) -> bool {
+        let label = normalize(label);
+        let cp = counterparty.map(normalize).filter(|c| !c.is_empty());
+        self.matches_normalized(&label, cp.as_deref(), amount, account)
+    }
+
+    /// Comme `matches`, libellé et bénéficiaire déjà passés par `normalize` :
+    /// une opération est normalisée une fois, pas une fois par règle.
+    fn matches_normalized(
+        &self,
+        label: &str,
+        cp: Option<&str>,
+        amount: Cents,
+        account: i64,
+    ) -> bool {
         if self.account.is_some_and(|a| a != account) {
             return false;
         }
@@ -237,10 +251,8 @@ impl Compiled {
         if self.min.is_some_and(|m| abs < m) || self.max.is_some_and(|m| abs > m) {
             return false;
         }
-        let label = normalize(label);
-        let cp = counterparty.map(normalize).filter(|c| !c.is_empty());
         if let Some(e) = &self.except
-            && (label.contains(e.as_str()) || cp.as_deref().is_some_and(|c| c.contains(e.as_str())))
+            && (label.contains(e.as_str()) || cp.is_some_and(|c| c.contains(e.as_str())))
         {
             return false;
         }
@@ -248,10 +260,30 @@ impl Compiled {
             return true;
         }
         // Le libellé seul, le bénéficiaire seul, ou les deux bout à bout.
-        self.text_matches(&label)
+        self.text_matches(label)
             || cp
-                .as_deref()
                 .is_some_and(|c| self.text_matches(c) || self.text_matches(&format!("{label} {c}")))
+    }
+}
+
+/// Règle préparée une fois pour être essayée sur beaucoup d'opérations
+/// (`rule_matches` la prépare à chaque appel).
+pub struct RuleMatcher(Compiled);
+
+impl RuleMatcher {
+    pub fn new(rule: &Rule) -> Self {
+        Self(Compiled::new(rule))
+    }
+
+    pub fn matches(
+        &self,
+        label: &str,
+        counterparty: Option<&str>,
+        amount_cents: Cents,
+        account_id: i64,
+    ) -> bool {
+        self.0
+            .matches(label, counterparty, amount_cents, account_id)
     }
 }
 
@@ -616,7 +648,63 @@ pub fn matches_words(label: &str, pattern: &str) -> bool {
 /// Moteur de catégorisation : règles utilisateur puis intégrées.
 pub struct Categorizer {
     user: Vec<Compiled>,
-    builtin: Vec<(&'static str, OpCategory)>,
+}
+
+/// Règles intégrées compilées une fois pour toutes : un automate (Aho-Corasick)
+/// trouve en une seule passe tous les motifs présents dans un libellé, au lieu
+/// de chercher les ~250 motifs un par un (60 % du temps de calcul de l'app
+/// sur un historique de plusieurs années, voir l'audit de performances).
+struct BuiltinIndex {
+    /// Motifs triés du plus long au plus court : (motif sans `*`, préfixe ?, catégorie).
+    rules: Vec<(&'static str, bool, OpCategory)>,
+    automaton: aho_corasick::AhoCorasick,
+}
+
+fn builtin_index() -> &'static BuiltinIndex {
+    static INDEX: std::sync::OnceLock<BuiltinIndex> = std::sync::OnceLock::new();
+    INDEX.get_or_init(|| {
+        let mut sorted = BUILTIN.to_vec();
+        sorted.sort_by_key(|(p, _)| std::cmp::Reverse(p.trim_end_matches('*').trim_end().len()));
+        let rules: Vec<(&'static str, bool, OpCategory)> = sorted
+            .into_iter()
+            .map(|(p, c)| match p.strip_suffix('*') {
+                Some(x) => (x.trim_end(), true, c),
+                None => (p.trim_end(), false, c),
+            })
+            .filter(|(p, _, _)| !p.is_empty())
+            .collect();
+        let automaton = aho_corasick::AhoCorasick::new(rules.iter().map(|(p, _, _)| *p))
+            .expect("motifs intégrés valides");
+        BuiltinIndex { rules, automaton }
+    })
+}
+
+/// Première règle intégrée (dans l'ordre de `builtin_index`) trouvée sur des mots
+/// entiers dans `l` (libellé normalisé suivi d'une espace) : même résultat que
+/// d'essayer `matches_words` sur chaque motif dans l'ordre.
+fn first_builtin(l: &str) -> Option<OpCategory> {
+    let index = builtin_index();
+    let bytes = l.as_bytes();
+    let word = |i: usize| {
+        bytes
+            .get(i)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || *b >= 0x80)
+    };
+    let mut best: Option<usize> = None;
+    for m in index.automaton.find_overlapping_iter(l) {
+        let i = m.pattern().as_usize();
+        if best.is_some_and(|b| b <= i) {
+            continue;
+        }
+        let (_, prefix, _) = index.rules[i];
+        let (start, end) = (m.start(), m.end());
+        let starts_word = start == 0 || !word(start - 1);
+        let ends_word = prefix || !word(end) || (bytes.get(end) == Some(&b'S') && !word(end + 1));
+        if starts_word && ends_word {
+            best = Some(i);
+        }
+    }
+    best.map(|i| index.rules[i].2)
 }
 
 impl Categorizer {
@@ -629,9 +717,7 @@ impl Categorizer {
         rules.reverse();
         rules.sort_by_key(|r| std::cmp::Reverse(r.specificity()));
         let user = rules.into_iter().map(Compiled::new).collect();
-        let mut builtin = BUILTIN.to_vec();
-        builtin.sort_by_key(|(p, _)| std::cmp::Reverse(p.trim_end_matches('*').trim_end().len()));
-        Self { user, builtin }
+        Self { user }
     }
 
     /// Catégorie d'après le libellé seul (sans détection des virements internes).
@@ -640,23 +726,45 @@ impl Categorizer {
     }
 
     fn by_builtin(&self, label: &str) -> OpCategory {
-        let l = format!("{} ", normalize(label));
-        self.builtin
+        // Les règles intégrées ne changent jamais : un libellé déjà vu garde sa
+        // catégorie (les mêmes opérations sont classées par chaque écran).
+        thread_local! {
+            static SEEN: std::cell::RefCell<HashMap<String, OpCategory>> =
+                std::cell::RefCell::new(HashMap::new());
+        }
+        if let Some(c) = SEEN.with(|m| m.borrow().get(label).copied()) {
+            return c;
+        }
+        let c = first_builtin(&format!("{} ", normalize(label))).unwrap_or(OpCategory::Inconnu);
+        SEEN.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.len() > 200_000 {
+                m.clear();
+            }
+            m.insert(label.to_owned(), c);
+        });
+        c
+    }
+
+    /// Règle de l'utilisateur qui classe l'opération (libellé normalisé une seule fois).
+    fn user_rule(&self, o: &Operation) -> Option<&Compiled> {
+        if self.user.is_empty() {
+            return None;
+        }
+        let label = normalize(&o.label);
+        let cp = o
+            .counterparty
+            .as_deref()
+            .map(normalize)
+            .filter(|c| !c.is_empty());
+        self.user
             .iter()
-            .find(|(p, _)| matches_words(&l, p))
-            .map_or(OpCategory::Inconnu, |(_, c)| *c)
+            .find(|r| r.matches_normalized(&label, cp.as_deref(), o.amount_cents, o.account_id))
     }
 
     /// Catégorie d'une opération : règles de l'utilisateur, puis règles intégrées.
     pub fn by_operation(&self, o: &Operation) -> OpCategory {
-        if let Some(r) = self.user.iter().find(|r| {
-            r.matches(
-                &o.label,
-                o.counterparty.as_deref(),
-                o.amount_cents,
-                o.account_id,
-            )
-        }) {
+        if let Some(r) = self.user_rule(o) {
             return r.category;
         }
         let label = o.full_label();
@@ -676,14 +784,7 @@ impl Categorizer {
     /// qui classe l'opération donne à ses parts, dans l'ordre de la ventilation
     /// (une seule part si elle ne ventile pas). `None` sans règle.
     pub fn rule_refs(&self, o: &Operation) -> Option<Vec<(OpCategory, Option<u32>)>> {
-        let r = self.user.iter().find(|r| {
-            r.matches(
-                &o.label,
-                o.counterparty.as_deref(),
-                o.amount_cents,
-                o.account_id,
-            )
-        })?;
+        let r = self.user_rule(o)?;
         if r.shares.is_empty() || o.amount_cents == 0 {
             return Some(vec![(r.category, r.custom)]);
         }
@@ -697,14 +798,7 @@ impl Categorizer {
 
     /// Parts de l'opération si la règle qui la classe la ventile.
     pub fn rule_split(&self, o: &Operation) -> Option<Vec<(Cents, OpCategory)>> {
-        let r = self.user.iter().find(|r| {
-            r.matches(
-                &o.label,
-                o.counterparty.as_deref(),
-                o.amount_cents,
-                o.account_id,
-            )
-        })?;
+        let r = self.user_rule(o)?;
         if r.shares.is_empty() || o.amount_cents == 0 {
             return None;
         }
@@ -1286,5 +1380,42 @@ mod tests {
                 .any(|r| r.label == "PRLV NETFLIX" && r.monthly_cents == 1_399)
         );
         assert_eq!(s.unknown_share, 0.0);
+    }
+
+    /// L'automate donne exactement le même classement que l'ancienne recherche
+    /// motif par motif (du plus long au plus court, sur des mots entiers).
+    #[test]
+    fn automate_identique_a_la_recherche_motif_par_motif() {
+        let mut sorted = BUILTIN.to_vec();
+        sorted.sort_by_key(|(p, _)| std::cmp::Reverse(p.trim_end_matches('*').trim_end().len()));
+        let naive = |label: &str| {
+            let l = format!("{} ", normalize(label));
+            sorted
+                .iter()
+                .find(|(p, _)| matches_words(&l, p))
+                .map_or(OpCategory::Inconnu, |(_, c)| *c)
+        };
+        let mut labels: Vec<String> = vec![
+            "CARTE MAISON DECORATION".into(),
+            "PRLV SEPA IMPRIMERIE DU CENTRE".into(),
+            "CARTE CORA 12/03".into(),
+            "VIR SEPA EXEMPLE SAS SALAIRE".into(),
+            "CARTE PIZZERIA NAPOLI".into(),
+            "PRLV MUTUELLE GENERALE remboursement".into(),
+            "CB* ÉLECTRICITÉ édf".into(),
+            String::new(),
+        ];
+        for (p, _) in BUILTIN {
+            let p = p.trim_end_matches('*');
+            labels.push(p.to_string());
+            labels.push(format!("CARTE {p} 12/03"));
+            labels.push(format!("X{p}"));
+            labels.push(format!("{p}S PARIS"));
+            labels.push(format!("{p}ERIA"));
+        }
+        let c = Categorizer::new(&[]);
+        for l in &labels {
+            assert_eq!(c.by_label(l), naive(l), "{l}");
+        }
     }
 }

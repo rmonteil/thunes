@@ -1,5 +1,5 @@
 // Appels typés vers le cœur Rust (src-tauri/src/lib.rs).
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./ipc";
 import type { SourceId } from "./sources";
 
 export type AccountKind =

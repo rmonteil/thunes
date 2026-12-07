@@ -74,8 +74,18 @@ fn check_key(conn: &Connection) -> Result<()> {
     }
 }
 
+/// Clé SQLCipher dérivée du mot de passe (format « clé brute »), gardée en mémoire
+/// tant que le coffre est ouvert pour ouvrir des connexions de lecture en plus
+/// sans refaire la dérivation Argon2id. Effacée de la mémoire à la fermeture.
+pub type Key = Zeroizing<String>;
+
 /// Crée un nouveau coffre vide protégé par `password`.
 pub fn create(paths: &VaultPaths, password: &str) -> Result<Connection> {
+    create_keyed(paths, password).map(|(c, _)| c)
+}
+
+/// Comme `create`, en rendant aussi la clé.
+pub fn create_keyed(paths: &VaultPaths, password: &str) -> Result<(Connection, Key)> {
     if password.chars().count() < MIN_PASSWORD_LEN {
         return Err(Error::PasswordTooShort(MIN_PASSWORD_LEN));
     }
@@ -95,11 +105,16 @@ pub fn create(paths: &VaultPaths, password: &str) -> Result<Connection> {
     fs::write(&paths.salt, salt)?;
     restrict_permissions(&paths.db);
     restrict_permissions(&paths.salt);
-    Ok(conn)
+    Ok((conn, key))
 }
 
 /// Ouvre un coffre existant.
 pub fn open(paths: &VaultPaths, password: &str) -> Result<Connection> {
+    open_keyed(paths, password).map(|(c, _)| c)
+}
+
+/// Comme `open`, en rendant aussi la clé.
+pub fn open_keyed(paths: &VaultPaths, password: &str) -> Result<(Connection, Key)> {
     if !paths.exists() {
         return Err(Error::VaultMissing);
     }
@@ -111,6 +126,17 @@ pub fn open(paths: &VaultPaths, password: &str) -> Result<Connection> {
     let conn = Connection::open(&paths.db)?;
     apply_key(&conn, &key)?;
     check_key(&conn)?;
+    Ok((conn, key))
+}
+
+/// Connexion de lecture en plus sur un coffre déjà ouvert (clé déjà dérivée) :
+/// les écrans lisent en parallèle au lieu d'attendre chacun leur tour.
+/// `query_only` interdit toute écriture par cette connexion.
+pub fn open_reader(db: &Path, key: &str) -> Result<Connection> {
+    let conn = Connection::open(db)?;
+    apply_key(&conn, key)?;
+    check_key(&conn)?;
+    conn.execute_batch("PRAGMA query_only = ON;")?;
     Ok(conn)
 }
 

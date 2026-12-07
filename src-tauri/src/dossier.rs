@@ -77,14 +77,14 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn documents_list(state: State<'_, AppState>) -> Result<Vec<DocumentInfo>> {
     state.with_store(|s| s.list_documents())
 }
 
 /// Range un fichier dans le coffre. Corps brut = le fichier ; en-tête `x-doc` =
 /// `NewDocument` en JSON, encodé pour URL (évite de passer les octets en JSON).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn document_add(
     state: State<'_, AppState>,
     request: tauri::ipc::Request<'_>,
@@ -120,7 +120,7 @@ fn body_bytes(body: &tauri::ipc::InvokeBody) -> Result<std::borrow::Cow<'_, [u8]
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn document_update(
     state: State<'_, AppState>,
     id: i64,
@@ -129,13 +129,13 @@ pub fn document_update(
     state.with_store(|s| s.update_document(id, &edit))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn document_delete(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_document(id))
 }
 
 /// Ouvre le document avec l'application habituelle (visionneuse PDF, images…).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn document_open(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<()> {
     let (info, bytes) = state.with_store(|s| Ok((s.get_document(id)?, s.document_content(id)?)))?;
     let path = write_private(&app, &info.file_name, &bytes)?;
@@ -143,7 +143,7 @@ pub fn document_open(app: AppHandle, state: State<'_, AppState>, id: i64) -> Res
 }
 
 /// Enregistre une copie en clair du document dans Téléchargements ; renvoie son chemin.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn document_save_copy(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<PathBuf> {
     let (info, bytes) = state.with_store(|s| Ok((s.get_document(id)?, s.document_content(id)?)))?;
     let dir = app
@@ -175,9 +175,9 @@ pub struct DossierView {
     html: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn dossier_view(state: State<'_, AppState>) -> Result<DossierView> {
-    state.with_store(|s| {
+    state.with_reader(|s| {
         let dossier = s.dossier(Local::now().date_naive())?;
         Ok(DossierView {
             input: s.dossier_input()?,
@@ -187,13 +187,13 @@ pub fn dossier_view(state: State<'_, AppState>) -> Result<DossierView> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn dossier_save(state: State<'_, AppState>, input: DossierInput) -> Result<DossierInput> {
     state.with_store(|s| s.save_dossier_input(&input))
 }
 
 /// Ouvre la version imprimable dans le navigateur (copie temporaire, effacée au verrouillage).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn dossier_print(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let html =
         state.with_store(|s| Ok(render_html(&s.dossier(Local::now().date_naive())?, false)))?;

@@ -132,37 +132,37 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<FreelanceOverv
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn freelance_overview(
     state: State<'_, AppState>,
     scope: Option<Scope>,
 ) -> Result<FreelanceOverview> {
     let today = Local::now().date_naive();
-    state.with_store(|s| overview(s, &scope.unwrap_or_default(), today))
+    state.with_reader(|s| overview(s, &scope.unwrap_or_default(), today))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_activity(state: State<'_, AppState>, activity: Activity) -> Result<i64> {
     state.with_store(|s| s.save_activity(&activity, Local::now().date_naive()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_activity(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_activity(id, Local::now().date_naive()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_invoice(state: State<'_, AppState>, invoice: Invoice) -> Result<i64> {
     state.with_store(|s| s.save_invoice(&invoice, Local::now().date_naive()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_invoice(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_invoice(id, Local::now().date_naive()))
 }
 
 /// Marque une facture payée à une date (ou non payée).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_invoice_paid(
     state: State<'_, AppState>,
     id: i64,
@@ -172,7 +172,7 @@ pub fn set_invoice_paid(
 }
 
 /// Contrôles de cohérence d'une facture en cours de saisie (jamais bloquants).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn invoice_checks(state: State<'_, AppState>, invoice: Invoice) -> Result<Vec<String>> {
     let today = Local::now().date_naive();
     state.with_store(|s| {
@@ -194,7 +194,7 @@ pub fn invoice_checks(state: State<'_, AppState>, invoice: Invoice) -> Result<Ve
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn next_invoice_number(state: State<'_, AppState>, activity_id: i64) -> Result<String> {
     state.with_store(|s| s.next_invoice_number(activity_id, Local::now().date_naive()))
 }
@@ -224,12 +224,12 @@ pub async fn invoice_read(
     Ok(d)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn invoice_queue(state: State<'_, AppState>) -> Result<Vec<QueuedInvoice>> {
     state.with_store(|s| s.invoice_queue())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn enqueue_invoices(
     state: State<'_, AppState>,
     items: Vec<QueuedInvoice>,
@@ -242,12 +242,12 @@ pub fn enqueue_invoices(
     state.with_store(|s| s.import_invoices(items, include_saved, today))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_invoice_queue(state: State<'_, AppState>, queue: Vec<QueuedInvoice>) -> Result<()> {
     state.with_store(|s| s.set_invoice_queue(&queue))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn link_freelance_budget(
     state: State<'_, AppState>,
     person_id: i64,

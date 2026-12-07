@@ -11,7 +11,7 @@ use thunes_core::{Error, Result};
 
 use crate::AppState;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn operations_overview(
     state: State<'_, AppState>,
     scope: Option<Scope>,
@@ -19,7 +19,7 @@ pub fn operations_overview(
 ) -> Result<Overview> {
     let scope = scope.unwrap_or_default();
     let filter = filter.unwrap_or_default();
-    state.with_store(|s| {
+    state.with_reader(|s| {
         let rows = s.all_operation_rows()?;
         let rules = s.finance_profile()?.category_rules;
         let weights = s.owner_shares(&scope)?;
@@ -30,7 +30,7 @@ pub fn operations_overview(
 /// Change la catégorie d'opérations (`None` = revenir à l'automatique).
 /// Avec `rule`, ajoute aussi la règle « libellé contenant … → catégorie »
 /// pour les opérations à venir et passées.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_operations_category(
     state: State<'_, AppState>,
     ids: Vec<i64>,
@@ -71,7 +71,7 @@ pub struct PartInput {
 }
 
 /// Ventile une opération sur plusieurs catégories (`parts` absent : annule la ventilation).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_operation_splits(
     state: State<'_, AppState>,
     id: i64,
@@ -102,7 +102,7 @@ pub fn set_operation_splits(
 }
 
 /// Ajoute et retire des étiquettes sur des opérations.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn edit_operations_tags(
     state: State<'_, AppState>,
     ids: Vec<i64>,
@@ -113,19 +113,19 @@ pub fn edit_operations_tags(
 }
 
 /// Renomme une étiquette partout (`to` vide : la supprime de toutes les opérations).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_tag(state: State<'_, AppState>, from: String, to: String) -> Result<usize> {
     state.with_store(|s| s.rename_tag(&from, &to))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_operation_note(state: State<'_, AppState>, id: i64, note: String) -> Result<()> {
     state.with_store(|s| s.set_operation_note(id, &note))
 }
 
 /// Aperçu d'une règle (nouvelle, ou modification de la règle n° `index`) :
 /// opérations trouvées et catégories avant / après.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn preview_category_rule(
     state: State<'_, AppState>,
     rule: Rule,
@@ -148,7 +148,7 @@ pub fn preview_category_rule(
 /// Enregistre une règle (ajout, ou remplacement de la règle n° `index`).
 /// Avec `reclassify`, les opérations visées classées à la main repassent sur la règle.
 /// Rend le nombre d'opérations reclassées.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_category_rule(
     state: State<'_, AppState>,
     rule: Rule,
@@ -183,14 +183,14 @@ pub fn save_category_rule(
 
 /// Boîte « À revoir » : nouvelles opérations à valider et règles proposées
 /// d'après les reclassements à la main.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn operations_review(
     state: State<'_, AppState>,
     scope: Option<Scope>,
 ) -> Result<thunes_core::review::Review> {
     let scope = scope.unwrap_or_default();
     let today = chrono::Local::now().date_naive();
-    state.with_store(|s| {
+    state.with_reader(|s| {
         let rows = s.all_operation_rows()?;
         let rules = s.finance_profile()?.category_rules;
         let cats = ledger::categorize_all(&rows, &rules);
@@ -208,14 +208,14 @@ pub fn operations_review(
 }
 
 /// Valide des nouvelles opérations : leur catégorie automatique est la bonne.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mark_operations_reviewed(state: State<'_, AppState>, ids: Vec<i64>) -> Result<()> {
     let today = chrono::Local::now().date_naive();
     state.with_store(|s| s.mark_operations_reviewed(&ids, today))
 }
 
 /// « Non merci » sur une règle proposée : elle ne revient pas.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn dismiss_rule_suggestion(state: State<'_, AppState>, key: String) -> Result<()> {
     state.with_store(|s| s.dismiss_rule_suggestion(&key))
 }
@@ -229,9 +229,9 @@ pub struct CustomCategoryInfo {
 }
 
 /// Catégories personnalisées (Réglages › Catégories et listes de catégories).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn custom_categories(state: State<'_, AppState>) -> Result<Vec<CustomCategoryInfo>> {
-    state.with_store(|s| {
+    state.with_reader(|s| {
         let counts = s.custom_category_counts()?;
         Ok(s.custom_categories()?
             .into_iter()
@@ -245,7 +245,7 @@ pub fn custom_categories(state: State<'_, AppState>) -> Result<Vec<CustomCategor
 
 /// Crée (`id` absent) ou modifie une catégorie personnalisée ; `parent` est la
 /// clé de sa catégorie de rattachement (« depense:enfants »).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_custom_category(
     state: State<'_, AppState>,
     id: Option<u32>,
@@ -259,7 +259,7 @@ pub fn save_custom_category(
 
 /// Supprime une catégorie personnalisée : ses opérations reviennent dans la
 /// catégorie parente. Rend le nombre d'opérations concernées.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_custom_category(state: State<'_, AppState>, id: u32) -> Result<usize> {
     state.with_store(|s| s.delete_custom_category(id))
 }

@@ -402,7 +402,7 @@ impl Loan {
     }
 
     /// Ligne en cours à une date : la dernière échéance passée.
-    fn row_at(rows: &[ScheduleRow], date: NaiveDate) -> Option<&ScheduleRow> {
+    pub(crate) fn row_at(rows: &[ScheduleRow], date: NaiveDate) -> Option<&ScheduleRow> {
         let idx = rows.partition_point(|r| r.date <= date);
         idx.checked_sub(1).map(|i| &rows[i])
     }
@@ -412,10 +412,18 @@ impl Loan {
         if date < self.start_date {
             return 0;
         }
-        let rows = self.schedule();
-        Self::row_at(&rows, date)
-            .map_or(self.amount_cents, |r| r.remaining_cents)
-            .max(0)
+        self.curve().remaining_cents(date)
+    }
+
+    /// Tableau calculé une fois, pour lire le capital restant dû à de nombreuses
+    /// dates (historique du patrimoine : un point par mois de crédit) sans
+    /// recalculer tout le tableau à chaque date.
+    pub fn curve(&self) -> RemainingCurve {
+        RemainingCurve {
+            start: self.start_date,
+            amount_cents: self.amount_cents,
+            rows: self.schedule(),
+        }
     }
 
     /// Échéance du mois de `date` (la prochaine si le prêt n'a pas commencé à
@@ -758,6 +766,26 @@ pub fn summary(index: usize, loan: &Loan, today: NaiveDate) -> LoanSummary {
         insurance_initial_rate_pct,
         by_year,
         rows,
+    }
+}
+
+/// Capital restant dû d'un prêt, tableau d'amortissement déjà calculé (voir `Loan::curve`).
+#[derive(Debug, Clone)]
+pub struct RemainingCurve {
+    start: NaiveDate,
+    amount_cents: Cents,
+    rows: Vec<ScheduleRow>,
+}
+
+impl RemainingCurve {
+    /// Même résultat que `Loan::remaining_cents`.
+    pub fn remaining_cents(&self, date: NaiveDate) -> Cents {
+        if date < self.start {
+            return 0;
+        }
+        Loan::row_at(&self.rows, date)
+            .map_or(self.amount_cents, |r| r.remaining_cents)
+            .max(0)
     }
 }
 

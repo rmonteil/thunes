@@ -71,6 +71,7 @@
         usufruct_end_age: x.usufruct_end_age ?? 87,
         inflation_custom: false,
       }));
+      savedJson = JSON.stringify(scenarios);
     } catch (e) {
       error = errorMessage(e);
     } finally {
@@ -86,23 +87,34 @@
   });
 
   // Recalcul (rapide, en Rust) et sauvegarde différés à chaque modification.
+  // Le premier calcul part tout de suite ; seules les modifications attendent la
+  // fin de la frappe. On n'enregistre que ce qui a changé : une écriture pour rien
+  // à chaque visite vidait le cache de lecture du cœur (voir l'audit de performances).
   let runTimer: ReturnType<typeof setTimeout> | undefined;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let savedJson = "";
   $effect(() => {
     void version; // patrimoine changé : on recalcule
-    const snapshot = JSON.parse(JSON.stringify(scenarios)) as Scenario[];
+    const json = JSON.stringify(scenarios);
+    const snapshot = JSON.parse(json) as Scenario[];
     if (snapshot.length === 0) return;
     clearTimeout(runTimer);
-    runTimer = setTimeout(async () => {
+    const run = async () => {
       try {
         results = await api.runProjections(snapshot, scopeValue());
         error = "";
       } catch (e) {
         error = errorMessage(e);
       }
-    }, 200);
+    };
+    if (untrack(() => results.length) === 0) run();
+    else runTimer = setTimeout(run, 200);
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => api.saveScenarios(snapshot).catch(() => {}), 800);
+    if (json !== savedJson)
+      saveTimer = setTimeout(() => {
+        savedJson = json;
+        api.saveScenarios(snapshot).catch(() => {});
+      }, 800);
   });
 
   const s = $derived(scenarios[current]);

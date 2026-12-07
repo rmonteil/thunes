@@ -475,17 +475,39 @@ const MIGRATIONS: &[&str] = &[
 
 pub struct Store {
     conn: Connection,
+    /// Clé du coffre, pour ouvrir des lecteurs (`reader`) ; `None` en mémoire.
+    key: Option<vault::Key>,
+    /// Lectures complètes gardées tant que la base n'a pas changé (voir `cached`).
+    cache: std::cell::RefCell<ReadCache>,
+}
+
+/// Historique complet (valeurs, opérations) lu une fois et resservi tant que rien
+/// n'a été écrit : un écran en demandait la lecture jusqu'à 6 fois (indicateurs,
+/// projets, plafonds…), soit près de la moitié de son temps de calcul (voir
+/// l'audit de performances). Vidé dès que la base change, par cette connexion
+/// (`total_changes`) ou par une autre (`data_version`).
+#[derive(Default)]
+struct ReadCache {
+    stamp: (i64, u64),
+    valuations: Option<std::sync::Arc<Vec<Valuation>>>,
+    operations: Option<std::sync::Arc<Vec<OperationRow>>>,
 }
 
 impl Store {
     /// Crée un nouveau coffre chiffré.
     pub fn create(paths: &VaultPaths, password: &str) -> Result<Self> {
-        Self::init(vault::create(paths, password)?)
+        let (conn, key) = vault::create_keyed(paths, password)?;
+        let mut store = Self::init(conn)?;
+        store.key = Some(key);
+        Ok(store)
     }
 
     /// Ouvre un coffre chiffré existant.
     pub fn open(paths: &VaultPaths, password: &str) -> Result<Self> {
-        Self::init(vault::open(paths, password)?)
+        let (conn, key) = vault::open_keyed(paths, password)?;
+        let mut store = Self::init(conn)?;
+        store.key = Some(key);
+        Ok(store)
     }
 
     /// Sauvegarde chiffrée du coffre (voir `vault::backup_bytes`).
@@ -499,6 +521,12 @@ impl Store {
         vault::prepare_rekey(&self.conn, paths, old, new)
     }
 
+    /// Connexion brute, pour les bancs de mesure (comptages, plans de requêtes).
+    #[doc(hidden)]
+    pub fn conn_for_bench(&self) -> &Connection {
+        &self.conn
+    }
+
     /// Base non chiffrée en mémoire, pour les tests.
     pub fn in_memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?)
@@ -506,11 +534,65 @@ impl Store {
 
     fn init(conn: Connection) -> Result<Self> {
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
-        let mut store = Self { conn };
+        Self::tune(&conn)?;
+        let mut store = Self {
+            conn,
+            key: None,
+            cache: Default::default(),
+        };
         store.migrate()?;
         store.ensure_documents()?;
         store.refresh_all_deposit_estimates()?;
         Ok(store)
+    }
+
+    /// Réglages SQLite communs à toutes les connexions (voir l'audit de performances) :
+    /// attente plutôt qu'erreur si une autre connexion écrit, tables temporaires
+    /// en mémoire, cache de pages de 16 Mio (pages déchiffrées gardées en mémoire).
+    fn tune(conn: &Connection) -> Result<()> {
+        conn.busy_timeout(std::time::Duration::from_secs(10))?;
+        conn.execute_batch("PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16384;")?;
+        Ok(())
+    }
+
+    /// Connexion de lecture seule en plus sur le même coffre, pour lire en
+    /// parallèle (voir `vault::open_reader`). `None` pour un coffre en mémoire.
+    pub fn reader(&self) -> Result<Option<Store>> {
+        let (Some(key), Some(path)) = (&self.key, self.conn.path()) else {
+            return Ok(None);
+        };
+        if path.is_empty() {
+            return Ok(None);
+        }
+        let conn = vault::open_reader(std::path::Path::new(path), key)?;
+        Self::tune(&conn)?;
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        Ok(Some(Self {
+            conn,
+            key: None,
+            cache: Default::default(),
+        }))
+    }
+
+    /// Empreinte de l'état de la base : change à chaque écriture, d'où qu'elle vienne.
+    fn stamp(&self) -> Result<(i64, u64)> {
+        let version: i64 = self
+            .conn
+            .query_row("PRAGMA data_version", [], |r| r.get(0))?;
+        Ok((version, self.conn.total_changes()))
+    }
+
+    /// Cache de lecture valable pour l'état actuel de la base (vidé sinon).
+    fn fresh_cache(&self) -> Result<std::cell::RefMut<'_, ReadCache>> {
+        let stamp = self.stamp()?;
+        let mut cache = self.cache.borrow_mut();
+        if cache.stamp != stamp {
+            *cache = ReadCache {
+                stamp,
+                ..Default::default()
+            };
+        }
+        Ok(cache)
     }
 
     fn migrate(&mut self) -> Result<()> {
@@ -826,12 +908,22 @@ impl Store {
     /// Toutes les valorisations, triées par date croissante, en euros : celles
     /// des comptes en devise sont converties (voir `fx::valuations_in_eur`).
     pub fn all_valuations(&self) -> Result<Vec<Valuation>> {
+        Ok(self.all_valuations_shared()?.as_ref().clone())
+    }
+
+    /// Comme `all_valuations`, sans copie (lecture gardée tant que rien ne change).
+    pub fn all_valuations_shared(&self) -> Result<std::sync::Arc<Vec<Valuation>>> {
+        if let Some(v) = &self.fresh_cache()?.valuations {
+            return Ok(v.clone());
+        }
         let mut stmt = self
             .conn
-            .prepare(&format!("{VALUATION_SELECT} ORDER BY date, account_id"))?;
+            .prepare_cached(&format!("{VALUATION_SELECT} ORDER BY date, account_id"))?;
         let rows = stmt.query_map([], valuation_from_row)?;
         let rows: Vec<Valuation> = rows.collect::<std::result::Result<_, _>>()?;
-        self.valuations_in_eur(rows)
+        let rows = std::sync::Arc::new(self.valuations_in_eur(rows)?);
+        self.fresh_cache()?.valuations = Some(rows.clone());
+        Ok(rows)
     }
 
     // ------------------------------------------------------------- immobilier
@@ -1209,9 +1301,27 @@ fn upsert_property(conn: &Connection, account_id: i64, p: &Property) -> Result<(
 }
 
 fn parse_date(idx: usize, s: &str) -> rusqlite::Result<NaiveDate> {
+    if let Some(d) = fast_ymd(s) {
+        return Ok(d);
+    }
     NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))
     })
+}
+
+/// « AAAA-MM-JJ » lu directement : `parse_from_str` (format générique) prenait
+/// 10 % du temps des écrans qui lisent tout l'historique.
+pub(crate) fn fast_ymd(s: &str) -> Option<NaiveDate> {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| {
+        b[r].iter().try_fold(0u32, |acc, c| {
+            c.is_ascii_digit().then(|| acc * 10 + u32::from(c - b'0'))
+        })
+    };
+    NaiveDate::from_ymd_opt(num(0..4)? as i32, num(5..7)?, num(8..10)?)
 }
 
 fn property_from_row(r: &Row<'_>) -> rusqlite::Result<Property> {
@@ -1287,10 +1397,7 @@ const VALUATION_SELECT: &str =
     "SELECT id, account_id, date, value_cents, source, invested_cents FROM valuations";
 
 fn valuation_from_row(r: &Row<'_>) -> rusqlite::Result<Valuation> {
-    let date: String = r.get(2)?;
-    let date = NaiveDate::parse_from_str(&date, "%Y-%m-%d").map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(e))
-    })?;
+    let date = parse_date(2, r.get_ref(2)?.as_str()?)?;
     Ok(Valuation {
         id: r.get(0)?,
         account_id: r.get(1)?,
@@ -1551,5 +1658,44 @@ mod tests {
         // supprimer le compte supprime la fiche
         s.delete_account(created.account_id).unwrap();
         assert!(s.list_properties().unwrap().is_empty());
+    }
+
+    /// Lecteurs et cache de lecture (audit de performances) : un lecteur voit
+    /// les écritures du coffre principal, le cache se vide à chaque écriture,
+    /// et un lecteur refuse d'écrire.
+    #[test]
+    fn lecteur_et_cache_suivent_les_ecritures() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = VaultPaths::in_dir(dir.path());
+        let s = Store::create(&paths, "motdepasse").unwrap();
+        let r = s.reader().unwrap().expect("lecteur");
+        let a = s
+            .create_account(&NewAccount {
+                name: "Livret A".into(),
+                institution: String::new(),
+                kind: AccountKind::LivretA,
+            })
+            .unwrap();
+        assert!(s.all_valuations().unwrap().is_empty());
+        assert!(r.all_valuations().unwrap().is_empty());
+        s.set_valuation(a.id, d("2026-01-01"), 100_00, "manual")
+            .unwrap();
+        // Même connexion : `total_changes` ; autre connexion : `data_version`.
+        assert_eq!(s.all_valuations().unwrap().len(), 1);
+        assert_eq!(r.all_valuations().unwrap().len(), 1);
+        s.set_valuation(a.id, d("2026-02-01"), 120_00, "manual")
+            .unwrap();
+        assert_eq!(r.all_valuations_shared().unwrap().len(), 2);
+        assert!(r.set_valuation(a.id, d("2026-03-01"), 1, "manual").is_err());
+        assert!(Store::in_memory().unwrap().reader().unwrap().is_none());
+    }
+
+    #[test]
+    fn lecture_rapide_des_dates() {
+        assert_eq!(fast_ymd("2026-12-07"), Some(d("2026-12-07")));
+        assert_eq!(fast_ymd("2026-02-30"), None);
+        assert_eq!(fast_ymd("2026-1-07"), None);
+        assert_eq!(fast_ymd("2026-12-07T10:00"), None);
+        assert_eq!(fast_ymd("abcd-ef-gh"), None);
     }
 }

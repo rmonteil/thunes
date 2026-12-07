@@ -127,6 +127,10 @@ struct Series<'a> {
     /// Compte démembré : parts successives, chacune valable à partir de sa
     /// date (la première depuis toujours). Vide sinon : `shares` vaut partout.
     dated: Vec<DatedShares>,
+    /// Prêts du bien, tableaux calculés une fois (l'historique lit le capital
+    /// restant dû à chaque date ; le recalculer à chaque fois coûtait le quart
+    /// du temps du tableau de bord, voir l'audit de performances).
+    loans: Vec<crate::loan::RemainingCurve>,
 }
 
 impl Series<'_> {
@@ -134,7 +138,14 @@ impl Series<'_> {
     fn full_at(&self, date: NaiveDate) -> Cents {
         let gross = self.gross_at(date);
         match self.property {
-            Some(p) if date >= p.purchase_date => gross - p.loan_remaining_cents(date),
+            Some(p) if date >= p.purchase_date => {
+                gross
+                    - self
+                        .loans
+                        .iter()
+                        .map(|l| l.remaining_cents(date))
+                        .sum::<Cents>()
+            }
             Some(_) => 0,
             None => gross,
         }
@@ -346,6 +357,10 @@ fn build(
                     .filter_map(|v| Some((v.date, v.invested_cents?)))
                     .collect(),
                 property: props.get(&a.id).copied(),
+                loans: props
+                    .get(&a.id)
+                    .map(|p| p.loans.iter().map(|l| l.curve()).collect())
+                    .unwrap_or_default(),
                 shares,
                 weight,
                 dated,
@@ -392,10 +407,15 @@ fn build(
             let mut total = 0;
             for s in &series {
                 let full = s.full_at(date);
-                let v = s.value_at(date);
+                let (shares, weight) = s.shares_at(date);
+                let v = if weight == 1.0 {
+                    full
+                } else {
+                    (full as f64 * weight).round() as Cents
+                };
                 total += v;
                 *by_category.entry(s.account.kind.category()).or_insert(0) += v;
-                for (p, share) in s.shares_at(date).0 {
+                for (p, share) in shares {
                     *by_person.entry(*p).or_insert(0) += (full as f64 * share).round() as Cents;
                 }
             }

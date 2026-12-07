@@ -98,7 +98,7 @@ pub(crate) fn recap_for(
 }
 
 /// Bilan d'un mois (« 2026-11 ») ; par défaut le dernier mois terminé.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn monthly_recap(
     state: State<'_, AppState>,
     scope: Option<Scope>,
@@ -115,5 +115,5 @@ pub fn monthly_recap(
     if (month.year(), month.month()) > (today.year(), today.month()) {
         return Err(Error::Invalid("ce mois n'a pas encore commencé".into()));
     }
-    state.with_store(|s| recap_for(s, &scope, month, today))
+    state.with_reader(|s| recap_for(s, &scope, month, today))
 }
