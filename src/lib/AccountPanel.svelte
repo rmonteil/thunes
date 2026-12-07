@@ -646,7 +646,7 @@
   {/if}
 
   {#if fc}
-    <SheetSection title="Opérations à venir">
+    <SheetSection title="Opérations à venir" id="upcoming" collapsible open={false} summary={upcoming.length ? `${upcoming.length} d'ici le ${dayShort(upcoming[upcoming.length - 1].date)}` : "aucune"}>
       {#if upcoming.length}
         <table class="upcoming">
           <tbody>

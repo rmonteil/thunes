@@ -215,8 +215,26 @@ impl StandingOrder {
         let close = (s.amount_cents - self.amount_cents).abs() as f64
             <= self.amount_cents.abs() as f64 * 0.1;
         let day_gap = (s.day as i64 - self.first_date.day() as i64).abs();
+        // Un mot distinctif commun (« EXEMPLE » dans « VIR SEPA EXEMPLE SAS »).
+        const GENERIC: [&str; 12] = [
+            "SEPA",
+            "PRLV",
+            "CARTE",
+            "VERS",
+            "VIREMENT",
+            "PRELEVEMENT",
+            "INST",
+            "PERMANENT",
+            "ECHEANCE",
+            "PAIEMENT",
+            "FACTURE",
+            "MENSUEL",
+        ];
+        let shared = needle.split(' ').any(|w| {
+            w.chars().count() >= 4 && !GENERIC.contains(&w) && s.label.split(' ').any(|x| x == w)
+        });
         (!needle.is_empty() && s.label.contains(&needle))
-            || (close && day_gap.min(31 - day_gap) <= 3)
+            || (close && (shared || day_gap.min(31 - day_gap) <= 3))
     }
 
     /// Dernière opération réelle reconnue, d'après `ops`.
@@ -260,28 +278,47 @@ pub fn suggestion_key(s: &Series) -> String {
     )
 }
 
-/// Nom lisible tiré d'un libellé bancaire (« PRLV SEPA NETFLIX » → « Netflix »).
+/// Nom lisible tiré d'un libellé bancaire (« PRLV SEPA NETFLIX » → « Netflix »,
+/// « VIR INST VERS COMPTE JOINT » → « Virement vers compte joint »).
 pub fn pretty_label(stem: &str) -> String {
-    const PREFIXES: [&str; 10] = [
+    // Paiements : le nom du marchand suit le préfixe.
+    const DROP: [&str; 9] = [
         "PRLV SEPA ",
         "PRLV ",
+        "PRELEVEMENT SEPA ",
         "PRELEVEMENT ",
-        "VIR SEPA ",
-        "VIR INST ",
-        "VIREMENT ",
-        "VIR ",
         "CB ",
         "CARTE ",
         "ECH ",
+        "PAIEMENT CB ",
+        "PAIEMENT ",
     ];
-    let mut s = stem.trim();
-    for p in PREFIXES {
-        if let Some(rest) = s.strip_prefix(p) {
-            s = rest.trim();
-            break;
-        }
+    // Virements : on garde « Virement », sans le jargon bancaire.
+    const TRANSFER: [&str; 7] = [
+        "VIR SEPA ",
+        "VIR INST ",
+        "VIR PERMANENT ",
+        "VIREMENT SEPA ",
+        "VIREMENT PERMANENT ",
+        "VIREMENT ",
+        "VIR ",
+    ];
+    let s = stem.trim();
+    let (prefix, rest) = if let Some(r) = DROP.iter().find_map(|p| s.strip_prefix(p)) {
+        ("", r)
+    } else if let Some(r) = TRANSFER.iter().find_map(|p| s.strip_prefix(p)) {
+        let r = r.strip_prefix("PERMANENT ").unwrap_or(r);
+        ("Virement ", r)
+    } else {
+        ("", s)
+    };
+    let lower = rest.trim().to_lowercase();
+    if lower.is_empty() {
+        return stem.to_string();
     }
-    let lower = s.to_lowercase();
+    if !prefix.is_empty() {
+        return format!("{prefix}{lower}");
+    }
     let mut c = lower.chars();
     match c.next() {
         Some(f) => f.to_uppercase().chain(c).collect(),
@@ -486,8 +523,28 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(suggestions(&series, &[monthly], &[]).len(), 1);
+        // Même montant à 2 %, autre jour, un mot commun : couverte.
+        let netflix = StandingOrder {
+            account_id: 1,
+            label: "Abonnement".into(),
+            match_label: "NETFLIX ABONNEMENT".into(),
+            amount_cents: -1_400,
+            first_date: d("2026-01-25"),
+            ..Default::default()
+        };
+        assert!(netflix.covers(&series[0]));
         assert_eq!(s[0].order.first_date, d("2026-12-12"));
         assert_eq!(s[0].order.category, None);
         assert!(suggestions(&series[..1], &[], &[s[0].key.clone()]).is_empty());
+        assert_eq!(
+            pretty_label("VIR INST VERS COMPTE JOINT"),
+            "Virement vers compte joint"
+        );
+        assert_eq!(
+            pretty_label("VIR PERMANENT VERS LIVRET"),
+            "Virement vers livret"
+        );
+        assert_eq!(pretty_label("PRELEVEMENT ECHEANCE PRET"), "Echeance pret");
+        assert_eq!(pretty_label("VIREMENT DE LEA"), "Virement de lea");
     }
 }

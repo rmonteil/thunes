@@ -170,8 +170,8 @@ fn main() -> thunes_core::Result<()> {
                 label: "Salaire".into(),
                 amount_cents: 3_250_00,
                 category: Some(OpCategory::Revenu(IncomeKind::Salaire)),
-                first_date: today.with_day(28).unwrap(),
-                match_label: "EXEMPLE SAS SALAIRE".into(),
+                first_date: today.with_day(1).unwrap(),
+                match_label: "EXEMPLE SAS".into(),
                 ..Default::default()
             },
             today,

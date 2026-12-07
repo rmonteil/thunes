@@ -193,10 +193,11 @@
     return events
       .filter((e) => !accountIds.length || accountIds.includes(e.account_id))
       .filter((e) => direction === "tout" || (direction === "credits") === e.amount_cents > 0)
-      .filter((e) => !t || e.label.toLowerCase().includes(t))
-      .slice()
-      .reverse();
+      .filter((e) => !t || e.label.toLowerCase().includes(t));
   });
+  /** Les plus proches d'abord : 6 par défaut, toutes sur demande ; la plus lointaine en haut. */
+  let allUpcoming = $state(false);
+  const shownUpcoming = $derived((allUpcoming ? upcoming : upcoming.slice(0, 6)).slice().reverse());
 
   let seq = 0;
   async function load() {
@@ -653,7 +654,10 @@
           </tr>
         </thead>
         <tbody>
-          {#each upcoming as e, i (i)}
+          {#if upcoming.length > 6}
+            <tr class="upcoming"><td></td><td colspan="5"><button class="note-btn has" onclick={() => (allUpcoming = !allUpcoming)}>{allUpcoming ? "N'afficher que les 6 prochaines opérations à venir" : `Voir les ${upcoming.length - 6} autres opérations à venir, jusqu'au ${date(upcoming[upcoming.length - 1].date)}`}</button></td></tr>
+          {/if}
+          {#each shownUpcoming as e, i (i)}
             <tr class="upcoming" title="Opération attendue, pas encore passée sur le compte">
               <td></td>
               <td class="nowrap">{date(e.date)}</td>

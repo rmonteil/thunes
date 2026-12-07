@@ -461,18 +461,18 @@
       {#if s.weight < 0.9999}
         <div class="small muted" title="Part comptée dans le périmètre affiché">{shareOf(s.weight)} de {money0(s.full_value_cents)}</div>
       {/if}
-      {#if fcOf(s.account.id) && !s.account.archived}
-        {@const f = fcOf(s.account.id)!}
-        <div class="small muted nowrap" title="À venir : après les opérations attendues d'ici la fin du mois. Fin du mois : en comptant aussi tes dépenses courantes.">
-          à venir <span class:neg-amount={f.after_upcoming_cents < 0}>{money0(f.after_upcoming_cents)}</span> · fin du mois <span class:neg-amount={f.end_of_month_cents < 0}>{money0(f.end_of_month_cents)}</span>
-        </div>
-      {/if}
       {#if !s.last_date}
         <div><span class="pill-warn">jamais mis à jour</span></div>
       {:else if !s.account.archived && !s.account.link_id && daysSince(s.last_date) > STALE_DAYS}
         <div><span class="pill-warn" title="Dernière valeur : {date(s.last_date)}. Ouvre la fiche pour l'actualiser.">à actualiser</span></div>
       {:else}
         <div class="small muted" title={date(s.last_date)}>{relDays(s.last_date)}</div>
+      {/if}
+      {#if fcOf(s.account.id) && !s.account.archived}
+        {@const f = fcOf(s.account.id)!}
+        <div class="small muted nowrap" title="À venir : après les opérations attendues d'ici la fin du mois. Fin du mois : en comptant aussi tes dépenses courantes.">
+          à venir <span class:neg-amount={f.after_upcoming_cents < 0}>{money0(f.after_upcoming_cents)}</span> · fin du mois <span class:neg-amount={f.end_of_month_cents < 0}>{money0(f.end_of_month_cents)}</span>
+        </div>
       {/if}
     </td>
     <td class="right num" class:up={(s.change_30d?.delta_cents ?? 0) > 0} class:down={(s.change_30d?.delta_cents ?? 0) < 0}>

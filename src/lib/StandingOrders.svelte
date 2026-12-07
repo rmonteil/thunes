@@ -18,6 +18,7 @@
   let tick = $state(0);
   let editing = $state<Partial<StandingOrder> | null>(null);
   let showInactive = $state(false);
+  let showAllSuggestions = $state(false);
   let busy = $state(false);
 
   $effect(() => {
@@ -91,11 +92,11 @@
         </div>
         <table class="compact">
           <tbody>
-            {#each ov.suggestions as s (s.key)}
+            {#each showAllSuggestions ? ov.suggestions : ov.suggestions.slice(0, 5) as s (s.key)}
               <tr>
                 <td class="label"><b>{s.order.label}</b>
                   <div class="muted small">« {s.order.match_label} » · vue {s.months} mois, la dernière fois le {date(s.last_date)}{multiAccounts || accounts.filter((a) => a.kind === "compte_courant").length > 1 ? ` · ${accounts.find((a) => a.id === s.order.account_id)?.name ?? ""}` : ""}</div></td>
-                <td class="num" class:pos={s.order.amount_cents > 0}>{money0(s.order.amount_cents)}<span class="muted small"> chaque mois</span></td>
+                <td class="num" class:pos={s.order.amount_cents > 0}>{money0(s.order.amount_cents)}<div class="muted small">chaque mois</div></td>
                 <td class="acts">
                   <button class="btn small-btn" disabled={busy} onclick={() => keep(s.order)}>Garder</button>
                   <button class="btn ghost small-btn" onclick={() => (editing = s.order)}>Modifier</button>
@@ -105,6 +106,9 @@
             {/each}
           </tbody>
         </table>
+        {#if ov.suggestions.length > 5}
+          <button class="link small" onclick={() => (showAllSuggestions = !showAllSuggestions)}>{showAllSuggestions ? "N'en montrer que 5" : `Voir les ${ov.suggestions.length - 5} autres`}</button>
+        {/if}
       </section>
     {/if}
 
@@ -178,5 +182,12 @@
   .off { opacity: 0.6; }
   .examples { display: flex; gap: 8px; flex-wrap: wrap; }
   .error { color: var(--bad); }
+  .linklike { background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; font-weight: 600; }
+  .linklike:hover { color: var(--link); text-decoration: underline; }
+  .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
+  .link:hover { text-decoration: underline; }
+  td { padding: 6px 8px; vertical-align: middle; }
+  table { width: 100%; border-collapse: collapse; }
+  tbody tr + tr td { border-top: 1px solid var(--border); }
   th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px; }
 </style>
