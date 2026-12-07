@@ -169,7 +169,10 @@
     }
   }
 
-  const dateFr = (iso: string) => iso.split("-").reverse().join("/");
+  const dateFr = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+  };
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -227,7 +230,7 @@
         l'enveloppe devrait déjà contenir <b>{money0(preview.saved_cents)}</b> <Help entry={PROVISION_HELP.envelope} />.
       </p>
     {/if}
-    {#if preview}{#each preview.notes as n}<small class={n.level === "warning" ? "field-warn" : "suggest"}>{n.text}</small>{/each}{/if}
+    {#if preview}{#each preview.notes.filter((n) => !checks.some((c) => c.startsWith("Indique la date")) || !n.text.startsWith("Indique la date")) as n}<small class={n.level === "warning" ? "field-warn" : "suggest"}>{n.text}</small>{/each}{/if}
 
     {#if household.length > 1}
       <label class="field">

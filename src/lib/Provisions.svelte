@@ -167,6 +167,7 @@
   .facts { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--text-secondary); align-items: baseline; }
   .facts b { color: var(--text-primary); }
   .actions { display: flex; gap: 12px; }
+  .bridge.start { align-self: flex-start; }
   details summary { cursor: pointer; color: var(--link); }
   details { line-height: 1.5; }
   .row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }

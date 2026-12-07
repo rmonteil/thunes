@@ -328,7 +328,7 @@
             <div><span class="muted small">Aujourd'hui</span><b>{money0(fc.balance_cents)}</b></div>
             {#if av && av.provisions_cents + av.projects_cents > 0}
               <div><span class="muted small">Vrai disponible <Help entry={PROVISION_HELP.available} /></span><b class:neg={av.available_cents < 0}>{money0(av.available_cents)}</b>
-                <button class="linklike small" onclick={() => go("objectifs", "plan")}>{[av.provisions_cents ? `${money0(av.provisions_cents)} en enveloppes` : "", av.projects_cents ? `${money0(av.projects_cents)} pour tes projets` : ""].filter(Boolean).join(" et ")} mis de côté</button></div>
+                <button class="linklike small muted" onclick={() => go("objectifs", "plan")}>après {[av.provisions_cents ? `${money0(av.provisions_cents)} d'enveloppes` : "", av.projects_cents ? `${money0(av.projects_cents)} réservés aux projets` : ""].filter(Boolean).join(" et ")}</button></div>
             {/if}
             <div><span class="muted small">Fin du mois ({dayLabel(fc.month_end ?? "")})</span><b class:neg={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b></div>
             <div><span class="muted small">Dans 30 jours</span><b class:neg={fc.in_30_days_cents < 0}>{money0(fc.in_30_days_cents)}</b></div>
