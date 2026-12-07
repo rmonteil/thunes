@@ -19,6 +19,7 @@
     onSearch,
     onSync,
     onLock,
+    vaultName = "",
   }: {
     household: Household | null;
     version?: string;
@@ -28,6 +29,8 @@
     onSearch: () => void;
     onSync: () => void;
     onLock: () => void;
+    /** Nom du coffre ouvert, montré quand il y en a plusieurs. */
+    vaultName?: string;
   } = $props();
 
   const hidden = $derived(hiddenCount(household, menu.showAll));
@@ -89,11 +92,15 @@
         onclick={() => go("reglages", sub.tab)}><span class="lbl">{sub.label}</span></button>
     {/each}
   {/if}
-  <button class="item" onclick={onLock}><span class="ico"><Icon name="lock" /></span>Verrouiller</button>
+  <button class="item sync" onclick={onLock} title={vaultName ? `Fermer « ${vaultName} » et revenir au choix du coffre` : "Fermer le coffre (mot de passe demandé pour le rouvrir)"}>
+    <span class="row"><span class="ico"><Icon name="lock" /></span>{vaultName ? "Changer de coffre" : "Verrouiller"}</span>
+    {#if vaultName}<small class="vault-name">Coffre : {vaultName}</small>{/if}
+  </button>
   {#if version}<small class="version" title="Version de Thunes installée">Thunes {version}</small>{/if}
 </nav>
 
 <style>
+  .vault-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .side {
     background: var(--surface-1); border-right: 1px solid var(--border); padding: 18px 10px 12px;
     display: flex; flex-direction: column; gap: 1px; position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box;

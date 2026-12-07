@@ -199,6 +199,29 @@
     }
   }
 
+  /**
+   * Coffre ouvert. Si c'est un autre coffre que la dernière fois, l'interface
+   * repart de zéro : rien de l'ancien coffre (personnes du filtre, listes en
+   * mémoire, brouillons affichés) ne doit déborder sur le nouveau.
+   */
+  const VAULT_KEY = "thunes.vault";
+  async function afterUnlock() {
+    const next = await api.vaultStatus();
+    const id = next.vault?.id ?? "";
+    let previous: string | null = null;
+    try { previous = localStorage.getItem(VAULT_KEY); } catch { /* stockage indisponible */ }
+    if (previous !== null && previous !== id) {
+      try {
+        localStorage.setItem(VAULT_KEY, id);
+        localStorage.removeItem("thunes.scope");
+      } catch { /* idem */ }
+      location.reload();
+      return;
+    }
+    try { localStorage.setItem(VAULT_KEY, id); } catch { /* idem */ }
+    await refreshStatus();
+  }
+
   async function lock() {
     await api.lock();
     resetAssistant();
@@ -388,7 +411,7 @@
 {#if !status}
   <div></div>
 {:else if !status.unlocked}
-  <Unlock exists={status.exists} onUnlocked={refreshStatus} />
+  <Unlock {status} onUnlocked={afterUnlock} />
 {:else}
   <div class="app">
     <Sidebar
@@ -400,6 +423,7 @@
       onSearch={() => (palette = true)}
       onSync={() => syncAll(false)}
       onLock={lock}
+      vaultName={status.vaults.length > 1 ? (status.vault?.name ?? "") : ""}
     />
 
     <main>
