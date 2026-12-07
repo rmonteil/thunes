@@ -89,6 +89,8 @@
   const RATE_SOURCE = { reglemente: "Taux réglementé du jour", ouverture: "Taux du PEL, fixé à son ouverture", saisi: "Taux saisi sur la fiche du compte", suppose: "Taux supposé : précise-le sur la fiche du compte" } as const;
   const feeOf = (id: number) => ind?.fees.accounts.find((f) => f.account_id === id) ?? null;
   const roomOf = (id: number) => ind?.ceilings.accounts.find((c) => c.account_id === id) ?? null;
+  /** Solde à venir et de fin de mois d'un compte courant (même moteur que le solde prévu du Budget). */
+  const fcOf = (id: number) => (ind?.forecast.available ? ind.forecast.accounts.find((a) => a.account_id === id) ?? null : null);
   /** Détail du plafond, dans l'infobulle de « Reste à verser » (la seule place de cette info). */
   function roomTitle(c: NonNullable<ReturnType<typeof roomOf>>) {
     const used = `${money0(c.used_cents)} sur un plafond de ${money0(c.limit_cents)}`;
@@ -466,6 +468,12 @@
       {:else}
         <div class="small muted" title={date(s.last_date)}>{relDays(s.last_date)}</div>
       {/if}
+      {#if fcOf(s.account.id) && !s.account.archived}
+        {@const f = fcOf(s.account.id)!}
+        <div class="small muted nowrap" title="À venir : après les opérations attendues d'ici la fin du mois. Fin du mois : en comptant aussi tes dépenses courantes.">
+          à venir <span class:neg-amount={f.after_upcoming_cents < 0}>{money0(f.after_upcoming_cents)}</span> · fin du mois <span class:neg-amount={f.end_of_month_cents < 0}>{money0(f.end_of_month_cents)}</span>
+        </div>
+      {/if}
     </td>
     <td class="right num" class:up={(s.change_30d?.delta_cents ?? 0) > 0} class:down={(s.change_30d?.delta_cents ?? 0) < 0}>
       {s.change_30d && s.change_30d.delta_cents !== 0 ? signedMoney(s.change_30d.delta_cents) : "—"}
@@ -622,6 +630,7 @@
     display: inline-block; margin-top: 3px; font-size: 12px; color: var(--warn);
     border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 999px; padding: 0 7px; white-space: nowrap;
   }
+  .neg-amount { color: var(--bad); }
   .row-link { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
   .row-link:hover { text-decoration: underline; }
   /* En-tête de catégorie : bandeau teinté de la couleur de la catégorie, barre à gauche,

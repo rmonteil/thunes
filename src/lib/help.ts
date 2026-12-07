@@ -1313,7 +1313,7 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
 export const FORECAST_HELP = {
   forecast: {
     title: "Solde prévu",
-    text: "Le solde de tes comptes courants dans les 30 prochains jours. Thunes part du dernier solde connu, ajoute les opérations qui reviennent chaque mois (salaire, loyer, prélèvements, virements permanents) à leur date habituelle, et retire chaque jour tes dépenses courantes moyennes (carte, achats ponctuels).",
+    text: "Le solde de tes comptes courants dans les 30 prochains jours. Thunes part du dernier solde connu, ajoute tes opérations permanentes (Budget › Opérations permanentes) et celles qui reviennent chaque mois dans ton historique (salaire, loyer, prélèvements) à leur date, et retire chaque jour tes dépenses courantes moyennes (carte, achats ponctuels).",
     example: "Salaire de 2 500 € le 28, loyer de 900 € le 5, 1 000 € de courses par mois : le solde baisse d'environ 33 € par jour et remonte le 28.",
     where: "Plus ton historique d'opérations est complet (au moins 3 mois), plus la prévision est juste. Une opération exceptionnelle (impôt, gros achat) n'est pas prévue.",
   },
@@ -1325,6 +1325,71 @@ export const FORECAST_HELP = {
     title: "Découvert prévu",
     text: "Un compte passerait sous zéro avant la fin de la période. Le virement conseillé couvre le point le plus bas, arrondi aux 50 € supérieurs. C'est une estimation : vérifie le solde réel avant de virer.",
     example: "Solde au plus bas à −120 € le 24 : un virement de 150 € avant le 23 l'évite.",
+  },
+  balances: {
+    title: "Aujourd'hui, à venir, fin du mois",
+    text: "Aujourd'hui : le dernier solde connu du compte, plus les opérations passées depuis. À venir : ce qu'il restera une fois passées les opérations attendues d'ici la fin du mois (prélèvements, virements, salaire), comme le « solde à venir » de ta banque. Fin du mois : la prévision, qui retire en plus tes dépenses courantes (carte, courses).",
+    example: "1 500 € aujourd'hui, loyer de 900 € le 5 et salaire de 2 500 € le 28 : 3 100 € à venir ; avec 1 000 € de courses dans le mois, environ 2 100 € en fin de mois.",
+    where: "Ajoute tes opérations permanentes dans Budget › Opérations permanentes pour une prévision juste.",
+  },
+} satisfies Record<string, HelpEntry>;
+
+/** Opérations permanentes (Budget › Opérations permanentes). */
+export const STANDING_HELP = {
+  page: {
+    title: "Opérations permanentes",
+    text: "Ce qui revient à date fixe sur tes comptes : loyer, salaire, abonnements, assurances, impôts, virements vers ton épargne. Thunes s'en sert pour prévoir ton solde et t'avertir d'un découvert. Les échéances trimestrielles ou annuelles (taxe foncière, assurance auto) ne se devinent pas toutes seules : ajoute-les ici.",
+    example: "Loyer 900 € le 5 de chaque mois ; taxe foncière 1 200 € chaque 15 octobre ; assurance auto 180 € chaque trimestre.",
+    where: "Tes prélèvements sont sur tes relevés (« PRLV »), et ton échéancier d'impôts locaux sur impots.gouv.fr, espace particulier, rubrique Paiements.",
+  },
+  suggestions: {
+    title: "Repérées dans tes opérations",
+    text: "Des opérations vues au moins 3 mois, au même libellé et à un montant proche. Garde-les d'un clic pour pouvoir les modifier, les suspendre ou leur donner une date de fin. « Ce n'en est pas une » les fait disparaître pour de bon.",
+  },
+  account: {
+    title: "Compte",
+    text: "Le compte sur lequel l'opération passe (en général ton compte courant).",
+  },
+  label: {
+    title: "Nom",
+    text: "Le nom que tu verras partout dans Thunes.",
+    example: "Loyer, Taxe foncière, Assurance auto, Netflix.",
+  },
+  sens: {
+    title: "Je paie ou je reçois",
+    text: "« Je paie » pour une sortie d'argent (loyer, abonnement), « Je reçois » pour une entrée (salaire, pension, loyer que tu touches).",
+  },
+  amount: {
+    title: "Montant à chaque échéance",
+    text: "Le montant prélevé ou reçu à chaque fois, pas par mois. Pour un montant qui varie un peu (électricité), mets le montant habituel.",
+    example: "Assurance auto payée 180 € par trimestre : 180, rythme « Chaque trimestre ».",
+    where: "Sur ton relevé, ton contrat ou ton échéancier.",
+  },
+  frequency: {
+    title: "Rythme",
+    text: "Tous les combien l'opération revient. Le montant ramené au mois (1 200 € par an = 100 € par mois) sert au total en haut de la page.",
+  },
+  first_date: {
+    title: "Prochaine échéance (ou une passée)",
+    text: "Une date où l'opération passe : elle fixe le jour du mois et, pour un rythme trimestriel ou annuel, les mois concernés. Un 31 tombe le dernier jour des mois plus courts.",
+    example: "15/10/2026 en « Chaque année » : chaque 15 octobre.",
+  },
+  end_date: {
+    title: "Date de fin (facultative)",
+    text: "La dernière échéance : fin d'un crédit, d'un bail, d'un abonnement résilié. Laisse vide si elle continue.",
+  },
+  match_label: {
+    title: "Mot du libellé bancaire (facultatif)",
+    text: "Un mot qui figure dans le libellé de l'opération sur ton relevé. Thunes reconnaît ainsi qu'une échéance est passée, pour ne pas la compter deux fois. Vide : le nom est cherché, ou à défaut le montant exact.",
+    example: "« DGFIP » pour la taxe foncière, « AGENCE DUPONT » pour le loyer.",
+  },
+  category: {
+    title: "Catégorie",
+    text: "Le poste du budget de l'opération. Vide : la catégorie donnée par tes règles de classement.",
+  },
+  paused: {
+    title: "Suspendre",
+    text: "L'opération n'est plus prévue, mais reste dans la liste pour la reprendre plus tard (abonnement mis en pause, loyer pendant des travaux).",
   },
 } satisfies Record<string, HelpEntry>;
 

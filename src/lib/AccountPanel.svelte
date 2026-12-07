@@ -4,7 +4,7 @@
   import Seg from "./Seg.svelte";
   import Tabs from "./Tabs.svelte";
   import { frDate } from "./dates";
-  import { api, errorMessage, type Account, type AccountKind, type AccountMeta, type FeeEstimate, type Dismemberment as DM, type Valuation } from "./api";
+  import { api, errorMessage, type Forecast, type Account, type AccountKind, type AccountMeta, type FeeEstimate, type Dismemberment as DM, type Valuation } from "./api";
   import type { AccountHistory, HistoryMovement, HistoryOrigin, ReconcileOverview, ReconcileStatus } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import DocumentList from "./DocumentList.svelte";
@@ -16,7 +16,7 @@
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
   import Help from "./Help.svelte";
-  import { RECONCILE_HELP } from "./help";
+  import { FORECAST_HELP, RECONCILE_HELP } from "./help";
   import { checkDeposit, checkFee, checkInvestedTrend, checkValuation, largestDeposit } from "./checks";
   import { cumulatePreview, firstDrop, investedAt, investedNeighbours, isEstimated } from "./valuations";
   import { go, nav as navState, openCrypto, openImport, openLifeClause, openOperations } from "./nav.svelte";
@@ -25,10 +25,21 @@
 
   let {
     account,
+    forecast = null,
     onChanged,
     onEdit,
     onClose,
-  }: { account: Account; onChanged: () => void; onEdit: () => void; onClose: () => void } = $props();
+  }: {
+    account: Account;
+    /** Solde prévu (moteur unique `finance::forecast`) : soldes à venir et opérations attendues des comptes courants. */
+    forecast?: Forecast | null;
+    onChanged: () => void;
+    onEdit: () => void;
+    onClose: () => void;
+  } = $props();
+  const fc = $derived(forecast?.available ? forecast.accounts.find((a) => a.account_id === account.id) ?? null : null);
+  const upcoming = $derived(forecast?.events.filter((e) => e.account_id === account.id) ?? []);
+  const dayShort = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 
   // La fiche parle dans la devise du compte (dollars, francs suisses…) ; l'équivalent
   // en euros au taux BCE est affiché à côté (moteur unique `thunes_core::fx`).
@@ -632,6 +643,13 @@
           {/if}
         </div>
       {/if}
+      {#if fc}
+        <div class="balances">
+          <div><span class="muted">À venir <Help entry={FORECAST_HELP.balances} /></span><b class="num" class:down={fc.after_upcoming_cents < 0}>{money0(fc.after_upcoming_cents)}</b><span class="muted">après les opérations prévues d'ici la fin du mois</span></div>
+          <div><span class="muted">Fin du mois</span><b class="num" class:down={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b><span class="muted">avec tes dépenses courantes</span></div>
+        </div>
+        {#if fc.overdraft}<div class="stale small-note">⚠ Découvert probable le {dayShort(fc.overdraft.date)} : un virement de {money0(fc.overdraft.top_up_cents)} l'éviterait.</div>{/if}
+      {/if}
       {#if gain}
         <div class="gain num" class:up={gain.delta > 0} class:down={gain.delta < 0}>
           {signedMoney(gain.delta)}{gain.pct !== null ? ` (${percent(gain.pct)})` : ""}
@@ -650,6 +668,27 @@
   {#if chartPoints.length > 1}
     <Chart {option} height="140px" />
     {#if showInvestedLine}<p class="legend muted"><span class="swatch" style:background={color}></span>Valeur <span class="swatch dashed"></span>Total versé</p>{/if}
+  {/if}
+
+  {#if fc}
+    <SheetSection title="Opérations à venir" id="upcoming" collapsible open={false} summary={upcoming.length ? `${upcoming.length} d'ici le ${dayShort(upcoming[upcoming.length - 1].date)}` : "aucune"}>
+      {#if upcoming.length}
+        <table class="upcoming">
+          <tbody>
+            {#each upcoming.slice(0, 8) as e, i (i)}
+              <tr>
+                <td class="muted nowrap">{dayShort(e.date)}{e.late ? " (en retard)" : ""}</td>
+                <td>{e.label}</td>
+                <td class="num right" class:up={e.amount_cents > 0}>{signedMoney(e.amount_cents)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {:else}
+        <p class="muted small-note">Aucune opération attendue d'ici le {forecast?.horizon_end ? dayShort(forecast.horizon_end) : "mois prochain"}.</p>
+      {/if}
+      <button class="bridge" onclick={() => { onClose(); go("budget", "permanentes"); }}>Mes opérations permanentes</button>
+    </SheetSection>
   {/if}
 
   {#if account.kind === "crypto"}
@@ -996,6 +1035,12 @@
   header { display: flex; justify-content: space-between; align-items: flex-start; }
   .kind { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; }
   .value { font-size: 26px; font-weight: 600; margin-top: 6px; }
+  .balances { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; font-size: 12px; }
+  .balances > div { display: flex; flex-direction: column; gap: 2px; }
+  .balances b { font-size: 16px; }
+  .upcoming { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .upcoming td { padding: 4px 0; }
+  .upcoming .right { text-align: right; }
   .fx { color: var(--text-secondary); }
   .add { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
   .add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

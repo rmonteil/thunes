@@ -14,6 +14,7 @@
     type OperationsOverview,
     type RuleSuggestion,
     type Scope,
+    type ForecastEvent,
   } from "./api";
   import Seg from "./Seg.svelte";
   import ReviewBox from "./ReviewBox.svelte";
@@ -25,7 +26,7 @@
   import { OPS_HELP } from "./help";
   import { MATCH_KINDS, customKey, groupsFor, keyLabel, keyToCategory, keyToCustom, ruleGroups, ruleValue, suggestPattern } from "./financeLabels";
   import { date, money, moneyIn, parseEuros } from "./format";
-  import { nav, openAccount, openImport } from "./nav.svelte";
+  import { go, nav, openAccount, openImport } from "./nav.svelte";
 
   let {
     scope = null,
@@ -177,6 +178,26 @@
       misreadBusy = false;
     }
   }
+
+  // Opérations à venir (moteur unique du solde prévu : opérations permanentes et
+  // séries détectées), en grisé en haut de la liste quand elle part d'aujourd'hui.
+  let events = $state<ForecastEvent[]>([]);
+  $effect(() => {
+    void version;
+    const sc = scope ? ($state.snapshot(scope) as Scope) : null;
+    api.financeIndicators(sc).then((i) => (events = i.forecast.available ? i.forecast.events : [])).catch(() => (events = []));
+  });
+  const upcoming = $derived.by(() => {
+    if (offset !== 0 || sort !== "date_desc" || category || tag || range().to !== null) return [];
+    const t = text.trim().toLowerCase();
+    return events
+      .filter((e) => !accountIds.length || accountIds.includes(e.account_id))
+      .filter((e) => direction === "tout" || (direction === "credits") === e.amount_cents > 0)
+      .filter((e) => !t || e.label.toLowerCase().includes(t));
+  });
+  /** Les plus proches d'abord : 6 par défaut, toutes sur demande ; la plus lointaine en haut. */
+  let allUpcoming = $state(false);
+  const shownUpcoming = $derived((allUpcoming ? upcoming : upcoming.slice(0, 6)).slice().reverse());
 
   let seq = 0;
   async function load() {
@@ -633,6 +654,20 @@
           </tr>
         </thead>
         <tbody>
+          {#if upcoming.length > 6}
+            <tr class="upcoming"><td></td><td colspan="5"><button class="note-btn has" onclick={() => (allUpcoming = !allUpcoming)}>{allUpcoming ? "N'afficher que les 6 prochaines opérations à venir" : `Voir les ${upcoming.length - 6} autres opérations à venir, jusqu'au ${date(upcoming[upcoming.length - 1].date)}`}</button></td></tr>
+          {/if}
+          {#each shownUpcoming as e, i (i)}
+            <tr class="upcoming" title="Opération attendue, pas encore passée sur le compte">
+              <td></td>
+              <td class="nowrap">{date(e.date)}</td>
+              <td class="acc"><button class="acc-link" onclick={() => openAccount(e.account_id)}>{accountName(e.account_id)}</button></td>
+              <td class="label"><span>{e.label}</span> <span class="tag-soon">{e.late ? "en retard" : "à venir"}</span>
+                {#if e.standing_id !== null}<button class="note-btn" title="Modifier dans les opérations permanentes" onclick={() => go("budget", "permanentes")}>opération permanente</button>{:else}<button class="note-btn" title="Repérée dans ton historique : garde-la comme opération permanente pour la modifier" onclick={() => go("budget", "permanentes")}>repérée chaque mois</button>{/if}</td>
+              <td class="muted small">{keyLabel(ruleValue(e.category))}</td>
+              <td class="num" class:pos={e.amount_cents > 0}>{money(e.amount_cents)}</td>
+            </tr>
+          {/each}
           {#each data.operations as o (o.id)}
             <tr class:internal={o.category_key === "interne"} class:open={splitting === o.id}>
               <td><input type="checkbox" checked={selected.has(o.id)} onchange={() => toggle(o.id)} aria-label="Sélectionner" /></td>
@@ -758,6 +793,9 @@
   .label { max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .acc { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
   tr.internal td { opacity: 0.55; }
+  tr.upcoming td { color: var(--text-muted); font-style: italic; }
+  tr.upcoming .acc-link { color: inherit; }
+  .tag-soon { font-style: normal; font-size: 11px; border: 1px dashed var(--border); border-radius: 10px; padding: 0 6px; margin-left: 4px; }
   .cat { padding: 3px 6px; font-size: 12px; max-width: 190px; }
   .cat.unknown { border-color: var(--series-4); }
   .cat.manual { border-color: var(--accent); }

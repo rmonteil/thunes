@@ -24,6 +24,7 @@ mod reconcile;
 mod retirement;
 mod salary;
 mod securities;
+mod standing;
 mod sync;
 
 use std::path::PathBuf;
@@ -849,6 +850,12 @@ pub fn run() {
             projects::add_to_project,
             projects::set_project_done,
             projects::project_checks,
+            standing::standing_overview,
+            standing::list_standing_orders,
+            standing::save_standing_order,
+            standing::delete_standing_order,
+            standing::dismiss_standing_suggestion,
+            standing::standing_checks,
             salary::save_payslip,
             salary::delete_payslip,
             salary::payslip_checks,
