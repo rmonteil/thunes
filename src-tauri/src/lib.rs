@@ -41,10 +41,13 @@ use thunes_core::people::Scope;
 use thunes_core::realestate::{Property, PropertyReport};
 use thunes_core::store::{Commune, MarketImport};
 use thunes_core::vault::VaultPaths;
+use thunes_core::vaults::{VaultEntry, Vaults};
 use thunes_core::{Error, Result, Store};
 
 pub(crate) struct AppState {
-    paths: VaultPaths,
+    vaults: Vaults,
+    /// Coffre ouvert (ou en cours d'ouverture) ; `None` tant qu'aucun n'est choisi.
+    current: Mutex<Option<VaultEntry>>,
     store: Mutex<Option<Store>>,
 }
 
@@ -60,61 +63,252 @@ impl AppState {
     pub(crate) fn is_unlocked(&self) -> bool {
         self.store.lock().expect("verrou empoisonné").is_some()
     }
+
+    pub(crate) fn vaults(&self) -> &Vaults {
+        &self.vaults
+    }
+
+    /// Coffre ouvert en ce moment.
+    pub(crate) fn current(&self) -> Option<VaultEntry> {
+        self.current.lock().expect("verrou empoisonné").clone()
+    }
+
+    /// Fichiers du coffre ouvert.
+    fn paths(&self) -> Result<VaultPaths> {
+        self.current()
+            .map(|e| self.vaults.paths(&e))
+            .ok_or_else(|| Error::Invalid("coffre verrouillé".into()))
+    }
+
+    /// État de test : un coffre déjà ouvert, rangé à la racine de son dossier.
+    #[cfg(test)]
+    pub(crate) fn opened_for_test(paths: &VaultPaths, store: Store) -> Self {
+        let dir = paths.db.parent().expect("dossier du coffre");
+        Self {
+            vaults: Vaults::new(dir),
+            current: Mutex::new(Some(VaultEntry {
+                id: thunes_core::vaults::MAIN_ID.into(),
+                name: thunes_core::vaults::MAIN_NAME.into(),
+                ..Default::default()
+            })),
+            store: Mutex::new(Some(store)),
+        }
+    }
+
+    /// Dossier du coffre ouvert (agenda des rappels, fichiers de travail).
+    pub(crate) fn vault_dir(&self) -> Option<PathBuf> {
+        self.current().map(|e| self.vaults.dir(&e))
+    }
+}
+
+#[derive(Serialize)]
+struct VaultView {
+    id: String,
+    name: String,
+    demo: bool,
+    created: Option<String>,
+    last_opened: Option<String>,
+    locked_reminders: bool,
+    /// Dossier du coffre, pour « Afficher le dossier ».
+    location: PathBuf,
+}
+
+impl VaultView {
+    fn of(vaults: &Vaults, e: &VaultEntry) -> Self {
+        Self {
+            id: e.id.clone(),
+            name: e.name.clone(),
+            demo: e.demo,
+            created: e.created.clone(),
+            last_opened: e.last_opened.clone(),
+            locked_reminders: e.locked_reminders,
+            location: vaults.dir(e),
+        }
+    }
 }
 
 #[derive(Serialize)]
 struct VaultStatus {
+    /// Au moins un coffre existe sur cet ordinateur.
     exists: bool,
     unlocked: bool,
-    location: PathBuf,
+    /// Coffre ouvert, sinon le dernier ouvert (proposé en premier).
+    vault: Option<VaultView>,
+    vaults: Vec<VaultView>,
+    demo_password: &'static str,
 }
 
 #[tauri::command]
 fn vault_status(state: State<'_, AppState>) -> VaultStatus {
+    let reg = state.vaults.load();
+    let unlocked = state.is_unlocked();
+    let current = if unlocked { state.current() } else { None };
+    let shown = current.or_else(|| reg.last.as_deref().and_then(|l| reg.get(l)).cloned());
     VaultStatus {
-        exists: state.paths.exists(),
-        unlocked: state.store.lock().expect("verrou empoisonné").is_some(),
-        location: state.paths.db.clone(),
+        exists: !reg.vaults.is_empty(),
+        unlocked,
+        vault: shown.map(|e| VaultView::of(&state.vaults, &e)),
+        vaults: reg
+            .vaults
+            .iter()
+            .map(|e| VaultView::of(&state.vaults, e))
+            .collect(),
+        demo_password: thunes_core::demo::PASSWORD,
     }
 }
 
-/// Crée ou ouvre le coffre. La dérivation de clé (Argon2id) est volontairement
+/// Le coffre est ouvert : on le retient comme coffre courant.
+fn opened(app: &AppHandle, state: &AppState, entry: &VaultEntry, store: Store) {
+    // Le coffre précédent est fermé avant que le nouveau ne devienne courant.
+    *state.store.lock().expect("verrou empoisonné") = None;
+    let entry = state
+        .vaults
+        .touch(&entry.id)
+        .unwrap_or_else(|_| entry.clone());
+    *state.current.lock().expect("verrou empoisonné") = Some(entry);
+    *state.store.lock().expect("verrou empoisonné") = Some(store);
+    background::after_unlock(app);
+}
+
+/// Ouvre un coffre existant. La dérivation de clé (Argon2id) est volontairement
 /// lente : on la fait hors du thread principal.
 #[tauri::command]
 async fn unlock(
     app: AppHandle,
     state: State<'_, AppState>,
+    id: String,
     password: String,
-    create: bool,
 ) -> Result<()> {
-    let paths = state.paths.clone();
+    let entry = state.vaults.get(&id)?;
+    let paths = state.vaults.paths(&entry);
     let store = tauri::async_runtime::spawn_blocking(move || {
         let password = zeroize::Zeroizing::new(password);
-        if create {
-            Store::create(&paths, &password)
-        } else {
-            Store::open(&paths, &password)
-        }
+        Store::open(&paths, &password)
     })
     .await
     .map_err(|e| Error::Invalid(e.to_string()))??;
-    *state.store.lock().expect("verrou empoisonné") = Some(store);
-    background::after_unlock(&app);
+    opened(&app, &state, &entry, store);
     Ok(())
+}
+
+/// Crée un nouveau coffre vide (le premier va à la racine, comme avant), puis l'ouvre.
+#[tauri::command]
+async fn create_vault(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    password: String,
+) -> Result<()> {
+    if password.chars().count() < thunes_core::vault::MIN_PASSWORD_LEN {
+        return Err(Error::PasswordTooShort(
+            thunes_core::vault::MIN_PASSWORD_LEN,
+        ));
+    }
+    let entry = state.vaults.add_first(&name)?;
+    let paths = state.vaults.paths(&entry);
+    let created = tauri::async_runtime::spawn_blocking(move || {
+        let password = zeroize::Zeroizing::new(password);
+        Store::create(&paths, &password)
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()));
+    match created {
+        Ok(Ok(store)) => {
+            opened(&app, &state, &entry, store);
+            Ok(())
+        }
+        Ok(Err(e)) | Err(e) => {
+            state.vaults.forget(&entry.id);
+            Err(e)
+        }
+    }
+}
+
+/// Crée un coffre de démonstration (foyer fictif, mot de passe connu) et l'ouvre.
+#[tauri::command]
+async fn create_demo_vault(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    let name = state.vaults.free_name("Démonstration");
+    let entry = state.vaults.add(&name, true)?;
+    let paths = state.vaults.paths(&entry);
+    let created = tauri::async_runtime::spawn_blocking(move || {
+        let store = Store::create(&paths, thunes_core::demo::PASSWORD)?;
+        thunes_core::demo::populate(&store, Local::now().date_naive())?;
+        Ok::<_, Error>(store)
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()));
+    match created {
+        Ok(Ok(store)) => {
+            opened(&app, &state, &entry, store);
+            Ok(())
+        }
+        Ok(Err(e)) | Err(e) => {
+            // Coffre à moitié rempli : on n'en garde rien.
+            let _ = state.vaults.delete(&entry.id);
+            state.vaults.forget(&entry.id);
+            Err(e)
+        }
+    }
+}
+
+#[tauri::command]
+fn rename_vault(state: State<'_, AppState>, id: String, name: String) -> Result<()> {
+    let e = state.vaults.rename(&id, &name)?;
+    let mut cur = state.current.lock().expect("verrou empoisonné");
+    if cur.as_ref().is_some_and(|c| c.id == id) {
+        *cur = Some(e);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_vault_reminders(state: State<'_, AppState>, id: String, on: bool) -> Result<()> {
+    let e = state.vaults.set_locked_reminders(&id, on)?;
+    let mut cur = state.current.lock().expect("verrou empoisonné");
+    if cur.as_ref().is_some_and(|c| c.id == id) {
+        *cur = Some(e);
+    }
+    Ok(())
+}
+
+/// Supprime un coffre fermé. Garde-fou : son nom retapé à l'identique.
+#[tauri::command]
+fn delete_vault(state: State<'_, AppState>, id: String, confirm: String) -> Result<()> {
+    let entry = state.vaults.get(&id)?;
+    if state.is_unlocked() && state.current().is_some_and(|c| c.id == id) {
+        return Err(Error::Invalid(
+            "Ce coffre est ouvert : verrouille-le d'abord.".into(),
+        ));
+    }
+    if confirm.trim().to_lowercase() != entry.name.to_lowercase() {
+        return Err(Error::Invalid(format!(
+            "Pour confirmer, retape exactement le nom du coffre : « {} ».",
+            entry.name
+        )));
+    }
+    state.vaults.delete(&id)
 }
 
 /// Écrit une sauvegarde chiffrée dans le dossier Documents et renvoie son chemin.
 #[tauri::command]
 fn export_backup(app: AppHandle, state: State<'_, AppState>) -> Result<PathBuf> {
-    let bytes = state.with_store(|s| s.backup_bytes(&state.paths))?;
+    let paths = state.paths()?;
+    let bytes = state.with_store(|s| s.backup_bytes(&paths))?;
     let dir = app
         .path()
         .document_dir()
         .or_else(|_| app.path().home_dir())
         .map_err(|e| Error::Invalid(e.to_string()))?;
     std::fs::create_dir_all(&dir)?;
+    // Plusieurs coffres : le nom du coffre dans celui du fichier.
+    let label = match state.current() {
+        Some(e) if state.vaults.load().vaults.len() > 1 => {
+            format!("-{}", thunes_core::vaults::slug(&e.name))
+        }
+        _ => String::new(),
+    };
     let path = dir.join(format!(
-        "thunes-sauvegarde-{}.thunes",
+        "thunes-sauvegarde{label}-{}.thunes",
         Local::now().format("%Y-%m-%d")
     ));
     std::fs::write(&path, bytes)?;
@@ -127,24 +321,35 @@ fn last_backup(state: State<'_, AppState>) -> Result<Option<String>> {
     state.with_store(|s| s.get_setting("last_backup"))
 }
 
-/// Remplace le coffre par une sauvegarde (vérifiée avec son mot de passe), puis l'ouvre.
+/// Restaure une sauvegarde (vérifiée avec son mot de passe) dans un nouveau
+/// coffre, puis l'ouvre. Aucun coffre existant n'est touché.
 #[tauri::command]
 async fn restore_backup(
+    app: AppHandle,
     state: State<'_, AppState>,
     bytes: Vec<u8>,
     password: String,
+    name: String,
 ) -> Result<()> {
-    *state.store.lock().expect("verrou empoisonné") = None;
-    let paths = state.paths.clone();
-    let store = tauri::async_runtime::spawn_blocking(move || {
+    let entry = state.vaults.add_first(&name)?;
+    let paths = state.vaults.paths(&entry);
+    let restored = tauri::async_runtime::spawn_blocking(move || {
         let password = zeroize::Zeroizing::new(password);
         thunes_core::vault::restore_backup(&paths, &bytes, &password)?;
         Store::open(&paths, &password)
     })
     .await
-    .map_err(|e| Error::Invalid(e.to_string()))??;
-    *state.store.lock().expect("verrou empoisonné") = Some(store);
-    Ok(())
+    .map_err(|e| Error::Invalid(e.to_string()));
+    match restored {
+        Ok(Ok(store)) => {
+            opened(&app, &state, &entry, store);
+            Ok(())
+        }
+        Ok(Err(e)) | Err(e) => {
+            state.vaults.forget(&entry.id);
+            Err(e)
+        }
+    }
 }
 
 /// Change le mot de passe du coffre : copie re-chiffrée, remplacement, réouverture.
@@ -152,10 +357,10 @@ async fn restore_backup(
 async fn change_password(state: State<'_, AppState>, old: String, new: String) -> Result<()> {
     let old = zeroize::Zeroizing::new(old);
     let new = zeroize::Zeroizing::new(new);
-    state.with_store(|s| s.prepare_rekey(&state.paths, &old, &new))?;
+    let paths = state.paths()?;
+    state.with_store(|s| s.prepare_rekey(&paths, &old, &new))?;
     // Le coffre doit être fermé pour remplacer ses fichiers.
     *state.store.lock().expect("verrou empoisonné") = None;
-    let paths = state.paths.clone();
     let store = tauri::async_runtime::spawn_blocking(move || {
         thunes_core::vault::finish_rekey(&paths)?;
         Store::open(&paths, &new)
@@ -478,7 +683,8 @@ pub fn run() {
             // ~/.local/share/fr.thunes.app sous Ubuntu
             let dir = app.path().app_data_dir()?;
             app.manage(AppState {
-                paths: VaultPaths::in_dir(&dir),
+                vaults: Vaults::new(&dir),
+                current: Mutex::new(None),
                 store: Mutex::new(None),
             });
             // Copies en clair de documents ouverts lors d'une session précédente.
@@ -490,6 +696,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             vault_status,
             unlock,
+            create_vault,
+            create_demo_vault,
+            rename_vault,
+            set_vault_reminders,
+            delete_vault,
             lock,
             export_backup,
             last_backup,

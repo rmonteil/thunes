@@ -131,20 +131,39 @@ impl Background {
         *self.prefs.lock().expect("verrou empoisonné") = prefs;
         Ok(())
     }
+}
 
-    fn agenda(&self) -> Agenda {
-        std::fs::read_to_string(self.dir.join(AGENDA_FILE))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
-    }
+/// Agenda des jours de rappel d'un coffre, rangé dans son dossier : chaque
+/// coffre a le sien.
+fn agenda_in(dir: &Path) -> Agenda {
+    std::fs::read_to_string(dir.join(AGENDA_FILE))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
 
-    fn save_agenda(&self, a: &Agenda) {
-        let _ = std::fs::create_dir_all(&self.dir);
-        let _ = write_atomic(
-            &self.dir.join(AGENDA_FILE),
-            &serde_json::to_vec(a).expect("JSON"),
-        );
+fn save_agenda_in(dir: &Path, a: &Agenda) {
+    let _ = std::fs::create_dir_all(dir);
+    let _ = write_atomic(
+        &dir.join(AGENDA_FILE),
+        &serde_json::to_vec(a).expect("JSON"),
+    );
+}
+
+/// Dossier du coffre ouvert, sinon du dernier ouvert.
+fn current_dir(app: &AppHandle) -> Option<PathBuf> {
+    let state = app.state::<AppState>();
+    state.vault_dir().or_else(|| {
+        let reg = state.vaults().load();
+        let last = reg.last.as_deref()?;
+        reg.get(last).map(|e| state.vaults().dir(e))
+    })
+}
+
+impl Background {
+    /// Nouveau coffre ouvert : les rappels calculés pour l'autre ne valent plus.
+    pub fn forget_days(&self) {
+        self.days.lock().expect("verrou empoisonné").clear();
     }
 
     fn tray_active(&self) -> bool {
@@ -361,7 +380,10 @@ fn reminders_unlocked(app: &AppHandle, now: DateTime<Local>, silent: bool) -> Re
         Ok((message, days))
     })?;
     let bg = app.state::<Background>();
-    let mut agenda = bg.agenda();
+    let dir = state
+        .vault_dir()
+        .ok_or_else(|| Error::Invalid("coffre verrouillé".into()))?;
+    let mut agenda = agenda_in(&dir);
     agenda.dates = reminders::agenda_dates(&days, &muted);
     *bg.days.lock().expect("verrou empoisonné") = days;
     // Ce qui vient d'être dit en détail n'a pas à être redit coffre verrouillé.
@@ -369,27 +391,58 @@ fn reminders_unlocked(app: &AppHandle, now: DateTime<Local>, silent: bool) -> Re
         .notified
         .retain(|d| (today - *d).num_days() <= reminders::HORIZON_DAYS);
     agenda.notified.insert(today);
-    bg.save_agenda(&agenda);
+    save_agenda_in(&dir, &agenda);
     if let Some((title, body)) = message {
         notify(app, &title, &body, true);
     }
     Ok(())
 }
 
-/// Coffre verrouillé : seulement « un rappel t'attend », d'après l'agenda.
-fn reminders_locked(app: &AppHandle, today: NaiveDate) {
-    let bg = app.state::<Background>();
-    let mut agenda = bg.agenda();
-    if let Some(day) = agenda.locked_due(today) {
-        agenda.notified.insert(day);
-        bg.save_agenda(&agenda);
-        notify(
-            app,
-            "Thunes : un rappel t'attend",
-            "Ouvre Thunes pour le voir. Tes données restent chiffrées tant que le coffre est verrouillé : le sujet ne s'affiche qu'après le mot de passe.",
-            false,
-        );
+/// Coffre verrouillé : seulement « un rappel t'attend », d'après l'agenda de
+/// chaque coffre qui le demande (pas les coffres de démonstration). Avec
+/// plusieurs coffres, la notification dit lequel ouvrir (son nom n'est pas
+/// secret : l'écran d'ouverture l'affiche déjà).
+/// Coffre ouvert, les autres coffres fermés gardent ce régime (`except`).
+fn reminders_locked(app: &AppHandle, today: NaiveDate, except: Option<&str>) {
+    let state = app.state::<AppState>();
+    let reg = state.vaults().load();
+    let several = reg.vaults.len() > 1;
+    let mut due: Vec<String> = vec![];
+    for e in reg
+        .vaults
+        .iter()
+        .filter(|e| e.locked_reminders && Some(e.id.as_str()) != except)
+    {
+        let dir = state.vaults().dir(e);
+        let mut agenda = agenda_in(&dir);
+        if let Some(day) = agenda.locked_due(today) {
+            agenda.notified.insert(day);
+            save_agenda_in(&dir, &agenda);
+            due.push(e.name.clone());
+        }
     }
+    if due.is_empty() {
+        return;
+    }
+    let title = if !several {
+        "Thunes : un rappel t'attend".to_string()
+    } else if due.len() == 1 {
+        format!("Thunes : un rappel t'attend dans « {} »", due[0])
+    } else {
+        format!(
+            "Thunes : des rappels t'attendent dans {}",
+            due.iter()
+                .map(|n| format!("« {n} »"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    notify(
+        app,
+        &title,
+        "Ouvre Thunes pour le voir. Tes données restent chiffrées tant que le coffre est verrouillé : le sujet ne s'affiche qu'après le mot de passe.",
+        false,
+    );
 }
 
 // ------------------------------------------------------------------ synchronisation
@@ -475,8 +528,12 @@ fn tick(app: &AppHandle) {
         if let Err(e) = reminders_unlocked(app, now, !prefs.reminders || quiet(now)) {
             eprintln!("Thunes : rappels non calculés ({e})");
         }
+        if prefs.reminders && !quiet(now) {
+            let open = app.state::<AppState>().current().map(|e| e.id);
+            reminders_locked(app, now.date_naive(), open.as_deref());
+        }
     } else if prefs.reminders && !quiet(now) {
-        reminders_locked(app, now.date_naive());
+        reminders_locked(app, now.date_naive(), None);
     }
 }
 
@@ -501,6 +558,7 @@ pub fn setup(app: &AppHandle) {
 
 /// Après le déverrouillage : rappels du jour sans attendre le prochain passage.
 pub fn after_unlock(app: &AppHandle) {
+    app.state::<Background>().forget_days();
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(20));
@@ -536,7 +594,9 @@ pub fn background_settings(app: AppHandle, bg: State<'_, Background>) -> Backgro
             .lock()
             .expect("verrou empoisonné")
             .map(|d| d.to_rfc3339()),
-        next_reminder: bg.agenda().dates.range(today..).next().copied(),
+        next_reminder: current_dir(&app)
+            .map(|d| agenda_in(&d))
+            .and_then(|a| a.dates.range(today..).next().copied()),
         next_by_family: reminders::next_by_family(&bg.days.lock().expect("verrou empoisonné")),
     }
 }
@@ -556,10 +616,10 @@ pub fn set_background_settings(
     })?;
     // Familles coupées ou rétablies : l'agenda du coffre verrouillé suit tout de suite.
     let days = bg.days.lock().expect("verrou empoisonné").clone();
-    if !days.is_empty() {
-        let mut agenda = bg.agenda();
+    if let (false, Some(dir)) = (days.is_empty(), app.state::<AppState>().vault_dir()) {
+        let mut agenda = agenda_in(&dir);
         agenda.dates = reminders::agenda_dates(&days, &muted);
-        bg.save_agenda(&agenda);
+        save_agenda_in(&dir, &agenda);
     }
     apply_tray(&app);
     Ok(background_settings(app.clone(), bg))

@@ -50,6 +50,7 @@
     { id: "a-budget", group: "Actions", label: "Modifier mon budget", hint: "revenus, dépenses prévues", run: () => openBudgetEditor() },
     { id: "a-discreet", group: "Actions", label: "Mode discret : masquer ou montrer les montants", hint: "Ctrl+Maj+M · cacher les soldes pour montrer l'écran", run: () => onAction("discreet") },
     { id: "a-lock", group: "Actions", label: "Verrouiller le coffre", run: () => onAction("lock") },
+    { id: "a-vault", group: "Actions", label: "Changer de coffre ou en créer un", hint: "un coffre par profil : toi, un proche, un essai, la démonstration", run: () => onAction("lock") },
   ];
 
   const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

@@ -375,10 +375,7 @@ mod tests {
 
     fn app_with(paths: VaultPaths, store: Store) -> tauri::App<tauri::test::MockRuntime> {
         let app = tauri::test::mock_app();
-        app.manage(AppState {
-            paths,
-            store: Mutex::new(Some(store)),
-        });
+        app.manage(AppState::opened_for_test(&paths, store));
         app
     }
 
