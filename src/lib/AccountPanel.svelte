@@ -5,17 +5,18 @@
   import Tabs from "./Tabs.svelte";
   import { frDate } from "./dates";
   import { api, errorMessage, type Forecast, type Account, type AccountKind, type AccountMeta, type FeeEstimate, type Dismemberment as DM, type Valuation } from "./api";
-  import type { AccountHistory, HistoryMovement, HistoryOrigin } from "./api";
+  import type { AccountHistory, HistoryMovement, HistoryOrigin, ReconcileOverview, ReconcileStatus } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import DocumentList from "./DocumentList.svelte";
   import Positions from "./Positions.svelte";
   import SheetSection from "./SheetSection.svelte";
+  import Reconcile from "./Reconcile.svelte";
   import { INVESTMENT_KINDS, KIND_LABELS, KIND_CATEGORY, categoryColorVar, date, isDebt, isForeign, money as moneyEur, money0 as money0Eur, moneyIn, parseEuros, percent, signedMoney as signedEur, today } from "./format";
   import type { ForeignAccount } from "./api";
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
   import Help from "./Help.svelte";
-  import { FORECAST_HELP } from "./help";
+  import { FORECAST_HELP, RECONCILE_HELP } from "./help";
   import { checkDeposit, checkFee, checkInvestedTrend, checkValuation, largestDeposit } from "./checks";
   import { cumulatePreview, firstDrop, investedAt, investedNeighbours, isEstimated } from "./valuations";
   import { go, nav as navState, openCrypto, openImport, openLifeClause, openOperations } from "./nav.svelte";
@@ -54,6 +55,10 @@
   let valuations = $state<Valuation[]>([]);
   /** Encours recalculé, soldes par mois et mouvements (moteur unique `thunes_core::history`). */
   let hist = $state<AccountHistory | null>(null);
+  /** Rapprochement bancaire : état de chaque mois (moteur unique `thunes_core::reconcile`). */
+  let reco = $state<ReconcileOverview | null>(null);
+  /** Mois ouvert pour le rapprocher (AAAA-MM). */
+  let recoMonth = $state<string | null>(null);
   let dm = $state<DM | null>(null);
   let hasDonation = $state(true);
   let newDate = $state(today());
@@ -194,6 +199,7 @@
       api.accountDismemberment(account.id),
       api.accountHistory(account.id).catch(() => null),
     ]);
+    loadReco();
     hasDonation = dm ? (await api.transmissionReport()).donations.some((d) => d.account_id === account.id) : true;
     if (!resetInputs) return;
     if (showFee || showOpened || showRate) meta = await api.accountMeta(account.id);
@@ -213,6 +219,12 @@
     if (["value", "invested", "deposit"].includes(f)) updateOpen = true;
     if (["fee", "opened", "interest_rate"].includes(f)) metaOpen = true;
     if (f === "history") historyOpen = true;
+    if (f.startsWith("reconcile:")) {
+      historyOpen = true;
+      historyTab = "soldes";
+      recoMonth = f.slice("reconcile:".length);
+      return;
+    }
     await tick();
     const el = panel?.querySelector<HTMLInputElement>(`[data-field="${f}"]`);
     if (!el) return;
@@ -310,6 +322,8 @@
   const historySummary = $derived(
     drop
       ? "⚠ total versé à corriger"
+      : reco?.to_review.length
+        ? `⚠ ${reco.to_review.length} mois rapproché${reco.to_review.length > 1 ? "s" : ""} à revoir`
       : hist?.mismatches.length
         ? `⚠ ${hist.mismatches.length} solde${hist.mismatches.length > 1 ? "s" : ""} à vérifier`
         : hist?.months.length
@@ -439,6 +453,17 @@
   }
   /** Comptes dont les opérations ont un sens (flux bancaires). */
   const hasOps = $derived(!!account.link_id || ["compte_courant", "livret_a", "ldds", "lep", "livret_jeune", "autre_livret", "cel"].includes(account.kind));
+  /** Le rapprochement a un sens pour un compte à opérations dont l'encours en découle. */
+  const reconcilable = $derived(hasOps && !!hist?.from_operations);
+  function loadReco() {
+    if (!reconcilable) return void (reco = null);
+    api.reconcileOverview(account.id).then((o) => (reco = o)).catch(() => (reco = null));
+  }
+  const recoStatus = (m: string): ReconcileStatus | null => reco?.months.find((x) => x.month === m)?.status ?? null;
+  const RECO_CHIP: Record<ReconcileStatus, string> = { a_rapprocher: "", en_cours: "en cours", rapproche: "✓ rapproché", a_revoir: "⚠ à revoir" };
+  function toggleReco(m: string) {
+    recoMonth = recoMonth === m ? null : m;
+  }
 
   async function addDeposit(e: SubmitEvent) {
     e.preventDefault();
@@ -868,17 +893,34 @@
       {/if}
       {#if hist?.months.length}
         <div class="list">
+          {#if reconcilable}
+            <p class="muted small-note reco-intro">
+              {reco?.followed ? "Clique sur un mois pour le rapprocher avec ton relevé." : "Tu tiens tes comptes au relevé près ? Clique sur un mois pour le comparer au relevé de ta banque et cocher les opérations."}
+              <Help entry={RECONCILE_HELP.reconcile} />
+            </p>
+          {/if}
           <div class="list-head muted"><span>Mois</span><span>{showInvestedLine ? "Solde · total versé" : "Solde"}</span></div>
           {#each hist.months as m (m.month)}
-            <div class="item month" title={ORIGIN_HELP[m.origin]}>
-              <span class="cap">{monthLabel(m.month)}</span>
+            {@const rs = reconcilable ? recoStatus(m.month) : null}
+            {#snippet monthRow()}
+              <span class="cap">{monthLabel(m.month)}{#if rs && RECO_CHIP[rs]}<span class="chip reco-chip" class:ok={rs === "rapproche"} class:warn={rs === "a_revoir"}>{RECO_CHIP[rs]}</span>{/if}</span>
               <span class="num right">{m.origin === "estime" ? "≈ " : ""}{money(m.value_cents)}</span>
               <span class="muted small-note">{isMonthEnd(m.date) ? "" : `au ${date(m.date)} · `}{ORIGIN_LABELS[m.origin]}</span>
               <span class="small-note right">
                 {#if m.change_cents}<span class="num" class:up={m.change_cents > 0} class:down={m.change_cents < 0}>{signedMoney(m.change_cents)}</span>{/if}
                 {#if showInvestedLine && m.invested_cents !== null}<span class="muted num">{m.change_cents ? " · " : ""}versé {money0(m.invested_cents)}</span>{/if}
               </span>
-            </div>
+            {/snippet}
+            {#if rs}
+              <button type="button" class="item month clickable" class:open={recoMonth === m.month} title="Comparer ce mois au relevé de ta banque"
+                onclick={() => toggleReco(m.month)} aria-expanded={recoMonth === m.month}>{@render monthRow()}</button>
+            {:else}
+              <div class="item month" title={ORIGIN_HELP[m.origin]}>{@render monthRow()}</div>
+            {/if}
+            {#if recoMonth === m.month && rs}
+              <Reconcile accountId={account.id} month={m.month} label={monthLabel(m.month)} {money} currency={curSuffix}
+                onChanged={() => { load(false); onChanged(); }} onClose={() => (recoMonth = null)} />
+            {/if}
           {/each}
         </div>
         {#if hist.from_operations}
@@ -1045,6 +1087,13 @@
   .bridge-actions { display: flex; gap: 6px; flex-wrap: wrap; }
   /* Historique : solde mois par mois et mouvements, en deux onglets séparés. */
   .month .cap { text-transform: capitalize; }
+  button.month { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; }
+  .month.clickable { cursor: pointer; }
+  .month.open { background: var(--surface-2); }
+  .reco-chip { margin-left: 6px; text-transform: none; font-size: 10px; padding: 0 6px; }
+  .reco-chip.ok { color: var(--positive, var(--accent)); }
+  .reco-chip.warn { color: var(--warn); border-color: var(--warn); }
+  .reco-intro { display: flex; align-items: center; gap: 4px; margin: 0 0 4px; }
   .month { row-gap: 0; }
   .month .right { text-align: right; margin-top: 0; }
   .month .small-note { margin-top: 0; }

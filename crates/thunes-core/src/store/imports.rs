@@ -292,6 +292,7 @@ impl Store {
     /// Une opération que la banque a transmise depuis (rattachée à l'import,
     /// même montant) reste : elle redevient une opération de la banque.
     pub fn undo_import(&self, import_id: i64) -> Result<()> {
+        self.check_import_unlocked(import_id)?;
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "UPDATE operations SET import_id = NULL, source = 'banque' WHERE import_id = ?1 AND external_id IS NOT NULL",
