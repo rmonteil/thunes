@@ -1271,7 +1271,7 @@ export interface Wealth {
 export type Source = "operations" | "patrimoine" | "budget" | "aucune";
 
 /** Opération attendue dans la prévision de solde. */
-export interface ForecastEvent { date: string; account_id: number; label: string; amount_cents: number; category: OpCategory; late: boolean }
+export interface ForecastEvent { date: string; account_id: number; label: string; amount_cents: number; category: OpCategory; late: boolean; standing_id: number | null }
 export interface Overdraft {
   account_id: number;
   account_name: string;
@@ -1288,6 +1288,8 @@ export interface AccountForecast {
   balance_date: string;
   stale: boolean;
   end_of_month_cents: number;
+  /** Solde après les opérations attendues d'ici la fin du mois, sans les dépenses courantes. */
+  after_upcoming_cents: number;
   in_30_days_cents: number;
   lowest_cents: number;
   lowest_date: string;
@@ -1303,6 +1305,7 @@ export interface Forecast {
   daily: { date: string; balance_cents: number }[];
   balance_cents: number;
   end_of_month_cents: number;
+  after_upcoming_cents: number;
   in_30_days_cents: number;
   events: ForecastEvent[];
   everyday_monthly_cents: number;
@@ -2089,6 +2092,12 @@ export const api = {
   salaryOverview: (scope: Scope | null = null) => invoke<SalaryOverview>("salary_overview", { scope }),
   projectsOverview: (scope: Scope | null = null) => invoke<ProjectsSummary>("projects_overview", { scope }),
   saveProject: (project: Project) => invoke<number>("save_project", { project }),
+  standingOverview: () => invoke<StandingOverview>("standing_overview"),
+  listStandingOrders: () => invoke<StandingOrder[]>("list_standing_orders"),
+  saveStandingOrder: (order: StandingOrder) => invoke<number>("save_standing_order", { order }),
+  deleteStandingOrder: (id: number) => invoke<void>("delete_standing_order", { id }),
+  dismissStandingSuggestion: (key: string) => invoke<void>("dismiss_standing_suggestion", { key }),
+  standingChecks: (order: StandingOrder) => invoke<string[]>("standing_checks", { order }),
   deleteProject: (id: number) => invoke<void>("delete_project", { id }),
   addToProject: (id: number, amountCents: number) => invoke<Project>("add_to_project", { id, amountCents }),
   setProjectDone: (id: number, done: boolean) => invoke<void>("set_project_done", { id, done }),
@@ -2579,6 +2588,47 @@ export interface TaxNotice {
   credits_cents?: number | null;
 }
 export type ProjectKind = "voyage" | "voiture" | "apport" | "travaux" | "mariage" | "naissance" | "etudes" | "equipement" | "autre";
+/** Rythme d'une opération permanente. */
+export type StandingFrequency = "mensuelle" | "bimestrielle" | "trimestrielle" | "semestrielle" | "annuelle";
+export const FREQUENCIES: { value: StandingFrequency; label: string; months: number }[] = [
+  { value: "mensuelle", label: "Chaque mois", months: 1 },
+  { value: "bimestrielle", label: "Tous les 2 mois", months: 2 },
+  { value: "trimestrielle", label: "Chaque trimestre", months: 3 },
+  { value: "semestrielle", label: "Tous les 6 mois", months: 6 },
+  { value: "annuelle", label: "Chaque année", months: 12 },
+];
+/** Opération permanente (loyer le 5, assurance chaque trimestre…). */
+export interface StandingOrder {
+  id: number;
+  account_id: number;
+  label: string;
+  /** Signé : négatif = sortie. */
+  amount_cents: number;
+  category: OpCategory | null;
+  frequency: StandingFrequency;
+  first_date: string;
+  end_date: string | null;
+  paused: boolean;
+  note: string;
+  match_label: string;
+  created_on: string | null;
+}
+export interface StandingRow {
+  order: StandingOrder;
+  account_name: string;
+  active: boolean;
+  next_due: string | null;
+  last_seen: string | null;
+  monthly_cents: number;
+}
+export interface StandingSuggestion { key: string; order: StandingOrder; months: number; last_date: string }
+export interface StandingOverview {
+  rows: StandingRow[];
+  suggestions: StandingSuggestion[];
+  monthly_out_cents: number;
+  monthly_in_cents: number;
+}
+
 export interface Project {
   id: number;
   name: string;

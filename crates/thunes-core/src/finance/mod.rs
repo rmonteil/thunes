@@ -123,6 +123,9 @@ pub struct Inputs<'a> {
     pub withholding_monthly_cents: Cents,
     /// Frais moyens des lignes de chaque compte (`Store::line_fees`), pour l'estimation unique des frais.
     pub line_fees: &'a BTreeMap<i64, f64>,
+    /// Opérations permanentes (`Store::list_standing_orders`) : prioritaires
+    /// sur les séries détectées dans la prévision de solde.
+    pub standing: &'a [crate::standing::StandingOrder],
 }
 
 // ------------------------------------------------------------------ sorties
@@ -2314,6 +2317,7 @@ fn balance_forecast(inp: &Inputs, tracks: &[Track]) -> forecast::Forecast {
         inp.operations,
         &cats,
         inp.weights,
+        inp.standing,
         inp.today,
     )
 }

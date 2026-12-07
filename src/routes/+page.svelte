@@ -520,6 +520,7 @@
   {:else if selected}
     <AccountPanel
       account={selected}
+      forecast={ind?.forecast ?? null}
       onChanged={refresh}
       onEdit={() => (selected?.kind === "immobilier" ? (propertyForm = { account: selected }) : (form = { account: selected }))}
       onClose={() => (selected = null)}

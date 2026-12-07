@@ -1,0 +1,182 @@
+<script lang="ts">
+  // Budget › Opérations permanentes : ce qui revient à date fixe (loyer,
+  // salaire, abonnements, assurances, impôts). Une seule source
+  // (thunes_core::standing) : la prévision de solde la lit en priorité, et les
+  // suggestions viennent du détecteur unique des opérations mensuelles.
+  import { api, errorMessage, FREQUENCIES, type Account, type StandingOrder, type StandingOverview, type StandingRow } from "./api";
+  import { date, money0 } from "./format";
+  import { categoryLabel } from "./financeLabels";
+  import { openOperations } from "./nav.svelte";
+  import Help from "./Help.svelte";
+  import { STANDING_HELP } from "./help";
+  import StandingOrderForm from "./StandingOrderForm.svelte";
+
+  let { accounts = [], version = 0, onChanged = () => {} }: { accounts?: Account[]; version?: number; onChanged?: () => void } = $props();
+
+  let ov = $state<StandingOverview | null>(null);
+  let error = $state("");
+  let tick = $state(0);
+  let editing = $state<Partial<StandingOrder> | null>(null);
+  let showInactive = $state(false);
+  let busy = $state(false);
+
+  $effect(() => {
+    void version;
+    void tick;
+    api.standingOverview().then((x) => { ov = x; error = ""; }).catch((e) => (error = errorMessage(e)));
+  });
+
+  const freqLabel = (f: StandingOrder["frequency"]) => FREQUENCIES.find((x) => x.value === f)?.label ?? "";
+  const active = $derived(ov?.rows.filter((r) => r.active) ?? []);
+  const inactive = $derived(ov?.rows.filter((r) => !r.active) ?? []);
+  const multiAccounts = $derived(new Set(ov?.rows.map((r) => r.order.account_id) ?? []).size > 1);
+  const dayLabel = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+
+  const EXAMPLES: { label: string; amount_cents: number; frequency: StandingOrder["frequency"]; month?: number; day: number }[] = [
+    { label: "Loyer", amount_cents: -90000, frequency: "mensuelle", day: 5 },
+    { label: "Taxe foncière", amount_cents: -120000, frequency: "annuelle", month: 10, day: 15 },
+    { label: "Assurance auto", amount_cents: -18000, frequency: "trimestrielle", day: 10 },
+    { label: "Salaire", amount_cents: 250000, frequency: "mensuelle", day: 28 },
+  ];
+  function example(e: (typeof EXAMPLES)[number]) {
+    const now = new Date();
+    let y = now.getFullYear();
+    let m = e.month ? e.month - 1 : now.getMonth();
+    if (new Date(y, m, e.day) < now) {
+      if (e.month) y += 1;
+      else m += 1;
+    }
+    const d = new Date(y, m, e.day);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    editing = { label: e.label, amount_cents: e.amount_cents, frequency: e.frequency, first_date: iso };
+  }
+
+  function saved() {
+    editing = null;
+    tick++;
+    onChanged();
+  }
+
+  async function run(f: () => Promise<unknown>) {
+    busy = true;
+    try {
+      await f();
+      tick++;
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+  const keep = (o: StandingOrder) => run(() => api.saveStandingOrder(o));
+  const keepAll = () => run(async () => { for (const s of ov?.suggestions ?? []) await api.saveStandingOrder(s.order); });
+  const dismiss = (key: string) => run(() => api.dismissStandingSuggestion(key));
+  const togglePause = (r: StandingRow) => run(() => api.saveStandingOrder({ ...r.order, paused: !r.order.paused }));
+</script>
+
+<div class="wrap">
+  <div class="toolbar">
+    <p class="muted intro">Ce qui revient à date fixe sur tes comptes. Thunes s'en sert pour prévoir ton solde et t'avertir d'un découvert. <Help entry={STANDING_HELP.page} /></p>
+    <button class="btn primary" onclick={() => (editing = {})}>+ Ajouter</button>
+  </div>
+  {#if error}<p class="error">{error}</p>{/if}
+
+  {#if ov}
+    {#if ov.suggestions.length}
+      <section class="card suggest-card">
+        <div class="card-head">
+          <h3>Repérées dans tes opérations <Help entry={STANDING_HELP.suggestions} /></h3>
+          {#if ov.suggestions.length > 1}<button class="btn small-btn" disabled={busy} onclick={keepAll}>Tout garder</button>{/if}
+        </div>
+        <table class="compact">
+          <tbody>
+            {#each ov.suggestions as s (s.key)}
+              <tr>
+                <td class="label"><b>{s.order.label}</b>
+                  <div class="muted small">« {s.order.match_label} » · vue {s.months} mois, la dernière fois le {date(s.last_date)}{multiAccounts || accounts.filter((a) => a.kind === "compte_courant").length > 1 ? ` · ${accounts.find((a) => a.id === s.order.account_id)?.name ?? ""}` : ""}</div></td>
+                <td class="num" class:pos={s.order.amount_cents > 0}>{money0(s.order.amount_cents)}<span class="muted small"> chaque mois</span></td>
+                <td class="acts">
+                  <button class="btn small-btn" disabled={busy} onclick={() => keep(s.order)}>Garder</button>
+                  <button class="btn ghost small-btn" onclick={() => (editing = s.order)}>Modifier</button>
+                  <button class="btn ghost small-btn" disabled={busy} onclick={() => dismiss(s.key)}>Ce n'en est pas une</button>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </section>
+    {/if}
+
+    {#if ov.rows.length === 0}
+      <section class="card empty">
+        <h3>Aucune opération permanente pour l'instant</h3>
+        <p class="muted">Ajoute ce qui revient à date fixe, surtout ce qui ne passe pas chaque mois : Thunes ne peut pas le deviner tout seul.</p>
+        <div class="examples">
+          {#each EXAMPLES as e}<button class="btn" onclick={() => example(e)}>{e.label}</button>{/each}
+        </div>
+      </section>
+    {:else}
+      <section class="kpis">
+        <div class="card kpi"><span class="muted">Sorties prévues</span><b>{money0(ov.monthly_out_cents)}</b><span class="muted small">par mois · {money0(ov.monthly_out_cents * 12)} par an</span></div>
+        <div class="card kpi"><span class="muted">Entrées prévues</span><b class="pos">{money0(ov.monthly_in_cents)}</b><span class="muted small">par mois</span></div>
+        <div class="card kpi"><span class="muted">Reste après</span><b class:neg={ov.monthly_in_cents < ov.monthly_out_cents}>{money0(ov.monthly_in_cents - ov.monthly_out_cents)}</b><span class="muted small">par mois, avant tes dépenses courantes</span></div>
+      </section>
+
+      <section class="card">
+        <table class="compact list">
+          <thead><tr><th>Opération</th><th>Rythme</th><th>Prochaine</th><th class="num">Montant</th><th></th></tr></thead>
+          <tbody>
+            {#each [...active, ...(showInactive ? inactive : [])] as r (r.order.id)}
+              <tr class:off={!r.active}>
+                <td class="label"><button class="linklike" onclick={() => (editing = r.order)}>{r.order.label}</button>
+                  <div class="muted small">{r.order.category ? categoryLabel(r.order.category) : "Catégorie d'après tes règles"}{multiAccounts ? ` · ${r.account_name}` : ""}
+                    {#if r.last_seen} · <button class="link" onclick={() => openOperations({ text: r.order.match_label || r.order.label })}>vue le {date(r.last_seen)}</button>{/if}</div></td>
+                <td class="small">{freqLabel(r.order.frequency)}</td>
+                <td class="small nowrap">{#if r.order.paused}Suspendue{:else if r.next_due}{dayLabel(r.next_due)}{:else}Terminée{/if}
+                  {#if r.order.end_date && r.active}<div class="muted small">jusqu'au {date(r.order.end_date)}</div>{/if}</td>
+                <td class="num" class:pos={r.order.amount_cents > 0}>{money0(r.order.amount_cents)}
+                  {#if r.order.frequency !== "mensuelle"}<div class="muted small">{money0(r.monthly_cents)} / mois</div>{/if}</td>
+                <td class="acts">
+                  {#if !r.order.end_date || r.active}
+                    <button class="btn ghost small-btn" disabled={busy} onclick={() => togglePause(r)}>{r.order.paused ? "Reprendre" : "Suspendre"}</button>
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if inactive.length}
+          <button class="link small" onclick={() => (showInactive = !showInactive)}>{showInactive ? "Masquer" : "Voir"} les {inactive.length} suspendue{inactive.length > 1 ? "s" : ""} ou terminée{inactive.length > 1 ? "s" : ""}</button>
+        {/if}
+      </section>
+    {/if}
+  {/if}
+</div>
+
+{#if editing}
+  <StandingOrderForm order={editing} {accounts} onSaved={saved} onClose={() => (editing = null)} />
+{/if}
+
+<style>
+  .wrap { display: flex; flex-direction: column; gap: 16px; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .intro { margin: 0; }
+  .muted { color: var(--text-secondary); }
+  .small { font-size: 12px; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .card-head h3 { margin: 0; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .kpi { display: flex; flex-direction: column; gap: 4px; }
+  .kpi b { font-size: 20px; }
+  .pos { color: var(--good); }
+  .neg { color: var(--bad); }
+  .num { text-align: right; white-space: nowrap; }
+  .nowrap { white-space: nowrap; }
+  .acts { text-align: right; white-space: nowrap; }
+  .acts .btn { margin-left: 4px; }
+  .off { opacity: 0.6; }
+  .examples { display: flex; gap: 8px; flex-wrap: wrap; }
+  .error { color: var(--bad); }
+  th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px; }
+</style>

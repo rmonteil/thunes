@@ -118,6 +118,66 @@ fn main() -> thunes_core::Result<()> {
         today,
     )?;
 
+    // Opérations permanentes : la taxe foncière (annuelle) et l'assurance
+    // habitation (trimestrielle) que le détecteur mensuel ne voit pas, le
+    // salaire confirmé ; les autres séries restent proposées à confirmer.
+    {
+        use thunes_core::finance::categorize::OpCategory;
+        use thunes_core::finance::profile::{ExpenseKind, IncomeKind};
+        use thunes_core::standing::{Frequency, StandingOrder};
+        let on = |m: u32, d: u32| {
+            let y = if m >= today.month() {
+                today.year()
+            } else {
+                today.year() + 1
+            };
+            chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap()
+        };
+        s.save_standing_order(
+            &StandingOrder {
+                account_id: joint.id,
+                label: "Taxe foncière".into(),
+                amount_cents: -1_150_00,
+                category: Some(OpCategory::Depense(ExpenseKind::Impots)),
+                frequency: Frequency::Annuelle,
+                first_date: on(9, 15),
+                match_label: "TAXE FONCIERE".into(),
+                ..Default::default()
+            },
+            today,
+        )?;
+        s.save_standing_order(
+            &StandingOrder {
+                account_id: joint.id,
+                label: "Assurance habitation".into(),
+                amount_cents: -96_00,
+                frequency: Frequency::Trimestrielle,
+                first_date: today
+                    .with_day(1)
+                    .unwrap()
+                    .checked_add_months(Months::new(1))
+                    .unwrap()
+                    .with_day(10)
+                    .unwrap(),
+                match_label: "MAIF".into(),
+                ..Default::default()
+            },
+            today,
+        )?;
+        s.save_standing_order(
+            &StandingOrder {
+                account_id: courant.id,
+                label: "Salaire".into(),
+                amount_cents: 3_250_00,
+                category: Some(OpCategory::Revenu(IncomeKind::Salaire)),
+                first_date: today.with_day(28).unwrap(),
+                match_label: "EXEMPLE SAS SALAIRE".into(),
+                ..Default::default()
+            },
+            today,
+        )?;
+    }
+
     // Valeurs mensuelles sur 30 mois.
     let series = [
         (livret.id, 12_000_00, 22_950_00, 0.0, false),

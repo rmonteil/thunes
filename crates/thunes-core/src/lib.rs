@@ -38,6 +38,7 @@ pub mod retirement;
 pub mod review;
 pub mod salary;
 pub mod securities;
+pub mod standing;
 pub mod store;
 pub mod transmission;
 pub mod vault;
