@@ -151,10 +151,26 @@ export interface Dashboard {
   gain: Gain | null;
 }
 
+/** Un coffre de cet ordinateur (un profil : moi, un proche, un essai…). */
+export interface VaultInfo {
+  id: string;
+  name: string;
+  demo: boolean;
+  created: string | null;
+  last_opened: string | null;
+  /** « Un rappel t'attend » même quand ce coffre est fermé. */
+  locked_reminders: boolean;
+  location: string;
+}
+
 export interface VaultStatus {
+  /** Au moins un coffre existe sur cet ordinateur. */
   exists: boolean;
   unlocked: boolean;
-  location: string;
+  /** Coffre ouvert, sinon le dernier ouvert. */
+  vault: VaultInfo | null;
+  vaults: VaultInfo[];
+  demo_password: string;
 }
 
 // ------------------------------------------------------------------ immobilier
@@ -1948,11 +1964,17 @@ export const api = {
   setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
   testReminder: () => invoke<void>("test_reminder"),
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
-  unlock: (password: string, create: boolean) => invoke<void>("unlock", { password, create }),
+  unlock: (id: string, password: string) => invoke<void>("unlock", { id, password }),
+  createVault: (name: string, password: string) => invoke<void>("create_vault", { name, password }),
+  createDemoVault: () => invoke<void>("create_demo_vault"),
+  renameVault: (id: string, name: string) => invoke<void>("rename_vault", { id, name }),
+  setVaultReminders: (id: string, on: boolean) => invoke<void>("set_vault_reminders", { id, on }),
+  deleteVault: (id: string, confirm: string) => invoke<void>("delete_vault", { id, confirm }),
   lock: () => invoke<void>("lock"),
   exportBackup: () => invoke<string>("export_backup"),
   lastBackup: () => invoke<string | null>("last_backup"),
-  restoreBackup: (bytes: Uint8Array, password: string) => invoke<void>("restore_backup", { bytes: Array.from(bytes), password }),
+  restoreBackup: (bytes: Uint8Array, password: string, name: string) =>
+    invoke<void>("restore_backup", { bytes: Array.from(bytes), password, name }),
   changePassword: (old: string, next: string) => invoke<void>("change_password", { old, new: next }),
   dashboard: (scope?: Scope) => invoke<Dashboard>("get_dashboard", { scope: scope ?? null }),
   listPersons: () => invoke<Person[]>("list_persons"),
