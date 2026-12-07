@@ -11,6 +11,7 @@ pub mod analytics;
 pub mod assistant;
 pub mod bilan;
 pub mod crypto;
+pub mod demo;
 pub mod deposits;
 pub mod dossier;
 pub mod dvf;
@@ -41,6 +42,7 @@ pub mod securities;
 pub mod store;
 pub mod transmission;
 pub mod vault;
+pub mod vaults;
 
 pub use error::{Error, Result};
 pub use store::Store;

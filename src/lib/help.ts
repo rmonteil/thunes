@@ -455,6 +455,13 @@ export const BUDGET_HELP = {
 } satisfies Record<string, HelpEntry>;
 
 /** « Ce qui te concerne » (premier lancement, Préférences). */
+export const VAULTS_HELP: HelpEntry = {
+  title: "Plusieurs coffres",
+  text: "Un coffre, c'est un fichier chiffré qui contient tout un profil : comptes, opérations, foyer, réglages. Chaque coffre a son propre mot de passe et rien n'est partagé entre deux coffres. Un seul est ouvert à la fois : « Verrouiller » ramène à cet écran pour en choisir un autre.",
+  example: "Un coffre pour toi, un autre pour les comptes de ta mère que tu gères, et un coffre de démonstration pour essayer une fonction sans toucher à tes vraies données.",
+  where: "Les noms des coffres sont visibles sur cet écran sans mot de passe : évite d'y mettre une information sensible.",
+};
+
 export const USAGE_HELP: HelpEntry = {
   title: "Ce qui te concerne",
   text: "Thunes masque les pages et les choix qui ne te servent pas. Une page réapparaît d'elle-même dès que tu y ajoutes quelque chose (un compte crypto, une facture…). Tu peux changer d'avis à tout moment dans Réglages › Préférences, et la recherche (Ctrl+K) trouve toujours toutes les pages.",

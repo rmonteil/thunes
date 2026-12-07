@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import {
     api, errorMessage,
-    type Account, type AccountKind, type CategoryRule, type FinanceProfile, type Indicators, type OperationsOverview, type Person,
+    type Account, type AccountKind, type CategoryRule, type VaultInfo, type FinanceProfile, type Indicators, type OperationsOverview, type Person,
   } from "./api";
   import Investments from "./Investments.svelte";
   import UsagePicker from "./UsagePicker.svelte";
@@ -15,7 +15,7 @@
   import CustomCategoryForm from "./CustomCategoryForm.svelte";
   import { customCats, refreshCustomCats } from "./customCategories.svelte";
   import Help from "./Help.svelte";
-  import { CUSTOM_CAT_HELP, RULE_HELP, USAGE_HELP } from "./help";
+  import { CUSTOM_CAT_HELP, RULE_HELP, USAGE_HELP, VAULTS_HELP } from "./help";
   import { categoryLabel, customKey, describeRule, refLabel, suggestPattern } from "./financeLabels";
   import { date, money0 } from "./format";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -117,7 +117,43 @@
     loadRules();
     loadCoverage();
     api.lastBackup().then((d) => (lastBackup = d)).catch(() => {});
+    loadVault();
   });
+
+  // Ce coffre : nom, emplacement, rappels coffre fermé.
+  let vault = $state<VaultInfo | null>(null);
+  let vaultCount = $state(0);
+  let vaultName = $state("");
+  let vaultMsg = $state("");
+  async function loadVault() {
+    try {
+      const st = await api.vaultStatus();
+      vault = st.vault;
+      vaultCount = st.vaults.length;
+      vaultName = st.vault?.name ?? "";
+    } catch { /* coffre fermé entre-temps */ }
+  }
+  async function renameVault(e: SubmitEvent) {
+    e.preventDefault();
+    if (!vault) return;
+    vaultMsg = "";
+    try {
+      await api.renameVault(vault.id, vaultName);
+      await loadVault();
+      vaultMsg = "✓ Nom enregistré.";
+    } catch (err) {
+      vaultMsg = errorMessage(err);
+    }
+  }
+  async function toggleVaultReminders() {
+    if (!vault) return;
+    try {
+      await api.setVaultReminders(vault.id, !vault.locked_reminders);
+      await loadVault();
+    } catch (err) {
+      vaultMsg = errorMessage(err);
+    }
+  }
 
   // Hypothèses : sauvegarde différée (le serveur garde les règles et les comptes).
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -413,8 +449,31 @@
   {:else}
     <section class="card">
       <h3>Sécurité</h3>
-      <p class="muted small">Tes données restent sur cet ordinateur, dans un coffre chiffré. Verrouiller referme le coffre : il faudra ton mot de passe pour le rouvrir.</p>
+      <p class="muted small">Tes données restent sur cet ordinateur, dans un coffre chiffré. Verrouiller referme le coffre : il faudra ton mot de passe pour le rouvrir.
+        L'écran qui s'affiche alors permet aussi d'ouvrir un autre coffre ou d'en créer un.</p>
       <div><button class="btn" onclick={onLock}>Verrouiller maintenant</button></div>
+
+      {#if vault}
+        <h4>Ce coffre <Help entry={VAULTS_HELP} /></h4>
+        <p class="muted small">
+          {vaultCount > 1 ? `Un des ${vaultCount} coffres de cet ordinateur.` : "Le seul coffre de cet ordinateur."}
+          Chaque coffre a son mot de passe, ses comptes et ses réglages ; la synchronisation en arrière-plan ne touche que le coffre ouvert.
+          {#if vault.demo}C'est un coffre de démonstration (foyer fictif).{/if}
+        </p>
+        <form class="vault-form" onsubmit={renameVault}>
+          <label class="field"><span>Nom affiché à l'ouverture</span>
+            <input class="input" bind:value={vaultName} maxlength="40" /></label>
+          <button class="btn" disabled={!vaultName.trim() || vaultName.trim() === vault.name}>Renommer</button>
+        </form>
+        <label class="check">
+          <input type="checkbox" checked={vault.locked_reminders} onchange={toggleVaultReminders} />
+          <span>Me prévenir d'un rappel même quand ce coffre est fermé (« un rappel t'attend dans « {vault.name} » », sans le détail)</span>
+        </label>
+        <div class="row-actions">
+          <button class="btn ghost" onclick={() => revealItemInDir(vault!.location).catch(() => {})}>Afficher le dossier du coffre</button>
+        </div>
+        {#if vaultMsg}<p class="small" class:error={!vaultMsg.startsWith("✓")} class:ok={vaultMsg.startsWith("✓")}>{vaultMsg}</p>{/if}
+      {/if}
 
       <h4>Sauvegarde</h4>
       <p class="muted small">
@@ -443,6 +502,8 @@
 </div>
 
 <style>
+  .vault-form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+  .vault-form .field { flex: 1; min-width: 220px; }
   .check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; cursor: pointer; }
   .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
   .check input { margin-top: 3px; }
