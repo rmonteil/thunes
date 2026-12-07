@@ -120,6 +120,7 @@ pub(crate) fn with_inputs<T>(
         retirement: &s.retirement_records()?,
         overdrafts: &overdrafts,
         line_fees: &line_fees,
+        reconcile: &s.reconcile_dues(today)?,
     }))
 }
 
