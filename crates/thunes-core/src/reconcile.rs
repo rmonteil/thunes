@@ -244,8 +244,18 @@ fn imported_closing(vals: &[Valuation], start: NaiveDate, month_end: NaiveDate) 
         .map(|v| (v.date, v.value_cents))
 }
 
+/// Montant au centime : un écart de rapprochement se joue souvent à quelques centimes.
 fn euros(c: Cents) -> String {
-    crate::salary::euros(c)
+    let abs = c.unsigned_abs();
+    let units = (abs / 100).to_string();
+    let mut grouped = String::new();
+    for (i, ch) in units.chars().enumerate() {
+        if i > 0 && (units.len() - i).is_multiple_of(3) {
+            grouped.push('\u{202f}');
+        }
+        grouped.push(ch);
+    }
+    format!("{}{grouped},{:02} €", if c < 0 { "-" } else { "" }, abs % 100)
 }
 
 fn fr_date(d: NaiveDate) -> String {
@@ -694,6 +704,12 @@ mod tests {
         assert_eq!(o.next.as_deref(), Some("2026-12"));
         assert_eq!(late_after("2026-12", d("2027-01-10")), 0);
         assert_eq!(late_after("2026-12", d("2027-03-10")), 2);
+    }
+
+    #[test]
+    fn amounts_keep_cents() {
+        assert_eq!(euros(-37), "-0,37 €");
+        assert_eq!(euros(153_218), "1\u{202f}532,18 €");
     }
 
     #[test]

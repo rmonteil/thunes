@@ -879,7 +879,7 @@
               <div class="item month" title={ORIGIN_HELP[m.origin]}>{@render monthRow()}</div>
             {/if}
             {#if recoMonth === m.month && rs}
-              <Reconcile accountId={account.id} month={m.month} label={monthLabel(m.month)} {money} {signedMoney} currency={curSuffix}
+              <Reconcile accountId={account.id} month={m.month} label={monthLabel(m.month)} {money} currency={curSuffix}
                 onChanged={() => { load(false); onChanged(); }} onClose={() => (recoMonth = null)} />
             {/if}
           {/each}

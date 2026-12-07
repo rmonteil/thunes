@@ -16,7 +16,6 @@
     month,
     label,
     money,
-    signedMoney,
     currency = undefined,
     onChanged,
     onClose,
@@ -25,7 +24,6 @@
     month: string;
     label: string;
     money: (c: number) => string;
-    signedMoney: (c: number) => string;
     currency?: string;
     onChanged: () => void;
     onClose: () => void;
@@ -43,6 +41,8 @@
   let showAll = $state(false);
   const SHOWN = 40;
 
+  /** Montant signé au centime (un écart se joue souvent à quelques centimes). */
+  const signedCents = (c: number) => (c > 0 ? "+" : "") + money(c);
   const euros = (c: number | null) => (c === null ? "" : (c / 100).toFixed(2).replace(".", ","));
 
   async function load() {
@@ -103,10 +103,12 @@
     openingTouched = c !== null;
     save({ opening: c });
   }
+  /** Solde de fin proposé : début + opérations cochées (sinon le solde calculé par Thunes). */
+  const proposed = $derived(v ? (v.expected_cents ?? v.thunes_closing_cents) : null);
   function sameAsThunes() {
-    if (!v || v.thunes_closing_cents === null) return;
+    if (proposed === null) return;
     manual = true;
-    save({ closing: v.thunes_closing_cents });
+    save({ closing: proposed });
   }
   function toggle(id: number) {
     const ids = new Set(pointedIds());
@@ -182,9 +184,9 @@
       <p class="muted small-note">Le mois d'avant n'est pas rapproché : le solde de début vient du calcul de Thunes. Vérifie-le sur ton relevé.</p>
     {/if}
 
-    {#if !manual && v.closing_cents === null && v.thunes_closing_cents !== null}
+    {#if !manual && v.closing_cents === null && proposed !== null}
       <div class="ask">
-        <span>Ton relevé indique-t-il <b>{money(v.thunes_closing_cents)}</b> au {date(v.end)} ?</span>
+        <span>Ton relevé indique-t-il <b>{money(proposed)}</b> au {date(v.end)} ?</span>
         <div class="row-actions">
           <button class="btn primary small" onclick={sameAsThunes}>Oui, c'est le même</button>
           <button class="btn small" onclick={() => (manual = true)}>Non, j'écris le solde</button>
@@ -211,11 +213,11 @@
 
     {#if v.expected_cents !== null}
       <div class="sum">
-        <span class="muted">Début {money(v.opening_cents!)} + opérations cochées {signedMoney(v.pointed_cents)} = <b>{money(v.expected_cents)}</b></span>
+        <span class="muted">Début {money(v.opening_cents!)} + opérations cochées {signedCents(v.pointed_cents)} = <b>{money(v.expected_cents)}</b></span>
         {#if v.gap_cents === 0}
           <span class="ok">✓ Égal au solde de ton relevé : tout colle.</span>
         {:else if v.gap_cents !== null}
-          <span class="warn-text">Écart avec le relevé : <b>{signedMoney(v.gap_cents)}</b></span>
+          <span class="warn-text">Écart avec le relevé : <b>{signedCents(v.gap_cents)}</b></span>
         {/if}
       </div>
     {:else if v.opening_cents === null}
@@ -248,7 +250,7 @@
               {#if l.carried}<span class="chip">reportée <Help entry={RECONCILE_HELP.carried} /></span>{/if}
               {#if l.after_end}<span class="chip">après le relevé</span>{/if}
             </span>
-            <span class="num" class:up={l.amount_cents > 0} class:down={l.amount_cents < 0}>{signedMoney(l.amount_cents)}</span>
+            <span class="num" class:up={l.amount_cents > 0} class:down={l.amount_cents < 0}>{signedCents(l.amount_cents)}</span>
           </label>
         {/each}
       </div>
@@ -288,6 +290,7 @@
   .warn-box { border: 1px solid var(--warn); border-radius: var(--radius-sm); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
   .hint { display: flex; flex-direction: column; gap: 4px; border-left: 3px solid var(--warn); padding: 4px 8px; }
   .start { align-self: flex-start; }
+  .list-head .row-actions { flex-wrap: nowrap; }
   .list-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
   .ops { display: flex; flex-direction: column; gap: 1px; max-height: 360px; overflow-y: auto; }
   .op { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 4px 6px; border-radius: var(--radius-sm); cursor: pointer; }
