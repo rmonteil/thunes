@@ -891,6 +891,10 @@ pub struct AdviceInputs {
     pub projects_monthly_cents: Cents,
     pub projects_count: usize,
     pub projects_late: usize,
+    /// Dépenses qui reviennent (projects::Summary) : total à mettre de côté par
+    /// mois et nombre. Ce sont des dépenses lissées, pas de l'épargne.
+    pub provisions_monthly_cents: Cents,
+    pub provisions_count: usize,
 }
 
 /// Chiffres de l'avis d'impôt, saisis par l'utilisateur : ils font foi sur l'estimation.
@@ -1294,6 +1298,36 @@ pub fn advice(
         });
     }
     let left = (left - projects).max(0);
+
+    // 1 ter. Dépenses qui reviennent : des dépenses lissées, pas de l'épargne. Elles
+    // ne retirent rien à ce qui reste à placer quand les dépenses viennent des
+    // relevés (elles y sont déjà, en moyenne sur 12 mois).
+    if inp.provisions_count > 0 && inp.provisions_monthly_cents > 0 {
+        let n = inp.provisions_count;
+        let plural = if n > 1 { "s" } else { "" };
+        let basis = if inp.expenses_source == "operations" {
+            "Elles sont déjà comptées dans tes dépenses moyennes des 12 derniers mois : ce n'est pas de l'épargne en plus, juste de l'argent à ne pas dépenser avant l'échéance."
+        } else {
+            "Vérifie qu'elles figurent dans ton budget, ramenées au mois : ce n'est pas de l'épargne en plus, juste de l'argent à ne pas dépenser avant l'échéance."
+        };
+        steps.push(Step {
+            key: "provisions",
+            title: format!(
+                "Mettre de côté pour tes dépenses qui reviennent : {} par mois",
+                euros(inp.provisions_monthly_cents)
+            ),
+            detail: format!(
+                "{n} dépense{plural} espacée{plural} (taxe, assurance…). {basis} Un virement programmé chaque mois vers un livret à part évite la mauvaise surprise le jour du paiement."
+            ),
+            amount_cents: Some(inp.provisions_monthly_cents),
+            gain_cents: None,
+            done: false,
+            skipped: false,
+            view: Some("objectifs"),
+            tab: Some("plan"),
+            action: None,
+        });
+    }
 
     // 2. Épargne salariale : abondement et intéressement placé
     let since = today.checked_sub_months(Months::new(12)).unwrap_or(today);

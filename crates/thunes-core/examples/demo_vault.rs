@@ -117,6 +117,26 @@ fn main() -> thunes_core::Result<()> {
         },
         today,
     )?;
+    // Dépenses qui reviennent : la taxe foncière d'octobre, l'assurance auto annuelle
+    // (enveloppe sur le livret), et l'entretien de la chaudière.
+    for (name, amount, period, due, account) in [
+        ("Taxe foncière", 1_350_00, 12, "2027-10-15", None),
+        ("Assurance auto", 720_00, 12, "2027-03-01", Some(livret.id)),
+        ("Entretien de la chaudière", 180_00, 12, "2027-09-20", None),
+    ] {
+        s.save_project(
+            &Project {
+                name: name.into(),
+                kind: ProjectKind::Provision,
+                target_cents: amount,
+                period_months: period,
+                target_date: Some(NaiveDate::parse_from_str(due, "%Y-%m-%d").unwrap()),
+                account_id: account,
+                ..Default::default()
+            },
+            today,
+        )?;
+    }
 
     // Valeurs mensuelles sur 30 mois.
     let series = [

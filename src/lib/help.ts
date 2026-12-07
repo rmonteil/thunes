@@ -1344,6 +1344,19 @@ export const PROJECT_HELP = {
   person: { title: "Pour qui ?", text: "Un projet du foyer apparaît pour tout le monde. Un projet personnel n'apparaît que lorsqu'on regarde cette personne.", example: "Le permis de conduire de ton fils : projet de ton fils." },
 } satisfies Record<string, HelpEntry>;
 
+/** Dépenses qui reviennent (provisions), dans Mes projets. */
+export const PROVISION_HELP = {
+  provisions: { title: "Dépenses qui reviennent", text: "Les grosses dépenses qui tombent une ou quelques fois par an (taxe foncière, assurance auto payée à l'année, entretien de la chaudière…). Thunes en met virtuellement une part de côté chaque mois dans une enveloppe : le jour du paiement, l'argent est là, et ton budget du mois n'est pas plombé.", example: "Taxe foncière de 1 200 € le 15 octobre : 100 € par mois. En avril, l'enveloppe contient environ 600 €." },
+  envelope: { title: "Enveloppe", text: "Ce qui devrait déjà être de côté aujourd'hui pour la prochaine échéance : la part du montant qui correspond au temps écoulé depuis le dernier paiement. Elle se remplit toute seule chaque jour et repart de zéro le lendemain de l'échéance. Cet argent n'est compté ni dans ton épargne de précaution, ni dans ce que tu peux dépenser.", example: "Assurance de 480 € payée le 1er juillet : au 1er janvier, l'enveloppe contient 240 €." },
+  name: { title: "Nom de la dépense", text: "Ce que tu paies, en clair : il apparaît dans tes enveloppes et ton plan d'épargne.", example: "« Taxe foncière », « Assurance auto », « Révision de la voiture »." },
+  amount: { title: "Montant de chaque échéance", text: "Ce que tu paies à chaque fois, pas le total de l'année. Reprends le dernier avis ou la dernière facture ; arrondis un peu au-dessus si le montant augmente chaque année.", example: "Taxe foncière 2026 de 1 143 € : saisis 1 200 € pour avoir de la marge." },
+  period: { title: "Tous les combien ?", text: "Le temps entre deux paiements. Thunes divise le montant par ce nombre de mois pour savoir combien mettre de côté chaque mois.", example: "Assurance auto payée chaque trimestre 150 € : 50 € par mois." },
+  due: { title: "Prochaine échéance", text: "La date du prochain paiement. Les suivantes s'en déduisent avec le rythme choisi : pas besoin de la changer chaque année.", example: "Taxe foncière : le 15 octobre (date limite de paiement de l'avis).", where: "Sur ton avis d'impôt, ton échéancier d'assurance ou ton dernier relevé." },
+  account: { title: "Où attend l'enveloppe ?", text: "Par défaut, l'argent reste sur tes comptes courants et Thunes le retire de ce que tu peux dépenser. Si tu fais un virement chaque mois vers un livret à part, choisis ce livret : l'enveloppe rapporte alors des intérêts et ne sert plus de précaution.", example: "Virement automatique de 100 € par mois vers un LDDS « Impôts »." },
+  standing: { title: "Opération permanente liée", text: "Si la dépense est déjà enregistrée comme opération permanente (Budget), lie-la : son montant, son rythme et sa date font alors foi, et l'enveloppe suit leurs changements.", example: "Opération permanente « Assurance habitation, 480 € chaque année le 1er juillet »." },
+  available: { title: "Vrai disponible", text: "Le solde de tes comptes courants moins l'argent qui y est déjà promis : les enveloppes de tes dépenses qui reviennent et les parts réservées à tes projets. C'est ce que tu peux dépenser sans entamer ce qui est prévu.", example: "2 000 € sur le compte, 600 € d'enveloppe pour la taxe foncière : 1 400 € vraiment disponibles." },
+} satisfies Record<string, HelpEntry>;
+
 /** Retraite obligatoire (Objectifs › Ma retraite). */
 export const RETIREMENT_HELP: Record<string, HelpEntry> = {
   statement: {

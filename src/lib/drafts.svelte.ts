@@ -59,6 +59,7 @@ export function resumeWork(kind: string) {
       nav.resume = kind;
       return;
     case "project":
+    case "provision":
       nav.resume = kind;
       return go("objectifs", "plan");
     case "rule":

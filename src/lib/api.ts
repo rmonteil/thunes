@@ -1331,6 +1331,8 @@ export interface Indicators {
   as_of: string;
   /** Solde prévu des comptes courants et découverts annoncés. */
   forecast: Forecast;
+  /** Vrai disponible des comptes courants : solde − enveloppes − projets. */
+  available: Available;
   /** Le taux d'épargne de référence (opérations, sinon patrimoine, sinon budget). */
   savings: { rate: number | null; monthly_cents: number; income_monthly_cents: number; source: Source; months: number; loan_principal_cents: number };
   /** Dépenses mensuelles retenues : réelles dès 3 mois d'opérations, sinon budget. */
@@ -1348,6 +1350,8 @@ export interface Indicators {
     gap_cents: number;
     /** Liquidités réservées à des projets d'épargne, retirées de liquid_cents. */
     reserved_cents: number;
+    /** Enveloppes des dépenses qui reviennent, retirées de liquid_cents. */
+    provisions_cents: number;
   };
   debt: {
     monthly_payments_cents: number;
@@ -2093,6 +2097,7 @@ export const api = {
   addToProject: (id: number, amountCents: number) => invoke<Project>("add_to_project", { id, amountCents }),
   setProjectDone: (id: number, done: boolean) => invoke<void>("set_project_done", { id, done }),
   projectChecks: (project: Project) => invoke<string[]>("project_checks", { project }),
+  provisionPreview: (project: Project) => invoke<ProjectStatus>("provision_preview", { project }),
   savePayslip: (payslip: Payslip) => invoke<number>("save_payslip", { payslip }),
   deletePayslip: (id: number) => invoke<void>("delete_payslip", { id }),
   payslipChecks: (payslip: Payslip) => invoke<string[]>("payslip_checks", { payslip }),
@@ -2578,7 +2583,24 @@ export interface TaxNotice {
   reductions_cents?: number | null;
   credits_cents?: number | null;
 }
-export type ProjectKind = "voyage" | "voiture" | "apport" | "travaux" | "mariage" | "naissance" | "etudes" | "equipement" | "autre";
+export type ProjectKind = "voyage" | "voiture" | "apport" | "travaux" | "mariage" | "naissance" | "etudes" | "equipement" | "autre" | "provision";
+/** Vrai disponible (finance::Available). */
+export interface Available {
+  balance_cents: number;
+  provisions_cents: number;
+  projects_cents: number;
+  available_cents: number;
+  all_provisions_cents: number;
+}
+/** Échéancier d'une opération permanente de sortie (projects::Schedule). */
+export interface ProvisionSchedule {
+  id: number;
+  label: string;
+  amount_cents: number;
+  period_months: number;
+  next_due: string | null;
+  account_id: number | null;
+}
 export interface Project {
   id: number;
   name: string;
@@ -2596,8 +2618,12 @@ export interface Project {
   note: string;
   created_on: string | null;
   done_on: string | null;
+  /** Dépense qui revient : tous les combien de mois (12 = chaque année). */
+  period_months?: number;
+  /** Dépense qui revient : opération permanente qui fait foi (montant, rythme, échéance). */
+  standing_id?: number | null;
 }
-export type ProjectState = "atteint" | "a_l_heure" | "en_retard" | "depasse" | "sans_date" | "realise";
+export type ProjectState = "atteint" | "a_l_heure" | "en_retard" | "depasse" | "sans_date" | "realise" | "provision" | "suspendue";
 export interface ProjectNote { level: "warning" | "info"; text: string }
 export interface ProjectStatus {
   project: Project;
@@ -2624,6 +2650,14 @@ export interface ProjectsSummary {
   late: number;
   reserved_by_account: Record<string, number>;
   notes: ProjectNote[];
+  /** Dépenses qui reviennent : project.target_date = prochaine échéance, saved_cents = enveloppe. */
+  provisions: ProjectStatus[];
+  provisions_done: ProjectStatus[];
+  provisions_monthly_cents: number;
+  provisions_cents: number;
+  provisions_by_account: Record<string, number>;
+  provisions_unassigned_cents: number;
+  suggestions: ProvisionSchedule[];
 }
 export interface SavingsStep {
   key: string;

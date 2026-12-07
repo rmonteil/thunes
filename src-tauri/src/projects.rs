@@ -8,23 +8,9 @@ use thunes_core::{Result, Store};
 
 use crate::AppState;
 
-/// Projets visibles dans un périmètre : ceux du foyer, et ceux des personnes choisies.
-pub(crate) fn in_scope(s: &Store, scope: &Scope) -> Result<Vec<Project>> {
-    let persons = scope.resolve_persons(&s.list_persons()?);
-    Ok(s.list_projects()?
-        .into_iter()
-        .filter(|p| p.person_id.is_none_or(|id| persons.contains(&id)))
-        .collect())
-}
-
 /// État des projets du périmètre.
 pub(crate) fn summary_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Summary> {
-    Ok(projects::summarize(
-        &in_scope(s, scope)?,
-        &s.list_accounts()?,
-        &s.all_valuations()?,
-        today,
-    ))
+    s.projects_summary(scope, today)
 }
 
 #[tauri::command]
@@ -56,4 +42,19 @@ pub fn set_project_done(state: State<'_, AppState>, id: i64, done: bool) -> Resu
 #[tauri::command]
 pub fn project_checks(project: Project) -> Vec<String> {
     projects::checks(&project, Local::now().date_naive())
+}
+
+/// Aperçu d'une dépense qui revient pendant la saisie : enveloppe du jour, effort
+/// par mois, prochaine échéance (le même calcul que la liste).
+#[tauri::command]
+pub fn provision_preview(state: State<'_, AppState>, project: Project) -> Result<projects::Status> {
+    let today = Local::now().date_naive();
+    state.with_store(|s| {
+        Ok(projects::provision_status(
+            &project,
+            &s.list_accounts()?,
+            &s.provision_schedules(today)?,
+            today,
+        ))
+    })
 }

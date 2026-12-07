@@ -72,6 +72,8 @@ struct Fixture {
     salary_taxable: BTreeMap<i64, Cents>,
     freelance_pro: BTreeMap<i64, Cents>,
     reserved: BTreeMap<i64, Cents>,
+    provisions: BTreeMap<i64, Cents>,
+    provisions_unassigned: Cents,
     operations: Vec<categorize::Operation>,
     pensions: Vec<crate::retirement::PensionPlan>,
     holders: HashMap<i64, i64>,
@@ -92,6 +94,8 @@ impl Fixture {
             salary_taxable: BTreeMap::new(),
             freelance_pro: BTreeMap::new(),
             reserved: BTreeMap::new(),
+            provisions: BTreeMap::new(),
+            provisions_unassigned: 0,
             operations: vec![],
             pensions: vec![],
             holders: HashMap::new(),
@@ -121,6 +125,8 @@ impl Fixture {
             freelance_pro: &self.freelance_pro,
             msci_world: None,
             reserved: &self.reserved,
+            provisions: &self.provisions,
+            provisions_unassigned_cents: self.provisions_unassigned,
             pensions: &self.pensions,
             holders: &self.holders,
             withholding_monthly_cents: self.withholding,
@@ -512,6 +518,34 @@ fn emergency_runway_health_and_peers() {
             .iter()
             .any(|x| x.title.contains("précaution trop faible"))
     );
+}
+
+#[test]
+fn provision_envelopes_are_neither_emergency_nor_available() {
+    let mut f = Fixture::new();
+    f.profile.expenses = vec![expense(ExpenseKind::Logement, 1_000_00)];
+    f.add(
+        acc(1, AccountKind::CompteCourant, ""),
+        vec![val(1, "2026-12-01", 2_000_00, None)],
+    );
+    f.add(
+        acc(2, AccountKind::LivretA, ""),
+        vec![val(2, "2026-01-01", 5_000_00, None)],
+    );
+    // 300 € d'enveloppe sur le livret, 500 € sans compte précis (compte courant),
+    // et 200 € du compte courant réservés à un projet.
+    f.provisions.insert(2, 300_00);
+    f.provisions_unassigned = 500_00;
+    f.reserved.insert(1, 200_00);
+    let i = f.run();
+    assert_eq!(i.emergency.provisions_cents, 800_00);
+    assert_eq!(i.emergency.reserved_cents, 200_00);
+    assert_eq!(i.emergency.liquid_cents, 7_000_00 - 1_000_00);
+    assert_eq!(i.available.balance_cents, 2_000_00);
+    assert_eq!(i.available.provisions_cents, 500_00);
+    assert_eq!(i.available.projects_cents, 200_00);
+    assert_eq!(i.available.available_cents, 1_300_00);
+    assert_eq!(i.available.all_provisions_cents, 800_00);
 }
 
 #[test]

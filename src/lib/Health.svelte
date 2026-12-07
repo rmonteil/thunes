@@ -89,7 +89,7 @@
         {/each}
         <div class="links small">
           <button class="link" onclick={() => go("objectifs", "plan")}>Indépendance : objectif {moneyCompact(ind.fire.target_cents)} →</button>
-          <span class="muted">Précaution : {money0(ind.emergency.liquid_cents)} disponibles{ind.emergency.reserved_cents > 0 ? ` (hors ${money0(ind.emergency.reserved_cents)} réservés à tes projets)` : ""}, cible {months(ind.emergency.target_months)}
+          <span class="muted">Précaution : {money0(ind.emergency.liquid_cents)} disponibles{ind.emergency.reserved_cents + ind.emergency.provisions_cents > 0 ? ` (hors ${[ind.emergency.reserved_cents ? `${money0(ind.emergency.reserved_cents)} réservés à tes projets` : "", ind.emergency.provisions_cents ? `${money0(ind.emergency.provisions_cents)} d'enveloppes pour tes dépenses qui reviennent` : ""].filter(Boolean).join(" et ")})` : ""}, cible {months(ind.emergency.target_months)}
             ({ind.expenses.source === "operations" ? "dépenses réelles" : ind.expenses.source === "budget" ? "dépenses prévues" : "dépenses inconnues"})</span>
           {#if ind.debt.ratio !== null && ind.debt.income_basis}<span class="muted">Endettement {pct(ind.debt.ratio, 1)}, {ind.debt.income_basis}.</span>{/if}
           {#if ind.runway.financial_months !== null}<span class="muted">Autonomie : {autonomy(ind.runway.financial_months)} si tes revenus s'arrêtaient, en puisant dans tout ton patrimoine financier et en ne gardant que les dépenses indispensables.</span>{/if}

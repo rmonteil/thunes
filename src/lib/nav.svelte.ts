@@ -101,7 +101,7 @@ export const nav = $state<{
   recapMonth: null,
 });
 
-export type Intent = "payslip" | "payslip_queue" | "payslip_details" | "tax_notice" | "new_person" | "new_project" | "retirement_import" | "invoice" | "invoice_queue" | "invoices_unpaid";
+export type Intent = "payslip" | "payslip_queue" | "payslip_details" | "tax_notice" | "new_person" | "new_project" | "new_provision" | "retirement_import" | "invoice" | "invoice_queue" | "invoices_unpaid";
 
 /** Revenus et impôt › Salaire, formulaire d'un nouveau bulletin ouvert. */
 export function openPayslipForm() {
@@ -142,6 +142,12 @@ export function openFreelance(intent: "invoice" | "invoice_queue" | "invoices_un
 /** Objectifs › Mon plan d'épargne, saisie d'un nouveau projet (voyage, voiture, apport…) ouverte. */
 export function openProjectForm() {
   nav.intent = "new_project";
+  go("objectifs", "plan");
+}
+
+/** Objectifs › Mon plan d'épargne, saisie d'une dépense qui revient (taxe foncière, assurance…) ouverte. */
+export function openProvisionForm() {
+  nav.intent = "new_provision";
   go("objectifs", "plan");
 }
 

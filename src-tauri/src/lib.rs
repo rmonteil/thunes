@@ -632,6 +632,7 @@ pub fn run() {
             projects::add_to_project,
             projects::set_project_done,
             projects::project_checks,
+            projects::provision_preview,
             salary::save_payslip,
             salary::delete_payslip,
             salary::payslip_checks,

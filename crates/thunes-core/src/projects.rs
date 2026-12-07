@@ -31,6 +31,9 @@ pub enum ProjectKind {
     Equipement,
     #[default]
     Autre,
+    /// Dépense qui revient (taxe foncière, assurance…) : une provision qui se
+    /// remplit chaque mois et se vide à l'échéance.
+    Provision,
 }
 
 impl ProjectKind {
@@ -45,6 +48,7 @@ impl ProjectKind {
             Self::Etudes => "Études",
             Self::Equipement => "Équipement",
             Self::Autre => "Autre projet",
+            Self::Provision => "Dépense qui revient",
         }
     }
 }
@@ -74,7 +78,14 @@ pub struct Project {
     pub note: String,
     pub created_on: Option<NaiveDate>,
     /// Projet réalisé (l'argent a été dépensé) : gardé pour mémoire, hors calculs.
+    /// Pour une dépense qui revient : arrêtée (plus de provision).
     pub done_on: Option<NaiveDate>,
+    /// Dépense qui revient : tous les combien de mois elle tombe (12 = chaque année).
+    /// `target_cents` est son montant et `target_date` une de ses échéances.
+    pub period_months: u32,
+    /// Dépense qui revient : opération permanente qui donne le montant, le rythme
+    /// et l'échéance (elle fait foi sur les champs ci-dessus).
+    pub standing_id: Option<i64>,
 }
 
 impl Default for Project {
@@ -93,8 +104,88 @@ impl Default for Project {
             note: String::new(),
             created_on: None,
             done_on: None,
+            period_months: 0,
+            standing_id: None,
         }
     }
+}
+
+impl Project {
+    pub fn is_provision(&self) -> bool {
+        self.kind == ProjectKind::Provision
+    }
+}
+
+/// Échéancier d'une dépense qui revient, tel que le donne une opération
+/// permanente (`standing`) : le moteur des provisions n'en lit que ceci.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Schedule {
+    /// Id de l'opération permanente.
+    pub id: i64,
+    pub label: String,
+    /// Montant de la dépense, positif.
+    pub amount_cents: Cents,
+    pub period_months: u32,
+    /// Prochaine échéance à partir d'aujourd'hui ; absente si suspendue ou terminée.
+    pub next_due: Option<NaiveDate>,
+    pub account_id: Option<i64>,
+}
+
+/// Rythmes proposés pour une dépense qui revient, en mois.
+pub const PERIODS: [u32; 6] = [1, 2, 3, 4, 6, 12];
+
+pub fn period_label(months: u32) -> &'static str {
+    match months {
+        1 => "chaque mois",
+        2 => "tous les 2 mois",
+        3 => "chaque trimestre",
+        4 => "tous les 4 mois",
+        6 => "chaque semestre",
+        12 => "chaque année",
+        24 => "tous les 2 ans",
+        _ => "à intervalle régulier",
+    }
+}
+
+/// Échéance d'une série tous les `period` mois à partir de `anchor`, la
+/// première à `today` ou après, et celle d'avant.
+pub fn due_window(anchor: NaiveDate, period: u32, today: NaiveDate) -> (NaiveDate, NaiveDate) {
+    let period = period.clamp(1, 120);
+    let at = |k: i64| -> NaiveDate {
+        if k >= 0 {
+            anchor
+                .checked_add_months(Months::new((k as u32).saturating_mul(period)))
+                .unwrap_or(anchor)
+        } else {
+            anchor
+                .checked_sub_months(Months::new(((-k) as u32).saturating_mul(period)))
+                .unwrap_or(anchor)
+        }
+    };
+    // Estimation du rang, puis ajustement.
+    let months =
+        (today.year() - anchor.year()) as i64 * 12 + today.month() as i64 - anchor.month() as i64;
+    let mut k = months.div_euclid(period as i64) - 1;
+    while at(k) < today {
+        k += 1;
+    }
+    while k > i64::MIN / 2 && at(k - 1) >= today {
+        k -= 1;
+    }
+    (at(k - 1), at(k))
+}
+
+/// Ce que l'enveloppe devrait contenir aujourd'hui : la part du montant qui
+/// correspond au temps écoulé depuis l'échéance précédente (au jour près).
+pub fn envelope_at(
+    amount: Cents,
+    last_due: NaiveDate,
+    next_due: NaiveDate,
+    today: NaiveDate,
+) -> Cents {
+    let span = (next_due - last_due).num_days().max(1) as f64;
+    let elapsed = (today - last_due).num_days().clamp(0, span as i64) as f64;
+    ((amount.max(0) as f64) * elapsed / span).round() as Cents
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -112,6 +203,10 @@ pub enum State {
     SansDate,
     /// Projet réalisé.
     Realise,
+    /// Dépense qui revient : l'enveloppe se remplit jusqu'à l'échéance.
+    Provision,
+    /// Dépense qui revient dont l'opération permanente est suspendue ou terminée.
+    Suspendue,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -172,6 +267,23 @@ pub struct Summary {
     pub reserved_by_account: BTreeMap<i64, Cents>,
     /// Problèmes qui touchent plusieurs projets (compte réservé deux fois…).
     pub notes: Vec<Note>,
+    /// Dépenses qui reviennent (provisions), de la plus proche échéance à la plus lointaine.
+    /// Dans chaque `Status` : `project.target_cents` = montant, `project.target_date` =
+    /// prochaine échéance, `project.period_months` = rythme (d'après l'opération
+    /// permanente liée s'il y en a une), `saved_cents` = contenu de l'enveloppe.
+    pub provisions: Vec<Status>,
+    /// Provisions arrêtées, pour mémoire.
+    pub provisions_done: Vec<Status>,
+    /// Total à mettre de côté chaque mois pour les dépenses qui reviennent.
+    pub provisions_monthly_cents: Cents,
+    /// Total des enveloppes aujourd'hui.
+    pub provisions_cents: Cents,
+    /// Enveloppes par compte où l'argent attend (non plafonnées).
+    pub provisions_by_account: BTreeMap<i64, Cents>,
+    /// Enveloppes sans compte précis : elles attendent sur les comptes courants.
+    pub provisions_unassigned_cents: Cents,
+    /// Opérations permanentes espacées (trimestre, année…) pas encore provisionnées.
+    pub suggestions: Vec<Schedule>,
 }
 
 pub fn euros(c: Cents) -> String {
@@ -263,8 +375,12 @@ pub fn summarize(
     projects: &[Project],
     accounts: &[Account],
     valuations: &[Valuation],
+    schedules: &[Schedule],
     today: NaiveDate,
 ) -> Summary {
+    let (provision_list, projects): (Vec<Project>, Vec<Project>) =
+        projects.iter().cloned().partition(Project::is_provision);
+    let projects = projects.as_slice();
     let mut points: BTreeMap<i64, Vec<(NaiveDate, Cents)>> = BTreeMap::new();
     for v in valuations {
         points
@@ -487,6 +603,206 @@ pub fn summarize(
         done,
         reserved_by_account: reserved,
         notes,
+        ..provisions(&provision_list, accounts, schedules, today)
+    }
+}
+
+/// Une dépense qui revient : son enveloppe aujourd'hui et ce qu'il faut mettre de côté.
+pub fn provision_status(
+    p: &Project,
+    accounts: &[Account],
+    schedules: &[Schedule],
+    today: NaiveDate,
+) -> Status {
+    let schedule = p
+        .standing_id
+        .and_then(|id| schedules.iter().find(|s| s.id == id));
+    let mut eff = p.clone();
+    let mut notes = vec![];
+    let mut suspended = false;
+    let mut next = None;
+    match (p.standing_id, schedule) {
+        (Some(_), Some(s)) => {
+            eff.target_cents = s.amount_cents.max(0);
+            eff.period_months = s.period_months;
+            if eff.account_id.is_none() {
+                eff.account_id = s.account_id;
+            }
+            match s.next_due {
+                Some(d) => next = Some(d),
+                None => {
+                    suspended = true;
+                    notes.push(info(format!(
+                        "L'opération permanente « {} » est suspendue ou terminée : l'enveloppe ne se remplit plus.",
+                        s.label
+                    )));
+                }
+            }
+        }
+        (Some(_), None) => notes.push(warn(
+            "L'opération permanente liée a été supprimée : Thunes garde le dernier montant et le dernier rythme connus.",
+        )),
+        _ => {}
+    }
+    let period = if eff.period_months == 0 {
+        12
+    } else {
+        eff.period_months.clamp(1, 120)
+    };
+    eff.period_months = period;
+    let amount = eff.target_cents.max(0);
+    let window = match (next, eff.target_date) {
+        (Some(n), _) => Some((n.checked_sub_months(Months::new(period)).unwrap_or(n), n)),
+        (None, Some(anchor)) if !suspended => Some(due_window(anchor, period, today)),
+        _ => None,
+    };
+    let stopped = p.done_on.is_some();
+    let envelope = match window {
+        Some((last, next)) if !stopped && !suspended => envelope_at(amount, last, next, today),
+        _ => 0,
+    };
+    if let Some((_, n)) = window {
+        eff.target_date = Some(n);
+    }
+    let monthly = if stopped || suspended || amount == 0 {
+        0
+    } else {
+        ceil_euro(amount as f64 / period as f64)
+    };
+    let account = eff
+        .account_id
+        .and_then(|id| accounts.iter().find(|a| a.id == id));
+    match account {
+        Some(a) if a.archived => notes.push(warn(format!(
+            "Le compte {} est archivé : choisis où l'enveloppe attend maintenant.",
+            a.name
+        ))),
+        None if eff.account_id.is_some() => notes.push(warn(
+            "Le compte de l'enveloppe a été supprimé : choisis-en un autre.",
+        )),
+        _ => {}
+    }
+    if eff.target_date.is_none() && !suspended {
+        notes.push(warn(
+            "Indique la date de la prochaine échéance pour que l'enveloppe se remplisse.",
+        ));
+    }
+    let months_left = eff.target_date.map(|d| months_between(today, d));
+    let placement = if period >= 4 && amount >= 300_00 {
+        "Pour une échéance espacée, un virement mensuel vers un livret (Livret A, LDDS) garde l'enveloppe à part du compte courant et lui fait rapporter des intérêts jusqu'au paiement.".to_string()
+    } else {
+        "L'enveloppe peut rester sur le compte courant : Thunes la retire de ce que tu peux dépenser.".to_string()
+    };
+    if account.is_some_and(|a| {
+        matches!(
+            a.kind,
+            AccountKind::Pea
+                | AccountKind::PeaPme
+                | AccountKind::Cto
+                | AccountKind::Crypto
+                | AccountKind::Per
+                | AccountKind::Scpi
+                | AccountKind::EpargneSalariale
+                | AccountKind::Metaux
+        )
+    }) {
+        notes.push(warn(
+            "Une dépense qui revient se paie à date fixe : garde son enveloppe sur un compte courant ou un livret, pas sur un placement qui peut baisser ou être bloqué.",
+        ));
+    }
+    let state = if stopped {
+        State::Realise
+    } else if suspended {
+        State::Suspendue
+    } else {
+        State::Provision
+    };
+    Status {
+        state,
+        saved_cents: envelope,
+        remaining_cents: (amount - envelope).max(0),
+        progress: if amount > 0 {
+            (envelope as f64 / amount as f64).min(1.0)
+        } else {
+            0.0
+        },
+        account_name: account.map(|a| a.name.clone()),
+        account_kind: account.map(|a| a.kind),
+        months_left,
+        needed_monthly_cents: Some(monthly),
+        planned_monthly_cents: monthly,
+        eta: if stopped || suspended {
+            None
+        } else {
+            eff.target_date
+        },
+        measured_monthly_cents: None,
+        placement,
+        notes,
+        project: eff,
+    }
+}
+
+/// Toutes les dépenses qui reviennent : enveloppes, total mensuel, suggestions.
+pub fn provisions(
+    list: &[Project],
+    accounts: &[Account],
+    schedules: &[Schedule],
+    today: NaiveDate,
+) -> Summary {
+    let mut active = vec![];
+    let mut done = vec![];
+    for p in list {
+        let st = provision_status(p, accounts, schedules, today);
+        if st.state == State::Realise {
+            done.push(st);
+        } else {
+            active.push(st);
+        }
+    }
+    active.sort_by_key(|s| {
+        (
+            s.project.target_date.is_none(),
+            s.project.target_date,
+            s.project.id,
+        )
+    });
+    done.sort_by_key(|s| std::cmp::Reverse(s.project.done_on));
+    let mut by_account: BTreeMap<i64, Cents> = BTreeMap::new();
+    let mut unassigned = 0;
+    for s in &active {
+        let usable = s
+            .project
+            .account_id
+            .and_then(|id| accounts.iter().find(|a| a.id == id && !a.archived));
+        match usable {
+            Some(a) => *by_account.entry(a.id).or_default() += s.saved_cents,
+            None => unassigned += s.saved_cents,
+        }
+    }
+    let linked: Vec<i64> = list.iter().filter_map(|p| p.standing_id).collect();
+    let suggestions = schedules
+        .iter()
+        .filter(|s| s.period_months >= 2 && s.amount_cents > 0 && s.next_due.is_some())
+        .filter(|s| !linked.contains(&s.id))
+        .cloned()
+        .collect();
+    Summary {
+        projects: vec![],
+        done: vec![],
+        monthly_cents: 0,
+        target_cents: 0,
+        saved_cents: 0,
+        late: 0,
+        reserved_by_account: BTreeMap::new(),
+        notes: vec![],
+        provisions_monthly_cents: active.iter().map(|s| s.planned_monthly_cents).sum(),
+        provisions_cents: active.iter().map(|s| s.saved_cents).sum(),
+        provisions: active,
+        provisions_done: done,
+        provisions_by_account: by_account,
+        provisions_unassigned_cents: unassigned,
+        suggestions,
     }
 }
 
@@ -512,6 +828,23 @@ pub fn month_label(d: NaiveDate) -> String {
 /// Contrôles d'un projet en cours de saisie : jamais bloquants.
 pub fn checks(p: &Project, today: NaiveDate) -> Vec<String> {
     let mut out = vec![];
+    if p.is_provision() {
+        if p.name.trim().is_empty() {
+            out.push("Donne un nom à la dépense (« Taxe foncière », « Assurance auto »…).".into());
+        }
+        if p.standing_id.is_none() {
+            if p.target_cents <= 0 {
+                out.push("Indique le montant de la dépense.".into());
+            }
+            if p.target_date.is_none() {
+                out.push("Indique la date de la prochaine échéance.".into());
+            }
+            if p.period_months == 1 {
+                out.push("Une dépense de chaque mois se paie sur le budget du mois : une enveloppe sert surtout aux dépenses espacées (trimestre, année).".into());
+            }
+        }
+        return out;
+    }
     if p.name.trim().is_empty() {
         out.push("Donne un nom au projet (« Voyage au Japon », « Apport maison »…).".into());
     }
@@ -592,7 +925,7 @@ mod tests {
             target_date: Some(d("2027-12-05")),
             ..project(1)
         };
-        let s = summarize(&[p], &[], &[], today);
+        let s = summarize(&[p], &[], &[], &[], today);
         let st = &s.projects[0];
         assert_eq!(st.saved_cents, 600_00);
         assert_eq!(st.remaining_cents, 2_400_00);
@@ -611,7 +944,7 @@ mod tests {
             monthly_cents: Some(250_00),
             ..project(1)
         };
-        let s = summarize(&[p], &[], &[], today);
+        let s = summarize(&[p], &[], &[], &[], today);
         let st = &s.projects[0];
         assert_eq!(st.state, State::EnRetard);
         assert_eq!(st.needed_monthly_cents, Some(500_00));
@@ -635,7 +968,7 @@ mod tests {
             target_date: Some(d("2027-12-05")),
             ..project(1)
         };
-        let s = summarize(&[p], &accounts, &vals, today);
+        let s = summarize(&[p], &accounts, &vals, &[], today);
         let st = &s.projects[0];
         assert_eq!(st.saved_cents, 1_600_00);
         assert_eq!(st.measured_monthly_cents, Some(200_00));
@@ -657,7 +990,7 @@ mod tests {
             saved_cents: 1_000_00,
             ..project(2)
         };
-        let s = summarize(&[a, b], &accounts, &vals, today);
+        let s = summarize(&[a, b], &accounts, &vals, &[], today);
         assert_eq!(s.reserved_by_account.get(&3), Some(&2_000_00));
         assert!(s.notes.iter().any(|n| n.text.contains("ne contient que")));
         assert_eq!(s.projects[0].state, State::SansDate);
@@ -685,7 +1018,7 @@ mod tests {
             kind: ProjectKind::Apport,
             ..project(3)
         };
-        let s = summarize(&[a, b, c], &accounts, &[], today);
+        let s = summarize(&[a, b, c], &accounts, &[], &[], today);
         let by = |id: i64| s.projects.iter().find(|x| x.project.id == id).unwrap();
         assert!(
             by(1)
@@ -720,7 +1053,7 @@ mod tests {
             done_on: Some(d("2026-10-01")),
             ..project(3)
         };
-        let s = summarize(&[reached, past, done], &[], &[], today);
+        let s = summarize(&[reached, past, done], &[], &[], &[], today);
         let by = |id: i64| s.projects.iter().find(|x| x.project.id == id).unwrap();
         assert_eq!(by(1).state, State::Atteint);
         assert_eq!(by(1).planned_monthly_cents, 0);
@@ -738,5 +1071,175 @@ mod tests {
         };
         let c = checks(&p, today);
         assert_eq!(c.len(), 3);
+    }
+
+    fn provision(id: i64, amount: Cents, period: u32, due: &str) -> Project {
+        Project {
+            id,
+            name: format!("Dépense {id}"),
+            kind: ProjectKind::Provision,
+            target_cents: amount,
+            period_months: period,
+            target_date: Some(d(due)),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn due_window_rolls_the_anchor_both_ways() {
+        let t = d("2026-12-07");
+        assert_eq!(
+            due_window(d("2020-10-15"), 12, t),
+            (d("2026-10-15"), d("2027-10-15"))
+        );
+        assert_eq!(
+            due_window(d("2030-10-15"), 12, t),
+            (d("2026-10-15"), d("2027-10-15"))
+        );
+        assert_eq!(
+            due_window(d("2026-12-07"), 3, t),
+            (d("2026-09-07"), d("2026-12-07"))
+        );
+        assert_eq!(
+            due_window(d("2026-01-31"), 1, t),
+            (d("2026-11-30"), d("2026-12-31"))
+        );
+    }
+
+    #[test]
+    fn envelope_fills_with_time_and_empties_after_due_date() {
+        // Taxe foncière 1 200 € le 15 octobre : 100 € par mois.
+        let p = provision(1, 1_200_00, 12, "2026-10-15");
+        let st = provision_status(&p, &[], &[], d("2027-04-15"));
+        assert_eq!(st.state, State::Provision);
+        assert_eq!(st.planned_monthly_cents, 100_00);
+        assert_eq!(st.project.target_date, Some(d("2027-10-15")));
+        // Six mois sur douze (182 jours sur 365).
+        assert!((st.saved_cents - 600_00).abs() < 5_00, "{}", st.saved_cents);
+        // Le jour de l'échéance, l'enveloppe est pleine ; le lendemain elle repart de zéro.
+        let full = provision_status(&p, &[], &[], d("2027-10-15"));
+        assert_eq!(full.saved_cents, 1_200_00);
+        let next = provision_status(&p, &[], &[], d("2027-10-16"));
+        assert!(next.saved_cents < 5_00);
+        assert_eq!(next.project.target_date, Some(d("2028-10-15")));
+    }
+
+    #[test]
+    fn provisions_are_apart_from_projects_and_counted_by_account() {
+        let today = d("2027-04-15");
+        let accounts = [account(3, AccountKind::LivretA)];
+        let a = provision(1, 1_200_00, 12, "2026-10-15");
+        let b = Project {
+            account_id: Some(3),
+            ..provision(2, 300_00, 3, "2027-06-15")
+        };
+        let stopped = Project {
+            done_on: Some(d("2027-01-01")),
+            ..provision(3, 500_00, 12, "2027-01-01")
+        };
+        let s = summarize(&[a, b, stopped, project(9)], &accounts, &[], &[], today);
+        assert_eq!(s.projects.len(), 1);
+        assert_eq!(
+            s.monthly_cents, 0,
+            "les projets sans date ni effort ne demandent rien"
+        );
+        assert_eq!(s.provisions.len(), 2);
+        assert_eq!(s.provisions_done.len(), 1);
+        assert_eq!(s.provisions_monthly_cents, 200_00);
+        // Trimestre de 300 € : 61 jours sur 92 écoulés depuis le 15 mars.
+        assert_eq!(
+            s.provisions_by_account.get(&3),
+            Some(&s.provisions[0].saved_cents)
+        );
+        assert!(s.provisions_unassigned_cents > 590_00);
+        assert_eq!(
+            s.provisions_cents,
+            s.provisions_unassigned_cents + s.provisions[0].saved_cents
+        );
+        assert!(s.reserved_by_account.is_empty());
+    }
+
+    #[test]
+    fn linked_standing_order_is_the_source_and_unlinked_ones_are_suggested() {
+        let today = d("2027-04-15");
+        let schedules = [
+            Schedule {
+                id: 5,
+                label: "Assurance habitation".into(),
+                amount_cents: 480_00,
+                period_months: 12,
+                next_due: Some(d("2027-07-01")),
+                account_id: Some(3),
+            },
+            Schedule {
+                id: 6,
+                label: "Taxe foncière".into(),
+                amount_cents: 1_200_00,
+                period_months: 12,
+                next_due: Some(d("2027-10-15")),
+                account_id: None,
+            },
+            Schedule {
+                id: 7,
+                label: "Netflix".into(),
+                amount_cents: 13_00,
+                period_months: 1,
+                next_due: Some(d("2027-04-20")),
+                account_id: None,
+            },
+            Schedule {
+                id: 8,
+                label: "Ancienne mutuelle".into(),
+                amount_cents: 600_00,
+                period_months: 12,
+                next_due: None,
+                account_id: None,
+            },
+        ];
+        let p = Project {
+            standing_id: Some(5),
+            target_cents: 1,
+            ..provision(1, 0, 1, "2020-01-01")
+        };
+        let s = summarize(
+            &[p],
+            &[account(3, AccountKind::CompteCourant)],
+            &[],
+            &schedules,
+            today,
+        );
+        let st = &s.provisions[0];
+        assert_eq!(st.project.target_cents, 480_00);
+        assert_eq!(st.project.period_months, 12);
+        assert_eq!(st.project.target_date, Some(d("2027-07-01")));
+        assert_eq!(st.project.account_id, Some(3));
+        assert_eq!(st.planned_monthly_cents, 40_00);
+        assert_eq!(
+            s.suggestions.iter().map(|x| x.id).collect::<Vec<_>>(),
+            vec![6]
+        );
+        let paused = Schedule {
+            next_due: None,
+            ..schedules[0].clone()
+        };
+        let p2 = Project {
+            standing_id: Some(5),
+            ..provision(1, 0, 12, "2020-01-01")
+        };
+        let st = provision_status(&p2, &[], &[paused], today);
+        assert_eq!(st.state, State::Suspendue);
+        assert_eq!(st.saved_cents, 0);
+        assert_eq!(st.planned_monthly_cents, 0);
+    }
+
+    #[test]
+    fn provision_checks() {
+        let p = Project {
+            kind: ProjectKind::Provision,
+            period_months: 1,
+            ..Default::default()
+        };
+        let c = checks(&p, d("2027-01-01"));
+        assert_eq!(c.len(), 4);
     }
 }

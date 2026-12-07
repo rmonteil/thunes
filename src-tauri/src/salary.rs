@@ -332,6 +332,8 @@ fn household_advice(
         projects_monthly_cents: projects.monthly_cents,
         projects_count: projects.projects.len(),
         projects_late: projects.late,
+        provisions_monthly_cents: projects.provisions_monthly_cents,
+        provisions_count: projects.provisions.len(),
     };
     let advice = salary::advice(&report, &inp, &all_extras, &persons, today);
     Ok((report, advice))

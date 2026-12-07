@@ -10,7 +10,7 @@
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
-  import { FORECAST_HELP, GLOSSARY } from "./help";
+  import { FORECAST_HELP, GLOSSARY, PROVISION_HELP } from "./help";
   import BudgetLines from "./BudgetLines.svelte";
   import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, keyToCategory, monthlyOf, ruleValue } from "./financeLabels";
   import { date, money0, moneyCompact, shareOf } from "./format";
@@ -245,6 +245,8 @@
   // ------------------------------------------------ solde prévu
 
   const fc = $derived(ind?.forecast.available ? ind.forecast : null);
+  /** Vrai disponible : même solde que la prévision, enveloppes et projets déduits. */
+  const av = $derived(ind?.available ?? null);
   const dayLabel = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   const accountLabel = (id: number) => fc?.accounts.find((a) => a.account_id === id)?.name ?? "";
   const forecastOption = $derived.by(() => {
@@ -324,6 +326,10 @@
         <div class="fc-grid">
           <div class="fc-kpis">
             <div><span class="muted small">Aujourd'hui</span><b>{money0(fc.balance_cents)}</b></div>
+            {#if av && av.provisions_cents + av.projects_cents > 0}
+              <div><span class="muted small">Vrai disponible <Help entry={PROVISION_HELP.available} /></span><b class:neg={av.available_cents < 0}>{money0(av.available_cents)}</b>
+                <button class="linklike small" onclick={() => go("objectifs", "plan")}>{[av.provisions_cents ? `${money0(av.provisions_cents)} en enveloppes` : "", av.projects_cents ? `${money0(av.projects_cents)} pour tes projets` : ""].filter(Boolean).join(" et ")} mis de côté</button></div>
+            {/if}
             <div><span class="muted small">Fin du mois ({dayLabel(fc.month_end ?? "")})</span><b class:neg={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b></div>
             <div><span class="muted small">Dans 30 jours</span><b class:neg={fc.in_30_days_cents < 0}>{money0(fc.in_30_days_cents)}</b></div>
             <div><span class="muted small">Dépenses courantes <Help entry={FORECAST_HELP.everyday} /></span><span class="small">{money0(fc.everyday_monthly_cents)} par mois, étalées chaque jour</span></div>

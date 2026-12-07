@@ -6,11 +6,39 @@ use chrono::NaiveDate;
 use super::Store;
 use crate::error::{Error, Result};
 use crate::model::Cents;
-use crate::projects::Project;
+use crate::people::Scope;
+use crate::projects::{Project, Schedule, Summary};
 
 const KEY: &str = "savings_projects";
 
 impl Store {
+    /// Projets visibles dans un périmètre : ceux du foyer, et ceux des personnes choisies.
+    pub fn projects_in_scope(&self, scope: &Scope) -> Result<Vec<Project>> {
+        let persons = scope.resolve_persons(&self.list_persons()?);
+        Ok(self
+            .list_projects()?
+            .into_iter()
+            .filter(|p| p.person_id.is_none_or(|id| persons.contains(&id)))
+            .collect())
+    }
+
+    /// État des projets et des dépenses qui reviennent d'un périmètre : la seule
+    /// entrée du moteur `projects` (écran, plan d'épargne, précaution, vrai disponible).
+    pub fn projects_summary(&self, scope: &Scope, today: NaiveDate) -> Result<Summary> {
+        Ok(crate::projects::summarize(
+            &self.projects_in_scope(scope)?,
+            &self.list_accounts()?,
+            &self.all_valuations()?,
+            &self.provision_schedules(today)?,
+            today,
+        ))
+    }
+
+    /// Échéanciers des opérations permanentes de sortie, pour les provisions.
+    pub fn provision_schedules(&self, _today: NaiveDate) -> Result<Vec<Schedule>> {
+        Ok(vec![])
+    }
+
     /// Tous les projets, réalisés compris, dans l'ordre de création.
     pub fn list_projects(&self) -> Result<Vec<Project>> {
         Ok(self
@@ -31,7 +59,21 @@ impl Store {
         if p.name.trim().is_empty() {
             return Err(Error::Invalid("Donne un nom au projet.".into()));
         }
-        if p.target_cents <= 0 {
+        if p.is_provision() {
+            if p.standing_id.is_none() {
+                if p.target_cents <= 0 {
+                    return Err(Error::Invalid("Indique le montant de la dépense.".into()));
+                }
+                if p.target_date.is_none() {
+                    return Err(Error::Invalid(
+                        "Indique la date de la prochaine échéance.".into(),
+                    ));
+                }
+            }
+            if !(1..=120).contains(&p.period_months) && p.standing_id.is_none() {
+                return Err(Error::Invalid("Choisis le rythme de la dépense.".into()));
+            }
+        } else if p.target_cents <= 0 {
             return Err(Error::Invalid("Indique le montant à réunir.".into()));
         }
         if p.saved_cents < 0 || p.monthly_cents.is_some_and(|m| m < 0) {
@@ -52,6 +94,15 @@ impl Store {
         }
         if p.whole_account {
             p.saved_cents = 0;
+        }
+        if p.is_provision() {
+            // L'enveloppe se calcule : rien à noter à la main, pas de compte entier.
+            p.whole_account = false;
+            p.saved_cents = 0;
+            p.monthly_cents = None;
+        } else {
+            p.period_months = 0;
+            p.standing_id = None;
         }
         if p.id == 0 {
             p.id = list.iter().map(|x| x.id).max().unwrap_or(0) + 1;
@@ -87,6 +138,12 @@ impl Store {
             .iter_mut()
             .find(|x| x.id == id)
             .ok_or(Error::NotFound)?;
+        if p.is_provision() {
+            return Err(Error::Invalid(
+                "L'enveloppe d'une dépense qui revient se remplit toute seule avec le temps."
+                    .into(),
+            ));
+        }
         if p.whole_account {
             return Err(Error::Invalid(
                 "Ce projet suit la valeur de son compte : mets plutôt la valeur du compte à jour."
@@ -118,6 +175,55 @@ mod tests {
 
     fn today() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 12, 5).unwrap()
+    }
+
+    #[test]
+    fn provisions_are_saved_without_manual_amounts() {
+        let s = Store::in_memory().unwrap();
+        let base = Project {
+            name: "Taxe foncière".into(),
+            kind: crate::projects::ProjectKind::Provision,
+            target_cents: 1_200_00,
+            period_months: 12,
+            target_date: NaiveDate::from_ymd_opt(2027, 10, 15),
+            saved_cents: 300_00,
+            monthly_cents: Some(5_00),
+            whole_account: true,
+            ..Default::default()
+        };
+        let id = s.save_project(&base, today()).unwrap();
+        let p = &s.list_projects().unwrap()[0];
+        assert_eq!(
+            (p.saved_cents, p.monthly_cents, p.whole_account),
+            (0, None, false)
+        );
+        assert!(s.add_to_project(id, 100_00).is_err());
+        let no_date = Project {
+            id: 0,
+            target_date: None,
+            ..base.clone()
+        };
+        assert!(s.save_project(&no_date, today()).is_err());
+        let sum = s.projects_summary(&Scope::default(), today()).unwrap();
+        assert_eq!(sum.provisions.len(), 1);
+        assert!(sum.projects.is_empty());
+        assert_eq!(sum.provisions_monthly_cents, 100_00);
+        // Un projet ordinaire perd les champs propres aux provisions.
+        let other = Project {
+            kind: crate::projects::ProjectKind::Voyage,
+            standing_id: Some(3),
+            ..base
+        };
+        let id2 = s
+            .save_project(&Project { id: 0, ..other }, today())
+            .unwrap();
+        let p2 = s
+            .list_projects()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == id2)
+            .unwrap();
+        assert_eq!((p2.period_months, p2.standing_id), (0, None));
     }
 
     #[test]
