@@ -5,7 +5,7 @@
   import type { Account } from "./api";
   import { INVESTMENT_KINDS, KIND_LABELS } from "./format";
   import { uses, type Usage } from "./usages.svelte";
-  import { go, importFiles, openAccount, openGift, openImport, openFreelance, openNewPerson, openPayslipForm, openProjectForm, openTaxNotice } from "./nav.svelte";
+  import { go, importFiles, openAccount, openGift, openImport, openFreelance, openNewPerson, openPayslipForm, openProjectForm, openProvisionForm, openTaxNotice } from "./nav.svelte";
 
   type Action = "add-account" | "add-property";
   let { onClose, onAction, accounts = [] }: { onClose: () => void; onAction: (a: Action) => void; accounts?: Account[] } = $props();
@@ -45,6 +45,8 @@
       keywords: "maison appartement immobilier prêt emprunt crédit", run: () => { go("patrimoine", "immobilier"); onAction("add-property"); }, usage: ["immobilier", "location"] },
     { id: "projet", label: "Je prépare un projet", hint: "Voyage, voiture, apport, travaux : montant, date et effort par mois", where: "Objectifs › Mon plan d'épargne",
       keywords: "projet voyage voiture vacances apport achat travaux études mettre de côté économiser objectif", run: () => openProjectForm() },
+    { id: "provision", label: "J'ai une dépense qui revient", hint: "Taxe foncière, assurance, impôt : Thunes met de côté chaque mois ce qu'il faut", where: "Objectifs › Mon plan d'épargne",
+      keywords: "provision enveloppe taxe foncière habitation assurance auto annuelle trimestrielle échéance dépense annuelle mettre de côté lisser", run: () => openProvisionForm() },
     { id: "impot", label: "J'ai reçu mon avis d'impôt", hint: "Il donne ta tranche d'imposition exacte à tous les calculs", where: "Revenus et impôt › Mon impôt",
       keywords: "avis impôt tmi revenu fiscal", run: () => openTaxNotice() },
     { id: "donation", label: "J'ai fait ou reçu une donation", hint: "Argent, bien, nue-propriété", where: "Famille › Transmission › Donations",

@@ -5044,7 +5044,7 @@ dependencies = [
 
 [[package]]
 name = "thunes"
-version = "0.78.0"
+version = "0.79.0"
 dependencies = [
  "chrono",
  "flate2",
@@ -5064,7 +5064,7 @@ dependencies = [
 
 [[package]]
 name = "thunes-core"
-version = "0.78.0"
+version = "0.79.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -5090,7 +5090,7 @@ dependencies = [
 
 [[package]]
 name = "thunes-sync"
-version = "0.78.0"
+version = "0.79.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",

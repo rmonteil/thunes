@@ -49,8 +49,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
             .map(|(p, st)| (p, st.professional_cents))
             .collect();
     let msci = s.security_prices()?.series(crate::securities::MSCI_WORLD);
-    let reserved = crate::projects::summarize(&s.list_projects()?, &accounts, &valuations, today)
-        .reserved_by_account;
+    let projects = s.projects_summary(scope, today)?;
     let pensions = s.pension_plans(&persons, today)?;
     let holders = holders(s, &accounts)?;
     let withholding = withholding_monthly(s, &profile, &persons, today)?;
@@ -70,7 +69,9 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         salary_taxable: &salary_taxable,
         freelance_pro: &freelance_pro,
         msci_world: (!msci.is_empty()).then_some(&msci),
-        reserved: &reserved,
+        reserved: &projects.reserved_by_account,
+        provisions: &projects.provisions_by_account,
+        provisions_unassigned_cents: projects.provisions_unassigned_cents,
         pensions: &pensions,
         holders: &holders,
         withholding_monthly_cents: withholding,

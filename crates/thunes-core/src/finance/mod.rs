@@ -112,6 +112,11 @@ pub struct Inputs<'a> {
     /// Argent réservé aux projets d'épargne, par compte (projects::Summary) :
     /// il n'est pas compté dans l'épargne de précaution.
     pub reserved: &'a BTreeMap<i64, Cents>,
+    /// Enveloppes des dépenses qui reviennent, par compte (projects::Summary) :
+    /// ni précaution, ni argent disponible.
+    pub provisions: &'a BTreeMap<i64, Cents>,
+    /// Enveloppes sans compte précis : elles attendent sur les comptes courants.
+    pub provisions_unassigned_cents: Cents,
     /// Retraites obligatoires des personnes retenues (source : `Store::pension_plans`).
     pub pensions: &'a [crate::retirement::PensionPlan],
     /// Titulaire principal de chaque compte (PEA, PER : comptes individuels).
@@ -213,6 +218,24 @@ pub struct Emergency {
     pub gap_cents: Cents,
     /// Liquidités réservées à des projets d'épargne, retirées de `liquid_cents`.
     pub reserved_cents: Cents,
+    /// Enveloppes des dépenses qui reviennent, retirées de `liquid_cents`.
+    pub provisions_cents: Cents,
+}
+
+/// « Vrai disponible » : le solde des comptes courants moins l'argent qui y est
+/// déjà promis (enveloppes des dépenses qui reviennent, parts réservées aux projets).
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+pub struct Available {
+    /// Solde des comptes courants aujourd'hui (le même que le solde prévu).
+    pub balance_cents: Cents,
+    /// Enveloppes qui attendent sur les comptes courants.
+    pub provisions_cents: Cents,
+    /// Parts de comptes courants réservées aux projets d'épargne.
+    pub projects_cents: Cents,
+    /// Solde − enveloppes − projets : ce qui peut vraiment être dépensé.
+    pub available_cents: Cents,
+    /// Toutes les enveloppes, où qu'elles attendent (livret compris).
+    pub all_provisions_cents: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -529,6 +552,8 @@ pub struct Indicators {
     pub expenses: ExpenseBasis,
     /// Solde prévu des comptes courants (30 jours, fin de mois) et découverts.
     pub forecast: forecast::Forecast,
+    /// Vrai disponible des comptes courants (solde − enveloppes − projets).
+    pub available: Available,
 }
 
 /// D'où vient un chiffre de référence.
@@ -2322,6 +2347,43 @@ fn balance_forecast(inp: &Inputs, tracks: &[Track]) -> forecast::Forecast {
     )
 }
 
+/// Vrai disponible : le solde des comptes courants du solde prévu, moins ce qui y
+/// est promis. Les enveloppes sans compte précis comptent sur les comptes courants.
+fn available(inp: &Inputs, tracks: &[Track], fc: &forecast::Forecast) -> Available {
+    let current = |id: i64| {
+        tracks
+            .iter()
+            .find(|t| t.account.id == id && t.account.kind == AccountKind::CompteCourant)
+            .map(|t| t.weight)
+    };
+    let on_current = |m: &BTreeMap<i64, Cents>| -> Cents {
+        m.iter()
+            .filter_map(|(id, v)| current(*id).map(|w| (*v as f64 * w).round() as Cents))
+            .sum()
+    };
+    let provisions = on_current(inp.provisions) + inp.provisions_unassigned_cents.max(0);
+    let projects = on_current(inp.reserved);
+    let all_provisions: Cents = inp
+        .provisions
+        .iter()
+        .filter_map(|(id, v)| {
+            tracks
+                .iter()
+                .find(|t| t.account.id == *id)
+                .map(|t| (*v as f64 * t.weight).round() as Cents)
+        })
+        .sum::<Cents>()
+        + inp.provisions_unassigned_cents.max(0);
+    let balance = if fc.available { fc.balance_cents } else { 0 };
+    Available {
+        balance_cents: balance,
+        provisions_cents: provisions,
+        projects_cents: projects,
+        available_cents: balance - provisions - projects,
+        all_provisions_cents: all_provisions,
+    }
+}
+
 // ------------------------------------------------------------------ assemblage
 
 pub fn indicators(inp: &Inputs) -> Indicators {
@@ -2342,16 +2404,41 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let monthly_expenses = expenses.monthly_cents;
     let target = c(monthly_expenses as f64 * inp.profile.emergency_target_months);
     // L'argent mis de côté pour un projet (voyage, apport…) n'est pas une réserve de précaution.
-    let reserved: f64 = tracks
+    // Ni l'enveloppe d'une dépense qui revient (taxe foncière…).
+    let mut reserved = 0.0;
+    let mut provisioned = 0.0;
+    for t in tracks.iter().filter(|t| is_liquid(t.account.kind)) {
+        let room = t.gross(inp.today).max(0.0);
+        let r = inp
+            .reserved
+            .get(&t.account.id)
+            .map_or(0.0, |r| *r as f64 * t.weight)
+            .min(room);
+        let p = inp
+            .provisions
+            .get(&t.account.id)
+            .map_or(0.0, |p| *p as f64 * t.weight)
+            .min(room - r);
+        reserved += r;
+        provisioned += p.max(0.0);
+    }
+    let current_room: f64 = tracks
         .iter()
-        .filter(|t| is_liquid(t.account.kind))
-        .filter_map(|t| {
-            inp.reserved
-                .get(&t.account.id)
-                .map(|r| (*r as f64 * t.weight).min(t.gross(inp.today).max(0.0)))
-        })
-        .sum();
-    let liquid = wealth.liquid_cents - c(reserved);
+        .filter(|t| t.account.kind == AccountKind::CompteCourant)
+        .map(|t| t.gross(inp.today).max(0.0))
+        .sum::<f64>()
+        - tracks
+            .iter()
+            .filter(|t| t.account.kind == AccountKind::CompteCourant)
+            .map(|t| {
+                (inp.reserved.get(&t.account.id).copied().unwrap_or(0)
+                    + inp.provisions.get(&t.account.id).copied().unwrap_or(0))
+                    as f64
+                    * t.weight
+            })
+            .sum::<f64>();
+    provisioned += (inp.provisions_unassigned_cents.max(0) as f64).min(current_room.max(0.0));
+    let liquid = wealth.liquid_cents - c(reserved) - c(provisioned);
     let emergency = Emergency {
         liquid_cents: liquid,
         monthly_expenses_cents: monthly_expenses,
@@ -2360,6 +2447,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         target_cents: target,
         gap_cents: target - liquid,
         reserved_cents: c(reserved),
+        provisions_cents: c(provisioned),
     };
     let debt = debt(&tracks, &budget, inp.today, inp.withholding_monthly_cents);
     let mut returns = returns(&tracks, inp.today, inp.profile.inflation, inp.msci_world);
@@ -2446,10 +2534,12 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         });
     }
     let forecast = balance_forecast(inp, &tracks);
+    let available = available(inp, &tracks, &forecast);
     // Le découvert prévu n'est pas un conseil mais une échéance : il vit dans
     // « À faire › Bientôt » (gaps.rs, point `overdraft:`), et nulle part ailleurs.
     Indicators {
         forecast,
+        available,
         as_of: inp.today,
         budget,
         measured,

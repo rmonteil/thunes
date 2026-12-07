@@ -20,7 +20,11 @@ pub fn reconcile_overview(state: State<'_, AppState>, account_id: i64) -> Result
 }
 
 #[tauri::command]
-pub fn reconcile_month(state: State<'_, AppState>, account_id: i64, month: String) -> Result<MonthView> {
+pub fn reconcile_month(
+    state: State<'_, AppState>,
+    account_id: i64,
+    month: String,
+) -> Result<MonthView> {
     state.with_store(|s| s.reconcile_month(account_id, &month, today()))
 }
 
@@ -35,11 +39,19 @@ pub fn reconcile_update(
 }
 
 #[tauri::command]
-pub fn reconcile_validate(state: State<'_, AppState>, account_id: i64, month: String) -> Result<MonthView> {
+pub fn reconcile_validate(
+    state: State<'_, AppState>,
+    account_id: i64,
+    month: String,
+) -> Result<MonthView> {
     state.with_store(|s| s.reconcile_validate(account_id, &month, today()))
 }
 
 #[tauri::command]
-pub fn reconcile_reopen(state: State<'_, AppState>, account_id: i64, month: String) -> Result<MonthView> {
+pub fn reconcile_reopen(
+    state: State<'_, AppState>,
+    account_id: i64,
+    month: String,
+) -> Result<MonthView> {
     state.with_store(|s| s.reconcile_reopen(account_id, &month, today()))
 }

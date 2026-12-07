@@ -1,5 +1,6 @@
 <script lang="ts">
   // Objectifs › Mon plan d'épargne › « Mes projets » : voyage, voiture, apport…
+  // et, en bas de la même carte, les dépenses qui reviennent (Provisions.svelte).
   // Un seul moteur (thunes_core::projects) : le plan d'épargne reprend l'effort
   // mensuel total, l'épargne de précaution ignore l'argent réservé ici.
   import { api, errorMessage, type Account, type Project, type ProjectKind, type ProjectStatus, type ProjectsSummary, type Scope } from "./api";
@@ -7,6 +8,7 @@
   import { nav, openAccount } from "./nav.svelte";
   import { takeResume } from "./drafts.svelte";
   import ProjectForm from "./ProjectForm.svelte";
+  import Provisions from "./Provisions.svelte";
 
   let { scope, version = 0, onChange = () => {} }: { scope: Scope; version?: number; onChange?: () => void } = $props();
 
@@ -63,6 +65,8 @@
     depasse: { label: "Date passée", cls: "warn" },
     sans_date: { label: "Sans date", cls: "neutral" },
     realise: { label: "Réalisé", cls: "neutral" },
+    provision: { label: "Enveloppe", cls: "neutral" },
+    suspendue: { label: "Suspendue", cls: "neutral" },
   };
 
   function startAdd(id: number) {
@@ -183,6 +187,7 @@
         </ul>
       {/if}
     {/if}
+    <Provisions {sum} {accounts} onChange={refresh} />
   {/if}
 </section>
 

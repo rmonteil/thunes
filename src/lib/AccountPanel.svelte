@@ -164,12 +164,12 @@
   }
 
   /** Projets d'épargne portés par ce compte (passerelle vers Objectifs). */
-  let projects = $state<{ name: string; whole: boolean; cents: number }[]>([]);
+  let projects = $state<{ name: string; whole: boolean; cents: number; provision: boolean }[]>([]);
   async function loadProjects() {
     const s = await api.projectsOverview();
-    projects = s.projects
+    projects = [...s.projects, ...s.provisions]
       .filter((p) => p.project.account_id === account.id)
-      .map((p) => ({ name: p.project.name, whole: p.project.whole_account, cents: p.saved_cents }));
+      .map((p) => ({ name: p.project.name, whole: p.project.whole_account, cents: p.saved_cents, provision: p.project.kind === "provision" }));
   }
 
   let panel: HTMLElement | undefined = $state();
@@ -791,7 +791,7 @@
   {#if projects.length}
     <SheetSection title="Projets">
       {#each projects as p}
-        <p class="small-note">{p.whole ? `Compte dédié au projet « ${p.name} »` : `${money0(p.cents)} réservés au projet « ${p.name} »`}</p>
+        <p class="small-note">{p.provision ? `${money0(p.cents)} dans l'enveloppe « ${p.name} »` : p.whole ? `Compte dédié au projet « ${p.name} »` : `${money0(p.cents)} réservés au projet « ${p.name} »`}</p>
       {/each}
       <button class="bridge start" onclick={() => { go("objectifs", "plan"); onClose(); }}>Voir mes projets</button>
     </SheetSection>

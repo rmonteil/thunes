@@ -10,7 +10,7 @@
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
-  import { FORECAST_HELP, GLOSSARY } from "./help";
+  import { FORECAST_HELP, GLOSSARY, PROVISION_HELP } from "./help";
   import BudgetLines from "./BudgetLines.svelte";
   import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, keyToCategory, monthlyOf, ruleValue } from "./financeLabels";
   import { date, money0, moneyCompact, shareOf } from "./format";
@@ -248,6 +248,8 @@
   // ------------------------------------------------ solde prévu
 
   const fc = $derived(ind?.forecast.available ? ind.forecast : null);
+  /** Vrai disponible : même solde que la prévision, enveloppes et projets déduits. */
+  const av = $derived(ind?.available ?? null);
   const upcomingTotal = $derived(fc?.after_upcoming_cents ?? 0);
   const dayLabel = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   const accountLabel = (id: number) => fc?.accounts.find((a) => a.account_id === id)?.name ?? "";
@@ -328,6 +330,10 @@
         <div class="fc-grid">
           <div class="fc-kpis">
             <div><span class="muted small">Aujourd'hui <Help entry={FORECAST_HELP.balances} /></span><b>{money0(fc.balance_cents)}</b></div>
+            {#if av && av.provisions_cents + av.projects_cents > 0}
+              <div><span class="muted small">Vrai disponible <Help entry={PROVISION_HELP.available} /></span><b class:neg={av.available_cents < 0}>{money0(av.available_cents)}</b>
+                <button class="linklike small muted" onclick={() => go("objectifs", "plan")}>après {[av.provisions_cents ? `${money0(av.provisions_cents)} d'enveloppes` : "", av.projects_cents ? `${money0(av.projects_cents)} réservés aux projets` : ""].filter(Boolean).join(" et ")}</button></div>
+            {/if}
             <div><span class="muted small">À venir, après les opérations prévues</span><b class:neg={upcomingTotal < 0}>{money0(upcomingTotal)}</b></div>
             <div><span class="muted small">Fin du mois ({dayLabel(fc.month_end ?? "")})</span><b class:neg={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b></div>
             <div><span class="muted small">Dans 30 jours</span><b class:neg={fc.in_30_days_cents < 0}>{money0(fc.in_30_days_cents)}</b></div>

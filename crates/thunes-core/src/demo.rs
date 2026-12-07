@@ -115,7 +115,6 @@ pub fn populate(s: &Store, today: NaiveDate) -> crate::Result<()> {
         },
         today,
     )?;
-
     // Opérations permanentes : la taxe foncière (annuelle) et l'assurance
     // habitation (trimestrielle) que le détecteur mensuel ne voit pas, le
     // salaire confirmé ; les autres séries restent proposées à confirmer.
@@ -131,7 +130,7 @@ pub fn populate(s: &Store, today: NaiveDate) -> crate::Result<()> {
             };
             chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap()
         };
-        s.save_standing_order(
+        let fonciere = s.save_standing_order(
             &StandingOrder {
                 account_id: joint.id,
                 label: "Taxe foncière".into(),
@@ -172,6 +171,31 @@ pub fn populate(s: &Store, today: NaiveDate) -> crate::Result<()> {
                 match_label: "EXEMPLE SAS".into(),
                 ..Default::default()
             },
+            today,
+        )?;
+        // Dépenses qui reviennent : la taxe foncière (liée à son opération
+        // permanente), l'assurance auto annuelle (enveloppe sur le livret) et
+        // l'entretien de la chaudière ; l'assurance habitation reste proposée.
+        let provision = |name: &str, amount, due: (u32, u32), account, standing| Project {
+            name: name.into(),
+            kind: ProjectKind::Provision,
+            target_cents: amount,
+            period_months: 12,
+            target_date: Some(on(due.0, due.1)),
+            account_id: account,
+            standing_id: standing,
+            ..Default::default()
+        };
+        s.save_project(
+            &provision("Taxe foncière", 0, (9, 15), None, Some(fonciere)),
+            today,
+        )?;
+        s.save_project(
+            &provision("Assurance auto", 720_00, (3, 1), Some(livret.id), None),
+            today,
+        )?;
+        s.save_project(
+            &provision("Entretien de la chaudière", 180_00, (9, 20), None, None),
             today,
         )?;
     }

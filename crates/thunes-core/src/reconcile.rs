@@ -212,7 +212,13 @@ fn pointed_before(state: &AccountState, month: &str) -> HashSet<i64> {
 
 /// Opérations à examiner pour un mois : celles du mois, et celles des mois
 /// d'avant restées hors relevé depuis le premier mois validé.
-fn candidates<'a>(ops: &'a [Op], state: &AccountState, month: &str, start: NaiveDate, month_end: NaiveDate) -> Vec<(&'a Op, bool)> {
+fn candidates<'a>(
+    ops: &'a [Op],
+    state: &AccountState,
+    month: &str,
+    start: NaiveDate,
+    month_end: NaiveDate,
+) -> Vec<(&'a Op, bool)> {
     let first_validated = state
         .iter()
         .filter(|(m, s)| m.as_str() < month && s.validated_on.is_some())
@@ -225,7 +231,10 @@ fn candidates<'a>(ops: &'a [Op], state: &AccountState, month: &str, start: Naive
         .filter_map(|o| {
             if o.date >= start && o.date <= month_end {
                 Some((o, false))
-            } else if o.date < start && first_validated.is_some_and(|f| o.date >= f) && !done.contains(&o.id) {
+            } else if o.date < start
+                && first_validated.is_some_and(|f| o.date >= f)
+                && !done.contains(&o.id)
+            {
                 Some((o, true))
             } else {
                 None
@@ -237,7 +246,11 @@ fn candidates<'a>(ops: &'a [Op], state: &AccountState, month: &str, start: Naive
 }
 
 /// Solde de fin d'un relevé importé dans le mois (le dernier).
-fn imported_closing(vals: &[Valuation], start: NaiveDate, month_end: NaiveDate) -> Option<(NaiveDate, Cents)> {
+fn imported_closing(
+    vals: &[Valuation],
+    start: NaiveDate,
+    month_end: NaiveDate,
+) -> Option<(NaiveDate, Cents)> {
     vals.iter()
         .filter(|v| v.source == "import" && v.date >= start && v.date <= month_end)
         .max_by_key(|v| (v.date, v.id))
@@ -255,7 +268,11 @@ fn euros(c: Cents) -> String {
         }
         grouped.push(ch);
     }
-    format!("{}{grouped},{:02} €", if c < 0 { "-" } else { "" }, abs % 100)
+    format!(
+        "{}{grouped},{:02} €",
+        if c < 0 { "-" } else { "" },
+        abs % 100
+    )
 }
 
 fn fr_date(d: NaiveDate) -> String {
@@ -269,16 +286,26 @@ fn changes(s: &MonthState, lines: &[Line], ops: &[Op]) -> Vec<String> {
         return out;
     }
     let live: HashSet<i64> = ops.iter().map(|o| o.id).collect();
-    let gone = s.pointed.iter().flatten().filter(|id| !live.contains(id)).count();
+    let gone = s
+        .pointed
+        .iter()
+        .flatten()
+        .filter(|id| !live.contains(id))
+        .count();
     if gone > 0 {
         out.push(if gone > 1 {
-            format!("{gone} opérations cochées ont disparu (relevé retiré ou opérations remplacées).")
+            format!(
+                "{gone} opérations cochées ont disparu (relevé retiré ou opérations remplacées)."
+            )
         } else {
             "Une opération cochée a disparu (relevé retiré ou opération remplacée).".into()
         });
     }
     let seen: HashSet<i64> = s.seen.iter().copied().collect();
-    let new: Vec<&Line> = lines.iter().filter(|l| !l.carried && !seen.contains(&l.id)).collect();
+    let new: Vec<&Line> = lines
+        .iter()
+        .filter(|l| !l.carried && !seen.contains(&l.id))
+        .collect();
     if !new.is_empty() {
         let first = new[0];
         out.push(if new.len() > 1 {
@@ -316,13 +343,19 @@ pub fn month_view(
     let end = s
         .statement_date
         .filter(|d| *d >= start && *d <= month_end)
-        .or(imported.map(|(d, _)| d).filter(|_| s.closing_cents.is_none()))
+        .or(imported
+            .map(|(d, _)| d)
+            .filter(|_| s.closing_cents.is_none()))
         .unwrap_or(month_end);
 
     let cands = candidates(ops, state, month, start, month_end);
     let pointed: HashSet<i64> = match &s.pointed {
         Some(p) => p.iter().copied().collect(),
-        None => cands.iter().filter(|(o, _)| o.date <= end).map(|(o, _)| o.id).collect(),
+        None => cands
+            .iter()
+            .filter(|(o, _)| o.date <= end)
+            .map(|(o, _)| o.id)
+            .collect(),
     };
     let lines: Vec<Line> = cands
         .iter()
@@ -336,8 +369,16 @@ pub fn month_view(
             after_end: o.date > end,
         })
         .collect();
-    let pointed_cents: Cents = lines.iter().filter(|l| l.pointed).map(|l| l.amount_cents).sum();
-    let unpointed_cents: Cents = lines.iter().filter(|l| !l.pointed).map(|l| l.amount_cents).sum();
+    let pointed_cents: Cents = lines
+        .iter()
+        .filter(|l| l.pointed)
+        .map(|l| l.amount_cents)
+        .sum();
+    let unpointed_cents: Cents = lines
+        .iter()
+        .filter(|l| !l.pointed)
+        .map(|l| l.amount_cents)
+        .sum();
 
     // Solde de début : saisi, sinon fin du relevé précédent rapproché, sinon Thunes.
     let prev_key = month_key(start - Days::new(1));
@@ -349,7 +390,11 @@ pub fn month_view(
         let first_op = ops.iter().map(|o| o.date).filter(|d| *d >= start).min()?;
         (first.date < first_op).then_some(first.value_cents)
     });
-    let (opening, opening_from) = match (s.opening_cents, prev.and_then(|p| p.closing_cents), thunes_opening) {
+    let (opening, opening_from) = match (
+        s.opening_cents,
+        prev.and_then(|p| p.closing_cents),
+        thunes_opening,
+    ) {
         (Some(o), _, _) => (Some(o), Some(OpeningFrom::Saisi)),
         (None, Some(c), _) => (Some(c), Some(OpeningFrom::MoisPrecedent)),
         (None, None, Some(t)) => (Some(t), Some(OpeningFrom::Thunes)),
@@ -444,7 +489,11 @@ pub fn month_view(
 
     let ch = changes(&s, &lines, ops);
     let status = if s.validated_on.is_some() {
-        if ch.is_empty() { Status::Rapproche } else { Status::ARevoir }
+        if ch.is_empty() {
+            Status::Rapproche
+        } else {
+            Status::ARevoir
+        }
     } else if s != MonthState::default() {
         Status::EnCours
     } else {
@@ -477,7 +526,13 @@ pub fn month_view(
 }
 
 /// État de chaque mois d'un compte et prochain mois à rapprocher.
-pub fn overview(ops: &[Op], points: &[Point], vals: &[Valuation], state: &AccountState, today: NaiveDate) -> Overview {
+pub fn overview(
+    ops: &[Op],
+    points: &[Point],
+    vals: &[Valuation],
+    state: &AccountState,
+    today: NaiveDate,
+) -> Overview {
     let mut keys: Vec<String> = ops.iter().map(|o| month_key(o.date)).collect();
     keys.extend(state.keys().cloned());
     keys.sort();
@@ -486,14 +541,19 @@ pub fn overview(ops: &[Op], points: &[Point], vals: &[Valuation], state: &Accoun
     let mut to_review = Vec::new();
     for k in keys.iter().rev() {
         let status = if state.contains_key(k) {
-            month_view(k, ops, points, vals, state).map(|v| v.status).unwrap_or(Status::ARapprocher)
+            month_view(k, ops, points, vals, state)
+                .map(|v| v.status)
+                .unwrap_or(Status::ARapprocher)
         } else {
             Status::ARapprocher
         };
         if status == Status::ARevoir {
             to_review.push(k.clone());
         }
-        months.push(MonthStatus { month: k.clone(), status });
+        months.push(MonthStatus {
+            month: k.clone(),
+            status,
+        });
     }
     let last_validated = state
         .iter()
@@ -545,7 +605,13 @@ pub fn validate(view: &MonthView, s: &mut MonthState, today: NaiveDate) -> Resul
     s.opening_cents = view.opening_cents;
     s.closing_cents = view.closing_cents;
     s.statement_date = Some(view.end);
-    s.pointed = Some(view.lines.iter().filter(|l| l.pointed).map(|l| l.id).collect());
+    s.pointed = Some(
+        view.lines
+            .iter()
+            .filter(|l| l.pointed)
+            .map(|l| l.id)
+            .collect(),
+    );
     s.seen = view.lines.iter().map(|l| l.id).collect();
     s.validated_on = Some(today);
     Ok(())
@@ -587,7 +653,11 @@ mod tests {
 
     /// Compte à 1 000 € fin octobre, −50 le 3/11, +200 le 20/11, −30 le 30/11.
     fn sample() -> (Vec<Op>, Vec<Point>) {
-        let ops = vec![op(1, "2026-11-03", -50_00), op(2, "2026-11-20", 200_00), op(3, "2026-11-30", -30_00)];
+        let ops = vec![
+            op(1, "2026-11-03", -50_00),
+            op(2, "2026-11-20", 200_00),
+            op(3, "2026-11-30", -30_00),
+        ];
         let points = vec![
             pt("2026-10-31", 1_000_00),
             pt("2026-11-03", 950_00),
@@ -657,7 +727,12 @@ mod tests {
         let dec = month_view("2026-12", &ops2, &points2, &[], &state).unwrap();
         assert_eq!(dec.opening_cents, Some(1_150_00));
         assert_eq!(dec.opening_from, Some(OpeningFrom::MoisPrecedent));
-        let carried: Vec<i64> = dec.lines.iter().filter(|l| l.carried).map(|l| l.id).collect();
+        let carried: Vec<i64> = dec
+            .lines
+            .iter()
+            .filter(|l| l.carried)
+            .map(|l| l.id)
+            .collect();
         assert_eq!(carried, vec![3]);
         // −30 reporté et −10 : 1 150 − 40 = 1 110.
         assert_eq!(dec.expected_cents, Some(1_110_00));

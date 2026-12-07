@@ -850,6 +850,7 @@ pub fn run() {
             projects::add_to_project,
             projects::set_project_done,
             projects::project_checks,
+            projects::provision_preview,
             standing::standing_overview,
             standing::list_standing_orders,
             standing::save_standing_order,

@@ -125,6 +125,8 @@ fn inputs() -> AdviceInputs {
         has_lep: false,
         rfr_cents: None,
         projects_monthly_cents: 0,
+        provisions_monthly_cents: 0,
+        provisions_count: 0,
         projects_count: 0,
         projects_late: 0,
     }
@@ -170,6 +172,29 @@ fn conseils_dans_l_ordre() {
     assert!(a.steps[0].detail.contains("2 mois"));
     assert_eq!(a.steps[4].amount_cents, Some(2_275_00));
     assert!(a.steps[4].title.starts_with("Ensuite"));
+}
+
+#[test]
+fn les_depenses_qui_reviennent_ne_retirent_rien_a_investir() {
+    let slips = year(1, 2025, 4_500_00);
+    let today = d("2026-02-10");
+    let r = report(&slips, &[], &[1], today, 0.02);
+    let mut inp = inputs();
+    inp.emergency_gap_cents = -1_000_00;
+    let before = advice(&r, &inp, &[], &[1], today);
+    inp.provisions_monthly_cents = 150_00;
+    inp.provisions_count = 2;
+    let a = advice(&r, &inp, &[], &[1], today);
+    let step = a.steps.iter().find(|s| s.key == "provisions").unwrap();
+    assert!(step.title.contains("150"));
+    assert!(step.detail.contains("2 dépenses espacées"));
+    let invest = |x: &Advice| {
+        x.steps
+            .iter()
+            .find(|s| s.key == "investir")
+            .and_then(|s| s.amount_cents)
+    };
+    assert_eq!(invest(&a), invest(&before));
 }
 
 #[test]
