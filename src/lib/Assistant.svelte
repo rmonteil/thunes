@@ -34,7 +34,7 @@
       doc: "https://code.claude.com/docs/en/setup",
       plans: "Il faut un abonnement Claude payant (Pro, Max, Ultra, Team ou Enterprise) : le forfait gratuit de claude.ai ne donne pas accès à Claude Code.",
       plansUrl: SOURCES["claude_code_offres"].url,
-      privacy: "Avec un compte personnel (Free, Pro, Max, Ultra), Anthropic peut utiliser tes échanges pour entraîner ses modèles si le réglage « Aider à améliorer Claude » est activé (conservation 5 ans au lieu de 30 jours).",
+      privacy: "Avec un compte personnel (Free, Pro, Max, Ultra), Anthropic peut utiliser tes échanges pour entraîner ses modèles si tu l'as accepté dans les réglages de confidentialité de ton compte (ils sont alors gardés 5 ans au lieu de 30 jours).",
       privacyUrl: SOURCES["claude_donnees"].url,
       settingsUrl: "https://claude.ai/settings/data-privacy-controls",
     },
