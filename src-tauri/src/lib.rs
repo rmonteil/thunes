@@ -3,6 +3,7 @@
 mod assistant;
 mod background;
 mod bilan;
+mod cloud;
 mod crypto;
 mod declaration;
 mod dossier;
@@ -1034,6 +1035,8 @@ pub fn run() {
             assistant::assistant_save,
             assistant::assistant_detect,
             assistant::assistant_ask,
+            assistant::assistant_accounts,
+            assistant::assistant_test,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Thunes");

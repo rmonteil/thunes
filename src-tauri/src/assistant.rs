@@ -10,7 +10,7 @@ use chrono::{Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State};
-use thunes_core::assistant::{self, Settings, calc, facts};
+use thunes_core::assistant::{self, EngineKind, Settings, calc, cloud, facts};
 use thunes_core::ledger::{Direction, Filter};
 use thunes_core::{Error, Result};
 use thunes_sync::llm::{self, Engine, Found, Msg};
@@ -40,7 +40,7 @@ pub fn assistant_settings(state: State<'_, AppState>) -> Result<Settings> {
 
 #[tauri::command(async)]
 pub fn assistant_save(state: State<'_, AppState>, settings: Settings) -> Result<()> {
-    if !assistant::is_local_url(&settings.url) {
+    if !settings.engine.is_cloud() && !assistant::is_local_url(&settings.url) {
         return Err(Error::Invalid(
             "l'assistant ne parle qu'à un moteur installé sur cet ordinateur : l'adresse doit commencer par http://127.0.0.1 ou http://localhost".into(),
         ));
@@ -54,6 +54,53 @@ pub fn assistant_save(state: State<'_, AppState>, settings: Settings) -> Result<
 pub async fn assistant_detect(app: AppHandle) -> Result<Vec<Found>> {
     let extra = load(&app.state::<AppState>()).ok().map(|s| s.url);
     Ok(llm::detect(extra.as_deref()).await)
+}
+
+/// Claude Code et Codex : installés ? connectés ? (aucune question n'est posée au modèle).
+#[tauri::command]
+pub async fn assistant_accounts() -> Result<Vec<crate::cloud::Account>> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let claude = std::thread::spawn(|| crate::cloud::account(EngineKind::ClaudeCode));
+        let codex = crate::cloud::account(EngineKind::Codex);
+        vec![
+            claude
+                .join()
+                .unwrap_or_else(|_| crate::cloud::account(EngineKind::ClaudeCode)),
+            codex,
+        ]
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TestReply {
+    pub text: String,
+    pub seconds: f64,
+}
+
+/// Bouton « Tester » : une question minuscule, sans aucune donnée de Thunes.
+#[tauri::command]
+pub async fn assistant_test(kind: EngineKind, model: String) -> Result<TestReply> {
+    if !kind.is_cloud() {
+        return Err(Error::Invalid("le test concerne Claude ou ChatGPT".into()));
+    }
+    let started = Instant::now();
+    let text = tauri::async_runtime::spawn_blocking(move || {
+        crate::cloud::ask(
+            kind,
+            &model,
+            "Réponds en un seul mot.",
+            "Réponds seulement : OK",
+        )
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))?
+    .map_err(Error::Invalid)?;
+    Ok(TestReply {
+        text: text.trim().chars().take(200).collect(),
+        seconds: (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
+    })
 }
 
 /// Un tour précédent de la conversation, gardé par l'écran.
@@ -279,6 +326,17 @@ pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>)
     if question.is_empty() {
         return Err(Error::Invalid("pose une question".into()));
     }
+    if settings.engine.is_cloud() {
+        if app
+            .try_state::<crate::background::Background>()
+            .is_some_and(|b| b.is_discreet())
+        {
+            return Err(Error::Invalid(
+                "le mode discret est activé : Thunes n'envoie aucun chiffre à Claude ou ChatGPT. Coupe-le (l'œil en haut à droite, ou Ctrl+Maj+M) pour poser ta question.".into(),
+            ));
+        }
+        return ask_cloud(&app, &settings, question, history).await;
+    }
     let engine = Engine {
         kind: settings.engine,
         url: settings.url.clone(),
@@ -356,6 +414,91 @@ pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>)
     let unverified = facts::unverified(&text, &question, &known);
     Ok(Answer {
         no_data: sources.iter().all(|s| s.tool == "calculer"),
+        text,
+        sources,
+        unverified,
+        seconds: (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
+    })
+}
+
+/// Taille maximale d'un résultat d'outil envoyé à Claude ou ChatGPT (caractères).
+const CLOUD_TOOL_CHARS: usize = 12_000;
+/// Lancements maximum du programme pour une question (lectures puis réponse).
+const CLOUD_ROUNDS: usize = 3;
+
+/// Question posée avec le compte Claude ou ChatGPT de l'utilisateur : le
+/// programme officiel est relancé à chaque étape, sans outils ; seules les
+/// données qu'il demande pour cette question lui sont envoyées.
+async fn ask_cloud<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    settings: &Settings,
+    question: String,
+    history: Vec<Turn>,
+) -> Result<Answer> {
+    let started = Instant::now();
+    let system = cloud::system_prompt(Local::now().date_naive());
+    let skip = history.len().saturating_sub(HISTORY_TURNS);
+    let past: Vec<(String, String)> = history
+        .into_iter()
+        .skip(skip)
+        .filter(|t| (t.role == "user" || t.role == "assistant") && !t.content.trim().is_empty())
+        .map(|t| (t.role, t.content))
+        .collect();
+    let mut done: Vec<cloud::Exchange> = Vec::new();
+    let mut known: Vec<f64> = Vec::new();
+    let mut sources: Vec<Source> = Vec::new();
+    let mut text = String::new();
+    for round in 0..CLOUD_ROUNDS {
+        let last = round + 1 == CLOUD_ROUNDS;
+        let prompt = cloud::prompt(&past, &question, &done, last);
+        let (kind, model, system) = (settings.engine, settings.model.clone(), system.clone());
+        let raw = tauri::async_runtime::spawn_blocking(move || {
+            crate::cloud::ask(kind, &model, &system, &prompt)
+        })
+        .await
+        .map_err(|e| Error::Invalid(e.to_string()))?
+        .map_err(Error::Invalid)?;
+        match cloud::parse(&raw) {
+            cloud::Reply::Answer(a) => {
+                text = a;
+                break;
+            }
+            cloud::Reply::Tools(_) if last => {
+                text = String::new();
+            }
+            cloud::Reply::Tools(calls) => {
+                let mut results = Vec::new();
+                for c in &calls {
+                    let value = if cloud::is_offered(&c.name) {
+                        let (a, name, args) = (app.clone(), c.name.clone(), c.arguments.clone());
+                        tauri::async_runtime::spawn_blocking(move || run_tool(&a, &name, &args))
+                            .await
+                            .map_err(|e| Error::Invalid(e.to_string()))?
+                            .unwrap_or_else(|e| json!({"erreur": e.to_string()}))
+                    } else {
+                        json!({"erreur": format!("outil inconnu : {}", c.name)})
+                    };
+                    let s = assistant::fit(&value, CLOUD_TOOL_CHARS);
+                    if let Ok(shown) = serde_json::from_str::<Value>(&s) {
+                        facts::collect_numbers(&shown, &mut known);
+                    }
+                    if let Some(src) = source_of(&c.name, &c.arguments)
+                        && !sources.contains(&src)
+                    {
+                        sources.push(src);
+                    }
+                    results.push(s);
+                }
+                done.push(cloud::Exchange { calls, results });
+            }
+        }
+    }
+    if text.trim().is_empty() {
+        text = "Je n'ai pas réussi à formuler de réponse. Essaie de reformuler ta question.".into();
+    }
+    let unverified = facts::unverified(&text, &question, &known);
+    Ok(Answer {
+        no_data: sources.is_empty(),
         text,
         sources,
         unverified,
@@ -475,6 +618,78 @@ mod tests {
                 || (line.trim().is_empty() && before.trim_end().ends_with("e.preventDefault();"));
             assert!(ok, "appel de ask() hors action de l'utilisateur : {line}");
         }
+    }
+
+    /// Claude par son programme, simulé : la première fois il demande le
+    /// patrimoine, la seconde il répond avec le total lu. Vérifie aussi que
+    /// tous les outils du programme sont coupés et que rien n'est gardé.
+    /// `cargo test -p thunes claude_simule -- --ignored` (change HOME et PATH).
+    #[test]
+    #[ignore]
+    fn claude_simule() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let log = home.path().join("args.txt");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {log}\ninput=$(cat)\ncase \"$input\" in\n  *\"Résultat de l'outil patrimoine\"*) echo '{{\"type\":\"result\",\"is_error\":false,\"result\":\"{{\\\"reponse\\\": \\\"Ton patrimoine vaut 12 345,67 €.\\\"}}\"}}' ;;\n  *) echo '{{\"type\":\"result\",\"is_error\":false,\"result\":\"{{\\\"outils\\\": [{{\\\"nom\\\": \\\"patrimoine\\\"}}]}}\"}}' ;;\nesac\n",
+            log = log.display()
+        );
+        let path = bin.join("claude");
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY : test lancé seul (ignoré par défaut).
+        unsafe {
+            std::env::set_var("HOME", home.path());
+            std::env::set_var("PATH", "/usr/bin:/bin");
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = VaultPaths::in_dir(dir.path());
+        let store = Store::create(&paths, "test1234").unwrap();
+        let acc = store
+            .create_account(&NewAccount {
+                name: "Livret A".into(),
+                institution: "BoursoBank".into(),
+                kind: AccountKind::LivretA,
+            })
+            .unwrap();
+        store
+            .set_valuation(acc.id, Local::now().date_naive(), 12_345_67, "manual")
+            .unwrap();
+        let app = app_with(paths, store);
+        let settings = Settings {
+            enabled: true,
+            engine: EngineKind::ClaudeCode,
+            ..Default::default()
+        };
+        let a = tauri::async_runtime::block_on(ask_cloud(
+            app.handle(),
+            &settings,
+            "Combien vaut mon patrimoine ?".into(),
+            vec![],
+        ))
+        .unwrap();
+        assert_eq!(a.text, "Ton patrimoine vaut 12 345,67 €.");
+        assert!(a.unverified.is_empty(), "{:?}", a.unverified);
+        assert_eq!(a.sources[0].tool, "patrimoine");
+        let args = std::fs::read_to_string(&log).unwrap();
+        for must in [
+            "-p",
+            "--no-session-persistence",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--disallowedTools",
+        ] {
+            assert!(args.lines().any(|l| l == must), "{must} manquant : {args}");
+        }
+        let lines: Vec<&str> = args.lines().collect();
+        let tools = lines.iter().position(|l| *l == "--tools").unwrap();
+        assert_eq!(lines[tools + 1], "", "tous les outils coupés");
+        assert_eq!(lines.last(), Some(&"*"));
+        let acc = crate::cloud::account(EngineKind::Codex);
+        assert!(!acc.installed);
     }
 
     /// Sur le coffre de démonstration (`cargo run -p thunes-core --example demo_vault -- /tmp/demo`) :

@@ -438,9 +438,14 @@
     </section>
     <div id="rappels"><BackgroundSettings /></div>
     <section class="card" id="assistant">
-      <h3>Assistant IA local</h3>
-      <p class="muted small">Facultatif. Une IA qui tourne sur ton ordinateur répond à tes questions d'après tes données, sans rien envoyer sur internet.
-        {assistant.settings?.enabled ? `Activé, avec ${assistant.settings.model}.` : "Désactivé."}</p>
+      <h3>Assistant IA</h3>
+      <p class="muted small">Facultatif. Pose tes questions sur tes finances à Claude ou ChatGPT avec ton compte, ou à une IA installée sur cet
+        ordinateur (rien ne sort). Une question part seulement quand tu cliques sur « Demander ».
+        {assistant.settings?.enabled
+          ? assistant.settings.engine === "claude_code" ? "Activé, avec ton compte Claude."
+            : assistant.settings.engine === "codex" ? "Activé, avec ton compte ChatGPT."
+            : `Activé, avec ${assistant.settings.model}.`
+          : "Désactivé."}</p>
       <button class="bridge" onclick={() => go("assistant")}>{assistant.settings?.enabled ? "Ouvrir l'assistant" : "Découvrir et activer l'assistant"}</button>
     </section>
     <p class="muted small">Les hypothèses de calcul sont maintenant là où elles servent : taux de retrait et dépenses visées dans

@@ -322,6 +322,7 @@ pub fn parse_reply(kind: EngineKind, body: &Value) -> Result<Msg> {
     let message = match kind {
         EngineKind::Ollama => body.get("message"),
         EngineKind::OpenAi => body.pointer("/choices/0/message"),
+        EngineKind::ClaudeCode | EngineKind::Codex => None,
     }
     .ok_or_else(|| SyncError::Parse {
         service: SERVICE,
@@ -362,6 +363,12 @@ pub fn parse_reply(kind: EngineKind, body: &Value) -> Result<Msg> {
 
 /// Un tour de conversation : renvoie le message du modèle (texte ou appels d'outils).
 pub async fn chat(engine: &Engine, messages: &[Msg], tools: &[Value]) -> Result<Msg> {
+    if engine.kind.is_cloud() {
+        return Err(SyncError::Invalid(
+            "ce moteur passe par le programme de son fournisseur, pas par une adresse locale"
+                .into(),
+        ));
+    }
     let url = check_local(&engine.url)?;
     if engine.model.trim().is_empty() {
         return Err(SyncError::Invalid(
@@ -387,6 +394,7 @@ pub async fn chat(engine: &Engine, messages: &[Msg], tools: &[Value]) -> Result<
             )
             .await?
         }
+        EngineKind::ClaudeCode | EngineKind::Codex => unreachable!("refusé plus haut"),
     };
     parse_reply(engine.kind, &body)
 }

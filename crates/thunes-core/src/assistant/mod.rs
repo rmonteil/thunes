@@ -11,6 +11,7 @@
 //! et l'exécution des outils dans l'application.
 
 pub mod calc;
+pub mod cloud;
 pub mod facts;
 
 use chrono::NaiveDate;
@@ -24,8 +25,21 @@ pub enum EngineKind {
     /// Ollama (API native `/api/chat`, port 11434 par défaut).
     #[default]
     Ollama,
-    /// Serveur compatible OpenAI sur la machine : llama.cpp (`llama-server`), LM Studio…
+    /// Serveur compatible OpenAI sur la machine : llama.cpp (`llama-server`), LM Studio, Jan…
     OpenAi,
+    /// Compte Claude de l'utilisateur, par le Claude Code installé et connecté
+    /// sur l'ordinateur (voir [`cloud`]). Les données lues partent chez Anthropic.
+    ClaudeCode,
+    /// Compte ChatGPT de l'utilisateur, par le Codex installé et connecté.
+    /// Les données lues partent chez OpenAI.
+    Codex,
+}
+
+impl EngineKind {
+    /// Le modèle tourne chez un fournisseur en ligne (avec le compte de l'utilisateur).
+    pub fn is_cloud(self) -> bool {
+        matches!(self, Self::ClaudeCode | Self::Codex)
+    }
 }
 
 /// Réglages de l'assistant, enregistrés dans le coffre (clé `assistant`).

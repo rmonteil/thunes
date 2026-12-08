@@ -5,12 +5,81 @@
   // chiffre de sa réponse est comparé aux données lues.
   import { tick } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { assistantApi, errorMessage, type AssistantFound, type AssistantSettings, type AssistantSource } from "./api";
+  import { assistantApi, errorMessage, isCloudEngine, type AssistantAccount, type AssistantEngine, type AssistantFound, type AssistantSettings, type AssistantSource } from "./api";
+  import Help from "./Help.svelte";
+  import { ASSISTANT_ACCOUNT_HELP, ASSISTANT_LOCAL_HELP, ASSISTANT_MODEL_HELP } from "./help";
+  import { discreet } from "./discreet.svelte";
   import { assistant, EXAMPLES, saveAssistant, SUGGESTED_MODELS } from "./assistant.svelte";
   import { go, type Tab, type View } from "./nav.svelte";
 
   const settings = $derived(assistant.settings);
-  const enabled = $derived(!!settings?.enabled && !!settings?.model);
+  const cloud = $derived(isCloudEngine(settings?.engine));
+  const enabled = $derived(!!settings?.enabled && (cloud || !!settings?.model));
+  /** Mode discret avec Claude ou ChatGPT : aucune question ne part. */
+  const blocked = $derived(cloud && discreet.on);
+
+  /** Claude et ChatGPT, par leur programme officiel (commandes relues le 08/12/2026). */
+  const PROVIDERS: Record<string, { name: string; via: string; company: string; install: string; login: string; doc: string }> = {
+    claude_code: {
+      name: "Claude", via: "Claude Code", company: "Anthropic",
+      install: "curl -fsSL https://claude.ai/install.sh | bash", login: "claude",
+      doc: "https://code.claude.com/docs/en/setup",
+    },
+    codex: {
+      name: "ChatGPT", via: "Codex", company: "OpenAI",
+      install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", login: "codex login",
+      doc: "https://learn.chatgpt.com/docs/codex/cli",
+    },
+  };
+  const methodLabel = (m: string) =>
+    m === "claude.ai" ? "abonnement Claude" : m === "ChatGPT" ? "compte ChatGPT" : m === "api_key" ? "clé API" : m;
+
+  // Claude Code et Codex : vérification locale (installé ? connecté ?), sans rien demander au modèle.
+  let accounts = $state<AssistantAccount[] | null>(null);
+  let checking = $state(false);
+  let consent = $state(false);
+  let cloudModel = $state("");
+  let testing = $state<AssistantEngine | "">("");
+  let tested = $state<Record<string, { ok: boolean; text: string }>>({});
+
+  async function checkAccounts() {
+    checking = true;
+    try {
+      accounts = await assistantApi.accounts();
+    } catch (e) {
+      setupError = errorMessage(e);
+      accounts = [];
+    } finally {
+      checking = false;
+    }
+  }
+
+  $effect(() => {
+    if (assistant.loaded && (!enabled || showSetup) && accounts === null && !checking) checkAccounts();
+  });
+
+  async function chooseCloud(kind: AssistantEngine) {
+    setupError = "";
+    try {
+      await saveAssistant({ enabled: true, engine: kind, url: settings?.url ?? "", model: cloudModel.trim() });
+      showSetup = false;
+    } catch (e) {
+      setupError = errorMessage(e);
+    }
+  }
+
+  /** Bouton « Tester » : une question minuscule, sans aucune de tes données. */
+  async function testCloud(kind: AssistantEngine) {
+    testing = kind;
+    try {
+      const r = await assistantApi.test(kind, cloudModel.trim());
+      tested[kind] = { ok: true, text: `Ça marche : réponse reçue en ${r.seconds.toLocaleString("fr-FR")} s.` };
+    } catch (e) {
+      tested[kind] = { ok: false, text: errorMessage(e) };
+    } finally {
+      testing = "";
+    }
+  }
 
   let found = $state<AssistantFound[] | null>(null);
   let searching = $state(false);
@@ -70,7 +139,7 @@
 
   async function ask(text = question) {
     const q = text.trim();
-    if (!q || busy) return;
+    if (!q || busy || blocked) return;
     question = "";
     const history = assistant.chat
       .filter((c) => c.answer)
@@ -125,6 +194,8 @@
   /** Nom de l'appli qui écoute d'habitude à cette adresse (même table que le cœur, llm::app_name). */
   const APP_BY_PORT: Record<string, string> = { "1234": "LM Studio", "1337": "Jan", "9931": "llama.cpp", "8080": "llama.cpp", "11434": "Ollama" };
   const engineName = (s: AssistantSettings | AssistantFound) => {
+    const kind = "kind" in s ? s.kind : s.engine;
+    if (isCloudEngine(kind)) return `${PROVIDERS[kind].name}, avec ton compte (via ${PROVIDERS[kind].via})`;
     if ("app" in s && s.app) return s.app;
     const port = s.url.replace(/\/v1\/?$/, "").replace(/\/$/, "").split(":").pop() ?? "";
     return APP_BY_PORT[port] ?? (("kind" in s ? s.kind : s.engine) === "ollama" ? "Ollama" : "serveur compatible OpenAI");
@@ -145,13 +216,22 @@
 </script>
 
 <section class="card intro">
-  <p>
-    Pose tes questions sur tes finances en français. L'assistant tourne <strong>sur cet ordinateur</strong> : tes données ne partent nulle part,
-    même pas chez nous. Il lit tes chiffres à travers les calculs de Thunes, ne peut rien modifier, et chaque montant qu'il cite est comparé à tes
-    données : ceux qu'on ne retrouve pas sont signalés.
-  </p>
+  {#if cloud && settings && PROVIDERS[settings.engine]}
+    <p>
+      Pose tes questions sur tes finances en français. Tu utilises <strong>ton compte {PROVIDERS[settings.engine].name}</strong> : chaque question,
+      et les chiffres que l'assistant lit pour y répondre, partent chez {PROVIDERS[settings.engine].company}. Le reste de tes données reste dans ton
+      coffre chiffré. Il ne peut rien modifier, et chaque montant qu'il cite est comparé à tes données : ceux qu'on ne retrouve pas sont signalés.
+    </p>
+  {:else}
+    <p>
+      Pose tes questions sur tes finances en français, à Claude ou ChatGPT avec ton compte, ou à une IA installée sur cet ordinateur. L'assistant lit
+      tes chiffres à travers les calculs de Thunes, ne peut rien modifier, et chaque montant qu'il cite est comparé à tes données : ceux qu'on ne
+      retrouve pas sont signalés.
+    </p>
+  {/if}
   <p class="muted small">
-    Facultatif et désactivé tant que tu ne l'as pas allumé. Il informe, il ne conseille pas : pour décider, les pages de Thunes restent la référence.
+    Facultatif et désactivé tant que tu ne l'as pas allumé. Rien ne part sans que tu cliques sur « Demander ». Il informe, il ne conseille pas :
+    pour décider, les pages de Thunes restent la référence.
   </p>
 </section>
 
@@ -161,8 +241,49 @@
   <section class="card">
     <h3>{enabled ? "Réglages de l'assistant" : "Activer l'assistant"}</h3>
 
+    <h4>Avec ton compte Claude ou ChatGPT <Help entry={ASSISTANT_ACCOUNT_HELP} /></h4>
+    <p class="notice small">
+      Tes questions, et les chiffres que l'assistant lit pour y répondre (seulement ceux-là), partent chez Anthropic pour Claude ou OpenAI pour
+      ChatGPT, sous ton compte. En mode discret, rien ne part.
+    </p>
+    {#if checking}
+      <p class="muted small">Recherche de Claude Code et Codex sur cet ordinateur…</p>
+    {:else if accounts}
+      <label class="consent small"><input type="checkbox" bind:checked={consent} />
+        J'ai compris que mes questions et les chiffres lus pour y répondre partent chez le fournisseur choisi.</label>
+      <label class="model small">Modèle (facultatif) <Help entry={ASSISTANT_MODEL_HELP} />
+        <input class="input" bind:value={cloudModel} placeholder="celui de ton compte" maxlength="60" /></label>
+      {#each accounts as a (a.kind)}
+        {@const P = PROVIDERS[a.kind]}
+        <div class="engine">
+          <p class="small"><strong>{P.name}</strong> <span class="muted">· via {P.via}</span>
+            {#if a.logged_in}<span class="muted"> · connecté{a.method ? `, ${methodLabel(a.method)}` : ""}</span>{/if}</p>
+          {#if !a.installed}
+            <p class="muted small">
+              {P.via} n'est pas installé. Dans un terminal, d'après <button class="link" onclick={() => openUrl(P.doc)}>le guide officiel</button> :
+              <span class="cmd"><code>{P.install}</code><button class="btn small" onclick={() => copy(P.install)}>{copied === P.install ? "Copié ✓" : "Copier"}</button></span>
+              puis <code>{P.login}</code> pour te connecter à ton compte {P.name}, et <button class="link" onclick={checkAccounts}>vérifie à nouveau</button>.
+            </p>
+          {:else if !a.logged_in}
+            <p class="warn small">{a.problem}</p>
+          {:else}
+            {#if a.method === "api_key"}<p class="muted small">Connecté avec une clé API : c'est ce compte-là qui sera facturé, pas ton abonnement.</p>{/if}
+            <p class="row">
+              <button class="btn small primary" disabled={!consent} title={consent ? "" : "Coche d'abord la case ci-dessus"}
+                onclick={() => chooseCloud(a.kind)}>{enabled && settings?.engine === a.kind ? "Utilisé" : `Utiliser ${P.name}`}</button>
+              <button class="btn small" disabled={testing !== ""} onclick={() => testCloud(a.kind)}
+                title="Envoie une question minuscule, sans aucune de tes données">{testing === a.kind ? "Test en cours…" : "Tester"}</button>
+              {#if tested[a.kind]}<span class="small" class:error={!tested[a.kind].ok}>{tested[a.kind].text}</span>{/if}
+            </p>
+          {/if}
+        </div>
+      {/each}
+      <p><button class="btn small ghost" onclick={checkAccounts}>Vérifier à nouveau</button></p>
+    {/if}
+
+    <h4>Sur cet ordinateur, rien ne sort <Help entry={ASSISTANT_LOCAL_HELP} /></h4>
     {#if searching}
-      <p class="muted">Recherche d'un moteur d'IA sur cet ordinateur…</p>
+      <p class="muted small">Recherche d'une IA sur cet ordinateur…</p>
     {:else if found && found.length}
       <p>Choisis le modèle à utiliser :</p>
       {#each found as f (f.url)}
@@ -259,7 +380,7 @@
 {:else}
   <section class="card chat">
     <header class="chat-head">
-      <span class="muted small">{settings?.model} · {settings ? engineName(settings) : ""}</span>
+      <span class="muted small">{[settings?.model, settings ? engineName(settings) : ""].filter(Boolean).join(" · ")}</span>
       <span class="spacer"></span>
       {#if assistant.chat.length}<button class="btn small ghost" disabled={busy} onclick={() => (assistant.chat = [])}>Effacer la conversation</button>{/if}
       <button class="btn small ghost" onclick={() => (showSetup = true)}>Réglages</button>
@@ -301,7 +422,7 @@
         {:else if c.error}
           <div class="a"><p class="error small">{c.error}</p></div>
         {:else}
-          <div class="a"><p class="muted small">L'assistant lit tes données et réfléchit… {elapsed} s{elapsed > 20 ? " (sans carte graphique, une réponse peut prendre une minute ou deux)" : ""}</p></div>
+          <div class="a"><p class="muted small">L'assistant lit tes données et réfléchit… {elapsed} s{elapsed > 20 ? (cloud ? " (il lit parfois plusieurs pages de Thunes avant de répondre)" : " (sans carte graphique, une réponse peut prendre une minute ou deux)") : ""}</p></div>
         {/if}
       {/each}
     </div>
@@ -309,13 +430,22 @@
     <div class="ask">
       <textarea class="input" rows="2" placeholder="Ta question (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)" bind:value={question} onkeydown={onKey}
         disabled={busy}></textarea>
-      <button class="btn primary" disabled={busy || !question.trim()} onclick={() => ask()}>Demander</button>
+      <button class="btn primary" disabled={busy || blocked || !question.trim()} onclick={() => ask()}>Demander</button>
     </div>
+    {#if blocked}
+      <p class="warn small">Mode discret activé : Thunes n'envoie aucun chiffre à {settings ? PROVIDERS[settings.engine]?.name : ""}. Coupe-le (l'œil en haut à droite, ou Ctrl+Maj+M) pour poser ta question.</p>
+    {/if}
   </section>
 {/if}
 
 <style>
   .intro p { margin: 0 0 6px; }
+  h4 { margin: 14px 0 6px; }
+  .notice { background: var(--surface-2); border-left: 3px solid var(--warning, #c98a00); padding: 6px 10px; border-radius: 4px; margin: 0 0 8px; }
+  .consent { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0; }
+  .model { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+  .model .input { max-width: 200px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 0; }
   .engine { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
   .models, .suggest { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
   .models li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
