@@ -1,12 +1,12 @@
-//! Suivi du salaire sur le long terme : bulletins de paie (brut, net imposable,
-//! net versé, impôt prélevé à la source, mutuelle, prévoyance, titres-restaurant),
-//! épargne salariale et primes hors bulletin (intéressement, participation,
-//! abondement), évolution année par année comparée à l'inflation, et conseils
-//! d'épargne chiffrés (précaution, PEE, PER, placements).
+//! Long-term salary tracking: payslips (gross, taxable net, net paid, tax
+//! withheld at source, health insurance, prévoyance (income protection),
+//! meal vouchers), employee savings and off-payslip bonuses (intéressement,
+//! participation, abondement), year-by-year change compared with inflation, and
+//! quantified savings advice (emergency fund, PEE, PER, investments).
 //!
-//! Les bulletins sont la source unique du salaire : une ligne « Salaire » du
-//! budget peut les suivre (`IncomeLine::from_payslips`), et le plafond PER part
-//! de leur net imposable dès qu'il est connu.
+//! Payslips are the single source of truth for salary: a budget "Salaire" line
+//! can follow them (`IncomeLine::from_payslips`), and the PER ceiling is based
+//! on their taxable net as soon as it is known.
 
 pub mod declaration;
 pub mod era;
@@ -22,17 +22,17 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::model::Cents;
 
-/// Plafond annuel de la Sécurité sociale 2026.
+/// 2026 plafond annuel de la Sécurité sociale (annual social security ceiling).
 pub const PASS_2026_CENTS: Cents = 48_060_00;
-/// Abondement maximal de l'employeur sur un PEE : 8 % du PASS.
+/// Maximum employer matching (abondement) on a PEE: 8% of the PASS.
 pub const PEE_MATCH_CAP_CENTS: Cents = 3_844_80;
-/// Abondement maximal de l'employeur sur un PER collectif : 16 % du PASS.
+/// Maximum employer matching on a PER collectif: 16% of the PASS.
 pub const PER_COLLECTIF_MATCH_CAP_CENTS: Cents = 7_689_60;
-/// Salaire net mensuel médian du secteur privé en équivalent temps plein, 2023
-/// (Insee Première, octobre 2024).
+/// Median monthly net salary in the private sector, full-time equivalent, 2023
+/// (Insee Première, October 2024).
 pub const INSEE_MEDIAN_NET_MONTHLY_CENTS: Cents = 2_183_00;
 
-/// Inflation annuelle moyenne en France (Insee, indice des prix à la consommation).
+/// Average annual inflation in France (Insee, consumer price index).
 pub const INFLATION: [(i32, f64); 26] = [
     (2000, 0.017),
     (2001, 0.016),
@@ -62,7 +62,7 @@ pub const INFLATION: [(i32, f64); 26] = [
     (2025, 0.009),
 ];
 
-/// Inflation d'une année : la valeur Insee si elle est publiée, sinon l'hypothèse.
+/// Inflation for a year: the Insee value if published, otherwise the assumption.
 pub fn inflation_of(year: i32, assumed: f64) -> (f64, bool) {
     INFLATION
         .iter()
@@ -70,55 +70,55 @@ pub fn inflation_of(year: i32, assumed: f64) -> (f64, bool) {
         .map_or((assumed, true), |(_, r)| (*r, false))
 }
 
-// ------------------------------------------------------------------ données
+// ------------------------------------------------------------------ data
 
-/// Un bulletin de paie (un mois, un employeur).
+/// A payslip (one month, one employer).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Payslip {
     #[serde(default)]
     pub id: i64,
     pub person_id: i64,
-    /// Mois payé, « AAAA-MM ».
+    /// Month paid, "YYYY-MM".
     pub month: String,
     #[serde(default)]
     pub employer: String,
-    /// Salaire brut (primes comprises).
+    /// Gross salary (bonuses included).
     #[serde(default)]
     pub gross_cents: Option<Cents>,
-    /// Net à payer avant impôt sur le revenu.
+    /// Net pay before income tax.
     #[serde(default)]
     pub net_before_tax_cents: Option<Cents>,
-    /// Net imposable (ou « net fiscal »).
+    /// Taxable net (or "net fiscal").
     #[serde(default)]
     pub net_taxable_cents: Option<Cents>,
-    /// Impôt sur le revenu prélevé à la source.
+    /// Income tax withheld at source.
     #[serde(default)]
     pub tax_cents: Option<Cents>,
-    /// Taux du prélèvement à la source (0,054 = 5,4 %).
+    /// Withholding tax rate (0.054 = 5.4%).
     #[serde(default)]
     pub tax_rate: Option<f64>,
-    /// Net versé sur le compte.
+    /// Net paid into the account.
     pub net_paid_cents: Cents,
-    /// Primes du mois (brut), déjà comprises dans le brut.
+    /// Bonuses for the month (gross), already included in gross.
     #[serde(default)]
     pub bonus_cents: Option<Cents>,
-    /// Mutuelle (complémentaire santé), part salariale.
+    /// Health insurance (mutuelle), employee share.
     #[serde(default)]
     pub health_cents: Option<Cents>,
-    /// Prévoyance, part salariale.
+    /// Prévoyance (income protection), employee share.
     #[serde(default)]
     pub provident_cents: Option<Cents>,
-    /// Titres-restaurant : part payée par le salarié (retenue) et par l'employeur.
+    /// Meal vouchers: share paid by the employee (deducted) and by the employer.
     #[serde(default)]
     pub meal_employee_cents: Option<Cents>,
     #[serde(default)]
     pub meal_employer_cents: Option<Cents>,
-    /// Coût total pour l'employeur (« total versé par l'employeur »).
+    /// Total cost for the employer ("total versé par l'employeur").
     #[serde(default)]
     pub employer_cost_cents: Option<Cents>,
     #[serde(default)]
     pub note: String,
-    /// « saisie » ou « pdf ».
+    /// "saisie" (manual entry) or "pdf".
     #[serde(default = "manual")]
     pub source: String,
 }
@@ -136,12 +136,12 @@ impl Payslip {
         self.date().map_or(0, |d| d.year())
     }
 
-    /// Règles du bulletin à sa date (prélèvement à la source, mutuelle…).
+    /// Payslip rules at its date (withholding tax, health insurance…).
     pub fn era(&self) -> era::PayslipEra {
         era::of(&self.month)
     }
 
-    /// Net avant impôt : écrit sur le bulletin, sinon net versé + impôt prélevé.
+    /// Net before tax: as printed on the payslip, otherwise net paid + tax withheld.
     pub fn net_before_tax(&self) -> Cents {
         self.net_before_tax_cents.unwrap_or(
             self.net_paid_cents
@@ -150,7 +150,7 @@ impl Payslip {
         )
     }
 
-    /// Net imposable : écrit sur le bulletin, sinon le net avant impôt (approximation).
+    /// Taxable net: as printed on the payslip, otherwise net before tax (approximation).
     pub fn net_taxable(&self) -> Cents {
         self.net_taxable_cents
             .unwrap_or_else(|| self.net_before_tax())
@@ -188,9 +188,9 @@ impl Payslip {
         Ok(())
     }
 
-    /// Champs indispensables à ce mois qui manquent : ceux qu'imprime tout
-    /// bulletin de l'époque (pas d'impôt à la source avant 2019). Un bulletin
-    /// importé auquel il en manque un passe par l'écran « À vérifier ».
+    /// Required fields for this month that are missing: those printed on every
+    /// payslip of the era (no withholding tax before 2019). An imported payslip
+    /// missing one goes through the "À vérifier" (to check) screen.
     pub fn missing_required(&self) -> Vec<&'static str> {
         let mut out = vec![];
         if self.date().is_none() {
@@ -217,9 +217,9 @@ impl Payslip {
         out
     }
 
-    /// Détails facultatifs que tout bulletin de l'époque devrait porter : la
-    /// mutuelle (obligatoire depuis 2016, sauf dispense) et le coût employeur
-    /// (bulletin clarifié, 2018). À compléter plus tard, jamais bloquants.
+    /// Optional details every payslip of the era should carry: health
+    /// insurance (mandatory since 2016, unless exempted) and employer cost
+    /// (clarified payslip, 2018). To be filled in later, never blocking.
     pub fn missing_details(&self) -> Vec<&'static str> {
         self.missing_detail_fields()
             .into_iter()
@@ -227,8 +227,8 @@ impl Payslip {
             .collect()
     }
 
-    /// Comme `missing_details`, avec le nom du champ (`health_cents`…) pour
-    /// mettre ces champs en avant dans le formulaire.
+    /// Like `missing_details`, with the field name (`health_cents`…) to
+    /// highlight these fields in the form.
     pub fn missing_detail_fields(&self) -> Vec<(&'static str, &'static str)> {
         let e = self.era();
         let mut out = vec![];
@@ -241,11 +241,11 @@ impl Payslip {
         out
     }
 
-    /// Raisons de montrer un bulletin importé avant de l'enregistrer : champ
-    /// indispensable manquant, montant refusé, ou contrôle de cohérence qui
-    /// signale une erreur de lecture probable. Un détail facultatif manquant
-    /// (mutuelle, coût employeur…) n'en est jamais une : il se complète plus
-    /// tard. Vide : le bulletin peut être enregistré tel quel.
+    /// Reasons to show an imported payslip before saving it: missing required
+    /// field, rejected amount, or a consistency check that signals a likely
+    /// parsing error. A missing optional detail (health insurance, employer
+    /// cost…) is never one: it gets filled in later. Empty: the payslip can be
+    /// saved as is.
     pub fn to_check(&self, today: NaiveDate) -> Vec<String> {
         let mut out = vec![];
         let missing = self.missing_required();
@@ -264,10 +264,10 @@ impl Payslip {
         out
     }
 
-    /// Le net payé se retrouve à 2 € près : net avant impôt − impôt, avec ou
-    /// sans les titres-restaurant (certains logiciels de paie, Silae par
-    /// exemple, les retirent déjà avant la ligne « Net à payer avant impôt »).
-    /// `None` quand un des montants manque.
+    /// Net paid is matched within €2: net before tax − tax, with or without
+    /// meal vouchers (some payroll software, Silae for example, already
+    /// deducts them before the "Net à payer avant impôt" line).
+    /// `None` when one of the amounts is missing.
     fn net_chain_ok(&self) -> Option<bool> {
         let tax = if era::withholding(&self.month) {
             self.tax_cents?
@@ -283,14 +283,14 @@ impl Payslip {
         )
     }
 
-    /// Contrôles de cohérence avant enregistrement : des alertes, jamais bloquantes.
+    /// Consistency checks before saving: warnings, never blocking.
     pub fn checks(&self) -> Vec<String> {
         self.alerts().into_iter().map(|a| a.text).collect()
     }
 
-    /// Contrôles de cohérence, chacun dit s'il trahit une erreur de lecture
-    /// probable (`blocking` : le bulletin importé passe par « À vérifier ») ou
-    /// une situation normale à signaler (indemnités hors brut…).
+    /// Consistency checks, each saying whether it betrays a likely parsing
+    /// error (`blocking`: the imported payslip goes through "À vérifier") or
+    /// a normal situation worth flagging (allowances outside gross…).
     pub fn alerts(&self) -> Vec<Alert> {
         let mut out = vec![];
         let block = |t: String| Alert {
@@ -302,9 +302,9 @@ impl Payslip {
             && g > 0
         {
             if n > g {
-                // Net payé cohérent au centime près : les montants sont bien
-                // lus, le net dépasse le brut à cause d'indemnités versées
-                // hors salaire brut (activité partielle, indemnités journalières…).
+                // Net paid consistent to the cent: the amounts were read
+                // correctly, net exceeds gross because of allowances paid
+                // outside gross salary (short-time work, daily sickness allowances…).
                 if chain_ok == Some(true) {
                     out.push(Alert {
                             text: "Le net avant impôt dépasse le brut : normal si le mois comporte des indemnités hors salaire brut (activité partielle, indemnités journalières de la Sécurité sociale…).".into(),
@@ -362,7 +362,7 @@ impl Payslip {
         }
         if withholding {
             if self.tax_cents.is_none() && self.tax_rate.is_none() {
-                // Déjà compté dans les champs indispensables manquants.
+                // Already counted among the missing required fields.
                 out.push(Alert {
                     text: "Impôt prélevé à la source non renseigné : indique 0 si tu n'es pas imposable.".into(),
                     blocking: false,
@@ -383,61 +383,65 @@ impl Payslip {
     }
 }
 
-/// Alerte de cohérence d'un bulletin.
+/// Consistency warning for a payslip.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Alert {
     pub text: String,
-    /// Erreur de lecture probable : le bulletin importé est montré avant d'être enregistré.
+    /// Likely parsing error: the imported payslip is shown before being saved.
     pub blocking: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExtraKind {
-    Interessement,
+    #[serde(rename = "interessement")]
+    ProfitSharing,
     Participation,
-    /// Abondement de l'employeur sur le PEE ou le PER collectif.
-    Abondement,
-    /// Prime versée hors bulletin (prime de partage de la valeur…).
-    Prime,
-    /// Avantage en nature ou autre complément.
-    Avantage,
+    /// Employer matching on the PEE or PER collectif.
+    #[serde(rename = "abondement")]
+    EmployerMatch,
+    /// Bonus paid outside the payslip (prime de partage de la valeur…).
+    #[serde(rename = "prime")]
+    Bonus,
+    /// Benefit in kind or other supplement.
+    #[serde(rename = "avantage")]
+    BenefitInKind,
 }
 
 impl ExtraKind {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Interessement => "interessement",
+            Self::ProfitSharing => "interessement",
             Self::Participation => "participation",
-            Self::Abondement => "abondement",
-            Self::Prime => "prime",
-            Self::Avantage => "avantage",
+            Self::EmployerMatch => "abondement",
+            Self::Bonus => "prime",
+            Self::BenefitInKind => "avantage",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
-            "interessement" => Self::Interessement,
+            "interessement" => Self::ProfitSharing,
             "participation" => Self::Participation,
-            "abondement" => Self::Abondement,
-            "prime" => Self::Prime,
-            "avantage" => Self::Avantage,
+            "abondement" => Self::EmployerMatch,
+            "prime" => Self::Bonus,
+            "avantage" => Self::BenefitInKind,
             _ => return None,
         })
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Interessement => "Intéressement",
+            Self::ProfitSharing => "Intéressement",
             Self::Participation => "Participation",
-            Self::Abondement => "Abondement",
-            Self::Prime => "Prime hors bulletin",
-            Self::Avantage => "Avantage",
+            Self::EmployerMatch => "Abondement",
+            Self::Bonus => "Prime hors bulletin",
+            Self::BenefitInKind => "Avantage",
         }
     }
 }
 
-/// Intéressement, participation, abondement ou prime versés hors bulletin.
+/// Intéressement, participation, abondement or bonus paid outside the payslip.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PayExtra {
     #[serde(default)]
@@ -446,7 +450,7 @@ pub struct PayExtra {
     pub date: NaiveDate,
     pub kind: ExtraKind,
     pub amount_cents: Cents,
-    /// Placé sur le PEE ou le PER (exonéré d'impôt sur le revenu) plutôt que perçu.
+    /// Invested in the PEE or PER (income-tax exempt) rather than received.
     #[serde(default)]
     pub placed: bool,
     #[serde(default)]
@@ -467,12 +471,12 @@ impl PayExtra {
     }
 }
 
-// ------------------------------------------------------------------ analyse
+// ------------------------------------------------------------------ analysis
 
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct YearStat {
     pub year: i32,
-    /// Mois couverts par au moins un bulletin.
+    /// Months covered by at least one payslip.
     pub months: u32,
     pub complete: bool,
     pub gross_cents: Cents,
@@ -490,22 +494,22 @@ pub struct YearStat {
     pub participation_cents: Cents,
     pub abondement_cents: Cents,
     pub other_extras_cents: Cents,
-    /// Épargne salariale placée (exonérée) plutôt que perçue.
+    /// Employee savings invested (exempt) rather than received.
     pub placed_cents: Cents,
-    /// Net avant impôt mensuel moyen (pour comparer les années, primes comprises).
+    /// Average monthly net before tax (to compare years, bonuses included).
     pub monthly_net_cents: Cents,
-    /// Taux moyen du prélèvement à la source sur l'année.
+    /// Average withholding tax rate over the year.
     pub tax_rate: Option<f64>,
-    /// Année du prélèvement à la source (2019 et après) : avant, l'impôt se
-    /// payait à part et n'apparaît pas sur les bulletins.
+    /// Withholding-tax year (2019 and later): before that, tax was paid
+    /// separately and doesn't appear on payslips.
     pub withholding: bool,
-    /// Part du brut qui arrive en net avant impôt.
+    /// Share of gross that ends up as net before tax.
     pub net_to_gross: Option<f64>,
-    /// Évolution du net mensuel moyen sur un an.
+    /// Change in average monthly net over one year.
     pub change: Option<f64>,
     pub inflation: f64,
     pub inflation_estimated: bool,
-    /// Évolution du pouvoir d'achat (net corrigé de l'inflation).
+    /// Change in purchasing power (inflation-adjusted net).
     pub real_change: Option<f64>,
 }
 
@@ -519,7 +523,7 @@ pub struct MonthStat {
     pub bonus_cents: Cents,
 }
 
-/// Évolution sur toute la période suivie.
+/// Change over the whole tracked period.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Trend {
     pub from_year: i32,
@@ -527,7 +531,7 @@ pub struct Trend {
     pub nominal: f64,
     pub inflation: f64,
     pub real: f64,
-    /// Le net mensuel moyen de la dernière année, ramené en euros de la première.
+    /// The last year's average monthly net, expressed in the first year's euros.
     pub first_monthly_cents: Cents,
     pub last_monthly_cents: Cents,
 }
@@ -537,17 +541,17 @@ pub struct PersonSalary {
     pub person_id: i64,
     pub employer: String,
     pub last_month: String,
-    /// Mois connus sur les 12 derniers.
+    /// Known months out of the last 12.
     pub months_12m: u32,
-    /// Net versé mensuel moyen sur 12 mois (primes lissées) : c'est lui que suit le budget.
+    /// Average monthly net paid over 12 months (bonuses smoothed): this is what the budget follows.
     pub net_paid_monthly_cents: Cents,
     pub net_before_tax_monthly_cents: Cents,
-    /// Net imposable annuel retenu pour le plafond PER et l'impôt.
+    /// Annual taxable net used for the PER ceiling and tax.
     pub net_taxable_annual_cents: Cents,
-    /// Année du net imposable retenu ; `None` = 12 derniers mois annualisés.
+    /// Year of the taxable net used; `None` = last 12 months annualised.
     pub taxable_year: Option<i32>,
     pub per_ceiling_cents: Cents,
-    /// Net avant impôt mensuel / salaire net médian du privé.
+    /// Monthly net before tax / private-sector median net salary.
     pub median_ratio: Option<f64>,
     pub last_tax_rate: Option<f64>,
 }
@@ -578,7 +582,7 @@ pub fn euros(cents: Cents) -> String {
     crate::finance::euros(cents)
 }
 
-/// « a, b et c ».
+/// "a, b et c" (French list join).
 pub fn join_fr(items: &[&str]) -> String {
     match items {
         [] => String::new(),
@@ -593,7 +597,7 @@ fn capitalize(s: &str) -> String {
         .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
-/// Mois « AAAA-MM » des 12 derniers mois révolus et du mois en cours.
+/// "YYYY-MM" months of the last 12 full months and the current month.
 fn last_12_months(today: NaiveDate) -> BTreeSet<String> {
     (0..12)
         .filter_map(|i| today.checked_sub_months(Months::new(i)))
@@ -601,14 +605,14 @@ fn last_12_months(today: NaiveDate) -> BTreeSet<String> {
         .collect()
 }
 
-/// Plafond de déduction PER à partir du net imposable des salaires de l'année.
+/// PER deduction ceiling from the year's taxable net salaries.
 pub fn per_ceiling(net_taxable_annual: Cents) -> Cents {
     let pass = crate::finance::PASS_PREVIOUS_CENTS as f64;
     let base = tax::taxable_from_salaries(net_taxable_annual) as f64;
     c((base * 0.10).clamp(pass * 0.10, pass * 0.8))
 }
 
-/// Analyse des bulletins et compléments des personnes retenues.
+/// Analysis of payslips and extras for the selected persons.
 pub fn report(
     payslips: &[Payslip],
     extras: &[PayExtra],
@@ -625,9 +629,9 @@ pub fn report(
         .filter(|e| persons.contains(&e.person_id))
         .collect();
 
-    // ---- années
+    // ---- years
     let mut years: BTreeMap<i32, YearStat> = BTreeMap::new();
-    // mois couverts par personne et par année, pour la moyenne mensuelle
+    // months covered per person and per year, for the monthly average
     let mut covered: BTreeMap<(i32, i64), BTreeSet<String>> = BTreeMap::new();
     let mut net_by: BTreeMap<(i32, i64), Cents> = BTreeMap::new();
     let mut tax_base: BTreeMap<i32, (Cents, Cents)> = BTreeMap::new();
@@ -664,9 +668,9 @@ pub fn report(
             ..Default::default()
         });
         match e.kind {
-            ExtraKind::Interessement => y.interessement_cents += e.amount_cents,
+            ExtraKind::ProfitSharing => y.interessement_cents += e.amount_cents,
             ExtraKind::Participation => y.participation_cents += e.amount_cents,
-            ExtraKind::Abondement => y.abondement_cents += e.amount_cents,
+            ExtraKind::EmployerMatch => y.abondement_cents += e.amount_cents,
             _ => y.other_extras_cents += e.amount_cents,
         }
         if e.placed {
@@ -684,7 +688,7 @@ pub fn report(
             })
             .collect();
         y.months = per_person.iter().map(|(m, _)| *m as u32).max().unwrap_or(0);
-        // Année passée avec (presque) tous ses bulletins.
+        // Past year with (almost) all its payslips.
         y.complete = *year < current_year && y.months >= 11;
         y.monthly_net_cents = per_person
             .iter()
@@ -714,7 +718,7 @@ pub fn report(
         }
     }
 
-    // ---- tendance : de la première à la dernière année avec au moins 3 mois
+    // ---- trend: from the first to the last year with at least 3 months
     let usable: Vec<&YearStat> = years
         .values()
         .filter(|y| y.months >= 3 && y.monthly_net_cents > 0)
@@ -739,7 +743,7 @@ pub fn report(
         _ => None,
     };
 
-    // ---- mois (somme des personnes)
+    // ---- months (sum over persons)
     let mut months: BTreeMap<String, MonthStat> = BTreeMap::new();
     for p in &slips {
         let m = months.entry(p.month.clone()).or_insert_with(|| MonthStat {
@@ -757,7 +761,7 @@ pub fn report(
         m.bonus_cents += p.bonus_cents.unwrap_or(0);
     }
 
-    // ---- personnes
+    // ---- persons
     let window = last_12_months(today);
     let mut people: Vec<PersonSalary> = vec![];
     let pids: BTreeSet<i64> = slips.iter().map(|p| p.person_id).collect();
@@ -766,7 +770,7 @@ pub fn report(
         let last = mine
             .iter()
             .max_by(|a, b| a.month.cmp(&b.month))
-            .expect("au moins un bulletin");
+            .expect("at least one payslip");
         let recent: Vec<&&&Payslip> = mine.iter().filter(|p| window.contains(&p.month)).collect();
         let recent_months: BTreeSet<&str> = recent.iter().map(|p| p.month.as_str()).collect();
         let n = recent_months.len() as Cents;
@@ -779,7 +783,7 @@ pub fn report(
         } else {
             (0, 0)
         };
-        // Plafond PER des versements de cette année : revenus de l'an dernier s'ils sont complets.
+        // PER ceiling for this year's contributions: last year's income if complete.
         let last_year = today.year() - 1;
         let ly: Vec<&&Payslip> = mine
             .iter()
@@ -831,8 +835,8 @@ pub fn report(
     }
 }
 
-/// Net versé mensuel moyen des 12 derniers mois d'une personne : ce que suit une
-/// ligne « Salaire » du budget reliée aux bulletins.
+/// A person's average monthly net paid over the last 12 months: what a budget
+/// "Salaire" line linked to payslips follows.
 pub fn linked_monthly(payslips: &[Payslip], person_id: i64, today: NaiveDate) -> Option<Cents> {
     let r = report(payslips, &[], &[person_id], today, 0.02);
     r.persons
@@ -841,7 +845,7 @@ pub fn linked_monthly(payslips: &[Payslip], person_id: i64, today: NaiveDate) ->
         .map(|p| p.net_paid_monthly_cents)
 }
 
-/// Net imposable annuel de chaque personne qui a des bulletins (plafond PER).
+/// Annual taxable net of each person with payslips (PER ceiling).
 pub fn taxable_by_person(payslips: &[Payslip], today: NaiveDate) -> BTreeMap<i64, Cents> {
     let ids: BTreeSet<i64> = payslips.iter().map(|p| p.person_id).collect();
     let ids: Vec<i64> = ids.into_iter().collect();
@@ -852,73 +856,73 @@ pub fn taxable_by_person(payslips: &[Payslip], today: NaiveDate) -> BTreeMap<i64
         .collect()
 }
 
-// ------------------------------------------------------------------ conseils
+// ------------------------------------------------------------------ advice
 
-/// Ce que les conseils ont besoin de savoir en dehors des bulletins.
+/// What the advice needs to know besides payslips.
 pub struct AdviceInputs {
-    /// Autres revenus mensuels du périmètre (loyers, pensions, salaires sans bulletins…).
+    /// Other monthly income in scope (rents, pensions, salaries without payslips…).
     pub other_income_monthly_cents: Cents,
     pub expenses_monthly_cents: Cents,
     pub essential_monthly_cents: Cents,
-    /// « operations », « budget » ou « aucune ».
+    /// "operations", "budget" or "aucune" (none).
     pub expenses_source: String,
-    /// Épargne réellement mesurée (taux de référence), si connue.
+    /// Actually measured savings (reference rate), if known.
     pub actual_monthly_cents: Option<Cents>,
     pub actual_source: String,
-    /// Manque pour l'épargne de précaution (négatif = surplus).
+    /// Shortfall for the emergency fund (negative = surplus).
     pub emergency_gap_cents: Cents,
     pub emergency_target_cents: Cents,
-    /// Impôt du foyer fiscal (avis saisi ou estimation), s'il est calculable.
+    /// Tax household's tax (entered notice or estimate), if computable.
     pub tax: Option<TaxEstimate>,
-    /// Les versements PER ne sont plus déductibles à partir de 70 ans (LF 2026) :
-    /// vrai si tous les adultes du foyer fiscal ont passé cet âge.
+    /// PER contributions are no longer deductible from age 70 (LF 2026):
+    /// true if all adults in the tax household are past that age.
     pub per_too_old: bool,
-    /// Adultes de 70 ans ou plus : leur plafond PER n'est pas retenu.
+    /// Adults aged 70 or more: their PER ceiling is not counted.
     pub per_too_old_persons: Vec<i64>,
-    /// Versements faits cette année sur les PER du foyer fiscal (hausses du
-    /// total versé datées de l'année) : à retrancher du plafond.
+    /// Contributions made this year to the tax household's PERs (increases in
+    /// total paid dated this year): to subtract from the ceiling.
     pub per_paid_cents: Cents,
-    /// Tranche à la sortie du PER et horizon, d'après la retraite estimée
-    /// (`per::guess_exit`) ; absent : une tranche en dessous de l'actuelle.
+    /// Bracket at PER exit and horizon, from the estimated pension
+    /// (`per::guess_exit`); absent: one bracket below the current one.
     pub per_exit: Option<per::ExitGuess>,
     pub has_pee: bool,
     pub has_per: bool,
-    /// Le foyer a un LEP : la précaution s'y place d'abord.
+    /// The household has a LEP: the emergency fund goes there first.
     pub has_lep: bool,
-    /// Revenu fiscal de référence de l'avis d'impôt, s'il est saisi.
+    /// Revenu fiscal de référence from the tax notice, if entered.
     pub rfr_cents: Option<Cents>,
-    /// Projets d'épargne en cours (projects::Summary) : effort mensuel total.
+    /// Ongoing savings projects (projects::Summary): total monthly effort.
     pub projects_monthly_cents: Cents,
     pub projects_count: usize,
     pub projects_late: usize,
-    /// Dépenses qui reviennent (projects::Summary) : total à mettre de côté par
-    /// mois et nombre. Ce sont des dépenses lissées, pas de l'épargne.
+    /// Recurring expenses (projects::Summary): total to set aside per month
+    /// and count. These are smoothed expenses, not savings.
     pub provisions_monthly_cents: Cents,
     pub provisions_count: usize,
 }
 
-/// Chiffres de l'avis d'impôt, saisis par l'utilisateur : ils font foi sur l'estimation.
+/// Tax notice figures, entered by the user: they take precedence over the estimate.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct TaxNotice {
-    /// Année des revenus (avis reçu l'année suivante).
+    /// Income year (notice received the following year).
     pub year: Option<i32>,
-    /// Revenu net imposable du foyer.
+    /// Household's net taxable income.
     pub taxable_cents: Option<Cents>,
-    /// Revenu fiscal de référence.
+    /// Revenu fiscal de référence (reference taxable income).
     pub rfr_cents: Option<Cents>,
     pub parts: Option<f64>,
-    /// Taux de prélèvement à la source, en fraction (0,075 = 7,5 %).
+    /// Withholding tax rate, as a fraction (0.075 = 7.5%).
     pub withholding_rate: Option<f64>,
-    /// Plafond épargne retraite disponible du foyer (reports compris).
+    /// Household's available retirement savings ceiling (carry-overs included).
     pub per_room_cents: Option<Cents>,
-    /// Case T : parent qui vit seul.
+    /// Box T: parent living alone.
     pub lives_alone: Option<bool>,
-    /// Réductions d'impôt (dons, investissement locatif, frais de scolarité…) :
-    /// non remboursables, elles ne peuvent pas rendre l'impôt négatif.
+    /// Tax reductions (donations, rental investment, school fees…):
+    /// non-refundable, they cannot make the tax negative.
     pub reductions_cents: Option<Cents>,
-    /// Crédits d'impôt (emploi à domicile, garde d'enfant…) : remboursés même
-    /// au-delà de l'impôt, ils ne changent pas l'intérêt d'une déduction.
+    /// Tax credits (home help, childcare…): refunded even beyond the tax,
+    /// they don't change the value of a deduction.
     pub credits_cents: Option<Cents>,
 }
 
@@ -936,32 +940,32 @@ impl TaxNotice {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct TaxEstimate {
-    /// Revenu net imposable du foyer (après l'abattement de 10 %).
+    /// Household's net taxable income (after the 10% allowance).
     pub taxable_cents: Cents,
     pub parts: f64,
     pub couple: bool,
     pub single_parent: bool,
     pub tax_cents: Cents,
-    /// Taux de la tranche atteinte (0, 11, 30, 41 ou 45 %).
+    /// Rate of the bracket reached (0, 11, 30, 41 or 45%).
     pub marginal_rate: f64,
-    /// Impôt en plus pour 1 000 € de revenu en plus : tient compte de la décote et du plafonnement.
+    /// Extra tax per €1,000 of extra income: accounts for the décote and the quotient cap.
     pub effective_rate: f64,
     pub average_rate: Option<f64>,
     pub qf_capped: bool,
     pub decote_cents: Cents,
-    /// true si le revenu et les parts viennent de l'avis d'impôt.
+    /// true if income and parts come from the tax notice.
     pub from_notice: bool,
     pub per_room_cents: Option<Cents>,
     pub withholding_rate: Option<f64>,
-    /// Parts calculées d'après les personnes du foyer, pour contrôler l'avis.
+    /// Parts computed from the household members, to check the notice.
     pub computed_parts: f64,
-    /// Revenu retenu pour le seul taux effectif (micro au versement
-    /// libératoire, après abattement) : il relève le taux appliqué au reste.
+    /// Income counted only for the effective rate (micro under versement
+    /// libératoire, after allowance): it raises the rate applied to the rest.
     pub effective_rate_extra_cents: Cents,
-    /// Réductions et crédits d'impôt de l'avis (0 s'ils ne sont pas saisis).
+    /// Tax reductions and credits from the notice (0 if not entered).
     pub reductions_cents: Cents,
     pub credits_cents: Cents,
-    /// Impôt après réductions, 0 sous le seuil de recouvrement de 61 € (avant crédits).
+    /// Tax after reductions, 0 below the €61 collection threshold (before credits).
     pub net_tax_cents: Cents,
 }
 
@@ -974,8 +978,8 @@ impl TaxEstimate {
         }
     }
 
-    /// Impôt du barème (plafonnement et décote compris) pour un revenu imposable.
-    fn bareme_at(&self, taxable_cents: Cents) -> Cents {
+    /// Tax from the progressive scale (quotient cap and décote included) for a taxable income.
+    fn scale_tax_at(&self, taxable_cents: Cents) -> Cents {
         tax::compute_effective(
             taxable_cents.max(0),
             self.effective_rate_extra_cents,
@@ -984,16 +988,16 @@ impl TaxEstimate {
         .tax_cents
     }
 
-    /// Impôt du barème au revenu actuel, avant réductions et crédits.
+    /// Progressive-scale tax at the current income, before reductions and credits.
     pub fn gross_tax_cents(&self) -> Cents {
-        self.bareme_at(self.taxable_cents)
+        self.scale_tax_at(self.taxable_cents)
     }
 
-    /// Impôt réellement dû pour un revenu imposable : barème, moins les
-    /// réductions (sans devenir négatif), ramené à 0 sous 61 €. Les crédits
-    /// d'impôt, remboursés de toute façon, n'y entrent pas.
+    /// Tax actually due for a taxable income: progressive scale, minus
+    /// reductions (without going negative), set to 0 below €61. Tax credits,
+    /// refunded anyway, are not included.
     pub fn net_tax_at(&self, taxable_cents: Cents) -> Cents {
-        let t = (self.bareme_at(taxable_cents) - self.reductions_cents.max(0)).max(0);
+        let t = (self.scale_tax_at(taxable_cents) - self.reductions_cents.max(0)).max(0);
         if t < per::RECOVERY_THRESHOLD_CENTS {
             0
         } else {
@@ -1001,40 +1005,40 @@ impl TaxEstimate {
         }
     }
 
-    /// Impôt évité par une déduction (versement PER), tranche par tranche, sur
-    /// l'impôt réellement dû (réductions et seuil de 61 € compris).
+    /// Tax avoided by a deduction (PER contribution), bracket by bracket, on
+    /// the tax actually due (reductions and €61 threshold included).
     pub fn saving(&self, deduction_cents: Cents) -> Cents {
         let d = deduction_cents.clamp(0, self.taxable_cents.max(0));
         self.net_tax_at(self.taxable_cents) - self.net_tax_at(self.taxable_cents - d)
     }
 }
 
-/// Foyer fiscal tel que l'app le connaît : adultes imposés ensemble, enfants à
-/// charge, parent isolé, et revenu imposable estimé d'après les bulletins.
+/// Tax household as the app knows it: adults taxed jointly, dependent
+/// children, single parent, and taxable income estimated from payslips.
 pub struct TaxHousehold {
     pub adults: u32,
     pub children: u32,
     pub lives_alone: bool,
-    /// Revenu net imposable estimé (abattement de 10 % déjà appliqué par personne).
+    /// Estimated net taxable income (10% allowance already applied per person).
     pub taxable_cents: Cents,
-    /// Revenu micro soumis au versement libératoire, après abattement : hors
-    /// barème, mais retenu pour le taux effectif (CGI art. 197 C).
+    /// Micro income subject to versement libératoire, after allowance: outside
+    /// the progressive scale, but counted for the effective rate (CGI art. 197 C).
     pub effective_rate_extra_cents: Cents,
 }
 
-/// Revenus d'un adulte du foyer fiscal, avant les abattements.
+/// Income of an adult in the tax household, before allowances.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PersonIncome {
-    /// Salaires au net imposable (avant l'abattement de 10 % pour frais).
+    /// Salaries at taxable net (before the 10% expense allowance).
     pub salaries_cents: Cents,
-    /// Pensions et retraites au net imposable (avant leur abattement de 10 %).
+    /// Pensions at taxable net (before their 10% allowance).
     pub pensions_cents: Cents,
-    /// Revenus déjà nets de leur abattement : indépendant, loyers en micro-foncier.
+    /// Income already net of its allowance: self-employed, micro-foncier rents.
     pub other_cents: Cents,
 }
 
-/// Revenu net imposable du foyer : abattement de 10 % des salaires par
-/// personne, abattement des pensions plafonné pour tout le foyer.
+/// Household's net taxable income: 10% salary allowance per person,
+/// pension allowance capped for the whole household.
 pub fn household_taxable(persons: &[PersonIncome]) -> Cents {
     let salaries: Cents = persons
         .iter()
@@ -1045,7 +1049,7 @@ pub fn household_taxable(persons: &[PersonIncome]) -> Cents {
     salaries + tax::taxable_from_pensions(&pensions) + other
 }
 
-/// Impôt du foyer : l'avis saisi fait foi (revenu, parts), sinon estimation.
+/// Household tax: the entered notice takes precedence (income, parts), otherwise estimate.
 pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxEstimate> {
     let notice = notice.filter(|n| !n.is_empty());
     let lives_alone = notice.and_then(|n| n.lives_alone).unwrap_or(h.lives_alone);
@@ -1099,14 +1103,14 @@ pub struct Step {
     pub key: &'static str,
     pub title: String,
     pub detail: String,
-    /// Montant en jeu (versement conseillé, plafond…).
+    /// Amount at stake (suggested contribution, ceiling…).
     pub amount_cents: Option<Cents>,
-    /// Gain estimé (impôt évité, abondement capté), par an.
+    /// Estimated gain (tax avoided, matching captured), per year.
     pub gain_cents: Option<Cents>,
     pub done: bool,
-    /// Étape écartée (pas prioritaire), à ne pas montrer comme faite.
+    /// Skipped step (not a priority), not to be shown as done.
     pub skipped: bool,
-    /// Écran où agir : « patrimoine », « objectifs »… et onglet.
+    /// Screen to act on: "patrimoine", "objectifs"… and tab.
     pub view: Option<&'static str>,
     pub tab: Option<&'static str>,
     pub action: Option<String>,
@@ -1119,9 +1123,9 @@ pub struct Advice {
     pub expenses_monthly_cents: Cents,
     pub essential_monthly_cents: Cents,
     pub expenses_source: String,
-    /// Revenus − dépenses actuelles.
+    /// Income − current expenses.
     pub possible_monthly_cents: Cents,
-    /// Revenus − dépenses contraintes seulement.
+    /// Income − essential expenses only.
     pub max_monthly_cents: Cents,
     pub possible_rate: Option<f64>,
     pub max_rate: Option<f64>,
@@ -1130,7 +1134,7 @@ pub struct Advice {
     pub tax: Option<TaxEstimate>,
     pub steps: Vec<Step>,
     pub notes: Vec<String>,
-    /// Intérêt d'un versement PER (source unique : `per::evaluate`).
+    /// Value of a PER contribution (single source: `per::evaluate`).
     pub per: Option<per::PerAdvice>,
 }
 
@@ -1138,21 +1142,21 @@ fn ratio(a: Cents, b: Cents) -> Option<f64> {
     (b > 0).then(|| a as f64 / b as f64)
 }
 
-/// Plafond de revenu fiscal de référence pour ouvrir un LEP en 2026 : 23 028 €
-/// pour une part, plus 6 149 € par demi-part supplémentaire (35 326 € pour deux
-/// parts, 47 624 € pour trois). Ce sont les plafonds 2025 (22 823 € pour une
-/// part) relevés de 0,9 % par la loi de finances 2026 (CMF art. R221-34, qui
-/// renvoie au I de l'article 1417 du CGI). Sources : La finance pour tous,
-/// « Livret d'épargne populaire : plafonds de revenus pour 2026 » (22/04/2026),
-/// concordant avec le tableau 2025 d'economie.gouv.fr ; service-public.fr (F2367)
-/// n'était pas joignable depuis l'environnement de vérification (05/12/2026).
+/// Revenu fiscal de référence ceiling to open a LEP in 2026: €23,028
+/// for one part, plus €6,149 per additional half-part (€35,326 for two
+/// parts, €47,624 for three). These are the 2025 ceilings (€22,823 for one
+/// part) raised by 0.9% by the 2026 finance act (CMF art. R221-34, which
+/// refers to I of article 1417 of the CGI). Sources: La finance pour tous,
+/// "Livret d'épargne populaire : plafonds de revenus pour 2026" (22/04/2026),
+/// consistent with the 2025 table on economie.gouv.fr; service-public.fr (F2367)
+/// was not reachable from the verification environment (05/12/2026).
 pub fn lep_rfr_limit(parts: f64) -> Cents {
     let halves = ((parts.max(1.0) - 1.0) * 2.0).round() as Cents;
     23_028_00 + halves * 6_149_00
 }
 
-/// Statistiques d'épargne et plan d'action dans l'ordre conseillé : précaution,
-/// abondement de l'employeur, PER si la tranche le justifie, puis placements.
+/// Savings statistics and action plan in the recommended order: emergency fund,
+/// employer matching, PER if the bracket justifies it, then investments.
 pub fn advice(
     r: &SalaryReport,
     inp: &AdviceInputs,
@@ -1174,11 +1178,11 @@ pub fn advice(
     let mut pending_precaution = false;
 
     let tax = inp.tax.clone();
-    // Taux réel d'un euro de plus ou de moins (décote et plafonnement compris).
-    let tmi = tax.as_ref().map_or(0.0, |t| t.effective_rate);
+    // Actual rate on one euro more or less (décote and quotient cap included).
+    let marginal = tax.as_ref().map_or(0.0, |t| t.effective_rate);
 
-    // 1. Épargne de précaution : d'abord sur le LEP (mieux rémunéré) si le foyer
-    // en a un ou si son revenu fiscal de référence y donne droit.
+    // 1. Emergency fund: first on the LEP (better paid) if the household
+    // has one or if its revenu fiscal de référence makes it eligible.
     let parts = tax.as_ref().map_or(1.0, |t| t.parts);
     let lep_eligible = inp.has_lep || inp.rfr_cents.is_some_and(|rfr| rfr <= lep_rfr_limit(parts));
     let where_ = if lep_eligible {
@@ -1206,7 +1210,7 @@ pub fn advice(
                 gain_cents: None,
                 done: false,
                 skipped: false,
-                // La cible (en mois) se règle dans l'étape même, sur le plan d'épargne.
+                // The target (in months) is set in the step itself, on the savings plan.
                 view: None,
                 tab: None,
                 action: None,
@@ -1231,7 +1235,7 @@ pub fn advice(
         }
     }
 
-    // 1 bis. Projets d'épargne nommés : l'effort qu'ils demandent est pris avant d'investir.
+    // 1a. Named savings projects: the effort they require is taken before investing.
     let projects = inp.projects_monthly_cents.max(0);
     if inp.projects_count > 0 {
         let n = inp.projects_count;
@@ -1242,7 +1246,7 @@ pub fn advice(
                 if n > 1 { "sont" } else { "est" }
             )
         } else if has_expenses && precaution_monthly > 0 && projects > left - precaution_monthly {
-            // La précaution passe d'abord : elle prend sa part du reste avant les projets.
+            // The emergency fund comes first: it takes its share of the remainder before projects.
             format!(
                 "Ta précaution passe d'abord : {} par mois{}. Il reste environ {} par mois pour {} projet{plural}, qui demande{} {} : repousse une date, vise moins, ou commence par le plus urgent une fois la précaution complète.",
                 euros(precaution_monthly),
@@ -1299,9 +1303,9 @@ pub fn advice(
     }
     let left = (left - projects).max(0);
 
-    // 1 ter. Dépenses qui reviennent : des dépenses lissées, pas de l'épargne. Elles
-    // ne retirent rien à ce qui reste à placer quand les dépenses viennent des
-    // relevés (elles y sont déjà, en moyenne sur 12 mois).
+    // 1b. Recurring expenses: smoothed expenses, not savings. They don't
+    // reduce what's left to invest when expenses come from statements
+    // (they're already included there, averaged over 12 months).
     if inp.provisions_count > 0 && inp.provisions_monthly_cents > 0 {
         let n = inp.provisions_count;
         let plural = if n > 1 { "s" } else { "" };
@@ -1329,7 +1333,7 @@ pub fn advice(
         });
     }
 
-    // 2. Épargne salariale : abondement et intéressement placé
+    // 2. Employee savings: matching and invested intéressement
     let since = today.checked_sub_months(Months::new(12)).unwrap_or(today);
     let recent: Vec<&PayExtra> = extras
         .iter()
@@ -1337,23 +1341,23 @@ pub fn advice(
         .collect();
     let matched: Cents = recent
         .iter()
-        .filter(|e| e.kind == ExtraKind::Abondement)
+        .filter(|e| e.kind == ExtraKind::EmployerMatch)
         .map(|e| e.amount_cents)
         .sum();
     let not_placed: Cents = recent
         .iter()
         .filter(|e| {
-            matches!(e.kind, ExtraKind::Interessement | ExtraKind::Participation) && !e.placed
+            matches!(e.kind, ExtraKind::ProfitSharing | ExtraKind::Participation) && !e.placed
         })
         .map(|e| e.amount_cents)
         .sum();
     if not_placed > 0 {
-        let gain = c(not_placed as f64 * tmi);
+        let gain = c(not_placed as f64 * marginal);
         steps.push(Step {
             key: "interessement",
             title: format!("Placer ton intéressement et ta participation ({} perçus sur 12 mois)", euros(not_placed)),
-            detail: if tmi > 0.0 {
-                format!("Perçus, ils sont imposés : environ {} d'impôt pour 100 € avec ta tranche. Placés sur le PEE ou le PER collectif, ils sont exonérés d'impôt sur le revenu (la CSG-CRDS de 9,7 % reste prélevée) : environ {} gardés en plus, et ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…).", euros(c(10_000.0 * tmi)), euros(gain))
+            detail: if marginal > 0.0 {
+                format!("Perçus, ils sont imposés : environ {} d'impôt pour 100 € avec ta tranche. Placés sur le PEE ou le PER collectif, ils sont exonérés d'impôt sur le revenu (la CSG-CRDS de 9,7 % reste prélevée) : environ {} gardés en plus, et ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…).", euros(c(10_000.0 * marginal)), euros(gain))
             } else {
                 "Placés sur le PEE ou le PER collectif, ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…).".into()
             },
@@ -1399,8 +1403,8 @@ pub fn advice(
         });
     }
 
-    // 3. PER : verdict du moteur unique (salary::per) — économie réelle sur
-    // l'impôt dû, montant utile, sortie imposée, comparaison PEA / assurance vie.
+    // 3. PER: verdict from the single engine (salary::per) — actual saving on
+    // the tax due, useful amount, taxed exit, comparison with PEA / assurance vie.
     let computed_ceiling: Cents = r
         .persons
         .iter()
@@ -1426,36 +1430,36 @@ pub fn advice(
             } else {
                 0
             },
-            // Capacité d'épargne sur un an, seulement si revenus et dépenses sont connus.
+            // Savings capacity over one year, only if income and expenses are known.
             yearly_capacity_cents: (has_expenses && income > 0).then_some(left * 12),
             today,
         })
     });
     if let Some(p) = &per_advice {
         use per::Verdict as V;
-        let shown_gain = matches!(p.verdict, V::Interessant | V::Neutre | V::PasMaintenant);
+        let shown_gain = matches!(p.verdict, V::Worthwhile | V::Neutral | V::NotNow);
         steps.push(Step {
             key: "per",
             title: p.title.clone(),
             detail: p.detail.clone(),
             amount_cents: match p.verdict {
-                V::TropAge | V::ImpotNul => None,
-                V::PlafondAtteint => Some(p.ceiling_cents),
+                V::TooOld | V::NoTax => None,
+                V::CeilingReached => Some(p.ceiling_cents),
                 _ => Some(p.amount_cents),
             },
             gain_cents: shown_gain.then_some(p.saving_cents),
-            done: p.verdict == V::PlafondAtteint,
+            done: p.verdict == V::CeilingReached,
             skipped: matches!(
                 p.verdict,
-                V::TropAge | V::ImpotNul | V::PasInteressant | V::Neutre
+                V::TooOld | V::NoTax | V::NotWorthwhile | V::Neutral
             ),
-            view: (p.verdict == V::Interessant).then_some("objectifs"),
+            view: (p.verdict == V::Worthwhile).then_some("objectifs"),
             tab: None,
-            action: (p.verdict == V::Interessant).then(|| "Voir les plafonds".into()),
+            action: (p.verdict == V::Worthwhile).then(|| "Voir les plafonds".into()),
         });
     }
 
-    // 4. Le reste : placements de long terme
+    // 4. The rest: long-term investments
     if left > 0 && has_expenses {
         steps.push(Step {
             key: "investir",
@@ -1475,7 +1479,7 @@ pub fn advice(
         });
     }
 
-    // Statistiques complémentaires
+    // Additional statistics
     if let Some(t) = &r.trend
         && t.to_year > t.from_year
     {

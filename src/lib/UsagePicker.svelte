@@ -1,6 +1,6 @@
 <script lang="ts">
-  // « Ce qui te concerne » : tuiles à cocher. Même composant au premier lancement,
-  // sur l'Accueil (coffres déjà remplis, une seule fois) et dans Préférences.
+  // "Ce qui te concerne" ("What applies to you"): checkable tiles. Same component on first launch,
+  // on the Home page (vaults already filled, once only) and in Preferences.
   import { USAGE_LIST, type Usage } from "./usages.svelte";
 
   let { value = $bindable([]), onchange }: { value?: Usage[]; onchange?: (v: Usage[]) => void } = $props();

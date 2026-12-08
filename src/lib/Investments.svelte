@@ -1,8 +1,8 @@
 <script lang="ts">
   import Help from "./Help.svelte";
-  // Ce qui complète le tableau Mes comptes sans le répéter : la comparaison et la
-  // répartition de la bourse (Vue d'ensemble), les banques (Sources), les crédits
-  // (Immobilier). Rendement et frais par compte sont dans le tableau Mes comptes.
+  // What complements the "Mes comptes" table without repeating it: the comparison and
+  // allocation of stock holdings ("Vue d'ensemble"), the banks ("Sources"), the loans
+  // ("Immobilier"). Return and fees per account are in the "Mes comptes" table.
   import { api, type Allocation, type Comparison, type Indicators } from "./api";
   import { scopeValue } from "./scope.svelte";
   import Seg from "./Seg.svelte";
@@ -15,7 +15,7 @@
   }: {
     ind: Indicators;
     onOpen?: (accountId: number) => void;
-    /** Comparaison et répartition (Vue d'ensemble), banques (Sources) ou crédits en cours. */
+    /** Comparison and allocation ("Vue d'ensemble"), banks ("Sources") or current loans. */
     part?: "vue" | "etablissements" | "credits";
   } = $props();
 
@@ -24,7 +24,7 @@
   const r = $derived(ind.returns);
   const exposed = $derived(ind.diversification.institutions.filter((i) => i.over_guarantee));
 
-  // Répartition des lignes de bourse (PEA, CTO) : relue à chaque recalcul des indicateurs.
+  // Allocation of stock holdings (PEA, CTO): re-read on every recomputation of the indicators.
   let alloc = $state<Allocation | null>(null);
   type Axis = "regions" | "countries" | "sectors";
   const AXES: { value: Axis; label: string }[] = [
@@ -41,7 +41,7 @@
 
   const cmp = $derived(r.compare);
   const benchValue = (c: Comparison, code: string) => c.benchmarks.find((b) => b.code === code) ?? null;
-  /** Les barres montrent le gain (valeur − versements) : les écarts se voient mieux qu'avec la valeur entière. */
+  /** The bars show the gain (value − contributions): differences stand out better than with the full value. */
   const maxBar = $derived(cmp ? Math.max(cmp.value_cents - cmp.invested_cents, ...cmp.benchmarks.map((b) => b.value_cents - cmp.invested_cents), 1) : 1);
   const barW = (v: number) => `${Math.max(0, (cmp ? v - cmp.invested_cents : 0) / maxBar) * 100}%`;
   const signed = (c: number) => `${c > 0 ? "+" : ""}${money0(c)}`;
@@ -69,7 +69,7 @@
     </div>
   {/if}
   {#if ind.debt.borrowing_capacity_25y_cents !== null}
-    <!-- Venu de Mon plan d'épargne (v0.56) : la capacité d'emprunt vit avec les crédits. -->
+    <!-- Moved from "Mon plan d'épargne" (v0.56): borrowing capacity lives with the loans. -->
     <div class="card">
       <h3>Capacité d'emprunt <Help topic="glossary.endettement" /></h3>
       <p><b class="num">{money0(ind.debt.borrowing_capacity_25y_cents)}</b> sur 25 ans, soit {money0(ind.debt.extra_capacity_monthly_cents ?? 0)} par mois de marge à {pct(ind.debt.assumed_rate, 1)},
@@ -149,7 +149,7 @@
 {/if}
 
 {#if part === "vue" && ind.peers}
-  <!-- Venu de Mon plan d'épargne (v0.56) : se situer, c'est regarder son patrimoine. -->
+  <!-- Moved from "Mon plan d'épargne" (v0.56): seeing where you stand means looking at your net worth. -->
   <div class="card peers">
     <h3>Face aux ménages de {ind.peers.bracket}</h3>
     <p>Ton patrimoine brut représente <b class="num">{pct(ind.peers.ratio, 0)}</b> de celui du ménage médian de ton âge ({money0(ind.peers.median_gross_cents)} brut, Insee).

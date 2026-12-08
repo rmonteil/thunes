@@ -1,6 +1,6 @@
-//! Stockage des activités d'indépendant et des factures émises, file des
-//! factures importées à vérifier, et ligne « Revenu d'indépendant » du budget
-//! reliée aux factures.
+//! Storage of self-employment activities and issued invoices, queue of
+//! imported invoices to review, and the « Revenu d'indépendant » budget line
+//! linked to the invoices.
 
 use chrono::NaiveDate;
 use rusqlite::{OptionalExtension, Row, params};
@@ -12,11 +12,11 @@ use crate::finance::profile::{Frequency, IncomeKind, IncomeLine};
 use crate::freelance::pdf::InvoiceDraft;
 use crate::freelance::{self, Activity, Invoice, Regime};
 
-/// Factures importées pas encore validées : gardées dans le coffre (chiffré)
-/// pour reprendre la vérification après une fermeture de l'application.
+/// Imported invoices not yet validated: kept in the (encrypted) vault
+/// to resume the review after the app is closed.
 const INVOICE_QUEUE_KEY: &str = "invoice_queue";
 
-/// Facture lue dans un fichier et en attente de vérification.
+/// Invoice read from a file and awaiting review.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QueuedInvoice {
     pub file: String,
@@ -24,7 +24,7 @@ pub struct QueuedInvoice {
 }
 
 impl QueuedInvoice {
-    /// Même activité et même numéro ; sans numéro, même fichier.
+    /// Same activity and same number; without a number, same file.
     fn key(&self) -> (i64, String) {
         let i = &self.draft.invoice;
         let n = i.number.trim().to_lowercase();
@@ -39,15 +39,15 @@ impl QueuedInvoice {
     }
 }
 
-/// Résultat de l'ajout de factures lues à la file « à vérifier ».
+/// Result of adding parsed invoices to the « à vérifier » (to review) queue.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct InvoiceQueueAdd {
     pub queue: Vec<QueuedInvoice>,
     pub added: usize,
     pub already_queued: usize,
-    /// Factures déjà enregistrées (même numéro) : laissées de côté sauf demande.
+    /// Invoices already saved (same number): set aside unless requested.
     pub already_saved: Vec<QueuedInvoice>,
-    /// Factures complètes enregistrées directement, sans passer par la vérification.
+    /// Complete invoices saved directly, without going through review.
     pub saved: Vec<super::AutoSaved>,
 }
 
@@ -116,8 +116,8 @@ impl Store {
             .ok_or(Error::NotFound)
     }
 
-    /// Crée ou met à jour une activité. À la création, la ligne « Revenu
-    /// d'indépendant » du budget de la personne est reliée aux factures.
+    /// Creates or updates an activity. On creation, the person's « Revenu
+    /// d'indépendant » budget line is linked to the invoices.
     pub fn save_activity(&self, a: &Activity, today: NaiveDate) -> Result<i64> {
         a.validate()?;
         self.get_person(a.person_id)?;
@@ -165,7 +165,7 @@ impl Store {
         Ok(id)
     }
 
-    /// Supprime une activité et ses factures.
+    /// Deletes an activity and its invoices.
     pub fn delete_activity(&self, id: i64, today: NaiveDate) -> Result<()> {
         self.conn
             .execute("DELETE FROM invoices WHERE activity_id = ?1", [id])?;
@@ -174,7 +174,7 @@ impl Store {
         self.sync_freelance_budget(today)
     }
 
-    /// Toutes les factures, de la plus ancienne à la plus récente.
+    /// All invoices, oldest first.
     pub fn list_invoices(&self) -> Result<Vec<Invoice>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {INVOICE_COLS} FROM invoices ORDER BY issued_on, id"
@@ -183,7 +183,7 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Facture déjà enregistrée avec ce numéro pour cette activité.
+    /// Invoice already saved with this number for this activity.
     pub fn find_invoice(&self, activity_id: i64, number: &str) -> Result<Option<Invoice>> {
         let n = number.trim();
         if n.is_empty() {
@@ -199,15 +199,15 @@ impl Store {
             .optional()?)
     }
 
-    /// Crée ou met à jour une facture ; deux factures d'une même activité ne
-    /// peuvent pas porter le même numéro.
+    /// Creates or updates an invoice; two invoices of the same activity cannot
+    /// have the same number.
     pub fn save_invoice(&self, i: &Invoice, today: NaiveDate) -> Result<i64> {
         let id = self.write_invoice(i, today)?;
         self.sync_freelance_budget(today)?;
         Ok(id)
     }
 
-    /// Écrit la facture sans remettre à jour le budget (import par lot).
+    /// Writes the invoice without updating the budget (batch import).
     fn write_invoice(&self, i: &Invoice, today: NaiveDate) -> Result<i64> {
         i.validate(today)?;
         self.get_activity(i.activity_id)?;
@@ -256,7 +256,7 @@ impl Store {
         Ok(id)
     }
 
-    /// Marque une facture payée (ou non payée avec `None`).
+    /// Marks an invoice as paid (or unpaid with `None`).
     pub fn set_invoice_paid(
         &self,
         id: i64,
@@ -284,8 +284,8 @@ impl Store {
         self.sync_freelance_budget(today)
     }
 
-    /// Prochain numéro de facture proposé : suite du dernier numéro de l'activité
-    /// (« 2026-014 » → « 2026-015 »), sinon « AAAA-001 ».
+    /// Next suggested invoice number: follows the activity's last number
+    /// (« 2026-014 » → « 2026-015 »), otherwise « YYYY-001 ».
     pub fn next_invoice_number(&self, activity_id: i64, today: NaiveDate) -> Result<String> {
         let last: Option<String> = self
             .conn
@@ -319,7 +319,7 @@ impl Store {
         )
     }
 
-    /// Ajoute des factures lues à la file, sans doublon.
+    /// Adds parsed invoices to the queue, without duplicates.
     pub fn enqueue_invoices(
         &self,
         items: Vec<QueuedInvoice>,
@@ -328,9 +328,9 @@ impl Store {
         self.import_invoices(items, include_saved, None)
     }
 
-    /// Range des factures lues : avec `save_complete`, celles dont le numéro, le
-    /// client, la date et le montant sont lus et cohérents sont enregistrées
-    /// directement ; les autres vont dans la file « à vérifier ». Sans doublon.
+    /// Files parsed invoices: with `save_complete`, those whose number,
+    /// client, date and amount are read and consistent are saved
+    /// directly; the others go to the « à vérifier » queue. Without duplicates.
     pub fn import_invoices(
         &self,
         items: Vec<QueuedInvoice>,
@@ -402,8 +402,8 @@ impl Store {
         })
     }
 
-    /// Relie la ligne « Revenu d'indépendant » du budget d'une personne à ses
-    /// factures (la crée au besoin), ou défait ce lien.
+    /// Links a person's « Revenu d'indépendant » budget line to their
+    /// invoices (creating it if needed), or removes that link.
     pub fn link_freelance_budget(
         &self,
         person_id: i64,
@@ -416,7 +416,7 @@ impl Store {
         for l in profile
             .incomes
             .iter_mut()
-            .filter(|l| l.person_id == Some(person_id) && l.kind == IncomeKind::Independant)
+            .filter(|l| l.person_id == Some(person_id) && l.kind == IncomeKind::SelfEmployed)
         {
             l.from_invoices = linked && !found;
             found = true;
@@ -426,9 +426,9 @@ impl Store {
                 id: format!("independant-{person_id}"),
                 person_id: Some(person_id),
                 label: format!("Revenu d'indépendant de {}", person.name),
-                kind: IncomeKind::Independant,
+                kind: IncomeKind::SelfEmployed,
                 amount_cents: 0,
-                frequency: Frequency::Mensuel,
+                frequency: Frequency::Monthly,
                 from_payslips: false,
                 from_invoices: true,
             });
@@ -437,8 +437,8 @@ impl Store {
         self.sync_freelance_budget(today)
     }
 
-    /// Recalcule les lignes du budget reliées aux factures : net mensuel moyen
-    /// (après URSSAF et versement libératoire) des 12 derniers mois.
+    /// Recomputes the budget lines linked to invoices: average monthly net
+    /// (after URSSAF and versement libératoire) over the last 12 months.
     pub fn sync_freelance_budget(&self, today: NaiveDate) -> Result<()> {
         let mut profile = self.finance_profile()?;
         if !profile.incomes.iter().any(|l| l.from_invoices) {
@@ -450,10 +450,10 @@ impl Store {
         for l in profile.incomes.iter_mut().filter(|l| l.from_invoices) {
             let Some(pid) = l.person_id else { continue };
             if let Some(m) = freelance::linked_monthly(&acts, &invoices, pid, today)
-                && (l.amount_cents != m || l.frequency != Frequency::Mensuel)
+                && (l.amount_cents != m || l.frequency != Frequency::Monthly)
             {
                 l.amount_cents = m;
-                l.frequency = Frequency::Mensuel;
+                l.frequency = Frequency::Monthly;
                 changed = true;
             }
         }
@@ -464,8 +464,8 @@ impl Store {
     }
 }
 
-/// « 2026-014 » → « 2026-015 », « F42 » → « F43 » : incrémente le dernier
-/// nombre en gardant ses zéros.
+/// « 2026-014 » → « 2026-015 », « F42 » → « F43 »: increments the last
+/// number, keeping its leading zeros.
 fn increment(n: &str) -> Option<String> {
     let end = n.rfind(|c: char| c.is_ascii_digit())? + 1;
     let start = n[..end]
@@ -508,7 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn numerotation() {
+    fn numbering() {
         assert_eq!(increment("2026-014").as_deref(), Some("2026-015"));
         assert_eq!(increment("F099").as_deref(), Some("F100"));
         assert_eq!(increment("FA-9-B").as_deref(), Some("FA-10-B"));
@@ -516,15 +516,15 @@ mod tests {
     }
 
     #[test]
-    fn activite_factures_et_budget_relie() {
+    fn activity_invoices_and_linked_budget() {
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
         let today = d("2026-04-15");
         let id = s.save_activity(&activity(me), today).unwrap();
-        // ligne de budget créée et reliée
+        // budget line created and linked
         let incomes = s.finance_profile().unwrap().incomes;
         assert_eq!(incomes.len(), 1);
-        assert!(incomes[0].from_invoices && incomes[0].kind == IncomeKind::Independant);
+        assert!(incomes[0].from_invoices && incomes[0].kind == IncomeKind::SelfEmployed);
         assert_eq!(s.next_invoice_number(id, today).unwrap(), "2026-001");
         let mut inv = Invoice {
             activity_id: id,
@@ -536,27 +536,27 @@ mod tests {
         };
         let iid = s.save_invoice(&inv, today).unwrap();
         assert_eq!(s.next_invoice_number(id, today).unwrap(), "2026-002");
-        // pas encore payée : le budget n'a rien à suivre
+        // not paid yet: the budget has nothing to track
         assert_eq!(s.finance_profile().unwrap().incomes[0].amount_cents, 0);
         s.set_invoice_paid(iid, Some(d("2026-03-20")), today)
             .unwrap();
-        // 1 000 € - 25,8 % sur 2 mois (activité de 2025 : moyenne sur le mois du premier encaissement)
+        // €1,000 - 25.8 % over 2 months (activity from 2025: average from the month of the first receipt)
         let line = s.finance_profile().unwrap().incomes[0].amount_cents;
         assert!(line > 0);
-        // même numéro refusé
+        // same number rejected
         inv.id = 0;
         assert!(s.save_invoice(&inv, today).is_err());
-        // relu tel quel
+        // read back as is
         let all = s.list_invoices().unwrap();
         assert_eq!(all[0].paid_on, Some(d("2026-03-20")));
         assert_eq!(s.list_activities().unwrap()[0].regime, Regime::MicroBnc);
-        // suppression de l'activité : factures supprimées aussi
+        // deleting the activity: invoices deleted too
         s.delete_activity(id, today).unwrap();
         assert!(s.list_invoices().unwrap().is_empty());
     }
 
     #[test]
-    fn file_de_factures() {
+    fn invoice_review_queue() {
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
         let today = d("2026-04-15");
@@ -590,7 +590,7 @@ mod tests {
     }
 
     #[test]
-    fn import_enregistre_les_factures_completes() {
+    fn import_saves_complete_invoices() {
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
         let today = d("2026-04-15");
@@ -611,8 +611,8 @@ mod tests {
                 ..Default::default()
             },
         };
-        // F1 complète (échéance passée non payée : simple rappel, pas une erreur) ;
-        // F2 sans client ; F3 avec de la TVA en franchise : à vérifier.
+        // F1 complete (past due date, unpaid: just a reminder, not an error);
+        // F2 without client; F3 with VAT under the franchise (VAT-exempt) scheme: to review.
         let r = s
             .import_invoices(
                 vec![q("F1", "Acme", 0), q("F2", "", 0), q("F3", "Acme", 200_00)],
@@ -636,7 +636,7 @@ mod tests {
                 .contains("le client")
         );
         assert_eq!(s.list_invoices().unwrap().len(), 1);
-        // Réimport : F1 est un doublon, F2 et F3 déjà en attente
+        // Reimport: F1 is a duplicate, F2 and F3 already pending
         let r = s
             .import_invoices(
                 vec![q("F1", "Acme", 0), q("F2", "", 0), q("F3", "Acme", 200_00)],

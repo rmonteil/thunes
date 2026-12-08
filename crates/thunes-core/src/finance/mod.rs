@@ -1,12 +1,12 @@
-//! Indicateurs financiers : budget déclaré, taux d'épargne (déclaré et mesuré),
-//! reste à vivre, épargne de précaution, endettement, patrimoine brut / net,
-//! indépendance financière (règle des 4 %), rendement réel (TRI), frais,
-//! plafonds réglementaires, diversification, dépenses catégorisées, score de
-//! santé financière et comparaison aux ménages français du même âge.
+//! Financial indicators: declared budget, savings rate (declared and measured),
+//! disposable income after essentials, emergency fund, debt, gross / net worth,
+//! financial independence (4 % rule), real return (IRR), fees,
+//! regulatory ceilings, diversification, categorized spending, financial
+//! health score and comparison with French households of the same age.
 //!
-//! Tout est calculé pour un **périmètre** : chaque compte a un poids (sa
-//! quote-part pour les personnes retenues, voir `people`), et les lignes de
-//! revenus et dépenses sont filtrées par personne.
+//! Everything is computed for a **scope**: each account has a weight (its
+//! share for the selected people, see `people`), and the income and expense
+//! lines are filtered by person.
 
 pub mod categorize;
 pub mod custom;
@@ -27,9 +27,9 @@ use crate::realestate::{Property, Usage};
 use categorize::{KindAmount, Operation, Spending};
 use profile::{ExpenseKind, FinanceProfile, IncomeKind, SavingsSource};
 
-// ------------------------------------------------------------------ repères 2026
+// ------------------------------------------------------------------ 2026 benchmarks
 
-/// Plafonds de versement 2026 (hors intérêts capitalisés), en centimes.
+/// 2026 contribution ceilings (excluding capitalized interest), in cents.
 pub fn ceiling_cents(kind: AccountKind) -> Option<Cents> {
     match kind {
         AccountKind::LivretA => Some(22_950_00),
@@ -39,13 +39,13 @@ pub fn ceiling_cents(kind: AccountKind) -> Option<Cents> {
         AccountKind::Cel => Some(15_300_00),
         AccountKind::LivretJeune => Some(1_600_00),
         AccountKind::Pea => Some(150_000_00),
-        // PEA + PEA-PME : 225 000 € cumulés
+        // PEA + PEA-PME: €225,000 combined
         AccountKind::PeaPme => Some(225_000_00),
         _ => None,
     }
 }
 
-/// Source officielle du plafond d'une enveloppe (identifiant de `src/lib/sources.ts`).
+/// Official source of an envelope's ceiling (identifier from `src/lib/sources.ts`).
 pub fn ceiling_source(kind: AccountKind) -> &'static str {
     match kind {
         AccountKind::LivretA => "livret_a",
@@ -58,19 +58,19 @@ pub fn ceiling_source(kind: AccountKind) -> &'static str {
     }
 }
 
-/// Plafond commun du PEA et du PEA-PME d'un même titulaire.
+/// Shared ceiling of the PEA and PEA-PME of a single holder.
 pub const PEA_GLOBAL_CEILING_CENTS: Cents = 225_000_00;
 
-/// Plafond annuel de la Sécurité sociale de l'année précédente (base du plafond
-/// de déduction PER des versements 2026) : 47 100 € (PASS 2025).
+/// Annual Social Security ceiling of the previous year (basis of the PER
+/// deduction ceiling for 2026 contributions): €47,100 (PASS 2025).
 pub const PASS_PREVIOUS_CENTS: Cents = 47_100_00;
-/// Seuil d'endettement recommandé par le HCSF.
+/// Debt-ratio threshold recommended by the HCSF.
 pub const DEBT_RATIO_LIMIT: f64 = 0.35;
-/// Garantie des dépôts (FGDR) par établissement et par personne.
+/// Deposit guarantee (FGDR) per institution and per person.
 pub const DEPOSIT_GUARANTEE_CENTS: Cents = 100_000_00;
 
-/// Patrimoine brut médian des ménages selon l'âge de la personne de référence
-/// (Insee, enquête Histoire de vie et Patrimoine, début 2024).
+/// Median gross wealth of households by age of the reference person
+/// (Insee, Histoire de vie et Patrimoine survey, early 2024).
 pub const INSEE_MEDIAN_BY_AGE: [(u32, u32, &str, Cents); 6] = [
     (0, 29, "moins de 30 ans", 26_100_00),
     (30, 39, "30 à 39 ans", 146_200_00),
@@ -79,70 +79,70 @@ pub const INSEE_MEDIAN_BY_AGE: [(u32, u32, &str, Cents); 6] = [
     (60, 69, "60 à 69 ans", 245_000_00),
     (70, 200, "70 ans ou plus", 247_600_00),
 ];
-/// Médiane tous âges confondus, même source.
+/// Median across all ages, same source.
 pub const INSEE_MEDIAN_ALL_CENTS: Cents = 205_100_00;
 
-// ------------------------------------------------------------------ entrées
+// ------------------------------------------------------------------ inputs
 
-/// Tout ce dont les indicateurs ont besoin.
+/// Everything the indicators need.
 pub struct Inputs<'a> {
     pub accounts: &'a [Account],
     pub valuations: &'a [Valuation],
     pub properties: &'a [Property],
-    /// Opérations des comptes courants (pour les dépenses catégorisées).
+    /// Transactions of the current accounts (for categorized spending).
     pub operations: &'a [Operation],
     pub profile: &'a FinanceProfile,
-    /// Poids de chaque compte dans le périmètre (0..1, absent = 0).
+    /// Weight of each account in the scope (0..1, absent = 0).
     pub weights: &'a HashMap<i64, f64>,
-    /// Personnes retenues (déjà résolues : le foyer si rien n'est choisi).
+    /// Selected people (already resolved: the household if nothing is chosen).
     pub persons: &'a [i64],
-    /// Personnes du foyer.
+    /// People in the household.
     pub household: &'a [i64],
-    /// Âge de la personne de référence, s'il est connu.
+    /// Age of the reference person, if known.
     pub age: Option<u32>,
     pub today: NaiveDate,
-    /// Net imposable annuel des salaires d'après les bulletins de paie, par personne :
-    /// prioritaire sur le budget pour le plafond PER.
+    /// Annual taxable net salary from payslips, per person:
+    /// takes precedence over the budget for the PER ceiling.
     pub salary_taxable: &'a BTreeMap<i64, Cents>,
-    /// Revenu professionnel annuel d'indépendant d'après les factures (après
-    /// abattement micro ou au réel), par personne : prioritaire sur le budget.
+    /// Annual self-employment professional income from invoices (after the micro
+    /// allowance or under the real regime), per person: takes precedence over the budget.
     pub freelance_pro: &'a BTreeMap<i64, Cents>,
-    /// Cours du MSCI World (ETF en euros) pour comparer les performances, s'ils sont en cache.
+    /// MSCI World prices (euro ETF) to compare performance, if cached.
     pub msci_world: Option<&'a BTreeMap<NaiveDate, f64>>,
-    /// Argent réservé aux projets d'épargne, par compte (projects::Summary) :
-    /// il n'est pas compté dans l'épargne de précaution.
+    /// Money reserved for savings projects, per account (projects::Summary):
+    /// it is not counted in the emergency fund.
     pub reserved: &'a BTreeMap<i64, Cents>,
-    /// Enveloppes des dépenses qui reviennent, par compte (projects::Summary) :
-    /// ni précaution, ni argent disponible.
+    /// Envelopes for recurring expenses, per account (projects::Summary):
+    /// neither emergency fund nor available money.
     pub provisions: &'a BTreeMap<i64, Cents>,
-    /// Enveloppes sans compte précis : elles attendent sur les comptes courants.
+    /// Envelopes without a specific account: they sit on the current accounts.
     pub provisions_unassigned_cents: Cents,
-    /// Retraites obligatoires des personnes retenues (source : `Store::pension_plans`).
+    /// Mandatory pensions of the selected people (source: `Store::pension_plans`).
     pub pensions: &'a [crate::retirement::PensionPlan],
-    /// Titulaire principal de chaque compte (PEA, PER : comptes individuels).
-    /// Absent : compte du titulaire par défaut.
+    /// Main holder of each account (PEA, PER: individual accounts).
+    /// Absent: account of the default holder.
     pub holders: &'a HashMap<i64, i64>,
-    /// Impôt sur le revenu prélevé à la source chaque mois sur les revenus du
-    /// budget (bulletins, ou taux de l'avis) : le taux d'endettement des
-    /// banques part des revenus avant impôt.
+    /// Income tax withheld at source each month on the budget's income
+    /// (payslips, or the rate from the tax notice): the banks' debt ratio
+    /// starts from pre-tax income.
     pub withholding_monthly_cents: Cents,
-    /// Frais moyens des lignes de chaque compte (`Store::line_fees`), pour l'estimation unique des frais.
+    /// Average fees of each account's holdings (`Store::line_fees`), for the single fee estimate.
     pub line_fees: &'a BTreeMap<i64, f64>,
-    /// Opérations permanentes (`Store::list_standing_orders`) : prioritaires
-    /// sur les séries détectées dans la prévision de solde.
+    /// Standing orders (`Store::list_standing_orders`): take precedence
+    /// over the series detected in the balance forecast.
     pub standing: &'a [crate::standing::StandingOrder],
-    /// Cotisations URSSAF déjà dues sur les factures encaissées (périmètre).
+    /// URSSAF contributions already due on paid invoices (scope).
     pub freelance_due_cents: Cents,
 }
 
-// ------------------------------------------------------------------ sorties
+// ------------------------------------------------------------------ outputs
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Budget {
     pub income_monthly_cents: Cents,
-    /// Salaires, pensions, loyers… : revenus réguliers.
+    /// Salaries, pensions, rents…: regular income.
     pub recurring_income_monthly_cents: Cents,
-    /// Primes, 13e mois, intéressement… lissés sur 12 mois.
+    /// Bonuses, 13th month, profit-sharing… smoothed over 12 months.
     pub variable_income_monthly_cents: Cents,
     pub passive_income_monthly_cents: Cents,
     pub income_by_kind: Vec<KindAmount<IncomeKind>>,
@@ -150,23 +150,23 @@ pub struct Budget {
     pub essential_monthly_cents: Cents,
     pub discretionary_monthly_cents: Cents,
     pub expenses_by_kind: Vec<KindAmount<ExpenseKind>>,
-    /// Mensualités de crédit immobilier reprises des biens (si non saisies à la main).
+    /// Mortgage payments taken from the properties (if not entered by hand).
     pub auto_loan_monthly_cents: Cents,
-    /// Part « capital » des mensualités de crédit : comptée comme épargne dans les taux.
+    /// "Principal" part of loan payments: counted as savings in the rates.
     pub loan_principal_monthly_cents: Cents,
-    /// Intérêts et assurance emprunteur du mois (tableau d'amortissement) : des coûts.
+    /// Interest and borrower insurance of the month (amortization schedule): costs.
     pub loan_interest_monthly_cents: Cents,
     pub loan_insurance_monthly_cents: Cents,
-    /// Biens dont un crédit court ce mois-ci : la fiche du bien est la référence du crédit.
+    /// Properties with a loan running this month: the property page is the loan's reference.
     pub loan_account_ids: Vec<i64>,
-    /// Revenus − dépenses (trésorerie disponible chaque mois).
+    /// Income − expenses (cash available each month).
     pub savings_capacity_monthly_cents: Cents,
-    /// Revenus − dépenses contraintes : ce qui reste pour vivre et épargner.
+    /// Income − essential expenses: what is left to live on and save.
     pub remaining_to_live_monthly_cents: Cents,
     pub savings_rate: Option<f64>,
-    /// Taux d'épargne si l'on ne gardait que les dépenses contraintes.
+    /// Savings rate if only essential expenses were kept.
     pub max_savings_rate: Option<f64>,
-    /// Taux d'épargne sur les seuls revenus réguliers (sans les primes).
+    /// Savings rate on regular income only (without bonuses).
     pub savings_rate_without_bonus: Option<f64>,
     pub has_incomes: bool,
     pub has_expenses: bool,
@@ -177,21 +177,21 @@ pub struct MonthSavings {
     pub month: String,
     pub savings_cents: Cents,
     pub rate: Option<f64>,
-    /// Aucun compte n'avait encore de valeur au début du mois.
+    /// No account had a value yet at the start of the month.
     pub unknown: bool,
 }
 
-/// Épargne réellement constituée, mesurée sur le patrimoine (plus-values exclues).
+/// Savings actually built up, measured on net worth (capital gains excluded).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Measured {
     pub months: Vec<MonthSavings>,
     pub last_12m_cents: Cents,
-    /// Nombre de mois réellement mesurés parmi les 12.
+    /// Number of months actually measured out of the 12.
     pub months_known: u32,
     pub monthly_avg_cents: Option<Cents>,
     pub rate: Option<f64>,
-    /// Placements sans « montant versé » : on ne peut pas séparer versements
-    /// et plus-values, ils sont exclus de la mesure.
+    /// Investments without an "amount paid in": contributions and capital gains
+    /// cannot be separated, so they are excluded from the measurement.
     pub excluded_accounts: Vec<String>,
 }
 
@@ -200,9 +200,9 @@ pub struct Wealth {
     pub gross_cents: Cents,
     pub debt_cents: Cents,
     pub net_cents: Cents,
-    /// Comptes courants et livrets disponibles (PEL exclu).
+    /// Available current accounts and savings accounts (PEL excluded).
     pub liquid_cents: Cents,
-    /// Tout sauf l'immobilier.
+    /// Everything except real estate.
     pub financial_cents: Cents,
     pub real_estate_net_cents: Cents,
     pub main_residence_net_cents: Cents,
@@ -216,32 +216,32 @@ pub struct Emergency {
     pub months: Option<f64>,
     pub target_months: f64,
     pub target_cents: Cents,
-    /// Positif = il manque, négatif = surplus qui pourrait être investi.
+    /// Positive = shortfall, negative = surplus that could be invested.
     pub gap_cents: Cents,
-    /// Liquidités réservées à des projets d'épargne, retirées de `liquid_cents`.
+    /// Cash reserved for savings projects, removed from `liquid_cents`.
     pub reserved_cents: Cents,
-    /// Enveloppes des dépenses qui reviennent, retirées de `liquid_cents`.
+    /// Envelopes for recurring expenses, removed from `liquid_cents`.
     pub provisions_cents: Cents,
 }
 
-/// « Vrai disponible » : le solde des comptes courants moins l'argent qui y est
-/// déjà promis (sorties prévues d'ici la fin du mois, enveloppes des dépenses qui
-/// reviennent, parts réservées aux projets, cotisations URSSAF déjà dues).
+/// "True available": the current-account balance minus the money already
+/// committed in it (outflows planned by month end, envelopes for recurring
+/// expenses, shares reserved for projects, URSSAF contributions already due).
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct Available {
-    /// Solde des comptes courants aujourd'hui (le même que le solde prévu).
+    /// Current-account balance today (the same as the forecast balance).
     pub balance_cents: Cents,
-    /// Enveloppes qui attendent sur les comptes courants.
+    /// Envelopes sitting on the current accounts.
     pub provisions_cents: Cents,
-    /// Parts de comptes courants réservées aux projets d'épargne.
+    /// Shares of current accounts reserved for savings projects.
     pub projects_cents: Cents,
-    /// Sorties prévues d'ici la fin du mois (opérations permanentes et régulières).
+    /// Outflows planned by month end (standing and recurring transactions).
     pub upcoming_out_cents: Cents,
-    /// Cotisations URSSAF des factures d'indépendant déjà encaissées, pas encore payées.
+    /// URSSAF contributions on self-employment invoices already paid, not yet paid to URSSAF.
     pub urssaf_cents: Cents,
-    /// Solde − sorties prévues − enveloppes − projets − URSSAF : ce qui peut vraiment être dépensé.
+    /// Balance − planned outflows − envelopes − projects − URSSAF: what can really be spent.
     pub available_cents: Cents,
-    /// Toutes les enveloppes, où qu'elles attendent (livret compris).
+    /// All envelopes, wherever they sit (savings accounts included).
     pub all_provisions_cents: Cents,
 }
 
@@ -249,9 +249,9 @@ pub struct Available {
 pub struct LoanLine {
     pub account_id: i64,
     pub name: String,
-    /// Échéance du mois, assurance comprise.
+    /// Payment of the month, insurance included.
     pub monthly_cents: Cents,
-    /// Dont intérêts et assurance (le reste est du capital, donc de l'épargne).
+    /// Of which interest and insurance (the rest is principal, hence savings).
     pub interest_cents: Cents,
     pub insurance_cents: Cents,
     pub remaining_cents: Cents,
@@ -261,20 +261,20 @@ pub struct LoanLine {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Debt {
-    /// Revenus mensuels retenus : avant impôt à la source, loyers à 70 %.
+    /// Monthly income used: before withholding tax, rents at 70 %.
     pub income_monthly_cents: Cents,
-    /// « calculé comme les banques : … »
+    /// "calculé comme les banques : …" (computed like the banks)
     pub income_basis: String,
     pub monthly_payments_cents: Cents,
     pub ratio: Option<f64>,
     pub limit: f64,
     pub remaining_cents: Cents,
-    /// Capital restant dû / valeur des biens.
+    /// Outstanding principal / value of the properties.
     pub loan_to_value: Option<f64>,
     pub loans: Vec<LoanLine>,
-    /// Mensualité supplémentaire possible avant 35 %.
+    /// Additional monthly payment possible before 35 %.
     pub extra_capacity_monthly_cents: Option<Cents>,
-    /// Montant empruntable sur 20 et 25 ans avec cette mensualité (taux supposé).
+    /// Amount borrowable over 20 and 25 years with that monthly payment (assumed rate).
     pub borrowing_capacity_20y_cents: Option<Cents>,
     pub borrowing_capacity_25y_cents: Option<Cents>,
     pub assumed_rate: f64,
@@ -287,31 +287,31 @@ pub struct Fire {
     pub target_cents: Cents,
     pub assets_cents: Cents,
     pub progress: Option<f64>,
-    /// Revenu mensuel que le patrimoine peut verser aujourd'hui selon la règle.
+    /// Monthly income the net worth can pay out today according to the rule.
     pub passive_income_monthly_cents: Cents,
-    /// Rendement réel attendu (après inflation) du patrimoine retenu.
+    /// Expected real return (after inflation) of the selected assets.
     pub expected_real_return: f64,
     pub monthly_savings_cents: Cents,
     pub savings_source: SavingsSource,
     pub months_to_fire: Option<u32>,
     pub fire_date: Option<NaiveDate>,
     pub fire_age: Option<u32>,
-    /// Patrimoine qui, sans plus rien verser, atteindrait l'objectif à 64 ans.
+    /// Net worth that, without any further contributions, would reach the target at 64.
     pub coast_target_cents: Option<Cents>,
-    /// Effet d'une épargne de +100 €/mois sur la date.
+    /// Effect of saving +€100/month on the date.
     pub months_saved_per_100: Option<i64>,
-    /// Objectif sans tenir compte des retraites (dépenses ÷ taux de retrait).
+    /// Target without taking pensions into account (spending ÷ withdrawal rate).
     pub target_without_pension_cents: Cents,
-    /// Retraites obligatoires prévues du périmètre (net mensuel, euros d'aujourd'hui),
-    /// en travaillant jusqu'au départ prévu.
+    /// Planned mandatory pensions in scope (monthly net, today's euros),
+    /// working until the planned retirement date.
     pub pension_monthly_cents: Option<Cents>,
-    /// Premier départ à la retraite prévu.
+    /// Earliest planned retirement.
     pub pension_start: Option<NaiveDate>,
-    /// Objectif à la date d'indépendance (les retraites y sont plus faibles si l'on arrête tôt).
+    /// Target at the independence date (pensions are lower if one stops early).
     pub target_at_fire_cents: Option<Cents>,
-    /// Retraites à cette date (arrêt de l'activité au moment de l'indépendance).
+    /// Pensions at that date (work stops at independence).
     pub pension_at_fire_monthly_cents: Option<Cents>,
-    /// Âge visé par le « Coast FIRE » (départ à la retraite prévu, sinon 64 ans).
+    /// Age targeted by "Coast FIRE" (planned retirement, otherwise 64).
     pub coast_age: Option<u32>,
 }
 
@@ -323,10 +323,10 @@ pub struct AccountReturn {
     pub value_cents: Cents,
     pub invested_cents: Option<Cents>,
     pub gain_cents: Option<Cents>,
-    /// Taux de rendement interne annualisé, si au moins 1 an d'historique.
+    /// Annualized internal rate of return, if at least 1 year of history.
     pub irr: Option<f64>,
     pub expected: f64,
-    /// Mêmes versements placés sur Livret A, protégés de l'inflation ou sur le MSCI World.
+    /// Same contributions placed on a Livret A, inflation-protected, or on the MSCI World.
     pub compare: Option<crate::securities::perf::Comparison>,
 }
 
@@ -336,9 +336,9 @@ pub struct Returns {
     pub expected_real: Option<f64>,
     pub irr: Option<f64>,
     pub accounts: Vec<AccountReturn>,
-    /// Comparaison de l'ensemble des placements (au moins 1 an d'historique).
+    /// Comparison of all investments (at least 1 year of history).
     pub compare: Option<crate::securities::perf::Comparison>,
-    /// Taux du jour des livrets (pas de TRI : leur rendement est leur taux).
+    /// Current rates of savings accounts (no IRR: their return is their rate).
     pub livret_rates: Vec<LivretRate>,
 }
 
@@ -357,12 +357,12 @@ pub struct FeeLine {
     pub value_cents: Cents,
     pub fee: f64,
     pub estimated: bool,
-    /// D'où vient le taux (saisi, lignes, établissement, moyenne du marché).
+    /// Where the rate comes from (entered, holdings, institution, market average).
     pub fee_source: fee::FeeSource,
-    /// « frais habituels chez BoursoBank », « frais moyens des fonds »…
+    /// "frais habituels chez BoursoBank", "frais moyens des fonds"…
     pub fee_label: String,
     pub annual_cents: Cents,
-    /// Manque à gagner sur 20 ans (effet cumulé des frais sur les intérêts composés).
+    /// Opportunity cost over 20 years (cumulative effect of fees on compound interest).
     pub cost_20y_cents: Cents,
 }
 
@@ -381,7 +381,7 @@ pub struct CeilingLine {
     pub kind: AccountKind,
     pub limit_cents: Cents,
     pub used_cents: Cents,
-    /// `used` vient du montant versé (sinon de la valeur, intérêts compris).
+    /// `used` comes from the amount paid in (otherwise from the value, interest included).
     pub from_invested: bool,
     pub fill: f64,
     pub room_cents: Cents,
@@ -393,15 +393,15 @@ pub struct Maturity {
     pub name: String,
     pub kind: AccountKind,
     pub opened_on: Option<NaiveDate>,
-    /// 8 ans pour l'assurance vie, 5 ans pour le PEA.
+    /// 8 years for the assurance vie, 5 years for the PEA.
     pub matures_on: Option<NaiveDate>,
     pub mature: bool,
-    /// Date d'ouverture non saisie : on prend la première valeur connue (le
-    /// contrat est au moins aussi ancien, l'échéance réelle est donc antérieure).
+    /// Opening date not entered: the first known value is used (the contract
+    /// is at least that old, so the real maturity is earlier).
     pub opened_estimated: bool,
-    /// Assurance vie de plus de 8 ans : rachat possible cette année sans impôt
-    /// sur le revenu (abattement de 4 600 € sur la part de gains ; 9 200 € pour
-    /// un couple marié ou pacsé). Seuls les prélèvements sociaux restent dus.
+    /// Assurance vie older than 8 years: a withdrawal is possible this year free
+    /// of income tax (€4,600 allowance on the gains portion; €9,200 for a
+    /// married or PACS couple). Only social contributions remain due.
     pub tax_free_withdrawal_cents: Option<Cents>,
 }
 
@@ -410,14 +410,14 @@ pub struct PerCeiling {
     pub person_id: Option<i64>,
     pub professional_income_cents: Cents,
     pub ceiling_cents: Cents,
-    /// Calculé sur le net imposable des bulletins de paie (sinon estimé depuis le budget).
+    /// Computed on the taxable net of the payslips (otherwise estimated from the budget).
     pub from_payslips: bool,
-    /// Revenu d'indépendant calculé d'après les factures.
+    /// Self-employment income computed from invoices.
     #[serde(default)]
     pub from_invoices: bool,
-    /// Versé cette année sur les PER de la personne (hausses du total versé).
+    /// Paid in this year into the person's PERs (increases of the total paid in).
     pub paid_this_year_cents: Cents,
-    /// Reste déductible cette année : plafond moins les versements de l'année.
+    /// Remaining deductible this year: ceiling minus this year's contributions.
     pub room_cents: Cents,
 }
 
@@ -449,9 +449,9 @@ pub struct Diversification {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Runway {
-    /// Mois de dépenses courantes couverts par les liquidités.
+    /// Months of everyday spending covered by liquid assets.
     pub liquid_months: Option<f64>,
-    /// Mois de dépenses contraintes couverts par tout le patrimoine financier.
+    /// Months of essential spending covered by all financial assets.
     pub financial_months: Option<f64>,
 }
 
@@ -467,7 +467,7 @@ pub struct ScorePart {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Health {
-    /// 0..100, absent si trop peu de données.
+    /// 0..100, absent if too little data.
     pub score: Option<u32>,
     pub parts: Vec<ScorePart>,
 }
@@ -494,21 +494,21 @@ pub struct Insight {
     pub level: Level,
     pub title: String,
     pub detail: String,
-    /// Où corriger ou approfondir : un écran, ou le champ d'un compte.
+    /// Where to fix or dig deeper: a screen, or an account field.
     pub action: Option<InsightAction>,
-    /// Source officielle du chiffre cité : identifiant de la table unique
-    /// `src/lib/sources.ts` (lien affiché sous l'alerte).
+    /// Official source of the quoted figure: identifier in the single table
+    /// `src/lib/sources.ts` (link shown under the alert).
     pub source: Option<&'static str>,
 }
 
-/// Passerelle d'une alerte vers l'endroit où agir.
+/// Link from an alert to the place where to act.
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct InsightAction {
     pub label: String,
-    /// Écran (« budget », « objectifs », « reglages »…) et onglet éventuel.
+    /// Screen ("budget", "objectifs", "reglages"…) and optional tab.
     pub view: Option<String>,
     pub tab: Option<String>,
-    /// Compte à ouvrir, par identifiant ou par nom, et champ à mettre en avant.
+    /// Account to open, by id or by name, and field to highlight.
     pub account_id: Option<i64>,
     pub account_name: Option<String>,
     pub field: Option<String>,
@@ -551,47 +551,49 @@ pub struct Indicators {
     pub health: Health,
     pub peers: Option<Peers>,
     pub insights: Vec<Insight>,
-    /// Impôt sur la fortune immobilière estimé (patrimoine immobilier du périmètre).
+    /// Estimated real-estate wealth tax (IFI) (real-estate wealth in scope).
     pub ifi: Ifi,
-    /// Le taux d'épargne de référence, le seul affiché comme tel.
+    /// The reference savings rate, the only one displayed as such.
     pub savings: SavingsRate,
-    /// Dépenses mensuelles de référence (précaution, FIRE, autonomie).
+    /// Reference monthly spending (emergency fund, FIRE, runway).
     pub expenses: ExpenseBasis,
-    /// Solde prévu des comptes courants (30 jours, fin de mois) et découverts.
+    /// Forecast balance of the current accounts (30 days, month end) and overdrafts.
     pub forecast: forecast::Forecast,
-    /// Vrai disponible des comptes courants (solde − enveloppes − projets).
+    /// True available of the current accounts (balance − envelopes − projects).
     pub available: Available,
 }
 
-/// D'où vient un chiffre de référence.
+/// Where a reference figure comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
-    /// Opérations bancaires (au moins 3 mois).
+    /// Bank transactions (at least 3 months).
     Operations,
-    /// Variations du patrimoine (versements, capital remboursé).
-    Patrimoine,
-    /// Budget saisi.
+    /// Net worth changes (contributions, principal repaid).
+    #[serde(rename = "patrimoine")]
+    NetWorth,
+    /// Entered budget.
     Budget,
-    Aucune,
+    #[serde(rename = "aucune")]
+    Unavailable,
 }
 
-/// Taux d'épargne unique : opérations, sinon patrimoine, sinon budget.
+/// Single savings rate: transactions, otherwise net worth, otherwise budget.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SavingsRate {
     pub rate: Option<f64>,
     pub monthly_cents: Cents,
     pub income_monthly_cents: Cents,
     pub source: Source,
-    /// Nombre de mois sur lesquels porte la mesure.
+    /// Number of months the measurement covers.
     pub months: u32,
-    /// Capital de crédit immobilier remboursé chaque mois, compté comme épargne
-    /// (les intérêts et l'assurance restent des dépenses).
+    /// Mortgage principal repaid each month, counted as savings
+    /// (interest and insurance remain expenses).
     #[serde(default)]
     pub loan_principal_cents: Cents,
 }
 
-/// Dépenses mensuelles retenues : réelles dès 3 mois d'opérations, sinon budget.
+/// Monthly spending used: actual from 3 months of transactions, otherwise budget.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ExpenseBasis {
     pub monthly_cents: Cents,
@@ -599,17 +601,17 @@ pub struct ExpenseBasis {
     pub source: Source,
 }
 
-/// Mois d'opérations nécessaires pour préférer le réel au budget saisi.
+/// Months of transactions needed to prefer actuals over the entered budget.
 pub const MIN_REAL_MONTHS: usize = 3;
 
 fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> SavingsRate {
     if spending.months.len() >= MIN_REAL_MONTHS && spending.avg_income_cents > 0 {
-        // Les échéances de prêt sont des dépenses dans les relevés ; leur part
-        // « capital » enrichit pourtant (la dette baisse) : on la rajoute.
+        // Loan payments are expenses in the statements; yet their "principal"
+        // part builds wealth (the debt goes down): add it back.
         let paid = spending
             .avg_by_expense
             .iter()
-            .find(|k| k.kind == ExpenseKind::CreditImmo)
+            .find(|k| k.kind == ExpenseKind::Mortgage)
             .map_or(0, |k| k.amount_cents);
         let principal = budget.loan_principal_monthly_cents.clamp(0, paid);
         let monthly = spending.avg_income_cents - spending.avg_expense_cents + principal;
@@ -622,8 +624,8 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
             months: spending.months.len() as u32,
         };
     }
-    // Mesure sur le patrimoine exploitable : 6 mois connus dont 3 avec un mouvement
-    // (sinon les relevés sont trop rares pour refléter l'épargne réelle).
+    // Measurement on usable net worth: 6 known months, 3 of them with a movement
+    // (otherwise the statements are too sparse to reflect actual savings).
     let active = measured
         .months
         .iter()
@@ -635,7 +637,7 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
             rate: measured.rate,
             monthly_cents: avg,
             income_monthly_cents: budget.income_monthly_cents,
-            source: Source::Patrimoine,
+            source: Source::NetWorth,
             months: measured.months_known,
             loan_principal_cents: budget.loan_principal_monthly_cents,
         };
@@ -654,7 +656,7 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
         rate: None,
         monthly_cents: 0,
         income_monthly_cents: 0,
-        source: Source::Aucune,
+        source: Source::Unavailable,
         months: 0,
         loan_principal_cents: 0,
     }
@@ -685,11 +687,11 @@ fn expense_basis(budget: &Budget, spending: &Spending) -> ExpenseBasis {
     ExpenseBasis {
         monthly_cents: 0,
         essential_monthly_cents: 0,
-        source: Source::Aucune,
+        source: Source::Unavailable,
     }
 }
 
-// ------------------------------------------------------------------ séries
+// ------------------------------------------------------------------ series
 
 fn is_cash(kind: AccountKind) -> bool {
     kind.is_cash()
@@ -738,7 +740,7 @@ impl Track<'_> {
             .map_or(0.0, |p| p.loan_remaining_cents(date) as f64 * self.weight)
     }
 
-    /// Valeur brute pondérée (bien entier × poids pour l'immobilier).
+    /// Weighted gross value (whole property × weight for real estate).
     fn gross(&self, date: NaiveDate) -> f64 {
         match self.property {
             Some(p) if date < p.purchase_date => 0.0,
@@ -790,8 +792,8 @@ fn ratio(a: f64, b: f64) -> Option<f64> {
 
 // ------------------------------------------------------------------ budget
 
-/// Part des lignes « foyer » attribuée à la sélection : 1 si tout le foyer est
-/// retenu, sinon au prorata des revenus personnels (à défaut, du nombre de personnes).
+/// Share of the "household" lines attributed to the selection: 1 if the whole
+/// household is selected, otherwise pro rata of personal income (failing that, of the number of people).
 fn household_factor(inp: &Inputs) -> f64 {
     let all = inp.household.iter().all(|p| inp.persons.contains(p));
     if all || inp.household.is_empty() {
@@ -855,22 +857,22 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
             essential += m;
         }
     }
-    // Mensualités des crédits immobiliers saisis avec les biens, si l'utilisateur
-    // ne les a pas déjà mises dans ses dépenses.
+    // Monthly payments of the mortgages entered with the properties, if the user
+    // has not already put them in their expenses.
     let month = loan_month(tracks, inp.today);
-    let auto_loans = if by_expense.contains_key(&ExpenseKind::CreditImmo) {
+    let auto_loans = if by_expense.contains_key(&ExpenseKind::Mortgage) {
         0.0
     } else {
         month.total_cents() as f64
     };
     if auto_loans > 0.0 {
-        *by_expense.entry(ExpenseKind::CreditImmo).or_default() += auto_loans;
+        *by_expense.entry(ExpenseKind::Mortgage).or_default() += auto_loans;
         essential += auto_loans;
     }
     let income = recurring + variable;
     let expenses: f64 = by_expense.values().sum();
-    // Le capital remboursé chaque mois enrichit : c'est de l'épargne (convention
-    // de l'épargne « mesurée », qui le compte aussi).
+    // Principal repaid each month builds wealth: it's savings (same convention
+    // as the "measured" savings, which counts it too).
     let principal = loan_principal(tracks, inp.today);
     fn sort<K>(mut v: Vec<KindAmount<K>>) -> Vec<KindAmount<K>> {
         v.sort_by_key(|k| std::cmp::Reverse(k.amount_cents));
@@ -929,7 +931,7 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
     }
 }
 
-/// Capital remboursé sur le dernier mois (part épargne des mensualités).
+/// Principal repaid over the last month (savings part of the payments).
 fn loan_principal(tracks: &[Track], today: NaiveDate) -> f64 {
     let before = today.checked_sub_months(Months::new(1)).unwrap_or(today);
     tracks
@@ -939,7 +941,7 @@ fn loan_principal(tracks: &[Track], today: NaiveDate) -> f64 {
         .sum()
 }
 
-/// Échéance du mois de tous les biens (capital, intérêts, assurance), à la quote-part.
+/// Payment of the month for all properties (principal, interest, insurance), at the ownership share.
 fn loan_month(tracks: &[Track], today: NaiveDate) -> LoanMonth {
     let mut m = LoanMonth::default();
     for t in tracks {
@@ -950,13 +952,13 @@ fn loan_month(tracks: &[Track], today: NaiveDate) -> LoanMonth {
     m
 }
 
-// ------------------------------------------------------------------ épargne mesurée
+// ------------------------------------------------------------------ measured savings
 
 fn month_start(d: NaiveDate) -> NaiveDate {
     d.with_day(1).unwrap_or(d)
 }
 
-/// Épargne constituée entre deux dates, et comptes impossibles à mesurer.
+/// Savings built up between two dates, and accounts impossible to measure.
 fn saved_between(
     tracks: &[Track],
     start: NaiveDate,
@@ -970,7 +972,7 @@ fn saved_between(
             continue;
         };
         if let Some(p) = t.property {
-            // Capital remboursé + apport à l'achat.
+            // Principal repaid + down payment at purchase.
             any_known |= first <= start;
             total += t.loan_at(start) - t.loan_at(end);
             if p.purchase_date > start && p.purchase_date <= end {
@@ -980,13 +982,13 @@ fn saved_between(
             continue;
         }
         if first > start {
-            // Compte apparu pendant la période : on ne sait pas s'il est nouveau.
+            // Account appeared during the period: we don't know whether it is new.
             continue;
         }
         any_known = true;
         let kind = t.account.kind;
         if is_cash(kind) || kind == AccountKind::Credit {
-            // Pour un crédit, le capital remboursé est de l'épargne (la dette remonte vers 0).
+            // For a loan, the principal repaid is savings (the debt rises back towards 0).
             total += (t.gross_at(end) - t.gross_at(start)) as f64 * t.weight;
         } else if is_market(kind) {
             match (t.invested_at(start), t.invested_at(end)) {
@@ -1013,7 +1015,7 @@ fn measured(tracks: &[Track], today: NaiveDate, income_monthly: f64) -> Measured
             .checked_sub_months(Months::new(i))
             .unwrap_or(current);
         let end = start.checked_add_months(Months::new(1)).unwrap_or(current);
-        // Différence entre la veille du mois et son dernier jour.
+        // Difference between the day before the month and its last day.
         let (saved, known) = saved_between(
             tracks,
             start.pred_opt().unwrap_or(start),
@@ -1041,7 +1043,7 @@ fn measured(tracks: &[Track], today: NaiveDate, income_monthly: f64) -> Measured
     }
 }
 
-// ------------------------------------------------------------------ patrimoine
+// ------------------------------------------------------------------ net worth
 
 fn wealth(tracks: &[Track], today: NaiveDate) -> Wealth {
     let (mut gross, mut debt, mut liquid, mut re, mut rp) = (0.0, 0.0, 0.0, 0.0, 0.0);
@@ -1049,7 +1051,7 @@ fn wealth(tracks: &[Track], today: NaiveDate) -> Wealth {
     for t in tracks {
         let g = t.gross(today);
         let l = t.loan_at(today);
-        // Un crédit conso (ou un découvert) est une dette, pas un actif négatif.
+        // A consumer loan (or an overdraft) is a debt, not a negative asset.
         if g < 0.0 {
             debt -= g;
         } else {
@@ -1062,7 +1064,7 @@ fn wealth(tracks: &[Track], today: NaiveDate) -> Wealth {
         }
         if let Some(p) = t.property {
             re += g - l;
-            if p.usage == Usage::ResidencePrincipale {
+            if p.usage == Usage::MainResidence {
                 rp += g - l;
             }
         }
@@ -1089,9 +1091,9 @@ fn wealth(tracks: &[Track], today: NaiveDate) -> Wealth {
     }
 }
 
-// ------------------------------------------------------------------ endettement
+// ------------------------------------------------------------------ debt
 
-/// Capital empruntable pour une mensualité, un taux annuel et une durée.
+/// Borrowable principal for a monthly payment, an annual rate and a duration.
 pub fn borrowable(monthly: f64, annual_rate: f64, years: u32) -> f64 {
     let n = years as f64 * 12.0;
     let r = annual_rate / 12.0;
@@ -1102,34 +1104,34 @@ pub fn borrowable(monthly: f64, annual_rate: f64, years: u32) -> f64 {
     }
 }
 
-/// Taux supposés pour la capacité d'emprunt (courtiers, novembre 2026 : 3,7 %
-/// sur 20 ans, 3,8 % sur 25 ans), plus une assurance de 0,30 % par an du capital.
+/// Assumed rates for borrowing capacity (brokers, November 2026: 3.7 %
+/// over 20 years, 3.8 % over 25 years), plus insurance of 0.30 % of the principal per year.
 const ASSUMED_MORTGAGE_RATE: f64 = 0.038;
 const ASSUMED_MORTGAGE_RATE_20Y: f64 = 0.037;
 const ASSUMED_INSURANCE_RATE: f64 = 0.003;
 
-/// Capital empruntable quand la mensualité doit aussi payer l'assurance.
+/// Borrowable principal when the monthly payment must also cover the insurance.
 pub fn borrowable_insured(monthly: f64, annual_rate: f64, years: u32) -> f64 {
     let per_euro = 1.0 / borrowable(1.0, annual_rate, years) + ASSUMED_INSURANCE_RATE / 12.0;
     monthly / per_euro
 }
 
-/// Revenus retenus pour le taux d'endettement, calculé comme les banques :
-/// revenus avant impôt à la source, loyers comptés à 70 %.
+/// Income used for the debt ratio, computed like the banks:
+/// income before withholding tax, rents counted at 70 %.
 pub fn debt_income_cents(budget: &Budget, withholding_monthly_cents: Cents) -> Cents {
     let rents: Cents = budget
         .income_by_kind
         .iter()
-        .filter(|k| k.kind == IncomeKind::Loyers)
+        .filter(|k| k.kind == IncomeKind::Rents)
         .map(|k| k.amount_cents)
         .sum();
     budget.income_monthly_cents + withholding_monthly_cents.max(0)
         - c(rents as f64 * (1.0 - DEBT_RENT_SHARE))
 }
 
-/// Part des loyers retenue par les banques (vacance, charges).
+/// Share of rents used by the banks (vacancy, charges).
 pub const DEBT_RENT_SHARE: f64 = 0.70;
-/// Libellé de la base du taux d'endettement.
+/// Label of the debt-ratio basis.
 pub const DEBT_INCOME_BASIS: &str =
     "calculé comme les banques : revenus avant impôt, 70 % des loyers";
 
@@ -1172,11 +1174,11 @@ fn debt(
         }
     }
     let remaining: Cents = loans.iter().map(|l| l.remaining_cents).sum();
-    // Mensualités : crédits saisis dans le budget (ils incluent les automatiques).
+    // Monthly payments: loans entered in the budget (they include the automatic ones).
     let monthly: Cents = budget
         .expenses_by_kind
         .iter()
-        .filter(|k| matches!(k.kind, ExpenseKind::CreditImmo | ExpenseKind::CreditConso))
+        .filter(|k| matches!(k.kind, ExpenseKind::Mortgage | ExpenseKind::ConsumerCredit))
         .map(|k| k.amount_cents)
         .sum();
     let income_cents = debt_income_cents(budget, withholding_monthly_cents);
@@ -1204,9 +1206,9 @@ fn debt(
 
 // ------------------------------------------------------------------ IFI
 
-/// Seuil d'imposition à l'IFI : patrimoine immobilier net taxable au 1er janvier.
+/// IFI taxation threshold: net taxable real-estate wealth on January 1st.
 pub const IFI_THRESHOLD_CENTS: Cents = 1_300_000_00;
-/// Barème de l'IFI (art. 977 du CGI) : limites hautes et taux.
+/// IFI scale (art. 977 of the CGI): upper limits and rates.
 const IFI_BRACKETS: [(f64, f64); 6] = [
     (800_000_00.0, 0.0),
     (1_300_000_00.0, 0.005),
@@ -1218,14 +1220,14 @@ const IFI_BRACKETS: [(f64, f64); 6] = [
 
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct Ifi {
-    /// Biens immobiliers et SCPI, résidence principale abattue de 30 %, dettes déduites.
+    /// Real estate and SCPI, main residence with a 30 % allowance, debts deducted.
     pub taxable_cents: Cents,
     pub duty_cents: Cents,
     pub main_home_allowance_cents: Cents,
     pub debts_cents: Cents,
 }
 
-/// IFI dû pour un patrimoine net taxable, décote comprise entre 1,3 et 1,4 M€.
+/// IFI due for a net taxable wealth, including the reduction between €1.3M and €1.4M.
 pub fn ifi_duty(taxable_cents: Cents) -> Cents {
     let p = taxable_cents as f64;
     if taxable_cents < IFI_THRESHOLD_CENTS {
@@ -1254,12 +1256,12 @@ fn ifi(tracks: &[Track], today: NaiveDate) -> Ifi {
             (Some(p), _) => {
                 let g = t.gross(today);
                 gross += g;
-                if p.usage == crate::realestate::Usage::ResidencePrincipale {
+                if p.usage == crate::realestate::Usage::MainResidence {
                     allowance += g * 0.30;
                 }
                 debts += t.loan_at(today);
             }
-            // parts de SCPI : immobilières, retenues en entier
+            // SCPI shares: real estate, counted in full
             (None, AccountKind::Scpi) => gross += t.gross(today),
             _ => {}
         }
@@ -1273,9 +1275,9 @@ fn ifi(tracks: &[Track], today: NaiveDate) -> Ifi {
     }
 }
 
-// ------------------------------------------------------------------ rendement
+// ------------------------------------------------------------------ returns
 
-/// Taux de rendement interne annualisé de flux datés (négatif = versement).
+/// Annualized internal rate of return of dated flows (negative = contribution).
 pub fn xirr(flows: &[(NaiveDate, f64)]) -> Option<f64> {
     let t0 = flows.iter().map(|f| f.0).min()?;
     let npv = |r: f64| -> f64 {
@@ -1304,8 +1306,8 @@ pub fn xirr(flows: &[(NaiveDate, f64)]) -> Option<f64> {
     Some((lo + hi) / 2.0)
 }
 
-/// Flux d'un compte : valeur au premier relevé avec versé connu, versements
-/// suivants, valeur actuelle.
+/// Flows of an account: value at the first statement with a known paid-in amount,
+/// subsequent contributions, current value.
 fn account_flows(t: &Track, today: NaiveDate) -> Option<Vec<(NaiveDate, f64)>> {
     let (d0, i0) = *t.invested.first()?;
     if (today - d0).num_days() < 365 {
@@ -1323,7 +1325,7 @@ fn account_flows(t: &Track, today: NaiveDate) -> Option<Vec<(NaiveDate, f64)>> {
     Some(flows)
 }
 
-/// Versements (positif) tirés des flux d'un TRI, sans la valeur finale.
+/// Contributions (positive) taken from an IRR's flows, without the final value.
 fn deposits_of(flows: &[(NaiveDate, f64)]) -> Vec<(NaiveDate, f64)> {
     flows[..flows.len().saturating_sub(1)]
         .iter()
@@ -1399,7 +1401,7 @@ fn returns(
                 .filter(|f| !(f.0 == today && f.1 > 0.0))
                 .map(|(d, v)| (*d, -v))
                 .collect();
-            // Que des comptes-titres : la ligne après flat tax vaut aussi pour le total.
+            // Only securities accounts: the after-flat-tax line also applies to the total.
             let tax = accounts
                 .iter()
                 .all(|a| a.kind == AccountKind::Cto)
@@ -1418,7 +1420,7 @@ fn returns(
     }
 }
 
-// ------------------------------------------------------------------ frais
+// ------------------------------------------------------------------ fees
 
 fn fees(
     tracks: &[Track],
@@ -1460,21 +1462,21 @@ fn fees(
     }
 }
 
-// ------------------------------------------------------------------ plafonds
+// ------------------------------------------------------------------ ceilings
 
-/// Abattement annuel sur les gains d'un rachat d'assurance vie de plus de 8 ans (personne seule).
+/// Annual allowance on the gains of an assurance vie withdrawal after 8 years (single person).
 const AV_GAINS_ALLOWANCE_CENTS: Cents = 4_600_00;
 
-/// Cap fiscal d'une enveloppe : 8 ans pour l'assurance vie, 5 ans pour le PEA.
+/// Tax milestone of an envelope: 8 years for the assurance vie, 5 years for the PEA.
 pub fn maturity_years(kind: AccountKind) -> Option<u32> {
     match kind {
-        AccountKind::AssuranceVie => Some(8),
+        AccountKind::LifeInsurance => Some(8),
         AccountKind::Pea | AccountKind::PeaPme => Some(5),
         _ => None,
     }
 }
 
-/// Date du cap fiscal (plafonds et échéances, rappels).
+/// Date of the tax milestone (ceilings and maturities, reminders).
 pub fn matures_on(kind: AccountKind, opened: NaiveDate) -> Option<NaiveDate> {
     opened.checked_add_months(Months::new(maturity_years(kind)? * 12))
 }
@@ -1483,9 +1485,9 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     let today = inp.today;
     let mut accounts = vec![];
     let mut maturities = vec![];
-    // PEA et PEA-PME : le plafond s'apprécie sur le plus haut total versé (un
-    // retrait ne rend pas de place), et les deux plans d'un même titulaire
-    // partagent 225 000 €.
+    // PEA and PEA-PME: the ceiling is assessed on the highest total paid in (a
+    // withdrawal does not free up room), and the two plans of a single holder
+    // share €225,000.
     let holder = |id: i64| inp.holders.get(&id).copied();
     let mut pea_used: HashMap<(Option<i64>, AccountKind), Cents> = HashMap::new();
     let used_of = |t: &Track| -> (Cents, bool) {
@@ -1508,7 +1510,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     for t in tracks.iter().filter(|t| !t.account.archived) {
         let kind = t.account.kind;
         if let Some(limit) = ceiling_cents(kind) {
-            // Le plafond est par compte (donc par titulaire) : on ne pondère pas.
+            // The ceiling is per account (hence per holder): no weighting.
             let (used, from_invested) = used_of(t);
             let h = holder(t.account.id);
             let room = match kind {
@@ -1550,10 +1552,10 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         let opened = typed.or_else(|| t.first_date());
         let matures = opened.and_then(|o| matures_on(kind, o));
         let mature = matures.is_some_and(|m| m <= today);
-        // Purge annuelle des gains : 4 600 € de gains sortent sans impôt sur le revenu.
+        // Annual gains harvesting: €4,600 of gains come out free of income tax.
         let value = t.gross_at(today);
         let tax_free_withdrawal_cents = match (kind, mature, t.invested_at(today)) {
-            (AccountKind::AssuranceVie, true, Some(inv)) if value > inv && inv > 0 => {
+            (AccountKind::LifeInsurance, true, Some(inv)) if value > inv && inv > 0 => {
                 let gains_share = (value - inv) as f64 / value as f64;
                 Some(((AV_GAINS_ALLOWANCE_CENTS as f64 / gains_share).round() as Cents).min(value))
             }
@@ -1570,16 +1572,16 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
             tax_free_withdrawal_cents,
         });
     }
-    // Plafond PER : 10 % des revenus d'activité nets de l'abattement de 10 %,
-    // entre 10 % et 8 × 10 % du PASS de l'année précédente. Les salaires sont
-    // saisis « net versé » (après impôt à la source) : on remonte au net
-    // imposable avec un facteur prudent, puis on applique l'abattement de 10 %.
-    // Les revenus d'indépendant n'ont pas d'abattement de 10 %.
+    // PER ceiling: 10 % of earned income net of the 10 % allowance,
+    // between 10 % and 8 × 10 % of the previous year's PASS. Salaries are
+    // entered as "net paid" (after withholding tax): we go back up to taxable
+    // net with a conservative factor, then apply the 10 % allowance.
+    // Self-employment income has no 10 % allowance.
     const NET_PAID_TO_TAXABLE: f64 = 1.10;
     let mut pro: BTreeMap<Option<i64>, (f64, f64)> = BTreeMap::new();
     let hh = household_factor(inp);
-    // Les bulletins de paie donnent le vrai net imposable : ils remplacent les
-    // salaires et primes du budget de la personne.
+    // Payslips give the real taxable net: they replace the person's
+    // salaries and bonuses from the budget.
     let from_slips: Vec<i64> = inp
         .salary_taxable
         .keys()
@@ -1592,8 +1594,8 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         e.0 += annual;
         e.1 += crate::salary::tax::taxable_from_salaries(inp.salary_taxable[p]) as f64;
     }
-    // Les factures donnent le vrai revenu d'indépendant (après abattement micro) :
-    // elles remplacent la ligne « Revenu d'indépendant » du budget.
+    // Invoices give the real self-employment income (after the micro allowance):
+    // they replace the "Revenu d'indépendant" line of the budget.
     let from_invoices: Vec<i64> = inp
         .freelance_pro
         .keys()
@@ -1612,11 +1614,11 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         .iter()
         .filter(|l| l.kind.is_professional())
     {
-        if l.kind != IncomeKind::Independant && l.person_id.is_some_and(|p| from_slips.contains(&p))
+        if l.kind != IncomeKind::SelfEmployed && l.person_id.is_some_and(|p| from_slips.contains(&p))
         {
             continue;
         }
-        if l.kind == IncomeKind::Independant
+        if l.kind == IncomeKind::SelfEmployed
             && l.person_id.is_some_and(|p| from_invoices.contains(&p))
         {
             continue;
@@ -1625,7 +1627,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         if f > 0.0 {
             let annual = l.amount_cents as f64 * l.frequency.per_year() * f;
             let e = pro.entry(l.person_id).or_default();
-            if l.kind == IncomeKind::Independant {
+            if l.kind == IncomeKind::SelfEmployed {
                 e.0 += annual;
                 e.1 += annual;
             } else {
@@ -1636,7 +1638,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     }
     let floor = PASS_PREVIOUS_CENTS as f64 * 0.10;
     let cap = PASS_PREVIOUS_CENTS as f64 * 0.8;
-    // Versements de l'année sur les PER de chaque titulaire.
+    // This year's contributions to each holder's PERs.
     let mut paid: BTreeMap<Option<i64>, Cents> = BTreeMap::new();
     for t in tracks.iter().filter(|t| t.account.kind == AccountKind::Per) {
         let opened = inp
@@ -1667,7 +1669,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
             }
         })
         .collect();
-    // PER sans titulaire connu : versements attribués au premier plafond qui ne les a pas déjà.
+    // PER without a known holder: contributions assigned to the first ceiling that doesn't already have them.
     if let Some(p) = paid.get(&None).copied().filter(|p| *p > 0)
         && !per.iter().any(|x| x.person_id.is_none())
         && let Some(first) = per.first_mut()
@@ -1693,7 +1695,7 @@ fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diver
             .find(|x| x.kind == k)
             .map_or(0, |x| x.amount_cents) as f64
     };
-    let market = cat(Category::Bourse) + cat(Category::AssuranceRetraite);
+    let market = cat(Category::Stocks) + cat(Category::InsuranceAndRetirement);
     let mut inst: BTreeMap<String, (f64, f64)> = BTreeMap::new();
     for t in tracks.iter().filter(|t| t.property.is_none()) {
         let name = if t.account.institution.trim().is_empty() {
@@ -1704,15 +1706,15 @@ fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diver
         let e = inst.entry(name).or_default();
         let v = t.net(today);
         e.1 += v;
-        // Livret A, LDDS et LEP ont leur propre garantie : on ne compte que les
-        // comptes courants, PEL et autres livrets bancaires.
+        // Livret A, LDDS and LEP have their own guarantee: only count current
+        // accounts, PEL and other bank savings accounts.
         if matches!(
             t.account.kind,
-            AccountKind::CompteCourant
+            AccountKind::CurrentAccount
                 | AccountKind::Pel
                 | AccountKind::Cel
                 | AccountKind::LivretJeune
-                | AccountKind::AutreLivret
+                | AccountKind::OtherSavingsAccount
         ) {
             e.0 += v;
         }
@@ -1744,8 +1746,8 @@ fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diver
 
 // ------------------------------------------------------------------ FIRE
 
-/// Mois pour passer de `assets` à `target` avec un rendement réel annuel et une
-/// épargne mensuelle constante (en euros d'aujourd'hui). `None` au-delà de 80 ans.
+/// Months to go from `assets` to `target` with an annual real return and
+/// constant monthly savings (in today's euros). `None` beyond 80 years.
 pub fn months_to_target(assets: f64, target: f64, real_return: f64, monthly: f64) -> Option<u32> {
     if assets >= target {
         return Some(0);
@@ -1783,12 +1785,12 @@ fn fire(
     } else {
         (wealth.net_cents - wealth.main_residence_net_cents) as f64
     };
-    // Rendement attendu des actifs retenus.
+    // Expected return of the selected assets.
     let (mut w, mut v) = (0.0, 0.0);
     for t in tracks {
         if !p.fire_include_main_residence
             && t.property
-                .is_some_and(|pr| pr.usage == Usage::ResidencePrincipale)
+                .is_some_and(|pr| pr.usage == Usage::MainResidence)
         {
             continue;
         }
@@ -1798,15 +1800,15 @@ fn fire(
             v += val;
         }
     }
-    // Rendement net des frais réels des placements.
+    // Return net of the investments' actual fees.
     let nominal = if v > 0.0 {
         w / v - fees.annual_cents as f64 / v
     } else {
         0.0
     };
     let real = (1.0 + nominal) / (1.0 + p.inflation) - 1.0;
-    // Mesure exploitable : au moins 6 mois connus, dont 3 avec un mouvement
-    // (sinon les relevés sont trop rares pour refléter l'épargne réelle).
+    // Usable measurement: at least 6 known months, 3 of them with a movement
+    // (otherwise the statements are too sparse to reflect actual savings).
     let active = measured
         .months
         .iter()
@@ -1816,8 +1818,8 @@ fn fire(
         .monthly_avg_cents
         .filter(|_| measured.months_known >= 6 && active >= 3);
     let (monthly, source) = match (p.savings_source, usable) {
-        // Automatique : le taux d'épargne de référence (opérations, patrimoine ou budget).
-        (SavingsSource::Auto, _) if savings.source != Source::Aucune => (
+        // Automatic: the reference savings rate (transactions, net worth or budget).
+        (SavingsSource::Auto, _) if savings.source != Source::Unavailable => (
             savings.monthly_cents as f64,
             if savings.source == Source::Budget {
                 SavingsSource::Declared
@@ -1833,8 +1835,8 @@ fn fire(
         (SavingsSource::Measured, None) => (0.0, SavingsSource::Measured),
     };
     let monthly = monthly.max(0.0);
-    // Retraites : elles prennent le relais des dépenses à leur date de départ. Si
-    // l'activité s'arrête plus tôt, elles sont plus faibles (moins de trimestres et de points).
+    // Pensions: they take over from spending at their start date. If work
+    // stops earlier, they are lower (fewer quarters and points).
     let plans = inp.pensions;
     let required_at = |date: NaiveDate| -> f64 {
         if plans.is_empty() {
@@ -1858,7 +1860,7 @@ fn fire(
         for m in 0..=960u32 {
             if m > 0 {
                 a = a * (1.0 + r) + monthly + extra;
-                // Objectif recalculé chaque trimestre (il bouge lentement).
+                // Target recomputed every quarter (it moves slowly).
                 if m % 3 == 0 {
                     need = required_at(
                         inp.today
@@ -1880,7 +1882,7 @@ fn fire(
         plans.iter().map(|pl| &pl.planned).collect();
     let pension_total: Cents = planned.iter().map(|s| s.monthly_net_cents).sum();
     let last_start = planned.iter().map(|s| s.start).max();
-    // « Coast FIRE » : sans plus rien verser, atteindre l'objectif au départ à la retraite prévu.
+    // "Coast FIRE": without contributing anything more, reach the target at the planned retirement.
     let (coast, coast_age) = match (last_start, inp.age) {
         (Some(last), Some(age)) if last > inp.today => {
             let years = (last - inp.today).num_days() as f64 / 365.25;
@@ -1900,10 +1902,10 @@ fn fire(
         _ => (None, None),
     };
     let at_fire = fire_date.filter(|_| !plans.is_empty());
-    // Objectif affiché : celui de la date où la trajectoire l'atteint. Celui
-    // d'aujourd'hui (arrêter tout de suite, pension réduite, des années à financer
-    // avant le départ) dépasse souvent « dépenses ÷ taux de retrait » et laissait
-    // croire que la retraite augmentait l'objectif.
+    // Displayed target: the one at the date the trajectory reaches it. Today's
+    // (stop right now, reduced pension, years to finance before retirement)
+    // often exceeds "spending ÷ withdrawal rate" and suggested that the
+    // pension increased the target.
     let target = at_fire.map(&required_at).unwrap_or(target_now);
     Fire {
         annual_spending_cents: c(annual),
@@ -1934,7 +1936,7 @@ fn fire(
     }
 }
 
-// ------------------------------------------------------------------ score et repères
+// ------------------------------------------------------------------ score and benchmarks
 
 fn lin(x: f64, zero: f64, full: f64) -> f64 {
     ((x - zero) / (full - zero)).clamp(0.0, 1.0)
@@ -1948,7 +1950,7 @@ fn months_str(x: f64) -> String {
     format!("{x:.1} mois").replace('.', ",")
 }
 
-/// Montant arrondi à l'euro, avec espaces fines : « 12 345 € ».
+/// Amount rounded to the euro, with thin spaces: "12 345 €".
 pub fn euros(cents: Cents) -> String {
     let e = (cents as f64 / 100.0).round() as i64;
     let s = e.abs().to_string();
@@ -2083,8 +2085,8 @@ fn insights(
     div: &Diversification,
     today: NaiveDate,
 ) -> Vec<Insight> {
-    // Les données manquantes (revenus, frais, dates, total versé, catégories)
-    // sont listées par `crate::gaps`, pas ici : une info à un seul endroit.
+    // Missing data (income, fees, dates, total paid in, categories)
+    // is listed by `crate::gaps`, not here: each piece of information in one place.
     let mut out = vec![];
     macro_rules! push {
         ($l:expr, $t:expr, $d:expr $(,)?) => {
@@ -2097,7 +2099,7 @@ fn insights(
             })
         };
     }
-    // La source se pose sur la dernière alerte ajoutée.
+    // The source is attached to the last alert added.
     macro_rules! src {
         ($s:expr) => {
             if let Some(last) = out.last_mut() {
@@ -2105,7 +2107,7 @@ fn insights(
             }
         };
     }
-    // L'action se pose sur la dernière alerte ajoutée.
+    // The action is attached to the last alert added.
     macro_rules! act {
         ($a:expr) => {
             if let Some(last) = out.last_mut() {
@@ -2128,10 +2130,10 @@ fn insights(
             );
         }
     }
-    // Un seul écart budget / réel : celui du taux d'épargne de référence.
+    // A single budget / actual gap: the one of the reference savings rate.
     let measured_by = match savings.source {
         Source::Operations => Some("tes opérations"),
-        Source::Patrimoine => Some("ton patrimoine"),
+        Source::NetWorth => Some("ton patrimoine"),
         _ => None,
     };
     if let (Some(declared), Some(real), Some(by)) = (budget.savings_rate, savings.rate, measured_by)
@@ -2293,16 +2295,16 @@ fn insights(
                 push!(
                     Level::Info,
                     format!("{} passe un cap fiscal le {}", m.name, d.format("%d/%m/%Y")),
-                    if m.kind == AccountKind::AssuranceVie {
+                    if m.kind == AccountKind::LifeInsurance {
                         "Après 8 ans : abattement annuel de 4 600 € (9 200 € pour un couple) sur les gains retirés.".into()
                     } else {
                         "Après 5 ans : retraits possibles sans clôturer le PEA, gains soumis aux seuls prélèvements sociaux.".into()
                     },
                 );
-                src!(if m.kind == AccountKind::AssuranceVie {
+                src!(if m.kind == AccountKind::LifeInsurance {
                     "assurance_vie"
                 } else {
-                    "pea_impot"
+                    "pea_tax"
                 });
             }
             _ => {}
@@ -2334,12 +2336,12 @@ fn insights(
     out
 }
 
-// ------------------------------------------------------------------ prévision
+// ------------------------------------------------------------------ forecast
 
 fn balance_forecast(inp: &Inputs, tracks: &[Track]) -> forecast::Forecast {
     let balances: HashMap<i64, (NaiveDate, Cents)> = tracks
         .iter()
-        .filter(|t| t.account.kind == AccountKind::CompteCourant)
+        .filter(|t| t.account.kind == AccountKind::CurrentAccount)
         .filter_map(|t| Some((t.account.id, *t.points.last()?)))
         .collect();
     let cats = categorize::Categorizer::new(&inp.profile.category_rules).categorize(inp.operations);
@@ -2354,13 +2356,13 @@ fn balance_forecast(inp: &Inputs, tracks: &[Track]) -> forecast::Forecast {
     )
 }
 
-/// Vrai disponible : le solde des comptes courants du solde prévu, moins ce qui y
-/// est promis. Les enveloppes sans compte précis comptent sur les comptes courants.
+/// True available: the current-account balance from the forecast, minus what is
+/// committed in it. Envelopes without a specific account count on the current accounts.
 fn available(inp: &Inputs, tracks: &[Track], fc: &forecast::Forecast) -> Available {
     let current = |id: i64| {
         tracks
             .iter()
-            .find(|t| t.account.id == id && t.account.kind == AccountKind::CompteCourant)
+            .find(|t| t.account.id == id && t.account.kind == AccountKind::CurrentAccount)
             .map(|t| t.weight)
     };
     let on_current = |m: &BTreeMap<i64, Cents>| -> Cents {
@@ -2403,7 +2405,7 @@ fn available(inp: &Inputs, tracks: &[Track], fc: &forecast::Forecast) -> Availab
     }
 }
 
-// ------------------------------------------------------------------ assemblage
+// ------------------------------------------------------------------ assembly
 
 pub fn indicators(inp: &Inputs) -> Indicators {
     let tracks = tracks(inp);
@@ -2422,8 +2424,8 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let savings = savings_rate(&budget, &measured, &spending);
     let monthly_expenses = expenses.monthly_cents;
     let target = c(monthly_expenses as f64 * inp.profile.emergency_target_months);
-    // L'argent mis de côté pour un projet (voyage, apport…) n'est pas une réserve de précaution.
-    // Ni l'enveloppe d'une dépense qui revient (taxe foncière…).
+    // Money set aside for a project (trip, down payment…) is not an emergency reserve.
+    // Nor is the envelope of a recurring expense (taxe foncière…).
     let mut reserved = 0.0;
     let mut provisioned = 0.0;
     for t in tracks.iter().filter(|t| is_liquid(t.account.kind)) {
@@ -2443,12 +2445,12 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     }
     let current_room: f64 = tracks
         .iter()
-        .filter(|t| t.account.kind == AccountKind::CompteCourant)
+        .filter(|t| t.account.kind == AccountKind::CurrentAccount)
         .map(|t| t.gross(inp.today).max(0.0))
         .sum::<f64>()
         - tracks
             .iter()
-            .filter(|t| t.account.kind == AccountKind::CompteCourant)
+            .filter(|t| t.account.kind == AccountKind::CurrentAccount)
             .map(|t| {
                 (inp.reserved.get(&t.account.id).copied().unwrap_or(0)
                     + inp.provisions.get(&t.account.id).copied().unwrap_or(0))
@@ -2472,7 +2474,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let mut returns = returns(&tracks, inp.today, inp.profile.inflation, inp.msci_world);
     returns.livret_rates = tracks
         .iter()
-        .filter(|t| t.account.kind.is_cash() && t.account.kind != AccountKind::CompteCourant)
+        .filter(|t| t.account.kind.is_cash() && t.account.kind != AccountKind::CurrentAccount)
         .map(|t| {
             let (rate, source) = crate::passive::rates::livret_rate(
                 t.account.kind,
@@ -2499,8 +2501,8 @@ pub fn indicators(inp: &Inputs) -> Indicators {
             expenses.essential_monthly_cents as f64,
         ),
     };
-    // La médiane Insee porte sur des ménages : pas de comparaison pour une personne seule
-    // d'un foyer qui en compte plusieurs.
+    // The Insee median is about households: no comparison for a single person
+    // in a household that has several.
     let individual = inp.persons.len() == 1 && inp.household.len() > 1;
     let peers = if individual {
         None
@@ -2554,8 +2556,8 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     }
     let forecast = balance_forecast(inp, &tracks);
     let available = available(inp, &tracks, &forecast);
-    // Le découvert prévu n'est pas un conseil mais une échéance : il vit dans
-    // « À faire › Bientôt » (gaps.rs, point `overdraft:`), et nulle part ailleurs.
+    // The forecast overdraft is not advice but a due date: it lives in
+    // "À faire › Bientôt" (gaps.rs, `overdraft:` item), and nowhere else.
     Indicators {
         forecast,
         available,

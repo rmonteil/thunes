@@ -1,4 +1,4 @@
-//! Commandes des projections : situation de départ, scénarios enregistrés, calcul.
+//! Projection commands: starting position, saved scenarios, computation.
 
 use std::collections::BTreeMap;
 
@@ -13,7 +13,7 @@ use thunes_core::{Error, Result};
 use crate::AppState;
 
 const SCENARIOS_KEY: &str = "projection.scenarios";
-/// Trajectoires simulées : assez pour des percentiles stables, calcul < 100 ms.
+/// Simulated paths: enough for stable percentiles, computation < 100 ms.
 const PATHS: u32 = 3_000;
 
 #[derive(Serialize)]
@@ -21,27 +21,27 @@ pub struct ProjectionContext {
     positions: Vec<Position>,
     defaults: BTreeMap<AccountKind, Assumption>,
     scenarios: Vec<Scenario>,
-    /// Plafonds de versement par enveloppe.
+    /// Deposit ceilings per account type.
     ceilings: BTreeMap<AccountKind, i64>,
-    /// Date des taux réglementés utilisés par défaut.
+    /// Date of the regulated rates used by default.
     rates_as_of: &'static str,
-    /// Inflation générale (réglée dans les Projections, vaut partout).
+    /// General inflation (set in Projections, applies everywhere).
     reference_inflation: f64,
-    /// Tranche marginale actuelle du foyer (avis d'impôt ou estimation) et sa source.
+    /// Household's current marginal tax bracket (from the avis d'impôt or an estimate) and its source.
     current_tmi: Option<f64>,
     current_tmi_from_notice: bool,
-    /// Départs à la retraite prévus du périmètre (écran Retraite : source unique).
+    /// Planned retirements in the scope (Retraite screen: single source).
     retirement: Vec<RetirementMarker>,
 }
 
-/// Départ à la retraite d'une personne, repéré sur la courbe des projections.
+/// A person's retirement, marked on the projections curve.
 #[derive(Serialize)]
 pub struct RetirementMarker {
     person_id: i64,
     name: String,
     date: chrono::NaiveDate,
     age_months: u32,
-    /// Pension nette mensuelle estimée, euros d'aujourd'hui.
+    /// Estimated net monthly pension, in today's euros.
     monthly_net_cents: i64,
     confidence: thunes_core::retirement::Confidence,
 }
@@ -69,9 +69,9 @@ fn retirement_markers(s: &thunes_core::Store, scope: &Scope) -> Result<Vec<Retir
         .collect())
 }
 
-/// Scénarios enregistrés. L'inflation est une seule hypothèse, réglée dans les
-/// Projections et appliquée partout : un scénario qui gardait la sienne
-/// (`inflation_custom`, avant la v0.56) reprend l'hypothèse générale.
+/// Saved scenarios. Inflation is a single assumption, set in
+/// Projections and applied everywhere: a scenario that kept its own
+/// (`inflation_custom`, before v0.56) takes the general assumption again.
 fn load_scenarios(s: &thunes_core::Store, reference: f64) -> Result<Vec<Scenario>> {
     let Some(json) = s.get_setting(SCENARIOS_KEY)? else {
         return Ok(vec![]);
@@ -90,10 +90,10 @@ fn with_reference(mut sc: Scenario, reference: f64) -> Scenario {
     sc
 }
 
-/// « Situation actuelle » enregistrée avant la v0.56 : toute l'épargne sur un
-/// Livret A déjà plein (le moteur la redirigeait, mais l'écran affichait le
-/// contraire). Ce cas précis, celui de l'ancien scénario de départ, passe sur
-/// l'enveloppe de débordement ; un scénario modifié à la main n'est pas touché.
+/// « Situation actuelle » (current situation) saved before v0.56: all savings into an
+/// already full Livret A (the engine redirected it, but the screen showed the
+/// opposite). This exact case, that of the old starting scenario, moves to
+/// the overflow account; a scenario edited by hand is left untouched.
 fn fix_full_livret(mut sc: Scenario, livret_a_room_cents: i64) -> Scenario {
     let only_livret = sc.monthly.len() == 1 && sc.monthly.contains_key(&AccountKind::LivretA);
     if sc.id == "actuel"
@@ -107,11 +107,11 @@ fn fix_full_livret(mut sc: Scenario, livret_a_room_cents: i64) -> Scenario {
     sc
 }
 
-/// Scénario de départ : « si tu continues comme aujourd'hui ». L'épargne mesurée
-/// par Thunes, moins le capital de crédit remboursé (déjà porté par le tableau
-/// d'amortissement), remplit d'abord ce qui reste sous le plafond du Livret A
-/// (étalé sur un an), puis va sur l'enveloppe de débordement (assurance vie par
-/// défaut). Un Livret A déjà plein ne reçoit rien.
+/// Starting scenario: « if you carry on as today ». The savings measured
+/// by Thunes, minus the repaid loan principal (already carried by the amortization
+/// schedule), first fill what remains under the Livret A ceiling
+/// (spread over a year), then go to the overflow account (life insurance by
+/// default). An already full Livret A receives nothing.
 fn default_scenario(
     monthly_savings_cents: i64,
     livret_a_room_cents: i64,
@@ -119,7 +119,7 @@ fn default_scenario(
 ) -> Scenario {
     let mut monthly = BTreeMap::new();
     let saved = (monthly_savings_cents.max(0) as f64 / 1_000.0).round() as i64 * 1_000;
-    let overflow = AccountKind::AssuranceVie;
+    let overflow = AccountKind::LifeInsurance;
     if saved > 0 {
         let to_livret = ((livret_a_room_cents.max(0) / 12) / 1_000 * 1_000).min(saved);
         if to_livret > 0 {
@@ -147,7 +147,7 @@ fn default_scenario(
     }
 }
 
-/// Patrimoine actuel du périmètre, compte par compte (comptes actifs, valeur non nulle).
+/// Current net worth of the scope, account by account (active accounts, non-zero value).
 fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>> {
     let today = Local::now().date_naive();
     let db = store.dashboard(scope, today)?;
@@ -168,14 +168,14 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
                 .map(|o| (today - o).num_days().max(0) as f64 / 365.25);
             let annual_fee =
                 thunes_core::finance::fee::for_account(&a.account, &profile, &line_fees).rate;
-            // Bien immobilier : valeur brute et capital restant dû, au prorata de la part détenue.
+            // Real estate: gross value and outstanding principal, prorated to the share owned.
             let loan = properties
                 .iter()
                 .find(|p| p.account_id == a.account.id)
                 .filter(|p| !p.loans.is_empty());
             let (value_cents, debt_by_year) = match loan {
                 Some(prop) => {
-                    // Tableau d'amortissement réel : différé, paliers, remboursements anticipés.
+                    // Actual amortization schedule: deferral, tiers, early repayments.
                     let debt_at = |y: u32| {
                         let d = today
                             .checked_add_months(Months::new(12 * y))
@@ -190,7 +190,7 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
             Position {
                 kind: a.account.kind,
                 value_cents,
-                // Base fiscale : le versé quand il est connu, sinon la valeur actuelle.
+                // Tax basis: the amount paid in when known, otherwise the current value.
                 invested_cents: a.invested_cents,
                 age_years,
                 annual_fee,
@@ -199,7 +199,7 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
                     (AccountKind::Pel, Some(o)) => Some(projection::pel_rate(o)),
                     _ => None,
                 },
-                // Bien démembré : la nue-propriété grandit avec l'âge de l'usufruitier.
+                // Dismembered asset: the nue-propriété (bare ownership) grows with the usufructuary's age.
                 share_outlook: ownership.share_outlook(
                     a.account.id,
                     &selected,
@@ -223,7 +223,7 @@ pub fn projection_context(
         let scenarios = load_scenarios(s, reference)?;
         let today = Local::now().date_naive();
         let ht = crate::salary::household_tax(s, &scope, today)?;
-        // Tranche à la sortie du PER : même estimation que le conseil PER.
+        // Tax bracket at PER exit: same estimate as the PER advice.
         let per_exit_tmi = crate::salary::per_exit(s, &ht, today).tmi;
         let tax = ht.estimate;
         let savings = if scenarios.is_empty() {
@@ -279,20 +279,20 @@ pub fn save_scenarios(state: State<'_, AppState>, scenarios: Vec<Scenario>) -> R
     state.with_store(|s| s.set_setting(SCENARIOS_KEY, &json))
 }
 
-/// Couple marié ou pacsé (statut connu, conjoint présent dans le foyer) :
-/// abattement de l'assurance vie doublé à la sortie.
+/// Married or PACS couple (known status, spouse present in the household):
+/// life insurance allowance doubled at withdrawal.
 fn married_couple(s: &thunes_core::Store) -> Result<bool> {
     use thunes_core::life_insurance::Union;
     use thunes_core::people::Relation;
     let spouse = s.list_persons()?.iter().any(|p| {
-        p.relation == Relation::Conjoint && p.in_household && !p.archived && p.death_date.is_none()
+        p.relation == Relation::Spouse && p.in_household && !p.archived && p.death_date.is_none()
     });
     Ok(spouse
         && s.couple_union()?
-            .is_some_and(|u| u.married() || u == Union::Pacse))
+            .is_some_and(|u| u.married() || u == Union::CivilPartnership))
 }
 
-/// Calcule plusieurs scénarios d'un coup (pour la comparaison), hors du thread principal.
+/// Computes several scenarios at once (for comparison), off the main thread.
 #[tauri::command]
 pub async fn run_projections(
     state: State<'_, AppState>,
@@ -315,7 +315,7 @@ pub async fn run_projections(
         })
         .collect();
     tauri::async_runtime::spawn_blocking(move || {
-        // Un scénario par cœur : les simulations sont indépendantes (voir l'audit de performances).
+        // One scenario per core: the simulations are independent (see the performance audit).
         std::thread::scope(|scope| {
             let handles: Vec<_> = scenarios
                 .iter()
@@ -323,7 +323,7 @@ pub async fn run_projections(
                 .collect();
             handles
                 .into_iter()
-                .map(|h| h.join().expect("simulation interrompue"))
+                .map(|h| h.join().expect("simulation interrupted"))
                 .collect()
         })
     })
@@ -336,33 +336,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn livret_a_plein_tout_va_sur_l_assurance_vie() {
+    fn full_livret_a_everything_goes_to_life_insurance() {
         let sc = default_scenario(1_630_00, -4_300_00, 0.11);
         assert_eq!(sc.monthly.get(&AccountKind::LivretA), None);
-        assert_eq!(sc.monthly.get(&AccountKind::AssuranceVie), Some(&1_630_00));
+        assert_eq!(sc.monthly.get(&AccountKind::LifeInsurance), Some(&1_630_00));
         assert_eq!(sc.per_tmi, 0.11);
     }
 
     #[test]
-    fn livret_a_rempli_sur_un_an_puis_le_reste() {
-        // 6 000 € de place : 500 € par mois sur le Livret A, le reste ailleurs.
+    fn livret_a_filled_over_a_year_then_the_rest() {
+        // €6,000 of room: €500 per month into the Livret A, the rest elsewhere.
         let sc = default_scenario(800_00, 6_000_00, 0.11);
         assert_eq!(sc.monthly.get(&AccountKind::LivretA), Some(&500_00));
-        assert_eq!(sc.monthly.get(&AccountKind::AssuranceVie), Some(&300_00));
+        assert_eq!(sc.monthly.get(&AccountKind::LifeInsurance), Some(&300_00));
         assert_eq!(sc.per_tmi, 0.11);
     }
 
     #[test]
-    fn ancien_scenario_de_depart_sur_livret_plein() {
+    fn old_starting_scenario_on_full_livret() {
         let mut old = default_scenario(0, 0, 0.11);
         old.monthly.insert(AccountKind::LivretA, 1_630_00);
         let fixed = fix_full_livret(old.clone(), -4_300_00);
         assert_eq!(
-            fixed.monthly.get(&AccountKind::AssuranceVie),
+            fixed.monthly.get(&AccountKind::LifeInsurance),
             Some(&1_630_00)
         );
         assert_eq!(fixed.monthly.get(&AccountKind::LivretA), None);
-        // Livret A pas plein, ou scénario modifié : rien ne bouge.
+        // Livret A not full, or edited scenario: nothing changes.
         assert_eq!(fix_full_livret(old.clone(), 5_000_00).monthly, old.monthly);
         let mut custom = old.clone();
         custom.id = "x".into();

@@ -1,18 +1,18 @@
-//! Ce qui dépend du système (Linux, macOS, Windows) au même endroit : lancer
-//! un programme installé à côté de Thunes (Tesseract, Poppler, Claude…) et
-//! dire comment installer ce qui manque.
+//! Everything that depends on the operating system (Linux, macOS, Windows) in one place:
+//! launching a program installed alongside Thunes (Tesseract, Poppler, Claude…) and
+//! explaining how to install what is missing.
 //!
-//! - Sous Windows, une commande lancée par une app graphique ouvre une fenêtre
-//!   noire de console : `command` la cache.
-//! - Une app ouverte depuis le Dock (macOS) ou le menu Démarrer (Windows) n'a
-//!   pas toujours dans son PATH les dossiers des installeurs courants
-//!   (Homebrew, Tesseract de Mannheim, winget…) : `find_program` y cherche aussi.
+//! - On Windows, a command launched by a GUI app opens a black console
+//!   window: `command` hides it.
+//! - An app opened from the Dock (macOS) or the Start menu (Windows) does not
+//!   always have the common installers' folders in its PATH
+//!   (Homebrew, Tesseract from Mannheim, winget…): `find_program` looks there too.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Système de l'ordinateur, pour les textes d'aide.
+/// The computer's operating system, for help texts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Os {
     Linux,
@@ -28,7 +28,7 @@ pub const OS: Os = if cfg!(target_os = "macos") {
     Os::Linux
 };
 
-/// Dossier personnel de l'utilisateur.
+/// The user's home folder.
 pub fn home() -> PathBuf {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -36,7 +36,7 @@ pub fn home() -> PathBuf {
         .unwrap_or_default()
 }
 
-/// Cache la fenêtre de console que Windows ouvrirait pour la commande.
+/// Hides the console window that Windows would open for the command.
 pub fn hide_console(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
@@ -47,15 +47,15 @@ pub fn hide_console(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// `Command::new`, sans fenêtre de console sous Windows.
+/// `Command::new`, without a console window on Windows.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     let mut c = Command::new(program);
     hide_console(&mut c);
     c
 }
 
-/// Noms de fichier possibles d'un programme : `tesseract` ; sous Windows
-/// `tesseract.exe`, ou `codex.cmd` pour un programme installé par npm.
+/// Possible file names of a program: `tesseract`; on Windows
+/// `tesseract.exe`, or `codex.cmd` for a program installed by npm.
 pub fn executable_names(name: &str) -> Vec<String> {
     if cfg!(windows) {
         ["exe", "cmd", "bat"]
@@ -67,7 +67,7 @@ pub fn executable_names(name: &str) -> Vec<String> {
     }
 }
 
-/// Premier dossier de `dirs` qui contient le programme `name`.
+/// First folder of `dirs` that contains the program `name`.
 pub fn find_in(dirs: impl IntoIterator<Item = PathBuf>, name: &str) -> Option<PathBuf> {
     let names = executable_names(name);
     dirs.into_iter()
@@ -75,7 +75,7 @@ pub fn find_in(dirs: impl IntoIterator<Item = PathBuf>, name: &str) -> Option<Pa
         .find(|p| p.is_file())
 }
 
-/// Dossiers du PATH.
+/// PATH folders.
 pub fn path_dirs() -> Vec<PathBuf> {
     std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
@@ -86,7 +86,7 @@ fn env_dir(var: &str, rest: &str) -> Option<PathBuf> {
     std::env::var_os(var).map(|v| Path::new(&v).join(rest))
 }
 
-/// Dossiers d'installation courants, en plus du PATH.
+/// Common installation folders, in addition to the PATH.
 pub fn common_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     match OS {
@@ -96,13 +96,13 @@ pub fn common_dirs() -> Vec<PathBuf> {
             }
         }
         Os::Windows => {
-            // Tesseract de l'université de Mannheim (installeur officiel conseillé).
+            // Tesseract from the University of Mannheim (recommended official installer).
             for (var, rest) in [
                 ("ProgramFiles", "Tesseract-OCR"),
                 ("ProgramFiles(x86)", "Tesseract-OCR"),
                 ("LOCALAPPDATA", "Programs\\Tesseract-OCR"),
                 ("LOCALAPPDATA", "Tesseract-OCR"),
-                // Raccourcis des paquets winget « portables » (Poppler…).
+                // Shortcuts of "portable" winget packages (Poppler…).
                 ("LOCALAPPDATA", "Microsoft\\WinGet\\Links"),
                 // npm (Codex), Scoop, Chocolatey.
                 ("APPDATA", "npm"),
@@ -111,7 +111,7 @@ pub fn common_dirs() -> Vec<PathBuf> {
             ] {
                 dirs.extend(env_dir(var, rest));
             }
-            // Poppler décompressé par winget ou à la main : …\poppler-xx\Library\bin
+            // Poppler unzipped by winget or by hand: …\poppler-xx\Library\bin
             let roots = [
                 env_dir("LOCALAPPDATA", "Microsoft\\WinGet\\Packages"),
                 std::env::var_os("ProgramFiles").map(PathBuf::from),
@@ -130,7 +130,7 @@ pub fn common_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// Dossiers `bin` de Poppler pour Windows sous `root` (deux niveaux au plus).
+/// Poppler `bin` folders for Windows under `root` (two levels at most).
 fn poppler_dirs(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let Ok(level1) = std::fs::read_dir(root) else {
@@ -161,7 +161,7 @@ fn poppler_dirs(root: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Chemin du programme `name` : PATH puis dossiers d'installation courants.
+/// Path of the program `name`: PATH, then common installation folders.
 pub fn find_program(name: &str) -> Option<PathBuf> {
     let mut dirs = path_dirs();
     dirs.extend(common_dirs());
@@ -173,7 +173,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn noms_des_programmes() {
+    fn program_names() {
         let n = executable_names("tesseract");
         if cfg!(windows) {
             assert_eq!(n[0], "tesseract.exe");
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn trouve_dans_un_dossier() {
+    fn finds_in_a_directory() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join(&executable_names("outil-thunes")[0]);
         std::fs::write(&file, b"").unwrap();
@@ -195,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn poppler_decompresse() {
+    fn poppler_unzipped() {
         let dir = tempfile::tempdir().unwrap();
         // winget : …\Packages\oschwartz10612.Poppler_xxx\poppler-25.07.0\Library\bin
         let bin = dir

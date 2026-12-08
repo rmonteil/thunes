@@ -1,8 +1,8 @@
-//! Taux de change BCE et comptes en devises (voir `crate::fx`).
+//! ECB exchange rates and foreign-currency accounts (see `crate::fx`).
 //!
-//! Un compte en devise garde ses montants dans sa devise dans `valuations` et
-//! `operations`. Les lectures « tous comptes » (`all_valuations`,
-//! `operations_since`, `all_operation_rows`, `latest_value`) les rendent en euros.
+//! A foreign-currency account keeps its amounts in its currency in `valuations` and
+//! `operations`. The "all accounts" reads (`all_valuations`,
+//! `operations_since`, `all_operation_rows`, `latest_value`) return them in euros.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -14,11 +14,11 @@ use crate::error::{Error, Result};
 use crate::fx::{self, FxSummary, FxTable};
 use crate::model::{Account, Cents, Valuation};
 
-/// Premier jour publié par la BCE (série EXR).
+/// First day published by the ECB (EXR series).
 pub const ECB_FIRST_DAY: (i32, u32, u32) = (1999, 1, 4);
 
 impl Store {
-    /// Tous les taux enregistrés.
+    /// All stored rates.
     pub fn fx_table(&self) -> Result<FxTable> {
         let mut stmt = self
             .conn
@@ -38,8 +38,8 @@ impl Store {
         Ok(t)
     }
 
-    /// Enregistre des taux (unités de devise pour 1 €). Un taux BCE remplace un
-    /// taux saisi à la main le même jour ; un taux saisi ne remplace pas la BCE.
+    /// Saves rates (currency units per €1). An ECB rate replaces a
+    /// manually entered rate on the same day; an entered rate does not replace the ECB one.
     pub fn save_fx_rates(
         &self,
         rates: &BTreeMap<String, BTreeMap<NaiveDate, f64>>,
@@ -68,7 +68,7 @@ impl Store {
         Ok(n)
     }
 
-    /// Taux saisi à la main (hors ligne, devise absente de la BCE).
+    /// Manually entered rate (offline, currency not published by the ECB).
     pub fn set_fx_rate(&self, currency: &str, date: NaiveDate, rate: f64) -> Result<()> {
         if !fx::is_foreign(currency) || !(rate > 0.0 && rate.is_finite()) {
             return Err(Error::Invalid(
@@ -81,7 +81,7 @@ impl Store {
         Ok(())
     }
 
-    /// Devise de chaque compte qui n'est pas en euros.
+    /// Currency of each account that is not in euros.
     pub(crate) fn foreign_currencies(&self) -> Result<HashMap<i64, String>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, currency FROM accounts WHERE currency != 'EUR' AND currency != ''",
@@ -90,9 +90,9 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Devises à télécharger et date de départ : depuis la première valeur ou
-    /// opération des comptes concernés (au moins un an, pour l'effet de change
-    /// sur 12 mois), ou à la suite des taux déjà enregistrés.
+    /// Currencies to download and start date: from the first value or
+    /// transaction of the accounts concerned (at least one year, for the 12-month
+    /// exchange-rate effect), or following on from the rates already stored.
     pub fn fx_needs(&self, today: NaiveDate) -> Result<Vec<(String, NaiveDate)>> {
         let foreign = self.foreign_currencies()?;
         if foreign.is_empty() {
@@ -134,9 +134,9 @@ impl Store {
         Ok(out)
     }
 
-    /// Change la devise d'un compte. `convert` : les montants déjà enregistrés
-    /// étaient dans l'ancienne devise et sont convertis, au taux de leur date ;
-    /// sinon ils sont gardés tels quels (ils étaient déjà dans la nouvelle devise).
+    /// Changes an account's currency. `convert`: the amounts already stored
+    /// were in the old currency and are converted, at the rate of their date;
+    /// otherwise they are kept as is (they were already in the new currency).
     pub fn set_account_currency(&self, id: i64, currency: &str, convert: bool) -> Result<Account> {
         let account = self.get_account(id)?;
         let currency = currency.trim().to_ascii_uppercase();
@@ -207,7 +207,7 @@ impl Store {
         self.get_account(id)
     }
 
-    /// Valeurs en devise des comptes en devise (date, montant), pour le résumé.
+    /// Foreign-currency values of foreign-currency accounts (date, amount), for the summary.
     pub fn native_points(&self) -> Result<BTreeMap<i64, Vec<(NaiveDate, Cents)>>> {
         let foreign = self.foreign_currencies()?;
         let mut out: BTreeMap<i64, Vec<(NaiveDate, Cents)>> = BTreeMap::new();
@@ -224,7 +224,7 @@ impl Store {
         Ok(out)
     }
 
-    /// Résumé des comptes en devise : exposition par devise, effet de change sur 12 mois.
+    /// Summary of foreign-currency accounts: exposure per currency, 12-month exchange-rate effect.
     pub fn fx_summary(&self, today: NaiveDate) -> Result<FxSummary> {
         Ok(fx::summarize(
             &self.list_accounts()?,
@@ -234,10 +234,10 @@ impl Store {
         ))
     }
 
-    /// Convertit en euros les valorisations des comptes en devise (`rows` triées
-    /// par date). La dernière valeur d'un compte prend le dernier taux connu ; le
-    /// cumul versé convertit chaque versement au taux de sa date. Sans aucun taux
-    /// pour la devise, les valeurs du compte sont écartées (voir `FxSummary::missing_rates`).
+    /// Converts the valuations of foreign-currency accounts to euros (`rows` sorted
+    /// by date). An account's latest value uses the latest known rate; the
+    /// cumulative deposits convert each deposit at the rate of its date. Without any rate
+    /// for the currency, the account's values are dropped (see `FxSummary::missing_rates`).
     pub(crate) fn valuations_in_eur(&self, rows: Vec<Valuation>) -> Result<Vec<Valuation>> {
         let foreign = self.foreign_currencies()?;
         if foreign.is_empty() {
@@ -249,7 +249,7 @@ impl Store {
             let e = last.entry(v.account_id).or_insert(v.date);
             *e = (*e).max(v.date);
         }
-        // Cumul versé : (dernier cumul en devise, cumul converti).
+        // Cumulative deposits: (last cumulative total in currency, converted cumulative total).
         let mut invested: HashMap<i64, (Cents, Cents)> = HashMap::new();
         let mut out = Vec::with_capacity(rows.len());
         for mut v in rows {
@@ -277,7 +277,7 @@ impl Store {
         Ok(out)
     }
 
-    /// Convertit un montant d'un compte en euros au taux de sa date (opérations).
+    /// Converts an account amount to euros at the rate of its date (transactions).
     pub(crate) fn op_converter(
         &self,
     ) -> Result<impl Fn(i64, Cents, NaiveDate) -> Option<(Cents, String)> + use<>> {
@@ -293,7 +293,7 @@ impl Store {
         })
     }
 
-    /// Montant en euros d'une valeur du compte au dernier taux connu (valeur du jour).
+    /// Euro amount of an account value at the latest known rate (current value).
     pub(crate) fn latest_in_eur(&self, account_id: i64, cents: Cents) -> Result<Cents> {
         let foreign = self.foreign_currencies()?;
         let Some(cur) = foreign.get(&account_id) else {
@@ -305,7 +305,7 @@ impl Store {
             .map_or(0, |(_, r)| (cents as f64 / r).round() as Cents))
     }
 
-    /// Euros → devise du compte au taux du jour (valeur calculée depuis des cours en euros).
+    /// Euros → account currency at today's rate (value computed from euro prices).
     pub(crate) fn eur_to_account(
         &self,
         account_id: i64,
@@ -320,8 +320,8 @@ impl Store {
     }
 }
 
-/// Parts d'une opération ventilée d'un compte en devise, ramenées en euros au
-/// prorata : la somme des parts reste exactement le montant converti.
+/// Parts of a split transaction of a foreign-currency account, converted to euros
+/// pro rata: the sum of the parts stays exactly the converted amount.
 pub(crate) fn scale_parts(
     parts: &mut [crate::finance::split::SplitPart],
     native_total: Cents,
@@ -367,14 +367,14 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Wise USD".into(),
                 institution: "Wise".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         let e = s
             .create_account(&NewAccount {
                 name: "Courant".into(),
                 institution: String::new(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         rates(&s);
@@ -385,7 +385,7 @@ mod tests {
             .unwrap();
         s.set_valuation(e.id, d("2026-06-10"), 500_00, "manual")
             .unwrap();
-        // La fiche du compte reste en dollars.
+        // The account record stays in dollars.
         assert_eq!(s.list_valuations(a.id).unwrap()[0].value_cents, 2_000_00);
         let all = s.all_valuations().unwrap();
         let usd: Vec<Cents> = all
@@ -393,7 +393,7 @@ mod tests {
             .filter(|v| v.account_id == a.id)
             .map(|v| v.value_cents)
             .collect();
-        // 1 000 $ au taux de janvier (0,80 €), la dernière valeur au dernier taux (1 €).
+        // $1,000 at the January rate (€0.80), the latest value at the latest rate (€1).
         assert_eq!(usd, vec![800_00, 2_000_00]);
         assert_eq!(
             all.iter()
@@ -425,7 +425,7 @@ mod tests {
         s.set_valuation_with_invested(a.id, d("2026-12-05"), 2_500_00, Some(2_000_00), "manual")
             .unwrap();
         let all = s.all_valuations().unwrap();
-        // 1 000 $ versés à 0,80 € puis 1 000 $ à 1 € : 1 800 € versés.
+        // $1,000 deposited at €0.80 then $1,000 at €1: €1,800 deposited.
         assert_eq!(all[1].invested_cents, Some(1_800_00));
         assert_eq!(all[1].value_cents, 2_500_00);
     }
@@ -437,7 +437,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Compte".into(),
                 institution: String::new(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         rates(&s);
@@ -450,8 +450,8 @@ mod tests {
             .unwrap();
         s.set_account_currency(a.id, "USD", true).unwrap();
         let v = s.list_valuations(a.id).unwrap();
-        assert_eq!(v[1].value_cents, 1_000_00); // 800 € × 1,25
-        // Un livret A reste en euros.
+        assert_eq!(v[1].value_cents, 1_000_00); // €800 × 1.25
+        // A Livret A stays in euros.
         let la = s
             .create_account(&NewAccount {
                 name: "LA".into(),
@@ -469,7 +469,7 @@ mod tests {
         use crate::finance::split::SplitPart;
         let part = |c| SplitPart {
             amount_cents: c,
-            category: OpCategory::Epargne,
+            category: OpCategory::Savings,
             custom: None,
             note: String::new(),
         };
@@ -486,7 +486,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Wise".into(),
                 institution: String::new(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         assert!(s.fx_needs(d("2026-12-06")).unwrap().is_empty());
@@ -505,7 +505,7 @@ mod tests {
             s.fx_needs(d("2026-12-06")).unwrap(),
             vec![("CHF".to_owned(), d("2026-12-05"))]
         );
-        // Un taux manuel ne remplace pas la BCE.
+        // A manual rate does not replace the ECB one.
         s.set_fx_rate("CHF", d("2026-12-04"), 2.0).unwrap();
         assert_eq!(s.fx_table().unwrap().latest("CHF").unwrap().1, 0.9223);
     }

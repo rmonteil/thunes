@@ -5,11 +5,11 @@
   import Seg from "./Seg.svelte";
   import { tick, untrack } from "svelte";
   import { dropzone } from "./drop.svelte";
-  // Revenus et impôt › Salaire : bulletins de paie (saisis ou importés en PDF, vérifiés
-  // avant enregistrement), évolution année par année face à l'inflation, et ce
-  // que le salaire permet d'épargner, avec un plan d'action chiffré.
-  // Les bulletins sont la source unique du salaire : le budget peut les suivre,
-  // et le plafond PER (Objectifs) part de leur net imposable.
+  // Revenus et impôt › Salaire: payslips (entered or imported as PDF, reviewed
+  // before saving), year-by-year change versus inflation, and what
+  // the salary allows you to save, with a costed action plan.
+  // Payslips are the single source for salary: the budget can follow them,
+  // and the PER ceiling (Objectifs) starts from their taxable net.
   import {
     api, errorMessage,
     type AutoSaved, type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type PayslipEra, type QueuedPayslip, type SalaryOverview, type Scope,
@@ -55,16 +55,16 @@
     new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: long ? "long" : "short", year: long ? "numeric" : "2-digit" });
   const pct1 = (x: number | null) => (x === null ? "—" : percent(x));
 
-  // ------------------------------------------------ chiffres clés
+  // ------------------------------------------------ key figures
 
   const r = $derived(ov?.report ?? null);
   const lastFull = $derived(r ? [...r.years].reverse().find((y) => y.complete) ?? r.years[r.years.length - 1] ?? null : null);
   const netMonthly = $derived(r ? r.persons.reduce((a, p) => a + p.net_paid_monthly_cents, 0) : 0);
-  // Étapes propres à la paie ; le plan complet est dans Objectifs.
+  // Payroll-specific steps; the full plan is in Objectifs.
   const payrollSteps = $derived(ov ? ov.advice.steps.filter((s) => s.key === "interessement" || s.key === "abondement") : []);
   const months12 = $derived(r ? Math.max(0, ...r.persons.map((p) => p.months_12m)) : 0);
 
-  // ------------------------------------------------ graphiques
+  // ------------------------------------------------ charts
 
   let chartMode = $state<"annees" | "mois">("annees");
   const tooltip = () => ({
@@ -83,7 +83,7 @@
   const yearsOption = $derived.by(() => {
     if (!r) return {};
     const ys = r.years.filter((y) => y.months > 0);
-    // Le salaire de la première année, revalorisé chaque année de l'inflation.
+    // The first year's salary, indexed each year to inflation.
     let ref = ys[0]?.monthly_net_cents ?? 0;
     const inflated = ys.map((y, i) => {
       if (i > 0) ref = ref * (1 + y.inflation);
@@ -123,22 +123,22 @@
     };
   });
 
-  // ------------------------------------------------ saisie et import d'un bulletin
+  // ------------------------------------------------ payslip entry and import
 
-  // `draft` : bulletin importé en cours de vérification (sinon saisie ou correction).
+  // `draft`: imported payslip under review (otherwise manual entry or correction).
   type Editing = { p: Payslip; evidence: Record<string, string>; notes: string[]; file: string | null; draft?: PayslipDraft };
   let editing = $state<Editing | null>(null);
-  // Bulletins importés qui restent à vérifier après celui affiché. La file est
-  // gardée dans le coffre : fermer l'application ne perd rien.
+  // Imported payslips still to review after the one displayed. The queue is
+  // kept in the vault: closing the app loses nothing.
   let queue = $state<QueuedPayslip[]>([]);
   let importNote = $state("");
   let savedSkipped = $state<QueuedPayslip[]>([]);
   let queueTotal = $state(0);
-  // Récapitulatif de fin d'import : les bulletins complets sont déjà enregistrés,
-  // seuls les incomplets attendent une vérification.
+  // End-of-import summary: complete payslips are already saved,
+  // only the incomplete ones await review.
   type Summary = { saved: AutoSaved[]; duplicates: number; unreadable: string[] };
   let summary = $state<Summary | null>(null);
-  // Complétion des détails facultatifs (mutuelle, coût employeur), un bulletin après l'autre.
+  // Completing optional details (mutuelle / health insurance, employer cost), one payslip after another.
   let completing = $state(false);
   let visited = new Set<number>();
   let reading = $state(false);
@@ -174,13 +174,13 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   }
   function blank(): Payslip {
-    // Repart du dernier bulletin : même personne, même employeur, mois suivant.
+    // Start from the last payslip: same person, same employer, next month.
     const last = ov?.payslips[0];
     let month = previousMonth();
     if (last) {
       const [y, m] = last.month.split("-").map(Number);
       const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
-      // Le bulletin du mois en cours n'existe qu'en fin de mois.
+      // The current month's payslip only exists at the end of the month.
       const t = today();
       if (next < t.slice(0, 7) || (next === t.slice(0, 7) && Number(t.slice(8, 10)) >= 25)) month = next;
     }
@@ -195,7 +195,7 @@
     formError = "";
     editing = { p: blank(), evidence: {}, notes: [], file: null };
   }
-  // Arrivée par « + Ajouter › J'ai reçu ma paie » ou « Ce qu'il manque » : formulaire ouvert.
+  // Arriving via "+ Ajouter › J'ai reçu ma paie" or "Ce qu'il manque": form open.
   $effect(() => {
     if (nav.intent === "payslip" && ov) {
       nav.intent = null;
@@ -212,7 +212,7 @@
     editing = item ? { p: item.draft.payslip, evidence: item.draft.evidence, notes: item.draft.notes, file: item.file, draft: item.draft } : null;
   }
 
-  // ------------------------------------------------ file « à vérifier », gardée dans le coffre
+  // ------------------------------------------------ "à vérifier" (to review) queue, kept in the vault
 
   function current(): QueuedPayslip | null {
     return editing?.draft ? { file: editing.file ?? "", draft: { ...editing.draft, payslip: editing.p } } : null;
@@ -241,7 +241,7 @@
     queueTotal = queue.length;
     next();
   }
-  // Fermer : le bulletin affiché retourne en tête de file, corrections comprises.
+  // Close: the displayed payslip goes back to the head of the queue, corrections included.
   async function closeEditor() {
     completing = false;
     const c = current();
@@ -265,7 +265,7 @@
       });
     }
   });
-  // Ajoute les bulletins lus à la file, sans doublon (côté coffre).
+  // Adds the read payslips to the queue, without duplicates (vault side).
   async function enqueue(found: QueuedPayslip[], includeSaved: boolean) {
     if (editing?.draft) await persist();
     enqueued(await api.enqueuePayslips(found, includeSaved), includeSaved);
@@ -275,11 +275,11 @@
     queue = editing?.draft ? res.queue.slice(1) : res.queue;
     if (editing) queueTotal += res.added;
     if (includeSaved) {
-      // « Les vérifier quand même » : on part directement dans la vérification.
+      // "Les vérifier quand même" (review them anyway): go straight into review.
       importNote = res.already_queued ? `${res.already_queued > 1 ? `${res.already_queued} étaient` : "1 était"} déjà en attente : tes corrections sont gardées.` : "";
       if (!editing && queue.length) resume();
     } else {
-      // Fin d'un import : récapitulatif d'abord, la vérification ne concerne que les incomplets.
+      // End of an import: summary first, review only concerns the incomplete ones.
       savedSkipped = res.already_saved;
       importNote = "";
       summary = { saved: res.saved ?? [], duplicates: res.already_saved.length, unreadable };
@@ -301,7 +301,7 @@
     summary = null;
     await includeSaved();
   }
-  // Bulletin enregistré directement, il lui manque un détail facultatif.
+  // Payslip saved directly, it is missing an optional detail.
   async function completeSaved(s: AutoSaved) {
     if (!ov?.payslips.some((x) => x.id === s.id)) await load();
     const p = ov?.payslips.find((x) => x.id === s.id);
@@ -350,8 +350,8 @@
 
   let fileInput: HTMLInputElement | undefined = $state();
   const PAYSLIP_FILES = [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"];
-  // La lecture (OCR des scans compris) se fait hors de l'écran : on peut changer
-  // de page, elle continue et les bulletins lus partent dans la file à vérifier.
+  // Reading (OCR of scans included) happens off-screen: you can change
+  // pages, it continues and the read payslips go into the review queue.
   const job = $derived(importJob("payslips"));
   const progress = $derived({ done: job?.done ?? 0, total: job?.total ?? 0 });
   $effect(() => {
@@ -366,7 +366,7 @@
       if (res) enqueued(res, false, j.errors);
       else {
         loadQueue();
-        // Aucun bulletin lu : le récapitulatif liste les fichiers illisibles.
+        // No payslip read: the summary lists the unreadable files.
         if (j.errors.length) summary = { saved: [], duplicates: 0, unreadable: j.errors };
       }
     },
@@ -389,13 +389,13 @@
         return drafts.map((draft, i) => ({ file: drafts.length > 1 ? `${f.name} (bulletin ${i + 1} sur ${drafts.length})` : f.name, draft }));
       },
       finish: async (found) => {
-        // Employeur illisible sur un scan : celui des autres bulletins du lot (le plus fréquent).
+        // Employer unreadable on a scan: use the one from the batch's other payslips (the most frequent).
         const counts = new Map<string, number>();
         for (const f of found) if (f.draft.payslip.employer) counts.set(f.draft.payslip.employer, (counts.get(f.draft.payslip.employer) ?? 0) + 1);
         const usual = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? usualBefore;
         for (const f of found) if (!f.draft.payslip.employer && usual) f.draft.payslip.employer = usual;
         if (!found.length) return { note: "aucun bulletin lu" };
-        // Bulletins complets et cohérents : enregistrés tout de suite. Les autres attendent une vérification.
+        // Complete and consistent payslips: saved right away. The others await review.
         const res = await api.enqueuePayslips(found, false, true);
         const n = res.added + res.already_queued;
         loadGaps();
@@ -418,7 +418,7 @@
     input.removeAttribute("aria-invalid");
     (editing.p as unknown as Record<string, number | null>)[key] = key === "net_paid_cents" ? (c ?? 0) : c;
     if (c !== null) input.value = amountField(c);
-    // Petits calculs : impôt = net imposable × taux ; net payé = net avant impôt − impôt − titres.
+    // Small calculations: tax = taxable net × rate; net paid = net before tax − tax − vouchers.
     const p = editing.p;
     if ((key === "net_taxable_cents" || key === "tax_cents") && p.tax_rate === null && p.tax_cents && p.net_taxable_cents)
       p.tax_rate = Math.round((p.tax_cents / p.net_taxable_cents) * 1000) / 1000;
@@ -430,8 +430,8 @@
     const p = editing.p;
     if (p.tax_rate !== null && p.tax_cents === null && p.net_taxable_cents) p.tax_cents = Math.round(p.net_taxable_cents * p.tax_rate);
   }
-  // Règles du bulletin à sa date (source unique côté Rust) : pas d'impôt à la
-  // source avant 2019, mutuelle facultative avant 2016…
+  // Payslip rules as of its date (single source on the Rust side): no withholding
+  // tax before 2019, optional mutuelle before 2016…
   let era = $state<PayslipEra | null>(null);
   $effect(() => {
     const month = editing?.p.month ?? "";
@@ -440,13 +440,13 @@
     api.payslipEra(month).then((e) => {
       if (stale || !e) return;
       era = e;
-      // Avant 2019 : le taux repris du dernier bulletin n'a pas de sens.
+      // Before 2019: the rate carried over from the last payslip makes no sense.
       const p = editing?.p;
       if (p && !e.withholding && p.tax_cents === null) p.tax_rate = null;
     }).catch(() => (era = null));
     return () => { stale = true; };
   });
-  /** Champ sans objet à la date du bulletin : masqué, sauf s'il a déjà une valeur à corriger. */
+  /** Field not applicable at the payslip's date: hidden, unless it already has a value to correct. */
   function hidden(key: keyof Payslip, p: Payslip): boolean {
     if (!era || era.withholding) return false;
     return (key === "net_before_tax_cents" || key === "tax_cents") && !p[key];
@@ -462,9 +462,9 @@
     return p.net_before_tax_cents - p.tax_cents - (p.meal_employee_cents ?? 0);
   });
 
-  // Champs à mettre en avant : ce qui manque encore sur un bulletin importé
-  // (indispensables en orange, détails facultatifs en pointillé), ou les détails
-  // à compléter. Recalculé à chaque saisie : le surlignage s'en va quand c'est rempli.
+  // Fields to highlight: what is still missing on an imported payslip
+  // (required ones in orange, optional details dotted), or the details
+  // to complete. Recomputed on every keystroke: the highlight goes away once filled.
   const missingReq = $derived.by((): Set<PayslipField> => {
     const ed = editing;
     return new Set(ed && (ed.file || completing) ? missingRequired(ed.p, era) : []);
@@ -474,9 +474,9 @@
     if (!ed || !(ed.file || completing)) return new Set();
     return new Set([...missingDetails(ed.p, era), ...(focusFields ?? [])].filter((k) => ed.p[k] === null));
   });
-  // Complétion des détails : seuls les champs manquants sont montrés d'abord,
-  // le reste du bulletin (déjà enregistré) est replié dessous. Figé à
-  // l'ouverture pour que le champ ne disparaisse pas pendant la saisie.
+  // Completing details: only the missing fields are shown first,
+  // the rest of the payslip (already saved) is collapsed below. Frozen on
+  // opening so that the field doesn't disappear while typing.
   const focusFields = $derived.by((): PayslipField[] | null => {
     const ed = editing;
     if (!ed || ed.file || !completing) return null;
@@ -496,7 +496,7 @@
     el.focus();
     el.scrollIntoView({ block: "center", behavior: "smooth" });
   }
-  // Ouverture d'un bulletin à vérifier ou à compléter : curseur sur le premier champ manquant.
+  // Opening a payslip to review or complete: cursor on the first missing field.
   let focusedFor: Editing | null = null;
   $effect(() => {
     const ed = editing;
@@ -510,12 +510,12 @@
     });
   });
 
-  // Contrôles de cohérence en direct (jamais bloquants), calculés côté Rust.
+  // Live consistency checks (never blocking), computed on the Rust side.
   let checkTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     if (!editing) return;
     const snap = $state.snapshot(editing.p) as Payslip;
-    // Correction en cours d'un bulletin importé : gardée au fil de la saisie.
+    // Ongoing correction of an imported payslip: kept as you type.
     if (untrack(() => editing?.draft)) {
       clearTimeout(persistTimer);
       persistTimer = setTimeout(persist, 800);
@@ -547,7 +547,7 @@
       if (fromQueue) await persist();
       await load();
       onChanged();
-      // Détails facultatifs : on enchaîne sur le bulletin suivant qui en manque.
+      // Optional details: move on to the next payslip missing some.
       if (completing && !fromQueue) {
         if (!nextToComplete(savedId)) completing = false;
         loadGaps();
@@ -569,7 +569,7 @@
       error = errorMessage(e);
     }
   }
-  // Pas de boîte de dialogue du navigateur : un second clic confirme.
+  // No browser dialog: a second click confirms.
   let armed = $state<string | null>(null);
   function confirmDelete(what: string): boolean {
     if (armed === what) {
@@ -581,7 +581,7 @@
     return false;
   }
 
-  // ------------------------------------------------ épargne salariale
+  // ------------------------------------------------ employee savings
 
   const EXTRA_LABELS: Record<ExtraKind, string> = {
     interessement: "Intéressement",
@@ -626,7 +626,7 @@
     }
   }
 
-  // ------------------------------------------------ budget relié
+  // ------------------------------------------------ linked budget
 
   async function link(personId: number, linked: boolean) {
     try {
@@ -923,7 +923,7 @@
         </div>
       {/snippet}
       {#if focusFields}
-        <!-- Complétion : d'abord les seuls champs qui manquent. -->
+        <!-- Completion: first only the missing fields. -->
         <div class="form focus">
           {#each DETAILS.filter((d) => focusFields?.includes(d.key)) as f (f.key)}
             {@render amountRow(f, true)}
@@ -1067,7 +1067,7 @@
   .amount { position: relative; }
   .amount .input { width: 100%; padding-right: 40px; text-align: right; }
   .amount em { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); pointer-events: none; font-size: 12px; }
-  /* Champs manquants mis en avant : indispensables en orange, facultatifs en pointillé. */
+  /* Highlighted missing fields: required in orange, optional dotted. */
   .field.missing .input, .field.missing :global(input) { border-color: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 25%, transparent); }
   .field.missing-opt .input { border-style: dashed; border-color: var(--accent); }
   .flag { font-style: normal; font-size: 12px; font-weight: 600; color: var(--warn); margin-left: 4px; }

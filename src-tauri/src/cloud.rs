@@ -1,14 +1,14 @@
-//! Lancement des programmes officiels de Claude (Claude Code) et de ChatGPT
-//! (Codex), installés et connectés par l'utilisateur sur son ordinateur.
+//! Launching the official programs of Claude (Claude Code) and ChatGPT
+//! (Codex), installed and signed in by the user on their computer.
 //!
-//! Thunes ne touche jamais aux identifiants : il lance le programme tel quel,
-//! qui utilise la connexion faite par l'utilisateur (`claude`, `codex login`).
-//! Chaque lancement est déclenché par une question posée par l'utilisateur.
-//! Tous les outils de ces programmes sont coupés : pas de lecture de fichier,
-//! pas de commande, pas d'internet, pas de connecteur ; rien n'est gardé sur
-//! le disque (`--no-session-persistence`, `--ephemeral`).
+//! Thunes never touches the credentials: it launches the program as is,
+//! which uses the sign-in done by the user (`claude`, `codex login`).
+//! Each launch is triggered by a question asked by the user.
+//! All of these programs' tools are disabled: no file reading,
+//! no commands, no internet, no connectors; nothing is kept on
+//! disk (`--no-session-persistence`, `--ephemeral`).
 //!
-//! Options relues le 08/12/2026 : code.claude.com/docs/en/cli-reference et
+//! Options re-checked on 08/12/2026: code.claude.com/docs/en/cli-reference and
 //! learn.chatgpt.com/docs/cli/reference (Codex 0.174).
 
 use std::io::{Read, Write};
@@ -20,18 +20,18 @@ use serde::Serialize;
 use serde_json::Value;
 use thunes_core::assistant::EngineKind;
 
-/// Délai maximal d'une réponse.
+/// Maximum time for an answer.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(240);
-/// Délai de la vérification de connexion.
+/// Timeout for the sign-in check.
 const STATUS_TIMEOUT: Duration = Duration::from_secs(20);
 
 fn home() -> PathBuf {
     thunes_core::system::home()
 }
 
-/// Dossiers où chercher les programmes : le PATH, plus les dossiers des
-/// installeurs officiels (une appli lancée depuis le menu n'a pas toujours
-/// `~/.local/bin` dans son PATH).
+/// Folders in which to look for the programs: the PATH, plus the official
+/// installers' folders (an app launched from the menu doesn't always have
+/// `~/.local/bin` in its PATH).
 fn search_dirs() -> Vec<PathBuf> {
     let h = home();
     let mut dirs: Vec<PathBuf> = thunes_core::system::path_dirs();
@@ -50,9 +50,9 @@ fn search_dirs() -> Vec<PathBuf> {
     ] {
         dirs.push(d);
     }
-    // npm sous Windows (%APPDATA%\npm), Homebrew sous macOS…
+    // npm on Windows (%APPDATA%\npm), Homebrew on macOS…
     dirs.extend(thunes_core::system::common_dirs());
-    // Node installé avec nvm : ~/.nvm/versions/node/<version>/bin
+    // Node installed with nvm: ~/.nvm/versions/node/<version>/bin
     if let Ok(rd) = std::fs::read_dir(h.join(".nvm/versions/node")) {
         let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("bin")).collect();
         v.sort();
@@ -70,15 +70,15 @@ fn program(kind: EngineKind) -> &'static str {
     }
 }
 
-/// Chemin du programme, s'il est installé.
+/// Path to the program, if installed.
 pub fn find(kind: EngineKind) -> Option<PathBuf> {
     thunes_core::system::find_in(search_dirs(), program(kind))
 }
 
-/// Dossier de travail privé (droits 700) : la réponse de Codex y est écrite le
-/// temps de la lire. Pas dans /tmp partagé, où un autre compte de l'ordinateur
-/// pourrait la lire ou y glisser un lien. `$XDG_RUNTIME_DIR` (en mémoire, à
-/// l'utilisateur seul) sinon `~/.cache`.
+/// Private working folder (mode 700): Codex's answer is written there just
+/// long enough to read it. Not in shared /tmp, where another account on the computer
+/// could read it or plant a link there. `$XDG_RUNTIME_DIR` (in memory, owned by
+/// the user alone) otherwise `~/.cache`.
 fn work_dir() -> PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
@@ -94,8 +94,8 @@ fn work_dir() -> PathBuf {
     dir
 }
 
-/// Commande prête à lancer, dans un dossier vide et avec un PATH qui contient
-/// le dossier du programme (Codex installé par npm a besoin de `node`).
+/// Command ready to launch, in an empty folder and with a PATH containing
+/// the program's folder (Codex installed via npm needs `node`).
 fn command(path: &Path) -> Command {
     let mut dirs = vec![path.parent().map(Path::to_path_buf).unwrap_or_default()];
     dirs.extend(search_dirs());
@@ -112,7 +112,7 @@ fn command(path: &Path) -> Command {
     c
 }
 
-/// Lance la commande, écrit `input` sur son entrée et attend la fin (ou le délai).
+/// Launches the command, writes `input` to its stdin and waits for it to finish (or time out).
 fn run(mut cmd: Command, input: &str, timeout: Duration) -> Result<(bool, String, String), String> {
     let mut child = cmd
         .spawn()
@@ -123,8 +123,8 @@ fn run(mut cmd: Command, input: &str, timeout: Duration) -> Result<(bool, String
             let _ = stdin.write_all(input.as_bytes());
         });
     }
-    let mut out = child.stdout.take().expect("sortie");
-    let mut err = child.stderr.take().expect("erreurs");
+    let mut out = child.stdout.take().expect("stdout");
+    let mut err = child.stderr.take().expect("stderr");
     let t_out = std::thread::spawn(move || {
         let mut s = String::new();
         let _ = out.read_to_string(&mut s);
@@ -153,20 +153,20 @@ fn run(mut cmd: Command, input: &str, timeout: Duration) -> Result<(bool, String
     Ok((status.success(), stdout, stderr))
 }
 
-/// État d'un compte, pour l'écran de réglage.
+/// An account's status, for the settings screen.
 #[derive(Debug, Clone, Serialize)]
 pub struct Account {
     pub kind: EngineKind,
     pub installed: bool,
     pub path: Option<String>,
     pub logged_in: bool,
-    /// Mode de connexion lu dans le programme (« claude.ai », « ChatGPT », « api_key »…).
+    /// Sign-in method read from the program (« claude.ai », « ChatGPT », « api_key »…).
     pub method: Option<String>,
-    /// Message à montrer si quelque chose ne va pas.
+    /// Message to show if something is wrong.
     pub problem: Option<String>,
 }
 
-/// Vérifie qu'un programme est installé et connecté (sans rien demander au modèle).
+/// Checks that a program is installed and signed in (without asking the model anything).
 pub fn account(kind: EngineKind) -> Account {
     let mut a = Account {
         kind,
@@ -232,8 +232,8 @@ pub fn account(kind: EngineKind) -> Account {
     a
 }
 
-/// Pose une question au modèle par le programme officiel, sans aucun outil.
-/// `model` vide : le modèle par défaut du compte.
+/// Asks the model a question through the official program, without any tools.
+/// Empty `model`: the account's default model.
 pub fn ask(kind: EngineKind, model: &str, system: &str, prompt: &str) -> Result<String, String> {
     let path = find(kind).ok_or_else(|| match kind {
         EngineKind::Codex => "Codex n'est plus trouvé sur cet ordinateur.".to_string(),
@@ -278,7 +278,7 @@ pub fn ask(kind: EngineKind, model: &str, system: &str, prompt: &str) -> Result<
                 cmd.args(["-m", model]);
             }
             cmd.arg("-o").arg(&out).arg("-");
-            // Codex n'a pas d'option de consignes : elles ouvrent le message.
+            // Codex has no option for instructions: they open the message.
             let input = format!("{system}\n\n---\n\n{prompt}");
             let (ok, stdout, stderr) = run(cmd, &input, ANSWER_TIMEOUT)?;
             let text = std::fs::read_to_string(&out).unwrap_or_default();
@@ -309,7 +309,7 @@ pub fn ask(kind: EngineKind, model: &str, system: &str, prompt: &str) -> Result<
             if !model.is_empty() {
                 cmd.args(["--model", model]);
             }
-            // En dernier : la liste des refus prend tous les mots qui suivent.
+            // Last: the deny list takes all the words that follow.
             cmd.args(["--disallowedTools", "*"]);
             let (ok, stdout, stderr) = run(cmd, prompt, ANSWER_TIMEOUT)?;
             match serde_json::from_str::<Value>(stdout.trim()) {
@@ -338,7 +338,7 @@ pub fn ask(kind: EngineKind, model: &str, system: &str, prompt: &str) -> Result<
     }
 }
 
-/// Dernière ligne d'erreur parlante d'un programme.
+/// A program's last meaningful error line.
 fn last_error(text: &str) -> Option<String> {
     text.lines()
         .map(str::trim)
@@ -352,7 +352,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dossiers_de_recherche_sans_doublon() {
+    fn search_dirs_have_no_duplicates() {
         let d = search_dirs();
         let set: std::collections::HashSet<_> = d.iter().collect();
         assert_eq!(set.len(), d.len());
@@ -361,7 +361,7 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
-    fn dossier_de_travail_prive() {
+    fn work_dir_is_private() {
         use std::os::unix::fs::PermissionsExt;
         let d = work_dir();
         assert!(!d.starts_with("/tmp"), "{d:?}");
@@ -370,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn derniere_erreur() {
+    fn last_error_line() {
         assert_eq!(
             last_error("ok\nERROR: unexpected status 401\nWARNING: x\n").as_deref(),
             Some("ERROR: unexpected status 401")

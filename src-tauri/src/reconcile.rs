@@ -1,5 +1,5 @@
-//! Rapprochement bancaire mensuel d'un compte (fiche compte › Historique ›
-//! Solde mois par mois). Le calcul est dans `thunes_core::reconcile`.
+//! Monthly bank reconciliation of an account (account page › Historique ›
+//! Solde mois par mois). The computation lives in `thunes_core::reconcile`.
 
 use chrono::Local;
 use tauri::State;

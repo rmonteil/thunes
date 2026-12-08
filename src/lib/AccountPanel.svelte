@@ -31,7 +31,7 @@
     onClose,
   }: {
     account: Account;
-    /** Solde prévu (moteur unique `finance::forecast`) : soldes à venir et opérations attendues des comptes courants. */
+    /** Projected balance (single `finance::forecast` engine): upcoming balances and expected transactions of current accounts. */
     forecast?: Forecast | null;
     onChanged: () => void;
     onEdit: () => void;
@@ -41,52 +41,52 @@
   const upcoming = $derived(forecast?.events.filter((e) => e.account_id === account.id) ?? []);
   const dayShort = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 
-  // La fiche parle dans la devise du compte (dollars, francs suisses…) ; l'équivalent
-  // en euros au taux BCE est affiché à côté (moteur unique `thunes_core::fx`).
+  // The page speaks in the account's currency (dollars, Swiss francs…); the euro
+  // equivalent at the ECB rate is shown alongside (single `thunes_core::fx` engine).
   const foreign = $derived(isForeign(account.currency));
   const curSuffix = $derived(foreign ? account.currency : undefined);
   const money = (c: number) => (foreign ? moneyIn(c, account.currency) : moneyEur(c));
   const money0 = (c: number) => (foreign ? moneyIn(c, account.currency, 0) : money0Eur(c));
   const signedMoney = (c: number) => (foreign ? (c > 0 ? "+" : "") + moneyIn(c, account.currency, 0) : signedEur(c));
-  /** Compte en devise : valeur en euros, taux et effet de change sur 12 mois. */
+  /** Foreign-currency account: value in euros, rate and FX effect over 12 months. */
   let fxInfo = $state<ForeignAccount | null>(null);
   let fxRate = $state<{ rate: number; date: string } | null>(null);
 
   let valuations = $state<Valuation[]>([]);
-  /** Encours recalculé, soldes par mois et mouvements (moteur unique `thunes_core::history`). */
+  /** Recomputed balance, monthly balances and movements (single `thunes_core::history` engine). */
   let hist = $state<AccountHistory | null>(null);
-  /** Rapprochement bancaire : état de chaque mois (moteur unique `thunes_core::reconcile`). */
+  /** Bank reconciliation: status of each month (single `thunes_core::reconcile` engine). */
   let reco = $state<ReconcileOverview | null>(null);
-  /** Mois ouvert pour le rapprocher (AAAA-MM). */
+  /** Month opened for reconciliation (YYYY-MM). */
   let recoMonth = $state<string | null>(null);
   let dm = $state<DM | null>(null);
   let hasDonation = $state(true);
   let newDate = $state(today());
   let newValue = $state("");
   let newInvested = $state("");
-  /** Le total versé a été retouché à la main : on ne le préremplit plus. */
+  /** The total deposited was edited by hand: stop prefilling it. */
   let investedTouched = $state(false);
-  /** Comptes à versements : « Mettre à jour la valeur » ou « J'ai fait un versement ». */
+  /** Deposit-based accounts: « Mettre à jour la valeur » or « J'ai fait un versement ». */
   let mode = $state<"value" | "deposit">("value");
   let depositAmount = $state("");
   let depositValueKnown = $state(false);
   let error = $state("");
   let confirmDelete = $state(false);
-  /** Total versé qui baisse : un second clic confirme (cas d'un retrait). */
+  /** Total deposited going down: a second click confirms (withdrawal case). */
   let confirmTrend = $state(false);
 
-  // Caractéristiques du compte : saisies ici seulement (frais, ouverture).
+  // Account characteristics: entered here only (fees, opening date).
   const POSITION_KINDS: AccountKind[] = ["pea", "pea_pme", "cto"];
-  /** Le compte a des lignes de titres : sa valeur suit les cours. */
+  /** The account has security holdings: its value follows market prices. */
   let hasLines = $state(false);
-  /** Sections repliables de la fiche (ouvertes d'office quand une alerte pointe un de leurs champs). */
+  /** Collapsible sections of the page (opened automatically when a warning points at one of their fields). */
   let updateOpen = $state(false);
   let metaOpen = $state(false);
   let historyOpen = $state(false);
   let modeTouched = false;
   function onLines(n: number) {
     hasLines = n > 0;
-    // Avec des lignes, la valeur suit les cours : on note d'abord un versement.
+    // With holdings, the value follows market prices: record a deposit first.
     if (hasLines && !modeTouched && INVESTMENT_KINDS.includes(account.kind)) mode = "deposit";
   }
   const modeOrder = $derived<("value" | "deposit")[]>(hasLines ? ["deposit", "value"] : ["value", "deposit"]);
@@ -105,10 +105,10 @@
   let meta = $state<AccountMeta>({ annual_fee: null, opened_on: null });
   const showFee = $derived(FEE_KINDS.includes(account.kind));
   const showOpened = $derived(OPENED_KINDS.includes(account.kind));
-  /** Livrets dont le taux n'est pas fixé par l'État : il sert au calcul des intérêts (Revenus et impôt › Revenus du patrimoine). */
+  /** Savings accounts (livrets) whose rate is not set by the State: it is used to compute interest (Revenus et impôt › Revenus du patrimoine). */
   const RATE_KINDS: AccountKind[] = ["autre_livret", "livret_jeune", "pel"];
   const showRate = $derived(RATE_KINDS.includes(account.kind));
-  /** Frais retenus par le moteur (l'estimation unique, la même que Mes comptes). */
+  /** Fees used by the engine (the single estimate, the same as in Mes comptes). */
   let fee = $state<FeeEstimate | null>(null);
   const loadFee = () => (showFee ? api.feeEstimate(account.id).then((f) => (fee = f)).catch(() => (fee = null)) : Promise.resolve());
 
@@ -124,7 +124,7 @@
     error = "";
     saveMeta();
   }
-  /** Résumé de la section repliée « Caractéristiques ». */
+  /** Summary of the collapsed « Caractéristiques » section. */
   const metaSummary = $derived(
     [
       showFee ? (meta.annual_fee != null ? `frais ${pctText(meta.annual_fee)} %/an` : "frais à préciser") : "",
@@ -144,7 +144,7 @@
     }
   }
 
-  // Clause bénéficiaire : résumé ici, gérée dans Famille › Transmission › Assurances vie (seul endroit où on la modifie).
+  // Beneficiary clause: summarized here, managed in Famille › Transmission › Assurances vie (the only place where it is edited).
   const hasClause = $derived(account.kind === "assurance_vie" || account.kind === "per");
   let clause = $state<string | null>(null);
   async function loadClause() {
@@ -163,7 +163,7 @@
       .join(" · ");
   }
 
-  /** Projets d'épargne portés par ce compte (passerelle vers Objectifs). */
+  /** Savings projects held by this account (bridge link to Objectifs). */
   let projects = $state<{ name: string; whole: boolean; cents: number; provision: boolean }[]>([]);
   async function loadProjects() {
     const s = await api.projectsOverview();
@@ -177,7 +177,7 @@
     title: "Compte en devise",
     text: `Les montants de ce compte restent en ${account.currency}, comme sur tes relevés. Pour ton patrimoine, Thunes les convertit en euros avec le taux de référence publié par la Banque centrale européenne chaque jour ouvré vers 16 h : la valeur du jour au dernier taux, chaque opération au taux de sa date. L'effet de change est ce que la variation du cours a fait gagner ou perdre en euros, à montant en devise égal.`,
     example: "1 000 $ quand 1 € = 1,25 $ valent 800 €. Si l'euro baisse à 1,00 $, les mêmes 1 000 $ valent 1 000 € : +200 € d'effet de change.",
-    source: "bce_taux" as const,
+    source: "ecb_rates" as const,
   });
   async function retryFx() {
     await api.fxRefresh(true).catch(() => {});
@@ -209,7 +209,7 @@
     await focusRequested();
   }
 
-  /** Arrivée depuis une alerte : curseur dans le champ concerné, mis en évidence un instant. */
+  /** Arriving from a warning: cursor in the relevant field, highlighted for a moment. */
   async function focusRequested() {
     const f = navState.focusField;
     if (!f) return;
@@ -235,12 +235,12 @@
   }
 
   const euros = (c: number | null) => (c !== null ? (c / 100).toFixed(2).replace(".", ",") : "");
-  /** Total versé proposé : celui connu à la date choisie (un cumul ne change qu'avec un versement). */
+  /** Suggested total deposited: the one known at the chosen date (a running total only changes with a deposit). */
   function prefillInvested() {
     if (!investedTouched) newInvested = euros(investedAt(valuations, newDate));
   }
 
-  /** Dernier cumul de versements connu (les valorisations sont triées de la plus récente à la plus ancienne). */
+  /** Last known running total of deposits (valuations are sorted newest to oldest). */
   function lastInvested(): number | null {
     return valuations.find((v) => v.invested_cents !== null)?.invested_cents ?? null;
   }
@@ -251,14 +251,14 @@
     const cur = valuations[0]?.value_cents;
     if (inv === null || cur === undefined) return null;
     const on = valuations.find((v) => v.invested_cents !== null)!.date;
-    // Versé ancien de plus de 3 mois : les versements récents passent pour de la plus-value.
+    // Total deposited older than 3 months: recent deposits would look like gains.
     const stale = (Date.parse(valuations[0].date) - Date.parse(on)) / 86_400_000 > 92;
     return { delta: cur - inv, pct: inv > 0 ? (cur - inv) / inv : null, inv, on, stale };
   });
 
-  // Après une synchro ou une saisie, `account` est un nouvel objet pour le même compte :
-  // on relit les valeurs, mais on ne remet les champs à zéro qu'en changeant de compte
-  // (sinon la saisie en cours était effacée).
+  // After a sync or an edit, `account` is a new object for the same account:
+  // re-read the values, but only reset the fields when switching accounts
+  // (otherwise in-progress input was wiped).
   let loadedId: number | null = null;
   $effect(() => {
     const changed = account.id !== loadedId;
@@ -303,9 +303,9 @@
       out.push(...checkDeposit({ kind: account.kind, amount, total: depositTotal.total, largest: largestDeposit(valuations) }));
     return out;
   });
-  /** Message de confirmation après un versement enregistré. */
+  /** Confirmation message after a deposit is saved. */
   let depositDone = $state("");
-  /** Ce que deviendra le total versé après ce versement. */
+  /** What the total deposited will become after this deposit. */
   const depositTotal = $derived.by(() => {
     const amount = depositAmount.trim() ? parseEuros(depositAmount) : null;
     if (amount === null || amount <= 0) return null;
@@ -313,9 +313,9 @@
     return { total: (investedAt(valuations, newDate) ?? 0) + amount, later };
   });
 
-  // Historique : versement du jour saisi à la place du cumul.
+  // History: the day's deposit entered instead of the running total.
   const drop = $derived(showInvested ? firstDrop(valuations) : null);
-  // Une anomalie du total versé ouvre l'historique, où elle se corrige.
+  // An anomaly in the total deposited opens the history, where it is fixed.
   $effect(() => {
     if (drop) historyOpen = true;
   });
@@ -333,9 +333,9 @@
             : "aucune valeur",
   );
 
-  // Historique en deux vues séparées : l'encours (un solde par mois) et les mouvements.
+  // History in two separate views: the balance (one per month) and the movements.
   let historyTab = $state<"soldes" | "mouvements">("soldes");
-  /** Les valeurs enregistrées une à une, pour en corriger ou supprimer une. */
+  /** The saved values one by one, to fix or delete one. */
   let showStored = $state(false);
   const MOVEMENTS_SHOWN = 30;
   const movementsTitle = $derived(hist?.deposits ? "Versements" : "Opérations");
@@ -362,7 +362,7 @@
     crypto: "Reconstitué à partir de l'historique de tes transactions crypto.",
     marche: "Prix d'achat ou estimation de marché.",
   };
-  /** Source lisible d'une valeur enregistrée. */
+  /** Human-readable source of a saved value. */
   function storedOrigin(source: string): string {
     const map: Record<string, HistoryOrigin> = {
       banque: "synchro", coinbase: "synchro", binance: "synchro", import: "releve", historique: "calcule",
@@ -374,7 +374,7 @@
   const monthLabel = (m: string) => monthFmt.format(new Date(`${m}-01T00:00:00`));
   const isMonthEnd = (iso: string) => new Date(`${iso}T00:00:00`).getDate() === new Date(+iso.slice(0, 4), +iso.slice(5, 7), 0).getDate();
   const mismatchOf = (id: number) => hist?.mismatches.find((m) => m.valuation_id === id) ?? null;
-  /** Un versement se modifie sur sa ligne d'historique. */
+  /** A deposit is edited on its history row. */
   function editMovement(m: HistoryMovement) {
     const v = m.valuation_id !== null ? valuations.find((x) => x.id === m.valuation_id) : undefined;
     if (!v) return;
@@ -397,7 +397,7 @@
     }
   }
 
-  // Modifier une ligne de l'historique.
+  // Edit a history row.
   let editId = $state<number | null>(null);
   let editDate = $state("");
   let editValue = $state("");
@@ -451,9 +451,9 @@
       editError = errorMessage(err);
     }
   }
-  /** Comptes dont les opérations ont un sens (flux bancaires). */
+  /** Accounts for which transactions make sense (bank flows). */
   const hasOps = $derived(!!account.link_id || ["compte_courant", "livret_a", "ldds", "lep", "livret_jeune", "autre_livret", "cel"].includes(account.kind));
-  /** Le rapprochement a un sens pour un compte à opérations dont l'encours en découle. */
+  /** Reconciliation makes sense for a transaction-based account whose balance derives from them. */
   const reconcilable = $derived(hasOps && !!hist?.from_operations);
   function loadReco() {
     if (!reconcilable) return void (reco = null);
@@ -464,7 +464,7 @@
   function toggleReco(m: string) {
     recoMonth = recoMonth === m ? null : m;
   }
-  /** Le dernier mois terminé : celui dont le relevé vient d'arriver. */
+  /** The last completed month: the one whose statement just arrived. */
   const lastMonth = (() => {
     const d = new Date();
     d.setDate(1);
@@ -472,7 +472,7 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   })();
   const lastMonthLabel = new Date(lastMonth + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "long" });
-  /** Passerelle du haut de la fiche : ouvre le rapprochement du mois sous « Solde mois par mois ». */
+  /** Bridge link at the top of the page: opens the month's reconciliation under « Solde mois par mois ». */
   async function openReco(m: string) {
     historyOpen = true;
     historyTab = "soldes";
@@ -518,7 +518,7 @@
       error = "Valeur invalide : écris par exemple 12 345,67.";
       return;
     }
-    // Une dette se saisit en positif (restant dû) mais compte en négatif.
+    // A debt is entered as a positive amount (outstanding balance) but counts as negative.
     if (isDebt(account.kind)) cents = -Math.abs(cents);
     let invested: number | null = null;
     if (showInvested && newInvested.trim()) {
@@ -541,7 +541,7 @@
     }
   }
 
-  /** Ligne dont la suppression attend une confirmation (deuxième clic). */
+  /** Row whose deletion awaits confirmation (second click). */
   let removing = $state<number | null>(null);
   let removingTimer: ReturnType<typeof setTimeout> | undefined;
   async function remove(id: number) {
@@ -569,7 +569,7 @@
 
   const color = $derived(cssVar(categoryColorVar(KIND_CATEGORY[account.kind])));
 
-  /** Courbe de l'encours : celle du moteur d'historique, sinon les valeurs enregistrées. */
+  /** Balance curve: the history engine's one, otherwise the saved values. */
   const chartPoints = $derived(
     hist?.points.length
       ? hist.points.map((p) => ({ date: p.date, value: p.value_cents, invested: p.invested_cents, estimated: p.origin === "estime" }))
@@ -602,7 +602,7 @@
       series: [
         {
           type: "line",
-          // Compte à opérations : le solde change par paliers, le jour de chaque opération.
+          // Transaction-based account: the balance changes in steps, on the day of each transaction.
           step: hist?.from_operations || !showInvested ? "end" : false,
           showSymbol: pts.length < 30,
           symbolSize: 8,
@@ -725,7 +725,7 @@
   {/if}
 
   {#if POSITION_KINDS.includes(account.kind) && hasLines}
-    <!-- Compte suivi par ses lignes : elles passent avant la saisie manuelle de la valeur. -->
+    <!-- Account tracked through its holdings: they take precedence over manual value entry. -->
     <Positions {account} onChanged={() => { load(false); onChanged(); }} onLines={onLines} />
   {/if}
 
@@ -1107,7 +1107,7 @@
   footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 16px; }
   p { margin: 0; }
   .bridge-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-  /* Historique : solde mois par mois et mouvements, en deux onglets séparés. */
+  /* History: month-by-month balance and movements, in two separate tabs. */
   .month .cap { text-transform: capitalize; }
   button.month { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; }
   .month.clickable { cursor: pointer; }

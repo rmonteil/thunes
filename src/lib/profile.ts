@@ -1,6 +1,6 @@
-// Les hypothèses de calcul se règlent là où elles servent (plan d'épargne,
-// projections, budget) : chaque écran n'envoie que ce qu'il change, appliqué au
-// profil enregistré le plus récent, pour ne pas écraser ce qu'un autre écran a modifié.
+// Calculation assumptions are set where they are used (savings plan,
+// projections, budget): each screen sends only what it changes, applied to the
+// most recently saved profile, so as not to overwrite what another screen modified.
 import { api, type FinanceProfile } from "./api";
 
 export async function patchProfile(patch: Partial<FinanceProfile>): Promise<FinanceProfile> {

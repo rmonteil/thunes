@@ -2,9 +2,9 @@
   import { withAmounts } from "./discreet.svelte";
   import { parseAmount } from "./format";
   import Seg from "./Seg.svelte";
-  // Compte commun : chacun saisit ses revenus du mois, on fixe le budget, et
-  // l'application calcule le virement de chacun. Elle conseille aussi le budget
-  // d'après les dépenses réelles du compte, après une synchronisation.
+  // Joint account: each person enters their income for the month, the budget is set, and
+  // the app computes each person's transfer. It also suggests the budget
+  // based on the account's actual spending, after a sync.
   import { onMount, untrack } from "svelte";
   import {
     api, errorMessage,
@@ -36,10 +36,10 @@
   let saving = $state(false);
   let showSettings = $state(false);
   let settings = $state<JointSettings | null>(null);
-  /** Revenus saisis à la main pour ce mois (sinon : ceux du budget). */
+  /** Income entered by hand for this month (otherwise: the budget's). */
   let editingIncome = $state<Set<number>>(new Set());
   let copied = $state(false);
-  /** Saisie telle qu'enregistrée, pour savoir s'il reste des changements. */
+  /** Input as saved, to know whether there are unsaved changes. */
   let savedJson = $state("");
 
   const personById = (id: number) => persons.find((p) => p.id === id);
@@ -80,14 +80,14 @@
     }
   }
 
-  // Les soldes et opérations sont rafraîchis par la synchronisation globale
-  // (barre latérale, toutes les 6 h) : pas d'appel réseau à l'ouverture.
+  // Balances and transactions are refreshed by the global sync
+  // (sidebar, every 6 h): no network call on opening.
   onMount(() => load(null));
 
   const dirty = $derived(!!draft && JSON.stringify(draft) !== savedJson);
 
-  // Données changées ailleurs (synchro, import…) : on recharge, sauf si une saisie
-  // est en cours, pour ne pas l'écraser.
+  // Data changed elsewhere (sync, import…): reload, unless an entry
+  // is in progress, so as not to overwrite it.
   let seenVersion = untrack(() => version);
   $effect(() => {
     if (version === seenVersion) return;
@@ -95,7 +95,7 @@
     if (!untrack(() => dirty)) load();
   });
 
-  // Aperçu en direct à chaque modification de la saisie.
+  // Live preview on every change to the input.
   let previewTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     if (!draft) return;
@@ -115,7 +115,7 @@
     if (!draft) return;
     draft.mode = mode;
     if (mode === "parts" && draft.participants.some((p) => p.share_bp === null)) {
-      // Point de départ : les parts actuelles de l'aperçu, sinon parts égales.
+      // Starting point: the preview's current shares, otherwise equal shares.
       const n = draft.participants.length;
       let left = 10000;
       draft.participants.forEach((p, i) => {
@@ -141,7 +141,7 @@
     saving = true;
     try {
       const d = $state.snapshot(draft) as PlanInput;
-      // Les choix du mois (répartition, arrondi, matelas) deviennent ceux par défaut.
+      // The month's choices (split, rounding, cushion) become the defaults.
       const s = $state.snapshot(ov.settings) as JointSettings;
       if (s.mode !== d.mode || s.rounding_cents !== d.rounding_cents || s.cushion_cents !== d.cushion_cents || s.deduct_balance !== d.deduct_balance) {
         await api.saveJointSettings({ ...s, mode: d.mode, rounding_cents: d.rounding_cents, cushion_cents: d.cushion_cents, deduct_balance: d.deduct_balance });
@@ -277,7 +277,7 @@
     {/if}
 
     <div class="cols">
-      <!-- Calcul du mois -->
+      <!-- Month calculation -->
       <section class="card plan" aria-labelledby="plan-title">
         <div class="card-head">
           <h3 id="plan-title">Virements de {monthTitle(ov.month)}</h3>
@@ -425,7 +425,7 @@
         </div>
       </section>
 
-      <!-- Conseil -->
+      <!-- Advice -->
       <section class="card advice" aria-labelledby="rec-title">
         <h3 id="rec-title">Budget conseillé</h3>
         {#if rec}
@@ -479,7 +479,7 @@
       </section>
     </div>
 
-    <!-- Historique : budget prévu contre dépenses réelles -->
+    <!-- History: planned budget vs actual spending -->
     <section class="card">
       <h3>Historique</h3>
       {#if ov.plans.length === 0 && ov.reviews.length === 0}

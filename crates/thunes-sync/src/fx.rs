@@ -1,11 +1,11 @@
-//! Taux de change de référence de la Banque centrale européenne (source officielle).
+//! European Central Bank reference exchange rates (official source).
 //!
-//! API du portail de données de la BCE, sans clé :
+//! ECB data portal API, no key needed:
 //! `https://data-api.ecb.europa.eu/service/data/EXR/D.USD+GBP.EUR.SP00.A?format=csvdata`
-//! (série EXR : D = quotidien, devise, EUR = contre l'euro, SP00 = taux de
-//! référence, A = moyenne). Un taux se lit « 1 € = 1,0801 $ ». Les taux sont
-//! publiés vers 16 h (heure de Francfort) chaque jour ouvré TARGET : ni le
-//! week-end, ni les jours fériés TARGET.
+//! (EXR series: D = daily, currency, EUR = against the euro, SP00 = reference
+//! rate, A = average). A rate reads "€1 = $1.0801". Rates are
+//! published around 4 pm (Frankfurt time) on every TARGET business day: neither on
+//! weekends nor on TARGET holidays.
 
 use std::collections::BTreeMap;
 
@@ -16,11 +16,11 @@ use crate::error::{Result, SyncError};
 pub const ECB_DATA: &str = "https://data-api.ecb.europa.eu";
 const SERVICE: &str = "BCE (taux de change)";
 
-/// Taux lus, par devise : unités de devise pour 1 €, par jour.
+/// Rates read, per currency: currency units per €1, per day.
 pub type Rates = BTreeMap<String, BTreeMap<NaiveDate, f64>>;
 
-/// Télécharge les taux de `currencies` depuis `from` (inclus). Une devise
-/// sans taux sur la période (week-end, devise inconnue) ne renvoie rien.
+/// Downloads the rates of `currencies` since `from` (inclusive). A currency
+/// with no rate over the period (weekend, unknown currency) returns nothing.
 pub async fn fetch(origin: &str, currencies: &[String], from: NaiveDate) -> Result<Rates> {
     let wanted: Vec<String> = currencies
         .iter()
@@ -53,7 +53,7 @@ pub async fn fetch(origin: &str, currencies: &[String], from: NaiveDate) -> Resu
         service: SERVICE,
         detail: e.to_string(),
     })?;
-    // La BCE répond 404 quand aucune donnée ne correspond (rien de nouveau depuis `from`).
+    // The ECB answers 404 when no data matches (nothing new since `from`).
     if status == 404 {
         return Ok(Rates::new());
     }
@@ -67,7 +67,7 @@ pub async fn fetch(origin: &str, currencies: &[String], from: NaiveDate) -> Resu
     parse_csv(&body)
 }
 
-/// Lit la réponse `csvdata` : colonnes nommées dans l'en-tête (CURRENCY, TIME_PERIOD, OBS_VALUE).
+/// Reads the `csvdata` response: columns named in the header (CURRENCY, TIME_PERIOD, OBS_VALUE).
 pub fn parse_csv(body: &str) -> Result<Rates> {
     let mut lines = body.lines().filter(|l| !l.trim().is_empty());
     let Some(header) = lines.next() else {
@@ -111,7 +111,7 @@ mod tests {
         s.parse().unwrap()
     }
 
-    /// Extrait réel de la réponse de la BCE (06/12/2026).
+    /// Real excerpt of the ECB's response (06/12/2026).
     const SAMPLE: &str = "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\n\
 EXR.D.CHF.EUR.SP00.A,D,CHF,EUR,SP00,A,2026-12-04,0.9223\n\
 EXR.D.GBP.EUR.SP00.A,D,GBP,EUR,SP00,A,2026-12-04,0.83413\n\

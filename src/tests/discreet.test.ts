@@ -1,5 +1,5 @@
-// Mode discret : un point unique (format.ts) masque les montants, un filet sur
-// le DOM rattrape les phrases calculées ailleurs, les graphiques suivent.
+// Discreet mode: a single point (format.ts) masks amounts, a safety net on
+// the DOM catches sentences computed elsewhere, charts follow.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn(async (_cmd: string, _args?: unknown) => null as unknown);
@@ -17,23 +17,23 @@ afterEach(async () => {
   invoke.mockClear();
 });
 
-describe("repérage des montants dans un texte", () => {
-  it("masque les montants, garde dates, pourcentages et libellés", () => {
+describe("detecting amounts in a text", () => {
+  it("masks amounts, keeps dates, percentages and labels", () => {
     expect(maskText("Il te reste 4 312 € de plafond PER")).toBe(`Il te reste ${MASK} de plafond PER`);
     expect(maskText("250 €/mois, -1 234,56 € et 3,5 k€ ou 1,2 M€")).toBe(`${MASK}/mois, ${MASK} et ${MASK} ou ${MASK}`);
     expect(maskText("Avant le 22 mai 2026, rendement 3,2 %")).toBe("Avant le 22 mai 2026, rendement 3,2 %");
   });
 
-  it("le masque n'est pas lui-même un montant (pas de boucle)", () => {
+  it("the mask is not itself an amount (no loop)", () => {
     expect(maskText(MASK)).toBe(MASK);
-    // Une date suivie d'une virgule n'est pas avalée avec le montant.
+    // A date followed by a comma is not swallowed along with the amount.
     expect(maskText("CARTE DARTY le 17/11, 649 € (nouvelle dépense)")).toBe(`CARTE DARTY le 17/11, ${MASK} (nouvelle dépense)`);
     expect(maskText("3 273 €, 532 € de plus")).toBe(`${MASK}, ${MASK} de plus`);
   });
 });
 
-describe("point unique de formatage", () => {
-  it("money et ses variantes renvoient le masque, les pourcentages restent", async () => {
+describe("single formatting point", () => {
+  it("money and its variants return the mask, percentages remain", async () => {
     expect(money(123456)).toContain("1");
     await setDiscreet(true);
     expect([money(123456), money0(-5000), moneyCompact(12_000_000), signedMoney(300)]).toEqual([MASK, MASK, MASK, MASK]);
@@ -43,7 +43,7 @@ describe("point unique de formatage", () => {
     expect(money0(5000)).toMatch(/50/);
   });
 
-  it("l'état est mémorisé par le moteur et relu au démarrage", async () => {
+  it("the state is stored by the engine and read back at startup", async () => {
     await setDiscreet(true);
     expect(invoke).toHaveBeenCalledWith("set_discreet_mode", { on: true });
     expect(document.documentElement.classList.contains("discreet")).toBe(true);
@@ -54,8 +54,8 @@ describe("point unique de formatage", () => {
   });
 });
 
-describe("filet sur l'écran", () => {
-  it("masque les textes et infobulles déjà affichés puis rend les originaux", async () => {
+describe("on-screen safety net", () => {
+  it("masks already displayed texts and tooltips then restores the originals", async () => {
     document.body.innerHTML = `<p id="a">Ton épargne : 3 200 € ce mois-ci</p><span id="b" title="Plafond 22 950 €">Livret A</span>`;
     await setDiscreet(true);
     expect(document.getElementById("a")!.textContent).toBe(`Ton épargne : ${MASK} ce mois-ci`);
@@ -65,7 +65,7 @@ describe("filet sur l'écran", () => {
     expect(document.getElementById("b")!.getAttribute("title")).toBe("Plafond 22 950 €");
   });
 
-  it("masque ce qui apparaît ou change pendant le mode discret", async () => {
+  it("masks what appears or changes during discreet mode", async () => {
     await setDiscreet(true);
     const p = document.createElement("p");
     p.textContent = "Solde prévu : 812 €";
@@ -79,7 +79,7 @@ describe("filet sur l'écran", () => {
     expect(p.textContent).toBe("Solde prévu : 640 €");
   });
 
-  it("ne rend pas un ancien texte que l'écran a remplacé entre-temps", async () => {
+  it("does not restore an old text that the screen has replaced in the meantime", async () => {
     document.body.innerHTML = `<p id="a">1 000 €</p>`;
     await setDiscreet(true);
     document.getElementById("a")!.firstChild!.nodeValue = "—";
@@ -89,8 +89,8 @@ describe("filet sur l'écran", () => {
   });
 });
 
-describe("graphiques", () => {
-  it("axes de valeurs, infobulles et description masqués ; données intactes", () => {
+describe("charts", () => {
+  it("value axes, tooltips and description masked; data intact", () => {
     const o = discreetChartOption({
       xAxis: { type: "category", data: ["2025", "2026"] },
       yAxis: { type: "value" },

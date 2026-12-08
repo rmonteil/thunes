@@ -1,16 +1,16 @@
-//! Texte d'un PDF avec sa position : lignes, et dans chaque ligne des
-//! « cellules » (groupes de mots séparés par un grand espace).
+//! Text of a PDF with its position: lines, and within each line
+//! "cells" (groups of words separated by a large gap).
 //!
-//! La position horizontale permet de savoir si un montant est dans la
-//! colonne « Débit » ou « Crédit », ce que le texte brut ne dit pas.
+//! The horizontal position tells whether an amount is in the
+//! "Débit" or "Crédit" column, which the raw text doesn't say.
 
 use pdf_extract::{MediaBox, OutputDev, OutputError, Transform};
 
-/// Groupe de mots contigus d'une ligne.
+/// Group of contiguous words on a line.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     pub text: String,
-    /// Bord gauche et bord droit (points PDF).
+    /// Left edge and right edge (PDF points).
     pub x0: f64,
     pub x1: f64,
 }
@@ -24,15 +24,15 @@ impl Cell {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
     pub page: u32,
-    /// Distance depuis le haut de la page.
+    /// Distance from the top of the page.
     pub y: f64,
-    /// Taille de police dominante.
+    /// Dominant font size.
     pub size: f64,
     pub cells: Vec<Cell>,
 }
 
 impl Line {
-    /// Texte de la ligne, cellules séparées par deux espaces.
+    /// Text of the line, cells separated by two spaces.
     pub fn text(&self) -> String {
         self.cells
             .iter()
@@ -54,7 +54,7 @@ struct Glyph {
     w: f64,
     size: f64,
     ch: String,
-    /// Mot entier (OCR) : toujours séparé du précédent par une espace.
+    /// Whole word (OCR): always separated from the previous one by a space.
     word: bool,
 }
 
@@ -95,7 +95,7 @@ impl OutputDev for Collector {
             y: self.height - trm.m32,
             w: width * size,
             size,
-            // Certaines polices de relevés codent « € » comme « ¤ ».
+            // Some statement fonts encode "€" as "¤".
             ch: ch.replace('¤', "€"),
             word: false,
         });
@@ -112,11 +112,11 @@ impl OutputDev for Collector {
     }
 }
 
-/// Lit le PDF et renvoie ses lignes, dans l'ordre de lecture.
+/// Reads the PDF and returns its lines, in reading order.
 pub fn extract(bytes: &[u8]) -> Result<Vec<Line>, String> {
     let mut doc = pdf_extract::Document::load_mem(bytes).map_err(|e| e.to_string())?;
     if doc.is_encrypted() {
-        // Beaucoup de relevés sont « chiffrés » avec un mot de passe vide.
+        // Many statements are "encrypted" with an empty password.
         doc.decrypt("")
             .map_err(|_| "PDF protégé par un mot de passe".to_string())?;
     }
@@ -126,12 +126,12 @@ pub fn extract(bytes: &[u8]) -> Result<Vec<Line>, String> {
     Ok(lines_from(c.glyphs))
 }
 
-/// Police simple sans `/Encoding` mais avec une table de caractères (police
-/// CFF embarquée ou `/ToUnicode`) : pdf-extract s'arrête net (panique) dès
-/// qu'un caractère manque dans cette table, faute d'encodage de secours.
-/// C'est le cas de certains relevés La Banque Postale (polices
-/// « EX_CFF_… »). On leur donne WinAnsi comme secours : la table de la
-/// police reste prioritaire, rien ne change pour les PDF qui passaient déjà.
+/// Simple font without `/Encoding` but with a character table (embedded CFF
+/// font or `/ToUnicode`): pdf-extract stops dead (panics) as soon as
+/// a character is missing from that table, for lack of a fallback encoding.
+/// This is the case for some La Banque Postale statements (fonts
+/// "EX_CFF_…"). We give them WinAnsi as a fallback: the font's table
+/// keeps priority, nothing changes for PDFs that already worked.
 fn add_fallback_encodings(doc: &mut pdf_extract::Document) {
     use pdf_extract::Object;
     let simple = |d: &pdf_extract::Dictionary| {
@@ -167,18 +167,18 @@ fn add_fallback_encodings(doc: &mut pdf_extract::Document) {
     }
 }
 
-/// Mot reconnu par l'OCR, avec son cadre (en points, comme un PDF).
+/// Word recognized by OCR, with its box (in points, like a PDF).
 #[derive(Debug, Clone)]
 pub struct Word {
     pub x0: f64,
     pub x1: f64,
-    /// Bas du mot, depuis le haut de la page.
+    /// Bottom of the word, from the top of the page.
     pub y: f64,
     pub size: f64,
     pub text: String,
 }
 
-/// Lignes et cellules d'une page lue par OCR : même regroupement que le texte d'un PDF.
+/// Lines and cells of a page read by OCR: same grouping as the text of a PDF.
 pub fn lines_from_words(page: u32, words: Vec<Word>) -> Vec<Line> {
     let glyphs = words
         .into_iter()
@@ -195,7 +195,7 @@ pub fn lines_from_words(page: u32, words: Vec<Word>) -> Vec<Line> {
     lines_from(glyphs)
 }
 
-/// Morceau de texte écrit d'un seul tenant (dans l'ordre du flux PDF).
+/// Piece of text written in one go (in PDF stream order).
 #[derive(Debug, Clone)]
 struct Run {
     page: u32,
@@ -207,12 +207,12 @@ struct Run {
 }
 
 fn lines_from(glyphs: Vec<Glyph>) -> Vec<Line> {
-    // 1. Morceaux, dans l'ordre d'écriture : on ne mélange jamais les lettres de
-    //    deux textes superposés (pied de page, montant décalé…).
+    // 1. Runs, in writing order: we never mix the letters of
+    //    two overlapping texts (footer, offset amount…).
     let mut runs: Vec<Run> = Vec::new();
     let mut pending_space = false;
-    // Faux gras : certains logiciels écrivent chaque texte deux fois, presque
-    // au même endroit, juste l'un après l'autre. On ne garde que le premier.
+    // Fake bold: some software writes each text twice, almost
+    // at the same spot, right one after the other. We keep only the first.
     let mut recent: std::collections::VecDeque<(u32, String, f64, f64)> =
         std::collections::VecDeque::with_capacity(64);
     let glyphs = glyphs.into_iter().filter(move |g| {
@@ -241,7 +241,7 @@ fn lines_from(glyphs: Vec<Glyph>) -> Vec<Line> {
                 && g.x - r.x1 <= r.size.max(g.size) * 1.2
         });
         if joins {
-            let r = runs.last_mut().expect("existe");
+            let r = runs.last_mut().expect("exists");
             if pending_space || g.x - r.x1 > r.size * 0.12 || g.word {
                 r.text.push(' ');
             }
@@ -259,7 +259,7 @@ fn lines_from(glyphs: Vec<Glyph>) -> Vec<Line> {
         }
         pending_space = false;
     }
-    // 2. Lignes : morceaux de même page à des ordonnées proches.
+    // 2. Lines: runs on the same page at close vertical positions.
     runs.sort_by(|a, b| {
         a.page
             .cmp(&b.page)
@@ -278,7 +278,7 @@ fn lines_from(glyphs: Vec<Glyph>) -> Vec<Line> {
             _ => rows.push(vec![r]),
         }
     }
-    // 3. Cellules : morceaux voisins fusionnés, séparés par un grand blanc.
+    // 3. Cells: neighboring runs merged, separated by a large gap.
     rows.into_iter()
         .map(|mut row| {
             row.sort_by(|a, b| a.x0.total_cmp(&b.x0));
@@ -361,8 +361,8 @@ mod tests {
     }
 
     #[test]
-    fn faux_gras_lu_une_fois() {
-        // Chaque texte écrit deux fois, décalé de 0,3 point ; « ll » garde ses deux l.
+    fn fake_bold_read_once() {
+        // Each text written twice, offset by 0.3 point; "ll" keeps both its l's.
         let mut g = glyphs(1, 100.0, 50.0, "NET A PAYER");
         g.extend(glyphs(1, 100.0, 50.3, "NET A PAYER"));
         g.extend(glyphs(1, 100.0, 300.0, "3235.69"));

@@ -31,7 +31,7 @@ pub enum SyncError {
 
 pub type Result<T> = std::result::Result<T, SyncError>;
 
-/// Transforme une réponse HTTP en JSON, ou en erreur lisible.
+/// Turns an HTTP response into JSON, or into a readable error.
 pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
     service: &'static str,
     resp: std::result::Result<reqwest::Response, reqwest::Error>,
@@ -69,7 +69,7 @@ pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
     })
 }
 
-/// Convertit un montant décimal texte (« -1234.5 ») en centimes, sans passer par un flottant.
+/// Converts a decimal text amount ("-1234.5") into cents, without going through a float.
 pub fn parse_cents(amount: &str) -> Option<i64> {
     let s = amount.trim();
     let (neg, s) = match s.strip_prefix('-') {

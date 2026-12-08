@@ -1,9 +1,9 @@
 <script lang="ts">
-  // Assistant IA facultatif : une seule page pour l'activer et pour lui poser
-  // des questions. Claude ou ChatGPT avec le compte de l'utilisateur (Claude
-  // Code, Codex), ou un modèle sur cet ordinateur. Il ne lit tes données qu'à
-  // travers les moteurs de Thunes, ne modifie rien, et chaque chiffre de sa
-  // réponse est comparé aux données lues.
+  // Optional AI assistant: a single page to enable it and to ask it
+  // questions. Claude or ChatGPT with the user's account (Claude
+  // Code, Codex), or a model on this computer. It reads your data only
+  // through Thunes' engines, changes nothing, and every figure in its
+  // answer is checked against the data it read.
   import { tick } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { assistantApi, errorMessage, isCloudEngine, type AssistantAccount, type AssistantEngine, type AssistantFound, type AssistantSettings, type AssistantSource } from "./api";
@@ -15,29 +15,29 @@
   import { SOURCES } from "./sources";
   import { os, terminalHint } from "./platform";
 
-  /** Guide officiel « ouvrir un terminal » de Claude Code (relu le 08/12/2026). */
+  /** Official Claude Code "open a terminal" guide (reviewed on 08/12/2026). */
   const TERMINAL_GUIDE = "https://code.claude.com/docs/en/terminal-guide";
 
   const settings = $derived(assistant.settings);
   const cloud = $derived(isCloudEngine(settings?.engine));
   const enabled = $derived(!!settings?.enabled && (cloud || !!settings?.model));
-  /** Mode discret avec Claude ou ChatGPT : aucune question ne part. */
+  /** Discreet mode with Claude or ChatGPT: no question is sent. */
   const blocked = $derived(cloud && discreet.on);
 
-  /** Claude et ChatGPT, par leur programme officiel (commandes relues le 08/12/2026). */
+  /** Claude and ChatGPT, through their official programs (commands reviewed on 08/12/2026). */
   const PROVIDERS: Record<
     string,
     { name: string; via: string; company: string; install: string; login: string; doc: string; plans: string; plansUrl: string; privacy: string; privacyUrl: string; settingsUrl: string }
   > = {
     claude_code: {
       name: "Claude", via: "Claude Code", company: "Anthropic",
-      // Commandes officielles (code.claude.com/docs/en/setup, relue le 08/12/2026) : PowerShell sous Windows.
+      // Official commands (code.claude.com/docs/en/setup, reviewed on 08/12/2026): PowerShell on Windows.
       install: os === "windows" ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash", login: "claude",
       doc: "https://code.claude.com/docs/en/setup",
       plans: "Il faut un abonnement Claude payant (Pro, Max, Ultra, Team ou Enterprise) : le forfait gratuit de claude.ai ne donne pas accès à Claude Code.",
-      plansUrl: SOURCES["claude_code_offres"].url,
+      plansUrl: SOURCES["claude_code_plans"].url,
       privacy: "Avec un compte personnel (Free, Pro, Max, Ultra), Anthropic peut utiliser tes échanges pour entraîner ses modèles si tu l'as accepté dans les réglages de confidentialité de ton compte (ils sont alors gardés 5 ans au lieu de 30 jours).",
-      privacyUrl: SOURCES["claude_donnees"].url,
+      privacyUrl: SOURCES["claude_data_usage"].url,
       settingsUrl: "https://claude.ai/settings/data-privacy-controls",
     },
     codex: {
@@ -45,16 +45,16 @@
       install: os === "windows" ? 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"' : "curl -fsSL https://chatgpt.com/codex/install.sh | sh", login: "codex login",
       doc: "https://learn.chatgpt.com/docs/codex/cli",
       plans: "Codex est inclus dans toutes les formules ChatGPT, gratuite comprise ; seules les limites d'utilisation changent selon la formule.",
-      plansUrl: SOURCES["codex_offres"].url,
+      plansUrl: SOURCES["codex_plans"].url,
       privacy: "Avec un compte ChatGPT personnel, le réglage « Améliorer le modèle pour tout le monde » (Paramètres › Contrôles des données, activé au départ) s'applique aussi à Codex : tes échanges peuvent servir à entraîner les modèles d'OpenAI tant que tu ne le coupes pas.",
-      privacyUrl: SOURCES["openai_donnees"].url,
+      privacyUrl: SOURCES["openai_data_controls"].url,
       settingsUrl: "https://chatgpt.com/",
     },
   };
   const methodLabel = (m: string) =>
     m === "claude.ai" ? "abonnement Claude" : m === "ChatGPT" ? "compte ChatGPT" : m === "api_key" ? "clé API" : m;
 
-  // Claude Code et Codex : vérification locale (installé ? connecté ?), sans rien demander au modèle.
+  // Claude Code and Codex: local check (installed? signed in?), without asking the model anything.
   let accounts = $state<AssistantAccount[] | null>(null);
   let checking = $state(false);
   let consent = $state(false);
@@ -88,7 +88,7 @@
     }
   }
 
-  /** Bouton « Tester » : une question minuscule, sans aucune de tes données. */
+  /** « Tester » button: a tiny question, with none of your data. */
   async function testCloud(kind: AssistantEngine) {
     testing = kind;
     try {
@@ -110,7 +110,7 @@
   let elapsed = $state(0);
   let listEl = $state<HTMLElement | null>(null);
 
-  // Adresse saisie à la main (moteur sur un autre port).
+  // Manually entered address (engine on another port).
   let customUrl = $state("");
 
   async function detect() {
@@ -202,7 +202,7 @@
     go(s.view as View, (s.tab || undefined) as Tab | undefined);
   }
 
-  /** Le texte du modèle, sans la syntaxe Markdown la plus courante. */
+  /** The model's text, stripped of the most common Markdown syntax. */
   function plain(text: string): string {
     return text
       .replace(/\*\*(.+?)\*\*/g, "$1")
@@ -211,7 +211,7 @@
   }
 
   const gb = (b: number | null) => (b ? `${(b / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Go` : "");
-  /** Nom de l'appli qui écoute d'habitude à cette adresse (même table que le cœur, llm::app_name). */
+  /** Name of the app that usually listens at this address (same table as the core, llm::app_name). */
   const APP_BY_PORT: Record<string, string> = { "1234": "LM Studio", "1337": "Jan", "9931": "llama.cpp", "8080": "llama.cpp", "11434": "Ollama" };
   const engineName = (s: AssistantSettings | AssistantFound) => {
     const kind = "kind" in s ? s.kind : s.engine;
@@ -221,7 +221,7 @@
     return APP_BY_PORT[port] ?? (("kind" in s ? s.kind : s.engine) === "ollama" ? "Ollama" : "serveur compatible OpenAI");
   };
 
-  /** Commande d'installation officielle sous Linux (ollama.com/download/linux, relue le 06/12/2026). */
+  /** Official install command on Linux (ollama.com/download/linux, reviewed on 06/12/2026). */
   const OLLAMA_INSTALL = "curl -fsSL https://ollama.com/install.sh | sh";
   let copied = $state("");
   async function copy(text: string) {

@@ -60,7 +60,7 @@
   let works = $state(euros(p0?.works_cents));
   let owners = $state<OwnerRow[]>([]);
   let loans = $state<LoanDraft[]>((p0?.loans ?? []).map(draftFromLoan));
-  /** Propriétaires en pleine ou nue-propriété : emprunteurs proposés pour l'assurance. */
+  /** Owners in full or bare ownership: borrowers suggested for the insurance. */
   const borrowerIds = $derived(owners.filter((o) => o.right !== "usufruit").map((o) => o.person_id));
 
   let imports = $state<MarketImport[]>([]);
@@ -73,7 +73,7 @@
   const depNorm = $derived(departement.trim().toUpperCase().padStart(2, "0"));
   const imported = $derived(imports.find((i) => i.departement === depNorm));
 
-  // Brouillon : toute la saisie, prêts et tableau de la banque compris.
+  // Draft: all the input, loans and bank schedule included.
   const fields = () => ({
     name, archived, propertyType, usage, address, departement, communeCode, surface, acquisition,
     purchaseDate, price, notary, agency, works, owners, loans,
@@ -142,7 +142,7 @@
   const num = parseDecimal;
   const cents = (s: string) => (s.trim() ? parseEuros(s) : 0);
 
-  // Contrôles de cohérence (avertissements, jamais bloquants).
+  // Consistency checks (warnings, never blocking).
   const warn = $derived.by(() => {
     const w: Record<string, string> = {};
     const p = cents(price) ?? 0;
@@ -164,7 +164,7 @@
     const fees = [cents(notary), cents(agency), cents(works)];
     const ownerList = rowsToOwners(owners);
     if (typeof ownerList === "string") return void (error = ownerList);
-    // part détenue par les personnes suivies (la nue-propriété compte, l'usufruit non)
+    // share held by the tracked people (bare ownership counts, usufruct does not)
     const shareV = ownerList.filter((o) => o.right !== "usufruit").reduce((s, o) => s + o.share_bp, 0) / 100 || 100;
     if (priceC === null || priceC <= 0)
       return void (error = received ? "Valeur du bien dans l'acte invalide." : "Prix d'achat invalide.");
@@ -205,7 +205,7 @@
     }
   }
 
-  // Estimation des frais de notaire dans l'ancien (~8 %) pour aider à la saisie.
+  // Estimate of notary fees for existing property (~8 %) to help with entry.
   function suggestNotary() {
     if (received) return;
     const c = parseEuros(price);

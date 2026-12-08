@@ -1,5 +1,5 @@
-// Budget › Bilan du mois : la page affiche ce que le moteur calcule, mène aux
-// opérations du mois et range le bilan lu de « À faire ».
+// Budget › Bilan du mois (monthly recap): the page displays what the engine computes, leads to
+// the month's transactions and removes the read recap from "À faire" (to-do).
 import { flushSync, mount, tick, unmount } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -56,14 +56,14 @@ beforeEach(() => {
   nav.budgetTab = "flux";
 });
 
-describe("bilan du mois", () => {
-  it("openRecap mène à Budget › Bilan du mois sur le mois demandé", () => {
+describe("monthly recap", () => {
+  it("openRecap leads to Budget › Bilan du mois for the requested month", () => {
     openRecap("2026-10");
     expect([nav.view, nav.budgetTab, nav.recapMonth]).toEqual(["budget", "bilan", "2026-10"]);
     nav.recapMonth = null;
   });
 
-  it("affiche l'essentiel, les postes en hausse et les dépenses inhabituelles, et range le bilan lu", async () => {
+  it("shows the essentials, rising categories and unusual expenses, and dismisses the read recap", async () => {
     gaps.report = { score: 50, checks: 1, gaps: [GAP as any], dismissed: [] } as any;
     const target = document.createElement("div");
     document.body.appendChild(target);
@@ -76,7 +76,7 @@ describe("bilan du mois", () => {
     expect(text).toContain("MAGASIN ELECTROMENAGER");
     expect(text).toContain("nouvelle dépense");
     expect(calls.some((x) => x.cmd === "dismiss_data_gap" && x.args.id === "recap:2026-11")).toBe(true);
-    // Un clic sur un poste ouvre ses opérations du mois.
+    // Clicking a category opens its transactions for the month.
     const btn = [...target.querySelectorAll("button")].find((b) => b.textContent === "Courses")!;
     btn.click();
     expect([nav.budgetTab, nav.opsPreset?.category, nav.opsPreset?.from, nav.opsPreset?.to]).toEqual(["operations", "depense:alimentation", "2026-11-01", "2026-11-30"]);

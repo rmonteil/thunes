@@ -1,13 +1,13 @@
-//! Classement qui apprend : boîte « À revoir » des nouvelles opérations, et
-//! règles proposées quand on reclasse plusieurs fois le même libellé.
+//! Categorisation that learns: "À revoir" (to review) inbox of new transactions,
+//! and rules suggested when the same label is recategorised several times.
 //!
-//! - **À revoir** : opérations arrivées depuis la mise en service (synchro ou
-//!   import), des 45 derniers jours, ni classées à la main ni validées. Un
-//!   historique importé d'un coup n'y entre donc pas en entier.
-//! - **Règle proposée** : dès 2 opérations au même début de libellé (ou au même
-//!   bénéficiaire), de même sens, classées à la main dans la même catégorie, et
-//!   que les règles actuelles ne classent pas ainsi. Une proposition refusée ne
-//!   revient pas.
+//! - **À revoir**: transactions that arrived since the feature was enabled (sync
+//!   or import), from the last 45 days, neither categorised by hand nor
+//!   validated. A history imported in one go therefore doesn't land there whole.
+//! - **Suggested rule**: as soon as 2 transactions with the same label prefix
+//!   (or the same payee), in the same direction, are categorised by hand into
+//!   the same category, and the current rules don't categorise them that way.
+//!   A dismissed suggestion doesn't come back.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -15,61 +15,61 @@ use chrono::{Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::finance::categorize::{
-    Categorizer, MatchKind, OpCategory, Rule, RuleMatcher, RuleSens, normalize,
+    Categorizer, MatchKind, OpCategory, Rule, RuleMatcher, RuleDirection, normalize,
 };
 use crate::ledger::{LedgerOp, category_key};
 use crate::model::Cents;
 use crate::store::OperationRow;
 
-/// Âge maximal d'une opération « nouvelle ».
+/// Maximum age of a "new" transaction.
 pub const REVIEW_DAYS: u64 = 45;
-/// Reclassements identiques avant de proposer une règle.
+/// Identical recategorisations before suggesting a rule.
 pub const LEARN_AFTER: usize = 2;
 
-/// État gardé dans le coffre (réglage `ops_review`).
+/// State kept in the vault (`ops_review` setting).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ReviewState {
-    /// Les opérations d'identifiant supérieur sont « nouvelles ».
+    /// Transactions with a higher identifier are "new".
     pub since_id: i64,
-    /// Nouvelles opérations déjà validées.
+    /// New transactions already validated.
     #[serde(default)]
     pub reviewed: Vec<i64>,
-    /// Propositions de règle refusées (clé de [`RuleSuggestion`]).
+    /// Dismissed rule suggestions (key of [`RuleSuggestion`]).
     #[serde(default)]
     pub dismissed: Vec<String>,
 }
 
-/// Règle proposée d'après des reclassements à la main.
+/// Rule suggested from manual recategorisations.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RuleSuggestion {
-    /// Identifie la proposition (pour la refuser une fois pour toutes).
+    /// Identifies the suggestion (to dismiss it once and for all).
     pub key: String,
     pub rule: Rule,
     pub category_key: String,
-    /// Opérations classées à la main ainsi.
+    /// Transactions categorised this way by hand.
     pub count: usize,
-    /// Opérations que la règle classerait (toutes périodes).
+    /// Transactions the rule would categorise (all periods).
     pub matching: usize,
-    /// Exemples de libellés.
+    /// Example labels.
     pub examples: Vec<String>,
-    /// Identifiants des opérations classées à la main (pour l'écran).
+    /// Identifiers of the transactions categorised by hand (for the screen).
     pub ids: Vec<i64>,
 }
 
-/// Contenu de la boîte « À revoir ».
+/// Contents of the "À revoir" inbox.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Review {
-    /// Nouvelles opérations à valider, non classées d'abord, puis les plus récentes.
+    /// New transactions to validate, uncategorised first, then most recent.
     pub operations: Vec<LedgerOp>,
     pub total: usize,
-    /// Dont sans catégorie reconnue.
+    /// Of which without a recognised category.
     pub unknown: usize,
     pub suggestions: Vec<RuleSuggestion>,
 }
 
-/// Motif proposé pour une règle : les premiers mots avant le premier mot
-/// contenant un chiffre (« PRLV FREE MOBILE » dans « PRLV FREE MOBILE 0612 »),
-/// sinon le plus long groupe de mots sans chiffre. Même logique que l'écran.
+/// Pattern suggested for a rule: the first words before the first word
+/// containing a digit ("PRLV FREE MOBILE" in "PRLV FREE MOBILE 0612"),
+/// otherwise the longest run of words without digits. Same logic as the screen.
 pub fn suggest_pattern(label: &str) -> (String, MatchKind) {
     let upper = label.trim().to_uppercase();
     let mut runs: Vec<Vec<&str>> = vec![vec![]];
@@ -83,7 +83,7 @@ pub fn suggest_pattern(label: &str) -> (String, MatchKind) {
     let join = |r: &Vec<&str>| r.iter().take(3).copied().collect::<Vec<_>>().join(" ");
     let lead = join(&runs[0]);
     if lead.chars().count() >= 3 {
-        return (lead, MatchKind::CommencePar);
+        return (lead, MatchKind::StartsWith);
     }
     let best = runs
         .iter()
@@ -92,11 +92,11 @@ pub fn suggest_pattern(label: &str) -> (String, MatchKind) {
         .unwrap_or_default();
     (
         if best.is_empty() { upper } else { best },
-        MatchKind::Contient,
+        MatchKind::Contains,
     )
 }
 
-/// Le texte dont on tire le motif : le bénéficiaire s'il est donné, sinon le libellé.
+/// The text the pattern is taken from: the payee if given, otherwise the label.
 fn source_text(r: &OperationRow) -> &str {
     r.counterparty
         .as_deref()
@@ -105,15 +105,15 @@ fn source_text(r: &OperationRow) -> &str {
         .unwrap_or(&r.label)
 }
 
-fn sens_of(amount: Cents) -> RuleSens {
+fn direction_of(amount: Cents) -> RuleDirection {
     if amount < 0 {
-        RuleSens::Debit
+        RuleDirection::Debit
     } else {
-        RuleSens::Credit
+        RuleDirection::Credit
     }
 }
 
-/// Règles à proposer d'après les catégories choisies à la main.
+/// Rules to suggest from the categories chosen by hand.
 pub fn rule_suggestions(
     rows: &[OperationRow],
     rules: &[Rule],
@@ -121,7 +121,7 @@ pub fn rule_suggestions(
 ) -> Vec<RuleSuggestion> {
     let dismissed: HashSet<&str> = dismissed.iter().map(String::as_str).collect();
     let categorizer = Categorizer::new(rules);
-    // (motif normalisé, sens) → catégorie → opérations
+    // (normalised pattern, direction) → category → transactions
     let mut groups: BTreeMap<(String, bool), BTreeMap<String, Vec<&OperationRow>>> =
         BTreeMap::new();
     let mut kinds: BTreeMap<(String, bool), (String, MatchKind)> = BTreeMap::new();
@@ -146,7 +146,7 @@ pub fn rule_suggestions(
     }
     let mut out = vec![];
     for (k, by_cat) in groups {
-        // Une catégorie nettement majoritaire, choisie au moins deux fois.
+        // A clear majority category, chosen at least twice.
         let total: usize = by_cat.values().map(Vec::len).sum();
         let Some((cat_key, ops)) = by_cat.iter().max_by_key(|(_, v)| v.len()) else {
             continue;
@@ -160,7 +160,7 @@ pub fn rule_suggestions(
         let (pattern, kind) = kinds[&k].clone();
         let rule = Rule {
             kind,
-            sens: Some(sens_of(ops[0].amount_cents)),
+            direction: Some(direction_of(ops[0].amount_cents)),
             ..Rule::contains(&pattern, category)
         };
         let key = format!(
@@ -172,7 +172,7 @@ pub fn rule_suggestions(
         if dismissed.contains(key.as_str()) {
             continue;
         }
-        // Déjà couvert : les règles actuelles classent ces opérations ainsi.
+        // Already covered: the current rules categorise these transactions that way.
         let covered = ops.iter().all(|r| {
             let mut o = as_op(r);
             o.category = None;
@@ -181,7 +181,7 @@ pub fn rule_suggestions(
         if covered {
             continue;
         }
-        // Le motif doit retrouver les opérations reclassées.
+        // The pattern must match the recategorised transactions.
         let matcher = RuleMatcher::new(&rule);
         let hits = |r: &OperationRow| {
             matcher.matches(
@@ -225,13 +225,13 @@ fn as_op(r: &OperationRow) -> crate::finance::categorize::Operation {
     }
 }
 
-/// Début de la fenêtre des nouvelles opérations.
+/// Start of the new-transactions window.
 pub fn cutoff(today: NaiveDate) -> NaiveDate {
     today - Days::new(REVIEW_DAYS)
 }
 
-/// La boîte « À revoir » : `cats` = catégorie de chaque ligne (même ordre que `rows`),
-/// `allowed` = comptes du périmètre.
+/// The "À revoir" inbox: `cats` = category of each row (same order as `rows`),
+/// `allowed` = accounts in scope.
 pub fn review(
     rows: &[OperationRow],
     cats: &[OpCategory],
@@ -251,14 +251,14 @@ pub fn review(
                 && r.date >= from
                 && r.category.is_none()
                 && r.splits.is_empty()
-                && **c != OpCategory::Interne
+                && **c != OpCategory::Internal
                 && !reviewed.contains(&r.id)
                 && allowed.contains(&r.account_id)
         })
         .collect();
     pending.sort_by(|a, b| {
-        (*b.1 == OpCategory::Inconnu)
-            .cmp(&(*a.1 == OpCategory::Inconnu))
+        (*b.1 == OpCategory::Unknown)
+            .cmp(&(*a.1 == OpCategory::Unknown))
             .then(b.0.date.cmp(&a.0.date))
             .then(b.0.id.cmp(&a.0.id))
     });
@@ -266,7 +266,7 @@ pub fn review(
         total: pending.len(),
         unknown: pending
             .iter()
-            .filter(|(_, c)| **c == OpCategory::Inconnu)
+            .filter(|(_, c)| **c == OpCategory::Unknown)
             .count(),
         operations: pending
             .iter()
@@ -278,7 +278,7 @@ pub fn review(
                 parts: vec![],
                 split_by_rule: false,
                 rule_index: None,
-                refund: r.amount_cents > 0 && matches!(c, OpCategory::Depense(_)),
+                refund: r.amount_cents > 0 && matches!(c, OpCategory::Expense(_)),
             })
             .collect(),
         suggestions: rule_suggestions(rows, rules, &state.dismissed),
@@ -319,40 +319,40 @@ mod tests {
     fn pattern_is_the_leading_words() {
         assert_eq!(
             suggest_pattern("PRLV FREE MOBILE 0612345"),
-            ("PRLV FREE MOBILE".into(), MatchKind::CommencePar)
+            ("PRLV FREE MOBILE".into(), MatchKind::StartsWith)
         );
         assert_eq!(
             suggest_pattern("CB 12/11 BOULANGERIE PAUL"),
-            ("BOULANGERIE PAUL".into(), MatchKind::Contient)
+            ("BOULANGERIE PAUL".into(), MatchKind::Contains)
         );
     }
 
     #[test]
     fn suggests_a_rule_after_two_identical_reclassifications() {
-        let tel = Some(OpCategory::Depense(ExpenseKind::Abonnements));
+        let phone = Some(OpCategory::Expense(ExpenseKind::Subscriptions));
         let mut rows = vec![
-            row(1, "2026-10-04", "PRLV FREE MOBILE 1026", -1_999, tel),
+            row(1, "2026-10-04", "PRLV FREE MOBILE 1026", -1_999, phone),
             row(2, "2026-11-04", "PRLV FREE MOBILE 1126", -1_999, None),
         ];
-        // Une seule fois : rien encore.
+        // Only once: nothing yet.
         assert!(rule_suggestions(&rows, &[], &[]).is_empty());
-        rows[1].category = tel;
+        rows[1].category = phone;
         rows.push(row(3, "2026-12-04", "PRLV FREE MOBILE 1226", -1_999, None));
         let s = rule_suggestions(&rows, &[], &[]);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].rule.pattern, "PRLV FREE MOBILE");
-        assert_eq!(s[0].rule.kind, MatchKind::CommencePar);
-        assert_eq!(s[0].rule.sens, Some(RuleSens::Debit));
+        assert_eq!(s[0].rule.kind, MatchKind::StartsWith);
+        assert_eq!(s[0].rule.direction, Some(RuleDirection::Debit));
         assert_eq!((s[0].count, s[0].matching), (2, 3));
-        // Refusée : ne revient pas. Déjà couverte par une règle : non plus.
+        // Dismissed: doesn't come back. Already covered by a rule: neither.
         assert!(rule_suggestions(&rows, &[], &[s[0].key.clone()]).is_empty());
         assert!(rule_suggestions(&rows, &[s[0].rule.clone()], &[]).is_empty());
     }
 
     #[test]
     fn no_suggestion_when_choices_disagree() {
-        let a = Some(OpCategory::Depense(ExpenseKind::Shopping));
-        let b = Some(OpCategory::Depense(ExpenseKind::Loisirs));
+        let a = Some(OpCategory::Expense(ExpenseKind::Shopping));
+        let b = Some(OpCategory::Expense(ExpenseKind::Leisure));
         let rows = vec![
             row(1, "2026-10-04", "CB AMAZON 1", -1_000, a),
             row(2, "2026-10-05", "CB AMAZON 2", -1_000, b),
@@ -373,7 +373,7 @@ mod tests {
                 "2026-12-02",
                 "CB LIDL",
                 -2_000,
-                Some(OpCategory::Depense(ExpenseKind::Alimentation)),
+                Some(OpCategory::Expense(ExpenseKind::Groceries)),
             ),
             row(8, "2026-09-01", "CB LIDL", -2_000, None),
             row(3, "2026-12-01", "CB LIDL", -2_000, None),
@@ -387,7 +387,7 @@ mod tests {
         };
         let r = review(&rows, &cats, &[], &state, &HashSet::from([1]), today, 50);
         let ids: Vec<i64> = r.operations.iter().map(|o| o.row.id).collect();
-        // Non classée d'abord ; ni classée à la main, ni ancienne, ni d'avant, ni validée.
+        // Uncategorised first; not categorised by hand, not old, not from before, not validated.
         assert_eq!(ids, vec![5, 6]);
         assert_eq!((r.total, r.unknown), (2, 1));
     }

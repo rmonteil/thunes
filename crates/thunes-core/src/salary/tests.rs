@@ -26,7 +26,7 @@ fn year(person: i64, y: i32, net_before: Cents) -> Vec<Payslip> {
 }
 
 #[test]
-fn evolution_et_inflation() {
+fn change_and_inflation() {
     let mut slips = year(1, 2022, 2_500_00);
     slips.extend(year(1, 2023, 2_600_00));
     slips.extend(year(1, 2024, 2_650_00));
@@ -36,7 +36,7 @@ fn evolution_et_inflation() {
     assert!(y23.complete);
     assert_eq!(y23.monthly_net_cents, 2_600_00);
     assert!((y23.change.unwrap() - 0.04).abs() < 1e-9);
-    // +4 % de salaire, +4,9 % d'inflation : pouvoir d'achat en baisse
+    // +4% salary, +4.9% inflation: purchasing power down
     assert!(y23.real_change.unwrap() < 0.0);
     let t = r.trend.unwrap();
     assert_eq!((t.from_year, t.to_year), (2022, 2024));
@@ -47,21 +47,21 @@ fn evolution_et_inflation() {
 }
 
 #[test]
-fn moyenne_12_mois_et_plafond_per() {
+fn twelve_month_average_and_per_ceiling() {
     let mut slips = year(1, 2025, 3_000_00);
-    // une personne hors périmètre n'est pas comptée
+    // a person outside the scope is not counted
     slips.extend(year(2, 2025, 9_000_00));
     let r = report(&slips, &[], &[1], d("2026-03-10"), 0.02);
     let p = &r.persons[0];
     assert_eq!(r.persons.len(), 1);
-    // 12 derniers mois : avril 2025 à mars 2026, 9 bulletins de 2025
+    // last 12 months: April 2025 to March 2026, 9 payslips from 2025
     assert_eq!(p.months_12m, 9);
     assert_eq!(p.net_paid_monthly_cents, 3_000_00 - 150_00);
-    // Plafond PER 2026 : revenus 2025 complets
+    // 2026 PER ceiling: full 2025 income
     assert_eq!(p.taxable_year, Some(2025));
     let taxable = 12 * (3_000_00 + 100_00);
     assert_eq!(p.net_taxable_annual_cents, taxable);
-    // 10 % de 33 480 € = 3 348 €, sous le plancher de 10 % du PASS
+    // 10% of €33,480 = €3,348, below the floor of 10% of the PASS
     assert_eq!(
         p.per_ceiling_cents,
         crate::finance::PASS_PREVIOUS_CENTS / 10
@@ -69,7 +69,7 @@ fn moyenne_12_mois_et_plafond_per() {
     assert_eq!(per_ceiling(80_000_00), 7_200_00);
     assert_eq!(linked_monthly(&slips, 1, d("2026-03-10")), Some(2_850_00));
     assert_eq!(linked_monthly(&slips, 3, d("2026-03-10")), None);
-    // Plancher : 10 % du PASS
+    // Floor: 10% of the PASS
     assert_eq!(
         per_ceiling(1_000_00),
         crate::finance::PASS_PREVIOUS_CENTS / 10
@@ -77,7 +77,7 @@ fn moyenne_12_mois_et_plafond_per() {
 }
 
 #[test]
-fn controles_de_coherence() {
+fn consistency_checks() {
     let mut p = slip(1, "2026-01", 2_500_00, 125_00);
     p.tax_rate = Some(0.05);
     p.net_taxable_cents = Some(2_500_00);
@@ -133,7 +133,7 @@ fn inputs() -> AdviceInputs {
 }
 
 #[test]
-fn conseils_dans_l_ordre() {
+fn advice_in_order() {
     let slips = year(1, 2025, 4_500_00);
     let today = d("2026-02-10");
     let r = report(&slips, &[], &[1], today, 0.02);
@@ -143,13 +143,13 @@ fn conseils_dans_l_ordre() {
         id: 0,
         person_id: 1,
         date: d("2025-05-02"),
-        kind: ExtraKind::Interessement,
+        kind: ExtraKind::ProfitSharing,
         amount_cents: 2_000_00,
         placed: false,
         label: String::new(),
     }];
     let a = advice(&r, &inp, &extras, &[1], today);
-    // Salaire net mensuel 12 mois : 4 275 €, dépenses 2 000 €.
+    // 12-month net monthly salary: €4,275, expenses €2,000.
     assert_eq!(a.salary_monthly_cents, 4_275_00);
     assert_eq!(a.possible_monthly_cents, 2_275_00);
     assert_eq!(a.max_monthly_cents, 2_875_00);
@@ -166,16 +166,16 @@ fn conseils_dans_l_ordre() {
     );
     let tax = a.tax.unwrap();
     assert_eq!(tax.marginal_rate, 0.30);
-    // intéressement perçu : 2 000 € × 30 %
+    // intéressement received: €2,000 × 30%
     assert_eq!(a.steps[1].gain_cents, Some(600_00));
-    // précaution remplie en 2 mois, puis le reste est investi
+    // emergency fund filled in 2 months, then the rest is invested
     assert!(a.steps[0].detail.contains("2 mois"));
     assert_eq!(a.steps[4].amount_cents, Some(2_275_00));
     assert!(a.steps[4].title.starts_with("Ensuite"));
 }
 
 #[test]
-fn les_depenses_qui_reviennent_ne_retirent_rien_a_investir() {
+fn recurring_expenses_take_nothing_from_investing() {
     let slips = year(1, 2025, 4_500_00);
     let today = d("2026-02-10");
     let r = report(&slips, &[], &[1], today, 0.02);
@@ -198,7 +198,7 @@ fn les_depenses_qui_reviennent_ne_retirent_rien_a_investir() {
 }
 
 #[test]
-fn les_projets_passent_avant_d_investir() {
+fn projects_come_before_investing() {
     let slips = year(1, 2025, 4_500_00);
     let today = d("2026-02-10");
     let r = report(&slips, &[], &[1], today, 0.02);
@@ -212,7 +212,7 @@ fn les_projets_passent_avant_d_investir() {
     assert_eq!(keys, ["precaution", "projets", "abondement", "investir"]);
     assert!(a.steps[1].title.contains("775"));
     assert!(a.steps[1].detail.contains("1 projet en retard"));
-    // 2 275 € possibles − 775 € pour les projets
+    // €2,275 possible − €775 for projects
     assert_eq!(a.steps[3].amount_cents, Some(1_500_00));
 
     inp.projects_monthly_cents = 3_000_00;
@@ -222,7 +222,7 @@ fn les_projets_passent_avant_d_investir() {
 }
 
 #[test]
-fn per_peu_interessant_a_11_pour_cent() {
+fn per_barely_worthwhile_at_11_percent() {
     let slips = year(1, 2025, 1_900_00);
     let today = d("2026-02-10");
     let r = report(&slips, &[], &[1], today, 0.02);
@@ -233,13 +233,13 @@ fn per_peu_interessant_a_11_pour_cent() {
     let per = a.steps.iter().find(|s| s.key == "per").unwrap();
     assert!(!per.done && per.skipped, "{:?}", a.per);
     assert!(
-        per.gain_cents.is_none() || a.per.as_ref().unwrap().verdict == super::per::Verdict::Neutre
+        per.gain_cents.is_none() || a.per.as_ref().unwrap().verdict == super::per::Verdict::Neutral
     );
     assert!(per.action.is_none());
     assert!(a.steps[0].done);
 }
 
-const BULLETIN: &str = "
+const PAYSLIP: &str = "
 ACME INDUSTRIES SAS
 12 rue des Lilas 69000 Lyon      Siret 123 456 789 00012
 BULLETIN DE PAIE      Période du 01/03/2026 au 31/03/2026
@@ -262,8 +262,8 @@ Cumuls  Brut  13 500,00  Net imposable  10 830,00
 ";
 
 #[test]
-fn lecture_d_un_bulletin_clarifie() {
-    let lines = lines_from_text(BULLETIN);
+fn reading_a_clarified_payslip() {
+    let lines = lines_from_text(PAYSLIP);
     let persons = vec![(1, "Robin".to_string()), (2, "Camille".to_string())];
     let d = parse_lines(&lines, &persons);
     let p = &d.payslip;
@@ -279,19 +279,19 @@ fn lecture_d_un_bulletin_clarifie() {
     assert_eq!(p.net_paid_cents, 3_059_25);
     assert_eq!(p.employer_cost_cents, Some(6_300_00));
     assert_eq!(p.bonus_cents, Some(500_00));
-    // colonnes salarié / employeur
+    // employee / employer columns
     assert_eq!(p.health_cents, Some(36_00));
     assert_eq!(p.provident_cents, Some(22_50));
     assert_eq!(p.meal_employee_cents, Some(90_00));
     assert_eq!(p.meal_employer_cents, Some(110_00));
     assert!(d.notes.is_empty(), "{:?}", d.notes);
     assert!(d.evidence["net_paid"].contains("NET PAYÉ"));
-    // 3 420 − 270,75 − 90 = 3 059,25 : cohérent
+    // 3,420 − 270.75 − 90 = 3,059.25: consistent
     assert!(p.checks().is_empty(), "{:?}", p.checks());
 }
 
 #[test]
-fn bulletin_incomplet() {
+fn incomplete_payslip() {
     let text = "
 Bulletin de salaire mars 2026
 Salaire brut      2 000,00
@@ -306,15 +306,15 @@ Net à payer       1 560,00
 }
 
 #[test]
-fn tableau_de_l_inflation() {
+fn inflation_table() {
     assert_eq!(inflation_of(2023, 0.02), (0.049, false));
     assert_eq!(inflation_of(2026, 0.018), (0.018, true));
 }
 
-/// Vrai PDF (police proportionnelle, montants alignés à droite, en-tête sur deux
-/// lignes « Part salarié : Taux / À déduire / À payer »).
+/// Real PDF (proportional font, right-aligned amounts, header on two
+/// lines "Part salarié : Taux / À déduire / À payer").
 #[test]
-fn lecture_d_un_vrai_pdf() {
+fn reading_a_real_pdf() {
     let bytes = include_bytes!("testdata/bulletin-clarifie.pdf");
     let drafts = pdf::parse(bytes, &[(7, "Camille Martin".into())]).unwrap();
     assert_eq!(drafts.len(), 1);
@@ -326,7 +326,7 @@ fn lecture_d_un_vrai_pdf() {
     assert_eq!(p.person_id, 7);
     assert_eq!(p.gross_cents, Some(5_300_00));
     assert_eq!(p.net_before_tax_cents, Some(4_135_68));
-    // la CSG « déductible de l'impôt sur le revenu » n'est pas l'impôt prélevé
+    // the CSG "déductible de l'impôt sur le revenu" is not the tax withheld
     assert_eq!(p.tax_cents, Some(312_01));
     assert_eq!(p.tax_rate, Some(0.072));
     assert_eq!(p.net_taxable_cents, Some(4_333_51));
@@ -339,12 +339,12 @@ fn lecture_d_un_vrai_pdf() {
     assert_eq!(p.meal_employee_cents, Some(91_20));
     assert_eq!(p.meal_employer_cents, Some(98_80));
     assert!(p.checks().is_empty(), "{:?}", p.checks());
-    // un relevé bancaire n'est pas un bulletin
+    // a bank statement is not a payslip
     assert!(pdf::parse(b"pas un pdf", &[]).is_err());
 }
 
 #[test]
-fn avis_d_impot_fait_foi() {
+fn tax_notice_takes_precedence() {
     let h = TaxHousehold {
         adults: 2,
         children: 2,
@@ -355,7 +355,7 @@ fn avis_d_impot_fait_foi() {
     let est = estimate_tax(&h, None).unwrap();
     assert_eq!(est.parts, 3.0);
     assert!(!est.from_notice);
-    // L'avis : 80 000 € imposables, plafonnement du quotient familial, tranche 30 %
+    // The notice: €80,000 taxable, quotient familial cap, 30% bracket
     let notice = TaxNotice {
         taxable_cents: Some(80_000_00),
         parts: Some(3.0),
@@ -366,7 +366,7 @@ fn avis_d_impot_fait_foi() {
     assert!(t.from_notice && t.qf_capped);
     assert_eq!(t.marginal_rate, 0.30);
     assert_eq!(t.per_room_cents, Some(12_000_00));
-    // Avis vide : ignoré
+    // Empty notice: ignored
     assert!(
         !estimate_tax(&h, Some(&TaxNotice::default()))
             .unwrap()
@@ -375,7 +375,7 @@ fn avis_d_impot_fait_foi() {
 }
 
 #[test]
-fn per_plus_deductible_apres_70_ans() {
+fn per_no_longer_deductible_after_70() {
     let slips = year(1, 2025, 6_000_00);
     let today = d("2026-02-10");
     let r = report(&slips, &[], &[1], today, 0.02);
@@ -385,7 +385,7 @@ fn per_plus_deductible_apres_70_ans() {
     let a = advice(&r, &inp, &[], &[1], today);
     let per = a.steps.iter().find(|s| s.key == "per").unwrap();
     assert!(per.skipped && per.gain_cents.is_none());
-    // Le plafond de l'avis remplace l'estimation, gain calculé tranche par tranche
+    // The notice's ceiling replaces the estimate, saving computed bracket by bracket
     inp.per_too_old = false;
     let mut t = inp.tax.clone().unwrap();
     t.per_room_cents = Some(20_000_00);
@@ -398,7 +398,7 @@ fn per_plus_deductible_apres_70_ans() {
 }
 
 #[test]
-fn montants_de_bulletin() {
+fn payslip_amounts() {
     let a = |t: &str| super::pdf::amounts_for_tests(t);
     assert_eq!(
         a("Salaire de base  151.67  27.6917  4 200.00"),
@@ -414,10 +414,10 @@ fn montants_de_bulletin() {
     assert_eq!(a("Matricule A12.50"), Vec::<i64>::new());
 }
 
-/// Bulletin Silae (2019 à aujourd'hui) : décimales avec un point, totaux du mois
-/// dans un tableau en colonnes en bas de page.
+/// Silae payslip (2019 to today): decimals with a dot, monthly totals
+/// in a column table at the bottom of the page.
 #[test]
-fn bulletin_silae() {
+fn silae_payslip() {
     let text = "
                                      BULLETIN DE SALAIRE
                                      Période : Octobre 2026
@@ -452,10 +452,10 @@ Annuel   1 516.70                  49 595.07   40 050.00      40 519.44       23
     assert_eq!(p.meal_employee_cents, Some(104_50));
 }
 
-/// Ancien bulletin scanné (2012-2017), lu par OCR : décimales avec un point,
-/// brut = heures × taux horaire, une lettre mal lue dans un intitulé.
+/// Old scanned payslip (2012-2017), read by OCR: decimals with a dot,
+/// gross = hours × hourly rate, one misread letter in a label.
 #[test]
-fn ancien_bulletin_scanne() {
+fn old_scanned_payslip() {
     let text = "
 GROUPE ALLO-MEDIA                     BULLETIN DE PAYE
 3 VILLA POITOU
@@ -477,7 +477,7 @@ NET A PAYER                                                 2549.05
     assert_eq!(p.gross_cents, Some(3_194_13));
     assert_eq!(p.net_taxable_cents, Some(2_592_30));
     assert_eq!(p.net_paid_cents, 2_549_05);
-    // Avant 2019, pas de prélèvement à la source : rien à signaler.
+    // Before 2019, no withholding tax: nothing to flag.
     assert!(
         !d.notes.iter().any(|n| n.contains("impôt")),
         "{:?}",
@@ -485,10 +485,10 @@ NET A PAYER                                                 2549.05
     );
 }
 
-/// Faux gras : chaque mot écrit deux fois au même endroit ; brut absent, déduit
-/// de l'assiette déplafonnée ; net payé écrit sous son intitulé.
+/// Fake bold: each word written twice at the same place; gross missing, derived
+/// from the uncapped base; net paid written below its label.
 #[test]
-fn net_sous_l_intitule_et_brut_deduit() {
+fn net_below_label_and_gross_derived() {
     let text = "
 Rubriques                            Base       Taux salarial  Montant salarial
 SALAIRE DE BASE                      151.67     27.6917        4200.00
@@ -507,7 +507,7 @@ Impôt sur le revenu prélevé à la source     3446.00    14.00   482.44
 }
 
 #[test]
-fn employeur_mal_lu() {
+fn misread_employer() {
     let known = vec!["GROUPE ALLO-MEDIA".to_string(), "NOVALYS SAS".to_string()];
     assert_eq!(
         pdf::closest_employer("GROY/PE ALLO-MEDIA", &known).as_deref(),
@@ -525,9 +525,9 @@ fn employeur_mal_lu() {
     assert_eq!(pdf::closest_employer("Boulangerie Martin", &known), None);
 }
 
-/// Un PDF qui regroupe plusieurs mois (scan de l'année) donne un bulletin par mois.
+/// A PDF grouping several months (scan of the year) yields one payslip per month.
 #[test]
-fn plusieurs_bulletins_dans_un_pdf() {
+fn several_payslips_in_one_pdf() {
     let mut lines = vec![];
     for (page, month) in [
         (1, "01/02/2018 au 28/02/2018"),
@@ -549,9 +549,9 @@ fn plusieurs_bulletins_dans_un_pdf() {
     assert_eq!(docs, vec![2, 1]);
 }
 
-/// Avant janvier 2019 : pas d'impôt à la source, rien ne doit le réclamer.
+/// Before January 2019: no withholding tax, nothing should ask for it.
 #[test]
-fn bulletin_d_avant_le_prelevement_a_la_source() {
+fn payslip_before_withholding_tax() {
     let mut p = Payslip {
         person_id: 1,
         month: "2014-06".into(),
@@ -561,17 +561,17 @@ fn bulletin_d_avant_le_prelevement_a_la_source() {
         ..Default::default()
     };
     assert!(p.checks().is_empty(), "{:?}", p.checks());
-    // Le net à payer saisi comme net avant impôt : cohérent sans impôt.
+    // Net pay entered as net before tax: consistent without tax.
     p.net_before_tax_cents = Some(2_330_00);
     assert!(p.checks().is_empty(), "{:?}", p.checks());
-    // Un « impôt » saisi sur un bulletin de 2014 est forcément une autre ligne.
+    // A "tax" entered on a 2014 payslip is necessarily another line.
     p.tax_cents = Some(80_00);
     assert!(
         p.checks().iter().any(|c| c.contains("janvier 2019")),
         "{:?}",
         p.checks()
     );
-    // Le même bulletin en 2019 doit indiquer l'impôt.
+    // The same payslip in 2019 must state the tax.
     let mut q = p.clone();
     q.month = "2019-06".into();
     q.tax_cents = None;
@@ -579,9 +579,9 @@ fn bulletin_d_avant_le_prelevement_a_la_source() {
     assert!(!p.era().withholding && q.era().withholding);
 }
 
-/// Fin 2018 : l'impôt « qui aurait été prélevé » est affiché mais pas retenu.
+/// End of 2018: the tax "that would have been withheld" is shown but not withheld.
 #[test]
-fn simulation_d_impot_fin_2018() {
+fn tax_simulation_end_of_2018() {
     let text = "
 Période du 01/11/2018 au 30/11/2018
 Salaire de base                         3000.00
@@ -605,7 +605,7 @@ NET A PAYER                             2330.00
 }
 
 #[test]
-fn annees_sans_prelevement_a_la_source() {
+fn years_without_withholding_tax() {
     let mut slips = year(1, 2018, 2_500_00);
     slips.extend(year(1, 2019, 2_600_00));
     for s in slips.iter_mut().filter(|s| s.year() == 2018) {
@@ -620,7 +620,7 @@ fn annees_sans_prelevement_a_la_source() {
 }
 
 #[test]
-fn per_reste_deductible_apres_les_versements_de_l_annee() {
+fn per_remaining_deductible_after_this_years_contributions() {
     let slips = year(1, 2025, 6_000_00);
     let today = d("2026-12-05");
     let r = report(&slips, &[], &[1], today, 0.02);
@@ -629,14 +629,14 @@ fn per_reste_deductible_apres_les_versements_de_l_annee() {
     let mut t = single(r.persons[0].net_taxable_annual_cents).unwrap();
     t.per_room_cents = Some(5_000_00);
     inp.tax = Some(t.clone());
-    // 2 000 € déjà versés : il reste 3 000 €, économie calculée sur le reste
+    // €2,000 already contributed: €3,000 remain, saving computed on the remainder
     inp.per_paid_cents = 2_000_00;
     let a = advice(&r, &inp, &[], &[1], today);
     let per = a.steps.iter().find(|s| s.key == "per").unwrap();
     assert_eq!(per.amount_cents, Some(3_000_00), "{:?}", a.per);
     assert_eq!(per.gain_cents, Some(t.saving(3_000_00)));
     assert!(per.detail.contains("déjà versés"));
-    // Plafond atteint : rien de plus à déduire
+    // Ceiling reached: nothing more to deduct
     inp.per_paid_cents = 5_000_00;
     let a = advice(&r, &inp, &[], &[1], today);
     let per = a.steps.iter().find(|s| s.key == "per").unwrap();
@@ -645,8 +645,8 @@ fn per_reste_deductible_apres_les_versements_de_l_annee() {
 }
 
 #[test]
-fn per_apres_70_ans_par_personne() {
-    // Deux salariés ; le premier a passé 70 ans : seul le plafond du second compte
+fn per_after_70_per_person() {
+    // Two employees; the first is over 70: only the second's ceiling counts
     let mut slips = year(1, 2025, 6_000_00);
     slips.extend(year(2, 2025, 6_000_00));
     let today = d("2026-02-10");
@@ -677,24 +677,24 @@ fn per_apres_70_ans_par_personne() {
 }
 
 #[test]
-fn precaution_avant_les_projets_et_lep_d_abord() {
+fn emergency_fund_before_projects_and_lep_first() {
     let slips = year(1, 2025, 4_500_00);
     let today = d("2026-02-10");
     let r = report(&slips, &[], &[1], today, 0.02);
     let mut inp = inputs();
-    // 2 275 € de reste, 3 000 € de précaution manquante, 500 € par mois de projets
+    // €2,275 left, €3,000 of emergency fund missing, €500 per month of projects
     inp.projects_monthly_cents = 500_00;
     inp.projects_count = 1;
     let a = advice(&r, &inp, &[], &[1], today);
-    let projets = a.steps.iter().find(|s| s.key == "projets").unwrap();
+    let projects = a.steps.iter().find(|s| s.key == "projets").unwrap();
     assert!(
-        projets.detail.contains("précaution passe d'abord"),
+        projects.detail.contains("précaution passe d'abord"),
         "{}",
-        projets.detail
+        projects.detail
     );
     let precaution = &a.steps[0];
     assert!(precaution.detail.starts_with("Sur un Livret A"));
-    // Avec un LEP, ou un revenu fiscal de référence qui y donne droit
+    // With a LEP, or a revenu fiscal de référence that makes one eligible
     inp.has_lep = true;
     let a = advice(&r, &inp, &[], &[1], today);
     assert!(
@@ -711,10 +711,10 @@ fn precaution_avant_les_projets_et_lep_d_abord() {
 }
 
 #[test]
-fn impot_estime_avec_pensions_et_loyers() {
-    // Couple de retraités : 5 000 € de pensions nettes par mois, × 1,10 au net imposable
+fn estimated_tax_with_pensions_and_rents() {
+    // Retired couple: €5,000 of net pensions per month, × 1.10 at taxable net
     let pension = 30_000_00 + 3_000_00;
-    let foyer = [
+    let household = [
         PersonIncome {
             pensions_cents: pension,
             ..Default::default()
@@ -724,7 +724,7 @@ fn impot_estime_avec_pensions_et_loyers() {
             ..Default::default()
         },
     ];
-    let taxable = household_taxable(&foyer);
+    let taxable = household_taxable(&household);
     assert_eq!(taxable, 66_000_00 - tax::PENSION_ALLOWANCE_CAP_CENTS);
     let t = estimate_tax(
         &TaxHousehold {
@@ -739,23 +739,23 @@ fn impot_estime_avec_pensions_et_loyers() {
     .unwrap();
     assert_eq!(t.marginal_rate, 0.30);
     assert!((t.tax_cents - 4_700_00).abs() < 200_00, "{}", t.tax_cents);
-    // Salarié + studio loué 750 € par mois : 6 300 € imposables en plus (micro-foncier)
-    let salarie = [PersonIncome {
+    // Employee + studio let at €750 per month: €6,300 extra taxable (micro-foncier)
+    let employee = [PersonIncome {
         salaries_cents: 60_000_00,
         other_cents: (9_000_00_f64 * 0.70) as Cents,
         ..Default::default()
     }];
     assert_eq!(
-        household_taxable(&salarie),
+        household_taxable(&employee),
         tax::taxable_from_salaries(60_000_00) + 6_300_00
     );
 }
 
-/// Bulletins réels (Silae, 2019-2026) : les titres-restaurant sont déjà retirés
-/// avant « Net à payer avant impôt ». Le net payé = net avant impôt − impôt ne
-/// doit pas faire croire à un écart, ni envoyer le bulletin en vérification.
+/// Real payslips (Silae, 2019-2026): meal vouchers are already deducted
+/// before "Net à payer avant impôt". Net paid = net before tax − tax must
+/// not suggest a gap, nor send the payslip to review.
 #[test]
-fn titres_restaurant_deja_retires_avant_le_net() {
+fn meal_vouchers_already_deducted_before_net() {
     let mut p = Payslip {
         person_id: 1,
         month: "2026-03".into(),
@@ -774,19 +774,19 @@ fn titres_restaurant_deja_retires_avant_le_net() {
     };
     assert!(p.checks().is_empty(), "{:?}", p.checks());
     assert!(p.to_check(d("2026-04-01")).is_empty());
-    // Mise en page classique : titres-restaurant retirés après le net avant impôt.
+    // Classic layout: meal vouchers deducted after net before tax.
     p.net_paid_cents -= 99_75;
     assert!(p.checks().is_empty(), "{:?}", p.checks());
-    // Un vrai écart reste signalé et bloque l'enregistrement direct.
+    // A real gap is still flagged and blocks direct saving.
     p.net_paid_cents -= 300_00;
     assert!(p.checks()[0].contains("écart"));
     assert!(!p.to_check(d("2026-04-01")).is_empty());
 }
 
-/// Seul un détail facultatif manque (mutuelle, coût employeur) : le bulletin
-/// s'enregistre directement, le détail se complète plus tard.
+/// Only an optional detail is missing (health insurance, employer cost): the
+/// payslip is saved directly, the detail gets filled in later.
 #[test]
-fn facultatif_manquant_jamais_a_verifier() {
+fn missing_optional_never_needs_review() {
     let mut p = slip(1, "2024-05", 2_500_00, 125_00);
     p.tax_rate = Some(0.05);
     p.net_taxable_cents = Some(2_500_00);
@@ -801,10 +801,10 @@ fn facultatif_manquant_jamais_a_verifier() {
     );
 }
 
-/// Activité partielle ou indemnités journalières : le net dépasse le brut,
-/// mais le net payé tombe juste. Alerte affichée, pas de vérification forcée.
+/// Short-time work or daily sickness allowances: net exceeds gross,
+/// but net paid adds up. Warning shown, no forced review.
 #[test]
-fn net_superieur_au_brut_explique() {
+fn net_above_gross_explained() {
     let mut p = Payslip {
         person_id: 1,
         month: "2020-04".into(),
@@ -827,7 +827,7 @@ fn net_superieur_au_brut_explique() {
         "{:?}",
         p.to_check(d("2020-05-01"))
     );
-    // Net payé incohérent : le brut est peut-être mal lu, on le montre.
+    // Inconsistent net paid: gross may be misread, so we show it.
     p.net_paid_cents = 2_500_00;
     assert!(
         p.to_check(d("2020-05-01"))

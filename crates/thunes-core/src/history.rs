@@ -1,30 +1,30 @@
-//! Évolution de l'encours d'un compte, pour sa fiche.
+//! Evolution of an account's balance, for its account page.
 //!
-//! Les valorisations d'un compte viennent de sources très différentes : solde
-//! du jour lu à la synchro, fins de mois reconstituées, soldes des relevés
-//! importés, valeurs saisies, versements dont la valeur est estimée, valeur
-//! des lignes de bourse, historique crypto… Affichées telles quelles, elles
-//! forment une liste de dates sans logique apparente, qui ressemble à une liste
-//! d'opérations. Ce module en tire trois vues séparées :
+//! An account's valuations come from very different sources: today's balance
+//! read at sync, rebuilt month-ends, balances from imported
+//! statements, entered values, contributions whose value is estimated, value
+//! of brokerage holdings, crypto history… Displayed as they are, they
+//! form a list of dates with no apparent logic, which looks like a list
+//! of transactions. This module derives three separate views from them:
 //!
-//! - **l'encours** jour par jour pour le graphique : quand le compte a des
-//!   opérations, le solde de chaque journée est recalculé à partir du solde
-//!   connu le plus proche (après, sinon avant) et des opérations entre les
-//!   deux, ce qui donne une courbe juste même si les soldes enregistrés sont
-//!   épars ;
-//! - **un solde par mois** pour la liste (le dernier connu du mois) ;
-//! - **les mouvements** : opérations du compte, ou versements et retraits
-//!   déduits du total versé pour un placement.
+//! - **the balance** day by day for the chart: when the account has
+//!   transactions, each day's balance is recomputed from the nearest known
+//!   balance (after, otherwise before) and the transactions between the
+//!   two, which gives an accurate curve even if the recorded balances are
+//!   sparse;
+//! - **one balance per month** for the list (the last known one of the month);
+//! - **the movements**: the account's transactions, or contributions and withdrawals
+//!   deduced from the total contributed for an investment.
 //!
-//! Les soldes enregistrés qui ne retombent pas sur les opérations sont signalés
-//! (il manque des opérations, ou le solde est faux), jamais corrigés en silence.
+//! Recorded balances that don't line up with the transactions are flagged
+//! (transactions are missing, or the balance is wrong), never silently corrected.
 
 use chrono::{Datelike, Days, NaiveDate};
 use serde::Serialize;
 
 use crate::model::{AccountKind, Cents, Valuation};
 
-/// Une opération du compte, dans l'ordre chronologique.
+/// A transaction of the account, in chronological order.
 #[derive(Debug, Clone)]
 pub struct Op {
     pub id: i64,
@@ -33,82 +33,91 @@ pub struct Op {
     pub amount_cents: Cents,
 }
 
-/// D'où vient un point de l'encours.
+/// Where a balance point comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
-    /// Saisi à la main.
-    Saisi,
-    /// Solde lu à la synchronisation (banque, plateforme crypto).
-    Synchro,
-    /// Repris d'un relevé importé.
-    Releve,
-    /// Recalculé d'après les opérations.
-    Calcule,
-    /// Valeur estimée d'après les versements (valeur du jour inconnue).
-    Estime,
-    /// Valeur des lignes au cours du jour.
-    Cours,
-    /// Reconstitué depuis l'historique des transactions crypto.
+    /// Entered by hand.
+    #[serde(rename = "saisi")]
+    Manual,
+    /// Balance read at sync (bank, crypto platform).
+    #[serde(rename = "synchro")]
+    Synced,
+    /// Taken from an imported statement.
+    #[serde(rename = "releve")]
+    Statement,
+    /// Recomputed from the transactions.
+    #[serde(rename = "calcule")]
+    Computed,
+    /// Value estimated from the contributions (today's value unknown).
+    #[serde(rename = "estime")]
+    Estimated,
+    /// Value of the holdings at the day's price.
+    #[serde(rename = "cours")]
+    MarketPrice,
+    /// Rebuilt from the crypto transaction history.
     Crypto,
-    /// Bien immobilier : prix d'achat ou estimation de marché.
-    Marche,
+    /// Real estate: purchase price or market estimate.
+    #[serde(rename = "marche")]
+    Market,
 }
 
 impl Origin {
     pub fn of_source(source: &str) -> Origin {
         match source {
-            "banque" | "coinbase" | "binance" => Origin::Synchro,
-            "import" => Origin::Releve,
-            "historique" => Origin::Calcule,
-            crate::deposits::SOURCE => Origin::Estime,
-            crate::securities::VALUE_SOURCE => Origin::Cours,
+            "banque" | "coinbase" | "binance" => Origin::Synced,
+            "import" => Origin::Statement,
+            "historique" => Origin::Computed,
+            crate::deposits::SOURCE => Origin::Estimated,
+            crate::securities::VALUE_SOURCE => Origin::MarketPrice,
             "crypto_historique" => Origin::Crypto,
-            "achat" | "estimation" => Origin::Marche,
-            _ => Origin::Saisi,
+            "achat" | "estimation" => Origin::Market,
+            _ => Origin::Manual,
         }
     }
 
-    /// Un solde « constaté » (lu, saisi, importé) : il sert d'ancre au recalcul.
-    /// Les points déjà calculés par Thunes n'en sont pas.
+    /// An "observed" balance (read, entered, imported): it serves as an anchor for the recomputation.
+    /// Points already computed by Thunes are not.
     fn is_anchor(self) -> bool {
-        !matches!(self, Origin::Calcule | Origin::Estime | Origin::Marche)
+        !matches!(self, Origin::Computed | Origin::Estimated | Origin::Market)
     }
 }
 
-/// Un point de la courbe de l'encours.
+/// A point of the balance curve.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Point {
     pub date: NaiveDate,
     pub value_cents: Cents,
-    /// Total versé connu à cette date (placements).
+    /// Total contributed known at that date (investments).
     pub invested_cents: Option<Cents>,
     pub origin: Origin,
 }
 
-/// Solde d'un mois (le dernier connu du mois).
+/// Balance of a month (the last known one of the month).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Month {
-    /// AAAA-MM.
+    /// YYYY-MM.
     pub month: String,
     pub date: NaiveDate,
     pub value_cents: Cents,
     pub invested_cents: Option<Cents>,
     pub origin: Origin,
-    /// Variation depuis le mois précédent.
+    /// Change since the previous month.
     pub change_cents: Option<Cents>,
 }
 
-/// Nature d'un mouvement.
+/// Nature of a movement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MovementKind {
-    /// Opération bancaire ou importée.
+    /// Bank or imported transaction.
     Operation,
-    /// Versement (hausse du total versé).
-    Versement,
-    /// Retrait (baisse du total versé).
-    Retrait,
+    /// Contribution (increase of the total contributed).
+    #[serde(rename = "versement")]
+    Deposit,
+    /// Withdrawal (decrease of the total contributed).
+    #[serde(rename = "retrait")]
+    Withdrawal,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -117,40 +126,40 @@ pub struct Movement {
     pub amount_cents: Cents,
     pub label: String,
     pub kind: MovementKind,
-    /// Ligne d'historique qui porte ce versement (pour la modifier).
+    /// History row that carries this contribution (to edit it).
     pub valuation_id: Option<i64>,
     pub operation_id: Option<i64>,
 }
 
-/// Solde enregistré qui ne colle pas avec les opérations.
+/// Recorded balance that doesn't match the transactions.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Mismatch {
     pub valuation_id: i64,
     pub date: NaiveDate,
     pub stored_cents: Cents,
-    /// Solde que donnent les opérations depuis le solde suivant.
+    /// Balance given by the transactions since the next balance.
     pub computed_cents: Cents,
-    /// Date du solde suivant qui sert de référence.
+    /// Date of the next balance used as reference.
     pub reference_date: NaiveDate,
 }
 
 #[derive(Debug, Clone, Serialize, Default, PartialEq)]
 pub struct AccountHistory {
-    /// Courbe de l'encours, du plus ancien au plus récent.
+    /// Balance curve, from oldest to newest.
     pub points: Vec<Point>,
-    /// Un solde par mois, du plus récent au plus ancien.
+    /// One balance per month, from newest to oldest.
     pub months: Vec<Month>,
-    /// Mouvements, du plus récent au plus ancien.
+    /// Movements, from newest to oldest.
     pub movements: Vec<Movement>,
-    /// Soldes enregistrés en désaccord avec les opérations.
+    /// Recorded balances that disagree with the transactions.
     pub mismatches: Vec<Mismatch>,
-    /// L'encours a été recalculé d'après les opérations.
+    /// The balance was recomputed from the transactions.
     pub from_operations: bool,
-    /// Les mouvements sont des versements déduits du total versé.
+    /// The movements are contributions deduced from the total contributed.
     pub deposits: bool,
 }
 
-/// Construit l'historique d'un compte. `valuations` et `ops` dans n'importe quel ordre.
+/// Builds an account's history. `valuations` and `ops` in any order.
 pub fn build(
     kind: AccountKind,
     valuations: &[Valuation],
@@ -167,7 +176,7 @@ pub fn build(
         .copied()
         .filter(|v| Origin::of_source(&v.source).is_anchor())
         .collect();
-    let use_ops = !ops.is_empty() && !anchors.is_empty() && kind != AccountKind::Immobilier;
+    let use_ops = !ops.is_empty() && !anchors.is_empty() && kind != AccountKind::RealEstate;
 
     let (points, mismatches) = if use_ops {
         from_operations(&vals, &anchors, &ops, today)
@@ -210,8 +219,8 @@ fn stored_points(vals: &[&Valuation]) -> Vec<Point> {
         .collect()
 }
 
-/// Solde de chaque journée où il se passe quelque chose (opération ou solde
-/// constaté), recalculé depuis le solde constaté le plus proche.
+/// Balance of each day on which something happens (transaction or observed
+/// balance), recomputed from the nearest observed balance.
 fn from_operations(
     vals: &[&Valuation],
     anchors: &[&Valuation],
@@ -229,7 +238,7 @@ fn from_operations(
         .unwrap_or(today)
         .max(start);
 
-    // Cumul des opérations jusqu'à chaque date (inclus) : ops_until(d).
+    // Cumulative transactions up to each date (inclusive): ops_until(d).
     let mut cum: Vec<(NaiveDate, Cents)> = Vec::with_capacity(ops.len());
     let mut running = 0;
     for o in ops {
@@ -243,7 +252,7 @@ fn from_operations(
         let i = cum.partition_point(|(cd, _)| *cd <= d);
         if i == 0 { 0 } else { cum[i - 1].1 }
     };
-    // Une valeur par date d'ancre : la dernière enregistrée ce jour-là.
+    // One value per anchor date: the last one recorded that day.
     let mut day_anchors: Vec<&Valuation> = Vec::new();
     for a in anchors {
         match day_anchors.last_mut() {
@@ -257,20 +266,20 @@ fn from_operations(
             let origin = if a.date == d {
                 Origin::of_source(&a.source)
             } else {
-                Origin::Calcule
+                Origin::Computed
             };
             (a.value_cents - (ops_until(a.date) - ops_until(d)), origin)
         } else {
             let a = day_anchors[day_anchors.len() - 1];
             (
                 a.value_cents + (ops_until(d) - ops_until(a.date)),
-                Origin::Calcule,
+                Origin::Computed,
             )
         }
     };
 
-    // Dates : veille de la première opération, chaque jour d'opération, chaque
-    // solde constaté, chaque fin de mois (pour la liste), et la dernière date.
+    // Dates: day before the first transaction, each transaction day, each
+    // observed balance, each month-end (for the list), and the last date.
     let mut dates: Vec<NaiveDate> = vec![start, last];
     dates.extend(ops.iter().map(|o| o.date));
     dates.extend(day_anchors.iter().map(|a| a.date).filter(|d| *d >= start));
@@ -283,9 +292,9 @@ fn from_operations(
     dates.dedup();
 
     let mut points: Vec<Point> = Vec::new();
-    // Avant les opérations : les valeurs enregistrées telles quelles.
+    // Before the transactions: the recorded values as they are.
     for p in stored_points(vals) {
-        if p.date < start && p.origin != Origin::Calcule {
+        if p.date < start && p.origin != Origin::Computed {
             points.push(p);
         }
     }
@@ -299,7 +308,7 @@ fn from_operations(
         });
     }
 
-    // Deux soldes constatés successifs doivent se rejoindre par les opérations.
+    // Two successive observed balances must be joined by the transactions.
     let mut mismatches = Vec::new();
     for pair in day_anchors.windows(2) {
         let (older, newer) = (pair[0], pair[1]);
@@ -359,7 +368,7 @@ fn op_movements(ops: &[&Op]) -> Vec<Movement> {
         .collect()
 }
 
-/// Versements et retraits : chaque variation du total versé.
+/// Contributions and withdrawals: each change of the total contributed.
 fn deposit_movements(vals: &[&Valuation]) -> Vec<Movement> {
     let mut out = Vec::new();
     let mut before: Option<Cents> = None;
@@ -382,9 +391,9 @@ fn deposit_movements(vals: &[&Valuation]) -> Vec<Movement> {
                 (false, _) => "Retrait".into(),
             },
             kind: if delta > 0 {
-                MovementKind::Versement
+                MovementKind::Deposit
             } else {
-                MovementKind::Retrait
+                MovementKind::Withdrawal
             },
             valuation_id: Some(v.id),
             operation_id: None,
@@ -400,7 +409,7 @@ fn month_end(d: NaiveDate) -> NaiveDate {
     } else {
         (d.year(), d.month() + 1)
     };
-    NaiveDate::from_ymd_opt(y, m, 1).expect("date valide") - Days::new(1)
+    NaiveDate::from_ymd_opt(y, m, 1).expect("valid date") - Days::new(1)
 }
 
 #[cfg(test)]
@@ -431,8 +440,8 @@ mod tests {
 
     #[test]
     fn livret_balance_rebuilt_from_operations_and_kept_apart() {
-        // Livret A : solde lu à la synchro aujourd'hui, opérations des mois passés,
-        // vieille fin de mois « historique » périmée qui ne doit pas s'afficher.
+        // Livret A: balance read at sync today, transactions from past months,
+        // stale old "historique" month-end that must not be displayed.
         let vals = [
             val(1, "2026-12-05", 1_500_00, "banque", None),
             val(2, "2026-10-31", 9_999_00, "historique", None),
@@ -458,7 +467,7 @@ mod tests {
         assert_eq!(at("2026-11-15"), 1_300_00);
         assert_eq!(at("2026-12-05"), 1_500_00);
         assert!(h.points.iter().all(|p| p.value_cents != 9_999_00));
-        // Un solde par mois, du plus récent au plus ancien, avec la variation.
+        // One balance per month, from newest to oldest, with the change.
         let months: Vec<_> = h
             .months
             .iter()
@@ -472,9 +481,9 @@ mod tests {
                 ("2026-10", 1_000_00, None)
             ]
         );
-        assert_eq!(h.months[0].origin, Origin::Synchro);
-        assert_eq!(h.months[1].origin, Origin::Calcule);
-        // Les opérations restent à part, de la plus récente à la plus ancienne.
+        assert_eq!(h.months[0].origin, Origin::Synced);
+        assert_eq!(h.months[1].origin, Origin::Computed);
+        // Transactions stay apart, from newest to oldest.
         assert_eq!(
             h.movements
                 .iter()
@@ -487,7 +496,7 @@ mod tests {
 
     #[test]
     fn statement_balances_reanchor_and_gaps_are_reported() {
-        // Relevé importé fin juin, synchro aujourd'hui ; il manque des opérations entre les deux.
+        // Statement imported at end of June, sync today; transactions are missing between the two.
         let vals = [
             val(1, "2026-06-30", 2_000_00, "import", None),
             val(2, "2026-12-05", 5_000_00, "banque", None),
@@ -501,10 +510,10 @@ mod tests {
                 .unwrap()
                 .value_cents
         };
-        // Avant le relevé : recalculé depuis le relevé (pas depuis le solde du jour).
+        // Before the statement: recomputed from the statement (not from today's balance).
         assert_eq!(at("2026-06-09"), 1_500_00);
         assert_eq!(at("2026-06-30"), 2_000_00);
-        // Entre les deux : recalculé depuis le solde du jour.
+        // In between: recomputed from today's balance.
         assert_eq!(at("2026-10-31"), 4_000_00);
         assert_eq!(h.mismatches.len(), 1);
         let m = &h.mismatches[0];
@@ -526,7 +535,7 @@ mod tests {
             val(5, "2026-11-30", 1_100_00, "banque", None),
         ];
         let ops = [op(1, "2026-11-10", 100_00)];
-        let h = build(AccountKind::CompteCourant, &vals, &ops, d("2026-12-05"));
+        let h = build(AccountKind::CurrentAccount, &vals, &ops, d("2026-12-05"));
         assert_eq!(
             h.points
                 .iter()
@@ -540,7 +549,7 @@ mod tests {
 
     #[test]
     fn investment_shows_values_and_deposits_separately() {
-        // PEA : versements saisis sans valeur (estimés) et une valeur connue.
+        // PEA: contributions entered without a value (estimated) and one known value.
         let vals = [
             val(1, "2024-01-10", 1_000_00, "versement", Some(1_000_00)),
             val(2, "2024-03-10", 1_520_00, "versement", Some(1_500_00)),
@@ -551,7 +560,7 @@ mod tests {
         assert!(!h.from_operations);
         assert!(h.deposits);
         assert_eq!(h.points.len(), 4);
-        assert_eq!(h.points[0].origin, Origin::Estime);
+        assert_eq!(h.points[0].origin, Origin::Estimated);
         let mv: Vec<_> = h
             .movements
             .iter()
@@ -560,9 +569,9 @@ mod tests {
         assert_eq!(
             mv,
             vec![
-                (MovementKind::Retrait, -300_00, Some(4)),
-                (MovementKind::Versement, 500_00, Some(2)),
-                (MovementKind::Versement, 1_000_00, Some(1)),
+                (MovementKind::Withdrawal, -300_00, Some(4)),
+                (MovementKind::Deposit, 500_00, Some(2)),
+                (MovementKind::Deposit, 1_000_00, Some(1)),
             ]
         );
         assert_eq!(h.months.len(), 4);

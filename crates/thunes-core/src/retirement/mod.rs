@@ -1,16 +1,17 @@
-//! Retraite obligatoire : ce que la personne a déjà acquis (relevé de carrière
-//! info-retraite, bulletins de paie), ce qu'elle acquerra d'ici son départ, et
-//! la pension estimée selon l'âge de départ.
+//! Mandatory state pension: what the person has already earned (info-retraite
+//! career statement, payslips), what they will earn until they retire, and the
+//! estimated pension depending on the retirement age.
 //!
-//! Tout est exprimé en euros d'aujourd'hui : les revenus passés sont revalorisés
-//! avec l'inflation (comme les coefficients de revalorisation des salaires
-//! portés au compte), les revenus futurs sont supposés stables en pouvoir d'achat.
+//! Everything is expressed in today's euros: past income is uprated with
+//! inflation (like the revaluation coefficients applied to recorded wages),
+//! future income is assumed stable in purchasing power.
 //!
-//! Régimes calculés : régime général et régimes alignés (base), Agirc-Arrco
-//! (complémentaire des salariés du privé), fonction publique (base). Les autres
-//! (complémentaires des indépendants, Ircantec, régimes spéciaux…) se saisissent
-//! d'après le relevé. Une estimation officielle (EIG, simulateur info-retraite)
-//! sert d'étalon : les autres âges de départ sont ajustés dessus.
+//! Schemes computed: régime général and aligned schemes (basic pension),
+//! Agirc-Arrco (private-sector employees' supplementary pension), civil service
+//! (basic). The others (self-employed supplementary schemes, Ircantec, special
+//! schemes…) are entered from the statement. An official estimate (EIG,
+//! info-retraite simulator) serves as a benchmark: the other retirement ages
+//! are adjusted to it.
 
 pub mod pdf;
 pub mod rules;
@@ -25,92 +26,97 @@ use serde::{Deserialize, Serialize};
 use crate::model::Cents;
 use rules::*;
 
-// ------------------------------------------------------------------ données saisies
+// ------------------------------------------------------------------ entered data
 
-/// Situation professionnelle, qui décide des régimes qui continuent de s'alimenter.
+/// Employment status, which decides which schemes keep accruing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
-    /// Salarié du privé : régime général + Agirc-Arrco.
+    /// Private-sector employee: régime général + Agirc-Arrco.
     #[default]
-    Salarie,
-    /// Fonctionnaire titulaire : pension de la fonction publique.
-    Fonctionnaire,
-    /// Indépendant (artisan, commerçant, micro-entrepreneur, libéral).
-    Independant,
-    /// Sans activité (au foyer, chômage non indemnisé…) : plus de droits nouveaux.
-    SansActivite,
-    /// Déjà retraité : la pension versée est connue.
-    Retraite,
+    #[serde(rename = "salarie")]
+    Employee,
+    /// Tenured civil servant: civil service pension.
+    #[serde(rename = "fonctionnaire")]
+    CivilServant,
+    /// Self-employed (craftsman, shopkeeper, micro-entrepreneur, liberal profession).
+    #[serde(rename = "independant")]
+    SelfEmployed,
+    /// Not working (stay-at-home, unpaid unemployment…): no new entitlements.
+    #[serde(rename = "sans_activite")]
+    NotWorking,
+    /// Already retired: the pension paid is known.
+    #[serde(rename = "retraite")]
+    Retired,
 }
 
-/// Revenu porté au compte du régime de base pour une année (relevé de carrière).
+/// Income recorded with the basic scheme for one year (career statement).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct YearIncome {
     pub year: i32,
-    /// Revenu brut de l'année, en euros de l'époque (centimes).
+    /// Gross income for the year, in euros of the time (cents).
     pub income_cents: Cents,
-    /// Trimestres validés cette année-là (sinon déduits du revenu).
+    /// Quarters credited that year (otherwise derived from income).
     #[serde(default)]
     pub quarters: Option<u32>,
 }
 
-/// Montant donné par un document officiel (estimation indicative globale,
-/// simulateur info-retraite), pour un âge de départ.
+/// Amount given by an official document (estimation indicative globale,
+/// info-retraite simulator), for a retirement age.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OfficialEstimate {
-    /// Âge de départ, en mois (62 ans et 9 mois = 753).
+    /// Retirement age, in months (62 years and 9 months = 753).
     pub age_months: u32,
-    /// Montant mensuel, tous régimes.
+    /// Monthly amount, all schemes.
     pub monthly_cents: Cents,
-    /// Montant brut (sinon net de prélèvements sociaux).
+    /// Gross amount (otherwise net of social contributions).
     #[serde(default)]
     pub gross: bool,
 }
 
-/// Pension d'un autre régime, saisie d'après le relevé (Ircantec, complémentaire
-/// des indépendants, régime spécial…).
+/// Pension from another scheme, entered from the statement (Ircantec,
+/// self-employed supplementary, special scheme…).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OtherPension {
     pub label: String,
-    /// Montant mensuel brut à taux plein.
+    /// Gross monthly amount at full rate.
     pub monthly_gross_cents: Cents,
 }
 
-/// Ce que l'on sait de la retraite d'une personne (un par personne, chiffré dans le coffre).
+/// What we know about a person's pension (one per person, encrypted in the vault).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Record {
     pub person_id: i64,
     pub status: Status,
-    /// Date du relevé de carrière : ses totaux valent jusqu'au 31 décembre de l'année précédente.
+    /// Career statement date: its totals hold up to 31 December of the previous year.
     pub statement_date: Option<NaiveDate>,
-    /// Trimestres validés tous régimes, d'après le relevé.
+    /// Quarters credited across all schemes, from the statement.
     pub quarters: Option<u32>,
-    /// Revenus portés au compte du régime de base, année par année.
+    /// Income recorded with the basic scheme, year by year.
     pub incomes: Vec<YearIncome>,
-    /// Points Agirc-Arrco acquis, d'après le relevé.
+    /// Agirc-Arrco points earned, from the statement.
     pub agirc_arrco_points: Option<f64>,
     pub other: Vec<OtherPension>,
     pub official: Vec<OfficialEstimate>,
-    /// Année du premier emploi (sans relevé : carrière supposée continue depuis).
+    /// Year of first job (without a statement: career assumed continuous since).
     pub career_start_year: Option<i32>,
-    /// Revenu annuel brut actuel, pour les années à venir (sinon : bulletins, puis budget).
+    /// Current gross annual income, for the years ahead (otherwise: payslips, then budget).
     pub annual_income_cents: Option<Cents>,
-    /// Fonctionnaire : traitement indiciaire brut mensuel (hors primes).
+    /// Civil servant: gross monthly traitement indiciaire (index-based salary, excluding bonuses).
     pub civil_servant_monthly_cents: Option<Cents>,
-    /// Âge d'arrêt de l'activité, en mois (sinon : l'âge de départ).
+    /// Age at which work stops, in months (otherwise: the retirement age).
     pub stop_age_months: Option<u32>,
-    /// Âge de départ choisi, en mois (sinon : le premier âge du taux plein).
+    /// Chosen retirement age, in months (otherwise: the first full-rate age).
     pub claim_age_months: Option<u32>,
-    /// Enfants eus ou élevés (sinon : les enfants du foyer).
+    /// Children had or raised (otherwise: the household's children).
     pub children: Option<u32>,
-    /// Déjà retraité : pension nette mensuelle versée aujourd'hui, tous régimes.
-    /// Ancienne saisie, gardée en repli : la pension se lit dans le budget
-    /// (ligne « Pension, retraite » de la personne), source unique.
+    /// Already retired: net monthly pension paid today, all schemes.
+    /// Legacy input, kept as a fallback: the pension is read from the budget
+    /// (the person's "Pension, retraite" line), single source of truth.
     pub current_pension_cents: Option<Cents>,
-    /// La situation a été choisie (réponse à « Touches-tu déjà ta retraite ? »
-    /// ou choix dans la liste) : on ne repose plus la question.
+    /// The status has been chosen (answer to "Touches-tu déjà ta retraite ?"
+    /// or picked from the list): we don't ask the question again.
     pub status_confirmed: bool,
     pub note: String,
 }
@@ -124,63 +130,66 @@ impl Record {
     }
 }
 
-/// Ce que Thunes sait par ailleurs, utile à l'estimation.
+/// What Thunes knows otherwise, useful for the estimate.
 #[derive(Debug, Clone, Default)]
 pub struct Context {
     pub birth: Option<NaiveDate>,
     pub today: NaiveDate,
-    /// Brut des bulletins par année : (total en centimes, nombre de mois).
+    /// Payslip gross per year: (total in cents, number of months).
     pub payslip_years: BTreeMap<i32, (Cents, u32)>,
-    /// Brut annuel des 12 derniers mois de bulletins (annualisé), s'il y en a au moins 3.
+    /// Annual gross of the last 12 months of payslips (annualised), if there are at least 3.
     pub payslip_trailing_gross: Option<Cents>,
-    /// Salaire net versé mensuel du budget (repli sans bulletins).
+    /// Monthly net salary paid, from the budget (fallback without payslips).
     pub budget_net_monthly: Option<Cents>,
-    /// Pension nette versée mensuelle du budget (lignes « Pension, retraite »
-    /// de la personne) : la pension d'un retraité, saisie une seule fois.
+    /// Monthly net pension paid, from the budget (the person's "Pension, retraite"
+    /// lines): a retiree's pension, entered only once.
     pub budget_pension_monthly: Option<Cents>,
-    /// Enfants du foyer.
+    /// Children in the household.
     pub children: u32,
-    /// Inflation supposée pour les années non publiées.
+    /// Assumed inflation for years not yet published.
     pub inflation: f64,
 }
 
-// ------------------------------------------------------------------ résultats
+// ------------------------------------------------------------------ results
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Confidence {
-    /// Estimation officielle reprise ou étalon.
-    Officielle,
-    /// Relevé de carrière renseigné.
-    Releve,
-    /// Bulletins de paie ou carrière supposée : ordre de grandeur.
-    Approximative,
+    /// Official estimate reused or used as benchmark.
+    #[serde(rename = "officielle")]
+    Official,
+    /// Career statement filled in.
+    #[serde(rename = "releve")]
+    Statement,
+    /// Payslips or assumed career: order of magnitude.
+    #[serde(rename = "approximative")]
+    Approximate,
 }
 
-/// Pension pour un âge de départ.
+/// Pension for a retirement age.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Claim {
     pub age_months: u32,
     pub date: NaiveDate,
-    /// Trimestres au départ, tous régimes.
+    /// Quarters at retirement, all schemes.
     pub quarters: u32,
-    /// Trimestres manquants pour le taux plein (décote), au plus 20.
+    /// Quarters missing for the full rate (décote, early-retirement penalty), at most 20.
     pub decote_quarters: u32,
-    /// Trimestres de surcote.
+    /// Surcote (late-retirement bonus) quarters.
     pub surcote_quarters: u32,
     pub full_rate: bool,
-    /// Montants mensuels bruts, euros d'aujourd'hui.
+    /// Gross monthly amounts, today's euros.
     pub base_gross_cents: Cents,
     pub complementary_gross_cents: Cents,
     pub other_gross_cents: Cents,
     pub gross_cents: Cents,
-    /// Net de prélèvements sociaux (taux normal), avant impôt sur le revenu.
+    /// Net of social contributions (standard rate), before income tax.
     pub net_cents: Cents,
-    /// Montant repris tel quel d'une estimation officielle.
+    /// Amount taken as-is from an official estimate.
     pub official: bool,
 }
 
-/// Une donnée qui améliorerait l'estimation, et où la saisir.
+/// A piece of data that would improve the estimate, and where to enter it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Missing {
     pub field: &'static str,
@@ -192,53 +201,56 @@ pub struct Estimate {
     pub person_id: i64,
     pub legal_age_months: u32,
     pub required_quarters: u32,
-    /// Trimestres acquis à ce jour (fin de l'année dernière + bulletins depuis).
+    /// Quarters earned to date (end of last year + payslips since).
     pub quarters_now: u32,
-    /// D'où viennent les trimestres : « relevé », « bulletins », « supposés ».
+    /// Where the quarters come from: "relevé" (statement), "bulletins" (payslips), "supposés" (assumed).
     pub quarters_source: &'static str,
-    /// Salaire annuel moyen des 25 meilleures années (plafonné), euros d'aujourd'hui.
+    /// Average annual salary of the 25 best years (capped), today's euros.
     pub average_income_cents: Cents,
     pub years_counted: u32,
     pub agirc_arrco_points_now: Option<f64>,
-    /// Revenu annuel brut retenu pour les années à venir, et sa source.
+    /// Gross annual income used for the years ahead, and its source.
     pub future_income_cents: Option<Cents>,
     pub future_income_source: &'static str,
-    /// Âge d'arrêt de l'activité retenu.
+    /// Age at which work stops, as used.
     pub stop_age_months: u32,
-    /// Premier âge où le taux plein est atteint en travaillant jusque-là.
+    /// First age at which the full rate is reached by working until then.
     pub full_rate_age_months: u32,
-    /// Départs possibles (âge légal, chaque année jusqu'à 67 ans, taux plein).
+    /// Possible retirements (legal age, every year up to 67, full rate).
     pub claims: Vec<Claim>,
-    /// Départ retenu pour les projections.
+    /// Retirement used for projections.
     pub chosen: Claim,
-    /// Pension nette ÷ salaire net actuel.
+    /// Net pension ÷ current net salary.
     pub replacement_rate: Option<f64>,
-    /// Facteur d'ajustement sur l'estimation officielle (1 = aucun).
+    /// Adjustment factor from the official estimate (1 = none).
     pub calibration: Option<f64>,
     pub confidence: Confidence,
     pub notes: Vec<String>,
     pub missing: Vec<Missing>,
     pub already_retired: bool,
-    /// Retraité : d'où vient la pension versée.
+    /// Retiree: where the pension paid comes from.
     pub pension_source: PensionSource,
 }
 
-/// D'où vient la pension d'une personne déjà retraitée.
+/// Where an already-retired person's pension comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PensionSource {
-    /// Pas encore retraité.
+    /// Not retired yet.
     #[default]
-    Aucune,
-    /// Ligne « Pension, retraite » du budget (source unique).
+    #[serde(rename = "aucune")]
+    NotRetired,
+    /// "Pension, retraite" budget line (single source of truth).
     Budget,
-    /// Ancienne saisie de la page Retraite, à reporter dans le budget.
-    Saisie,
-    /// Retraité sans montant connu.
-    Inconnue,
+    /// Legacy input from the Retraite page, to be moved into the budget.
+    #[serde(rename = "saisie")]
+    Entered,
+    /// Retired with no known amount.
+    #[serde(rename = "inconnue")]
+    Unknown,
 }
 
-// ------------------------------------------------------------------ calcul
+// ------------------------------------------------------------------ computation
 
 fn add_months(d: NaiveDate, m: u32) -> NaiveDate {
     d.checked_add_months(Months::new(m)).unwrap_or(d)
@@ -254,15 +266,15 @@ fn c(x: f64) -> Cents {
     x.round() as Cents
 }
 
-/// Revalorise un montant de l'année `year` en euros d'aujourd'hui.
+/// Uprates an amount from year `year` into today's euros.
 fn revalue(cents: f64, year: i32, today: NaiveDate, inflation: f64) -> f64 {
     (year..today.year()).fold(cents, |v, y| {
         v * (1.0 + crate::salary::inflation_of(y, inflation).0)
     })
 }
 
-/// Trimestres validés par le revenu d'une année (200 heures au Smic avant 2014,
-/// 150 depuis).
+/// Quarters credited by a year's income (200 hours at the Smic (minimum wage)
+/// before 2014, 150 since).
 fn quarters_for(income: f64, pass_of_year: f64, year: i32) -> u32 {
     if income <= 0.0 {
         return 0;
@@ -276,14 +288,14 @@ fn points_for(income: f64, pass_value: f64) -> f64 {
     (t1 * AGIRC_ARRCO_RATE_T1 + t2 * AGIRC_ARRCO_RATE_T2) / 100.0 / AGIRC_ARRCO_POINT_PRICE
 }
 
-/// Une année de carrière : revenu plafonné au PASS et PASS, en euros d'aujourd'hui.
+/// One career year: income capped at the PASS (annual social security ceiling) and PASS, in today's euros.
 #[derive(Debug, Clone, Copy)]
 struct Year {
     capped: f64,
     quarters: u32,
 }
 
-/// Carrière passée, figée (tout ce qui précède le 1er janvier de cette année).
+/// Past career, frozen (everything before 1 January of this year).
 struct Past {
     years: BTreeMap<i32, Year>,
     quarters: u32,
@@ -306,13 +318,13 @@ fn past(rec: &Record, ctx: &Context) -> Past {
         }
     }
     let from_statement: Vec<i32> = nominal.keys().copied().collect();
-    // Les bulletins complètent les années que le relevé ne couvre pas.
+    // Payslips fill in the years the statement doesn't cover.
     for (y, (gross, _)) in &ctx.payslip_years {
         if *y < this_year && !nominal.contains_key(y) {
             nominal.insert(*y, (*gross as f64, None));
         }
     }
-    // Carrière supposée continue depuis le premier emploi, au niveau de la première année connue.
+    // Career assumed continuous since the first job, at the level of the first known year.
     if let Some(start) = rec.career_start_year {
         let first_known = nominal.keys().next().copied();
         let fill_until = first_known.unwrap_or(this_year);
@@ -322,7 +334,7 @@ fn past(rec: &Record, ctx: &Context) -> Past {
         if let Some(level) = level_real {
             for y in start..fill_until {
                 if y < this_year {
-                    // Revenu de l'époque équivalent au même pouvoir d'achat.
+                    // Income of the time equivalent to the same purchasing power.
                     let back = revalue(1.0, y, today, ctx.inflation);
                     nominal.entry(y).or_insert((level / back, Some(4)));
                 }
@@ -343,7 +355,7 @@ fn past(rec: &Record, ctx: &Context) -> Past {
             )
         })
         .collect();
-    // Trimestres : le relevé (jusqu'à la fin de l'année qui précède sa date), puis les années suivantes.
+    // Quarters: the statement (up to the end of the year before its date), then the following years.
     let (quarters, source) = match rec.quarters {
         Some(q) => (
             q + years
@@ -363,7 +375,7 @@ fn past(rec: &Record, ctx: &Context) -> Past {
             },
         ),
     };
-    let salaried = rec.status == Status::Salarie || rec.status == Status::Retraite;
+    let salaried = rec.status == Status::Employee || rec.status == Status::Retired;
     let points = match rec.agirc_arrco_points {
         Some(p) => Some(
             p + years
@@ -372,7 +384,7 @@ fn past(rec: &Record, ctx: &Context) -> Past {
                 .sum::<f64>(),
         ),
         None if salaried && !years.is_empty() => {
-            // Points recalculés sur les revenus revalorisés (PASS d'aujourd'hui) : ordre de grandeur.
+            // Points recomputed on uprated income (today's PASS): order of magnitude.
             let now_pass = pass(this_year) as f64;
             Some(
                 nominal
@@ -393,15 +405,15 @@ fn past(rec: &Record, ctx: &Context) -> Past {
     }
 }
 
-/// Revenu annuel brut pour les années à venir (euros d'aujourd'hui) et sa source.
+/// Gross annual income for the years ahead (today's euros) and its source.
 fn future_income(rec: &Record, ctx: &Context) -> (Option<Cents>, &'static str) {
-    if matches!(rec.status, Status::SansActivite | Status::Retraite) {
+    if matches!(rec.status, Status::NotWorking | Status::Retired) {
         return (None, "aucun");
     }
-    if rec.status == Status::Fonctionnaire
+    if rec.status == Status::CivilServant
         && let Some(t) = rec.civil_servant_monthly_cents
     {
-        // Le traitement indiciaire compte pour les trimestres ; les primes s'ajoutent (RAFP, non estimé).
+        // The traitement indiciaire counts for quarters; bonuses come on top (RAFP, not estimated).
         return (
             Some(rec.annual_income_cents.unwrap_or(t * 12)),
             "traitement",
@@ -410,7 +422,7 @@ fn future_income(rec: &Record, ctx: &Context) -> (Option<Cents>, &'static str) {
     if let Some(x) = rec.annual_income_cents {
         return (Some(x), "saisi");
     }
-    if rec.status == Status::Salarie {
+    if rec.status == Status::Employee {
         if let Some(x) = ctx.payslip_trailing_gross {
             return (Some(x), "bulletins");
         }
@@ -421,13 +433,13 @@ fn future_income(rec: &Record, ctx: &Context) -> (Option<Cents>, &'static str) {
     (None, "inconnu")
 }
 
-/// Droits accumulés jusqu'à l'arrêt de l'activité.
+/// Entitlements accrued until work stops.
 struct Accrual {
     quarters: u32,
-    /// Revenus annuels plafonnés (euros d'aujourd'hui), passés et futurs.
+    /// Capped annual incomes (today's euros), past and future.
     capped: Vec<f64>,
     points: Option<f64>,
-    /// Date où la durée exigée est atteinte, si elle l'est.
+    /// Date on which the required duration is reached, if it is.
     reach_required: Option<NaiveDate>,
 }
 
@@ -458,7 +470,7 @@ fn accrue(
             let earned = income * months as f64 / 12.0;
             let q = quarters_for(earned, now_pass, y);
             if reach.is_none() && quarters + q >= required && q > 0 {
-                // Un trimestre est validé dès que le revenu cumulé de l'année atteint le seuil.
+                // A quarter is credited as soon as the year's cumulative income reaches the threshold.
                 let needed = (required - quarters) as f64;
                 let month =
                     (needed * QUARTER_SHARE_OF_PASS * now_pass / (income / 12.0)).ceil() as u32;
@@ -466,7 +478,7 @@ fn accrue(
             }
             quarters += q;
             capped.push(earned.min(now_pass * months as f64 / 12.0).min(now_pass));
-            if rec.status == Status::Salarie {
+            if rec.status == Status::Employee {
                 *points.get_or_insert(0.0) += points_for(earned, now_pass * months as f64 / 12.0);
             }
             if months < 12 {
@@ -497,7 +509,7 @@ fn average_best(capped: &[f64]) -> (f64, u32) {
     }
 }
 
-/// Pension pour un départ à `claim_age` après un arrêt à `stop_age` (âges en mois).
+/// Pension for retiring at `claim_age` after stopping work at `stop_age` (ages in months).
 fn claim_at(
     birth: NaiveDate,
     past: &Past,
@@ -513,7 +525,7 @@ fn claim_at(
     let acc = accrue(past, future, rec, ctx, stop_date, required);
     let to_67 = FULL_RATE_AGE_MONTHS.saturating_sub(claim_age).div_ceil(3);
     let decote = required.saturating_sub(acc.quarters).min(to_67).min(20);
-    // Surcote : trimestres travaillés après l'âge légal ET après avoir atteint la durée exigée.
+    // Surcote: quarters worked after the legal age AND after reaching the required duration.
     let surcote = match acc.reach_required {
         Some(r) if future.is_some_and(|x| x > 0.0) => {
             let from = r.max(add_months(birth, legal)).max(ctx.today);
@@ -529,19 +541,19 @@ fn claim_at(
     };
     let prorata = (acc.quarters.min(required) as f64) / required as f64;
     let now_pass = pass(ctx.today.year()) as f64;
-    let base_annual = if rec.status == Status::Fonctionnaire {
+    let base_annual = if rec.status == Status::CivilServant {
         let t = rec.civil_servant_monthly_cents.unwrap_or(0) as f64 * 12.0;
         let rate = CIVIL_FULL_RATE * (1.0 - CIVIL_DECOTE_PER_QUARTER * decote as f64);
         t * rate * prorata * (1.0 + SURCOTE_PER_QUARTER * surcote as f64)
     } else {
         let (sam, _) = average_best(&acc.capped);
         let rate = BASE_FULL_RATE - BASE_DECOTE_PER_QUARTER * decote as f64;
-        // Le maximum (50 % du PASS) s'applique avant la surcote, qui s'ajoute au-dessus.
+        // The maximum (50% of the PASS) applies before the surcote, which is added on top.
         (sam * rate * prorata).min(now_pass * BASE_FULL_RATE)
             * (1.0 + SURCOTE_PER_QUARTER * surcote as f64)
     } * bonus;
-    // Agirc-Arrco : coefficient d'anticipation sans taux plein (1 % par trimestre manquant
-    // les 12 premiers, puis 1,25 %, soit 22 % au plus).
+    // Agirc-Arrco: early-retirement coefficient without full rate (1% per missing quarter
+    // for the first 12, then 1.25%, i.e. 22% at most).
     let aa_coef = 1.0 - (decote.min(12) as f64 * 0.01 + decote.saturating_sub(12) as f64 * 0.0125);
     let compl_annual =
         acc.points.unwrap_or(0.0) * AGIRC_ARRCO_POINT_VALUE * 100.0 * aa_coef * bonus;
@@ -566,7 +578,7 @@ fn claim_at(
     }
 }
 
-/// Net d'un montant officiel (brut converti au taux moyen des prélèvements).
+/// Net of an official amount (gross converted at the average contribution rate).
 fn official_net(o: &OfficialEstimate) -> Cents {
     if o.gross {
         c(o.monthly_cents as f64 * (1.0 - (BASE_SOCIAL_RATE + COMPLEMENTARY_SOCIAL_RATE) / 2.0))
@@ -586,7 +598,7 @@ fn scale(cl: &mut Claim, k: f64) {
     }
 }
 
-/// Premier âge (≥ âge légal) où la durée exigée est atteinte en travaillant jusque-là ; 67 ans au plus.
+/// First age (≥ legal age) at which the required duration is reached by working until then; 67 at most.
 fn full_rate_age(
     birth: NaiveDate,
     past: &Past,
@@ -607,13 +619,13 @@ fn full_rate_age(
     FULL_RATE_AGE_MONTHS
 }
 
-/// Estimation complète pour une personne. `None` sans date de naissance.
+/// Full estimate for a person. `None` without a birth date.
 pub fn estimate(rec: &Record, ctx: &Context) -> Option<Estimate> {
     estimate_inner(rec, ctx, None)
 }
 
-/// Pension si l'activité s'arrête à `stop` (projection d'indépendance financière) :
-/// départ à l'âge choisi, sinon au premier âge du taux plein compte tenu de cet arrêt.
+/// Pension if work stops at `stop` (financial independence projection):
+/// retirement at the chosen age, otherwise at the first full-rate age given that stop.
 pub fn claim_if_stopping(rec: &Record, ctx: &Context, stop: NaiveDate) -> Option<Claim> {
     let birth = ctx.birth?;
     let stop_age = months_between(birth, stop).max(0) as u32;
@@ -627,14 +639,14 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
     let mut notes = Vec::new();
     let mut missing = Vec::new();
 
-    // Déjà retraité : la pension versée est la référence.
-    if rec.status == Status::Retraite {
+    // Already retired: the pension paid is the reference.
+    if rec.status == Status::Retired {
         let (net, source) = match (ctx.budget_pension_monthly, rec.current_pension_cents) {
             (Some(b), _) => (b, PensionSource::Budget),
-            (None, Some(m)) => (m, PensionSource::Saisie),
-            (None, None) => (0, PensionSource::Inconnue),
+            (None, Some(m)) => (m, PensionSource::Entered),
+            (None, None) => (0, PensionSource::Unknown),
         };
-        if source == PensionSource::Inconnue {
+        if source == PensionSource::Unknown {
             missing.push(Missing {
                 field: "current_pension",
                 label: "Indique le montant de ta pension nette versée chaque mois : il ira dans ton budget, ton impôt et ton plan.".into(),
@@ -671,7 +683,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             chosen: claim,
             replacement_rate: None,
             calibration: None,
-            confidence: Confidence::Officielle,
+            confidence: Confidence::Official,
             notes,
             missing,
             already_retired: true,
@@ -685,7 +697,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
     let stop_rec = stop_override.or(rec.stop_age_months);
     let full = full_rate_age(birth, &p, future, rec, ctx, stop_rec);
 
-    // Âges proposés : âge légal, chaque anniversaire jusqu'à 67 ans, taux plein, âge choisi.
+    // Ages offered: legal age, each birthday up to 67, full rate, chosen age.
     let first = legal.max(age_now);
     let mut ages: Vec<u32> = vec![first, full];
     let mut a = first.div_ceil(12) * 12;
@@ -704,7 +716,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
         .map(|&a| claim_at(birth, &p, future, rec, ctx, a, stop_rec.unwrap_or(a)))
         .collect();
 
-    // Étalonnage sur l'estimation officielle la plus proche du départ retenu.
+    // Calibration on the official estimate closest to the chosen retirement.
     let mut calibration = None;
     let official = rec
         .official
@@ -712,7 +724,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
         .filter(|o| o.monthly_cents > 0)
         .min_by_key(|o| (o.age_months as i64 - chosen_age as i64).abs());
     if let Some(o) = official {
-        // L'estimation officielle suppose une activité poursuivie jusqu'au départ.
+        // The official estimate assumes work continues until retirement.
         let at = claim_at(
             birth,
             &p,
@@ -755,7 +767,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
         .cloned()
         .unwrap_or_else(|| claims[0].clone());
 
-    // Ce qui manque, ce qu'il faut savoir.
+    // What's missing, what to know.
     let has_statement = rec.quarters.is_some() || !rec.incomes.is_empty();
     if !has_statement && rec.official.is_empty() {
         missing.push(Missing {
@@ -763,10 +775,10 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             label: "Importe ton relevé de carrière (info-retraite.fr › Mon relevé de carrière) : trimestres et revenus exacts.".into(),
         });
     }
-    if future.is_none() && !matches!(rec.status, Status::SansActivite) && age_now < legal {
+    if future.is_none() && !matches!(rec.status, Status::NotWorking) && age_now < legal {
         missing.push(Missing {
-            field: if rec.status == Status::Fonctionnaire { "civil_servant" } else { "income" },
-            label: if rec.status == Status::Fonctionnaire {
+            field: if rec.status == Status::CivilServant { "civil_servant" } else { "income" },
+            label: if rec.status == Status::CivilServant {
                 "Indique ton traitement indiciaire brut mensuel (ligne « traitement brut » de ta fiche de paie).".into()
             } else {
                 "Indique ton revenu annuel brut actuel, ou ajoute tes bulletins de paie.".into()
@@ -783,26 +795,26 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             label: "Indique l'année de ton premier emploi.".into(),
         });
     }
-    if rec.status == Status::Salarie
+    if rec.status == Status::Employee
         && rec.agirc_arrco_points.is_none()
         && has_statement
         && rec.official.is_empty()
     {
         missing.push(Missing { field: "points", label: "Ajoute tes points Agirc-Arrco (relevé de carrière, partie « Retraite complémentaire »).".into() });
     }
-    if rec.status == Status::Independant && rec.other.is_empty() && rec.official.is_empty() {
+    if rec.status == Status::SelfEmployed && rec.other.is_empty() && rec.official.is_empty() {
         notes.push("Ta retraite complémentaire d'indépendant n'est pas calculée : ajoute son montant estimé (relevé ou simulateur info-retraite) dans « Autres régimes ».".into());
     }
-    if rec.status == Status::Fonctionnaire {
+    if rec.status == Status::CivilServant {
         notes.push("Les primes ne comptent pas pour la pension de base : elles alimentent la RAFP (retraite additionnelle), faible et non estimée ici.".into());
     }
     if p.quarters_source == "supposés" {
         notes.push("Carrière supposée complète depuis ton premier emploi : le relevé de carrière donnera les vrais trimestres (chômage, études, temps partiel…).".into());
     }
-    if chosen.full_rate && rec.status == Status::Salarie && chosen.complementary_gross_cents > 0 {
+    if chosen.full_rate && rec.status == Status::Employee && chosen.complementary_gross_cents > 0 {
         notes.push("La complémentaire Agirc-Arrco n'a plus de malus depuis décembre 2023 : partir au taux plein ne la réduit pas.".into());
     }
-    if rec.status != Status::Fonctionnaire
+    if rec.status != Status::CivilServant
         && chosen.base_gross_cents > 0
         && chosen.base_gross_cents < 900_00
         && chosen.full_rate
@@ -810,11 +822,11 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
         notes.push("Une petite pension de base au taux plein peut être relevée par le minimum contributif (environ 750 à 900 € par mois selon la durée cotisée).".into());
     }
     let confidence = if calibration.is_some() || chosen.official {
-        Confidence::Officielle
+        Confidence::Official
     } else if has_statement {
-        Confidence::Releve
+        Confidence::Statement
     } else {
-        Confidence::Approximative
+        Confidence::Approximate
     };
     let (sam, years_counted) = {
         let acc = accrue(
@@ -851,11 +863,11 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
         notes,
         missing,
         already_retired: false,
-        pension_source: PensionSource::Aucune,
+        pension_source: PensionSource::NotRetired,
     })
 }
 
-/// « 62 ans et 9 mois ».
+/// "62 ans et 9 mois" (62 years and 9 months).
 pub fn age_label(months: u32) -> String {
     let (y, m) = (months / 12, months % 12);
     if m == 0 {
@@ -865,15 +877,15 @@ pub fn age_label(months: u32) -> String {
     }
 }
 
-// ------------------------------------------------------------------ foyer
+// ------------------------------------------------------------------ household
 
-/// Pension d'une personne, telle que l'utilisent les projections et le FIRE.
+/// A person's pension, as used by projections and FIRE.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PensionStream {
     pub person_id: i64,
-    /// Début du versement.
+    /// Payments start.
     pub start: NaiveDate,
-    /// Net mensuel, euros d'aujourd'hui.
+    /// Monthly net, today's euros.
     pub monthly_net_cents: Cents,
     pub age_months: u32,
     pub confidence: Confidence,
@@ -891,12 +903,12 @@ impl PensionStream {
     }
 }
 
-/// Pension de chaque personne selon l'année où elle cesse de travailler, pour
-/// l'indépendance financière : `(année d'arrêt, flux)`, de cette année à +45 ans.
+/// Each person's pension depending on the year they stop working, for
+/// financial independence: `(stop year, stream)`, from this year to +45 years.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PensionPlan {
     pub person_id: i64,
-    /// Départ prévu en travaillant jusque-là (référence).
+    /// Planned retirement working until then (reference).
     pub planned: PensionStream,
     pub if_stopping: Vec<(i32, PensionStream)>,
 }
@@ -934,7 +946,7 @@ pub fn plan(rec: &Record, ctx: &Context) -> Option<PensionPlan> {
 }
 
 impl PensionPlan {
-    /// Flux si l'activité s'arrête l'année `year` (au-delà du départ prévu : le départ prévu).
+    /// Stream if work stops in year `year` (beyond the planned retirement: the planned retirement).
     pub fn stopping_in(&self, year: i32) -> &PensionStream {
         self.if_stopping
             .iter()
@@ -944,10 +956,10 @@ impl PensionPlan {
     }
 }
 
-/// Capital nécessaire à une date pour couvrir des dépenses annuelles
-/// `spending` (euros d'aujourd'hui) indéfiniment, quand des pensions prennent
-/// le relais : dépenses entières jusqu'au premier départ, puis la part non
-/// couverte, et la règle de retrait au-delà du dernier départ.
+/// Capital needed at a date to cover annual spending `spending` (today's
+/// euros) indefinitely, when pensions take over: full spending until the first
+/// retirement, then the uncovered share, and the withdrawal rule beyond the
+/// last retirement.
 pub fn required_capital(
     spending: f64,
     withdrawal_rate: f64,

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { flushSync } from "svelte";
   import DateField from "./DateField.svelte";
-  // Budget › Opérations : la liste de tout l'historique, filtrable, avec
-  // catégories et notes modifiables. Les graphiques sont dans « Vue d'ensemble ».
+  // Budget › Opérations: the list of the whole history, filterable, with
+  // editable categories and notes. The charts are in "Vue d'ensemble".
   import {
     api,
     errorMessage,
@@ -60,7 +60,7 @@
   let maxEuros = $state("");
   let includeInternal = $state(false);
   let sort = $state<NonNullable<OperationFilter["sort"]>>("date_desc");
-  /** Étiquette filtrée (vide = toutes). */
+  /** Filtered tag (empty = all). */
   let tag = $state("");
   let offset = $state(0);
 
@@ -69,9 +69,9 @@
   let loading = $state(false);
   let selected = $state<Set<number>>(new Set());
   /**
-   * Liste des catégories construite seulement pour le menu qu'on ouvre : 100
-   * lignes × 40 choix faisaient 4 000 éléments à dessiner à chaque page (voir
-   * l'audit de performances). Fermé, un menu ne contient que sa valeur.
+   * Category list built only for the menu being opened: 100
+   * rows × 40 choices made 4,000 elements to draw on each page (see
+   * the performance audit). When closed, a menu only contains its value.
    */
   let armed = $state<number | null>(null);
   function arm(id: number) {
@@ -79,16 +79,16 @@
   }
   const choiceLabels = $derived(new Map(ruleGroups().flatMap((g) => g.choices.map((c) => [c.value, c.label] as [string, string]))));
   let bulkCategory = $state("");
-  /** Règle proposée après le 2e reclassement identique, montrée sous la liste. */
+  /** Rule suggested after the 2nd identical recategorisation, shown below the list. */
   let rulePrompt = $state<RuleSuggestion | null>(null);
   /**
-   * Règle ouverte dans l'éditeur (index null = nouvelle). Un seul éditeur pour
-   * toute la page : panneau des règles, lignes, sélection et suggestions.
+   * Rule open in the editor (index null = new). A single editor for
+   * the whole page: rules panel, rows, selection and suggestions.
    */
   let ruleEdit = $state<{ index: number | null; rule: Partial<CategoryRule> } | null>(null);
-  /** Les règles de l'utilisateur (une seule liste, celle du profil). */
+  /** The user's rules (a single list, the profile's). */
   let rules = $state<CategoryRule[]>([]);
-  /** Panneau « Règles de classement » ouvert. */
+  /** "Règles de classement" (categorisation rules) panel open. */
   let rulesOpen = $state(false);
   let rulesEl = $state<HTMLElement | null>(null);
   async function loadRules() {
@@ -110,13 +110,13 @@
     rulesOpen = true;
     setTimeout(() => rulesEl?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
   }
-  // Arrivée par « Ouvrir mes règles » (Réglages, aide, palette) : panneau ouvert.
+  // Arriving via "Ouvrir mes règles" (Settings, help, palette): panel open.
   $effect(() => {
     if (nav.anchor !== "regles") return;
     nav.anchor = null;
     showRules();
   });
-  // Règle gardée en brouillon (« À faire › À reprendre ») : rouverte dans l'éditeur.
+  // Rule kept as a draft ("À faire › À reprendre"): reopened in the editor.
   async function resumeRule(kind: string) {
     const id = kind.split(":")[1];
     if (id === "new") {
@@ -127,7 +127,7 @@
     const i = Number(id);
     const r = rules[i];
     if (r) editRule(i, r);
-    else await api.deleteDraft(kind); // la règle n'existe plus
+    else await api.deleteDraft(kind); // the rule no longer exists
   }
   $effect(() => {
     const r = nav.resume;
@@ -157,7 +157,7 @@
   let reviewMsg = $state("");
   let filtersEl = $state<HTMLElement | null>(null);
 
-  // Filtre posé depuis un autre écran (catégorie, mois, tiers…).
+  // Filter set from another screen (category, month, payee…).
   let appliedKey = -1;
   $effect(() => {
     const k = nav.opsPresetKey;
@@ -178,7 +178,7 @@
     direction = "tout";
     minEuros = maxEuros = "";
     offset = 0;
-    // Arrivé avec une recherche ou un filtre : on montre les résultats, pas la boîte « À revoir » au-dessus.
+    // Arrived with a search or a filter: show the results, not the "À revoir" box above.
     setTimeout(() => filtersEl?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
   });
 
@@ -230,8 +230,8 @@
     };
   }
 
-  // Imports mal lus par une ancienne version (export CSV BoursoBank en
-  // français) : montants faux, à retirer puis réimporter.
+  // Imports misread by an old version (BoursoBank CSV export in
+  // French): wrong amounts, to remove then re-import.
   let misread = $state<MisreadImport[]>([]);
   let misreadBusy = $state(false);
   let misreadDone = $state<string[]>([]);
@@ -262,10 +262,10 @@
     }
   }
 
-  // Opérations à venir (moteur unique du solde prévu : opérations permanentes et
-  // séries détectées), en grisé en haut de la liste quand elle part d'aujourd'hui.
+  // Upcoming transactions (single engine for the forecast balance: standing orders and
+  // detected series), greyed out at the top of the list when it starts from today.
   let events = $state<ForecastEvent[]>([]);
-  /** Libellés fréquents sans catégorie, pour le panneau des règles. */
+  /** Frequent labels without a category, for the rules panel. */
   let unknownLabels = $state<{ label: string; count: number; total_cents: number }[]>([]);
   $effect(() => {
     void version;
@@ -286,7 +286,7 @@
       .filter((e) => direction === "tout" || (direction === "credits") === e.amount_cents > 0)
       .filter((e) => !t || e.label.toLowerCase().includes(t));
   });
-  /** Les plus proches d'abord : 6 par défaut, toutes sur demande ; la plus lointaine en haut. */
+  /** Nearest first: 6 by default, all on request; the furthest at the top. */
   let allUpcoming = $state(false);
   const shownUpcoming = $derived((allUpcoming ? upcoming : upcoming.slice(0, 6)).slice().reverse());
 
@@ -306,7 +306,7 @@
     }
   }
 
-  // Un seul chargement par changement : la recherche texte attend la fin de la frappe.
+  // A single load per change: the text search waits until typing ends.
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastText = "";
   $effect(() => {
@@ -328,14 +328,14 @@
     selected = new Set();
   }
 
-  // Effacer : la recherche seule (✕ ou Échap), ou tous les filtres d'un coup.
+  // Clear: the search alone (✕ or Escape), or all filters at once.
   let searchEl = $state<HTMLInputElement | null>(null);
   function clearSearch() {
     text = "";
     resetPage();
     searchEl?.focus();
   }
-  /** Un filtre s'écarte de l'arrivée sur la page (12 mois, tout, plus récentes d'abord). */
+  /** A filter departs from the page's defaults on arrival (12 months, everything, newest first). */
   const filtered = $derived(
     period !== "12m" || !!text || accountIds.length > 0 || !!category || direction !== "tout" || !!minEuros.trim() ||
       !!maxEuros.trim() || includeInternal || !!tag || sort !== "date_desc",
@@ -355,11 +355,11 @@
     resetPage();
   }
 
-  /** Motif proposé pour une règle : début du bénéficiaire, sinon du libellé. */
+  /** Pattern suggested for a rule: start of the payee, otherwise of the label. */
   const suggestFor = (o: OperationRow) => suggestPattern((o.counterparty && o.counterparty.trim()) || o.label);
   const kindText = (k: MatchKind) => MATCH_KINDS.find((m) => m.value === k)?.label ?? k;
 
-  /** Ouvre l'éditeur de règle pré-rempli d'après une opération. */
+  /** Opens the rule editor prefilled from a transaction. */
   function newRuleFrom(o: OperationRow | undefined, categoryKey: string) {
     const s = o ? suggestFor(o) : { pattern: "", kind: "contient" as MatchKind };
     editRule(null, {
@@ -369,7 +369,7 @@
       custom: categoryKey ? keyToCustom(categoryKey) : null,
     });
   }
-  /** « + règle » sur une ligne : le libellé, le sens et la catégorie actuelle (si connue). */
+  /** "+ règle" on a row: the label, the direction and the current category (if known). */
   function ruleFromRow(o: OperationRow) {
     const known = o.category_key !== "inconnu" && o.category_key !== "ventilee" && !o.parts?.length;
     newRuleFrom(o, known ? o.category_key : "");
@@ -380,7 +380,7 @@
       await api.setOperationsCategory(ids, key || null);
       ruleMsg = "";
       rulePrompt = null;
-      // Le classement apprend : dès le 2e reclassement identique, une règle est proposée.
+      // Categorisation learns: from the 2nd identical recategorisation, a rule is suggested.
       if (key && ids.length === 1) {
         const review = await api.operationsReview(scope ? ($state.snapshot(scope) as Scope) : null);
         rulePrompt = review.suggestions.find((s) => s.ids.includes(ids[0])) ?? null;
@@ -448,11 +448,11 @@
     }
   }
 
-  // Ventilation : un éditeur ouvert sous la ligne de l'opération.
+  // Split: an editor open below the transaction's row.
   let splitting = $state<number | null>(null);
-  /** Opération pour laquelle on crée une catégorie personnalisée (« + Nouvelle catégorie… »). */
+  /** Transaction for which a custom category is being created ("+ Nouvelle catégorie…"). */
   let creatingFor = $state<number | null>(null);
-  /** Rangement proposé : la catégorie actuelle si c'est une dépense ou un revenu, sinon selon le sens. */
+  /** Suggested placement: the current category if it is an expense or income, otherwise based on the direction. */
   function parentFor(o: OperationRow) {
     const k = o.category_key.startsWith("perso:") ? ruleValue(keyToCategory(o.category_key)) : o.category_key;
     if (k.startsWith("depense:") || k.startsWith("revenu:")) return k;
@@ -483,7 +483,7 @@
     onChanged();
   }
 
-  // Étiquettes : ajout sur une opération ou sur la sélection.
+  // Tags: add on a transaction or on the selection.
   let tagging = $state<number | "bulk" | null>(null);
   let tagDraft = $state("");
   const tagOptions = $derived((data?.all_tags ?? []).map((t) => ({ label: t })));
@@ -518,7 +518,7 @@
     renaming = false;
     resetPage();
   }
-  // Renommer ou supprimer l'étiquette filtrée, sur toutes les opérations.
+  // Rename or delete the filtered tag, across all transactions.
   let renaming = $state(false);
   let renameDraft = $state("");
   async function renameTag(to: string) {
@@ -545,7 +545,7 @@
     selected = s;
   }
 
-  /** Exporte toutes les opérations du filtre (pas seulement la page affichée). */
+  /** Exports all transactions matching the filter (not just the displayed page). */
   async function exportCsv() {
     try {
       const all = await api.operationsOverview(scope ? ($state.snapshot(scope) as Scope) : null, filter(false));
@@ -573,16 +573,16 @@
 
   const monthLabel = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
   const pages = $derived(data ? Math.ceil(data.total / PAGE) : 0);
-  /** Comptes avec des mois sans aucune opération : des relevés manquent sans doute. */
+  /** Accounts with months without any transaction: statements are probably missing. */
   const gaps = $derived((data?.coverage ?? []).filter((c) => c.gaps.length));
-  /** Ne voir que l'argent reçu non classé (remboursements probables). */
+  /** Show only uncategorised money received (probable refunds). */
   function showUnknownCredits() {
     category = "_aucune";
     direction = "credits";
     resetPage();
   }
-  // Mois sans relevé : un compte sans aucun mouvement n'a pas de relevé ; noté
-  // une fois, le mois n'est plus signalé (même moteur que « À faire »).
+  // Months without a statement: an account with no movement at all has no statement; once
+  // noted, the month is no longer flagged (same engine as "À faire").
   let quietOpen = $state(false);
   let quietBusy = $state(false);
   let quietMsg = $state<{ text: string; account: number; months: string[]; quiet: boolean } | null>(null);
@@ -618,7 +618,7 @@
     await setQuiet(m.account, m.months, !m.quiet);
     quietMsg = null;
   }
-  // Noté depuis « À faire » : la liste se met à jour.
+  // Noted from "À faire": the list updates.
   let quietSeen = gaps_state.quietVersion;
   $effect(() => {
     const v = gaps_state.quietVersion;
@@ -972,7 +972,7 @@
               </td>
               <td class="num strong" class:pos={o.amount_cents > 0}>
                 {#if o.native}
-                  <!-- Compte en devise : montant d'origine, puis son équivalent au taux BCE du jour de l'opération. -->
+                  <!-- Foreign-currency account: original amount, then its equivalent at the ECB rate on the transaction date. -->
                   {moneyIn(o.native.cents, o.native.currency)}
                   <small class="muted native" title="Converti au taux de référence BCE du {date(o.date)}">≈ {money(o.amount_cents)}</small>
                 {:else}{money(o.amount_cents)}{/if}

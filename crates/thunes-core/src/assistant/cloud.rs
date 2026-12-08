@@ -1,43 +1,43 @@
-//! Assistant avec le compte Claude ou ChatGPT de l'utilisateur.
+//! Assistant using the user's Claude or ChatGPT account.
 //!
-//! Thunes lance le programme officiel déjà installé et connecté sur
-//! l'ordinateur (Claude Code `claude -p`, ou Codex `codex exec`), sans aucun
-//! de leurs outils : le modèle ne peut ni lire de fichier, ni lancer de
-//! commande, ni aller sur internet. Il demande à Thunes les données dont il a
-//! besoin par un petit protocole texte (un objet JSON), Thunes les lit avec
-//! les mêmes outils que l'assistant local, puis relance le programme avec les
-//! résultats. Seules les données demandées pour la question partent.
+//! Thunes launches the official program already installed and signed in on
+//! the computer (Claude Code `claude -p`, or Codex `codex exec`), without any
+//! of their tools: the model can neither read a file, nor run a
+//! command, nor go on the internet. It asks Thunes for the data it
+//! needs through a small text protocol (a JSON object), Thunes reads it with
+//! the same tools as the local assistant, then relaunches the program with the
+//! results. Only the data requested for the question is sent out.
 //!
-//! Ce module est pur : consignes, message envoyé, lecture de la réponse.
+//! This module is pure: instructions, message sent, parsing of the reply.
 
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 
 use super::{TOOLS, parameters};
 
-/// Une demande d'outil du modèle.
+/// A tool request from the model.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Call {
     pub name: String,
     pub arguments: Value,
 }
 
-/// Ce que le modèle a répondu.
+/// What the model replied.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
-    /// Il veut d'abord lire des données.
+    /// It first wants to read some data.
     Tools(Vec<Call>),
-    /// Réponse finale à montrer.
+    /// Final answer to show.
     Answer(String),
 }
 
-/// Outils proposés : ceux de l'assistant local, sauf la calculatrice (ces
-/// modèles calculent bien, et chaque nombre reste contrôlé après coup).
+/// Offered tools: those of the local assistant, except the calculator (these
+/// models compute well, and every number is still checked afterwards).
 fn offered() -> impl Iterator<Item = &'static super::Tool> {
     TOOLS.iter().filter(|t| t.name != "calculer")
 }
 
-/// Consignes (remplacent celles du programme : pas d'outils de code).
+/// Instructions (replace the program's own: no coding tools).
 pub fn system_prompt(today: NaiveDate) -> String {
     let mut tools = String::new();
     for t in offered() {
@@ -76,16 +76,16 @@ Règles :\n\
     )
 }
 
-/// Un échange déjà fait dans cette question : demandes et résultats lus.
+/// An exchange already made for this question: requests and results read.
 #[derive(Debug, Clone)]
 pub struct Exchange {
     pub calls: Vec<Call>,
-    /// Résultat (déjà raccourci) de chaque demande, dans le même ordre.
+    /// Result (already shortened) of each request, in the same order.
     pub results: Vec<String>,
 }
 
-/// Message envoyé au programme : conversation précédente, question, données
-/// déjà lues. `last` : plus de lecture possible, il faut répondre.
+/// Message sent to the program: previous conversation, question, data
+/// already read. `last`: no more reads allowed, it must answer.
 pub fn prompt(
     history: &[(String, String)],
     question: &str,
@@ -122,7 +122,7 @@ pub fn prompt(
     p
 }
 
-/// Premier objet JSON équilibré d'un texte (le modèle l'entoure parfois de ```json).
+/// First balanced JSON object in a text (the model sometimes wraps it in ```json).
 fn first_object(text: &str) -> Option<Value> {
     let bytes = text.as_bytes();
     let mut start = None;
@@ -154,7 +154,7 @@ fn first_object(text: &str) -> Option<Value> {
                     if let Ok(v) = serde_json::from_str::<Value>(&text[s..=i]) {
                         return Some(v);
                     }
-                    // Pas du JSON valide : on cherche le suivant.
+                    // Not valid JSON: look for the next one.
                     start = None;
                 }
             }
@@ -164,7 +164,7 @@ fn first_object(text: &str) -> Option<Value> {
     None
 }
 
-/// Lit la réponse du modèle. Un texte libre est pris comme réponse finale.
+/// Parses the model's reply. Free text is taken as the final answer.
 pub fn parse(text: &str) -> Reply {
     let Some(v) = first_object(text) else {
         return Reply::Answer(text.trim().to_owned());
@@ -204,7 +204,7 @@ pub fn parse(text: &str) -> Reply {
     }
 }
 
-/// Vrai si l'outil est proposé à ces modèles.
+/// True if the tool is offered to these models.
 pub fn is_offered(name: &str) -> bool {
     offered().any(|t| t.name == name)
 }
@@ -214,7 +214,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lit_les_demandes_et_les_reponses() {
+    fn parses_requests_and_answers() {
         let t = "```json\n{\"outils\": [{\"nom\": \"operations\", \"arguments\": {\"texte\": \"loyer {x}\"}}, {\"nom\": \"patrimoine\"}]}\n```";
         assert_eq!(
             parse(t),
@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn consignes_et_message() {
+    fn instructions_and_message() {
         let p = system_prompt(NaiveDate::from_ymd_opt(2026, 12, 8).unwrap());
         assert!(p.contains("- patrimoine :") && p.contains("depense:restaurants"));
         assert!(!p.contains("- calculer"));

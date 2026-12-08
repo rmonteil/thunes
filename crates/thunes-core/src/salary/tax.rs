@@ -1,18 +1,18 @@
-//! Impôt sur le revenu : barème, quotient familial (avec son plafonnement),
-//! décote et tranche marginale.
+//! Income tax: progressive scale, quotient familial (with its cap),
+//! décote and marginal bracket.
 //!
-//! Sert à chiffrer les conseils (versement PER, intéressement placé, option
-//! barème des cryptos). Si l'avis d'impôt est saisi, ses chiffres font foi ;
-//! sinon c'est une estimation à partir des salaires, signalée comme telle.
+//! Used to quantify advice (PER contribution, invested intéressement, crypto
+//! progressive-scale option). If the tax notice is entered, its figures take
+//! precedence; otherwise it's an estimate from salaries, flagged as such.
 
 use crate::model::Cents;
 
-/// Barème 2026 (revenus 2025), loi de finances pour 2026 : limites hautes des
-/// tranches pour une part, en centimes, et taux. Barème, abattements de 10 %,
-/// plafonnement du quotient familial et décote vérifiés le 06/12/2026 dans la
-/// brochure pratique IR 2026 d'impots.gouv.fr (« Chiffres clés » et « Calcul de
-/// l'impôt »). Le barème des revenus 2026 viendra de la loi de finances 2027
-/// (le projet propose +2,1 % sur les tranches, pas encore voté).
+/// 2026 scale (2025 income), 2026 finance act: upper bounds of the brackets
+/// for one part, in cents, and rates. Scale, 10% allowances, quotient familial
+/// cap and décote checked on 06/12/2026 against the impots.gouv.fr brochure
+/// pratique IR 2026 ("Chiffres clés" and "Calcul de l'impôt"). The scale for
+/// 2026 income will come from the 2027 finance act (the bill proposes +2.1%
+/// on the brackets, not yet voted).
 pub const BRACKETS: [(Cents, f64); 5] = [
     (11_600_00, 0.0),
     (29_579_00, 0.11),
@@ -21,31 +21,31 @@ pub const BRACKETS: [(Cents, f64); 5] = [
     (Cents::MAX, 0.45),
 ];
 
-/// Abattement forfaitaire de 10 % pour frais professionnels, par personne et
-/// sur ses seuls salaires (revenus 2025, indexé de 0,9 %).
+/// Flat 10% allowance for professional expenses, per person and on their
+/// salaries only (2025 income, indexed by 0.9%).
 pub const PRO_ALLOWANCE_CAP_CENTS: Cents = 14_555_00;
 pub const PRO_ALLOWANCE_FLOOR_CENTS: Cents = 509_00;
 
-/// Abattement de 10 % sur les pensions et retraites (revenus 2025, déclarés en
-/// 2026) : plancher de 454 € par retraité, plafond de 4 439 € pour tout le foyer
-/// fiscal. Revenus 2024 : 450 € et 4 399 €, indexés de 0,9 % comme le barème
-/// (CGI art. 158-5-a ; impots.gouv.fr, page « Pensions de retraite » ; brochure
-/// pratique IR 2025 pour les montants 2024 ; vérifié le 05/12/2026).
+/// 10% allowance on pensions (2025 income, declared in 2026): floor of €454
+/// per retiree, cap of €4,439 for the whole tax household. 2024 income: €450
+/// and €4,399, indexed by 0.9% like the scale (CGI art. 158-5-a;
+/// impots.gouv.fr, "Pensions de retraite" page; brochure pratique IR 2025 for
+/// the 2024 amounts; checked on 05/12/2026).
 pub const PENSION_ALLOWANCE_CAP_CENTS: Cents = 4_439_00;
 pub const PENSION_ALLOWANCE_FLOOR_CENTS: Cents = 454_00;
 
-/// Plafonnement du quotient familial (revenus 2025) : avantage maximal par
-/// demi-part au-delà de la base (1 part seul, 2 parts en couple), et pour la
-/// part du premier enfant d'un parent isolé (case T).
+/// Quotient familial cap (2025 income): maximum benefit per half-part
+/// beyond the base (1 part single, 2 parts as a couple), and for the first
+/// child's part of a single parent (box T).
 pub const QF_HALF_PART_CAP_CENTS: Cents = 1_807_00;
 pub const QF_SINGLE_PARENT_CAP_CENTS: Cents = 4_262_00;
 
-/// Décote (revenus 2025) : 897 € seul, 1 483 € en couple, moins 45,25 % de l'impôt.
+/// Décote (2025 income): €897 single, €1,483 as a couple, minus 45.25% of the tax.
 pub const DECOTE_SINGLE_CENTS: Cents = 897_00;
 pub const DECOTE_COUPLE_CENTS: Cents = 1_483_00;
 pub const DECOTE_RATE: f64 = 0.4525;
 
-/// Revenu net imposable (après abattement de 10 %) des salaires d'une personne.
+/// Net taxable income (after the 10% allowance) from a person's salaries.
 pub fn taxable_from_salaries(net_taxable_cents: Cents) -> Cents {
     if net_taxable_cents <= 0 {
         return 0;
@@ -55,8 +55,8 @@ pub fn taxable_from_salaries(net_taxable_cents: Cents) -> Cents {
     (net_taxable_cents - allowance).max(0)
 }
 
-/// Revenu net imposable des pensions du foyer, après l'abattement de 10 % :
-/// plancher par retraité, plafond commun à tout le foyer fiscal.
+/// Net taxable income from the household's pensions, after the 10% allowance:
+/// floor per retiree, cap shared by the whole tax household.
 pub fn taxable_from_pensions(pensions_cents: &[Cents]) -> Cents {
     let total: Cents = pensions_cents.iter().map(|p| (*p).max(0)).sum();
     let allowance: Cents = pensions_cents
@@ -68,8 +68,8 @@ pub fn taxable_from_pensions(pensions_cents: &[Cents]) -> Cents {
     (total - allowance).max(0)
 }
 
-/// Impôt du barème pour un nombre de parts, sans plafonnement ni décote, et
-/// taux de la tranche atteinte.
+/// Progressive-scale tax for a number of parts, without cap or décote, and
+/// rate of the bracket reached.
 fn gross(taxable_cents: Cents, parts: f64) -> (f64, f64) {
     let parts = parts.max(1.0);
     let per_part = taxable_cents.max(0) as f64 / parts;
@@ -87,7 +87,7 @@ fn gross(taxable_cents: Cents, parts: f64) -> (f64, f64) {
     (tax * parts, marginal)
 }
 
-/// Foyer fiscal : nombre de parts, couple imposé ensemble, parent isolé (case T).
+/// Tax household: number of parts, couple taxed jointly, single parent (box T).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Household {
     pub parts: f64,
@@ -100,7 +100,7 @@ impl Household {
         if self.couple { 2.0 } else { 1.0 }
     }
 
-    /// Avantage maximal du quotient familial pour les demi-parts au-delà de la base.
+    /// Maximum quotient familial benefit for the half-parts beyond the base.
     pub fn qf_cap(&self) -> f64 {
         let halves = ((self.parts - self.base_parts()) * 2.0).round().max(0.0);
         if self.single_parent && halves >= 2.0 {
@@ -111,26 +111,26 @@ impl Household {
     }
 }
 
-/// Résultat du calcul de l'impôt.
+/// Result of the tax computation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Computed {
-    /// Impôt après plafonnement et décote.
+    /// Tax after cap and décote.
     pub tax_cents: Cents,
-    /// Taux de la tranche atteinte (0, 11, 30, 41 ou 45 %).
+    /// Rate of the bracket reached (0, 11, 30, 41 or 45%).
     pub bracket_rate: f64,
     pub qf_capped: bool,
     pub decote_cents: Cents,
 }
 
-/// Impôt sur le revenu : barème, plafonnement du quotient familial, décote.
+/// Income tax: progressive scale, quotient familial cap, décote.
 pub fn compute(taxable_cents: Cents, h: Household) -> Computed {
     compute_effective(taxable_cents, 0, h)
 }
 
-/// Impôt avec des revenus retenus pour le seul taux effectif (CGI art. 197 C,
-/// revenu micro soumis au versement libératoire) : l'impôt du barème est
-/// calculé sur R + X, puis seule la part R / (R + X) est due ; la décote
-/// s'applique ensuite. La tranche est celle atteinte par R + X.
+/// Tax with income counted only for the effective rate (CGI art. 197 C,
+/// micro income subject to versement libératoire): the progressive-scale tax is
+/// computed on R + X, then only the share R / (R + X) is due; the décote
+/// applies afterwards. The bracket is the one reached by R + X.
 pub fn compute_effective(taxable_cents: Cents, extra_cents: Cents, h: Household) -> Computed {
     let extra = extra_cents.max(0);
     let total = taxable_cents.max(0) + extra;
@@ -168,25 +168,25 @@ pub fn compute_effective(taxable_cents: Cents, extra_cents: Cents, h: Household)
     }
 }
 
-/// Taux marginal réel : impôt en plus pour 1 000 € de revenu en plus. Seul
-/// indicateur juste dans la zone de décote (≈ 16 %) ou de plafonnement.
+/// Actual marginal rate: extra tax per €1,000 of extra income. The only
+/// accurate indicator in the décote (≈ 16%) or cap zone.
 pub fn effective_marginal(taxable_cents: Cents, h: Household) -> f64 {
     effective_marginal_with(taxable_cents, 0, h)
 }
 
-/// Taux marginal réel, avec des revenus retenus pour le taux effectif.
+/// Actual marginal rate, with income counted for the effective rate.
 pub fn effective_marginal_with(taxable_cents: Cents, extra_cents: Cents, h: Household) -> f64 {
     let a = compute_effective(taxable_cents, extra_cents, h).tax_cents;
     let b = compute_effective(taxable_cents + 1_000_00, extra_cents, h).tax_cents;
     ((b - a) as f64 / 1_000_00.0).max(0.0)
 }
 
-/// Impôt évité par une déduction (versement PER…), calculé tranche par tranche.
+/// Tax avoided by a deduction (PER contribution…), computed bracket by bracket.
 pub fn saving_from_deduction(taxable_cents: Cents, deduction_cents: Cents, h: Household) -> Cents {
     saving_from_deduction_with(taxable_cents, 0, deduction_cents, h)
 }
 
-/// Impôt évité par une déduction, avec des revenus retenus pour le taux effectif.
+/// Tax avoided by a deduction, with income counted for the effective rate.
 pub fn saving_from_deduction_with(
     taxable_cents: Cents,
     extra_cents: Cents,
@@ -198,8 +198,8 @@ pub fn saving_from_deduction_with(
         - compute_effective(taxable_cents - d, extra_cents, h).tax_cents
 }
 
-/// Impôt brut (après plafonnement et décote) et tranche, pour une personne seule
-/// ou un foyer dont on ne connaît que les parts.
+/// Gross tax (after cap and décote) and bracket, for a single person
+/// or a household of which only the parts are known.
 pub fn income_tax(taxable_cents: Cents, parts: f64) -> (Cents, f64) {
     let h = Household {
         parts,
@@ -210,9 +210,9 @@ pub fn income_tax(taxable_cents: Cents, parts: f64) -> (Cents, f64) {
     (r.tax_cents, r.bracket_rate)
 }
 
-/// Nombre de parts : 1 par adulte imposé ensemble, + 0,5 pour chacun des deux
-/// premiers enfants, + 1 à partir du troisième ; + 0,5 pour un parent qui vit
-/// seul (case T, pas en concubinage).
+/// Number of parts: 1 per adult taxed jointly, + 0.5 for each of the first
+/// two children, + 1 from the third; + 0.5 for a parent living alone
+/// (box T, not cohabiting).
 pub fn parts(adults: u32, children: u32, lives_alone: bool) -> f64 {
     let adults = adults.clamp(1, 2) as f64;
     let kids = match children {
@@ -242,8 +242,8 @@ mod tests {
     }
 
     #[test]
-    fn bareme_2026() {
-        // 30 000 € pour une part : (29 579 − 11 600) × 11 % + 421 × 30 %, au-dessus de la décote
+    fn scale_2026() {
+        // €30,000 for one part: (29,579 − 11,600) × 11% + 421 × 30%, above the décote
         let r = compute(30_000_00, h(1.0, false, false));
         assert_eq!(r.bracket_rate, 0.30);
         assert_eq!(
@@ -255,39 +255,39 @@ mod tests {
     }
 
     #[test]
-    fn plafonnement_du_quotient_familial() {
-        // Couple, 2 enfants, 80 000 € : 2 parts → 10 208 €, plafonné à 10 208 − 2 × 1 807
+    fn quotient_familial_cap() {
+        // Couple, 2 children, €80,000: 2 parts → €10,208, capped at 10,208 − 2 × 1,807
         let r = compute(80_000_00, h(3.0, true, false));
         assert!(r.qf_capped);
         assert_eq!(r.bracket_rate, 0.30);
         assert!((r.tax_cents - 6_594_00).abs() < 2_00, "{}", r.tax_cents);
         assert!((effective_marginal(80_000_00, h(3.0, true, false)) - 0.30).abs() < 0.001);
-        // Parent isolé, 1 enfant, 60 000 € : 11 104 − 4 262
+        // Single parent, 1 child, €60,000: 11,104 − 4,262
         let r = compute(60_000_00, h(2.0, false, true));
         assert!(r.qf_capped);
         assert!((r.tax_cents - 6_842_00).abs() < 2_00, "{}", r.tax_cents);
-        // Couple, 2 enfants, 60 000 € : 20 000 €/part, pas de plafonnement
+        // Couple, 2 children, €60,000: €20,000/part, no cap
         assert!(!compute(60_000_00, h(3.0, true, false)).qf_capped);
     }
 
     #[test]
     fn decote() {
-        // 15 000 € seul : 374 € de barème, décote 897 − 45,25 % × 374 = 728 → 0
+        // €15,000 single: €374 of scale tax, décote 897 − 45.25% × 374 = 728 → 0
         assert_eq!(compute(15_000_00, h(1.0, false, false)).tax_cents, 0);
-        // 20 000 € seul : 924 €, décote 897 − 418 = 479 → 445 €
+        // €20,000 single: €924, décote 897 − 418 = 479 → €445
         let r = compute(20_000_00, h(1.0, false, false));
         assert!((r.tax_cents - 445_00).abs() < 1_00, "{}", r.tax_cents);
-        // Dans la zone de décote, 11 % devient environ 16 %
+        // In the décote zone, 11% becomes about 16%
         assert!((effective_marginal(20_000_00, h(1.0, false, false)) - 0.16).abs() < 0.005);
     }
 
     #[test]
-    fn gain_per_tranche_par_tranche() {
-        // 31 000 € seul, 3 100 € versés : 1 421 × 30 % + 1 679 × 11 % ≈ 611 €,
-        // plus 86 € de décote retrouvée à 27 900 € : 697 €, pas 3 100 × 30 % = 930 €
+    fn per_saving_bracket_by_bracket() {
+        // €31,000 single, €3,100 contributed: 1,421 × 30% + 1,679 × 11% ≈ €611,
+        // plus €86 of décote regained at €27,900: €697, not 3,100 × 30% = €930
         let g = saving_from_deduction(31_000_00, 3_100_00, h(1.0, false, false));
         assert!((g - 697_00).abs() < 2_00, "{g}");
-        // Sans décote (60 000 €, une part) : 3 100 × 30 %
+        // Without décote (€60,000, one part): 3,100 × 30%
         assert!(
             (saving_from_deduction(60_000_00, 3_100_00, h(1.0, false, false)) - 930_00).abs()
                 < 1_00
@@ -300,25 +300,25 @@ mod tests {
         assert_eq!(parts(2, 2, false), 3.0);
         assert_eq!(parts(2, 3, false), 4.0);
         assert_eq!(parts(1, 1, true), 2.0);
-        // Concubin avec un enfant : pas de case T
+        // Cohabiting partner with one child: no box T
         assert_eq!(parts(1, 1, false), 1.5);
         assert_eq!(parts(1, 0, true), 1.0);
     }
 
     #[test]
-    fn taux_effectif_du_versement_liberatoire() {
-        // Couple, 50 000 € au barème et 26 400 € de micro BNC au libératoire :
-        // impôt sur 76 400 € ≈ 9 128 €, taux moyen 11,95 %, appliqué à 50 000 € ≈ 5 974 €
+    fn effective_rate_of_versement_liberatoire() {
+        // Couple, €50,000 on the scale and €26,400 of micro BNC under libératoire:
+        // tax on €76,400 ≈ €9,128, average rate 11.95%, applied to €50,000 ≈ €5,974
         let r = compute_effective(50_000_00, 26_400_00, h(2.0, true, false));
         assert!((r.tax_cents - 5_974_00).abs() < 3_00, "{}", r.tax_cents);
         assert_eq!(r.bracket_rate, 0.30);
-        // Sans le libératoire : 2 948 € − 149 € de décote, tranche à 11 %
-        let seul = compute(50_000_00, h(2.0, true, false));
-        assert_eq!(seul.bracket_rate, 0.11);
+        // Without libératoire: €2,948 − €149 of décote, 11% bracket
+        let scale_only = compute(50_000_00, h(2.0, true, false));
+        assert_eq!(scale_only.bracket_rate, 0.11);
         assert!(
-            (seul.tax_cents - 2_799_00).abs() < 3_00,
+            (scale_only.tax_cents - 2_799_00).abs() < 3_00,
             "{}",
-            seul.tax_cents
+            scale_only.tax_cents
         );
         assert_eq!(
             compute_effective(0, 26_400_00, h(2.0, true, false)).tax_cents,
@@ -327,13 +327,13 @@ mod tests {
     }
 
     #[test]
-    fn abattement_des_pensions() {
-        // Couple de retraités, 66 000 € de pensions : abattement plafonné pour le foyer
+    fn pension_allowance() {
+        // Retired couple, €66,000 of pensions: allowance capped for the household
         assert_eq!(
             taxable_from_pensions(&[33_000_00, 33_000_00]),
             66_000_00 - PENSION_ALLOWANCE_CAP_CENTS
         );
-        // Petite pension : 10 %, avec un plancher par retraité
+        // Small pension: 10%, with a floor per retiree
         assert_eq!(taxable_from_pensions(&[20_000_00]), 18_000_00);
         assert_eq!(
             taxable_from_pensions(&[3_000_00]),
@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn abattement_dix_pour_cent() {
+    fn ten_percent_allowance() {
         assert_eq!(taxable_from_salaries(40_000_00), 36_000_00);
         assert_eq!(
             taxable_from_salaries(200_000_00),

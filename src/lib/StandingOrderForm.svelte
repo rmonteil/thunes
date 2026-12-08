@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Saisie d'une opération permanente : compte, nom, je paie / je reçois,
-  // montant à chaque échéance, rythme, date, fin, mot du libellé bancaire.
+  // Standing-order entry form: account, name, I pay / I receive,
+  // amount per occurrence, frequency, date, end, keyword from the bank label.
   import { onMount, untrack } from "svelte";
   import DateField from "./DateField.svelte";
   import Seg from "./Seg.svelte";
@@ -18,7 +18,7 @@
     onSaved,
     onClose,
   }: {
-    /** Opération à modifier, ou préremplie (id 0 : suggestion, exemple). */
+    /** Order to edit, or prefilled (id 0: suggestion, example). */
     order?: Partial<StandingOrder> | null;
     accounts?: Account[];
     onSaved: () => void;
@@ -30,8 +30,8 @@
   const current = $derived(accounts.filter((a) => a.kind === "compte_courant" && !a.archived));
   let accountId = $state<number | null>(init?.account_id ?? untrack(() => accounts.find((a) => a.kind === "compte_courant" && !a.archived)?.id ?? null));
   let label = $state(init?.label ?? "");
-  let sens = $state<"out" | "in">((init?.amount_cents ?? -1) > 0 ? "in" : "out");
-  // Un exemple (Loyer, Taxe foncière…) ne donne que le sens (±1) : le montant reste à saisir.
+  let direction = $state<"out" | "in">((init?.amount_cents ?? -1) > 0 ? "in" : "out");
+  // An example (Loyer, Taxe foncière…) only provides the direction (±1): the amount is still to be entered.
   let amount = $state(init?.amount_cents && Math.abs(init.amount_cents) > 1 ? amountField(Math.abs(init.amount_cents)) : "");
   let frequency = $state<StandingFrequency>(init?.frequency ?? "mensuelle");
   let firstDate = $state(init?.first_date ?? today());
@@ -53,7 +53,7 @@
     id: init?.id ?? 0,
     account_id: accountId ?? 0,
     label: label.trim(),
-    amount_cents: (amountCents ?? 0) * (sens === "out" ? -1 : 1),
+    amount_cents: (amountCents ?? 0) * (direction === "out" ? -1 : 1),
     category: category ? keyToCategory(category) : null,
     frequency,
     first_date: firstDate || today(),
@@ -142,7 +142,7 @@
       </label>
       <div class="field">
         <span>Sens <Help entry={STANDING_HELP.sens} /></span>
-        <Seg label="Sens" options={[{ value: "out", label: "Je paie" }, { value: "in", label: "Je reçois" }]} bind:value={sens} />
+        <Seg label="Sens" options={[{ value: "out", label: "Je paie" }, { value: "in", label: "Je reçois" }]} bind:value={direction} />
       </div>
     </div>
 
@@ -181,7 +181,7 @@
         <span>Catégorie <em class="opt">facultatif</em> <Help entry={STANDING_HELP.category} /></span>
         <select class="input" bind:value={category}>
           <option value="">D'après mes règles de classement</option>
-          {#each groupsFor(sens === "in" ? 1 : -1) as g}
+          {#each groupsFor(direction === "in" ? 1 : -1) as g}
             <optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>
           {/each}
         </select>

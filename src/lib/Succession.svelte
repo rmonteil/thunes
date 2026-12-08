@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Transmission › « Succession hors assurance vie » : ce que chaque héritier
-  // recevrait et paierait si le décès survenait aujourd'hui. Même actif net que
-  // celui qui situe l'assurance vie (art. 757 B) dans le barème : une seule source.
+  // Transmission › "Succession hors assurance vie" (estate outside life insurance): what each heir
+  // would receive and pay if the death occurred today. Same net estate as the one
+  // that places life insurance (art. 757 B) in the tax scale: a single source.
   import { api, errorMessage, type SuccessionEstimate, type Union } from "./api";
   import Avatar from "./Avatar.svelte";
   import Help from "./Help.svelte";

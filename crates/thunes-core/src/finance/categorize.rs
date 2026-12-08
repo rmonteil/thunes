@@ -1,11 +1,11 @@
-//! Catégorisation automatique des opérations bancaires à partir de leur libellé.
+//! Automatic categorization of bank transactions from their label.
 //!
-//! - Les règles de l'utilisateur passent avant les règles intégrées.
-//! - À égalité, le motif le plus long gagne (« UBER EATS » avant « UBER »).
-//! - Un débit et un crédit de même montant entre deux de NOS comptes, à
-//!   3 jours d'écart au plus, sont un virement interne : ni revenu ni dépense.
-//! - Le signe compte : un remboursement CPAM (crédit « Santé ») réduit les
-//!   dépenses de santé au lieu d'être un revenu.
+//! - The user's rules take precedence over the built-in rules.
+//! - On a tie, the longest pattern wins ("UBER EATS" before "UBER").
+//! - A debit and a credit of the same amount between two of OUR accounts, at
+//!   most 3 days apart, are an internal transfer: neither income nor expense.
+//! - The sign matters: a CPAM refund ("Santé" credit) reduces health
+//!   expenses instead of being income.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -15,84 +15,95 @@ use serde::{Deserialize, Serialize};
 use super::profile::{ExpenseKind, IncomeKind};
 use crate::model::Cents;
 
-/// Catégorie d'une opération.
+/// Category of a transaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "type", content = "kind", rename_all = "snake_case")]
 pub enum OpCategory {
-    Revenu(IncomeKind),
-    Depense(ExpenseKind),
-    /// Versement vers un placement (livret, PEA, assurance vie, crypto…).
-    Epargne,
-    /// Mouvement entre deux comptes suivis : neutre.
-    Interne,
-    /// Inconnu : un débit inconnu compte comme dépense « Autre ».
-    Inconnu,
+    #[serde(rename = "revenu")]
+    Income(IncomeKind),
+    #[serde(rename = "depense")]
+    Expense(ExpenseKind),
+    /// Payment into an investment (savings account, PEA, assurance vie, crypto…).
+    #[serde(rename = "epargne")]
+    Savings,
+    /// Movement between two tracked accounts: neutral.
+    #[serde(rename = "interne")]
+    Internal,
+    /// Unknown: an unknown debit counts as an "Autre" (other) expense.
+    #[serde(rename = "inconnu")]
+    Unknown,
 }
 
-/// Façon de comparer le libellé au motif d'une règle (sans accents ni casse).
+/// How to compare the label with a rule's pattern (ignoring accents and case).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchKind {
     #[default]
-    Contient,
-    CommencePar,
-    FinitPar,
-    Egal,
-    /// Mots entiers : « CORA » ne trouve pas « DECORATION ».
-    MotEntier,
+    #[serde(rename = "contient")]
+    Contains,
+    #[serde(rename = "commence_par")]
+    StartsWith,
+    #[serde(rename = "finit_par")]
+    EndsWith,
+    #[serde(rename = "egal")]
+    Equals,
+    /// Whole words: "CORA" does not match "DECORATION".
+    #[serde(rename = "mot_entier")]
+    WholeWord,
 }
 
-/// Sens de l'opération visé par une règle.
+/// Transaction direction targeted by a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum RuleSens {
+pub enum RuleDirection {
     Debit,
     Credit,
 }
 
-/// Règle utilisateur : si le libellé (ou le bénéficiaire) correspond au motif,
-/// et que les conditions facultatives sont remplies, alors `category`.
+/// User rule: if the label (or the counterparty) matches the pattern, and the
+/// optional conditions are met, then `category`.
 ///
-/// Les anciennes règles (`pattern` + `category`) restent lisibles : « contient ».
+/// Old rules (`pattern` + `category`) remain readable: "contient" (contains).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Rule {
-    /// Motif cherché ; vide si la règle ne porte que sur le montant ou le compte.
+    /// Pattern searched for; empty if the rule only targets the amount or the account.
     #[serde(default)]
     pub pattern: String,
     #[serde(default)]
     pub kind: MatchKind,
-    /// « Sauf si le libellé contient… »
+    /// "Unless the label contains…"
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub except: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sens: Option<RuleSens>,
-    /// Bornes sur la valeur absolue du montant, en centimes (incluses).
+    #[serde(rename = "sens")]
+    pub direction: Option<RuleDirection>,
+    /// Bounds on the absolute value of the amount, in cents (inclusive).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_cents: Option<Cents>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_cents: Option<Cents>,
-    /// Seulement les opérations de ce compte.
+    /// Only the transactions of this account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<i64>,
-    /// Catégorie, ou catégorie du reste quand la règle ventile l'opération.
+    /// Category, or category of the remainder when the rule splits the transaction.
     pub category: OpCategory,
-    /// Catégorie personnalisée rangée sous `category` (voir `finance::custom`).
+    /// Custom category filed under `category` (see `finance::custom`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom: Option<u32>,
-    /// Parts découpées avant le reste (pourcentage ou montant fixe) : la règle
-    /// ventile alors chaque opération trouvée sur plusieurs catégories.
+    /// Shares carved out before the remainder (percentage or fixed amount): the
+    /// rule then splits each matched transaction across several categories.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shares: Vec<super::split::RuleShare>,
 }
 
 impl Rule {
-    /// Règle simple « libellé contenant … » (création en un clic depuis une opération).
+    /// Simple "label containing …" rule (one-click creation from a transaction).
     pub fn contains(pattern: &str, category: OpCategory) -> Self {
         Self {
             pattern: pattern.trim().to_owned(),
-            kind: MatchKind::Contient,
+            kind: MatchKind::Contains,
             except: None,
-            sens: None,
+            direction: None,
             min_cents: None,
             max_cents: None,
             account_id: None,
@@ -103,13 +114,13 @@ impl Rule {
     }
 
     fn has_conditions(&self) -> bool {
-        self.sens.is_some()
+        self.direction.is_some()
             || self.min_cents.is_some()
             || self.max_cents.is_some()
             || self.account_id.is_some()
     }
 
-    /// Une règle doit viser quelque chose : un motif, un montant ou un compte.
+    /// A rule must target something: a pattern, an amount or an account.
     pub fn validate(&self) -> crate::Result<()> {
         let bad = |m: &str| Err(crate::Error::Invalid(m.into()));
         let p = normalize(&self.pattern);
@@ -122,7 +133,7 @@ impl Rule {
                 "indique un texte à chercher dans le libellé, ou au moins un montant ou un compte",
             );
         }
-        if !p.is_empty() && p.chars().count() < 2 && self.kind != MatchKind::Egal {
+        if !p.is_empty() && p.chars().count() < 2 && self.kind != MatchKind::Equals {
             return bad("le texte cherché doit faire au moins 2 caractères");
         }
         if self.min_cents.is_some_and(|v| v < 0) || self.max_cents.is_some_and(|v| v < 0) {
@@ -138,22 +149,22 @@ impl Rule {
         super::split::validate_shares(&self.shares)
     }
 
-    /// Même cible (motif, comparaison, conditions) : une seule règle à la fois.
+    /// Same target (pattern, comparison, conditions): only one rule at a time.
     pub fn same_target(&self, other: &Rule) -> bool {
         normalize(&self.pattern) == normalize(&other.pattern)
             && self.kind == other.kind
             && self.except.as_deref().map(normalize) == other.except.as_deref().map(normalize)
-            && self.sens == other.sens
+            && self.direction == other.direction
             && self.min_cents == other.min_cents
             && self.max_cents == other.max_cents
             && self.account_id == other.account_id
     }
 
-    /// Précision de la règle : la plus précise l'emporte quand plusieurs s'appliquent.
-    /// D'abord le nombre de conditions, puis le type de comparaison, puis la longueur du motif.
+    /// Rule specificity: the most specific one wins when several apply.
+    /// First the number of conditions, then the comparison type, then the pattern length.
     fn specificity(&self) -> (u8, u8, usize) {
         let conds = [
-            self.sens.is_some(),
+            self.direction.is_some(),
             self.min_cents.is_some() || self.max_cents.is_some(),
             self.account_id.is_some(),
             self.except.is_some(),
@@ -166,25 +177,25 @@ impl Rule {
             0
         } else {
             match self.kind {
-                MatchKind::Egal => 4,
-                MatchKind::CommencePar | MatchKind::FinitPar => 3,
-                MatchKind::MotEntier => 2,
-                MatchKind::Contient => 1,
+                MatchKind::Equals => 4,
+                MatchKind::StartsWith | MatchKind::EndsWith => 3,
+                MatchKind::WholeWord => 2,
+                MatchKind::Contains => 1,
             }
         };
         (conds, kind, p.len())
     }
 }
 
-/// Règle prête à l'emploi (motifs déjà normalisés).
+/// Ready-to-use rule (patterns already normalized).
 #[derive(Debug, Clone)]
 struct Compiled {
-    /// Place de la règle dans la liste de l'utilisateur.
+    /// Position of the rule in the user's list.
     index: usize,
     pattern: String,
     kind: MatchKind,
     except: Option<String>,
-    sens: Option<RuleSens>,
+    direction: Option<RuleDirection>,
     min: Option<Cents>,
     max: Option<Cents>,
     account: Option<i64>,
@@ -204,7 +215,7 @@ impl Compiled {
             pattern: normalize(&r.pattern),
             kind: r.kind,
             except: r.except.as_deref().map(normalize).filter(|e| !e.is_empty()),
-            sens: r.sens,
+            direction: r.direction,
             min: r.min_cents,
             max: r.max_cents,
             account: r.account_id,
@@ -217,11 +228,11 @@ impl Compiled {
     fn text_matches(&self, text: &str) -> bool {
         let p = self.pattern.as_str();
         match self.kind {
-            MatchKind::Contient => text.contains(p),
-            MatchKind::CommencePar => text.starts_with(p),
-            MatchKind::FinitPar => text.ends_with(p),
-            MatchKind::Egal => text == p,
-            MatchKind::MotEntier => matches_words(text, p),
+            MatchKind::Contains => text.contains(p),
+            MatchKind::StartsWith => text.starts_with(p),
+            MatchKind::EndsWith => text.ends_with(p),
+            MatchKind::Equals => text == p,
+            MatchKind::WholeWord => matches_words(text, p),
         }
     }
 
@@ -237,8 +248,8 @@ impl Compiled {
         self.matches_normalized(&label, cp.as_deref(), amount, account)
     }
 
-    /// Comme `matches`, libellé et bénéficiaire déjà passés par `normalize` :
-    /// une opération est normalisée une fois, pas une fois par règle.
+    /// Like `matches`, with label and counterparty already run through `normalize`:
+    /// a transaction is normalized once, not once per rule.
     fn matches_normalized(
         &self,
         label: &str,
@@ -249,9 +260,9 @@ impl Compiled {
         if self.account.is_some_and(|a| a != account) {
             return false;
         }
-        match self.sens {
-            Some(RuleSens::Debit) if amount >= 0 => return false,
-            Some(RuleSens::Credit) if amount <= 0 => return false,
+        match self.direction {
+            Some(RuleDirection::Debit) if amount >= 0 => return false,
+            Some(RuleDirection::Credit) if amount <= 0 => return false,
             _ => {}
         }
         let abs = amount.abs();
@@ -266,15 +277,15 @@ impl Compiled {
         if self.pattern.is_empty() {
             return true;
         }
-        // Le libellé seul, le bénéficiaire seul, ou les deux bout à bout.
+        // The label alone, the counterparty alone, or both end to end.
         self.text_matches(label)
             || cp
                 .is_some_and(|c| self.text_matches(c) || self.text_matches(&format!("{label} {c}")))
     }
 }
 
-/// Règle préparée une fois pour être essayée sur beaucoup d'opérations
-/// (`rule_matches` la prépare à chaque appel).
+/// Rule prepared once to be tried on many transactions
+/// (`rule_matches` prepares it on every call).
 pub struct RuleMatcher(Compiled);
 
 impl RuleMatcher {
@@ -294,7 +305,7 @@ impl RuleMatcher {
     }
 }
 
-/// Une règle s'applique-t-elle à cette opération (catégorie manuelle ignorée) ?
+/// Does a rule apply to this transaction (manual category ignored)?
 pub fn rule_matches(rule: &Rule, op: &Operation) -> bool {
     Compiled::new(rule).matches(
         &op.label,
@@ -304,29 +315,29 @@ pub fn rule_matches(rule: &Rule, op: &Operation) -> bool {
     )
 }
 
-/// Opération telle que stockée, avec son compte.
+/// Transaction as stored, with its account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Operation {
     pub account_id: i64,
     pub date: NaiveDate,
     pub label: String,
-    /// Bénéficiaire ou émetteur, quand la banque le donne à part.
+    /// Payee or payer, when the bank provides it separately.
     #[serde(default)]
     pub counterparty: Option<String>,
     pub amount_cents: Cents,
-    /// Catégorie choisie à la main : prioritaire sur toutes les règles.
+    /// Category chosen by hand: takes precedence over all rules.
     #[serde(default)]
     pub category: Option<OpCategory>,
-    /// Ventilation saisie à la main (vide sinon). Lue par `split::expand_splits`.
+    /// Split entered by hand (empty otherwise). Read by `split::expand_splits`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub splits: Vec<super::split::SplitPart>,
-    /// Part d'une opération ventilée (posé par `split::expand_splits`).
+    /// Share of a split transaction (set by `split::expand_splits`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<super::split::SplitInfo>,
 }
 
 impl Operation {
-    /// Libellé suivi du bénéficiaire : ce que lisent les règles intégrées.
+    /// Label followed by the counterparty: what the built-in rules read.
     pub fn full_label(&self) -> String {
         match self
             .counterparty
@@ -340,7 +351,7 @@ impl Operation {
     }
 }
 
-/// Majuscules sans accents, espaces simples.
+/// Uppercase without accents, single spaces.
 pub fn normalize(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars().flat_map(char::to_uppercase) {
@@ -364,9 +375,9 @@ pub fn normalize(s: &str) -> String {
 
 use ExpenseKind as E;
 use IncomeKind as I;
-use OpCategory::{Depense as D, Epargne, Interne, Revenu as R};
+use OpCategory::{Expense as D, Internal, Income as R, Savings};
 
-/// Mutuelles santé : ce qu'elles versent rembourse des soins.
+/// Health mutual insurers: what they pay out reimburses medical care.
 const HEALTH_INSURERS: &[&str] = &[
     "MUTUELLE",
     "HARMONIE",
@@ -375,15 +386,15 @@ const HEALTH_INSURERS: &[&str] = &[
     "COMPLEMENTAIRE SANTE",
 ];
 
-/// Règles intégrées (libellés des banques françaises, en majuscules sans accents).
+/// Built-in rules (labels of French banks, uppercase without accents).
 const BUILTIN: &[(&str, OpCategory)] = &[
-    // Revenus
-    ("SALAIRE", R(I::Salaire)),
-    ("PAIE ", R(I::Salaire)),
-    ("REMUNERATION", R(I::Salaire)),
-    ("PRIME", R(I::Prime)),
-    ("INTERESSEMENT", R(I::Interessement)),
-    ("PARTICIPATION", R(I::Interessement)),
+    // Income
+    ("SALAIRE", R(I::Salary)),
+    ("PAIE ", R(I::Salary)),
+    ("REMUNERATION", R(I::Salary)),
+    ("PRIME", R(I::Bonus)),
+    ("INTERESSEMENT", R(I::ProfitSharing)),
+    ("PARTICIPATION", R(I::ProfitSharing)),
     ("CAF ", R(I::Allocations)),
     ("ALLOCATIONS FAMILIALES", R(I::Allocations)),
     ("FRANCE TRAVAIL", R(I::Allocations)),
@@ -392,60 +403,60 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("AGIRC", R(I::Pension)),
     ("PENSION", R(I::Pension)),
     ("RETRAITE", R(I::Pension)),
-    ("PENSION ALIMENTAIRE", D(E::Enfants)),
-    ("DIVIDENDE", R(I::Dividendes)),
-    // Logement
-    ("LOYER", D(E::Logement)),
-    ("FONCIA", D(E::Logement)),
-    ("NEXITY", D(E::Logement)),
-    ("CITYA", D(E::Logement)),
-    ("SYNDIC", D(E::Logement)),
-    ("COPROPRIETE", D(E::Logement)),
-    // Crédits
-    ("ECHEANCE PRET", D(E::CreditImmo)),
-    ("ECH PRET", D(E::CreditImmo)),
-    ("ECHEANCE CREDIT", D(E::CreditImmo)),
-    ("PRET IMMO", D(E::CreditImmo)),
-    ("REMBOURSEMENT PRET", D(E::CreditImmo)),
-    ("CETELEM", D(E::CreditConso)),
-    ("COFIDIS", D(E::CreditConso)),
-    ("SOFINCO", D(E::CreditConso)),
-    ("FLOA", D(E::CreditConso)),
-    ("ONEY", D(E::CreditConso)),
-    ("FRANFINANCE", D(E::CreditConso)),
-    // Cotisations d'indépendant (avant « IMPOT » : un libellé URSSAF n'est pas un impôt)
+    ("PENSION ALIMENTAIRE", D(E::Children)),
+    ("DIVIDENDE", R(I::Dividends)),
+    // Housing
+    ("LOYER", D(E::Housing)),
+    ("FONCIA", D(E::Housing)),
+    ("NEXITY", D(E::Housing)),
+    ("CITYA", D(E::Housing)),
+    ("SYNDIC", D(E::Housing)),
+    ("COPROPRIETE", D(E::Housing)),
+    // Loans
+    ("ECHEANCE PRET", D(E::Mortgage)),
+    ("ECH PRET", D(E::Mortgage)),
+    ("ECHEANCE CREDIT", D(E::Mortgage)),
+    ("PRET IMMO", D(E::Mortgage)),
+    ("REMBOURSEMENT PRET", D(E::Mortgage)),
+    ("CETELEM", D(E::ConsumerCredit)),
+    ("COFIDIS", D(E::ConsumerCredit)),
+    ("SOFINCO", D(E::ConsumerCredit)),
+    ("FLOA", D(E::ConsumerCredit)),
+    ("ONEY", D(E::ConsumerCredit)),
+    ("FRANFINANCE", D(E::ConsumerCredit)),
+    // Self-employed contributions (before "IMPOT": an URSSAF label is not a tax)
     ("URSSAF", D(E::Urssaf)),
-    // Impôts
-    ("DGFIP", D(E::Impots)),
-    ("IMPOT", D(E::Impots)),
-    ("TRESOR PUBLIC", D(E::Impots)),
-    ("TAXE FONCIERE", D(E::Impots)),
-    ("PRELEVEMENT A LA SOURCE", D(E::Impots)),
-    // Assurances et mutuelles
-    ("ASSURANCE", D(E::Assurances)),
-    ("MAIF", D(E::Assurances)),
-    ("MACIF", D(E::Assurances)),
-    ("MATMUT", D(E::Assurances)),
-    ("MAAF", D(E::Assurances)),
-    ("GMF", D(E::Assurances)),
-    ("AXA", D(E::Assurances)),
-    ("ALLIANZ", D(E::Assurances)),
-    ("MUTUELLE", D(E::Assurances)),
-    ("HARMONIE", D(E::Assurances)),
-    ("MGEN", D(E::Assurances)),
-    ("ALAN ", D(E::Assurances)),
-    // Énergie, eau
-    ("EDF", D(E::Energie)),
-    ("ENGIE", D(E::Energie)),
-    ("TOTALENERGIES", D(E::Energie)),
-    ("TOTAL ENERGIES", D(E::Energie)),
-    ("GRDF", D(E::Energie)),
-    ("EKWATEUR", D(E::Energie)),
-    ("OHM ENERGIE", D(E::Energie)),
-    ("VEOLIA", D(E::Energie)),
-    ("SUEZ", D(E::Energie)),
-    ("SAUR", D(E::Energie)),
-    // Télécoms
+    // Taxes
+    ("DGFIP", D(E::Taxes)),
+    ("IMPOT", D(E::Taxes)),
+    ("TRESOR PUBLIC", D(E::Taxes)),
+    ("TAXE FONCIERE", D(E::Taxes)),
+    ("PRELEVEMENT A LA SOURCE", D(E::Taxes)),
+    // Insurance and health mutuals
+    ("ASSURANCE", D(E::Insurance)),
+    ("MAIF", D(E::Insurance)),
+    ("MACIF", D(E::Insurance)),
+    ("MATMUT", D(E::Insurance)),
+    ("MAAF", D(E::Insurance)),
+    ("GMF", D(E::Insurance)),
+    ("AXA", D(E::Insurance)),
+    ("ALLIANZ", D(E::Insurance)),
+    ("MUTUELLE", D(E::Insurance)),
+    ("HARMONIE", D(E::Insurance)),
+    ("MGEN", D(E::Insurance)),
+    ("ALAN ", D(E::Insurance)),
+    // Energy, water
+    ("EDF", D(E::Energy)),
+    ("ENGIE", D(E::Energy)),
+    ("TOTALENERGIES", D(E::Energy)),
+    ("TOTAL ENERGIES", D(E::Energy)),
+    ("GRDF", D(E::Energy)),
+    ("EKWATEUR", D(E::Energy)),
+    ("OHM ENERGIE", D(E::Energy)),
+    ("VEOLIA", D(E::Energy)),
+    ("SUEZ", D(E::Energy)),
+    ("SAUR", D(E::Energy)),
+    // Telecoms
     ("ORANGE", D(E::Telecom)),
     ("SOSH", D(E::Telecom)),
     ("SFR", D(E::Telecom)),
@@ -480,28 +491,28 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("ALIENOR", D(E::Transport)),
     ("PARKING", D(E::Transport)),
     ("INDIGO", D(E::Transport)),
-    // Alimentation
-    ("CARREFOUR", D(E::Alimentation)),
-    ("LECLERC", D(E::Alimentation)),
-    ("AUCHAN", D(E::Alimentation)),
-    ("INTERMARCHE", D(E::Alimentation)),
-    ("LIDL", D(E::Alimentation)),
-    ("ALDI", D(E::Alimentation)),
-    ("MONOPRIX", D(E::Alimentation)),
-    ("FRANPRIX", D(E::Alimentation)),
-    ("CASINO", D(E::Alimentation)),
-    ("SUPER U", D(E::Alimentation)),
-    ("HYPER U", D(E::Alimentation)),
-    ("SYSTEME U", D(E::Alimentation)),
-    ("PICARD", D(E::Alimentation)),
-    ("GRAND FRAIS", D(E::Alimentation)),
-    ("BIOCOOP", D(E::Alimentation)),
-    ("NATURALIA", D(E::Alimentation)),
-    ("NETTO", D(E::Alimentation)),
-    ("CORA", D(E::Alimentation)),
-    ("BOULANGERIE", D(E::Alimentation)),
-    ("PATISSERIE", D(E::Alimentation)),
-    ("MARCHE ", D(E::Alimentation)),
+    // Groceries
+    ("CARREFOUR", D(E::Groceries)),
+    ("LECLERC", D(E::Groceries)),
+    ("AUCHAN", D(E::Groceries)),
+    ("INTERMARCHE", D(E::Groceries)),
+    ("LIDL", D(E::Groceries)),
+    ("ALDI", D(E::Groceries)),
+    ("MONOPRIX", D(E::Groceries)),
+    ("FRANPRIX", D(E::Groceries)),
+    ("CASINO", D(E::Groceries)),
+    ("SUPER U", D(E::Groceries)),
+    ("HYPER U", D(E::Groceries)),
+    ("SYSTEME U", D(E::Groceries)),
+    ("PICARD", D(E::Groceries)),
+    ("GRAND FRAIS", D(E::Groceries)),
+    ("BIOCOOP", D(E::Groceries)),
+    ("NATURALIA", D(E::Groceries)),
+    ("NETTO", D(E::Groceries)),
+    ("CORA", D(E::Groceries)),
+    ("BOULANGERIE", D(E::Groceries)),
+    ("PATISSERIE", D(E::Groceries)),
+    ("MARCHE ", D(E::Groceries)),
     // Restaurants
     ("RESTAURANT", D(E::Restaurants)),
     ("MCDONALD", D(E::Restaurants)),
@@ -519,27 +530,27 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("TRAITEUR", D(E::Restaurants)),
     ("PIZZ*", D(E::Restaurants)),
     ("SUSHI", D(E::Restaurants)),
-    // Abonnements
-    ("NETFLIX", D(E::Abonnements)),
-    ("SPOTIFY", D(E::Abonnements)),
-    ("DEEZER", D(E::Abonnements)),
-    ("DISNEY PLUS", D(E::Abonnements)),
-    ("DISNEYPLUS", D(E::Abonnements)),
-    ("CANAL+", D(E::Abonnements)),
-    ("AMAZON PRIME", D(E::Abonnements)),
-    ("PRIME VIDEO", D(E::Abonnements)),
-    ("APPLE.COM", D(E::Abonnements)),
-    ("ICLOUD*", D(E::Abonnements)),
-    ("GOOGLE STORAGE", D(E::Abonnements)),
-    ("YOUTUBE*", D(E::Abonnements)),
-    ("DROPBOX", D(E::Abonnements)),
-    ("BASIC FIT", D(E::Abonnements)),
-    ("BASIC-FIT", D(E::Abonnements)),
-    ("FITNESS PARK", D(E::Abonnements)),
-    ("ADOBE", D(E::Abonnements)),
-    ("MICROSOFT*", D(E::Abonnements)),
-    ("OPENAI", D(E::Abonnements)),
-    ("ANTHROPIC", D(E::Abonnements)),
+    // Subscriptions
+    ("NETFLIX", D(E::Subscriptions)),
+    ("SPOTIFY", D(E::Subscriptions)),
+    ("DEEZER", D(E::Subscriptions)),
+    ("DISNEY PLUS", D(E::Subscriptions)),
+    ("DISNEYPLUS", D(E::Subscriptions)),
+    ("CANAL+", D(E::Subscriptions)),
+    ("AMAZON PRIME", D(E::Subscriptions)),
+    ("PRIME VIDEO", D(E::Subscriptions)),
+    ("APPLE.COM", D(E::Subscriptions)),
+    ("ICLOUD*", D(E::Subscriptions)),
+    ("GOOGLE STORAGE", D(E::Subscriptions)),
+    ("YOUTUBE*", D(E::Subscriptions)),
+    ("DROPBOX", D(E::Subscriptions)),
+    ("BASIC FIT", D(E::Subscriptions)),
+    ("BASIC-FIT", D(E::Subscriptions)),
+    ("FITNESS PARK", D(E::Subscriptions)),
+    ("ADOBE", D(E::Subscriptions)),
+    ("MICROSOFT*", D(E::Subscriptions)),
+    ("OPENAI", D(E::Subscriptions)),
+    ("ANTHROPIC", D(E::Subscriptions)),
     // Shopping
     ("AMAZON", D(E::Shopping)),
     ("AMZN", D(E::Shopping)),
@@ -556,74 +567,74 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("VINTED", D(E::Shopping)),
     ("ALIEXPRESS", D(E::Shopping)),
     ("PRIMARK", D(E::Shopping)),
-    // Santé
-    ("PHARMA*", D(E::Sante)),
-    ("DOCTOLIB", D(E::Sante)),
-    ("MEDECIN", D(E::Sante)),
-    ("DENTISTE", D(E::Sante)),
-    ("OPTIC*", D(E::Sante)),
-    ("LABORATOIRE", D(E::Sante)),
-    ("CPAM", D(E::Sante)),
-    ("AMELI", D(E::Sante)),
-    ("HOPITAL", D(E::Sante)),
-    ("KINE*", D(E::Sante)),
-    // Enfants
-    ("CRECHE", D(E::Enfants)),
-    ("PAJEMPLOI", D(E::Enfants)),
-    ("NOUNOU", D(E::Enfants)),
-    ("CANTINE", D(E::Enfants)),
-    ("PERISCOLAIRE", D(E::Enfants)),
-    ("CENTRE DE LOISIRS", D(E::Enfants)),
-    // Loisirs
-    ("CINEMA", D(E::Loisirs)),
-    ("PATHE", D(E::Loisirs)),
-    ("UGC", D(E::Loisirs)),
-    ("TICKETMASTER", D(E::Loisirs)),
-    ("STEAM*", D(E::Loisirs)),
-    ("PLAYSTATION", D(E::Loisirs)),
-    ("NINTENDO", D(E::Loisirs)),
-    ("CULTURA", D(E::Loisirs)),
-    // Vacances
-    ("AIRBNB", D(E::Vacances)),
-    ("BOOKING", D(E::Vacances)),
-    ("HOTEL", D(E::Vacances)),
-    ("AIR FRANCE", D(E::Vacances)),
-    ("EASYJET", D(E::Vacances)),
-    ("RYANAIR", D(E::Vacances)),
-    ("TRANSAVIA", D(E::Vacances)),
-    ("VOLOTEA", D(E::Vacances)),
-    ("CLUB MED", D(E::Vacances)),
-    // Dons
-    ("CROIX ROUGE", D(E::Dons)),
-    ("RESTOS DU COEUR", D(E::Dons)),
-    ("UNICEF", D(E::Dons)),
-    ("MEDECINS SANS FRONTIERES", D(E::Dons)),
-    // Espèces : on ne sait pas ce qui est acheté
-    ("RETRAIT DAB", D(E::Autre)),
-    ("RETRAIT", D(E::Autre)),
-    // Épargne et placements
-    ("ASSURANCE VIE", Epargne),
-    ("LIVRET", Epargne),
-    ("LDDS", Epargne),
-    ("YOMONI", Epargne),
-    ("COINBASE", Epargne),
-    ("BINANCE", Epargne),
-    ("TRADE REPUBLIC", Epargne),
-    ("EPARGNE", Epargne),
-    ("CAISSE D EPARGNE", OpCategory::Inconnu),
-    ("CAISSE D'EPARGNE", OpCategory::Inconnu),
-    // Virements entre ses propres comptes
-    ("VIR INTERNE", Interne),
-    ("VIREMENT INTERNE", Interne),
-    ("VIR CPTE A CPTE", Interne),
-    ("VIREMENT ENTRE COMPTES", Interne),
-    ("VIREMENT DE COMPTE A COMPTE", Interne),
+    // Health
+    ("PHARMA*", D(E::Health)),
+    ("DOCTOLIB", D(E::Health)),
+    ("MEDECIN", D(E::Health)),
+    ("DENTISTE", D(E::Health)),
+    ("OPTIC*", D(E::Health)),
+    ("LABORATOIRE", D(E::Health)),
+    ("CPAM", D(E::Health)),
+    ("AMELI", D(E::Health)),
+    ("HOPITAL", D(E::Health)),
+    ("KINE*", D(E::Health)),
+    // Children
+    ("CRECHE", D(E::Children)),
+    ("PAJEMPLOI", D(E::Children)),
+    ("NOUNOU", D(E::Children)),
+    ("CANTINE", D(E::Children)),
+    ("PERISCOLAIRE", D(E::Children)),
+    ("CENTRE DE LOISIRS", D(E::Children)),
+    // Leisure
+    ("CINEMA", D(E::Leisure)),
+    ("PATHE", D(E::Leisure)),
+    ("UGC", D(E::Leisure)),
+    ("TICKETMASTER", D(E::Leisure)),
+    ("STEAM*", D(E::Leisure)),
+    ("PLAYSTATION", D(E::Leisure)),
+    ("NINTENDO", D(E::Leisure)),
+    ("CULTURA", D(E::Leisure)),
+    // Holidays
+    ("AIRBNB", D(E::Holidays)),
+    ("BOOKING", D(E::Holidays)),
+    ("HOTEL", D(E::Holidays)),
+    ("AIR FRANCE", D(E::Holidays)),
+    ("EASYJET", D(E::Holidays)),
+    ("RYANAIR", D(E::Holidays)),
+    ("TRANSAVIA", D(E::Holidays)),
+    ("VOLOTEA", D(E::Holidays)),
+    ("CLUB MED", D(E::Holidays)),
+    // Donations
+    ("CROIX ROUGE", D(E::Donations)),
+    ("RESTOS DU COEUR", D(E::Donations)),
+    ("UNICEF", D(E::Donations)),
+    ("MEDECINS SANS FRONTIERES", D(E::Donations)),
+    // Cash: we don't know what is bought
+    ("RETRAIT DAB", D(E::Other)),
+    ("RETRAIT", D(E::Other)),
+    // Savings and investments
+    ("ASSURANCE VIE", Savings),
+    ("LIVRET", Savings),
+    ("LDDS", Savings),
+    ("YOMONI", Savings),
+    ("COINBASE", Savings),
+    ("BINANCE", Savings),
+    ("TRADE REPUBLIC", Savings),
+    ("EPARGNE", Savings),
+    ("CAISSE D EPARGNE", OpCategory::Unknown),
+    ("CAISSE D'EPARGNE", OpCategory::Unknown),
+    // Transfers between one's own accounts
+    ("VIR INTERNE", Internal),
+    ("VIREMENT INTERNE", Internal),
+    ("VIR CPTE A CPTE", Internal),
+    ("VIREMENT ENTRE COMPTES", Internal),
+    ("VIREMENT DE COMPTE A COMPTE", Internal),
 ];
 
-/// Cherche un motif intégré dans un libellé normalisé, sur des mots entiers :
-/// « CORA » ne doit pas trouver « DECORATION », ni « PRIME » « IMPRIMERIE ».
-/// Un « S » final est toléré (pluriels) ; un motif terminé par `*` est un préfixe
-/// (« PIZZ* » trouve « PIZZERIA »).
+/// Looks for a built-in pattern in a normalized label, on whole words:
+/// "CORA" must not match "DECORATION", nor "PRIME" "IMPRIMERIE".
+/// A trailing "S" is tolerated (plurals); a pattern ending with `*` is a prefix
+/// ("PIZZ*" matches "PIZZERIA").
 pub fn matches_words(label: &str, pattern: &str) -> bool {
     let (pat, prefix) = match pattern.strip_suffix('*') {
         Some(p) => (p.trim_end(), true),
@@ -652,17 +663,17 @@ pub fn matches_words(label: &str, pattern: &str) -> bool {
     false
 }
 
-/// Moteur de catégorisation : règles utilisateur puis intégrées.
+/// Categorization engine: user rules, then built-in ones.
 pub struct Categorizer {
     user: Vec<Compiled>,
 }
 
-/// Règles intégrées compilées une fois pour toutes : un automate (Aho-Corasick)
-/// trouve en une seule passe tous les motifs présents dans un libellé, au lieu
-/// de chercher les ~250 motifs un par un (60 % du temps de calcul de l'app
-/// sur un historique de plusieurs années, voir l'audit de performances).
+/// Built-in rules compiled once and for all: an automaton (Aho-Corasick)
+/// finds in a single pass every pattern present in a label, instead of
+/// searching the ~250 patterns one by one (60 % of the app's compute time
+/// on a multi-year history, see the performance audit).
 struct BuiltinIndex {
-    /// Motifs triés du plus long au plus court : (motif sans `*`, préfixe ?, catégorie).
+    /// Patterns sorted from longest to shortest: (pattern without `*`, prefix?, category).
     rules: Vec<(&'static str, bool, OpCategory)>,
     automaton: aho_corasick::AhoCorasick,
 }
@@ -681,14 +692,14 @@ fn builtin_index() -> &'static BuiltinIndex {
             .filter(|(p, _, _)| !p.is_empty())
             .collect();
         let automaton = aho_corasick::AhoCorasick::new(rules.iter().map(|(p, _, _)| *p))
-            .expect("motifs intégrés valides");
+            .expect("valid built-in patterns");
         BuiltinIndex { rules, automaton }
     })
 }
 
-/// Première règle intégrée (dans l'ordre de `builtin_index`) trouvée sur des mots
-/// entiers dans `l` (libellé normalisé suivi d'une espace) : même résultat que
-/// d'essayer `matches_words` sur chaque motif dans l'ordre.
+/// First built-in rule (in `builtin_index` order) found on whole words in `l`
+/// (normalized label followed by a space): same result as trying
+/// `matches_words` on each pattern in order.
 fn first_builtin(l: &str) -> Option<OpCategory> {
     let index = builtin_index();
     let bytes = l.as_bytes();
@@ -721,21 +732,21 @@ impl Categorizer {
             .enumerate()
             .filter(|(_, r)| !normalize(&r.pattern).is_empty() || r.has_conditions())
             .collect();
-        // La plus précise d'abord ; à précision égale, la plus récente.
+        // Most specific first; at equal specificity, the most recent.
         rules.reverse();
         rules.sort_by_key(|(_, r)| std::cmp::Reverse(r.specificity()));
         let user = rules.into_iter().map(|(i, r)| Compiled::at(r, i)).collect();
         Self { user }
     }
 
-    /// Catégorie d'après le libellé seul (sans détection des virements internes).
+    /// Category from the label alone (without internal transfer detection).
     pub fn by_label(&self, label: &str) -> OpCategory {
         self.by_builtin(label)
     }
 
     fn by_builtin(&self, label: &str) -> OpCategory {
-        // Les règles intégrées ne changent jamais : un libellé déjà vu garde sa
-        // catégorie (les mêmes opérations sont classées par chaque écran).
+        // Built-in rules never change: a label already seen keeps its category
+        // (the same transactions are categorized by every screen).
         thread_local! {
             static SEEN: std::cell::RefCell<HashMap<String, OpCategory>> =
                 std::cell::RefCell::new(HashMap::new());
@@ -743,7 +754,7 @@ impl Categorizer {
         if let Some(c) = SEEN.with(|m| m.borrow().get(label).copied()) {
             return c;
         }
-        let c = first_builtin(&format!("{} ", normalize(label))).unwrap_or(OpCategory::Inconnu);
+        let c = first_builtin(&format!("{} ", normalize(label))).unwrap_or(OpCategory::Unknown);
         SEEN.with(|m| {
             let mut m = m.borrow_mut();
             if m.len() > 200_000 {
@@ -754,7 +765,7 @@ impl Categorizer {
         c
     }
 
-    /// Règle de l'utilisateur qui classe l'opération (libellé normalisé une seule fois).
+    /// User rule that categorizes the transaction (label normalized only once).
     fn user_rule(&self, o: &Operation) -> Option<&Compiled> {
         if self.user.is_empty() {
             return None;
@@ -770,33 +781,33 @@ impl Categorizer {
             .find(|r| r.matches_normalized(&label, cp.as_deref(), o.amount_cents, o.account_id))
     }
 
-    /// Place (dans la liste de l'utilisateur) et catégorie de la règle qui
-    /// classe l'opération, catégorie manuelle ignorée.
+    /// Position (in the user's list) and category of the rule that categorizes
+    /// the transaction, manual category ignored.
     pub fn rule_index(&self, o: &Operation) -> Option<(usize, OpCategory)> {
         self.user_rule(o).map(|r| (r.index, r.category))
     }
 
-    /// Catégorie d'une opération : règles de l'utilisateur, puis règles intégrées.
+    /// Category of a transaction: user rules, then built-in rules.
     pub fn by_operation(&self, o: &Operation) -> OpCategory {
         if let Some(r) = self.user_rule(o) {
             return r.category;
         }
         let label = o.full_label();
         let c = self.by_builtin(&label);
-        // Argent reçu d'une mutuelle santé : c'est un remboursement de soins
-        // (il réduit la Santé), pas une cotisation d'assurance qui rentre.
-        if o.amount_cents > 0 && c == OpCategory::Depense(ExpenseKind::Assurances) {
+        // Money received from a health mutual: it's a medical-care refund
+        // (it reduces Health), not an incoming insurance premium.
+        if o.amount_cents > 0 && c == OpCategory::Expense(ExpenseKind::Insurance) {
             let l = format!("{} ", normalize(&label));
             if HEALTH_INSURERS.iter().any(|p| matches_words(&l, p)) {
-                return OpCategory::Depense(ExpenseKind::Sante);
+                return OpCategory::Expense(ExpenseKind::Health);
             }
         }
         c
     }
 
-    /// Catégories (et catégories personnalisées) que la règle de l'utilisateur
-    /// qui classe l'opération donne à ses parts, dans l'ordre de la ventilation
-    /// (une seule part si elle ne ventile pas). `None` sans règle.
+    /// Categories (and custom categories) that the user rule categorizing the
+    /// transaction gives to its shares, in split order (a single share if it
+    /// does not split). `None` without a rule.
     pub fn rule_refs(&self, o: &Operation) -> Option<Vec<(OpCategory, Option<u32>)>> {
         let r = self.user_rule(o)?;
         if r.shares.is_empty() || o.amount_cents == 0 {
@@ -810,7 +821,7 @@ impl Categorizer {
         )
     }
 
-    /// Parts de l'opération si la règle qui la classe la ventile.
+    /// Shares of the transaction if the rule that categorizes it splits it.
     pub fn rule_split(&self, o: &Operation) -> Option<Vec<(Cents, OpCategory)>> {
         let r = self.user_rule(o)?;
         if r.shares.is_empty() || o.amount_cents == 0 {
@@ -823,13 +834,13 @@ impl Categorizer {
         ))
     }
 
-    /// Catégorise des opérations de plusieurs comptes ; détecte les virements internes.
+    /// Categorizes transactions from several accounts; detects internal transfers.
     pub fn categorize(&self, ops: &[Operation]) -> Vec<OpCategory> {
         let mut cats: Vec<OpCategory> = ops
             .iter()
             .map(|o| o.category.unwrap_or_else(|| self.by_operation(o)))
             .collect();
-        // Appariement débit/crédit : même montant absolu, comptes différents, ±3 jours.
+        // Debit/credit pairing: same absolute amount, different accounts, ±3 days.
         let mut credits: HashMap<Cents, Vec<usize>> = HashMap::new();
         for (i, o) in ops.iter().enumerate() {
             if o.amount_cents > 0 && o.category.is_none() {
@@ -850,34 +861,34 @@ impl Categorizer {
                     && (ops[j].date - o.date).num_days().abs() <= 3
             }) {
                 used.insert(j);
-                cats[i] = OpCategory::Interne;
-                cats[j] = OpCategory::Interne;
+                cats[i] = OpCategory::Internal;
+                cats[j] = OpCategory::Internal;
             }
         }
         cats
     }
 }
 
-/// Montant agrégé par poste.
+/// Amount aggregated per item.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct KindAmount<K> {
     pub kind: K,
     pub amount_cents: Cents,
 }
 
-/// Bilan d'un mois d'après les opérations bancaires.
+/// Summary of a month from the bank transactions.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct MonthFlows {
-    /// « 2026-11 »
+    /// "2026-11"
     pub month: String,
     pub income_cents: Cents,
     pub expense_cents: Cents,
-    /// Versements vers des placements repérés par libellé.
+    /// Payments into investments detected by label.
     pub savings_cents: Cents,
     pub by_expense: Vec<KindAmount<ExpenseKind>>,
 }
 
-/// Libellé fréquent non reconnu, pour proposer une règle.
+/// Frequent unrecognized label, to suggest a rule.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Unknown {
     pub label: String,
@@ -885,7 +896,7 @@ pub struct Unknown {
     pub total_cents: Cents,
 }
 
-/// Abonnement probable : même libellé, montant stable, chaque mois.
+/// Probable subscription: same label, stable amount, every month.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Recurring {
     pub label: String,
@@ -897,14 +908,14 @@ pub struct Recurring {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Spending {
-    /// Mois couverts, du plus ancien au plus récent (mois en cours exclu).
+    /// Covered months, from oldest to most recent (current month excluded).
     pub months: Vec<MonthFlows>,
-    /// Moyennes mensuelles sur les mois couverts.
+    /// Monthly averages over the covered months.
     pub avg_income_cents: Cents,
     pub avg_expense_cents: Cents,
     pub avg_by_expense: Vec<KindAmount<ExpenseKind>>,
     pub avg_by_income: Vec<KindAmount<IncomeKind>>,
-    /// Part des dépenses (en montant) non catégorisées.
+    /// Share of expenses (by amount) not categorized.
     pub unknown_share: f64,
     pub top_unknown: Vec<Unknown>,
     pub recurring: Vec<Recurring>,
@@ -915,7 +926,7 @@ fn month_key(d: NaiveDate) -> String {
     format!("{:04}-{:02}", d.year(), d.month())
 }
 
-/// Coupe un libellé de ses numéros (dates, références) pour regrouper les répétitions.
+/// Strips numbers (dates, references) from a label to group repetitions.
 pub(crate) fn label_stem(label: &str) -> String {
     normalize(label)
         .split(' ')
@@ -925,8 +936,8 @@ pub(crate) fn label_stem(label: &str) -> String {
         .join(" ")
 }
 
-/// Analyse des flux des comptes courants sur les `months` derniers mois complets.
-/// `weights` : quote-part de chaque compte dans le périmètre (absent = 0).
+/// Analysis of current-account flows over the last `months` full months.
+/// `weights`: share of each account within the scope (absent = 0).
 pub fn spending(
     ops: &[Operation],
     weights: &HashMap<i64, f64>,
@@ -952,7 +963,7 @@ pub fn spending(
     let mut unknown_total = 0.0;
     let mut count = 0;
 
-    // Mois couverts : du premier mois avec des opérations jusqu'au mois dernier.
+    // Covered months: from the first month with transactions to last month.
     let mut m = ops
         .iter()
         .map(|o| o.date)
@@ -972,25 +983,25 @@ pub fn spending(
         let amount = o.amount_cents as f64 * w;
         let entry = by_month.entry(month_key(o.date)).or_default();
         match *c {
-            OpCategory::Interne => {}
-            OpCategory::Epargne => entry.2 -= amount,
-            OpCategory::Revenu(k) if amount > 0.0 => {
+            OpCategory::Internal => {}
+            OpCategory::Savings => entry.2 -= amount,
+            OpCategory::Income(k) if amount > 0.0 => {
                 entry.0 += amount;
                 *by_income.entry(k).or_default() += amount;
             }
-            // Un débit étiqueté « revenu » (ex. reprise de prime) le réduit.
-            OpCategory::Revenu(k) => {
+            // A debit labelled "income" (e.g. a bonus clawback) reduces it.
+            OpCategory::Income(k) => {
                 entry.0 += amount;
                 *by_income.entry(k).or_default() += amount;
             }
-            OpCategory::Depense(k) => {
+            OpCategory::Expense(k) => {
                 entry.1 -= amount;
                 *entry.3.entry(k).or_default() -= amount;
             }
-            OpCategory::Inconnu => {
+            OpCategory::Unknown => {
                 if amount < 0.0 {
                     entry.1 -= amount;
-                    *entry.3.entry(ExpenseKind::Autre).or_default() -= amount;
+                    *entry.3.entry(ExpenseKind::Other).or_default() -= amount;
                     unknown_total -= amount;
                     let stem = label_stem(&o.full_label());
                     let u = unknown.entry(stem.clone()).or_insert(Unknown {
@@ -1001,9 +1012,9 @@ pub fn spending(
                     u.count += 1;
                     u.total_cents -= amount.round() as Cents;
                 } else {
-                    // Crédit inconnu (remboursement, virement d'un tiers…) : revenu « Autre ».
+                    // Unknown credit (refund, transfer from a third party…): "Autre" (other) income.
                     entry.0 += amount;
-                    *by_income.entry(IncomeKind::Autre).or_default() += amount;
+                    *by_income.entry(IncomeKind::Other).or_default() += amount;
                 }
             }
         }
@@ -1058,8 +1069,8 @@ pub fn spending(
     top_unknown.sort_by_key(|u| std::cmp::Reverse(u.total_cents));
     top_unknown.truncate(15);
 
-    // Abonnements : le détecteur unique des opérations mensuelles (celui de la
-    // prévision de solde), sorties hors épargne et virements internes.
+    // Subscriptions: the single detector of monthly transactions (the one used by
+    // the balance forecast), outflows excluding savings and internal transfers.
     let in_scope: Vec<usize> = (0..owned.len())
         .filter(|&i| weights.get(&owned[i].account_id).copied().unwrap_or(0.0) > 0.0)
         .collect();
@@ -1071,7 +1082,7 @@ pub fn spending(
             .into_iter()
             .filter(|s| {
                 s.amount_cents < 0
-                    && !matches!(s.category, OpCategory::Interne | OpCategory::Epargne)
+                    && !matches!(s.category, OpCategory::Internal | OpCategory::Savings)
             })
             .map(|s| Recurring {
                 label: s.label,
@@ -1127,56 +1138,56 @@ mod tests {
         let c = Categorizer::new(&[]);
         assert_eq!(
             c.by_label("CB UBER EATS 12/11"),
-            OpCategory::Depense(ExpenseKind::Restaurants)
+            OpCategory::Expense(ExpenseKind::Restaurants)
         );
         assert_eq!(
             c.by_label("CB UBER TRIP"),
-            OpCategory::Depense(ExpenseKind::Transport)
+            OpCategory::Expense(ExpenseKind::Transport)
         );
         assert_eq!(
             c.by_label("Prlv Échéance prêt 123"),
-            OpCategory::Depense(ExpenseKind::CreditImmo)
+            OpCategory::Expense(ExpenseKind::Mortgage)
         );
-        assert_eq!(c.by_label("VIR ASSURANCE VIE YOMONI"), OpCategory::Epargne);
-        assert_eq!(c.by_label("CB TRUC INCONNU"), OpCategory::Inconnu);
+        assert_eq!(c.by_label("VIR ASSURANCE VIE YOMONI"), OpCategory::Savings);
+        assert_eq!(c.by_label("CB TRUC INCONNU"), OpCategory::Unknown);
     }
 
     #[test]
     fn builtin_rules_match_whole_words() {
         let c = Categorizer::new(&[]);
-        let d = |k| OpCategory::Depense(k);
-        // Retraite, pas retrait d'espèces.
+        let d = |k| OpCategory::Expense(k);
+        // Pension ("retraite"), not a cash withdrawal ("retrait").
         assert_eq!(
             c.by_label("VIR CNAV RETRAITE NOV"),
-            OpCategory::Revenu(IncomeKind::Pension)
+            OpCategory::Income(IncomeKind::Pension)
         );
         assert_eq!(
             c.by_label("VIR AGIRC ARRCO RETRAITE"),
-            OpCategory::Revenu(IncomeKind::Pension)
+            OpCategory::Income(IncomeKind::Pension)
         );
-        assert_eq!(c.by_label("RETRAIT DAB 12/11"), d(ExpenseKind::Autre));
-        // La Caisse d'Épargne n'est pas un placement.
-        assert_eq!(c.by_label("CB CAISSE D'EPARGNE FRAIS"), OpCategory::Inconnu);
-        assert_eq!(c.by_label("PRLV CAISSE D EPARGNE"), OpCategory::Inconnu);
-        assert_eq!(c.by_label("VIR EPARGNE PROJET"), OpCategory::Epargne);
-        // Sous-chaînes trompeuses.
-        assert_eq!(c.by_label("CB MAISON DECORATION"), OpCategory::Inconnu);
-        assert_eq!(c.by_label("CB IMPRIMERIE DU CENTRE"), OpCategory::Inconnu);
-        assert_eq!(c.by_label("CB CORA MASSY"), d(ExpenseKind::Alimentation));
+        assert_eq!(c.by_label("RETRAIT DAB 12/11"), d(ExpenseKind::Other));
+        // The Caisse d'Épargne (a bank) is not an investment.
+        assert_eq!(c.by_label("CB CAISSE D'EPARGNE FRAIS"), OpCategory::Unknown);
+        assert_eq!(c.by_label("PRLV CAISSE D EPARGNE"), OpCategory::Unknown);
+        assert_eq!(c.by_label("VIR EPARGNE PROJET"), OpCategory::Savings);
+        // Misleading substrings.
+        assert_eq!(c.by_label("CB MAISON DECORATION"), OpCategory::Unknown);
+        assert_eq!(c.by_label("CB IMPRIMERIE DU CENTRE"), OpCategory::Unknown);
+        assert_eq!(c.by_label("CB CORA MASSY"), d(ExpenseKind::Groceries));
         assert_eq!(
             c.by_label("VIR PRIME ANNUELLE"),
-            OpCategory::Revenu(IncomeKind::Prime)
+            OpCategory::Income(IncomeKind::Bonus)
         );
-        // Pluriels et préfixes.
-        assert_eq!(c.by_label("PRLV IMPOTS.GOUV"), d(ExpenseKind::Impots));
+        // Plurals and prefixes.
+        assert_eq!(c.by_label("PRLV IMPOTS.GOUV"), d(ExpenseKind::Taxes));
         assert_eq!(
             c.by_label("CB PIZZERIA NAPOLI"),
             d(ExpenseKind::Restaurants)
         );
-        assert_eq!(c.by_label("CB PHARMACIE DU PARC"), d(ExpenseKind::Sante));
+        assert_eq!(c.by_label("CB PHARMACIE DU PARC"), d(ExpenseKind::Health));
         assert_eq!(
             c.by_label("VIR PENSION ALIMENTAIRE"),
-            d(ExpenseKind::Enfants)
+            d(ExpenseKind::Children)
         );
     }
 
@@ -1184,13 +1195,13 @@ mod tests {
     fn user_rules_take_precedence() {
         let rules = [Rule::contains(
             "carrefour",
-            OpCategory::Depense(ExpenseKind::Loisirs),
+            OpCategory::Expense(ExpenseKind::Leisure),
         )];
         let c = Categorizer::new(&rules);
         let o = op(1, "2026-10-05", "CB CARREFOUR CITY", -2_000);
         assert_eq!(
             c.by_operation(&o),
-            OpCategory::Depense(ExpenseKind::Loisirs)
+            OpCategory::Expense(ExpenseKind::Leisure)
         );
     }
 
@@ -1203,69 +1214,69 @@ mod tests {
 
     #[test]
     fn rule_kinds_compare_without_accents_or_case() {
-        let loisirs = OpCategory::Depense(ExpenseKind::Loisirs);
+        let leisure = OpCategory::Expense(ExpenseKind::Leisure);
         let o = op(1, "2026-10-05", "Prlv Spotify Abonnement Été", -1_099);
         assert!(rule_matches(
-            &rule("prlv spot", MatchKind::CommencePar, loisirs),
+            &rule("prlv spot", MatchKind::StartsWith, leisure),
             &o
         ));
         assert!(!rule_matches(
-            &rule("spotify", MatchKind::CommencePar, loisirs),
+            &rule("spotify", MatchKind::StartsWith, leisure),
             &o
         ));
         assert!(rule_matches(
-            &rule("ABONNEMENT ETE", MatchKind::FinitPar, loisirs),
+            &rule("ABONNEMENT ETE", MatchKind::EndsWith, leisure),
             &o
         ));
         assert!(!rule_matches(
-            &rule("spotify", MatchKind::FinitPar, loisirs),
+            &rule("spotify", MatchKind::EndsWith, leisure),
             &o
         ));
         assert!(rule_matches(
-            &rule("spotify", MatchKind::Contient, loisirs),
+            &rule("spotify", MatchKind::Contains, leisure),
             &o
         ));
         assert!(rule_matches(
-            &rule("  prlv  spotify abonnement ete ", MatchKind::Egal, loisirs),
+            &rule("  prlv  spotify abonnement ete ", MatchKind::Equals, leisure),
             &o
         ));
         assert!(!rule_matches(
-            &rule("prlv spotify", MatchKind::Egal, loisirs),
+            &rule("prlv spotify", MatchKind::Equals, leisure),
             &o
         ));
         assert!(rule_matches(
-            &rule("spotify", MatchKind::MotEntier, loisirs),
+            &rule("spotify", MatchKind::WholeWord, leisure),
             &o
         ));
         assert!(!rule_matches(
-            &rule("spot", MatchKind::MotEntier, loisirs),
+            &rule("spot", MatchKind::WholeWord, leisure),
             &o
         ));
     }
 
     #[test]
     fn rule_conditions_and_counterparty() {
-        let cat = OpCategory::Revenu(IncomeKind::Autre);
+        let cat = OpCategory::Income(IncomeKind::Other);
         let mut o = op(2, "2026-10-05", "VIR SEPA RECU", 85_000);
         o.counterparty = Some("Mme Durand".into());
-        // Le bénéficiaire compte comme le libellé.
-        assert!(rule_matches(&rule("durand", MatchKind::FinitPar, cat), &o));
+        // The counterparty counts like the label.
+        assert!(rule_matches(&rule("durand", MatchKind::EndsWith, cat), &o));
         assert!(rule_matches(
-            &rule("mme dur", MatchKind::CommencePar, cat),
+            &rule("mme dur", MatchKind::StartsWith, cat),
             &o
         ));
-        // Sens, montant, compte, exception.
-        let base = rule("vir sepa", MatchKind::CommencePar, cat);
+        // Direction, amount, account, exception.
+        let base = rule("vir sepa", MatchKind::StartsWith, cat);
         assert!(!rule_matches(
             &Rule {
-                sens: Some(RuleSens::Debit),
+                direction: Some(RuleDirection::Debit),
                 ..base.clone()
             },
             &o
         ));
         assert!(rule_matches(
             &Rule {
-                sens: Some(RuleSens::Credit),
+                direction: Some(RuleDirection::Credit),
                 ..base.clone()
             },
             &o
@@ -1299,7 +1310,7 @@ mod tests {
             },
             &o
         ));
-        // Règle sans texte : montant seul.
+        // Rule without text: amount only.
         let amount_only = Rule {
             min_cents: Some(85_000),
             max_cents: Some(85_000),
@@ -1321,31 +1332,31 @@ mod tests {
 
     #[test]
     fn most_precise_rule_wins() {
-        let achats = OpCategory::Depense(ExpenseKind::Shopping);
-        let abo = OpCategory::Depense(ExpenseKind::Loisirs);
+        let purchases = OpCategory::Expense(ExpenseKind::Shopping);
+        let subscription = OpCategory::Expense(ExpenseKind::Leisure);
         let rules = [
-            Rule::contains("amazon", achats),
+            Rule::contains("amazon", purchases),
             Rule {
                 min_cents: Some(699),
                 max_cents: Some(699),
-                ..Rule::contains("amazon", abo)
+                ..Rule::contains("amazon", subscription)
             },
         ];
         let c = Categorizer::new(&rules);
         assert_eq!(
             c.by_operation(&op(1, "2026-10-05", "CB AMAZON PAYMENTS", -4_250)),
-            achats
+            purchases
         );
         assert_eq!(
             c.by_operation(&op(1, "2026-10-05", "CB AMAZON PRIME", -699)),
-            abo
+            subscription
         );
-        // Anciennes règles enregistrées : { pattern, category } = « contient ».
+        // Old saved rules: { pattern, category } = "contient".
         let old: Rule = serde_json::from_str(
             r#"{"pattern":"netflix","category":{"type":"depense","kind":"loisirs"}}"#,
         )
         .unwrap();
-        assert_eq!(old.kind, MatchKind::Contient);
+        assert_eq!(old.kind, MatchKind::Contains);
         assert!(rule_matches(
             &old,
             &op(1, "2026-10-05", "PRLV NETFLIX.COM", -1_399)
@@ -1363,9 +1374,9 @@ mod tests {
         assert_eq!(
             cats,
             vec![
-                OpCategory::Interne,
-                OpCategory::Interne,
-                OpCategory::Depense(ExpenseKind::Alimentation)
+                OpCategory::Internal,
+                OpCategory::Internal,
+                OpCategory::Expense(ExpenseKind::Groceries)
             ]
         );
     }
@@ -1380,12 +1391,12 @@ mod tests {
             ops.push(op(1, &format!("{m}-12"), "CPAM REMBT", 2_500));
             ops.push(op(1, &format!("{m}-15"), "VIR LIVRET A", -50_000));
         }
-        ops.push(op(1, "2026-12-01", "CB CARREFOUR", -99_999)); // mois en cours : ignoré
+        ops.push(op(1, "2026-12-01", "CB CARREFOUR", -99_999)); // current month: ignored
         let w = HashMap::from([(1, 1.0)]);
         let s = spending(&ops, &w, &[], d("2026-12-03"), 12);
         assert_eq!(s.months.len(), 4);
         assert_eq!(s.avg_income_cents, 300_000);
-        // 13,99 + 400 - 25 de remboursement santé
+        // 13.99 + 400 - 25 of health refund
         assert_eq!(s.avg_expense_cents, 38_899);
         assert_eq!(s.months[0].savings_cents, 50_000);
         assert!(
@@ -1396,10 +1407,10 @@ mod tests {
         assert_eq!(s.unknown_share, 0.0);
     }
 
-    /// L'automate donne exactement le même classement que l'ancienne recherche
-    /// motif par motif (du plus long au plus court, sur des mots entiers).
+    /// The automaton gives exactly the same categorization as the old
+    /// pattern-by-pattern search (longest to shortest, on whole words).
     #[test]
-    fn automate_identique_a_la_recherche_motif_par_motif() {
+    fn automaton_matches_pattern_by_pattern_search() {
         let mut sorted = BUILTIN.to_vec();
         sorted.sort_by_key(|(p, _)| std::cmp::Reverse(p.trim_end_matches('*').trim_end().len()));
         let naive = |label: &str| {
@@ -1407,7 +1418,7 @@ mod tests {
             sorted
                 .iter()
                 .find(|(p, _)| matches_words(&l, p))
-                .map_or(OpCategory::Inconnu, |(_, c)| *c)
+                .map_or(OpCategory::Unknown, |(_, c)| *c)
         };
         let mut labels: Vec<String> = vec![
             "CARTE MAISON DECORATION".into(),

@@ -1,10 +1,10 @@
-//! Binance : clé d'API en lecture seule (HMAC-SHA256).
+//! Binance: read-only API key (HMAC-SHA256).
 //!
-//! - Soldes : portefeuille Spot, portefeuille Funding et Simple Earn ;
-//! - Historique : dépôts et retraits de cryptos, ordres (par paire, depuis le
-//!   début), conversions et achats par carte. L'API ne remonte qu'une partie
-//!   de l'historique pour les dépôts, retraits et conversions (fenêtres de 30 à
-//!   90 jours) : le premier passage remonte un an, l'export CSV complète.
+//! - Balances: Spot wallet, Funding wallet and Simple Earn;
+//! - History: crypto deposits and withdrawals, orders (per pair, from the
+//!   beginning), conversions and card purchases. The API only returns part
+//!   of the history for deposits, withdrawals and conversions (windows of 30 to
+//!   90 days): the first pass goes back one year, the CSV export fills in the rest.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -20,17 +20,17 @@ use crate::error::{Result, SyncError, read_json};
 const SERVICE: &str = "Binance";
 pub const API_ORIGIN: &str = "https://api.binance.com";
 
-/// Monnaies de cotation essayées pour retrouver les paires où l'on a passé des ordres.
+/// Quote currencies tried to find the pairs where orders were placed.
 const QUOTES: &[&str] = &["EUR", "USDT", "USDC", "FDUSD", "BUSD", "BTC", "ETH", "BNB"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Config {
     pub api_key: String,
     pub secret_key: String,
-    /// Dernier identifiant d'ordre lu, par paire.
+    /// Last order identifier read, per pair.
     #[serde(default)]
     pub last_trade_id: HashMap<String, i64>,
-    /// Fin de la dernière période lue pour les dépôts, retraits, conversions (ms).
+    /// End of the last period read for deposits, withdrawals, conversions (ms).
     #[serde(default)]
     pub history_until_ms: Option<i64>,
 }
@@ -87,7 +87,7 @@ impl Client {
     }
 
     fn sign(&self, query: &str) -> String {
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.secret).expect("clé HMAC");
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.secret).expect("HMAC key");
         mac.update(query.as_bytes());
         hex::encode(mac.finalize().into_bytes())
     }
@@ -123,7 +123,7 @@ impl Client {
         self.signed(reqwest::Method::GET, path, params).await
     }
 
-    /// Soldes non nuls, tous portefeuilles confondus (Spot, Funding, Earn).
+    /// Non-zero balances, all wallets combined (Spot, Funding, Earn).
     pub async fn balances(&self) -> Result<HashMap<String, f64>> {
         let mut out: HashMap<String, f64> = HashMap::new();
         let mut add = |asset: &str, q: f64| {
@@ -140,7 +140,7 @@ impl Client {
                 str_f64(&b["free"]) + str_f64(&b["locked"]),
             );
         }
-        // Les portefeuilles suivants sont facultatifs : une clé sans ces droits garde les soldes Spot.
+        // The following wallets are optional: a key without these permissions keeps the Spot balances.
         if let Ok(funding) = self
             .signed(
                 reqwest::Method::POST,
@@ -181,7 +181,7 @@ impl Client {
         Ok(out)
     }
 
-    /// Paires existantes : symbole → (actif, cotation).
+    /// Existing pairs: symbol → (base asset, quote asset).
     async fn symbols(&self) -> Result<HashMap<String, (String, String)>> {
         let v: Value = read_json(
             SERVICE,
@@ -208,7 +208,7 @@ impl Client {
             .collect())
     }
 
-    /// Historique depuis `config` (premier passage : un an), et état mis à jour.
+    /// History since `config` (first pass: one year), and updated state.
     pub async fn history(
         &self,
         config: &mut Config,
@@ -223,7 +223,7 @@ impl Client {
         let mut out: Vec<NewTx> = Vec::new();
         let mut assets: BTreeSet<String> = known_assets.clone();
 
-        // Dépôts et retraits : fenêtres de 90 jours.
+        // Deposits and withdrawals: 90-day windows.
         for (from, to) in windows(since, now, 89) {
             let p = [
                 ("startTime", from.timestamp_millis().to_string()),
@@ -280,7 +280,7 @@ impl Client {
                     label: format!("Retrait {coin} ({})", w["network"].as_str().unwrap_or("")),
                 });
             }
-            // Achats par carte (« Buy Crypto ») : fenêtres de 90 jours.
+            // Card purchases ("Buy Crypto"): 90-day windows.
             if let Ok(pay) = self
                 .get(
                     "/sapi/v1/fiat/payments",
@@ -324,7 +324,7 @@ impl Client {
                 }
             }
         }
-        // Conversions : fenêtres de 30 jours.
+        // Conversions: 30-day windows.
         for (from, to) in windows(since, now, 29) {
             let p = [
                 ("startTime", from.timestamp_millis().to_string()),
@@ -376,7 +376,7 @@ impl Client {
             }
         }
 
-        // Ordres : par paire, depuis le dernier identifiant lu (tout l'historique au premier passage).
+        // Orders: per pair, since the last identifier read (the whole history on the first pass).
         assets.extend(self.balances().await.unwrap_or_default().into_keys());
         let symbols = self.symbols().await?;
         let mut pairs: Vec<(String, String, String)> = symbols
@@ -453,7 +453,7 @@ fn urlencode(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
-/// Découpe [from, to] en fenêtres de `days` jours.
+/// Splits [from, to] into windows of `days` days.
 fn windows(
     from: DateTime<Utc>,
     to: DateTime<Utc>,
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn signs_like_binance_docs() {
-        // Exemple de la documentation officielle Binance (HMAC SHA256).
+        // Example from the official Binance documentation (HMAC SHA256).
         let c = Client::with_origin(
             &Config {
                 api_key: "vmPUZE6mv9SD5VNHk4HlWFsOr6aKE2zvsw0MuIgwCIPy6utIco14y7Ju91duEh8A".into(),

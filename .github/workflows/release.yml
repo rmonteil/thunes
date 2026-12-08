@@ -1,23 +1,23 @@
-name: Publication
+name: Release
 
-# Chaque nouvelle version fusionnée sur main (numéro de tauri.conf.json pas
-# encore publié) est construite pour Linux (.deb), macOS (.dmg, Intel et Apple
-# Silicon) et Windows (installeur .exe), signée pour la mise à jour intégrée et
-# publiée sur GitHub Releases avec le fichier latest.json que lit Thunes.
+# Every new version merged into main (a tauri.conf.json version not yet
+# released) is built for Linux (.deb), macOS (.dmg, Intel and Apple Silicon)
+# and Windows (.exe installer), signed for the built-in updater and published
+# on GitHub Releases with the latest.json file that Thunes reads.
 #
-# Les versions macOS et Windows ne sont pas signées par Apple ni Microsoft
-# (comptes payants) : voir « Installer Thunes » dans le README.
+# The macOS and Windows builds are not signed by Apple or Microsoft (paid
+# accounts): see "Install" in the README.
 #
-# Secrets nécessaires (Settings › Secrets and variables › Actions) :
-# - TAURI_SIGNING_PRIVATE_KEY : clé privée de signature des mises à jour ;
-# - TAURI_SIGNING_PRIVATE_KEY_PASSWORD : son mot de passe.
-# Facultatif, pour publier dans un autre dépôt que celui-ci :
-# - variable RELEASES_REPO (ex. rmonteil/thunes-versions) et secret
-#   RELEASES_TOKEN (jeton avec l'accès « Contents: write » sur ce dépôt).
-# Sans clé, la publication est simplement sautée (rien ne casse).
+# Required secrets (Settings › Secrets and variables › Actions):
+# - TAURI_SIGNING_PRIVATE_KEY: private key used to sign updates;
+# - TAURI_SIGNING_PRIVATE_KEY_PASSWORD: its password.
+# Optional, to publish to another repository than this one:
+# - variable RELEASES_REPO (e.g. rmonteil/thunes-versions) and secret
+#   RELEASES_TOKEN (token with "Contents: write" access to that repository).
+# Without a key, the release is simply skipped (nothing breaks).
 #
-# Linux reste prioritaire : si la construction macOS ou Windows échoue, la
-# version sort quand même pour Linux (et pour le système qui a réussi).
+# Linux comes first: if the macOS or Windows build fails, the version still
+# ships for Linux (and for whichever system succeeded).
 
 on:
   push:
@@ -45,16 +45,16 @@ jobs:
       HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Version à publier
+      - name: Version to release
         id: v
         run: |
           VERSION=$(jq -r .version src-tauri/tauri.conf.json)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           if [ "$HAS_KEY" != "true" ]; then
-            echo "::notice::Pas de clé de signature (secret TAURI_SIGNING_PRIVATE_KEY) : publication sautée."
+            echo "::notice::No signing key (TAURI_SIGNING_PRIVATE_KEY secret): release skipped."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           elif gh release view "v$VERSION" --repo "$REPO" > /dev/null 2>&1; then
-            echo "::notice::La version $VERSION est déjà publiée."
+            echo "::notice::Version $VERSION is already released."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
@@ -82,7 +82,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - name: Dépendances système Tauri
+      - name: Tauri system dependencies
         if: matrix.name == 'linux'
         run: |
           sudo apt-get update
@@ -100,17 +100,17 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Construction et signature
+      - name: Build and sign
         env:
-          # Sous Windows, le perl de Git Bash ne sait pas configurer OpenSSL :
-          # celui de Strawberry Perl (installé sur les machines GitHub) oui.
+          # On Windows, Git Bash's perl cannot configure OpenSSL; Strawberry
+          # Perl's (installed on GitHub runners) can.
           OPENSSL_SRC_PERL: ${{ matrix.name == 'windows' && 'C:\Strawberry\perl\bin\perl.exe' || 'perl' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           pnpm install --frozen-lockfile
           pnpm tauri build ${{ matrix.args }}
-      - name: Fichiers à publier
+      - name: Files to release
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
@@ -122,7 +122,7 @@ jobs:
             macos)
               DIR=target/universal-apple-darwin/release/bundle
               cp "$DIR"/dmg/*.dmg "out/Thunes_${VERSION}_universal.dmg"
-              # Archive de mise à jour (l'app compressée) et sa signature.
+              # Update archive (the compressed app) and its signature.
               cp "$DIR"/macos/*.app.tar.gz "out/Thunes_${VERSION}_universal.app.tar.gz"
               cp "$DIR"/macos/*.app.tar.gz.sig "out/Thunes_${VERSION}_universal.app.tar.gz.sig" ;;
             windows)
@@ -139,7 +139,7 @@ jobs:
 
   publish:
     needs: [version, build]
-    # Publie dès que la version Linux est prête, même si macOS ou Windows a échoué.
+    # Publish as soon as the Linux build is ready, even if macOS or Windows failed.
     if: always() && needs.version.outputs.skip == 'false'
     runs-on: ubuntu-24.04
     env:
@@ -154,11 +154,11 @@ jobs:
           path: out
           pattern: thunes-*
           merge-multiple: true
-      - name: Publication sur GitHub Releases
+      - name: Publish to GitHub Releases
         run: |
           ls -l out
-          test -f "out/Thunes_${VERSION}_amd64.deb" || { echo "::error::La version Linux manque : rien n'est publié."; exit 1; }
-          # Nouveautés : titre de la PR fusionnée (ou du dernier commit).
+          test -f "out/Thunes_${VERSION}_amd64.deb" || { echo "::error::The Linux build is missing: nothing is published."; exit 1; }
+          # What's new: title of the merged PR (or of the last commit).
           NOTES=$(git log -1 --format=%b | sed -n '1p')
           [ -n "$NOTES" ] || NOTES=$(git log -1 --format=%s)
           BASE="https://github.com/$REPO/releases/download/v$VERSION"
@@ -173,7 +173,7 @@ jobs:
               '. + {"darwin-aarch64-app": $e, "darwin-aarch64": $e, "darwin-x86_64-app": $e, "darwin-x86_64": $e}' <<< "$PLATFORMS")
             FILES+=("out/Thunes_${VERSION}_universal.dmg" "out/$MAC")
           else
-            echo "::warning::Pas de version macOS pour $VERSION."
+            echo "::warning::No macOS build for $VERSION."
           fi
           WIN="Thunes_${VERSION}_x64-setup.exe"
           if [ -f "out/$WIN" ]; then
@@ -181,7 +181,7 @@ jobs:
               '. + {"windows-x86_64-nsis": $e, "windows-x86_64": $e}' <<< "$PLATFORMS")
             FILES+=("out/$WIN")
           else
-            echo "::warning::Pas de version Windows pour $VERSION."
+            echo "::warning::No Windows build for $VERSION."
           fi
           jq -n --arg v "$VERSION" --arg n "$NOTES" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --argjson p "$PLATFORMS" '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > latest.json

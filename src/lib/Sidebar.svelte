@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Menu de gauche à deux niveaux : toutes les pages sont visibles, rien n'est
-  // caché derrière un onglet. Les pages qui ne concernent pas le foyer sont
-  // masquées tant que « Tout afficher » n'est pas coché.
+  // Two-level left menu: every page is visible, nothing is
+  // hidden behind a tab. Pages that don't apply to the household are
+  // hidden until "Tout afficher" (show all) is checked.
   import Icon from "./Icon.svelte";
   import { SECTIONS, SETTINGS, hiddenCount, visibleSubs, type Household, type Section } from "./pages";
   import { go, nav, tabOf } from "./nav.svelte";
@@ -29,7 +29,7 @@
     onSearch: () => void;
     onSync: () => void;
     onLock: () => void;
-    /** Nom du coffre ouvert, montré quand il y en a plusieurs. */
+    /** Name of the open vault, shown when there are several. */
     vaultName?: string;
   } = $props();
 
@@ -125,7 +125,7 @@
   .sub { padding: 4px 10px 4px 38px; color: var(--text-secondary); font-size: 13.5px; }
   .sub:hover:not(.active) { background: var(--surface-2); color: var(--text-primary); }
   .sub.active { background: var(--accent-soft, var(--surface-3)); color: var(--text-primary); }
-  /* Le gras ne change pas la largeur : le menu ne bouge pas sous le clic. */
+  /* Bold doesn't change the width: the menu doesn't shift under the click. */
   .sub { display: flex; align-items: center; gap: 6px; }
   .sub .lbl { flex: 1; min-width: 0; text-shadow: none; }
   .sub.active .lbl { text-shadow: 0.35px 0 0 currentColor, -0.35px 0 0 currentColor; }

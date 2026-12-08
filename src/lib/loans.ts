@@ -1,4 +1,4 @@
-// Saisie d'un prêt immobilier : brouillon (texte des champs) <-> prêt, et contrôles.
+// Mortgage loan entry: draft (field text) <-> loan, and checks.
 import type { Deferral, InsuranceBase, Loan, LoanKind, ParsedTable, ScheduleRow } from "./api";
 import { amountField, parseEuros } from "./format";
 
@@ -29,9 +29,9 @@ export interface LoanDraft {
   kind: LoanKind;
   amount: string;
   rate: string;
-  /** Années, ou « 300 mois ». */
+  /** Years, or "300 mois" (300 months). */
   duration: string;
-  /** 1re échéance (AAAA-MM-JJ) ; vide = un mois après l'achat. */
+  /** 1st installment (YYYY-MM-DD); empty = one month after purchase. */
   firstDue: string;
   insuranceMode: InsuranceMode;
   insuranceRate: string;
@@ -45,12 +45,12 @@ export interface LoanDraft {
   guarantee: string;
   prepayments: { date: string; amount: string; keep: boolean; penalty: string }[];
   bankSchedule: ScheduleRow[];
-  /** Panneau « plus de détails » ouvert. */
+  /** "More details" panel open. */
   open: boolean;
 }
 
 let nextKey = 1;
-/** Prêts repris d'un brouillon : nouvelles clés, pour ne jamais en doubler une. */
+/** Loans restored from a draft: new keys, so as never to duplicate one. */
 export function rekey(loans: LoanDraft[]): LoanDraft[] {
   return loans.map((l) => ({ ...l, key: nextKey++ }));
 }
@@ -121,7 +121,7 @@ export function draftFromLoan(l: Loan): LoanDraft {
   };
 }
 
-/** Durée en mois : « 25 », « 25 ans », « 300 mois ». */
+/** Duration in months: "25", "25 ans", "300 mois". */
 export function parseDuration(s: string): number | null {
   const t = s.trim().toLowerCase();
   const v = num(t.replace(/(ans?|mois)$/, ""));
@@ -131,7 +131,7 @@ export function parseDuration(s: string): number | null {
 
 const cents = (s: string) => (s.trim() ? parseEuros(s) : 0);
 
-/** Prêt prêt à enregistrer, ou message d'erreur. */
+/** Loan ready to save, or error message. */
 export function loanFromDraft(d: LoanDraft, purchaseDate: string, n = 1): Loan | string {
   const who = d.label.trim() ? `« ${d.label.trim()} »` : n > 1 ? `n° ${n}` : "";
   const err = (m: string) => `Crédit ${who ? who + " " : ""}: ${m}`;
@@ -197,7 +197,7 @@ export function loanFromDraft(d: LoanDraft, purchaseDate: string, n = 1): Loan |
   };
 }
 
-/** Avertissements (jamais bloquants). */
+/** Warnings (never blocking). */
 export function loanWarnings(d: LoanDraft, ctx: { price: number; purchaseDate: string }): Record<string, string> {
   const w: Record<string, string> = {};
   const r = num(d.rate);
@@ -232,9 +232,9 @@ export function loanWarnings(d: LoanDraft, ctx: { price: number; purchaseDate: s
   return w;
 }
 
-/** Plafond légal des indemnités de remboursement anticipé : 6 mois d'intérêts
- *  sur la somme remboursée (le plafond de 3 % du restant dû est plus haut dans
- *  presque tous les cas). En centimes, null si incalculable. */
+/** Legal cap on early repayment penalties: 6 months of interest
+ *  on the repaid sum (the cap of 3 % of the outstanding balance is higher in
+ *  almost all cases). In cents, null if it cannot be computed. */
 export function maxPenalty(d: LoanDraft, amount: string): number | null {
   const a = parseEuros(amount);
   const r = num(d.rate);
@@ -243,7 +243,7 @@ export function maxPenalty(d: LoanDraft, amount: string): number | null {
   return Math.round((a * r) / 100 / 2);
 }
 
-/** Durée lisible : « 300 » → « 25 ans (300 mois) ». */
+/** Readable duration: "300" → "25 ans (300 mois)". */
 export function durationLabel(s: string): string {
   const m = parseDuration(s);
   if (m === null) return "";
@@ -253,7 +253,7 @@ export function durationLabel(s: string): string {
   return `${years} (${m} mois)`;
 }
 
-/** Ce que l'import du tableau va changer dans la saisie, pour le montrer avant. */
+/** What importing the schedule will change in the entry, to show it beforehand. */
 export function tableChanges(d: LoanDraft, t: ParsedTable, borrowers: BorrowerDraft[]): { label: string; before: string; after: string }[] {
   const after = applyTable(d, t, borrowers);
   const out: { label: string; before: string; after: string }[] = [];
@@ -274,7 +274,7 @@ export function tableChanges(d: LoanDraft, t: ParsedTable, borrowers: BorrowerDr
   return out;
 }
 
-/** Applique au brouillon ce que le tableau de la banque révèle. */
+/** Applies to the draft what the bank's schedule reveals. */
 export function applyTable(d: LoanDraft, t: ParsedTable, borrowers: BorrowerDraft[], tableHasPrepayments = false): LoanDraft {
   const out: LoanDraft = { ...d, bankSchedule: t.rows, amount: field(t.amount_cents), firstDue: t.first_due };
   out.duration = t.months % 12 === 0 ? String(t.months / 12) : `${t.months} mois`;
@@ -283,14 +283,14 @@ export function applyTable(d: LoanDraft, t: ParsedTable, borrowers: BorrowerDraf
   out.deferral = t.deferral;
   out.deferralMonths = t.deferral_months ? String(t.deferral_months) : "";
   if (t.insurance) {
-    // l'assurance du tableau fait foi ; on garde les quotités saisies
+    // the schedule's insurance prevails; we keep the entered coverage shares
     out.insuranceMode = t.insurance.monthly_cents !== null ? "montant" : "taux";
     out.insuranceMonthly = field(t.insurance.monthly_cents);
     out.insuranceRate = t.insurance.rate_pct ? String(t.insurance.rate_pct).replace(".", ",") : "";
     out.insuranceBase = t.insurance.base;
     if (!out.borrowers.length) out.borrowers = borrowers;
   }
-  // Tableau édité après un remboursement anticipé : il l'inclut déjà.
+  // Schedule issued after an early repayment: it already includes it.
   if (tableHasPrepayments) out.prepayments = d.prepayments.filter((p) => p.date > t.last_due);
   return out;
 }

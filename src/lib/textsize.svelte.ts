@@ -1,6 +1,6 @@
-// Taille du texte (Réglages › Préférences) : agrandit toute la fenêtre, graphiques
-// compris, et se retrouve au prochain lancement. Ctrl + et Ctrl − restent
-// disponibles pour un ajustement ponctuel.
+// Text size (Réglages › Préférences, i.e. Settings › Preferences): enlarges the whole
+// window, charts included, and persists to the next launch. Ctrl + and Ctrl − remain
+// available for a one-off adjustment.
 
 export type TextSize = "normale" | "grande" | "tres_grande";
 export const TEXT_SIZES: { value: TextSize; label: string; zoom: number }[] = [
@@ -27,12 +27,12 @@ async function apply(v: TextSize) {
     const { getCurrentWebview } = await import("@tauri-apps/api/webview");
     await getCurrentWebview().setZoom(zoom);
   } catch {
-    // Hors de l'application (tests, navigateur) : zoom CSS.
+    // Outside the app (tests, browser): CSS zoom.
     if (typeof document !== "undefined") (document.documentElement.style as CSSStyleDeclaration & { zoom: string }).zoom = String(zoom);
   }
 }
 
-/** À appeler au démarrage. */
+/** Call at startup. */
 export function initTextSize() {
   textSize.value = read();
   if (textSize.value !== "normale") void apply(textSize.value);
@@ -43,7 +43,7 @@ export function setTextSize(v: TextSize) {
   try {
     localStorage.setItem(KEY, v);
   } catch {
-    /* stockage indisponible */
+    /* storage unavailable */
   }
   void apply(v);
 }

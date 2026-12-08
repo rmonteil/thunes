@@ -1,11 +1,11 @@
-// Composants uniques d'onglets et de choix (audit UX v6, P2-5) : rôles et flèches.
+// Single tab and choice components (UX audit v6, P2-5): roles and arrow keys.
 import { describe, expect, it } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import Seg from "../lib/Seg.svelte";
 import Tabs from "../lib/Tabs.svelte";
 
-describe("Seg et Tabs", () => {
-  it("Seg : groupe radio, flèches qui changent la valeur, un seul arrêt de tabulation", () => {
+describe("Seg and Tabs", () => {
+  it("Seg: radio group, arrow keys change the value, a single tab stop", () => {
     const target = document.createElement("div");
     document.body.appendChild(target);
     let picked = "";
@@ -27,7 +27,7 @@ describe("Seg et Tabs", () => {
     target.remove();
   });
 
-  it("Tabs : liste d'onglets, flèche gauche en boucle", () => {
+  it("Tabs: tab list, left arrow wraps around", () => {
     const target = document.createElement("div");
     document.body.appendChild(target);
     let picked = "";

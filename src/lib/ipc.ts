@@ -1,9 +1,9 @@
-// Appel d'une commande du cœur Rust, mesuré quand la mesure est activée.
+// Calls a Rust core command, timed when measurement is enabled.
 //
-// Mesure des performances (audit perf) : `localStorage.setItem("thunes.perf", "1")`
-// puis recharger. Chaque appel est noté dans `window.__thunesPerf.calls`
-// (commande, début, durée) ; `pending` compte les appels en cours, ce qui permet
-// au banc de mesure de savoir quand un écran a fini de charger.
+// Performance measurement (perf audit): `localStorage.setItem("thunes.perf", "1")`
+// then reload. Each call is recorded in `window.__thunesPerf.calls`
+// (command, start, duration); `pending` counts in-flight calls, which lets
+// the benchmark know when a screen has finished loading.
 import { invoke as tauriInvoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 
 export interface PerfCall { cmd: string; start: number; ms: number }
@@ -21,10 +21,10 @@ const log: PerfLog | null = enabled() ? { calls: [], pending: 0 } : null;
 if (log && typeof window !== "undefined") (window as unknown as { __thunesPerf: PerfLog }).__thunesPerf = log;
 
 /**
- * Lectures sans effet de bord : deux demandes identiques en même temps (même
- * commande, mêmes arguments) partagent la même réponse au lieu de faire calculer
- * deux fois le cœur. Au déverrouillage, « À faire » était demandé 4 fois de suite
- * par l'accueil, la pastille et le menu (voir l'audit de performances).
+ * Side-effect-free reads: two identical concurrent requests (same
+ * command, same arguments) share the same response instead of making the core
+ * compute twice. On unlock, "À faire" (to-do) was requested 4 times in a row
+ * by the home screen, the badge and the menu (see the performance audit).
  */
 const READS = new Set([
   "account_dismemberment", "account_history", "assistant_settings", "background_settings", "couple_union",
@@ -43,7 +43,7 @@ export function invoke<T>(cmd: string, args?: InvokeArgs, options?: InvokeOption
   if (options || !READS.has(cmd)) return timed<T>(cmd, args, options);
   const key = cmd + "\u0000" + JSON.stringify(args ?? null);
   const pending = inFlight.get(key);
-  // Copie : un écran qui modifie sa réponse ne touche pas celle de l'autre.
+  // Copy: a screen that mutates its response does not affect the other's.
   if (pending) return pending.then((v) => structuredClone(v)) as Promise<T>;
   const p = timed<T>(cmd, args).finally(() => inFlight.delete(key));
   inFlight.set(key, p);

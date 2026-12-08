@@ -1,6 +1,6 @@
 [package]
 name = "thunes-core"
-description = "Cœur métier de Thunes : stockage chiffré, modèle de données, calculs patrimoniaux"
+description = "Thunes business core: encrypted storage, data model, wealth calculations"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,23 +16,23 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 serde_json = "1"
 csv = "1"
-# Import de relevés : PDF, encodage Windows-1252 des exports bancaires, motifs de texte
+# Statement import: PDF, Windows-1252 encoding of bank exports, text patterns
 pdf-extract = "0.12"
 encoding_rs = "0.8"
 sha2 = "0.10"
-# Classement des opérations : toutes les règles intégrées cherchées en une passe
+# Transaction categorization: all built-in rules searched in a single pass
 aho-corasick = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
-# Photos et scans de bulletins : décodage, orientation (EXIF, page à l'envers), gris
+# Payslip photos and scans: decoding, orientation (EXIF, upside-down page), grayscale
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp"] }
 aes-gcm = "0.10"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 base64 = "0.22"
-# Bilan patrimonial : PDF écrit directement (polices standard, aucune police embarquée)
+# Wealth report (bilan patrimonial): PDF written directly (standard fonts, no embedded font)
 pdf-writer = "0.15"
 
-# Windows n'a pas OpenSSL : SQLCipher l'embarque (macOS utilise CommonCrypto,
-# Linux l'OpenSSL du système). Le format du coffre est le même partout.
+# Windows has no OpenSSL: SQLCipher bundles it (macOS uses CommonCrypto,
+# Linux uses the system OpenSSL). The vault format is the same everywhere.
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "0.43", features = ["bundled-sqlcipher-vendored-openssl"] }
 

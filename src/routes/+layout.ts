@@ -1,3 +1,3 @@
-// Application desktop : pas de rendu serveur, SPA servie par Tauri.
+// Desktop app: no server-side rendering, SPA served by Tauri.
 export const ssr = false;
 export const prerender = true;

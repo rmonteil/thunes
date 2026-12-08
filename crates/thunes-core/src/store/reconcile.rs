@@ -1,5 +1,5 @@
-//! Rapprochement bancaire mensuel, gardé dans le coffre (réglage
-//! `reconciliation`, sans migration). Le calcul est dans [`crate::reconcile`].
+//! Monthly bank reconciliation, kept in the vault (`reconciliation`
+//! setting, no migration). The computation is in [`crate::reconcile`].
 
 use std::collections::BTreeMap;
 
@@ -13,13 +13,13 @@ use crate::reconcile::{self, AccountState, MonthView, Overview, ReconcileDue};
 
 const KEY: &str = "reconciliation";
 
-/// Ce que l'écran envoie pour un mois en cours de rapprochement.
+/// What the screen sends for a month being reconciled.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ReconcileInput {
     pub opening_cents: Option<Cents>,
     pub closing_cents: Option<Cents>,
     pub statement_date: Option<NaiveDate>,
-    /// Absent = garder les cases déjà cochées (ou la proposition de Thunes).
+    /// Absent = keep the boxes already ticked (or Thunes's suggestion).
     pub pointed: Option<Vec<i64>>,
 }
 
@@ -60,7 +60,7 @@ impl Store {
         Ok((ops, points, vals))
     }
 
-    /// Un mois à rapprocher (AAAA-MM).
+    /// A month to reconcile (YYYY-MM).
     pub fn reconcile_month(
         &self,
         account_id: i64,
@@ -79,7 +79,7 @@ impl Store {
         Ok(reconcile::overview(&ops, &points, &vals, &state, today))
     }
 
-    /// Enregistre ce qui est saisi d'un mois pas encore validé.
+    /// Saves what has been entered for a month not yet validated.
     pub fn reconcile_update(
         &self,
         account_id: i64,
@@ -110,7 +110,7 @@ impl Store {
         self.reconcile_month(account_id, month, today)
     }
 
-    /// Valide un mois sans écart : il devient rapproché et verrouillé.
+    /// Validates a month with no discrepancy: it becomes reconciled and locked.
     pub fn reconcile_validate(
         &self,
         account_id: i64,
@@ -129,7 +129,7 @@ impl Store {
         self.reconcile_month(account_id, month, today)
     }
 
-    /// Rouvre un mois rapproché (les saisies sont gardées).
+    /// Reopens a reconciled month (entries are kept).
     pub fn reconcile_reopen(
         &self,
         account_id: i64,
@@ -145,7 +145,7 @@ impl Store {
         self.reconcile_month(account_id, month, today)
     }
 
-    /// Comptes suivis qui attendent un rapprochement ou une vérification.
+    /// Tracked accounts awaiting a reconciliation or a check.
     pub fn reconcile_dues(&self, today: NaiveDate) -> Result<Vec<ReconcileDue>> {
         let all = self.reconcile_all()?;
         let mut out = Vec::new();
@@ -178,8 +178,8 @@ impl Store {
         Ok(out)
     }
 
-    /// Refuse de retirer un relevé dont des opérations sont cochées dans un
-    /// mois rapproché.
+    /// Refuses to remove a statement whose operations are ticked in a
+    /// reconciled month.
     pub(crate) fn check_import_unlocked(&self, import_id: i64) -> Result<()> {
         let all = self.reconcile_all()?;
         if all.is_empty() {
@@ -221,7 +221,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Compte courant".into(),
                 institution: "La Banque Postale".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         let file = "Date;Libellé;Montant\n05/11/2026;LOYER;-800,00\n25/11/2026;SALAIRE;2000,00\n";
@@ -259,8 +259,8 @@ mod tests {
             .unwrap();
         assert!(v.can_validate);
         let v = s.reconcile_validate(acc.id, "2026-11", today).unwrap();
-        assert_eq!(v.status, reconcile::Status::Rapproche);
-        // Verrouillé : pas de modification, pas de retrait du relevé.
+        assert_eq!(v.status, reconcile::Status::Reconciled);
+        // Locked: no edits, no removal of the statement.
         assert!(
             s.reconcile_update(acc.id, "2026-11", &ReconcileInput::default(), today)
                 .is_err()
@@ -268,7 +268,7 @@ mod tests {
         let import_id = s.list_imports().unwrap()[0].id;
         let _ = sum;
         assert!(s.undo_import(import_id).is_err());
-        // Rappel : décembre une fois terminé.
+        // Reminder: December once it is over.
         assert!(s.reconcile_dues(today).unwrap().is_empty());
         let dues = s.reconcile_dues(d("2027-01-05")).unwrap();
         assert_eq!(dues[0].next.as_deref(), Some("2026-12"));

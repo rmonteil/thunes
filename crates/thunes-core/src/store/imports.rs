@@ -1,5 +1,5 @@
-//! Stockage des imports de relevés : contexte pour l'aperçu, enregistrement
-//! de ce qui a été validé, historique et annulation.
+//! Storage of statement imports: context for the preview, saving
+//! what was validated, history and undo.
 
 use std::collections::HashSet;
 
@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 use crate::import::{ExistingValuation, ParsedOp, fingerprints, text::normalize};
 use crate::model::{AccountKind, Cents, NewAccount};
 
-/// Valeur validée dans l'aperçu, à enregistrer.
+/// Value validated in the preview, to be saved.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ValuationToWrite {
     pub date: NaiveDate,
@@ -20,20 +20,20 @@ pub struct ValuationToWrite {
     pub invested_cents: Option<Cents>,
 }
 
-/// Ce que la personne a validé dans l'écran de contrôle.
+/// What the user validated on the review screen.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ImportCommit {
     pub file_name: String,
     pub file_hash: String,
     pub format: String,
     pub account_hint: Option<String>,
-    /// Compte existant, ou `new_account` à créer.
+    /// Existing account, or `new_account` to create.
     pub account_id: Option<i64>,
     pub new_account: Option<NewAccount>,
     pub operations: Vec<ParsedOp>,
     pub valuations: Vec<ValuationToWrite>,
-    /// Empreintes calculées sur le fichier entier (une par opération), pour
-    /// qu'écarter une opération dans l'aperçu ne décale pas celles des autres.
+    /// Fingerprints computed over the whole file (one per transaction), so
+    /// that dismissing a transaction in the preview does not shift the others'.
     #[serde(default)]
     pub fingerprints: Option<Vec<String>>,
 }
@@ -46,7 +46,7 @@ pub struct ImportSummary {
     pub valuations_written: usize,
 }
 
-/// Un import passé, pour l'historique.
+/// A past import, for the history.
 #[derive(Debug, Clone, Serialize)]
 pub struct ImportRecord {
     pub id: i64,
@@ -59,12 +59,12 @@ pub struct ImportRecord {
     pub operations: i64,
     pub valuations: i64,
     pub imported_at: String,
-    /// Mal lu par une ancienne version (voir [`Store::misread_imports`]) :
-    /// à annuler puis refaire.
+    /// Misread by an older version (see [`Store::misread_imports`]):
+    /// to be undone and redone.
     pub misread: bool,
 }
 
-/// Import à retirer puis refaire : voir [`Store::misread_imports`].
+/// Import to remove and redo: see [`Store::misread_imports`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MisreadImport {
     pub id: i64,
@@ -76,7 +76,7 @@ pub struct MisreadImport {
 }
 
 impl Store {
-    /// Empreintes des opérations déjà importées pour un compte.
+    /// Fingerprints of the transactions already imported for an account.
     pub fn operation_fingerprints(&self, account_id: i64) -> Result<HashSet<String>> {
         let mut stmt = self
             .conn
@@ -98,7 +98,7 @@ impl Store {
             .collect())
     }
 
-    /// Date (et compte) d'un import précédent du même fichier.
+    /// Date (and account) of a previous import of the same file.
     pub fn previous_import_of(&self, file_hash: &str) -> Result<Option<String>> {
         Ok(self
             .conn
@@ -111,11 +111,11 @@ impl Store {
             .optional()?)
     }
 
-    /// Compte probablement visé : celui d'un import précédent portant le même
-    /// numéro de compte, sinon le compte de l'établissement reconnu. Quand le
-    /// type de contrat est connu (PER, assurance vie…), seul un compte de ce
-    /// type est proposé : l'historique d'une assurance vie Yomoni ne doit pas
-    /// atterrir dans le PER Yomoni. Aucun compte du bon type : nouveau compte.
+    /// Likely target account: the one from a previous import with the same
+    /// account number, otherwise the account of the recognized institution. When the
+    /// contract type is known (PER, assurance vie…), only an account of that
+    /// type is suggested: the history of a Yomoni assurance vie must not
+    /// end up in the Yomoni PER. No account of the right type: new account.
     pub fn suggest_import_account(
         &self,
         hint: Option<&str>,
@@ -141,7 +141,7 @@ impl Store {
             let matching: Vec<_> = self
                 .list_accounts()?
                 .into_iter()
-                .filter(|a| !a.archived && a.kind != AccountKind::Immobilier)
+                .filter(|a| !a.archived && a.kind != AccountKind::RealEstate)
                 .filter(|a| {
                     let ai = normalize(&a.institution);
                     !ai.is_empty() && (ai.contains(&inst) || inst.contains(&ai))
@@ -156,7 +156,7 @@ impl Store {
         Ok(None)
     }
 
-    /// Enregistre ce qui a été validé, en une seule transaction : tout ou rien.
+    /// Saves what was validated, in a single transaction: all or nothing.
     pub fn commit_import(&self, c: &ImportCommit) -> Result<ImportSummary> {
         if c.operations.is_empty() && c.valuations.is_empty() {
             return Err(Error::Invalid(
@@ -251,7 +251,7 @@ impl Store {
         })
     }
 
-    /// Historique des imports, du plus récent au plus ancien.
+    /// Import history, most recent first.
     pub fn list_imports(&self) -> Result<Vec<ImportRecord>> {
         let mut stmt = self.conn.prepare(
             "SELECT f.id, f.account_id, a.name, f.file_name, f.format, f.period_start, f.period_end,
@@ -286,11 +286,11 @@ impl Store {
         Ok(out)
     }
 
-    /// Annule un import : retire ses opérations et les valeurs qu'il a écrites
-    /// (sauf celles modifiées à la main depuis).
+    /// Undoes an import: removes its transactions and the values it wrote
+    /// (except those edited by hand since).
     ///
-    /// Une opération que la banque a transmise depuis (rattachée à l'import,
-    /// même montant) reste : elle redevient une opération de la banque.
+    /// A transaction the bank has sent since (attached to the import,
+    /// same amount) stays: it becomes a bank transaction again.
     pub fn undo_import(&self, import_id: i64) -> Result<()> {
         self.check_import_unlocked(import_id)?;
         let tx = self.conn.unchecked_transaction()?;
@@ -307,12 +307,12 @@ impl Store {
         Ok(())
     }
 
-    /// Imports mal lus par une ancienne version : un export CSV BoursoBank en
-    /// français (deux colonnes « Solde ») pris pour un relevé qui ne donne
-    /// que le solde après chaque opération. Les montants avaient été déduits
-    /// d'une ligne à l'autre, donc faux, et le nom du compte collé à chaque
-    /// libellé (« CHQ. N.123 · Chq. N.123 · CPT COURANT … »). On les
-    /// reconnaît à ce format et à leurs libellés faits de plusieurs colonnes.
+    /// Imports misread by an older version: a French BoursoBank CSV export
+    /// (two « Solde » columns) mistaken for a statement that only gives
+    /// the balance after each transaction. The amounts had been inferred
+    /// from one row to the next, hence wrong, and the account name stuck to each
+    /// label (« CHQ. N.123 · Chq. N.123 · CPT COURANT … »). They are
+    /// recognized by this format and by their labels made of several columns.
     pub fn misread_imports(&self) -> Result<Vec<MisreadImport>> {
         let mut stmt = self.conn.prepare(
             "SELECT f.id, f.account_id, a.name, f.file_name, f.imported_at,
@@ -346,7 +346,7 @@ impl Store {
         Ok(out)
     }
 
-    /// Opérations importées d'un compte, les plus récentes d'abord.
+    /// Imported transactions of an account, most recent first.
     pub fn list_operations(&self, account_id: i64, limit: usize) -> Result<Vec<ParsedOp>> {
         let mut stmt = self.conn.prepare(
             "SELECT date, label, amount_cents FROM operations WHERE account_id = ?1 ORDER BY date DESC, id DESC LIMIT ?2",
@@ -378,7 +378,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Compte courant perso".into(),
                 institution: "BoursoBank".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         let commit = |format: &str, hash: &str, ops: Vec<ParsedOp>| ImportCommit {
@@ -396,7 +396,7 @@ mod tests {
             }],
             fingerprints: None,
         };
-        // ce qu'avait enregistré l'ancienne lecture (montants faux, nom du compte dans le libellé)
+        // what the old parser had saved (wrong amounts, account name in the label)
         let bad = s
             .commit_import(&commit(
                 "CSV (soldes après chaque opération)",
@@ -415,7 +415,7 @@ mod tests {
                 ],
             ))
             .unwrap();
-        // un vrai relevé « solde seulement » (une seule colonne de libellé) n'est pas visé
+        // a genuine « balance only » statement (a single label column) is not affected
         let mut ok = commit(
             "CSV (soldes après chaque opération)",
             "ok",
@@ -438,7 +438,7 @@ mod tests {
             (bad.import_id, 2, "Compte courant perso")
         );
 
-        // la banque a transmis depuis une opération rattachée à cet import : elle reste
+        // the bank has since sent a transaction attached to this import: it stays
         let r = s
             .save_bank_operations(
                 acc.id,
@@ -471,7 +471,7 @@ mod tests {
         );
         assert!(
             !left.iter().any(|(_, a, _)| *a == -355652),
-            "le chèque fantôme est retiré"
+            "the phantom cheque is removed"
         );
         assert!(
             !s.list_valuations(acc.id)
@@ -488,7 +488,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Courant".into(),
                 institution: "BoursoBank".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         let ops = vec![
@@ -521,7 +521,7 @@ mod tests {
         let r = s.commit_import(&commit).unwrap();
         assert_eq!((r.operations_added, r.valuations_written), (2, 1));
 
-        // Ré-import du même fichier : les opérations sont reconnues comme doublons.
+        // Re-importing the same file: the transactions are recognized as duplicates.
         assert_eq!(s.operation_fingerprints(acc.id).unwrap().len(), 2);
         let r2 = s.commit_import(&commit).unwrap();
         assert_eq!(r2.operations_added, 0);
@@ -536,7 +536,7 @@ mod tests {
                 .unwrap(),
             Some(acc.id)
         );
-        // Type de contrat connu : seul un compte de ce type convient.
+        // Known contract type: only an account of that type fits.
         assert_eq!(
             s.suggest_import_account(None, Some("Boursobank"), Some(AccountKind::Pea))
                 .unwrap(),
@@ -544,7 +544,7 @@ mod tests {
         );
         assert_eq!(s.list_imports().unwrap().len(), 2);
 
-        // Une valeur retouchée à la main n'est plus rattachée à l'import.
+        // A value edited by hand is no longer attached to the import.
         s.undo_import(r2.import_id).unwrap();
         assert!(s.list_valuations(acc.id).unwrap().is_empty());
         s.undo_import(r.import_id).unwrap();
@@ -575,7 +575,7 @@ mod tests {
             new_account: Some(NewAccount {
                 name: "Yomoni".into(),
                 institution: "Yomoni".into(),
-                kind: AccountKind::AssuranceVie,
+                kind: AccountKind::LifeInsurance,
             }),
             operations: vec![],
             valuations: vec![ValuationToWrite {
@@ -606,9 +606,9 @@ mod tests {
             .id
         };
         let per = new("PER", AccountKind::Per);
-        // Un seul compte Yomoni : un fichier d'assurance vie ne doit pas y aller.
+        // A single Yomoni account: an assurance vie file must not go there.
         assert_eq!(
-            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::AssuranceVie))
+            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::LifeInsurance))
                 .unwrap(),
             None
         );
@@ -617,9 +617,9 @@ mod tests {
                 .unwrap(),
             Some(per)
         );
-        let av = new("Assurance vie Immo", AccountKind::AssuranceVie);
+        let av = new("Assurance vie Immo", AccountKind::LifeInsurance);
         assert_eq!(
-            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::AssuranceVie))
+            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::LifeInsurance))
                 .unwrap(),
             Some(av)
         );
@@ -628,7 +628,7 @@ mod tests {
                 .unwrap(),
             Some(per)
         );
-        // Type inconnu et deux comptes : on laisse choisir.
+        // Unknown type and two accounts: let the user choose.
         assert_eq!(
             s.suggest_import_account(None, Some("Yomoni"), None)
                 .unwrap(),

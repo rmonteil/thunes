@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Écran chargé à la demande (voir lazy.ts) ; les autres propriétés lui sont passées.
+  // Screen loaded on demand (see lazy.ts); the other props are passed to it.
   import type { Component } from "svelte";
   import { loadScreen, loadedScreen, type LazyScreen } from "./lazy";
 

@@ -1,10 +1,10 @@
-//! Import de relevés (CSV, OFX, PDF) avec contrôle avant enregistrement.
+//! Statement import (CSV, OFX, PDF) with a check before saving.
 //!
-//! Deux temps, volontairement séparés :
-//! 1. [`parse`] lit le fichier sans rien toucher à la base, et [`analyze`]
-//!    construit un aperçu : opérations, soldes proposés, doublons, contrôles.
-//! 2. Seul ce que la personne a validé dans l'aperçu est enregistré
-//!    (`Store::commit_import`), et l'import reste annulable.
+//! Two steps, deliberately separate:
+//! 1. [`parse`] reads the file without touching the database, and [`analyze`]
+//!    builds a preview: transactions, proposed balances, duplicates, checks.
+//! 2. Only what the person validated in the preview is saved
+//!    (`Store::commit_import`), and the import remains undoable.
 
 pub mod analyze;
 mod csv_file;
@@ -23,7 +23,7 @@ use crate::model::{AccountKind, Cents};
 
 pub use analyze::{ExistingOp, ExistingValuation, analyze, find_duplicates, fingerprints};
 
-/// Opération lue dans un relevé (positive = crédit, négative = débit).
+/// Transaction read from a statement (positive = credit, negative = debit).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParsedOp {
     pub date: NaiveDate,
@@ -34,25 +34,25 @@ pub struct ParsedOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BalanceKind {
-    /// Solde de début de période (« ancien solde »).
+    /// Balance at the start of the period ("ancien solde").
     Opening,
-    /// Solde de fin de période, ou valeur à une date.
+    /// Balance at the end of the period, or value at a date.
     Closing,
 }
 
-/// Solde ou valeur écrit dans le fichier.
+/// Balance or value written in the file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StatedBalance {
     pub date: NaiveDate,
     pub value_cents: Cents,
     pub kind: BalanceKind,
-    /// Extrait du fichier qui justifie cette valeur, montré à l'écran.
+    /// Excerpt of the file that justifies this value, shown on screen.
     pub evidence: String,
-    /// La date n'est pas écrite à côté du solde : elle est supposée.
+    /// The date is not written next to the balance: it is assumed.
     pub date_guessed: bool,
 }
 
-/// Cumul des versements écrit dans le fichier (assurance vie, PEA…).
+/// Cumulative contributions written in the file (life insurance, PEA…).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StatedInvested {
     pub date: NaiveDate,
@@ -60,29 +60,29 @@ pub struct StatedInvested {
     pub evidence: String,
 }
 
-/// Résultat brut de la lecture d'un fichier.
+/// Raw result of reading a file.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Parsed {
-    /// Format reconnu, en clair (« CSV BoursoBank », « OFX », « PDF »…).
+    /// Recognized format, in plain words ("CSV BoursoBank", "OFX", "PDF"…).
     pub format: String,
-    /// Établissement deviné d'après le contenu.
+    /// Institution guessed from the content.
     pub institution: Option<String>,
-    /// Numéro ou libellé du compte trouvé dans le fichier.
+    /// Account number or label found in the file.
     pub account_hint: Option<String>,
-    /// Type de contrat deviné (PER, assurance vie…), d'après le nom du
-    /// fichier ou, pour une série de valeurs, son contenu.
+    /// Guessed contract type (PER, life insurance…), from the file
+    /// name or, for a series of values, its content.
     #[serde(default)]
     pub account_kind: Option<AccountKind>,
     pub operations: Vec<ParsedOp>,
     pub balances: Vec<StatedBalance>,
     pub invested: Vec<StatedInvested>,
-    /// Totaux débit / crédit annoncés par le relevé, s'il y en a.
+    /// Debit / credit totals stated by the statement, if any.
     pub totals: Option<(Cents, Cents)>,
-    /// Remarques de lecture (lignes ignorées, hypothèses…).
+    /// Reading notes (ignored lines, assumptions…).
     pub notes: Vec<String>,
 }
 
-/// Lit un fichier, quel que soit son format. N'écrit rien.
+/// Reads a file, whatever its format. Writes nothing.
 pub fn parse(file_name: &str, bytes: &[u8]) -> Result<Parsed> {
     let lower = file_name.to_lowercase();
     let mut parsed = if bytes.starts_with(b"%PDF") || lower.ends_with(".pdf") {
@@ -108,9 +108,9 @@ pub fn parse(file_name: &str, bytes: &[u8]) -> Result<Parsed> {
     Ok(parsed)
 }
 
-/// Lit un fichier qui peut contenir plusieurs comptes (relevé PDF
-/// multi-comptes, export CSV de tous les comptes) : une lecture par compte.
-/// N'écrit rien.
+/// Reads a file that may contain several accounts (multi-account PDF
+/// statement, CSV export of all accounts): one reading per account.
+/// Writes nothing.
 pub fn parse_many(file_name: &str, bytes: &[u8]) -> Result<Vec<Parsed>> {
     let lower = file_name.to_lowercase();
     let is_pdf = bytes.starts_with(b"%PDF") || lower.ends_with(".pdf");
@@ -134,7 +134,7 @@ pub fn parse_many(file_name: &str, bytes: &[u8]) -> Result<Vec<Parsed>> {
     }
     all.retain(|p| !(p.operations.is_empty() && p.balances.is_empty() && p.invested.is_empty()));
     for p in &mut all {
-        // export de plusieurs comptes : le nom de chacun (« Livret A ») dit son type
+        // export of several accounts: each one's name ("Livret A") tells its type
         let named = if is_pdf {
             None
         } else {
@@ -152,16 +152,16 @@ pub fn parse_many(file_name: &str, bytes: &[u8]) -> Result<Vec<Parsed>> {
     Ok(all)
 }
 
-/// Le numéro de compte écrit dans un fichier (« CPT COURANT 98765432 »,
-/// « 00098765432 ») se retrouve-t-il dans cet IBAN ? Les zéros de tête sont
-/// ignorés ; un numéro de moins de 6 chiffres ne suffit pas.
+/// Is the account number written in a file ("CPT COURANT 98765432",
+/// "00098765432") found in this IBAN? Leading zeros are
+/// ignored; a number with fewer than 6 digits is not enough.
 pub fn account_number_in_iban(hint: &str, iban: &str) -> bool {
     let iban: String = iban
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect::<String>()
         .to_uppercase();
-    // le numéro de compte est dans le BBAN, après le code pays et la clé
+    // the account number is in the BBAN, after the country code and the check digits
     let bban = iban.get(4..).unwrap_or("");
     hint.split(|c: char| !c.is_ascii_digit())
         .map(|run| run.trim_start_matches('0'))
@@ -169,16 +169,16 @@ pub fn account_number_in_iban(hint: &str, iban: &str) -> bool {
         .any(|run| bban.contains(run))
 }
 
-/// Empreinte SHA-256 du fichier, pour reconnaître un fichier déjà importé.
+/// SHA-256 fingerprint of the file, to recognize an already imported file.
 pub fn file_hash(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     hex::encode(Sha256::digest(bytes))
 }
 
-/// Type de contrat reconnu : d'abord dans le nom du fichier, puis, pour une
-/// série de valeurs sans opérations (historique d'un placement), dans son
-/// contenu. Un relevé bancaire n'est pas lu : ses libellés et ses encarts
-/// publicitaires parlent souvent d'assurance vie ou de PER.
+/// Recognized contract type: first in the file name, then, for a
+/// series of values without transactions (history of an investment), in its
+/// content. A bank statement is not read: its labels and its advertising
+/// inserts often talk about life insurance or PER.
 pub(crate) fn guess_kind(
     file_name: &str,
     parsed: &Parsed,
@@ -196,8 +196,8 @@ pub(crate) fn guess_kind(
     ))
 }
 
-/// Type de contrat nommé dans un texte normalisé, mots entiers seulement
-/// (« per » ne doit pas sortir de « opération » ni de « période »).
+/// Contract type named in a normalized text, whole words only
+/// ("per" must not come out of "opération" or "période").
 pub(crate) fn kind_in(normalized: &str) -> Option<AccountKind> {
     let words: String = normalized
         .chars()
@@ -212,7 +212,7 @@ pub(crate) fn kind_in(normalized: &str) -> Option<AccountKind> {
         (" plan d epargne retraite ", AccountKind::Per),
         (" per ", AccountKind::Per),
         (" perin ", AccountKind::Per),
-        (" assurance vie ", AccountKind::AssuranceVie),
+        (" assurance vie ", AccountKind::LifeInsurance),
         (" pea pme ", AccountKind::PeaPme),
         (" pea ", AccountKind::Pea),
         (" plan epargne en actions ", AccountKind::Pea),
@@ -223,7 +223,7 @@ pub(crate) fn kind_in(normalized: &str) -> Option<AccountKind> {
         (" livret a ", AccountKind::LivretA),
         (" lep ", AccountKind::Lep),
     ];
-    // le premier nommé l'emporte ; à égalité, le plus précis (liste ordonnée)
+    // the first one named wins; on a tie, the most specific (ordered list)
     KINDS
         .iter()
         .enumerate()
@@ -232,7 +232,7 @@ pub(crate) fn kind_in(normalized: &str) -> Option<AccountKind> {
         .map(|(_, v)| v)
 }
 
-/// Établissement reconnu dans un texte déjà normalisé.
+/// Institution recognized in an already normalized text.
 pub(crate) fn guess_institution(normalized: &str) -> Option<String> {
     const KNOWN: [(&str, &str); 7] = [
         ("boursobank", "BoursoBank"),
@@ -243,8 +243,8 @@ pub(crate) fn guess_institution(normalized: &str) -> Option<String> {
         ("suravenir", "Yomoni"),
         ("coinbase", "Coinbase"),
     ];
-    // Le premier nommé dans le document : « virement depuis BoursoBank » sur un
-    // relevé de La Banque Postale ne doit pas l'emporter sur l'en-tête.
+    // The first one named in the document: "virement depuis BoursoBank" on a
+    // La Banque Postale statement must not win over the header.
     KNOWN
         .iter()
         .filter_map(|(k, v)| normalized.find(k).map(|pos| (pos, v)))
@@ -252,7 +252,7 @@ pub(crate) fn guess_institution(normalized: &str) -> Option<String> {
         .map(|(_, v)| (*v).to_owned())
 }
 
-/// Lignes d'un PDF telles que lues (position et cellules), pour le diagnostic.
+/// Lines of a PDF as read (position and cells), for diagnostics.
 #[doc(hidden)]
 pub fn debug_pdf_lines(bytes: &[u8]) -> Vec<String> {
     pdf_layout::extract(bytes)
@@ -288,12 +288,12 @@ mod kind_tests {
         assert_eq!(k("yomoni-per-historique.csv"), Some(AccountKind::Per));
         assert_eq!(
             k("Yomoni assurance-vie immo.csv"),
-            Some(AccountKind::AssuranceVie)
+            Some(AccountKind::LifeInsurance)
         );
         assert_eq!(k("Plan d'épargne retraite"), Some(AccountKind::Per));
         assert_eq!(k("releve PEA PME 2026.pdf"), Some(AccountKind::PeaPme));
         assert_eq!(k("export_pea.csv"), Some(AccountKind::Pea));
-        // « per » dans un mot ne compte pas
+        // "per" inside a word doesn't count
         assert_eq!(k("operations période"), None);
         assert_eq!(k("export-operations-04-12-2026.csv"), None);
 
@@ -301,8 +301,8 @@ mod kind_tests {
         let p = parse("historique.csv", series.as_bytes()).unwrap();
         assert_eq!(p.account_kind, None);
         let p = parse("yomoni-assurance-vie.csv", series.as_bytes()).unwrap();
-        assert_eq!(p.account_kind, Some(AccountKind::AssuranceVie));
-        // un relevé avec opérations ne se fie qu'au nom du fichier
+        assert_eq!(p.account_kind, Some(AccountKind::LifeInsurance));
+        // a statement with transactions only relies on the file name
         let ops = "Date;Libellé;Montant\n02/11/2026;Versement PER Yomoni;-100,00\n";
         assert_eq!(
             parse("releve.csv", ops.as_bytes()).unwrap().account_kind,

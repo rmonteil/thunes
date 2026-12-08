@@ -24,18 +24,18 @@
     onProperty = undefined,
     accounts = [],
   }: {
-    /** Comptes existants, pour repérer un deuxième Livret A ou PEA. */
+    /** Existing accounts, to detect a second Livret A or PEA. */
     accounts?: Account[];
-    /** Bascule vers la fiche d'un bien immobilier (crédit immobilier, bien). */
+    /** Switches to a property's form (mortgage, property). */
     onProperty?: () => void;
     account?: Account | null;
-    /** Valeurs proposées pour un nouveau compte (ex. « Ajouter mon PEA » depuis Connexions). */
+    /** Suggested values for a new account (e.g. « Ajouter mon PEA » from Connexions). */
     preset?: { kind: AccountKind; institution?: string; name?: string } | null;
     onSaved: (a: Account) => void;
     onClose: () => void;
   } = $props();
 
-  // Le formulaire part d'une copie du compte : on ne suit pas ses changements ensuite.
+  // The form starts from a copy of the account: later changes to it are not followed.
   const initial = untrack(() => account);
   const editing = initial !== null;
 
@@ -44,13 +44,13 @@
   let institution = $state(initial?.institution ?? start?.institution ?? "");
   let kind = $state<AccountKind>(initial?.kind ?? start?.kind ?? "livret_a");
   let archived = $state(initial?.archived ?? false);
-  /** Devise du compte : euros sauf compte à l'étranger (moteur `thunes_core::fx`). */
+  /** Account currency: euros unless it is a foreign account (`thunes_core::fx` engine). */
   let currency = $state(initial?.currency ?? "EUR");
   const initialCurrency = initial?.currency ?? "EUR";
-  /** Changement de devise d'un compte existant : les montants saisis étaient dans l'ancienne devise. */
+  /** Currency change on an existing account: the entered amounts were in the old currency. */
   let convertExisting = $state(true);
   let currencies = $state<CurrencyInfo[]>([]);
-  /** Types qui peuvent être tenus dans une autre devise (comme `fx::allows_currency`). */
+  /** Kinds that can be held in another currency (like `fx::allows_currency`). */
   const FX_KINDS: AccountKind[] = ["compte_courant", "autre_livret", "cto", "autre"];
   const curSuffix = $derived(currency !== "EUR" ? currency : undefined);
   $effect(() => {
@@ -59,7 +59,7 @@
   let initialValue = $state("");
   let initialInvested = $state("");
   let valueDate = $state(today());
-  // Caractéristiques saisies dès la création (elles se modifient ensuite dans la fiche du compte).
+  // Characteristics entered at creation (they are edited later in the account's detail page).
   let feePct = $state("");
   let feeTouched = $state(false);
   let openedOn = $state("");
@@ -69,7 +69,7 @@
   const FEE_KINDS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "scpi", "metaux", "autre"];
   const OPENED_KINDS: AccountKind[] = ["assurance_vie", "pea", "pea_pme", "per", "pel"];
 
-  /** Nom proposé si l'utilisateur n'en saisit pas : « PEA BoursoBank ». */
+  /** Name suggested if the user enters none: « PEA BoursoBank ». */
   const defaultName = $derived(`${KIND_LABELS[kind]}${institution.trim() ? " " + institution.trim() : ""}`);
   const instOptions = $derived(
     institutionSuggestions(usedInstitutions, kind).map((n) => {
@@ -77,8 +77,8 @@
       return { label: n, keys: known?.aliases, hint: usedInstitutions.includes(n) ? "déjà utilisé" : undefined };
     }),
   );
-  // Frais retenus si le champ reste vide : l'estimation unique du moteur (finance::fee).
-  // Rien n'est pré-rempli : un champ vide suit l'estimation, un champ saisi la remplace.
+  // Fees used if the field stays empty: the engine's single estimate (finance::fee).
+  // Nothing is prefilled: an empty field follows the estimate, a filled one overrides it.
   let estimate = $state<FeeEstimate | null>(null);
   $effect(() => {
     const [inst, k] = [institution, kind];
@@ -101,7 +101,7 @@
   const feeNum = $derived(feePct.trim() ? Number(feePct.replace(",", ".")) : null);
   const feeChecks = $derived(checkFee(feeNum !== null && Number.isFinite(feeNum) ? feeNum : null));
 
-  /** Choisir un établissement qui ne propose qu'un type (Coinbase → Crypto) règle le type. */
+  /** Picking an institution that offers only one kind (Coinbase → Crypto) sets the kind. */
   function pickInstitution(n: string) {
     const known = findInstitution(n);
     if (!editing && known && known.kinds.length === 1) kind = known.kinds[0];
@@ -111,7 +111,7 @@
   let errors = $state<{ name?: string; value?: string; invested?: string }>({});
   let busy = $state(false);
 
-  /** Reformate un montant saisi (« 12345,6 » → « 12 345,60 ») à la sortie du champ. */
+  /** Reformats an entered amount (« 12345,6 » → « 12 345,60 ») on field blur. */
   function tidy(v: string): string {
     const c = parseEuros(v);
     return c === null ? v : (c / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -119,8 +119,8 @@
   let owners = $state<OwnerRow[]>([]);
 
   onMount(async () => {
-    // `autofocus` est ignoré par WebKitGTK dans une fenêtre déjà affichée : le focus reste
-    // derrière la modale, et Entrée activerait un bouton de l'écran.
+    // `autofocus` is ignored by WebKitGTK in an already displayed window: focus stays
+    // behind the modal, and Enter would activate a button on the screen.
     (editing ? nameInput : kindSelect)?.focus();
     api.fxCurrencies().then((c) => (currencies = c)).catch(() => {});
     api.listAccounts().then((list) => {
@@ -137,7 +137,7 @@
     if (d) restore(d.data);
   });
 
-  // Brouillon de la saisie (gardé si la fenêtre est fermée avant la fin).
+  // Draft of the input (kept if the dialog is closed before finishing).
   const fields = () => ({ name, institution, kind, archived, currency, initialValue, initialInvested, valueDate, feePct, feeTouched, openedOn, owners });
   type Fields = ReturnType<typeof fields>;
   let pristine: Fields | null = null;
@@ -166,7 +166,7 @@
     if (!editing && initialValue.trim()) {
       cents = parseEuros(initialValue);
       if (cents === null) errors.value = "Montant invalide : écris par exemple 12 345,67.";
-      // Une dette se saisit en positif (restant dû) mais compte en négatif.
+      // A debt is entered as a positive amount (outstanding balance) but counts as negative.
       else if (isDebt(kind)) cents = -Math.abs(cents);
     }
     if (!editing && initialInvested.trim() && INVESTMENT_KINDS.includes(kind)) {
@@ -186,7 +186,7 @@
       let saved = editing
         ? await api.updateAccount(initial!.id, input, archived)
         : await api.createAccount(input);
-      // Devise d'abord : la valeur saisie ci-dessous est dans cette devise.
+      // Currency first: the value entered below is in this currency.
       if (currency !== initialCurrency) saved = await api.setAccountCurrency(saved.id, currency, editing && convertExisting);
       await api.setAccountOwners(saved.id, ownerList);
       if (cents !== null) await api.setValuation(saved.id, valueDate || today(), cents, invested);
@@ -244,7 +244,7 @@
             <option value={c.code}>{c.code} · {c.name}</option>
           {/each}
         </select>
-        {#if currency !== "EUR"}<small class="suggest">Montants saisis et affichés en {currency} ; ton patrimoine les compte en euros au taux du jour de la BCE. <SourceLink id="bce_taux" /></small>{/if}
+        {#if currency !== "EUR"}<small class="suggest">Montants saisis et affichés en {currency} ; ton patrimoine les compte en euros au taux du jour de la BCE. <SourceLink id="ecb_rates" /></small>{/if}
       </label>
       {#if editing && currency !== initialCurrency}
         <fieldset class="convert">

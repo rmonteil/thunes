@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Réglages : sources de données (connexions, relevés), personnes, catégories,
-  // hypothèses de calcul, apparence. Tout ce qu'on configure une fois.
+  // Settings: data sources (connections, statements), persons, categories,
+  // calculation assumptions, appearance. Everything you configure once.
   import { onMount } from "svelte";
   import {
     api, errorMessage,
@@ -19,7 +19,7 @@
   import { date, money0 } from "./format";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
-  // Sauvegarde et mot de passe : sans eux, une panne de disque efface tout.
+  // Backup and password: without them, a disk failure wipes everything.
   let lastBackup = $state<string | null>(null);
   let backupPath = $state("");
   let backupError = $state("");
@@ -54,7 +54,7 @@
   }
   import { go, nav, openGaps, openHypotheses, openImport, openOperations, openRules } from "./nav.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
-  // Arrivée par une ancienne adresse (« rappels », « apparence ») : on montre la bonne carte.
+  // Arriving via an old address ("rappels", "apparence"): show the right card.
   $effect(() => {
     if (nav.settingsTab !== "preferences" || !nav.anchor) return;
     const id = nav.anchor;
@@ -89,7 +89,7 @@
 
   let profile = $state<FinanceProfile | null>(null);
   let coverage = $state<OperationsOverview["coverage"]>([]);
-  /** Indicateurs du foyer : la carte « Par établissement » des Sources. */
+  /** Household indicators: the "Par établissement" (by institution) card in Sources. */
   let ind = $state<Indicators | null>(null);
   let error = $state("");
 
@@ -118,7 +118,7 @@
     loadVault();
   });
 
-  // Ce coffre : nom, emplacement, rappels coffre fermé.
+  // This vault: name, location, reminders while the vault is closed.
   let vault = $state<VaultInfo | null>(null);
   let vaultCount = $state(0);
   let vaultName = $state("");
@@ -129,7 +129,7 @@
       vault = st.vault;
       vaultCount = st.vaults.length;
       vaultName = st.vault?.name ?? "";
-    } catch { /* coffre fermé entre-temps */ }
+    } catch { /* vault closed in the meantime */ }
   }
   async function renameVault(e: SubmitEvent) {
     e.preventDefault();
@@ -153,7 +153,7 @@
     }
   }
 
-  // Hypothèses : sauvegarde différée (le serveur garde les règles et les comptes).
+  // Assumptions: deferred save (the server keeps the rules and the accounts).
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let firstSnapshot = true;
   $effect(() => {
@@ -174,8 +174,8 @@
     }, 500);
   });
 
-  // Mes catégories : création, modification (nom, rangement) et suppression.
-  /** Catégorie en cours d'édition : « new » ou son identifiant. */
+  // Mes catégories (my categories): creation, editing (name, grouping) and deletion.
+  /** Category being edited: "new" or its id. */
   let catEdit = $state<number | "new" | null>(null);
   let catMsg = $state("");
   let removingCat = $state<number | null>(null);

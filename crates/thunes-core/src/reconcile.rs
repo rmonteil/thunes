@@ -1,19 +1,19 @@
-//! Rapprochement bancaire mensuel : comparer, mois par mois, le relevé de la
-//! banque aux opérations connues de Thunes.
+//! Monthly bank reconciliation: compare, month by month, the bank statement
+//! with the transactions Thunes knows about.
 //!
-//! Comme dans les logiciels de comptes (Quicken, YNAB…), on part du solde de
-//! début du relevé, on coche les opérations qui y figurent, et la somme doit
-//! retomber sur le solde de fin du relevé. Quand c'est le cas, le mois est
-//! validé : il est alors verrouillé (un relevé qui contient ses opérations ne
-//! peut plus être retiré) et toute opération arrivée ensuite dans ce mois le
-//! signale « à revoir ».
+//! As in personal-finance software (Quicken, YNAB…), we start from the
+//! statement's opening balance, tick the transactions that appear on it, and
+//! the sum must land on the statement's closing balance. When it does, the
+//! month is validated: it is then locked (a statement containing its
+//! transactions can no longer be removed) and any transaction that later
+//! arrives in that month flags it "to review".
 //!
-//! Les opérations présentes dans Thunes mais absentes du relevé (débit
-//! différé, opération passée le lendemain) restent décochées : elles sont
-//! reportées au mois suivant, où elles se cochent à leur tour.
+//! Transactions present in Thunes but missing from the statement (deferred
+//! debit, transaction booked the next day) stay unticked: they are carried
+//! over to the following month, where they get ticked in turn.
 //!
-//! Module pur : les soldes calculés viennent de [`crate::history`] (une seule
-//! source pour l'encours), l'état saisi est gardé dans le coffre par le store.
+//! Pure module: computed balances come from [`crate::history`] (a single
+//! source for the balance series), the entered state is kept in the vault by the store.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -23,65 +23,73 @@ use serde::{Deserialize, Serialize};
 use crate::history::{Op, Point};
 use crate::model::{Cents, Valuation};
 
-/// Ce que l'utilisateur a saisi pour un mois d'un compte.
+/// What the user entered for one month of an account.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MonthState {
-    /// Solde de début du relevé, s'il l'a corrigé.
+    /// Statement opening balance, if the user corrected it.
     #[serde(default)]
     pub opening_cents: Option<Cents>,
-    /// Solde de fin du relevé.
+    /// Statement closing balance.
     #[serde(default)]
     pub closing_cents: Option<Cents>,
-    /// Date de fin du relevé (fin du mois si absente).
+    /// Statement end date (end of month if absent).
     #[serde(default)]
     pub statement_date: Option<NaiveDate>,
-    /// Opérations cochées ; absent = proposition de Thunes (toutes celles de la période).
+    /// Ticked transactions; absent = Thunes' suggestion (all those in the period).
     #[serde(default)]
     pub pointed: Option<Vec<i64>>,
-    /// Jour de validation : le mois est rapproché et verrouillé.
+    /// Validation day: the month is reconciled and locked.
     #[serde(default)]
     pub validated_on: Option<NaiveDate>,
-    /// Opérations connues à la validation : une nouvelle venue rend le mois « à revoir ».
+    /// Transactions known at validation: a newcomer makes the month "to review".
     #[serde(default)]
     pub seen: Vec<i64>,
 }
 
-/// État du rapprochement d'un compte : un `MonthState` par mois (AAAA-MM).
+/// Reconciliation state of an account: one `MonthState` per month (YYYY-MM).
 pub type AccountState = BTreeMap<String, MonthState>;
 
-/// Où en est un mois.
+/// Where a month stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
-    /// Rien de commencé.
-    ARapprocher,
-    /// Commencé (solde saisi ou opérations cochées), pas encore validé.
-    EnCours,
-    /// Validé et toujours d'accord avec les opérations.
-    Rapproche,
-    /// Validé, mais une opération est arrivée ou a disparu depuis.
-    ARevoir,
+    /// Nothing started.
+    #[serde(rename = "a_rapprocher")]
+    ToReconcile,
+    /// Started (balance entered or transactions ticked), not yet validated.
+    #[serde(rename = "en_cours")]
+    InProgress,
+    /// Validated and still consistent with the transactions.
+    #[serde(rename = "rapproche")]
+    Reconciled,
+    /// Validated, but a transaction has arrived or disappeared since.
+    #[serde(rename = "a_revoir")]
+    ToReview,
 }
 
-/// D'où vient le solde de début retenu.
+/// Where the opening balance used comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OpeningFrom {
-    /// Saisi par l'utilisateur (lu sur le relevé).
-    Saisi,
-    /// Solde de fin du relevé du mois précédent, déjà rapproché.
-    MoisPrecedent,
-    /// Solde calculé par Thunes à la veille du mois.
+    /// Entered by the user (read from the statement).
+    #[serde(rename = "saisi")]
+    Entered,
+    /// Closing balance of the previous month's statement, already reconciled.
+    #[serde(rename = "mois_precedent")]
+    PreviousMonth,
+    /// Balance computed by Thunes on the day before the month.
     Thunes,
 }
 
-/// D'où vient le solde de fin retenu.
+/// Where the closing balance used comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClosingFrom {
-    Saisi,
-    /// Solde lu dans un relevé importé.
-    Releve,
+    #[serde(rename = "saisi")]
+    Entered,
+    /// Balance read from an imported statement.
+    #[serde(rename = "releve")]
+    Statement,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -91,57 +99,57 @@ pub struct Line {
     pub label: String,
     pub amount_cents: Cents,
     pub pointed: bool,
-    /// Opération d'un mois précédent, absente de son relevé.
+    /// Transaction from a previous month, missing from its statement.
     pub carried: bool,
-    /// Datée après la fin du relevé (passera sans doute sur le suivant).
+    /// Dated after the statement end (will probably appear on the next one).
     pub after_end: bool,
 }
 
-/// Explication de l'écart, en clair.
+/// Plain-language explanation of the gap.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Hint {
     pub text: String,
-    /// Opération à cocher ou décocher pour résoudre l'écart.
+    /// Transaction to tick or untick to resolve the gap.
     pub op_id: Option<i64>,
-    /// Ce que fait le bouton proposé : « point » ou « unpoint ».
+    /// What the suggested button does: "point" or "unpoint".
     pub action: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MonthView {
-    /// AAAA-MM.
+    /// YYYY-MM.
     pub month: String,
     pub start: NaiveDate,
-    /// Fin du relevé (fin du mois par défaut).
+    /// Statement end (end of month by default).
     pub end: NaiveDate,
     pub month_end: NaiveDate,
     pub status: Status,
     pub validated_on: Option<NaiveDate>,
     pub opening_cents: Option<Cents>,
     pub opening_from: Option<OpeningFrom>,
-    /// Solde calculé par Thunes à la veille du mois (comparaison).
+    /// Balance computed by Thunes on the day before the month (for comparison).
     pub thunes_opening_cents: Option<Cents>,
     pub closing_cents: Option<Cents>,
     pub closing_from: Option<ClosingFrom>,
-    /// Solde calculé par Thunes à la fin du relevé (comparaison, « Oui, c'est le même »).
+    /// Balance computed by Thunes at the statement end (for comparison, "Yes, it's the same").
     pub thunes_closing_cents: Option<Cents>,
     pub lines: Vec<Line>,
     pub pointed_cents: Cents,
     pub unpointed_cents: Cents,
-    /// Solde de fin attendu : début + opérations cochées.
+    /// Expected closing balance: opening + ticked transactions.
     pub expected_cents: Option<Cents>,
-    /// Solde du relevé − solde attendu ; 0 = le mois peut être validé.
+    /// Statement balance − expected balance; 0 = the month can be validated.
     pub gap_cents: Option<Cents>,
     pub hints: Vec<Hint>,
-    /// Pourquoi un mois validé est « à revoir ».
+    /// Why a validated month is "to review".
     pub changes: Vec<String>,
     pub can_validate: bool,
-    /// Mois d'avant non rapproché alors que le compte est suivi : le solde de
-    /// début vient alors du calcul de Thunes.
+    /// Previous month not reconciled although the account is tracked: the
+    /// opening balance then comes from Thunes' computation.
     pub previous_pending: Option<String>,
 }
 
-/// État de chaque mois, pour la liste « Solde mois par mois ».
+/// State of each month, for the "Solde mois par mois" (month-by-month balance) list.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MonthStatus {
     pub month: String,
@@ -150,30 +158,30 @@ pub struct MonthStatus {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Overview {
-    /// Mois qui ont des opérations, du plus récent au plus ancien.
+    /// Months that have transactions, most recent first.
     pub months: Vec<MonthStatus>,
-    /// Au moins un mois validé : le compte est suivi (rappels).
+    /// At least one validated month: the account is tracked (reminders).
     pub followed: bool,
-    /// Prochain mois à rapprocher (celui qui suit le dernier validé, s'il a des opérations ou est terminé).
+    /// Next month to reconcile (the one after the last validated, if it has transactions or is over).
     pub next: Option<String>,
-    /// Mois validés devenus « à revoir ».
+    /// Validated months that became "to review".
     pub to_review: Vec<String>,
 }
 
-/// Compte suivi dont un mois attend (rappels de « À faire »).
+/// Tracked account with a pending month ("À faire" to-do reminders).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReconcileDue {
     pub account_id: i64,
     pub account_name: String,
-    /// Prochain mois terminé à rapprocher.
+    /// Next finished month to reconcile.
     pub next: Option<String>,
-    /// Autres mois terminés en retard après `next`.
+    /// Other finished months overdue after `next`.
     pub late: usize,
-    /// Mois validés devenus « à revoir ».
+    /// Validated months that became "to review".
     pub to_review: Vec<String>,
 }
 
-/// « 2026-11 » → 1er novembre 2026.
+/// "2026-11" → 1 November 2026.
 pub fn month_start(month: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d").ok()
 }
@@ -195,13 +203,13 @@ fn next_month(month: &str) -> Option<String> {
         .map(month_key)
 }
 
-/// Solde calculé par Thunes à la fin d'une journée (dernier point de l'encours).
+/// Balance computed by Thunes at the end of a day (last point of the balance series).
 pub fn balance_at(points: &[Point], d: NaiveDate) -> Option<Cents> {
     let i = points.partition_point(|p| p.date <= d);
     (i > 0).then(|| points[i - 1].value_cents)
 }
 
-/// Opérations cochées dans les mois validés avant `month`.
+/// Transactions ticked in the validated months before `month`.
 fn pointed_before(state: &AccountState, month: &str) -> HashSet<i64> {
     state
         .iter()
@@ -210,8 +218,8 @@ fn pointed_before(state: &AccountState, month: &str) -> HashSet<i64> {
         .collect()
 }
 
-/// Opérations à examiner pour un mois : celles du mois, et celles des mois
-/// d'avant restées hors relevé depuis le premier mois validé.
+/// Transactions to examine for a month: those of the month, and those of
+/// earlier months left off any statement since the first validated month.
 fn candidates<'a>(
     ops: &'a [Op],
     state: &AccountState,
@@ -245,7 +253,7 @@ fn candidates<'a>(
     out
 }
 
-/// Solde de fin d'un relevé importé dans le mois (le dernier).
+/// Closing balance of a statement imported within the month (the latest).
 fn imported_closing(
     vals: &[Valuation],
     start: NaiveDate,
@@ -257,7 +265,7 @@ fn imported_closing(
         .map(|v| (v.date, v.value_cents))
 }
 
-/// Montant au centime : un écart de rapprochement se joue souvent à quelques centimes.
+/// Amount to the cent: a reconciliation gap often comes down to a few cents.
 fn euros(c: Cents) -> String {
     let abs = c.unsigned_abs();
     let units = (abs / 100).to_string();
@@ -279,7 +287,7 @@ fn fr_date(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
 }
 
-/// Ce qui a changé dans un mois validé.
+/// What changed in a validated month.
 fn changes(s: &MonthState, lines: &[Line], ops: &[Op]) -> Vec<String> {
     let mut out = Vec::new();
     if s.validated_on.is_none() {
@@ -328,7 +336,7 @@ fn changes(s: &MonthState, lines: &[Line], ops: &[Op]) -> Vec<String> {
     out
 }
 
-/// Vue d'un mois à rapprocher.
+/// View of a month to reconcile.
 pub fn month_view(
     month: &str,
     ops: &[Op],
@@ -380,11 +388,11 @@ pub fn month_view(
         .map(|l| l.amount_cents)
         .sum();
 
-    // Solde de début : saisi, sinon fin du relevé précédent rapproché, sinon Thunes.
+    // Opening balance: entered, else end of the previous reconciled statement, else Thunes.
     let prev_key = month_key(start - Days::new(1));
     let prev = state.get(&prev_key).filter(|p| p.validated_on.is_some());
-    // Avant le premier point de l'encours (veille de la première opération),
-    // le solde est celui de ce premier point s'il précède les opérations du mois.
+    // Before the first point of the balance series (day before the first transaction),
+    // the balance is that first point's if it precedes the month's transactions.
     let thunes_opening = balance_at(points, start - Days::new(1)).or_else(|| {
         let first = points.first()?;
         let first_op = ops.iter().map(|o| o.date).filter(|d| *d >= start).min()?;
@@ -395,14 +403,14 @@ pub fn month_view(
         prev.and_then(|p| p.closing_cents),
         thunes_opening,
     ) {
-        (Some(o), _, _) => (Some(o), Some(OpeningFrom::Saisi)),
-        (None, Some(c), _) => (Some(c), Some(OpeningFrom::MoisPrecedent)),
+        (Some(o), _, _) => (Some(o), Some(OpeningFrom::Entered)),
+        (None, Some(c), _) => (Some(c), Some(OpeningFrom::PreviousMonth)),
         (None, None, Some(t)) => (Some(t), Some(OpeningFrom::Thunes)),
         _ => (None, None),
     };
     let (closing, closing_from) = match (s.closing_cents, imported) {
-        (Some(c), _) => (Some(c), Some(ClosingFrom::Saisi)),
-        (None, Some((_, c))) => (Some(c), Some(ClosingFrom::Releve)),
+        (Some(c), _) => (Some(c), Some(ClosingFrom::Entered)),
+        (None, Some((_, c))) => (Some(c), Some(ClosingFrom::Statement)),
         _ => (None, None),
     };
     let expected = opening.map(|o| o + pointed_cents);
@@ -470,7 +478,7 @@ pub fn month_view(
         }
         None => {}
     }
-    if let (Some(OpeningFrom::Saisi), Some(t)) = (opening_from, thunes_opening)
+    if let (Some(OpeningFrom::Entered), Some(t)) = (opening_from, thunes_opening)
         && s.opening_cents != Some(t)
         && let Some(o) = s.opening_cents
     {
@@ -490,14 +498,14 @@ pub fn month_view(
     let ch = changes(&s, &lines, ops);
     let status = if s.validated_on.is_some() {
         if ch.is_empty() {
-            Status::Rapproche
+            Status::Reconciled
         } else {
-            Status::ARevoir
+            Status::ToReview
         }
     } else if s != MonthState::default() {
-        Status::EnCours
+        Status::InProgress
     } else {
-        Status::ARapprocher
+        Status::ToReconcile
     };
 
     Some(MonthView {
@@ -525,7 +533,7 @@ pub fn month_view(
     })
 }
 
-/// État de chaque mois d'un compte et prochain mois à rapprocher.
+/// State of each month of an account and next month to reconcile.
 pub fn overview(
     ops: &[Op],
     points: &[Point],
@@ -543,11 +551,11 @@ pub fn overview(
         let status = if state.contains_key(k) {
             month_view(k, ops, points, vals, state)
                 .map(|v| v.status)
-                .unwrap_or(Status::ARapprocher)
+                .unwrap_or(Status::ToReconcile)
         } else {
-            Status::ARapprocher
+            Status::ToReconcile
         };
-        if status == Status::ARevoir {
+        if status == Status::ToReview {
             to_review.push(k.clone());
         }
         months.push(MonthStatus {
@@ -572,7 +580,7 @@ pub fn overview(
     }
 }
 
-/// Mois en retard après `next` (terminés, non validés), pour le rappel.
+/// Overdue months after `next` (finished, not validated), for the reminder.
 pub fn late_after(next: &str, today: NaiveDate) -> usize {
     let mut n = 0;
     let mut m = next_month(next);
@@ -586,8 +594,8 @@ pub fn late_after(next: &str, today: NaiveDate) -> usize {
     n
 }
 
-/// Valide un mois : l'écart doit être nul. Fige le solde de début, la date et
-/// les opérations cochées, et note les opérations connues.
+/// Validates a month: the gap must be zero. Freezes the opening balance, the date
+/// and the ticked transactions, and records the known transactions.
 pub fn validate(view: &MonthView, s: &mut MonthState, today: NaiveDate) -> Result<(), String> {
     if s.validated_on.is_some() {
         return Err("Ce mois est déjà rapproché.".into());
@@ -617,7 +625,7 @@ pub fn validate(view: &MonthView, s: &mut MonthState, today: NaiveDate) -> Resul
     Ok(())
 }
 
-/// Opérations verrouillées : cochées dans un mois validé.
+/// Locked transactions: ticked in a validated month.
 pub fn locked_ops(state: &AccountState) -> HashSet<i64> {
     state
         .values()
@@ -647,11 +655,11 @@ mod tests {
             date: d(date),
             value_cents: v,
             invested_cents: None,
-            origin: Origin::Calcule,
+            origin: Origin::Computed,
         }
     }
 
-    /// Compte à 1 000 € fin octobre, −50 le 3/11, +200 le 20/11, −30 le 30/11.
+    /// Account at €1,000 end of October, −50 on 3/11, +200 on 20/11, −30 on 30/11.
     fn sample() -> (Vec<Op>, Vec<Point>) {
         let ops = vec![
             op(1, "2026-11-03", -50_00),
@@ -672,7 +680,7 @@ mod tests {
         let (ops, points) = sample();
         let mut state = AccountState::new();
         let v = month_view("2026-11", &ops, &points, &[], &state).unwrap();
-        assert_eq!(v.status, Status::ARapprocher);
+        assert_eq!(v.status, Status::ToReconcile);
         assert_eq!(v.opening_cents, Some(1_000_00));
         assert_eq!(v.opening_from, Some(OpeningFrom::Thunes));
         assert_eq!(v.thunes_closing_cents, Some(1_120_00));
@@ -688,13 +696,13 @@ mod tests {
             },
         );
         let v = month_view("2026-11", &ops, &points, &[], &state).unwrap();
-        assert_eq!(v.status, Status::EnCours);
+        assert_eq!(v.status, Status::InProgress);
         assert_eq!(v.gap_cents, Some(0));
         assert!(v.can_validate);
         let s = state.get_mut("2026-11").unwrap();
         validate(&v, s, d("2026-12-05")).unwrap();
         let v = month_view("2026-11", &ops, &points, &[], &state).unwrap();
-        assert_eq!(v.status, Status::Rapproche);
+        assert_eq!(v.status, Status::Reconciled);
         assert_eq!(locked_ops(&state).len(), 3);
     }
 
@@ -702,7 +710,7 @@ mod tests {
     fn missing_operation_is_explained() {
         let (ops, points) = sample();
         let mut state = AccountState::new();
-        // Le relevé ne contient pas l'opération du 30/11 (passée le 1er décembre).
+        // The statement does not contain the 30/11 transaction (booked on 1 December).
         state.insert(
             "2026-11".into(),
             MonthState {
@@ -714,7 +722,7 @@ mod tests {
         assert_eq!(v.gap_cents, Some(30_00));
         assert_eq!(v.hints[0].op_id, Some(3));
         assert_eq!(v.hints[0].action.as_deref(), Some("unpoint"));
-        // Décochée : l'écart tombe à zéro et elle passe au mois suivant.
+        // Unticked: the gap drops to zero and it moves to the next month.
         state.get_mut("2026-11").unwrap().pointed = Some(vec![1, 2]);
         let v = month_view("2026-11", &ops, &points, &[], &state).unwrap();
         assert_eq!(v.gap_cents, Some(0));
@@ -726,7 +734,7 @@ mod tests {
         points2.push(pt("2026-12-02", 1_110_00));
         let dec = month_view("2026-12", &ops2, &points2, &[], &state).unwrap();
         assert_eq!(dec.opening_cents, Some(1_150_00));
-        assert_eq!(dec.opening_from, Some(OpeningFrom::MoisPrecedent));
+        assert_eq!(dec.opening_from, Some(OpeningFrom::PreviousMonth));
         let carried: Vec<i64> = dec
             .lines
             .iter()
@@ -734,7 +742,7 @@ mod tests {
             .map(|l| l.id)
             .collect();
         assert_eq!(carried, vec![3]);
-        // −30 reporté et −10 : 1 150 − 40 = 1 110.
+        // −30 carried over and −10: 1,150 − 40 = 1,110.
         assert_eq!(dec.expected_cents, Some(1_110_00));
     }
 
@@ -770,7 +778,7 @@ mod tests {
         validate(&v, state.get_mut("2026-11").unwrap(), d("2026-12-05")).unwrap();
         ops.push(op(9, "2026-11-15", -12_00));
         let v = month_view("2026-11", &ops, &points, &[], &state).unwrap();
-        assert_eq!(v.status, Status::ARevoir);
+        assert_eq!(v.status, Status::ToReview);
         assert_eq!(v.changes.len(), 1);
         assert!(!v.lines.iter().find(|l| l.id == 9).unwrap().pointed);
         let o = overview(&ops, &points, &[], &state, d("2027-01-10"));
@@ -799,7 +807,7 @@ mod tests {
             invested_cents: None,
         }];
         let v = month_view("2026-11", &ops, &points, &vals, &AccountState::new()).unwrap();
-        assert_eq!(v.closing_from, Some(ClosingFrom::Releve));
+        assert_eq!(v.closing_from, Some(ClosingFrom::Statement));
         assert_eq!(v.gap_cents, Some(0));
         assert!(v.can_validate);
     }

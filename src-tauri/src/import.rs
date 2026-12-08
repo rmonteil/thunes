@@ -1,5 +1,5 @@
-//! Commandes d'import de relevés : aperçu (sans écriture), puis enregistrement
-//! de ce qui a été validé, historique et annulation.
+//! Statement import commands: preview (without writing), then saving
+//! what was approved, history and undo.
 
 use chrono::{Local, NaiveDate};
 use serde::Serialize;
@@ -18,16 +18,16 @@ pub struct ImportPreview {
     format: String,
     institution: Option<String>,
     account_hint: Option<String>,
-    /// Type de contrat deviné (PER, assurance vie…), pour un nouveau compte.
+    /// Guessed contract type (PER, life insurance…), for a new account.
     account_kind: Option<thunes_core::model::AccountKind>,
-    /// Compte retenu pour l'analyse (choisi, ou deviné).
+    /// Account used for the analysis (chosen, or guessed).
     account_id: Option<i64>,
     suggested: bool,
     analysis: Analysis,
 }
 
-/// Un avis d'opéré ou un relevé de coupons n'est pas un relevé de compte : il se
-/// lit dans la fiche du PEA ou du compte-titres (lignes du portefeuille).
+/// A trade confirmation (avis d'opéré) or a coupon statement is not an account statement: it is
+/// read from the PEA or securities account page (portfolio holdings).
 fn not_a_trade_notice(name: &str, bytes: &[u8]) -> Result<()> {
     use thunes_core::securities::boursobank::{DocKind, parse_file};
     if (name.to_ascii_lowercase().ends_with(".pdf") || bytes.starts_with(b"%PDF")) && {
@@ -41,9 +41,9 @@ fn not_a_trade_notice(name: &str, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Compte Thunes suggéré pour un fichier : d'abord celui dont l'IBAN transmis
-/// par la banque contient le numéro de compte écrit dans le fichier, puis la
-/// suggestion habituelle (imports précédents, établissement).
+/// Thunes account suggested for a file: first the one whose IBAN provided
+/// by the bank contains the account number written in the file, then the
+/// usual suggestion (previous imports, institution).
 fn suggest_account(
     s: &thunes_core::Store,
     hint: Option<&str>,
@@ -73,7 +73,7 @@ fn suggest_account(
     s.suggest_import_account(hint, institution, kind)
 }
 
-/// Lit le fichier et construit l'aperçu. N'enregistre rien.
+/// Reads the file and builds the preview. Saves nothing.
 #[tauri::command]
 pub async fn import_preview(
     state: State<'_, AppState>,
@@ -143,7 +143,7 @@ pub fn list_imports(state: State<'_, AppState>) -> Result<Vec<ImportRecord>> {
     state.with_store(|s| s.list_imports())
 }
 
-/// Imports mal lus par une ancienne version, à retirer puis refaire.
+/// Imports misread by an older version, to be removed and redone.
 #[tauri::command(async)]
 pub fn misread_imports(state: State<'_, AppState>) -> Result<Vec<MisreadImport>> {
     state.with_reader(|s| s.misread_imports())
@@ -162,14 +162,14 @@ pub fn list_operations(
     state.with_store(|s| s.list_operations(account_id, 200))
 }
 
-// ------------------------------------------------------------ import en masse
+// ------------------------------------------------------------ bulk import
 
-/// Un compte trouvé dans un fichier (un relevé multi-comptes en donne plusieurs).
+/// An account found in a file (a multi-account statement yields several).
 #[derive(Serialize)]
 pub struct BatchSection {
     file_name: String,
     file_hash: String,
-    /// Rang du compte dans le fichier, et nombre de comptes du fichier.
+    /// Position of the account in the file, and number of accounts in the file.
     index: usize,
     count: usize,
     parsed: import::Parsed,
@@ -178,8 +178,8 @@ pub struct BatchSection {
     previous_import: Option<String>,
 }
 
-/// Import en masse, étape 1 : lit un fichier (appelée fichier par fichier
-/// pour afficher l'avancement). N'enregistre rien.
+/// Bulk import, step 1: reads a file (called file by file
+/// to show progress). Saves nothing.
 #[tauri::command]
 pub async fn import_batch_read(
     state: State<'_, AppState>,
@@ -228,10 +228,10 @@ pub struct BatchItem {
     previous_import: Option<String>,
 }
 
-/// Import en masse, étape 2 : aperçu de chaque relevé avec son compte.
-/// Les relevés d'un même compte sont analysés du plus ancien au plus récent,
-/// chacun voyant les opérations des précédents : une opération présente sur
-/// deux relevés qui se chevauchent n'est comptée qu'une fois.
+/// Bulk import, step 2: preview of each statement with its account.
+/// Statements of the same account are analyzed from oldest to newest,
+/// each one seeing the transactions of the previous ones: a transaction present on
+/// two overlapping statements is counted only once.
 #[tauri::command(async)]
 pub fn import_batch_analyze(
     state: State<'_, AppState>,
@@ -274,7 +274,7 @@ pub fn import_batch_analyze(
                 today,
             );
             if let Some(id) = item.account_id {
-                let list = known.get_mut(&id).expect("chargé");
+                let list = known.get_mut(&id).expect("loaded");
                 list.extend(a.operations.iter().filter(|o| !o.duplicate).map(|o| {
                     import::ExistingOp {
                         date: o.op.date,
@@ -286,6 +286,6 @@ pub fn import_batch_analyze(
             }
             out[i] = Some(a);
         }
-        Ok(out.into_iter().map(|a| a.expect("analysé")).collect())
+        Ok(out.into_iter().map(|a| a.expect("analyzed")).collect())
     })
 }

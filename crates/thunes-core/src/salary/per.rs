@@ -1,24 +1,23 @@
-//! Intérêt d'un versement sur un PER : la source unique du conseil.
+//! Value of a PER contribution: the single source of advice.
 //!
-//! Le plan d'épargne, le rappel de fin d'année, la boîte « À faire » et la page
-//! « Mon impôt » lisent tous ce verdict. Il repose sur un calcul réel :
+//! The savings plan, the year-end reminder, the "À faire" (to-do) inbox and the
+//! "Mon impôt" page all read this verdict. It relies on an actual computation:
 //!
-//! - **Économie d'impôt** = impôt net du foyer avant le versement moins impôt
-//!   net après, tranche par tranche (décote et quotient familial compris).
-//!   L'impôt net retire les **réductions** d'impôt (dons, investissement
-//!   locatif… : non remboursables, la part qui dépasse l'impôt est perdue) et
-//!   n'est pas réclamé sous **61 €** (CGI art. 1657-1 bis). Les **crédits**
-//!   d'impôt (emploi à domicile, garde d'enfant) sont remboursés de toute façon :
-//!   ils ne changent pas l'économie.
-//! - **Montant utile** : on verse par pas de 100 € tant que chaque pas fait
-//!   gagner nettement plus (≥ 4 points) que la tranche supposée à la sortie.
-//!   Au-delà, la déduction ne fait que reporter l'impôt.
-//! - **Comparaison à effort égal** : le PER (versement V, impôt évité S) est
-//!   comparé au PEA et à l'assurance vie alimentés avec V − S, même rendement,
-//!   jusqu'à la retraite. Fiscalité de sortie : `projection::exit_tax_cents`
-//!   (versements déduits au barème à la tranche de sortie, gains au PFU).
-//! - **Préalables** : épargne de précaution complète et capacité d'épargne,
-//!   car l'argent est bloqué jusqu'à la retraite.
+//! - **Tax saving** = household net tax before the contribution minus net tax
+//!   after, bracket by bracket (décote and quotient familial included).
+//!   Net tax subtracts tax **reductions** (donations, rental investment…:
+//!   non-refundable, the part exceeding the tax is lost) and is not collected
+//!   below **€61** (CGI art. 1657-1 bis). Tax **credits** (home help,
+//!   childcare) are refunded anyway: they don't change the saving.
+//! - **Useful amount**: we contribute in €100 steps as long as each step saves
+//!   clearly more (≥ 4 points) than the bracket assumed at exit.
+//!   Beyond that, the deduction only defers the tax.
+//! - **Comparison at equal effort**: the PER (contribution V, tax avoided S) is
+//!   compared with a PEA and an assurance vie funded with V − S, same return,
+//!   until retirement. Exit taxation: `projection::exit_tax_cents`
+//!   (deducted contributions taxed at the exit bracket, gains at the PFU).
+//! - **Prerequisites**: complete emergency fund and savings capacity,
+//!   since the money is locked until retirement.
 
 use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
@@ -27,60 +26,67 @@ use super::{TaxEstimate, euros, tax};
 use crate::model::{AccountKind, Cents};
 use crate::projection::{Exit, exit_tax_cents};
 
-/// Impôt non réclamé en dessous de ce montant (avant crédits d'impôt).
+/// Tax not collected below this amount (before tax credits).
 pub const RECOVERY_THRESHOLD_CENTS: Cents = 61_00;
-/// Rendement annuel supposé, le même pour le PER, le PEA et l'assurance vie :
-/// seule la fiscalité les distingue dans la comparaison.
+/// Assumed annual return, the same for the PER, the PEA and the assurance vie:
+/// only taxation tells them apart in the comparison.
 pub const ASSUMED_RETURN: f64 = 0.04;
-/// Horizon retenu quand la date de retraite est inconnue.
+/// Horizon used when the retirement date is unknown.
 pub const DEFAULT_HORIZON_YEARS: f64 = 20.0;
-/// Pas de calcul du montant utile.
+/// Step for computing the useful amount.
 const STEP_CENTS: Cents = 100_00;
-/// Un pas de versement est utile s'il fait gagner au moins la tranche de
-/// sortie + 4 points (sinon, la déduction ne fait que reporter l'impôt).
+/// A contribution step is useful if it saves at least the exit bracket
+/// + 4 points (otherwise, the deduction only defers the tax).
 const USEFUL_MARGIN: f64 = 0.04;
-/// Seuils du verdict : avantage sur la meilleure alternative et taux d'économie.
+/// Verdict thresholds: advantage over the best alternative and saving rate.
 const GOOD_ADVANTAGE: f64 = 0.10;
 const GOOD_RATE: f64 = 0.20;
-/// Pension imposable ≈ pension nette × 1,035 (CSG déductible 5,9 %, CSG non
-/// déductible, CRDS et CASA 3,2 % : taux plein).
+/// Taxable pension ≈ net pension × 1.035 (deductible CSG 5.9%, non-deductible
+/// CSG, CRDS and CASA 3.2%: full rate).
 const PENSION_TAXABLE_PER_NET: f64 = 1.035;
 
-/// Ce que vaut un versement sur un PER pour ce foyer.
+/// What a PER contribution is worth for this household.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
-    /// Économie nette nettement supérieure à un PEA ou une assurance vie.
-    Interessant,
-    /// Possible, mais l'avantage est trop faible pour bloquer l'argent.
-    Neutre,
-    /// La déduction rapporte à peine plus (ou moins) que l'impôt à la sortie.
-    PasInteressant,
-    /// Intéressant, mais d'abord l'épargne de précaution (ou pas d'épargne possible).
-    PasMaintenant,
-    /// Aucun impôt à réduire : non imposable, ou impôt effacé par les réductions.
-    ImpotNul,
-    /// Plafond de l'année déjà utilisé.
-    PlafondAtteint,
-    /// Versements faits à partir de 70 ans : plus déductibles (LF 2026).
-    TropAge,
+    /// Net saving clearly better than a PEA or an assurance vie.
+    #[serde(rename = "interessant")]
+    Worthwhile,
+    /// Possible, but the advantage is too small to lock the money away.
+    #[serde(rename = "neutre")]
+    Neutral,
+    /// The deduction saves barely more (or less) than the tax at exit.
+    #[serde(rename = "pas_interessant")]
+    NotWorthwhile,
+    /// Worthwhile, but emergency fund first (or no savings possible).
+    #[serde(rename = "pas_maintenant")]
+    NotNow,
+    /// No tax to reduce: not taxable, or tax wiped out by reductions.
+    #[serde(rename = "impot_nul")]
+    NoTax,
+    /// The year's ceiling already used.
+    #[serde(rename = "plafond_atteint")]
+    CeilingReached,
+    /// Contributions made from age 70: no longer deductible (LF 2026).
+    #[serde(rename = "trop_age")]
+    TooOld,
 }
 
-/// Tranche supposée à la sortie du PER et horizon de blocage.
+/// Bracket assumed at PER exit and lock-up horizon.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ExitGuess {
-    /// Taux réel d'impôt sur les euros retirés (barème, décote comprise).
+    /// Actual tax rate on withdrawn euros (progressive scale, décote included).
     pub tmi: f64,
-    /// Années jusqu'au départ à la retraite (le premier du foyer).
+    /// Years until retirement (the household's first).
     pub years: f64,
-    /// true si la tranche vient des pensions estimées (écran Retraite).
+    /// true if the bracket comes from estimated pensions (Retraite screen).
     pub from_pension: bool,
-    /// true si l'horizon vient d'une date de départ connue.
+    /// true if the horizon comes from a known retirement date.
     pub known_date: bool,
 }
 
-/// Tranche de sortie quand les pensions sont inconnues : celle juste en dessous
-/// de la tranche actuelle (les revenus baissent à la retraite), 11 % sinon.
+/// Exit bracket when pensions are unknown: the one just below the current
+/// bracket (income drops in retirement), 11% otherwise.
 pub fn bracket_below(current: Option<f64>) -> f64 {
     const RATES: [f64; 5] = [0.0, 0.11, 0.30, 0.41, 0.45];
     match current {
@@ -94,9 +100,9 @@ pub fn bracket_below(current: Option<f64>) -> f64 {
     }
 }
 
-/// Tranche à la sortie et horizon, d'après les pensions nettes mensuelles
-/// estimées des adultes du foyer et leur premier départ. Sans pension connue,
-/// la tranche juste en dessous de l'actuelle.
+/// Exit bracket and horizon, from the estimated monthly net pensions of the
+/// household's adults and their first retirement. Without a known pension,
+/// the bracket just below the current one.
 pub fn guess_exit(
     current: Option<&TaxEstimate>,
     pensions_net_monthly: &[Cents],
@@ -116,7 +122,7 @@ pub fn guess_exit(
         .collect();
     match current {
         Some(t) if !pensions.is_empty() => {
-            // À la retraite, les enfants ne sont en général plus à charge : parts de base.
+            // In retirement, children are usually no longer dependent: base parts.
             let h = tax::Household {
                 parts: t.household().base_parts(),
                 couple: t.couple,
@@ -139,22 +145,22 @@ pub fn guess_exit(
     }
 }
 
-/// Ce que le moteur doit savoir en plus de l'impôt du foyer.
+/// What the engine needs to know besides the household's tax.
 pub struct PerInputs<'a> {
     pub tax: &'a TaxEstimate,
-    /// Plafond de l'année (avis d'impôt reports compris, ou estimé).
+    /// The year's ceiling (tax notice including carry-overs, or estimated).
     pub ceiling_cents: Cents,
     pub ceiling_from_notice: bool,
-    /// Déjà versé cette année sur les PER du foyer.
+    /// Already contributed this year to the household's PERs.
     pub paid_cents: Cents,
-    /// Tous les adultes ont 70 ans ou plus.
+    /// All adults are 70 or older.
     pub all_too_old: bool,
-    /// Certains adultes seulement ont 70 ans ou plus.
+    /// Only some adults are 70 or older.
     pub some_too_old: bool,
     pub exit: ExitGuess,
-    /// Manque pour l'épargne de précaution (> 0 : incomplète).
+    /// Emergency fund shortfall (> 0: incomplete).
     pub precaution_gap_cents: Cents,
-    /// Ce que le foyer peut épargner sur un an, s'il est connu.
+    /// What the household can save over a year, if known.
     pub yearly_capacity_cents: Option<Cents>,
     pub today: NaiveDate,
 }
@@ -162,59 +168,59 @@ pub struct PerInputs<'a> {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PerAdvice {
     pub verdict: Verdict,
-    /// Titre et explication, prêts à afficher (plan d'épargne, Mon impôt).
+    /// Title and explanation, ready to display (savings plan, Mon impôt).
     pub title: String,
     pub detail: String,
     pub ceiling_cents: Cents,
     pub ceiling_from_notice: bool,
     pub paid_cents: Cents,
-    /// Reste déductible cette année.
+    /// Remaining deductible this year.
     pub room_cents: Cents,
-    /// Impôt du barème (après décote), puis après réductions et seuil de 61 €.
+    /// Progressive-scale tax (after décote), then after reductions and the €61 threshold.
     pub gross_tax_cents: Cents,
     pub net_tax_cents: Cents,
     pub reductions_cents: Cents,
     pub credits_cents: Cents,
-    /// Versement au-delà duquel la déduction ne rapporte presque plus rien.
+    /// Contribution beyond which the deduction saves almost nothing.
     pub useful_cents: Cents,
-    /// Montant conseillé (ou examiné, si le PER n'est pas conseillé).
+    /// Suggested amount (or examined, if the PER is not recommended).
     pub amount_cents: Cents,
-    /// Impôt évité pour ce montant, et ce qu'il représente du versement.
+    /// Tax avoided for this amount, and its share of the contribution.
     pub saving_cents: Cents,
     pub saving_rate: f64,
-    /// Impôt évité si tout le reste du plafond était versé.
+    /// Tax avoided if the whole remaining ceiling were contributed.
     pub saving_room_cents: Cents,
     pub exit: ExitGuess,
-    /// Effort réel : versement moins impôt évité.
+    /// Actual effort: contribution minus tax avoided.
     pub effort_cents: Cents,
-    /// Valeur nette d'impôt à la retraite, pour cet effort, de chaque solution.
+    /// After-tax value at retirement, for this effort, of each option.
     pub per_net_cents: Cents,
     pub pea_net_cents: Cents,
     pub av_net_cents: Cents,
-    /// PER ÷ meilleure alternative − 1.
+    /// PER ÷ best alternative − 1.
     pub advantage: f64,
-    /// « PEA » ou « assurance vie ».
+    /// "PEA" or "assurance vie".
     pub best_alternative: &'static str,
 }
 
 impl PerAdvice {
-    /// À présenter comme une action à faire (rappels, fin d'année).
+    /// To be presented as an action to take (reminders, year end).
     pub fn worth_it(&self) -> bool {
-        self.verdict == Verdict::Interessant
+        self.verdict == Verdict::Worthwhile
     }
 }
 
-/// Impôt évité par une déduction, sur l'impôt réellement dû.
+/// Tax avoided by a deduction, on the tax actually due.
 fn saving(t: &TaxEstimate, d: Cents) -> Cents {
     t.saving(d)
 }
 
-/// Valeur nette d'impôt, à la sortie, de chaque solution pour un versement V.
+/// After-tax value, at exit, of each option for a contribution V.
 struct Compared {
     effort: f64,
     per: f64,
     pea: f64,
-    av: f64,
+    life_insurance: f64,
 }
 
 fn compare(v: Cents, s: Cents, exit: &ExitGuess, couple: bool) -> Compared {
@@ -241,20 +247,20 @@ fn compare(v: Cents, s: Cents, exit: &ExitGuess, couple: bool) -> Compared {
         effort,
         per: net(AccountKind::Per, v, true),
         pea: net(AccountKind::Pea, effort, false),
-        av: net(AccountKind::AssuranceVie, effort, false),
+        life_insurance: net(AccountKind::LifeInsurance, effort, false),
     }
 }
 
-/// Plus grand versement (par pas de 100 €, sans dépasser `room`) dont chaque
-/// pas fait gagner au moins la tranche de sortie + 4 points.
-fn useful_amount(t: &TaxEstimate, room: Cents, exit_tmi: f64) -> Cents {
+/// Largest contribution (in €100 steps, not exceeding `room`) of which each
+/// step saves at least the exit bracket + 4 points.
+fn useful_amount(t: &TaxEstimate, room: Cents, exit_rate: f64) -> Cents {
     let mut done = 0;
     let mut prev = 0;
     while done < room {
         let next = (done + STEP_CENTS).min(room);
         let s = saving(t, next);
         let rate = (s - prev) as f64 / (next - done) as f64;
-        if rate < exit_tmi + USEFUL_MARGIN {
+        if rate < exit_rate + USEFUL_MARGIN {
             break;
         }
         done = next;
@@ -267,7 +273,7 @@ fn rate_str(r: f64) -> String {
     format!("{} %", (r * 100.0).round())
 }
 
-/// Verdict et chiffres du PER pour ce foyer.
+/// PER verdict and figures for this household.
 pub fn evaluate(inp: &PerInputs) -> PerAdvice {
     let t = inp.tax;
     let room = (inp.ceiling_cents - inp.paid_cents.max(0)).max(0);
@@ -283,8 +289,8 @@ pub fn evaluate(inp: &PerInputs) -> PerAdvice {
         .map(|c| c.max(0) / STEP_CENTS * STEP_CENTS);
     let mut amount = useful.min(capacity.unwrap_or(Cents::MAX));
     if amount <= 0 {
-        // Rien d'utile (ou pas d'épargne possible) : on chiffre un versement
-        // modeste pour montrer ce qu'il rapporterait.
+        // Nothing useful (or no savings possible): quantify a modest
+        // contribution to show what it would save.
         amount = if useful > 0 {
             useful.min(1_000_00)
         } else {
@@ -294,8 +300,8 @@ pub fn evaluate(inp: &PerInputs) -> PerAdvice {
     let s = saving(t, amount);
     let s_room = saving(t, room);
     let cmp = compare(amount, s, &inp.exit, t.couple);
-    let (best, best_name) = if cmp.av > cmp.pea {
-        (cmp.av, "assurance vie")
+    let (best, best_name) = if cmp.life_insurance > cmp.pea {
+        (cmp.life_insurance, "assurance vie")
     } else {
         (cmp.pea, "PEA")
     };
@@ -311,20 +317,20 @@ pub fn evaluate(inp: &PerInputs) -> PerAdvice {
     };
 
     let verdict = if inp.all_too_old {
-        Verdict::TropAge
+        Verdict::TooOld
     } else if room == 0 {
-        Verdict::PlafondAtteint
+        Verdict::CeilingReached
     } else if s_room == 0 {
-        Verdict::ImpotNul
+        Verdict::NoTax
     } else if useful == 0 || advantage < 0.0 {
-        Verdict::PasInteressant
+        Verdict::NotWorthwhile
     } else if advantage < GOOD_ADVANTAGE || rate < GOOD_RATE {
-        Verdict::Neutre
+        Verdict::Neutral
     } else if inp.precaution_gap_cents > 0 || capacity == Some(0) {
-        // Intéressant, mais l'argent serait bloqué : d'abord la précaution.
-        Verdict::PasMaintenant
+        // Worthwhile, but the money would be locked: emergency fund first.
+        Verdict::NotNow
     } else {
-        Verdict::Interessant
+        Verdict::Worthwhile
     };
 
     let mut a = PerAdvice {
@@ -348,7 +354,7 @@ pub fn evaluate(inp: &PerInputs) -> PerAdvice {
         effort_cents: cmp.effort.round() as Cents,
         per_net_cents: cmp.per.round() as Cents,
         pea_net_cents: cmp.pea.round() as Cents,
-        av_net_cents: cmp.av.round() as Cents,
+        av_net_cents: cmp.life_insurance.round() as Cents,
         advantage,
         best_alternative: best_name,
     };
@@ -418,15 +424,15 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
         inp.today.year()
     );
     match a.verdict {
-        Verdict::TropAge => (
+        Verdict::TooOld => (
             "PER : versements plus déductibles après 70 ans".into(),
             "Depuis 2026, les versements faits à partir de 70 ans ne réduisent plus l'impôt (seuls leurs gains sont imposés à la sortie). Pour transmettre, l'assurance vie reste plus adaptée.".into(),
         ),
-        Verdict::PlafondAtteint => (
+        Verdict::CeilingReached => (
             "PER : plafond de l'année atteint".into(),
             format!("Tu as déjà versé {} cette année, pour un plafond {ceiling_src} de {} : un versement de plus ne serait pas déductible.{old_note}", euros(a.paid_cents), euros(a.ceiling_cents)),
         ),
-        Verdict::ImpotNul => {
+        Verdict::NoTax => {
             let why = if a.gross_tax_cents == 0 {
                 "Tu ne paies pas d'impôt sur le revenu : une déduction ne te ferait rien gagner.".to_string()
             } else if a.reductions_cents > 0 && a.gross_tax_cents <= a.reductions_cents {
@@ -439,7 +445,7 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
                 format!("{why} Les sommes versées seraient en plus imposées à la sortie. Préfère le PEA ou l'assurance vie, sans blocage.{credits_note} {carry}"),
             )
         }
-        Verdict::PasInteressant => (
+        Verdict::NotWorthwhile => (
             "PER : pas intéressant pour toi aujourd'hui".into(),
             format!(
                 "Verser {} ne ferait baisser ton impôt que de {} ({}), à peine plus que l'impôt payé à la sortie.{reductions_note} {compare} Un {} fait aussi bien sans bloquer l'argent.{credits_note} {carry}",
@@ -449,7 +455,7 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
                 a.best_alternative
             ),
         ),
-        Verdict::PasMaintenant => {
+        Verdict::NotNow => {
             let first = if inp.precaution_gap_cents > 0 {
                 format!("complète d'abord ton épargne de précaution ({} manquants)", euros(inp.precaution_gap_cents))
             } else {
@@ -460,7 +466,7 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
                 format!("Le PER est intéressant pour toi, mais l'argent y est bloqué jusqu'à la retraite : {first}.{reductions_note} {compare}{credits_note}{old_note}"),
             )
         }
-        Verdict::Neutre => (
+        Verdict::Neutral => (
             "PER : possible, mais pas prioritaire".into(),
             format!(
                 "Verser {} ferait environ {} d'impôt en moins ({}).{reductions_note} {compare} L'écart est trop faible pour bloquer l'argent jusqu'à la retraite : le {} reste plus souple. Si tu n'as pas besoin de cet argent avant, c'est possible.{credits_note} {carry}{old_note}",
@@ -470,7 +476,7 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
                 a.best_alternative
             ),
         ),
-        Verdict::Interessant => {
+        Verdict::Worthwhile => {
             let limit = if a.useful_cents < a.room_cents {
                 format!(
                     " Au-delà de {}, tu passerais dans la tranche du dessous : chaque euro de plus ne rapporterait presque rien de plus que l'impôt à la sortie (verser tout le reste du plafond, {}, ne ferait que {} d'économie).",
@@ -526,9 +532,9 @@ mod tests {
         .unwrap()
     }
 
-    fn exit(tmi: f64) -> ExitGuess {
+    fn exit(rate: f64) -> ExitGuess {
         ExitGuess {
-            tmi,
+            tmi: rate,
             years: 25.0,
             from_pension: false,
             known_date: true,
@@ -551,20 +557,20 @@ mod tests {
     }
 
     #[test]
-    fn cas_a_tranche_30_interessant() {
-        // Seul, 45 000 € imposables : 4 500 € versés → 1 350 € (30 %), utile jusqu'au bas de la tranche à 30 %.
+    fn case_a_30_percent_bracket_worthwhile() {
+        // Single, €45,000 taxable: €4,500 contributed → €1,350 (30%), useful down to the bottom of the 30% bracket.
         let t = est(1, 45_000_00, 0, 0);
         let mut inp = inputs(&t, 4_500_00);
         let a = evaluate(&inp);
-        assert_eq!(a.verdict, Verdict::Interessant, "{a:?}");
+        assert_eq!(a.verdict, Verdict::Worthwhile, "{a:?}");
         assert!(
             (a.saving_cents - 1_350_00).abs() <= 1_00,
             "{}",
             a.saving_cents
         );
         assert!((a.advantage - 0.227).abs() < 0.01, "{}", a.advantage);
-        // Plafond plus grand : montant utile ≈ 45 000 − 29 579 = 15 421 €
-        // (sortie à 16 % : la tranche à 11 % d'une personne seule est en zone de décote)
+        // Larger ceiling: useful amount ≈ 45,000 − 29,579 = €15,421
+        // (exit at 16%: a single person's 11% bracket is in the décote zone)
         inp.ceiling_cents = 30_000_00;
         inp.exit = exit(0.16);
         let a = evaluate(&inp);
@@ -574,18 +580,18 @@ mod tests {
             a.useful_cents
         );
         assert!(a.detail.contains("tranche du dessous"));
-        // Capacité d'épargne : le montant s'y limite
+        // Savings capacity: the amount is capped by it
         inp.exit = exit(0.11);
         inp.yearly_capacity_cents = Some(6_000_00);
         assert_eq!(evaluate(&inp).amount_cents, 6_000_00);
-        // Précaution incomplète : pas maintenant
+        // Incomplete emergency fund: not now
         inp.precaution_gap_cents = 2_000_00;
-        assert_eq!(evaluate(&inp).verdict, Verdict::PasMaintenant);
+        assert_eq!(evaluate(&inp).verdict, Verdict::NotNow);
     }
 
     #[test]
-    fn cas_b_reductions_d_impot() {
-        // Seul, 31 000 €, 2 000 € de réductions : l'impôt restant (≈ 404 €) borne l'économie.
+    fn case_b_tax_reductions() {
+        // Single, €31,000, €2,000 of reductions: the remaining tax (≈ €404) caps the saving.
         let t = est(1, 31_000_00, 2_000_00, 0);
         let a = evaluate(&inp_with(&t, 3_100_00));
         assert!(
@@ -594,18 +600,18 @@ mod tests {
             a.net_tax_cents
         );
         assert!((a.saving_room_cents - a.net_tax_cents).abs() <= 1, "{a:?}");
-        // Seul le début du versement est utile (≈ 1 150 €), et il rapporte bien plus de 30 %.
+        // Only the start of the contribution is useful (≈ €1,150), and it saves well over 30%.
         assert!(
             a.useful_cents > 900_00 && a.useful_cents < 1_400_00,
             "{}",
             a.useful_cents
         );
         assert!(a.saving_rate > 0.30);
-        assert_eq!(a.verdict, Verdict::Interessant);
-        // Réductions qui effacent tout l'impôt : aucune économie
+        assert_eq!(a.verdict, Verdict::Worthwhile);
+        // Reductions wiping out all the tax: no saving
         let t = est(1, 31_000_00, 3_000_00, 0);
         let a = evaluate(&inp_with(&t, 3_100_00));
-        assert_eq!(a.verdict, Verdict::ImpotNul);
+        assert_eq!(a.verdict, Verdict::NoTax);
         assert!(a.detail.contains("réductions"));
     }
 
@@ -614,8 +620,8 @@ mod tests {
     }
 
     #[test]
-    fn cas_c_credits_sans_effet_et_decote() {
-        // Couple, 50 000 € : zone de décote, 3 000 € → ≈ 479 € (16 %) ; le crédit ne change rien.
+    fn case_c_credits_without_effect_and_decote() {
+        // Couple, €50,000: décote zone, €3,000 → ≈ €479 (16%); the credit changes nothing.
         let with = est(2, 50_000_00, 0, 1_000_00);
         let without = est(2, 50_000_00, 0, 0);
         let a = evaluate(&inputs(&with, 3_000_00));
@@ -626,35 +632,35 @@ mod tests {
             "{}",
             a.saving_room_cents
         );
-        assert_ne!(a.verdict, Verdict::Interessant);
+        assert_ne!(a.verdict, Verdict::Worthwhile);
         assert!(a.detail.contains("remboursés"));
     }
 
     #[test]
-    fn non_imposable_et_tranche_egale() {
+    fn non_taxable_and_equal_bracket() {
         let t = est(1, 14_000_00, 0, 0);
-        assert_eq!(evaluate(&inputs(&t, 4_710_00)).verdict, Verdict::ImpotNul);
-        // 30 % aujourd'hui et 30 % à la sortie : utile seulement si la marge dépasse 4 points → non.
+        assert_eq!(evaluate(&inputs(&t, 4_710_00)).verdict, Verdict::NoTax);
+        // 30% today and 30% at exit: useful only if the margin exceeds 4 points → no.
         let t = est(1, 45_000_00, 0, 0);
         let mut inp = inputs(&t, 4_500_00);
         inp.exit = exit(0.30);
-        assert_eq!(evaluate(&inp).verdict, Verdict::PasInteressant);
-        // Plafond déjà versé, 70 ans
+        assert_eq!(evaluate(&inp).verdict, Verdict::NotWorthwhile);
+        // Ceiling already contributed, age 70
         inp.exit = exit(0.11);
         inp.paid_cents = 4_500_00;
-        assert_eq!(evaluate(&inp).verdict, Verdict::PlafondAtteint);
+        assert_eq!(evaluate(&inp).verdict, Verdict::CeilingReached);
         inp.all_too_old = true;
-        assert_eq!(evaluate(&inp).verdict, Verdict::TropAge);
+        assert_eq!(evaluate(&inp).verdict, Verdict::TooOld);
     }
 
     #[test]
-    fn tranche_de_sortie() {
+    fn exit_bracket() {
         assert_eq!(bracket_below(Some(0.41)), 0.30);
         assert_eq!(bracket_below(Some(0.11)), 0.0);
         assert_eq!(bracket_below(None), 0.11);
         let t = est(1, 45_000_00, 0, 0);
-        // 1 800 € nets de pension par mois : ≈ 22 360 € imposables, tranche à 11 %
-        // en zone de décote, soit 16 % réels.
+        // €1,800 net pension per month: ≈ €22,360 taxable, 11% bracket
+        // in the décote zone, i.e. 16% actual.
         let g = guess_exit(
             Some(&t),
             &[1_800_00],

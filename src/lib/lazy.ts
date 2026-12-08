@@ -1,5 +1,5 @@
-// Écrans chargés à la demande : leur code n'est lu qu'à la première visite,
-// pas au démarrage (voir l'audit de performances). Une seule lecture par écran.
+// Screens loaded on demand: their code is only read on the first visit,
+// not at startup (see the performance audit). A single load per screen.
 import type { Component } from "svelte";
 import { loadEcharts } from "./echarts";
 
@@ -11,7 +11,7 @@ const LOADERS = {
   assistant: () => import("./Assistant.svelte"),
   crypto: () => import("./CryptoPanel.svelte"),
   budget: () => import("./Budget.svelte"),
-  revenus: () => import("./Revenus.svelte"),
+  revenus: () => import("./Income.svelte"),
   goals: () => import("./Goals.svelte"),
   lifeInsurance: () => import("./LifeInsurance.svelte"),
   people: () => import("./People.svelte"),
@@ -26,7 +26,7 @@ export type LazyScreen = keyof typeof LOADERS;
 const cache = new Map<LazyScreen, Promise<Loaded>>();
 const ready = new Map<LazyScreen, Loaded["default"]>();
 
-/** Composant déjà chargé (affichage immédiat au retour sur un écran), sinon `null`. */
+/** Already-loaded component (immediate display when returning to a screen), otherwise `null`. */
 export function loadedScreen(name: LazyScreen): Loaded["default"] | null {
   return ready.get(name) ?? null;
 }
@@ -43,7 +43,7 @@ export function loadScreen(name: LazyScreen): Promise<Loaded["default"]> {
   });
 }
 
-/** Charge en tâche de fond les graphiques et les écrans les plus visités, une fois l'app affichée. */
+/** Loads charts and the most visited screens in the background, once the app is displayed. */
 export function preloadScreens(names: LazyScreen[] = ["budget", "revenus", "goals", "settings"]) {
   const idle = (cb: () => void) =>
     "requestIdleCallback" in window ? (window as Window & { requestIdleCallback: (cb: () => void) => void }).requestIdleCallback(cb) : setTimeout(cb, 300);

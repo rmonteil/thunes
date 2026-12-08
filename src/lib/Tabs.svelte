@@ -2,21 +2,21 @@
   export interface TabItem<V> {
     value: V;
     label: string;
-    /** Petit compteur à droite du libellé. */
+    /** Small counter to the right of the label. */
     badge?: string | number | null;
     title?: string;
-    /** Pastille de couleur avant le libellé (scénarios). */
+    /** Color dot before the label (scenarios). */
     dot?: string;
   }
 </script>
 
 <script lang="ts" generics="T extends string">
   /**
-   * Onglets qui changent le contenu affiché dessous : `tablist` + `tab`, flèches
-   * ← → pour passer d'un onglet à l'autre, un seul arrêt de tabulation. Le
-   * contenu peut porter `role="tabpanel"` et `id={tabsPanelId(id, valeur)}`.
-   * Pour choisir une valeur (période, sens), utiliser `Seg`.
-   * Style unique : `.tabs` / `.tab` dans app.css.
+   * Tabs that change the content displayed below: `tablist` + `tab`, arrows
+   * ← → to move from one tab to another, a single tab stop. The
+   * content can carry `role="tabpanel"` and `id={tabsPanelId(id, value)}`.
+   * To pick a value (period, direction), use `Seg`.
+   * Single style: `.tabs` / `.tab` in app.css.
    */
   let {
     tabs,
@@ -29,7 +29,7 @@
     value: T;
     label: string;
     onchange?: (v: T) => void;
-    /** Préfixe des identifiants (lien onglet ↔ panneau). */
+    /** Prefix for the ids (tab ↔ panel link). */
     id?: string;
   } = $props();
 
@@ -54,7 +54,7 @@
   }
 </script>
 
-<!-- Les flèches sont gérées sur le groupe, chaque bouton reçoit le focus. -->
+<!-- Arrows are handled on the group; each button receives focus. -->
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div class="tabs" role="tablist" aria-label={label} bind:this={list} onkeydown={onKey}>
   {#each tabs as t (t.value)}

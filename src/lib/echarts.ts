@@ -1,6 +1,6 @@
-// ECharts chargé à la demande : la bibliothèque (plus de la moitié du code de
-// l'interface) n'est lue qu'au premier graphique affiché, pas au démarrage
-// (voir l'audit de performances). Un seul chargement, partagé par tous les graphiques.
+// ECharts loaded on demand: the library (more than half of the UI code)
+// is only loaded when the first chart is displayed, not at startup
+// (see the performance audit). A single load, shared by all charts.
 import type * as Core from "echarts/core";
 
 let loading: Promise<typeof Core> | null = null;
@@ -12,7 +12,7 @@ export function loadEcharts(): Promise<typeof Core> {
       import("echarts/charts"),
       import("echarts/components"),
       import("echarts/renderers"),
-      // @ts-expect-error : fichier de langue fourni sans types
+      // @ts-expect-error: language file shipped without types
       import("echarts/i18n/langFR-obj.js"),
     ]);
     echarts.use([

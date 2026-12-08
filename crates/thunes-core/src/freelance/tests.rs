@@ -35,10 +35,10 @@ fn inv(id: i64, issued: &str, ht: Cents, paid: Option<&str>) -> Invoice {
 }
 
 #[test]
-fn cotisations_micro_2026() {
+fn micro_contributions_2026() {
     let a = bnc();
     let s = split(&a, 1_000_00, 2026);
-    // 25,6 % + CFP 0,2 %
+    // 25.6 % + CFP 0.2 %
     assert_eq!(
         (
             s.social_cents,
@@ -53,16 +53,16 @@ fn cotisations_micro_2026() {
         ..a.clone()
     };
     assert_eq!(split(&lib, 1_000_00, 2026).liberatoire_cents, 22_00);
-    // Barème de l'année d'encaissement
+    // Scale of the year of collection
     assert_eq!(split(&a, 1_000_00, 2025).social_cents, 246_00);
-    let vente = Activity {
-        regime: Regime::MicroVente,
+    let sales = Activity {
+        regime: Regime::MicroSales,
         artisan: true,
         ..a.clone()
     };
-    let s = split(&vente, 1_000_00, 2026);
+    let s = split(&sales, 1_000_00, 2026);
     assert_eq!((s.social_cents, s.cfp_cents), (123_00, 3_00));
-    // Taux personnalisé (ACRE)
+    // Custom rate (ACRE)
     let acre = Activity {
         rate_override: Some(0.128),
         ..a
@@ -71,40 +71,40 @@ fn cotisations_micro_2026() {
 }
 
 #[test]
-fn revenu_imposable_et_per() {
+fn taxable_income_and_per() {
     let a = bnc();
-    // 34 % d'abattement
+    // 34 % allowance
     assert_eq!(taxable(&a, 30_000_00, 2026), (19_800_00, 19_800_00));
-    // abattement minimal de 305 €
+    // minimum allowance of €305
     assert_eq!(taxable(&a, 400_00, 2026), (95_00, 95_00));
-    // versement libératoire : rien au barème, mais revenu pro pour le PER
+    // versement libératoire: nothing at the progressive scale, but professional income for the PER
     let lib = Activity {
         liberatoire: true,
         ..a.clone()
     };
     assert_eq!(taxable(&lib, 30_000_00, 2026), (0, 19_800_00));
-    // réel : CA - charges - cotisations
-    let reel = Activity {
-        regime: Regime::Reel,
+    // real regime: revenue - expenses - contributions
+    let real_regime = Activity {
+        regime: Regime::Real,
         expense_rate: Some(0.2),
         ..a
     };
-    let (t, _) = taxable(&reel, 100_000_00, 2026);
+    let (t, _) = taxable(&real_regime, 100_000_00, 2026);
     assert_eq!(t, 80_000_00 - 24_800_00);
-    // Madelin : 10 % + 15 % entre 1 et 8 PASS ; plancher 10 % du PASS
+    // Madelin: 10 % + 15 % between 1 and 8 PASS; floor of 10 % of the PASS
     assert_eq!(madelin_ceiling(0), 4_806_00);
     assert_eq!(madelin_ceiling(100_000_00), 10_000_00 + 7_791_00);
 }
 
 #[test]
-fn statut_et_controles() {
+fn status_and_checks() {
     let today = d("2026-06-15");
     let mut i = inv(1, "2026-04-01", 1_000_00, None);
-    assert_eq!(i.status(today), InvoiceStatus::EnRetard);
+    assert_eq!(i.status(today), InvoiceStatus::Late);
     i.due_on = Some(d("2026-07-01"));
-    assert_eq!(i.status(today), InvoiceStatus::EnAttente);
+    assert_eq!(i.status(today), InvoiceStatus::Pending);
     i.paid_on = Some(d("2026-06-01"));
-    assert_eq!(i.status(today), InvoiceStatus::Payee);
+    assert_eq!(i.status(today), InvoiceStatus::Paid);
     assert!(i.validate(today).is_ok());
     i.paid_on = Some(d("2026-07-01"));
     assert!(i.validate(today).is_err());
@@ -125,11 +125,11 @@ fn statut_et_controles() {
 }
 
 #[test]
-fn rapport_budget_et_alertes() {
+fn report_budget_and_alerts() {
     let today = d("2026-11-10");
     let a = bnc();
     let mut invoices = vec![];
-    // 3 000 € HT encaissés chaque mois de 2025 et 2026 (jusqu'en octobre)
+    // €3,000 excl. tax collected every month of 2025 and 2026 (up to October)
     let mut id = 0;
     for y in [2025, 2026] {
         for m in 1..=12 {
@@ -145,18 +145,18 @@ fn rapport_budget_et_alertes() {
             ));
         }
     }
-    // une facture en retard
+    // one late invoice
     invoices.push(inv(99, "2026-09-01", 5_000_00, None));
     let r = report(&[a.clone()], &invoices, &[1], today);
     let st = &r.activities[0];
     assert_eq!(st.revenue_ytd_cents, 30_000_00);
     assert_eq!(st.overdue_count, 1);
     assert_eq!(st.unpaid_cents, 5_000_00);
-    assert_eq!(st.ca_cap_cents, Some(83_600_00));
-    // ≈ 36 000 € projetés : sous le seuil de TVA de 37 500 €
+    assert_eq!(st.revenue_cap_cents, Some(83_600_00));
+    // ≈ €36,000 projected: under the €37,500 VAT threshold
     assert!(st.revenue_projected_cents > 34_000_00 && st.revenue_projected_cents < 37_500_00);
     assert!(r.alerts.iter().any(|a| a.title.contains("retard")));
-    // Déclaration d'octobre (close) puis novembre (en cours)
+    // October declaration (closed) then November (current)
     assert_eq!(st.declarations.len(), 2);
     assert_eq!(st.declarations[0].label, "octobre 2026");
     assert_eq!(st.declarations[0].revenue_cents, 3_000_00);
@@ -167,13 +167,13 @@ fn rapport_budget_et_alertes() {
             .iter()
             .any(|a| a.title.contains("déclaration URSSAF"))
     );
-    // Budget : 12 derniers mois = déc. 2025 à nov. 2026, 11 encaissements
+    // Budget: last 12 months = Dec. 2025 to Nov. 2026, 11 collections
     let p = &r.persons[0];
     assert_eq!(p.months, 12);
     let expected_net =
         (split(&a, 3_000_00, 2025).net_cents + 10 * split(&a, 3_000_00, 2026).net_cents) / 12;
     assert!((p.net_monthly_cents - expected_net).abs() <= 1);
-    // Activité ouverte avant février 2025 : l'impôt part de 2025 (36 000 € × 66 %)
+    // Activity opened before February 2025: income tax starts from 2025 (€36,000 × 66 %)
     assert_eq!(p.basis, "2025");
     assert_eq!(p.taxable_cents, 23_760_00);
     assert_eq!(
@@ -183,7 +183,7 @@ fn rapport_budget_et_alertes() {
 }
 
 #[test]
-fn seuils_tva_et_plafond_proratises() {
+fn vat_thresholds_and_prorated_ceiling() {
     let today = d("2026-09-30");
     let a = Activity {
         started_on: Some(d("2026-07-01")),
@@ -195,7 +195,7 @@ fn seuils_tva_et_plafond_proratises() {
     ];
     let r = report(&[a], &invoices, &[1], today);
     let st = &r.activities[0];
-    // créée le 1er juillet : 184 jours sur 365
+    // created on July 1st: 184 days out of 365
     assert_eq!(
         st.vat_threshold_cents,
         Some((37_500_00f64 * 184.0 / 365.0).round() as Cents)
@@ -205,12 +205,12 @@ fn seuils_tva_et_plafond_proratises() {
             .iter()
             .any(|x| x.level == "urgent" && x.title.contains("TVA"))
     );
-    // activité récente : impôt sur les mois écoulés ramenés à l'année
+    // recent activity: income tax on the elapsed months, annualized
     assert!(r.persons[0].basis.contains("derniers mois"));
 }
 
 #[test]
-fn trimestriel() {
+fn quarterly() {
     let a = Activity {
         quarterly: true,
         ..bnc()
@@ -227,14 +227,14 @@ fn trimestriel() {
     assert_eq!(ds[0].revenue_cents, 1_000_00);
     assert_eq!(ds[1].label, "2e trimestre 2026");
     assert!(ds[1].running);
-    // après le 30 avril, le 1er trimestre est déclaré : seule la période en cours reste
+    // after April 30th, the 1st quarter is declared: only the current period remains
     let ds = declarations(&a, &refs, d("2026-05-02"));
     assert_eq!(ds.len(), 1);
     assert_eq!(ds[0].deadline, d("2026-07-31"));
 }
 
 #[test]
-fn rapprochement_des_paiements() {
+fn payment_matching() {
     let mut a = inv(1, "2026-03-01", 1_000_00, None);
     a.vat_cents = 200_00;
     let mut b = inv(2, "2026-03-05", 1_000_00, None);
@@ -264,7 +264,7 @@ fn rapprochement_des_paiements() {
         },
     ];
     let m = match_payments(&[a, b], &credits);
-    // avant l'émission : écarté ; le nom du client départage
+    // before issue: discarded; the client's name breaks the tie
     assert_eq!(
         m.iter()
             .map(|x| (x.invoice_id, x.operation_id))
@@ -274,7 +274,7 @@ fn rapprochement_des_paiements() {
 }
 
 #[test]
-fn lecture_facture_franchise() {
+fn read_invoice_vat_exempt() {
     let text = "\
 Jeanne Martin - Graphiste                         SIRET 123 456 789 00012
 FACTURE N° 2026-014
@@ -304,7 +304,7 @@ Date d'échéance : 11/04/2026
 }
 
 #[test]
-fn lecture_facture_avec_tva() {
+fn read_invoice_with_vat() {
     let text = "\
 ACME CONSEIL EURL                  N° TVA intracommunautaire : FR12 123456789
 Facture                            F-0042
@@ -329,10 +329,10 @@ Facture acquittée le 20/10/2026
 }
 
 #[test]
-fn tva_due_des_le_1er_janvier_apres_un_depassement_l_an_dernier() {
+fn vat_due_from_january_1st_after_exceeding_last_year() {
     let today = d("2026-06-15");
     let a = bnc();
-    // 39 000 € encaissés en 2025, 15 000 € en 2026 : sous le seuil cette année
+    // €39,000 collected in 2025, €15,000 in 2026: under the threshold this year
     let invoices = vec![
         inv(1, "2025-03-01", 39_000_00, Some("2025-03-20")),
         inv(2, "2026-03-01", 15_000_00, Some("2026-03-20")),
@@ -350,7 +350,7 @@ fn tva_due_des_le_1er_janvier_apres_un_depassement_l_an_dernier() {
         alert.title
     );
     assert!(alert.text.contains(&euros(39_000_00)), "{}", alert.text);
-    // Sous le seuil l'an dernier : rien
+    // Under the threshold last year: nothing
     let invoices = vec![
         inv(1, "2025-03-01", 30_000_00, Some("2025-03-20")),
         inv(2, "2026-03-01", 15_000_00, Some("2026-03-20")),
@@ -361,7 +361,7 @@ fn tva_due_des_le_1er_janvier_apres_un_depassement_l_an_dernier() {
             .iter()
             .all(|x| x.kind != "tva_due")
     );
-    // Déjà redevable de la TVA : pas d'alerte
+    // Already liable for VAT: no alert
     let liable = Activity {
         vat_liable: true,
         ..a
@@ -376,7 +376,7 @@ fn tva_due_des_le_1er_janvier_apres_un_depassement_l_an_dernier() {
 }
 
 #[test]
-fn seuils_apprecies_par_personne() {
+fn thresholds_assessed_per_person() {
     let today = d("2026-12-01");
     let a = bnc();
     let b = Activity {
@@ -384,7 +384,7 @@ fn seuils_apprecies_par_personne() {
         name: "Formation".into(),
         ..bnc()
     };
-    // Deux activités BNC de 25 000 € chacune : 50 000 € pour la même personne
+    // Two BNC activities of €25,000 each: €50,000 for the same person
     let mut invoices = vec![inv(1, "2026-03-01", 25_000_00, Some("2026-03-20"))];
     let mut other = inv(2, "2026-04-01", 25_000_00, Some("2026-04-20"));
     other.activity_id = 2;
@@ -397,10 +397,10 @@ fn seuils_apprecies_par_personne() {
         "{:?}",
         r.alerts
     );
-    // Chaque activité garde ses propres chiffres
+    // Each activity keeps its own figures
     assert_eq!(r.activities.len(), 2);
     assert_eq!(r.activities[0].revenue_ytd_cents, 25_000_00);
-    // Deux personnes différentes : chacune sous le seuil
+    // Two different people: each under the threshold
     let b2 = Activity { person_id: 2, ..b };
     let r = report(&[a, b2], &invoices, &[1, 2], today);
     assert!(
@@ -411,7 +411,7 @@ fn seuils_apprecies_par_personne() {
 }
 
 #[test]
-fn base_du_taux_effectif_avec_le_liberatoire() {
+fn effective_rate_basis_with_versement_liberatoire() {
     let today = d("2026-11-10");
     let a = Activity {
         liberatoire: true,
@@ -428,13 +428,13 @@ fn base_du_taux_effectif_avec_le_liberatoire() {
         })
         .collect();
     let p = &report(&[a], &invoices, &[1], today).persons[0];
-    // 36 000 € × 66 % : hors barème, mais retenus pour le taux effectif
+    // €36,000 × 66 %: outside the progressive scale, but used for the effective rate
     assert_eq!(p.taxable_cents, 0);
     assert_eq!(p.liberatoire_base_cents, 23_760_00);
 }
 
 #[test]
-fn cotisations_dues_non_payees() {
+fn contributions_due_not_paid() {
     let a = bnc();
     let invs = vec![
         inv(1, "2026-10-20", 1_000_00, Some("2026-11-05")),
@@ -443,22 +443,22 @@ fn cotisations_dues_non_payees() {
     let today = d("2026-12-07");
     let rate = a.urssaf_rate(2026);
     let due = |c: Cents| (c as f64 * rate).round() as Cents;
-    // novembre (close, à payer avant le 31 décembre) + décembre (en cours)
+    // November (closed, to be paid before December 31st) + December (current)
     let all = unpaid_dues(std::slice::from_ref(&a), &invs, &[1], &[], today);
     assert_eq!(all, due(1_000_00) + due(2_000_00));
-    // un prélèvement URSSAF depuis le 30 novembre : novembre est payé
+    // an URSSAF direct debit since November 30th: November is paid
     let paid = [(d("2026-12-04"), "PRLV URSSAF MICRO")];
     assert_eq!(
         unpaid_dues(std::slice::from_ref(&a), &invs, &[1], &paid, today),
         due(2_000_00)
     );
-    // le CESU n'est pas une cotisation d'indépendant
+    // CESU is not a self-employed contribution
     let cesu = [(d("2026-12-04"), "PRLV URSSAF CESU")];
     assert_eq!(
         unpaid_dues(std::slice::from_ref(&a), &invs, &[1], &cesu, today),
         all
     );
-    // une autre personne du foyer : rien
+    // another person in the household: nothing
     assert_eq!(
         unpaid_dues(std::slice::from_ref(&a), &invs, &[2], &[], today),
         0

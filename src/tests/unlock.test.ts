@@ -1,4 +1,4 @@
-// Écran d'ouverture : choisir un coffre parmi plusieurs, en créer un, la démo.
+// Unlock screen: pick a vault among several, create one, the demo.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -56,8 +56,8 @@ afterEach(() => {
   target.remove();
 });
 
-describe("écran d'ouverture à plusieurs coffres", () => {
-  it("seulement la démo : un vrai bouton pour commencer, avec l'avertissement du mot de passe", async () => {
+describe("unlock screen with several vaults", () => {
+  it("demo only: a real button to get started, with the password warning", async () => {
     await show(status([v("principal", "Démonstration", { demo: true })]));
     expect(button("+ Nouveau coffre")).toBeUndefined();
     button("Commencer avec mes vraies données")!.click();
@@ -67,21 +67,21 @@ describe("écran d'ouverture à plusieurs coffres", () => {
     expect(button("Créer mon coffre")).toBeDefined();
   });
 
-  it("sans coffre : création du premier, avec un nom proposé et la démo à côté", async () => {
+  it("no vault: creating the first one, with a suggested name and the demo alongside", async () => {
     await show(status([]));
     expect((target.querySelector('input[placeholder^="Ex."]') as HTMLInputElement).value).toBe("Mon coffre");
     expect(button("Créer mon coffre")).toBeTruthy();
     expect(button(/Essayer d'abord avec un coffre de démonstration/)).toBeTruthy();
   });
 
-  it("un seul coffre : son nom, pas de liste", async () => {
+  it("a single vault: its name, no list", async () => {
     await show(status([v("principal", "Mon coffre")]));
     expect(target.querySelector('[role="radiogroup"]')).toBeNull();
     expect(target.textContent).toContain("déverrouiller Mon coffre");
     expect(button("+ Nouveau coffre")).toBeTruthy();
   });
 
-  it("plusieurs coffres : le dernier ouvert est choisi, et c'est celui cliqué qu'on déverrouille", async () => {
+  it("several vaults: the last opened is selected, and the clicked one is unlocked", async () => {
     const onUnlocked = vi.fn();
     await show(status([v("principal", "Moi"), v("maman", "Maman")], "maman"), onUnlocked);
     const radios = [...target.querySelectorAll('[role="radio"]')] as HTMLButtonElement[];
@@ -95,17 +95,17 @@ describe("écran d'ouverture à plusieurs coffres", () => {
     expect(onUnlocked).toHaveBeenCalledWith("principal");
   });
 
-  it("coffre de démonstration : le mot de passe est donné", async () => {
+  it("demo vault: the password is provided", async () => {
     await show(status([v("principal", "Moi"), v("demonstration", "Démonstration", { demo: true })], "demonstration"));
     expect(target.textContent).toContain("foyer fictif");
     button("Le remplir")!.click();
     await settle();
     expect(pw().value).toBe("demo1234");
-    // La démo existe déjà : pas de second bouton pour la créer.
+    // The demo already exists: no second button to create it.
     expect(button(/Essayer avec un coffre de démonstration/)).toBeUndefined();
   });
 
-  it("nouveau coffre : nom et mot de passe envoyés à la création", async () => {
+  it("new vault: name and password sent on creation", async () => {
     await show(status([v("principal", "Moi")]));
     button("+ Nouveau coffre")!.click();
     await settle();
@@ -118,7 +118,7 @@ describe("écran d'ouverture à plusieurs coffres", () => {
     expect(calls.find((c) => c.cmd === "create_vault")?.args).toEqual({ name: "Essai", password: "motdepasse" });
   });
 
-  it("supprimer demande de retaper le nom", async () => {
+  it("deleting requires retyping the name", async () => {
     await show(status([v("principal", "Moi"), v("essai", "Essai")]));
     button("Renommer ou supprimer un coffre")!.click();
     await settle();

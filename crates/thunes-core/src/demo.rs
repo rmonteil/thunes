@@ -1,11 +1,11 @@
-//! Coffre de démonstration complet (foyer, comptes, biens, opérations, budget),
-//! pour essayer l'application sans ses vraies données. Créé depuis l'écran
-//! d'ouverture (« Essayer avec un coffre de démonstration ») ou par
-//! `cargo run --example demo_vault -- <dossier>`.
+//! Complete demo vault (household, accounts, assets, transactions, budget),
+//! to try the app without one's real data. Created from the opening
+//! screen ("Essayer avec un coffre de démonstration") or with
+//! `cargo run --example demo_vault -- <folder>`.
 
 #![allow(clippy::inconsistent_digit_grouping, clippy::unwrap_used)]
 
-/// Mot de passe des coffres de démonstration (affiché à l'écran : rien de secret).
+/// Password of demo vaults (shown on screen: nothing secret).
 pub const PASSWORD: &str = "demo1234";
 
 use crate::Store;
@@ -25,22 +25,22 @@ fn d(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
 }
 
-/// Volume du coffre de démonstration : celui de l'écran d'ouverture est léger ;
-/// l'audit de performances en grossit un à plusieurs années d'historique.
+/// Demo vault volume: the one from the opening screen is light;
+/// the performance audit inflates one to several years of history.
 #[derive(Debug, Clone, Copy)]
 pub struct Volume {
-    /// Mois d'opérations bancaires.
+    /// Months of bank transactions.
     pub ops_months: u32,
-    /// Achats par carte en plus, chaque mois (en plus des courses et sorties).
+    /// Extra card purchases each month (on top of groceries and outings).
     pub extra_card_ops: u32,
-    /// Mois de valeurs de placements.
+    /// Months of investment values.
     pub value_months: u32,
-    /// Valeur quotidienne des comptes synchronisés (comme une vraie synchro).
+    /// Daily value of synced accounts (like a real sync).
     pub daily_values: bool,
 }
 
 impl Volume {
-    /// Coffre de démonstration de l'écran d'ouverture.
+    /// Demo vault of the opening screen.
     pub const DEMO: Volume = Volume {
         ops_months: 14,
         extra_card_ops: 0,
@@ -48,8 +48,8 @@ impl Volume {
         daily_values: false,
     };
 
-    /// Un foyer qui utilise l'app depuis `years` ans, banques synchronisées :
-    /// environ 1 500 opérations par an et une valeur par jour des comptes courants.
+    /// A household that has used the app for `years` years, banks synced:
+    /// about 1,500 transactions per year and one value per day for checking accounts.
     pub fn large(years: u32) -> Volume {
         Volume {
             ops_months: years * 12,
@@ -60,12 +60,12 @@ impl Volume {
     }
 }
 
-/// Remplit un coffre neuf avec le foyer de démonstration, daté autour de `today`.
+/// Fills a new vault with the demo household, dated around `today`.
 pub fn populate(s: &Store, today: NaiveDate) -> crate::Result<()> {
     populate_with(s, today, Volume::DEMO)
 }
 
-/// Comme `populate`, avec le volume voulu.
+/// Like `populate`, with the desired volume.
 pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Result<()> {
     let person = |name: &str, relation, born: &str| NewPerson {
         name: name.into(),
@@ -77,12 +77,12 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         death_date: None,
     };
     let me = s.me()?;
-    s.update_person(me, &person("Robin", Relation::Moi, "1988-09-21"))?;
+    s.update_person(me, &person("Robin", Relation::Me, "1988-09-21"))?;
     let lea = s
-        .create_person(&person("Léa", Relation::Conjoint, "1990-09-02"))?
+        .create_person(&person("Léa", Relation::Spouse, "1990-09-02"))?
         .id;
     let emma = s
-        .create_person(&person("Emma", Relation::Enfant, "2016-05-20"))?
+        .create_person(&person("Emma", Relation::Child, "2016-05-20"))?
         .id;
     let full = Owner::full;
 
@@ -93,35 +93,35 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             kind,
         })
     };
-    let courant = acc("Compte courant", "BoursoBank", AccountKind::CompteCourant)?;
+    let checking = acc("Compte courant", "BoursoBank", AccountKind::CurrentAccount)?;
     let joint = acc(
         "Compte joint",
         "La Banque Postale",
-        AccountKind::CompteCourant,
+        AccountKind::CurrentAccount,
     )?;
     s.set_account_owners(joint.id, &[full(me, 5_000), full(lea, 5_000)])?;
-    let livret = acc("Livret A", "BoursoBank", AccountKind::LivretA)?;
+    let livret_a = acc("Livret A", "BoursoBank", AccountKind::LivretA)?;
     let ldds = acc("LDDS", "La Banque Postale", AccountKind::Ldds)?;
     let pea = acc("PEA", "BoursoBank", AccountKind::Pea)?;
-    let av = acc("Assurance vie", "Yomoni", AccountKind::AssuranceVie)?;
-    let av_lea = acc("Assurance vie Léa", "Yomoni", AccountKind::AssuranceVie)?;
-    s.set_account_owners(av_lea.id, &[full(lea, 10_000)])?;
+    let life_ins = acc("Assurance vie", "Yomoni", AccountKind::LifeInsurance)?;
+    let life_ins_lea = acc("Assurance vie Léa", "Yomoni", AccountKind::LifeInsurance)?;
+    s.set_account_owners(life_ins_lea.id, &[full(lea, 10_000)])?;
     let pel = acc("PEL", "La Banque Postale", AccountKind::Pel)?;
     let crypto = acc("Coinbase", "Coinbase", AccountKind::Crypto)?;
-    let livret_emma = acc("Livret A Emma", "La Banque Postale", AccountKind::LivretA)?;
-    s.set_account_owners(livret_emma.id, &[full(emma, 10_000)])?;
-    let auto = acc("Crédit auto", "Cetelem", AccountKind::Credit)?;
-    // Compte en dollars (Wise) : montants en USD, convertis au taux BCE (téléchargé à l'ouverture).
-    let wise = acc("Wise USD", "Wise", AccountKind::CompteCourant)?;
+    let livret_a_emma = acc("Livret A Emma", "La Banque Postale", AccountKind::LivretA)?;
+    s.set_account_owners(livret_a_emma.id, &[full(emma, 10_000)])?;
+    let car_loan = acc("Crédit auto", "Cetelem", AccountKind::Credit)?;
+    // Dollar account (Wise): amounts in USD, converted at the ECB rate (downloaded on open).
+    let wise = acc("Wise USD", "Wise", AccountKind::CurrentAccount)?;
     s.set_account_currency(wise.id, "USD", false)?;
-    // Projets d'épargne : le LDDS est dédié au voyage, une part du Livret A à la
-    // voiture, l'apport d'une maison noté sans compte précis.
+    // Savings goals: the LDDS is dedicated to the trip, part of the Livret A to the
+    // car, the house down payment noted without a specific account.
     use crate::projects::{Project, ProjectKind};
     let in_months = |m: u32| today.checked_add_months(Months::new(m)).unwrap();
     s.save_project(
         &Project {
             name: "Voyage au Japon".into(),
-            kind: ProjectKind::Voyage,
+            kind: ProjectKind::Trip,
             target_cents: 14_000_00,
             target_date: Some(in_months(10)),
             account_id: Some(ldds.id),
@@ -133,10 +133,10 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     s.save_project(
         &Project {
             name: "Voiture familiale".into(),
-            kind: ProjectKind::Voiture,
+            kind: ProjectKind::Car,
             target_cents: 15_000_00,
             target_date: Some(in_months(18)),
-            account_id: Some(livret.id),
+            account_id: Some(livret_a.id),
             saved_cents: 6_000_00,
             monthly_cents: Some(400_00),
             ..Default::default()
@@ -146,7 +146,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     s.save_project(
         &Project {
             name: "Apport maison".into(),
-            kind: ProjectKind::Apport,
+            kind: ProjectKind::DownPayment,
             target_cents: 40_000_00,
             target_date: Some(in_months(48)),
             account_id: Some(pea.id),
@@ -155,9 +155,9 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         },
         today,
     )?;
-    // Opérations permanentes : la taxe foncière (annuelle) et l'assurance
-    // habitation (annuelle) que le détecteur mensuel ne voit pas, le
-    // salaire confirmé ; les autres séries restent proposées à confirmer.
+    // Standing orders: the property tax (annual) and home insurance
+    // (annual) that the monthly detector does not see, the
+    // confirmed salary; the other series remain suggested for confirmation.
     {
         use crate::finance::categorize::OpCategory;
         use crate::finance::profile::{ExpenseKind, IncomeKind};
@@ -170,13 +170,13 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             };
             chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap()
         };
-        let fonciere = s.save_standing_order(
+        let property_tax = s.save_standing_order(
             &StandingOrder {
                 account_id: joint.id,
                 label: "Taxe foncière".into(),
                 amount_cents: -1_150_00,
-                category: Some(OpCategory::Depense(ExpenseKind::Impots)),
-                frequency: Frequency::Annuelle,
+                category: Some(OpCategory::Expense(ExpenseKind::Taxes)),
+                frequency: Frequency::Yearly,
                 first_date: on(10, 26),
                 match_label: "TAXE FONCIERE".into(),
                 ..Default::default()
@@ -188,7 +188,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                 account_id: joint.id,
                 label: "Assurance habitation".into(),
                 amount_cents: -384_00,
-                frequency: Frequency::Annuelle,
+                frequency: Frequency::Yearly,
                 first_date: today
                     .with_day(1)
                     .unwrap()
@@ -203,19 +203,19 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         )?;
         s.save_standing_order(
             &StandingOrder {
-                account_id: courant.id,
+                account_id: checking.id,
                 label: "Salaire".into(),
                 amount_cents: 3_250_00,
-                category: Some(OpCategory::Revenu(IncomeKind::Salaire)),
+                category: Some(OpCategory::Income(IncomeKind::Salary)),
                 first_date: today.with_day(1).unwrap(),
                 match_label: "EXEMPLE SAS".into(),
                 ..Default::default()
             },
             today,
         )?;
-        // Dépenses qui reviennent : la taxe foncière (liée à son opération
-        // permanente), l'assurance auto annuelle (enveloppe sur le livret) et
-        // l'entretien de la chaudière ; l'assurance habitation reste proposée.
+        // Recurring expenses: the property tax (linked to its standing
+        // order), the annual car insurance (envelope on the savings account) and
+        // the boiler maintenance; the home insurance remains suggested.
         let provision = |name: &str, amount, due: (u32, u32), account, standing| Project {
             name: name.into(),
             kind: ProjectKind::Provision,
@@ -227,11 +227,11 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             ..Default::default()
         };
         s.save_project(
-            &provision("Taxe foncière", 0, (10, 26), None, Some(fonciere)),
+            &provision("Taxe foncière", 0, (10, 26), None, Some(property_tax)),
             today,
         )?;
         s.save_project(
-            &provision("Assurance auto", 720_00, (3, 1), Some(livret.id), None),
+            &provision("Assurance auto", 720_00, (3, 1), Some(livret_a.id), None),
             today,
         )?;
         s.save_project(
@@ -240,24 +240,24 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         )?;
     }
 
-    // Valeurs mensuelles sur 30 mois.
+    // Monthly values over 30 months.
     let series = [
-        (livret.id, 12_000_00, 22_950_00, 0.0, false),
+        (livret_a.id, 12_000_00, 22_950_00, 0.0, false),
         (ldds.id, 4_000_00, 12_000_00, 0.0, false),
         (pea.id, 18_000_00, 46_000_00, 0.08, true),
-        (av.id, 20_000_00, 38_000_00, 0.03, true),
-        (av_lea.id, 9_000_00, 17_500_00, 0.03, true),
+        (life_ins.id, 20_000_00, 38_000_00, 0.03, true),
+        (life_ins_lea.id, 9_000_00, 17_500_00, 0.03, true),
         (pel.id, 8_000_00, 11_600_00, 0.0, false),
-        (livret_emma.id, 1_000_00, 4_300_00, 0.0, false),
-        (courant.id, 2_100_00, 3_400_00, 0.2, false),
+        (livret_a_emma.id, 1_000_00, 4_300_00, 0.0, false),
+        (checking.id, 2_100_00, 3_400_00, 0.2, false),
         (joint.id, 900_00, 1_600_00, 0.3, false),
-        (auto.id, -14_000_00, -6_200_00, 0.0, false),
+        (car_loan.id, -14_000_00, -6_200_00, 0.0, false),
         (wise.id, 2_500_00, 4_000_00, 0.05, false),
     ];
     let months = volume.value_months;
     for (i, (id, start, end, noise, invested)) in series.into_iter().enumerate() {
-        // Comptes synchronisés : une valeur par jour, comme la synchro bancaire.
-        if volume.daily_values && (id == courant.id || id == joint.id || id == livret.id) {
+        // Synced accounts: one value per day, like the bank sync.
+        if volume.daily_values && (id == checking.id || id == joint.id || id == livret_a.id) {
             let first = today.checked_sub_months(Months::new(months)).unwrap();
             let days = (today - first).num_days().max(1);
             let mut date = first;
@@ -276,8 +276,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             let v = (start as f64 + (end - start) as f64 * t) * (1.0 + wobble * t);
             let inv =
                 invested.then(|| (start as f64 + (end - start) as f64 * 0.78 * t).round() as i64);
-            // Le versé n'est plus saisi depuis 5 mois sur l'assurance vie : plus-value à confirmer.
-            let inv = if id == av.id && m > months - 5 {
+            // Contributions not entered for 5 months on the life insurance: gain to be confirmed.
+            let inv = if id == life_ins.id && m > months - 5 {
                 None
             } else {
                 inv
@@ -288,8 +288,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
 
     let prop = Property {
         account_id: 0,
-        property_type: PropertyType::Appartement,
-        usage: Usage::ResidencePrincipale,
+        property_type: PropertyType::Apartment,
+        usage: Usage::MainResidence,
         address: String::new(),
         commune_code: String::new(),
         commune_name: "Rennes".into(),
@@ -303,7 +303,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         loans: vec![],
         acquisition: Default::default(),
     };
-    // Prêt bancaire avec assurance (deux emprunteurs à 100 %) et un PTZ différé.
+    // Bank loan with insurance (two borrowers at 100%) and a deferred PTZ (zero-rate loan).
     let mut bank = Loan::simple(200_000_00, 3.4, 300, d("2023-03-01"));
     bank.label = "Prêt principal".into();
     bank.fees_cents = 1_000_00;
@@ -332,11 +332,11 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         loans: vec![bank, ptz],
         ..prop
     };
-    let appart = s.create_property("Appartement Rennes", "", &prop)?;
-    s.set_account_owners(appart.account_id, &[full(me, 5_000), full(lea, 5_000)])?;
+    let apartment = s.create_property("Appartement Rennes", "", &prop)?;
+    s.set_account_owners(apartment.account_id, &[full(me, 5_000), full(lea, 5_000)])?;
 
-    // Maison de famille : le père a donné la nue-propriété à ses deux fils et garde l'usufruit.
-    let papa = s
+    // Family house: the father gave the nue-propriété to his two sons and keeps the usufruit.
+    let father = s
         .create_person(&NewPerson {
             in_household: false,
             ..person("Papa", Relation::Parent, "1958-03-10")
@@ -345,15 +345,15 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     let hugo = s
         .create_person(&NewPerson {
             in_household: false,
-            ..person("Hugo", Relation::FrereSoeur, "1991-07-14")
+            ..person("Hugo", Relation::Sibling, "1991-07-14")
         })?
         .id;
-    let maison = s.create_property(
+    let family_house = s.create_property(
         "Maison de Papa",
         "",
         &Property {
-            property_type: PropertyType::Maison,
-            usage: Usage::OccupeParUnProche,
+            property_type: PropertyType::House,
+            usage: Usage::OccupiedByRelative,
             commune_name: "Vannes".into(),
             surface_m2: Some(120.0),
             purchase_date: d("2026-10-15"),
@@ -373,17 +373,17 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     };
     s.record_gift(&GiftDeed {
         date: d("2026-10-15"),
-        donor_id: papa,
+        donor_id: father,
         kind: DonationKind::DonationPartage,
-        right: Right::NuePropriete,
+        right: Right::BareOwnership,
         full_value_cents: 420_000_00,
-        account_id: Some(maison.account_id),
+        account_id: Some(family_house.account_id),
         donees: vec![share(me), share(hugo)],
         update_owners: true,
         note: "Donation-partage, Me Le Goff".into(),
     })?;
 
-    // Opérations bancaires sur 14 mois.
+    // Bank transactions over 14 months.
     let mut seed: u64 = 7;
     let mut rnd = |n: i64| {
         seed = seed
@@ -420,12 +420,12 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             }
         };
         p(
-            courant.id,
+            checking.id,
             day(1),
             "VIR SEPA EXEMPLE SAS SALAIRE",
             3_250_00 + rnd(150_00),
         );
-        p(courant.id, day(3), "VIR INST VERS COMPTE JOINT", -1_300_00);
+        p(checking.id, day(3), "VIR INST VERS COMPTE JOINT", -1_300_00);
         p(joint.id, day(4), "VIREMENT DE ROBIN", 1_300_00);
         p(joint.id, day(4), "VIREMENT DE LEA", 1_100_00);
         p(joint.id, day(5), "PRELEVEMENT ECHEANCE PRET", -1_148_00);
@@ -436,12 +436,12 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             -82_00 - rnd(30_00),
         );
         p(joint.id, day(6), "PRLV FREE TELECOM", -34_99);
-        p(courant.id, day(7), "PRLV CETELEM CREDIT AUTO", -320_00);
-        p(courant.id, day(8), "PRLV SEPA SOSH", -15_99);
-        p(courant.id, day(15), "CARTE NETFLIX.COM", -13_49);
-        p(courant.id, day(15), "CARTE SPOTIFY", -11_12);
-        p(courant.id, day(20), "VIR PERMANENT VERS LIVRET A", -400_00);
-        p(courant.id, day(21), "VIR YOMONI ASSURANCE VIE", -300_00);
+        p(checking.id, day(7), "PRLV CETELEM CREDIT AUTO", -320_00);
+        p(checking.id, day(8), "PRLV SEPA SOSH", -15_99);
+        p(checking.id, day(15), "CARTE NETFLIX.COM", -13_49);
+        p(checking.id, day(15), "CARTE SPOTIFY", -11_12);
+        p(checking.id, day(20), "VIR PERMANENT VERS LIVRET A", -400_00);
+        p(checking.id, day(21), "VIR YOMONI ASSURANCE VIE", -300_00);
         for k in 0..(9 + rnd(5)) {
             let shops = [
                 ("CARTE E.LECLERC", 55_00),
@@ -465,44 +465,49 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                 ("CARTE CINEMA PATHE", 12_00),
             ];
             let (l, base) = r[rnd(4) as usize];
-            p(courant.id, day(7 + k as u32 * 5), l, -(base + rnd(30_00)));
+            p(checking.id, day(7 + k as u32 * 5), l, -(base + rnd(30_00)));
         }
         p(
-            courant.id,
+            checking.id,
             day(11),
             "CARTE SNCF CONNECT",
             -(40_00 + rnd(90_00)),
         );
         p(
-            courant.id,
+            checking.id,
             day(13),
             "CARTE MAISON DECORATION",
             -(20_00 + rnd(60_00)),
         );
         if m.month() == 7 || m.month() == 8 {
-            p(courant.id, day(10), "CARTE AIRBNB", -(700_00 + rnd(300_00)));
+            p(
+                checking.id,
+                day(10),
+                "CARTE AIRBNB",
+                -(700_00 + rnd(300_00)),
+            );
         }
         if m.month().is_multiple_of(3) {
             p(
-                courant.id,
+                checking.id,
                 day(12),
                 "CARTE AMAZON EU SARL",
                 -(40_00 + rnd(150_00)),
             );
             p(
-                courant.id,
+                checking.id,
                 day(18),
                 "CARTE PHARMACIE DU PARC",
                 -(8_00 + rnd(25_00)),
             );
             p(
-                courant.id,
+                checking.id,
                 day(24),
                 "CARTE GARAGE MARTIN",
                 -(90_00 + rnd(300_00)),
             );
         }
-        // Taxe foncière prélevée à l'échéance (à partir du 26 octobre en 2026).
+        // Property tax debited on the due date (from October 26 in 2026).
         if m.month() == 10 {
             p(
                 joint.id,
@@ -511,32 +516,32 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                 -1_120_00,
             );
         }
-        // Guide de la déclaration : ménage déclaré en CESU, dons ponctuels.
+        // Tax return guide: housekeeping declared via CESU, occasional donations.
         p(
-            courant.id,
+            checking.id,
             day(9),
             "PRLV URSSAF CESU",
             -(160_00 + rnd(20_00)),
         );
         if m.month() == 12 || m.month() == 6 {
-            p(courant.id, day(19), "PRLV DON RESTOS DU COEUR", -50_00);
+            p(checking.id, day(19), "PRLV DON RESTOS DU COEUR", -50_00);
             p(
-                courant.id,
+                checking.id,
                 day(19),
                 "CARTE DON MEDECINS SANS FRONTIERES",
                 -40_00,
             );
         }
-        // Bilan du mois : un gros achat jamais vu le mois dernier.
+        // Monthly review: a large purchase never seen last month.
         if m == today
             .with_day(1)
             .unwrap()
             .checked_sub_months(Months::new(1))
             .unwrap()
         {
-            p(courant.id, day(17), "CARTE DARTY LAVE-LINGE", -649_00);
+            p(checking.id, day(17), "CARTE DARTY LAVE-LINGE", -649_00);
         }
-        // Gros volume (audit de performances) : achats du quotidien en plus.
+        // Large volume (performance audit): extra everyday purchases.
         for k in 0..volume.extra_card_ops {
             let shops = [
                 ("CARTE BOULANGERIE PAUL", 4_00),
@@ -551,14 +556,14 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                 ("CARTE LEROY MERLIN", 45_00),
             ];
             let (l, base) = shops[rnd(shops.len() as i64) as usize];
-            let acc = if k % 3 == 0 { joint.id } else { courant.id };
+            let acc = if k % 3 == 0 { joint.id } else { checking.id };
             p(acc, day(1 + (k * 7) % 28), l, -(base + rnd(base.max(5_00))));
         }
-        // Une place de parking louée : revenu passif (classé « Loyers » plus bas).
-        p(courant.id, day(5), "VIR LOCATION PARKING M DUPONT", 85_00);
+        // A rented parking space: passive income (categorized as "Loyers" below).
+        p(checking.id, day(5), "VIR LOCATION PARKING M DUPONT", 85_00);
         m = m.checked_add_months(Months::new(1)).unwrap();
     }
-    for a in [courant.id, joint.id] {
+    for a in [checking.id, joint.id] {
         let list: Vec<BankOp> = ops
             .iter()
             .filter(|(x, _)| *x == a)
@@ -566,8 +571,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             .collect();
         s.save_bank_operations(a, &list)?;
     }
-    // Classement qui apprend : les opérations des 3 dernières semaines sont « À revoir »,
-    // et deux achats déco reclassés à la main font proposer une règle.
+    // Learning categorization: transactions from the last 3 weeks are "À revoir" (to review),
+    // and two decor purchases recategorized by hand make it suggest a rule.
     let rows = s.all_operation_rows()?;
     let recent = rows
         .iter()
@@ -593,8 +598,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         .filter(|r| r.label == "VIR LOCATION PARKING M DUPONT")
         .map(|r| r.id)
         .collect();
-    s.set_operations_category(&parking, Some(OpCategory::Revenu(IncomeKind::Loyers)))?;
-    // Dividendes du PEA (avis de coupons) : revenus passifs.
+    s.set_operations_category(&parking, Some(OpCategory::Income(IncomeKind::Rents)))?;
+    // PEA dividends (coupon notices): passive income.
     {
         use crate::securities::{SecTx, TxKind};
         let div = |isin: &str, name: &str, date: NaiveDate, qty: f64, net: i64| SecTx {
@@ -603,7 +608,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             isin: isin.into(),
             name: name.into(),
             date,
-            kind: TxKind::Dividende,
+            kind: TxKind::Dividend,
             quantity: qty,
             unit_price: None,
             gross_cents: Some(net),
@@ -624,15 +629,15 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         }
         s.save_sec_txs(pea.id, &txs)?;
     }
-    let deco: Vec<i64> = rows
+    let decor: Vec<i64> = rows
         .iter()
         .filter(|r| r.label == "CARTE MAISON DECORATION")
         .map(|r| r.id)
         .take(2)
         .collect();
-    s.set_operations_category(&deco, Some(OpCategory::Depense(ExpenseKind::Shopping)))?;
-    // Ventilation et étiquettes : un plein de courses avec un achat pour la maison,
-    // et les dépenses du dernier séjour Airbnb regroupées sous « Vacances ».
+    s.set_operations_category(&decor, Some(OpCategory::Expense(ExpenseKind::Shopping)))?;
+    // Splits and tags: a grocery run with a purchase for the home,
+    // and the expenses of the last Airbnb stay grouped under "Vacances".
     {
         use crate::finance::split::SplitPart;
         if let Some(r) = rows
@@ -645,13 +650,13 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                 Some(&[
                     SplitPart {
                         amount_cents: r.amount_cents - home,
-                        category: OpCategory::Depense(ExpenseKind::Alimentation),
+                        category: OpCategory::Expense(ExpenseKind::Groceries),
                         custom: None,
                         note: String::new(),
                     },
                     SplitPart {
                         amount_cents: home,
-                        category: OpCategory::Depense(ExpenseKind::Shopping),
+                        category: OpCategory::Expense(ExpenseKind::Shopping),
                         custom: None,
                         note: "Linge de maison".into(),
                     },
@@ -684,7 +689,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         s.edit_operations_tags(&garage, &["Voiture".into()], &[])?;
     }
 
-    // Budget prévu et caractéristiques des comptes.
+    // Planned budget and account characteristics.
     let mut profile = s.finance_profile()?;
     let inc = |person, kind, amount, frequency| IncomeLine {
         id: format!("i{amount}"),
@@ -697,9 +702,9 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         from_invoices: false,
     };
     profile.incomes = vec![
-        inc(me, IncomeKind::Salaire, 3_300_00, Frequency::Mensuel),
-        inc(me, IncomeKind::Prime, 4_000_00, Frequency::Annuel),
-        inc(lea, IncomeKind::Salaire, 2_600_00, Frequency::Mensuel),
+        inc(me, IncomeKind::Salary, 3_300_00, Frequency::Monthly),
+        inc(me, IncomeKind::Bonus, 4_000_00, Frequency::Yearly),
+        inc(lea, IncomeKind::Salary, 2_600_00, Frequency::Monthly),
     ];
     let exp = |kind, amount| ExpenseLine {
         id: format!("e{amount}"),
@@ -707,20 +712,20 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         label: String::new(),
         kind,
         amount_cents: amount,
-        frequency: Frequency::Mensuel,
+        frequency: Frequency::Monthly,
         essential: None,
     };
     profile.expenses = vec![
-        exp(ExpenseKind::Alimentation, 450_00),
-        exp(ExpenseKind::Energie, 90_00),
+        exp(ExpenseKind::Groceries, 450_00),
+        exp(ExpenseKind::Energy, 90_00),
         exp(ExpenseKind::Telecom, 60_00),
         exp(ExpenseKind::Restaurants, 120_00),
-        exp(ExpenseKind::Abonnements, 25_00),
+        exp(ExpenseKind::Subscriptions, 25_00),
         exp(ExpenseKind::Transport, 80_00),
         exp(ExpenseKind::Shopping, 60_00),
     ];
     profile.accounts.insert(
-        av.id,
+        life_ins.id,
         crate::finance::profile::AccountMeta {
             annual_fee: Some(0.016),
             opened_on: Some(d("2019-03-01")),
@@ -752,16 +757,16 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         cushion_cents: 300_00,
         deduct_balance: false,
     })?;
-    // clause bénéficiaire type : Léa, à défaut Emma, à défaut mes héritiers
-    let mut clause = s.life_contract(av.id)?;
+    // standard beneficiary clause: Léa, failing her Emma, failing her my heirs
+    let mut clause = s.life_contract(life_ins.id)?;
     clause.beneficiaries =
         crate::life_insurance::standard_clause(&s.get_person(me)?, &s.list_persons()?);
     clause.reviewed_on = Some(d("2019-03-01"));
     clause.uc_share_bp = Some(6_000);
     s.save_life_contract(&clause)?;
-    s.set_couple_union(Some(crate::life_insurance::Union::Pacse))?;
+    s.set_couple_union(Some(crate::life_insurance::Union::CivilPartnership))?;
 
-    // Bulletins de paie depuis 2021 : augmentations annuelles, prime en mars, intéressement placé.
+    // Payslips since 2021: annual raises, bonus in March, profit-sharing (intéressement) invested.
     let mut month = d("2021-01-01");
     let mut base = 3_550_00_i64;
     while month < today.with_day(1).unwrap() {
@@ -815,7 +820,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                     id: 0,
                     person_id: me,
                     date,
-                    kind: crate::salary::ExtraKind::Interessement,
+                    kind: crate::salary::ExtraKind::ProfitSharing,
                     amount_cents: amount,
                     placed,
                     label: format!("Intéressement {}", y - 1),
@@ -825,7 +830,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         }
     }
     s.link_salary_budget(me, true, today)?;
-    // Relevé de carrière de Robin (info-retraite, mars 2026) : premier emploi en 2011.
+    // Robin's career statement (info-retraite, March 2026): first job in 2011.
     s.save_retirement_record(&crate::retirement::Record {
         person_id: me,
         statement_date: Some(d("2026-03-12")),
@@ -840,10 +845,10 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             .collect(),
         ..Default::default()
     })?;
-    // Léa : indépendante, complémentaire saisie d'après le simulateur.
+    // Léa: self-employed, supplementary pension entered from the simulator.
     s.save_retirement_record(&crate::retirement::Record {
         person_id: lea,
-        status: crate::retirement::Status::Independant,
+        status: crate::retirement::Status::SelfEmployed,
         career_start_year: Some(2013),
         annual_income_cents: Some(32_000_00),
         other: vec![crate::retirement::OtherPension {
@@ -855,8 +860,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     demo_crypto(s, today)?;
     demo_crypto_accounts(s, crypto.id, today)?;
     demo_positions(s, pea.id, today)?;
-    demo_dossier(s, av.id, appart.account_id)?;
-    // Léa : graphiste en micro-entreprise à côté de son salaire, depuis 2025.
+    demo_dossier(s, life_ins.id, apartment.account_id)?;
+    // Léa: graphic designer as a micro-entreprise alongside her salary, since 2025.
     let studio = s.save_activity(
         &crate::freelance::Activity {
             id: 0,
@@ -886,7 +891,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         n += 1;
         let amount = [650_00, 900_00, 1_200_00, 480_00][n % 4];
         let issued = month.with_day(8).unwrap();
-        // les deux dernières factures ne sont pas encore payées
+        // the last two invoices are not paid yet
         let paid = (month.checked_add_months(Months::new(2)).unwrap() <= today)
             .then(|| issued + chrono::Days::new(18 + (n as u64 % 3) * 7));
         s.save_invoice(
@@ -909,13 +914,13 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     Ok(())
 }
 
-/// Comptes courants tenus par leurs opérations : seuls le solde du jour et ceux
-/// d'avant la première opération restent saisis, pour que l'historique, le
-/// rapprochement et « Solde mois par mois » disent la même chose (pas de
-/// « soldes qui ne collent pas » dans la démonstration).
+/// Checking accounts driven by their transactions: only today's balance and those
+/// before the first transaction remain entered, so that the history, the
+/// reconciliation and "Solde mois par mois" agree (no
+/// "soldes qui ne collent pas" (mismatched balances) in the demo).
 fn demo_consistent_balances(s: &Store) -> crate::Result<()> {
     for a in s.list_accounts()? {
-        if a.kind != AccountKind::CompteCourant {
+        if a.kind != AccountKind::CurrentAccount {
             continue;
         }
         let Some(first) = s.account_ops(a.id)?.iter().map(|o| o.date).min() else {
@@ -934,7 +939,7 @@ fn demo_consistent_balances(s: &Store) -> crate::Result<()> {
     Ok(())
 }
 
-/// Un PDF d'une page, juste lisible, pour les documents de démonstration.
+/// A one-page PDF, barely readable, for the demo documents.
 fn tiny_pdf(text: &str) -> Vec<u8> {
     let stream = format!("BT /F1 18 Tf 60 760 Td ({text}) Tj ET");
     let objs = [
@@ -965,15 +970,15 @@ fn tiny_pdf(text: &str) -> Vec<u8> {
     out
 }
 
-/// Dossier pour mes proches : contacts, consignes, quelques documents.
-fn demo_dossier(s: &Store, av: i64, appart: i64) -> crate::Result<()> {
+/// Dossier pour mes proches: contacts, instructions, a few documents.
+fn demo_dossier(s: &Store, life_ins: i64, apartment: i64) -> crate::Result<()> {
     use crate::dossier::{Contact, ContactRole, DossierInput, Wishes};
     use crate::store::{DocKind, NewDocument};
     s.save_dossier_input(&DossierInput {
         contacts: vec![
-            Contact { role: ContactRole::Notaire, name: "Me Claire Durand".into(), organisation: "Étude Durand & associés, Rennes".into(), phone: "02 99 00 00 00".into(), email: "etude.durand@exemple.fr".into(), note: "A l'acte de l'appartement".into() },
-            Contact { role: ContactRole::Banquier, name: "Julien Morel".into(), organisation: "La Banque Postale, Rennes Centre".into(), phone: "02 99 11 11 11".into(), ..Default::default() },
-            Contact { role: ContactRole::Proche, name: "Hugo".into(), phone: "06 00 00 00 00".into(), note: "Mon frère, connaît le code du téléphone".into(), ..Default::default() },
+            Contact { role: ContactRole::Notary, name: "Me Claire Durand".into(), organisation: "Étude Durand & associés, Rennes".into(), phone: "02 99 00 00 00".into(), email: "etude.durand@exemple.fr".into(), note: "A l'acte de l'appartement".into() },
+            Contact { role: ContactRole::Banker, name: "Julien Morel".into(), organisation: "La Banque Postale, Rennes Centre".into(), phone: "02 99 11 11 11".into(), ..Default::default() },
+            Contact { role: ContactRole::TrustedRelative, name: "Hugo".into(), phone: "06 00 00 00 00".into(), note: "Mon frère, connaît le code du téléphone".into(), ..Default::default() },
         ],
         wishes: Wishes {
             message: "Tout est rangé ici. Prenez le temps : à part les quelques points « à faire vite », rien ne presse.".into(),
@@ -987,10 +992,10 @@ fn demo_dossier(s: &Store, av: i64, appart: i64) -> crate::Result<()> {
         sealed_on: None,
     })?;
     let docs: [(&str, Option<i64>, Option<DocKind>); 4] = [
-        ("Conditions générales Yomoni Vie.pdf", Some(av), None),
-        ("Acte d'achat appartement Rennes.pdf", Some(appart), None),
-        ("Offre de prêt Crédit Agricole.pdf", Some(appart), None),
-        ("Livret de famille.pdf", None, Some(DocKind::Identite)),
+        ("Conditions générales Yomoni Vie.pdf", Some(life_ins), None),
+        ("Acte d'achat appartement Rennes.pdf", Some(apartment), None),
+        ("Offre de prêt Crédit Agricole.pdf", Some(apartment), None),
+        ("Livret de famille.pdf", None, Some(DocKind::Identity)),
     ];
     for (name, account, kind) in docs {
         s.add_document(
@@ -1007,8 +1012,8 @@ fn demo_dossier(s: &Store, av: i64, appart: i64) -> crate::Result<()> {
     Ok(())
 }
 
-/// Historique crypto : achats sur Binance (2020-2021), envoi vers Coinbase, achats et une
-/// vente sur Coinbase, staking, et un envoi vers un portefeuille personnel. Cours synthétiques.
+/// Crypto history: purchases on Binance (2020-2021), transfer to Coinbase, purchases and a
+/// sale on Coinbase, staking, and a transfer to a personal wallet. Synthetic prices.
 fn demo_crypto(s: &Store, today: NaiveDate) -> crate::Result<()> {
     use crate::crypto::csv::parse;
     let binance = "User_ID,UTC_Time,Account,Operation,Coin,Change,Remark
@@ -1037,7 +1042,7 @@ c7,2025-09-02 08:00:00 UTC,Buy,SOL,5,EUR,€180.00,€900.00,€913.50,€13.50,
         let f = parse(text.as_bytes())?;
         s.save_crypto_txs(&f.platform, "csv", &f.txs)?;
     }
-    // Cours synthétiques, une valeur par semaine (interpolation linéaire entre des repères).
+    // Synthetic prices, one value per week (linear interpolation between markers).
     let marks: [(&str, &[(&str, f64)]); 3] = [
         (
             "BTC",
@@ -1101,7 +1106,7 @@ c7,2025-09-02 08:00:00 UTC,Buy,SOL,5,EUR,€180.00,€900.00,€913.50,€13.50,
         }
         s.save_crypto_prices(asset, &out, "marche")?;
     }
-    // Infos 3916-bis.
+    // 3916-bis info.
     s.set_crypto_platform(&crate::store::PlatformInfo {
         platform: "coinbase".into(),
         entity: "Coinbase Luxembourg S.A.".into(),
@@ -1114,9 +1119,9 @@ c7,2025-09-02 08:00:00 UTC,Buy,SOL,5,EUR,€180.00,€900.00,€913.50,€13.50,
     Ok(())
 }
 
-/// Comptes crypto tirés de l'historique, comme le fait l'application à chaque
-/// import (crypto.rs `apply_to_accounts`) : une valeur par instantané, source
-/// « crypto_historique », prix de revient réparti aux dates d'opération.
+/// Crypto accounts derived from the history, as the app does on each
+/// import (crypto.rs `apply_to_accounts`): one value per snapshot, source
+/// "crypto_historique", cost basis allocated at transaction dates.
 fn demo_crypto_accounts(s: &Store, coinbase: i64, today: NaiveDate) -> crate::Result<()> {
     use crate::crypto::{PERSONAL, tax};
     use std::collections::BTreeMap;
@@ -1159,15 +1164,15 @@ fn demo_crypto_accounts(s: &Store, coinbase: i64, today: NaiveDate) -> crate::Re
 }
 
 fn demo_positions(s: &Store, pea: i64, today: NaiveDate) -> crate::Result<()> {
-    // Lignes du PEA : cours du jour, et MSCI World mensuel pour les comparaisons.
-    for (isin, q, pru, px) in [
+    // PEA holdings: today's price, and monthly MSCI World for comparisons.
+    for (isin, q, avg_cost, px) in [
         ("FR001400U5Q4", 4000.0, 5.1, 6.2),
         ("FR0011871128", 200.0, 45.0, 55.0),
         ("FR0000120271", 60.0, 52.0, 58.0),
         ("FR0000120073", 30.0, 150.0, 175.0),
     ] {
         s.ensure_security(isin, "")?;
-        s.save_position(pea, isin, q, Some(pru), "saisie")?;
+        s.save_position(pea, isin, q, Some(avg_cost), "saisie")?;
         s.save_security_prices(isin, &[(today, px)], "marche")?;
     }
     s.set_securities_cash(pea, 600_00)?;

@@ -1,5 +1,5 @@
-//! Commandes du suivi du salaire : bulletins de paie, épargne salariale,
-//! analyse année par année et conseils d'épargne.
+//! Salary tracking commands: payslips, employee savings,
+//! year-by-year analysis and savings advice.
 
 use chrono::{Local, NaiveDate};
 use serde::Serialize;
@@ -20,13 +20,13 @@ use thunes_core::{Error, Result, Store};
 use crate::AppState;
 use crate::finance::indicators_for;
 
-/// Ligne « Salaire » du budget et son lien avec les bulletins.
+/// The budget's « Salaire » line and its link to the payslips.
 #[derive(Serialize)]
 pub struct BudgetLink {
     pub person_id: i64,
-    /// Ligne du budget qui suit les bulletins, s'il y en a une.
+    /// Budget line that follows the payslips, if there is one.
     pub linked_line: Option<String>,
-    /// Montant saisi à la main dans le budget (lignes Salaire non reliées).
+    /// Amount entered by hand in the budget (unlinked Salaire lines).
     pub manual_monthly_cents: Cents,
 }
 
@@ -39,8 +39,8 @@ pub struct SalaryOverview {
     pub employers: Vec<String>,
     pub links: Vec<BudgetLink>,
     pub persons: Vec<i64>,
-    /// Bulletins importés à qui il manque un détail facultatif (mutuelle, coût
-    /// employeur), du plus récent au plus ancien : à compléter un par un.
+    /// Imported payslips missing an optional detail (health insurance, employer
+    /// cost), most recent first: to be completed one by one.
     pub to_complete: Vec<ToComplete>,
 }
 
@@ -48,16 +48,16 @@ pub struct SalaryOverview {
 pub struct ToComplete {
     pub id: i64,
     pub missing: Vec<String>,
-    /// Champs du formulaire correspondants (`health_cents`…), montrés en premier.
+    /// Corresponding form fields (`health_cents`…), shown first.
     pub fields: Vec<String>,
 }
 
 fn source_str(s: Source) -> String {
     match s {
         Source::Operations => "operations",
-        Source::Patrimoine => "patrimoine",
+        Source::NetWorth => "patrimoine",
         Source::Budget => "budget",
-        Source::Aucune => "aucune",
+        Source::Unavailable => "aucune",
     }
     .into()
 }
@@ -66,9 +66,9 @@ fn alive(p: &Person) -> bool {
     !p.archived && p.death_date.is_none()
 }
 
-/// Foyer fiscal estimé : le couple marié ou pacsé est imposé ensemble, sinon
-/// chacun seul ; les enfants de moins de 21 ans sont à charge (rattachés à
-/// « Moi » pour un couple en concubinage). Renvoie aussi « vit seul » (case T).
+/// Estimated tax household: a married or PACS couple is taxed jointly, otherwise
+/// each one alone; children under 21 are dependents (attached to
+/// « Moi » (me) for an unmarried cohabiting couple). Also returns « vit seul » (lives alone, case T).
 fn tax_household(
     persons_all: &[Person],
     scope_persons: &[i64],
@@ -77,11 +77,11 @@ fn tax_household(
 ) -> (Vec<i64>, u32, bool) {
     let me = persons_all
         .iter()
-        .find(|p| p.relation == Relation::Moi && alive(p));
+        .find(|p| p.relation == Relation::Me && alive(p));
     let spouse = persons_all
         .iter()
-        .find(|p| p.relation == Relation::Conjoint && alive(p) && p.in_household);
-    let joint = union.is_none_or(|u| u.married() || u == Union::Pacse);
+        .find(|p| p.relation == Relation::Spouse && alive(p) && p.in_household);
+    let joint = union.is_none_or(|u| u.married() || u == Union::CivilPartnership);
     let reference = if scope_persons.len() == 1 {
         scope_persons[0]
     } else {
@@ -98,7 +98,7 @@ fn tax_household(
     let children = if children_of_reference {
         persons_all
             .iter()
-            .filter(|p| p.relation == Relation::Enfant && alive(p) && p.in_household)
+            .filter(|p| p.relation == Relation::Child && alive(p) && p.in_household)
             .filter(|p| p.age_at(today).is_none_or(|a| a < 21))
             .count() as u32
     } else {
@@ -107,8 +107,8 @@ fn tax_household(
     (adults, children, spouse.is_none())
 }
 
-/// Impôt du foyer fiscal et adultes de ce foyer qui ont 70 ans ou plus (leurs
-/// versements PER ne sont plus déductibles, LF 2026 : la règle est par personne).
+/// Tax of the tax household and the adults of that household aged 70 or over (their
+/// PER contributions are no longer deductible, LF 2026 (2026 Finance Act): the rule is per person).
 pub struct HouseholdTax {
     pub estimate: Option<TaxEstimate>,
     pub adults: Vec<i64>,
@@ -116,20 +116,20 @@ pub struct HouseholdTax {
 }
 
 impl HouseholdTax {
-    /// Tous les adultes du foyer ont passé 70 ans : plus aucun versement PER déductible.
+    /// All adults of the household are over 70: no PER contribution is deductible any more.
     pub fn all_too_old(&self) -> bool {
         !self.adults.is_empty() && self.adults.iter().all(|a| self.per_too_old.contains(a))
     }
 }
 
-/// Coefficient prudent du net versé (après impôt à la source) au net imposable,
-/// pour les salaires et pensions saisis au budget.
+/// Conservative ratio from net paid (after withholding tax) to net taxable,
+/// for salaries and pensions entered in the budget.
 const NET_PAID_TO_TAXABLE: f64 = 1.10;
 
-/// Impôt du foyer fiscal du périmètre : avis d'impôt s'il est saisi, sinon
-/// estimation d'après les bulletins (abattement de 10 % par personne), les
-/// revenus d'activité, pensions et loyers du budget et les factures
-/// d'indépendant. Source unique de la tranche marginale.
+/// Tax of the scope's tax household: the avis d'impôt if entered, otherwise
+/// an estimate based on the payslips (10% allowance per person), the
+/// budget's earned income, pensions and rent, and the self-employment
+/// invoices. Single source of the marginal tax bracket.
 pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<HouseholdTax> {
     let people = s.list_persons()?;
     let persons = scope.resolve_persons(&people);
@@ -137,13 +137,13 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
     let (adults, children, lives_alone) =
         tax_household(&people, &persons, s.couple_union()?, today);
     let by_slips = salary::taxable_by_person(&s.list_payslips()?, today);
-    // Factures d'indépendant : revenu après abattement micro ; avec le versement
-    // libératoire, hors barème mais retenu pour le taux effectif.
+    // Self-employment invoices: income after the micro allowance; with the versement
+    // libératoire (flat-rate withholding), outside the tax scale but used for the effective rate.
     let by_invoices =
         thunes_core::freelance::income_by_person(&s.list_activities()?, &s.list_invoices()?, today);
     let retirement = s.retirement_records()?;
     let me = s.me()?;
-    // Lignes du foyer sans personne (loyers, pensions) : rattachées au foyer de « Moi ».
+    // Household lines without a person (rent, pensions): attached to the household of « Moi » (me).
     let shared_to = (adults.len() == 2 || adults.contains(&me)).then(|| adults[0]);
     let incomes: Vec<PersonIncome> = adults
         .iter()
@@ -159,22 +159,22 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
             for l in profile.incomes.iter().filter(mine) {
                 let annual = l.amount_cents as f64 * l.frequency.per_year();
                 match l.kind {
-                    // micro-foncier : abattement de 30 %
-                    IncomeKind::Loyers => other += annual * 0.70,
-                    // Pensions remontées au net imposable, abattues ensuite pour tout le foyer
+                    // micro-foncier: 30% allowance
+                    IncomeKind::Rents => other += annual * 0.70,
+                    // Pensions grossed up to net taxable, then the allowance is applied for the whole household
                     IncomeKind::Pension => pensions += annual * NET_PAID_TO_TAXABLE,
-                    // Les bulletins donnent déjà les salaires ; les lignes sans personne restent au foyer.
+                    // The payslips already give the salaries; lines without a person stay with the household.
                     _ if slips.is_some() || l.person_id.is_none() => {}
-                    // Un revenu d'indépendant sans factures est pris tel quel (résultat imposable).
-                    IncomeKind::Independant if freelance.is_some() => {}
-                    IncomeKind::Independant => other += annual,
-                    IncomeKind::Salaire | IncomeKind::Prime | IncomeKind::TreiziemeMois => {
+                    // Self-employment income without invoices is taken as is (taxable profit).
+                    IncomeKind::SelfEmployed if freelance.is_some() => {}
+                    IncomeKind::SelfEmployed => other += annual,
+                    IncomeKind::Salary | IncomeKind::Bonus | IncomeKind::ThirteenthMonth => {
                         salaries += annual * NET_PAID_TO_TAXABLE
                     }
                     _ => {}
                 }
             }
-            // Déjà retraité sans ligne « Pension » au budget : la pension saisie avec la retraite.
+            // Already retired without a « Pension » line in the budget: the pension entered with the retirement data.
             let has_pension_line = profile
                 .incomes
                 .iter()
@@ -182,7 +182,7 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
             if !has_pension_line
                 && let Some(r) = retirement
                     .get(p)
-                    .filter(|r| r.status == thunes_core::retirement::Status::Retraite)
+                    .filter(|r| r.status == thunes_core::retirement::Status::Retired)
                 && let Some(m) = r.current_pension_cents
             {
                 pensions += m as f64 * 12.0 * NET_PAID_TO_TAXABLE;
@@ -225,9 +225,9 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
     })
 }
 
-/// Tranche à la sortie du PER et horizon de blocage : pensions estimées des
-/// adultes du foyer fiscal (écran Retraite) et leur premier départ. Source
-/// unique pour le conseil PER et les projections.
+/// Tax bracket at PER exit and lock-up horizon: estimated pensions of the
+/// tax household's adults (Retraite screen) and their first retirement. Single
+/// source for the PER advice and the projections.
 pub(crate) fn per_exit(s: &Store, ht: &HouseholdTax, today: NaiveDate) -> salary::per::ExitGuess {
     let plans = s.pension_plans(&ht.adults, today).unwrap_or_default();
     let pensions: Vec<Cents> = plans.iter().map(|p| p.planned.monthly_net_cents).collect();
@@ -239,8 +239,8 @@ pub(crate) fn per_exit(s: &Store, ht: &HouseholdTax, today: NaiveDate) -> salary
     salary::per::guess_exit(ht.estimate.as_ref(), &pensions, first, today)
 }
 
-/// Conseil PER du périmètre (verdict du moteur unique), pour le rappel de fin
-/// d'année et la boîte « À faire ».
+/// PER advice for the scope (verdict of the single engine), for the year-end
+/// reminder and the « À faire » (to do) box.
 pub(crate) fn per_advice(
     s: &Store,
     scope: &Scope,
@@ -250,7 +250,7 @@ pub(crate) fn per_advice(
     Ok(household_advice(s, scope, today, ind)?.1.per)
 }
 
-/// Bulletins du périmètre et plan d'épargne (avec le conseil PER).
+/// The scope's payslips and savings plan (with the PER advice).
 fn household_advice(
     s: &Store,
     scope: &Scope,
@@ -264,7 +264,7 @@ fn household_advice(
     let profile = s.finance_profile()?;
     let report = salary::report(&all_slips, &all_extras, &persons, today, profile.inflation);
 
-    // Autres revenus du périmètre : tout sauf les salaires déjà donnés par les bulletins.
+    // Other incomes in the scope: everything except salaries already given by the payslips.
     let with_slips: Vec<i64> = report.persons.iter().map(|p| p.person_id).collect();
     let all_household = people
         .iter()
@@ -280,10 +280,10 @@ fn household_advice(
         .filter(|l| {
             let salary_kind = matches!(
                 l.kind,
-                IncomeKind::Salaire
-                    | IncomeKind::Prime
-                    | IncomeKind::TreiziemeMois
-                    | IncomeKind::Interessement
+                IncomeKind::Salary
+                    | IncomeKind::Bonus
+                    | IncomeKind::ThirteenthMonth
+                    | IncomeKind::ProfitSharing
             );
             !(salary_kind && l.person_id.is_some_and(|p| with_slips.contains(&p)))
         })
@@ -292,7 +292,7 @@ fn household_advice(
 
     let ht = household_tax(s, scope, today)?;
     let accounts = s.list_accounts()?;
-    // Versements de l'année sur les PER des adultes du foyer fiscal de moins de 70 ans.
+    // The year's contributions to the PERs of the tax household's adults under 70.
     let per_paid: Cents = ind
         .ceilings
         .per
@@ -315,7 +315,7 @@ fn household_advice(
         expenses_monthly_cents: ind.expenses.monthly_cents,
         essential_monthly_cents: ind.expenses.essential_monthly_cents,
         expenses_source: source_str(ind.expenses.source),
-        actual_monthly_cents: (ind.savings.source != Source::Aucune)
+        actual_monthly_cents: (ind.savings.source != Source::Unavailable)
             .then_some(ind.savings.monthly_cents),
         actual_source: source_str(ind.savings.source),
         emergency_gap_cents: ind.emergency.gap_cents,
@@ -326,7 +326,7 @@ fn household_advice(
         per_too_old_persons: ht.per_too_old.clone(),
         per_paid_cents: per_paid,
         per_exit: Some(per_exit(s, &ht, today)),
-        has_pee: held(AccountKind::EpargneSalariale),
+        has_pee: held(AccountKind::EmployeeSavings),
         has_per: held(AccountKind::Per),
         has_lep: held(AccountKind::Lep),
         projects_monthly_cents: projects.monthly_cents,
@@ -361,7 +361,7 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
             let lines: Vec<&IncomeLine> = profile
                 .incomes
                 .iter()
-                .filter(|l| l.person_id == Some(*pid) && l.kind == IncomeKind::Salaire)
+                .filter(|l| l.person_id == Some(*pid) && l.kind == IncomeKind::Salary)
                 .collect();
             BudgetLink {
                 person_id: *pid,
@@ -413,7 +413,7 @@ pub fn salary_overview(state: State<'_, AppState>, scope: Option<Scope>) -> Resu
     state.with_reader(|s| overview(s, &scope.unwrap_or_default(), today))
 }
 
-/// Intérêt d'un versement PER pour le périmètre (verdict du moteur unique).
+/// Whether a PER contribution is worthwhile for the scope (verdict of the single engine).
 #[tauri::command(async)]
 pub fn per_verdict(
     state: State<'_, AppState>,
@@ -427,7 +427,7 @@ pub fn per_verdict(
     })
 }
 
-/// Impôt du foyer (avis ou estimation) : tranche utilisée par la crypto, les projections…
+/// Household tax (notice or estimate): bracket used by crypto, projections…
 #[tauri::command(async)]
 pub fn household_tax_estimate(
     state: State<'_, AppState>,
@@ -458,7 +458,7 @@ pub fn delete_payslip(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_payslip(id, Local::now().date_naive()))
 }
 
-/// Contrôles de cohérence d'un bulletin en cours de saisie (jamais bloquants).
+/// Consistency checks on a payslip being entered (never blocking).
 #[tauri::command(async)]
 pub fn payslip_checks(state: State<'_, AppState>, payslip: Payslip) -> Result<Vec<String>> {
     let mut out = payslip.checks();
@@ -478,7 +478,7 @@ pub fn payslip_checks(state: State<'_, AppState>, payslip: Payslip) -> Result<Ve
     Ok(out)
 }
 
-/// Règles du bulletin selon son mois : champs qui existaient, repères réglementaires.
+/// Payslip rules according to its month: fields that existed, regulatory benchmarks.
 #[tauri::command(async)]
 pub fn payslip_era(month: String) -> salary::era::PayslipEra {
     salary::era::of(&month)
@@ -494,7 +494,7 @@ pub fn delete_pay_extra(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_pay_extra(id))
 }
 
-/// Lit un bulletin PDF, sans rien enregistrer : l'utilisateur vérifie d'abord.
+/// Reads a PDF payslip, without saving anything: the user checks first.
 #[tauri::command]
 pub async fn payslip_read(state: State<'_, AppState>, bytes: Vec<u8>) -> Result<Vec<PayslipDraft>> {
     let persons: Vec<(i64, String)> = state.with_store(|s| {
@@ -519,7 +519,7 @@ pub async fn payslip_read(state: State<'_, AppState>, bytes: Vec<u8>) -> Result<
         if d.payslip.person_id == 0 {
             d.payslip.person_id = me;
         }
-        // Employeur mal lu par l'OCR (« GROY/PE ALLO-MEDIA ») : on reprend le nom déjà connu.
+        // Employer misread by OCR (« GROY/PE ALLO-MEDIA »): we take the already known name.
         if let Some(name) = pdf::closest_employer(&d.payslip.employer, &known) {
             d.payslip.employer = name;
         }
@@ -527,15 +527,15 @@ pub async fn payslip_read(state: State<'_, AppState>, bytes: Vec<u8>) -> Result<
     Ok(drafts)
 }
 
-/// Bulletins importés qui attendent d'être vérifiés (repris à la réouverture).
+/// Imported payslips waiting to be checked (resumed on reopening).
 #[tauri::command(async)]
 pub fn payslip_queue(state: State<'_, AppState>) -> Result<Vec<QueuedPayslip>> {
     state.with_store(|s| s.payslip_queue())
 }
 
-/// Ajoute des bulletins lus à la file, sans doublon.
-/// Avec `save_complete`, les bulletins complets et cohérents sont enregistrés
-/// directement : seuls les autres passent par la vérification.
+/// Adds read payslips to the queue, without duplicates.
+/// With `save_complete`, complete and consistent payslips are saved
+/// directly: only the others go through checking.
 #[tauri::command(async)]
 pub fn enqueue_payslips(
     state: State<'_, AppState>,
@@ -549,14 +549,14 @@ pub fn enqueue_payslips(
     state.with_store(|s| s.import_payslips(items, include_saved, today))
 }
 
-/// Remplace la file : bulletin validé ou ignoré, correction en cours.
+/// Replaces the queue: payslip approved or skipped, correction in progress.
 #[tauri::command(async)]
 pub fn set_payslip_queue(state: State<'_, AppState>, queue: Vec<QueuedPayslip>) -> Result<()> {
     state.with_store(|s| s.set_payslip_queue(&queue))
 }
 
-/// Relie la ligne « Salaire » du budget d'une personne à ses bulletins (la crée
-/// au besoin), ou défait ce lien.
+/// Links a person's budget « Salaire » line to their payslips (creating it
+/// if needed), or undoes that link.
 #[tauri::command(async)]
 pub fn link_salary_budget(state: State<'_, AppState>, person_id: i64, linked: bool) -> Result<()> {
     state.with_store(|s| s.link_salary_budget(person_id, linked, Local::now().date_naive()))
@@ -571,13 +571,13 @@ mod tests {
     use thunes_core::salary::tax;
 
     #[test]
-    fn foyer_fiscal() {
+    fn tax_household_composition() {
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
         let lea = s
             .create_person(&NewPerson {
                 name: "Léa".into(),
-                relation: Relation::Conjoint,
+                relation: Relation::Spouse,
                 birth_date: None,
                 color: None,
                 in_household: true,
@@ -587,7 +587,7 @@ mod tests {
             .unwrap();
         s.create_person(&NewPerson {
             name: "Emma".into(),
-            relation: Relation::Enfant,
+            relation: Relation::Child,
             birth_date: None,
             color: None,
             in_household: true,
@@ -598,20 +598,20 @@ mod tests {
         let people = s.list_persons().unwrap();
         let today = Local::now().date_naive();
         assert_eq!(
-            tax_household(&people, &[me, lea.id], Some(Union::Pacse), today),
+            tax_household(&people, &[me, lea.id], Some(Union::CivilPartnership), today),
             (vec![me, lea.id], 1, false)
         );
-        // Concubins : chacun seul, enfants rattachés à « Moi », pas de case T
+        // Unmarried cohabiting: each alone, children attached to « Moi », no case T
         assert_eq!(
-            tax_household(&people, &[me], Some(Union::Concubin), today),
+            tax_household(&people, &[me], Some(Union::Cohabiting), today),
             (vec![me], 1, false)
         );
         assert_eq!(
-            tax_household(&people, &[lea.id], Some(Union::Concubin), today),
+            tax_household(&people, &[lea.id], Some(Union::Cohabiting), today),
             (vec![lea.id], 0, false)
         );
         assert_eq!(
-            tax_household(&people, &[lea.id], Some(Union::MarieCommunaute), today)
+            tax_household(&people, &[lea.id], Some(Union::MarriedCommunity), today)
                 .0
                 .len(),
             2
@@ -625,30 +625,30 @@ mod tests {
             label: String::new(),
             kind,
             amount_cents: monthly,
-            frequency: thunes_core::finance::profile::Frequency::Mensuel,
+            frequency: thunes_core::finance::profile::Frequency::Monthly,
             from_payslips: false,
             from_invoices: false,
         }
     }
 
     #[test]
-    fn impot_estime_avec_pensions_loyers_et_bulletins() {
+    fn estimated_tax_with_pensions_rent_and_payslips() {
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
         let today = Local::now().date_naive();
-        // Retraité seul : 2 500 € de pension nette par mois, sans avis d'impôt
+        // Single retiree: €2,500 net pension per month, no avis d'impôt
         let mut profile = s.finance_profile().unwrap();
         profile.incomes = vec![line(IncomeKind::Pension, 2_500_00, Some(me))];
         s.save_finance_profile(&profile).unwrap();
         let t = household_tax(&s, &Scope::default(), today)
             .unwrap()
             .estimate
-            .expect("impôt estimé");
+            .expect("estimated tax");
         assert_eq!(t.taxable_cents, tax::taxable_from_pensions(&[33_000_00]));
         assert!(t.tax_cents > 0 && t.marginal_rate >= 0.11);
-        // Salarié avec bulletins et un studio loué 750 € par mois (ligne du foyer) :
-        // les loyers comptent aussi dans la branche « bulletins »
-        profile.incomes = vec![line(IncomeKind::Loyers, 750_00, None)];
+        // Employee with payslips and a studio rented at €750 per month (household line):
+        // the rent also counts in the « payslips » branch
+        profile.incomes = vec![line(IncomeKind::Rents, 750_00, None)];
         s.save_finance_profile(&profile).unwrap();
         let year = today.year() - 1;
         for m in 1..=12 {
@@ -664,7 +664,7 @@ mod tests {
         let t = household_tax(&s, &Scope::default(), today)
             .unwrap()
             .estimate
-            .expect("impôt estimé");
+            .expect("estimated tax");
         assert_eq!(
             t.taxable_cents,
             tax::taxable_from_salaries(39_600_00) + 6_300_00
@@ -672,7 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn apercu_sans_bulletin() {
+    fn overview_without_payslip() {
         let s = Store::in_memory().unwrap();
         let o = overview(&s, &Scope::default(), Local::now().date_naive()).unwrap();
         assert_eq!(o.report.payslips, 0);

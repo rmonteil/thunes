@@ -68,7 +68,7 @@ impl F {
             accounts: vec![],
             valuations: vec![],
             profile: FinanceProfile::default(),
-            persons: vec![person(1, Relation::Moi, Some("1985-04-02"))],
+            persons: vec![person(1, Relation::Me, Some("1985-04-02"))],
             union: None,
             ops: HashMap::new(),
             last_backup: Some(d("2026-11-20")),
@@ -129,7 +129,7 @@ fn ids(r: &Report) -> Vec<String> {
 #[test]
 fn investment_account_without_fee_or_invested() {
     let mut f = F::new();
-    f.accounts.push(acc(7, AccountKind::AssuranceVie));
+    f.accounts.push(acc(7, AccountKind::LifeInsurance));
     f.valuations.push(val(7, "2026-11-30", None));
     let r = f.run();
     let ids = super::tests::ids(&r);
@@ -152,7 +152,7 @@ fn investment_account_without_fee_or_invested() {
     let r = f.run();
     let ids = super::tests::ids(&r);
     assert!(!ids.contains(&"fee:7".to_string()));
-    // ouvert en 2012, valeur connue seulement depuis 2026 : historique incomplet
+    // opened in 2012, value known only since 2026: incomplete history
     assert!(ids.contains(&"history:7".to_string()));
 }
 
@@ -170,7 +170,7 @@ fn stale_and_missing_values() {
 #[test]
 fn operations_holes_recent_and_depth() {
     let mut f = F::new();
-    f.accounts.push(acc(3, AccountKind::CompteCourant));
+    f.accounts.push(acc(3, AccountKind::CurrentAccount));
     f.valuations.push(val(3, "2026-12-01", None));
     let mut cov = OpsCoverage {
         first: Some(d("2026-03-02")),
@@ -182,7 +182,7 @@ fn operations_holes_recent_and_depth() {
     }
     f.ops.insert(3, cov);
     let r = f.run();
-    let holes = r.gaps.iter().find(|g| g.id == "holes:3").expect("trous");
+    let holes = r.gaps.iter().find(|g| g.id == "holes:3").expect("holes");
     assert!(holes.title.starts_with("2 mois"), "{}", holes.title);
     assert!(
         holes.why.contains("mai 2026") && holes.why.contains("août 2026"),
@@ -196,7 +196,7 @@ fn operations_holes_recent_and_depth() {
 #[test]
 fn months_without_statement_are_not_reported() {
     let mut f = F::new();
-    f.accounts.push(acc(3, AccountKind::CompteCourant));
+    f.accounts.push(acc(3, AccountKind::CurrentAccount));
     f.valuations.push(val(3, "2026-12-01", None));
     let mut cov = OpsCoverage {
         first: Some(d("2026-03-02")),
@@ -206,7 +206,7 @@ fn months_without_statement_are_not_reported() {
     for m in ["2026-03", "2026-04", "2026-06", "2026-07", "2026-09"] {
         cov.months.insert(m.into());
     }
-    // Mai noté « sans relevé » : seul août reste signalé.
+    // May marked "sans relevé": only August remains flagged.
     cov.quiet.insert("2026-05".into());
     f.ops.insert(3, cov.clone());
     let holes = f
@@ -214,10 +214,10 @@ fn months_without_statement_are_not_reported() {
         .gaps
         .into_iter()
         .find(|g| g.id == "holes:3")
-        .expect("trous");
+        .expect("holes");
     assert!(holes.title.starts_with("1 mois"), "{}", holes.title);
     assert!(!holes.why.contains("mai 2026"), "{}", holes.why);
-    // Les deux notés : plus rien.
+    // Both marked: nothing left.
     cov.quiet.insert("2026-08".into());
     f.ops.insert(3, cov);
     assert!(!ids(&f.run()).contains(&"holes:3".to_string()));
@@ -250,9 +250,9 @@ fn statement_holes_single_engine() {
 fn family_union_and_birth_dates() {
     let mut f = F::new();
     f.persons[0].birth_date = None;
-    f.persons.push(person(2, Relation::Conjoint, None));
+    f.persons.push(person(2, Relation::Spouse, None));
     f.persons
-        .push(person(3, Relation::Enfant, Some("2015-01-01")));
+        .push(person(3, Relation::Child, Some("2015-01-01")));
     let r = f.run();
     let ids = super::tests::ids(&r);
     assert!(ids.contains(&"birth:me".to_string()));
@@ -260,24 +260,24 @@ fn family_union_and_birth_dates() {
     assert!(!ids.contains(&"birth:3".to_string()));
     assert!(ids.contains(&"union".to_string()));
     assert!(!ids.contains(&"family".to_string()));
-    // les points essentiels d'abord
-    assert_eq!(r.gaps[0].weight, Weight::Essentiel);
-    f.union = Some(Union::Pacse);
+    // essential items first
+    assert_eq!(r.gaps[0].weight, Weight::Essential);
+    f.union = Some(Union::CivilPartnership);
     assert!(!super::tests::ids(&f.run()).contains(&"union".to_string()));
 }
 
 #[test]
-fn statut_du_couple_ne_s_ignore_pas() {
+fn couple_status_cannot_be_dismissed() {
     let mut f = F::new();
     f.persons
-        .push(person(2, Relation::Conjoint, Some("1990-01-01")));
+        .push(person(2, Relation::Spouse, Some("1990-01-01")));
     f.dismissed.insert("union".into());
     let r = f.run();
     let g = r
         .gaps
         .iter()
         .find(|g| g.id == "union")
-        .expect("le point reste ouvert");
+        .expect("the item stays open");
     assert!(!g.dismissable());
     assert!(r.dismissed.iter().all(|g| g.id != "union"));
     let json = serde_json::to_value(g).unwrap();
@@ -307,9 +307,9 @@ fn backup_and_tax_notice() {
         id: "a".into(),
         person_id: Some(1),
         label: "Salaire".into(),
-        kind: IncomeKind::Salaire,
+        kind: IncomeKind::Salary,
         amount_cents: 300_000,
-        frequency: Frequency::Mensuel,
+        frequency: Frequency::Monthly,
         from_payslips: false,
         from_invoices: false,
     });
@@ -346,7 +346,7 @@ fn deposits_only_and_invested_that_drops() {
     f.valuations = vec![val(3, "2026-01-10", Some(100_000)), dep];
     let r = f.run();
     let ids = ids(&r);
-    // La dernière valeur connue date de janvier : le versement de novembre ne la rafraîchit pas.
+    // The last known value dates from January: the November contribution doesn't refresh it.
     assert!(ids.contains(&"stale:3".to_string()));
     assert!(ids.contains(&"invested_drop:3".to_string()));
 
@@ -355,7 +355,7 @@ fn deposits_only_and_invested_that_drops() {
     let ids = ids_of(&f);
     assert!(
         ids.contains(&"stale:3".to_string()),
-        "valeur jamais connue : estimée"
+        "value never known: estimated"
     );
     assert!(!ids.contains(&"invested_drop:3".to_string()));
 }
@@ -365,16 +365,16 @@ fn ids_of(f: &F) -> Vec<String> {
 }
 
 #[test]
-fn factures_d_independant() {
+fn freelance_invoices() {
     use crate::freelance::{Activity, Invoice, Regime};
     let mut f = F::new();
     f.profile.incomes.push(IncomeLine {
         id: "i".into(),
         person_id: Some(1),
         label: String::new(),
-        kind: IncomeKind::Independant,
+        kind: IncomeKind::SelfEmployed,
         amount_cents: 200_000,
-        frequency: Frequency::Mensuel,
+        frequency: Frequency::Monthly,
         from_payslips: false,
         from_invoices: false,
     });
@@ -403,13 +403,13 @@ fn factures_d_independant() {
     });
     let got = ids(&f.run());
     assert!(!got.contains(&"invoices:1".to_string()));
-    // échue depuis plus de 2 mois sans encaissement, et plus rien depuis mai
+    // overdue for more than 2 months without payment, and nothing since May
     assert!(got.contains(&"invoiceunpaid:7:1".to_string()));
     assert!(got.contains(&"invoicerecent:7:2026-05".to_string()));
 }
 
 #[test]
-fn travaux_commences_a_reprendre() {
+fn started_work_to_resume() {
     let mut f = F::new();
     assert!(!ids_of(&f).contains(&"drafts".to_string()));
     f.drafts = vec!["Import de 12 relevés".into(), "Nouveau bien".into()];
@@ -418,7 +418,7 @@ fn travaux_commences_a_reprendre() {
         .gaps
         .iter()
         .find(|g| g.id == "drafts")
-        .expect("point « à reprendre »");
+        .expect("\"à reprendre\" item");
     assert!(g.title.starts_with("2 travaux"));
     assert!(g.why.contains("Import de 12 relevés"));
     assert_eq!(
@@ -428,10 +428,10 @@ fn travaux_commences_a_reprendre() {
 }
 
 #[test]
-fn echeances_per_et_anniversaires_hors_du_score() {
+fn per_and_anniversary_deadlines_outside_the_score() {
     let mut f = F::new();
     f.accounts.push(acc(3, AccountKind::Per));
-    f.accounts.push(acc(4, AccountKind::AssuranceVie));
+    f.accounts.push(acc(4, AccountKind::LifeInsurance));
     f.profile.accounts.insert(
         4,
         AccountMeta {
@@ -447,38 +447,38 @@ fn echeances_per_et_anniversaires_hors_du_score() {
         .gaps
         .iter()
         .find(|g| g.id == "per:2026")
-        .expect("rappel PER");
-    assert_eq!(per.area, Area::Echeances);
+        .expect("PER reminder");
+    assert_eq!(per.area, Area::Deadlines);
     assert!(per.title.contains("28 jours"), "{}", per.title);
     assert_eq!(
         per.due,
         Some(d("2026-12-31")),
-        "date limite pour « À faire › Bientôt »"
+        "deadline for \"À faire › Bientôt\""
     );
     assert_eq!(
         serde_json::to_value(per).unwrap()["due"],
         "2026-12-31",
-        "envoyée à l'écran"
+        "sent to the screen"
     );
-    let av = r
+    let life_ins = r
         .gaps
         .iter()
         .find(|g| g.id == "anniversary:4:2027")
-        .expect("8 ans proches");
-    assert_eq!(av.due, Some(d("2027-01-20")));
+        .expect("8 years soon");
+    assert_eq!(life_ins.due, Some(d("2027-01-20")));
     assert!(
         r.gaps
             .iter()
-            .filter(|g| g.area != Area::Echeances)
+            .filter(|g| g.area != Area::Deadlines)
             .all(|g| g.due.is_none())
     );
     assert!(
-        av.title.contains("aura 8 ans le 20 janv. 2027"),
+        life_ins.title.contains("aura 8 ans le 20 janv. 2027"),
         "{}",
-        av.title
+        life_ins.title
     );
 
-    // Les échéances ne changent pas le taux de complétude.
+    // Deadlines don't change the completeness rate.
     let mut g = F::new();
     g.today = d("2026-10-01");
     g.accounts = f.accounts.clone();
@@ -494,7 +494,7 @@ fn echeances_per_et_anniversaires_hors_du_score() {
     );
     assert_eq!(without.score, r.score);
 
-    // Ignorée, l'échéance revient l'année suivante (identifiant daté).
+    // Dismissed, the deadline comes back the following year (dated identifier).
     f.dismissed.insert("per:2026".into());
     assert!(!ids(&f.run()).contains(&"per:2026".to_string()));
     f.today = d("2027-11-02");
@@ -502,7 +502,7 @@ fn echeances_per_et_anniversaires_hors_du_score() {
 }
 
 #[test]
-fn echeance_declaration() {
+fn tax_return_deadline() {
     let mut f = F::new();
     f.today = d("2027-05-02");
     f.accounts.push(acc(5, AccountKind::Crypto));
@@ -512,7 +512,7 @@ fn echeance_declaration() {
         .gaps
         .iter()
         .find(|g| g.id == "crypto_decl:2027")
-        .expect("déclaration crypto");
+        .expect("crypto tax return");
     assert!(
         c.why.contains("2086") && c.why.contains("2026"),
         "{}",
@@ -523,9 +523,9 @@ fn echeance_declaration() {
 }
 
 #[test]
-fn total_verse_connu_sur_une_ligne_plus_ancienne() {
-    // La dernière valeur vient des lignes de bourse, sans total versé : celui-ci
-    // n'est pas manquant pour autant.
+fn total_contributed_known_on_an_older_line() {
+    // The last value comes from the brokerage holdings, without a total contributed: that one
+    // is not missing for all that.
     let mut f = F::new();
     f.accounts.push(acc(7, AccountKind::Pea));
     f.valuations.push(val(7, "2026-10-01", Some(50_000)));
@@ -536,7 +536,7 @@ fn total_verse_connu_sur_une_ligne_plus_ancienne() {
 }
 
 #[test]
-fn rappel_per_apres_les_versements_de_l_annee() {
+fn per_reminder_after_the_year_contributions() {
     let mut f = F::new();
     f.accounts.push(acc(3, AccountKind::Per));
     f.valuations.push(val(3, "2025-12-31", Some(10_000_00)));
@@ -550,17 +550,17 @@ fn rappel_per_apres_les_versements_de_l_annee() {
         .gaps
         .into_iter()
         .find(|g| g.id == "per:2026")
-        .expect("rappel PER");
+        .expect("PER reminder");
     assert!(
         per.why.contains(&crate::salary::euros(3_000_00)),
         "{}",
         per.why
     );
     assert!(per.why.contains("déjà versés"));
-    // Plafond atteint : plus de rappel
+    // Ceiling reached: no more reminder
     f.valuations.push(val(3, "2026-11-15", Some(15_000_00)));
     assert!(!ids_of(&f).contains(&"per:2026".to_string()));
-    // Le moteur PER juge le versement inintéressant : pas de rappel non plus
+    // The PER engine deems the contribution not worthwhile: no reminder either
     f.valuations.pop();
     f.per_worth = Some(false);
     assert!(!ids_of(&f).contains(&"per:2026".to_string()));
@@ -569,7 +569,7 @@ fn rappel_per_apres_les_versements_de_l_annee() {
 }
 
 #[test]
-fn echeances_urssaf_tva_et_decouvert() {
+fn urssaf_vat_and_overdraft_deadlines() {
     use crate::finance::forecast::Overdraft;
     use crate::freelance::{Activity, Invoice, Regime};
     let mut f = F::new();
@@ -588,7 +588,7 @@ fn echeances_urssaf_tva_et_decouvert() {
         expense_rate: None,
         archived: false,
     });
-    // Octobre : 3 000 € encaissés, à déclarer avant le 30 novembre ; 2025 au-delà du seuil de TVA
+    // October: €3,000 received, to declare before November 30; 2025 above the VAT threshold
     f.invoices.push(Invoice {
         id: 1,
         activity_id: 7,
@@ -621,8 +621,8 @@ fn echeances_urssaf_tva_et_decouvert() {
         .gaps
         .iter()
         .find(|g| g.id == "urssaf:7:2026-10-31")
-        .expect("déclaration URSSAF");
-    assert_eq!(u.area, Area::Echeances);
+        .expect("URSSAF declaration");
+    assert_eq!(u.area, Area::Deadlines);
     assert!(u.title.contains("avant le 30/11"), "{}", u.title);
     assert_eq!(u.due, Some(d("2026-11-30")));
     assert!(r.gaps.iter().any(|g| g.id == "vat:7:2026"));
@@ -630,7 +630,7 @@ fn echeances_urssaf_tva_et_decouvert() {
         .gaps
         .iter()
         .find(|g| g.id == "overdraft:2:2026-12-08")
-        .expect("découvert prévu");
+        .expect("expected overdraft");
     assert!(o.why.contains("LOYER"));
     assert_eq!(o.due, Some(d("2026-12-08")));
     for g in &r.gaps {
@@ -639,15 +639,15 @@ fn echeances_urssaf_tva_et_decouvert() {
             assert!(crate::reminders::notifiable(g), "{}", g.id);
         }
     }
-    // Plus de 10 jours avant la date limite : pas encore de rappel URSSAF
+    // More than 10 days before the deadline: no URSSAF reminder yet
     f.today = d("2026-11-10");
     assert!(!ids_of(&f).iter().any(|i| i.starts_with("urssaf:")));
 }
 
 #[test]
-fn bilan_du_mois_les_dix_premiers_jours() {
+fn monthly_report_in_the_first_ten_days() {
     let mut f = F::new();
-    f.accounts.push(acc(3, AccountKind::CompteCourant));
+    f.accounts.push(acc(3, AccountKind::CurrentAccount));
     let mut cov = OpsCoverage {
         first: Some(d("2026-10-02")),
         last: Some(d("2026-11-28")),
@@ -662,25 +662,25 @@ fn bilan_du_mois_les_dix_premiers_jours() {
         .gaps
         .iter()
         .find(|g| g.id == "recap:2026-11")
-        .expect("bilan de novembre");
-    assert_eq!(g.area, Area::Echeances);
+        .expect("November report");
+    assert_eq!(g.area, Area::Deadlines);
     assert_eq!(g.title, "Ton bilan de novembre est prêt");
     assert_eq!(g.due, Some(d("2026-12-10")));
     assert_eq!(
         crate::reminders::family(g),
-        Some(crate::reminders::Family::Bilan)
+        Some(crate::reminders::Family::Summary)
     );
-    // Après le 10, ou une fois lu, il disparaît.
+    // After the 10th, or once read, it disappears.
     f.today = d("2026-12-11");
     assert!(!ids_of(&f).iter().any(|i| i.starts_with("recap:")));
     f.today = d("2026-12-05");
     f.dismissed.insert("recap:2026-11".into());
     assert!(!ids_of(&f).iter().any(|i| i.starts_with("recap:")));
-    // Rien en octobre : pas de bilan à annoncer le 1er novembre.
+    // Nothing in October: no report to announce on November 1st.
     f.ops.get_mut(&3).unwrap().months.remove("2026-10");
     f.today = d("2026-11-01");
     assert!(!ids_of(&f).iter().any(|i| i.starts_with("recap:")));
-    // Une valeur saisie à la main pendant le mois suffit.
+    // A value entered by hand during the month is enough.
     f.valuations.push(val(3, "2026-10-15", None));
     assert!(ids_of(&f).contains(&"recap:2026-10".to_string()));
 }

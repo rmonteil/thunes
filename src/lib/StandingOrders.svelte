@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Budget › Opérations permanentes : ce qui revient à date fixe (loyer,
-  // salaire, abonnements, assurances, impôts). Une seule source
-  // (thunes_core::standing) : la prévision de solde la lit en priorité, et les
-  // suggestions viennent du détecteur unique des opérations mensuelles.
+  // Budget › Opérations permanentes (standing orders): what recurs on a fixed date (rent,
+  // salary, subscriptions, insurance, taxes). A single source
+  // (thunes_core::standing): the balance forecast reads it first, and the
+  // suggestions come from the single detector of monthly transactions.
   import { api, errorMessage, FREQUENCIES, type Account, type ProjectsSummary, type StandingOrder, type StandingOverview, type StandingRow } from "./api";
   import { date, money0 } from "./format";
   import { categoryLabel } from "./financeLabels";
@@ -21,7 +21,7 @@
   let showAllSuggestions = $state(false);
   let busy = $state(false);
 
-  /** Enveloppes des dépenses qui reviennent (Mes projets), pour la passerelle de chaque ligne. */
+  /** Envelopes for recurring expenses (Mes projets), for each row's bridge link. */
   let envelopes = $state<ProjectsSummary | null>(null);
   $effect(() => {
     void version;
@@ -55,7 +55,7 @@
     }
     const d = new Date(y, m, e.day);
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    // Le montant d'un exemple n'est pas celui de la personne : seul le sens est repris.
+    // An example's amount is not the person's own: only the direction is kept.
     editing = { label: e.label, amount_cents: Math.sign(e.amount_cents), frequency: e.frequency, first_date: iso };
   }
 

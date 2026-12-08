@@ -1,5 +1,5 @@
-// Patrimoine > Comptes : chaque catégorie a un en-tête distinct (total, part, nombre de
-// comptes) qui se replie, et le repli est retenu d'une session à l'autre.
+// Patrimoine > Comptes (Net worth > Accounts): each category has a distinct header (total,
+// share, number of accounts) that collapses, and the collapsed state is kept across sessions.
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -33,8 +33,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe("liste des comptes groupée", () => {
-  it("affiche un en-tête par catégorie avec total, part et nombre de comptes", () => {
+describe("grouped account list", () => {
+  it("shows one header per category with total, share and number of accounts", () => {
     app = mount(Dashboard, { target: document.body, props: { data: data as any, part: "comptes", onOpen: () => {} } });
     flushSync();
     const heads = [...document.querySelectorAll("tr.group")].map((r) => r.textContent!.replace(/\s+/g, " "));
@@ -45,7 +45,7 @@ describe("liste des comptes groupée", () => {
     expect(heads[1]).toContain("1 compte");
   });
 
-  it("replie une catégorie et s'en souvient", () => {
+  it("collapses a category and remembers it", () => {
     app = mount(Dashboard, { target: document.body, props: { data: data as any, part: "comptes", onOpen: () => {} } });
     flushSync();
     expect(document.body.textContent).toContain("Compte travaux");

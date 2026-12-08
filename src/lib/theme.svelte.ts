@@ -1,16 +1,16 @@
-// Couleurs des graphiques. ECharts dessine sur un canvas et ne lit pas le CSS :
-// on résout les variables nous-mêmes. `cssVar` lit `themeVersion`, donc tout
-// `$derived` qui l'appelle (les options des graphiques) se recalcule quand le
-// thème change, sans recréer les écrans (ce qui fermait les panneaux ouverts).
+// Chart colors. ECharts draws on a canvas and does not read CSS:
+// we resolve the variables ourselves. `cssVar` reads `themeVersion`, so any
+// `$derived` that calls it (the chart options) is recomputed when the
+// theme changes, without recreating the screens (which used to close open panels).
 
 const state = $state({ version: 0 });
 
-/** À appeler après un changement de thème (choix de l'utilisateur ou du système). */
+/** Call after a theme change (user's or system's choice). */
 export function themeChanged() {
   state.version++;
 }
 
-/** Résout « var(--x) » en couleur réelle. */
+/** Resolves "var(--x)" to an actual color. */
 export function cssVar(value: string): string {
   void state.version;
   const m = /^var\((--[\w-]+)\)$/.exec(value.trim());

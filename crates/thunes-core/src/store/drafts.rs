@@ -1,13 +1,13 @@
-//! Travail en cours : brouillons gardés dans le coffre (chiffré) pour reprendre
-//! plus tard une action en plusieurs étapes (import en masse, import vérifié,
-//! saisie d'un bien et de ses prêts, règle de catégorisation, clause…).
+//! Work in progress: drafts kept in the (encrypted) vault to resume
+//! a multi-step action later (bulk import, reviewed import,
+//! entering a property and its loans, categorization rule, clause…).
 //!
-//! Un brouillon par « sorte » (`kind`, par exemple `import-batch` ou
-//! `property:12`), rangé dans la table `settings` sous la clé `draft:<kind>`.
-//! Son contenu (`data`) est propre à l'écran qui l'a écrit : le cœur ne fait que
-//! le garder. [`Store::pending_work`] réunit ces brouillons et les files
-//! spécialisées (bulletins importés à vérifier…) : c'est la liste unique
-//! « À reprendre » montrée par l'application.
+//! One draft per "kind" (`kind`, for example `import-batch` or
+//! `property:12`), stored in the `settings` table under the key `draft:<kind>`.
+//! Its content (`data`) is specific to the screen that wrote it: the core only
+//! keeps it. [`Store::pending_work`] gathers these drafts and the specialized
+//! queues (imported payslips to review…): this is the single
+//! « À reprendre » (to resume) list shown by the app.
 
 use chrono::{SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
@@ -16,36 +16,36 @@ use super::Store;
 use crate::error::{Error, Result};
 
 const PREFIX: &str = "draft:";
-/// Au-delà, un brouillon est refusé (un fichier énorme gardé dans le coffre
-/// ralentirait chaque ouverture) : l'écran le signale et propose de terminer.
+/// Beyond this, a draft is rejected (a huge file kept in the vault
+/// would slow down every opening): the screen reports it and offers to finish.
 pub const DRAFT_MAX_BYTES: usize = 40 * 1024 * 1024;
 
-/// Brouillon d'une action en cours.
+/// Draft of an action in progress.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Draft {
-    /// Sorte de travail, et l'objet concerné : `import`, `import-batch`, `property:new`, `rule`…
+    /// Kind of work, and the object concerned: `import`, `import-batch`, `property:new`, `rule`…
     pub kind: String,
-    /// Ce que c'est, en clair : « Import de 12 relevés ».
+    /// What it is, in plain words: « Import de 12 relevés ».
     pub title: String,
-    /// Où l'on en est : « 3 relevés vérifiés sur 12 ».
+    /// Progress so far: « 3 relevés vérifiés sur 12 ».
     #[serde(default)]
     pub summary: String,
-    /// Dernier enregistrement (RFC 3339, posé par le coffre).
+    /// Last save (RFC 3339, set by the vault).
     #[serde(default)]
     pub updated_at: String,
-    /// État de l'écran, propre à chaque sorte.
+    /// Screen state, specific to each kind.
     #[serde(default)]
     pub data: serde_json::Value,
 }
 
-/// Un travail à reprendre, tel que montré dans la liste « À reprendre ».
+/// A piece of work to resume, as shown in the « À reprendre » list.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PendingWork {
     pub kind: String,
     pub title: String,
     pub summary: String,
     pub updated_at: String,
-    /// Nombre d'éléments en attente (0 pour un brouillon).
+    /// Number of pending items (0 for a draft).
     pub count: u32,
 }
 
@@ -58,7 +58,7 @@ fn key(kind: &str) -> Result<String> {
 }
 
 impl Store {
-    /// Enregistre (ou remplace) un brouillon ; renvoie l'heure d'enregistrement.
+    /// Saves (or replaces) a draft; returns the save time.
     pub fn save_draft(&self, draft: &Draft) -> Result<String> {
         let k = key(&draft.kind)?;
         let mut d = draft.clone();
@@ -80,14 +80,14 @@ impl Store {
             .and_then(|v| serde_json::from_str(&v).ok()))
     }
 
-    /// Supprime un brouillon (action terminée ou abandonnée). Sans effet s'il n'existe pas.
+    /// Deletes a draft (action finished or abandoned). No effect if it does not exist.
     pub fn delete_draft(&self, kind: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM settings WHERE key = ?1", [key(kind)?])?;
         Ok(())
     }
 
-    /// Tous les brouillons, du plus récent au plus ancien.
+    /// All drafts, most recent first.
     pub fn list_drafts(&self) -> Result<Vec<Draft>> {
         let mut stmt = self
             .conn
@@ -103,7 +103,7 @@ impl Store {
         Ok(out)
     }
 
-    /// Tout ce qui attend d'être repris : brouillons et files à vérifier.
+    /// Everything waiting to be resumed: drafts and queues to review.
     pub fn pending_work(&self) -> Result<Vec<PendingWork>> {
         let mut out: Vec<PendingWork> = self
             .list_drafts()?
@@ -132,8 +132,8 @@ impl Store {
             });
         }
         let today = chrono::Local::now().date_naive();
-        // Les opérations à revoir ne sont pas un travail commencé : l'interface
-        // les montre en compteur sur l'entrée « Opérations » du menu.
+        // Transactions to review are not work in progress: the UI
+        // shows them as a counter on the « Opérations » menu entry.
         let n = self.review_count(today)?;
         if n > 0 {
             out.push(PendingWork {
@@ -165,7 +165,7 @@ impl Store {
                 count: n as u32,
             });
         }
-        // Ajouter ici les autres files « à vérifier ».
+        // Add the other « à vérifier » (to review) queues here.
         Ok(out)
     }
 }
@@ -176,7 +176,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn brouillons_gardes_listes_et_supprimes() {
+    fn drafts_kept_listed_and_deleted() {
         let s = Store::in_memory().unwrap();
         assert!(s.pending_work().unwrap().is_empty());
         let d = Draft {
@@ -191,7 +191,7 @@ mod tests {
         let back = s.get_draft("import-batch").unwrap().unwrap();
         assert_eq!(back.data, d.data);
         assert_eq!(back.updated_at, at);
-        // remplacé, pas doublé
+        // replaced, not duplicated
         s.save_draft(&Draft {
             summary: "1 sur 3".into(),
             ..d.clone()
@@ -208,7 +208,7 @@ mod tests {
             list.iter()
                 .any(|w| w.kind == "import-batch" && w.summary == "1 sur 3")
         );
-        // les autres réglages ne sont pas des brouillons
+        // other settings are not drafts
         s.set_setting("draftish", "x").unwrap();
         assert_eq!(s.list_drafts().unwrap().len(), 2);
         s.delete_draft("import-batch").unwrap();
@@ -224,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn file_de_bulletins_dans_la_liste() {
+    fn payslip_queue_in_the_list() {
         use super::super::QueuedPayslip;
         use crate::salary::Payslip;
         use crate::salary::pdf::PayslipDraft;

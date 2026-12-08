@@ -1,7 +1,7 @@
-//! Assistant IA local et facultatif : réglages, détection du moteur, et
-//! conversation où le modèle interroge les moteurs de Thunes par des outils en
-//! lecture seule. Les outils appellent exactement les mêmes commandes que les
-//! écrans : une seule source pour chaque chiffre.
+//! Optional local AI assistant: settings, engine detection, and
+//! conversation where the model queries Thunes's engines through read-only
+//! tools. The tools call exactly the same commands as the
+//! screens: a single source for every figure.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -18,11 +18,11 @@ use thunes_sync::llm::{self, Engine, Found, Msg};
 use crate::AppState;
 
 const SETTINGS_KEY: &str = "assistant";
-/// Nombre maximal d'allers-retours modèle ↔ outils pour une question.
+/// Maximum number of model ↔ tools round trips for one question.
 const MAX_ROUNDS: usize = 6;
-/// Taille maximale d'un résultat d'outil envoyé au modèle (caractères).
+/// Maximum size of a tool result sent to the model (characters).
 const TOOL_CHARS: usize = 8_000;
-/// Tours de conversation précédents renvoyés au modèle.
+/// Previous conversation turns sent back to the model.
 const HISTORY_TURNS: usize = 8;
 
 pub(crate) fn load(state: &AppState) -> Result<Settings> {
@@ -49,14 +49,14 @@ pub fn assistant_save(state: State<'_, AppState>, settings: Settings) -> Result<
     state.with_store(|s| s.set_setting(SETTINGS_KEY, &json))
 }
 
-/// Moteurs trouvés sur cet ordinateur (Ollama, llama.cpp, LM Studio) et leurs modèles.
+/// Engines found on this computer (Ollama, llama.cpp, LM Studio) and their models.
 #[tauri::command]
 pub async fn assistant_detect(app: AppHandle) -> Result<Vec<Found>> {
     let extra = load(&app.state::<AppState>()).ok().map(|s| s.url);
     Ok(llm::detect(extra.as_deref()).await)
 }
 
-/// Claude Code et Codex : installés ? connectés ? (aucune question n'est posée au modèle).
+/// Claude Code and Codex: installed? signed in? (no question is asked of the model).
 #[tauri::command]
 pub async fn assistant_accounts() -> Result<Vec<crate::cloud::Account>> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -79,7 +79,7 @@ pub struct TestReply {
     pub seconds: f64,
 }
 
-/// Bouton « Tester » : une question minuscule, sans aucune donnée de Thunes.
+/// « Tester » (test) button: a tiny question, without any Thunes data.
 #[tauri::command]
 pub async fn assistant_test(kind: EngineKind, model: String) -> Result<TestReply> {
     if !kind.is_cloud() {
@@ -103,21 +103,21 @@ pub async fn assistant_test(kind: EngineKind, model: String) -> Result<TestReply
     })
 }
 
-/// Un tour précédent de la conversation, gardé par l'écran.
+/// A previous conversation turn, kept by the screen.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Turn {
     pub role: String,
     pub content: String,
 }
 
-/// Page de Thunes d'où vient une information.
+/// Thunes page a piece of information comes from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Source {
     pub tool: String,
     pub label: String,
     pub view: String,
     pub tab: String,
-    /// Arguments (filtres des opérations, expression calculée).
+    /// Arguments (transaction filters, computed expression).
     pub detail: Option<String>,
 }
 
@@ -125,9 +125,9 @@ pub struct Source {
 pub struct Answer {
     pub text: String,
     pub sources: Vec<Source>,
-    /// Nombres de la réponse absents des données lues : à vérifier.
+    /// Numbers in the answer absent from the data read: to be checked.
     pub unverified: Vec<String>,
-    /// Le modèle a répondu sans consulter aucune donnée.
+    /// The model answered without consulting any data.
     pub no_data: bool,
     pub seconds: f64,
 }
@@ -150,7 +150,7 @@ fn to_value<T: Serialize>(r: Result<T>) -> Result<Value> {
     r.and_then(|v| serde_json::to_value(v).map_err(|e| Error::Invalid(e.to_string())))
 }
 
-/// Personnes du foyer (les résultats ne citent que leur identifiant).
+/// People in the household (results only cite their identifier).
 fn persons<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<Value> {
     let list = crate::people::list_persons(app.state::<AppState>())?;
     Ok(list
@@ -159,7 +159,7 @@ fn persons<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<Value> {
         .collect())
 }
 
-/// Retire d'un objet les clés trop lourdes pour le modèle.
+/// Removes from an object the keys too heavy for the model.
 fn without(mut v: Value, keys: &[&str]) -> Value {
     if let Value::Object(o) = &mut v {
         for k in keys {
@@ -169,7 +169,7 @@ fn without(mut v: Value, keys: &[&str]) -> Value {
     v
 }
 
-/// Garde un point par mois (le dernier connu de chaque mois) sur les 13 derniers mois.
+/// Keeps one point per month (the last known of each month) over the last 13 months.
 fn monthly(history: Option<&Value>) -> Value {
     let mut by_month: Vec<(String, Value)> = Vec::new();
     for p in history.and_then(Value::as_array).into_iter().flatten() {
@@ -196,7 +196,7 @@ fn monthly(history: Option<&Value>) -> Value {
     )
 }
 
-/// Exécute un outil : chaque outil appelle la commande de l'écran correspondant.
+/// Runs a tool: each tool calls the command of the corresponding screen.
 pub(crate) fn run_tool<R: tauri::Runtime>(
     app: &AppHandle<R>,
     name: &str,
@@ -217,15 +217,15 @@ pub(crate) fn run_tool<R: tauri::Runtime>(
             let direction = match text_arg(args, "sens").as_str() {
                 "credits" => Direction::Credits,
                 "debits" => Direction::Debits,
-                _ => Direction::Tout,
+                _ => Direction::All,
             };
-            let categorie = text_arg(args, "categorie");
+            let category = text_arg(args, "categorie");
             let filter = Filter {
                 text: text_arg(args, "texte"),
-                categories: if categorie.is_empty() {
+                categories: if category.is_empty() {
                     vec![]
                 } else {
-                    vec![categorie]
+                    vec![category]
                 },
                 from: date_arg(args, "du"),
                 to: date_arg(args, "au"),
@@ -313,7 +313,7 @@ fn source_of(name: &str, args: &Value) -> Option<Source> {
     })
 }
 
-/// Pose une question à l'assistant.
+/// Asks the assistant a question.
 #[tauri::command]
 pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>) -> Result<Answer> {
     let settings = load(&app.state::<AppState>())?;
@@ -363,7 +363,7 @@ pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>)
     let mut text = String::new();
 
     for round in 0..=MAX_ROUNDS {
-        // Au dernier tour, plus d'outils : le modèle doit conclure.
+        // On the last round, no more tools: the model must conclude.
         let offered: &[Value] = if round == MAX_ROUNDS { &[] } else { &tools };
         let reply = llm::chat(&engine, &messages, offered)
             .await
@@ -384,7 +384,7 @@ pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>)
                         Err(e) => json!({"erreur": e.to_string()}),
                     };
                     let s = assistant::fit(&value, TOOL_CHARS);
-                    // Les nombres vérifiables sont ceux réellement montrés au modèle.
+                    // The verifiable numbers are those actually shown to the model.
                     if let Ok(shown) = serde_json::from_str::<Value>(&s) {
                         facts::collect_numbers(&shown, &mut known);
                     } else {
@@ -421,14 +421,14 @@ pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>)
     })
 }
 
-/// Taille maximale d'un résultat d'outil envoyé à Claude ou ChatGPT (caractères).
+/// Maximum size of a tool result sent to Claude or ChatGPT (characters).
 const CLOUD_TOOL_CHARS: usize = 12_000;
-/// Lancements maximum du programme pour une question (lectures puis réponse).
+/// Maximum program launches for one question (reads then answer).
 const CLOUD_ROUNDS: usize = 3;
 
-/// Question posée avec le compte Claude ou ChatGPT de l'utilisateur : le
-/// programme officiel est relancé à chaque étape, sans outils ; seules les
-/// données qu'il demande pour cette question lui sont envoyées.
+/// Question asked with the user's Claude or ChatGPT account: the
+/// official program is relaunched at each step, without tools; only the
+/// data it requests for this question is sent to it.
 async fn ask_cloud<R: tauri::Runtime>(
     app: &AppHandle<R>,
     settings: &Settings,
@@ -522,9 +522,9 @@ mod tests {
         app
     }
 
-    /// Chaque outil répond sur un coffre presque vide, sans erreur, avec des euros.
+    /// Every tool answers on an almost empty vault, without error, with euros.
     #[test]
-    fn chaque_outil_repond_sur_un_coffre() {
+    fn every_tool_answers_on_a_vault() {
         let dir = tempfile::tempdir().unwrap();
         let paths = VaultPaths::in_dir(dir.path());
         let store = Store::create(&paths, "test1234").unwrap();
@@ -548,8 +548,8 @@ mod tests {
             let v = run_tool(app.handle(), t.name, &args)
                 .unwrap_or_else(|e| panic!("{} : {e}", t.name));
             let s = assistant::fit(&v, TOOL_CHARS);
-            assert!(s.chars().count() <= TOOL_CHARS + 30, "{} trop long", t.name);
-            assert!(!s.contains("_cents"), "{} : centimes non convertis", t.name);
+            assert!(s.chars().count() <= TOOL_CHARS + 30, "{} too long", t.name);
+            assert!(!s.contains("_cents"), "{}: cents not converted", t.name);
         }
         let dash = assistant::compact(
             &run_tool(app.handle(), "patrimoine", &json!({})).unwrap(),
@@ -566,12 +566,12 @@ mod tests {
         assert!(run_tool(app.handle(), "inconnu", &json!({})).unwrap()["erreur"].is_string());
     }
 
-    /// Aucune requête vers une IA ne part toute seule : le seul appel au modèle
-    /// est dans `assistant_ask`, et côté écran le seul envoi est la fonction
-    /// `ask` de la page Assistant, appelée uniquement par une action de
-    /// l'utilisateur (clic, touche Entrée, exemple cliqué).
+    /// No request to an AI goes out on its own: the only call to the model
+    /// is in `assistant_ask`, and on the screen side the only send is the
+    /// `ask` function of the Assistant page, called only by a user
+    /// action (click, Enter key, clicked example).
     #[test]
-    fn aucune_requete_ia_automatique() {
+    fn no_automatic_ai_request() {
         use std::path::Path;
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut chat_calls = Vec::new();
@@ -587,7 +587,7 @@ mod tests {
         let me = std::fs::read_to_string(root.join("src/assistant.rs")).unwrap();
         let ask = me.find("pub async fn assistant_ask").unwrap();
         assert!(me.find(concat!("llm::", "chat(")).unwrap() > ask);
-        // Pas de requête au modèle dans les tâches de fond (rappels, synchro).
+        // No request to the model in background tasks (reminders, sync).
         let background = std::fs::read_to_string(root.join("src/background.rs")).unwrap();
         assert!(!background.contains("assistant"));
 
@@ -606,7 +606,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(asks.len(), 1, "un seul endroit envoie une question");
+        assert_eq!(asks.len(), 1, "only one place sends a question");
         let (name, n, text) = &asks[0];
         assert_eq!((name.as_str(), *n), ("Assistant.svelte", 1));
         for (i, _) in text.match_indices("ask(") {
@@ -616,18 +616,18 @@ mod tests {
                 || line.contains("onclick")
                 || line.contains("assistantApi.")
                 || (line.trim().is_empty() && before.trim_end().ends_with("e.preventDefault();"));
-            assert!(ok, "appel de ask() hors action de l'utilisateur : {line}");
+            assert!(ok, "ask() called outside a user action: {line}");
         }
     }
 
-    /// Claude par son programme, simulé : la première fois il demande le
-    /// patrimoine, la seconde il répond avec le total lu. Vérifie aussi que
-    /// tous les outils du programme sont coupés et que rien n'est gardé.
-    /// `cargo test -p thunes claude_simule -- --ignored` (change HOME et PATH).
+    /// Claude through its program, mocked: the first time it asks for the
+    /// net worth, the second it answers with the total read. Also checks that
+    /// all of the program's tools are disabled and that nothing is kept.
+    /// `cargo test -p thunes mock_claude -- --ignored` (changes HOME and PATH).
     #[test]
     #[ignore]
     #[cfg(unix)]
-    fn claude_simule() {
+    fn mock_claude() {
         use std::os::unix::fs::PermissionsExt;
         let home = tempfile::tempdir().unwrap();
         let bin = home.path().join(".local/bin");
@@ -640,7 +640,7 @@ mod tests {
         let path = bin.join("claude");
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // SAFETY : test lancé seul (ignoré par défaut).
+        // SAFETY: test run alone (ignored by default).
         unsafe {
             std::env::set_var("HOME", home.path());
             std::env::set_var("PATH", "/usr/bin:/bin");
@@ -683,21 +683,21 @@ mod tests {
             "--disable-slash-commands",
             "--disallowedTools",
         ] {
-            assert!(args.lines().any(|l| l == must), "{must} manquant : {args}");
+            assert!(args.lines().any(|l| l == must), "{must} missing: {args}");
         }
         let lines: Vec<&str> = args.lines().collect();
         let tools = lines.iter().position(|l| *l == "--tools").unwrap();
-        assert_eq!(lines[tools + 1], "", "tous les outils coupés");
+        assert_eq!(lines[tools + 1], "", "all tools disabled");
         assert_eq!(lines.last(), Some(&"*"));
         let acc = crate::cloud::account(EngineKind::Codex);
         assert!(!acc.installed);
     }
 
-    /// Sur le coffre de démonstration (`cargo run -p thunes-core --example demo_vault -- /tmp/demo`) :
+    /// On the demo vault (`cargo run -p thunes-core --example demo_vault -- /tmp/demo`):
     /// `THUNES_DEMO=/tmp/demo cargo test -p thunes assistant -- --ignored --nocapture`.
     #[test]
     #[ignore]
-    fn tailles_sur_le_coffre_de_demo() {
+    fn sizes_on_the_demo_vault() {
         let dir = std::env::var("THUNES_DEMO").expect("THUNES_DEMO");
         let paths = VaultPaths::in_dir(std::path::Path::new(&dir));
         let store = Store::open(&paths, "demo1234").unwrap();
@@ -712,10 +712,10 @@ mod tests {
                     .map(|(k, x)| (x.to_string().len(), k.clone()))
                     .collect();
                 sizes.sort_by(|a, b| b.cmp(a));
-                println!("  clés : {:?}", &sizes[..sizes.len().min(6)]);
+                println!("  keys: {:?}", &sizes[..sizes.len().min(6)]);
             }
             println!(
-                "{:<20} complet {:>7} car. → envoyé {:>5}\n  {}",
+                "{:<20} full {:>7} chars → sent {:>5}\n  {}",
                 t.name,
                 full,
                 s.chars().count(),

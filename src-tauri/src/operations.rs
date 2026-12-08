@@ -1,5 +1,5 @@
-//! Commandes de la page « Opérations » : vue filtrée avec statistiques,
-//! catégories retouchées (avec règle facultative) et notes.
+//! Commands for the « Opérations » page: filtered view with statistics,
+//! edited categories (with an optional rule) and notes.
 
 use tauri::State;
 use thunes_core::finance::categorize::Rule;
@@ -28,9 +28,9 @@ pub fn operations_overview(
     })
 }
 
-/// Note des mois « sans relevé » pour un compte (aucun mouvement ce mois-là),
-/// ou les fait revenir (`quiet` = false). Sans `months` : tous les mois
-/// actuellement signalés pour ce compte. Renvoie les mois changés.
+/// Marks months as « sans relevé » (no statement) for an account (no activity that month),
+/// or brings them back (`quiet` = false). Without `months`: all months
+/// currently flagged for this account. Returns the changed months.
 #[tauri::command(async)]
 pub fn set_months_without_statement(
     state: State<'_, AppState>,
@@ -65,9 +65,9 @@ pub fn set_months_without_statement(
     })
 }
 
-/// Change la catégorie d'opérations (`None` = revenir à l'automatique).
-/// Avec `rule`, ajoute aussi la règle « libellé contenant … → catégorie »
-/// pour les opérations à venir et passées.
+/// Changes the category of transactions (`None` = back to automatic).
+/// With `rule`, also adds the rule « libellé contenant … → catégorie » (label containing … → category)
+/// for future and past transactions.
 #[tauri::command(async)]
 pub fn set_operations_category(
     state: State<'_, AppState>,
@@ -99,7 +99,7 @@ pub fn set_operations_category(
     })
 }
 
-/// Part saisie sur la page : catégorie sous forme de clé (« depense:loisirs »).
+/// Part entered on the page: category as a key (« depense:loisirs »).
 #[derive(serde::Deserialize)]
 pub struct PartInput {
     pub amount_cents: i64,
@@ -108,7 +108,7 @@ pub struct PartInput {
     pub note: String,
 }
 
-/// Ventile une opération sur plusieurs catégories (`parts` absent : annule la ventilation).
+/// Splits a transaction across several categories (`parts` absent: cancels the split).
 #[tauri::command(async)]
 pub fn set_operation_splits(
     state: State<'_, AppState>,
@@ -139,7 +139,7 @@ pub fn set_operation_splits(
     })
 }
 
-/// Ajoute et retire des étiquettes sur des opérations.
+/// Adds and removes tags on transactions.
 #[tauri::command(async)]
 pub fn edit_operations_tags(
     state: State<'_, AppState>,
@@ -150,7 +150,7 @@ pub fn edit_operations_tags(
     state.with_store(|s| s.edit_operations_tags(&ids, &add, &remove))
 }
 
-/// Renomme une étiquette partout (`to` vide : la supprime de toutes les opérations).
+/// Renames a tag everywhere (empty `to`: removes it from all transactions).
 #[tauri::command(async)]
 pub fn rename_tag(state: State<'_, AppState>, from: String, to: String) -> Result<usize> {
     state.with_store(|s| s.rename_tag(&from, &to))
@@ -161,8 +161,8 @@ pub fn set_operation_note(state: State<'_, AppState>, id: i64, note: String) -> 
     state.with_store(|s| s.set_operation_note(id, &note))
 }
 
-/// Aperçu d'une règle (nouvelle, ou modification de la règle n° `index`) :
-/// opérations trouvées et catégories avant / après.
+/// Preview of a rule (new, or an edit of rule number `index`):
+/// matched transactions and categories before / after.
 #[tauri::command(async)]
 pub fn preview_category_rule(
     state: State<'_, AppState>,
@@ -183,9 +183,9 @@ pub fn preview_category_rule(
     })
 }
 
-/// Enregistre une règle (ajout, ou remplacement de la règle n° `index`).
-/// Avec `reclassify`, les opérations visées classées à la main repassent sur la règle.
-/// Rend le nombre d'opérations reclassées.
+/// Saves a rule (addition, or replacement of rule number `index`).
+/// With `reclassify`, the matched transactions categorized by hand go back to the rule.
+/// Returns the number of reclassified transactions.
 #[tauri::command(async)]
 pub fn save_category_rule(
     state: State<'_, AppState>,
@@ -219,8 +219,8 @@ pub fn save_category_rule(
     })
 }
 
-/// Boîte « À revoir » : nouvelles opérations à valider et règles proposées
-/// d'après les reclassements à la main.
+/// « À revoir » (to review) box: new transactions to approve and rules suggested
+/// from manual recategorizations.
 #[tauri::command(async)]
 pub fn operations_review(
     state: State<'_, AppState>,
@@ -245,20 +245,20 @@ pub fn operations_review(
     })
 }
 
-/// Valide des nouvelles opérations : leur catégorie automatique est la bonne.
+/// Approves new transactions: their automatic category is correct.
 #[tauri::command(async)]
 pub fn mark_operations_reviewed(state: State<'_, AppState>, ids: Vec<i64>) -> Result<()> {
     let today = chrono::Local::now().date_naive();
     state.with_store(|s| s.mark_operations_reviewed(&ids, today))
 }
 
-/// « Non merci » sur une règle proposée : elle ne revient pas.
+/// « Non merci » (no thanks) on a suggested rule: it doesn't come back.
 #[tauri::command(async)]
 pub fn dismiss_rule_suggestion(state: State<'_, AppState>, key: String) -> Result<()> {
     state.with_store(|s| s.dismiss_rule_suggestion(&key))
 }
 
-/// Catégorie personnalisée et nombre d'opérations qui la portent.
+/// Custom category and the number of transactions that carry it.
 #[derive(serde::Serialize)]
 pub struct CustomCategoryInfo {
     #[serde(flatten)]
@@ -266,7 +266,7 @@ pub struct CustomCategoryInfo {
     pub count: usize,
 }
 
-/// Catégories personnalisées (Réglages › Catégories et listes de catégories).
+/// Custom categories (Réglages › Catégories et listes de catégories).
 #[tauri::command(async)]
 pub fn custom_categories(state: State<'_, AppState>) -> Result<Vec<CustomCategoryInfo>> {
     state.with_reader(|s| {
@@ -281,8 +281,8 @@ pub fn custom_categories(state: State<'_, AppState>) -> Result<Vec<CustomCategor
     })
 }
 
-/// Crée (`id` absent) ou modifie une catégorie personnalisée ; `parent` est la
-/// clé de sa catégorie de rattachement (« depense:enfants »).
+/// Creates (`id` absent) or edits a custom category; `parent` is the
+/// key of its parent category (« depense:enfants »).
 #[tauri::command(async)]
 pub fn save_custom_category(
     state: State<'_, AppState>,
@@ -295,8 +295,8 @@ pub fn save_custom_category(
     state.with_store(|s| s.save_custom_category(id, &name, parent))
 }
 
-/// Supprime une catégorie personnalisée : ses opérations reviennent dans la
-/// catégorie parente. Rend le nombre d'opérations concernées.
+/// Deletes a custom category: its transactions go back to the
+/// parent category. Returns the number of affected transactions.
 #[tauri::command(async)]
 pub fn delete_custom_category(state: State<'_, AppState>, id: u32) -> Result<usize> {
     state.with_store(|s| s.delete_custom_category(id))

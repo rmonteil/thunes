@@ -1,8 +1,8 @@
 <script lang="ts">
   import SourceLink from "./SourceLink.svelte";
   import DateField from "./DateField.svelte";
-  // Assurance vie et PER : clause bénéficiaire et fiscalité au décès (990 I, 757 B).
-  // Vit dans l'écran Transmission : c'est la seule place où l'on modifie une clause.
+  // Life insurance and PER: beneficiary clause and taxation on death (990 I, 757 B).
+  // Lives in the Transmission screen: it is the only place where a clause is edited.
   import { tick } from "svelte";
   import {
     api, errorMessage,
@@ -51,14 +51,14 @@
   let contracts = $state<LifeContract[]>([]);
   let estimates = $state<InsuredEstimate[]>([]);
   let union = $state<Union | null>(null);
-  /** Personnes supposées prédécédées ou qui renoncent (simulation). */
+  /** People assumed to have predeceased or who waive their rights (simulation). */
   let absent = $state<number[]>([]);
   let error = $state("");
 
   interface Row { b: Beneficiary; pct: string; other: boolean }
   let edit = $state<{
     c: LifeContract; rows: Row[]; before: string; after: string; uc: string; error: string;
-    /** Modèle en attente de confirmation (il remplacerait la clause saisie). */
+    /** Template awaiting confirmation (it would replace the entered clause). */
     pending: "standard" | "dismembered" | null;
     initial: string; confirmClose: boolean;
   } | null>(null);
@@ -70,7 +70,7 @@
       contracts = r.contracts;
       estimates = r.estimates;
       union = r.couple_union;
-      // arrivée depuis la fiche d'un contrat : ouvre directement sa clause
+      // arriving from a contract's record: opens its clause directly
       if (nav.lifeClauseFor !== null) {
         const id = nav.lifeClauseFor;
         nav.lifeClauseFor = null;
@@ -86,10 +86,10 @@
     load();
   });
 
-  /** Le conjoint de « Moi », dont la fiche porte la situation du couple. */
+  /** The spouse of "Moi" (me), whose record holds the couple's situation. */
   const spouse = $derived(people.list.find((p) => !p.archived && p.relation === "conjoint"));
   const editCouple = () => spouse && openPerson(spouse.id);
-  /** Scénarios « après les deux décès » en dernier. */
+  /** "After both deaths" scenarios last. */
   const ordered = $derived([...estimates].sort((a, b) => Number(a.second_death_of !== null) - Number(b.second_death_of !== null)));
   const anchor = (est: InsuredEstimate) => `second-${est.second_death_of}-${est.insured_id}`;
 
@@ -99,7 +99,7 @@
   const benName = (b: Beneficiary) => (b.person_id !== null ? (personById(b.person_id)?.name ?? "?") : b.label);
   const isHeirs = (label: string) => /h[ée]ritier/i.test(label);
 
-  /** Toutes les personnes nommées dans une clause, pour simuler leur absence. */
+  /** Everyone named in a clause, to simulate their absence. */
   const named = $derived.by(() => {
     const ids = new Set<number>();
     for (const c of contracts) for (const b of c.beneficiaries) if (b.person_id !== null) ids.add(b.person_id);
@@ -119,7 +119,7 @@
     absent = absent.includes(id) ? absent.filter((x) => x !== id) : [...absent, id];
   }
 
-  /** Phrase lisible de la répartition, pour la légende et les lecteurs d'écran. */
+  /** Readable sentence describing the split, for the legend and screen readers. */
   function splitLabel(est: InsuredEstimate): string {
     const parts = est.beneficiaries.filter((b) => b.net_cents > 0).map((b) => `${keyName(b.key, b.name)} ${money0(b.net_cents)}`);
     if (est.duties_cents > 0) parts.push(`droits ${money0(est.duties_cents)}`);
@@ -127,9 +127,9 @@
     return parts.join(", ");
   }
 
-  // ----------------------------------------------------------- éditeur
+  // ----------------------------------------------------------- editor
 
-  /** Lien fiscal entre l'assuré et un bénéficiaire (relations définies par rapport à « Moi »). */
+  /** Tax relationship between the insured and a beneficiary (relationships defined relative to "Moi"). */
   function kinshipBetween(insured?: Person, b?: Person): Kinship {
     if (!insured || !b) return "autre";
     const [i, r] = [insured.relation, b.relation];
@@ -151,7 +151,7 @@
   const euros = (c: number | null) => (c === null ? "" : String(c / 100).replace(".", ","));
   const snapshot = () => JSON.stringify(edit ? [edit.c, edit.rows, edit.before, edit.after, edit.uc] : null);
 
-  // Brouillon de la clause en cours de modification (un par contrat).
+  // Draft of the clause being edited (one per contract).
   type ClauseDraft = { c: LifeContract; rows: Row[]; before: string; after: string; uc: string };
   const clauseKeeper = new DraftKeeper<ClauseDraft | null>({
     kind: () => `clause:${edit?.c.account_id ?? 0}`,
@@ -192,14 +192,14 @@
     });
   }
 
-  /** Change d'assuré ; si c'était le co-assuré, les deux s'échangent. */
+  /** Changes the insured; if it was the co-insured, the two are swapped. */
   function setInsured(id: number) {
     if (!edit) return;
     if (edit.c.co_insured_id === id) edit.c.co_insured_id = edit.c.insured_id;
     edit.c.insured_id = id;
   }
 
-  // Fermer ne perd rien : une clause modifiée reste en brouillon (« À reprendre »).
+  // Closing loses nothing: an edited clause stays as a draft ("À reprendre").
   function close(_force = false) {
     if (!edit) return;
     edit = null;
@@ -228,7 +228,7 @@
   }
   const problems = $derived(editRanks.map(rankStatus).filter((s) => !s.ok).map((s) => s.missing));
 
-  /** Répartit le rang à parts égales, droit par droit. */
+  /** Splits the rank into equal shares, right by right. */
   function equalize(rank: number) {
     if (!edit) return;
     const inRank = edit.rows.filter((r) => r.b.rank === rank);
@@ -270,7 +270,7 @@
   function removeRow(i: number) {
     if (!edit) return;
     edit.rows.splice(i, 1);
-    // renumérote les rangs sans trou
+    // renumbers the ranks without gaps
     const ranks = [...new Set(edit.rows.map((r) => r.b.rank))].sort((a, b) => a - b);
     for (const r of edit.rows) r.b.rank = ranks.indexOf(r.b.rank) + 1;
   }
@@ -290,7 +290,7 @@
     if (row.b.exemption === "organisme" || row.b.kinship !== "frere_soeur") row.b.exemption = "aucune";
   }
 
-  /** Applique un modèle, après confirmation s'il remplace une clause déjà saisie. */
+  /** Applies a template, after confirmation if it replaces a clause already entered. */
   async function template(kind: "standard" | "dismembered", confirmed = false) {
     if (!edit) return;
     if (edit.rows.length && !confirmed) return void (edit.pending = kind);
@@ -299,7 +299,7 @@
     else dismembered();
   }
 
-  /** Usufruit au conjoint, nue-propriété aux enfants ; à défaut enfants, à défaut héritiers. */
+  /** Usufruct (usufruit) to the spouse, bare ownership (nue-propriété) to the children; failing that, the children; failing that, the heirs. */
   function dismembered() {
     if (!edit) return;
     const insured = personById(edit.c.insured_id);
@@ -338,7 +338,7 @@
     if (uc !== null && !(uc >= 0 && uc <= 100)) return void (edit.error = "La part en unités de compte doit être comprise entre 0 et 100 %.");
     const before = edit.before.trim() ? parseEuros(edit.before) : null;
     const after = edit.after.trim() ? parseEuros(edit.after) : null;
-    // une seule des deux saisie : l'autre vaut 0
+    // only one of the two entered: the other counts as 0
     const manual = before !== null || after !== null;
     try {
       await api.saveLifeContract({
@@ -362,7 +362,7 @@
   const editEstimate = $derived(edit ? estimateOf(edit.c.account_id) : undefined);
   const insuredAge = $derived(edit ? ageOf(personById(edit.c.insured_id)?.birth_date ?? null) : null);
 
-  /** Couleur d'un bénéficiaire dans la barre de répartition. */
+  /** Colour of a beneficiary in the split bar. */
   const keyColor = (k: BeneficiaryKey) => (k.person_id !== null ? personColor(personById(k.person_id)) : "var(--series-8)");
   const stale = (d: string | null) => !d || new Date(d + "T00:00:00").getTime() < Date.now() - 5 * 365.25 * 86400e3;
   const kindLabel = (k: string, name: string) => {
@@ -621,7 +621,7 @@
         <li><b>Couples et contrats à deux.</b> Dénouement au premier décès, le capital est versé au décès de chacun ; au second décès, le contrat continue pour le survivant et n'est taxé qu'à son décès (le plus jeune est supposé survivre). Contrats non dénoués en communauté (ceux du conjoint, ou co-souscrits au second décès) : la moitié entre dans le partage civil (Praslicka) sans être taxée (réponse Ciot, 2016).</li>
         <li><b>Prélèvements sociaux et limites.</b> Au décès, 17,2 % sur les gains des unités de compte d'une assurance vie (estimés au prorata de la part en unités de compte), retenus avant les droits ; rien sur un PER. « Mes héritiers » est réparti selon les parts d'héritage : enfants à parts égales, conjoint marié pour un quart (exonéré). Non pris en compte : représentation, enfants du conjoint, parents et frères et sœurs héritiers sans enfant. L'assureur et le notaire font foi.</li>
       </ul>
-      <p class="small muted">Sources officielles : <SourceLink id="assurance_vie" /> <SourceLink id="succession_droits" /></p>
+      <p class="small muted">Sources officielles : <SourceLink id="assurance_vie" /> <SourceLink id="inheritance_tax" /></p>
     </details>
   {/if}
 </section>

@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Lignes d'un PEA ou d'un compte-titres (facultatives) : titres, quantités, PRU,
-  // cours automatiques, espèces, import des documents de la banque.
+  // Holdings of a PEA or a securities account (optional): securities, quantities, PRU (average cost),
+  // automatic prices, cash, import of the bank's documents.
   import { untrack } from "svelte";
   import { api, errorMessage, type Account, type LineChange, type ParsedLine, type PositionLine, type PositionsView, type SecImportPreview, type SecTx, type SecurityHit } from "./api";
   import { date, money, money0, moneyIn, parseEuros, signedMoney, today } from "./format";
@@ -17,9 +17,9 @@
   let error = $state("");
   let info = $state("");
   let refreshing = $state(false);
-  /** Section dépliée : toujours quand il y a des lignes (repliable seulement quand le compte n'en a pas). */
+  /** Section expanded: always when there are holdings (collapsible only when the account has none). */
   let open = $state(false);
-  /** État des cours, sous le titre de la section : date du dernier cours connu. */
+  /** Price status, below the section title: date of the latest known price. */
   const status = $derived.by(() => {
     if (!view?.lines.length) return "facultatif : la valeur suit les cours";
     if (refreshing) return "mise à jour des cours…";
@@ -33,7 +33,7 @@
     cashInput = view.cash_cents ? (view.cash_cents / 100).toFixed(2).replace(".", ",") : "";
   }
 
-  /** Cours du jour : une fois par jour au plus, sauf demande explicite. */
+  /** Today's prices: at most once a day, unless explicitly requested. */
   async function refreshQuotes(force: boolean) {
     refreshing = true;
     error = "";
@@ -70,7 +70,7 @@
     });
   });
 
-  // ------------------------------------------------------------ ajout d'une ligne
+  // ------------------------------------------------------------ add a holding
   let adding = $state(false);
   let query = $state("");
   let hits = $state<SecurityHit[]>([]);
@@ -125,7 +125,7 @@
     }
   }
 
-  // ------------------------------------------------------------ modifier une ligne
+  // ------------------------------------------------------------ edit a holding
   let editId = $state<number | null>(null);
   let editQty = $state("");
   let editPru = $state("");
@@ -184,7 +184,7 @@
     }
   }
 
-  // ------------------------------------------------------------ espèces
+  // ------------------------------------------------------------ cash
   let cashInput = $state("");
   let editCash = $state(false);
   async function saveCash() {
@@ -201,8 +201,8 @@
   }
 
   // ------------------------------------------------------------ import
-  // Lecture des documents hors de l'écran : on peut changer de page ou fermer la
-  // fiche, ce qui a été lu est gardé en brouillon et retrouvé ici.
+  // Documents are read off-screen: you can change page or close the
+  // record, what was read is kept as a draft and found here.
   const secKind = $derived(`securities:${account.id}`);
   const reading = $derived(isReading(secKind));
   let preview = $state<SecImportPreview | null>(null);
@@ -300,7 +300,7 @@
     c.before_qty === 0 ? `nouvelle ligne : ${qty(c.after_qty)}` : c.after_qty === 0 ? `${qty(c.before_qty)} → vendue en totalité` : `${qty(c.before_qty)} → ${qty(c.after_qty)}`;
   const TX_LABEL: Record<SecTx["kind"], string> = { achat: "Achat", vente: "Vente", dividende: "Dividende" };
 
-  // ------------------------------------------------------------ historique
+  // ------------------------------------------------------------ history
   let showTxs = $state(false);
   let txs = $state<SecTx[]>([]);
   async function toggleTxs() {
@@ -317,7 +317,7 @@
     onChanged();
   }
 
-  /** Curseur dans le champ dès son ouverture, et champ visible. */
+  /** Cursor in the field as soon as it opens, and field visible. */
   function focusNow(el: HTMLElement) {
     requestAnimationFrame(() => {
       el.focus();

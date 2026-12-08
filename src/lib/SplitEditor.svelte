@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Ventilation d'une opération sur plusieurs catégories, ouverte sous sa
-  // ligne dans Budget › Opérations. La première part prend le reste tant
-  // qu'on ne la modifie pas : on tape « 25 € de lampe », les courses font 95 €.
+  // Splitting a transaction across several categories, opened below its
+  // row in Budget › Opérations. The first share takes the remainder as long
+  // as it isn't edited: you type "25 € de lampe", the groceries come to 95 €.
   import { api, errorMessage, type OperationRow } from "./api";
   import Help from "./Help.svelte";
   import { OPS_HELP } from "./help";
@@ -24,7 +24,7 @@
       { euros: "", key: "", note: "" },
     ];
   }
-  // Données d'une ligne de la liste : lues une fois à l'ouverture.
+  // Data from a row of the list: read once on opening.
   // svelte-ignore state_referenced_locally
   let lines = $state<Line[]>(initial());
   // svelte-ignore state_referenced_locally
@@ -37,7 +37,7 @@
     return c === null ? null : Math.abs(c);
   };
   const others = $derived(lines.slice(1).reduce((t, l) => t + (cents(l.euros) ?? 0), 0));
-  /** Montant de chaque part, la première calculée tant qu'elle est automatique. */
+  /** Amount of each share, the first one computed as long as it is automatic. */
   const amounts = $derived(lines.map((l, i) => (i === 0 && firstAuto ? Math.max(0, total - others) : (cents(l.euros) ?? 0))));
   const left = $derived(total - amounts.reduce((t, a) => t + a, 0));
   const invalidAmount = $derived(lines.some((l, i) => !(i === 0 && firstAuto) && l.euros.trim() !== "" && cents(l.euros) === null));
@@ -67,13 +67,13 @@
       firstAuto = false;
     }
   }
-  /** Complète la part `i` avec ce qui reste (ou retire ce qui dépasse). */
+  /** Fills share `i` with what remains (or removes the excess). */
   function fillHere(i: number) {
     const cur = amounts[i];
     if (i === 0) firstAuto = false;
     lines[i].euros = fmt(Math.max(0, cur + left));
   }
-  /** Parts égales ; les centimes restants vont à la première part. */
+  /** Equal shares; the leftover cents go to the first share. */
   function equal() {
     const n = lines.length;
     const each = Math.floor(total / n);

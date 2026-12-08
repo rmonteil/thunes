@@ -1,4 +1,4 @@
-// Lignes de bourse : contrôle des codes ISIN et fiche « Lignes du portefeuille ».
+// Securities holdings: ISIN code validation and the "Lignes du portefeuille" (portfolio holdings) sheet.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -36,8 +36,8 @@ vi.mock("@tauri-apps/api/core", () => ({
 import { isinProblem, isinValid, parseNumber } from "../lib/securities";
 import Positions from "../lib/Positions.svelte";
 
-describe("codes ISIN", () => {
-  it("vérifie le chiffre de contrôle comme le cœur Rust", () => {
+describe("ISIN codes", () => {
+  it("checks the check digit like the Rust core", () => {
     expect(isinValid("FR0010315770")).toBe(true);
     expect(isinValid("US0378331005")).toBe(true);
     expect(isinValid("IE00B4L5Y983")).toBe(true);
@@ -49,7 +49,7 @@ describe("codes ISIN", () => {
   });
 });
 
-describe("lignes du portefeuille", () => {
+describe("portfolio holdings", () => {
   let app: ReturnType<typeof mount> | undefined;
   afterEach(() => {
     if (app) unmount(app);
@@ -57,7 +57,7 @@ describe("lignes du portefeuille", () => {
     calls.length = 0;
   });
 
-  it("affiche les lignes, puis ajoute un titre trouvé par son nom", async () => {
+  it("shows the holdings, then adds a security found by name", async () => {
     vi.useFakeTimers();
     const target = document.body.appendChild(document.createElement("div"));
     const account = { id: 1, name: "PEA", institution: "BoursoBank", kind: "pea", currency: "EUR", archived: false, created_at: "", link_id: null };
@@ -68,7 +68,7 @@ describe("lignes du portefeuille", () => {
     expect(target.textContent?.replace(/\s/g, " ")).toContain("1 000 × 6,00");
     expect(calls.some((c) => c.cmd === "quotes_refresh")).toBe(true);
 
-    // Le bouton d'ajout est dans le titre de la section « Portefeuille ».
+    // The add button is in the title of the "Portefeuille" section.
     expect(target.querySelector(".sheet-title")?.textContent).toBe("Portefeuille");
     expect(target.textContent).toContain("Espèces");
     [...target.querySelectorAll<HTMLButtonElement>(".sheet-actions button")].find((b) => b.textContent?.includes("+ Ligne"))!.click();

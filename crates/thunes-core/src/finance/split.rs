@@ -1,14 +1,14 @@
-//! Ventilation d'une opération sur plusieurs catégories.
+//! Splitting a transaction across several categories.
 //!
-//! Deux sources, une seule mécanique :
-//! - la ventilation saisie à la main sur une opération (parts en euros, la
-//!   somme vaut exactement le montant de l'opération) ;
-//! - la ventilation d'une règle (« Carrefour : 30 % Maison, le reste en
-//!   Alimentation »), appliquée à chaque opération que la règle trouve.
+//! Two sources, a single mechanism:
+//! - the split entered by hand on a transaction (shares in euros, the sum
+//!   equals exactly the transaction amount);
+//! - a rule's split ("Carrefour: 30 % Home, the rest in Groceries"),
+//!   applied to every transaction the rule matches.
 //!
-//! [`expand_splits`] remplace chaque opération ventilée par ses parts, chacune
-//! avec sa catégorie : budget, dépenses, compte commun, revenus passifs et
-//! prévisions lisent ainsi les parts sans rien savoir de la ventilation.
+//! [`expand_splits`] replaces each split transaction with its shares, each
+//! with its own category: budget, expenses, joint account, passive income and
+//! forecasts thus read the shares without knowing anything about the split.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,49 +16,49 @@ use super::categorize::{Categorizer, OpCategory, Operation, Rule};
 use crate::error::{Error, Result};
 use crate::model::Cents;
 
-/// Nombre maximum de parts d'une opération (au-delà, c'est une erreur de saisie).
+/// Maximum number of shares of a transaction (beyond that, it's an input error).
 pub const MAX_PARTS: usize = 20;
 
-/// Une part d'une opération ventilée.
+/// One share of a split transaction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SplitPart {
-    /// Montant signé, du même signe que l'opération.
+    /// Signed amount, with the same sign as the transaction.
     pub amount_cents: Cents,
     pub category: OpCategory,
-    /// Catégorie personnalisée rangée sous `category`.
+    /// Custom category filed under `category`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom: Option<u32>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
 }
 
-/// Part découpée par une règle : un pourcentage ou un montant fixe.
-/// Le reste de l'opération va dans la catégorie principale de la règle.
+/// Share carved out by a rule: a percentage or a fixed amount.
+/// The rest of the transaction goes to the rule's main category.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuleShare {
     pub category: OpCategory,
-    /// Catégorie personnalisée rangée sous `category`.
+    /// Custom category filed under `category`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom: Option<u32>,
-    /// Pourcentage du montant (0 à 100, exclus 0).
+    /// Percentage of the amount (0 to 100, 0 excluded).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub percent: Option<f64>,
-    /// Montant fixe en centimes, positif (le signe suit l'opération).
+    /// Fixed amount in cents, positive (the sign follows the transaction).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount_cents: Option<Cents>,
 }
 
-/// Repère d'une part produite par [`expand_splits`].
+/// Marker of a share produced by [`expand_splits`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SplitInfo {
-    /// Rang de la part (0 = première).
+    /// Index of the share (0 = first).
     pub index: u16,
-    /// Montant total de l'opération d'origine.
+    /// Total amount of the original transaction.
     pub total_cents: Cents,
 }
 
-/// Vérifie une ventilation saisie : au moins deux parts, non nulles, du signe
-/// de l'opération, dont la somme vaut exactement le montant.
+/// Checks an entered split: at least two non-zero shares, with the sign of
+/// the transaction, whose sum equals exactly the amount.
 pub fn validate_parts(total: Cents, parts: &[SplitPart]) -> Result<()> {
     let bad = |m: String| Err(Error::Invalid(m));
     if parts.len() < 2 {
@@ -77,12 +77,12 @@ pub fn validate_parts(total: Cents, parts: &[SplitPart]) -> Result<()> {
         .iter()
         .any(|p| p.amount_cents.signum() != total.signum())
     {
-        let sens = if total < 0 {
+        let direction = if total < 0 {
             "des sorties"
         } else {
             "des entrées"
         };
-        return bad(format!("toutes les parts sont {sens}, comme l'opération"));
+        return bad(format!("toutes les parts sont {direction}, comme l'opération"));
     }
     let sum: Cents = parts.iter().map(|p| p.amount_cents).sum();
     if sum != total {
@@ -101,7 +101,7 @@ fn euros(c: Cents) -> String {
     if c < 0 { format!("-{s}") } else { s }
 }
 
-/// Vérifie les parts d'une règle.
+/// Checks a rule's shares.
 pub fn validate_shares(shares: &[RuleShare]) -> Result<()> {
     let bad = |m: &str| Err(Error::Invalid(m.into()));
     if shares.len() > MAX_PARTS {
@@ -123,9 +123,9 @@ pub fn validate_shares(shares: &[RuleShare]) -> Result<()> {
     Ok(())
 }
 
-/// Parts d'une opération de montant `total` selon une règle : d'abord les
-/// montants fixes, puis les pourcentages, et le reste dans `rest`.
-/// Les parts nulles sont omises ; la somme vaut toujours `total`.
+/// Shares of a transaction of amount `total` according to a rule: first the
+/// fixed amounts, then the percentages, and the rest in `rest`.
+/// Zero shares are omitted; the sum always equals `total`.
 pub fn share_amounts(
     total: Cents,
     shares: &[RuleShare],
@@ -137,8 +137,8 @@ pub fn share_amounts(
         .collect()
 }
 
-/// Comme [`share_amounts`], avec la catégorie personnalisée de chaque part
-/// (deux parts ne fusionnent que si elles ont la même catégorie personnalisée).
+/// Like [`share_amounts`], with the custom category of each share
+/// (two shares are merged only if they have the same custom category).
 pub fn share_amounts_custom(
     total: Cents,
     shares: &[RuleShare],
@@ -176,11 +176,11 @@ pub fn share_amounts_custom(
         .collect()
 }
 
-/// Remplace chaque opération ventilée (à la main, ou par une règle à parts)
-/// par ses parts, chacune avec sa catégorie fixée.
+/// Replaces each split transaction (by hand, or by a rule with shares)
+/// with its shares, each with its category set.
 ///
-/// Une catégorie choisie à la main l'emporte sur la ventilation d'une règle,
-/// comme sur sa catégorie.
+/// A category chosen by hand wins over a rule's split, as it does over the
+/// rule's category.
 pub fn expand_splits(ops: Vec<Operation>, rules: &[Rule]) -> Vec<Operation> {
     let with_shares = rules.iter().any(|r| !r.shares.is_empty());
     let cat = with_shares.then(|| Categorizer::new(rules));
@@ -223,9 +223,9 @@ mod tests {
     use crate::finance::profile::ExpenseKind;
     use chrono::NaiveDate;
 
-    const ALIM: OpCategory = OpCategory::Depense(ExpenseKind::Alimentation);
-    const MAISON: OpCategory = OpCategory::Depense(ExpenseKind::Logement);
-    const LOISIRS: OpCategory = OpCategory::Depense(ExpenseKind::Loisirs);
+    const GROCERIES: OpCategory = OpCategory::Expense(ExpenseKind::Groceries);
+    const HOUSING: OpCategory = OpCategory::Expense(ExpenseKind::Housing);
+    const LEISURE: OpCategory = OpCategory::Expense(ExpenseKind::Leisure);
 
     fn part(a: Cents, c: OpCategory) -> SplitPart {
         SplitPart {
@@ -251,57 +251,57 @@ mod tests {
 
     #[test]
     fn parts_must_add_up() {
-        assert!(validate_parts(-5000, &[part(-3000, ALIM), part(-2000, MAISON)]).is_ok());
-        let e = validate_parts(-5000, &[part(-3000, ALIM), part(-1000, MAISON)])
+        assert!(validate_parts(-5000, &[part(-3000, GROCERIES), part(-2000, HOUSING)]).is_ok());
+        let e = validate_parts(-5000, &[part(-3000, GROCERIES), part(-1000, HOUSING)])
             .unwrap_err()
             .to_string();
         assert!(e.contains("il reste -10,00 €"), "{e}");
-        assert!(validate_parts(-5000, &[part(-5000, ALIM)]).is_err());
-        assert!(validate_parts(-5000, &[part(-6000, ALIM), part(1000, MAISON)]).is_err());
-        assert!(validate_parts(-5000, &[part(-5000, ALIM), part(0, MAISON)]).is_err());
+        assert!(validate_parts(-5000, &[part(-5000, GROCERIES)]).is_err());
+        assert!(validate_parts(-5000, &[part(-6000, GROCERIES), part(1000, HOUSING)]).is_err());
+        assert!(validate_parts(-5000, &[part(-5000, GROCERIES), part(0, HOUSING)]).is_err());
     }
 
     #[test]
     fn rule_shares_cover_the_whole_amount() {
-        // 30 % maison, le reste alimentation, sur 100,01 € : rien ne se perd à l'arrondi.
+        // 30 % home, the rest groceries, on €100.01: nothing is lost to rounding.
         let shares = [RuleShare {
-            category: MAISON,
+            category: HOUSING,
             custom: None,
             percent: Some(30.0),
             amount_cents: None,
         }];
-        let v = share_amounts(-10001, &shares, ALIM);
-        assert_eq!(v, vec![(-3000, MAISON), (-7001, ALIM)]);
-        // Montant fixe d'abord, pourcentage sur le reste.
+        let v = share_amounts(-10001, &shares, GROCERIES);
+        assert_eq!(v, vec![(-3000, HOUSING), (-7001, GROCERIES)]);
+        // Fixed amount first, percentage on the rest.
         let shares = [
             RuleShare {
-                category: LOISIRS,
+                category: LEISURE,
                 custom: None,
                 percent: None,
                 amount_cents: Some(1000),
             },
             RuleShare {
-                category: MAISON,
+                category: HOUSING,
                 custom: None,
                 percent: Some(50.0),
                 amount_cents: None,
             },
         ];
         assert_eq!(
-            share_amounts(-5000, &shares, ALIM),
-            vec![(-1000, LOISIRS), (-2000, MAISON), (-2000, ALIM)]
+            share_amounts(-5000, &shares, GROCERIES),
+            vec![(-1000, LEISURE), (-2000, HOUSING), (-2000, GROCERIES)]
         );
-        // Montant fixe plus grand que l'opération : plafonné, pas de part négative.
+        // Fixed amount larger than the transaction: capped, no negative share.
         let shares = [RuleShare {
-            category: LOISIRS,
+            category: LEISURE,
             custom: None,
             percent: None,
             amount_cents: Some(9000),
         }];
-        assert_eq!(share_amounts(-5000, &shares, ALIM), vec![(-5000, LOISIRS)]);
+        assert_eq!(share_amounts(-5000, &shares, GROCERIES), vec![(-5000, LEISURE)]);
         assert!(
             validate_shares(&[RuleShare {
-                category: LOISIRS,
+                category: LEISURE,
                 custom: None,
                 percent: Some(120.0),
                 amount_cents: None
@@ -310,7 +310,7 @@ mod tests {
         );
         assert!(
             validate_shares(&[RuleShare {
-                category: LOISIRS,
+                category: LEISURE,
                 custom: None,
                 percent: Some(10.0),
                 amount_cents: Some(3)
@@ -321,18 +321,18 @@ mod tests {
 
     #[test]
     fn expands_manual_and_rule_splits() {
-        let mut rule = Rule::contains("CARREFOUR", ALIM);
-        rule.kind = MatchKind::Contient;
+        let mut rule = Rule::contains("CARREFOUR", GROCERIES);
+        rule.kind = MatchKind::Contains;
         rule.shares = vec![RuleShare {
-            category: MAISON,
+            category: HOUSING,
             custom: None,
             percent: Some(25.0),
             amount_cents: None,
         }];
         let mut manual = op("FNAC", -5000);
-        manual.splits = vec![part(-3000, LOISIRS), part(-2000, MAISON)];
+        manual.splits = vec![part(-3000, LEISURE), part(-2000, HOUSING)];
         let mut forced = op("CARREFOUR MARKET", -2000);
-        forced.category = Some(LOISIRS);
+        forced.category = Some(LEISURE);
         let ops = vec![
             op("CARREFOUR MARKET", -8000),
             manual,
@@ -354,12 +354,12 @@ mod tests {
         assert_eq!(
             v,
             vec![
-                ("CARREFOUR MARKET", -2000, Some(MAISON), Some(0)),
-                ("CARREFOUR MARKET", -6000, Some(ALIM), Some(1)),
-                ("FNAC", -3000, Some(LOISIRS), Some(0)),
-                ("FNAC", -2000, Some(MAISON), Some(1)),
-                // Catégorie choisie à la main : la règle ne ventile pas.
-                ("CARREFOUR MARKET", -2000, Some(LOISIRS), None),
+                ("CARREFOUR MARKET", -2000, Some(HOUSING), Some(0)),
+                ("CARREFOUR MARKET", -6000, Some(GROCERIES), Some(1)),
+                ("FNAC", -3000, Some(LEISURE), Some(0)),
+                ("FNAC", -2000, Some(HOUSING), Some(1)),
+                // Category chosen by hand: the rule does not split.
+                ("CARREFOUR MARKET", -2000, Some(LEISURE), None),
                 ("SNCF", -4000, None, None),
             ]
         );

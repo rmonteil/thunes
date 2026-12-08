@@ -1,14 +1,14 @@
 import type { Valuation } from "./api";
 
-/** Source des lignes dont la valeur est estimée par Thunes (versement sans valeur connue). */
+/** Source of rows whose value is estimated by Thunes (contribution with no known value). */
 export const ESTIMATED_SOURCE = "versement";
 
 export const isEstimated = (v: Pick<Valuation, "source">) => v.source === ESTIMATED_SOURCE;
 
-/** Lignes triées du plus ancien au plus récent (l'API les donne dans l'autre sens). */
+/** Rows sorted from oldest to newest (the API returns them the other way round). */
 const chrono = (vals: Valuation[]) => [...vals].sort((a, b) => a.date.localeCompare(b.date));
 
-/** Total versé connu à une date (dernière ligne renseignée jusqu'à elle), ou null. */
+/** Known total contributed at a date (last filled-in row up to it), or null. */
 export function investedAt(vals: Valuation[], date: string, excludeId?: number): number | null {
   let out: number | null = null;
   for (const v of chrono(vals)) {
@@ -18,7 +18,7 @@ export function investedAt(vals: Valuation[], date: string, excludeId?: number):
   return out;
 }
 
-/** Lignes voisines (avant / après `date`) qui ont un total versé. */
+/** Neighbouring rows (before / after `date`) that have a total contributed. */
 export function investedNeighbours(vals: Valuation[], date: string, excludeId?: number) {
   const rows = chrono(vals).filter((v) => v.id !== excludeId && v.invested_cents !== null);
   const pick = (v: Valuation | undefined) => (v ? { date: v.date, invested: v.invested_cents! } : null);
@@ -28,14 +28,14 @@ export function investedNeighbours(vals: Valuation[], date: string, excludeId?: 
   };
 }
 
-/** Première baisse du total versé, signe d'un versement du jour saisi à la place du cumul. */
+/** First drop in the total contributed, a sign that a single day's contribution was entered instead of the running total. */
 export function firstDrop(vals: Valuation[]): { before: Valuation; at: Valuation } | null {
   const rows = chrono(vals).filter((v) => v.invested_cents !== null);
   for (let i = 1; i < rows.length; i++) if (rows[i].invested_cents! < rows[i - 1].invested_cents!) return { before: rows[i - 1], at: rows[i] };
   return null;
 }
 
-/** Ce que donnerait l'addition des versements, pour les lignes qui changent. */
+/** What summing up the contributions would give, for the rows that change. */
 export function cumulatePreview(vals: Valuation[]): { v: Valuation; from: number; to: number }[] {
   let sum = 0;
   const out: { v: Valuation; from: number; to: number }[] = [];

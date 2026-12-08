@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Une ligne de « À faire » : quoi, pourquoi ça compte, où le faire. L'action
-  // vient d'abord ; « C'est fait » (échéance) ou « Ne me concerne pas » ensuite.
+  // One « À faire » (to-do) row: what, why it matters, where to do it. The action
+  // comes first; « C'est fait » (deadline) or « Ne me concerne pas » after.
   import type { DataGap, GapFix } from "./api";
   import { WEIGHTS, quietHoles } from "./gaps.svelte";
   import { date } from "./format";

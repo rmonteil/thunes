@@ -1,8 +1,8 @@
-//! Guide de la déclaration de revenus (Revenus et impôt › Mon impôt) : rassemble
-//! ce que Thunes sait de l'année (bulletins, factures, PER, loyers, dividendes,
-//! cryptos, comptes, opérations, foyer) et le passe au moteur
-//! `thunes_core::salary::declaration`. Les cases cochées (« c'est fait ») sont
-//! gardées par année dans le réglage `declaration_checks`, sans migration.
+//! Income tax return guide (Revenus et impôt › Mon impôt): gathers
+//! what Thunes knows about the year (payslips, invoices, PER, rent, dividends,
+//! crypto, accounts, transactions, household) and passes it to the
+//! `thunes_core::salary::declaration` engine. Ticked boxes (« c'est fait », "done") are
+//! kept per year in the `declaration_checks` setting, without migration.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -26,8 +26,8 @@ use thunes_core::{Result, Store};
 use crate::AppState;
 
 const CHECKS_KEY: &str = "declaration_checks";
-/// Opérations corrigées dans le guide : id → case choisie (`null` = comptée
-/// nulle part). Sans migration ; une opération supprimée laisse une entrée inerte.
+/// Transactions corrected in the guide: id → chosen box (`null` = counted
+/// nowhere). Without migration; a deleted transaction leaves an inert entry.
 const OPS_KEY: &str = "declaration_ops";
 
 type OpChoices = BTreeMap<i64, Option<Bucket>>;
@@ -50,8 +50,8 @@ fn checks(s: &Store) -> Result<Checks> {
         .unwrap_or_default())
 }
 
-/// Libellé bancaire lisible : sans « PRLV », « CARTE », dates ni numéros,
-/// en minuscules avec majuscules initiales (« Restos du Coeur »).
+/// Readable bank label: without « PRLV », « CARTE », dates or numbers,
+/// in lowercase with initial capitals (« Restos du Coeur »).
 fn short(label: &str) -> String {
     const NOISE: &[&str] = &[
         "PRLV",
@@ -121,7 +121,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
     let w = |id: i64| weights.get(&id).copied().unwrap_or(0.0);
     let in_year = |d: NaiveDate| d.year() == year;
 
-    // Plafonds et versements PER de l'année déclarée.
+    // PER ceilings and contributions for the declared year.
     let ind = crate::finance::indicators_for(s, scope, at)?;
     let slips = s.list_payslips()?;
     let activities = s.list_activities()?;
@@ -151,7 +151,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                     activity: a.name.clone(),
                     regime: a.regime,
                     liberatoire: a.liberatoire,
-                    ca_cents: invoices
+                    revenue_cents: invoices
                         .iter()
                         .filter(|i| i.activity_id == a.id && i.paid_on.is_some_and(in_year))
                         .map(|i| i.amount_ht_cents)
@@ -160,7 +160,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                 .collect();
             let pension = retirement
                 .get(&p.id)
-                .is_some_and(|r| r.status == thunes_core::retirement::Status::Retraite)
+                .is_some_and(|r| r.status == thunes_core::retirement::Status::Retired)
                 || profile
                     .incomes
                     .iter()
@@ -173,20 +173,20 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                 pension,
                 per_paid_cents: per.map_or(0, |c| c.paid_this_year_cents),
                 per_ceiling_cents: per.map(|c| c.ceiling_cents),
-                // 70 ans jugés sur l'année des versements, pas à la date du jour.
+                // Age 70 assessed on the year of the contributions, not on today's date.
                 per_too_old: p.birth_date.is_some_and(|b| b.year() + 70 < year),
                 per_turns_70: p.birth_date.is_some_and(|b| b.year() + 70 == year),
                 birth_date: p.birth_date,
                 micro,
-                real_regime: acts.iter().any(|a| a.regime == Regime::Reel),
+                real_regime: acts.iter().any(|a| a.regime == Regime::Real),
             }
         })
         .collect();
 
-    // Enfants : à charge (comptés dans les parts) s'ils ont moins de 21 ans et vivent au foyer.
+    // Children: dependent (counted in the tax shares) if under 21 and living in the household.
     let children: Vec<Child> = people
         .iter()
-        .filter(|p| p.relation == Relation::Enfant && !p.archived && p.death_date.is_none())
+        .filter(|p| p.relation == Relation::Child && !p.archived && p.death_date.is_none())
         .map(|p| Child {
             person_id: p.id,
             name: p.name.clone(),
@@ -198,12 +198,12 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         })
         .collect();
     let has_partner = people.iter().any(|p| {
-        p.relation == Relation::Conjoint && p.in_household && p.death_date.is_none() && !p.archived
+        p.relation == Relation::Spouse && p.in_household && p.death_date.is_none() && !p.archived
     });
-    let concubins = has_partner && s.couple_union()? == Some(Union::Concubin);
+    let cohabiting = has_partner && s.couple_union()? == Some(Union::Cohabiting);
     let single_parent = ht.estimate.as_ref().is_some_and(|e| e.single_parent);
 
-    // Opérations de l'année, sur les comptes du périmètre.
+    // The year's transactions, on the accounts in the scope.
     let (ids, ops): (Vec<i64>, Vec<_>) = s
         .operations_with_ids_since(NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or(today))?
         .into_iter()
@@ -239,7 +239,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         };
         let bucket = match choices.get(&id) {
             Some(chosen) => {
-                // Une opération ventilée n'est montrée qu'une fois.
+                // A split transaction is shown only once.
                 if corrections.last().is_none_or(|x| x.op.id != id) {
                     corrections.push(Correction {
                         op: op(chosen.is_some()),
@@ -247,15 +247,15 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                         chosen: *chosen,
                     });
                 }
-                // Une case de dépense ne prend pas un crédit, ni l'inverse.
+                // An expense box doesn't take a credit, nor the reverse.
                 chosen.filter(|b| b.is_income() == (o.amount_cents > 0))
             }
             None => detected,
         };
         if o.amount_cents > 0
             && bucket.is_none()
-            && *c != OpCategory::Interne
-            && *c != OpCategory::Epargne
+            && *c != OpCategory::Internal
+            && *c != OpCategory::Savings
             && foreign_ids.contains(&o.account_id)
             && thunes_core::finance::categorize::normalize(&label).contains("INTERET")
         {
@@ -265,11 +265,11 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
             continue;
         };
         match b {
-            Bucket::EmploiDomicile => {
+            Bucket::HomeHelp => {
                 home_help_advance |= thunes_core::finance::categorize::normalize(&label)
                     .contains("AVANCE IMMEDIATE");
             }
-            Bucket::Dons if decl::is_aid_charity(&label) => aid += amount,
+            Bucket::Donations if decl::is_aid_charity(&label) => aid += amount,
             _ => {}
         }
         let by_user = choices.contains_key(&id);
@@ -277,17 +277,17 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
     }
     let mut take = |b: Bucket| spent.remove(&b).unwrap_or_default();
     let (donations, home_help, childcare) = (
-        take(Bucket::Dons),
-        take(Bucket::EmploiDomicile),
-        take(Bucket::GardeEnfant),
+        take(Bucket::Donations),
+        take(Bucket::HomeHelp),
+        take(Bucket::Childcare),
     );
     let (alimony, alimony_received, union_dues) = (
-        take(Bucket::PensionAlimentaire),
-        take(Bucket::PensionRecue),
-        take(Bucket::Syndicat),
+        take(Bucket::AlimonyPaid),
+        take(Bucket::AlimonyReceived),
+        take(Bucket::UnionDues),
     );
 
-    // Loyers de l'année (mêmes chiffres que Revenus du patrimoine) et intérêts d'emprunt des biens loués.
+    // The year's rent (same figures as Revenus du patrimoine) and loan interest on rented properties.
     let passive = crate::passive::report_for(s, scope, today)?;
     let rents_cents = passive
         .years
@@ -298,7 +298,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
     let rentals: Vec<Rental> = s
         .list_properties()?
         .iter()
-        .filter(|p| p.usage == Usage::Locatif && w(p.account_id) > 0.0)
+        .filter(|p| p.usage == Usage::Rental && w(p.account_id) > 0.0)
         .map(|p| {
             let rows: Vec<_> = p
                 .loans
@@ -320,7 +320,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         })
         .collect();
 
-    // Dividendes et coupons bruts sur compte-titres (le PEA n'a rien à déclarer).
+    // Gross dividends and coupons on a securities account (the PEA has nothing to declare).
     let kind_of: HashMap<i64, (AccountKind, bool)> = accounts
         .iter()
         .map(|a| {
@@ -338,13 +338,13 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         if *kind != AccountKind::Cto || w(t.account_id) <= 0.0 {
             continue;
         }
-        if t.kind == TxKind::Vente {
+        if t.kind == TxKind::Sell {
             if *foreign {
                 foreign_sales += 1;
             }
             continue;
         }
-        if t.kind != TxKind::Dividende {
+        if t.kind != TxKind::Dividend {
             continue;
         }
         let gross = (t.gross_cents.unwrap_or(t.net_cents + t.tax_cents) as f64 * w(t.account_id))
@@ -356,7 +356,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         }
     }
 
-    // Cryptos : plus-values de l'année et plateformes étrangères (3916-bis).
+    // Crypto: the year's capital gains and foreign platforms (3916-bis).
     let (crypto, mut platforms) = match crate::crypto::compute(s) {
         Ok((report, _)) => (
             report
@@ -366,7 +366,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                 .map(|y| CryptoYear {
                     gain_cents: y.box_3an_cents,
                     loss_cents: y.box_3bn_cents,
-                    cessions: y.cessions.len(),
+                    disposals: y.cessions.len(),
                     exempt: y.exempt,
                 }),
             report
@@ -394,7 +394,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
             platforms.push(name.clone());
         }
     }
-    // Comptes fermés dans l'année : ils se déclarent aussi.
+    // Accounts closed during the year: they must be declared too.
     let declared = |a: &&thunes_core::model::Account| {
         (!a.archived || active_ids.contains(&a.id)) && w(a.id) > 0.0
     };
@@ -404,11 +404,11 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         .filter(|a| {
             !matches!(
                 a.kind,
-                AccountKind::Crypto | AccountKind::Immobilier | AccountKind::Credit
+                AccountKind::Crypto | AccountKind::RealEstate | AccountKind::Credit
             )
         })
-        // Un compte en devise est presque toujours tenu à l'étranger (Wise, Revolut…) :
-        // en cas de doute, le déclarer ne coûte rien.
+        // A foreign-currency account is almost always held abroad (Wise, Revolut…):
+        // when in doubt, declaring it costs nothing.
         .filter(|a| {
             decl::is_foreign_bank(&a.institution, &a.name) || decl::is_foreign_currency(&a.currency)
         })
@@ -431,7 +431,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         estimate: ht.estimate,
         declarants,
         children,
-        concubins,
+        cohabiting: cohabiting,
         single_parent,
         rents_cents,
         rents_from_budget,
@@ -459,7 +459,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
             AccountKind::LivretJeune,
         ]),
         holds_pea: holds(&[AccountKind::Pea, AccountKind::PeaPme]),
-        holds_life_insurance: holds(&[AccountKind::AssuranceVie]),
+        holds_life_insurance: holds(&[AccountKind::LifeInsurance]),
     })
 }
 
@@ -479,9 +479,9 @@ pub fn declaration_guide(state: State<'_, AppState>, scope: Option<Scope>) -> Re
     state.with_reader(|s| guide_for(s, &scope.unwrap_or_default(), Local::now().date_naive()))
 }
 
-/// Corrige une opération dans le guide : `bucket` = identifiant de la ligne où
-/// la compter, `"aucune"` pour ne la compter nulle part, `null` pour revenir à
-/// ce que Thunes repère tout seul.
+/// Corrects a transaction in the guide: `bucket` = identifier of the line where
+/// to count it, `"aucune"` to count it nowhere, `null` to go back to
+/// what Thunes detects on its own.
 #[tauri::command(async)]
 pub fn declaration_set_op(
     state: State<'_, AppState>,
@@ -507,7 +507,7 @@ fn set_op(s: &Store, id: i64, bucket: Option<&str>) -> Result<()> {
     s.set_setting(OPS_KEY, &serde_json::to_string(&c).unwrap_or_default())
 }
 
-/// Coche ou décoche une case du guide (« c'est fait ») pour l'année du guide.
+/// Ticks or unticks a guide box (« c'est fait », "done") for the guide's year.
 #[tauri::command(async)]
 pub fn declaration_check(state: State<'_, AppState>, id: String, done: bool) -> Result<()> {
     let year = decl::guide_year(Local::now().date_naive());
@@ -546,10 +546,10 @@ mod tests {
         }
     }
 
-    /// Le péage n'est plus une cotisation syndicale ; une opération retirée ou
-    /// déplacée suit ton choix, et « Annuler » rend la main à Thunes.
+    /// The motorway toll is no longer a union due; a removed or
+    /// moved transaction follows your choice, and « Annuler » (undo) hands control back to Thunes.
     #[test]
-    fn peage_ignore_et_corrections_memorisees() {
+    fn toll_ignored_and_corrections_remembered() {
         let dir = tempfile::tempdir().unwrap();
         let paths = VaultPaths::in_dir(dir.path());
         let s = Store::create(&paths, "test1234").unwrap();
@@ -557,7 +557,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Compte courant".into(),
                 institution: "BoursoBank".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         s.save_bank_operations(
@@ -575,7 +575,7 @@ mod tests {
         assert_eq!(inp.union_dues.total_cents, 15_00);
         assert_eq!(inp.union_dues.ops.len(), 1);
         let cfdt = inp.union_dues.ops[0].id;
-        let menage = s
+        let housekeeping = s
             .operations_with_ids_since(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap())
             .unwrap()
             .into_iter()
@@ -583,20 +583,20 @@ mod tests {
             .unwrap()
             .0;
 
-        // Retirée de la ligne : comptée nulle part, montrée dans les corrections.
+        // Removed from the line: counted nowhere, shown in the corrections.
         set_op(&s, cfdt, Some("aucune")).unwrap();
-        // Ajoutée à la main dans l'emploi à domicile.
-        set_op(&s, menage, Some("emploi_domicile")).unwrap();
+        // Added by hand to household employment.
+        set_op(&s, housekeeping, Some("emploi_domicile")).unwrap();
         let inp = inputs_for(&s, &scope, today).unwrap();
         assert_eq!(inp.union_dues.total_cents, 0);
         assert_eq!(inp.home_help.total_cents, 60_00);
         assert!(inp.home_help.ops[0].by_user);
         assert_eq!(inp.corrections.len(), 2);
         let c = inp.corrections.iter().find(|c| c.op.id == cfdt).unwrap();
-        assert_eq!((c.detected, c.chosen), (Some(Bucket::Syndicat), None));
+        assert_eq!((c.detected, c.chosen), (Some(Bucket::UnionDues), None));
 
-        // Une dépense ne va pas dans la pension reçue (un crédit).
-        set_op(&s, menage, Some("pension_recue")).unwrap();
+        // An expense doesn't go into alimony received (a credit).
+        set_op(&s, housekeeping, Some("pension_recue")).unwrap();
         assert_eq!(
             inputs_for(&s, &scope, today)
                 .unwrap()
@@ -604,11 +604,11 @@ mod tests {
                 .total_cents,
             0
         );
-        assert!(set_op(&s, menage, Some("inconnue")).is_err());
+        assert!(set_op(&s, housekeeping, Some("inconnue")).is_err());
 
-        // Annuler : retour à ce que Thunes repère.
+        // Undo: back to what Thunes detects.
         set_op(&s, cfdt, None).unwrap();
-        set_op(&s, menage, None).unwrap();
+        set_op(&s, housekeeping, None).unwrap();
         let inp = inputs_for(&s, &scope, today).unwrap();
         assert_eq!(inp.union_dues.total_cents, 15_00);
         assert_eq!(inp.home_help.total_cents, 0);

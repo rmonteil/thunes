@@ -53,7 +53,7 @@
   let properties = $state<Property[]>([]);
   const propertyOf = (a: Account | null) => (a ? properties.find((p) => p.account_id === a.id) ?? null : null);
   let error = $state("");
-  /** Tous les comptes, hors filtre (imports, donations). */
+  /** All accounts, unfiltered (imports, gifts). */
   let allAccounts = $state<Account[]>([]);
   let syncing = $state(false);
   let syncNote = $state("");
@@ -64,20 +64,20 @@
   let addMenu = $state(false);
   let palette = $state(false);
   /**
-   * Change à chaque modification des données (saisie, synchro, import…) : les écrans
-   * le reçoivent en `version` et rechargent leurs chiffres. On ne les recrée pas
-   * (`{#key}`) : cela fermait les panneaux ouverts et effaçait la saisie en cours.
+   * Changes on every data modification (input, sync, import…): screens
+   * receive it as `version` and reload their figures. We don't recreate them
+   * (`{#key}`): that used to close open panels and erase the input in progress.
    */
   let dataVersion = $state(0);
 
-  // Le menu décrit le foyer, pas le filtre : un compte joint vu une fois le reste,
-  // même quand on filtre sur une personne ou une catégorie.
+  // The menu describes the household, not the filter: a joint account seen once stays seen,
+  // even when filtering on a person or a category.
   let jointSeen = $state(false);
   $effect(() => {
     if ((data?.accounts ?? []).some((s) => !s.account.archived && s.account.kind === "compte_courant" && s.owners.length > 1)) jointSeen = true;
   });
-  /** Ce que possède le foyer : le menu masque les pages qui ne le concernent pas. */
-  // Une page sert si « Ce qui te concerne » la coche, ou dès que des données la concernent.
+  /** What the household owns: the menu hides pages that don't apply to it. */
+  // A page is useful if "Ce qui te concerne" ticks it, or as soon as some data relates to it.
   const household = $derived.by((): Household | null => {
     if (!allAccounts.length) return null;
     const live = allAccounts.filter((a) => !a.archived);
@@ -97,7 +97,7 @@
   });
   const me = $derived(people.list.find((p) => p.relation === "moi" && !p.archived) ?? null);
   const info = $derived(pageInfo(nav.view, tabOf(nav.view)));
-  /** Clic sur le nom de la rubrique dans le fil d'Ariane : sa première page visible. */
+  /** Click on the section name in the breadcrumb: its first visible page. */
   function goSection() {
     const s = sectionOf(nav.view);
     if (!s) return;
@@ -105,7 +105,7 @@
     go(s.view, subs[0]?.tab);
   }
 
-  // Message éphémère en bas à droite.
+  // Transient message at the bottom right.
   let toast = $state("");
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   function notify(msg: string, ms = 4000) {
@@ -114,19 +114,19 @@
     toastTimer = setTimeout(() => (toast = ""), ms);
   }
 
-  // Thème : automatique (système), clair ou sombre. Les graphiques se redessinent
-  // via `themeChanged()` (voir theme.svelte.ts).
+  // Theme: automatic (system), light or dark. Charts redraw themselves
+  // via `themeChanged()` (see theme.svelte.ts).
   type ThemeMode = "auto" | "light" | "dark";
   let theme = $state<ThemeMode>("auto");
   function applyTheme(mode: ThemeMode) {
     theme = mode;
-    try { localStorage.setItem("thunes.theme", mode); } catch { /* stockage indisponible */ }
+    try { localStorage.setItem("thunes.theme", mode); } catch { /* storage unavailable */ }
     if (mode === "auto") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = mode;
     themeChanged();
   }
 
-  /** Synchronise toutes les connexions ; `auto` = seulement si la dernière synchro date de plus de 6 h. */
+  /** Syncs all connections; `auto` = only if the last sync is more than 6 h old. */
   async function syncAll(auto = false) {
     try {
       links = await api.listLinks();
@@ -164,16 +164,16 @@
       await refresh();
       preloadScreens();
       syncAll(true);
-      // Cours de bourse des lignes PEA/CTO : une fois par jour, en arrière-plan.
+      // Stock prices for PEA/CTO holdings: once a day, in the background.
       api.quotesRefresh(false).then((r) => { if (!r.skipped && r.added) refresh(); }).catch(() => {});
-      // Taux de change BCE des comptes en devises : une fois par jour.
+      // ECB exchange rates for foreign currency accounts: once a day.
       api.fxRefresh(false).then((r) => { if (!r.skipped && r.added) refresh(); }).catch(() => {});
     }
   }
 
-  // Un import fini en arrière-plan (hors de son écran) rafraîchit les chiffres.
+  // An import finished in the background (outside its screen) refreshes the figures.
   onImportSaved(() => refresh());
-  // Tout part en même temps : le cœur lit en parallèle (voir l'audit de performances).
+  // Everything fires at once: the core reads in parallel (see the performance audit).
   async function refresh() {
     try {
       const asked = JSON.stringify(scopeValue());
@@ -187,7 +187,7 @@
         api.listProperties(),
         api.listAccounts(),
       ]);
-      // Une personne supprimée a quitté le filtre entre-temps : chiffres à relire.
+      // A deleted person left the filter in the meantime: figures must be reloaded.
       const scopeChanged = JSON.stringify(scopeValue()) !== asked;
       if (scopeChanged) data = await api.dashboard(scopeValue());
       if (selected) selected = allAccounts.find((a) => a.id === selected!.id) ?? null;
@@ -200,25 +200,25 @@
   }
 
   /**
-   * Coffre ouvert. Si c'est un autre coffre que la dernière fois, l'interface
-   * repart de zéro : rien de l'ancien coffre (personnes du filtre, listes en
-   * mémoire, brouillons affichés) ne doit déborder sur le nouveau.
+   * Vault opened. If it's a different vault than last time, the UI
+   * starts from scratch: nothing from the old vault (filter people, in-memory
+   * lists, displayed drafts) must leak into the new one.
    */
   const VAULT_KEY = "thunes.vault";
   async function afterUnlock() {
     const next = await api.vaultStatus();
     const id = next.vault?.id ?? "";
     let previous: string | null = null;
-    try { previous = localStorage.getItem(VAULT_KEY); } catch { /* stockage indisponible */ }
+    try { previous = localStorage.getItem(VAULT_KEY); } catch { /* storage unavailable */ }
     if (previous !== null && previous !== id) {
       try {
         localStorage.setItem(VAULT_KEY, id);
         localStorage.removeItem("thunes.scope");
-      } catch { /* idem */ }
+      } catch { /* same */ }
       location.reload();
       return;
     }
-    try { localStorage.setItem(VAULT_KEY, id); } catch { /* idem */ }
+    try { localStorage.setItem(VAULT_KEY, id); } catch { /* same */ }
     await refreshStatus(next);
   }
 
@@ -231,18 +231,18 @@
     await refreshStatus();
   }
 
-  // « Brouillon gardé… » : dit à la fermeture d'un écran où retrouver son travail.
+  // "Brouillon gardé…" (draft kept): tells, when a screen closes, where to find one's work.
   $effect(() => {
     if (!work.toastKey) return;
     notify(work.toast, 7000);
   });
 
-  // Premiers pas terminés dès qu'il y a un compte : leur brouillon n'a plus lieu d'être.
+  // First steps are done as soon as there is an account: their draft is no longer needed.
   $effect(() => {
     if (allAccounts.length && work.list.some((w) => w.kind === "welcome")) api.deleteDraft("welcome").then(() => refreshWork());
   });
 
-  // Reprise d'un formulaire de compte ou de bien depuis « À reprendre ».
+  // Resuming an account or property form from "À reprendre".
   $effect(() => {
     const r = nav.resume;
     if (!r || !(r.startsWith("property:") || r.startsWith("account:"))) return;
@@ -259,9 +259,9 @@
     }
   });
 
-  // Changer de page ferme la fiche ouverte : elle appartenait à la page quittée
-  // (avant, la fiche d'un compte restait par-dessus « Mon impôt » ou les Préférences).
-  // Déclaré avant l'effet suivant : une passerelle qui change de page PUIS ouvre un compte garde sa fiche.
+  // Changing page closes the open sheet: it belonged to the page left
+  // (previously, an account sheet stayed on top of "Mon impôt" or Preferences).
+  // Declared before the next effect: a link that changes page THEN opens an account keeps its sheet.
   let sheetPage = "";
   $effect(() => {
     const page = `${nav.view}/${tabOf(nav.view) ?? ""}`;
@@ -272,7 +272,7 @@
     sheetPage = page;
   });
 
-  // Un écran demande l'ouverture d'un compte (palette, tableau des placements…).
+  // A screen requests opening an account (palette, investments table…).
   $effect(() => {
     const id = nav.openAccountId;
     if (id === null) return;
@@ -280,13 +280,13 @@
     nav.openAccountId = null;
   });
 
-  /** Passerelles « ce qu'il manque » qui ouvrent un formulaire d'ajout. */
+  /** "Ce qu'il manque" (what's missing) links that open an add form. */
   const gapHandlers = {
     addAccount: () => (form = { account: null }),
     addProperty: () => (propertyForm = { account: null }),
   };
 
-  // Mode discret : montants masqués partout (œil en haut à droite, Ctrl+Maj+M).
+  // Discreet mode: amounts masked everywhere (eye at the top right, Ctrl+Shift+M).
   async function switchDiscreet() {
     await toggleDiscreet();
     notify(discreet.on ? `Montants masqués (${shortcut("Ctrl+Maj+M")} pour les revoir)` : "Montants affichés", 2500);
@@ -301,7 +301,7 @@
     else if (a.startsWith("theme-")) applyTheme(a.slice(6) as ThemeMode);
   }
 
-  // Passerelle « Ajouter mon compte courant » (opérations permanentes sans compte).
+  // "Ajouter mon compte courant" link (recurring transactions without an account).
   $effect(() => {
     if (nav.intent === "new_current_account") {
       nav.intent = null;
@@ -309,7 +309,7 @@
     }
   });
 
-  // Fichiers déposés hors d'une zone : l'import les analyse (coffre ouvert seulement).
+  // Files dropped outside a zone: the import analyzes them (vault open only).
   $effect(() => {
     setDropFallback(status?.unlocked ? importFiles : null);
   });
@@ -318,15 +318,15 @@
     initTextSize();
     let stopDrops: (() => void) | undefined;
     listenWindowDrops().then((un) => (stopDrops = un));
-    try { theme = (localStorage.getItem("thunes.theme") as ThemeMode) || "auto"; } catch { /* idem */ }
+    try { theme = (localStorage.getItem("thunes.theme") as ThemeMode) || "auto"; } catch { /* same */ }
     if (theme !== "auto") document.documentElement.dataset.theme = theme;
     const mq = window.matchMedia("(prefers-color-scheme: light)");
     const onScheme = () => { if (theme === "auto") themeChanged(); };
     mq.addEventListener("change", onScheme);
     refreshStatus();
     loadDiscreet();
-    // Arrière-plan (barre système) : synchro faite, coffre verrouillé depuis
-    // l'icône, clic sur une notification de rappel.
+    // Background (system tray): sync done, vault locked from
+    // the icon, click on a reminder notification.
     const unlisten: UnlistenFn[] = [];
     if ("__TAURI_INTERNALS__" in window) {
       listen<{ ok: number; failed: string[] }>("background-synced", async (e) => {
@@ -371,7 +371,7 @@
         else if (nav.view === "import") back() || go("accueil");
       }
     };
-    // Bouton « précédent » de la souris.
+    // Mouse "back" button.
     const onMouse = (e: MouseEvent) => {
       if (status?.unlocked && e.button === 3) {
         e.preventDefault();
@@ -389,9 +389,9 @@
     };
   });
 
-  // Changement de page : on repart du haut, et le titre prend le focus quand on
-  // arrive par le menu (lecteur d'écran, clavier). Une passerelle qui vise un
-  // champ garde la main : elle place le focus après ce rendu.
+  // Page change: scroll back to the top, and the title takes focus when
+  // arriving via the menu (screen reader, keyboard). A link targeting a
+  // field keeps control: it sets focus after this render.
   const TRANSMISSION_TABS: { tab: TransmissionTab; label: string }[] = [
     { tab: "succession", label: "Succession" },
     { tab: "donations", label: "Donations" },
@@ -468,10 +468,10 @@
       {#if error}<p class="error">{error}</p>{/if}
 
       {#if allAccounts.length === 0 || nav.view === "import" || nav.view === "assistant" || nav.view === "reglages" || nav.view === "famille"}
-        <!-- Pas de filtre : coffre vide, import, réglages et famille concernent tout le foyer. -->
+        <!-- No filter: empty vault, import, settings and family concern the whole household. -->
       {:else if nav.view === "budget" || nav.view === "revenus"}
         {#if !(nav.view === "budget" && nav.budgetTab === "commun")}<ScopeBar onChange={refresh} categories={false} />{/if}
-      {:else if !(nav.view === "patrimoine" && nav.patrimoineTab === "crypto")}
+      {:else if !(nav.view === "patrimoine" && nav.wealthTab === "crypto")}
         <ScopeBar onChange={refresh} />
       {/if}
 
@@ -492,15 +492,15 @@
         {/if}
         {#if data}<Home {data} {ind} {me} version={dataVersion} handlers={gapHandlers} />{/if}
       {:else if nav.view === "patrimoine"}
-        {#if nav.patrimoineTab === "crypto"}
+        {#if nav.wealthTab === "crypto"}
           <Lazy screen="crypto" version={dataVersion} onChanged={refresh} />
         {:else if data && data.accounts.length === 0}
           <div class="card empty">
             <p class="muted">Rien dans ce périmètre. Change les filtres ci-dessus, ou renseigne les titulaires de tes comptes.</p>
           </div>
-        {:else if data && nav.patrimoineTab === "immobilier"}
+        {:else if data && nav.wealthTab === "immobilier"}
           <Realty {data} {ind} {properties} onOpen={(a) => (selected = a)} onAdd={() => (propertyForm = { account: null })} />
-        {:else if data && nav.patrimoineTab === "comptes"}
+        {:else if data && nav.wealthTab === "comptes"}
           <Dashboard {data} {ind} part="comptes" onOpen={(a) => (selected = a)} />
           <Lazy screen="goals" scope={scopeValue()} persons={people.list} version={dataVersion} part="plafonds" />
         {:else if data}
@@ -513,9 +513,9 @@
       {:else if nav.view === "revenus"}
         <Lazy screen="revenus" scope={personsScope()} persons={people.list} version={dataVersion} onChanged={refresh} />
       {:else if nav.view === "objectifs"}
-        <Lazy screen="goals" scope={scopeValue()} persons={people.list} version={dataVersion} part={nav.objectifsTab} />
+        <Lazy screen="goals" scope={scopeValue()} persons={people.list} version={dataVersion} part={nav.goalsTab} />
       {:else if nav.view === "famille"}
-        {#if nav.familleTab === "transmission"}
+        {#if nav.familyTab === "transmission"}
           <Tabs label="Transmission" tabs={TRANSMISSION_TABS.map((t) => ({ value: t.tab, label: t.label }))} bind:value={nav.transmissionTab} />
           {#if nav.transmissionTab === "assurances"}
             <Lazy screen="lifeInsurance" accounts={allAccounts} refreshKey={dataVersion} />
@@ -524,7 +524,7 @@
           {:else}
             <Lazy screen="succession" refreshKey={dataVersion} />
           {/if}
-        {:else if nav.familleTab === "dossier"}
+        {:else if nav.familyTab === "dossier"}
           <Lazy screen="dossier" accounts={allAccounts} refreshKey={dataVersion} />
         {:else}
           <Lazy screen="people" accounts={allAccounts} onChanged={refresh} mode="personnes" />

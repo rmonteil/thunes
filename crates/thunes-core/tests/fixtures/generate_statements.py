@@ -1,10 +1,10 @@
-"""Génère des relevés PDF fictifs pour les tests (python3 generer_releves.py).
+"""Generates fake PDF statements for the tests (python3 generate_statements.py).
 
-Mises en page inspirées de relevés BoursoBank et La Banque Postale (en-têtes
-sur plusieurs lignes, montants alignés à droite qui débordent de l'en-tête,
-libellés sur plusieurs lignes, sauts de page, montant d'un solde écrit dans
-une autre police et décalé de sa ligne, relevé multi-comptes).
-Toutes les données (noms, numéros, montants) sont inventées.
+Layouts inspired by BoursoBank and La Banque Postale statements (headers over
+several lines, right-aligned amounts overflowing the header, labels over
+several lines, page breaks, a balance amount written in another font and
+offset from its line, multi-account statement).
+All data (names, numbers, amounts) is made up.
 """
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
@@ -18,7 +18,7 @@ def fr(c, dot=False):
 
 
 def boursobank():
-    c = canvas.Canvas("releve-boursobank.pdf", pagesize=A4)
+    c = canvas.Canvas("statement-boursobank.pdf", pagesize=A4)
     rows = [
         ("02/11/2026", ["VIR INST DE DUPONT A OU MARTIN B"], "01/11/2026", 3014),
         ("02/11/2026", ["PRLV SEPA PayPal Europe S.a.r.l. et Cie", "1000000000001/PAYPAL", "RUM TEST0000RUM"], "02/11/2026", -999),
@@ -80,7 +80,7 @@ def boursobank():
 
 
 def banque_postale():
-    c = canvas.Canvas("releve-banque-postale.pdf", pagesize=A4)
+    c = canvas.Canvas("statement-banque-postale.pdf", pagesize=A4)
     rows = [
         ("27/10", ["ACHAT CB PARKING 26.10.26", "CARTE NUMERO 000"], -1070),
         ("29/10", ["VIREMENT INSTANTANE A", "JEAN DUPONT Participation weekend"], -30000),
@@ -114,7 +114,7 @@ def banque_postale():
     c.drawRightString(560, H - 150, f"+ {fr(new)} €")
     c.drawString(45, H - 180, "Vos opérations")
     table_header(H - 193)
-    # Le montant de l'ancien solde est plus gros et un peu plus haut que son libellé.
+    # The previous balance amount is bigger and slightly higher than its label.
     c.setFont("Helvetica", 11)
     c.drawRightString(540, H - 207, fr(opening))
     c.drawString(266, H - 212, "Ancien solde au 26/10/2026")
@@ -148,9 +148,9 @@ def banque_postale():
     return len(rows), opening, new, debit, credit
 
 
-def multi_comptes():
-    """Deux comptes dans un même relevé, à cheval sur deux années."""
-    c = canvas.Canvas("releve-multi-comptes.pdf", pagesize=A4)
+def multi_accounts():
+    """Two accounts in the same statement, spanning two years."""
+    c = canvas.Canvas("statement-multi-accounts.pdf", pagesize=A4)
     c.setFont("Helvetica-Bold", 12)
     c.drawString(40, H - 40, "La Banque Postale")
     c.setFont("Helvetica", 9)
@@ -199,4 +199,4 @@ def multi_comptes():
 if __name__ == "__main__":
     print("boursobank", boursobank())
     print("banque postale", banque_postale())
-    multi_comptes()
+    multi_accounts()

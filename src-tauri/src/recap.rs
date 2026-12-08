@@ -1,6 +1,6 @@
-//! Commande du bilan du mois (Budget › Bilan du mois) : rassemble les chiffres
-//! des moteurs existants (opérations, tableau de bord, indicateurs) et les
-//! confie à `thunes_core::recap`.
+//! Monthly recap command (Budget › Bilan du mois): gathers the figures
+//! from the existing engines (transactions, dashboard, indicators) and
+//! hands them to `thunes_core::recap`.
 
 use chrono::{Datelike, Local, NaiveDate};
 use serde::Serialize;
@@ -15,13 +15,13 @@ use crate::AppState;
 pub struct RecapView {
     #[serde(flatten)]
     pub recap: Recap,
-    /// Premier mois qui a des données (opérations ou valeurs), « 2025-03 ».
+    /// First month with data (transactions or valuations), « 2025-03 ».
     pub first_month: Option<String>,
-    /// Mois en cours, « 2026-12 » : on ne va pas au-delà.
+    /// Current month, « 2026-12 »: we don't go beyond it.
     pub current_month: String,
 }
 
-/// Patrimoine net d'un périmètre à une date, s'il est connu à cette date.
+/// Net worth of a scope at a date, if known at that date.
 fn worth_at(s: &Store, scope: &Scope, date: NaiveDate) -> Result<Option<Worth>> {
     let db = s.dashboard(scope, date)?;
     if db.history.first().is_none_or(|p| p.date > date) {
@@ -50,8 +50,8 @@ pub(crate) fn recap_for(
     let weights = s.owner_shares(scope)?;
     let ind = crate::finance::indicators_for(s, scope, today)?;
     let key = recap::month_key(from);
-    // Épargne mesurée sur le patrimoine : seulement si tous les placements ont
-    // un « total versé » (sinon versements et plus-values se confondent).
+    // Savings measured from net worth: only if every investment has
+    // a « total versé » (total paid in) (otherwise contributions and gains get mixed up).
     let measured = ind
         .measured
         .months
@@ -97,7 +97,7 @@ pub(crate) fn recap_for(
     })
 }
 
-/// Bilan d'un mois (« 2026-11 ») ; par défaut le dernier mois terminé.
+/// Recap of a month (« 2026-11 »); defaults to the last completed month.
 #[tauri::command(async)]
 pub fn monthly_recap(
     state: State<'_, AppState>,

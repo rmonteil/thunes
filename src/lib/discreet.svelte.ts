@@ -1,29 +1,29 @@
-// Mode discret : masque tous les montants pour montrer l'écran sans montrer
-// combien on a. Comme Finary (« secret mode », icône œil en haut de l'écran) et
-// Trading 212 (« Visual Privacy Mode » : montants cachés, pourcentages et cours
-// visibles), on garde les pourcentages, les dates et les libellés.
+// Discreet mode: masks all amounts so the screen can be shown without revealing
+// how much you have. Like Finary ("secret mode", eye icon at the top of the screen) and
+// Trading 212 ("Visual Privacy Mode": amounts hidden, percentages and prices
+// visible), we keep percentages, dates and labels.
 //
-// Trois couches, du plus propre au filet de sécurité :
-// 1. format.ts : money(), money0(), moneyCompact(), signedMoney() renvoient
-//    MASK quand le mode est actif (réactif : les écrans se mettent à jour seuls).
-//    Les graphiques passent par ces fonctions ; Chart.svelte les redessine.
-// 2. Un filet sur le DOM : tout texte « 1 234 € » restant (phrases calculées par
-//    le moteur Rust, toLocaleString…) est masqué, y compris dans les infobulles
-//    (title, aria-label). L'original est rendu dès que le mode est coupé.
-// 3. Champs de saisie de montants : affichés en points tant qu'ils n'ont pas le
+// Three layers, from cleanest to safety net:
+// 1. format.ts: money(), money0(), moneyCompact(), signedMoney() return
+//    MASK when the mode is on (reactive: screens update by themselves).
+//    Charts go through these functions; Chart.svelte redraws them.
+// 2. A safety net on the DOM: any remaining "1 234 €" text (sentences computed by
+//    the Rust engine, toLocaleString…) is masked, including in tooltips
+//    (title, aria-label). The original is restored as soon as the mode is turned off.
+// 3. Amount input fields: displayed as dots while they don't have
 //    focus (CSS, html.discreet).
-// L'état est gardé par le moteur (fichier discret.json, lisible coffre fermé)
-// pour que les notifications du bureau masquent aussi les montants.
+// The state is kept by the engine (discret.json file, readable while the vault is closed)
+// so that desktop notifications also mask amounts.
 
 import { invoke } from "./ipc";
 
-/** Ce qui remplace un montant : longueur fixe, pour ne pas trahir l'ordre de grandeur. */
+/** What replaces an amount: fixed length, so as not to reveal the order of magnitude. */
 export const MASK = "•••• €";
-/** Ce qui remplace une quantité (titres, cryptos) : quantité × cours = montant. */
+/** What replaces a quantity (securities, crypto): quantity × price = amount. */
 export const MASK_QTY = "••••";
 
 const state = $state({ on: false });
-/** > 0 pendant withAmounts() : le texte part hors de l'écran (presse-papiers…). */
+/** > 0 during withAmounts(): the text leaves the screen (clipboard…). */
 let revealing = 0;
 
 export const discreet = {
@@ -33,8 +33,8 @@ export const discreet = {
 };
 
 /**
- * Calcule un texte qui quitte l'écran (copié pour l'envoyer, exporté) avec les
- * vrais montants, même en mode discret : le masque ne concerne que l'affichage.
+ * Computes a text that leaves the screen (copied to send it, exported) with the
+ * real amounts, even in discreet mode: the mask only concerns the display.
  */
 export function withAmounts<T>(fn: () => T): T {
   revealing++;
@@ -46,36 +46,36 @@ export function withAmounts<T>(fn: () => T): T {
 }
 
 /**
- * Un montant en euros dans un texte : « 1 234,56 € », « -12 € », « 3,5 k€ »,
- * « 1,2 M€ », « 250 €/mois ». Espaces normales, insécables et fines acceptées.
+ * A euro amount in a text: "1 234,56 €", "-12 €", "3,5 k€",
+ * "1,2 M€", "250 €/mois". Regular, non-breaking and thin spaces accepted.
  */
-// Un séparateur (espace, point, ou virgule suivie d'un chiffre) est toujours suivi
-// d'un chiffre : dans « le 17/11, 649 € », seul « 649 € » est un montant.
+// A separator (space, dot, or comma followed by a digit) is always followed
+// by a digit: in "le 17/11, 649 €", only "649 €" is an amount.
 const AMOUNT = /[-+\u2212]?\d(?:(?:[ \u00a0\u202f.]|,(?=\d))?\d)*[\s\u00a0\u202f]?(?:k|M|Md|Mds)?[\s\u00a0\u202f]?€/g;
 
-/** Remplace chaque montant d'un texte par MASK (rien d'autre ne change). */
+/** Replaces each amount in a text with MASK (nothing else changes). */
 export function maskText(text: string): string {
   return text.replace(AMOUNT, MASK);
 }
 
-/** Texte affiché : masqué si le mode discret est actif. */
+/** Displayed text: masked if discreet mode is on. */
 export function shown(text: string): string {
   return state.on ? maskText(text) : text;
 }
 
-/** Quantité affichée (titres, cryptos). */
+/** Displayed quantity (securities, crypto). */
 export function shownQty(text: string): string {
   return state.on ? MASK_QTY : text;
 }
 
-// ------------------------------------------------------------ graphiques
+// ------------------------------------------------------------ charts
 
-// Graphiques ECharts : dessinés sur un canvas, hors du filet DOM. Les
-// formateurs des écrans passent déjà par money() (masqué) ; ici, le filet : toute chaîne renvoyée par un formateur est repassée au
-// masque, et ce qui n'a pas de formateur (axe de valeurs, infobulle par
-// défaut, description lue par les lecteurs d'écran) n'affiche plus de nombres.
+// ECharts charts: drawn on a canvas, outside the DOM safety net. The
+// screens' formatters already go through money() (masked); here, the safety net: every string returned by a formatter goes through the
+// mask again, and whatever has no formatter (value axis, default
+// tooltip, description read by screen readers) no longer shows numbers.
 type Obj = Record<string, unknown>;
-/** Objet littéral seulement : un dégradé ou une date ECharts se garde tel quel. */
+/** Plain object literals only: an ECharts gradient or date is kept as-is. */
 const isObj = (v: unknown): v is Obj =>
   typeof v === "object" && v !== null && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
 function maskFormatters(v: unknown, depth = 0): unknown {
@@ -84,7 +84,7 @@ function maskFormatters(v: unknown, depth = 0): unknown {
   if (!isObj(v)) return v;
   const out: Obj = {};
   for (const [k, x] of Object.entries(v)) {
-    if (k === "data") out[k] = x; // les données elles-mêmes ne s'affichent pas
+    if (k === "data") out[k] = x; // the data itself isn't displayed
     else if ((k === "formatter" || k === "valueFormatter") && typeof x === "function") {
       const f = x as (...a: unknown[]) => unknown;
       out[k] = (...a: unknown[]) => {
@@ -96,7 +96,7 @@ function maskFormatters(v: unknown, depth = 0): unknown {
   return out;
 }
 const hideNumbers = () => MASK_QTY;
-/** Option ECharts à dessiner en mode discret. */
+/** ECharts option to draw in discreet mode. */
 export function discreetChartOption(o: object): object {
   const m = maskFormatters(o) as Obj;
   const axes = (key: string) => {
@@ -115,7 +115,7 @@ export function discreetChartOption(o: object): object {
   return m;
 }
 
-// ------------------------------------------------------------ filet sur le DOM
+// ------------------------------------------------------------ DOM safety net
 
 const ATTRS = ["title", "aria-label", "aria-valuetext"];
 const textOriginals = new WeakMap<Node, string>();
@@ -161,7 +161,7 @@ function maskTree(root: Node) {
   }
 }
 
-/** Rend les textes d'origine, sauf ceux que l'interface a changés entre-temps. */
+/** Restores the original texts, except those the UI has changed in the meantime. */
 function restoreTree(root: Node) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
   for (let n: Node | null = root; n; n = walker.nextNode()) {
@@ -208,24 +208,24 @@ function apply(on: boolean) {
   else stopObserver();
 }
 
-// ------------------------------------------------------------ état mémorisé
+// ------------------------------------------------------------ persisted state
 
-/** Lit l'état mémorisé (au démarrage, avant même le mot de passe). */
+/** Reads the persisted state (at startup, even before the password). */
 export async function loadDiscreet(): Promise<void> {
   try {
     apply((await invoke<boolean | null>("discreet_mode")) === true);
   } catch {
-    /* hors de Tauri (tests) : mode normal */
+    /* outside Tauri (tests): normal mode */
   }
 }
 
-/** Active ou coupe le mode discret, et le mémorise. */
+/** Turns discreet mode on or off, and persists it. */
 export async function setDiscreet(on: boolean): Promise<void> {
   apply(on);
   try {
     await invoke("set_discreet_mode", { on });
   } catch {
-    /* l'affichage suit quand même */
+    /* the display follows anyway */
   }
 }
 

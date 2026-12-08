@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Revenus et impôt : Mon impôt (la seule page qui montre la tranche et le
-  // plafond PER), Salaire, Factures et Revenus du patrimoine. La sous-page se
-  // choisit dans le menu de gauche.
+  // Income and tax: Mon impôt (my tax; the only page that shows the tax bracket and the
+  // PER ceiling), Salaire (salary), Factures (invoices) and Revenus du patrimoine (investment income).
+  // The sub-page is chosen in the left menu.
   import { api, errorMessage, type Indicators, type PerAdvice, type Person, type Scope, type TaxEstimate } from "./api";
   import DeclarationGuide from "./DeclarationGuide.svelte";
   import PerVerdict from "./PerVerdict.svelte";
@@ -25,11 +25,11 @@
   let error = $state("");
   let bump = $state(0);
   let declGain = $state(0);
-  // Pendant la campagne de déclaration (avril à juin), le guide passe en tête de page.
+  // During the tax-return season (April to June), the guide moves to the top of the page.
   const season = (() => { const m = new Date().getMonth() + 1; return m >= 4 && m <= 6; })();
 
   $effect(() => {
-    if (nav.revenusTab !== "impot") return;
+    if (nav.incomeTab !== "impot") return;
     void version;
     void bump;
     const s = JSON.parse(JSON.stringify(scope)) as Scope;
@@ -47,11 +47,11 @@
 </script>
 
 <div class="wrap">
-  {#if nav.revenusTab === "salaire"}
+  {#if nav.incomeTab === "salaire"}
     <Salary {scope} {persons} {version} {onChanged} />
-  {:else if nav.revenusTab === "factures"}
+  {:else if nav.incomeTab === "factures"}
     <Freelance {scope} {persons} {version} {onChanged} />
-  {:else if nav.revenusTab === "patrimoine"}
+  {:else if nav.incomeTab === "patrimoine"}
     <PassiveIncome {scope} {version} />
   {:else}
     {#if error}<p class="error">{error}</p>{/if}

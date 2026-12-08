@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Régénère toutes les icônes de Thunes depuis la source unique src-tauri/icons/icon.svg.
-# Prérequis : pnpm install, et python3 avec cairosvg (pip install cairosvg) pour les petites tailles.
+# Regenerates all Thunes icons from the single source src-tauri/icons/icon.svg.
+# Prerequisites: pnpm install, and python3 with cairosvg (pip install cairosvg) for the small sizes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 src=src-tauri/icons/icon.svg
@@ -11,4 +11,4 @@ for s in 16 24 48 256; do
     "$src" "src-tauri/icons/${s}x${s}.png" "$s"
 done
 cp "$src" static/logo.svg
-echo "Icônes régénérées depuis $src"
+echo "Icons regenerated from $src"

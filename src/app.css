@@ -1,4 +1,4 @@
-/* Thunes : thème clair/sombre piloté par des variables. Sombre par défaut. */
+/* Thunes: light/dark theme driven by variables. Dark by default. */
 :root {
   color-scheme: dark;
   --bg: #0f1115;
@@ -14,7 +14,7 @@
   --accent-strong: #519ced;
   --link: #519ced;
   --border-input: #4b5361;
-  /* fond des boutons principaux : assez sombre pour un texte blanc lisible */
+  /* primary button background: dark enough for readable white text */
   --accent-fill: #1f6fd0;
   --accent-fill-hover: #1b62b8;
   --warn: #e0a526;
@@ -39,7 +39,7 @@
   --font: "Inter", "Cantarell", "Ubuntu", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-/* Thème clair : préférence du système, sauf choix explicite dans l'application. */
+/* Light theme: system preference, unless explicitly chosen in the app. */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
@@ -156,7 +156,7 @@ button, input, select { font: inherit; color: inherit; }
   outline: none;
   width: 100%;
 }
-/* Le select natif de GTK/WebKit ignore le thème : on le redessine entièrement. */
+/* The native GTK/WebKit select ignores the theme: we redraw it entirely. */
 select.input {
   appearance: none;
   -webkit-appearance: none;
@@ -173,19 +173,19 @@ select.input option { background: var(--surface-2); color: var(--text-primary); 
 .field > span.req::after { content: " *"; color: var(--bad); }
 .field-error { color: var(--bad); font-size: 12px; }
 
-/* Focus clavier visible partout (la souris ne l'affiche pas). */
+/* Keyboard focus visible everywhere (the mouse does not show it). */
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .input:focus-visible { outline: none; }
 label:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* Champ montant avec suffixe « € ». */
+/* Amount field with a « € » suffix. */
 .money { position: relative; display: block; }
 .money .input { padding-right: 30px; text-align: right; font-variant-numeric: tabular-nums; }
 .money[data-cur]::after { content: attr(data-cur); }
 .money[data-cur] .input { padding-right: 48px; }
 .money::after { content: "€"; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--text-secondary); pointer-events: none; }
 
-/* Encadré d'information. */
+/* Info box. */
 .callout {
   display: flex;
   gap: 12px;
@@ -204,7 +204,7 @@ label:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--focus);
 .callout p { margin: 0; }
 .callout .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 
-/* Notification éphémère. */
+/* Transient notification (toast). */
 .toast {
   position: fixed;
   right: 24px;
@@ -240,20 +240,20 @@ label:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--focus);
   flex-shrink: 0;
 }
 
-/* Avertissement non bloquant sous un champ (contrôle de cohérence). */
+/* Non-blocking warning under a field (consistency check). */
 .field-warn { color: var(--warn); font-size: 12px; line-height: 1.4; }
 .field-ok { color: var(--good); font-size: 13px; font-weight: 600; margin: 4px 0 0; }
 .field-warn::before { content: "⚠ "; }
-/* Suggestion acceptable en un clic (valeur par défaut, frais habituels…). */
+/* Suggestion accepted in one click (default value, usual fees…). */
 .suggest { font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
 .suggest button { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-decoration: underline; }
-/* Lien de passerelle vers un autre écran. */
+/* Bridge link to another screen. */
 .bridge { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; font-size: 13px; }
 .bridge:hover { text-decoration: underline; }
 .bridge::after { content: " →"; }
 
-/* Glisser-déposer de fichiers (src/lib/drop.svelte.ts) : pendant le survol, les zones
-   qui acceptent un dépôt sont en pointillés, celle sous le pointeur est pleine. */
+/* File drag and drop (src/lib/drop.svelte.ts): while hovering, the zones
+   that accept a drop are dashed, the one under the pointer is solid. */
 html.files-dragging [data-dropzone] {
   outline: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent);
   outline-offset: 2px;
@@ -265,18 +265,18 @@ html.files-dragging [data-dropzone] {
   background-color: color-mix(in srgb, var(--accent) 10%, transparent) !important;
 }
 
-/* Onglets dans une page : un seul style dans toute l'application. */
+/* In-page tabs: a single style across the whole app. */
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); align-items: center; }
 .tab { border: none; background: none; padding: 8px 14px; cursor: pointer; color: var(--text-secondary); border-bottom: 2px solid transparent; margin-bottom: -1px; font: inherit; }
 .tab.active { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
 .tab:hover:not(.active) { color: var(--text-primary); }
-/* Onglets suivis d'actions (bouton, espace) sur la même ligne. */
+/* Tabs followed by actions (button, spacer) on the same line. */
 .tabs-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
 .tabs-row > .tabs { border-bottom: none; }
 .tab-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
 .tab-badge { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
-/* Choix d'une valeur (Seg.svelte) : un seul style de « boutons segmentés ». */
+/* Value picker (Seg.svelte): a single "segmented buttons" style. */
 .seg { display: inline-flex; flex-wrap: wrap; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 2px; }
 .seg button { border: none; background: transparent; padding: 4px 10px; border-radius: 6px; font: inherit; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
 .seg button:hover:not(.active):not(:disabled) { color: var(--text-primary); }
@@ -285,11 +285,11 @@ html.files-dragging [data-dropzone] {
 .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .seg.seg-sm button { padding: 3px 8px; font-size: 12px; }
 
-/* Clic sur le fond d'une fenêtre où l'on a saisi quelque chose : elle reste ouverte et bouge un instant. */
+/* Click on the backdrop of a dialog where something was typed: it stays open and shakes for a moment. */
 @keyframes nudge { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
 .nudge { animation: nudge 0.25s ease-in-out 2; }
 @media (prefers-reduced-motion: reduce) { .nudge { animation: none; outline: 2px solid var(--warn); } }
 
-/* Mode discret : les champs de montant restent en points tant qu'on n'y écrit pas
-   (comme un mot de passe) ; un clic dedans les montre pour les corriger. */
+/* Discreet mode: amount fields stay masked as dots until you type in them
+   (like a password); clicking inside reveals them for editing. */
 html.discreet input[inputmode="decimal"]:not(:focus) { -webkit-text-security: disc; }

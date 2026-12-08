@@ -1,20 +1,21 @@
-//! Paramètres des retraites obligatoires en vigueur fin 2026.
+//! Mandatory pension parameters in force at the end of 2026.
 //!
-//! Sources : loi de financement de la Sécurité sociale pour 2026 (loi
-//! n° 2025-1403 du 30 décembre 2025, art. 105 : suspension du relèvement de
-//! l'âge légal et de la durée d'assurance du 1er septembre 2026 au 1er janvier
-//! 2028), Agirc-Arrco (valeur de service du point au 1er novembre 2026,
-//! valeur d'achat 2026), Urssaf (plafond annuel de la Sécurité sociale).
+//! Sources: loi de financement de la Sécurité sociale pour 2026 (social
+//! security financing act, loi n° 2025-1403 of 30 December 2025, art. 105:
+//! suspension of the increase of the legal age and the required insurance
+//! period from 1 September 2026 to 1 January 2028), Agirc-Arrco (point service
+//! value at 1 November 2026, 2026 purchase value), Urssaf (plafond annuel de la
+//! Sécurité sociale, annual social security ceiling).
 
 use chrono::{Datelike, NaiveDate};
 
 use crate::model::Cents;
 
-/// Âge du taux plein automatique, quelle que soit la durée cotisée : 67 ans.
+/// Age of the automatic full rate, whatever the contribution period: 67.
 pub const FULL_RATE_AGE_MONTHS: u32 = 67 * 12;
 
-/// Âge légal (en mois) et nombre de trimestres exigés pour le taux plein, par
-/// date de naissance, après la suspension de la réforme de 2023 par la LFSS 2026.
+/// Legal age (in months) and number of quarters required for the full rate, by
+/// birth date, after the suspension of the 2023 reform by the LFSS 2026.
 pub fn generation(birth: NaiveDate) -> (u32, u32) {
     let y = birth.year();
     let m = birth.month();
@@ -36,7 +37,7 @@ pub fn generation(birth: NaiveDate) -> (u32, u32) {
     }
 }
 
-/// Plafond annuel de la Sécurité sociale (PASS), en centimes.
+/// Plafond annuel de la Sécurité sociale (PASS, annual social security ceiling), in cents.
 pub fn pass(year: i32) -> Cents {
     const TABLE: [(i32, Cents); 25] = [
         (2002, 28_224_00),
@@ -71,23 +72,23 @@ pub fn pass(year: i32) -> Cents {
     let (first, first_v) = TABLE[0];
     let (last, last_v) = TABLE[TABLE.len() - 1];
     if year < first {
-        // Avant 2002 : environ +2,5 % par an.
+        // Before 2002: about +2.5% per year.
         (first_v as f64 / 1.025f64.powi(first - year)).round() as Cents
     } else {
         (last_v as f64 * 1.02f64.powi(year - last)).round() as Cents
     }
 }
 
-/// Revenu qui valide un trimestre : 150 heures au Smic (1 803 € en 2026), soit
-/// environ 3,75 % du PASS de l'année. Quatre trimestres au plus par an.
+/// Income that credits a quarter: 150 hours at the Smic (€1,803 in 2026), i.e.
+/// about 3.75% of the year's PASS. At most four quarters per year.
 pub const QUARTER_SHARE_OF_PASS: f64 = 0.0375;
 
-/// Avant 2014, un trimestre demandait 200 heures au Smic (décret n° 2014-349 du
-/// 19 mars 2014 pour le passage à 150 heures) : environ 5 % du PASS, ordre de
-/// grandeur faute de relevé.
+/// Before 2014, a quarter required 200 hours at the Smic (décret n° 2014-349 of
+/// 19 March 2014 for the switch to 150 hours): about 5% of the PASS, an order of
+/// magnitude in the absence of a statement.
 pub const QUARTER_SHARE_OF_PASS_BEFORE_2014: f64 = 0.05;
 
-/// Part du PASS qui valide un trimestre l'année `year`.
+/// Share of the PASS that credits a quarter in year `year`.
 pub fn quarter_share_of_pass(year: i32) -> f64 {
     if year < 2014 {
         QUARTER_SHARE_OF_PASS_BEFORE_2014
@@ -96,41 +97,41 @@ pub fn quarter_share_of_pass(year: i32) -> f64 {
     }
 }
 
-/// Taux plein du régime général et des régimes alignés (indépendants).
+/// Full rate of the régime général and aligned schemes (self-employed).
 pub const BASE_FULL_RATE: f64 = 0.50;
-/// Décote par trimestre manquant (régime général), au plus 20 trimestres.
+/// Décote (penalty) per missing quarter (régime général), at most 20 quarters.
 pub const BASE_DECOTE_PER_QUARTER: f64 = 0.00625;
-/// Surcote par trimestre travaillé au-delà de l'âge légal et du taux plein.
+/// Surcote (bonus) per quarter worked beyond the legal age and the full rate.
 pub const SURCOTE_PER_QUARTER: f64 = 0.0125;
-/// Meilleures années retenues pour le salaire annuel moyen.
+/// Best years used for the average annual salary.
 pub const BEST_YEARS: usize = 25;
-/// Majoration pour avoir eu ou élevé au moins 3 enfants.
+/// Increase for having had or raised at least 3 children.
 pub const CHILDREN_BONUS: f64 = 0.10;
 
-/// Fonction publique : 75 % du traitement indiciaire des 6 derniers mois au
-/// taux plein ; décote de 1,25 % par trimestre manquant (20 au plus).
+/// Civil service: 75% of the traitement indiciaire of the last 6 months at the
+/// full rate; décote of 1.25% per missing quarter (20 at most).
 pub const CIVIL_FULL_RATE: f64 = 0.75;
 pub const CIVIL_DECOTE_PER_QUARTER: f64 = 0.0125;
 
-/// Agirc-Arrco : valeur de service du point au 1er novembre 2026, valeur
-/// d'achat (« salaire de référence ») 2026, taux d'acquisition des points.
+/// Agirc-Arrco: point service value at 1 November 2026, 2026 purchase value
+/// ("salaire de référence"), point acquisition rates.
 pub const AGIRC_ARRCO_POINT_VALUE: f64 = 1.4587;
 pub const AGIRC_ARRCO_POINT_PRICE: f64 = 20.1877;
 pub const AGIRC_ARRCO_RATE_T1: f64 = 0.062;
 pub const AGIRC_ARRCO_RATE_T2: f64 = 0.17;
-/// Tranche 2 : de 1 à 8 PASS.
+/// Bracket 2: from 1 to 8 PASS.
 pub const AGIRC_ARRCO_T2_CEILING_PASS: f64 = 8.0;
 
-/// Prélèvements sociaux sur les pensions au taux normal : CSG 8,3 %, CRDS
-/// 0,5 %, Casa 0,3 % ; plus 1 % d'assurance maladie sur les complémentaires.
-/// (Taux réduits ou exonération selon le revenu fiscal de référence.)
+/// Social contributions on pensions at the standard rate: CSG 8.3%, CRDS
+/// 0.5%, Casa 0.3%; plus 1% health insurance on supplementary pensions.
+/// (Reduced rates or exemption depending on the revenu fiscal de référence.)
 pub const BASE_SOCIAL_RATE: f64 = 0.091;
 pub const COMPLEMENTARY_SOCIAL_RATE: f64 = 0.101;
 
-/// Net versé ≈ 78 % du brut pour un salarié du privé (cotisations salariales).
+/// Net paid ≈ 78% of gross for a private-sector employee (employee contributions).
 pub const NET_TO_GROSS: f64 = 0.78;
 
-/// Date d'application des valeurs ci-dessus.
+/// Effective date of the values above.
 pub const RULES_AS_OF: &str = "1er novembre 2026";
 
 #[cfg(test)]

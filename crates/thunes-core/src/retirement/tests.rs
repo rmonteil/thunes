@@ -37,31 +37,31 @@ fn young_employee_from_payslips() {
     assert_eq!(e.required_quarters, 172);
     assert_eq!(e.quarters_now, 13 * 4);
     assert_eq!(e.quarters_source, "bulletins");
-    assert_eq!(e.confidence, Confidence::Approximative);
-    // Carrière commencée à 23 ans : 172 trimestres vers 65 ans (4 trimestres validés dès mars).
+    assert_eq!(e.confidence, Confidence::Approximate);
+    // Career started at 23: 172 quarters around 65 (4 quarters credited from March).
     assert!(
         e.full_rate_age_months >= 64 * 12 && e.full_rate_age_months <= 67 * 12,
         "{}",
         e.full_rate_age_months
     );
     assert!(e.chosen.full_rate);
-    // 45 000 € brut : de l'ordre de 2 000 à 2 600 € nets par mois.
+    // €45,000 gross: roughly €2,000 to €2,600 net per month.
     assert!(
         (1_900_00..=2_700_00).contains(&e.chosen.net_cents),
         "{}",
         e.chosen.net_cents
     );
     assert!(e.chosen.complementary_gross_cents > 0);
-    // Base plafonnée à 50 % du PASS.
+    // Basic pension capped at 50% of the PASS.
     assert!(e.chosen.base_gross_cents <= 48_060_00 / 2 / 12 + 1);
     let r = e.replacement_rate.unwrap();
     assert!((0.55..0.9).contains(&r), "{r}");
-    // Départ à l'âge légal : décote, et moins qu'au taux plein.
+    // Retiring at the legal age: décote, and less than at the full rate.
     let at_legal = &e.claims[0];
     assert_eq!(at_legal.age_months, 64 * 12);
     assert!(at_legal.decote_quarters > 0);
     assert!(at_legal.net_cents < e.chosen.net_cents);
-    // Partir plus tard (surcote) rapporte plus.
+    // Retiring later (surcote) pays more.
     let at_67 = e.claims.iter().find(|c| c.age_months == 67 * 12).unwrap();
     assert!(at_67.net_cents > e.chosen.net_cents);
 }
@@ -85,12 +85,12 @@ fn statement_quarters_and_points_take_over() {
         ..Record::default()
     };
     let e = estimate(&rec, &c).unwrap();
-    // 88 au relevé (jusqu'à fin 2024) + 4 pour 2025 (bulletins).
+    // 88 on the statement (up to end of 2024) + 4 for 2025 (payslips).
     assert_eq!(e.quarters_now, 92);
     assert_eq!(e.quarters_source, "relevé");
     let pts = e.agirc_arrco_points_now.unwrap();
     assert!(pts > 4_200.0 && pts < 4_400.0, "{pts}");
-    assert_eq!(e.confidence, Confidence::Releve);
+    assert_eq!(e.confidence, Confidence::Statement);
     assert!(e.missing.iter().all(|m| m.field != "statement"));
 }
 
@@ -99,7 +99,7 @@ fn stopping_early_costs_decote() {
     let c = ctx(d(1966, 5, 20));
     let rec = Record {
         person_id: 1,
-        status: Status::SansActivite,
+        status: Status::NotWorking,
         statement_date: Some(d(2026, 2, 1)),
         quarters: Some(140),
         incomes: (1990..2022)
@@ -116,12 +116,12 @@ fn stopping_early_costs_decote() {
     assert_eq!(e.legal_age_months, 63 * 12 + 3);
     let first = &e.claims[0];
     assert_eq!(first.age_months, 63 * 12 + 3);
-    // 32 trimestres manquants, mais 15 seulement jusqu'à 67 ans.
+    // 32 quarters missing, but only 15 until age 67.
     assert_eq!(first.decote_quarters, 15);
-    // Sans plus rien acquérir, le taux plein n'arrive qu'à 67 ans.
+    // Without earning anything more, the full rate only comes at 67.
     assert_eq!(e.full_rate_age_months, 67 * 12);
     assert!(e.chosen.full_rate);
-    // Agirc-Arrco : 6 000 points × 1,4587 €.
+    // Agirc-Arrco: 6,000 points × €1.4587.
     assert_eq!(
         e.chosen.complementary_gross_cents,
         (6_000.0 * AGIRC_ARRCO_POINT_VALUE / 12.0 * 100.0).round() as i64
@@ -151,7 +151,7 @@ fn official_estimate_calibrates_other_ages() {
     let at64 = e.claims.iter().find(|c| c.age_months == 64 * 12).unwrap();
     assert_eq!(at64.net_cents, 2_100_00);
     assert!(at64.official);
-    assert_eq!(e.confidence, Confidence::Officielle);
+    assert_eq!(e.confidence, Confidence::Official);
     let k = e.calibration.unwrap();
     let plain67 = plain
         .claims
@@ -173,7 +173,7 @@ fn civil_servant_base() {
     let c = ctx(d(1975, 9, 1));
     let rec = Record {
         person_id: 1,
-        status: Status::Fonctionnaire,
+        status: Status::CivilServant,
         quarters: Some(124),
         statement_date: Some(d(2026, 1, 1)),
         civil_servant_monthly_cents: Some(3_000_00),
@@ -181,7 +181,7 @@ fn civil_servant_base() {
     };
     let e = estimate(&rec, &c).unwrap();
     assert!(e.chosen.full_rate);
-    // 75 % de 3 000 € au taux plein, durée complète (avec surcote éventuelle).
+    // 75% of €3,000 at the full rate, full duration (with possible surcote).
     assert!(
         e.chosen.base_gross_cents >= 2_250_00 && e.chosen.base_gross_cents < 2_600_00,
         "{}",
@@ -195,7 +195,7 @@ fn already_retired_uses_paid_pension() {
     let c = ctx(d(1955, 1, 1));
     let rec = Record {
         person_id: 1,
-        status: Status::Retraite,
+        status: Status::Retired,
         current_pension_cents: Some(1_650_00),
         ..Record::default()
     };
@@ -209,10 +209,10 @@ fn already_retired_uses_paid_pension() {
 fn retired_pension_comes_from_the_budget() {
     let mut c = ctx(d(1955, 1, 1));
     c.budget_pension_monthly = Some(1_970_00);
-    // L'ancienne saisie de la page Retraite cède la place au budget.
+    // The legacy input from the Retraite page gives way to the budget.
     let rec = Record {
         person_id: 1,
-        status: Status::Retraite,
+        status: Status::Retired,
         current_pension_cents: Some(1_650_00),
         ..Record::default()
     };
@@ -220,20 +220,20 @@ fn retired_pension_comes_from_the_budget() {
     assert_eq!(e.chosen.net_cents, 1_970_00);
     assert_eq!(e.pension_source, PensionSource::Budget);
     assert!(e.missing.is_empty());
-    // Sans budget : l'ancienne saisie, signalée pour être reportée au budget.
+    // Without a budget: the legacy input, flagged to be moved into the budget.
     c.budget_pension_monthly = None;
     assert_eq!(
         estimate(&rec, &c).unwrap().pension_source,
-        PensionSource::Saisie
+        PensionSource::Entered
     );
-    // Rien du tout : le montant est demandé.
+    // Nothing at all: the amount is requested.
     let bare = Record {
         person_id: 1,
-        status: Status::Retraite,
+        status: Status::Retired,
         ..Record::default()
     };
     let e = estimate(&bare, &c).unwrap();
-    assert_eq!(e.pension_source, PensionSource::Inconnue);
+    assert_eq!(e.pension_source, PensionSource::Unknown);
     assert_eq!(e.missing[0].field, "current_pension");
 }
 
@@ -258,7 +258,7 @@ fn stopping_earlier_lowers_the_pension() {
     let early = p.stopping_in(2036);
     let late = p.stopping_in(2050);
     assert!(early.monthly_net_cents < late.monthly_net_cents);
-    // Après un arrêt précoce, on attend 67 ans pour le taux plein.
+    // After stopping early, we wait until 67 for the full rate.
     assert_eq!(early.age_months, 67 * 12);
     assert_eq!(p.stopping_in(2099), &p.planned);
 }
@@ -273,7 +273,7 @@ fn required_capital_with_pensions() {
         start: today,
         monthly_net_cents: 2_500_00,
         age_months: 0,
-        confidence: Confidence::Releve,
+        confidence: Confidence::Statement,
     };
     assert_eq!(
         required_capital(30_000_00.0, 0.04, 0.02, today, &[&now]),
@@ -285,7 +285,7 @@ fn required_capital_with_pensions() {
         ..now.clone()
     };
     let r = required_capital(30_000_00.0, 0.04, 0.02, today, &[&later]);
-    // 10 ans de dépenses entières (~270 k€) + moitié des dépenses en rente (375 k€ actualisés ~308 k€).
+    // 10 years of full spending (~€270k) + half the spending as an annuity (€375k discounted ~€308k).
     assert!(r > 500_000_00.0 && r < 650_000_00.0, "{r}");
 }
 
@@ -342,9 +342,9 @@ fn statement_text_is_read() {
 }
 
 #[test]
-fn surcote_au_dessus_du_maximum_de_la_pension_de_base() {
-    // Salaire au plafond toute la carrière : la base atteint 50 % du PASS, et la
-    // surcote s'ajoute au-dessus (8 trimestres : + 10 %).
+fn surcote_above_the_basic_pension_maximum() {
+    // Salary at the ceiling for the whole career: the basic pension reaches 50% of
+    // the PASS, and the surcote is added on top (8 quarters: +10%).
     let mut c = ctx(d(1962, 1, 10));
     salaried_since(&mut c, 1982, 150_000_00);
     let rec = Record {
@@ -359,7 +359,7 @@ fn surcote_au_dessus_du_maximum_de_la_pension_de_base() {
         .claims
         .iter()
         .find(|cl| cl.surcote_quarters >= 8)
-        .expect("départ avec surcote");
+        .expect("retirement with surcote");
     let expected = (48_060_00_f64 * 0.5 * (1.0 + 0.0125 * late.surcote_quarters as f64) / 12.0)
         .round() as Cents;
     assert!(
@@ -367,21 +367,21 @@ fn surcote_au_dessus_du_maximum_de_la_pension_de_base() {
         "{} <= {max_monthly}",
         late.base_gross_cents
     );
-    // Au plus : 50 % du PASS majoré de la surcote (salaire moyen revalorisé un peu sous le PASS)
+    // At most: 50% of the PASS increased by the surcote (uprated average salary slightly below the PASS)
     assert!(
         late.base_gross_cents <= expected + 1,
         "{} vs {expected}",
         late.base_gross_cents
     );
-    // Plus de note sur un malus Agirc-Arrco disparu
+    // No more note about an Agirc-Arrco penalty that no longer exists
     assert!(e.notes.iter().all(|n| !n.contains("retient 10 %")));
 }
 
 #[test]
-fn trimestres_avant_2014_a_200_heures_au_smic() {
-    // Temps partiel : 4 % du PASS dans l'année. Avant 2014, il fallait environ
-    // 5 % du PASS (200 h au Smic) par trimestre : 0 trimestre ; depuis, 3,75 %
-    // (150 h) : 1 trimestre.
+fn quarters_before_2014_at_200_hours_of_smic() {
+    // Part time: 4% of the PASS in the year. Before 2014, about 5% of the PASS
+    // (200 h at the Smic) was needed per quarter: 0 quarters; since then, 3.75%
+    // (150 h): 1 quarter.
     let p = 40_000_00.0;
     assert_eq!(quarters_for(0.04 * p, p, 2010), 0);
     assert_eq!(quarters_for(0.04 * p, p, 2014), 1);

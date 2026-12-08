@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Patrimoine › Immobilier et crédits : les biens (valeur nette du crédit, comme dans
-  // le total) et les crédits en cours. Le détail de chaque bien est dans sa fiche.
+  // Patrimoine › Immobilier et crédits: the properties (value net of the loan, as in
+  // the total) and the current loans. Each property's details are in its record.
   import type { Account, Dashboard, Indicators, Property } from "./api";
   import Investments from "./Investments.svelte";
   import { money0 } from "./format";

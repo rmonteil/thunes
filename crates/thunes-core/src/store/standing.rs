@@ -1,5 +1,5 @@
-//! Opérations permanentes : rangées dans le coffre (table `settings`, clé
-//! `standing_orders`), avec les suggestions écartées, sans table dédiée.
+//! Standing orders: stored in the vault (`settings` table, key
+//! `standing_orders`), along with dismissed suggestions, with no dedicated table.
 
 use chrono::{Months, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -17,30 +17,30 @@ const KEY: &str = "standing_orders";
 #[serde(default)]
 struct Saved {
     orders: Vec<StandingOrder>,
-    /// Suggestions écartées (`standing::suggestion_key`).
+    /// Dismissed suggestions (`standing::suggestion_key`).
     dismissed: Vec<String>,
 }
 
-/// Une opération permanente avec ce que l'écran en montre.
+/// A standing order with what the screen shows about it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct StandingRow {
     pub order: StandingOrder,
     pub account_name: String,
     pub active: bool,
     pub next_due: Option<NaiveDate>,
-    /// Dernière opération réelle reconnue sur le compte.
+    /// Last actual operation recognized on the account.
     pub last_seen: Option<NaiveDate>,
     pub monthly_cents: Cents,
 }
 
-/// L'onglet « Opérations permanentes ».
+/// The "Opérations permanentes" (standing orders) tab.
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct StandingOverview {
-    /// Par prochaine échéance (les suspendues et terminées à la fin).
+    /// By next due date (suspended and finished ones at the end).
     pub rows: Vec<StandingRow>,
-    /// Séries détectées pas encore confirmées, ni écartées.
+    /// Detected series not yet confirmed nor dismissed.
     pub suggestions: Vec<Suggestion>,
-    /// Sorties et entrées actives, ramenées au mois (positifs).
+    /// Active outflows and inflows, converted to a monthly amount (positive).
     pub monthly_out_cents: Cents,
     pub monthly_in_cents: Cents,
 }
@@ -60,12 +60,12 @@ impl Store {
         )
     }
 
-    /// Toutes les opérations permanentes, suspendues et terminées comprises.
+    /// All standing orders, suspended and finished ones included.
     pub fn list_standing_orders(&self) -> Result<Vec<StandingOrder>> {
         Ok(self.standing_saved()?.orders)
     }
 
-    /// Crée (id 0) ou remplace une opération permanente ; rend son id.
+    /// Creates (id 0) or replaces a standing order; returns its id.
     pub fn save_standing_order(&self, o: &StandingOrder, today: NaiveDate) -> Result<i64> {
         if o.label.trim().is_empty() {
             return Err(Error::Invalid("Donne un nom à l'opération.".into()));
@@ -112,7 +112,7 @@ impl Store {
         self.put_standing(&saved)
     }
 
-    /// « Ce n'est pas une opération permanente » : la suggestion ne revient plus.
+    /// "Ce n'est pas une opération permanente" (not a standing order): the suggestion no longer comes back.
     pub fn dismiss_standing_suggestion(&self, key: &str) -> Result<()> {
         let mut saved = self.standing_saved()?;
         if !saved.dismissed.iter().any(|k| k == key) {
@@ -121,8 +121,8 @@ impl Store {
         self.put_standing(&saved)
     }
 
-    /// L'onglet « Opérations permanentes » : la liste, et les séries détectées
-    /// (détecteur unique `recurring_series`) à confirmer, sur les comptes courants.
+    /// The "Opérations permanentes" tab: the list, and the detected series
+    /// (single detector `recurring_series`) to confirm, on current accounts.
     pub fn standing_overview(&self, today: NaiveDate) -> Result<StandingOverview> {
         let saved = self.standing_saved()?;
         let accounts = self.list_accounts()?;
@@ -132,7 +132,7 @@ impl Store {
         let cats = Categorizer::new(&rules).categorize(&ops);
         let current: Vec<i64> = accounts
             .iter()
-            .filter(|a| a.kind == AccountKind::CompteCourant && !a.archived)
+            .filter(|a| a.kind == AccountKind::CurrentAccount && !a.archived)
             .map(|a| a.id)
             .collect();
         let series: Vec<_> = recurring_series(&ops, &cats, today)
@@ -154,8 +154,8 @@ impl Store {
         };
         for o in saved.orders {
             let active = o.is_active(today);
-            // Un virement entre ses propres comptes courants n'est ni une entrée ni une sortie.
-            let internal = o.category == Some(OpCategory::Interne);
+            // A transfer between one's own current accounts is neither an inflow nor an outflow.
+            let internal = o.category == Some(OpCategory::Internal);
             if active && !internal {
                 let m = o.monthly_cents();
                 if m < 0 {
@@ -200,7 +200,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Compte courant".into(),
                 institution: String::new(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap()
             .id;
@@ -208,7 +208,7 @@ mod tests {
             account_id: acc,
             label: " Taxe foncière ".into(),
             amount_cents: -120_000,
-            frequency: Frequency::Annuelle,
+            frequency: Frequency::Yearly,
             first_date: d("2026-10-15"),
             ..Default::default()
         };
@@ -228,7 +228,7 @@ mod tests {
         s.dismiss_standing_suggestion("1|X|-").unwrap();
         s.delete_standing_order(id).unwrap();
         assert!(s.list_standing_orders().unwrap().is_empty());
-        // Contrôles.
+        // Checks.
         o.id = 0;
         o.amount_cents = 0;
         assert!(s.save_standing_order(&o, d("2026-12-07")).is_err());

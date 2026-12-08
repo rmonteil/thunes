@@ -1,7 +1,8 @@
-//! Lecture des exports CSV des plateformes :
-//! - Coinbase : « Relevés › Générer un rapport › Historique des transactions » ;
-//! - Binance : « Historique des transactions » (Orders › Transaction History ›
-//!   Generate all statements), et l'ancien export « Trade History ».
+//! Parsing of the platforms' CSV exports:
+//! - Coinbase: "Relevés › Générer un rapport › Historique des transactions"
+//!   (Statements › Generate report › Transaction history);
+//! - Binance: "Historique des transactions" (Orders › Transaction History ›
+//!   Generate all statements), and the older "Trade History" export.
 
 use std::collections::BTreeMap;
 
@@ -15,25 +16,26 @@ use crate::error::{Error, Result};
 #[derive(Debug, Clone, Serialize)]
 pub struct ParsedFile {
     pub platform: String,
-    /// Format reconnu, en clair.
+    /// Recognized format, in plain words.
     pub format: String,
     pub txs: Vec<NewTx>,
-    /// Lignes laissées de côté, par type (mouvements internes, monnaie…).
+    /// Rows set aside, by type (internal movements, fiat…).
     pub skipped: Vec<(String, usize)>,
-    /// Export qui couvre toute l'activité de la plateforme sur sa période
-    /// (il remplace alors ce que l'API avait lu sur cette période).
+    /// Export covering all of the platform's activity over its period
+    /// (it then replaces what the API had read for that period).
     pub complete: bool,
-    /// Ce que l'export ne couvre pas, à dire à l'utilisateur.
+    /// What the export does not cover, to tell the user.
     pub note: Option<String>,
 }
 
-/// Reconnaît le format et lit le fichier.
+/// Detects the format and parses the file.
 pub fn parse(bytes: &[u8]) -> Result<ParsedFile> {
     parse_named(bytes, None)
 }
 
-/// Comme [`parse`], avec le nom du fichier : il dit si un export Binance
-/// « dépôts » ou « retraits » est l'un ou l'autre quand l'en-tête ne suffit pas.
+/// Like [`parse`], with the file name: it tells whether a Binance "dépôts"
+/// (deposits) or "retraits" (withdrawals) export is one or the other when the
+/// header is not enough.
 pub fn parse_named(bytes: &[u8], name: Option<&str>) -> Result<ParsedFile> {
     let text = String::from_utf8_lossy(bytes);
     let text = text.trim_start_matches('\u{feff}');
@@ -44,7 +46,7 @@ pub fn parse_named(bytes: &[u8], name: Option<&str>) -> Result<ParsedFile> {
         return coinbase(&lines[i..].join("\n"));
     }
     let name = name.map(fold).unwrap_or_default();
-    // Binance : en-têtes en anglais ou traduits selon la langue du site.
+    // Binance: headers in English or translated depending on the site language.
     for (i, line) in lines.iter().enumerate().take(20) {
         let head = Head::new(line);
         let Some(format) = BinanceFormat::detect(&head, &name) else {
@@ -84,7 +86,7 @@ fn parse_ts(s: &str) -> Option<DateTime<Utc>> {
     None
 }
 
-/// « €1,234.56 », « -€12.00 », « 1234,56 », « 1.2E-5 » → nombre (signe conservé).
+/// "€1,234.56", "-€12.00", "1234,56", "1.2E-5" → number (sign kept).
 pub fn number(s: &str) -> Option<f64> {
     let neg = s.trim_start().starts_with('-') || s.contains("-€") || s.contains("-$");
     let mut t: String = s
@@ -98,7 +100,7 @@ pub fn number(s: &str) -> Option<f64> {
     if t.contains(',') && t.contains('.') {
         t = t.replace(',', "");
     } else if t.contains(',') {
-        // « 1,234 » (milliers) ou « 12,5 » (décimale) : 3 chiffres après la virgule = milliers.
+        // "1,234" (thousands) or "12,5" (decimal): 3 digits after the comma = thousands.
         let after = t.rsplit(',').next().unwrap_or("");
         t = if after.len() == 3 && t.matches(',').count() >= 1 && !t.starts_with("0,") {
             t.replace(',', "")
@@ -156,8 +158,8 @@ fn coinbase(text: &str) -> Result<ParsedFile> {
 
     let mut txs = Vec::new();
     let mut skipped = BTreeMap::new();
-    // Les exports récents écrivent une conversion sur deux lignes (une par jeton).
-    // (texte de la note → heure) : la seconde ligne arrive parfois une ou deux secondes après.
+    // Recent exports write a conversion on two rows (one per token).
+    // (note text → time): the second row sometimes comes one or two seconds later.
     let mut converts: BTreeMap<String, DateTime<Utc>> = BTreeMap::new();
     for (n, rec) in rdr.records().enumerate() {
         let Ok(r) = rec else { continue };
@@ -238,8 +240,8 @@ fn coinbase(text: &str) -> Result<ParsedFile> {
             };
             let sign = if is_buy { 1.0 } else { -1.0 };
             let mut fees = fees;
-            // Vente : la note dit ce qui a vraiment été crédité (« Sold … for 400.94 EUR »).
-            // L'écart avec Subtotal − Fees est un spread non affiché : c'est aussi un frais.
+            // Sale: the note says what was actually credited ("Sold … for 400.94 EUR").
+            // The gap with Subtotal − Fees is an undisplayed spread: it is a fee too.
             if is_sell
                 && is_fiat(&quote)
                 && let Some(c) = notes_re.captures(&notes)
@@ -272,7 +274,7 @@ fn coinbase(text: &str) -> Result<ParsedFile> {
                 eur(sub.or(total)),
             )
         } else if ty == "receive" && notes.to_lowercase().contains("coinbase earn") {
-            // « Received … from Coinbase Earn » : récompense d'apprentissage, acquise à 0 €.
+            // "Received … from Coinbase Earn": learning reward, acquired at €0.
             (
                 TxKind::Reward,
                 vec![Leg::new(&asset, qty)],
@@ -339,8 +341,8 @@ fn coinbase(text: &str) -> Result<ParsedFile> {
     })
 }
 
-/// Cours en euros contenus dans un export (colonne « Price at Transaction » de Coinbase,
-/// achats et ventes contre des euros).
+/// Euro prices contained in an export (Coinbase "Price at Transaction" column,
+/// purchases and sales against euros).
 pub fn embedded_prices(txs: &[NewTx]) -> Vec<(String, chrono::NaiveDate, f64)> {
     let mut out = Vec::new();
     for t in txs {
@@ -361,7 +363,7 @@ pub fn embedded_prices(txs: &[NewTx]) -> Vec<(String, chrono::NaiveDate, f64)> {
 
 // -------------------------------------------------------------------- Binance
 
-/// Minuscules, sans accents ni espaces superflus : « Durée » → « duree ».
+/// Lowercase, without accents or extra spaces: "Durée" → "duree".
 fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s
@@ -384,7 +386,7 @@ fn fold(s: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Ligne d'en-tête lue, colonnes normalisées.
+/// Parsed header row, normalized columns.
 struct Head {
     cols: Vec<String>,
 }
@@ -403,7 +405,7 @@ impl Head {
             .unwrap_or_default();
         Self { cols }
     }
-    /// Première colonne dont le nom (sans le fuseau entre parenthèses) vaut l'un des noms.
+    /// First column whose name (without the time zone in parentheses) equals one of the names.
     fn find(&self, names: &[&str]) -> Option<usize> {
         let bare = |c: &str| c.split('(').next().unwrap_or("").trim().to_string();
         names
@@ -413,7 +415,7 @@ impl Head {
     fn has(&self, names: &[&str]) -> bool {
         self.find(names).is_some()
     }
-    /// Décalage horaire annoncé dans l'en-tête de date, « Date(UTC+1) » → +1 h.
+    /// Time offset stated in the date header, "Date(UTC+1)" → +1 h.
     fn offset_hours(&self, i: usize) -> i64 {
         let c = &self.cols[i];
         let Some(p) = c.find("utc") else { return 0 };
@@ -461,17 +463,17 @@ const FEE: &[&str] = &[
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum BinanceFormat {
-    /// Historique des transactions (relevé complet).
+    /// Transaction history (full statement).
     Statement,
-    /// Historique des trades spot ou des ordres.
+    /// Spot trade or order history.
     Trades,
-    /// Historique des conversions.
+    /// Conversion history.
     Convert,
-    /// Achats par carte ou virement (« Acheter des cryptos »).
+    /// Purchases by card or bank transfer ("Acheter des cryptos" / Buy Crypto).
     CardBuy,
     Deposits,
     Withdrawals,
-    /// Dépôts et retraits d'euros : rien à importer.
+    /// Euro deposits and withdrawals: nothing to import.
     Fiat,
 }
 
@@ -549,7 +551,7 @@ impl BinanceFormat {
         }
     }
 
-    /// Ce qui manque quand l'export ne couvre qu'une partie de l'activité.
+    /// What is missing when the export only covers part of the activity.
     fn note(self) -> Option<&'static str> {
         let all = "Pour un historique complet en un seul fichier, exporte plutôt l'historique des transactions : Commandes › Historique des transactions › Générer tous les relevés.";
         match self {
@@ -562,7 +564,7 @@ impl BinanceFormat {
     }
 }
 
-/// Statut d'une ligne qui n'a pas abouti (annulée, refusée, en attente).
+/// Status of a row that did not complete (cancelled, rejected, pending).
 fn not_done(status: &str) -> bool {
     let s = fold(status);
     !s.is_empty()
@@ -585,7 +587,7 @@ fn not_done(status: &str) -> bool {
         .any(|k| s.contains(k))
 }
 
-/// « 0.0123BTC », « 0,5 ETH », « 1.2E-5 BTC » → (0.0123, « BTC »). Sans actif : actif vide.
+/// "0.0123BTC", "0,5 ETH", "1.2E-5 BTC" → (0.0123, "BTC"). Without an asset: empty asset.
 fn qty_asset(s: &str) -> Option<(f64, String)> {
     let s = s.trim();
     let end = s.rfind(|c: char| c.is_ascii_digit())? + 1;
@@ -599,7 +601,7 @@ fn qty_asset(s: &str) -> Option<(f64, String)> {
     Some((v, normalize_asset(a.trim())))
 }
 
-/// « BTCEUR », « BTC/EUR », « BTC-USDT » → (« BTC », « EUR »).
+/// "BTCEUR", "BTC/EUR", "BTC-USDT" → ("BTC", "EUR").
 fn split_pair(pair: &str) -> Option<(String, String)> {
     let p = pair.trim().to_uppercase();
     if let Some((a, b)) = p.split_once(['/', '-', '_']) {
@@ -627,7 +629,7 @@ fn is_buy(side: &str) -> Option<bool> {
     }
 }
 
-/// Opérations internes à Binance (entre portefeuilles, épargne) : sans effet.
+/// Binance-internal transactions (between wallets, savings): no effect.
 const BINANCE_INTERNAL: &[&str] = &[
     "transfer between",
     "subscription",
@@ -675,16 +677,16 @@ const BINANCE_REWARD: &[&str] = &[
     "minage",
 ];
 
-/// Opération du relevé Binance qui est un achat de crypto avec de la monnaie
-/// (« Buy Crypto With Fiat », « Buy Crypto », « Achat de crypto »…).
+/// Binance statement transaction that is a crypto purchase with fiat
+/// ("Buy Crypto With Fiat", "Buy Crypto", "Achat de crypto"…).
 fn is_fiat_buy(op: &str) -> bool {
     op.contains("buy crypto") || op.contains("achat de crypto") || op.contains("acheter des crypto")
 }
 
-/// Binance écrit parfois les deux côtés d'une même opération (conversion, échange,
-/// achat) à une ou deux secondes d'écart : seuls, ils passeraient pour une récompense
-/// et des frais. Deux groupes voisins qui n'ont chacun qu'un sens (que des entrées,
-/// ou que des sorties) et se complètent sont réunis.
+/// Binance sometimes writes both sides of the same transaction (conversion, trade,
+/// purchase) one or two seconds apart: on their own, they would look like a reward
+/// and fees. Two neighboring groups that each go in a single direction (only inflows,
+/// or only outflows) and complement each other are merged.
 fn merge_split_rows(
     groups: BTreeMap<DateTime<Utc>, Vec<(Leg, String)>>,
 ) -> Vec<(DateTime<Utc>, Vec<(Leg, String)>)> {
@@ -748,7 +750,7 @@ fn binance(format: BinanceFormat, h: &Head, text: &str) -> Result<ParsedFile> {
             );
             continue;
         }
-        // Identifiant stable d'un export à l'autre (pas de numéro de ligne), sauf lignes identiques.
+        // Identifier stable from one export to the next (no row number), except for identical rows.
         let base = format!(
             "{}-{}-{}",
             format.prefix(),
@@ -820,8 +822,8 @@ fn binance(format: BinanceFormat, h: &Head, text: &str) -> Result<ParsedFile> {
                     || op == "retrait"
                     || op.contains("crypto withdraw")
                     || op.contains("retrait de crypto");
-                // « Buy Crypto With Fiat » : achat par carte ou virement. Le relevé ne donne
-                // souvent que la crypto reçue ; regroupé plus bas, puis classé en achat.
+                // "Buy Crypto With Fiat": purchase by card or bank transfer. The statement often
+                // only gives the crypto received; grouped below, then classified as a purchase.
                 let fiat_buy = is_fiat_buy(&op);
                 if !fiat_buy && (op.contains("fiat") || (is_fiat(&coin) && (deposit || withdraw))) {
                     bump(&mut skipped, "Dépôt ou retrait d'euros");
@@ -895,7 +897,7 @@ fn binance(format: BinanceFormat, h: &Head, text: &str) -> Result<ParsedFile> {
                     "montant total",
                     "total des transactions",
                 ]);
-                // Ancien format : Executed « 0.01BTC », Amount « 80EUR ». Nouveau : Amount 0.01, Total 80.
+                // Old format: Executed "0.01BTC", Amount "80EUR". New: Amount 0.01, Total 80.
                 let (base_s, quote_s) = match i_exec {
                     Some(_) => (get(i_exec), get(i_total.or(i_amount))),
                     None => (get(i_amount), get(i_total)),
@@ -1081,7 +1083,7 @@ fn binance(format: BinanceFormat, h: &Head, text: &str) -> Result<ParsedFile> {
 }
 
 impl BinanceFormat {
-    /// Préfixe des identifiants ; le relevé garde ceux des versions précédentes.
+    /// Identifier prefix; the statement keeps those of previous versions.
     fn prefix(self) -> &'static str {
         match self {
             Self::Statement => "st",
@@ -1195,7 +1197,7 @@ mod tests {
 
     #[test]
     fn binance_convert_rows_a_second_apart_stay_one_conversion() {
-        // Binance écrit parfois les deux lignes d'une conversion à une seconde d'écart.
+        // Binance sometimes writes the two rows of a conversion one second apart.
         let t = "User_ID,UTC_Time,Account,Operation,Coin,Change,Remark\n\
 1,2026-09-06 12:00:00,Spot,Binance Convert,XLM,-354,\n\
 1,2026-09-06 12:00:01,Spot,Binance Convert,BTC,0.00781293,\n\
@@ -1207,7 +1209,7 @@ mod tests {
             f.txs[0].net(),
             vec![("XLM".to_string(), -354.0), ("BTC".to_string(), 0.00781293)]
         );
-        // Trop loin l'une de l'autre : pas réunies.
+        // Too far from each other: not merged.
         assert_eq!(f.txs.len(), 3);
         assert_eq!(f.txs[1].kind, TxKind::Reward);
     }
@@ -1222,7 +1224,7 @@ mod tests {
 
     #[test]
     fn parses_binance_french_deposits() {
-        // En-tête réel de l'export « Historique de dépôts » en français.
+        // Real header of the "Historique de dépôts" (deposit history) export in French.
         let t = "\u{feff}Durée,Jeton,Réseau,Montant,Adresse,ID de transaction,Statut\n\
 2021-05-03 10:51:00,BTC,BTC,0.01473475,1abc,aa11,Completed\n\
 2021-04-30 23:38:03,XLM,XLM,377.0495702,GABC,bb22,Completed\n\
@@ -1239,7 +1241,7 @@ mod tests {
         assert!(f.txs.iter().all(|t| t.kind == TxKind::Deposit));
         assert_eq!(f.txs[0].legs, vec![Leg::new("XLM", 377.0495702)]);
         assert_eq!(f.skipped.len(), 1);
-        // Sans nom de fichier, pas de colonne frais : des dépôts aussi.
+        // Without a file name, no fee column: deposits too.
         assert_eq!(
             parse(t.as_bytes()).unwrap().format,
             "Historique des dépôts Binance"

@@ -1,10 +1,10 @@
-//! Cryptos : historique des opérations sur toutes les plateformes (Coinbase,
-//! Binance…), transferts entre plateformes, positions, plus-values et aide à
-//! la déclaration française (article 150 VH bis du CGI, formulaire 2086).
+//! Crypto: transaction history across all platforms (Coinbase,
+//! Binance…), transfers between platforms, positions, capital gains and help with
+//! the French tax return (article 150 VH bis of the CGI, form 2086).
 //!
-//! Le modèle est volontairement simple : une opération = une date, un type et
-//! des « jambes » (actif, quantité signée). Un achat de 0,01 BTC pour 300 € a
-//! deux jambes : +0,01 BTC et −300 EUR ; les frais sont des jambes marquées
+//! The model is deliberately simple: a transaction = a date, a type and
+//! "legs" (asset, signed quantity). A purchase of 0.01 BTC for €300 has
+//! two legs: +0.01 BTC and −300 EUR; fees are legs flagged
 //! `fee`.
 
 pub mod csv;
@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::Cents;
 
-/// Monnaies ayant cours légal : les échanger contre des cryptos est un achat
-/// ou une cession ; tout le reste (stablecoins compris) est un actif numérique.
+/// Legal tender currencies: exchanging them for crypto is a purchase
+/// or a disposal; everything else (stablecoins included) is a digital asset.
 pub const FIAT: &[&str] = &[
     "EUR", "USD", "GBP", "CHF", "CAD", "AUD", "JPY", "TRY", "BRL", "PLN", "SEK", "NOK", "DKK",
     "CZK", "RON", "HUF",
@@ -27,8 +27,8 @@ pub fn is_fiat(asset: &str) -> bool {
     FIAT.contains(&asset)
 }
 
-/// Où se trouvent les cryptos : une plateforme, ou le portefeuille personnel
-/// (clé USB, application…) quand on y a envoyé des fonds.
+/// Where the crypto is held: a platform, or the personal wallet
+/// (USB key, app…) when funds were sent there.
 pub const PERSONAL: &str = "perso";
 
 pub fn platform_label(p: &str) -> String {
@@ -48,7 +48,7 @@ pub fn platform_label(p: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Leg {
     pub asset: String,
-    /// Quantité signée : positive = reçue, négative = donnée.
+    /// Signed quantity: positive = received, negative = given.
     pub qty: f64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fee: bool,
@@ -71,7 +71,7 @@ impl Leg {
     }
 }
 
-/// « ldbtc » (épargne flexible Binance) → « BTC ».
+/// "ldbtc" (Binance flexible savings) → "BTC".
 pub fn normalize_asset(a: &str) -> String {
     let up = a.trim().to_uppercase();
     match up.strip_prefix("LD") {
@@ -83,21 +83,21 @@ pub fn normalize_asset(a: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum TxKind {
-    /// Monnaie → crypto.
+    /// Fiat → crypto.
     Buy,
-    /// Crypto → monnaie : cession imposable.
+    /// Crypto → fiat: taxable disposal.
     Sell,
-    /// Crypto → crypto (stablecoins compris) : pas imposable.
+    /// Crypto → crypto (stablecoins included): not taxable.
     Trade,
-    /// Crypto reçue depuis l'extérieur de la plateforme.
+    /// Crypto received from outside the platform.
     Deposit,
-    /// Crypto envoyée hors de la plateforme.
+    /// Crypto sent out of the platform.
     Withdrawal,
-    /// Staking, intérêts, parrainage, airdrop…
+    /// Staking, interest, referral, airdrop…
     Reward,
-    /// Frais seuls.
+    /// Fees only.
     Fee,
-    /// Paiement d'un bien ou service en crypto (carte Binance…) : cession imposable.
+    /// Payment for a good or service in crypto (Binance card…): taxable disposal.
     Spend,
 }
 
@@ -129,23 +129,23 @@ impl TxKind {
     }
 }
 
-/// Ce que l'utilisateur dit d'un envoi ou d'une réception que Thunes n'a pas
-/// pu relier à l'autre bout.
+/// What the user says about an outgoing or incoming transfer that Thunes could not
+/// match to the other end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Class {
-    /// Décidé par Thunes (transfert relié, sinon hypothèse prudente).
+    /// Decided by Thunes (matched transfer, otherwise a conservative assumption).
     #[default]
     Auto,
-    /// Envoi vers / réception depuis un portefeuille à moi.
+    /// Sent to / received from a wallet of mine.
     Own,
-    /// Réception : achat, salaire ou cadeau reçu ailleurs (prix d'acquisition saisi).
+    /// Incoming: purchase, salary or gift received elsewhere (acquisition price entered).
     External,
-    /// Envoi : don à quelqu'un (cession à titre gratuit, non imposable).
+    /// Outgoing: gift to someone (free-of-charge disposal, not taxable).
     Gift,
-    /// Envoi : paiement d'un bien ou d'un service (cession imposable).
+    /// Outgoing: payment for a good or service (taxable disposal).
     Payment,
-    /// Envoi : perte, piratage, plateforme en faillite.
+    /// Outgoing: loss, hack, bankrupt platform.
     Lost,
 }
 
@@ -172,22 +172,22 @@ impl Class {
     }
 }
 
-/// Opération lue dans un export ou une API, avant enregistrement.
+/// Transaction read from an export or an API, before saving.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewTx {
     pub platform: String,
-    /// Identifiant de la plateforme (ou calculé) : jamais deux fois la même opération.
+    /// Platform identifier (or computed): never the same transaction twice.
     pub external_id: String,
     pub ts: DateTime<Utc>,
     pub kind: TxKind,
     pub legs: Vec<Leg>,
-    /// Valeur de l'opération en euros, quand la plateforme la donne.
+    /// Value of the transaction in euros, when the platform provides it.
     pub eur_cents: Option<Cents>,
     pub label: String,
 }
 
 impl NewTx {
-    /// Quantité nette par actif (frais compris).
+    /// Net quantity per asset (fees included).
     pub fn net(&self) -> Vec<(String, f64)> {
         net_legs(&self.legs)
     }
@@ -205,12 +205,12 @@ pub fn net_legs(legs: &[Leg]) -> Vec<(String, f64)> {
     out
 }
 
-/// Opération enregistrée dans le coffre.
+/// Transaction saved in the vault.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tx {
     pub id: i64,
     pub platform: String,
-    /// « api » ou « csv ».
+    /// "api" or "csv".
     pub source: String,
     pub external_id: String,
     pub ts: DateTime<Utc>,
@@ -219,25 +219,25 @@ pub struct Tx {
     pub eur_cents: Option<Cents>,
     pub label: String,
     pub class: Class,
-    /// Prix d'acquisition saisi pour une réception venue de l'extérieur ; pour une
-    /// cession antérieure à 2019, prix d'acquisition retenu à l'époque.
+    /// Acquisition price entered for an incoming transfer from outside; for a
+    /// disposal before 2019, the acquisition price used at the time.
     pub acq_cents: Option<Cents>,
-    /// Valeur globale du portefeuille saisie à la main pour une cession.
+    /// Total portfolio value entered by hand for a disposal.
     pub portfolio_cents: Option<Cents>,
     pub note: String,
 }
 
-/// Date en heure de Paris (une vente du 31/12 à 23 h 30 compte pour l'année qui se termine).
+/// Date in Paris time (a sale on 31/12 at 23:30 counts for the year that is ending).
 pub fn paris_date(ts: DateTime<Utc>) -> NaiveDate {
     use chrono::{Datelike, Duration, Weekday};
     let y = ts.year();
-    // Heure d'été européenne : du dernier dimanche de mars au dernier dimanche d'octobre, 1 h UTC.
+    // European summer time: from the last Sunday of March to the last Sunday of October, 1:00 UTC.
     let last_sunday = |m: u32| {
         let mut d = NaiveDate::from_ymd_opt(y, m, 31).expect("date");
         while d.weekday() != Weekday::Sun {
             d = d.pred_opt().expect("date");
         }
-        d.and_hms_opt(1, 0, 0).expect("heure").and_utc()
+        d.and_hms_opt(1, 0, 0).expect("hour").and_utc()
     };
     let offset = if ts >= last_sunday(3) && ts < last_sunday(10) {
         2
@@ -254,7 +254,7 @@ impl Tx {
     pub fn net(&self) -> Vec<(String, f64)> {
         net_legs(&self.legs)
     }
-    /// Actif principal envoyé ou reçu (pour les transferts).
+    /// Main asset sent or received (for transfers).
     pub fn main_crypto(&self) -> Option<(String, f64)> {
         self.net()
             .into_iter()
@@ -263,8 +263,8 @@ impl Tx {
     }
 }
 
-/// Classe une opération à partir de ses jambes nettes (hors frais) quand
-/// l'export ne le dit pas clairement.
+/// Classifies a transaction from its net legs (excluding fees) when
+/// the export does not say so clearly.
 pub fn kind_from_legs(legs: &[Leg]) -> Option<TxKind> {
     let main: Vec<Leg> = legs.iter().filter(|l| !l.fee).cloned().collect();
     let net = net_legs(&main);
@@ -282,7 +282,7 @@ pub fn kind_from_legs(legs: &[Leg]) -> Option<TxKind> {
     })
 }
 
-/// Empreinte d'une opération pour reconnaître un doublon venu d'une autre source.
+/// Fingerprint of a transaction to recognize a duplicate coming from another source.
 pub fn fingerprint(platform: &str, ts: DateTime<Utc>, legs: &[Leg]) -> String {
     let mut parts: Vec<String> = net_legs(legs)
         .into_iter()

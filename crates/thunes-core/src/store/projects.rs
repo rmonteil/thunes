@@ -1,5 +1,5 @@
-//! Projets d'épargne : rangés dans le coffre (table `settings`, clé
-//! `savings_projects`), sans table dédiée.
+//! Savings projects: stored in the vault (`settings` table, key
+//! `savings_projects`), with no dedicated table.
 
 use chrono::NaiveDate;
 
@@ -12,7 +12,7 @@ use crate::projects::{Project, Schedule, Summary};
 const KEY: &str = "savings_projects";
 
 impl Store {
-    /// Projets visibles dans un périmètre : ceux du foyer, et ceux des personnes choisies.
+    /// Projects visible in a scope: the household's, and those of the chosen people.
     pub fn projects_in_scope(&self, scope: &Scope) -> Result<Vec<Project>> {
         let persons = scope.resolve_persons(&self.list_persons()?);
         Ok(self
@@ -22,8 +22,8 @@ impl Store {
             .collect())
     }
 
-    /// État des projets et des dépenses qui reviennent d'un périmètre : la seule
-    /// entrée du moteur `projects` (écran, plan d'épargne, précaution, vrai disponible).
+    /// Status of a scope's projects and recurring expenses: the only
+    /// input of the `projects` engine (screen, savings plan, safety buffer, true available).
     pub fn projects_summary(&self, scope: &Scope, today: NaiveDate) -> Result<Summary> {
         Ok(crate::projects::summarize(
             &self.projects_in_scope(scope)?,
@@ -34,8 +34,8 @@ impl Store {
         ))
     }
 
-    /// Échéanciers des opérations permanentes de sortie, pour les provisions : les
-    /// suspendues et terminées gardent leur montant mais n'ont plus d'échéance.
+    /// Schedules of outgoing standing orders, for provisions: suspended
+    /// and finished ones keep their amount but no longer have a due date.
     pub fn provision_schedules(&self, today: NaiveDate) -> Result<Vec<Schedule>> {
         Ok(self
             .list_standing_orders()?
@@ -52,7 +52,7 @@ impl Store {
             .collect())
     }
 
-    /// Tous les projets, réalisés compris, dans l'ordre de création.
+    /// All projects, completed ones included, in creation order.
     pub fn list_projects(&self) -> Result<Vec<Project>> {
         Ok(self
             .get_setting(KEY)?
@@ -67,7 +67,7 @@ impl Store {
         )
     }
 
-    /// Crée (id 0) ou remplace un projet ; rend son id.
+    /// Creates (id 0) or replaces a project; returns its id.
     pub fn save_project(&self, p: &Project, today: NaiveDate) -> Result<i64> {
         if p.name.trim().is_empty() {
             return Err(Error::Invalid("Donne un nom au projet.".into()));
@@ -109,7 +109,7 @@ impl Store {
             p.saved_cents = 0;
         }
         if p.is_provision() {
-            // L'enveloppe se calcule : rien à noter à la main, pas de compte entier.
+            // The envelope is computed: nothing to enter by hand, no whole account.
             p.whole_account = false;
             p.saved_cents = 0;
             p.monthly_cents = None;
@@ -143,8 +143,8 @@ impl Store {
         self.put_projects(&list)
     }
 
-    /// « J'ai mis de côté » : ajoute (ou retire, si négatif) un montant à la
-    /// part réservée ou au montant noté à la main.
+    /// "J'ai mis de côté" (I set aside): adds (or removes, if negative) an amount to the
+    /// reserved share or to the amount entered by hand.
     pub fn add_to_project(&self, id: i64, amount_cents: Cents) -> Result<Project> {
         let mut list = self.list_projects()?;
         let p = list
@@ -169,7 +169,7 @@ impl Store {
         Ok(out)
     }
 
-    /// Marque un projet comme réalisé (ou l'annule avec `None`).
+    /// Marks a project as completed (or undoes it with `None`).
     pub fn set_project_done(&self, id: i64, done_on: Option<NaiveDate>) -> Result<()> {
         let mut list = self.list_projects()?;
         let p = list
@@ -221,9 +221,9 @@ mod tests {
         assert_eq!(sum.provisions.len(), 1);
         assert!(sum.projects.is_empty());
         assert_eq!(sum.provisions_monthly_cents, 100_00);
-        // Un projet ordinaire perd les champs propres aux provisions.
+        // An ordinary project loses the provision-specific fields.
         let other = Project {
-            kind: crate::projects::ProjectKind::Voyage,
+            kind: crate::projects::ProjectKind::Trip,
             standing_id: Some(3),
             ..base
         };
@@ -247,7 +247,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Courant".into(),
                 institution: String::new(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap()
             .id;
@@ -261,16 +261,16 @@ mod tests {
         };
         let tax = s
             .save_standing_order(
-                &order("Taxe foncière", -1_200_00, Frequency::Annuelle),
+                &order("Taxe foncière", -1_200_00, Frequency::Yearly),
                 today(),
             )
             .unwrap();
         s.save_standing_order(
-            &order("Assurance", -300_00, Frequency::Trimestrielle),
+            &order("Assurance", -300_00, Frequency::Quarterly),
             today(),
         )
         .unwrap();
-        s.save_standing_order(&order("Salaire", 3_000_00, Frequency::Annuelle), today())
+        s.save_standing_order(&order("Salaire", 3_000_00, Frequency::Yearly), today())
             .unwrap();
         s.save_project(
             &Project {

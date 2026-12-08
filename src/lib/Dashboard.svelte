@@ -24,7 +24,7 @@
     ind?: Indicators | null;
     onOpen: (a: Account) => void;
     health?: import("svelte").Snippet;
-    /** Vue d'ensemble (total, évolution, répartition) ou Mes comptes (le tableau). */
+    /** Vue d'ensemble (total, trend, allocation) or Mes comptes (the table). */
     part?: "vue" | "comptes";
   } = $props();
 
@@ -33,10 +33,10 @@
   const RANGE_TITLES: Record<Range, string> = { "1M": "1 mois", "6M": "6 mois", "1A": "1 an", "5A": "5 ans", Tout: "Depuis le début" };
   const RANGE_DAYS: Record<Range, number> = { "1M": 30, "6M": 182, "1A": 365, "5A": 1826, Tout: Infinity };
   let range = $state<Range>("1A");
-  /** Empilement des graphiques : par type de patrimoine ou par personne. */
+  /** Chart stacking: by asset type or by person. */
   let split = $state<"type" | "personne">("type");
 
-  /** Personnes présentes dans l'historique, dans l'ordre de la liste. */
+  /** People present in the history, in list order. */
   const presentPersons = $derived(
     people.list.filter((p) => data.history.some((h) => (h.by_person?.[p.id] ?? 0) !== 0)),
   );
@@ -45,14 +45,14 @@
 
   const openCount = $derived(data.accounts.filter((a) => !a.account.archived).length);
 
-  /** Titre du périmètre : « du foyer », « de Robin », « de Robin et Léa »… */
+  /** Scope title: « du foyer », « de Robin », « de Robin et Léa »… */
   const scopeTitle = $derived.by(() => {
     const names = scope.persons.map((id) => personById(id)?.name).filter(Boolean) as string[];
     const who =
       names.length === 0 ? "du foyer" : names.length === 1 ? `de ${names[0]}` : `de ${names.slice(0, -1).join(", ")} et ${names.at(-1)}`;
     const what =
       scope.categories.length === 0 ? "Patrimoine" : scope.categories.map((c) => CAT[c]).join(" + ");
-    // Proches hors foyer seuls : ce n'est pas leur patrimoine, seulement leur part dans les biens suivis.
+    // Only relatives outside the household: this is not their net worth, only their share in the tracked assets.
     const outsidersOnly =
       scope.persons.length > 0 &&
       scope.persons.every((id) => {
@@ -78,8 +78,8 @@
 
   const STALE_DAYS = 45;
 
-  // Comptes en devises : montant d'origine à côté des euros, exposition et effet de change
-  // (moteur unique `thunes_core::fx`, taux de référence de la BCE).
+  // Foreign-currency accounts: original amount next to euros, exposure and FX effect
+  // (single `thunes_core::fx` engine, ECB reference rates).
   let fx = $state<FxSummary | null>(null);
   $effect(() => {
     if (!data.accounts.some((a) => isForeign(a.account.currency))) return void (fx = null);
@@ -92,19 +92,19 @@
     title: "Patrimoine en devises",
     text: "Tes comptes tenus en dollars, francs suisses… sont comptés en euros au dernier taux de référence publié par la Banque centrale européenne (chaque jour ouvré vers 16 h). L'effet de change est ce que la variation de ces devises face à l'euro t'a fait gagner ou perdre sur 12 mois, à montant en devise égal.",
     example: "10 000 $ quand 1 € = 1,10 $ valent 9 091 €. Si l'euro monte à 1,20 $, ils ne valent plus que 8 333 € : −758 € d'effet de change.",
-    source: "bce_taux" as const,
+    source: "ecb_rates" as const,
   });
 
-  // Mes comptes en un seul tableau : rendement, frais (l'estimation unique du moteur)
-  // et reste à verser viennent des indicateurs, compte par compte.
+  // Mes comptes in a single table: return, fees (the engine's single estimate)
+  // and remaining deposit room come from the indicators, account by account.
   const irrOf = (id: number) => ind?.returns.accounts.find((a) => a.account_id === id)?.irr ?? null;
   const livretOf = (id: number) => ind?.returns.livret_rates?.find((l) => l.account_id === id) ?? null;
   const RATE_SOURCE = { reglemente: "Taux réglementé du jour", ouverture: "Taux du PEL, fixé à son ouverture", saisi: "Taux saisi sur la fiche du compte", suppose: "Taux supposé : précise-le sur la fiche du compte" } as const;
   const feeOf = (id: number) => ind?.fees.accounts.find((f) => f.account_id === id) ?? null;
   const roomOf = (id: number) => ind?.ceilings.accounts.find((c) => c.account_id === id) ?? null;
-  /** Solde à venir et de fin de mois d'un compte courant (même moteur que le solde prévu du Budget). */
+  /** Upcoming and end-of-month balance of a current account (same engine as the Budget's projected balance). */
   const fcOf = (id: number) => (ind?.forecast.available ? ind.forecast.accounts.find((a) => a.account_id === id) ?? null : null);
-  /** Détail du plafond, dans l'infobulle de « Reste à verser » (la seule place de cette info). */
+  /** Cap breakdown, in the « Reste à verser » tooltip (the only place for this info). */
   function roomTitle(c: NonNullable<ReturnType<typeof roomOf>>) {
     const used = `${money0(c.used_cents)} sur un plafond de ${money0(c.limit_cents)}`;
     if (c.room_cents > 0) return `${used}${c.from_invested ? " (versements)" : " (d'après la valeur, intérêts compris)"} : encore ${money0(c.room_cents)} de versements possibles.`;
@@ -114,7 +114,7 @@
     x === null || x === undefined ? "—" : `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: digits, minimumFractionDigits: digits })} %`;
   let showArchived = $state(false);
 
-  /** Comptes groupés par catégorie, dans l'ordre de la répartition, clôturés à part. */
+  /** Accounts grouped by category, in allocation order, closed ones separately. */
   const groups = $derived.by(() => {
     const active = data.accounts.filter((a) => !a.account.archived);
     return CATEGORIES.map((c) => {
@@ -127,35 +127,35 @@
       };
     }).filter((g) => g.rows.length);
   });
-  /** Base des parts de catégorie : actifs seulement (les dettes ne font pas 100 %). */
+  /** Base for category shares: assets only (debts don't count toward 100 %). */
   const groupsGross = $derived(groups.reduce((t, g) => t + Math.max(0, g.total), 0));
 
-  /** Catégories repliées, retenues d'une session à l'autre. */
+  /** Collapsed categories, remembered across sessions. */
   const COLLAPSE_KEY = "thunes.accounts.collapsed";
   let collapsed = $state<Record<string, boolean>>({});
   try {
     collapsed = JSON.parse(localStorage.getItem(COLLAPSE_KEY) ?? "{}") ?? {};
   } catch {
-    /* stockage indisponible */
+    /* storage unavailable */
   }
   function toggleGroup(cat: string) {
     collapsed = { ...collapsed, [cat]: !collapsed[cat] };
     try {
       localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsed));
     } catch {
-      /* stockage indisponible */
+      /* storage unavailable */
     }
   }
   const archived = $derived(data.accounts.filter((a) => a.account.archived));
 
-  /** Dettes : crédits des biens et comptes négatifs (crédit conso…). Brut = net + dettes. */
+  /** Debts: property loans and negative accounts (consumer credit…). Gross = net + debts. */
   const debts = $derived(
     ind ? -ind.wealth.debt_cents : data.accounts.filter((a) => !a.account.archived && a.value_cents < 0).reduce((t, a) => t + a.value_cents, 0),
   );
   const main30 = $derived(data.changes.find((c) => c.days === 30) ?? null);
   const yearChange = $derived(data.changes.find((c) => c.days !== 30) ?? null);
 
-  /** « il y a 3 j » pour la colonne « Mis à jour ». */
+  /** « il y a 3 j » for the « Mis à jour » column. */
   function relDays(iso: string) {
     const d = daysSince(iso);
     if (d <= 0) return "aujourd'hui";
@@ -166,7 +166,7 @@
   const daysSince = (iso: string) =>
     Math.floor((Date.parse(data.as_of) - Date.parse(iso)) / 86_400_000);
 
-  /** Coupe l'historique à la période choisie, en reportant la dernière valeur connue au début. */
+  /** Trims the history to the chosen period, carrying the last known value to the start. */
   function clip(history: HistoryPoint[], r: Range): HistoryPoint[] {
     if (r === "Tout" || history.length === 0) return history;
     const start = new Date(Date.parse(data.as_of) - RANGE_DAYS[r] * 86_400_000).toISOString().slice(0, 10);
@@ -646,8 +646,8 @@
   .neg-amount { color: var(--bad); }
   .row-link { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
   .row-link:hover { text-decoration: underline; }
-  /* En-tête de catégorie : bandeau teinté de la couleur de la catégorie, barre à gauche,
-     nom et total en gras ; les comptes dessous sont en retrait. */
+  /* Category header: band tinted with the category color, bar on the left,
+     name and total in bold; the accounts below are indented. */
   tr.group th {
     padding: 11px 8px; font-size: 14px; font-weight: 650; color: var(--text-primary);
     background: color-mix(in srgb, var(--cat, var(--text-muted)) 9%, var(--surface-2));

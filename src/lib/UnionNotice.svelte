@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Bandeau « statut du couple non précisé » : tant que le conjoint du foyer n'a
-  // pas de statut (marié, pacsé, concubin), Thunes calcule comme si le couple
-  // était marié. Un seul composant pour l'impôt, la succession et l'assurance vie.
+  // "Couple status not specified" banner: as long as the household's spouse has
+  // no status (married, PACS, cohabiting), Thunes computes as if the couple
+  // were married. A single component for tax, inheritance and life insurance.
   import { api, type Union } from "./api";
   import { openPerson } from "./nav.svelte";
   import { people } from "./scope.svelte";
@@ -11,9 +11,9 @@
     union = undefined,
     version = 0,
   }: {
-    /** Ce que le statut change sur cet écran (une phrase). */
+    /** What the status changes on this screen (one sentence). */
     consequence?: string;
-    /** Statut connu de l'écran parent ; sinon lu dans le coffre. */
+    /** Status known by the parent screen; otherwise read from the vault. */
     union?: Union | null;
     version?: number;
   } = $props();

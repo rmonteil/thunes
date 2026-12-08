@@ -1,28 +1,28 @@
-//! Reconnaissance de caractères (OCR) des documents scannés, entièrement sur
-//! l'ordinateur : Tesseract lit l'image, Poppler (`pdftoppm`) transforme les
-//! pages d'un PDF en images. Rien ne part sur Internet.
+//! Optical character recognition (OCR) of scanned documents, entirely on
+//! the computer: Tesseract reads the image, Poppler (`pdftoppm`) turns the
+//! pages of a PDF into images. Nothing goes out to the Internet.
 //!
-//! Le résultat a la même forme que le texte d'un PDF (lignes et cellules avec
-//! leur position), pour que les mêmes lecteurs servent aux deux.
+//! The result has the same shape as the text of a PDF (lines and cells with
+//! their position), so that the same readers work for both.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::pdf_layout::{self, Line, Word};
 
-/// Résolution de rendu des pages : 300 points par pouce, le réglage conseillé
-/// pour Tesseract (en dessous, les petits chiffres des bulletins se confondent).
+/// Page rendering resolution: 300 dots per inch, the recommended setting
+/// for Tesseract (below that, the small digits of payslips get confused).
 const DPI: f64 = 300.0;
 
-/// Programme de lecture (Tesseract, Poppler) : trouvé dans le PATH ou dans les
-/// dossiers d'installation courants (Homebrew, installeur de Mannheim, winget),
-/// sans fenêtre de console sous Windows.
+/// Reading program (Tesseract, Poppler): found in the PATH or in the
+/// usual install folders (Homebrew, Mannheim installer, winget),
+/// without a console window on Windows.
 fn tool(name: &str) -> Command {
     crate::system::command(crate::system::find_program(name).unwrap_or_else(|| PathBuf::from(name)))
 }
 
-/// Ce qui manque pour lire un scan : la marche à suivre pour l'installer, ou
-/// `None` si tout est là.
+/// What is missing to read a scan: the steps to install it, or
+/// `None` if everything is there.
 pub fn missing_tools(pdf: bool) -> Option<String> {
     let tesseract = tool("tesseract")
         .arg("--version")
@@ -35,7 +35,7 @@ pub fn missing_tools(pdf: bool) -> Option<String> {
     Some(install_hint(crate::system::OS, !tesseract, !poppler))
 }
 
-/// Comment installer la lecture des scans sur ce système, en clair.
+/// How to install scan reading on this system, in plain words.
 pub fn install_hint(os: crate::system::Os, tesseract: bool, poppler: bool) -> String {
     use crate::system::Os;
     match os {
@@ -75,7 +75,7 @@ pub fn install_hint(os: crate::system::Os, tesseract: bool, poppler: bool) -> St
     }
 }
 
-/// Comment ajouter le français à Tesseract sur ce système.
+/// How to add French to Tesseract on this system.
 pub fn french_hint() -> &'static str {
     match crate::system::OS {
         crate::system::Os::Linux => "installe « tesseract-ocr-fra »",
@@ -86,7 +86,7 @@ pub fn french_hint() -> &'static str {
     }
 }
 
-/// Langue de lecture : le français s'il est installé (accents, « € »), sinon l'anglais.
+/// Reading language: French if installed (accents, "€"), otherwise English.
 fn language() -> &'static str {
     static LANG: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
     LANG.get_or_init(|| {
@@ -108,12 +108,12 @@ fn language() -> &'static str {
     })
 }
 
-/// Le français est-il installé pour Tesseract ?
+/// Is French installed for Tesseract?
 pub fn french_installed() -> bool {
     language() == "fra"
 }
 
-/// Dossier de travail effacé à la fin, même en cas d'erreur.
+/// Working folder deleted at the end, even on error.
 struct TempDir(PathBuf);
 
 impl TempDir {
@@ -125,7 +125,7 @@ impl TempDir {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            // Bulletins et relevés sont personnels : dossier lisible par soi seul.
+            // Payslips and statements are personal: folder readable by the owner only.
             let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
         }
         Ok(Self(dir))
@@ -153,8 +153,8 @@ fn run(cmd: &mut Command) -> Result<Vec<u8>, String> {
     Ok(out.stdout)
 }
 
-/// Lit une image (photo ou scan d'une page). La photo est d'abord remise
-/// droite (orientation de l'appareil) et passée en niveaux de gris.
+/// Reads an image (photo or scan of a page). The photo is first turned
+/// upright (device orientation) and converted to grayscale.
 pub fn image(bytes: &[u8]) -> Result<Vec<Line>, String> {
     use image::ImageDecoder;
     let dir = TempDir::new().map_err(|e| e.to_string())?;
@@ -177,7 +177,7 @@ pub fn image(bytes: &[u8]) -> Result<Vec<Line>, String> {
     page(&path, 1)
 }
 
-/// Lit toutes les pages d'un PDF scanné.
+/// Reads all the pages of a scanned PDF.
 pub fn pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
     let dir = TempDir::new().map_err(|e| e.to_string())?;
     let input = dir.0.join("document.pdf");
@@ -191,13 +191,13 @@ pub fn pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "png"))
         .collect();
-    // page-01.png, page-02.png… (le nombre de chiffres dépend du nombre de pages)
+    // page-01.png, page-02.png… (the number of digits depends on the number of pages)
     pages.sort_by_key(|p| page_number(p));
     if pages.is_empty() {
         return Err("aucune page à lire".into());
     }
-    // Les pages sont lues en parallèle (Tesseract n'utilise qu'un cœur par
-    // page), par lots pour ne pas saturer l'ordinateur.
+    // Pages are read in parallel (Tesseract only uses one core per
+    // page), in batches so as not to overload the computer.
     let threads = std::thread::available_parallelism()
         .map_or(2, |n| n.get())
         .clamp(1, 8);
@@ -224,8 +224,8 @@ pub fn pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
     Ok(lines)
 }
 
-/// Lit une page ; si la lecture est mauvaise, vérifie si la page est
-/// tournée (scan à l'envers, photo prise de côté) et relit la page redressée.
+/// Reads a page; if the reading is poor, checks whether the page is
+/// rotated (scan upside down, photo taken sideways) and rereads the straightened page.
 fn page(path: &Path, number: u32) -> Result<Vec<Line>, String> {
     let hocr = recognize(path)?;
     if confidence(&hocr) >= 70.0 {
@@ -255,10 +255,10 @@ fn page(path: &Path, number: u32) -> Result<Vec<Line>, String> {
     ))
 }
 
-/// Confiance moyenne de Tesseract dans les mots lus (0 à 100).
+/// Tesseract's average confidence in the words read (0 to 100).
 fn confidence(hocr: &str) -> f64 {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let re = RE.get_or_init(|| regex::Regex::new(r"x_wconf (\d+)").expect("regex confiance"));
+    let re = RE.get_or_init(|| regex::Regex::new(r"x_wconf (\d+)").expect("confidence regex"));
     let values: Vec<f64> = re
         .captures_iter(hocr)
         .filter_map(|c| c[1].parse().ok())
@@ -270,7 +270,7 @@ fn confidence(hocr: &str) -> f64 {
     }
 }
 
-/// Rotation (dans le sens des aiguilles d'une montre) qui remet la page droite, d'après Tesseract.
+/// Rotation (clockwise) that puts the page upright, according to Tesseract.
 fn rotation(path: &Path) -> u32 {
     let out = tool("tesseract")
         .arg(path)
@@ -306,19 +306,19 @@ fn page_number(p: &Path) -> u32 {
         .unwrap_or(0)
 }
 
-/// Texte reconnu au format hOCR (mots avec leur cadre et pente des lignes).
+/// Text recognized in hOCR format (words with their box and line slope).
 fn recognize(image: &Path) -> Result<String, String> {
     let out = run(tool("tesseract")
         .arg(image)
         .arg("stdout")
         .args(["-l", language(), "--psm", "3"])
-        // Un seul fil par page : les pages sont déjà lues en parallèle.
+        // A single thread per page: the pages are already read in parallel.
         .env("OMP_THREAD_LIMIT", "1")
         .arg("hocr"))?;
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// Valeur numérique d'une propriété hOCR (« bbox 1 2 3 4; baseline 0.01 -5 »).
+/// Numeric value of an hOCR property ("bbox 1 2 3 4; baseline 0.01 -5").
 fn prop<'a>(title: &'a str, key: &str) -> Option<Vec<f64>> {
     title.split(';').map(str::trim).find_map(|p| {
         let rest = p.strip_prefix(key)?.strip_prefix(' ')?;
@@ -333,7 +333,7 @@ fn prop<'a>(title: &'a str, key: &str) -> Option<Vec<f64>> {
 fn unescape(s: &str) -> String {
     static NUM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let num =
-        NUM.get_or_init(|| regex::Regex::new(r"&#(x?)([0-9a-fA-F]+);").expect("regex entité"));
+        NUM.get_or_init(|| regex::Regex::new(r"&#(x?)([0-9a-fA-F]+);").expect("entity regex"));
     let s = num.replace_all(s, |c: &regex::Captures| {
         let radix = if c[1].is_empty() { 10 } else { 16 };
         u32::from_str_radix(&c[2], radix)
@@ -350,8 +350,8 @@ fn unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// Mots d'une page hOCR, redressés : une page scannée penche souvent un peu,
-/// et sur toute la largeur d'un bulletin cela suffit à mélanger deux lignes.
+/// Words of an hOCR page, deskewed: a scanned page often tilts a little,
+/// and across the full width of a payslip that is enough to mix up two lines.
 pub(crate) fn words_of(hocr: &str) -> Vec<Word> {
     static LINE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static WORD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -359,14 +359,14 @@ pub(crate) fn words_of(hocr: &str) -> Vec<Word> {
         regex::Regex::new(
             r#"class=['"]ocr_(?:line|caption|header|textfloat)['"][^>]*title=['"]([^'"]*)['"]"#,
         )
-        .expect("regex ligne")
+        .expect("line regex")
     });
     let word_re = WORD.get_or_init(|| {
         regex::Regex::new(r#"class=['"]ocrx_word['"][^>]*title=['"]([^'"]*)['"][^>]*>(.*?)</span>"#)
-            .expect("regex mot")
+            .expect("word regex")
     });
-    let tag = regex::Regex::new(r"<[^>]+>").expect("regex balise");
-    // Lignes : position dans le texte, cadre, ligne de base (pente, décalage) et taille.
+    let tag = regex::Regex::new(r"<[^>]+>").expect("tag regex");
+    // Lines: position in the text, box, baseline (slope, offset) and size.
     struct OcrLine {
         at: usize,
         x0: f64,
@@ -397,7 +397,7 @@ pub(crate) fn words_of(hocr: &str) -> Vec<Word> {
             })
         })
         .collect();
-    // Pente médiane de la page.
+    // Median slope of the page.
     let mut slopes: Vec<f64> = ocr_lines.iter().map(|l| l.slope).collect();
     slopes.sort_by(f64::total_cmp);
     let slope = slopes.get(slopes.len() / 2).copied().unwrap_or(0.0);
@@ -414,8 +414,8 @@ pub(crate) fn words_of(hocr: &str) -> Vec<Word> {
         }
         let at = c.get(0).map_or(0, |m| m.start());
         let line = ocr_lines.iter().rev().find(|l| l.at < at);
-        // Ordonnée de la ligne de base (pas du bas du mot : les jambages de « p »
-        // ou « q » le descendent), ramenée à une page droite.
+        // Vertical position of the baseline (not the bottom of the word: the descenders of "p"
+        // or "q" push it down), brought back to an upright page.
         let (y, line_size) = match line {
             Some(l) => (
                 l.bottom + l.offset + l.slope * (b[0] - l.x0) - slope * b[0],
@@ -443,7 +443,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn marche_a_suivre_par_systeme() {
+    fn install_steps_per_system() {
         use crate::system::Os;
         assert_eq!(
             install_hint(Os::Linux, true, true),
@@ -474,13 +474,13 @@ mod tests {
 </span></div>"#;
 
     #[test]
-    fn mots_redresses_et_lignes() {
+    fn deskewed_words_and_lines() {
         let words = words_of(HOCR);
         assert_eq!(words.len(), 4);
         assert_eq!(words[1].text, "payé");
         assert_eq!(words[3].text, "Salaire&co");
         let lines = pdf_layout::lines_from_words(1, words);
-        // Le montant, 21 pixels plus bas à droite à cause de la pente, reste sur la ligne.
+        // The amount, 21 pixels lower on the right because of the slope, stays on the line.
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].cells.len(), 2);
         assert_eq!(lines[0].cells[1].text, "2 900,26");

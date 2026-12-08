@@ -1,37 +1,37 @@
-// « À faire » : la seule boîte de choses à faire de l'application. Elle ne
-// calcule rien : elle range ce que disent le rapport du moteur (`gaps.report`),
-// la liste du travail commencé (`work.list`) et les imports en cours
-// (`imports.jobs`), en trois rubriques, dans cet ordre :
-//   1. Bientôt : ce qui est daté (rubrique « echeances » du moteur) ;
-//   2. À reprendre : le travail commencé (brouillons, files à vérifier, lectures) ;
-//   3. À compléter : les données manquantes.
-// Les opérations « À revoir » n'y sont pas : c'est l'état d'une liste, avec son
-// compteur sur « Opérations » dans le menu. Les conseils restent dans la carte
-// Santé (« Conseils ») de l'Accueil.
+// "À faire" (to-do): the app's single to-do box. It computes
+// nothing: it sorts what the engine's report (`gaps.report`), the list of
+// started work (`work.list`) and the in-progress imports (`imports.jobs`) say,
+// into three sections, in this order:
+//   1. Bientôt (soon): what has a date (the engine's "echeances" section);
+//   2. À reprendre (to resume): started work (drafts, queues to review, file reads);
+//   3. À compléter (to complete): missing data.
+// Transactions "À revoir" (to review) are not included: that is the state of a list, with its
+// counter on "Opérations" in the menu. Advice stays in the Santé (health)
+// card ("Conseils") on the home screen.
 import type { DataGap, PendingWork } from "./api";
 import { gaps } from "./gaps.svelte";
 import { work } from "./drafts.svelte";
 import { imports, type ImportJob } from "./imports.svelte";
 
-/** Une échéance compte dans la pastille quand elle tombe sous 30 jours. */
+/** A deadline counts in the badge when it falls within 30 days. */
 export const SOON_DAYS = 30;
 
 export interface ResumeItem {
   kind: string;
-  /** Travail enregistré dans le coffre (brouillon ou file à vérifier). */
+  /** Work saved in the vault (draft or queue to review). */
   work: PendingWork | null;
-  /** Lecture en cours ou résultat pas encore vu, s'il y en a une. */
+  /** File read in progress or result not yet seen, if any. */
   job: ImportJob | null;
 }
 
-/** Jours d'aujourd'hui jusqu'à une date « AAAA-MM-JJ » (négatif si passée). */
+/** Days from today until a "YYYY-MM-DD" date (negative if past). */
 export function daysUntil(iso: string, now = new Date()): number {
   const d = new Date(iso + "T00:00:00");
   const t = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.round((d.getTime() - t.getTime()) / 86_400_000);
 }
 
-/** « aujourd'hui », « demain », « dans 12 jours », « dans 3 mois ». */
+/** "aujourd'hui", "demain", "dans 12 jours", "dans 3 mois" (today, tomorrow, in 12 days, in 3 months). */
 export function inDays(n: number): string {
   if (n < 0) return "passé";
   if (n === 0) return "aujourd'hui";
@@ -42,19 +42,19 @@ export function inDays(n: number): string {
 
 const RANK = { essentiel: 0, utile: 1, bonus: 2 } as const;
 
-/** Bientôt : les échéances, la plus proche d'abord (sans date : en fin). */
+/** Bientôt (soon): deadlines, nearest first (undated: at the end). */
 export function soonOf(list: DataGap[]): DataGap[] {
   return list
     .filter((g) => g.area === "echeances")
     .sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || RANK[a.weight] - RANK[b.weight]);
 }
 
-/** À compléter : tout le reste du rapport. */
+/** À compléter (to complete): everything else in the report. */
 export function missingOf(list: DataGap[]): DataGap[] {
   return list.filter((g) => g.area !== "echeances");
 }
 
-/** À reprendre : le travail du coffre, plus les lectures qui n'y sont pas encore. */
+/** À reprendre (to resume): the vault's work, plus file reads not yet in it. */
 export function resumeOf(list: PendingWork[], jobs: ImportJob[]): ResumeItem[] {
   const items: ResumeItem[] = list.map((w) => ({ kind: w.kind, work: w, job: jobs.find((j) => j.kind === w.kind) ?? null }));
   for (const j of jobs) {
@@ -64,8 +64,8 @@ export function resumeOf(list: PendingWork[], jobs: ImportJob[]): ResumeItem[] {
 }
 
 /**
- * Le nombre de la pastille : échéances sous 30 jours (ou sans date, donc en
- * cours), travail à reprendre, et données essentielles manquantes.
+ * The badge number: deadlines within 30 days (or undated, hence
+ * ongoing), work to resume, and missing essential data.
  */
 export function countOf(soon: DataGap[], resume: ResumeItem[], missing: DataGap[], now = new Date()): number {
   const urgent = soon.filter((g) => !isNotice(g) && (!g.due || daysUntil(g.due, now) <= SOON_DAYS)).length;
@@ -73,7 +73,7 @@ export function countOf(soon: DataGap[], resume: ResumeItem[], missing: DataGap[
   return urgent + resume.filter((r) => r.work || r.job?.phase === "lecture").length + essentials;
 }
 
-/** Point d'information daté (bilan du mois) : pas une échéance, jamais en rouge. */
+/** Dated informational item (monthly recap): not a deadline, never shown in red. */
 export function isNotice(g: DataGap): boolean {
   return g.id.startsWith("recap:");
 }
@@ -83,10 +83,10 @@ class Todo {
   missing = $derived(missingOf(gaps.report?.gaps ?? []));
   resume = $derived(resumeOf(work.list, imports.jobs));
   count = $derived(countOf(this.soon, this.resume, this.missing));
-  /** Une lecture de fichiers tourne (la pastille le montre). */
+  /** A file read is running (the badge shows it). */
   reading = $derived(imports.jobs.find((j) => j.phase === "lecture") ?? null);
-  /** La prochaine échéance datée (tuile de l'Accueil). Le bilan du mois n'en
-   *  est pas une : sa date dit seulement jusqu'à quand le point reste affiché. */
+  /** The next dated deadline (home screen tile). The monthly recap is not
+   *  one: its date only says until when the item stays displayed. */
   next = $derived(this.soon.find((g) => g.due && !isNotice(g)) ?? null);
 }
 

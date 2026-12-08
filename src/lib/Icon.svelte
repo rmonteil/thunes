@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Icônes du menu : traits fins, couleur du texte. Une seule source pour toutes.
+  // Menu icons: thin strokes, text color. A single source for all of them.
   import type { IconName } from "./pages";
   let { name, size = 16 }: { name: IconName; size?: number } = $props();
   const PATHS: Record<IconName, string> = {
@@ -16,7 +16,7 @@
     back: "M12 4 6 10l6 6",
     sync: "M16 10a6 6 0 0 1-10.5 4M4 10a6 6 0 0 1 10.5-4M14.5 2.5V6H11M5.5 17.5V14H9",
     search: "M9 4a5 5 0 1 0 0 10a5 5 0 1 0 0-10z M13 13l4 4",
-    // Bulle de dialogue.
+    // Speech bubble.
     assistant: "M4 5h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M7 9.5h.01M10 9.5h.01M13 9.5h.01",
     eye: "M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z M10 7.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z",
     "eye-off": "M2 10s3-5.5 8-5.5c1.6 0 3 .6 4.2 1.3 M18 10s-3 5.5-8 5.5c-1.6 0-3-.6-4.2-1.3 M8.2 11.8a2.5 2.5 0 0 1 3.6-3.6 M3 17 17 3",

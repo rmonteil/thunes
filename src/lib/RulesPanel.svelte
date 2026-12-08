@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Budget › Opérations : panneau « Règles de classement ». LA liste des règles
-  // de l'app (il n'y en a pas d'autre) : modifier, voir les opérations, supprimer,
-  // et les libellés fréquents encore à classer. L'éditeur (RuleEditor) est ouvert
-  // par la page, qui en garde un seul pour la liste, les lignes et les suggestions.
+  // Budget › Opérations: "Règles de classement" (categorization rules) panel. THE list of rules
+  // in the app (there is no other): edit, view transactions, delete,
+  // and frequent labels still to categorize. The editor (RuleEditor) is opened
+  // by the page, which keeps a single one for the list, the rows and the suggestions.
   import { api, errorMessage, type Account, type CategoryRule } from "./api";
   import Help from "./Help.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
@@ -22,14 +22,14 @@
     onClose,
   }: {
     rules: CategoryRule[];
-    /** Libellés fréquents encore à classer (indicateurs déjà chargés par la page). */
+    /** Frequent labels still to categorize (indicators already loaded by the page). */
     unknown?: { label: string; count: number; total_cents: number }[];
     accounts: Account[];
-    /** Brouillon ouvert dans l'éditeur (« rule:new », « rule:3 ») : pas de bandeau pour lui. */
+    /** Draft open in the editor ("rule:new", "rule:3"): no banner for it. */
     editing?: string | null;
-    /** Ouvre l'éditeur : index null = nouvelle règle (pré-remplie ou vide). */
+    /** Opens the editor: index null = new rule (prefilled or empty). */
     onEdit: (index: number | null, rule: Partial<CategoryRule>) => void;
-    /** Filtre la liste des opérations sur le texte de la règle. */
+    /** Filters the transaction list on the rule's text. */
     onView: (pattern: string) => void;
     onDeleted: (msg: string) => void;
     onResume: (kind: string) => void;
@@ -40,7 +40,7 @@
 
   let error = $state("");
   let filter = $state("");
-  /** Règles affichées, avec leur place dans la liste (l'éditeur s'y réfère). */
+  /** Displayed rules, with their position in the list (the editor refers to it). */
   const shown = $derived.by(() => {
     const q = filter.trim().toLowerCase();
     const all = rules.map((r, i) => ({ r, i, text: describeRule(r, accountName) }));
@@ -49,7 +49,7 @@
   });
 
 
-  /** Règle dont la suppression attend une confirmation (deuxième clic sur ✕). */
+  /** Rule whose deletion awaits confirmation (second click on ✕). */
   let removing = $state<number | null>(null);
   let removingTimer: ReturnType<typeof setTimeout> | undefined;
   async function askDelete(i: number, r: CategoryRule) {

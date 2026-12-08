@@ -8,7 +8,7 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [sveltekit()],
 
-  // Tests de l'interface (pnpm test) : composants montés dans jsdom.
+  // UI tests (pnpm test): components mounted in jsdom.
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.ts"],

@@ -17,13 +17,13 @@
     onImport,
   }: {
     onChanged: () => void;
-    /** Ouvre le formulaire de compte prérempli (PEA, assurance vie… non transmis par la DSP2). */
+    /** Opens the prefilled account form (PEA, life insurance… not provided via PSD2). */
     onAddAccount?: (kind: "pea" | "assurance_vie" | "cto", institution: string) => void;
     onImport?: () => void;
   } = $props();
 
   let formEl = $state<HTMLElement | null>(null);
-  /** Ouvre un formulaire d'ajout et le fait défiler à l'écran. */
+  /** Opens an add form and scrolls it into view. */
   async function open(kind: "coinbase" | "binance" | "bank") {
     if (kind === "bank" && adding !== "bank") return openBank();
     if (kind === "bank") resetBank();
@@ -49,7 +49,7 @@
     remote = Object.fromEntries(entries);
   }
 
-  // ------------------------------------- comptes transmis : suivis ou ignorés
+  // ------------------------------------- accounts provided: followed or ignored
   let remote = $state<Record<number, RemoteAccount[]>>({});
   let showAccounts = $state<Record<number, boolean>>({});
   let confirmIgnore = $state<string | null>(null);
@@ -68,7 +68,7 @@
     confirmIgnore = null;
     await api.setBankAccountFollowed(linkId, a.uid, followed);
     if (followed) {
-      // on récupère tout de suite son solde et son historique
+      // fetch its balance and history right away
       await sync(linkId);
     } else {
       await load();
@@ -79,7 +79,7 @@
 
   async function sync(id: number, full = false) {
     busy = id;
-    if (full) refreshWork(true); // la récupération figure tout de suite dans « À reprendre »
+    if (full) refreshWork(true); // the fetch shows up right away in "À reprendre"
     try {
       reports[id] = full ? await api.bankFetchHistory(id) : await api.syncLink(id);
     } finally {
@@ -90,7 +90,7 @@
     }
   }
 
-  /** « Tout l'historique » interrompu (fermeture, banque injoignable) : relancé d'ici. */
+  /** "Tout l'historique" (full history) interrupted (app closed, bank unreachable): restarted from here. */
   function resumeHistory(kind: string) {
     const id = Number(kind.split(":")[1]);
     if (Number.isFinite(id) && busy === null) sync(id, true);
@@ -125,7 +125,7 @@
   let cbError = $state("");
   let cbBusy = $state(false);
 
-  /** Accepte le fichier JSON téléchargé depuis Coinbase ({ name, privateKey }). */
+  /** Accepts the JSON file downloaded from Coinbase ({ name, privateKey }). */
   function fillFromJson(text: string) {
     try {
       const j = JSON.parse(text);
@@ -135,7 +135,7 @@
         return true;
       }
     } catch {
-      /* pas du JSON : clé collée telle quelle */
+      /* not JSON: key pasted as-is */
     }
     return false;
   }
@@ -195,7 +195,7 @@
     }
   }
 
-  // ------------------------------------------------------------ banques
+  // ------------------------------------------------------------ banks
   let bkStep = $state<1 | 2 | 3>(1);
   let bkAppId = $state("");
   let bkKey = $state("");
@@ -222,8 +222,8 @@
     bkAuthUrl = bkReturn = bkFilter = "";
   }
 
-  // Brouillon de la connexion bancaire (configuration en trois étapes, ~20 min) :
-  // clé, banque choisie, autorisation en cours. Gardé dans le coffre chiffré.
+  // Bank connection draft (three-step setup, ~20 min):
+  // key, chosen bank, authorisation in progress. Kept in the encrypted vault.
   interface BankDraft {
     step: 1 | 2 | 3;
     appId: string;
@@ -258,7 +258,7 @@
     bkChoice = b.choice;
     if (b.step === 3 && b.linkId !== null) return void (bkStep = 3);
     if (b.step === 2 && b.appId && b.key) {
-      // la liste des banques se relit (elle n'est pas gardée)
+      // the list of banks is re-read (it is not kept)
       bkBusy = true;
       try {
         const setup = await api.bankSetup(b.appId, b.key);

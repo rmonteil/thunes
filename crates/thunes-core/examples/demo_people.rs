@@ -1,5 +1,5 @@
-//! Foyer de démonstration (personnes, comptes joints, donation-partage) au
-//! format JSON, pour tester l'interface : `cargo run --example demo_people`.
+//! Demo household (people, joint accounts, donation-partage) in
+//! JSON format, to test the UI: `cargo run --example demo_people`.
 
 #![allow(clippy::inconsistent_digit_grouping)]
 
@@ -30,15 +30,15 @@ fn main() -> thunes_core::Result<()> {
         death_date: None,
     };
     let me = s.me()?;
-    s.update_person(me, &person("Robin", Relation::Moi, "1988-09-21", true))?;
+    s.update_person(me, &person("Robin", Relation::Me, "1988-09-21", true))?;
     let lea = s
-        .create_person(&person("Léa", Relation::Conjoint, "1990-09-02", true))?
+        .create_person(&person("Léa", Relation::Spouse, "1990-09-02", true))?
         .id;
     let emma = s
-        .create_person(&person("Emma", Relation::Enfant, "2016-05-20", true))?
+        .create_person(&person("Emma", Relation::Child, "2016-05-20", true))?
         .id;
     let hugo = s
-        .create_person(&person("Hugo", Relation::Enfant, "2019-11-08", true))?
+        .create_person(&person("Hugo", Relation::Child, "2019-11-08", true))?
         .id;
     let jean = s
         .create_person(&person("Jean", Relation::Parent, "1957-02-14", false))?
@@ -58,7 +58,7 @@ fn main() -> thunes_core::Result<()> {
         (
             "Compte joint",
             "La Banque Postale",
-            AccountKind::CompteCourant,
+            AccountKind::CurrentAccount,
             2_500_00,
             4_100_00,
             0.15,
@@ -76,7 +76,7 @@ fn main() -> thunes_core::Result<()> {
         (
             "Assurance vie Léa",
             "Yomoni",
-            AccountKind::AssuranceVie,
+            AccountKind::LifeInsurance,
             12_000_00,
             26_400_00,
             0.03,
@@ -127,7 +127,7 @@ fn main() -> thunes_core::Result<()> {
             let v = (start as f64 + (end - start) as f64 * t) * (1.0 + wobble * t);
             let invested = matches!(
                 kind,
-                AccountKind::Pea | AccountKind::AssuranceVie | AccountKind::Crypto
+                AccountKind::Pea | AccountKind::LifeInsurance | AccountKind::Crypto
             )
             .then(|| (start as f64 + (end - start) as f64 * 0.8 * t).round() as i64);
             s.set_valuation_with_invested(a.id, date, v.round() as i64, invested, "demo")?;
@@ -135,7 +135,7 @@ fn main() -> thunes_core::Result<()> {
     }
     let prop = |price, date: &str, usage, loan| Property {
         account_id: 0,
-        property_type: PropertyType::Appartement,
+        property_type: PropertyType::Apartment,
         usage,
         address: String::new(),
         commune_code: String::new(),
@@ -150,35 +150,35 @@ fn main() -> thunes_core::Result<()> {
         loans: loan,
         acquisition: Default::default(),
     };
-    let appart = s.create_property(
+    let apartment = s.create_property(
         "Appartement Rennes",
         "",
         &prop(
             280_000_00,
             "2025-03-01",
-            Usage::ResidencePrincipale,
+            Usage::MainResidence,
             vec![Loan::simple(220_000_00, 3.4, 300, d("2025-03-01"))],
         ),
     )?;
-    s.set_account_owners(appart.account_id, &[full(me, 5_000), full(lea, 5_000)])?;
-    let maison = s.create_property(
+    s.set_account_owners(apartment.account_id, &[full(me, 5_000), full(lea, 5_000)])?;
+    let family_house = s.create_property(
         "Maison de famille",
         "",
-        &prop(240_000_00, "2022-06-15", Usage::ResidenceSecondaire, vec![]),
+        &prop(240_000_00, "2022-06-15", Usage::SecondaryResidence, vec![]),
     )?;
-    // donation-partage de Jean à ses deux enfants (Robin et sa sœur, non suivie), usufruit réservé
+    // donation-partage from Jean to his two children (Robin and his sister, not tracked), usufruit reserved
     s.set_account_owners(
-        maison.account_id,
+        family_house.account_id,
         &[
             Owner {
                 person_id: jean,
                 share_bp: 10_000,
-                right: Right::Usufruit,
+                right: Right::Usufruct,
             },
             Owner {
                 person_id: me,
                 share_bp: 5_000,
-                right: Right::NuePropriete,
+                right: Right::BareOwnership,
             },
         ],
     )?;
@@ -200,29 +200,29 @@ fn main() -> thunes_core::Result<()> {
         jean,
         me,
         DonationKind::DonationPartage,
-        Kinship::LigneDirecte,
+        Kinship::DirectLine,
         60_000_00,
-        Right::NuePropriete,
-        Some(maison.account_id),
+        Right::BareOwnership,
+        Some(family_house.account_id),
     ))?;
     s.save_donation(&gift(
         "2024-12-20",
         me,
         emma,
-        DonationKind::DonManuel,
-        Kinship::LigneDirecte,
+        DonationKind::ManualGift,
+        Kinship::DirectLine,
         5_000_00,
-        Right::PleinePropriete,
+        Right::FullOwnership,
         None,
     ))?;
     s.save_donation(&gift(
         "2025-12-20",
         me,
         hugo,
-        DonationKind::DonManuel,
-        Kinship::LigneDirecte,
+        DonationKind::ManualGift,
+        Kinship::DirectLine,
         3_000_00,
-        Right::PleinePropriete,
+        Right::FullOwnership,
         None,
     ))?;
 
@@ -232,12 +232,12 @@ fn main() -> thunes_core::Result<()> {
     let cats: Vec<Vec<Category>> = std::iter::once(vec![])
         .chain(
             [
-                Category::Liquidites,
-                Category::EpargneReglementee,
-                Category::Bourse,
-                Category::AssuranceRetraite,
+                Category::Cash,
+                Category::RegulatedSavings,
+                Category::Stocks,
+                Category::InsuranceAndRetirement,
                 Category::Crypto,
-                Category::Immobilier,
+                Category::RealEstate,
             ]
             .map(|c| vec![c]),
         )
@@ -288,8 +288,8 @@ fn main() -> thunes_core::Result<()> {
                 sims.insert(
                     format!("{a}-{b}-{v}"),
                     json!({
-                        "status": transmission::status(*a, *b, Kinship::LigneDirecte, &pair, &persons, today),
-                        "simulation": transmission::simulate(Kinship::LigneDirecte, DonationKind::DonManuel, &pair, v, today, *a, *b, &persons),
+                        "status": transmission::status(*a, *b, Kinship::DirectLine, &pair, &persons, today),
+                        "simulation": transmission::simulate(Kinship::DirectLine, DonationKind::ManualGift, &pair, v, today, *a, *b, &persons),
                     }),
                 );
             }

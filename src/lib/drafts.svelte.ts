@@ -1,22 +1,22 @@
-// Travail en cours : toute action en plusieurs étapes (import en masse, import
-// vérifié, saisie d'un bien et de ses prêts, règle, clause…) est gardée en
-// brouillon dans le coffre chiffré au fil de la saisie. Elle se reprend telle
-// quelle après une fermeture, depuis l'écran lui-même ou depuis la liste unique
-// « À faire › À reprendre » (pastille en haut de chaque page).
+// Work in progress: every multi-step action (bulk import, reviewed
+// import, entry of a property and its loans, rule, clause…) is kept as a
+// draft in the encrypted vault as you type. It can be resumed as-is
+// after closing, from the screen itself or from the single list
+// "À faire › À reprendre" (pill at the top of every page).
 import { api, errorMessage, type Draft, type PendingWork } from "./api";
 import { go, nav, openAccount, openBudgetEditor, openDossier, openFreelance, openLifeClause, openPayslipQueue, openTransmission } from "./nav.svelte";
 
 export const work = $state<{
   list: PendingWork[];
-  /** Opérations nouvelles à revoir : un compteur sur « Opérations », pas un travail commencé. */
+  /** New transactions to review: a counter on "Opérations", not work in progress. */
   reviews: number;
-  /** Message éphémère : « brouillon gardé… ». */
+  /** Ephemeral message: "brouillon gardé…". */
   toast: string;
   toastKey: number;
 }>({ list: [], reviews: 0, toast: "", toastKey: 0 });
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-/** Relit la liste « À reprendre » (regroupe les appels rapprochés). */
+/** Reloads the "À reprendre" list (coalesces calls made close together). */
 export function refreshWork(now = false): Promise<void> {
   clearTimeout(refreshTimer);
   const run = async () => {
@@ -25,7 +25,7 @@ export function refreshWork(now = false): Promise<void> {
       work.list = all.filter((w) => w.kind !== "ops-review");
       work.reviews = all.find((w) => w.kind === "ops-review")?.count ?? 0;
     } catch {
-      /* coffre verrouillé */
+      /* vault locked */
     }
   };
   if (now) return run();
@@ -39,7 +39,7 @@ function say(msg: string) {
   work.toastKey++;
 }
 
-/** Où l'on retrouve une sorte de travail. Tout nouveau brouillon s'ajoute ici. */
+/** Where each kind of work is found. Every new draft kind gets added here. */
 export function resumeWork(kind: string) {
   nav.gapsOpen = false;
   const [base, id] = kind.split(":");
@@ -55,7 +55,7 @@ export function resumeWork(kind: string) {
       return go("import");
     case "property":
     case "account":
-      // Formulaires ouverts par la page principale, quelle que soit la page.
+      // Forms opened by the main page, whatever the current page.
       nav.resume = kind;
       return;
     case "project":
@@ -74,7 +74,7 @@ export function resumeWork(kind: string) {
     case "clause":
       return openLifeClause(Number(id));
     case "securities":
-      // Avis d'opéré lus : dans la fiche du PEA ou du compte-titres.
+      // Trade confirmations (avis d'opéré) read: in the PEA or securities account sheet.
       go("patrimoine", "comptes");
       return openAccount(Number(id));
     case "documents":
@@ -97,7 +97,7 @@ export function resumeWork(kind: string) {
   }
 }
 
-/** Abandonne un travail commencé (rien de ce qui est déjà enregistré n'est touché). */
+/** Abandons work in progress (nothing already saved is touched). */
 export async function discardWork(kind: string) {
   if (kind === "payslips") await api.setPayslipQueue([]);
   else if (kind === "invoices") await api.setInvoiceQueue([]);
@@ -105,7 +105,7 @@ export async function discardWork(kind: string) {
   await refreshWork(true);
 }
 
-/** Si l'écran attend cette reprise, la consomme. */
+/** If the screen is waiting for this resume, consumes it. */
 export function takeResume(prefix: string): string | null {
   const r = nav.resume;
   if (!r || !(r === prefix || r.startsWith(`${prefix}:`))) return null;
@@ -116,34 +116,34 @@ export function takeResume(prefix: string): string | null {
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 export interface DraftOptions<T> {
-  /** Sorte de travail : « import-batch », « property:new », « property:12 »… (fonction : suit l'objet ouvert). */
+  /** Kind of work: "import-batch", "property:new", "property:12"… (function: follows the open object). */
   kind: string | (() => string);
-  /** Ce que c'est, en clair (liste « À reprendre »). */
+  /** What it is, in plain words ("À reprendre" list). */
   title: () => string;
-  /** Où l'on en est. */
+  /** Current progress. */
   summary?: () => string;
-  /** État à garder ; relu à chaque modification (doit lire des $state). */
+  /** State to keep; re-read on every change (must read $state values). */
   data: () => T;
-  /** Rien à garder : le brouillon est retiré. Par défaut : identique à l'état de départ. */
+  /** Nothing to keep: the draft is removed. Default: identical to the initial state. */
   empty?: (data: T) => boolean;
-  /** Pas de brouillon pour l'instant (lecture des fichiers en cours…). */
+  /** No draft for now (files still being read…). */
   paused?: () => boolean;
   delay?: number;
 }
 
 /**
- * Brouillon d'un écran, enregistré automatiquement à chaque modification.
- * À créer pendant l'initialisation du composant ; puis `load()` (reprise) ou
- * `start()`, et `finish()` une fois l'action terminée.
+ * A screen's draft, saved automatically on every change.
+ * Create it during component initialization; then `load()` (resume) or
+ * `start()`, and `finish()` once the action is done.
  */
 export class DraftKeeper<T> {
   status = $state<SaveStatus>("idle");
-  /** Heure du dernier enregistrement (RFC 3339). */
+  /** Time of the last save (RFC 3339). */
   savedAt = $state<string | null>(null);
-  /** Brouillon repris à l'ouverture (heure de son enregistrement). */
+  /** Draft resumed on opening (time it was saved). */
   restoredAt = $state<string | null>(null);
   error = $state("");
-  /** Un brouillon existe dans le coffre pour cet écran. */
+  /** A draft exists in the vault for this screen. */
   exists = $state(false);
   private active = $state(false);
   private baseline = "";
@@ -163,7 +163,7 @@ export class DraftKeeper<T> {
       if (!this.active || opts.paused?.()) return;
       const kind = this.kindNow();
       if (kind !== this.curKind) {
-        // Autre objet ouvert (autre contrat…) : son brouillon à lui.
+        // Another object opened (another contract…): its own draft.
         clearTimeout(this.timer);
         this.pending = null;
         this.curKind = kind;
@@ -188,7 +188,7 @@ export class DraftKeeper<T> {
             this.status = "idle";
           } else {
             this.status = "saving";
-            // Une première écriture juste après la reprise (état recalculé) n'est pas une modification.
+            // A first write right after resuming (recomputed state) is not a change.
             if (this.restoredAt && Date.now() - this.loadedAt > 1500) this.restoredAt = null;
             this.savedAt = await api.saveDraft({ kind, title, summary, updated_at: "", data: data as unknown });
             this.exists = true;
@@ -204,7 +204,7 @@ export class DraftKeeper<T> {
       };
       this.timer = setTimeout(() => this.pending?.(), opts.delay ?? 500);
     });
-    // Écran fermé : la dernière frappe est écrite tout de suite, et on dit où la retrouver.
+    // Screen closed: the last keystroke is written immediately, and we say where to find it.
     $effect(() => () => {
       clearTimeout(this.timer);
       const p = this.pending;
@@ -216,7 +216,7 @@ export class DraftKeeper<T> {
     });
   }
 
-  /** Reprend le brouillon s'il existe ; l'enregistrement automatique démarre. */
+  /** Resumes the draft if it exists; autosave starts. */
   async load(): Promise<Draft<T> | null> {
     this.baseline = JSON.stringify(this.opts.data());
     const kind = this.kindNow();
@@ -242,20 +242,20 @@ export class DraftKeeper<T> {
     return d;
   }
 
-  /** Démarre l'enregistrement automatique sans reprendre (état de départ = maintenant). */
+  /** Starts autosave without resuming (initial state = now). */
   start() {
     this.baseline = JSON.stringify(this.opts.data());
     this.curKind = this.kindNow();
     this.active = true;
   }
 
-  /** Écrit tout de suite la dernière modification en attente. */
+  /** Immediately writes the last pending change. */
   async flush() {
     clearTimeout(this.timer);
     await this.pending?.();
   }
 
-  /** Action terminée (ou annulée volontairement) : le brouillon disparaît. */
+  /** Action finished (or deliberately cancelled): the draft disappears. */
   async finish() {
     clearTimeout(this.timer);
     this.pending = null;
@@ -267,20 +267,20 @@ export class DraftKeeper<T> {
       try {
         await api.deleteDraft(this.curKind || this.kindNow());
       } catch {
-        /* rien de grave : il sera écrasé */
+        /* nothing serious: it will be overwritten */
       }
     }
     this.last = "";
     refreshWork();
   }
 
-  /** Repartir de zéro : retire le brouillon, l'écran se réinitialise lui-même, puis `start()`. */
+  /** Start over: removes the draft, the screen resets itself, then `start()`. */
   async discard() {
     await this.finish();
   }
 }
 
-/** Octets d'un fichier → texte compact pour un brouillon. */
+/** A file's bytes → compact text for a draft. */
 export function toB64(bytes: ArrayLike<number>): string {
   let s = "";
   const chunk = 0x8000;

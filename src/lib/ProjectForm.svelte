@@ -1,7 +1,7 @@
 <script lang="ts">
   import DateField from "./DateField.svelte";
-  // Saisie d'un projet d'épargne : quoi, combien, pour quand, où est l'argent,
-  // combien par mois. L'effort nécessaire se calcule pendant la frappe.
+  // Entry of a savings project: what, how much, by when, where the money is,
+  // how much per month. The required effort is computed while typing.
   import { onMount, untrack } from "svelte";
   import Seg from "./Seg.svelte";
   import { backdrop } from "./backdrop";
@@ -22,10 +22,10 @@
     onClose,
   }: {
     project?: Project | null;
-    /** Sorte de projet choisie avant d'ouvrir (exemples de l'écran vide, menu « + »). */
+    /** Kind of project chosen before opening (empty-screen examples, "+" menu). */
     preset?: ProjectKind | null;
     accounts?: Account[];
-    /** Argent déjà réservé par compte, pour dire ce qui reste libre. */
+    /** Money already reserved per account, to tell what is still free. */
     reserved?: Record<string, number>;
     onSaved: () => void;
     onClose: () => void;
@@ -43,7 +43,7 @@
     { kind: "autre", label: "Autre", hint: "Mon projet" },
   ];
 
-  // La fenêtre travaille sur une copie : le projet ouvert ne change pas pendant la saisie.
+  // The window works on a copy: the open project does not change during entry.
   const init = untrack(() => project);
   const editing = init !== null && init.id > 0;
   let name = $state(init?.name ?? "");
@@ -66,7 +66,7 @@
   const household = $derived(people.list.filter((p) => p.in_household && !p.archived));
   const placeholder = $derived(KINDS.find((k) => k.kind === kind)?.hint ?? "Mon projet");
 
-  // Valeur actuelle du compte choisi (dernière valeur connue).
+  // Current value of the chosen account (last known value).
   let accountValue = $state<number | null>(null);
   $effect(() => {
     const id = accountId;
@@ -76,7 +76,7 @@
     }
     api.listValuations(id).then((v) => (accountValue = v.length ? v[0].value_cents : null)).catch(() => (accountValue = null));
   });
-  /** Déjà réservé par d'autres projets sur ce compte. */
+  /** Already reserved by other projects on this account. */
   const reservedElsewhere = $derived.by(() => {
     if (accountId === null) return 0;
     const all = reserved[String(accountId)] ?? 0;
@@ -88,7 +88,7 @@
   const savedCents = $derived(funding === "whole" ? (accountValue ?? 0) : parseAmount(saved) ?? 0);
   const monthlyCents = $derived(monthly.trim() ? parseAmount(monthly) : null);
 
-  /** Mois pleins jusqu'à la date. */
+  /** Full months until the date. */
   function monthsUntil(iso: string): number {
     const a = new Date(today() + "T00:00:00");
     const b = new Date(iso + "T00:00:00");
@@ -123,7 +123,7 @@
     timer = setTimeout(() => api.projectChecks(p).then((c) => (checks = c.filter((x) => !x.startsWith("Donne un nom")))).catch(() => {}), 250);
   });
 
-  // Brouillon (gardé si la fenêtre est fermée avant la fin).
+  // Draft (kept if the window is closed before finishing).
   const fields = () => ({ name, kind, target, date, funding, accountId, saved, monthly, personId, note });
   type Fields = ReturnType<typeof fields>;
   let pristine: Fields | null = null;

@@ -26,13 +26,13 @@ fn every_catalog_entry_is_valid_and_classified() {
     for e in catalog::ENTRIES {
         assert!(
             isin_valid(e.isin),
-            "ISIN faux dans le catalogue : {}",
+            "invalid ISIN in the catalog: {}",
             e.isin
         );
-        assert!(seen.insert(e.isin), "doublon {}", e.isin);
+        assert!(seen.insert(e.isin), "duplicate {}", e.isin);
         let s = e.security();
         let (c, sec, known) = catalog::breakdown(&s);
-        assert!(known, "{} sans répartition", e.name);
+        assert!(known, "{} without breakdown", e.name);
         let total: f64 = c.iter().map(|x| x.1).sum::<f64>() + sec.iter().map(|x| x.1).sum::<f64>();
         assert!((total - 2.0).abs() < 1e-9);
     }
@@ -67,29 +67,29 @@ fn tx(date: &str, kind: TxKind, q: f64, net: Cents) -> SecTx {
 #[test]
 fn weighted_average_cost_with_sales() {
     let txs = vec![
-        tx("2024-01-08", TxKind::Achat, 7.0, 3_148_33),
-        tx("2024-06-01", TxKind::Achat, 3.0, 1_500_00),
-        tx("2024-09-01", TxKind::Vente, 5.0, 2_600_00),
-        tx("2024-10-01", TxKind::Dividende, 5.0, 10_00),
+        tx("2024-01-08", TxKind::Buy, 7.0, 3_148_33),
+        tx("2024-06-01", TxKind::Buy, 3.0, 1_500_00),
+        tx("2024-09-01", TxKind::Sell, 5.0, 2_600_00),
+        tx("2024-10-01", TxKind::Dividend, 5.0, 10_00),
     ];
     let h = holdings_from_txs(&txs)["LU1681043599"];
     assert_eq!(h.quantity, 5.0);
-    // PRU inchangé par la vente : (3 148,33 + 1 500) / 10
-    assert!((h.pru.unwrap() - 464.833).abs() < 1e-3);
+    // PRU (unit cost price) unchanged by the sale: (3,148.33 + 1,500) / 10
+    assert!((h.unit_cost.unwrap() - 464.833).abs() < 1e-3);
     let all_sold = holdings_from_txs(&[
-        tx("2024-01-08", TxKind::Achat, 2.0, 100_00),
-        tx("2024-02-08", TxKind::Vente, 2.0, 120_00),
+        tx("2024-01-08", TxKind::Buy, 2.0, 100_00),
+        tx("2024-02-08", TxKind::Sell, 2.0, 120_00),
     ]);
     assert_eq!(
         all_sold["LU1681043599"],
         Holding {
             quantity: 0.0,
-            pru: None
+            unit_cost: None
         }
     );
 }
 
-const AVIS_ACHAT: &str = "OPERATION DE BOURSE
+const BUY_NOTICE: &str = "OPERATION DE BOURSE
 le 08/01/2024
 Références de votre compte titres
 Compte PEA
@@ -110,7 +110,7 @@ Montant brut Commission Frais (¨) Montant net au débit de votre compte
 Sous réserve de bonne fin.
 ";
 
-const AVIS_VENTE: &str = "OPERATION DE BOURSE
+const SELL_NOTICE: &str = "OPERATION DE BOURSE
 le 29/09/2023
 Références de votre compte titres
 44444 55555 66666666666 Compte PEA
@@ -126,14 +126,14 @@ Sous réserve de bonne fin.
 
 #[test]
 fn boursobank_trade_notices() {
-    let doc = parse_text("avis.pdf", AVIS_ACHAT);
+    let doc = parse_text("avis.pdf", BUY_NOTICE);
     assert!(doc.notes.is_empty(), "{:?}", doc.notes);
     assert_eq!(doc.kind, DocKind::Operations);
     assert_eq!(doc.envelope.as_deref(), Some("PEA"));
     let t = &doc.txs[0];
     assert_eq!(
         (t.kind, t.date, t.quantity, t.isin.as_str()),
-        (TxKind::Achat, d("2024-01-08"), 7.0, "LU1681043599")
+        (TxKind::Buy, d("2024-01-08"), 7.0, "LU1681043599")
     );
     assert_eq!(t.name, "AM.MSCI WORLD UCITS ETF EUR C");
     assert_eq!(
@@ -143,23 +143,23 @@ fn boursobank_trade_notices() {
     assert_eq!(t.reference, "ordre:123456789012");
     assert!((t.unit_price.unwrap() - 447.5239).abs() < 1e-9);
 
-    let doc = parse_text("vente.pdf", AVIS_VENTE);
+    let doc = parse_text("vente.pdf", SELL_NOTICE);
     assert!(doc.notes.is_empty(), "{:?}", doc.notes);
     let t = &doc.txs[0];
     assert_eq!(
         (t.kind, t.quantity, t.net_cents, t.fees_cents),
-        (TxKind::Vente, 42.0, 858_78, 4_32)
+        (TxKind::Sell, 42.0, 858_78, 4_32)
     );
     assert_eq!(t.name, "AM.PEA MSCI EM.MKTS UC.ETF FCP");
 
-    // Deux avis dans un même fichier.
-    let both = parse_text("deux.pdf", &format!("{AVIS_ACHAT}\n{AVIS_VENTE}"));
+    // Two confirmations in the same file.
+    let both = parse_text("deux.pdf", &format!("{BUY_NOTICE}\n{SELL_NOTICE}"));
     assert_eq!(both.txs.len(), 2);
 }
 
 #[test]
 fn notice_with_inconsistent_amount_is_flagged() {
-    let bad = AVIS_ACHAT.replace("Cours exécuté : 447,5239", "Cours exécuté : 47,5239");
+    let bad = BUY_NOTICE.replace("Cours exécuté : 447,5239", "Cours exécuté : 47,5239");
     let doc = parse_text("avis.pdf", &bad);
     assert!(doc.txs.is_empty());
     assert!(doc.notes[0].contains("à vérifier"), "{:?}", doc.notes);
@@ -184,7 +184,7 @@ TOTAL EUR 0,00 12,09 28,24 0,00 28,24
     let axa = &doc.txs[0];
     assert_eq!(
         (axa.kind, axa.quantity, axa.net_cents, axa.tax_cents),
-        (TxKind::Dividende, 6.0, 13_92, 0)
+        (TxKind::Dividend, 6.0, 13_92, 0)
     );
     let us = &doc.txs[1];
     assert_eq!(
@@ -201,7 +201,7 @@ fn positions_csv_french_and_english_headers() {
     assert_eq!(doc.kind, DocKind::Positions);
     assert_eq!(doc.positions.len(), 1);
     assert_eq!(doc.positions[0].quantity, 120.0);
-    assert!((doc.positions[0].pru.unwrap() - 5.1234).abs() < 1e-9);
+    assert!((doc.positions[0].unit_cost.unwrap() - 5.1234).abs() < 1e-9);
     assert_eq!(doc.notes.len(), 1);
     let en = "name;isin;quantity;buyingPrice;lastPrice\n\"TOTALENERGIES\";\"FR0000120271\";\"10\";\"55.20\";\"60.10\"\n";
     let doc = parse_positions_csv("export.csv", en);
@@ -226,7 +226,7 @@ fn valuation_and_allocation() {
             account_id: 1,
             isin: "FR001400U5Q4".into(),
             quantity: 1000.0,
-            pru: Some(5.0),
+            unit_cost: Some(5.0),
             source: "saisie".into(),
         },
         Position {
@@ -234,7 +234,7 @@ fn valuation_and_allocation() {
             account_id: 1,
             isin: "FR0000120271".into(),
             quantity: 10.0,
-            pru: None,
+            unit_cost: None,
             source: "saisie".into(),
         },
     ];
@@ -257,11 +257,11 @@ fn valuation_and_allocation() {
     assert_eq!(a.fees.annual_cents, 12_00);
     assert!(a.regions.iter().any(|r| r.code == "na"));
 
-    // Frais du compte d'après ses lignes : le fonds (0,2 %) pèse 6 000 sur 6 500 €,
-    // l'action et les espèces ne coûtent rien chaque année.
+    // Account fees from its holdings: the fund (0.2 %) weighs 6,000 out of €6,500,
+    // the stock and the cash cost nothing each year.
     let fee = line_fee(&v).unwrap();
     assert!((fee - 0.002 * 6_000.0 / 6_500.0).abs() < 1e-9, "{fee}");
-    // Un fonds aux frais inconnus : pas d'estimation par les lignes.
+    // A fund with unknown fees: no estimate from holdings.
     let mut unknown = v.clone();
     unknown.lines[0].security.ter = None;
     assert_eq!(line_fee(&unknown), None);
@@ -277,11 +277,11 @@ fn dollar_line_shows_native_price_and_fx_effect() {
         account_id: 1,
         isin: "LU1681043599".into(),
         quantity: 10.0,
-        pru: Some(80.0),
+        unit_cost: Some(80.0),
         source: "saisie".into(),
     };
     let mut prices = Prices::default();
-    // 100 $ le 01/12, à 1 $ = 1 € : 100 €.
+    // $100 on 01/12, at $1 = €1: €100.
     prices.by_isin.insert(
         "LU1681043599".into(),
         BTreeMap::from([(d("2026-12-01"), (100.0, "marche".to_owned()))]),
@@ -289,11 +289,11 @@ fn dollar_line_shows_native_price_and_fx_effect() {
     let mut fx = crate::fx::FxTable::default();
     fx.insert("USD", d("2026-01-02"), 1.25);
     fx.insert("USD", d("2026-12-01"), 1.0);
-    let txs = vec![tx("2026-01-05", TxKind::Achat, 10.0, 800_00)];
+    let txs = vec![tx("2026-01-05", TxKind::Buy, 10.0, 800_00)];
     let mut view = value_positions(1, &[pos], &secs, &prices, 0, &txs, d("2026-12-06"));
     apply_fx(&mut view, &txs, &fx);
     let l = &view.lines[0];
     assert_eq!(l.native_price, Some(100.0));
-    // 1 000 $ achetés quand 1 $ = 0,80 €, valent 1 000 € : +200 € dus au change.
+    // $1,000 bought when $1 = €0.80, now worth €1,000: +€200 due to exchange rates.
     assert_eq!(l.fx_effect_cents, Some(200_00));
 }

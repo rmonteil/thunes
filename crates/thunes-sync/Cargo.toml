@@ -1,6 +1,6 @@
 [package]
 name = "thunes-sync"
-description = "Synchronisation automatique : Coinbase et banques (Enable Banking)"
+description = "Automatic sync: Coinbase and banks (Enable Banking)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

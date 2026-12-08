@@ -1,12 +1,12 @@
 <script lang="ts">
-  // Filtres globaux : personnes (une ou plusieurs, ou tout le foyer) et familles de patrimoine.
+  // Global filters: persons (one or several, or the whole household) and asset families.
   import type { Category } from "./api";
   import Avatar from "./Avatar.svelte";
   import QuickPerson from "./QuickPerson.svelte";
   import { CATEGORIES, CATEGORY_LABELS, categoryColorVar } from "./format";
   import { people, resetScope, scope, setCategories, setPersons } from "./scope.svelte";
 
-  /** `categories` : afficher le filtre par type de patrimoine (sans effet sur le budget). */
+  /** `categories`: show the asset-type filter (no effect on the budget). */
   let { onChange, categories = true }: { onChange: () => void; categories?: boolean } = $props();
 
   const active = $derived(people.list.filter((p) => !p.archived));
@@ -15,7 +15,7 @@
   let catOpen = $state(false);
 
   function togglePerson(id: number, e: MouseEvent) {
-    // clic simple : cette personne seule ; Ctrl/Maj + clic : ajoute ou retire
+    // plain click: this person only; Ctrl/Shift + click: add or remove
     const multi = e.ctrlKey || e.metaKey || e.shiftKey;
     let next: number[];
     if (!multi) next = scope.persons.length === 1 && scope.persons[0] === id ? [] : [id];
@@ -25,7 +25,7 @@
   }
 
   function toggleCategory(c: Category) {
-    // « vide » veut dire « tout » : on part de la liste complète
+    // "empty" means "all": start from the full list
     const current = scope.categories.length ? scope.categories : CATEGORIES;
     const next = current.includes(c) ? current.filter((x) => x !== c) : [...current, c];
     setCategories(next.length === CATEGORIES.length || next.length === 0 ? [] : next);

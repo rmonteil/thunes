@@ -1,5 +1,5 @@
-//! Données fictives pour la page « Opérations » et l'import en masse, au
-//! format JSON, pour tester l'interface : `cargo run --example demo_operations`.
+//! Fake data for the "Opérations" page and the bulk import, in
+//! JSON format, to test the UI: `cargo run --example demo_operations`.
 
 #![allow(clippy::inconsistent_digit_grouping)]
 
@@ -14,17 +14,17 @@ use thunes_core::store::BankOp;
 
 fn main() -> thunes_core::Result<()> {
     let s = Store::in_memory()?;
-    let courant = s.create_account(&NewAccount {
+    let checking = s.create_account(&NewAccount {
         name: "Compte courant".into(),
         institution: "BoursoBank".into(),
-        kind: AccountKind::CompteCourant,
+        kind: AccountKind::CurrentAccount,
     })?;
     let ccp = s.create_account(&NewAccount {
         name: "CCP joint".into(),
         institution: "La Banque Postale".into(),
-        kind: AccountKind::CompteCourant,
+        kind: AccountKind::CurrentAccount,
     })?;
-    let livret = s.create_account(&NewAccount {
+    let livret_a = s.create_account(&NewAccount {
         name: "Livret A".into(),
         institution: "La Banque Postale".into(),
         kind: AccountKind::LivretA,
@@ -61,7 +61,7 @@ fn main() -> thunes_core::Result<()> {
     while m <= today {
         let day = |n: u32| m.with_day(n.min(28)).unwrap();
         push(
-            courant.id,
+            checking.id,
             day(1),
             "VIR SEPA EXEMPLE SAS SALAIRE",
             Some("EXEMPLE SAS"),
@@ -69,7 +69,7 @@ fn main() -> thunes_core::Result<()> {
             &mut ops,
         );
         push(
-            courant.id,
+            checking.id,
             day(3),
             "VIR INST VERS CCP JOINT",
             None,
@@ -109,16 +109,23 @@ fn main() -> thunes_core::Result<()> {
             &mut ops,
         );
         push(
-            courant.id,
+            checking.id,
             day(6),
             "PRLV SEPA ORANGE SA",
             None,
             -9_99,
             &mut ops,
         );
-        push(courant.id, day(15), "CARTE SPOTIFY", None, -10_99, &mut ops);
         push(
-            courant.id,
+            checking.id,
+            day(15),
+            "CARTE SPOTIFY",
+            None,
+            -10_99,
+            &mut ops,
+        );
+        push(
+            checking.id,
             day(20),
             "VIR PERMANENT VERS LIVRET A",
             None,
@@ -126,7 +133,7 @@ fn main() -> thunes_core::Result<()> {
             &mut ops,
         );
         push(
-            livret.id,
+            livret_a.id,
             day(20),
             "VIREMENT RECU DE COMPTE COURANT",
             None,
@@ -159,7 +166,7 @@ fn main() -> thunes_core::Result<()> {
             ];
             let (l, base) = r[(rnd(4)) as usize];
             push(
-                courant.id,
+                checking.id,
                 day(7 + k as u32 * 5),
                 l,
                 None,
@@ -169,7 +176,7 @@ fn main() -> thunes_core::Result<()> {
         }
         if m.month() == 7 || m.month() == 8 {
             push(
-                courant.id,
+                checking.id,
                 day(10),
                 "CARTE AIRBNB",
                 None,
@@ -179,7 +186,7 @@ fn main() -> thunes_core::Result<()> {
         }
         if m.month().is_multiple_of(3) {
             push(
-                courant.id,
+                checking.id,
                 day(12),
                 "CARTE AMAZON EU SARL",
                 None,
@@ -187,7 +194,7 @@ fn main() -> thunes_core::Result<()> {
                 &mut ops,
             );
             push(
-                courant.id,
+                checking.id,
                 day(18),
                 "CARTE PHARMACIE",
                 None,
@@ -195,7 +202,7 @@ fn main() -> thunes_core::Result<()> {
                 &mut ops,
             );
             push(
-                courant.id,
+                checking.id,
                 day(22),
                 "REMBOURSEMENT CPAM",
                 None,
@@ -203,7 +210,7 @@ fn main() -> thunes_core::Result<()> {
                 &mut ops,
             );
             push(
-                courant.id,
+                checking.id,
                 day(24),
                 "CARTE R MOTORS GARAGE",
                 None,
@@ -213,7 +220,7 @@ fn main() -> thunes_core::Result<()> {
         }
         if m.month() == 9 {
             push(
-                courant.id,
+                checking.id,
                 day(15),
                 "PRELEVEMENT DGFIP IMPOT TF",
                 None,
@@ -223,7 +230,7 @@ fn main() -> thunes_core::Result<()> {
         }
         m = m.checked_add_months(chrono::Months::new(1)).unwrap();
     }
-    for acc in [courant.id, ccp.id, livret.id] {
+    for acc in [checking.id, ccp.id, livret_a.id] {
         let list: Vec<BankOp> = ops
             .iter()
             .filter(|(a, _)| *a == acc)
@@ -231,18 +238,18 @@ fn main() -> thunes_core::Result<()> {
             .collect();
         s.save_bank_operations(acc, &list)?;
     }
-    // Une catégorie retouchée à la main.
+    // A category adjusted by hand.
     let rows = s.all_operation_rows()?;
     if let Some(r) = rows.iter().find(|r| r.label.contains("GARAGE")) {
         s.set_operations_category(
             &[r.id],
-            Some(thunes_core::finance::categorize::OpCategory::Depense(
+            Some(thunes_core::finance::categorize::OpCategory::Expense(
                 thunes_core::finance::profile::ExpenseKind::Transport,
             )),
         )?;
     }
     let rows = s.all_operation_rows()?;
-    let allowed: HashMap<i64, f64> = [(courant.id, 1.0), (ccp.id, 1.0), (livret.id, 1.0)].into();
+    let allowed: HashMap<i64, f64> = [(checking.id, 1.0), (ccp.id, 1.0), (livret_a.id, 1.0)].into();
     let f = Filter {
         from: today
             .checked_sub_months(chrono::Months::new(11))
@@ -253,20 +260,20 @@ fn main() -> thunes_core::Result<()> {
     let overview = ledger::overview(&rows, &[], &allowed, &f);
     let _ = Days::new(1);
 
-    // Import en masse : les relevés fictifs des tests, analysés pour le compte courant.
+    // Bulk import: the tests' fake statements, analyzed for the checking account.
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/");
     let mut batch = Vec::new();
     for name in [
-        "releve-boursobank.pdf",
-        "releve-banque-postale.pdf",
-        "releve-multi-comptes.pdf",
+        "statement-boursobank.pdf",
+        "statement-banque-postale.pdf",
+        "statement-multi-accounts.pdf",
     ] {
         let bytes = std::fs::read(format!("{dir}{name}")).expect("fixture");
         let all = thunes_core::import::parse_many(name, &bytes)?;
         let count = all.len();
         for (index, parsed) in all.into_iter().enumerate() {
             let account = if index == 0 && name.contains("bourso") {
-                Some(courant.id)
+                Some(checking.id)
             } else {
                 None
             };

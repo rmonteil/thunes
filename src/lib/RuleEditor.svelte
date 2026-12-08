@@ -1,10 +1,10 @@
 <script lang="ts">
   import { backdrop } from "./backdrop";
   import Seg from "./Seg.svelte";
-  // Éditeur d'une règle de catégorisation, dans un tiroir : texte cherché
-  // (contient, commence par, finit par, est exactement, mot entier), conditions
-  // facultatives (sens, montant, compte, exception) et aperçu en direct des
-  // opérations trouvées avant d'enregistrer.
+  // Editor for a categorization rule, in a drawer: search text
+  // (contains, starts with, ends with, is exactly, whole word), optional
+  // conditions (direction, amount, account, exception) and a live preview of the
+  // matched transactions before saving.
   import {
     api,
     errorMessage,
@@ -12,7 +12,7 @@
     type CategoryRule,
     type MatchKind,
     type RulePreview,
-    type RuleSens,
+    type RuleDirection,
   } from "./api";
   import Autocomplete from "./Autocomplete.svelte";
   import Help from "./Help.svelte";
@@ -32,9 +32,9 @@
     onDelete = null,
   }: {
     accounts: Account[];
-    /** Règle à modifier, ou pré-remplissage d'une nouvelle règle. */
+    /** Rule to edit, or prefill for a new rule. */
     initial: Partial<CategoryRule>;
-    /** Indice de la règle modifiée ; null pour une nouvelle règle. */
+    /** Index of the edited rule; null for a new rule. */
     index?: number | null;
     onClose: () => void;
     onSaved: (reclassified: number) => void;
@@ -44,13 +44,13 @@
 
   type AmountMode = "tout" | "exact" | "entre";
 
-  // Valeurs de départ figées à l'ouverture du tiroir.
+  // Initial values frozen when the drawer opens.
   // svelte-ignore state_referenced_locally
   const init = $state.snapshot(initial) as Partial<CategoryRule>;
   let pattern = $state(init.pattern ?? "");
   let kind = $state<MatchKind>(init.kind ?? "contient");
   let except = $state(init.except ?? "");
-  let sens = $state<RuleSens | "">(init.sens ?? "");
+  let sens = $state<RuleDirection | "">(init.sens ?? "");
   let amountMode = $state<AmountMode>(
     init.min_cents == null && init.max_cents == null ? "tout" : init.min_cents === init.max_cents ? "exact" : "entre",
   );
@@ -59,7 +59,7 @@
   let accountId = $state<number | "">(init.account_id ?? "");
   let category = $state(init.category ? refValue(init.category, init.custom) : "");
   let reclassify = $state(false);
-  /** Parts découpées avant le reste : « 20 % en Shopping », « 5 € en Loisirs ». */
+  /** Shares split off before the remainder: "20 % en Shopping", "5 € en Loisirs". */
   type ShareLine = { value: string; unit: "pct" | "eur"; key: string };
   let shares = $state<ShareLine[]>(
     (init.shares ?? []).map((x) =>
@@ -75,7 +75,7 @@
   let saving = $state(false);
 
   const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "Compte supprimé";
-  /** Comptes qui ont des opérations : courants et livrets. */
+  /** Accounts that have transactions: current accounts and livrets (savings accounts). */
   const opAccounts = $derived(accounts.filter((a) => !a.archived && ["compte_courant", "livret_a", "ldds", "lep", "livret_jeune", "autre_livret", "pel", "cel"].includes(a.kind)));
 
   const minCents = $derived(amountMode === "tout" ? null : parseAmount(minText));
@@ -109,7 +109,7 @@
     shares.map((x) => `${x.unit === "pct" ? `${x.value.trim()} %` : `${x.value.trim()} €`} en ${keyLabel(x.key)}`).join(", "),
   );
 
-  /** Règle telle qu'elle serait enregistrée (null si incomplète). */
+  /** Rule as it would be saved (null if incomplete). */
   const rule = $derived.by((): CategoryRule | null => {
     if (!category || amountError || shareError) return null;
     const p = pattern.trim();
@@ -139,7 +139,7 @@
         : shareError,
   );
 
-  /** Conseils non bloquants. */
+  /** Non-blocking advice. */
   const warnings = $derived.by(() => {
     const w: string[] = [];
     const p = pattern.trim();
@@ -175,7 +175,7 @@
     }, 200);
   });
 
-  // Brouillon de la règle (une nouvelle, ou la modification d'une règle précise).
+  // Draft of the rule (a new one, or the edit of a specific rule).
   const fields = () => ({ pattern, kind, except, sens, amountMode, minText, maxText, accountId, category, reclassify, more, shares });
   type Fields = ReturnType<typeof fields>;
   // svelte-ignore state_referenced_locally
@@ -191,7 +191,7 @@
     ({ pattern, kind, except, sens, amountMode, minText, maxText, accountId, category, reclassify, more } = f);
     shares = f.shares ?? [];
   }
-  /** Motifs tirés des libellés des opérations (non classées d'abord). */
+  /** Patterns taken from transaction labels (uncategorized first). */
   let suggestions = $state<ReturnType<typeof patternSuggestions>>([]);
   function pickPattern(label: string) {
     const s = suggestions.find((x) => x.label === label);
@@ -204,7 +204,7 @@
       .catch(() => {});
     pristine = $state.snapshot(fields()) as Fields;
     const d = await keeper.load();
-    // Une règle existante : repris seulement si c'est bien la même règle.
+    // An existing rule: restored only if it really is the same rule.
     if (d && (ruleIndex === null || JSON.stringify(d.data.init) === JSON.stringify(init))) restore(d.data.f);
   });
   async function startOver() {
@@ -296,7 +296,7 @@
           <div class="field">
             <span>Sens <Help entry={H.sens} /></span>
             <Seg label="Sens" options={[{ value: "", label: "Entrées et sorties" }, { value: "debit", label: "Sorties" }, { value: "credit", label: "Entrées" }]}
-              value={sens} onchange={(v) => (sens = v as RuleSens | "")} />
+              value={sens} onchange={(v) => (sens = v as RuleDirection | "")} />
           </div>
           <div class="field">
             <span>Montant <Help entry={H.amount} /></span>

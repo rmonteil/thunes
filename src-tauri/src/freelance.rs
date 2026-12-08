@@ -1,6 +1,6 @@
-//! Commandes des revenus d'indépendant : activités, factures émises (saisies
-//! ou lues dans un PDF, vérifiées avant enregistrement), encaissements retrouvés
-//! dans les opérations, cotisations URSSAF, seuils et revenu net.
+//! Self-employment income commands: activities, issued invoices (entered
+//! or read from a PDF, checked before saving), payments found
+//! in the transactions, URSSAF contributions, thresholds and net income.
 
 use chrono::{Local, NaiveDate};
 use serde::Serialize;
@@ -14,12 +14,12 @@ use thunes_core::{Error, Result, Store};
 
 use crate::AppState;
 
-/// Ligne « Revenu d'indépendant » du budget et son lien avec les factures.
+/// The budget's « Revenu d'indépendant » (self-employment income) line and its link to the invoices.
 #[derive(Serialize)]
 pub struct FreelanceBudgetLink {
     pub person_id: i64,
     pub linked: bool,
-    /// Montant saisi à la main (lignes non reliées).
+    /// Amount entered by hand (unlinked lines).
     pub manual_monthly_cents: Cents,
 }
 
@@ -27,11 +27,11 @@ pub struct FreelanceBudgetLink {
 pub struct FreelanceOverview {
     pub report: FreelanceReport,
     pub activities: Vec<Activity>,
-    /// Factures du périmètre, la plus récente d'abord.
+    /// Invoices in the scope, most recent first.
     pub invoices: Vec<Invoice>,
-    /// Clients déjà facturés (autocomplétion).
+    /// Clients already invoiced (autocompletion).
     pub clients: Vec<String>,
-    /// Virements reçus qui paient probablement une facture en attente.
+    /// Received transfers that probably pay a pending invoice.
     pub matches: Vec<PaymentMatch>,
     pub links: Vec<FreelanceBudgetLink>,
     pub persons: Vec<i64>,
@@ -60,7 +60,7 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<FreelanceOverv
     clients.sort();
     clients.dedup();
 
-    // Virements reçus : uniquement ceux qui ne sont pas déjà l'encaissement d'une facture.
+    // Received transfers: only those that aren't already an invoice's payment.
     let ops = if invoices.iter().any(|i| i.paid_on.is_none()) {
         s.all_operation_rows()?
     } else {
@@ -106,7 +106,7 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<FreelanceOverv
                 .iter()
                 .filter(|l| {
                     l.person_id == Some(*pid)
-                        && l.kind == thunes_core::finance::profile::IncomeKind::Independant
+                        && l.kind == thunes_core::finance::profile::IncomeKind::SelfEmployed
                 })
                 .collect();
             FreelanceBudgetLink {
@@ -161,7 +161,7 @@ pub fn delete_invoice(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_invoice(id, Local::now().date_naive()))
 }
 
-/// Marque une facture payée à une date (ou non payée).
+/// Marks an invoice as paid on a date (or unpaid).
 #[tauri::command(async)]
 pub fn set_invoice_paid(
     state: State<'_, AppState>,
@@ -171,7 +171,7 @@ pub fn set_invoice_paid(
     state.with_store(|s| s.set_invoice_paid(id, paid_on, Local::now().date_naive()))
 }
 
-/// Contrôles de cohérence d'une facture en cours de saisie (jamais bloquants).
+/// Consistency checks on an invoice being entered (never blocking).
 #[tauri::command(async)]
 pub fn invoice_checks(state: State<'_, AppState>, invoice: Invoice) -> Result<Vec<String>> {
     let today = Local::now().date_naive();
@@ -199,7 +199,7 @@ pub fn next_invoice_number(state: State<'_, AppState>, activity_id: i64) -> Resu
     state.with_store(|s| s.next_invoice_number(activity_id, Local::now().date_naive()))
 }
 
-/// Lit une facture (PDF, scan ou photo), sans rien enregistrer : l'utilisateur vérifie d'abord.
+/// Reads an invoice (PDF, scan or photo), without saving anything: the user checks first.
 #[tauri::command]
 pub async fn invoice_read(
     state: State<'_, AppState>,
@@ -210,7 +210,7 @@ pub async fn invoice_read(
         .await
         .map_err(|e| Error::Invalid(e.to_string()))??;
     d.invoice.activity_id = activity_id;
-    // Client mal lu : on reprend le nom d'un client déjà facturé.
+    // Misread client: we take the name of an already-invoiced client.
     let known: Vec<String> = state.with_store(|s| {
         Ok(s.list_invoices()?
             .into_iter()
@@ -262,7 +262,7 @@ mod tests {
     use thunes_core::freelance::Regime;
 
     #[test]
-    fn apercu_avec_paiement_retrouve() {
+    fn overview_with_matched_payment() {
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
         let today = Local::now().date_naive();

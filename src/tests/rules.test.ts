@@ -1,5 +1,5 @@
-// Règles de catégorisation écrites à la main : motif proposé, phrase résumée,
-// et éditeur (aperçu en direct puis enregistrement de la règle complète).
+// Hand-written categorization rules: suggested pattern, summary sentence,
+// and editor (live preview then saving the complete rule).
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,14 +23,14 @@ vi.mock("@tauri-apps/api/core", () => ({
 import RuleEditor from "../lib/RuleEditor.svelte";
 import { RULE_CHOICES, RULE_GROUPS, describeRule, patternSuggestions, suggestPattern } from "../lib/financeLabels";
 
-describe("motif proposé et résumé", () => {
-  it("prend le début du libellé, sans date ni numéro", () => {
+describe("suggested pattern and summary", () => {
+  it("takes the start of the label, without date or number", () => {
     expect(suggestPattern("CB CARREFOUR CITY 12/11")).toEqual({ pattern: "CB CARREFOUR CITY", kind: "commence_par" });
     expect(suggestPattern("Prlv Netflix.com 4512")).toEqual({ pattern: "PRLV NETFLIX.COM", kind: "commence_par" });
     expect(suggestPattern("12/11 PAIEMENT FREE MOBILE")).toEqual({ pattern: "PAIEMENT FREE MOBILE", kind: "contient" });
   });
 
-  it("propose des motifs tirés des libellés, les non classés d'abord", () => {
+  it("suggests patterns taken from labels, uncategorized ones first", () => {
     const s = patternSuggestions([
       { label: "CB CARREFOUR 12/11", category_key: "depense:alimentation" },
       { label: "CB CARREFOUR 13/11", category_key: "depense:alimentation" },
@@ -43,11 +43,11 @@ describe("motif proposé et résumé", () => {
     expect(s[1].hint).toBe("3 opérations");
   });
 
-  it("range toutes les catégories en groupes, sans en perdre", () => {
+  it("sorts all categories into groups, without losing any", () => {
     expect(RULE_GROUPS.flatMap((g) => g.choices).length).toBe(RULE_CHOICES.length);
   });
 
-  it("résume une règle en une phrase", () => {
+  it("summarizes a rule in one sentence", () => {
     const cat = { type: "depense", kind: "loisirs" } as const;
     expect(describeRule({ pattern: "netflix", category: cat })).toBe("Opérations dont le libellé contient « netflix »");
     expect(
@@ -56,7 +56,7 @@ describe("motif proposé et résumé", () => {
   });
 });
 
-describe("éditeur de règle", () => {
+describe("rule editor", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount>;
   let saved: number | null = null;
@@ -97,8 +97,8 @@ describe("éditeur de règle", () => {
     flushSync();
   };
 
-  it("montre l'aperçu puis enregistre la règle avec ses conditions", async () => {
-    // Sans catégorie : pas d'aperçu, bouton désactivé.
+  it("shows the preview then saves the rule with its conditions", async () => {
+    // No category: no preview, button disabled.
     await settle();
     expect(calls.some((c) => c.cmd === "preview_category_rule")).toBe(false);
     expect(target.textContent).toContain("Choisis la catégorie");
@@ -127,7 +127,7 @@ describe("éditeur de règle", () => {
     expect(saved).toBe(1);
   });
 
-  it("signale un montant illisible", async () => {
+  it("reports an unreadable amount", async () => {
     select("Catégorie", "depense:loisirs");
     target.querySelector<HTMLButtonElement>("button.link")!.click();
     flushSync();

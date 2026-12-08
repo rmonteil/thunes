@@ -1,5 +1,5 @@
-//! « Ce qu'il manque » : rassemble ce que le coffre sait pour lister les
-//! données absentes ou anciennes (voir `thunes_core::gaps`).
+//! « Ce qu'il manque » (what's missing): gathers what the vault knows to list
+//! missing or outdated data (see `thunes_core::gaps`).
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -23,8 +23,8 @@ pub(crate) fn report(s: &Store, today: NaiveDate) -> Result<Report> {
     with_inputs(s, today, gaps::report)
 }
 
-/// Rassemble les données du rapport une seule fois ; `f` peut le rejouer à
-/// d'autres dates (agenda des rappels) en changeant `today`.
+/// Gathers the report's data only once; `f` can replay it at
+/// other dates (reminder schedule) by changing `today`.
 pub(crate) fn with_inputs<T>(
     s: &Store,
     today: NaiveDate,
@@ -49,14 +49,14 @@ pub(crate) fn with_inputs<T>(
         .map(|m| m.departement)
         .collect();
     let ops = s.operations_coverage()?;
-    // Part des dépenses sans catégorie et découverts prévus : ceux des indicateurs.
+    // Share of uncategorized expenses and forecast overdrafts: those from the indicators.
     let ind = if ops.is_empty() {
         None
     } else {
         Some(crate::finance::indicators_for(s, &Scope::default(), today)?)
     };
     let unknown_share = ind.as_ref().map_or(0.0, |i| i.spending.unknown_share);
-    // Verdict du moteur PER pour le rappel de fin d'année (seulement quand il sert).
+    // PER engine verdict for the year-end reminder (only when relevant).
     let per_worth = if accounts
         .iter()
         .any(|a| a.kind == thunes_core::model::AccountKind::Per && !a.archived)
@@ -129,7 +129,7 @@ pub fn data_gaps(state: State<'_, AppState>) -> Result<Report> {
     state.with_reader(|s| report(s, Local::now().date_naive()))
 }
 
-/// Ignore un point (« je n'en ai pas ») ou le fait revenir.
+/// Dismisses an item (« je n'en ai pas », "I don't have one") or brings it back.
 #[tauri::command(async)]
 pub fn dismiss_data_gap(state: State<'_, AppState>, id: String, dismissed: bool) -> Result<()> {
     state.with_store(|s| {

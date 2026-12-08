@@ -1,9 +1,9 @@
 <script lang="ts">
-  // Famille › Dossier pour mes proches : ce qu'il faut retrouver si l'on n'est
-  // plus là. Comptes, contrats, crédits et donations viennent du reste de l'app
-  // (rien à ressaisir) ; on ne saisit ici que les contacts, les consignes et les
-  // documents. Le dossier se lit tel quel (aperçu), s'imprime, ou part dans un
-  // fichier chiffré qui s'ouvre dans un simple navigateur.
+  // Famille › Dossier pour mes proches: what loved ones need to find if you are
+  // gone. Accounts, contracts, loans and gifts come from the rest of the app
+  // (nothing to re-enter); only contacts, instructions and documents are
+  // entered here. The dossier can be read as is (preview), printed, or exported as an
+  // encrypted file that opens in a plain browser.
   import { tick, untrack } from "svelte";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import {
@@ -33,7 +33,7 @@
   let saved = $state("");
   let showPreview = $state(false);
 
-  // Fichier chiffré
+  // Encrypted file
   let sealOpen = $state(false);
   let password = $state("");
   let password2 = $state("");
@@ -49,7 +49,7 @@
     try {
       const v = await docsApi.dossier();
       view = v;
-      // Pas d'écrasement d'une saisie en cours : on ne recharge la saisie qu'au premier chargement.
+      // Don't overwrite in-progress input: the input is only reloaded on the first load.
       if (!loadedInput) {
         input = v.input;
         loadedInput = true;
@@ -66,7 +66,7 @@
     untrack(() => load());
   });
 
-  // Arrivée par une passerelle (« Ajoute ton notaire », « Joins les documents »…).
+  // Arriving through a bridge link (« Ajoute ton notaire », « Joins les documents »…).
   $effect(() => {
     const part = nav.dossierPart;
     if (!part || !view) return;
@@ -76,7 +76,7 @@
     });
   });
 
-  // Enregistrement automatique, comme le budget : pas de bouton à oublier.
+  // Automatic saving, like the budget: no button to forget.
   let timer: ReturnType<typeof setTimeout> | undefined;
   function changed() {
     saved = "";
@@ -256,7 +256,7 @@
 
   {#if showPreview && view}
     <section class="card preview" aria-label="Aperçu du dossier">
-      <!-- Aperçu sans script : la même page que celle remise aux proches. -->
+      <!-- Script-free preview: the same page as the one handed to loved ones. -->
       <iframe title="Aperçu du dossier pour mes proches" sandbox="" srcdoc={view.html}></iframe>
     </section>
   {/if}

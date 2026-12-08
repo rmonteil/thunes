@@ -1,7 +1,7 @@
 <script lang="ts">
   import Help from "./Help.svelte";
-  // Objectifs : indépendance financière, scénarios de projection, plafonds et
-  // avantages fiscaux. Tout ce qui regarde vers l'avenir, au même endroit.
+  // Goals: financial independence, projection scenarios, caps and
+  // tax advantages. Everything forward-looking, in one place.
   import { api, errorMessage, type FinanceProfile, type Indicators, type Person, type Scope } from "./api";
   import { HYPOTHESIS_HELP } from "./help";
   import { patchProfile } from "./profile";
@@ -22,9 +22,9 @@
 
   let ind = $state<Indicators | null>(null);
   let error = $state("");
-  /** Un projet modifié change le plan d'épargne et l'épargne de précaution. */
+  /** A modified project changes the savings plan and the emergency fund. */
   let bump = $state(0);
-  /** Carte des plafonds : dépliée en arrivant par une passerelle « plafonds ». */
+  /** Caps card: expanded when arriving through a « plafonds » bridge link. */
   let foldOpen = $state(false);
   $effect(() => {
     if (part === "plafonds" && nav.anchor === "plafonds" && ind) {
@@ -42,7 +42,7 @@
     if (part === "plan") api.financeProfile().then((p) => (profile = p)).catch(() => {});
   });
 
-  /** Hypothèses de l'indépendance financière : réglées ici, là où elles changent le résultat. */
+  /** Financial independence assumptions: set here, where they change the result. */
   let profile = $state<FinanceProfile | null>(null);
   let hypOpen = $state(false);
   async function patch(p: Partial<FinanceProfile>) {
@@ -53,7 +53,7 @@
       error = errorMessage(e);
     }
   }
-  // Arrivée par « hypothèses » (Préférences, anciennes adresses) : le repli s'ouvre.
+  // Arriving via « hypothèses » (Preferences, old routes): the collapsible opens.
   $effect(() => {
     if (part === "plan" && nav.anchor === "hypotheses" && ind) {
       nav.anchor = null;
@@ -75,7 +75,7 @@
   {#if error}<p class="error">{error}</p>{/if}
 
   {#if part === "plan"}
-    <!-- La réponse à la question de la page d'abord : où mettre son épargne, dans l'ordre. -->
+    <!-- The answer to the page's question first: where to put your savings, in order. -->
     <SavingsPlan {scope} version={version + bump} onChanged={() => bump++} />
     <Projects {scope} {version} onChange={() => bump++} />
   {/if}
@@ -176,7 +176,7 @@
 
 
   {#if part === "plafonds" && ind && (ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}
-    <!-- Carte de Patrimoine › Mes comptes : ce qu'on peut encore verser, et quand un placement devient avantageux. -->
+    <!-- Card from Patrimoine › Mes comptes: what can still be deposited, and when an investment becomes advantageous. -->
     <details class="fold" id="plafonds" bind:open={foldOpen}>
       <summary><h3><span class="chev" aria-hidden="true">▸</span> Échéances et plafond PER</h3><span class="muted small">Quand tes placements deviennent avantageux, et ce que tu peux encore déduire sur un PER. Ce que tu peux verser sur chaque compte est dans la colonne « Reste à verser » du tableau.</span></summary>
     <section class="grid">

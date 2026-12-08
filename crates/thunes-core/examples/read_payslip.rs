@@ -1,14 +1,14 @@
-//! Lit des bulletins de paie (PDF ou photo) et affiche ce que Thunes en comprend :
-//! `cargo run -p thunes-core --example read_payslip -- bulletin.pdf [autre.pdf…]`
-//! `--lines` affiche aussi les lignes lues ; `--brief` une ligne par fichier.
+//! Reads payslips (PDF or photo) and prints what Thunes understands of them:
+//! `cargo run -p thunes-core --example read_payslip -- payslip.pdf [other.pdf…]`
+//! `--lines` also prints the lines read; `--brief` prints one line per file.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let brief = args.iter().any(|a| a == "--brief");
     let show_lines = args.iter().any(|a| a == "--lines");
-    // `--why` : ce que l'import en vrac en ferait (enregistré ou « à vérifier », et pourquoi).
+    // `--why`: what the bulk import would do with it (saved or "to check", and why).
     let why = args.iter().any(|a| a == "--why");
     for path in args.iter().filter(|a| !a.starts_with("--")) {
-        let bytes = std::fs::read(path).expect("lecture du fichier");
+        let bytes = std::fs::read(path).expect("reading the file");
         let name = std::path::Path::new(path)
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
@@ -17,7 +17,7 @@ fn main() {
             match thunes_core::salary::pdf::read_lines(&bytes) {
                 Ok((lines, ocr)) => {
                     println!(
-                        "--- {name} ({} lignes{})",
+                        "--- {name} ({} lines{})",
                         lines.len(),
                         if ocr { ", OCR" } else { "" }
                     );
@@ -38,12 +38,12 @@ fn main() {
                     let p = &d.payslip;
                     let reasons = p.to_check(today);
                     println!(
-                        "{name} | {} | {} | {} | facultatifs manquants : {:?} | notes : {:?}",
+                        "{name} | {} | {} | {} | missing optional fields: {:?} | notes: {:?}",
                         p.month,
                         if reasons.is_empty() {
-                            "ENREGISTRÉ"
+                            "SAVED"
                         } else {
-                            "À VÉRIFIER"
+                            "TO CHECK"
                         },
                         reasons.join(" / "),
                         p.missing_details(),
@@ -59,7 +59,7 @@ fn main() {
                             .unwrap_or_else(|| "-".into())
                     };
                     println!(
-                        "{name} | {} | {} | brut {} | net payé {} | avant impôt {} | imposable {} | PAS {} | coût {} | {}{} | {ms} ms",
+                        "{name} | {} | {} | gross {} | net paid {} | before tax {} | taxable {} | PAS (withholding) {} | cost {} | {}{} | {ms} ms",
                         p.month,
                         p.employer,
                         e(p.gross_cents),
@@ -85,7 +85,7 @@ fn main() {
                     }
                 }
             }
-            Err(e) => println!("{name} | ERREUR : {e} | {ms} ms"),
+            Err(e) => println!("{name} | ERROR: {e} | {ms} ms"),
         }
     }
 }

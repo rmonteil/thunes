@@ -1,17 +1,17 @@
-//! Opérations permanentes : ce qui revient à date fixe sur un compte (loyer
-//! le 5 du mois, assurance auto chaque trimestre, taxe foncière chaque
-//! octobre), déclaré ou confirmé par l'utilisateur.
+//! Standing orders: what recurs on a fixed date on an account (rent
+//! on the 5th of the month, car insurance every quarter, property tax every
+//! October), declared or confirmed by the user.
 //!
-//! - Rangées dans le coffre (table `settings`, clé `standing_orders`), sans table dédiée.
-//! - Les **suggestions** viennent du détecteur unique des opérations
-//!   mensuelles (`finance::forecast::recurring_series`) : une série déjà
-//!   couverte par une opération permanente (même suspendue) n'est plus proposée.
-//! - La **prévision de solde** lit ces opérations en priorité : elles
-//!   remplacent la série détectée qu'elles couvrent, et ajoutent les échéances
-//!   trimestrielles, semestrielles et annuelles que le détecteur ne voit pas.
+//! - Stored in the vault (`settings` table, key `standing_orders`), without a dedicated table.
+//! - **Suggestions** come from the single detector of monthly
+//!   transactions (`finance::forecast::recurring_series`): a series already
+//!   covered by a standing order (even a paused one) is no longer suggested.
+//! - The **balance forecast** reads these orders first: they
+//!   replace the detected series they cover, and add the quarterly,
+//!   half-yearly and yearly due dates that the detector does not see.
 //!
-//! API pour les autres modules (provisions des projets) : `StandingOrder::next_due`,
-//! `occurrences`, `monthly_cents`, `is_active`, et `Store::list_standing_orders`.
+//! API for other modules (project provisions): `StandingOrder::next_due`,
+//! `occurrences`, `monthly_cents`, `is_active`, and `Store::list_standing_orders`.
 
 use chrono::{Datelike, Months, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -20,73 +20,78 @@ use crate::finance::categorize::{OpCategory, Operation, label_stem, normalize};
 use crate::finance::forecast::{Series, on_day};
 use crate::model::Cents;
 
-/// Rythme d'une opération permanente.
+/// Frequency of a standing order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Frequency {
     #[default]
-    Mensuelle,
-    Bimestrielle,
-    Trimestrielle,
-    Semestrielle,
-    Annuelle,
+    #[serde(rename = "mensuelle")]
+    Monthly,
+    #[serde(rename = "bimestrielle")]
+    Bimonthly,
+    #[serde(rename = "trimestrielle")]
+    Quarterly,
+    #[serde(rename = "semestrielle")]
+    HalfYearly,
+    #[serde(rename = "annuelle")]
+    Yearly,
 }
 
 impl Frequency {
     pub const ALL: [Frequency; 5] = [
-        Self::Mensuelle,
-        Self::Bimestrielle,
-        Self::Trimestrielle,
-        Self::Semestrielle,
-        Self::Annuelle,
+        Self::Monthly,
+        Self::Bimonthly,
+        Self::Quarterly,
+        Self::HalfYearly,
+        Self::Yearly,
     ];
 
-    /// Nombre de mois entre deux échéances.
+    /// Number of months between two due dates.
     pub fn months(self) -> u32 {
         match self {
-            Self::Mensuelle => 1,
-            Self::Bimestrielle => 2,
-            Self::Trimestrielle => 3,
-            Self::Semestrielle => 6,
-            Self::Annuelle => 12,
+            Self::Monthly => 1,
+            Self::Bimonthly => 2,
+            Self::Quarterly => 3,
+            Self::HalfYearly => 6,
+            Self::Yearly => 12,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Mensuelle => "Chaque mois",
-            Self::Bimestrielle => "Tous les 2 mois",
-            Self::Trimestrielle => "Chaque trimestre",
-            Self::Semestrielle => "Tous les 6 mois",
-            Self::Annuelle => "Chaque année",
+            Self::Monthly => "Chaque mois",
+            Self::Bimonthly => "Tous les 2 mois",
+            Self::Quarterly => "Chaque trimestre",
+            Self::HalfYearly => "Tous les 6 mois",
+            Self::Yearly => "Chaque année",
         }
     }
 }
 
-/// Une opération permanente.
+/// A standing order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StandingOrder {
-    /// 0 = nouvelle.
+    /// 0 = new.
     pub id: i64,
     pub account_id: i64,
-    /// Nom choisi par l'utilisateur (« Loyer », « Taxe foncière »).
+    /// Name chosen by the user (« Loyer », « Taxe foncière »).
     pub label: String,
-    /// Montant signé : négatif = sortie, positif = entrée.
+    /// Signed amount: negative = outgoing, positive = incoming.
     pub amount_cents: Cents,
-    /// Catégorie du budget ; absente = celle des règles, d'après le libellé.
+    /// Budget category; absent = the one from the rules, based on the label.
     pub category: Option<OpCategory>,
     pub frequency: Frequency,
-    /// Première échéance : fixe le jour du mois et, pour un rythme de plus
-    /// d'un mois, les mois concernés (15 octobre en annuel = chaque 15 octobre).
+    /// First due date: sets the day of the month and, for a frequency longer
+    /// than one month, which months apply (15 October yearly = every 15 October).
     pub first_date: NaiveDate,
-    /// Dernière échéance possible (fin du bail, du crédit…).
+    /// Last possible due date (end of the lease, of the loan…).
     pub end_date: Option<NaiveDate>,
-    /// Suspendue : plus prévue, gardée pour la reprendre.
+    /// Paused: no longer forecast, kept so it can be resumed.
     pub paused: bool,
     pub note: String,
-    /// Mot du libellé bancaire qui reconnaît l'opération réelle (sans les
-    /// numéros) ; vide = le nom.
+    /// Word of the bank label that identifies the actual transaction (without
+    /// numbers); empty = the name.
     pub match_label: String,
     pub created_on: Option<NaiveDate>,
 }
@@ -99,7 +104,7 @@ impl Default for StandingOrder {
             label: String::new(),
             amount_cents: 0,
             category: None,
-            frequency: Frequency::Mensuelle,
+            frequency: Frequency::Monthly,
             first_date: NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or_default(),
             end_date: None,
             paused: false,
@@ -110,11 +115,11 @@ impl Default for StandingOrder {
     }
 }
 
-/// Une opération réelle passée à ±`MATCH_DAYS` jours de l'échéance la règle.
+/// An actual transaction posted within ±`MATCH_DAYS` days of the due date settles it.
 pub const MATCH_DAYS: i64 = 10;
 
 impl StandingOrder {
-    /// k-ième échéance (0 = la première), sans tenir compte de la fin ni de la suspension.
+    /// k-th due date (0 = the first), ignoring the end date and pausing.
     fn nth(&self, k: u32) -> Option<NaiveDate> {
         let first = self.first_date.with_day(1)?;
         let month =
@@ -122,8 +127,8 @@ impl StandingOrder {
         Some(on_day(month, self.first_date.day()))
     }
 
-    /// Échéances de `from` à `to` inclus, entre la première et la date de fin.
-    /// Ne regarde pas la suspension (le calendrier reste le même).
+    /// Due dates from `from` to `to` inclusive, between the first one and the end date.
+    /// Ignores pausing (the calendar stays the same).
     pub fn occurrences(&self, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
         let to = self.end_date.map_or(to, |e| e.min(to));
         let mut out = vec![];
@@ -146,8 +151,8 @@ impl StandingOrder {
         out
     }
 
-    /// Prochaine échéance à partir de `on_or_after` (incluse). Aucune si
-    /// l'opération est suspendue ou terminée.
+    /// Next due date from `on_or_after` (inclusive). None if
+    /// the order is paused or ended.
     pub fn next_due(&self, on_or_after: NaiveDate) -> Option<NaiveDate> {
         if self.paused {
             return None;
@@ -156,23 +161,23 @@ impl StandingOrder {
         self.occurrences(on_or_after, horizon).into_iter().next()
     }
 
-    /// Encore prévue à `today` : pas suspendue, pas terminée.
+    /// Still scheduled as of `today`: not paused, not ended.
     pub fn is_active(&self, today: NaiveDate) -> bool {
         !self.paused && self.end_date.is_none_or(|e| e >= today)
     }
 
-    /// Montant signé ramené au mois (−1 200 € par an → −100 €).
+    /// Signed amount per month (−€1,200 per year → −€100).
     pub fn monthly_cents(&self) -> Cents {
         let n = self.frequency.months() as f64;
         (self.amount_cents as f64 / n).round() as Cents
     }
 
-    /// Montant signé sur un an.
+    /// Signed amount over a year.
     pub fn yearly_cents(&self) -> Cents {
         self.amount_cents * (12 / self.frequency.months()) as Cents
     }
 
-    /// Ce que l'on cherche dans le libellé bancaire.
+    /// What to look for in the bank label.
     fn needle(&self) -> String {
         let m = normalize(&self.match_label);
         if m.is_empty() {
@@ -182,9 +187,9 @@ impl StandingOrder {
         }
     }
 
-    /// L'opération réelle `o` est-elle une échéance de cette opération permanente ?
-    /// Même compte, même sens, et le libellé correspond (voir `label_matches`)
-    /// à ±30 % du montant, ou bien le montant est exactement le même.
+    /// Is the actual transaction `o` an installment of this standing order?
+    /// Same account, same direction, and the label matches (see `label_matches`)
+    /// within ±30 % of the amount, or else the amount is exactly the same.
     pub fn matches(&self, o: &Operation) -> bool {
         if o.account_id != self.account_id || (o.amount_cents > 0) != (self.amount_cents > 0) {
             return false;
@@ -195,10 +200,10 @@ impl StandingOrder {
         (close && label_matches(&self.needle(), &o.full_label())) || amount == self.amount_cents
     }
 
-    /// Couvre la série mensuelle détectée `s` : la série n'est alors plus
-    /// proposée, ni prévue en double. Même compte et même sens, puis le même
-    /// libellé, ou (pour une opération mensuelle) le mot cherché dans le
-    /// libellé, ou le même montant à ±10 % vers le même jour.
+    /// Covers the detected monthly series `s`: the series is then no longer
+    /// suggested, nor forecast twice. Same account and same direction, then the same
+    /// label, or (for a monthly order) the searched word in the
+    /// label, or the same amount within ±10 % around the same day.
     pub fn covers(&self, s: &Series) -> bool {
         if s.account_id != self.account_id || (s.amount_cents > 0) != (self.amount_cents > 0) {
             return false;
@@ -207,13 +212,13 @@ impl StandingOrder {
         if s.label == needle {
             return true;
         }
-        if self.frequency != Frequency::Mensuelle {
+        if self.frequency != Frequency::Monthly {
             return false;
         }
         let close = (s.amount_cents - self.amount_cents).abs() as f64
             <= self.amount_cents.abs() as f64 * 0.1;
         let day_gap = (s.day as i64 - self.first_date.day() as i64).abs();
-        // Un mot distinctif commun (« EXEMPLE » dans « VIR SEPA EXEMPLE SAS »).
+        // A shared distinctive word (« EXEMPLE » in « VIR SEPA EXEMPLE SAS »).
         let shared = needle.split(' ').any(|w| {
             w.chars().count() >= 4 && !GENERIC.contains(&w) && s.label.split(' ').any(|x| x == w)
         });
@@ -221,7 +226,7 @@ impl StandingOrder {
             || (close && (shared || day_gap.min(31 - day_gap) <= 3))
     }
 
-    /// Dernière opération réelle reconnue, d'après `ops`.
+    /// Last recognized actual transaction, from `ops`.
     pub fn last_seen(&self, ops: &[Operation]) -> Option<NaiveDate> {
         ops.iter()
             .filter(|o| o.split.is_none_or(|s| s.index == 0) && self.matches(o))
@@ -229,10 +234,10 @@ impl StandingOrder {
             .max()
     }
 
-    /// Échéance déjà passée sur le compte : une opération reconnue à
-    /// ±`MATCH_DAYS` jours, au plus tard `today`. Un montant qui varie un peu
-    /// (crédit, électricité) sous un libellé que la banque écrit autrement
-    /// compte aussi : à ±`CLOSE_PCT` % du montant et ±`CLOSE_DAYS` jours.
+    /// Due date already posted on the account: a recognized transaction within
+    /// ±`MATCH_DAYS` days, no later than `today`. An amount that varies slightly
+    /// (loan, electricity) under a label the bank writes differently
+    /// also counts: within ±`CLOSE_PCT` % of the amount and ±`CLOSE_DAYS` days.
     pub fn paid(&self, due: NaiveDate, ops: &[Operation], today: NaiveDate) -> bool {
         ops.iter().any(|o| {
             let gap = (o.date - due).num_days().abs();
@@ -243,7 +248,7 @@ impl StandingOrder {
         })
     }
 
-    /// Même compte, même sens, montant à ±`CLOSE_PCT` %.
+    /// Same account, same direction, amount within ±`CLOSE_PCT` %.
     fn close_amount(&self, o: &Operation) -> bool {
         let amount = o.split.map_or(o.amount_cents, |s| s.total_cents);
         o.account_id == self.account_id
@@ -252,11 +257,11 @@ impl StandingOrder {
     }
 }
 
-/// Montant proche (en %) et écart de jours pour reconnaître une échéance sans son libellé.
+/// Amount tolerance (in %) and day gap to recognize a due date without its label.
 const CLOSE_PCT: i64 = 3;
 const CLOSE_DAYS: i64 = 5;
 
-/// Mots des libellés bancaires qui ne disent pas qui paie ou qui reçoit.
+/// Bank label words that don't say who pays or who receives.
 const GENERIC: [&str; 12] = [
     "SEPA",
     "PRLV",
@@ -275,11 +280,11 @@ const SMALL_WORDS: [&str; 12] = [
     "DE", "DU", "DES", "LA", "LE", "LES", "ET", "AU", "AUX", "POUR", "PAR", "SUR",
 ];
 
-/// Le libellé bancaire `label` correspond-il au mot cherché `needle` (déjà
-/// normalisé) ? Oui s'il le contient tel quel, ou s'il contient chacun de ses
-/// mots distinctifs, dans n'importe quel ordre (« PRELEVEMENT DE LBP CREDIT
-/// IMMO » reconnaît « PRLV SEPA LBP CREDIT IMMO 0712 »). Un mot peut être
-/// abrégé dans le libellé (IMMO pour IMMOBILIER) ou l'inverse.
+/// Does the bank label `label` match the searched text `needle` (already
+/// normalized)? Yes if it contains it as is, or if it contains each of its
+/// distinctive words, in any order (« PRELEVEMENT DE LBP CREDIT
+/// IMMO » matches « PRLV SEPA LBP CREDIT IMMO 0712 »). A word may be
+/// abbreviated in the label (IMMO for IMMOBILIER) or the other way round.
 pub fn label_matches(needle: &str, label: &str) -> bool {
     if needle.is_empty() {
         return false;
@@ -307,14 +312,14 @@ pub fn label_matches(needle: &str, label: &str) -> bool {
         })
 }
 
-/// Une série détectée qui n'est pas encore une opération permanente.
+/// A detected series that is not yet a standing order.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Suggestion {
-    /// Clé pour l'écarter (« compte|libellé|sens »).
+    /// Key used to dismiss it (« account|label|direction »).
     pub key: String,
-    /// Opération permanente préremplie (id 0), à confirmer.
+    /// Prefilled standing order (id 0), to be confirmed.
     pub order: StandingOrder,
-    /// Mois distincts où elle est apparue.
+    /// Distinct months in which it appeared.
     pub months: u32,
     pub last_date: NaiveDate,
 }
@@ -328,10 +333,10 @@ pub fn suggestion_key(s: &Series) -> String {
     )
 }
 
-/// Nom lisible tiré d'un libellé bancaire (« PRLV SEPA NETFLIX » → « Netflix »,
+/// Readable name derived from a bank label (« PRLV SEPA NETFLIX » → « Netflix »,
 /// « VIR INST VERS COMPTE JOINT » → « Virement vers compte joint »).
 pub fn pretty_label(stem: &str) -> String {
-    // Paiements : le nom du marchand suit le préfixe.
+    // Payments: the merchant name follows the prefix.
     const DROP: [&str; 9] = [
         "PRLV SEPA ",
         "PRLV ",
@@ -343,7 +348,7 @@ pub fn pretty_label(stem: &str) -> String {
         "PAIEMENT CB ",
         "PAIEMENT ",
     ];
-    // Virements : on garde « Virement », sans le jargon bancaire.
+    // Transfers: keep « Virement », without the banking jargon.
     const TRANSFER: [&str; 7] = [
         "VIR SEPA ",
         "VIR INST ",
@@ -377,8 +382,8 @@ pub fn pretty_label(stem: &str) -> String {
     }
 }
 
-/// Les relevés écrivent sans accents : on rend ceux des mots les plus courants
-/// des libellés (« Echeance pret » → « Échéance prêt »).
+/// Statements are written without accents: restore them for the most common
+/// label words (« Echeance pret » → « Échéance prêt »).
 fn with_accents(s: &str) -> String {
     const WORDS: [(&str, &str); 12] = [
         ("echeance", "échéance"),
@@ -405,8 +410,8 @@ fn with_accents(s: &str) -> String {
         .join(" ")
 }
 
-/// Met la majuscule aux prénoms connus du foyer (« Virement de robin » →
-/// « Virement de Robin »). Comparaison sans accents ni casse.
+/// Capitalizes the known first names of the household (« Virement de robin » →
+/// « Virement de Robin »). Comparison ignores accents and case.
 pub fn with_names(label: &str, names: &[String]) -> String {
     let norm = |w: &str| crate::finance::categorize::normalize(w);
     label
@@ -422,8 +427,8 @@ pub fn with_names(label: &str, names: &[String]) -> String {
         .join(" ")
 }
 
-/// Séries détectées qui ne sont couvertes par aucune opération permanente,
-/// ni écartées, sous forme d'opérations préremplies.
+/// Detected series that are covered by no standing order
+/// and not dismissed, as prefilled orders.
 pub fn suggestions(
     series: &[Series],
     orders: &[StandingOrder],
@@ -434,7 +439,7 @@ pub fn suggestions(
         .filter(|s| !orders.iter().any(|o| o.covers(s)))
         .filter(|s| !dismissed.contains(&suggestion_key(s)))
         .map(|s| {
-            // Prochaine échéance au jour habituel, après la dernière vue.
+            // Next due date on the usual day, after the last one seen.
             let next = s
                 .last_date
                 .with_day(1)
@@ -446,8 +451,8 @@ pub fn suggestions(
                     account_id: s.account_id,
                     label: pretty_label(&s.label),
                     amount_cents: s.amount_cents,
-                    category: Some(s.category).filter(|c| *c != OpCategory::Inconnu),
-                    frequency: Frequency::Mensuelle,
+                    category: Some(s.category).filter(|c| *c != OpCategory::Unknown),
+                    frequency: Frequency::Monthly,
                     first_date: next,
                     match_label: s.label.clone(),
                     ..Default::default()
@@ -459,7 +464,7 @@ pub fn suggestions(
         .collect()
 }
 
-/// Contrôles d'une opération en cours de saisie : des avertissements, jamais bloquants.
+/// Checks on an order being entered: warnings, never blocking.
 pub fn checks(o: &StandingOrder, today: NaiveDate) -> Vec<String> {
     let mut out = vec![];
     let n = normalize(&o.label);
@@ -483,11 +488,11 @@ pub fn checks(o: &StandingOrder, today: NaiveDate) -> Vec<String> {
     if o.end_date.is_some_and(|e| e < today) {
         out.push("La date de fin est passée : l'opération ne sera plus prévue.".into());
     }
-    if o.frequency != Frequency::Mensuelle && o.amount_cents.abs() < 2_000 {
+    if o.frequency != Frequency::Monthly && o.amount_cents.abs() < 2_000 {
         out.push(format!(
             "Moins de 20 € {} : c'est peut-être une opération mensuelle.",
             match o.frequency {
-                Frequency::Annuelle => "par an",
+                Frequency::Yearly => "par an",
                 _ => "par échéance",
             }
         ));
@@ -495,7 +500,7 @@ pub fn checks(o: &StandingOrder, today: NaiveDate) -> Vec<String> {
     out
 }
 
-/// Libellé sans numéros, comme le détecteur le compare.
+/// Label without numbers, as the detector compares it.
 pub fn stem_of(o: &Operation) -> String {
     label_stem(&o.full_label())
 }
@@ -508,13 +513,13 @@ mod tests {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
 
-    fn taxe() -> StandingOrder {
+    fn property_tax() -> StandingOrder {
         StandingOrder {
             id: 1,
             account_id: 1,
             label: "Taxe foncière".into(),
             amount_cents: -120_000,
-            frequency: Frequency::Annuelle,
+            frequency: Frequency::Yearly,
             first_date: d("2025-10-15"),
             match_label: "DGFIP".into(),
             ..Default::default()
@@ -523,18 +528,18 @@ mod tests {
 
     #[test]
     fn calendar_quarterly_annual_and_month_ends() {
-        let t = taxe();
+        let t = property_tax();
         assert_eq!(t.next_due(d("2026-12-07")), Some(d("2027-10-15")));
         assert_eq!(t.next_due(d("2026-10-15")), Some(d("2026-10-15")));
         assert_eq!(t.monthly_cents(), -10_000);
         assert_eq!(t.yearly_cents(), -120_000);
         let q = StandingOrder {
-            frequency: Frequency::Trimestrielle,
+            frequency: Frequency::Quarterly,
             first_date: d("2026-01-31"),
             amount_cents: -9_000,
             ..Default::default()
         };
-        // Le 31 tombe au dernier jour des mois plus courts, sans dériver.
+        // The 31st falls on the last day of shorter months, without drifting.
         assert_eq!(
             q.occurrences(d("2026-01-01"), d("2026-12-31")),
             vec![
@@ -545,7 +550,7 @@ mod tests {
             ]
         );
         assert_eq!(q.monthly_cents(), -3_000);
-        // Date de fin, suspension.
+        // End date, pausing.
         let mut m = StandingOrder {
             first_date: d("2026-01-05"),
             end_date: Some(d("2026-03-31")),
@@ -559,9 +564,9 @@ mod tests {
         m.paused = true;
         assert_eq!(m.next_due(d("2026-04-01")), None);
         assert!(!m.is_active(d("2026-04-01")));
-        // Avant la première échéance : rien avant elle.
+        // Before the first due date: nothing before it.
         assert!(
-            taxe()
+            property_tax()
                 .occurrences(d("2020-01-01"), d("2025-10-14"))
                 .is_empty()
         );
@@ -579,7 +584,7 @@ mod tests {
             splits: vec![],
             split: None,
         };
-        let t = taxe();
+        let t = property_tax();
         assert!(t.matches(&op));
         assert!(t.paid(d("2026-10-15"), std::slice::from_ref(&op), d("2026-12-01")));
         assert!(!t.paid(d("2027-10-15"), std::slice::from_ref(&op), d("2026-12-01")));
@@ -595,7 +600,7 @@ mod tests {
                 day: 12,
                 months: 6,
                 last_date: d("2026-11-12"),
-                category: OpCategory::Inconnu,
+                category: OpCategory::Unknown,
             },
             Series {
                 account_id: 1,
@@ -604,11 +609,11 @@ mod tests {
                 day: 15,
                 months: 6,
                 last_date: d("2026-11-15"),
-                category: OpCategory::Inconnu,
+                category: OpCategory::Unknown,
             },
         ];
         let s = suggestions(&series, &[t], &[]);
-        // Une taxe annuelle ne couvre pas une mensualisation au même libellé.
+        // A yearly tax does not cover a monthly installment plan with the same label.
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].order.label, "Netflix");
         let monthly = StandingOrder {
@@ -619,7 +624,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(suggestions(&series, &[monthly], &[]).len(), 1);
-        // Même montant à 2 %, autre jour, un mot commun : couverte.
+        // Same amount within 2 %, different day, one shared word: covered.
         let netflix = StandingOrder {
             account_id: 1,
             label: "Abonnement".into(),
@@ -660,14 +665,14 @@ mod tests {
             "PRELEVEMENT DE LBP CREDIT IMMOBILIER 0042"
         ));
         assert!(!label_matches(&n, "PRLV SEPA LBP ASSURANCE"));
-        // Un mot coupé par un numéro (« PRLV SEPA 123 SPOTIFY ») ne gêne plus.
+        // A word split by a number (« PRLV SEPA 123 SPOTIFY ») no longer gets in the way.
         assert!(label_matches(
             "PRLV SEPA SPOTIFY AB",
             "PRLV SEPA 1234567 SPOTIFY AB"
         ));
         assert!(label_matches("ORANGE", "PRLV SEPA ORANGE SA"));
         assert!(!label_matches("", "ORANGE"));
-        // Que des mots génériques, dans un autre ordre : rien de distinctif.
+        // Only generic words, in another order: nothing distinctive.
         assert!(!label_matches("SEPA PRLV", "PRLV SEPA NETFLIX"));
     }
 }

@@ -1,10 +1,10 @@
-// Opérations : les règles de classement se gèrent sur la page (panneau unique),
-// une ligne crée une règle pré-remplie, une ligne classée par une règle l'ouvre.
+// Opérations (transactions): categorization rules are managed on the page (single panel),
+// a row creates a pre-filled rule, a row categorized by a rule opens it.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
-const alim = { type: "depense", kind: "alimentation" };
+const groceries = { type: "depense", kind: "alimentation" };
 let rules: Record<string, unknown>[] = [];
 const op = (id: number, label: string, amount: number, key: string, rule_index: number | null) => ({
   id, account_id: 1, date: "2026-11-0" + id, value_date: null, label, counterparty: null, amount_cents: amount,
@@ -53,12 +53,12 @@ const settle = async () => {
   flushSync();
 };
 
-describe("Opérations : règles de classement", () => {
+describe("Operations: categorization rules", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount>;
   beforeEach(async () => {
     calls.length = 0;
-    rules = [{ pattern: "CB CARREFOUR", kind: "commence_par", category: alim }];
+    rules = [{ pattern: "CB CARREFOUR", kind: "commence_par", category: groceries }];
     target = document.body.appendChild(document.createElement("div"));
     const accounts = [{ id: 1, name: "Compte courant", kind: "compte_courant", archived: false }] as never;
     app = mount(Operations, { target, props: { accounts, onChanged: () => {} } });
@@ -70,7 +70,7 @@ describe("Opérations : règles de classement", () => {
   });
   const buttons = (text: string) => [...target.querySelectorAll("button")].filter((b) => b.textContent?.trim().startsWith(text));
 
-  it("montre le nombre de règles et ouvre la liste sur la page", async () => {
+  it("shows the number of rules and opens the list on the page", async () => {
     const toggle = buttons("Règles de classement")[0];
     expect(toggle.textContent).toContain("(1)");
     toggle.click();
@@ -78,7 +78,7 @@ describe("Opérations : règles de classement", () => {
     const panel = target.querySelector("#regles")!;
     expect(panel.textContent).toContain("commence par « CB CARREFOUR »");
     expect(panel.textContent).toContain("Libellés fréquents à classer");
-    // Supprimer : deux clics.
+    // Delete: two clicks.
     panel.querySelector<HTMLButtonElement>("button[aria-label^='Supprimer la règle']")!.click();
     flushSync();
     [...panel.querySelectorAll("button")].find((b) => b.textContent === "Supprimer ?")!.click();
@@ -87,8 +87,8 @@ describe("Opérations : règles de classement", () => {
     expect(target.querySelector("#regles")!.textContent).toContain("Aucune règle");
   });
 
-  it("crée une règle à partir d'une ligne, et ouvre celle qui classe une ligne", async () => {
-    // Ligne non classée par une règle : « + règle » pré-remplit le libellé.
+  it("creates a rule from a row, and opens the one that categorizes a row", async () => {
+    // Row not categorized by a rule: "+ règle" pre-fills the label.
     buttons("+ règle")[0].click();
     await settle();
     expect(document.body.textContent).toContain("Nouvelle règle");
@@ -96,7 +96,7 @@ describe("Opérations : règles de classement", () => {
     expect(inputs).toContain("PRLV NETFLIX");
     document.querySelector<HTMLButtonElement>("button[aria-label='Fermer']")?.click();
     await settle();
-    // Ligne classée par la règle 0 : le bouton « règle » l'ouvre en modification.
+    // Row categorized by rule 0: the "règle" button opens it for editing.
     const ruleBtn = buttons("règle").find((b) => b.textContent?.trim() === "règle")!;
     expect(ruleBtn.title).toContain("CB CARREFOUR");
     ruleBtn.click();
@@ -105,7 +105,7 @@ describe("Opérations : règles de classement", () => {
     expect([...document.querySelectorAll<HTMLInputElement>("input")].map((i) => i.value)).toContain("CB CARREFOUR");
   });
 
-  it("s'ouvre sur les règles depuis Réglages", async () => {
+  it("opens on the rules from Réglages (Settings)", async () => {
     expect(target.querySelector("#regles")).toBeNull();
     openRules();
     await settle();

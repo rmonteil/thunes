@@ -1,8 +1,8 @@
-//! Banc de mesure des commandes, sur un vrai coffre (audit de performances).
+//! Command benchmark, on a real vault (performance audit).
 //!
-//! `THUNES_PERF_DIR=<dossier du coffre> cargo test --release -p thunes perf_bench -- --ignored --nocapture`
-//! (mot de passe du coffre de démonstration). Créer un coffre volumineux :
-//! `cargo run --release -p thunes-core --example demo_vault -- <dossier> --large 8`.
+//! `THUNES_PERF_DIR=<vault folder> cargo test --release -p thunes perf_bench -- --ignored --nocapture`
+//! (demo vault password). To create a large vault:
+//! `cargo run --release -p thunes-core --example demo_vault -- <folder> --large 8`.
 
 use std::time::Instant;
 
@@ -18,7 +18,7 @@ fn median(mut v: Vec<f64>) -> f64 {
 }
 
 #[test]
-#[ignore = "banc de mesure : à lancer à la main sur un coffre"]
+#[ignore = "benchmark: run by hand on a vault"]
 fn perf_bench() {
     let dir = std::env::var("THUNES_PERF_DIR").expect("THUNES_PERF_DIR");
     let paths = VaultPaths::in_dir(std::path::Path::new(&dir));
@@ -30,7 +30,7 @@ fn perf_bench() {
     }
     println!(
         "{:<34} {:>8.1} ms",
-        "Store::open (déverrouillage)",
+        "Store::open (unlock)",
         median(opens)
     );
     let store = Store::open(&paths, thunes_core::demo::PASSWORD).unwrap();
@@ -59,18 +59,18 @@ fn perf_bench() {
                 total += m;
                 first_total += first;
                 println!(
-                    "{:<34} {:>8.1} ms   (1er appel {:>6.1} ms)",
+                    "{:<34} {:>8.1} ms   (1st call {:>6.1} ms)",
                     $name, m, first
                 );
             }
         };
     }
     b!(
-        "[cœur] all_operation_rows",
+        "[core] all_operation_rows",
         st().with_store(|s| s.all_operation_rows().map(|_| ()))
     );
     b!(
-        "[cœur] categorize_all",
+        "[core] categorize_all",
         st().with_store(|s| {
             let rows = s.all_operation_rows()?;
             let rules = s.finance_profile()?.category_rules;
@@ -153,7 +153,7 @@ fn perf_bench() {
     b!("crypto_view", crate::crypto::crypto_view(st()));
     b!("dossier_view", crate::dossier::dossier_view(st()));
     b!("list_links", crate::sync::list_links(st()));
-    let courant = st()
+    let checking = st()
         .with_store(|s| s.list_accounts())
         .unwrap()
         .into_iter()
@@ -161,15 +161,15 @@ fn perf_bench() {
         .unwrap()
         .id;
     b!(
-        "account_history (courant)",
-        crate::account_history(st(), courant)
+        "account_history (checking)",
+        crate::account_history(st(), checking)
     );
     b!(
-        "reconcile_overview (courant)",
-        crate::reconcile::reconcile_overview(st(), courant)
+        "reconcile_overview (checking)",
+        crate::reconcile::reconcile_overview(st(), checking)
     );
     println!(
-        "{:<34} {:>8.1} ms   (1er appel {:>6.1} ms)",
+        "{:<34} {:>8.1} ms   (1st call {:>6.1} ms)",
         "TOTAL", total, first_total
     );
     let (ops, vals): (i64, i64) = st()
@@ -182,5 +182,5 @@ fn perf_bench() {
             ))
         })
         .unwrap();
-    println!("coffre : {ops} opérations, {vals} valeurs");
+    println!("vault: {ops} transactions, {vals} valuations");
 }

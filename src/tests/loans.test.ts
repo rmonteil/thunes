@@ -19,15 +19,15 @@ const base: Loan = {
   bank_schedule: [],
 };
 
-describe("saisie d'un prêt", () => {
-  it("relit un prêt enregistré à l'identique", () => {
+describe("loan entry", () => {
+  it("reads back a saved loan identically", () => {
     const d = draftFromLoan(base);
     expect(d.firstDue).toBe("2025-04-05");
     expect(d.insuranceMode).toBe("taux");
     expect(loanFromDraft(d, "2025-03-01")).toEqual(base);
   });
 
-  it("durées en années ou en mois", () => {
+  it("durations in years or months", () => {
     expect(parseDuration("25")).toBe(300);
     expect(parseDuration("25 ans")).toBe(300);
     expect(parseDuration("180 mois")).toBe(180);
@@ -35,7 +35,7 @@ describe("saisie d'un prêt", () => {
     expect(parseDuration("0")).toBeNull();
   });
 
-  it("1re échéance par défaut un mois après l'achat, déblocage un mois avant", () => {
+  it("1st installment defaults to one month after purchase, disbursement one month before", () => {
     const d = { ...emptyDraft(), amount: "100 000", rate: "3", duration: "20" };
     const l = loanFromDraft(d, "2025-01-31") as Loan;
     expect(addMonths("2025-01-31", 1)).toBe("2025-02-28");
@@ -43,7 +43,7 @@ describe("saisie d'un prêt", () => {
     expect(l.amount_cents).toBe(100_000_00);
   });
 
-  it("PTZ sans taux = 0 %, erreurs lisibles", () => {
+  it("PTZ without rate = 0 %, readable errors", () => {
     const ptz = loanFromDraft({ ...emptyDraft(), kind: "ptz", amount: "40000", rate: "", duration: "20" }, "2025-01-01") as Loan;
     expect(ptz.rate_pct).toBe(0);
     expect(loanFromDraft({ ...emptyDraft(), amount: "", label: "PTZ" }, "2025-01-01")).toMatch(/PTZ/);
@@ -51,7 +51,7 @@ describe("saisie d'un prêt", () => {
     expect(loanFromDraft(bad, "2025-01-01")).toMatch(/quotité/);
   });
 
-  it("avertit sur un taux d'assurance ou des quotités suspects", () => {
+  it("warns about a suspicious insurance rate or coverage shares", () => {
     const d = { ...emptyDraft(), amount: "200000", rate: "34", insuranceMode: "taux" as const, insuranceRate: "3", borrowers: [{ person_id: 1, quota: "50" }] };
     const w = loanWarnings(d, { price: 250_000_00, purchaseDate: "2025-01-01" });
     expect(w.rate).toMatch(/3,4/);
@@ -59,7 +59,7 @@ describe("saisie d'un prêt", () => {
     expect(w.quota).toMatch(/50 %/);
   });
 
-  it("le tableau de la banque remplace les caractéristiques saisies", () => {
+  it("the bank's schedule replaces the entered characteristics", () => {
     const t: ParsedTable = {
       rows: [{ date: "2025-04-05", payment_cents: 623_33, principal_cents: 0, interest_cents: 623_33, insurance_cents: 110_00, prepaid_cents: 0, penalty_cents: 0, remaining_cents: 220_000_00 }],
       dates_found: true, columns: [], skipped_lines: 0, anomalies: [],
@@ -75,7 +75,7 @@ describe("saisie d'un prêt", () => {
     expect(d.borrowers).toHaveLength(2);
     expect(d.deferralMonths).toBe("3");
     expect(d.duration).toBe("25");
-    // tableau édité après le remboursement anticipé : il l'inclut déjà
+    // schedule issued after the early repayment: it already includes it
     expect(d.prepayments).toHaveLength(0);
   });
 });

@@ -1,15 +1,15 @@
-//! Revenus passifs : ce que le patrimoine rapporte sans travailler.
+//! Passive income: what net worth earns without working.
 //!
-//! Trois sources, chacune lue à un seul endroit :
-//! - **intérêts des livrets**, calculés à la quinzaine comme le font les banques
-//!   (taux réglementés historiques, versement au 31 décembre) à partir des
-//!   opérations du livret, sinon de ses valeurs successives ;
-//! - **loyers** encaissés (opérations classées « Loyers »), sinon ceux du budget ;
-//! - **dividendes** et coupons (table des opérations de bourse), sinon les
-//!   opérations classées « Dividendes », sinon le budget.
+//! Three sources, each read in a single place:
+//! - **interest on livrets** (regulated savings accounts), computed per quinzaine
+//!   (half-month) as banks do (historical regulated rates, paid on 31 December) from
+//!   the livret's operations, otherwise from its successive values;
+//! - **rents** received (operations categorized "Loyers"), otherwise those from the budget;
+//! - **dividends** and coupons (securities transactions table), otherwise operations
+//!   categorized "Dividendes", otherwise the budget.
 //!
-//! Le module ne lit rien lui-même : la couche Tauri lui passe les données du
-//! périmètre choisi (personnes) et les dépenses de référence (`finance::ExpenseBasis`).
+//! The module reads nothing itself: the Tauri layer passes it the data for the
+//! chosen scope (people) and the reference expenses (`finance::ExpenseBasis`).
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -28,47 +28,47 @@ mod tests;
 
 pub use rates::{RateSource, livret_rate};
 
-/// Années affichées dans l'historique (année en cours comprise).
+/// Years shown in the history (current year included).
 pub const YEARS_SHOWN: i32 = 6;
-/// Mois affichés dans la vue mensuelle.
+/// Months shown in the monthly view.
 pub const MONTHS_SHOWN: u32 = 24;
-/// Années de projection.
+/// Projection years.
 pub const PROJECTION_YEARS: i32 = 10;
 
-/// Prélèvement forfaitaire sur les intérêts imposables : livrets bancaires (31,4 %
-/// depuis la hausse de la CSG de 2026) ; PEL et CEL restent à 30 % (12,8 + 17,2).
+/// Flat tax on taxable interest: bank savings accounts (31.4% since the 2026 CSG
+/// increase); PEL and CEL stay at 30% (12.8 + 17.2).
 pub const PFU_LIVRET: f64 = 0.314;
 pub const PFU_PEL: f64 = 0.30;
-/// Loyers : charges non récupérables, taxe foncière et assurance, forfait en
-/// part du loyer brut quand elles ne sont pas connues.
+/// Rents: non-recoverable charges, property tax and insurance, as a flat share of
+/// gross rent when they are not known.
 pub const RENT_CHARGES_SHARE: f64 = 0.20;
-/// Micro-foncier : 70 % du loyer imposé au barème et aux prélèvements sociaux
-/// (17,2 % : les revenus fonciers sont exclus de la hausse de CSG de 2026).
+/// Micro-foncier regime: 70% of rent taxed at the income tax scale and social levies
+/// (17.2%: rental income is excluded from the 2026 CSG increase).
 pub const RENT_TAXABLE_SHARE: f64 = 0.70;
 pub const RENT_SOCIAL_RATE: f64 = 0.172;
 
 pub struct Inputs<'a> {
     pub accounts: &'a [Account],
     pub valuations: &'a [Valuation],
-    /// Opérations bancaires de tous les comptes (au moins depuis le début de l'historique affiché).
+    /// Bank operations of all accounts (at least since the start of the displayed history).
     pub operations: &'a [Operation],
-    /// Catégorie de chaque opération (même ordre), celle de la page Opérations.
+    /// Category of each operation (same order), as on the Operations page.
     pub categories: &'a [OpCategory],
     pub properties: &'a [Property],
     pub sec_txs: &'a [SecTx],
     pub profile: &'a FinanceProfile,
-    /// Poids de chaque compte dans le périmètre (0..1).
+    /// Weight of each account in the scope (0..1).
     pub weights: &'a std::collections::HashMap<i64, f64>,
-    /// Personnes retenues (pour les revenus du budget).
+    /// Selected people (for budget income).
     pub persons: &'a [i64],
     pub today: NaiveDate,
-    /// Dépenses mensuelles de référence (`Indicators.expenses`).
+    /// Reference monthly expenses (`Indicators.expenses`).
     pub expenses_monthly_cents: Cents,
-    /// Revenu que le patrimoine pourrait verser selon la règle des 4 % (`Indicators.fire`).
+    /// Income the net worth could pay out under the 4% rule (`Indicators.fire`).
     pub fire_possible_monthly_cents: Cents,
     pub fire_target_cents: Cents,
     pub fire_progress: Option<f64>,
-    /// Tranche marginale d'imposition du foyer (impôt des loyers).
+    /// Household's marginal tax bracket (tax on rents).
     pub tmi: f64,
 }
 
@@ -94,7 +94,7 @@ impl Split {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Month {
-    /// « 2026-03 ».
+    /// "2026-03".
     pub month: String,
     #[serde(flatten)]
     pub split: Split,
@@ -105,13 +105,13 @@ pub struct Year {
     pub year: i32,
     #[serde(flatten)]
     pub split: Split,
-    /// Année en cours : la fin de l'année est estimée.
+    /// Current year: the rest of the year is estimated.
     pub estimated: bool,
-    /// Ce qui est déjà acquis ou encaissé (année en cours), le reste est estimé.
+    /// What has already been earned or received (current year); the rest is estimated.
     pub done_cents: Cents,
-    /// Intérêts lus sur les relevés (versement du 31 décembre) pour au moins un livret.
+    /// Interest read from statements (31 December payment) for at least one livret.
     pub interest_from_bank: bool,
-    /// Historique incomplet : un livret n'est connu que depuis une date de l'année.
+    /// Incomplete history: a livret is only known from some date within the year.
     pub partial: bool,
 }
 
@@ -121,37 +121,38 @@ pub struct Livret {
     pub name: String,
     pub institution: String,
     pub kind: AccountKind,
-    /// Solde du jour (part du périmètre).
+    /// Today's balance (scope share).
     pub balance_cents: Cents,
-    /// Taux en vigueur aujourd'hui.
+    /// Rate in force today.
     pub rate: f64,
     pub rate_source: RateSource,
-    /// Intérêts acquis depuis le 1er janvier (versés le 31 décembre).
+    /// Interest earned since 1 January (paid on 31 December).
     pub earned_ytd_cents: Cents,
-    /// Intérêts attendus au 31 décembre (acquis + reste de l'année au solde actuel).
+    /// Interest expected on 31 December (earned + rest of the year at the current balance).
     pub this_year_cents: Cents,
-    /// Intérêts des 12 prochains mois au solde et au taux actuels.
+    /// Interest over the next 12 months at the current balance and rate.
     pub next_12m_cents: Cents,
-    /// Intérêts versés l'an dernier d'après le relevé, s'ils y figurent.
+    /// Interest paid last year according to the statement, if it appears there.
     pub last_year_paid_cents: Option<Cents>,
-    /// Estimation de l'an dernier, pour comparer au relevé.
+    /// Last year's estimate, to compare with the statement.
     pub last_year_estimated_cents: Option<Cents>,
-    /// Intérêts soumis à l'impôt (prélèvement forfaitaire), sinon exonérés.
+    /// Interest subject to tax (flat levy), otherwise exempt.
     pub tax_rate: f64,
-    /// Date depuis laquelle le solde est connu.
+    /// Date since which the balance is known.
     pub known_since: Option<NaiveDate>,
-    /// Rapporte moins que l'inflation retenue.
+    /// Earns less than the assumed inflation.
     pub below_inflation: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
-    /// Encaissements réels (opérations, avis de dividende).
+    /// Actual receipts (operations, dividend notices).
     Operations,
-    /// Revenus déclarés dans le budget.
+    /// Income declared in the budget.
     Budget,
-    Aucune,
+    #[serde(rename = "aucune")]
+    None,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -166,9 +167,9 @@ pub struct Line {
 pub struct Rents {
     pub source: Source,
     pub last_12m_cents: Cents,
-    /// Loyer mensuel retenu (moyenne 12 mois, ou budget).
+    /// Monthly rent used (12-month average, or budget).
     pub monthly_cents: Cents,
-    /// Biens en location du périmètre.
+    /// Rental properties in the scope.
     pub rental_properties: u32,
     pub lines: Vec<Line>,
 }
@@ -176,9 +177,9 @@ pub struct Rents {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Dividends {
     pub source: Source,
-    /// Net encaissé sur 12 mois.
+    /// Net received over 12 months.
     pub last_12m_cents: Cents,
-    /// Brut (avant retenues et prélèvements) quand l'avis le donne.
+    /// Gross (before withholdings and levies) when the notice gives it.
     pub last_12m_gross_cents: Cents,
     pub last_12m_tax_cents: Cents,
     pub lines: Vec<Line>,
@@ -188,7 +189,7 @@ pub struct Dividends {
 pub struct Tip {
     pub title: String,
     pub detail: String,
-    /// Page à ouvrir : (vue, onglet).
+    /// Page to open: (view, tab).
     pub view: Option<String>,
     pub tab: Option<String>,
 }
@@ -196,7 +197,7 @@ pub struct Tip {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Report {
     pub as_of: NaiveDate,
-    /// Moyenne mensuelle des 12 derniers mois (intérêts acquis, loyers et dividendes encaissés).
+    /// Monthly average over the last 12 months (interest earned, rents and dividends received).
     pub monthly_cents: Cents,
     pub last_12m: Split,
     pub next_12m: Split,
@@ -207,24 +208,24 @@ pub struct Report {
     pub rents: Rents,
     pub dividends: Dividends,
     pub expenses_monthly_cents: Cents,
-    /// Revenus passifs des 12 prochains mois après impôts et charges : intérêts
-    /// nets de leurs prélèvements, loyers nets d'un forfait de charges et du
-    /// micro-foncier à la tranche du foyer, dividendes déjà nets.
+    /// Passive income over the next 12 months after tax and charges: interest net of
+    /// its levies, rents net of flat-rate charges and of micro-foncier tax at the
+    /// household's bracket, dividends already net.
     pub next_12m_after_tax: Split,
-    /// Part des dépenses couvertes par les revenus passifs des 12 prochains
-    /// mois, après impôts et charges.
+    /// Share of expenses covered by passive income over the next 12 months, after
+    /// tax and charges.
     pub coverage: Option<f64>,
-    /// La même, avec les montants bruts (loyers avant charges et impôts).
+    /// The same, with gross amounts (rents before charges and tax).
     pub coverage_gross: Option<f64>,
     pub fire_possible_monthly_cents: Cents,
     pub fire_target_cents: Cents,
     pub fire_progress: Option<f64>,
-    /// Prochain début de quinzaine (1er ou 16) et dernier jour pour verser avant.
+    /// Next start of quinzaine (1st or 16th) and the last day to deposit before it.
     pub next_quinzaine: NaiveDate,
     pub deposit_by: NaiveDate,
     pub inflation: f64,
     pub tips: Vec<Tip>,
-    /// Rien à montrer : ni livret, ni loyer, ni dividende.
+    /// Nothing to show: no livret, no rent, no dividend.
     pub empty: bool,
 }
 
@@ -237,7 +238,7 @@ fn ym(d: NaiveDate) -> (i32, u32) {
 }
 
 fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).expect("date valide")
+    NaiveDate::from_ymd_opt(y, m, d).expect("valid date")
 }
 
 fn add_months(y: i32, m: u32, delta: i32) -> (i32, u32) {
@@ -245,12 +246,12 @@ fn add_months(y: i32, m: u32, delta: i32) -> (i32, u32) {
     (idx.div_euclid(12), (idx.rem_euclid(12) + 1) as u32)
 }
 
-/// Débuts de quinzaine (1er et 16) d'une année.
+/// Starts of quinzaines (1st and 16th) in a year.
 pub fn quinzaines(year: i32) -> impl Iterator<Item = NaiveDate> {
     (1..=12).flat_map(move |m| [date(year, m, 1), date(year, m, 16)])
 }
 
-/// Premier début de quinzaine strictement après `d`.
+/// First start of quinzaine strictly after `d`.
 pub fn next_quinzaine(d: NaiveDate) -> NaiveDate {
     if d.day() < 16 {
         date(d.year(), d.month(), 16)
@@ -260,21 +261,21 @@ pub fn next_quinzaine(d: NaiveDate) -> NaiveDate {
     }
 }
 
-// ------------------------------------------------------------------ solde des livrets
+// ------------------------------------------------------------------ livret balances
 
-/// Historique de solde d'un livret : un point de départ connu, puis des mouvements.
+/// Balance history of a livret: a known starting point, then movements.
 #[derive(Debug, Clone, Default)]
 pub struct Ledger {
-    /// Premier jour où le solde est connu (en fin de journée).
+    /// First day the balance is known (end of day).
     pub start: Option<NaiveDate>,
     pub start_cents: Cents,
-    /// Mouvements datés, triés (versements > 0, retraits < 0).
+    /// Dated movements, sorted (deposits > 0, withdrawals < 0).
     pub moves: Vec<(NaiveDate, Cents)>,
 }
 
 impl Ledger {
-    /// Construit l'historique : les opérations si le compte en a (ancrées sur la
-    /// dernière valeur connue), sinon les écarts entre valeurs successives.
+    /// Builds the history: the operations if the account has any (anchored on the
+    /// last known value), otherwise the differences between successive values.
     pub fn build(vals: &[&Valuation], ops: &[&Operation]) -> Self {
         let mut vals: Vec<&Valuation> = vals.to_vec();
         vals.sort_by_key(|v| v.date);
@@ -301,7 +302,7 @@ impl Ledger {
         let (Some(anchor), Some(first_op)) = (vals.last(), ops.first()) else {
             return from_values(&vals);
         };
-        // Solde juste avant la première opération.
+        // Balance just before the first operation.
         let before: Cents = anchor.value_cents
             - ops
                 .iter()
@@ -334,7 +335,7 @@ impl Ledger {
         led
     }
 
-    /// Solde en fin de journée, `None` avant le début connu.
+    /// End-of-day balance, `None` before the known start.
     pub fn balance_at(&self, d: NaiveDate) -> Option<Cents> {
         let start = self.start?;
         if d < start {
@@ -351,10 +352,10 @@ impl Ledger {
         )
     }
 
-    /// Solde qui porte intérêt pendant la quinzaine qui commence le jour `s` :
-    /// le solde de la veille, moins les retraits de la quinzaine (un retrait
-    /// arrête de rapporter dès le début de sa quinzaine ; un versement ne
-    /// rapporte qu'à partir de la suivante).
+    /// Balance earning interest during the quinzaine starting on day `s`: the
+    /// previous day's balance, minus the quinzaine's withdrawals (a withdrawal stops
+    /// earning from the start of its quinzaine; a deposit only earns from the
+    /// next one).
     pub fn earning(&self, s: NaiveDate) -> Option<Cents> {
         let base = self.balance_at(s - Duration::days(1))?;
         let end = next_quinzaine(s);
@@ -368,7 +369,7 @@ impl Ledger {
     }
 }
 
-/// Intérêts acquis chaque quinzaine d'une année : (début de quinzaine, intérêts en centimes, solde connu).
+/// Interest earned each quinzaine of a year: (quinzaine start, interest in cents, balance known).
 fn year_accruals(
     led: &Ledger,
     year: i32,
@@ -380,7 +381,7 @@ fn year_accruals(
         .map(|s| {
             let r = rate(s);
             if s > today {
-                // À venir : solde du jour, taux du jour.
+                // Upcoming: today's balance, today's rate.
                 (s, current as f64 * r / 24.0, false)
             } else {
                 match led.earning(s) {
@@ -392,8 +393,8 @@ fn year_accruals(
         .collect()
 }
 
-/// Intérêts versés par la banque pour une année, lus sur les opérations du livret
-/// (« INTERETS », fin décembre ou début janvier).
+/// Interest paid by the bank for a year, read from the livret's operations
+/// ("INTERETS", late December or early January).
 fn paid_interest(ops: &[&Operation]) -> BTreeMap<i32, Cents> {
     let mut out = BTreeMap::new();
     for o in ops.iter().filter(|o| o.amount_cents > 0) {
@@ -412,10 +413,10 @@ fn paid_interest(ops: &[&Operation]) -> BTreeMap<i32, Cents> {
 }
 
 fn is_livret(kind: AccountKind) -> bool {
-    kind.is_cash() && kind != AccountKind::CompteCourant
+    kind.is_cash() && kind != AccountKind::CurrentAccount
 }
 
-// ------------------------------------------------------------------ calcul
+// ------------------------------------------------------------------ computation
 
 pub fn report(inp: &Inputs) -> Report {
     let today = inp.today;
@@ -429,7 +430,7 @@ pub fn report(inp: &Inputs) -> Report {
     let ttm_from = today - Duration::days(365);
     let w = |id: i64| inp.weights.get(&id).copied().unwrap_or(0.0);
 
-    // Montants par mois et par année : [intérêts, loyers, dividendes].
+    // Amounts per month and per year: [interest, rents, dividends].
     let mut by_month: BTreeMap<(i32, u32), [f64; 3]> = BTreeMap::new();
     let mut by_year: BTreeMap<i32, [f64; 3]> = BTreeMap::new();
     let mut done_year = [0.0f64; 3];
@@ -438,7 +439,7 @@ pub fn report(inp: &Inputs) -> Report {
     let mut interest_from_bank: HashSet<i32> = HashSet::new();
     let mut partial: HashSet<i32> = HashSet::new();
 
-    // ---- intérêts des livrets
+    // ---- livret interest
     let mut livrets = vec![];
     for a in inp.accounts.iter().filter(|a| is_livret(a.kind)) {
         let weight = w(a.id);
@@ -476,7 +477,7 @@ pub fn report(inp: &Inputs) -> Report {
             let mut est: f64 = acc.iter().map(|q| q.1).sum();
             let known_from = acc.iter().find(|q| q.2).map(|q| q.0);
             if y == year {
-                // Début d'année inconnu : on suppose le premier solde connu.
+                // Start of year unknown: assume the first known balance.
                 if let Some(k) = known_from {
                     for q in acc.iter().filter(|q| q.0 < k) {
                         est += led.start_cents.max(0) as f64 * rate_at(q.0) / 24.0;
@@ -488,7 +489,7 @@ pub fn report(inp: &Inputs) -> Report {
             if y == year - 1 {
                 last_year_est = Some(c(est * weight));
             }
-            // Relevé de la banque : il fait foi ; la répartition par mois garde la forme estimée.
+            // Bank statement: it is authoritative; the monthly split keeps the estimated shape.
             let scale = match paid.get(&y) {
                 Some(&p) if y < year && est > 0.0 => {
                     interest_from_bank.insert(y);
@@ -556,18 +557,18 @@ pub fn report(inp: &Inputs) -> Report {
     }
     livrets.sort_by(|a, b| b.balance_cents.cmp(&a.balance_cents));
 
-    // ---- loyers et dividendes encaissés
+    // ---- rents and dividends received
     let rental: Vec<&Property> = inp
         .properties
         .iter()
-        .filter(|p| p.usage == Usage::Locatif && w(p.account_id) > 0.0)
+        .filter(|p| p.usage == Usage::Rental && w(p.account_id) > 0.0)
         .collect();
     let has_rental = !rental.is_empty();
-    // Dividendes des avis d'opéré / relevés de coupons.
+    // Dividends from trade confirmations / coupon statements.
     let div_txs: Vec<&SecTx> = inp
         .sec_txs
         .iter()
-        .filter(|t| t.kind == TxKind::Dividende && w(t.account_id) > 0.0)
+        .filter(|t| t.kind == TxKind::Dividend && w(t.account_id) > 0.0)
         .collect();
     let accounts_with_div_txs: HashSet<i64> = div_txs.iter().map(|t| t.account_id).collect();
     let mut rent_lines: BTreeMap<String, Line> = BTreeMap::new();
@@ -622,11 +623,11 @@ pub fn report(inp: &Inputs) -> Report {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| o.label.clone());
         match cat {
-            OpCategory::Revenu(IncomeKind::Loyers) => {}
-            // « LOYER » est d'abord une dépense ; reçu, c'est un loyer si le foyer loue un bien.
-            OpCategory::Depense(ExpenseKind::Logement)
+            OpCategory::Income(IncomeKind::Rents) => {}
+            // "LOYER" is primarily an expense; when received, it is rent if the household lets a property.
+            OpCategory::Expense(ExpenseKind::Housing)
                 if has_rental && normalize(&o.label).contains("LOYER") => {}
-            OpCategory::Revenu(IncomeKind::Dividendes) => {
+            OpCategory::Income(IncomeKind::Dividends) => {
                 let dup = accounts_with_div_txs.contains(&o.account_id)
                     || div_txs.iter().any(|t| {
                         t.net_cents == o.amount_cents && (t.date - o.date).num_days().abs() <= 7
@@ -644,7 +645,7 @@ pub fn report(inp: &Inputs) -> Report {
         rent_ops += 1;
     }
 
-    // Budget : seulement quand rien n'a été encaissé sur 12 mois.
+    // Budget: only when nothing was received over 12 months.
     let budget_monthly = |k: IncomeKind| -> f64 {
         inp.profile
             .incomes
@@ -657,20 +658,20 @@ pub fn report(inp: &Inputs) -> Report {
     let mut rest_of_year = [0.0f64; 3];
     let rent_source = if last_12m[1] > 0.0 {
         Source::Operations
-    } else if budget_monthly(IncomeKind::Loyers) > 0.0 {
+    } else if budget_monthly(IncomeKind::Rents) > 0.0 {
         Source::Budget
     } else {
-        Source::Aucune
+        Source::None
     };
     let rent_monthly = match rent_source {
         Source::Operations => last_12m[1] / 12.0,
-        Source::Budget => budget_monthly(IncomeKind::Loyers),
-        Source::Aucune => 0.0,
+        Source::Budget => budget_monthly(IncomeKind::Rents),
+        Source::None => 0.0,
     };
     next_12m[1] = rent_monthly * 12.0;
     rest_of_year[1] = rent_monthly * months_left as f64;
     if rent_source == Source::Budget {
-        // Le budget sert aussi d'historique récent : 12 mois au loyer déclaré.
+        // The budget also serves as recent history: 12 months at the declared rent.
         for &(y, m) in month_keys.iter().filter(|k| **k <= (ty, tm)).rev().take(12) {
             by_month.entry((y, m)).or_default()[1] += rent_monthly;
         }
@@ -680,15 +681,15 @@ pub fn report(inp: &Inputs) -> Report {
     }
     let div_source = if last_12m[2] > 0.0 {
         Source::Operations
-    } else if budget_monthly(IncomeKind::Dividendes) > 0.0 {
+    } else if budget_monthly(IncomeKind::Dividends) > 0.0 {
         Source::Budget
     } else {
-        Source::Aucune
+        Source::None
     };
     match div_source {
         Source::Operations => {
             next_12m[2] = last_12m[2];
-            // Fin d'année : les dividendes de la même période l'an dernier.
+            // End of year: dividends from the same period last year.
             let from = date(year - 1, today.month(), today.day().min(28));
             let to = date(year - 1, 12, 31);
             rest_of_year[2] = div_txs
@@ -701,7 +702,7 @@ pub fn report(inp: &Inputs) -> Report {
                     .iter()
                     .zip(inp.categories)
                     .filter(|(o, cat)| {
-                        **cat == OpCategory::Revenu(IncomeKind::Dividendes)
+                        **cat == OpCategory::Income(IncomeKind::Dividends)
                             && o.amount_cents > 0
                             && o.date > from
                             && o.date <= to
@@ -711,20 +712,20 @@ pub fn report(inp: &Inputs) -> Report {
                     .sum::<f64>();
         }
         Source::Budget => {
-            let m = budget_monthly(IncomeKind::Dividendes);
+            let m = budget_monthly(IncomeKind::Dividends);
             next_12m[2] = m * 12.0;
             last_12m[2] = m * 12.0;
             rest_of_year[2] = m * months_left as f64;
             done_year[2] = m * today.month() as f64;
             by_year.entry(year).or_default()[2] += done_year[2];
         }
-        Source::Aucune => {}
+        Source::None => {}
     }
     for k in 1..3 {
         by_year.entry(year).or_default()[k] += rest_of_year[k];
     }
 
-    // ---- assemblage
+    // ---- assembly
     let split = |a: [f64; 3]| Split::new(a[0], a[1], a[2]);
     let months: Vec<Month> = month_keys
         .iter()
@@ -754,7 +755,7 @@ pub fn report(inp: &Inputs) -> Report {
         years.remove(0);
     }
 
-    // Projection : livrets capitalisés au taux du jour, loyers et dividendes indexés sur l'inflation.
+    // Projection: livrets compounded at today's rate, rents and dividends indexed to inflation.
     let infl = inp.profile.inflation;
     let mut balances: Vec<(f64, f64)> = livrets
         .iter()
@@ -792,8 +793,8 @@ pub fn report(inp: &Inputs) -> Report {
     let tips = tips(inp, &livrets, &rental, rent_ops, nq, deposit_by, &after_tax);
 
     let empty = livrets.is_empty()
-        && rent_source == Source::Aucune
-        && div_source == Source::Aucune
+        && rent_source == Source::None
+        && div_source == Source::None
         && !has_rental;
     let sorted = |m: BTreeMap<String, Line>| {
         let mut v: Vec<Line> = m.into_values().filter(|l| l.last_12m_cents > 0).collect();
@@ -840,7 +841,7 @@ pub fn report(inp: &Inputs) -> Report {
     }
 }
 
-/// Revenus passifs des 12 prochains mois après impôts et charges.
+/// Passive income over the next 12 months after tax and charges.
 fn after_tax(inp: &Inputs, livrets: &[Livret], next_12m: [f64; 3]) -> Split {
     let interest: f64 = livrets
         .iter()
@@ -942,7 +943,7 @@ fn tips(
             Some("operations"),
         ));
     }
-    // Écart calculé après impôts et charges : c'est ce qui paie les dépenses.
+    // Gap computed after tax and charges: that's what pays the expenses.
     if inp.expenses_monthly_cents > 0 && next.total_cents > 0 {
         let monthly = next.total_cents as f64 / 12.0;
         let gap = inp.expenses_monthly_cents as f64 - monthly;

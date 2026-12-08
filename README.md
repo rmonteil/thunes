@@ -1,368 +1,380 @@
 # Thunes
 
-Application desktop (Ubuntu en priorité) pour suivre tout son patrimoine : Livret A, PEA, CTO,
-assurance vie, crypto… avec historique, répartition, budget, projections par scénarios et
-transmission.
+Desktop application (Ubuntu first, also macOS and Windows) to track your whole net worth:
+Livret A, PEA, CTO, life insurance, crypto… with history, allocation, budget, scenario-based
+projections and estate planning.
 
-**Tes données restent sur ta machine.** Elles sont stockées dans une base SQLite chiffrée
-(SQLCipher, AES-256) dont la clé est dérivée de ton mot de passe maître par Argon2id.
-Aucun serveur, aucun compte en ligne.
+The application's user interface is in French, as it targets French savers and French tax rules.
+Screen and button names below are given in French, followed by an English translation.
 
-## Organisation de l'application
+**Your data stays on your machine.** It is stored in an encrypted SQLite database
+(SQLCipher, AES-256) whose key is derived from your master password with Argon2id.
+No server, no online account.
 
-Un menu à deux niveaux, toujours visible : chaque page a une seule place, un titre et, dessous,
-la question à laquelle elle répond. Le plan vit dans `src/lib/pages.ts` (menu, fil d'Ariane,
-palette Ctrl+K).
+## Application layout
 
-- **Accueil** : patrimoine net, épargne, prochaine échéance (chaque carte mène à sa page),
-  « Ce qu'il manque » (taux de complétude et points à compléter, chacun avec sa passerelle ;
-  « Tout voir » pour la liste complète) et santé financière (score, taux d'épargne, précaution,
-  endettement, indépendance, ce qu'il faut retenir).
-- **Patrimoine** › *Vue d'ensemble* (valeur nette, évolution, répartition), *Mes comptes*
-  (comptes groupés par type, performance et frais, banques), *Immobilier et crédits* (biens et
-  prêts en cours), *Crypto* (positions, historique, impôts). Un clic sur un compte ou un bien ouvre
-  sa fiche sur le côté.
-- **Budget** › *Vue d'ensemble* (réel comparé au budget prévu, bouton « Mon budget »),
-  *Opérations*, *Salaire, factures et impôts* (bulletins de paie, ou factures d'indépendant : encaissements,
-  URSSAF, versement libératoire, seuils micro et TVA), *Compte commun*.
-- **Objectifs** › *Mon plan d'épargne* (indépendance financière, autonomie, capacité d'emprunt,
-  ordre d'épargne), *Projections* (scénarios), *Plafonds et échéances*.
-- **Famille** › *Mon foyer* (personnes, titulaires), *Assurances vie* (clauses bénéficiaires),
-  *Donations*, *Succession*.
-- **Réglages** › sources et connexions, catégories, hypothèses, sauvegarde et sécurité,
-  apparence et menu.
+A two-level menu, always visible: every page has exactly one place, a title and, below it,
+the question it answers. The site map lives in `src/lib/pages.ts` (menu, breadcrumb,
+Ctrl+K palette).
 
-Le menu s'adapte au foyer : Crypto n'apparaît qu'avec un compte crypto, Immobilier avec un bien
-ou un crédit, Compte commun avec un compte courant à plusieurs titulaires, Assurances vie avec
-un contrat, Donations et Succession avec un proche dans le foyer. « Afficher les pages masquées »
-(ou Réglages › Apparence et menu) montre tout ; Ctrl+K trouve toujours toutes les pages.
+- **Accueil** (Home): net worth, savings, next deadline (each card leads to its page),
+  « Ce qu'il manque » (what's missing: completeness rate and items to fill in, each with a link to
+  the right screen; « Tout voir » for the full list) and financial health (score, savings rate,
+  emergency fund, debt ratio, financial independence, key takeaways).
+- **Patrimoine** (Net worth) › *Vue d'ensemble* (overview: net value, evolution, allocation),
+  *Mes comptes* (my accounts: grouped by type, performance and fees, banks), *Immobilier et crédits*
+  (real estate and loans), *Crypto* (positions, history, taxes). Clicking an account or a property
+  opens its side sheet.
+- **Budget** › *Vue d'ensemble* (actual vs. planned budget, « Mon budget » button),
+  *Opérations* (transactions), *Salaire, factures et impôts* (payslips, or freelance invoices:
+  receipts, URSSAF, flat-rate tax option, micro-business and VAT thresholds), *Compte commun*
+  (joint account).
+- **Objectifs** (Goals) › *Mon plan d'épargne* (savings plan: financial independence, runway,
+  borrowing capacity, savings order), *Projections* (scenarios), *Plafonds et échéances*
+  (ceilings and deadlines).
+- **Famille** (Family) › *Mon foyer* (household: people, account holders), *Assurances vie*
+  (life insurance beneficiary clauses), *Donations* (gifts), *Succession* (inheritance).
+- **Réglages** (Settings) › sources and connections, categories, assumptions, backup and
+  security, appearance and menu.
 
-Grammaire de navigation : une **page** s'ouvre depuis le menu et a un fil d'Ariane ; seule une
-**fiche** (compte, bien, personne) s'ouvre sur le côté ; un seul style d'onglets dans une page.
-Le bouton **Retour** (ou Alt+←, ou le bouton « précédent » de la souris) ramène à la page
-d'avant, même après une passerelle. L'import des relevés est une page (Ctrl+I).
+The menu adapts to the household: Crypto only shows up with a crypto account, Real estate with a
+property or a loan, Joint account with a current account held by several people, Life insurance
+with a contract, Gifts and Inheritance with a relative in the household. « Afficher les pages
+masquées » (show hidden pages, or Settings › Appearance and menu) shows everything; Ctrl+K always
+finds every page.
 
-Le bouton **+ Ajouter** (Ctrl+N) part des événements de vie : « J'ai reçu ma paie », « J'ai
-reçu un relevé », « J'ai ouvert un compte », « J'achète un bien », « J'ai reçu mon avis
-d'impôt », « J'ai fait une donation », « Ma famille change »… et ouvre le bon formulaire au bon
-endroit. Un fichier déposé n'importe où dans la fenêtre part à l'import.
+Navigation grammar: a **page** opens from the menu and has a breadcrumb; only a **sheet**
+(account, property, person) opens on the side; a single tab style inside a page. The **Retour**
+(Back) button (or Alt+←, or the mouse "back" button) returns to the previous page, even after
+following a link. Statement import is a page (Ctrl+I).
 
-Le **taux d'épargne** affiché partout est le même : mesuré sur les opérations dès 3 mois
-d'historique, sinon sur l'évolution du patrimoine, sinon d'après le budget prévu ; l'écran dit
-toujours d'où il vient. Les dépenses retenues (indépendance financière, précaution) suivent la
-même règle.
+The **+ Ajouter** (Add) button (Ctrl+N) starts from life events: "I received my pay", "I received
+a statement", "I opened an account", "I'm buying a property", "I received my tax notice", "I made
+a gift", "My family is changing"… and opens the right form in the right place. A file dropped
+anywhere in the window goes to the import.
 
-Pour essayer sans ses données : `cargo run -p thunes-core --example demo_vault -- ~/.local/share/fr.thunes.app`
-crée un coffre de démonstration (mot de passe `demo1234`) ; à ne lancer que si aucun coffre
-n'existe encore à cet endroit.
+The **savings rate** shown everywhere is the same one: measured from transactions once there are
+3 months of history, otherwise from the evolution of net worth, otherwise from the planned budget;
+the screen always says where it comes from. The expenses used elsewhere (financial independence,
+emergency fund) follow the same rule.
 
-## Installer
+To try the app without your own data:
+`cargo run -p thunes-core --example demo_vault -- ~/.local/share/fr.thunes.app`
+creates a demo vault (password `demo1234`); only run it if no vault exists there yet.
 
-Les installeurs de chaque version sont sur la page
-[Releases](https://github.com/rmonteil/thunes/releases/latest) : `.deb` pour Ubuntu, `.dmg` pour
-Mac (Intel et Apple Silicon), `-setup.exe` pour Windows 10 et 11. Ensuite, Thunes se met à jour tout seul.
+## Install
+
+Installers for each version are on the
+[Releases](https://github.com/rmonteil/thunes/releases/latest) page: `.deb` for Ubuntu, `.dmg` for
+Mac (Intel and Apple Silicon), `-setup.exe` for Windows 10 and 11. After that, Thunes updates itself.
 
 ```bash
 sudo apt install ./Thunes_0.90.1_amd64.deb   # Ubuntu
 ```
 
-**Mac et Windows : app non signée.** Les versions Mac et Windows ne sont pas signées par Apple
-(compte développeur à 99 $/an) ni par Microsoft : le système prévient au premier lancement.
+**Mac and Windows: unsigned app.** The Mac and Windows builds are not signed by Apple
+(developer account at $99/year) nor by Microsoft: the system warns you on first launch.
 
-- Mac : ouvre Thunes, ferme le message, puis **Réglages Système › Confidentialité et sécurité ›
-  Ouvrir quand même** (sur les macOS plus anciens : clic droit sur Thunes › Ouvrir). Si macOS
-  dit l'app « endommagée » : `xattr -cr /Applications/Thunes.app` dans le Terminal.
-- Windows : écran « Windows a protégé votre ordinateur » › **Informations complémentaires ›
-  Exécuter quand même**.
+- Mac: open Thunes, close the message, then **System Settings › Privacy & Security ›
+  Open Anyway** (on older macOS: right-click Thunes › Open). If macOS says the app is "damaged":
+  run `xattr -cr /Applications/Thunes.app` in the Terminal.
+- Windows: on the "Windows protected your PC" screen › **More info › Run anyway**.
 
-Lecture des scans et photos (OCR, facultatif, sur l'ordinateur) : installée avec le `.deb` sous
-Ubuntu ; sur Mac `brew install tesseract tesseract-lang poppler` ([Homebrew](https://brew.sh)) ;
-sous Windows, Tesseract de l'[université de Mannheim](https://github.com/UB-Mannheim/tesseract/wiki)
-(cocher « French ») et `winget install -e --id oschwartz10612.Poppler`.
+Reading scans and photos (OCR, optional, runs on your computer): installed with the `.deb` on
+Ubuntu; on Mac `brew install tesseract tesseract-lang poppler` ([Homebrew](https://brew.sh));
+on Windows, Tesseract from [Mannheim University](https://github.com/UB-Mannheim/tesseract/wiki)
+(tick "French") and `winget install -e --id oschwartz10612.Poppler`.
 
-Les données sont dans le dossier de l'app : `~/.local/share/fr.thunes.app/` (Ubuntu),
+Data lives in the app folder: `~/.local/share/fr.thunes.app/` (Ubuntu),
 `~/Library/Application Support/fr.thunes.app/` (Mac), `%APPDATA%\fr.thunes.app\` (Windows).
-Pour une sauvegarde, utilise Réglages › Sauvegarde et sécurité. **Le mot de passe ne peut pas être récupéré.**
+For a backup, use Settings › Backup and security. **The password cannot be recovered.**
 
-## Synchronisation automatique
+## Automatic sync
 
-Réglages › **Sources de données**. Les clés d'API sont stockées dans le coffre chiffré, jamais ailleurs.
-Au déverrouillage, Thunes synchronise tout seul si la dernière synchro date de plus de 6 h ;
-le bouton **Synchroniser** force une synchro.
+Settings › **Sources de données** (data sources). API keys are stored in the encrypted vault and
+nowhere else. On unlock, Thunes syncs by itself if the last sync is more than 6 hours old; the
+**Synchroniser** (Sync) button forces a sync.
 
-- **Coinbase** : crée une clé « Secret API Key » sur le
-  [portail développeur](https://portal.cdp.coinbase.com/projects/api-keys) avec **uniquement
-  la permission View**, puis importe son fichier JSON. Thunes additionne tes soldes et les
-  valorise en euros avec les taux publics de Coinbase (un seul compte « Coinbase »).
-- **Banques** (BoursoBank, La Banque Postale…) via [Enable Banking](https://enablebanking.com),
-  agrégateur agréé DSP2, gratuit pour ses propres comptes (« restricted production ») :
-  1. crée une application *Production* (clé générée dans le navigateur → fichier `.pem`) avec une
-     URL de retour https, par exemple `https://localhost/thunes` ;
-  2. active-la en liant tes propres comptes ;
-  3. dans Thunes : identifiant + `.pem`, choix de la banque, connexion sur le site de la banque,
-     puis colle l'adresse de la page de retour (elle contient le code d'autorisation).
+- **Coinbase**: create a "Secret API Key" on the
+  [developer portal](https://portal.cdp.coinbase.com/projects/api-keys) with **only the View
+  permission**, then import its JSON file. Thunes adds up your balances and values them in euros
+  with Coinbase's public rates (a single "Coinbase" account).
+- **Banks** (BoursoBank, La Banque Postale…) through [Enable Banking](https://enablebanking.com),
+  a licensed PSD2 aggregator, free for your own accounts ("restricted production"):
+  1. create a *Production* application (key generated in the browser → `.pem` file) with an https
+     redirect URL, for example `https://localhost/thunes`;
+  2. activate it by linking your own accounts;
+  3. in Thunes: application id + `.pem`, pick the bank, sign in on the bank's website, then paste
+     the address of the redirect page (it contains the authorization code).
 
-  L'autorisation bancaire dure jusqu'à 180 jours (selon la banque) ; Thunes indique quand il faut
-  reconnecter. Yomoni n'a pas d'accès DSP2 pour l'assurance vie : elle reste en saisie manuelle.
+  Bank consent lasts up to 180 days (depending on the bank); Thunes tells you when to reconnect.
+  Yomoni has no PSD2 access for life insurance: it stays manual.
 
-  **Comptes ignorés** : certaines banques (BoursoBank notamment) présentent les cartes à débit
-  différé comme des comptes. Thunes les reconnaît (type DSP2 `CARD`, libellé « Carte », « Visa »…,
-  numéro masqué) et les ignore d'office : leurs achats sont déjà comptés par le prélèvement
-  mensuel sur le compte courant. Dans Réglages › Sources de données, chaque connexion liste les
-  comptes transmis : « Ignorer » retire un compte et son historique et la synchro ne le recrée
-  plus ; « Suivre » le réimporte entièrement. Supprimer un compte synchronisé l'ignore aussi.
+  **Ignored accounts**: some banks (BoursoBank in particular) expose deferred-debit cards as
+  accounts. Thunes recognizes them (PSD2 type `CARD`, label "Carte", "Visa"…, masked number) and
+  ignores them by default: their purchases are already counted by the monthly debit on the current
+  account. In Settings › Data sources, each connection lists the accounts it returns: « Ignorer »
+  (ignore) removes an account and its history and the sync no longer recreates it; « Suivre »
+  (follow) re-imports it entirely. Deleting a synced account also ignores it.
 
-  **Opérations** : au premier branchement, Thunes demande à la banque **tout l'historique
-  qu'elle accepte de fournir** (stratégie « longest » d'Enable Banking, pages lues jusqu'au
-  bout), puis seulement les derniers jours à chaque synchro. La DSP2 ne garantit que 90 jours ;
-  la plupart des banques donnent davantage au premier consentement (souvent 13 à 24 mois). Le
-  bouton **Tout l'historique** relance cette récupération complète. Avec le solde du jour, Thunes
-  reconstitue le solde de chaque fin de mois passée (valeurs « historique », jamais à la place
-  d'une valeur saisie ou importée). Une opération déjà importée d'un relevé est reconnue (même
-  montant à 4 jours près) et n'est pas comptée deux fois.
+  **Transactions**: on the first connection, Thunes asks the bank for **all the history it is
+  willing to provide** (Enable Banking's "longest" strategy, every page read), then only the last
+  few days on each sync. PSD2 only guarantees 90 days; most banks give more on the first consent
+  (often 13 to 24 months). The **Tout l'historique** (full history) button runs that full fetch
+  again. With today's balance, Thunes rebuilds the balance at the end of every past month
+  ("history" values, never replacing a value that was typed in or imported). A transaction already
+  imported from a statement is recognized (same amount within 4 days) and not counted twice.
 
-## Rappels et arrière-plan
+## Reminders and background
 
-Réglages › **Rappels et arrière-plan** (tout est facultatif et se désactive là).
+Settings › **Rappels et arrière-plan** (reminders and background; everything is optional and can
+be turned off there).
 
-- **Rappels** : notifications du bureau tirées de « Ce qu'il manque » (pas de second moteur).
-  Rubrique « À faire bientôt » : versement PER avant le 31 décembre (avec le plafond de l'avis
-  d'impôt), déclaration de revenus et des cryptos (2086, 3916-bis) d'avril à juin, 8 ans d'une
-  assurance vie et 5 ans d'un PEA (sur une date d'ouverture saisie). S'y ajoutent les points déjà
-  suivis : sauvegarde, accord bancaire à renouveler, connexion en erreur, relevés à importer,
-  travail à reprendre, bulletins à vérifier. Pas de notification entre 21 h et 8 h, un même point
-  au plus tous les 14 jours ; « C'est fait » ou « Ignorer » l'arrête. Un clic rouvre Thunes sur
-  « Ce qu'il manque ».
-- **Barre système** : fermer la fenêtre garde Thunes dans la barre (ouvrir, synchroniser,
-  verrouiller, quitter). Sous Ubuntu, l'icône passe par AppIndicator (`libayatana-appindicator3-1`,
-  dépendance du paquet) ; sans elle, fermer quitte comme avant.
-- **Synchro en arrière-plan** : toutes les 6, 12 ou 24 h (les banques limitent à 4 accès par jour
-  sans l'utilisateur), y compris fenêtre fermée.
-- **Lancement à l'ouverture de session** : Thunes démarre caché (`--minimized`), coffre verrouillé.
-- **Coffre chiffré** : sa clé n'existe qu'en mémoire après le mot de passe. Fenêtre fermée avec la
-  synchro en arrière-plan, le coffre reste ouvert tant que Thunes tourne ; sans elle, fermer la
-  fenêtre verrouille. Coffre verrouillé, Thunes ne lit rien : il garde en clair
-  `rappels.json` (les **dates** des prochains rappels, sans sujet ni montant, rejouées depuis
-  « Ce qu'il manque » aux 62 jours suivants) et `arriere-plan.json` (les interrupteurs), et dit
-  seulement « un rappel t'attend ».
+- **Reminders**: desktop notifications drawn from "what's missing" (no second engine). The
+  "coming up" section: PER contribution before December 31 (with the ceiling from the tax notice),
+  income and crypto tax returns (forms 2086, 3916-bis) from April to June, 8 years of a life
+  insurance contract and 5 years of a PEA (from an opening date entered by the user). Items already
+  tracked are added: backup, bank consent to renew, connection in error, statements to import,
+  work to resume, payslips to check. No notification between 9 pm and 8 am, the same item at most
+  every 14 days; « C'est fait » (done) or « Ignorer » (ignore) stops it. A click reopens Thunes on
+  "what's missing".
+- **System tray**: closing the window keeps Thunes in the tray (open, sync, lock, quit). On
+  Ubuntu, the icon goes through AppIndicator (`libayatana-appindicator3-1`, a package dependency);
+  without it, closing quits as before.
+- **Background sync**: every 6, 12 or 24 hours (banks limit to 4 accesses a day without the user
+  present), including with the window closed.
+- **Launch at login**: Thunes starts hidden (`--minimized`), vault locked.
+- **Encrypted vault**: its key only exists in memory after the password is typed. With the window
+  closed and background sync on, the vault stays open while Thunes runs; without it, closing the
+  window locks it. With the vault locked, Thunes reads nothing: it keeps in plain text
+  `rappels.json` (the **dates** of the next reminders, without subject or amount, replayed from
+  "what's missing" over the next 62 days) and `arriere-plan.json` (the switches), and only says
+  "a reminder is waiting for you".
 
-## Assistant IA local (facultatif)
+## Local AI assistant (optional)
 
-Désactivé par défaut. Une fois activé (page « Assistant », ou Réglages › Préférences), on pose ses
-questions en français (« combien j'ai dépensé en restaurants en novembre ? »).
+Off by default. Once turned on (the « Assistant » page, or Settings › Preferences), you ask
+questions in French ("how much did I spend on restaurants in November?").
 
-- **Tout reste sur l'ordinateur** : le modèle tourne dans [Ollama](https://ollama.com) (licence MIT,
-  `http://127.0.0.1:11434`) ou un serveur compatible OpenAI comme `llama-server` de
-  [llama.cpp](https://github.com/ggml-org/llama.cpp) (port 9931 par défaut) ou LM Studio. Thunes refuse
-  toute adresse hors de la boucle locale et n'utilise jamais de proxy pour ces appels.
-- **Des faits, pas d'invention** : le modèle n'a accès qu'à des outils en lecture seule qui appellent les
-  mêmes commandes que les écrans (patrimoine, budget, opérations filtrées, impôt, PER, salaire, revenus du
-  patrimoine, projets, retraite, bourse, crypto, transmission, à faire) et à une calculatrice exacte.
-  Chaque nombre de la réponse est comparé aux données lues ; ceux qu'on ne retrouve pas sont affichés
-  « à vérifier ». Chaque réponse liste ses sources, cliquables vers la page concernée.
-- **Rien n'est écrit** : l'assistant ne modifie rien, la conversation reste en mémoire et disparaît au
-  verrouillage.
-- Modèles conseillés (appel d'outils, licence Apache 2.0) : `qwen3.5:9b` (6,6 Go), `qwen3.5:4b` (4,0 Go)
-  pour un petit ordinateur, `ministral-3:8b` (6,0 Go). Un modèle sans appel d'outils est refusé.
+- **Everything stays on the computer**: the model runs in [Ollama](https://ollama.com) (MIT
+  license, `http://127.0.0.1:11434`) or an OpenAI-compatible server such as `llama-server` from
+  [llama.cpp](https://github.com/ggml-org/llama.cpp) (port 9931 by default) or LM Studio. Thunes
+  refuses any address outside the loopback and never uses a proxy for these calls.
+- **Facts, not invention**: the model only has access to read-only tools that call the same
+  commands as the screens (net worth, budget, filtered transactions, income tax, PER, salary,
+  investment income, projects, retirement, securities, crypto, estate, to-do) and to an exact
+  calculator. Every number in the answer is compared with the data read; numbers that cannot be
+  found are shown as « à vérifier » (to check). Every answer lists its sources, clickable to the
+  relevant page.
+- **Nothing is written**: the assistant changes nothing, the conversation stays in memory and
+  disappears when the vault is locked.
+- Recommended models (tool calling, Apache 2.0 license): `qwen3.5:9b` (6.6 GB), `qwen3.5:4b`
+  (4.0 GB) for a small computer, `ministral-3:8b` (6.0 GB). A model without tool calling is refused.
 
-## Opérations
+## Transactions
 
-Budget › **Opérations** : tout l'historique des comptes, filtrable par personne (barre du
-périmètre), compte, catégorie, période, sens, montant et texte (libellé, bénéficiaire, note),
-exportable en CSV. Les analyses (par mois, par poste, tendances, bénéficiaires) sont dans
-Budget › Vue d'ensemble, et un clic sur un mois ou un poste ouvre les opérations correspondantes.
-La couverture de l'historique par compte, avec les **mois manquants**, est dans Réglages ›
-Sources de données. Sur un compte commun, une personne seule voit sa quote-part. La catégorie de
-chaque opération se change d'un clic, seule ou par lot, et peut devenir une règle (« toujours
-classer ce libellé ainsi »). Les virements entre ses propres comptes sont neutres et masqués.
+Budget › **Opérations**: the full history of the accounts, filterable by person (scope bar),
+account, category, period, direction, amount and text (label, payee, note), exportable to CSV.
+Analyses (per month, per category, trends, payees) are in Budget › Overview, and a click on a
+month or a category opens the matching transactions. History coverage per account, with
+**missing months**, is in Settings › Data sources. On a joint account, a single person sees their
+share. Each transaction's category changes in one click, alone or in bulk, and can become a rule
+("always file this label this way"). Transfers between your own accounts are neutral and hidden.
 
-**Règles de catégorisation** (Réglages › Catégories, ou « Créer une règle… » depuis une
-opération) : le libellé ou le bénéficiaire *contient*, *commence par*, *finit par*, *est
-exactement* ou *contient le mot* un texte (sans tenir compte des majuscules ni des accents),
-avec en option un sens (entrées / sorties), un montant exact ou une fourchette, un compte et
-une exception (« sauf si contient… »). Un aperçu montre, avant d'enregistrer, les opérations
-trouvées et leur catégorie avant / après. Quand plusieurs règles s'appliquent, la plus précise
-gagne ; une catégorie choisie à la main passe avant toutes les règles, sauf si on demande de
-reclasser ces opérations aussi. Les anciennes règles restent valables (« contient »).
+**Categorization rules** (Settings › Categories, or « Créer une règle… » from a transaction): the
+label or payee *contains*, *starts with*, *ends with*, *is exactly* or *contains the word* some
+text (ignoring case and accents), optionally with a direction (in / out), an exact amount or a
+range, an account and an exception ("unless it contains…"). A preview shows, before saving, the
+matching transactions and their category before / after. When several rules match, the most
+specific one wins; a category picked by hand beats every rule, unless you ask to re-file those
+transactions too. Older rules stay valid ("contains").
 
-## Valeur et montant versé
+## Value and amount invested
 
-Pour chaque compte, la **valeur** est l'encours du jour (plus-values comprises). Pour les
-placements (PEA, CTO, assurance vie, PER, crypto…), tu peux aussi saisir le **total versé** :
-Thunes affiche alors la plus-value latente (valeur − versé) et la performance, par compte et au
-total. Le dernier versé connu est reporté sur les valeurs suivantes, y compris celles des synchros.
+For each account, the **value** is today's balance (gains included). For investments (PEA, CTO,
+life insurance, PER, crypto…), you can also enter the **total invested**: Thunes then shows the
+unrealized gain (value − invested) and the performance, per account and in total. The last known
+invested amount carries over to the following values, including synced ones.
 
-## Lignes de bourse (PEA, PEA-PME, compte-titres)
+## Stock positions (PEA, PEA-PME, brokerage account)
 
-Facultatif : dans la fiche d'un PEA ou d'un compte-titres, la rubrique **Lignes du portefeuille**
-accepte des titres (nom, mnémonique ou code ISIN, contrôlé par sa clé), leur quantité et leur prix
-de revient. La valeur du compte se calcule alors chaque jour : quantités × derniers cours +
-espèces (une valeur saisie à la main le jour même reste prioritaire).
+Optional: in the sheet of a PEA or a brokerage account, the **Lignes du portefeuille** (portfolio
+positions) section accepts securities (name, ticker or ISIN code, checked against its check
+digit), their quantity and their cost price. The account value is then computed every day:
+quantities × latest prices + cash (a value typed in by hand on the same day takes precedence).
 
-- **Cours** : Yahoo Finance (recherche par ISIN, historique quotidien, sans clé), convertis en euros
-  avec les taux BCE, en cache dans le coffre (`security_prices`), une fois par jour. Un cours
-  introuvable se saisit à la main ; ceux des avis d'opéré servent aussi.
-- **Import** : avis d'opéré et relevés de coupons BoursoBank (PDF, plusieurs à la fois), ou CSV de
-  positions (ISIN, quantité, PRU). Aperçu avant enregistrement : quantités avant → après, PRU au prix
-  moyen pondéré frais compris, opérations déjà connues ignorées. Les dividendes sont gardés
-  (`security_txs`, type `dividende`) pour le suivi des revenus passifs.
-- **Répartition** (Patrimoine › Mes comptes) : régions, pays, secteurs et frais courants des fonds.
-  Catalogue intégré des ETF et actions courants (`securities/catalog.rs`) ; un fonds prend la
-  répartition de l'indice qu'il suit.
-- **Comparé à…** : les mêmes versements, aux mêmes dates, placés sur un Livret A (taux officiels
-  depuis 2008), indexés sur l'inflation (Insee) ou investis dans un ETF MSCI World (iShares Core,
-  en euros) : valeur et rendement annualisé (TRI), par compte et au total.
+- **Prices**: Yahoo Finance (search by ISIN, daily history, no key), converted to euros with ECB
+  rates, cached in the vault (`security_prices`), once a day. A price that can't be found is
+  typed in by hand; prices from trade confirmations are used too.
+- **Import**: BoursoBank trade confirmations and dividend statements (PDF, several at once), or a
+  positions CSV (ISIN, quantity, average cost). Preview before saving: quantities before → after,
+  average cost as a fee-inclusive weighted mean, already known trades ignored. Dividends are kept
+  (`security_txs`, type `dividende`) for passive income tracking.
+- **Allocation** (Net worth › My accounts): regions, countries, sectors and ongoing charges of
+  funds. Built-in catalog of common ETFs and stocks (`securities/catalog.rs`); a fund takes the
+  allocation of the index it tracks.
+- **Compared with…**: the same contributions, on the same dates, put in a Livret A (official rates
+  since 2008), indexed on inflation (Insee) or invested in an MSCI World ETF (iShares Core, in
+  euros): value and annualized return (IRR), per account and in total.
 
-## Revenus passifs
+## Passive income
 
-**Budget › Revenus passifs** répond à « combien mon patrimoine me rapporte-t-il sans travailler ? ».
+**Budget › Revenus passifs** answers "how much does my wealth earn me without working?".
 
-- **Intérêts des livrets** calculés comme les banques : par quinzaine (1er-15, 16-fin du mois), un
-  versement rapporte à partir de la quinzaine suivante, un retrait cesse de rapporter dès le début de
-  la sienne, intérêts versés le 31 décembre. Taux historiques du Livret A/LDDS et du LEP, CEL aux
-  deux tiers du Livret A, PEL au taux de son année d'ouverture (et à 0 après 15 ans), taux saisi
-  sur la fiche pour un livret bancaire ou un Livret jeune. Le solde vient des opérations du livret,
-  sinon de ses valeurs successives ; les intérêts lus sur le relevé de fin d'année font foi.
-- **Loyers** : opérations classées « Loyers » (ou « LOYER » reçu quand le foyer loue un bien),
-  sinon le loyer du budget. **Dividendes** : avis BoursoBank (`security_txs`), puis opérations
-  classées « Dividendes » sans doublon, sinon le budget.
-- Vue par mois (intérêts acquis), par année (année en cours estimée au 31 décembre) et projection
-  sur 10 ans sans nouveau versement ; part des dépenses de référence couverte, comparée au revenu
-  « possible » du plan (règle des 4 %), et conseils (date limite de versement de la quinzaine,
-  livret sous l'inflation, intérêts imposés, loyer introuvable).
+- **Savings account interest** computed the way banks do: by fortnight (1st-15th, 16th-end of
+  month), a deposit earns from the next fortnight, a withdrawal stops earning from the start of
+  its own, interest paid on December 31. Historical Livret A/LDDS and LEP rates, CEL at two
+  thirds of the Livret A, PEL at the rate of its opening year (and 0 after 15 years), rate entered
+  on the sheet for a bank savings account or a Livret jeune. The balance comes from the account's
+  transactions, otherwise from its successive values; interest read on the year-end statement
+  prevails.
+- **Rent**: transactions filed under « Loyers » (or a received "LOYER" when the household rents
+  out a property), otherwise the budgeted rent. **Dividends**: BoursoBank notices
+  (`security_txs`), then transactions filed under « Dividendes » without duplicates, otherwise the
+  budget.
+- View per month (accrued interest), per year (current year estimated at December 31) and a
+  10-year projection without new contributions; share of reference expenses covered, compared with
+  the "possible" income from the plan (4% rule), and tips (fortnight deposit deadline, savings
+  account below inflation, taxed interest, rent not found).
 
-## Développer
+## Development
 
-Prérequis : Rust stable, Node 22, pnpm, et les dépendances système de Tauri :
+Requirements: stable Rust, Node 22, pnpm, and Tauri's system dependencies:
 
 ```bash
 sudo apt install libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev \
   libayatana-appindicator3-dev librsvg2-dev
 pnpm install
-pnpm tauri dev        # lance l'app en mode développement
-cargo test --workspace  # tests du cœur métier
-pnpm tauri build      # produit .deb et .AppImage dans target/release/bundle/
+pnpm tauri dev          # run the app in development mode
+cargo test --workspace  # core tests
+pnpm test               # interface tests
+pnpm tauri build        # builds .deb and .AppImage into target/release/bundle/
 ```
 
-## Importer un relevé
+Code, comments, commit messages and pull requests are in English; the user interface (labels,
+help texts, notifications, error messages shown to the user) stays in French, and so do the
+French words the parsers look for in real bank and tax documents. Values stored in the vault
+(enum values, settings keys, table and column names) never change without a migration.
 
-**+ Ajouter › Importer un relevé** (ou Ctrl+I) : dépose un fichier (ou des dizaines d'un coup), Thunes le lit et te montre un aperçu. **Rien n'est
-enregistré avant que tu cliques sur « Enregistrer »**, et chaque import peut être annulé ensuite.
+## Importing a statement
 
-| Fichier | Ce qui est repris |
+**+ Ajouter › Importer un relevé** (or Ctrl+I): drop a file (or dozens at once), Thunes reads it
+and shows you a preview. **Nothing is saved before you click « Enregistrer » (save)**, and every
+import can be undone afterwards.
+
+| File | What is imported |
 | --- | --- |
-| OFX (BoursoBank, La Banque Postale) | opérations + solde exact de fin de période (le plus fiable) |
-| CSV BoursoBank / La Banque Postale / autre banque | opérations + solde (colonnes reconnues par leur nom) |
-| CSV « date ; valeur ; versé » | une valeur par ligne (utile pour un historique tapé à la main) |
-| PDF relevé de compte (BoursoBank, La Banque Postale, autres banques) | opérations + ancien et nouveau solde, compte par compte pour un relevé multi-comptes |
-| PDF relevé Yomoni / assurance vie | valeur du contrat, total versé |
+| OFX (BoursoBank, La Banque Postale) | transactions + exact end-of-period balance (the most reliable) |
+| BoursoBank / La Banque Postale / other bank CSV | transactions + balance (columns recognized by name) |
+| "date ; value ; invested" CSV | one value per line (handy for a history typed by hand) |
+| PDF account statement (BoursoBank, La Banque Postale, other banks) | transactions + previous and new balance, account by account for a multi-account statement |
+| PDF Yomoni / life insurance statement | contract value, total invested |
 
-L'écran de contrôle signale :
-- les **doublons** (opérations déjà importées, même depuis un autre format) ;
-- la **cohérence des soldes** : soldes du fichier recalculés au centime à partir des opérations,
-  ou ancien solde − débits + crédits = nouveau solde pour un relevé PDF ;
-- les **écarts avec tes données** : une valeur déjà saisie ou synchronisée qui diffère n'est pas
-  écrasée par défaut, c'est toi qui tranches ;
-- les dates supposées, les montants candidats multiples, les dates dans le futur.
+The review screen flags:
+- **duplicates** (transactions already imported, even from another format);
+- **balance consistency**: file balances recomputed to the cent from the transactions, or
+  previous balance − debits + credits = new balance for a PDF statement;
+- **differences with your data**: a value already typed in or synced that differs is not
+  overwritten by default, you decide;
+- assumed dates, multiple candidate amounts, dates in the future.
 
-**Import en masse** : dépose tous tes relevés PDF d'un coup. Chaque relevé est contrôlé
-(ancien solde + opérations = nouveau solde, au centime), les opérations présentes sur deux
-relevés qui se chevauchent ou déjà reçues de la banque sont écartées, et les relevés d'un même
-numéro de compte vont au même compte. Les relevés en erreur ne sont pas cochés d'office.
+**Bulk import**: drop all your PDF statements at once. Each statement is checked (previous
+balance + transactions = new balance, to the cent), transactions present on two overlapping
+statements or already received from the bank are left out, and statements with the same account
+number go to the same account. Statements in error are not ticked by default.
 
-Lecture des PDF : Thunes lit la position du texte pour savoir si un montant est dans la colonne
-Débit ou Crédit, recolle les libellés écrits sur plusieurs lignes et complète l'année des dates
-« jj/mm ». Sans colonnes lisibles, le sens est déduit du libellé puis corrigé pour retomber sur
-le nouveau solde. Pour vérifier un relevé sans rien enregistrer :
-`cargo run --example lire_releve -- releve.pdf` (`DETAIL=1` affiche chaque opération).
+Reading PDFs: Thunes reads the position of the text to know whether an amount is in the Debit or
+Credit column, glues back labels written over several lines and completes the year of "dd/mm"
+dates. Without readable columns, the direction is inferred from the label then corrected to land
+on the new balance. To check a statement without saving anything:
+`cargo run --example read_statement -- statement.pdf` (`DETAIL=1` prints each transaction).
 
-À partir des opérations, Thunes reconstitue le solde à chaque fin de mois. Pour chaque montant
-repris d'un PDF, la phrase du document qui le justifie est affichée.
+From the transactions, Thunes rebuilds the balance at the end of every month. For each amount
+taken from a PDF, the sentence of the document that backs it is shown.
 
 ## Architecture
 
 ```
-crates/thunes-core/   Cœur métier en Rust pur, sans Tauri : coffre chiffré, modèle,
-                      migrations, calculs du tableau de bord. Testé avec `cargo test`.
-crates/thunes-sync/   Clients Coinbase et Enable Banking (JWT signés localement),
-                      testés contre un faux serveur HTTP.
-src-tauri/            Couche Tauri 2 : expose le cœur à l'interface via des commandes.
-src/                  Interface SvelteKit (Svelte 5) + ECharts.
+crates/thunes-core/   Pure Rust core, no Tauri: encrypted vault, model, migrations,
+                      dashboard computations. Tested with `cargo test`.
+crates/thunes-sync/   Coinbase and Enable Banking clients (JWTs signed locally),
+                      tested against a fake HTTP server.
+src-tauri/            Tauri 2 layer: exposes the core to the interface through commands.
+src/                  SvelteKit interface (Svelte 5) + ECharts.
 ```
 
-- Les montants sont stockés en **centimes entiers**, jamais en flottants.
-- Chaque compte a des **valorisations datées**. Entre deux relevés, la dernière valeur connue
-  est reportée. Un compte clôturé ne compte plus après son dernier relevé.
+- Amounts are stored as **integer cents**, never as floats.
+- Every account has **dated valuations**. Between two statements, the last known value carries
+  over. A closed account no longer counts after its last statement.
 
-### Immobilier
+### Real estate
 
-- Chaque bien a une fiche : type, usage, commune, surface, prix et frais d'achat, quote-part
-  détenue et crédit éventuel. Il compte dans le patrimoine pour
-  `(valeur − capital restant dû) × quote-part`.
-- **Valeur estimée** : prix d'achat × évolution du prix médian au m² de la commune (ou du
-  département si la commune a trop peu de ventes), tirée des ventes réelles DVF publiées sur
-  data.gouv.fr. Une valeur saisie à la main (estimation d'agence…) sert de nouveau point de départ.
-- Les fichiers DVF sont téléchargés à la demande par département ; seules les statistiques
-  agrégées sont gardées, dans le coffre chiffré.
-- **Plus-value** brute et nette : exonération de la résidence principale, forfaits 7,5 % / 15 %,
-  abattements pour durée de détention, IR 19 %, prélèvements sociaux 17,2 %, surtaxe au-delà de 50 000 €.
-- **Crédit** : un ou plusieurs prêts par bien (prêt bancaire, PTZ, prêt employeur, in fine), avec
-  un vrai tableau d'amortissement : à chaque échéance, capital, intérêts et assurance emprunteur
-  (taux sur le capital emprunté ou restant dû, ou montant mensuel, quotité par emprunteur), différé
-  partiel ou total, paliers, frais de dossier et de garantie, remboursements anticipés (même
-  mensualité ou même durée), TAEG. Le tableau de la banque (PDF, CSV ou texte) s'importe : Thunes
-  repère lui-même les colonnes (capital, intérêts, assurance, restant dû), contrôle que chaque ligne
-  s'enchaîne et montre ce qu'il a lu avant d'enregistrer ; il fait alors foi échéance par échéance.
-- Le capital remboursé enrichit (il compte comme épargne) ; les **intérêts et l'assurance sont des
-  coûts** : ils restent des dépenses dans le budget et le taux d'épargne, y compris quand
-  l'échéance est lue dans les relevés de compte.
+- Each property has a sheet: type, use, town, area, purchase price and costs, share owned and
+  optional loan. It counts in net worth as `(value − outstanding principal) × share`.
+- **Estimated value**: purchase price × change in the town's median price per m² (or the
+  département's if the town has too few sales), taken from the real DVF sales published on
+  data.gouv.fr. A value typed in by hand (agency estimate…) becomes a new starting point.
+- DVF files are downloaded on demand per département; only aggregated statistics are kept, in the
+  encrypted vault.
+- Gross and net **capital gain**: main home exemption, 7.5% / 15% flat allowances, holding period
+  allowances, 19% income tax, 17.2% social charges, surtax above €50,000.
+- **Loan**: one or several loans per property (bank loan, PTZ, employer loan, interest-only), with
+  a real amortization schedule: for each installment, principal, interest and borrower insurance
+  (rate on the borrowed or outstanding principal, or a monthly amount, cover share per borrower),
+  partial or full deferral, tiers, application and guarantee fees, early repayments (same
+  installment or same term), APR. The bank's schedule (PDF, CSV or text) can be imported: Thunes
+  finds the columns itself (principal, interest, insurance, outstanding), checks that each row
+  follows from the previous one and shows what it read before saving; it then prevails
+  installment by installment.
+- Repaid principal builds wealth (it counts as savings); **interest and insurance are costs**:
+  they stay expenses in the budget and the savings rate, including when the installment is read
+  from account statements.
 
 ## Projections
 
-Objectifs › **Projections**. Chaque scénario définit un horizon, l'inflation, un objectif éventuel, les
-versements mensuels par enveloppe et, si besoin, les hypothèses de rendement et de volatilité.
-Thunes simule 3 000 trajectoires de marché (loi log-normale mensuelle, facteur de marché commun
-aux actifs risqués) et affiche la médiane, les fourchettes 50 % et 80 %, la probabilité
-d'atteindre l'objectif et la valeur nette d'impôts si tout était retiré, calculée trajectoire
-par trajectoire. Fiscalité 2026 : PEA 18,6 % après 5 ans (31,4 % avant), compte-titres, crypto et
-livrets bancaires 31,4 %, PEL/CEL 30 %, assurance vie 17,2 % + 7,5 % au-delà de 4 600 € de gains
-après 8 ans (12,8 % au-delà de 150 000 € de primes, 30 % avant 8 ans), PER : versements déduits
-imposés à la tranche choisie + 31,4 % sur les gains. L'ancienneté et les frais de chaque compte
-viennent de la fiche de chaque compte ; l'inflation suit l'hypothèse générale (Réglages) sauf si le scénario en fixe une. Livret A, LDDS, LEP et CEL suivent l'inflation du scénario ; au plafond
-(Livret A 22 950 €, PEA 150 000 €…), les versements basculent vers l'enveloppe choisie.
-L'immobilier est projeté en valeur brute, moins le capital restant dû du crédit, qui suit le tableau
-d'amortissement (différé, paliers, remboursements anticipés compris).
-Les variantes (« + Variante ») se comparent sur un même graphique. Les scénarios sont
-enregistrés dans le coffre chiffré.
+Goals › **Projections**. Each scenario defines a horizon, inflation, an optional goal, monthly
+contributions per wrapper and, if needed, return and volatility assumptions. Thunes simulates
+3,000 market paths (monthly log-normal, market factor shared by risky assets) and shows the median,
+the 50% and 80% ranges, the probability of reaching the goal and the after-tax value if everything
+were withdrawn, computed path by path. 2026 taxation: PEA 18.6% after 5 years (31.4% before),
+brokerage account, crypto and bank savings accounts 31.4%, PEL/CEL 30%, life insurance 17.2% +
+7.5% above €4,600 of gains after 8 years (12.8% above €150,000 of premiums, 30% before 8 years),
+PER: deducted contributions taxed at the chosen bracket + 31.4% on gains. Age and fees of each
+account come from the account's sheet; inflation follows the general assumption (Settings) unless
+the scenario sets one. Livret A, LDDS, LEP and CEL follow the scenario's inflation; at the ceiling
+(Livret A €22,950, PEA €150,000…), contributions spill over to the chosen wrapper. Real estate is
+projected at gross value, minus the loan's outstanding principal, which follows the amortization
+schedule (deferral, tiers and early repayments included). Variants (« + Variante ») are compared
+on the same chart. Scenarios are saved in the encrypted vault.
 
-## Compte commun
+## Joint account
 
-Budget › **Compte commun**. Chaque mois, chacun saisit ses revenus (pré-remplis depuis le mois
-précédent ou le budget prévu), on fixe le budget du compte commun et Thunes calcule le
-virement de chacun : au prorata des revenus, à parts égales, en parts fixes (ex. 70/30) ou à
-« reste à vivre égal ». Option : déduire le solde déjà présent au-delà d'un matelas. Chaque
-virement est arrondi à l'unité supérieure choisie. Les mois enregistrés forment l'historique ;
-un crédit du même montant (à 1 € près) sur le compte est repéré comme « reçu ».
+Budget › **Compte commun**. Each month, everyone enters their income (prefilled from the previous
+month or the planned budget), the joint account budget is set and Thunes computes everyone's
+transfer: in proportion to income, equal shares, fixed shares (e.g. 70/30) or "equal money left to
+live on". Option: deduct the balance already on the account above a cushion. Each transfer is
+rounded up to the chosen unit. Saved months form the history; a credit of the same amount
+(within €1) on the account is detected as "received".
 
-Le **budget
-conseillé** vient des dépenses réelles du compte (opérations synchronisées ou importées, virements
-internes et versements des membres exclus) : moyenne pondérée des 6 derniers mois, tendance
-récente (±10 % au plus), saisonnalité (même mois l'an dernier, pour moitié) et une marge d'une
-demi-variabilité mensuelle (15 % au plus), arrondi à 10 €. Il signale aussi un surplus ou un
-dépassement récurrent par rapport aux budgets passés.
+The **recommended budget** comes from the account's actual expenses (synced or imported
+transactions, internal transfers and members' contributions excluded): weighted average of the
+last 6 months, recent trend (±10% at most), seasonality (same month last year, weighted half) and a
+margin of half the monthly variability (15% at most), rounded to €10. It also flags a recurring
+surplus or overrun compared with past budgets.
 
-## Feuille de route
+## Roadmap
 
-1. ✅ Socle et vue patrimoine : coffre chiffré, comptes, saisie des valeurs, tableau de bord.
-2. ✅ Import vérifié : OFX/CSV/PDF BoursoBank, Banque Postale, Yomoni, avec écran de contrôle.
-3. ✅ Projections : versements, rendements, inflation, fiscalité, scénarios et Monte-Carlo.
-4. ✅ Synchro automatique : API Coinbase et banques via Enable Banking.
-5. ✅ Historique complet des opérations : synchro de tout l'historique bancaire, page Opérations,
-   import en masse de relevés PDF (v0.9.0).
-6. ✅ Refonte après audits métier et UX : cinq écrans sans doublon, budget réel et prévu réunis,
-   taux d'épargne unique, palette Ctrl+K, frais et ancienneté dans la fiche du compte (v0.10.0).
-7. ✅ Comptes ignorés à la synchro : les cartes à débit différé sont écartées d'office, chaque
-   compte transmis par la banque peut être ignoré ou de nouveau suivi, et un compte synchronisé
-   supprimé n'est plus recréé (v0.11.0).
-8. ✅ Navigation simplifiée (v0.29.0) : menu à deux niveaux, accueil, fil d'Ariane et bouton
-   Retour, menu adapté au foyer, bouton « + » par événement de vie.
+1. ✅ Foundation and net worth view: encrypted vault, accounts, value entry, dashboard.
+2. ✅ Verified import: OFX/CSV/PDF from BoursoBank, Banque Postale, Yomoni, with a review screen.
+3. ✅ Projections: contributions, returns, inflation, taxation, scenarios and Monte Carlo.
+4. ✅ Automatic sync: Coinbase API and banks through Enable Banking.
+5. ✅ Full transaction history: sync of the whole bank history, Transactions page, bulk import of
+   PDF statements (v0.9.0).
+6. ✅ Redesign after domain and UX audits: five screens without duplicates, actual and planned
+   budget together, single savings rate, Ctrl+K palette, fees and age in the account sheet
+   (v0.10.0).
+7. ✅ Accounts ignored by sync: deferred-debit cards are left out by default, each account returned
+   by the bank can be ignored or followed again, and a deleted synced account is not recreated
+   (v0.11.0).
+8. ✅ Simpler navigation (v0.29.0): two-level menu, home, breadcrumb and Back button, menu adapted
+   to the household, "+" button per life event.

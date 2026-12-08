@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Intérêt d'un versement PER, chiffré par le moteur unique (salary::per) :
-  // économie réelle, et ce qu'il resterait à la retraite après impôt avec un
-  // PER, un PEA ou une assurance vie pour le même effort. Affiché dans le plan
-  // d'épargne et dans « Mon impôt » : mêmes chiffres partout.
+  // Value of a PER contribution, computed by the single engine (salary::per):
+  // actual saving, and what would remain at retirement after tax with a
+  // PER, a PEA or a life insurance for the same effort. Shown in the savings
+  // plan and in "Mon impôt": same figures everywhere.
   import type { PerAdvice } from "./api";
   import Help from "./Help.svelte";
   import { PER_HELP } from "./help";

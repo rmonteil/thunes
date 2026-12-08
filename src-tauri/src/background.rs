@@ -1,19 +1,19 @@
-//! Thunes en arrière-plan : icône dans la barre système, synchronisation
-//! régulière, rappels par notification et lancement à l'ouverture de session.
+//! Thunes in the background: system tray icon, regular
+//! sync, reminders by notification and launch at login.
 //!
-//! Le coffre est chiffré, et sa clé n'existe qu'en mémoire une fois le mot de
-//! passe saisi. D'où deux régimes :
-//! - **coffre ouvert** (Thunes déverrouillé, fenêtre affichée ou cachée dans la
-//!   barre système) : synchro des banques et des plateformes, rappels détaillés
-//!   calculés par « Ce qu'il manque » ;
-//! - **coffre verrouillé** (après un redémarrage, ou verrouillé à la main) : rien
-//!   n'est lisible. Thunes ne garde en clair que l'agenda des jours de rappel
-//!   (des dates, sans sujet ni montant) et dit seulement « un rappel t'attend ».
+//! The vault is encrypted, and its key only exists in memory once the
+//! password has been entered. Hence two modes:
+//! - **vault open** (Thunes unlocked, window shown or hidden in the
+//!   system tray): sync of banks and platforms, detailed reminders
+//!   computed by « Ce qu'il manque » (what's missing);
+//! - **vault locked** (after a restart, or locked by hand): nothing
+//!   is readable. Thunes only keeps the schedule of reminder days in plaintext
+//!   (dates, with no subject or amount) and only says « un rappel t'attend » (a reminder is waiting).
 //!
-//! Réglages en clair, à côté du coffre (`arriere-plan.json`) : ils doivent être
-//! lus avant le déverrouillage et ne contiennent que des interrupteurs.
-//! Le mode discret (`discret.json`) est rangé à part : l'interface le change
-//! seule, sans repasser par les réglages d'arrière-plan.
+//! Plaintext settings, next to the vault (`arriere-plan.json`): they must be
+//! read before unlocking and only contain toggles.
+//! Discreet mode (`discret.json`) is stored separately: the UI changes it
+//! on its own, without going through the background settings.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -35,36 +35,36 @@ use crate::AppState;
 const PREFS_FILE: &str = "arriere-plan.json";
 const AGENDA_FILE: &str = "rappels.json";
 const DISCREET_FILE: &str = "discret.json";
-/// Rappels déjà envoyés (dans le coffre, avec les sujets).
+/// Reminders already sent (in the vault, with the subjects).
 const SENT_KEY: &str = "reminders_sent";
-/// Argument passé par le lancement à l'ouverture de session : démarrer caché.
+/// Argument passed by the launch at login: start hidden.
 pub const MINIMIZED_ARG: &str = "--minimized";
 const TRAY_ID: &str = "thunes";
-/// Les banques n'acceptent que 4 accès par jour sans l'utilisateur (DSP2).
+/// Banks only accept 4 accesses per day without the user (PSD2).
 const MIN_SYNC_HOURS: u32 = 6;
 const TICK: Duration = Duration::from_secs(15 * 60);
-/// Pas de notification la nuit.
+/// No notifications at night.
 const QUIET_BEFORE: u32 = 8;
 const QUIET_AFTER: u32 = 21;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    /// Icône dans la barre système ; fermer la fenêtre garde Thunes ouvert.
+    /// System tray icon; closing the window keeps Thunes open.
     pub tray: bool,
-    /// Notifications de rappel.
+    /// Reminder notifications.
     pub reminders: bool,
-    /// Synchroniser seul, y compris fenêtre fermée (le coffre reste alors ouvert
-    /// tant que Thunes tourne). Sans elle, fermer la fenêtre verrouille.
+    /// Sync on its own, including with the window closed (the vault then stays open
+    /// as long as Thunes runs). Without it, closing the window locks.
     pub background_sync: bool,
-    /// Intervalle entre deux synchros automatiques (6 h au moins).
+    /// Interval between two automatic syncs (at least 6 h).
     pub sync_hours: u32,
-    /// Le message « Thunes continue dans la barre système » a été montré.
+    /// The « Thunes continue dans la barre système » message has been shown.
     pub hint_shown: bool,
-    /// Familles de rappels coupées (échéances, comptes, sauvegarde, travaux).
+    /// Muted reminder families (deadlines, accounts, backup, work).
     pub muted: Vec<Family>,
-    /// Chercher une nouvelle version de Thunes au démarrage (rien n'est
-    /// installé sans accord).
+    /// Check for a new version of Thunes at startup (nothing is
+    /// installed without consent).
     pub check_updates: bool,
 }
 
@@ -85,16 +85,16 @@ impl Default for Prefs {
 pub struct Background {
     dir: PathBuf,
     prefs: Mutex<Prefs>,
-    /// L'icône a pu être créée (sinon, fermer la fenêtre quitte vraiment).
+    /// The icon could be created (otherwise, closing the window really quits).
     tray_ok: AtomicBool,
-    /// « Quitter » demandé : la fermeture n'est plus interceptée.
+    /// « Quitter » (quit) requested: closing is no longer intercepted.
     quitting: AtomicBool,
     syncing: AtomicBool,
     last_auto_sync: Mutex<Option<DateTime<Local>>>,
-    /// Jours de rappel à venir et leurs familles, calculés coffre ouvert
-    /// (jamais écrits en clair : l'agenda sur disque n'a que les dates).
+    /// Upcoming reminder days and their families, computed with the vault open
+    /// (never written in plaintext: the on-disk schedule only has the dates).
     days: Mutex<std::collections::BTreeMap<NaiveDate, std::collections::BTreeSet<Family>>>,
-    /// Mode discret : montants masqués, y compris dans les notifications.
+    /// Discreet mode: amounts hidden, including in notifications.
     discreet: AtomicBool,
 }
 
@@ -122,13 +122,13 @@ impl Background {
         }
     }
 
-    /// Mode discret (montants masqués) : rien ne part vers Claude ou ChatGPT.
+    /// Discreet mode (amounts hidden): nothing is sent to Claude or ChatGPT.
     pub(crate) fn is_discreet(&self) -> bool {
         self.discreet.load(Ordering::SeqCst)
     }
 
     pub fn prefs(&self) -> Prefs {
-        self.prefs.lock().expect("verrou empoisonné").clone()
+        self.prefs.lock().expect("poisoned lock").clone()
     }
 
     fn save(&self, prefs: Prefs) -> Result<()> {
@@ -137,13 +137,13 @@ impl Background {
             &self.dir.join(PREFS_FILE),
             &serde_json::to_vec_pretty(&prefs).expect("JSON"),
         )?;
-        *self.prefs.lock().expect("verrou empoisonné") = prefs;
+        *self.prefs.lock().expect("poisoned lock") = prefs;
         Ok(())
     }
 }
 
-/// Agenda des jours de rappel d'un coffre, rangé dans son dossier : chaque
-/// coffre a le sien.
+/// Schedule of a vault's reminder days, stored in its folder: each
+/// vault has its own.
 fn agenda_in(dir: &Path) -> Agenda {
     std::fs::read_to_string(dir.join(AGENDA_FILE))
         .ok()
@@ -159,7 +159,7 @@ fn save_agenda_in(dir: &Path, a: &Agenda) {
     );
 }
 
-/// Dossier du coffre ouvert, sinon du dernier ouvert.
+/// Folder of the open vault, otherwise of the last opened one.
 fn current_dir(app: &AppHandle) -> Option<PathBuf> {
     let state = app.state::<AppState>();
     state.vault_dir().or_else(|| {
@@ -170,9 +170,9 @@ fn current_dir(app: &AppHandle) -> Option<PathBuf> {
 }
 
 impl Background {
-    /// Nouveau coffre ouvert : les rappels calculés pour l'autre ne valent plus.
+    /// New vault opened: the reminders computed for the other one no longer apply.
     pub fn forget_days(&self) {
-        self.days.lock().expect("verrou empoisonné").clear();
+        self.days.lock().expect("poisoned lock").clear();
     }
 
     fn tray_active(&self) -> bool {
@@ -186,7 +186,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(tmp, path)
 }
 
-// ------------------------------------------------------------------ fenêtre
+// ------------------------------------------------------------------ window
 
 pub fn show_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -196,7 +196,7 @@ pub fn show_window(app: &AppHandle) {
     }
 }
 
-/// Fermer la fenêtre : avec l'icône, Thunes continue en arrière-plan.
+/// Closing the window: with the icon, Thunes keeps running in the background.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let WindowEvent::CloseRequested { api, .. } = event else {
         return;
@@ -210,7 +210,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let _ = window.hide();
     let prefs = bg.prefs();
     if !prefs.background_sync {
-        // Rien ne tourne fenêtre fermée : inutile de garder la clé en mémoire.
+        // Nothing runs with the window closed: no need to keep the key in memory.
         lock_vault(app);
     }
     if !prefs.hint_shown {
@@ -232,7 +232,7 @@ fn lock_vault(app: &AppHandle) {
     let _ = app.emit("vault-locked", ());
 }
 
-// ------------------------------------------------------------------ icône
+// ------------------------------------------------------------------ icon
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     if app.tray_by_id(TRAY_ID).is_some() {
@@ -256,7 +256,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     let app = app.clone();
                     tauri::async_runtime::spawn(async move { sync_now(&app, true).await });
                 } else {
-                    // Coffre verrouillé : il faut le mot de passe.
+                    // Vault locked: the password is needed.
                     show_window(app);
                 }
             }
@@ -286,17 +286,17 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Crée ou retire l'icône selon les réglages. Sous Linux, l'icône passe par
-/// la bibliothèque AppIndicator ; si elle manque, Thunes se comporte comme
-/// avant (fermer la fenêtre quitte).
+/// Creates or removes the icon according to the settings. On Linux, the icon goes through
+/// the AppIndicator library; if it is missing, Thunes behaves as
+/// before (closing the window quits).
 fn apply_tray(app: &AppHandle) {
     let bg = app.state::<Background>();
     if bg.prefs().tray {
         let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build_tray(app)))
-            .map_err(|_| "bibliothèque AppIndicator absente".to_string())
+            .map_err(|_| "AppIndicator library missing".to_string())
             .and_then(|r| r.map_err(|e| e.to_string()));
         if let Err(e) = &ok {
-            eprintln!("Thunes : icône de la barre système indisponible ({e})");
+            eprintln!("Thunes: system tray icon unavailable ({e})");
         }
         bg.tray_ok.store(ok.is_ok(), Ordering::SeqCst);
     } else {
@@ -313,8 +313,8 @@ fn set_tooltip(app: &AppHandle, text: &str) {
 
 // ------------------------------------------------------------------ notifications
 
-/// Notification du bureau. Un clic dessus rouvre Thunes (et, coffre ouvert, le
-/// panneau « Ce qu'il manque » où se trouve le détail).
+/// Desktop notification. Clicking it reopens Thunes (and, with the vault open, the
+/// « Ce qu'il manque » panel where the details are).
 fn notify(app: &AppHandle, title: &str, body: &str, open_gaps: bool) {
     let app = app.clone();
     let (title, body) = if app.state::<Background>().discreet.load(Ordering::SeqCst) {
@@ -328,7 +328,7 @@ fn notify(app: &AppHandle, title: &str, body: &str, open_gaps: bool) {
     std::thread::spawn(move || {
         let mut n = notify_rust::Notification::new();
         n.appname("Thunes").summary(&title).body(&body);
-        // Linux : un clic sur la notification rouvre Thunes.
+        // Linux: clicking the notification reopens Thunes.
         #[cfg(all(unix, not(target_os = "macos")))]
         {
             n.icon("thunes")
@@ -343,11 +343,11 @@ fn notify(app: &AppHandle, title: &str, body: &str, open_gaps: bool) {
                         }
                     }
                 }),
-                Err(e) => eprintln!("Thunes : notification impossible ({e})"),
+                Err(e) => eprintln!("Thunes: notification failed ({e})"),
             }
         }
-        // macOS et Windows : la notification porte le nom et l'icône de Thunes
-        // (identifiant de l'app) ; le clic ouvre Thunes sans aller plus loin.
+        // macOS and Windows: the notification carries Thunes's name and icon
+        // (app identifier); clicking opens Thunes without going further.
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         {
             let _ = open_gaps;
@@ -364,7 +364,7 @@ fn notify(app: &AppHandle, title: &str, body: &str, open_gaps: bool) {
             #[cfg(windows)]
             n.app_id(&app.config().identifier);
             if let Err(e) = n.show() {
-                eprintln!("Thunes : notification impossible ({e})");
+                eprintln!("Thunes: notification failed ({e})");
             }
         }
     });
@@ -374,7 +374,7 @@ fn quiet(now: DateTime<Local>) -> bool {
     !(QUIET_BEFORE..QUIET_AFTER).contains(&now.hour())
 }
 
-/// Coffre ouvert : rappels détaillés, puis agenda pour le coffre verrouillé.
+/// Vault open: detailed reminders, then the schedule for the locked vault.
 fn reminders_unlocked(app: &AppHandle, now: DateTime<Local>, silent: bool) -> Result<()> {
     let today = now.date_naive();
     let state = app.state::<AppState>();
@@ -413,8 +413,8 @@ fn reminders_unlocked(app: &AppHandle, now: DateTime<Local>, silent: bool) -> Re
         .ok_or_else(|| Error::Invalid("coffre verrouillé".into()))?;
     let mut agenda = agenda_in(&dir);
     agenda.dates = reminders::agenda_dates(&days, &muted);
-    *bg.days.lock().expect("verrou empoisonné") = days;
-    // Ce qui vient d'être dit en détail n'a pas à être redit coffre verrouillé.
+    *bg.days.lock().expect("poisoned lock") = days;
+    // What was just said in detail doesn't need repeating with the vault locked.
     agenda
         .notified
         .retain(|d| (today - *d).num_days() <= reminders::HORIZON_DAYS);
@@ -426,11 +426,11 @@ fn reminders_unlocked(app: &AppHandle, now: DateTime<Local>, silent: bool) -> Re
     Ok(())
 }
 
-/// Coffre verrouillé : seulement « un rappel t'attend », d'après l'agenda de
-/// chaque coffre qui le demande (pas les coffres de démonstration). Avec
-/// plusieurs coffres, la notification dit lequel ouvrir (son nom n'est pas
-/// secret : l'écran d'ouverture l'affiche déjà).
-/// Coffre ouvert, les autres coffres fermés gardent ce régime (`except`).
+/// Vault locked: only « un rappel t'attend » (a reminder is waiting), based on the schedule of
+/// each vault that asks for it (not demo vaults). With
+/// several vaults, the notification says which one to open (its name is not
+/// secret: the opening screen already shows it).
+/// With a vault open, the other closed vaults keep this mode (`except`).
 fn reminders_locked(app: &AppHandle, today: NaiveDate, except: Option<&str>) {
     let state = app.state::<AppState>();
     let reg = state.vaults().load();
@@ -473,9 +473,9 @@ fn reminders_locked(app: &AppHandle, today: NaiveDate, except: Option<&str>) {
     );
 }
 
-// ------------------------------------------------------------------ synchronisation
+// ------------------------------------------------------------------ sync
 
-/// Une connexion attend une synchro depuis plus de `hours` heures.
+/// A connection has been waiting for a sync for more than `hours` hours.
 fn sync_due(app: &AppHandle, hours: u32) -> bool {
     let links = app
         .state::<AppState>()
@@ -508,7 +508,7 @@ struct Synced {
     failed: Vec<String>,
 }
 
-/// Synchronise toutes les connexions ; prévient l'interface pour qu'elle recharge.
+/// Syncs all connections; notifies the UI so that it reloads.
 async fn sync_now(app: &AppHandle, manual: bool) {
     let bg = app.state::<Background>();
     if bg.syncing.swap(true, Ordering::SeqCst) {
@@ -517,7 +517,7 @@ async fn sync_now(app: &AppHandle, manual: bool) {
     set_tooltip(app, "Thunes · synchronisation…");
     let result = crate::sync::sync_all(app.state::<AppState>()).await;
     bg.syncing.store(false, Ordering::SeqCst);
-    *bg.last_auto_sync.lock().expect("verrou empoisonné") = Some(Local::now());
+    *bg.last_auto_sync.lock().expect("poisoned lock") = Some(Local::now());
     let tooltip = format!("Thunes · synchronisé à {}", Local::now().format("%H:%M"));
     set_tooltip(app, &tooltip);
     if let Ok(reports) = result {
@@ -543,18 +543,18 @@ async fn sync_now(app: &AppHandle, manual: bool) {
     }
 }
 
-// ------------------------------------------------------------------ boucle
+// ------------------------------------------------------------------ loop
 
 fn tick(app: &AppHandle) {
     let prefs = app.state::<Background>().prefs();
     let now = Local::now();
     if app.state::<AppState>().is_unlocked() {
-        // La synchro d'abord : les rappels voient alors des connexions à jour.
+        // Sync first: the reminders then see up-to-date connections.
         if prefs.background_sync && sync_due(app, prefs.sync_hours) {
             tauri::async_runtime::block_on(sync_now(app, false));
         }
         if let Err(e) = reminders_unlocked(app, now, !prefs.reminders || quiet(now)) {
-            eprintln!("Thunes : rappels non calculés ({e})");
+            eprintln!("Thunes: reminders not computed ({e})");
         }
         if prefs.reminders && !quiet(now) {
             let open = app.state::<AppState>().current().map(|e| e.id);
@@ -565,8 +565,8 @@ fn tick(app: &AppHandle) {
     }
 }
 
-/// Mise en place au démarrage : icône, fenêtre cachée si lancé à l'ouverture
-/// de session, boucle d'arrière-plan.
+/// Setup at startup: icon, window hidden if launched at
+/// login, background loop.
 pub fn setup(app: &AppHandle) {
     apply_tray(app);
     let minimized = std::env::args().any(|a| a == MINIMIZED_ARG);
@@ -575,7 +575,7 @@ pub fn setup(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        // Laisse l'interface démarrer (et l'utilisateur déverrouiller) d'abord.
+        // Let the UI start (and the user unlock) first.
         std::thread::sleep(Duration::from_secs(45));
         loop {
             tick(&app);
@@ -584,7 +584,7 @@ pub fn setup(app: &AppHandle) {
     });
 }
 
-/// Après le déverrouillage : rappels du jour sans attendre le prochain passage.
+/// After unlocking: today's reminders without waiting for the next pass.
 pub fn after_unlock(app: &AppHandle) {
     app.state::<Background>().forget_days();
     let app = app.clone();
@@ -596,7 +596,7 @@ pub fn after_unlock(app: &AppHandle) {
     });
 }
 
-// ------------------------------------------------------------------ commandes
+// ------------------------------------------------------------------ commands
 
 #[derive(Serialize)]
 pub struct BackgroundView {
@@ -604,9 +604,9 @@ pub struct BackgroundView {
     autostart: bool,
     tray_available: bool,
     last_auto_sync: Option<String>,
-    /// Prochain jour où un rappel tombera (d'après l'agenda).
+    /// Next day a reminder will fall on (according to the schedule).
     next_reminder: Option<NaiveDate>,
-    /// Prochain rappel de chaque famille (connu une fois le coffre ouvert).
+    /// Next reminder of each family (known once the vault is open).
     next_by_family: std::collections::BTreeMap<Family, NaiveDate>,
 }
 
@@ -620,12 +620,12 @@ pub fn background_settings(app: AppHandle, bg: State<'_, Background>) -> Backgro
         last_auto_sync: bg
             .last_auto_sync
             .lock()
-            .expect("verrou empoisonné")
+            .expect("poisoned lock")
             .map(|d| d.to_rfc3339()),
         next_reminder: current_dir(&app)
             .map(|d| agenda_in(&d))
             .and_then(|a| a.dates.range(today..).next().copied()),
-        next_by_family: reminders::next_by_family(&bg.days.lock().expect("verrou empoisonné")),
+        next_by_family: reminders::next_by_family(&bg.days.lock().expect("poisoned lock")),
     }
 }
 
@@ -642,8 +642,8 @@ pub fn set_background_settings(
         hint_shown,
         ..prefs
     })?;
-    // Familles coupées ou rétablies : l'agenda du coffre verrouillé suit tout de suite.
-    let days = bg.days.lock().expect("verrou empoisonné").clone();
+    // Families muted or restored: the locked vault's schedule follows immediately.
+    let days = bg.days.lock().expect("poisoned lock").clone();
     if let (false, Some(dir)) = (days.is_empty(), app.state::<AppState>().vault_dir()) {
         let mut agenda = agenda_in(&dir);
         agenda.dates = reminders::agenda_dates(&days, &muted);
@@ -661,7 +661,7 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool> {
     Ok(al.is_enabled().unwrap_or(enabled))
 }
 
-/// Mode discret mémorisé (lu avant le mot de passe : rien de secret).
+/// Remembered discreet mode (read before the password: nothing secret).
 #[tauri::command(async)]
 pub fn discreet_mode(bg: State<'_, Background>) -> bool {
     bg.discreet.load(Ordering::SeqCst)
@@ -678,7 +678,7 @@ pub fn set_discreet_mode(bg: State<'_, Background>, on: bool) -> Result<()> {
     Ok(())
 }
 
-/// Notification d'essai, pour vérifier que le bureau les affiche.
+/// Test notification, to check that the desktop shows them.
 #[tauri::command(async)]
 pub fn test_reminder(app: AppHandle) {
     notify(

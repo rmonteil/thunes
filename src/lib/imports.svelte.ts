@@ -1,28 +1,28 @@
-// Imports en arrière-plan : la lecture des fichiers (PDF, scans passés à l'OCR,
-// relevés en masse, factures, avis d'opéré…) ne dépend plus de l'écran qui l'a
-// lancée. Elle continue quand on change de page, se voit sur la pastille « À faire »
-// (et dans sa rubrique « À reprendre ») et son résultat est rangé dans le coffre (file « à
-// vérifier » ou brouillon) dès qu'elle se termine. En revenant sur l'écran, on
-// retrouve sa progression ou ce qui a été lu, là où on l'avait laissé.
+// Background imports: reading files (PDFs, scans run through OCR,
+// bulk statements, invoices, trade confirmations…) no longer depends on the screen
+// that started it. It continues when changing page, shows on the "À faire" (to-do) badge
+// (and in its "À reprendre" section) and its result is stored in the vault ("to review"
+// queue or draft) as soon as it finishes. Returning to the screen, one finds
+// its progress or what was read, right where it was left.
 import { untrack } from "svelte";
 import { errorMessage } from "./api";
 import { refreshWork, resumeWork } from "./drafts.svelte";
 
 export interface ImportJob {
-  /** Même clé que le brouillon ou la file qu'il remplit : « payslips », « import-batch », « securities:12 »… */
+  /** Same key as the draft or queue it fills: "payslips", "import-batch", "securities:12"… */
   kind: string;
-  /** Ce qui est lu, en clair : « Bulletins de paie ». */
+  /** What is being read, in plain words: "Bulletins de paie". */
   label: string;
   done: number;
   total: number;
-  /** Fichier en cours de lecture. */
+  /** File currently being read. */
   current: string;
   phase: "lecture" | "prêt";
-  /** Résultat en une phrase, une fois fini : « 12 bulletins à vérifier ». */
+  /** One-sentence result, once finished: "12 bulletins à vérifier". */
   note: string;
-  /** Fichiers illisibles : « nom : raison ». */
+  /** Unreadable files: "name : reason". */
   errors: string[];
-  /** Résultat pour l'écran qui l'attend (ce qui est aussi rangé dans le coffre). */
+  /** Result for the screen waiting for it (which is also stored in the vault). */
   result: unknown;
 }
 
@@ -30,14 +30,14 @@ export const imports = $state<{ jobs: ImportJob[] }>({ jobs: [] });
 
 interface Host {
   match: (kind: string) => boolean;
-  /** Écrit tout de suite ce que l'écran garde en attente (frappe en cours), avant que le résultat ne soit rangé. */
+  /** Immediately writes what the screen holds pending (typing in progress), before the result is stored. */
   flush?: () => Promise<void>;
-  /** Le résultat est arrivé alors que l'écran est ouvert. */
+  /** The result arrived while the screen is open. */
   ready: (job: ImportJob) => void;
 }
 const hosts = new Set<Host>();
 
-/** Lecture ou résultat d'une sorte d'import (le plus récent). */
+/** Read or result of a kind of import (the most recent). */
 export function importJob(kind: string): ImportJob | undefined {
   return imports.jobs.find((j) => j.kind === kind);
 }
@@ -46,9 +46,9 @@ export function reading(kind: string): boolean {
 }
 
 /**
- * L'écran qui montre une sorte d'import s'abonne pendant qu'il est ouvert (à
- * appeler à l'initialisation du composant). Un résultat déjà arrivé pendant son
- * absence lui est rendu tout de suite.
+ * The screen showing a kind of import subscribes while it is open (to be
+ * called at component initialization). A result that arrived while it was
+ * away is handed over immediately.
  */
 export function hostImport(match: string | ((kind: string) => boolean), h: Omit<Host, "match">) {
   const host: Host = { match: typeof match === "string" ? (k) => k === match : match, ...h };
@@ -68,7 +68,7 @@ function deliver(host: Host, job: ImportJob) {
   host.ready(job);
 }
 
-/** Rappelé quand un import enregistre des données (rafraîchit les chiffres de l'application). */
+/** Called back when an import saves data (refreshes the app's figures). */
 let changed: () => void = () => {};
 export function onImportSaved(fn: () => void) {
   changed = fn;
@@ -80,29 +80,29 @@ export function importSaved() {
 export interface RunOptions<T, R> {
   kind: string;
   label: string;
-  /** Ce qu'il y a à lire : des fichiers, en général. */
+  /** What there is to read: files, usually. */
   items: T[];
   name?: (item: T) => string;
-  /** Lectures en parallèle (un scan prend quelques secondes à passer à l'OCR). */
+  /** Parallel reads (a scan takes a few seconds to go through OCR). */
   concurrency?: number;
   read: (item: T) => Promise<R[]>;
   /**
-   * Range le résultat dans le coffre (file à vérifier, brouillon) et dit en une
-   * phrase ce qu'il y a à faire. Tourne que l'écran soit ouvert ou non.
+   * Stores the result in the vault (queue to review, draft) and says in one
+   * sentence what there is to do. Runs whether the screen is open or not.
    */
   finish: (found: R[], errors: string[]) => Promise<{ note: string; result?: unknown }>;
 }
 
 /**
- * Lance une lecture qui survit au changement de page. Une seule à la fois par
- * sorte : les écrans désactivent leur bouton d'import pendant ce temps.
+ * Starts a read that survives page changes. Only one at a time per
+ * kind: screens disable their import button meanwhile.
  */
 export async function runImport<T, R>(o: RunOptions<T, R>): Promise<void> {
   if (reading(o.kind)) return;
   const name = o.name ?? ((x: T) => (x instanceof File ? x.name : ""));
   imports.jobs = imports.jobs.filter((j) => j.kind !== o.kind);
   imports.jobs.push({ kind: o.kind, label: o.label, done: 0, total: o.items.length, current: "", phase: "lecture", note: "", errors: [], result: undefined });
-  // L'objet réactif (proxy) : c'est lui que l'on fait avancer.
+  // The reactive object (proxy): that's the one we advance.
   const job = imports.jobs[imports.jobs.length - 1];
   const found: R[][] = o.items.map(() => []);
   const errors: string[] = [];
@@ -136,8 +136,8 @@ export async function runImport<T, R>(o: RunOptions<T, R>): Promise<void> {
   job.errors = errors;
   job.result = result;
   refreshWork();
-  // L'écran est (toujours ou de nouveau) ouvert : il reprend la main.
-  // Sinon le résultat reste dans « À faire › À reprendre » jusqu'à ce qu'on aille le voir.
+  // The screen is (still or again) open: it takes over.
+  // Otherwise the result stays in "À faire › À reprendre" until someone goes to see it.
   const now = [...hosts].filter((h) => h.match(o.kind));
   if (now.length) {
     imports.jobs = imports.jobs.filter((j) => j !== job);
@@ -145,12 +145,12 @@ export async function runImport<T, R>(o: RunOptions<T, R>): Promise<void> {
   }
 }
 
-/** Aller voir le résultat (ou la progression) : là où l'import a été lancé. */
+/** Go and see the result (or progress): where the import was started. */
 export function openImportJob(kind: string) {
   resumeWork(kind);
 }
 
-/** Oublie un résultat que l'on ne veut pas voir (il reste dans « À reprendre » s'il y a quelque chose à vérifier). */
+/** Forgets a result one doesn't want to see (it stays in "À reprendre" if there is something to review). */
 export function dismissImport(kind: string) {
   imports.jobs = imports.jobs.filter((j) => j.kind !== kind || j.phase === "lecture");
 }

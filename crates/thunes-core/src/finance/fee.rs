@@ -1,61 +1,65 @@
-//! Frais annuels d'un compte : **une seule estimation**, partagée par tous les
-//! écrans (Mes comptes, fiche du compte, « Ce qu'il manque », projections).
+//! Annual fees of an account: **a single estimate**, shared by every screen
+//! (My accounts, account page, "What's missing", projections).
 //!
-//! Ordre de priorité :
-//! 1. les frais saisis par l'utilisateur ;
-//! 2. le tarif « tout compris » de l'établissement (gestion pilotée : Yomoni…),
-//!    qui inclut déjà les frais des fonds ;
-//! 3. les frais moyens des lignes (frais courants des fonds pondérés par leur
-//!    valeur ; une action détenue en direct ne coûte rien chaque année), quand
-//!    tous les fonds ont des frais connus ;
-//! 4. le tarif habituel de l'établissement pour ce type de compte ;
-//! 5. la moyenne du marché pour ce type de compte.
+//! Priority order:
+//! 1. the fees entered by the user;
+//! 2. the institution's "all-in" price (managed portfolios: Yomoni…),
+//!    which already includes the funds' fees;
+//! 3. the average fees of the holdings (ongoing charges of the funds weighted
+//!    by their value; a directly held stock costs nothing each year), when
+//!    all funds have known fees;
+//! 4. the institution's usual price for this account type;
+//! 5. the market average for this account type.
 //!
-//! Les tarifs des établissements vivent ici et nulle part ailleurs : l'interface
-//! les demande au moteur (`typical`, `estimate`).
+//! Institution prices live here and nowhere else: the UI asks the engine
+//! for them (`typical`, `estimate`).
 
 use serde::Serialize;
 
 use crate::model::AccountKind;
 
-/// D'où vient le taux retenu.
+/// Where the chosen rate comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FeeSource {
-    /// Saisi par l'utilisateur.
-    Saisi,
-    /// Frais courants moyens des lignes (fonds et actions) du compte.
-    Lignes,
-    /// Tarif habituel de l'établissement.
-    Etablissement,
-    /// Moyenne du marché pour ce type de compte.
-    Defaut,
+    /// Entered by the user.
+    #[serde(rename = "saisi")]
+    Entered,
+    /// Average ongoing charges of the account's holdings (funds and stocks).
+    #[serde(rename = "lignes")]
+    Holdings,
+    /// Institution's usual price.
+    #[serde(rename = "etablissement")]
+    Institution,
+    /// Market average for this account type.
+    #[serde(rename = "defaut")]
+    Market,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FeeEstimate {
-    /// Fraction par an : 0.0075 = 0,75 %.
+    /// Fraction per year: 0.0075 = 0.75 %.
     pub rate: f64,
     pub source: FeeSource,
-    /// Phrase courte qui dit d'où vient le chiffre (« frais habituels chez BoursoBank »).
+    /// Short phrase saying where the figure comes from ("frais habituels chez BoursoBank").
     pub label: String,
-    /// Explication plus longue (aide « ? »), quand l'établissement en a une.
+    /// Longer explanation ("?" help), when the institution has one.
     pub note: Option<String>,
 }
 
 impl FeeEstimate {
-    /// Le taux n'a pas été saisi par l'utilisateur.
+    /// The rate was not entered by the user.
     pub fn estimated(&self) -> bool {
-        self.source != FeeSource::Saisi
+        self.source != FeeSource::Entered
     }
 }
 
-/// Tarif d'un établissement pour un type de compte.
+/// An institution's price for an account type.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tariff {
     pub rate: f64,
     pub note: &'static str,
-    /// Le tarif comprend déjà les frais des fonds (gestion pilotée).
+    /// The price already includes the funds' fees (managed portfolio).
     pub all_in: bool,
 }
 
@@ -83,7 +87,7 @@ const fn all_in(rate: f64, note: &'static str) -> Tariff {
     }
 }
 
-/// Ordres de grandeur fin 2026, à confirmer sur le relevé annuel de frais.
+/// Orders of magnitude as of late 2026, to be confirmed on the annual fee statement.
 const INSTITUTIONS: &[Institution] = &[
     Institution {
         name: "BoursoBank",
@@ -99,7 +103,7 @@ const INSTITUTIONS: &[Institution] = &[
                 ),
             ),
             (
-                AccountKind::AssuranceVie,
+                AccountKind::LifeInsurance,
                 t(
                     0.0075,
                     "Bourso Vie : environ 0,75 %/an de frais de gestion (fonds euros et unités de compte), plus les frais propres à chaque unité de compte (0,1 à 0,4 % pour un ETF, 1 à 2 % pour un fonds actif).",
@@ -118,7 +122,7 @@ const INSTITUTIONS: &[Institution] = &[
         name: "Yomoni",
         aliases: &["yomoni"],
         tariffs: &[
-            (AccountKind::AssuranceVie, all_in(0.016, YOMONI)),
+            (AccountKind::LifeInsurance, all_in(0.016, YOMONI)),
             (AccountKind::Per, all_in(0.016, YOMONI)),
             (
                 AccountKind::Pea,
@@ -145,7 +149,7 @@ fn institution(name: &str) -> Option<&'static Institution> {
         .find(|i| norm(i.name) == n || i.aliases.iter().any(|a| *a == n))
 }
 
-/// Tarif habituel d'un établissement pour ce type de compte, s'il est connu.
+/// An institution's usual price for this account type, if known.
 pub fn typical(institution_name: &str, kind: AccountKind) -> Option<(&'static str, Tariff)> {
     let i = institution(institution_name)?;
     i.tariffs
@@ -154,16 +158,16 @@ pub fn typical(institution_name: &str, kind: AccountKind) -> Option<(&'static st
         .map(|(_, t)| (i.name, *t))
 }
 
-/// Moyenne du marché quand on ne sait rien d'autre.
+/// Market average when nothing else is known.
 pub fn default_fee(kind: AccountKind) -> f64 {
     match kind {
-        // Frais de gestion sur unités de compte ~0,5 à 1 % + frais des fonds.
-        AccountKind::AssuranceVie => 0.0075,
+        // Management fees on unit-linked funds ~0.5 to 1 % + the funds' fees.
+        AccountKind::LifeInsurance => 0.0075,
         AccountKind::Per => 0.008,
-        // Courtier en ligne sans droits de garde, investi en ETF (frais courants 0,2 à 0,4 %).
+        // Online broker without custody fees, invested in ETFs (ongoing charges 0.2 to 0.4 %).
         AccountKind::Pea | AccountKind::PeaPme | AccountKind::Cto => 0.003,
-        // Fonds d'épargne salariale : frais courants moyens des FCPE.
-        AccountKind::EpargneSalariale => 0.006,
+        // Employee savings funds: average ongoing charges of FCPEs.
+        AccountKind::EmployeeSavings => 0.006,
         _ => 0.0,
     }
 }
@@ -174,8 +178,8 @@ fn pct(rate: f64) -> String {
     format!("{} %", s.replace('.', ","))
 }
 
-/// L'estimation unique. `entered` : frais saisis ; `lines` : frais moyens des
-/// lignes du compte (voir `Store::line_fees`).
+/// The single estimate. `entered`: fees entered by the user; `lines`: average
+/// fees of the account's holdings (see `Store::line_fees`).
 pub fn estimate(
     kind: AccountKind,
     institution_name: &str,
@@ -185,7 +189,7 @@ pub fn estimate(
     if let Some(rate) = entered {
         return FeeEstimate {
             rate,
-            source: FeeSource::Saisi,
+            source: FeeSource::Entered,
             label: "frais saisis".into(),
             note: None,
         };
@@ -193,7 +197,7 @@ pub fn estimate(
     let tariff = typical(institution_name, kind);
     let from_tariff = |(name, t): (&str, Tariff)| FeeEstimate {
         rate: t.rate,
-        source: FeeSource::Etablissement,
+        source: FeeSource::Institution,
         label: format!("frais habituels chez {name}"),
         note: Some(t.note.to_string()),
     };
@@ -203,7 +207,7 @@ pub fn estimate(
     if let Some(rate) = lines {
         return FeeEstimate {
             rate,
-            source: FeeSource::Lignes,
+            source: FeeSource::Holdings,
             label: "frais moyens des fonds de ce compte".into(),
             note: Some(format!(
                 "Moyenne des frais courants de tes fonds et ETF, pondérée par leur valeur ({}). Une action détenue en direct ne coûte rien chaque année. Ajoute les droits de garde de ta banque s'il y en a.",
@@ -216,14 +220,14 @@ pub fn estimate(
     }
     FeeEstimate {
         rate: default_fee(kind),
-        source: FeeSource::Defaut,
+        source: FeeSource::Market,
         label: "moyenne du marché".into(),
         note: None,
     }
 }
 
-/// Estimation pour un compte du coffre, d'après le profil (frais saisis) et
-/// les frais moyens de ses lignes.
+/// Estimate for a vault account, from the profile (entered fees) and the
+/// average fees of its holdings.
 pub fn for_account(
     account: &crate::model::Account,
     profile: &super::profile::FinanceProfile,
@@ -243,31 +247,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ordre_de_priorite() {
-        // Saisi d'abord.
+    fn priority_order() {
+        // Entered first.
         let e = estimate(AccountKind::Pea, "BoursoBank", Some(0.001), Some(0.0018));
-        assert_eq!((e.rate, e.source), (0.001, FeeSource::Saisi));
-        // Puis les lignes, avant le tarif de l'établissement.
+        assert_eq!((e.rate, e.source), (0.001, FeeSource::Entered));
+        // Then the holdings, before the institution's price.
         let e = estimate(AccountKind::Pea, "Boursorama", None, Some(0.0018));
-        assert_eq!((e.rate, e.source), (0.0018, FeeSource::Lignes));
-        // Puis l'établissement.
+        assert_eq!((e.rate, e.source), (0.0018, FeeSource::Holdings));
+        // Then the institution.
         let e = estimate(AccountKind::Pea, "boursobank", None, None);
-        assert_eq!((e.rate, e.source), (0.002, FeeSource::Etablissement));
+        assert_eq!((e.rate, e.source), (0.002, FeeSource::Institution));
         assert_eq!(e.label, "frais habituels chez BoursoBank");
-        // Puis la moyenne du marché.
+        // Then the market average.
         let e = estimate(AccountKind::Pea, "Fortuneo", None, None);
-        assert_eq!((e.rate, e.source), (0.003, FeeSource::Defaut));
+        assert_eq!((e.rate, e.source), (0.003, FeeSource::Market));
     }
 
     #[test]
-    fn un_tarif_tout_compris_passe_avant_les_lignes() {
-        // Yomoni facture la gestion en plus des ETF : les lignes seules sous-estimeraient.
+    fn all_in_price_takes_precedence_over_holdings() {
+        // Yomoni charges management on top of the ETFs: the holdings alone would underestimate.
         let e = estimate(AccountKind::Pea, "Yomoni", None, Some(0.002));
-        assert_eq!((e.rate, e.source), (0.016, FeeSource::Etablissement));
+        assert_eq!((e.rate, e.source), (0.016, FeeSource::Institution));
     }
 
     #[test]
-    fn pourcentage_lisible() {
+    fn readable_percentage() {
         assert_eq!(pct(0.0018), "0,18 %");
         assert_eq!(pct(0.002), "0,2 %");
         assert_eq!(pct(0.0075), "0,75 %");

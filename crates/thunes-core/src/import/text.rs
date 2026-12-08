@@ -1,11 +1,11 @@
-//! Petits outils de lecture : encodage, montants et dates « à la française ».
+//! Small reading helpers: encoding, amounts and dates "the French way".
 
 use chrono::NaiveDate;
 
 use crate::model::Cents;
 
-/// Décode un fichier texte : UTF-8 si possible, sinon Windows-1252 (encodage
-/// habituel des exports bancaires français). Retire l'éventuel BOM.
+/// Decodes a text file: UTF-8 if possible, otherwise Windows-1252 (the usual
+/// encoding of French bank exports). Strips the BOM if any.
 pub fn decode(bytes: &[u8]) -> String {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     match std::str::from_utf8(bytes) {
@@ -14,7 +14,7 @@ pub fn decode(bytes: &[u8]) -> String {
     }
 }
 
-/// Minuscules sans accents ni espaces superflus, pour comparer des intitulés.
+/// Lowercase without accents or extra spaces, to compare headings.
 pub fn normalize(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars().flat_map(char::to_lowercase) {
@@ -36,8 +36,8 @@ pub fn normalize(s: &str) -> String {
     out.trim_end().to_owned()
 }
 
-/// Lit un montant : « 1 234,56 », « -12.5 », « 1.234,56 € », « (45,00) », « 12,00- »…
-/// Ne passe jamais par un flottant.
+/// Reads an amount: "1 234,56", "-12.5", "1.234,56 €", "(45,00)", "12,00-"…
+/// Never goes through a float.
 pub fn parse_amount(raw: &str) -> Option<Cents> {
     let mut s: String = raw
         .chars()
@@ -73,8 +73,8 @@ pub fn parse_amount(raw: &str) -> Option<Cents> {
     {
         return None;
     }
-    // Séparateur décimal : le dernier des deux s'ils sont présents, sinon
-    // « , » ou « . » suivi d'au plus 2 chiffres (1.234 = mille deux cent trente-quatre).
+    // Decimal separator: the last of the two if both are present, otherwise
+    // "," or "." followed by at most 2 digits (1.234 = one thousand two hundred thirty-four).
     let last_comma = s.rfind(',');
     let last_dot = s.rfind('.');
     let decimal = match (last_comma, last_dot) {
@@ -127,11 +127,11 @@ const MONTHS: [&str; 12] = [
     "decembre",
 ];
 
-/// Lit une date isolée : 31/12/2026, 31/12/26, 2026-12-31, 31-12-2026, 31.12.2026,
-/// 20261231 (OFX, éventuellement suivi de l'heure), « 31 décembre 2026 ».
+/// Reads a standalone date: 31/12/2026, 31/12/26, 2026-12-31, 31-12-2026, 31.12.2026,
+/// 20261231 (OFX, possibly followed by the time), "31 décembre 2026".
 pub fn parse_date(raw: &str) -> Option<NaiveDate> {
     let s = raw.trim().trim_matches('"');
-    // année sur 2 chiffres : à traiter avant %Y, qui accepterait « 26 » comme l'an 26
+    // 2-digit year: to handle before %Y, which would accept "26" as the year 26
     if s.len() == 8
         && s.as_bytes()[5] == b'/'
         && let Ok(d) = NaiveDate::parse_from_str(s, "%d/%m/%y")
@@ -143,7 +143,7 @@ pub fn parse_date(raw: &str) -> Option<NaiveDate> {
             return Some(d);
         }
     }
-    // Date ISO suivie d'une heure (2026-12-31T00:00:00)
+    // ISO date followed by a time (2026-12-31T00:00:00)
     if s.len() > 10
         && s.as_bytes()[4] == b'-'
         && let Ok(d) = NaiveDate::parse_from_str(&s[..10], "%Y-%m-%d")
@@ -168,7 +168,7 @@ pub fn parse_date(raw: &str) -> Option<NaiveDate> {
     None
 }
 
-/// Toutes les dates trouvées dans une ligne de texte libre, avec leur position.
+/// All dates found in a line of free text, with their position.
 pub fn find_dates(line: &str) -> Vec<(usize, NaiveDate)> {
     let re = date_regex();
     re.find_iter(line)
@@ -176,13 +176,13 @@ pub fn find_dates(line: &str) -> Vec<(usize, NaiveDate)> {
         .collect()
 }
 
-/// Tous les montants « avec centimes » trouvés dans une ligne de texte libre.
+/// All amounts "with cents" found in a line of free text.
 pub fn find_amounts(line: &str) -> Vec<(usize, Cents)> {
     let re = amount_regex();
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(m) = re.find_at(line, at) {
-        // Un montant ne commence pas au milieu d'un nombre (« 2026 123,45 » ≠ « 026 123,45 »).
+        // An amount doesn't start in the middle of a number ("2026 123,45" ≠ "026 123,45").
         let glued = m.as_str().starts_with(|c: char| c.is_ascii_digit())
             && line[..m.start()].ends_with(|c: char| c.is_ascii_digit() || c == ',' || c == '.');
         if glued {
@@ -203,17 +203,17 @@ fn date_regex() -> &'static regex::Regex {
         regex::Regex::new(
             r"(?i)\b(\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}(?:er)?\s+(?:janv|f[ée]vr|mars|avr|mai|juin|juil|ao[uû]t|sept|oct|nov|d[ée]c)[a-zéû]*\.?\s+\d{4})\b",
         )
-        .expect("regex date")
+        .expect("date regex")
     })
 }
 
 fn amount_regex() -> &'static regex::Regex {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     RE.get_or_init(|| {
-        // 1 234,56 / 1.234,56 / 1234,56 / -12,00 — on exige les centimes pour ne
-        // pas confondre un montant avec un numéro de compte ou une année.
+        // 1 234,56 / 1.234,56 / 1234,56 / -12,00 — cents are required so as not to
+        // mistake an amount for an account number or a year.
         regex::Regex::new(r"[-+−]?\s?\d{1,3}(?:[ \u{a0}\u{202f}.]\d{3})*,\d{2}\b|[-+−]?\d+,\d{2}\b")
-            .expect("regex montant")
+            .expect("amount regex")
     })
 }
 

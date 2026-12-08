@@ -1,7 +1,7 @@
-// Glisser-déposer : sous Ubuntu, la fenêtre Tauri ne transmet que les chemins des
-// fichiers déposés. On vérifie que la zone sous le pointeur reçoit bien les fichiers
-// (lus côté Rust), que les formats refusés sont expliqués, et qu'un dépôt hors zone
-// part vers l'import.
+// Drag and drop: on Ubuntu, the Tauri window only passes the paths of the
+// dropped files. We check that the zone under the pointer does receive the files
+// (read on the Rust side), that rejected formats are explained, and that a drop outside
+// any zone goes to the import.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Handler = (ev: { payload: Record<string, unknown> }) => void;
@@ -27,7 +27,7 @@ import { drop, dropzone, filterNames, listenWindowDrops, setDropFallback } from 
 
 const wait = () => new Promise((r) => setTimeout(r, 0));
 
-describe("glisser-déposer", () => {
+describe("drag and drop", () => {
   let zoneEl: HTMLElement;
   let otherEl: HTMLElement;
   let got: File[][];
@@ -42,7 +42,7 @@ describe("glisser-déposer", () => {
     zoneEl.innerHTML = "<span>Dépose ici</span>";
     otherEl = document.body.appendChild(document.createElement("div"));
     action = dropzone(zoneEl, { accept: [".pdf"], multiple: true, label: "des bulletins", onFiles: (f) => got.push(f) });
-    // jsdom ne calcule pas la mise en page : on dit qui est sous le pointeur.
+    // jsdom does not compute layout: we tell it what is under the pointer.
     document.elementFromPoint = (x: number) => (x < 100 ? (zoneEl.firstChild as Element) : otherEl);
     zoneEl.getClientRects = () => [{}] as unknown as DOMRectList;
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
@@ -56,7 +56,7 @@ describe("glisser-déposer", () => {
     otherEl.remove();
   });
 
-  it("met la zone en surbrillance pendant le survol, puis lui remet les fichiers", async () => {
+  it("highlights the zone while hovering, then hands it the files", async () => {
     handler!({ payload: { type: "enter", paths: ["/home/r/bulletin.pdf"], position: { x: 10, y: 10 } } });
     expect(drop.dragging).toBe(true);
     expect(zoneEl.classList.contains("drop-over")).toBe(true);
@@ -72,7 +72,7 @@ describe("glisser-déposer", () => {
     expect(await got[0][0].text()).toBe("contenu");
   });
 
-  it("refuse un format inattendu en le disant, sans rien lire", async () => {
+  it("rejects an unexpected format and says so, without reading anything", async () => {
     handler!({ payload: { type: "drop", paths: ["/home/r/photo.jpg"], position: { x: 10, y: 10 } } });
     await wait();
     expect(got).toEqual([]);
@@ -80,7 +80,7 @@ describe("glisser-déposer", () => {
     expect(drop.message).toContain("photo.jpg");
   });
 
-  it("hors zone, envoie à l'import ce que la seule zone visible n'accepte pas", async () => {
+  it("outside a zone, sends to the import what the only visible zone does not accept", async () => {
     const toImport: File[][] = [];
     setDropFallback((f) => toImport.push(f));
     handler!({ payload: { type: "drop", paths: ["/home/r/releve.csv"], position: { x: 500, y: 10 } } });
@@ -89,16 +89,16 @@ describe("glisser-déposer", () => {
     expect(toImport[0].map((f) => f.name)).toEqual(["releve.csv"]);
   });
 
-  it("hors zone, la seule zone visible prend les fichiers qu'elle accepte", async () => {
+  it("outside a zone, the only visible zone takes the files it accepts", async () => {
     setDropFallback(() => {
-      throw new Error("ne devrait pas partir à l'import");
+      throw new Error("should not go to the import");
     });
     handler!({ payload: { type: "drop", paths: ["/home/r/bulletin.pdf"], position: { x: 500, y: 10 } } });
     await wait();
     expect(got[0].map((f) => f.name)).toEqual(["bulletin.pdf"]);
   });
 
-  it("le survol qui sort de la fenêtre efface la surbrillance", () => {
+  it("hovering out of the window clears the highlight", () => {
     handler!({ payload: { type: "over", position: { x: 10, y: 10 } } });
     expect(zoneEl.classList.contains("drop-over")).toBe(true);
     handler!({ payload: { type: "leave" } });
@@ -107,18 +107,18 @@ describe("glisser-déposer", () => {
   });
 });
 
-describe("filtre des formats", () => {
-  it("ne garde qu'un fichier quand la zone n'en prend qu'un", () => {
+describe("format filter", () => {
+  it("keeps only one file when the zone takes only one", () => {
     expect(filterNames({ accept: [".thunes"], onFiles: () => {} }, ["a.thunes", "b.thunes"])).toEqual(["a.thunes"]);
   });
-  it("accepte tout sans liste d'extensions", () => {
+  it("accepts everything without an extension list", () => {
     expect(filterNames({ multiple: true, onFiles: () => {} }, ["a.x", "b"])).toEqual(["a.x", "b"]);
   });
 });
 
-describe("lecture des octets", async () => {
+describe("reading bytes", async () => {
   const { toBytes } = await import("../lib/drop.svelte");
-  it("accepte ArrayBuffer, Uint8Array et tableau de nombres", () => {
+  it("accepts ArrayBuffer, Uint8Array and number array", () => {
     expect([...toBytes(new Uint8Array([37, 80]).buffer)]).toEqual([37, 80]);
     expect([...toBytes(new Uint8Array([1, 37, 80]).subarray(1))]).toEqual([37, 80]);
     expect([...toBytes([37, 80, 68, 70])]).toEqual([37, 80, 68, 70]);

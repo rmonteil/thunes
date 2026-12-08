@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Enveloppe ECharts minimale : rendu canvas, redimensionnement automatique,
-  // import à la carte et chargé au premier graphique (voir echarts.ts).
+  // Minimal ECharts wrapper: canvas rendering, automatic resizing,
+  // à-la-carte import loaded on the first chart (see echarts.ts).
   import { onMount } from "svelte";
   import type { ECharts, EChartsCoreOption } from "echarts/core";
   import { loadEcharts } from "./echarts";
@@ -12,13 +12,13 @@
     onClick,
   }: { option: EChartsCoreOption; height?: string; onClick?: (p: { dataIndex: number; seriesIndex: number; name: string }) => void } = $props();
 
-  // Description textuelle générée pour les lecteurs d'écran.
+  // Generated text description for screen readers.
   const withAria = (o: EChartsCoreOption): EChartsCoreOption => ({ aria: { enabled: true }, ...o });
 
   const prepared = (o: EChartsCoreOption) => (discreet.on ? (discreetChartOption(withAria(o)) as EChartsCoreOption) : withAria(o));
 
   let el: HTMLDivElement;
-  // $state : l'effet ci-dessous repart quand le graphique est prêt.
+  // $state: the effect below re-runs once the chart is ready.
   let chart = $state.raw<ECharts | undefined>();
 
   onMount(() => {

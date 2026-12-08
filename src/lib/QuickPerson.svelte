@@ -1,7 +1,7 @@
 <script lang="ts">
   import DateField from "./DateField.svelte";
-  // Ajout rapide d'une personne depuis la barre des filtres, sans quitter l'écran.
-  // Le minimum (prénom, lien, naissance) ; le reste se complète dans sa fiche.
+  // Quick add of a person from the filter bar, without leaving the screen.
+  // The minimum (first name, relation, birth); the rest is completed in their record.
   import { api, errorMessage, type NewPerson, type Relation } from "./api";
   import { openPerson } from "./nav.svelte";
   import { ageOf, loadPersons, people, RELATION_LABELS } from "./scope.svelte";
@@ -18,13 +18,13 @@
   let error = $state("");
   let added = $state<{ id: number; name: string } | null>(null);
   let nameInput: HTMLInputElement | undefined = $state();
-  // Curseur dans le prénom à l'ouverture et après chaque ajout (pour enchaîner).
+  // Cursor in the first name on opening and after each add (to chain entries).
   $effect(() => {
     if (open && nameInput && !saving) nameInput.focus();
   });
 
   const today = () => new Date().toISOString().slice(0, 10);
-  /** Vit sous ton toit, par défaut : conjoint(e) et enfants. */
+  /** Lives under your roof, by default: spouse and children. */
   const defaultHousehold = (r: Relation) => r === "conjoint" || r === "enfant";
   $effect(() => {
     if (!touchedHousehold) household = defaultHousehold(relation);

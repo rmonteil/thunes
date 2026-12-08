@@ -7,9 +7,9 @@
   import { openImport } from "./nav.svelte";
 
   /**
-   * Rapprochement d'un mois avec le relevé de la banque (moteur unique
-   * `thunes_core::reconcile`) : solde de début, opérations cochées, solde de fin.
-   * Affiché dans la fiche compte, sous la ligne du mois dans « Solde mois par mois ».
+   * Reconciliation of a month with the bank statement (single engine
+   * `thunes_core::reconcile`): opening balance, ticked transactions, closing balance.
+   * Shown in the account record, below the month's row in "Solde mois par mois".
    */
   let {
     accountId,
@@ -32,16 +32,16 @@
   let v = $state<ReconcileMonth | null>(null);
   let error = $state("");
   let busy = $state(false);
-  /** Champs saisis (texte) : null = valeur proposée par Thunes. */
+  /** Entered fields (text): null = value suggested by Thunes. */
   let openingText = $state("");
   let closingText = $state("");
   let openingTouched = $state(false);
-  /** « Non » à « Ton relevé indique-t-il … ? » : on montre la saisie. */
+  /** "Non" to "Ton relevé indique-t-il … ?": show the input. */
   let manual = $state(false);
   let showAll = $state(false);
   const SHOWN = 40;
 
-  /** Montant signé au centime (un écart se joue souvent à quelques centimes). */
+  /** Signed amount to the cent (a gap often comes down to a few cents). */
   const signedCents = (c: number) => (c > 0 ? "+" : "") + money(c);
   const euros = (c: number | null) => (c === null ? "" : (c / 100).toFixed(2).replace(".", ","));
 
@@ -103,7 +103,7 @@
     openingTouched = c !== null;
     save({ opening: c });
   }
-  /** Solde de fin proposé : début + opérations cochées (sinon le solde calculé par Thunes). */
+  /** Suggested closing balance: opening + ticked transactions (otherwise the balance computed by Thunes). */
   const proposed = $derived(v ? (v.expected_cents ?? v.thunes_closing_cents) : null);
   function sameAsThunes() {
     if (proposed === null) return;

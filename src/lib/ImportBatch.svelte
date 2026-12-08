@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Import en masse : des dizaines de relevés d'un coup. Chaque relevé (ou
-  // chaque compte d'un relevé multi-comptes) est contrôlé à part : ancien
-  // solde + opérations = nouveau solde, doublons écartés avec ce qui est déjà
-  // dans Thunes (imports et synchro bancaire) et entre relevés qui se chevauchent.
+  // Bulk import: dozens of statements at once. Each statement (or
+  // each account of a multi-account statement) is checked separately: opening
+  // balance + transactions = closing balance, duplicates set aside against what is already
+  // in Thunes (imports and bank sync) and between overlapping statements.
   import {
     api,
     errorMessage,
@@ -29,15 +29,15 @@
   interface Item {
     section: BatchSection;
     accountId: number;
-    /** Compte choisi à la main (sinon il suit les autres relevés du même numéro de compte). */
+    /** Account picked by hand (otherwise it follows the other statements with the same account number). */
     chosen: boolean;
     analysis: ImportAnalysis | null;
     include: boolean;
     open: boolean;
-    /** Déjà enregistré (sorti du brouillon). */
+    /** Already saved (out of the draft). */
     saved?: boolean;
   }
-  /** `fresh` : lu en arrière-plan, pas encore contrôlé (sa case suivra le contrôle). */
+  /** `fresh`: read in the background, not yet checked (its checkbox will follow the check). */
   type SavedItem = Pick<Item, "section" | "accountId" | "chosen" | "include"> & { fresh?: boolean };
   interface BatchDraft {
     items: SavedItem[];
@@ -51,11 +51,11 @@
   let progress = $state({ done: 0, total: 0, phase: "lecture" as "lecture" | "analyse" | "enregistrement" | "fini" });
   let error = $state("");
   let acceptErrors = $state(false);
-  /** Comptes à créer, par numéro de compte trouvé dans les relevés. */
+  /** Accounts to create, by account number found in the statements. */
   let newAccounts = $state<Record<string, { name: string; institution: string; kind: AccountKind }>>({});
 
-  // Brouillon : relevés lus, comptes choisis, cases cochées. Repris à la réouverture ;
-  // les relevés déjà enregistrés en sortent au fur et à mesure.
+  // Draft: statements read, accounts chosen, boxes ticked. Restored on reopening;
+  // statements already saved leave it as they go.
   const remaining = $derived(items.filter((it) => !it.saved));
   const keeper = new DraftKeeper<BatchDraft>({
     kind: "import-batch",
@@ -74,7 +74,7 @@
     paused: () => progress.phase === "lecture",
   });
   const itemKey = (s: BatchSection) => `${s.file_hash}#${s.index}`;
-  /** Relevés repris du brouillon, avant leur première analyse. */
+  /** Statements restored from the draft, before their first analysis. */
   const restored = new Set<string>();
 
   async function abandon() {
@@ -84,9 +84,9 @@
 
   const groupKey = (s: BatchSection) => s.parsed.account_hint ?? `${s.parsed.institution ?? "?"}#${s.file_name}#${s.index}`;
 
-  // La lecture des fichiers se fait hors de l'écran (imports.svelte.ts) : on peut
-  // changer de page, elle continue, et les relevés lus sont ajoutés au brouillon.
-  // L'écran (ouvert ou rouvert plus tard) repart toujours de ce brouillon.
+  // Files are read off-screen (imports.svelte.ts): you can
+  // change page, it keeps going, and the statements read are added to the draft.
+  // The screen (open, or reopened later) always starts again from this draft.
   const job = $derived(importJob("import-batch"));
   $effect(() => {
     if (job?.phase === "lecture") progress = { done: job.done, total: job.total, phase: "lecture" };
@@ -117,7 +117,7 @@
         const known = new Set(saved.map((it) => itemKey(it.section)));
         let added = 0;
         for (const s of sections) {
-          // Relevé déjà dans le brouillon : on garde ses choix.
+          // Statement already in the draft: keep its choices.
           if (known.has(itemKey(s))) continue;
           known.add(itemKey(s));
           saved.push({ section: s, accountId: s.account_id ?? NEW, chosen: false, include: true, fresh: true });
@@ -157,7 +157,7 @@
       newAccounts = draft.data.newAccounts ?? {};
       acceptErrors = draft.data.acceptErrors ?? false;
     }
-    // Les relevés d'un même numéro de compte suivent le premier compte reconnu.
+    // Statements with the same account number follow the first recognised account.
     for (const it of read) {
       if (it.accountId !== NEW || it.chosen) continue;
       const twin = read.find((o) => o.accountId !== NEW && groupKey(o.section) === groupKey(it.section));
@@ -201,8 +201,8 @@
       res.forEach((a, i) => {
         const before = items[i].analysis;
         items[i].analysis = a;
-        // Un relevé en erreur ou sans rien de neuf n'est pas coché d'office ;
-        // un relevé repris d'un brouillon garde sa case, sauf s'il n'a plus rien de neuf.
+        // A statement with an error or with nothing new is not ticked by default;
+        // a statement restored from a draft keeps its checkbox, unless it has nothing new anymore.
         const useful = a.new_operations > 0 || a.valuations.some((v) => v.selected && !sameAsExisting(v));
         if (before || !restored.has(itemKey(items[i].section))) items[i].include = !hasError(a) && useful;
         else items[i].include = items[i].include && useful;
@@ -218,7 +218,7 @@
     const k = groupKey(items[i].section);
     items[i].accountId = value;
     items[i].chosen = true;
-    // Même numéro de compte : même destination, sauf choix explicite.
+    // Same account number: same destination, unless explicitly chosen.
     for (const it of items) if (!it.chosen && groupKey(it.section) === k) it.accountId = value;
     if (value === NEW && !newAccounts[k]) {
       const p = items[i].section.parsed;
@@ -289,7 +289,7 @@
       onDone(`${saved} relevé(s) enregistré(s) : ${ops} opération(s) et ${vals} valeur(s) ajoutées.`);
     } catch (e) {
       error = `${errorMessage(e)} (${saved} relevé(s) déjà enregistré(s), annulables dans l'historique des imports ; les autres restent en brouillon)`;
-      // Les relevés enregistrés quittent la liste ; un compte créé sert aux suivants.
+      // Saved statements leave the list; a created account is used for the following ones.
       for (const it of items) if (!it.saved && it.accountId === NEW && created[groupKey(it.section)]) it.accountId = created[groupKey(it.section)];
       items = items.filter((it) => !it.saved);
       progress = { ...progress, phase: "fini" };

@@ -1,4 +1,4 @@
-//! Stockage de l'historique crypto et des cours.
+//! Storage of crypto history and prices.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{OptionalExtension, Row, params};
@@ -13,24 +13,24 @@ use crate::model::Cents;
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct CryptoSave {
     pub added: usize,
-    /// Déjà présentes (même identifiant ou même empreinte).
+    /// Already present (same identifier or same fingerprint).
     pub duplicates: usize,
-    /// Opérations lues par l'API remplacées par celles du fichier sur la même période.
+    /// Transactions read via the API replaced by those from the file over the same period.
     pub replaced: usize,
 }
 
-/// Informations d'un compte crypto pour le formulaire 3916-bis.
+/// Crypto account details for form 3916-bis.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct PlatformInfo {
     pub platform: String,
-    /// Raison sociale et pays de l'entité qui tient le compte.
+    /// Company name and country of the entity holding the account.
     #[serde(default)]
     pub entity: String,
     #[serde(default)]
     pub address: String,
     #[serde(default)]
     pub country: String,
-    /// Identifiant ou e-mail du compte.
+    /// Account identifier or e-mail.
     #[serde(default)]
     pub account_ref: String,
     #[serde(default)]
@@ -72,8 +72,8 @@ fn tx_from_row(r: &Row<'_>) -> rusqlite::Result<Tx> {
 const TX_SELECT: &str = "SELECT id, platform, source, external_id, ts, kind, legs, eur_cents, label, class, acq_cents, portfolio_cents, note FROM crypto_txs";
 
 impl Store {
-    /// Enregistre des opérations. Un fichier fait foi sur sa période : les opérations
-    /// lues par l'API sur cette période sont remplacées. L'API ne complète qu'après.
+    /// Saves transactions. A file is authoritative over its period: transactions
+    /// read via the API over that period are replaced. The API only fills in after it.
     pub fn save_crypto_txs(
         &self,
         platform: &str,
@@ -90,10 +90,10 @@ impl Store {
             [platform],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        // Précisions de l'utilisateur sur des opérations d'exports partiels remplacées par le relevé complet.
+        // User details on transactions from partial exports replaced by the complete statement.
         let mut carried: Vec<Tx> = Vec::new();
-        // Achats par carte lus ailleurs (historique « Acheter des cryptos », API) : ils donnent
-        // le montant payé que le relevé complet n'a pas.
+        // Card purchases read elsewhere (« Acheter des cryptos » history, API): they give
+        // the amount paid that the complete statement lacks.
         let mut paid_buys: Vec<(DateTime<Utc>, Vec<Leg>, Option<Cents>)> = Vec::new();
         let is_paid_buy = |kind: TxKind, legs: &[Leg]| {
             kind == TxKind::Buy
@@ -110,9 +110,9 @@ impl Store {
                 "DELETE FROM crypto_txs WHERE platform = ?1 AND source = 'api' AND ts >= ?2 AND ts <= ?3",
                 params![platform, fmt(&lo), fmt(&hi)],
             )?;
-            // Un export complet fait foi sur sa période : ce qu'un export précédent avait lu
-            // et qu'il ne contient plus (lecture corrigée depuis) disparaît. Les opérations
-            // gardées conservent leurs précisions (classement, prix d'acquisition).
+            // A complete export is authoritative over its period: what a previous export had read
+            // and it no longer contains (parsing fixed since) disappears. Transactions
+            // that are kept retain their details (classification, acquisition price).
             let ids: std::collections::HashSet<&str> =
                 txs.iter().map(|t| t.external_id.as_str()).collect();
             let old: Vec<(i64, String)> = self
@@ -127,10 +127,10 @@ impl Store {
                         .execute("DELETE FROM crypto_txs WHERE id = ?1", [id])?;
                 }
             }
-            // Le relevé complet fait aussi foi face aux exports partiels (conversions, trades,
-            // dépôts…) : Binance n'y écrit pas toujours la même seconde ni le même découpage
-            // (un ordre en plusieurs exécutions), donc l'empreinte ne suffit pas à reconnaître
-            // un doublon, et une opération comptée deux fois fausse les quantités.
+            // The complete statement is also authoritative over partial exports (conversions, trades,
+            // deposits…): Binance does not always write the same second or the same split
+            // there (one order in several fills), so the fingerprint is not enough to recognize
+            // a duplicate, and a transaction counted twice skews the quantities.
             let partial: Vec<Tx> = self
                 .conn
                 .prepare(&format!(
@@ -154,9 +154,9 @@ impl Store {
                 }
             }
         }
-        // Un dépôt ou un retrait lu dans deux exports (relevé, historique des dépôts, API)
-        // n'a pas toujours la même heure : même quantité à quelques heures près = doublon.
-        // Seulement face aux opérations déjà là : deux dépôts identiques d'un même fichier restent deux.
+        // A deposit or withdrawal read in two exports (statement, deposit history, API)
+        // does not always have the same time: same quantity within a few hours = duplicate.
+        // Only against transactions already present: two identical deposits in the same file stay two.
         let before: i64 =
             self.conn
                 .query_row("SELECT COALESCE(MAX(id), 0) FROM crypto_txs", [], |r| {
@@ -174,7 +174,7 @@ impl Store {
         )?;
         for t in txs {
             let ts = fmt(&t.ts);
-            // API, ou export partiel, sur la période d'un relevé complet : déjà dans le relevé.
+            // API, or partial export, over the period of a complete statement: already in the statement.
             let covered = match source {
                 "api" => csv_until.as_deref().is_some_and(|u| ts.as_str() <= u),
                 "csv_partiel" => {
@@ -191,8 +191,8 @@ impl Store {
                 continue;
             }
             let fp = fingerprint(platform, t.ts, &t.legs);
-            // Seulement face aux opérations déjà là : deux exécutions identiques d'un même
-            // ordre, dans un même fichier, restent deux (le réimport, lui, bute sur l'identifiant).
+            // Only against transactions already present: two identical fills of the same
+            // order, in the same file, stay two (a reimport, on the other hand, hits the identifier).
             if exists_fp.exists(params![&fp, before])? {
                 out.duplicates += 1;
                 continue;
@@ -242,9 +242,9 @@ impl Store {
         Ok(out)
     }
 
-    /// Le relevé Binance écrit un achat par carte (« Buy Crypto With Fiat ») sans le
-    /// montant payé. Un achat lu ailleurs (même actif, même quantité à 1 % près, à
-    /// quelques heures près) le complète : jambes et montant en euros.
+    /// The Binance statement writes a card purchase (« Buy Crypto With Fiat ») without the
+    /// amount paid. A purchase read elsewhere (same asset, same quantity within 1 %, within
+    /// a few hours) completes it: legs and amount in euros.
     fn fill_buy_amounts(
         &self,
         platform: &str,
@@ -285,9 +285,9 @@ impl Store {
         Ok(())
     }
 
-    /// Reporte le classement d'un envoi ou d'une réception (portefeuille à moi, don,
-    /// prix d'acquisition…) sur la même opération lue dans le relevé complet :
-    /// même type, même actif, quantité proche, à quelques heures près.
+    /// Carries over the classification of a send or receive (own wallet, gift,
+    /// acquisition price…) to the same transaction read in the complete statement:
+    /// same type, same asset, close quantity, within a few hours.
     fn carry_reviews(&self, platform: &str, carried: &[Tx]) -> Result<()> {
         if carried.is_empty() {
             return Ok(());
@@ -335,7 +335,7 @@ impl Store {
             .ok_or(Error::NotFound)
     }
 
-    /// Ce que l'utilisateur précise sur une opération.
+    /// What the user specifies about a transaction.
     pub fn set_crypto_tx_review(
         &self,
         id: i64,
@@ -357,14 +357,14 @@ impl Store {
         Ok(())
     }
 
-    /// Efface l'historique d'une plateforme (pour le réimporter proprement).
+    /// Deletes a platform's history (to reimport it cleanly).
     pub fn delete_crypto_platform(&self, platform: &str) -> Result<usize> {
         Ok(self
             .conn
             .execute("DELETE FROM crypto_txs WHERE platform = ?1", [platform])?)
     }
 
-    /// Plus ancienne et plus récente opération d'une plateforme, par source.
+    /// Oldest and most recent transaction of a platform, by source.
     pub fn crypto_range(
         &self,
         platform: &str,
@@ -385,7 +385,7 @@ impl Store {
         })
     }
 
-    // ----------------------------------------------------------------- cours
+    // ----------------------------------------------------------------- prices
 
     pub fn crypto_prices(&self) -> Result<Prices> {
         let mut prices = Prices::new();
@@ -408,8 +408,8 @@ impl Store {
         Ok(prices)
     }
 
-    /// Enregistre des cours. Un cours saisi à la main n'est jamais remplacé ;
-    /// un cours de marché remplace celui tiré d'une opération.
+    /// Saves prices. A manually entered price is never replaced;
+    /// a market price replaces one derived from a transaction.
     pub fn save_crypto_prices(
         &self,
         asset: &str,
@@ -435,7 +435,7 @@ impl Store {
         Ok(n)
     }
 
-    // ------------------------------------------------------- comptes (3916-bis)
+    // ------------------------------------------------------- accounts (3916-bis)
 
     pub fn crypto_platforms(&self) -> Result<Vec<PlatformInfo>> {
         Ok(self
@@ -452,7 +452,7 @@ impl Store {
         self.set_setting(PLATFORMS_KEY, &serde_json::to_string(&all).expect("JSON"))
     }
 
-    /// Retire les valeurs reconstituées d'un compte (avant de les recalculer).
+    /// Removes the reconstructed values of an account (before recomputing them).
     pub fn delete_valuations_from_source(&self, account_id: i64, source: &str) -> Result<usize> {
         Ok(self.conn.execute(
             "DELETE FROM valuations WHERE account_id = ?1 AND source = ?2",
@@ -460,7 +460,7 @@ impl Store {
         )?)
     }
 
-    /// Fixe le cumul versé sur la valeur la plus récente d'un compte.
+    /// Sets the cumulative deposits on the most recent value of an account.
     pub fn set_latest_invested(&self, account_id: i64, invested_cents: Cents) -> Result<()> {
         self.conn.execute(
             "UPDATE valuations SET invested_cents = ?2
@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn partial_export_keeps_api_and_merges_same_deposit() {
         let s = Store::in_memory().unwrap();
-        // Relevé complet : un dépôt et un achat.
+        // Complete statement: one deposit and one buy.
         s.save_crypto_txs(
             "binance",
             "csv",
@@ -511,7 +511,7 @@ mod tests {
             ],
         )
         .unwrap();
-        // Historique des dépôts : même dépôt, heure un peu différente ; deux dépôts identiques nouveaux.
+        // Deposit history: same deposit, slightly different time; two new identical deposits.
         let r = s
             .save_crypto_txs(
                 "binance",
@@ -524,7 +524,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!((r.added, r.duplicates, r.replaced), (2, 1, 0));
-        // Avant la fin du relevé complet : ignoré ; après : ajouté, même si un export partiel va plus loin.
+        // Before the end of the complete statement: ignored; after: added, even if a partial export goes further.
         assert_eq!(
             s.save_crypto_txs("binance", "api", &[t("2021-05-15T10:00:00Z", 0.3, "api-1")])
                 .unwrap()
@@ -550,8 +550,8 @@ mod tests {
             let src = if f.complete { "csv" } else { "csv_partiel" };
             s.save_crypto_txs("binance", src, &f.txs).unwrap()
         };
-        // Exports partiels d'abord : un retrait classé par l'utilisateur, et un ordre
-        // XLM/BTC exécuté en deux fois, une seconde avant ce que dit le relevé.
+        // Partial exports first: a withdrawal classified by the user, and an XLM/BTC
+        // order filled in two parts, one second before what the statement says.
         save(
             "Durée,Jeton,Réseau,Montant,Frais,Adresse,ID de transaction,Statut\n\
 2021-06-01 08:00:00,BTC,BTC,0.004,0.0001,bc1q,dd44,Completed\n",
@@ -566,7 +566,7 @@ mod tests {
 2021-05-10 09:59:59,XLMBTC,BUY,0.00001,300XLM,0.003BTC,0.3XLM\n",
             "trades.csv",
         );
-        // Puis le relevé complet.
+        // Then the complete statement.
         let r = save(
             "User_ID,UTC_Time,Account,Operation,Coin,Change,Remark\n\
 1,2021-05-03 10:51:00,Spot,Deposit,BTC,0.01473475,\n\
@@ -581,13 +581,13 @@ mod tests {
         let txs = s.list_crypto_txs().unwrap();
         assert_eq!(txs.len(), 4);
         assert!(txs.iter().all(|t| t.source == "csv"));
-        // Le classement du retrait est gardé.
+        // The withdrawal's classification is kept.
         let w = txs
             .iter()
             .find(|t| t.ts.to_rfc3339().starts_with("2021-06-01"))
             .unwrap();
         assert_eq!((w.class, w.note.as_str()), (Class::Own, "Ledger"));
-        // Plus de BTC « sortis sans entrée connue ».
+        // No more BTC « sortis sans entrée connue » (left without a known entry).
         let today = "2026-12-06".parse().unwrap();
         let report = tax::analyze(&txs, &Prices::default(), today);
         assert!(
@@ -595,7 +595,7 @@ mod tests {
             "{:?}",
             report.issues
         );
-        // Un export partiel réimporté ensuite sur la période du relevé n'ajoute rien.
+        // A partial export reimported afterwards over the statement's period adds nothing.
         let again = save(
             "Date(UTC),Pair,Side,Price,Executed,Amount,Fee\n\
 2021-05-10 09:59:59,XLMBTC,BUY,0.00001,300XLM,0.003BTC,0.3XLM\n",
@@ -613,7 +613,7 @@ mod tests {
             let src = if f.complete { "csv" } else { "csv_partiel" };
             s.save_crypto_txs("binance", src, &f.txs).unwrap()
         };
-        // Relevé français réel (anonymisé) : l'achat par carte n'a que la ligne BTC.
+        // Real French statement (anonymized): the card purchase only has the BTC line.
         save(
             "\u{feff}Identifiant utilisateur,Durée,Compte,Opération,Jeton,Change,Remarque\n\
 1,2021-05-03 10:51:09,Spot,Deposit,BTC,0.01473475,\n\
@@ -647,7 +647,7 @@ mod tests {
                 .iter()
                 .any(|i| i.code == "buy_price_estimated")
         );
-        // L'historique « Acheter des cryptos » donne ensuite le montant payé.
+        // The « Acheter des cryptos » history then gives the amount paid.
         let r = save(
             "Date(UTC),Method,Amount,Price,Fees,Final Amount,Status,Transaction ID\n\
 2024-03-05 09:48:00,Card,500.00 EUR,61000 EUR/BTC,9.90 EUR,0.00781293 BTC,Completed,x1\n",
@@ -672,7 +672,7 @@ mod tests {
             t("2024-06-01T10:00:00Z", 0.002, "api-2"),
         ];
         assert_eq!(s.save_crypto_txs("binance", "api", &api).unwrap().added, 2);
-        // Le fichier couvre jusqu'au 1er mars : remplace api-1, garde api-2.
+        // The file covers up to 1 March: replaces api-1, keeps api-2.
         let csv = vec![
             t("2024-01-01T10:00:00Z", 0.001, "csv-1"),
             t("2024-03-01T10:00:00Z", 0.003, "csv-2"),
@@ -687,9 +687,9 @@ mod tests {
             }
         );
         assert_eq!(s.list_crypto_txs().unwrap().len(), 3);
-        // Réimport du même fichier : rien de neuf.
+        // Reimporting the same file: nothing new.
         assert_eq!(s.save_crypto_txs("binance", "csv", &csv).unwrap().added, 0);
-        // L'API ne réécrit pas la période du fichier.
+        // The API does not rewrite the file's period.
         assert_eq!(
             s.save_crypto_txs(
                 "binance",

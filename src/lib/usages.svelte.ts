@@ -1,7 +1,7 @@
-// « Ce qui te concerne » : demandé au premier lancement (et une fois aux coffres
-// déjà remplis), modifiable dans Réglages › Préférences. Le menu, le bouton
-// « + Ajouter », le plan d'épargne et les projections masquent ce qui ne sert pas.
-// Rangé dans le coffre chiffré (commande `usages`), pas dans le navigateur.
+// "Ce qui te concerne" (what applies to you): asked at first launch (and once for
+// already-filled vaults), editable in Réglages › Préférences. The menu, the
+// "+ Ajouter" button, the savings plan and the projections hide what is not used.
+// Stored in the encrypted vault (`usages` command), not in the browser.
 import { api, type Account, type AccountKind, type Person } from "./api";
 
 export type Usage = "placements" | "immobilier" | "location" | "crypto" | "salarie" | "independant" | "retraite" | "couple" | "enfants";
@@ -12,7 +12,7 @@ export interface UsageInfo {
   hint: string;
 }
 
-/** Comptes courants, livrets, budget et projets servent à tout le monde : ils ne se cochent pas. */
+/** Current accounts, savings accounts (livrets), budget and projects are for everyone: they are not checkable. */
 export const USAGE_LIST: UsageInfo[] = [
   { id: "placements", label: "Des placements", hint: "PEA, compte-titres, assurance vie, PER, épargne salariale" },
   { id: "immobilier", label: "De l'immobilier", hint: "Ta résidence, une maison de famille, un crédit immobilier" },
@@ -25,7 +25,7 @@ export const USAGE_LIST: UsageInfo[] = [
   { id: "enfants", label: "J'ai des enfants ou petits-enfants", hint: "Leurs livrets, les donations, ce qu'ils recevraient" },
 ];
 
-/** `list` vaut null tant que la question n'a jamais été posée : tout est montré. */
+/** `list` is null as long as the question has never been asked: everything is shown. */
 export const usages = $state<{ list: Usage[] | null; loaded: boolean }>({ list: null, loaded: false });
 
 export async function loadUsages(): Promise<void> {
@@ -42,19 +42,19 @@ export async function saveUsages(list: Usage[]): Promise<void> {
   await api.setUsages(list);
 }
 
-/** Vrai si l'usage est coché, ou si la question n'a jamais été posée. */
+/** True if the usage is checked, or if the question has never been asked. */
 export function uses(u: Usage): boolean {
   return usages.list === null || usages.list.includes(u);
 }
 
-const PLACEMENTS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale"];
+const INVESTMENT_KINDS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale"];
 
-/** Ce que les données disent déjà : sert à pré-cocher la question pour un coffre rempli. */
+/** What the data already tells: used to pre-check the question for a filled vault. */
 export function detectUsages(accounts: Account[], persons: Person[], incomeKinds: string[] = []): Usage[] {
   const live = accounts.filter((a) => !a.archived);
   const has = (...k: AccountKind[]) => live.some((a) => k.includes(a.kind));
   const out: Usage[] = [];
-  if (has(...PLACEMENTS)) out.push("placements");
+  if (has(...INVESTMENT_KINDS)) out.push("placements");
   if (has("immobilier", "credit")) out.push("immobilier");
   if (has("scpi") || incomeKinds.includes("loyers")) out.push("location");
   if (has("crypto")) out.push("crypto");

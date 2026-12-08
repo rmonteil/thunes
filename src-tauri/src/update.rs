@@ -1,16 +1,16 @@
-//! Mise à jour intégrée (module officiel `tauri-plugin-updater`).
+//! Built-in updates (official `tauri-plugin-updater` module).
 //!
-//! La CI publie chaque version signée sur GitHub Releases avec un `latest.json`.
-//! Au démarrage (coffre ouvert, quelques secondes après), l'interface demande
-//! `update_check` ; si une version plus récente existe, elle le dit
-//! discrètement. Rien n'est téléchargé ni installé sans le clic de
-//! l'utilisateur sur « Mettre à jour et redémarrer » (`update_install`).
+//! CI publishes every signed release on GitHub Releases with a `latest.json`.
+//! At startup (vault unlocked, a few seconds later), the UI calls
+//! `update_check`; if a newer version exists, it says so
+//! discreetly. Nothing is downloaded or installed until the user
+//! clicks « Mettre à jour et redémarrer » (`update_install`).
 //!
-//! Sous Ubuntu, le paquet .deb est installé par `dpkg -i` via `pkexec` : Ubuntu
-//! demande le mot de passe de session. Sous Windows, l'installeur NSIS (pour
-//! l'utilisateur seul, sans droits d'administrateur) se lance en mode
-//! « passif » et relance Thunes. Sous macOS, l'app (.app) est remplacée sur place. La signature (minisign) est vérifiée
-//! avant toute installation avec la clé publique de `tauri.conf.json`.
+//! On Ubuntu, the .deb package is installed by `dpkg -i` via `pkexec`: Ubuntu
+//! asks for the session password. On Windows, the NSIS installer (per-user,
+//! no administrator rights) runs in "passive"
+//! mode and relaunches Thunes. On macOS, the app (.app) is replaced in place. The signature (minisign) is verified
+//! before any installation with the public key from `tauri.conf.json`.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,7 +25,7 @@ use crate::background::Background;
 
 #[derive(Default)]
 pub struct Updates {
-    /// Version trouvée au dernier contrôle, prête à installer.
+    /// Version found at the last check, ready to install.
     pending: Mutex<Option<Update>>,
     installing: AtomicBool,
 }
@@ -33,7 +33,7 @@ pub struct Updates {
 #[derive(Serialize)]
 pub struct Available {
     version: String,
-    /// Nouveautés publiées avec la version (texte brut).
+    /// Release notes published with the version (plain text).
     notes: Option<String>,
     date: Option<String>,
 }
@@ -42,7 +42,7 @@ pub struct Available {
 pub struct UpdateCheck {
     current: String,
     available: Option<Available>,
-    /// Contrôle automatique coupé dans les Préférences (rien n'a été demandé).
+    /// Automatic check turned off in Preferences (nothing was requested).
     disabled: bool,
 }
 
@@ -56,8 +56,8 @@ fn err(e: impl std::fmt::Display) -> Error {
     Error::Invalid(format!("Mise à jour impossible : {e}"))
 }
 
-/// Cherche une nouvelle version. `manual` : demandé depuis les Préférences
-/// (ignore l'interrupteur « vérifier au démarrage »).
+/// Looks for a new version. `manual`: requested from Preferences
+/// (ignores the « vérifier au démarrage » toggle).
 #[tauri::command]
 pub async fn update_check(
     app: AppHandle,
@@ -82,7 +82,7 @@ pub async fn update_check(
         .await;
     let found = match found {
         Ok(f) => f,
-        // Hors ligne au démarrage : silence ; demandé à la main : on le dit.
+        // Offline at startup: stay silent; requested manually: report it.
         Err(e) if manual => return Err(err(e)),
         Err(_) => None,
     };
@@ -91,7 +91,7 @@ pub async fn update_check(
         notes: u.body.clone().filter(|b| !b.trim().is_empty()),
         date: u.date.map(|d| d.to_string()),
     });
-    *updates.pending.lock().expect("verrou empoisonné") = found;
+    *updates.pending.lock().expect("poisoned lock") = found;
     Ok(UpdateCheck {
         current,
         available,
@@ -99,14 +99,14 @@ pub async fn update_check(
     })
 }
 
-/// Télécharge, vérifie la signature, installe puis redémarre Thunes.
-/// Progression : évènement `update-progress` { downloaded, total }.
+/// Downloads, verifies the signature, installs, then restarts Thunes.
+/// Progress: `update-progress` event { downloaded, total }.
 #[tauri::command]
 pub async fn update_install(app: AppHandle, updates: State<'_, Updates>) -> Result<()> {
     let update = updates
         .pending
         .lock()
-        .expect("verrou empoisonné")
+        .expect("poisoned lock")
         .clone()
         .ok_or_else(|| {
             Error::Invalid("Aucune mise à jour en attente : vérifie à nouveau.".into())

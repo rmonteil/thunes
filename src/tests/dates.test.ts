@@ -1,4 +1,4 @@
-// Dates à la française, quelle que soit la langue du système (audit UX v7, R8).
+// French-style dates, whatever the system language (UX audit v7, R8).
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it } from "vitest";
 import DateField from "../lib/DateField.svelte";
@@ -11,8 +11,8 @@ const iso = (s: string) => {
   return r && "iso" in r ? r.iso : r && "error" in r ? `!${r.error}` : null;
 };
 
-describe("lecture d'une date", () => {
-  it("accepte les écritures courantes", () => {
+describe("parsing a date", () => {
+  it("accepts common spellings", () => {
     expect(iso("21/09/2012")).toBe("2012-09-21");
     expect(iso("21-9-12")).toBe("2012-09-21");
     expect(iso("21.09.2012")).toBe("2012-09-21");
@@ -26,27 +26,27 @@ describe("lecture d'une date", () => {
     expect(iso("3/4/85")).toBe("1985-04-03");
     expect(iso("")).toBeNull();
   });
-  it("refuse les dates impossibles avec un message clair", () => {
+  it("rejects impossible dates with a clear message", () => {
     expect(iso("31/02/2026")).toBe("!Le 31/02/2026 n'existe pas.");
     expect(iso("12/13/2026")).toContain("Le mois 13 n'existe pas");
     expect(iso("bonjour")).toContain("Date illisible");
   });
-  it("contrôle les bornes", () => {
+  it("checks the bounds", () => {
     expect(boundsError("2026-12-06", null, "2026-12-05", "2026-12-05")).toBe("Cette date est dans le futur.");
     expect(boundsError("2026-01-01", "2026-02-01", null, "2026-12-05")).toBe("La date doit être au plus tôt le 01/02/2026.");
     expect(boundsError("2026-01-01", null, null)).toBeNull();
   });
-  it("affiche jj/mm/aaaa et construit un mois commençant le lundi", () => {
+  it("displays dd/mm/yyyy and builds a month starting on Monday", () => {
     expect(frDate("2012-09-21")).toBe("21/09/2012");
     expect(frDate(null)).toBe("");
-    const dec = monthGrid(2026, 11); // 1er décembre 2026 = mardi
+    const dec = monthGrid(2026, 11); // December 1st 2026 = Tuesday
     expect(dec[0]).toBeNull();
     expect(dec[1]).toBe("2026-12-01");
     expect(dec.length % 7).toBe(0);
   });
 });
 
-describe("champ de date", () => {
+describe("date field", () => {
   let app: ReturnType<typeof mount> | undefined;
   afterEach(() => {
     if (app) unmount(app);
@@ -54,7 +54,7 @@ describe("champ de date", () => {
     document.body.innerHTML = "";
   });
 
-  it("montre la date en français et rend une date ISO", () => {
+  it("shows the date in French and returns an ISO date", () => {
     const target = document.body.appendChild(document.createElement("div"));
     const got: string[] = [];
     app = mount(DateField, { target, props: { value: "2012-09-21", max: "2026-12-05", onchange: (v: string) => got.push(v) } });
@@ -70,7 +70,7 @@ describe("champ de date", () => {
     expect(got).toEqual(["2021-03-01"]);
   });
 
-  it("signale une date impossible sans l'enregistrer", () => {
+  it("reports an impossible date without saving it", () => {
     const target = document.body.appendChild(document.createElement("div"));
     const got: string[] = [];
     app = mount(DateField, { target, props: { value: "", onchange: (v: string) => got.push(v) } });
@@ -84,7 +84,7 @@ describe("champ de date", () => {
     expect(got).toEqual([]);
   });
 
-  it("choisit une date dans le calendrier", () => {
+  it("picks a date in the calendar", () => {
     const target = document.body.appendChild(document.createElement("div"));
     const got: string[] = [];
     app = mount(DateField, { target, props: { value: "2026-11-10", onchange: (v: string) => got.push(v) } });
@@ -98,8 +98,8 @@ describe("champ de date", () => {
   });
 });
 
-describe("section de fiche", () => {
-  it("repliée, elle montre son résumé et cache son contenu", () => {
+describe("sheet section", () => {
+  it("when collapsed, it shows its summary and hides its content", () => {
     localStorage.clear();
     const target = document.body.appendChild(document.createElement("div"));
     const app = mount(SheetSection, { target });

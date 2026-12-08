@@ -1,9 +1,9 @@
 <script lang="ts">
-  // « Ma déclaration » (Revenus et impôt › Mon impôt) : les cases de la
-  // déclaration de revenus qui concernent le foyer, calculées par le moteur
-  // salary::declaration d'après les données déjà dans Thunes. Chaque ligne dit
-  // quoi reporter et où ; la règle générale est dans la bulle « ? », qui vient
-  // du catalogue unique DECLARATION_HELP (help.ts).
+  // « Ma déclaration » (Revenus et impôt › Mon impôt): the boxes of the income
+  // tax return that apply to the household, computed by the
+  // salary::declaration engine from the data already in Thunes. Each line says
+  // what to report and where; the general rule is in the « ? » bubble, which comes
+  // from the single DECLARATION_HELP catalog (help.ts).
   import { api, errorMessage, type DeclarationBucket, type DeclarationCorrection, type DeclarationGroup, type DeclarationGuide, type DeclarationItem, type DeclarationLink, type DeclarationOp, type Scope } from "./api";
   import Help from "./Help.svelte";
   import Seg from "./Seg.svelte";
@@ -13,7 +13,7 @@
 
   let { scope, version = 0, gain = $bindable(0) }: { scope: Scope; version?: number; gain?: number } = $props();
 
-  /** Lignes alimentées par les opérations, en clair (menu « Mettre dans… »). */
+  /** Lines fed by transactions, in plain words (« Mettre dans… » menu). */
   const BUCKETS: { id: DeclarationBucket; label: string; income?: boolean }[] = [
     { id: "dons", label: "Dons" },
     { id: "emploi_domicile", label: "Emploi à domicile" },
@@ -56,7 +56,7 @@
     { id: "verifier", title: "À vérifier" },
   ];
 
-  /** Formulaires en clair ; le code reste dans l'infobulle. */
+  /** Forms in plain words; the code stays in the tooltip. */
   const FORM_LABEL: Record<string, string> = {
     "2042": "Déclaration principale",
     "2042 C": "Annexe plus-values et revenus divers",
@@ -68,7 +68,7 @@
     "2044": "Annexe loyers au réel",
   };
 
-  /** Rubriques à cocher d'abord sur impots.gouv.fr, sinon les cases n'apparaissent pas. */
+  /** Sections to tick first on impots.gouv.fr, otherwise the boxes don't appear. */
   const ANNEXES: Record<string, string> = {
     "2042 C PRO": "Revenus des indépendants (2042 C PRO)",
     "2042 RICI": "Réductions et crédits d'impôt (2042 RICI)",
@@ -105,10 +105,10 @@
   const allDone = $derived(todo.length > 0 && doneCount === todo.length);
   const toLook = $derived(items.filter((i) => i.group === "regarder"));
 
-  /** Dans un groupe : à faire d'abord, puis ce qui est fait. */
+  /** Within a group: to-do first, then what is done. */
   const byGroup = (g: DeclarationGroup) => items.filter((i) => i.group === g).sort((a, b) => Number(a.done) - Number(b.done));
 
-  /** Ordre de la déclaration en ligne : numéro de la première case (1 salaires… 8 divers), formulaires à part à la fin. */
+  /** Order of the online return: number of the first box (1 salaries… 8 miscellaneous), separate forms at the end. */
   function rank(i: DeclarationItem): number {
     if (["3916", "3916-bis", "2086"].includes(i.form)) return 100;
     const c = i.cases[0]?.code ?? "";
@@ -123,11 +123,11 @@
     try {
       localStorage.setItem(ORDER_KEY, v);
     } catch {
-      /* stockage local indisponible : le choix vaut pour la session */
+      /* local storage unavailable: the choice holds for the session */
     }
   }
 
-  /** Par où commencer : une amende à éviter, puis le plus gros gain, puis le reste. */
+  /** Where to start: a fine to avoid, then the biggest gain, then the rest. */
   function start() {
     const left = todo.filter((i) => !i.done);
     const first = left.find((i) => i.fine_cents) ?? left.slice().sort((a, b) => (b.gain_cents ?? 0) - (a.gain_cents ?? 0))[0];
@@ -151,7 +151,7 @@
     }
   }
 
-  /** Retire une opération d'une ligne, la met dans une autre, ou annule la correction (null). */
+  /** Removes a transaction from a line, puts it in another, or cancels the correction (null). */
   async function moveOp(op: DeclarationOp, bucket: DeclarationBucket | "aucune" | null) {
     busyOp = op.id;
     try {
@@ -165,7 +165,7 @@
     }
   }
 
-  /** Ouvre l'opération dans la page Opérations, où l'on change sa catégorie. */
+  /** Opens the transaction in the Opérations page, where its category can be changed. */
   function recategorize(op: DeclarationOp) {
     openOperations({ text: op.label, from: op.date, to: op.date });
   }

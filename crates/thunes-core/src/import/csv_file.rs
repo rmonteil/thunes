@@ -1,5 +1,5 @@
-//! Fichiers CSV : exports BoursoBank et La Banque Postale, et tout CSV dont
-//! on reconnaît les colonnes (date, libellé, montant ou débit/crédit, solde).
+//! CSV files: BoursoBank and La Banque Postale exports, and any CSV whose
+//! columns we recognize (date, label, amount or debit/credit, balance).
 
 use std::collections::BTreeMap;
 
@@ -13,15 +13,15 @@ use crate::model::Cents;
 #[derive(Default, Debug)]
 struct Columns {
     date: Option<usize>,
-    /// Date de valeur, quand une autre colonne donne la date d'opération.
+    /// Value date, when another column gives the transaction date.
     value_date: Option<usize>,
     label: Vec<usize>,
     amount: Option<usize>,
     debit: Option<usize>,
     credit: Option<usize>,
     balance: Option<usize>,
-    /// La colonne de valeur s'appelle « solde » ou « balance » : c'est un
-    /// solde courant (relevé de compte), pas une valorisation de placement.
+    /// The value column is called "solde" or "balance": it's a
+    /// running balance (account statement), not an investment valuation.
     balance_is_running: bool,
     invested: Option<usize>,
     account_num: Option<usize>,
@@ -30,11 +30,11 @@ struct Columns {
 
 fn detect_columns(header: &[String]) -> Columns {
     let mut c = Columns::default();
-    // « Valeur » quand une colonne « Solde » existe aussi : c'est le montant.
+    // "Valeur" when a "Solde" column also exists: it's the amount.
     let mut value_col: Option<usize> = None;
-    // Colonnes « Solde » : l'export BoursoBank en français en a deux, la
-    // première est le montant de l'opération, la seconde le solde après.
-    let mut soldes: Vec<usize> = Vec::new();
+    // "Solde" columns: the French BoursoBank export has two, the
+    // first is the transaction amount, the second the balance after.
+    let mut balance_cols: Vec<usize> = Vec::new();
     for (i, raw) in header.iter().enumerate() {
         let h = normalize(raw).replace([' ', '\'', '.', '(', ')'], "");
         let is = |keys: &[&str]| keys.iter().any(|k| h.contains(k));
@@ -42,7 +42,7 @@ fn detect_columns(header: &[String]) -> Columns {
             continue;
         }
         if h.starts_with("date") || h == "jour" {
-            // date d'opération de préférence à la date de valeur
+            // transaction date in preference to the value date
             let value_date = h.contains("val") && !h.contains("valor");
             if value_date {
                 c.value_date = c.value_date.or(Some(i));
@@ -73,9 +73,9 @@ fn detect_columns(header: &[String]) -> Columns {
         ]) {
             c.account_label = Some(i);
         } else if is(&["franc"]) {
-            // ancienne colonne « Montant(FRANCS) » de La Banque Postale : vide ou en double
+            // old La Banque Postale "Montant(FRANCS)" column: empty or duplicated
         } else if is(&["solde", "balance"]) {
-            soldes.push(i);
+            balance_cols.push(i);
             if !c.balance_is_running {
                 c.balance = Some(i);
                 c.balance_is_running = true;
@@ -83,7 +83,7 @@ fn detect_columns(header: &[String]) -> Columns {
         } else if is(&["verse", "versement", "investi", "invested"]) {
             c.invested = Some(i);
         } else if is(&["debit"]) && is(&["credit"]) {
-            // « Débit/Crédit » : une seule colonne de montants signés
+            // "Débit/Crédit": a single column of signed amounts
             c.amount = c.amount.or(Some(i));
         } else if is(&["debit"]) {
             c.debit = c.debit.or(Some(i));
@@ -106,16 +106,16 @@ fn detect_columns(header: &[String]) -> Columns {
             "commentaire",
             "comment",
         ]) {
-            // libellé principal d'abord ; les commentaires complètent
+            // main label first; comments complete it
             c.label.push(i);
         }
     }
     if c.value_date == c.date {
         c.value_date = None;
     }
-    if soldes.len() >= 2 && c.amount.is_none() && c.debit.is_none() && c.credit.is_none() {
-        c.amount = Some(soldes[0]);
-        c.balance = soldes.last().copied();
+    if balance_cols.len() >= 2 && c.amount.is_none() && c.debit.is_none() && c.credit.is_none() {
+        c.amount = Some(balance_cols[0]);
+        c.balance = balance_cols.last().copied();
     }
     if let Some(v) = value_col {
         if c.balance.is_none() {
@@ -141,7 +141,7 @@ fn detect_delimiter(content: &str) -> u8 {
         .collect();
     let mut best = (b';', 0usize);
     for d in *b";\t,|" {
-        // nombre de lignes qui ont au moins 2 séparateurs
+        // number of lines that have at least 2 separators
         let score = lines
             .iter()
             .filter(|l| l.bytes().filter(|&b| b == d).count() >= 2)
@@ -153,9 +153,9 @@ fn detect_delimiter(content: &str) -> u8 {
     best.0
 }
 
-/// Lit un CSV d'un seul compte. Un export qui en mélange plusieurs
-/// (BoursoBank « tous mes comptes ») : le compte qui a le plus d'opérations,
-/// les autres sont signalés ; l'import en masse les propose tous.
+/// Reads a CSV of a single account. An export that mixes several
+/// (BoursoBank "tous mes comptes"): the account with the most transactions,
+/// the others are reported; the bulk import offers them all.
 pub fn parse(content: &str) -> Result<Parsed> {
     let mut all = parse_all(content)?;
     let n = all.len();
@@ -171,8 +171,8 @@ pub fn parse(content: &str) -> Result<Parsed> {
     Ok(p)
 }
 
-/// Lit un CSV : une lecture par compte présent dans le fichier (colonne
-/// « numéro de compte » avec plusieurs valeurs), sinon une seule.
+/// Reads a CSV: one reading per account present in the file ("numéro de
+/// compte" column with several values), otherwise a single one.
 pub fn parse_all(content: &str) -> Result<Vec<Parsed>> {
     let delimiter = detect_delimiter(content);
     let rows: Vec<Vec<String>> = csv::ReaderBuilder::new()
@@ -194,8 +194,8 @@ pub fn parse_all(content: &str) -> Result<Vec<Parsed>> {
     let cols = detect_columns(header);
     let normalized_all = normalize(content.get(..content.len().min(4000)).unwrap_or(content));
     let data: Vec<&Vec<String>> = rows[header_at + 1..].iter().collect();
-    // Plusieurs comptes dans le même fichier : chacun est lu à part, sinon
-    // leurs opérations et leurs soldes se mélangeraient.
+    // Several accounts in the same file: each one is read separately, otherwise
+    // their transactions and balances would get mixed.
     let mut groups: Vec<(String, Vec<&Vec<String>>)> = Vec::new();
     if let Some(i) = cols.account_num {
         for row in &data {
@@ -205,7 +205,7 @@ pub fn parse_all(content: &str) -> Result<Vec<Parsed>> {
                 None => groups.push((key, vec![row])),
             }
         }
-        // lignes sans numéro (vides, totaux…) : rattachées au premier compte
+        // lines without a number (empty, totals…): attached to the first account
         if groups.len() > 1
             && let Some(pos) = groups.iter().position(|(k, _)| k.is_empty())
         {
@@ -229,7 +229,7 @@ pub fn parse_all(content: &str) -> Result<Vec<Parsed>> {
         .collect())
 }
 
-/// Lecture des lignes d'un compte.
+/// Reading the lines of one account.
 fn parse_section(
     header: &[String],
     cols: &Columns,
@@ -256,7 +256,7 @@ fn parse_section(
         p.institution = guess_institution(normalized_all);
     }
 
-    // ---- préambule (La Banque Postale) : « Numéro Compte ; 0123… », « Solde (EUROS) ; 1 234,56 », « Date ; … »
+    // ---- preamble (La Banque Postale): "Numéro Compte ; 0123…", "Solde (EUROS) ; 1 234,56", "Date ; …"
     let mut preamble_balance = None;
     let mut preamble_date = None;
     for row in preamble {
@@ -283,13 +283,13 @@ fn parse_section(
         }
     }
 
-    // ---- lignes
+    // ---- rows
     let mut skipped = 0;
     let mut row_balances: Vec<(NaiveDate, i64, String)> = Vec::new();
-    // (montant, solde après) de chaque ligne qui a les deux, dans l'ordre du fichier
+    // (amount, balance after) of each row that has both, in file order
     let mut chain_rows: Vec<(Cents, Cents)> = Vec::new();
-    // (date de valeur, montant, solde) : BoursoBank donne le solde de fin de
-    // journée en date de valeur, le même sur toutes les lignes de ce jour-là.
+    // (value date, amount, balance): BoursoBank gives the end-of-day
+    // balance by value date, the same on all rows of that day.
     let mut value_rows: Vec<(NaiveDate, Cents, Cents)> = Vec::new();
     let mut account_balance_col: BTreeMap<i64, usize> = BTreeMap::new();
     fn get(row: &[String], i: Option<usize>) -> &str {
@@ -374,9 +374,9 @@ fn parse_section(
         read_series(&mut p, series, cols);
     }
 
-    // ---- soldes
+    // ---- balances
     let last_op = p.operations.iter().map(|o| o.date).max();
-    // Solde de fin de chaque journée, en supposant le fichier trié par date.
+    // End-of-day balance of each day, assuming the file is sorted by date.
     let by_day: BTreeMap<NaiveDate, (i64, String)> = {
         let chronological = row_balances.first().map(|r| r.0) <= row_balances.last().map(|r| r.0);
         let iter: Box<dyn Iterator<Item = &(NaiveDate, i64, String)>> = if chronological {
@@ -386,7 +386,7 @@ fn parse_section(
         };
         iter.map(|(d, v, e)| (*d, (*v, e.clone()))).collect()
     };
-    // Ces soldes de fin de journée se rejoignent-ils par les opérations ?
+    // Do these end-of-day balances join up through the transactions?
     let days_consistent =
         by_day
             .iter()
@@ -401,7 +401,7 @@ fn parse_section(
                 v1 + between == *v2
             });
     if account_balance_col.len() == 1 && row_balances.len() > 1 {
-        // BoursoBank : la même valeur sur chaque ligne = solde du compte au moment de l'export.
+        // BoursoBank: the same value on every row = account balance at the time of the export.
         let (date, value, evidence) = row_balances[0].clone();
         let date = last_op.unwrap_or(date);
         p.balances.push(StatedBalance {
@@ -421,11 +421,11 @@ fn parse_section(
         && row_balances.len() == p.operations.len()
         && let Some((value, evidence)) = value_day_closing(&value_rows, &row_balances)
     {
-        // Soldes de fin de journée en date de valeur, qui se rejoignent tous par
-        // les opérations : le fichier est complet. Les opérations sont datées
-        // du jour où elles ont été faites ; seul le dernier solde, qui suit
-        // toutes les opérations, sert de point de départ.
-        let date = last_op.expect("au moins une opération");
+        // End-of-day balances by value date, which all join up through
+        // the transactions: the file is complete. Transactions are dated
+        // on the day they were made; only the last balance, which follows
+        // all the transactions, serves as the starting point.
+        let date = last_op.expect("at least one transaction");
         p.balances.push(StatedBalance {
             date,
             value_cents: value,
@@ -442,11 +442,11 @@ fn parse_section(
         && row_balances.len() == p.operations.len()
         && let Some(last) = chain_end(&chain_rows)
     {
-        // Solde après chaque opération, qui s'enchaîne au centime d'une ligne à
-        // l'autre : le fichier est complet. L'ordre de cet enchaînement n'est pas
-        // forcément celui des dates d'opération (BoursoBank compte une carte à
-        // sa date de passage en banque) : seul le dernier solde, qui suit toutes
-        // les opérations, est rattaché à une date, celle de la dernière opération.
+        // Balance after each transaction, chaining to the cent from one row to
+        // the next: the file is complete. The order of this chain is not
+        // necessarily that of the transaction dates (BoursoBank counts a card payment at
+        // the date it clears the bank): only the last balance, which follows all
+        // the transactions, is attached to a date, that of the last transaction.
         let (_, value, evidence) = row_balances[last].clone();
         let date = last_op.unwrap_or(row_balances[last].0);
         p.balances.push(StatedBalance {
@@ -463,7 +463,7 @@ fn parse_section(
         ));
     } else if !row_balances.is_empty() {
         if days_consistent || cols.value_date.is_none() {
-            // Solde courant ligne à ligne : on garde le solde de fin de chaque journée.
+            // Running balance row by row: we keep the end-of-day balance of each day.
             for (date, (value, evidence)) in by_day {
                 p.balances.push(StatedBalance {
                     date,
@@ -474,10 +474,10 @@ fn parse_section(
                 });
             }
         } else {
-            // Soldes intermédiaires qu'on ne sait pas raccorder aux opérations
-            // (date de valeur, ordre du fichier…) : seul le plus récent est repris.
-            let (_, (value, evidence)) = by_day.into_iter().next_back().expect("au moins un solde");
-            let date = last_op.expect("au moins une opération");
+            // Intermediate balances we can't connect to the transactions
+            // (value date, file order…): only the most recent one is kept.
+            let (_, (value, evidence)) = by_day.into_iter().next_back().expect("at least one balance");
+            let date = last_op.expect("at least one transaction");
             p.balances.push(StatedBalance {
                 date,
                 value_cents: value,
@@ -513,17 +513,17 @@ fn parse_section(
     p
 }
 
-/// Soldes de fin de journée en date de valeur : s'ils se rejoignent tous
-/// par les montants des opérations, le dernier (avec sa ligne) ; sinon rien.
+/// End-of-day balances by value date: if they all join up
+/// through the transaction amounts, the last one (with its row); otherwise nothing.
 fn value_day_closing(
     rows: &[(NaiveDate, Cents, Cents)],
     evidence: &[(NaiveDate, i64, String)],
 ) -> Option<(Cents, String)> {
-    let mut by_day: BTreeMap<NaiveDate, (Cents, Cents, usize)> = BTreeMap::new(); // somme, solde, ligne
+    let mut by_day: BTreeMap<NaiveDate, (Cents, Cents, usize)> = BTreeMap::new(); // sum, balance, row
     for (i, &(d, amount, balance)) in rows.iter().enumerate() {
         let e = by_day.entry(d).or_insert((0, balance, i));
         if e.1 != balance {
-            return None; // un seul solde par jour de valeur
+            return None; // a single balance per value day
         }
         e.0 += amount;
     }
@@ -538,23 +538,23 @@ fn value_day_closing(
     Some((last.1, evidence.get(last.2)?.2.clone()))
 }
 
-/// Lignes (montant, solde après l'opération) : si les soldes s'enchaînent
-/// tous (solde après = solde avant + montant), dans l'ordre du fichier, à
-/// l'envers ou dans un autre ordre, rang de la ligne qui termine la chaîne.
+/// Rows (amount, balance after the transaction): if the balances all chain
+/// (balance after = balance before + amount), in file order, in
+/// reverse or in another order, index of the row that ends the chain.
 fn chain_end(rows: &[(Cents, Cents)]) -> Option<usize> {
     let n = rows.len();
     if n < 2 {
         return None;
     }
-    // du plus récent au plus ancien
+    // from newest to oldest
     if (0..n - 1).all(|i| rows[i].1 - rows[i].0 == rows[i + 1].1) {
         return Some(0);
     }
-    // du plus ancien au plus récent
+    // from oldest to newest
     if (0..n - 1).all(|i| rows[i].1 + rows[i + 1].0 == rows[i + 1].1) {
         return Some(n - 1);
     }
-    // autre ordre : on suit la chaîne d'un solde à l'autre
+    // other order: we follow the chain from one balance to the next
     let mut by_before: std::collections::HashMap<Cents, Vec<usize>> =
         std::collections::HashMap::new();
     let mut balances: std::collections::HashMap<Cents, usize> = std::collections::HashMap::new();
@@ -562,7 +562,7 @@ fn chain_end(rows: &[(Cents, Cents)]) -> Option<usize> {
         by_before.entry(after - amount).or_default().push(i);
         *balances.entry(after).or_default() += 1;
     }
-    // début : une ligne dont le solde avant n'est le solde après d'aucune autre
+    // start: a row whose balance before is not the balance after of any other
     let start = (0..n).find(|&i| {
         let before = rows[i].1 - rows[i].0;
         balances.get(&before).copied().unwrap_or(0) == usize::from(rows[i].0 == 0)
@@ -582,9 +582,9 @@ fn chain_end(rows: &[(Cents, Cents)]) -> Option<usize> {
     Some(cur)
 }
 
-/// Libellé d'une ligne à partir de ses colonnes de texte (libellé, libellé
-/// suggéré par la banque, commentaire). Une colonne qui ne fait que répéter
-/// une autre (« CHQ. N.123 » et « Chq. N.123 ») n'est pas reprise.
+/// Label of a row from its text columns (label, label
+/// suggested by the bank, comment). A column that merely repeats
+/// another ("CHQ. N.123" and "Chq. N.123") is not kept.
 fn join_labels<'a>(parts: impl Iterator<Item = &'a str>) -> String {
     let key = |s: &str| {
         normalize(s)
@@ -598,7 +598,7 @@ fn join_labels<'a>(parts: impl Iterator<Item = &'a str>) -> String {
         if kept.iter().any(|(_, prev)| prev.contains(&k)) {
             continue;
         }
-        // plus complet qu'une colonne déjà prise : il la remplace, à sa place
+        // more complete than a column already taken: it replaces it, in its place
         if let Some(slot) = kept.iter_mut().find(|(_, prev)| k.contains(prev.as_str())) {
             *slot = (part, k);
             continue;
@@ -611,7 +611,7 @@ fn join_labels<'a>(parts: impl Iterator<Item = &'a str>) -> String {
         .join(" · ")
 }
 
-/// Ligne d'un fichier sans colonne de montant : une date et une valeur.
+/// Row of a file without an amount column: a date and a value.
 struct SeriesRow {
     date: NaiveDate,
     value: Cents,
@@ -620,20 +620,20 @@ struct SeriesRow {
     evidence: String,
 }
 
-/// Fichier sans colonne de montant. Trois cas :
-/// - une série de valeurs (historique d'un placement) : chaque ligne est une valeur ;
-/// - un relevé qui ne donne que le solde après chaque opération (colonnes
-///   date, libellé, solde) : on garde le solde de fin de journée et on
-///   retrouve chaque opération par différence avec la ligne précédente ;
-/// - un relevé dont la colonne de montants porte un nom inattendu
-///   (« Valeur »…) : libellés et plusieurs lignes le même jour, ce sont des
-///   opérations, pas des valeurs.
+/// File without an amount column. Three cases:
+/// - a series of values (history of an investment): each row is a value;
+/// - a statement that only gives the balance after each transaction (columns
+///   date, label, balance): we keep the end-of-day balance and
+///   recover each transaction by difference with the previous row;
+/// - a statement whose amount column has an unexpected name
+///   ("Valeur"…): labels and several rows on the same day, these are
+///   transactions, not values.
 fn read_series(p: &mut Parsed, mut rows: Vec<SeriesRow>, cols: &Columns) {
     let has_labels = rows.iter().any(|r| !r.label.is_empty());
     let mut dates = std::collections::HashSet::new();
     let same_day = rows.iter().any(|r| !dates.insert(r.date));
     if has_labels && (cols.balance_is_running || same_day) {
-        // ordre chronologique (les exports bancaires listent souvent du plus récent au plus ancien)
+        // chronological order (bank exports often list from newest to oldest)
         if rows.first().map(|r| r.date) > rows.last().map(|r| r.date) {
             rows.reverse();
         }
@@ -811,7 +811,7 @@ mod tests {
 
     #[test]
     fn running_balance_only() {
-        // du plus récent au plus ancien, deux opérations le 02/12
+        // from newest to oldest, two transactions on 02/12
         let csv = "Date;Libellé;Solde\n02/12/2026;RETRAIT;1 050,00\n02/12/2026;VERSEMENT;1 100,00\n01/12/2026;VERSEMENT;1 000,00\n30/11/2026;OUVERTURE;900,00\n";
         let p = parse(csv).unwrap();
         assert_eq!(
@@ -874,10 +874,10 @@ mod tests {
         );
     }
 
-    /// Export BoursoBank en français : deux colonnes « Solde » (montant, puis
-    /// solde après l'opération), libellé suggéré, libellé du compte, et
-    /// plusieurs comptes dans le même fichier. Lu autrefois comme un relevé
-    /// « soldes seulement » : montants inventés par différence (chèque fantôme).
+    /// French BoursoBank export: two "Solde" columns (amount, then
+    /// balance after the transaction), suggested label, account label, and
+    /// several accounts in the same file. Formerly read as a
+    /// "balances only" statement: amounts invented by difference (phantom cheque).
     const BOURSO_FR: &str = "\u{feff}\"Date Opération\";\"Date Valeur\";Libellé;\"Libellé Suggéré\";Catégorie;\"Catégorie Parente\";Solde;Commentaire;\"Numéro Compte\";\"Libellé Compte\";Solde;Pointage\n\
         2026-11-30;2026-11-30;\"CHQ. N.1000001\";\"Chq. N.1000001\";\"Chèques\";\"Divers\";\"-120,00\";;00040111111;\"CPT COURANT CAMILLE\";2290.00;Non\n\
         2026-11-30;2026-11-30;\"CARTE 28/11/26 G20 CB*1234\";\"Supermarchés G20\";Alimentation;\"Vie quotidienne\";-8,94;;00040111111;\"CPT COURANT CAMILLE\";2410.00;Oui\n\
@@ -888,7 +888,7 @@ mod tests {
     #[test]
     fn boursobank_french_export_two_solde_columns() {
         let all = parse_all(&super::super::text::decode(BOURSO_FR.as_bytes())).unwrap();
-        assert_eq!(all.len(), 2, "un compte par numéro");
+        assert_eq!(all.len(), 2, "one account per number");
         let p = &all[0];
         assert_eq!(p.format, "CSV BoursoBank");
         assert_eq!(
@@ -908,9 +908,9 @@ mod tests {
         );
         assert!(
             !p.operations.iter().any(|o| o.label.contains("CPT COURANT")),
-            "le nom du compte n'est pas un libellé"
+            "the account name is not a label"
         );
-        // soldes de fin de journée : la ligne la plus récente du jour
+        // end-of-day balances: the most recent row of the day
         assert_eq!(
             p.balances
                 .iter()
@@ -925,10 +925,10 @@ mod tests {
             a.checks
         );
 
-        let livret = &all[1];
-        assert_eq!(livret.account_hint.as_deref(), Some("LIVRET A 00040222222"));
+        let savings = &all[1];
+        assert_eq!(savings.account_hint.as_deref(), Some("LIVRET A 00040222222"));
         assert_eq!(
-            livret
+            savings
                 .operations
                 .iter()
                 .map(|o| o.amount_cents)
@@ -936,12 +936,12 @@ mod tests {
             vec![-100000, 1200]
         );
 
-        // lecture simple : le compte qui a le plus d'opérations, l'autre signalé
+        // simple reading: the account with the most transactions, the other reported
         let one = parse(BOURSO_FR).unwrap();
         assert_eq!(one.operations.len(), 3);
         assert!(one.notes.iter().any(|n| n.contains("2 comptes")));
 
-        // import en masse : les deux comptes, chacun avec son type
+        // bulk import: both accounts, each with its type
         let many = super::super::parse_many("export-operations.csv", BOURSO_FR.as_bytes()).unwrap();
         assert_eq!(many.len(), 2);
         assert_eq!(many[0].account_kind, None);
@@ -952,9 +952,9 @@ mod tests {
         assert_eq!(many[1].institution.as_deref(), Some("BoursoBank"));
     }
 
-    /// Soldes enchaînés dans l'ordre de passage en banque, pas dans celui des
-    /// dates d'opération (paiement par carte du 25 passé le 29) : lus par jour,
-    /// ils semblaient incohérents (réimport de Robin, 4 relevés en erreur).
+    /// Balances chained in the order they cleared the bank, not in that of the
+    /// transaction dates (card payment of the 25th cleared on the 29th): read by day,
+    /// they seemed inconsistent (Robin's reimport, 4 statements in error).
     #[test]
     fn boursobank_running_balance_in_booking_order() {
         let csv = "\"Date Opération\";\"Date Valeur\";Libellé;\"Libellé Suggéré\";Catégorie;\"Catégorie Parente\";Solde;Commentaire;\"Numéro Compte\";\"Libellé Compte\";Solde;Pointage\n\
@@ -976,14 +976,14 @@ mod tests {
             "{:?}",
             a.checks
         );
-        // avant le salaire : 170 €
+        // before the salary: €170
         assert_eq!(a.valuations.first().map(|v| v.value_cents), Some(17000));
     }
 
-    /// Export réel (forme) : le 2e « Solde » est le solde de fin de journée en
-    /// date de valeur, le même sur toutes les lignes du jour ; fichier trié par
-    /// date d'opération. Une carte du 26 passée le 29 faisait croire à des
-    /// soldes incohérents.
+    /// Real export (shape): the 2nd "Solde" is the end-of-day balance by
+    /// value date, the same on all rows of the day; file sorted by
+    /// transaction date. A card payment of the 26th cleared on the 29th made it look like
+    /// balances were inconsistent.
     #[test]
     fn boursobank_balance_by_value_date() {
         let h = "Date Opération\tDate Valeur\tLibellé\tLibellé Suggéré\tCatégorie\tCatégorie Parente\tSolde\tCommentaire\tNuméro Compte\tLibellé Compte\tSolde\tPointage\n";
@@ -1026,9 +1026,9 @@ mod tests {
         );
     }
 
-    /// Soldes qu'on ne sait raccorder ni par jour d'opération, ni par date de
-    /// valeur, ni ligne à ligne : pas d'erreur bloquante, le plus récent sert
-    /// de point de départ (à vérifier).
+    /// Balances we can connect neither by transaction day, nor by value
+    /// date, nor row by row: no blocking error, the most recent one serves
+    /// as the starting point (to check).
     #[test]
     fn unexplained_balances_are_not_blocking() {
         let csv = "Date Opération;Date Valeur;Libellé;Solde;Numéro Compte;Solde\n\
@@ -1051,7 +1051,7 @@ mod tests {
 
     #[test]
     fn chain_in_any_order() {
-        // ordre mélangé : 0 → +10 → 10, −3 → 7, +5 → 12
+        // mixed order: 0 → +10 → 10, −3 → 7, +5 → 12
         assert_eq!(
             chain_end(&[(-300, 700), (1200 - 700, 1200), (1000, 1000)]),
             Some(1)
@@ -1059,7 +1059,7 @@ mod tests {
         assert_eq!(
             chain_end(&[(-300, 700), (500, 1300)]),
             None,
-            "trou : 700 + 500 ≠ 1300"
+            "gap: 700 + 500 ≠ 1300"
         );
     }
 

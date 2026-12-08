@@ -1,5 +1,5 @@
-// Ventilation d'une opération : la première part prend le reste, la somme
-// doit tomber juste, et les parts partent signées comme l'opération.
+// Splitting a transaction: the first part takes the remainder, the sum
+// must match exactly, and the parts are sent signed like the transaction.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,7 +20,7 @@ const op: OperationRow = {
   amount_cents: -12000, source: "banque", category: null, note: "", category_key: "depense:alimentation", manual: false,
 };
 
-describe("ventiler une opération", () => {
+describe("split a transaction", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount>;
   let saved = "";
@@ -50,8 +50,8 @@ describe("ventiler une opération", () => {
   };
   const button = (text: string) => [...target.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
 
-  it("calcule la première part et enregistre des parts signées", async () => {
-    // La catégorie actuelle est reprise sur la première part.
+  it("computes the first part and saves signed parts", async () => {
+    // The current category is carried over to the first part.
     expect(target.querySelector<HTMLSelectElement>("select[aria-label='Catégorie de la part 1']")!.value).toBe("depense:alimentation");
     expect(button("Enregistrer").disabled).toBe(true);
     type("Montant de la part 2", "25");
@@ -74,8 +74,8 @@ describe("ventiler une opération", () => {
     expect(saved).toContain("ventilée en 2 parts");
   });
 
-  it("signale le reste et répartit à parts égales", () => {
-    // Dès qu'on touche la première part, elle n'est plus calculée.
+  it("reports the remainder and splits into equal parts", () => {
+    // As soon as the first part is touched, it is no longer computed.
     input("Montant de la part 1 (le reste)").dispatchEvent(new Event("focus"));
     flushSync();
     type("Montant de la part 1", "50");
@@ -87,7 +87,7 @@ describe("ventiler une opération", () => {
     expect([1, 2, 3].map((i) => input(`Montant de la part ${i}`).value)).toEqual(["40,00", "40,00", "40,00"]);
   });
 
-  it("nomme une opération ventilée", () => {
+  it("names a split transaction", () => {
     expect(keyLabel("ventilee")).toBe("Ventilée");
   });
 });

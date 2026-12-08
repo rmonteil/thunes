@@ -4,8 +4,8 @@
   import { SOURCES_CHECKED_ON, sourcesOf } from "./sources";
 
   /**
-   * Petit « ? » à côté d'un libellé : un clic (ou Entrée) affiche l'explication du champ,
-   * un exemple chiffré et où trouver l'information. Le texte vient du catalogue unique `help.ts`.
+   * Small « ? » next to a label: a click (or Enter) shows the field's explanation,
+   * a worked example and where to find the information. The text comes from the single `help.ts` catalog.
    */
   let { topic, ctx = {}, entry = null, label = "" }: { topic?: HelpKey; ctx?: HelpCtx; entry?: HelpEntry | null; label?: string } = $props();
 
@@ -28,7 +28,7 @@
     }
     open = !open;
   }
-  // Phase de capture : Échap ferme la bulle sans fermer la fenêtre qui la contient.
+  // Capture phase: Escape closes the bubble without closing the dialog that contains it.
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape" && open) {
       e.preventDefault();
@@ -98,7 +98,7 @@
     cursor: help;
     vertical-align: 1px;
   }
-  /* zone cliquable de 26 px autour du rond */
+  /* 26 px clickable area around the circle */
   .help::after { content: ""; position: absolute; inset: -4px; }
   .help:hover, .help[aria-expanded="true"] { color: var(--text-primary); border-color: var(--accent); }
   .bubble {

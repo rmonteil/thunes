@@ -1,6 +1,6 @@
 <script lang="ts">
   import Help from "./Help.svelte";
-  // Titulaires d'un compte ou d'un bien : qui détient quoi, et quel droit.
+  // Holders of an account or property: who owns what, and with which right.
   import Avatar from "./Avatar.svelte";
   import { shareOf, today } from "./format";
   import {
@@ -15,7 +15,7 @@
   const parsed = $derived(rowsToOwners(rows));
   const error = $derived(typeof parsed === "string" ? parsed : "");
 
-  /** Part économique de chaque ligne (usufruit valorisé selon l'âge de l'usufruitier, éteint à son décès). */
+  /** Economic share of each row (usufruct valued according to the usufructuary's age, extinguished at their death). */
   const economic = $derived.by(() => {
     if (typeof parsed === "string") return null;
     const dead = (id: number) => {
@@ -67,7 +67,7 @@
         ];
     }
     if (kind === "recu") {
-      // donation des parents avec réserve d'usufruit : nue-propriété pour moi et ma fratrie
+      // gift from the parents with reservation of usufruct: bare ownership (nue-propriété) for me and my siblings
       const heirs = [me, ...others.filter((p) => p.relation === "frere_soeur")];
       const pct = String(Math.round((100 / heirs.length) * 100) / 100).replace(".", ",");
       rows = [

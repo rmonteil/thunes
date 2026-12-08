@@ -1,5 +1,5 @@
-//! Versements sans valeur connue et corrections de l'historique d'un compte.
-//! Le calcul des estimations est dans [`crate::deposits`].
+//! Deposits without a known value and corrections to an account's history.
+//! The estimate calculation lives in [`crate::deposits`].
 
 use chrono::NaiveDate;
 use rusqlite::{OptionalExtension, params};
@@ -10,8 +10,8 @@ use crate::error::{Error, Result};
 use crate::model::{Cents, Valuation};
 
 impl Store {
-    /// Recalcule les estimations de tous les comptes (à l'ouverture du coffre,
-    /// pour que les coffres existants profitent d'un changement de méthode).
+    /// Recomputes the estimates of all accounts (when the vault is opened,
+    /// so existing vaults benefit from a change of method).
     pub(crate) fn refresh_all_deposit_estimates(&self) -> Result<()> {
         let ids: Vec<i64> = {
             let mut stmt = self
@@ -26,14 +26,14 @@ impl Store {
         Ok(())
     }
 
-    /// Montant d'un versement saisi comme tel (ligne `versement`) : son cumul
-    /// moins le cumul de la ligne précédente. `None` pour une autre ligne.
+    /// Amount of a deposit entered as such (`versement` row): its cumulative total
+    /// minus the previous row's cumulative total. `None` for any other row.
     pub(crate) fn deposit_amount(
         &self,
         account_id: i64,
         id: i64,
     ) -> Result<Option<(NaiveDate, Cents)>> {
-        let rows = self.list_valuations(account_id)?; // du plus récent au plus ancien
+        let rows = self.list_valuations(account_id)?; // most recent first
         let Some(pos) = rows.iter().position(|v| v.id == id) else {
             return Ok(None);
         };
@@ -51,7 +51,7 @@ impl Store {
         Ok((total > before).then_some((row.date, total - before)))
     }
 
-    /// Recalcule la valeur estimée des versements saisis sans valeur.
+    /// Recomputes the estimated value of deposits entered without a value.
     pub fn refresh_deposit_estimates(&self, account_id: i64) -> Result<()> {
         let mut rows = self.list_valuations(account_id)?;
         if !rows.iter().any(|v| v.source == SOURCE) {
@@ -80,9 +80,9 @@ impl Store {
         Ok(())
     }
 
-    /// Enregistre un versement : le total versé de ce jour-là est le précédent
-    /// plus `amount_cents`, et les totaux des lignes suivantes augmentent
-    /// d'autant. Sans valeur connue, Thunes l'estime.
+    /// Records a deposit: the total deposited on that day is the previous one
+    /// plus `amount_cents`, and the totals of the following rows increase
+    /// by the same amount. Without a known value, Thunes estimates it.
     pub fn add_deposit(
         &self,
         account_id: i64,
@@ -96,7 +96,7 @@ impl Store {
                 "Le montant du versement doit être positif.".into(),
             ));
         }
-        let rows = self.list_valuations(account_id)?; // du plus récent au plus ancien
+        let rows = self.list_valuations(account_id)?; // most recent first
         let base = rows
             .iter()
             .filter(|v| v.date <= date)
@@ -119,7 +119,7 @@ impl Store {
                     params![account_id, date.to_string(), v, invested],
                 )?;
             }
-            // Valeur déjà connue ce jour-là : on la garde.
+            // Value already known on that day: keep it.
             (Some(e), None) => {
                 tx.execute(
                     "UPDATE valuations SET invested_cents = ?1 WHERE id = ?2",
@@ -138,7 +138,7 @@ impl Store {
         self.valuation_on(account_id, date)
     }
 
-    /// Ligne dont on connaît le total versé mais pas la valeur (estimée).
+    /// Row whose total deposited is known but not its value (estimated).
     pub fn set_unknown_value(
         &self,
         account_id: i64,
@@ -156,8 +156,8 @@ impl Store {
         self.valuation_on(account_id, date)
     }
 
-    /// Modifie une ligne de l'historique (date, valeur, total versé). Sans
-    /// valeur, elle devient estimée ; il faut alors le total versé.
+    /// Edits a history row (date, value, total deposited). Without a
+    /// value, it becomes estimated; the total deposited is then required.
     pub fn update_valuation(
         &self,
         id: i64,
@@ -197,7 +197,7 @@ impl Store {
             Some(v) => (v, "manual"),
             None => (invested_cents.unwrap_or(0), SOURCE),
         };
-        // Corriger le montant d'un versement (même date) corrige aussi les cumuls suivants.
+        // Correcting a deposit's amount (same date) also corrects the later cumulative totals.
         let old: (String, Option<Cents>, String) = self.conn.query_row(
             "SELECT date, invested_cents, source FROM valuations WHERE id = ?1",
             [id],
@@ -225,8 +225,8 @@ impl Store {
         self.valuation_on(account_id, date)
     }
 
-    /// Répare un historique où chaque « total versé » est le versement du
-    /// jour : chaque ligne reçoit le cumul depuis la première.
+    /// Repairs a history where each « total versé » is that day's
+    /// deposit: each row receives the cumulative total since the first one.
     pub fn cumulate_invested(&self, account_id: i64) -> Result<()> {
         let mut rows = self.list_valuations(account_id)?;
         rows.reverse();
@@ -296,14 +296,14 @@ mod tests {
             (1_500_00, Some(1_500_00), SOURCE)
         );
 
-        // Un relevé donne la valeur d'aujourd'hui : les estimations suivent.
+        // A statement gives today's value: the estimates follow.
         s.set_valuation_with_invested(id, d("2024-05-10"), 1_800_00, Some(1_500_00), "manual")
             .unwrap();
         let h = history(&s, id);
-        assert_eq!(h[0].1, 1_000_00, "premier versement : valeur = versé");
+        assert_eq!(h[0].1, 1_000_00, "first deposit: value = deposited");
         assert!(h[1].1 > 1_500_00 && h[1].1 < 1_800_00, "{}", h[1].1);
 
-        // Versement oublié entre les deux : les cumuls suivants augmentent.
+        // Forgotten deposit in between: the later cumulative totals increase.
         s.add_deposit(id, d("2024-02-01"), 200_00, None).unwrap();
         let inv: Vec<_> = history(&s, id).iter().map(|r| r.2).collect();
         assert_eq!(
@@ -316,7 +316,7 @@ mod tests {
             ]
         );
 
-        // Une valeur saisie remplace l'estimation.
+        // An entered value replaces the estimate.
         s.add_deposit(id, d("2024-06-01"), 100_00, Some(2_000_00))
             .unwrap();
         let last = history(&s, id).pop().unwrap();
@@ -330,7 +330,7 @@ mod tests {
     fn edit_and_repair_history() {
         let s = Store::in_memory().unwrap();
         let id = pea(&s);
-        // Saisie de Robin : versement du jour à la place du cumul.
+        // Robin's entry: that day's deposit instead of the cumulative total.
         s.set_valuation_with_invested(id, d("2024-01-01"), 1_000_00, Some(1_000_00), "manual")
             .unwrap();
         s.set_valuation_with_invested(id, d("2024-02-01"), 1_520_00, Some(500_00), "manual")
@@ -341,14 +341,14 @@ mod tests {
         let inv: Vec<_> = history(&s, id).iter().map(|r| r.2).collect();
         assert_eq!(inv, vec![Some(1_000_00), Some(1_500_00), Some(1_800_00)]);
 
-        // Modifier une ligne : valeur inconnue → estimée.
+        // Editing a row: unknown value → estimated.
         let feb = s.list_valuations(id).unwrap()[1].id;
         let v = s
             .update_valuation(feb, d("2024-02-05"), None, Some(1_500_00))
             .unwrap();
         assert_eq!((v.date, v.source.as_str()), (d("2024-02-05"), SOURCE));
         assert!(v.value_cents >= 1_500_00);
-        // Date déjà prise : refus.
+        // Date already taken: rejected.
         assert!(matches!(
             s.update_valuation(feb, d("2024-03-01"), Some(1), None),
             Err(Error::Invalid(_))
@@ -366,7 +366,7 @@ mod tests {
         s.add_deposit(id, d("2024-01-10"), 1_000_00, None).unwrap();
         s.add_deposit(id, d("2024-03-10"), 500_00, None).unwrap();
         s.add_deposit(id, d("2024-05-10"), 200_00, None).unwrap();
-        // Le versement de mars passe de 500 € à 300 € : mai suit.
+        // The March deposit goes from €500 to €300: May follows.
         let march = s
             .list_valuations(id)
             .unwrap()
@@ -376,7 +376,7 @@ mod tests {
         s.update_valuation(march.id, march.date, None, Some(1_300_00))
             .unwrap();
         assert_eq!(history(&s, id)[2].2, Some(1_500_00));
-        // Supprimer janvier (saisi par erreur) retire 1 000 € des cumuls suivants.
+        // Deleting January (entered by mistake) removes €1,000 from the later cumulative totals.
         let jan = s
             .list_valuations(id)
             .unwrap()

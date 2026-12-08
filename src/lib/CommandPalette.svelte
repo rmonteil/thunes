@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Palette de commandes (Ctrl+K) : aller à une page, ouvrir un compte,
-  // chercher une opération, lancer une action. Tout au clavier.
+  // Command palette (Ctrl+K): go to a page, open an account,
+  // search for a transaction, run an action. All from the keyboard.
   import type { Account } from "./api";
   import { KIND_LABELS } from "./format";
   import { go, nav, openBilan, openBudgetEditor, openCrypto, openTodo, openImport, openOperations } from "./nav.svelte";
@@ -20,7 +20,7 @@
   let index = $state(0);
   let input: HTMLInputElement;
 
-  // Toutes les pages du plan (même celles masquées dans le menu), plus quelques raccourcis.
+  // Every page of the site map (even those hidden from the menu), plus a few shortcuts.
   const PAGES: Item[] = [
     ...[...SECTIONS, SETTINGS].flatMap((sec): Item[] =>
       sec.subs.length
@@ -72,8 +72,8 @@
       }));
     const all = [...PAGES, ...ACTIONS, ...accountItems];
     const words = q.split(/\s+/).filter(Boolean);
-    // Le titre d'abord : « Revenus du patrimoine » tapé en entier doit ouvrir cette
-    // page, pas une autre dont seuls les mots-clés contiennent ces mots.
+    // Title first: typing « Revenus du patrimoine » in full must open that
+    // page, not another one whose keywords alone contain those words.
     const score = (i: Item) => {
       const label = norm(i.label);
       if (label.includes(q)) return label.endsWith(q) ? 0 : 1;

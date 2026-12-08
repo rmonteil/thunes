@@ -1,13 +1,13 @@
-//! Dialogue avec un modèle de langage installé sur cet ordinateur : Ollama
-//! (API native) ou un serveur compatible OpenAI (llama.cpp `llama-server`,
-//! LM Studio). Toute adresse hors de la boucle locale est refusée, et le
-//! client n'utilise jamais de proxy : les données du coffre ne quittent pas la
+//! Conversation with a language model installed on this computer: Ollama
+//! (native API) or an OpenAI-compatible server (llama.cpp `llama-server`,
+//! LM Studio). Any address outside the loopback is rejected, and the
+//! client never uses a proxy: the vault's data never leaves the
 //! machine.
 //!
-//! Références : API Ollama (docs/api.md : `/api/chat` avec `tools`, réponse
-//! `message.tool_calls[].function.{name, arguments}` en objet, rôle `tool`
-//! avec `tool_name` ; `/api/tags` ; `/api/show` → `capabilities` ; `/api/version`),
-//! README de `llama-server` (`/health`, `/v1/models`, `/v1/chat/completions`).
+//! References: Ollama API (docs/api.md: `/api/chat` with `tools`, response
+//! `message.tool_calls[].function.{name, arguments}` as an object, `tool` role
+//! with `tool_name`; `/api/tags`; `/api/show` → `capabilities`; `/api/version`),
+//! `llama-server` README (`/health`, `/v1/models`, `/v1/chat/completions`).
 
 use std::time::Duration;
 
@@ -22,22 +22,22 @@ use crate::{Result, SyncError};
 
 const SERVICE: &str = "le moteur d'IA local";
 
-/// Fenêtre de contexte demandée à Ollama (4 096 jetons par défaut d'après sa
-/// FAQ, trop court pour les résultats des outils).
+/// Context window requested from Ollama (4,096 tokens by default according to its
+/// FAQ, too short for tool results).
 pub const OLLAMA_NUM_CTX: u32 = 16_384;
 
-/// Un message de la conversation.
+/// A message in the conversation.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Msg {
-    /// system, user, assistant ou tool.
+    /// system, user, assistant or tool.
     pub role: String,
     pub content: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_calls: Vec<ToolCall>,
-    /// Message `tool` : appel auquel il répond (format OpenAI).
+    /// `tool` message: the call it answers (OpenAI format).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
-    /// Message `tool` : nom de l'outil (format Ollama).
+    /// `tool` message: the tool's name (Ollama format).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_name: Option<String>,
 }
@@ -59,7 +59,7 @@ pub struct ToolCall {
     pub arguments: Value,
 }
 
-/// Moteur et modèle à utiliser.
+/// Engine and model to use.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Engine {
     pub kind: EngineKind,
@@ -67,27 +67,27 @@ pub struct Engine {
     pub model: String,
 }
 
-/// Un modèle disponible sur un moteur.
+/// A model available on an engine.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ModelInfo {
     pub name: String,
-    /// Taille sur le disque (Ollama).
+    /// Size on disk (Ollama).
     pub size_bytes: Option<u64>,
     /// « 8.2B »… (Ollama).
     pub parameter_size: Option<String>,
-    /// Le modèle sait appeler des outils (Ollama : `capabilities` contient « tools ») ;
-    /// `None` quand le moteur ne le dit pas.
+    /// The model can call tools (Ollama: `capabilities` contains « tools »);
+    /// `None` when the engine doesn't say.
     pub tools: Option<bool>,
 }
 
-/// Un moteur trouvé sur la machine.
+/// An engine found on the machine.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Found {
     pub kind: EngineKind,
     pub url: String,
-    /// Version (Ollama) ou nom du serveur.
+    /// Version (Ollama) or server name.
     pub version: Option<String>,
-    /// Nom de l'appli d'après son adresse habituelle (« LM Studio », « Jan »…).
+    /// App name based on its usual address (« LM Studio », « Jan »…).
     pub app: String,
     pub models: Vec<ModelInfo>,
 }
@@ -99,7 +99,7 @@ fn client(timeout: Duration) -> reqwest::Client {
         .connect_timeout(Duration::from_secs(3))
         .timeout(timeout)
         .build()
-        .expect("client HTTP")
+        .expect("HTTP client")
 }
 
 fn check_local(url: &str) -> Result<String> {
@@ -111,7 +111,7 @@ fn check_local(url: &str) -> Result<String> {
     Ok(url.trim_end_matches('/').to_owned())
 }
 
-/// Base OpenAI : on accepte « http://127.0.0.1:9931 » comme « …/v1 ».
+/// OpenAI base: we accept « http://127.0.0.1:9931 » as well as « …/v1 ».
 fn openai_base(url: &str) -> String {
     let u = url.trim_end_matches('/');
     if u.ends_with("/v1") {
@@ -129,8 +129,8 @@ async fn post_json(http: &reqwest::Client, url: &str, body: &Value) -> Result<Va
     crate::error::read_json(SERVICE, http.post(url).json(body).send().await).await
 }
 
-/// Cherche Ollama puis les serveurs compatibles OpenAI aux adresses habituelles,
-/// plus l'adresse réglée si elle est différente.
+/// Looks for Ollama then OpenAI-compatible servers at the usual addresses,
+/// plus the configured address if it is different.
 pub async fn detect(extra: Option<&str>) -> Vec<Found> {
     let mut found = Vec::new();
     let http = client(Duration::from_secs(5));
@@ -213,7 +213,7 @@ async fn probe_ollama(http: &reqwest::Client, url: &str) -> Result<Found> {
     })
 }
 
-/// Nom de l'appli qui écoute d'habitude à cette adresse.
+/// Name of the app that usually listens at this address.
 pub fn app_name(url: &str) -> &'static str {
     let u = url.trim_end_matches('/').trim_end_matches("/v1");
     let port = u.rsplit(':').next().unwrap_or("");
@@ -251,7 +251,7 @@ async fn probe_openai(http: &reqwest::Client, url: &str) -> Result<Found> {
     })
 }
 
-/// Corps de requête Ollama `/api/chat`.
+/// Ollama `/api/chat` request body.
 pub fn ollama_body(model: &str, messages: &[Msg], tools: &[Value]) -> Value {
     let msgs: Vec<Value> = messages
         .iter()
@@ -282,7 +282,7 @@ pub fn ollama_body(model: &str, messages: &[Msg], tools: &[Value]) -> Value {
     body
 }
 
-/// Corps de requête OpenAI `/v1/chat/completions`.
+/// OpenAI `/v1/chat/completions` request body.
 pub fn openai_body(model: &str, messages: &[Msg], tools: &[Value]) -> Value {
     let msgs: Vec<Value> = messages
         .iter()
@@ -308,7 +308,7 @@ pub fn openai_body(model: &str, messages: &[Msg], tools: &[Value]) -> Value {
     body
 }
 
-/// Arguments d'un appel : objet (Ollama) ou texte JSON (OpenAI).
+/// A call's arguments: object (Ollama) or JSON text (OpenAI).
 fn arguments(v: Option<&Value>) -> Value {
     match v {
         Some(Value::String(s)) => serde_json::from_str(s).unwrap_or_else(|_| json!({})),
@@ -317,7 +317,7 @@ fn arguments(v: Option<&Value>) -> Value {
     }
 }
 
-/// Lit la réponse de l'un ou l'autre format.
+/// Reads the response in either format.
 pub fn parse_reply(kind: EngineKind, body: &Value) -> Result<Msg> {
     let message = match kind {
         EngineKind::Ollama => body.get("message"),
@@ -361,7 +361,7 @@ pub fn parse_reply(kind: EngineKind, body: &Value) -> Result<Msg> {
     })
 }
 
-/// Un tour de conversation : renvoie le message du modèle (texte ou appels d'outils).
+/// One conversation turn: returns the model's message (text or tool calls).
 pub async fn chat(engine: &Engine, messages: &[Msg], tools: &[Value]) -> Result<Msg> {
     if engine.kind.is_cloud() {
         return Err(SyncError::Invalid(
@@ -375,7 +375,7 @@ pub async fn chat(engine: &Engine, messages: &[Msg], tools: &[Value]) -> Result<
             "choisis un modèle pour l'assistant".into(),
         ));
     }
-    // Un petit ordinateur sans carte graphique peut mettre plusieurs minutes.
+    // A small computer without a graphics card may take several minutes.
     let http = client(Duration::from_secs(600));
     let body = match engine.kind {
         EngineKind::Ollama => {
@@ -394,7 +394,7 @@ pub async fn chat(engine: &Engine, messages: &[Msg], tools: &[Value]) -> Result<
             )
             .await?
         }
-        EngineKind::ClaudeCode | EngineKind::Codex => unreachable!("refusé plus haut"),
+        EngineKind::ClaudeCode | EngineKind::Codex => unreachable!("rejected above"),
     };
     parse_reply(engine.kind, &body)
 }
@@ -404,7 +404,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reconnait_les_applis_par_leur_port() {
+    fn recognizes_apps_by_their_port() {
         assert_eq!(app_name("http://127.0.0.1:1234"), "LM Studio");
         assert_eq!(app_name("http://127.0.0.1:1337/v1"), "Jan");
         assert_eq!(app_name("http://localhost:9931/"), "llama.cpp");
@@ -415,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn refuse_une_adresse_distante() {
+    fn rejects_a_remote_address() {
         assert!(check_local("http://example.com:11434").is_err());
         assert_eq!(
             check_local("http://127.0.0.1:11434/").unwrap(),
@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn lit_les_appels_d_outils_des_deux_formats() {
+    fn reads_tool_calls_in_both_formats() {
         let ollama = json!({"message": {"role": "assistant", "content": "", "tool_calls": [
             {"function": {"name": "operations", "arguments": {"texte": "amazon"}}}
         ]}});
@@ -449,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn ecrit_les_messages_d_outil_dans_chaque_format() {
+    fn writes_tool_messages_in_each_format() {
         let msgs = vec![
             Msg::new("user", "Combien ?"),
             Msg {
@@ -487,7 +487,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dialogue_avec_un_ollama_simule() {
+    async fn chats_with_a_mock_ollama() {
         let mut server = mockito::Server::new_async().await;
         let reply = json!({"message": {"role": "assistant", "content": "Bonjour"}});
         let m = server
@@ -495,7 +495,7 @@ mod tests {
             .with_body(reply.to_string())
             .create_async()
             .await;
-        // mockito écoute sur 127.0.0.1 : adresse locale acceptée.
+        // mockito listens on 127.0.0.1: local address accepted.
         let engine = Engine {
             kind: EngineKind::Ollama,
             url: server.url(),

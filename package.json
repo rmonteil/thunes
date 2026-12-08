@@ -1,7 +1,7 @@
 {
   "name": "thunes",
   "version": "0.90.1",
-  "description": "Suivi de patrimoine en local et chiffr\u00e9",
+  "description": "Local, encrypted net worth tracker",
   "type": "module",
   "scripts": {
     "dev": "vite dev",

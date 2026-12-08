@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Revenus et impôt › Revenus du patrimoine : intérêts des livrets (à la quinzaine), loyers et
-  // dividendes. Un seul moteur (thunes_core::passive) ; les dépenses et le
-  // « possible » viennent des indicateurs, comme partout ailleurs.
+  // Revenus et impôt › Revenus du patrimoine: livret interest (by fortnight), rents and
+  // dividends. A single engine (thunes_core::passive); expenses and the
+  // "possible" come from the indicators, as everywhere else.
   import { api, errorMessage, type PassiveReport, type PassiveSplit, type RateSource, type Scope } from "./api";
   import Seg from "./Seg.svelte";
   import Chart from "./Chart.svelte";
@@ -40,7 +40,7 @@
     suppose: "taux supposé",
   };
 
-  // ------------------------------------------------ graphique
+  // ------------------------------------------------ chart
 
   const SERIES: [keyof PassiveSplit, string, string][] = [
     ["interest_cents", "Intérêts", "var(--series-1)"],
@@ -61,7 +61,7 @@
     if (mode === "annees") return r.years.map((y) => ({ label: y.estimated ? `${y.year} (estimé)` : String(y.year), split: y, estimated: y.estimated }));
     return r.projection.map((y) => ({ label: String(y.year), split: y, estimated: true }));
   });
-  /** Seules les sources présentes apparaissent dans la légende. */
+  /** Only the sources present appear in the legend. */
   const shown = $derived(SERIES.filter(([k]) => rows.some((x) => (x.split[k] as number) > 0)));
   const option = $derived.by(() => {
     const expenses = r && mode !== "mois" ? r.expenses_monthly_cents * 12 : r?.expenses_monthly_cents ?? 0;
@@ -86,7 +86,7 @@
           value: (x.split[k] as number) / 100,
           itemStyle: x.estimated ? { opacity: 0.55 } : undefined,
         })),
-        // Repère : les dépenses (de la période) seulement si les revenus passifs s'en approchent.
+        // Marker: expenses (for the period) only if passive income gets close to them.
         ...(i === 0 && expenses > 0 && rows.some((x) => x.split.total_cents > expenses * 0.5)
           ? { markLine: { symbol: "none", silent: true, lineStyle: { color: cssVar("var(--text-muted)"), type: "dashed" }, label: { formatter: "Dépenses", color: cssVar("var(--text-muted)") }, data: [{ yAxis: expenses / 100 }] } }
           : {}),

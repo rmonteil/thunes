@@ -1,20 +1,20 @@
-// Navigation partagée : n'importe quel écran (ou la palette Ctrl+K) peut ouvrir
-// une page, un onglet, ou les opérations déjà filtrées.
+// Shared navigation: any screen (or the Ctrl+K palette) can open
+// a page, a tab, or the transactions already filtered.
 
 export type View = "accueil" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "assistant";
-export type PatrimoineTab = "vue" | "comptes" | "immobilier" | "crypto";
+export type WealthTab = "vue" | "comptes" | "immobilier" | "crypto";
 export type BudgetTab = "flux" | "bilan" | "operations" | "permanentes" | "commun";
-/** Revenus et impôt (v0.45) : l'impôt, le salaire, les factures et ce que rapporte le patrimoine. */
-export type RevenusTab = "impot" | "salaire" | "factures" | "patrimoine";
-export type ObjectifsTab = "plan" | "projections" | "retraite";
-export type FamilleTab = "foyer" | "transmission" | "dossier";
-/** Onglets de Famille › Transmission. */
+/** Revenus et impôt (Income and tax, v0.45): tax, salary, invoices and what assets yield. */
+export type IncomeTab = "impot" | "salaire" | "factures" | "patrimoine";
+export type GoalsTab = "plan" | "projections" | "retraite";
+export type FamilyTab = "foyer" | "transmission" | "dossier";
+/** Tabs of Famille › Transmission (Family › Estate transfer). */
 export type TransmissionTab = "succession" | "donations" | "assurances";
 export type SettingsTab = "sources" | "categories" | "securite" | "preferences";
-/** Sous-page d'un écran (l'onglet de Budget, de Réglages…). */
-export type Tab = PatrimoineTab | BudgetTab | RevenusTab | ObjectifsTab | FamilleTab | SettingsTab;
+/** Sub-page of a screen (the tab of Budget, Réglages…). */
+export type Tab = WealthTab | BudgetTab | IncomeTab | GoalsTab | FamilyTab | SettingsTab;
 
-/** Filtre posé sur la liste des opérations en y arrivant depuis un autre écran. */
+/** Filter applied to the transactions list when arriving from another screen. */
 export interface OpsPreset {
   category?: string;
   from?: string | null;
@@ -26,58 +26,58 @@ export interface OpsPreset {
 
 export const nav = $state<{
   view: View;
-  patrimoineTab: PatrimoineTab;
+  wealthTab: WealthTab;
   budgetTab: BudgetTab;
-  revenusTab: RevenusTab;
-  objectifsTab: ObjectifsTab;
-  familleTab: FamilleTab;
-  /** Onglet de Famille › Transmission. */
+  incomeTab: IncomeTab;
+  goalsTab: GoalsTab;
+  familyTab: FamilyTab;
+  /** Tab of Famille › Transmission. */
   transmissionTab: TransmissionTab;
   settingsTab: SettingsTab;
-  /** Ancre à montrer en arrivant (carte « plafonds » de Mes comptes, « rappels » des Préférences…). */
+  /** Anchor to show on arrival ("plafonds" card of Mes comptes, "rappels" of Préférences…). */
   anchor: string | null;
-  /** Change à chaque nouvelle demande, pour que la liste s'y réinitialise. */
+  /** Changes on each new request, so the list resets to it. */
   opsPreset: OpsPreset | null;
   opsPresetKey: number;
-  /** Fichiers déposés hors d'une zone, à analyser dans l'import. */
+  /** Files dropped outside a zone, to analyze in the import. */
   dropFiles: File[] | null;
-  /** Compte à ouvrir dans le panneau latéral. */
+  /** Account to open in the side panel. */
   openAccountId: number | null;
-  /** Champ à mettre en avant dans la fiche ouverte (« invested », « fee », « opened », « value »). */
+  /** Field to highlight in the open sheet ("invested", "fee", "opened", "value"). */
   focusField: string | null;
-  /** Donation à saisir dans Famille › Donations, pour ce bien (0 = sans bien). */
+  /** Gift to enter in Famille › Donations, for this asset (0 = no asset). */
   giftAccountId: number | null;
-  /** Clause bénéficiaire à ouvrir dans Famille › Assurances vie. */
+  /** Beneficiary clause to open in Famille › Assurances vie (life insurance). */
   lifeClauseFor: number | null;
-  /** Ouvrir le budget prévu en modification en arrivant sur Budget. */
+  /** Open the planned budget in edit mode when arriving on Budget. */
   budgetEditor: boolean;
-  /** Fiche personne à ouvrir dans Famille › Mon foyer. */
+  /** Person sheet to open in Famille › Mon foyer. */
   editPersonFor: number | null;
-  /** Onglet de la page Crypto. */
+  /** Tab of the Crypto page. */
   cryptoTab: CryptoTab;
-  /** Opération crypto à mettre en avant dans l'historique. */
+  /** Crypto transaction to highlight in the history. */
   cryptoTx: number | null;
-  /** Tiroir « À faire » ouvert (Bientôt, À reprendre, À compléter). */
+  /** "À faire" (to-do) drawer open (Bientôt, À reprendre, À compléter). */
   gapsOpen: boolean;
-  /** Rubrique du tiroir « À faire » à amener à l'écran. */
+  /** Section of the "À faire" drawer to bring into view. */
   todoSection: TodoSection | null;
-  /** Formulaire à ouvrir en arrivant sur la page (bulletin, avis d'impôt, nouvelle personne). */
+  /** Form to open when arriving on the page (payslip, tax notice, new person). */
   intent: Intent | null;
-  /** Travail à reprendre (« À reprendre ») : l'écran concerné rouvre son brouillon. */
+  /** Work to resume ("À reprendre"): the relevant screen reopens its draft. */
   resume: string | null;
-  /** Partie du dossier pour mes proches à montrer en arrivant (« documents », « wishes:will »…). */
+  /** Part of the "dossier for my relatives" to show on arrival ("documents", "wishes:will"…). */
   dossierPart: string | null;
-  /** Fenêtre « Bilan patrimonial en PDF » ouverte. */
+  /** "Bilan patrimonial en PDF" (PDF net worth statement) window open. */
   bilanOpen: boolean;
-  /** Mois du bilan à montrer en arrivant sur Budget › Bilan du mois (« 2026-11 »). */
+  /** Recap month to show when arriving on Budget › Bilan du mois ("2026-11"). */
   recapMonth: string | null;
 }>({
   view: "accueil",
-  patrimoineTab: "vue",
+  wealthTab: "vue",
   budgetTab: "flux",
-  revenusTab: "impot",
-  objectifsTab: "plan",
-  familleTab: "foyer",
+  incomeTab: "impot",
+  goalsTab: "plan",
+  familyTab: "foyer",
   transmissionTab: "succession",
   settingsTab: "sources",
   anchor: null,
@@ -103,67 +103,67 @@ export const nav = $state<{
 
 export type Intent = "payslip" | "payslip_queue" | "payslip_details" | "tax_notice" | "new_person" | "new_project" | "new_provision" | "retirement_import" | "invoice" | "invoice_queue" | "invoices_unpaid" | "new_current_account";
 
-/** Revenus et impôt › Salaire, formulaire d'un nouveau bulletin ouvert. */
+/** Revenus et impôt › Salaire, with the new payslip form open. */
 export function openPayslipForm() {
   nav.intent = "payslip";
   go("revenus", "salaire");
 }
 
-/** Revenus et impôt › Salaire, reprise des bulletins importés à vérifier. */
+/** Revenus et impôt › Salaire, resuming imported payslips to review. */
 export function openPayslipQueue() {
   nav.intent = "payslip_queue";
   go("revenus", "salaire");
 }
 
-/** Revenus et impôt › Salaire, bulletins importés dont il manque un détail facultatif, un par un. */
+/** Revenus et impôt › Salaire, imported payslips missing an optional detail, one by one. */
 export function openPayslipDetails() {
   nav.intent = "payslip_details";
   go("revenus", "salaire");
 }
 
-/** Revenus et impôt › Mon impôt, saisie de l'avis d'impôt ouverte. */
+/** Revenus et impôt › Mon impôt, with the tax notice entry open. */
 export function openTaxNotice() {
   nav.intent = "tax_notice";
   go("revenus", "impot");
 }
 
-/** Revenus et impôt › Mon impôt (tranche, avis, plafond PER). */
+/** Revenus et impôt › Mon impôt (bracket, notice, PER cap). */
 export function openTax() {
   go("revenus", "impot");
 }
 
-/** Revenus et impôt › Factures. Avec une intention : nouvelle facture, reprise
- * des factures importées, ou factures non encaissées. */
+/** Revenus et impôt › Factures. With an intent: new invoice, resuming
+ * imported invoices, or unpaid invoices. */
 export function openFreelance(intent: "invoice" | "invoice_queue" | "invoices_unpaid" | null = null) {
   nav.intent = intent;
   go("revenus", "factures");
 }
 
-/** Objectifs › Mon plan d'épargne, saisie d'un nouveau projet (voyage, voiture, apport…) ouverte. */
+/** Objectifs › Mon plan d'épargne, with the new project entry (trip, car, down payment…) open. */
 export function openProjectForm() {
   nav.intent = "new_project";
   go("objectifs", "plan");
 }
 
-/** Patrimoine › Mes comptes, saisie d'un compte courant ouverte (fenêtre globale de la page). */
+/** Patrimoine › Mes comptes, with the current account entry open (page-wide dialog). */
 export function openNewCurrentAccount() {
   nav.intent = "new_current_account";
   go("patrimoine", "comptes");
 }
 
-/** Objectifs › Mon plan d'épargne, saisie d'une dépense qui revient (taxe foncière, assurance…) ouverte. */
+/** Objectifs › Mon plan d'épargne, with the recurring expense entry (property tax, insurance…) open. */
 export function openProvisionForm() {
   nav.intent = "new_provision";
   go("objectifs", "plan");
 }
 
-/** Objectifs › Ma retraite ; `import` ouvre aussitôt le choix du relevé de carrière. */
+/** Objectifs › Ma retraite; `import` immediately opens the career statement picker. */
 export function openRetirement(what: "import" | null = null) {
   nav.intent = what === "import" ? "retirement_import" : null;
   go("objectifs", "retraite");
 }
 
-/** Famille › Mon foyer, fiche d'une nouvelle personne ouverte. */
+/** Famille › Mon foyer, with a new person sheet open. */
 export function openNewPerson() {
   nav.intent = "new_person";
   go("famille", "foyer");
@@ -171,93 +171,93 @@ export function openNewPerson() {
 
 export type TodoSection = "bientot" | "reprendre" | "completer";
 
-/** Ouvre le tiroir « À faire », éventuellement sur une rubrique. */
+/** Opens the "À faire" drawer, optionally on a section. */
 export function openTodo(section: TodoSection | null = null) {
   nav.todoSection = section;
   nav.gapsOpen = true;
 }
 
-/** Ouvre « À faire » sur les données à compléter (ancien « Ce qu'il manque »). */
+/** Opens "À faire" on the data to complete (formerly "Ce qu'il manque"). */
 export function openGaps() {
   openTodo("completer");
 }
 
 export type CryptoTab = "positions" | "historique" | "impots";
 
-/** Ouvre le portefeuille crypto (toutes plateformes) sur un onglet. */
+/** Opens the crypto portfolio (all platforms) on a tab. */
 export function openCrypto(tab: CryptoTab = "positions", txId: number | null = null) {
   nav.cryptoTab = tab;
   nav.cryptoTx = txId;
   go("patrimoine", "crypto");
 }
 
-/** Objectifs › Mon plan d'épargne, hypothèses de l'indépendance financière dépliées. */
+/** Objectifs › Mon plan d'épargne, with the financial independence assumptions expanded. */
 export function openHypotheses() {
   nav.anchor = "hypotheses";
   go("objectifs", "plan");
 }
 
-/** Budget › Vue d'ensemble, budget prévu en modification dans « Dépenses par poste ». */
+/** Budget › Vue d'ensemble, planned budget in edit mode in "Dépenses par poste". */
 export function openBudgetEditor() {
   go("budget", "flux");
   nav.budgetEditor = true;
 }
 
-/** Ouvre la fiche d'une personne, dans Famille › Mon foyer. */
+/** Opens a person's sheet, in Famille › Mon foyer. */
 export function openPerson(id: number) {
   nav.editPersonFor = id;
   go("famille", "foyer");
 }
 
-/** Ouvre l'éditeur de clause bénéficiaire d'un contrat, dans Famille › Transmission › Assurances vie. */
+/** Opens a contract's beneficiary clause editor, in Famille › Transmission › Assurances vie. */
 export function openLifeClause(accountId: number) {
   nav.lifeClauseFor = accountId;
   openTransmission("assurances");
 }
 
-/** Famille › Transmission, sur un onglet. */
+/** Famille › Transmission, on a tab. */
 export function openTransmission(tab: TransmissionTab = "succession") {
   nav.transmissionTab = tab;
   go("famille", "transmission");
 }
 
-/** Famille › Dossier pour mes proches, éventuellement sur une partie (« documents », « contacts »…). */
+/** Famille › Dossier pour mes proches, optionally on a part ("documents", "contacts"…). */
 export function openDossier(part: string | null = null) {
   nav.dossierPart = part;
   nav.openAccountId = null;
   go("famille", "dossier");
 }
 
-/** Fenêtre d'export du bilan patrimonial en PDF (pour un banquier, un notaire, un conseiller). */
+/** PDF net worth statement export dialog (for a banker, a notary, an advisor). */
 export function openBilan() {
   nav.bilanOpen = true;
 }
 
-/** Ouvre la fiche d'un compte, éventuellement avec le curseur dans un champ. */
+/** Opens an account sheet, optionally with the cursor in a field. */
 export function openAccount(id: number, field: string | null = null) {
   nav.focusField = field;
   nav.openAccountId = id;
 }
 
-// ---- Historique de navigation : bouton Retour et Alt+← ----
+// ---- Navigation history: Back button and Alt+← ----
 
 export interface Place {
   view: View;
   tab: Tab | null;
 }
 
-/** Les pages quittées, la plus récente à la fin. */
+/** Pages left, most recent at the end. */
 export const history = $state<{ stack: Place[] }>({ stack: [] });
 const HISTORY_MAX = 50;
 
-/** Sous-page affichée pour un écran (null pour l'accueil et l'import). */
+/** Sub-page displayed for a screen (null for home and import). */
 export function tabOf(view: View): Tab | null {
   switch (view) {
-    case "patrimoine": return nav.patrimoineTab;
+    case "patrimoine": return nav.wealthTab;
     case "budget": return nav.budgetTab;
-    case "revenus": return nav.revenusTab;
-    case "objectifs": return nav.objectifsTab;
-    case "famille": return nav.familleTab;
+    case "revenus": return nav.incomeTab;
+    case "objectifs": return nav.goalsTab;
+    case "famille": return nav.familyTab;
     case "reglages": return nav.settingsTab;
     default: return null;
   }
@@ -267,7 +267,7 @@ export function here(): Place {
   return { view: nav.view, tab: tabOf(nav.view) };
 }
 
-/** Anciennes adresses (passerelles du moteur, alertes, liens écrits avant la v0.45). */
+/** Old addresses (engine links, alerts, links written before v0.45). */
 export function legacy(view: string, tab?: string | null): [View, Tab | undefined] {
   const t = tab ?? undefined;
   if (view === "transmission" || (view === "famille" && (t === "donations" || t === "assurances" || t === "succession"))) {
@@ -275,7 +275,7 @@ export function legacy(view: string, tab?: string | null): [View, Tab | undefine
     return ["famille", "transmission"];
   }
   if (view === "reglages" && t === "personnes") return ["famille", "foyer"];
-  // Les hypothèses de calcul vivent sur le plan d'épargne depuis la v0.56.
+  // Calculation assumptions have lived on the savings plan since v0.56.
   if (view === "reglages" && t === "hypotheses") {
     nav.anchor = "hypotheses";
     return ["objectifs", "plan"];
@@ -298,15 +298,15 @@ export function legacy(view: string, tab?: string | null): [View, Tab | undefine
 function place(view: View, tab?: Tab) {
   nav.view = view;
   if (!tab) return;
-  if (view === "patrimoine") nav.patrimoineTab = tab as PatrimoineTab;
+  if (view === "patrimoine") nav.wealthTab = tab as WealthTab;
   else if (view === "budget") nav.budgetTab = tab as BudgetTab;
-  else if (view === "revenus") nav.revenusTab = tab as RevenusTab;
-  else if (view === "objectifs") nav.objectifsTab = tab as ObjectifsTab;
-  else if (view === "famille") nav.familleTab = tab as FamilleTab;
+  else if (view === "revenus") nav.incomeTab = tab as IncomeTab;
+  else if (view === "objectifs") nav.goalsTab = tab as GoalsTab;
+  else if (view === "famille") nav.familyTab = tab as FamilyTab;
   else if (view === "reglages") nav.settingsTab = tab as SettingsTab;
 }
 
-/** Va sur une page (et une sous-page) ; la page quittée rejoint l'historique. */
+/** Goes to a page (and a sub-page); the page left joins the history. */
 export function go(view: View | "transmission", tab?: Tab | "personnes" | "salaire" | "passifs" | "plafonds" | "assurances" | "donations" | "succession" | "hypotheses" | "rappels" | "apparence" | null) {
   const before = here();
   const [v, t] = legacy(view, tab);
@@ -318,7 +318,7 @@ export function go(view: View | "transmission", tab?: Tab | "personnes" | "salai
   }
 }
 
-/** Revient à la page précédente. Renvoie false s'il n'y en a pas. */
+/** Returns to the previous page. Returns false if there is none. */
 export function back(): boolean {
   const p = history.stack.pop();
   if (!p) return false;
@@ -326,7 +326,7 @@ export function back(): boolean {
   return true;
 }
 
-/** Ouvre la liste des opérations avec un filtre. */
+/** Opens the transactions list with a filter. */
 export function openOperations(preset: OpsPreset = {}) {
   nav.opsPreset = preset;
   nav.opsPresetKey++;
@@ -334,26 +334,26 @@ export function openOperations(preset: OpsPreset = {}) {
 }
 
 /**
- * Règles de classement : elles vivent dans Budget › Opérations (panneau
- * « Règles de classement »), sans toucher aux filtres en cours.
+ * Categorization rules: they live in Budget › Opérations ("Règles de classement"
+ * panel), without touching the current filters.
  */
 export function openRules() {
   nav.anchor = "regles";
   go("budget", "operations");
 }
 
-/** Ouvre Transmission sur la saisie d'une donation, pour un bien donné. */
+/** Opens Transmission on a gift entry, for a given asset. */
 export function openGift(accountId: number | null) {
   nav.giftAccountId = accountId ?? 0;
   openTransmission("donations");
 }
 
-/** Page d'import des relevés (Ctrl+I) ; Retour ramène où l'on était. */
+/** Statement import page (Ctrl+I); Back returns to where we were. */
 export function openImport() {
   if (nav.view !== "import") go("import");
 }
 
-/** Ouvre l'import avec des fichiers déposés hors d'une zone. */
+/** Opens the import with files dropped outside a zone. */
 export function importFiles(files: File[]) {
   openImport();
   if (files.length) nav.dropFiles = files;
@@ -361,8 +361,8 @@ export function importFiles(files: File[]) {
 
 export const pad = (n: number) => String(n).padStart(2, "0");
 export const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-/** Premier et dernier jour d'un mois « 2026-11 ». */
-/** Budget › Bilan du mois, sur un mois donné (par défaut le dernier mois terminé). */
+/** First and last day of a month "2026-11". */
+/** Budget › Bilan du mois, for a given month (by default the last completed month). */
 export function openRecap(month: string | null = null) {
   nav.recapMonth = month;
   go("budget", "bilan");
@@ -373,7 +373,7 @@ export function monthRange(m: string): { from: string; to: string } {
   return { from: `${m}-01`, to: isoDate(new Date(y, mo, 0)) };
 }
 
-/** Suit la passerelle d'une alerte : un écran, ou la fiche d'un compte avec le bon champ. */
+/** Follows an alert's link: a screen, or an account sheet with the right field. */
 export async function runInsightAction(a: {
   view: string | null;
   tab: string | null;

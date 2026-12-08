@@ -1,4 +1,4 @@
-//! Stockage du compte commun : réglages, plans mensuels et virements.
+//! Joint account storage: settings, monthly plans and transfers.
 
 use rusqlite::{OptionalExtension, params};
 
@@ -9,8 +9,8 @@ use crate::model::{AccountKind, Cents};
 use crate::people::Relation;
 
 impl Store {
-    /// Réglages enregistrés, ou devinés au premier passage : le compte courant
-    /// détenu par au moins deux personnes du foyer, et ses titulaires.
+    /// Saved settings, or guessed on first use: the current account
+    /// held by at least two household members, and its holders.
     pub fn joint_settings(&self) -> Result<JointSettings> {
         if let Some(json) = self.get_setting(SETTINGS_KEY)? {
             return serde_json::from_str(&json).map_err(|e| {
@@ -28,7 +28,7 @@ impl Store {
         let candidate = self
             .list_accounts()?
             .into_iter()
-            .filter(|a| !a.archived && a.kind == AccountKind::CompteCourant)
+            .filter(|a| !a.archived && a.kind == AccountKind::CurrentAccount)
             .map(|a| {
                 let owners: Vec<i64> = ownership
                     .owners_of(a.id)
@@ -43,10 +43,10 @@ impl Store {
             s.account_id = Some(a.id);
             s.persons = owners;
         } else {
-            // Moi + conjoint(e) s'il existe.
+            // Me + spouse/partner if any.
             s.persons = persons
                 .iter()
-                .filter(|p| !p.archived && matches!(p.relation, Relation::Moi | Relation::Conjoint))
+                .filter(|p| !p.archived && matches!(p.relation, Relation::Me | Relation::Spouse))
                 .map(|p| p.id)
                 .collect();
         }
@@ -62,7 +62,7 @@ impl Store {
         self.set_setting(SETTINGS_KEY, &json)
     }
 
-    /// Enregistre (ou remplace) le plan d'un mois.
+    /// Saves (or replaces) a month's plan.
     pub fn save_joint_plan(&self, plan: &Plan, account_id: Option<i64>) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM joint_months WHERE month = ?1", [&plan.month])?;
@@ -96,7 +96,7 @@ impl Store {
         Ok(())
     }
 
-    /// Coche ou décoche « viré » pour une personne.
+    /// Checks or unchecks « viré » (transferred) for a person.
     pub fn set_joint_paid(&self, month: &str, person_id: i64, paid: bool) -> Result<()> {
         let n = self.conn.execute(
             "UPDATE joint_contributions SET paid = ?3 WHERE month = ?1 AND person_id = ?2",
@@ -115,7 +115,7 @@ impl Store {
         Ok(self.joint_plans_where(Some(month))?.into_iter().next())
     }
 
-    /// Tous les plans, du plus ancien au plus récent.
+    /// All plans, oldest first.
     pub fn joint_plans(&self) -> Result<Vec<Plan>> {
         self.joint_plans_where(None)
     }
@@ -180,8 +180,8 @@ impl Store {
         Ok(plans)
     }
 
-    /// Dernier solde connu d'un compte (valeur et date).
-    /// Dernière valeur d'un compte, en euros (un compte en devise est converti au dernier taux).
+    /// Last known balance of an account (value and date).
+    /// Latest value of an account, in euros (a foreign-currency account is converted at the latest rate).
     pub fn latest_value(&self, account_id: i64) -> Result<Option<(chrono::NaiveDate, Cents)>> {
         let raw: Option<(chrono::NaiveDate, Cents)> = self
             .conn
@@ -210,7 +210,7 @@ mod tests {
         let partner = s
             .create_person(&NewPerson {
                 name: "Camille".into(),
-                relation: Relation::Conjoint,
+                relation: Relation::Spouse,
                 birth_date: None,
                 color: None,
                 in_household: true,
@@ -222,7 +222,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Joint".into(),
                 institution: "Bourso".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         s.set_account_owners(
@@ -267,7 +267,7 @@ mod tests {
         let mut plan = compute(&input, Some(150_00)).unwrap();
         plan.recommended_cents = Some(1_900_00);
         s.save_joint_plan(&plan, Some(acc.id)).unwrap();
-        s.save_joint_plan(&plan, Some(acc.id)).unwrap(); // remplace
+        s.save_joint_plan(&plan, Some(acc.id)).unwrap(); // replaces
         let back = s.joint_plan("2026-12").unwrap().unwrap();
         assert_eq!(back, plan);
         s.set_joint_paid("2026-12", me, true).unwrap();

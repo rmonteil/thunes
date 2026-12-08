@@ -1,6 +1,6 @@
-//! Lecture d'une facture émise (PDF de l'outil de facturation, scan ou photo) :
-//! numéro, client, dates, hors taxes, TVA, TTC. Chaque valeur trouvée est
-//! rendue avec la ligne qui la justifie, pour vérification avant enregistrement.
+//! Reading of an issued invoice (PDF from the invoicing tool, scan or photo):
+//! number, client, dates, amount excl. tax (HT), VAT, amount incl. tax (TTC). Each value found is
+//! returned with the line that supports it, for checking before saving.
 
 use std::collections::BTreeMap;
 
@@ -13,21 +13,21 @@ use crate::import::pdf_layout::Line;
 use crate::import::text::{find_amounts, find_dates, normalize};
 use crate::model::Cents;
 
-/// Facture lue, à vérifier avant enregistrement.
+/// Invoice read, to be checked before saving.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct InvoiceDraft {
     pub invoice: Invoice,
-    /// Ligne d'où vient chaque valeur (clé = nom du champ).
+    /// Line each value comes from (key = field name).
     #[serde(default)]
     pub evidence: BTreeMap<String, String>,
     #[serde(default)]
     pub notes: Vec<String>,
     #[serde(default)]
     pub ocr: bool,
-    /// Valeurs principales trouvées (numéro, date, hors taxes, TTC…).
+    /// Main values found (number, date, excl. tax, incl. tax…).
     #[serde(default)]
     pub found: usize,
-    /// Mention de franchise en base (« TVA non applicable, art. 293 B du CGI »).
+    /// Franchise en base mention ("TVA non applicable, art. 293 B du CGI").
     #[serde(default)]
     pub vat_exempt_mention: bool,
 }
@@ -36,10 +36,10 @@ fn has(t: &str, words: &[&str]) -> bool {
     words.iter().any(|w| t.contains(w))
 }
 
-/// Mots qui disent que le texte du PDF est bien celui d'une facture.
+/// Words that indicate the PDF text really is an invoice.
 const INVOICE_WORDS: &[&str] = &["facture", "total", "montant", "tva", "ht", "ttc", "client"];
 
-/// Lit une facture (PDF texte, PDF scanné ou photo).
+/// Reads an invoice (text PDF, scanned PDF or photo).
 pub fn parse(bytes: &[u8]) -> Result<InvoiceDraft> {
     let (lines, ocr) = crate::salary::pdf::read_lines_with(bytes, INVOICE_WORDS, 2)?;
     if lines.is_empty() {
@@ -58,22 +58,22 @@ pub fn parse(bytes: &[u8]) -> Result<InvoiceDraft> {
     Ok(d)
 }
 
-/// Dernier montant d'une ligne (la colonne de droite d'un tableau de totaux).
+/// Last amount of a line (the right-hand column of a totals table).
 fn last_amount(t: &str) -> Option<Cents> {
     find_amounts(t).last().map(|(_, c)| *c).filter(|c| *c > 0)
 }
 
-/// Numéro de facture : « Facture n° 2026-014 », « FACTURE F-0042 », « N° de facture : 14 ».
+/// Invoice number: "Facture n° 2026-014", "FACTURE F-0042", "N° de facture : 14".
 fn invoice_number(raw: &str) -> Option<String> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {
         regex::Regex::new(r"(?i)(?:facture|invoice)\s*(?:n\s*[°ºo]\.?|num[ée]ro|no\.?|#)?\s*(?:de\s+facture)?\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-_/\.]{0,30})|(?:n\s*[°º]|num[ée]ro)\s*(?:de\s+)?facture\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-_/\.]{0,30})")
-            .expect("regex numéro")
+            .expect("invoice number regex")
     });
     for cap in re.captures_iter(raw) {
         let m = cap.get(1).or_else(|| cap.get(2))?;
         let n = m.as_str().trim_end_matches(['.', '-', '/']);
-        // Un numéro contient un chiffre ; une date n'en est pas un.
+        // A number contains a digit; a date is not one.
         if n.chars().any(|c| c.is_ascii_digit()) && find_dates(n).is_empty() && !n.contains("/20") {
             return Some(n.to_string());
         }
@@ -81,7 +81,7 @@ fn invoice_number(raw: &str) -> Option<String> {
     None
 }
 
-/// Lit les lignes d'une facture.
+/// Reads the lines of an invoice.
 pub fn parse_lines(lines: &[Line]) -> InvoiceDraft {
     let mut d = InvoiceDraft::default();
     let ev = |k: &str, l: &str, d: &mut InvoiceDraft| {
@@ -174,7 +174,7 @@ pub fn parse_lines(lines: &[Line]) -> InvoiceDraft {
                 ev("issued_on", raw, &mut d);
             }
         }
-        // Totaux : on garde le dernier vu (le récapitulatif est en bas).
+        // Totals: keep the last one seen (the summary is at the bottom).
         let amount = last_amount(raw);
         if let Some(a) = amount {
             let is_ttc = has(
@@ -230,12 +230,12 @@ pub fn parse_lines(lines: &[Line]) -> InvoiceDraft {
                 vat = Some(a);
                 ev("vat_cents", raw, &mut d);
             } else if t.starts_with("total") && ttc.is_none() && ht.is_none() {
-                // « Total 1 200,00 » sans précision : hors taxes en franchise, TTC sinon.
+                // "Total 1 200,00" without qualification: excl. tax under the franchise, incl. tax otherwise.
                 ttc = Some(a);
                 ev("ttc", raw, &mut d);
             }
         }
-        // Client : ligne après « Facturé à », « Client », « Destinataire »…
+        // Client: line after "Facturé à", "Client", "Destinataire"…
         if d.invoice.client.is_empty()
             && has(
                 t,
@@ -273,7 +273,7 @@ pub fn parse_lines(lines: &[Line]) -> InvoiceDraft {
         }
     }
 
-    // Recoupements : HT + TVA = TTC.
+    // Cross-checks: HT + VAT = TTC.
     match (ht, vat, ttc) {
         (Some(h), None, Some(t)) if t >= h => vat = Some(t - h),
         (None, Some(v), Some(t)) if t > v => ht = Some(t - v),

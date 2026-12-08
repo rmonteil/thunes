@@ -4,17 +4,17 @@
     label: string;
     title?: string;
     disabled?: boolean;
-    /** Pastille de couleur avant le libellé (importance…). */
+    /** Color dot before the label (importance…). */
     dot?: string;
   }
 </script>
 
 <script lang="ts" generics="T extends string | number">
   /**
-   * Choisir UNE valeur parmi quelques-unes (période, sens, mode d'affichage) :
-   * un groupe de boutons radio. Flèches ← → (et ↑ ↓) pour changer de choix,
-   * un seul arrêt de tabulation. Pour changer de contenu, utiliser `Tabs`.
-   * Style unique : `.seg` dans app.css.
+   * Pick ONE value among a few (period, direction, display mode):
+   * a radio button group. Arrows ← → (and ↑ ↓) to change the choice,
+   * a single tab stop. To switch content, use `Tabs`.
+   * Single style: `.seg` in app.css.
    */
   let {
     options,
@@ -25,7 +25,7 @@
   }: {
     options: SegOption<T>[];
     value: T;
-    /** Nom du groupe lu par les lecteurs d'écran (« Période », « Sens »…). */
+    /** Group name read by screen readers ("Période", "Sens"…). */
     label: string;
     onchange?: (v: T) => void;
     small?: boolean;
@@ -56,7 +56,7 @@
   }
 </script>
 
-<!-- Les flèches sont gérées sur le groupe, chaque bouton reçoit le focus. -->
+<!-- Arrows are handled on the group; each button receives focus. -->
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div class="seg" class:seg-sm={small} role="radiogroup" aria-label={label} bind:this={group} onkeydown={onKey}>
   {#each options as o (o.value)}

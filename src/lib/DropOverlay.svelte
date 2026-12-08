@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Retour visuel pendant qu'on glisse des fichiers au-dessus de la fenêtre,
-  // et message si un dépôt est refusé.
+  // Visual feedback while files are dragged over the window,
+  // and a message if a drop is rejected.
   import { drop } from "./drop.svelte";
 
   let { canImport }: { canImport: boolean } = $props();

@@ -8,14 +8,14 @@ const pct = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDi
 const share = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 });
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 
-// Point unique d'affichage des montants : en mode discret, MASK partout.
+// Single place where amounts are displayed: in discreet mode, MASK everywhere.
 export const money = (cents: number) => (discreet.on ? MASK : eur.format(cents / 100));
 export const money0 = (cents: number) => (discreet.on ? MASK : eur0.format(cents / 100));
 export const moneyCompact = (cents: number) => (discreet.on ? MASK : eurCompact.format(cents / 100));
 export const signedMoney = (cents: number) => (discreet.on ? MASK : (cents > 0 ? "+" : "") + eur0.format(cents / 100));
 
 const byCurrency = new Map<string, Intl.NumberFormat>();
-/** Montant dans une devise (compte en dollars, en francs suisses…) : « 1 234,56 $US ». */
+/** Amount in a currency (account in dollars, Swiss francs…): "1 234,56 $US". */
 export function moneyIn(cents: number, currency: string | null | undefined, digits?: 0) {
   const cur = (currency || "EUR").toUpperCase();
   const key = cur + (digits === 0 ? "0" : "");
@@ -29,11 +29,11 @@ export function moneyIn(cents: number, currency: string | null | undefined, digi
     byCurrency.set(key, f);
   }
   if (!discreet.on) return f.format(cents / 100);
-  // Masqué, mais avec le symbole de sa devise (« •••• $US ») : on cache le montant, pas la devise.
+  // Masked, but with its currency symbol ("•••• $US"): we hide the amount, not the currency.
   const sym = f.formatToParts(0).find((p) => p.type === "currency")?.value;
   return sym && cur !== "EUR" ? `•••• ${sym}` : MASK;
 }
-/** Vrai pour une devise autre que l'euro. */
+/** True for a currency other than the euro. */
 export const isForeign = (currency: string | null | undefined) => !!currency && currency.toUpperCase() !== "EUR";
 export const percent = (x: number) => pct.format(x);
 export const shareOf = (x: number) => share.format(x);
@@ -44,11 +44,11 @@ export const today = () => {
 };
 
 /**
- * Convertit un montant tapé à la main en centimes : « 12 345,67 », « 12345.67 »,
- * « 3.300,50 » (point des milliers), « 1,5k » ou « 2 k€ » (milliers). Null si illisible.
+ * Converts a hand-typed amount to cents: "12 345,67", "12345.67",
+ * "3.300,50" (dot as thousands separator), "1,5k" or "2 k€" (thousands). Null if unreadable.
  */
 export function parseEuros(input: string): number | null {
-  // Symboles et codes de devise acceptés (comptes en devises) : « 1 200 $ », « CHF 300 ».
+  // Accepted currency symbols and codes (foreign-currency accounts): "1 200 $", "CHF 300".
   let clean = input
     .replace(/[\s\u00a0\u202f€$£¥₹₩₺₪₱฿]/g, "")
     .replace(/eur(os?)?$/i, "")
@@ -61,14 +61,14 @@ export function parseEuros(input: string): number | null {
   const lastComma = clean.lastIndexOf(",");
   const lastDot = clean.lastIndexOf(".");
   if (lastComma >= 0 && lastDot >= 0) {
-    // Le dernier séparateur est la virgule décimale, l'autre sépare les milliers.
+    // The last separator is the decimal comma, the other one separates thousands.
     const dec = lastComma > lastDot ? "," : ".";
     const thousands = dec === "," ? "." : ",";
     clean = clean.split(thousands).join("").replace(dec, ".");
   } else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(clean) && factor === 1) {
-    clean = clean.split(".").join(""); // « 3.300 » : point des milliers
+    clean = clean.split(".").join(""); // "3.300": dot as thousands separator
   } else if (/^-?\d{1,3}(,\d{3}){2,}$/.test(clean)) {
-    clean = clean.split(",").join(""); // « 1,000,000 »
+    clean = clean.split(",").join(""); // "1,000,000"
   } else {
     clean = clean.replace(",", ".");
   }
@@ -77,26 +77,26 @@ export function parseEuros(input: string): number | null {
   return Math.round(parseFloat(clean) * factor * 100);
 }
 
-/** Montant saisi dans un champ libre : « 3 300 », « 3 300,50 », « 3300.5 € ». Null si illisible. */
+/** Amount entered in a free-text field: "3 300", "3 300,50", "3300.5 €". Null if unreadable. */
 export function parseAmount(input: string): number | null {
   if (!input.trim()) return 0;
   const c = parseEuros(input);
   return c === null ? null : Math.abs(c);
 }
 /**
- * Nombre décimal tapé à la main (taux, pourcentage, mois, âge) : « 4,5 », « 4.5 »,
- * « 4,5 % », « 1 200 ». Null si vide ou illisible.
+ * Hand-typed decimal number (rate, percentage, months, age): "4,5", "4.5",
+ * "4,5 %", "1 200". Null if empty or unreadable.
  */
 export function parseDecimal(input: string): number | null {
   const s = input.replace(/[\s\u00a0\u202f%€]/g, "").replace(",", ".");
   if (!/^-?\d+(\.\d*)?$|^-?\.\d+$/.test(s)) return null;
   return Number(s);
 }
-/** Affichage d'un nombre dans un champ, à la française : « 4,5 », « 0,25 ». */
+/** Displays a number in an input field, French-style: "4,5", "0,25". */
 export const decimalField = (x: number, digits = 2) =>
   (+x.toFixed(digits)).toLocaleString("fr-FR", { maximumFractionDigits: digits });
 
-/** Affichage d'un montant dans un champ : « 3 300 » ou « 3 300,50 ». */
+/** Displays an amount in an input field: "3 300" or "3 300,50". */
 export const amountField = (cents: number) =>
   (Math.round(cents) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
@@ -146,7 +146,7 @@ export const KIND_CATEGORY: Record<AccountKind, Category> = {
   credit: "dettes",
 };
 
-/** Types de compte regroupés pour le formulaire. */
+/** Account types grouped for the form. */
 export const KIND_GROUPS: { label: string; kinds: AccountKind[] }[] = [
   { label: "Comptes et livrets", kinds: ["compte_courant", "livret_a", "ldds", "lep", "livret_jeune", "pel", "cel", "autre_livret"] },
   { label: "Placements", kinds: ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto"] },
@@ -154,10 +154,10 @@ export const KIND_GROUPS: { label: string; kinds: AccountKind[] }[] = [
   { label: "Dettes", kinds: ["credit"] },
 ];
 
-/** Un crédit se saisit en positif (« restant dû ») mais compte en négatif. */
+/** A loan is entered as positive ("restant dû", outstanding) but counts as negative. */
 export const isDebt = (k: AccountKind) => k === "credit";
 
-/** Ordre fixe : la couleur suit la catégorie, jamais son rang. */
+/** Fixed order: the color follows the category, never its rank. */
 export const CATEGORIES: Category[] = [
   "liquidites", "epargne_reglementee", "bourse", "assurance_retraite", "crypto", "immobilier", "autre", "dettes",
 ];
@@ -173,7 +173,7 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   dettes: "Dettes",
 };
 
-/** Index de la variable CSS --series-N associée à chaque catégorie. */
+/** Index of the CSS variable --series-N associated with each category. */
 export const categoryColorVar = (c: Category) => `var(--series-${CATEGORIES.indexOf(c) + 1})`;
 
 import type { PropertyType, Usage } from "./api";
@@ -196,14 +196,14 @@ export const USAGE_LABELS: Record<Usage, string> = {
 const m2Fmt = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 export const perM2 = (euros: number) => (discreet.on ? `${MASK}/m²` : `${m2Fmt.format(euros)}/m²`);
 
-/** Département d'un code commune INSEE (« 2A », « 974 »…). */
+/** Département of an INSEE commune code ("2A", "974"…). */
 export function departementOf(code: string): string {
   if (code.length !== 5) return "";
   return code.startsWith("97") || code.startsWith("98") ? code.slice(0, 3) : code.slice(0, 2);
 }
 
 const rtf = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
-/** « il y a 3 heures », à partir d'un horodatage ISO. */
+/** "il y a 3 heures" (3 hours ago), from an ISO timestamp. */
 export function ago(iso: string): string {
   const secs = (Date.parse(iso) - Date.now()) / 1000;
   const abs = Math.abs(secs);
@@ -213,12 +213,12 @@ export function ago(iso: string): string {
   return rtf.format(Math.round(secs / 86400), "day");
 }
 
-/** Types d'enveloppes où la notion de « montant versé » a du sens. */
+/** Account wrapper types where the notion of "montant versé" (amount deposited) makes sense. */
 export const INVESTMENT_KINDS: AccountKind[] = [
   "pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "immobilier", "scpi", "metaux", "autre",
 ];
 
-/** Action Svelte : donne le focus à l'élément à son apparition (`autofocus` n'est pas fiable sous WebKitGTK). */
+/** Svelte action: focuses the element when it appears (`autofocus` is unreliable under WebKitGTK). */
 export function focusOnMount(node: HTMLElement) {
   requestAnimationFrame(() => node.focus());
 }

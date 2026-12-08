@@ -1,9 +1,9 @@
-//! Coffre de documents : contrats, actes, offres de prêt, avis d'impôt, testament…
-//! gardés DANS la base chiffrée (le fichier n'existe nulle part ailleurs en clair).
+//! Document vault: contracts, deeds, loan offers, tax notices (avis d'impôt), wills…
+//! kept INSIDE the encrypted database (the file exists nowhere else in plaintext).
 //!
-//! La table est créée par `CREATE TABLE IF NOT EXISTS` à l'ouverture du coffre
-//! plutôt que par une migration numérotée : plusieurs chantiers ajoutent des
-//! migrations en parallèle, et une table indépendante n'a pas besoin d'ordre.
+//! The table is created with `CREATE TABLE IF NOT EXISTS` when the vault is opened
+//! rather than through a numbered migration: several workstreams add
+//! migrations in parallel, and an independent table needs no ordering.
 
 use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use super::Store;
 use crate::error::{Error, Result};
 
-/// Taille maximale d'un document (un scan de contrat fait quelques Mo).
+/// Maximum document size (a contract scan is a few MB).
 pub const DOCUMENT_MAX_BYTES: usize = 50 * 1024 * 1024;
 
 pub(super) const SCHEMA: &str = r#"
@@ -34,55 +34,65 @@ pub(super) const SCHEMA: &str = r#"
     CREATE INDEX IF NOT EXISTS documents_account ON documents(account_id);
 "#;
 
-/// Ce qu'est un document, pour le ranger et le retrouver.
+/// What a document is, to file it and find it again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DocKind {
-    /// Conditions générales, bulletin d'adhésion, avenant…
-    Contrat,
-    /// Relevé de compte ou de situation annuel.
-    Releve,
-    /// Offre de prêt, tableau d'amortissement, assurance emprunteur.
-    Pret,
-    /// Acte notarié : achat, donation, contrat de mariage, PACS.
-    Acte,
-    Testament,
-    AvisImpot,
-    /// Livret de famille, pièce d'identité, carte vitale.
-    Identite,
-    /// Contrat obsèques, prévoyance, assurance habitation.
-    Assurance,
-    Facture,
+    /// Terms and conditions, membership form, amendment…
+    #[serde(rename = "contrat")]
+    Contract,
+    /// Account statement or annual statement of position.
+    #[serde(rename = "releve")]
+    Statement,
+    /// Loan offer, amortization table, borrower insurance.
+    #[serde(rename = "pret")]
+    Loan,
+    /// Notarial deed: purchase, donation, marriage contract, PACS.
+    #[serde(rename = "acte")]
+    Deed,
+    #[serde(rename = "testament")]
+    Will,
+    #[serde(rename = "avis_impot")]
+    TaxNotice,
+    /// Family record book (livret de famille), ID document, carte vitale.
+    #[serde(rename = "identite")]
+    Identity,
+    /// Funeral plan, provident insurance, home insurance.
+    #[serde(rename = "assurance")]
+    Insurance,
+    #[serde(rename = "facture")]
+    Invoice,
     #[default]
-    Autre,
+    #[serde(rename = "autre")]
+    Other,
 }
 
 impl DocKind {
     pub const ALL: [Self; 10] = [
-        Self::Contrat,
-        Self::Releve,
-        Self::Pret,
-        Self::Acte,
-        Self::Testament,
-        Self::AvisImpot,
-        Self::Identite,
-        Self::Assurance,
-        Self::Facture,
-        Self::Autre,
+        Self::Contract,
+        Self::Statement,
+        Self::Loan,
+        Self::Deed,
+        Self::Will,
+        Self::TaxNotice,
+        Self::Identity,
+        Self::Insurance,
+        Self::Invoice,
+        Self::Other,
     ];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Contrat => "contrat",
-            Self::Releve => "releve",
-            Self::Pret => "pret",
-            Self::Acte => "acte",
-            Self::Testament => "testament",
-            Self::AvisImpot => "avis_impot",
-            Self::Identite => "identite",
-            Self::Assurance => "assurance",
-            Self::Facture => "facture",
-            Self::Autre => "autre",
+            Self::Contract => "contrat",
+            Self::Statement => "releve",
+            Self::Loan => "pret",
+            Self::Deed => "acte",
+            Self::Will => "testament",
+            Self::TaxNotice => "avis_impot",
+            Self::Identity => "identite",
+            Self::Insurance => "assurance",
+            Self::Invoice => "facture",
+            Self::Other => "autre",
         }
     }
 
@@ -95,27 +105,27 @@ impl DocKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Contrat => "Contrat",
-            Self::Releve => "Relevé",
-            Self::Pret => "Prêt",
-            Self::Acte => "Acte notarié",
-            Self::Testament => "Testament",
-            Self::AvisImpot => "Avis d'impôt",
-            Self::Identite => "Papiers de famille",
-            Self::Assurance => "Assurance",
-            Self::Facture => "Facture",
-            Self::Autre => "Autre",
+            Self::Contract => "Contrat",
+            Self::Statement => "Relevé",
+            Self::Loan => "Prêt",
+            Self::Deed => "Acte notarié",
+            Self::Will => "Testament",
+            Self::TaxNotice => "Avis d'impôt",
+            Self::Identity => "Papiers de famille",
+            Self::Insurance => "Assurance",
+            Self::Invoice => "Facture",
+            Self::Other => "Autre",
         }
     }
 
-    /// Devine la sorte d'après le nom du fichier (« offre_pret.pdf » → Prêt).
+    /// Guesses the kind from the file name (« offre_pret.pdf » → Prêt).
     pub fn guess(file_name: &str) -> Self {
         let n = file_name.to_lowercase();
         let has = |w: &[&str]| w.iter().any(|x| n.contains(x));
         if has(&["testament"]) {
-            Self::Testament
+            Self::Will
         } else if has(&["avis", "impot", "impôt"]) {
-            Self::AvisImpot
+            Self::TaxNotice
         } else if has(&[
             "pret",
             "prêt",
@@ -124,11 +134,11 @@ impl DocKind {
             "credit",
             "crédit",
         ]) {
-            Self::Pret
+            Self::Loan
         } else if has(&["acte", "notaire", "notari", "donation", "mariage", "pacs"]) {
-            Self::Acte
+            Self::Deed
         } else if has(&["releve", "relevé", "situation"]) {
-            Self::Releve
+            Self::Statement
         } else if has(&[
             "contrat",
             "conditions",
@@ -137,7 +147,7 @@ impl DocKind {
             "avenant",
             "clause",
         ]) {
-            Self::Contrat
+            Self::Contract
         } else if has(&[
             "livret de famille",
             "livret_famille",
@@ -146,7 +156,7 @@ impl DocKind {
             "passeport",
             "cni",
         ]) {
-            Self::Identite
+            Self::Identity
         } else if has(&[
             "obseques",
             "obsèques",
@@ -154,20 +164,20 @@ impl DocKind {
             "prévoyance",
             "assurance",
         ]) {
-            Self::Assurance
+            Self::Insurance
         } else if has(&["facture"]) {
-            Self::Facture
+            Self::Invoice
         } else {
-            Self::Autre
+            Self::Other
         }
     }
 }
 
-/// Description d'un document (sans son contenu).
+/// Description of a document (without its content).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DocumentInfo {
     pub id: i64,
-    /// Compte ou bien auquel il se rattache ; aucun = document personnel (testament…).
+    /// Account or property it is attached to; none = personal document (will…).
     pub account_id: Option<i64>,
     pub title: String,
     pub kind: DocKind,
@@ -175,15 +185,15 @@ pub struct DocumentInfo {
     pub mime: String,
     pub size: i64,
     pub sha256: String,
-    /// Date du document (signature, édition), si connue.
+    /// Document date (signature, issue), if known.
     pub doc_date: Option<String>,
     pub note: String,
-    /// Joint au dossier pour mes proches.
+    /// Attached to the "for my loved ones" file.
     pub in_dossier: bool,
     pub created_at: String,
 }
 
-/// Ce que l'on peut changer d'un document.
+/// What can be changed on a document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DocumentEdit {
     pub account_id: Option<i64>,
@@ -201,7 +211,7 @@ fn yes() -> bool {
     true
 }
 
-/// Un nouveau document.
+/// A new document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewDocument {
     pub file_name: String,
@@ -209,10 +219,10 @@ pub struct NewDocument {
     pub mime: Option<String>,
     #[serde(default)]
     pub account_id: Option<i64>,
-    /// Vide : le nom du fichier sans extension.
+    /// Empty: the file name without extension.
     #[serde(default)]
     pub title: String,
-    /// Absent : deviné d'après le nom du fichier.
+    /// Absent: guessed from the file name.
     #[serde(default)]
     pub kind: Option<DocKind>,
 }
@@ -236,7 +246,7 @@ fn info_from_row(r: &Row) -> rusqlite::Result<DocumentInfo> {
     })
 }
 
-/// Type MIME d'après l'extension (pour rouvrir le fichier avec la bonne application).
+/// MIME type from the extension (to reopen the file with the right application).
 pub fn mime_for(file_name: &str) -> &'static str {
     let ext = file_name.rsplit('.').next().unwrap_or("").to_lowercase();
     match ext.as_str() {
@@ -259,7 +269,7 @@ pub fn mime_for(file_name: &str) -> &'static str {
     }
 }
 
-/// Nom de fichier sûr : sans dossier ni caractère de contrôle.
+/// Safe file name: no directory and no control characters.
 pub fn safe_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("").trim();
     let clean: String = base.chars().filter(|c| !c.is_control()).collect();
@@ -291,8 +301,8 @@ impl Store {
         Ok(())
     }
 
-    /// Range un fichier dans le coffre. Le même fichier (même empreinte) déjà
-    /// rangé pour le même compte n'est pas dupliqué : on renvoie l'existant.
+    /// Stores a file in the vault. The same file (same fingerprint) already
+    /// stored for the same account is not duplicated: the existing one is returned.
     pub fn add_document(&self, new: &NewDocument, bytes: &[u8]) -> Result<DocumentInfo> {
         if bytes.is_empty() {
             return Err(Error::Invalid("le fichier est vide".into()));
@@ -351,7 +361,7 @@ impl Store {
             .ok_or(Error::NotFound)
     }
 
-    /// Tous les documents (sans leur contenu), les plus récents d'abord.
+    /// All documents (without their content), most recent first.
     pub fn list_documents(&self) -> Result<Vec<DocumentInfo>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {COLS} FROM documents ORDER BY COALESCE(doc_date, created_at) DESC, id DESC"
@@ -416,7 +426,7 @@ mod tests {
         s.create_account(&NewAccount {
             name: "Contrat Linxea".into(),
             institution: "Spirica".into(),
-            kind: AccountKind::AssuranceVie,
+            kind: AccountKind::LifeInsurance,
         })
         .unwrap()
         .id
@@ -436,11 +446,11 @@ mod tests {
         let d = s.add_document(&new, b"%PDF-1.4 bonjour").unwrap();
         assert_eq!(d.file_name, "Offre_de_pret 2021.pdf");
         assert_eq!(d.title, "Offre de pret 2021");
-        assert_eq!(d.kind, DocKind::Pret);
+        assert_eq!(d.kind, DocKind::Loan);
         assert_eq!(d.mime, "application/pdf");
         assert!(d.in_dossier);
         assert_eq!(s.document_content(d.id).unwrap(), b"%PDF-1.4 bonjour");
-        // Même fichier, même compte : pas de doublon.
+        // Same file, same account: no duplicate.
         assert_eq!(s.add_document(&new, b"%PDF-1.4 bonjour").unwrap().id, d.id);
         assert_eq!(s.list_documents().unwrap().len(), 1);
 
@@ -450,14 +460,14 @@ mod tests {
                 &DocumentEdit {
                     account_id: None,
                     title: "Testament olographe".into(),
-                    kind: DocKind::Testament,
+                    kind: DocKind::Will,
                     doc_date: Some("2024-03-02".into()),
                     note: "Original chez Me Durand".into(),
                     in_dossier: false,
                 },
             )
             .unwrap();
-        assert_eq!(e.kind, DocKind::Testament);
+        assert_eq!(e.kind, DocKind::Will);
         assert_eq!(e.doc_date.as_deref(), Some("2024-03-02"));
         assert!(!e.in_dossier);
         assert!(
@@ -468,7 +478,7 @@ mod tests {
                     ..DocumentEdit {
                         account_id: None,
                         title: String::new(),
-                        kind: DocKind::Autre,
+                        kind: DocKind::Other,
                         doc_date: None,
                         note: String::new(),
                         in_dossier: true
@@ -491,7 +501,7 @@ mod tests {
         assert_eq!(
             s.get_document(d2.id).unwrap().account_id,
             None,
-            "le document reste, détaché"
+            "the document remains, detached"
         );
         s.delete_document(d2.id).unwrap();
         assert!(matches!(s.get_document(d2.id), Err(Error::NotFound)));
@@ -516,9 +526,9 @@ mod tests {
 
     #[test]
     fn guesses_kind_and_safe_names() {
-        assert_eq!(DocKind::guess("avis_impot_2025.pdf"), DocKind::AvisImpot);
-        assert_eq!(DocKind::guess("Conditions générales.pdf"), DocKind::Contrat);
-        assert_eq!(DocKind::guess("photo.jpg"), DocKind::Autre);
+        assert_eq!(DocKind::guess("avis_impot_2025.pdf"), DocKind::TaxNotice);
+        assert_eq!(DocKind::guess("Conditions générales.pdf"), DocKind::Contract);
+        assert_eq!(DocKind::guess("photo.jpg"), DocKind::Other);
         assert_eq!(safe_file_name("/etc/../.passwd"), "passwd");
         assert_eq!(safe_file_name(""), "document");
     }

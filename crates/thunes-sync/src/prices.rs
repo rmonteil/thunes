@@ -1,9 +1,9 @@
-//! Cours quotidiens historiques en euros, depuis des sources publiques sans clé :
-//! 1. Binance (données de marché publiques) : paire ACTIF/EUR ;
-//! 2. Coinbase Exchange : ACTIF-EUR ;
-//! 3. Binance ACTIF/USDT converti en euros (EUR/USDT, ou taux BCE avant 2020).
+//! Historical daily prices in euros, from public sources without a key:
+//! 1. Binance (public market data): ASSET/EUR pair;
+//! 2. Coinbase Exchange: ASSET-EUR;
+//! 3. Binance ASSET/USDT converted to euros (EUR/USDT, or ECB rate before 2020).
 //!
-//! Le cours d'un jour est sa clôture (minuit UTC).
+//! A day's price is its close (midnight UTC).
 
 use std::collections::BTreeMap;
 
@@ -16,7 +16,7 @@ pub const BINANCE_DATA: &str = "https://data-api.binance.vision";
 pub const COINBASE_EXCHANGE: &str = "https://api.exchange.coinbase.com";
 pub const ECB: &str = "https://api.frankfurter.app";
 
-/// Stablecoins adossés au dollar : cours = 1 USD.
+/// Dollar-backed stablecoins: price = 1 USD.
 const USD_STABLES: &[&str] = &[
     "USDT", "USDC", "BUSD", "DAI", "FDUSD", "TUSD", "USDP", "PYUSD", "USDS", "GUSD",
 ];
@@ -57,7 +57,7 @@ impl Fetcher {
         }
     }
 
-    /// Clôtures quotidiennes d'une paire Binance ; `None` si la paire n'existe pas.
+    /// Daily closes of a Binance pair; `None` if the pair doesn't exist.
     async fn binance_klines(
         &self,
         symbol: &str,
@@ -116,7 +116,7 @@ impl Fetcher {
         Ok(Some(out))
     }
 
-    /// Clôtures quotidiennes Coinbase Exchange (300 jours par requête).
+    /// Coinbase Exchange daily closes (300 days per request).
     async fn coinbase_candles(
         &self,
         product: &str,
@@ -157,7 +157,7 @@ impl Fetcher {
         Ok(Some(out))
     }
 
-    /// Euros pour 1 dollar, par jour : Binance EUR/USDT, et taux BCE avant 2020.
+    /// Euros per 1 dollar, per day: Binance EUR/USDT, and ECB rate before 2020.
     async fn usd_to_eur(&mut self, from: NaiveDate, to: NaiveDate) -> Result<Series> {
         if let Some(s) = &self.usd_eur
             && s.keys().next().is_some_and(|d| *d <= from)
@@ -196,7 +196,7 @@ impl Fetcher {
         Ok(out)
     }
 
-    /// Cours quotidiens d'un actif en euros, et la source utilisée.
+    /// Daily prices of an asset in euros, and the source used.
     pub async fn eur_series(
         &mut self,
         asset: &str,

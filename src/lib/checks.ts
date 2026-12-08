@@ -2,15 +2,15 @@ import type { AccountKind } from "./api";
 import { money0 } from "./format";
 
 /**
- * Contrôles de cohérence à la saisie. Ils ne bloquent jamais (sauf `block`) :
- * ils signalent ce qui ressemble à une faute de frappe ou à un oubli.
+ * Consistency checks on input. They never block (except `block`):
+ * they flag what looks like a typo or an omission.
  */
 export interface Check {
   level: "block" | "warn";
   message: string;
 }
 
-/** Plafonds de versement réglementaires (fin 2026), en centimes. */
+/** Regulatory deposit ceilings (end of 2026), in cents. */
 export const CEILINGS: Partial<Record<AccountKind, { cents: number; label: string }>> = {
   livret_a: { cents: 22_950_00, label: "Livret A" },
   ldds: { cents: 12_000_00, label: "LDDS" },
@@ -19,7 +19,7 @@ export const CEILINGS: Partial<Record<AccountKind, { cents: number; label: strin
   pel: { cents: 61_200_00, label: "PEL" },
   cel: { cents: 15_300_00, label: "CEL" },
 };
-/** Plafonds qui portent sur les versements (et non sur la valeur). */
+/** Ceilings that apply to deposits (and not to the value). */
 export const INVESTED_CEILINGS: Partial<Record<AccountKind, { cents: number; label: string }>> = {
   pea: { cents: 150_000_00, label: "PEA" },
   pea_pme: { cents: 225_000_00, label: "PEA-PME (cumulé avec le PEA)" },
@@ -30,7 +30,7 @@ export interface ValuationInput {
   date: string;
   value: number | null;
   invested: number | null;
-  /** Dernière valeur connue avant celle-ci, pour repérer un zéro de trop. */
+  /** Last known value before this one, to spot an extra zero. */
   previous?: number | null;
   openedOn?: string | null;
   today: string;
@@ -48,7 +48,7 @@ export function checkValuation(v: ValuationInput): Check[] {
     out.push({ level: "warn", message: "Valeur négative : seul un compte courant peut être à découvert. Pour une dette, crée un compte « Crédit / dette »." });
 
   const ceiling = CEILINGS[v.kind];
-  // Les intérêts capitalisés peuvent dépasser le plafond : on ne prévient qu'au-delà de 10 %.
+  // Capitalized interest may exceed the ceiling: only warn beyond 10 %.
   if (ceiling && value > ceiling.cents * 1.1)
     out.push({
       level: "warn",
@@ -78,15 +78,15 @@ export function checkValuation(v: ValuationInput): Check[] {
 
 export interface DepositInput {
   kind: AccountKind;
-  /** Montant du versement. */
+  /** Deposit amount. */
   amount: number;
-  /** Total versé après ce versement. */
+  /** Total deposited after this deposit. */
   total: number;
-  /** Plus gros versement déjà connu (hausse du cumul d'une ligne à la suivante). */
+  /** Largest deposit already known (increase of the running total from one row to the next). */
   largest: number | null;
 }
 
-/** Contrôles propres à un versement : plafond des versements et zéro de trop. */
+/** Deposit-specific checks: deposit ceiling and extra zero. */
 export function checkDeposit(d: DepositInput): Check[] {
   const out: Check[] = [];
   const ic = INVESTED_CEILINGS[d.kind];
@@ -103,7 +103,7 @@ export function checkDeposit(d: DepositInput): Check[] {
   return out;
 }
 
-/** Plus gros versement d'un historique (lignes de la plus récente à la plus ancienne). */
+/** Largest deposit in a history (rows from most recent to oldest). */
 export function largestDeposit(rows: { invested_cents: number | null }[]): number | null {
   const totals = rows.map((r) => r.invested_cents).filter((c): c is number => c !== null).reverse();
   let best: number | null = null;
@@ -116,17 +116,17 @@ export function largestDeposit(rows: { invested_cents: number | null }[]): numbe
 
 export interface InvestedTrend {
   invested: number;
-  /** Ligne précédente ayant un total versé. */
+  /** Previous row that has a total deposited. */
   before: { date: string; invested: number } | null;
-  /** Ligne suivante ayant un total versé. */
+  /** Next row that has a total deposited. */
   after: { date: string; invested: number } | null;
 }
 
 const frDate = (d: string) => d.split("-").reverse().join("/");
 
 /**
- * Le total versé est un cumul : il ne baisse qu'après un retrait. Une baisse
- * signale presque toujours un versement du jour saisi à la place du cumul.
+ * The total deposited is cumulative: it only drops after a withdrawal. A drop
+ * almost always signals that a single day's deposit was entered instead of the running total.
  */
 export function checkInvestedTrend(t: InvestedTrend): Check[] {
   if (t.before && t.invested < t.before.invested)
@@ -142,7 +142,7 @@ export function checkInvestedTrend(t: InvestedTrend): Check[] {
   return [];
 }
 
-/** Comptes limités à un par personne (art. L221-3 CMF, PEA). */
+/** Accounts limited to one per person (art. L221-3 CMF, PEA). */
 const ONE_PER_PERSON: Partial<Record<AccountKind, string>> = {
   livret_a: "Livret A",
   ldds: "LDDS",
@@ -153,8 +153,8 @@ const ONE_PER_PERSON: Partial<Record<AccountKind, string>> = {
 };
 
 /**
- * Nouveau compte d'un type limité à un par personne alors qu'il en existe déjà :
- * normal s'il est à quelqu'un d'autre du foyer, sinon c'est un doublon.
+ * New account of a type limited to one per person while one already exists:
+ * fine if it belongs to someone else in the household, otherwise it's a duplicate.
  */
 export function checkUnique(kind: AccountKind, existing: number, householdSize: number): Check[] {
   const label = ONE_PER_PERSON[kind];
@@ -164,7 +164,7 @@ export function checkUnique(kind: AccountKind, existing: number, householdSize: 
   return [{ level: "warn", message: `Tu as déjà un ${label}. Un seul par personne : indique ensuite à qui appartient celui-ci (titulaires).` }];
 }
 
-/** Frais annuels saisis en pourcentage (ex. 0,75). */
+/** Annual fees entered as a percentage (e.g. 0,75). */
 export function checkFee(pct: number | null): Check[] {
   if (pct === null) return [];
   if (pct < 0) return [{ level: "block", message: "Des frais ne peuvent pas être négatifs." }];
@@ -172,7 +172,7 @@ export function checkFee(pct: number | null): Check[] {
   return [];
 }
 
-/** Taux de rendement ou d'inflation saisi en pourcentage. */
+/** Return or inflation rate entered as a percentage. */
 export function checkRate(pct: number | null, what: "rendement" | "inflation" | "croissance"): Check[] {
   if (pct === null) return [];
   if (what === "inflation" && (pct < -2 || pct > 10))
@@ -183,7 +183,7 @@ export function checkRate(pct: number | null, what: "rendement" | "inflation" | 
   return [];
 }
 
-/** Age raisonnable à partir d'une date de naissance. */
+/** Plausible age from a date of birth. */
 export function checkBirthDate(iso: string, todayIso: string): Check[] {
   if (!iso) return [];
   if (iso > todayIso) return [{ level: "block", message: "Date de naissance dans le futur." }];

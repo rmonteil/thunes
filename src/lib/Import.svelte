@@ -45,19 +45,19 @@
   let busy = $state(false);
   let error = $state("");
   let done = $state("");
-  /** Compte alimenté par le dernier import, pour y aller directement. */
+  /** Account fed by the last import, to go straight to it. */
   let doneAccount = $state<number | null>(null);
   let history = $state<ImportRecord[]>([]);
   let confirmUndo = $state<number | null>(null);
-  /** Plusieurs fichiers déposés : import en masse. */
+  /** Several files dropped: bulk import. */
   let batch = $state<File[] | null>(null);
 
-  // Historiques crypto (Coinbase, Binance) : ils vont dans « Mes cryptos », pas dans un compte.
+  // Crypto histories (Coinbase, Binance): they go to « Mes cryptos », not into an account.
   let crypto = $state<{ name: string; bytes: number[]; preview: CryptoPreview }[]>([]);
   let cryptoDone = $state(false);
   /**
-   * Tout CSV passe d'abord par le lecteur crypto (Coinbase, Binance, en français ou en anglais) :
-   * reconnu, il part dans « Mes cryptos », quel que soit l'endroit où il a été déposé.
+   * Every CSV first goes through the crypto reader (Coinbase, Binance, in French or English):
+   * if recognized, it goes to « Mes cryptos », wherever it was dropped.
    */
   async function sortCrypto(files: File[]): Promise<File[]> {
     const rest: File[] = [];
@@ -75,7 +75,7 @@
     }
     return rest;
   }
-  // Import et recherche des cours en arrière-plan : on peut changer de page.
+  // Import and price lookup in the background: you can switch pages.
   const cryptoBusy = $derived(reading("import-crypto"));
   hostImport("import-crypto", {
     flush: () => cryptoKeeper.flush(),
@@ -114,7 +114,7 @@
       finish: async (ok, errors) => {
         importSaved();
         if (!ok.length) return { note: "" };
-        // Tout est enregistré : la liste à importer n'a plus lieu d'être (sauf fichiers en erreur).
+        // Everything is saved: the import list is no longer needed (except files with errors).
         if (!errors.length) await api.deleteDraft("import-crypto").catch(() => {});
         return {
           note: "importé dans Mes cryptos",
@@ -123,7 +123,7 @@
       },
     });
   }
-  const KIND_FR: Record<string, string> = { buy: "achats", sell: "ventes", trade: "échanges", deposit: "réceptions", withdrawal: "envois", reward: "revenus", fee: "frais", spend: "paiements" };
+  const CRYPTO_KIND_LABELS: Record<string, string> = { buy: "achats", sell: "ventes", trade: "échanges", deposit: "réceptions", withdrawal: "envois", reward: "revenus", fee: "frais", spend: "paiements" };
 
   async function pickMany(list: FileList | File[] | null | undefined) {
     let files = Array.from(list ?? []);
@@ -147,7 +147,7 @@
     } else pick(files[0]);
   }
 
-  // Fichiers déposés ailleurs dans l'app (hors d'une zone) : ils arrivent ici.
+  // Files dropped elsewhere in the app (outside a drop zone): they land here.
   $effect(() => {
     const files = nav.dropFiles;
     if (!files) return;
@@ -157,8 +157,8 @@
     pickMany(files);
   });
 
-  // ------------------------------------------------------------ brouillons
-  // Import vérifié d'un fichier : le fichier (chiffré dans le coffre) et les choix.
+  // ---------------------------------------------------------------- drafts
+  // Reviewed import of a file: the file (encrypted in the vault) and the choices.
   const MAX_FILE_DRAFT = 15 * 1024 * 1024;
   interface SingleDraft {
     file: { name: string; b64: string };
@@ -168,7 +168,7 @@
     newKind: AccountKind;
     closingDate: string;
     closingValue: string;
-    /** Dates des valeurs cochées. */
+    /** Dates of the checked values. */
     selected: string[];
     acceptErrors: boolean;
   }
@@ -197,7 +197,7 @@
     empty: (d) => d === null,
     paused: () => busy,
   });
-  // Historiques crypto lus mais pas encore importés.
+  // Crypto histories read but not yet imported.
   type CryptoDraft = { name: string; b64: string; preview: CryptoPreview }[];
   const cryptoKeeper = new DraftKeeper<CryptoDraft>({
     kind: "import-crypto",
@@ -224,7 +224,7 @@
     acceptErrors = d.acceptErrors;
   }
 
-  /** Import en masse gardé en brouillon : rouvert tel quel. */
+  /** Bulk import kept as a draft: reopened as is. */
   function resumeBatch() {
     preview = null;
     batch = [];
@@ -254,7 +254,7 @@
     if (asked === "import-batch") resumeBatch();
     else if (d1?.data && !file && !batch) await restoreSingle(d1.data);
   });
-  // « Reprendre » choisi alors que la page est déjà ouverte.
+  // « Reprendre » chosen while the page is already open.
   $effect(() => {
     const r = nav.resume;
     if (!r || !r.startsWith("import")) return;
@@ -267,8 +267,8 @@
   }
   loadHistory();
 
-  // Lecture du fichier en arrière-plan : on peut changer de page, le relevé lu est
-  // gardé en brouillon (« À reprendre ») et retrouvé ici.
+  // File read in the background: you can switch pages; the parsed statement is
+  // kept as a draft (« À reprendre ») and found again here.
   type Picked = { name: string; bytes: number[]; b64: string; preview: ImportPreview };
   const readingOne = $derived(reading("import"));
   hostImport("import", {
@@ -285,7 +285,7 @@
       applyPreview(r.preview, null);
     },
   });
-  // Un import en masse en cours ou fini pendant l'absence : on le rouvre.
+  // A bulk import in progress or finished while away: reopen it.
   hostImport("import-batch", {
     ready: () => {
       if (!batch) {
@@ -296,7 +296,7 @@
   });
   if (reading("import-batch")) batch = [];
 
-  /** Choix par défaut d'un relevé lu : compte reconnu ou nouveau compte nommé d'après la banque. */
+  /** Default choice for a parsed statement: recognized account, or a new account named after the bank. */
   function defaults(p: ImportPreview, fileName: string) {
     const base = p.institution ? `${p.institution}` : fileName.replace(/\.[^.]+$/, "");
     const f = p.format.toLowerCase();
@@ -353,7 +353,7 @@
     });
   }
 
-  /** Lit le fichier côté Rust et construit l'aperçu. Rien n'est enregistré. */
+  /** Reads the file on the Rust side and builds the preview. Nothing is saved. */
   async function analyse(forAccount: number | null) {
     if (!file) return;
     busy = true;
@@ -409,7 +409,7 @@
 
   const hasErrors = $derived(preview?.analysis.checks.some((c) => c.level === "error") ?? false);
   const selected = $derived(rows.filter((r) => r.selected));
-  /** Valeurs déjà présentes avec un autre montant, laissées décochées. */
+  /** Values already present with a different amount, left unchecked. */
   const differing = $derived(
     rows.filter(
       (r) =>
@@ -509,7 +509,7 @@
             {#if c.preview.known} · {c.preview.known} déjà importée(s){/if}
           </div>
           <div class="muted small">
-            {Object.entries(c.preview.kinds).map(([k, n]) => `${n} ${KIND_FR[k] ?? k}`).join(" · ")} · {c.preview.assets.slice(0, 10).join(", ")}{c.preview.assets.length > 10 ? "…" : ""}
+            {Object.entries(c.preview.kinds).map(([k, n]) => `${n} ${CRYPTO_KIND_LABELS[k] ?? k}`).join(" · ")} · {c.preview.assets.slice(0, 10).join(", ")}{c.preview.assets.length > 10 ? "…" : ""}
           </div>
           {#if c.preview.note}<div class="muted small">{c.preview.note}</div>{/if}
           {#if c.preview.skipped.length}

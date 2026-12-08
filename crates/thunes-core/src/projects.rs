@@ -1,14 +1,14 @@
-//! Projets d'épargne nommés : un voyage, une voiture, l'apport d'un achat…
+//! Named savings projects: a trip, a car, the down payment for a purchase…
 //!
-//! Un projet a un montant cible, une date (facultative) et un financement :
-//! un compte entier qui lui est dédié, une part réservée d'un compte, ou un
-//! montant mis de côté noté à la main. Le moteur en déduit ce qui est déjà là,
-//! l'effort mensuel nécessaire, la date atteinte au rythme prévu, et vérifie
-//! que le placement convient à l'horizon (bourse à court terme, PER bloqué…).
+//! A project has a target amount, an (optional) date and funding: a whole account
+//! dedicated to it, a reserved share of an account, or an amount set aside noted by
+//! hand. The engine derives what is already there, the monthly effort needed, the
+//! date reached at the planned pace, and checks that the investment suits the
+//! horizon (stock market in the short term, locked PER…).
 //!
-//! Ce module est la seule source : le plan d'épargne (salary::advice) reprend
-//! l'effort mensuel total, et l'épargne de précaution ne compte pas l'argent
-//! réservé aux projets.
+//! This module is the single source: the savings plan (salary::advice) takes the
+//! total monthly effort from it, and emergency savings don't count money reserved
+//! for projects.
 
 use std::collections::BTreeMap;
 
@@ -20,71 +20,80 @@ use crate::model::{Account, AccountKind, Cents, Valuation};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectKind {
-    Voyage,
-    Voiture,
-    /// Apport pour l'achat de la résidence principale.
-    Apport,
-    Travaux,
-    Mariage,
-    Naissance,
-    Etudes,
-    Equipement,
+    #[serde(rename = "voyage")]
+    Trip,
+    #[serde(rename = "voiture")]
+    Car,
+    /// Down payment for buying the main residence.
+    #[serde(rename = "apport")]
+    DownPayment,
+    #[serde(rename = "travaux")]
+    Renovation,
+    #[serde(rename = "mariage")]
+    Wedding,
+    #[serde(rename = "naissance")]
+    Birth,
+    #[serde(rename = "etudes")]
+    Studies,
+    #[serde(rename = "equipement")]
+    Equipment,
     #[default]
-    Autre,
-    /// Dépense qui revient (taxe foncière, assurance…) : une provision qui se
-    /// remplit chaque mois et se vide à l'échéance.
+    #[serde(rename = "autre")]
+    Other,
+    /// Recurring expense (property tax, insurance…): a provision that fills up each
+    /// month and empties on the due date.
     Provision,
 }
 
 impl ProjectKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Voyage => "Voyage",
-            Self::Voiture => "Voiture",
-            Self::Apport => "Apport immobilier",
-            Self::Travaux => "Travaux",
-            Self::Mariage => "Mariage ou pacs",
-            Self::Naissance => "Naissance",
-            Self::Etudes => "Études",
-            Self::Equipement => "Équipement",
-            Self::Autre => "Autre projet",
+            Self::Trip => "Voyage",
+            Self::Car => "Voiture",
+            Self::DownPayment => "Apport immobilier",
+            Self::Renovation => "Travaux",
+            Self::Wedding => "Mariage ou pacs",
+            Self::Birth => "Naissance",
+            Self::Studies => "Études",
+            Self::Equipment => "Équipement",
+            Self::Other => "Autre projet",
             Self::Provision => "Dépense qui revient",
         }
     }
 }
 
-/// Un projet tel que l'utilisateur le saisit.
+/// A project as entered by the user.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Project {
-    /// 0 = nouveau projet.
+    /// 0 = new project.
     pub id: i64,
     pub name: String,
     pub kind: ProjectKind,
     pub target_cents: Cents,
-    /// Date à laquelle l'argent doit être là.
+    /// Date by which the money must be there.
     pub target_date: Option<NaiveDate>,
-    /// Compte qui porte l'argent du projet.
+    /// Account holding the project's money.
     pub account_id: Option<i64>,
-    /// true : tout le compte est dédié au projet (sa valeur fait foi).
-    /// false : seule `saved_cents` est réservée sur ce compte.
+    /// true: the whole account is dedicated to the project (its value is authoritative).
+    /// false: only `saved_cents` is reserved on this account.
     pub whole_account: bool,
-    /// Montant déjà mis de côté : part réservée du compte, ou noté à la main sans compte.
+    /// Amount already set aside: reserved share of the account, or noted by hand without an account.
     pub saved_cents: Cents,
-    /// Effort mensuel choisi ; absent = celui qu'il faut pour tenir la date.
+    /// Chosen monthly effort; absent = the one needed to meet the date.
     pub monthly_cents: Option<Cents>,
-    /// Personne concernée ; absent = projet du foyer.
+    /// Person concerned; absent = household project.
     pub person_id: Option<i64>,
     pub note: String,
     pub created_on: Option<NaiveDate>,
-    /// Projet réalisé (l'argent a été dépensé) : gardé pour mémoire, hors calculs.
-    /// Pour une dépense qui revient : arrêtée (plus de provision).
+    /// Project completed (the money has been spent): kept for the record, excluded
+    /// from calculations. For a recurring expense: stopped (no more provision).
     pub done_on: Option<NaiveDate>,
-    /// Dépense qui revient : tous les combien de mois elle tombe (12 = chaque année).
-    /// `target_cents` est son montant et `target_date` une de ses échéances.
+    /// Recurring expense: how many months between occurrences (12 = every year).
+    /// `target_cents` is its amount and `target_date` one of its due dates.
     pub period_months: u32,
-    /// Dépense qui revient : opération permanente qui donne le montant, le rythme
-    /// et l'échéance (elle fait foi sur les champs ci-dessus).
+    /// Recurring expense: standing order giving the amount, the frequency and the
+    /// due date (it overrides the fields above).
     pub standing_id: Option<i64>,
 }
 
@@ -93,7 +102,7 @@ impl Default for Project {
         Self {
             id: 0,
             name: String::new(),
-            kind: ProjectKind::Autre,
+            kind: ProjectKind::Other,
             target_cents: 0,
             target_date: None,
             account_id: None,
@@ -116,22 +125,22 @@ impl Project {
     }
 }
 
-/// Échéancier d'une dépense qui revient, tel que le donne une opération
-/// permanente (`standing`) : le moteur des provisions n'en lit que ceci.
+/// Schedule of a recurring expense, as given by a standing order (`standing`):
+/// the provisions engine only reads this from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Schedule {
-    /// Id de l'opération permanente.
+    /// ID of the standing order.
     pub id: i64,
     pub label: String,
-    /// Montant de la dépense, positif.
+    /// Amount of the expense, positive.
     pub amount_cents: Cents,
     pub period_months: u32,
-    /// Prochaine échéance à partir d'aujourd'hui ; absente si suspendue ou terminée.
+    /// Next due date from today; absent if suspended or ended.
     pub next_due: Option<NaiveDate>,
     pub account_id: Option<i64>,
 }
 
-/// Rythmes proposés pour une dépense qui revient, en mois.
+/// Frequencies offered for a recurring expense, in months.
 pub const PERIODS: [u32; 6] = [1, 2, 3, 4, 6, 12];
 
 pub fn period_label(months: u32) -> &'static str {
@@ -147,8 +156,8 @@ pub fn period_label(months: u32) -> &'static str {
     }
 }
 
-/// Échéance d'une série tous les `period` mois à partir de `anchor`, la
-/// première à `today` ou après, et celle d'avant.
+/// Due dates of a series every `period` months from `anchor`: the first one on or
+/// after `today`, and the one before.
 pub fn due_window(anchor: NaiveDate, period: u32, today: NaiveDate) -> (NaiveDate, NaiveDate) {
     let period = period.clamp(1, 120);
     let at = |k: i64| -> NaiveDate {
@@ -162,7 +171,7 @@ pub fn due_window(anchor: NaiveDate, period: u32, today: NaiveDate) -> (NaiveDat
                 .unwrap_or(anchor)
         }
     };
-    // Estimation du rang, puis ajustement.
+    // Estimate the index, then adjust.
     let months =
         (today.year() - anchor.year()) as i64 * 12 + today.month() as i64 - anchor.month() as i64;
     let mut k = months.div_euclid(period as i64) - 1;
@@ -175,8 +184,8 @@ pub fn due_window(anchor: NaiveDate, period: u32, today: NaiveDate) -> (NaiveDat
     (at(k - 1), at(k))
 }
 
-/// Ce que l'enveloppe devrait contenir aujourd'hui : la part du montant qui
-/// correspond au temps écoulé depuis l'échéance précédente (au jour près).
+/// What the envelope should hold today: the share of the amount matching the time
+/// elapsed since the previous due date (to the day).
 pub fn envelope_at(
     amount: Cents,
     last_due: NaiveDate,
@@ -191,27 +200,34 @@ pub fn envelope_at(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
-    /// Le montant est réuni.
-    Atteint,
-    /// Le rythme prévu tient la date.
-    ALHeure,
-    /// Le rythme prévu ne suffit pas pour la date.
-    EnRetard,
-    /// La date est passée sans que le montant soit réuni.
-    Depasse,
-    /// Pas de date : on montre quand le rythme prévu y mène.
-    SansDate,
-    /// Projet réalisé.
-    Realise,
-    /// Dépense qui revient : l'enveloppe se remplit jusqu'à l'échéance.
+    /// The amount has been reached.
+    #[serde(rename = "atteint")]
+    Reached,
+    /// The planned pace meets the date.
+    #[serde(rename = "a_l_heure")]
+    OnTrack,
+    /// The planned pace is not enough for the date.
+    #[serde(rename = "en_retard")]
+    Late,
+    /// The date has passed without the amount being reached.
+    #[serde(rename = "depasse")]
+    Overdue,
+    /// No date: show when the planned pace gets there.
+    #[serde(rename = "sans_date")]
+    NoDate,
+    /// Project completed.
+    #[serde(rename = "realise")]
+    Done,
+    /// Recurring expense: the envelope fills up until the due date.
     Provision,
-    /// Dépense qui revient dont l'opération permanente est suspendue ou terminée.
-    Suspendue,
+    /// Recurring expense whose standing order is suspended or ended.
+    #[serde(rename = "suspendue")]
+    Suspended,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Note {
-    /// « warning » (à corriger) ou « info ».
+    /// "warning" (to fix) or "info".
     pub level: &'static str,
     pub text: String,
 }
@@ -238,17 +254,17 @@ pub struct Status {
     pub progress: f64,
     pub account_name: Option<String>,
     pub account_kind: Option<AccountKind>,
-    /// Mois pleins restants avant la date (0 si elle est passée).
+    /// Full months left before the date (0 if it has passed).
     pub months_left: Option<i64>,
-    /// Effort mensuel qu'il faut pour tenir la date.
+    /// Monthly effort needed to meet the date.
     pub needed_monthly_cents: Option<Cents>,
-    /// Effort retenu : choisi, sinon celui qu'il faut.
+    /// Effort used: the chosen one, otherwise the one needed.
     pub planned_monthly_cents: Cents,
-    /// Date où le montant est réuni au rythme retenu.
+    /// Date on which the amount is reached at the pace used.
     pub eta: Option<NaiveDate>,
-    /// Progression constatée du compte dédié sur les 3 derniers mois, par mois.
+    /// Observed growth of the dedicated account over the last 3 months, per month.
     pub measured_monthly_cents: Option<Cents>,
-    /// Où placer l'argent pour cet horizon.
+    /// Where to put the money for this horizon.
     pub placement: String,
     pub notes: Vec<Note>,
 }
@@ -256,33 +272,33 @@ pub struct Status {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Summary {
     pub projects: Vec<Status>,
-    /// Projets réalisés, du plus récent au plus ancien.
+    /// Completed projects, most recent first.
     pub done: Vec<Status>,
-    /// Effort mensuel total des projets en cours.
+    /// Total monthly effort of ongoing projects.
     pub monthly_cents: Cents,
     pub target_cents: Cents,
     pub saved_cents: Cents,
     pub late: usize,
-    /// Argent réservé aux projets, par compte (plafonné à la valeur du compte).
+    /// Money reserved for projects, per account (capped at the account's value).
     pub reserved_by_account: BTreeMap<i64, Cents>,
-    /// Problèmes qui touchent plusieurs projets (compte réservé deux fois…).
+    /// Issues affecting several projects (account reserved twice…).
     pub notes: Vec<Note>,
-    /// Dépenses qui reviennent (provisions), de la plus proche échéance à la plus lointaine.
-    /// Dans chaque `Status` : `project.target_cents` = montant, `project.target_date` =
-    /// prochaine échéance, `project.period_months` = rythme (d'après l'opération
-    /// permanente liée s'il y en a une), `saved_cents` = contenu de l'enveloppe.
+    /// Recurring expenses (provisions), from the nearest due date to the furthest.
+    /// In each `Status`: `project.target_cents` = amount, `project.target_date` =
+    /// next due date, `project.period_months` = frequency (from the linked standing
+    /// order if there is one), `saved_cents` = envelope contents.
     pub provisions: Vec<Status>,
-    /// Provisions arrêtées, pour mémoire.
+    /// Stopped provisions, for the record.
     pub provisions_done: Vec<Status>,
-    /// Total à mettre de côté chaque mois pour les dépenses qui reviennent.
+    /// Total to set aside each month for recurring expenses.
     pub provisions_monthly_cents: Cents,
-    /// Total des enveloppes aujourd'hui.
+    /// Total of the envelopes today.
     pub provisions_cents: Cents,
-    /// Enveloppes par compte où l'argent attend (non plafonnées).
+    /// Envelopes per account where the money is waiting (not capped).
     pub provisions_by_account: BTreeMap<i64, Cents>,
-    /// Enveloppes sans compte précis : elles attendent sur les comptes courants.
+    /// Envelopes without a specific account: they wait on the current accounts.
     pub provisions_unassigned_cents: Cents,
-    /// Opérations permanentes espacées (trimestre, année…) pas encore provisionnées.
+    /// Infrequent standing orders (quarterly, yearly…) not yet provisioned.
     pub suggestions: Vec<Schedule>,
 }
 
@@ -290,7 +306,7 @@ pub fn euros(c: Cents) -> String {
     crate::finance::euros(c)
 }
 
-/// Mois pleins entre deux dates (0 si `to` est passée).
+/// Full months between two dates (0 if `to` has passed).
 pub fn months_between(from: NaiveDate, to: NaiveDate) -> i64 {
     if to <= from {
         return 0;
@@ -307,18 +323,18 @@ fn add_months(d: NaiveDate, m: i64) -> NaiveDate {
         .unwrap_or(d)
 }
 
-/// Arrondi à l'euro supérieur.
+/// Rounded up to the next euro.
 fn ceil_euro(c: f64) -> Cents {
     ((c / 100.0).ceil() * 100.0) as Cents
 }
 
-/// Valeur d'un compte à une date, d'après ses relevés triés.
+/// Value of an account at a date, from its sorted valuations.
 fn value_at(points: &[(NaiveDate, Cents)], date: NaiveDate) -> Option<Cents> {
     let idx = points.partition_point(|(d, _)| *d <= date);
     (idx > 0).then(|| points[idx - 1].1)
 }
 
-/// Où placer l'argent d'un projet selon le temps qu'il reste.
+/// Where to put a project's money depending on the time left.
 pub fn placement_for(months: Option<i64>, kind: ProjectKind) -> String {
     let base = match months {
         None => "Sans date, garde l'argent disponible : Livret A ou LDDS, sans risque et retirables à tout moment.".to_string(),
@@ -328,24 +344,24 @@ pub fn placement_for(months: Option<i64>, kind: ProjectKind) -> String {
         Some(_) => "Plus de 8 ans : PEA ou assurance vie en actions (fonds indiciels) pour faire travailler l'argent, puis sécuriser progressivement dans les 2 à 3 dernières années.".to_string(),
     };
     match kind {
-        ProjectKind::Apport => format!(
+        ProjectKind::DownPayment => format!(
             "{base} Le PEL, l'épargne salariale (déblocage pour la résidence principale) et même le PER (sortie anticipée pour la résidence principale) peuvent aussi servir à l'apport."
         ),
         _ => base,
     }
 }
 
-/// Le compte convient-il à ce projet ?
+/// Is the account suitable for this project?
 fn account_notes(kind: AccountKind, months: Option<i64>, project: ProjectKind) -> Vec<Note> {
     let mut out = vec![];
     let short = months.is_none_or(|m| m < 60);
     match kind {
-        AccountKind::Per if project != ProjectKind::Apport => out.push(warn(
+        AccountKind::Per if project != ProjectKind::DownPayment => out.push(warn(
             "Un PER est bloqué jusqu'à la retraite : seul l'achat de la résidence principale (ou un accident de la vie) permet d'en sortir avant. Choisis un autre compte pour ce projet.",
         )),
         AccountKind::Per => out.push(info("Le PER peut être débloqué pour acheter ta résidence principale ; la part versée déduite de tes impôts sera alors imposée.")),
-        AccountKind::EpargneSalariale => {
-            if matches!(project, ProjectKind::Apport | ProjectKind::Mariage | ProjectKind::Naissance) {
+        AccountKind::EmployeeSavings => {
+            if matches!(project, ProjectKind::DownPayment | ProjectKind::Wedding | ProjectKind::Birth) {
                 out.push(info("L'épargne salariale (PEE) se débloque pour ce type d'événement : demande-le dans les 6 mois qui suivent (acte d'achat, mariage ou pacs, naissance d'un 3e enfant)."));
             } else {
                 out.push(warn("L'épargne salariale (PEE) est bloquée 5 ans, sauf cas précis (résidence principale, mariage, naissance…). Vérifie que l'argent sera disponible à la date."));
@@ -355,14 +371,14 @@ fn account_notes(kind: AccountKind, months: Option<i64>, project: ProjectKind) -
         AccountKind::Pea | AccountKind::PeaPme if short => out.push(warn(
             "Projet à moins de 5 ans sur un PEA : la bourse peut baisser au mauvais moment, et un retrait avant 5 ans clôture le plan. Sécurise l'argent sur un livret à l'approche de la date.",
         )),
-        AccountKind::Cto | AccountKind::Crypto | AccountKind::Scpi | AccountKind::Metaux if short => out.push(warn(
+        AccountKind::Cto | AccountKind::Crypto | AccountKind::Scpi | AccountKind::PreciousMetals if short => out.push(warn(
             "Projet à moins de 5 ans sur un placement risqué : sa valeur peut baisser juste avant la date. Pour l'argent dont tu as besoin bientôt, un livret est plus sûr.",
         )),
         AccountKind::Scpi => out.push(info("Les parts de SCPI peuvent mettre des mois à se revendre : prévois la vente bien avant la date.")),
-        AccountKind::AssuranceVie if months.is_some_and(|m| m < 24) => out.push(info(
+        AccountKind::LifeInsurance if months.is_some_and(|m| m < 24) => out.push(info(
             "Sur une assurance vie, garde l'argent du projet sur le fonds en euros (capital garanti) : les unités de compte peuvent baisser.",
         )),
-        AccountKind::CompteCourant if months.is_none_or(|m| m > 6) => out.push(info(
+        AccountKind::CurrentAccount if months.is_none_or(|m| m > 6) => out.push(info(
             "Sur le compte courant, l'argent ne rapporte rien et se mélange aux dépenses. Un livret dédié rend le projet visible et rapporte des intérêts.",
         )),
         _ => {}
@@ -370,7 +386,7 @@ fn account_notes(kind: AccountKind, months: Option<i64>, project: ProjectKind) -
     out
 }
 
-/// État de chaque projet et total, à partir des comptes et de leurs relevés.
+/// State of each project and totals, from the accounts and their valuations.
 pub fn summarize(
     projects: &[Project],
     accounts: &[Account],
@@ -405,7 +421,7 @@ pub fn summarize(
     let active: Vec<&Project> = projects.iter().filter(|p| p.done_on.is_none()).collect();
     let mut notes = vec![];
 
-    // Réservations par compte : un compte entier, ou des parts.
+    // Reservations per account: a whole account, or shares.
     let mut reserved: BTreeMap<i64, Cents> = BTreeMap::new();
     let mut whole: BTreeMap<i64, Vec<&str>> = BTreeMap::new();
     let mut parts: BTreeMap<i64, Cents> = BTreeMap::new();
@@ -489,18 +505,18 @@ pub fn summarize(
             None
         };
         let state = if p.done_on.is_some() {
-            State::Realise
+            State::Done
         } else if remaining == 0 {
-            State::Atteint
+            State::Reached
         } else {
             match (p.target_date, needed) {
-                (Some(d), _) if d <= today => State::Depasse,
-                (Some(_), Some(n)) if planned >= n => State::ALHeure,
-                (Some(_), _) => State::EnRetard,
-                (None, _) => State::SansDate,
+                (Some(d), _) if d <= today => State::Overdue,
+                (Some(_), Some(n)) if planned >= n => State::OnTrack,
+                (Some(_), _) => State::Late,
+                (None, _) => State::NoDate,
             }
         };
-        // Rythme constaté : seulement pour un compte entier suivi depuis plus de 2 mois.
+        // Observed pace: only for a whole account tracked for more than 2 months.
         let measured = match (p.account_id, p.whole_account) {
             (Some(id), true) => points.get(&id).and_then(|pts| {
                 let first = pts.first()?.0;
@@ -525,7 +541,7 @@ pub fn summarize(
                 "Le compte de ce projet a été supprimé : choisis-en un autre.",
             ));
         }
-        if state == State::EnRetard {
+        if state == State::Late {
             if let (Some(n), Some(e)) = (needed, eta) {
                 pnotes.push(warn(format!(
                     "À {} par mois, le montant sera réuni vers {} : il faudrait {} par mois pour tenir la date, ou repousser la date, ou viser moins.",
@@ -535,11 +551,11 @@ pub fn summarize(
                 )));
             }
         }
-        if state == State::Depasse {
+        if state == State::Overdue {
             pnotes.push(warn(format!("La date est passée et il manque {} : choisis une nouvelle date ou marque le projet comme réalisé.", euros(remaining))));
         }
         if let (Some(m), Some(n)) = (measured, needed) {
-            if state == State::EnRetard || state == State::ALHeure {
+            if state == State::Late || state == State::OnTrack {
                 if m >= n && n > 0 {
                     pnotes.push(info(format!(
                         "Sur 3 mois, le compte a progressé de {} par mois : au bon rythme.",
@@ -560,12 +576,12 @@ pub fn summarize(
             account_kind: account.map(|a| a.kind),
             months_left,
             needed_monthly_cents: needed,
-            planned_monthly_cents: if state == State::Atteint || state == State::Realise {
+            planned_monthly_cents: if state == State::Reached || state == State::Done {
                 0
             } else {
                 planned
             },
-            eta: if state == State::Realise { None } else { eta },
+            eta: if state == State::Done { None } else { eta },
             measured_monthly_cents: measured,
             placement: placement_for(months_left, p.kind),
             notes: pnotes,
@@ -573,7 +589,7 @@ pub fn summarize(
     };
 
     let mut list: Vec<Status> = active.iter().map(|p| status(p)).collect();
-    // Les plus proches d'abord, sans date à la fin.
+    // Nearest first, undated last.
     list.sort_by_key(|s| {
         (
             s.project.target_date.is_none(),
@@ -597,7 +613,7 @@ pub fn summarize(
             .sum(),
         late: list
             .iter()
-            .filter(|s| matches!(s.state, State::EnRetard | State::Depasse))
+            .filter(|s| matches!(s.state, State::Late | State::Overdue))
             .count(),
         projects: list,
         done,
@@ -607,7 +623,7 @@ pub fn summarize(
     }
 }
 
-/// Une dépense qui revient : son enveloppe aujourd'hui et ce qu'il faut mettre de côté.
+/// A recurring expense: its envelope today and what needs to be set aside.
 pub fn provision_status(
     p: &Project,
     accounts: &[Account],
@@ -702,8 +718,8 @@ pub fn provision_status(
                 | AccountKind::Crypto
                 | AccountKind::Per
                 | AccountKind::Scpi
-                | AccountKind::EpargneSalariale
-                | AccountKind::Metaux
+                | AccountKind::EmployeeSavings
+                | AccountKind::PreciousMetals
         )
     }) {
         notes.push(warn(
@@ -711,9 +727,9 @@ pub fn provision_status(
         ));
     }
     let state = if stopped {
-        State::Realise
+        State::Done
     } else if suspended {
-        State::Suspendue
+        State::Suspended
     } else {
         State::Provision
     };
@@ -743,15 +759,15 @@ pub fn provision_status(
     }
 }
 
-/// Une échéance mérite qu'on propose une enveloppe quand elle pèse sur le mois
-/// où elle tombe : au moins 150 €, ou un rythme d'au moins 6 mois. Une petite
-/// assurance trimestrielle de 30 € n'a pas besoin d'enveloppe (audit métier v10).
+/// A due date deserves an envelope suggestion when it weighs on the month it falls
+/// in: at least €150, or a frequency of at least 6 months. A small €30 quarterly
+/// insurance doesn't need an envelope (domain audit v10).
 pub const ENVELOPE_MIN_CENTS: Cents = 150_00;
 fn worth_an_envelope(s: &Schedule) -> bool {
     s.amount_cents >= ENVELOPE_MIN_CENTS || s.period_months >= 6
 }
 
-/// Toutes les dépenses qui reviennent : enveloppes, total mensuel, suggestions.
+/// All recurring expenses: envelopes, monthly total, suggestions.
 pub fn provisions(
     list: &[Project],
     accounts: &[Account],
@@ -762,7 +778,7 @@ pub fn provisions(
     let mut done = vec![];
     for p in list {
         let st = provision_status(p, accounts, schedules, today);
-        if st.state == State::Realise {
+        if st.state == State::Done {
             done.push(st);
         } else {
             active.push(st);
@@ -780,9 +796,9 @@ pub fn provisions(
     let mut unassigned = 0;
     let month_end = crate::finance::forecast::month_end(today);
     for s in &active {
-        // Échéance liée à une opération permanente qui tombe d'ici la fin du mois :
-        // la prévision la compte déjà comme sortie à venir, l'enveloppe ne doit pas
-        // être retirée une deuxième fois du « vrai disponible ».
+        // Due date linked to a standing order falling before the end of the month:
+        // the forecast already counts it as an upcoming outflow, so the envelope must
+        // not be subtracted a second time from the "truly available" amount.
         if s.project.standing_id.is_some() && s.project.target_date.is_some_and(|d| d <= month_end)
         {
             continue;
@@ -842,7 +858,7 @@ pub fn month_label(d: NaiveDate) -> String {
     format!("{} {}", MONTHS[d.month0() as usize], d.year())
 }
 
-/// Contrôles d'un projet en cours de saisie : jamais bloquants.
+/// Checks on a project being entered: never blocking.
 pub fn checks(p: &Project, today: NaiveDate) -> Vec<String> {
     let mut out = vec![];
     if p.is_provision() {
@@ -949,7 +965,7 @@ mod tests {
         assert_eq!(st.months_left, Some(12));
         assert_eq!(st.needed_monthly_cents, Some(200_00));
         assert_eq!(st.planned_monthly_cents, 200_00);
-        assert_eq!(st.state, State::ALHeure);
+        assert_eq!(st.state, State::OnTrack);
         assert_eq!(s.monthly_cents, 200_00);
     }
 
@@ -963,7 +979,7 @@ mod tests {
         };
         let s = summarize(&[p], &[], &[], &[], today);
         let st = &s.projects[0];
-        assert_eq!(st.state, State::EnRetard);
+        assert_eq!(st.state, State::Late);
         assert_eq!(st.needed_monthly_cents, Some(500_00));
         assert_eq!(st.eta, Some(d("2027-12-05")));
         assert_eq!(s.late, 1);
@@ -1010,7 +1026,7 @@ mod tests {
         let s = summarize(&[a, b], &accounts, &vals, &[], today);
         assert_eq!(s.reserved_by_account.get(&3), Some(&2_000_00));
         assert!(s.notes.iter().any(|n| n.text.contains("ne contient que")));
-        assert_eq!(s.projects[0].state, State::SansDate);
+        assert_eq!(s.projects[0].state, State::NoDate);
     }
 
     #[test]
@@ -1026,13 +1042,13 @@ mod tests {
         let b = Project {
             account_id: Some(2),
             whole_account: true,
-            kind: ProjectKind::Voyage,
+            kind: ProjectKind::Trip,
             ..project(2)
         };
         let c = Project {
             account_id: Some(2),
             whole_account: false,
-            kind: ProjectKind::Apport,
+            kind: ProjectKind::DownPayment,
             ..project(3)
         };
         let s = summarize(&[a, b, c], &accounts, &[], &[], today);
@@ -1072,9 +1088,9 @@ mod tests {
         };
         let s = summarize(&[reached, past, done], &[], &[], &[], today);
         let by = |id: i64| s.projects.iter().find(|x| x.project.id == id).unwrap();
-        assert_eq!(by(1).state, State::Atteint);
+        assert_eq!(by(1).state, State::Reached);
         assert_eq!(by(1).planned_monthly_cents, 0);
-        assert_eq!(by(2).state, State::Depasse);
+        assert_eq!(by(2).state, State::Overdue);
         assert_eq!(s.done.len(), 1);
         assert_eq!(s.projects.len(), 2);
     }
@@ -1125,15 +1141,15 @@ mod tests {
 
     #[test]
     fn envelope_fills_with_time_and_empties_after_due_date() {
-        // Taxe foncière 1 200 € le 15 octobre : 100 € par mois.
+        // Property tax of €1,200 on 15 October: €100 per month.
         let p = provision(1, 1_200_00, 12, "2026-10-15");
         let st = provision_status(&p, &[], &[], d("2027-04-15"));
         assert_eq!(st.state, State::Provision);
         assert_eq!(st.planned_monthly_cents, 100_00);
         assert_eq!(st.project.target_date, Some(d("2027-10-15")));
-        // Six mois sur douze (182 jours sur 365).
+        // Six months out of twelve (182 days out of 365).
         assert!((st.saved_cents - 600_00).abs() < 5_00, "{}", st.saved_cents);
-        // Le jour de l'échéance, l'enveloppe est pleine ; le lendemain elle repart de zéro.
+        // On the due date the envelope is full; the next day it starts again from zero.
         let full = provision_status(&p, &[], &[], d("2027-10-15"));
         assert_eq!(full.saved_cents, 1_200_00);
         let next = provision_status(&p, &[], &[], d("2027-10-16"));
@@ -1158,12 +1174,12 @@ mod tests {
         assert_eq!(s.projects.len(), 1);
         assert_eq!(
             s.monthly_cents, 0,
-            "les projets sans date ni effort ne demandent rien"
+            "projects with neither date nor effort require nothing"
         );
         assert_eq!(s.provisions.len(), 2);
         assert_eq!(s.provisions_done.len(), 1);
         assert_eq!(s.provisions_monthly_cents, 200_00);
-        // Trimestre de 300 € : 61 jours sur 92 écoulés depuis le 15 mars.
+        // €300 quarterly: 61 days out of 92 elapsed since 15 March.
         assert_eq!(
             s.provisions_by_account.get(&3),
             Some(&s.provisions[0].saved_cents)
@@ -1228,7 +1244,7 @@ mod tests {
         };
         let s = summarize(
             &[p],
-            &[account(3, AccountKind::CompteCourant)],
+            &[account(3, AccountKind::CurrentAccount)],
             &[],
             &schedules,
             today,
@@ -1252,7 +1268,7 @@ mod tests {
             ..provision(1, 0, 12, "2020-01-01")
         };
         let st = provision_status(&p2, &[], &[paused], today);
-        assert_eq!(st.state, State::Suspendue);
+        assert_eq!(st.state, State::Suspended);
         assert_eq!(st.saved_cents, 0);
         assert_eq!(st.planned_monthly_cents, 0);
     }

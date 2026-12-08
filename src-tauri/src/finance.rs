@@ -1,5 +1,5 @@
-//! Commandes des indicateurs financiers : profil (revenus, dépenses, réglages)
-//! et calcul des indicateurs pour un périmètre de personnes et de patrimoine.
+//! Financial indicator commands: profile (incomes, expenses, settings)
+//! and computation of the indicators for a scope of people and assets.
 
 use chrono::{Local, NaiveDate};
 use tauri::State;
@@ -15,9 +15,9 @@ pub fn finance_profile(state: State<'_, AppState>) -> Result<FinanceProfile> {
     state.with_reader(|s| s.finance_profile())
 }
 
-/// Enregistre le budget et les hypothèses. Les règles de catégorisation et les
-/// infos des comptes ont leurs propres commandes : on garde celles du coffre,
-/// pour qu'un écran resté ouvert n'écrase pas une règle créée ailleurs.
+/// Saves the budget and the assumptions. Categorization rules and
+/// account info have their own commands: we keep the vault's ones,
+/// so that a screen left open doesn't overwrite a rule created elsewhere.
 #[tauri::command(async)]
 pub fn save_finance_profile(state: State<'_, AppState>, profile: FinanceProfile) -> Result<()> {
     state.with_store(|s| {
@@ -28,12 +28,12 @@ pub fn save_finance_profile(state: State<'_, AppState>, profile: FinanceProfile)
             ..profile
         };
         s.save_finance_profile(&profile)?;
-        // Un écran resté ouvert ne doit pas écraser le salaire tenu par les bulletins.
+        // A screen left open must not overwrite the salary maintained by the payslips.
         s.sync_salary_budget(Local::now().date_naive())
     })
 }
 
-/// Frais annuels et date d'ouverture d'un compte (fiche du compte).
+/// Annual fees and opening date of an account (account page).
 #[tauri::command(async)]
 pub fn account_meta(state: State<'_, AppState>, id: i64) -> Result<AccountMeta> {
     state.with_store(|s| {
@@ -45,8 +45,8 @@ pub fn account_meta(state: State<'_, AppState>, id: i64) -> Result<AccountMeta> 
     })
 }
 
-/// Frais annuels retenus pour un compte : l'estimation unique (`finance::fee`),
-/// la même que Mes comptes, « Ce qu'il manque » et les projections.
+/// Annual fees used for an account: the single estimate (`finance::fee`),
+/// the same as Mes comptes, « Ce qu'il manque » and the projections.
 #[tauri::command(async)]
 pub fn fee_estimate(
     state: State<'_, AppState>,
@@ -62,7 +62,7 @@ pub fn fee_estimate(
     })
 }
 
-/// Frais estimés d'un compte en cours de création (pas encore de lignes ni de saisie).
+/// Estimated fees of an account being created (no lines or entries yet).
 #[tauri::command(async)]
 pub fn typical_fee(
     institution: String,
@@ -84,8 +84,8 @@ pub fn set_account_meta(state: State<'_, AppState>, id: i64, meta: AccountMeta) 
     })
 }
 
-/// Supprime la règle de catégorisation n° `index` (Réglages › Règles de classement).
-/// `pattern` vérifie qu'il s'agit bien de la règle affichée.
+/// Deletes categorization rule number `index` (Réglages › Règles de classement).
+/// `pattern` checks that it is indeed the displayed rule.
 #[tauri::command(async)]
 pub fn delete_category_rule(
     state: State<'_, AppState>,
@@ -120,7 +120,7 @@ pub fn finance_indicators(state: State<'_, AppState>, scope: Option<Scope>) -> R
     })
 }
 
-/// Projets d'épargne en retard sur leur date : une alerte qui mène au plan.
+/// Savings projects behind their date: an alert that leads to the plan.
 fn late_projects(
     s: &thunes_core::Store,
     scope: &Scope,
@@ -132,10 +132,10 @@ fn late_projects(
     for st in sum
         .projects
         .iter()
-        .filter(|x| matches!(x.state, P::EnRetard | P::Depasse))
+        .filter(|x| matches!(x.state, P::Late | P::Overdue))
     {
         let detail = match (st.state, st.needed_monthly_cents) {
-            (P::Depasse, _) => format!(
+            (P::Overdue, _) => format!(
                 "La date est passée et il manque {}.",
                 finance::euros(st.remaining_cents)
             ),
@@ -162,8 +162,8 @@ fn late_projects(
     Ok(())
 }
 
-/// Du 15 novembre au 31 décembre : rappel de verser sur le PER avant la fin de
-/// l'année, seulement si le moteur PER (salary::per) le juge intéressant.
+/// From November 15 to December 31: reminder to pay into the PER before the end of
+/// the year, only if the PER engine (salary::per) deems it worthwhile.
 fn per_year_end(
     s: &thunes_core::Store,
     scope: &Scope,
@@ -199,13 +199,13 @@ fn per_year_end(
     Ok(())
 }
 
-/// Indicateurs d'un périmètre : partagé avec l'écran Salaire, pour des chiffres identiques.
+/// Indicators of a scope: shared with the Salaire screen, for identical figures.
 pub(crate) fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicators> {
     s.indicators(scope, today)
 }
 
-/// « Ce qui te concerne » (premier lancement, Préférences) : ce que la personne
-/// possède ou fait. Le menu et les écrans masquent le reste. `None` : jamais demandé.
+/// « Ce qui te concerne » (what applies to you; first launch, Préférences): what the person
+/// owns or does. The menu and screens hide the rest. `None`: never asked.
 const USAGES_KEY: &str = "usages";
 const USAGES: [&str; 9] = [
     "placements",
