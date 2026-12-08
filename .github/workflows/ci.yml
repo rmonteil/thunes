@@ -61,6 +61,9 @@ jobs:
       - name: Installeur d'essai
         shell: bash
         env:
+          # Sous Windows, le perl de Git Bash ne sait pas configurer OpenSSL :
+          # celui de Strawberry Perl (installé sur les machines GitHub) oui.
+          OPENSSL_SRC_PERL: ${{ runner.os == 'Windows' && 'C:\Strawberry\perl\bin\perl.exe' || 'perl' }}
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: |
