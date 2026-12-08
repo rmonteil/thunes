@@ -54,7 +54,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVBMUI3RjAzQkM4NTcxMTgKUldRWWNZVzhBMzhiV29qcDRyUnVzUzRhVmpIWWZXMG9mSE9Hb3IwZVlLaEo3RTlyem1jSGl2cW0K",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVDNjcwODc3QzQ3RDIwQ0UKUldUT0lIM0Vkd2huN0tka3ZTT1VFeUlKWWZDRSszNnVkSVZSY0hxdDJxQzVGSUhMTXprbEhLV3EK",
       "endpoints": [
         "https://github.com/rmonteil/thunes/releases/latest/download/latest.json"
       ]
