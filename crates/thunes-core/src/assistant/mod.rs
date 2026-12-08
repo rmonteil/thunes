@@ -60,6 +60,9 @@ pub const LLAMA_CPP_URL: &str = "http://127.0.0.1:9931";
 pub const LLAMA_CPP_LEGACY_URL: &str = "http://127.0.0.1:8080";
 /// Port par défaut du serveur local de LM Studio.
 pub const LM_STUDIO_URL: &str = "http://127.0.0.1:1234";
+/// Serveur local de Jan (docs.jan.ai/desktop/api-server, relu le 08/12/2026 :
+/// 127.0.0.1:1337, préfixe /v1, sans clé par défaut).
+pub const JAN_URL: &str = "http://127.0.0.1:1337";
 
 /// Vrai si l'adresse désigne cet ordinateur (boucle locale) : la seule
 /// destination autorisée pour les données du coffre.

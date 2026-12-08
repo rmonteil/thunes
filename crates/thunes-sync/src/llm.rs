@@ -14,7 +14,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thunes_core::assistant::{
-    EngineKind, LLAMA_CPP_LEGACY_URL, LLAMA_CPP_URL, LM_STUDIO_URL, OLLAMA_URL, is_local_url,
+    EngineKind, JAN_URL, LLAMA_CPP_LEGACY_URL, LLAMA_CPP_URL, LM_STUDIO_URL, OLLAMA_URL,
+    is_local_url,
 };
 
 use crate::{Result, SyncError};
@@ -86,6 +87,8 @@ pub struct Found {
     pub url: String,
     /// Version (Ollama) ou nom du serveur.
     pub version: Option<String>,
+    /// Nom de l'appli d'après son adresse habituelle (« LM Studio », « Jan »…).
+    pub app: String,
     pub models: Vec<ModelInfo>,
 }
 
@@ -136,6 +139,7 @@ pub async fn detect(extra: Option<&str>) -> Vec<Found> {
         LLAMA_CPP_URL.to_owned(),
         LLAMA_CPP_LEGACY_URL.to_owned(),
         LM_STUDIO_URL.to_owned(),
+        JAN_URL.to_owned(),
     ];
     if let Some(u) = extra.filter(|u| is_local_url(u)) {
         let u = u.trim_end_matches('/').to_owned();
@@ -202,10 +206,24 @@ async fn probe_ollama(http: &reqwest::Client, url: &str) -> Result<Found> {
     }
     Ok(Found {
         kind: EngineKind::Ollama,
+        app: "Ollama".into(),
         url,
         version,
         models,
     })
+}
+
+/// Nom de l'appli qui écoute d'habitude à cette adresse.
+pub fn app_name(url: &str) -> &'static str {
+    let u = url.trim_end_matches('/').trim_end_matches("/v1");
+    let port = u.rsplit(':').next().unwrap_or("");
+    match port {
+        "1234" => "LM Studio",
+        "1337" => "Jan",
+        "9931" | "8080" => "llama.cpp",
+        "11434" => "Ollama",
+        _ => "serveur compatible OpenAI",
+    }
 }
 
 async fn probe_openai(http: &reqwest::Client, url: &str) -> Result<Found> {
@@ -226,6 +244,7 @@ async fn probe_openai(http: &reqwest::Client, url: &str) -> Result<Found> {
         .collect();
     Ok(Found {
         kind: EngineKind::OpenAi,
+        app: app_name(&url).into(),
         url,
         version: None,
         models,
@@ -375,6 +394,17 @@ pub async fn chat(engine: &Engine, messages: &[Msg], tools: &[Value]) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconnait_les_applis_par_leur_port() {
+        assert_eq!(app_name("http://127.0.0.1:1234"), "LM Studio");
+        assert_eq!(app_name("http://127.0.0.1:1337/v1"), "Jan");
+        assert_eq!(app_name("http://localhost:9931/"), "llama.cpp");
+        assert_eq!(
+            app_name("http://127.0.0.1:5000"),
+            "serveur compatible OpenAI"
+        );
+    }
 
     #[test]
     fn refuse_une_adresse_distante() {

@@ -25,7 +25,7 @@ const TOOL_CHARS: usize = 8_000;
 /// Tours de conversation précédents renvoyés au modèle.
 const HISTORY_TURNS: usize = 8;
 
-fn load(state: &AppState) -> Result<Settings> {
+pub(crate) fn load(state: &AppState) -> Result<Settings> {
     state.with_store(|s| {
         Ok(s.get_setting(SETTINGS_KEY)?
             .and_then(|j| serde_json::from_str(&j).ok())
@@ -421,6 +421,60 @@ mod tests {
         .unwrap();
         assert_eq!(calc["resultat"], json!(1115.2));
         assert!(run_tool(app.handle(), "inconnu", &json!({})).unwrap()["erreur"].is_string());
+    }
+
+    /// Aucune requête vers une IA ne part toute seule : le seul appel au modèle
+    /// est dans `assistant_ask`, et côté écran le seul envoi est la fonction
+    /// `ask` de la page Assistant, appelée uniquement par une action de
+    /// l'utilisateur (clic, touche Entrée, exemple cliqué).
+    #[test]
+    fn aucune_requete_ia_automatique() {
+        use std::path::Path;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut chat_calls = Vec::new();
+        for entry in std::fs::read_dir(root.join("src")).unwrap() {
+            let p = entry.unwrap().path();
+            let text = std::fs::read_to_string(&p).unwrap();
+            let n = text.matches(concat!("llm::", "chat(")).count();
+            if n > 0 {
+                chat_calls.push((p.file_name().unwrap().to_string_lossy().into_owned(), n));
+            }
+        }
+        assert_eq!(chat_calls, vec![("assistant.rs".to_string(), 1)]);
+        let me = std::fs::read_to_string(root.join("src/assistant.rs")).unwrap();
+        let ask = me.find("pub async fn assistant_ask").unwrap();
+        assert!(me.find(concat!("llm::", "chat(")).unwrap() > ask);
+        // Pas de requête au modèle dans les tâches de fond (rappels, synchro).
+        let background = std::fs::read_to_string(root.join("src/background.rs")).unwrap();
+        assert!(!background.contains("assistant"));
+
+        let mut asks = Vec::new();
+        let mut stack = vec![root.join("../src")];
+        while let Some(d) = stack.pop() {
+            for entry in std::fs::read_dir(&d).unwrap() {
+                let p = entry.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Ok(t) = std::fs::read_to_string(&p) {
+                    let n = t.matches("assistantApi.ask(").count();
+                    if n > 0 {
+                        asks.push((p.file_name().unwrap().to_string_lossy().into_owned(), n, t));
+                    }
+                }
+            }
+        }
+        assert_eq!(asks.len(), 1, "un seul endroit envoie une question");
+        let (name, n, text) = &asks[0];
+        assert_eq!((name.as_str(), *n), ("Assistant.svelte", 1));
+        for (i, _) in text.match_indices("ask(") {
+            let before = &text[..i];
+            let line = before.rsplit('\n').next().unwrap_or("");
+            let ok = line.trim_end().ends_with("function")
+                || line.contains("onclick")
+                || line.contains("assistantApi.")
+                || (line.trim().is_empty() && before.trim_end().ends_with("e.preventDefault();"));
+            assert!(ok, "appel de ask() hors action de l'utilisateur : {line}");
+        }
     }
 
     /// Sur le coffre de démonstration (`cargo run -p thunes-core --example demo_vault -- /tmp/demo`) :

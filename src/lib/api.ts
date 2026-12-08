@@ -3001,6 +3001,8 @@ export interface AssistantFound {
   kind: AssistantEngine;
   url: string;
   version: string | null;
+  /** Nom de l'appli d'après son adresse habituelle (« LM Studio », « Jan »…). */
+  app: string;
   models: AssistantModel[];
 }
 

@@ -122,8 +122,13 @@
   }
 
   const gb = (b: number | null) => (b ? `${(b / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Go` : "");
-  const engineName = (s: AssistantSettings | AssistantFound) =>
-    ("kind" in s ? s.kind : s.engine) === "ollama" ? "Ollama" : "serveur compatible OpenAI (llama.cpp, LM Studio…)";
+  /** Nom de l'appli qui écoute d'habitude à cette adresse (même table que le cœur, llm::app_name). */
+  const APP_BY_PORT: Record<string, string> = { "1234": "LM Studio", "1337": "Jan", "9931": "llama.cpp", "8080": "llama.cpp", "11434": "Ollama" };
+  const engineName = (s: AssistantSettings | AssistantFound) => {
+    if ("app" in s && s.app) return s.app;
+    const port = s.url.replace(/\/v1\/?$/, "").replace(/\/$/, "").split(":").pop() ?? "";
+    return APP_BY_PORT[port] ?? (("kind" in s ? s.kind : s.engine) === "ollama" ? "Ollama" : "serveur compatible OpenAI");
+  };
 
   /** Commande d'installation officielle sous Linux (ollama.com/download/linux, relue le 06/12/2026). */
   const OLLAMA_INSTALL = "curl -fsSL https://ollama.com/install.sh | sh";
@@ -165,8 +170,12 @@
           <p class="small"><strong>{engineName(f)}</strong> {f.version ? `version ${f.version}` : ""} <span class="muted">· {f.url}</span></p>
           {#if f.models.length === 0}
             <p class="muted small">
-              Aucun modèle installé. Dans un terminal :
-              <code>ollama pull {SUGGESTED_MODELS[0].name}</code>, puis
+              {#if f.kind === "ollama"}
+                Aucun modèle installé. Dans un terminal :
+                <code>ollama pull {SUGGESTED_MODELS[0].name}</code>, puis
+              {:else}
+                Aucun modèle chargé. Dans {f.app}, télécharge un modèle (par exemple Qwen 3.5 ou Ministral) et charge-le, puis
+              {/if}
               <button class="link" onclick={detect}>cherche à nouveau</button>.
             </p>
           {:else}
@@ -186,32 +195,48 @@
       {/each}
       <p><button class="btn small ghost" onclick={detect}>Chercher à nouveau</button></p>
     {:else}
-      <p>Aucun moteur d'IA trouvé sur cet ordinateur. En trois étapes :</p>
+      <p>Aucune IA trouvée sur cet ordinateur. Le plus simple : une appli gratuite, avec une fenêtre, sans terminal.</p>
       <ol class="steps">
         <li>
-          Installe <button class="link" onclick={() => openUrl("https://ollama.com/download")}>Ollama</button> (gratuit, licence MIT), le plus simple
-          pour faire tourner un modèle chez soi. Sous Linux, d'après sa page de téléchargement, une commande à coller dans un terminal suffit :
-          <span class="cmd"><code>{OLLAMA_INSTALL}</code><button class="btn small" onclick={() => copy(OLLAMA_INSTALL)}>{copied === OLLAMA_INSTALL ? "Copié ✓" : "Copier"}</button></span>
+          Installe <button class="link" onclick={() => openUrl("https://lmstudio.ai/download")}>LM Studio</button>
+          ou <button class="link" onclick={() => openUrl("https://www.jan.ai/download")}>Jan</button>.
         </li>
         <li>
-          Dans un terminal, télécharge un modèle qui sait consulter des outils :
-          <ul class="suggest">
-            {#each SUGGESTED_MODELS as s (s.name)}
-              <li>
-                <span class="cmd"><code>ollama pull {s.name}</code><button class="btn small" onclick={() => copy(`ollama pull ${s.name}`)}>{copied === `ollama pull ${s.name}` ? "Copié ✓" : "Copier"}</button></span>
-                <span class="muted small">— {s.size}, licence {s.license}. {s.who}
-                  <button class="link" onclick={() => openUrl(s.url)}>Fiche du modèle</button></span>
-              </li>
-            {/each}
-          </ul>
+          Dans l'appli, télécharge un modèle qui sait consulter des outils, par exemple Qwen 3.5 (9B, ou 4B pour un ordinateur modeste) ou Ministral 3 (8B, de Mistral AI).
+        </li>
+        <li>
+          Allume son serveur local : dans LM Studio, onglet <em>Developer</em>, interrupteur <em>Start server</em> ; dans Jan, <em>Settings › Local API Server</em>, choisis ton modèle puis <em>Start Server</em> (d'après <button class="link" onclick={() => openUrl("https://docs.jan.ai/desktop/api-server")}>la documentation de Jan</button>).
+          Laisse l'appli ouverte pendant que tu utilises l'assistant.
         </li>
         <li><button class="btn small primary" onclick={detect}>Chercher sur cet ordinateur</button></li>
       </ol>
-      <p class="muted small">
-        Tu utilises déjà llama.cpp ? Lance <code>llama-server -m ton-modele.gguf</code> (port 9931 par défaut d'après
-        <button class="link" onclick={() => openUrl("https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md")}>sa documentation</button>) :
-        Thunes le trouve aussi, comme LM Studio.
-      </p>
+      <details class="custom">
+        <summary class="small">Tu préfères le terminal ? Avec Ollama</summary>
+        <ol class="steps">
+          <li>
+            Installe <button class="link" onclick={() => openUrl("https://ollama.com/download")}>Ollama</button> (gratuit, licence MIT). Sous Linux, d'après sa page de téléchargement :
+            <span class="cmd"><code>{OLLAMA_INSTALL}</code><button class="btn small" onclick={() => copy(OLLAMA_INSTALL)}>{copied === OLLAMA_INSTALL ? "Copié ✓" : "Copier"}</button></span>
+          </li>
+          <li>
+            Télécharge un modèle qui sait consulter des outils :
+            <ul class="suggest">
+              {#each SUGGESTED_MODELS as s (s.name)}
+                <li>
+                  <span class="cmd"><code>ollama pull {s.name}</code><button class="btn small" onclick={() => copy(`ollama pull ${s.name}`)}>{copied === `ollama pull ${s.name}` ? "Copié ✓" : "Copier"}</button></span>
+                  <span class="muted small">— {s.size}, licence {s.license}. {s.who}
+                    <button class="link" onclick={() => openUrl(s.url)}>Fiche du modèle</button></span>
+                </li>
+              {/each}
+            </ul>
+          </li>
+          <li><button class="btn small" onclick={detect}>Chercher sur cet ordinateur</button></li>
+        </ol>
+        <p class="muted small">
+          Tu utilises déjà llama.cpp ? Lance <code>llama-server -m ton-modele.gguf</code> (port 9931 par défaut d'après
+          <button class="link" onclick={() => openUrl("https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md")}>sa documentation</button>) :
+          Thunes le trouve aussi.
+        </p>
+      </details>
     {/if}
 
     <details class="custom">
