@@ -933,6 +933,7 @@ pub fn run() {
             finance::delete_category_rule,
             finance::finance_indicators,
             recap::monthly_recap,
+            recap::cash_flow,
             reconcile::reconcile_overview,
             reconcile::reconcile_month,
             reconcile::reconcile_update,

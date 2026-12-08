@@ -10,6 +10,7 @@
 pub mod analytics;
 pub mod assistant;
 pub mod bilan;
+pub mod cash_flow;
 pub mod crypto;
 pub mod demo;
 pub mod deposits;

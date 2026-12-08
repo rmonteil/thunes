@@ -27,7 +27,7 @@ if (log && typeof window !== "undefined") (window as unknown as { __thunesPerf: 
  * by the home screen, the badge and the menu (see the performance audit).
  */
 const READS = new Set([
-  "account_dismemberment", "account_history", "assistant_settings", "background_settings", "couple_union",
+  "account_dismemberment", "account_history", "assistant_settings", "background_settings", "cash_flow", "couple_union",
   "crypto_view", "custom_categories", "data_gaps", "declaration_guide", "documents_list", "dossier_view",
   "finance_indicators", "finance_profile", "freelance_overview", "fx_summary", "get_dashboard", "get_draft",
   "household_tax_estimate", "invoice_queue", "joint_overview", "joint_preview", "last_backup", "list_accounts",
