@@ -1103,7 +1103,7 @@ export const RULE_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
-/** Ventilation et étiquettes des opérations (Budget › Opérations). */
+/** Famille › Mon foyer : le foyer et les proches hors foyer. */
 export const PEOPLE_HELP = {
   household: {
     title: "Ton foyer",
@@ -1119,12 +1119,13 @@ export const PEOPLE_HELP = {
   },
 };
 
+/** Opérations (Budget › Opérations) : relevés manquants, filtres, ventilation, étiquettes. */
 export const OPS_HELP = {
   statementGaps: {
     title: "Mois sans relevé",
     text: "Thunes signale les mois sans aucune opération entre la première et la dernière d'un compte : souvent un relevé oublié, qui fausse les moyennes de dépenses. Mais un compte sans aucun mouvement un mois donné (un livret où rien ne bouge) n'a pas de relevé ce mois-là : note-le, Thunes ne le signalera plus, ici comme dans « À faire ».",
     example: "Aucun versement ni retrait sur ton LDD en mars 2021 : pas de relevé, rien à importer. Clique sur « mars 2021 » pour le noter.",
-    where: "Tu peux revenir en arrière à tout moment : « mois notés sans relevé » sous l'alerte, puis « Remettre ».",
+    where: "Tu peux revenir en arrière à tout moment : « Aucun mouvement ce mois-là ? » (ou « mois notés sans relevé »), puis clique sur le mois marqué ↺ pour qu'il soit de nouveau signalé.",
   },
   searchReset: {
     title: "Effacer les filtres",

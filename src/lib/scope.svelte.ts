@@ -67,6 +67,12 @@ export function personColor(p: Person | undefined): string {
   return p.color ?? PALETTE[(p.id - 1) % PALETTE.length];
 }
 
+/** Couleur proposée pour une nouvelle personne : la première de la palette encore libre. */
+export function freeColor(): string {
+  const used = new Set(people.list.map((p) => personColor(p).toLowerCase()));
+  return PALETTE.find((c) => !used.has(c)) ?? PALETTE[people.list.length % PALETTE.length];
+}
+
 export const personById = (id: number) => people.list.find((p) => p.id === id);
 
 export function initials(name: string): string {

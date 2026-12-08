@@ -45,5 +45,25 @@ describe("Mon foyer", () => {
     expect(names("Tes proches, hors foyer")).toEqual(["Maman", "Paul", "Ajouter un proche"]);
     // 300 000 / 400 000 : la part de Maman n'entre pas dans le total du foyer.
     expect(target.querySelector('section[aria-label="Ton foyer"]')!.textContent).toMatch(/75\s?%/);
+    // Le total du foyer, sans Maman, et la part d'un proche dite comme telle.
+    expect(target.textContent).toMatch(/Total du foyer : 400\s000\s€/);
+    expect(target.querySelector('section[aria-label="Tes proches, hors foyer"]')!.textContent).toContain("sa part dans tes biens");
+  });
+
+  it("une nouvelle personne reçoit une couleur libre, pas du noir", async () => {
+    target = document.body.appendChild(document.createElement("div"));
+    app = mount(People, { target, props: { accounts: [], onChanged: () => {} } });
+    for (let i = 0; i < 6; i++) {
+      await tick();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    flushSync();
+    const add = [...target.querySelectorAll<HTMLButtonElement>("button.person.add")].find((b) => b.textContent?.includes("Ajouter un proche"))!;
+    add.click();
+    flushSync();
+    expect(target.querySelector("h2")?.textContent).toBe("Ajouter un proche");
+    const color = target.querySelector<HTMLInputElement>('input[type="color"]')!.value.toLowerCase();
+    expect(color).not.toBe("#000000");
+    expect(color).toMatch(/^#[0-9a-f]{6}$/);
   });
 });

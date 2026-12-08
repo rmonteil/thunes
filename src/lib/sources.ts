@@ -26,6 +26,11 @@ const sp = (id: string) => `https://www.service-public.gouv.fr/particuliers/vosd
 const spe = (id: string) => `https://entreprendre.service-public.gouv.fr/vosdroits/${id}`;
 
 export const SOURCES = {
+  // Assistant : conditions des fournisseurs d'IA (documentation officielle de l'éditeur, relue le 08/12/2026)
+  claude_code_offres: { label: "Claude Code : abonnements qui y donnent accès", site: "code.claude.com", url: "https://code.claude.com/docs/en/setup" },
+  claude_donnees: { label: "Claude Code : utilisation des données et durée de conservation", site: "code.claude.com", url: "https://code.claude.com/docs/en/data-usage" },
+  codex_offres: { label: "Codex : formules ChatGPT qui l'incluent", site: "help.openai.com", url: "https://help.openai.com/en/articles/11369540-codex" },
+  openai_donnees: { label: "ChatGPT et Codex : réglage d'entraînement des modèles", site: "help.openai.com", url: "https://help.openai.com/en/articles/7730893-data-controls-faq" },
   // Épargne réglementée
   livret_a: { label: "Livret A : plafond et taux", site: SP, url: sp("F2365") },
   ldds: { label: "LDDS : plafond et taux", site: SP, url: sp("F2368") },

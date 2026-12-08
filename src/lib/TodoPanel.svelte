@@ -4,7 +4,7 @@
   // cours), 3. À compléter (données manquantes, avec la fiabilité des chiffres).
   import { onMount, tick } from "svelte";
   import Seg from "./Seg.svelte";
-  import { AREAS, AREA_ORDER, WEIGHTS, dismissGap, gaps, loadGaps, runFix, type FixHandlers } from "./gaps.svelte";
+  import { AREAS, AREA_ORDER, WEIGHTS, dismissGap, gaps, loadGaps, runFix, undoQuietHoles, type FixHandlers } from "./gaps.svelte";
   import type { DataGap, GapWeight } from "./api";
   import { discardWork, refreshWork, resumeWork } from "./drafts.svelte";
   import { dismissImport } from "./imports.svelte";
@@ -60,7 +60,7 @@
   }
 </script>
 
-{#if gaps.note}<p class="ok small">{gaps.note}</p>{/if}
+{#if gaps.note}<p class="ok small">{gaps.note}{#if gaps.undoQuiet} <button class="link-btn" onclick={undoQuietHoles}>Annuler</button>{/if}</p>{/if}
 {#if gaps.error}<p class="error small">{gaps.error}</p>{/if}
 
 {#if todoTotal}
@@ -183,6 +183,7 @@
 {/if}
 
 <style>
+  .link-btn { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-decoration: underline; }
   .card { display: flex; flex-direction: column; gap: 8px; scroll-margin-top: 12px; }
   h3 { margin: 0; font-size: 16px; display: flex; gap: 8px; align-items: baseline; }
   h4 { margin: 8px 0 0; font-size: 13px; display: flex; gap: 8px; align-items: baseline; color: var(--text-secondary); }
