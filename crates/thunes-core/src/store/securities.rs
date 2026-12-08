@@ -38,7 +38,7 @@ fn position_from_row(r: &Row) -> rusqlite::Result<Position> {
         account_id: r.get(1)?,
         isin: r.get(2)?,
         quantity: r.get(3)?,
-        pru: r.get(4)?,
+        unit_cost: r.get(4)?,
         source: r.get(5)?,
     })
 }
@@ -272,7 +272,7 @@ impl Store {
         for isin in isins {
             match holdings.get(isin) {
                 Some(h) if h.quantity > 0.0 => {
-                    self.save_position(account_id, isin, h.quantity, h.pru, "operations")?;
+                    self.save_position(account_id, isin, h.quantity, h.unit_cost, "operations")?;
                 }
                 Some(_) => {
                     self.conn.execute(
@@ -564,7 +564,7 @@ mod tests {
         s.apply_holdings(id, &["LU1681043599".into()]).unwrap();
         let p = &s.list_positions(Some(id)).unwrap()[0];
         assert_eq!(
-            (p.quantity, p.pru, p.source.as_str()),
+            (p.quantity, p.unit_cost, p.source.as_str()),
             (10.0, Some(400.0), "operations")
         );
         s.save_sec_txs(id, &[t("c", TxKind::Sell, 10.0, 4_100_00)])

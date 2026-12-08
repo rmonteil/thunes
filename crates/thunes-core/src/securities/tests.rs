@@ -75,7 +75,7 @@ fn weighted_average_cost_with_sales() {
     let h = holdings_from_txs(&txs)["LU1681043599"];
     assert_eq!(h.quantity, 5.0);
     // PRU (unit cost price) unchanged by the sale: (3,148.33 + 1,500) / 10
-    assert!((h.pru.unwrap() - 464.833).abs() < 1e-3);
+    assert!((h.unit_cost.unwrap() - 464.833).abs() < 1e-3);
     let all_sold = holdings_from_txs(&[
         tx("2024-01-08", TxKind::Buy, 2.0, 100_00),
         tx("2024-02-08", TxKind::Sell, 2.0, 120_00),
@@ -84,7 +84,7 @@ fn weighted_average_cost_with_sales() {
         all_sold["LU1681043599"],
         Holding {
             quantity: 0.0,
-            pru: None
+            unit_cost: None
         }
     );
 }
@@ -201,7 +201,7 @@ fn positions_csv_french_and_english_headers() {
     assert_eq!(doc.kind, DocKind::Positions);
     assert_eq!(doc.positions.len(), 1);
     assert_eq!(doc.positions[0].quantity, 120.0);
-    assert!((doc.positions[0].pru.unwrap() - 5.1234).abs() < 1e-9);
+    assert!((doc.positions[0].unit_cost.unwrap() - 5.1234).abs() < 1e-9);
     assert_eq!(doc.notes.len(), 1);
     let en = "name;isin;quantity;buyingPrice;lastPrice\n\"TOTALENERGIES\";\"FR0000120271\";\"10\";\"55.20\";\"60.10\"\n";
     let doc = parse_positions_csv("export.csv", en);
@@ -226,7 +226,7 @@ fn valuation_and_allocation() {
             account_id: 1,
             isin: "FR001400U5Q4".into(),
             quantity: 1000.0,
-            pru: Some(5.0),
+            unit_cost: Some(5.0),
             source: "saisie".into(),
         },
         Position {
@@ -234,7 +234,7 @@ fn valuation_and_allocation() {
             account_id: 1,
             isin: "FR0000120271".into(),
             quantity: 10.0,
-            pru: None,
+            unit_cost: None,
             source: "saisie".into(),
         },
     ];
@@ -277,7 +277,7 @@ fn dollar_line_shows_native_price_and_fx_effect() {
         account_id: 1,
         isin: "LU1681043599".into(),
         quantity: 10.0,
-        pru: Some(80.0),
+        unit_cost: Some(80.0),
         source: "saisie".into(),
     };
     let mut prices = Prices::default();

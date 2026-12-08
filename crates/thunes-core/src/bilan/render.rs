@@ -2,7 +2,7 @@
 
 use super::pdf::{ACCENT, Col, Doc, Font, INK, MARGIN, MUTED, Rgb, Row, fmt_pct1};
 use super::{Bilan, ValueOrigin};
-use crate::dossier::{date_fr, euros};
+use crate::dossier::{format_date_fr, euros};
 use crate::model::Cents;
 
 /// Category colors, in the app's fixed order (light theme).
@@ -57,7 +57,7 @@ fn pct(v: f64) -> String {
 
 fn value_cell(value: Cents, date: Option<chrono::NaiveDate>, origin: ValueOrigin) -> String {
     match date {
-        Some(d) => format!("{}\n{} · {}", e0(value), date_fr(d), origin.label()),
+        Some(d) => format!("{}\n{} · {}", e0(value), format_date_fr(d), origin.label()),
         None => format!("{}\n{}", e0(value), origin.label()),
     }
 }
@@ -100,7 +100,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
         y - 74.0,
         &format!(
             "Situation au {}{by} · {}",
-            date_fr(b.as_of),
+            format_date_fr(b.as_of),
             b.options.audience.label()
         ),
         Font::Regular,
@@ -217,7 +217,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                     m.name.clone(),
                     m.relation.clone(),
                     m.birth_date
-                        .map(date_fr)
+                        .map(format_date_fr)
                         .unwrap_or_else(|| "non indiquée".into()),
                     m.age.map(|a| format!("{a} ans")).unwrap_or_default(),
                 ])
@@ -266,7 +266,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                         format!("{}\n{}", p.name, p.description)
                     },
                     p.usage.clone(),
-                    format!("{}\n{}", date_fr(p.acquired_on), e0(p.purchase_price_cents)),
+                    format!("{}\n{}", format_date_fr(p.acquired_on), e0(p.purchase_price_cents)),
                     p.owners.clone(),
                     value_cell(p.value_cents, p.value_date, p.origin),
                 ];
@@ -321,7 +321,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                         format!("{}\n{}", r.name, sub)
                     },
                     r.owners.clone(),
-                    r.opened_on.map(date_fr).unwrap_or_default(),
+                    r.opened_on.map(format_date_fr).unwrap_or_default(),
                 ];
                 if show_gain {
                     cells.push(match (r.invested_cents, r.gain_cents) {
@@ -417,8 +417,8 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                     },
                     r.monthly_cents.map(e0).unwrap_or_default(),
                     match (r.start_date, r.end_date) {
-                        (Some(a), Some(z)) => format!("{}\n{}", date_fr(a), date_fr(z)),
-                        (None, Some(z)) => format!("fin {}", date_fr(z)),
+                        (Some(a), Some(z)) => format!("{}\n{}", format_date_fr(a), format_date_fr(z)),
+                        (None, Some(z)) => format!("fin {}", format_date_fr(z)),
                         _ => String::new(),
                     },
                     r.insurance.clone(),
@@ -562,7 +562,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                 .iter()
                 .map(|x| {
                     Row::new(vec![
-                        date_fr(x.date),
+                        format_date_fr(x.date),
                         x.donor.clone(),
                         x.donee.clone(),
                         x.kind.clone(),
@@ -586,7 +586,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
     // ------------------------------------------------------------ method
     d.section("Méthode et sources", 60.0);
     d.bullet(
-        &format!("Valeurs au {} telles qu'enregistrées dans Thunes. Ce document est déclaratif : il n'est pas certifié par les établissements, qui peuvent fournir leurs propres relevés ou attestations.", date_fr(b.as_of)),
+        &format!("Valeurs au {} telles qu'enregistrées dans Thunes. Ce document est déclaratif : il n'est pas certifié par les établissements, qui peuvent fournir leurs propres relevés ou attestations.", format_date_fr(b.as_of)),
         8.5,
         INK,
     );
@@ -614,7 +614,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
     let footer = format!(
         "Bilan patrimonial · {} · situation au {}",
         b.scope_label,
-        date_fr(b.as_of)
+        format_date_fr(b.as_of)
     );
     d.finish("Bilan patrimonial", &b.author, &footer, b.as_of)
 }

@@ -96,7 +96,7 @@ pub struct PriceStat {
 }
 
 /// Département code of a commune ("2A" for Corse-du-Sud, "974" for La Réunion…).
-pub fn departement_of(commune_code: &str) -> Option<String> {
+pub fn department_of(commune_code: &str) -> Option<String> {
     let c = commune_code.trim();
     if c.len() != 5 || !c.is_ascii() {
         return None;
@@ -109,7 +109,7 @@ pub fn departement_of(commune_code: &str) -> Option<String> {
 }
 
 /// Checks that a département code has a plausible shape.
-pub fn normalize_departement(input: &str) -> Result<String> {
+pub fn normalize_department(input: &str) -> Result<String> {
     let d = input.trim().to_uppercase();
     let ok = match d.len() {
         1 => d.chars().all(|c| c.is_ascii_digit()),
@@ -357,13 +357,13 @@ mod tests {
 
     #[test]
     fn department_codes() {
-        assert_eq!(departement_of("35238").as_deref(), Some("35"));
-        assert_eq!(departement_of("2A004").as_deref(), Some("2A"));
-        assert_eq!(departement_of("97411").as_deref(), Some("974"));
-        assert_eq!(normalize_departement(" 2a ").unwrap(), "2A");
-        assert_eq!(normalize_departement("1").unwrap(), "01");
-        assert!(normalize_departement("123").is_err());
-        assert!(normalize_departement("../x").is_err());
+        assert_eq!(department_of("35238").as_deref(), Some("35"));
+        assert_eq!(department_of("2A004").as_deref(), Some("2A"));
+        assert_eq!(department_of("97411").as_deref(), Some("974"));
+        assert_eq!(normalize_department(" 2a ").unwrap(), "2A");
+        assert_eq!(normalize_department("1").unwrap(), "01");
+        assert!(normalize_department("123").is_err());
+        assert!(normalize_department("../x").is_err());
     }
 
     #[test]

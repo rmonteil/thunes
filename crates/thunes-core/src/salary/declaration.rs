@@ -166,7 +166,7 @@ pub struct Micro {
     pub regime: Regime,
     pub liberatoire: bool,
     /// Revenue excluding VAT collected during the year.
-    pub ca_cents: Cents,
+    pub revenue_cents: Cents,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -221,7 +221,7 @@ pub struct ForeignAccount {
 pub struct CryptoYear {
     pub gain_cents: Cents,
     pub loss_cents: Cents,
-    pub cessions: usize,
+    pub disposals: usize,
     pub exempt: bool,
 }
 
@@ -319,7 +319,7 @@ pub struct Inputs {
     pub declarants: Vec<Declarant>,
     pub children: Vec<Child>,
     /// Unmarried cohabiting partners: each files their own return.
-    pub concubins: bool,
+    pub cohabiting: bool,
     /// Single parent (box T) from the household or the notice.
     pub single_parent: bool,
     /// Gross rents collected during the year (unfurnished letting) and rented properties.
@@ -767,7 +767,7 @@ pub fn guide(inp: &Inputs) -> Guide {
 
     // --- Self-employed income (micro): nothing is prefilled.
     for (i, d) in inp.declarants.iter().enumerate() {
-        for m in d.micro.iter().filter(|m| m.ca_cents > 0) {
+        for m in d.micro.iter().filter(|m| m.revenue_cents > 0) {
             let c = micro_case(m.regime, m.liberatoire, i);
             let flat_tax_note = if m.liberatoire {
                 " Avec le versement libératoire, l'impôt est déjà payé à l'URSSAF, mais le chiffre d'affaires se déclare quand même : il compte pour le taux des autres revenus du foyer."
@@ -780,8 +780,8 @@ pub fn guide(inp: &Inputs) -> Guide {
                 Group::DontForget,
                 "2042 C PRO",
                 format!("Chiffre d'affaires de « {} »", m.activity),
-                format!("{} HT encaissés en {year} d'après tes factures{so_far}. On déclare le chiffre d'affaires, pas le bénéfice : l'abattement est appliqué par les impôts.{flat_tax_note}", euros(m.ca_cents)),
-                vec![case(c, b.who(i), Some(m.ca_cents))],
+                format!("{} HT encaissés en {year} d'après tes factures{so_far}. On déclare le chiffre d'affaires, pas le bénéfice : l'abattement est appliqué par les impôts.{flat_tax_note}", euros(m.revenue_cents)),
+                vec![case(c, b.who(i), Some(m.revenue_cents))],
                 None,
                 Some(Link::Freelance),
             );
@@ -819,8 +819,8 @@ pub fn guide(inp: &Inputs) -> Guide {
         let ceilings: Option<Cents> = inp.declarants.iter().map(|d| d.per_ceiling_cents).sum();
         let room = e
             .and_then(|e| e.per_room_cents)
-            .or(if inp.concubins { None } else { ceilings });
-        let deductible = if inp.concubins {
+            .or(if inp.cohabiting { None } else { ceilings });
+        let deductible = if inp.cohabiting {
             young
                 .iter()
                 .map(|(_, d)| {
@@ -870,7 +870,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             Some(Link::Plan),
         );
         // Pooling: one spouse exceeds their ceiling, the other has headroom.
-        if inp.declarants.len() == 2 && !inp.concubins {
+        if inp.declarants.len() == 2 && !inp.cohabiting {
             let over = inp
                 .declarants
                 .iter()
@@ -1236,7 +1236,7 @@ pub fn guide(inp: &Inputs) -> Guide {
     }
 
     // --- Crypto.
-    if let Some(c) = inp.crypto.as_ref().filter(|c| c.cessions > 0) {
+    if let Some(c) = inp.crypto.as_ref().filter(|c| c.disposals > 0) {
         let mut cases = vec![];
         if c.gain_cents > 0 {
             cases.push(case("3AN", "", Some(c.gain_cents)));
@@ -1247,12 +1247,12 @@ pub fn guide(inp: &Inputs) -> Guide {
         let detail = if c.exempt {
             format!(
                 "{} vente(s) contre des euros en {year}, pour 305 € ou moins en tout pour le foyer : pas d'impôt. Le formulaire 2086 se joint quand même à la déclaration, même sous ce seuil.",
-                c.cessions
+                c.disposals
             )
         } else {
             format!(
                 "{} vente(s) contre des euros en {year}{so_far}. Thunes a préparé chaque ligne du formulaire 2086 ; reporte le total en 3AN (gain) ou 3BN (perte).",
-                c.cessions
+                c.disposals
             )
         };
         b.push(
@@ -1500,7 +1500,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             Some(Link::Family),
         );
     }
-    if inp.concubins {
+    if inp.cohabiting {
         b.push(
             "concubins",
             "concubins",
@@ -1814,7 +1814,7 @@ mod tests {
             activity: "Studio".into(),
             regime: Regime::MicroBnc,
             liberatoire: true,
-            ca_cents: 20_000_00,
+            revenue_cents: 20_000_00,
         }];
         let g = guide(&inp);
         let m = g.items.iter().find(|i| i.id.starts_with("micro:")).unwrap();
@@ -1977,7 +1977,7 @@ mod tests {
         inp.crypto = Some(CryptoYear {
             gain_cents: 50_00,
             loss_cents: 0,
-            cessions: 1,
+            disposals: 1,
             exempt: true,
         });
         let g = guide(&inp);

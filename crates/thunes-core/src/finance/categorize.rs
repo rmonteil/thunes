@@ -55,7 +55,7 @@ pub enum MatchKind {
 /// Transaction direction targeted by a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum RuleSens {
+pub enum RuleDirection {
     Debit,
     Credit,
 }
@@ -75,7 +75,8 @@ pub struct Rule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub except: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sens: Option<RuleSens>,
+    #[serde(rename = "sens")]
+    pub direction: Option<RuleDirection>,
     /// Bounds on the absolute value of the amount, in cents (inclusive).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_cents: Option<Cents>,
@@ -102,7 +103,7 @@ impl Rule {
             pattern: pattern.trim().to_owned(),
             kind: MatchKind::Contains,
             except: None,
-            sens: None,
+            direction: None,
             min_cents: None,
             max_cents: None,
             account_id: None,
@@ -113,7 +114,7 @@ impl Rule {
     }
 
     fn has_conditions(&self) -> bool {
-        self.sens.is_some()
+        self.direction.is_some()
             || self.min_cents.is_some()
             || self.max_cents.is_some()
             || self.account_id.is_some()
@@ -153,7 +154,7 @@ impl Rule {
         normalize(&self.pattern) == normalize(&other.pattern)
             && self.kind == other.kind
             && self.except.as_deref().map(normalize) == other.except.as_deref().map(normalize)
-            && self.sens == other.sens
+            && self.direction == other.direction
             && self.min_cents == other.min_cents
             && self.max_cents == other.max_cents
             && self.account_id == other.account_id
@@ -163,7 +164,7 @@ impl Rule {
     /// First the number of conditions, then the comparison type, then the pattern length.
     fn specificity(&self) -> (u8, u8, usize) {
         let conds = [
-            self.sens.is_some(),
+            self.direction.is_some(),
             self.min_cents.is_some() || self.max_cents.is_some(),
             self.account_id.is_some(),
             self.except.is_some(),
@@ -194,7 +195,7 @@ struct Compiled {
     pattern: String,
     kind: MatchKind,
     except: Option<String>,
-    direction: Option<RuleSens>,
+    direction: Option<RuleDirection>,
     min: Option<Cents>,
     max: Option<Cents>,
     account: Option<i64>,
@@ -214,7 +215,7 @@ impl Compiled {
             pattern: normalize(&r.pattern),
             kind: r.kind,
             except: r.except.as_deref().map(normalize).filter(|e| !e.is_empty()),
-            direction: r.sens,
+            direction: r.direction,
             min: r.min_cents,
             max: r.max_cents,
             account: r.account_id,
@@ -260,8 +261,8 @@ impl Compiled {
             return false;
         }
         match self.direction {
-            Some(RuleSens::Debit) if amount >= 0 => return false,
-            Some(RuleSens::Credit) if amount <= 0 => return false,
+            Some(RuleDirection::Debit) if amount >= 0 => return false,
+            Some(RuleDirection::Credit) if amount <= 0 => return false,
             _ => {}
         }
         let abs = amount.abs();
@@ -1268,14 +1269,14 @@ mod tests {
         let base = rule("vir sepa", MatchKind::StartsWith, cat);
         assert!(!rule_matches(
             &Rule {
-                sens: Some(RuleSens::Debit),
+                direction: Some(RuleDirection::Debit),
                 ..base.clone()
             },
             &o
         ));
         assert!(rule_matches(
             &Rule {
-                sens: Some(RuleSens::Credit),
+                direction: Some(RuleDirection::Credit),
                 ..base.clone()
             },
             &o

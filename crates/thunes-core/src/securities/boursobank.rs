@@ -21,7 +21,8 @@ pub struct ParsedLine {
     pub isin: String,
     pub name: String,
     pub quantity: f64,
-    pub pru: Option<f64>,
+    #[serde(rename = "pru")]
+    pub unit_cost: Option<f64>,
     pub price: Option<f64>,
 }
 
@@ -403,7 +404,7 @@ pub fn parse_positions_csv(file: &str, content: &str) -> ParsedDoc {
             name: cn.and_then(|i| v.get(i)).cloned().unwrap_or_default(),
             isin,
             quantity,
-            pru: num(&v, cp).filter(|p| *p > 0.0),
+            unit_cost: num(&v, cp).filter(|p| *p > 0.0),
             price: num(&v, cl).filter(|p| *p > 0.0),
         });
     }

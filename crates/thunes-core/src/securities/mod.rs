@@ -122,7 +122,8 @@ pub struct Position {
     pub isin: String,
     pub quantity: f64,
     /// Unit cost price in euros (PRU, prix de revient unitaire), if known.
-    pub pru: Option<f64>,
+    #[serde(rename = "pru")]
+    pub unit_cost: Option<f64>,
     /// saisie | operations | import
     pub source: String,
 }
@@ -255,7 +256,7 @@ pub fn normalize_isin(raw: &str) -> Result<String, String> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Holding {
     pub quantity: f64,
-    pub pru: Option<f64>,
+    pub unit_cost: Option<f64>,
 }
 
 pub fn holdings_from_txs(txs: &[SecTx]) -> BTreeMap<String, Holding> {
@@ -288,7 +289,7 @@ pub fn holdings_from_txs(txs: &[SecTx]) -> BTreeMap<String, Holding> {
                 isin,
                 Holding {
                     quantity: round_qty(q),
-                    pru: (q > 1e-9).then(|| cost / q),
+                    unit_cost: (q > 1e-9).then(|| cost / q),
                 },
             )
         })
@@ -389,14 +390,14 @@ pub fn value_positions(
             Some((d, px, s)) => (Some(px), Some(d), Some(s.to_owned())),
             None => {
                 missing.push(p.isin.clone());
-                (p.pru, None, p.pru.map(|_| "pru".to_owned()))
+                (p.unit_cost, None, p.unit_cost.map(|_| "pru".to_owned()))
             }
         };
         if let Some(d) = date {
             oldest = Some(oldest.map_or(d, |o: NaiveDate| o.min(d)));
         }
         let value = price.map_or(0, |px| (px * p.quantity * 100.0).round() as Cents);
-        let cost = p.pru.map(|pru| (pru * p.quantity * 100.0).round() as Cents);
+        let cost = p.unit_cost.map(|pru| (pru * p.quantity * 100.0).round() as Cents);
         let dividends = txs
             .iter()
             .filter(|t| t.isin == p.isin && t.kind == TxKind::Dividend)

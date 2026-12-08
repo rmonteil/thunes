@@ -151,7 +151,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                     activity: a.name.clone(),
                     regime: a.regime,
                     liberatoire: a.liberatoire,
-                    ca_cents: invoices
+                    revenue_cents: invoices
                         .iter()
                         .filter(|i| i.activity_id == a.id && i.paid_on.is_some_and(in_year))
                         .map(|i| i.amount_ht_cents)
@@ -366,7 +366,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                 .map(|y| CryptoYear {
                     gain_cents: y.box_3an_cents,
                     loss_cents: y.box_3bn_cents,
-                    cessions: y.cessions.len(),
+                    disposals: y.cessions.len(),
                     exempt: y.exempt,
                 }),
             report
@@ -431,7 +431,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         estimate: ht.estimate,
         declarants,
         children,
-        concubins: cohabiting,
+        cohabiting: cohabiting,
         single_parent,
         rents_cents,
         rents_from_budget,

@@ -1214,7 +1214,7 @@ pub fn report(inp: &Inputs) -> Report {
             account_id: Some(id),
             due: None,
         }));
-        if located && let Some(dep) = crate::dvf::departement_of(&p.commune_code) {
+        if located && let Some(dep) = crate::dvf::department_of(&p.commune_code) {
             c.check(Weight::Useful, (!inp.market_deps.contains(&dep)).then(|| Gap {
                 id: format!("market:{dep}"),
                 area: Area::RealEstate,

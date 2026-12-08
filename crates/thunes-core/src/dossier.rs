@@ -344,7 +344,7 @@ pub fn euros(c: Cents) -> String {
     }
 }
 
-pub fn date_fr(d: NaiveDate) -> String {
+pub fn format_date_fr(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
 }
 
@@ -385,7 +385,7 @@ fn para(s: &str) -> String {
 
 fn value_cell(v: Option<Cents>, d: Option<NaiveDate>) -> String {
     match (v, d) {
-        (Some(v), Some(d)) => format!("{}<br><small>au {}</small>", euros(v), date_fr(d)),
+        (Some(v), Some(d)) => format!("{}<br><small>au {}</small>", euros(v), format_date_fr(d)),
         (Some(v), None) => euros(v),
         _ => "<small>non renseignée</small>".into(),
     }
@@ -464,7 +464,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
     h.push_str(&format!("<h1>{}</h1>", esc(&title)));
     h.push_str(&format!(
         "<p class=\"lead\">Mis à jour le {}. Ce document rassemble ce qu'il faut savoir pour retrouver les comptes, les contrats et les papiers. Les montants sont indicatifs : la banque, l'assureur et le notaire font foi.</p>",
-        date_fr(d.generated_on)
+        format_date_fr(d.generated_on)
     ));
 
     if !d.wishes.message.trim().is_empty() {
@@ -577,7 +577,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
                     "<tr><td>{}</td><td>{}</td><td>{}</td></tr>",
                     esc(&p.name),
                     esc(&p.relation),
-                    p.birth_date.map(date_fr).unwrap_or_default()
+                    p.birth_date.map(format_date_fr).unwrap_or_default()
                 ));
             }
             h.push_str("</table>");
@@ -624,7 +624,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
             if let Some(r) = c.reviewed_on {
                 h.push_str(&format!(
                     "<p><small>Clause relue le {}.</small></p>",
-                    date_fr(r)
+                    format_date_fr(r)
                 ));
             }
             h.push_str(&docs_html(&c.documents, linked));
@@ -644,7 +644,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
                 sub.push(esc(&a.kind));
             }
             if let Some(o) = a.opened_on {
-                sub.push(format!("ouvert le {}", date_fr(o)));
+                sub.push(format!("ouvert le {}", format_date_fr(o)));
             }
             let mut name = esc(&a.name);
             if !sub.is_empty() {
@@ -688,7 +688,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
                     "<p>Crédit « {} » : reste {} jusqu'au {}. Assurance emprunteur : {}.</p>",
                     esc(&l.label),
                     euros(l.remaining_cents),
-                    date_fr(l.end_date),
+                    format_date_fr(l.end_date),
                     esc(&l.insurance)
                 ));
             }
@@ -716,7 +716,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         for g in &d.donations {
             h.push_str(&format!(
                 "<tr><td>{}</td><td>{} → {}</td><td>{}</td><td class=\"num\">{}</td></tr>",
-                date_fr(g.date),
+                format_date_fr(g.date),
                 esc(&g.donor),
                 esc(&g.donee),
                 esc(&g.kind),
@@ -881,7 +881,7 @@ input{{font:inherit;width:100%;padding:10px 12px;border:1px solid #c9ced8;border
 <form id="f"><input id="pw" type="password" autocomplete="off" placeholder="Mot de passe" autofocus required><button id="go" type="submit">Ouvrir</button></form>
 <p class="err" id="err" role="alert"></p><p><small>Rien n'est envoyé sur Internet : tout se déchiffre sur cet appareil. Ouvre ce fichier avec un navigateur (Firefox, Chrome, Edge, Safari).</small></p></div>
 <script>{loader}</script></body></html>"#,
-        date = date_fr(created),
+        date = format_date_fr(created),
         loader = LOADER.replace("__PAYLOAD__", &p.to_string()),
     ))
 }

@@ -1089,7 +1089,7 @@ impl Store {
         commune_code: &str,
         housing: HousingType,
     ) -> Result<Vec<PriceStat>> {
-        let Some(dep) = dvf::departement_of(commune_code) else {
+        let Some(dep) = dvf::department_of(commune_code) else {
             return Ok(Vec::new());
         };
         let mut stmt = self.conn.prepare(

@@ -152,7 +152,7 @@ fn report_budget_and_alerts() {
     assert_eq!(st.revenue_ytd_cents, 30_000_00);
     assert_eq!(st.overdue_count, 1);
     assert_eq!(st.unpaid_cents, 5_000_00);
-    assert_eq!(st.ca_cap_cents, Some(83_600_00));
+    assert_eq!(st.revenue_cap_cents, Some(83_600_00));
     // ≈ €36,000 projected: under the €37,500 VAT threshold
     assert!(st.revenue_projected_cents > 34_000_00 && st.revenue_projected_cents < 37_500_00);
     assert!(r.alerts.iter().any(|a| a.title.contains("retard")));

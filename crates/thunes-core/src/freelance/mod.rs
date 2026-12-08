@@ -154,7 +154,7 @@ impl Regime {
     }
 
     /// Revenue ceiling of the micro regime (2026-2028).
-    pub fn ca_cap_cents(self) -> Option<Cents> {
+    pub fn revenue_cap_cents(self) -> Option<Cents> {
         match self {
             Regime::MicroSales => Some(203_100_00),
             Regime::MicroServices | Regime::MicroBnc | Regime::MicroCipav => Some(83_600_00),
@@ -692,7 +692,8 @@ pub struct ActivityStat {
     /// Projection over the year at the current pace.
     pub revenue_projected_cents: Cents,
     /// Micro ceiling, prorated in the creation year.
-    pub ca_cap_cents: Option<Cents>,
+    #[serde(rename = "ca_cap_cents")]
+    pub revenue_cap_cents: Option<Cents>,
     pub vat_threshold_cents: Option<Cents>,
     pub vat_threshold_major_cents: Option<Cents>,
     /// Invoices issued and not yet paid.
@@ -868,7 +869,7 @@ pub fn report(
         let prorata = start.map_or(1.0, |s| {
             ((dec31 - s).num_days() as f64 + 1.0) / days_in_year
         });
-        let cap = a.regime.ca_cap_cents().map(|x| c(x as f64 * prorata));
+        let cap = a.regime.revenue_cap_cents().map(|x| c(x as f64 * prorata));
         let (vat, vat_major) = a.regime.vat_thresholds_cents();
         let (vat, vat_major) = if a.vat_liable {
             (None, None)
@@ -948,7 +949,7 @@ pub fn report(
             year,
             revenue_ytd_cents: ytd,
             revenue_projected_cents: projected,
-            ca_cap_cents: cap,
+            revenue_cap_cents: cap,
             vat_threshold_cents: vat,
             vat_threshold_major_cents: vat_major,
             unpaid_cents: unpaid.iter().map(|i| i.ttc_cents()).sum(),

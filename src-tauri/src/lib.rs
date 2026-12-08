@@ -709,7 +709,7 @@ fn market_imports(state: State<'_, AppState>) -> Result<Vec<MarketImport>> {
 
 #[tauri::command(async)]
 fn market_communes(state: State<'_, AppState>, departement: String) -> Result<Vec<Commune>> {
-    let dep = dvf::normalize_departement(&departement)?;
+    let dep = dvf::normalize_department(&departement)?;
     state.with_store(|s| s.market_communes(&dep))
 }
 
@@ -730,7 +730,7 @@ async fn import_market_prices(
     state: State<'_, AppState>,
     departement: String,
 ) -> Result<MarketImport> {
-    let dep = dvf::normalize_departement(&departement)?;
+    let dep = dvf::normalize_department(&departement)?;
     let this_year = Local::now().year();
     let years: Vec<i32> = (this_year - 6..=this_year).collect();
 

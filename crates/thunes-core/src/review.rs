@@ -15,7 +15,7 @@ use chrono::{Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::finance::categorize::{
-    Categorizer, MatchKind, OpCategory, Rule, RuleMatcher, RuleSens, normalize,
+    Categorizer, MatchKind, OpCategory, Rule, RuleMatcher, RuleDirection, normalize,
 };
 use crate::ledger::{LedgerOp, category_key};
 use crate::model::Cents;
@@ -105,11 +105,11 @@ fn source_text(r: &OperationRow) -> &str {
         .unwrap_or(&r.label)
 }
 
-fn direction_of(amount: Cents) -> RuleSens {
+fn direction_of(amount: Cents) -> RuleDirection {
     if amount < 0 {
-        RuleSens::Debit
+        RuleDirection::Debit
     } else {
-        RuleSens::Credit
+        RuleDirection::Credit
     }
 }
 
@@ -160,7 +160,7 @@ pub fn rule_suggestions(
         let (pattern, kind) = kinds[&k].clone();
         let rule = Rule {
             kind,
-            sens: Some(direction_of(ops[0].amount_cents)),
+            direction: Some(direction_of(ops[0].amount_cents)),
             ..Rule::contains(&pattern, category)
         };
         let key = format!(
@@ -342,7 +342,7 @@ mod tests {
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].rule.pattern, "PRLV FREE MOBILE");
         assert_eq!(s[0].rule.kind, MatchKind::StartsWith);
-        assert_eq!(s[0].rule.sens, Some(RuleSens::Debit));
+        assert_eq!(s[0].rule.direction, Some(RuleDirection::Debit));
         assert_eq!((s[0].count, s[0].matching), (2, 3));
         // Dismissed: doesn't come back. Already covered by a rule: neither.
         assert!(rule_suggestions(&rows, &[], &[s[0].key.clone()]).is_empty());

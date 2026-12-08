@@ -293,7 +293,7 @@ impl MarketIndex {
         let chosen = if use_commune {
             commune
         } else {
-            let dep = crate::dvf::departement_of(commune_code)?;
+            let dep = crate::dvf::department_of(commune_code)?;
             series(Level::Department, &dep)
                 .into_iter()
                 .filter(|s| s.sales >= MIN_COMMUNE_SALES)

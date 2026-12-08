@@ -445,7 +445,7 @@ pub async fn securities_import_preview(
         let mut positions: Vec<ParsedLine> = docs.iter().filter(|d| d.kind == DocKind::Positions).flat_map(|d| d.positions.clone()).collect();
         positions.dedup_by(|a, b| a.isin == b.isin);
         let current: HashMap<String, (f64, Option<f64>)> =
-            s.list_positions(Some(account_id))?.into_iter().map(|p| (p.isin, (p.quantity, p.pru))).collect();
+            s.list_positions(Some(account_id))?.into_iter().map(|p| (p.isin, (p.quantity, p.unit_cost))).collect();
         let names: HashMap<String, String> = s.securities()?.into_iter().map(|(k, v)| (k, v.name)).collect();
         let mut changes = vec![];
         let trade_isins: Vec<String> = {
@@ -466,13 +466,13 @@ pub async fn securities_import_preview(
                     before_qty: bq,
                     before_pru: bp,
                     after_qty: h.map_or(0.0, |h| h.quantity),
-                    after_pru: h.and_then(|h| h.pru),
+                    after_pru: h.and_then(|h| h.unit_cost),
                 });
             }
         }
         for p in &positions {
             let (bq, bp) = current.get(&p.isin).copied().unwrap_or((0.0, None));
-            changes.push(LineChange { isin: p.isin.clone(), name: p.name.clone(), before_qty: bq, before_pru: bp, after_qty: p.quantity, after_pru: p.pru.or(bp) });
+            changes.push(LineChange { isin: p.isin.clone(), name: p.name.clone(), before_qty: bq, before_pru: bp, after_qty: p.quantity, after_pru: p.unit_cost.or(bp) });
         }
         let mine = kind_envelope(account.kind);
         let other = docs.iter().filter_map(|d| d.envelope.as_deref()).find(|e| *e != mine);
@@ -521,7 +521,7 @@ pub fn securities_import_commit(
         s.apply_holdings(account_id, &isins)?;
         for p in &positions {
             s.ensure_security(&p.isin, &p.name)?;
-            s.save_position(account_id, &p.isin, p.quantity, p.pru, "import")?;
+            s.save_position(account_id, &p.isin, p.quantity, p.unit_cost, "import")?;
             if let Some(px) = p.price {
                 s.save_security_prices(&p.isin, &[(today, px)], "releve")?;
             }

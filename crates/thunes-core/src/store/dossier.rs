@@ -378,7 +378,7 @@ impl Store {
         match input.sealed_on {
             None => missing.push(Missing { text: "Crée le fichier chiffré et confie-le à tes proches, avec son mot de passe à part.".into(), action: "seal".into() }),
             Some(d) if (today - d).num_days() > STALE_DAYS => missing.push(Missing {
-                text: format!("Le fichier remis à tes proches date du {} : refais-le pour qu'il soit à jour.", crate::dossier::date_fr(d)),
+                text: format!("Le fichier remis à tes proches date du {} : refais-le pour qu'il soit à jour.", crate::dossier::format_date_fr(d)),
                 action: "seal".into(),
             }),
             _ => {}
