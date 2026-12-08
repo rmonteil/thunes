@@ -1617,3 +1617,23 @@ export const RECONCILE_HELP = {
     text: "Opération d'un mois précédent qui n'était pas sur son relevé (paiement par carte débité plus tard, chèque encaissé après…). Elle apparaît ici jusqu'à ce que tu la coches.",
   },
 };
+
+export const ASSISTANT_ACCOUNT_HELP: HelpEntry = {
+  title: "Avec ton compte Claude ou ChatGPT",
+  text: "Thunes utilise le programme officiel déjà installé sur ton ordinateur (Claude Code pour Claude, Codex pour ChatGPT), connecté à ton compte. Pas de clé à saisir : c'est ton abonnement habituel qui sert, et Thunes ne voit jamais ton mot de passe. Une question part seulement quand tu cliques sur « Demander ».",
+  example: "« Combien j'ai dépensé en restaurants en novembre ? » : Claude demande à Thunes les opérations de novembre classées Restaurants, puis répond. Seules ces opérations partent chez Anthropic.",
+  where: "Le programme n'a aucun outil : il ne peut ni lire tes fichiers, ni lancer de commande, ni aller sur internet, et la conversation n'est pas gardée sur ton disque.",
+};
+
+export const ASSISTANT_MODEL_HELP: HelpEntry = {
+  title: "Modèle",
+  text: "Laisse vide pour utiliser le modèle par défaut de ton compte. Tu peux en choisir un autre si ton abonnement le permet.",
+  example: "Pour Claude : sonnet (rapide), opus (plus poussé), haiku (le plus léger).",
+  where: "La liste des modèles de ton abonnement est sur claude.ai ou chatgpt.com, dans les réglages de ton compte.",
+};
+
+export const ASSISTANT_LOCAL_HELP: HelpEntry = {
+  title: "IA sur cet ordinateur",
+  text: "Une appli comme LM Studio ou Jan fait tourner un modèle d'IA sur ton ordinateur : rien ne part sur internet. Il faut un ordinateur assez puissant (8 Go de mémoire au minimum, 16 Go conseillés) et les réponses sont plus lentes et moins fines qu'avec Claude ou ChatGPT.",
+  example: "Avec LM Studio et Qwen 3.5 (9B), compte de quelques secondes à une minute par réponse selon ton ordinateur.",
+};

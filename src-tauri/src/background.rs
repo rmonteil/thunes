@@ -118,6 +118,11 @@ impl Background {
         }
     }
 
+    /// Mode discret (montants masqués) : rien ne part vers Claude ou ChatGPT.
+    pub(crate) fn is_discreet(&self) -> bool {
+        self.discreet.load(Ordering::SeqCst)
+    }
+
     pub fn prefs(&self) -> Prefs {
         self.prefs.lock().expect("verrou empoisonné").clone()
     }

@@ -73,7 +73,7 @@
 
   {#if assistant.settings?.enabled}
     <button class="item" class:active={nav.view === "assistant"} aria-current={nav.view === "assistant" ? "page" : undefined}
-      onclick={() => go("assistant")} title="Pose tes questions à l'IA locale">
+      onclick={() => go("assistant")} title="Pose tes questions sur tes finances à l'assistant IA">
       <span class="ico"><Icon name="assistant" /></span>Assistant
     </button>
   {/if}

@@ -2980,7 +2980,19 @@ export function fileSize(bytes: number): string {
 
 // ---- Assistant IA local (facultatif) ----
 
-export type AssistantEngine = "ollama" | "open_ai";
+export type AssistantEngine = "ollama" | "open_ai" | "claude_code" | "codex";
+/** Claude ou ChatGPT avec le compte de l'utilisateur (programme officiel installé). */
+export const isCloudEngine = (e: AssistantEngine | undefined | null) => e === "claude_code" || e === "codex";
+
+/** Claude Code ou Codex sur cet ordinateur. */
+export interface AssistantAccount {
+  kind: AssistantEngine;
+  installed: boolean;
+  path: string | null;
+  logged_in: boolean;
+  method: string | null;
+  problem: string | null;
+}
 
 export interface AssistantSettings {
   enabled: boolean;
@@ -3001,6 +3013,8 @@ export interface AssistantFound {
   kind: AssistantEngine;
   url: string;
   version: string | null;
+  /** Nom de l'appli d'après son adresse habituelle (« LM Studio », « Jan »…). */
+  app: string;
   models: AssistantModel[];
 }
 
@@ -3031,6 +3045,10 @@ export const assistantApi = {
   save: (settings: AssistantSettings) => invoke<void>("assistant_save", { settings }),
   detect: () => invoke<AssistantFound[]>("assistant_detect"),
   ask: (question: string, history: AssistantTurn[]) => invoke<AssistantAnswer>("assistant_ask", { question, history }),
+  /** Vérifie l'installation et la connexion, sans rien demander au modèle. */
+  accounts: () => invoke<AssistantAccount[]>("assistant_accounts"),
+  /** Bouton « Tester » : une question minuscule, sans aucune donnée. */
+  test: (kind: AssistantEngine, model: string) => invoke<{ text: string; seconds: number }>("assistant_test", { kind, model }),
 };
 
 // ------------------------------------------------------------ bilan patrimonial (PDF)

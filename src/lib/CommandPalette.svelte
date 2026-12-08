@@ -39,7 +39,7 @@
   const ACTIONS: Item[] = [
     { id: "a-account", group: "Actions", label: "Ajouter un compte", run: () => onAction("add-account") },
     { id: "a-property", group: "Actions", label: "Ajouter un bien immobilier", run: () => onAction("add-property") },
-    { id: "a-assistant", group: "Actions", label: "Demander à l'assistant", hint: "IA locale facultative, questions sur mes finances, chat", run: () => go("assistant") },
+    { id: "a-assistant", group: "Actions", label: "Demander à l'assistant", hint: "Claude, ChatGPT ou IA locale, facultatif, questions sur mes finances, chat", run: () => go("assistant") },
     { id: "a-import", group: "Actions", label: "Importer un relevé", hint: "Ctrl+I", run: () => openImport() },
     { id: "a-sync", group: "Actions", label: "Synchroniser maintenant", run: () => onAction("sync") },
     { id: "a-light", group: "Actions", label: "Thème clair", run: () => onAction("theme-light") },

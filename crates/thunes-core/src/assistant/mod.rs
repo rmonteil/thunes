@@ -11,6 +11,7 @@
 //! et l'exécution des outils dans l'application.
 
 pub mod calc;
+pub mod cloud;
 pub mod facts;
 
 use chrono::NaiveDate;
@@ -24,8 +25,21 @@ pub enum EngineKind {
     /// Ollama (API native `/api/chat`, port 11434 par défaut).
     #[default]
     Ollama,
-    /// Serveur compatible OpenAI sur la machine : llama.cpp (`llama-server`), LM Studio…
+    /// Serveur compatible OpenAI sur la machine : llama.cpp (`llama-server`), LM Studio, Jan…
     OpenAi,
+    /// Compte Claude de l'utilisateur, par le Claude Code installé et connecté
+    /// sur l'ordinateur (voir [`cloud`]). Les données lues partent chez Anthropic.
+    ClaudeCode,
+    /// Compte ChatGPT de l'utilisateur, par le Codex installé et connecté.
+    /// Les données lues partent chez OpenAI.
+    Codex,
+}
+
+impl EngineKind {
+    /// Le modèle tourne chez un fournisseur en ligne (avec le compte de l'utilisateur).
+    pub fn is_cloud(self) -> bool {
+        matches!(self, Self::ClaudeCode | Self::Codex)
+    }
 }
 
 /// Réglages de l'assistant, enregistrés dans le coffre (clé `assistant`).
@@ -60,6 +74,9 @@ pub const LLAMA_CPP_URL: &str = "http://127.0.0.1:9931";
 pub const LLAMA_CPP_LEGACY_URL: &str = "http://127.0.0.1:8080";
 /// Port par défaut du serveur local de LM Studio.
 pub const LM_STUDIO_URL: &str = "http://127.0.0.1:1234";
+/// Serveur local de Jan (docs.jan.ai/desktop/api-server, relu le 08/12/2026 :
+/// 127.0.0.1:1337, préfixe /v1, sans clé par défaut).
+pub const JAN_URL: &str = "http://127.0.0.1:1337";
 
 /// Vrai si l'adresse désigne cet ordinateur (boucle locale) : la seule
 /// destination autorisée pour les données du coffre.
