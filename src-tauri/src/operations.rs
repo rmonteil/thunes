@@ -23,7 +23,45 @@ pub fn operations_overview(
         let rows = s.all_operation_rows()?;
         let rules = s.finance_profile()?.category_rules;
         let weights = s.owner_shares(&scope)?;
-        Ok(ledger::overview(&rows, &rules, &weights, &filter))
+        let quiet = s.quiet_months()?;
+        Ok(ledger::overview(&rows, &rules, &weights, &filter).with_quiet_months(&quiet))
+    })
+}
+
+/// Note des mois « sans relevé » pour un compte (aucun mouvement ce mois-là),
+/// ou les fait revenir (`quiet` = false). Sans `months` : tous les mois
+/// actuellement signalés pour ce compte. Renvoie les mois changés.
+#[tauri::command(async)]
+pub fn set_months_without_statement(
+    state: State<'_, AppState>,
+    account_id: i64,
+    months: Option<Vec<String>>,
+    quiet: bool,
+) -> Result<Vec<String>> {
+    state.with_store(|s| {
+        let months = match months {
+            Some(m) => m,
+            None => {
+                let cov = s.operations_coverage()?;
+                match cov.get(&account_id) {
+                    Some(c) => match (c.first, c.last) {
+                        (Some(f), Some(l)) if quiet => {
+                            thunes_core::gaps::statement_holes(
+                                f,
+                                l,
+                                |m| c.months.contains(m),
+                                Some(&c.quiet),
+                            )
+                            .0
+                        }
+                        _ if !quiet => c.quiet.iter().cloned().collect(),
+                        _ => Vec::new(),
+                    },
+                    None => Vec::new(),
+                }
+            }
+        };
+        s.set_quiet_months(account_id, &months, quiet)
     })
 }
 

@@ -28,6 +28,7 @@
   import { MATCH_KINDS, customKey, groupsFor, keyLabel, keyToCategory, keyToCustom, ruleGroups, ruleValue, suggestPattern } from "./financeLabels";
   import { date, money, moneyIn, parseEuros } from "./format";
   import { go, nav, openAccount, openImport } from "./nav.svelte";
+  import { gaps as gaps_state, gapsChanged } from "./gaps.svelte";
 
   let {
     scope = null,
@@ -246,6 +247,33 @@
   function resetPage() {
     offset = 0;
     selected = new Set();
+  }
+
+  // Effacer : la recherche seule (✕ ou Échap), ou tous les filtres d'un coup.
+  let searchEl = $state<HTMLInputElement | null>(null);
+  function clearSearch() {
+    text = "";
+    resetPage();
+    searchEl?.focus();
+  }
+  /** Un filtre s'écarte de l'arrivée sur la page (12 mois, tout, plus récentes d'abord). */
+  const filtered = $derived(
+    period !== "12m" || !!text || accountIds.length > 0 || !!category || direction !== "tout" || !!minEuros.trim() ||
+      !!maxEuros.trim() || includeInternal || !!tag || sort !== "date_desc",
+  );
+  function resetFilters() {
+    period = "12m";
+    from = to = "";
+    text = "";
+    accountIds = [];
+    category = "";
+    direction = "tout";
+    minEuros = maxEuros = "";
+    includeInternal = false;
+    tag = "";
+    renaming = false;
+    sort = "date_desc";
+    resetPage();
   }
 
   /** Motif proposé pour une règle : début du bénéficiaire, sinon du libellé. */
@@ -470,6 +498,53 @@
     direction = "credits";
     resetPage();
   }
+  // Mois sans relevé : un compte sans aucun mouvement n'a pas de relevé ; noté
+  // une fois, le mois n'est plus signalé (même moteur que « À faire »).
+  let quietOpen = $state(false);
+  let quietBusy = $state(false);
+  let quietMsg = $state<{ text: string; account: number; months: string[]; quiet: boolean } | null>(null);
+  const quietAccounts = $derived((data?.coverage ?? []).filter((c) => c.quiet?.length));
+  const quietCount = $derived(quietAccounts.reduce((n, c) => n + c.quiet.length, 0));
+  const monthLong = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+  async function setQuiet(account: number, months: string[] | null, quiet: boolean) {
+    quietBusy = true;
+    try {
+      const changed = await api.setMonthsWithoutStatement(account, months, quiet);
+      if (changed.length) {
+        const list = changed.length > 3 ? `${changed.length} mois` : changed.map(monthLong).join(", ");
+        quietMsg = {
+          text: quiet
+            ? `✓ ${list} noté${changed.length > 1 ? "s" : ""} sans relevé pour « ${accountName(account)} » : plus de rappel.`
+            : `✓ ${list} de nouveau signalé${changed.length > 1 ? "s" : ""} pour « ${accountName(account)} ».`,
+          account,
+          months: changed,
+          quiet,
+        };
+      }
+      await load();
+      gapsChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      quietBusy = false;
+    }
+  }
+  async function undoQuiet() {
+    const m = quietMsg;
+    if (!m) return;
+    await setQuiet(m.account, m.months, !m.quiet);
+    quietMsg = null;
+  }
+  // Noté depuis « À faire » : la liste se met à jour.
+  let quietSeen = gaps_state.quietVersion;
+  $effect(() => {
+    const v = gaps_state.quietVersion;
+    if (v !== quietSeen) {
+      quietSeen = v;
+      load();
+    }
+  });
+
   const credits = $derived(data ? data.income_cents : 0);
   const debits = $derived(data ? data.expense_cents : 0);
 </script>
@@ -508,10 +583,53 @@
     <div class="banner" role="note">
       <span>
         Il manque sans doute des relevés :
-        {#each gaps.slice(0, 3) as c, i}{i ? " · " : ""}<b>{accountName(c.account_id)}</b> ({c.gaps.slice(0, 3).map(monthLabel).join(", ")}{c.gaps.length > 3 ? ` +${c.gaps.length - 3}` : ""}){/each}.
+        {#each gaps.slice(0, 3) as c, i}{i ? " · " : ""}<b>{accountName(c.account_id)}</b> ({c.gaps.slice(0, 3).map(monthLabel).join(", ")}{c.gaps.length > 3 ? ` +${c.gaps.length - 3}` : ""}){/each}{gaps.length > 3 ? ` et ${gaps.length - 3} autre${gaps.length > 4 ? "s" : ""} compte${gaps.length > 4 ? "s" : ""}` : ""}.
+        <Help entry={OPS_HELP.statementGaps} />
       </span>
-      <button class="btn small-btn" onclick={openImport}>Importer des relevés</button>
+      <span class="row">
+        <button class="btn small-btn" onclick={openImport}>Importer des relevés</button>
+        <button class="btn ghost small-btn" aria-expanded={quietOpen} onclick={() => (quietOpen = !quietOpen)}>Aucun mouvement ce mois-là ?</button>
+      </span>
     </div>
+  {/if}
+  {#if quietMsg}
+    <p class="ok">{quietMsg.text} <button class="link inline" onclick={undoQuiet}>Annuler</button></p>
+  {/if}
+  {#if quietOpen && (gaps.length || quietCount)}
+    <section class="card quiet-box" aria-label="Mois sans relevé">
+      {#if gaps.length}
+        <p class="muted small">
+          Un compte sans aucun versement, retrait ni frais un mois donné n'a pas de relevé ce mois-là (un livret qui dort, par exemple).
+          Clique sur les mois concernés : Thunes ne les signalera plus, ni ici ni dans « À faire ».
+        </p>
+        {#each gaps as c (c.account_id)}
+          <div class="quiet-row">
+            <b>{accountName(c.account_id)}</b>
+            {#each c.gaps as m (m)}
+              <button class="chip" title="Noter « pas de relevé » pour {monthLong(m)}" disabled={quietBusy} onclick={() => setQuiet(c.account_id, [m], true)}>{monthLong(m)}</button>
+            {/each}
+            {#if c.gaps.length > 1}
+              <button class="btn ghost small-btn" disabled={quietBusy} onclick={() => setQuiet(c.account_id, null, true)}>Les {c.gaps.length} mois</button>
+            {/if}
+          </div>
+        {/each}
+      {/if}
+      {#if quietCount}
+        <p class="muted small">Mois notés sans relevé (clique pour les signaler à nouveau) :</p>
+        {#each quietAccounts as c (c.account_id)}
+          <div class="quiet-row">
+            <span>{accountName(c.account_id)}</span>
+            {#each c.quiet as m (m)}
+              <button class="chip quiet" title="Remettre {monthLong(m)} dans les relevés manquants" disabled={quietBusy} onclick={() => setQuiet(c.account_id, [m], false)}>{monthLong(m)} ↺</button>
+            {/each}
+          </div>
+        {/each}
+      {/if}
+    </section>
+  {:else if quietCount && !gaps.length}
+    <p class="muted small quiet-link">
+      <button class="link inline" onclick={() => (quietOpen = true)}>{quietCount} mois noté{quietCount > 1 ? "s" : ""} sans relevé</button>
+    </p>
   {/if}
 
   <section class="card filters" bind:this={filtersEl}>
@@ -523,7 +641,11 @@
       {/if}
     </div>
     <div class="row">
-      <input class="input grow" placeholder="Rechercher un libellé, un bénéficiaire, une note…" bind:value={text} />
+      <span class="search grow">
+        <input class="input" type="search" placeholder="Rechercher un libellé, un bénéficiaire, une note…" bind:value={text} bind:this={searchEl}
+          aria-label="Rechercher" onkeydown={(e) => { if (e.key === "Escape" && text) { e.preventDefault(); clearSearch(); } }} />
+        {#if text}<button type="button" class="clear" onclick={clearSearch} aria-label="Effacer la recherche" title="Effacer la recherche (Échap)">✕</button>{/if}
+      </span>
       <select class="input" bind:value={category} onchange={resetPage} aria-label="Catégorie">
         <option value="">Toutes les catégories</option>
         <option value="_aucune">À classer</option>
@@ -549,6 +671,10 @@
       {/each}
       <span class="spacer"></span>
       <label class="check"><input type="checkbox" bind:checked={includeInternal} onchange={resetPage} /> Virements entre mes comptes</label>
+      {#if filtered}
+        <button type="button" class="btn ghost small-btn" onclick={resetFilters} title="Revenir aux 12 derniers mois, tous comptes, sans aucun filtre">↺ Réinitialiser les filtres</button>
+        <Help entry={OPS_HELP.searchReset} />
+      {/if}
     </div>
     {#if data?.tag_stats.length || tag}
       <div class="row wrap-row tags-row">
@@ -793,6 +919,17 @@
   .period-row, .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .wrap-row { flex-wrap: wrap; }
   .grow { flex: 1; min-width: 240px; width: auto; }
+  .quiet-box { display: flex; flex-direction: column; gap: 8px; }
+  .quiet-box p { margin: 0; }
+  .quiet-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .quiet-row > b, .quiet-row > span { margin-right: 4px; }
+  .chip.quiet { opacity: 0.75; }
+  .quiet-link { margin: -4px 0 0; }
+  .search { position: relative; display: flex; }
+  .search .input { width: 100%; padding-right: 30px; }
+  .search .input::-webkit-search-cancel-button { appearance: none; }
+  .clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: none; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; padding: 2px 6px; border-radius: 6px; }
+  .clear:hover { background: var(--surface-3); color: var(--text); }
   .row select.input { width: auto; flex: 0 0 auto; max-width: 240px; }
   .amount { width: 90px; }
   :global(.date-field.date) { width: 150px; display: inline-block; }

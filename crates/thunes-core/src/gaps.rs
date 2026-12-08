@@ -196,6 +196,36 @@ pub struct OpsCoverage {
     pub months: BTreeSet<String>,
     pub first: Option<NaiveDate>,
     pub last: Option<NaiveDate>,
+    /// Mois notés « sans relevé » par l'utilisateur (aucun mouvement ce mois-là).
+    pub quiet: BTreeSet<String>,
+}
+
+/// Mois notés « sans relevé », par compte (réglage `months_without_statement`).
+pub type QuietMonths = BTreeMap<i64, BTreeSet<String>>;
+
+/// Moteur unique des relevés manquants (À faire et alerte d'Opérations) : les
+/// mois sans aucune opération entre la première et la dernière d'un compte.
+/// Renvoie (trous à signaler, trous notés « sans relevé » par l'utilisateur).
+pub fn statement_holes(
+    first: NaiveDate,
+    last: NaiveDate,
+    has_ops: impl Fn(&str) -> bool,
+    quiet: Option<&BTreeSet<String>>,
+) -> (Vec<String>, Vec<String>) {
+    months_between(first, last)
+        .into_iter()
+        .filter(|m| !has_ops(m))
+        .partition(|m| quiet.is_none_or(|q| !q.contains(m)))
+}
+
+/// « 2021-03 » : un mois valide.
+pub fn is_month_key(m: &str) -> bool {
+    m.len() == 7
+        && m.as_bytes()[4] == b'-'
+        && m[..4]
+            .parse::<i32>()
+            .is_ok_and(|y| (1900..=2200).contains(&y))
+        && m[5..].parse::<u32>().is_ok_and(|x| (1..=12).contains(&x))
 }
 
 pub struct Inputs<'a> {
@@ -676,16 +706,14 @@ pub fn report(inp: &Inputs) -> Report {
             if let Some(cov) = cov.filter(|c| !c.months.is_empty())
                 && let (Some(first), Some(last)) = (cov.first, cov.last)
             {
-                let holes: Vec<String> = months_between(first, last)
-                    .into_iter()
-                    .filter(|m| !cov.months.contains(m))
-                    .collect();
+                let (holes, _) =
+                    statement_holes(first, last, |m| cov.months.contains(m), Some(&cov.quiet));
                 c.check(Weight::Utile, (!holes.is_empty()).then(|| Gap {
                         id: format!("holes:{id}"),
                         area: Area::Historique,
                         weight: Weight::Utile,
                         title: format!("{} sur « {name} »", plural(holes.len(), "mois sans opération", "mois sans opération")),
-                        why: format!("Manque : {}. Ces trous faussent les moyennes de dépenses ; il s'agit souvent d'un relevé oublié.", list_months(&holes)),
+                        why: format!("Manque : {}. Ces trous faussent les moyennes de dépenses ; il s'agit souvent d'un relevé oublié. Aucun mouvement ces mois-là ? Note-les « sans relevé ».", list_months(&holes)),
                         fix: Some(import_fix.clone()),
                         account_id: Some(id),
                         due: None,

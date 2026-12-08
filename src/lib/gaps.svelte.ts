@@ -25,7 +25,32 @@ export const WEIGHTS: Record<GapWeight, string> = {
   bonus: "Pour affiner",
 };
 
-export const gaps = $state<{ report: GapsReport | null; error: string; note: string }>({ report: null, error: "", note: "" });
+export const gaps = $state<{ report: GapsReport | null; error: string; note: string; quietVersion: number }>({
+  report: null,
+  error: "",
+  note: "",
+  quietVersion: 0,
+});
+
+/** Des mois « sans relevé » ont changé : « À faire » se recharge, Opérations aussi. */
+export function gapsChanged() {
+  gaps.quietVersion++;
+  loadGaps();
+}
+
+/** « À faire » › relevés manquants d'un compte : aucun mouvement ces mois-là. */
+export async function quietHoles(g: DataGap) {
+  const id = g.account_id ?? Number(g.id.split(":")[1]);
+  try {
+    const months = await api.setMonthsWithoutStatement(id, null, true);
+    gaps.note = months.length
+      ? `✓ ${months.length} mois noté${months.length > 1 ? "s" : ""} sans relevé. Pour revenir en arrière : Budget › Opérations, « mois notés sans relevé ».`
+      : "";
+    gapsChanged();
+  } catch (e) {
+    gaps.error = errorMessage(e);
+  }
+}
 
 /** Travaux commencés : la rubrique « À reprendre » les montre depuis la liste du
  * coffre ; le moteur les garde pour les rappels, l'écran ne les répète pas. */

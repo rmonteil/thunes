@@ -53,6 +53,7 @@
         <Avatar person={p} size={20} />{p.name}
       </button>
     {/each}
+    {#if outsiders.length}<span class="sep" role="separator" aria-label="Hors foyer" title="Proches hors foyer : pas comptés dans « Foyer »"></span>{/if}
     {#each outsiders as p (p.id)}
       <button class="pill person outsider" class:on={scope.persons.includes(p.id)} onclick={(e) => togglePerson(p.id, e)}
         title="{p.name} (hors foyer) · Ctrl + clic : ajouter à la sélection">
@@ -94,6 +95,7 @@
 </div>
 
 <style>
+  .sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--border); }
   .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .group { display: flex; gap: 6px; flex-wrap: wrap; }
   .pill {

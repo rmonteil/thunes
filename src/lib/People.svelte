@@ -11,6 +11,7 @@
   } from "./api";
   import Avatar from "./Avatar.svelte";
   import Help from "./Help.svelte";
+  import { PEOPLE_HELP } from "./help";
   import { DraftKeeper } from "./drafts.svelte";
   import SavedBadge from "./SavedBadge.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
@@ -104,9 +105,13 @@
   let simResult = $state<GiftPlan | null>(null);
 
   const active = $derived(people.list.filter((p) => !p.archived));
+  /** Foyer d'un côté (« Moi » en tête), proches hors foyer de l'autre : jamais mélangés. */
+  const household = $derived(active.filter((p) => p.relation === "moi" || p.in_household));
+  const outsiders = $derived(active.filter((p) => p.relation !== "moi" && !p.in_household));
   const archived = $derived(people.list.filter((p) => p.archived));
   const valueOf = (id: number) => byPerson.find((s) => s.key === id)?.value_cents ?? 0;
-  const total = $derived(byPerson.reduce((s, x) => s + x.value_cents, 0));
+  /** Parts calculées sur le foyer seul : un proche hors foyer n'entre pas dans le total. */
+  const householdTotal = $derived(household.reduce((s, p) => s + valueOf(p.id), 0));
 
   /** Lien de parenté déduit des relations de chacun avec « Moi » (même règle que le moteur). */
   /** Statut du couple (Famille › Mon foyer, fiche du conjoint) ; null s'il n'est pas précisé. */
@@ -164,11 +169,15 @@
 
   onMount(load);
 
-  function newPerson() {
+  /** Case « fait partie du foyer » cochée à la main : le lien de parenté ne la change plus. */
+  let householdTouched = false;
+  /** Fiche vierge : un enfant dans le foyer, un parent en dehors (modifiable). */
+  function newPerson(inHousehold = true) {
+    householdTouched = false;
     editing = {
       id: null,
       form: {
-        name: "", relation: "enfant", birth_date: null, color: null, in_household: true, archived: false, death_date: null,
+        name: "", relation: inHousehold ? "enfant" : "parent", birth_date: null, color: null, in_household: inHousehold, archived: false, death_date: null,
       },
       union: "",
       wasSpouse: false,
@@ -445,33 +454,51 @@
 {#if error}<p class="error">{error}</p>{/if}
 
 {#if mode === "personnes"}
-<section class="people">
-  {#each active as p (p.id)}
-    <button class="card person" onclick={() => edit(p)}>
-      <Avatar person={p} size={44} />
-      <div class="who">
-        <div class="name">{p.name}</div>
-        <div class="muted small">
-          {RELATION_LABELS[p.relation]}{p.death_date ? ` · † ${date(p.death_date)}` : ageOf(p.birth_date) !== null ? ` · ${ageOf(p.birth_date)} ans` : ""}{p.in_household ? "" : " · hors foyer"}
-        </div>
+{#snippet personCard(p: Person, showShare: boolean)}
+  <button class="card person" onclick={() => edit(p)}>
+    <Avatar person={p} size={44} />
+    <div class="who">
+      <div class="name">{p.name}</div>
+      <div class="muted small">
+        {RELATION_LABELS[p.relation]}{p.death_date ? ` · † ${date(p.death_date)}` : ageOf(p.birth_date) !== null ? ` · ${ageOf(p.birth_date)} ans` : ""}
       </div>
-      <div class="worth">
-        <div class="num">{money0(valueOf(p.id))}</div>
-        {#if total > 0}<div class="muted small num">{shareOf(valueOf(p.id) / total)}</div>{/if}
-      </div>
-    </button>
-  {/each}
-  <button class="card person add" onclick={newPerson}>
+    </div>
+    <div class="worth">
+      {#if showShare || valueOf(p.id)}<div class="num">{money0(valueOf(p.id))}</div>{/if}
+      {#if showShare && householdTotal > 0}<div class="muted small num">{shareOf(valueOf(p.id) / householdTotal)}</div>{/if}
+      {#if !showShare && valueOf(p.id)}<div class="muted small">dans tes biens</div>{/if}
+    </div>
+  </button>
+{/snippet}
+<h3 class="group-title">Ton foyer <Help entry={PEOPLE_HELP.household} /></h3>
+<section class="people" aria-label="Ton foyer">
+  {#each household as p (p.id)}{@render personCard(p, true)}{/each}
+  <button class="card person add" onclick={() => newPerson(true)}>
     <span class="plus">+</span>
     <div class="who">
-      <div class="name">Ajouter une personne</div>
-      <div class="muted small">Conjoint, enfant, parent, co-indivisaire…</div>
+      <div class="name">Ajouter au foyer</div>
+      <div class="muted small">Conjoint, enfant à charge…</div>
     </div>
   </button>
 </section>
 <p class="muted small note">
-  Les personnes servent de filtre sur tous les écrans et de titulaires des comptes. Le patrimoine de chacun est sa part économique : quote-part des comptes joints, valeur de l'usufruit ou de la
+  Le foyer, c'est ceux dont le patrimoine est additionné dans « Foyer » sur tous les écrans. Le patrimoine de chacun est sa part économique : quote-part des comptes joints, valeur de l'usufruit ou de la
   nue-propriété selon le barème fiscal (art. 669 du CGI). Un compte sans titulaire renseigné est à toi.
+</p>
+
+<h3 class="group-title">Tes proches, hors foyer <Help entry={PEOPLE_HELP.outsiders} /></h3>
+<section class="people" aria-label="Tes proches, hors foyer">
+  {#each outsiders as p (p.id)}{@render personCard(p, false)}{/each}
+  <button class="card person add" onclick={() => newPerson(false)}>
+    <span class="plus">+</span>
+    <div class="who">
+      <div class="name">Ajouter un proche</div>
+      <div class="muted small">Parent, frère ou sœur, co-indivisaire, bénéficiaire…</div>
+    </div>
+  </button>
+</section>
+<p class="muted small note">
+  Ils ne comptent pas dans le patrimoine du foyer. Ils servent de cotitulaires d'un bien, de bénéficiaires d'une assurance vie, de donateurs ou de donataires.
   {#if archived.length}Archivées : {archived.map((p) => p.name).join(", ")}.{/if}
 </p>
 
@@ -632,7 +659,8 @@
           <input class="input" bind:value={editing.form.name} autofocus />
         </label>
         <label class="field"><span>Lien</span>
-          <select class="input" bind:value={editing.form.relation} disabled={editing.form.relation === "moi"}>
+          <select class="input" bind:value={editing.form.relation} disabled={editing.form.relation === "moi"}
+            onchange={() => { if (editing && editing.id === null && !householdTouched) editing.form.in_household = editing.form.relation === "conjoint" || editing.form.relation === "enfant"; }}>
             {#each Object.entries(RELATION_LABELS) as [k, l]}
               {#if k !== "moi" || editing.form.relation === "moi"}<option value={k}>{l}</option>{/if}
             {/each}
@@ -669,7 +697,7 @@
       </p>
       {#if editing.form.relation !== "moi"}
         <label class="check">
-          <input type="checkbox" bind:checked={editing.form.in_household} />
+          <input type="checkbox" bind:checked={editing.form.in_household} onchange={() => (householdTouched = true)} />
           Fait partie du foyer (comptée dans « Foyer »)
         </label>
         <label class="check">
@@ -901,6 +929,8 @@
   .name { font-weight: 600; }
   .worth { text-align: right; }
   .note { margin: -8px 0 0; line-height: 1.5; }
+  .group-title { margin: 18px 0 10px; font-size: 15px; }
+  .group-title:first-of-type { margin-top: 0; }
   .small { font-size: 12px; }
   .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
   .card-head p { margin: 4px 0 0; }

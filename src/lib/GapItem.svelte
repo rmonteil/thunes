@@ -2,7 +2,7 @@
   // Une ligne de « À faire » : quoi, pourquoi ça compte, où le faire. L'action
   // vient d'abord ; « C'est fait » (échéance) ou « Ne me concerne pas » ensuite.
   import type { DataGap, GapFix } from "./api";
-  import { WEIGHTS } from "./gaps.svelte";
+  import { WEIGHTS, quietHoles } from "./gaps.svelte";
   import { date } from "./format";
   import { daysUntil, inDays, isNotice } from "./todo.svelte";
 
@@ -34,6 +34,10 @@
       <button class="btn ghost small" onclick={onDismiss}>Rétablir</button>
     {:else}
       {#if gap.fix}<button class="btn small" onclick={() => onFix(gap.fix!)}>{gap.fix.label}</button>{/if}
+      {#if gap.id.startsWith("holes:")}
+        <button class="btn ghost small" title="Aucun versement, retrait ni frais ces mois-là : pas de relevé à importer. Ces mois ne seront plus signalés."
+          onclick={() => quietHoles(gap)}>Aucun mouvement ces mois-là</button>
+      {/if}
       {#if gap.area === "echeances"}
         <button class="btn ghost small" aria-label="C'est fait : ne plus le rappeler jusqu'à la prochaine échéance" onclick={onDismiss}>C'est fait</button>
       {:else if gap.dismissable !== false}
