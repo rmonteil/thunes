@@ -1199,14 +1199,14 @@ export interface AccountMeta {
   interest_rate?: number | null;
 }
 export type MatchKind = "contient" | "commence_par" | "finit_par" | "egal" | "mot_entier";
-export type RuleSens = "debit" | "credit";
+export type RuleDirection = "debit" | "credit";
 export interface CategoryRule {
   /** Text searched in the label or the payee (empty: amount or account only). */
   pattern: string;
   /** Missing in old rules: "contient" (contains). */
   kind?: MatchKind;
   except?: string | null;
-  sens?: RuleSens | null;
+  sens?: RuleDirection | null;
   /** Bounds on the absolute value, in cents. */
   min_cents?: number | null;
   max_cents?: number | null;

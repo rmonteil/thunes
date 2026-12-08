@@ -12,7 +12,7 @@
     type CategoryRule,
     type MatchKind,
     type RulePreview,
-    type RuleSens,
+    type RuleDirection,
   } from "./api";
   import Autocomplete from "./Autocomplete.svelte";
   import Help from "./Help.svelte";
@@ -50,7 +50,7 @@
   let pattern = $state(init.pattern ?? "");
   let kind = $state<MatchKind>(init.kind ?? "contient");
   let except = $state(init.except ?? "");
-  let sens = $state<RuleSens | "">(init.sens ?? "");
+  let sens = $state<RuleDirection | "">(init.sens ?? "");
   let amountMode = $state<AmountMode>(
     init.min_cents == null && init.max_cents == null ? "tout" : init.min_cents === init.max_cents ? "exact" : "entre",
   );
@@ -296,7 +296,7 @@
           <div class="field">
             <span>Sens <Help entry={H.sens} /></span>
             <Seg label="Sens" options={[{ value: "", label: "Entrées et sorties" }, { value: "debit", label: "Sorties" }, { value: "credit", label: "Entrées" }]}
-              value={sens} onchange={(v) => (sens = v as RuleSens | "")} />
+              value={sens} onchange={(v) => (sens = v as RuleDirection | "")} />
           </div>
           <div class="field">
             <span>Montant <Help entry={H.amount} /></span>

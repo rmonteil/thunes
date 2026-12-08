@@ -92,7 +92,7 @@
     title: "Patrimoine en devises",
     text: "Tes comptes tenus en dollars, francs suisses… sont comptés en euros au dernier taux de référence publié par la Banque centrale européenne (chaque jour ouvré vers 16 h). L'effet de change est ce que la variation de ces devises face à l'euro t'a fait gagner ou perdre sur 12 mois, à montant en devise égal.",
     example: "10 000 $ quand 1 € = 1,10 $ valent 9 091 €. Si l'euro monte à 1,20 $, ils ne valent plus que 8 333 € : −758 € d'effet de change.",
-    source: "bce_taux" as const,
+    source: "ecb_rates" as const,
   });
 
   // Mes comptes in a single table: return, fees (the engine's single estimate)

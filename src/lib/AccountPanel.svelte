@@ -177,7 +177,7 @@
     title: "Compte en devise",
     text: `Les montants de ce compte restent en ${account.currency}, comme sur tes relevés. Pour ton patrimoine, Thunes les convertit en euros avec le taux de référence publié par la Banque centrale européenne chaque jour ouvré vers 16 h : la valeur du jour au dernier taux, chaque opération au taux de sa date. L'effet de change est ce que la variation du cours a fait gagner ou perdre en euros, à montant en devise égal.`,
     example: "1 000 $ quand 1 € = 1,25 $ valent 800 €. Si l'euro baisse à 1,00 $, les mêmes 1 000 $ valent 1 000 € : +200 € d'effet de change.",
-    source: "bce_taux" as const,
+    source: "ecb_rates" as const,
   });
   async function retryFx() {
     await api.fxRefresh(true).catch(() => {});

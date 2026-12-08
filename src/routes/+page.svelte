@@ -471,7 +471,7 @@
         <!-- No filter: empty vault, import, settings and family concern the whole household. -->
       {:else if nav.view === "budget" || nav.view === "revenus"}
         {#if !(nav.view === "budget" && nav.budgetTab === "commun")}<ScopeBar onChange={refresh} categories={false} />{/if}
-      {:else if !(nav.view === "patrimoine" && nav.patrimoineTab === "crypto")}
+      {:else if !(nav.view === "patrimoine" && nav.wealthTab === "crypto")}
         <ScopeBar onChange={refresh} />
       {/if}
 
@@ -492,15 +492,15 @@
         {/if}
         {#if data}<Home {data} {ind} {me} version={dataVersion} handlers={gapHandlers} />{/if}
       {:else if nav.view === "patrimoine"}
-        {#if nav.patrimoineTab === "crypto"}
+        {#if nav.wealthTab === "crypto"}
           <Lazy screen="crypto" version={dataVersion} onChanged={refresh} />
         {:else if data && data.accounts.length === 0}
           <div class="card empty">
             <p class="muted">Rien dans ce périmètre. Change les filtres ci-dessus, ou renseigne les titulaires de tes comptes.</p>
           </div>
-        {:else if data && nav.patrimoineTab === "immobilier"}
+        {:else if data && nav.wealthTab === "immobilier"}
           <Realty {data} {ind} {properties} onOpen={(a) => (selected = a)} onAdd={() => (propertyForm = { account: null })} />
-        {:else if data && nav.patrimoineTab === "comptes"}
+        {:else if data && nav.wealthTab === "comptes"}
           <Dashboard {data} {ind} part="comptes" onOpen={(a) => (selected = a)} />
           <Lazy screen="goals" scope={scopeValue()} persons={people.list} version={dataVersion} part="plafonds" />
         {:else if data}
@@ -513,9 +513,9 @@
       {:else if nav.view === "revenus"}
         <Lazy screen="revenus" scope={personsScope()} persons={people.list} version={dataVersion} onChanged={refresh} />
       {:else if nav.view === "objectifs"}
-        <Lazy screen="goals" scope={scopeValue()} persons={people.list} version={dataVersion} part={nav.objectifsTab} />
+        <Lazy screen="goals" scope={scopeValue()} persons={people.list} version={dataVersion} part={nav.goalsTab} />
       {:else if nav.view === "famille"}
-        {#if nav.familleTab === "transmission"}
+        {#if nav.familyTab === "transmission"}
           <Tabs label="Transmission" tabs={TRANSMISSION_TABS.map((t) => ({ value: t.tab, label: t.label }))} bind:value={nav.transmissionTab} />
           {#if nav.transmissionTab === "assurances"}
             <Lazy screen="lifeInsurance" accounts={allAccounts} refreshKey={dataVersion} />
@@ -524,7 +524,7 @@
           {:else}
             <Lazy screen="succession" refreshKey={dataVersion} />
           {/if}
-        {:else if nav.familleTab === "dossier"}
+        {:else if nav.familyTab === "dossier"}
           <Lazy screen="dossier" accounts={allAccounts} refreshKey={dataVersion} />
         {:else}
           <Lazy screen="people" accounts={allAccounts} onChanged={refresh} mode="personnes" />

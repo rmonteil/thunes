@@ -29,7 +29,7 @@
   const season = (() => { const m = new Date().getMonth() + 1; return m >= 4 && m <= 6; })();
 
   $effect(() => {
-    if (nav.revenusTab !== "impot") return;
+    if (nav.incomeTab !== "impot") return;
     void version;
     void bump;
     const s = JSON.parse(JSON.stringify(scope)) as Scope;
@@ -47,11 +47,11 @@
 </script>
 
 <div class="wrap">
-  {#if nav.revenusTab === "salaire"}
+  {#if nav.incomeTab === "salaire"}
     <Salary {scope} {persons} {version} {onChanged} />
-  {:else if nav.revenusTab === "factures"}
+  {:else if nav.incomeTab === "factures"}
     <Freelance {scope} {persons} {version} {onChanged} />
-  {:else if nav.revenusTab === "patrimoine"}
+  {:else if nav.incomeTab === "patrimoine"}
     <PassiveIncome {scope} {version} />
   {:else}
     {#if error}<p class="error">{error}</p>{/if}

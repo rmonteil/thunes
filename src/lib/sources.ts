@@ -27,10 +27,10 @@ const spe = (id: string) => `https://entreprendre.service-public.gouv.fr/vosdroi
 
 export const SOURCES = {
   // Assistant: AI providers' terms (vendor's official documentation, reviewed on 08/12/2026)
-  claude_code_offres: { label: "Claude Code : abonnements qui y donnent accès", site: "code.claude.com", url: "https://code.claude.com/docs/en/setup" },
-  claude_donnees: { label: "Claude Code : utilisation des données et durée de conservation", site: "code.claude.com", url: "https://code.claude.com/docs/en/data-usage" },
-  codex_offres: { label: "Codex : formules ChatGPT qui l'incluent", site: "help.openai.com", url: "https://help.openai.com/en/articles/11369540-codex" },
-  openai_donnees: { label: "ChatGPT et Codex : réglage d'entraînement des modèles", site: "help.openai.com", url: "https://help.openai.com/en/articles/7730893-data-controls-faq" },
+  claude_code_plans: { label: "Claude Code : abonnements qui y donnent accès", site: "code.claude.com", url: "https://code.claude.com/docs/en/setup" },
+  claude_data_usage: { label: "Claude Code : utilisation des données et durée de conservation", site: "code.claude.com", url: "https://code.claude.com/docs/en/data-usage" },
+  codex_plans: { label: "Codex : formules ChatGPT qui l'incluent", site: "help.openai.com", url: "https://help.openai.com/en/articles/11369540-codex" },
+  openai_data_controls: { label: "ChatGPT et Codex : réglage d'entraînement des modèles", site: "help.openai.com", url: "https://help.openai.com/en/articles/7730893-data-controls-faq" },
   // Regulated savings
   livret_a: { label: "Livret A : plafond et taux", site: SP, url: sp("F2365") },
   ldds: { label: "LDDS : plafond et taux", site: SP, url: sp("F2368") },
@@ -41,12 +41,12 @@ export const SOURCES = {
   fgdr: { label: "Garantie des dépôts : 100 000 € par banque", site: "garantiedesdepots.fr", url: "https://www.garantiedesdepots.fr/fr" },
   // Stock market
   pea: { label: "PEA : plafonds, retraits avant et après 5 ans", site: SP, url: sp("F2385") },
-  pea_impot: { label: "Imposition des gains d'un PEA", site: SP, url: sp("F22449") },
-  revenus_mobiliers: { label: "Flat tax (12,8 %) et prélèvements sociaux des placements", site: IMPOTS, url: "https://www.impots.gouv.fr/particulier/les-revenus-mobiliers" },
+  pea_tax: { label: "Imposition des gains d'un PEA", site: SP, url: sp("F22449") },
+  investment_income: { label: "Flat tax (12,8 %) et prélèvements sociaux des placements", site: IMPOTS, url: "https://www.impots.gouv.fr/particulier/les-revenus-mobiliers" },
   // Life insurance and retirement
   assurance_vie: { label: "Assurance vie : impôt sur les retraits et au décès", site: SP, url: sp("F22414") },
   per: { label: "PER : plafond de déduction, sortie", site: SP, url: sp("F34982") },
-  retraite_age: { label: "Âge de départ et trimestres pour le taux plein", site: SP, url: sp("F35063") },
+  retirement_age: { label: "Âge de départ et trimestres pour le taux plein", site: SP, url: sp("F35063") },
   agirc_arrco: {
     label: "Valeur du point Agirc-Arrco",
     site: "agirc-arrco.fr",
@@ -54,11 +54,11 @@ export const SOURCES = {
   },
   pass: { label: "Plafond de la Sécurité sociale (PASS)", site: "urssaf.fr", url: "https://www.urssaf.fr/accueil/outils-documentation/taux-baremes/plafonds-securite-sociale.html" },
   // Estate transfer
-  donation_droits: { label: "Abattements et barème des droits de donation", site: SP, url: sp("F14203") },
-  donation_exonerations: { label: "Dons d'argent exonérés (don familial, logement)", site: SP, url: sp("F10203") },
-  succession_droits: { label: "Abattements et barème des droits de succession", site: SP, url: sp("F35794") },
-  succession_calcul: { label: "Succession : résidence principale (−20 %), dettes, frais funéraires", site: SP, url: sp("F14198") },
-  deces_banque: { label: "Décès : frais d'obsèques payés par la banque, frais bancaires plafonnés", site: SP, url: "https://www.service-public.gouv.fr/particuliers/actualites/A14406" },
+  gift_tax: { label: "Abattements et barème des droits de donation", site: SP, url: sp("F14203") },
+  gift_exemptions: { label: "Dons d'argent exonérés (don familial, logement)", site: SP, url: sp("F10203") },
+  inheritance_tax: { label: "Abattements et barème des droits de succession", site: SP, url: sp("F35794") },
+  inheritance_calculation: { label: "Succession : résidence principale (−20 %), dettes, frais funéraires", site: SP, url: sp("F14198") },
+  death_bank_fees: { label: "Décès : frais d'obsèques payés par la banque, frais bancaires plafonnés", site: SP, url: "https://www.service-public.gouv.fr/particuliers/actualites/A14406" },
   demembrement: {
     label: "Valeur de l'usufruit et de la nue-propriété selon l'âge (art. 669 du CGI)",
     site: BOFIP,
@@ -66,7 +66,7 @@ export const SOURCES = {
   },
   // Real estate
   ifi: { label: "Barème et décote de l'IFI", site: SP, url: sp("F138") },
-  plus_value_immo: { label: "Plus-value immobilière : abattements, 19 % et 17,2 %", site: SP, url: sp("F10864") },
+  property_capital_gains: { label: "Plus-value immobilière : abattements, 19 % et 17,2 %", site: SP, url: sp("F10864") },
   notaire: { label: "Frais de notaire", site: SP, url: sp("F17701") },
   ptz: { label: "Prêt à taux zéro", site: SP, url: sp("F10871") },
   metaux: {
@@ -75,7 +75,7 @@ export const SOURCES = {
     url: "https://bofip.impots.gouv.fr/bofip/4151-PGP.html/identifiant=BOI-RPPM-PVBMC-20-10-20181231",
   },
   // Income tax
-  brochure_ir: {
+  income_tax_brochure: {
     label: "Brochure pratique de l'impôt sur le revenu 2026 (barème, décote, quotient, cases)",
     site: IMPOTS,
     url: "https://www.impots.gouv.fr/sites/default/files/media/3_Documentation/brochures/ir/ir_2026/accueil.htm",
@@ -86,18 +86,18 @@ export const SOURCES = {
     url: "https://www.impots.gouv.fr/www2/fichiers/documentation/brochure/ir_2026/pdf_som/09-plus_values_137a156.pdf",
   },
   // Self-employed
-  micro_cotisations: { label: "Cotisations du micro-entrepreneur", site: SPE, url: spe("F36232") },
-  micro_seuils: { label: "Seuils du régime micro", site: SPE, url: spe("F32353") },
-  tva_franchise: { label: "Franchise en base de TVA", site: SPE, url: spe("F21746") },
+  micro_contributions: { label: "Cotisations du micro-entrepreneur", site: SPE, url: spe("F36232") },
+  micro_thresholds: { label: "Seuils du régime micro", site: SPE, url: spe("F32353") },
+  vat_exemption: { label: "Franchise en base de TVA", site: SPE, url: spe("F21746") },
   cfp: { label: "Contribution à la formation professionnelle", site: SPE, url: spe("F23459") },
   micro_declaration: { label: "Micro-entrepreneur : déclarer son chiffre d'affaires chaque mois ou trimestre, avant la fin du mois suivant", site: SPE, url: spe("F23257") },
   // Local taxes
-  taxe_fonciere_dates: {
+  property_tax_dates: {
     label: "Taxe foncière 2026 : paiement au plus tard le 15 octobre, le 20 octobre en ligne (prélèvement à partir du 26 octobre)",
     site: SP,
     url: "https://www.service-public.gouv.fr/particuliers/actualites/A15144",
   },
-  mensualisation: {
+  property_tax_monthly_payment: {
     label: "Mensualiser la taxe foncière : adhésion avant le 15 décembre, prélèvements dès le 15 janvier",
     site: IMPOTS,
     url: "https://www.impots.gouv.fr/particulier/questions/je-veux-me-mensualiser-pour-la-taxe-dhabitation-ou-la-taxe-fonciere-dois-je",
@@ -109,7 +109,7 @@ export const SOURCES = {
     url: "https://www.assemblee-nationale.fr/dyn/16/questions/QANR5L16QE13486",
   },
   // Foreign currency accounts
-  bce_taux: {
+  ecb_rates: {
     label: "Taux de change de référence de l'euro (publiés chaque jour ouvré vers 16 h)",
     site: "ecb.europa.eu",
     url: "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.fr.html",

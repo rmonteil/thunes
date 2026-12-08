@@ -1,8 +1,8 @@
-"""Génère tableau-amortissement.pdf : tableau d'amortissement fictif d'une
-banque (prêt de 220 000 € à 3,40 % sur 25 ans, différé partiel de 3 mois,
-assurance 0,30 % du capital initial pour deux assurés à 100 %).
+"""Generates amortization-table.pdf: a fake bank amortization schedule
+(€220,000 loan at 3.40% over 25 years, 3-month partial deferral,
+insurance at 0.30% of the initial principal for two borrowers covered at 100%).
 
-    python3 generer_tableau_amortissement.py
+    python3 generate_amortization_table.py
 """
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
@@ -42,7 +42,7 @@ for k in range(1, months + 1):
     bal -= principal
     rows.append((k, add_months(start, k), principal + interest + insurance, principal, interest, insurance, bal))
 
-c = canvas.Canvas("tableau-amortissement.pdf", pagesize=A4)
+c = canvas.Canvas("amortization-table.pdf", pagesize=A4)
 cols = [40, 80, 170, 260, 340, 420, 500]
 heads = ["N°", "Date", "Échéance", "Capital amorti", "Intérêts", "Assurance", "Capital restant dû"]
 

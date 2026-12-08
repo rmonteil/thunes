@@ -35,9 +35,9 @@
       install: os === "windows" ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash", login: "claude",
       doc: "https://code.claude.com/docs/en/setup",
       plans: "Il faut un abonnement Claude payant (Pro, Max, Ultra, Team ou Enterprise) : le forfait gratuit de claude.ai ne donne pas accès à Claude Code.",
-      plansUrl: SOURCES["claude_code_offres"].url,
+      plansUrl: SOURCES["claude_code_plans"].url,
       privacy: "Avec un compte personnel (Free, Pro, Max, Ultra), Anthropic peut utiliser tes échanges pour entraîner ses modèles si tu l'as accepté dans les réglages de confidentialité de ton compte (ils sont alors gardés 5 ans au lieu de 30 jours).",
-      privacyUrl: SOURCES["claude_donnees"].url,
+      privacyUrl: SOURCES["claude_data_usage"].url,
       settingsUrl: "https://claude.ai/settings/data-privacy-controls",
     },
     codex: {
@@ -45,9 +45,9 @@
       install: os === "windows" ? 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"' : "curl -fsSL https://chatgpt.com/codex/install.sh | sh", login: "codex login",
       doc: "https://learn.chatgpt.com/docs/codex/cli",
       plans: "Codex est inclus dans toutes les formules ChatGPT, gratuite comprise ; seules les limites d'utilisation changent selon la formule.",
-      plansUrl: SOURCES["codex_offres"].url,
+      plansUrl: SOURCES["codex_plans"].url,
       privacy: "Avec un compte ChatGPT personnel, le réglage « Améliorer le modèle pour tout le monde » (Paramètres › Contrôles des données, activé au départ) s'applique aussi à Codex : tes échanges peuvent servir à entraîner les modèles d'OpenAI tant que tu ne le coupes pas.",
-      privacyUrl: SOURCES["openai_donnees"].url,
+      privacyUrl: SOURCES["openai_data_controls"].url,
       settingsUrl: "https://chatgpt.com/",
     },
   };

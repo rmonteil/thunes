@@ -6,7 +6,7 @@ use thunes_core::import;
 
 #[test]
 fn reads_a_life_insurance_statement_pdf() {
-    let bytes = include_bytes!("fixtures/releve-assurance-vie.pdf");
+    let bytes = include_bytes!("fixtures/statement-life-insurance.pdf");
     let p = import::parse("releve.pdf", bytes).unwrap();
     assert_eq!(p.format, "PDF");
     assert_eq!(p.institution.as_deref(), Some("Yomoni"));
@@ -53,7 +53,7 @@ fn check_balances(p: &import::Parsed) {
 fn reads_operations_of_a_boursobank_statement() {
     let p = import::parse(
         "releve.pdf",
-        include_bytes!("fixtures/releve-boursobank.pdf"),
+        include_bytes!("fixtures/statement-boursobank.pdf"),
     )
     .unwrap();
     assert_eq!(p.institution.as_deref(), Some("BoursoBank"));
@@ -90,7 +90,7 @@ fn reads_operations_of_a_boursobank_statement() {
 fn reads_operations_of_a_banque_postale_statement() {
     let p = import::parse(
         "releve.pdf",
-        include_bytes!("fixtures/releve-banque-postale.pdf"),
+        include_bytes!("fixtures/statement-banque-postale.pdf"),
     )
     .unwrap();
     assert_eq!(
@@ -125,7 +125,7 @@ fn reads_operations_of_a_banque_postale_statement() {
 fn splits_a_statement_with_several_accounts() {
     let all = import::parse_many(
         "releve.pdf",
-        include_bytes!("fixtures/releve-multi-comptes.pdf"),
+        include_bytes!("fixtures/statement-multi-accounts.pdf"),
     )
     .unwrap();
     assert_eq!(all.len(), 2);
@@ -145,7 +145,7 @@ fn splits_a_statement_with_several_accounts() {
     // The simple import takes the account with the most data and reports it.
     let one = import::parse(
         "releve.pdf",
-        include_bytes!("fixtures/releve-multi-comptes.pdf"),
+        include_bytes!("fixtures/statement-multi-accounts.pdf"),
     )
     .unwrap();
     assert_eq!(one.operations.len(), 4);
@@ -155,7 +155,7 @@ fn splits_a_statement_with_several_accounts() {
 #[test]
 fn reads_a_bank_amortization_table_pdf() {
     use thunes_core::loan::{Deferral, InsuranceBase};
-    let bytes = include_bytes!("fixtures/tableau-amortissement.pdf");
+    let bytes = include_bytes!("fixtures/amortization-table.pdf");
     let t = thunes_core::loan_table::parse("tableau.pdf", bytes, d("2000-01-01")).unwrap();
     assert!(t.anomalies.is_empty(), "{:?}", t.anomalies);
     assert_eq!(t.months, 300);

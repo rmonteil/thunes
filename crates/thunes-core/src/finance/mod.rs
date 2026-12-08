@@ -2304,7 +2304,7 @@ fn insights(
                 src!(if m.kind == AccountKind::LifeInsurance {
                     "assurance_vie"
                 } else {
-                    "pea_impot"
+                    "pea_tax"
                 });
             }
             _ => {}

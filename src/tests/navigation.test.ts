@@ -17,7 +17,7 @@ const ALL: Household = { immobilier: true, crypto: true, joint: true, contrat: t
 beforeEach(() => {
   history.stack.length = 0;
   nav.view = "accueil";
-  nav.patrimoineTab = "vue";
+  nav.wealthTab = "vue";
   nav.budgetTab = "flux";
   setShowAll(false);
 });
@@ -27,11 +27,11 @@ describe("navigation history", () => {
     go("patrimoine", "comptes");
     go("revenus", "salaire");
     openCrypto("impots");
-    expect([nav.view, nav.patrimoineTab, nav.cryptoTab]).toEqual(["patrimoine", "crypto", "impots"]);
+    expect([nav.view, nav.wealthTab, nav.cryptoTab]).toEqual(["patrimoine", "crypto", "impots"]);
     expect(back()).toBe(true);
-    expect([nav.view, nav.revenusTab]).toEqual(["revenus", "salaire"]);
+    expect([nav.view, nav.incomeTab]).toEqual(["revenus", "salaire"]);
     back();
-    expect([nav.view, nav.patrimoineTab]).toEqual(["patrimoine", "comptes"]);
+    expect([nav.view, nav.wealthTab]).toEqual(["patrimoine", "comptes"]);
     back();
     expect(nav.view).toBe("accueil");
     expect(back()).toBe(false);
@@ -48,26 +48,26 @@ describe("navigation history", () => {
     openImport();
     expect(nav.view).toBe("import");
     back();
-    expect([nav.view, nav.objectifsTab]).toEqual(["objectifs", "projections"]);
+    expect([nav.view, nav.goalsTab]).toEqual(["objectifs", "projections"]);
   });
 
   it("old addresses lead to the new pages", () => {
     go("transmission");
-    expect([nav.view, nav.familleTab, nav.transmissionTab]).toEqual(["famille", "transmission", "donations"]);
+    expect([nav.view, nav.familyTab, nav.transmissionTab]).toEqual(["famille", "transmission", "donations"]);
     go("famille", "assurances");
-    expect([nav.view, nav.familleTab, nav.transmissionTab]).toEqual(["famille", "transmission", "assurances"]);
+    expect([nav.view, nav.familyTab, nav.transmissionTab]).toEqual(["famille", "transmission", "assurances"]);
     go("budget", "salaire");
-    expect([nav.view, nav.revenusTab]).toEqual(["revenus", "salaire"]);
+    expect([nav.view, nav.incomeTab]).toEqual(["revenus", "salaire"]);
     go("budget", "passifs");
-    expect([nav.view, nav.revenusTab]).toEqual(["revenus", "patrimoine"]);
+    expect([nav.view, nav.incomeTab]).toEqual(["revenus", "patrimoine"]);
     go("objectifs", "plafonds");
-    expect([nav.view, nav.patrimoineTab, nav.anchor]).toEqual(["patrimoine", "comptes", "plafonds"]);
+    expect([nav.view, nav.wealthTab, nav.anchor]).toEqual(["patrimoine", "comptes", "plafonds"]);
     nav.anchor = null;
     go("reglages", "hypotheses");
-    expect([nav.view, nav.objectifsTab, nav.anchor]).toEqual(["objectifs", "plan", "hypotheses"]);
+    expect([nav.view, nav.goalsTab, nav.anchor]).toEqual(["objectifs", "plan", "hypotheses"]);
     nav.anchor = null;
     go("reglages", "personnes");
-    expect([nav.view, nav.familleTab]).toEqual(["famille", "foyer"]);
+    expect([nav.view, nav.familyTab]).toEqual(["famille", "foyer"]);
     openPerson(3);
     expect(nav.editPersonFor).toBe(3);
   });
@@ -123,7 +123,7 @@ describe("left menu", () => {
     expect(subs).not.toContain("Compte commun");
     [...target.querySelectorAll<HTMLButtonElement>("button.sub")].find((b) => b.textContent?.trim() === "Projections")!.click();
     flushSync();
-    expect([nav.view, nav.objectifsTab]).toEqual(["objectifs", "projections"]);
+    expect([nav.view, nav.goalsTab]).toEqual(["objectifs", "projections"]);
     expect(target.querySelector("button.sub.active")?.textContent?.trim()).toBe("Projections");
     const more = target.querySelector<HTMLButtonElement>("button.more")!;
     expect(more.textContent).toContain("4 pages masquées");
@@ -151,14 +151,14 @@ describe("\"+\" button", () => {
     expect(shown.map((b) => b.querySelector("strong")?.textContent)).toEqual(["Ma famille change"]);
     shown[0].click();
     expect(closed).toBe(1);
-    expect([nav.view, nav.familleTab]).toEqual(["famille", "foyer"]);
+    expect([nav.view, nav.familyTab]).toEqual(["famille", "foyer"]);
 
     input.value = "pea";
     input.dispatchEvent(new Event("input"));
     flushSync();
     [...target.querySelectorAll<HTMLButtonElement>("button.event")].find((b) => b.textContent?.includes("ouvert un compte"))!.click();
     expect(actions).toEqual(["add-account"]);
-    expect([nav.view, nav.patrimoineTab]).toEqual(["patrimoine", "comptes"]);
+    expect([nav.view, nav.wealthTab]).toEqual(["patrimoine", "comptes"]);
     unmount(c);
     target.remove();
   });
@@ -178,7 +178,7 @@ describe("savings projects", () => {
     expect(shown.map((b) => b.querySelector("strong")?.textContent)).toEqual(["Je prépare un projet"]);
     shown[0].click();
     expect(closed).toBe(1);
-    expect([nav.view, nav.objectifsTab, nav.intent]).toEqual(["objectifs", "plan", "new_project"]);
+    expect([nav.view, nav.goalsTab, nav.intent]).toEqual(["objectifs", "plan", "new_project"]);
     nav.intent = null;
     unmount(c);
   });

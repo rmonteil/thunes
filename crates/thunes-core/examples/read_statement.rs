@@ -1,5 +1,5 @@
 //! Reads statements the way the import does, without saving anything, and prints
-//! what was understood: `cargo run --example lire_releve -- statement1.pdf statement2.pdf`.
+//! what was understood: `cargo run --example read_statement -- statement1.pdf statement2.pdf`.
 
 use std::collections::HashSet;
 

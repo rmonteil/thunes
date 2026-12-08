@@ -264,9 +264,9 @@ fn main() -> thunes_core::Result<()> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/");
     let mut batch = Vec::new();
     for name in [
-        "releve-boursobank.pdf",
-        "releve-banque-postale.pdf",
-        "releve-multi-comptes.pdf",
+        "statement-boursobank.pdf",
+        "statement-banque-postale.pdf",
+        "statement-multi-accounts.pdf",
     ] {
         let bytes = std::fs::read(format!("{dir}{name}")).expect("fixture");
         let all = thunes_core::import::parse_many(name, &bytes)?;

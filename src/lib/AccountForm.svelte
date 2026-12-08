@@ -244,7 +244,7 @@
             <option value={c.code}>{c.code} · {c.name}</option>
           {/each}
         </select>
-        {#if currency !== "EUR"}<small class="suggest">Montants saisis et affichés en {currency} ; ton patrimoine les compte en euros au taux du jour de la BCE. <SourceLink id="bce_taux" /></small>{/if}
+        {#if currency !== "EUR"}<small class="suggest">Montants saisis et affichés en {currency} ; ton patrimoine les compte en euros au taux du jour de la BCE. <SourceLink id="ecb_rates" /></small>{/if}
       </label>
       {#if editing && currency !== initialCurrency}
         <fieldset class="convert">

@@ -1,6 +1,6 @@
 [package]
 name = "thunes"
-description = "Thunes : suivi de patrimoine en local"
+description = "Thunes: local net worth tracker (Tauri app)"
 authors = ["Robin Monteil"]
 version.workspace = true
 edition.workspace = true

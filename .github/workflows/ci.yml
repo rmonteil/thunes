@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Dépendances système Tauri
+      - name: Tauri system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
@@ -24,16 +24,16 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Vérification de l'interface
+      - name: Check the interface
         run: pnpm check && pnpm build
-      - name: Tests de l'interface
+      - name: Interface tests
         run: pnpm test
-      - name: Tests Rust
+      - name: Rust tests
         run: cargo test --workspace
 
-  # Versions macOS et Windows : le cœur et l'app se construisent et passent
-  # les tests Rust (l'interface est la même partout, testée ci-dessus).
-  autres-systemes:
+  # macOS and Windows builds: the core and the app build and pass the Rust
+  # tests (the interface is the same everywhere, tested above).
+  other-systems:
     strategy:
       fail-fast: false
       matrix:
@@ -50,26 +50,26 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      # tauri::generate_context! a besoin de l'interface construite (build/).
+      # tauri::generate_context! needs the built interface (build/).
       - run: pnpm install --frozen-lockfile && pnpm build
         shell: bash
-      - name: Tests Rust
+      - name: Rust tests
         run: cargo test --workspace
-      # Installeur d'essai, comme à la publication (clé de signature jetable,
-      # optimisations allégées pour aller plus vite) : vérifie que le .dmg et
-      # l'installeur Windows se fabriquent avant la fusion.
-      - name: Installeur d'essai
+      # Trial installer, as for a release (throwaway signing key, lighter
+      # optimizations to go faster): checks that the .dmg and the Windows
+      # installer can be built before merging.
+      - name: Trial installer
         shell: bash
         env:
-          # Sous Windows, le perl de Git Bash ne sait pas configurer OpenSSL :
-          # celui de Strawberry Perl (installé sur les machines GitHub) oui.
+          # On Windows, Git Bash's perl cannot configure OpenSSL; Strawberry
+          # Perl's (installed on GitHub runners) can.
           OPENSSL_SRC_PERL: ${{ runner.os == 'Windows' && 'C:\Strawberry\perl\bin\perl.exe' || 'perl' }}
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: |
-          pnpm tauri signer generate --ci -p essai -w "$RUNNER_TEMP/essai.key" > /dev/null
-          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/essai.key")"
-          export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=essai
+          pnpm tauri signer generate --ci -p trial -w "$RUNNER_TEMP/trial.key" > /dev/null
+          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/trial.key")"
+          export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=trial
           if [ "$RUNNER_OS" = "macOS" ]; then
             rustup target add x86_64-apple-darwin aarch64-apple-darwin
             pnpm tauri build --target universal-apple-darwin --bundles app,dmg

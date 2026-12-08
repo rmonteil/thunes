@@ -97,7 +97,7 @@ describe("passive income", () => {
     expect(nav.focusField).toBe("interest_rate");
     const tip = [...target.querySelectorAll("button")].find((b) => b.textContent === "Y aller")!;
     tip.click();
-    expect([nav.view, nav.objectifsTab]).toEqual(["objectifs", "plan"]);
+    expect([nav.view, nav.goalsTab]).toEqual(["objectifs", "plan"]);
   });
 
   it("with nothing to track, offers to add an account or a property", async () => {

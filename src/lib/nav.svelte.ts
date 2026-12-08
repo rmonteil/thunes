@@ -2,17 +2,17 @@
 // a page, a tab, or the transactions already filtered.
 
 export type View = "accueil" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "assistant";
-export type PatrimoineTab = "vue" | "comptes" | "immobilier" | "crypto";
+export type WealthTab = "vue" | "comptes" | "immobilier" | "crypto";
 export type BudgetTab = "flux" | "bilan" | "operations" | "permanentes" | "commun";
 /** Revenus et impôt (Income and tax, v0.45): tax, salary, invoices and what assets yield. */
-export type RevenusTab = "impot" | "salaire" | "factures" | "patrimoine";
-export type ObjectifsTab = "plan" | "projections" | "retraite";
-export type FamilleTab = "foyer" | "transmission" | "dossier";
+export type IncomeTab = "impot" | "salaire" | "factures" | "patrimoine";
+export type GoalsTab = "plan" | "projections" | "retraite";
+export type FamilyTab = "foyer" | "transmission" | "dossier";
 /** Tabs of Famille › Transmission (Family › Estate transfer). */
 export type TransmissionTab = "succession" | "donations" | "assurances";
 export type SettingsTab = "sources" | "categories" | "securite" | "preferences";
 /** Sub-page of a screen (the tab of Budget, Réglages…). */
-export type Tab = PatrimoineTab | BudgetTab | RevenusTab | ObjectifsTab | FamilleTab | SettingsTab;
+export type Tab = WealthTab | BudgetTab | IncomeTab | GoalsTab | FamilyTab | SettingsTab;
 
 /** Filter applied to the transactions list when arriving from another screen. */
 export interface OpsPreset {
@@ -26,11 +26,11 @@ export interface OpsPreset {
 
 export const nav = $state<{
   view: View;
-  patrimoineTab: PatrimoineTab;
+  wealthTab: WealthTab;
   budgetTab: BudgetTab;
-  revenusTab: RevenusTab;
-  objectifsTab: ObjectifsTab;
-  familleTab: FamilleTab;
+  incomeTab: IncomeTab;
+  goalsTab: GoalsTab;
+  familyTab: FamilyTab;
   /** Tab of Famille › Transmission. */
   transmissionTab: TransmissionTab;
   settingsTab: SettingsTab;
@@ -73,11 +73,11 @@ export const nav = $state<{
   recapMonth: string | null;
 }>({
   view: "accueil",
-  patrimoineTab: "vue",
+  wealthTab: "vue",
   budgetTab: "flux",
-  revenusTab: "impot",
-  objectifsTab: "plan",
-  familleTab: "foyer",
+  incomeTab: "impot",
+  goalsTab: "plan",
+  familyTab: "foyer",
   transmissionTab: "succession",
   settingsTab: "sources",
   anchor: null,
@@ -253,11 +253,11 @@ const HISTORY_MAX = 50;
 /** Sub-page displayed for a screen (null for home and import). */
 export function tabOf(view: View): Tab | null {
   switch (view) {
-    case "patrimoine": return nav.patrimoineTab;
+    case "patrimoine": return nav.wealthTab;
     case "budget": return nav.budgetTab;
-    case "revenus": return nav.revenusTab;
-    case "objectifs": return nav.objectifsTab;
-    case "famille": return nav.familleTab;
+    case "revenus": return nav.incomeTab;
+    case "objectifs": return nav.goalsTab;
+    case "famille": return nav.familyTab;
     case "reglages": return nav.settingsTab;
     default: return null;
   }
@@ -298,11 +298,11 @@ export function legacy(view: string, tab?: string | null): [View, Tab | undefine
 function place(view: View, tab?: Tab) {
   nav.view = view;
   if (!tab) return;
-  if (view === "patrimoine") nav.patrimoineTab = tab as PatrimoineTab;
+  if (view === "patrimoine") nav.wealthTab = tab as WealthTab;
   else if (view === "budget") nav.budgetTab = tab as BudgetTab;
-  else if (view === "revenus") nav.revenusTab = tab as RevenusTab;
-  else if (view === "objectifs") nav.objectifsTab = tab as ObjectifsTab;
-  else if (view === "famille") nav.familleTab = tab as FamilleTab;
+  else if (view === "revenus") nav.incomeTab = tab as IncomeTab;
+  else if (view === "objectifs") nav.goalsTab = tab as GoalsTab;
+  else if (view === "famille") nav.familyTab = tab as FamilyTab;
   else if (view === "reglages") nav.settingsTab = tab as SettingsTab;
 }
 
