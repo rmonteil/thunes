@@ -102,6 +102,9 @@ jobs:
           cache: pnpm
       - name: Construction et signature
         env:
+          # Sous Windows, le perl de Git Bash ne sait pas configurer OpenSSL :
+          # celui de Strawberry Perl (installé sur les machines GitHub) oui.
+          OPENSSL_SRC_PERL: ${{ matrix.name == 'windows' && 'C:\Strawberry\perl\bin\perl.exe' || 'perl' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
