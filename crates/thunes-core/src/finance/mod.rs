@@ -131,6 +131,8 @@ pub struct Inputs<'a> {
     /// Opérations permanentes (`Store::list_standing_orders`) : prioritaires
     /// sur les séries détectées dans la prévision de solde.
     pub standing: &'a [crate::standing::StandingOrder],
+    /// Cotisations URSSAF déjà dues sur les factures encaissées (périmètre).
+    pub freelance_due_cents: Cents,
 }
 
 // ------------------------------------------------------------------ sorties
@@ -223,7 +225,8 @@ pub struct Emergency {
 }
 
 /// « Vrai disponible » : le solde des comptes courants moins l'argent qui y est
-/// déjà promis (enveloppes des dépenses qui reviennent, parts réservées aux projets).
+/// déjà promis (sorties prévues d'ici la fin du mois, enveloppes des dépenses qui
+/// reviennent, parts réservées aux projets, cotisations URSSAF déjà dues).
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct Available {
     /// Solde des comptes courants aujourd'hui (le même que le solde prévu).
@@ -232,7 +235,11 @@ pub struct Available {
     pub provisions_cents: Cents,
     /// Parts de comptes courants réservées aux projets d'épargne.
     pub projects_cents: Cents,
-    /// Solde − enveloppes − projets : ce qui peut vraiment être dépensé.
+    /// Sorties prévues d'ici la fin du mois (opérations permanentes et régulières).
+    pub upcoming_out_cents: Cents,
+    /// Cotisations URSSAF des factures d'indépendant déjà encaissées, pas encore payées.
+    pub urssaf_cents: Cents,
+    /// Solde − sorties prévues − enveloppes − projets − URSSAF : ce qui peut vraiment être dépensé.
     pub available_cents: Cents,
     /// Toutes les enveloppes, où qu'elles attendent (livret compris).
     pub all_provisions_cents: Cents,
@@ -2375,11 +2382,23 @@ fn available(inp: &Inputs, tracks: &[Track], fc: &forecast::Forecast) -> Availab
         .sum::<Cents>()
         + inp.provisions_unassigned_cents.max(0);
     let balance = if fc.available { fc.balance_cents } else { 0 };
+    let upcoming = if fc.available {
+        fc.upcoming_out_cents
+    } else {
+        0
+    };
+    let urssaf = if fc.available {
+        inp.freelance_due_cents.max(0)
+    } else {
+        0
+    };
     Available {
         balance_cents: balance,
         provisions_cents: provisions,
         projects_cents: projects,
-        available_cents: balance - provisions - projects,
+        upcoming_out_cents: upcoming,
+        urssaf_cents: urssaf,
+        available_cents: balance - upcoming - provisions - projects - urssaf,
         all_provisions_cents: all_provisions,
     }
 }

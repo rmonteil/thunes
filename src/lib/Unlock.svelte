@@ -20,6 +20,9 @@
   const vault = $derived(status.vaults.find((v) => v.id === chosen) ?? null);
   const several = $derived(status.vaults.length > 1);
   const hasDemo = $derived(status.vaults.some((v) => v.demo));
+  /** Seulement la démonstration sur cet ordinateur : le prochain coffre est le vrai, le premier. */
+  const onlyDemo = $derived(status.vaults.length > 0 && status.vaults.every((v) => v.demo));
+  const firstReal = $derived(!status.exists || onlyDemo);
 
   // svelte-ignore state_referenced_locally
   let name = $state(status.exists ? "" : "Mon coffre");
@@ -64,7 +67,7 @@
     mode = m;
     error = "";
     password = confirm = "";
-    if (m === "create") name = status.exists ? "" : "Mon coffre";
+    if (m === "create") name = firstReal ? "Mon coffre" : "";
     if (m !== "restore") restoreFile = null;
   }
 
@@ -254,11 +257,12 @@
           <input class="input" bind:value={name} maxlength="40" />
         </label>
       {:else if mode === "create"}
-        {#if status.exists}
+        {#if status.exists && !onlyDemo}
           <p class="lead">Nouveau coffre <Help entry={VAULTS_HELP} /></p>
           <p class="muted small">Un coffre vide, séparé des autres, avec son propre mot de passe. Pratique pour un proche dont tu gères les
-            comptes, ou pour tester un autre profil.</p>
+            comptes, ou pour tester un autre profil. <strong>Son mot de passe ne se récupère pas</strong> : note-le en lieu sûr.</p>
         {:else}
+          {#if onlyDemo}<p class="lead">Ton coffre, pour tes vraies données <Help entry={VAULTS_HELP} /></p>{/if}
           <p class="muted">
             Choisis un mot de passe maître. Il chiffre toutes tes données sur cet ordinateur.
             <strong>Il n'existe aucun moyen de le récupérer</strong> : note-le en lieu sûr.
@@ -302,12 +306,16 @@
       {#if error}<p class="error" id="vault-err" role="alert">{error}</p>{/if}
 
       <button class="btn primary submit" disabled={!!busy || password.length === 0 || (mode !== "open" && !name.trim())}>
-        {busy || (mode === "restore" ? "Restaurer" : mode === "create" ? (status.exists ? "Créer ce coffre" : "Créer mon coffre") : "Déverrouiller")}
+        {busy || (mode === "restore" ? "Restaurer" : mode === "create" ? (firstReal ? "Créer mon coffre" : "Créer ce coffre") : "Déverrouiller")}
       </button>
 
       <div class="links">
         {#if mode === "open"}
-          <button type="button" class="linkish" onclick={() => go("create")}>+ Nouveau coffre</button>
+          {#if onlyDemo}
+            <button type="button" class="btn real" onclick={() => go("create")}>Commencer avec mes vraies données</button>
+          {:else}
+            <button type="button" class="linkish" onclick={() => go("create")}>+ Nouveau coffre</button>
+          {/if}
           {#if !hasDemo}<button type="button" class="linkish" disabled={!!busy} onclick={tryDemo}>Essayer avec un coffre de démonstration</button>{/if}
           <button type="button" class="linkish" onclick={() => fileInput?.click()}>Mot de passe oublié ou nouvel ordinateur ? Restaurer une sauvegarde</button>
           <button type="button" class="linkish" onclick={() => { go("manage"); manageMsg = ""; }}>Renommer ou supprimer un coffre</button>
@@ -355,6 +363,7 @@
   .ok { color: var(--good); }
   .version { font-size: 12px; text-align: center; margin-top: -8px; }
   .links { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  .links .real { align-self: stretch; justify-content: center; text-align: center; }
   .linkish { border: 0; background: none; color: var(--link); cursor: pointer; font: inherit; font-size: 12.5px; padding: 0; text-align: center; }
   .linkish:hover { text-decoration: underline; }
   .linkish:disabled { opacity: 0.5; cursor: default; }

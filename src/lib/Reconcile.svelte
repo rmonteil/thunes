@@ -184,6 +184,13 @@
       <p class="muted small-note">Le mois d'avant n'est pas rapproché : le solde de début vient du calcul de Thunes. Vérifie-le sur ton relevé.</p>
     {/if}
 
+    {#if v.opening_from === "thunes" && v.end === v.month_end && v.lines.every((l) => l.pointed) && v.thunes_closing_cents !== null && v.expected_cents !== null && v.thunes_closing_cents !== v.expected_cents}
+      <p class="warn-text small-note">
+        « Solde mois par mois » affiche {money(v.thunes_closing_cents)} pour la fin du mois, mais les opérations de Thunes donnent
+        {money(v.expected_cents)} : un solde enregistré à la main ne colle pas avec les opérations (voir l'encadré au-dessus de la liste des mois).
+        Le relevé de ta banque tranche.
+      </p>
+    {/if}
     {#if !manual && v.closing_cents === null && proposed !== null}
       <div class="ask">
         <span>Ton relevé indique-t-il <b>{money(proposed)}</b> au {date(v.end)} ?</span>

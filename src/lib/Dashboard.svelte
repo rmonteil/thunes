@@ -470,8 +470,8 @@
       {/if}
       {#if fcOf(s.account.id) && !s.account.archived}
         {@const f = fcOf(s.account.id)!}
-        <div class="small muted nowrap" title="À venir : après les opérations attendues d'ici la fin du mois. Fin du mois : en comptant aussi tes dépenses courantes.">
-          à venir <span class:neg-amount={f.after_upcoming_cents < 0}>{money0(f.after_upcoming_cents)}</span> · fin du mois <span class:neg-amount={f.end_of_month_cents < 0}>{money0(f.end_of_month_cents)}</span>
+        <div class="small muted nowrap" title="Solde prévu à la fin du mois, avec les opérations attendues et tes dépenses courantes (détail dans Budget › Vue d'ensemble).">
+          fin du mois <span class:neg-amount={f.end_of_month_cents < 0}>{money0(f.end_of_month_cents)}</span>
         </div>
       {/if}
     </td>

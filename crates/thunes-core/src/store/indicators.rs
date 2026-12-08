@@ -43,8 +43,17 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         .find(|p| p.id == reference)
         .and_then(|p| p.age_at(today));
     let salary_taxable = crate::salary::taxable_by_person(&s.list_payslips()?, today);
+    let activities = s.list_activities()?;
+    let invoices = s.list_invoices()?;
+    let payments: Vec<(NaiveDate, &str)> = operations
+        .iter()
+        .filter(|o| o.amount_cents < 0)
+        .map(|o| (o.date, o.label.as_str()))
+        .collect();
+    let freelance_due =
+        crate::freelance::unpaid_dues(&activities, &invoices, &persons, &payments, today);
     let freelance_pro: BTreeMap<i64, Cents> =
-        crate::freelance::income_by_person(&s.list_activities()?, &s.list_invoices()?, today)
+        crate::freelance::income_by_person(&activities, &invoices, today)
             .into_iter()
             .map(|(p, st)| (p, st.professional_cents))
             .collect();
@@ -77,6 +86,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         withholding_monthly_cents: withholding,
         line_fees: &line_fees,
         standing: &standing,
+        freelance_due_cents: freelance_due,
     }))
 }
 

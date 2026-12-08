@@ -11,7 +11,7 @@ import * as HELP from "../lib/help";
 import { SOURCES, sourcesOf, type SourceId } from "../lib/sources";
 
 const OFFICIAL = [
-  "www.service-public.fr",
+  "www.service-public.gouv.fr",
   "entreprendre.service-public.gouv.fr",
   "www.impots.gouv.fr",
   "bofip.impots.gouv.fr",

@@ -299,6 +299,14 @@
     else if (a.startsWith("theme-")) applyTheme(a.slice(6) as ThemeMode);
   }
 
+  // Passerelle « Ajouter mon compte courant » (opérations permanentes sans compte).
+  $effect(() => {
+    if (nav.intent === "new_current_account") {
+      nav.intent = null;
+      form = { account: null, preset: { kind: "compte_courant" } };
+    }
+  });
+
   // Fichiers déposés hors d'une zone : l'import les analyse (coffre ouvert seulement).
   $effect(() => {
     setDropFallback(status?.unlocked ? importFiles : null);

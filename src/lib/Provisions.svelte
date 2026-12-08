@@ -109,7 +109,7 @@
           <div class="facts small">
             {#if s.planned_monthly_cents > 0}<span><b>{money0(s.planned_monthly_cents)}</b> par mois</span>{/if}
             <span>{money0(s.project.target_cents)} {PERIOD[s.project.period_months ?? 12] ?? ""}</span>
-            {#if s.project.standing_id}<button class="bridge" onclick={() => go("budget", "flux")}>opération permanente</button>{/if}
+            {#if s.project.standing_id}<button class="bridge" onclick={() => go("budget", "permanentes")}>opération permanente</button>{/if}
             {#if s.account_name && s.project.account_id}
               <button class="bridge" onclick={() => openAccount(s.project.account_id!)}>attend sur {s.account_name}</button>
             {:else}

@@ -316,6 +316,7 @@ pub fn pretty_label(stem: &str) -> String {
     if lower.is_empty() {
         return stem.to_string();
     }
+    let lower = with_accents(&lower);
     if !prefix.is_empty() {
         return format!("{prefix}{lower}");
     }
@@ -324,6 +325,51 @@ pub fn pretty_label(stem: &str) -> String {
         Some(f) => f.to_uppercase().chain(c).collect(),
         None => stem.to_string(),
     }
+}
+
+/// Les relevés écrivent sans accents : on rend ceux des mots les plus courants
+/// des libellés (« Echeance pret » → « Échéance prêt »).
+fn with_accents(s: &str) -> String {
+    const WORDS: [(&str, &str); 12] = [
+        ("echeance", "échéance"),
+        ("pret", "prêt"),
+        ("credit", "crédit"),
+        ("electricite", "électricité"),
+        ("telephone", "téléphone"),
+        ("impots", "impôts"),
+        ("impot", "impôt"),
+        ("tresor", "trésor"),
+        ("societe", "société"),
+        ("generale", "générale"),
+        ("epargne", "épargne"),
+        ("regie", "régie"),
+    ];
+    s.split(' ')
+        .map(|w| {
+            WORDS
+                .iter()
+                .find(|(from, _)| *from == w)
+                .map_or(w.to_string(), |(_, to)| to.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Met la majuscule aux prénoms connus du foyer (« Virement de robin » →
+/// « Virement de Robin »). Comparaison sans accents ni casse.
+pub fn with_names(label: &str, names: &[String]) -> String {
+    let norm = |w: &str| crate::finance::categorize::normalize(w);
+    label
+        .split(' ')
+        .map(|w| {
+            names
+                .iter()
+                .find(|n| !n.is_empty() && norm(n) == norm(w))
+                .cloned()
+                .unwrap_or_else(|| w.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Séries détectées qui ne sont couvertes par aucune opération permanente,
@@ -544,7 +590,11 @@ mod tests {
             pretty_label("VIR PERMANENT VERS LIVRET"),
             "Virement vers livret"
         );
-        assert_eq!(pretty_label("PRELEVEMENT ECHEANCE PRET"), "Echeance pret");
+        assert_eq!(pretty_label("PRELEVEMENT ECHEANCE PRET"), "Échéance prêt");
         assert_eq!(pretty_label("VIREMENT DE LEA"), "Virement de lea");
+        assert_eq!(
+            with_names("Virement de lea", &["Léa".to_string(), "Robin".to_string()]),
+            "Virement de Léa"
+        );
     }
 }

@@ -156,7 +156,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         today,
     )?;
     // Opérations permanentes : la taxe foncière (annuelle) et l'assurance
-    // habitation (trimestrielle) que le détecteur mensuel ne voit pas, le
+    // habitation (annuelle) que le détecteur mensuel ne voit pas, le
     // salaire confirmé ; les autres séries restent proposées à confirmer.
     {
         use crate::finance::categorize::OpCategory;
@@ -177,7 +177,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                 amount_cents: -1_150_00,
                 category: Some(OpCategory::Depense(ExpenseKind::Impots)),
                 frequency: Frequency::Annuelle,
-                first_date: on(9, 15),
+                first_date: on(10, 26),
                 match_label: "TAXE FONCIERE".into(),
                 ..Default::default()
             },
@@ -187,8 +187,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             &StandingOrder {
                 account_id: joint.id,
                 label: "Assurance habitation".into(),
-                amount_cents: -96_00,
-                frequency: Frequency::Trimestrielle,
+                amount_cents: -384_00,
+                frequency: Frequency::Annuelle,
                 first_date: today
                     .with_day(1)
                     .unwrap()
@@ -227,7 +227,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             ..Default::default()
         };
         s.save_project(
-            &provision("Taxe foncière", 0, (9, 15), None, Some(fonciere)),
+            &provision("Taxe foncière", 0, (10, 26), None, Some(fonciere)),
             today,
         )?;
         s.save_project(
@@ -502,10 +502,11 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                 -(90_00 + rnd(300_00)),
             );
         }
-        if m.month() == 9 {
+        // Taxe foncière prélevée à l'échéance (à partir du 26 octobre en 2026).
+        if m.month() == 10 {
             p(
                 joint.id,
-                day(15),
+                day(26),
                 "PRELEVEMENT DGFIP TAXE FONCIERE",
                 -1_120_00,
             );
@@ -903,7 +904,33 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         )?;
         month = month.checked_add_months(Months::new(1)).unwrap();
     }
+    demo_consistent_balances(s)?;
 
+    Ok(())
+}
+
+/// Comptes courants tenus par leurs opérations : seuls le solde du jour et ceux
+/// d'avant la première opération restent saisis, pour que l'historique, le
+/// rapprochement et « Solde mois par mois » disent la même chose (pas de
+/// « soldes qui ne collent pas » dans la démonstration).
+fn demo_consistent_balances(s: &Store) -> crate::Result<()> {
+    for a in s.list_accounts()? {
+        if a.kind != AccountKind::CompteCourant {
+            continue;
+        }
+        let Some(first) = s.account_ops(a.id)?.iter().map(|o| o.date).min() else {
+            continue;
+        };
+        let vals = s.list_valuations(a.id)?;
+        let Some(last) = vals.iter().map(|v| v.date).max() else {
+            continue;
+        };
+        for v in vals {
+            if v.date >= first && v.date < last {
+                s.delete_valuation(v.id)?;
+            }
+        }
+    }
     Ok(())
 }
 

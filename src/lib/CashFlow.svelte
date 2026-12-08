@@ -248,9 +248,19 @@
   // ------------------------------------------------ solde prévu
 
   const fc = $derived(ind?.forecast.available ? ind.forecast : null);
-  /** Vrai disponible : même solde que la prévision, enveloppes et projets déduits. */
+  /** Vrai disponible : même solde que la prévision, moins ce qui est déjà promis d'ici la fin du mois. */
   const av = $derived(ind?.available ?? null);
-  const upcomingTotal = $derived(fc?.after_upcoming_cents ?? 0);
+  /** Ce qui est déjà promis, dans l'ordre où ça sort du compte. */
+  const promised = $derived(
+    av
+      ? [
+          av.upcoming_out_cents ? `${money0(av.upcoming_out_cents)} de sorties prévues` : "",
+          av.provisions_cents ? `${money0(av.provisions_cents)} d'enveloppes` : "",
+          av.projects_cents ? `${money0(av.projects_cents)} réservés aux projets` : "",
+          av.urssaf_cents ? `${money0(av.urssaf_cents)} de cotisations URSSAF` : "",
+        ].filter(Boolean)
+      : [],
+  );
   const dayLabel = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   const accountLabel = (id: number) => fc?.accounts.find((a) => a.account_id === id)?.name ?? "";
   const forecastOption = $derived.by(() => {
@@ -330,11 +340,11 @@
         <div class="fc-grid">
           <div class="fc-kpis">
             <div><span class="muted small">Aujourd'hui <Help entry={FORECAST_HELP.balances} /></span><b>{money0(fc.balance_cents)}</b></div>
-            {#if av && av.provisions_cents + av.projects_cents > 0}
-              <div><span class="muted small">Vrai disponible <Help entry={PROVISION_HELP.available} /></span><b class:neg={av.available_cents < 0}>{money0(av.available_cents)}</b>
-                <button class="linklike small muted" onclick={() => go("objectifs", "plan")}>après {[av.provisions_cents ? `${money0(av.provisions_cents)} d'enveloppes` : "", av.projects_cents ? `${money0(av.projects_cents)} réservés aux projets` : ""].filter(Boolean).join(" et ")}</button></div>
+            {#if av}
+              <div><span class="muted small">Vrai disponible d'ici le {dayLabel(fc.month_end ?? "")} <Help entry={PROVISION_HELP.available} /></span><b class:neg={av.available_cents < 0}>{money0(av.available_cents)}</b>
+                {#if promised.length}<span class="muted small">après {promised.join(", ")}</span>{/if}
+                {#if av.provisions_cents + av.projects_cents > 0}<button class="bridge small" onclick={() => go("objectifs", "plan")}>Mes enveloppes et projets</button>{/if}</div>
             {/if}
-            <div><span class="muted small">À venir, après les opérations prévues</span><b class:neg={upcomingTotal < 0}>{money0(upcomingTotal)}</b></div>
             <div><span class="muted small">Fin du mois ({dayLabel(fc.month_end ?? "")})</span><b class:neg={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b></div>
             <div><span class="muted small">Dans 30 jours</span><b class:neg={fc.in_30_days_cents < 0}>{money0(fc.in_30_days_cents)}</b></div>
             <div><span class="muted small">Dépenses courantes <Help entry={FORECAST_HELP.everyday} /></span><span class="small">{money0(fc.everyday_monthly_cents)} par mois, étalées chaque jour</span></div>
@@ -558,6 +568,7 @@
   .grid2.single { grid-template-columns: 1fr; }
   .progress.none i { background: var(--text-muted); opacity: 0.5; }
   .linklike { background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+  .linklike.small { font-size: 12px; }
   .linklike:hover { color: var(--link); }
   .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }

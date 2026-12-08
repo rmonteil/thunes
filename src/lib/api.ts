@@ -2678,6 +2678,10 @@ export interface Available {
   balance_cents: number;
   provisions_cents: number;
   projects_cents: number;
+  /** Sorties prévues d'ici la fin du mois (opérations permanentes et régulières). */
+  upcoming_out_cents: number;
+  /** Cotisations URSSAF déjà dues sur les factures encaissées. */
+  urssaf_cents: number;
   available_cents: number;
   all_provisions_cents: number;
 }

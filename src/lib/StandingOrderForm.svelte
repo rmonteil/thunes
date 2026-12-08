@@ -10,6 +10,7 @@
   import { amountField, money0, parseAmount, today } from "./format";
   import { STANDING_HELP } from "./help";
   import { groupsFor, keyToCategory, ruleValue } from "./financeLabels";
+  import { openNewCurrentAccount } from "./nav.svelte";
 
   let {
     order = null,
@@ -30,7 +31,8 @@
   let accountId = $state<number | null>(init?.account_id ?? untrack(() => accounts.find((a) => a.kind === "compte_courant" && !a.archived)?.id ?? null));
   let label = $state(init?.label ?? "");
   let sens = $state<"out" | "in">((init?.amount_cents ?? -1) > 0 ? "in" : "out");
-  let amount = $state(init?.amount_cents ? amountField(Math.abs(init.amount_cents)) : "");
+  // Un exemple (Loyer, Taxe foncière…) ne donne que le sens (±1) : le montant reste à saisir.
+  let amount = $state(init?.amount_cents && Math.abs(init.amount_cents) > 1 ? amountField(Math.abs(init.amount_cents)) : "");
   let frequency = $state<StandingFrequency>(init?.frequency ?? "mensuelle");
   let firstDate = $state(init?.first_date ?? today());
   let endDate = $state(init?.end_date ?? "");
@@ -121,7 +123,8 @@
     <h2>{editing ? "Modifier l'opération permanente" : "Nouvelle opération permanente"}</h2>
 
     {#if current.length === 0}
-      <p class="field-warn">Aucun compte courant enregistré : ajoute d'abord ton compte courant dans Patrimoine › Mes comptes.</p>
+      <p class="field-warn">Aucun compte courant enregistré : Thunes a besoin du compte sur lequel l'opération passe.
+        <button type="button" class="bridge" onclick={() => { onClose(); openNewCurrentAccount(); }}>Ajouter mon compte courant</button></p>
     {:else if current.length > 1 || !accountId}
       <label class="field">
         <span class="req">Compte <Help entry={STANDING_HELP.account} /></span>

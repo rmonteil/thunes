@@ -71,6 +71,8 @@ struct Fixture {
     age: Option<u32>,
     salary_taxable: BTreeMap<i64, Cents>,
     freelance_pro: BTreeMap<i64, Cents>,
+    freelance_due: Cents,
+    standing: Vec<crate::standing::StandingOrder>,
     reserved: BTreeMap<i64, Cents>,
     provisions: BTreeMap<i64, Cents>,
     provisions_unassigned: Cents,
@@ -93,6 +95,8 @@ impl Fixture {
             age: None,
             salary_taxable: BTreeMap::new(),
             freelance_pro: BTreeMap::new(),
+            freelance_due: 0,
+            standing: vec![],
             reserved: BTreeMap::new(),
             provisions: BTreeMap::new(),
             provisions_unassigned: 0,
@@ -127,11 +131,12 @@ impl Fixture {
             reserved: &self.reserved,
             provisions: &self.provisions,
             provisions_unassigned_cents: self.provisions_unassigned,
+            freelance_due_cents: self.freelance_due,
             pensions: &self.pensions,
             holders: &self.holders,
             withholding_monthly_cents: self.withholding,
             line_fees: &BTreeMap::new(),
-            standing: &[],
+            standing: &self.standing,
         })
     }
 }
@@ -547,6 +552,31 @@ fn provision_envelopes_are_neither_emergency_nor_available() {
     assert_eq!(i.available.projects_cents, 200_00);
     assert_eq!(i.available.available_cents, 1_300_00);
     assert_eq!(i.available.all_provisions_cents, 800_00);
+}
+
+#[test]
+fn true_available_removes_outflows_due_this_month_and_urssaf() {
+    let mut f = Fixture::new();
+    f.add(
+        acc(1, AccountKind::CompteCourant, ""),
+        vec![val(1, "2026-12-01", 2_000_00, None)],
+    );
+    // Le 3 décembre : loyer de 900 € le 5 (à venir) et salaire de 2 500 € le 28 :
+    // seule la sortie compte, pas l'entrée attendue.
+    let order = |label: &str, amount, day| crate::standing::StandingOrder {
+        account_id: 1,
+        label: label.into(),
+        amount_cents: amount,
+        first_date: d(&format!("2026-12-{day:02}")),
+        ..Default::default()
+    };
+    f.standing = vec![order("Loyer", -900_00, 5), order("Salaire", 2_500_00, 28)];
+    f.freelance_due = 150_00;
+    let i = f.run();
+    assert_eq!(i.available.balance_cents, 2_000_00);
+    assert_eq!(i.available.upcoming_out_cents, 900_00);
+    assert_eq!(i.available.urssaf_cents, 150_00);
+    assert_eq!(i.available.available_cents, 2_000_00 - 900_00 - 150_00);
 }
 
 #[test]
