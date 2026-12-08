@@ -699,7 +699,7 @@
           <tbody>
             {#each upcoming.slice(0, 8) as e, i (i)}
               <tr>
-                <td class="muted nowrap">{dayShort(e.date)}{e.late ? " (en retard)" : ""}</td>
+                <td class="muted nowrap">{dayShort(e.due)}{e.late ? " (en retard)" : e.due < e.date ? " (pas encore passée)" : ""}</td>
                 <td>{e.label}</td>
                 <td class="num right" class:up={e.amount_cents > 0}>{signedMoney(e.amount_cents)}</td>
               </tr>
