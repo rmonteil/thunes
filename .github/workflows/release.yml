@@ -158,9 +158,13 @@ jobs:
         run: |
           ls -l out
           test -f "out/Thunes_${VERSION}_amd64.deb" || { echo "::error::The Linux build is missing: nothing is published."; exit 1; }
-          # What's new: title of the merged PR (or of the last commit).
-          NOTES=$(git log -1 --format=%b | sed -n '1p')
-          [ -n "$NOTES" ] || NOTES=$(git log -1 --format=%s)
+          # What's new: title of the merged PR. A squash merge carries it as the
+          # subject ("Title (#7)"), a merge commit as the first line of the body.
+          NOTES=$(git log -1 --format=%s)
+          case "$NOTES" in
+            "Merge pull request"*) NOTES=$(git log -1 --format=%b | sed -n '1p') ;;
+          esac
+          NOTES=$(printf '%s' "$NOTES" | sed -E 's/ \(#[0-9]+\)$//')
           BASE="https://github.com/$REPO/releases/download/v$VERSION"
           entry() { jq -n --arg url "$BASE/$1" --arg sig "$(cat "out/$1.sig")" '{url: $url, signature: $sig}'; }
           PLATFORMS=$(jq -n \
