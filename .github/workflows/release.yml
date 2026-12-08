@@ -44,7 +44,7 @@ jobs:
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
       HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Version to release
         id: v
         run: |
@@ -81,7 +81,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Tauri system dependencies
         if: matrix.name == 'linux'
         run: |
@@ -93,10 +93,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.name }}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
@@ -131,7 +131,7 @@ jobs:
               cp "$DIR"/*-setup.exe.sig "out/Thunes_${VERSION}_x64-setup.exe.sig" ;;
           esac
           ls -l out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: thunes-${{ matrix.name }}
           path: out/*
@@ -146,10 +146,10 @@ jobs:
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 2
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: out
           pattern: thunes-*
@@ -158,9 +158,13 @@ jobs:
         run: |
           ls -l out
           test -f "out/Thunes_${VERSION}_amd64.deb" || { echo "::error::The Linux build is missing: nothing is published."; exit 1; }
-          # What's new: title of the merged PR (or of the last commit).
-          NOTES=$(git log -1 --format=%b | sed -n '1p')
-          [ -n "$NOTES" ] || NOTES=$(git log -1 --format=%s)
+          # What's new: title of the merged PR. A squash merge carries it as the
+          # subject ("Title (#7)"), a merge commit as the first line of the body.
+          NOTES=$(git log -1 --format=%s)
+          case "$NOTES" in
+            "Merge pull request"*) NOTES=$(git log -1 --format=%b | sed -n '1p') ;;
+          esac
+          NOTES=$(printf '%s' "$NOTES" | sed -E 's/ \(#[0-9]+\)$//')
           BASE="https://github.com/$REPO/releases/download/v$VERSION"
           entry() { jq -n --arg url "$BASE/$1" --arg sig "$(cat "out/$1.sig")" '{url: $url, signature: $sig}'; }
           PLATFORMS=$(jq -n \
