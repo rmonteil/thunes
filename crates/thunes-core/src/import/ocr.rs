@@ -14,18 +14,75 @@ use super::pdf_layout::{self, Line, Word};
 /// pour Tesseract (en dessous, les petits chiffres des bulletins se confondent).
 const DPI: f64 = 300.0;
 
-/// Ce qui manque pour lire un scan, en clair.
+/// Programme de lecture (Tesseract, Poppler) : trouvé dans le PATH ou dans les
+/// dossiers d'installation courants (Homebrew, installeur de Mannheim, winget),
+/// sans fenêtre de console sous Windows.
+fn tool(name: &str) -> Command {
+    crate::system::command(crate::system::find_program(name).unwrap_or_else(|| PathBuf::from(name)))
+}
+
+/// Ce qui manque pour lire un scan : la marche à suivre pour l'installer, ou
+/// `None` si tout est là.
 pub fn missing_tools(pdf: bool) -> Option<String> {
-    let tesseract = Command::new("tesseract")
+    let tesseract = tool("tesseract")
         .arg("--version")
         .output()
         .is_ok_and(|o| o.status.success());
-    let poppler = !pdf || Command::new("pdftoppm").arg("-v").output().is_ok();
-    match (tesseract, poppler) {
-        (true, true) => None,
-        (false, true) => Some("tesseract-ocr tesseract-ocr-fra".into()),
-        (true, false) => Some("poppler-utils".into()),
-        (false, false) => Some("tesseract-ocr tesseract-ocr-fra poppler-utils".into()),
+    let poppler = !pdf || tool("pdftoppm").arg("-v").output().is_ok();
+    if tesseract && poppler {
+        return None;
+    }
+    Some(install_hint(crate::system::OS, !tesseract, !poppler))
+}
+
+/// Comment installer la lecture des scans sur ce système, en clair.
+pub fn install_hint(os: crate::system::Os, tesseract: bool, poppler: bool) -> String {
+    use crate::system::Os;
+    match os {
+        Os::Linux => {
+            let mut p = vec![];
+            if tesseract {
+                p.push("tesseract-ocr tesseract-ocr-fra");
+            }
+            if poppler {
+                p.push("poppler-utils");
+            }
+            format!("installe-la avec « sudo apt install {} »", p.join(" "))
+        }
+        Os::MacOs => {
+            let mut p = vec![];
+            if tesseract {
+                p.push("tesseract tesseract-lang");
+            }
+            if poppler {
+                p.push("poppler");
+            }
+            format!(
+                "installe-la avec Homebrew (brew.sh) : « brew install {} » dans le Terminal",
+                p.join(" ")
+            )
+        }
+        Os::Windows => {
+            let mut p = vec![];
+            if tesseract {
+                p.push("Tesseract avec l'installeur de l'université de Mannheim (github.com/UB-Mannheim/tesseract/wiki), en cochant « French » dans les langues");
+            }
+            if poppler {
+                p.push("Poppler avec « winget install -e --id oschwartz10612.Poppler » dans le Terminal");
+            }
+            format!("installe {}", p.join(", puis "))
+        }
+    }
+}
+
+/// Comment ajouter le français à Tesseract sur ce système.
+pub fn french_hint() -> &'static str {
+    match crate::system::OS {
+        crate::system::Os::Linux => "installe « tesseract-ocr-fra »",
+        crate::system::Os::MacOs => "installe « tesseract-lang » (brew install tesseract-lang)",
+        crate::system::Os::Windows => {
+            "relance l'installeur de Tesseract et coche « French » dans les langues"
+        }
     }
 }
 
@@ -33,7 +90,7 @@ pub fn missing_tools(pdf: bool) -> Option<String> {
 fn language() -> &'static str {
     static LANG: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
     LANG.get_or_init(|| {
-        let out = Command::new("tesseract").arg("--list-langs").output();
+        let out = tool("tesseract").arg("--list-langs").output();
         let list = out
             .map(|o| {
                 format!(
@@ -125,7 +182,7 @@ pub fn pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
     let dir = TempDir::new().map_err(|e| e.to_string())?;
     let input = dir.0.join("document.pdf");
     std::fs::write(&input, bytes).map_err(|e| e.to_string())?;
-    run(Command::new("pdftoppm")
+    run(tool("pdftoppm")
         .args(["-r", &DPI.to_string(), "-gray", "-png"])
         .arg(&input)
         .arg(dir.0.join("page")))?;
@@ -215,7 +272,7 @@ fn confidence(hocr: &str) -> f64 {
 
 /// Rotation (dans le sens des aiguilles d'une montre) qui remet la page droite, d'après Tesseract.
 fn rotation(path: &Path) -> u32 {
-    let out = Command::new("tesseract")
+    let out = tool("tesseract")
         .arg(path)
         .arg("stdout")
         .args(["--psm", "0"])
@@ -251,7 +308,7 @@ fn page_number(p: &Path) -> u32 {
 
 /// Texte reconnu au format hOCR (mots avec leur cadre et pente des lignes).
 fn recognize(image: &Path) -> Result<String, String> {
-    let out = run(Command::new("tesseract")
+    let out = run(tool("tesseract")
         .arg(image)
         .arg("stdout")
         .args(["-l", language(), "--psm", "3"])
@@ -384,6 +441,27 @@ fn lines_of(hocr: &str, page: u32) -> Vec<Line> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marche_a_suivre_par_systeme() {
+        use crate::system::Os;
+        assert_eq!(
+            install_hint(Os::Linux, true, true),
+            "installe-la avec « sudo apt install tesseract-ocr tesseract-ocr-fra poppler-utils »"
+        );
+        assert!(
+            install_hint(Os::Linux, false, true).ends_with("« sudo apt install poppler-utils »")
+        );
+        assert!(
+            install_hint(Os::MacOs, true, false)
+                .contains("brew install tesseract tesseract-lang »")
+        );
+        let w = install_hint(Os::Windows, true, true);
+        assert!(
+            w.contains("UB-Mannheim") && w.contains("oschwartz10612.Poppler"),
+            "{w}"
+        );
+    }
 
     const HOCR: &str = r#"<div class='ocr_page' title='bbox 0 0 2480 3508'>
 <span class='ocr_line' id='l1' title="bbox 100 1000 2400 1040; baseline 0.01 -8; x_size 40; x_descenders 8; x_ascenders 10">

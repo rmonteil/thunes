@@ -5,6 +5,7 @@
   import { KIND_LABELS } from "./format";
   import { go, nav, openBilan, openBudgetEditor, openCrypto, openTodo, openImport, openOperations } from "./nav.svelte";
   import { SECTIONS, SETTINGS } from "./pages";
+  import { shortcut } from "./platform";
 
   type Action = "discreet" | "add-account" | "add-property" | "sync" | "lock" | "theme-light" | "theme-dark" | "theme-auto";
   let {
@@ -40,7 +41,7 @@
     { id: "a-account", group: "Actions", label: "Ajouter un compte", run: () => onAction("add-account") },
     { id: "a-property", group: "Actions", label: "Ajouter un bien immobilier", run: () => onAction("add-property") },
     { id: "a-assistant", group: "Actions", label: "Demander à l'assistant", hint: "Claude, ChatGPT ou IA locale, facultatif, questions sur mes finances, chat", run: () => go("assistant") },
-    { id: "a-import", group: "Actions", label: "Importer un relevé", hint: "Ctrl+I", run: () => openImport() },
+    { id: "a-import", group: "Actions", label: "Importer un relevé", hint: shortcut("Ctrl+I"), run: () => openImport() },
     { id: "a-sync", group: "Actions", label: "Synchroniser maintenant", run: () => onAction("sync") },
     { id: "a-light", group: "Actions", label: "Thème clair", run: () => onAction("theme-light") },
     { id: "a-dark", group: "Actions", label: "Thème sombre", run: () => onAction("theme-dark") },
@@ -48,7 +49,7 @@
     { id: "a-bilan", group: "Actions", label: "Exporter le bilan patrimonial (PDF)", hint: "pour un banquier, un notaire ou un conseiller : actif, passif, revenus, transmission", run: () => openBilan() },
     { id: "a-backup", group: "Actions", label: "Créer une sauvegarde", hint: "copie chiffrée de toutes tes données", run: () => go("reglages", "securite") },
     { id: "a-budget", group: "Actions", label: "Modifier mon budget", hint: "revenus, dépenses prévues", run: () => openBudgetEditor() },
-    { id: "a-discreet", group: "Actions", label: "Mode discret : masquer ou montrer les montants", hint: "Ctrl+Maj+M · cacher les soldes pour montrer l'écran", run: () => onAction("discreet") },
+    { id: "a-discreet", group: "Actions", label: "Mode discret : masquer ou montrer les montants", hint: `${shortcut("Ctrl+Maj+M")} · cacher les soldes pour montrer l'écran`, run: () => onAction("discreet") },
     { id: "a-lock", group: "Actions", label: "Verrouiller le coffre", run: () => onAction("lock") },
     { id: "a-vault", group: "Actions", label: "Changer de coffre ou en créer un", hint: "un coffre par profil : toi, un proche, un essai, la démonstration", run: () => onAction("lock") },
   ];

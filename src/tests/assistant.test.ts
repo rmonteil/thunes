@@ -7,7 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 
 import { go, history, nav } from "../lib/nav.svelte";
 import { pageInfo, pagePath } from "../lib/pages";
-import { assistant, resetAssistant } from "../lib/assistant.svelte";
+import { assistant, resetAssistant } from "../lib/assistant-state.svelte";
 import Sidebar from "../lib/Sidebar.svelte";
 
 beforeEach(() => {

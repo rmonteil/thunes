@@ -4,6 +4,7 @@
   // Jamais d'installation sans ce clic.
   import { onMount } from "svelte";
   import { checkAtStartup, install, update } from "./update.svelte";
+  import { updateInstallNote, updateInstallingNote } from "./platform";
 
   let open = $state(false);
 
@@ -28,12 +29,11 @@
         <b>Thunes {update.available.version} est disponible</b>
         {#if update.available.notes}<p class="notes">{update.available.notes}</p>{/if}
         <p class="muted">
-          Tes données restent dans ton coffre, rien n'est modifié. Ubuntu va te demander ton mot de passe de session pour
-          installer la nouvelle version, puis Thunes redémarre (il faudra rouvrir ton coffre).
+          Tes données restent dans ton coffre, rien n'est modifié. {updateInstallNote}
         </p>
         {#if update.installing}
           <p class="muted" aria-live="polite">
-            {percent === null ? "Téléchargement…" : percent < 100 ? `Téléchargement… ${percent} %` : "Installation… valide avec ton mot de passe dans la fenêtre d'Ubuntu."}
+            {percent === null ? "Téléchargement…" : percent < 100 ? `Téléchargement… ${percent} %` : updateInstallingNote}
           </p>
         {/if}
         {#if update.error}<p class="error">{update.error}</p>{/if}

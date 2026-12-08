@@ -62,9 +62,10 @@
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
   });
   import { menu, setShowAll } from "./menu.svelte";
-  import { assistant } from "./assistant.svelte";
+  import { assistant } from "./assistant-state.svelte";
   import { TEXT_SIZES, setTextSize, textSize } from "./textsize.svelte";
   import { discreet, setDiscreet } from "./discreet.svelte";
+  import { os, shortcut } from "./platform";
 
   type ThemeMode = "auto" | "light" | "dark";
   let {
@@ -295,7 +296,7 @@
         Afficher quand même toutes les pages dans le menu
       </label>
       <p class="muted small">Une page apparaît aussi d'elle-même dès qu'elle sert : Mes cryptos avec un compte crypto, Immobilier avec un bien ou un crédit,
-        Compte commun avec un compte à plusieurs titulaires, Factures avec une facture. La recherche (Ctrl+K) trouve toujours toutes les pages.</p>
+        Compte commun avec un compte à plusieurs titulaires, Factures avec une facture. La recherche ({shortcut("Ctrl+K")}) trouve toujours toutes les pages.</p>
     </section>
     <section class="card" id="apparence">
       <h3>Affichage</h3>
@@ -318,10 +319,10 @@
         <button role="radio" aria-checked={!discreet.on} class:active={!discreet.on} onclick={() => setDiscreet(false)}>Montants affichés</button>
         <button role="radio" aria-checked={discreet.on} class:active={discreet.on} onclick={() => setDiscreet(true)}>Montants masqués</button>
       </div>
-      <p class="muted small">Cache tous les montants (les pourcentages restent) pour montrer l'écran sans dévoiler tes chiffres. Aussi avec l'œil en haut à droite ou Ctrl+Maj+M, et retenu au prochain lancement.</p>
+      <p class="muted small">Cache tous les montants (les pourcentages restent) pour montrer l'écran sans dévoiler tes chiffres. Aussi avec l'œil en haut à droite ou {shortcut("Ctrl+Maj+M")}, et retenu au prochain lancement.</p>
       <h4>Raccourcis clavier</h4>
-      <p class="muted small">Ctrl+K pour chercher ou aller n'importe où, Ctrl+N pour ajouter quelque chose, Ctrl+I pour importer un relevé,
-        Ctrl+Maj+M pour masquer les montants, Alt+← pour revenir à la page précédente, Échap pour fermer une fenêtre.</p>
+      <p class="muted small">{shortcut("Ctrl+K")} pour chercher ou aller n'importe où, {shortcut("Ctrl+N")} pour ajouter quelque chose, {shortcut("Ctrl+I")} pour importer un relevé,
+        {shortcut("Ctrl+Maj+M")} pour masquer les montants, {os === "macos" ? "⌥←" : "Alt+←"} pour revenir à la page précédente, Échap pour fermer une fenêtre.</p>
     </section>
     <div id="rappels"><BackgroundSettings /></div>
     <section class="card" id="assistant">

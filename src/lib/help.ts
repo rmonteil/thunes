@@ -1,6 +1,7 @@
 import type { AccountKind, FeeEstimate } from "./api";
 import { findInstitution } from "./institutions";
 import type { SourceId } from "./sources";
+import { shortcut } from "./platform";
 
 /**
  * Catalogue unique des aides à la saisie : chaque champ de l'app a son entrée ici,
@@ -464,7 +465,7 @@ export const VAULTS_HELP: HelpEntry = {
 
 export const USAGE_HELP: HelpEntry = {
   title: "Ce qui te concerne",
-  text: "Thunes masque les pages et les choix qui ne te servent pas. Une page réapparaît d'elle-même dès que tu y ajoutes quelque chose (un compte crypto, une facture…). Tu peux changer d'avis à tout moment dans Réglages › Préférences, et la recherche (Ctrl+K) trouve toujours toutes les pages.",
+  text: `Thunes masque les pages et les choix qui ne te servent pas. Une page réapparaît d'elle-même dès que tu y ajoutes quelque chose (un compte crypto, une facture…). Tu peux changer d'avis à tout moment dans Réglages › Préférences, et la recherche (${shortcut("Ctrl+K")}) trouve toujours toutes les pages.`,
   example: "Retraité sans crypto : ni « Factures », ni « Salaire », ni « Mes cryptos » dans le menu.",
 };
 

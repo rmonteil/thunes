@@ -626,6 +626,7 @@ mod tests {
     /// `cargo test -p thunes claude_simule -- --ignored` (change HOME et PATH).
     #[test]
     #[ignore]
+    #[cfg(unix)]
     fn claude_simule() {
         use std::os::unix::fs::PermissionsExt;
         let home = tempfile::tempdir().unwrap();

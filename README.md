@@ -56,16 +56,33 @@ Pour essayer sans ses données : `cargo run -p thunes-core --example demo_vault 
 crée un coffre de démonstration (mot de passe `demo1234`) ; à ne lancer que si aucun coffre
 n'existe encore à cet endroit.
 
-## Installer (Ubuntu)
+## Installer
 
-Récupère le paquet `.deb` produit par le build, puis :
+Les installeurs de chaque version sont sur la page
+[Releases](https://github.com/rmonteil/thunes/releases/latest) : `.deb` pour Ubuntu, `.dmg` pour
+Mac (Intel et Apple Silicon), `-setup.exe` pour Windows 10 et 11. Ensuite, Thunes se met à jour tout seul.
 
 ```bash
-sudo apt install ./Thunes_0.4.0_amd64.deb
+sudo apt install ./Thunes_0.90.0_amd64.deb   # Ubuntu
 ```
 
-Les données sont dans `~/.local/share/fr.thunes.app/` (`thunes.db` + `thunes.salt`).
-Pour une sauvegarde, copie ces deux fichiers. **Le mot de passe ne peut pas être récupéré.**
+**Mac et Windows : app non signée.** Les versions Mac et Windows ne sont pas signées par Apple
+(compte développeur à 99 $/an) ni par Microsoft : le système prévient au premier lancement.
+
+- Mac : ouvre Thunes, ferme le message, puis **Réglages Système › Confidentialité et sécurité ›
+  Ouvrir quand même** (sur les macOS plus anciens : clic droit sur Thunes › Ouvrir). Si macOS
+  dit l'app « endommagée » : `xattr -cr /Applications/Thunes.app` dans le Terminal.
+- Windows : écran « Windows a protégé votre ordinateur » › **Informations complémentaires ›
+  Exécuter quand même**.
+
+Lecture des scans et photos (OCR, facultatif, sur l'ordinateur) : installée avec le `.deb` sous
+Ubuntu ; sur Mac `brew install tesseract tesseract-lang poppler` ([Homebrew](https://brew.sh)) ;
+sous Windows, Tesseract de l'[université de Mannheim](https://github.com/UB-Mannheim/tesseract/wiki)
+(cocher « French ») et `winget install -e --id oschwartz10612.Poppler`.
+
+Les données sont dans le dossier de l'app : `~/.local/share/fr.thunes.app/` (Ubuntu),
+`~/Library/Application Support/fr.thunes.app/` (Mac), `%APPDATA%\fr.thunes.app\` (Windows).
+Pour une sauvegarde, utilise Réglages › Sauvegarde et sécurité. **Le mot de passe ne peut pas être récupéré.**
 
 ## Synchronisation automatique
 

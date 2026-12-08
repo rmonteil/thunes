@@ -10,9 +10,10 @@
   import Help from "./Help.svelte";
   import { ASSISTANT_ACCOUNT_HELP, ASSISTANT_LOCAL_HELP, ASSISTANT_MODEL_HELP } from "./help";
   import { discreet } from "./discreet.svelte";
-  import { assistant, EXAMPLES, saveAssistant, SUGGESTED_MODELS } from "./assistant.svelte";
+  import { assistant, EXAMPLES, saveAssistant, SUGGESTED_MODELS } from "./assistant-state.svelte";
   import { go, type Tab, type View } from "./nav.svelte";
   import { SOURCES } from "./sources";
+  import { os, terminalHint } from "./platform";
 
   /** Guide officiel « ouvrir un terminal » de Claude Code (relu le 08/12/2026). */
   const TERMINAL_GUIDE = "https://code.claude.com/docs/en/terminal-guide";
@@ -30,7 +31,8 @@
   > = {
     claude_code: {
       name: "Claude", via: "Claude Code", company: "Anthropic",
-      install: "curl -fsSL https://claude.ai/install.sh | bash", login: "claude",
+      // Commandes officielles (code.claude.com/docs/en/setup, relue le 08/12/2026) : PowerShell sous Windows.
+      install: os === "windows" ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash", login: "claude",
       doc: "https://code.claude.com/docs/en/setup",
       plans: "Il faut un abonnement Claude payant (Pro, Max, Ultra, Team ou Enterprise) : le forfait gratuit de claude.ai ne donne pas accès à Claude Code.",
       plansUrl: SOURCES["claude_code_offres"].url,
@@ -40,7 +42,7 @@
     },
     codex: {
       name: "ChatGPT", via: "Codex", company: "OpenAI",
-      install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", login: "codex login",
+      install: os === "windows" ? 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"' : "curl -fsSL https://chatgpt.com/codex/install.sh | sh", login: "codex login",
       doc: "https://learn.chatgpt.com/docs/codex/cli",
       plans: "Codex est inclus dans toutes les formules ChatGPT, gratuite comprise ; seules les limites d'utilisation changent selon la formule.",
       plansUrl: SOURCES["codex_offres"].url,
@@ -284,14 +286,14 @@
             <button class="link" onclick={() => openUrl(P.privacyUrl)}>Source</button></p>
           {#if !a.installed}
             <p class="muted small">
-              {P.via} n'est pas installé. Ouvre un terminal (sous Ubuntu : Ctrl+Alt+T ; <button class="link" onclick={() => openUrl(TERMINAL_GUIDE)}>jamais utilisé ?</button>)
+              {P.via} n'est pas installé. Ouvre un terminal ({terminalHint} ; <button class="link" onclick={() => openUrl(TERMINAL_GUIDE)}>jamais utilisé ?</button>)
               et colle cette commande, d'après <button class="link" onclick={() => openUrl(P.doc)}>le guide officiel</button> :
               <span class="cmd"><code>{P.install}</code><button class="btn small" onclick={() => copy(P.install)}>{copied === P.install ? "Copié ✓" : "Copier"}</button></span>
               puis <code>{P.login}</code> pour te connecter à ton compte {P.name}, et <button class="link" onclick={checkAccounts}>vérifie à nouveau</button>.
             </p>
           {:else if !a.logged_in}
             <p class="warn small">{a.problem}</p>
-            <p class="muted small">Pas sûr de savoir ouvrir un terminal ? Sous Ubuntu : Ctrl+Alt+T, ou <button class="link" onclick={() => openUrl(TERMINAL_GUIDE)}>le guide officiel</button>.
+            <p class="muted small">Pas sûr de savoir ouvrir un terminal ? {terminalHint[0].toUpperCase() + terminalHint.slice(1)}, ou <button class="link" onclick={() => openUrl(TERMINAL_GUIDE)}>le guide officiel</button>.
               Une fois connecté, <button class="link" onclick={checkAccounts}>vérifie à nouveau</button>.</p>
           {:else}
             {#if a.method === "api_key"}<p class="muted small">Connecté avec une clé API : c'est ce compte-là qui sera facturé, pas ton abonnement.</p>{/if}
@@ -362,8 +364,10 @@
         <summary class="small">Tu préfères le terminal ? Avec Ollama</summary>
         <ol class="steps">
           <li>
-            Installe <button class="link" onclick={() => openUrl("https://ollama.com/download")}>Ollama</button> (gratuit, licence MIT). Sous Linux, d'après sa page de téléchargement :
-            <span class="cmd"><code>{OLLAMA_INSTALL}</code><button class="btn small" onclick={() => copy(OLLAMA_INSTALL)}>{copied === OLLAMA_INSTALL ? "Copié ✓" : "Copier"}</button></span>
+            Installe <button class="link" onclick={() => openUrl("https://ollama.com/download")}>Ollama</button> (gratuit, licence MIT).
+            {#if os === "linux"}Sous Linux, d'après sa page de téléchargement :
+              <span class="cmd"><code>{OLLAMA_INSTALL}</code><button class="btn small" onclick={() => copy(OLLAMA_INSTALL)}>{copied === OLLAMA_INSTALL ? "Copié ✓" : "Copier"}</button></span>
+            {:else}Sur {os === "macos" ? "Mac" : "Windows"}, télécharge l'installeur depuis sa page et lance-le.{/if}
           </li>
           <li>
             Télécharge un modèle qui sait consulter des outils :
