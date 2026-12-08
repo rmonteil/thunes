@@ -39,6 +39,11 @@ const base = () => ({
   tips: [{ title: "Verse sur tes livrets au plus tard le 15 décembre", detail: "Les intérêts se comptent par quinzaine.", view: null, tab: null },
     { title: "Il manque 1 980 € par mois pour couvrir tes dépenses", detail: "…", view: "objectifs", tab: "plan" }],
   empty: false,
+  upcoming: [
+    { date: "2026-12-05", kind: "rent", label: "VIR M DUPONT", amount_cents: 45_000, monthly: true, account_id: null },
+    { date: "2026-12-31", kind: "interest", label: "Livret A Bourso", amount_cents: 25_000, monthly: false, account_id: 1 },
+    { date: "2027-01-02", kind: "dividend", label: "TotalEnergies", amount_cents: 15_000, monthly: false, account_id: null },
+  ],
 });
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -98,6 +103,19 @@ describe("passive income", () => {
     const tip = [...target.querySelectorAll("button")].find((b) => b.textContent === "Y aller")!;
     tip.click();
     expect([nav.view, nav.goalsTab]).toEqual(["objectifs", "plan"]);
+  });
+
+  it("lists what is coming in, month by month, and a livret leads to its sheet", async () => {
+    app = mount(PassiveIncome, { target, props: { scope: { persons: [], accounts: [] } as never } });
+    await settle();
+    const cal = target.querySelector(".calendar")!;
+    const months = [...cal.querySelectorAll(".cal-month")].map((m) => m.textContent);
+    expect(months).toEqual(["décembre 2026", "janvier 2027"]);
+    expect(cal.textContent).toContain("puis chaque mois");
+    expect(cal.textContent).toMatch(/≈\s250\s€/);
+    const livret = [...cal.querySelectorAll("button")].find((b) => b.textContent === "Livret A Bourso")!;
+    livret.click();
+    expect(nav.openAccountId).toBe(1);
   });
 
   it("with nothing to track, offers to add an account or a property", async () => {

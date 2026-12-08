@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import {
     api, errorMessage,
-    type ExpenseKind, type FinanceProfile, type Indicators, type OperationsOverview, type Person, type Scope, type StandingOverview,
+    type ExpenseKind, type FinanceProfile, type Indicators, type OperationsOverview, type Person, type Scope, type SpendingPace, type StandingOverview,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
@@ -37,6 +37,8 @@
   let ind = $state<Indicators | null>(null);
   /** Standing orders (summary; they are managed in their own tab). */
   let standing = $state<StandingOverview | null>(null);
+  /** Spending of the current month, day by day (always the current month, whatever the period). */
+  let pace = $state<SpendingPace | null>(null);
   let profile = $state<FinanceProfile | null>(null);
   /** Planned budget being edited, in the « Dépenses par poste » card (no more side panel). */
   let editing = $state(false);
@@ -75,10 +77,11 @@
   async function load() {
     try {
       const r = range();
-      [ov, ind, standing] = await Promise.all([
+      [ov, ind, standing, pace] = await Promise.all([
         api.operationsOverview(scope, { ...r, limit: 0 }),
         api.financeIndicators(scope),
         api.standingOverview().catch(() => null),
+        api.spendingPace(scope).catch(() => null),
       ]);
       error = "";
     } catch (e) {
@@ -202,6 +205,9 @@
   });
   const palette = () => [1, 2, 3, 4, 5, 6, 7, 8].map((i) => cssVar(`var(--series-${i})`));
 
+  /** The current month is still running: its bars are lighter, so it is not read as a full month. */
+  const currentMonth = isoDate(new Date()).slice(0, 7);
+  const partial = (m: string, v: number) => (m === currentMonth ? { value: v, itemStyle: { opacity: 0.45 } } : v);
   const flowsOption = $derived.by(() => {
     if (!ov) return {};
     const ms = ov.months;
@@ -210,11 +216,11 @@
       legend: { top: 0, right: 0, textStyle: { color: cssVar("var(--text-secondary)") }, itemWidth: 10, itemHeight: 10 },
       grid: { left: 8, right: 8, top: 32, bottom: 4, containLabel: true },
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, ...tooltip(), valueFormatter: (v: number) => money0(v * 100) },
-      xAxis: { type: "category", data: ms.map((m) => monthLabel(m.month)), ...axis(), axisTick: { show: false } },
+      xAxis: { type: "category", data: ms.map((m) => monthLabel(m.month) + (m.month === currentMonth ? " (en cours)" : "")), ...axis(), axisTick: { show: false } },
       yAxis: yAxis(),
       series: [
-        { name: "Revenus", type: "bar", barGap: "8%", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-3)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => m.income_cents / 100) },
-        { name: "Dépenses", type: "bar", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-2)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => m.expense_cents / 100) },
+        { name: "Revenus", type: "bar", barGap: "8%", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-3)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => partial(m.month, m.income_cents / 100)) },
+        { name: "Dépenses", type: "bar", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-2)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => partial(m.month, m.expense_cents / 100)) },
         { name: "Épargne", type: "line", smooth: true, symbol: "none", lineStyle: { width: 2, color: cssVar("var(--series-1)") }, itemStyle: { color: cssVar("var(--series-1)") },
           data: ms.map((m) => (m.income_cents - m.expense_cents + monthPrincipal(m.by_category["depense:credit_immo"])) / 100) },
       ],
@@ -244,6 +250,65 @@
       series: keys.map((k) => ({ name: keyLabel(k), type: "bar", stack: "dep", barMaxWidth: 22, data: ms.map((m) => (m.by_category[k] ?? 0) / 100) })),
     };
   });
+
+  // ------------------------------------------------ spending pace of the month
+
+  const monthName = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "long" });
+  const paceDiff = $derived(pace && !pace.previous_empty ? pace.spent_cents - pace.previous_same_day_cents : null);
+  /** Budget left for the month (planned spending minus what is already spent). */
+  const paceLeft = $derived(pace && plannedTotal > 0 ? plannedTotal - pace.spent_cents : null);
+  const paceOption = $derived.by(() => {
+    if (!pace) return {};
+    const p = pace;
+    const n = Math.max(p.days_in_month, p.previous.length);
+    const days = Array.from({ length: n }, (_, i) => String(i + 1));
+    const series: unknown[] = [
+      {
+        name: `Ce mois-ci (${monthName(p.month)})`,
+        type: "line",
+        symbol: "none",
+        lineStyle: { width: 2.5, color: cssVar("var(--series-2)") },
+        itemStyle: { color: cssVar("var(--series-2)") },
+        areaStyle: { color: cssVar("var(--series-2)"), opacity: 0.08 },
+        data: p.current.map((v) => v / 100),
+        endLabel: { show: true, color: cssVar("var(--text-secondary)"), formatter: (x: { value: number }) => moneyCompact(x.value * 100) },
+      },
+    ];
+    if (!p.previous_empty)
+      series.push({
+        name: `Mois dernier (${monthName(p.previous_month)})`,
+        type: "line",
+        symbol: "none",
+        lineStyle: { width: 1.5, type: "dotted", color: cssVar("var(--text-muted)") },
+        itemStyle: { color: cssVar("var(--text-muted)") },
+        data: p.previous.map((v) => v / 100),
+      });
+    if (plannedTotal > 0)
+      series.push({
+        name: "Rythme du budget",
+        type: "line",
+        symbol: "none",
+        lineStyle: { width: 1.5, type: "dashed", color: cssVar("var(--good)") },
+        itemStyle: { color: cssVar("var(--good)") },
+        data: days.slice(0, p.days_in_month).map((_, i) => Math.round((plannedTotal * (i + 1)) / p.days_in_month) / 100),
+      });
+    return {
+      animation: false,
+      legend: { top: 0, left: 0, textStyle: { color: cssVar("var(--text-secondary)") }, itemWidth: 14, itemHeight: 8 },
+      grid: { left: 8, right: 48, top: 32, bottom: 4, containLabel: true },
+      tooltip: {
+        trigger: "axis",
+        ...tooltip(),
+        valueFormatter: (v: number) => money0(v * 100),
+        axisPointer: { type: "line", lineStyle: { color: cssVar("var(--text-muted)") } },
+      },
+      xAxis: { type: "category", boundaryGap: false, data: days, ...axis(), axisTick: { show: false },
+        axisLabel: { color: cssVar("var(--text-muted)"), formatter: (d: string) => `le ${d}`, interval: 6 } },
+      yAxis: yAxis(),
+      series,
+    };
+  });
+  const openThisMonth = () => pace && openOperations(monthRange(pace.month));
 
   // ------------------------------------------------ projected balance
 
@@ -418,6 +483,30 @@
       <p class="muted small">Taux d'épargne de référence : {shareOf(ind.savings.rate)}, {SOURCE_LABEL[ind.savings.source]} (au moins 3 mois d'opérations sont nécessaires pour le mesurer ici).</p>
     {/if}
 
+    {#if pace && (pace.spent_cents !== 0 || !pace.previous_empty)}
+      <section class="card pace">
+        <div class="card-head">
+          <h3>Dépenses du mois <Help entry={FORECAST_HELP.pace} /></h3>
+          <span class="muted small">depuis le 1er {monthName(pace.month)} · <button class="bridge" onclick={openThisMonth}>Voir les opérations</button></span>
+        </div>
+        <div class="pace-grid">
+          <div class="fc-kpis">
+            <div><span class="muted small">Dépensé au {pace.today_day} {monthName(pace.month)}</span><b>{money0(pace.spent_cents)}</b></div>
+            {#if paceLeft !== null}
+              <div><span class="muted small">{paceLeft >= 0 ? "Reste à dépenser ce mois-ci" : "Budget du mois dépassé de"}</span>
+                <b class:neg={paceLeft < 0}>{money0(Math.abs(paceLeft))}</b>
+                <span class="muted small">sur {money0(plannedTotal)} prévus</span></div>
+            {/if}
+            {#if paceDiff !== null}
+              <div><span class="muted small">Mois dernier à la même date</span><b>{money0(pace.previous_same_day_cents)}</b>
+                <span class="small" class:neg={paceDiff > 0} class:pos={paceDiff < 0}>{paceDiff === 0 ? "autant" : `${money0(Math.abs(paceDiff))} de ${paceDiff > 0 ? "plus" : "moins"}`} cette fois</span></div>
+            {/if}
+          </div>
+          <Chart option={paceOption} height="220px" onClick={openThisMonth} />
+        </div>
+      </section>
+    {/if}
+
     {#if editing}{@render editor()}{/if}
     <section class="grid2" class:single={editing}>
       <div class="card">
@@ -559,6 +648,8 @@
   .budget li .num { display: inline-flex; gap: 4px; }
   .budget li .loan-split { flex: 1 1 auto; }
   .budget li .subs { flex: 0 0 100%; }
+  .pace-grid { display: grid; grid-template-columns: minmax(180px, 240px) 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .pace-grid { grid-template-columns: 1fr; } }
   .progress { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
   .progress i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
   .progress i.over { background: var(--bad); }

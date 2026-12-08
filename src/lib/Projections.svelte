@@ -316,7 +316,11 @@
           const p = pick(r.years[i]);
           const row = (label: string, val: number, strong = false) =>
             `<div style="display:flex;justify-content:space-between;gap:16px"><span style="opacity:.75">${label}</span><span style="${strong ? "font-weight:600" : ""}">${money0(val)}</span></div>`;
-          return `<div style="min-width:220px"><div style="opacity:.7;margin-bottom:6px">${years[i]} · dans ${i} an${i > 1 ? "s" : ""}</div>${row("Optimiste (9 cas sur 10 en dessous)", p[4])}${row("Médiane", p[2], true)}${row("Prudent (9 cas sur 10 au-dessus)", p[0])}${row("Apports cumulés", contributed[i] * 100)}</div>`;
+          // What makes up the median: money put in, and what the investments earned on top.
+          const paid = contributed[i] * 100;
+          const fees = real ? r.years[i].fees_real : r.years[i].fees_nominal;
+          const sep = `<div style="border-top:1px solid ${cssVar("var(--border)")};margin:6px 0"></div>`;
+          return `<div style="min-width:240px"><div style="opacity:.7;margin-bottom:6px">${years[i]} · dans ${i} an${i > 1 ? "s" : ""}</div>${row("Optimiste (9 cas sur 10 en dessous)", p[4])}${row("Médiane", p[2], true)}${row("Prudent (9 cas sur 10 au-dessus)", p[0])}${sep}${row("dont départ et apports", paid)}${row("dont les gains (médiane)", p[2] - paid)}${fees > 0 ? row("Frais payés d'ici là, gains perdus compris", fees) : ""}</div>`;
         },
       },
       xAxis: { type: "category", data: years, boundaryGap: false, ...axis() },

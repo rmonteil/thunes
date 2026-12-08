@@ -33,15 +33,30 @@
   const RANGE_TITLES: Record<Range, string> = { "1M": "1 mois", "6M": "6 mois", "1A": "1 an", "5A": "5 ans", Tout: "Depuis le début" };
   const RANGE_DAYS: Record<Range, number> = { "1M": 30, "6M": 182, "1A": 365, "5A": 1826, Tout: Infinity };
   let range = $state<Range>("1A");
-  /** Chart stacking: by asset type or by person. */
-  let split = $state<"type" | "personne">("type");
+  /** Chart stacking: by asset type, by person, or what is owned against what is owed. */
+  let split = $state<"type" | "personne" | "actifs">("type");
+  /** Types picked in the breakdown (click on the donut or the list): the chart shows only them. */
+  let focus = $state<Category[]>([]);
+  function toggleFocus(c: Category) {
+    focus = focus.includes(c) ? focus.filter((x) => x !== c) : [...focus, c];
+    split = "type";
+  }
 
   /** People present in the history, in list order. */
   const presentPersons = $derived(
     people.list.filter((p) => data.history.some((h) => (h.by_person?.[p.id] ?? 0) !== 0)),
   );
   const canSplitByPerson = $derived(presentPersons.length > 1);
-  const bySplit = $derived(split === "personne" && canSplitByPerson ? "personne" : "type");
+  /** Debts appear in the history (loan or account in the red): the assets/debts view makes sense. */
+  const hasDebts = $derived(data.history.some((h) => (h.debts_cents ?? 0) > 0));
+  const bySplit = $derived(
+    split === "personne" && canSplitByPerson ? "personne" : split === "actifs" && hasDebts ? "actifs" : "type",
+  );
+  const splitOptions = $derived([
+    { value: "type", label: "Par type" },
+    ...(canSplitByPerson ? [{ value: "personne", label: "Par personne" }] : []),
+    ...(hasDebts ? [{ value: "actifs", label: "Actifs et dettes", title: "Ce que tu possèdes, ce que tu dois, et la différence" }] : []),
+  ]);
 
   const openCount = $derived(data.accounts.filter((a) => !a.account.archived).length);
 
@@ -180,14 +195,20 @@
     CATEGORIES.filter((c) => data.history.some((p) => (p.by_category[c] ?? 0) !== 0)),
   );
 
+  /** Focused types still present (a type can disappear after a change of scope). */
+  const focused = $derived(focus.filter((c) => presentCats.includes(c)));
+  const shownCats = $derived(bySplit === "type" && focused.length ? presentCats.filter((c) => focused.includes(c)) : presentCats);
+  const pointTotal = (p: HistoryPoint) =>
+    bySplit === "type" && focused.length ? focused.reduce((t, c) => t + (p.by_category[c] ?? 0), 0) : p.total_cents;
   const rangeChange = $derived.by(() => {
     if (history.length < 2) return null;
-    const from = history[0].total_cents;
-    const to = history.at(-1)!.total_cents;
+    const from = pointTotal(history[0]);
+    const to = pointTotal(history.at(-1)!);
     return { delta: to - from, pct: from ? (to - from) / Math.abs(from) : null };
   });
 
   const axisColor = () => cssVar("var(--text-muted)");
+  const NET_LABEL = "Patrimoine net";
 
   const historyOption = $derived.by(() => ({
     animation: false,
@@ -201,16 +222,18 @@
       formatter: (params: { axisValue: number; seriesName: string; value: [string, number]; color: string }[]) => {
         if (!params.length) return "";
         const d = new Date(params[0].axisValue).toISOString().slice(0, 10);
-        const total = params.reduce((s, p) => s + (p.value[1] ?? 0), 0);
+        const net = params.find((p) => p.seriesName === NET_LABEL);
+        const total = net ? net.value[1] : params.reduce((s, p) => s + (p.value[1] ?? 0), 0);
         const rows = params
-          .filter((p) => p.value[1])
+          .filter((p) => p.value[1] && p.seriesName !== NET_LABEL)
           .reverse()
           .map(
             (p) =>
               `<div style="display:flex;gap:12px;justify-content:space-between"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${p.color};margin-right:6px"></span>${p.seriesName}</span><b>${money0(p.value[1] * 100)}</b></div>`,
           )
           .join("");
-        return `<div style="min-width:200px"><div style="opacity:.7;margin-bottom:4px">${date(d)}</div><div style="font-size:15px;font-weight:600;margin-bottom:6px">${money0(total * 100)}</div>${rows}</div>`;
+        const head = net ? `${NET_LABEL} ` : "";
+        return `<div style="min-width:200px"><div style="opacity:.7;margin-bottom:4px">${date(d)}</div><div style="font-size:15px;font-weight:600;margin-bottom:6px">${head}${money0(total * 100)}</div>${rows}</div>`;
       },
     },
     xAxis: {
@@ -224,7 +247,39 @@
       axisLabel: { color: axisColor(), formatter: (v: number) => moneyCompact(v * 100) },
       splitLine: { lineStyle: { color: cssVar("var(--grid)") } },
     },
-    series: bySplit === "personne"
+    series: bySplit === "actifs"
+      ? [
+          {
+            name: "Ce que tu possèdes",
+            type: "line",
+            step: "end",
+            showSymbol: false,
+            lineStyle: { width: 1.5, color: cssVar("var(--series-1)") },
+            itemStyle: { color: cssVar("var(--series-1)") },
+            areaStyle: { color: cssVar("var(--series-1)"), opacity: 0.18 },
+            data: history.map((p) => [p.date, (p.assets_cents ?? p.total_cents) / 100]),
+          },
+          {
+            name: "Ce que tu dois",
+            type: "line",
+            step: "end",
+            showSymbol: false,
+            lineStyle: { width: 1.5, color: cssVar("var(--bad)") },
+            itemStyle: { color: cssVar("var(--bad)") },
+            areaStyle: { color: cssVar("var(--bad)"), opacity: 0.18 },
+            data: history.map((p) => [p.date, -(p.debts_cents ?? 0) / 100]),
+          },
+          {
+            name: NET_LABEL,
+            type: "line",
+            step: "end",
+            showSymbol: false,
+            lineStyle: { width: 2.5, color: cssVar("var(--text-primary)") },
+            itemStyle: { color: cssVar("var(--text-primary)") },
+            data: history.map((p) => [p.date, p.total_cents / 100]),
+          },
+        ]
+      : bySplit === "personne"
       ? presentPersons.map((p) => {
           const color = personColor(p);
           return {
@@ -240,17 +295,19 @@
             data: history.map((h) => [h.date, (h.by_person?.[p.id] ?? 0) / 100]),
           };
         })
-      : presentCats.map((c: Category) => {
+      : shownCats.map((c: Category) => {
       const color = cssVar(categoryColorVar(c));
+      // Several types picked: compared side by side, not stacked.
+      const compare = focused.length > 1;
       return {
         name: CATEGORY_LABELS[c],
         type: "line",
-        stack: "total",
+        stack: compare ? undefined : "total",
         step: "end",
         showSymbol: false,
         lineStyle: { width: 2, color },
         itemStyle: { color },
-        areaStyle: { color, opacity: 0.22 },
+        areaStyle: compare ? undefined : { color, opacity: 0.22 },
         emphasis: { focus: "series" },
         data: history.map((p) => [p.date, (p.by_category[c] ?? 0) / 100]),
       };
@@ -284,7 +341,10 @@
             : data.by_category.map((s) => ({
                 name: CATEGORY_LABELS[s.key],
                 value: s.value_cents / 100,
-                itemStyle: { color: cssVar(categoryColorVar(s.key)) },
+                itemStyle: {
+                  color: cssVar(categoryColorVar(s.key)),
+                  opacity: focused.length && !focused.includes(s.key) ? 0.3 : 1,
+                },
               })),
       },
     ],
@@ -338,7 +398,7 @@
   <div class="card history">
     <div class="card-head">
       <div>
-        <h3>Évolution</h3>
+        <h3>Évolution{#if bySplit === "type" && focused.length} · {focused.map((c) => CATEGORY_LABELS[c]).join(", ")}{/if}</h3>
         {#if rangeChange}
           <span class="num small" class:up={rangeChange.delta > 0} class:down={rangeChange.delta < 0}>
             {signedMoney(rangeChange.delta)}{rangeChange.pct !== null ? ` (${percent(rangeChange.pct)})` : ""}
@@ -346,9 +406,9 @@
         {/if}
       </div>
       <div class="tools">
-      {#if canSplitByPerson}
-        <Seg small label="Empiler par" options={[{ value: "type", label: "Par type" }, { value: "personne", label: "Par personne" }]}
-          value={bySplit} onchange={(v) => (split = v as "type" | "personne")} />
+      {#if splitOptions.length > 1}
+        <Seg small label="Afficher" options={splitOptions}
+          value={bySplit} onchange={(v) => (split = v as "type" | "personne" | "actifs")} />
       {/if}
       <Seg small label="Période" options={RANGES.map((r) => ({ value: r, label: r, title: RANGE_TITLES[r] }))} bind:value={range} />
       </div>
@@ -360,10 +420,17 @@
           {#each [...presentPersons].reverse() as p}
             <span><span class="dot" style:background={personColor(p)}></span>{p.name}</span>
           {/each}
+        {:else if bySplit === "actifs"}
+          <span><span class="dot" style:background="var(--series-1)"></span>Ce que tu possèdes</span>
+          <span><span class="dot" style:background="var(--bad)"></span>Ce que tu dois (crédits, découverts)</span>
+          <span><span class="dot" style:background="var(--text-primary)"></span>Patrimoine net</span>
         {:else}
           {#each [...presentCats].reverse() as c}
-            <span><span class="dot" style:background={categoryColorVar(c)}></span>{CATEGORY_LABELS[c]}</span>
+            <button class="legend-item" class:off={focused.length > 0 && !focused.includes(c)} aria-pressed={focused.includes(c)}
+              title={focused.includes(c) ? "Retirer de la courbe" : "Voir l'évolution de ce type seul (clique d'autres types pour les comparer)"}
+              onclick={() => toggleFocus(c)}><span class="dot" style:background={categoryColorVar(c)}></span>{CATEGORY_LABELS[c]}</button>
           {/each}
+          {#if focused.length}<button class="bridge" onclick={() => (focus = [])}>Tout afficher</button>{/if}
         {/if}
       </div>
     {:else}
@@ -378,7 +445,8 @@
     </div>
     {#if data.by_category.length}
       <div class="donut">
-        <Chart option={donutOption} height="200px" />
+        <Chart option={donutOption} height="200px"
+          onClick={bySplit === "personne" ? undefined : (p: { dataIndex: number }) => { const c = data.by_category[p.dataIndex]?.key; if (c) toggleFocus(c); }} />
         <div class="donut-center">
           <div>
             <div class="num center-total">{moneyCompact(data.total_cents)}</div>
@@ -398,15 +466,17 @@
           {/each}
         {:else}
         {#each data.by_category as s}
-          <li>
+          <li class:off={focused.length > 0 && !focused.includes(s.key)}>
             <span class="dot" style:background={categoryColorVar(s.key)}></span>
-            <span class="name">{CATEGORY_LABELS[s.key]}</span>
+            <button class="name linklike" title="Voir l'évolution de ce type sur la courbe" aria-pressed={focused.includes(s.key)}
+              onclick={() => toggleFocus(s.key)}>{CATEGORY_LABELS[s.key]}</button>
             <span class="num muted">{shareOf(s.share)}</span>
             <span class="num">{money0(s.value_cents)}</span>
           </li>
         {/each}
         {/if}
       </ul>
+      {#if bySplit !== "personne"}<p class="muted small hint">Clique un type pour voir sa seule courbe, plusieurs pour les comparer.</p>{/if}
       {#if fx?.exposures.length}
         <div class="fx-box small">
           <div>
@@ -624,9 +694,15 @@
   .small { font-size: 12px; }
   .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+  .legend-item:hover { color: var(--text-primary); }
+  .legend-item.off, .alloc-list li.off { opacity: 0.45; }
+  .alloc-list .linklike { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+  .alloc-list .linklike:hover { text-decoration: underline; }
   .placeholder { height: 200px; display: grid; place-items: center; text-align: center; }
   .donut { position: relative; }
   .donut-center { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+  .hint { margin: 8px 0 0; }
   .alloc-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .alloc-list li { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: center; }
   .alloc-list .num:last-child { min-width: 90px; text-align: right; }

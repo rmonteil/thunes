@@ -15,6 +15,21 @@
   let { scope, version = 0 }: { scope: Scope; version?: number } = $props();
 
   let r = $state<PassiveReport | null>(null);
+  const UPCOMING_KIND = { interest: "Intérêts", rent: "Loyer", dividend: "Dividende" } as const;
+  /** Calendar of the next 12 months, grouped by month. */
+  const upcomingByMonth = $derived.by(() => {
+    const groups: { month: string; label: string; items: PassiveReport["upcoming"] }[] = [];
+    for (const u of r?.upcoming ?? []) {
+      const month = u.date.slice(0, 7);
+      let g = groups.at(-1);
+      if (!g || g.month !== month) {
+        g = { month, label: new Date(u.date + "T00:00:00").toLocaleDateString("fr-FR", { month: "long", year: "numeric" }), items: [] };
+        groups.push(g);
+      }
+      g.items.push(u);
+    }
+    return groups;
+  });
   let error = $state("");
   type Mode = "mois" | "annees" | "projection";
   let mode = $state<Mode>("mois");
@@ -169,6 +184,34 @@
       </p>
     </section>
 
+    {#if upcomingByMonth.length}
+      <section class="card">
+        <div class="card-head">
+          <h3>À venir <Help entry={PASSIVE_HELP.upcoming} /></h3>
+          <span class="muted small">dans les 12 prochains mois</span>
+        </div>
+        <ol class="calendar">
+          {#each upcomingByMonth as g (g.month)}
+            <li>
+              <span class="cal-month">{g.label}</span>
+              <ul>
+                {#each g.items as u, i (i)}
+                  <li>
+                    <span class="cal-day num">{new Date(u.date + "T00:00:00").getDate()}</span>
+                    <span class="cal-kind {u.kind}">{UPCOMING_KIND[u.kind]}</span>
+                    <span class="cal-label">{#if u.account_id !== null}<button class="linklike" onclick={() => openAccount(u.account_id!)}>{u.label}</button>{:else}{u.label}{/if}
+                      {#if u.monthly}<span class="muted small"> · puis chaque mois</span>{/if}
+                      {#if u.kind === "interest" && u.account_id === null}<span class="muted small"> · détail dans « Intérêts des livrets »</span>{/if}</span>
+                    <span class="num">{u.kind === "interest" ? "≈ " : ""}{money0(u.amount_cents)}</span>
+                  </li>
+                {/each}
+              </ul>
+            </li>
+          {/each}
+        </ol>
+      </section>
+    {/if}
+
     {#if r.livrets.length}
       <section class="card">
         <div class="card-head">
@@ -317,6 +360,18 @@
 </div>
 
 <style>
+  .calendar { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .calendar > li { display: grid; grid-template-columns: 130px 1fr; gap: 12px; align-items: start; }
+  .cal-month { font-weight: 600; text-transform: capitalize; padding-top: 2px; }
+  .calendar ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .calendar ul li { display: grid; grid-template-columns: 24px 82px 1fr auto; gap: 8px; align-items: baseline; font-size: 13px; }
+  .cal-day { color: var(--text-secondary); text-align: right; }
+  .cal-kind { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--surface-2); color: var(--text-secondary); justify-self: start; }
+  .cal-kind.interest { background: color-mix(in srgb, var(--series-1) 18%, transparent); }
+  .cal-kind.rent { background: color-mix(in srgb, var(--series-2) 18%, transparent); }
+  .cal-kind.dividend { background: color-mix(in srgb, var(--series-3) 18%, transparent); }
+  .cal-label .linklike { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; text-align: left; }
+  .cal-label .linklike:hover { text-decoration: underline; }
   .wrap { display: flex; flex-direction: column; gap: 16px; }
   .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .empty { align-items: flex-start; }

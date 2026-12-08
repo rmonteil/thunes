@@ -29,6 +29,7 @@ pub mod life_insurance;
 pub mod loan;
 pub mod loan_table;
 pub mod model;
+pub mod pace;
 pub mod passive;
 pub mod people;
 pub mod projection;

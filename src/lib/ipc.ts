@@ -31,7 +31,7 @@ const READS = new Set([
   "crypto_view", "custom_categories", "data_gaps", "declaration_guide", "documents_list", "dossier_view",
   "finance_indicators", "finance_profile", "freelance_overview", "fx_summary", "get_dashboard", "get_draft",
   "household_tax_estimate", "invoice_queue", "joint_overview", "joint_preview", "last_backup", "list_accounts",
-  "list_links", "list_persons", "list_properties", "list_valuations", "misread_imports", "monthly_recap",
+  "list_links", "list_persons", "list_properties", "list_valuations", "misread_imports", "monthly_recap", "spending_pace",
   "operations_overview", "operations_review", "passive_income", "payslip_queue", "pending_work", "per_verdict",
   "portfolio_allocation", "projection_context", "projects_overview", "reconcile_overview", "retirement_overview",
   "run_projections", "salary_overview", "simulate_gift", "standing_overview", "succession_report",

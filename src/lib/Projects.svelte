@@ -58,6 +58,20 @@
   };
   const inMonths = (m: number) => (m >= 24 && m % 12 === 0 ? `${m / 12} ans` : m >= 12 ? `${Math.floor(m / 12)} an${m >= 24 ? "s" : ""}${m % 12 ? ` et ${m % 12} mois` : ""}` : `${m} mois`);
 
+  /** Trajectory: where the monthly effort leads by the target date (projects with a date, not reached yet). */
+  function trajectory(s: ProjectStatus): { share: number; title: string; legend: string } | null {
+    const target = s.project.target_cents;
+    if (!s.project.target_date || target <= 0 || s.remaining_cents <= 0 || s.months_left === null || s.months_left <= 0) return null;
+    const reached = s.saved_cents + s.planned_monthly_cents * s.months_left;
+    const share = Math.min(1, reached / target);
+    const when = monthLabel(s.project.target_date);
+    return {
+      share,
+      title: `À ${money0(s.planned_monthly_cents)} par mois : ${money0(Math.min(reached, target))} en ${when}`,
+      legend: share >= 0.999 ? `à ce rythme, tout est là en ${when}` : `à ce rythme en ${when} : ${money0(reached)}`,
+    };
+  }
+
   const BADGE: Record<ProjectStatus["state"], { label: string; cls: string }> = {
     atteint: { label: "Montant réuni", cls: "good" },
     a_l_heure: { label: "Dans les temps", cls: "good" },
@@ -127,6 +141,7 @@
     <ul class="list">
       {#each sum.projects as s (s.project.id)}
         {@const b = BADGE[s.state]}
+        {@const ahead = trajectory(s)}
         <li>
           <div class="top">
             <button class="name" onclick={() => (editing = { project: s.project, preset: null })} title="Modifier le projet">{s.project.name}</button>
@@ -134,7 +149,11 @@
             <span class="grow"></span>
             <span class="num"><b>{money0(s.saved_cents)}</b> <span class="muted">/ {money0(s.project.target_cents)}</span></span>
           </div>
-          <div class="progress"><i class:full={s.progress >= 0.999} class:late={s.state === "en_retard" || s.state === "depasse"} style:width="{Math.round(s.progress * 100)}%"></i></div>
+          <div class="progress" title={ahead ? ahead.title : undefined}>
+            {#if ahead}<i class="ahead" class:short={ahead.share < 0.999} style:width="{Math.round(ahead.share * 100)}%"></i>{/if}
+            <i class="now" class:full={s.progress >= 0.999} class:late={s.state === "en_retard" || s.state === "depasse"} style:width="{Math.round(s.progress * 100)}%"></i>
+          </div>
+          {#if ahead}<div class="trajectory small muted"><span class="key now"></span>mis de côté <span class="key ahead" class:short={ahead.share < 0.999}></span>{ahead.legend}</div>{/if}
           <div class="facts small">
             {#if s.project.target_date}
               <span>Pour {monthLabel(s.project.target_date)}{s.months_left ? `, dans ${inMonths(s.months_left)}` : ""}</span>
@@ -215,8 +234,16 @@
   .badge.good { color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
   .badge.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
   .badge.neutral { color: var(--text-secondary); background: var(--surface-3); }
-  .progress { height: 8px; background: var(--surface-3); border-radius: 4px; overflow: hidden; }
+  .progress { height: 8px; background: var(--surface-3); border-radius: 4px; overflow: hidden; position: relative; }
   .progress i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+  .progress i.now { position: relative; }
+  /* Where the chosen monthly effort leads by the date: hatched behind what is already saved. */
+  .progress i.ahead { position: absolute; inset: 0 auto 0 0; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 4px, transparent 4px 7px); }
+  .progress i.ahead.short { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 60%, transparent) 0 4px, transparent 4px 7px); }
+  .trajectory { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+  .trajectory .key { display: inline-block; width: 14px; height: 6px; border-radius: 2px; background: var(--accent); }
+  .trajectory .key.ahead { margin-left: 8px; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 3px, transparent 3px 5px); }
+  .trajectory .key.ahead.short { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 60%, transparent) 0 3px, transparent 3px 5px); }
   .progress i.full { background: var(--good); }
   .progress i.late { background: var(--warn); }
   .facts { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--text-secondary); }

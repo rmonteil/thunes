@@ -151,3 +151,24 @@ pub fn cash_flow(
         ))
     })
 }
+
+/// Spending pace of the current month next to last month's (Budget › Vue d'ensemble).
+#[tauri::command(async)]
+pub fn spending_pace(
+    state: State<'_, AppState>,
+    scope: Option<Scope>,
+) -> Result<thunes_core::pace::Pace> {
+    let scope = scope.unwrap_or_default();
+    let today = Local::now().date_naive();
+    state.with_reader(|s| {
+        let rows = s.operation_rows_shared()?;
+        let profile = s.finance_profile()?;
+        let weights = s.owner_shares(&scope)?;
+        Ok(thunes_core::pace::pace(
+            &rows,
+            &profile.category_rules,
+            &weights,
+            today,
+        ))
+    })
+}
