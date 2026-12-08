@@ -44,6 +44,7 @@ const base = () => ({
   current: [0, 2_000, 2_000, 40_000, 41_000, 45_000, 47_000, 50_000],
   previous_month: "2026-11", previous: Array.from({ length: 30 }, (_, i) => (i + 1) * 3_000),
   spent_cents: 50_000, previous_same_day_cents: 24_000, previous_total_cents: 90_000, previous_empty: false,
+  budgeted: [0, 2_000, 2_000, 40_000, 41_000, 45_000, 47_000, 50_000], budgeted_spent_cents: 50_000,
 });
 
 describe("spending pace of the month", () => {
@@ -74,9 +75,19 @@ describe("spending pace of the month", () => {
     expect(nav.view).toBe("budget");
   });
 
+  it("a budget of a few items is compared with the spending on those items", async () => {
+    // 500 € spent, of which 300 € on the budgeted groceries: 320 € left, not 120 €.
+    pace = { ...base(), budgeted: [0, 0, 0, 10_000, 10_000, 20_000, 25_000, 30_000], budgeted_spent_cents: 30_000 };
+    app = mount(CashFlow, { target, props: { scope: { persons: [], accounts: [] } as never } });
+    await settle();
+    const card = target.querySelector(".pace")!;
+    expect(card.textContent).toMatch(/Reste à dépenser ce mois-ci\s*320\s€/);
+    expect(card.textContent).toMatch(/sur les postes budgétés : 300\s€ dépensés sur 620\s€ prévus/);
+  });
+
   it("without a budget nor a last month, only what is spent", async () => {
     expenses = [];
-    pace = { ...base(), previous_empty: true, previous: [] };
+    pace = { ...base(), previous_empty: true, previous: [], budgeted: [], budgeted_spent_cents: 0 };
     app = mount(CashFlow, { target, props: { scope: { persons: [], accounts: [] } as never } });
     await settle();
     const card = target.querySelector(".pace")!;

@@ -647,6 +647,8 @@ export interface Comparison {
   since: string; invested_cents: number; value_cents: number; irr: number | null; benchmarks: Bench[]; after_tax: AfterTax | null;
   /** The same comparison month by month (overall comparison only; empty per account). */
   curve: CurvePoint[];
+  /** MSCI World prices start after the first deposit: from that date. */
+  msci_from: string | null;
 }
 
 export interface PriceRefresh { added: number; missing: string[]; error: string | null }
@@ -1051,9 +1053,11 @@ export interface RecapLine {
 /** Engine `thunes_core::cash_flow`: income → spending and savings, for the sankey. */
 export interface CashFlowNode {
   side: "in" | "out";
-  kind: "category" | "other_income" | "other_expenses" | "savings" | "withdrawn" | "left" | "deficit";
+  kind: "category" | "other_income" | "other_expenses" | "savings" | "withdrawn" | "left" | "deficit" | "loan_principal" | "from_co_holders" | "to_co_holders";
   keys: string[];
   amount_cents: number;
+  /** Part made of unclassified credits (« Autres revenus »). */
+  unclassified_cents: number;
 }
 /** Spending pace of the current month (see `thunes_core::pace::Pace`). */
 export interface SpendingPace {
@@ -1069,6 +1073,9 @@ export interface SpendingPace {
   previous_same_day_cents: number;
   previous_total_cents: number;
   previous_empty: boolean;
+  /** Cumulative spending on the budgeted items only (empty without a budget). */
+  budgeted: number[];
+  budgeted_spent_cents: number;
 }
 
 export interface CashFlow {
@@ -2344,7 +2351,7 @@ export const api = {
   /** Where the money went over a month (or its calendar year with `year`): sankey of Bilan du mois. */
   cashFlow: (scope: Scope | null, month: string, year: boolean) => invoke<CashFlow>("cash_flow", { scope, month, year }),
   /** Spending of the current month, day by day, next to last month's. */
-  spendingPace: (scope: Scope | null = null) => invoke<SpendingPace>("spending_pace", { scope }),
+  spendingPace: (scope: Scope | null = null, budgeted: ExpenseKind[] = []) => invoke<SpendingPace>("spending_pace", { scope, budgeted }),
   passiveIncome: (scope: Scope | null = null) => invoke<PassiveReport>("passive_income", { scope }),
   dataGaps: () => invoke<GapsReport>("data_gaps"),
   dismissDataGap: (id: string, dismissed: boolean) => invoke<void>("dismiss_data_gap", { id, dismissed }),

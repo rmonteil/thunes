@@ -74,7 +74,14 @@
       tooltip: {
         trigger: "axis",
         backgroundColor: cssVar("var(--surface-2)"), borderColor: cssVar("var(--border)"), textStyle: { color: cssVar("var(--text-primary)") },
-        valueFormatter: (v: number | null) => (v === null || v === undefined ? "—" : money0(v * 100)),
+        // Header in words (« mars 2024 »), not the raw ISO date.
+        formatter: (ps: { seriesName: string; color: string; value: [string, number | null] }[]) => {
+          if (!ps.length) return "";
+          const rows = ps
+            .map((p) => `<div style="display:flex;gap:12px;justify-content:space-between"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${p.color};margin-right:6px"></span>${p.seriesName}</span><b>${p.value[1] === null || p.value[1] === undefined ? "—" : money0(p.value[1] * 100)}</b></div>`)
+            .join("");
+          return `<div style="min-width:200px"><div style="opacity:.7;margin-bottom:4px">${date(ps[0].value[0])}</div>${rows}</div>`;
+        },
       },
       xAxis: { type: "time", axisLine: { lineStyle: { color: cssVar("var(--grid)") } }, axisLabel: { color: cssVar("var(--text-muted)"), hideOverlap: true }, splitLine: { show: false } },
       yAxis: { type: "value", scale: true, axisLabel: { color: cssVar("var(--text-muted)"), formatter: (v: number) => moneyCompact(v * 100) }, splitLine: { lineStyle: { color: cssVar("var(--grid)") } } },
@@ -149,7 +156,8 @@
         {#each r.accounts.filter((a) => a.compare?.after_tax) as a (a.account_id)}
           <p class="small">{r.accounts.length > 1 ? `${a.name} après flat tax` : "Après flat tax"} ({pct(a.compare!.after_tax!.rate, 1)} des gains, si tu vendais tout aujourd'hui) : {money0(a.compare!.after_tax!.value_cents)}, soit <b>{pct(a.compare!.after_tax!.irr)}/an</b>. C'est ce rendement qu'il faut comparer au Livret A, déjà net d'impôt.</p>
         {/each}
-        {#if !benchValue(cmp, "msci_world")}<p class="muted small">MSCI World : cours pas encore téléchargés (ils arrivent avec la connexion internet).</p>{/if}
+        {#if !benchValue(cmp, "msci_world")}<p class="muted small">MSCI World : {cmp.msci_from ? `cours connus seulement depuis ${year(cmp.msci_from)}, après ton premier versement : comparaison impossible sur toute la durée.` : "cours pas encore téléchargés (ils arrivent avec la connexion internet)."}</p>{/if}
+        <p class="muted small">Valeurs avant les impôts dus à la sortie (sauf Livret A, déjà net) : un PEA ou une assurance vie gardés longtemps en paient moins qu'un compte-titres.</p>
         {#if cmp.irr !== null && benchValue(cmp, "inflation")?.irr != null && cmp.irr < benchValue(cmp, "inflation")!.irr!}
           <p class="small down">Tes placements rapportent moins que l'inflation : ton argent perd du pouvoir d'achat.</p>
         {/if}

@@ -134,6 +134,9 @@ pub struct Comparison {
     pub after_tax: Option<AfterTax>,
     /// The same comparison over time, one point per month (empty when not computed).
     pub curve: Vec<CurvePoint>,
+    /// MSCI World prices known but starting after the first deposit: the
+    /// date they start from (no MSCI World line then).
+    pub msci_from: Option<NaiveDate>,
 }
 
 /// One date of the comparison over time: what was paid in, what it was worth,
@@ -266,6 +269,7 @@ pub fn compare(
             irr: xirr(&flows(infl)),
         },
     ];
+    let mut msci_from = None;
     if let Some(s) = msci_world
         && let Some(last) = price_near(s, today)
     {
@@ -279,6 +283,9 @@ pub fn compare(
                     break;
                 }
             }
+        }
+        if !ok {
+            msci_from = s.keys().next().copied();
         }
         if ok {
             benchmarks.push(Bench {
@@ -306,6 +313,7 @@ pub fn compare(
         benchmarks,
         after_tax,
         curve: vec![],
+        msci_from,
     })
 }
 

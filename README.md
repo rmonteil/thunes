@@ -69,7 +69,7 @@ Installers for each version are on the
 Mac (Intel and Apple Silicon), `-setup.exe` for Windows 10 and 11. After that, Thunes updates itself.
 
 ```bash
-sudo apt install ./Thunes_0.92.0_amd64.deb   # Ubuntu
+sudo apt install ./Thunes_0.93.0_amd64.deb   # Ubuntu
 ```
 
 **Mac and Windows: unsigned app.** The Mac and Windows builds are not signed by Apple

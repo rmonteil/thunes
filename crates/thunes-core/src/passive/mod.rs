@@ -874,8 +874,8 @@ pub fn report(inp: &Inputs) -> Report {
     }
 }
 
-/// Calendar of the next 12 months: livret interest on 31 December (interest of
-/// the year so far, credited then), each dividend received over the last 12 months
+/// Calendar of the next 12 months: livret interest on 31 December (interest
+/// expected for the year, net of tax, added to the balance then), each dividend received over the last 12 months
 /// again one year later, and rents received at least 3 times in 12 months
 /// again one month after the last one.
 fn upcoming(
@@ -889,7 +889,9 @@ fn upcoming(
     let mut out = vec![];
     let dec31 = date(today.year(), 12, 31);
     // One line for all the livrets: the detail per livret is in their table.
+    // Net of the flat tax for the taxed ones (PEL, CEL…), like the other lines.
     let paying: Vec<&Livret> = livrets.iter().filter(|l| l.this_year_cents > 0).collect();
+    let net = |l: &Livret| c(l.this_year_cents as f64 * (1.0 - l.tax_rate));
     if !paying.is_empty() {
         out.push(Upcoming {
             date: dec31,
@@ -898,7 +900,7 @@ fn upcoming(
                 [one] => one.name.clone(),
                 many => format!("Tes {} livrets", many.len()),
             },
-            amount_cents: paying.iter().map(|l| l.this_year_cents).sum(),
+            amount_cents: paying.iter().map(|l| net(l)).sum(),
             monthly: false,
             account_id: match paying.as_slice() {
                 [one] => Some(one.account_id),

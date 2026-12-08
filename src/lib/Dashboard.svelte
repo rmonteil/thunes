@@ -41,6 +41,14 @@
     focus = focus.includes(c) ? focus.filter((x) => x !== c) : [...focus, c];
     split = "type";
   }
+  /** In the breakdown, real estate is net of its loans: the other debts are named as such
+   * (the « Actifs et dettes » view counts every loan). */
+  const ALLOC_LABEL: Partial<Record<Category, string>> = { immobilier: "Immobilier, net des crédits", dettes: "Autres dettes" };
+  /** People picked in the « par personne » breakdown: their own curves, compared side by side. */
+  let focusPeople = $state<number[]>([]);
+  function togglePerson(id: number) {
+    focusPeople = focusPeople.includes(id) ? focusPeople.filter((x) => x !== id) : [...focusPeople, id];
+  }
 
   /** People present in the history, in list order. */
   const presentPersons = $derived(
@@ -198,8 +206,15 @@
   /** Focused types still present (a type can disappear after a change of scope). */
   const focused = $derived(focus.filter((c) => presentCats.includes(c)));
   const shownCats = $derived(bySplit === "type" && focused.length ? presentCats.filter((c) => focused.includes(c)) : presentCats);
+  /** Focused people still present. */
+  const focusedPeople = $derived(focusPeople.filter((id) => presentPersons.some((p) => p.id === id)));
+  const shownPersons = $derived(focusedPeople.length ? presentPersons.filter((p) => focusedPeople.includes(p.id)) : presentPersons);
   const pointTotal = (p: HistoryPoint) =>
-    bySplit === "type" && focused.length ? focused.reduce((t, c) => t + (p.by_category[c] ?? 0), 0) : p.total_cents;
+    bySplit === "type" && focused.length
+      ? focused.reduce((t, c) => t + (p.by_category[c] ?? 0), 0)
+      : bySplit === "personne" && focusedPeople.length
+        ? focusedPeople.reduce((t, id) => t + (p.by_person?.[id] ?? 0), 0)
+        : p.total_cents;
   const rangeChange = $derived.by(() => {
     if (history.length < 2) return null;
     const from = pointTotal(history[0]);
@@ -224,9 +239,9 @@
         const d = new Date(params[0].axisValue).toISOString().slice(0, 10);
         const net = params.find((p) => p.seriesName === NET_LABEL);
         const total = net ? net.value[1] : params.reduce((s, p) => s + (p.value[1] ?? 0), 0);
-        const rows = params
-          .filter((p) => p.value[1] && p.seriesName !== NET_LABEL)
-          .reverse()
+        const kept = params.filter((p) => p.value[1] && p.seriesName !== NET_LABEL);
+        // Stacked series read top-down; owned / owed keep their natural order.
+        const rows = (bySplit === "actifs" ? kept : kept.reverse())
           .map(
             (p) =>
               `<div style="display:flex;gap:12px;justify-content:space-between"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${p.color};margin-right:6px"></span>${p.seriesName}</span><b>${money0(p.value[1] * 100)}</b></div>`,
@@ -280,17 +295,19 @@
           },
         ]
       : bySplit === "personne"
-      ? presentPersons.map((p) => {
+      ? shownPersons.map((p) => {
           const color = personColor(p);
+          // Several people picked: compared side by side, not stacked.
+          const compare = focusedPeople.length > 1;
           return {
             name: p.name,
             type: "line",
-            stack: "total",
+            stack: compare ? undefined : "total",
             step: "end",
             showSymbol: false,
             lineStyle: { width: 2, color },
             itemStyle: { color },
-            areaStyle: { color, opacity: 0.22 },
+            areaStyle: compare ? undefined : { color, opacity: 0.22 },
             emphasis: { focus: "series" },
             data: history.map((h) => [h.date, (h.by_person?.[p.id] ?? 0) / 100]),
           };
@@ -339,7 +356,7 @@
                 itemStyle: { color: personColor(personById(s.key)) },
               }))
             : data.by_category.map((s) => ({
-                name: CATEGORY_LABELS[s.key],
+                name: ALLOC_LABEL[s.key] ?? CATEGORY_LABELS[s.key],
                 value: s.value_cents / 100,
                 itemStyle: {
                   color: cssVar(categoryColorVar(s.key)),
@@ -418,8 +435,11 @@
       <div class="legend">
         {#if bySplit === "personne"}
           {#each [...presentPersons].reverse() as p}
-            <span><span class="dot" style:background={personColor(p)}></span>{p.name}</span>
+            <button class="legend-item" class:off={focusedPeople.length > 0 && !focusedPeople.includes(p.id)} aria-pressed={focusedPeople.includes(p.id)}
+              title={focusedPeople.includes(p.id) ? "Retirer de la courbe" : "Voir la courbe de cette personne seule (clique une autre personne pour comparer)"}
+              onclick={() => togglePerson(p.id)}><span class="dot" style:background={personColor(p)}></span>{p.name}</button>
           {/each}
+          {#if focusedPeople.length}<button class="bridge" onclick={() => (focusPeople = [])}>Tout afficher</button>{/if}
         {:else if bySplit === "actifs"}
           <span><span class="dot" style:background="var(--series-1)"></span>Ce que tu possèdes</span>
           <span><span class="dot" style:background="var(--bad)"></span>Ce que tu dois (crédits, découverts)</span>
@@ -446,7 +466,9 @@
     {#if data.by_category.length}
       <div class="donut">
         <Chart option={donutOption} height="200px"
-          onClick={bySplit === "personne" ? undefined : (p: { dataIndex: number }) => { const c = data.by_category[p.dataIndex]?.key; if (c) toggleFocus(c); }} />
+          onClick={bySplit === "personne"
+            ? (p: { dataIndex: number }) => { const id = data.by_person[p.dataIndex]?.key; if (id !== undefined) togglePerson(id); }
+            : (p: { dataIndex: number }) => { const c = data.by_category[p.dataIndex]?.key; if (c) toggleFocus(c); }} />
         <div class="donut-center">
           <div>
             <div class="num center-total">{moneyCompact(data.total_cents)}</div>
@@ -457,9 +479,10 @@
       <ul class="alloc-list">
         {#if bySplit === "personne"}
           {#each data.by_person as s}
-            <li>
+            <li class:off={focusedPeople.length > 0 && !focusedPeople.includes(s.key)}>
               <Avatar person={personById(s.key)} size={18} />
-              <span class="name">{personById(s.key)?.name ?? "?"}</span>
+              <button class="name linklike" title="Voir l'évolution de cette personne sur la courbe" aria-pressed={focusedPeople.includes(s.key)}
+                onclick={() => togglePerson(s.key)}>{personById(s.key)?.name ?? "?"}</button>
               <span class="num muted">{shareOf(s.share)}</span>
               <span class="num">{money0(s.value_cents)}</span>
             </li>
@@ -469,14 +492,14 @@
           <li class:off={focused.length > 0 && !focused.includes(s.key)}>
             <span class="dot" style:background={categoryColorVar(s.key)}></span>
             <button class="name linklike" title="Voir l'évolution de ce type sur la courbe" aria-pressed={focused.includes(s.key)}
-              onclick={() => toggleFocus(s.key)}>{CATEGORY_LABELS[s.key]}</button>
+              onclick={() => toggleFocus(s.key)}>{ALLOC_LABEL[s.key] ?? CATEGORY_LABELS[s.key]}</button>
             <span class="num muted">{shareOf(s.share)}</span>
             <span class="num">{money0(s.value_cents)}</span>
           </li>
         {/each}
         {/if}
       </ul>
-      {#if bySplit !== "personne"}<p class="muted small hint">Clique un type pour voir sa seule courbe, plusieurs pour les comparer.</p>{/if}
+      <p class="muted small hint">{bySplit === "personne" ? "Clique une personne pour voir sa seule courbe, plusieurs pour les comparer." : "Clique un type pour voir sa seule courbe, plusieurs pour les comparer."}</p>
       {#if fx?.exposures.length}
         <div class="fx-box small">
           <div>

@@ -54,9 +54,19 @@
   function label(n: CashFlowNode): string {
     switch (n.kind) {
       case "category":
-        return keyLabel(n.keys[0]);
+        return n.keys[0] === "depense:credit_immo" && cf?.nodes.some((x) => x.kind === "loan_principal")
+          ? "Intérêts et assurance du crédit"
+          : n.keys[0] === "revenu:autre"
+            ? "Autres revenus"
+            : keyLabel(n.keys[0]);
       case "other_income":
         return "Autres revenus";
+      case "loan_principal":
+        return "Capital de crédit remboursé";
+      case "from_co_holders":
+        return "Apports des co-titulaires";
+      case "to_co_holders":
+        return "Part des co-titulaires";
       case "other_expenses":
         return "Autres dépenses";
       case "savings":
@@ -70,12 +80,14 @@
     }
   }
   function color(n: CashFlowNode): string {
-    if (n.kind === "savings" || n.kind === "withdrawn") return cssVar("var(--series-1)");
+    if (n.kind === "savings" || n.kind === "withdrawn" || n.kind === "loan_principal") return cssVar("var(--series-1)");
+    if (n.kind === "from_co_holders" || n.kind === "to_co_holders") return cssVar("var(--series-6)");
     if (n.kind === "left") return cssVar("var(--series-8)");
     if (n.kind === "deficit") return cssVar("var(--bad)");
     return cssVar(n.side === "in" ? "var(--series-3)" : "var(--series-2)");
   }
   const id = (i: number) => `n${i}`;
+  const unclassified = $derived(cf ? cf.nodes.reduce((a, n) => a + n.unclassified_cents, 0) : 0);
   const total = $derived(cf ? cf.nodes.filter((n) => n.side === "in").reduce((a, n) => a + n.amount_cents, 0) : 0);
   const nameOf = (name: string): string => {
     if (name === CENTER) return centerLabel;
@@ -85,6 +97,16 @@
   const amountOf = (name: string): number => {
     if (name === CENTER) return total;
     return cf?.nodes[Number(name.slice(1))]?.amount_cents ?? 0;
+  };
+  /** One line under the amount, for the flows that need it. */
+  const noteOf = (name: string): string => {
+    const n = name === CENTER ? null : cf?.nodes[Number(name.slice(1))];
+    if (!n) return "";
+    if (n.unclassified_cents > 0) return `<br/>dont ${money0(n.unclassified_cents)} pas encore classés`;
+    if (n.kind === "loan_principal") return "<br/>La part de tes mensualités qui rembourse le capital : elle reste dans ton patrimoine.";
+    if (n.kind === "from_co_holders") return "<br/>Ta part de ce que les autres titulaires ont versé sur vos comptes communs.";
+    if (n.kind === "to_co_holders") return "<br/>Ce que tu as versé sur vos comptes communs revient en partie aux autres titulaires.";
+    return "";
   };
   const share = (cents: number) => (total > 0 ? ` · ${Math.round((cents / total) * 100)} %` : "");
 
@@ -111,7 +133,7 @@
             const end = p.data.source === CENTER ? p.data.target! : p.data.source!;
             return `${nameOf(p.data.source!)} → ${nameOf(p.data.target!)}<br/><b>${money0(amountOf(end))}</b>${share(amountOf(end))}`;
           }
-          return `${nameOf(p.name)}<br/><b>${money0(amountOf(p.name))}</b>${share(amountOf(p.name))}`;
+          return `${nameOf(p.name)}<br/><b>${money0(amountOf(p.name))}</b>${share(amountOf(p.name))}${noteOf(p.name)}`;
         },
       },
       aria: { enabled: true, label: { description: cf.per_hundred ?? "Répartition des revenus et des dépenses." } },
@@ -147,6 +169,7 @@
     if (name === CENTER) return openOperations(range);
     const n = cf.nodes[Number(name.slice(1))];
     if (!n || n.kind === "left" || n.kind === "deficit") return;
+    if (n.kind === "from_co_holders" || n.kind === "to_co_holders") return openOperations({ ...range, category: "interne" });
     if (n.keys.length === 1) openOperations({ ...range, category: n.keys[0] });
     else openOperations(range);
   }
@@ -171,6 +194,9 @@
     {#if cf.per_hundred}<p class="lead" data-discreet-off>{cf.per_hundred}</p>{/if}
     {#if period === "year"}<p class="muted small">Du {date(cf.from)} au {date(cf.to)}.</p>{/if}
     <Chart {option} {height} {onClick} />
+    {#if unclassified > 0}
+      <p class="muted small">Dont <b>{money0(unclassified)}</b> de rentrées pas encore classées, comptées dans « Autres revenus » : <button class="link" onclick={() => openOperations({ from: cf!.from, to: cf!.to, uncategorized: true })}>les classer</button>.</p>
+    {/if}
     <p class="muted small">Clique sur un flux pour voir ses opérations.</p>
   {/if}
 </section>
@@ -181,4 +207,5 @@
   .muted { color: var(--text-secondary); margin: 4px 0; }
   .small { font-size: 13px; }
   .error { color: var(--bad); }
+  .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
 </style>

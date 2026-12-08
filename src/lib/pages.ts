@@ -78,7 +78,7 @@ export const SECTIONS: Section[] = [
     icon: "objectifs",
     question: "Ce que ton épargne te permettra demain.",
     subs: [
-      { tab: "plan", label: "Mon plan d'épargne", question: "Tes projets, dans quel ordre épargner, et quand tu pourrais vivre de ton patrimoine.", keywords: "fire indépendance financière projet projets voyage voiture apport travaux mariage objectif épargne précaution matelas taux de retrait règle des 4 % hypothèses dépenses visées" },
+      { tab: "plan", label: "Mon plan d'épargne", question: "Tes projets, dans quel ordre épargner, et quand tu pourrais vivre de ton patrimoine.", keywords: "mes projets enveloppes dépenses qui reviennent trajectoire fire indépendance financière projet projets voyage voiture apport travaux mariage objectif épargne précaution matelas taux de retrait règle des 4 % hypothèses dépenses visées" },
       { tab: "projections", label: "Projections", question: "Ce que deviendrait ton patrimoine selon différents scénarios.", keywords: "scénarios simulation avenir inflation rendement volatilité hypothèses comparer variante" },
       { tab: "retraite", label: "Ma retraite", question: "Ce que tu toucheras de ta retraite obligatoire et à quel âge, ou ta pension si tu la touches déjà.", keywords: "pension retraité trimestres relevé de carrière info-retraite agirc arrco âge de départ taux plein" },
     ],

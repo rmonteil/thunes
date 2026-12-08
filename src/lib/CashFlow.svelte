@@ -77,11 +77,10 @@
   async function load() {
     try {
       const r = range();
-      [ov, ind, standing, pace] = await Promise.all([
+      [ov, ind, standing] = await Promise.all([
         api.operationsOverview(scope, { ...r, limit: 0 }),
         api.financeIndicators(scope),
         api.standingOverview().catch(() => null),
-        api.spendingPace(scope).catch(() => null),
       ]);
       error = "";
     } catch (e) {
@@ -171,6 +170,19 @@
       .map((s) => ({ key: s.key, label: keyLabel(s.key), real: Math.round(-s.total_cents / months) }));
   const plannedTotal = $derived(Object.values(planned.exp).reduce((a, b) => a + (b ?? 0), 0));
   const hasPlan = $derived(plannedTotal > 0 || planned.income > 0);
+  /** Some spending falls on items without a planned amount: the « prévu » total does not cover them. */
+  const unplannedSpent = $derived(plannedTotal > 0 && rows.some((r) => r.plan === null && r.real > 0));
+  // Spending pace: always the current month; the budgeted items are measured apart.
+  const budgetedKinds = $derived(
+    (Object.keys(planned.exp) as ExpenseKind[]).filter((k) => (planned.exp[k] ?? 0) > 0).sort(),
+  );
+  $effect(() => {
+    const kinds = budgetedKinds;
+    void [JSON.stringify(scope), version, kinds.join()];
+    let stale = false;
+    api.spendingPace(scope, kinds).then((p) => { if (!stale) pace = p; }).catch(() => { if (!stale) pace = null; });
+    return () => { stale = true; };
+  });
 
   /** Average actual spending per month and per category, shown next to the target while editing. */
   const realByKind = $derived.by(() => {
@@ -255,8 +267,10 @@
 
   const monthName = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "long" });
   const paceDiff = $derived(pace && !pace.previous_empty ? pace.spent_cents - pace.previous_same_day_cents : null);
-  /** Budget left for the month (planned spending minus what is already spent). */
-  const paceLeft = $derived(pace && plannedTotal > 0 ? plannedTotal - pace.spent_cents : null);
+  /** The budget covers only some items: compare it with the spending on those items only. */
+  const paceBudgeted = $derived(!!pace && plannedTotal > 0 && pace.budgeted.length > 0 && pace.budgeted_spent_cents !== pace.spent_cents);
+  /** Budget left for the month (planned spending minus what is already spent on the budgeted items). */
+  const paceLeft = $derived(pace && plannedTotal > 0 ? plannedTotal - (pace.budgeted.length ? pace.budgeted_spent_cents : pace.spent_cents) : null);
   const paceOption = $derived.by(() => {
     if (!pace) return {};
     const p = pace;
@@ -283,6 +297,15 @@
         itemStyle: { color: cssVar("var(--text-muted)") },
         data: p.previous.map((v) => v / 100),
       });
+    if (paceBudgeted)
+      series.push({
+        name: "dont postes budgétés",
+        type: "line",
+        symbol: "none",
+        lineStyle: { width: 2, color: cssVar("var(--good)") },
+        itemStyle: { color: cssVar("var(--good)") },
+        data: p.budgeted.map((v) => v / 100),
+      });
     if (plannedTotal > 0)
       series.push({
         name: "Rythme du budget",
@@ -295,7 +318,8 @@
     return {
       animation: false,
       legend: { top: 0, left: 0, textStyle: { color: cssVar("var(--text-secondary)") }, itemWidth: 14, itemHeight: 8 },
-      grid: { left: 8, right: 48, top: 32, bottom: 4, containLabel: true },
+      // Four series: the legend takes two lines.
+      grid: { left: 8, right: 48, top: series.length > 3 ? 56 : 32, bottom: 4, containLabel: true },
       tooltip: {
         trigger: "axis",
         ...tooltip(),
@@ -468,7 +492,7 @@
       </div>
       <div class="card kpi">
         <span class="muted">Dépenses</span><b>{money0(ov.avg_expense_cents)}</b>
-        <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{plannedTotal ? ` · prévu ${money0(plannedTotal)}` : ""}</span>
+        <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{plannedTotal ? ` · prévu ${money0(plannedTotal)}${unplannedSpent ? " sur les postes budgétés" : ""}` : ""}</span>
       </div>
       <div class="card kpi">
         <span class="muted">Épargne <Help entry={GLOSSARY.epargne_periode} /></span><b class:pos={net > 0} class:neg={net < 0}>{money0(net)}</b>
@@ -495,7 +519,7 @@
             {#if paceLeft !== null}
               <div><span class="muted small">{paceLeft >= 0 ? "Reste à dépenser ce mois-ci" : "Budget du mois dépassé de"}</span>
                 <b class:neg={paceLeft < 0}>{money0(Math.abs(paceLeft))}</b>
-                <span class="muted small">sur {money0(plannedTotal)} prévus</span></div>
+                <span class="muted small">{#if paceBudgeted}sur les postes budgétés : {money0(pace.budgeted_spent_cents)} dépensés sur {money0(plannedTotal)} prévus{:else}sur {money0(plannedTotal)} prévus{/if}</span></div>
             {/if}
             {#if paceDiff !== null}
               <div><span class="muted small">Mois dernier à la même date</span><b>{money0(pace.previous_same_day_cents)}</b>

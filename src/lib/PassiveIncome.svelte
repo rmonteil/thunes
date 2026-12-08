@@ -176,7 +176,7 @@
         <p class="muted small">Rien sur cette période.</p>
       {/if}
       <p class="muted small">
-        {#if mode === "mois"}Intérêts acquis chaque mois (ta banque les verse le 31 décembre), loyers et dividendes à leur date d'encaissement.
+        {#if mode === "mois"}Intérêts acquis chaque mois (ajoutés à tes livrets le 31 décembre), loyers et dividendes à leur date d'encaissement.
         {:else if mode === "annees"}Barre plus claire : l'année en cours, estimée jusqu'au 31 décembre.
           {#if r.years.some((y) => y.interest_from_bank)} Intérêts repris du relevé de fin d'année quand il est là.{/if}
           {#if r.years.some((y) => y.partial)} Les années incomplètes ne comptent que depuis le premier solde connu.{/if}
@@ -201,7 +201,8 @@
                     <span class="cal-kind {u.kind}">{UPCOMING_KIND[u.kind]}</span>
                     <span class="cal-label">{#if u.account_id !== null}<button class="linklike" onclick={() => openAccount(u.account_id!)}>{u.label}</button>{:else}{u.label}{/if}
                       {#if u.monthly}<span class="muted small"> · puis chaque mois</span>{/if}
-                      {#if u.kind === "interest" && u.account_id === null}<span class="muted small"> · détail dans « Intérêts des livrets »</span>{/if}</span>
+                      {#if u.kind === "interest" && u.account_id === null}<span class="muted small"> · détail dans « Intérêts des livrets »</span>{/if}
+                      {#if u.kind === "interest" && r.livrets.some((l) => l.tax_rate > 0)}<span class="muted small"> · après la flat tax des livrets imposés</span>{/if}</span>
                     <span class="num">{u.kind === "interest" ? "≈ " : ""}{money0(u.amount_cents)}</span>
                   </li>
                 {/each}
@@ -216,7 +217,7 @@
       <section class="card">
         <div class="card-head">
           <h3>Intérêts des livrets <Help entry={PASSIVE_HELP.quinzaine} /></h3>
-          <span class="muted small">versés le 31 décembre · prochaine quinzaine le {date(r.next_quinzaine)}</span>
+          <span class="muted small">ajoutés au livret le 31 décembre · prochaine quinzaine le {date(r.next_quinzaine)}</span>
         </div>
         <table>
           <thead>

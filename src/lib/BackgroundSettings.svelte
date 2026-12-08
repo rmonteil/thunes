@@ -219,7 +219,7 @@
   .block { display: block; margin-top: 2px; }
   .small { font-size: 12px; }
   .muted { color: var(--text-secondary); }
-  .inline { display: inline-block; width: auto; height: auto; min-height: 0; padding: 1px 4px; font-size: 12px; line-height: 1.4; vertical-align: baseline; }
+  .inline { display: inline-block; width: auto; height: auto; min-height: 0; padding: 1px 22px 1px 6px; background-position: right 4px center; font-size: 12px; line-height: 1.4; vertical-align: baseline; }
   .explain { font-size: 13px; color: var(--text-secondary); background: var(--surface-2, transparent); border-left: 3px solid var(--border); padding: 8px 12px; }
   .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
 </style>

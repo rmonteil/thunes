@@ -1184,9 +1184,14 @@ fn demo_positions(s: &Store, pea: i64, today: NaiveDate) -> crate::Result<()> {
         s.delete_valuation(v.id)?;
     }
     s.refresh_positions_value(pea, today)?;
-    let msci: Vec<(NaiveDate, f64)> = (0..=40u32)
+    // Back to before the first crypto purchase (2020), so that every deposit
+    // compared with the MSCI World has a price, as with the real download.
+    let first = NaiveDate::from_ymd_opt(2019, 12, 1).expect("date");
+    let span = ((today.year() - first.year()) * 12 + today.month() as i32 - first.month() as i32)
+        .max(40) as u32;
+    let msci: Vec<(NaiveDate, f64)> = (0..=span)
         .map(|m| {
-            let date = today.checked_sub_months(Months::new(40 - m)).unwrap();
+            let date = today.checked_sub_months(Months::new(span - m)).unwrap();
             (
                 date,
                 80.0 * 1.009f64.powi(m as i32) * (1.0 + (m as f64 * 0.9).sin() * 0.03),
