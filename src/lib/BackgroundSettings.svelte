@@ -9,6 +9,7 @@
   import { openTodo } from "./nav.svelte";
   import { appVersion } from "./version.svelte";
   import { check, install, update } from "./update.svelte";
+  import { os, osName, updateInstallNote } from "./platform";
 
   const FAMILIES: { id: ReminderFamily; label: string; detail: string }[] = [
     { id: "echeances", label: "Échéances fiscales", detail: "Versement PER avant le 31 décembre, déclaration de revenus et des cryptos, URSSAF, TVA, nouvel avis d'impôt, 5 ans d'un PEA et 8 ans d'une assurance vie." },
@@ -46,7 +47,9 @@
     try {
       view = await api.setBackgroundSettings({ ...view.prefs, ...change });
       if (change.tray && !view.tray_available) {
-        error = "L'icône n'a pas pu être créée : la bibliothèque AppIndicator manque. Sous Ubuntu : sudo apt install libayatana-appindicator3-1, puis relance Thunes.";
+        error = os === "linux"
+          ? "L'icône n'a pas pu être créée : la bibliothèque AppIndicator manque. Sous Ubuntu : sudo apt install libayatana-appindicator3-1, puis relance Thunes."
+          : "L'icône n'a pas pu être créée : relance Thunes pour réessayer.";
       }
     } catch (e) {
       error = errorMessage(e);
@@ -70,7 +73,7 @@
     note = "";
     try {
       await api.testReminder();
-      note = "Notification envoyée. Si rien n'apparaît, vérifie que les notifications de Thunes sont autorisées dans les paramètres d'Ubuntu (Notifications).";
+      note = `Notification envoyée. Si rien n'apparaît, vérifie que les notifications de Thunes sont autorisées dans les paramètres ${os === "macos" ? "Système de macOS (Notifications)" : `de ${osName} (Notifications)`}.`;
     } catch (e) {
       error = errorMessage(e);
     }
@@ -196,7 +199,7 @@
     {/if}
   </div>
   {#if update.available && !update.installing}
-    <p class="muted small">Ubuntu te demandera ton mot de passe de session, puis Thunes redémarre (il faudra rouvrir ton coffre).</p>
+    <p class="muted small">{updateInstallNote}</p>
   {/if}
   {#if update.note}<p class="ok small">{update.note}</p>{/if}
   {#if update.error}<p class="error small">{update.error}</p>{/if}

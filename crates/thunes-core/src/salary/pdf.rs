@@ -100,9 +100,9 @@ pub fn read_lines_with(bytes: &[u8], words: &[&str], min_hits: usize) -> Result<
     }
 }
 
-fn missing_message(packages: &str) -> String {
+fn missing_message(how: &str) -> String {
     format!(
-        "Pour lire les scans et les photos, Thunes utilise la reconnaissance de texte de ton ordinateur (rien ne part sur Internet) : installe-la avec « sudo apt install {packages} », puis réessaie. Tu peux aussi saisir les montants à la main."
+        "Pour lire les scans et les photos, Thunes utilise la reconnaissance de texte de ton ordinateur (rien ne part sur Internet) : {how}, puis réessaie. Tu peux aussi saisir les montants à la main."
     )
 }
 
@@ -142,7 +142,13 @@ pub fn parse(bytes: &[u8], persons: &[(i64, String)]) -> Result<Vec<PayslipDraft
             drop_misread(&mut d);
             d.notes.insert(0, "Bulletin lu par reconnaissance de texte (scan ou photo) : vérifie chaque montant avec le document.".into());
             if !ocr::french_installed() {
-                d.notes.insert(1, "Lecture faite sans le français (accents) : installe « tesseract-ocr-fra » pour une meilleure lecture.".into());
+                d.notes.insert(
+                    1,
+                    format!(
+                        "Lecture faite sans le français (accents) : {} pour une meilleure lecture.",
+                        ocr::french_hint()
+                    ),
+                );
             }
         }
         drafts.push(d);

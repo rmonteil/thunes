@@ -1044,6 +1044,14 @@ pub fn run() {
             assistant::assistant_accounts,
             assistant::assistant_test,
         ])
-        .run(tauri::generate_context!())
-        .expect("erreur au lancement de Thunes");
+        .build(tauri::generate_context!())
+        .expect("erreur au lancement de Thunes")
+        .run(|_app, _event| {
+            // macOS : un clic sur l'icône du Dock rouvre la fenêtre cachée
+            // (fermée avec Thunes qui continue dans la barre des menus).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                background::show_window(_app);
+            }
+        });
 }

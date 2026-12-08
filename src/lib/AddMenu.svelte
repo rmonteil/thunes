@@ -6,6 +6,7 @@
   import { INVESTMENT_KINDS, KIND_LABELS } from "./format";
   import { uses, type Usage } from "./usages.svelte";
   import { go, importFiles, openAccount, openGift, openImport, openFreelance, openNewPerson, openPayslipForm, openProjectForm, openProvisionForm, openTaxNotice } from "./nav.svelte";
+  import { shortcut } from "./platform";
 
   type Action = "add-account" | "add-property";
   let { onClose, onAction, accounts = [] }: { onClose: () => void; onAction: (a: Action) => void; accounts?: Account[] } = $props();
@@ -125,7 +126,7 @@
           <span class="where small">→ {e.where}</span>
         </button>
       {/each}
-      {#if !shown.length}<p class="muted">Rien ne correspond. Essaie un autre mot, ou cherche partout avec Ctrl+K.</p>{/if}
+      {#if !shown.length}<p class="muted">Rien ne correspond. Essaie un autre mot, ou cherche partout avec {shortcut("Ctrl+K")}.</p>{/if}
     </div>
     <button class="drop" onclick={() => picker?.click()}>
       <strong>Ou dépose un fichier n'importe où dans la fenêtre</strong>

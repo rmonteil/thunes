@@ -1,8 +1,12 @@
 name: Publication
 
 # Chaque nouvelle version fusionnée sur main (numéro de tauri.conf.json pas
-# encore publié) est construite, signée et publiée sur GitHub Releases avec
-# le fichier latest.json que lit la mise à jour intégrée de Thunes.
+# encore publié) est construite pour Linux (.deb), macOS (.dmg, Intel et Apple
+# Silicon) et Windows (installeur .exe), signée pour la mise à jour intégrée et
+# publiée sur GitHub Releases avec le fichier latest.json que lit Thunes.
+#
+# Les versions macOS et Windows ne sont pas signées par Apple ni Microsoft
+# (comptes payants) : voir « Installer Thunes » dans le README.
 #
 # Secrets nécessaires (Settings › Secrets and variables › Actions) :
 # - TAURI_SIGNING_PRIVATE_KEY : clé privée de signature des mises à jour ;
@@ -11,6 +15,9 @@ name: Publication
 # - variable RELEASES_REPO (ex. rmonteil/thunes-versions) et secret
 #   RELEASES_TOKEN (jeton avec l'accès « Contents: write » sur ce dépôt).
 # Sans clé, la publication est simplement sautée (rien ne casse).
+#
+# Linux reste prioritaire : si la construction macOS ou Windows échoue, la
+# version sort quand même pour Linux (et pour le système qui a réussi).
 
 on:
   push:
@@ -24,11 +31,16 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  REPO: ${{ vars.RELEASES_REPO || github.repository }}
+
 jobs:
-  publish:
+  version:
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      skip: ${{ steps.v.outputs.skip }}
     env:
-      REPO: ${{ vars.RELEASES_REPO || github.repository }}
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
       HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
@@ -47,52 +59,132 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
+
+  build:
+    needs: version
+    if: needs.version.outputs.skip == 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-24.04
+            args: --bundles deb
+          - name: macos
+            os: macos-latest
+            args: --target universal-apple-darwin --bundles app,dmg
+          - name: windows
+            os: windows-latest
+            args: --bundles nsis
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
       - name: Dépendances système Tauri
-        if: steps.v.outputs.skip == 'false'
+        if: matrix.name == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.v.outputs.skip == 'false'
+        with:
+          targets: ${{ matrix.name == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@v2
-        if: steps.v.outputs.skip == 'false'
+        with:
+          key: ${{ matrix.name }}
       - uses: pnpm/action-setup@v4
-        if: steps.v.outputs.skip == 'false'
         with:
           version: 10
       - uses: actions/setup-node@v4
-        if: steps.v.outputs.skip == 'false'
         with:
           node-version: 22
           cache: pnpm
-      - name: Construction et signature du .deb
-        if: steps.v.outputs.skip == 'false'
+      - name: Construction et signature
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           pnpm install --frozen-lockfile
-          pnpm tauri build --bundles deb
-      - name: Publication sur GitHub Releases
-        if: steps.v.outputs.skip == 'false'
+          pnpm tauri build ${{ matrix.args }}
+      - name: Fichiers à publier
         env:
-          VERSION: ${{ steps.v.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          DEB="Thunes_${VERSION}_amd64.deb"
-          DIR=target/release/bundle/deb
-          test -f "$DIR/$DEB" && test -f "$DIR/$DEB.sig"
+          mkdir out
+          case "${{ matrix.name }}" in
+            linux)
+              DIR=target/release/bundle/deb
+              cp "$DIR/Thunes_${VERSION}_amd64.deb" "$DIR/Thunes_${VERSION}_amd64.deb.sig" out/ ;;
+            macos)
+              DIR=target/universal-apple-darwin/release/bundle
+              cp "$DIR"/dmg/*.dmg "out/Thunes_${VERSION}_universal.dmg"
+              # Archive de mise à jour (l'app compressée) et sa signature.
+              cp "$DIR"/macos/*.app.tar.gz "out/Thunes_${VERSION}_universal.app.tar.gz"
+              cp "$DIR"/macos/*.app.tar.gz.sig "out/Thunes_${VERSION}_universal.app.tar.gz.sig" ;;
+            windows)
+              DIR=target/release/bundle/nsis
+              cp "$DIR"/*-setup.exe "out/Thunes_${VERSION}_x64-setup.exe"
+              cp "$DIR"/*-setup.exe.sig "out/Thunes_${VERSION}_x64-setup.exe.sig" ;;
+          esac
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thunes-${{ matrix.name }}
+          path: out/*
+          retention-days: 7
+
+  publish:
+    needs: [version, build]
+    # Publie dès que la version Linux est prête, même si macOS ou Windows a échoué.
+    if: always() && needs.version.outputs.skip == 'false'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          pattern: thunes-*
+          merge-multiple: true
+      - name: Publication sur GitHub Releases
+        run: |
+          ls -l out
+          test -f "out/Thunes_${VERSION}_amd64.deb" || { echo "::error::La version Linux manque : rien n'est publié."; exit 1; }
           # Nouveautés : titre de la PR fusionnée (ou du dernier commit).
           NOTES=$(git log -1 --format=%b | sed -n '1p')
           [ -n "$NOTES" ] || NOTES=$(git log -1 --format=%s)
-          URL="https://github.com/$REPO/releases/download/v$VERSION/$DEB"
-          SIG=$(cat "$DIR/$DEB.sig")
+          BASE="https://github.com/$REPO/releases/download/v$VERSION"
+          entry() { jq -n --arg url "$BASE/$1" --arg sig "$(cat "out/$1.sig")" '{url: $url, signature: $sig}'; }
+          PLATFORMS=$(jq -n \
+            --argjson deb "$(entry "Thunes_${VERSION}_amd64.deb")" \
+            '{"linux-x86_64-deb": $deb, "linux-x86_64": $deb}')
+          FILES=("out/Thunes_${VERSION}_amd64.deb")
+          MAC="Thunes_${VERSION}_universal.app.tar.gz"
+          if [ -f "out/$MAC" ]; then
+            PLATFORMS=$(jq --argjson e "$(entry "$MAC")" \
+              '. + {"darwin-aarch64-app": $e, "darwin-aarch64": $e, "darwin-x86_64-app": $e, "darwin-x86_64": $e}' <<< "$PLATFORMS")
+            FILES+=("out/Thunes_${VERSION}_universal.dmg" "out/$MAC")
+          else
+            echo "::warning::Pas de version macOS pour $VERSION."
+          fi
+          WIN="Thunes_${VERSION}_x64-setup.exe"
+          if [ -f "out/$WIN" ]; then
+            PLATFORMS=$(jq --argjson e "$(entry "$WIN")" \
+              '. + {"windows-x86_64-nsis": $e, "windows-x86_64": $e}' <<< "$PLATFORMS")
+            FILES+=("out/$WIN")
+          else
+            echo "::warning::Pas de version Windows pour $VERSION."
+          fi
           jq -n --arg v "$VERSION" --arg n "$NOTES" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --arg url "$URL" --arg sig "$SIG" \
-            '{version: $v, notes: $n, pub_date: $d, platforms: {
-               "linux-x86_64-deb": {url: $url, signature: $sig},
-               "linux-x86_64": {url: $url, signature: $sig}}}' > latest.json
+            --argjson p "$PLATFORMS" '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > latest.json
           cat latest.json
+          BODY=$(printf '%s\n\n%s\n' "$NOTES" "$(cat .github/release-install.md)")
           TARGET=()
           [ "$REPO" = "$GITHUB_REPOSITORY" ] && TARGET=(--target "$GITHUB_SHA")
-          gh release create "v$VERSION" "$DIR/$DEB" "$DIR/$DEB.sig" latest.json \
-            --repo "$REPO" "${TARGET[@]}" --title "Thunes $VERSION" --notes "$NOTES"
+          gh release create "v$VERSION" "${FILES[@]}" out/*.sig latest.json \
+            --repo "$REPO" "${TARGET[@]}" --title "Thunes $VERSION" --notes "$BODY"

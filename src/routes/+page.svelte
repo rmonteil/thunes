@@ -40,6 +40,7 @@
   import { appVersion, loadVersion } from "$lib/version.svelte";
   import { onImportSaved } from "$lib/imports.svelte";
   import { assistant, loadAssistant, resetAssistant } from "$lib/assistant.svelte";
+  import { shortcut } from "$lib/platform";
 
   loadVersion();
 
@@ -288,7 +289,7 @@
   // Mode discret : montants masqués partout (œil en haut à droite, Ctrl+Maj+M).
   async function switchDiscreet() {
     await toggleDiscreet();
-    notify(discreet.on ? "Montants masqués (Ctrl+Maj+M pour les revoir)" : "Montants affichés", 2500);
+    notify(discreet.on ? `Montants masqués (${shortcut("Ctrl+Maj+M")} pour les revoir)` : "Montants affichés", 2500);
   }
 
   function paletteAction(a: string) {
@@ -457,7 +458,7 @@
           {/if}
           <UpdateNotice />
           <button class="btn ghost eye" class:on={discreet.on} onclick={switchDiscreet} aria-pressed={discreet.on}
-            title={discreet.on ? "Montrer les montants (Ctrl+Maj+M)" : "Masquer les montants, pour montrer l'écran sans les dévoiler (Ctrl+Maj+M)"}
+            title={discreet.on ? `Montrer les montants (${shortcut("Ctrl+Maj+M")})` : `Masquer les montants, pour montrer l'écran sans les dévoiler (${shortcut("Ctrl+Maj+M")})`}
             aria-label={discreet.on ? "Montrer les montants" : "Masquer les montants"}><Icon name={discreet.on ? "eye-off" : "eye"} size={18} /></button>
           <TodoButton />
           <button class="btn primary" onclick={() => (addMenu = true)} title="Ajouter un compte, un bulletin, un relevé, une donation… (Ctrl+N)">+ Ajouter</button>

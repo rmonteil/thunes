@@ -7,7 +7,9 @@
 //! l'utilisateur sur « Mettre à jour et redémarrer » (`update_install`).
 //!
 //! Sous Ubuntu, le paquet .deb est installé par `dpkg -i` via `pkexec` : Ubuntu
-//! demande le mot de passe de session. La signature (minisign) est vérifiée
+//! demande le mot de passe de session. Sous Windows, l'installeur NSIS (pour
+//! l'utilisateur seul, sans droits d'administrateur) se lance en mode
+//! « passif » et relance Thunes. Sous macOS, l'app (.app) est remplacée sur place. La signature (minisign) est vérifiée
 //! avant toute installation avec la clé publique de `tauri.conf.json`.
 
 use std::sync::Mutex;
@@ -65,7 +67,11 @@ pub async fn update_check(
 ) -> Result<UpdateCheck> {
     let current = app.package_info().version.to_string();
     if !manual && !bg.prefs().check_updates {
-        return Ok(UpdateCheck { current, available: None, disabled: true });
+        return Ok(UpdateCheck {
+            current,
+            available: None,
+            disabled: true,
+        });
     }
     let found = app
         .updater_builder()
@@ -86,7 +92,11 @@ pub async fn update_check(
         date: u.date.map(|d| d.to_string()),
     });
     *updates.pending.lock().expect("verrou empoisonné") = found;
-    Ok(UpdateCheck { current, available, disabled: false })
+    Ok(UpdateCheck {
+        current,
+        available,
+        disabled: false,
+    })
 }
 
 /// Télécharge, vérifie la signature, installe puis redémarre Thunes.
@@ -98,7 +108,9 @@ pub async fn update_install(app: AppHandle, updates: State<'_, Updates>) -> Resu
         .lock()
         .expect("verrou empoisonné")
         .clone()
-        .ok_or_else(|| Error::Invalid("Aucune mise à jour en attente : vérifie à nouveau.".into()))?;
+        .ok_or_else(|| {
+            Error::Invalid("Aucune mise à jour en attente : vérifie à nouveau.".into())
+        })?;
     if updates.installing.swap(true, Ordering::SeqCst) {
         return Err(Error::Invalid("La mise à jour est déjà en cours.".into()));
     }
@@ -116,8 +128,12 @@ pub async fn update_install(app: AppHandle, updates: State<'_, Updates>) -> Resu
     updates.installing.store(false, Ordering::SeqCst);
     result.map_err(|e| match e {
         tauri_plugin_updater::Error::PackageInstallFailed => Error::Invalid(
-            "L'installation n'a pas abouti (mot de passe refusé ou fenêtre fermée). Ta version actuelle est intacte : tu peux réessayer."
-                .into(),
+            if cfg!(target_os = "linux") {
+                "L'installation n'a pas abouti (mot de passe refusé ou fenêtre fermée). Ta version actuelle est intacte : tu peux réessayer."
+            } else {
+                "L'installation n'a pas abouti. Ta version actuelle est intacte : tu peux réessayer."
+            }
+            .into(),
         ),
         e => err(e),
     })?;

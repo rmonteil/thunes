@@ -327,23 +327,45 @@ fn notify(app: &AppHandle, title: &str, body: &str, open_gaps: bool) {
     };
     std::thread::spawn(move || {
         let mut n = notify_rust::Notification::new();
-        n.appname("Thunes")
-            .summary(&title)
-            .body(&body)
-            .icon("thunes")
-            .action("default", "Ouvrir Thunes");
+        n.appname("Thunes").summary(&title).body(&body);
+        // Linux : un clic sur la notification rouvre Thunes.
         #[cfg(all(unix, not(target_os = "macos")))]
-        n.hint(notify_rust::Hint::DesktopEntry("Thunes".into()));
-        match n.show() {
-            Ok(handle) => handle.wait_for_action(|action| {
-                if action == "default" {
-                    show_window(&app);
-                    if open_gaps {
-                        let _ = app.emit("open-gaps", ());
+        {
+            n.icon("thunes")
+                .action("default", "Ouvrir Thunes")
+                .hint(notify_rust::Hint::DesktopEntry("Thunes".into()));
+            match n.show() {
+                Ok(handle) => handle.wait_for_action(|action| {
+                    if action == "default" {
+                        show_window(&app);
+                        if open_gaps {
+                            let _ = app.emit("open-gaps", ());
+                        }
                     }
-                }
-            }),
-            Err(e) => eprintln!("Thunes : notification impossible ({e})"),
+                }),
+                Err(e) => eprintln!("Thunes : notification impossible ({e})"),
+            }
+        }
+        // macOS et Windows : la notification porte le nom et l'icône de Thunes
+        // (identifiant de l'app) ; le clic ouvre Thunes sans aller plus loin.
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        {
+            let _ = open_gaps;
+            #[cfg(target_os = "macos")]
+            {
+                static APP: std::sync::Once = std::sync::Once::new();
+                let id = app.config().identifier.clone();
+                APP.call_once(|| {
+                    if !cfg!(debug_assertions) {
+                        let _ = notify_rust::set_application(&id);
+                    }
+                });
+            }
+            #[cfg(windows)]
+            n.app_id(&app.config().identifier);
+            if let Err(e) = n.show() {
+                eprintln!("Thunes : notification impossible ({e})");
+            }
         }
     });
 }

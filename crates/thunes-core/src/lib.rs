@@ -42,6 +42,7 @@ pub mod salary;
 pub mod securities;
 pub mod standing;
 pub mod store;
+pub mod system;
 pub mod transmission;
 pub mod vault;
 pub mod vaults;

@@ -31,6 +31,11 @@ base64 = "0.22"
 # Bilan patrimonial : PDF écrit directement (polices standard, aucune police embarquée)
 pdf-writer = "0.15"
 
+# Windows n'a pas OpenSSL : SQLCipher l'embarque (macOS utilise CommonCrypto,
+# Linux l'OpenSSL du système). Le format du coffre est le même partout.
+[target.'cfg(windows)'.dependencies]
+rusqlite = { version = "0.43", features = ["bundled-sqlcipher-vendored-openssl"] }
+
 [dev-dependencies]
 serde_json = "1"
 tempfile = "3"

@@ -26,10 +26,7 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(240);
 const STATUS_TIMEOUT: Duration = Duration::from_secs(20);
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
+    thunes_core::system::home()
 }
 
 /// Dossiers où chercher les programmes : le PATH, plus les dossiers des
@@ -37,9 +34,7 @@ fn home() -> PathBuf {
 /// `~/.local/bin` dans son PATH).
 fn search_dirs() -> Vec<PathBuf> {
     let h = home();
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = thunes_core::system::path_dirs();
     for d in [
         h.join(".local/bin"),
         h.join(".claude/local"),
@@ -55,6 +50,8 @@ fn search_dirs() -> Vec<PathBuf> {
     ] {
         dirs.push(d);
     }
+    // npm sous Windows (%APPDATA%\npm), Homebrew sous macOS…
+    dirs.extend(thunes_core::system::common_dirs());
     // Node installé avec nvm : ~/.nvm/versions/node/<version>/bin
     if let Ok(rd) = std::fs::read_dir(h.join(".nvm/versions/node")) {
         let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("bin")).collect();
@@ -75,11 +72,7 @@ fn program(kind: EngineKind) -> &'static str {
 
 /// Chemin du programme, s'il est installé.
 pub fn find(kind: EngineKind) -> Option<PathBuf> {
-    let name = program(kind);
-    search_dirs()
-        .into_iter()
-        .map(|d| d.join(name))
-        .find(|p| p.is_file())
+    thunes_core::system::find_in(search_dirs(), program(kind))
 }
 
 /// Dossier de travail privé (droits 700) : la réponse de Codex y est écrite le
@@ -107,6 +100,7 @@ fn command(path: &Path) -> Command {
     let mut dirs = vec![path.parent().map(Path::to_path_buf).unwrap_or_default()];
     dirs.extend(search_dirs());
     let mut c = Command::new(path);
+    thunes_core::system::hide_console(&mut c);
     if let Ok(p) = std::env::join_paths(dirs) {
         c.env("PATH", p);
     }
