@@ -1032,6 +1032,23 @@ export interface RecapLine {
   planned_cents: number | null;
   unusual: boolean;
 }
+/** Engine `thunes_core::cash_flow`: income → spending and savings, for the sankey. */
+export interface CashFlowNode {
+  side: "in" | "out";
+  kind: "category" | "other_income" | "other_expenses" | "savings" | "withdrawn" | "left" | "deficit";
+  keys: string[];
+  amount_cents: number;
+}
+export interface CashFlow {
+  from: string;
+  to: string;
+  income_cents: number;
+  expense_cents: number;
+  savings_cents: number;
+  nodes: CashFlowNode[];
+  per_hundred: string | null;
+}
+
 export interface MonthlyRecap {
   month: string;
   label: string;
@@ -2279,6 +2296,8 @@ export const api = {
     invoke<number>("save_category_rule", { rule, index, reclassify }),
   financeIndicators: (scope: Scope | null = null) => invoke<Indicators>("finance_indicators", { scope }),
   monthlyRecap: (scope: Scope | null = null, month: string | null = null) => invoke<MonthlyRecap>("monthly_recap", { scope, month }),
+  /** Where the money went over a month (or its calendar year with `year`): sankey of Bilan du mois. */
+  cashFlow: (scope: Scope | null, month: string, year: boolean) => invoke<CashFlow>("cash_flow", { scope, month, year }),
   passiveIncome: (scope: Scope | null = null) => invoke<PassiveReport>("passive_income", { scope }),
   dataGaps: () => invoke<GapsReport>("data_gaps"),
   dismissDataGap: (id: string, dismissed: boolean) => invoke<void>("dismiss_data_gap", { id, dismissed }),

@@ -117,3 +117,37 @@ pub fn monthly_recap(
     }
     state.with_reader(|s| recap_for(s, &scope, month, today))
 }
+
+/// Where the money went (sankey of Budget › Bilan du mois), over the month
+/// (« 2026-11 ») or, with `year`, over that month's calendar year, up to today.
+#[tauri::command(async)]
+pub fn cash_flow(
+    state: State<'_, AppState>,
+    scope: Option<Scope>,
+    month: String,
+    year: bool,
+) -> Result<thunes_core::cash_flow::CashFlow> {
+    let scope = scope.unwrap_or_default();
+    let today = Local::now().date_naive();
+    let m = recap::parse_month(&month)
+        .ok_or_else(|| Error::Invalid(format!("mois invalide : {month}")))?;
+    let (from, to) = if year {
+        let first = NaiveDate::from_ymd_opt(m.year(), 1, 1).unwrap_or(m);
+        let last = NaiveDate::from_ymd_opt(m.year(), 12, 31).unwrap_or(m);
+        (first, last.min(today))
+    } else {
+        (recap::first_day(m), recap::last_day(m).min(today))
+    };
+    state.with_reader(|s| {
+        let rows = s.operation_rows_shared()?;
+        let profile = s.finance_profile()?;
+        let weights = s.owner_shares(&scope)?;
+        Ok(thunes_core::cash_flow::cash_flow(
+            &rows,
+            &profile.category_rules,
+            &weights,
+            from,
+            to,
+        ))
+    })
+}

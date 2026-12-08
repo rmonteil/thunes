@@ -3,6 +3,7 @@
   // income, savings) and what is out of the ordinary. No computation here: everything comes
   // from the `thunes_core::recap` engine, which reuses the Budget and Patrimoine figures.
   import { api, errorMessage, type MonthlyRecap, type RecapLine, type Scope } from "./api";
+  import CashFlowSankey from "./CashFlowSankey.svelte";
   import Help from "./Help.svelte";
   import { RECAP_HELP } from "./help";
   import { keyLabel } from "./financeLabels";
@@ -144,6 +145,10 @@
         </div>
       {/if}
     </section>
+
+    {#if f}
+      <CashFlowSankey {scope} month={r.month} {version} />
+    {/if}
 
     {#if f}
       <section class="grid2">

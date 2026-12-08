@@ -1615,6 +1615,12 @@ export const RECAP_HELP = {
     example: "Train : 50 € par mois d'habitude, 200 € ce mois-ci → signalé. Courses : 400 € d'habitude, 700 € ce mois-ci → poste en hausse.",
     where: "Il faut au moins 2 mois d'opérations avant le mois du bilan pour juger de l'habitude.",
   },
+  flow: {
+    title: "Où va ton argent",
+    text: "À gauche, ce qui est entré sur tes comptes (salaire, factures, loyers, dividendes…) ; à droite, où c'est parti : tes dépenses par poste, ce que tu as placé (livrets, assurance vie, PEA…) et ce qui est resté sur tes comptes. Plus un flux est épais, plus le montant est gros. Les petits postes sont regroupés dans « Autres dépenses ». Les virements entre tes propres comptes ne comptent pas, et les remboursements sont déduits de la dépense d'origine. Si tu as dépensé plus que tes revenus, la différence apparaît à gauche : « Retiré de l'épargne » ou « Puisé dans tes comptes ».",
+    example: "Sur 100 € gagnés : 32 € en loyer et charges, 18 € placés, 12 € en courses… : la même chose en une phrase.",
+    where: "Les chiffres sont ceux de Budget › Vue d'ensemble, pour le mois du bilan ou toute son année.",
+  },
   worth: {
     title: "D'où vient la variation",
     text: "La variation du patrimoine net se partage entre ce que tu as mis de côté (versements, livrets, capital de crédit remboursé) et le reste : hausse ou baisse des marchés, des cryptos et de la valeur de tes biens. Le partage n'est fait que si tous tes placements ont un « total versé » renseigné. Ce chiffre est plus grand que « Il te reste » : celui-ci ne compte que ce qui entre et sort de tes comptes courants, alors que l'épargne du patrimoine compte aussi le capital de tes crédits remboursé chaque mois, les intérêts des livrets et l'épargne salariale.",

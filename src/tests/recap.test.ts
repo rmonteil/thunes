@@ -26,16 +26,34 @@ const RECAP = {
   first_month: "2026-08",
   current_month: "2026-12",
 };
+const CASH_FLOW = {
+  from: "2026-11-01",
+  to: "2026-11-30",
+  income_cents: 300_000,
+  expense_cents: 240_000,
+  savings_cents: 0,
+  nodes: [
+    { side: "in", kind: "category", keys: ["revenu:salaire"], amount_cents: 300_000 },
+    { side: "out", kind: "category", keys: ["depense:alimentation"], amount_cents: 70_000 },
+    { side: "out", kind: "other_expenses", keys: ["depense:shopping", "depense:transport"], amount_cents: 170_000 },
+    { side: "out", kind: "left", keys: [], amount_cents: 60_000 },
+  ],
+  per_hundred: "Sur 100 € gagnés : 57 € en autres dépenses, 23 € en courses, 20 € restés sur tes comptes.",
+};
 const GAP = { id: "recap:2026-11", area: "echeances", weight: "utile", title: "Ton bilan de novembre est prêt", why: "", fix: null, account_id: null, due: "2026-12-10", dismissable: true };
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args: any) => {
     calls.push({ cmd, args });
     if (cmd === "monthly_recap") return RECAP;
+    if (cmd === "cash_flow") return CASH_FLOW;
     if (cmd === "data_gaps") return { score: 50, checks: 1, gaps: [], dismissed: [] };
     return null;
   }),
 }));
+
+// Charts are drawn on a canvas, not in jsdom.
+vi.mock("../lib/echarts", () => ({ loadEcharts: () => new Promise(() => {}) }));
 
 import Recap from "../lib/Recap.svelte";
 import { gaps } from "../lib/gaps.svelte";
@@ -80,6 +98,22 @@ describe("monthly recap", () => {
     const btn = [...target.querySelectorAll("button")].find((b) => b.textContent === "Courses")!;
     btn.click();
     expect([nav.budgetTab, nav.opsPreset?.category, nav.opsPreset?.from, nav.opsPreset?.to]).toEqual(["operations", "depense:alimentation", "2026-11-01", "2026-11-30"]);
+    unmount(c);
+  });
+
+  it("shows where the money goes for the month, then for the whole year", async () => {
+    const target = document.createElement("div");
+    document.body.appendChild(target);
+    const c = mount(Recap, { target, props: { scope: { persons: [], categories: [] } as any } });
+    await settle();
+    const text = target.textContent ?? "";
+    expect(text).toContain("Où va ton argent");
+    expect(text).toContain("Sur 100 € gagnés : 57 € en autres dépenses");
+    expect(calls.find((x) => x.cmd === "cash_flow")?.args).toMatchObject({ month: "2026-11", year: false });
+    const yearBtn = [...target.querySelectorAll("button, [role=radio]")].find((b) => b.textContent?.trim() === "Année 2026") as HTMLElement;
+    yearBtn.click();
+    await settle();
+    expect(calls.filter((x) => x.cmd === "cash_flow").at(-1)?.args).toMatchObject({ month: "2026-11", year: true });
     unmount(c);
   });
 });

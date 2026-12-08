@@ -10,7 +10,7 @@
     option,
     height = "300px",
     onClick,
-  }: { option: EChartsCoreOption; height?: string; onClick?: (p: { dataIndex: number; seriesIndex: number; name: string }) => void } = $props();
+  }: { option: EChartsCoreOption; height?: string; onClick?: (p: { dataIndex: number; seriesIndex: number; name: string; dataType?: string; data?: any }) => void } = $props();
 
   // Generated text description for screen readers.
   const withAria = (o: EChartsCoreOption): EChartsCoreOption => ({ aria: { enabled: true }, ...o });
@@ -28,7 +28,7 @@
       if (gone) return;
       const c = echarts.init(el, null, { renderer: "canvas", locale: "FR" });
       if (onClick) {
-        c.on("click", (p) => onClick(p as unknown as { dataIndex: number; seriesIndex: number; name: string }));
+        c.on("click", (p) => onClick(p as unknown as { dataIndex: number; seriesIndex: number; name: string; dataType?: string; data?: any }));
         el.style.cursor = "pointer";
       }
       ro = new ResizeObserver(() => c.resize());

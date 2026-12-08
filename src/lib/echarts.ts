@@ -16,7 +16,7 @@ export function loadEcharts(): Promise<typeof Core> {
       import("echarts/i18n/langFR-obj.js"),
     ]);
     echarts.use([
-      charts.BarChart, charts.LineChart, charts.PieChart,
+      charts.BarChart, charts.LineChart, charts.PieChart, charts.SankeyChart,
       components.AriaComponent, components.GridComponent, components.TooltipComponent,
       components.LegendComponent, components.MarkLineComponent, renderers.CanvasRenderer,
     ]);
