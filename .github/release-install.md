@@ -1,14 +1,14 @@
-## Installer Thunes
+## Install Thunes
 
-| Ordinateur | Fichier à télécharger |
+| Computer | File to download |
 | --- | --- |
-| Ubuntu / Debian | `Thunes_…_amd64.deb`, puis `sudo apt install ./Thunes_…_amd64.deb` |
-| Mac (Intel ou Apple) | `Thunes_…_universal.dmg`, puis glisse Thunes dans Applications |
-| Windows 10 ou 11 | `Thunes_…_x64-setup.exe` |
+| Ubuntu / Debian | `Thunes_…_amd64.deb`, then `sudo apt install ./Thunes_…_amd64.deb` |
+| Mac (Intel or Apple silicon) | `Thunes_…_universal.dmg`, then drag Thunes into Applications |
+| Windows 10 or 11 | `Thunes_…_x64-setup.exe` |
 
-Thunes n'est pas encore signé par Apple ni par Microsoft, d'où un avertissement au premier lancement (une seule fois) :
+Thunes is not signed by Apple or Microsoft yet, so a warning shows on first launch (only once):
 
-- **Mac** : ouvre Thunes, ferme le message qui dit qu'il ne peut pas être vérifié, puis va dans **Réglages Système › Confidentialité et sécurité**, descends et clique sur **Ouvrir quand même**. Sur les macOS plus anciens, un **clic droit sur Thunes › Ouvrir** suffit. Si macOS dit que l'app est « endommagée », tape dans le Terminal : `xattr -cr /Applications/Thunes.app`.
-- **Windows** : sur l'écran bleu « Windows a protégé votre ordinateur », clique sur **Informations complémentaires** puis **Exécuter quand même**.
+- **Mac**: open Thunes, close the message saying it cannot be verified, then go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. On older macOS versions, **right-click Thunes › Open** is enough. If macOS says the app is "damaged", run in Terminal: `xattr -cr /Applications/Thunes.app`.
+- **Windows**: on the blue "Windows protected your PC" screen, click **More info** then **Run anyway**.
 
-Ensuite, Thunes se met à jour tout seul (Réglages › Préférences › Mises à jour).
+After that, Thunes updates itself (Réglages › Préférences › Mises à jour in the app, whose interface is in French).
