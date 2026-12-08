@@ -1,0 +1,12 @@
+# Fichiers binaires : jamais de conversion des fins de ligne (Windows avec
+# core.autocrlf abîmait les PDF de test : « invalid file trailer »).
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.tif binary
+*.tiff binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.gz binary
