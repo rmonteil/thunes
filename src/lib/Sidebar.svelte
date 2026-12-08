@@ -8,7 +8,7 @@
   import { menu, setShowAll } from "./menu.svelte";
   import { ago } from "./format";
   import { work } from "./drafts.svelte";
-  import { assistant } from "./assistant.svelte";
+  import { assistant } from "./assistant-state.svelte";
 
   let {
     household,

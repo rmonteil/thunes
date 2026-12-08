@@ -62,7 +62,7 @@
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
   });
   import { menu, setShowAll } from "./menu.svelte";
-  import { assistant } from "./assistant.svelte";
+  import { assistant } from "./assistant-state.svelte";
   import { TEXT_SIZES, setTextSize, textSize } from "./textsize.svelte";
   import { discreet, setDiscreet } from "./discreet.svelte";
   import { os, shortcut } from "./platform";

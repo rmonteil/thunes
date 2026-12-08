@@ -39,7 +39,7 @@
   import { themeChanged } from "$lib/theme.svelte";
   import { appVersion, loadVersion } from "$lib/version.svelte";
   import { onImportSaved } from "$lib/imports.svelte";
-  import { assistant, loadAssistant, resetAssistant } from "$lib/assistant.svelte";
+  import { assistant, loadAssistant, resetAssistant } from "$lib/assistant-state.svelte";
   import { shortcut } from "$lib/platform";
 
   loadVersion();

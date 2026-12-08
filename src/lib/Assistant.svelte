@@ -10,7 +10,7 @@
   import Help from "./Help.svelte";
   import { ASSISTANT_ACCOUNT_HELP, ASSISTANT_LOCAL_HELP, ASSISTANT_MODEL_HELP } from "./help";
   import { discreet } from "./discreet.svelte";
-  import { assistant, EXAMPLES, saveAssistant, SUGGESTED_MODELS } from "./assistant.svelte";
+  import { assistant, EXAMPLES, saveAssistant, SUGGESTED_MODELS } from "./assistant-state.svelte";
   import { go, type Tab, type View } from "./nav.svelte";
   import { SOURCES } from "./sources";
   import { os, terminalHint } from "./platform";
