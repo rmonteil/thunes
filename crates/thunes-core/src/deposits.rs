@@ -1,54 +1,54 @@
-//! Versements dont on ignore la valeur du compte ce jour-là.
+//! Contributions for which the account value on that day is unknown.
 //!
-//! Personne ne sait à combien était son PEA le jour d'un versement fait il y a
-//! trois ans. On enregistre donc le versement seul (source [`SOURCE`]) et la
-//! valeur de ce jour-là est **estimée** à partir des valeurs connues :
+//! Nobody knows what their PEA was worth on the day of a contribution made
+//! three years ago. So the contribution alone is recorded (source [`SOURCE`]) and the
+//! value on that day is **estimated** from the known values:
 //!
-//! - entre deux valeurs connues, la plus-value en euros (valeur − total versé)
-//!   est interpolée linéairement dans le temps, puis ajoutée au total versé du
-//!   jour : un versement fait monter la valeur estimée exactement de son
-//!   montant, sans créer de fausse plus-value ni de fausse chute ;
-//! - avant la première valeur connue, le compte part de « valeur = versé »
-//!   (plus-value nulle) au premier versement ;
-//! - après la dernière valeur connue, sa plus-value est figée.
+//! - between two known values, the gain in euros (value − total contributed)
+//!   is linearly interpolated over time, then added to the day's total
+//!   contributed: a contribution raises the estimated value by exactly its
+//!   amount, without creating a fake gain or a fake drop;
+//! - before the first known value, the account starts from "value = contributed"
+//!   (zero gain) at the first contribution;
+//! - after the last known value, its gain is frozen.
 //!
-//! Les points estimés sont recalculés à chaque valeur saisie, modifiée ou
-//! supprimée : une valeur connue prend toujours le pas sur une estimation.
+//! Estimated points are recomputed whenever a value is entered, modified or
+//! deleted: a known value always takes precedence over an estimate.
 
 use chrono::NaiveDate;
 
 use crate::model::Cents;
 
-/// Source des valorisations dont la valeur est estimée par Thunes.
+/// Source of valuations whose value is estimated by Thunes.
 pub const SOURCE: &str = "versement";
 
-/// Une ligne d'historique, dans l'ordre chronologique.
+/// A history row, in chronological order.
 #[derive(Debug, Clone, Copy)]
 pub struct Row {
     pub date: NaiveDate,
     pub value_cents: Cents,
     pub invested_cents: Option<Cents>,
-    /// Valeur inconnue, à estimer.
+    /// Unknown value, to be estimated.
     pub estimated: bool,
 }
 
-/// Nouvelle valeur de chaque ligne estimée (`None` pour une valeur connue).
+/// New value of each estimated row (`None` for a known value).
 pub fn estimate(rows: &[Row]) -> Vec<Option<Cents>> {
-    // Total versé connu à chaque ligne (le dernier saisi vaut tant qu'il n'a pas changé).
+    // Known total contributed at each row (the last one entered applies until it changes).
     let mut invested = Vec::with_capacity(rows.len());
     let mut last = None;
     for r in rows {
         last = r.invested_cents.or(last);
         invested.push(last);
     }
-    // Ancres : plus-value en euros des valeurs connues dont on connaît aussi le total versé.
+    // Anchors: gain in euros of the known values whose total contributed is also known.
     let mut anchors: Vec<(NaiveDate, f64)> = rows
         .iter()
         .zip(&invested)
         .filter(|(r, _)| !r.estimated)
         .filter_map(|(r, inv)| inv.map(|i| (r.date, (r.value_cents - i) as f64)))
         .collect();
-    // Le compte démarre à « valeur = versé » s'il commence par des versements estimés.
+    // The account starts at "value = contributed" if it begins with estimated contributions.
     if let Some(first) = rows.first().filter(|r| r.estimated)
         && anchors.first().is_none_or(|a| a.0 > first.date)
     {
@@ -83,8 +83,8 @@ fn gain_at(anchors: &[(NaiveDate, f64)], date: NaiveDate) -> f64 {
     }
 }
 
-/// Totaux versés saisis par erreur comme « versement du jour » : chaque ligne
-/// prend la somme des montants jusqu'à elle (lignes chronologiques).
+/// Totals contributed entered by mistake as "that day's contribution": each row
+/// takes the sum of the amounts up to it (chronological rows).
 pub fn cumulate(invested: &[Option<Cents>]) -> Vec<Option<Cents>> {
     let mut sum = 0;
     invested
@@ -98,17 +98,17 @@ pub fn cumulate(invested: &[Option<Cents>]) -> Vec<Option<Cents>> {
         .collect()
 }
 
-/// Le total versé baisse d'une ligne à l'autre : signe le plus courant d'un
-/// versement du jour saisi à la place du cumul.
+/// The total contributed drops from one row to the next: the most common sign of a
+/// day's contribution entered instead of the cumulative total.
 pub fn invested_drops(invested: &[Option<Cents>]) -> bool {
     let known: Vec<Cents> = invested.iter().flatten().copied().collect();
     known.windows(2).any(|w| w[1] < w[0])
 }
 
-/// Versements d'une année d'après l'historique du total versé (points datés,
-/// dans l'ordre) : somme des hausses datées de l'année. Le premier total connu
-/// ne compte que si le compte a été ouvert cette année-là (sinon il cumule
-/// aussi les années précédentes).
+/// Contributions in a year based on the history of the total contributed (dated points,
+/// in order): sum of the increases dated in that year. The first known total
+/// only counts if the account was opened that year (otherwise it also
+/// accumulates the previous years).
 pub fn paid_in_year(points: &[(NaiveDate, Cents)], year: i32, opened_in_year: bool) -> Cents {
     use chrono::Datelike;
     let mut prev: Option<Cents> = None;
@@ -147,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn versements_de_l_annee() {
+    fn contributions_of_the_year() {
         let pts = [
             (d("2025-12-31"), 10_000_00),
             (d("2026-03-01"), 12_000_00),
@@ -155,10 +155,10 @@ mod tests {
             (d("2027-01-10"), 20_000_00),
         ];
         assert_eq!(paid_in_year(&pts, 2026, false), 7_000_00);
-        // Premier total connu dans l'année : compté seulement si le compte y a été ouvert
+        // First known total in the year: counted only if the account was opened that year
         assert_eq!(paid_in_year(&pts[1..], 2026, false), 5_000_00);
         assert_eq!(paid_in_year(&pts[1..], 2026, true), 17_000_00);
-        // Un retrait ne compte pas comme un versement négatif
+        // A withdrawal does not count as a negative contribution
         let pts = [
             (d("2026-01-01"), 10_000_00),
             (d("2026-05-01"), 8_000_00),
@@ -171,7 +171,7 @@ mod tests {
     fn interpolates_the_gain_between_known_values() {
         let rows = [
             row("2024-01-01", 1_000_00, Some(1_000_00), false),
-            // plus-value de 0 € puis 400 € : à mi-chemin ≈ 200 € ; 1 500 € versés → ≈ 1 700 €
+            // gain of €0 then €400: halfway ≈ €200; €1,500 contributed → ≈ €1,700
             row("2024-07-01", 0, Some(1_500_00), true),
             row("2025-01-01", 2_400_00, Some(2_000_00), false),
         ];
@@ -189,8 +189,12 @@ mod tests {
             row("2022-01-01", 3_600_00, Some(3_000_00), false),
         ];
         let est = estimate(&rows);
-        assert_eq!(est[0], Some(1_000_00), "premier versement : valeur = versé");
-        // mi-chemin entre 0 € et 600 € de plus-value
+        assert_eq!(
+            est[0],
+            Some(1_000_00),
+            "first contribution: value = contributed"
+        );
+        // halfway between €0 and €600 of gain
         let v = est[1].unwrap();
         assert!((2_290_00..=2_310_00).contains(&v), "{v}");
     }
@@ -206,7 +210,7 @@ mod tests {
 
     #[test]
     fn a_deposit_adds_exactly_its_amount_after_the_last_value() {
-        // PEA à 30 000 € pour 15 000 € versés, puis 10 000 € versés : 40 000 €, pas 50 000 €.
+        // PEA at €30,000 for €15,000 contributed, then €10,000 contributed: €40,000, not €50,000.
         let rows = [
             row("2024-01-01", 30_000_00, Some(15_000_00), false),
             row("2026-12-01", 0, Some(25_000_00), true),
@@ -221,7 +225,7 @@ mod tests {
             row("2024-02-01", 0, Some(30_000_00), true),
             row("2025-01-01", 49_500_00, Some(30_000_00), false),
         ];
-        // plus-value de 15 000 € puis 19 500 € : ≈ 15 381 € un mois plus tard
+        // gain of €15,000 then €19,500: ≈ €15,381 one month later
         let v = estimate(&rows)[1].unwrap();
         assert!((45_370_00..=45_390_00).contains(&v), "{v}");
     }

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { refreshWork } from "./drafts.svelte";
-  // Budget › Opérations : boîte « À revoir ». Les nouvelles opérations (synchro,
-  // import) se valident d'un clic ou se reclassent ; après deux reclassements
-  // identiques, une règle est proposée. Les règles se gèrent dans le panneau
-  // « Règles de classement » de la même page (RulesPanel) : ici, on ne fait que les proposer.
+  // Budget › Opérations: "À revoir" (to review) box. New transactions (sync,
+  // import) are confirmed in one click or recategorized; after two identical
+  // recategorizations, a rule is suggested. Rules are managed in the
+  // "Règles de classement" panel on the same page (RulesPanel): here, we only suggest them.
   import { api, errorMessage, type Account, type CategoryRule, type OperationsReview, type RuleSuggestion, type Scope } from "./api";
   import Help from "./Help.svelte";
   import { REVIEW_HELP } from "./help";
@@ -23,7 +23,7 @@
     scope?: Scope | null;
     accounts: Account[];
     version?: number;
-    /** Proposition déjà montrée à côté de la liste : pas deux fois. */
+    /** Suggestion already shown next to the list: not twice. */
     hideKey?: string | null;
     onChanged: () => void;
     onCustomize: (rule: CategoryRule) => void;
@@ -49,7 +49,7 @@
     void [version, JSON.stringify(scope)];
     load();
   });
-  // Ouverte depuis « À reprendre » : on l'amène à l'écran.
+  // Opened from "À reprendre": scroll it into view.
   $effect(() => {
     if (nav.resume === "ops-review" && root) {
       nav.resume = null;
@@ -81,7 +81,7 @@
 
   async function accept(s: RuleSuggestion) {
     await run(async () => {
-      // Les opérations classées à la main suivent désormais la règle (même catégorie).
+      // Transactions categorized by hand now follow the rule (same category).
       await api.saveCategoryRule(s.rule, null, true);
       onRuleCreated(`✓ Règle créée : « ${s.rule.pattern} » → ${keyLabel(s.category_key)}, ${s.matching} opération${s.matching > 1 ? "s" : ""} concernée${s.matching > 1 ? "s" : ""}. Retrouve-la dans « Règles de classement », en haut de cette page.`);
     });

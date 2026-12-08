@@ -4,21 +4,21 @@ import type { SourceId } from "./sources";
 import { shortcut } from "./platform";
 
 /**
- * Catalogue unique des aides à la saisie : chaque champ de l'app a son entrée ici,
- * avec un exemple chiffré et, quand c'est utile, où trouver l'information.
+ * Single catalog of input help: every field of the app has its entry here,
+ * with a worked numeric example and, when useful, where to find the information.
  */
 export interface HelpEntry {
   title?: string;
   text: string;
   example?: string;
   where?: string;
-  /** Sources officielles des chiffres cités (table unique `sources.ts`), affichées en lien. */
+  /** Official sources of the quoted figures (single `sources.ts` table), displayed as links. */
   source?: SourceId | SourceId[];
 }
 export interface HelpCtx {
   kind?: AccountKind;
   institution?: string;
-  /** Frais retenus par le moteur pour ce compte (`api.feeEstimate` / `api.typicalFee`). */
+  /** Fees used by the engine for this account (`api.feeEstimate` / `api.typicalFee`). */
   fee?: FeeEstimate | null;
 }
 
@@ -325,7 +325,7 @@ export const STATIC = {
   },
 } satisfies Record<string, HelpEntry>;
 
-/** Fiche d'un bien immobilier. */
+/** Real estate property sheet. */
 export const PROPERTY_HELP = {
   usage: { text: "Résidence principale : pas d'impôt sur la plus-value à la vente. Locatif : pense à saisir les loyers dans ton budget. Un bien occupé par l'usufruitier (tes parents, par exemple) : choisis l'usage réel du bien." },
   departement: { text: "Le numéro du département, pour suivre les prix de ta commune. 2 chiffres en métropole, 2A ou 2B pour la Corse, 3 chiffres outre-mer.", example: "Rennes : 35. Ajaccio : 2A. Saint-Denis de La Réunion : 974." },
@@ -362,7 +362,7 @@ export const PROPERTY_HELP = {
   tableau_banque: { text: "Le tableau d'amortissement de ta banque est la référence : importe-le (PDF ou CSV de ton espace client) et Thunes reprend chaque échéance telle quelle, assurance comprise. Tu vérifies avant d'enregistrer.", where: "Espace client de la banque › Mes crédits › Tableau d'amortissement, ou l'annexe de l'offre de prêt." },
 } satisfies Record<string, HelpEntry>;
 
-/** Une ligne sous le type choisi : à quoi sert cette enveloppe. */
+/** One line under the chosen type: what this account wrapper is for. */
 export const KIND_HINTS: Partial<Record<AccountKind, string>> = {
   compte_courant: "Ton compte de tous les jours. Un compte joint se partage entre titulaires juste en dessous.",
   livret_a: "Garanti par l'État, sans impôt, disponible à tout moment. Plafond 22 950 €, un seul par personne.",
@@ -385,7 +385,7 @@ export const KIND_HINTS: Partial<Record<AccountKind, string>> = {
   credit: "Crédit conso, auto, étudiant, prêt familial. Le crédit immobilier se saisit avec son bien.",
 };
 
-/** Source officielle du plafond ou de la règle cités dans `KIND_HINTS`. */
+/** Official source of the cap or rule quoted in `KIND_HINTS`. */
 export const KIND_SOURCES: Partial<Record<AccountKind, SourceId>> = {
   livret_a: "livret_a",
   ldds: "ldds",
@@ -399,7 +399,7 @@ export const KIND_SOURCES: Partial<Record<AccountKind, SourceId>> = {
   per: "per",
 };
 
-/** Aide par type de revenu du budget prévu. */
+/** Help per income type of the planned budget. */
 export const INCOME_HELP: Record<string, HelpEntry> = {
   salaire: {
     title: "Salaire net versé",
@@ -422,7 +422,7 @@ export const INCOME_HELP: Record<string, HelpEntry> = {
   autre: { text: "Tout autre revenu régulier : pension alimentaire reçue, rente…" },
 };
 
-/** Aide par poste de dépense. */
+/** Help per expense category. */
 export const EXPENSE_HELP: Record<string, HelpEntry> = {
   logement: { text: "Loyer et charges, ou charges de copropriété si tu es propriétaire.", example: "Loyer 850 € + charges 70 € : 920 € par mois." },
   credit_immo: { text: "Les mensualités de crédits immobiliers saisis avec tes biens sont déjà comptées : n'ajoute ici que les autres." },
@@ -434,7 +434,7 @@ export const EXPENSE_HELP: Record<string, HelpEntry> = {
   vacances: { text: "Le budget vacances de l'année entière : saisis-le par an.", example: "2 500 € par an." },
 };
 
-/** Hypothèses de calcul (Réglages). */
+/** Calculation assumptions (Réglages / Settings). */
 export const HYPOTHESIS_HELP = {
   withdrawal_rate: { title: "Taux de retrait « sûr »", text: "La part de ton patrimoine que tu pourrais retirer chaque année sans l'épuiser. 4 % est la règle américaine classique ; 3,5 % est plus prudent pour une retraite longue.", example: "Avec 600 000 € et 3,5 % : 21 000 € par an." },
   fire_spending: { title: "Dépenses visées", text: "Ce que tu comptes dépenser par an une fois libre de travailler. Vide : tes dépenses actuelles.", example: "Sans loyer une fois le crédit fini : 28 000 € par an." },
@@ -446,7 +446,7 @@ export const HYPOTHESIS_HELP = {
   per_exit_tmi: { source: "brochure_ir", title: "Tranche à la sortie du PER", text: "Les versements déduits aujourd'hui sont imposés à la sortie, à ta tranche de ce moment-là. Thunes la calcule d'après ta retraite estimée (écran Retraite) ; sans elle, il prend la tranche juste en dessous de la tienne, car les revenus baissent en général à la retraite. Sortir par morceaux sur plusieurs années évite de monter de tranche.", example: "1 800 € nets de pension par mois, seul : tranche à 11 %, environ 16 % réels avec la décote." },
 } satisfies Record<string, HelpEntry>;
 
-/** Budget prévu, saisi dans la liste « Dépenses par poste » (Budget › Vue d'ensemble). */
+/** Planned budget, entered in the "Dépenses par poste" list (Budget › Vue d'ensemble). */
 export const BUDGET_HELP = {
   planned: { title: "Budget prévu", text: "Ta cible pour ce poste. Thunes la compare à ce que tu dépenses vraiment, d'après tes opérations. Laisse vide pour ne pas suivre ce poste.", example: "Courses : 450 € par mois, alors que tu en dépenses 631 € en moyenne." },
   unit: { title: "Par mois ou par an", text: "Les dépenses qui tombent une ou deux fois par an (impôts, assurance auto, vacances, cadeaux) se saisissent plus facilement par an : Thunes les lisse sur 12 mois.", example: "Vacances : 1 800 € par an = 150 € par mois." },
@@ -455,7 +455,7 @@ export const BUDGET_HELP = {
   incomes: { title: "Revenus prévus", text: "Ce qui arrive sur tes comptes chaque mois, après impôt prélevé à la source (ligne « Net à payer » de la fiche de paie). Les primes se saisissent par an. Ils servent quand il manque des opérations, et au calcul du compte commun." },
 } satisfies Record<string, HelpEntry>;
 
-/** « Ce qui te concerne » (premier lancement, Préférences). */
+/** "Ce qui te concerne" (what applies to you; first launch, Preferences). */
 export const VAULTS_HELP: HelpEntry = {
   title: "Plusieurs coffres",
   text: "Un coffre, c'est un fichier chiffré qui contient tout un profil : comptes, opérations, foyer, réglages. Chaque coffre a son propre mot de passe et rien n'est partagé entre deux coffres. Un seul est ouvert à la fois : « Verrouiller » ramène à cet écran pour en choisir un autre.",
@@ -469,7 +469,7 @@ export const USAGE_HELP: HelpEntry = {
   example: "Retraité sans crypto : ni « Factures », ni « Salaire », ni « Mes cryptos » dans le menu.",
 };
 
-/** Termes techniques expliqués simplement, réutilisés partout. */
+/** Technical terms explained simply, reused everywhere. */
 export const GLOSSARY = {
   comparaison: { source: ["livret_a", "revenus_mobiliers"], title: "Comparé à…", text: "Thunes rejoue tes versements, aux mêmes dates et pour les mêmes montants, sur un Livret A (taux officiels de chaque période, sans plafond), sur la simple inflation (ce qu'il fallait pour garder ton pouvoir d'achat) et sur un fonds MSCI World (iShares Core MSCI World en euros, dividendes réinvestis, frais déduits). Le Livret A est net d'impôt, un compte-titres non : pour lui, Thunes affiche aussi le rendement après flat tax (31,4 % des gains).", example: "Si le MSCI World affiche 9 % et ton compte 6 %, tes choix ont rapporté 3 points de moins par an qu'un ETF monde." },
   tri: { title: "Rendement par an (TRI)", text: "Le rendement annuel réel de ton placement, en tenant compte de la date de chaque versement (taux de rendement interne). Il faut au moins un an d'historique avec le total versé.", example: "5 % par an : comme si chaque euro versé avait rapporté 5 % par an." },
@@ -501,7 +501,7 @@ export const GLOSSARY = {
   taux_epargne: { title: "Taux d'épargne", text: "La part de tes revenus que tu mets de côté chaque mois.", example: "3 000 € de revenus, 450 € épargnés : 15 %." },
 } satisfies Record<string, HelpEntry>;
 
-/** Bulletin de paie (Revenus et impôt › Salaire) : un champ = une ligne du bulletin « clarifié ». */
+/** Payslip (Revenus et impôt › Salaire): one field = one line of the "clarifié" (simplified-format) payslip. */
 export const PAYSLIP_HELP: Record<string, HelpEntry> = {
   month: {
     title: "Mois du bulletin",
@@ -619,7 +619,7 @@ export function helpFor(key: HelpKey, ctx: HelpCtx = {}): HelpEntry {
 }
 
 
-/** Succession hors assurance vie (Transmission). */
+/** Inheritance excluding life insurance (Transmission). */
 export const SUCCESSION_HELP: Record<string, HelpEntry> = {
   gross: {
     title: "Comptes et biens de la personne",
@@ -651,7 +651,7 @@ export const SUCCESSION_HELP: Record<string, HelpEntry> = {
   },
 };
 
-/** Avis d'impôt (Revenus et impôt › Mon impôt) : il fait foi sur l'estimation. */
+/** Avis d'impôt (tax notice; Revenus et impôt › Mon impôt): it prevails over the estimate. */
 export const TAX_HELP: Record<string, HelpEntry> = {
   year: {
     source: "brochure_ir",
@@ -717,11 +717,11 @@ export const TAX_HELP: Record<string, HelpEntry> = {
   },
 };
 
-/** Conseil PER : d'où viennent les chiffres (moteur salary::per). */
+/** PER advice: where the figures come from (engine salary::per). */
 /**
- * Guide de la déclaration de revenus (Mon impôt) : une entrée par clé `help`
- * des cases du moteur salary::declaration. Règles des revenus 2026 (déclaration
- * du printemps 2027), audit thunes/audits/audit-metier-declaration.md.
+ * Income tax return guide (Mon impôt): one entry per `help` key
+ * of the boxes from the engine's salary::declaration. Rules for 2026 income (return
+ * filed in spring 2027), audit thunes/audits/audit-metier-declaration.md.
  */
 export const DECLARATION_HELP: Record<string, HelpEntry> = {
   guide: {
@@ -984,7 +984,7 @@ export const PER_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
-/** Portefeuille crypto et déclaration (article 150 VH bis du CGI). */
+/** Crypto portfolio and tax return (article 150 VH bis of the CGI). */
 export const CRYPTO_HELP = {
   binanceKey: {
     title: "Clé d'API Binance",
@@ -1057,7 +1057,7 @@ export const CRYPTO_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
-/** Règles de catégorisation (Budget › Opérations : « Règles de classement » et chaque ligne). */
+/** Categorization rules (Budget › Opérations: "Règles de classement" and each row). */
 export const RULE_HELP = {
   what: {
     title: "Règles de classement",
@@ -1110,7 +1110,7 @@ export const RULE_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
-/** Famille › Mon foyer : le foyer et les proches hors foyer. */
+/** Famille › Mon foyer: the household and relatives outside it. */
 export const PEOPLE_HELP = {
   household: {
     title: "Ton foyer",
@@ -1126,7 +1126,7 @@ export const PEOPLE_HELP = {
   },
 };
 
-/** Opérations (Budget › Opérations) : relevés manquants, filtres, ventilation, étiquettes. */
+/** Transactions (Budget › Opérations): missing statements, filters, splitting, tags. */
 export const OPS_HELP = {
   statementGaps: {
     title: "Mois sans relevé",
@@ -1173,7 +1173,7 @@ export const OPS_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
-/** Catégories personnalisées (Réglages › Mes catégories, listes de catégories des opérations). */
+/** Custom categories (Réglages › Mes catégories, transaction category lists). */
 export const CUSTOM_CAT_HELP = {
   what: {
     title: "Mes catégories",
@@ -1197,7 +1197,7 @@ export const CUSTOM_CAT_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
-/** Dossier pour mes proches : une question d'aide par consigne (Famille › Dossier pour mes proches). */
+/** Dossier for my relatives: one help question per instruction (Famille › Dossier pour mes proches). */
 export const DOSSIER_HELP: Record<string, HelpEntry & { label: string; placeholder?: string }> = {
   message: {
     label: "Un mot pour tes proches",
@@ -1260,7 +1260,7 @@ export const DOSSIER_HELP: Record<string, HelpEntry & { label: string; placehold
   },
 };
 
-/** Revenus d'indépendant : activité et factures (Revenus et impôt › Factures). */
+/** Self-employment income: business and invoices (Revenus et impôt › Factures). */
 export const FREELANCE_HELP: Record<string, HelpEntry> = {
   name: {
     title: "Nom de l'activité",
@@ -1342,7 +1342,7 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
   },
 };
 
-/** Solde prévu (Budget › Vue d'ensemble) et boîte « À revoir » (Budget › Opérations). */
+/** Forecast balance (Budget › Vue d'ensemble) and "À revoir" (to review) box (Budget › Opérations). */
 export const FORECAST_HELP = {
   forecast: {
     title: "Solde prévu",
@@ -1367,7 +1367,7 @@ export const FORECAST_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
-/** Opérations permanentes (Budget › Opérations permanentes). */
+/** Recurring transactions (Budget › Opérations permanentes). */
 export const STANDING_HELP = {
   page: {
     title: "Opérations permanentes",
@@ -1439,7 +1439,7 @@ export const REVIEW_HELP = {
     text: "Tu as classé plusieurs fois à la main des opérations au même libellé dans la même catégorie. Une règle le fera pour toi, sur l'historique et les prochaines opérations. Tu pourras la modifier ou la supprimer dans « Règles de classement », en haut de Budget › Opérations.",
   },
 } satisfies Record<string, HelpEntry>;
-/** Projets d'épargne (Objectifs › Mon plan d'épargne). */
+/** Savings projects (Objectifs › Mon plan d'épargne). */
 export const PROJECT_HELP = {
   name: { title: "Nom du projet", text: "Ce que tu veux financer, en clair : il apparaît dans ton plan d'épargne et dans les alertes.", example: "« Voyage au Japon », « Apport maison », « Voiture de Léa »." },
   target: { source: "notaire", title: "Montant à réunir", text: "La somme dont tu auras besoin à la date du projet, en euros d'aujourd'hui. Pour un achat immobilier, l'apport couvre en général au moins les frais de notaire et de garantie (8 à 10 % du prix dans l'ancien).", example: "Voyage de 3 semaines pour deux : 6 000 €. Apport pour un appartement à 250 000 € : 25 000 €." },
@@ -1450,7 +1450,7 @@ export const PROJECT_HELP = {
   person: { title: "Pour qui ?", text: "Un projet du foyer apparaît pour tout le monde. Un projet personnel n'apparaît que lorsqu'on regarde cette personne.", example: "Le permis de conduire de ton fils : projet de ton fils." },
 } satisfies Record<string, HelpEntry>;
 
-/** Dépenses qui reviennent (provisions), dans Mes projets. */
+/** Recurring expenses (provisions), in Mes projets. */
 export const PROVISION_HELP = {
   provisions: { title: "Dépenses qui reviennent", text: "Les grosses dépenses qui tombent une ou quelques fois par an (taxe foncière, assurance auto payée à l'année, entretien de la chaudière…). Thunes en met virtuellement une part de côté chaque mois dans une enveloppe : le jour du paiement, l'argent est là, et ton budget du mois n'est pas plombé.", example: "Taxe foncière de 1 200 € le 15 octobre : 100 € par mois. En avril, l'enveloppe contient environ 600 €." },
   envelope: { title: "Enveloppe", text: "Ce qui devrait déjà être de côté aujourd'hui pour la prochaine échéance : la part du montant qui correspond au temps écoulé depuis le dernier paiement. Elle se remplit toute seule chaque jour et repart de zéro le lendemain de l'échéance. Cet argent n'est compté ni dans ton épargne de précaution, ni dans ce que tu peux dépenser.", example: "Assurance de 480 € payée le 1er juillet : au 1er janvier, l'enveloppe contient 240 €." },
@@ -1463,7 +1463,7 @@ export const PROVISION_HELP = {
   available: { source: "micro_declaration", title: "Vrai disponible", text: "Ce que tu peux dépenser d'ici la fin du mois sans toucher à ce qui est déjà promis : le solde de tes comptes courants, moins les sorties prévues avant la fin du mois (loyer, prélèvements, opérations permanentes), les enveloppes de tes dépenses qui reviennent, les parts réservées à tes projets et, si tu es indépendant, les cotisations URSSAF des factures déjà encaissées. Les rentrées attendues (salaire) ne sont pas comptées tant qu'elles ne sont pas arrivées.", example: "2 000 € sur le compte, loyer de 700 € le 5, 300 € d'enveloppe pour la taxe foncière : 1 000 € vraiment disponibles.", where: "La « Fin du mois » à côté ajoute tes dépenses courantes habituelles : c'est une estimation, le vrai disponible est ce qui reste à répartir." },
 } satisfies Record<string, HelpEntry>;
 
-/** Retraite obligatoire (Objectifs › Ma retraite). */
+/** Mandatory pension (Objectifs › Ma retraite). */
 export const RETIREMENT_HELP: Record<string, HelpEntry> = {
   statement: {
     title: "Relevé de carrière",
@@ -1560,7 +1560,7 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
   },
 };
 
-/** Revenus passifs (Revenus et impôt › Revenus du patrimoine). */
+/** Passive income (Revenus et impôt › Revenus du patrimoine). */
 export const PASSIVE_HELP: Record<string, HelpEntry> = {
   page: {
     title: "Revenus passifs",
@@ -1602,7 +1602,7 @@ export const PASSIVE_HELP: Record<string, HelpEntry> = {
   },
 };
 
-/** Budget › Bilan du mois (moteur `thunes_core::recap`). */
+/** Budget › Bilan du mois (engine `thunes_core::recap`). */
 export const RECAP_HELP = {
   recap: {
     title: "Bilan du mois",
@@ -1621,7 +1621,7 @@ export const RECAP_HELP = {
   },
 };
 
-/** Fiche compte › Historique › Solde mois par mois : rapprochement (moteur `thunes_core::reconcile`). */
+/** Account sheet › Historique › Solde mois par mois: reconciliation (engine `thunes_core::reconcile`). */
 export const RECONCILE_HELP = {
   reconcile: {
     title: "Rapprocher un mois",

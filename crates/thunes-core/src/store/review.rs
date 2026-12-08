@@ -1,5 +1,5 @@
-//! État de la boîte « À revoir » et des propositions de règle refusées,
-//! gardé dans le coffre (réglage `ops_review`, sans migration).
+//! State of the "À revoir" (to review) inbox and of dismissed rule suggestions,
+//! kept in the vault (`ops_review` setting, no migration).
 
 use chrono::NaiveDate;
 use rusqlite::params;
@@ -11,8 +11,8 @@ use crate::review::{ReviewState, cutoff};
 const KEY: &str = "ops_review";
 
 impl Store {
-    /// État de la boîte « À revoir ». À la première lecture, les opérations déjà
-    /// présentes sont considérées comme vues : seules les suivantes y entrent.
+    /// State of the "À revoir" inbox. On first read, operations already
+    /// present are considered seen: only later ones enter it.
     pub fn review_state(&self) -> Result<ReviewState> {
         if let Some(s) = self
             .get_setting(KEY)?
@@ -37,8 +37,8 @@ impl Store {
         self.set_setting(KEY, &serde_json::to_string(s).expect("JSON"))
     }
 
-    /// Valide des nouvelles opérations (elles quittent « À revoir »). Les
-    /// validations sorties de la fenêtre sont oubliées : l'état reste petit.
+    /// Validates new operations (they leave "À revoir"). Validations
+    /// that fall outside the window are forgotten: the state stays small.
     pub fn mark_operations_reviewed(&self, ids: &[i64], today: NaiveDate) -> Result<()> {
         let mut s = self.review_state()?;
         s.reviewed.extend_from_slice(ids);
@@ -57,7 +57,7 @@ impl Store {
         self.save_review_state(&s)
     }
 
-    /// Refuse une proposition de règle : elle ne reviendra pas.
+    /// Dismisses a rule suggestion: it will not come back.
     pub fn dismiss_rule_suggestion(&self, key: &str) -> Result<()> {
         let mut s = self.review_state()?;
         if !s.dismissed.iter().any(|k| k == key) {
@@ -69,7 +69,7 @@ impl Store {
         self.save_review_state(&s)
     }
 
-    /// Nombre de nouvelles opérations à revoir (tous comptes), pour « À reprendre ».
+    /// Number of new operations to review (all accounts), for "À reprendre".
     pub fn review_count(&self, today: NaiveDate) -> Result<usize> {
         let rows = self.all_operation_rows()?;
         let rules = self.finance_profile()?.category_rules;
@@ -91,7 +91,7 @@ mod tests {
         assert_eq!(st.since_id, 0);
         let today = NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();
         s.mark_operations_reviewed(&[42], today).unwrap();
-        // L'opération 42 n'existe pas : rien n'est gardé.
+        // Operation 42 does not exist: nothing is kept.
         assert!(s.review_state().unwrap().reviewed.is_empty());
         s.dismiss_rule_suggestion("debit|X|y").unwrap();
         s.dismiss_rule_suggestion("debit|X|y").unwrap();

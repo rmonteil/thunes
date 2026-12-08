@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Champ de date à la française (jj/mm/aaaa), quelle que soit la langue du système.
-  // Lecture souple (« 5/12 », « 21092012 », « hier »…), contrôle de la date et des bornes,
-  // et calendrier en français. La valeur reste une date ISO (« 2012-09-21 »).
+  // French-style date field (dd/mm/yyyy), whatever the system language.
+  // Lenient parsing (« 5/12 », « 21092012 », « hier »…), validation of the date and bounds,
+  // and a French calendar. The value stays an ISO date (« 2012-09-21 »).
   import type { HTMLInputAttributes } from "svelte/elements";
   import { MONTH_NAMES, boundsError, frDate, isoOf, monthGrid, parseFrDate } from "./dates";
 
@@ -10,7 +10,7 @@
     min?: string | null;
     max?: string | null;
     class?: string;
-    /** Appelé quand la date validée change (date ISO, ou "" si le champ est vidé). */
+    /** Called when the validated date changes (ISO date, or "" if the field is cleared). */
     onchange?: (iso: string) => void;
   };
   let { value = $bindable(), min = null, max = null, class: cls = "", onchange, disabled, ...rest }: Props = $props();
@@ -21,7 +21,7 @@
   let committed = value ?? "";
   let root: HTMLElement | undefined = $state();
 
-  // Valeur changée par la fiche (préremplissage, autre ligne) : on suit, sauf pendant la frappe.
+  // Value changed by the form (prefill, another row): follow it, except while typing.
   $effect(() => {
     const v = value ?? "";
     if (!focused && v !== (parseOk(text) ?? "")) {
@@ -36,7 +36,7 @@
     return r && "iso" in r ? r.iso : null;
   }
 
-  /** L'utilisateur a fini (sortie du champ, Entrée, calendrier) : on valide et on prévient. */
+  /** The user is done (field blur, Enter, calendar): validate and notify. */
   function commit(iso: string | null, err = "") {
     error = err;
     const empty = typeof value === "string" || value === undefined ? "" : null;
@@ -57,7 +57,7 @@
   }
 
   function onInput() {
-    // Date complète et juste pendant la frappe : la fiche en tient compte tout de suite.
+    // Complete, valid date while typing: the form picks it up right away.
     const digits = text.replace(/\D/g, "");
     if (digits.length >= 8 || /[a-zéû]{3}/i.test(text)) {
       const { iso, err } = check(text);
@@ -84,7 +84,7 @@
     }
   }
 
-  // ------------------------------------------------------------ calendrier
+  // -------------------------------------------------------------- calendar
   let picker = $state(false);
   let viewY = $state(0);
   let viewM = $state(0);

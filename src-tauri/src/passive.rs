@@ -1,5 +1,5 @@
-//! Revenus passifs (Revenus et impôt › Revenus du patrimoine) : intérêts des livrets, loyers et
-//! dividendes du périmètre, rapprochés des dépenses et de l'indépendance financière.
+//! Passive income (Revenus et impôt › Revenus du patrimoine): savings-account interest, rent and
+//! dividends within the scope, compared against expenses and financial independence.
 
 use chrono::{Datelike, Local, NaiveDate};
 use tauri::State;
@@ -18,7 +18,7 @@ pub fn passive_income(state: State<'_, AppState>, scope: Option<Scope>) -> Resul
 }
 
 pub(crate) fn report_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Report> {
-    // Mêmes dépenses et même objectif FIRE que le reste de l'application.
+    // Same expenses and same FIRE target as the rest of the application.
     let ind = crate::finance::indicators_for(s, scope, today)?;
     let accounts = s.list_accounts()?;
     let valuations = s.all_valuations()?;

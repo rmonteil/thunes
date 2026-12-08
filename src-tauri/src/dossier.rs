@@ -1,8 +1,8 @@
-//! Coffre de documents et « Dossier pour mes proches ».
+//! Document vault and « Dossier pour mes proches » (file for my loved ones).
 //!
-//! Les documents vivent dans la base chiffrée. Pour en ouvrir un, on l'écrit
-//! dans un dossier temporaire privé (droits 700), vidé au verrouillage et au
-//! lancement de l'application : le fichier ne reste pas en clair sur le disque.
+//! Documents live in the encrypted database. To open one, we write it
+//! to a private temporary folder (mode 700), emptied on lock and at
+//! application launch: the file does not stay in plaintext on disk.
 
 use std::path::PathBuf;
 
@@ -16,7 +16,7 @@ use thunes_core::{Error, Result};
 
 use crate::AppState;
 
-/// Dossier temporaire des fichiers ouverts (sous le cache de l'application).
+/// Temporary folder for opened files (under the application's cache).
 fn open_dir(app: &AppHandle) -> Result<PathBuf> {
     let dir = app
         .path()
@@ -26,7 +26,7 @@ fn open_dir(app: &AppHandle) -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// Supprime les copies en clair des documents ouverts.
+/// Deletes the plaintext copies of opened documents.
 pub(crate) fn wipe_open_files(app: &AppHandle) {
     if let Ok(dir) = open_dir(app) {
         let _ = std::fs::remove_dir_all(dir);
@@ -41,7 +41,7 @@ fn write_private(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<PathBuf> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
     }
-    // Un sous-dossier par ouverture : deux documents de même nom ne s'écrasent pas.
+    // One subfolder per opening: two documents with the same name don't overwrite each other.
     let sub = dir.join(format!(
         "{}",
         Local::now().timestamp_nanos_opt().unwrap_or_default()
@@ -58,7 +58,7 @@ pub(crate) fn open(app: &AppHandle, path: &std::path::Path) -> Result<()> {
         .map_err(|e| Error::Invalid(format!("impossible d'ouvrir le fichier : {e}")))
 }
 
-/// Décode les « %XX » d'un en-tête (les en-têtes HTTP n'acceptent que l'ASCII).
+/// Decodes the « %XX » sequences of a header (HTTP headers only accept ASCII).
 fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -82,8 +82,8 @@ pub fn documents_list(state: State<'_, AppState>) -> Result<Vec<DocumentInfo>> {
     state.with_store(|s| s.list_documents())
 }
 
-/// Range un fichier dans le coffre. Corps brut = le fichier ; en-tête `x-doc` =
-/// `NewDocument` en JSON, encodé pour URL (évite de passer les octets en JSON).
+/// Stores a file in the vault. Raw body = the file; `x-doc` header =
+/// `NewDocument` as JSON, URL-encoded (avoids passing the bytes as JSON).
 #[tauri::command(async)]
 pub fn document_add(
     state: State<'_, AppState>,
@@ -100,12 +100,12 @@ pub fn document_add(
     state.with_store(|s| s.add_document(&new, &bytes))
 }
 
-/// Octets du fichier envoyé par l'interface.
+/// Bytes of the file sent by the UI.
 ///
-/// Normalement le corps arrive brut. Mais sous Linux (WebKitGTK), quand le
-/// canal rapide de Tauri échoue une fois, Tauri bascule pour toute la session
-/// sur un canal de secours qui transforme les octets en tableau JSON de
-/// nombres : il faut accepter les deux formes.
+/// Normally the body arrives raw. But on Linux (WebKitGTK), when Tauri's
+/// fast channel fails once, Tauri switches for the whole session
+/// to a fallback channel that turns the bytes into a JSON array of
+/// numbers: both forms must be accepted.
 fn body_bytes(body: &tauri::ipc::InvokeBody) -> Result<std::borrow::Cow<'_, [u8]>> {
     use std::borrow::Cow;
     match body {
@@ -134,7 +134,7 @@ pub fn document_delete(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.delete_document(id))
 }
 
-/// Ouvre le document avec l'application habituelle (visionneuse PDF, images…).
+/// Opens the document with the usual application (PDF viewer, images…).
 #[tauri::command(async)]
 pub fn document_open(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<()> {
     let (info, bytes) = state.with_store(|s| Ok((s.get_document(id)?, s.document_content(id)?)))?;
@@ -142,7 +142,7 @@ pub fn document_open(app: AppHandle, state: State<'_, AppState>, id: i64) -> Res
     open(&app, &path)
 }
 
-/// Enregistre une copie en clair du document dans Téléchargements ; renvoie son chemin.
+/// Saves a plaintext copy of the document to Downloads; returns its path.
 #[tauri::command(async)]
 pub fn document_save_copy(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<PathBuf> {
     let (info, bytes) = state.with_store(|s| Ok((s.get_document(id)?, s.document_content(id)?)))?;
@@ -171,7 +171,7 @@ pub fn document_save_copy(app: AppHandle, state: State<'_, AppState>, id: i64) -
 pub struct DossierView {
     input: DossierInput,
     dossier: Dossier,
-    /// La page telle que les proches la verront (aperçu dans l'application).
+    /// The page as loved ones will see it (preview in the application).
     html: String,
 }
 
@@ -192,7 +192,7 @@ pub fn dossier_save(state: State<'_, AppState>, input: DossierInput) -> Result<D
     state.with_store(|s| s.save_dossier_input(&input))
 }
 
-/// Ouvre la version imprimable dans le navigateur (copie temporaire, effacée au verrouillage).
+/// Opens the printable version in the browser (temporary copy, erased on lock).
 #[tauri::command(async)]
 pub fn dossier_print(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let html =
@@ -216,7 +216,7 @@ pub struct Sealed {
     bytes: usize,
 }
 
-/// Crée le fichier chiffré pour les proches dans le dossier Documents.
+/// Creates the encrypted file for loved ones in the Documents folder.
 #[tauri::command]
 pub async fn dossier_seal(app: AppHandle, request: SealRequest) -> Result<Sealed> {
     let password = zeroize::Zeroizing::new(request.password);
@@ -259,7 +259,7 @@ mod tests {
             &*body_bytes(&InvokeBody::Raw(pdf.clone())).unwrap(),
             pdf.as_slice()
         );
-        // Canal de secours de Tauri sous Linux : Uint8Array -> tableau JSON.
+        // Tauri's fallback channel on Linux: Uint8Array -> JSON array.
         let json = serde_json::json!(pdf.iter().map(|&b| b as u64).collect::<Vec<_>>());
         assert_eq!(
             &*body_bytes(&InvokeBody::Json(json)).unwrap(),

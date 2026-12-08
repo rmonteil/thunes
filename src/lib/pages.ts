@@ -1,6 +1,6 @@
-// Plan de l'application : chaque page a une seule place, un titre et la question
-// à laquelle elle répond. Le menu, le fil d'Ariane, la palette (Ctrl+K) et
-// l'accueil lisent tous ce catalogue : on ne décrit une page qu'ici.
+// App map: each page has a single place, a title and the question
+// it answers. The menu, the breadcrumb, the palette (Ctrl+K) and
+// the home screen all read this catalog: a page is described only here.
 import type { Tab, View } from "./nav.svelte";
 
 export type IconName = "home" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "lock" | "plus" | "back" | "sync" | "search" | "eye" | "eye-off" | "assistant";
@@ -8,11 +8,11 @@ export type IconName = "home" | "patrimoine" | "budget" | "revenus" | "objectifs
 export interface SubPage {
   tab: Tab;
   label: string;
-  /** Une phrase, sous le titre : la question à laquelle la page répond. */
+  /** One sentence, under the title: the question the page answers. */
   question: string;
-  /** Mots-clés en plus pour la palette. */
+  /** Extra keywords for the palette. */
   keywords?: string;
-  /** Quand masquer la page dans un foyer qui n'en a pas l'usage (piste « menu adapté »). */
+  /** When to hide the page in a household that has no use for it ("menu adapté" / tailored menu track). */
   needs?: Need;
 }
 
@@ -24,7 +24,7 @@ export interface Section {
   subs: SubPage[];
 }
 
-/** Ce qu'un foyer doit avoir pour qu'une page lui serve. */
+/** What a household must have for a page to be useful to it. */
 export type Need = "immobilier" | "crypto" | "joint" | "contrat" | "famille" | "transmission" | "salarie" | "independant";
 
 export const SECTIONS: Section[] = [
@@ -114,7 +114,7 @@ export const IMPORT_PAGE = {
   question: "Dépose tes relevés : Thunes les lit et te montre tout avant d'enregistrer.",
 };
 
-/** Assistant IA local et facultatif : une page à part, comme l'import. */
+/** Local, optional AI assistant: a separate page, like the import. */
 export const ASSISTANT_PAGE = {
   label: "Assistant",
   question: "Pose tes questions sur tes finances : Claude, ChatGPT ou une IA de ton ordinateur répond d'après tes données.",
@@ -130,7 +130,7 @@ export function subOf(view: View, tab: Tab | null): SubPage | null {
   return sectionOf(view)?.subs.find((s) => s.tab === tab) ?? null;
 }
 
-/** Titre, question et fil d'Ariane d'une page. */
+/** A page's title, question and breadcrumb. */
 export function pageInfo(view: View, tab: Tab | null): { title: string; question: string; crumbs: string[] } {
   if (view === "import") return { title: IMPORT_PAGE.label, question: IMPORT_PAGE.question, crumbs: [] };
   if (view === "assistant") return { title: ASSISTANT_PAGE.label, question: ASSISTANT_PAGE.question, crumbs: [] };
@@ -141,7 +141,7 @@ export function pageInfo(view: View, tab: Tab | null): { title: string; question
   return { title: sub.label, question: sub.question, crumbs: [s.label] };
 }
 
-/** Chemin d'une page tel que le menu l'affiche : « Famille › Mon foyer ». À utiliser dans les messages. */
+/** A page's path as the menu displays it: "Famille › Mon foyer". To be used in messages. */
 export function pagePath(view: View, tab: Tab | null = null): string {
   const s = sectionOf(view);
   if (!s) return view === "import" ? IMPORT_PAGE.label : view === "assistant" ? ASSISTANT_PAGE.label : "";
@@ -149,21 +149,21 @@ export function pagePath(view: View, tab: Tab | null = null): string {
   return sub ? `${s.label} › ${sub.label}` : s.label;
 }
 
-// ---- Menu adapté au foyer ----
+// ---- Menu tailored to the household ----
 
-/** Ce que le foyer possède : sert à masquer les pages qui ne le concernent pas. */
+/** What the household owns: used to hide pages that don't apply to it. */
 export interface Household {
   immobilier: boolean;
   crypto: boolean;
   joint: boolean;
   contrat: boolean;
   famille: boolean;
-  /** Absents = montrés (avant « Ce qui te concerne »). */
+  /** Absent = shown (before "Ce qui te concerne"). */
   salarie?: boolean;
   independant?: boolean;
 }
 
-/** Pages du menu ; la page affichée y reste toujours, même masquée (arrivée par Ctrl+K ou une passerelle). */
+/** Menu pages; the displayed page always stays, even if hidden (reached via Ctrl+K or a link). */
 export function visibleSubs(section: Section, h: Household | null, showAll: boolean, current: Tab | null = null): SubPage[] {
   if (showAll || !h) return section.subs;
   return section.subs.filter((s) => !s.needs || hasNeed(h, s.needs) || s.tab === current);
@@ -175,7 +175,7 @@ function hasNeed(h: Household, n: Need): boolean {
   return h[n];
 }
 
-/** Pages masquées (pour « Afficher les n pages masquées »). */
+/** Hidden pages (for "Afficher les n pages masquées"). */
 export function hiddenCount(h: Household | null, showAll: boolean): number {
   if (showAll || !h) return 0;
   return SECTIONS.reduce((n, s) => n + s.subs.length - visibleSubs(s, h, false).length, 0);

@@ -1,4 +1,4 @@
-// Périmètre global (personnes, types de patrimoine) partagé par tous les écrans.
+// Global scope (people, asset types) shared by all screens.
 import { api, type Category, type Owner, type Person, type Scope } from "./api";
 
 const KEY = "thunes.scope";
@@ -11,20 +11,20 @@ function load(): Scope {
       return { persons: s.persons ?? [], categories: s.categories ?? [] };
     }
   } catch {
-    /* stockage indisponible : périmètre par défaut */
+    /* storage unavailable: default scope */
   }
   return { persons: [], categories: [] };
 }
 
-/** Objet réactif : `persons` vide = tout le foyer, `categories` vide = tout le patrimoine. */
+/** Reactive object: empty `persons` = whole household, empty `categories` = all assets. */
 export const scope = $state<Scope>(load());
 
-/** Personnes connues, rechargées par `loadPersons()`. */
+/** Known people, reloaded by `loadPersons()`. */
 export const people = $state<{ list: Person[] }>({ list: [] });
 
 export async function loadPersons() {
   people.list = await api.listPersons();
-  // retire du filtre les personnes qui n'existent plus
+  // remove from the filter people who no longer exist
   const ids = new Set(people.list.map((p) => p.id));
   if (scope.persons.some((id) => !ids.has(id))) setPersons(scope.persons.filter((id) => ids.has(id)));
 }
@@ -33,7 +33,7 @@ function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify({ persons: scope.persons, categories: scope.categories }));
   } catch {
-    /* rien */
+    /* nothing */
   }
 }
 
@@ -53,11 +53,11 @@ export function resetScope() {
   save();
 }
 
-/** Périmètre « personnes » seul : le budget porte sur les comptes courants, le
- * filtre par type de patrimoine n'y a pas de sens. */
+/** "People" scope only: the budget is about current accounts, so
+ * filtering by asset type makes no sense there. */
 export const personsScope = (): Scope => ({ persons: [...scope.persons], categories: [] });
 
-/** Copie simple à passer aux commandes Tauri. */
+/** Plain copy to pass to Tauri commands. */
 export const scopeValue = (): Scope => ({ persons: [...scope.persons], categories: [...scope.categories] });
 
 const PALETTE = ["#5b8def", "#e0795b", "#3fb58a", "#b26be0", "#e0b43f", "#e05b9a", "#4fb3c9", "#8a9b5b"];
@@ -67,7 +67,7 @@ export function personColor(p: Person | undefined): string {
   return p.color ?? PALETTE[(p.id - 1) % PALETTE.length];
 }
 
-/** Couleur proposée pour une nouvelle personne : la première de la palette encore libre. */
+/** Suggested color for a new person: the first palette color still free. */
 export function freeColor(): string {
   const used = new Set(people.list.map((p) => personColor(p).toLowerCase()));
   return PALETTE.find((c) => !used.has(c)) ?? PALETTE[people.list.length % PALETTE.length];
@@ -106,14 +106,14 @@ export function ageOf(birth: string | null): number | null {
   return a;
 }
 
-/** Barème fiscal de l'usufruit (art. 669 CGI). */
+/** Tax scale for usufruct (usufruit, art. 669 CGI). */
 export function usufructRate(age: number): number {
   const bounds = [20, 30, 40, 50, 60, 70, 80, 90];
   const i = bounds.findIndex((b) => age <= b);
   return i === -1 ? 0.1 : 0.9 - 0.1 * i;
 }
 
-/** Ligne éditable d'un titulaire (quote-part saisie en %). */
+/** Editable row for an owner (share entered in %). */
 export interface OwnerRow {
   person_id: number;
   pct: string;
@@ -123,7 +123,7 @@ export interface OwnerRow {
 export const ownersToRows = (owners: { person_id: number; share_bp: number; right: OwnerRow["right"] }[]): OwnerRow[] =>
   owners.map((o) => ({ person_id: o.person_id, pct: String(o.share_bp / 100).replace(".", ","), right: o.right }));
 
-/** Convertit les lignes en titulaires, ou renvoie un message d'erreur. */
+/** Converts the rows into owners, or returns an error message. */
 export function rowsToOwners(rows: OwnerRow[]) {
   const out: Owner[] = [];
   for (const r of rows) {

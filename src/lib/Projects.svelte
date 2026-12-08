@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Objectifs › Mon plan d'épargne › « Mes projets » : voyage, voiture, apport…
-  // et, en bas de la même carte, les dépenses qui reviennent (Provisions.svelte).
-  // Un seul moteur (thunes_core::projects) : le plan d'épargne reprend l'effort
-  // mensuel total, l'épargne de précaution ignore l'argent réservé ici.
+  // Objectifs › Mon plan d'épargne › "Mes projets": trip, car, down payment…
+  // and, at the bottom of the same card, recurring expenses (Provisions.svelte).
+  // A single engine (thunes_core::projects): the savings plan takes the total monthly
+  // effort, the emergency fund ignores the money reserved here.
   import { api, errorMessage, type Account, type Project, type ProjectKind, type ProjectStatus, type ProjectsSummary, type Scope } from "./api";
   import { amountField, money0, parseAmount } from "./format";
   import { nav, openAccount } from "./nav.svelte";
@@ -30,7 +30,7 @@
     api.listAccounts().then((a) => (accounts = a)).catch(() => {});
   });
 
-  // Arrivée depuis le menu « + » ou la reprise d'un brouillon.
+  // Arriving from the "+" menu or resuming a draft.
   $effect(() => {
     if (nav.intent === "new_project") {
       nav.intent = null;

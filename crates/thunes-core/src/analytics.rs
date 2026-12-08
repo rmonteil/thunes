@@ -1,17 +1,17 @@
-//! Calculs du tableau de bord : patrimoine total, répartition, historique.
+//! Dashboard calculations: total net worth, allocation, history.
 //!
-//! Principe : chaque compte a des valorisations ponctuelles. Entre deux
-//! valorisations, on considère que la valeur reste celle du dernier relevé
-//! (report en avant). Un compte archivé ne compte plus après son dernier relevé.
+//! Principle: each account has point-in-time valuations. Between two
+//! valuations, the value is assumed to stay that of the last statement
+//! (forward fill). An archived account no longer counts after its last statement.
 //!
-//! Biens immobiliers : la valorisation est celle du bien entier, nette du
-//! capital restant dû sur le crédit.
+//! Real estate: the valuation is that of the whole property, net of the
+//! outstanding principal on the loan.
 //!
-//! Périmètre : chaque compte est compté pour la part économique des personnes
-//! sélectionnées (compte joint, usufruit, nue-propriété…), voir `people`. Les
-//! quote-parts sont évaluées à la date du tableau de bord ; pour un compte
-//! démembré, l'historique suit aussi leur évolution passée (l'usufruitier qui
-//! change de tranche du barème, son décès qui éteint l'usufruit).
+//! Scope: each account is counted for the economic share of the selected
+//! persons (joint account, usufruit, nue-propriété…), see `people`. The
+//! shares are evaluated at the dashboard date; for a split-ownership
+//! (démembré) account, the history also follows their past evolution (the
+//! usufructuary moving to another bracket of the scale, their death ending the usufruit).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -27,7 +27,7 @@ pub struct HistoryPoint {
     pub date: NaiveDate,
     pub total_cents: Cents,
     pub by_category: BTreeMap<Category, Cents>,
-    /// Part de chaque personne sélectionnée (vide hors tableau de bord par personne).
+    /// Share of each selected person (empty outside the per-person dashboard).
     pub by_person: BTreeMap<i64, Cents>,
 }
 
@@ -35,7 +35,7 @@ pub struct HistoryPoint {
 pub struct Slice<K> {
     pub key: K,
     pub value_cents: Cents,
-    /// Part du total, entre 0 et 1.
+    /// Share of the total, between 0 and 1.
     pub share: f64,
 }
 
@@ -43,7 +43,7 @@ pub struct Slice<K> {
 pub struct Change {
     pub days: u64,
     pub delta_cents: Cents,
-    /// Variation relative, absente si la valeur de départ est nulle.
+    /// Relative change, absent if the starting value is zero.
     pub pct: Option<f64>,
 }
 
@@ -53,20 +53,20 @@ pub struct AccountSummary {
     pub value_cents: Cents,
     pub last_date: Option<NaiveDate>,
     pub change_30d: Option<Change>,
-    /// Cumul des versements (dernier connu), si renseigné.
+    /// Cumulative contributions (last known), if provided.
     pub invested_cents: Option<Cents>,
-    /// Date de ce versé.
+    /// Date of this contributed amount.
     pub invested_on: Option<NaiveDate>,
-    /// Plus-value latente : valeur actuelle - versé.
+    /// Unrealized gain: current value - contributions.
     pub gain: Option<Gain>,
-    /// Part du compte comptée dans le périmètre (0..1).
+    /// Share of the account counted in the scope (0..1).
     pub weight: f64,
-    /// Valeur du compte entier (bien : net du crédit), avant quote-part.
+    /// Value of the whole account (property: net of the loan), before the share.
     pub full_value_cents: Cents,
-    /// Titulaires du compte (vide si non renseigné).
+    /// Account holders (empty if not provided).
     pub owners: Vec<Owner>,
-    /// Bien financé à crédit : capital restant dû, à la même quote-part que la
-    /// valeur (la valeur affichée en est déjà nette).
+    /// Property financed by a loan: outstanding principal, at the same share as the
+    /// value (the displayed value is already net of it).
     pub loan_cents: Option<Cents>,
 }
 
@@ -74,15 +74,15 @@ pub struct AccountSummary {
 pub struct Gain {
     pub invested_cents: Cents,
     pub gain_cents: Cents,
-    /// Performance relative, absente si rien n'a été versé.
+    /// Relative performance, absent if nothing was contributed.
     pub pct: Option<f64>,
-    /// Le versé date de plus de 3 mois avant la dernière valeur : les versements
-    /// faits depuis passent pour de la plus-value. À confirmer.
+    /// The contributed amount is more than 3 months older than the last value: contributions
+    /// made since then show up as gains. To be confirmed.
     #[serde(default)]
     pub stale: bool,
 }
 
-/// Écart toléré entre la date du versé et celle de la valeur.
+/// Tolerated gap between the date of the contributions and that of the value.
 const STALE_INVESTED_DAYS: i64 = 92;
 
 impl Gain {
@@ -103,38 +103,38 @@ pub struct Dashboard {
     pub changes: Vec<Change>,
     pub by_category: Vec<Slice<Category>>,
     pub by_kind: Vec<Slice<AccountKind>>,
-    /// Répartition par personne (part économique).
+    /// Breakdown by person (economic share).
     pub by_person: Vec<Slice<i64>>,
     pub history: Vec<HistoryPoint>,
     pub accounts: Vec<AccountSummary>,
-    /// Plus-value latente cumulée des comptes dont le versé est renseigné.
+    /// Cumulative unrealized gain of the accounts whose contributions are provided.
     pub gain: Option<Gain>,
 }
 
-/// Parts économiques (personne, part) et poids d'un compte à partir d'une date.
+/// Economic shares (person, share) and weight of an account from a given date.
 type DatedShares = (NaiveDate, Vec<(i64, f64)>, f64);
 
-/// Valeurs d'un compte triées par date, avec recherche « dernière valeur connue ».
+/// An account's values sorted by date, with "last known value" lookup.
 struct Series<'a> {
     account: &'a Account,
     points: Vec<(NaiveDate, Cents)>,
     property: Option<&'a Property>,
-    /// Montants versés connus, triés par date.
+    /// Known contributed amounts, sorted by date.
     invested: Vec<(NaiveDate, Cents)>,
-    /// Part économique de chaque personne retenue.
+    /// Economic share of each selected person.
     shares: Vec<(i64, f64)>,
     weight: f64,
-    /// Compte démembré : parts successives, chacune valable à partir de sa
-    /// date (la première depuis toujours). Vide sinon : `shares` vaut partout.
+    /// Split-ownership (démembré) account: successive shares, each valid from its
+    /// date (the first one since forever). Empty otherwise: `shares` applies everywhere.
     dated: Vec<DatedShares>,
-    /// Prêts du bien, tableaux calculés une fois (l'historique lit le capital
-    /// restant dû à chaque date ; le recalculer à chaque fois coûtait le quart
-    /// du temps du tableau de bord, voir l'audit de performances).
+    /// The property's loans, schedules computed once (the history reads the outstanding
+    /// principal at each date; recomputing it every time cost a quarter
+    /// of the dashboard time, see the performance audit).
     loans: Vec<crate::loan::RemainingCurve>,
 }
 
 impl Series<'_> {
-    /// Valeur du compte entier (bien : net du crédit).
+    /// Value of the whole account (property: net of the loan).
     fn full_at(&self, date: NaiveDate) -> Cents {
         let gross = self.gross_at(date);
         match self.property {
@@ -159,7 +159,7 @@ impl Series<'_> {
         }
     }
 
-    /// Parts et poids en vigueur à une date.
+    /// Shares and weight in effect at a date.
     fn shares_at(&self, date: NaiveDate) -> (&[(i64, f64)], f64) {
         let idx = self.dated.partition_point(|(d, _, _)| *d <= date);
         match idx.checked_sub(1).and_then(|i| self.dated.get(i)) {
@@ -168,7 +168,7 @@ impl Series<'_> {
         }
     }
 
-    /// Valeur comptée dans le périmètre.
+    /// Value counted in the scope.
     fn value_at(&self, date: NaiveDate) -> Cents {
         let full = self.full_at(date);
         let (_, weight) = self.shares_at(date);
@@ -185,14 +185,14 @@ impl Series<'_> {
             return 0;
         }
         let (last_date, v) = self.points[idx - 1];
-        // compte clôturé : plus rien après son dernier relevé
+        // closed account: nothing left after its last statement
         if self.account.archived && idx == self.points.len() && date > last_date {
             return 0;
         }
         v
     }
 
-    /// Dernier cumul de versements connu à cette date.
+    /// Last known cumulative contributions at this date.
     fn invested_at(&self, date: NaiveDate) -> Option<Cents> {
         let idx = self.invested.partition_point(|(d, _)| *d <= date);
         (idx > 0).then(|| self.invested[idx - 1].1)
@@ -229,8 +229,8 @@ fn slices<K: Ord + Copy>(map: BTreeMap<K, Cents>, total: Cents) -> Vec<Slice<K>>
     v
 }
 
-/// Tableau de bord sans notion de personnes : tout compte à 100 %, un bien à
-/// sa quote-part (`share_pct`).
+/// Dashboard without the notion of persons: every account at 100%, a property at
+/// its share (`share_pct`).
 pub fn dashboard(
     accounts: &[Account],
     valuations: &[Valuation],
@@ -261,7 +261,7 @@ pub fn dashboard(
     db
 }
 
-/// Tableau de bord d'un périmètre : personnes et types de patrimoine.
+/// Dashboard for a scope: persons and asset types.
 pub fn dashboard_scoped(
     accounts: &[Account],
     valuations: &[Valuation],
@@ -287,8 +287,8 @@ pub fn dashboard_scoped(
             (a.id, s)
         })
         .collect();
-    // Comptes démembrés : la part économique change à chaque tranche du
-    // barème franchie par l'usufruitier et à son décès.
+    // Split-ownership accounts: the economic share changes at each bracket of the
+    // scale crossed by the usufructuary and at their death.
     let in_scope = |a: &&Account| scope.includes_category(a.kind.category());
     let dated = accounts
         .iter()
@@ -343,7 +343,7 @@ fn build(
             let shares = shares.remove(&a.id).unwrap_or_default();
             let weight = shares.iter().map(|s| s.1).sum::<f64>().min(1.0);
             let dated = dated.remove(&a.id).unwrap_or_default();
-            // un compte qui n'est plus dans le périmètre aujourd'hui peut l'avoir été
+            // an account no longer in scope today may have been in the past
             (weight > 0.0 || dated.iter().any(|d| d.2 > 0.0)).then_some((a, shares, weight, dated))
         })
         .map(|(a, shares, weight, dated)| {
@@ -370,12 +370,12 @@ fn build(
 
     let total_at = |date: NaiveDate| -> Cents { series.iter().map(|s| s.value_at(date)).sum() };
 
-    // Historique : un point à chaque date où au moins une valeur change, plus aujourd'hui.
+    // History: one point at each date where at least one value changes, plus today.
     let mut dates: BTreeSet<NaiveDate> = series
         .iter()
         .flat_map(|s| s.points.iter().map(|p| p.0))
         .collect();
-    // Le capital restant dû baisse chaque mois : un point par mois pendant le crédit.
+    // The outstanding principal drops every month: one point per month during the loan.
     for s in &series {
         if let Some(p) = s.property {
             for loan in &p.loans {
@@ -386,7 +386,7 @@ fn build(
             }
         }
     }
-    // Un point à chaque changement de part d'un compte démembré.
+    // One point at each share change of a split-ownership account.
     for s in series.iter().filter(|s| !s.points.is_empty()) {
         let start = s.points[0].0;
         dates.extend(
@@ -450,7 +450,7 @@ fn build(
         for (p, share) in &s.shares {
             *person.entry(*p).or_insert(0) += (full as f64 * share).round() as Cents;
         }
-        // Un compte clôturé (valeur retombée à 0) ne compte plus dans la plus-value.
+        // A closed account (value back to 0) no longer counts in the gain.
         let invested = s
             .invested_at(today)
             .filter(|_| !(s.account.archived && value == 0))
@@ -559,9 +559,9 @@ mod tests {
         ];
         let mut vals = vec![
             val(1, "2026-01-01", 10_000_00),
-            val(1, "2026-06-01", 12_000_00), // versé non ressaisi : on garde 9 000 €
+            val(1, "2026-06-01", 12_000_00), // contributions not re-entered: we keep €9,000
             val(2, "2026-01-01", 3_000_00),
-            val(3, "2026-01-01", 5_000_00), // pas de versé : exclu du calcul
+            val(3, "2026-01-01", 5_000_00), // no contributions: excluded from the calculation
         ];
         vals[0].invested_cents = Some(9_000_00);
         vals[2].invested_cents = Some(4_000_00);
@@ -575,8 +575,8 @@ mod tests {
         let crypto = db.accounts.iter().find(|a| a.account.id == 2).unwrap();
         assert_eq!(crypto.gain.as_ref().unwrap().gain_cents, -1_000_00);
 
-        let livret = db.accounts.iter().find(|a| a.account.id == 3).unwrap();
-        assert!(livret.gain.is_none());
+        let savings = db.accounts.iter().find(|a| a.account.id == 3).unwrap();
+        assert!(savings.gain.is_none());
 
         let total = db.gain.unwrap();
         assert_eq!(total.invested_cents, 13_000_00);
@@ -662,7 +662,7 @@ mod tests {
         let db = dashboard(&accounts, &vals, &[], d("2026-06-01"));
         assert_eq!(db.history[0].total_cents, 3_000_00);
         assert_eq!(db.total_cents, 2_000_00);
-        // les comptes actifs d'abord
+        // active accounts first
         assert_eq!(db.accounts[0].account.id, 2);
     }
 
@@ -704,11 +704,11 @@ mod tests {
             acquisition: Default::default(),
         };
         let db = dashboard(&accounts, &vals, &[prop], d("2026-04-01"));
-        // 3 échéances payées : reste 97 000 € ; (300 000 − 97 000) × 50 % = 101 500 €
-        let immo = db.accounts.iter().find(|a| a.account.id == 1).unwrap();
-        assert_eq!(immo.value_cents, 101_500_00);
-        // Capital restant dû à la même quote-part : brut = 101 500 + 48 500 = 150 000 €.
-        assert_eq!(immo.loan_cents, Some(48_500_00));
+        // 3 installments paid: €97,000 left; (300,000 − 97,000) × 50% = €101,500
+        let property_summary = db.accounts.iter().find(|a| a.account.id == 1).unwrap();
+        assert_eq!(property_summary.value_cents, 101_500_00);
+        // Outstanding principal at the same share: gross = 101,500 + 48,500 = €150,000.
+        assert_eq!(property_summary.loan_cents, Some(48_500_00));
         assert_eq!(
             db.accounts
                 .iter()
@@ -718,7 +718,7 @@ mod tests {
             None
         );
         assert_eq!(db.total_cents, 111_500_00);
-        // un point par mois pendant le crédit
+        // one point per month during the loan
         let dates: Vec<_> = db.history.iter().map(|p| p.date).collect();
         assert!(dates.contains(&d("2026-02-01")) && dates.contains(&d("2026-03-01")));
         assert_eq!(db.history[0].date, d("2025-12-01"));
@@ -739,7 +739,7 @@ mod tests {
             death_date: None,
         };
         let mut me = person(1, Relation::Moi);
-        me.birth_date = Some(d("1965-01-01")); // 61 ans : usufruit 40 %
+        me.birth_date = Some(d("1965-01-01")); // 61 years old: usufruit 40%
         let persons = [
             me,
             person(2, Relation::Conjoint),
@@ -747,8 +747,8 @@ mod tests {
         ];
         let accounts = [
             acc(1, AccountKind::CompteCourant, false), // joint 50/50
-            acc(2, AccountKind::LivretA, false),       // livret de l'enfant
-            acc(3, AccountKind::Cto, false),           // usufruit moi, nue-propriété enfant
+            acc(2, AccountKind::LivretA, false),       // the child's savings account
+            acc(3, AccountKind::Cto, false),           // usufruit me, nue-propriété child
         ];
         let vals = [
             val(1, "2026-01-01", 2_000_00),
@@ -779,7 +779,7 @@ mod tests {
             ]),
         };
         let today = d("2026-12-03");
-        let foyer = dashboard_scoped(
+        let household = dashboard_scoped(
             &accounts,
             &vals,
             &[],
@@ -788,8 +788,8 @@ mod tests {
             &Scope::default(),
             today,
         );
-        assert_eq!(foyer.total_cents, 13_000_00);
-        let by_person: HashMap<i64, Cents> = foyer
+        assert_eq!(household.total_cents, 13_000_00);
+        let by_person: HashMap<i64, Cents> = household
             .by_person
             .iter()
             .map(|s| (s.key, s.value_cents))
@@ -798,16 +798,16 @@ mod tests {
         assert_eq!(by_person[&2], 1_000_00);
         assert_eq!(by_person[&3], 1_000_00 + 6_000_00);
 
-        let moi = Scope {
+        let me_only = Scope {
             persons: vec![1],
             categories: vec![],
         };
-        let db = dashboard_scoped(&accounts, &vals, &[], &ownership, &persons, &moi, today);
+        let db = dashboard_scoped(&accounts, &vals, &[], &ownership, &persons, &me_only, today);
         assert_eq!(db.total_cents, 5_000_00);
         assert_eq!(
             db.accounts.len(),
             2,
-            "le livret de l'enfant est hors périmètre"
+            "the child's savings account is out of scope"
         );
         let cto = db.accounts.iter().find(|a| a.account.id == 3).unwrap();
         assert_eq!(
@@ -816,11 +816,11 @@ mod tests {
         );
         assert!((cto.weight - 0.4).abs() < 1e-9);
 
-        let bourse = Scope {
+        let stocks = Scope {
             persons: vec![],
             categories: vec![Category::Bourse],
         };
-        let db = dashboard_scoped(&accounts, &vals, &[], &ownership, &persons, &bourse, today);
+        let db = dashboard_scoped(&accounts, &vals, &[], &ownership, &persons, &stocks, today);
         assert_eq!(db.total_cents, 10_000_00);
         assert_eq!(db.history.last().unwrap().by_person[&3], 6_000_00);
     }

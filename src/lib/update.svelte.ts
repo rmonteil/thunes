@@ -1,29 +1,29 @@
-// Mise à jour intégrée : une nouvelle version est signalée discrètement en
-// haut de l'écran ; rien n'est téléchargé ni installé sans le clic
-// « Mettre à jour et redémarrer » (commandes `update_check` / `update_install`).
+// Built-in updater: a new version is discreetly announced at the
+// top of the screen; nothing is downloaded or installed without clicking
+// "Mettre à jour et redémarrer" (commands `update_check` / `update_install`).
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage, type UpdateAvailable } from "./api";
 
 export const update = $state({
   available: null as UpdateAvailable | null,
-  /** « Plus tard » : on ne le redit pas avant le prochain lancement. */
+  /** "Plus tard" (later): not shown again until the next launch. */
   dismissed: false,
   checking: false,
   installing: false,
   downloaded: 0,
   total: null as number | null,
   error: "",
-  /** Résultat du dernier contrôle demandé à la main (Préférences). */
+  /** Result of the last manually requested check (Preferences). */
   note: "",
 });
 
 let started = false;
 
-/** Contrôle silencieux, une fois par lancement, après l'ouverture du coffre. */
+/** Silent check, once per launch, after the vault is opened. */
 export function checkAtStartup() {
   if (started || !("__TAURI_INTERNALS__" in window)) return;
   started = true;
-  // Laisse l'écran d'accueil se charger d'abord : le contrôle ne doit rien ralentir.
+  // Let the home screen load first: the check must not slow anything down.
   setTimeout(() => void check(false), 8000);
 }
 
@@ -56,7 +56,7 @@ export async function install() {
     update.total = e.payload.total;
   });
   try {
-    // Thunes redémarre tout seul une fois la nouvelle version installée.
+    // Thunes restarts by itself once the new version is installed.
     await api.updateInstall();
   } catch (e) {
     update.error = errorMessage(e);

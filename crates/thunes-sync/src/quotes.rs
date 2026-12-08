@@ -1,10 +1,10 @@
-//! Cours de bourse quotidiens, sans clé d'API :
-//! - Yahoo Finance : recherche d'un titre par son ISIN, puis historique des clôtures ;
-//! - BCE (portail de données officiel, voir `fx`) : conversion en euros des titres
-//!   cotés en dollars, livres…
+//! Daily stock prices, without an API key:
+//! - Yahoo Finance: search for a security by its ISIN, then closing-price history;
+//! - ECB (official data portal, see `fx`): conversion to euros of securities
+//!   quoted in dollars, pounds…
 //!
-//! Ces services ne sont pas officiels et peuvent changer : un cours manquant se
-//! saisit à la main, et les cours lus sur les avis d'opéré servent aussi.
+//! These services are not official and may change: a missing price can be
+//! entered by hand, and prices read from trade confirmations (avis d'opéré) are used too.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +18,7 @@ pub const ECB: &str = crate::fx::ECB_DATA;
 
 pub type Series = BTreeMap<NaiveDate, f64>;
 
-/// Titre trouvé par la recherche.
+/// Security found by the search.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
     pub symbol: String,
@@ -26,7 +26,7 @@ pub struct Found {
     pub exchange: String,
     /// EQUITY | ETF | MUTUALFUND | …
     pub quote_type: String,
-    /// Secteur (anglais) d'une action.
+    /// Sector (in English) of a stock.
     pub sector: Option<String>,
 }
 
@@ -34,7 +34,7 @@ pub struct Quotes {
     http: reqwest::Client,
     yahoo: String,
     ecb: String,
-    /// Taux BCE lus (unités de devise pour 1 €), à enregistrer dans le coffre.
+    /// ECB rates read (units of currency per €1), to be saved in the vault.
     fx: crate::fx::Rates,
 }
 
@@ -44,7 +44,7 @@ impl Default for Quotes {
     }
 }
 
-/// Places préférées, dans l'ordre : Paris, puis les autres places européennes cotant en euros.
+/// Preferred exchanges, in order: Paris, then the other European exchanges quoting in euros.
 const PREFERRED: &[&str] = &[
     "PAR", "AMS", "GER", "FRA", "MIL", "BRU", "MCE", "LIS", "EBS", "LSE", "NMS", "NYQ", "NGM",
     "NCM",
@@ -53,19 +53,19 @@ const PREFERRED: &[&str] = &[
 impl Quotes {
     pub fn with_origins(yahoo: &str, ecb: &str) -> Self {
         Self {
-            // Yahoo refuse souvent les clients qui ne ressemblent pas à un navigateur.
+            // Yahoo often rejects clients that don't look like a browser.
             http: reqwest::Client::builder()
                 .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
                 .timeout(std::time::Duration::from_secs(30))
                 .build()
-                .expect("client HTTP"),
+                .expect("HTTP client"),
             yahoo: yahoo.trim_end_matches('/').into(),
             ecb: ecb.trim_end_matches('/').into(),
             fx: crate::fx::Rates::new(),
         }
     }
 
-    /// Cherche un titre par son ISIN ; préfère sa cotation à Paris.
+    /// Looks up a security by its ISIN; prefers its Paris listing.
     pub async fn search(&self, isin: &str) -> Result<Option<Found>> {
         let resp = self
             .http
@@ -106,7 +106,7 @@ impl Quotes {
         }))
     }
 
-    /// Clôtures quotidiennes d'un symbole depuis `from`, et leur devise.
+    /// Daily closes of a symbol since `from`, and their currency.
     pub async fn history(
         &self,
         symbol: &str,
@@ -157,7 +157,7 @@ impl Quotes {
                 out.insert(d.date_naive(), c);
             }
         }
-        // Dernier cours du jour (marché ouvert) si l'historique s'arrête la veille.
+        // Latest price of the day (market open) if the history stops the day before.
         if let (Some(p), Some(t)) = (
             r["meta"]["regularMarketPrice"].as_f64(),
             r["meta"]["regularMarketTime"].as_i64(),
@@ -168,19 +168,19 @@ impl Quotes {
         Ok((currency, out))
     }
 
-    /// Taux BCE lus pendant les conversions (unités de devise pour 1 €).
+    /// ECB rates read during conversions (units of currency per €1).
     pub fn fx_rates(&self) -> &crate::fx::Rates {
         &self.fx
     }
 
-    /// Euros pour 1 unité de devise, par jour (taux de référence de la BCE).
+    /// Euros per 1 unit of currency, per day (ECB reference rate).
     async fn to_eur(&mut self, currency: &str, from: NaiveDate) -> Result<Series> {
         let have = self
             .fx
             .get(currency)
             .is_some_and(|s| s.keys().next().is_some_and(|d| *d <= from + Days::new(5)));
         if !have {
-            // Une semaine avant : le premier cours peut tomber un jour sans taux.
+            // One week earlier: the first price may fall on a day without a rate.
             let fetched =
                 crate::fx::fetch(&self.ecb, &[currency.to_owned()], from - Days::new(7)).await?;
             let series = fetched.get(currency).cloned().unwrap_or_default();
@@ -196,8 +196,8 @@ impl Quotes {
             .unwrap_or_default())
     }
 
-    /// Clôtures en euros et devise de cotation. Les cotations en pence (GBp, GBX)
-    /// sont ramenées en livres.
+    /// Closes in euros and the quote currency. Quotes in pence (GBp, GBX)
+    /// are converted to pounds.
     pub async fn eur_history(
         &mut self,
         symbol: &str,

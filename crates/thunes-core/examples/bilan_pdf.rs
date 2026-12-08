@@ -1,5 +1,5 @@
-//! Écrit le bilan patrimonial d'un coffre en PDF, pour le relire :
-//! `cargo run -p thunes-core --example bilan_pdf -- <dossier du coffre> <mot de passe> <fichier.pdf> [banque|notaire|conseiller|moi]`.
+//! Writes a vault's wealth report (bilan patrimonial) as a PDF, to proofread it:
+//! `cargo run -p thunes-core --example bilan_pdf -- <vault folder> <password> <file.pdf> [banque|notaire|conseiller|moi]`.
 
 use chrono::Local;
 use thunes_core::Store;
@@ -9,9 +9,9 @@ use thunes_core::vault::VaultPaths;
 
 fn main() -> thunes_core::Result<()> {
     let mut args = std::env::args().skip(1);
-    let dir = args.next().expect("dossier du coffre");
-    let password = args.next().expect("mot de passe");
-    let out = args.next().expect("fichier PDF");
+    let dir = args.next().expect("vault folder");
+    let password = args.next().expect("password");
+    let out = args.next().expect("PDF file");
     let audience = match args.next().as_deref() {
         Some("banque") => Audience::Banque,
         Some("notaire") => Audience::Notaire,
@@ -31,7 +31,7 @@ fn main() -> thunes_core::Result<()> {
             sections: audience.defaults(),
         },
     )?;
-    std::fs::write(&out, render_pdf(&b)).expect("écriture");
+    std::fs::write(&out, render_pdf(&b)).expect("write");
     println!("{out}");
     Ok(())
 }

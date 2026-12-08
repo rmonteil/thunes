@@ -1,6 +1,6 @@
-// Numéro de version de Thunes, lu à l'exécution dans la configuration Tauri
-// (src-tauri/tauri.conf.json, champ « version ») : aucune valeur en dur ici,
-// le numéro affiché est toujours celui du paquet installé.
+// Thunes version number, read at runtime from the Tauri configuration
+// (src-tauri/tauri.conf.json, "version" field): no hard-coded value here,
+// the displayed number is always that of the installed package.
 import { getVersion } from "@tauri-apps/api/app";
 
 export const appVersion = $state({ value: "" });
@@ -12,7 +12,7 @@ export function loadVersion() {
   getVersion()
     .then((v) => (appVersion.value = v))
     .catch(() => {
-      // Hors de Tauri (tests, aperçu navigateur) : on n'affiche simplement rien.
+      // Outside Tauri (tests, browser preview): we simply display nothing.
       started = false;
     });
 }

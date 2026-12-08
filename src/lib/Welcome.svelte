@@ -1,8 +1,8 @@
 <script lang="ts">
   import DateField from "./DateField.svelte";
-  // Premier lancement : qui tu es, ce qui te concerne, ton foyer, puis ton patrimoine.
-  // Une seule carte, quatre étapes ; le foyer se modifie ensuite dans Famille › Mon foyer,
-  // « Ce qui te concerne » dans Réglages › Préférences.
+  // First launch: who you are, what applies to you, your household, then your assets.
+  // A single card, four steps; the household is edited later in Famille › Mon foyer,
+  // "Ce qui te concerne" in Réglages › Préférences.
   import { onMount } from "svelte";
   import { api, errorMessage, type AccountKind, type Relation, type Union } from "./api";
   import { loadPersons, people } from "./scope.svelte";
@@ -43,8 +43,8 @@
   let picked = $state<Usage[]>([]);
   const STEPS = ["Toi", "Ce qui te concerne", "Ton foyer", "Ton patrimoine"];
 
-  // L'étape et le foyer en cours de saisie sont gardés en brouillon dans le coffre :
-  // on reprend au même endroit, même après avoir fermé Thunes.
+  // The current step and the household being entered are kept as a draft in the vault:
+  // we resume at the same place, even after closing Thunes.
   const keeper = new DraftKeeper<{ step: number; members: Member[]; picked?: Usage[]; v?: number }>({
     kind: "welcome",
     title: () => "Premiers pas dans Thunes",
@@ -60,7 +60,7 @@
     if (usages.list) picked = [...usages.list];
     const d = await keeper.load();
     if (d) {
-      // Brouillon d'avant l'étape « Ce qui te concerne » (3 étapes) : on décale.
+      // Draft from before the "Ce qui te concerne" step (3 steps): shift by one.
       const s = d.data.v === 2 ? d.data.step : d.data.step > 1 ? d.data.step + 1 : d.data.step;
       if (s >= 1 && s <= 4) step = s;
       members = d.data.members ?? [];
@@ -97,7 +97,7 @@
     busy = true;
     try {
       await saveUsages(picked);
-      // Le foyer se prépare d'après les réponses : une ligne conjoint, une ligne enfant.
+      // The household is prepared from the answers: one spouse row, one child row.
       const has = (r: Relation) => people.list.some((p) => p.relation === r) || members.some((m) => m.relation === r);
       if (picked.includes("couple") && !has("conjoint")) add("conjoint");
       if (picked.includes("enfants") && !has("enfant") && !has("petit_enfant")) add(picked.includes("retraite") ? "petit_enfant" : "enfant");

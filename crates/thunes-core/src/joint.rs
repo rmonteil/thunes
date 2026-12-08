@@ -1,19 +1,19 @@
-//! Compte commun : combien chacun vire chaque mois, et combien mettre au total.
+//! Joint account: how much each person transfers every month, and how much to put in overall.
 //!
-//! Chaque mois, les membres du foyer saisissent leurs revenus, on fixe le
-//! budget du compte commun et l'application calcule le virement de chacun :
+//! Each month, the household members enter their income, we set the
+//! joint account's budget and the application computes each person's transfer:
 //!
-//! - **au prorata des revenus** : qui gagne 60 % des revenus du couple paie
-//!   60 % du budget ;
-//! - **à parts égales** (50/50) ;
-//! - **parts personnalisées** (ex. 70/30) ;
-//! - **reste à vivre égal** : chacun garde la même somme pour lui une fois son
-//!   virement fait (le plus redistributif).
+//! - **pro rata to income**: whoever earns 60% of the couple's income pays
+//!   60% of the budget;
+//! - **equal shares** (50/50);
+//! - **custom shares** (e.g. 70/30);
+//! - **equal "reste à vivre"** (disposable income): everyone keeps the same amount for themselves once their
+//!   transfer is made (the most redistributive).
 //!
-//! Le budget peut être **recommandé** d'après les dépenses réelles du compte
-//! commun (opérations synchronisées ou importées) : moyenne récente pondérée,
-//! tendance, saisonnalité (même mois l'an dernier), marge de sécurité, et
-//! solde déjà présent sur le compte.
+//! The budget can be **recommended** from the joint account's actual
+//! spending (synced or imported transactions): weighted recent average,
+//! trend, seasonality (same month last year), safety margin, and
+//! balance already on the account.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -24,58 +24,61 @@ use crate::error::{Error, Result};
 use crate::finance::categorize::{Categorizer, OpCategory, Operation, Rule};
 use crate::model::Cents;
 
-/// Clé des réglages dans la table `settings`.
+/// Key of the settings in the `settings` table.
 pub const SETTINGS_KEY: &str = "joint.settings";
 
-// ------------------------------------------------------------------ modèle
+// ------------------------------------------------------------------ model
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SplitMode {
-    /// Au prorata des revenus (comme le tableur d'origine).
+    /// Pro rata to income (like the original spreadsheet).
     #[default]
     Prorata,
-    /// 50/50 (ou 1/n).
-    Egal,
-    /// Parts fixées à la main, en points de base (10 000 = 100 %).
-    Parts,
-    /// Chacun garde le même reste à vivre après son virement.
-    ResteAVivre,
+    /// 50/50 (or 1/n).
+    #[serde(rename = "egal")]
+    Equal,
+    /// Shares set by hand, in basis points (10,000 = 100%).
+    #[serde(rename = "parts")]
+    Shares,
+    /// Everyone keeps the same "reste à vivre" (disposable income) after their transfer.
+    #[serde(rename = "reste_a_vivre")]
+    EqualRemaining,
 }
 
 impl SplitMode {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Prorata => "prorata",
-            Self::Egal => "egal",
-            Self::Parts => "parts",
-            Self::ResteAVivre => "reste_a_vivre",
+            Self::Equal => "egal",
+            Self::Shares => "parts",
+            Self::EqualRemaining => "reste_a_vivre",
         }
     }
 
     pub fn parse(s: &str) -> Self {
         match s {
-            "egal" => Self::Egal,
-            "parts" => Self::Parts,
-            "reste_a_vivre" => Self::ResteAVivre,
+            "egal" => Self::Equal,
+            "parts" => Self::Shares,
+            "reste_a_vivre" => Self::EqualRemaining,
             _ => Self::Prorata,
         }
     }
 }
 
-/// Réglages durables du compte commun.
+/// Lasting settings of the joint account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JointSettings {
-    /// Le compte commun suivi (opérations et solde).
+    /// The tracked joint account (transactions and balance).
     pub account_id: Option<i64>,
-    /// Personnes qui alimentent le compte.
+    /// People who fund the account.
     pub persons: Vec<i64>,
     pub mode: SplitMode,
-    /// Arrondi de chaque virement, à l'unité supérieure (100 = à l'euro).
+    /// Rounding of each transfer, upwards (100 = to the euro).
     pub rounding_cents: Cents,
-    /// Matelas à laisser en permanence sur le compte.
+    /// Cushion to always leave on the account.
     pub cushion_cents: Cents,
-    /// Déduire du virement ce qui dépasse le matelas sur le compte.
+    /// Deduct from the transfer what exceeds the cushion on the account.
     pub deduct_balance: bool,
 }
 
@@ -106,24 +109,24 @@ impl JointSettings {
     }
 }
 
-/// Ce qu'une personne déclare pour le mois.
+/// What a person declares for the month.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Participant {
     pub person_id: i64,
-    /// Revenus nets du mois.
+    /// Net income for the month.
     pub income_cents: Cents,
-    /// Part fixée à la main (mode `Parts`), en points de base.
+    /// Share set by hand (`Shares` mode), in basis points.
     #[serde(default)]
     pub share_bp: Option<u32>,
-    /// Virement effectué (coché à la main).
+    /// Transfer made (ticked by hand).
     #[serde(default)]
     pub paid: bool,
 }
 
-/// Saisie d'un mois.
+/// Input for a month.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlanInput {
-    /// « 2026-12 »
+    /// "2026-12"
     pub month: String,
     pub budget_cents: Cents,
     pub mode: SplitMode,
@@ -135,27 +138,27 @@ pub struct PlanInput {
     pub note: String,
 }
 
-/// Virement calculé pour une personne.
+/// Transfer computed for one person.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Contribution {
     pub person_id: i64,
     pub income_cents: Cents,
     pub share_bp: Option<u32>,
-    /// Montant à virer, arrondi.
+    /// Amount to transfer, rounded.
     pub amount_cents: Cents,
-    /// Part réelle du total viré (0..1).
+    /// Actual share of the total transferred (0..1).
     pub share: f64,
-    /// Part des revenus de la personne (virement / revenus).
+    /// Share of the person's income (transfer / income).
     pub effort: Option<f64>,
-    /// Ce qui lui reste après le virement.
+    /// What they have left after the transfer.
     pub remaining_cents: Cents,
     pub paid: bool,
-    /// Crédit reçu sur le compte commun correspondant à ce virement.
+    /// Credit received on the joint account matching this transfer.
     #[serde(default)]
     pub received_on: Option<NaiveDate>,
 }
 
-/// Résultat du calcul d'un mois.
+/// Result of the computation for a month.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
     pub month: String,
@@ -164,30 +167,30 @@ pub struct Plan {
     pub deduct_balance: bool,
     pub cushion_cents: Cents,
     pub rounding_cents: Cents,
-    /// Solde du compte commun retenu pour le calcul.
+    /// Joint account balance used for the computation.
     pub balance_cents: Option<Cents>,
-    /// Montant déduit grâce au solde (négatif = matelas à reconstituer).
+    /// Amount deducted thanks to the balance (negative = cushion to rebuild).
     pub balance_used_cents: Cents,
-    /// Ce qu'il faut virer au total, avant arrondi.
+    /// What must be transferred in total, before rounding.
     pub to_transfer_cents: Cents,
-    /// Somme des virements arrondis.
+    /// Sum of the rounded transfers.
     pub total_cents: Cents,
     pub contributions: Vec<Contribution>,
-    /// Budget recommandé au moment de l'enregistrement.
+    /// Recommended budget at the time of saving.
     pub recommended_cents: Option<Cents>,
     pub note: String,
 }
 
-// ------------------------------------------------------------------ répartition
+// ------------------------------------------------------------------ split
 
-/// Arrondi à l'unité supérieure.
+/// Rounding up to the next unit.
 fn round_up(cents: f64, step: Cents) -> Cents {
     let step = step.max(1) as f64;
-    // tolérance : 12,000000001 € ne doit pas devenir 13 €
+    // tolerance: €12.000000001 must not become €13
     ((cents / step) - 1e-9).ceil().max(0.0) as Cents * step as Cents
 }
 
-/// Parts brutes (somme = 1) de chaque participant.
+/// Raw shares (sum = 1) of each participant.
 pub fn shares(
     participants: &[Participant],
     mode: SplitMode,
@@ -206,7 +209,7 @@ pub fn shares(
     let incomes: Vec<f64> = participants.iter().map(|p| p.income_cents as f64).collect();
     let sum_income: f64 = incomes.iter().sum();
     Ok(match mode {
-        SplitMode::Egal => equal,
+        SplitMode::Equal => equal,
         SplitMode::Prorata => {
             if sum_income <= 0.0 {
                 equal
@@ -214,7 +217,7 @@ pub fn shares(
                 incomes.iter().map(|i| i / sum_income).collect()
             }
         }
-        SplitMode::Parts => {
+        SplitMode::Shares => {
             let parts: Vec<u32> = participants
                 .iter()
                 .map(|p| p.share_bp.unwrap_or(0))
@@ -228,18 +231,18 @@ pub fn shares(
             }
             parts.iter().map(|p| *p as f64 / 10_000.0).collect()
         }
-        SplitMode::ResteAVivre => {
+        SplitMode::EqualRemaining => {
             let total = total_cents.max(0) as f64;
             if total == 0.0 {
                 return Ok(equal);
             }
             if total >= sum_income {
-                // Le budget dépasse les revenus cumulés : chacun donne tout,
-                // et le reste se partage à égalité.
+                // The budget exceeds the combined income: everyone gives everything,
+                // and the rest is split equally.
                 let extra = (total - sum_income) / n as f64;
                 return Ok(incomes.iter().map(|i| (i + extra) / total).collect());
             }
-            // On cherche le reste à vivre commun R tel que Σ max(0, revenu − R) = total.
+            // We look for the common "reste à vivre" R such that Σ max(0, income − R) = total.
             let contrib = |r: f64| incomes.iter().map(|i| (i - r).max(0.0)).sum::<f64>();
             let (mut lo, mut hi) = (0.0_f64, incomes.iter().cloned().fold(0.0, f64::max));
             for _ in 0..200 {
@@ -256,7 +259,7 @@ pub fn shares(
     })
 }
 
-/// Calcule les virements du mois.
+/// Computes the month's transfers.
 pub fn compute(input: &PlanInput, balance_cents: Option<Cents>) -> Result<Plan> {
     month_start(&input.month)?;
     if input.budget_cents < 0 {
@@ -270,8 +273,8 @@ pub fn compute(input: &PlanInput, balance_cents: Option<Cents>) -> Result<Plan> 
         return Err(Error::Invalid("une personne apparaît deux fois".into()));
     }
     let balance_used = match (input.deduct_balance, balance_cents) {
-        // Ce qui dépasse le matelas réduit le virement ; un solde sous le
-        // matelas l'augmente pour le reconstituer.
+        // What exceeds the cushion reduces the transfer; a balance below the
+        // cushion increases it to rebuild it.
         (true, Some(b)) => (b - input.cushion_cents).min(input.budget_cents),
         _ => 0,
     };
@@ -325,9 +328,9 @@ pub fn compute(input: &PlanInput, balance_cents: Option<Cents>) -> Result<Plan> 
     })
 }
 
-// ------------------------------------------------------------------ mois
+// ------------------------------------------------------------------ months
 
-/// Premier jour d'un mois « AAAA-MM ».
+/// First day of a "YYYY-MM" month.
 pub fn month_start(month: &str) -> Result<NaiveDate> {
     NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d")
         .map_err(|_| Error::Invalid(format!("mois invalide : « {month} » (attendu AAAA-MM)")))
@@ -347,8 +350,8 @@ fn add_months(month: &str, n: i32) -> Option<String> {
     Some(month_key(d))
 }
 
-/// Mois à préparer par défaut : le mois en cours jusqu'au 19, le suivant à
-/// partir du 20 (on prépare souvent les virements en fin de mois).
+/// Month to prepare by default: the current month until the 19th, the next one
+/// from the 20th (transfers are often prepared at the end of the month).
 pub fn default_month(today: NaiveDate) -> String {
     if today.day() >= 20 {
         month_key(
@@ -363,27 +366,27 @@ pub fn default_month(today: NaiveDate) -> String {
     }
 }
 
-// ------------------------------------------------------------------ dépenses réelles
+// ------------------------------------------------------------------ actual spending
 
-/// Dépenses et entrées d'un mois sur le compte commun.
+/// Spending and income of a month on the joint account.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MonthActivity {
     pub month: String,
-    /// Dépenses nettes des remboursements.
+    /// Spending net of refunds.
     pub spent_cents: Cents,
-    /// Versements vers l'épargne depuis le compte commun.
+    /// Transfers to savings from the joint account.
     pub saved_cents: Cents,
-    /// Crédits reçus (virements des membres, autres entrées).
+    /// Credits received (members' transfers, other income).
     pub credits_cents: Cents,
     pub operations: u32,
-    /// Mois incomplet (le mois en cours).
+    /// Incomplete month (the current month).
     pub partial: bool,
 }
 
-/// Dépenses mois par mois du compte `account_id`, du premier mois avec des
-/// opérations jusqu'au mois en cours (inclus, marqué `partial`).
-/// `all_ops` contient les opérations de tous les comptes, pour reconnaître
-/// les virements internes.
+/// Month-by-month spending of account `account_id`, from the first month with
+/// transactions up to the current month (included, marked `partial`).
+/// `all_ops` contains the transactions of all accounts, to recognize
+/// internal transfers.
 pub fn activity(
     account_id: i64,
     all_ops: &[Operation],
@@ -407,11 +410,11 @@ pub fn activity(
             | (OpCategory::Inconnu, false) => m.credits_cents += o.amount_cents,
             (OpCategory::Interne, true) => {}
             (OpCategory::Epargne, _) => m.saved_cents -= o.amount_cents,
-            // débit (dépense, inconnu, « revenu » repris) ou remboursement d'une dépense
+            // debit (expense, unknown, reversed "income") or refund of an expense
             _ => m.spent_cents -= o.amount_cents,
         }
     }
-    // Mois sans aucune opération entre le premier et aujourd'hui : dépense nulle.
+    // Months without any transaction between the first one and today: zero spending.
     let mut d = first.map(|f| f.with_day(1).unwrap_or(f));
     while let Some(m) = d.filter(|m| month_key(*m) <= current) {
         months.entry(month_key(m)).or_default();
@@ -427,8 +430,8 @@ pub fn activity(
         .collect()
 }
 
-/// Crédit reçu correspondant à un virement prévu : même montant à 1 € près,
-/// entre le 20 du mois précédent et la fin du mois. Chaque crédit ne sert qu'une fois.
+/// Received credit matching a planned transfer: same amount within €1,
+/// between the 20th of the previous month and the end of the month. Each credit is used only once.
 pub fn match_received(plan: &mut Plan, account_id: i64, ops: &[Operation]) {
     let Ok(start) = month_start(&plan.month) else {
         return;
@@ -458,9 +461,9 @@ pub fn match_received(plan: &mut Plan, account_id: i64, ops: &[Operation]) {
     }
 }
 
-// ------------------------------------------------------------------ recommandation
+// ------------------------------------------------------------------ recommendation
 
-/// Une composante de la recommandation, pour l'expliquer.
+/// A component of the recommendation, to explain it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Factor {
     pub label: String,
@@ -470,28 +473,28 @@ pub struct Factor {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Recommendation {
-    /// Budget conseillé pour le mois, arrondi à 10 €.
+    /// Recommended budget for the month, rounded to €10.
     pub budget_cents: Cents,
-    /// Fourchette basse / haute (dépenses probables).
+    /// Low / high range (likely spending).
     pub low_cents: Cents,
     pub high_cents: Cents,
     pub factors: Vec<Factor>,
-    /// Mois complets utilisés.
+    /// Complete months used.
     pub months_used: u32,
-    /// « faible », « moyenne », « bonne ».
+    /// "faible", "moyenne", "bonne".
     pub confidence: String,
-    /// Conseils en clair (surplus accumulé, solde, mois chargé…).
+    /// Advice in plain words (accumulated surplus, balance, heavy month…).
     pub advice: Vec<String>,
 }
 
-/// Suivi d'un mois passé : budget prévu contre dépenses réelles.
+/// Tracking of a past month: planned budget versus actual spending.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MonthReview {
     pub month: String,
     pub budget_cents: Option<Cents>,
     pub transferred_cents: Option<Cents>,
     pub spent_cents: Cents,
-    /// Budget − dépenses (positif = il en est resté).
+    /// Budget − spending (positive = some was left over).
     pub gap_cents: Option<Cents>,
     pub partial: bool,
 }
@@ -530,17 +533,17 @@ fn euros(c: f64) -> String {
     format!("{}{out} €", if v < 0 { "−" } else { "" })
 }
 
-/// Budget conseillé pour `target` (« AAAA-MM »).
+/// Recommended budget for `target` ("YYYY-MM").
 ///
-/// - Base : moyenne des 6 derniers mois complets, pondérée (le mois le plus
-///   récent compte le plus, chaque mois plus ancien 20 % de moins).
-/// - Tendance : pente des 6 derniers mois (régression linéaire), projetée
-///   jusqu'au mois visé, plafonnée à ±10 % de la base. Dès 4 mois.
-/// - Saisonnalité : si le même mois de l'an dernier est connu, son écart à la
-///   moyenne annuelle, appliqué pour moitié (prudence) et borné à ±40 %.
-/// - Marge : une demi-variabilité mensuelle (écart-type), au plus 15 %.
+/// - Base: average of the last 6 complete months, weighted (the most
+///   recent month counts the most, each older month 20% less).
+/// - Trend: slope of the last 6 months (linear regression), projected
+///   up to the target month, capped at ±10% of the base. From 4 months.
+/// - Seasonality: if the same month last year is known, its deviation from the
+///   annual average, applied by half (caution) and bounded to ±40%.
+/// - Margin: half the monthly variability (standard deviation), at most 15%.
 ///
-/// `history` : activité mensuelle (le mois partiel est ignoré pour la base).
+/// `history`: monthly activity (the partial month is ignored for the base).
 pub fn recommend(
     target: &str,
     history: &[MonthActivity],
@@ -555,7 +558,7 @@ pub fn recommend(
         return None;
     }
     let last12: Vec<&MonthActivity> = complete.iter().rev().take(12).rev().cloned().collect();
-    let recent: Vec<&MonthActivity> = complete.iter().rev().take(6).cloned().collect(); // plus récent d'abord
+    let recent: Vec<&MonthActivity> = complete.iter().rev().take(6).cloned().collect(); // most recent first
     let (mut wsum, mut acc) = (0.0, 0.0);
     for (k, m) in recent.iter().enumerate() {
         let w = 0.8_f64.powi(k as i32);
@@ -572,10 +575,10 @@ pub fn recommend(
         ),
     }];
 
-    // Tendance
+    // Trend
     let mut trend = 0.0;
-    // Sur les 6 derniers mois seulement : un mois exceptionnel de l'an dernier
-    // (déjà pris en compte par la saisonnalité) ne doit pas fausser la pente.
+    // Over the last 6 months only: an exceptional month from last year
+    // (already taken into account by seasonality) must not skew the slope.
     let window: Vec<&MonthActivity> = recent.iter().rev().cloned().collect();
     if window.len() >= 4 {
         let n = window.len() as f64;
@@ -585,7 +588,7 @@ pub fn recommend(
         let sxx: f64 = xs.iter().map(|x| (x - mx).powi(2)).sum();
         let sxy: f64 = xs.iter().zip(&ys).map(|(x, y)| (x - mx) * (y - my)).sum();
         let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
-        // La base pondérée est centrée environ 2 mois avant le dernier mois connu.
+        // The weighted base is centered about 2 months before the last known month.
         let last = window.last().map(|m| m.month.clone()).unwrap_or_default();
         let ahead = months_between(&last, target).max(1) as f64 + 2.0;
         trend = (slope * ahead).clamp(-0.10 * base.abs(), 0.10 * base.abs());
@@ -608,7 +611,7 @@ pub fn recommend(
         }
     }
 
-    // Saisonnalité
+    // Seasonality
     let mut seasonal = 0.0;
     if let Some(ly) = add_months(target, -12)
         && let Some(m) = complete.iter().find(|m| m.month == ly)
@@ -643,7 +646,7 @@ pub fn recommend(
         }
     }
 
-    // Marge de sécurité
+    // Safety margin
     let ys: Vec<f64> = last12.iter().map(|m| m.spent_cents as f64).collect();
     let mean = ys.iter().sum::<f64>() / ys.len() as f64;
     let sd = if ys.len() >= 3 {
@@ -676,7 +679,7 @@ pub fn recommend(
     }
     .to_string();
 
-    // Conseils
+    // Advice
     let mut advice = Vec::new();
     if months_used < 3 {
         advice.push(format!(
@@ -746,7 +749,7 @@ fn days_in_month(d: NaiveDate) -> u32 {
         .unwrap_or(30)
 }
 
-/// Nombre de mois de `a` à `b` (positif si b est après a).
+/// Number of months from `a` to `b` (positive if b is after a).
 fn months_between(a: &str, b: &str) -> i32 {
     match (month_start(a), month_start(b)) {
         (Ok(a), Ok(b)) => (b.year() - a.year()) * 12 + b.month() as i32 - a.month() as i32,
@@ -754,7 +757,7 @@ fn months_between(a: &str, b: &str) -> i32 {
     }
 }
 
-/// Bilan des mois : budget enregistré contre dépenses réelles.
+/// Month review: saved budget versus actual spending.
 pub fn reviews(plans: &[Plan], history: &[MonthActivity]) -> Vec<MonthReview> {
     let spent: HashMap<&str, &MonthActivity> =
         history.iter().map(|m| (m.month.as_str(), m)).collect();
@@ -815,7 +818,7 @@ mod tests {
 
     #[test]
     fn prorata_like_the_spreadsheet() {
-        // 3 000 € et 2 000 € de revenus, 2 000 € à mettre : 1 200 € et 800 €.
+        // €3,000 and €2,000 of income, €2,000 to put in: €1,200 and €800.
         let plan = compute(
             &input(
                 SplitMode::Prorata,
@@ -833,7 +836,7 @@ mod tests {
 
     #[test]
     fn rounds_each_transfer_up() {
-        // 1 000 € au prorata de 1/3 - 2/3 : 333,33 et 666,67 → 334 et 667.
+        // €1,000 pro rata 1/3 - 2/3: 333.33 and 666.67 → 334 and 667.
         let plan = compute(
             &input(
                 SplitMode::Prorata,
@@ -859,7 +862,7 @@ mod tests {
     fn equal_and_custom_parts() {
         let plan = compute(
             &input(
-                SplitMode::Egal,
+                SplitMode::Equal,
                 1_500_00,
                 vec![p(1, 4_000_00), p(2, 1_000_00)],
             ),
@@ -870,10 +873,10 @@ mod tests {
         let mut parts = vec![p(1, 0), p(2, 0)];
         parts[0].share_bp = Some(7_000);
         parts[1].share_bp = Some(3_000);
-        let plan = compute(&input(SplitMode::Parts, 1_000_00, parts.clone()), None).unwrap();
+        let plan = compute(&input(SplitMode::Shares, 1_000_00, parts.clone()), None).unwrap();
         assert_eq!(amounts(&plan), vec![700_00, 300_00]);
         parts[1].share_bp = Some(2_000);
-        assert!(compute(&input(SplitMode::Parts, 1_000_00, parts), None).is_err());
+        assert!(compute(&input(SplitMode::Shares, 1_000_00, parts), None).is_err());
     }
 
     #[test]
@@ -888,10 +891,10 @@ mod tests {
 
     #[test]
     fn equal_remaining_income() {
-        // 4 000 et 2 000 €, 2 000 € de budget : R = 2 000 → 2 000 et 0.
+        // 4,000 and €2,000, €2,000 budget: R = 2,000 → 2,000 and 0.
         let plan = compute(
             &input(
-                SplitMode::ResteAVivre,
+                SplitMode::EqualRemaining,
                 2_000_00,
                 vec![p(1, 4_000_00), p(2, 2_000_00)],
             ),
@@ -899,10 +902,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(amounts(&plan), vec![2_000_00, 0]);
-        // 3 000 € de budget : R = 1 500 → 2 500 et 500 ; chacun garde 1 500.
+        // €3,000 budget: R = 1,500 → 2,500 and 500; each keeps 1,500.
         let plan = compute(
             &input(
-                SplitMode::ResteAVivre,
+                SplitMode::EqualRemaining,
                 3_000_00,
                 vec![p(1, 4_000_00), p(2, 2_000_00)],
             ),
@@ -918,31 +921,31 @@ mod tests {
 
     #[test]
     fn balance_above_cushion_reduces_transfers() {
-        let mut i = input(SplitMode::Egal, 2_000_00, vec![p(1, 1), p(2, 1)]);
+        let mut i = input(SplitMode::Equal, 2_000_00, vec![p(1, 1), p(2, 1)]);
         i.deduct_balance = true;
         i.cushion_cents = 300_00;
-        // 700 € sur le compte, 300 € de matelas : 400 € de moins à virer.
+        // €700 on the account, €300 cushion: €400 less to transfer.
         let plan = compute(&i, Some(700_00)).unwrap();
         assert_eq!(plan.balance_used_cents, 400_00);
         assert_eq!(plan.to_transfer_cents, 1_600_00);
         assert_eq!(amounts(&plan), vec![800_00, 800_00]);
-        // 100 € seulement : il faut reconstituer 200 € de matelas.
+        // Only €100: €200 of cushion must be rebuilt.
         let plan = compute(&i, Some(100_00)).unwrap();
         assert_eq!(plan.to_transfer_cents, 2_200_00);
-        // Solde énorme : rien à virer.
+        // Huge balance: nothing to transfer.
         let plan = compute(&i, Some(10_000_00)).unwrap();
         assert_eq!(plan.total_cents, 0);
-        // Sans l'option, le solde est ignoré.
+        // Without the option, the balance is ignored.
         i.deduct_balance = false;
         assert_eq!(compute(&i, Some(10_000_00)).unwrap().total_cents, 2_000_00);
     }
 
     #[test]
     fn rejects_bad_input() {
-        assert!(compute(&input(SplitMode::Egal, 100, vec![]), None).is_err());
-        assert!(compute(&input(SplitMode::Egal, -1, vec![p(1, 0)]), None).is_err());
-        assert!(compute(&input(SplitMode::Egal, 100, vec![p(1, 0), p(1, 0)]), None).is_err());
-        let mut i = input(SplitMode::Egal, 100, vec![p(1, 0)]);
+        assert!(compute(&input(SplitMode::Equal, 100, vec![]), None).is_err());
+        assert!(compute(&input(SplitMode::Equal, -1, vec![p(1, 0)]), None).is_err());
+        assert!(compute(&input(SplitMode::Equal, 100, vec![p(1, 0), p(1, 0)]), None).is_err());
+        let mut i = input(SplitMode::Equal, 100, vec![p(1, 0)]);
         i.month = "décembre".into();
         assert!(compute(&i, None).is_err());
     }
@@ -967,9 +970,9 @@ mod tests {
     #[test]
     fn activity_ignores_contributions_and_internal_transfers() {
         let ops = vec![
-            op(1, "2026-10-01", "VIR SALAIRE ROBIN", 1_000_00), // virement d'un membre (compte non suivi)
-            op(2, "2026-10-02", "VIR VERS COMPTE COMMUN", -800_00), // compte perso suivi
-            op(1, "2026-10-03", "VIR DE ROBIN", 800_00),        // → interne
+            op(1, "2026-10-01", "VIR SALAIRE ROBIN", 1_000_00), // transfer from a member (untracked account)
+            op(2, "2026-10-02", "VIR VERS COMPTE COMMUN", -800_00), // tracked personal account
+            op(1, "2026-10-03", "VIR DE ROBIN", 800_00),        // → internal
             op(1, "2026-10-05", "CARREFOUR", -150_00),
             op(1, "2026-10-09", "CARREFOUR REMBOURSEMENT", 20_00),
             op(1, "2026-10-20", "EDF", -80_00),
@@ -981,7 +984,7 @@ mod tests {
             vec!["2026-10", "2026-11", "2026-12"]
         );
         assert_eq!(a[0].spent_cents, 210_00);
-        // salaire reçu + virement interne d'un compte perso suivi
+        // salary received + internal transfer from a tracked personal account
         assert_eq!(a[0].credits_cents, 1_800_00);
         assert_eq!(a[1].spent_cents, 0);
         assert!(a[2].partial && !a[0].partial);
@@ -1007,7 +1010,7 @@ mod tests {
             ("2026-11", 1_500_00),
         ]);
         let r = recommend("2026-12", &h, &[], d("2026-12-01")).unwrap();
-        // Dépenses stables : pas de tendance ni de marge, on arrondit à 10 €.
+        // Stable spending: no trend or margin, rounded to €10.
         assert_eq!(r.budget_cents, 1_500_00);
         assert_eq!(r.confidence, "moyenne");
         assert!(recommend("2026-12", &[], &[], d("2026-12-01")).is_none());
@@ -1016,7 +1019,7 @@ mod tests {
     #[test]
     fn rising_spending_and_seasonality_raise_the_budget() {
         let mut v = Vec::new();
-        // Une année à 1 500 € sauf décembre 2025 à 2 400 €, puis une hausse récente.
+        // A year at €1,500 except December 2025 at €2,400, then a recent increase.
         let ms = [
             "2025-06", "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12", "2026-01",
             "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09",
@@ -1032,7 +1035,7 @@ mod tests {
                 .any(|f| f.label.starts_with("Saisonnalité"))
         );
         assert!(flat.budget_cents > 1_700_00, "{}", flat.budget_cents);
-        // Janvier n'était pas un mois chargé : pas de hausse saisonnière.
+        // January was not a heavy month: no seasonal increase.
         let jan = recommend("2027-01", &months(&v), &[], d("2027-01-01")).unwrap();
         assert!(
             !jan.factors
@@ -1052,7 +1055,7 @@ mod tests {
         let plans: Vec<Plan> = ["2026-09", "2026-10", "2026-11"]
             .iter()
             .map(|m| {
-                let mut i = input(SplitMode::Egal, 1_300_00, vec![p(1, 1), p(2, 1)]);
+                let mut i = input(SplitMode::Equal, 1_300_00, vec![p(1, 1), p(2, 1)]);
                 i.month = m.to_string();
                 compute(&i, None).unwrap()
             })

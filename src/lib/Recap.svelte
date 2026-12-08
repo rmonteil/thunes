@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Budget › Bilan du mois : ce qui a bougé pendant un mois (patrimoine, dépenses,
-  // revenus, épargne) et ce qui sort de l'habitude. Aucun calcul ici : tout vient
-  // du moteur `thunes_core::recap`, qui reprend les chiffres de Budget et Patrimoine.
+  // Budget › Bilan du mois: what moved during a month (net worth, expenses,
+  // income, savings) and what is out of the ordinary. No computation here: everything comes
+  // from the `thunes_core::recap` engine, which reuses the Budget and Patrimoine figures.
   import { api, errorMessage, type MonthlyRecap, type RecapLine, type Scope } from "./api";
   import Help from "./Help.svelte";
   import { RECAP_HELP } from "./help";
@@ -40,7 +40,7 @@
     load();
   });
 
-  // Le bilan est lu : il quitte « À faire » (et ne sera plus rappelé).
+  // The recap has been read: it leaves "À faire" (and will not be reminded again).
   $effect(() => {
     if (!r?.complete) return;
     const g = gaps.report?.gaps.find((x) => x.id === `recap:${r!.month}`);
@@ -64,7 +64,7 @@
   const maxExpense = $derived(Math.max(1, ...(r?.expenses ?? []).map((l) => Math.max(l.amount_cents, l.average_cents ?? 0, l.planned_cents ?? 0))));
   const hasPlan = $derived((r?.expenses ?? []).some((l) => l.planned_cents !== null));
 
-  /** Écart à afficher sous un chiffre : « 120 € de plus qu'en octobre ». */
+  /** Difference to show below a figure: "120 € de plus qu'en octobre". */
   function diff(cur: number, ref: number | null | undefined, what: string, upIsGood: boolean): { text: string; good: boolean | null } | null {
     if (ref === null || ref === undefined) return null;
     const d = cur - ref;

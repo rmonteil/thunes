@@ -1,5 +1,5 @@
-// Sources officielles : chaque chiffre réglementaire cité dans une aide renvoie
-// vers la table unique `sources.ts`, qui ne pointe que vers des sites officiels.
+// Official sources: every regulatory figure quoted in a help entry links
+// to the single `sources.ts` table, which only points to official websites.
 import { flushSync, mount, unmount } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
@@ -20,12 +20,12 @@ const OFFICIAL = [
   "www.garantiedesdepots.fr",
   "www.ecb.europa.eu",
   "www.assemblee-nationale.fr",
-  // Conditions des fournisseurs d'IA de l'assistant : documentation officielle de l'éditeur.
+  // Terms of the assistant's AI providers: the vendor's official documentation.
   "code.claude.com",
   "help.openai.com",
 ];
 
-/** Chiffres réglementaires sans ambiguïté : une aide qui les cite doit donner sa source. */
+/** Unambiguous regulatory figures: a help entry quoting them must give its source. */
 const REGULATORY = [
   "22 950 €", "61 200 €", "15 300 €", "225 000 €", "152 500 €", "30 500 €", "700 000 €", "31,25 %",
   "31 865 €", "15 932 €", "7 967 €", "80 724 €", "159 325 €", "4 600 €", "9 200 €", "17,2 %", "18,6 %",
@@ -40,18 +40,18 @@ for (const [name, value] of Object.entries(HELP)) {
     if (e && typeof e === "object" && typeof (e as Entry).text === "string") entries.push([`${name}.${key}`, e as Entry]);
   }
 }
-// Les écrans (SourceLink) et le moteur Rust (alertes `Insight.source`, dossier) citent aussi la table.
+// The screens (SourceLink) and the Rust engine (`Insight.source` alerts, dossier) also cite the table.
 const AUX = {
   ...import.meta.glob("../lib/*.svelte", { query: "?raw", import: "default", eager: true }),
   ...import.meta.glob("../../crates/thunes-core/src/**/*.rs", { query: "?raw", import: "default", eager: true }),
   ...import.meta.glob("../../src-tauri/src/*.rs", { query: "?raw", import: "default", eager: true }),
 } as Record<string, string>;
 const escape = (r: string) => r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** Le chiffre cité seul, pas au milieu d'un autre (« 4 600 € » n'est pas dans « 44 600 € »). */
+/** The figure quoted on its own, not inside another one ("4 600 €" is not in "44 600 €"). */
 const cites = (t: unknown, r: string) => typeof t === "string" && new RegExp(`(?<![\\d,]|\\d )${escape(r)}`).test(t);
 
-describe("sources officielles", () => {
-  it("la table ne pointe que vers des sites officiels, en https", () => {
+describe("official sources", () => {
+  it("the table only points to official websites, over https", () => {
     for (const s of Object.values(SOURCES)) {
       const u = new URL(s.url);
       expect(u.protocol).toBe("https:");
@@ -59,7 +59,7 @@ describe("sources officielles", () => {
     }
   });
 
-  it("toute aide qui cite un chiffre réglementaire porte sa source", () => {
+  it("every help entry quoting a regulatory figure carries its source", () => {
     const missing = entries
       .filter(([, e]) => !e.source)
       .filter(([, e]) => REGULATORY.some((r) => [e.text, e.example, e.where].some((t) => cites(t, r))))
@@ -67,7 +67,7 @@ describe("sources officielles", () => {
     expect(missing).toEqual([]);
   });
 
-  it("chaque source de la table sert au moins une fois", () => {
+  it("every source in the table is used at least once", () => {
     const used = new Set<string>(entries.flatMap(([, e]) => sourcesOf(e.source).map((s) => s.id)));
     Object.values(HELP.KIND_SOURCES).forEach((id) => id && used.add(id));
     const raw = Object.values(AUX).join("\n");
@@ -75,12 +75,12 @@ describe("sources officielles", () => {
     expect(unused).toEqual([]);
   });
 
-  it("sourcesOf déduplique et garde l'ordre", () => {
+  it("sourcesOf deduplicates and keeps order", () => {
     expect(sourcesOf(["pea", "livret_a", "pea"]).map((s) => s.id)).toEqual(["pea", "livret_a"]);
     expect(sourcesOf(undefined)).toEqual([]);
   });
 
-  it("la bulle d'aide affiche la source et l'ouvre dans le navigateur", () => {
+  it("the help bubble shows the source and opens it in the browser", () => {
     const target = document.createElement("div");
     document.body.appendChild(target);
     const app = mount(Help, { target, props: { entry: HELP.GLOSSARY.fgdr } });

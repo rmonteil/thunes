@@ -1,5 +1,5 @@
-//! Commandes de la retraite obligatoire : relevé de carrière, saisie,
-//! estimation de la pension par âge de départ.
+//! Mandatory pension commands: career statement, data entry,
+//! pension estimate by retirement age.
 
 use chrono::Local;
 use serde::Serialize;
@@ -15,7 +15,7 @@ use crate::AppState;
 #[derive(Serialize)]
 pub struct RetirementOverview {
     pub persons: Vec<PersonRetirement>,
-    /// Date des paramètres (valeur du point, âges légaux).
+    /// Date of the parameters (point value, legal ages).
     pub rules_as_of: &'static str,
     pub point_value: f64,
 }
@@ -37,7 +37,7 @@ pub fn retirement_overview(
     })
 }
 
-/// Estimation d'une saisie pas encore enregistrée (aperçu pendant la frappe).
+/// Estimate for an entry not yet saved (preview while typing).
 #[tauri::command(async)]
 pub fn retirement_preview(state: State<'_, AppState>, record: Record) -> Result<Option<Estimate>> {
     let today = Local::now().date_naive();
@@ -57,7 +57,7 @@ pub fn save_retirement_record(state: State<'_, AppState>, record: Record) -> Res
     state.with_store(|s| s.save_retirement_record(&record))
 }
 
-/// Lit un relevé de carrière ou une estimation (PDF, scan, photo), sans rien enregistrer.
+/// Reads a career statement or an estimate (PDF, scan, photo), without saving anything.
 #[tauri::command]
 pub async fn retirement_read(bytes: Vec<u8>) -> Result<StatementDraft> {
     let today = Local::now().date_naive();
@@ -66,7 +66,7 @@ pub async fn retirement_read(bytes: Vec<u8>) -> Result<StatementDraft> {
         .map_err(|e| Error::Invalid(e.to_string()))?
 }
 
-/// Pension nette mensuelle d'un retraité, inscrite dans son budget (source unique).
+/// Net monthly pension of a retiree, entered in their budget (single source).
 #[tauri::command(async)]
 pub fn set_budget_pension(
     state: State<'_, AppState>,

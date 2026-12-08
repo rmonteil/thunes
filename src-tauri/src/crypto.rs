@@ -1,7 +1,7 @@
-//! Commandes du portefeuille crypto : historique (fichiers et API), cours,
-//! plus-values et aide à la déclaration.
+//! Crypto portfolio commands: history (files and API), prices,
+//! capital gains and tax-return help.
 //!
-//! Règle des commandes réseau : lire sous verrou, relâcher, appeler, réécrire.
+//! Rule for network commands: read under the lock, release, call, write back.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -18,7 +18,7 @@ use thunes_sync::prices::Fetcher;
 
 use crate::AppState;
 
-/// Source des valeurs reconstituées à partir de l'historique (réécrites à chaque calcul).
+/// Source of the values rebuilt from the history (rewritten on every computation).
 pub const HISTORY_SOURCE: &str = "crypto_historique";
 
 #[derive(Serialize)]
@@ -26,7 +26,7 @@ pub struct CryptoView {
     report: Report,
     txs: Vec<Tx>,
     platforms: Vec<PlatformView>,
-    /// Date du dernier cours connu, tous actifs confondus.
+    /// Date of the last known price, across all assets.
     prices_until: Option<NaiveDate>,
 }
 
@@ -36,32 +36,32 @@ pub struct PlatformView {
     label: String,
     account_id: Option<i64>,
     link_id: Option<i64>,
-    /// Opérations venues d'un fichier : (première, dernière).
+    /// Transactions that came from a file: (first, last).
     csv_range: Option<(NaiveDate, NaiveDate)>,
     api_range: Option<(NaiveDate, NaiveDate)>,
     info: PlatformInfo,
-    /// Valeur des positions reconstituées sur cette plateforme.
+    /// Value of the positions rebuilt on this platform.
     value_cents: Cents,
-    /// Valeur lue par l'API (dernière synchro), pour comparer.
+    /// Value read by the API (last sync), for comparison.
     synced_cents: Option<Cents>,
-    /// Jour de la dernière lecture des soldes par l'API.
+    /// Day of the last balance read by the API.
     api_balances_on: Option<NaiveDate>,
-    /// Jetons dont la quantité lue par l'API diffère de l'historique.
+    /// Tokens whose quantity read by the API differs from the history.
     gaps: Vec<Gap>,
-    /// Valeur du compte dans le patrimoine (dernière valeur connue), pour repérer
-    /// une valeur saisie à la main qui ne suit plus l'historique.
+    /// The account's value in the net worth (last known value), to spot
+    /// a value entered by hand that no longer follows the history.
     account_value_cents: Option<Cents>,
-    /// Historique sans trou : la valeur du compte peut en être tirée.
+    /// History without gaps: the account's value can be derived from it.
     history_complete: bool,
 }
 
-/// Écart de quantité entre le solde de l'API et l'historique, pour un jeton.
+/// Quantity gap between the API balance and the history, for one token.
 #[derive(Serialize)]
 pub struct Gap {
     asset: String,
     api_qty: f64,
     history_qty: f64,
-    /// Valeur de l'écart (API − historique) au dernier cours connu.
+    /// Value of the gap (API − history) at the last known price.
     value_cents: Option<Cents>,
 }
 
@@ -71,7 +71,7 @@ struct ApiBalances {
     qty: BTreeMap<String, f64>,
 }
 
-/// Enregistre les quantités lues par l'API (jetons normalisés, euros exclus).
+/// Saves the quantities read by the API (normalized tokens, euros excluded).
 pub fn save_api_balances(s: &Store, platform: &str, holdings: &[(String, f64)]) -> Result<()> {
     let mut qty: BTreeMap<String, f64> = BTreeMap::new();
     for (a, q) in holdings {
@@ -91,7 +91,7 @@ pub fn save_api_balances(s: &Store, platform: &str, holdings: &[(String, f64)]) 
     Ok(())
 }
 
-/// Compare, jeton par jeton et en quantité, l'API et l'historique reconstitué.
+/// Compares, token by token and by quantity, the API and the rebuilt history.
 fn balance_gaps(
     s: &Store,
     platform: &str,
@@ -126,7 +126,7 @@ fn balance_gaps(
         let (history_qty, price) = hist.get(&a).copied().unwrap_or((0.0, None));
         let price = price.or_else(|| prices.latest(&a).map(|(_, p)| p));
         let diff = api_qty - history_qty;
-        // Arrondis et poussières : moins de 0,5 % de la position, ou moins de 1 €.
+        // Rounding and dust: less than 0.5% of the position, or less than €1.
         let tiny = diff.abs() <= 0.005 * api_qty.abs().max(history_qty.abs())
             || price.is_some_and(|p| (diff * p).abs() < 1.0);
         if diff.abs() < 1e-9 || tiny {
@@ -155,8 +155,8 @@ fn link_for(s: &Store, platform: &str) -> Result<Option<i64>> {
         .map(|l| l.id))
 }
 
-/// Compte Thunes d'une plateforme : celui de la connexion, sinon un compte crypto
-/// du même établissement ; créé au besoin.
+/// Thunes account of a platform: the connection's one, otherwise a crypto account
+/// of the same institution; created if needed.
 pub fn platform_account(s: &Store, platform: &str, create: bool) -> Result<Option<Account>> {
     if let Some(link) = link_for(s, platform)?
         && let Some(id) = s.find_linked_account(link, "portfolio")?
@@ -184,7 +184,7 @@ pub fn platform_account(s: &Store, platform: &str, create: bool) -> Result<Optio
     })?))
 }
 
-/// Plateformes dont l'historique a un trou (leur valeur n'en est pas tirée).
+/// Platforms whose history has a gap (their value is not derived from it).
 fn incomplete_platforms(report: &Report, txs: &[Tx]) -> HashSet<String> {
     let platform_of: HashMap<i64, &str> = txs.iter().map(|t| (t.id, t.platform.as_str())).collect();
     report
@@ -204,8 +204,8 @@ pub(crate) fn compute(s: &Store) -> Result<(Report, Vec<Tx>)> {
     Ok((tax::analyze(&txs, &prices, Local::now().date_naive()), txs))
 }
 
-/// Met les comptes crypto à jour à partir de l'historique : valeur de fin de mois
-/// (quand l'historique de la plateforme est complet) et prix de revient restant.
+/// Updates the crypto accounts from the history: end-of-month value
+/// (when the platform's history is complete) and remaining cost basis.
 pub fn apply_to_accounts(s: &Store, report: &Report, txs: &[Tx]) -> Result<()> {
     if txs.is_empty() {
         return Ok(());
@@ -229,7 +229,7 @@ pub fn apply_to_accounts(s: &Store, report: &Report, txs: &[Tx]) -> Result<()> {
         .last()
         .map(|s| s.by_location.clone())
         .unwrap_or_default();
-    // Prix de revient par emplacement : ne bouge qu'aux opérations qui le touchent.
+    // Cost basis per location: only changes on the transactions that affect it.
     let allocs = tax::location_costs(report, txs);
     for loc in locations {
         let value_now = now_values.get(&loc).copied().unwrap_or(0);
@@ -250,7 +250,7 @@ pub fn apply_to_accounts(s: &Store, report: &Report, txs: &[Tx]) -> Result<()> {
         for (i, snap) in report.history.iter().enumerate() {
             let Some(&value) = snap.by_location.get(&loc) else {
                 if started {
-                    // Plateforme vidée : valeur nulle.
+                    // Platform emptied: zero value.
                     if !existing.contains(&snap.date) && !(linked && snap.date == today) {
                         s.set_valuation_with_invested(
                             account.id,
@@ -327,7 +327,7 @@ fn view(s: &Store) -> Result<CryptoView> {
             .find(|i| i.platform == p)
             .cloned()
             .unwrap_or_else(|| default_info(&p, csv_range, api_range));
-        // Plateformes jamais utilisées : pas affichées.
+        // Platforms never used: not shown.
         if account.is_none()
             && link_id.is_none()
             && csv_range.is_none()
@@ -375,7 +375,7 @@ fn view(s: &Store) -> Result<CryptoView> {
     })
 }
 
-/// Entité qui tient le compte, pré-remplie pour le 3916-bis (à vérifier dans les CGU).
+/// Entity holding the account, pre-filled for the 3916-bis (to be checked in the terms of service).
 fn default_info(
     platform: &str,
     csv: Option<(NaiveDate, NaiveDate)>,
@@ -424,17 +424,17 @@ pub struct CryptoPreview {
     count: usize,
     first: Option<NaiveDate>,
     last: Option<NaiveDate>,
-    /// Nombre d'opérations par type.
+    /// Number of transactions per type.
     kinds: BTreeMap<String, usize>,
-    /// Déjà dans le coffre.
+    /// Already in the vault.
     known: usize,
     skipped: Vec<(String, usize)>,
-    /// Ce que l'export ne couvre pas.
+    /// What the export doesn't cover.
     note: Option<String>,
     assets: Vec<String>,
 }
 
-/// Reconnaît un export crypto (sans rien écrire). `None` : ce n'est pas un export crypto.
+/// Recognizes a crypto export (without writing anything). `None`: it isn't a crypto export.
 #[tauri::command(async)]
 pub fn crypto_import_preview(
     state: State<'_, AppState>,
@@ -494,7 +494,7 @@ pub async fn crypto_import(
     name: Option<String>,
 ) -> Result<CryptoImported> {
     let parsed = crypto_csv::parse_named(&bytes, name.as_deref())?;
-    // Un export partiel (dépôts seuls, trades seuls…) ne remplace rien de ce que l'API a lu.
+    // A partial export (deposits only, trades only…) doesn't replace anything the API read.
     let source = if parsed.complete {
         "csv"
     } else {
@@ -516,23 +516,23 @@ pub async fn crypto_import(
     Ok(CryptoImported { saved, prices })
 }
 
-// ---------------------------------------------------------------------- cours
+// ---------------------------------------------------------------------- prices
 
 #[derive(Serialize, Default)]
 pub struct PriceRefresh {
-    /// Cours ajoutés.
+    /// Prices added.
     added: usize,
-    /// Actifs sans cours trouvé.
+    /// Assets for which no price was found.
     missing: Vec<String>,
-    /// Problème réseau éventuel (les calculs utilisent les cours déjà connus).
+    /// Possible network problem (the computations use the already known prices).
     pub error: Option<String>,
 }
 
-/// Télécharge les cours manquants, puis recalcule et met à jour les comptes.
+/// Downloads the missing prices, then recomputes and updates the accounts.
 pub async fn refresh(state: &State<'_, AppState>) -> PriceRefresh {
     let mut out = PriceRefresh::default();
     let today = Local::now().date_naive();
-    // 1. Besoins : pour chaque actif, de sa première apparition à aujourd'hui.
+    // 1. Needs: for each asset, from its first appearance until today.
     let needs = state.with_store(|s| {
         let txs = s.list_crypto_txs()?;
         let prices = s.crypto_prices()?;
@@ -550,7 +550,7 @@ pub async fn refresh(state: &State<'_, AppState>) -> PriceRefresh {
             match prices.coverage(&asset) {
                 None => needs.push((asset, from, today)),
                 Some((lo, hi)) => {
-                    // Cours tirés des opérations seulement : on veut quand même la série du marché.
+                    // Prices derived from transactions only: we still want the market series.
                     if lo > from + Days::new(3) {
                         needs.push((asset.clone(), from, lo));
                     }
@@ -560,7 +560,7 @@ pub async fn refresh(state: &State<'_, AppState>) -> PriceRefresh {
                 }
             }
         }
-        // Une série « opérations » a des trous : on recharge la plage complète si elle est clairsemée.
+        // An « operations » series has gaps: we reload the full range if it is sparse.
         Ok(needs)
     });
     let needs = match needs {
@@ -570,7 +570,7 @@ pub async fn refresh(state: &State<'_, AppState>) -> PriceRefresh {
             return out;
         }
     };
-    // 2. Réseau, sans verrou.
+    // 2. Network, without the lock.
     let mut fetcher = Fetcher::default();
     let mut fetched: Vec<(String, Vec<(NaiveDate, f64)>)> = Vec::new();
     for (asset, from, to) in needs {
@@ -585,7 +585,7 @@ pub async fn refresh(state: &State<'_, AppState>) -> PriceRefresh {
             }
         }
     }
-    // Cours du jour (taux publics Coinbase).
+    // Today's prices (Coinbase public rates).
     if let Ok(rates) = thunes_sync::coinbase::public_eur_rates().await {
         for (asset, per_eur) in rates {
             if per_eur > 0.0 && asset != "EUR" {
@@ -593,7 +593,7 @@ pub async fn refresh(state: &State<'_, AppState>) -> PriceRefresh {
             }
         }
     }
-    // 3. Écriture, calcul, comptes.
+    // 3. Writing, computation, accounts.
     let r = state.with_store(|s| {
         let held: HashSet<String> = s
             .list_crypto_txs()?
@@ -641,7 +641,7 @@ pub fn crypto_set_price(
     })
 }
 
-// --------------------------------------------------------- vérifications
+// --------------------------------------------------------- checks
 
 #[derive(Deserialize)]
 pub struct Review {
@@ -673,7 +673,7 @@ pub fn crypto_set_platform(state: State<'_, AppState>, info: PlatformInfo) -> Re
     state.with_store(|s| s.set_crypto_platform(&info))
 }
 
-/// Efface l'historique d'une plateforme et les valeurs qui en étaient tirées.
+/// Erases a platform's history and the values derived from it.
 #[tauri::command(async)]
 pub fn crypto_forget_platform(state: State<'_, AppState>, platform: String) -> Result<usize> {
     state.with_store(|s| {
@@ -687,9 +687,9 @@ pub fn crypto_forget_platform(state: State<'_, AppState>, platform: String) -> R
     })
 }
 
-/// L'historique fait foi pour une plateforme : les valeurs saisies à la main sur
-/// son compte sont retirées, puis le compte est recalculé (créé au besoin).
-/// Une plateforme connectée garde la valeur lue par l'API.
+/// The history is authoritative for a platform: values entered by hand on
+/// its account are removed, then the account is recomputed (created if needed).
+/// A connected platform keeps the value read by the API.
 #[tauri::command(async)]
 pub fn crypto_use_history(state: State<'_, AppState>, platform: String) -> Result<()> {
     state.with_store(|s| {
@@ -737,9 +737,9 @@ mod tests {
         }
     }
 
-    /// Deux emplacements dont les cours divergent : le prix de revient de chacun ne
-    /// bouge qu'aux opérations, pas avec les cours (sinon le rendement annuel du
-    /// compte serait faux, comme −6 %/an pour +359 %).
+    /// Two locations whose prices diverge: each one's cost basis only
+    /// changes on transactions, not with prices (otherwise the account's annual
+    /// return would be wrong, such as −6%/yr for +359%).
     #[test]
     fn invested_stays_flat_between_operations() {
         let s = Store::in_memory().unwrap();
@@ -768,7 +768,7 @@ mod tests {
                     vec![Leg::new("ETH", -1.0)],
                     None,
                 ),
-                // Un achat plus tard sur la plateforme : le portefeuille personnel n'en bouge pas.
+                // A later purchase on the platform: the personal wallet doesn't change.
                 tx(
                     "b-4",
                     "2025-06-02T10:00:00Z",
@@ -810,7 +810,7 @@ mod tests {
             };
             let acc = platform_account(&s, platform, false)
                 .unwrap()
-                .expect("compte créé");
+                .expect("account created");
             let after: Vec<Option<Cents>> = s
                 .list_valuations(acc.id)
                 .unwrap()
@@ -818,10 +818,10 @@ mod tests {
                 .filter(|v| v.date > from && v.date <= until && v.value_cents > 0)
                 .map(|v| v.invested_cents)
                 .collect();
-            assert!(after.len() >= 3, "{platform} : {} valeurs", after.len());
+            assert!(after.len() >= 3, "{platform}: {} valuations", after.len());
             assert!(
                 after.windows(2).all(|w| w[0] == w[1]),
-                "{platform} : {after:?}"
+                "{platform}: {after:?}"
             );
         }
     }

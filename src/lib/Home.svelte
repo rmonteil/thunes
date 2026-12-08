@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Accueil : où en est le foyer, et ce qui attend une action. L'accueil ne calcule
-  // rien : chaque chiffre vient de sa page et y mène (une info, un seul endroit).
+  // Home: where the household stands, and what needs action. Home computes
+  // nothing: every figure comes from its page and links to it (one fact, one place).
   import type { Dashboard, Indicators, Person } from "./api";
   import Health from "./Health.svelte";
   import TodoCard from "./TodoCard.svelte";
@@ -20,9 +20,9 @@
   const hour = new Date().getHours();
   const hello = $derived(`${hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour"}${me ? ` ${me.name}` : ""}`);
   const main30 = $derived(data.changes.find((c) => c.days === 30) ?? null);
-  /** Prochaine échéance : la première de « À faire › Bientôt » (une donnée, un endroit). */
+  /** Next deadline: the first one in « À faire › Bientôt » (one fact, one place). */
   const soon = $derived(todo.next);
-  /** Sans échéance proche : la prochaine date d'un PEA ou d'une assurance vie (Plafonds et échéances). */
+  /** No upcoming deadline: the next date of a PEA or a life insurance policy (Plafonds et échéances). */
   const next = $derived(
     (ind?.ceilings.maturities ?? [])
       .filter((m) => !m.mature && m.matures_on)

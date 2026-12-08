@@ -1,5 +1,5 @@
-// Banc de mesure de l'app réelle (WebKitGTK + cœur Rust) via tauri-driver.
-// node bench.mjs <binaire> <sortie.json> [tours]
+// Benchmark of the real app (WebKitGTK + Rust core) via tauri-driver.
+// node bench.mjs <binary> <output.json> [rounds]
 import fs from "node:fs";
 const [app, out, roundsArg] = process.argv.slice(2);
 const ROUNDS = Number(roundsArg || 3);
@@ -21,7 +21,7 @@ async function waitFor(js, timeout = 60000) {
   while (Date.now() - t < timeout) { if (await exec(js)) return Date.now() - t; await sleep(20); }
   throw new Error("timeout " + js);
 }
-// Lance une action dans la page puis attend le calme : plus d'appel en cours depuis 300 ms.
+// Runs an action in the page then waits for quiet: no call in flight for 300 ms.
 const MEASURE = `
 const [action, arg] = arguments; const done = arguments[arguments.length - 1];
 const p = window.__thunesPerf; const first = p.calls.length; const t0 = performance.now();
@@ -63,7 +63,7 @@ async function main() {
     await wd("POST", `/session/${sid}/timeouts`, { script: 120000 });
     const coldStart = Date.now() - t0;
     await exec(`localStorage.setItem("thunes.perf","1"); localStorage.setItem("thunes.menu.all","1");`);
-    // Premier lancement de la session : on recharge pour activer la mesure, puis on chronomètre un rechargement à froid.
+    // First launch of the session: reload to enable measuring, then time a cold reload.
     await exec(`window.__old = 1; location.reload()`);
     await waitFor(`return !window.__old && !!window.__thunesPerf && !!document.querySelector("#vault-pw")`);
     await sleep(500);
@@ -76,28 +76,28 @@ async function main() {
       document.querySelector("button.submit").click();`, null]);
     results.unlock.push(unlock);
     fs.writeFileSync(out, JSON.stringify(results, null, 1));
-    console.log(`tour ${round}: lancement à froid ${coldStart} ms, rechargement ${results.startup.at(-1).unlockScreenMs} ms, déverrouillage prêt ${unlock.settled} ms (${unlock.calls?.length} appels)`);
+    console.log(`round ${round}: cold start ${coldStart} ms, reload ${results.startup.at(-1).unlockScreenMs} ms, unlock ready ${unlock.settled} ms (${unlock.calls?.length} calls)`);
     await sleep(500);
     for (const [sec, sub] of PAGES) {
       const key = sub ? `${sec} › ${sub}` : sec;
       const r = await execAsync(MEASURE, [clickSection, [sec, sub]]);
       (results.pages[key] ??= []).push(r);
       fs.writeFileSync(out, JSON.stringify(results, null, 1));
-      console.log(`  ${key}: ${r.settled} ms, ${r.calls?.length} appels, gel max ${r.maxGap} ms ${r.error ?? ""}`);
+      console.log(`  ${key}: ${r.settled} ms, ${r.calls?.length} calls, max freeze ${r.maxGap} ms ${r.error ?? ""}`);
       await sleep(150);
     }
-    // Rafraîchissement global (comme après une synchro) sur l'accueil puis sur les opérations.
+    // Global refresh (as after a sync) on the home page then on the transactions page.
     for (const [sec, sub] of [["Accueil", null], ["Budget", "Opérations"]]) {
       await execAsync(MEASURE, [clickSection, [sec, sub]]);
       const r = await execAsync(MEASURE, [`window.__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "background-synced", payload: { ok: 1, failed: [] } });`, null]);
       results.refresh.push({ page: sub ?? sec, ...r });
-      console.log(`  rafraîchissement sur ${sub ?? sec}: ${r.settled} ms, ${r.calls?.length} appels`);
+      console.log(`  refresh on ${sub ?? sec}: ${r.settled} ms, ${r.calls?.length} calls`);
     }
-    // Ouvrir la fiche du compte courant.
+    // Open the current account's page.
     await execAsync(MEASURE, [clickSection, ["Patrimoine", "Mes comptes"]]);
-    const fiche = await execAsync(MEASURE, [`const b=[...document.querySelectorAll("button, a, tr")].find(e=>e.textContent.trim().startsWith("Compte courant")); if(!b) throw new Error("compte"); b.click();`, null]);
-    results.account.push(fiche);
-    console.log(`  fiche compte courant: ${fiche.settled} ms, ${fiche.calls?.length} appels ${fiche.error ?? ""}`);
+    const accountPage = await execAsync(MEASURE, [`const b=[...document.querySelectorAll("button, a, tr")].find(e=>e.textContent.trim().startsWith("Compte courant")); if(!b) throw new Error("account"); b.click();`, null]);
+    results.account.push(accountPage);
+    console.log(`  current account page: ${accountPage.settled} ms, ${accountPage.calls?.length} calls ${accountPage.error ?? ""}`);
     await wd("DELETE", `/session/${sid}`);
     await sleep(1000);
   }

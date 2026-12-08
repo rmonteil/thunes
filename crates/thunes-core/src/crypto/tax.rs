@@ -1,19 +1,19 @@
-//! Moteur du portefeuille crypto : transferts entre plateformes, positions,
-//! valeur dans le temps et plus-values selon l'article 150 VH bis du CGI.
+//! Crypto portfolio engine: transfers between platforms, positions,
+//! value over time and capital gains under article 150 VH bis of the CGI.
 //!
-//! Méthode française du « prix total d'acquisition » (formulaire 2086) :
-//! à chaque cession contre de la monnaie (ou paiement en crypto),
+//! French "prix total d'acquisition" (total acquisition price) method (form 2086):
+//! on each disposal against fiat (or payment in crypto),
 //!
 //! ```text
-//! plus-value = prix de cession net de frais
-//!            − prix total d'acquisition net × prix de cession / valeur globale du portefeuille
+//! gain = disposal price net of fees
+//!      − net total acquisition price × disposal price / total portfolio value
 //! ```
 //!
-//! Le portefeuille est global : toutes les plateformes et portefeuilles
-//! personnels comptent. Les échanges crypto contre crypto (stablecoins
-//! compris) et les transferts entre ses propres comptes ne sont pas imposables.
-//! Le prix total d'acquisition baisse, après chaque cession, de la « fraction
-//! de capital initial » qu'elle contenait.
+//! The portfolio is global: all platforms and personal wallets
+//! count. Crypto-to-crypto exchanges (stablecoins
+//! included) and transfers between one's own accounts are not taxable.
+//! After each disposal, the total acquisition price decreases by the "fraction
+//! de capital initial" (initial capital fraction) it contained.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -24,19 +24,19 @@ use super::prices::Prices;
 use super::{Class, PERSONAL, Tx, TxKind, is_fiat};
 use crate::model::Cents;
 
-/// Seuil d'exonération : total des cessions de l'année (article 150 VH bis, II-B).
+/// Exemption threshold: total disposals of the year (article 150 VH bis, II-B).
 pub const EXEMPTION_THRESHOLD_CENTS: Cents = 305_00;
-/// Impôt sur le revenu au prélèvement forfaitaire unique.
+/// Income tax at the flat tax rate (prélèvement forfaitaire unique).
 pub const IR_RATE: f64 = 0.128;
 
-/// Prélèvements sociaux sur les revenus du patrimoine de l'année.
-/// 17,2 % jusqu'aux revenus 2024 ; 18,6 % à partir des revenus 2025 (LFSS 2026,
-/// contribution financière pour l'autonomie de 1,4 point).
+/// Social contributions (prélèvements sociaux) on the year's investment income.
+/// 17.2% up to 2024 income; 18.6% from 2025 income (LFSS 2026,
+/// "contribution financière pour l'autonomie" of 1.4 points).
 pub fn social_rate(year: i32) -> f64 {
     if year >= 2025 { 0.186 } else { 0.172 }
 }
 
-/// Première année du régime actuel (loi de finances pour 2019).
+/// First year of the current regime (2019 finance law).
 pub const REGIME_START: i32 = 2019;
 
 const EPS: f64 = 1e-9;
@@ -56,37 +56,37 @@ pub struct Holding {
     pub locations: Vec<Location>,
 }
 
-/// Une cession, avec les lignes du formulaire 2086.
+/// A disposal, with the lines of form 2086.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Cession {
     pub tx_id: i64,
     pub date: NaiveDate,
     pub platform: String,
-    /// « vente », « paiement » ou « don » (le don n'est pas imposable mais réduit le prix d'acquisition).
+    /// "vente" (sale), "paiement" (payment) or "don" (gift; a gift is not taxable but reduces the acquisition price).
     pub nature: &'static str,
     pub asset: String,
     pub qty: f64,
-    /// Ligne 212 : valeur globale du portefeuille juste avant la cession.
+    /// Line 212: total portfolio value just before the disposal.
     pub portfolio_cents: Cents,
-    /// La valeur 212 a été saisie à la main.
+    /// The 212 value was entered by hand.
     pub portfolio_manual: bool,
-    /// Actifs détenus sans cours connu à cette date (valeur 212 sous-estimée).
+    /// Assets held without a known price at that date (212 value underestimated).
     pub missing_prices: Vec<String>,
-    /// Ligne 213 : prix de cession.
+    /// Line 213: disposal price.
     pub price_cents: Cents,
-    /// Ligne 214 : frais de cession.
+    /// Line 214: disposal fees.
     pub fees_cents: Cents,
-    /// Ligne 215 (= 217 et 218 sans soulte) : prix net.
+    /// Line 215 (= 217 and 218 without a balancing payment): net price.
     pub net_price_cents: Cents,
-    /// Ligne 220 : prix total d'acquisition.
+    /// Line 220: total acquisition price.
     pub acquisitions_cents: Cents,
-    /// Ligne 221 : fractions de capital initial des cessions antérieures.
+    /// Line 221: initial capital fractions of prior disposals.
     pub prior_fractions_cents: Cents,
-    /// Ligne 223 : prix total d'acquisition net.
+    /// Line 223: net total acquisition price.
     pub net_acquisition_cents: Cents,
-    /// Ligne 224 : plus ou moins-value.
+    /// Line 224: gain or loss.
     pub gain_cents: Cents,
-    /// Fraction de capital initial contenue dans cette cession.
+    /// Initial capital fraction contained in this disposal.
     pub fraction_cents: Cents,
     pub taxable: bool,
 }
@@ -94,18 +94,18 @@ pub struct Cession {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Year {
     pub year: i32,
-    /// Cessions imposables (ventes et paiements), dans l'ordre.
+    /// Taxable disposals (sales and payments), in order.
     pub cessions: Vec<Cession>,
-    /// Dons de cryptos : à ne pas reporter sur la 2086, mais pris en compte.
+    /// Crypto gifts: not to be reported on the 2086, but taken into account.
     pub gifts: Vec<Cession>,
-    /// Total des prix de cession (pour le seuil de 305 €).
+    /// Total disposal prices (for the €305 threshold).
     pub total_price_cents: Cents,
-    /// Somme des plus et moins-values (ligne 224 cumulée).
+    /// Sum of gains and losses (cumulative line 224).
     pub gain_cents: Cents,
     pub exempt: bool,
-    /// Année antérieure à 2019 : ancien régime, rien à reporter sur la 2086.
+    /// Year before 2019: old regime, nothing to report on the 2086.
     pub old_regime: bool,
-    /// Case 3AN (plus-value imposable) ou 3BN (moins-value) de la 2042 C.
+    /// Box 3AN (taxable gain) or 3BN (loss) of the 2042 C.
     pub box_3an_cents: Cents,
     pub box_3bn_cents: Cents,
     pub ir_cents: Cents,
@@ -127,27 +127,28 @@ pub struct Transfer {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Issue {
     pub tx_id: Option<i64>,
-    /// « missing_history », « unmatched_out », « unmatched_in », « missing_price », « portfolio_low », « fiat_rate »
+    /// "missing_history", "unmatched_out", "unmatched_in", "missing_price", "portfolio_low", "fiat_rate"
     pub code: &'static str,
     pub message: String,
 }
 
-/// Ce que Thunes a compris d'une opération (pour la liste).
+/// What Thunes understood of a transaction (for the list).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct TxRole {
     pub tx_id: i64,
-    /// « achat », « cession », « echange », « transfert », « envoi », « reception », « revenu », « frais », « don », « perte »
+    /// "achat", "cession", "echange", "transfert", "envoi", "reception", "revenu", "frais", "don", "perte"
+    /// (purchase, disposal, trade, transfer, sent, received, income, fees, gift, loss)
     pub role: &'static str,
     pub matched_id: Option<i64>,
     pub taxable: bool,
-    /// Valeur estimée en euros (cours du jour de l'opération).
+    /// Estimated value in euros (price on the day of the transaction).
     pub value_cents: Option<Cents>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Snapshot {
     pub date: NaiveDate,
-    /// Valeur par emplacement (plateforme ou « perso »).
+    /// Value per location (platform or "perso").
     pub by_location: BTreeMap<String, Cents>,
     pub complete: bool,
     pub net_acquisition_cents: Cents,
@@ -157,15 +158,15 @@ pub struct Snapshot {
 pub struct Report {
     pub holdings: Vec<Holding>,
     pub value_cents: Cents,
-    /// Tous les actifs ont un cours.
+    /// All assets have a price.
     pub value_complete: bool,
-    /// Total payé en monnaie pour acquérir des cryptos (depuis le début).
+    /// Total paid in fiat to acquire crypto (since the beginning).
     pub acquisitions_cents: Cents,
-    /// Prix total d'acquisition net restant (après les fractions déjà cédées).
+    /// Remaining net total acquisition price (after the fractions already disposed of).
     pub net_acquisition_cents: Cents,
-    /// Plus-value latente : valeur actuelle − prix d'acquisition net.
+    /// Unrealized gain: current value − net acquisition price.
     pub latent_gain_cents: Cents,
-    /// Argent versé net : achats − ventes en monnaie.
+    /// Net money put in: purchases − sales in fiat.
     pub invested_cents: Cents,
     pub years: Vec<Year>,
     pub transfers: Vec<Transfer>,
@@ -178,8 +179,8 @@ pub struct Report {
     pub platforms: Vec<String>,
 }
 
-/// Relie chaque envoi à la réception correspondante sur une autre plateforme :
-/// même actif, quantité reçue un peu inférieure (frais de réseau), dans les 10 jours.
+/// Matches each outgoing transfer with the corresponding incoming one on another platform:
+/// same asset, slightly lower quantity received (network fees), within 10 days.
 pub fn match_transfers(txs: &[Tx]) -> Vec<(usize, usize)> {
     let eligible =
         |t: &Tx, kind: TxKind| t.kind == kind && matches!(t.class, Class::Auto | Class::Own);
@@ -215,7 +216,7 @@ pub fn match_transfers(txs: &[Tx]) -> Vec<(usize, usize)> {
             if dq > wq * 1.001 + EPS || dq < wq * 0.8 {
                 continue;
             }
-            // Écart relatif de quantité, puis délai.
+            // Relative quantity gap, then delay.
             let score = (wq - dq).abs() / wq.max(EPS) + dt.num_minutes().abs() as f64 / 1_000_000.0;
             if best.is_none_or(|(_, s)| score < s) {
                 best = Some((di, score));
@@ -232,7 +233,7 @@ pub fn match_transfers(txs: &[Tx]) -> Vec<(usize, usize)> {
 
 struct State<'a> {
     prices: &'a Prices,
-    /// (emplacement, actif) → quantité
+    /// (location, asset) → quantity
     pos: BTreeMap<(String, String), f64>,
     acquisitions: f64,
     fractions: f64,
@@ -251,7 +252,7 @@ impl State<'_> {
             .or_default() += qty;
     }
 
-    /// Retire une quantité ; signale (une fois) un historique incomplet si le solde devient négatif.
+    /// Removes a quantity; reports (once) an incomplete history if the balance goes negative.
     fn remove(&mut self, loc: &str, asset: &str, qty: f64, tx: &Tx) {
         if is_fiat(asset) || qty.abs() < EPS {
             return;
@@ -310,7 +311,7 @@ impl State<'_> {
         self.prices.get(asset, date).map(|p| qty * p)
     }
 
-    /// Valeur de tout le portefeuille, en euros, et actifs sans cours.
+    /// Value of the whole portfolio, in euros, and assets without a price.
     fn portfolio(&self, date: NaiveDate) -> (f64, Vec<String>) {
         let mut total = 0.0;
         let mut missing: Vec<String> = Vec::new();
@@ -349,7 +350,7 @@ impl State<'_> {
         (self.acquisitions - self.fractions).max(0.0)
     }
 
-    /// Enregistre une cession (vente, paiement ou don) et renvoie la ligne 2086.
+    /// Records a disposal (sale, payment or gift) and returns the 2086 line.
     #[allow(clippy::too_many_arguments)]
     fn cession(
         &mut self,
@@ -382,7 +383,7 @@ impl State<'_> {
         let acquisitions = self.acquisitions;
         let prior = self.fractions;
         let net_acq = self.net_acquisition();
-        // Avant 2019 (ancien régime) : on retire le prix d'acquisition retenu à l'époque, s'il est connu.
+        // Before 2019 (old regime): subtract the acquisition price used at the time, if known.
         let old_regime = date.year() < REGIME_START;
         let fraction = match tx.acq_cents.filter(|_| old_regime) {
             Some(c) => (c as f64 / 100.0).min(net_acq),
@@ -450,7 +451,7 @@ pub fn fmt_qty(q: f64) -> String {
     s.replace('.', ",")
 }
 
-/// Fins de mois entre deux dates (incluses), puis `today`.
+/// Month ends between two dates (inclusive), then `today`.
 fn snapshot_dates(first: NaiveDate, today: NaiveDate) -> Vec<NaiveDate> {
     let mut out = Vec::new();
     let (mut y, mut m) = (first.year(), first.month());
@@ -472,12 +473,12 @@ fn snapshot_dates(first: NaiveDate, today: NaiveDate) -> Vec<NaiveDate> {
     out
 }
 
-/// Prix de revient de chaque emplacement (plateforme ou portefeuille personnel),
-/// pour chaque instantané de `report.history`. Il ne change qu'aux dates des
-/// opérations, et seulement pour les emplacements qu'elles touchent : sinon une
-/// variation de cours, ou un achat sur une autre plateforme, passerait pour un
-/// versement ou un retrait et fausserait le rendement annuel du compte.
-/// La somme des emplacements vaut toujours le prix d'acquisition net restant.
+/// Cost basis of each location (platform or personal wallet),
+/// for each snapshot of `report.history`. It only changes on the dates of
+/// transactions, and only for the locations they touch: otherwise a
+/// price change, or a purchase on another platform, would look like a
+/// deposit or a withdrawal and distort the account's annual return.
+/// The sum over locations always equals the remaining net acquisition price.
 pub fn location_costs(report: &Report, txs: &[Tx]) -> Vec<BTreeMap<String, Cents>> {
     let split = |pool: Cents, values: &[(&String, Cents)]| -> BTreeMap<String, Cents> {
         let total: Cents = values.iter().map(|(_, v)| *v).sum();
@@ -542,7 +543,7 @@ pub fn location_costs(report: &Report, txs: &[Tx]) -> Vec<BTreeMap<String, Cents
     out
 }
 
-/// Calcule tout le rapport. `txs` peut être dans n'importe quel ordre.
+/// Computes the whole report. `txs` may be in any order.
 pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
     let mut txs: Vec<Tx> = txs.to_vec();
     txs.sort_by(|a, b| a.ts.cmp(&b.ts).then(a.id.cmp(&b.id)));
@@ -621,8 +622,8 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
                 if paid <= 0.0 {
                     paid = tx.eur_cents.unwrap_or(0) as f64 / 100.0;
                 }
-                // Montant payé absent de l'export (relevé Binance : « Buy Crypto With Fiat »
-                // ne donne que la crypto reçue) : prix saisi, sinon valeur de marché du jour.
+                // Amount paid missing from the export (Binance statement: "Buy Crypto With Fiat"
+                // only gives the crypto received): entered price, otherwise the day's market value.
                 if paid <= 0.0 {
                     if let Some(c) = tx.acq_cents {
                         paid = c as f64 / 100.0;
@@ -660,7 +661,7 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
                         if l.qty > 0.0 && !l.fee {
                             price += v;
                         } else {
-                            // Jambe monnaie négative dans une vente : des frais.
+                            // Negative fiat leg in a sale: fees.
                             fees += v;
                         }
                     } else if l.qty < 0.0 {
@@ -678,7 +679,7 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
                         .or_else(|| sold.as_ref().and_then(|(a, q)| st.crypto_eur(a, *q, date)))
                         .unwrap_or(0.0);
                 }
-                // La valeur globale se mesure juste avant la cession.
+                // The total value is measured just before the disposal.
                 let nature = if tx.kind == TxKind::Spend {
                     "paiement"
                 } else {
@@ -725,7 +726,7 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
                     continue;
                 };
                 let q = q.abs();
-                // Frais facturés à part (jambe « fee ») : sortent aussi.
+                // Fees charged separately ("fee" leg): they go out too.
                 for l in tx.legs.iter().filter(|l| l.fee) {
                     st.remove(loc, &l.asset, -l.qty, tx);
                 }
@@ -804,7 +805,7 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
                 if is_matched_deposit[i] {
                     role.role = "transfert";
                     role.matched_id = pairs.iter().find(|(_, d)| *d == i).map(|(w, _)| txs[*w].id);
-                    // Déjà compté à l'envoi ; seuls d'éventuels frais facturés à la réception sortent.
+                    // Already counted when sent; only fees charged on receipt, if any, go out.
                     for l in tx.legs.iter().filter(|l| l.fee) {
                         st.remove(loc, &l.asset, -l.qty, tx);
                     }
@@ -863,7 +864,7 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
         next_snap += 1;
     }
 
-    // Positions actuelles, au dernier cours connu.
+    // Current positions, at the last known price.
     let mut by_asset: BTreeMap<String, Vec<Location>> = BTreeMap::new();
     for ((loc, a), q) in &st.pos {
         if *q > 1e-10 {
@@ -880,7 +881,7 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
             .get(&asset, today)
             .or_else(|| prices.latest(&asset).map(|(_, p)| p));
         let value = price.map(|p| cents(qty * p));
-        // Poussières sans cours : ignorées dans la complétude.
+        // Dust without a price: ignored for completeness.
         if value.is_none() {
             complete = false;
         }
@@ -905,7 +906,7 @@ pub fn analyze(txs: &[Tx], prices: &Prices, today: NaiveDate) -> Report {
     report.last_date = txs.last().map(|t| t.date());
     report.platforms = platforms;
 
-    // Par année.
+    // By year.
     let mut years: BTreeMap<i32, Year> = BTreeMap::new();
     for c in cessions {
         let y = c.date.year();
@@ -982,8 +983,8 @@ mod tests {
         s.parse().unwrap()
     }
 
-    /// Exemple de la notice 2086 (simplifié) : achat 1 000 €, cession de 300 €
-    /// quand le portefeuille vaut 1 500 € → plus-value 300 − 1 000 × 300 / 1 500 = 100 €.
+    /// Example from the 2086 instructions (simplified): purchase €1,000, disposal of €300
+    /// when the portfolio is worth €1,500 → gain 300 − 1,000 × 300 / 1,500 = €100.
     #[test]
     fn global_portfolio_method() {
         let mut prices = Prices::new();
@@ -1024,7 +1025,7 @@ mod tests {
         assert_eq!(c1.portfolio_cents, 1_500_00);
         assert_eq!(c1.gain_cents, 100_00);
         assert_eq!(c1.fraction_cents, 200_00);
-        // Deuxième cession : PTA net 800, portefeuille 0,08 × 15 000 = 1 200.
+        // Second disposal: net PTA (total acquisition price) 800, portfolio 0.08 × 15,000 = 1,200.
         let c2 = &y.cessions[1];
         assert_eq!(c2.prior_fractions_cents, 200_00);
         assert_eq!(c2.net_acquisition_cents, 800_00);
@@ -1052,7 +1053,7 @@ mod tests {
         assert!(r.issues.iter().any(|i| i.code == "missing_history"));
         assert_eq!(
             r.years[0].cessions[0].portfolio_cents, 300_00,
-            "jamais moins que le prix de cession"
+            "never less than the disposal price"
         );
     }
 
@@ -1129,7 +1130,7 @@ mod tests {
         assert_eq!(c.gain_cents, 200_00 - 100_50);
         assert!(
             r.years[0].exempt,
-            "200 € de cessions : sous le seuil de 305 €"
+            "€200 of disposals: below the €305 threshold"
         );
         assert_eq!(r.years[0].box_3an_cents, 0);
         let eth = &r.holdings[0];

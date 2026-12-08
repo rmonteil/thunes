@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Le bouton « + » : on part de ce qui vient d'arriver (« j'ai reçu ma paie »),
-  // pas de l'écran où ça se range. Chaque choix ouvre le bon formulaire au bon endroit.
+  // The « + » button: starts from what just happened (« j'ai reçu ma paie »),
+  // not from the screen where it is filed. Each choice opens the right form in the right place.
   import { onMount, tick } from "svelte";
   import type { Account } from "./api";
   import { INVESTMENT_KINDS, KIND_LABELS } from "./format";
@@ -11,15 +11,15 @@
   type Action = "add-account" | "add-property";
   let { onClose, onAction, accounts = [] }: { onClose: () => void; onAction: (a: Action) => void; accounts?: Account[] } = $props();
 
-  /** Placements qui reçoivent des versements (PEA, assurance vie, PER…) ; ni les biens ni les cryptos (suivies par plateforme). */
-  const placements = $derived(
+  /** Investments that receive deposits (PEA, life insurance, PER…); neither properties nor crypto (tracked per platform). */
+  const investments = $derived(
     accounts.filter((a) => !a.archived && INVESTMENT_KINDS.includes(a.kind) && a.kind !== "immobilier" && a.kind !== "crypto"),
   );
-  /** Deuxième étape : « Sur quel placement ? ». */
+  /** Second step: « Sur quel placement ? ». */
   let choosing = $state(false);
   let choices = $state<HTMLElement | undefined>();
   async function deposit() {
-    if (placements.length === 1) return depositOn(placements[0]);
+    if (investments.length === 1) return depositOn(investments[0]);
     choosing = true;
     await tick();
     choices?.querySelector<HTMLButtonElement>("button")?.focus();
@@ -66,7 +66,7 @@
   const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const shown = $derived.by(() => {
     const words = norm(query.trim()).split(/\s+/).filter(Boolean);
-    // Sans recherche : seulement ce qui te concerne. La recherche trouve tout.
+    // Without a search: only what applies to you. The search finds everything.
     if (!words.length) return EVENTS.filter((e) => !e.usage || e.usage.some(uses));
     return EVENTS.filter((e) => {
       const hay = norm(`${e.label} ${e.hint} ${e.where} ${e.keywords}`);
@@ -75,10 +75,10 @@
   });
 
   function pick(e: Event) {
-    if (e.id === "versement" && placements.length) return void deposit();
+    if (e.id === "versement" && investments.length) return void deposit();
     onClose();
     if (e.id === "versement") {
-      // Aucun placement : on propose d'en ajouter un.
+      // No investment: offer to add one.
       go("patrimoine", "comptes");
       onAction("add-account");
       return;
@@ -104,7 +104,7 @@
       <p class="muted small">Thunes ouvre sa fiche sur « J'ai fait un versement » : tu n'as qu'à saisir le montant et la date.</p>
     </div>
     <div class="grid" bind:this={choices}>
-      {#each placements as a (a.id)}
+      {#each investments as a (a.id)}
         <button class="event" onclick={() => depositOn(a)}>
           <strong>{a.name}</strong><span class="muted small">{KIND_LABELS[a.kind]}{a.institution ? ` · ${a.institution}` : ""}</span>
         </button>

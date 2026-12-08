@@ -1,8 +1,8 @@
 <script lang="ts">
   import SourceLink from "./SourceLink.svelte";
-  // Santé financière, sur l'Accueil : score, repères et conseils. Chaque repère
-  // mène à l'écran où vit la donnée. Ce qui a une date (découvert prévu…) n'est
-  // pas un conseil : il est dans « À faire › Bientôt », jamais caché par le repli.
+  // Financial health, on Home: score, benchmarks and tips. Each benchmark
+  // leads to the screen where the data lives. Anything with a date (projected overdraft…) is
+  // not a tip: it lives in « À faire › Bientôt », never hidden by collapsing.
   import type { Indicators } from "./api";
   import { moneyCompact, money0 } from "./format";
   import { go, openBudgetEditor, openGift, runInsightAction as runAction } from "./nav.svelte";
@@ -10,12 +10,12 @@
 
   let { ind }: { ind: Indicators } = $props();
 
-  // Ouvert si l'utilisateur l'a laissé ouvert, ou s'il y a une alerte à lire.
+  // Open if the user left it open, or if there is a warning to read.
   let stored: string | null = null;
   try {
     stored = localStorage.getItem("thunes.health.open");
   } catch {
-    /* stockage indisponible */
+    /* storage unavailable */
   }
   let open = $state(stored === "1");
   const hasWarning = $derived(ind.insights.some((i) => i.level === "warning"));
@@ -23,7 +23,7 @@
     if (hasWarning && stored !== "0") open = true;
   });
 
-  // Art. 790 A bis : don logement exonéré jusqu'au 31/12/2026 (prolongation 2027 non votée).
+  // Art. 790 A bis: tax-exempt gift for housing until 31/12/2026 (2027 extension not voted).
   const HOUSING_GIFT_END = "2026-12-31";
   const housingGift = $derived(
     new Date().toISOString().slice(0, 10) <= HOUSING_GIFT_END &&
@@ -35,13 +35,13 @@
     try {
       localStorage.setItem("thunes.health.open", stored);
     } catch {
-      /* idem */
+      /* same */
     }
   }
 
   const pct = (x: number | null | undefined, digits = 0) =>
     x === null || x === undefined ? "—" : `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: digits, minimumFractionDigits: digits })} %`;
-  /** « 5 ans et 11 mois » (autonomie, venue de Mon plan d'épargne en v0.56). */
+  /** « 5 ans et 11 mois » (runway, moved from Mon plan d'épargne in v0.56). */
   const autonomy = (m: number) => {
     const t = Math.round(m);
     const y = Math.floor(t / 12);

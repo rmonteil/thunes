@@ -1,6 +1,6 @@
-//! Rassemble le bilan patrimonial d'un périmètre. Aucun calcul propre : les
-//! totaux viennent des indicateurs (mêmes chiffres que l'accueil), les lignes du
-//! tableau de bord, les bénéficiaires et donations du dossier pour mes proches.
+//! Assembles the net-worth report (bilan patrimonial) of a scope. No calculations of its own: the
+//! totals come from the indicators (same figures as the home screen), the rows from the
+//! dashboard, the beneficiaries and donations from the "for my loved ones" file.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -21,7 +21,7 @@ use crate::model::{AccountKind, Category, Cents};
 use crate::people::{Relation, Right, Scope};
 use crate::realestate::PropertyType;
 
-/// Ordre fixe des catégories (celui de l'application, qui fixe leur couleur).
+/// Fixed category order (the app's order, which determines their color).
 const CATEGORIES: [Category; 8] = [
     Category::Liquidites,
     Category::EpargneReglementee,
@@ -77,7 +77,7 @@ fn join_names(names: &[String]) -> String {
     }
 }
 
-/// Dernier jour du mois de `d`.
+/// Last day of the month of `d`.
 fn month_end(d: NaiveDate) -> NaiveDate {
     let first = NaiveDate::from_ymd_opt(d.year(), d.month(), 1).unwrap_or(d);
     first
@@ -86,7 +86,7 @@ fn month_end(d: NaiveDate) -> NaiveDate {
         .unwrap_or(d)
 }
 
-/// Patrimoine net en fin de mois (au plus 10 ans), d'après l'historique.
+/// Net worth at month end (at most 10 years), from the history.
 fn monthly_history(points: &[(NaiveDate, Cents)], today: NaiveDate) -> Vec<(NaiveDate, Cents)> {
     let Some(first) = points.iter().map(|p| p.0).min() else {
         return vec![];
@@ -109,8 +109,8 @@ fn monthly_history(points: &[(NaiveDate, Cents)], today: NaiveDate) -> Vec<(Naiv
 }
 
 impl Store {
-    /// Le bilan patrimonial d'un périmètre, à partir des indicateurs du même
-    /// périmètre (calculés par l'appelant, qui a les données de salaire, etc.).
+    /// The net-worth report of a scope, from the indicators of the same
+    /// scope (computed by the caller, which has the salary data, etc.).
     pub fn bilan(
         &self,
         scope: &Scope,
@@ -129,7 +129,7 @@ impl Store {
             .map(|p| (p.account_id, p))
             .collect();
         let meta = self.finance_profile()?.accounts;
-        // Dernière valeur (date, montant, origine) de chaque compte.
+        // Latest value (date, amount, origin) of each account.
         let mut last: HashMap<i64, (NaiveDate, Cents, String)> = HashMap::new();
         for v in self
             .all_valuations()?
@@ -211,7 +211,7 @@ impl Store {
                 });
                 gross += counted_gross;
                 *by_cat.entry(color_of(cat)).or_default() += counted_gross;
-                // Crédits du bien, à la même quote-part.
+                // The property's loans, at the same ownership share.
                 let w = if s.full_value_cents != 0 {
                     s.weight
                 } else {
@@ -240,7 +240,7 @@ impl Store {
                     };
                     let nature = match l.kind {
                         LoanKind::Ptz => "Prêt à taux zéro",
-                        LoanKind::Employeur => "Prêt employeur",
+                        LoanKind::Employer => "Prêt employeur",
                         LoanKind::InFine => "Crédit immobilier in fine",
                         _ => "Crédit immobilier",
                     };
@@ -264,7 +264,7 @@ impl Store {
                 continue;
             }
 
-            // Solde négatif : un crédit ou un découvert, au passif.
+            // Negative balance: a loan or an overdraft, on the liabilities side.
             if s.value_cents < 0 || (a.kind == AccountKind::Credit && s.full_value_cents < 0) {
                 debts.push(DebtRow {
                     label: a.name.clone(),
@@ -384,7 +384,7 @@ impl Store {
             vec![]
         };
 
-        // Historique et variation sur 12 mois.
+        // History and 12-month change.
         let points: Vec<(NaiveDate, Cents)> =
             db.history.iter().map(|h| (h.date, h.total_cents)).collect();
         let history = monthly_history(&points, today);
@@ -393,7 +393,7 @@ impl Store {
             (idx > 0).then(|| ind.wealth.net_cents - points[idx - 1].1)
         });
 
-        // Périmètre et famille.
+        // Scope and family.
         let selected = scope.resolve_persons(&persons);
         let household: Vec<&crate::people::Person> = persons
             .iter()
@@ -450,7 +450,7 @@ impl Store {
                 .count(),
         };
 
-        // Revenus et charges : les chiffres de référence des indicateurs.
+        // Income and expenses: the reference figures from the indicators.
         let sv = &ind.savings;
         let income = if sv.income_monthly_cents > 0 {
             sv.income_monthly_cents
@@ -486,7 +486,7 @@ impl Store {
             }),
         });
 
-        // Transmission : contrats du périmètre et donations des 15 dernières années.
+        // Estate transfer: contracts in scope and donations over the last 15 years.
         let in_scope: std::collections::HashSet<i64> = db
             .accounts
             .iter()

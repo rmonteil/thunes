@@ -1,4 +1,4 @@
-//! Commandes des opérations permanentes (Budget › Opérations permanentes).
+//! Standing order commands (Budget › Opérations permanentes).
 
 use chrono::Local;
 use tauri::State;
@@ -33,7 +33,7 @@ pub fn dismiss_standing_suggestion(state: State<'_, AppState>, key: String) -> R
     state.with_store(|s| s.dismiss_standing_suggestion(&key))
 }
 
-/// Contrôles d'une opération en cours de saisie (jamais bloquants).
+/// Checks on an order being entered (never blocking).
 #[tauri::command(async)]
 pub fn standing_checks(order: StandingOrder) -> Vec<String> {
     standing::checks(&order, Local::now().date_naive())

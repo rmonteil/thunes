@@ -1,11 +1,11 @@
-//! Bilan du mois : ce qui a bougé pendant un mois, en une page.
+//! Monthly recap: what moved during a month, on one page.
 //!
-//! Pas de nouveau calcul de fond : les flux viennent du moteur des opérations
-//! (`ledger::overview`, le même que Budget › Vue d'ensemble et la liste des
-//! opérations), le patrimoine du tableau de bord (`analytics`), l'épargne
-//! réellement constituée de `finance::Measured`, le budget prévu de
-//! `finance::Budget`. Ce module compare ces chiffres d'un mois à l'autre,
-//! repère ce qui sort de l'habitude et l'écrit en quelques phrases.
+//! No new core computation: flows come from the operations engine
+//! (`ledger::overview`, the same as Budget › Overview and the operations list),
+//! net worth from the dashboard (`analytics`), actual savings from
+//! `finance::Measured`, the planned budget from `finance::Budget`. This module
+//! compares these figures month over month, spots what is out of the ordinary and
+//! writes it up in a few sentences.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -20,19 +20,19 @@ use crate::ledger::{self, Filter, MonthStat, category_key};
 use crate::model::{Category, Cents};
 use crate::store::OperationRow;
 
-/// Mois d'historique regardés pour juger de l'habitude.
+/// Months of history looked at to judge what is usual.
 pub const HISTORY_MONTHS: u32 = 6;
-/// Mois précédents qui servent de moyenne de référence.
+/// Previous months used as the reference average.
 pub const AVERAGE_MONTHS: usize = 3;
-/// Une dépense ponctuelle est inhabituelle à partir de ce montant…
+/// A one-off expense is unusual from this amount…
 pub const UNUSUAL_OP_MIN_CENTS: Cents = 100_00;
-/// … et une dépense jamais vue à partir de celui-ci.
+/// … and a never-seen expense from this one.
 pub const NEW_OP_MIN_CENTS: Cents = 150_00;
-/// Un poste est inhabituel s'il dépasse sa moyenne d'au moins ce montant…
+/// A category is unusual if it exceeds its average by at least this amount…
 pub const UNUSUAL_CAT_MIN_CENTS: Cents = 50_00;
-/// … et d'au moins cette part.
+/// … and by at least this share.
 pub const UNUSUAL_CAT_SHARE: f64 = 0.3;
-/// Jours du mois suivant pendant lesquels le bilan est signalé dans « À faire ».
+/// Days of the following month during which the recap is flagged in "À faire" (To do).
 pub const NOTICE_DAYS: u32 = 10;
 
 const MONTHS_FR: [&str; 12] = [
@@ -50,17 +50,17 @@ const MONTHS_FR: [&str; 12] = [
     "décembre",
 ];
 
-/// « 2026-11 ».
+/// "2026-11".
 pub fn month_key(d: NaiveDate) -> String {
     format!("{:04}-{:02}", d.year(), d.month())
 }
 
-/// « novembre ».
+/// "novembre".
 pub fn month_name(d: NaiveDate) -> &'static str {
     MONTHS_FR[d.month0() as usize]
 }
 
-/// « d'octobre », « de novembre » : élision devant une voyelle.
+/// "d'octobre", "de novembre": elision before a vowel.
 pub fn of_month(d: NaiveDate) -> String {
     let n = month_name(d);
     if n.starts_with(['a', 'o']) {
@@ -70,12 +70,12 @@ pub fn of_month(d: NaiveDate) -> String {
     }
 }
 
-/// Premier jour du mois d'une date.
+/// First day of a date's month.
 pub fn first_day(d: NaiveDate) -> NaiveDate {
     d.with_day(1).unwrap_or(d)
 }
 
-/// Dernier jour du mois d'une date.
+/// Last day of a date's month.
 pub fn last_day(d: NaiveDate) -> NaiveDate {
     first_day(d)
         .checked_add_months(Months::new(1))
@@ -83,21 +83,21 @@ pub fn last_day(d: NaiveDate) -> NaiveDate {
         .unwrap_or(d)
 }
 
-/// « 2026-11 » → 1er novembre 2026.
+/// "2026-11" → 1 November 2026.
 pub fn parse_month(s: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(&format!("{s}-01"), "%Y-%m-%d").ok()
 }
 
-/// Mois dont on fait le bilan par défaut : le dernier mois terminé.
+/// Month recapped by default: the last completed month.
 pub fn default_month(today: NaiveDate) -> NaiveDate {
     first_day(today)
         .checked_sub_months(Months::new(1))
         .unwrap_or(today)
 }
 
-// ------------------------------------------------------------------ entrées
+// ------------------------------------------------------------------ inputs
 
-/// Patrimoine net à une date (tableau de bord du même périmètre).
+/// Net worth at a date (dashboard for the same scope).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Worth {
     pub total_cents: Cents,
@@ -105,25 +105,25 @@ pub struct Worth {
 }
 
 pub struct Inputs<'a> {
-    /// Un jour du mois dont on fait le bilan.
+    /// A day of the month being recapped.
     pub month: NaiveDate,
     pub today: NaiveDate,
-    /// Toutes les opérations (le périmètre est donné par `weights`).
+    /// All operations (the scope is given by `weights`).
     pub rows: &'a [OperationRow],
     pub rules: &'a [Rule],
     pub weights: &'a HashMap<i64, f64>,
-    /// Patrimoine net la veille du mois et à sa fin (ou aujourd'hui pour le mois
-    /// en cours). `None` : aucune valeur connue à cette date.
+    /// Net worth on the day before the month and at its end (or today for the
+    /// current month). `None`: no value known at that date.
     pub worth_start: Option<Worth>,
     pub worth_end: Option<Worth>,
-    /// Épargne réellement constituée ce mois-là d'après le patrimoine
-    /// (`finance::Measured`, plus-values exclues), si elle est mesurable.
+    /// Savings actually built up that month according to net worth
+    /// (`finance::Measured`, capital gains excluded), if measurable.
     pub measured_savings_cents: Option<Cents>,
-    /// Budget prévu par poste, par mois (`finance::Budget::expenses_by_kind`).
+    /// Planned budget per category, per month (`finance::Budget::expenses_by_kind`).
     pub planned: &'a [KindAmount<ExpenseKind>],
 }
 
-// ------------------------------------------------------------------ sorties
+// ------------------------------------------------------------------ outputs
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct CategoryDelta {
@@ -139,24 +139,24 @@ pub struct WorthChange {
     pub end_cents: Cents,
     pub delta_cents: Cents,
     pub pct: Option<f64>,
-    /// Épargne constituée (versements, capital remboursé) : la part de la
-    /// variation qui vient de toi.
+    /// Savings built up (contributions, principal repaid): the part of the change
+    /// that comes from you.
     pub savings_cents: Option<Cents>,
-    /// Le reste : marchés, cryptos, réévaluation des biens.
+    /// The rest: markets, crypto, revaluation of properties.
     pub market_cents: Option<Cents>,
-    /// Les catégories qui ont le plus bougé d'abord.
+    /// Categories that moved the most first.
     pub by_category: Vec<CategoryDelta>,
 }
 
-/// Totaux d'un mois d'opérations.
+/// Totals for a month of operations.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Totals {
     pub month: String,
     pub income_cents: Cents,
     pub expense_cents: Cents,
-    /// Versements vers des placements repérés dans les opérations.
+    /// Contributions to investments detected in the operations.
     pub placed_cents: Cents,
-    /// Revenus − dépenses.
+    /// Income − expenses.
     pub left_cents: Cents,
     pub rate: Option<f64>,
 }
@@ -164,28 +164,28 @@ pub struct Totals {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Flows {
     pub current: Totals,
-    /// Mois précédent, s'il a des opérations.
+    /// Previous month, if it has operations.
     pub previous: Option<Totals>,
-    /// Moyenne des mois précédents (jusqu'à 3) qui ont des opérations.
+    /// Average of the previous months (up to 3) that have operations.
     pub average: Option<Totals>,
     pub average_months: u32,
 }
 
-/// Un poste de dépense ou de revenu du mois.
+/// An expense or income category for the month.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Line {
-    /// Clé de catégorie (« depense:alimentation »), celle des opérations.
+    /// Category key ("depense:alimentation"), the same as for operations.
     pub key: String,
     pub amount_cents: Cents,
     pub previous_cents: Option<Cents>,
     pub average_cents: Option<Cents>,
-    /// Budget prévu pour ce poste.
+    /// Planned budget for this category.
     pub planned_cents: Option<Cents>,
-    /// Le poste sort de l'habitude (voir `UNUSUAL_CAT_*`).
+    /// The category is out of the ordinary (see `UNUSUAL_CAT_*`).
     pub unusual: bool,
 }
 
-/// Une dépense ponctuelle qui sort de l'habitude.
+/// A one-off expense that is out of the ordinary.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct UnusualOp {
     pub id: i64,
@@ -193,9 +193,9 @@ pub struct UnusualOp {
     pub date: NaiveDate,
     pub label: String,
     pub category_key: String,
-    /// Montant positif (part du périmètre).
+    /// Positive amount (scope share).
     pub amount_cents: Cents,
-    /// Montant habituel pour ce libellé (médiane), absent s'il n'a jamais été vu.
+    /// Usual amount for this label (median), absent if never seen before.
     pub usual_cents: Option<Cents>,
 }
 
@@ -203,35 +203,35 @@ pub struct UnusualOp {
 pub struct BudgetCheck {
     pub planned_cents: Cents,
     pub spent_cents: Cents,
-    /// Postes au-dessus du prévu (clé, dépassement), le plus gros d'abord.
+    /// Categories over plan (key, overrun), largest first.
     pub over: Vec<(String, Cents)>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Recap {
-    /// « 2026-11 ».
+    /// "2026-11".
     pub month: String,
-    /// « novembre 2026 ».
+    /// "novembre 2026".
     pub label: String,
     pub from: NaiveDate,
-    /// Dernier jour du mois, ou aujourd'hui pour le mois en cours.
+    /// Last day of the month, or today for the current month.
     pub to: NaiveDate,
-    /// Le mois est terminé.
+    /// The month is over.
     pub complete: bool,
     pub worth: Option<WorthChange>,
-    /// Absent sans aucune opération ce mois-là.
+    /// Absent when there is no operation that month.
     pub flows: Option<Flows>,
     pub expenses: Vec<Line>,
     pub incomes: Vec<Line>,
     pub unusual_ops: Vec<UnusualOp>,
     pub budget: Option<BudgetCheck>,
-    /// L'essentiel en quelques phrases, le plus important d'abord.
+    /// The key points in a few sentences, most important first.
     pub highlights: Vec<String>,
-    /// Assez d'historique pour juger de l'habitude (au moins 2 mois avant).
+    /// Enough history to judge what is usual (at least 2 months before).
     pub has_history: bool,
 }
 
-// ------------------------------------------------------------------ calcul
+// ------------------------------------------------------------------ computation
 
 fn totals(m: &MonthStat) -> Totals {
     let left = m.income_cents - m.expense_cents;
@@ -262,7 +262,7 @@ fn median(v: &mut [Cents]) -> Option<Cents> {
     })
 }
 
-/// Libellé court d'un poste, pour les phrases.
+/// Short label of a category, for sentences.
 pub fn key_label(key: &str) -> String {
     let l = match key {
         "depense:logement" => "loyer et charges",
@@ -299,7 +299,7 @@ pub fn key_label(key: &str) -> String {
     l.to_owned()
 }
 
-/// « 2,7 % » (une décimale, comme à l'écran), « 28 % » si elle est nulle.
+/// "2,7 %" (one decimal, as on screen), "28 %" if the decimal is zero.
 fn pct_str(x: f64) -> String {
     let t = (x * 1000.0).round().abs() as i64;
     if t % 10 == 0 {
@@ -309,7 +309,7 @@ fn pct_str(x: f64) -> String {
     }
 }
 
-/// Nom de l'opération pour regrouper ses répétitions : la contrepartie, sinon le libellé.
+/// Operation name used to group its repetitions: the counterparty, otherwise the label.
 fn op_name(r: &OperationRow) -> String {
     r.counterparty
         .as_deref()
@@ -328,7 +328,7 @@ pub fn recap(inp: &Inputs) -> Recap {
         .unwrap_or(from);
     let key = month_key(from);
 
-    // Flux : le moteur des opérations, sur le mois et les mois d'avant.
+    // Flows: the operations engine, over the month and the months before.
     let span = ledger::overview(
         inp.rows,
         inp.rules,
@@ -377,7 +377,7 @@ pub fn recap(inp: &Inputs) -> Recap {
         }
     });
 
-    // Postes de dépense : réel, mois précédent, moyenne, prévu.
+    // Expense categories: actual, previous month, average, planned.
     let planned: HashMap<String, Cents> = inp
         .planned
         .iter()
@@ -413,7 +413,7 @@ pub fn recap(inp: &Inputs) -> Recap {
                 let unusual = has_history
                     && complete
                     && average.is_some_and(|a| {
-                        // Un poste nouveau se voit déjà dans les dépenses inhabituelles.
+                        // A new category already shows up among unusual expenses.
                         let over = amount - a;
                         a > 0
                             && over >= UNUSUAL_CAT_MIN_CENTS
@@ -439,7 +439,7 @@ pub fn recap(inp: &Inputs) -> Recap {
     };
     expenses.sort_by_key(|l| (std::cmp::Reverse(l.amount_cents), l.key.clone()));
 
-    // Revenus du mois par poste, comparés au mois précédent.
+    // Month's income by category, compared with the previous month.
     let month_ov = |from: NaiveDate, to: NaiveDate| {
         ledger::overview(
             inp.rows,
@@ -465,7 +465,7 @@ pub fn recap(inp: &Inputs) -> Recap {
                 .filter(|c| c.key.starts_with("revenu:"))
                 .map(|c| (c.key.clone(), c.total_cents))
                 .collect();
-            // Le reste des rentrées (crédits non classés) : « autres revenus ».
+            // The rest of the inflows (uncategorized credits): "autres revenus" (other income).
             let rest = ov.income_cents - out.values().sum::<Cents>();
             if rest != 0 {
                 *out.entry("revenu:autre".into()).or_default() += rest;
@@ -485,7 +485,7 @@ pub fn recap(inp: &Inputs) -> Recap {
                 unusual: false,
             });
         }
-        // Un revenu habituel absent ce mois-ci se voit aussi.
+        // A usual income missing this month also shows up.
         if let Some(p) = &prev_k {
             for (k, v) in p.iter().filter(|(k, _)| !cur_k.contains_key(*k)) {
                 incomes.push(Line {
@@ -502,11 +502,11 @@ pub fn recap(inp: &Inputs) -> Recap {
         debug_assert_eq!(cur.income_cents, m.income_cents);
     }
 
-    // Dépenses ponctuelles inhabituelles : bien plus chères que d'habitude pour
-    // le même libellé, ou jamais vues et importantes.
+    // Unusual one-off expenses: much more expensive than usual for the same label,
+    // or never seen before and large.
     let mut unusual_ops = vec![];
     if this.is_some() && has_history && complete {
-        // Parts de chaque opération (une opération ventilée compte pour chacune de ses parts).
+        // Pieces of each operation (a split operation counts for each of its pieces).
         let pieces = ledger::categorize_pieces(inp.rows, inp.rules);
         let mut seen: HashMap<String, Vec<Cents>> = HashMap::new();
         let mut candidates = vec![];
@@ -562,7 +562,7 @@ pub fn recap(inp: &Inputs) -> Recap {
         unusual_ops.truncate(5);
     }
 
-    // Budget prévu contre réel.
+    // Planned vs actual budget.
     let budget = (this.is_some() && !planned.is_empty()).then(|| {
         let mut over: Vec<(String, Cents)> = expenses
             .iter()
@@ -580,7 +580,7 @@ pub fn recap(inp: &Inputs) -> Recap {
         }
     });
 
-    // Patrimoine : variation et part qui vient de l'épargne.
+    // Net worth: change and the part coming from savings.
     let worth = match (&inp.worth_start, &inp.worth_end) {
         (Some(a), Some(b)) => {
             let delta = b.total_cents - a.total_cents;
@@ -636,7 +636,7 @@ pub fn recap(inp: &Inputs) -> Recap {
     r
 }
 
-/// L'essentiel du mois en phrases courtes.
+/// The month's key points in short sentences.
 fn highlights(r: &Recap, from: NaiveDate) -> Vec<String> {
     let mut out = vec![];
     let prev = from.checked_sub_months(Months::new(1)).unwrap_or(from);

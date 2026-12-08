@@ -1,6 +1,6 @@
-//! Rendement annualisé comparé : « et si les mêmes versements, aux mêmes dates,
-//! avaient été placés sur un Livret A, simplement protégés de l'inflation, ou
-//! investis dans un fonds MSCI World ? »
+//! Compared annualized return: "what if the same deposits, on the same dates,
+//! had been put in a Livret A (regulated savings account), simply protected from inflation, or
+//! invested in an MSCI World fund?"
 
 use std::collections::BTreeMap;
 
@@ -11,7 +11,7 @@ use crate::finance::xirr;
 use crate::model::Cents;
 use crate::salary::inflation_of;
 
-/// Taux du Livret A (et du LDDS) depuis 2008, avec leur date d'effet.
+/// Livret A (and LDDS) rates since 2008, with their effective dates.
 pub const LIVRET_A_RATES: &[((i32, u32), f64)] = &[
     ((2008, 8), 0.0400),
     ((2009, 2), 0.0250),
@@ -38,7 +38,7 @@ fn ym(y: i32, m: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, 1).expect("date")
 }
 
-/// Taux du Livret A en vigueur à une date (4 % avant août 2008, ordre de grandeur).
+/// Livret A rate in force on a date (4 % before August 2008, order of magnitude).
 pub fn livret_a_rate(d: NaiveDate) -> f64 {
     LIVRET_A_RATES
         .iter()
@@ -47,7 +47,7 @@ pub fn livret_a_rate(d: NaiveDate) -> f64 {
         .map_or(0.04, |(_, r)| *r)
 }
 
-/// Fait croître un montant entre deux dates avec un taux qui change par paliers.
+/// Grows an amount between two dates with a rate that changes in steps.
 fn grow(
     amount: f64,
     from: NaiveDate,
@@ -83,8 +83,8 @@ fn year_breaks(from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
     (from.year() + 1..=to.year()).map(|y| ym(y, 1)).collect()
 }
 
-/// Cours d'une série à une date : le dernier connu avant, sinon le premier
-/// dans les 10 jours qui suivent (week-end, jour férié, début de la série).
+/// Price of a series on a date: the last one known before, otherwise the first
+/// within the following 10 days (weekend, public holiday, start of the series).
 pub fn price_near(series: &BTreeMap<NaiveDate, f64>, d: NaiveDate) -> Option<f64> {
     if let Some((k, p)) = series.range(..=d).next_back()
         && (d - *k).num_days() <= 10
@@ -103,18 +103,18 @@ pub struct Bench {
     /// livret_a | inflation | msci_world
     pub code: String,
     pub label: String,
-    /// Ce que vaudraient aujourd'hui les mêmes versements.
+    /// What the same deposits would be worth today.
     pub value_cents: Cents,
     pub irr: Option<f64>,
 }
 
-/// Flat tax (prélèvement forfaitaire unique) sur les gains d'un compte-titres
-/// en 2026 : 12,8 % d'impôt et 18,6 % de prélèvements sociaux (CSG relevée par
-/// la LFSS 2026).
+/// Flat tax (prélèvement forfaitaire unique) on securities-account gains
+/// in 2026: 12.8 % income tax and 18.6 % social contributions (CSG raised by
+/// the LFSS 2026).
 pub const FLAT_TAX_2026: f64 = 0.314;
 
-/// Ce que vaudrait le placement s'il était vendu aujourd'hui, flat tax payée
-/// sur les gains : la bonne mesure face au Livret A, net d'impôt.
+/// What the investment would be worth if sold today, with flat tax paid
+/// on the gains: the right measure against the Livret A, which is tax-free.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct AfterTax {
     pub rate: f64,
@@ -125,19 +125,19 @@ pub struct AfterTax {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Comparison {
     pub since: NaiveDate,
-    /// Versements nets (retraits déduits), valeur de départ comprise.
+    /// Net deposits (withdrawals deducted), starting value included.
     pub invested_cents: Cents,
     pub value_cents: Cents,
     pub irr: Option<f64>,
     pub benchmarks: Vec<Bench>,
-    /// Compte-titres seulement : valeur et rendement après flat tax.
+    /// Securities account only: value and return after flat tax.
     pub after_tax: Option<AfterTax>,
 }
 
-/// Compare des versements datés (positif = versé, négatif = retiré, en centimes)
-/// et la valeur actuelle aux mêmes versements placés ailleurs. `gain_tax` :
-/// taux d'imposition des gains à la sortie (flat tax d'un compte-titres), pour
-/// ajouter la valeur après impôt.
+/// Compares dated deposits (positive = paid in, negative = withdrawn, in cents)
+/// and the current value with the same deposits invested elsewhere. `gain_tax`:
+/// tax rate on gains at exit (securities-account flat tax), to
+/// add the after-tax value.
 pub fn compare(
     deposits: &[(NaiveDate, f64)],
     value_cents: f64,
@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn same_deposits_on_livret_a_and_msci_world() {
-        // 10 000 € versés le 1er février 2023 : 3 % pendant deux ans.
+        // €10,000 paid in on 1 February 2023: 3 % for two years.
         let deps = [(d("2023-02-01"), 1_000_000.0)];
         let msci: BTreeMap<NaiveDate, f64> = [(d("2023-01-31"), 80.0), (d("2025-01-31"), 100.0)]
             .into_iter()
@@ -265,7 +265,7 @@ mod tests {
             .unwrap();
         assert_eq!(world.value_cents, 1_250_000);
         assert!((c.irr.unwrap() - 0.0488).abs() < 1e-3);
-        // Inflation Insee 2023 et 2024.
+        // Insee inflation for 2023 and 2024.
         let infl = c.benchmarks.iter().find(|b| b.code == "inflation").unwrap();
         assert!(infl.value_cents > 1_000_000 && infl.value_cents < 1_080_000);
     }
@@ -280,9 +280,9 @@ mod tests {
     }
 
     #[test]
-    fn compte_titres_apres_flat_tax() {
-        // 10 000 € versés il y a deux ans, 12 000 € aujourd'hui : 2 000 € de gain,
-        // 628 € de flat tax, 11 372 € nets.
+    fn securities_account_after_flat_tax() {
+        // €10,000 paid in two years ago, €12,000 today: €2,000 gain,
+        // €628 flat tax, €11,372 net.
         let deps = [(d("2023-02-01"), 1_000_000.0)];
         let c = compare(
             &deps,
@@ -296,7 +296,7 @@ mod tests {
         let t = c.after_tax.unwrap();
         assert_eq!(t.value_cents, 1_137_200);
         assert!(t.irr.unwrap() < c.irr.unwrap());
-        // En perte : rien à payer.
+        // At a loss: nothing to pay.
         let c = compare(
             &deps,
             900_000.0,
@@ -307,7 +307,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.after_tax.unwrap().value_cents, 900_000);
-        // Sans taux : pas de ligne après impôt (PEA, assurance vie…).
+        // Without a rate: no after-tax line (PEA, assurance vie…).
         assert!(
             compare(&deps, 900_000.0, d("2025-02-01"), 0.02, None, None)
                 .unwrap()

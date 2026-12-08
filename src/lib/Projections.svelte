@@ -13,14 +13,14 @@
   import { scopeValue } from "./scope.svelte";
   import { go, openTax } from "./nav.svelte";
 
-  /** `fireTarget` : objectif d'indépendance financière, proposé comme objectif de scénario. */
+  /** `fireTarget`: financial independence target, suggested as a scenario target. */
   let {
     fireTarget = null,
     spendingCents = null,
     withdrawalRate = 0.04,
     version = 0,
   }: { fireTarget?: number | null; spendingCents?: number | null; withdrawalRate?: number; version?: number } = $props();
-  /** Départs à la retraite prévus (Objectifs › Ma retraite). */
+  /** Planned retirements (Objectifs › Ma retraite). */
   let retirement = $state<RetirementMarker[]>([]);
   let referenceInflation = $state(0.02);
   let currentTmi = $state<number | null>(null);
@@ -38,7 +38,7 @@
   let loading = $state(true);
 
   const ALL_KINDS = Object.keys(KIND_LABELS) as AccountKind[];
-  /** Enveloppes proposées à l'ajout : seulement celles qui te concernent (« Ce qui te concerne »). */
+  /** Envelopes offered when adding: only those relevant to you ("Ce qui te concerne"). */
   const usefulKind = (k: AccountKind) => {
     if (k === "credit") return false;
     if (k === "crypto") return uses("crypto");
@@ -49,7 +49,7 @@
   };
   const SCENARIO_COLORS = [1, 2, 3, 5, 7, 6].map((i) => `var(--series-${i})`);
 
-  /** `reloading` : données changées ailleurs (synchro…), on garde les scénarios en cours d'édition. */
+  /** `reloading`: data changed elsewhere (sync…), keep the scenarios being edited. */
   async function loadContext(reloading: boolean) {
     try {
       const ctx = await api.projectionContext(scopeValue());
@@ -62,7 +62,7 @@
       currentTmiNotice = ctx.current_tmi_from_notice;
       retirement = ctx.retirement;
       if (reloading) return;
-      // Scénarios enregistrés avant l'ajout de ces réglages.
+      // Scenarios saved before these settings were added.
       scenarios = ctx.scenarios.map((x) => ({
         ...x,
         per_tmi: x.per_tmi ?? 0.11,
@@ -86,15 +86,15 @@
     loadContext(true);
   });
 
-  // Recalcul (rapide, en Rust) et sauvegarde différés à chaque modification.
-  // Le premier calcul part tout de suite ; seules les modifications attendent la
-  // fin de la frappe. On n'enregistre que ce qui a changé : une écriture pour rien
-  // à chaque visite vidait le cache de lecture du cœur (voir l'audit de performances).
+  // Recomputation (fast, in Rust) and saving deferred on each change.
+  // The first computation starts right away; only changes wait for the
+  // end of typing. Only what changed is saved: a pointless write
+  // on every visit emptied the core's read cache (see the performance audit).
   let runTimer: ReturnType<typeof setTimeout> | undefined;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let savedJson = "";
   $effect(() => {
-    void version; // patrimoine changé : on recalcule
+    void version; // net worth changed: recompute
     const json = JSON.stringify(scenarios);
     const snapshot = JSON.parse(json) as Scenario[];
     if (snapshot.length === 0) return;
@@ -121,7 +121,7 @@
   const r = $derived(results[current]);
   const pick = (p: { nominal: number[]; real: number[] }) => (real ? p.real : p.nominal);
 
-  // Enveloppes affichées dans l'éditeur : détenues + celles qui reçoivent des versements.
+  // Envelopes shown in the editor: held + those receiving contributions.
   const editorKinds = $derived.by(() => {
     if (!s) return [] as AccountKind[];
     const set = new Set<AccountKind>(positions.map((p) => p.kind));
@@ -132,11 +132,11 @@
   let extraKinds = $state<AccountKind[]>([]);
   let addKind = $state<AccountKind | "">("");
 
-  /** Valeur nette d'aujourd'hui (bien immobilier : moins le crédit restant). */
+  /** Today's net value (real estate: minus the outstanding loan). */
   const startValue = (k: AccountKind) =>
     positions.filter((p) => p.kind === k).reduce((a, p) => a + p.value_cents - (p.debt_by_year[0] ?? 0), 0);
 
-  // Points d'attention sur la situation de départ.
+  // Points of attention on the starting situation.
   const unknownBasis = $derived(
     positions.filter((p) => p.invested_cents === null && INVESTMENT_KINDS.includes(p.kind) && p.kind !== "immobilier"),
   );
@@ -146,7 +146,7 @@
   const capped = $derived(r ? r.by_kind.filter((k) => k.ceiling_year !== null) : []);
   const kindList = (ps: Position[]) => [...new Set(ps.map((p) => KIND_LABELS[p.kind]))].join(", ");
 
-  /** Livrets indexés sur l'inflation (miroir de projection.rs). */
+  /** Inflation-indexed livrets (mirror of projection.rs). */
   function indexedRate(k: AccountKind, inflation: number): number | null {
     const la = Math.max(inflation - 0.003, 0.005);
     if (k === "livret_a" || k === "ldds" || k === "livret_jeune") return la;
@@ -176,7 +176,7 @@
   function newId() {
     return Math.random().toString(36).slice(2, 10);
   }
-  /** Variantes toutes prêtes pour comparer une décision, en un clic. */
+  /** Ready-made variants to compare a decision, in one click. */
   type Variant = "plus100" | "double" | "prudent" | "stop" | "copie";
   const VARIANTS: { value: Variant; label: string }[] = [
     { value: "plus100", label: "Verser 100 € de plus par mois" },
@@ -213,7 +213,7 @@
   }
   let variantPick = $state("");
 
-  /** L'inflation est une seule hypothèse pour toute l'application : réglée ici, appliquée partout. */
+  /** Inflation is a single assumption for the whole app: set here, applied everywhere. */
   async function setInflation(e: Event & { currentTarget: HTMLInputElement }) {
     const v = parseDecimal(e.currentTarget.value);
     if (v === null || v < -5 || v > 20) {
@@ -251,7 +251,7 @@
     axisLine: { lineStyle: { color: cssVar("var(--grid)") } },
   });
   const thisYear = new Date().getFullYear();
-  /** Biens démembrés du périmètre (nue-propriété qui évolue avec l'âge de l'usufruitier). */
+  /** Split-ownership (démembré) properties in scope (bare ownership that changes with the usufructuary's age). */
   const dismembered = $derived(positions.filter((p) => p.share_outlook));
   const dismemberedReunion = $derived.by(() => {
     const ages = dismembered.map((p) => p.share_outlook?.usufructuary_age).filter((a): a is number => a != null);
@@ -259,7 +259,7 @@
     return Math.ceil(Math.max(s.usufruct_end_age - Math.min(...ages), 5));
   });
 
-  // Retraite de chaque personne : repère sur la courbe et revenu à cette date.
+  // Each person's retirement: marker on the curve and income at that date.
   const retirementMarks = $derived.by(() => {
     if (!r) return [];
     const last = thisYear + r.years.length - 1;
@@ -272,7 +272,7 @@
   const beyondHorizon = $derived(
     r ? retirement.filter((m) => new Date(m.date + "T00:00:00").getFullYear() > thisYear + r.years.length - 1) : [],
   );
-  /** Revenu à la retraite (euros d'aujourd'hui) : pensions déjà commencées + retrait du patrimoine médian. */
+  /** Retirement income (today's euros): pensions already started + withdrawal from the median net worth. */
   const atRetirement = $derived.by(() => {
     if (!r || retirementMarks.length === 0) return null;
     const year = Math.max(...retirementMarks.map((m) => m.year));
@@ -571,7 +571,7 @@
         </div>
       {/if}
       {#if r && last}
-        <!-- La réponse d'abord, en une phrase ; le détail se déplie plus bas. -->
+        <!-- The answer first, in one sentence; the details unfold further down. -->
         <div class="card answer">
           <p class="lead">
             En <b>{thisYear + s.horizon_years}</b>, ton patrimoine vaudrait environ <b class="num">{money0(pick(last)[2])}</b>

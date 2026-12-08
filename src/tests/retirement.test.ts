@@ -1,5 +1,5 @@
-// Objectifs › Ma retraite : estimation affichée, choix de l'âge de départ,
-// import du relevé vérifié avant enregistrement et repris après fermeture.
+// Objectifs › Ma retraite (Goals › My retirement): displayed estimate, choice of retirement age,
+// career statement import reviewed before saving and resumed after closing.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,12 +24,12 @@ const record = {
   career_start_year: null, annual_income_cents: null, civil_servant_monthly_cents: null, stop_age_months: null, claim_age_months: null,
   children: null, current_pension_cents: null, status_confirmed: false, note: "",
 };
-// Retraité : estimation renvoyée selon la source de la pension.
+// Retiree: estimate returned depending on the pension source.
 const retired = (source: string, net: number) => ({
   ...estimate, claims: [claim(888, net)], chosen: claim(888, net), missing: source === "inconnue" ? [{ field: "current_pension", label: "Indique le montant de ta pension" }] : [],
   already_retired: true, pension_source: source, confidence: "officielle",
 });
-// Écran du test en cours : null = actif de 36 ans.
+// Screen of the current test: null = 36-year-old worker.
 let scenario: null | { person: Record<string, unknown>; extra: Record<string, unknown>; estimate: unknown; preview: unknown } = null;
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -83,7 +83,7 @@ const settle = async () => {
   flushSync();
 };
 
-describe("ma retraite", () => {
+describe("my retirement", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount> | undefined;
   beforeEach(() => {
@@ -100,7 +100,7 @@ describe("ma retraite", () => {
     vi.useRealTimers();
   });
 
-  it("montre la pension, les âges de départ et ce qui manque", async () => {
+  it("shows the pension, retirement ages and what is missing", async () => {
     app = mount(Retirement, { target, props: { scope: { persons: [], accounts: [] } as never } });
     await settle();
     const text = target.textContent ?? "";
@@ -110,12 +110,12 @@ describe("ma retraite", () => {
     expect(text).toContain("surcote de 9 trimestres");
     expect(text).toContain("Importe ton relevé de carrière");
     expect(text).toContain("52 / 172");
-    // Pas de « + » devant le taux de remplacement.
+    // No "+" in front of the replacement rate.
     expect(text).toMatch(/83\s%/);
     expect(text).not.toMatch(/\+83/);
   });
 
-  it("enregistre l'âge de départ choisi", async () => {
+  it("saves the chosen retirement age", async () => {
     app = mount(Retirement, { target, props: { scope: { persons: [], accounts: [] } as never } });
     await settle();
     const radios = target.querySelectorAll<HTMLInputElement>("input[type=radio]");
@@ -126,7 +126,7 @@ describe("ma retraite", () => {
     expect((save?.args.record as { claim_age_months: number }).claim_age_months).toBe(804);
   });
 
-  it("lit un relevé, le garde en brouillon et n'enregistre qu'après vérification", async () => {
+  it("reads a statement, keeps it as a draft and saves only after review", async () => {
     app = mount(Retirement, { target, props: { scope: { persons: [], accounts: [] } as never } });
     await settle();
     const input = target.querySelector<HTMLInputElement>("input[type=file]")!;
@@ -140,7 +140,7 @@ describe("ma retraite", () => {
     expect(calls.some((c) => c.cmd === "save_retirement_record")).toBe(false);
     expect(vault.has("retirement-import:1")).toBe(true);
 
-    // Réouverture : la vérification revient.
+    // Reopening: the review comes back.
     unmount(app);
     app = mount(Retirement, { target, props: { scope: { persons: [], accounts: [] } as never } });
     await settle();
@@ -160,7 +160,7 @@ describe("ma retraite", () => {
 
   const jean = { id: 1, name: "Jean", relation: "moi", birth_date: "1952-03-01", color: null, in_household: true, archived: false, death_date: null };
 
-  it("demande à un retraité s'il touche déjà sa retraite, puis inscrit sa pension au budget", async () => {
+  it("asks a retiree whether they already receive their pension, then adds it to the budget", async () => {
     scenario = { person: jean, extra: { ask_retired: true, budget_pension_cents: null }, estimate: { ...estimate, chosen: claim(888, 0) }, preview: retired("inconnue", 0) };
     app = mount(Retirement, { target, props: { scope: { persons: [], accounts: [] } as never } });
     await settle();
@@ -172,7 +172,7 @@ describe("ma retraite", () => {
     const save = calls.find((c) => c.cmd === "save_retirement_record");
     expect(save?.args.record).toMatchObject({ status: "retraite", status_confirmed: true });
     expect(target.textContent).not.toContain("Touches-tu déjà ta retraite ?");
-    // Plus de relevé de carrière ni d'âge de départ pour un retraité.
+    // No more career statement or retirement age for a retiree.
     expect(target.textContent).not.toContain("Importer mon relevé de carrière");
     expect(target.textContent).not.toContain("Selon l'âge de départ");
     const input = target.querySelector<HTMLInputElement>("input[aria-label^='Pension nette versée']")!;
@@ -183,7 +183,7 @@ describe("ma retraite", () => {
     expect(set?.args).toEqual({ personId: 1, monthlyCents: 197000 });
   });
 
-  it("« Pas encore » garde l'estimation et ne repose plus la question", async () => {
+  it("\"Pas encore\" keeps the estimate and no longer asks the question", async () => {
     scenario = { person: { ...jean, birth_date: "1963-01-01" }, extra: { ask_retired: true, budget_pension_cents: null }, estimate, preview: estimate };
     app = mount(Retirement, { target, props: { scope: { persons: [], accounts: [] } as never } });
     await settle();
@@ -197,7 +197,7 @@ describe("ma retraite", () => {
     expect(target.textContent).toContain("Selon l'âge de départ");
   });
 
-  it("lit la pension d'un retraité dans le budget, sans champ en double", async () => {
+  it("reads a retiree's pension from the budget, without a duplicate field", async () => {
     const r = { ...retired("budget", 197000) };
     scenario = { person: jean, extra: { ask_retired: false, budget_pension_cents: 197000 }, estimate: r, preview: r };
     app = mount(Retirement, { target, props: { scope: { persons: [], accounts: [] } as never } });

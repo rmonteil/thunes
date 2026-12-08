@@ -1,13 +1,13 @@
-// Écran Revenus et impôt › Salaire : chiffres clés, import d'un bulletin PDF vérifié avant
-// enregistrement, et lien entre le budget et les bulletins.
+// Revenus et impôt › Salaire (Income and tax › Salary) screen: key figures, import of a PDF payslip
+// reviewed before saving, and link between the budget and the payslips.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { cmd: string; args: unknown }[] = [];
 let readMonth = "2026-04";
-/** Lecture d'un scan qui prend du temps : relâchée par le test. */
+/** Slow scan read: released by the test. */
 let gate: Promise<void> | null = null;
-// File « à vérifier » telle que le coffre la garde.
+// "To review" queue as the vault keeps it.
 let stored: { file: string; draft: { payslip: { month: string } } }[] = [];
 const slip = {
   id: 1, person_id: 1, month: "2026-03", employer: "ACME SAS", gross_cents: 450000, net_before_tax_cents: 342000,
@@ -81,7 +81,7 @@ vi.mock("@tauri-apps/api/core", () => ({
         stored = (args as { queue: typeof stored }).queue;
         return null;
       case "enqueue_payslips": {
-        // Le coffre enregistre directement les bulletins complets (ici : fichier « complet »).
+        // The vault saves complete payslips directly (here: file "complet").
         const { items, saveComplete } = args as { items: typeof stored; saveComplete?: boolean };
         const complete = saveComplete ? items.filter((i) => i.file.includes("complet")) : [];
         const fresh = items.filter((i) => !complete.includes(i) && !stored.some((q) => q.draft.payslip.month === i.draft.payslip.month));
@@ -95,7 +95,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   }),
 }));
 
-// ECharts a besoin d'un vrai canvas : remplacé par un bloc vide.
+// ECharts needs a real canvas: replaced by an empty block.
 vi.mock("../lib/Chart.svelte", async () => await import("./ChartStub.svelte"));
 
 import Salary from "../lib/Salary.svelte";
@@ -103,7 +103,7 @@ import TodoPanel from "../lib/TodoPanel.svelte";
 import { imports } from "../lib/imports.svelte";
 import { nav } from "../lib/nav.svelte";
 
-/** Récapitulatif de fin d'import → vérification des bulletins incomplets. */
+/** End-of-import summary → review of incomplete payslips. */
 async function verifyNow(target: HTMLElement) {
   const summary = target.querySelector('aside[aria-label="Récapitulatif de l\'import"]')!;
   expect(summary).not.toBeNull();
@@ -119,7 +119,7 @@ async function settle() {
   }
 }
 
-describe("écran Salaire", () => {
+describe("Salary screen", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount> | undefined;
   beforeEach(() => {
@@ -137,21 +137,21 @@ describe("écran Salaire", () => {
     vi.useRealTimers();
   });
 
-  it("montre l'évolution, le plan d'épargne et propose de relier le budget", async () => {
+  it("shows the trend, the savings plan and offers to link the budget", async () => {
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
     await settle();
     const text = target.textContent ?? "";
     expect(text).toContain("Pouvoir d'achat depuis 2024");
-    // Impôt : un résumé qui mène à Revenus et impôt › Mon impôt (seule page de l'avis et du plafond PER)
+    // Tax: a summary leading to Revenus et impôt › Mon impôt (the only page for the tax notice and PER cap)
     expect(text).toContain("Mon impôt");
     expect(text).toMatch(/tranche à 30\s%/);
     expect(text).not.toContain("Saisir mon avis");
-    // Seules les étapes de paie restent ici ; le plan complet est dans Objectifs
+    // Only payroll steps remain here; the full plan is in Objectifs
     expect(text).toContain("Placer ton intéressement");
     expect(text).not.toContain("Verser sur un PER");
     expect(text).toContain("Tout ton plan d'épargne");
     expect(text).toContain("Gain estimé");
-    // Plus de second taux d'épargne : renvoi vers Budget
+    // No second savings rate anymore: points to Budget
     expect(text).not.toContain("Épargne possible");
     expect(text).toContain("Budget › Vue d'ensemble");
     const link = [...target.querySelectorAll("button")].find((b) => b.textContent?.includes("Utiliser mes bulletins"))!;
@@ -160,7 +160,7 @@ describe("écran Salaire", () => {
     expect(calls.some((c) => c.cmd === "link_salary_budget")).toBe(true);
   });
 
-  it("importe un bulletin PDF : vérification puis enregistrement", async () => {
+  it("imports a PDF payslip: review then save", async () => {
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
     await settle();
     const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -176,7 +176,7 @@ describe("écran Salaire", () => {
     expect(drawer.textContent).toContain("Vérifier le bulletin 1 sur 1");
     expect(drawer.textContent).toContain("bulletin-avril.pdf");
     expect(drawer.textContent).toContain("NET PAYÉ EN EUROS");
-    // rien n'est enregistré avant validation
+    // nothing is saved before validation
     expect(calls.some((c) => c.cmd === "save_payslip")).toBe(false);
     [...drawer.querySelectorAll("button")].find((b) => b.textContent === "Enregistrer")!.click();
     await settle();
@@ -187,7 +187,7 @@ describe("écran Salaire", () => {
     expect(stored).toEqual([]);
   });
 
-  it("garde les bulletins à vérifier : fermer puis reprendre, même après redémarrage", async () => {
+  it("keeps payslips to review: close then resume, even after restart", async () => {
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
     await settle();
     const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -204,7 +204,7 @@ describe("écran Salaire", () => {
     await settle();
     expect(target.querySelector('aside[aria-label="Bulletin de paie"]')).toBeNull();
     expect(stored).toHaveLength(1);
-    // « Redémarrage » : un nouvel écran retrouve la file dans le coffre
+    // "Restart": a new screen finds the queue in the vault
     unmount(app);
     target.innerHTML = "";
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
@@ -215,11 +215,11 @@ describe("écran Salaire", () => {
     flushSync();
     drawer = target.querySelector('aside[aria-label="Bulletin de paie"]')!;
     expect(drawer.textContent).toContain("bulletin-avril.pdf");
-    // Rien n'a été enregistré en chemin
+    // Nothing was saved along the way
     expect(calls.filter((c) => c.cmd === "save_payslip")).toHaveLength(0);
   });
 
-  it("continue la lecture quand on change de page, la montre dans « À faire » et la retrouve au retour", async () => {
+  it("continues reading when changing page, shows it in \"À faire\" and finds it again on return", async () => {
     let release!: () => void;
     gate = new Promise<void>((r) => (release = r));
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
@@ -232,7 +232,7 @@ describe("écran Salaire", () => {
     await settle();
     flushSync();
     expect(target.textContent).toContain("Lecture 0 sur 1");
-    // Changement de page : l'écran disparaît, la lecture continue.
+    // Page change: the screen goes away, the read continues.
     unmount(app);
     target.innerHTML = "";
     app = mount(TodoPanel, { target, props: { handlers: { addAccount: () => {}, addProperty: () => {} } } });
@@ -242,12 +242,12 @@ describe("écran Salaire", () => {
     release();
     await settle();
     flushSync();
-    // Rangée dans la file à vérifier du coffre, sans l'écran.
+    // Stored in the vault's review queue, without the screen.
     expect(stored).toHaveLength(1);
     expect(target.textContent).toContain("1 à vérifier");
     unmount(app);
     target.innerHTML = "";
-    // Retour sur la page : le récapitulatif, puis le bulletin lu pour vérification.
+    // Back on the page: the summary, then the read payslip for review.
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
     await settle();
     flushSync();
@@ -259,7 +259,7 @@ describe("écran Salaire", () => {
     expect(calls.filter((c) => c.cmd === "save_payslip")).toHaveLength(0);
   });
 
-  it("import en vrac : les bulletins complets sont enregistrés, seuls les incomplets sont à vérifier", async () => {
+  it("bulk import: complete payslips are saved, only incomplete ones need review", async () => {
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
     await settle();
     const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -271,7 +271,7 @@ describe("écran Salaire", () => {
     let n = 0;
     const months = ["2026-01", "2026-02"];
     const read = calls.length;
-    // Deux fichiers lus, deux mois différents : « complet » est enregistré directement.
+    // Two files read, two different months: "complet" is saved directly.
     readMonth = "2026-04";
     Object.defineProperty(input, "files", { value: [mk("complet-janvier.pdf"), mk("scan-fevrier.pdf")] });
     const { invoke } = await import("@tauri-apps/api/core");
@@ -290,7 +290,7 @@ describe("écran Salaire", () => {
     expect(calls.slice(read).filter((c) => c.cmd === "payslip_read")).toHaveLength(2);
     const enq = calls.find((c) => c.cmd === "enqueue_payslips")!.args as { saveComplete: boolean };
     expect(enq.saveComplete).toBe(true);
-    // Pas de vérification ouverte d'office : le récapitulatif d'abord.
+    // No review opened automatically: the summary first.
     expect(target.querySelector('aside[aria-label="Bulletin de paie"]')).toBeNull();
     const summary = target.querySelector('aside[aria-label="Récapitulatif de l\'import"]')!;
     const text = summary.textContent ?? "";
@@ -306,7 +306,7 @@ describe("écran Salaire", () => {
     expect(drawer.textContent).toContain("Vérifier le bulletin 1 sur 1");
   });
 
-  it("bulletin de 2014 : ni impôt à la source ni net avant impôt réclamés", async () => {
+  it("2014 payslip: neither withholding tax nor net before tax required", async () => {
     readMonth = "2014-06";
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
     await settle();
@@ -328,7 +328,7 @@ describe("écran Salaire", () => {
     expect(text).toContain("Mutuelle (ta part, si tu en avais une)");
   });
 
-  it("vérification : les champs manquants sont surlignés, listés et le curseur est sur le premier", async () => {
+  it("review: missing fields are highlighted, listed and the cursor is on the first one", async () => {
     readMonth = "2025-06";
     app = mount(Salary, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
     await settle();
@@ -349,7 +349,7 @@ describe("écran Salaire", () => {
     expect(chips).toContain("Net à payer avant impôt");
     expect(chips).toContain("Mutuelle (ta part)");
     expect(document.activeElement).toBe(drawer.querySelector('[data-key="net_before_tax_cents"] input'));
-    // Rempli : le surlignage s'en va.
+    // Filled: the highlight goes away.
     const net = drawer.querySelector<HTMLInputElement>('[data-key="net_before_tax_cents"] input')!;
     net.value = "3 420";
     net.dispatchEvent(new Event("change", { bubbles: true }));
@@ -357,7 +357,7 @@ describe("écran Salaire", () => {
     expect(drawer.querySelector('[data-key="net_before_tax_cents"]')!.classList.contains("missing")).toBe(false);
   });
 
-  it("compléter un détail facultatif : seuls les champs manquants d'abord, le reste replié", async () => {
+  it("completing an optional detail: only missing fields first, the rest collapsed", async () => {
     const original = { to_complete: (overview as Record<string, unknown>).to_complete, payslips: overview.payslips };
     Object.assign(overview, { to_complete: [{ id: 1, missing: ["la mutuelle"], fields: ["health_cents"] }], payslips: [{ ...slip, health_cents: null }] });
     try {
@@ -371,7 +371,7 @@ describe("écran Salaire", () => {
       const focus = drawer.querySelector<HTMLElement>(".form.focus")!;
       expect([...focus.querySelectorAll<HTMLElement>("[data-key]")].map((f) => f.dataset.key)).toEqual(["health_cents"]);
       expect(focus.querySelector(".field.missing-opt")).not.toBeNull();
-      // Le reste du bulletin est replié sous « Voir tout le bulletin ».
+      // The rest of the payslip is collapsed under "Voir tout le bulletin".
       const rest = [...drawer.querySelectorAll("details")].find((d) => d.textContent?.includes("Voir tout le bulletin"))!;
       expect(rest.open).toBe(false);
       expect(rest.querySelector('[data-key="gross_cents"]')).not.toBeNull();

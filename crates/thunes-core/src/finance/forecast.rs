@@ -1,17 +1,17 @@
-//! Prévision du solde des comptes courants : à 30 jours et en fin de mois.
+//! Current-account balance forecast: 30 days ahead and at month end.
 //!
-//! - Les **opérations régulières** (salaire, loyer, prélèvements, virements
-//!   permanents) sont repérées dans l'historique : même compte, même libellé
-//!   (sans ses numéros), même sens, chaque mois, montant stable. C'est le seul
-//!   détecteur de l'application : la liste des abonnements du budget le lit aussi.
-//! - Les **dépenses courantes** (carte, achats ponctuels) sont lissées par jour,
-//!   d'après les 90 derniers jours hors opérations régulières.
-//! - Les **opérations permanentes** saisies ou confirmées (`crate::standing`)
-//!   passent en priorité : elles remplacent la série détectée qu'elles
-//!   couvrent et ajoutent les échéances trimestrielles ou annuelles. Une
-//!   opération permanente suspendue fait taire sa série.
-//! - Un **découvert** est annoncé dès qu'un compte passerait sous zéro, avec le
-//!   virement qui l'éviterait.
+//! - **Recurring transactions** (salary, rent, direct debits, standing
+//!   transfers) are detected in the history: same account, same label
+//!   (without its numbers), same direction, every month, stable amount. This
+//!   is the app's only detector: the budget's subscription list reads it too.
+//! - **Everyday spending** (card, one-off purchases) is smoothed per day,
+//!   based on the last 90 days excluding recurring transactions.
+//! - **Standing orders** entered or confirmed by the user (`crate::standing`)
+//!   take priority: they replace the detected series they cover and add
+//!   quarterly or yearly payments. A suspended standing order silences its
+//!   series.
+//! - An **overdraft** is announced as soon as an account would go below zero,
+//!   with the transfer that would avoid it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -23,17 +23,17 @@ use super::profile::ExpenseKind;
 use crate::model::{Account, AccountKind, Cents};
 use crate::standing::StandingOrder;
 
-/// Une opération qui revient chaque mois.
+/// A transaction that recurs every month.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Series {
     pub account_id: i64,
-    /// Libellé sans ses numéros (« PRLV NETFLIX »).
+    /// Label without its numbers ("PRLV NETFLIX").
     pub label: String,
-    /// Montant signé habituel (médiane des dernières fois).
+    /// Usual signed amount (median of the latest occurrences).
     pub amount_cents: Cents,
-    /// Jour du mois habituel.
+    /// Usual day of the month.
     pub day: u32,
-    /// Nombre de mois distincts où elle est apparue.
+    /// Number of distinct months in which it appeared.
     pub months: u32,
     pub last_date: NaiveDate,
     pub category: OpCategory,
@@ -49,7 +49,7 @@ fn month_index(d: NaiveDate) -> i32 {
     d.year() * 12 + d.month0() as i32
 }
 
-/// Jour `day` du mois de `d`, ramené au dernier jour du mois si besoin.
+/// Day `day` of the month of `d`, clamped to the last day of the month if needed.
 pub(crate) fn on_day(d: NaiveDate, day: u32) -> NaiveDate {
     let first = d.with_day(1).unwrap_or(d);
     let last = month_end(d).day();
@@ -63,7 +63,7 @@ pub fn month_end(d: NaiveDate) -> NaiveDate {
         .map_or(d, |n| n - Days::new(1))
 }
 
-/// Une sortie de plus de 3 fois la médiane est ponctuelle : hors des dépenses courantes.
+/// An outflow of more than 3 times the median is a one-off: excluded from everyday spending.
 const ONE_OFF_FACTOR: Cents = 3;
 
 fn median(mut v: Vec<i64>) -> i64 {
@@ -71,13 +71,13 @@ fn median(mut v: Vec<i64>) -> i64 {
     if v.is_empty() { 0 } else { v[v.len() / 2] }
 }
 
-/// Repère les opérations mensuelles parmi `ops` (catégories `cats`, dans le
-/// même ordre), encore actives à la date `reference`.
+/// Detects the monthly transactions among `ops` (categories `cats`, in the
+/// same order) that are still active at date `reference`.
 ///
-/// Critères : au moins 3 mois distincts dont 3 dans les 6 derniers mois, pas
-/// plus d'une fois par mois (un doublon toléré), au moins 80 % des derniers
-/// montants à ±10 % (sorties) ou ±20 % (entrées : primes, heures sup) de la
-/// médiane, et vue il y a moins de 45 jours.
+/// Criteria: at least 3 distinct months, 3 of them within the last 6 months,
+/// no more than once per month (one duplicate tolerated), at least 80 % of
+/// the latest amounts within ±10 % (outflows) or ±20 % (inflows: bonuses,
+/// overtime) of the median, and seen less than 45 days ago.
 pub fn recurring_series(
     ops: &[Operation],
     cats: &[OpCategory],
@@ -86,8 +86,8 @@ pub fn recurring_series(
     type Seen = Vec<(NaiveDate, Cents, OpCategory)>;
     let mut groups: HashMap<(i64, String, bool), Seen> = HashMap::new();
     for (o, c) in ops.iter().zip(cats) {
-        // Opération ventilée : une seule occurrence, pour son montant total
-        // (catégorie de la première part).
+        // Split transaction: a single occurrence, for its total amount
+        // (category of the first share).
         let amount = match o.split {
             Some(s) if s.index > 0 => continue,
             Some(s) => s.total_cents,
@@ -148,9 +148,9 @@ pub fn recurring_series(
     out
 }
 
-// ------------------------------------------------------------------ prévision
+// ------------------------------------------------------------------ forecast
 
-/// Une opération attendue.
+/// An expected transaction.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Event {
     pub date: NaiveDate,
@@ -158,13 +158,13 @@ pub struct Event {
     pub label: String,
     pub amount_cents: Cents,
     pub category: OpCategory,
-    /// Attendue depuis plus de 3 jours ouvrés et toujours pas vue sur le compte.
+    /// Expected for more than 3 business days and still not seen on the account.
     pub late: bool,
-    /// Date où elle était attendue. Égale à `date`, sauf pour une échéance déjà
-    /// passée et pas encore vue : `date` est alors le lendemain du dernier jour
-    /// connu (pour le calcul du solde), `due` la vraie date à afficher.
+    /// Date on which it was expected. Equal to `date`, except for a payment
+    /// already past and not yet seen: `date` is then the day after the last
+    /// known day (for the balance computation), `due` the real date to display.
     pub due: NaiveDate,
-    /// Opération permanente d'où vient l'échéance ; absente = repérée dans l'historique.
+    /// Standing order the payment comes from; absent = detected in the history.
     pub standing_id: Option<i64>,
 }
 
@@ -174,19 +174,19 @@ pub struct DayPoint {
     pub balance_cents: Cents,
 }
 
-/// Découvert annoncé sur un compte.
+/// Overdraft announced on an account.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Overdraft {
     pub account_id: i64,
     pub account_name: String,
-    /// Premier jour sous zéro.
+    /// First day below zero.
     pub date: NaiveDate,
-    /// Point le plus bas sur la période, et sa date.
+    /// Lowest point over the period, and its date.
     pub lowest_cents: Cents,
     pub lowest_date: NaiveDate,
-    /// Virement conseillé (arrondi aux 50 € supérieurs) pour rester au-dessus de zéro.
+    /// Recommended transfer (rounded up to the next €50) to stay above zero.
     pub top_up_cents: Cents,
-    /// Plus grosse sortie attendue ce jour-là ou juste avant : ce qui fait basculer.
+    /// Largest outflow expected on that day or just before: what tips it over.
     pub cause: Option<String>,
 }
 
@@ -194,51 +194,51 @@ pub struct Overdraft {
 pub struct AccountForecast {
     pub account_id: i64,
     pub name: String,
-    /// Solde de départ (dernier solde connu, plus les opérations passées depuis).
+    /// Starting balance (last known balance, plus the transactions since then).
     pub balance_cents: Cents,
     pub balance_date: NaiveDate,
-    /// Solde trop ancien (plus de 7 jours) : la prévision part de là.
+    /// Balance too old (more than 7 days): the forecast starts from there.
     pub stale: bool,
     pub end_of_month_cents: Cents,
-    /// Solde après les opérations attendues d'ici la fin du mois (prélèvements,
-    /// virements, salaire), sans les dépenses courantes : le « solde à venir ».
+    /// Balance after the transactions expected by month end (direct debits,
+    /// transfers, salary), without everyday spending: the "upcoming balance".
     pub after_upcoming_cents: Cents,
     pub in_30_days_cents: Cents,
     pub lowest_cents: Cents,
     pub lowest_date: NaiveDate,
-    /// Dépenses courantes lissées, par mois (positif).
+    /// Smoothed everyday spending, per month (positive).
     pub everyday_monthly_cents: Cents,
     pub overdraft: Option<Overdraft>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct Forecast {
-    /// Faux s'il n'y a ni compte courant avec un solde, ni opérations.
+    /// False if there is neither a current account with a balance, nor transactions.
     pub available: bool,
     pub month_end: Option<NaiveDate>,
     pub horizon_end: Option<NaiveDate>,
-    /// Comptes courants du périmètre, chacun en entier (un découvert est celui du compte).
+    /// Current accounts in scope, each in full (an overdraft belongs to the account).
     pub accounts: Vec<AccountForecast>,
-    /// Total des comptes courants, à hauteur de la quote-part du périmètre.
+    /// Total of the current accounts, weighted by the scope's share.
     pub daily: Vec<DayPoint>,
     pub balance_cents: Cents,
     pub end_of_month_cents: Cents,
-    /// Solde à venir (opérations attendues d'ici la fin du mois, sans les dépenses courantes).
+    /// Upcoming balance (transactions expected by month end, without everyday spending).
     pub after_upcoming_cents: Cents,
-    /// Sorties attendues d'ici la fin du mois (positif), sans les virements entre
-    /// ses propres comptes : l'argent déjà promis, retiré du « vrai disponible ».
+    /// Outflows expected by month end (positive), without transfers between
+    /// one's own accounts: money already committed, removed from the "true available".
     pub upcoming_out_cents: Cents,
     pub in_30_days_cents: Cents,
-    /// Opérations attendues d'aujourd'hui à la fin de la période, par date.
+    /// Transactions expected from today to the end of the period, by date.
     pub events: Vec<Event>,
-    /// Dépenses courantes lissées de tous les comptes, par mois.
+    /// Smoothed everyday spending of all accounts, per month.
     pub everyday_monthly_cents: Cents,
     pub overdrafts: Vec<Overdraft>,
 }
 
-/// Le système de paiement européen (TARGET) est fermé le week-end, le 1er
-/// janvier, le Vendredi saint, le lundi de Pâques, le 1er mai, les 25 et 26
-/// décembre : aucun prélèvement n'y est réglé.
+/// The European payment system (TARGET) is closed on weekends, January 1st,
+/// Good Friday, Easter Monday, May 1st, December 25th and 26th: no direct
+/// debit is settled on those days.
 /// <https://www.ecb.europa.eu/press/pr/date/2000/html/pr001214_4.fr.html>
 pub(crate) fn is_bank_day(d: NaiveDate) -> bool {
     use chrono::Weekday;
@@ -252,7 +252,7 @@ pub(crate) fn is_bank_day(d: NaiveDate) -> bool {
         || Some(d) == easter.map(|e| e + Days::new(1)))
 }
 
-/// Dimanche de Pâques (calendrier grégorien, algorithme de Meeus).
+/// Easter Sunday (Gregorian calendar, Meeus algorithm).
 fn easter_sunday(y: i32) -> Option<NaiveDate> {
     let a = y % 19;
     let b = y / 100;
@@ -271,7 +271,7 @@ fn easter_sunday(y: i32) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(y, month as u32, day as u32)
 }
 
-/// Jours ouvrés bancaires après `from`, jusqu'à `to` inclus.
+/// Bank business days after `from`, up to and including `to`.
 pub(crate) fn bank_days_after(from: NaiveDate, to: NaiveDate) -> i64 {
     from.iter_days()
         .skip(1)
@@ -280,37 +280,37 @@ pub(crate) fn bank_days_after(from: NaiveDate, to: NaiveDate) -> i64 {
         .count() as i64
 }
 
-/// Une échéance pas encore vue n'est « en retard » qu'après 3 jours ouvrés :
-/// un prélèvement tombant un week-end passe le jour ouvré suivant, et la
-/// banque met souvent un ou deux jours à le montrer (montant variable d'un
-/// crédit, opération « à venir » pas encore comptabilisée).
+/// A payment not yet seen is only "late" after 3 business days: a direct
+/// debit falling on a weekend goes through the next business day, and the
+/// bank often takes a day or two to show it (variable loan amount, "upcoming"
+/// transaction not yet booked).
 pub const LATE_AFTER_BANK_DAYS: i64 = 3;
 
-/// Ce que l'on sait du compte : le dernier solde et la dernière opération vue.
+/// What is known about the account: the last balance and the last transaction seen.
 #[derive(Clone, Copy)]
 struct Known {
-    /// Date de départ de la prévision (dernier solde, ou opération plus récente).
+    /// Start date of the forecast (last balance, or a more recent transaction).
     start: NaiveDate,
-    /// Date du dernier solde connu.
+    /// Date of the last known balance.
     balance: NaiveDate,
-    /// Date de la dernière opération connue sur le compte.
+    /// Date of the last known transaction on the account.
     ops_until: Option<NaiveDate>,
 }
 
 impl Known {
-    /// Échéance `due` passée sans opération reconnue. Si aucune opération du
-    /// compte n'est connue à cette date alors que le solde est plus récent
-    /// (solde synchronisé, opérations importées d'un relevé plus ancien), elle
-    /// est sans doute déjà dans ce solde : on ne la compte pas une 2e fois.
+    /// Payment `due` passed without a recognized transaction. If no transaction
+    /// of the account is known at that date while the balance is more recent
+    /// (synced balance, transactions imported from an older statement), it is
+    /// probably already in that balance: don't count it a second time.
     fn blind(&self, due: NaiveDate) -> bool {
         self.balance >= due && self.ops_until.is_none_or(|d| d < due)
     }
 }
 
-/// Échéance `due` déjà passée au dernier jour connu `start`, pas encore vue :
-/// elle reste attendue le lendemain de `start` (pour le solde), et n'est en
-/// retard qu'au-delà du délai. `start` plutôt qu'aujourd'hui : après une
-/// synchro ancienne, l'opération peut être passée sans qu'on le sache.
+/// Payment `due` already past on the last known day `start`, not yet seen:
+/// it remains expected on the day after `start` (for the balance), and is
+/// only late beyond the grace period. `start` rather than today: after an old
+/// sync, the transaction may have gone through without us knowing.
 fn overdue(due: NaiveDate, start: NaiveDate) -> (NaiveDate, bool) {
     (
         start + Days::new(1),
@@ -318,8 +318,8 @@ fn overdue(due: NaiveDate, start: NaiveDate) -> (NaiveDate, bool) {
     )
 }
 
-/// Prochaines échéances d'une série après `start`, jusqu'à `end` inclus :
-/// (date du calcul, date attendue, en retard).
+/// Next payments of a series after `start`, up to and including `end`:
+/// (computation date, expected date, late).
 fn schedule(s: &Series, known: Known, end: NaiveDate) -> Vec<(NaiveDate, NaiveDate, bool)> {
     let start = known.start;
     let mut out = vec![];
@@ -329,8 +329,8 @@ fn schedule(s: &Series, known: Known, end: NaiveDate) -> Vec<(NaiveDate, NaiveDa
             .unwrap_or(s.last_date),
         s.day,
     );
-    // Attendue avant la date de départ et pas encore vue : toujours attendue
-    // (une semaine au plus), sinon on considère ce mois-là comme sauté.
+    // Expected before the start date and not yet seen: still expected
+    // (one week at most), otherwise that month is considered skipped.
     while next <= start {
         if (start - next).num_days() <= 7 && !known.blind(next) {
             let (date, late) = overdue(next, start);
@@ -355,15 +355,15 @@ fn schedule(s: &Series, known: Known, end: NaiveDate) -> Vec<(NaiveDate, NaiveDa
     out
 }
 
-/// Une échéance d'opération permanente pas encore vue reste attendue
-/// `STANDING_WAIT_DAYS` jours (elle a été saisie ou confirmée : on y tient
-/// plus qu'à une habitude repérée), puis le mois est considéré comme sauté.
+/// A standing-order payment not yet seen remains expected for
+/// `STANDING_WAIT_DAYS` days (it was entered or confirmed: it carries more
+/// weight than a detected habit), then the month is considered skipped.
 const STANDING_WAIT_DAYS: u64 = crate::standing::MATCH_DAYS as u64;
 
-/// Échéances des opérations permanentes actives du compte, de `start` (exclu)
-/// à `end`. Une échéance déjà passée sur le compte (opération reconnue à
-/// ±10 jours) n'est pas comptée deux fois ; une échéance passée, pas encore
-/// vue, reste attendue demain, et n'est en retard qu'après 3 jours ouvrés.
+/// Payments of the account's active standing orders, from `start` (excluded)
+/// to `end`. A payment already seen on the account (transaction recognized
+/// within ±10 days) is not counted twice; a past payment not yet seen remains
+/// expected tomorrow, and is only late after 3 business days.
 fn standing_events(
     orders: &[StandingOrder],
     account_id: i64,
@@ -409,11 +409,11 @@ fn round_up_50(cents: Cents) -> Cents {
     ((cents + step - 1) / step).max(1) * step
 }
 
-/// Prévoit le solde de chaque compte courant du périmètre (`weights` > 0).
+/// Forecasts the balance of each current account in scope (`weights` > 0).
 ///
-/// `balances` : dernier solde connu de chaque compte (date, centimes).
-/// `cats` : catégorie de chaque opération (même ordre que `ops`).
-/// `orders` : opérations permanentes (toutes, suspendues comprises).
+/// `balances`: last known balance of each account (date, cents).
+/// `cats`: category of each transaction (same order as `ops`).
+/// `orders`: standing orders (all of them, suspended ones included).
 pub fn forecast(
     accounts: &[Account],
     balances: &HashMap<i64, (NaiveDate, Cents)>,
@@ -434,7 +434,7 @@ pub fn forecast(
                 && weights.get(&a.id).copied().unwrap_or(0.0) > 0.0
         })
         .collect();
-    // Une série couverte par une opération permanente laisse la place à celle-ci.
+    // A series covered by a standing order gives way to it.
     let series: Vec<Series> = recurring_series(ops, cats, today)
         .into_iter()
         .filter(|s| !orders.iter().any(|o| o.covers(s)))
@@ -457,7 +457,7 @@ pub fn forecast(
             .zip(cats)
             .filter(|(o, _)| o.account_id == a.id)
             .collect();
-        // Opérations passées après le dernier solde (relevé importé, synchro partielle).
+        // Transactions after the last balance (imported statement, partial sync).
         let after: Vec<_> = mine
             .iter()
             .filter(|(o, _)| o.date > bal_date && o.date <= today)
@@ -479,14 +479,14 @@ pub fn forecast(
         };
         let start_bal = bal + after.iter().map(|(o, _)| o.amount_cents).sum::<Cents>();
 
-        // Dépenses courantes : sorties non régulières des 90 jours avant le départ.
+        // Everyday spending: non-recurring outflows of the 90 days before the start.
         let first_op = mine.iter().map(|(o, _)| o.date).min();
         let window_start = start - Days::new(90);
         let covered = first_op.map_or(0, |f| (start - f.max(window_start)).num_days());
         let everyday_daily = if covered >= 28 {
-            // Sans les impôts (taxe foncière, solde d'impôt) ni les grosses sorties
-            // ponctuelles (plus de 3 fois la sortie médiane) : elles ne se
-            // reproduisent pas chaque mois et annonceraient de faux découverts.
+            // Without taxes (taxe foncière, income tax balance) or large one-off
+            // outflows (more than 3 times the median outflow): they don't recur
+            // every month and would announce false overdrafts.
             let outflows: Vec<Cents> = mine
                 .iter()
                 .filter(|(o, c)| {
@@ -532,7 +532,7 @@ pub fn forecast(
         events.extend(standing_events(orders, a.id, &mine, known, horizon, today));
         events.sort_by_key(|e| (e.date, e.amount_cents));
 
-        // Solde jour par jour, de la date de départ à la fin de la période.
+        // Day-by-day balance, from the start date to the end of the period.
         let mut balance = start_bal as f64;
         let mut day = start;
         let mut points: Vec<(NaiveDate, f64)> = vec![];
@@ -675,7 +675,7 @@ mod tests {
         }
     }
 
-    /// Six mois : salaire le 28, loyer le 5, Netflix le 12, courses chaque semaine.
+    /// Six months: salary on the 28th, rent on the 5th, Netflix on the 12th, groceries every week.
     fn history() -> Vec<Operation> {
         let mut ops = vec![];
         for m in [
@@ -712,9 +712,9 @@ mod tests {
         );
         assert!(labels.contains(&("PRLV LOYER AGENCE", -90_000, 5)));
         assert!(labels.contains(&("PRLV NETFLIX", -1_399, 12)));
-        // Courses chaque semaine : pas une opération mensuelle.
+        // Groceries every week: not a monthly transaction.
         assert!(!labels.iter().any(|l| l.0 == "CB CARREFOUR"));
-        // Arrêtée depuis plus de 45 jours : plus active.
+        // Stopped for more than 45 days: no longer active.
         assert!(recurring_series(&ops, &cats, d("2027-02-20")).is_empty());
     }
 
@@ -723,7 +723,7 @@ mod tests {
         use crate::finance::categorize::Rule;
         use crate::finance::profile::ExpenseKind;
         use crate::finance::split::{RuleShare, expand_splits};
-        // Le loyer ventilé (80 % logement, 20 % charges en énergie) reste une échéance de 900 €.
+        // The split rent (80 % housing, 20 % utilities as energy) remains a single €900 payment.
         let mut rule = Rule::contains("LOYER", OpCategory::Depense(ExpenseKind::Logement));
         rule.shares = vec![RuleShare {
             category: OpCategory::Depense(ExpenseKind::Energie),
@@ -758,13 +758,13 @@ mod tests {
         );
         assert!(f.available);
         let a = &f.accounts[0];
-        // Courses : 1 000 € par mois environ, lissés sur 90 jours.
+        // Groceries: about €1,000 per month, smoothed over 90 days.
         assert!(
             (a.everyday_monthly_cents - 100_000).abs() < 15_000,
             "{}",
             a.everyday_monthly_cents
         );
-        // Netflix le 12, salaire le 28, loyer de janvier le 5 : dans les 30 jours.
+        // Netflix on the 12th, salary on the 28th, January rent on the 5th: within the 30 days.
         let ev: Vec<_> = f
             .events
             .iter()
@@ -773,23 +773,23 @@ mod tests {
         assert_eq!(ev[0], (d("2026-12-12"), "PRLV NETFLIX"));
         assert!(ev.contains(&(d("2026-12-28"), "VIR SALAIRE ACME")));
         assert!(ev.contains(&(d("2027-01-05"), "PRLV LOYER AGENCE")));
-        // Le loyer de décembre est déjà passé : pas compté deux fois.
+        // December's rent has already gone through: not counted twice.
         assert!(!ev.contains(&(d("2026-12-05"), "PRLV LOYER AGENCE")));
-        // 600 € de départ, ~33 €/jour de courses : à découvert avant le salaire.
-        let o = a.overdraft.as_ref().expect("découvert prévu");
+        // €600 to start with, ~€33/day of groceries: overdrawn before the salary.
+        let o = a.overdraft.as_ref().expect("overdraft expected");
         assert!(
             o.date > d("2026-12-12") && o.date < d("2026-12-28"),
             "{o:?}"
         );
         assert!(o.top_up_cents >= -o.lowest_cents && o.top_up_cents % 5_000 == 0);
-        // Fin de mois : remonté grâce au salaire.
+        // Month end: back up thanks to the salary.
         assert!(a.end_of_month_cents > 0);
         assert_eq!(f.daily.first().unwrap().date, d("2026-12-06"));
         assert_eq!(f.daily.last().unwrap().date, d("2027-01-05"));
     }
 
     #[test]
-    fn grosses_depenses_ponctuelles_hors_des_depenses_courantes() {
+    fn large_one_off_expenses_excluded_from_everyday_spending() {
         let ops = history();
         let cats = Categorizer::new(&[]).categorize(&ops);
         let balances = HashMap::from([(1, (d("2026-12-06"), 60_000))]);
@@ -805,7 +805,7 @@ mod tests {
         )
         .accounts[0]
             .everyday_monthly_cents;
-        // Une sortie de 1 200 € en octobre (achat ponctuel) ne gonfle pas les dépenses courantes
+        // A €1,200 outflow in October (one-off purchase) does not inflate everyday spending
         let mut with = ops.clone();
         with.push(op("2026-10-15", "CB MEUBLES DUPONT", -120_000));
         let cats2 = Categorizer::new(&[]).categorize(&with);
@@ -825,7 +825,7 @@ mod tests {
     fn late_payment_and_stale_balance() {
         let ops = history();
         let cats = Categorizer::new(&[]).categorize(&ops);
-        // Solde du 30 novembre : le loyer et les courses de décembre passés s'y ajoutent.
+        // Balance of November 30th: December's rent and groceries already gone through are added to it.
         let balances = HashMap::from([(1, (d("2026-11-30"), 500_000))]);
         let w = HashMap::from([(1, 1.0)]);
         let f = forecast(
@@ -842,7 +842,7 @@ mod tests {
         assert_eq!(a.balance_date, d("2026-12-05"));
         assert!(!a.stale);
         assert!(a.overdraft.is_none());
-        // Pas de solde : pas de prévision pour ce compte.
+        // No balance: no forecast for this account.
         let f = forecast(
             &[account()],
             &HashMap::new(),
@@ -862,8 +862,8 @@ mod tests {
         let cats = Categorizer::new(&[]).categorize(&ops);
         let balances = HashMap::from([(1, (d("2026-12-06"), 300_000))]);
         let w = HashMap::from([(1, 1.0)]);
-        // Le loyer confirmé à 950 € (hausse annoncée), une assurance trimestrielle,
-        // Netflix suspendu.
+        // Rent confirmed at €950 (announced increase), a quarterly insurance,
+        // Netflix suspended.
         let orders = vec![
             StandingOrder {
                 id: 1,
@@ -912,14 +912,14 @@ mod tests {
             ev.contains(&(d("2026-12-20"), "Assurance auto", -18_000, Some(2))),
             "{ev:?}"
         );
-        // Le loyer de décembre est passé (5/12) : seul celui de janvier, au nouveau montant.
+        // December's rent has gone through (5/12): only January's, at the new amount.
         assert!(ev.contains(&(d("2027-01-05"), "Loyer", -95_000, Some(1))));
         assert!(!ev.iter().any(|e| e.1 == "PRLV LOYER AGENCE"));
         assert!(
             !ev.iter()
                 .any(|e| e.1.contains("NETFLIX") || e.1 == "Netflix")
         );
-        // Solde à venir : aujourd'hui + assurance + salaire d'ici la fin du mois.
+        // Upcoming balance: today + insurance + salary by month end.
         let a = &f.accounts[0];
         assert_eq!(a.after_upcoming_cents, 300_000 - 18_000 + 250_000);
     }
@@ -927,17 +927,17 @@ mod tests {
     #[test]
     fn bank_days_skip_weekends_and_target_holidays() {
         assert_eq!(easter_sunday(2027), Some(d("2027-03-28")));
-        assert!(!is_bank_day(d("2027-03-26"))); // Vendredi saint
-        assert!(!is_bank_day(d("2027-03-29"))); // lundi de Pâques
+        assert!(!is_bank_day(d("2027-03-26"))); // Good Friday
+        assert!(!is_bank_day(d("2027-03-29"))); // Easter Monday
         assert!(!is_bank_day(d("2026-12-26")));
         assert!(is_bank_day(d("2026-12-07")));
-        // Jeudi 24 → lundi 28 décembre : un seul jour ouvré (le 28).
+        // Thursday 24th → Monday 28th December: a single business day (the 28th).
         assert_eq!(bank_days_after(d("2026-12-24"), d("2026-12-28")), 1);
         assert_eq!(bank_days_after(d("2026-12-07"), d("2026-12-08")), 1);
     }
 
-    /// Le crédit immobilier de Robin : prélevé vers le 7, montant qui varie
-    /// autour de 1 248 €, libellé saisi autrement que celui de la banque.
+    /// Robin's mortgage: debited around the 7th, amount varying around
+    /// €1,248, label entered differently from the bank's.
     #[test]
     fn mortgage_with_varying_amount_is_not_late() {
         use crate::standing::StandingOrder;
@@ -975,7 +975,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        // Passé le 7 sous le libellé de la banque, à 1 247,91 € : réglé.
+        // Went through on the 7th under the bank's label, at €1,247.91: settled.
         let mut paid = ops.clone();
         paid.push(op(
             "2026-12-07",
@@ -986,7 +986,7 @@ mod tests {
         assert_eq!(ev[0].date, d("2027-01-07"));
         assert!(!ev[0].late);
 
-        // Passé sous un tout autre libellé, au montant proche : réglé aussi.
+        // Went through under a completely different label, at a close amount: settled too.
         let mut other = ops.clone();
         other.push(op("2026-12-08", "ECHEANCE PRET 00123456", -124_790));
         assert_eq!(
@@ -994,13 +994,13 @@ mod tests {
             d("2027-01-07")
         );
 
-        // Pas encore vu le lendemain : attendu (affiché au 7), pas en retard.
+        // Not yet seen the next day: expected (shown on the 7th), not late.
         let ev = run(&ops, &balances, "2026-12-08");
         assert_eq!(ev[0].due, d("2026-12-07"));
         assert_eq!(ev[0].date, d("2026-12-09"));
         assert!(!ev[0].late);
 
-        // Toujours rien après 3 jours ouvrés : en retard.
+        // Still nothing after 3 business days: late.
         let mut later = ops.clone();
         later.push(op("2026-12-14", "CB BOULANGERIE", -850));
         let b14 = HashMap::from([(1, (d("2026-12-14"), 400_000))]);
@@ -1008,8 +1008,8 @@ mod tests {
         assert!(ev[0].late);
         assert_eq!(ev[0].due, d("2026-12-07"));
 
-        // Solde synchronisé le 8, opérations connues jusqu'au 30 novembre seulement :
-        // l'échéance du 7 est sans doute dans le solde, pas comptée deux fois.
+        // Balance synced on the 8th, transactions known only up to November 30th:
+        // the payment of the 7th is probably in the balance, not counted twice.
         let old: Vec<Operation> = ops
             .iter()
             .filter(|o| o.date <= d("2026-11-30"))

@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Saisie d'une dépense qui revient (taxe foncière, assurance…) : montant, rythme,
-  // prochaine échéance, où attend l'enveloppe. L'aperçu (enveloppe du jour, effort
-  // par mois) vient du moteur unique `projects::provision_status`.
+  // Entry of a recurring expense (property tax, insurance…): amount, frequency,
+  // next due date, where the envelope waits. The preview (today's envelope, effort
+  // per month) comes from the single engine `projects::provision_status`.
   import { onMount, untrack } from "svelte";
   import DateField from "./DateField.svelte";
   import Seg from "./Seg.svelte";
@@ -24,10 +24,10 @@
     onClose,
   }: {
     project?: Project | null;
-    /** Opération permanente à provisionner, ou nom proposé (exemples de l'écran vide). */
+    /** Standing order to set aside for, or suggested name (empty-screen examples). */
     preset?: { schedule?: ProvisionSchedule; name?: string; period?: number } | null;
     accounts?: Account[];
-    /** Opérations permanentes espacées pas encore provisionnées. */
+    /** Infrequent standing orders not yet set aside for. */
     schedules?: ProvisionSchedule[];
     onSaved: () => void;
     onClose: () => void;
@@ -60,7 +60,7 @@
   let preview = $state<ProjectStatus | null>(null);
   let confirmDelete = $state(false);
 
-  /** L'enveloppe attend sur un compte disponible : courant ou livret. */
+  /** The envelope waits on an available account: current account or livret. */
   const usable = $derived(accounts.filter((a) => !a.archived && (a.kind === "compte_courant" || ["livret_a", "ldds", "lep", "livret_jeune", "cel", "autre_livret"].includes(a.kind))));
   const household = $derived(people.list.filter((p) => p.in_household && !p.archived));
   const linked = $derived(standingId !== null);

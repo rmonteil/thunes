@@ -1,10 +1,10 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-/// Montant en centimes d'euro. On n'utilise jamais de flottant pour stocker de l'argent.
+/// Amount in euro cents. Floats are never used to store money.
 pub type Cents = i64;
 
-/// Type d'enveloppe ou de support.
+/// Type of tax wrapper or investment vehicle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountKind {
@@ -27,12 +27,12 @@ pub enum AccountKind {
     EpargneSalariale,
     Scpi,
     Metaux,
-    /// Dette (crédit conso, prêt étudiant…) : valeur négative.
+    /// Debt (consumer credit, student loan…): negative value.
     Credit,
 }
 
 impl AccountKind {
-    /// Ordre d'affichage.
+    /// Display order.
     pub const ALL: [AccountKind; 20] = [
         Self::CompteCourant,
         Self::LivretA,
@@ -85,7 +85,7 @@ impl AccountKind {
         Self::ALL.into_iter().find(|k| k.as_str() == s)
     }
 
-    /// Grande famille utilisée pour la répartition du patrimoine.
+    /// Broad family used for the net worth breakdown.
     pub fn category(self) -> Category {
         match self {
             Self::CompteCourant => Category::Liquidites,
@@ -105,7 +105,7 @@ impl AccountKind {
         }
     }
 
-    /// Épargne bancaire : la valeur ne bouge que par versements, retraits et intérêts.
+    /// Bank savings: the value only moves through deposits, withdrawals and interest.
     pub fn is_cash(self) -> bool {
         matches!(
             self,
@@ -120,13 +120,13 @@ impl AccountKind {
         )
     }
 
-    /// Disponible immédiatement (épargne de précaution).
+    /// Available immediately (emergency savings).
     pub fn is_liquid(self) -> bool {
         self.liquidity() == Liquidity::Immediate
     }
 
-    /// Placement dont la valeur bouge sans versement : le « montant versé » sert
-    /// à séparer l'effort d'épargne de la performance.
+    /// Investment whose value moves without deposits: the "amount invested" is used
+    /// to separate the saving effort from performance.
     pub fn is_market(self) -> bool {
         matches!(
             self,
@@ -143,7 +143,7 @@ impl AccountKind {
         )
     }
 
-    /// Disponibilité de l'argent : immédiate, en quelques jours, ou bloquée.
+    /// Availability of the money: immediate, within a few days, or locked.
     pub fn liquidity(self) -> Liquidity {
         match self {
             Self::CompteCourant
@@ -182,7 +182,7 @@ pub enum Category {
     Dettes,
 }
 
-/// Délai pour disposer de l'argent.
+/// Delay before the money is available.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Liquidity {
@@ -200,7 +200,7 @@ pub struct Account {
     pub currency: String,
     pub archived: bool,
     pub created_at: String,
-    /// Connexion automatique qui alimente ce compte, le cas échéant.
+    /// Automatic connection that feeds this account, if any.
     pub link_id: Option<i64>,
 }
 
@@ -212,7 +212,7 @@ pub struct NewAccount {
     pub kind: AccountKind,
 }
 
-/// Valeur d'un compte à une date donnée (relevé, saisie manuelle, import…).
+/// Value of an account on a given date (statement, manual entry, import…).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Valuation {
     pub id: i64,
@@ -220,11 +220,11 @@ pub struct Valuation {
     pub date: NaiveDate,
     pub value_cents: Cents,
     pub source: String,
-    /// Cumul des versements à cette date, si connu.
+    /// Cumulative deposits at this date, if known.
     pub invested_cents: Option<Cents>,
 }
 
-/// Source de données automatique.
+/// Automatic data source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
@@ -255,11 +255,11 @@ impl Provider {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkStatus {
-    /// Fonctionne (ou pas encore synchronisée).
+    /// Working (or not synced yet).
     Active,
-    /// La dernière synchronisation a échoué.
+    /// The last sync failed.
     Error,
-    /// Le consentement bancaire a expiré : il faut se reconnecter.
+    /// The bank consent has expired: a reconnection is needed.
     Expired,
 }
 
@@ -281,7 +281,7 @@ impl LinkStatus {
     }
 }
 
-/// Connexion automatique, sans ses secrets.
+/// Automatic connection, without its secrets.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Link {
     pub id: i64,

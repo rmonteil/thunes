@@ -1,7 +1,7 @@
-//! Opérations bancaires : enregistrement de celles que la banque transmet
-//! (sans jamais compter deux fois une opération déjà importée d'un relevé),
-//! lecture pour la page « Opérations », catégories et notes retouchées,
-//! et reconstitution de l'historique du solde.
+//! Bank operations: storing those sent by the bank
+//! (never counting twice an operation already imported from a statement),
+//! reading for the "Opérations" page, edited categories and notes,
+//! and rebuilding the balance history.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -15,11 +15,11 @@ use crate::finance::categorize::{OpCategory, normalize};
 use crate::finance::split::{SplitPart, validate_parts};
 use crate::model::Cents;
 
-/// Écart de dates toléré entre la même opération vue par la banque (date
-/// comptable) et sur un relevé (date d'opération ou de valeur).
+/// Tolerated date gap between the same operation as seen by the bank (booking
+/// date) and on a statement (operation or value date).
 pub const MATCH_DAYS: i64 = 4;
 
-/// Opération transmise par la banque.
+/// Operation sent by the bank.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BankOp {
     pub external_id: Option<String>,
@@ -32,17 +32,17 @@ pub struct BankOp {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct BankOpsResult {
-    /// Nouvelles opérations enregistrées.
+    /// New operations stored.
     pub added: usize,
-    /// Opérations déjà importées d'un relevé, reconnues et rattachées.
+    /// Operations already imported from a statement, recognized and linked.
     pub linked: usize,
-    /// Déjà connues d'une synchronisation précédente.
+    /// Already known from a previous sync.
     pub known: usize,
     pub oldest: Option<NaiveDate>,
     pub newest: Option<NaiveDate>,
 }
 
-/// Une opération stockée, pour la page « Opérations ».
+/// A stored operation, for the "Opérations" page.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OperationRow {
     pub id: i64,
@@ -52,31 +52,31 @@ pub struct OperationRow {
     pub label: String,
     pub counterparty: Option<String>,
     pub amount_cents: Cents,
-    /// « import » ou « banque ».
+    /// "import" or "banque" (bank).
     pub source: String,
-    /// Catégorie choisie à la main.
+    /// Category chosen by hand.
     pub category: Option<OpCategory>,
-    /// Catégorie personnalisée choisie à la main (rangée sous `category`).
+    /// Custom category chosen by hand (filed under `category`).
     pub custom: Option<u32>,
     pub note: String,
-    /// Ventilation saisie à la main (vide si l'opération n'est pas ventilée).
+    /// Split entered by hand (empty if the operation is not split).
     pub splits: Vec<SplitPart>,
-    /// Étiquettes libres (« Vacances Bretagne 2026 », « Travaux cuisine »…).
+    /// Free-form tags ("Vacances Bretagne 2026", "Travaux cuisine"…).
     pub tags: Vec<String>,
-    /// Compte en devise : montant d'origine (`amount_cents` est alors en euros,
-    /// au taux BCE de la date).
+    /// Foreign-currency account: original amount (`amount_cents` is then in euros,
+    /// at the ECB rate of the date).
     pub native: Option<NativeAmount>,
 }
 
-/// Montant dans la devise du compte.
+/// Amount in the account's currency.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NativeAmount {
     pub cents: Cents,
     pub currency: String,
 }
 
-/// Catégorie manuelle stockée : `{"type":"depense","kind":"enfants"}`, avec
-/// éventuellement `"custom": 7` pour une catégorie personnalisée.
+/// Stored manual category: `{"type":"depense","kind":"enfants"}`, with
+/// optionally `"custom": 7` for a custom category.
 pub(crate) fn parse_category(raw: Option<String>) -> Option<OpCategory> {
     let mut v: serde_json::Value = serde_json::from_str(&raw?).ok()?;
     if let Some(o) = v.as_object_mut() {
@@ -85,7 +85,7 @@ pub(crate) fn parse_category(raw: Option<String>) -> Option<OpCategory> {
     serde_json::from_value(v).ok()
 }
 
-/// Catégorie personnalisée d'une catégorie manuelle stockée.
+/// Custom category of a stored manual category.
 pub(crate) fn parse_custom(raw: Option<&str>) -> Option<u32> {
     let v: serde_json::Value = serde_json::from_str(raw?).ok()?;
     v.get("custom")?
@@ -93,7 +93,7 @@ pub(crate) fn parse_custom(raw: Option<&str>) -> Option<u32> {
         .and_then(|n| u32::try_from(n).ok())
 }
 
-/// JSON stocké d'une catégorie manuelle (voir [`parse_category`]).
+/// Stored JSON of a manual category (see [`parse_category`]).
 pub(crate) fn category_json(category: OpCategory, custom: Option<u32>) -> String {
     let mut v = serde_json::to_value(category).expect("JSON");
     if let (Some(id), Some(o)) = (custom, v.as_object_mut()) {
@@ -112,10 +112,10 @@ fn parse_tags(raw: Option<String>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Longueur maximale d'une étiquette.
+/// Maximum length of a tag.
 pub const TAG_MAX_CHARS: usize = 40;
 
-/// Étiquette nettoyée : espaces superflus retirés, longueur bornée ; `None` si vide.
+/// Cleaned tag: extra spaces removed, length capped; `None` if empty.
 pub fn clean_tag(raw: &str) -> Option<String> {
     let t: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     let t: String = t
@@ -127,7 +127,7 @@ pub fn clean_tag(raw: &str) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
-/// Clé de comparaison d'une étiquette : sans accents ni casse.
+/// Comparison key of a tag: ignoring accents and case.
 pub fn tag_key(t: &str) -> String {
     normalize(t)
 }
@@ -136,8 +136,8 @@ fn tags_json(tags: &[String]) -> Option<String> {
     (!tags.is_empty()).then(|| serde_json::to_string(tags).expect("JSON"))
 }
 
-/// Identifiant de repli quand la banque n'en fournit pas : date, montant,
-/// libellé et rang parmi les opérations identiques du lot.
+/// Fallback identifier when the bank does not provide one: date, amount,
+/// label and rank among identical operations in the batch.
 fn synthetic_ids(ops: &[BankOp]) -> Vec<String> {
     let mut seen: BTreeMap<(NaiveDate, Cents, String), usize> = BTreeMap::new();
     ops.iter()
@@ -162,22 +162,22 @@ fn month_end(d: NaiveDate) -> NaiveDate {
     } else {
         (d.year(), d.month() + 1)
     };
-    NaiveDate::from_ymd_opt(y, m, 1).expect("date valide") - Days::new(1)
+    NaiveDate::from_ymd_opt(y, m, 1).expect("valid date") - Days::new(1)
 }
 
-/// Réglage des mois notés « sans relevé » : {compte: ["2021-03", …]}.
+/// Setting for months marked "no statement": {account: ["2021-03", …]}.
 pub const QUIET_MONTHS_KEY: &str = "months_without_statement";
 impl Store {
-    /// Enregistre les opérations transmises par la banque pour un compte.
+    /// Stores the operations sent by the bank for an account.
     ///
-    /// Une opération déjà vue (même identifiant) est ignorée. Une opération
-    /// déjà importée d'un relevé (même montant, dates à `MATCH_DAYS` jours près,
-    /// pas encore rattachée) reçoit l'identifiant bancaire au lieu d'être
-    /// ajoutée une seconde fois.
+    /// An operation already seen (same identifier) is ignored. An operation
+    /// already imported from a statement (same amount, dates within `MATCH_DAYS` days,
+    /// not yet linked) receives the bank identifier instead of being
+    /// added a second time.
     pub fn save_bank_operations(&self, account_id: i64, ops: &[BankOp]) -> Result<BankOpsResult> {
         let tx = self.conn.unchecked_transaction()?;
         let mut known_ids: HashSet<String> = HashSet::new();
-        // Opérations importées non rattachées : (id, date, montant)
+        // Imported operations not yet linked: (id, date, amount)
         let mut unlinked: Vec<(i64, NaiveDate, Cents)> = Vec::new();
         {
             let mut stmt = tx.prepare(
@@ -260,9 +260,9 @@ impl Store {
         Ok(res)
     }
 
-    /// Toutes les opérations, des plus récentes aux plus anciennes.
-    /// Couverture des opérations par compte : mois présents, première et
-    /// dernière date (pour « ce qu'il manque »).
+    /// All operations, from most recent to oldest.
+    /// Operation coverage per account: months present, first and
+    /// last date (for "what's missing").
     pub fn operations_coverage(
         &self,
     ) -> Result<std::collections::HashMap<i64, crate::gaps::OpsCoverage>> {
@@ -295,7 +295,7 @@ impl Store {
         Ok(out)
     }
 
-    /// Mois notés « sans relevé » (aucun mouvement), par compte.
+    /// Months marked "no statement" (no activity), per account.
     pub fn quiet_months(&self) -> Result<crate::gaps::QuietMonths> {
         Ok(self
             .get_setting(QUIET_MONTHS_KEY)?
@@ -303,8 +303,8 @@ impl Store {
             .unwrap_or_default())
     }
 
-    /// Note (ou retire) des mois « sans relevé » pour un compte : ils ne sont
-    /// plus signalés comme relevés manquants. Renvoie les mois changés.
+    /// Marks (or unmarks) months as "no statement" for an account: they are no
+    /// longer reported as missing statements. Returns the changed months.
     pub fn set_quiet_months(
         &self,
         account_id: i64,
@@ -343,7 +343,7 @@ impl Store {
         Ok(self.operation_rows_shared()?.as_ref().clone())
     }
 
-    /// Comme `all_operation_rows`, sans copie (lecture gardée tant que rien ne change).
+    /// Like `all_operation_rows`, without copying (read kept as long as nothing changes).
     pub fn operation_rows_shared(&self) -> Result<std::sync::Arc<Vec<OperationRow>>> {
         if let Some(v) = &self.fresh_cache()?.operations {
             return Ok(v.clone());
@@ -397,8 +397,8 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Fixe (ou efface avec `None`) la catégorie de plusieurs opérations.
-    /// Une opération ventilée redevient d'une seule catégorie.
+    /// Sets (or clears with `None`) the category of several operations.
+    /// A split operation goes back to a single category.
     pub fn set_operations_category(
         &self,
         ids: &[i64],
@@ -407,8 +407,8 @@ impl Store {
         self.set_operations_category_custom(ids, category, None)
     }
 
-    /// Comme [`Self::set_operations_category`], avec une catégorie
-    /// personnalisée rangée sous `category`.
+    /// Like [`Self::set_operations_category`], with a custom
+    /// category filed under `category`.
     pub fn set_operations_category_custom(
         &self,
         ids: &[i64],
@@ -429,8 +429,8 @@ impl Store {
         Ok(n)
     }
 
-    /// Ventile une opération sur plusieurs catégories (`None` : annule la
-    /// ventilation, l'opération revient à sa catégorie automatique).
+    /// Splits an operation across several categories (`None`: cancels the
+    /// split, the operation goes back to its automatic category).
     pub fn set_operation_splits(&self, id: i64, parts: Option<&[SplitPart]>) -> Result<()> {
         let amount: Cents = self
             .conn
@@ -461,7 +461,7 @@ impl Store {
         Ok(())
     }
 
-    /// Toutes les étiquettes utilisées, avec leur graphie d'origine.
+    /// All tags in use, with their original spelling.
     fn known_tags(&self) -> Result<BTreeMap<String, String>> {
         let mut stmt = self
             .conn
@@ -476,8 +476,8 @@ impl Store {
         Ok(out)
     }
 
-    /// Ajoute et retire des étiquettes sur plusieurs opérations.
-    /// Une étiquette déjà utilisée garde sa graphie (« vacances » rejoint « Vacances »).
+    /// Adds and removes tags on several operations.
+    /// A tag already in use keeps its spelling ("vacances" joins "Vacances").
     pub fn edit_operations_tags(
         &self,
         ids: &[i64],
@@ -516,8 +516,8 @@ impl Store {
         Ok(n)
     }
 
-    /// Renomme une étiquette partout (`to` vide : la supprime partout).
-    /// Si le nouveau nom existe déjà, les deux étiquettes fusionnent.
+    /// Renames a tag everywhere (empty `to`: deletes it everywhere).
+    /// If the new name already exists, the two tags merge.
     pub fn rename_tag(&self, from: &str, to: &str) -> Result<usize> {
         let from = tag_key(from);
         let to = clean_tag(to);
@@ -566,7 +566,7 @@ impl Store {
         Ok(())
     }
 
-    /// Opérations d'un compte (date, montant, banque ?) pour repérer les doublons à l'import.
+    /// An account's operations (date, amount, from bank?) to spot duplicates on import.
     pub fn existing_operations(&self, account_id: i64) -> Result<Vec<crate::import::ExistingOp>> {
         let mut stmt = self.conn.prepare(
             "SELECT date, amount_cents, fingerprint, source FROM operations WHERE account_id = ?1 ORDER BY date",
@@ -582,12 +582,12 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Reconstitue le solde de fin de mois d'un compte en remontant les
-    /// opérations depuis le solde du jour : solde(d) = solde du jour − opérations après d.
+    /// Rebuilds an account's month-end balance by walking back through the
+    /// operations from today's balance: balance(d) = today's balance − operations after d.
     ///
-    /// Seules les dates à partir de `from` (veille de la plus ancienne opération
-    /// d'un historique complet) sont calculées. Une valeur saisie ou importée
-    /// n'est jamais remplacée : seules les valeurs « historique » le sont.
+    /// Only dates from `from` onwards (the day before the oldest operation
+    /// of a complete history) are computed. An entered or imported value
+    /// is never replaced: only "historique" values are.
     pub fn rebuild_balance_history(
         &self,
         account_id: i64,
@@ -672,7 +672,7 @@ mod tests {
     fn bank_operations_are_never_counted_twice() {
         let s = Store::in_memory().unwrap();
         let acc = account(&s);
-        // Un relevé importé contient déjà le prélèvement EDF, daté au jour d'opération.
+        // An imported statement already contains the EDF direct debit, dated on the operation day.
         s.commit_import(&ImportCommit {
             file_name: "releve.pdf".into(),
             file_hash: "h".into(),
@@ -702,7 +702,7 @@ mod tests {
             (r.oldest, r.newest),
             (Some(d("2026-11-04")), Some(d("2026-11-05")))
         );
-        // Deuxième synchro : rien de nouveau.
+        // Second sync: nothing new.
         let r = s.save_bank_operations(acc, &ops).unwrap();
         assert_eq!((r.added, r.linked, r.known), (0, 0, 4));
         let rows = s.all_operation_rows().unwrap();
@@ -748,25 +748,25 @@ mod tests {
         .unwrap();
         let rows = s.all_operation_rows().unwrap();
         let id_of = |l: &str| rows.iter().find(|r| r.label == l).unwrap().id;
-        let (cantine, carrefour) = (id_of("PRLV CANTINE MAIRIE"), id_of("CB CARREFOUR"));
-        let enfants = OpCategory::Depense(ExpenseKind::Enfants);
-        let sante = OpCategory::Depense(ExpenseKind::Sante);
-        let alim = OpCategory::Depense(ExpenseKind::Alimentation);
-        let c = s.save_custom_category(None, "Cantine", enfants).unwrap();
-        s.set_operations_category_custom(&[cantine], Some(enfants), Some(c.id))
+        let (canteen, carrefour) = (id_of("PRLV CANTINE MAIRIE"), id_of("CB CARREFOUR"));
+        let kids = OpCategory::Depense(ExpenseKind::Enfants);
+        let health = OpCategory::Depense(ExpenseKind::Sante);
+        let groceries = OpCategory::Depense(ExpenseKind::Alimentation);
+        let c = s.save_custom_category(None, "Cantine", kids).unwrap();
+        s.set_operations_category_custom(&[canteen], Some(kids), Some(c.id))
             .unwrap();
         s.set_operation_splits(
             carrefour,
             Some(&[
                 SplitPart {
                     amount_cents: -3000,
-                    category: alim,
+                    category: groceries,
                     custom: None,
                     note: String::new(),
                 },
                 SplitPart {
                     amount_cents: -2000,
-                    category: enfants,
+                    category: kids,
                     custom: Some(c.id),
                     note: String::new(),
                 },
@@ -776,7 +776,7 @@ mod tests {
         let mut p = s.finance_profile().unwrap();
         p.category_rules.push(Rule {
             custom: Some(c.id),
-            ..Rule::contains("GOUTER", enfants)
+            ..Rule::contains("GOUTER", kids)
         });
         s.save_finance_profile(&p).unwrap();
         let row = |id| {
@@ -786,8 +786,8 @@ mod tests {
                 .find(|r| r.id == id)
                 .unwrap()
         };
-        assert_eq!(row(cantine).custom, Some(c.id));
-        // Les indicateurs ne voient que la catégorie parente.
+        assert_eq!(row(canteen).custom, Some(c.id));
+        // Indicators only see the parent category.
         assert!(
             s.operations_since(d("2026-01-01"))
                 .unwrap()
@@ -796,22 +796,22 @@ mod tests {
         );
         assert_eq!(s.custom_category_counts().unwrap()[&c.id], 2);
 
-        // Nouveau parent : opérations, parts et règles suivent.
-        s.save_custom_category(Some(c.id), "Cantine", sante)
+        // New parent: operations, split parts and rules follow.
+        s.save_custom_category(Some(c.id), "Cantine", health)
             .unwrap();
-        assert_eq!(row(cantine).category, Some(sante));
-        assert_eq!(row(cantine).custom, Some(c.id));
-        assert_eq!(row(carrefour).splits[1].category, sante);
+        assert_eq!(row(canteen).category, Some(health));
+        assert_eq!(row(canteen).custom, Some(c.id));
+        assert_eq!(row(carrefour).splits[1].category, health);
         assert_eq!(
             s.finance_profile().unwrap().category_rules[0].category,
-            sante
+            health
         );
 
-        // Suppression : tout revient dans le parent, sans catégorie personnalisée.
+        // Deletion: everything goes back to the parent, with no custom category.
         assert_eq!(s.delete_custom_category(c.id).unwrap(), 2);
         assert_eq!(
-            (row(cantine).category, row(cantine).custom),
-            (Some(sante), None)
+            (row(canteen).category, row(canteen).custom),
+            (Some(health), None)
         );
         assert_eq!(row(carrefour).splits[1].custom, None);
         let p = s.finance_profile().unwrap();
@@ -840,23 +840,23 @@ mod tests {
             .find(|r| r.label == "CB FNAC")
             .unwrap()
             .id;
-        let loisirs = OpCategory::Depense(ExpenseKind::Loisirs);
-        let alim = OpCategory::Depense(ExpenseKind::Alimentation);
+        let leisure = OpCategory::Depense(ExpenseKind::Loisirs);
+        let groceries = OpCategory::Depense(ExpenseKind::Alimentation);
         let parts = vec![
             SplitPart {
                 amount_cents: -3000,
-                category: loisirs,
+                category: leisure,
                 custom: None,
                 note: " livres ".into(),
             },
             SplitPart {
                 amount_cents: -2000,
-                category: alim,
+                category: groceries,
                 custom: None,
                 note: String::new(),
             },
         ];
-        // La somme doit tomber juste.
+        // The sum must match exactly.
         let bad = [
             parts[0].clone(),
             SplitPart {
@@ -865,7 +865,7 @@ mod tests {
             },
         ];
         assert!(s.set_operation_splits(id, Some(&bad)).is_err());
-        s.set_operations_category(&[id], Some(alim)).unwrap();
+        s.set_operations_category(&[id], Some(groceries)).unwrap();
         s.set_operation_splits(id, Some(&parts)).unwrap();
         let row = s
             .all_operation_rows()
@@ -877,16 +877,16 @@ mod tests {
             (row.category, row.splits.len(), row.splits[0].note.as_str()),
             (None, 2, "livres")
         );
-        // Les indicateurs lisent les parts.
+        // Indicators read the split parts.
         let ops = s.operations_since(d("2026-01-01")).unwrap();
         let fnac: Vec<(Cents, Option<OpCategory>)> = ops
             .iter()
             .filter(|o| o.label == "CB FNAC")
             .map(|o| (o.amount_cents, o.category))
             .collect();
-        assert_eq!(fnac, vec![(-3000, Some(loisirs)), (-2000, Some(alim))]);
-        // Choisir une catégorie unique annule la ventilation.
-        s.set_operations_category(&[id], Some(alim)).unwrap();
+        assert_eq!(fnac, vec![(-3000, Some(leisure)), (-2000, Some(groceries))]);
+        // Choosing a single category cancels the split.
+        s.set_operations_category(&[id], Some(groceries)).unwrap();
         assert!(
             s.all_operation_rows()
                 .unwrap()
@@ -900,7 +900,7 @@ mod tests {
         s.set_operation_splits(id, None).unwrap();
         assert_eq!(s.operations_since(d("2026-01-01")).unwrap().len(), 2);
 
-        // Étiquettes : graphie conservée, doublons fusionnés, renommage et suppression.
+        // Tags: spelling kept, duplicates merged, renaming and deletion.
         let ids: Vec<i64> = s
             .all_operation_rows()
             .unwrap()
@@ -947,7 +947,7 @@ mod tests {
             ],
         )
         .unwrap();
-        // Une valeur saisie à la main fin octobre est conservée.
+        // A value entered by hand at the end of October is kept.
         s.set_valuation(acc, d("2026-10-31"), 99, "manual").unwrap();
         let n = s
             .rebuild_balance_history(acc, 300000, d("2026-12-04"), d("2026-09-09"))
@@ -963,7 +963,7 @@ mod tests {
         assert!(v.contains(&(d("2026-09-30"), 385000, "historique".into())));
         assert!(v.contains(&(d("2026-10-31"), 99, "manual".into())));
         assert!(v.contains(&(d("2026-11-30"), 300000, "historique".into())));
-        // Recalcul : les valeurs « historique » sont mises à jour.
+        // Recomputation: "historique" values are updated.
         s.rebuild_balance_history(acc, 310000, d("2026-12-04"), d("2026-09-09"))
             .unwrap();
         assert_eq!(

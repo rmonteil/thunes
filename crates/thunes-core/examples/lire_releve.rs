@@ -1,5 +1,5 @@
-//! Lit des relevés comme le fait l'import, sans rien enregistrer, et affiche
-//! ce qui a été compris : `cargo run --example lire_releve -- releve1.pdf releve2.pdf`.
+//! Reads statements the way the import does, without saving anything, and prints
+//! what was understood: `cargo run --example lire_releve -- statement1.pdf statement2.pdf`.
 
 use std::collections::HashSet;
 
@@ -8,7 +8,7 @@ use thunes_core::import::{self, analyze::Level};
 
 fn main() {
     for path in std::env::args().skip(1) {
-        let bytes = std::fs::read(&path).expect("fichier lisible");
+        let bytes = std::fs::read(&path).expect("readable file");
         println!("=== {path}");
         if std::env::var("LIGNES").is_ok() {
             for l in import::debug_pdf_lines(&bytes) {
@@ -18,13 +18,13 @@ fn main() {
         let parsed = match import::parse_many(&path, &bytes) {
             Ok(p) => p,
             Err(e) => {
-                println!("  ERREUR : {e}");
+                println!("  ERROR: {e}");
                 continue;
             }
         };
         for p in parsed {
             println!(
-                "  {} · {:?} · compte {:?} · {} opérations",
+                "  {} · {:?} · account {:?} · {} transactions",
                 p.format,
                 p.institution,
                 p.account_hint,
@@ -32,7 +32,7 @@ fn main() {
             );
             for b in &p.balances {
                 println!(
-                    "  solde {:?} {} {} (date supposée : {})",
+                    "  balance {:?} {} {} (date guessed: {})",
                     b.kind, b.date, b.value_cents, b.date_guessed
                 );
             }
@@ -54,7 +54,7 @@ fn main() {
                 .map(|o| o.amount_cents)
                 .sum();
             println!(
-                "  débits {debit} · crédits {credit} · totaux annoncés {:?}",
+                "  debits {debit} · credits {credit} · stated totals {:?}",
                 p.totals
             );
             let a = import::analyze(&p, &[], &[], None, None, Local::now().date_naive());

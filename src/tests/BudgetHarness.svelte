@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Reproduit ce que fait l'écran principal : chaque enregistrement appelle
-  // `onChanged`, qui recharge les données et incrémente `version`.
+  // Reproduces what the main screen does: each save calls
+  // `onChanged`, which reloads the data and increments `version`.
   import Budget from "$lib/Budget.svelte";
 
   let { onRefresh = () => {} }: { onRefresh?: () => void } = $props();

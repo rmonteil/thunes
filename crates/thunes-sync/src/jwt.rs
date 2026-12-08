@@ -1,6 +1,6 @@
-//! Signature de jetons JWT pour les API Coinbase (ES256 / EdDSA) et
-//! Enable Banking (RS256). Implémentation minimale et sans magie : on ne
-//! fait que signer, jamais vérifier des jetons reçus.
+//! JWT signing for the Coinbase (ES256 / EdDSA) and
+//! Enable Banking (RS256) APIs. Minimal, no-magic implementation: we only
+//! sign, never verify received tokens.
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::error::{Result, SyncError};
 
-/// Clé privée de signature, chargée depuis le format fourni par le service.
+/// Private signing key, loaded from the format provided by the service.
 pub enum SigningKey {
     Es256(p256::ecdsa::SigningKey),
     EdDsa(ed25519_dalek::SigningKey),
@@ -16,8 +16,8 @@ pub enum SigningKey {
 }
 
 impl SigningKey {
-    /// Clé Coinbase : PEM EC (« BEGIN EC PRIVATE KEY » ou PKCS#8) pour ES256,
-    /// ou clé Ed25519 brute encodée en base64 (32 ou 64 octets).
+    /// Coinbase key: EC PEM ("BEGIN EC PRIVATE KEY" or PKCS#8) for ES256,
+    /// or a raw Ed25519 key encoded in base64 (32 or 64 bytes).
     pub fn coinbase(secret: &str) -> Result<Self> {
         let secret = secret.trim().replace("\\n", "\n");
         if secret.starts_with("-----BEGIN") {
@@ -41,11 +41,11 @@ impl SigningKey {
                 raw.len()
             )));
         }
-        let seed: [u8; 32] = raw[..32].try_into().expect("longueur vérifiée");
+        let seed: [u8; 32] = raw[..32].try_into().expect("length checked");
         Ok(Self::EdDsa(ed25519_dalek::SigningKey::from_bytes(&seed)))
     }
 
-    /// Clé Enable Banking : PEM RSA (PKCS#8 « BEGIN PRIVATE KEY » ou PKCS#1).
+    /// Enable Banking key: RSA PEM (PKCS#8 "BEGIN PRIVATE KEY" or PKCS#1).
     pub fn rsa(pem: &str) -> Result<Self> {
         use rsa::pkcs1::DecodeRsaPrivateKey;
         use rsa::pkcs8::DecodePrivateKey;
@@ -69,7 +69,7 @@ impl SigningKey {
             Self::Es256(k) => {
                 use p256::ecdsa::signature::Signer;
                 let sig: p256::ecdsa::Signature = k.sign(message);
-                sig.to_bytes().to_vec() // r || s, 64 octets, comme l'exige JWS
+                sig.to_bytes().to_vec() // r || s, 64 bytes, as JWS requires
             }
             Self::EdDsa(k) => {
                 use ed25519_dalek::Signer;
@@ -87,21 +87,21 @@ impl SigningKey {
     }
 }
 
-/// Construit et signe un JWT compact. `header` reçoit automatiquement `alg` et `typ`.
+/// Builds and signs a compact JWT. `header` automatically receives `alg` and `typ`.
 pub fn encode(key: &SigningKey, mut header: Value, claims: &Value) -> Result<String> {
     header["alg"] = key.alg().into();
     header["typ"] = "JWT".into();
-    let h = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).expect("JSON valide"));
-    let c = URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).expect("JSON valide"));
+    let h = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).expect("valid JSON"));
+    let c = URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).expect("valid JSON"));
     let signing_input = format!("{h}.{c}");
     let sig = key.sign(signing_input.as_bytes())?;
     Ok(format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(sig)))
 }
 
-/// Nonce aléatoire en hexadécimal (32 caractères).
+/// Random nonce in hexadecimal (32 characters).
 pub fn nonce() -> String {
     let mut b = [0u8; 16];
-    getrandom::fill(&mut b).expect("générateur aléatoire du système");
+    getrandom::fill(&mut b).expect("system random generator");
     hex::encode(b)
 }
 
@@ -164,7 +164,7 @@ pub(crate) mod tests {
         let seed = [7u8; 32];
         let sk = ed25519_dalek::SigningKey::from_bytes(&seed);
         let mut raw = seed.to_vec();
-        raw.extend_from_slice(sk.verifying_key().as_bytes()); // format 64 octets de Coinbase
+        raw.extend_from_slice(sk.verifying_key().as_bytes()); // Coinbase's 64-byte format
         let key = SigningKey::coinbase(&STANDARD.encode(&raw)).unwrap();
         let token = encode(&key, json!({}), &json!({})).unwrap();
         let (h, _, sig, input) = parts(&token);

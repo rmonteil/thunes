@@ -1,4 +1,4 @@
-// Appels typés vers le cœur Rust (src-tauri/src/lib.rs).
+// Typed calls into the Rust core (src-tauri/src/lib.rs).
 import { invoke } from "./ipc";
 import type { SourceId } from "./sources";
 
@@ -22,7 +22,7 @@ export interface Account {
   link_id: number | null;
 }
 
-/** Comptes en devises (moteur `thunes_core::fx`, taux de référence de la BCE). */
+/** Foreign-currency accounts (`thunes_core::fx` engine, ECB reference rates). */
 export interface CurrencyInfo { code: string; name: string; symbol: string }
 export interface FxEffect { from: string; to: string; cents: number; rate_from: number; rate_to: number; currency_change: number }
 export interface ForeignAccount {
@@ -45,13 +45,13 @@ export interface NewAccount {
 export interface Valuation {
   id: number;
   account_id: number;
-  date: string; // AAAA-MM-JJ
+  date: string; // YYYY-MM-DD
   value_cents: number;
   source: string;
   invested_cents: number | null;
 }
 
-/** D'où vient un point de l'encours (voir `thunes_core::history::Origin`). */
+/** Where a balance point comes from (see `thunes_core::history::Origin`). */
 export type HistoryOrigin = "saisi" | "synchro" | "releve" | "calcule" | "estime" | "cours" | "crypto" | "marche";
 
 export interface HistoryPoint {
@@ -62,7 +62,7 @@ export interface HistoryPoint {
 }
 
 export interface HistoryMonth extends HistoryPoint {
-  month: string; // AAAA-MM
+  month: string; // YYYY-MM
   change_cents: number | null;
 }
 
@@ -83,8 +83,8 @@ export interface HistoryMismatch {
   reference_date: string;
 }
 
-/** Historique d'un compte : encours, un solde par mois, mouvements à part. */
-/** Rapprochement bancaire mensuel (moteur unique `thunes_core::reconcile`). */
+/** Account history: balance, one balance per month, movements separately. */
+/** Monthly bank reconciliation (single engine `thunes_core::reconcile`). */
 export type ReconcileStatus = "a_rapprocher" | "en_cours" | "rapproche" | "a_revoir";
 export interface ReconcileLine {
   id: number;
@@ -161,7 +161,7 @@ export interface HistoryPoint {
   date: string;
   total_cents: number;
   by_category: Partial<Record<Category, number>>;
-  /** Part de chaque personne retenue, par id. */
+  /** Share of each included person, by id. */
   by_person: Record<string, number>;
 }
 
@@ -169,7 +169,7 @@ export interface Gain {
   invested_cents: number;
   gain_cents: number;
   pct: number | null;
-  /** Le versé date de plus de 3 mois avant la valeur : gain à confirmer. */
+  /** The amount deposited dates from more than 3 months before the value: gain to be confirmed. */
   stale: boolean;
 }
 
@@ -179,15 +179,15 @@ export interface AccountSummary {
   last_date: string | null;
   change_30d: Change | null;
   invested_cents: number | null;
-  /** Date du dernier « montant versé » connu. */
+  /** Date of the last known "montant versé" (amount deposited). */
   invested_on: string | null;
   gain: Gain | null;
-  /** Part du compte comptée dans le périmètre (0..1). */
+  /** Share of the account counted in the scope (0..1). */
   weight: number;
-  /** Valeur du compte entier (bien : net du crédit). */
+  /** Value of the whole account (property: net of the loan). */
   full_value_cents: number;
   owners: Owner[];
-  /** Bien financé à crédit : capital restant dû (même quote-part que la valeur, déjà déduit). */
+  /** Property financed with a loan: outstanding principal (same share as the value, already deducted). */
   loan_cents?: number | null;
 }
 
@@ -203,33 +203,33 @@ export interface Dashboard {
   gain: Gain | null;
 }
 
-/** Un coffre de cet ordinateur (un profil : moi, un proche, un essai…). */
+/** A vault on this computer (a profile: me, a relative, a trial…). */
 export interface VaultInfo {
   id: string;
   name: string;
   demo: boolean;
   created: string | null;
   last_opened: string | null;
-  /** « Un rappel t'attend » même quand ce coffre est fermé. */
+  /** "Un rappel t'attend" (a reminder is waiting) even when this vault is closed. */
   locked_reminders: boolean;
   location: string;
 }
 
 export interface VaultStatus {
-  /** Au moins un coffre existe sur cet ordinateur. */
+  /** At least one vault exists on this computer. */
   exists: boolean;
   unlocked: boolean;
-  /** Coffre ouvert, sinon le dernier ouvert. */
+  /** Open vault, otherwise the last one opened. */
   vault: VaultInfo | null;
   vaults: VaultInfo[];
   demo_password: string;
 }
 
-// ------------------------------------------------------------------ immobilier
+// ------------------------------------------------------------------ real estate
 
 export type PropertyType = "appartement" | "maison" | "terrain" | "parking" | "autre";
 export type Usage = "residence_principale" | "residence_secondaire" | "locatif" | "occupe_par_un_proche";
-/** Comment le bien est entré dans le patrimoine. */
+/** How the property entered the estate. */
 export type Acquisition = "achat" | "donation" | "succession";
 
 export type LoanKind = "amortissable" | "ptz" | "employeur" | "in_fine" | "autre";
@@ -242,17 +242,17 @@ export interface Borrower {
 }
 
 export interface Insurance {
-  /** Taux annuel par assuré, en %. */
+  /** Annual rate per insured person, in %. */
   rate_pct: number;
   base: InsuranceBase;
-  /** Cotisation mensuelle totale, si connue (assurance sur le capital initial). */
+  /** Total monthly premium, if known (insurance on the initial principal). */
   monthly_cents: number | null;
   borrowers: Borrower[];
 }
 
 export interface ScheduleRow {
   date: string;
-  /** Hors assurance : capital + intérêts payés. */
+  /** Excluding insurance: principal + interest paid. */
   payment_cents: number;
   principal_cents: number;
   interest_cents: number;
@@ -265,7 +265,7 @@ export interface ScheduleRow {
 export interface Prepayment {
   date: string;
   amount_cents: number;
-  /** true : même mensualité, le prêt finit plus tôt ; false : même durée, mensualité plus basse. */
+  /** true: same monthly payment, the loan ends earlier; false: same term, lower monthly payment. */
   keep_payment: boolean;
   penalty_cents: number;
 }
@@ -276,7 +276,7 @@ export interface Loan {
   amount_cents: number;
   rate_pct: number;
   months: number;
-  /** Déblocage : la 1re échéance tombe un mois plus tard. */
+  /** Disbursement: the 1st installment falls one month later. */
   start_date: string;
   deferral: Deferral;
   deferral_months: number;
@@ -329,7 +329,7 @@ export interface LoanSummary {
   rows: ScheduleRow[];
 }
 
-/** Tableau d'amortissement lu dans un fichier de la banque, à vérifier. */
+/** Amortization schedule read from a bank file, to be reviewed. */
 export interface ParsedTable {
   rows: ScheduleRow[];
   dates_found: boolean;
@@ -362,7 +362,7 @@ export interface Property {
   agency_fees_cents: number;
   works_cents: number;
   share_pct: number;
-  /** Prêts du bien entier (banque, PTZ, prêt employeur…). */
+  /** Loans on the whole property (bank, PTZ, employer loan…). */
   loans: Loan[];
   acquisition: Acquisition;
 }
@@ -410,13 +410,13 @@ export interface PropertyReport {
   high_cents: number | null;
   median_value_cents: number | null;
   loan_remaining_cents: number;
-  /** Échéance du mois, assurance comprise (bien entier). */
+  /** Monthly installment, insurance included (whole property). */
   loan_payment_cents: number | null;
   loan_month: LoanMonth;
   loans: LoanSummary[];
   net_value_cents: number;
   gain: CapitalGain;
-  /** Bien démembré, usufruit en cours : plus-value de chaque titulaire (hors usufruitier). */
+  /** Dismembered property (démembrement), usufruct ongoing: capital gain of each holder (excluding the usufructuary). */
   owner_gains: { person_id: number; right: Right; sale_fraction: number; gain: CapitalGain }[];
   index: MarketIndex | null;
   history: [string, number, string][];
@@ -456,7 +456,7 @@ export interface Link {
   created_at: string;
 }
 
-/** Compte transmis par une banque : suivi, ou ignoré (jamais recréé par la synchro). */
+/** Account provided by a bank: tracked, or ignored (never recreated by sync). */
 export interface RemoteAccount {
   uid: string;
   name: string;
@@ -465,7 +465,7 @@ export interface RemoteAccount {
   account_id: number | null;
 }
 
-// ------------------------------------------------------------------ cryptos
+// ------------------------------------------------------------------ crypto
 
 export type CryptoKind = "buy" | "sell" | "trade" | "deposit" | "withdrawal" | "reward" | "fee" | "spend";
 export type CryptoClass = "auto" | "own" | "external" | "gift" | "payment" | "lost";
@@ -571,9 +571,9 @@ export interface CryptoPlatform {
   info: CryptoPlatformInfo;
   value_cents: number;
   synced_cents: number | null;
-  /** Valeur du compte dans le patrimoine (dernière connue). */
+  /** Account value in the net worth (last known). */
   account_value_cents: number | null;
-  /** Historique sans trou : la valeur du compte peut en être tirée. */
+  /** Gap-free history: the account value can be derived from it. */
   history_complete: boolean;
   api_balances_on: string | null;
   gaps: { asset: string; api_qty: number; history_qty: number; value_cents: number | null }[];
@@ -592,7 +592,7 @@ export interface CryptoPreview {
   note: string | null;
   assets: string[];
 }
-// ------------------------------------------------------------ lignes de bourse
+// ------------------------------------------------------------ securities positions
 
 export type SecKind = "etf" | "action" | "fonds" | "obligation" | "autre";
 export interface Security {
@@ -604,9 +604,9 @@ export interface PositionLine {
   position: Position; security: Security; price: number | null; price_date: string | null; price_source: string | null;
   value_cents: number; cost_cents: number | null; gain_cents: number | null; gain_pct: number | null; weight: number;
   stale: boolean; dividends_cents: number;
-  /** Titre coté en devise : cours dans la devise de `security.currency`. */
+  /** Security quoted in a foreign currency: price in the `security.currency` currency. */
   native_price: number | null;
-  /** Part de la plus-value due au change depuis les achats. */
+  /** Share of the capital gain due to exchange rates since purchase. */
   fx_effect_cents: number | null;
 }
 export interface PositionsView {
@@ -632,7 +632,7 @@ export interface Allocation {
   known_share: number; top_line: [string, number] | null;
 }
 export interface Bench { code: "livret_a" | "inflation" | "msci_world"; label: string; value_cents: number; irr: number | null }
-/** Compte-titres : valeur et rendement si tout était vendu aujourd'hui, flat tax payée. */
+/** Securities account: value and return if everything were sold today, flat tax paid. */
 export interface AfterTax { rate: number; value_cents: number; irr: number | null }
 export interface Comparison { since: string; invested_cents: number; value_cents: number; irr: number | null; benchmarks: Bench[]; after_tax: AfterTax | null }
 
@@ -669,30 +669,30 @@ export interface Scenario {
   name: string;
   horizon_years: number;
   inflation: number;
-  /** Inflation propre au scénario ; sinon l'hypothèse générale s'applique. */
+  /** Scenario-specific inflation; otherwise the general assumption applies. */
   inflation_custom: boolean;
   monthly: Partial<Record<AccountKind, number>>;
   contribution_growth: number;
   assumptions: Partial<Record<AccountKind, Assumption>>;
   goal_cents: number | null;
-  /** Tranche marginale d'imposition à la sortie du PER (0.11 = 11 %). */
+  /** Marginal tax rate when exiting the PER (0.11 = 11 %). */
   per_tmi: number;
   per_deducted: boolean;
-  /** Enveloppe qui reçoit les versements une fois un plafond atteint. */
+  /** Wrapper that receives deposits once a ceiling is reached. */
   overflow_kind: AccountKind;
-  /** Âge supposé du décès de l'usufruitier d'un bien démembré (pleine propriété ensuite). */
+  /** Assumed age at death of the usufructuary of a dismembered property (full ownership afterwards). */
   usufruct_end_age: number;
 }
 
 export interface Position {
   kind: AccountKind;
-  /** Bien immobilier : valeur brute, avant crédit. */
+  /** Real estate: gross value, before loan. */
   value_cents: number;
   invested_cents: number | null;
   age_years: number | null;
   annual_fee: number;
   debt_by_year: number[];
-  /** Bien démembré : part détenue chaque année, et après l'extinction de l'usufruit. */
+  /** Dismembered property: share held each year, and after the usufruct ends. */
   share_outlook: { by_year: number[]; after_reunion: number; usufructuary_age: number | null } | null;
 }
 
@@ -733,11 +733,11 @@ export interface ProjectionContext {
   scenarios: Scenario[];
   ceilings: Partial<Record<AccountKind, number>>;
   rates_as_of: string;
-  /** Inflation générale (réglée dans Projections, vaut partout). */
+  /** General inflation (set in Projections, applies everywhere). */
   reference_inflation: number;
   current_tmi: number | null;
   current_tmi_from_notice: boolean;
-  /** Départs à la retraite prévus (écran Retraite). */
+  /** Planned retirements (Retraite screen). */
   retirement: RetirementMarker[];
 }
 
@@ -750,7 +750,7 @@ export interface RetirementMarker {
   confidence: RetirementConfidence;
 }
 
-// ------------------------------------------------------------------ retraite
+// ------------------------------------------------------------------ retirement
 
 export type RetirementStatus = "salarie" | "fonctionnaire" | "independant" | "sans_activite" | "retraite";
 export type RetirementConfidence = "officielle" | "releve" | "approximative";
@@ -775,7 +775,7 @@ export interface RetirementRecord {
   claim_age_months: number | null;
   children: number | null;
   current_pension_cents: number | null;
-  /** La situation a été choisie : « Touches-tu déjà ta retraite ? » n'est plus posée. */
+  /** The situation has been chosen: "Touches-tu déjà ta retraite ?" is no longer asked. */
   status_confirmed: boolean;
   note: string;
 }
@@ -816,7 +816,7 @@ export interface RetirementEstimate {
   notes: string[];
   missing: { field: string; label: string }[];
   already_retired: boolean;
-  /** Retraité : d'où vient la pension versée (le budget est la source unique). */
+  /** Retiree: where the pension paid comes from (the budget is the single source). */
   pension_source: "aucune" | "budget" | "saisie" | "inconnue";
 }
 
@@ -825,9 +825,9 @@ export interface PersonRetirement {
   record: RetirementRecord;
   estimate: RetirementEstimate | null;
   payslip_years: number[];
-  /** Pension nette mensuelle inscrite au budget pour cette personne. */
+  /** Net monthly pension recorded in the budget for this person. */
   budget_pension_cents: number | null;
-  /** 62 ans ou plus, rien de saisi : demander si la retraite est déjà touchée. */
+  /** 62 or older, nothing entered: ask whether the pension is already being drawn. */
   ask_retired: boolean;
 }
 
@@ -885,7 +885,7 @@ export interface ImportPreview {
   format: string;
   institution: string | null;
   account_hint: string | null;
-  /** Type de contrat deviné (PER, assurance vie…), pour un nouveau compte. */
+  /** Guessed contract type (PER, life insurance…), for a new account. */
   account_kind: AccountKind | null;
   account_id: number | null;
   suggested: boolean;
@@ -909,13 +909,13 @@ export interface ImportCommit {
   new_account: NewAccount | null;
   operations: ParsedOp[];
   valuations: { date: string; value_cents: number; invested_cents: number | null }[];
-  /** Empreintes calculées sur le fichier entier, une par opération. */
+  /** Fingerprints computed over the whole file, one per transaction. */
   fingerprints?: string[] | null;
 }
 
 export type ImportAnalysis = ImportPreview["analysis"];
 
-/** Lecture brute d'un fichier (renvoyée telle quelle pour l'analyse). */
+/** Raw read of a file (returned as-is for analysis). */
 export interface ParsedFile {
   format: string;
   institution: string | null;
@@ -939,7 +939,7 @@ export interface BatchSection {
   previous_import: string | null;
 }
 
-// ------------------------------------------------------------------ opérations
+// ------------------------------------------------------------------ transactions
 
 export interface OperationRow {
   id: number;
@@ -951,24 +951,24 @@ export interface OperationRow {
   amount_cents: number;
   source: "import" | "banque";
   category: OpCategory | null;
-  /** Catégorie personnalisée choisie à la main, rangée sous `category`. */
+  /** Custom category chosen by hand, placed under `category`. */
   custom?: number | null;
   note: string;
-  /** Compte en devise : montant d'origine (`amount_cents` est alors en euros, au taux BCE du jour). */
+  /** Foreign-currency account: original amount (`amount_cents` is then in euros, at the day's ECB rate). */
   native?: { cents: number; currency: string } | null;
-  /** Ventilation saisie à la main (vide sinon). */
+  /** Split entered by hand (empty otherwise). */
   splits?: SplitPart[];
-  /** Étiquettes libres. */
+  /** Free-form tags. */
   tags?: string[];
-  /** Catégorie retenue : « depense:alimentation », « epargne »… ou « ventilee ». */
+  /** Category used: "depense:alimentation", "epargne"… or "ventilee". */
   category_key: string;
   manual: boolean;
-  /** Parts d'une opération ventilée (à la main ou par une règle), vide sinon. */
+  /** Shares of a split transaction (by hand or by a rule), empty otherwise. */
   parts?: { amount_cents: number; category_key: string; note: string }[];
   split_by_rule?: boolean;
-  /** Place de la règle qui classe l'opération dans la liste des règles (absente : à la main, par Thunes, ou à classer). */
+  /** Position, in the rule list, of the rule that categorizes the transaction (absent: by hand, by Thunes, or uncategorized). */
   rule_index?: number | null;
-  /** Remboursement : argent reçu classé dans une dépense, qu'il réduit. */
+  /** Refund: money received categorized under an expense, which it reduces. */
   refund?: boolean;
 }
 
@@ -1000,7 +1000,7 @@ export interface OperationFilter {
   direction?: "tout" | "credits" | "debits";
   include_internal?: boolean;
   uncategorized?: boolean;
-  /** Opérations portant toutes ces étiquettes. */
+  /** Transactions carrying all these tags. */
   tags?: string[];
   sort?: "date_desc" | "date_asc" | "montant_asc" | "montant_desc";
   offset?: number;
@@ -1015,7 +1015,7 @@ export interface MonthStat {
   by_category: Record<string, number>;
 }
 
-/** Bilan du mois (Budget › Bilan du mois), moteur `thunes_core::recap`. */
+/** Monthly review (Budget › Bilan du mois), `thunes_core::recap` engine. */
 export interface RecapTotals {
   month: string;
   income_cents: number;
@@ -1080,17 +1080,17 @@ export interface OperationsOverview {
     from_bank: number;
     from_import: number;
     gaps: string[];
-    /** Mois sans opération notés « sans relevé » : plus signalés. */
+    /** Months with no transactions marked "sans relevé" (no statement): no longer flagged. */
     quiet: string[];
   }[];
   unknown_share: number;
   tag_stats: TagStat[];
   all_tags: string[];
-  /** Détail par catégorie personnalisée (« perso:7 »), aussi compté dans le parent. */
+  /** Breakdown per custom category ("perso:7"), also counted in the parent. */
   subcategories: { key: string; total_cents: number; count: number; monthly_cents: number }[];
-  /** Remboursements déjà déduits des dépenses, en positif. */
+  /** Refunds already deducted from expenses, as positive. */
   refunds_cents: number;
-  /** Argent reçu non classé, compté en revenu (souvent des remboursements à classer). */
+  /** Uncategorized money received, counted as income (often refunds to categorize). */
   unknown_income_cents: number;
   unknown_income_count: number;
 }
@@ -1113,11 +1113,11 @@ export interface ImportRecord {
   operations: number;
   valuations: number;
   imported_at: string;
-  /** Mal lu par une ancienne version : à annuler puis refaire. */
+  /** Misread by an older version: to be undone then redone. */
   misread: boolean;
 }
 
-/** Import mal lu par une ancienne version (export CSV BoursoBank en français). */
+/** Import misread by an older version (BoursoBank CSV export in French). */
 export interface MisreadImport {
   id: number;
   account_id: number;
@@ -1127,7 +1127,7 @@ export interface MisreadImport {
   operations: number;
 }
 
-// ------------------------------------------------------------ indicateurs financiers
+// ------------------------------------------------------------ financial indicators
 
 export type Frequency = "mensuel" | "trimestriel" | "annuel";
 export type IncomeKind =
@@ -1151,9 +1151,9 @@ export interface IncomeLine {
   kind: IncomeKind;
   amount_cents: number;
   frequency: Frequency;
-  /** Montant tenu à jour par les bulletins de paie (Revenus et impôt › Salaire). */
+  /** Amount kept up to date by payslips (Revenus et impôt › Salaire). */
   from_payslips?: boolean;
-  /** Montant tenu à jour par les factures encaissées (revenu d'indépendant). */
+  /** Amount kept up to date by paid invoices (self-employed income). */
   from_invoices?: boolean;
 }
 export interface ExpenseLine {
@@ -1178,16 +1178,16 @@ export interface Insight {
   title: string;
   detail: string;
   action: InsightAction | null;
-  /** Source officielle du chiffre cité (identifiant de `sources.ts`). */
+  /** Official source of the quoted figure (id from `sources.ts`). */
   source?: SourceId | null;
 }
 
-/** D'où vient le taux de frais retenu (`finance::fee`, estimation unique). */
+/** Where the fee rate used comes from (`finance::fee`, single estimate). */
 export type FeeSource = "saisi" | "lignes" | "etablissement" | "defaut";
 export interface FeeEstimate {
   rate: number;
   source: FeeSource;
-  /** « frais habituels chez BoursoBank », « frais moyens des fonds de ce compte »… */
+  /** "frais habituels chez BoursoBank", "frais moyens des fonds de ce compte"… */
   label: string;
   note: string | null;
 }
@@ -1195,27 +1195,27 @@ export interface FeeEstimate {
 export interface AccountMeta {
   annual_fee: number | null;
   opened_on: string | null;
-  /** Taux d'un livret bancaire, d'un Livret jeune ou d'un PEL (0.03 = 3 %). */
+  /** Rate of a bank savings account, a Livret jeune or a PEL (0.03 = 3 %). */
   interest_rate?: number | null;
 }
 export type MatchKind = "contient" | "commence_par" | "finit_par" | "egal" | "mot_entier";
 export type RuleSens = "debit" | "credit";
 export interface CategoryRule {
-  /** Texte cherché dans le libellé ou le bénéficiaire (vide : montant ou compte seuls). */
+  /** Text searched in the label or the payee (empty: amount or account only). */
   pattern: string;
-  /** Absent dans les anciennes règles : « contient ». */
+  /** Missing in old rules: "contient" (contains). */
   kind?: MatchKind;
   except?: string | null;
   sens?: RuleSens | null;
-  /** Bornes sur la valeur absolue, en centimes. */
+  /** Bounds on the absolute value, in cents. */
   min_cents?: number | null;
   max_cents?: number | null;
   account_id?: number | null;
-  /** Catégorie, ou catégorie du reste quand la règle ventile. */
+  /** Category, or category of the remainder when the rule splits. */
   category: OpCategory;
-  /** Catégorie personnalisée rangée sous `category`. */
+  /** Custom category placed under `category`. */
   custom?: number | null;
-  /** Parts découpées avant le reste : pourcentage ou montant fixe (centimes). */
+  /** Shares split off before the remainder: percentage or fixed amount (cents). */
   shares?: RuleShare[];
 }
 export interface RuleShare {
@@ -1260,12 +1260,12 @@ export interface FinanceProfile {
   custom_categories?: CustomCategory[];
 }
 
-/** Catégorie créée par l'utilisateur, rangée sous une catégorie de Thunes. */
+/** User-created category, placed under a Thunes category. */
 export interface CustomCategory {
   id: number;
   name: string;
   parent: OpCategory;
-  /** Opérations qui la portent (liste des réglages). */
+  /** Transactions carrying it (settings list). */
   count?: number;
 }
 
@@ -1285,7 +1285,7 @@ export interface Budget {
   expenses_by_kind: KindAmount<ExpenseKind>[];
   auto_loan_monthly_cents: number;
   loan_principal_monthly_cents: number;
-  /** Intérêts et assurance du mois : des coûts (le capital est de l'épargne). */
+  /** Interest and insurance for the month: costs (the principal is savings). */
   loan_interest_monthly_cents: number;
   loan_insurance_monthly_cents: number;
   loan_account_ids: number[];
@@ -1339,11 +1339,11 @@ export interface Wealth {
   main_residence_net_cents: number;
   by_category: KindAmount<Category>[];
 }
-/** D'où vient un chiffre de référence. */
+/** Where a reference figure comes from. */
 export type Source = "operations" | "patrimoine" | "budget" | "aucune";
 
-/** Opération attendue dans la prévision de solde. */
-export interface ForecastEvent { date: string; account_id: number; label: string; amount_cents: number; category: OpCategory; late: boolean; /** Date où elle était attendue (avant `date` si elle n'est pas encore passée). */ due: string; standing_id: number | null }
+/** Transaction expected in the balance forecast. */
+export interface ForecastEvent { date: string; account_id: number; label: string; amount_cents: number; category: OpCategory; late: boolean; /** Date when it was expected (before `date` if it hasn't passed yet). */ due: string; standing_id: number | null }
 export interface Overdraft {
   account_id: number;
   account_name: string;
@@ -1360,7 +1360,7 @@ export interface AccountForecast {
   balance_date: string;
   stale: boolean;
   end_of_month_cents: number;
-  /** Solde après les opérations attendues d'ici la fin du mois, sans les dépenses courantes. */
+  /** Balance after the transactions expected by the end of the month, without everyday expenses. */
   after_upcoming_cents: number;
   in_30_days_cents: number;
   lowest_cents: number;
@@ -1368,7 +1368,7 @@ export interface AccountForecast {
   everyday_monthly_cents: number;
   overdraft: Overdraft | null;
 }
-/** Solde prévu des comptes courants : 30 jours et fin de mois. */
+/** Forecast balance of current accounts: 30 days and end of month. */
 export interface Forecast {
   available: boolean;
   month_end: string | null;
@@ -1384,7 +1384,7 @@ export interface Forecast {
   overdrafts: Overdraft[];
 }
 
-/** Règle proposée après plusieurs reclassements identiques. */
+/** Rule suggested after several identical recategorizations. */
 export interface RuleSuggestion {
   key: string;
   rule: CategoryRule;
@@ -1394,7 +1394,7 @@ export interface RuleSuggestion {
   examples: string[];
   ids: number[];
 }
-/** Boîte « À revoir » : nouvelles opérations et règles proposées. */
+/** "À revoir" (to review) box: new transactions and suggested rules. */
 export interface OperationsReview {
   operations: OperationRow[];
   total: number;
@@ -1404,13 +1404,13 @@ export interface OperationsReview {
 
 export interface Indicators {
   as_of: string;
-  /** Solde prévu des comptes courants et découverts annoncés. */
+  /** Forecast balance of current accounts and announced overdrafts. */
   forecast: Forecast;
-  /** Vrai disponible des comptes courants : solde − enveloppes − projets. */
+  /** True available cash of current accounts: balance − envelopes − projects. */
   available: Available;
-  /** Le taux d'épargne de référence (opérations, sinon patrimoine, sinon budget). */
+  /** The reference savings rate (transactions, otherwise net worth, otherwise budget). */
   savings: { rate: number | null; monthly_cents: number; income_monthly_cents: number; source: Source; months: number; loan_principal_cents: number };
-  /** Dépenses mensuelles retenues : réelles dès 3 mois d'opérations, sinon budget. */
+  /** Monthly expenses used: actual ones from 3 months of transactions, otherwise budget. */
   expenses: { monthly_cents: number; essential_monthly_cents: number; source: Source };
   budget: Budget;
   measured: Measured;
@@ -1423,9 +1423,9 @@ export interface Indicators {
     target_months: number;
     target_cents: number;
     gap_cents: number;
-    /** Liquidités réservées à des projets d'épargne, retirées de liquid_cents. */
+    /** Cash reserved for savings projects, removed from liquid_cents. */
     reserved_cents: number;
-    /** Enveloppes des dépenses qui reviennent, retirées de liquid_cents. */
+    /** Envelopes for recurring expenses, removed from liquid_cents. */
     provisions_cents: number;
   };
   debt: {
@@ -1439,7 +1439,7 @@ export interface Indicators {
     borrowing_capacity_20y_cents: number | null;
     borrowing_capacity_25y_cents: number | null;
     assumed_rate: number;
-    /** Revenus retenus, comme les banques : avant impôt à la source, loyers à 70 %. */
+    /** Income used, like banks do: before withholding tax, rent at 70 %. */
     income_monthly_cents?: number;
     income_basis?: string;
   };
@@ -1458,9 +1458,9 @@ export interface Indicators {
     fire_age: number | null;
     coast_target_cents: number | null;
     months_saved_per_100: number | null;
-    /** Objectif sans les retraites (dépenses ÷ taux de retrait). */
+    /** Target excluding pensions (expenses ÷ withdrawal rate). */
     target_without_pension_cents: number;
-    /** Retraites prévues du périmètre, net mensuel en euros d'aujourd'hui. */
+    /** Planned pensions within the scope, net monthly in today's euros. */
     pension_monthly_cents: number | null;
     pension_start: string | null;
     target_at_fire_cents: number | null;
@@ -1477,7 +1477,7 @@ export interface Indicators {
       compare: Comparison | null;
     }[];
     compare: Comparison | null;
-    /** Taux du jour des livrets (leur rendement est leur taux). */
+    /** Current rate of livrets (their return is their rate). */
     livret_rates: { account_id: number; rate: number; source: "reglemente" | "ouverture" | "saisi" | "suppose" }[];
   };
   fees: {
@@ -1513,7 +1513,7 @@ export interface Indicators {
   ifi: { taxable_cents: number; duty_cents: number; main_home_allowance_cents: number; debts_cents: number };
 }
 
-// ------------------------------------------------------------------ personnes
+// ------------------------------------------------------------------ persons
 
 export type Relation = "moi" | "conjoint" | "enfant" | "parent" | "frere_soeur" | "petit_enfant" | "neveu_niece" | "autre";
 export type Right = "pleine_propriete" | "usufruit" | "nue_propriete";
@@ -1526,7 +1526,7 @@ export interface Person {
   color: string | null;
   in_household: boolean;
   archived: boolean;
-  /** Date de décès : l'usufruit qu'elle détenait s'éteint ce jour-là. */
+  /** Date of death: the usufruct the person held ends on that day. */
   death_date: string | null;
 }
 
@@ -1542,12 +1542,12 @@ export interface NewPerson {
 
 export interface Owner {
   person_id: number;
-  /** Quote-part en points de base : 10 000 = 100 %. */
+  /** Ownership share in basis points: 10 000 = 100 %. */
   share_bp: number;
   right: Right;
 }
 
-/** Périmètre regardé : personnes (vide = foyer) et familles de patrimoine (vide = toutes). */
+/** Scope being viewed: persons (empty = household) and asset families (empty = all). */
 export interface Scope {
   persons: number[];
   categories: Category[];
@@ -1574,7 +1574,7 @@ export interface Donation {
   note: string;
 }
 
-// ------------------------------------------------ assurance vie : bénéficiaires
+// ------------------------------------------------ life insurance: beneficiaries
 
 export interface Beneficiary {
   rank: number;
@@ -1585,9 +1585,9 @@ export interface Beneficiary {
   right: Right;
   birth_date: string | null;
   accepted: boolean;
-  /** Exonération particulière : frère ou sœur sous conditions, organisme d'intérêt général. */
+  /** Special exemption: brother or sister under conditions, public-interest organization. */
   exemption: Exemption;
-  /** Bénéficiaire en situation de handicap : +159 325 € d'abattement sur le 757 B. */
+  /** Beneficiary with a disability: +159 325 € allowance under 757 B. */
   disabled: boolean;
 }
 
@@ -1603,10 +1603,10 @@ export interface LifeContract {
   premiums_after_70_cents: number | null;
   reviewed_on: string | null;
   beneficiaries: Beneficiary[];
-  /** Co-souscription : l'autre assuré. */
+  /** Joint subscription: the other insured person. */
   co_insured_id: number | null;
   unwind: Unwind;
-  /** Part en unités de compte (points de base), pour les prélèvements sociaux. */
+  /** Share in unit-linked funds (basis points), for social levies. */
   uc_share_bp: number | null;
 }
 
@@ -1666,7 +1666,7 @@ export interface Estate {
   value_cents: number;
   praslicka_cents: number;
   heirs: [number, number][];
-  /** Faux s'il peut exister d'autres héritiers non modélisés : droits minimum. */
+  /** False if other, unmodeled heirs may exist: minimum duties. */
   complete: boolean;
   gross_cents: number;
   debts_cents: number;
@@ -1750,13 +1750,13 @@ export interface GiftPlan {
   simulation: { value_cents: number; taxable_cents: number; duties_cents: number; effective_rate: number };
 }
 
-/** Donation d'un bien (ou d'une somme) à un ou plusieurs bénéficiaires. */
+/** Gift of a property (or a sum) to one or more beneficiaries. */
 export interface GiftDeed {
   date: string;
   donor_id: number;
   kind: DonationKind;
   right: Right;
-  /** Valeur du bien entier en pleine propriété au jour de l'acte. */
+  /** Value of the whole property in full ownership on the day of the deed. */
   full_value_cents: number;
   account_id: number | null;
   donees: { person_id: number; share_bp: number; kinship: Kinship | null; duties_paid_cents: number | null }[];
@@ -1780,11 +1780,11 @@ export interface Dismemberment {
   ended_on: string | null;
   missing_birth_date: boolean;
   next_steps: { date: string; person_id: number; age: number | null; bare_rate: number }[];
-  /** Part économique (0..1) de chaque titulaire. */
+  /** Economic share (0..1) of each holder. */
   shares: [number, number][];
 }
 
-// ------------------------------------------------------------ compte commun
+// ------------------------------------------------------------ joint account
 
 export type SplitMode = "prorata" | "egal" | "parts" | "reste_a_vivre";
 
@@ -1871,7 +1871,7 @@ export interface Recommendation {
   advice: string[];
 }
 
-// ---- Revenus passifs (Revenus et impôt › Revenus du patrimoine)
+// ---- Passive income (Revenus et impôt › Revenus du patrimoine)
 
 export interface PassiveSplit {
   interest_cents: number;
@@ -1880,14 +1880,14 @@ export interface PassiveSplit {
   total_cents: number;
 }
 export interface PassiveMonth extends PassiveSplit {
-  /** « 2026-03 ». */
+  /** "2026-03". */
   month: string;
 }
 export interface PassiveYear extends PassiveSplit {
   year: number;
-  /** Année en cours : la fin est estimée. */
+  /** Current year: the end is estimated. */
   estimated: boolean;
-  /** Déjà acquis ou encaissé. */
+  /** Already earned or received. */
   done_cents: number;
   interest_from_bank: boolean;
   partial: boolean;
@@ -1935,9 +1935,9 @@ export interface PassiveReport {
   rents: { source: PassiveSource; last_12m_cents: number; monthly_cents: number; rental_properties: number; lines: PassiveLine[] };
   dividends: { source: PassiveSource; last_12m_cents: number; last_12m_gross_cents: number; last_12m_tax_cents: number; lines: PassiveLine[] };
   expenses_monthly_cents: number;
-  /** Part des dépenses couverte, après impôts et charges. */
+  /** Share of expenses covered, after taxes and charges. */
   coverage: number | null;
-  /** Même part, avant impôts et charges. */
+  /** Same share, before taxes and charges. */
   coverage_gross?: number | null;
   next_12m_after_tax?: PassiveSplit;
   fire_possible_monthly_cents: number;
@@ -1964,7 +1964,7 @@ export interface JointOverview {
   profile_incomes: Record<string, number>;
 }
 
-// ------------------------------------------------------------ ce qu'il manque
+// ------------------------------------------------------------ what's missing
 
 export type GapArea = "securite" | "echeances" | "comptes" | "historique" | "famille" | "budget" | "impots" | "transmission" | "immobilier" | "crypto" | "retraite";
 export type GapWeight = "essentiel" | "utile" | "bonus";
@@ -1984,9 +1984,9 @@ export interface DataGap {
   why: string;
   fix: GapFix | null;
   account_id: number | null;
-  /** Date limite d'une échéance (rubrique « echeances »), « AAAA-MM-JJ ». */
+  /** Deadline of a due item ("echeances" section), "YYYY-MM-DD". */
   due: string | null;
-  /** Faux pour les points qui changent tout le calcul (statut du couple). */
+  /** False for items that change the whole calculation (couple status). */
   dismissable: boolean;
 }
 export interface GapsReport {
@@ -1996,7 +1996,7 @@ export interface GapsReport {
   dismissed: DataGap[];
 }
 
-// ------------------------------------------------------------ arrière-plan et rappels
+// ------------------------------------------------------------ background and reminders
 
 export interface BackgroundPrefs {
   tray: boolean;
@@ -2004,12 +2004,12 @@ export interface BackgroundPrefs {
   background_sync: boolean;
   sync_hours: number;
   hint_shown: boolean;
-  /** Familles de rappels coupées. */
+  /** Reminder families turned off. */
   muted: ReminderFamily[];
-  /** Chercher une nouvelle version de Thunes au démarrage. */
+  /** Check for a new Thunes version at startup. */
   check_updates: boolean;
 }
-/** Nouvelle version publiée (mise à jour intégrée). */
+/** New version published (built-in update). */
 export interface UpdateAvailable { version: string; notes: string | null; date: string | null }
 export interface UpdateCheck { current: string; available: UpdateAvailable | null; disabled: boolean }
 export type ReminderFamily = "echeances" | "comptes" | "sauvegarde" | "travaux" | "bilan";
@@ -2019,7 +2019,7 @@ export interface BackgroundView {
   tray_available: boolean;
   last_auto_sync: string | null;
   next_reminder: string | null;
-  /** Prochain rappel de chaque famille (connu coffre ouvert). */
+  /** Next reminder of each family (known while the vault is open). */
   next_by_family: Partial<Record<ReminderFamily, string>>;
 }
 
@@ -2118,7 +2118,7 @@ export const api = {
     invoke<void>("crypto_review", { review }),
   cryptoSetPlatform: (info: CryptoPlatformInfo) => invoke<void>("crypto_set_platform", { info }),
   cryptoForgetPlatform: (platform: string) => invoke<number>("crypto_forget_platform", { platform }),
-  /** L'historique fait foi : retire les valeurs saisies à la main du compte de la plateforme. */
+  /** The history is authoritative: removes the hand-entered values from the platform's account. */
   cryptoUseHistory: (platform: string) => invoke<void>("crypto_use_history", { platform }),
   bankSetup: (appId: string, privateKey: string) => invoke<BankSetup>("bank_setup", { appId, privateKey }),
   bankAuthorize: (input: {
@@ -2138,24 +2138,24 @@ export const api = {
     invoke<void>("set_bank_account_followed", { id, uid, followed }),
   operationsOverview: (scope: Scope | null, filter: OperationFilter) =>
     invoke<OperationsOverview>("operations_overview", { scope, filter }),
-  /** Note des mois « sans relevé » (null = tous ceux signalés), ou les fait revenir. Renvoie les mois changés. */
+  /** Marks months as "sans relevé" (null = all flagged ones), or brings them back. Returns the changed months. */
   setMonthsWithoutStatement: (accountId: number, months: string[] | null, quiet: boolean) =>
     invoke<string[]>("set_months_without_statement", { accountId, months, quiet }),
   setOperationsCategory: (ids: number[], category: string | null, rule: string | null = null) =>
     invoke<number>("set_operations_category", { ids, category, rule }),
   customCategories: () => invoke<CustomCategory[]>("custom_categories"),
-  /** Crée (`id` null) ou modifie une catégorie personnalisée ; `parent` en clé (« depense:enfants »). */
+  /** Creates (`id` null) or edits a custom category; `parent` as a key ("depense:enfants"). */
   saveCustomCategory: (id: number | null, name: string, parent: string) =>
     invoke<CustomCategory>("save_custom_category", { id, name, parent }),
-  /** Supprime une catégorie personnalisée : rend le nombre d'opérations revenues dans le parent. */
+  /** Deletes a custom category: returns the number of transactions moved back to the parent. */
   deleteCustomCategory: (id: number) => invoke<number>("delete_custom_category", { id }),
   setOperationNote: (id: number, note: string) => invoke<void>("set_operation_note", { id, note }),
-  /** Ventile une opération (`parts` null : annule la ventilation). Catégories en clés. */
+  /** Splits a transaction (`parts` null: cancels the split). Categories as keys. */
   setOperationSplits: (id: number, parts: { amount_cents: number; category: string; note: string }[] | null) =>
     invoke<void>("set_operation_splits", { id, parts }),
   editOperationsTags: (ids: number[], add: string[], remove: string[] = []) =>
     invoke<number>("edit_operations_tags", { ids, add, remove }),
-  /** Renomme une étiquette partout ; `to` vide la supprime. */
+  /** Renames a tag everywhere; an empty `to` deletes it. */
   renameTag: (from: string, to: string) => invoke<number>("rename_tag", { from, to }),
   importBatchRead: (fileName: string, bytes: number[]) =>
     invoke<BatchSection[]>("import_batch_read", { fileName, bytes }),
@@ -2225,7 +2225,7 @@ export const api = {
   perVerdict: (scope: Scope | null = null) => invoke<PerAdvice | null>("per_verdict", { scope }),
   declarationGuide: (scope: Scope | null = null) => invoke<DeclarationGuide>("declaration_guide", { scope }),
   declarationCheck: (id: string, done: boolean) => invoke<void>("declaration_check", { id, done }),
-  /** Corrige une opération du guide : `bucket` = ligne où la compter, "aucune" = nulle part, null = annuler la correction. */
+  /** Corrects a guide transaction: `bucket` = line to count it in, "aucune" = nowhere, null = cancel the correction. */
   declarationSetOp: (id: number, bucket: DeclarationBucket | "aucune" | null) =>
     invoke<void>("declaration_set_op", { id, bucket }),
   setTaxNotice: (notice: TaxNotice) => invoke<void>("set_tax_notice", { notice }),
@@ -2256,7 +2256,7 @@ export const api = {
   fxCurrencies: () => invoke<CurrencyInfo[]>("fx_currencies"),
   fxSummary: () => invoke<FxSummary>("fx_summary"),
   fxRefresh: (force = false) => invoke<FxRefresh>("fx_refresh", { force }),
-  /** `convert` : les montants déjà saisis étaient dans l'ancienne devise (convertis au taux BCE de leur date). */
+  /** `convert`: the amounts already entered were in the old currency (converted at the ECB rate of their date). */
   setAccountCurrency: (id: number, currency: string, convert: boolean) => invoke<Account>("set_account_currency", { id, currency, convert }),
   setFxRate: (currency: string, date: string, rate: number) => invoke<FxSummary>("set_fx_rate", { currency, date, rate }),
   securitiesImportPreview: (accountId: number, files: { name: string; bytes: number[] }[]) =>
@@ -2268,9 +2268,9 @@ export const api = {
   portfolioAllocation: (scope?: Scope) => invoke<Allocation>("portfolio_allocation", { scope: scope ?? null }),
   accountMeta: (id: number) => invoke<AccountMeta>("account_meta", { id }),
   setAccountMeta: (id: number, meta: AccountMeta) => invoke<void>("set_account_meta", { id, meta }),
-  /** Frais retenus pour un compte : la même estimation sur tous les écrans. */
+  /** Fees used for an account: the same estimate on every screen. */
   feeEstimate: (id: number) => invoke<FeeEstimate>("fee_estimate", { id }),
-  /** Frais estimés d'un compte en cours de création. */
+  /** Estimated fees for an account being created. */
   typicalFee: (institution: string, kind: AccountKind) => invoke<FeeEstimate>("typical_fee", { institution, kind }),
   deleteCategoryRule: (index: number, pattern: string) => invoke<void>("delete_category_rule", { index, pattern }),
   previewCategoryRule: (rule: CategoryRule, index: number | null, reclassify: boolean) =>
@@ -2297,12 +2297,12 @@ export function errorMessage(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
 }
 
-// ------------------------------------------------------------------ salaire
+// ------------------------------------------------------------------ salary
 
 export interface Payslip {
   id: number;
   person_id: number;
-  /** AAAA-MM */
+  /** YYYY-MM */
   month: string;
   employer: string;
   gross_cents: number | null;
@@ -2333,12 +2333,12 @@ export interface PayExtra {
   placed: boolean;
   label: string;
 }
-/** Règles du bulletin selon son mois (prélèvement à la source, mutuelle…). */
+/** Payslip rules depending on its month (withholding tax, mutuelle…). */
 export interface PayslipEra {
   month: string;
-  /** Prélèvement à la source (depuis janvier 2019). */
+  /** Withholding tax (since January 2019). */
   withholding: boolean;
-  /** Mutuelle d'entreprise obligatoire (depuis janvier 2016). */
+  /** Mandatory company mutuelle (health insurance) (since January 2016). */
   health_mandatory: boolean;
   employer_health_taxable: boolean;
   clarified: boolean;
@@ -2352,17 +2352,17 @@ export interface PayslipDraft {
   evidence: Record<string, string>;
   notes: string[];
   person_guessed: boolean;
-  /** Lu par reconnaissance de texte (scan ou photo). */
+  /** Read by text recognition (scan or photo). */
   ocr: boolean;
-  /** Nombre de montants principaux trouvés. */
+  /** Number of main amounts found. */
   found: number;
 }
-/** Bulletin lu dans un fichier, en attente de vérification (gardé dans le coffre). */
+/** Payslip read from a file, awaiting review (kept in the vault). */
 export interface QueuedPayslip {
   file: string;
   draft: PayslipDraft;
 }
-// ------------------------------------------------ revenus d'indépendant
+// ------------------------------------------------ self-employed income
 
 export type Regime = "micro_vente" | "micro_services" | "micro_bnc" | "micro_cipav" | "reel";
 export interface Activity {
@@ -2375,9 +2375,9 @@ export interface Activity {
   vat_liable: boolean;
   quarterly: boolean;
   started_on: string | null;
-  /** Taux de cotisations personnalisé (ACRE…), 0,128 = 12,8 %. */
+  /** Custom contribution rate (ACRE…), 0,128 = 12,8 %. */
   rate_override: number | null;
-  /** Au réel : charges en part du chiffre d'affaires. */
+  /** Actual-expenses regime (au réel): expenses as a share of revenue. */
   expense_rate: number | null;
   archived: boolean;
 }
@@ -2478,16 +2478,16 @@ export interface FreelanceOverview {
   links: { person_id: number; linked: boolean; manual_monthly_cents: number }[];
   persons: number[];
 }
-/** Document importé enregistré directement (récapitulatif de fin d'import). */
+/** Imported document saved directly (end-of-import summary). */
 export interface AutoSaved {
   id: number;
   file: string;
-  /** Mois du bulletin, numéro de la facture. */
+  /** Payslip month, invoice number. */
   key: string;
-  /** Employeur, client. */
+  /** Employer, client. */
   party: string;
   amount_cents: number;
-  /** Détails facultatifs absents, à compléter plus tard. */
+  /** Missing optional details, to complete later. */
   missing: string[];
 }
 
@@ -2496,7 +2496,7 @@ export interface QueueAdd {
   queue: QueuedPayslip[];
   added: number;
   already_queued: number;
-  /** Déjà enregistrés pour ce mois : pas remis dans la file. */
+  /** Already saved for this month: not put back in the queue. */
   already_saved: QueuedPayslip[];
 }
 export interface SalaryYear {
@@ -2521,7 +2521,7 @@ export interface SalaryYear {
   placed_cents: number;
   monthly_net_cents: number;
   tax_rate: number | null;
-  /** 2019 et après : impôt prélevé à la source. Avant, payé à part. */
+  /** 2019 and later: tax withheld at source. Before, paid separately. */
   withholding: boolean;
   net_to_gross: number | null;
   change: number | null;
@@ -2584,35 +2584,35 @@ export interface TaxEstimate {
   per_room_cents: number | null;
   withholding_rate: number | null;
   computed_parts: number;
-  /** Réductions et crédits d'impôt de l'avis (0 s'ils ne sont pas saisis). */
+  /** Tax reductions and credits from the notice (0 if not entered). */
   reductions_cents: number;
   credits_cents: number;
-  /** Impôt après réductions, 0 sous le seuil de 61 €. */
+  /** Tax after reductions, 0 below the 61 € threshold. */
   net_tax_cents: number;
 }
 export type PerVerdictKind = "interessant" | "neutre" | "pas_interessant" | "pas_maintenant" | "impot_nul" | "plafond_atteint" | "trop_age";
-/** Intérêt d'un versement PER (moteur unique salary::per). */
-/** Guide de la déclaration de revenus (moteur salary::declaration). */
+/** Benefit of a PER deposit (single engine salary::per). */
+/** Income tax return guide (salary::declaration engine). */
 export type DeclarationGroup = "oublier" | "gagner" | "verifier" | "regarder";
 export type DeclarationLink =
   | "payslips" | "freelance" | "plan" | "crypto_tax" | "accounts" | "realty"
   | "operations" | "family" | "tax_notice" | "passive" | "retirement";
-/** Lignes du guide alimentées par les opérations bancaires (identifiants des lignes). */
+/** Guide lines fed by bank transactions (line ids). */
 export type DeclarationBucket =
   | "dons" | "emploi_domicile" | "garde_enfant" | "pension_alimentaire" | "pension_recue" | "syndicat";
 export interface DeclarationOp {
   id: number;
   date: string;
   label: string;
-  /** Montant compté (part du périmètre), positif. */
+  /** Amount counted (scope share), positive. */
   amount_cents: number;
-  /** Mise dans cette ligne par l'utilisateur. */
+  /** Put in this line by the user. */
   by_user: boolean;
 }
 export interface DeclarationCorrection {
   op: DeclarationOp;
   detected: DeclarationBucket | null;
-  /** null = comptée nulle part. */
+  /** null = counted nowhere. */
   chosen: DeclarationBucket | null;
 }
 export interface DeclarationCase {
@@ -2635,7 +2635,7 @@ export interface DeclarationItem {
   link: DeclarationLink | null;
   done: boolean;
   uncertain: boolean;
-  /** Opérations comptées dans cette ligne (vide si la ligne ne vient pas des opérations). */
+  /** Transactions counted in this line (empty if the line doesn't come from transactions). */
   ops: DeclarationOp[];
 }
 export interface DeclarationGuide {
@@ -2646,7 +2646,7 @@ export interface DeclarationGuide {
   total_gain_cents: number;
   nothing_to_declare: string[];
   tax_known: boolean;
-  /** Opérations retirées d'une ligne ou mises dans une autre par l'utilisateur. */
+  /** Transactions removed from a line or put in another one by the user. */
   corrections: DeclarationCorrection[];
 }
 
@@ -2687,19 +2687,19 @@ export interface TaxNotice {
   credits_cents?: number | null;
 }
 export type ProjectKind = "voyage" | "voiture" | "apport" | "travaux" | "mariage" | "naissance" | "etudes" | "equipement" | "autre" | "provision";
-/** Vrai disponible (finance::Available). */
+/** True available cash (finance::Available). */
 export interface Available {
   balance_cents: number;
   provisions_cents: number;
   projects_cents: number;
-  /** Sorties prévues d'ici la fin du mois (opérations permanentes et régulières). */
+  /** Outflows expected by the end of the month (standing and regular transactions). */
   upcoming_out_cents: number;
-  /** Cotisations URSSAF déjà dues sur les factures encaissées. */
+  /** URSSAF contributions already due on paid invoices. */
   urssaf_cents: number;
   available_cents: number;
   all_provisions_cents: number;
 }
-/** Échéancier d'une opération permanente de sortie (projects::Schedule). */
+/** Schedule of an outgoing standing order (projects::Schedule). */
 export interface ProvisionSchedule {
   id: number;
   label: string;
@@ -2708,7 +2708,7 @@ export interface ProvisionSchedule {
   next_due: string | null;
   account_id: number | null;
 }
-/** Rythme d'une opération permanente. */
+/** Frequency of a standing order. */
 export type StandingFrequency = "mensuelle" | "bimestrielle" | "trimestrielle" | "semestrielle" | "annuelle";
 export const FREQUENCIES: { value: StandingFrequency; label: string; months: number }[] = [
   { value: "mensuelle", label: "Chaque mois", months: 1 },
@@ -2717,12 +2717,12 @@ export const FREQUENCIES: { value: StandingFrequency; label: string; months: num
   { value: "semestrielle", label: "Tous les 6 mois", months: 6 },
   { value: "annuelle", label: "Chaque année", months: 12 },
 ];
-/** Opération permanente (loyer le 5, assurance chaque trimestre…). */
+/** Standing order (rent on the 5th, insurance every quarter…). */
 export interface StandingOrder {
   id: number;
   account_id: number;
   label: string;
-  /** Signé : négatif = sortie. */
+  /** Signed: negative = outflow. */
   amount_cents: number;
   category: OpCategory | null;
   frequency: StandingFrequency;
@@ -2756,19 +2756,19 @@ export interface Project {
   target_cents: number;
   target_date: string | null;
   account_id: number | null;
-  /** Tout le compte est dédié au projet (sa valeur fait foi). */
+  /** The whole account is dedicated to the project (its value is authoritative). */
   whole_account: boolean;
-  /** Part réservée du compte, ou montant noté à la main sans compte. */
+  /** Reserved share of the account, or amount noted by hand without an account. */
   saved_cents: number;
-  /** Effort mensuel choisi ; null = celui qu'il faut pour tenir la date. */
+  /** Chosen monthly effort; null = the one needed to meet the date. */
   monthly_cents: number | null;
   person_id: number | null;
   note: string;
   created_on: string | null;
   done_on: string | null;
-  /** Dépense qui revient : tous les combien de mois (12 = chaque année). */
+  /** Recurring expense: every how many months (12 = every year). */
   period_months?: number;
-  /** Dépense qui revient : opération permanente qui fait foi (montant, rythme, échéance). */
+  /** Recurring expense: standing order that is authoritative (amount, frequency, due date). */
   standing_id?: number | null;
 }
 export type ProjectState = "atteint" | "a_l_heure" | "en_retard" | "depasse" | "sans_date" | "realise" | "provision" | "suspendue";
@@ -2798,7 +2798,7 @@ export interface ProjectsSummary {
   late: number;
   reserved_by_account: Record<string, number>;
   notes: ProjectNote[];
-  /** Dépenses qui reviennent : project.target_date = prochaine échéance, saved_cents = enveloppe. */
+  /** Recurring expenses: project.target_date = next due date, saved_cents = envelope. */
   provisions: ProjectStatus[];
   provisions_done: ProjectStatus[];
   provisions_monthly_cents: number;
@@ -2837,8 +2837,8 @@ export interface SalaryAdvice {
   per: PerAdvice | null;
 }
 export interface SalaryOverview {
-  /** Bulletins importés à qui il manque un détail facultatif, du plus récent au plus ancien. */
-  to_complete: { id: number; missing: string[]; /** Champs du formulaire (`health_cents`…), montrés en premier. */ fields: (keyof Payslip)[] }[];
+  /** Imported payslips missing an optional detail, from most recent to oldest. */
+  to_complete: { id: number; missing: string[]; /** Form fields (`health_cents`…), shown first. */ fields: (keyof Payslip)[] }[];
   report: SalaryReport;
   advice: SalaryAdvice;
   payslips: Payslip[];
@@ -2848,7 +2848,7 @@ export interface SalaryOverview {
   persons: number[];
 }
 
-/** Brouillon d'une action en plusieurs étapes, gardé chiffré dans le coffre. */
+/** Draft of a multi-step action, kept encrypted in the vault. */
 export interface Draft<T = unknown> {
   kind: string;
   title: string;
@@ -2856,17 +2856,17 @@ export interface Draft<T = unknown> {
   updated_at: string;
   data: T;
 }
-/** Un travail à reprendre (brouillon ou file à vérifier). */
+/** Work to resume (draft or review queue). */
 export interface PendingWork {
   kind: string;
   title: string;
   summary: string;
   updated_at: string;
-  /** Nombre d'éléments en attente (0 pour un brouillon). */
+  /** Number of pending items (0 for a draft). */
   count: number;
 }
 
-// ------------------------------------------------------------ coffre de documents et dossier pour mes proches
+// ------------------------------------------------------------ document vault and file for my relatives
 
 export type DocKind = "contrat" | "releve" | "pret" | "acte" | "testament" | "avis_impot" | "identite" | "assurance" | "facture" | "autre";
 export const DOC_KIND_LABELS: Record<DocKind, string> = {
@@ -2941,7 +2941,7 @@ export interface DossierInput {
 }
 export interface DossierMissing {
   text: string;
-  /** `contacts`, `wishes:<champ>`, `clause:<compte>`, `documents`, `seal`. */
+  /** `contacts`, `wishes:<field>`, `clause:<account>`, `documents`, `seal`. */
   action: string;
 }
 export interface DossierSummary {
@@ -2970,7 +2970,7 @@ export interface SealedDossier {
 
 export const docsApi = {
   list: () => invoke<DocumentInfo[]>("documents_list"),
-  /** Le fichier passe en binaire brut (pas en JSON), sa description dans un en-tête. */
+  /** The file goes as raw binary (not JSON), its description in a header. */
   add: async (file: File, accountId: number | null, kind?: DocKind) => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const meta = { file_name: file.name, mime: file.type || null, account_id: accountId, title: "", kind: kind ?? null };
@@ -2986,19 +2986,19 @@ export const docsApi = {
   seal: (password: string, withDocuments: boolean) => invoke<SealedDossier>("dossier_seal", { request: { password, withDocuments } }),
 };
 
-/** « 1,2 Mo », « 34 ko ». */
+/** "1,2 Mo", "34 ko". */
 export function fileSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo`;
   return `${Math.max(1, Math.ceil(bytes / 1024))} ko`;
 }
 
-// ---- Assistant IA local (facultatif) ----
+// ---- Local AI assistant (optional) ----
 
 export type AssistantEngine = "ollama" | "open_ai" | "claude_code" | "codex";
-/** Claude ou ChatGPT avec le compte de l'utilisateur (programme officiel installé). */
+/** Claude or ChatGPT with the user's account (official program installed). */
 export const isCloudEngine = (e: AssistantEngine | undefined | null) => e === "claude_code" || e === "codex";
 
-/** Claude Code ou Codex sur cet ordinateur. */
+/** Claude Code or Codex on this computer. */
 export interface AssistantAccount {
   kind: AssistantEngine;
   installed: boolean;
@@ -3019,7 +3019,7 @@ export interface AssistantModel {
   name: string;
   size_bytes: number | null;
   parameter_size: string | null;
-  /** Sait appeler des outils ; null quand le moteur ne le dit pas. */
+  /** Can call tools; null when the engine doesn't say. */
   tools: boolean | null;
 }
 
@@ -3027,7 +3027,7 @@ export interface AssistantFound {
   kind: AssistantEngine;
   url: string;
   version: string | null;
-  /** Nom de l'appli d'après son adresse habituelle (« LM Studio », « Jan »…). */
+  /** App name based on its usual address ("LM Studio", "Jan"…). */
   app: string;
   models: AssistantModel[];
 }
@@ -3043,7 +3043,7 @@ export interface AssistantSource {
 export interface AssistantAnswer {
   text: string;
   sources: AssistantSource[];
-  /** Nombres de la réponse introuvables dans les données lues. */
+  /** Numbers in the answer not found in the data read. */
   unverified: string[];
   no_data: boolean;
   seconds: number;
@@ -3059,13 +3059,13 @@ export const assistantApi = {
   save: (settings: AssistantSettings) => invoke<void>("assistant_save", { settings }),
   detect: () => invoke<AssistantFound[]>("assistant_detect"),
   ask: (question: string, history: AssistantTurn[]) => invoke<AssistantAnswer>("assistant_ask", { question, history }),
-  /** Vérifie l'installation et la connexion, sans rien demander au modèle. */
+  /** Checks the installation and the connection, without asking the model anything. */
   accounts: () => invoke<AssistantAccount[]>("assistant_accounts"),
-  /** Bouton « Tester » : une question minuscule, sans aucune donnée. */
+  /** "Tester" button: a tiny question, with no data at all. */
   test: (kind: AssistantEngine, model: string) => invoke<{ text: string; seconds: number }>("assistant_test", { kind, model }),
 };
 
-// ------------------------------------------------------------ bilan patrimonial (PDF)
+// ------------------------------------------------------------ net worth report (bilan patrimonial, PDF)
 
 export type BilanAudience = "banque" | "notaire" | "conseiller" | "moi";
 export interface BilanSections {
@@ -3116,7 +3116,7 @@ export interface BilanFile {
   bytes: number;
 }
 
-/** Rubriques par défaut selon le destinataire (même règle que le cœur, `Audience::defaults`). */
+/** Default sections depending on the recipient (same rule as the core, `Audience::defaults`). */
 export const BILAN_DEFAULTS: Record<BilanAudience, BilanSections> = {
   banque: { family: true, budget: true, transmission: false, positions: false, history: false },
   notaire: { family: true, budget: false, transmission: true, positions: false, history: false },

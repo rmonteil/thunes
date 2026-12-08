@@ -1,10 +1,10 @@
-// Dates saisies à la française (jj/mm/aaaa), indépendamment de la langue du système :
-// les champs de date natifs affichaient « 09/21/2012 » sous une locale anglaise.
+// Dates entered French-style (dd/mm/yyyy), regardless of the system language:
+// native date fields displayed "09/21/2012" under an English locale.
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const isoOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-/** « 2012-09-21 » → « 21/09/2012 » ; vide si absent ou illisible. */
+/** "2012-09-21" → "21/09/2012"; empty if missing or unreadable. */
 export function frDate(iso: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? "");
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
@@ -18,9 +18,9 @@ const MONTHS: [RegExp, number][] = [
 export type DateParse = { iso: string } | { error: string } | null;
 
 /**
- * Lit une date tapée librement : « 21/09/2012 », « 21-9-12 », « 21.09.2012 », « 21092012 »,
- * « 5/12 » (année en cours), « 5 déc. 2026 », « 2012-09-21 », « aujourd'hui », « hier ».
- * Null si le champ est vide, sinon la date ISO ou un message d'erreur.
+ * Parses a freely typed date: "21/09/2012", "21-9-12", "21.09.2012", "21092012",
+ * "5/12" (current year), "5 déc. 2026", "2012-09-21", "aujourd'hui" (today), "hier" (yesterday).
+ * Null if the field is empty, otherwise the ISO date or an error message.
  */
 export function parseFrDate(input: string, now = new Date()): DateParse {
   const s = input.trim().toLowerCase().replace(/\s+/g, " ");
@@ -58,7 +58,7 @@ export function parseFrDate(input: string, now = new Date()): DateParse {
   return { iso: isoOf(date) };
 }
 
-/** Contrôle des bornes ; message en français ou null. */
+/** Bounds check; message in French or null. */
 export function boundsError(iso: string, min?: string | null, max?: string | null, today = isoOf(new Date())): string | null {
   if (max && iso > max) return max === today ? "Cette date est dans le futur." : `La date doit être au plus tard le ${frDate(max)}.`;
   if (min && iso < min) return min === today ? "Cette date est déjà passée." : `La date doit être au plus tôt le ${frDate(min)}.`;
@@ -67,7 +67,7 @@ export function boundsError(iso: string, min?: string | null, max?: string | nul
 
 export const MONTH_NAMES = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 
-/** Grille d'un mois, semaines commençant le lundi : null pour les cases vides. */
+/** Grid of a month, weeks starting on Monday: null for empty cells. */
 export function monthGrid(year: number, month0: number): (string | null)[] {
   const first = new Date(year, month0, 1);
   const lead = (first.getDay() + 6) % 7;

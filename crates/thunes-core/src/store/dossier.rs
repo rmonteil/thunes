@@ -1,4 +1,4 @@
-//! Rassemble le « Dossier pour mes proches » à partir du coffre.
+//! Assembles the « Dossier pour mes proches » (file for my loved ones) from the vault.
 
 use std::collections::HashMap;
 
@@ -16,7 +16,7 @@ use crate::people::{Owner, Person, Relation, Right};
 use crate::realestate::Usage;
 
 const KEY: &str = "dossier";
-/// Au-delà, on rappelle de refaire le fichier pour les proches.
+/// Beyond this, remind the user to regenerate the file for their loved ones.
 const STALE_DAYS: i64 = 365;
 
 pub(super) fn relation_label(r: Relation) -> &'static str {
@@ -120,7 +120,7 @@ impl Store {
     }
 
     pub fn save_dossier_input(&self, input: &DossierInput) -> Result<DossierInput> {
-        // La date du dernier fichier chiffré n'est posée que par `seal_dossier`.
+        // The date of the last encrypted file is only set by `seal_dossier`.
         let mut clean = input.clone().cleaned();
         clean.sealed_on = self.dossier_input()?.sealed_on;
         let json = serde_json::to_string(&clean).map_err(|e| Error::Invalid(e.to_string()))?;
@@ -128,7 +128,7 @@ impl Store {
         Ok(clean)
     }
 
-    /// Le dossier tel que les proches le liront, avec ce qui lui manque.
+    /// The file as the loved ones will read it, with what it is missing.
     pub fn dossier(&self, today: NaiveDate) -> Result<Dossier> {
         let input = self.dossier_input()?;
         let persons: Vec<Person> = self.list_persons()?;
@@ -306,7 +306,7 @@ impl Store {
                 .cmp(&b.institution.to_lowercase())
                 .then(a.name.cmp(&b.name))
         });
-        // Documents d'un compte archivé : avec les papiers personnels, pour ne rien perdre.
+        // Documents of an archived account: with the personal papers, so nothing is lost.
         for (_, d) in by_account {
             personal.extend(d);
         }
@@ -344,7 +344,7 @@ impl Store {
             })
             .collect();
 
-        // Ce qui manque, du plus utile au moins utile.
+        // What is missing, from most to least useful.
         use crate::dossier::ContactRole;
         if !input
             .contacts
@@ -405,9 +405,9 @@ impl Store {
         })
     }
 
-    /// Le fichier chiffré pour les proches (une page HTML autonome), avec les
-    /// documents joints s'ils ne dépassent pas la limite. Renvoie aussi le nombre
-    /// de documents joints.
+    /// The encrypted file for the loved ones (a self-contained HTML page), with the
+    /// attached documents if they don't exceed the limit. Also returns the number
+    /// of attached documents.
     pub fn seal_dossier(
         &self,
         today: NaiveDate,
@@ -537,7 +537,7 @@ mod tests {
                 ..Default::default()
             },
             password_hint: "".into(),
-            sealed_on: Some(NaiveDate::MIN), // ignoré : posé seulement à la création du fichier
+            sealed_on: Some(NaiveDate::MIN), // ignored: only set when the file is created
         })
         .unwrap();
         let input = s.dossier_input().unwrap();

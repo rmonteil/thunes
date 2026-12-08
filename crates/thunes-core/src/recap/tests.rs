@@ -24,15 +24,15 @@ fn row(id: i64, date: &str, label: &str, amount: Cents, cat: Option<OpCategory>)
     }
 }
 
-const COURSES: Option<OpCategory> = Some(OpCategory::Depense(ExpenseKind::Alimentation));
-const LOYER: Option<OpCategory> = Some(OpCategory::Depense(ExpenseKind::Logement));
+const GROCERIES: Option<OpCategory> = Some(OpCategory::Depense(ExpenseKind::Alimentation));
+const RENT: Option<OpCategory> = Some(OpCategory::Depense(ExpenseKind::Logement));
 const TRAIN: Option<OpCategory> = Some(OpCategory::Depense(ExpenseKind::Transport));
-const SALAIRE: Option<OpCategory> = Some(OpCategory::Revenu(
+const SALARY: Option<OpCategory> = Some(OpCategory::Revenu(
     crate::finance::profile::IncomeKind::Salaire,
 ));
 
-/// Août à octobre : 3 000 € de salaire, 900 € de loyer, 400 € de courses, 50 € de train.
-/// Novembre : courses à 700 €, train à 200 €, un achat jamais vu de 600 €.
+/// August to October: €3,000 salary, €900 rent, €400 groceries, €50 train.
+/// November: groceries at €700, train at €200, a never-seen €600 purchase.
 fn rows() -> Vec<OperationRow> {
     let mut v = vec![];
     let mut id = 0;
@@ -45,15 +45,15 @@ fn rows() -> Vec<OperationRow> {
             &format!("2026-{m}-01"),
             "VIR SALAIRE ACME",
             3000_00,
-            SALAIRE,
+            SALARY,
         );
-        push(&format!("2026-{m}-03"), "PRLV LOYER", -900_00, LOYER);
-        push(&format!("2026-{m}-10"), "CARREFOUR", -400_00, COURSES);
+        push(&format!("2026-{m}-03"), "PRLV LOYER", -900_00, RENT);
+        push(&format!("2026-{m}-10"), "CARREFOUR", -400_00, GROCERIES);
         push(&format!("2026-{m}-15"), "SNCF", -50_00, TRAIN);
     }
-    push("2026-11-01", "VIR SALAIRE ACME", 3000_00, SALAIRE);
-    push("2026-11-03", "PRLV LOYER", -900_00, LOYER);
-    push("2026-11-10", "CARREFOUR", -700_00, COURSES);
+    push("2026-11-01", "VIR SALAIRE ACME", 3000_00, SALARY);
+    push("2026-11-03", "PRLV LOYER", -900_00, RENT);
+    push("2026-11-10", "CARREFOUR", -700_00, GROCERIES);
     push("2026-11-15", "SNCF", -200_00, TRAIN);
     push(
         "2026-11-20",
@@ -61,7 +61,7 @@ fn rows() -> Vec<OperationRow> {
         -600_00,
         Some(OpCategory::Depense(ExpenseKind::Shopping)),
     );
-    push("2026-12-02", "CARREFOUR", -80_00, COURSES);
+    push("2026-12-02", "CARREFOUR", -80_00, GROCERIES);
     v
 }
 
@@ -96,7 +96,7 @@ fn run(
 }
 
 #[test]
-fn flux_du_mois_compares_au_mois_precedent_et_a_la_moyenne() {
+fn month_flows_compared_with_previous_month_and_average() {
     let r = run(&rows(), &[], None);
     assert_eq!(r.month, "2026-11");
     assert_eq!(r.label, "novembre 2026");
@@ -109,34 +109,34 @@ fn flux_du_mois_compares_au_mois_precedent_et_a_la_moyenne() {
     assert_eq!(f.previous.as_ref().unwrap().expense_cents, 1350_00);
     assert_eq!(f.average.as_ref().unwrap().expense_cents, 1350_00);
     assert_eq!(f.average_months, 3);
-    // L'opération de décembre n'entre pas dans novembre.
+    // The December operation is not counted in November.
     assert!(r.has_history);
 }
 
 #[test]
-fn postes_et_depenses_inhabituels() {
+fn unusual_categories_and_expenses() {
     let r = run(&rows(), &[], None);
-    let courses = r
+    let groceries = r
         .expenses
         .iter()
         .find(|l| l.key == "depense:alimentation")
         .unwrap();
-    assert_eq!(courses.amount_cents, 700_00);
-    assert_eq!(courses.average_cents, Some(400_00));
-    assert!(courses.unusual);
-    let loyer = r
+    assert_eq!(groceries.amount_cents, 700_00);
+    assert_eq!(groceries.average_cents, Some(400_00));
+    assert!(groceries.unusual);
+    let rent = r
         .expenses
         .iter()
         .find(|l| l.key == "depense:logement")
         .unwrap();
-    assert!(!loyer.unusual);
-    // Train : 200 € au lieu de 50 € ; achat jamais vu de 600 €.
+    assert!(!rent.unusual);
+    // Train: €200 instead of €50; never-seen €600 purchase.
     let ops: Vec<(&str, Cents, Option<Cents>)> = r
         .unusual_ops
         .iter()
         .map(|o| (o.label.as_str(), o.amount_cents, o.usual_cents))
         .collect();
-    // Courses à 700 € au lieu de 400 € : moins du double, le poste suffit.
+    // Groceries at €700 instead of €400: less than double, the category flag is enough.
     assert_eq!(
         ops,
         [
@@ -167,7 +167,7 @@ fn postes_et_depenses_inhabituels() {
 }
 
 #[test]
-fn sans_historique_rien_n_est_inhabituel() {
+fn without_history_nothing_is_unusual() {
     let only_nov: Vec<OperationRow> = rows()
         .into_iter()
         .filter(|r| r.date >= d("2026-11-01"))
@@ -180,7 +180,7 @@ fn sans_historique_rien_n_est_inhabituel() {
 }
 
 #[test]
-fn patrimoine_separe_epargne_et_marches() {
+fn net_worth_splits_savings_and_markets() {
     let r = run(&rows(), &[], Some(450_00));
     let w = r.worth.unwrap();
     assert_eq!(w.delta_cents, 600_00);
@@ -196,7 +196,7 @@ fn patrimoine_separe_epargne_et_marches() {
 }
 
 #[test]
-fn budget_prevu_contre_reel() {
+fn planned_vs_actual_budget() {
     let planned = [
         KindAmount {
             kind: ExpenseKind::Alimentation,
@@ -221,7 +221,7 @@ fn budget_prevu_contre_reel() {
 }
 
 #[test]
-fn mois_en_cours_partiel() {
+fn partial_current_month() {
     let w = weights();
     let rows = rows();
     let r = recap(&Inputs {
@@ -247,7 +247,7 @@ fn mois_en_cours_partiel() {
 }
 
 #[test]
-fn revenus_par_poste() {
+fn income_by_category() {
     let r = run(&rows(), &[], None);
     assert_eq!(r.incomes.len(), 1);
     assert_eq!(r.incomes[0].key, "revenu:salaire");
@@ -255,10 +255,10 @@ fn revenus_par_poste() {
 }
 
 #[test]
-fn une_operation_ventilee_compte_par_parts() {
+fn split_operation_counts_by_piece() {
     use crate::finance::split::SplitPart;
     let mut v = rows();
-    // 600 € ventilés : 500 € d'électroménager, 100 € de courses.
+    // €600 split: €500 of appliances, €100 of groceries.
     let big = v
         .iter_mut()
         .find(|r| r.label == "MAGASIN ELECTROMENAGER")
@@ -290,7 +290,7 @@ fn une_operation_ventilee_compte_par_parts() {
 }
 
 #[test]
-fn noms_de_mois() {
+fn month_names() {
     assert_eq!(of_month(d("2026-10-01")), "d'octobre");
     assert_eq!(of_month(d("2026-11-01")), "de novembre");
     assert_eq!(default_month(d("2026-01-03")), d("2025-12-01"));

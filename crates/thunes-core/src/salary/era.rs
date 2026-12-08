@@ -1,27 +1,27 @@
-//! Règles du bulletin de paie selon son époque.
+//! Payslip rules by era.
 //!
-//! Un bulletin de 2012 ne se lit pas comme un bulletin de 2026 : pas de
-//! prélèvement à la source avant 2019 (donc ni « net avant impôt » ni impôt
-//! retenu), mutuelle d'entreprise facultative avant 2016, cotisations
-//! salariales chômage et maladie jusqu'en 2018… Ce module est la source unique
-//! de ces dates : contrôles, lecture des PDF et formulaire s'en servent pour ne
-//! pas réclamer un montant qui n'existait pas.
+//! A 2012 payslip doesn't read like a 2026 one: no withholding tax
+//! (prélèvement à la source) before 2019 (so neither "net avant impôt" nor tax
+//! withheld), optional company health insurance before 2016, employee
+//! unemployment and health contributions until 2018… This module is the single
+//! source of these dates: checks, PDF parsing and the form use it so as not to
+//! ask for an amount that didn't exist.
 //!
-//! Sources : loi de finances 2017 (prélèvement à la source au 1er janvier 2019),
-//! loi 2013-504 (ANI, complémentaire santé obligatoire au 1er janvier 2016),
-//! loi de finances 2014 (part patronale de la mutuelle imposable sur les
-//! revenus 2013), décret 2016-190 (bulletin clarifié : 2017 dès 300 salariés,
-//! 2018 pour tous), loi de financement de la sécurité sociale 2018 (CSG
-//! +1,7 point, cotisations salariales maladie et chômage supprimées en janvier
-//! et octobre 2018), loi TEPA (heures supplémentaires exonérées d'octobre 2007
-//! à août 2012), loi 2018-1213 (exonération rétablie en janvier 2019, 5 000 €
-//! par an, 7 500 € depuis 2022), décret 2022-1388 (montant net social au
-//! 1er juillet 2023), arrêté du 11 août 2025 (bulletin simplifié obligatoire au
-//! 1er janvier 2027).
+//! Sources: 2017 finance act (withholding tax from 1 January 2019),
+//! loi 2013-504 (ANI, mandatory supplementary health insurance from 1 January 2016),
+//! 2014 finance act (employer share of health insurance taxable from 2013
+//! income), décret 2016-190 (clarified payslip: 2017 from 300 employees,
+//! 2018 for all), 2018 social security financing act (CSG
+//! +1.7 points, employee health and unemployment contributions removed in January
+//! and October 2018), loi TEPA (overtime exempt from October 2007
+//! to August 2012), loi 2018-1213 (exemption restored in January 2019, €5,000
+//! per year, €7,500 since 2022), décret 2022-1388 (montant net social from
+//! 1 July 2023), arrêté of 11 August 2025 (simplified payslip mandatory from
+//! 1 January 2027).
 
 use serde::Serialize;
 
-/// Premier mois de chaque règle (« AAAA-MM »).
+/// First month of each rule ("YYYY-MM").
 pub const PAS_FROM: &str = "2019-01";
 pub const HEALTH_MANDATORY_FROM: &str = "2016-01";
 pub const EMPLOYER_HEALTH_TAXABLE_FROM: &str = "2013-01";
@@ -29,33 +29,33 @@ pub const CLARIFIED_FROM: &str = "2018-01";
 pub const NET_SOCIAL_FROM: &str = "2023-07";
 pub const SIMPLIFIED_FROM: &str = "2027-01";
 
-/// Un repère réglementaire utile pour lire ce bulletin.
+/// A regulatory landmark useful for reading this payslip.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct EraFact {
     pub title: String,
     pub text: String,
 }
 
-/// Ce qui figure (ou non) sur un bulletin du mois donné.
+/// What appears (or not) on a payslip for the given month.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct PayslipEra {
     pub month: String,
-    /// Impôt sur le revenu prélevé à la source (depuis janvier 2019). Avant,
-    /// l'impôt se payait à part : ni impôt ni « net avant impôt » sur le bulletin.
+    /// Income tax withheld at source (since January 2019). Before that,
+    /// tax was paid separately: neither tax nor "net avant impôt" on the payslip.
     pub withholding: bool,
-    /// Complémentaire santé d'entreprise obligatoire (depuis janvier 2016).
+    /// Mandatory company supplementary health insurance (since January 2016).
     pub health_mandatory: bool,
-    /// Part patronale de la mutuelle ajoutée au net imposable (depuis 2013).
+    /// Employer share of health insurance added to taxable net (since 2013).
     pub employer_health_taxable: bool,
-    /// Modèle clarifié (2017 dans les grandes entreprises, 2018 pour tous).
+    /// Clarified layout (2017 in large companies, 2018 for all).
     pub clarified: bool,
-    /// « Montant net social » imprimé (depuis juillet 2023).
+    /// "Montant net social" printed (since July 2023).
     pub net_social: bool,
-    /// Heures supplémentaires exonérées d'impôt ce mois-là.
+    /// Overtime exempt from tax that month.
     pub overtime_exempt: bool,
-    /// Libellés à afficher pour ce mois.
+    /// Labels to display for this month.
     pub net_paid_label: String,
-    /// Repères à connaître pour lire ce bulletin, du plus utile au moins utile.
+    /// Landmarks to know to read this payslip, most useful first.
     pub facts: Vec<EraFact>,
 }
 
@@ -66,13 +66,13 @@ fn fact(title: &str, text: &str) -> EraFact {
     }
 }
 
-/// Le prélèvement à la source s'applique-t-il à ce mois ? Un mois illisible
-/// est traité comme récent (règles actuelles).
+/// Does withholding tax apply to this month? An unreadable month
+/// is treated as recent (current rules).
 pub fn withholding(month: &str) -> bool {
     month.len() < 7 || month >= PAS_FROM
 }
 
-/// Les règles du bulletin d'un mois « AAAA-MM ».
+/// Payslip rules for a "YYYY-MM" month.
 pub fn of(month: &str) -> PayslipEra {
     let m = if month.len() >= 7 {
         &month[..7]
@@ -197,7 +197,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dates_cles() {
+    fn key_dates() {
         let e = of("2012-05");
         assert!(
             !e.withholding
@@ -224,7 +224,7 @@ mod tests {
         assert!(e.withholding && e.clarified && e.overtime_exempt && !e.net_social);
         assert!(of("2023-07").net_social);
         assert!(!of("2023-06").net_social);
-        // Mois inconnu : règles actuelles.
+        // Unknown month: current rules.
         assert!(of("").withholding);
         assert!(withholding("") && !withholding("2018-12") && withholding("2019-01"));
     }

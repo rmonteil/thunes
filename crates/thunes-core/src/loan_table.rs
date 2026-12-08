@@ -1,11 +1,11 @@
-//! Lecture du tableau d'amortissement fourni par la banque (PDF, CSV ou texte).
+//! Reading the amortization schedule supplied by the bank (PDF, CSV or text).
 //!
-//! Les tableaux varient d'une banque à l'autre (ordre des colonnes, assurance
-//! présente ou non, capital restant dû avant ou après l'échéance). On ne se fie
-//! pas aux en-têtes seuls : on cherche la paire de colonnes qui vérifie
-//! « restant dû précédent − capital remboursé = restant dû », puis la colonne
-//! des intérêts (proportionnelle au restant dû) et celle de l'assurance.
-//! Le résultat est toujours montré à l'utilisateur avant d'être enregistré.
+//! Schedules vary from bank to bank (column order, insurance present or not,
+//! outstanding principal before or after the instalment). Headers alone are not
+//! trusted: we look for the pair of columns satisfying
+//! "previous outstanding − principal repaid = outstanding", then the interest column
+//! (proportional to the outstanding balance) and the insurance column.
+//! The result is always shown to the user before being saved.
 
 use chrono::{Datelike, Months, NaiveDate};
 use serde::Serialize;
@@ -15,24 +15,24 @@ use crate::import::text::{decode, find_amounts, find_dates, normalize, parse_amo
 use crate::loan::{Deferral, Insurance, InsuranceBase, ScheduleRow};
 use crate::model::Cents;
 
-/// Tableau lu, avec ce qu'on en déduit sur le prêt.
+/// Parsed schedule, with what can be inferred about the loan.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ParsedTable {
     pub rows: Vec<ScheduleRow>,
-    /// Les lignes portaient leur date ; sinon elles sont datées à partir de
-    /// la 1re échéance donnée.
+    /// The rows carried their date; otherwise they are dated from the given
+    /// 1st instalment.
     pub dates_found: bool,
-    /// Colonnes reconnues, dans l'ordre du fichier (« capital », « intérêts »…).
+    /// Recognized columns, in file order ("capital", "intérêts"…).
     pub columns: Vec<String>,
-    /// Lignes avec des montants mais non reprises (totaux, en-têtes, lignes coupées).
+    /// Lines with amounts that were not kept (totals, headers, split lines).
     pub skipped_lines: u32,
-    /// Incohérences relevées : à vérifier avant d'accepter.
+    /// Inconsistencies found: to check before accepting.
     pub anomalies: Vec<String>,
     pub amount_cents: Cents,
     pub months: u32,
     pub first_due: NaiveDate,
     pub last_due: NaiveDate,
-    /// Taux nominal déduit des intérêts.
+    /// Nominal rate inferred from the interest.
     pub rate_pct: Option<f64>,
     pub insurance: Option<Insurance>,
     pub deferral: Deferral,
@@ -41,15 +41,15 @@ pub struct ParsedTable {
     pub total_insurance_cents: Cents,
 }
 
-/// Une ligne du fichier qui contient des montants.
+/// A line of the file that contains amounts.
 struct RawLine {
     date: Option<NaiveDate>,
-    /// Position horizontale (ou numéro de colonne) et montant.
+    /// Horizontal position (or column number) and amount.
     amounts: Vec<(f64, Cents)>,
     text: String,
 }
 
-/// En-tête : position et intitulé normalisé.
+/// Header: position and normalized title.
 type Header = Vec<(f64, String)>;
 
 fn pdf_lines(bytes: &[u8]) -> Result<(Vec<RawLine>, Header)> {
@@ -104,9 +104,9 @@ fn pdf_lines(bytes: &[u8]) -> Result<(Vec<RawLine>, Header)> {
 fn text_lines(bytes: &[u8]) -> (Vec<RawLine>, Header) {
     let content = decode(bytes);
     let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
-    // Séparateur : celui qui découpe le plus de lignes en au moins 3 cellules.
-    // La virgule est le séparateur décimal français : pas un séparateur de colonnes
-    // si les lignes contiennent déjà des montants « 1 234,56 ».
+    // Delimiter: the one that splits the most lines into at least 3 cells.
+    // The comma is the French decimal separator: not a column delimiter if the
+    // lines already contain amounts like "1 234,56".
     let comma_decimals =
         lines.iter().filter(|l| find_amounts(l).len() >= 2).count() * 2 >= lines.len();
     let delim = [';', '\t', ',', '|']
@@ -212,8 +212,8 @@ fn header_role(h: &str) -> Option<Role> {
     }
 }
 
-/// Lit un tableau d'amortissement. `fallback_first_due` date les lignes si le
-/// fichier ne porte pas de dates.
+/// Reads an amortization schedule. `fallback_first_due` dates the rows if the
+/// file has no dates.
 pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Result<ParsedTable> {
     let is_pdf = bytes.starts_with(b"%PDF") || file_name.to_lowercase().ends_with(".pdf");
     let (lines, header) = if is_pdf {
@@ -226,7 +226,7 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
             "Je ne reconnais pas de tableau d'amortissement dans ce fichier : il faut au moins les colonnes « capital amorti » et « capital restant dû ».".into(),
         )
     };
-    // Totaux et lignes à un seul montant écartés.
+    // Totals and single-amount lines are discarded.
     let data: Vec<&RawLine> = lines
         .iter()
         .filter(|l| l.amounts.len() >= 2 && !l.text.contains("total"))
@@ -234,7 +234,7 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
     if data.len() < 3 {
         return Err(not_found());
     }
-    // Colonnes : nombre de montants le plus fréquent, positions moyennes.
+    // Columns: most frequent number of amounts, average positions.
     let mut counts = std::collections::BTreeMap::new();
     for l in &data {
         *counts.entry(l.amounts.len()).or_insert(0) += 1;
@@ -258,7 +258,7 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
     };
     let mut skipped = (lines.len() - data.len()) as u32;
     let mut matrix: Vec<(Option<NaiveDate>, Vec<Cents>)> = vec![];
-    // Si la plupart des lignes sont datées, une ligne sans date n'est pas une échéance.
+    // If most lines are dated, an undated line is not an instalment.
     let dated = data.iter().filter(|l| l.date.is_some()).count() * 2 > data.len();
     for l in &data {
         if l.amounts.len() > k || l.amounts.len() + 2 < k || (dated && l.date.is_none()) {
@@ -275,8 +275,8 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
     let col = |j: usize| -> Vec<Cents> { matrix.iter().map(|r| r.1[j]).collect() };
     let cols: Vec<Vec<Cents>> = (0..k).map(col).collect();
 
-    // 1. Capital remboursé et restant dû : la paire qui enchaîne le mieux.
-    //    offset 0 : restant dû après l'échéance ; 1 : avant l'échéance.
+    // 1. Principal repaid and outstanding: the pair that chains best.
+    //    offset 0: outstanding after the instalment; 1: before the instalment.
     let chain = |p: &[Cents], c: &[Cents], offset: usize| -> f64 {
         let ok = (1..n)
             .filter(|&i| {
@@ -339,7 +339,7 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
         })
         .collect();
 
-    // 2. Intérêts, assurance et mensualité parmi les autres colonnes.
+    // 2. Interest, insurance and monthly payment among the other columns.
     let rest: Vec<usize> = (0..k).filter(|j| *j != p && *j != c).collect();
     let near = |a: Cents, b: Cents| (a - b).abs() <= 2;
     let fits = |t: usize, parts: &[usize]| -> f64 {
@@ -362,7 +362,7 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
         .copied()
         .find(|j| header_roles[*j] == Some(Role::Insurance));
     let mut totals: Vec<usize> = vec![];
-    // Une colonne « échéance » égale à capital + autres colonnes identifie celles-ci.
+    // An "échéance" (instalment) column equal to principal + other columns identifies those.
     let mut found_total: Option<(usize, Vec<usize>)> = None;
     for &t in &rest {
         let others: Vec<usize> = rest.iter().copied().filter(|j| *j != t).collect();
@@ -401,7 +401,7 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
             insurance = sorted.get(1).copied();
         }
     } else if interest.is_none() {
-        // Sans colonne « échéance » : les intérêts sont proportionnels au restant dû.
+        // Without an "échéance" column: interest is proportional to the outstanding balance.
         let ratio = |j: usize| -> Option<f64> {
             let v: Vec<f64> = (0..n)
                 .filter(|&i| before[i] > 0 && cols[j][i] > 0)
@@ -424,7 +424,7 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
     let interest_col = interest.map_or(&zero, |j| &cols[j]);
     let insurance_col = insurance.map_or(&zero, |j| &cols[j]);
 
-    // 3. Lignes, datées.
+    // 3. Rows, dated.
     let dates_found = matrix.iter().filter(|r| r.0.is_some()).count() * 10 >= n * 9;
     let mut rows = Vec::with_capacity(n);
     let mut anomalies = vec![];
@@ -441,7 +441,7 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
         };
         let grew = remaining_after[i] - before[i];
         let (pr, payment) = if principal[i] == 0 && grew > 0 {
-            // Différé total : intérêts capitalisés.
+            // Total deferral: capitalized interest.
             (-grew, 0)
         } else {
             (principal[i], principal[i] + interest_col[i])
@@ -491,7 +491,7 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
         ));
     }
 
-    // 4. Caractéristiques déduites.
+    // 4. Inferred characteristics.
     let rate = {
         let v: Vec<f64> = (0..n)
             .filter(|&i| before[i] > 0 && interest_col[i] > 0)
@@ -524,7 +524,7 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
                 .collect();
             Insurance {
                 rate_pct: (median(v) * 1000.0).round() / 1000.0,
-                base: InsuranceBase::Restant,
+                base: InsuranceBase::Remaining,
                 monthly_cents: None,
                 borrowers: vec![],
             }
@@ -532,9 +532,9 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
     });
     let deferral_months = rows.iter().take_while(|r| r.principal_cents <= 0).count() as u32;
     let deferral = match rows.first() {
-        _ if deferral_months == 0 || deferral_months as usize == rows.len() => Deferral::Aucun,
+        _ if deferral_months == 0 || deferral_months as usize == rows.len() => Deferral::None,
         Some(r) if r.principal_cents < 0 || r.payment_cents == 0 => Deferral::Total,
-        _ => Deferral::Partiel,
+        _ => Deferral::Partial,
     };
     let mut columns: Vec<(usize, &str)> = vec![
         (p, "capital remboursé"),
@@ -572,7 +572,7 @@ pub fn parse(file_name: &str, bytes: &[u8], fallback_first_due: NaiveDate) -> Re
         rate_pct: rate,
         insurance: insurance_guess,
         deferral,
-        deferral_months: if deferral == Deferral::Aucun {
+        deferral_months: if deferral == Deferral::None {
             0
         } else {
             deferral_months
@@ -605,12 +605,12 @@ fn euros(c: Cents) -> String {
     format!("{}{grouped},{dec} €", if c < 0 { "-" } else { "" })
 }
 
-/// Date de 1re échéance par défaut : un mois après le déblocage.
+/// Default 1st instalment date: one month after disbursement.
 pub fn default_first_due(start: NaiveDate) -> NaiveDate {
     start.checked_add_months(Months::new(1)).unwrap_or(start)
 }
 
-/// Mois entre deux dates (pour comparer des tableaux).
+/// Months between two dates (to compare schedules).
 pub fn months_between(a: NaiveDate, b: NaiveDate) -> i32 {
     (b.year() - a.year()) * 12 + b.month() as i32 - a.month() as i32
 }
@@ -680,16 +680,16 @@ mod tests {
     #[test]
     fn reads_text_without_headers_nor_dates() {
         let mut l = Loan::simple(80_000_00, 1.0, 60, d("2024-01-10"));
-        l.deferral = Deferral::Partiel;
+        l.deferral = Deferral::Partial;
         l.deferral_months = 6;
         l.insurance = Some(Insurance {
             rate_pct: 0.4,
-            base: InsuranceBase::Restant,
+            base: InsuranceBase::Remaining,
             monthly_cents: None,
             borrowers: vec![],
         });
         let rows = l.schedule();
-        // ordre inhabituel, restant dû AVANT l'échéance, séparé par des espaces
+        // unusual order, outstanding BEFORE the instalment, space-separated
         let mut txt = String::new();
         let mut before = 80_000_00;
         for r in &rows {
@@ -712,9 +712,9 @@ mod tests {
         );
         assert_eq!(t.rows[10].interest_cents, rows[10].interest_cents);
         assert_eq!(t.rows[10].insurance_cents, rows[10].insurance_cents);
-        assert_eq!(t.deferral, Deferral::Partiel);
+        assert_eq!(t.deferral, Deferral::Partial);
         assert_eq!(t.deferral_months, 6);
-        assert_eq!(t.insurance.unwrap().base, InsuranceBase::Restant);
+        assert_eq!(t.insurance.unwrap().base, InsuranceBase::Remaining);
         assert_eq!(t.rate_pct, Some(1.0));
     }
 

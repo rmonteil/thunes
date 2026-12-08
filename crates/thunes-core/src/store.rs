@@ -1,4 +1,4 @@
-//! Accès aux données : schéma, migrations et opérations CRUD.
+//! Data access: schema, migrations and CRUD operations.
 
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -51,7 +51,7 @@ pub use salary::{AutoSaved, QueueAdd, QueuedPayslip};
 pub use securities::SecSave;
 pub use standing::{StandingOverview, StandingRow};
 
-/// Migrations appliquées dans l'ordre ; l'index + 1 est stocké dans `user_version`.
+/// Migrations applied in order; the index + 1 is stored in `user_version`.
 const MIGRATIONS: &[&str] = &[
     r#"
     CREATE TABLE accounts (
@@ -74,8 +74,8 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX valuations_by_date ON valuations(date);
 "#,
     r#"
-    -- Connexions automatiques (Coinbase, banques). `config` contient les clés
-    -- d'API : il n'est lisible qu'une fois le coffre déverrouillé.
+    -- Automatic connections (Coinbase, banks). `config` holds the API
+    -- keys: it is only readable once the vault is unlocked.
     CREATE TABLE links (
         id            INTEGER PRIMARY KEY,
         provider      TEXT    NOT NULL,
@@ -93,12 +93,12 @@ const MIGRATIONS: &[&str] = &[
         WHERE link_id IS NOT NULL;
 "#,
     r#"
-    -- Cumul des versements à la date de la valorisation (facultatif) :
-    -- permet de calculer la plus-value latente (valeur - versé).
+    -- Cumulative deposits as of the valuation date (optional):
+    -- used to compute the unrealized gain (value - deposited).
     ALTER TABLE valuations ADD COLUMN invested_cents INTEGER;
 "#,
     r#"
-    -- Immobilier : fiche des biens et prix du marché (DVF) agrégés.
+    -- Real estate: property records and aggregated market prices (DVF).
     CREATE TABLE properties (
         account_id            INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
         property_type         TEXT    NOT NULL,
@@ -139,11 +139,11 @@ const MIGRATIONS: &[&str] = &[
     );
 "#,
     r#"
-    -- Réglages et scénarios de projection (JSON), partagé avec le chantier projections.
+    -- Settings and projection scenarios (JSON), shared with the projections workstream.
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 "#,
     r#"
-    -- Import vérifié de relevés : fichiers importés et opérations qu'ils contenaient.
+    -- Reviewed statement import: imported files and the transactions they contained.
     CREATE TABLE import_files (
         id            INTEGER PRIMARY KEY,
         account_id    INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -169,11 +169,11 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (account_id, fingerprint)
     );
     CREATE INDEX operations_by_account_date ON operations(account_id, date);
-    -- Valorisation écrite par un import (pour pouvoir l'annuler).
+    -- Valuation written by an import (so it can be undone).
     ALTER TABLE valuations ADD COLUMN import_id INTEGER REFERENCES import_files(id) ON DELETE SET NULL;
 "#,
     r#"
-    -- 7 : personnes et titulaires (comptes joints, comptes des enfants…)
+    -- 7: persons and account holders (joint accounts, children's accounts…)
     CREATE TABLE persons (
         id           INTEGER PRIMARY KEY,
         name         TEXT    NOT NULL,
@@ -195,7 +195,7 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (account_id, person_id, right)
     );
     CREATE INDEX account_owners_by_person ON account_owners(person_id);
-    -- donations (donation-partage, dons manuels…) pour suivre les abattements
+    -- donations (donation-partage, dons manuels…) to track tax allowances
     CREATE TABLE donations (
         id                INTEGER PRIMARY KEY,
         date              TEXT    NOT NULL,
@@ -209,13 +209,13 @@ const MIGRATIONS: &[&str] = &[
         duties_paid_cents INTEGER,
         note              TEXT    NOT NULL DEFAULT ''
     );
-    -- tout l'existant revient à « Moi » ; un bien garde sa quote-part
+    -- everything existing goes to « Moi »; a property keeps its ownership share
     INSERT INTO account_owners (account_id, person_id, share_bp)
         SELECT a.id, 1, COALESCE(MAX(1, MIN(10000, CAST(ROUND(p.share_pct * 100) AS INTEGER))), 10000)
         FROM accounts a LEFT JOIN properties p ON p.account_id = a.id;
 "#,
     r#"
-    -- compte commun : un plan par mois, un virement par personne
+    -- joint account: one plan per month, one transfer per person
     CREATE TABLE joint_months (
         month              TEXT    PRIMARY KEY,
         account_id         INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
@@ -242,21 +242,21 @@ const MIGRATIONS: &[&str] = &[
     );
 "#,
     r#"
-    -- 9 : opérations synchronisées avec la banque, catégories et notes retouchées à la main.
-    -- source : import (fichier) | banque (synchro DSP2)
+    -- 9: transactions synced with the bank, categories and notes edited by hand.
+    -- source: import (file) | banque (PSD2 sync)
     ALTER TABLE operations ADD COLUMN source TEXT NOT NULL DEFAULT 'import';
-    -- identifiant fourni par la banque (ou calculé), pour ne jamais compter deux fois
+    -- identifier provided by the bank (or computed), so nothing is ever counted twice
     ALTER TABLE operations ADD COLUMN external_id TEXT;
     ALTER TABLE operations ADD COLUMN value_date TEXT;
     ALTER TABLE operations ADD COLUMN counterparty TEXT;
-    -- catégorie choisie à la main (JSON), prioritaire sur les règles
+    -- manually chosen category (JSON), takes precedence over the rules
     ALTER TABLE operations ADD COLUMN category TEXT;
     ALTER TABLE operations ADD COLUMN note TEXT NOT NULL DEFAULT '';
     CREATE UNIQUE INDEX operations_by_external ON operations(account_id, external_id) WHERE external_id IS NOT NULL;
     CREATE INDEX operations_by_date ON operations(date);
 "#,
     r#"
-    -- 10 : assurance vie et PER, clause bénéficiaire
+    -- 10: life insurance (assurance vie) and PER, beneficiary clause
     CREATE TABLE life_contracts (
         account_id               INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
         insured_id               INTEGER NOT NULL REFERENCES persons(id),
@@ -280,13 +280,13 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX life_beneficiaries_by_account ON life_beneficiaries(account_id);
 "#,
     r#"
-    -- 11 : date de décès (extinction de l'usufruit) et mode d'acquisition d'un bien.
+    -- 11: date of death (end of the usufruit) and how a property was acquired.
     ALTER TABLE persons ADD COLUMN death_date TEXT;
     -- achat | donation | succession
     ALTER TABLE properties ADD COLUMN acquisition TEXT NOT NULL DEFAULT 'achat';
 "#,
     r#"
-    -- 12 : exonérations et handicap des bénéficiaires, co-souscription, part en unités de compte.
+    -- 12: beneficiaries' exemptions and disability, joint subscription, unit-linked share.
     ALTER TABLE life_beneficiaries ADD COLUMN exemption TEXT NOT NULL DEFAULT 'aucune';
     ALTER TABLE life_beneficiaries ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE life_contracts ADD COLUMN co_insured_id INTEGER REFERENCES persons(id);
@@ -294,27 +294,27 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE life_contracts ADD COLUMN uc_share_bp INTEGER;
 "#,
     r#"
-    -- 13 : prêts complets d'un bien (JSON : assurance, différé, paliers, PTZ,
-    -- remboursements anticipés, tableau de la banque). Les anciennes colonnes
-    -- loan_* restent lues tant que `loans` est vide.
+    -- 13: full loans of a property (JSON: insurance, deferral, rate steps, PTZ,
+    -- early repayments, bank amortization table). The old loan_*
+    -- columns are still read as long as `loans` is empty.
     ALTER TABLE properties ADD COLUMN loans TEXT;
 "#,
     r#"
-    -- 14 : cryptos, historique des opérations de toutes les plateformes et cours en euros.
+    -- 14: crypto, transaction history from all platforms and prices in euros.
     CREATE TABLE crypto_txs (
         id              INTEGER PRIMARY KEY,
         platform        TEXT    NOT NULL,
         -- api | csv
         source          TEXT    NOT NULL,
         external_id     TEXT    NOT NULL,
-        -- empreinte (plateforme, seconde, quantités) pour reconnaître un doublon
+        -- fingerprint (platform, second, quantities) to recognize a duplicate
         fp              TEXT    NOT NULL,
         ts              TEXT    NOT NULL,
         kind            TEXT    NOT NULL,
         legs            TEXT    NOT NULL,
         eur_cents       INTEGER,
         label           TEXT    NOT NULL DEFAULT '',
-        -- choix de l'utilisateur pour un envoi ou une réception non reliés
+        -- user's choice for an unmatched send or receive
         class           TEXT    NOT NULL DEFAULT 'auto',
         acq_cents       INTEGER,
         portfolio_cents INTEGER,
@@ -323,7 +323,7 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX crypto_txs_by_fp ON crypto_txs(fp);
     CREATE INDEX crypto_txs_by_ts ON crypto_txs(ts);
-    -- source : marche | operation | manuel
+    -- source: marche | operation | manuel
     CREATE TABLE crypto_prices (
         asset  TEXT NOT NULL,
         date   TEXT NOT NULL,
@@ -333,7 +333,7 @@ const MIGRATIONS: &[&str] = &[
     );
 "#,
     r#"
-    -- 15 : bulletins de paie et épargne salariale (suivi du salaire)
+    -- 15: payslips and employee savings (salary tracking)
     CREATE TABLE payslips (
         id                    INTEGER PRIMARY KEY,
         person_id             INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
@@ -366,7 +366,7 @@ const MIGRATIONS: &[&str] = &[
     );
 "#,
     r#"
-    -- Lignes de bourse (PEA, PEA-PME, CTO) : titres, lignes, opérations et cours.
+    -- Brokerage holdings (PEA, PEA-PME, CTO): securities, holdings, transactions and prices.
     CREATE TABLE securities (
         isin        TEXT PRIMARY KEY,
         name        TEXT NOT NULL,
@@ -379,7 +379,7 @@ const MIGRATIONS: &[&str] = &[
         sector      TEXT,
         ter         REAL,
         pea         INTEGER,
-        -- l'utilisateur a corrigé la fiche : la recherche de cours ne la remplace plus
+        -- the user edited the record: the quote lookup no longer overwrites it
         edited      INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE positions (
@@ -387,13 +387,13 @@ const MIGRATIONS: &[&str] = &[
         account_id  INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
         isin        TEXT    NOT NULL,
         quantity    REAL    NOT NULL,
-        -- prix de revient unitaire en euros, frais compris
+        -- unit cost price in euros, fees included
         pru         REAL,
         -- saisie | operations | import
         source      TEXT    NOT NULL DEFAULT 'saisie',
         UNIQUE (account_id, isin)
     );
-    -- Achats, ventes et dividendes (revenus passifs).
+    -- Buys, sells and dividends (passive income).
     CREATE TABLE security_txs (
         id           INTEGER PRIMARY KEY,
         account_id   INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -413,7 +413,7 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (account_id, reference)
     );
     CREATE INDEX security_txs_by_date ON security_txs(date);
-    -- Cours en euros. source : marche | operation | releve | manuel
+    -- Prices in euros. source: marche | operation | releve | manuel
     CREATE TABLE security_prices (
         isin    TEXT NOT NULL,
         date    TEXT NOT NULL,
@@ -423,7 +423,7 @@ const MIGRATIONS: &[&str] = &[
     );
 "#,
     r#"
-    -- 17 : revenus d'indépendant (activités et factures émises)
+    -- 17: self-employment income (activities and issued invoices)
     CREATE TABLE freelance_activities (
         id            INTEGER PRIMARY KEY,
         person_id     INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
@@ -454,15 +454,15 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX invoices_by_activity ON invoices(activity_id, issued_on);
 "#,
     r#"
-    -- 18 : opérations ventilées sur plusieurs catégories et étiquettes libres
-    -- splits : JSON [{amount_cents, category, note}] ; tags : JSON ["Vacances 2026", …]
+    -- 18: transactions split across several categories, and free-form tags
+    -- splits: JSON [{amount_cents, category, note}]; tags: JSON ["Vacances 2026", …]
     ALTER TABLE operations ADD COLUMN splits TEXT;
     ALTER TABLE operations ADD COLUMN tags TEXT;
 "#,
     r#"
-    -- 19 : taux de change de référence de la BCE, en unités de devise pour 1 €.
-    -- Un compte en devise (accounts.currency) garde ses montants dans sa devise.
-    -- source : bce | manuel
+    -- 19: ECB reference exchange rates, in currency units per €1.
+    -- A foreign-currency account (accounts.currency) keeps its amounts in its currency.
+    -- source: bce | manuel
     CREATE TABLE fx_rates (
         currency TEXT NOT NULL,
         date     TEXT NOT NULL,
@@ -475,17 +475,17 @@ const MIGRATIONS: &[&str] = &[
 
 pub struct Store {
     conn: Connection,
-    /// Clé du coffre, pour ouvrir des lecteurs (`reader`) ; `None` en mémoire.
+    /// Vault key, to open readers (`reader`); `None` in memory.
     key: Option<vault::Key>,
-    /// Lectures complètes gardées tant que la base n'a pas changé (voir `cached`).
+    /// Full reads kept as long as the database has not changed (see `cached`).
     cache: std::cell::RefCell<ReadCache>,
 }
 
-/// Historique complet (valeurs, opérations) lu une fois et resservi tant que rien
-/// n'a été écrit : un écran en demandait la lecture jusqu'à 6 fois (indicateurs,
-/// projets, plafonds…), soit près de la moitié de son temps de calcul (voir
-/// l'audit de performances). Vidé dès que la base change, par cette connexion
-/// (`total_changes`) ou par une autre (`data_version`).
+/// Full history (values, transactions) read once and served again as long as nothing
+/// has been written: a screen requested it up to 6 times (indicators,
+/// projects, caps…), nearly half of its computation time (see
+/// the performance audit). Cleared as soon as the database changes, through this connection
+/// (`total_changes`) or another one (`data_version`).
 #[derive(Default)]
 struct ReadCache {
     stamp: (i64, u64),
@@ -494,7 +494,7 @@ struct ReadCache {
 }
 
 impl Store {
-    /// Crée un nouveau coffre chiffré.
+    /// Creates a new encrypted vault.
     pub fn create(paths: &VaultPaths, password: &str) -> Result<Self> {
         let (conn, key) = vault::create_keyed(paths, password)?;
         let mut store = Self::init(conn)?;
@@ -502,7 +502,7 @@ impl Store {
         Ok(store)
     }
 
-    /// Ouvre un coffre chiffré existant.
+    /// Opens an existing encrypted vault.
     pub fn open(paths: &VaultPaths, password: &str) -> Result<Self> {
         let (conn, key) = vault::open_keyed(paths, password)?;
         let mut store = Self::init(conn)?;
@@ -510,24 +510,24 @@ impl Store {
         Ok(store)
     }
 
-    /// Sauvegarde chiffrée du coffre (voir `vault::backup_bytes`).
+    /// Encrypted backup of the vault (see `vault::backup_bytes`).
     pub fn backup_bytes(&self, paths: &VaultPaths) -> Result<Vec<u8>> {
         vault::backup_bytes(&self.conn, paths)
     }
 
-    /// Prépare le changement de mot de passe ; à terminer par `vault::finish_rekey`
-    /// une fois ce `Store` fermé.
+    /// Prepares the password change; to be completed with `vault::finish_rekey`
+    /// once this `Store` is closed.
     pub fn prepare_rekey(&self, paths: &VaultPaths, old: &str, new: &str) -> Result<()> {
         vault::prepare_rekey(&self.conn, paths, old, new)
     }
 
-    /// Connexion brute, pour les bancs de mesure (comptages, plans de requêtes).
+    /// Raw connection, for benchmarks (counts, query plans).
     #[doc(hidden)]
     pub fn conn_for_bench(&self) -> &Connection {
         &self.conn
     }
 
-    /// Base non chiffrée en mémoire, pour les tests.
+    /// Unencrypted in-memory database, for tests.
     pub fn in_memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?)
     }
@@ -546,17 +546,17 @@ impl Store {
         Ok(store)
     }
 
-    /// Réglages SQLite communs à toutes les connexions (voir l'audit de performances) :
-    /// attente plutôt qu'erreur si une autre connexion écrit, tables temporaires
-    /// en mémoire, cache de pages de 16 Mio (pages déchiffrées gardées en mémoire).
+    /// SQLite settings shared by all connections (see the performance audit):
+    /// wait rather than fail if another connection is writing, temporary tables
+    /// in memory, 16 MiB page cache (decrypted pages kept in memory).
     fn tune(conn: &Connection) -> Result<()> {
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
         conn.execute_batch("PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16384;")?;
         Ok(())
     }
 
-    /// Connexion de lecture seule en plus sur le même coffre, pour lire en
-    /// parallèle (voir `vault::open_reader`). `None` pour un coffre en mémoire.
+    /// Additional read-only connection on the same vault, to read in
+    /// parallel (see `vault::open_reader`). `None` for an in-memory vault.
     pub fn reader(&self) -> Result<Option<Store>> {
         let (Some(key), Some(path)) = (&self.key, self.conn.path()) else {
             return Ok(None);
@@ -574,7 +574,7 @@ impl Store {
         }))
     }
 
-    /// Empreinte de l'état de la base : change à chaque écriture, d'où qu'elle vienne.
+    /// Fingerprint of the database state: changes on every write, wherever it comes from.
     fn stamp(&self) -> Result<(i64, u64)> {
         let version: i64 = self
             .conn
@@ -582,7 +582,7 @@ impl Store {
         Ok((version, self.conn.total_changes()))
     }
 
-    /// Cache de lecture valable pour l'état actuel de la base (vidé sinon).
+    /// Read cache valid for the current database state (cleared otherwise).
     fn fresh_cache(&self) -> Result<std::cell::RefMut<'_, ReadCache>> {
         let stamp = self.stamp()?;
         let mut cache = self.cache.borrow_mut();
@@ -608,7 +608,7 @@ impl Store {
         Ok(())
     }
 
-    // ---------------------------------------------------------------- comptes
+    // ---------------------------------------------------------------- accounts
 
     pub fn list_accounts(&self) -> Result<Vec<Account>> {
         let mut stmt = self.conn.prepare(
@@ -668,10 +668,10 @@ impl Store {
         Ok(())
     }
 
-    // ----------------------------------------------------------- valorisations
+    // ----------------------------------------------------------- valuations
 
-    /// Enregistre la valeur d'un compte à une date. Remplace la valeur existante
-    /// pour ce couple (compte, date) mais conserve le montant versé déjà saisi.
+    /// Records the value of an account on a date. Replaces the existing value
+    /// for this (account, date) pair but keeps the deposited amount already entered.
     pub fn set_valuation(
         &self,
         account_id: i64,
@@ -682,8 +682,8 @@ impl Store {
         self.upsert_valuation(account_id, date, value_cents, None, source)
     }
 
-    /// Comme `set_valuation`, en fixant aussi le cumul des versements
-    /// (`None` l'efface).
+    /// Like `set_valuation`, also setting the cumulative deposits
+    /// (`None` clears it).
     pub fn set_valuation_with_invested(
         &self,
         account_id: i64,
@@ -723,7 +723,7 @@ impl Store {
                 replace_invested
             ],
         )?;
-        // Bien immobilier : une valeur saisie sert de nouveau point de départ aux estimations.
+        // Real estate: an entered value becomes the new starting point for estimates.
         self.refresh_estimates(account_id)?;
         self.refresh_deposit_estimates(account_id)?;
         self.conn
@@ -747,7 +747,7 @@ impl Store {
         let Some(account_id) = account_id else {
             return Err(Error::NotFound);
         };
-        // Un versement retiré de l'historique sort aussi des cumuls suivants.
+        // A deposit removed from the history is also removed from the later cumulative totals.
         let deposit = self.deposit_amount(account_id, id)?;
         let tx = self.conn.unchecked_transaction()?;
         if let Some((date, amount)) = deposit {
@@ -764,7 +764,7 @@ impl Store {
         Ok(())
     }
 
-    /// Valorisations d'un compte, de la plus récente à la plus ancienne.
+    /// Valuations of an account, most recent first.
     pub fn list_valuations(&self, account_id: i64) -> Result<Vec<Valuation>> {
         let mut stmt = self.conn.prepare(&format!(
             "{VALUATION_SELECT} WHERE account_id = ?1 ORDER BY date DESC"
@@ -773,11 +773,11 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    // ---------------------------------------------------------- connexions
+    // ---------------------------------------------------------- connections
 
-    // ------------------------------------------------------------- réglages
+    // ------------------------------------------------------------- settings
 
-    /// Valeur d'un réglage (JSON libre), si présent.
+    /// Value of a setting (free-form JSON), if present.
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
         Ok(self
             .conn
@@ -817,7 +817,7 @@ impl Store {
         self.get_link(self.conn.last_insert_rowid())
     }
 
-    /// Configuration brute (JSON, contient des secrets) d'une connexion.
+    /// Raw configuration (JSON, contains secrets) of a connection.
     pub fn link_config(&self, id: i64) -> Result<String> {
         self.conn
             .query_row("SELECT config FROM links WHERE id = ?1", [id], |r| r.get(0))
@@ -837,7 +837,7 @@ impl Store {
         Ok(())
     }
 
-    /// Enregistre l'issue d'une synchronisation.
+    /// Records the outcome of a sync.
     pub fn record_sync(&self, id: i64, status: LinkStatus, error: Option<&str>) -> Result<()> {
         let n = self.conn.execute(
             "UPDATE links SET status = ?2, last_error = ?3,
@@ -852,7 +852,7 @@ impl Store {
         Ok(())
     }
 
-    /// Supprime une connexion. Les comptes liés sont conservés (et deviennent manuels).
+    /// Deletes a connection. Linked accounts are kept (and become manual).
     pub fn delete_link(&self, id: i64) -> Result<()> {
         let n = self.conn.execute("DELETE FROM links WHERE id = ?1", [id])?;
         if n == 0 {
@@ -861,7 +861,7 @@ impl Store {
         Ok(())
     }
 
-    /// Compte Thunes déjà associé à un compte distant, s'il existe.
+    /// Thunes account already associated with a remote account, if any.
     pub fn find_linked_account(&self, link_id: i64, external_id: &str) -> Result<Option<i64>> {
         Ok(self
             .conn
@@ -873,7 +873,7 @@ impl Store {
             .optional()?)
     }
 
-    /// Connexion et identifiant distant d'un compte synchronisé.
+    /// Connection and remote identifier of a synced account.
     pub fn account_remote(&self, id: i64) -> Result<Option<(i64, String)>> {
         Ok(self
             .conn
@@ -886,8 +886,8 @@ impl Store {
             .optional()?)
     }
 
-    /// Retrouve le compte Thunes associé à un compte distant, ou le crée.
-    /// Un compte existant n'est pas renommé : l'utilisateur garde la main.
+    /// Finds the Thunes account associated with a remote account, or creates it.
+    /// An existing account is not renamed: the user stays in control.
     pub fn upsert_linked_account(
         &self,
         link_id: i64,
@@ -905,13 +905,13 @@ impl Store {
         self.get_account(account.id)
     }
 
-    /// Toutes les valorisations, triées par date croissante, en euros : celles
-    /// des comptes en devise sont converties (voir `fx::valuations_in_eur`).
+    /// All valuations, sorted by ascending date, in euros: those
+    /// of foreign-currency accounts are converted (see `fx::valuations_in_eur`).
     pub fn all_valuations(&self) -> Result<Vec<Valuation>> {
         Ok(self.all_valuations_shared()?.as_ref().clone())
     }
 
-    /// Comme `all_valuations`, sans copie (lecture gardée tant que rien ne change).
+    /// Like `all_valuations`, without copying (read kept as long as nothing changes).
     pub fn all_valuations_shared(&self) -> Result<std::sync::Arc<Vec<Valuation>>> {
         if let Some(v) = &self.fresh_cache()?.valuations {
             return Ok(v.clone());
@@ -926,9 +926,9 @@ impl Store {
         Ok(rows)
     }
 
-    // ------------------------------------------------------------- immobilier
+    // ------------------------------------------------------------- real estate
 
-    /// Crée un bien : un compte « Immobilier » et sa fiche, puis calcule les estimations.
+    /// Creates a property: an « Immobilier » account and its record, then computes the estimates.
     pub fn create_property(&self, name: &str, institution: &str, p: &Property) -> Result<Property> {
         p.validate()?;
         let name = name.trim();
@@ -942,7 +942,7 @@ impl Store {
         )?;
         let id = tx.last_insert_rowid();
         upsert_property(&tx, id, p)?;
-        // titulaire par défaut : « Moi », à la quote-part de la fiche
+        // default holder: « Moi », with the record's ownership share
         tx.execute(
             "INSERT INTO account_owners (account_id, person_id, share_bp) VALUES (?1, ?2, ?3)",
             params![
@@ -956,7 +956,7 @@ impl Store {
         self.get_property(id)?.ok_or(Error::NotFound)
     }
 
-    /// Met à jour le nom et la fiche d'un bien (ou transforme un compte Immobilier existant en bien).
+    /// Updates the name and record of a property (or turns an existing Immobilier account into a property).
     pub fn update_property(
         &self,
         account_id: i64,
@@ -999,7 +999,7 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Remplace les prix du marché d'un département par de nouvelles statistiques.
+    /// Replaces the market prices of a département with new statistics.
     pub fn replace_market_prices(
         &self,
         departement: &str,
@@ -1050,7 +1050,7 @@ impl Store {
         Ok(())
     }
 
-    /// Départements déjà téléchargés : (code, années, date d'import).
+    /// Départements already downloaded: (code, years, import date).
     pub fn market_imports(&self) -> Result<Vec<MarketImport>> {
         let mut stmt = self.conn.prepare(
             "SELECT departement, years, imported_at FROM market_imports ORDER BY departement",
@@ -1066,7 +1066,7 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Communes connues d'un département (celles où il y a eu des ventes).
+    /// Known communes of a département (those where there were sales).
     pub fn market_communes(&self, departement: &str) -> Result<Vec<Commune>> {
         let mut stmt = self.conn.prepare(
             "SELECT code, name, SUM(sales) FROM market_prices
@@ -1083,7 +1083,7 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Statistiques utiles pour une commune : la sienne et celles de son département.
+    /// Relevant statistics for a commune: its own and those of its département.
     pub fn market_prices_for(
         &self,
         commune_code: &str,
@@ -1126,8 +1126,8 @@ impl Store {
         Ok(MarketIndex::select(&stats, &p.commune_code, housing))
     }
 
-    /// Recalcule les valeurs automatiques d'un bien : le point « achat » et les
-    /// estimations de marché. Les valeurs saisies à la main ne sont jamais touchées.
+    /// Recomputes the automatic values of a property: the « achat » (purchase) point and the
+    /// market estimates. Manually entered values are never touched.
     pub fn refresh_estimates(&self, account_id: i64) -> Result<()> {
         let Some(p) = self.get_property(account_id)? else {
             return Ok(());
@@ -1178,7 +1178,7 @@ impl Store {
         Ok(())
     }
 
-    /// Tout ce qu'il faut pour l'écran d'un bien.
+    /// Everything needed for a property's screen.
     pub fn property_report(&self, account_id: i64, today: NaiveDate) -> Result<PropertyReport> {
         let p = self.get_property(account_id)?.ok_or(Error::NotFound)?;
         let index = self.market_index(&p)?;
@@ -1193,9 +1193,9 @@ impl Store {
         Ok(report)
     }
 
-    /// Vente d'un bien dont l'usufruit court encore : chaque nu-propriétaire
-    /// (et plein propriétaire) suivi a sa propre plus-value, prix de vente et
-    /// prix d'acquisition étant ventilés selon le barème de l'art. 669.
+    /// Sale of a property whose usufruit is still running: each tracked nu-propriétaire
+    /// (bare owner, and full owner) has their own capital gain, sale price and
+    /// acquisition price being split according to the scale of art. 669.
     fn dismembered_gains(
         &self,
         p: &Property,
@@ -1211,7 +1211,7 @@ impl Store {
         }
         let us_now = ownership.usufruct_at(p.account_id, &persons, today);
         if us_now.alive_fraction == 0.0 {
-            return Ok(vec![]); // usufruit éteint : pleine propriété, calcul ordinaire
+            return Ok(vec![]); // usufruit ended: full ownership, ordinary calculation
         }
         let us_then = ownership.usufruct_at(p.account_id, &persons, p.purchase_date);
         let bare = |st: crate::people::UsufructState| 1.0 - st.rate * st.alive_fraction;
@@ -1237,7 +1237,7 @@ impl Store {
     }
 }
 
-/// Un département dont les prix du marché sont dans le coffre.
+/// A département whose market prices are in the vault.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct MarketImport {
     pub departement: String,
@@ -1257,7 +1257,7 @@ const PROPERTY_COLUMNS: &str = "account_id, property_type, usage, address, commu
     share_pct, loan_amount_cents, loan_rate_pct, loan_months, loan_start_date, acquisition, loans";
 
 fn upsert_property(conn: &Connection, account_id: i64, p: &Property) -> Result<()> {
-    // Anciennes colonnes : le premier prêt, pour une lecture par une version antérieure.
+    // Old columns: the first loan, so an earlier version can read it.
     let loan = p.loans.first();
     let loans = serde_json::to_string(&p.loans).map_err(|e| Error::Invalid(e.to_string()))?;
     conn.execute(
@@ -1309,8 +1309,8 @@ fn parse_date(idx: usize, s: &str) -> rusqlite::Result<NaiveDate> {
     })
 }
 
-/// « AAAA-MM-JJ » lu directement : `parse_from_str` (format générique) prenait
-/// 10 % du temps des écrans qui lisent tout l'historique.
+/// « YYYY-MM-DD » parsed directly: `parse_from_str` (generic format) took
+/// 10 % of the time of screens that read the whole history.
 pub(crate) fn fast_ymd(s: &str) -> Option<NaiveDate> {
     let b = s.as_bytes();
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
@@ -1456,7 +1456,7 @@ mod tests {
             .unwrap();
         s.set_valuation(a.id, d("2026-02-01"), 1_200_00, "manual")
             .unwrap();
-        // même date : remplace
+        // same date: replaces
         s.set_valuation(a.id, d("2026-02-01"), 1_250_00, "manual")
             .unwrap();
 
@@ -1470,7 +1470,7 @@ mod tests {
             Err(Error::NotFound)
         ));
 
-        // montant versé : conservé par une synchro, remplacé par une saisie manuelle
+        // deposited amount: kept by a sync, replaced by a manual entry
         s.set_valuation_with_invested(a.id, d("2026-03-01"), 1_300_00, Some(1_000_00), "manual")
             .unwrap();
         let v = s
@@ -1510,7 +1510,7 @@ mod tests {
         assert_eq!(a1.id, a2.id);
         assert_eq!(
             a2.name, "Mes cryptos",
-            "un compte existant n'est pas renommé"
+            "an existing account is not renamed"
         );
         assert_eq!(a2.link_id, Some(link.id));
         assert_eq!(
@@ -1533,7 +1533,7 @@ mod tests {
 
         s.delete_link(link.id).unwrap();
         let a = s.get_account(a1.id).unwrap();
-        assert_eq!(a.link_id, None, "le compte reste, sans lien");
+        assert_eq!(a.link_id, None, "the account remains, without a link");
     }
 
     #[test]
@@ -1571,7 +1571,7 @@ mod tests {
                 .unwrap(),
             m(&["2021-03", "2021-05"])
         );
-        // Déjà noté : rien ne change.
+        // Already recorded: nothing changes.
         assert!(
             s.set_quiet_months(4, &m(&["2021-03"]), true)
                 .unwrap()
@@ -1630,7 +1630,7 @@ mod tests {
             AccountKind::Immobilier
         );
         assert_eq!(created.loans, p.loans);
-        // sans prix du marché : seul le point d'achat
+        // without market prices: only the purchase point
         let v = s.list_valuations(created.account_id).unwrap();
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].source, "achat");
@@ -1663,7 +1663,7 @@ mod tests {
         let sources: Vec<_> = v.iter().map(|v| v.source.as_str()).collect();
         assert_eq!(sources, ["estimation", "estimation", "estimation", "achat"]);
 
-        // une valeur manuelle devient le nouveau point de départ
+        // a manual value becomes the new starting point
         s.set_valuation(created.account_id, d("2022-07-01"), 200_000_00, "manual")
             .unwrap();
         let v = s.list_valuations(created.account_id).unwrap();
@@ -1681,20 +1681,20 @@ mod tests {
         assert!(r.index.is_some());
         assert!(r.net_value_cents < r.market_value_cents / 2);
 
-        // supprimer le compte supprime la fiche
+        // deleting the account deletes the record
         s.delete_account(created.account_id).unwrap();
         assert!(s.list_properties().unwrap().is_empty());
     }
 
-    /// Lecteurs et cache de lecture (audit de performances) : un lecteur voit
-    /// les écritures du coffre principal, le cache se vide à chaque écriture,
-    /// et un lecteur refuse d'écrire.
+    /// Readers and read cache (performance audit): a reader sees
+    /// writes to the main vault, the cache is cleared on every write,
+    /// and a reader refuses to write.
     #[test]
-    fn lecteur_et_cache_suivent_les_ecritures() {
+    fn reader_and_cache_follow_writes() {
         let dir = tempfile::tempdir().unwrap();
         let paths = VaultPaths::in_dir(dir.path());
         let s = Store::create(&paths, "motdepasse").unwrap();
-        let r = s.reader().unwrap().expect("lecteur");
+        let r = s.reader().unwrap().expect("reader");
         let a = s
             .create_account(&NewAccount {
                 name: "Livret A".into(),
@@ -1706,7 +1706,7 @@ mod tests {
         assert!(r.all_valuations().unwrap().is_empty());
         s.set_valuation(a.id, d("2026-01-01"), 100_00, "manual")
             .unwrap();
-        // Même connexion : `total_changes` ; autre connexion : `data_version`.
+        // Same connection: `total_changes`; other connection: `data_version`.
         assert_eq!(s.all_valuations().unwrap().len(), 1);
         assert_eq!(r.all_valuations().unwrap().len(), 1);
         s.set_valuation(a.id, d("2026-02-01"), 120_00, "manual")
@@ -1717,7 +1717,7 @@ mod tests {
     }
 
     #[test]
-    fn lecture_rapide_des_dates() {
+    fn fast_date_parsing() {
         assert_eq!(fast_ymd("2026-12-07"), Some(d("2026-12-07")));
         assert_eq!(fast_ymd("2026-02-30"), None);
         assert_eq!(fast_ymd("2026-1-07"), None);

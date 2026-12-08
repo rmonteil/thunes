@@ -1,10 +1,10 @@
-//! Lecture d'un bulletin de paie (PDF, scan ou photo ; anciens modèles et
-//! modèle « clarifié » en vigueur depuis 2018) : chaque montant trouvé est rendu avec la ligne qui le justifie, pour
-//! que l'utilisateur vérifie avant d'enregistrer.
+//! Payslip parsing (PDF, scan or photo; old layouts and the "clarified"
+//! layout in force since 2018): each amount found is returned with the line that justifies it, so
+//! the user can check before saving.
 //!
-//! Les cotisations ont plusieurs colonnes (base, taux, part salariale, part
-//! employeur) : on repère l'en-tête « salarié / employeur » pour prendre la
-//! bonne. Sans en-tête, un montant ambigu est laissé vide plutôt que deviné.
+//! Contributions have several columns (base, rate, employee share, employer
+//! share): we locate the "salarié / employeur" header to pick the right one.
+//! Without a header, an ambiguous amount is left empty rather than guessed.
 
 use std::collections::BTreeMap;
 
@@ -18,30 +18,30 @@ use crate::import::pdf_layout::{self, Line};
 use crate::import::text::{normalize, parse_amount, parse_date};
 use crate::model::Cents;
 
-/// Bulletin lu, à vérifier avant enregistrement.
+/// Parsed payslip, to be reviewed before saving.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PayslipDraft {
     pub payslip: Payslip,
-    /// Ligne du bulletin d'où vient chaque montant (clé = nom du champ).
+    /// Payslip line each amount comes from (key = field name).
     #[serde(default)]
     pub evidence: BTreeMap<String, String>,
-    /// Ce qui n'a pas été trouvé ou reste douteux.
+    /// What was not found or remains doubtful.
     #[serde(default)]
     pub notes: Vec<String>,
-    /// Personne reconnue par son nom dans le bulletin.
+    /// Person recognised by their name on the payslip.
     #[serde(default)]
     pub person_guessed: bool,
-    /// Lu par reconnaissance de texte (scan ou photo) : à vérifier de près.
+    /// Read by OCR (scan or photo): check closely.
     #[serde(default)]
     pub ocr: bool,
-    /// Nombre de montants principaux trouvés (net payé, brut, net imposable, impôt…).
+    /// Number of main amounts found (net paid, gross, taxable net, tax…).
     #[serde(default)]
     pub found: usize,
 }
 
-/// Lignes du document, et si elles viennent de l'OCR. Le texte du PDF est
-/// préféré ; un scan, une photo ou un PDF dont le texte est illisible (polices
-/// sans correspondance de caractères) passe par l'OCR.
+/// Document lines, and whether they come from OCR. The PDF text is
+/// preferred; a scan, a photo or a PDF whose text is unreadable (fonts
+/// without a character mapping) goes through OCR.
 pub fn read_lines(bytes: &[u8]) -> Result<(Vec<Line>, bool)> {
     read_lines_with(bytes, PAYSLIP_WORDS, 2)
 }
@@ -57,8 +57,8 @@ const PAYSLIP_WORDS: &[&str] = &[
     "securite sociale",
 ];
 
-/// Comme `read_lines`, pour un autre document : le texte du PDF est jugé lisible
-/// si au moins `min_hits` lignes contiennent un des mots attendus.
+/// Like `read_lines`, for another document: the PDF text is deemed readable
+/// if at least `min_hits` lines contain one of the expected words.
 pub fn read_lines_with(bytes: &[u8], words: &[&str], min_hits: usize) -> Result<(Vec<Line>, bool)> {
     if is_image(bytes) {
         if let Some(missing) = ocr::missing_tools(false) {
@@ -86,7 +86,7 @@ pub fn read_lines_with(bytes: &[u8], words: &[&str], min_hits: usize) -> Result<
                 ocr::pdf(bytes).map_err(|e| Error::Invalid(format!("PDF illisible : {e}")))?;
             Ok((lines, true))
         }
-        // Sans OCR : le texte, même pauvre, vaut mieux que rien.
+        // Without OCR: the text, however poor, is better than nothing.
         Some(_) if text.as_ref().is_ok_and(|l| !l.is_empty()) => {
             Ok((text.unwrap_or_default(), false))
         }
@@ -114,8 +114,8 @@ pub(crate) fn is_image(b: &[u8]) -> bool {
         || (b.len() > 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP")
 }
 
-/// Le texte extrait ressemble-t-il à un bulletin ? Certains logiciels de paie
-/// écrivent avec des polices dont les caractères ne se traduisent pas en texte.
+/// Does the extracted text look like a payslip? Some payroll software
+/// writes with fonts whose characters don't map to text.
 fn readable(lines: &[Line], words: &[&str], min_hits: usize) -> bool {
     let hits = lines
         .iter()
@@ -125,10 +125,10 @@ fn readable(lines: &[Line], words: &[&str], min_hits: usize) -> bool {
     hits >= min_hits
 }
 
-/// Lit un bulletin (PDF texte, PDF scanné ou photo). Un même fichier peut
-/// contenir plusieurs bulletins (un mois par page ou par paire de pages) :
-/// chacun est rendu à part. Ce qui n'a pas été trouvé est signalé dans
-/// `notes` et laissé à compléter plutôt que de rejeter tout le bulletin.
+/// Reads a payslip (text PDF, scanned PDF or photo). A single file may
+/// contain several payslips (one month per page or per pair of pages):
+/// each is returned separately. What wasn't found is reported in
+/// `notes` and left to fill in rather than rejecting the whole payslip.
 pub fn parse(bytes: &[u8], persons: &[(i64, String)]) -> Result<Vec<PayslipDraft>> {
     let (lines, ocr) = read_lines(bytes)?;
     if lines.is_empty() {
@@ -153,8 +153,8 @@ pub fn parse(bytes: &[u8], persons: &[(i64, String)]) -> Result<Vec<PayslipDraft
         }
         drafts.push(d);
     }
-    // Pages sans rien d'utile (conditions générales, verso blanc…) : écartées
-    // s'il reste au moins un bulletin.
+    // Pages with nothing useful (terms and conditions, blank back page…): dropped
+    // if at least one payslip remains.
     let useful = |d: &PayslipDraft| d.found > 0;
     if drafts.iter().any(useful) {
         drafts.retain(useful);
@@ -168,8 +168,8 @@ pub fn parse(bytes: &[u8], persons: &[(i64, String)]) -> Result<Vec<PayslipDraft
     Ok(drafts)
 }
 
-/// Montants manifestement mal lus par l'OCR (une virgule ou un chiffre perdu) :
-/// très loin des autres totaux du même bulletin. Laissés vides, à compléter.
+/// Amounts clearly misread by OCR (a lost comma or digit): very far from
+/// the other totals of the same payslip. Left empty, to be filled in.
 fn drop_misread(d: &mut PayslipDraft) {
     let p = &d.payslip;
     let mut values: Vec<Cents> = [
@@ -224,7 +224,7 @@ fn drop_misread(d: &mut PayslipDraft) {
     }
 }
 
-/// Découpe un document en bulletins : une nouvelle période de paie commence un nouveau bulletin.
+/// Splits a document into payslips: a new pay period starts a new payslip.
 fn split_payslips(lines: &[Line]) -> Vec<&[Line]> {
     let mut pages: Vec<(u32, usize, usize)> = vec![];
     for (i, l) in lines.iter().enumerate() {
@@ -238,7 +238,7 @@ fn split_payslips(lines: &[Line]) -> Vec<&[Line]> {
         let texts: Vec<String> = lines[a..b].iter().map(|l| normalize(&l.text())).collect();
         let month = month_of(&texts);
         match out.last_mut() {
-            // Même mois, ou page sans mois (suite du bulletin) : on prolonge.
+            // Same month, or page without a month (continuation of the payslip): extend.
             Some(cur) if month.is_none() || cur.2.is_none() || cur.2 == month => {
                 cur.1 = b;
                 if cur.2.is_none() {
@@ -251,24 +251,24 @@ fn split_payslips(lines: &[Line]) -> Vec<&[Line]> {
     out.into_iter().map(|(a, b, _)| &lines[a..b]).collect()
 }
 
-/// Montants d'un texte de bulletin, avec leur position (en octets). Les
-/// logiciels de paie écrivent « 4 200,00 », « 4 200.00 », « 4200,00 » ou
-/// « 4.200,00 », et les taux avec 3 ou 4 décimales (« 6,9000 ») : dans un
-/// bulletin, un point ou une virgule suivis de 2 à 4 chiffres sont toujours
-/// des décimales (les milliers sont séparés par une espace).
+/// Amounts in a payslip text, with their position (in bytes). Payroll
+/// software writes "4 200,00", "4 200.00", "4200,00" or "4.200,00", and
+/// rates with 3 or 4 decimals ("6,9000"): on a payslip, a dot or comma
+/// followed by 2 to 4 digits always marks decimals (thousands are
+/// separated by a space).
 fn find_amounts(text: &str) -> Vec<(usize, Cents)> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {
         regex::Regex::new(
             r"(?:[-−]\s?)?(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:[ \u{a0}\u{202f}]\d{3})+[.,]\d{2,4}|\d+[.,]\d{2,4})\b",
         )
-        .expect("regex montant bulletin")
+        .expect("payslip amount regex")
     });
     let mut out = vec![];
     let mut at = 0;
     while let Some(m) = re.find_at(text, at) {
         let raw = m.as_str();
-        // Pas au milieu d'un nombre ou d'un mot (« 2026 123,45 », « A12.50 »).
+        // Not in the middle of a number or a word ("2026 123,45", "A12.50").
         let glued = raw.starts_with(|c: char| c.is_ascii_digit())
             && text[..m.start()]
                 .ends_with(|c: char| c.is_alphanumeric() || c == ',' || c == '.' || c == '/');
@@ -276,7 +276,7 @@ fn find_amounts(text: &str) -> Vec<(usize, Cents)> {
             at = m.start() + raw.chars().next().map_or(1, char::len_utf8);
             continue;
         }
-        // Une date ou un numéro (« 01.06.2012 », « 1.2.3 ») n'est pas un montant.
+        // A date or a number ("01.06.2012", "1.2.3") is not an amount.
         let rest = &text[m.end()..];
         if rest.starts_with(['.', ',', '/']) && rest[1..].starts_with(|c: char| c.is_ascii_digit())
         {
@@ -316,7 +316,7 @@ fn amount_value(raw: &str) -> Option<Cents> {
     Some(if negative { -cents } else { cents })
 }
 
-/// Montant et position horizontale (centre).
+/// Amount and horizontal position (centre).
 #[derive(Debug, Clone, Copy)]
 struct Amount {
     x: f64,
@@ -327,7 +327,7 @@ struct Row {
     label: String,
     raw: String,
     amounts: Vec<Amount>,
-    /// Lu dans un tableau ou sous l'intitulé : ne sert que si rien de plus sûr n'a été trouvé.
+    /// Read in a table or below the label: used only if nothing more reliable was found.
     weak: bool,
 }
 
@@ -344,7 +344,7 @@ fn amounts_of(line: &Line) -> Vec<Amount> {
     out
 }
 
-/// Intitulé : les cellules de tête qui ne sont pas des nombres.
+/// Label: the leading cells that are not numbers.
 fn label_of(line: &Line) -> String {
     let mut parts = vec![];
     for c in &line.cells {
@@ -359,8 +359,8 @@ fn label_of(line: &Line) -> String {
     normalize(&parts.join(" "))
 }
 
-/// L'intitulé contient-il l'un des mots ? Ponctuation ignorée : « Complémentaire
-/// - Santé », « Complémentaire santé » et « Complémentaire-Santé » se valent.
+/// Does the label contain one of the words? Punctuation ignored: "Complémentaire
+/// - Santé", "Complémentaire santé" and "Complémentaire-Santé" are equivalent.
 fn has(label: &str, words: &[&str]) -> bool {
     let flat = flatten(label);
     words
@@ -368,8 +368,8 @@ fn has(label: &str, words: &[&str]) -> bool {
         .any(|w| label.contains(w) || flat.contains(&flatten(w)) || near(&flat, &flatten(w)))
 }
 
-/// Le texte contient-il le mot à une lettre près ? L'OCR confond parfois une
-/// lettre (« SALATRE BRUT », « NET IMPOSAELE ») : toléré pour les intitulés longs.
+/// Does the text contain the word give or take one letter? OCR sometimes
+/// confuses a letter ("SALATRE BRUT", "NET IMPOSAELE"): tolerated for long labels.
 fn near(text: &str, word: &str) -> bool {
     let w: Vec<char> = word.chars().collect();
     if w.len() < 10 {
@@ -395,12 +395,12 @@ fn flatten(s: &str) -> String {
         .join(" ")
 }
 
-/// En-tête des cotisations : centre de chaque colonne, et lesquelles sont la
-/// part salariale et la part employeur.
+/// Contributions header: centre of each column, and which ones are the
+/// employee share and the employer share.
 #[derive(Debug, Clone)]
 struct Columns {
     centers: Vec<f64>,
-    /// Bord droit de l'en-tête.
+    /// Right edge of the header.
     right: f64,
     employee: usize,
     employer: usize,
@@ -424,14 +424,14 @@ fn columns(lines: &[Line]) -> Option<Columns> {
     })
 }
 
-/// Pour un total : le premier montant si le suivant ressemble à un cumul annuel.
+/// For a total: the first amount if the next one looks like a year-to-date total.
 fn total(amounts: &[Amount]) -> Option<Cents> {
-    // « Salaire brut  151,67  21,060  3 194,13 » : base × taux = montant.
+    // "Salaire brut  151,67  21,060  3 194,13": base × rate = amount.
     if amounts.len() >= 3 {
         let a: Vec<Cents> = amounts.iter().map(|x| x.cents.abs()).collect();
         let n = a.len();
         let product = a[n - 3] as f64 * a[n - 2] as f64;
-        // Heures × taux horaire, ou base × taux en %.
+        // Hours × hourly rate, or base × rate in %.
         if a[n - 3] > 0
             && a[n - 2] > 0
             && [100.0, 10_000.0]
@@ -449,8 +449,8 @@ fn total(amounts: &[Amount]) -> Option<Cents> {
     }
 }
 
-/// Montants d'un total sans ceux d'un encadré à droite du tableau
-/// (« SALAIRE BRUT  4 200,00 … Plafond Sécu : 3 311,00 »).
+/// Amounts of a total without those of a box to the right of the table
+/// ("SALAIRE BRUT  4 200,00 … Plafond Sécu : 3 311,00").
 fn in_table(amounts: &[Amount], cols: Option<&Columns>) -> Vec<Amount> {
     match cols {
         Some(c) if amounts.iter().any(|a| a.x <= c.right + 40.0) => amounts
@@ -462,11 +462,11 @@ fn in_table(amounts: &[Amount], cols: Option<&Columns>) -> Vec<Amount> {
     }
 }
 
-/// Part salariale et part employeur d'une ligne de cotisation.
+/// Employee share and employer share of a contribution line.
 fn parts(amounts: &[Amount], cols: Option<&Columns>) -> (Option<Cents>, Option<Cents>) {
     match cols {
         Some(c) => {
-            // Chaque montant va à la colonne d'en-tête la plus proche.
+            // Each amount goes to the nearest header column.
             let column = |a: &Amount| {
                 c.centers
                     .iter()
@@ -474,7 +474,7 @@ fn parts(amounts: &[Amount], cols: Option<&Columns>) -> (Option<Cents>, Option<C
                     .min_by(|x, y| (x.1 - a.x).abs().total_cmp(&(y.1 - a.x).abs()))
                     .map(|(i, _)| i)
             };
-            // Dans une colonne « part salarié », le taux précède le montant : on prend le plus à droite.
+            // In a "part salarié" column, the rate precedes the amount: take the rightmost.
             let employee = amounts
                 .iter()
                 .rev()
@@ -492,8 +492,8 @@ fn parts(amounts: &[Amount], cols: Option<&Columns>) -> (Option<Cents>, Option<C
     }
 }
 
-/// Totaux dont le montant est écrit sous l'intitulé (« Net payé en euros » puis,
-/// une ligne plus bas, « 2 800,75 »).
+/// Totals whose amount is written below the label ("Net payé en euros" then,
+/// one line below, "2 800,75").
 fn values_below(lines: &[Line]) -> Vec<Row> {
     const KEYS: [&str; 5] = [
         "net a payer avant impot",
@@ -504,7 +504,7 @@ fn values_below(lines: &[Line]) -> Vec<Row> {
     ];
     let mut out = vec![];
     for (i, l) in lines.iter().enumerate() {
-        // Un en-tête de tableau (« Brut  Net imposable  Coût global ») est lu par `column_totals`.
+        // A table header ("Brut  Net imposable  Coût global") is read by `column_totals`.
         let line_text = normalize(&l.text());
         if TABLE_LABELS
             .iter()
@@ -545,7 +545,7 @@ fn values_below(lines: &[Line]) -> Vec<Row> {
     out
 }
 
-/// Intitulés d'un tableau de totaux en colonnes, et leurs voisins à ne pas confondre.
+/// Labels of a column-based totals table, and their neighbours not to be confused with.
 const TABLE_LABELS: [&str; 20] = [
     "net imposable",
     "net fiscal",
@@ -569,7 +569,7 @@ const TABLE_LABELS: [&str; 20] = [
     "cotisations",
 ];
 
-/// Totaux du mois écrits en colonnes, à la façon de :
+/// Monthly totals written in columns, like:
 ///
 /// ```text
 ///          Brut       Plafond S.S.   Net imposable   Coût Global
@@ -577,11 +577,11 @@ const TABLE_LABELS: [&str; 20] = [
 /// Annuel   49 595,07  40 050,00      40 519,44       73 703,77
 /// ```
 ///
-/// Chaque montant de la ligne du mois va à l'intitulé le plus proche au-dessus.
+/// Each amount on the month's line goes to the nearest label above.
 fn column_totals(lines: &[Line]) -> Vec<Row> {
     let mut out = vec![];
     for (i, head) in lines.iter().enumerate() {
-        // Repères : centre (estimé) de chaque mot de l'en-tête, et l'intitulé connu qui le contient.
+        // Anchors: (estimated) centre of each header word, and the known label containing it.
         let mut anchors: Vec<(f64, Option<&str>)> = vec![];
         for c in &head.cells {
             if !find_amounts(&c.text).is_empty() {
@@ -595,7 +595,7 @@ fn column_totals(lines: &[Line]) -> Vec<Row> {
                 for (at, _) in n.match_indices(label) {
                     let start = n[..at].chars().count();
                     let end = start + label.chars().count();
-                    // Le plus long gagne (« net a payer avant impot » plutôt que « net a payer »).
+                    // The longest wins ("net a payer avant impot" rather than "net a payer").
                     if !labels.iter().any(|l| l.0 <= start && end <= l.1) {
                         labels.retain(|l| !(start <= l.0 && l.1 <= end));
                         labels.push((start, end, label));
@@ -623,7 +623,7 @@ fn column_totals(lines: &[Line]) -> Vec<Row> {
         if known == 0 || anchors.len() < 3 {
             continue;
         }
-        // Ligne du mois : la première ligne chiffrée qui suit, hors cumuls de l'année.
+        // Month line: the first numeric line that follows, excluding year-to-date totals.
         let values = lines[i + 1..]
             .iter()
             .take(4)
@@ -684,14 +684,14 @@ const MONTHS: [&str; 12] = [
     "decembre",
 ];
 
-/// Mois payé : « Période du 01/03/2026 au 31/03/2026 », « Mars 2026 », « 03/2026 ».
+/// Month paid: "Période du 01/03/2026 au 31/03/2026", "Mars 2026", "03/2026".
 fn month_of(texts: &[String]) -> Option<String> {
     static PERIOD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let period = PERIOD.get_or_init(|| {
         regex::Regex::new(
             r"du\s*:?\s*(\d{1,2}/\d{1,2}/\d{2,4})\s+au\s*:?\s*(\d{1,2}/\d{1,2}/\d{2,4})",
         )
-        .expect("regex période")
+        .expect("period regex")
     });
     for t in texts {
         if let Some(c) = period.captures(t)
@@ -703,9 +703,9 @@ fn month_of(texts: &[String]) -> Option<String> {
     static NAMED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let named = NAMED.get_or_init(|| {
         regex::Regex::new(r"\b(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+(20\d\d)\b")
-            .expect("regex mois")
+            .expect("month regex")
     });
-    // On préfère une ligne qui parle de période ou de paie.
+    // Prefer a line mentioning a period or pay.
     let mut candidates: Vec<&String> = texts
         .iter()
         .filter(|t| has(t, &["periode", "paie", "mois", "bulletin"]))
@@ -719,7 +719,7 @@ fn month_of(texts: &[String]) -> Option<String> {
     }
     static NUM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let num = NUM.get_or_init(|| {
-        regex::Regex::new(r"periode[^0-9]{0,20}\b(\d{1,2})[/-](20\d\d)\b").expect("regex mm/aaaa")
+        regex::Regex::new(r"periode[^0-9]{0,20}\b(\d{1,2})[/-](20\d\d)\b").expect("mm/yyyy regex")
     });
     for t in texts {
         if let Some(c) = num.captures(t) {
@@ -732,12 +732,12 @@ fn month_of(texts: &[String]) -> Option<String> {
     None
 }
 
-/// Raison sociale : une ligne avec une forme juridique, sinon celle qui précède le SIRET.
+/// Company name: a line with a legal form, otherwise the one preceding the SIRET.
 fn employer_of(lines: &[Line]) -> Option<String> {
     static FORM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let form = FORM.get_or_init(|| {
         regex::Regex::new(r"(?i)\b(sas|sasu|sarl|eurl|sa|snc|sca|scop|selarl|association)\b")
-            .expect("regex forme")
+            .expect("legal form regex")
     });
     let top: Vec<&Line> = lines.iter().filter(|l| l.page <= 1).take(25).collect();
     for l in &top {
@@ -751,11 +751,11 @@ fn employer_of(lines: &[Line]) -> Option<String> {
             }
         }
     }
-    // Sinon, au-dessus du SIRET : la raison sociale, puis l'adresse.
+    // Otherwise, above the SIRET: the company name, then the address.
     static ADDRESS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let address = ADDRESS.get_or_init(|| {
         regex::Regex::new(r"(?i)^\d|\b\d{5}\b|\b(rue|avenue|av\.|bd|boulevard|place|villa|chemin|route|allee|impasse|quai|cours|cedex|bp|cs)\b")
-            .expect("regex adresse")
+            .expect("address regex")
     });
     let siret = top
         .iter()
@@ -796,7 +796,7 @@ fn employer_of(lines: &[Line]) -> Option<String> {
 fn rate_of(text: &str) -> Option<f64> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re =
-        RE.get_or_init(|| regex::Regex::new(r"(\d{1,2}(?:[.,]\d{1,3})?)\s*%").expect("regex taux"));
+        RE.get_or_init(|| regex::Regex::new(r"(\d{1,2}(?:[.,]\d{1,3})?)\s*%").expect("rate regex"));
     re.captures(text)
         .and_then(|c| c[1].replace(',', ".").parse::<f64>().ok())
         .map(|r| r / 100.0)
@@ -807,10 +807,10 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
     let texts: Vec<String> = lines.iter().map(|l| normalize(&l.text())).collect();
     let mut rows: Vec<Row> = vec![];
     for l in lines {
-        // « Net imposable : 4 333,51      Total versé par l'employeur : 7 510,15 »,
-        // « Solde : 14,50 jours   Coût global : 4 664,97 » : plusieurs couples
-        // intitulé + montants sur une même ligne. Un nouvel intitulé commence
-        // dès qu'une cellule de texte suit des montants.
+        // "Net imposable : 4 333,51      Total versé par l'employeur : 7 510,15",
+        // "Solde : 14,50 jours   Coût global : 4 664,97": several label +
+        // amounts pairs on the same line. A new label starts as soon as a
+        // text cell follows amounts.
         let mut segments: Vec<Vec<crate::import::pdf_layout::Cell>> = vec![];
         let mut with_amount = false;
         for c in &l.cells {
@@ -839,8 +839,8 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
         }
     }
     rows.extend(values_below(lines));
-    // Les dédiées d'abord (« Net payé  3 362,38 ») ; les totaux lus dans un
-    // tableau en colonnes ne servent que si la ligne dédiée manque.
+    // Dedicated lines first ("Net payé  3 362,38"); totals read from a
+    // column table are only used if the dedicated line is missing.
     rows.extend(column_totals(lines));
     let mut p = Payslip {
         source: "pdf".into(),
@@ -893,8 +893,8 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
                 "remuneration imposable",
             ],
         ) {
-            // La ligne dédiée l'emporte sur la base lue à la ligne de l'impôt ;
-            // un tableau récapitulatif ne sert qu'à défaut.
+            // The dedicated line wins over the base read on the tax line;
+            // a summary table is only a fallback.
             if p.net_taxable_cents.is_none() || (taxable_from_tax_line && !r.weak) {
                 p.net_taxable_cents = total(&in_table(&r.amounts, cols.as_ref()));
                 ev.insert("net_taxable".into(), r.raw.clone());
@@ -913,7 +913,7 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
         {
             if p.tax_cents.is_none() {
                 let rate = rate_of(&r.raw);
-                // Base × taux = montant : on cherche le triplet cohérent.
+                // Base × rate = amount: look for the consistent triplet.
                 let a: Vec<Cents> = r.amounts.iter().map(|x| x.cents.abs()).collect();
                 let mut found = None;
                 for i in 0..a.len() {
@@ -1060,8 +1060,8 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
             set("bonus", &mut ev);
         }
     }
-    // Pas de ligne « salaire brut » : l'assiette de la cotisation vieillesse
-    // déplafonnée est le salaire brut du mois.
+    // No "salaire brut" line: the base of the uncapped old-age contribution
+    // (vieillesse déplafonnée) is the month's gross salary.
     if p.gross_cents.is_none()
         && let Some(r) = rows.iter().find(|r| {
             has(&r.label, &["deplafonne", "deplaf"])
@@ -1108,7 +1108,7 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
     p.month = month_of(&texts).unwrap_or_default();
     p.employer = employer_of(lines).unwrap_or_default();
 
-    // Personne : son nom écrit dans le bulletin.
+    // Person: their name written on the payslip.
     let mut person_guessed = false;
     let all = texts.join(" ");
     let matches: Vec<i64> = persons
@@ -1126,11 +1126,11 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
         person_guessed = true;
     }
 
-    // Le prélèvement à la source n'existe que depuis janvier 2019 : une ligne
-    // d'impôt plus ancienne est une simulation (fin 2018) ou une erreur de
-    // lecture (CSG « non déductible de l'impôt sur le revenu »…).
-    let before_pas = !super::era::withholding(&p.month);
-    if before_pas {
+    // Withholding tax only exists since January 2019: an older tax line is
+    // a simulation (end of 2018) or a parsing error (CSG "non déductible de
+    // l'impôt sur le revenu"…).
+    let before_withholding = !super::era::withholding(&p.month);
+    if before_withholding {
         if let Some(line) = ev.remove("tax") {
             notes.push(format!(
                 "Ligne d'impôt écartée (« {line} ») : le prélèvement à la source n'existe que depuis janvier 2019, rien n'a été retenu sur ce bulletin."
@@ -1138,8 +1138,8 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
         }
         p.tax_cents = None;
         p.tax_rate = None;
-        // Fin 2018, le « net payé » imprimé n'était qu'un net indicatif après
-        // une simulation d'impôt : le salarié a reçu le net avant impôt.
+        // At the end of 2018, the printed "net payé" was only an indicative net
+        // after a simulated tax: the employee received the net before tax.
         if texts
             .iter()
             .any(|t| has(t, &["net indicatif", "avant mise en oeuvre"]))
@@ -1158,7 +1158,7 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
                 format!("{line} (le net payé imprimé était indicatif)"),
             );
         }
-        // Avant 2019, le net à payer est aussi le net avant impôt.
+        // Before 2019, net pay is also net before tax.
         if p.net_before_tax_cents
             .is_some_and(|n| n == p.net_paid_cents)
         {
@@ -1172,7 +1172,7 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
         ("net_taxable", "le net imposable"),
         ("tax", "l'impôt prélevé à la source"),
     ] {
-        if field == "tax" && before_pas {
+        if field == "tax" && before_withholding {
             continue;
         }
         if !ev.contains_key(field) {
@@ -1212,8 +1212,8 @@ pub fn parse_lines(lines: &[Line], persons: &[(i64, String)]) -> PayslipDraft {
     }
 }
 
-/// Employeur déjà connu qui ressemble au nom lu (OCR approximatif, casse,
-/// forme juridique en plus ou en moins). Rien si le nom lu est déjà exact.
+/// Already-known employer resembling the name read (approximate OCR, case,
+/// legal form added or missing). Nothing if the name read is already exact.
 pub fn closest_employer(read: &str, known: &[String]) -> Option<String> {
     let r = flatten(&normalize(read));
     if r.len() < 3 {
@@ -1230,7 +1230,7 @@ pub fn closest_employer(read: &str, known: &[String]) -> Option<String> {
         } else {
             distance(&r, &n)
         };
-        // Au plus une faute pour 4 lettres.
+        // At most one typo per 4 letters.
         if d * 4 <= n.chars().count() && best.is_none_or(|b| d < b.0) {
             best = Some((d, k));
         }
@@ -1238,7 +1238,7 @@ pub fn closest_employer(read: &str, known: &[String]) -> Option<String> {
     best.map(|b| b.1.clone())
 }
 
-/// Distance d'édition (Levenshtein).
+/// Edit distance (Levenshtein).
 fn distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
@@ -1255,7 +1255,7 @@ fn distance(a: &str, b: &str) -> usize {
     prev[b.len()]
 }
 
-/// Date d'un mois « AAAA-MM ».
+/// Date of a "YYYY-MM" month.
 pub fn month_date(month: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d").ok()
 }
@@ -1263,7 +1263,7 @@ pub fn month_date(month: &str) -> Option<NaiveDate> {
 #[cfg(test)]
 pub(crate) fn lines_from_text(text: &str) -> Vec<Line> {
     use crate::import::pdf_layout::Cell;
-    // Police à chasse fixe : 5 points par caractère ; 2 espaces ou plus séparent les cellules.
+    // Monospaced font: 5 points per character; 2 or more spaces separate cells.
     text.lines()
         .enumerate()
         .filter(|(_, l)| !l.trim().is_empty())

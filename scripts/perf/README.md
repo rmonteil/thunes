@@ -1,18 +1,18 @@
-# Bancs de mesure des performances
+# Performance benchmarks
 
-Voir l'audit `audit-performances-v1.md` (dossier du projet, `audits/`).
+See the audit `audit-performances-v1.md` (project folder, `audits/`).
 
-1. Coffre volumineux (8 ans d'historique, ~11 000 opérations) :
+1. Large vault (8 years of history, ~11,000 transactions):
    `cargo run --release -p thunes-core --example demo_vault -- ~/.local/share/fr.thunes.app --large 8`
-   (mot de passe : demo1234 ; remplace le coffre principal de cette machine de test).
-2. Cœur Rust seul (32 commandes, médiane et premier appel) :
+   (password: demo1234; replaces the main vault on this test machine).
+2. Rust core alone (32 commands, median and first call):
    `THUNES_PERF_DIR=~/.local/share/fr.thunes.app cargo test --release -p thunes perf_bench -- --ignored --nocapture`
-   (`THUNES_PERF_ONLY=monthly` pour une seule commande, `THUNES_PERF_ITERS=20`).
-3. App réelle (WebKitGTK) : `cargo install tauri-driver`, paquet `webkit2gtk-driver`,
-   `pnpm tauri build --no-bundle`, puis sous un affichage (Xvfb + openbox) :
-   `tauri-driver &` et `node scripts/perf/bench-app.mjs target/release/thunes mesures.json 3`,
-   `node scripts/perf/summarize.mjs mesures.json`.
-4. JavaScript lu au démarrage : `pnpm build && node scripts/perf/startup-bytes.mjs build`.
+   (`THUNES_PERF_ONLY=monthly` for a single command, `THUNES_PERF_ITERS=20`).
+3. Real app (WebKitGTK): `cargo install tauri-driver`, package `webkit2gtk-driver`,
+   `pnpm tauri build --no-bundle`, then under a display (Xvfb + openbox):
+   `tauri-driver &` and `node scripts/perf/bench-app.mjs target/release/thunes measurements.json 3`,
+   `node scripts/perf/summarize.mjs measurements.json`.
+4. JavaScript read at startup: `pnpm build && node scripts/perf/startup-bytes.mjs build`.
 
-Dans l'app, `localStorage.setItem("thunes.perf", "1")` puis recharger : chaque appel
-au cœur est noté dans `window.__thunesPerf.calls`.
+In the app, `localStorage.setItem("thunes.perf", "1")` then reload: every call
+to the core is recorded in `window.__thunesPerf.calls`.

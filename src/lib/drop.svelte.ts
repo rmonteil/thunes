@@ -1,28 +1,28 @@
-// Glisser-déposer de fichiers, partout où l'on importe quelque chose.
+// File drag-and-drop, wherever something is imported.
 //
-// Dans l'app (Tauri, WebKitGTK sous Ubuntu), l'événement HTML5 `drop` n'apporte pas
-// les fichiers : la fenêtre ne reçoit que leurs chemins, par `onDragDropEvent`.
-// On repère donc la zone sous le pointeur, on la met en surbrillance pendant le survol,
-// puis on lit les fichiers côté Rust (seuls les chemins déposés sont lisibles).
-// Dans un navigateur (tests, développement), le `drop` HTML5 classique prend le relais.
+// In the app (Tauri, WebKitGTK on Ubuntu), the HTML5 `drop` event doesn't carry
+// the files: the window only receives their paths, via `onDragDropEvent`.
+// So we locate the zone under the pointer, highlight it while hovering,
+// then read the files on the Rust side (only the dropped paths are readable).
+// In a browser (tests, development), the classic HTML5 `drop` takes over.
 
 export interface DropZoneOptions {
-  /** Extensions acceptées, en minuscules (« .pdf »). Vide = tout. */
+  /** Accepted extensions, lowercase (".pdf"). Empty = everything. */
   accept?: string[];
-  /** Plusieurs fichiers d'un coup (sinon seul le premier est pris). */
+  /** Several files at once (otherwise only the first is taken). */
   multiple?: boolean;
-  /** Ce que la zone attend, pour les messages (« des bulletins PDF »). */
+  /** What the zone expects, for messages ("des bulletins PDF"). */
   label?: string;
   disabled?: boolean;
   onFiles: (files: File[]) => void;
 }
 
 export const drop = $state<{
-  /** Des fichiers sont en train d'être glissés au-dessus de la fenêtre. */
+  /** Files are being dragged over the window. */
   dragging: boolean;
-  /** Libellé de la zone survolée (null : aucune, le dépôt ira à l'import). */
+  /** Label of the hovered zone (null: none, the drop will go to the import). */
   target: string | null;
-  /** Message après un dépôt refusé ou illisible. */
+  /** Message after a refused or unreadable drop. */
   message: string;
 }>({ dragging: false, target: null, message: "" });
 
@@ -31,7 +31,7 @@ let hovered: HTMLElement | null = null;
 let fallback: ((files: File[]) => void) | null = null;
 let messageTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Où vont les fichiers déposés hors de toute zone (l'import, une fois le coffre ouvert). */
+/** Where files dropped outside any zone go (the import, once the vault is open). */
 export function setDropFallback(fn: ((files: File[]) => void) | null) {
   fallback = fn;
 }
@@ -53,7 +53,7 @@ export function accepts(opts: DropZoneOptions, name: string) {
   return !opts.accept?.length || opts.accept.includes(ext(name));
 }
 
-/** Garde les noms acceptés par la zone, et explique ceux qu'elle refuse. */
+/** Keeps the names the zone accepts, and explains the ones it refuses. */
 export function filterNames(opts: DropZoneOptions, names: string[]): string[] {
   let ok = names.filter((n) => accepts(opts, n));
   const refused = names.filter((n) => !accepts(opts, n));
@@ -81,21 +81,21 @@ function setDragging(on: boolean) {
   if (!on) setHover(null);
 }
 
-/** La zone à la position donnée (pixels CSS), ou null. */
+/** The zone at the given position (CSS pixels), or null. */
 function zoneAt(x: number, y: number): HTMLElement | null {
   const el = document.elementFromPoint(x, y);
   const z = el?.closest<HTMLElement>("[data-dropzone]") ?? null;
   return z && zones.has(z) && !zones.get(z)!.disabled ? z : null;
 }
 
-/** Tauri donne des pixels physiques ; selon la plateforme, on essaie aussi tels quels. */
+/** Tauri gives physical pixels; depending on the platform, we also try them as-is. */
 function zoneAtPhysical(p: { x: number; y: number } | undefined): HTMLElement | null {
   if (!p) return null;
   const r = window.devicePixelRatio || 1;
   return zoneAt(p.x / r, p.y / r) ?? (r !== 1 ? zoneAt(p.x, p.y) : null);
 }
 
-/** Hors de toute zone : la seule zone visible si elle accepte ces fichiers, sinon l'import. */
+/** Outside any zone: the only visible zone if it accepts these files, otherwise the import. */
 function defaultZone(names: string[]): HTMLElement | null {
   const open = [...zones.entries()].filter(([el, o]) => !o.disabled && visible(el));
   if (open.length !== 1) return null;
@@ -129,7 +129,7 @@ async function deliverPaths(zone: HTMLElement | null, paths: string[]) {
   else fallback?.(files);
 }
 
-/** Octets bruts : ArrayBuffer par le canal IPC rapide, tableau de nombres par le canal de secours. */
+/** Raw bytes: ArrayBuffer over the fast IPC channel, array of numbers over the fallback channel. */
 export function toBytes(raw: ArrayBuffer | ArrayBufferView | number[]): Uint8Array<ArrayBuffer> {
   if (Object.prototype.toString.call(raw) === "[object ArrayBuffer]") return new Uint8Array(raw as ArrayBuffer);
   if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
@@ -138,7 +138,7 @@ export function toBytes(raw: ArrayBuffer | ArrayBufferView | number[]): Uint8Arr
 
 let listening = false;
 
-/** À appeler une fois, au démarrage de l'app : écoute les dépôts de la fenêtre Tauri. */
+/** Call once, at app startup: listens for drops on the Tauri window. */
 export async function listenWindowDrops(): Promise<() => void> {
   if (listening || !("__TAURI_INTERNALS__" in window)) return () => {};
   listening = true;
@@ -164,13 +164,13 @@ export async function listenWindowDrops(): Promise<() => void> {
 
 const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
 
-/** `use:dropzone={{ accept: [".pdf"], multiple: true, onFiles }}` : rend un élément « déposable ». */
+/** `use:dropzone={{ accept: [".pdf"], multiple: true, onFiles }}`: makes an element a drop target. */
 export function dropzone(node: HTMLElement, options: DropZoneOptions) {
   zones.set(node, options);
   node.dataset.dropzone = "";
   if (options.label) node.dataset.dropLabel = options.label;
 
-  // Repli HTML5 (navigateur) : sans effet dans l'app, où Tauri capte le dépôt.
+  // HTML5 fallback (browser): no effect in the app, where Tauri captures the drop.
   const over = (e: DragEvent) => {
     if (!hasFiles(e) || zones.get(node)?.disabled) return;
     e.preventDefault();
@@ -210,7 +210,7 @@ export function dropzone(node: HTMLElement, options: DropZoneOptions) {
   };
 }
 
-/** Pour les tests : simule un dépôt de la fenêtre (chemins déjà lus). */
+/** For tests: simulates a window drop (paths already read). */
 export function _testDeliver(zone: HTMLElement | null, files: File[]) {
   const opts = zone ? zones.get(zone) : null;
   const keep = opts ? filterNames(opts, files.map((f) => f.name)) : files.map((f) => f.name);

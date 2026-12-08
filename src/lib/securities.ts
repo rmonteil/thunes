@@ -1,8 +1,8 @@
-// Lignes de bourse : contrôles et libellés côté interface (mêmes codes que le cœur Rust).
+// Securities holdings: UI-side checks and labels (same codes as the Rust core).
 import type { SecKind } from "./api";
 import { discreet, MASK, shownQty } from "./discreet.svelte";
 
-/** Code ISIN valide : 2 lettres, 9 caractères, chiffre de contrôle (Luhn). */
+/** Valid ISIN code: 2 letters, 9 characters, check digit (Luhn). */
 export function isinValid(raw: string): boolean {
   const s = raw.replace(/\s+/g, "").toUpperCase();
   if (!/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(s)) return false;
@@ -19,7 +19,7 @@ export function isinValid(raw: string): boolean {
   return sum % 10 === 0;
 }
 
-/** Message d'erreur pour une saisie qui ressemble à un ISIN, ou null. */
+/** Error message for an input that looks like an ISIN, or null. */
 export function isinProblem(raw: string): string | null {
   const s = raw.replace(/\s+/g, "").toUpperCase();
   if (!/^[A-Z]{2}[A-Z0-9]{6,}$/.test(s) || !/[0-9]/.test(s)) return null;
@@ -64,14 +64,14 @@ export const SECTORS: { code: string; label: string }[] = [
   { code: "re", label: "Immobilier" },
 ];
 
-/** Quantité « à la française » : 15, 2,5, 0,123456. */
+/** Quantity formatted "the French way": 15, 2,5, 0,123456. */
 export const qty = (q: number) => shownQty(q.toLocaleString("fr-FR", { maximumFractionDigits: 6 }));
 
-/** Cours ou PRU : 2 à 4 décimales. */
+/** Price or PRU (average cost price): 2 to 4 decimals. */
 export const unitPrice = (p: number | null) =>
   p === null ? "—" : discreet.on ? MASK : `${p.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: p < 10 ? 4 : 2 })} €`;
 
-/** Nombre décimal saisi (virgule ou point, espaces) ; null si invalide. */
+/** Decimal number as typed (comma or dot, spaces); null if invalid. */
 export function parseNumber(raw: string): number | null {
   const s = raw.replace(/[\s  €]/g, "").replace(",", ".");
   if (!s) return null;

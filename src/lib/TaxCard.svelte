@@ -1,8 +1,8 @@
 <script lang="ts">
-  // « Mon impôt » (Revenus et impôt › Salaire) : la seule source de la tranche d'imposition.
-  // L'avis d'impôt saisi fait foi ; sans lui, Thunes estime d'après les bulletins
-  // et les revenus du budget. La tranche sert ensuite au PER, aux projections et
-  // à l'option barème des cryptos.
+  // "Mon impôt" (Revenus et impôt › Salaire): the single source of the tax bracket.
+  // The entered avis d'impôt (tax notice) is authoritative; without it, Thunes estimates from the payslips
+  // and the budget's income. The bracket is then used for the PER, projections and
+  // the progressive-scale option for crypto.
   import { api, errorMessage, type TaxEstimate, type TaxNotice } from "./api";
   import Help from "./Help.svelte";
   import UnionNotice from "./UnionNotice.svelte";
@@ -20,7 +20,7 @@
   const num = parseDecimal;
   const cents = (s: string) => (s.trim() ? parseAmount(s) : null);
 
-  // Arrivée par « J'ai reçu mon avis d'impôt » : la saisie s'ouvre d'elle-même.
+  // Arriving via "J'ai reçu mon avis d'impôt": the entry form opens by itself.
   $effect(() => {
     if (nav.intent === "tax_notice") {
       nav.intent = null;
@@ -49,7 +49,7 @@
     }
   }
 
-  // Contrôles jamais bloquants : on signale, l'utilisateur décide.
+  // Checks are never blocking: we flag, the user decides.
   const warnings = $derived.by(() => {
     const out: string[] = [];
     const parts = num(f.parts);

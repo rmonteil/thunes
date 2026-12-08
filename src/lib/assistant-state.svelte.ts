@@ -1,6 +1,6 @@
-// Assistant IA local : réglages (lus une fois après le déverrouillage) et
-// conversation en cours. La conversation reste en mémoire seulement : elle
-// n'est jamais écrite sur le disque et disparaît au verrouillage.
+// Local AI assistant: settings (read once after unlocking) and
+// the current conversation. The conversation stays in memory only: it
+// is never written to disk and disappears on lock.
 import { assistantApi, type AssistantAnswer, type AssistantSettings } from "./api";
 
 export interface ChatEntry {
@@ -29,14 +29,14 @@ export async function saveAssistant(settings: AssistantSettings) {
   assistant.settings = settings;
 }
 
-/** Au verrouillage : on oublie tout. */
+/** On lock: forget everything. */
 export function resetAssistant() {
   assistant.loaded = false;
   assistant.settings = null;
   assistant.chat = [];
 }
 
-/** Modèles conseillés (bibliothèque Ollama, vérifiée le 06/12/2026). */
+/** Recommended models (Ollama library, checked on 06/12/2026). */
 export const SUGGESTED_MODELS = [
   {
     name: "qwen3.5:9b",

@@ -1,5 +1,5 @@
-// Écran Revenus et impôt › Factures : chiffres clés, alertes, paiement
-// retrouvé dans les opérations, import d'une facture PDF vérifiée avant enregistrement.
+// Revenus et impôt › Factures (Income and tax › Invoices) screen: key figures, alerts, payment
+// matched in the transactions, import of a PDF invoice reviewed before saving.
 import { mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -80,7 +80,7 @@ async function settle() {
   }
 }
 
-describe("écran Indépendant", () => {
+describe("self-employed screen", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount> | undefined;
   beforeEach(() => {
@@ -95,7 +95,7 @@ describe("écran Indépendant", () => {
     vi.useRealTimers();
   });
 
-  it("montre l'encaissé, l'URSSAF à déclarer, les alertes et marque un paiement retrouvé", async () => {
+  it("shows collected revenue, URSSAF amount to declare, alerts and marks a matched payment", async () => {
     app = mount(Freelance, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
     await settle();
     const text = (target.textContent ?? "").replace(/\s/g, " ");
@@ -111,7 +111,7 @@ describe("écran Indépendant", () => {
     expect(call?.args).toEqual({ id: 2, paidOn: "2026-11-02" });
   });
 
-  it("importe une facture PDF et la fait vérifier avant de l'enregistrer", async () => {
+  it("imports a PDF invoice and has it reviewed before saving", async () => {
     app = mount(Freelance, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
     await settle();
     const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -121,7 +121,7 @@ describe("écran Indépendant", () => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
     await settle();
     expect(calls.some((c) => c.cmd === "invoice_read" && (c.args as { activityId: number }).activityId === 7)).toBe(true);
-    // Récapitulatif de fin d'import : la facture incomplète est à vérifier.
+    // End-of-import summary: the incomplete invoice needs reviewing.
     expect((calls.find((c) => c.cmd === "enqueue_invoices")!.args as { saveComplete: boolean }).saveComplete).toBe(true);
     const summary = target.querySelector('aside[aria-label="Récapitulatif de l\'import"]')!;
     expect(summary.textContent).toMatch(/1\s*à vérifier/);

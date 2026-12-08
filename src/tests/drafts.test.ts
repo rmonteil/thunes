@@ -1,13 +1,13 @@
-// Travail en cours : brouillons gardés dans le coffre, repris à la réouverture,
-// et liste unique « À reprendre ».
+// Work in progress: drafts kept in the vault, resumed on reopening,
+// and a single "À reprendre" (to resume) list.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
-/** Le coffre : brouillons par sorte. */
+/** The vault: drafts by kind. */
 const vault = new Map<string, { kind: string; title: string; summary: string; updated_at: string; data: unknown }>();
 let analyzed: unknown[] = [];
-/** Lecture des relevés en masse, relâchée par le test. */
+/** Bulk statement read, released by the test. */
 let gate: Promise<void> | null = null;
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -65,7 +65,7 @@ const settle = async () => {
   flushSync();
 };
 
-describe("brouillons", () => {
+describe("drafts", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount> | undefined;
   beforeEach(() => {
@@ -92,11 +92,11 @@ describe("brouillons", () => {
     flushSync();
   };
 
-  it("garde une règle en cours, la reprend à la réouverture et l'efface une fois enregistrée", async () => {
+  it("keeps an in-progress rule, resumes it on reopening and clears it once saved", async () => {
     const props = { accounts: [], initial: {}, onClose: () => {}, onSaved: () => {} };
     app = mount(RuleEditor, { target, props });
     await settle();
-    expect(calls.some((c) => c.cmd === "save_draft")).toBe(false); // rien saisi : pas de brouillon
+    expect(calls.some((c) => c.cmd === "save_draft")).toBe(false); // nothing entered: no draft
     expect(target.textContent).toContain("Enregistrement automatique");
     type("Texte à chercher", "NETFLIX");
     await settle();
@@ -105,19 +105,19 @@ describe("brouillons", () => {
     expect(target.textContent).toContain("Brouillon enregistré");
     expect(target.textContent).toContain("Tu peux fermer");
 
-    // Fermeture : on dit où le retrouver.
+    // Closing: we say where to find it.
     unmount(app);
     app = undefined;
     expect(work.toast).toContain("À faire");
 
-    // Réouverture : la saisie revient.
+    // Reopening: the input comes back.
     app = mount(RuleEditor, { target, props });
     await settle();
     const input = target.querySelector<HTMLInputElement>("input[aria-label='Texte à chercher']") ?? target.querySelector<HTMLInputElement>("input")!;
     expect(input.value).toBe("NETFLIX");
     expect(target.textContent).toContain("Repris là où tu t'étais arrêté");
 
-    // « Repartir de zéro » demande confirmation puis vide le formulaire.
+    // "Repartir de zéro" (start over) asks for confirmation then clears the form.
     const discard = () => target.querySelector<HTMLButtonElement>("button.discard")!;
     discard().click();
     flushSync();
@@ -128,7 +128,7 @@ describe("brouillons", () => {
     expect((target.querySelector<HTMLInputElement>("input[aria-label='Texte à chercher']") ?? target.querySelector<HTMLInputElement>("input")!).value).toBe("");
   });
 
-  it("rouvre un import en masse tel qu'il a été laissé, sans relire les fichiers", async () => {
+  it("reopens a bulk import as it was left, without re-reading the files", async () => {
     const section = (i: number) => ({
       file_name: `releve-${i}.pdf`, file_hash: `h${i}`, index: 0, count: 1, account_id: 7, suggested: true, previous_import: null,
       parsed: { format: "PDF", institution: "BoursoBank", account_hint: "123", account_kind: "compte_courant", operations: [{ date: "2026-10-02", label: "CB", amount_cents: -1000 }], balances: [] },
@@ -142,12 +142,12 @@ describe("brouillons", () => {
     expect(calls.some((c) => c.cmd === "import_batch_read")).toBe(false);
     expect(analyzed).toHaveLength(2);
     const boxes = [...target.querySelectorAll<HTMLInputElement>("input[type='checkbox']")];
-    // la case décochée par l'utilisateur le reste
+    // the box unchecked by the user stays unchecked
     expect(boxes.map((b) => b.checked)).toEqual([true, false]);
     expect(target.textContent).toContain("Repris là où tu t'étais arrêté");
   });
 
-  it("continue de lire les relevés quand on quitte la page et les range dans le brouillon", async () => {
+  it("keeps reading statements when leaving the page and stores them in the draft", async () => {
     let release!: () => void;
     gate = new Promise<void>((r) => (release = r));
     const accounts = [{ id: 7, name: "Courant", institution: "BoursoBank", kind: "compte_courant" as const, currency: "EUR", archived: false, created_at: "", link_id: null }];
@@ -159,7 +159,7 @@ describe("brouillons", () => {
     app = mount(ImportBatch, { target, props: { files, accounts, onClose: () => {}, onDone: () => {} } });
     await settle();
     expect(target.textContent).toContain("Lecture 0/2");
-    // Changement de page pendant la lecture.
+    // Page change during the read.
     unmount(app);
     app = undefined;
     target.innerHTML = "";
@@ -169,7 +169,7 @@ describe("brouillons", () => {
     expect(saved.items).toHaveLength(2);
     expect(saved.items.every((it) => it.fresh)).toBe(true);
     expect(imports.jobs[0]).toMatchObject({ kind: "import-batch", phase: "prêt", note: "2 relevés lus, à vérifier" });
-    // Retour : l'écran repart du brouillon, sans relire les fichiers, et contrôle les relevés.
+    // Coming back: the screen restarts from the draft, without re-reading the files, and checks the statements.
     calls.length = 0;
     app = mount(ImportBatch, { target, props: { files: [], accounts, onClose: () => {}, onDone: () => {} } });
     await settle();
@@ -179,7 +179,7 @@ describe("brouillons", () => {
     expect([...target.querySelectorAll<HTMLInputElement>("input[type='checkbox']")].map((b) => b.checked)).toEqual([true, true]);
   });
 
-  it("liste le travail à reprendre en haut de page, et l'ouvre ou l'abandonne", async () => {
+  it("lists work to resume at the top of the page, and opens or abandons it", async () => {
     vault.set("rule:new", { kind: "rule:new", title: "Nouvelle règle « NETFLIX »", summary: "vers Loisirs", updated_at: "2026-12-05T01:00:00Z", data: {} });
     vault.set("donation", { kind: "donation", title: "Nouvelle donation", summary: "Moi → Léa", updated_at: "2026-12-05T01:00:00Z", data: {} });
     app = mount(TodoButton, { target });
@@ -198,7 +198,7 @@ describe("brouillons", () => {
     expect(drawer.textContent).toContain("coffre chiffré");
 
     const row = (title: string) => [...drawer.querySelectorAll("li")].find((li) => li.textContent?.includes(title))!;
-    // Abandonner : confirmation, puis retiré
+    // Abandon: confirmation, then removed
     const drop = row("Nouvelle donation").querySelectorAll("button")[1] as HTMLButtonElement;
     drop.click();
     flushSync();
@@ -208,7 +208,7 @@ describe("brouillons", () => {
     expect(target.querySelector("button.pill")!.textContent).toContain("1");
     expect(drawer.textContent).not.toContain("Nouvelle donation");
 
-    // Reprendre : on va dans Budget › Opérations, l'éditeur rouvre la règle
+    // Resume: we go to Budget › Opérations, the editor reopens the rule
     (row("Nouvelle règle").querySelector("button.primary") as HTMLButtonElement).click();
     flushSync();
     expect(nav.view).toBe("budget");

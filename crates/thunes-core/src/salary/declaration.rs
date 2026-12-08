@@ -1,19 +1,19 @@
-//! Guide de la déclaration de revenus : les cases à ne pas oublier, celles qui
-//! peuvent faire gagner de l'argent et celles, préremplies, à vérifier.
+//! Income tax return guide: the boxes not to forget, those that can save
+//! money and those, prefilled, to check.
 //!
-//! Tout part des données déjà dans Thunes (bulletins, factures, PER, loyers,
-//! dividendes, cryptos, comptes, opérations, foyer). Les gains sont chiffrés
-//! avec le moteur d'impôt unique (`TaxEstimate`, barème, décote, plafonnement,
-//! réductions) : jamais « tranche × montant ».
+//! Everything starts from data already in Thunes (payslips, invoices, PER, rents,
+//! dividends, crypto, accounts, transactions, household). Savings are computed
+//! with the single tax engine (`TaxEstimate`, brackets, décote, quotient cap,
+//! reductions): never "bracket × amount".
 //!
-//! Règles et cases vérifiées pour la déclaration du printemps 2027 (revenus
-//! 2026) : audit thunes/audits/audit-metier-declaration.md, puis relecture sur
-//! les sources officielles (brochure pratique IR 2026 d'impots.gouv.fr,
-//! formulaires 2042, 2042 C, 2042 C PRO, 2042 RICI, 2044 et 3916 millésime
-//! 2026, BOFiP, service-public.gouv.fr ; 06/12/2026) :
-//! thunes/audits/verification-sources-officielles.md. Le barème des revenus
-//! 2026 n'étant pas encore voté (le PLF 2027 propose +2,1 %), les gains sont
-//! estimés avec les règles et montants en vigueur, ce que l'écran signale.
+//! Rules and boxes checked for the spring 2027 tax return (2026 income):
+//! audit thunes/audits/audit-metier-declaration.md, then proofread against
+//! the official sources (impots.gouv.fr brochure pratique IR 2026, forms 2042,
+//! 2042 C, 2042 C PRO, 2042 RICI, 2044 and 3916 2026 edition, BOFiP,
+//! service-public.gouv.fr; 06/12/2026):
+//! thunes/audits/verification-sources-officielles.md. Since the brackets for
+//! 2026 income are not voted yet (the PLF 2027 proposes +2.1%), savings are
+//! estimated with the rules and amounts in force, which the screen points out.
 
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -24,52 +24,56 @@ use crate::finance::profile::ExpenseKind;
 use crate::freelance::Regime;
 use crate::model::Cents;
 
-// Montants des revenus 2025 (brochure pratique IR 2026, impots.gouv.fr), les
-// derniers votés : ceux des revenus 2026 seront fixés par la loi de finances 2027.
+// Amounts for 2025 income (brochure pratique IR 2026, impots.gouv.fr), the
+// latest voted: those for 2026 income will be set by the 2027 finance act.
 
-/// Plafond de la pension déductible versée à un enfant majeur (brochure IR 2026, p. 228).
+/// Cap on the deductible maintenance paid to an adult child (brochure IR 2026, p. 228).
 pub const ADULT_CHILD_PENSION_CAP_CENTS: Cents = 6_855_00;
-/// Forfait de logement et nourriture d'un enfant majeur hébergé toute l'année,
-/// sans justificatif ; doublé s'il est marié ou pacsé, au prorata des mois sinon
+/// Flat amount for board and lodging of an adult child housed all year,
+/// without receipts; doubled if married or in a PACS, pro rata of months otherwise
 /// (brochure IR 2026, p. 228).
 pub const ADULT_CHILD_LODGING_CENTS: Cents = 4_075_00;
-/// Dons aux organismes d'aide aux personnes en difficulté : 75 % jusqu'à 2 000 €
-/// (LF 2026 art. 28, dons faits depuis le 14/10/2025 ; brochure IR 2026, nouveautés).
+/// Donations to organisations helping people in difficulty: 75% up to €2,000
+/// (LF 2026 art. 28, donations made since 14/10/2025; brochure IR 2026, what's new).
 pub const AID_DONATION_CAP_CENTS: Cents = 2_000_00;
-/// Emploi à domicile : 12 000 € + 1 500 € par enfant à charge et par membre du
-/// foyer de plus de 65 ans au 31 décembre, 15 000 € au plus (brochure IR 2026,
-/// p. 238). La première année d'emploi direct (case 7DQ) : 15 000 € + 1 500 €,
-/// 18 000 € au plus ; 20 000 € avec une carte d'invalidité.
+/// Home help employment: €12,000 + €1,500 per dependent child and per household
+/// member over 65 on 31 December, €15,000 at most (brochure IR 2026,
+/// p. 238). First year of direct employment (box 7DQ): €15,000 + €1,500,
+/// €18,000 at most; €20,000 with a disability card.
 pub const HOME_HELP_BASE_CENTS: Cents = 12_000_00;
 pub const HOME_HELP_STEP_CENTS: Cents = 1_500_00;
 pub const HOME_HELP_MAX_CENTS: Cents = 15_000_00;
-/// Garde hors du domicile d'un enfant de moins de 6 ans au 1er janvier : 3 500 €
-/// par enfant, 1 750 € en résidence alternée (brochure IR 2026, 2042 RICI).
+/// Out-of-home childcare for a child under 6 on 1 January: €3,500
+/// per child, €1,750 in shared custody (brochure IR 2026, 2042 RICI).
 pub const CHILDCARE_CAP_CENTS: Cents = 3_500_00;
-/// Micro-foncier : loyers bruts jusqu'à 15 000 €, abattement de 30 % (formulaire 2042, case 4BE).
+/// Micro-foncier: gross rents up to €15,000, 30% allowance (form 2042, box 4BE).
 pub const MICRO_FONCIER_CAP_CENTS: Cents = 15_000_00;
-/// Prélèvements sociaux sur les revenus fonciers : 17,2 %, les revenus fonciers
-/// restant à 9,2 % de CSG (LFSS 2026 art. 12 ; brochure IR 2026, nouveautés).
+/// Social contributions on rental income: 17.2%, rental income
+/// staying at 9.2% CSG (LFSS 2026 art. 12; brochure IR 2026, what's new).
 pub const LAND_SOCIAL_RATE: f64 = 0.172;
-/// Impôt sur le revenu du prélèvement forfaitaire unique.
+/// Income tax part of the prélèvement forfaitaire unique (PFU, flat tax).
 pub const PFU_IR_RATE: f64 = 0.128;
 
-/// Groupe d'une case dans le guide.
+/// Group of a box in the guide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Group {
-    /// Rien n'est prérempli : sans action, c'est oublié (ou une amende).
-    Oublier,
-    /// Une case ou une option qui fait baisser l'impôt.
-    Gagner,
-    /// Prérempli par l'administration : à contrôler.
-    Verifier,
-    /// Seulement si la situation le justifie (frais réels) : pas une case à cocher.
-    Regarder,
+    /// Nothing is prefilled: without action, it's forgotten (or a fine).
+    #[serde(rename = "oublier")]
+    DontForget,
+    /// A box or an option that lowers the tax.
+    #[serde(rename = "gagner")]
+    Save,
+    /// Prefilled by the tax authority: to check.
+    #[serde(rename = "verifier")]
+    Check,
+    /// Only if the situation warrants it (actual expenses): not a box to tick.
+    #[serde(rename = "regarder")]
+    Consider,
 }
 
-/// Nature du gain : un crédit est versé même sans impôt, une réduction ne
-/// dépasse jamais l'impôt, une déduction baisse le revenu imposable.
+/// Kind of saving: a credit is paid even with no tax, a reduction never
+/// exceeds the tax, a deduction lowers taxable income.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GainKind {
@@ -78,16 +82,16 @@ pub enum GainKind {
     Deduction,
 }
 
-/// Une case (ou une ligne d'un formulaire) avec son montant, si Thunes le connaît.
+/// A box (or a form line) with its amount, if Thunes knows it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Case {
     pub code: String,
-    /// À qui elle se rapporte (prénom), vide pour le foyer.
+    /// Who it relates to (first name), empty for the household.
     pub who: String,
     pub amount_cents: Option<Cents>,
 }
 
-/// Écran de Thunes qui donne ou corrige l'information.
+/// Thunes screen that provides or corrects the information.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Link {
@@ -106,62 +110,62 @@ pub enum Link {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Item {
-    /// Identifiant stable (sert aux cases cochées et à l'aide `DECLARATION_HELP`).
+    /// Stable identifier (used for ticked boxes and the `DECLARATION_HELP` help).
     pub id: String,
-    /// Clé de l'aide contextuelle (plusieurs items peuvent partager la même).
+    /// Contextual help key (several items may share the same one).
     pub help: &'static str,
     pub group: Group,
-    /// Formulaire : « 2042 », « 2042 C », « 2042 C PRO », « 2044 », « 2086 », « 3916 »…
+    /// Form: "2042", "2042 C", "2042 C PRO", "2044", "2086", "3916"…
     pub form: &'static str,
     pub title: String,
-    /// Consigne d'une phrase : quoi reporter, où (montrée d'emblée).
+    /// One-sentence instruction: what to report, where (shown upfront).
     pub action: String,
-    /// Précisions personnalisées (montrées dans « Détails ») ; la règle
-    /// générale est dans l'aide contextuelle.
+    /// Personalised details (shown under "Détails"); the general rule is
+    /// in the contextual help.
     pub detail: String,
     pub cases: Vec<Case>,
-    /// Impôt en moins estimé (crédit, réduction ou déduction), si chiffrable.
+    /// Estimated tax saved (credit, reduction or deduction), if quantifiable.
     pub gain_cents: Option<Cents>,
     pub gain_kind: Option<GainKind>,
-    /// Montant à risque si on oublie (amende par compte non déclaré).
+    /// Amount at risk if forgotten (fine per undeclared account).
     pub fine_cents: Option<Cents>,
     pub link: Option<Link>,
-    /// Cochée par l'utilisateur (« c'est fait »), pour l'année du guide.
+    /// Ticked by the user ("done"), for the guide's year.
     pub done: bool,
-    /// Règle pas encore confirmée pour l'année : gain hors du total.
+    /// Rule not yet confirmed for the year: saving excluded from the total.
     pub uncertain: bool,
-    /// Opérations comptées dans ce montant (repérées ou ajoutées par toi),
-    /// pour pouvoir en retirer une ou la mettre dans une autre case.
+    /// Transactions counted in this amount (detected or added by the user),
+    /// so one can be removed or moved to another box.
     pub ops: Vec<OpRef>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Guide {
-    /// Année des revenus déclarés.
+    /// Year of the declared income.
     pub year: i32,
-    /// Année de la déclaration (printemps).
+    /// Year of filing (spring).
     pub filing_year: i32,
-    /// L'année n'est pas finie : montants arrêtés à aujourd'hui ou estimés.
+    /// The year isn't over: amounts as of today or estimated.
     pub partial_year: bool,
     pub items: Vec<Item>,
-    /// Somme des gains chiffrés.
+    /// Sum of the quantified savings.
     pub total_gain_cents: Cents,
-    /// Rien à déclarer pour ces placements (rassurant, sans case).
+    /// Nothing to declare for these investments (reassuring, no box).
     pub nothing_to_declare: Vec<String>,
-    /// Impôt connu (avis ou estimation) : sans lui, pas de gain chiffré.
+    /// Known tax (notice or estimate): without it, no quantified saving.
     pub tax_known: bool,
-    /// Opérations que tu as retirées d'une case ou mises dans une autre.
+    /// Transactions the user removed from a box or moved to another.
     pub corrections: Vec<Correction>,
 }
 
-// ------------------------------------------------------------------ entrées
+// ------------------------------------------------------------------ inputs
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Micro {
     pub activity: String,
     pub regime: Regime,
     pub liberatoire: bool,
-    /// Chiffre d'affaires HT encaissé dans l'année.
+    /// Revenue excluding VAT collected during the year.
     pub ca_cents: Cents,
 }
 
@@ -169,22 +173,22 @@ pub struct Micro {
 pub struct Declarant {
     pub person_id: i64,
     pub name: String,
-    /// Net imposable cumulé des bulletins de l'année, et nombre de mois connus.
+    /// Cumulative taxable net from the year's payslips, and number of known months.
     pub salaries_cents: Option<Cents>,
     pub payslip_months: u32,
-    /// Retraité (pension connue) : case 1AS à vérifier.
+    /// Retired (known pension): box 1AS to check.
     pub pension: bool,
-    /// Versements PER de l'année, et plafond estimé restant avant ces versements.
+    /// PER contributions for the year, and estimated remaining ceiling before them.
     pub per_paid_cents: Cents,
     pub per_ceiling_cents: Option<Cents>,
-    /// 70 ans avant le 1er janvier de l'année : versements PER non déductibles (LF 2026).
+    /// 70 before 1 January of the year: PER contributions not deductible (LF 2026).
     pub per_too_old: bool,
-    /// 70 ans fêtés pendant l'année : seuls les versements d'avant l'anniversaire comptent.
+    /// Turned 70 during the year: only contributions before the birthday count.
     pub per_turns_70: bool,
-    /// Date de naissance (majoration du plafond de l'emploi à domicile après 65 ans).
+    /// Birth date (higher home help cap after 65).
     pub birth_date: Option<NaiveDate>,
     pub micro: Vec<Micro>,
-    /// Activité au réel (pas de case micro, déclaration professionnelle).
+    /// Business under the réel regime (no micro box, professional return).
     pub real_regime: bool,
 }
 
@@ -193,7 +197,7 @@ pub struct Child {
     pub person_id: i64,
     pub name: String,
     pub birth_date: Option<NaiveDate>,
-    /// Compté à charge dans les parts du foyer (moins de 21 ans, au foyer).
+    /// Counted as dependent in the household's parts (under 21, at home).
     pub counted: bool,
     pub in_household: bool,
 }
@@ -201,7 +205,7 @@ pub struct Child {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Rental {
     pub name: String,
-    /// Intérêts et assurance de l'emprunt payés dans l'année (part du périmètre).
+    /// Loan interest and insurance paid during the year (share in scope).
     pub interest_cents: Cents,
     pub insurance_cents: Cents,
 }
@@ -221,31 +225,31 @@ pub struct CryptoYear {
     pub exempt: bool,
 }
 
-/// Dépense repérée dans les opérations de l'année.
+/// Expense detected in the year's transactions.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Spent {
     pub total_cents: Cents,
     pub count: u32,
-    /// Bénéficiaires repérés (libellés courts), pour le détail.
+    /// Detected payees (short labels), for the details.
     pub labels: Vec<String>,
-    /// Opérations comptées (montrées sous la ligne du guide).
+    /// Counted transactions (shown under the guide line).
     pub ops: Vec<OpRef>,
 }
 
-/// Opération de l'année comptée dans une case du guide.
+/// Transaction of the year counted in a guide box.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OpRef {
     pub id: i64,
     pub date: NaiveDate,
     pub label: String,
-    /// Montant compté (part du périmètre), toujours positif.
+    /// Counted amount (share in scope), always positive.
     pub amount_cents: Cents,
-    /// Mise dans cette case par toi, pas repérée par Thunes.
+    /// Put in this box by the user, not detected by Thunes.
     pub by_user: bool,
 }
 
-/// Case du guide alimentée par des opérations bancaires. Les noms sérialisés
-/// sont les identifiants des lignes du guide.
+/// Guide box fed by bank transactions. The serialized names
+/// are the guide line identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Bucket {
@@ -267,7 +271,7 @@ impl Bucket {
         Self::Syndicat,
     ];
 
-    /// Identifiant de la ligne du guide.
+    /// Identifier of the guide line.
     pub fn item_id(self) -> &'static str {
         match self {
             Self::Dons => "dons",
@@ -283,20 +287,20 @@ impl Bucket {
         Self::ALL.into_iter().find(|b| b.item_id() == id)
     }
 
-    /// Argent reçu (pension) plutôt que dépensé.
+    /// Money received (maintenance) rather than spent.
     pub fn is_income(self) -> bool {
         self == Self::PensionRecue
     }
 }
 
-/// Opération corrigée par toi : retirée de la case où Thunes l'avait mise
-/// (`chosen` vide) ou mise dans une autre case.
+/// Transaction corrected by the user: removed from the box where Thunes had put it
+/// (`chosen` empty) or moved to another box.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Correction {
     pub op: OpRef,
-    /// Case où Thunes l'avait repérée, s'il l'avait repérée.
+    /// Box where Thunes had detected it, if it had.
     pub detected: Option<Bucket>,
-    /// Case choisie par toi ; vide = comptée nulle part.
+    /// Box chosen by the user; empty = counted nowhere.
     pub chosen: Option<Bucket>,
 }
 
@@ -305,51 +309,51 @@ pub struct Inputs {
     pub year: i32,
     pub today: Option<NaiveDate>,
     pub estimate: Option<TaxEstimate>,
-    /// Déclarant 1 (« Moi ») puis déclarant 2 éventuel.
+    /// Declarant 1 ("Moi") then optional declarant 2.
     pub declarants: Vec<Declarant>,
     pub children: Vec<Child>,
-    /// En concubinage : chacun sa déclaration.
+    /// Unmarried cohabiting partners: each files their own return.
     pub concubins: bool,
-    /// Parent isolé (case T) d'après le foyer ou l'avis.
+    /// Single parent (box T) from the household or the notice.
     pub single_parent: bool,
-    /// Loyers bruts encaissés dans l'année (location nue) et biens loués.
+    /// Gross rents collected during the year (unfurnished letting) and rented properties.
     pub rents_cents: Cents,
     pub rents_from_budget: bool,
     pub rentals: Vec<Rental>,
-    /// Dividendes et coupons bruts de l'année sur compte-titres, banques françaises / étrangères.
+    /// Gross dividends and coupons for the year on securities accounts, French / foreign banks.
     pub dividends_fr_cents: Cents,
     pub dividends_foreign_cents: Cents,
     pub crypto: Option<CryptoYear>,
     pub foreign_accounts: Vec<ForeignAccount>,
     pub crypto_platforms: Vec<String>,
     pub donations: Spent,
-    /// Part des dons faite à des organismes d'aide aux personnes en difficulté (75 %).
+    /// Share of donations made to organisations helping people in difficulty (75%).
     pub aid_donations_cents: Cents,
     pub home_help: Spent,
-    /// L'avance immédiate du crédit d'impôt est utilisée (prélèvements à moitié prix).
+    /// The immediate tax credit advance is used (direct debits at half price).
     pub home_help_advance: bool,
     pub childcare: Spent,
     pub alimony: Spent,
-    /// Pension alimentaire reçue (imposable, case 1AO).
+    /// Maintenance received (taxable, box 1AO).
     pub alimony_received: Spent,
-    /// Cotisations syndicales payées.
+    /// Union dues paid.
     pub union_dues: Spent,
-    /// Intérêts crédités sur des comptes étrangers (2TR, rien de prérempli).
+    /// Interest credited on foreign accounts (2TR, nothing prefilled).
     pub foreign_interest_cents: Cents,
-    /// Ventes de titres sur un compte-titres étranger (3VG à calculer soi-même).
+    /// Securities sales on a foreign securities account (3VG to compute oneself).
     pub foreign_sales: u32,
-    /// Opérations corrigées par toi (montrées en bas du guide, annulables).
+    /// Transactions corrected by the user (shown at the bottom of the guide, undoable).
     pub corrections: Vec<Correction>,
-    /// Placements détenus sans rien à déclarer.
+    /// Investments held with nothing to declare.
     pub holds_livrets: bool,
     pub holds_pea: bool,
     pub holds_life_insurance: bool,
 }
 
-// ------------------------------------------------------------------ repérage
+// ------------------------------------------------------------------ detection
 
-/// Établissements étrangers (formulaire 3916), même avec un IBAN français :
-/// en cas de doute, déclarer ne coûte rien, l'oubli coûte 1 500 € par compte.
+/// Foreign institutions (form 3916), even with a French IBAN:
+/// when in doubt, declaring costs nothing, forgetting costs €1,500 per account.
 const FOREIGN_BANKS: &[&str] = &[
     "REVOLUT",
     "N26",
@@ -373,8 +377,8 @@ const FOREIGN_BANKS: &[&str] = &[
     "UBS",
 ];
 
-/// Plateformes crypto étrangères (formulaire 3916-bis). Un portefeuille
-/// personnel (Ledger, Metamask…) ne se déclare pas.
+/// Foreign crypto platforms (form 3916-bis). A personal wallet
+/// (Ledger, Metamask…) is not declared.
 const FOREIGN_CRYPTO: &[&str] = &[
     "COINBASE",
     "BINANCE",
@@ -401,24 +405,24 @@ fn has_word(label: &str, words: &[&str]) -> bool {
         .any(|w| l.contains(&format!(" {w} ")) || (w.len() > 5 && l.contains(w)))
 }
 
-/// Compte tenu par un établissement étranger (3916).
+/// Account held by a foreign institution (3916).
 pub fn is_foreign_bank(institution: &str, name: &str) -> bool {
     has_word(institution, FOREIGN_BANKS) || has_word(name, FOREIGN_BANKS)
 }
 
-/// Compte tenu dans une autre devise que l'euro : indice fort d'un compte à
-/// l'étranger (formulaire 3916), à déclarer en cas de doute.
+/// Account held in a currency other than the euro: strong hint of a foreign
+/// account (form 3916), to declare when in doubt.
 pub fn is_foreign_currency(currency: &str) -> bool {
     let c = currency.trim();
     !c.is_empty() && !c.eq_ignore_ascii_case("EUR")
 }
 
-/// Plateforme crypto étrangère (3916-bis).
+/// Foreign crypto platform (3916-bis).
 pub fn is_foreign_crypto(platform: &str) -> bool {
     has_word(platform, FOREIGN_CRYPTO)
 }
 
-/// Dons à un organisme d'aide aux personnes en difficulté (75 %).
+/// Donations to an organisation helping people in difficulty (75%).
 const AID_CHARITIES: &[&str] = &[
     "RESTOS DU COEUR",
     "RESTAURANTS DU COEUR",
@@ -437,7 +441,7 @@ pub fn is_aid_charity(label: &str) -> bool {
     has_word(label, AID_CHARITIES)
 }
 
-/// Emploi d'un salarié à domicile (ménage, soutien scolaire, garde à domicile).
+/// Employing someone at home (cleaning, tutoring, in-home childcare).
 const HOME_HELP: &[&str] = &[
     "CESU",
     "O2 CARE",
@@ -461,7 +465,7 @@ pub fn is_home_help(label: &str) -> bool {
     has_word(label, HOME_HELP)
 }
 
-/// Garde hors du domicile : crèche, assistante maternelle (Pajemploi), garderie.
+/// Out-of-home childcare: nursery, childminder (Pajemploi), daycare.
 const CHILDCARE: &[&str] = &[
     "CRECHE",
     "MICRO CRECHE",
@@ -482,8 +486,8 @@ pub fn is_childcare(label: &str) -> bool {
     has_word(label, CHILDCARE)
 }
 
-/// Cotisations syndicales (crédit d'impôt de 66 %) : noms de syndicats sans
-/// autre sens courant, cherchés en mots entiers.
+/// Union dues (66% tax credit): union names with no other common meaning,
+/// matched as whole words.
 const UNIONS: &[&str] = &[
     "CFDT",
     "CGT",
@@ -500,13 +504,13 @@ const UNIONS: &[&str] = &[
     "ADHESION SYNDICALE",
 ];
 
-/// Noms de syndicats qui sont aussi des mots courants (« Autoroutes du Sud »,
-/// « épargne solidaire ») : comptés seulement avec un mot qui parle de syndicat.
+/// Union names that are also common words ("Autoroutes du Sud",
+/// "épargne solidaire"): counted only together with a word mentioning a union.
 const UNIONS_AMBIGUOUS: &[&str] = &["SUD", "SOLIDAIRES", "FO"];
 const UNION_CONTEXT: &[&str] = &["SYNDICAT", "SYNDICALE", "SYNDICAL", "SYNDICAUX"];
 
-/// Libellés qui ne sont jamais une cotisation syndicale : péages, syndic de
-/// copropriété, cotisation de carte ou de mutuelle…
+/// Labels that are never union dues: tolls, condominium management
+/// (syndic de copropriété), card or health-insurance fees…
 const NOT_UNION: &[&str] = &[
     "AUTOROUTE",
     "PEAGE",
@@ -536,9 +540,9 @@ pub fn is_union_dues(label: &str) -> bool {
     any_word(&l, UNIONS) || (any_word(&l, UNIONS_AMBIGUOUS) && any_word(&l, UNION_CONTEXT))
 }
 
-/// Catégories qui ne peuvent pas être un don, un emploi à domicile, une garde
-/// d'enfant, une pension ou une cotisation syndicale : un péage classé
-/// Transport n'est jamais compté, quel que soit son libellé.
+/// Categories that cannot be a donation, home help, childcare, maintenance
+/// or union dues: a toll categorised as Transport is never counted,
+/// whatever its label.
 fn unrelated(cat: &OpCategory) -> bool {
     use ExpenseKind as E;
     match cat {
@@ -562,9 +566,9 @@ fn unrelated(cat: &OpCategory) -> bool {
     }
 }
 
-/// Case du guide où compter une opération de l'année, d'après son libellé
-/// complet, son sens et sa catégorie. Une opération corrigée par toi suit ton
-/// choix (voir `Correction`), pas cette fonction.
+/// Guide box in which to count a transaction of the year, based on its full
+/// label, its direction and its category. A transaction corrected by the user
+/// follows their choice (see `Correction`), not this function.
 pub fn detect(label: &str, amount_cents: Cents, cat: &OpCategory) -> Option<Bucket> {
     if unrelated(cat) {
         return None;
@@ -590,15 +594,15 @@ pub fn detect(label: &str, amount_cents: Cents, cat: &OpCategory) -> Option<Buck
     }
 }
 
-/// Pension alimentaire versée ou reçue.
+/// Maintenance (pension alimentaire) paid or received.
 pub fn is_alimony(label: &str) -> bool {
     let l = normalize(label);
     l.contains("PENSION ALIM") || l.contains("PENS ALIM") || l.contains("PENSION ALIMENTAIRE")
 }
 
-// ------------------------------------------------------------------ calculs
+// ------------------------------------------------------------------ computations
 
-/// Impôt réellement dû avec un autre nombre de parts (enfant détaché du foyer).
+/// Tax actually due with a different number of parts (child detached from the household).
 fn net_tax_with_parts(e: &TaxEstimate, taxable: Cents, parts: f64, single_parent: bool) -> Cents {
     let h = tax::Household {
         parts: parts.max(e.household().base_parts()),
@@ -615,23 +619,23 @@ fn net_tax_with_parts(e: &TaxEstimate, taxable: Cents, parts: f64, single_parent
     }
 }
 
-/// Impôt en plus si un revenu s'ajoute au revenu imposable.
+/// Extra tax if some income is added to taxable income.
 fn extra_tax(e: &TaxEstimate, added: Cents) -> Cents {
     e.net_tax_at(e.taxable_cents + added.max(0)) - e.net_tax_at(e.taxable_cents)
 }
 
-/// Réduction d'impôt utilisable : jamais plus que l'impôt restant (non remboursable).
+/// Usable tax reduction: never more than the remaining tax (non-refundable).
 fn usable_reduction(e: &TaxEstimate, reduction: Cents) -> Cents {
     reduction.clamp(0, e.net_tax_at(e.taxable_cents))
 }
 
-/// Abattement de 10 % d'un salaire (net imposable annuel).
+/// 10% allowance on a salary (annual taxable net).
 fn pro_allowance(salaries: Cents) -> Cents {
     (salaries / 10).clamp(tax::PRO_ALLOWANCE_FLOOR_CENTS, tax::PRO_ALLOWANCE_CAP_CENTS)
 }
 
-/// Kilomètres par jour (aller simple, 218 jours travaillés) en voiture de 5 CV
-/// dont les frais égalent un montant (barème kilométrique en vigueur).
+/// Kilometres per day (one way, 218 working days) in a 5 CV car whose
+/// expenses equal an amount (current mileage allowance scale).
 pub fn km_per_day_for(amount_cents: Cents) -> u32 {
     let a = amount_cents as f64 / 100.0;
     let yearly = if a <= 5_000.0 * 0.636 {
@@ -642,9 +646,9 @@ pub fn km_per_day_for(amount_cents: Cents) -> u32 {
     (yearly / 218.0 / 2.0).round().max(1.0) as u32
 }
 
-/// Limite des dépenses d'emploi à domicile (hors première année et invalidité) :
-/// 12 000 €, plus 1 500 € par enfant à charge et par déclarant de plus de 65 ans
-/// au 31 décembre, 15 000 € au plus.
+/// Home help expense cap (excluding first year and disability):
+/// €12,000, plus €1,500 per dependent child and per declarant over 65
+/// on 31 December, €15,000 at most.
 pub fn home_help_cap(inp: &Inputs) -> Cents {
     let end = NaiveDate::from_ymd_opt(inp.year, 12, 31).expect("date");
     let kids = inp.children.iter().filter(|c| c.counted).count() as Cents;
@@ -669,12 +673,12 @@ fn euros(c: Cents) -> String {
     super::euros(c)
 }
 
-/// Case d'un déclarant : la première pour le déclarant 1, la seconde pour le 2.
+/// A declarant's box: the first for declarant 1, the second for declarant 2.
 fn code(i: usize, d1: &str, d2: &str) -> String {
     if i == 0 { d1.into() } else { d2.into() }
 }
 
-/// Case du chiffre d'affaires micro (2042 C PRO).
+/// Micro-business revenue box (2042 C PRO).
 pub fn micro_case(regime: Regime, liberatoire: bool, declarant: usize) -> &'static str {
     let i = declarant.min(1);
     match (regime, liberatoire) {
@@ -742,7 +746,7 @@ fn case(code: impl Into<String>, who: impl Into<String>, amount: Option<Cents>) 
     }
 }
 
-/// Construit le guide.
+/// Builds the guide.
 pub fn guide(inp: &Inputs) -> Guide {
     let year = inp.year;
     let today = inp
@@ -752,14 +756,14 @@ pub fn guide(inp: &Inputs) -> Guide {
     let partial_year = today <= end;
     let e = inp.estimate.as_ref();
     let mut b = Builder { inp, items: vec![] };
-    // L'en-tête de l'écran dit déjà que l'année n'est pas finie.
+    // The screen header already says the year isn't over.
     let so_far = "";
 
-    // --- Revenus d'indépendant (micro) : rien n'est prérempli.
+    // --- Self-employed income (micro): nothing is prefilled.
     for (i, d) in inp.declarants.iter().enumerate() {
         for m in d.micro.iter().filter(|m| m.ca_cents > 0) {
             let c = micro_case(m.regime, m.liberatoire, i);
-            let lib = if m.liberatoire {
+            let flat_tax_note = if m.liberatoire {
                 " Avec le versement libératoire, l'impôt est déjà payé à l'URSSAF, mais le chiffre d'affaires se déclare quand même : il compte pour le taux des autres revenus du foyer."
             } else {
                 ""
@@ -767,10 +771,10 @@ pub fn guide(inp: &Inputs) -> Guide {
             b.push(
                 format!("micro:{}:{}", d.person_id, c),
                 "micro",
-                Group::Oublier,
+                Group::DontForget,
                 "2042 C PRO",
                 format!("Chiffre d'affaires de « {} »", m.activity),
-                format!("{} HT encaissés en {year} d'après tes factures{so_far}. On déclare le chiffre d'affaires, pas le bénéfice : l'abattement est appliqué par les impôts.{lib}", euros(m.ca_cents)),
+                format!("{} HT encaissés en {year} d'après tes factures{so_far}. On déclare le chiffre d'affaires, pas le bénéfice : l'abattement est appliqué par les impôts.{flat_tax_note}", euros(m.ca_cents)),
                 vec![case(c, b.who(i), Some(m.ca_cents))],
                 None,
                 Some(Link::Freelance),
@@ -780,7 +784,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             b.push(
                 format!("reel:{}", d.person_id),
                 "reel",
-                Group::Oublier,
+                Group::DontForget,
                 "2042 C PRO",
                 "Bénéfice de ton activité au réel",
                 "Au réel, le bénéfice vient de ta déclaration professionnelle (2031 ou 2035), souvent faite par ton comptable : reporte-le sur la 2042 C PRO.",
@@ -791,7 +795,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         }
     }
 
-    // --- PER : la déduction n'existe que si on la déclare.
+    // --- PER: the deduction only exists if you declare it.
     let per_payers: Vec<(usize, &Declarant)> = inp
         .declarants
         .iter()
@@ -799,8 +803,8 @@ pub fn guide(inp: &Inputs) -> Guide {
         .filter(|(_, d)| d.per_paid_cents > 0)
         .collect();
     if !per_payers.is_empty() {
-        // Versements déductibles : plafonnés (plafond de l'avis s'il est connu, sinon
-        // plafond estimé de chacun, partagé entre époux) ; rien après 70 ans.
+        // Deductible contributions: capped (ceiling from the notice if known, otherwise
+        // each person's estimated ceiling, shared between spouses); nothing after 70.
         let young: Vec<&(usize, &Declarant)> = per_payers
             .iter()
             .filter(|(_, d)| !d.per_too_old && !d.per_turns_70)
@@ -851,7 +855,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             "per",
             "per",
-            Group::Gagner,
+            Group::Save,
             "2042",
             "Versements sur ton PER",
             detail,
@@ -859,7 +863,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             gain,
             Some(Link::Plan),
         );
-        // Mutualisation : un conjoint dépasse son plafond, l'autre a de la marge.
+        // Pooling: one spouse exceeds their ceiling, the other has headroom.
         if inp.declarants.len() == 2 && !inp.concubins {
             let over = inp
                 .declarants
@@ -873,7 +877,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                 b.push(
                     "per_mutualisation",
                     "per_mutualisation",
-                    Group::Gagner,
+                    Group::Save,
                     "2042",
                     "Partager vos plafonds PER",
                     "L'un de vous a versé plus que son plafond, l'autre a de la marge : cochez la case 6QR pour que l'excédent reste déductible. Vérifie les plafonds sur votre avis d'impôt.",
@@ -885,12 +889,12 @@ pub fn guide(inp: &Inputs) -> Guide {
         }
     }
 
-    // --- Pension alimentaire versée.
+    // --- Maintenance paid.
     if inp.alimony.total_cents > 0 {
         b.push(
             "pension_alimentaire",
             "pension_alimentaire",
-            Group::Oublier,
+            Group::DontForget,
             "2042",
             "Pension alimentaire versée",
             format!(
@@ -904,7 +908,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
-    // --- Enfants majeurs : rattacher ou déduire une pension.
+    // --- Adult children: attach to the household or deduct maintenance.
     for c in &inp.children {
         let Some(age) = age_at(c.birth_date, end) else {
             continue;
@@ -913,11 +917,11 @@ pub fn guide(inp: &Inputs) -> Guide {
             continue;
         }
         if c.counted && c.in_household {
-            // Rattaché : comparer avec le détachement + forfait de logement.
+            // Attached: compare with detaching + flat lodging amount.
             if let Some(e) = e {
                 let kids_counted = inp.children.iter().filter(|k| k.counted).count();
                 let mut delta = if kids_counted > 2 { 1.0 } else { 0.5 };
-                // Parent isolé dont c'était le dernier enfant à charge : la case T disparaît aussi.
+                // Single parent for whom this was the last dependent child: box T goes away too.
                 let still_single_parent = e.single_parent && kids_counted > 1;
                 if e.single_parent && !still_single_parent {
                     delta += 0.5;
@@ -935,7 +939,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                     b.push(
                         format!("enfant_majeur:{}", c.person_id),
                         "enfant_majeur",
-                        Group::Gagner,
+                        Group::Save,
                         "2042",
                         format!("{} : déduire une pension plutôt que le rattacher", c.name),
                         format!(
@@ -955,7 +959,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             b.push(
                 format!("enfant_majeur:{}", c.person_id),
                 "enfant_majeur",
-                Group::Gagner,
+                Group::Save,
                 "2042",
                 format!("{} : pension pour un enfant majeur", c.name),
                 format!(
@@ -970,7 +974,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         }
     }
 
-    // --- Frais de scolarité (réduction) : enfants à charge selon leur âge.
+    // --- School fees (reduction): dependent children by age.
     let mut school: Vec<Case> = vec![];
     let mut school_total = 0;
     for c in inp.children.iter().filter(|c| c.counted) {
@@ -990,7 +994,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             "scolarite",
             "scolarite",
-            Group::Gagner,
+            Group::Save,
             "2042 RICI",
             "Frais de scolarité de tes enfants",
             format!(
@@ -1003,14 +1007,14 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
-    // --- Emploi à domicile (crédit d'impôt).
+    // --- Home help (tax credit).
     if inp.home_help.total_cents > 0 {
         let cap = home_help_cap(inp);
         let credit = inp.home_help.total_cents.min(cap) / 2;
         b.push(
             "emploi_domicile",
             "emploi_domicile",
-            Group::Gagner,
+            Group::Save,
             "2042 RICI",
             "Emploi à domicile (ménage, soutien scolaire, garde)",
             if inp.home_help_advance {
@@ -1033,7 +1037,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
-    // --- Garde hors domicile d'un enfant de moins de 6 ans (crédit d'impôt).
+    // --- Out-of-home childcare for a child under 6 (tax credit).
     let jan1 = NaiveDate::from_ymd_opt(year, 1, 1).expect("date");
     let _ = jan1;
     let young: Vec<&Child> = inp
@@ -1054,7 +1058,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             "garde_enfant",
             "garde_enfant",
-            Group::Gagner,
+            Group::Save,
             "2042 RICI",
             "Crèche ou assistante maternelle",
             format!(
@@ -1070,7 +1074,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
-    // --- Dons (réduction).
+    // --- Donations (reduction).
     if inp.donations.total_cents > 0 {
         let aid = inp.aid_donations_cents.clamp(0, inp.donations.total_cents);
         let aid75 = aid.min(AID_DONATION_CAP_CENTS);
@@ -1087,7 +1091,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             "dons",
             "dons",
-            Group::Gagner,
+            Group::Save,
             "2042 RICI",
             "Dons aux associations",
             format!(
@@ -1102,7 +1106,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
-    // --- Loyers (location nue).
+    // --- Rents (unfurnished letting).
     if inp.rents_cents > 0 {
         let rents = inp.rents_cents;
         let charges: Cents = inp
@@ -1119,7 +1123,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             b.push(
                 "foncier_reel",
                 "foncier_reel",
-                Group::Oublier,
+                Group::DontForget,
                 "2044",
                 "Loyers : régime réel obligatoire",
                 format!(
@@ -1138,7 +1142,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             b.push(
                 "foncier_micro",
                 "foncier_micro",
-                Group::Oublier,
+                Group::DontForget,
                 "2042",
                 "Loyers de ta location",
                 format!("{} de loyers {source} en {year}{so_far}. Retire les provisions pour charges payées par le locataire si elles sont comprises. Au micro-foncier, 30 % sont retirés d'office pour les frais. Location vide seulement : un logement loué meublé se déclare sur la 2042 C PRO (case 5NI pour une location longue durée).", euros(rents)),
@@ -1152,7 +1156,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                 b.push(
                     "foncier_option_reel",
                     "foncier_option_reel",
-                    Group::Gagner,
+                    Group::Save,
                     "2044",
                     "Loyers : le régime réel serait plus intéressant",
                     format!(
@@ -1168,13 +1172,13 @@ pub fn guide(inp: &Inputs) -> Guide {
         }
     }
 
-    // --- Dividendes et coupons.
+    // --- Dividends and coupons.
     let dividends = inp.dividends_fr_cents + inp.dividends_foreign_cents;
     if inp.dividends_foreign_cents > 0 {
         b.push(
             "dividendes_etranger",
             "dividendes_etranger",
-            Group::Oublier,
+            Group::DontForget,
             "2042",
             "Dividendes d'un courtier étranger",
             format!(
@@ -1190,7 +1194,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             "dividendes",
             "dividendes",
-            Group::Verifier,
+            Group::Check,
             "2042",
             "Dividendes de ton compte-titres",
             format!("{} bruts en {year}{so_far}. Ta banque les déclare (imprimé fiscal unique, en février) : vérifie le prérempli en 2DC et 2CK.", euros(inp.dividends_fr_cents)),
@@ -1202,20 +1206,20 @@ pub fn guide(inp: &Inputs) -> Guide {
     if dividends > 0
         && let Some(e) = e
     {
-        // Option pour le barème : 40 % d'abattement, contre 12,8 % de flat tax.
+        // Opting for the progressive scale: 40% allowance, vs 12.8% flat tax.
         let flat = (dividends as f64 * PFU_IR_RATE).round() as Cents;
-        let bareme = extra_tax(e, (dividends as f64 * 0.6).round() as Cents);
-        let gain = flat - bareme;
+        let scale_tax = extra_tax(e, (dividends as f64 * 0.6).round() as Cents);
+        let gain = flat - scale_tax;
         if gain > 20_00 {
             b.push(
                     "option_bareme",
                     "option_bareme",
-                    Group::Gagner,
+                    Group::Save,
                     "2042",
                     "Option pour le barème sur tes dividendes",
                     format!(
                         "Avec ta tranche, tes dividendes seraient moins imposés au barème (abattement de 40 %) qu'à la flat tax de 12,8 % : environ {} d'impôt au lieu de {}. Calcul fait sur les seuls dividendes : l'option vaut pour tous les revenus de placement du foyer de l'année (intérêts, coupons et plus-values compris, cryptos à part), et elle relève ton revenu fiscal de référence. En plus, 6,8 % de CSG deviennent déductibles l'année suivante. Vérifie avec le simulateur des impôts avant de cocher ; depuis la loi de finances 2026, l'option n'est plus irrévocable.",
-                        euros(bareme),
+                        euros(scale_tax),
                         euros(flat)
                     ),
                     vec![case("2OP", "", None)],
@@ -1225,7 +1229,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         }
     }
 
-    // --- Cryptos.
+    // --- Crypto.
     if let Some(c) = inp.crypto.as_ref().filter(|c| c.cessions > 0) {
         let mut cases = vec![];
         if c.gain_cents > 0 {
@@ -1248,7 +1252,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             "crypto_2086",
             "crypto_2086",
-            Group::Oublier,
+            Group::DontForget,
             "2086",
             "Ventes de cryptos",
             detail,
@@ -1266,7 +1270,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                 b.push(
                         "crypto_3cn",
                         "crypto_3cn",
-                        Group::Gagner,
+                        Group::Save,
                         "2042 C",
                         "Option pour le barème sur tes cryptos",
                         "Avec ta tranche, ta plus-value crypto serait moins imposée au barème qu'à 12,8 %. Cette option, à part de celle des dividendes, se coche en case 3CN. Elle vaut pour toutes les ventes de cryptos du foyer de l'année et ne peut plus être retirée une fois la déclaration faite.",
@@ -1282,7 +1286,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             "crypto_3916bis",
             "crypto_3916bis",
-            Group::Oublier,
+            Group::DontForget,
             "3916-bis",
             "Comptes crypto à l'étranger",
             format!(
@@ -1298,7 +1302,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         }
     }
 
-    // --- Comptes bancaires à l'étranger.
+    // --- Foreign bank accounts.
     if !inp.foreign_accounts.is_empty() {
         let names: Vec<String> = inp
             .foreign_accounts
@@ -1317,7 +1321,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             "comptes_etranger",
             "comptes_etranger",
-            Group::Oublier,
+            Group::DontForget,
             "3916",
             "Comptes ouverts à l'étranger",
             format!(
@@ -1333,12 +1337,12 @@ pub fn guide(inp: &Inputs) -> Guide {
         }
     }
 
-    // --- Pension alimentaire reçue : imposable, pas préremplie.
+    // --- Maintenance received: taxable, not prefilled.
     if inp.alimony_received.total_cents > 0 {
         b.push(
             "pension_recue",
             "pension_recue",
-            Group::Oublier,
+            Group::DontForget,
             "2042",
             "Pension alimentaire reçue",
             format!(
@@ -1351,12 +1355,12 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
-    // --- Intérêts des comptes étrangers.
+    // --- Interest on foreign accounts.
     if inp.foreign_interest_cents > 0 {
         b.push(
             "interets_etranger",
             "interets_etranger",
-            Group::Oublier,
+            Group::DontForget,
             "2042",
             "Intérêts d'un compte à l'étranger",
             format!(
@@ -1369,12 +1373,12 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
-    // --- Plus-values d'un compte-titres étranger.
+    // --- Capital gains on a foreign securities account.
     if inp.foreign_sales > 0 {
         b.push(
             "plus_values_etranger",
             "plus_values_etranger",
-            Group::Oublier,
+            Group::DontForget,
             "2042",
             "Ventes sur un compte-titres étranger",
             format!(
@@ -1387,7 +1391,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
-    // --- Cotisations syndicales (crédit, pas cumulable avec les frais réels).
+    // --- Union dues (credit, not combinable with actual expenses).
     if inp.union_dues.total_cents > 0 {
         let salaries: Cents = inp.declarants.iter().filter_map(|d| d.salaries_cents).sum();
         let base = if salaries > 0 {
@@ -1398,7 +1402,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             "syndicat",
             "syndicat",
-            Group::Gagner,
+            Group::Save,
             "2042 RICI",
             "Cotisations syndicales",
             format!(
@@ -1412,7 +1416,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
-    // --- Frais réels : à comparer avec l'abattement de 10 %.
+    // --- Actual expenses: to compare with the 10% allowance.
     for (i, d) in inp.declarants.iter().enumerate() {
         let Some(s) = d.salaries_cents.filter(|s| *s > 0) else {
             continue;
@@ -1427,7 +1431,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             format!("frais_reels:{}", d.person_id),
             "frais_reels",
-            Group::Regarder,
+            Group::Consider,
             "2042",
             if inp.declarants.len() > 1 { format!("{} fait plus de {km} km pour aller travailler ?", d.name) } else { format!("Tu fais plus de {km} km pour aller travailler ?") },
             format!(
@@ -1442,7 +1446,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
-    // --- Prérempli à vérifier.
+    // --- Prefilled, to check.
     for (i, d) in inp.declarants.iter().enumerate() {
         let Some(s) = d.salaries_cents.filter(|s| *s > 0) else {
             continue;
@@ -1451,7 +1455,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             format!("salaires:{}", d.person_id),
             "salaires",
-            Group::Verifier,
+            Group::Check,
             "2042",
             if inp.declarants.len() > 1 { format!("Salaires de {}", d.name) } else { "Tes salaires".into() },
             if complete {
@@ -1468,7 +1472,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             format!("pensions:{}", d.person_id),
             "pensions",
-            Group::Verifier,
+            Group::Check,
             "2042",
             if inp.declarants.len() > 1 { format!("Retraite de {}", d.name) } else { "Ta retraite".into() },
             "Les caisses déclarent ta pension : compare avec leur relevé fiscal annuel (envoyé en février), retraites complémentaires et pensions étrangères comprises.",
@@ -1481,7 +1485,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             "case_t",
             "case_t",
-            Group::Verifier,
+            Group::Check,
             "2042",
             "Parent isolé : case T",
             "Tu vis seul(e) avec tes enfants : la case T donne une demi-part de plus. Elle est interdite en concubinage.",
@@ -1494,7 +1498,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         b.push(
             "concubins",
             "concubins",
-            Group::Verifier,
+            Group::Check,
             "2042",
             "En concubinage : deux déclarations",
             "Chacun déclare ses revenus. Chaque enfant est rattaché à un seul de vous deux : comparez les deux, ce n'est pas toujours le plus imposé qui y gagne le plus.",
@@ -1548,7 +1552,7 @@ pub fn guide(inp: &Inputs) -> Guide {
 }
 
 impl Inputs {
-    /// Dépenses (ou pension reçue) comptées dans une case.
+    /// Expenses (or maintenance received) counted in a box.
     pub fn spent(&self, b: Bucket) -> &Spent {
         match b {
             Bucket::Dons => &self.donations,
@@ -1586,13 +1590,13 @@ fn first_amount(it: &Item) -> String {
         .map_or_else(String::new, euros)
 }
 
-/// Cases d'un item, « 6NS et 6NT ».
+/// Boxes of an item, "6NS et 6NT".
 fn codes(it: &Item) -> String {
     let v: Vec<&str> = it.cases.iter().map(|c| c.code.as_str()).collect();
     super::join_fr(&v)
 }
 
-/// Consigne d'une phrase, à partir des cases et des montants de l'item.
+/// One-sentence instruction, from the item's boxes and amounts.
 fn action_for(it: &Item, inp: &Inputs) -> String {
     let who = |it: &Item| {
         it.cases
@@ -1654,8 +1658,8 @@ fn action_for(it: &Item, inp: &Inputs) -> String {
     }
 }
 
-/// Année des revenus que le guide prépare : jusqu'à fin juin, la déclaration
-/// en cours (année précédente) ; ensuite, l'année en cours, à préparer.
+/// Income year the guide prepares: until the end of June, the current return
+/// (previous year); afterwards, the current year, to prepare.
 pub fn guide_year(today: NaiveDate) -> i32 {
     if today.month() <= 6 {
         today.year() - 1
@@ -1709,7 +1713,7 @@ mod tests {
     }
 
     #[test]
-    fn annee_preparee() {
+    fn prepared_year() {
         assert_eq!(
             guide_year(NaiveDate::from_ymd_opt(2026, 12, 6).unwrap()),
             2026
@@ -1721,14 +1725,14 @@ mod tests {
     }
 
     #[test]
-    fn per_gain_par_le_moteur() {
+    fn per_saving_from_the_engine() {
         let mut inp = base();
         inp.declarants = vec![me(3_000_00)];
         let g = guide(&inp);
         let per = item(&g, "per").unwrap();
         assert_eq!(per.cases[0].code, "6NS");
         assert_eq!(per.cases[0].amount_cents, Some(3_000_00));
-        // 36 000 € pour une part : tranche à 30 %, 3 000 € déduits ≈ 900 €
+        // €36,000 for one part: 30% bracket, €3,000 deducted ≈ €900
         assert_eq!(
             per.gain_cents,
             inp.estimate.as_ref().map(|e| e.saving(3_000_00))
@@ -1738,7 +1742,7 @@ mod tests {
     }
 
     #[test]
-    fn per_plafonne() {
+    fn per_capped() {
         let mut inp = base();
         let mut d = me(20_000_00);
         d.per_ceiling_cents = Some(5_000_00);
@@ -1751,7 +1755,7 @@ mod tests {
     }
 
     #[test]
-    fn parent_isole_detacher_le_dernier_enfant_retire_la_case_t() {
+    fn single_parent_detaching_last_child_removes_box_t() {
         let mut inp = base();
         let mut e = estimate_tax(
             &TaxHousehold {
@@ -1773,12 +1777,12 @@ mod tests {
             counted: true,
             in_household: true,
         }];
-        // Sans case T, détacher coûte 4 262 € d'avantage contre ≈ 1 220 € de déduction : rien à proposer.
+        // Without box T, detaching costs €4,262 of benefit vs ≈ €1,220 of deduction: nothing to suggest.
         assert!(item(&guide(&inp), "enfant_majeur:5").is_none());
     }
 
     #[test]
-    fn per_apres_70_ans_non_deductible() {
+    fn per_after_70_not_deductible() {
         let mut inp = base();
         let mut d = me(3_000_00);
         d.per_too_old = true;
@@ -1794,7 +1798,7 @@ mod tests {
     }
 
     #[test]
-    fn cases_micro() {
+    fn micro_boxes() {
         assert_eq!(micro_case(Regime::MicroBnc, false, 0), "5HQ");
         assert_eq!(micro_case(Regime::MicroCipav, true, 1), "5UE");
         assert_eq!(micro_case(Regime::MicroServices, true, 0), "5TB");
@@ -1808,14 +1812,14 @@ mod tests {
         }];
         let g = guide(&inp);
         let m = g.items.iter().find(|i| i.id.starts_with("micro:")).unwrap();
-        assert_eq!(m.group, Group::Oublier);
+        assert_eq!(m.group, Group::DontForget);
         assert_eq!(m.cases[0].code, "5TE");
         assert!(m.detail.contains("quand même"));
     }
 
     #[test]
-    fn reduction_plafonnee_a_l_impot_credit_entier() {
-        // Foyer non imposable : les dons ne rapportent rien, l'emploi à domicile si.
+    fn reduction_capped_at_tax_credit_in_full() {
+        // Non-taxable household: donations save nothing, home help does.
         let mut inp = base();
         inp.estimate = Some(est(1, 0, 12_000_00));
         inp.donations = Spent {
@@ -1836,7 +1840,7 @@ mod tests {
             item(&g, "emploi_domicile").unwrap().gain_cents,
             Some(1_000_00)
         );
-        // Avance immédiate : crédit déjà touché, montant prérempli à garder.
+        // Immediate advance: credit already received, prefilled amount to keep.
         inp.home_help_advance = true;
         let g = guide(&inp);
         assert_eq!(item(&g, "emploi_domicile").unwrap().gain_cents, None);
@@ -1847,7 +1851,7 @@ mod tests {
     }
 
     #[test]
-    fn dons_a_75_pour_cent() {
+    fn donations_at_75_percent() {
         let mut inp = base();
         inp.donations = Spent {
             total_cents: 1_000_00,
@@ -1866,7 +1870,7 @@ mod tests {
     }
 
     #[test]
-    fn garde_enfant_moins_de_6_ans() {
+    fn childcare_under_6() {
         let mut inp = base();
         inp.children = vec![Child {
             person_id: 2,
@@ -1888,7 +1892,7 @@ mod tests {
     }
 
     #[test]
-    fn scolarite_selon_l_age() {
+    fn school_fees_by_age() {
         let mut inp = base();
         inp.children = vec![
             Child {
@@ -1921,21 +1925,21 @@ mod tests {
         );
         assert!(s.cases.iter().all(|c| c.amount_cents.is_none()));
         assert_eq!(s.gain_cents, Some(214_00));
-        // Réduction maintenue par la LF 2026 (brochure IR 2026) : comptée dans le total.
+        // Reduction kept by the LF 2026 (brochure IR 2026): counted in the total.
         assert!(!s.uncertain);
         assert_eq!(g.total_gain_cents, 214_00);
     }
 
     #[test]
-    fn emploi_domicile_majore_apres_65_ans() {
-        // Brochure IR 2026 p. 238 : +1 500 € par enfant à charge et par membre du
-        // foyer de plus de 65 ans au 31 décembre, 15 000 € au plus.
+    fn home_help_increased_after_65() {
+        // Brochure IR 2026 p. 238: +€1,500 per dependent child and per household
+        // member over 65 on 31 December, €15,000 at most.
         let mut inp = base();
         assert_eq!(home_help_cap(&inp), 12_000_00);
         inp.declarants[0].birth_date = NaiveDate::from_ymd_opt(1961, 12, 31);
         assert_eq!(home_help_cap(&inp), 13_500_00);
         inp.declarants[0].birth_date = NaiveDate::from_ymd_opt(1962, 1, 1);
-        assert_eq!(home_help_cap(&inp), 12_000_00, "64 ans au 31/12/2026");
+        assert_eq!(home_help_cap(&inp), 12_000_00, "64 years old on 31/12/2026");
         inp.declarants[0].birth_date = NaiveDate::from_ymd_opt(1950, 1, 1);
         inp.children = (0..3)
             .map(|i| Child {
@@ -1961,8 +1965,8 @@ mod tests {
     }
 
     #[test]
-    fn crypto_sous_305_euros_joindre_la_2086() {
-        // Brochure IR 2026 p. 149 : la 2086 se joint même sous le seuil de 305 €.
+    fn crypto_under_305_euros_attach_the_2086() {
+        // Brochure IR 2026 p. 149: the 2086 is attached even below the €305 threshold.
         let mut inp = base();
         inp.crypto = Some(CryptoYear {
             gain_cents: 50_00,
@@ -1978,23 +1982,23 @@ mod tests {
     }
 
     #[test]
-    fn option_bareme_seulement_si_gagnante() {
-        // Tranche à 11 % : 60 % × 11 % = 6,6 % < 12,8 %
+    fn scale_option_only_if_it_wins() {
+        // 11% bracket: 60% × 11% = 6.6% < 12.8%
         let mut inp = base();
         inp.estimate = Some(est(1, 0, 22_000_00));
         inp.dividends_fr_cents = 2_000_00;
         assert!(item(&guide(&inp), "option_bareme").is_some());
-        // Tranche à 30 % : 18 % > 12,8 %
+        // 30% bracket: 18% > 12.8%
         inp.estimate = Some(est(1, 0, 50_000_00));
         assert!(item(&guide(&inp), "option_bareme").is_none());
         assert_eq!(
             item(&guide(&inp), "dividendes").unwrap().group,
-            Group::Verifier
+            Group::Check
         );
     }
 
     #[test]
-    fn foncier_reel_si_interets_eleves() {
+    fn rental_real_regime_if_high_interest() {
         let mut inp = base();
         inp.rents_cents = 9_600_00;
         inp.rentals = vec![Rental {
@@ -2008,7 +2012,7 @@ mod tests {
             Some(9_600_00)
         );
         let r = item(&g, "foncier_option_reel").unwrap();
-        // 6 720 € imposables au micro contre 5 280 € au réel : 1 440 € × (30 % + 17,2 %)
+        // €6,720 taxable under micro vs €5,280 under réel: €1,440 × (30% + 17.2%)
         assert!(
             (r.gain_cents.unwrap() - 680_00).abs() < 10_00,
             "{:?}",
@@ -2017,12 +2021,12 @@ mod tests {
         inp.rents_cents = 20_000_00;
         assert_eq!(
             item(&guide(&inp), "foncier_reel").unwrap().group,
-            Group::Oublier
+            Group::DontForget
         );
     }
 
     #[test]
-    fn comptes_etrangers_et_amendes() {
+    fn foreign_accounts_and_fines() {
         assert!(is_foreign_bank("Trade Republic", ""));
         assert!(is_foreign_bank("", "Compte Revolut"));
         assert!(!is_foreign_bank("BoursoBank", "Compte joint"));
@@ -2050,9 +2054,9 @@ mod tests {
     }
 
     #[test]
-    fn enfant_majeur_detache_si_plus_avantageux() {
-        // Couple très imposé, un enfant de 19 ans rattaché : demi-part plafonnée
-        // à 1 807 € contre 4 075 € déduits à 41 % (≈ 1 670 €) : le rattachement gagne.
+    fn adult_child_detached_if_more_advantageous() {
+        // Highly taxed couple, a 19-year-old child attached: half-part capped
+        // at €1,807 vs €4,075 deducted at 41% (≈ €1,670): attaching wins.
         let mut inp = base();
         inp.estimate = Some(est(2, 1, 150_000_00));
         inp.children = vec![Child {
@@ -2063,7 +2067,7 @@ mod tests {
             in_household: true,
         }];
         assert!(item(&guide(&inp), "enfant_majeur:5").is_none());
-        // Enfant de 23 ans au foyer, non compté : forfait proposé, gain chiffré.
+        // 23-year-old child at home, not counted: flat amount suggested, saving quantified.
         inp.children[0].birth_date = NaiveDate::from_ymd_opt(2003, 2, 1);
         inp.children[0].counted = false;
         let g = guide(&inp);
@@ -2072,7 +2076,7 @@ mod tests {
     }
 
     #[test]
-    fn reperage_des_libelles() {
+    fn label_detection() {
         assert!(is_home_help("PRLV URSSAF CESU 1234"));
         assert!(is_childcare("VIR MICRO-CRECHE LES LUTINS"));
         assert!(is_childcare("PAJEMPLOI SALAIRE"));
@@ -2082,8 +2086,8 @@ mod tests {
     }
 
     #[test]
-    fn syndicats_sans_faux_positifs() {
-        // Péage : « Sud » n'est pas le syndicat SUD.
+    fn unions_without_false_positives() {
+        // Toll: "Sud" is not the SUD union.
         assert!(!is_union_dues("PRLV SEPA AUTOROUTES DU SUD LA"));
         assert!(!is_union_dues("AUTOROUTES DU SUD DE LA FRANCE"));
         assert!(!is_union_dues("CB PEAGE SUD OUEST"));
@@ -2096,7 +2100,7 @@ mod tests {
         assert!(!is_union_dues("VIR EPARGNE SOLIDAIRE"));
         assert!(!is_union_dues("VIR FO DUPONT"));
         assert!(!is_union_dues("CB SUDOKU MAG"));
-        // Vrais syndicats.
+        // Real unions.
         assert!(is_union_dues("PRLV SEPA CFDT COTISATION"));
         assert!(is_union_dues("PRLV CGT UD 75"));
         assert!(is_union_dues("PRLV SEPA SYNDICAT SUD EDUCATION"));
@@ -2106,10 +2110,10 @@ mod tests {
     }
 
     #[test]
-    fn categorie_prime_sur_le_libelle() {
+    fn category_takes_precedence_over_label() {
         use crate::finance::profile::ExpenseKind as E;
         let transport = OpCategory::Depense(E::Transport);
-        // Même avec un libellé de syndicat, une opération classée Transport ne compte pas.
+        // Even with a union label, a transaction categorised as Transport doesn't count.
         assert_eq!(detect("PRLV CFDT", -12_00, &transport), None);
         assert_eq!(
             detect("PRLV CFDT", -12_00, &OpCategory::Inconnu),
@@ -2141,7 +2145,7 @@ mod tests {
     }
 
     #[test]
-    fn operations_rattachees_a_la_ligne() {
+    fn transactions_attached_to_the_line() {
         let mut inp = base();
         inp.union_dues = Spent {
             total_cents: 120_00,
@@ -2161,7 +2165,7 @@ mod tests {
     }
 
     #[test]
-    fn frais_reels_seuil() {
+    fn actual_expenses_threshold() {
         let g = guide(&base());
         let f = item(&g, "frais_reels:1").unwrap();
         assert!(f.detail.contains("17 km"), "{}", f.detail);

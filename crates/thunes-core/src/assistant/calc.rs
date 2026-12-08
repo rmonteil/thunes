@@ -1,9 +1,9 @@
-//! Outil `calculer` : arithmétique exacte pour l'assistant (un petit modèle
-//! local se trompe souvent en calculant de tête).
+//! `calculer` tool: exact arithmetic for the assistant (a small local
+//! model often gets it wrong when computing in its head).
 //!
-//! Grammaire : expr = terme (('+'|'-') terme)* ; terme = facteur (('*'|'/') facteur)* ;
-//! facteur = ('+'|'-') facteur | nombre ['%'] | '(' expr ')'.
-//! Les nombres acceptent le point ou la virgule décimale et les espaces de milliers.
+//! Grammar: expr = term (('+'|'-') term)* ; term = factor (('*'|'/') factor)* ;
+//! factor = ('+'|'-') factor | number ['%'] | '(' expr ')'.
+//! Numbers accept a decimal point or comma and thousands-separator spaces.
 
 pub fn eval(expr: &str) -> Result<f64, String> {
     let tokens = tokenize(expr)?;
@@ -50,7 +50,7 @@ fn tokenize(s: &str) -> Result<Vec<Tok>, String> {
                         .is_some_and(|g| g.iter().all(|x| x.is_ascii_digit()))
                     && !chars.get(i + 4).is_some_and(|x| x.is_ascii_digit())
                 {
-                    // Espace de milliers : « 12 345 ».
+                    // Thousands separator space: "12 345".
                 } else {
                     break;
                 }
@@ -143,7 +143,7 @@ mod tests {
     use super::eval;
 
     #[test]
-    fn calcule_juste() {
+    fn computes_exactly() {
         assert_eq!(eval("1 + 2 * 3").unwrap(), 7.0);
         assert_eq!(eval("(1250.40 + 980) / 2").unwrap(), 1115.2);
         assert_eq!(eval("12 345,50 - 345,5").unwrap(), 12_000.0);
@@ -153,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn refuse_le_reste() {
+    fn rejects_everything_else() {
         assert!(eval("1 / 0").is_err());
         assert!(eval("(1 + 2").is_err());
         assert!(eval("2 ^ 3").is_err());

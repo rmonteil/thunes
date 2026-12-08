@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Démembrement d'un compte ou d'un bien : qui a l'usufruit, combien vaut la
-  // nue-propriété aujourd'hui (barème de l'art. 669), quand elle prendra de la
-  // valeur, et ce qui se passe au décès de l'usufruitier.
+  // Démembrement (split ownership) of an account or asset: who holds the usufruit, what the
+  // nue-propriété (bare ownership) is worth today (art. 669 scale), when it will gain
+  // value, and what happens when the usufruct holder dies.
   import type { Dismemberment } from "./api";
   import Avatar from "./Avatar.svelte";
   import { date, money0, shareOf, signedMoney } from "./format";
@@ -17,7 +17,7 @@
 
   const me = $derived(people.list.find((p) => p.relation === "moi"));
   const shareOfPerson = (id: number) => dm.shares.find(([p]) => p === id)?.[1] ?? 0;
-  /** Quote-part de nue-propriété détenue par « Moi » (0..1), sinon par tous les nus-propriétaires. */
+  /** Share of nue-propriété held by « Moi » (0..1), otherwise by all bare owners. */
   const myBare = $derived.by(() => {
     const mine = shareOfPerson(me?.id ?? -1);
     if (mine > 0 && dm.bare_rate > 0) return mine / dm.bare_rate;

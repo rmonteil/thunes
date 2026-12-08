@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Écran d'ouverture : choisir le coffre à ouvrir (un profil par coffre), en
-  // créer un, essayer la démonstration, restaurer une sauvegarde. Un seul
-  // coffre ouvert à la fois.
+  // Opening screen: choose the vault to open (one profile per vault),
+  // create one, try the demo, restore a backup. Only one
+  // vault open at a time.
   import { dropzone } from "./drop.svelte";
   import { api, errorMessage, type VaultInfo, type VaultStatus } from "./api";
   import { appVersion, loadVersion } from "./version.svelte";
@@ -20,7 +20,7 @@
   const vault = $derived(status.vaults.find((v) => v.id === chosen) ?? null);
   const several = $derived(status.vaults.length > 1);
   const hasDemo = $derived(status.vaults.some((v) => v.demo));
-  /** Seulement la démonstration sur cet ordinateur : le prochain coffre est le vrai, le premier. */
+  /** Only the demo on this computer: the next vault is the real one, the first. */
   const onlyDemo = $derived(status.vaults.length > 0 && status.vaults.every((v) => v.demo));
   const firstReal = $derived(!status.exists || onlyDemo);
 
@@ -35,7 +35,7 @@
   let error = $state("");
   let pwInput: HTMLInputElement | undefined = $state();
 
-  // Restauration d'une sauvegarde .thunes : elle devient un nouveau coffre.
+  // Restoring a .thunes backup: it becomes a new vault.
   let restoreFile = $state<File | null>(null);
   let fileInput: HTMLInputElement | undefined = $state();
   const strength = $derived(
@@ -129,7 +129,7 @@
     return `${v.last_opened ? "ouvert" : "créé"} le ${day}/${m}/${y}`;
   }
 
-  // Gestion : renommer, rappels coffre fermé, supprimer.
+  // Management: rename, reminders while the vault is closed, delete.
   let editing = $state<string | null>(null);
   let newName = $state("");
   let deleting = $state<string | null>(null);

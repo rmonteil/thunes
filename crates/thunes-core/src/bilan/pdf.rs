@@ -1,7 +1,7 @@
-//! Petit moteur de mise en page PDF : pages A4, texte en Helvetica (police
-//! standard des lecteurs PDF, rien à embarquer), titres, paragraphes, cartes de
-//! chiffres, tableaux qui se poursuivent sur la page suivante, barre de
-//! répartition et courbe. Le texte est codé en WinAnsi (français complet, €).
+//! Small PDF layout engine: A4 pages, Helvetica text (a standard font of
+//! PDF readers, nothing to embed), headings, paragraphs, figure
+//! cards, tables continuing onto the next page, allocation
+//! bar and line chart. Text is encoded in WinAnsi (full French, €).
 
 use chrono::NaiveDate;
 use pdf_writer::{Content, Date, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
@@ -30,7 +30,7 @@ impl Font {
     }
 }
 
-/// Couleur RVB (0..1).
+/// RGB color (0..1).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rgb(pub f32, pub f32, pub f32);
 
@@ -52,7 +52,7 @@ pub const ACCENT: Rgb = Rgb::hex(0x257de0);
 pub const GOOD: Rgb = Rgb::hex(0x16834a);
 pub const BAD: Rgb = Rgb::hex(0xc73d3e);
 
-/// Caractère Unicode -> octet WinAnsi (`?` s'il n'existe pas dans ce codage).
+/// Unicode character -> WinAnsi byte (`?` if it does not exist in this encoding).
 pub fn win_ansi(c: char) -> u8 {
     let u = c as u32;
     match u {
@@ -90,7 +90,7 @@ pub fn encode(s: &str) -> Vec<u8> {
     s.chars().map(win_ansi).collect()
 }
 
-/// Largeur d'un texte en points.
+/// Width of a text in points.
 pub fn width(s: &str, font: Font, size: f32) -> f32 {
     let table = match font {
         Font::Regular => &HELVETICA,
@@ -103,7 +103,7 @@ pub fn width(s: &str, font: Font, size: f32) -> f32 {
         / 1000.0
 }
 
-/// Coupe un texte en lignes d'au plus `max` points (un mot trop long est coupé).
+/// Splits a text into lines of at most `max` points (a word that is too long is cut).
 pub fn wrap(s: &str, font: Font, size: f32, max: f32) -> Vec<String> {
     let mut lines = Vec::new();
     for para in s.split('\n') {
@@ -121,7 +121,7 @@ pub fn wrap(s: &str, font: Font, size: f32, max: f32) -> Vec<String> {
             if !line.is_empty() {
                 lines.push(std::mem::take(&mut line));
             }
-            // Mot plus long que la ligne : coupé au caractère.
+            // Word longer than the line: cut at the character.
             let mut chunk = String::new();
             for ch in word.chars() {
                 chunk.push(ch);
@@ -141,7 +141,7 @@ pub fn wrap(s: &str, font: Font, size: f32, max: f32) -> Vec<String> {
     lines
 }
 
-/// Raccourcit un texte avec « … » pour qu'il tienne dans `max` points.
+/// Shortens a text with "…" so that it fits in `max` points.
 pub fn ellipsize(s: &str, font: Font, size: f32, max: f32) -> String {
     if width(s, font, size) <= max {
         return s.to_string();
@@ -159,7 +159,7 @@ pub enum Align {
     Right,
 }
 
-/// Colonne de tableau : largeur relative et alignement.
+/// Table column: relative width and alignment.
 #[derive(Debug, Clone)]
 pub struct Col {
     pub title: String,
@@ -184,15 +184,15 @@ impl Col {
     }
 }
 
-/// Ligne de tableau. Une cellule peut contenir plusieurs lignes (`\n`), la
-/// seconde et les suivantes en gris (précisions).
+/// Table row. A cell may contain several lines (`\n`), the
+/// second and following ones in gray (details).
 #[derive(Debug, Clone, Default)]
 pub struct Row {
     pub cells: Vec<String>,
     pub bold: bool,
-    /// Ligne de total : fond gris clair.
+    /// Total row: light gray background.
     pub total: bool,
-    /// Colonnes dont toutes les lignes ont le même style (pas de précisions en gris).
+    /// Columns whose lines all share the same style (no gray details).
     pub plain: Vec<usize>,
 }
 
@@ -213,12 +213,12 @@ impl Row {
     }
 }
 
-/// Document en cours de mise en page.
+/// Document being laid out.
 pub struct Doc {
     pages: Vec<Content>,
     cur: Content,
     y: f32,
-    /// Titre de la section en cours, rappelé en haut d'une page de suite.
+    /// Title of the current section, repeated at the top of a continuation page.
     section: Option<String>,
 }
 
@@ -297,7 +297,7 @@ impl Doc {
         }
     }
 
-    /// Passe à la page suivante s'il reste moins de `h` points.
+    /// Moves to the next page if fewer than `h` points remain.
     pub fn ensure(&mut self, h: f32) {
         if self.y - h < BOTTOM {
             self.new_page();
@@ -308,10 +308,10 @@ impl Doc {
         self.y -= h;
     }
 
-    // ------------------------------------------------------------ blocs
+    // ------------------------------------------------------------ blocks
 
-    /// Grand titre de section avec un filet bleu ; gardé avec au moins `keep`
-    /// points de contenu sur la même page.
+    /// Large section heading with a blue rule; kept with at least `keep`
+    /// points of content on the same page.
     pub fn section(&mut self, title: &str, keep: f32) {
         self.section = None;
         self.ensure(34.0 + keep);
@@ -325,7 +325,7 @@ impl Doc {
         self.section = Some(title.to_string());
     }
 
-    /// Sous-titre (gras), avec un total à droite si donné.
+    /// Subtitle (bold), with a total on the right if given.
     pub fn subtitle(&mut self, title: &str, right: Option<&str>, keep: f32) {
         self.ensure(22.0 + keep);
         self.y -= 4.0;
@@ -349,7 +349,7 @@ impl Doc {
         }
     }
 
-    /// Puce suivie d'un texte.
+    /// Bullet followed by a text.
     pub fn bullet(&mut self, s: &str, size: f32, color: Rgb) {
         let lead = size * 1.38;
         let lines = wrap(s, Font::Regular, size, CONTENT_W - 12.0);
@@ -371,14 +371,14 @@ impl Doc {
         }
     }
 
-    /// « néant » : rubrique sans contenu.
+    /// "néant" (none): section without content.
     pub fn none(&mut self, s: &str) {
         self.ensure(16.0);
         self.text(MARGIN, self.y - 9.5, s, Font::Regular, 9.5, MUTED);
         self.y -= 18.0;
     }
 
-    /// Rangée de cartes : libellé, chiffre, précision.
+    /// Row of cards: label, figure, detail.
     pub fn cards(&mut self, items: &[(String, String, String, Rgb)]) {
         if items.is_empty() {
             return;
@@ -416,7 +416,7 @@ impl Doc {
         self.y -= h + 10.0;
     }
 
-    /// Paires libellé / valeur sur deux colonnes.
+    /// Label / value pairs over two columns.
     pub fn facts(&mut self, items: &[(String, String)]) {
         let col_w = CONTENT_W / 2.0;
         let label_w = 128.0;
@@ -456,7 +456,7 @@ impl Doc {
         self.y -= 4.0;
     }
 
-    /// Tableau : en-tête répété sur chaque page, cellules sur plusieurs lignes.
+    /// Table: header repeated on each page, multi-line cells.
     pub fn table(&mut self, cols: &[Col], rows: &[Row]) {
         let total_w: f32 = cols.iter().map(|c| c.weight).sum();
         let widths: Vec<f32> = cols
@@ -535,7 +535,7 @@ impl Doc {
         self.y -= 10.0;
     }
 
-    /// Barre empilée de répartition et sa légende (libellé, montant, part).
+    /// Stacked allocation bar and its legend (label, amount, share).
     pub fn split_bar(&mut self, parts: &[(String, String, f64, Rgb)]) {
         let parts: Vec<_> = parts.iter().filter(|p| p.2 > 0.0).collect();
         if parts.is_empty() {
@@ -580,7 +580,7 @@ impl Doc {
         self.y -= 6.0;
     }
 
-    /// Courbe de l'évolution, avec 4 graduations et les années en abscisse.
+    /// Evolution line chart, with 4 gridlines and years on the x axis.
     pub fn line_chart(&mut self, points: &[(NaiveDate, f64)], label: impl Fn(f64) -> String) {
         if points.len() < 2 {
             return;
@@ -614,7 +614,7 @@ impl Doc {
             self.text_right(left - 6.0, y - 3.0, &label(v), Font::Regular, 7.5, MUTED);
             v += step;
         }
-        // Aire sous la courbe puis la courbe.
+        // Area under the curve, then the curve.
         let soft = Rgb(0.145 * 0.25 + 0.75, 0.49 * 0.25 + 0.75, 0.878 * 0.25 + 0.75);
         self.cur
             .set_fill_rgb(soft.0, soft.1, soft.2)
@@ -634,7 +634,7 @@ impl Doc {
             self.cur.line_to(px(p.0), py(p.1));
         }
         self.cur.stroke();
-        // Années (au plus 8 libellés).
+        // Years (at most 8 labels).
         use chrono::Datelike;
         let (y0, y1) = (x0.year(), points[points.len() - 1].0.year());
         let every = ((y1 - y0 + 1) as f32 / 8.0).ceil().max(1.0) as i32;
@@ -656,9 +656,9 @@ impl Doc {
         self.y = top - h - 4.0;
     }
 
-    // ------------------------------------------------------------ fin
+    // ------------------------------------------------------------ end
 
-    /// Assemble le fichier : pied de page sur chaque page (`footer`, « page n/N »).
+    /// Assembles the file: footer on each page (`footer`, "page n/N").
     pub fn finish(
         mut self,
         title: &str,
@@ -708,7 +708,7 @@ impl Doc {
             i.finish();
         }
         for (k, mut content) in self.pages.into_iter().enumerate() {
-            // Pied de page.
+            // Footer.
             let fy = 30.0;
             content
                 .set_stroke_rgb(LINE.0, LINE.1, LINE.2)
@@ -753,7 +753,7 @@ impl Doc {
     }
 }
 
-/// Pas « rond » (1, 2, 2,5 ou 5 × 10^n) proche de `raw`.
+/// "Round" step (1, 2, 2.5 or 5 × 10^n) close to `raw`.
 fn nice_step(raw: f64) -> f64 {
     if raw <= 0.0 {
         return 1.0;
@@ -774,7 +774,7 @@ fn nice_step(raw: f64) -> f64 {
     n * mag
 }
 
-/// « 12,3 » (une décimale, virgule).
+/// "12,3" (one decimal, comma).
 pub fn fmt_pct1(v: f64) -> String {
     format!("{v:.1}").replace('.', ",")
 }
@@ -798,7 +798,7 @@ mod tests {
 
     #[test]
     fn measures_with_adobe_metrics() {
-        // Helvetica : « a » = 556, espace = 278 ; Helvetica-Bold : « a » = 556, « b » = 611.
+        // Helvetica: "a" = 556, space = 278; Helvetica-Bold: "a" = 556, "b" = 611.
         assert!((width("a a", Font::Regular, 10.0) - 13.9).abs() < 1e-3);
         assert!((width("ab", Font::Bold, 10.0) - 11.67).abs() < 1e-3);
         assert!((width("€", Font::Regular, 1000.0) - 556.0).abs() < 1e-3);

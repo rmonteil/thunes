@@ -1,9 +1,9 @@
-//! Coinbase : lecture des soldes avec une clé d'API CDP en lecture seule
-//! (« View »), puis valorisation en euros avec les taux publics de Coinbase.
+//! Coinbase: reading balances with a read-only ("View") CDP API key,
+//! then valuing them in euros with Coinbase's public rates.
 //!
-//! - Soldes : `GET /api/v3/brokerage/accounts` (JWT signé, une signature par requête)
-//! - Taux   : `GET /v2/exchange-rates?currency=EUR` (public), qui donne pour
-//!   chaque actif le nombre d'unités pour 1 €.
+//! - Balances: `GET /api/v3/brokerage/accounts` (signed JWT, one signature per request)
+//! - Rates   : `GET /v2/exchange-rates?currency=EUR` (public), which gives for
+//!   each asset the number of units per €1.
 
 use std::collections::HashMap;
 
@@ -18,14 +18,14 @@ use thunes_core::crypto::NewTx;
 const SERVICE: &str = "Coinbase";
 pub const API_ORIGIN: &str = "https://api.coinbase.com";
 
-/// Ce qui est stocké (chiffré) pour une connexion Coinbase.
+/// What is stored (encrypted) for a Coinbase connection.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
-    /// Nom de la clé, ex. « organizations/…/apiKeys/… » ou un identifiant.
+    /// Key name, e.g. "organizations/…/apiKeys/…" or an identifier.
     pub key_name: String,
-    /// Clé privée : PEM EC ou Ed25519 en base64.
+    /// Private key: EC PEM or Ed25519 in base64.
     pub private_key: String,
-    /// Dernière lecture complète de l'historique des transactions.
+    /// Last complete read of the transaction history.
     #[serde(default)]
     pub history_at: Option<String>,
 }
@@ -33,9 +33,9 @@ pub struct Config {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Holding {
     pub currency: String,
-    /// Quantité détenue (disponible + bloquée).
+    /// Quantity held (available + on hold).
     pub amount: f64,
-    /// Valeur en centimes d'euro, absente si aucun taux n'est connu.
+    /// Value in euro cents, absent if no rate is known.
     pub value_cents: Option<i64>,
 }
 
@@ -46,7 +46,7 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Actifs détenus qu'on n'a pas pu valoriser.
+    /// Assets held that could not be valued.
     pub fn unpriced(&self) -> Vec<&str> {
         self.holdings
             .iter()
@@ -139,7 +139,7 @@ impl Client {
         jwt::encode(&self.key, header, &claims)
     }
 
-    /// Soldes non nuls, regroupés par actif.
+    /// Non-zero balances, grouped by asset.
     pub async fn balances(&self) -> Result<HashMap<String, f64>> {
         const PATH: &str = "/api/v3/brokerage/accounts";
         let mut out: HashMap<String, f64> = HashMap::new();
@@ -176,7 +176,7 @@ impl Client {
         })
     }
 
-    /// Nombre d'unités de chaque actif pour 1 €.
+    /// Number of units of each asset per €1.
     pub async fn eur_rates(&self) -> Result<HashMap<String, f64>> {
         eur_rates_at(&self.http, &self.origin).await
     }
@@ -193,7 +193,7 @@ impl Client {
 }
 
 impl Client {
-    /// GET signé sur l'API v2 (le JWT porte le chemin sans la requête).
+    /// Signed GET on the v2 API (the JWT carries the path without the query string).
     async fn get_v2(&self, path_and_query: &str) -> Result<serde_json::Value> {
         let path = path_and_query.split('?').next().unwrap_or(path_and_query);
         read_json(
@@ -207,7 +207,7 @@ impl Client {
         .await
     }
 
-    /// Suit la pagination v2 (`pagination.next_uri`).
+    /// Follows v2 pagination (`pagination.next_uri`).
     async fn all_v2(&self, first: &str) -> Result<Vec<serde_json::Value>> {
         let mut out = Vec::new();
         let mut next = Some(first.to_string());
@@ -230,7 +230,7 @@ impl Client {
         Ok(out)
     }
 
-    /// Tout l'historique des transactions (API v2), converti en opérations Thunes.
+    /// The whole transaction history (v2 API), converted into Thunes operations.
     pub async fn history(&self) -> Result<Vec<NewTx>> {
         let accounts = self.all_v2("/v2/accounts?limit=100").await?;
         let mut raw = Vec::new();
@@ -241,7 +241,7 @@ impl Client {
                 .or_else(|| a["currency"].as_str())
                 .unwrap_or("")
                 .to_uppercase();
-            // Portefeuilles jamais utilisés : solde nul et aucune mise à jour depuis leur création.
+            // Wallets never used: zero balance and no update since their creation.
             if a["balance"]["amount"]
                 .as_str()
                 .and_then(|s| s.parse::<f64>().ok())
@@ -262,8 +262,8 @@ impl Client {
     }
 }
 
-/// Transforme les transactions v2 (une par portefeuille) en opérations : les
-/// conversions et ordres « Advanced Trade » sont regroupés par identifiant.
+/// Turns v2 transactions (one per wallet) into operations: conversions
+/// and "Advanced Trade" orders are grouped by identifier.
 pub fn history_from_v2(raw: &[(String, serde_json::Value)]) -> Vec<NewTx> {
     use std::collections::BTreeMap;
     use thunes_core::crypto::{Leg, TxKind, is_fiat, kind_from_legs, normalize_asset};
@@ -352,7 +352,7 @@ pub fn history_from_v2(raw: &[(String, serde_json::Value)]) -> Vec<NewTx> {
             {
                 (TxKind::Reward, vec![Leg::new(&asset, qty)])
             }
-            _ => continue, // mouvements internes (pro, exchange, staking_transfer…)
+            _ => continue, // internal movements (pro, exchange, staking_transfer…)
         };
         out.push(NewTx {
             platform: "coinbase".into(),
@@ -387,7 +387,7 @@ pub fn history_from_v2(raw: &[(String, serde_json::Value)]) -> Vec<NewTx> {
     out
 }
 
-/// Taux publics de Coinbase (sans clé) : nombre d'unités de chaque actif pour 1 €.
+/// Coinbase's public rates (no key): number of units of each asset per €1.
 pub async fn public_eur_rates() -> Result<HashMap<String, f64>> {
     eur_rates_at(&crate::http_client(), API_ORIGIN).await
 }
@@ -409,7 +409,7 @@ async fn eur_rates_at(http: &reqwest::Client, origin: &str) -> Result<HashMap<St
         .collect())
 }
 
-/// Valorise des quantités avec des taux « unités pour 1 € ».
+/// Values quantities with "units per €1" rates.
 pub fn valuate(balances: HashMap<String, f64>, eur_rates: &HashMap<String, f64>) -> Snapshot {
     let mut holdings: Vec<Holding> = balances
         .into_iter()
@@ -448,7 +448,7 @@ mod tests {
             ("EUR".to_string(), 12.34),
             ("OBSCURE".to_string(), 100.0),
         ]);
-        // 1 € = 0.00001 BTC  =>  1 BTC = 100 000 €
+        // €1 = 0.00001 BTC  =>  1 BTC = €100,000
         let rates = HashMap::from([("BTC".to_string(), 0.00001)]);
         let s = valuate(balances, &rates);
         assert_eq!(s.total_cents, 50_000_00 + 12_34);
@@ -504,7 +504,7 @@ mod tests {
         page2.assert_async().await;
         rates.assert_async().await;
         assert_eq!(s.total_cents, 50_000_00 + 4_000_00);
-        assert_eq!(s.holdings.len(), 2, "les soldes nuls sont ignorés");
+        assert_eq!(s.holdings.len(), 2, "zero balances are ignored");
     }
 
     #[test]

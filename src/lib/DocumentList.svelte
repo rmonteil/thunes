@@ -9,9 +9,9 @@
   import { hostImport, reading as isReading, runImport } from "./imports.svelte";
 
   /**
-   * Coffre de documents. Avec `accountId` : les documents d'un compte (sa fiche),
-   * ajoutés directement à ce compte. Sans : tous les documents (Famille › Dossier
-   * pour mes proches), le seul endroit où on les voit tous.
+   * Document vault. With `accountId`: an account's documents (its detail page),
+   * added directly to that account. Without: all documents (Famille › Dossier
+   * pour mes proches), the only place where they are all shown.
    */
   let {
     accountId = null,
@@ -33,7 +33,7 @@
 
   const shown = $derived(accountId === null ? docs : docs.filter((d) => d.account_id === accountId));
   const accountName = (id: number | null) => (id === null ? "Papiers personnels" : (accounts.find((a) => a.id === id)?.name ?? "Compte supprimé"));
-  /** Tous les documents, rangés par compte (papiers personnels d'abord). */
+  /** All documents, grouped by account (personal papers first). */
   const groups = $derived.by(() => {
     const m = new Map<number | null, DocumentInfo[]>();
     for (const d of shown) m.set(d.account_id, [...(m.get(d.account_id) ?? []), d]);
@@ -50,8 +50,8 @@
   }
   onMount(load);
 
-  // Rangement en arrière-plan : on peut changer de page pendant le chiffrement
-  // de gros fichiers, il continue et se voit dans le menu de gauche.
+  // Filing runs in the background: you can switch pages while large files
+  // are being encrypted; it keeps going and shows in the left menu.
   const docKind = $derived(`documents:${accountId ?? "coffre"}`);
   $effect(() => {
     busy = isReading(docKind);

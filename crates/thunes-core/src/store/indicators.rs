@@ -1,6 +1,6 @@
-//! Indicateurs financiers d'un périmètre, rassemblés depuis le coffre : la
-//! seule façon de les obtenir, pour des chiffres identiques sur tous les écrans
-//! (accueil, salaire, impôt, bilan patrimonial…).
+//! Financial indicators of a scope, gathered from the vault: the
+//! only way to obtain them, so the figures are identical on every screen
+//! (home, salary, tax, net-worth report…).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -14,7 +14,7 @@ use crate::model::Cents;
 use crate::people::Scope;
 
 impl Store {
-    /// Indicateurs d'un périmètre à une date.
+    /// Indicators of a scope on a date.
     pub fn indicators(&self, scope: &Scope, today: NaiveDate) -> Result<Indicators> {
         indicators_for(self, scope, today)
     }
@@ -35,7 +35,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         .filter(|p| p.in_household && !p.archived)
         .map(|p| p.id)
         .collect();
-    // Âge de référence : la personne choisie si une seule, sinon « Moi ».
+    // Reference age: the chosen person if only one, otherwise « Moi ».
     let me = s.me()?;
     let reference = if persons.len() == 1 { persons[0] } else { me };
     let age = people
@@ -90,7 +90,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
     }))
 }
 
-/// Titulaire principal de chaque compte (le premier propriétaire).
+/// Main holder of each account (the first owner).
 fn holders(s: &Store, accounts: &[crate::model::Account]) -> Result<HashMap<i64, i64>> {
     let ownership = s.ownership()?;
     Ok(accounts
@@ -104,9 +104,9 @@ fn holders(s: &Store, accounts: &[crate::model::Account]) -> Result<HashMap<i64,
         .collect())
 }
 
-/// Impôt prélevé à la source chaque mois sur les revenus des personnes retenues :
-/// moyenne des 12 derniers mois de bulletins, sinon taux de l'avis appliqué aux
-/// salaires, pensions et revenus d'indépendant du budget.
+/// Income tax withheld at source each month on the income of the selected persons:
+/// average of the last 12 months of payslips, otherwise the tax notice rate applied to the
+/// salaries, pensions and self-employment income in the budget.
 fn withholding_monthly(
     s: &Store,
     profile: &FinanceProfile,
@@ -155,12 +155,12 @@ fn withholding_monthly(
             })
             .filter(|l| match l.person_id {
                 Some(p) => persons.contains(&p) && !with_slips.contains(&p),
-                // Ligne du foyer : déjà couverte par les bulletins, sauf une pension.
+                // Household line: already covered by the payslips, except a pension.
                 None => with_slips.is_empty() || l.kind == IncomeKind::Pension,
             })
             .map(|l| l.frequency.monthly(l.amount_cents))
             .sum();
-        // Le net versé est après impôt : net avant impôt = net versé / (1 − taux).
+        // Net paid is after tax: net before tax = net paid / (1 − rate).
         total += base * rate / (1.0 - rate);
     }
     Ok(total.round() as Cents)

@@ -1,4 +1,4 @@
-//! Stockage des personnes et des titulaires de comptes.
+//! Storage of people and account holders.
 
 use std::collections::HashMap;
 
@@ -85,7 +85,7 @@ fn clean(new: &NewPerson) -> Result<(String, Option<String>)> {
     Ok((name.to_string(), color.map(str::to_string)))
 }
 
-/// Écrit les titulaires d'un compte dans une transaction ouverte.
+/// Writes an account's holders within an open transaction.
 fn write_owners(tx: &rusqlite::Transaction<'_>, account_id: i64, owners: &[Owner]) -> Result<()> {
     tx.execute(
         "DELETE FROM account_owners WHERE account_id = ?1",
@@ -97,14 +97,14 @@ fn write_owners(tx: &rusqlite::Transaction<'_>, account_id: i64, owners: &[Owner
             params![account_id, o.person_id, o.share_bp, o.right.as_str()],
         )?;
     }
-    // part détenue par les personnes suivies (pleine propriété ou nue-propriété)
+    // share held by tracked people (full ownership or nue-propriété / bare ownership)
     let mut total: u32 = owners
         .iter()
         .filter(|o| o.right != Right::Usufruit)
         .map(|o| o.share_bp)
         .sum();
     if total == 0 {
-        total = FULL_SHARE; // seulement de l'usufruit : la fiche garde le bien entier
+        total = FULL_SHARE; // only usufruit: the record keeps the whole asset
     }
     tx.execute(
         "UPDATE properties SET share_pct = ?2 WHERE account_id = ?1",
@@ -114,7 +114,7 @@ fn write_owners(tx: &rusqlite::Transaction<'_>, account_id: i64, owners: &[Owner
 }
 
 impl Store {
-    /// Personnes, « Moi » d'abord, puis le foyer, puis les autres.
+    /// People, "Moi" (me) first, then the household, then the others.
     pub fn list_persons(&self) -> Result<Vec<Person>> {
         let mut stmt = self.conn.prepare(&format!(
             "{PERSON_SELECT} ORDER BY archived, relation <> 'moi', in_household DESC, sort_order, id"
@@ -158,7 +158,7 @@ impl Store {
     pub fn update_person(&self, id: i64, new: &NewPerson) -> Result<Person> {
         let (name, color) = clean(new)?;
         let current = self.get_person(id)?;
-        // « Moi » reste « Moi », dans le foyer et actif.
+        // "Moi" stays "Moi", in the household and active.
         let is_me = current.relation == Relation::Moi;
         if !is_me && new.relation == Relation::Moi {
             return Err(Error::Invalid("il ne peut y avoir qu'un « Moi »".into()));
@@ -184,7 +184,7 @@ impl Store {
         self.get_person(id)
     }
 
-    /// Supprime une personne qui ne détient plus rien.
+    /// Deletes a person who no longer holds anything.
     pub fn delete_person(&self, id: i64) -> Result<()> {
         let p = self.get_person(id)?;
         if p.relation == Relation::Moi {
@@ -229,7 +229,7 @@ impl Store {
         Ok(())
     }
 
-    /// La personne « Moi », titulaire par défaut des nouveaux comptes.
+    /// The "Moi" person, default holder of new accounts.
     pub fn me(&self) -> Result<i64> {
         Ok(self
             .conn
@@ -242,7 +242,7 @@ impl Store {
             .unwrap_or(1))
     }
 
-    /// Titulaires de tous les comptes.
+    /// Holders of all accounts.
     pub fn ownership(&self) -> Result<Ownership> {
         let mut owners: HashMap<i64, Vec<Owner>> = HashMap::new();
         let mut stmt = self
@@ -273,8 +273,8 @@ impl Store {
         Ok(self.ownership()?.owners_of(account_id))
     }
 
-    /// Remplace les titulaires d'un compte. Pour un bien immobilier, la
-    /// quote-part de la fiche suit le total des titulaires.
+    /// Replaces an account's holders. For a real-estate property, the
+    /// record's ownership share follows the holders' total.
     pub fn set_account_owners(&self, account_id: i64, owners: &[Owner]) -> Result<Vec<Owner>> {
         validate_owners(owners)?;
         self.get_account(account_id)?;
@@ -297,7 +297,7 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Crée (id = 0) ou met à jour une donation.
+    /// Creates (id = 0) or updates a donation.
     pub fn save_donation(&self, d: &Donation) -> Result<Donation> {
         d.validate()?;
         self.get_person(d.donor_id)?;
@@ -345,7 +345,7 @@ impl Store {
             .map_err(Into::into)
     }
 
-    /// Valeur reçue, abattement et droits de chaque bénéficiaire d'une donation à enregistrer.
+    /// Value received, allowance and duties of each beneficiary of a donation to be recorded.
     pub fn plan_gift(&self, deed: &GiftDeed) -> Result<Vec<GiftLine>> {
         transmission::plan_gift(
             deed,
@@ -355,8 +355,8 @@ impl Store {
         )
     }
 
-    /// Enregistre une donation à un ou plusieurs bénéficiaires (une ligne par
-    /// bénéficiaire) et, si demandé, met à jour les titulaires du bien.
+    /// Records a donation to one or more beneficiaries (one row per
+    /// beneficiary) and, if requested, updates the asset's holders.
     pub fn record_gift(&self, deed: &GiftDeed) -> Result<Vec<Donation>> {
         let lines = self.plan_gift(deed)?;
         let owners = match (deed.update_owners, deed.account_id) {
@@ -431,7 +431,7 @@ impl Store {
         Ok(())
     }
 
-    /// Tableau de bord d'un périmètre (personnes, types de patrimoine).
+    /// Dashboard for a scope (people, asset types).
     pub fn dashboard(
         &self,
         scope: &Scope,
@@ -448,7 +448,7 @@ impl Store {
         ))
     }
 
-    /// Quote-part (0..1) de chaque compte dans un périmètre ; 0 = hors périmètre.
+    /// Share (0..1) of each account within a scope; 0 = outside the scope.
     pub fn owner_shares(&self, scope: &Scope) -> Result<HashMap<i64, f64>> {
         self.owner_shares_at(scope, chrono::Local::now().date_naive())
     }
@@ -499,14 +499,14 @@ mod tests {
                 kind: AccountKind::CompteCourant,
             })
             .unwrap();
-        let livret = s
+        let savings = s
             .create_account(&NewAccount {
                 name: "Livret Tom".into(),
                 institution: String::new(),
                 kind: AccountKind::LivretA,
             })
             .unwrap();
-        // sans titulaire enregistré : à moi
+        // no holder recorded: mine
         assert_eq!(
             s.account_owners(joint.id).unwrap(),
             vec![Owner::full(me, FULL_SHARE)]
@@ -517,10 +517,10 @@ mod tests {
             &[Owner::full(me, 5_000), Owner::full(lea.id, 5_000)],
         )
         .unwrap();
-        s.set_account_owners(livret.id, &[Owner::full(tom.id, FULL_SHARE)])
+        s.set_account_owners(savings.id, &[Owner::full(tom.id, FULL_SHARE)])
             .unwrap();
         assert!(
-            s.set_account_owners(livret.id, &[Owner::full(999, 1)])
+            s.set_account_owners(savings.id, &[Owner::full(999, 1)])
                 .is_err()
         );
 
@@ -530,23 +530,23 @@ mod tests {
                 categories: vec![],
             })
             .unwrap();
-        assert_eq!((w[&joint.id], w[&livret.id]), (0.5, 0.0));
+        assert_eq!((w[&joint.id], w[&savings.id]), (0.5, 0.0));
         let w = s
             .owner_shares(&Scope {
                 persons: vec![],
                 categories: vec![Category::EpargneReglementee],
             })
             .unwrap();
-        assert_eq!((w[&joint.id], w[&livret.id]), (0.0, 1.0));
+        assert_eq!((w[&joint.id], w[&savings.id]), (0.0, 1.0));
 
-        // on ne supprime pas une personne qui détient encore un compte
+        // a person who still holds an account cannot be deleted
         assert!(s.delete_person(tom.id).is_err());
         assert!(s.delete_person(me).is_err());
-        s.set_account_owners(livret.id, &[Owner::full(me, FULL_SHARE)])
+        s.set_account_owners(savings.id, &[Owner::full(me, FULL_SHARE)])
             .unwrap();
         s.delete_person(tom.id).unwrap();
 
-        // donations : enregistrées, et bloquent la suppression
+        // donations: recorded, and they block deletion
         let gift = Donation {
             id: 0,
             date: chrono::NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
@@ -576,7 +576,7 @@ mod tests {
         s.delete_donation(saved.id).unwrap();
         s.delete_person(lea.id).unwrap();
 
-        // « Moi » ne sort jamais du foyer
+        // "Moi" never leaves the household
         let mut upd = np("Robin", Relation::Enfant);
         upd.in_household = false;
         let me_p = s.update_person(me, &upd).unwrap();
@@ -611,14 +611,14 @@ mod tests {
         let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
-        let papa = s
+        let father = s
             .create_person(&NewPerson {
                 birth_date: Some(d("1958-03-10")),
                 in_household: false,
                 ..np("Papa", Relation::Parent)
             })
             .unwrap();
-        let frere = s
+        let brother = s
             .create_person(&NewPerson {
                 in_household: false,
                 ..np("Hugo", Relation::FrereSoeur)
@@ -661,12 +661,12 @@ mod tests {
         };
         let deed = GiftDeed {
             date: d("2026-11-15"),
-            donor_id: papa.id,
+            donor_id: father.id,
             kind: DonationKind::DonationPartage,
             right: Right::NuePropriete,
             full_value_cents: 400_000_00,
             account_id: Some(house.account_id),
-            donees: vec![share(me), share(frere.id)],
+            donees: vec![share(me), share(brother.id)],
             update_owners: true,
             note: "Me Martin".into(),
         };
@@ -680,7 +680,7 @@ mod tests {
         let owners = s.account_owners(house.account_id).unwrap();
         assert_eq!(owners.len(), 3);
         assert!(owners.contains(&Owner {
-            person_id: papa.id,
+            person_id: father.id,
             share_bp: FULL_SHARE,
             right: Right::Usufruit
         }));
@@ -696,8 +696,8 @@ mod tests {
         let w = s.owner_shares_at(&mine, d("2026-12-04")).unwrap();
         assert!((w[&house.account_id] - 0.3).abs() < 1e-9);
 
-        // vente en 2030 (Papa 72 ans : nue-propriété 70 %) à 460 000 € :
-        // Robin touche 50 % × 70 % = 161 000 €, pour un prix d'acquisition de 50 % × 60 % × 400 000 = 120 000 €
+        // sale in 2030 (Dad aged 72: nue-propriété 70%) at €460,000:
+        // Robin gets 50% × 70% = €161,000, for an acquisition price of 50% × 60% × 400,000 = €120,000
         s.set_valuation(house.account_id, d("2030-01-01"), 460_000_00, "manual")
             .unwrap();
         let r = s
@@ -705,21 +705,21 @@ mod tests {
             .unwrap();
         let mine_gain = r.owner_gains.iter().find(|g| g.person_id == me).unwrap();
         assert_eq!(mine_gain.gain.sale_price_cents, 161_000_00);
-        // base : 120 000 + frais réels 50 % × 9 000 (pas de forfait pour un bien reçu)
+        // basis: 120,000 + actual costs 50% × 9,000 (no flat rate for a received asset)
         assert_eq!(mine_gain.gain.tax_basis_cents, 124_500_00);
         assert_eq!(mine_gain.gain.taxable_gain_cents, 36_500_00);
         assert!(mine_gain.gain.total_tax_cents > 0);
         assert_eq!(r.owner_gains.len(), 2);
 
-        // Papa décède : Robin devient plein propriétaire de sa moitié
+        // Dad dies: Robin becomes full owner of his half
         let mut upd = np("Papa", Relation::Parent);
         upd.birth_date = Some(d("1958-03-10"));
         upd.in_household = false;
         upd.death_date = Some(d("2040-01-01"));
-        s.update_person(papa.id, &upd).unwrap();
+        s.update_person(father.id, &upd).unwrap();
         let w = s.owner_shares_at(&mine, d("2040-01-02")).unwrap();
         assert!((w[&house.account_id] - 0.5).abs() < 1e-9);
-        // historique : la part de Robin grimpe à 35 % le 10/03/2029 (71 ans), puis 50 % au décès (valeur 460 000 € depuis 2030)
+        // history: Robin's share rises to 35% on 10/03/2029 (aged 71), then 50% at the death (value €460,000 since 2030)
         let db = s.dashboard(&mine, d("2040-06-01")).unwrap();
         let at = |date: &str| {
             db.history
@@ -731,9 +731,9 @@ mod tests {
         };
         assert_eq!(at("2027-01-01"), 120_000_00);
         assert_eq!(at("2029-03-10"), 140_000_00);
-        assert_eq!(at("2040-01-01"), 230_000_00); // 50 % de 460 000 €
+        assert_eq!(at("2040-01-01"), 230_000_00); // 50% of €460,000
 
         upd.death_date = Some(d("1950-01-01"));
-        assert!(s.update_person(papa.id, &upd).is_err());
+        assert!(s.update_person(father.id, &upd).is_err());
     }
 }

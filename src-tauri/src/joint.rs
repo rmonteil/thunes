@@ -1,5 +1,5 @@
-//! Commandes du compte commun : réglages, calcul des virements du mois,
-//! recommandation du budget et historique.
+//! Joint account commands: settings, computation of the month's transfers,
+//! budget recommendation and history.
 
 use std::collections::HashMap;
 
@@ -27,22 +27,22 @@ pub struct JointOverview {
     settings: JointSettings,
     account: Option<Account>,
     balance: Option<Balance>,
-    /// Plan enregistré pour le mois, s'il existe.
+    /// Plan saved for the month, if any.
     plan: Option<Plan>,
-    /// Saisie pré-remplie (le plan enregistré, ou une proposition).
+    /// Pre-filled input (the saved plan, or a proposal).
     draft: PlanInput,
     recommendation: Option<Recommendation>,
-    /// Activité mensuelle du compte commun (24 derniers mois).
+    /// Monthly activity of the joint account (last 24 months).
     activity: Vec<MonthActivity>,
-    /// Budget contre dépenses, du plus récent au plus ancien.
+    /// Budget versus expenses, most recent first.
     reviews: Vec<MonthReview>,
-    /// Plans enregistrés, du plus récent au plus ancien.
+    /// Saved plans, most recent first.
     plans: Vec<Plan>,
-    /// Revenus mensuels réguliers déclarés dans le profil, par personne.
+    /// Regular monthly incomes declared in the profile, per person.
     profile_incomes: HashMap<i64, Cents>,
 }
 
-/// Revenus mensuels réguliers de chaque personne, d'après le profil financier.
+/// Regular monthly incomes of each person, according to the financial profile.
 fn profile_incomes(s: &Store) -> Result<HashMap<i64, Cents>> {
     let profile = s.finance_profile()?;
     let mut out: HashMap<i64, f64> = HashMap::new();
@@ -61,7 +61,7 @@ fn profile_incomes(s: &Store) -> Result<HashMap<i64, Cents>> {
         .collect())
 }
 
-/// Tout ce qu'il faut pour l'écran, calculé en une fois.
+/// Everything the screen needs, computed in one go.
 fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
     let today = Local::now().date_naive();
     let month = month.unwrap_or_else(|| joint::default_month(today));
@@ -117,7 +117,7 @@ fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
             note: p.note.clone(),
         },
         None => {
-            // Le dernier plan avant ce mois sert de modèle (parts, budget).
+            // The last plan before this month serves as a template (shares, budget).
             let previous = plans.iter().rev().find(|p| p.month < month);
             let participants = settings
                 .persons
@@ -127,8 +127,8 @@ fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
                         previous.and_then(|p| p.contributions.iter().find(|c| c.person_id == *id));
                     Participant {
                         person_id: *id,
-                        // Les revenus du budget (Budget › Vue d'ensemble, « Mon budget ») font foi : un
-                        // changement de salaire y est saisi une fois et repris ici.
+                        // The budget's incomes (Budget › Vue d'ensemble, « Mon budget ») are authoritative: a
+                        // salary change is entered there once and picked up here.
                         income_cents: incomes
                             .get(id)
                             .copied()
@@ -192,7 +192,7 @@ pub fn save_joint_settings(state: State<'_, AppState>, settings: JointSettings) 
     state.with_store(|s| s.save_joint_settings(&settings))
 }
 
-/// Calcule les virements sans rien enregistrer (aperçu en direct).
+/// Computes the transfers without saving anything (live preview).
 #[tauri::command(async)]
 pub fn joint_preview(state: State<'_, AppState>, input: PlanInput) -> Result<Plan> {
     state.with_store(|s| joint::compute(&input, current_balance(s)?))

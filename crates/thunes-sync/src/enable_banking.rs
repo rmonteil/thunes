@@ -1,15 +1,15 @@
-//! Banques via Enable Banking (agrégateur agréé, accès DSP2).
+//! Banks via Enable Banking (licensed aggregator, PSD2 (DSP2) access).
 //!
-//! Gratuit pour ses propres comptes en mode « restricted production ».
-//! Parcours :
-//! 1. l'utilisateur crée une application sur enablebanking.com et colle ici
-//!    son identifiant et sa clé privée (.pem) ;
-//! 2. `start_auth` renvoie l'URL de la banque, où il se connecte ;
-//! 3. la banque redirige vers l'URL de l'application avec `?code=…` : il colle
-//!    cette URL, et `create_session` ouvre la session (valable ~180 jours) ;
-//! 4. `balances` lit les soldes à chaque synchronisation ;
-//! 5. `transactions` lit les opérations : tout l'historique disponible
-//!    (stratégie « longest ») la première fois, puis les derniers jours.
+//! Free for one's own accounts in "restricted production" mode.
+//! Flow:
+//! 1. the user creates an application on enablebanking.com and pastes here
+//!    its identifier and private key (.pem);
+//! 2. `start_auth` returns the bank's URL, where they log in;
+//! 3. the bank redirects to the application's URL with `?code=…`: they paste
+//!    that URL, and `create_session` opens the session (valid ~180 days);
+//! 4. `balances` reads the balances on each sync;
+//! 5. `transactions` reads the operations: the whole available history
+//!    ("longest" strategy) the first time, then the last few days.
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -22,20 +22,20 @@ use crate::jwt::{self, SigningKey};
 const SERVICE: &str = "Enable Banking";
 pub const API_ORIGIN: &str = "https://api.enablebanking.com";
 
-/// Ce qui est stocké (chiffré) pour une connexion bancaire.
+/// What is stored (encrypted) for a bank connection.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
     pub app_id: String,
     pub private_key: String,
     pub aspsp_name: String,
     pub aspsp_country: String,
-    /// Durée maximale du consentement accordée par la banque, en secondes.
+    /// Maximum consent duration granted by the bank, in seconds.
     #[serde(default)]
     pub aspsp_max_consent: Option<i64>,
-    /// URL de retour enregistrée dans l'application Enable Banking.
+    /// Redirect URL registered in the Enable Banking application.
     #[serde(default)]
     pub redirect_url: String,
-    /// État aléatoire de l'autorisation en cours (protection CSRF).
+    /// Random state of the authorization in progress (CSRF protection).
     #[serde(default)]
     pub pending_state: Option<String>,
     #[serde(default)]
@@ -44,17 +44,17 @@ pub struct Config {
     pub valid_until: Option<String>,
     #[serde(default)]
     pub accounts: Vec<BankAccount>,
-    /// Historique des opérations déjà récupéré, par compte (uid).
+    /// Operation history already fetched, per account (uid).
     #[serde(default)]
     pub history: std::collections::BTreeMap<String, HistoryState>,
-    /// Choix explicites de l'utilisateur, par compte (uid) : `true` = suivi,
-    /// `false` = ignoré. Sans choix, les cartes sont ignorées et le reste suivi.
+    /// The user's explicit choices, per account (uid): `true` = followed,
+    /// `false` = ignored. Without a choice, cards are ignored and the rest followed.
     #[serde(default)]
     pub follow: std::collections::BTreeMap<String, bool>,
 }
 
 impl Config {
-    /// Le compte distant doit-il être synchronisé ?
+    /// Should the remote account be synced?
     pub fn is_followed(&self, account: &BankAccount) -> bool {
         self.follow
             .get(&account.uid)
@@ -63,23 +63,23 @@ impl Config {
     }
 }
 
-/// Où en est la récupération des opérations d'un compte.
+/// Progress of fetching an account's operations.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HistoryState {
-    /// Tout l'historique disponible a été demandé au moins une fois.
+    /// The whole available history has been requested at least once.
     #[serde(default)]
     pub full_done: bool,
-    /// Opération la plus ancienne obtenue de la banque.
+    /// Oldest operation obtained from the bank.
     #[serde(default)]
     pub oldest: Option<NaiveDate>,
-    /// Opération comptabilisée la plus récente obtenue.
+    /// Most recent booked operation obtained.
     #[serde(default)]
     pub newest: Option<NaiveDate>,
-    /// Dernière récupération complète (horodatage RFC 3339).
+    /// Last complete fetch (RFC 3339 timestamp).
     #[serde(default)]
     pub full_at: Option<String>,
-    /// « Tout l'historique » demandé mais pas encore obtenu (fermeture de
-    /// l'application, banque injoignable…) : la prochaine synchro le redemande.
+    /// "Whole history" requested but not obtained yet (application
+    /// closed, bank unreachable…): the next sync requests it again.
     #[serde(default)]
     pub full_pending: bool,
 }
@@ -91,15 +91,15 @@ pub struct BankAccount {
     pub iban: Option<String>,
     pub currency: Option<String>,
     pub cash_account_type: Option<String>,
-    /// Autres informations transmises (produit, détails, identifiant non IBAN),
-    /// utiles pour reconnaître une carte.
+    /// Other information provided (product, details, non-IBAN identifier),
+    /// useful to recognize a card.
     #[serde(default)]
     pub details: String,
 }
 
 impl BankAccount {
-    /// Carte bancaire (débit différé) présentée comme un compte par la banque.
-    /// Indices : type DSP2 « CARD », mots « carte », « Visa »…, numéro de carte masqué.
+    /// Bank card (deferred debit) presented as an account by the bank.
+    /// Clues: PSD2 type "CARD", words "carte", "Visa"…, masked card number.
     pub fn is_card(&self) -> bool {
         if self.cash_account_type.as_deref() == Some("CARD") {
             return true;
@@ -123,7 +123,7 @@ impl BankAccount {
         if words.iter().any(|w| CARD_WORDS.contains(w)) {
             return true;
         }
-        // numéro masqué : 4974 **** **** 1234, 4974XXXXXXXX1234…
+        // masked number: 4974 **** **** 1234, 4974XXXXXXXX1234…
         let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
         compact
             .split(|c: char| !(c.is_ascii_digit() || c == '*' || c == 'x'))
@@ -134,7 +134,7 @@ impl BankAccount {
             })
     }
 
-    /// Libellé lisible : nom du produit, ou fin d'IBAN.
+    /// Readable label: product name, or end of the IBAN.
     pub fn display_name(&self) -> String {
         if !self.name.trim().is_empty() {
             return self.name.trim().to_string();
@@ -145,8 +145,8 @@ impl BankAccount {
         }
     }
 
-    /// Devine le type d'enveloppe à partir du libellé et du type DSP2.
-    /// On compare des mots entiers : « cel » ne doit pas reconnaître « Excellence ».
+    /// Guesses the account type from the label and the PSD2 type.
+    /// Whole words are compared: "cel" must not match "Excellence".
     pub fn guess_kind(&self) -> AccountKind {
         let n = self
             .name
@@ -202,7 +202,7 @@ pub struct Aspsp {
     pub country: String,
     #[serde(default)]
     pub logo: Option<String>,
-    /// Durée maximale du consentement, en secondes.
+    /// Maximum consent duration, in seconds.
     #[serde(default)]
     pub maximum_consent_validity: Option<i64>,
     #[serde(default)]
@@ -255,7 +255,7 @@ struct SessionAccountObj {
     cash_account_type: Option<String>,
 }
 
-/// Selon les versions de l'API, les comptes d'une session sont des objets ou de simples uid.
+/// Depending on the API version, a session's accounts are objects or plain uids.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 enum SessionAccount {
@@ -317,8 +317,8 @@ struct BankTxCode {
     description: Option<String>,
 }
 
-/// Opération telle que renvoyée par l'API (tous les champs sont facultatifs
-/// selon les banques).
+/// Operation as returned by the API (all fields are optional
+/// depending on the bank).
 #[derive(Debug, Clone, Deserialize)]
 pub struct RawTransaction {
     #[serde(default)]
@@ -332,10 +332,10 @@ pub struct RawTransaction {
     debtor: Option<Party>,
     #[serde(default)]
     bank_transaction_code: Option<BankTxCode>,
-    /// « CRDT » (crédit) ou « DBIT » (débit).
+    /// "CRDT" (credit) or "DBIT" (debit).
     #[serde(default)]
     credit_debit_indicator: Option<String>,
-    /// « BOOK » (comptabilisée), « PDNG » (à venir)…
+    /// "BOOK" (booked), "PDNG" (pending)…
     #[serde(default)]
     status: Option<String>,
     #[serde(default)]
@@ -358,15 +358,15 @@ struct TransactionsPage {
     continuation_key: Option<String>,
 }
 
-/// Opération comptabilisée, normalisée (montant signé en centimes).
+/// Booked operation, normalized (signed amount in cents).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Transaction {
-    /// Identifiant stable fourni par la banque, s'il existe.
+    /// Stable identifier provided by the bank, if any.
     pub external_id: Option<String>,
     pub date: NaiveDate,
     pub value_date: Option<NaiveDate>,
     pub label: String,
-    /// Contrepartie (bénéficiaire d'un débit, émetteur d'un crédit).
+    /// Counterparty (payee of a debit, payer of a credit).
     pub counterparty: Option<String>,
     pub amount_cents: i64,
     pub currency: String,
@@ -378,7 +378,7 @@ fn parse_day(s: &Option<String>) -> Option<NaiveDate> {
 }
 
 impl RawTransaction {
-    /// Normalise ; `None` pour une opération non comptabilisée ou illisible.
+    /// Normalizes; `None` for an unbooked or unreadable operation.
     pub fn normalize(&self) -> Option<Transaction> {
         if let Some(st) = self.status.as_deref()
             && st != "BOOK"
@@ -386,8 +386,8 @@ impl RawTransaction {
             return None;
         }
         let raw = parse_cents(&self.transaction_amount.amount)?;
-        // L'API donne un montant positif et le sens à part ; certaines banques
-        // signent déjà le montant : on respecte alors le signe fourni.
+        // The API gives a positive amount and the direction separately; some banks
+        // already sign the amount: the given sign is then respected.
         let amount_cents = match self.credit_debit_indicator.as_deref() {
             Some("DBIT") => -raw.abs(),
             Some("CRDT") => raw.abs(),
@@ -443,21 +443,21 @@ impl RawTransaction {
     }
 }
 
-/// Résultat d'une récupération d'opérations.
+/// Result of fetching operations.
 #[derive(Debug, Clone, Default)]
 pub struct Fetched {
     pub transactions: Vec<Transaction>,
-    /// Pages lues.
+    /// Pages read.
     pub pages: usize,
-    /// Arrêt au plafond de pages : l'historique est peut-être incomplet.
+    /// Stopped at the page cap: the history may be incomplete.
     pub truncated: bool,
 }
 
-/// Plafond de sécurité contre une pagination qui ne finirait jamais.
+/// Safety cap against pagination that would never end.
 pub const MAX_PAGES: usize = 1_000;
 
-/// Choisit le solde le plus représentatif : comptable clôturé, puis
-/// comptable intrajournalier, puis prévisionnel, puis disponible.
+/// Picks the most representative balance: closing booked, then
+/// interim booked, then expected, then available.
 pub fn pick_balance(balances: &[Balance]) -> Option<(i64, String)> {
     const PREFERENCE: [&str; 6] = ["CLBD", "ITBD", "XPCD", "CLAV", "ITAV", "OPBD"];
     let rank = |t: &str| {
@@ -472,13 +472,13 @@ pub fn pick_balance(balances: &[Balance]) -> Option<(i64, String)> {
         .min_by_key(|b| rank(&b.balance_type))
         .map(|b| {
             (
-                parse_cents(&b.balance_amount.amount).expect("filtré"),
+                parse_cents(&b.balance_amount.amount).expect("filtered"),
                 b.balance_amount.currency.to_uppercase(),
             )
         })
 }
 
-/// Extrait le code d'autorisation de l'URL de retour collée par l'utilisateur.
+/// Extracts the authorization code from the redirect URL pasted by the user.
 pub fn code_from_redirect(redirected: &str, expected_state: Option<&str>) -> Result<String> {
     let url = url::Url::parse(redirected.trim())
         .map_err(|_| SyncError::Invalid("colle l'adresse complète de la page de retour".into()))?;
@@ -568,12 +568,12 @@ impl Client {
         read_json(SERVICE, req.send().await).await
     }
 
-    /// Vérifie la clé et renvoie la configuration de l'application (URL de retour…).
+    /// Checks the key and returns the application's configuration (redirect URL…).
     pub async fn application(&self) -> Result<Application> {
         self.get("/application", &[]).await
     }
 
-    /// Banques disponibles dans un pays.
+    /// Banks available in a country.
     pub async fn aspsps(&self, country: &str) -> Result<Vec<Aspsp>> {
         #[derive(Deserialize)]
         struct R {
@@ -588,7 +588,7 @@ impl Client {
         Ok(list)
     }
 
-    /// Démarre l'autorisation : renvoie l'URL de connexion à la banque.
+    /// Starts the authorization: returns the bank login URL.
     pub async fn start_auth(
         &self,
         aspsp: &Aspsp,
@@ -601,7 +601,7 @@ impl Client {
             ));
         }
         let max = aspsp.maximum_consent_validity.unwrap_or(90 * 86_400);
-        // Un peu de marge pour ne pas dépasser la limite de la banque.
+        // A bit of margin so as not to exceed the bank's limit.
         let validity = Duration::seconds((max - 3_600).clamp(86_400, 180 * 86_400));
         let valid_until: DateTime<Utc> = Utc::now() + validity;
         let body = json!({
@@ -614,7 +614,7 @@ impl Client {
         Ok(self.post::<AuthResponse>("/auth", &body).await?.url)
     }
 
-    /// Ouvre la session à partir du code d'autorisation.
+    /// Opens the session from the authorization code.
     pub async fn create_session(&self, code: &str) -> Result<Session> {
         let r: SessionResponse = self.post("/sessions", &json!({ "code": code })).await?;
         let accounts = r
@@ -657,14 +657,14 @@ impl Client {
         })
     }
 
-    /// Opérations comptabilisées d'un compte, toutes pages lues.
+    /// An account's booked operations, all pages read.
     ///
-    /// - `since = None` : tout l'historique que la banque accepte de fournir
-    ///   (stratégie « longest » d'Enable Banking) ;
-    /// - `since = Some(d)` : depuis cette date (stratégie par défaut).
+    /// - `since = None`: the whole history the bank agrees to provide
+    ///   (Enable Banking's "longest" strategy);
+    /// - `since = Some(d)`: since that date (default strategy).
     ///
-    /// Une page vide peut porter une clé de suite : on continue tant qu'il y en a une,
-    /// en renvoyant exactement les mêmes paramètres.
+    /// An empty page may carry a continuation key: keep going as long as there is one,
+    /// sending exactly the same parameters again.
     pub async fn transactions(
         &self,
         account_uid: &str,
@@ -830,7 +830,7 @@ mod tests {
         cfg.follow.insert("a".into(), false);
         assert!(cfg.is_followed(&card));
         assert!(!cfg.is_followed(&current));
-        // anciennes configurations, sans les nouveaux champs
+        // old configurations, without the new fields
         let old: Config = serde_json::from_str(r#"{"app_id":"x","private_key":"k","aspsp_name":"B","aspsp_country":"FR","accounts":[{"uid":"u","name":"n","iban":null,"currency":null,"cash_account_type":null}]}"#).unwrap();
         assert!(old.follow.is_empty());
         assert_eq!(old.accounts[0].details, "");
@@ -873,7 +873,7 @@ mod tests {
             {"transaction_amount":{"currency":"EUR","amount":"-7.20"},"transaction_date":"2026-11-30T10:00:00Z"}
         ]"#).unwrap();
         let t: Vec<Transaction> = raw.iter().filter_map(RawTransaction::normalize).collect();
-        assert_eq!(t.len(), 3, "l'opération à venir est écartée");
+        assert_eq!(t.len(), 3, "the pending operation is discarded");
         assert_eq!(t[0].amount_cents, -4250);
         assert_eq!(t[0].label, "PRLV SEPA EDF ECH 03/11");
         assert_eq!(t[0].counterparty.as_deref(), Some("EDF"));
@@ -902,7 +902,7 @@ mod tests {
             ],"continuation_key":"k1"}"#)
             .create_async()
             .await;
-        // Page vide mais avec une clé : il faut continuer.
+        // Empty page but with a key: we must continue.
         let second = server
             .mock("GET", "/accounts/acc-1/transactions")
             .match_query(mockito::Matcher::AllOf(vec![

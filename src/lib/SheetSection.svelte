@@ -11,15 +11,15 @@
     try {
       localStorage.setItem(KEY, JSON.stringify({ ...readSaved(), [id]: open }));
     } catch {
-      /* stockage indisponible : l'état n'est simplement pas retenu */
+      /* storage unavailable: the state is simply not remembered */
     }
   }
 </script>
 
 <script lang="ts">
-  // Section d'une fiche (compte, bien, crédit) : une carte titrée, avec des actions à
-  // droite du titre et, si `collapsible`, un repli qui montre un résumé d'une ligne.
-  // L'état replié est retenu par section (`id`) d'une ouverture de fiche à l'autre.
+  // Section of a detail sheet (account, property, loan): a titled card, with actions to
+  // the right of the title and, if `collapsible`, a collapsed state that shows a one-line summary.
+  // The collapsed state is remembered per section (`id`) from one opening of the sheet to the next.
   import { untrack, type Snippet } from "svelte";
 
   let {
@@ -42,7 +42,7 @@
     children: Snippet;
   } = $props();
 
-  // Préférence retenue, lue une fois à la création (une ouverture forcée par la fiche passe après).
+  // Remembered preference, read once at creation (an opening forced by the sheet takes precedence afterwards).
   untrack(() => {
     if (collapsible && id) {
       const saved = readSaved()[id];

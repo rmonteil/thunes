@@ -1,10 +1,10 @@
-//! Cœur métier de Thunes.
+//! Thunes business core.
 //!
-//! Ce crate ne dépend pas de Tauri : il contient le stockage chiffré
-//! (SQLCipher + clé dérivée par Argon2id), le modèle de données et les
-//! calculs patrimoniaux. Il est testable avec un simple `cargo test`.
+//! This crate does not depend on Tauri: it contains the encrypted storage
+//! (SQLCipher + key derived with Argon2id), the data model and the
+//! wealth computations. It can be tested with a plain `cargo test`.
 
-// Les montants en centimes s'écrivent 1_234_56 (euros_centimes).
+// Amounts in cents are written 1_234_56 (euros_cents).
 #![allow(clippy::inconsistent_digit_grouping)]
 
 pub mod analytics;

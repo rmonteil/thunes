@@ -24,7 +24,7 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Les erreurs traversent la frontière Tauri sous forme de message lisible.
+/// Errors cross the Tauri boundary as a readable message.
 impl Serialize for Error {
     fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
         s.serialize_str(&self.to_string())

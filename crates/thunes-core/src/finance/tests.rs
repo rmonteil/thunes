@@ -177,7 +177,7 @@ fn household_lines_are_split_by_income_when_one_person_is_selected() {
     f.profile.expenses = vec![expense(ExpenseKind::Logement, 2_000_00)];
     let b = f.run().budget;
     assert_eq!(b.income_monthly_cents, 1_000_00);
-    // 25 % du loyer du foyer
+    // 25 % of the household's rent
     assert_eq!(b.expenses_monthly_cents, 500_00);
 }
 
@@ -190,7 +190,7 @@ fn measured_savings_ignore_market_gains() {
         2_000_00,
         Frequency::Mensuel,
     )];
-    // Livret : +200 €/mois.
+    // Livret: +€200/month.
     f.add(
         acc(1, AccountKind::LivretA, "LBP"),
         vec![
@@ -199,7 +199,7 @@ fn measured_savings_ignore_market_gains() {
             val(1, "2026-11-15", 3_200_00, None),
         ],
     );
-    // PEA : +100 € versés, +500 € de hausse de marché en novembre.
+    // PEA: +€100 paid in, +€500 market rise in November.
     f.add(
         acc(2, AccountKind::Pea, "Bourso"),
         vec![
@@ -207,7 +207,7 @@ fn measured_savings_ignore_market_gains() {
             val(2, "2026-11-20", 10_600_00, Some(10_100_00)),
         ],
     );
-    // Crypto sans versé : exclue si sa valeur bouge.
+    // Crypto without a paid-in amount: excluded if its value moves.
     f.add(
         acc(3, AccountKind::Crypto, "Coinbase"),
         vec![
@@ -281,15 +281,15 @@ fn debt_and_wealth_with_a_half_owned_mortgaged_flat() {
     assert_eq!(i.wealth.gross_cents, 120_000_00);
     assert_eq!(i.wealth.debt_cents, c(remaining as f64 * 0.5));
     assert_eq!(i.wealth.main_residence_net_cents, i.wealth.net_cents);
-    // La mensualité du bien est reprise automatiquement, à 50 %.
+    // The property's monthly payment is picked up automatically, at 50 %.
     assert_eq!(i.budget.auto_loan_monthly_cents, c(payment as f64 * 0.5));
     assert_eq!(i.debt.monthly_payments_cents, c(payment as f64 * 0.5));
     assert!((i.debt.ratio.unwrap() - (payment as f64 * 0.5).round() / 2_500_00.0).abs() < 1e-9);
     assert!(i.debt.loan_to_value.unwrap() > 0.0);
-    // Le capital remboursé compte comme épargne dans le taux.
+    // The principal repaid counts as savings in the rate.
     let principal = i.budget.loan_principal_monthly_cents;
     assert!(principal > 0 && principal < c(payment as f64 * 0.5));
-    // Résidence principale exclue du patrimoine « FIRE ».
+    // Main residence excluded from the "FIRE" net worth.
     assert_eq!(i.fire.assets_cents, 0);
 }
 
@@ -297,7 +297,7 @@ fn debt_and_wealth_with_a_half_owned_mortgaged_flat() {
 fn xirr_matches_a_simple_annual_return() {
     let flows = [(d("2024-01-01"), -1_000.0), (d("2025-01-01"), 1_050.0)];
     assert!((xirr(&flows).unwrap() - 0.05).abs() < 1e-3);
-    // Versement intermédiaire.
+    // Intermediate contribution.
     let flows = [
         (d("2024-01-01"), -1_000.0),
         (d("2025-01-01"), -1_000.0),
@@ -388,7 +388,7 @@ fn fire_counts_the_state_pension() {
         age_months: 64 * 12,
         confidence: Confidence::Releve,
     };
-    // Départ prévu en 2050 avec 1 500 €/mois ; moins si l'on s'arrête avant.
+    // Planned retirement in 2050 with €1,500/month; less if one stops before.
     f.pensions = vec![PensionPlan {
         person_id: 1,
         planned: stream("2050-01-01", 1_500_00),
@@ -440,13 +440,13 @@ fn fees_ceilings_and_maturities() {
     assert_eq!(av.annual_cents, 800_00);
     assert!(!av.estimated);
     assert!(av.cost_20y_cents > 800_00 * 20);
-    let la = i
+    let livret_a = i
         .ceilings
         .accounts
         .iter()
         .find(|l| l.account_id == 2)
         .unwrap();
-    assert!((la.fill - 1.0).abs() < 1e-9);
+    assert!((livret_a.fill - 1.0).abs() < 1e-9);
     let pea = i
         .ceilings
         .accounts
@@ -462,16 +462,16 @@ fn fees_ceilings_and_maturities() {
         .unwrap();
     assert_eq!(m.matures_on, Some(d("2027-03-01")));
     assert!(!m.mature);
-    // PER : 36 000 × 0,9 × 10 % = 3 240 €, relevé au plancher de 4 710 €.
+    // PER: 36,000 × 0.9 × 10 % = €3,240, raised to the €4,710 floor.
     assert_eq!(i.ceilings.per[0].ceiling_cents, 4_710_00);
     assert!(!i.ceilings.per[0].from_payslips);
-    // Bulletins de paie : 80 000 € de net imposable remplacent le salaire du budget.
+    // Payslips: €80,000 of taxable net replace the budget's salary.
     f.salary_taxable.insert(1, 80_000_00);
     let per = f.run().ceilings.per;
     assert_eq!(per.len(), 1);
     assert!(per[0].from_payslips);
     assert_eq!(per[0].ceiling_cents, 7_200_00);
-    // Factures d'indépendant : 60 000 € de revenu professionnel remplacent la ligne du budget.
+    // Self-employment invoices: €60,000 of professional income replace the budget line.
     f.profile.incomes.push(income(
         Some(1),
         IncomeKind::Independant,
@@ -511,7 +511,7 @@ fn emergency_runway_health_and_peers() {
         vec![val(2, "2026-01-01", 10_000_00, None)],
     );
     let i = f.run();
-    // PEL exclu des liquidités.
+    // PEL excluded from liquid assets.
     assert_eq!(i.emergency.liquid_cents, 4_000_00);
     assert!((i.emergency.months.unwrap() - 2.0).abs() < 1e-9);
     assert_eq!(i.emergency.gap_cents, 8_000_00);
@@ -538,8 +538,8 @@ fn provision_envelopes_are_neither_emergency_nor_available() {
         acc(2, AccountKind::LivretA, ""),
         vec![val(2, "2026-01-01", 5_000_00, None)],
     );
-    // 300 € d'enveloppe sur le livret, 500 € sans compte précis (compte courant),
-    // et 200 € du compte courant réservés à un projet.
+    // €300 of envelope on the savings account, €500 without a specific account (current account),
+    // and €200 of the current account reserved for a project.
     f.provisions.insert(2, 300_00);
     f.provisions_unassigned = 500_00;
     f.reserved.insert(1, 200_00);
@@ -561,8 +561,8 @@ fn true_available_removes_outflows_due_this_month_and_urssaf() {
         acc(1, AccountKind::CompteCourant, ""),
         vec![val(1, "2026-12-01", 2_000_00, None)],
     );
-    // Le 3 décembre : loyer de 900 € le 5 (à venir) et salaire de 2 500 € le 28 :
-    // seule la sortie compte, pas l'entrée attendue.
+    // December 3rd: €900 rent on the 5th (upcoming) and €2,500 salary on the 28th:
+    // only the outflow counts, not the expected inflow.
     let order = |label: &str, amount, day| crate::standing::StandingOrder {
         account_id: 1,
         label: label.into(),
@@ -595,7 +595,7 @@ fn money_reserved_for_projects_is_not_emergency_savings() {
     f.reserved.insert(1, 2_000_00);
     f.reserved.insert(2, 9_000_00);
     let i = f.run();
-    // Moitié du livret dans le périmètre : 2 500 €, dont 1 000 € réservés ; le PEL n'était pas compté.
+    // Half of the savings account in scope: €2,500, of which €1,000 reserved; the PEL was not counted.
     assert_eq!(i.emergency.reserved_cents, 1_000_00);
     assert_eq!(i.emergency.liquid_cents, 1_500_00);
     assert_eq!(i.wealth.liquid_cents, 2_500_00);
@@ -635,8 +635,8 @@ fn profile_serde_defaults() {
 
 #[test]
 fn every_account_kind_has_a_role() {
-    // Chaque enveloppe est soit de l'épargne bancaire, soit un placement de marché,
-    // soit de l'immobilier ou une dette : aucune n'est oubliée par les indicateurs.
+    // Every envelope is either bank savings, a market investment,
+    // or real estate or a debt: none is forgotten by the indicators.
     for k in AccountKind::ALL {
         let roles = [
             k.is_cash(),
@@ -692,7 +692,7 @@ fn new_envelopes_count_in_savings_and_liquidity() {
     f.add(acc(1, AccountKind::LivretJeune, ""), vals);
     let ind = f.run();
     assert_eq!(ind.wealth.liquid_cents, 1_100_00);
-    // 100 € versés chaque mois sur le Livret Jeune : de l'épargne mesurée.
+    // €100 paid in each month on the Livret Jeune: measured savings.
     assert_eq!(ind.measured.monthly_avg_cents, Some(100_00));
     assert_eq!(ind.savings.source, Source::Patrimoine);
     assert_eq!(ind.savings.monthly_cents, 100_00);
@@ -727,7 +727,7 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
         borrowers: vec![],
     });
     let month = loan.month_at(d("2026-12-03"));
-    // début de prêt : intérêts + assurance > capital remboursé
+    // start of the loan: interest + insurance > principal repaid
     assert!(month.cost_cents() > month.principal_cents);
     f.properties
         .push(flat(1, Some(loan), Usage::ResidencePrincipale));
@@ -743,7 +743,7 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
         Frequency::Mensuel,
     )];
     let i = f.run();
-    // budget : l'échéance reprise inclut l'assurance ; le capital revient en épargne
+    // budget: the picked-up payment includes insurance; the principal goes back to savings
     assert_eq!(i.budget.auto_loan_monthly_cents, month.total_cents());
     assert_eq!(i.budget.loan_insurance_monthly_cents, 55_00);
     assert_eq!(i.budget.loan_interest_monthly_cents, month.interest_cents);
@@ -754,7 +754,7 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
     assert!((i.budget.loan_principal_monthly_cents - month.principal_cents).abs() <= 1);
     assert_eq!(i.debt.loans[0].insurance_cents, 55_00);
 
-    // relevés : l'échéance prélevée est une dépense, mais sa part capital est rajoutée
+    // statements: the debited payment is an expense, but its principal part is added back
     f.add(
         acc(2, AccountKind::CompteCourant, ""),
         vec![val(2, "2026-01-01", 1_000_00, None)],
@@ -792,19 +792,19 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
 }
 
 #[test]
-fn ifi_bareme_et_decote() {
+fn ifi_scale_and_reduction() {
     use super::ifi_duty;
     assert_eq!(ifi_duty(1_200_000_00), 0);
-    // 1 350 000 € : 2 500 + 350 − (17 500 − 16 875) = 2 225 €
+    // €1,350,000: 2,500 + 350 − (17,500 − 16,875) = €2,225
     assert_eq!(ifi_duty(1_350_000_00), 2_225_00);
-    // 2 000 000 € : 2 500 + 700 000 × 0,7 % = 7 400 €
+    // €2,000,000: 2,500 + 700,000 × 0.7 % = €7,400
     assert_eq!(ifi_duty(2_000_000_00), 7_400_00);
 }
 
 #[test]
-fn plafond_pea_au_plus_haut_cumul_et_global_par_titulaire() {
+fn pea_ceiling_on_highest_cumulative_and_global_per_holder() {
     let mut f = Fixture::new();
-    // 120 000 € versés, puis 30 000 € retirés : il reste 30 000 € de place, pas 60 000 €
+    // €120,000 paid in, then €30,000 withdrawn: €30,000 of room left, not €60,000
     f.add(
         acc(1, AccountKind::Pea, "Bourso"),
         vec![
@@ -821,7 +821,7 @@ fn plafond_pea_au_plus_haut_cumul_et_global_par_titulaire() {
         .unwrap();
     assert_eq!(pea.used_cents, 120_000_00);
     assert_eq!(pea.room_cents, 30_000_00);
-    // PEA plein et PEA-PME de 50 000 € pour le même titulaire : 25 000 € de place
+    // Full PEA and €50,000 PEA-PME for the same holder: €25,000 of room
     let mut f = Fixture::new();
     f.add(
         acc(1, AccountKind::Pea, "Bourso"),
@@ -841,7 +841,7 @@ fn plafond_pea_au_plus_haut_cumul_et_global_par_titulaire() {
         .find(|l| l.account_id == 2)
         .unwrap();
     assert_eq!(pme.room_cents, 25_000_00);
-    // Titulaires différents : chacun son plafond global
+    // Different holders: each has their own global ceiling
     f.holders.insert(2, 2);
     let i = f.run();
     let pme = i
@@ -854,7 +854,7 @@ fn plafond_pea_au_plus_haut_cumul_et_global_par_titulaire() {
 }
 
 #[test]
-fn per_versements_de_l_annee_retranches_du_plafond() {
+fn per_contributions_of_the_year_deducted_from_ceiling() {
     let mut f = Fixture::new();
     f.profile.incomes = vec![income(
         Some(1),
@@ -877,9 +877,9 @@ fn per_versements_de_l_annee_retranches_du_plafond() {
 }
 
 #[test]
-fn endettement_calcule_comme_les_banques() {
+fn debt_ratio_computed_like_the_banks() {
     let mut f = Fixture::new();
-    // 4 200 € nets versés, 300 € d'impôt à la source, 1 550 € de mensualités
+    // €4,200 net paid, €300 withholding tax, €1,550 of monthly payments
     f.profile.incomes = vec![income(
         Some(1),
         IncomeKind::Salaire,
@@ -892,7 +892,7 @@ fn endettement_calcule_comme_les_banques() {
     assert_eq!(d.income_monthly_cents, 4_500_00);
     assert!((d.ratio.unwrap() - 1_550.0 / 4_500.0).abs() < 1e-9);
     assert!(d.income_basis.contains("comme les banques"));
-    // Loyers comptés à 70 %
+    // Rents counted at 70 %
     f.withholding = 0;
     f.profile.incomes.push(income(
         Some(1),
@@ -922,7 +922,7 @@ fn livrets_show_their_rate_not_an_irr() {
     assert_eq!(
         r.livret_rates.len(),
         1,
-        "ni compte courant ni PEA : {:?}",
+        "neither current account nor PEA: {:?}",
         r.livret_rates
     );
     let l = &r.livret_rates[0];

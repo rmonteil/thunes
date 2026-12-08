@@ -1,12 +1,12 @@
-// Champs d'un bulletin de paie à mettre en avant dans le formulaire : ceux qui
-// manquent encore. Même règle que le cœur Rust (Payslip::missing_required pour
-// les indispensables, Payslip::missing_details pour les facultatifs), recalculée
-// ici à chaque frappe pour que le surlignage disparaisse dès que le champ est rempli.
+// Payslip fields to highlight in the form: those still
+// missing. Same rule as the Rust core (Payslip::missing_required for the
+// required ones, Payslip::missing_details for the optional ones), recomputed
+// here on every keystroke so the highlight disappears as soon as the field is filled.
 import type { Payslip, PayslipEra } from "./api";
 
 export type PayslipField = keyof Payslip;
 
-/** Indispensables manquants, dans l'ordre du formulaire. */
+/** Missing required fields, in form order. */
 export function missingRequired(p: Payslip, era: PayslipEra | null): PayslipField[] {
   const withholding = era?.withholding ?? true;
   const out: PayslipField[] = [];
@@ -20,7 +20,7 @@ export function missingRequired(p: Payslip, era: PayslipEra | null): PayslipFiel
   return out;
 }
 
-/** Détails facultatifs que le bulletin de l'époque devrait porter (mutuelle, coût employeur). */
+/** Optional details the payslip of that era should carry (mutuelle/health insurance, employer cost). */
 export function missingDetails(p: Payslip, era: PayslipEra | null): PayslipField[] {
   if (!era) return [];
   const out: PayslipField[] = [];

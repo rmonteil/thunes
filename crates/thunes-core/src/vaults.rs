@@ -1,14 +1,14 @@
-//! Plusieurs coffres sur un même ordinateur : un coffre par profil (moi, un
-//! proche, un essai…), chacun avec son mot de passe et ses fichiers. Un seul
-//! est ouvert à la fois.
+//! Several vaults on the same computer: one vault per profile (me, a
+//! relative, a test…), each with its own password and files. Only one
+//! is open at a time.
 //!
-//! Disposition dans le dossier de l'application (`~/.local/share/fr.thunes.app`) :
-//! - `coffres.json` : la liste des coffres (nom, dossier, dates d'ouverture).
-//!   En clair, car il faut la lire avant tout mot de passe : elle ne contient
-//!   aucun chiffre, seulement les noms choisis.
-//! - le premier coffre (celui d'avant la 0.74) reste à la racine
-//!   (`thunes.db`, `thunes.salt`, `rappels.json`) : rien n'est déplacé ;
-//! - les suivants vont dans `coffres/<nom>/`, avec les mêmes fichiers.
+//! Layout in the application folder (`~/.local/share/fr.thunes.app`):
+//! - `coffres.json`: the list of vaults (name, folder, opening dates).
+//!   In plain text, because it must be read before any password: it contains
+//!   no figures, only the chosen names.
+//! - the first vault (the one from before 0.74) stays at the root
+//!   (`thunes.db`, `thunes.salt`, `rappels.json`): nothing is moved;
+//! - the following ones go into `coffres/<name>/`, with the same files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,9 +21,9 @@ use crate::vault::VaultPaths;
 
 pub const REGISTRY_FILE: &str = "coffres.json";
 const SUBDIR: &str = "coffres";
-/// Identifiant du coffre rangé à la racine (le coffre unique des versions d'avant).
+/// Identifier of the vault stored at the root (the single vault of earlier versions).
 pub const MAIN_ID: &str = "principal";
-/// Nom donné au coffre trouvé à la racine.
+/// Name given to the vault found at the root.
 pub const MAIN_NAME: &str = "Mon coffre";
 pub const NAME_MAX: usize = 40;
 
@@ -32,20 +32,20 @@ pub const NAME_MAX: usize = 40;
 pub struct VaultEntry {
     pub id: String,
     pub name: String,
-    /// Dossier relatif à la racine de l'application ("" = la racine).
+    /// Folder relative to the application root ("" = the root).
     pub dir: String,
     pub created: Option<String>,
     pub last_opened: Option<String>,
-    /// Coffre de démonstration (mot de passe connu, données fictives).
+    /// Demo vault (known password, fictitious data).
     pub demo: bool,
-    /// Prévenir « un rappel t'attend » quand ce coffre est fermé.
+    /// Notify "un rappel t'attend" (a reminder is waiting) when this vault is closed.
     pub locked_reminders: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Registry {
-    /// Dernier coffre ouvert : proposé en premier à l'ouverture.
+    /// Last vault opened: offered first when opening.
     pub last: Option<String>,
     pub vaults: Vec<VaultEntry>,
 }
@@ -64,7 +64,7 @@ fn now() -> String {
     Local::now().format("%Y-%m-%d %H:%M").to_string()
 }
 
-/// Nom de dossier lisible : minuscules sans accents, tirets.
+/// Readable folder name: lowercase without accents, hyphens.
 pub fn slug(name: &str) -> String {
     let mut out = String::new();
     for c in name.trim().to_lowercase().chars() {
@@ -140,10 +140,10 @@ impl Vaults {
         Ok(())
     }
 
-    /// La liste, accordée à ce qui est sur le disque : le coffre unique d'avant
-    /// (à la racine) y entre sous le nom « Mon coffre », un dossier de
-    /// `coffres/` copié à la main y entre sous son nom de dossier, un coffre
-    /// dont les fichiers ont disparu en sort.
+    /// The list, reconciled with what is on disk: the former single vault
+    /// (at the root) enters it under the name "Mon coffre", a folder in
+    /// `coffres/` copied by hand enters it under its folder name, a vault
+    /// whose files have disappeared leaves it.
     pub fn load(&self) -> Registry {
         let mut reg = self.read();
         let before = reg.clone();
@@ -208,9 +208,9 @@ impl Vaults {
             .ok_or_else(|| Error::Invalid("Ce coffre n'existe plus sur cet ordinateur.".into()))
     }
 
-    /// Réserve un dossier et une place dans la liste pour un nouveau coffre.
-    /// Le coffre lui-même est créé ensuite (`Store::create` sur `paths`) ; en
-    /// cas d'échec, `forget` le retire.
+    /// Reserves a folder and a slot in the list for a new vault.
+    /// The vault itself is created afterwards (`Store::create` on `paths`); on
+    /// failure, `forget` removes it.
     pub fn add(&self, name: &str, demo: bool) -> Result<VaultEntry> {
         let mut reg = self.load();
         let name = check_name(&reg, name, None)?;
@@ -236,8 +236,8 @@ impl Vaults {
         Ok(entry)
     }
 
-    /// Le premier coffre d'un ordinateur va à la racine, comme avant la 0.74 :
-    /// une ancienne version de Thunes le retrouverait.
+    /// A computer's first vault goes to the root, as before 0.74:
+    /// an older version of Thunes would find it.
     pub fn add_first(&self, name: &str) -> Result<VaultEntry> {
         let reg = self.load();
         if !reg.vaults.is_empty() || has_vault(&self.root) {
@@ -258,7 +258,7 @@ impl Vaults {
         Ok(entry)
     }
 
-    /// Retire de la liste un coffre dont la création a échoué (dossier vide compris).
+    /// Removes from the list a vault whose creation failed (empty folder included).
     pub fn forget(&self, id: &str) {
         let mut reg = self.read();
         if let Some(e) = reg.get(id).cloned() {
@@ -289,7 +289,7 @@ impl Vaults {
         Ok(e)
     }
 
-    /// Ouverture réussie : date et « dernier coffre ouvert ».
+    /// Successful opening: date and "last vault opened".
     pub fn touch(&self, id: &str) -> Result<VaultEntry> {
         self.update(id, |reg, i| {
             reg.vaults[i].last_opened = Some(now());
@@ -313,7 +313,7 @@ impl Vaults {
         })
     }
 
-    /// Efface un coffre et ses fichiers (il doit être fermé).
+    /// Deletes a vault and its files (it must be closed).
     pub fn delete(&self, id: &str) -> Result<()> {
         let mut reg = self.load();
         let e = reg
@@ -321,8 +321,8 @@ impl Vaults {
             .cloned()
             .ok_or_else(|| Error::Invalid("Ce coffre n'existe plus sur cet ordinateur.".into()))?;
         if e.dir.is_empty() {
-            // À la racine : seulement les fichiers du coffre, pas les réglages
-            // de l'application ni les autres coffres.
+            // At the root: only the vault's files, not the application
+            // settings nor the other vaults.
             for f in [
                 "thunes.db",
                 "thunes.salt",
@@ -353,7 +353,7 @@ impl Vaults {
         self.save(&reg)
     }
 
-    /// Nom libre pour un nouveau coffre : `base`, sinon `base 2`, `base 3`…
+    /// Free name for a new vault: `base`, otherwise `base 2`, `base 3`…
     pub fn free_name(&self, base: &str) -> String {
         unique_name(&self.load(), base)
     }
@@ -393,7 +393,7 @@ fn unique_name(reg: &Registry, base: &str) -> String {
     (2..)
         .map(|i| format!("{base} {i}"))
         .find(|n| !taken(n))
-        .expect("un nom libre")
+        .expect("a free name")
 }
 
 fn unique_id(reg: &Registry, base: &str) -> String {
@@ -404,7 +404,7 @@ fn unique_id(reg: &Registry, base: &str) -> String {
     (2..)
         .map(|i| format!("{base}-{i}"))
         .find(|n| reg.get(n).is_none())
-        .expect("un identifiant libre")
+        .expect("a free identifier")
 }
 
 #[cfg(test)]
@@ -435,9 +435,9 @@ mod tests {
         );
         assert!(main.locked_reminders);
         assert_eq!(reg.last.as_deref(), Some(MAIN_ID));
-        // Les fichiers n'ont pas bougé et s'ouvrent toujours.
+        // The files have not moved and still open.
         assert!(Store::open(&v.paths(main), "motdepasse").is_ok());
-        // Liste enregistrée, stable au rechargement.
+        // List saved, stable on reload.
         assert_eq!(v.load(), reg);
     }
 
@@ -451,11 +451,11 @@ mod tests {
         let test = v.add("Test sœur", false).unwrap();
         assert_eq!(test.dir, "coffres/test-soeur");
         drop(Store::create(&v.paths(&test), "autremotdepasse").unwrap());
-        // Mot de passe propre à chaque coffre.
+        // Each vault has its own password.
         assert!(Store::open(&v.paths(&test), "motdepasse").is_err());
         assert!(Store::open(&v.paths(&first), "motdepasse").is_ok());
         assert_eq!(v.load().vaults.len(), 2);
-        // Le nom doit être unique, sans tenir compte des majuscules.
+        // The name must be unique, case-insensitively.
         assert!(v.add("moi", false).is_err());
         assert!(v.add("   ", false).is_err());
         assert_eq!(v.free_name("Moi"), "Moi 2");
@@ -478,7 +478,7 @@ mod tests {
         let reg = v.load();
         assert_eq!(reg.vaults.len(), 1);
         assert_eq!(reg.last.as_deref(), Some(a.id.as_str()));
-        // Supprimer le coffre de la racine laisse les réglages de l'application.
+        // Deleting the root vault leaves the application settings.
         fs::write(tmp.path().join("arriere-plan.json"), "{}").unwrap();
         v.delete(&a.id).unwrap();
         assert!(!tmp.path().join("thunes.db").exists());
@@ -491,11 +491,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let v = Vaults::new(tmp.path());
         let a = v.add("Essai", false).unwrap();
-        // Pas encore de fichiers : un rechargement le retire, `forget` nettoie le dossier.
+        // No files yet: a reload removes it, `forget` cleans up the folder.
         v.forget(&a.id);
         assert!(!v.dir(&a).exists());
         assert!(v.load().vaults.is_empty());
-        // Un dossier copié à la main dans coffres/ est retrouvé.
+        // A folder copied by hand into coffres/ is found.
         let dir = tmp.path().join("coffres").join("copie");
         drop(Store::create(&VaultPaths::in_dir(&dir), "motdepasse").unwrap());
         let reg = v.load();

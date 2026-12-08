@@ -1,10 +1,10 @@
-//! « Ce qu'il manque » : l'inventaire des données absentes, anciennes ou
-//! incomplètes qui rendent un chiffre approximatif, avec l'endroit où les
-//! compléter. Source unique : la carte de Patrimoine et le panneau détaillé
-//! lisent ce rapport, rien d'autre ne liste ces manques.
+//! "What's missing": the inventory of absent, outdated or incomplete data
+//! that make a figure approximate, with the place to fill them in.
+//! Single source: the Net worth card and the detailed panel
+//! read this report; nothing else lists these gaps.
 //!
-//! Chaque vérification compte dans le taux de complétude selon son poids, même
-//! quand elle est satisfaite : on mesure la part de ce qui est connu.
+//! Each check counts in the completeness rate according to its weight, even
+//! when it is satisfied: we measure the share of what is known.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -20,13 +20,13 @@ use crate::people::{Person, Relation};
 use crate::realestate::{Property, Usage};
 use crate::salary::{Payslip, TaxNotice};
 
-/// Rubrique d'un manque (regroupement à l'écran).
+/// Section of a gap (on-screen grouping).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Area {
     Securite,
-    /// Choses à faire avant une date (versement PER, déclaration, 8 ans d'une
-    /// assurance vie…) : rappels, hors du taux de complétude.
+    /// Things to do before a date (PER contribution, tax return, 8 years of a
+    /// life insurance…): reminders, outside the completeness rate.
     Echeances,
     Comptes,
     Historique,
@@ -39,15 +39,15 @@ pub enum Area {
     Retraite,
 }
 
-/// Importance : ce qui fausse les grands chiffres d'abord.
+/// Importance: what skews the big numbers first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Weight {
-    /// Fausse le patrimoine, le budget ou protège les données.
+    /// Skews net worth or the budget, or protects the data.
     Essentiel,
-    /// Rend un calcul approximatif (frais, fiscalité, transmission…).
+    /// Makes a computation approximate (fees, taxation, estate transfer…).
     Utile,
-    /// Affine un détail.
+    /// Refines a detail.
     Bonus,
 }
 
@@ -61,7 +61,7 @@ impl Weight {
     }
 }
 
-/// Où compléter : la fiche d'un compte (et le champ), d'une personne, un écran…
+/// Where to fill in: an account's page (and the field), a person's, a screen…
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FixKind {
@@ -81,11 +81,11 @@ pub enum FixKind {
 pub struct Fix {
     pub label: String,
     pub kind: FixKind,
-    /// Compte, personne ou contrat concerné.
+    /// Account, person or contract concerned.
     pub id: Option<i64>,
-    /// Champ de la fiche du compte : value, invested, fee, opened.
+    /// Field of the account page: value, invested, fee, opened.
     pub field: Option<String>,
-    /// Écran et onglet (kind = view, crypto).
+    /// Screen and tab (kind = view, crypto).
     pub view: Option<String>,
     pub tab: Option<String>,
 }
@@ -121,8 +121,8 @@ impl Fix {
             ..Self::new(FixKind::View, label)
         }
     }
-    /// Page qui ouvre aussitôt un formulaire (`field` : payslip, tax_notice,
-    /// new_person) ou un filtre (uncategorized).
+    /// Page that immediately opens a form (`field`: payslip, tax_notice,
+    /// new_person) or a filter (uncategorized).
     fn open(view: &str, tab: &str, what: &str, label: &str) -> Self {
         Self {
             field: Some(what.into()),
@@ -131,36 +131,36 @@ impl Fix {
     }
 }
 
-/// Points qu'on ne peut pas ignorer : la réponse change des calculs entiers
-/// (statut du couple : impôt commun, succession, assurance vie).
+/// Items that cannot be ignored: the answer changes entire computations
+/// (couple status: joint taxation, inheritance, life insurance).
 pub const NOT_DISMISSABLE: &[&str] = &["union"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gap {
-    /// Identifiant stable (« fee:12 », « birth:3 »…) : sert à ignorer un point.
+    /// Stable identifier ("fee:12", "birth:3"…): used to dismiss an item.
     pub id: String,
     pub area: Area,
     pub weight: Weight,
     pub title: String,
-    /// Ce que ce manque fausse, et ce qu'il faut faire.
+    /// What this gap skews, and what to do.
     pub why: String,
     pub fix: Option<Fix>,
-    /// Compte concerné, pour regrouper ou filtrer.
+    /// Account concerned, for grouping or filtering.
     pub account_id: Option<i64>,
-    /// Date limite d'une échéance (rubrique « À faire bientôt ») : trie la
-    /// rubrique « Bientôt » de « À faire » et nourrit la tuile « Prochaine
-    /// échéance » de l'Accueil. Aucune pour une donnée à compléter.
+    /// Deadline of a due item ("À faire bientôt" section): sorts the
+    /// "Bientôt" section of "À faire" and feeds the "Prochaine
+    /// échéance" tile on the Home screen. None for data to fill in.
     pub due: Option<NaiveDate>,
 }
 
 impl Gap {
-    /// « Ignorer » est proposé sauf pour les points qui changent tout le calcul.
+    /// "Ignorer" (dismiss) is offered except for items that change the whole computation.
     pub fn dismissable(&self) -> bool {
         !NOT_DISMISSABLE.contains(&self.id.as_str())
     }
 }
 
-// Sérialisé à la main pour exposer `dismissable`, calculé d'après l'identifiant.
+// Serialized by hand to expose `dismissable`, computed from the identifier.
 impl Serialize for Gap {
     fn serialize<S: serde::Serializer>(&self, ser: S) -> std::result::Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
@@ -180,32 +180,32 @@ impl Serialize for Gap {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
-    /// Part des vérifications satisfaites (pondérées), de 0 à 100.
+    /// Share of checks satisfied (weighted), from 0 to 100.
     pub score: u32,
-    /// Nombre de vérifications menées.
+    /// Number of checks performed.
     pub checks: u32,
-    /// Manques ouverts, les plus importants d'abord.
+    /// Open gaps, most important first.
     pub gaps: Vec<Gap>,
-    /// Manques que l'utilisateur a choisi d'ignorer (« je n'en ai pas »…).
+    /// Gaps the user chose to dismiss ("je n'en ai pas"…).
     pub dismissed: Vec<Gap>,
 }
 
-/// Opérations connues d'un compte : mois présents, première et dernière date.
+/// Known transactions of an account: months present, first and last date.
 #[derive(Debug, Clone, Default)]
 pub struct OpsCoverage {
     pub months: BTreeSet<String>,
     pub first: Option<NaiveDate>,
     pub last: Option<NaiveDate>,
-    /// Mois notés « sans relevé » par l'utilisateur (aucun mouvement ce mois-là).
+    /// Months marked "sans relevé" (no statement) by the user (no activity that month).
     pub quiet: BTreeSet<String>,
 }
 
-/// Mois notés « sans relevé », par compte (réglage `months_without_statement`).
+/// Months marked "sans relevé", by account (setting `months_without_statement`).
 pub type QuietMonths = BTreeMap<i64, BTreeSet<String>>;
 
-/// Moteur unique des relevés manquants (À faire et alerte d'Opérations) : les
-/// mois sans aucune opération entre la première et la dernière d'un compte.
-/// Renvoie (trous à signaler, trous notés « sans relevé » par l'utilisateur).
+/// Single engine for missing statements (À faire and the Opérations alert): the
+/// months with no transaction at all between an account's first and last one.
+/// Returns (holes to report, holes marked "sans relevé" by the user).
 pub fn statement_holes(
     first: NaiveDate,
     last: NaiveDate,
@@ -218,7 +218,7 @@ pub fn statement_holes(
         .partition(|m| quiet.is_none_or(|q| !q.contains(m)))
 }
 
-/// « 2021-03 » : un mois valide.
+/// "2021-03": a valid month.
 pub fn is_month_key(m: &str) -> bool {
     m.len() == 7
         && m.as_bytes()[4] == b'-'
@@ -239,40 +239,40 @@ pub struct Inputs<'a> {
     pub union: Option<Union>,
     pub contracts: &'a [Contract],
     pub payslips: &'a [Payslip],
-    /// Bulletins importés qui attendent d'être vérifiés.
+    /// Imported payslips waiting to be checked.
     pub payslips_to_check: usize,
     pub activities: &'a [Activity],
     pub invoices: &'a [Invoice],
-    /// Factures importées qui attendent d'être vérifiées.
+    /// Imported invoices waiting to be checked.
     pub invoices_to_check: usize,
-    /// Travaux commencés et gardés en brouillon (titres) : import, saisie d'un bien…
+    /// Work started and kept as a draft (titles): import, property entry…
     pub drafts: &'a [String],
     pub tax_notice: Option<&'a TaxNotice>,
-    /// Verdict du moteur PER (salary::per) : un versement est-il intéressant ?
-    /// None si l'impôt est inconnu (le rappel reste alors général).
+    /// Verdict of the PER engine (salary::per): is a contribution worthwhile?
+    /// None if the tax is unknown (the reminder then stays generic).
     pub per_worth: Option<bool>,
     pub properties: &'a [Property],
-    /// Départements dont les prix du marché sont téléchargés.
+    /// Départements whose market prices are downloaded.
     pub market_deps: &'a HashSet<String>,
     pub ops: &'a HashMap<i64, OpsCoverage>,
-    /// Part des dépenses sans catégorie (12 derniers mois).
+    /// Share of expenses without a category (last 12 months).
     pub unknown_share: f64,
     pub crypto_txs: usize,
-    /// Points à vérifier dans l'historique crypto, par code.
+    /// Items to check in the crypto history, by code.
     pub crypto_issues: &'a BTreeMap<String, usize>,
     pub last_backup: Option<NaiveDate>,
-    /// Dernier fichier chiffré remis aux proches (Famille › Dossier pour mes proches).
+    /// Last encrypted file handed to relatives (Famille › Dossier pour mes proches).
     pub dossier_sealed: Option<NaiveDate>,
     pub dismissed: &'a HashSet<String>,
-    /// Ce qui est saisi de la retraite obligatoire de chaque personne.
+    /// What is entered of each person's mandatory pension.
     pub retirement: &'a BTreeMap<i64, crate::retirement::Record>,
-    /// Découverts annoncés par le solde prévu des comptes courants (calculé au
-    /// jour réel : rejoué à une autre date, seuls ceux encore à venir comptent).
+    /// Overdrafts announced by the forecast balance of current accounts (computed at
+    /// the real date: replayed at another date, only those still to come count).
     pub overdrafts: &'a [crate::finance::forecast::Overdraft],
-    /// Frais moyens des lignes de chaque compte (`Store::line_fees`).
+    /// Average fees of each account's holdings (`Store::line_fees`).
     pub line_fees: &'a BTreeMap<i64, f64>,
-    /// Comptes rapprochés chaque mois qui attendent le relevé suivant ou une
-    /// vérification (`Store::reconcile_dues`).
+    /// Accounts reconciled every month that are waiting for the next statement or a
+    /// check (`Store::reconcile_dues`).
     pub reconcile: &'a [crate::reconcile::ReconcileDue],
 }
 
@@ -281,7 +281,7 @@ const MONTHS_FR: [&str; 12] = [
     "déc.",
 ];
 
-/// « 2024-03 » → « mars 2024 ».
+/// "2024-03" → "mars 2024".
 pub fn month_label(m: &str) -> String {
     let mut it = m.split('-');
     match (
@@ -335,7 +335,7 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n > 1 { many } else { one })
 }
 
-/// Enveloppes investies : frais et total versé comptent.
+/// Invested wrappers: fees and total contributed matter.
 fn invested_kind(k: AccountKind) -> bool {
     matches!(
         k,
@@ -359,7 +359,7 @@ struct Checker<'a> {
 }
 
 impl Checker<'_> {
-    /// Une vérification : `missing` vaut `Some(gap)` s'il manque quelque chose.
+    /// A check: `missing` is `Some(gap)` if something is missing.
     fn check(&mut self, weight: Weight, missing: Option<Gap>) {
         self.checks += 1;
         self.total += weight.points();
@@ -373,8 +373,8 @@ impl Checker<'_> {
         }
     }
 
-    /// Une échéance du calendrier : listée (et rappelée) mais sans effet sur le
-    /// taux de complétude, qui mesure ce qui est connu, pas ce qui est à faire.
+    /// A calendar deadline: listed (and reminded) but with no effect on the
+    /// completeness rate, which measures what is known, not what is to do.
     fn remind(&mut self, due: Option<Gap>) {
         match due {
             Some(g) if self.dismissed.contains(&g.id) && g.dismissable() => self.ignored.push(g),
@@ -427,7 +427,7 @@ pub fn report(inp: &Inputs) -> Report {
     let property_ids: HashSet<i64> = inp.properties.iter().map(|p| p.account_id).collect();
     let person = |id: i64| inp.persons.iter().find(|p| p.id == id);
 
-    // ------------------------------------------------------------ sauvegarde
+    // ------------------------------------------------------------ backup
     {
         let w = Weight::Essentiel;
         let age = inp.last_backup.map(|d| (today - d).num_days());
@@ -443,7 +443,7 @@ pub fn report(inp: &Inputs) -> Report {
         c.check(w, missing);
     }
 
-    // ------------------------------------------------------------ connexions
+    // ------------------------------------------------------------ connections
     for l in inp.links {
         let label = &l.label;
         let fix = Some(Fix::view(
@@ -490,7 +490,7 @@ pub fn report(inp: &Inputs) -> Report {
         }
     }
 
-    // ------------------------------------------------------------ comptes
+    // ------------------------------------------------------------ accounts
     let has = |k: AccountKind| accounts.iter().any(|a| a.kind == k);
     c.check(Weight::Bonus, (!has(AccountKind::CompteCourant)).then(|| Gap {
         id: "checking".into(),
@@ -529,7 +529,7 @@ pub fn report(inp: &Inputs) -> Report {
         let crypto_auto = a.kind == AccountKind::Crypto && (synced || inp.crypto_txs > 0);
         let meta = fees.get(&id).cloned().unwrap_or_default();
 
-        // Valeur : jamais saisie, ou ancienne.
+        // Value: never entered, or outdated.
         c.check(
             Weight::Essentiel,
             v.is_empty().then(|| Gap {
@@ -544,7 +544,7 @@ pub fn report(inp: &Inputs) -> Report {
             }),
         );
         if let Some(last) = v.last().filter(|_| !synced && !crypto_auto) {
-            // Les versements saisis sans valeur ne donnent qu'une estimation.
+            // Contributions entered without a value only give an estimate.
             let known = v.iter().rev().find(|x| x.source != deposits::SOURCE);
             let days = (today - known.map_or(last.date, |k| k.date)).num_days();
             let why = match known {
@@ -566,7 +566,7 @@ pub fn report(inp: &Inputs) -> Report {
             );
         }
 
-        // Date d'ouverture : fiscalité de l'assurance vie, du PEA, du PEL.
+        // Opening date: taxation of life insurance, PEA, PEL.
         let opened_why = match a.kind {
             AccountKind::AssuranceVie => Some(
                 "Après 8 ans, les gains retirés profitent d'un abattement de 4 600 € par an (9 200 € pour un couple).",
@@ -604,7 +604,7 @@ pub fn report(inp: &Inputs) -> Report {
         }
 
         if invested_kind(a.kind) {
-            // Même estimation que Mes comptes et la fiche du compte.
+            // Same estimate as Mes comptes and the account page.
             let est = crate::finance::fee::for_account(a, inp.profile, inp.line_fees);
             c.check(Weight::Utile, meta.annual_fee.is_none().then(|| Gap {
                 id: format!("fee:{id}"),
@@ -620,8 +620,8 @@ pub fn report(inp: &Inputs) -> Report {
                 account_id: Some(id),
                 due: None,
             }));
-            // Dernier total versé connu : la dernière valeur peut venir des lignes
-            // de bourse, sans total versé, sans que celui-ci manque.
+            // Last known total contributed: the last value may come from the
+            // brokerage holdings, without a total contributed, without it being missing.
             if !v.is_empty() {
                 let known_invested = v.iter().rev().find_map(|x| x.invested_cents);
                 c.check(Weight::Utile, known_invested.is_none().then(|| Gap {
@@ -635,7 +635,7 @@ pub fn report(inp: &Inputs) -> Report {
                     due: None,
                 }));
             }
-            // Total versé qui baisse : un versement du jour saisi à la place du cumul.
+            // Total contributed that drops: a single day's contribution entered instead of the cumulative total.
             let invested: Vec<_> = v.iter().map(|x| x.invested_cents).collect();
             c.check(Weight::Essentiel, deposits::invested_drops(&invested).then(|| Gap {
                 id: format!("invested_drop:{id}"),
@@ -649,7 +649,7 @@ pub fn report(inp: &Inputs) -> Report {
             }));
         }
 
-        // Historique de la valeur : courbes et performance démarrent à la première valeur.
+        // Value history: charts and performance start at the first value.
         if !matches!(a.kind, AccountKind::CompteCourant | AccountKind::Credit)
             && !crypto_auto
             && let Some(first) = v.first()
@@ -685,7 +685,7 @@ pub fn report(inp: &Inputs) -> Report {
             }
         }
 
-        // Opérations du compte courant : budget réel, taux d'épargne mesuré.
+        // Current-account transactions: real budget, measured savings rate.
         if a.kind == AccountKind::CompteCourant {
             let cov = inp.ops.get(&id);
             let import_fix = if synced {
@@ -746,7 +746,7 @@ pub fn report(inp: &Inputs) -> Report {
         }
     }
 
-    // ------------------------------------------------------------ famille
+    // ------------------------------------------------------------ family
     let alive: Vec<&Person> = inp
         .persons
         .iter()
@@ -824,8 +824,8 @@ pub fn report(inp: &Inputs) -> Report {
         due: None,
     }));
 
-    // ------------------------------------------------------------ retraite
-    // Adultes en activité du foyer (moi, conjoint) : la retraite pèse dans le FIRE et les projections.
+    // ------------------------------------------------------------ retirement
+    // Working adults of the household (me, spouse): the pension weighs on FIRE and the projections.
     for p in alive
         .iter()
         .filter(|p| p.in_household && matches!(p.relation, Relation::Moi | Relation::Conjoint))
@@ -858,7 +858,7 @@ pub fn report(inp: &Inputs) -> Report {
         }));
     }
 
-    // ------------------------------------------------------------ budget et revenus
+    // ------------------------------------------------------------ budget and income
     let profile = inp.profile;
     let has_ops = inp.ops.values().any(|c| !c.months.is_empty());
     c.check(Weight::Essentiel, profile.incomes.is_empty().then(|| Gap {
@@ -895,7 +895,7 @@ pub fn report(inp: &Inputs) -> Report {
         }));
     }
 
-    // Bulletins importés, vérification commencée mais pas finie : ils ne comptent pas encore.
+    // Imported payslips, check started but not finished: they don't count yet.
     if inp.payslips_to_check > 0 {
         let n = inp.payslips_to_check;
         c.check(Weight::Utile, gap(
@@ -905,8 +905,8 @@ pub fn report(inp: &Inputs) -> Report {
             Some(Fix::open("revenus", "salaire", "payslip_queue", "Reprendre la vérification")), None));
     }
 
-    // Bulletins importés enregistrés directement : détails facultatifs (mutuelle,
-    // coût employeur) à compléter plus tard. Jamais bloquant.
+    // Imported payslips saved directly: optional details (health insurance,
+    // employer cost) to fill in later. Never blocking.
     let incomplete: Vec<&Payslip> = inp
         .payslips
         .iter()
@@ -930,8 +930,8 @@ pub fn report(inp: &Inputs) -> Report {
             Some(Fix::open("revenus", "salaire", "payslip_details", "Compléter les bulletins")), None));
     }
 
-    // Travaux commencés (import en masse, saisie d'un bien, clause…) : rien n'est perdu,
-    // mais rien ne compte tant qu'ils ne sont pas terminés.
+    // Work started (bulk import, property entry, clause…): nothing is lost,
+    // but nothing counts until it is finished.
     if !inp.drafts.is_empty() {
         let n = inp.drafts.len();
         let shown: Vec<&str> = inp.drafts.iter().take(3).map(String::as_str).collect();
@@ -947,7 +947,7 @@ pub fn report(inp: &Inputs) -> Report {
             Some(Fix::open("accueil", "", "pending", "Voir ce qui reste à reprendre")), None));
     }
 
-    // Bulletins de paie : salaire déclaré au budget sans bulletin, ou mois manquants.
+    // Payslips: salary declared in the budget without a payslip, or missing months.
     let mut slips: BTreeMap<i64, BTreeSet<String>> = BTreeMap::new();
     for s in inp.payslips {
         slips
@@ -1010,7 +1010,7 @@ pub fn report(inp: &Inputs) -> Report {
         }
     }
 
-    // Factures d'indépendant : à vérifier, absentes, sans encaissement ou plus à jour.
+    // Freelance invoices: to check, absent, without payment received or no longer up to date.
     if inp.invoices_to_check > 0 {
         let n = inp.invoices_to_check;
         c.check(Weight::Utile, gap(
@@ -1083,7 +1083,7 @@ pub fn report(inp: &Inputs) -> Report {
         }
     }
 
-    // ------------------------------------------------------------ impôts
+    // ------------------------------------------------------------ taxes
     let earns = !profile.incomes.is_empty() || !inp.payslips.is_empty() || !inp.invoices.is_empty();
     if earns {
         let notice = inp.tax_notice.filter(|n| !n.is_empty());
@@ -1105,7 +1105,7 @@ pub fn report(inp: &Inputs) -> Report {
         c.check(Weight::Utile, missing);
     }
 
-    // ------------------------------------------------------------ transmission
+    // ------------------------------------------------------------ estate transfer
     for ct in inp.contracts {
         let Some(a) = accounts.iter().find(|a| a.id == ct.account_id) else {
             continue;
@@ -1159,7 +1159,7 @@ pub fn report(inp: &Inputs) -> Report {
         }
     }
 
-    // Dossier pour mes proches : dès qu'il y a une famille et des comptes à retrouver.
+    // Dossier pour mes proches (file for relatives): as soon as there is a family and accounts to find.
     let has_family = inp
         .persons
         .iter()
@@ -1176,7 +1176,7 @@ pub fn report(inp: &Inputs) -> Report {
         c.check(Weight::Utile, missing);
     }
 
-    // ------------------------------------------------------------ immobilier
+    // ------------------------------------------------------------ real estate
     for p in inp.properties {
         let Some(a) = accounts.iter().find(|a| a.id == p.account_id) else {
             continue;
@@ -1322,18 +1322,18 @@ pub fn report(inp: &Inputs) -> Report {
         );
     }
 
-    // ------------------------------------------------------------ échéances
-    // Choses à faire avant une date. Elles n'entrent pas dans le taux de
-    // complétude ; l'identifiant porte l'année (ou le compte) pour qu'un point
-    // ignoré revienne l'année suivante. Ce sont aussi les rappels de Thunes
-    // (voir `crate::reminders`).
+    // ------------------------------------------------------------ deadlines
+    // Things to do before a date. They don't enter the completeness
+    // rate; the identifier carries the year (or the account) so that a dismissed
+    // item comes back the following year. These are also Thunes's reminders
+    // (see `crate::reminders`).
     let year = today.year();
     let ymd = |m: u32, d: u32| NaiveDate::from_ymd_opt(year, m, d).unwrap_or(today);
     let between = |from: NaiveDate, to: NaiveDate| (from..=to).contains(&today);
 
-    // Versement PER : déductible des revenus de l'année s'il est fait avant le 31
-    // décembre, dans la limite du plafond moins ce qui a déjà été versé. Pas de
-    // rappel quand le moteur PER juge le versement inintéressant.
+    // PER contribution: deductible from the year's income if made before December
+    // 31, within the ceiling minus what has already been contributed. No
+    // reminder when the PER engine deems the contribution not worthwhile.
     if has(AccountKind::Per) && inp.per_worth != Some(false) {
         let paid: i64 = accounts
             .iter()
@@ -1384,9 +1384,9 @@ pub fn report(inp: &Inputs) -> Report {
         }));
     }
 
-    // Bilan du mois écoulé : signalé les premiers jours du mois suivant, s'il
-    // y a eu des opérations ou des valeurs saisies ce mois-là. L'identifiant
-    // porte le mois : ouvrir le bilan (ou « C'est fait ») le range.
+    // Report for the past month: flagged in the first days of the following month, if
+    // there were transactions or values entered that month. The identifier
+    // carries the month: opening the report (or "C'est fait") clears it.
     {
         let last = crate::recap::default_month(today);
         let key = crate::recap::month_key(last);
@@ -1408,10 +1408,10 @@ pub fn report(inp: &Inputs) -> Report {
         }));
     }
 
-    // Rapprochement bancaire : seulement pour les comptes que l'utilisateur
-    // rapproche déjà (un mois validé). Le mois suivant est rappelé une fois
-    // terminé (les relevés arrivent dans les premiers jours), avant le 15 du
-    // mois d'après ; un mois validé qui a changé est signalé.
+    // Bank reconciliation: only for accounts the user already
+    // reconciles (one validated month). The next month is reminded once
+    // over (statements arrive in the first days), before the 15th of the
+    // month after; a validated month that has changed is flagged.
     for r in inp.reconcile {
         if let Some(next) = &r.next {
             let end = crate::reconcile::month_start(next)
@@ -1447,9 +1447,9 @@ pub fn report(inp: &Inputs) -> Report {
         }
     }
 
-    // Déclarations URSSAF des micro-entrepreneurs : dans les 10 jours avant la
-    // date limite d'une période close avec du chiffre d'affaires. L'identifiant
-    // porte la fin de période : un point ignoré revient à la période suivante.
+    // URSSAF declarations of micro-entrepreneurs: within the 10 days before the
+    // deadline of a closed period with revenue. The identifier
+    // carries the end of the period: a dismissed item comes back at the next period.
     let live: Vec<Activity> = inp
         .activities
         .iter()
@@ -1488,7 +1488,7 @@ pub fn report(inp: &Inputs) -> Report {
             }));
         }
     }
-    // TVA devenue due (seuil dépassé l'an dernier, ou seuil majoré cette année).
+    // VAT now due (threshold exceeded last year, or increased threshold this year).
     if !live.is_empty() {
         let owners: Vec<i64> = live
             .iter()
@@ -1515,7 +1515,7 @@ pub fn report(inp: &Inputs) -> Report {
         }
     }
 
-    // Découvert prévu sur un compte courant dans les 30 jours.
+    // Overdraft expected on a current account within 30 days.
     for o in inp
         .overdrafts
         .iter()
@@ -1541,7 +1541,7 @@ pub fn report(inp: &Inputs) -> Report {
         }));
     }
 
-    // Déclaration de revenus : ouverte en avril, close fin mai ou début juin selon le département.
+    // Income tax return: opens in April, closes end of May or early June depending on the département.
     let crypto = has(AccountKind::Crypto) || inp.crypto_txs > 0;
     let season = between(ymd(4, 10), ymd(6, 10));
     if crypto {
@@ -1574,7 +1574,7 @@ pub fn report(inp: &Inputs) -> Report {
         }));
     }
 
-    // Anniversaires fiscaux : 8 ans d'une assurance vie, 5 ans d'un PEA.
+    // Tax anniversaries: 8 years of a life insurance, 5 years of a PEA.
     for a in &accounts {
         let (label, why_before, why_after) = match a.kind {
             AccountKind::AssuranceVie => (
@@ -1592,8 +1592,8 @@ pub fn report(inp: &Inputs) -> Report {
         let Some(opened) = fees.get(&a.id).and_then(|m| m.opened_on) else {
             continue;
         };
-        // Même date que « Plafonds et échéances », mais seulement sur une date
-        // d'ouverture saisie : estimée, elle ne suffit pas à prévenir au bon jour.
+        // Same date as "Plafonds et échéances", but only with an entered opening
+        // date: an estimated one is not enough to warn on the right day.
         let Some(day) = crate::finance::matures_on(a.kind, opened) else {
             continue;
         };

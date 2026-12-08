@@ -1,11 +1,11 @@
-//! « Dossier pour mes proches » : tout ce qu'il faut retrouver si l'on n'est plus
-//! là (comptes, contrats et leurs bénéficiaires, crédits et assurances
-//! emprunteur, contacts, consignes, documents), en une page lisible par
-//! n'importe qui, imprimable, ou transmise dans un fichier chiffré qui s'ouvre
-//! dans un simple navigateur avec un mot de passe.
+//! "Dossier pour mes proches" (file for my loved ones): everything that needs
+//! to be found if one is no longer there (accounts, contracts and their
+//! beneficiaries, loans and borrower insurance, contacts, instructions,
+//! documents), in a single page anyone can read, printable, or handed over as
+//! an encrypted file that opens in a plain browser with a password.
 //!
-//! Ce module ne lit pas la base : `Store::dossier` rassemble les données,
-//! [`render_html`] en fait une page, [`seal`] la chiffre.
+//! This module does not read the database: `Store::dossier` gathers the data,
+//! [`render_html`] turns it into a page, [`seal`] encrypts it.
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -19,24 +19,24 @@ use zeroize::Zeroizing;
 use crate::error::{Error, Result};
 use crate::model::{AccountKind, Cents};
 
-/// Itérations PBKDF2-SHA256 du fichier chiffré (recommandation OWASP 2023+).
+/// PBKDF2-SHA256 iterations of the encrypted file (OWASP 2023+ recommendation).
 pub const PBKDF2_ITERATIONS: u32 = 600_000;
-/// Longueur minimale du mot de passe du fichier pour les proches.
+/// Minimum length of the password of the file for loved ones.
 pub const MIN_PASSWORD_LEN: usize = 8;
-/// Au-delà, les documents ne sont plus joints au fichier (un navigateur peine
-/// à déchiffrer d'un bloc plusieurs centaines de Mo).
+/// Beyond this, documents are no longer attached to the file (a browser
+/// struggles to decrypt several hundred MB in one go).
 pub const EXPORT_DOCS_MAX_BYTES: usize = 150 * 1024 * 1024;
-/// Plafond 2026 des frais d'obsèques payables sur les comptes du défunt.
+/// 2026 ceiling of funeral costs payable from the deceased's accounts.
 pub const FUNERAL_WITHDRAWAL_2026: &str = "5 965 €";
-/// Plafond 2026 des frais bancaires de succession (1 % des avoirs, au plus).
+/// 2026 ceiling of bank estate-settlement fees (1 % of the assets, at most).
 pub const BANK_SUCCESSION_FEES_CAP_2026: &str = "857 €";
-/// Source officielle des deux plafonds ci-dessus (vérifiée le 06/12/2026).
-pub const DECES_BANQUE_SOURCE: &str =
+/// Official source of the two ceilings above (checked on 06/12/2026).
+pub const DEATH_BANK_SOURCE: &str =
     "https://www.service-public.gouv.fr/particuliers/actualites/A14406";
 
-// ------------------------------------------------------------------ saisie
+// ------------------------------------------------------------------ user input
 
-/// Qui appeler.
+/// Whom to call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContactRole {
@@ -76,7 +76,7 @@ pub struct Contact {
     pub role: ContactRole,
     #[serde(default)]
     pub name: String,
-    /// Étude, banque, agence…
+    /// Notary's office, bank, branch…
     #[serde(default)]
     pub organisation: String,
     #[serde(default)]
@@ -96,25 +96,25 @@ impl Contact {
     }
 }
 
-/// Consignes en texte libre. Chaque champ a une question d'aide dans l'interface.
+/// Free-text instructions. Each field has a help question in the UI.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Wishes {
-    /// Un mot pour tes proches.
+    /// A note for your loved ones.
     #[serde(default)]
     pub message: String,
-    /// Testament : en as-tu un, où est l'original, quel notaire.
+    /// Will: do you have one, where the original is, which notary.
     #[serde(default)]
     pub will: String,
-    /// Obsèques : souhaits, contrat obsèques, don d'organes.
+    /// Funeral: wishes, funeral plan, organ donation.
     #[serde(default)]
     pub funeral: String,
-    /// Où sont les originaux : actes, livret de famille, coffre à la banque…
+    /// Where the originals are: deeds, livret de famille (family record book), bank safe deposit box…
     #[serde(default)]
     pub originals: String,
-    /// Comptes en ligne : où trouver les accès (jamais les mots de passe en clair).
+    /// Online accounts: where to find the credentials (never plaintext passwords).
     #[serde(default)]
     pub digital: String,
-    /// Ce qu'il faut faire ou payer vite : abonnements à résilier, loyers, animaux…
+    /// What must be done or paid quickly: subscriptions to cancel, rent, pets…
     #[serde(default)]
     pub urgent: String,
     #[serde(default)]
@@ -137,23 +137,23 @@ impl Wishes {
     }
 }
 
-/// Ce que l'on saisit pour le dossier (rangé, chiffré, dans le coffre).
+/// What is entered for the dossier (stored, encrypted, in the vault).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct DossierInput {
     #[serde(default)]
     pub contacts: Vec<Contact>,
     #[serde(default)]
     pub wishes: Wishes,
-    /// Indice du mot de passe du fichier chiffré, montré avant de l'ouvrir.
+    /// Password hint of the encrypted file, shown before opening it.
     #[serde(default)]
     pub password_hint: String,
-    /// Dernier fichier chiffré créé (pour rappeler de le refaire).
+    /// Last encrypted file created (to remind the user to redo it).
     #[serde(default)]
     pub sealed_on: Option<NaiveDate>,
 }
 
 impl DossierInput {
-    /// Retire les contacts vides et les espaces en trop.
+    /// Removes empty contacts and extra whitespace.
     pub fn cleaned(mut self) -> Self {
         self.contacts.retain(|c| !c.is_empty());
         for c in &mut self.contacts {
@@ -172,7 +172,7 @@ impl DossierInput {
     }
 }
 
-// ------------------------------------------------------------------ dossier rassemblé
+// ------------------------------------------------------------------ assembled dossier
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PersonLine {
@@ -198,10 +198,10 @@ pub struct AccountLine {
     pub kind: String,
     pub value_cents: Option<Cents>,
     pub value_date: Option<NaiveDate>,
-    /// « Robin 50 %, Julie 50 % ».
+    /// "Robin 50 %, Julie 50 %".
     pub owners: String,
     pub opened_on: Option<NaiveDate>,
-    /// Suivi par une connexion automatique (banque, Coinbase…).
+    /// Tracked by an automatic connection (bank, Coinbase…).
     pub automatic: bool,
     pub documents: Vec<DocRef>,
 }
@@ -214,9 +214,9 @@ pub struct ContractLine {
     pub kind: String,
     pub value_cents: Option<Cents>,
     pub value_date: Option<NaiveDate>,
-    /// Assuré(s) : « Robin » ou « Robin et Julie (versé au second décès) ».
+    /// Insured person(s): "Robin" or "Robin et Julie (versé au second décès)".
     pub insured: String,
-    /// Une ligne par rang : « 1. Julie (100 %) », « À défaut : Léa (50 %), Tom (50 %) ».
+    /// One line per rank: "1. Julie (100 %)", "À défaut : Léa (50 %), Tom (50 %)".
     pub beneficiaries: Vec<String>,
     pub clause_text: String,
     pub reviewed_on: Option<NaiveDate>,
@@ -228,7 +228,7 @@ pub struct LoanLine {
     pub label: String,
     pub remaining_cents: Cents,
     pub end_date: NaiveDate,
-    /// « Robin 100 %, Julie 100 % » ou une phrase si rien n'est indiqué.
+    /// "Robin 100 %, Julie 100 %" or a sentence if nothing is specified.
     pub insurance: String,
 }
 
@@ -254,11 +254,11 @@ pub struct DonationLine {
     pub value_cents: Cents,
 }
 
-/// Ce qui manque pour que le dossier serve vraiment, avec où le compléter.
+/// What is missing for the dossier to be truly useful, with where to fill it in.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Missing {
     pub text: String,
-    /// `contacts`, `wishes:<champ>`, `clause:<compte>`, `documents`, `seal`.
+    /// `contacts`, `wishes:<field>`, `clause:<account>`, `documents`, `seal`.
     pub action: String,
 }
 
@@ -271,14 +271,14 @@ pub struct Dossier {
     pub accounts: Vec<AccountLine>,
     pub contracts: Vec<ContractLine>,
     pub properties: Vec<PropertyLine>,
-    /// Crédits hors immobilier (comptes « Crédit / dette »).
+    /// Non-real-estate loans ("Crédit / dette" accounts).
     pub debts: Vec<AccountLine>,
     pub donations: Vec<DonationLine>,
     pub contacts: Vec<Contact>,
     pub wishes: Wishes,
-    /// Documents personnels (non rattachés à un compte) joints au dossier.
+    /// Personal documents (not tied to an account) attached to the dossier.
     pub personal_documents: Vec<DocRef>,
-    /// Nombre et poids de tous les documents joints.
+    /// Count and size of all attached documents.
     pub document_count: usize,
     pub document_bytes: i64,
     pub password_hint: String,
@@ -286,7 +286,7 @@ pub struct Dossier {
     pub missing: Vec<Missing>,
 }
 
-// ------------------------------------------------------------------ libellés
+// ------------------------------------------------------------------ labels
 
 pub fn kind_label(k: AccountKind) -> &'static str {
     match k {
@@ -313,7 +313,7 @@ pub fn kind_label(k: AccountKind) -> &'static str {
     }
 }
 
-/// Montant « 12 345,67 € » (espaces insécables fines, comme en français).
+/// Amount "12 345,67 €" (narrow no-break spaces, as in French).
 pub fn euros(c: Cents) -> String {
     let neg = c < 0;
     let a = c.unsigned_abs();
@@ -346,7 +346,7 @@ fn size_label(b: i64) -> String {
     }
 }
 
-// ------------------------------------------------------------------ page HTML
+// ------------------------------------------------------------------ HTML page
 
 fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
@@ -363,12 +363,12 @@ fn esc(s: &str) -> String {
     o
 }
 
-/// Le nom du compte dit déjà sa sorte (« Livret A », « Assurance vie Léa ») : on ne la répète pas.
+/// The account name already states its type ("Livret A", "Assurance vie Léa"): don't repeat it.
 fn same_name(name: &str, kind: &str) -> bool {
     name.trim().to_lowercase().starts_with(&kind.to_lowercase())
 }
 
-/// Texte libre : échappé, retours à la ligne conservés.
+/// Free text: escaped, line breaks kept.
 fn para(s: &str) -> String {
     esc(s.trim()).replace('\n', "<br>")
 }
@@ -437,8 +437,8 @@ footer{margin-top:40px;color:#6b7385;font-size:12px}
 @media print{body{background:#fff}main{padding:0;max-width:none}.toolbar{display:none}h2{margin-top:22px}a.doc{color:inherit;text-decoration:none}}
 "#;
 
-/// La page lisible par les proches. `linked` : les documents sont des liens
-/// (fichier chiffré, qui les contient) ; sinon une simple liste (impression).
+/// The page readable by loved ones. `linked`: documents are links (encrypted
+/// file, which contains them); otherwise a plain list (printing).
 pub fn render_html(d: &Dossier, linked: bool) -> String {
     let mut h = String::new();
     let title = if d.owner_name.trim().is_empty() {
@@ -464,7 +464,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         ));
     }
 
-    // Premières démarches : générales, mais adaptées à ce qu'il y a dans le dossier.
+    // First steps: general, but adapted to what the dossier contains.
     h.push_str("<h2>Les premières démarches</h2><ol class=\"steps\">");
     let notary = d.contacts.iter().find(|c| c.role == ContactRole::Notaire);
     h.push_str(&match notary {
@@ -488,7 +488,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         b
     };
     h.push_str(&format!(
-        "<li><b>Prévenir les banques et plateformes</b>{} avec un acte de décès. Les comptes personnels sont bloqués ; un compte joint continue de fonctionner pour le cotitulaire. Les frais d'obsèques peuvent être payés sur les comptes, sur facture, jusqu'à {FUNERAL_WITHDRAWAL_2026} (2026). Les frais bancaires de succession sont plafonnés à 1 % des avoirs et {BANK_SUCCESSION_FEES_CAP_2026} (<a href=\"{DECES_BANQUE_SOURCE}\">source : service-public.gouv.fr</a>).</li>",
+        "<li><b>Prévenir les banques et plateformes</b>{} avec un acte de décès. Les comptes personnels sont bloqués ; un compte joint continue de fonctionner pour le cotitulaire. Les frais d'obsèques peuvent être payés sur les comptes, sur facture, jusqu'à {FUNERAL_WITHDRAWAL_2026} (2026). Les frais bancaires de succession sont plafonnés à 1 % des avoirs et {BANK_SUCCESSION_FEES_CAP_2026} (<a href=\"{DEATH_BANK_SOURCE}\">source : service-public.gouv.fr</a>).</li>",
         if banks.is_empty() { String::new() } else { format!(" ({})", esc(&banks.join(", "))) }
     ));
     if !d.contracts.is_empty() {
@@ -534,7 +534,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         h.push_str("</table>");
     }
 
-    // Consignes
+    // Instructions
     let wishes = [
         ("Testament", &d.wishes.will),
         ("Obsèques", &d.wishes.funeral),
@@ -554,7 +554,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         }
     }
 
-    // Foyer
+    // Household
     if !d.persons.is_empty() || d.couple.is_some() {
         h.push_str("<h2>Le foyer</h2>");
         if let Some(c) = &d.couple {
@@ -574,7 +574,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         }
     }
 
-    // Contrats
+    // Contracts
     if !d.contracts.is_empty() {
         h.push_str("<h2>Assurances vie et PER</h2><p class=\"lead\">Versés directement aux bénéficiaires par l'assureur, en dehors de la succession.</p>");
         for c in &d.contracts {
@@ -622,7 +622,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         }
     }
 
-    // Comptes
+    // Accounts
     h.push_str("<h2>Comptes et placements</h2>");
     if d.accounts.is_empty() {
         h.push_str("<p class=\"empty\">Aucun compte.</p>");
@@ -655,7 +655,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         h.push_str("</table>");
     }
 
-    // Immobilier
+    // Real estate
     if !d.properties.is_empty() {
         h.push_str("<h2>Immobilier</h2>");
         for p in &d.properties {
@@ -729,9 +729,9 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
     h
 }
 
-// ------------------------------------------------------------------ fichier chiffré
+// ------------------------------------------------------------------ encrypted file
 
-/// Document joint au fichier chiffré.
+/// Document attached to the encrypted file.
 pub struct SealedDoc {
     pub id: i64,
     pub file_name: String,
@@ -785,9 +785,9 @@ for(var j=0;j<links.length;j++){var u=urls[links[j].getAttribute('data-doc')];if
 })();
 "#;
 
-/// Chiffre la page et les documents dans un seul fichier HTML : il s'ouvre dans
-/// n'importe quel navigateur récent, demande le mot de passe et déchiffre tout
-/// sur place (AES-256-GCM, clé PBKDF2-SHA256), sans rien envoyer nulle part.
+/// Encrypts the page and the documents into a single HTML file: it opens in
+/// any recent browser, asks for the password and decrypts everything locally
+/// (AES-256-GCM, PBKDF2-SHA256 key), without sending anything anywhere.
 pub fn seal(
     html: &str,
     docs: &[SealedDoc],
@@ -876,7 +876,7 @@ input{{font:inherit;width:100%;padding:10px 12px;border:1px solid #c9ced8;border
     ))
 }
 
-/// Déchiffre un fichier produit par [`seal`] (tests, et vérification après écriture).
+/// Decrypts a file produced by [`seal`] (tests, and verification after writing).
 pub fn unseal(file: &str, password: &str) -> Result<(String, Vec<SealedDoc>)> {
     let start = file
         .find("var P=")
@@ -1027,7 +1027,7 @@ mod tests {
             1_000,
         )
         .unwrap();
-        assert!(!file.contains("Livret A"), "rien en clair");
+        assert!(!file.contains("Livret A"), "nothing in plaintext");
         assert!(file.contains("Indice : le cheval"));
         let (h, d) = unseal(&file, "correct horse").unwrap();
         assert_eq!(h, html);

@@ -1,5 +1,5 @@
-// Navigation v0.28 : historique (Retour), anciennes adresses, menu à deux niveaux
-// adapté au foyer, fil d'Ariane et bouton « + » par événement de vie.
+// Navigation v0.28: history (Back), old addresses, two-level menu
+// tailored to the household, breadcrumb and "+" button by life event.
 import { flushSync, mount, unmount } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,8 +22,8 @@ beforeEach(() => {
   setShowAll(false);
 });
 
-describe("historique de navigation", () => {
-  it("Retour ramène aux pages quittées, dans l'ordre", () => {
+describe("navigation history", () => {
+  it("Back returns to the pages left, in order", () => {
     go("patrimoine", "comptes");
     go("revenus", "salaire");
     openCrypto("impots");
@@ -37,13 +37,13 @@ describe("historique de navigation", () => {
     expect(back()).toBe(false);
   });
 
-  it("rester sur la même page n'ajoute rien à l'historique", () => {
+  it("staying on the same page adds nothing to the history", () => {
     go("budget", "operations");
     openOperations({ uncategorized: true });
     expect(history.stack).toHaveLength(1);
   });
 
-  it("l'import est une page : Retour revient où l'on était", () => {
+  it("the import is a page: Back returns to where we were", () => {
     go("objectifs", "projections");
     openImport();
     expect(nav.view).toBe("import");
@@ -51,7 +51,7 @@ describe("historique de navigation", () => {
     expect([nav.view, nav.objectifsTab]).toEqual(["objectifs", "projections"]);
   });
 
-  it("les anciennes adresses mènent aux nouvelles pages", () => {
+  it("old addresses lead to the new pages", () => {
     go("transmission");
     expect([nav.view, nav.familleTab, nav.transmissionTab]).toEqual(["famille", "transmission", "donations"]);
     go("famille", "assurances");
@@ -73,8 +73,8 @@ describe("historique de navigation", () => {
   });
 });
 
-describe("plan de l'application", () => {
-  it("chaque sous-page a un titre, une question et un fil d'Ariane", () => {
+describe("app map", () => {
+  it("each sub-page has a title, a question and a breadcrumb", () => {
     for (const s of SECTIONS) {
       for (const p of s.subs) {
         const i = pageInfo(s.view, p.tab);
@@ -86,32 +86,32 @@ describe("plan de l'application", () => {
     expect(pageInfo("accueil", null).crumbs).toEqual([]);
   });
 
-  it("masque les pages sans objet pour le foyer, jamais les essentielles", () => {
-    const patrimoine = SECTIONS.find((s) => s.view === "patrimoine")!;
-    expect(visibleSubs(patrimoine, NONE, false).map((p) => p.tab)).toEqual(["vue", "comptes"]);
-    expect(visibleSubs(patrimoine, { ...NONE, crypto: true }, false).map((p) => p.tab)).toEqual(["vue", "comptes", "crypto"]);
-    expect(visibleSubs(patrimoine, NONE, true)).toHaveLength(4);
-    // Crypto, immobilier, compte commun, transmission.
+  it("hides pages irrelevant to the household, never the essential ones", () => {
+    const wealthSection = SECTIONS.find((s) => s.view === "patrimoine")!;
+    expect(visibleSubs(wealthSection, NONE, false).map((p) => p.tab)).toEqual(["vue", "comptes"]);
+    expect(visibleSubs(wealthSection, { ...NONE, crypto: true }, false).map((p) => p.tab)).toEqual(["vue", "comptes", "crypto"]);
+    expect(visibleSubs(wealthSection, NONE, true)).toHaveLength(4);
+    // Crypto, real estate, joint account, estate transfer.
     expect(hiddenCount(NONE, false)).toBe(4);
-    const famille = SECTIONS.find((s) => s.view === "famille")!;
-    expect(visibleSubs(famille, { ...NONE, contrat: true }, false).map((p) => p.tab)).toContain("transmission");
+    const familySection = SECTIONS.find((s) => s.view === "famille")!;
+    expect(visibleSubs(familySection, { ...NONE, contrat: true }, false).map((p) => p.tab)).toContain("transmission");
     expect(hiddenCount(ALL, false)).toBe(0);
   });
 
-  it("« Ce qui te concerne » masque Salaire et Factures quand ils ne servent pas", () => {
-    const revenus = SECTIONS.find((s) => s.view === "revenus")!;
-    // Question jamais posée (champs absents) : tout est montré.
-    expect(visibleSubs(revenus, NONE, false).map((p) => p.tab)).toEqual(["impot", "salaire", "factures", "patrimoine"]);
+  it("\"Ce qui te concerne\" hides Salaire and Factures when they are not used", () => {
+    const incomeSection = SECTIONS.find((s) => s.view === "revenus")!;
+    // Question never asked (fields absent): everything is shown.
+    expect(visibleSubs(incomeSection, NONE, false).map((p) => p.tab)).toEqual(["impot", "salaire", "factures", "patrimoine"]);
     const retired = { ...NONE, salarie: false, independant: false };
-    expect(visibleSubs(revenus, retired, false).map((p) => p.tab)).toEqual(["impot", "patrimoine"]);
-    expect(visibleSubs(revenus, { ...retired, independant: true }, false).map((p) => p.tab)).toEqual(["impot", "factures", "patrimoine"]);
-    // La page affichée reste dans le menu (arrivée par Ctrl+K).
-    expect(visibleSubs(revenus, retired, false, "salaire").map((p) => p.tab)).toContain("salaire");
+    expect(visibleSubs(incomeSection, retired, false).map((p) => p.tab)).toEqual(["impot", "patrimoine"]);
+    expect(visibleSubs(incomeSection, { ...retired, independant: true }, false).map((p) => p.tab)).toEqual(["impot", "factures", "patrimoine"]);
+    // The displayed page stays in the menu (reached via Ctrl+K).
+    expect(visibleSubs(incomeSection, retired, false, "salaire").map((p) => p.tab)).toContain("salaire");
   });
 });
 
-describe("menu de gauche", () => {
-  it("montre toutes les sous-pages utiles, cliquables, et propose d'afficher les autres", () => {
+describe("left menu", () => {
+  it("shows all useful sub-pages, clickable, and offers to show the others", () => {
     const target = document.body.appendChild(document.createElement("div"));
     const c = mount(Sidebar, { target, props: { household: NONE, onSearch: () => {}, onSync: () => {}, onLock: () => {} } });
     flushSync();
@@ -135,8 +135,8 @@ describe("menu de gauche", () => {
   });
 });
 
-describe("bouton « + »", () => {
-  it("filtre les événements et ouvre le bon endroit", () => {
+describe("\"+\" button", () => {
+  it("filters events and opens the right place", () => {
     const target = document.body.appendChild(document.createElement("div"));
     const actions: string[] = [];
     let closed = 0;
@@ -164,8 +164,8 @@ describe("bouton « + »", () => {
   });
 });
 
-describe("projets d'épargne", () => {
-  it("« Je prépare un projet » ouvre la saisie dans Objectifs › Mon plan d'épargne", () => {
+describe("savings projects", () => {
+  it("\"Je prépare un projet\" opens the editor in Objectifs › Mon plan d'épargne", () => {
     const target = document.createElement("div");
     let closed = 0;
     const c = mount(AddMenu, { target, props: { onClose: () => closed++, onAction: () => {} } });
@@ -183,7 +183,7 @@ describe("projets d'épargne", () => {
     unmount(c);
   });
 
-  it("la palette trouve la page des projets", () => {
+  it("the palette finds the projects page", () => {
     const plan = SECTIONS.find((s) => s.view === "objectifs")!.subs.find((s) => s.tab === "plan")!;
     expect(plan.keywords).toContain("voyage");
   });

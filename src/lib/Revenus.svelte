@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Revenus et impôt : Mon impôt (la seule page qui montre la tranche et le
-  // plafond PER), Salaire, Factures et Revenus du patrimoine. La sous-page se
-  // choisit dans le menu de gauche.
+  // Income and tax: Mon impôt (my tax; the only page that shows the tax bracket and the
+  // PER ceiling), Salaire (salary), Factures (invoices) and Revenus du patrimoine (investment income).
+  // The sub-page is chosen in the left menu.
   import { api, errorMessage, type Indicators, type PerAdvice, type Person, type Scope, type TaxEstimate } from "./api";
   import DeclarationGuide from "./DeclarationGuide.svelte";
   import PerVerdict from "./PerVerdict.svelte";
@@ -25,7 +25,7 @@
   let error = $state("");
   let bump = $state(0);
   let declGain = $state(0);
-  // Pendant la campagne de déclaration (avril à juin), le guide passe en tête de page.
+  // During the tax-return season (April to June), the guide moves to the top of the page.
   const season = (() => { const m = new Date().getMonth() + 1; return m >= 4 && m <= 6; })();
 
   $effect(() => {

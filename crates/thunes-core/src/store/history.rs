@@ -1,5 +1,5 @@
-//! Historique d'un compte pour sa fiche : encours, soldes par mois, mouvements.
-//! Le calcul est dans [`crate::history`].
+//! Account history for its detail page: outstanding balance, monthly balances, movements.
+//! The calculation lives in [`crate::history`].
 
 use chrono::NaiveDate;
 
@@ -8,7 +8,7 @@ use crate::error::Result;
 use crate::history::{self, AccountHistory, Op};
 
 impl Store {
-    /// Opérations d'un compte, dans l'ordre chronologique.
+    /// Transactions of an account, in chronological order.
     pub fn account_ops(&self, account_id: i64) -> Result<Vec<Op>> {
         let mut stmt = self
             .conn

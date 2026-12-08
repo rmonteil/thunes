@@ -1,4 +1,4 @@
-//! Lecture d'un vrai fichier PDF, de bout en bout.
+//! Reading a real PDF file, end to end.
 #![allow(clippy::inconsistent_digit_grouping)]
 
 use chrono::NaiveDate;
@@ -34,18 +34,18 @@ fn check_balances(p: &import::Parsed) {
         .balances
         .iter()
         .find(|b| b.kind == BalanceKind::Opening)
-        .expect("ancien solde");
+        .expect("opening balance");
     let closing = p
         .balances
         .iter()
         .filter(|b| b.kind == BalanceKind::Closing)
         .max_by_key(|b| b.date)
-        .expect("nouveau solde");
+        .expect("closing balance");
     let sum: i64 = p.operations.iter().map(|o| o.amount_cents).sum();
     assert_eq!(
         opening.value_cents + sum,
         closing.value_cents,
-        "ancien solde + opérations = nouveau solde"
+        "opening balance + operations = closing balance"
     );
 }
 
@@ -64,14 +64,14 @@ fn reads_operations_of_a_boursobank_statement() {
     assert_eq!(
         p.operations.len(),
         27,
-        "la ligne d'en-tête datée (RIB, période) n'est pas une opération"
+        "the dated header line (RIB, period) is not an operation"
     );
     check_balances(&p);
     let closing = p.balances.iter().max_by_key(|b| b.date).unwrap();
     assert_eq!(
         (closing.date, closing.date_guessed),
         (d("2026-11-30"), false),
-        "« Nouveau solde en EUR » : fin de période"
+        "\"Nouveau solde en EUR\": end of period"
     );
     let paypal = &p.operations[1];
     assert_eq!(paypal.amount_cents, -999);
@@ -81,7 +81,7 @@ fn reads_operations_of_a_boursobank_statement() {
     );
     assert_eq!(
         p.operations[2].amount_cents, 336238,
-        "3.362,38 en colonne crédit"
+        "3.362,38 in the credit column"
     );
     assert_eq!(p.operations[0].date, d("2026-11-02"));
 }
@@ -96,7 +96,7 @@ fn reads_operations_of_a_banque_postale_statement() {
     assert_eq!(
         p.institution.as_deref(),
         Some("La Banque Postale"),
-        "malgré « depuis BoursoBank » dans un libellé"
+        "despite \"depuis BoursoBank\" in a label"
     );
     assert_eq!(p.operations.len(), 25);
     assert_eq!(p.totals, Some((285881, 255049)));
@@ -135,14 +135,14 @@ fn splits_a_statement_with_several_accounts() {
     assert_eq!(
         all[0].operations[0].date,
         d("2026-12-28"),
-        "décembre de l'année précédant la fin de période"
+        "December of the year before the end of the period"
     );
     assert_eq!(all[0].operations[2].date, d("2027-01-02"));
     assert_eq!(all[1].operations[0].amount_cents, 15000);
     for p in &all {
         check_balances(p);
     }
-    // L'import simple prend le compte le plus fourni et le signale.
+    // The simple import takes the account with the most data and reports it.
     let one = import::parse(
         "releve.pdf",
         include_bytes!("fixtures/releve-multi-comptes.pdf"),
@@ -163,7 +163,7 @@ fn reads_a_bank_amortization_table_pdf() {
     assert!(t.dates_found);
     assert_eq!(t.first_due, d("2025-04-05"));
     assert_eq!(t.rate_pct, Some(3.4));
-    assert_eq!(t.deferral, Deferral::Partiel);
+    assert_eq!(t.deferral, Deferral::Partial);
     assert_eq!(t.deferral_months, 3);
     let ins = t.insurance.unwrap();
     assert_eq!(ins.base, InsuranceBase::Initial);
@@ -171,19 +171,19 @@ fn reads_a_bank_amortization_table_pdf() {
     assert_eq!(t.rows[0].principal_cents, 0);
     assert_eq!(t.rows[0].interest_cents, 623_33);
     assert_eq!(t.rows.last().unwrap().remaining_cents, 0);
-    // en début de prêt, intérêts + assurance dépassent largement le capital remboursé
+    // early in the loan, interest + insurance far exceed the principal repaid
     let r = &t.rows[3];
     assert!(r.interest_cents + r.insurance_cents > r.principal_cents);
 }
 
-/// Relevé fictif dont la police n'a pas d'`/Encoding` et une table
-/// `/ToUnicode` incomplète (le « ¤ » des en-têtes n'y est pas), comme les
-/// polices « EX_CFF_… » de certains relevés La Banque Postale : la lecture
-/// paniquait (« mise en page non prise en charge »).
+/// Fictitious statement whose font has no `/Encoding` and an incomplete
+/// `/ToUnicode` table (the headers' "¤" is missing from it), like the
+/// "EX_CFF_…" fonts of some La Banque Postale statements: reading used to
+/// panic ("mise en page non prise en charge").
 fn statement_with_incomplete_font_map() -> Vec<u8> {
     use pdf_extract::{Dictionary, Object, Stream, dictionary};
     let mut doc = pdf_extract::Document::with_version("1.4");
-    // ToUnicode : seulement l'ASCII imprimable, pas l'octet 0xA4.
+    // ToUnicode: only printable ASCII, not byte 0xA4.
     let cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
         /CMapName /Test def 1 begincodespacerange <00> <FF> endcodespacerange\n\
         1 beginbfrange <20> <7E> <0020> endbfrange\n\
@@ -251,7 +251,7 @@ fn statement_with_incomplete_font_map() -> Vec<u8> {
 #[test]
 fn reads_a_statement_whose_font_map_is_incomplete() {
     let bytes = statement_with_incomplete_font_map();
-    let p = import::parse("releve.pdf", &bytes).expect("relevé lisible");
+    let p = import::parse("releve.pdf", &bytes).expect("readable statement");
     assert_eq!(p.institution.as_deref(), Some("La Banque Postale"));
     assert_eq!(p.operations.len(), 1, "{:?}", p.operations);
     assert_eq!(p.operations[0].amount_cents, -1000);

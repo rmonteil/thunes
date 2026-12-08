@@ -1,4 +1,4 @@
-//! Bilan patrimonial : chiffres identiques aux indicateurs, rubriques, PDF lisible.
+//! Bilan patrimonial (net-worth report): figures identical to the indicators, sections, readable PDF.
 
 use chrono::{Months, NaiveDate};
 use thunes_core::Store;
@@ -25,8 +25,8 @@ fn person(name: &str, relation: Relation, born: &str) -> NewPerson {
     }
 }
 
-/// Foyer de deux personnes : compte joint, livret, assurance vie, appartement à
-/// crédit détenu à 50/50, crédit auto.
+/// Two-person household: joint account, savings account (livret), assurance vie, apartment bought
+/// on credit held 50/50, car loan.
 fn household(dir: &std::path::Path, today: NaiveDate) -> Store {
     let s = Store::create(&VaultPaths::in_dir(dir), "motdepasse-test").unwrap();
     let me = s.me().unwrap();
@@ -55,15 +55,15 @@ fn household(dir: &std::path::Path, today: NaiveDate) -> Store {
     );
     s.set_account_owners(joint.id, &[Owner::full(me, 5_000), Owner::full(lea, 5_000)])
         .unwrap();
-    let livret = acc("Livret A", "BoursoBank", AccountKind::LivretA);
+    let savings = acc("Livret A", "BoursoBank", AccountKind::LivretA);
     let av = acc("Assurance vie", "Yomoni", AccountKind::AssuranceVie);
-    let auto = acc("Crédit auto", "Cetelem", AccountKind::Credit);
+    let car_loan = acc("Crédit auto", "Cetelem", AccountKind::Credit);
     for m in (0..=24).rev() {
         let date = today.checked_sub_months(Months::new(m)).unwrap();
         let k = (24 - m) as i64;
         s.set_valuation(joint.id, date, 2_000_00 + k * 50_00, "banque")
             .unwrap();
-        s.set_valuation(livret.id, date, 10_000_00 + k * 200_00, "manual")
+        s.set_valuation(savings.id, date, 10_000_00 + k * 200_00, "manual")
             .unwrap();
         s.set_valuation_with_invested(
             av.id,
@@ -74,7 +74,7 @@ fn household(dir: &std::path::Path, today: NaiveDate) -> Store {
         )
         .unwrap();
     }
-    s.set_valuation(auto.id, today, -8_000_00, "manual")
+    s.set_valuation(car_loan.id, today, -8_000_00, "manual")
         .unwrap();
     s.save_life_contract(&Contract {
         account_id: av.id,
@@ -114,9 +114,9 @@ fn household(dir: &std::path::Path, today: NaiveDate) -> Store {
         loans: vec![loan],
         acquisition: Default::default(),
     };
-    let appart = s.create_property("Appartement Rennes", "", &prop).unwrap();
+    let apartment = s.create_property("Appartement Rennes", "", &prop).unwrap();
     s.set_account_owners(
-        appart.account_id,
+        apartment.account_id,
         &[Owner::full(me, 5_000), Owner::full(lea, 5_000)],
     )
     .unwrap();
@@ -134,7 +134,7 @@ fn household_bilan_matches_indicators_and_renders() {
         .bilan(&scope, today, &ind, BilanOptions::default())
         .unwrap();
 
-    // Mêmes totaux que l'accueil, et des lignes qui s'additionnent.
+    // Same totals as the home screen, and rows that add up.
     assert_eq!(b.totals.net_cents, ind.wealth.net_cents);
     assert_eq!(
         b.totals.net_cents,
@@ -144,13 +144,13 @@ fn household_bilan_matches_indicators_and_renders() {
         + b.groups.iter().map(|g| g.total_cents).sum::<i64>();
     assert!(
         (assets - b.totals.gross_cents).abs() <= 100,
-        "actif {assets} vs {}",
+        "assets {assets} vs {}",
         b.totals.gross_cents
     );
     let debts: i64 = b.debts.iter().map(|r| r.counted_cents).sum();
     assert!(
         (debts - b.totals.debt_cents).abs() <= 100,
-        "passif {debts} vs {}",
+        "liabilities {debts} vs {}",
         b.totals.debt_cents
     );
     assert_eq!(
@@ -163,7 +163,7 @@ fn household_bilan_matches_indicators_and_renders() {
     assert_eq!((f.members.len(), f.children), (3, 1));
     assert_eq!(f.union.as_deref(), Some("Pacsés"));
 
-    // Bien : valeur brute à l'actif, crédit au passif avec sa mensualité.
+    // Property: gross value in assets, loan in liabilities with its monthly payment.
     let p = &b.properties[0];
     assert_eq!(p.description, "Appartement, 68 m² · Rennes");
     assert_eq!(p.owners, "Robin 50 %, Léa 50 %");
@@ -179,7 +179,7 @@ fn household_bilan_matches_indicators_and_renders() {
             .any(|r| r.label == "Crédit auto" && r.remaining_cents == 8_000_00)
     );
 
-    // Origine des valeurs : synchronisé, relevé, déclaré.
+    // Origin of values: synced, statement, declared.
     let rows: Vec<_> = b.groups.iter().flat_map(|g| &g.rows).collect();
     assert_eq!(
         rows.iter()
@@ -201,11 +201,11 @@ fn household_bilan_matches_indicators_and_renders() {
     );
     assert!(b.verified_share > 0.0 && b.verified_share < 1.0);
 
-    // Historique mensuel sur 2 ans, variation sur 12 mois.
+    // Monthly history over 2 years, change over 12 months.
     assert!(b.history.len() >= 24);
     assert!(b.totals.change_12m_cents.unwrap() > 0);
 
-    // Transmission : la clause de l'assurance vie.
+    // Transmission: the assurance vie clause.
     let t = b.transmission.as_ref().unwrap();
     assert!(t.contracts[0].clause_text.contains("PACS"));
 
@@ -229,7 +229,7 @@ fn household_bilan_matches_indicators_and_renders() {
     ] {
         assert!(
             text.contains(needle),
-            "« {needle} » absent du PDF :\n{text}"
+            "\"{needle}\" missing from the PDF:\n{text}"
         );
     }
 }
@@ -252,7 +252,7 @@ fn bank_audience_leaves_out_transmission_and_person_scope_is_partial() {
     let b = s.bilan(&scope, today, &ind, options).unwrap();
     assert_eq!(b.scope_label, "Patrimoine de Robin");
     assert_eq!(b.totals.net_cents, ind.wealth.net_cents);
-    // Compte joint à 50 % : valeur entière et part retenue.
+    // Joint account at 50%: full value and counted share.
     let joint = b
         .groups
         .iter()

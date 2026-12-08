@@ -1,5 +1,5 @@
-// Assistant IA local (facultatif) : page à part, absente du menu tant qu'il
-// n'est pas activé, joignable par la palette et les Préférences.
+// Local AI assistant (optional): separate page, absent from the menu until it
+// is enabled, reachable through the palette and Preferences.
 import { flushSync, mount, unmount } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,20 +26,20 @@ function sidebarText(): string {
 }
 
 describe("assistant", () => {
-  it("a sa page, avec un titre et une question", () => {
+  it("has its own page, with a title and a question", () => {
     go("assistant");
     expect(nav.view).toBe("assistant");
     expect(pageInfo("assistant", null).title).toBe("Assistant");
     expect(pagePath("assistant")).toBe("Assistant");
   });
 
-  it("n'apparaît dans le menu qu'une fois activé", () => {
+  it("appears in the menu only once enabled", () => {
     expect(sidebarText()).not.toContain("Assistant");
     assistant.settings = { enabled: true, engine: "ollama", url: "http://127.0.0.1:11434", model: "qwen3.5:9b" };
     expect(sidebarText()).toContain("Assistant");
   });
 
-  it("oublie la conversation au verrouillage", () => {
+  it("forgets the conversation on lock", () => {
     assistant.chat.push({ question: "Combien ?", answer: null, error: null });
     resetAssistant();
     expect(assistant.chat.length).toBe(0);

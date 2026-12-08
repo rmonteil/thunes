@@ -1,6 +1,6 @@
-// Rapport du moteur (échéances et données à compléter), partagé par la boîte
-// « À faire » (pastille, tiroir, carte de l'Accueil), et la façon de suivre
-// chaque passerelle.
+// Engine report (deadlines and data to complete), shared by the
+// "À faire" (to-do) inbox (pill, drawer, Home card), and how to follow
+// each bridge link.
 import { api, errorMessage, type DataGap, type GapArea, type GapFix, type GapsReport, type GapWeight } from "./api";
 import { go, nav, openAccount, openBudgetEditor, openCrypto, openFreelance, openImport, openLifeClause, openNewPerson, openRetirement, openOperations, openPayslipForm, openPayslipQueue, openPayslipDetails, openPerson, openTaxNotice, openTodo, type CryptoTab, type Tab, type View } from "./nav.svelte";
 
@@ -30,7 +30,7 @@ export const gaps = $state<{
   error: string;
   note: string;
   quietVersion: number;
-  /** Mois notés sans relevé à l'instant depuis « À faire » : « Annuler » les remet. */
+  /** Months just marked as having no statement from "À faire": "Annuler" restores them. */
   undoQuiet: { account: number; months: string[] } | null;
 }>({
   report: null,
@@ -40,13 +40,13 @@ export const gaps = $state<{
   undoQuiet: null,
 });
 
-/** Des mois « sans relevé » ont changé : « À faire » se recharge, Opérations aussi. */
+/** Some "no statement" months changed: "À faire" reloads, and so does Opérations. */
 export function gapsChanged() {
   gaps.quietVersion++;
   loadGaps();
 }
 
-/** « À faire » › relevés manquants d'un compte : aucun mouvement ces mois-là. */
+/** "À faire" › an account's missing statements: no transactions in those months. */
 export async function quietHoles(g: DataGap) {
   const id = g.account_id ?? Number(g.id.split(":")[1]);
   try {
@@ -61,7 +61,7 @@ export async function quietHoles(g: DataGap) {
   }
 }
 
-/** « Annuler » juste après : les mois sont de nouveau signalés. */
+/** "Annuler" right after: the months are flagged again. */
 export async function undoQuietHoles() {
   const u = gaps.undoQuiet;
   if (!u) return;
@@ -75,8 +75,8 @@ export async function undoQuietHoles() {
   }
 }
 
-/** Travaux commencés : la rubrique « À reprendre » les montre depuis la liste du
- * coffre ; le moteur les garde pour les rappels, l'écran ne les répète pas. */
+/** Work in progress: the "À reprendre" section shows it from the vault's
+ * list; the engine keeps it for reminders, the screen doesn't repeat it. */
 const IN_PENDING_WORK = new Set(["drafts", "slipqueue", "invoicequeue"]);
 
 export async function loadGaps() {
@@ -99,13 +99,13 @@ export async function dismissGap(g: DataGap, dismissed = true) {
   }
 }
 
-/** Actions que seul l'écran principal sait faire (formulaires d'ajout). */
+/** Actions only the main screen can perform (add forms). */
 export interface FixHandlers {
   addAccount: () => void;
   addProperty: () => void;
 }
 
-/** Suit la passerelle d'un manque ; ferme le panneau détaillé si on change d'écran. */
+/** Follows a gap's bridge link; closes the detail panel if the screen changes. */
 export async function runFix(f: GapFix, h: FixHandlers) {
   gaps.note = "";
   if (f.kind === "backup") {

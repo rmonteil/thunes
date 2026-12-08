@@ -27,11 +27,11 @@ zeroize = "1"
 thunes-core = { path = "../crates/thunes-core" }
 thunes-sync = { path = "../crates/thunes-sync" }
 tauri-plugin-opener = "2"
-# Lancement à l'ouverture de session (facultatif, réglable dans l'app)
+# Launch at login (optional, configurable in the app)
 tauri-plugin-autostart = "2"
-# Notifications du bureau (rappels) ; sous Linux, un clic rouvre l'app
+# Desktop notifications (reminders); on Linux, a click reopens the app
 notify-rust = "4"
-# Prix du marché immobilier (DVF, data.gouv.fr) : téléchargement et décompression
+# Real-estate market prices (DVF, data.gouv.fr): download and decompression
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 flate2 = "1"
 tauri-plugin-updater = "2"
@@ -39,6 +39,6 @@ tauri-plugin-updater = "2"
 
 
 [dev-dependencies]
-# Application simulée pour tester les outils de l'assistant sur un vrai coffre
+# Mock application to test the assistant's tools on a real vault
 tauri = { version = "2", features = ["tray-icon", "test"] }
 tempfile = "3"

@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Où en est le brouillon de l'écran : l'utilisateur sait toujours qu'il peut
-  // fermer sans rien perdre.
+  // Status of the screen's draft: the user always knows they can
+  // close without losing anything.
   import type { DraftKeeper } from "./drafts.svelte";
 
   let {
@@ -9,7 +9,7 @@
     what = "ta saisie",
   }: {
     keeper: DraftKeeper<unknown>;
-    /** « Repartir de zéro » : l'écran retire le brouillon et se réinitialise. */
+    /** "Repartir de zéro" (start over): the screen removes the draft and resets itself. */
     onDiscard?: (() => void) | null;
     what?: string;
   } = $props();

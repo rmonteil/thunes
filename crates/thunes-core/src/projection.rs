@@ -1,16 +1,16 @@
-//! Projections patrimoniales : versements, rendements, inflation, fiscalité,
-//! et simulation de Monte-Carlo pour mesurer l'incertitude.
+//! Net worth projections: contributions, returns, inflation, taxation, and a
+//! Monte Carlo simulation to measure uncertainty.
 //!
-//! Modèle :
-//! - chaque type d'enveloppe a un rendement annuel moyen et une volatilité ;
-//! - chaque mois, la valeur évolue selon une loi log-normale, avec un facteur
-//!   « marché » commun pour que les actifs risqués baissent ensemble ;
-//! - les versements mensuels sont ajoutés en début de mois, et peuvent être
-//!   revalorisés chaque année ;
-//! - à l'horizon, on estime la valeur nette d'impôts si tout était retiré,
-//!   selon la fiscalité française en vigueur en 2026.
+//! Model:
+//! - each wrapper type has a mean annual return and a volatility;
+//! - each month, the value evolves according to a log-normal distribution, with a
+//!   common "market" factor so that risky assets fall together;
+//! - monthly contributions are added at the start of the month, and can be
+//!   increased every year;
+//! - at the horizon, the after-tax value if everything were withdrawn is
+//!   estimated, under French taxation in force in 2026.
 //!
-//! Tout est en euros courants ; la valeur « réelle » est déflatée par l'inflation.
+//! Everything is in nominal euros; the "real" value is deflated by inflation.
 
 use std::collections::BTreeMap;
 
@@ -19,22 +19,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{AccountKind, Cents};
 
-/// Hypothèses de rendement pour un type d'enveloppe.
+/// Return assumptions for a wrapper type.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Assumption {
-    /// Rendement annuel moyen attendu (0.05 = 5 %).
+    /// Expected mean annual return (0.05 = 5%).
     pub annual_return: f64,
-    /// Volatilité annuelle (écart-type, 0.15 = 15 %).
+    /// Annual volatility (standard deviation, 0.15 = 15%).
     pub volatility: f64,
 }
 
-/// Taux réglementés en vigueur (Livret A et LDDS au 1er août 2026).
+/// Regulated rates in force (Livret A and LDDS as of 1 August 2026).
 pub const LIVRET_A_RATE: f64 = 0.017;
 pub const LEP_RATE: f64 = 0.025;
 pub const RATES_AS_OF: &str = "2026-08-01";
 
-/// Hypothèses par défaut, prudentes et modifiables. Rendements avant frais du
-/// compte (les frais saisis dans les indicateurs sont déduits ensuite).
+/// Default assumptions, conservative and editable. Returns before account fees
+/// (fees entered in the indicators are deducted afterwards).
 pub fn default_assumption(kind: AccountKind) -> Assumption {
     let (r, v) = match kind {
         AccountKind::CompteCourant | AccountKind::Credit | AccountKind::Autre => (0.0, 0.0),
@@ -60,9 +60,9 @@ pub fn default_assumption(kind: AccountKind) -> Assumption {
     }
 }
 
-/// Taux brut d'un PEL, fixé à l'ouverture pour toute sa durée.
+/// Gross rate of a PEL, fixed at opening for its whole life.
 pub fn pel_rate(opened_on: NaiveDate) -> f64 {
-    let d = |y, m| NaiveDate::from_ymd_opt(y, m, 1).expect("date valide");
+    let d = |y, m| NaiveDate::from_ymd_opt(y, m, 1).expect("valid date");
     match opened_on {
         o if o >= d(2026, 1) => 0.02,
         o if o >= d(2025, 1) => 0.0175,
@@ -76,21 +76,21 @@ pub fn pel_rate(opened_on: NaiveDate) -> f64 {
     }
 }
 
-/// Livrets dont le taux suit l'inflation (formule de la Banque de France) quand
-/// l'utilisateur ne l'a pas fixé lui-même.
+/// Livrets whose rate follows inflation (Banque de France formula) when the user
+/// hasn't set it themselves.
 fn indexed_rate(kind: AccountKind, inflation: f64) -> Option<f64> {
-    // Formule simplifiée : inflation − 0,3 point (1,7 % pour 2 %), plancher 0,5 %.
+    // Simplified formula: inflation − 0.3 point (1.7% for 2%), floor 0.5%.
     let livret_a = (inflation - 0.003).max(0.005);
     match kind {
         AccountKind::LivretA | AccountKind::Ldds | AccountKind::LivretJeune => Some(livret_a),
-        // Règle du LEP : Livret A + 0,5 point, au moins l'inflation (les 2,5 % actuels sont une dérogation).
+        // LEP rule: Livret A + 0.5 point, at least inflation (the current 2.5% is a derogation).
         AccountKind::Lep => Some((livret_a + 0.005).max(inflation)),
         AccountKind::Cel => Some(((livret_a * 2.0 / 3.0) * 400.0).round() / 400.0),
         _ => None,
     }
 }
 
-/// Hypothèse retenue pour un scénario : saisie de l'utilisateur, sinon défaut (indexé).
+/// Assumption used for a scenario: the user's input, otherwise the (indexed) default.
 pub fn assumption_for(kind: AccountKind, scenario: &Scenario) -> Assumption {
     if let Some(a) = scenario.assumptions.get(&kind) {
         return *a;
@@ -102,7 +102,7 @@ pub fn assumption_for(kind: AccountKind, scenario: &Scenario) -> Assumption {
     a
 }
 
-/// Sensibilité au facteur « marché » commun (0 = indépendant, 1 = suit le marché).
+/// Sensitivity to the common "market" factor (0 = independent, 1 = follows the market).
 fn market_loading(kind: AccountKind) -> f64 {
     match kind {
         AccountKind::Pea | AccountKind::Cto => 0.9,
@@ -115,37 +115,37 @@ fn market_loading(kind: AccountKind) -> f64 {
     }
 }
 
-/// Plafond de versement (hors intérêts) au-delà duquel les versements sont redirigés.
+/// Deposit ceiling (excluding interest) beyond which contributions are redirected.
 pub fn deposit_ceiling_cents(kind: AccountKind) -> Option<Cents> {
     crate::finance::ceiling_cents(kind)
 }
 
-/// Ce qu'il faut savoir d'une enveloppe au moment de tout retirer.
+/// What needs to be known about a wrapper when withdrawing everything.
 #[derive(Debug, Clone, Copy)]
 pub struct Exit {
-    /// Valeur retirée.
+    /// Value withdrawn.
     pub value: f64,
-    /// Versements (base fiscale).
+    /// Contributions (tax basis).
     pub basis: f64,
-    /// Ancienneté de l'enveloppe au moment du retrait, en années.
+    /// Age of the wrapper at withdrawal, in years.
     pub held_years: f64,
-    /// Tranche marginale d'imposition au moment du retrait (PER).
+    /// Marginal tax bracket at withdrawal (PER).
     pub tmi: f64,
-    /// Versements PER déduits du revenu imposable.
+    /// PER contributions deducted from taxable income.
     pub per_deducted: bool,
-    /// Couple marié ou pacsé : abattement de l'assurance vie doublé (9 200 €).
+    /// Married or PACS couple: life insurance allowance doubled (€9,200).
     pub couple: bool,
 }
 
-const PS_2026: f64 = 0.186; // prélèvements sociaux (CSG relevée en 2026)
-const PS_172: f64 = 0.172; // assurance vie, PEL, CEL : restent à 17,2 %
+const PS_2026: f64 = 0.186; // social levies (CSG raised in 2026)
+const PS_172: f64 = 0.172; // life insurance, PEL, CEL: stay at 17.2%
 const IR_FLAT: f64 = 0.128;
-const PFU_2026: f64 = IR_FLAT + PS_2026; // 31,4 %
+const PFU_2026: f64 = IR_FLAT + PS_2026; // 31.4%
 
-/// Fiscalité à la sortie (2026) si tout est retiré.
+/// Exit taxation (2026) if everything is withdrawn.
 pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
     let gain = e.value - e.basis;
-    // PER : les versements déduits sont réintégrés au barème, même sans plus-value.
+    // PER: deducted contributions are added back at the income tax scale, even without a gain.
     let per_capital = if kind == AccountKind::Per && e.per_deducted {
         e.basis.max(0.0) * e.tmi
     } else {
@@ -165,12 +165,12 @@ pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
         AccountKind::Cto | AccountKind::Crypto | AccountKind::AutreLivret => gain * PFU_2026,
         AccountKind::Per => per_capital + gain * PFU_2026,
         AccountKind::EpargneSalariale => gain * PS_2026,
-        // Plans ouverts depuis 2018 : flat tax avec prélèvements à 17,2 %.
+        // Plans opened since 2018: flat tax with levies at 17.2%.
         AccountKind::Pel | AccountKind::Cel => gain * (IR_FLAT + PS_172),
         AccountKind::AssuranceVie => {
             if e.held_years >= 8.0 {
-                // 7,5 % sur la part des gains liée aux 150 000 premiers euros de primes,
-                // 12,8 % au-delà ; abattement de 4 600 € (9 200 € pour un couple marié ou pacsé).
+                // 7.5% on the share of gains tied to the first €150,000 of premiums,
+                // 12.8% above; €4,600 allowance (€9,200 for a married or PACS couple).
                 let share_low = if e.basis > 0.0 {
                     (150_000_00.0 / e.basis).min(1.0)
                 } else {
@@ -184,68 +184,68 @@ pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
             }
         }
         AccountKind::Metaux => {
-            // Taxe forfaitaire de 11,5 % du prix, ou régime des plus-values (36,2 %,
-            // abattement de 5 %/an après 2 ans) s'il est plus favorable.
+            // Flat tax of 11.5% of the price, or the capital gains regime (36.2%,
+            // 5%/year allowance after 2 years) if more favourable.
             let abatement = ((e.held_years.floor() - 2.0) * 0.05).clamp(0.0, 1.0);
             (e.value * 0.115).min(gain * 0.362 * (1.0 - abatement))
         }
-        // Parts de SCPI détenues en direct : plus-values immobilières (19 % et
-        // 17,2 %, abattements pour durée de détention).
+        // SCPI shares held directly: real estate capital gains (19% and 17.2%,
+        // holding-period allowances).
         AccountKind::Scpi => {
             crate::realestate::gain_tax_cents(gain, e.held_years.max(0.0).floor() as u32)
         }
-        // Livrets réglementés exonérés ; immobilier : résidence principale supposée.
+        // Regulated savings accounts exempt; real estate: main residence assumed.
         _ => 0.0,
     }
 }
 
-/// Scénario défini par l'utilisateur.
+/// User-defined scenario.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Scenario {
     pub id: String,
     pub name: String,
     pub horizon_years: u32,
-    /// Inflation annuelle (0.02 = 2 %) : l'hypothèse générale, réglée dans les
-    /// Projections. Depuis la v0.56, un scénario ne garde plus la sienne.
+    /// Annual inflation (0.02 = 2%): the general assumption, set in Projections.
+    /// Since v0.56, a scenario no longer keeps its own.
     pub inflation: f64,
-    /// Ancienne inflation propre au scénario (remise à faux au chargement depuis la v0.56).
+    /// Former scenario-specific inflation (reset to false on load since v0.56).
     #[serde(default)]
     pub inflation_custom: bool,
-    /// Versements mensuels par type d'enveloppe, en centimes.
+    /// Monthly contributions per wrapper type, in cents.
     #[serde(default)]
     pub monthly: BTreeMap<AccountKind, Cents>,
-    /// Revalorisation annuelle des versements (0.02 = +2 %/an).
+    /// Annual increase of contributions (0.02 = +2%/year).
     #[serde(default)]
     pub contribution_growth: f64,
-    /// Hypothèses modifiées par l'utilisateur.
+    /// Assumptions modified by the user.
     #[serde(default)]
     pub assumptions: BTreeMap<AccountKind, Assumption>,
-    /// Objectif de patrimoine en euros d'aujourd'hui, en centimes.
+    /// Net worth goal in today's euros, in cents.
     #[serde(default)]
     pub goal_cents: Option<Cents>,
-    /// Tranche marginale d'imposition à la sortie du PER (0.11 = 11 %).
+    /// Marginal tax bracket on PER exit (0.11 = 11%).
     #[serde(default = "default_tmi")]
     pub per_tmi: f64,
-    /// Versements PER déduits du revenu (cas le plus courant).
+    /// PER contributions deducted from income (the most common case).
     #[serde(default = "yes")]
     pub per_deducted: bool,
-    /// Foyer marié ou pacsé (abattement de l'assurance vie à 9 200 €) : fixé
-    /// par l'application d'après le statut du couple, pas par l'écran.
+    /// Married or PACS household (life insurance allowance of €9,200): set by the
+    /// app from the couple's status, not by the screen.
     #[serde(default)]
     pub couple: bool,
-    /// Enveloppe qui reçoit les versements une fois un plafond atteint.
+    /// Wrapper that receives contributions once a ceiling is reached.
     #[serde(default = "default_overflow")]
     pub overflow_kind: AccountKind,
-    /// Âge supposé du décès de l'usufruitier d'un bien démembré : la
-    /// nue-propriété devient alors pleine propriété.
+    /// Assumed age at death of the usufructuary of a dismembered asset: the bare
+    /// ownership then becomes full ownership.
     #[serde(default = "default_usufruct_end_age")]
     pub usufruct_end_age: u32,
 }
 
-/// Espérance de vie à 65 ans en France (Insee 2023 : 19,7 ans pour les hommes,
-/// 23,4 pour les femmes), arrondie : décès supposé vers 87 ans.
+/// Life expectancy at 65 in France (Insee 2023: 19.7 years for men, 23.4 for
+/// women), rounded: death assumed around 87.
 pub const DEFAULT_USUFRUCT_END_AGE: u32 = 87;
-/// Au-delà de l'âge supposé, on laisse encore quelques années à l'usufruitier.
+/// Past the assumed age, the usufructuary is still given a few more years.
 const MIN_REMAINING_YEARS: f64 = 5.0;
 
 fn default_usufruct_end_age() -> u32 {
@@ -262,28 +262,28 @@ fn default_overflow() -> AccountKind {
     AccountKind::AssuranceVie
 }
 
-/// Situation de départ d'un compte.
+/// Starting position of an account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Position {
     pub kind: AccountKind,
-    /// Valeur actuelle (bien immobilier : valeur brute, avant crédit).
+    /// Current value (property: gross value, before the loan).
     pub value_cents: Cents,
-    /// Versé connu ; à défaut la valeur actuelle sert de base fiscale.
+    /// Known amount invested; otherwise the current value is used as the tax basis.
     pub invested_cents: Option<Cents>,
-    /// Ancienneté du compte aujourd'hui, en années (fiscalité PEA / assurance vie).
+    /// Age of the account today, in years (PEA / life insurance taxation).
     #[serde(default)]
     pub age_years: Option<f64>,
-    /// Frais annuels déduits du rendement (0.0075 = 0,75 %/an).
+    /// Annual fees deducted from the return (0.0075 = 0.75%/year).
     #[serde(default)]
     pub annual_fee: f64,
-    /// Capital restant dû des crédits adossés, à chaque anniversaire (indice 0 = aujourd'hui).
+    /// Outstanding principal of attached loans, at each anniversary (index 0 = today).
     #[serde(default)]
     pub debt_by_year: Vec<Cents>,
-    /// Taux propre au compte (PEL : fixé à l'ouverture), sauf hypothèse saisie dans le scénario.
+    /// Account-specific rate (PEL: fixed at opening), unless an assumption is entered in the scenario.
     #[serde(default)]
     pub fixed_rate: Option<f64>,
-    /// Bien démembré : évolution de la part détenue (nue-propriété qui grandit
-    /// avec l'âge de l'usufruitier, puis pleine propriété à son décès).
+    /// Dismembered asset: evolution of the share held (bare ownership growing with
+    /// the usufructuary's age, then full ownership on their death).
     #[serde(default)]
     pub share_outlook: Option<crate::people::ShareOutlook>,
 }
@@ -302,7 +302,7 @@ impl Position {
         }
     }
 
-    /// Multiplicateur de la part détenue à chaque année (1 aujourd'hui).
+    /// Multiplier of the share held for each year (1 today).
     fn share_factors(&self, years: usize, end_age: u32) -> Option<Vec<f64>> {
         let o = self.share_outlook.as_ref()?;
         let now = *o.by_year.first()?;
@@ -333,14 +333,14 @@ impl Position {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct YearPoint {
     pub year: u32,
-    /// Percentiles 10, 25, 50, 75, 90 du patrimoine, en euros courants.
+    /// Net worth percentiles 10, 25, 50, 75, 90, in nominal euros.
     pub nominal: [Cents; 5],
-    /// Mêmes percentiles en euros d'aujourd'hui.
+    /// Same percentiles in today's euros.
     pub real: [Cents; 5],
-    /// Trajectoire « moyenne » sans aléa (rendements attendus).
+    /// "Average" path without randomness (expected returns).
     pub expected_nominal: Cents,
     pub expected_real: Cents,
-    /// Cumul du patrimoine de départ et des versements.
+    /// Cumulative starting net worth and contributions.
     pub contributed: Cents,
 }
 
@@ -349,17 +349,17 @@ pub struct KindOutcome {
     pub kind: AccountKind,
     pub start_cents: Cents,
     pub contributed_cents: Cents,
-    /// Médiane à l'horizon, en euros courants (net du crédit restant pour l'immobilier).
+    /// Median at the horizon, in nominal euros (net of the remaining loan for real estate).
     pub median_cents: Cents,
-    /// Impôt estimé sur la médiane si tout est retiré.
+    /// Estimated tax on the median if everything is withdrawn.
     pub tax_cents: Cents,
-    /// Rendement annuel retenu, frais déduits.
+    /// Annual return used, net of fees.
     pub net_return: f64,
-    /// Frais annuels déduits.
+    /// Annual fees deducted.
     pub annual_fee: f64,
-    /// Année où le plafond de versement est atteint, s'il l'est.
+    /// Year in which the deposit ceiling is reached, if it is.
     pub ceiling_year: Option<u32>,
-    /// Versements redirigés vers l'enveloppe de débordement, en centimes.
+    /// Contributions redirected to the overflow wrapper, in cents.
     pub redirected_cents: Cents,
 }
 
@@ -367,17 +367,17 @@ pub struct KindOutcome {
 pub struct Projection {
     pub years: Vec<YearPoint>,
     pub by_kind: Vec<KindOutcome>,
-    /// Médiane nette d'impôts à l'horizon, euros courants et d'aujourd'hui.
+    /// After-tax median at the horizon, in nominal and today's euros.
     pub median_after_tax_nominal: Cents,
     pub median_after_tax_real: Cents,
-    /// Probabilité d'atteindre l'objectif (en euros d'aujourd'hui) à l'horizon.
+    /// Probability of reaching the goal (in today's euros) at the horizon.
     pub goal_probability: Option<f64>,
-    /// Première année où la médiane (euros d'aujourd'hui) dépasse l'objectif.
+    /// First year in which the median (today's euros) exceeds the goal.
     pub goal_year: Option<u32>,
     pub paths: u32,
 }
 
-/// Générateur pseudo-aléatoire déterministe (xoshiro256**) : mêmes entrées, mêmes courbes.
+/// Deterministic pseudo-random generator (xoshiro256**): same inputs, same curves.
 struct Rng([u64; 4]);
 
 impl Rng {
@@ -410,7 +410,7 @@ impl Rng {
         ((self.next_u64() >> 11) as f64 + 0.5) / (1u64 << 53) as f64
     }
 
-    /// Loi normale centrée réduite (Box-Muller).
+    /// Standard normal distribution (Box-Muller).
     fn normal(&mut self) -> f64 {
         let (u1, u2) = (self.uniform(), self.uniform());
         (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
@@ -428,14 +428,14 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
 
 const PCTS: [f64; 5] = [0.10, 0.25, 0.50, 0.75, 0.90];
 
-#[allow(clippy::needless_range_loop)] // indices mois / enveloppe partagés entre plusieurs tableaux
+#[allow(clippy::needless_range_loop)] // month / wrapper indices shared across several arrays
 pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Projection {
     let years = scenario.horizon_years.clamp(1, 60) as usize;
     let months = years * 12;
     let paths = paths.clamp(1, 20_000) as usize;
 
-    // Enveloppes à simuler : celles détenues, celles qui reçoivent des versements,
-    // et l'enveloppe de débordement si un plafond peut être atteint.
+    // Wrappers to simulate: those held, those receiving contributions, and the
+    // overflow wrapper if a ceiling can be reached.
     let funded = |k: &AccountKind| scenario.monthly.get(k).is_some_and(|c| *c > 0);
     let mut kinds: Vec<AccountKind> = positions
         .iter()
@@ -451,7 +451,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     }
     kinds.sort();
     kinds.dedup();
-    // Un bien démembré a sa propre poche : sa part évolue indépendamment.
+    // A dismembered asset has its own pocket: its share evolves independently.
     let factors: Vec<Option<Vec<f64>>> = positions
         .iter()
         .map(|p| p.share_factors(years, scenario.usufruct_end_age))
@@ -466,9 +466,9 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
 
     struct Pocket {
         kind: AccountKind,
-        /// Multiplicateur de part, par année ; vide = constant.
+        /// Share multiplier, per year; empty = constant.
         factor: Vec<f64>,
-        /// Poche principale du type (reçoit les versements).
+        /// Main pocket of the type (receives contributions).
         main: bool,
         start: f64,
         basis: f64,
@@ -513,7 +513,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                     0.0
                 }
             };
-            // Ancienneté inconnue : on suppose le compte ouvert aujourd'hui (prudent).
+            // Unknown age: assume the account was opened today (conservative).
             let age = weighted(&|p| p.age_years.unwrap_or(0.0));
             let fee = if weight > 0.0 {
                 weighted(&|p| p.annual_fee)
@@ -535,7 +535,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
             };
             let net_return = (gross - fee).max(-0.99);
             let sigma_m = a.volatility / 12f64.sqrt();
-            // Espérance annuelle = net_return  =>  dérive log mensuelle corrigée de la variance.
+            // Annual expectation = net_return  =>  monthly log drift corrected for variance.
             let drift = (1.0 + net_return).ln() / 12.0 - sigma_m * sigma_m / 2.0;
             Pocket {
                 kind,
@@ -555,13 +555,13 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         })
         .collect();
 
-    // Calendrier des versements (déterministe), plafonds appliqués : l'excédent
-    // part vers l'enveloppe de débordement.
+    // Contribution schedule (deterministic), with ceilings applied: the excess goes
+    // to the overflow wrapper.
     let growth = 1.0 + scenario.contribution_growth;
     let overflow = pockets
         .iter()
         .position(|p| p.main && p.kind == scenario.overflow_kind);
-    // Saut de part d'une poche démembrée au passage de l'année `y`.
+    // Share jump of a dismembered pocket when moving into year `y`.
     let step = |p: &Pocket, y: usize| -> f64 {
         match (p.factor.get(y - 1), p.factor.get(y)) {
             (Some(a), Some(b)) if *a > 0.0 => b / a,
@@ -603,7 +603,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     let debt_total = |y: usize| pockets.iter().map(|p| p.debt[y]).sum::<f64>();
     let deflator = |m: usize| (1.0 + scenario.inflation).powf(m as f64 / 12.0);
 
-    // Trajectoire attendue et versements cumulés (déterministes).
+    // Expected path and cumulative contributions (deterministic).
     let mut expected = vec![0.0f64; years + 1];
     let mut contributed = vec![0.0f64; years + 1];
     {
@@ -622,15 +622,15 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                     *v *= step(p, y);
                 }
                 expected[y] = vals.iter().sum::<f64>() - debt_total(y);
-                // Le capital remboursé chaque année est de l'épargne.
+                // Principal repaid each year counts as savings.
                 contributed[y] = cum + debt_total(0) - debt_total(y);
             }
         }
     }
 
-    // Monte-Carlo : totaux annuels, valeurs finales par enveloppe, et net d'impôts
-    // calculé trajectoire par trajectoire.
-    // La part gagnée par une nue-propriété n'est pas une plus-value : la base suit.
+    // Monte Carlo: annual totals, final values per wrapper, and after-tax value
+    // computed path by path.
+    // The share gained by a bare ownership is not a capital gain: the basis follows.
     let exit = |p: &Pocket, i: usize, value: f64| Exit {
         value,
         basis: p.basis * p.factor.get(years).copied().unwrap_or(1.0) + kind_contrib[i],
@@ -679,7 +679,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         }
     }
 
-    // Probabilité d'atteindre l'objectif (euros d'aujourd'hui) à l'horizon, sur les trajectoires.
+    // Probability of reaching the goal (today's euros) at the horizon, across paths.
     let goal_probability = scenario.goal_cents.filter(|g| *g > 0).map(|goal| {
         let d = deflator(months);
         totals[years]
@@ -726,7 +726,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
             }
         })
         .fold(Vec::<KindOutcome>::new(), |mut acc, o| {
-            // une poche démembrée rejoint la ligne de son type
+            // a dismembered pocket joins the line of its type
             match acc.iter_mut().find(|a| a.kind == o.kind) {
                 Some(a) => {
                     a.start_cents += o.start_cents;
@@ -803,7 +803,7 @@ mod tests {
 
     #[test]
     fn riskless_savings_compound_exactly() {
-        // Livret à 1,5 % sans volatilité : toutes les trajectoires sont identiques.
+        // Livret at 1.5% with no volatility: all paths are identical.
         let mut s = scenario(10);
         s.assumptions.insert(
             AccountKind::LivretA,
@@ -831,11 +831,11 @@ mod tests {
         s.inflation = 0.02;
         s.contribution_growth = 0.10;
         let p = project(&[], &s, 50);
-        // 12×100 + 12×110 + 12×121 + 12×133,1 + 12×146,41 = 7 326,12 €
+        // 12×100 + 12×110 + 12×121 + 12×133.1 + 12×146.41 = €7,326.12
         assert_eq!(p.years[5].contributed, 7_326_12);
         assert_eq!(
             p.years[5].nominal[2], 7_326_12,
-            "pas de rendement sur un compte courant"
+            "no return on a current account"
         );
         let real = 7_326_12.0 / 1.02f64.powi(5);
         assert!((p.years[5].real[2] as f64 - real).abs() < 2.0);
@@ -847,7 +847,7 @@ mod tests {
         let last = &p.years[20];
         let expected = 100_000_00.0 * 1.07f64.powi(20);
         assert!((last.expected_nominal as f64 - expected).abs() < 100.0);
-        // Médiane sous l'espérance (loi log-normale), dispersion large.
+        // Median below the expectation (log-normal distribution), wide spread.
         assert!((last.nominal[2] as f64) < expected);
         assert!((last.nominal[2] as f64) > expected * 0.6);
         assert!(last.nominal[0] < last.nominal[2] && last.nominal[2] < last.nominal[4]);
@@ -871,7 +871,7 @@ mod tests {
             t(AccountKind::LivretA, exit(2_000_00.0, 1_000_00.0, 10.0)),
             0.0
         );
-        // PEA : 18,6 % après 5 ans, flat tax avant
+        // PEA: 18.6% after 5 years, flat tax before
         assert!(
             (t(AccountKind::Pea, exit(20_000_00.0, 10_000_00.0, 6.0)) - 1_860_00.0).abs() < 1e-6
         );
@@ -881,19 +881,19 @@ mod tests {
         assert!(
             (t(AccountKind::Cto, exit(20_000_00.0, 10_000_00.0, 1.0)) - 3_140_00.0).abs() < 1e-6
         );
-        // AV après 8 ans : 17,2 % sur tout + 7,5 % au-delà de 4 600 €
+        // Life insurance after 8 years: 17.2% on everything + 7.5% above €4,600
         let av = t(
             AccountKind::AssuranceVie,
             exit(20_000_00.0, 10_000_00.0, 9.0),
         );
         assert!((av - (1_720_00.0 + 405_00.0)).abs() < 1e-6);
-        // AV avant 8 ans : 12,8 % + 17,2 %
+        // Life insurance before 8 years: 12.8% + 17.2%
         let av = t(
             AccountKind::AssuranceVie,
             exit(20_000_00.0, 10_000_00.0, 2.0),
         );
         assert!((av - 3_000_00.0).abs() < 1e-6);
-        // AV au-delà de 150 000 € de primes : 12,8 % sur la part correspondante
+        // Life insurance above €150,000 of premiums: 12.8% on the corresponding share
         let av = t(
             AccountKind::AssuranceVie,
             exit(400_000_00.0, 300_000_00.0, 10.0),
@@ -901,7 +901,7 @@ mod tests {
         let gain = 100_000_00.0;
         let expected = gain * 0.172 + (gain - 4_600_00.0) * (0.075 * 0.5 + 0.128 * 0.5);
         assert!((av - expected).abs() < 1e-3);
-        // PEL (depuis 2018) : 30 % ; livret bancaire : 31,4 %
+        // PEL (since 2018): 30%; bank savings account: 31.4%
         assert!((t(AccountKind::Pel, exit(11_000_00.0, 10_000_00.0, 4.0)) - 300_00.0).abs() < 1e-6);
         assert!(
             (t(
@@ -911,27 +911,27 @@ mod tests {
                 .abs()
                 < 1e-6
         );
-        // PER : versements déduits au barème (TMI 11 %) + flat tax sur les gains
+        // PER: deducted contributions at the scale (11% bracket) + flat tax on gains
         let per = t(AccountKind::Per, exit(15_000_00.0, 10_000_00.0, 20.0));
         assert!((per - (1_100_00.0 + 1_570_00.0)).abs() < 1e-6);
         let mut e = exit(15_000_00.0, 10_000_00.0, 20.0);
         e.per_deducted = false;
         assert!((t(AccountKind::Per, e) - 1_570_00.0).abs() < 1e-6);
-        // Or : forfait 11,5 % du prix ou plus-value abattue, le moins cher
+        // Gold: flat 11.5% of the price or reduced capital gain, whichever is cheaper
         let gold = t(AccountKind::Metaux, exit(10_000_00.0, 9_000_00.0, 1.0));
         assert!((gold - 362_00.0).abs() < 1e-6);
         assert_eq!(t(AccountKind::Cto, exit(9_000_00.0, 10_000_00.0, 1.0)), 0.0);
     }
 
     #[test]
-    fn abattement_assurance_vie_du_couple_et_sortie_de_scpi() {
+    fn couple_life_insurance_allowance_and_scpi_exit() {
         let t = exit_tax_cents;
-        // Couple marié ou pacsé : 17,2 % sur tout + 7,5 % au-delà de 9 200 €
+        // Married or PACS couple: 17.2% on everything + 7.5% above €9,200
         let mut e = exit(20_000_00.0, 10_000_00.0, 9.0);
         e.couple = true;
         assert!((t(AccountKind::AssuranceVie, e) - (1_720_00.0 + 60_00.0)).abs() < 1e-6);
-        // SCPI : 50 000 € investis, 60 000 € au bout de 6 ans ; abattements de
-        // 6 % (impôt) et 1,65 % (prélèvements sociaux) : 19 % × 9 400 + 17,2 % × 9 835
+        // SCPI: €50,000 invested, €60,000 after 6 years; allowances of 6% (income
+        // tax) and 1.65% (social levies): 19% × 9,400 + 17.2% × 9,835
         let scpi = t(AccountKind::Scpi, exit(60_000_00.0, 50_000_00.0, 6.0));
         assert!((scpi - (1_786_00.0 + 1_691_62.0)).abs() < 1_00.0, "{scpi}");
         assert_eq!(
@@ -975,7 +975,7 @@ mod tests {
             .iter()
             .find(|k| k.kind == AccountKind::LivretA)
             .unwrap();
-        // 2 950 € de place, puis tout part vers l'assurance vie
+        // €2,950 of room, then everything goes to life insurance
         assert_eq!(la.contributed_cents, 2_950_00);
         assert_eq!(la.ceiling_year, Some(1));
         assert_eq!(la.redirected_cents, 24_000_00 - 2_950_00);
@@ -1016,7 +1016,7 @@ mod tests {
             },
         );
         s.monthly.insert(AccountKind::Immobilier, 0);
-        let mut maison = pos(AccountKind::Immobilier, 120_000_00); // 30 % de 400 000 €
+        let mut house = pos(AccountKind::Immobilier, 120_000_00); // 30% of €400,000
         let mut by_year = vec![0.30; 26];
         for (y, v) in by_year.iter_mut().enumerate() {
             if y >= 3 {
@@ -1026,22 +1026,22 @@ mod tests {
                 *v = 0.40;
             }
         }
-        maison.share_outlook = Some(crate::people::ShareOutlook {
+        house.share_outlook = Some(crate::people::ShareOutlook {
             by_year,
             after_reunion: 0.5,
             usufructuary_age: Some(68.7),
         });
         let other = pos(AccountKind::Immobilier, 100_000_00);
-        let pr = project(&[maison, other], &s, 50);
+        let pr = project(&[house, other], &s, 50);
         let at = |y: usize| pr.years[y].expected_nominal;
         assert_eq!(at(0), 220_000_00);
-        assert_eq!(at(3), 240_000_00); // 71 ans : 35 %
-        assert_eq!(at(13), 260_000_00); // 81 ans : 40 %
-        // décès supposé à 87 ans : dans 19 ans, pleine propriété (50 %)
+        assert_eq!(at(3), 240_000_00); // 71 years old: 35%
+        assert_eq!(at(13), 260_000_00); // 81 years old: 40%
+        // death assumed at 87: in 19 years, full ownership (50%)
         assert_eq!(at(18), 260_000_00);
         assert_eq!(at(19), 300_000_00);
         assert_eq!(pr.years[19].nominal[2], 300_000_00);
-        // une seule ligne immobilier, et pas d'impôt sur la part gagnée
+        // a single real estate line, and no tax on the share gained
         assert_eq!(
             pr.by_kind
                 .iter()
@@ -1049,14 +1049,14 @@ mod tests {
                 .count(),
             1
         );
-        let immo = pr
+        let real_estate = pr
             .by_kind
             .iter()
             .find(|k| k.kind == AccountKind::Immobilier)
             .unwrap();
-        assert_eq!(immo.median_cents, 300_000_00);
-        assert_eq!(immo.tax_cents, 0);
-        // un scénario plus prudent : décès à 95 ans
+        assert_eq!(real_estate.median_cents, 300_000_00);
+        assert_eq!(real_estate.tax_cents, 0);
+        // a more conservative scenario: death at 95
         s.usufruct_end_age = 95;
         let pr = project(&[pr_pos()], &s, 10);
         assert_eq!(pr.years[19].expected_nominal, 160_000_00);
@@ -1091,7 +1091,7 @@ mod tests {
         let p = project(&[home], &s, 10);
         assert_eq!(p.years[0].nominal[2], 100_000_00);
         assert_eq!(p.years[2].nominal[2], 120_000_00);
-        // le capital remboursé compte comme de l'épargne
+        // principal repaid counts as savings
         assert_eq!(p.years[2].contributed, 120_000_00);
         assert_eq!(p.by_kind[0].median_cents, 120_000_00);
     }
@@ -1122,7 +1122,7 @@ mod tests {
         let mut cto = pos(AccountKind::Cto, 15_000_00);
         cto.invested_cents = Some(10_000_00);
         let p = project(&[cto], &s, 10);
-        // plus-value latente de 5 000 € taxée à 31,4 %
+        // €5,000 unrealized gain taxed at 31.4%
         assert_eq!(p.by_kind[0].tax_cents, 1_570_00);
         assert_eq!(p.median_after_tax_nominal, 15_000_00 - 1_570_00);
     }
@@ -1134,7 +1134,7 @@ mod tests {
         s.goal_cents = Some(30_000_00);
         let p = project(&[pos(AccountKind::CompteCourant, 10_000_00)], &s, 100);
         assert_eq!(p.goal_probability, Some(1.0));
-        // 10 000 + 6 000/an (+ intérêts) : 30 000 € dépassés pendant la 4e année
+        // 10,000 + 6,000/year (+ interest): €30,000 exceeded during the 4th year
         assert_eq!(p.goal_year, Some(4));
         s.goal_cents = Some(1_000_000_00);
         let p = project(&[pos(AccountKind::CompteCourant, 10_000_00)], &s, 100);

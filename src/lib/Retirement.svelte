@@ -1,9 +1,9 @@
 <script lang="ts">
   import DateField from "./DateField.svelte";
-  // Objectifs › Ma retraite : la retraite obligatoire de chaque adulte du foyer.
-  // Ce qui est acquis (relevé de carrière, bulletins), ce qui le sera, et la
-  // pension selon l'âge de départ. C'est la source unique des pensions : le plan
-  // d'épargne (indépendance financière) et les projections la reprennent.
+  // Objectifs › Ma retraite: the mandatory pension of each adult in the household.
+  // What is already accrued (relevé de carrière / career statement, payslips), what will be, and the
+  // pension depending on retirement age. It is the single source for pensions: the savings
+  // plan (financial independence) and the projections reuse it.
   import { onMount } from "svelte";
   import Tabs from "./Tabs.svelte";
   import Help from "./Help.svelte";
@@ -98,7 +98,7 @@
     if (seen++ > 0) load();
   });
 
-  // Enregistrement à la frappe, puis estimation recalculée.
+  // Saved as you type, then the estimate is recomputed.
   let timer: ReturnType<typeof setTimeout> | undefined;
   function changed() {
     if (!rec) return;
@@ -123,10 +123,10 @@
     }, 350);
   }
 
-  // ------------------------------------------------------------ import du relevé
+  // ------------------------------------------------------------ statement import
 
-  // Lecture (OCR comprise) hors de l'écran : on peut changer de page, le relevé lu
-  // est gardé en brouillon et retrouvé ici.
+  // Reading (OCR included) happens off-screen: you can change pages, the statement read
+  // is kept as a draft and found again here.
   const job = $derived(imports.jobs.find((j) => j.kind.startsWith("retirement-import:")));
   $effect(() => {
     reading = job?.phase === "lecture";
@@ -191,7 +191,7 @@
     imported?.draft.birth_date && current?.person.birth_date && imported.draft.birth_date !== current.person.birth_date,
   );
 
-  // ------------------------------------------------------------ affichage
+  // ------------------------------------------------------------ display
 
   const ageLabel = (m: number) => {
     const y = Math.floor(m / 12);
@@ -231,7 +231,7 @@
     changed();
   }
 
-  // Champs numériques : la saisie est lue à la validation (Entrée ou sortie du champ).
+  // Numeric fields: the input is read on commit (Enter or leaving the field).
   function setInt(key: "quarters" | "career_start_year" | "children", v: string) {
     if (!rec) return;
     const n = v.trim() === "" ? null : Number.parseInt(v.replace(/\s/g, ""), 10);
@@ -264,10 +264,10 @@
     rec.official = [...rec.official, { age_months: (est?.legal_age_months ?? 64 * 12), monthly_cents: 0, gross: true }];
   }
 
-  // ------------------------------------------------------------ retraité
+  // ------------------------------------------------------------ retiree
 
-  // « Touches-tu déjà ta retraite ? » : posée dès 62 ans quand rien n'est saisi,
-  // pour ne pas parler d'estimation et de relevé de carrière à un retraité.
+  // "Touches-tu déjà ta retraite ?" (are you already drawing your pension?): asked from age 62 when nothing is entered,
+  // so as not to talk about estimates and career statements to a retiree.
   function answerRetired(yes: boolean) {
     if (!rec || !current) return;
     if (yes) rec.status = "retraite";
@@ -276,15 +276,15 @@
     changed();
   }
 
-  // La pension d'un retraité vit dans le budget (ligne « Pension, retraite ») :
-  // la saisir ici l'y inscrit, pour l'impôt, le reste à vivre et le plan.
+  // A retiree's pension lives in the budget ("Pension, retraite" line):
+  // entering it here records it there, for tax, disposable income and the plan.
   let pensionInput: HTMLInputElement | undefined = $state();
   let pensionSaving = $state(false);
   async function savePension(cents: number | null) {
     if (!rec || cents === null || pensionSaving) return;
     pensionSaving = true;
     try {
-      // La situation choisie doit être enregistrée avant de recharger.
+      // The chosen situation must be saved before reloading.
       clearTimeout(timer);
       await api.saveRetirementRecord(JSON.parse(JSON.stringify(rec)) as RetirementRecord);
       await api.setBudgetPension(rec.person_id, cents);
@@ -342,7 +342,7 @@
           </div>
         </section>
       {/if}
-      <!-- Pension estimée -->
+      <!-- Estimated pension -->
       <section class="card hero">
         <div class="hero-head">
           <div>
@@ -392,7 +392,7 @@
 
       {#if readError}<p class="field-warn">{readError}</p>{/if}
 
-      <!-- Vérification d'un relevé importé -->
+      <!-- Review of an imported statement -->
       {#if imported}
         {@const d = imported.draft}
         <section class="card verify">
@@ -442,7 +442,7 @@
         </section>
       {/if}
 
-      <!-- Ce qui manque -->
+      <!-- What's missing -->
       {#if est.missing.length}
         <section class="card missing">
           <h3>Pour une estimation plus juste</h3>
@@ -454,7 +454,7 @@
       {/if}
 
       {#if !est.already_retired}
-        <!-- Selon l'âge de départ -->
+        <!-- By retirement age -->
         <section class="card">
           <div class="card-head">
             <h3>Selon l'âge de départ <Help entry={H.claim_age} /></h3>
@@ -479,7 +479,7 @@
           <p class="muted small">Par défaut, Thunes retient le premier âge du taux plein. Coche un autre âge pour que le plan d'épargne et les projections le suivent.</p>
         </section>
 
-        <!-- Carrière -->
+        <!-- Career -->
         <section class="card">
           <h3>Ta carrière</h3>
           <div class="career">
@@ -513,7 +513,7 @@
         </section>
       {/if}
 
-      <!-- Données saisies -->
+      <!-- Entered data -->
       <section class="card">
         <button class="disclosure" aria-expanded={editOpen} onclick={() => (editOpen = !editOpen)}>
           <h3>{editOpen ? "▾" : "▸"} Compléter ou corriger</h3>

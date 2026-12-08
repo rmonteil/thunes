@@ -1,7 +1,7 @@
-//! Commandes de synchronisation automatique (Coinbase, banques).
+//! Automatic sync commands (Coinbase, banks).
 //!
-//! Règle : on ne garde jamais le verrou du coffre pendant un appel réseau.
-//! On lit la configuration, on relâche, on appelle l'API, puis on écrit.
+//! Rule: never hold the vault lock during a network call.
+//! Read the configuration, release, call the API, then write.
 
 use chrono::{DateTime, Days, Local, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,7 @@ pub struct SyncReport {
     message: String,
 }
 
-// ------------------------------------------------------------------ lecture
+// ------------------------------------------------------------------ reading
 
 #[tauri::command(async)]
 pub fn list_links(state: State<'_, AppState>) -> Result<Vec<Link>> {
@@ -46,7 +46,7 @@ pub fn delete_link(state: State<'_, AppState>, id: i64) -> Result<()> {
 
 // ----------------------------------------------------------------- Coinbase
 
-/// Vérifie la clé en lisant les soldes, puis enregistre la connexion et lit l'historique.
+/// Checks the key by reading the balances, then saves the connection and reads the history.
 #[tauri::command]
 pub async fn add_coinbase(
     state: State<'_, AppState>,
@@ -66,7 +66,7 @@ pub async fn add_coinbase(
     Ok(sync_one(&state, link.id, History::Full).await)
 }
 
-/// Vérifie la clé Binance (lecture seule) puis enregistre la connexion et lit l'historique.
+/// Checks the Binance key (read-only), then saves the connection and reads the history.
 #[tauri::command]
 pub async fn add_binance(
     state: State<'_, AppState>,
@@ -88,7 +88,7 @@ pub async fn add_binance(
     Ok(sync_one(&state, link.id, History::Full).await)
 }
 
-/// Valeur totale du compte de la plateforme, au cours du jour.
+/// Total value of the platform account, at today's prices.
 fn apply_snapshot(
     s: &thunes_core::Store,
     link: &Link,
@@ -111,7 +111,7 @@ fn apply_snapshot(
         snap.total_cents,
         source,
     )?;
-    // Quantités par jeton, pour les comparer à l'historique dans « Mes cryptos ».
+    // Quantities per token, to compare them with the history in « Mes cryptos ».
     crate::crypto::save_api_balances(
         s,
         source,
@@ -138,7 +138,7 @@ fn apply_snapshot(
     })
 }
 
-/// Ajoute l'historique lu par l'API au portefeuille crypto ; renvoie un résumé.
+/// Adds the history read from the API to the crypto portfolio; returns a summary.
 fn save_history(
     s: &thunes_core::Store,
     platform: &str,
@@ -152,7 +152,7 @@ fn save_history(
     })
 }
 
-// ------------------------------------------------------------------ banques
+// -------------------------------------------------------------------- banks
 
 #[derive(Serialize)]
 pub struct BankSetup {
@@ -160,7 +160,7 @@ pub struct BankSetup {
     aspsps: Vec<eb::Aspsp>,
 }
 
-/// Étape 1 : vérifie les identifiants Enable Banking et liste les banques françaises.
+/// Step 1: checks the Enable Banking credentials and lists French banks.
 #[tauri::command]
 pub async fn bank_setup(app_id: String, private_key: String) -> Result<BankSetup> {
     let client = eb::Client::new(&app_id, &private_key).map_err(sync_err)?;
@@ -174,7 +174,7 @@ pub async fn bank_setup(app_id: String, private_key: String) -> Result<BankSetup
 
 #[derive(Deserialize)]
 pub struct BankAuthorize {
-    /// Connexion existante à renouveler, sinon une nouvelle est créée.
+    /// Existing connection to renew; otherwise a new one is created.
     link_id: Option<i64>,
     app_id: Option<String>,
     private_key: Option<String>,
@@ -188,7 +188,7 @@ pub struct BankAuthorizeResult {
     url: String,
 }
 
-/// Étape 2 : démarre l'autorisation et renvoie l'URL de connexion à la banque.
+/// Step 2: starts the authorization and returns the bank login URL.
 #[tauri::command]
 pub async fn bank_authorize(
     state: State<'_, AppState>,
@@ -240,7 +240,7 @@ pub async fn bank_authorize(
     Ok(BankAuthorizeResult { link_id, url })
 }
 
-/// Étape 3 : l'utilisateur colle l'URL de retour ; on ouvre la session et on synchronise.
+/// Step 3: the user pastes the redirect URL; we open the session and sync.
 #[tauri::command]
 pub async fn bank_complete(
     state: State<'_, AppState>,
@@ -260,36 +260,36 @@ pub async fn bank_complete(
     config.pending_state = None;
     let json = serde_json::to_string(&config).expect("JSON");
     state.with_store(|s| s.set_link_config(link_id, &json, config.valid_until.as_deref()))?;
-    // Premier branchement : on remonte tout l'historique disponible.
+    // First connection: fetch all available history.
     Ok(sync_one(&state, link_id, History::Full).await)
 }
 
-/// Profondeur de la récupération des opérations.
+/// How far back to fetch transactions.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum History {
-    /// Tout l'historique au premier passage, puis seulement les derniers jours.
+    /// Full history on the first run, then only the last few days.
     Auto,
-    /// Tout l'historique disponible, à la demande.
+    /// All available history, on demand.
     Full,
 }
 
-/// Ce que la banque a renvoyé pour un compte.
+/// What the bank returned for one account.
 struct AccountFetch {
     account: eb::BankAccount,
     balance: Option<i64>,
-    /// Devise du compte (EUR, USD…).
+    /// Account currency (EUR, USD…).
     currency: String,
-    /// Opérations, ou l'erreur rencontrée en les lisant (les soldes restent valables).
+    /// Transactions, or the error hit while reading them (balances remain valid).
     transactions: std::result::Result<eb::Fetched, String>,
-    /// La récupération demandait tout l'historique.
+    /// The fetch requested the full history.
     full: bool,
 }
 
-/// Recouvrement de la récupération courante, pour rattraper les opérations
-/// comptabilisées avec quelques jours de retard.
+/// Overlap of the regular fetch, to catch transactions
+/// booked a few days late.
 const OVERLAP_DAYS: u64 = 10;
 
-/// Lit les soldes et les opérations de tous les comptes d'une session bancaire.
+/// Reads the balances and transactions of every account in a bank session.
 async fn fetch_bank(
     config: &eb::Config,
     mode: History,
@@ -309,10 +309,10 @@ async fn fetch_bank(
     }
     let client = eb::Client::new(&config.app_id, &config.private_key)?;
     let mut out = Vec::new();
-    // Les comptes ignorés (cartes, choix de l'utilisateur) ne sont même pas interrogés.
+    // Ignored accounts (cards, user's choice) are not even queried.
     for account in config.accounts.iter().filter(|a| config.is_followed(a)) {
         let balances = client.balances(&account.uid).await?;
-        // Compte en devise : suivi dans sa devise (convertie en euros au taux BCE).
+        // Foreign-currency account: tracked in its currency (converted to euros at the ECB rate).
         let (balance, currency) = match eb::pick_balance(&balances) {
             Some((cents, currency)) => (Some(cents), currency),
             None => (
@@ -325,7 +325,7 @@ async fn fetch_bank(
             ),
         };
         if !thunes_core::fx::is_known(&currency) {
-            continue; // devise que la BCE ne publie pas : impossible à convertir
+            continue; // currency not published by the ECB: cannot be converted
         }
         let state = config
             .history
@@ -360,7 +360,7 @@ async fn fetch_bank(
     Ok(out)
 }
 
-/// Enregistre soldes et opérations ; met à jour l'état de l'historique dans `cfg`.
+/// Saves balances and transactions; updates the history state in `cfg`.
 fn apply_bank(
     s: &thunes_core::Store,
     link: &Link,
@@ -390,7 +390,7 @@ fn apply_bank(
             },
         )?;
         if a.currency != f.currency {
-            // La banque fait foi : les montants qu'elle transmet sont dans cette devise.
+            // The bank is authoritative: the amounts it sends are in this currency.
             a = s.set_account_currency(a.id, &f.currency, false)?;
         }
         if let Some(cents) = f.balance {
@@ -440,7 +440,7 @@ fn apply_bank(
                 if let Some(o) = state.oldest {
                     oldest = Some(oldest.map_or(o, |x: NaiveDate| x.min(o)));
                 }
-                // Solde des mois passés, reconstitué à partir des opérations.
+                // Balance for past months, rebuilt from the transactions.
                 if state.full_done
                     && let (Some(o), Some(balance)) = (state.oldest, f.balance)
                     && a.kind != AccountKind::Immobilier
@@ -450,7 +450,7 @@ fn apply_bank(
             }
         }
     }
-    // Comptes ignorés déjà présents (cartes importées avant cette option, par exemple) : retirés.
+    // Ignored accounts already present (e.g. cards imported before this option): removed.
     let mut removed = 0;
     for ignored in cfg.accounts.iter().filter(|a| !cfg.is_followed(a)) {
         if let Some(id) = s.find_linked_account(link.id, &ignored.uid)? {
@@ -485,18 +485,18 @@ fn apply_bank(
     })
 }
 
-// ------------------------------------------------- comptes suivis ou ignorés
+// ------------------------------------------- followed or ignored accounts
 
-/// Un compte proposé par la banque, et ce qu'on en fait.
+/// An account offered by the bank, and what we do with it.
 #[derive(Serialize)]
 pub struct RemoteAccount {
     uid: String,
     name: String,
-    /// Reconnu comme carte bancaire.
+    /// Recognized as a bank card.
     card: bool,
-    /// Synchronisé (sinon ignoré : jamais recréé par la synchro).
+    /// Synced (otherwise ignored: never recreated by sync).
     followed: bool,
-    /// Compte Thunes correspondant, s'il existe.
+    /// Matching Thunes account, if any.
     account_id: Option<i64>,
 }
 
@@ -514,7 +514,7 @@ fn save_bank_config(s: &thunes_core::Store, link_id: i64, cfg: &eb::Config) -> R
     s.set_link_config(link_id, &json, cfg.valid_until.as_deref())
 }
 
-/// Comptes transmis par la banque pour une connexion.
+/// Accounts sent by the bank for a connection.
 #[tauri::command(async)]
 pub fn bank_accounts(state: State<'_, AppState>, id: i64) -> Result<Vec<RemoteAccount>> {
     state.with_store(|s| {
@@ -534,8 +534,8 @@ pub fn bank_accounts(state: State<'_, AppState>, id: i64) -> Result<Vec<RemoteAc
     })
 }
 
-/// Mémorise le choix et applique ses effets : un compte ignoré est retiré de Thunes
-/// (avec son historique), un compte de nouveau suivi repartira de tout l'historique.
+/// Stores the choice and applies its effects: an ignored account is removed from Thunes
+/// (with its history), an account followed again will restart from the full history.
 fn set_followed(s: &thunes_core::Store, link_id: i64, uid: &str, followed: bool) -> Result<()> {
     let mut cfg = bank_config(s, link_id)?;
     cfg.follow.insert(uid.to_string(), followed);
@@ -557,8 +557,8 @@ pub fn set_bank_account_followed(
     state.with_store(|s| set_followed(s, id, &uid, followed))
 }
 
-/// Supprime un compte. S'il vient d'une banque, il est aussi ignoré pour que
-/// la synchro suivante ne le recrée pas.
+/// Deletes an account. If it comes from a bank, it is also ignored so that
+/// the next sync does not recreate it.
 pub fn delete_account(s: &thunes_core::Store, id: i64) -> Result<()> {
     if let Some((link_id, uid)) = s.account_remote(id)?
         && s.get_link(link_id)?.provider == Provider::EnableBanking
@@ -568,7 +568,7 @@ pub fn delete_account(s: &thunes_core::Store, id: i64) -> Result<()> {
     s.delete_account(id)
 }
 
-// ------------------------------------------------------------ synchronisation
+// ---------------------------------------------------------------------- sync
 
 async fn sync_one(state: &State<'_, AppState>, id: i64, mode: History) -> SyncReport {
     let read = state.with_store(|s| Ok((s.get_link(id)?, s.link_config(id)?)));
@@ -591,7 +591,7 @@ async fn sync_one(state: &State<'_, AppState>, id: i64, mode: History) -> SyncRe
                     serde_json::from_str(&config).map_err(|e| SyncError::Invalid(e.to_string()))?;
                 let client = coinbase::Client::new(&cfg)?;
                 let snap = client.snapshot().await?;
-                // Historique complet : au premier passage, puis une fois par jour au plus.
+                // Full history: on the first run, then at most once a day.
                 let due = mode == History::Full
                     || cfg
                         .history_at
@@ -708,12 +708,12 @@ pub async fn sync_link(state: State<'_, AppState>, id: i64) -> Result<SyncReport
     Ok(sync_one(&state, id, History::Auto).await)
 }
 
-/// Bouton « Récupérer tout l'historique » : redemande toutes les opérations
-/// que la banque accepte de fournir, pour chaque compte de la connexion.
+/// « Récupérer tout l'historique » button: re-requests every transaction
+/// the bank is willing to provide, for each account of the connection.
 #[tauri::command]
 pub async fn bank_fetch_history(state: State<'_, AppState>, id: i64) -> Result<SyncReport> {
-    // Noté avant de commencer : si l'application est fermée pendant la
-    // récupération (longue), la synchro suivante la reprend, et elle figure dans
+    // Recorded before starting: if the app is closed during the
+    // (long) fetch, the next sync resumes it, and it shows up in
     // « À reprendre ».
     state.with_store(|s| {
         let link = s.get_link(id)?;
@@ -751,8 +751,8 @@ fn history_draft_kind(link_id: i64) -> String {
     format!("bank-history:{link_id}")
 }
 
-/// Retire le brouillon « historique complet » quand plus aucun compte n'attend,
-/// sinon y note la raison de l'échec.
+/// Removes the « historique complet » draft once no account is waiting anymore,
+/// otherwise records the failure reason in it.
 fn settle_history_draft(s: &thunes_core::Store, link_id: i64, problem: Option<&str>) -> Result<()> {
     let kind = history_draft_kind(link_id);
     let Some(mut draft) = s.get_draft(&kind)? else {
@@ -764,7 +764,7 @@ fn settle_history_draft(s: &thunes_core::Store, link_id: i64, problem: Option<&s
             .iter()
             .filter(|a| cfg.is_followed(a))
             .any(|a| cfg.history.get(&a.uid).is_some_and(|h| h.full_pending)),
-        Err(_) => false, // connexion supprimée
+        Err(_) => false, // connection deleted
     };
     if !pending {
         return s.delete_draft(&kind);
@@ -777,11 +777,11 @@ fn settle_history_draft(s: &thunes_core::Store, link_id: i64, problem: Option<&s
     Ok(())
 }
 
-/// Synchronise toutes les connexions actives (les expirées attendent une reconnexion).
+/// Syncs all active connections (expired ones wait for a reconnection).
 #[tauri::command]
 pub async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>> {
-    // Une seule synchro à la fois : l'interface et l'arrière-plan peuvent la
-    // demander au même moment (au déverrouillage, par exemple).
+    // Only one sync at a time: the UI and the background task may
+    // request it at the same moment (on unlock, for example).
     static RUNNING: std::sync::LazyLock<tauri::async_runtime::Mutex<()>> =
         std::sync::LazyLock::new(|| tauri::async_runtime::Mutex::new(()));
     let _one = RUNNING.lock().await;

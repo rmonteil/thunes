@@ -1,5 +1,5 @@
-// Revenus et impôt › Revenus du patrimoine : chiffres clés, livrets à la quinzaine, loyers,
-// dividendes, conseils et passerelles vers les autres écrans.
+// Revenus et impôt › Revenus du patrimoine (Income and tax › Investment income): key figures,
+// livrets (savings accounts) by fortnight, rents, dividends, tips and links to the other screens.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -58,7 +58,7 @@ const settle = async () => {
   flushSync();
 };
 
-describe("revenus passifs", () => {
+describe("passive income", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount> | undefined;
   beforeEach(() => {
@@ -73,7 +73,7 @@ describe("revenus passifs", () => {
     vi.useRealTimers();
   });
 
-  it("montre ce que tu touches, la part des dépenses couvertes et le possible du plan", async () => {
+  it("shows what you earn, the share of expenses covered and what the plan makes possible", async () => {
     app = mount(PassiveIncome, { target, props: { scope: { persons: [], accounts: [] } as never } });
     await settle();
     const text = target.textContent ?? "";
@@ -88,7 +88,7 @@ describe("revenus passifs", () => {
     expect(text).toContain("au plus tard le 15 décembre");
   });
 
-  it("un taux supposé mène à la fiche du livret, un conseil à son écran", async () => {
+  it("an assumed rate leads to the savings account sheet, a tip to its screen", async () => {
     app = mount(PassiveIncome, { target, props: { scope: { persons: [], accounts: [] } as never } });
     await settle();
     const rate = [...target.querySelectorAll("button")].find((b) => b.textContent?.includes("indiquer le taux"))!;
@@ -100,7 +100,7 @@ describe("revenus passifs", () => {
     expect([nav.view, nav.objectifsTab]).toEqual(["objectifs", "plan"]);
   });
 
-  it("sans rien à suivre, propose d'ajouter un compte ou un bien", async () => {
+  it("with nothing to track, offers to add an account or a property", async () => {
     report = { ...base(), empty: true, livrets: [] };
     app = mount(PassiveIncome, { target, props: { scope: { persons: [], accounts: [] } as never } });
     await settle();

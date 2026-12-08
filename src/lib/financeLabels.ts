@@ -37,7 +37,7 @@ export const EXPENSE_LABELS: Record<ExpenseKind, string> = {
   autre: "Autres dépenses",
 };
 
-/** Dépenses contraintes par défaut (miroir de ExpenseKind::is_essential côté Rust). */
+/** Fixed (essential) expenses by default (mirror of ExpenseKind::is_essential on the Rust side). */
 export const ESSENTIAL: ExpenseKind[] = [
   "logement", "credit_immo", "credit_conso", "impots", "urssaf", "assurances", "energie", "telecom",
   "transport", "alimentation", "enfants", "sante",
@@ -64,7 +64,7 @@ export function categoryLabel(c: OpCategory): string {
   }
 }
 
-/** Toutes les catégories proposées pour une règle, sous forme de valeur sérialisée. */
+/** All categories offered for a rule, as serialized values. */
 export const RULE_CHOICES: { value: string; label: string; category: OpCategory }[] = [
   ...(Object.keys(EXPENSE_LABELS) as ExpenseKind[]).map((kind) => ({
     value: `depense:${kind}`,
@@ -80,29 +80,29 @@ export const RULE_CHOICES: { value: string; label: string; category: OpCategory 
   { value: "interne", label: "Virement interne (ignoré)", category: { type: "interne" } },
 ];
 
-/** Les mêmes choix rangés par groupe, pour des `<optgroup>` (sans les catégories personnalisées). */
+/** The same choices grouped, for `<optgroup>`s (without custom categories). */
 export const RULE_GROUPS: { label: string; choices: typeof RULE_CHOICES }[] = [
   { label: "Dépenses", choices: RULE_CHOICES.filter((c) => c.category.type === "depense") },
   { label: "Revenus", choices: RULE_CHOICES.filter((c) => c.category.type === "revenu") },
   { label: "Épargne et virements", choices: RULE_CHOICES.filter((c) => c.category.type !== "depense" && c.category.type !== "revenu") },
 ];
 
-/** Préfixe des clés de catégories personnalisées (« perso:7 »), comme côté Rust. */
+/** Prefix of custom category keys ("perso:7"), as on the Rust side. */
 export const CUSTOM_PREFIX = "perso:";
 export const customKey = (id: number) => `${CUSTOM_PREFIX}${id}`;
-/** Identifiant de catégorie personnalisée d'une clé, ou null. */
+/** Custom category id from a key, or null. */
 export function keyToCustom(key: string): number | null {
   if (!key.startsWith(CUSTOM_PREFIX)) return null;
   const n = Number(key.slice(CUSTOM_PREFIX.length));
   return Number.isInteger(n) ? n : null;
 }
 const findCustom = (id: number) => customCats.list.find((c) => c.id === id);
-/** Clé d'une catégorie, avec sa catégorie personnalisée éventuelle. */
+/** Key of a category, with its optional custom category. */
 export const refValue = (c: OpCategory, custom?: number | null) => (custom != null ? customKey(custom) : ruleValue(c));
 
 /**
- * Catégories proposées par groupe, chaque catégorie personnalisée juste sous
- * sa catégorie parente (« Enfants, garde › Cantine »).
+ * Categories offered by group, each custom category right below
+ * its parent category ("Enfants, garde › Cantine").
  */
 export function ruleGroups(): { label: string; choices: typeof RULE_CHOICES }[] {
   const customs = customCats.list;
@@ -119,14 +119,14 @@ export function ruleGroups(): { label: string; choices: typeof RULE_CHOICES }[] 
   }));
 }
 
-/** Pour de l'argent reçu, les dépenses se lisent « remboursement d'une dépense » : c'est ainsi qu'on classe un remboursement. */
-/** Groupes de catégories à proposer pour une opération de ce montant. */
+/** For money received, expenses read as "refund of an expense": that is how a refund is categorized. */
+/** Category groups to offer for a transaction of this amount. */
 export const groupsFor = (amountCents: number) =>
   amountCents > 0 ? ruleGroups().map((g) => (g.label === "Dépenses" ? { ...g, label: "Remboursement d'une dépense" } : g)) : ruleGroups();
 
 /**
- * Motifs de règle proposés à partir des libellés d'opérations : un motif par
- * marchand (« CB CARREFOUR »), les opérations non classées d'abord, puis les plus fréquentes.
+ * Rule patterns suggested from transaction labels: one pattern per
+ * merchant ("CB CARREFOUR"), uncategorized transactions first, then the most frequent.
  */
 export function patternSuggestions(ops: { label: string; category_key: string }[]) {
   const groups = new Map<string, { kind: MatchKind; count: number; unknown: number }>();
@@ -152,7 +152,7 @@ export const ruleValue = (c: OpCategory) => ("kind" in c ? `${c.type}:${c.kind}`
 
 export const newId = () => Math.random().toString(36).slice(2, 10);
 
-/** Catégorie à partir de sa clé (« depense:logement », « epargne »…) ; une catégorie personnalisée donne son parent. */
+/** Category from its key ("depense:logement", "epargne"…); a custom category yields its parent. */
 export function keyToCategory(key: string): OpCategory {
   const custom = keyToCustom(key);
   if (custom !== null) return findCustom(custom)?.parent ?? { type: "inconnu" };
@@ -168,14 +168,14 @@ export function keyLabel(key: string): string {
   if (custom !== null) return findCustom(custom)?.name ?? "Catégorie supprimée";
   return categoryLabel(keyToCategory(key));
 }
-/** Libellé d'une catégorie avec sa catégorie personnalisée éventuelle. */
+/** Label of a category with its optional custom category. */
 export const refLabel = (c: OpCategory, custom?: number | null) => keyLabel(refValue(c, custom));
 
-/** Montant mensuel d'une ligne de budget, quelle que soit sa fréquence. */
+/** Monthly amount of a budget line, whatever its frequency. */
 export const PER_YEAR: Record<Frequency, number> = { mensuel: 12, trimestriel: 4, annuel: 1 };
 export const monthlyOf = (l: { amount_cents: number; frequency: Frequency }) => (l.amount_cents * PER_YEAR[l.frequency]) / 12;
 
-/** Comparaisons proposées dans l'éditeur de règles, dans l'ordre d'affichage. */
+/** Comparisons offered in the rule editor, in display order. */
 export const MATCH_KINDS: { value: MatchKind; label: string }[] = [
   { value: "contient", label: "contient" },
   { value: "commence_par", label: "commence par" },
@@ -185,7 +185,7 @@ export const MATCH_KINDS: { value: MatchKind; label: string }[] = [
 ];
 const kindLabel = (k: MatchKind | undefined) => MATCH_KINDS.find((m) => m.value === (k ?? "contient"))!.label;
 
-/** Conditions d'une règle en une phrase : « Sorties dont le libellé commence par « CB » · de 5 à 20 € ». */
+/** A rule's conditions in one sentence: "Sorties dont le libellé commence par « CB » · de 5 à 20 €". */
 export function describeRule(r: CategoryRule, accountName: (id: number) => string = () => "un compte"): string {
   const parts: string[] = [];
   const who = r.sens === "debit" ? "Sorties" : r.sens === "credit" ? "Entrées" : "Opérations";
@@ -201,9 +201,9 @@ export function describeRule(r: CategoryRule, accountName: (id: number) => strin
 }
 
 /**
- * Motif proposé pour une règle à partir d'un libellé : les premiers mots, jusqu'au
- * premier qui contient un chiffre (date, numéro de carte…). « CB CARREFOUR 12/11 »
- * → commence par « CB CARREFOUR ». À défaut, la plus longue suite de mots sans chiffre.
+ * Pattern suggested for a rule from a label: the first words, up to the
+ * first one containing a digit (date, card number…). "CB CARREFOUR 12/11"
+ * → starts with "CB CARREFOUR". Failing that, the longest run of words without digits.
  */
 export function suggestPattern(label: string): { pattern: string; kind: MatchKind } {
   const words = label.trim().toUpperCase().split(/\s+/).filter(Boolean);

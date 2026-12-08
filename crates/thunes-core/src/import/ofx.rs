@@ -1,11 +1,11 @@
-//! Fichiers OFX / QFX (proposés par BoursoBank et La Banque Postale).
-//! Format SGML (OFX 1.x, balises souvent non fermées) ou XML (OFX 2.x).
+//! OFX / QFX files (offered by BoursoBank and La Banque Postale).
+//! SGML format (OFX 1.x, tags often left unclosed) or XML (OFX 2.x).
 
 use super::text::{normalize, parse_amount, parse_date};
 use super::{BalanceKind, Parsed, ParsedOp, StatedBalance, guess_institution};
 use crate::error::{Error, Result};
 
-/// Valeur de la première balise `<tag>` du bloc : le texte jusqu'au prochain `<`.
+/// Value of the block's first `<tag>`: the text up to the next `<`.
 fn tag<'a>(block: &'a str, name: &str) -> Option<&'a str> {
     let open = format!("<{name}>");
     let start = block.find(&open)? + open.len();
@@ -15,7 +15,7 @@ fn tag<'a>(block: &'a str, name: &str) -> Option<&'a str> {
     (!v.is_empty()).then_some(v)
 }
 
-/// Blocs `<name>…` (fermés ou non : on s'arrête à la balise ouvrante suivante).
+/// `<name>…` blocks (closed or not: we stop at the next opening tag).
 fn blocks<'a>(content: &'a str, name: &str) -> Vec<&'a str> {
     let open = format!("<{name}>");
     let close = format!("</{name}>");
@@ -39,7 +39,7 @@ fn blocks<'a>(content: &'a str, name: &str) -> Vec<&'a str> {
 }
 
 pub fn parse(content: &str) -> Result<Parsed> {
-    // Les balises OFX sont insensibles à la casse dans la pratique : on uniformise.
+    // OFX tags are case-insensitive in practice: we normalize them.
     let upper_tags = uppercase_tags(content);
     let c = upper_tags.as_str();
     if !c.contains("<OFX>") {

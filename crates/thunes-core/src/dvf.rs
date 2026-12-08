@@ -1,16 +1,16 @@
-//! Prix du marché immobilier à partir des « Demandes de valeurs foncières »
-//! (DVF géolocalisées, publiées par Etalab à partir des données de la DGFiP).
+//! Real-estate market prices from the "Demandes de valeurs foncières"
+//! (geolocated DVF, published by Etalab from DGFiP data).
 //!
-//! Les fichiers bruts (un par département et par année) listent chaque vente.
-//! On n'en garde que des statistiques agrégées : prix médian au m² par
-//! commune (et pour tout le département), par type de bien et par année.
-//! Ces statistiques sont stockées dans le coffre chiffré ; les fichiers bruts
-//! ne sont jamais conservés.
+//! The raw files (one per département and per year) list every sale.
+//! We only keep aggregated statistics: median price per m² per commune
+//! (and for the whole département), per property type and per year.
+//! These statistics are stored in the encrypted vault; the raw files are
+//! never kept.
 //!
-//! Format attendu : CSV avec ligne d'en-tête. Les colonnes sont retrouvées par
-//! leur nom, pas par leur position, pour résister aux évolutions du format.
-//! Une vente (`id_mutation`) peut occuper plusieurs lignes : une par lot ou
-//! par parcelle, avec la valeur foncière répétée sur chacune.
+//! Expected format: CSV with a header row. Columns are found by name, not
+//! by position, to withstand format changes.
+//! A sale (`id_mutation`) may span several rows: one per lot or per parcel,
+//! with the property value repeated on each.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
@@ -19,14 +19,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
-/// Adresse de téléchargement d'un fichier départemental.
-pub fn department_url(year: i32, departement: &str) -> String {
+/// Download URL of a département file.
+pub fn department_url(year: i32, department: &str) -> String {
     format!(
-        "https://files.data.gouv.fr/geo-dvf/latest/csv/{year}/departements/{departement}.csv.gz"
+        "https://files.data.gouv.fr/geo-dvf/latest/csv/{year}/departements/{department}.csv.gz"
     )
 }
 
-/// Type de logement suivi par l'indice de prix.
+/// Dwelling type tracked by the price index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HousingType {
@@ -51,7 +51,7 @@ impl HousingType {
     }
 }
 
-/// Échelle géographique d'une statistique.
+/// Geographic scale of a statistic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
@@ -76,23 +76,23 @@ impl Level {
     }
 }
 
-/// Prix au m² observés sur une année, pour une zone et un type de logement.
+/// Prices per m² observed over a year, for an area and a dwelling type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PriceStat {
     pub level: Level,
-    /// Code INSEE de la commune, ou code du département.
+    /// INSEE code of the commune, or code of the département.
     pub code: String,
     pub name: String,
     pub housing: HousingType,
     pub year: i32,
-    /// Nombre de ventes retenues.
+    /// Number of sales kept.
     pub sales: u32,
     pub median_m2: f64,
     pub q1_m2: f64,
     pub q3_m2: f64,
 }
 
-/// Code du département d'une commune (« 2A » pour la Corse-du-Sud, « 974 » pour La Réunion…).
+/// Département code of a commune ("2A" for Corse-du-Sud, "974" for La Réunion…).
 pub fn departement_of(commune_code: &str) -> Option<String> {
     let c = commune_code.trim();
     if c.len() != 5 || !c.is_ascii() {
@@ -105,7 +105,7 @@ pub fn departement_of(commune_code: &str) -> Option<String> {
     }
 }
 
-/// Vérifie qu'un code de département a une forme plausible.
+/// Checks that a département code has a plausible shape.
 pub fn normalize_departement(input: &str) -> Result<String> {
     let d = input.trim().to_uppercase();
     let ok = match d.len() {
@@ -122,7 +122,7 @@ pub fn normalize_departement(input: &str) -> Result<String> {
     Ok(if d.len() == 1 { format!("0{d}") } else { d })
 }
 
-// Filtres anti-aberrations : on écarte les ventes peu représentatives.
+// Outlier filters: discard unrepresentative sales.
 const MIN_SURFACE: f64 = 9.0;
 const MAX_SURFACE: f64 = 1_000.0;
 const MIN_PRICE_M2: f64 = 300.0;
@@ -133,19 +133,19 @@ struct Mutation {
     year: i32,
     commune: String,
     commune_name: String,
-    departement: String,
+    department: String,
     is_sale: bool,
     price: f64,
-    /// Logements (hors dépendances) présents dans la vente.
+    /// Dwellings (excluding outbuildings) included in the sale.
     housing: Vec<(HousingType, f64)>,
-    /// Présence d'un local d'activité : prix non comparable.
+    /// A business premises is included: price not comparable.
     has_business: bool,
 }
 
-/// Accumulateur : on lui donne un ou plusieurs fichiers, il en sort les statistiques.
+/// Accumulator: feed it one or more files, it produces the statistics.
 #[derive(Default)]
 pub struct Aggregator {
-    // (niveau, code, type, année) -> prix au m²
+    // (level, code, type, year) -> price per m²
     samples: HashMap<(Level, String, HousingType, i32), Vec<f64>>,
     names: HashMap<(Level, String), String>,
 }
@@ -155,7 +155,7 @@ impl Aggregator {
         Self::default()
     }
 
-    /// Lit un fichier CSV DVF (déjà décompressé).
+    /// Reads a DVF CSV file (already decompressed).
     pub fn add_csv(&mut self, reader: impl Read) -> Result<()> {
         let mut rdr = csv::ReaderBuilder::new().flexible(true).from_reader(reader);
         let headers = rdr.headers().map_err(csv_err)?.clone();
@@ -191,7 +191,7 @@ impl Aggregator {
                     .unwrap_or(0),
                 commune: get(c_commune).to_string(),
                 commune_name: get(c_commune_name).to_string(),
-                departement: get(c_dep).to_string(),
+                department: get(c_dep).to_string(),
                 is_sale: get(c_nature) == "Vente",
                 price: get(c_value).replace(',', ".").parse().unwrap_or(0.0),
                 ..Default::default()
@@ -200,15 +200,15 @@ impl Aggregator {
                 t @ ("Appartement" | "Maison") => {
                     let surface: f64 = get(c_surface).replace(',', ".").parse().unwrap_or(0.0);
                     m.housing
-                        .push((HousingType::parse(t).expect("type connu"), surface));
+                        .push((HousingType::parse(t).expect("known type"), surface));
                 }
                 "Local industriel. commercial ou assimilé" => m.has_business = true,
-                _ => {} // dépendances, parcelles nues : n'empêchent pas la comparaison
+                _ => {} // outbuildings, bare land: don't prevent comparison
             }
         }
 
         for m in mutations.into_values() {
-            // Une seule vente d'un seul logement : sinon le prix au m² ne veut rien dire.
+            // A single sale of a single dwelling: otherwise the price per m² means nothing.
             if !m.is_sale || m.has_business || m.housing.len() != 1 || m.year == 0 {
                 continue;
             }
@@ -222,7 +222,7 @@ impl Aggregator {
             }
             for (level, code, name) in [
                 (Level::Commune, m.commune, m.commune_name),
-                (Level::Departement, m.departement.clone(), m.departement),
+                (Level::Departement, m.department.clone(), m.department),
             ] {
                 if code.is_empty() {
                     continue;
@@ -237,9 +237,8 @@ impl Aggregator {
         Ok(())
     }
 
-    /// Statistiques finales (médiane et quartiles). Les zones avec trop peu de
-    /// ventes sont gardées : c'est au moment de l'estimation qu'on décide si
-    /// l'échantillon est suffisant.
+    /// Final statistics (median and quartiles). Areas with too few sales are
+    /// kept: whether the sample is large enough is decided at estimation time.
     pub fn finish(self) -> Vec<PriceStat> {
         let mut out: BTreeMap<(Level, String, HousingType, i32), PriceStat> = BTreeMap::new();
         for ((level, code, housing, year), mut v) in self.samples {
@@ -266,7 +265,7 @@ impl Aggregator {
     }
 }
 
-/// Quantile par interpolation linéaire sur un échantillon trié.
+/// Quantile by linear interpolation over a sorted sample.
 pub fn quantile(sorted: &[f64], q: f64) -> f64 {
     match sorted.len() {
         0 => 0.0,
@@ -302,21 +301,21 @@ mod tests {
     #[test]
     fn aggregates_single_dwelling_sales() {
         let data = csv(&[
-            // appartement 50 m² à 150 000 € = 3 000 €/m², avec une cave (dépendance)
+            // 50 m² apartment at €150,000 = €3,000/m², with a cellar (outbuilding)
             "2024-1,2024-03-01,1,Vente,150000,1,35000,35238,Rennes,35,p1,Appartement,50,2,",
             "2024-1,2024-03-01,1,Vente,150000,1,35000,35238,Rennes,35,p1,Dépendance,,0,",
-            // appartement 40 m² à 160 000 € = 4 000 €/m²
+            // 40 m² apartment at €160,000 = €4,000/m²
             "2024-2,2024-05-01,1,Vente,160000.00,1,35000,35238,Rennes,35,p2,Appartement,40,2,",
-            // maison 100 m² à 250 000 € avec terrain (ligne sans local)
+            // 100 m² house at €250,000 with land (row without premises)
             "2024-3,2024-06-01,1,Vente,250000,1,35000,35238,Rennes,35,p3,Maison,100,4,500",
             "2024-3,2024-06-01,1,Vente,250000,1,35000,35238,Rennes,35,p4,,,,800",
-            // ignorés : deux logements dans la même vente, échange, local commercial
+            // ignored: two dwellings in the same sale, exchange, commercial premises
             "2024-4,2024-06-01,1,Vente,300000,1,35000,35238,Rennes,35,p5,Appartement,30,1,",
             "2024-4,2024-06-01,1,Vente,300000,1,35000,35238,Rennes,35,p5,Appartement,35,1,",
             "2024-5,2024-06-01,1,Echange,100000,1,35000,35238,Rennes,35,p6,Appartement,30,1,",
             "2024-6,2024-06-01,1,Vente,500000,1,35000,35238,Rennes,35,p7,Maison,100,4,",
             "2024-6,2024-06-01,1,Vente,500000,1,35000,35238,Rennes,35,p7,Local industriel. commercial ou assimilé,200,0,",
-            // autre commune du département
+            // another commune of the département
             "2024-7,2024-07-01,1,Vente,100000,1,35400,35288,Saint-Malo,35,p8,Appartement,20,1,",
         ]);
         let mut agg = Aggregator::new();
@@ -335,9 +334,9 @@ mod tests {
         assert_eq!(rennes.sales, 2);
         assert!((rennes.median_m2 - 3_500.0).abs() < 1e-9);
 
-        let maison = find(Level::Commune, "35238", HousingType::Maison);
-        assert_eq!(maison.sales, 1);
-        assert!((maison.median_m2 - 2_500.0).abs() < 1e-9);
+        let house = find(Level::Commune, "35238", HousingType::Maison);
+        assert_eq!(house.sales, 1);
+        assert!((house.median_m2 - 2_500.0).abs() < 1e-9);
 
         let dep = find(Level::Departement, "35", HousingType::Appartement);
         assert_eq!(dep.sales, 3);
@@ -354,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn departement_codes() {
+    fn department_codes() {
         assert_eq!(departement_of("35238").as_deref(), Some("35"));
         assert_eq!(departement_of("2A004").as_deref(), Some("2A"));
         assert_eq!(departement_of("97411").as_deref(), Some("974"));

@@ -1,7 +1,7 @@
 <script lang="ts">
   import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
-  // Personnes du foyer (et tiers), leur patrimoine, et la transmission (donations, abattements).
+  // Household members (and third parties), their net worth, and transmission (gifts, allowances).
   import { onMount, untrack } from "svelte";
   import {
     api, errorMessage,
@@ -21,7 +21,7 @@
     RELATION_LABELS, RIGHT_LABELS, ageOf, freeColor, loadPersons, people, personById, personColor, usufructRate,
   } from "./scope.svelte";
 
-  /** `personnes` : la liste du foyer (Réglages) ; `transmission` : abattements et donations. */
+  /** `personnes`: the household list (Settings); `transmission`: allowances and gifts. */
   let {
     accounts,
     onChanged,
@@ -56,10 +56,10 @@
   let byPerson = $state<Dashboard["by_person"]>([]);
   let donations = $state<Donation[]>([]);
   let allowances = $state<AllowanceStatus[]>([]);
-  /** Couples parent → enfant sans donation : abattement entier disponible. */
+  /** Parent → child pairs without a gift: full allowance available. */
   let fresh = $state<AllowanceStatus[]>([]);
   let error = $state("");
-  /** Recharge l'estimation au décès quand une donation change (rappel fiscal). */
+  /** Reloads the estimate on death when a gift changes (tax lookback of prior gifts). */
 
   let editing = $state<{ id: number | null; form: NewPerson; union: Union | ""; wasSpouse: boolean } | null>(null);
   const UNIONS: Record<Union, string> = {
@@ -75,13 +75,13 @@
     concubin: "Ton concubin n'hérite pas sans testament et paie des droits sur l'assurance vie au-delà de 152 500 € (versements avant 70 ans).",
     "": "Précise-le : cela change le calcul de la transmission.",
   };
-  // Arrivée par « Ma famille change » ou « Ajouter une personne » : fiche vierge ouverte.
+  // Arriving via "Ma famille change" or "Ajouter une personne": blank record open.
   $effect(() => {
     if (nav.intent !== "new_person" || mode !== "personnes") return;
     nav.intent = null;
     untrack(newPerson);
   });
-  // arrivée depuis Transmission : ouvre directement la fiche demandée
+  // arriving from Transmission: opens the requested record directly
   $effect(() => {
     const id = nav.editPersonFor;
     if (mode !== "personnes" || id === null || !people.list.length) return;
@@ -91,11 +91,11 @@
   });
   let gift = $state<{ d: Donation; value: string; full: string; paid: string } | null>(null);
 
-  // simulateur
+  // simulator
   let simDonor = $state<number | null>(null);
   let simDonee = $state<number | null>(null);
   let simKind = $state<DonationKind>("don_manuel");
-  // Lien de parenté du simulateur : déduit des personnes, corrigeable (petit-enfant, neveu…).
+  // The simulator's kinship: inferred from the people, can be corrected (grandchild, nephew…).
   let simKinship = $state<Kinship>("autre");
   $effect(() => {
     void [simDonor, simDonee, coupleUnion];
@@ -105,16 +105,16 @@
   let simResult = $state<GiftPlan | null>(null);
 
   const active = $derived(people.list.filter((p) => !p.archived));
-  /** Foyer d'un côté (« Moi » en tête), proches hors foyer de l'autre : jamais mélangés. */
+  /** Household on one side ("Moi" first), relatives outside the household on the other: never mixed. */
   const household = $derived(active.filter((p) => p.relation === "moi" || p.in_household));
   const outsiders = $derived(active.filter((p) => p.relation !== "moi" && !p.in_household));
   const archived = $derived(people.list.filter((p) => p.archived));
   const valueOf = (id: number) => byPerson.find((s) => s.key === id)?.value_cents ?? 0;
-  /** Parts calculées sur le foyer seul : un proche hors foyer n'entre pas dans le total. */
+  /** Shares computed on the household alone: a relative outside the household is not counted in the total. */
   const householdTotal = $derived(household.reduce((s, p) => s + valueOf(p.id), 0));
 
-  /** Lien de parenté déduit des relations de chacun avec « Moi » (même règle que le moteur). */
-  /** Statut du couple (Famille › Mon foyer, fiche du conjoint) ; null s'il n'est pas précisé. */
+  /** Kinship inferred from each person's relations with "Moi" (same rule as the engine). */
+  /** Couple status (Famille › Mon foyer, spouse's record); null if not specified. */
   let coupleUnion = $state<Union | null>(null);
   $effect(() => {
     void editing;
@@ -130,7 +130,7 @@
       is(["enfant"], ["moi", "conjoint"]) || is(["moi", "frere_soeur"], ["parent"])
     ) return "ligne_directe";
     if (is(["parent"], ["enfant"]) || is(["moi", "conjoint"], ["petit_enfant"])) return "petit_enfant";
-    // Un concubin n'est pas un époux : 60 % de droits, sans abattement.
+    // A cohabiting partner is not a spouse: 60 % duties, no allowance.
     if (is(["moi"], ["conjoint"]) || is(["conjoint"], ["moi"])) return coupleUnion === "concubin" ? "autre" : "epoux";
     if (is(["moi"], ["frere_soeur"]) || is(["frere_soeur"], ["moi"])) return "frere_soeur";
     if (is(["frere_soeur"], ["enfant"]) || is(["moi", "conjoint"], ["neveu_niece"])) return "neveu_niece";
@@ -148,10 +148,10 @@
       byPerson = db.by_person;
       donations = report.donations;
       allowances = report.allowances;
-      // parents du foyer → enfants sans donation enregistrée
+      // household parents → children with no recorded gift
       const parents = people.list.filter((p) => !p.archived && (p.relation === "moi" || p.relation === "conjoint"));
       const kids = people.list.filter((p) => !p.archived && p.relation === "enfant");
-      // et mes parents → moi, mes frères et sœurs (ce qu'ils peuvent encore nous donner sans droits)
+      // and my parents → me, my brothers and sisters (what they can still give us tax-free)
       const elders = people.list.filter((p) => !p.archived && p.relation === "parent" && !p.death_date);
       const heirs = people.list.filter((p) => !p.archived && (p.relation === "moi" || p.relation === "frere_soeur"));
       const pairs = [
@@ -169,9 +169,9 @@
 
   onMount(load);
 
-  /** Case « fait partie du foyer » cochée à la main : le lien de parenté ne la change plus. */
+  /** "Fait partie du foyer" (part of the household) box ticked by hand: the kinship no longer changes it. */
   let householdTouched = false;
-  /** Fiche vierge : un enfant dans le foyer, un parent en dehors (modifiable). */
+  /** Blank record: a child in the household, a parent outside it (editable). */
   function newPerson(inHousehold = true) {
     householdTouched = false;
     editing = {
@@ -230,7 +230,7 @@
 
   const euros = (c: number | null | undefined) => (c ? (c / 100).toString().replace(".", ",") : "");
 
-  // ------------------------------------------------ nouvelle donation (un ou plusieurs bénéficiaires)
+  // ------------------------------------------------ new gift (one or more beneficiaries)
   type DoneeRow = { person_id: number; pct: string; paid: string };
   let deed = $state<{ d: GiftDeed; full: string; donees: DoneeRow[] } | null>(null);
   let deedLines = $state<GiftLine[]>([]);
@@ -239,7 +239,7 @@
   const pctText = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",");
   const evenRows = (ids: number[]): DoneeRow[] => ids.map((id) => ({ person_id: id, pct: pctText(100 / ids.length), paid: "" }));
 
-  /** Bénéficiaires par défaut : les enfants du donateur, vus depuis « Moi ». */
+  /** Default beneficiaries: the donor's children, as seen from "Moi". */
   function defaultDonees(donor: Person | undefined): number[] {
     const alive = active.filter((p) => p.id !== donor?.id);
     if (donor?.relation === "parent") return alive.filter((p) => p.relation === "moi" || p.relation === "frere_soeur").map((p) => p.id);
@@ -254,7 +254,7 @@
     let full = "";
     let donees: number[] | null = null;
     if (accountId) {
-      // un bien déjà démembré : l'usufruitier est le donateur, les nus-propriétaires les bénéficiaires
+      // a property already split (démembré): the usufructuary is the donor, the bare owners the beneficiaries
       const owners = await api.accountOwners(accountId).catch(() => []);
       const us = owners.find((o) => o.right === "usufruit");
       if (us) {
@@ -283,7 +283,7 @@
     deedError = "";
   }
 
-  // Brouillon de la donation en cours de saisie (fenêtre fermée : gardée, pas effacée).
+  // Draft of the gift being entered (window closed: kept, not erased).
   type DeedDraft = NonNullable<typeof deed>;
   let deedPristine = "";
   const deedKeeper = new DraftKeeper<DeedDraft | null>({
@@ -320,7 +320,7 @@
     resumeDeed();
   });
 
-  /** Lit la saisie ; renvoie l'acte complet ou un message d'erreur. */
+  /** Reads the input; returns the full deed or an error message. */
   function deedInput(): GiftDeed | string {
     if (!deed) return "";
     const full = parseEuros(deed.full || "0");
@@ -337,7 +337,7 @@
   }
 
   $effect(() => {
-    // aperçu recalculé à chaque changement de la saisie
+    // preview recomputed on every input change
     const input = deedInput();
     if (typeof input === "string") {
       deedLines = [];
@@ -367,7 +367,7 @@
     }
   }
 
-  // « Enregistrer la donation » depuis la fiche d'un bien
+  // "Enregistrer la donation" from a property's record
   $effect(() => {
     const id = nav.giftAccountId;
     if (id === null || mode !== "donations") return;
@@ -379,7 +379,7 @@
     gift = { d: { ...d }, value: euros(d.value_cents), full: "", paid: euros(d.duties_paid_cents) };
   }
 
-  /** Âge du donateur à la date de la donation, pour le barème de l'usufruit. */
+  /** Donor's age at the gift date, for the usufruct scale. */
   const donorAgeAtGift = $derived.by(() => {
     if (!gift) return null;
     const b = personById(gift.d.donor_id)?.birth_date;
@@ -440,7 +440,7 @@
   }
 
   $effect(() => {
-    // recalcule dès qu'un paramètre change
+    // recompute as soon as a parameter changes
     void [simDonor, simDonee, simKind, simAmount, simKinship];
     simulate();
   });

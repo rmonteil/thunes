@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Pastille « À faire (n) », en haut de chaque page : la seule entrée vers les
-  // échéances, le travail à reprendre et les données à compléter. Pendant la
-  // lecture d'un import, elle montre aussi sa progression.
+  // "À faire (n)" (to-do) pill, at the top of every page: the only entry point to
+  // deadlines, work to resume and data to complete. While an import is being
+  // read, it also shows its progress.
   import { onMount } from "svelte";
   import { refreshWork } from "./drafts.svelte";
   import { loadGaps } from "./gaps.svelte";

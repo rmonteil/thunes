@@ -1,5 +1,5 @@
-// Menu adapté au foyer : les pages qui ne servent pas sont masquées, sauf si
-// l'utilisateur demande à tout voir (Réglages › Préférences).
+// Menu tailored to the household: unused pages are hidden, unless
+// the user asks to see everything (Réglages › Préférences, i.e. Settings › Preferences).
 const KEY = "thunes.menu.all";
 
 function load(): boolean {
@@ -17,6 +17,6 @@ export function setShowAll(v: boolean) {
   try {
     localStorage.setItem(KEY, v ? "1" : "0");
   } catch {
-    /* stockage indisponible */
+    /* storage unavailable */
   }
 }

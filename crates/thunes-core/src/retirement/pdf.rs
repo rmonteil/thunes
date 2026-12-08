@@ -1,10 +1,10 @@
-//! Lecture du relevé de carrière (relevé de situation individuelle d'info-retraite,
-//! relevé de l'Assurance retraite, relevé de points Agirc-Arrco) et de
-//! l'estimation indicative globale (EIG, à partir de 55 ans).
+//! Reading of the career statement (info-retraite relevé de situation
+//! individuelle, Assurance retraite statement, Agirc-Arrco points statement) and
+//! of the estimation indicative globale (EIG, from age 55).
 //!
-//! Ces documents changent de présentation selon l'année et la caisse : la
-//! lecture est tolérante, chaque valeur est rendue avec la ligne qui la
-//! justifie, et rien n'est enregistré sans vérification.
+//! These documents change layout depending on the year and the pension fund:
+//! parsing is lenient, each value is returned with the line that justifies it,
+//! and nothing is saved without review.
 
 use std::collections::BTreeMap;
 
@@ -16,20 +16,20 @@ use crate::error::Result;
 use crate::import::text::{find_dates, normalize, parse_amount};
 use crate::salary::pdf::read_lines_with;
 
-/// Relevé lu, à vérifier avant enregistrement.
+/// Parsed statement, to be reviewed before saving.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct StatementDraft {
-    /// Valeurs lues (les autres champs restent vides).
+    /// Values read (the other fields stay empty).
     pub record: Record,
-    /// Date de naissance lue, pour contrôle avec la fiche de la personne.
+    /// Birth date read, to cross-check with the person's record.
     pub birth_date: Option<NaiveDate>,
-    /// Ligne du document d'où vient chaque valeur (clé = nom du champ, ou « année 2015 »).
+    /// Document line each value comes from (key = field name, or "année 2015").
     pub evidence: BTreeMap<String, String>,
-    /// Ce qui n'a pas été trouvé ou reste douteux.
+    /// What was not found or remains doubtful.
     pub notes: Vec<String>,
-    /// Lu par reconnaissance de texte (scan ou photo) : à vérifier de près.
+    /// Read by OCR (scan or photo): check closely.
     pub ocr: bool,
-    /// Nombre de valeurs trouvées.
+    /// Number of values found.
     pub found: usize,
 }
 
@@ -46,7 +46,7 @@ const WORDS: &[&str] = &[
     "estimation",
 ];
 
-/// Lit un relevé (PDF texte, scan ou photo).
+/// Reads a statement (text PDF, scan or photo).
 pub fn parse(bytes: &[u8], today: NaiveDate) -> Result<StatementDraft> {
     let (lines, ocr) = read_lines_with(bytes, WORDS, 2)?;
     let texts: Vec<String> = lines.iter().map(|l| l.text()).collect();
@@ -64,10 +64,10 @@ pub fn parse(bytes: &[u8], today: NaiveDate) -> Result<StatementDraft> {
 #[derive(Clone, Copy, PartialEq)]
 enum Section {
     None,
-    /// Régime de base (général, indépendants, agricole salarié…) : revenus et trimestres.
+    /// Basic scheme (général, self-employed, agricultural employees…): income and quarters.
     Base,
     AgircArrco,
-    /// Autre régime à points (Ircantec, RAFP, CNAVPL, RCI…) : signalé seulement.
+    /// Other points-based scheme (Ircantec, RAFP, CNAVPL, RCI…): flagged only.
     OtherPoints,
     Estimate,
 }
@@ -76,7 +76,7 @@ fn has(t: &str, words: &[&str]) -> bool {
     words.iter().any(|w| t.contains(w))
 }
 
-/// Entier seul (« 4 », « 128 »).
+/// Standalone integer ("4", "128").
 fn integer(cell: &str) -> Option<u32> {
     let t = cell.trim().trim_end_matches(['T', 't']).trim();
     (!t.is_empty() && t.len() <= 3 && t.chars().all(|c| c.is_ascii_digit()))
@@ -84,7 +84,7 @@ fn integer(cell: &str) -> Option<u32> {
         .flatten()
 }
 
-/// Nombre décimal de points (« 6 543,21 », « 1234.5 »).
+/// Decimal number of points ("6 543,21", "1234.5").
 fn decimal(cell: &str) -> Option<f64> {
     parse_amount(cell).map(|c| c as f64 / 100.0)
 }
@@ -97,7 +97,7 @@ fn cells(line: &str) -> Vec<String> {
         .collect()
 }
 
-/// Âge écrit « 62 ans et 9 mois », « 64 ans », « à 67 ans ».
+/// Age written as "62 ans et 9 mois", "64 ans", "à 67 ans".
 fn age_in(t: &str) -> Option<u32> {
     let i = t.find(" ans")?;
     let before = t[..i].trim_end();
@@ -124,7 +124,7 @@ fn age_in(t: &str) -> Option<u32> {
     Some(years * 12 + months)
 }
 
-/// Montants en euros d'une ligne (avec « € » ou des centimes).
+/// Euro amounts on a line (with "€" or cents).
 fn euros(line: &str) -> Vec<i64> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {
@@ -154,7 +154,7 @@ pub fn parse_text(lines: &[String], today: NaiveDate) -> StatementDraft {
         if t.is_empty() {
             continue;
         }
-        // Date de naissance.
+        // Birth date.
         if d.birth_date.is_none()
             && (t.contains("ne le")
                 || t.contains("nee le")
@@ -167,7 +167,7 @@ pub fn parse_text(lines: &[String], today: NaiveDate) -> StatementDraft {
             d.birth_date = Some(date);
             d.evidence.insert("birth_date".into(), raw.trim().into());
         }
-        // Date du relevé.
+        // Statement date.
         if d.record.statement_date.is_none()
             && has(
                 &t,
@@ -190,7 +190,7 @@ pub fn parse_text(lines: &[String], today: NaiveDate) -> StatementDraft {
             d.evidence
                 .insert("statement_date".into(), raw.trim().into());
         }
-        // Changement de section.
+        // Section change.
         if has(&t, &["agirc", "arrco"]) {
             section = Section::AgircArrco;
         } else if has(
@@ -235,7 +235,7 @@ pub fn parse_text(lines: &[String], today: NaiveDate) -> StatementDraft {
             section = Section::Estimate;
         }
 
-        // Total des trimestres (tous régimes).
+        // Total quarters (all schemes).
         if t.contains("trimestre")
             && has(
                 &t,
@@ -286,13 +286,13 @@ pub fn parse_text(lines: &[String], today: NaiveDate) -> StatementDraft {
                 continue;
             }
         }
-        // Estimation : « à 64 ans … 1 850 € ».
+        // Estimate: "à 64 ans … 1 850 €".
         if let Some(age) = age_in(&t)
             && (section == Section::Estimate || has(&t, &["estim", "montant", "depart", "mensuel"]))
         {
             let amounts = euros(raw);
             if let Some(&a) = amounts.iter().filter(|a| **a >= 50_00).max() {
-                // Plusieurs lignes pour un âge (un régime chacune, puis le total) : on garde le total.
+                // Several lines for one age (one scheme each, then the total): keep the total.
                 let gross = t.contains("brut") && !t.contains("net");
                 let e = official.entry(age).or_insert((0, gross, String::new()));
                 if a > e.0 {
@@ -301,7 +301,7 @@ pub fn parse_text(lines: &[String], today: NaiveDate) -> StatementDraft {
                 continue;
             }
         }
-        // Ligne d'une année du régime de base : « 2015  ENTREPRISE  32 456 €  4 ».
+        // Line for one year of the basic scheme: "2015  ENTREPRISE  32 456 €  4".
         if section == Section::Base || section == Section::None {
             let cs = cells(raw);
             let first = cs.first().map(String::as_str).unwrap_or("");
@@ -380,7 +380,7 @@ pub fn parse_text(lines: &[String], today: NaiveDate) -> StatementDraft {
     d
 }
 
-/// Un montant « rond » sans centimes inférieur à 5 € n'est pas un revenu (trimestres lus comme montant).
+/// A "round" amount without cents below €5 is not income (quarters read as an amount).
 fn c_is_int_small(a: &i64) -> bool {
     *a < 5_00
 }

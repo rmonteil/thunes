@@ -1,14 +1,14 @@
-//! Lecture des opérations d'un relevé de compte PDF.
+//! Reading the transactions of a PDF bank account statement.
 //!
-//! Méthode, sans modèle propre à une banque :
-//! 1. on repère l'en-tête du tableau (« Débit » / « Crédit », parfois « Solde ») ;
-//! 2. une ligne d'opération commence par une date (jj/mm ou jj/mm/aaaa) et
-//!    finit par un ou deux montants ; le sens se lit à la colonne du montant ;
-//! 3. les lignes suivantes sans date ni montant complètent le libellé ;
-//! 4. un relevé peut couvrir plusieurs comptes (La Banque Postale) : on le
-//!    découpe à chaque « ancien solde » ;
-//! 5. quand le sens n'a pas pu être lu (pas d'en-tête), il est deviné au
-//!    libellé, puis corrigé si cela permet de retomber sur le nouveau solde.
+//! Method, with no bank-specific template:
+//! 1. we locate the table header ("Débit" / "Crédit", sometimes "Solde");
+//! 2. a transaction line starts with a date (dd/mm or dd/mm/yyyy) and
+//!    ends with one or two amounts; the direction is read from the amount's column;
+//! 3. the following lines without a date or amount complete the label;
+//! 4. a statement may cover several accounts (La Banque Postale): we
+//!    split it at each "ancien solde";
+//! 5. when the direction could not be read (no header), it is guessed from the
+//!    label, then corrected if that makes it land on the closing balance.
 
 use chrono::{Datelike, NaiveDate};
 
@@ -17,12 +17,12 @@ use super::pdf_layout::{Cell, Line};
 use super::text::{normalize, parse_amount};
 use crate::model::Cents;
 
-/// Colonnes repérées dans l'en-tête du tableau.
+/// Columns located in the table header.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Columns {
     pub debit: Option<(f64, f64)>,
     pub credit: Option<(f64, f64)>,
-    /// Colonne de solde courant, à ignorer.
+    /// Running balance column, to ignore.
     pub balance: Option<(f64, f64)>,
 }
 
@@ -32,13 +32,13 @@ impl Columns {
     }
 }
 
-/// Opération lue, avec ce qu'on sait de la fiabilité du sens.
+/// Transaction read, with what we know about the reliability of its direction.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawOp {
     pub op: ParsedOp,
-    /// Le sens a été deviné au libellé (pas de colonne lisible).
+    /// The direction was guessed from the label (no readable column).
     pub sign_guessed: bool,
-    /// Index de la ligne de départ dans le relevé.
+    /// Index of the starting line in the statement.
     pub line: usize,
 }
 
@@ -67,7 +67,7 @@ fn header_columns(line: &Line) -> Option<Columns> {
     cols.usable().then_some(cols)
 }
 
-/// Date en tête de cellule : « 01/10 », « 01/10/2026 », « 01.10.26 ».
+/// Date at the start of a cell: "01/10", "01/10/2026", "01.10.26".
 fn leading_date(text: &str) -> Option<(u32, u32, Option<i32>, usize)> {
     let re = date_re();
     let m = re.captures(text)?;
@@ -87,7 +87,7 @@ fn date_re() -> &'static regex::Regex {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     RE.get_or_init(|| {
         regex::Regex::new(r"^(\d{1,2})[/.](\d{1,2})(?:[/.](\d{4}|\d{2}))?(?:\s|$)")
-            .expect("regex date")
+            .expect("date regex")
     })
 }
 
@@ -97,11 +97,11 @@ fn amount_cell_re() -> &'static regex::Regex {
         regex::Regex::new(
             r"^[-+−]?\s?\d{1,3}(?:[ \u{a0}\u{202f}.]?\d{3})*,\d{2}\s?(?:€|eur|EUR)?\s?[-+]?$",
         )
-        .expect("regex montant")
+        .expect("amount regex")
     })
 }
 
-/// Montant si la cellule n'est qu'un montant.
+/// Amount if the cell is only an amount.
 fn cell_amount(c: &Cell) -> Option<Cents> {
     let t = c.text.trim();
     amount_cell_re()
@@ -110,7 +110,7 @@ fn cell_amount(c: &Cell) -> Option<Cents> {
         .flatten()
 }
 
-/// Un montant dans une cellule de libellé, collé à la fin (« CB CARREFOUR 12,50 »).
+/// An amount in a label cell, stuck at the end ("CB CARREFOUR 12,50").
 fn trailing_amount(text: &str) -> Option<(String, Cents)> {
     let (head, last) = text.rsplit_once(' ')?;
     let c = Cell {
@@ -118,7 +118,7 @@ fn trailing_amount(text: &str) -> Option<(String, Cents)> {
         x0: 0.0,
         x1: 0.0,
     };
-    // « 1 234,56 » : le séparateur de milliers est aussi un espace.
+    // "1 234,56": the thousands separator is also a space.
     if let Some((h2, thousands)) = head.rsplit_once(' ')
         && thousands.len() <= 3
         && thousands.chars().all(|ch| ch.is_ascii_digit())
@@ -135,8 +135,8 @@ fn trailing_amount(text: &str) -> Option<(String, Cents)> {
     cell_amount(&c).map(|v| (head.trim().to_owned(), v))
 }
 
-/// Lignes à ne pas prendre pour des opérations ni des suites de libellé :
-/// soldes, totaux, reports de page, pieds de page.
+/// Lines not to take as transactions or as label continuations:
+/// balances, totals, page carry-overs, footers.
 fn is_summary(n: &str) -> bool {
     const START: [&str; 11] = [
         "solde",
@@ -162,7 +162,7 @@ fn is_summary(n: &str) -> bool {
     START.iter().any(|k| n.starts_with(k)) || ANYWHERE.iter().any(|k| n.contains(k))
 }
 
-/// Libellés qui annoncent un crédit quand le relevé ne permet pas de lire la colonne.
+/// Labels that announce a credit when the statement doesn't let us read the column.
 const CREDIT_WORDS: [&str; 16] = [
     "vir recu",
     "virement recu",
@@ -189,8 +189,8 @@ fn guess_credit(label: &str) -> bool {
         .any(|w| n.starts_with(w) || n.contains(&format!(" {w}")))
 }
 
-/// Année d'une date sans année : celle de la fin de période, ou la précédente
-/// si la date tomberait après (relevé de décembre à janvier).
+/// Year of a date without a year: that of the end of the period, or the previous one
+/// if the date would fall after it (statement from December to January).
 fn resolve_date(
     day: u32,
     month: u32,
@@ -206,17 +206,17 @@ fn resolve_date(
     Some(d)
 }
 
-/// Extrait les opérations des lignes `lines[range]`.
+/// Extracts the transactions from the lines `lines[range]`.
 ///
-/// `cols` : colonnes déjà connues (en-tête lu sur une page précédente) ;
-/// `end` : fin de la période du relevé, pour compléter l'année.
+/// `cols`: columns already known (header read on a previous page);
+/// `end`: end of the statement period, to complete the year.
 pub fn extract(
     lines: &[Line],
     end: Option<NaiveDate>,
     mut cols: Option<Columns>,
 ) -> (Vec<RawOp>, Option<Columns>) {
     let mut ops: Vec<RawOp> = Vec::new();
-    // Libellé en cours de complément : (index de l'opération, page, y de la dernière ligne, x du libellé, lignes ajoutées)
+    // Label being completed: (transaction index, page, y of the last line, x of the label, lines added)
     let mut open: Option<(usize, u32, f64, f64, usize)> = None;
     for (i, line) in lines.iter().enumerate() {
         if let Some(c) = header_columns(line) {
@@ -227,7 +227,7 @@ pub fn extract(
         let first = &line.cells[0];
         let n_line = normalize(&line.text());
         let Some((day, month, year, date_len)) = leading_date(&first.text) else {
-            // Suite du libellé de l'opération précédente ?
+            // Continuation of the previous transaction's label?
             if let Some((idx, page, y, x, added)) = open.as_mut() {
                 let close = line.page == *page
                     && line.y - *y < line.size * 2.2
@@ -248,7 +248,7 @@ pub fn extract(
             continue;
         };
         open = None;
-        // Cellules restantes : la fin de la première cellule (après la date), puis les autres.
+        // Remaining cells: the end of the first cell (after the date), then the others.
         let mut rest: Vec<Cell> = Vec::new();
         let tail = first.text[date_len..].trim();
         if !tail.is_empty() {
@@ -259,7 +259,7 @@ pub fn extract(
             });
         }
         rest.extend(line.cells[1..].iter().cloned());
-        // Montants : cellules finales qui ne sont que des montants.
+        // Amounts: trailing cells that are only amounts.
         let mut amounts: Vec<(Cell, Cents)> = Vec::new();
         while let Some(last) = rest.last() {
             match cell_amount(last) {
@@ -290,7 +290,7 @@ pub fn extract(
                 None => rest.push(last),
             }
         }
-        // Libellé : sans la date de valeur éventuelle.
+        // Label: without the value date, if any.
         let label_cells: Vec<&Cell> = rest
             .iter()
             .filter(|c| leading_date(&c.text).is_none_or(|(_, _, _, l)| l < c.text.trim().len()))
@@ -298,7 +298,7 @@ pub fn extract(
         let label = label_cells
             .iter()
             .map(|c| {
-                // « 02/10 PRLV EDF » : date de valeur en tête de libellé
+                // "02/10 PRLV EDF": value date at the start of the label
                 match leading_date(&c.text) {
                     Some((_, _, _, l))
                         if label_cells.len() == 1
@@ -320,7 +320,7 @@ pub fn extract(
             continue;
         };
 
-        // Choix du montant et de son sens.
+        // Choice of the amount and its direction.
         let (cents, guessed) = match &cols {
             Some(c) => {
                 let center = |(a, b): (f64, f64)| (a + b) / 2.0;
@@ -336,11 +336,11 @@ pub fn extract(
                     if let Some(bal) = c.balance
                         && (x - center(bal)).abs() < dd.min(dc)
                     {
-                        continue; // solde courant
+                        continue; // running balance
                     }
                     let score = dd.min(dc);
                     if score > spread {
-                        continue; // loin des deux colonnes
+                        continue; // far from both columns
                     }
                     let signed = if dd <= dc { -v.abs() } else { v.abs() };
                     if best.is_none_or(|(s, _)| score < s) {
@@ -363,7 +363,7 @@ pub fn extract(
                 }
             }
             None => {
-                // Sans colonnes : un montant signé fait foi, sinon on devine.
+                // Without columns: a signed amount is authoritative, otherwise we guess.
                 let (cell, v) = &amounts[0];
                 if cell.text.contains(['-', '−', '+']) {
                     (*v, false)
@@ -402,9 +402,9 @@ pub fn extract(
     (ops, cols)
 }
 
-/// Corrige le sens des opérations devinées pour retomber sur le solde
-/// annoncé (et sur les totaux débit / crédit quand le relevé les donne).
-/// Renvoie le nombre d'opérations corrigées, ou `None` si aucune solution.
+/// Corrects the direction of guessed transactions to land on the stated
+/// balance (and on the debit / credit totals when the statement gives them).
+/// Returns the number of corrected transactions, or `None` if there is no solution.
 pub fn fix_guessed_signs(
     ops: &mut [RawOp],
     opening: Cents,
@@ -454,7 +454,7 @@ pub fn fix_guessed_signs(
                 continue;
             }
         }
-        // Préférer la solution qui change le moins de sens.
+        // Prefer the solution that changes the fewest directions.
         if found.is_none_or(|f| mask.count_ones() < f.count_ones()) {
             found = Some(mask);
         }
@@ -495,7 +495,7 @@ mod tests {
 
     #[test]
     fn reads_columns_and_continuations() {
-        // Débit à droite en 400-430, crédit en 470-505 ; montants alignés à droite.
+        // Debit right-aligned at 400-430, credit at 470-505; amounts right-aligned.
         let lines = vec![
             line(
                 90.0,
@@ -624,7 +624,7 @@ mod tests {
             [-1250, 10000, -3000, -125000]
         );
         assert_eq!(ops[1].op.label, "VIREMENT DE M DUPONT");
-        // Le relevé annonce 1 000,00 → 2 307,50 : le « retour achat » est un crédit.
+        // The statement states 1 000,00 → 2 307,50: the "retour achat" is a credit.
         assert_eq!(fix_guessed_signs(&mut ops, 100000, 230750, None), Some(1));
         assert_eq!(ops[3].op.amount_cents, 125000);
         assert_eq!(fix_guessed_signs(&mut ops, 0, 1, None), None);

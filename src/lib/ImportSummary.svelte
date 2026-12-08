@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Récapitulatif de fin d'import en vrac (bulletins, factures) : ce qui est déjà
-  // enregistré, ce qui reste à vérifier, les doublons laissés de côté et les
-  // fichiers illisibles. Seuls les documents incomplets passent par la vérification.
+  // End-of-import summary for bulk imports (payslips, invoices): what is already
+  // saved, what still needs checking, the duplicates set aside and the
+  // unreadable files. Only incomplete documents go through review.
   import type { AutoSaved } from "./api";
   import { backdrop } from "./backdrop";
   import { money } from "./format";
@@ -18,17 +18,17 @@
     onComplete,
     onClose,
   }: {
-    /** « bulletin » ou « facture ». */
+    /** "bulletin" (payslip) or "facture" (invoice). */
     noun: { one: string; many: string; feminine?: boolean };
     saved: AutoSaved[];
     toCheck: number;
     duplicates: number;
-    /** Fichiers qui n'ont pas pu être lus, avec la raison. */
+    /** Files that could not be read, with the reason. */
     unreadable: string[];
     keyLabel: (s: AutoSaved) => string;
     onCheck: () => void;
     onIncludeSaved: () => void;
-    /** Ouvre un document enregistré pour compléter un détail facultatif. */
+    /** Opens a saved document to fill in an optional detail. */
     onComplete?: (s: AutoSaved) => void;
     onClose: () => void;
   } = $props();

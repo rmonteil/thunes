@@ -1,8 +1,8 @@
-//! Profil financier saisi par l'utilisateur : revenus, dépenses, réglages des
-//! indicateurs et informations complémentaires par compte (frais, ouverture).
+//! Financial profile entered by the user: incomes, expenses, indicator
+//! settings and extra per-account information (fees, opening date).
 //!
-//! Le profil est stocké tel quel (JSON) dans la table `settings` du coffre
-//! chiffré : il n'a pas besoin de requêtes SQL, et cela évite toute migration.
+//! The profile is stored as is (JSON) in the `settings` table of the
+//! encrypted vault: it needs no SQL queries, and this avoids any migration.
 
 use std::collections::BTreeMap;
 
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::Cents;
 
-/// Clé du profil dans la table `settings`.
+/// Key of the profile in the `settings` table.
 pub const PROFILE_KEY: &str = "finance.profile";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,7 +23,7 @@ pub enum Frequency {
 }
 
 impl Frequency {
-    /// Nombre d'occurrences par an.
+    /// Number of occurrences per year.
     pub fn per_year(self) -> f64 {
         match self {
             Self::Mensuel => 12.0,
@@ -53,7 +53,7 @@ pub enum IncomeKind {
 }
 
 impl IncomeKind {
-    /// Revenu d'activité (sert au plafond de déduction PER).
+    /// Earned income (used for the PER deduction ceiling).
     pub fn is_professional(self) -> bool {
         matches!(
             self,
@@ -61,7 +61,7 @@ impl IncomeKind {
         )
     }
 
-    /// Revenu régulier et prévisible (le reste est variable : primes, intéressement…).
+    /// Regular, predictable income (the rest is variable: bonuses, profit-sharing…).
     pub fn is_recurring(self) -> bool {
         matches!(
             self,
@@ -69,13 +69,13 @@ impl IncomeKind {
         )
     }
 
-    /// Revenu qui ne dépend pas du travail (revenu « passif »).
+    /// Income that does not depend on work ("passive" income).
     pub fn is_passive(self) -> bool {
         matches!(self, Self::Loyers | Self::Dividendes)
     }
 }
 
-/// Poste de dépense. Sert aussi de catégorie pour les opérations bancaires.
+/// Expense item. Also used as the category for bank transactions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExpenseKind {
@@ -83,7 +83,7 @@ pub enum ExpenseKind {
     CreditImmo,
     CreditConso,
     Impots,
-    /// Cotisations sociales d'indépendant (URSSAF).
+    /// Self-employed social contributions (URSSAF).
     Urssaf,
     Assurances,
     Energie,
@@ -124,7 +124,7 @@ impl ExpenseKind {
         Self::Autre,
     ];
 
-    /// Dépense contrainte, difficile à réduire à court terme.
+    /// Committed expense, hard to reduce in the short term.
     pub fn is_essential(self) -> bool {
         matches!(
             self,
@@ -147,20 +147,20 @@ impl ExpenseKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IncomeLine {
     pub id: String,
-    /// Personne concernée ; absent = revenu du foyer.
+    /// Person concerned; absent = household income.
     #[serde(default)]
     pub person_id: Option<i64>,
     pub label: String,
     pub kind: IncomeKind,
-    /// Montant net versé (après prélèvement à la source) par occurrence, en centimes.
+    /// Net amount paid (after withholding tax) per occurrence, in cents.
     pub amount_cents: Cents,
     pub frequency: Frequency,
-    /// Montant tenu à jour par les bulletins de paie de la personne (net versé
-    /// mensuel moyen sur 12 mois, primes lissées) : une seule source pour le salaire.
+    /// Amount kept up to date by the person's payslips (average monthly net
+    /// pay over 12 months, bonuses smoothed): a single source for the salary.
     #[serde(default)]
     pub from_payslips: bool,
-    /// Montant tenu à jour par les factures encaissées de la personne (net
-    /// après URSSAF, moyenne mensuelle sur 12 mois) : revenu d'indépendant.
+    /// Amount kept up to date by the person's paid invoices (net after
+    /// URSSAF, monthly average over 12 months): self-employment income.
     #[serde(default)]
     pub from_invoices: bool,
 }
@@ -174,7 +174,7 @@ pub struct ExpenseLine {
     pub kind: ExpenseKind,
     pub amount_cents: Cents,
     pub frequency: Frequency,
-    /// Dépense incompressible ; par défaut selon le poste.
+    /// Non-discretionary expense; defaults according to the item.
     #[serde(default)]
     pub essential: Option<bool>,
 }
@@ -185,26 +185,26 @@ impl ExpenseLine {
     }
 }
 
-/// Informations complémentaires sur un compte.
+/// Extra information about an account.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AccountMeta {
-    /// Frais annuels totaux (gestion + unités de compte), 0.006 = 0,6 %/an.
+    /// Total annual fees (management + unit-linked funds), 0.006 = 0.6 %/year.
     #[serde(default)]
     pub annual_fee: Option<f64>,
-    /// Date d'ouverture (fiscalité de l'assurance vie et du PEA).
+    /// Opening date (taxation of the assurance vie and the PEA).
     #[serde(default)]
     pub opened_on: Option<NaiveDate>,
-    /// Taux d'intérêt d'un livret bancaire, d'un Livret jeune ou d'un PEL
-    /// (0.03 = 3 %/an), quand il n'est pas réglementé ou fixé à l'ouverture.
+    /// Interest rate of a bank savings account, a Livret jeune or a PEL
+    /// (0.03 = 3 %/year), when it is not regulated or set at opening.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interest_rate: Option<f64>,
 }
 
-/// Où va l'épargne mensuelle quand on calcule la date d'indépendance financière.
+/// Where monthly savings come from when computing the financial independence date.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum SavingsSource {
-    /// Le taux mesuré sur 12 mois s'il existe, sinon le budget déclaré.
+    /// The rate measured over 12 months if available, otherwise the declared budget.
     #[default]
     Auto,
     Declared,
@@ -217,31 +217,31 @@ pub struct FinanceProfile {
     pub incomes: Vec<IncomeLine>,
     #[serde(default)]
     pub expenses: Vec<ExpenseLine>,
-    /// Infos complémentaires par compte (clé = id du compte).
+    /// Extra information per account (key = account id).
     #[serde(default)]
     pub accounts: BTreeMap<i64, AccountMeta>,
-    /// Taux de retrait « sûr » de la règle des 4 %.
+    /// "Safe" withdrawal rate of the 4 % rule.
     #[serde(default = "default_withdrawal_rate")]
     pub withdrawal_rate: f64,
-    /// Dépenses annuelles visées une fois indépendant ; à défaut, les dépenses actuelles.
+    /// Target annual spending once independent; failing that, current spending.
     #[serde(default)]
     pub fire_annual_spending_cents: Option<Cents>,
-    /// Compter la résidence principale dans le patrimoine « FIRE » (non par défaut :
-    /// on ne peut pas vivre de sa résidence principale).
+    /// Count the main residence in the "FIRE" net worth (off by default:
+    /// you cannot live off your main residence).
     #[serde(default)]
     pub fire_include_main_residence: bool,
     #[serde(default)]
     pub savings_source: SavingsSource,
-    /// Cible d'épargne de précaution, en mois de dépenses.
+    /// Emergency fund target, in months of spending.
     #[serde(default = "default_emergency_months")]
     pub emergency_target_months: f64,
-    /// Inflation retenue pour les rendements réels.
+    /// Inflation assumed for real returns.
     #[serde(default = "default_inflation")]
     pub inflation: f64,
-    /// Règles de catégorisation ajoutées par l'utilisateur (prioritaires).
+    /// Categorization rules added by the user (take precedence).
     #[serde(default)]
     pub category_rules: Vec<crate::finance::categorize::Rule>,
-    /// Catégories créées par l'utilisateur, chacune rangée sous une catégorie de Thunes.
+    /// Categories created by the user, each filed under a Thunes category.
     #[serde(default)]
     pub custom_categories: Vec<crate::finance::custom::CustomCategory>,
 }

@@ -1,4 +1,4 @@
-//! Stockage des lignes de bourse : titres, lignes, opérations, cours et espèces.
+//! Storage of stock-market holdings: securities, positions, transactions, prices and cash.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -70,7 +70,7 @@ pub struct SecSave {
 }
 
 impl Store {
-    // ------------------------------------------------------------- titres
+    // ------------------------------------------------------------- securities
 
     pub fn securities(&self) -> Result<HashMap<String, Security>> {
         let mut stmt = self.conn.prepare(SECURITY_SELECT)?;
@@ -91,8 +91,8 @@ impl Store {
             .optional()?)
     }
 
-    /// Enregistre une fiche. `edited` = correction de l'utilisateur ; sinon, une
-    /// fiche déjà corrigée garde ses champs et ne reçoit que ce qui lui manque.
+    /// Saves a security record. `edited` = user correction; otherwise, an
+    /// already corrected record keeps its fields and only receives what it is missing.
     pub fn upsert_security(&self, s: &Security, edited: bool) -> Result<()> {
         let was_edited: bool = self
             .conn
@@ -122,7 +122,7 @@ impl Store {
         Ok(())
     }
 
-    /// Fiche d'un titre : celle du coffre, sinon celle du catalogue (enregistrée), sinon une fiche minimale.
+    /// A security's record: the vault's one, otherwise the catalog's (saved), otherwise a minimal record.
     pub fn ensure_security(&self, isin: &str, name: &str) -> Result<Security> {
         if let Some(s) = self.security(isin)? {
             return Ok(s);
@@ -134,7 +134,7 @@ impl Store {
         Ok(s)
     }
 
-    // ------------------------------------------------------------- lignes
+    // ------------------------------------------------------------- positions
 
     pub fn list_positions(&self, account_id: Option<i64>) -> Result<Vec<Position>> {
         let mut stmt = self.conn.prepare(
@@ -145,7 +145,7 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Ajoute ou remplace la ligne d'un titre dans un compte.
+    /// Adds or replaces a security's position in an account.
     pub fn save_position(
         &self,
         account_id: i64,
@@ -180,7 +180,7 @@ impl Store {
         )?)
     }
 
-    /// Retire une ligne ; renvoie le compte concerné.
+    /// Removes a position; returns the account concerned.
     pub fn delete_position(&self, id: i64) -> Result<i64> {
         let account_id: i64 = self
             .conn
@@ -196,7 +196,7 @@ impl Store {
         Ok(account_id)
     }
 
-    /// Espèces non investies de chaque compte-titres.
+    /// Uninvested cash of each brokerage account.
     pub fn securities_cash(&self) -> Result<BTreeMap<i64, Cents>> {
         Ok(self
             .get_setting(CASH_KEY)?
@@ -214,9 +214,9 @@ impl Store {
         self.set_setting(CASH_KEY, &serde_json::to_string(&all).expect("JSON"))
     }
 
-    // ---------------------------------------------------------- opérations
+    // ---------------------------------------------------------- transactions
 
-    /// Enregistre des opérations ; celles déjà connues (même référence) sont ignorées.
+    /// Saves transactions; those already known (same reference) are ignored.
     pub fn save_sec_txs(&self, account_id: i64, txs: &[SecTx]) -> Result<SecSave> {
         let mut out = SecSave::default();
         let tx = self.conn.unchecked_transaction()?;
@@ -265,7 +265,7 @@ impl Store {
         Ok(account_id)
     }
 
-    /// Recalcule les lignes de ces titres d'après les achats et ventes du compte.
+    /// Recomputes the positions of these securities from the account's buys and sells.
     pub fn apply_holdings(&self, account_id: i64, isins: &[String]) -> Result<()> {
         let txs = self.list_sec_txs(Some(account_id))?;
         let holdings = holdings_from_txs(&txs);
@@ -286,7 +286,7 @@ impl Store {
         Ok(())
     }
 
-    // ------------------------------------------------------------- cours
+    // ------------------------------------------------------------- prices
 
     pub fn security_prices(&self) -> Result<Prices> {
         let mut stmt = self
@@ -313,7 +313,7 @@ impl Store {
         Ok(out)
     }
 
-    /// Devise de cotation lue avec les cours (Yahoo Finance).
+    /// Quotation currency read along with prices (Yahoo Finance).
     pub fn set_security_currency(&self, isin: &str, currency: &str) -> Result<()> {
         self.conn.execute(
             "UPDATE securities SET currency = ?2 WHERE isin = ?1",
@@ -322,7 +322,7 @@ impl Store {
         Ok(())
     }
 
-    /// Enregistre des cours. Un cours du marché ne remplace pas un cours saisi à la main.
+    /// Saves prices. A market price does not replace a price entered by hand.
     pub fn save_security_prices(
         &self,
         isin: &str,
@@ -343,7 +343,7 @@ impl Store {
         Ok(n)
     }
 
-    // ------------------------------------------------------------- valeur
+    // ------------------------------------------------------------- value
 
     pub fn positions_view(&self, account_id: i64, today: NaiveDate) -> Result<PositionsView> {
         let positions = self.list_positions(Some(account_id))?;
@@ -367,8 +367,8 @@ impl Store {
         Ok(view)
     }
 
-    /// Frais moyens des lignes de chaque compte qui en a (voir `securities::line_fee`) :
-    /// une des sources de l'estimation unique des frais (`finance::fee`).
+    /// Average fees of the positions of each account that has some (see `securities::line_fee`):
+    /// one of the sources of the single fee estimate (`finance::fee`).
     pub fn line_fees(&self, today: NaiveDate) -> Result<BTreeMap<i64, f64>> {
         let positions = self.list_positions(None)?;
         if positions.is_empty() {
@@ -399,8 +399,8 @@ impl Store {
         Ok(out)
     }
 
-    /// Valeur du jour d'un compte qui a des lignes : quantités × cours + espèces.
-    /// Une valeur saisie à la main le même jour est conservée.
+    /// Today's value of an account that has positions: quantities × prices + cash.
+    /// A value entered by hand on the same day is kept.
     pub fn refresh_positions_value(
         &self,
         account_id: i64,
@@ -408,7 +408,7 @@ impl Store {
     ) -> Result<Option<Valuation>> {
         let view = self.positions_view(account_id, today)?;
         if view.lines.is_empty() {
-            // Plus aucune ligne : la valeur calculée du jour n'a plus lieu d'être.
+            // No positions left: today's computed value no longer has a reason to exist.
             self.conn.execute(
                 "DELETE FROM valuations WHERE account_id = ?1 AND date = ?2 AND source = ?3",
                 params![account_id, today.to_string(), VALUE_SOURCE],
@@ -426,7 +426,7 @@ impl Store {
         if existing.as_deref().is_some_and(|s| s != VALUE_SOURCE) {
             return Ok(None);
         }
-        // Compte-titres en devise : la valeur s'enregistre dans sa devise.
+        // Foreign-currency brokerage account: the value is saved in its currency.
         let Some(total) = self.eur_to_account(account_id, view.total_cents, today)? else {
             return Ok(None);
         };
@@ -438,7 +438,7 @@ impl Store {
         )?))
     }
 
-    /// Comptes qui ont au moins une ligne.
+    /// Accounts that have at least one position.
     pub fn accounts_with_positions(&self) -> Result<Vec<i64>> {
         let mut stmt = self
             .conn
@@ -484,9 +484,9 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((v.value_cents, v.source.as_str()), (6_120_00, VALUE_SOURCE));
-        // Le versé de janvier reste la référence.
+        // January's contribution remains the reference.
         assert_eq!(s.list_valuations(id).unwrap().len(), 2);
-        // Une valeur saisie le jour même l'emporte.
+        // A value entered on the same day wins.
         s.set_valuation(id, d("2026-12-06"), 7_000_00, "manual")
             .unwrap();
         assert!(
@@ -494,7 +494,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        // Ligne retirée : la valeur calculée du jour disparaît.
+        // Position removed: today's computed value disappears.
         let p = s.list_positions(Some(id)).unwrap()[0].id;
         s.delete_position(p).unwrap();
         assert!(
@@ -513,7 +513,7 @@ mod tests {
     #[test]
     fn only_brokerage_accounts_have_lines() {
         let s = Store::in_memory().unwrap();
-        let livret = s
+        let savings = s
             .create_account(&NewAccount {
                 name: "Livret".into(),
                 institution: String::new(),
@@ -522,7 +522,7 @@ mod tests {
             .unwrap()
             .id;
         assert!(
-            s.save_position(livret, "FR001400U5Q4", 1.0, None, "saisie")
+            s.save_position(savings, "FR001400U5Q4", 1.0, None, "saisie")
                 .is_err()
         );
     }

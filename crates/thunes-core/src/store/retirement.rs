@@ -1,7 +1,7 @@
-//! Retraite obligatoire : ce que l'on sait de chaque personne (relevé, saisie),
-//! gardé chiffré dans le coffre (table `settings`, sans migration), et les
-//! estimations qui en découlent. C'est la source unique des pensions pour
-//! l'écran Retraite, l'indépendance financière et les projections.
+//! Mandatory retirement pension: what is known about each person (statement, manual entry),
+//! kept encrypted in the vault (`settings` table, no migration), and the
+//! estimates derived from it. This is the single source of pensions for
+//! the Retraite screen, financial independence and projections.
 
 use std::collections::BTreeMap;
 
@@ -16,27 +16,27 @@ use crate::retirement::{self, Context, Estimate, PensionPlan, Record};
 
 const RECORDS_KEY: &str = "retirement.records";
 
-/// Une personne, ce qui est saisi pour elle et son estimation.
+/// A person, what has been entered for them and their estimate.
 #[derive(Debug, Clone, Serialize)]
 pub struct PersonRetirement {
     pub person: Person,
     pub record: Record,
-    /// Absente sans date de naissance.
+    /// Absent without a birth date.
     pub estimate: Option<Estimate>,
-    /// Années de bulletins de paie disponibles (pour dire d'où viennent les revenus).
+    /// Years with payslips available (to say where the income comes from).
     pub payslip_years: Vec<i32>,
-    /// Pension nette mensuelle déjà inscrite au budget pour cette personne.
+    /// Net monthly pension already entered in the budget for this person.
     pub budget_pension_cents: Option<i64>,
-    /// 62 ans ou plus, situation jamais choisie et rien d'une carrière saisi :
-    /// demander « Touches-tu déjà ta retraite ? » plutôt que de supposer un salarié.
+    /// Aged 62 or over, status never chosen and nothing of a career entered:
+    /// ask "Touches-tu déjà ta retraite ?" (are you already retired?) rather than assume an employee.
     pub ask_retired: bool,
 }
 
-/// Âge à partir duquel on demande si la personne touche déjà sa retraite.
+/// Age from which we ask whether the person already receives their pension.
 pub const ASK_RETIRED_FROM_AGE: u32 = 62;
 
-/// Pension du budget attribuée à une personne : ses lignes « Pension, retraite »,
-/// et pour « Moi » les lignes du foyer sans personne.
+/// Budget pension attributed to a person: their "Pension, retraite" lines,
+/// and for "Moi" (me) the household lines with no person.
 pub fn budget_pension(
     profile: &crate::finance::profile::FinanceProfile,
     person: &Person,
@@ -74,7 +74,7 @@ impl Store {
             .unwrap_or_default())
     }
 
-    /// Enregistre (ou efface, si vide) ce que l'on sait de la retraite d'une personne.
+    /// Saves (or clears, if empty) what is known about a person's retirement.
     pub fn save_retirement_record(&self, record: &Record) -> Result<()> {
         if !self
             .list_persons()?
@@ -106,10 +106,10 @@ impl Store {
         self.set_setting(RECORDS_KEY, &json)
     }
 
-    /// Inscrit la pension nette mensuelle d'un retraité dans le budget (sa ligne
-    /// « Pension, retraite », créée au besoin) : le budget est la source unique de
-    /// la pension, reprise par la page Retraite, l'impôt et le plan. L'ancienne
-    /// saisie de la page Retraite est alors effacée.
+    /// Writes a retiree's net monthly pension into the budget (their
+    /// "Pension, retraite" line, created if needed): the budget is the single source of
+    /// the pension, used by the Retraite page, tax and the plan. The former
+    /// entry on the Retraite page is then cleared.
     pub fn set_budget_pension(&self, person_id: i64, monthly_cents: i64) -> Result<()> {
         use crate::finance::profile::{Frequency, IncomeLine};
         let person = self
@@ -129,7 +129,7 @@ impl Store {
             let keep = profile.incomes[i].id.clone();
             profile.incomes[i].amount_cents = monthly_cents;
             profile.incomes[i].frequency = Frequency::Mensuel;
-            // Une seule ligne fait foi : les autres de la personne sont retirées.
+            // Only one line is authoritative: the person's other lines are removed.
             profile.incomes.retain(|l| !is_his(l) || l.id == keep);
         } else {
             profile.incomes.push(IncomeLine {
@@ -155,7 +155,7 @@ impl Store {
         Ok(())
     }
 
-    /// Ce que Thunes sait par ailleurs d'une personne : bulletins, budget, enfants.
+    /// What Thunes otherwise knows about a person: payslips, budget, children.
     pub fn retirement_context(&self, person: &Person, today: NaiveDate) -> Result<Context> {
         let payslips: Vec<_> = self
             .list_payslips()?
@@ -174,7 +174,7 @@ impl Store {
             .filter(|p| p.date().is_some_and(|d| d > since && d <= today))
             .filter_map(|p| p.gross_cents)
             .collect();
-        // Plusieurs bulletins un même mois (deux employeurs) : on compte les mois distincts.
+        // Several payslips in the same month (two employers): count distinct months.
         let months = payslips
             .iter()
             .filter(|p| {
@@ -192,7 +192,7 @@ impl Store {
             .map(|l| l.frequency.monthly(l.amount_cents))
             .sum();
         let persons = self.list_persons()?;
-        // Enfants du foyer, quand la personne en est un parent (moi ou conjoint).
+        // Household children, when the person is one of their parents (me or spouse).
         let children = if matches!(person.relation, Relation::Moi | Relation::Conjoint) {
             persons
                 .iter()
@@ -213,7 +213,7 @@ impl Store {
         })
     }
 
-    /// Adultes du foyer (ou des personnes données), avec leur estimation.
+    /// Household adults (or the given people), with their estimate.
     pub fn retirement_overview(
         &self,
         persons: &[i64],
@@ -255,7 +255,7 @@ impl Store {
         Ok(out)
     }
 
-    /// Pensions des personnes données, selon l'année d'arrêt (indépendance financière).
+    /// Pensions of the given people, by year of stopping work (financial independence).
     pub fn pension_plans(&self, persons: &[i64], today: NaiveDate) -> Result<Vec<PensionPlan>> {
         let records = self.retirement_records()?;
         let mut out = Vec::new();
@@ -263,7 +263,7 @@ impl Store {
             if !persons.contains(&p.id) || p.archived || !p.alive_at(today) {
                 continue;
             }
-            // Sans rien de saisi ni de bulletins, pas d'estimation silencieuse.
+            // With nothing entered and no payslips, no silent estimate.
             let record = records.get(&p.id).cloned().unwrap_or(Record {
                 person_id: p.id,
                 ..Record::default()
@@ -308,15 +308,15 @@ mod tests {
     }
 
     #[test]
-    fn retraite_reconnu_et_pension_saisie_une_fois() {
+    fn retiree_recognized_and_pension_entered_once() {
         let s = Store::in_memory().unwrap();
         let today = d(2026, 12, 5);
         let jean = person(&s, "Jean", Relation::Conjoint, d(1952, 3, 1));
         let row = |s: &Store| s.retirement_overview(&[jean.id], today).unwrap().remove(0);
-        // 74 ans, rien de saisi : on demande au lieu de supposer un salarié.
+        // Aged 74, nothing entered: ask instead of assuming an employee.
         assert!(row(&s).ask_retired);
 
-        // « Oui, je suis retraité », puis le montant : il va dans le budget.
+        // "Oui, je suis retraité" (yes, I'm retired), then the amount: it goes into the budget.
         let rec = Record {
             person_id: jean.id,
             status: retirement::Status::Retraite,
@@ -344,13 +344,13 @@ mod tests {
         );
         let r = row(&s);
         assert_eq!(r.budget_pension_cents, Some(1_970_00));
-        // L'ancienne saisie est effacée : une seule source.
+        // The former entry is cleared: a single source.
         assert_eq!(r.record.current_pension_cents, None);
         let e = r.estimate.unwrap();
         assert_eq!(e.chosen.net_cents, 1_970_00);
         assert_eq!(e.pension_source, retirement::PensionSource::Budget);
 
-        // Modifier met à jour la même ligne.
+        // Editing updates the same line.
         s.set_budget_pension(jean.id, 2_000_00).unwrap();
         let n = s
             .finance_profile()
@@ -362,7 +362,7 @@ mod tests {
         assert_eq!(n, 1);
         assert_eq!(row(&s).budget_pension_cents, Some(2_000_00));
 
-        // « Pas encore » : la question ne revient pas.
+        // "Pas encore" (not yet): the question does not come back.
         let paul = person(&s, "Paul", Relation::Parent, d(1963, 1, 1));
         let ask = |s: &Store| {
             s.retirement_overview(&[paul.id], today)

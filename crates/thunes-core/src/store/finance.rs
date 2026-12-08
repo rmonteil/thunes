@@ -1,4 +1,4 @@
-//! Stockage du profil financier et lecture des opérations pour les indicateurs.
+//! Storage of the financial profile and reading of transactions for the indicators.
 
 use super::Store;
 use crate::error::{Error, Result};
@@ -7,7 +7,7 @@ use crate::finance::profile::{FinanceProfile, PROFILE_KEY};
 use chrono::NaiveDate;
 
 impl Store {
-    /// Profil financier (vide par défaut).
+    /// Financial profile (empty by default).
     pub fn finance_profile(&self) -> Result<FinanceProfile> {
         match self.get_setting(PROFILE_KEY)? {
             Some(json) => serde_json::from_str(&json)
@@ -22,13 +22,13 @@ impl Store {
         self.set_setting(PROFILE_KEY, &json)
     }
 
-    /// Opérations de tous les comptes depuis une date, les plus anciennes d'abord.
+    /// Transactions of all accounts since a date, oldest first.
     ///
-    /// Une opération ventilée (à la main ou par une règle à parts) est rendue
-    /// en autant d'opérations que de parts, chacune avec sa catégorie : tous
-    /// les indicateurs comptent ainsi les parts sans traitement particulier.
+    /// A split transaction (by hand or by a rule with parts) is returned
+    /// as as many transactions as it has parts, each with its category: all
+    /// indicators thus count the parts without special handling.
     ///
-    /// En euros : celles d'un compte en devise au taux BCE de leur date.
+    /// In euros: those of a foreign-currency account at the ECB rate of their date.
     pub fn operations_since(&self, since: NaiveDate) -> Result<Vec<Operation>> {
         let ops: Vec<Operation> = self
             .raw_operations_since(since)?
@@ -39,8 +39,8 @@ impl Store {
         Ok(crate::finance::split::expand_splits(ops, &rules))
     }
 
-    /// Comme `operations_since`, avec l'identifiant de chaque opération (les
-    /// parts d'une opération ventilée portent l'identifiant de l'opération).
+    /// Like `operations_since`, with the identifier of each transaction (the
+    /// parts of a split transaction carry the transaction's identifier).
     pub fn operations_with_ids_since(&self, since: NaiveDate) -> Result<Vec<(i64, Operation)>> {
         let rules = self.finance_profile()?.category_rules;
         Ok(self
@@ -55,11 +55,11 @@ impl Store {
     }
 
     fn raw_operations_since(&self, since: NaiveDate) -> Result<Vec<(i64, Operation)>> {
-        // Tirées de l'historique déjà lu (voir `operation_rows_shared`) plutôt que
-        // relues en base à chaque indicateur. Libellé et contrepartie, comme la
-        // page Opérations : une opération a la même catégorie sur tous les écrans.
+        // Taken from the already-read history (see `operation_rows_shared`) rather than
+        // read again from the database for each indicator. Label and counterparty, like the
+        // Opérations page: a transaction has the same category on every screen.
         let rows = self.operation_rows_shared()?;
-        // L'historique est rangé du plus récent au plus ancien (date, puis id).
+        // The history is sorted most recent first (date, then id).
         Ok(rows
             .iter()
             .rev()

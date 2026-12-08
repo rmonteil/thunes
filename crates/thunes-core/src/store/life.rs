@@ -1,4 +1,4 @@
-//! Stockage des clauses bénéficiaires (assurance vie, PER).
+//! Storage of beneficiary clauses (assurance vie / life insurance, PER).
 
 use chrono::NaiveDate;
 use rusqlite::{OptionalExtension, params};
@@ -19,13 +19,13 @@ use crate::transmission::Kinship;
 
 const UNION_KEY: &str = "couple_union";
 
-/// Comptes qui portent une clause bénéficiaire.
+/// Accounts that carry a beneficiary clause.
 pub fn has_clause(kind: AccountKind) -> bool {
     matches!(kind, AccountKind::AssuranceVie | AccountKind::Per)
 }
 
 impl Store {
-    /// Clause d'un contrat ; une clause vide (assuré = titulaire) s'il n'y en a pas encore.
+    /// A contract's clause; an empty clause (insured = holder) if there is none yet.
     pub fn life_contract(&self, account_id: i64) -> Result<Contract> {
         let account = self.get_account(account_id)?;
         if !has_clause(account.kind) {
@@ -59,7 +59,7 @@ impl Store {
             )
             .optional()?;
         let Some(mut c) = row else {
-            // assuré par défaut : le premier titulaire en pleine propriété
+            // default insured: the first holder with full ownership
             let insured = self
                 .account_owners(account_id)?
                 .into_iter()
@@ -103,7 +103,7 @@ impl Store {
         Ok(c)
     }
 
-    /// Clauses de tous les contrats actifs (assurance vie et PER).
+    /// Clauses of all active contracts (assurance vie and PER).
     pub fn life_contracts(&self) -> Result<Vec<Contract>> {
         self.list_accounts()?
             .into_iter()
@@ -176,7 +176,7 @@ impl Store {
         self.life_contract(c.account_id)
     }
 
-    /// Estimation au décès de chaque assuré, à une date (valeur des contrats à cette date).
+    /// Estimate on the death of each insured person, at a date (contract values at that date).
     pub fn life_estimate(&self, date: NaiveDate, absent: &[i64]) -> Result<Vec<InsuredEstimate>> {
         let contracts = self.life_contracts()?;
         let accounts = self.list_accounts()?;
@@ -190,7 +190,7 @@ impl Store {
             .zip(&valuations)
             .filter_map(|(c, vals)| {
                 let a = accounts.iter().find(|a| a.id == c.account_id)?;
-                // valorisations triées de la plus récente à la plus ancienne
+                // valuations sorted from most recent to oldest
                 let value = vals
                     .iter()
                     .find(|v| v.date <= date)
@@ -217,7 +217,7 @@ impl Store {
         ))
     }
 
-    /// Statut du couple « Moi » / conjoint, s'il a été précisé.
+    /// Union status of the "Moi" (me) / spouse couple, if it has been specified.
     pub fn couple_union(&self) -> Result<Option<Union>> {
         Ok(self.get_setting(UNION_KEY)?.and_then(|s| Union::parse(&s)))
     }
@@ -226,7 +226,7 @@ impl Store {
         self.set_setting(UNION_KEY, union.map_or("", Union::as_str))
     }
 
-    /// Héritage hors assurance vie de chaque assuré et statut du couple.
+    /// Inheritance outside assurance vie for each insured person, and the couple's status.
     fn life_context(
         &self,
         contracts: &[Contract],
@@ -239,7 +239,7 @@ impl Store {
             .iter()
             .flat_map(|c| std::iter::once(c.insured_id).chain(c.co_insured_id))
             .collect();
-        // « Moi » et le conjoint : leur succession est estimée même sans contrat
+        // "Moi" and the spouse: their estate is estimated even without a contract
         ids.extend(
             persons
                 .iter()
@@ -257,7 +257,7 @@ impl Store {
         Ok(Context { union, estates })
     }
 
-    /// Actif net taxable hors assurance vie de chaque personne, si elle décédait à la date.
+    /// Taxable net estate outside assurance vie for each person, if they died at the date.
     fn estates(
         &self,
         ids: &[i64],
@@ -267,7 +267,7 @@ impl Store {
         absent: &[i64],
         union: Option<Union>,
     ) -> Result<HashMap<i64, Estate>> {
-        // un absent prédécédé n'hérite pas (simplification : un renonçant à la clause resterait héritier)
+        // an absent (predeceased) person does not inherit (simplification: someone renouncing the clause would remain an heir)
         let present: Vec<Person> = persons
             .iter()
             .filter(|p| !absent.contains(&p.id))
@@ -293,7 +293,7 @@ impl Store {
             if heirs.is_empty() {
                 continue;
             }
-            // Qui occupe encore la résidence principale après le décès : conjoint, partenaire, enfant mineur.
+            // Who still lives in the main home after the death: spouse, partner, minor child.
             let survivor_at_home = present.iter().any(|q| {
                 q.id != id
                     && !q.archived
@@ -303,7 +303,7 @@ impl Store {
                         && union != Some(Union::Concubin)
                         || q.relation == Relation::Enfant && q.age_at(date).is_some_and(|a| a < 18))
             });
-            // communauté : les biens des époux en pleine propriété sont communs, pour moitié chacun
+            // community property: the spouses' fully-owned assets are common, half each
             let community =
                 union == Some(Union::MarieCommunaute) && couple.contains(&id) && couple.len() == 2;
             let mut e = Estate {
@@ -336,7 +336,7 @@ impl Store {
                     factor += share
                         * match o.right {
                             Right::PleinePropriete => 1.0,
-                            // l'usufruit s'éteint au décès
+                            // the usufruit (usufruct) ends at death
                             Right::Usufruit => 0.0,
                             Right::NuePropriete => 1.0 - us_rate,
                         };
@@ -346,8 +346,8 @@ impl Store {
                 }
                 match properties.iter().find(|pr| pr.account_id == a.account.id) {
                     Some(pr) => {
-                        // `full_value_cents` est net du crédit : on remonte au bien brut, puis on
-                        // déduit seulement la dette que l'assurance emprunteur ne rembourse pas.
+                        // `full_value_cents` is net of the loan: go back to the gross asset, then
+                        // deduct only the debt that the borrower insurance does not repay.
                         let debt = pr.loan_remaining_cents(date);
                         let gross = (a.full_value_cents + debt) as f64;
                         let covered: f64 = pr
@@ -393,8 +393,8 @@ impl Store {
             let net = e.gross_cents - e.main_home_allowance_cents - e.debts_cents;
             e.funeral_cents = net.clamp(0, life_insurance::FUNERAL_ALLOWANCE_CENTS);
             e.value_cents = net - e.funeral_cents;
-            // contrats non dénoués financés par la communauté (Praslicka) : ceux du conjoint,
-            // et les contrats co-souscrits à dénouement au second décès
+            // unsettled contracts funded by the community (Praslicka): the spouse's ones,
+            // and jointly subscribed contracts settled on the second death
             e.praslicka_cents = if community {
                 inputs
                     .iter()
@@ -431,7 +431,7 @@ impl Store {
         Ok(estates)
     }
 
-    /// Droits de succession hors assurance vie de « Moi » et du conjoint.
+    /// Inheritance duties outside assurance vie for "Moi" and the spouse.
     pub fn succession_estimates(
         &self,
         date: NaiveDate,
@@ -524,9 +524,9 @@ mod tests {
             .life_estimate(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[])
             .unwrap();
         assert_eq!(est[0].beneficiaries[0].duties_990i_cents, 9_500_00);
-        // une personne désignée ne peut pas être supprimée
+        // a designated person cannot be deleted
         assert!(s.delete_person(kid.id).is_err());
-        // un compte courant n'a pas de clause
+        // a current account has no clause
         let cc = s
             .create_account(&NewAccount {
                 name: "CC".into(),
@@ -535,18 +535,18 @@ mod tests {
             })
             .unwrap();
         assert!(s.life_contract(cc.id).is_err());
-        // l'héritage hors assurance vie est retenu pour le 757 B
+        // inheritance outside assurance vie is taken into account for article 757 B
         s.set_valuation(cc.id, d, 30_000_00, "manuel").unwrap();
         let est = s
             .life_estimate(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[])
             .unwrap();
         let estate = est[0].estate.as_ref().unwrap();
-        // forfait obsèques de 1 500 € déduit
+        // €1,500 funeral allowance deducted
         assert_eq!(estate.gross_cents, 30_000_00);
         assert_eq!(estate.funeral_cents, 1_500_00);
         assert_eq!(estate.value_cents, 28_500_00);
         assert_eq!(est[0].beneficiaries[0].estate_share_cents, 28_500_00);
-        // mariés en communauté : la moitié seulement entre dans la succession
+        // married under community property: only half enters the estate
         s.create_person(&NewPerson {
             name: "Alex".into(),
             relation: Relation::Conjoint,
@@ -565,7 +565,7 @@ mod tests {
         assert_eq!(estate.value_cents, 13_500_00);
         assert!(estate.complete);
         assert_eq!(estate.heirs.len(), 2);
-        // succession hors assurance vie : enfant sous l'abattement, conjoint exonéré
+        // estate outside assurance vie: child under the allowance, spouse exempt
         let succ = s
             .succession_estimates(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(), &[])
             .unwrap();
@@ -575,7 +575,7 @@ mod tests {
     }
 
     #[test]
-    fn succession_residence_principale_assurance_emprunteur() {
+    fn succession_main_home_with_borrower_insurance() {
         use crate::loan::{Borrower, Insurance, InsuranceBase, Loan};
         use crate::realestate::{Property, PropertyType, Usage};
         let s = Store::in_memory().unwrap();
@@ -594,7 +594,7 @@ mod tests {
         s.create_person(&person("Hugo", Relation::Enfant)).unwrap();
         s.set_couple_union(Some(Union::MarieSeparation)).unwrap();
         let d = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
-        // Livret de 150 000 € à moi seul
+        // €150,000 savings account (livret) owned by me alone
         let cc = s
             .create_account(&NewAccount {
                 name: "Livret".into(),
@@ -653,7 +653,7 @@ mod tests {
         let succ = s.succession_estimates(d, &[]).unwrap();
         let mine = succ.iter().find(|x| x.deceased_id == me).unwrap();
         let e = &mine.estate;
-        // l'assurance solde ma part du prêt : pas de dette, abattement de 20 % sur ma moitié
+        // the insurance pays off my share of the loan: no debt, 20% allowance on my half
         assert_eq!(e.debts_cents, 0);
         assert!(e.insurance_repaid_cents > 0);
         assert_eq!(
@@ -664,7 +664,7 @@ mod tests {
             e.value_cents,
             e.gross_cents - e.main_home_allowance_cents - 1_500_00
         );
-        // conjoint 1/4, enfants 3/8 chacun, abattement de 100 000 €
+        // spouse 1/4, children 3/8 each, €100,000 allowance
         let emma = mine.heirs.iter().find(|h| h.person_id == k1.id).unwrap();
         assert_eq!(emma.fraction, 0.375);
         assert!(emma.duties_cents > 0);

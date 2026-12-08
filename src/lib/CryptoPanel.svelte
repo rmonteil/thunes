@@ -1,10 +1,10 @@
 <script lang="ts">
   import { shownQty } from "./discreet.svelte";
   import DateField from "./DateField.svelte";
-  // Portefeuille crypto global (toutes plateformes) : positions, historique
-  // complet avec transferts reliés, plus-values et aide à la déclaration.
-  // Seul endroit où ces informations s'affichent ; les fiches des comptes
-  // Coinbase / Binance y renvoient.
+  // Global crypto portfolio (all platforms): positions, full history
+  // with linked transfers, capital gains and tax filing help.
+  // The only place this information is shown; the Coinbase / Binance
+  // account pages link here.
   import { tick, untrack } from "svelte";
   import Seg from "./Seg.svelte";
   import Tabs from "./Tabs.svelte";
@@ -29,7 +29,7 @@
   let error = $state("");
   let refreshing = $state(false);
   let refreshNote = $state("");
-  /** Tranche du foyer (avis d'impôt ou estimation) pour l'option barème. */
+  /** Household tax bracket (avis d'impôt or estimate) for the progressive-scale option. */
   let tax = $state<TaxEstimate | null>(null);
 
   async function load() {
@@ -42,7 +42,7 @@
     }
   }
 
-  /** Plateforme en cours d'alignement sur son historique. */
+  /** Platform currently being reconciled with its history. */
   let aligning = $state<string | null>(null);
   async function useHistory(platform: string) {
     aligning = platform;
@@ -57,7 +57,7 @@
     }
   }
 
-  /** Cours manquants ou anciens : on les met à jour en arrière-plan. */
+  /** Missing or stale prices: updated in the background. */
   async function refreshPrices(force = false) {
     if (!view || (!force && !stalePrices())) return;
     refreshing = true;
@@ -100,14 +100,14 @@
   const qty = (q: number) => shownQty(q.toLocaleString("fr-FR", { maximumFractionDigits: Math.abs(q) >= 1 ? 4 : 8 }));
   const flatRate = (y: number) => 0.128 + (y >= 2025 ? 0.186 : 0.172);
   const thisYear = new Date().getFullYear();
-  /** Impôt si tout était vendu aujourd'hui (flat tax de l'année en cours). */
+  /** Tax if everything were sold today (current year's flat tax). */
   const latentTax = $derived(report && report.latent_gain_cents > 0 ? Math.round(report.latent_gain_cents * flatRate(thisYear)) : 0);
 
   function setTab(t: CryptoTab) {
     nav.cryptoTab = t;
   }
 
-  // ---------------------------------------------------------- et si je vendais ?
+  // -------------------------------------------------------- what if I sold?
   let simInput = $state("");
   const sim = $derived.by(() => {
     const c = parseEuros(simInput);
@@ -120,7 +120,7 @@
     return { c, gain, fraction, exempt, tax: exempt || gain <= 0 ? 0 : Math.round(gain * flatRate(thisYear)), over: c > report.value_cents };
   });
 
-  // ------------------------------------------------------------------ historique
+  // --------------------------------------------------------------------- history
   let fPlatform = $state("");
   let fShow = $state<"tout" | "imposables" | "transferts" | "verifier">("tout");
   let fYear = $state("");
@@ -178,7 +178,7 @@
     document.getElementById(`ctx-${id}`)?.scrollIntoView({ block: "center" });
   }
 
-  // Revue d'une opération : envoi ou réception non reliés, cession.
+  // Reviewing a transaction: unlinked send or receive, disposal.
   let rClass = $state<CryptoClass>("auto");
   let rAcq = $state("");
   let rPortfolio = $state("");
@@ -211,7 +211,7 @@
     }
   }
 
-  // Cours saisi à la main (actif sans cours).
+  // Manually entered price (asset without a price).
   let priceFor = $state<{ asset: string; date: string } | null>(null);
   let priceValue = $state("");
   async function savePrice() {
@@ -225,12 +225,12 @@
     onChanged();
   }
 
-  // --------------------------------------------------------------------- impôts
+  // ----------------------------------------------------------------------- taxes
   const taxYears = $derived(report?.years ?? []);
   const recentYears = $derived(taxYears.filter((y) => !y.old_regime));
   let yearSel = $state<number | null>(null);
   const year = $derived<CryptoYear | null>(taxYears.find((y) => y.year === yearSel) ?? taxYears[0] ?? null);
-  /** Année de la prochaine déclaration : l'année écoulée (déclarée au printemps suivant). */
+  /** Year of the next tax return: the past year (filed the following spring). */
   const declYear = new Date().getMonth() < 6 ? thisYear - 1 : thisYear;
   let copied = $state("");
   async function copy(v: number, key: string) {
@@ -239,7 +239,7 @@
       copied = key;
       setTimeout(() => (copied === key ? (copied = "") : null), 1500);
     } catch {
-      /* presse-papiers indisponible */
+      /* clipboard unavailable */
     }
   }
   const LINES: [string, string, (c: CryptoYear["cessions"][number]) => number | string][] = [
@@ -258,7 +258,7 @@
     ["224", "Plus-value ou moins-value : 218 − [223 × 217 / 212]", (c) => c.gain_cents],
   ];
 
-  // Comptes pour le 3916-bis.
+  // Accounts for form 3916-bis.
   let editInfo = $state<CryptoPlatformInfo | null>(null);
   let infoSaved = $state("");
   async function saveInfo() {
@@ -268,7 +268,7 @@
     editInfo = null;
     await load();
   }
-  /** Comptes à déclarer pour une année : ouverts à un moment de l'année. */
+  /** Accounts to declare for a year: open at some point during the year. */
   function openDuring(info: CryptoPlatformInfo, y: number) {
     if (info.platform === "perso") return false;
     const opened = info.opened_on ? Number(info.opened_on.slice(0, 4)) : -Infinity;
@@ -589,7 +589,7 @@
     </ul>
     {#if filtered.length > limit}<button class="btn" onclick={() => (limit += 300)}>Afficher plus</button>{/if}
   {:else}
-    <!-- Impôts -->
+    <!-- Taxes -->
     {#if !hasData}
       <div class="card empty">
         <p class="muted">Importe d'abord ton historique pour calculer tes plus-values.</p>

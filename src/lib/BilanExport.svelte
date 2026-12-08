@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Bilan patrimonial en PDF : choisir le destinataire et les rubriques, voir ce
-  // qu'il faut vérifier avant de l'envoyer, puis créer le fichier dans Documents.
+  // Net-worth statement as PDF: choose the recipient and the sections, see what
+  // needs checking before sending it, then create the file in Documents.
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { BILAN_DEFAULTS, bilanApi, fileSize, type Bilan, type BilanAudience, type BilanFile, type BilanSections } from "./api";
   import { backdrop } from "./backdrop";
@@ -23,7 +23,7 @@
     { key: "positions", label: "Lignes de bourse", hint: "Le détail de chaque PEA et compte-titres (titre, ISIN, quantité, cours)." },
     { key: "history", label: "Évolution du patrimoine", hint: "La courbe du patrimoine net, mois par mois." },
   ];
-  /** Au-delà, une valeur mérite d'être mise à jour avant d'envoyer le bilan. */
+  /** Beyond this, a value should be updated before sending the statement. */
   const STALE_DAYS = 92;
 
   let audience = $state<BilanAudience>("banque");

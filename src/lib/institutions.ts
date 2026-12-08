@@ -1,17 +1,17 @@
 import type { AccountKind } from "./api";
 
 /**
- * Établissements connus : autocomplétion, type de compte proposé, où trouver le total versé.
- * Les frais habituels ne sont PAS ici : ils vivent dans le moteur (`finance::fee`), qui
- * fait la seule estimation des frais de l'app (`api.feeEstimate`, `api.typicalFee`).
+ * Known institutions: autocompletion, suggested account type, where to find the total contributed.
+ * Typical fees are NOT here: they live in the engine (`finance::fee`), which
+ * makes the app's only fee estimate (`api.feeEstimate`, `api.typicalFee`).
  */
 export interface Institution {
   name: string;
-  /** Autres orthographes reconnues à la saisie (minuscules, sans accents). */
+  /** Other spellings recognized on input (lowercase, without accents). */
   aliases?: string[];
-  /** Types de comptes que l'établissement propose, le plus courant d'abord. */
+  /** Account types the institution offers, most common first. */
   kinds: AccountKind[];
-  /** Où trouver le « total versé » chez cet établissement. */
+  /** Where to find the "total versé" (total contributed) at this institution. */
   investedWhere?: string;
 }
 
@@ -74,14 +74,14 @@ export const INSTITUTIONS: Institution[] = [
   { name: "Louvre Banque Privée (or)", aliases: ["or", "lingot"], kinds: ["metaux"] },
 ];
 
-/** Normalise pour comparer (« Boursorama » ≈ « boursorama »). */
+/** Normalizes for comparison ("Boursorama" ≈ "boursorama"). */
 export function norm(s: string): string {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 }
 
 const UNIQUE = [...new Map(INSTITUTIONS.map((i) => [i.name, i])).values()];
 
-/** Établissement connu correspondant au texte saisi (nom exact ou alias). */
+/** Known institution matching the typed text (exact name or alias). */
 export function findInstitution(text: string): Institution | null {
   const t = norm(text);
   if (!t) return null;
@@ -89,8 +89,8 @@ export function findInstitution(text: string): Institution | null {
 }
 
 /**
- * Suggestions d'autocomplétion : d'abord les établissements déjà utilisés dans le coffre,
- * puis les établissements connus qui proposent ce type de compte, puis les autres.
+ * Autocompletion suggestions: first the institutions already used in the vault,
+ * then known institutions that offer this account type, then the others.
  */
 export function institutionSuggestions(used: string[], kind?: AccountKind): string[] {
   const out: string[] = [];

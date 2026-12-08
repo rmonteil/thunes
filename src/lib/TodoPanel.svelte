@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Tiroir « À faire » : la seule liste de choses à faire, en trois rubriques.
-  // 1. Bientôt (échéances datées), 2. À reprendre (travail commencé, imports en
-  // cours), 3. À compléter (données manquantes, avec la fiabilité des chiffres).
+  // "À faire" (to-do) drawer: the single list of things to do, in three sections.
+  // 1. Bientôt (dated deadlines), 2. À reprendre (work started, imports in
+  // progress), 3. À compléter (missing data, with the reliability of the figures).
   import { onMount, tick } from "svelte";
   import Seg from "./Seg.svelte";
   import { AREAS, AREA_ORDER, WEIGHTS, dismissGap, gaps, loadGaps, runFix, undoQuietHoles, type FixHandlers } from "./gaps.svelte";
@@ -20,7 +20,7 @@
     refreshWork(true);
   });
 
-  // Arrivée sur une rubrique précise (« Tout voir » d'une carte, une passerelle…).
+  // Landing on a specific section ("Tout voir" on a card, a bridge link…).
   $effect(() => {
     const s = nav.todoSection;
     if (!s) return;

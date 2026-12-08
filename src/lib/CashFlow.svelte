@@ -1,8 +1,8 @@
 <script lang="ts">
   import Seg from "./Seg.svelte";
-  // Budget › Vue d'ensemble : revenus, dépenses et épargne d'après les opérations,
-  // budget prévu contre réel par poste (saisi sur place, dans la liste des postes), résumé des opérations permanentes. Un seul moteur de calcul
-  // (celui de la liste des opérations) : les chiffres sont les mêmes partout.
+  // Budget › Vue d'ensemble: income, spending and savings from the transactions,
+  // planned vs actual budget per category (entered in place, in the category list), summary of standing orders. A single computation engine
+  // (the one behind the transaction list): the figures are the same everywhere.
   import { onMount } from "svelte";
   import {
     api, errorMessage,
@@ -35,10 +35,10 @@
   let period = $state<Period>("12m");
   let ov = $state<OperationsOverview | null>(null);
   let ind = $state<Indicators | null>(null);
-  /** Opérations permanentes (résumé ; elles se gèrent dans leur onglet). */
+  /** Standing orders (summary; they are managed in their own tab). */
   let standing = $state<StandingOverview | null>(null);
   let profile = $state<FinanceProfile | null>(null);
-  /** Budget prévu en modification, dans la carte « Dépenses par poste » (plus de panneau latéral). */
+  /** Planned budget being edited, in the « Dépenses par poste » card (no more side panel). */
   let editing = $state(false);
   function startEdit() {
     editing = true;
@@ -52,7 +52,7 @@
   });
   let error = $state("");
 
-  /** Mois complets pour les moyennes ; le mois en cours seulement s'il est demandé. */
+  /** Complete months for averages; the current month only if requested. */
   function range(): { from: string; to: string | null } {
     const now = new Date();
     const y = now.getFullYear();
@@ -85,8 +85,8 @@
       error = errorMessage(e);
     }
   }
-  // `version` change quand les données changent (synchro, import, budget enregistré) :
-  // on recharge les chiffres sans recréer l'écran, le budget en cours de saisie reste ouvert.
+  // `version` changes when the data changes (sync, import, budget saved):
+  // reload the figures without recreating the screen; the budget being edited stays open.
   $effect(() => {
     void [period, JSON.stringify(scope), version];
     load();
@@ -99,7 +99,7 @@
     }
   });
 
-  // Sauvegarde différée du budget, puis recalcul.
+  // Debounced budget save, then recompute.
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let firstSnapshot = true;
   $effect(() => {
@@ -113,7 +113,7 @@
     saveTimer = setTimeout(async () => {
       try {
         await api.saveFinanceProfile(snap);
-        onChanged(); // recharge tout, y compris cet écran via `version`
+        onChanged(); // reloads everything, including this screen via `version`
       } catch (e) {
         error = errorMessage(e);
       }
@@ -121,29 +121,29 @@
   });
 
   const months = $derived(ov ? Math.max(1, ov.months.length) : 1);
-  /** Part capital des échéances de crédit immobilier prélevées : de l'épargne, pas une dépense. */
+  /** Principal part of the mortgage instalments debited: savings, not spending. */
   const loanPrincipal = $derived.by(() => {
     const paid = ov?.categories.find((c) => c.key === "depense:credit_immo");
     if (!ov || !ind || !paid || paid.total_cents >= 0) return 0;
     return Math.min(Math.max(0, ind.budget.loan_principal_monthly_cents), Math.round(-paid.total_cents / months));
   });
-  /** Même règle pour un mois du graphique : capital remboursé, plafonné à l'échéance prélevée. */
+  /** Same rule for one month of the chart: principal repaid, capped at the debited instalment. */
   const monthPrincipal = (paid: number | undefined) =>
     paid ? Math.min(Math.max(0, ind?.budget.loan_principal_monthly_cents ?? 0), Math.abs(paid)) : 0;
   const net = $derived(ov ? ov.avg_income_cents - ov.avg_expense_cents + loanPrincipal : 0);
   const rate = $derived(ov && ov.avg_income_cents > 0 ? net / ov.avg_income_cents : null);
-  /** Toutes les opérations sans catégorie, entrées comprises : même compte que la page Opérations. */
+  /** All uncategorized transactions, inflows included: same count as the Opérations page. */
   const toClassifyCount = $derived((ov?.categories ?? []).filter((c) => c.key === "inconnu").reduce((n, c) => n + c.count, 0));
   const toClassify = $derived(ov?.categories.find((c) => c.key === "inconnu" && c.total_cents < 0) ?? null);
 
-  // ------------------------------------------------ prévu contre réel
+  // ------------------------------------------------ planned vs actual
 
   const planned = $derived.by(() => {
     const exp: Partial<Record<ExpenseKind, number>> = {};
     let income = 0;
     for (const l of profile?.expenses ?? []) exp[l.kind] = (exp[l.kind] ?? 0) + monthlyOf(l);
     for (const l of profile?.incomes ?? []) income += monthlyOf(l);
-    // Crédit immobilier repris des biens.
+    // Mortgage taken from the properties.
     if (ind?.budget.auto_loan_monthly_cents && !exp.credit_immo) exp.credit_immo = ind.budget.auto_loan_monthly_cents;
     return { exp, income };
   });
@@ -161,7 +161,7 @@
       })
       .sort((a, b) => Math.max(b.real, b.plan ?? 0) - Math.max(a.real, a.plan ?? 0));
   });
-  /** Détail d'un poste par catégorie personnalisée (« dont Cantine 80 € »), par mois. */
+  /** Breakdown of a category by custom category (« dont Cantine 80 € »), per month. */
   const subsOf = (key: string) =>
     (ov?.subcategories ?? [])
       .filter((s) => s.total_cents < 0 && ruleValue(keyToCategory(s.key)) === key)
@@ -169,7 +169,7 @@
   const plannedTotal = $derived(Object.values(planned.exp).reduce((a, b) => a + (b ?? 0), 0));
   const hasPlan = $derived(plannedTotal > 0 || planned.income > 0);
 
-  /** Dépense réelle moyenne par mois et par poste, à côté de la cible pendant la saisie. */
+  /** Average actual spending per month and per category, shown next to the target while editing. */
   const realByKind = $derived.by(() => {
     const out: Partial<Record<ExpenseKind, number>> = {};
     for (const c of ov?.categories ?? []) {
@@ -178,15 +178,15 @@
     }
     return out;
   });
-  /** Écart de plus de 20 % entre revenus prévus et réels : le budget sert de repli ailleurs, on le signale. */
+  /** Gap of more than 20 % between planned and actual income: the budget is used as a fallback elsewhere, so flag it. */
   const incomeGap = $derived(ov && planned.income > 0 && ov.avg_income_cents > 0 && months >= 3 ? (planned.income - ov.avg_income_cents) / ov.avg_income_cents : null);
-  /** Barre d'un poste : bleu jusqu'à 90 % du prévu, orange jusqu'à 100 %, rouge au-delà. */
+  /** A category's bar: blue up to 90 % of plan, orange up to 100 %, red beyond. */
   const barLevel = (ratio: number) => (ratio > 1.0001 ? "over" : ratio >= 0.9 ? "near" : "");
 
   const r = $derived(range());
   const openCat = (key: string) => openOperations({ category: key, from: r.from, to: r.to });
 
-  // ------------------------------------------------ graphiques
+  // ------------------------------------------------ charts
 
   const monthLabel = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
   const tooltip = () => ({
@@ -220,7 +220,7 @@
       ],
     };
   });
-  /** Clic sur un mois : ses opérations. */
+  /** Click on a month: its transactions. */
   function onFlowsClick(p: { dataIndex: number }) {
     const m = ov?.months[p.dataIndex];
     if (m) openOperations(monthRange(m.month));
@@ -245,12 +245,12 @@
     };
   });
 
-  // ------------------------------------------------ solde prévu
+  // ------------------------------------------------ projected balance
 
   const fc = $derived(ind?.forecast.available ? ind.forecast : null);
-  /** Vrai disponible : même solde que la prévision, moins ce qui est déjà promis d'ici la fin du mois. */
+  /** Truly available: same balance as the forecast, minus what is already committed before month end. */
   const av = $derived(ind?.available ?? null);
-  /** Ce qui est déjà promis, dans l'ordre où ça sort du compte. */
+  /** What is already committed, in the order it leaves the account. */
   const promised = $derived(
     av
       ? [

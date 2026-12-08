@@ -2,9 +2,9 @@
   import { norm } from "./institutions";
 
   /**
-   * Champ texte avec suggestions (établissements, libellés…) : on filtre en tapant,
-   * flèches haut/bas pour choisir, Entrée pour valider, Échap pour fermer.
-   * Le texte reste libre : une valeur hors liste est acceptée.
+   * Text field with suggestions (institutions, labels…): filters as you type,
+   * up/down arrows to choose, Enter to confirm, Escape to close.
+   * The text stays free-form: a value not in the list is accepted.
    */
   let {
     value = $bindable(""),
@@ -24,7 +24,7 @@
     invalid?: boolean;
     onpick?: (label: string) => void;
     describedby?: string;
-    /** Nom lu par les lecteurs d'écran quand le champ n'est pas dans un `<label>`. */
+    /** Name read by screen readers when the field is not inside a `<label>`. */
     label?: string;
     autofocus?: boolean;
   } = $props();
@@ -38,7 +38,7 @@
     const list = q
       ? options.filter((o) => norm(o.label).includes(q) || o.keys?.some((k) => norm(k).startsWith(q)))
       : options;
-    // Ce qui commence par la saisie passe devant.
+    // Items starting with the typed text come first.
     return [...list].sort((a, b) => Number(!norm(a.label).startsWith(q)) - Number(!norm(b.label).startsWith(q))).slice(0, 8);
   });
 
@@ -52,7 +52,7 @@
   function key(e: KeyboardEvent) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      // liste fermée : la première flèche l'ouvre sur le premier choix
+      // list closed: the first arrow press opens it on the first choice
       if (!open) {
         open = true;
         active = 0;

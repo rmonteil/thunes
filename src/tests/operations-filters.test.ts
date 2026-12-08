@@ -1,5 +1,5 @@
-// Opérations : effacer la recherche, réinitialiser tous les filtres d'un coup,
-// et noter un mois « sans relevé » depuis l'alerte (puis l'annuler).
+// Opérations (transactions): clear the search, reset all filters at once,
+// and mark a month as "sans relevé" (no statement) from the alert (then undo it).
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -43,7 +43,7 @@ const settle = async () => {
   flushSync();
 };
 
-describe("Opérations : filtres et mois sans relevé", () => {
+describe("Operations: filters and months without statement", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount>;
   beforeEach(async () => {
@@ -61,27 +61,27 @@ describe("Opérations : filtres et mois sans relevé", () => {
   const button = (text: string) => [...target.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text));
   const search = () => target.querySelector<HTMLInputElement>("input[aria-label='Rechercher']")!;
 
-  it("efface la recherche et réinitialise tous les filtres", async () => {
+  it("clears the search and resets all filters", async () => {
     expect(button("↺ Réinitialiser les filtres")).toBeUndefined();
     search().value = "loyer";
     search().dispatchEvent(new Event("input", { bubbles: true }));
-    const sens = target.querySelector<HTMLSelectElement>("select[aria-label='Sens']")!;
-    sens.value = "debits";
-    sens.dispatchEvent(new Event("change", { bubbles: true }));
+    const direction = target.querySelector<HTMLSelectElement>("select[aria-label='Sens']")!;
+    direction.value = "debits";
+    direction.dispatchEvent(new Event("change", { bubbles: true }));
     flushSync();
-    // La croix n'efface que le texte.
+    // The cross only clears the text.
     target.querySelector<HTMLButtonElement>("button[aria-label='Effacer la recherche']")!.click();
     flushSync();
     expect(search().value).toBe("");
-    expect(sens.value).toBe("debits");
-    // Réinitialiser remet tout à zéro.
+    expect(direction.value).toBe("debits");
+    // Reset clears everything.
     button("↺ Réinitialiser les filtres")!.click();
     flushSync();
-    expect(sens.value).toBe("tout");
+    expect(direction.value).toBe("tout");
     expect(button("↺ Réinitialiser les filtres")).toBeUndefined();
   });
 
-  it("note un mois sans relevé depuis l'alerte, puis l'annule", async () => {
+  it("marks a month without statement from the alert, then undoes it", async () => {
     expect(target.textContent).toContain("Il manque sans doute des relevés");
     button("Aucun mouvement ce mois-là ?")!.click();
     flushSync();
@@ -89,7 +89,7 @@ describe("Opérations : filtres et mois sans relevé", () => {
     await settle();
     expect(calls.find((c) => c.cmd === "set_months_without_statement")?.args).toEqual({ accountId: 4, months: ["2021-03"], quiet: true });
     expect(target.textContent).toContain("mars 2021 noté sans relevé pour « LDD »");
-    // Le mois noté peut être remis.
+    // The marked month can be restored.
     expect(button("mars 2021 ↺")).toBeDefined();
     button("Annuler")!.click();
     await settle();

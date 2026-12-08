@@ -1,14 +1,14 @@
-// Fond grisé d'une fenêtre de saisie : un clic dessus ferme la fenêtre, mais
-// seulement si le clic commence ET finit sur le fond (sélectionner du texte puis
-// relâcher à côté ne ferme plus rien), et jamais quand quelque chose a été saisi :
-// la fenêtre bouge alors un instant pour rappeler « Annuler » ou « Enregistrer ».
-// Même règle pour Échap. La fenêtre est aussi une vraie boîte de dialogue : rôle
-// « dialog », focus placé dedans à l'ouverture, Tab qui tourne à l'intérieur, et
-// focus rendu à l'élément d'origine à la fermeture.
+// Greyed-out backdrop of an input window: clicking it closes the window, but
+// only if the click starts AND ends on the backdrop (selecting text then
+// releasing outside no longer closes anything), and never when something has been entered:
+// the window then shakes briefly as a reminder of "Annuler" or "Enregistrer".
+// Same rule for Escape. The window is also a real dialog: role
+// "dialog", focus placed inside on opening, Tab cycling inside, and
+// focus returned to the original element on closing.
 
 const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]):not([type='hidden']), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
 
-/** État des champs d'un formulaire, pour savoir si l'utilisateur a saisi quelque chose. */
+/** State of a form's fields, to know whether the user has entered anything. */
 export function snapshot(root: HTMLElement): string {
   return [...root.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")]
     .map((el) => (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio") ? String(el.checked) : el.value))
@@ -41,7 +41,7 @@ export function backdrop(node: HTMLElement, onClose: () => void) {
   const dirty = () => initial !== null && snapshot(node) !== initial;
   const key = (e: KeyboardEvent) => {
     if (e.key === "Escape" && !e.defaultPrevented) {
-      // Une liste déroulante ou une aide ouverte dans la fenêtre se ferme d'abord.
+      // A dropdown or help popup open inside the window closes first.
       if ((e.target as HTMLElement | null)?.closest("[aria-expanded='true']")) return;
       e.preventDefault();
       e.stopPropagation();

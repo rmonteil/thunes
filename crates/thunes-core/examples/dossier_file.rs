@@ -1,5 +1,5 @@
-//! Écrit le fichier chiffré du dossier pour mes proches d'un coffre :
-//! `cargo run --example dossier_file -- <dossier du coffre> <mot de passe du coffre> <mot de passe du fichier> <sortie.html>`.
+//! Writes a vault's encrypted "dossier pour mes proches" (file for my loved ones):
+//! `cargo run --example dossier_file -- <vault folder> <vault password> <file password> <output.html>`.
 use thunes_core::Store;
 use thunes_core::vault::VaultPaths;
 

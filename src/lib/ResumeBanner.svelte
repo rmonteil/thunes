@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Bandeau « travail commencé » en tête d'un écran : le même que dans la liste
-  // « À reprendre », limité aux travaux de cet écran.
+  // "Work in progress" banner at the top of a screen: the same as in the
+  // "À reprendre" list, limited to this screen's work.
   import { discardWork, work } from "./drafts.svelte";
   import { ago } from "./format";
 
@@ -9,9 +9,9 @@
     hide = [],
     onResume,
   }: {
-    /** Sortes concernées (préfixes : « import » couvre « import », pas « import-batch »). */
+    /** Kinds concerned (prefixes: "import" covers "import", not "import-batch"). */
     kinds: string[];
-    /** Sortes déjà ouvertes à l'écran : pas de bandeau pour elles. */
+    /** Kinds already open on screen: no banner for them. */
     hide?: string[];
     onResume: (kind: string) => void;
   } = $props();

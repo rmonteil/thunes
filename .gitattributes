@@ -1,5 +1,5 @@
-# Fichiers binaires : jamais de conversion des fins de ligne (Windows avec
-# core.autocrlf abîmait les PDF de test : « invalid file trailer »).
+# Binary files: never convert line endings (on Windows, core.autocrlf
+# corrupted the test PDFs: "invalid file trailer").
 *.pdf binary
 *.png binary
 *.jpg binary

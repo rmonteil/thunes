@@ -1,4 +1,4 @@
-// Bouton « + » de la barre des personnes : ajout rapide sans quitter l'écran.
+// "+" button of the people bar: quick add without leaving the screen.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,7 +29,7 @@ async function settle() {
   flushSync();
 }
 
-describe("ajout rapide d'une personne", () => {
+describe("quick person add", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount>;
   let changes = 0;
@@ -53,7 +53,7 @@ describe("ajout rapide d'une personne", () => {
     flushSync();
   };
 
-  it("ajoute un enfant au foyer et le montre dans les filtres", async () => {
+  it("adds a child to the household and shows them in the filters", async () => {
     target.querySelector<HTMLButtonElement>("button[aria-label='Ajouter une personne']")!.click();
     flushSync();
     type(input(".pop input.input"), "Tom");
@@ -67,7 +67,7 @@ describe("ajout rapide d'une personne", () => {
     expect([...target.querySelectorAll(".pill.person")].map((b) => b.textContent?.trim())).toContain("TTom");
   });
 
-  it("prévient d'un doublon et d'un second conjoint", () => {
+  it("warns about a duplicate and a second spouse", () => {
     target.querySelector<HTMLButtonElement>("button[aria-label='Ajouter une personne']")!.click();
     flushSync();
     type(input(".pop input.input"), "léa");
@@ -77,7 +77,7 @@ describe("ajout rapide d'une personne", () => {
     expect(target.textContent).toContain("déjà renseigné(e) comme conjoint(e)");
   });
 
-  it("un parent n'est pas compté dans le foyer par défaut", async () => {
+  it("a parent is not counted in the household by default", async () => {
     target.querySelector<HTMLButtonElement>("button[aria-label='Ajouter une personne']")!.click();
     flushSync();
     type(input(".pop input.input"), "Jean");

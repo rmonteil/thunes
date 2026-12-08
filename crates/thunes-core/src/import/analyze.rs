@@ -1,5 +1,5 @@
-//! Aperçu d'un import : doublons, soldes reconstitués, contrôles de cohérence
-//! et comparaison avec ce qui est déjà dans Thunes. Fonction pure, sans base.
+//! Import preview: duplicates, rebuilt balances, consistency checks
+//! and comparison with what is already in Thunes. Pure function, no database.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::{BalanceKind, Parsed, ParsedOp, StatedBalance};
 use crate::model::Cents;
 
-/// Valorisation déjà enregistrée pour le compte visé.
+/// Valuation already recorded for the target account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExistingValuation {
     pub date: NaiveDate,
@@ -18,13 +18,13 @@ pub struct ExistingValuation {
     pub source: String,
 }
 
-/// Opération déjà enregistrée pour le compte visé.
+/// Transaction already recorded for the target account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExistingOp {
     pub date: NaiveDate,
     pub amount_cents: Cents,
     pub fingerprint: String,
-    /// Reçue de la banque (synchro) : sa date peut différer de celle d'un relevé.
+    /// Received from the bank (sync): its date may differ from a statement's.
     pub from_bank: bool,
 }
 
@@ -32,17 +32,17 @@ pub struct ExistingOp {
 pub struct PreviewOp {
     #[serde(flatten)]
     pub op: ParsedOp,
-    /// Empreinte calculée sur le fichier entier.
+    /// Fingerprint computed over the whole file.
     pub fingerprint: String,
-    /// Déjà présente dans Thunes : sera ignorée.
+    /// Already present in Thunes: will be ignored.
     pub duplicate: bool,
-    /// Pourquoi : « import » (relevé déjà importé) ou « banque » (déjà synchronisée).
+    /// Why: "import" (statement already imported) or "banque" (already synced).
     pub duplicate_of: Option<String>,
 }
 
-/// Repère les opérations déjà présentes : même empreinte qu'une opération
-/// importée, ou même montant qu'une opération reçue de la banque à
-/// `MATCH_DAYS` jours près (chaque opération existante ne sert qu'une fois).
+/// Spots transactions already present: same fingerprint as an imported
+/// transaction, or same amount as a transaction received from the bank within
+/// `MATCH_DAYS` days (each existing transaction is used only once).
 pub fn find_duplicates(
     ops: &[ParsedOp],
     fps: &[String],
@@ -80,11 +80,11 @@ pub struct ProposedValuation {
     pub date: NaiveDate,
     pub value_cents: Cents,
     pub invested_cents: Option<Cents>,
-    /// « fichier » (écrit tel quel) ou « calculé » (reconstitué à partir des opérations).
+    /// "fichier" (written as is) or "calculé" (rebuilt from the transactions).
     pub origin: String,
     pub evidence: Option<String>,
     pub existing: Option<ExistingValuation>,
-    /// Coché par défaut dans l'aperçu.
+    /// Checked by default in the preview.
     pub selected: bool,
 }
 
@@ -112,13 +112,13 @@ pub struct Analysis {
     pub period: Option<(NaiveDate, NaiveDate)>,
     pub valuations: Vec<ProposedValuation>,
     pub checks: Vec<Check>,
-    /// Il manque un solde de référence pour reconstituer l'historique.
+    /// A reference balance is missing to rebuild the history.
     pub needs_closing_balance: bool,
 }
 
-/// Empreinte de chaque opération : date, montant et rang parmi les opérations
-/// identiques du même jour. Le libellé n'en fait pas partie, car il change d'un
-/// format d'export à l'autre (CSV, OFX) pour la même opération.
+/// Fingerprint of each transaction: date, amount and rank among identical
+/// transactions on the same day. The label is not part of it, because it changes from one
+/// export format to another (CSV, OFX) for the same transaction.
 pub fn fingerprints(ops: &[ParsedOp]) -> Vec<String> {
     let mut seen: BTreeMap<(NaiveDate, Cents), usize> = BTreeMap::new();
     ops.iter()
@@ -160,7 +160,7 @@ fn month_end(d: NaiveDate) -> NaiveDate {
     } else {
         (d.year(), d.month() + 1)
     };
-    NaiveDate::from_ymd_opt(y, m, 1).expect("date valide") - Days::new(1)
+    NaiveDate::from_ymd_opt(y, m, 1).expect("valid date") - Days::new(1)
 }
 
 fn check(level: Level, title: impl Into<String>, detail: impl Into<String>) -> Check {
@@ -171,12 +171,12 @@ fn check(level: Level, title: impl Into<String>, detail: impl Into<String>) -> C
     }
 }
 
-/// Construit l'aperçu d'un import.
+/// Builds the preview of an import.
 ///
-/// - `existing_ops`: opérations déjà enregistrées pour ce compte ;
-/// - `existing`: valorisations déjà enregistrées pour ce compte ;
-/// - `closing`: solde de fin saisi ou corrigé à la main (prioritaire) ;
-/// - `already_imported`: date d'un import précédent du même fichier.
+/// - `existing_ops`: transactions already recorded for this account;
+/// - `existing`: valuations already recorded for this account;
+/// - `closing`: closing balance entered or corrected by hand (takes priority);
+/// - `already_imported`: date of a previous import of the same file.
 pub fn analyze(
     parsed: &Parsed,
     existing_ops: &[ExistingOp],
@@ -197,7 +197,7 @@ pub fn analyze(
         ));
     }
 
-    // ---- opérations et doublons
+    // ---- transactions and duplicates
     let fps = fingerprints(&parsed.operations);
     let dups = find_duplicates(&parsed.operations, &fps, existing_ops);
     let mut operations: Vec<PreviewOp> = parsed
@@ -254,7 +254,7 @@ pub fn analyze(
         _ => None,
     };
 
-    // ---- solde de référence
+    // ---- reference balance
     let anchor: Option<StatedBalance> = match closing {
         Some((date, value)) => Some(StatedBalance {
             date,
@@ -306,7 +306,7 @@ pub fn analyze(
                     }
                     v
                 };
-                // Cohérence : les autres soldes écrits dans le fichier doivent retomber juste.
+                // Consistency: the other balances written in the file must add up exactly.
                 let mut verified = 0;
                 for b in parsed
                     .balances
@@ -335,10 +335,10 @@ pub fn analyze(
                     ));
                 }
 
-                let first = op_dates().min().expect("au moins une opération");
+                let first = op_dates().min().expect("at least one transaction");
                 let last = op_dates()
                     .max()
-                    .expect("au moins une opération")
+                    .expect("at least one transaction")
                     .max(a.date);
                 let mut dates: Vec<NaiveDate> = vec![first - Days::new(1)];
                 let mut m = month_end(first);
@@ -380,7 +380,7 @@ pub fn analyze(
             }
         }
     } else {
-        // Pas d'opérations (PDF, série de valeurs) : on propose les valeurs écrites.
+        // No transactions (PDF, series of values): we propose the written values.
         let mut balances: Vec<&StatedBalance> = parsed.balances.iter().collect();
         if let Some(a) = &anchor
             && closing.is_some()
@@ -455,7 +455,7 @@ pub fn analyze(
         }
     }
 
-    // ---- versements cumulés : rattachés à la valeur de même date (ou la plus proche)
+    // ---- cumulative contributions: attached to the value of the same date (or the nearest)
     for inv in &parsed.invested {
         let target = valuations
             .iter_mut()
@@ -477,7 +477,7 @@ pub fn analyze(
         }
     }
 
-    // ---- comparaison avec ce qui est déjà enregistré
+    // ---- comparison with what is already recorded
     let by_date: BTreeMap<NaiveDate, &ExistingValuation> =
         existing.iter().map(|e| (e.date, e)).collect();
     let mut conflicts = Vec::new();
@@ -554,7 +554,7 @@ pub fn analyze(
         ));
     }
 
-    // Les erreurs d'abord, puis les alertes…
+    // Errors first, then warnings…
     checks.sort_by_key(|c| std::cmp::Reverse(c.level as u8));
     Analysis {
         operations,
@@ -705,7 +705,7 @@ mod tests {
 
     #[test]
     fn history_over_another_contract_asks_for_the_account() {
-        // L'historique d'une assurance vie déposé sur le PER : mêmes fins de mois, autres montants.
+        // A life insurance history dropped on the PER: same month-ends, different amounts.
         let months = ["2026-07-31", "2026-08-31", "2026-09-30", "2026-10-31"];
         let p = Parsed {
             balances: months
@@ -731,7 +731,7 @@ mod tests {
                 .any(|c| c.title == "Est-ce le bon compte ?"
                     && c.detail.contains("4 valeur(s) sur 4"))
         );
-        // Un compte vide ne déclenche rien.
+        // An empty account triggers nothing.
         let a = analyze(&p, &[], &[], None, None, today());
         assert!(a.valuations.iter().all(|v| v.selected));
         assert!(!a.checks.iter().any(|c| c.title == "Est-ce le bon compte ?"));
@@ -830,7 +830,7 @@ mod tests {
             },
         ];
         let dups = find_duplicates(&ops, &fps, &existing);
-        // Une seule opération bancaire de 45 € : un seul doublon ; 9,99 € dix jours plus tôt n'en est pas un.
+        // A single €45 bank transaction: a single duplicate; €9.99 ten days earlier is not one.
         assert_eq!(dups, vec![Some("banque".to_owned()), None, None]);
     }
 }

@@ -120,16 +120,16 @@
     };
   });
 
-  /** Bien démembré : part économique du foyer (la nue-propriété au barème, pas le bien entier). */
+  /** Split-ownership (démembré) property: the household's economic share (bare ownership per the scale, not the whole property). */
   const householdShare = $derived(
     dm ? dm.shares.filter(([id]) => people.list.find((p) => p.id === id)?.in_household).reduce((s, [, x]) => s + x, 0) : null,
   );
-  /** Vente d'un bien démembré : plus-value de chaque personne du foyer. */
+  /** Sale of a split-ownership property: capital gain for each household member. */
   const ownGains = $derived(
     (report?.owner_gains ?? []).filter((g) => people.list.find((p) => p.id === g.person_id)?.in_household),
   );
   const personName = (id: number) => people.list.find((p) => p.id === id)?.name ?? "?";
-  /** Résumés des sections repliées. */
+  /** Summaries of the collapsed sections. */
   const gainSummary = $derived.by(() => {
     if (!report) return "";
     const gains = ownGains.length ? ownGains.map((g) => g.gain) : [report.gain];

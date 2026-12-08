@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Réglages › Préférences : notifications, icône de la barre
-  // système, synchro automatique et lancement à l'ouverture de session.
-  // Les rappels eux-mêmes viennent de « À faire » (une seule liste), réglables
-  // par famille.
+  // Réglages › Préférences: notifications, system tray
+  // icon, automatic sync and launch at login.
+  // The reminders themselves come from « À faire » (a single list), configurable
+  // per family.
   import { onMount } from "svelte";
   import { api, errorMessage, type BackgroundPrefs, type BackgroundView, type ReminderFamily } from "./api";
   import { ago, date } from "./format";

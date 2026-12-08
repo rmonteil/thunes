@@ -1,17 +1,17 @@
-//! Transmission : donations (dont donation-partage), abattements et droits.
+//! Wealth transfer: donations (including donation-partage), allowances and duties.
 //!
-//! Règles françaises en vigueur en 2026 (CGI art. 777, 779, 784, 790 A bis,
-//! 790 G). Ce sont des estimations pour piloter son patrimoine, pas un acte
-//! notarié : le notaire fait foi.
+//! French rules in force in 2026 (CGI art. 777, 779, 784, 790 A bis,
+//! 790 G). These are estimates to steer one's wealth, not a notarial
+//! deed: the notary's figures prevail.
 //!
-//! - Abattement par donateur et par bénéficiaire, qui se reconstitue 15 ans
-//!   après chaque donation (rappel fiscal).
-//! - Don familial de sommes d'argent : 31 865 € de plus si le donateur a
-//!   moins de 80 ans et le bénéficiaire est majeur (enfant, petit-enfant…).
-//! - Don pour un logement neuf ou une rénovation énergétique : jusqu'à
-//!   100 000 € par donateur et bénéficiaire, versé entre le 15/02/2025 et le
+//! - Allowance per donor and per donee, which is restored 15 years
+//!   after each donation (rappel fiscal / tax look-back).
+//! - Family gift of cash (don familial de sommes d'argent): €31,865 more if the donor is
+//!   under 80 and the donee is an adult (child, grandchild…).
+//! - Gift for a new home or an energy renovation: up to
+//!   €100,000 per donor and donee, paid between 15/02/2025 and
 //!   31/12/2026.
-//! - Présents d'usage : hors droits.
+//! - Présents d'usage (customary gifts): exempt from duties.
 
 use std::collections::BTreeMap;
 
@@ -21,23 +21,23 @@ use serde::{Deserialize, Serialize};
 use crate::model::Cents;
 use crate::people::{FULL_SHARE, Person, Relation, Right};
 
-/// Années pendant lesquelles une donation consomme l'abattement.
+/// Years during which a donation uses up the allowance.
 pub const RECALL_YEARS: u32 = 15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DonationKind {
-    /// Donation-partage devant notaire (souvent avec réserve d'usufruit).
+    /// Donation-partage before a notary (often with a reserved usufruit).
     DonationPartage,
-    /// Donation simple devant notaire.
+    /// Simple donation before a notary.
     DonationSimple,
-    /// Don manuel (virement, titres…) déclaré.
+    /// Declared don manuel (manual gift: transfer, securities…).
     DonManuel,
-    /// Don familial de sommes d'argent (art. 790 G).
+    /// Family gift of cash (art. 790 G).
     DonFamilialArgent,
-    /// Don pour l'achat d'un logement neuf ou des travaux (art. 790 A bis).
+    /// Gift for buying a new home or for renovation works (art. 790 A bis).
     DonLogement,
-    /// Présent d'usage (anniversaire, mariage…), hors droits.
+    /// Présent d'usage (customary gift: birthday, wedding…), exempt from duties.
     PresentUsage,
 }
 
@@ -70,15 +70,15 @@ impl DonationKind {
     }
 }
 
-/// Lien de parenté entre donateur et bénéficiaire.
+/// Kinship between donor and donee.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kinship {
-    /// Parent → enfant (ou enfant → parent).
+    /// Parent → child (or child → parent).
     LigneDirecte,
     PetitEnfant,
     ArrierePetitEnfant,
-    /// Époux ou partenaire de PACS.
+    /// Spouse or PACS partner.
     Epoux,
     FrereSoeur,
     NeveuNiece,
@@ -115,7 +115,7 @@ impl Kinship {
             .unwrap_or(Self::Autre)
     }
 
-    /// Abattement de l'art. 779 (donations), en centimes.
+    /// Allowance of art. 779 (donations), in cents.
     pub fn allowance_cents(self) -> Cents {
         match self {
             Self::LigneDirecte => 100_000_00,
@@ -128,7 +128,7 @@ impl Kinship {
         }
     }
 
-    /// Le don familial de sommes d'argent est ouvert à ces liens.
+    /// The family gift of cash is open to these relationships.
     fn family_cash_eligible(self) -> bool {
         matches!(
             self,
@@ -136,7 +136,7 @@ impl Kinship {
         )
     }
 
-    /// Barème de l'art. 777 : (plafond de la tranche en centimes, taux).
+    /// Scale of art. 777: (bracket ceiling in cents, rate).
     fn scale(self) -> &'static [(Cents, f64)] {
         const DIRECT: &[(Cents, f64)] = &[
             (8_072_00, 0.05),
@@ -168,7 +168,7 @@ impl Kinship {
         }
     }
 
-    /// Droits sur une part taxable cumulée.
+    /// Duties on a cumulative taxable share.
     pub fn duties_cents(self, taxable: Cents) -> Cents {
         let mut duties = 0.0;
         let mut floor = 0;
@@ -185,8 +185,8 @@ impl Kinship {
 
 pub const FAMILY_CASH_CENTS: Cents = 31_865_00;
 pub const HOUSING_GIFT_CENTS: Cents = 100_000_00;
-/// Don pour un logement : exonération limitée à 300 000 € par bénéficiaire,
-/// tous donateurs confondus (art. 790 A bis).
+/// Housing gift: exemption capped at €300,000 per donee,
+/// all donors combined (art. 790 A bis).
 pub const HOUSING_GIFT_DONEE_CENTS: Cents = 300_000_00;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -198,16 +198,16 @@ pub struct Donation {
     pub donee_id: i64,
     pub kind: DonationKind,
     pub kinship: Kinship,
-    /// Valeur fiscale transmise (pour une nue-propriété : valeur de la
-    /// nue-propriété au barème de l'art. 669).
+    /// Taxable value transferred (for a nue-propriété: value of the
+    /// nue-propriété per the art. 669 scale).
     pub value_cents: Cents,
-    /// Droit transmis.
+    /// Right transferred.
     #[serde(default)]
     pub right: Right,
-    /// Compte ou bien concerné, le cas échéant.
+    /// Account or asset concerned, if any.
     #[serde(default)]
     pub account_id: Option<i64>,
-    /// Droits effectivement payés, si connus.
+    /// Duties actually paid, if known.
     #[serde(default)]
     pub duties_paid_cents: Option<Cents>,
     #[serde(default)]
@@ -227,31 +227,31 @@ impl Donation {
     }
 }
 
-/// Situation fiscale d'un couple donateur → bénéficiaire à une date.
+/// Tax status of a donor → donee pair at a date.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AllowanceStatus {
     pub donor_id: i64,
     pub donee_id: i64,
     pub kinship: Kinship,
-    /// Abattement total du lien de parenté.
+    /// Total allowance for the kinship.
     pub allowance_cents: Cents,
-    /// Donations taxables des 15 dernières années (après exonérations).
+    /// Taxable donations over the last 15 years (after exemptions).
     pub recalled_cents: Cents,
     pub allowance_left_cents: Cents,
-    /// Don familial de sommes d'argent encore possible (0 si conditions non remplies).
+    /// Family gift of cash still possible (0 if conditions are not met).
     pub family_cash_left_cents: Cents,
-    /// Raison pour laquelle le don familial n'est pas ouvert, le cas échéant.
+    /// Reason why the family gift is not available, if applicable.
     pub family_cash_note: Option<String>,
-    /// Don « logement » encore possible jusqu'au 31/12/2026.
+    /// "Housing" gift still possible until 31/12/2026.
     pub housing_left_cents: Cents,
-    /// Total transmissible sans droits aujourd'hui.
+    /// Total transferable free of duties today.
     pub tax_free_left_cents: Cents,
-    /// Droits estimés déjà dus sur la période (barème sur le cumul).
+    /// Estimated duties already owed over the period (scale applied to the cumulative total).
     pub duties_estimated_cents: Cents,
     pub duties_paid_cents: Cents,
-    /// Date à laquelle la plus ancienne donation rappelée sort du rappel.
+    /// Date on which the oldest recalled donation leaves the look-back period.
     pub next_recharge: Option<(NaiveDate, Cents)>,
-    /// Total donné depuis toujours (toutes formes).
+    /// Total ever given (all forms).
     pub total_given_cents: Cents,
 }
 
@@ -260,23 +260,23 @@ fn plus_years(d: NaiveDate, years: u32) -> NaiveDate {
         .unwrap_or(NaiveDate::MAX)
 }
 
-/// Part taxable d'un ensemble de donations rappelées (exonérations déduites).
+/// Taxable share of a set of recalled donations (exemptions deducted).
 pub(crate) struct Recall {
     pub(crate) taxable: Cents,
     family_cash_used: Cents,
     housing_used: Cents,
     paid: Cents,
-    /// (date de sortie du rappel, montant taxable qui sort)
+    /// (date leaving the look-back period, taxable amount leaving)
     expiries: Vec<(NaiveDate, Cents)>,
 }
 
-/// Conditions des exonérations de l'art. 790 G (don familial) et 790 A bis (don
-/// logement), vérifiées à la date du don. Une date de naissance inconnue ne fait
-/// pas perdre l'exonération (la fiche le signale à part).
+/// Conditions of the exemptions of art. 790 G (family gift) and 790 A bis (housing
+/// gift), checked at the gift date. An unknown birth date does not cause
+/// the exemption to be lost (the record flags it separately).
 pub(crate) fn exemption_ok(d: &Donation, persons: &[Person]) -> bool {
     let person = |id: i64| persons.iter().find(|p| p.id == id);
     let age = |id: i64| person(id).and_then(|p| p.age_at(d.date));
-    // Neveux et nièces : seulement à défaut de descendance du donateur.
+    // Nephews and nieces: only if the donor has no descendants.
     let nephew_ok = d.kinship != Kinship::NeveuNiece || !donor_has_descendants(d.donor_id, persons);
     match d.kind {
         DonationKind::DonFamilialArgent => {
@@ -292,7 +292,7 @@ pub(crate) fn exemption_ok(d: &Donation, persons: &[Person]) -> bool {
     }
 }
 
-/// Le donateur a-t-il un enfant ou un petit-enfant parmi les personnes suivies ?
+/// Does the donor have a child or grandchild among the tracked people?
 fn donor_has_descendants(donor_id: i64, persons: &[Person]) -> bool {
     let Some(donor) = persons.iter().find(|p| p.id == donor_id) else {
         return false;
@@ -353,13 +353,13 @@ pub(crate) fn recall(donations: &[&Donation], persons: &[Person], date: NaiveDat
 }
 
 fn housing_window_open(date: NaiveDate) -> bool {
-    let start = NaiveDate::from_ymd_opt(2025, 2, 15).expect("date valide");
-    let end = NaiveDate::from_ymd_opt(2026, 12, 31).expect("date valide");
+    let start = NaiveDate::from_ymd_opt(2025, 2, 15).expect("valid date");
+    let end = NaiveDate::from_ymd_opt(2026, 12, 31).expect("valid date");
     (start..=end).contains(&date)
 }
 
-/// Exonération « don pour un logement » déjà reçue par un bénéficiaire, tous
-/// donateurs confondus (chaque donateur dans sa limite de 100 000 €).
+/// "Housing gift" exemption already received by a donee, all
+/// donors combined (each donor within their €100,000 limit).
 pub fn housing_received_cents(
     donations: &[Donation],
     donee_id: i64,
@@ -376,7 +376,7 @@ pub fn housing_received_cents(
         .sum()
 }
 
-/// Borne le reste du don logement d'un couple par le plafond du bénéficiaire.
+/// Caps a pair's remaining housing gift by the donee's ceiling.
 pub fn cap_housing_left(
     status: &mut AllowanceStatus,
     donations: &[Donation],
@@ -389,7 +389,7 @@ pub fn cap_housing_left(
     status.housing_left_cents = status.housing_left_cents.min(left);
 }
 
-/// Situation de chaque couple donateur → bénéficiaire ayant au moins une donation.
+/// Status of each donor → donee pair with at least one donation.
 pub fn allowances(
     donations: &[Donation],
     persons: &[Person],
@@ -402,7 +402,7 @@ pub fn allowances(
     pairs
         .into_iter()
         .map(|((donor, donee), list)| {
-            // le lien de la donation la plus récente fait foi
+            // the kinship of the most recent donation prevails
             let kinship = list
                 .iter()
                 .max_by_key(|d| d.date)
@@ -415,7 +415,7 @@ pub fn allowances(
         .collect()
 }
 
-/// Situation d'un couple donné, même sans donation passée (pour simuler).
+/// Status of a given pair, even with no past donation (for simulation).
 pub fn status(
     donor_id: i64,
     donee_id: i64,
@@ -456,8 +456,8 @@ pub fn status(
     } else {
         0
     };
-    // Art. 790 A bis : enfants, petits-enfants, arrière-petits-enfants et, à défaut
-    // de descendance, neveux et nièces.
+    // Art. 790 A bis: children, grandchildren, great-grandchildren and, failing
+    // descendants, nephews and nieces.
     let housing_eligible = matches!(
         kinship,
         Kinship::LigneDirecte
@@ -491,13 +491,13 @@ pub fn status(
     }
 }
 
-/// Simulation d'une nouvelle donation : droits supplémentaires dus.
+/// Simulation of a new donation: additional duties owed.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct GiftSimulation {
     pub value_cents: Cents,
     pub taxable_cents: Cents,
     pub duties_cents: Cents,
-    /// Taux moyen des droits sur le montant donné.
+    /// Average duty rate on the amount given.
     pub effective_rate: f64,
 }
 
@@ -545,15 +545,15 @@ pub fn simulate(
     }
 }
 
-/// Valeur de la nue-propriété transmise d'un bien, selon l'âge du donateur
-/// qui garde l'usufruit (art. 669).
+/// Value of the nue-propriété (bare ownership) of an asset transferred, based on the age of the donor
+/// who keeps the usufruit (art. 669).
 pub fn bare_ownership_value(full_value_cents: Cents, usufructuary_age: u32) -> Cents {
     (full_value_cents as f64 * (1.0 - crate::people::usufruct_rate(usufructuary_age))).round()
         as Cents
 }
 
-/// Lien de parenté déduit des relations de chacun avec « Moi » (donateur ou
-/// défunt → bénéficiaire). Sert aux donations et à l'assurance vie.
+/// Kinship deduced from each person's relation to "Moi" (me) (donor or
+/// deceased → beneficiary). Used for donations and assurance vie.
 pub fn kinship_from_relations(donor: Relation, donee: Relation) -> Kinship {
     use Relation::*;
     match (donor, donee) {
@@ -570,55 +570,55 @@ pub fn kinship_from_relations(donor: Relation, donee: Relation) -> Kinship {
     }
 }
 
-/// Part d'un bénéficiaire dans une donation à plusieurs.
+/// A donee's share in a donation to several people.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GiftShare {
     pub person_id: i64,
-    /// Quote-part du bien reçue (10 000 = 100 %).
+    /// Share of the asset received (10,000 = 100%).
     pub share_bp: u32,
-    /// Lien avec le donateur ; déduit des relations s'il est absent.
+    /// Kinship with the donor; deduced from relations if absent.
     #[serde(default)]
     pub kinship: Option<Kinship>,
     #[serde(default)]
     pub duties_paid_cents: Option<Cents>,
 }
 
-/// Une donation, éventuellement à plusieurs bénéficiaires (donation-partage
-/// aux enfants), d'un bien en pleine propriété ou en nue-propriété.
+/// A donation, possibly to several donees (donation-partage
+/// to the children), of an asset in full ownership or nue-propriété.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GiftDeed {
     pub date: NaiveDate,
     pub donor_id: i64,
     pub kind: DonationKind,
-    /// Pleine propriété, ou nue-propriété (le donateur garde l'usufruit).
+    /// Full ownership, or nue-propriété (the donor keeps the usufruit).
     pub right: Right,
-    /// Valeur du bien entier en pleine propriété, au jour de l'acte.
+    /// Value of the whole asset in full ownership, on the day of the deed.
     pub full_value_cents: Cents,
     #[serde(default)]
     pub account_id: Option<i64>,
     pub donees: Vec<GiftShare>,
-    /// Remplace les titulaires du bien : donateur usufruitier, bénéficiaires nus-propriétaires.
+    /// Replaces the asset's holders: donor as usufructuary, donees as bare owners.
     #[serde(default)]
     pub update_owners: bool,
     #[serde(default)]
     pub note: String,
 }
 
-/// Ce que reçoit un bénéficiaire, et ce que ça lui coûte.
+/// What a donee receives, and what it costs them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct GiftLine {
     pub donee_id: i64,
     pub kinship: Kinship,
-    /// Valeur fiscale reçue (nue-propriété au barème de l'art. 669).
+    /// Taxable value received (nue-propriété per the art. 669 scale).
     pub value_cents: Cents,
-    /// Abattement et rappel avant cette donation.
+    /// Allowance and look-back before this donation.
     pub status: AllowanceStatus,
     pub simulation: GiftSimulation,
 }
 
-/// Valeur fiscale de chaque part, abattement restant et droits estimés.
-/// Les donations déjà enregistrées pour ce couple (hors `ignore`) sont rappelées.
-/// `union` : statut du couple ; un « conjoint » concubin est taxé comme un tiers.
+/// Taxable value of each share, remaining allowance and estimated duties.
+/// Donations already recorded for this pair (except `ignore`) are recalled.
+/// `union`: the couple's status; a cohabiting (concubin) "spouse" is taxed as a third party.
 pub fn plan_gift(
     deed: &GiftDeed,
     previous: &[Donation],
@@ -751,7 +751,7 @@ mod tests {
 
     #[test]
     fn direct_line_scale() {
-        // 50 000 € taxables : 8 072×5 % + 4 037×10 % + 3 823×15 % + 34 068×20 % = 8 194,35 €
+        // €50,000 taxable: 8,072×5% + 4,037×10% + 3,823×15% + 34,068×20% = €8,194.35
         assert_eq!(Kinship::LigneDirecte.duties_cents(50_000_00), 8_194_35);
         assert_eq!(Kinship::LigneDirecte.duties_cents(0), 0);
         assert_eq!(Kinship::FrereSoeur.duties_cents(10_000_00), 3_500_00);
@@ -774,14 +774,14 @@ mod tests {
         assert_eq!(s.duties_estimated_cents, 0);
         assert_eq!(s.next_recharge, Some((d("2030-06-01"), 60_000_00)));
 
-        // après le 1er juin 2030, la donation-partage sort du rappel
+        // after June 1st 2030, the donation-partage leaves the look-back period
         let later = &allowances(&gifts, &persons, d("2030-06-02"))[0];
         assert_eq!(later.allowance_left_cents, 70_000_00);
         assert_eq!(later.housing_left_cents, 0);
     }
 
     #[test]
-    fn don_logement_plafonne_par_beneficiaire() {
+    fn housing_gift_capped_per_donee() {
         let persons = [
             person(1, "1960-01-01"),
             person(2, "1995-01-01"),
@@ -793,7 +793,7 @@ mod tests {
             donor_id: donor,
             ..gift("2025-06-01", kind, value)
         };
-        // Trois donateurs ont déjà donné 100 000 € chacun pour un logement
+        // Three donors have already given €100,000 each for a home
         let gifts = [
             from(1, DonationKind::DonLogement, 100_000_00),
             from(3, DonationKind::DonLogement, 100_000_00),
@@ -808,7 +808,7 @@ mod tests {
         let all = allowances(&gifts, &persons, date);
         let fifth = all.iter().find(|s| s.donor_id == 5).unwrap();
         assert_eq!(fifth.housing_left_cents, 0);
-        // Avec deux dons seulement, il reste 100 000 € (plafond du donateur)
+        // With only two gifts, €100,000 remains (the donor's ceiling)
         let all = allowances(&gifts[1..], &persons, date);
         assert_eq!(
             all.iter()
@@ -844,7 +844,7 @@ mod tests {
         );
         assert_eq!(sim.taxable_cents, 50_000_00);
         assert_eq!(sim.duties_cents, 8_194_35);
-        // don familial d'argent : 31 865 € exonérés en plus
+        // family gift of cash: an extra €31,865 exempt
         let sim = simulate(
             Kinship::LigneDirecte,
             DonationKind::DonFamilialArgent,
@@ -861,7 +861,7 @@ mod tests {
     #[test]
     fn exemptions_need_their_conditions() {
         let prev = gift("2020-01-01", DonationKind::DonManuel, 100_000_00);
-        // donateur de 81 ans : pas d'exonération du don familial (art. 790 G)
+        // 81-year-old donor: no family gift exemption (art. 790 G)
         let old = [person(1, "1945-01-01"), person(2, "1995-01-01")];
         let sim = simulate(
             Kinship::LigneDirecte,
@@ -874,7 +874,7 @@ mod tests {
             &old,
         );
         assert_eq!(sim.duties_cents, 4_567_35);
-        // don logement hors de la fenêtre de l'art. 790 A bis
+        // housing gift outside the art. 790 A bis window
         let persons = [person(1, "1965-01-01"), person(2, "1995-01-01")];
         let sim = simulate(
             Kinship::LigneDirecte,
@@ -898,7 +898,7 @@ mod tests {
             &persons,
         );
         assert_eq!(sim.duties_cents, 0);
-        // neveu : seulement si le donateur n'a pas d'enfant
+        // nephew: only if the donor has no child
         let mut fam = [
             person(1, "1965-01-01"),
             person(2, "1995-01-01"),
@@ -917,12 +917,12 @@ mod tests {
     }
 
     #[test]
-    fn concubin_is_not_a_spouse() {
+    fn cohabiting_partner_is_not_a_spouse() {
         use crate::life_insurance::{Union, effective_kinship};
         let k = kinship_from_relations(Relation::Moi, Relation::Conjoint);
         assert_eq!(effective_kinship(k, Some(Union::Pacse)), Kinship::Epoux);
         assert_eq!(effective_kinship(k, Some(Union::Concubin)), Kinship::Autre);
-        // 50 000 € donnés à un concubin : 60 % sans abattement
+        // €50,000 given to a cohabiting partner (concubin): 60% with no allowance
         assert_eq!(
             Kinship::Autre.duties_cents(50_000_00 - Kinship::Autre.allowance_cents()),
             30_000_00
@@ -931,33 +931,33 @@ mod tests {
 
     #[test]
     fn gift_allowances_match_service_public() {
-        // service-public.fr F14203, vérifié le 06/12/2026.
+        // service-public.fr F14203, checked on 06/12/2026.
         assert_eq!(Kinship::LigneDirecte.allowance_cents(), 100_000_00);
         assert_eq!(Kinship::PetitEnfant.allowance_cents(), 31_865_00);
         assert_eq!(Kinship::ArrierePetitEnfant.allowance_cents(), 5_310_00);
         assert_eq!(Kinship::Epoux.allowance_cents(), 80_724_00);
         assert_eq!(Kinship::FrereSoeur.allowance_cents(), 15_932_00);
         assert_eq!(Kinship::NeveuNiece.allowance_cents(), 7_967_00);
-        // Exemple de la fiche : 100 000 € taxables en ligne directe = 18 194,35 €
-        // (la fiche arrondit à 18 194 €).
+        // Example from the page: €100,000 taxable in direct line = €18,194.35
+        // (the page rounds to €18,194).
         assert_eq!(Kinship::LigneDirecte.duties_cents(100_000_00), 18_194_35);
     }
 
     #[test]
     fn bare_ownership_from_age() {
-        // donateur de 62 ans : usufruit 40 %, nue-propriété 60 %
+        // 62-year-old donor: usufruit 40%, nue-propriété 60%
         assert_eq!(bare_ownership_value(400_000_00, 62), 240_000_00);
     }
 
     #[test]
     fn father_gives_bare_ownership_of_house_to_two_sons() {
-        let mut papa = person(4, "1958-03-10");
-        papa.relation = Relation::Parent;
-        let mut moi = person(1, "1990-01-01");
-        moi.relation = Relation::Moi;
-        let mut frere = person(5, "1993-01-01");
-        frere.relation = Relation::FrereSoeur;
-        let persons = [moi, frere, papa];
+        let mut father = person(4, "1958-03-10");
+        father.relation = Relation::Parent;
+        let mut me = person(1, "1990-01-01");
+        me.relation = Relation::Moi;
+        let mut brother = person(5, "1993-01-01");
+        brother.relation = Relation::FrereSoeur;
+        let persons = [me, brother, father];
         let deed = GiftDeed {
             date: d("2026-11-15"),
             donor_id: 4,
@@ -983,21 +983,21 @@ mod tests {
             note: String::new(),
         };
         let lines = plan_gift(&deed, &[], &persons, None).unwrap();
-        // 68 ans : nue-propriété 60 % → 400 000 × 50 % × 60 % = 120 000 € chacun
+        // aged 68: nue-propriété 60% → 400,000 × 50% × 60% = €120,000 each
         assert_eq!(lines[0].kinship, Kinship::LigneDirecte);
         assert_eq!(lines[1].kinship, Kinship::LigneDirecte);
         assert_eq!(lines[0].value_cents, 120_000_00);
-        // 100 000 € d'abattement : 20 000 € taxés en ligne directe
-        // 8 072×5 % + 4 037×10 % + 3 823×15 % + 4 068×20 % = 2 194,35 €
+        // €100,000 allowance: €20,000 taxed in direct line
+        // 8,072×5% + 4,037×10% + 3,823×15% + 4,068×20% = €2,194.35
         assert_eq!(lines[0].simulation.taxable_cents, 20_000_00);
         assert_eq!(lines[0].simulation.duties_cents, 2_194_35);
         assert_eq!(lines[0].status.allowance_left_cents, 100_000_00);
 
-        // sans date de naissance du donateur, pas de valeur de nue-propriété
+        // without the donor's birth date, no nue-propriété value
         let mut no_birth = persons.clone();
         no_birth[2].birth_date = None;
         assert!(plan_gift(&deed, &[], &no_birth, None).is_err());
-        // un don manuel de 30 000 € il y a 5 ans réduit l'abattement
+        // a €30,000 don manuel 5 years ago reduces the allowance
         let mut prev = gift("2021-06-01", DonationKind::DonManuel, 30_000_00);
         prev.donor_id = 4;
         prev.donee_id = 1;

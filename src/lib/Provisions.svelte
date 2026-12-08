@@ -1,7 +1,7 @@
 <script lang="ts">
-  // « Mes dépenses qui reviennent », dans la carte Mes projets : une enveloppe par
-  // grosse dépense espacée (taxe foncière, assurance…), qui se remplit chaque mois
-  // et se vide à l'échéance. Moteur unique : thunes_core::projects (provisions).
+  // "Mes dépenses qui reviennent" (recurring expenses), in the Mes projets card: one envelope per
+  // large infrequent expense (property tax, insurance…), which fills up each month
+  // and empties on the due date. Single engine: thunes_core::projects (provisions).
   import { api, errorMessage, type Account, type Project, type ProjectsSummary, type ProvisionSchedule } from "./api";
   import { money0 } from "./format";
   import { go, nav, openAccount } from "./nav.svelte";

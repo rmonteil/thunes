@@ -1,11 +1,11 @@
-//! Biens immobiliers : fiche du bien, crédit, estimation de valeur à partir des
-//! prix du marché local (DVF) et plus-value potentielle.
+//! Real estate: property record, loan, value estimate from local market prices
+//! (DVF) and potential capital gain.
 //!
-//! Conventions :
-//! - les valorisations d'un bien (table `valuations`) sont la valeur de
-//!   marché du bien ENTIER (100 %) ;
-//! - le patrimoine compte `valeur × quote-part − capital restant dû × quote-part` ;
-//! - le crédit saisi est le crédit total du bien, partagé selon la même quote-part.
+//! Conventions:
+//! - a property's valuations (`valuations` table) are the market value of the
+//!   WHOLE property (100%);
+//! - net worth counts `value × share − outstanding principal × share`;
+//! - the loan entered is the property's total loan, split by the same share.
 
 use chrono::{Datelike, Months, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,7 @@ use crate::dvf::{HousingType, Level, PriceStat};
 use crate::error::{Error, Result};
 use crate::model::Cents;
 
-/// Nature du bien.
+/// Kind of property.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PropertyType {
@@ -48,7 +48,7 @@ impl PropertyType {
         Self::ALL.into_iter().find(|t| t.as_str() == s)
     }
 
-    /// Type de logement à utiliser pour l'indice de prix, s'il y en a un.
+    /// Housing type to use for the price index, if any.
     pub fn housing(self) -> Option<HousingType> {
         match self {
             Self::Appartement => Some(HousingType::Appartement),
@@ -58,15 +58,15 @@ impl PropertyType {
     }
 }
 
-/// Usage du bien : détermine la fiscalité de la plus-value.
+/// Use of the property: determines capital gains taxation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Usage {
     ResidencePrincipale,
     ResidenceSecondaire,
     Locatif,
-    /// Occupé gratuitement par un proche, typiquement l'usufruitier d'un bien
-    /// reçu en nue-propriété. Ni résidence principale, ni revenu locatif.
+    /// Occupied free of charge by a relative, typically the usufructuary of a
+    /// property received in bare ownership. Neither main residence nor rental income.
     OccupeParUnProche,
 }
 
@@ -92,13 +92,13 @@ impl Usage {
     }
 }
 
-/// Comment le bien est entré dans le patrimoine.
+/// How the property entered the estate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Acquisition {
     #[default]
     Achat,
-    /// Reçu par donation (y compris la nue-propriété, avec réserve d'usufruit).
+    /// Received as a gift (including bare ownership, with reserved usufruct).
     Donation,
     Succession,
 }
@@ -120,7 +120,7 @@ impl Acquisition {
         }
     }
 
-    /// Acquisition à titre gratuit : pas de forfait de 7,5 % pour les frais.
+    /// Acquired free of charge: no 7.5% flat fee allowance.
     pub fn is_free(self) -> bool {
         self != Self::Achat
     }
@@ -129,7 +129,7 @@ impl Acquisition {
 pub use crate::loan::Loan;
 use crate::loan::LoanMonth;
 
-/// Fiche d'un bien. Elle est rattachée à un compte de type « Immobilier ».
+/// Property record. It is attached to an account of kind "Immobilier".
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Property {
     pub account_id: i64,
@@ -137,7 +137,7 @@ pub struct Property {
     pub usage: Usage,
     #[serde(default)]
     pub address: String,
-    /// Code INSEE de la commune (vide si non renseigné).
+    /// INSEE code of the commune (empty if not set).
     #[serde(default)]
     pub commune_code: String,
     #[serde(default)]
@@ -151,15 +151,14 @@ pub struct Property {
     pub agency_fees_cents: Cents,
     #[serde(default)]
     pub works_cents: Cents,
-    /// Quote-part détenue, en % (100 = seul propriétaire).
+    /// Share held, in % (100 = sole owner).
     pub share_pct: f64,
-    /// Prêts du bien entier (banque, PTZ, prêt employeur…), partagés selon la quote-part.
+    /// Loans on the whole property (bank, PTZ, employer loan…), split by share.
     #[serde(default)]
     pub loans: Vec<Loan>,
-    /// Achat, donation ou succession. Pour un bien reçu, `purchase_price_cents`
-    /// est la valeur en pleine propriété retenue dans l'acte et
-    /// `purchase_date` la date de l'acte ; les frais sont les droits et frais
-    /// d'acte réellement payés.
+    /// Purchase, gift or inheritance. For a received property, `purchase_price_cents`
+    /// is the full-ownership value stated in the deed and `purchase_date` the date of
+    /// the deed; the fees are the duties and deed costs actually paid.
     #[serde(default)]
     pub acquisition: Acquisition,
 }
@@ -176,12 +175,12 @@ impl Property {
             + self.works_cents
     }
 
-    /// Capital restant dû de tous les prêts du bien entier.
+    /// Outstanding principal of all loans on the whole property.
     pub fn loan_remaining_cents(&self, date: NaiveDate) -> Cents {
         self.loans.iter().map(|l| l.remaining_cents(date)).sum()
     }
 
-    /// Échéance du mois, tous prêts du bien entier confondus.
+    /// Monthly instalment, all loans on the whole property combined.
     pub fn loan_month(&self, date: NaiveDate) -> LoanMonth {
         let mut m = LoanMonth::default();
         for l in &self.loans {
@@ -190,17 +189,17 @@ impl Property {
         m
     }
 
-    /// Montant emprunté au total.
+    /// Total amount borrowed.
     pub fn loan_amount_cents(&self) -> Cents {
         self.loans.iter().map(|l| l.amount_cents).sum()
     }
 
-    /// Dernière échéance du dernier prêt.
+    /// Last instalment of the last loan.
     pub fn loan_end(&self) -> Option<NaiveDate> {
         self.loans.iter().map(|l| l.end_date()).max()
     }
 
-    /// Valeur nette pour l'utilisateur : sa part du bien moins sa part du crédit.
+    /// Net value for the user: their share of the property minus their share of the loan.
     pub fn net_value_cents(&self, gross_value_cents: Cents, date: NaiveDate) -> Cents {
         let loan = self.loan_remaining_cents(date);
         ((gross_value_cents - loan) as f64 * self.share()).round() as Cents
@@ -234,14 +233,14 @@ impl Property {
     }
 }
 
-// ---------------------------------------------------------------- estimation
+// ---------------------------------------------------------------- estimate
 
-/// Nombre minimal de ventes par an pour utiliser la commune plutôt que le département.
+/// Minimum number of sales per year to use the commune rather than the département.
 pub const MIN_COMMUNE_SALES: u32 = 10;
-/// Marge d'incertitude propre au bien (état, étage, vue…), ajoutée à celle du marché.
+/// Property-specific uncertainty margin (condition, floor, view…), added to the market's.
 const PROPERTY_UNCERTAINTY: f64 = 0.05;
 
-/// Série annuelle de prix médians au m² utilisée comme indice.
+/// Annual series of median prices per m² used as an index.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MarketIndex {
     pub level: Level,
@@ -254,21 +253,21 @@ pub struct MarketIndex {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct IndexPoint {
     pub year: i32,
-    /// Date représentative de l'année (1er juillet).
+    /// Representative date of the year (1 July).
     pub date: NaiveDate,
     pub median_m2: f64,
     pub sales: u32,
-    /// Erreur-type relative de la médiane.
+    /// Relative standard error of the median.
     pub rel_se: f64,
 }
 
 fn mid_year(year: i32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(year, 7, 1).expect("date valide")
+    NaiveDate::from_ymd_opt(year, 7, 1).expect("valid date")
 }
 
 impl MarketIndex {
-    /// Choisit l'échelle la plus fine fiable : la commune si elle a assez de
-    /// ventes chaque année, sinon le département.
+    /// Picks the finest reliable level: the commune if it has enough sales every
+    /// year, otherwise the département.
     pub fn select(stats: &[PriceStat], commune_code: &str, housing: HousingType) -> Option<Self> {
         let series = |level: Level, code: &str| -> Vec<&PriceStat> {
             let mut v: Vec<_> = stats
@@ -303,7 +302,7 @@ impl MarketIndex {
                     date: mid_year(s.year),
                     median_m2: s.median_m2,
                     sales: s.sales,
-                    // Erreur-type de la médiane ≈ 1,2533 σ / √n, σ estimé par l'écart interquartile.
+                    // Standard error of the median ≈ 1.2533 σ / √n, σ estimated from the interquartile range.
                     rel_se: if s.median_m2 > 0.0 {
                         1.2533 * ((s.q3_m2 - s.q1_m2) / 1.349)
                             / (s.median_m2 * (s.sales as f64).sqrt())
@@ -319,15 +318,15 @@ impl MarketIndex {
         self.points
             .first()
             .map(|p| p.date)
-            .expect("indice non vide")
+            .expect("non-empty index")
     }
 
     pub fn last_date(&self) -> NaiveDate {
-        self.points.last().map(|p| p.date).expect("indice non vide")
+        self.points.last().map(|p| p.date).expect("non-empty index")
     }
 
-    /// Valeur de l'indice à une date : interpolation linéaire entre deux
-    /// milieux d'année, valeur constante avant le premier et après le dernier.
+    /// Index value at a date: linear interpolation between two mid-years, constant
+    /// value before the first and after the last.
     pub fn at(&self, date: NaiveDate) -> (f64, f64) {
         let pts = &self.points;
         let idx = pts.partition_point(|p| p.date <= date);
@@ -347,16 +346,16 @@ impl MarketIndex {
     }
 }
 
-/// Point d'appui de l'estimation : une valeur connue (achat ou saisie manuelle).
+/// Anchor point of the estimate: a known value (purchase or manual entry).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Anchor {
     pub date: NaiveDate,
     pub value_cents: Cents,
 }
 
-/// Valeurs estimées à générer : une par milieu d'année après chaque point
-/// d'appui, en suivant l'évolution du marché local depuis le dernier point
-/// d'appui connu. `anchors` doit être trié par date.
+/// Estimated values to generate: one per mid-year after each anchor point,
+/// following the local market's evolution since the last known anchor point.
+/// `anchors` must be sorted by date.
 pub fn estimate_points(
     anchors: &[Anchor],
     index: &MarketIndex,
@@ -382,7 +381,7 @@ pub fn estimate_points(
     out
 }
 
-/// Fourchette relative (±) autour d'une estimation faite depuis `anchor_date`.
+/// Relative range (±) around an estimate made from `anchor_date`.
 pub fn uncertainty(index: &MarketIndex, anchor_date: NaiveDate, date: NaiveDate) -> f64 {
     let (_, se_a) = index.at(anchor_date);
     let (_, se_b) = index.at(date);
@@ -390,25 +389,25 @@ pub fn uncertainty(index: &MarketIndex, anchor_date: NaiveDate, date: NaiveDate)
     (market * market + PROPERTY_UNCERTAINTY * PROPERTY_UNCERTAINTY).sqrt()
 }
 
-// ------------------------------------------------------------------ fiscalité
+// ------------------------------------------------------------------ taxation
 
-/// Taux de l'impôt sur le revenu applicable aux plus-values immobilières.
+/// Income tax rate applicable to real estate capital gains.
 pub const IR_RATE: f64 = 0.19;
-/// Prélèvements sociaux sur les plus-values immobilières (17,2 % en 2026 : la
-/// hausse de CSG de la LFSS 2026 ne s'applique pas à l'immobilier).
+/// Social levies on real estate capital gains (17.2% in 2026: the CSG increase of
+/// the LFSS 2026 does not apply to real estate).
 pub const PS_RATE: f64 = 0.172;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CapitalGain {
-    /// Toutes les valeurs ci-dessous sont pour la quote-part de l'utilisateur.
+    /// All values below are for the user's share.
     pub sale_price_cents: Cents,
-    /// Prix d'achat + frais réellement payés.
+    /// Purchase price + fees actually paid.
     pub total_cost_cents: Cents,
-    /// Plus-value « économique » : prix de vente − coût total.
+    /// "Economic" capital gain: sale price − total cost.
     pub gross_gain_cents: Cents,
-    /// Prix d'acquisition retenu par le fisc (forfaits 7,5 % et 15 % si plus favorables).
+    /// Acquisition price used by the tax authorities (7.5% and 15% flat allowances if more favourable).
     pub tax_basis_cents: Cents,
-    /// Plus-value imposable avant abattements.
+    /// Taxable capital gain before allowances.
     pub taxable_gain_cents: Cents,
     pub years_held: u32,
     pub exempt: bool,
@@ -418,11 +417,11 @@ pub struct CapitalGain {
     pub ps_cents: Cents,
     pub surtax_cents: Cents,
     pub total_tax_cents: Cents,
-    /// Ce qu'il resterait en poche : prix de vente − coût total − impôts.
+    /// What would be left in pocket: sale price − total cost − taxes.
     pub net_gain_cents: Cents,
 }
 
-/// Années pleines de détention.
+/// Full years of ownership.
 pub fn full_years(from: NaiveDate, to: NaiveDate) -> u32 {
     if to <= from {
         return 0;
@@ -434,7 +433,7 @@ pub fn full_years(from: NaiveDate, to: NaiveDate) -> u32 {
     y.max(0) as u32
 }
 
-/// Abattement pour durée de détention, impôt sur le revenu (exonération à 22 ans).
+/// Holding-period allowance, income tax (exempt at 22 years).
 pub fn ir_allowance(years: u32) -> f64 {
     match years {
         0..=5 => 0.0,
@@ -443,7 +442,7 @@ pub fn ir_allowance(years: u32) -> f64 {
     }
 }
 
-/// Abattement pour durée de détention, prélèvements sociaux (exonération à 30 ans).
+/// Holding-period allowance, social levies (exempt at 30 years).
 pub fn ps_allowance(years: u32) -> f64 {
     match years {
         0..=5 => 0.0,
@@ -454,8 +453,8 @@ pub fn ps_allowance(years: u32) -> f64 {
     }
 }
 
-/// Surtaxe sur les plus-values imposables de plus de 50 000 € (art. 1609 nonies G du CGI),
-/// avec le lissage à l'entrée de chaque tranche.
+/// Surtax on taxable capital gains above €50,000 (art. 1609 nonies G of the CGI),
+/// with smoothing at the start of each bracket.
 pub fn surtax(gain_euros: f64) -> f64 {
     let g = gain_euros;
     match g {
@@ -474,10 +473,10 @@ pub fn surtax(gain_euros: f64) -> f64 {
     .max(0.0)
 }
 
-/// Plus-value si le bien était vendu à `sale_date` au prix `market_value_cents` (100 % du bien).
-/// Impôt sur une plus-value immobilière (en centimes) après `years` années
-/// pleines de détention : 19 % et 17,2 % après abattements, plus la surtaxe.
-/// Sert aussi aux parts de SCPI détenues en direct.
+/// Capital gain if the property were sold on `sale_date` at `market_value_cents` (100% of the property).
+/// Tax on a real estate capital gain (in cents) after `years` full years of
+/// ownership: 19% and 17.2% after allowances, plus the surtax.
+/// Also used for directly held SCPI shares.
 pub fn gain_tax_cents(gain_cents: f64, years: u32) -> f64 {
     if gain_cents <= 0.0 {
         return 0.0;
@@ -492,14 +491,14 @@ pub fn capital_gain(p: &Property, market_value_cents: Cents, sale_date: NaiveDat
     capital_gain_part(p, market_value_cents, sale_date, share, share, share)
 }
 
-/// Plus-value d'une part du bien :
-/// - `sale_fraction` : part du prix de vente qui revient au vendeur ;
-/// - `price_fraction` : part du prix d'acquisition qui lui est attribuée ;
-/// - `fees_fraction` : part des frais et travaux qu'il supporte.
+/// Capital gain on a share of the property:
+/// - `sale_fraction`: share of the sale price going to the seller;
+/// - `price_fraction`: share of the acquisition price attributed to them;
+/// - `fees_fraction`: share of the fees and works they bear.
 ///
-/// Pour un nu-propriétaire qui vend avant l'extinction de l'usufruit, prix de
-/// vente et prix d'acquisition sont ventilés selon le barème de l'art. 669, à
-/// l'âge de l'usufruitier au jour de la vente et au jour de l'acquisition.
+/// For a bare owner selling before the usufruct ends, the sale price and the
+/// acquisition price are split according to the art. 669 scale, at the
+/// usufructuary's age on the day of the sale and on the day of acquisition.
 pub fn capital_gain_part(
     p: &Property,
     market_value_cents: Cents,
@@ -518,16 +517,16 @@ pub fn capital_gain_part(
             fees_fraction,
         );
     let price = p.purchase_price_cents as f64 * price_fraction;
-    // Frais d'acquisition : réels ou forfait 7,5 % du prix. Le forfait est
-    // réservé aux achats : pour un bien reçu, seuls comptent les droits et
-    // frais d'acte réellement payés.
+    // Acquisition costs: actual or a flat 7.5% of the price. The flat rate is
+    // reserved for purchases: for a received property, only the duties and deed
+    // costs actually paid count.
     let real_fees = (p.notary_fees_cents + p.agency_fees_cents) as f64 * fees_fraction;
     let fees = if p.acquisition.is_free() {
         real_fees
     } else {
         real_fees.max(price * 0.075)
     };
-    // Travaux : réels, ou forfait 15 % après 5 ans de détention.
+    // Works: actual, or a flat 15% after 5 years of ownership.
     let real_works = p.works_cents as f64 * fees_fraction;
     let works = if years > 5 {
         real_works.max(price * 0.15)
@@ -568,52 +567,52 @@ pub fn capital_gain_part(
     }
 }
 
-// -------------------------------------------------------------------- rapport
+// -------------------------------------------------------------------- report
 
-/// Plus-value d'un titulaire en cas de vente d'un bien démembré.
+/// A holder's capital gain if a dismembered property is sold.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OwnerGain {
     pub person_id: i64,
     pub right: crate::people::Right,
-    /// Part du prix de vente qui lui revient (0..1).
+    /// Share of the sale price going to them (0..1).
     pub sale_fraction: f64,
     pub gain: CapitalGain,
 }
 
-/// Tout ce que l'écran d'un bien affiche.
+/// Everything a property's screen shows.
 #[derive(Debug, Clone, Serialize)]
 pub struct PropertyReport {
     pub property: Property,
     pub as_of: NaiveDate,
-    /// Valeur de marché actuelle du bien entier.
+    /// Current market value of the whole property.
     pub market_value_cents: Cents,
-    /// Origine de cette valeur : « achat », « manual » ou « estimation ».
+    /// Origin of this value: "achat" (purchase), "manual" or "estimation".
     pub value_source: String,
     pub value_date: NaiveDate,
     pub low_cents: Option<Cents>,
     pub high_cents: Option<Cents>,
-    /// Estimation indépendante : prix médian au m² actuel × surface.
+    /// Independent estimate: current median price per m² × floor area.
     pub median_value_cents: Option<Cents>,
     pub loan_remaining_cents: Cents,
-    /// Échéance du mois, assurance comprise (bien entier).
+    /// Monthly instalment, insurance included (whole property).
     pub loan_payment_cents: Option<Cents>,
     pub loan_month: LoanMonth,
-    /// Détail de chaque prêt, tableau d'amortissement compris.
+    /// Details of each loan, amortization schedule included.
     pub loans: Vec<crate::loan::LoanSummary>,
-    /// Part de l'utilisateur : (valeur − crédit) × quote-part.
+    /// User's share: (value − loan) × share.
     pub net_value_cents: Cents,
     pub gain: CapitalGain,
     pub index: Option<MarketIndex>,
-    /// Bien démembré dont l'usufruit court encore : plus-value de chaque
-    /// nu-propriétaire (ou plein propriétaire) suivi en cas de vente aujourd'hui.
+    /// Dismembered property whose usufruct is still running: capital gain of each
+    /// tracked bare owner (or full owner) in case of a sale today.
     #[serde(default)]
     pub owner_gains: Vec<OwnerGain>,
-    /// Points de la courbe de valeur (bien entier) : date, valeur, source.
+    /// Points of the value curve (whole property): date, value, source.
     pub history: Vec<(NaiveDate, Cents, String)>,
     pub notes: Vec<String>,
 }
 
-/// Prend la dernière valeur connue (achat, manuelle ou estimée) et calcule le reste.
+/// Takes the last known value (purchase, manual or estimated) and computes the rest.
 pub fn report(
     property: &Property,
     history: Vec<(NaiveDate, Cents, String)>,
@@ -633,7 +632,7 @@ pub fn report(
         ));
     let (value_date, market_value, value_source) = last;
 
-    // Fourchette : seulement pour une estimation de marché.
+    // Range: only for a market estimate.
     let (mut low, mut high) = (None, None);
     if let Some(ix) = &index {
         let anchor_date = history
@@ -715,7 +714,7 @@ pub fn report(
     }
 }
 
-/// Premiers jours de chaque mois entre deux dates (pour tracer la baisse du crédit).
+/// First days of each month between two dates (to plot the loan decreasing).
 pub fn month_starts(from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
     let mut out = Vec::new();
     let Some(mut d) = NaiveDate::from_ymd_opt(from.year(), from.month(), 1) else {
@@ -763,7 +762,7 @@ mod tests {
 
     #[test]
     fn received_property_has_no_fee_allowance() {
-        // reçu par donation : seuls les frais d'acte réellement payés comptent (pas de forfait 7,5 %)
+        // received as a gift: only the deed costs actually paid count (no 7.5% flat rate)
         let mut p = property();
         p.usage = Usage::OccupeParUnProche;
         p.purchase_date = d("2024-01-01");
@@ -787,7 +786,7 @@ mod tests {
         let mut p = property();
         p.share_pct = 50.0;
         p.loans = vec![Loan::simple(100_000_00, 0.0, 100, d("2015-06-15"))];
-        // 50 échéances payées : reste 50 000 € ; (300 000 − 50 000) × 50 %
+        // 50 instalments paid: €50,000 left; (300,000 − 50,000) × 50%
         assert_eq!(p.net_value_cents(300_000_00, d("2019-08-15")), 125_000_00);
     }
 
@@ -816,14 +815,14 @@ mod tests {
     #[test]
     fn capital_gain_secondary_residence() {
         let p = property();
-        // vendu 300 000 € après 10 ans pleins
+        // sold for €300,000 after 10 full years
         let g = capital_gain(&p, 300_000_00, d("2025-07-01"));
         assert_eq!(g.years_held, 10);
         assert_eq!(g.gross_gain_cents, 85_000_00);
-        // base : 200 000 + max(15 000, 7,5 %) + forfait travaux 15 % = 245 000
+        // basis: 200,000 + max(15,000, 7.5%) + 15% flat works allowance = 245,000
         assert_eq!(g.tax_basis_cents, 245_000_00);
         assert_eq!(g.taxable_gain_cents, 55_000_00);
-        // IR : 55 000 × (1 − 30 %) × 19 % = 7 315 ; PS : 55 000 × (1 − 8,25 %) × 17,2 % = 8 679,55
+        // Income tax: 55,000 × (1 − 30%) × 19% = 7,315; social levies: 55,000 × (1 − 8.25%) × 17.2% = 8,679.55
         assert_eq!(g.ir_cents, 7_315_00);
         assert_eq!(g.ps_cents, 8_679_55);
         assert_eq!(g.surtax_cents, 0);
@@ -872,7 +871,7 @@ mod tests {
         assert_eq!(ix.level, Level::Departement);
         assert!(MarketIndex::select(&stats, "75056", HousingType::Appartement).is_none());
 
-        // interpolation à mi-chemin entre les deux milieux d'année
+        // interpolation halfway between the two mid-years
         let (m, _) = ix.at(d("2022-12-31"));
         assert!((m - 2_550.0).abs() < 5.0, "{m}");
         assert_eq!(ix.at(d("2020-01-01")).0, 2_500.0);
@@ -892,7 +891,7 @@ mod tests {
                 date: d("2021-07-01"),
                 value_cents: 200_000_00,
             },
-            // estimation manuelle : on repart de là
+            // manual estimate: restart from there
             Anchor {
                 date: d("2022-07-01"),
                 value_cents: 250_000_00,
@@ -903,7 +902,7 @@ mod tests {
         assert_eq!(pts[0], (d("2022-07-01"), 220_000_00));
         assert_eq!(pts[1], (d("2023-07-01"), 275_000_00));
 
-        // rien dans le futur
+        // nothing in the future
         assert_eq!(estimate_points(&anchors, &ix, d("2023-01-01")).len(), 1);
 
         let r = uncertainty(&ix, d("2021-07-01"), d("2023-07-01"));
@@ -928,7 +927,7 @@ mod tests {
         assert_eq!(r.market_value_cents, 220_000_00);
         assert_eq!(r.value_source, "estimation");
         assert!(r.low_cents.unwrap() < 220_000_00 && r.high_cents.unwrap() > 220_000_00);
-        assert_eq!(r.median_value_cents, Some(220_000_00)); // 4 400 €/m² × 50 m²
+        assert_eq!(r.median_value_cents, Some(220_000_00)); // €4,400/m² × 50 m²
         assert!(r.loan_remaining_cents > 0 && r.loan_remaining_cents < 150_000_00);
         assert_eq!(r.net_value_cents, 220_000_00 - r.loan_remaining_cents);
     }

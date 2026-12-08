@@ -1,10 +1,10 @@
 <script lang="ts">
-  // Objectifs › « Ton plan, dans l'ordre » : précaution, projets, épargne salariale,
-  // PER selon son intérêt réel (moteur salary::per), puis placements. Calculé une seule fois (moteur
-  // salary::advice) ; Salaire n'en montre que la partie paie. C'est la réponse à
-  // la question de la page : elle vient en premier, une ligne par étape, et
-  // l'explication se déplie sous « Pourquoi ? ». La cible de précaution se règle
-  // dans l'étape même (elle était dans Préférences avant la v0.56).
+  // Objectifs › "Ton plan, dans l'ordre" (your plan, in order): emergency fund, projects, employee savings,
+  // PER according to its actual benefit (salary::per engine), then investments. Computed only once (salary::advice
+  // engine); Salaire only shows the payroll part of it. It is the answer to
+  // the page's question: it comes first, one line per step, and
+  // the explanation unfolds under "Pourquoi ?". The emergency-fund target is set
+  // in the step itself (it was in Preferences before v0.56).
   import { api, type FinanceProfile, type SalaryAdvice, type SavingsStep, type Scope } from "./api";
   import Help from "./Help.svelte";
   import PerVerdict from "./PerVerdict.svelte";
@@ -38,7 +38,7 @@
     profile = await patchProfile({ emergency_target_months: Math.round(v) });
     onChanged();
   }
-  /** Indépendant (« Ce qui te concerne ») avec une petite cible : 6 mois conseillés. */
+  /** Self-employed ("Ce qui te concerne") with a small target: 6 months recommended. */
   const freelanceHint = $derived(!!usages.list?.includes("independant") && (profile?.emergency_target_months ?? 99) <= 3);
 </script>
 

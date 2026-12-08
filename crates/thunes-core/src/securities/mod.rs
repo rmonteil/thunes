@@ -1,9 +1,9 @@
-//! Lignes de bourse (PEA, PEA-PME, compte-titres) : titres identifiés par leur
-//! ISIN, quantités et prix de revient, opérations (achats, ventes, dividendes),
-//! cours en euros et répartition par pays, secteur et frais.
+//! Brokerage holdings (PEA, PEA-PME, securities account): securities identified by their
+//! ISIN, quantities and cost prices, transactions (buys, sells, dividends),
+//! prices in euros and breakdown by country, sector and fees.
 //!
-//! Tout est facultatif : un compte sans ligne garde sa valeur saisie à la main.
-//! Dès qu'il a des lignes, sa valeur du jour = quantités × derniers cours + espèces.
+//! Everything is optional: an account without holdings keeps its manually entered value.
+//! Once it has holdings, its current value = quantities × latest prices + cash.
 
 pub mod boursobank;
 pub mod catalog;
@@ -16,12 +16,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{AccountKind, Cents};
 
-/// Source des valeurs de compte calculées depuis les lignes.
+/// Source of account values computed from holdings.
 pub const VALUE_SOURCE: &str = "lignes";
-/// Clé de la série du MSCI World dans le cache des cours (ETF iShares Core MSCI World, en euros).
+/// Key of the MSCI World series in the price cache (iShares Core MSCI World ETF, in euros).
 pub const MSCI_WORLD: &str = "MSCI_WORLD";
 
-/// Comptes qui peuvent avoir des lignes.
+/// Accounts that can hold positions.
 pub fn supports_positions(kind: AccountKind) -> bool {
     matches!(
         kind,
@@ -59,37 +59,37 @@ impl SecKind {
             _ => Self::Autre,
         }
     }
-    /// Un fonds (ETF, OPCVM) : sa répartition est celle de son indice.
+    /// A fund (ETF, OPCVM/UCITS fund): its breakdown is that of its index.
     pub fn is_fund(self) -> bool {
         matches!(self, Self::Etf | Self::Fonds)
     }
 }
 
-/// Fiche d'un titre. Les champs facultatifs viennent du catalogue intégré, de la
-/// recherche de cours, ou de l'utilisateur (qui a toujours le dernier mot).
+/// Security record. Optional fields come from the built-in catalog, the
+/// quote lookup, or the user (who always has the final say).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Security {
     pub isin: String,
     pub name: String,
-    /// Symbole chez le fournisseur de cours (ex. « CW8.PA »).
+    /// Symbol at the quote provider (e.g. « CW8.PA »).
     pub symbol: Option<String>,
-    /// Devise de cotation (les cours stockés sont toujours en euros).
+    /// Quotation currency (stored prices are always in euros).
     pub currency: String,
     pub kind: SecKind,
-    /// Indice suivi par un fonds (code de `catalog::INDICES`).
+    /// Index tracked by a fund (code from `catalog::INDICES`).
     pub index_code: Option<String>,
-    /// Pays (code ISO à 2 lettres) d'une action.
+    /// Country (2-letter ISO code) of a stock.
     pub country: Option<String>,
-    /// Secteur d'une action (code de `catalog::SECTORS`).
+    /// Sector of a stock (code from `catalog::SECTORS`).
     pub sector: Option<String>,
-    /// Frais courants annuels d'un fonds (0.0012 = 0,12 %).
+    /// Annual ongoing charges of a fund (0.0012 = 0.12 %).
     pub ter: Option<f64>,
-    /// Éligible au PEA (indicatif).
+    /// PEA-eligible (indicative).
     pub pea: Option<bool>,
 }
 
 impl Security {
-    /// Fiche minimale d'un titre inconnu.
+    /// Minimal record for an unknown security.
     pub fn unknown(isin: &str, name: &str) -> Self {
         Self {
             isin: isin.to_owned(),
@@ -110,14 +110,14 @@ impl Security {
     }
 }
 
-/// Ligne d'un compte : quantité détenue et prix de revient unitaire (frais compris).
+/// Account holding: quantity held and unit cost price (fees included).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Position {
     pub id: i64,
     pub account_id: i64,
     pub isin: String,
     pub quantity: f64,
-    /// Prix de revient unitaire en euros (PRU), s'il est connu.
+    /// Unit cost price in euros (PRU, prix de revient unitaire), if known.
     pub pru: Option<f64>,
     /// saisie | operations | import
     pub source: String,
@@ -128,7 +128,7 @@ pub struct Position {
 pub enum TxKind {
     Achat,
     Vente,
-    /// Dividende ou coupon (net versé sur le compte).
+    /// Dividend or coupon (net amount paid into the account).
     Dividende,
 }
 
@@ -150,8 +150,8 @@ impl TxKind {
     }
 }
 
-/// Opération sur un titre : achat, vente ou dividende. Les dividendes servent
-/// au suivi des revenus passifs.
+/// Transaction on a security: buy, sell or dividend. Dividends are used
+/// to track passive income.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SecTx {
     #[serde(default)]
@@ -159,30 +159,30 @@ pub struct SecTx {
     #[serde(default)]
     pub account_id: i64,
     pub isin: String,
-    /// Nom du titre tel qu'écrit sur le document.
+    /// Security name as written on the document.
     pub name: String,
     pub date: NaiveDate,
     pub kind: TxKind,
-    /// Titres achetés, vendus, ou détenus au détachement du dividende.
+    /// Shares bought, sold, or held on the dividend ex-date.
     pub quantity: f64,
-    /// Cours d'exécution en euros.
+    /// Execution price in euros.
     pub unit_price: Option<f64>,
-    /// Montant brut (avant frais, ou dividende brut).
+    /// Gross amount (before fees, or gross dividend).
     pub gross_cents: Option<Cents>,
-    /// Courtage et taxes sur la transaction.
+    /// Brokerage fees and transaction taxes.
     pub fees_cents: Cents,
-    /// Prélèvements sur un dividende (retenue à la source, acompte d'impôt, prélèvements sociaux).
+    /// Deductions on a dividend (withholding tax, income tax prepayment, social contributions).
     pub tax_cents: Cents,
-    /// Montant débité (achat) ou crédité (vente, dividende) sur le compte.
+    /// Amount debited (buy) or credited (sell, dividend) to the account.
     pub net_cents: Cents,
-    /// Référence unique (numéro d'ordre, ou empreinte du document).
+    /// Unique reference (order number, or document fingerprint).
     pub reference: String,
     pub source: String,
 }
 
 // ------------------------------------------------------------------ ISIN
 
-/// Vérifie un code ISIN : 2 lettres de pays, 9 caractères, 1 chiffre de contrôle (Luhn).
+/// Validates an ISIN code: 2 country letters, 9 characters, 1 check digit (Luhn).
 pub fn isin_valid(isin: &str) -> bool {
     let s = isin.trim().to_ascii_uppercase();
     let b = s.as_bytes();
@@ -220,7 +220,7 @@ pub fn isin_valid(isin: &str) -> bool {
     sum % 10 == 0
 }
 
-/// ISIN en majuscules sans espaces, ou une explication si le code est faux.
+/// ISIN in uppercase without spaces, or an explanation if the code is wrong.
 pub fn normalize_isin(raw: &str) -> Result<String, String> {
     let s: String = raw
         .chars()
@@ -243,8 +243,8 @@ pub fn normalize_isin(raw: &str) -> Result<String, String> {
 
 // ------------------------------------------------------------------ positions
 
-/// Quantité et prix de revient unitaire d'un titre, d'après ses opérations
-/// (méthode du prix moyen pondéré, frais d'achat compris).
+/// Quantity and unit cost price of a security, from its transactions
+/// (weighted average cost method, purchase fees included).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Holding {
     pub quantity: f64,
@@ -288,21 +288,21 @@ pub fn holdings_from_txs(txs: &[SecTx]) -> BTreeMap<String, Holding> {
         .collect()
 }
 
-/// Quantités à 6 décimales (fractions de parts) pour éviter les 0,99999…
+/// Quantities to 6 decimals (fractional shares) to avoid 0.99999…
 pub fn round_qty(q: f64) -> f64 {
     (q * 1e6).round() / 1e6
 }
 
-// ------------------------------------------------------------------ cours
+// ------------------------------------------------------------------ prices
 
-/// Cours en euros par titre et par jour.
+/// Prices in euros per security and per day.
 #[derive(Debug, Default, Clone)]
 pub struct Prices {
     pub by_isin: HashMap<String, BTreeMap<NaiveDate, (f64, String)>>,
 }
 
 impl Prices {
-    /// Dernier cours connu au plus tard à `date`, avec sa date et sa source.
+    /// Latest known price on or before `date`, with its date and source.
     pub fn at(&self, isin: &str, date: NaiveDate) -> Option<(NaiveDate, f64, &str)> {
         self.by_isin
             .get(isin)?
@@ -321,28 +321,28 @@ impl Prices {
     }
 }
 
-/// Une ligne valorisée.
+/// A valued holding.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct LineView {
     pub position: Position,
     pub security: Security,
     pub price: Option<f64>,
     pub price_date: Option<NaiveDate>,
-    /// marche | operation | releve | manuel | pru (cours manquant : prix de revient retenu)
+    /// marche | operation | releve | manuel | pru (missing price: cost price used)
     pub price_source: Option<String>,
     pub value_cents: Cents,
     pub cost_cents: Option<Cents>,
     pub gain_cents: Option<Cents>,
     pub gain_pct: Option<f64>,
-    /// Part de la ligne dans le compte (espèces comprises).
+    /// Share of the holding in the account (cash included).
     pub weight: f64,
-    /// Cours de plus de 7 jours (ou manquant).
+    /// Price older than 7 days (or missing).
     pub stale: bool,
-    /// Dividendes nets reçus sur ce titre (opérations importées).
+    /// Net dividends received on this security (imported transactions).
     pub dividends_cents: Cents,
-    /// Titre coté dans une autre devise : cours dans cette devise (`security.currency`).
+    /// Security quoted in another currency: price in that currency (`security.currency`).
     pub native_price: Option<f64>,
-    /// Part de la plus-value due au change depuis les achats (voir `apply_fx`).
+    /// Portion of the capital gain due to exchange rates since purchase (see `apply_fx`).
     pub fx_effect_cents: Option<Cents>,
 }
 
@@ -354,7 +354,7 @@ pub struct PositionsView {
     pub total_cents: Cents,
     pub cost_cents: Option<Cents>,
     pub gain_cents: Option<Cents>,
-    /// Date du cours le plus ancien utilisé.
+    /// Date of the oldest price used.
     pub oldest_price: Option<NaiveDate>,
     pub missing_prices: Vec<String>,
     pub txs: usize,
@@ -444,10 +444,10 @@ pub fn value_positions(
     }
 }
 
-/// Titres cotés en devise : cours dans leur devise (cours en euros × taux BCE
-/// du jour du cours) et effet de change depuis les achats. Les achats connus
-/// (avis d'opéré) donnent le taux moyen d'achat, pondéré par les quantités :
-/// effet = quantité × cours en devise × (€ pour 1 unité aujourd'hui − à l'achat).
+/// Securities quoted in a foreign currency: price in their currency (euro price × ECB rate
+/// on the price date) and exchange-rate effect since purchase. Known purchases
+/// (trade confirmations) give the average purchase rate, weighted by quantity:
+/// effect = quantity × price in currency × (€ per unit today − at purchase).
 pub fn apply_fx(view: &mut PositionsView, txs: &[SecTx], fx: &crate::fx::FxTable) {
     for l in &mut view.lines {
         let cur = l.security.currency.as_str();
@@ -476,10 +476,10 @@ pub fn apply_fx(view: &mut PositionsView, txs: &[SecTx], fx: &crate::fx::FxTable
     }
 }
 
-/// Frais annuels moyens d'un compte d'après ses lignes : frais courants de chaque
-/// fonds pondérés par son poids dans le compte (espèces comprises, sans frais),
-/// une action détenue en direct ne coûtant rien chaque année. `None` sans ligne,
-/// ou si un fonds a des frais inconnus (l'estimation serait trop basse).
+/// Average annual fees of an account from its holdings: ongoing charges of each
+/// fund weighted by its share of the account (cash included, at no cost),
+/// a directly held stock costing nothing each year. `None` without holdings,
+/// or if a fund has unknown fees (the estimate would be too low).
 pub fn line_fee(view: &PositionsView) -> Option<f64> {
     let held: Vec<&LineView> = view.lines.iter().filter(|l| l.value_cents > 0).collect();
     if held.is_empty() {
@@ -494,7 +494,7 @@ pub fn line_fee(view: &PositionsView) -> Option<f64> {
     Some(fee)
 }
 
-// ------------------------------------------------------------------ répartition
+// ------------------------------------------------------------------ allocation
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Slice {
@@ -506,12 +506,12 @@ pub struct Slice {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct FundFees {
-    /// Frais courants moyens des fonds, pondérés par leur valeur.
+    /// Average ongoing charges of the funds, weighted by their value.
     pub weighted_ter: Option<f64>,
     pub annual_cents: Cents,
-    /// Valeur des fonds dont les frais sont inconnus.
+    /// Value of funds whose fees are unknown.
     pub unknown_cents: Cents,
-    /// Fonds les plus chers (frais ≥ 0,5 %).
+    /// Most expensive funds (fees ≥ 0.5 %).
     pub expensive: Vec<(String, f64)>,
 }
 
@@ -525,13 +525,13 @@ pub struct Allocation {
     pub sectors: Vec<Slice>,
     pub kinds: Vec<Slice>,
     pub fees: FundFees,
-    /// Part de la valeur dont la répartition est connue (le reste : « Non renseigné »).
+    /// Share of the value whose breakdown is known (the rest: « Non renseigné »).
     pub known_share: f64,
-    /// Plus grosse ligne et son poids (alerte de concentration au-delà de 20 % pour une action).
+    /// Largest holding and its weight (concentration warning above 20 % for a stock).
     pub top_line: Option<(String, f64)>,
 }
 
-/// Répartition de lignes valorisées, chacune pondérée (part du périmètre choisi).
+/// Allocation of valued holdings, each weighted (share within the chosen scope).
 pub fn allocation(lines: &[(f64, &LineView)], accounts: usize) -> Allocation {
     let mut countries: HashMap<String, f64> = HashMap::new();
     let mut sectors: HashMap<String, f64> = HashMap::new();

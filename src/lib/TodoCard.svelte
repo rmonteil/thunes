@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Carte « À faire » de l'Accueil : les trois premiers points de la boîte
-  // unique (Bientôt, puis À reprendre, puis À compléter). Le reste est dans le
-  // tiroir « À faire », ouvert par la pastille en haut de chaque page.
+  // Home page "À faire" (to-do) card: the first three items of the single
+  // inbox (Bientôt/soon, then À reprendre/to resume, then À compléter/to complete). The rest is in the
+  // "À faire" drawer, opened by the pill at the top of every page.
   import { onMount } from "svelte";
   import { gaps, loadGaps, dismissGap, runFix, undoQuietHoles, type FixHandlers } from "./gaps.svelte";
   import type { DataGap } from "./api";
@@ -44,7 +44,7 @@
         <h3 id="todo-title">À faire</h3>
         <span class="muted small">
           {#if todo.count}
-            <!-- Même phrase que la boîte : les points importants, puis les autres (sans les compter deux fois). -->
+            <!-- Same sentence as the drawer: the important items, then the others (without counting them twice). -->
             <b class="important">{todo.count} important{todo.count > 1 ? "s" : ""}</b>{#if total > todo.count}{" · "}<button class="link" onclick={() => openTodo()}>{total - todo.count} autre{total - todo.count > 1 ? "s" : ""} quand tu veux</button>{/if}
           {:else}
             {#each parts as p, i}{#if i}{" · "}{/if}<button class="link" onclick={() => openTodo(p.section)}>{p.n} {p.label}</button>{/each}

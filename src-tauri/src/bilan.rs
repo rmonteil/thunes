@@ -1,5 +1,5 @@
-//! Bilan patrimonial en PDF : aperçu des chiffres, puis fichier écrit dans le
-//! dossier Documents (pour l'envoyer à un banquier, un notaire, un conseiller).
+//! Net worth report (bilan patrimonial) as a PDF: preview of the figures, then a file written to the
+//! Documents folder (to send to a banker, a notary, an advisor).
 
 use std::path::PathBuf;
 
@@ -22,7 +22,7 @@ fn build(state: &State<'_, AppState>, scope: &Scope, options: BilanOptions) -> R
     })
 }
 
-/// Le contenu du bilan, pour l'aperçu avant d'écrire le fichier.
+/// The report's content, for the preview before writing the file.
 #[tauri::command(async)]
 pub fn bilan_preview(
     state: State<'_, AppState>,
@@ -45,8 +45,8 @@ fn documents_dir(app: &AppHandle) -> Result<PathBuf> {
         .map_err(|e| Error::Invalid(e.to_string()))
 }
 
-/// Écrit le PDF dans ~/Documents (« bilan-patrimonial-AAAA-MM-JJ.pdf », suffixé
-/// s'il existe déjà) et renvoie son chemin.
+/// Writes the PDF to ~/Documents (« bilan-patrimonial-AAAA-MM-JJ.pdf », with a suffix
+/// if it already exists) and returns its path.
 #[tauri::command(async)]
 pub fn bilan_export(
     app: AppHandle,
@@ -72,7 +72,7 @@ pub fn bilan_export(
     })
 }
 
-/// Ouvre un bilan déjà écrit (seulement un fichier créé par `bilan_export`).
+/// Opens an already-written report (only a file created by `bilan_export`).
 #[tauri::command(async)]
 pub fn bilan_open(app: AppHandle, path: PathBuf) -> Result<()> {
     let dir = documents_dir(&app)?;

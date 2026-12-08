@@ -1,23 +1,23 @@
-//! Bilan patrimonial en PDF, à remettre à un banquier, un notaire ou un
-//! conseiller en gestion de patrimoine.
+//! Wealth report (bilan patrimonial) as a PDF, to hand to a banker, a notary or a
+//! wealth management advisor.
 //!
-//! Contenu fondé sur ce que ces professionnels demandent :
-//! - l'inventaire de l'actif et du passif, rubrique par rubrique, avec pour
-//!   chaque bien l'établissement, le titulaire, la date et la valeur (modèle de
-//!   la déclaration de situation patrimoniale de la HATVP : immeubles avec date
-//!   et prix d'acquisition, comptes avec leur solde à une date, assurance vie à
-//!   sa valeur de rachat, dettes avec créancier, montant emprunté, mensualité et
-//!   capital restant dû, « néant » dans les rubriques vides) ;
-//! - la « fiche patrimoniale » des dossiers de prêt (épargne, crédits en cours,
-//!   revenus et charges) ;
-//! - la situation familiale et patrimoniale, les revenus et les objectifs que
-//!   le conseiller doit recueillir (AMF, obligations du CIF) ;
-//! - une distinction nette entre les chiffres synchronisés et ceux saisis à la
-//!   main (première demande des utilisateurs de Finary pour un tel export).
+//! Content based on what these professionals ask for:
+//! - the inventory of assets and liabilities, section by section, with for
+//!   each item the institution, the holder, the date and the value (modeled on
+//!   the HATVP asset declaration (déclaration de situation patrimoniale): real estate with
+//!   acquisition date and price, accounts with their balance at a date, life insurance at
+//!   its surrender value, debts with creditor, amount borrowed, monthly payment and
+//!   outstanding principal, "néant" (none) in empty sections);
+//! - the loan application "fiche patrimoniale" (savings, current loans,
+//!   income and expenses);
+//! - the family and wealth situation, income and goals that
+//!   the advisor must collect (AMF, CIF obligations);
+//! - a clear distinction between synced figures and those entered by
+//!   hand (the first request from Finary users for such an export).
 //!
-//! `Store::bilan` rassemble les données (toujours les mêmes moteurs que les
-//! écrans : tableau de bord, indicateurs, dossier pour mes proches),
-//! [`render_pdf`] en fait le fichier.
+//! `Store::bilan` gathers the data (always the same engines as the
+//! screens: dashboard, indicators, dossier pour mes proches),
+//! [`render_pdf`] turns it into the file.
 
 mod metrics;
 pub mod pdf;
@@ -30,19 +30,19 @@ use crate::model::Cents;
 
 pub use render::render_pdf;
 
-/// À qui le bilan est destiné : choisit les rubriques par défaut.
+/// Who the report is for: picks the default sections.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Audience {
-    /// Dossier de prêt : actif, passif, revenus et charges, endettement.
+    /// Loan application: assets, liabilities, income and expenses, debt.
     Banque,
-    /// Succession, donation, contrat de mariage : détention, démembrement,
-    /// bénéficiaires et donations passées.
+    /// Estate, gift, marriage contract: ownership, démembrement (split ownership),
+    /// beneficiaries and past gifts.
     Notaire,
-    /// Conseiller en gestion de patrimoine : tout.
+    /// Wealth management advisor: everything.
     #[default]
     Conseiller,
-    /// Pour soi : tout.
+    /// For oneself: everything.
     Moi,
 }
 
@@ -83,18 +83,18 @@ impl Audience {
     }
 }
 
-/// Rubriques facultatives (l'actif, le passif et la synthèse y sont toujours).
+/// Optional sections (assets, liabilities and the summary are always included).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sections {
-    /// Situation familiale : foyer, enfants, union.
+    /// Family situation: household, children, union.
     pub family: bool,
-    /// Revenus, charges, endettement, épargne, impôt.
+    /// Income, expenses, debt, savings, tax.
     pub budget: bool,
-    /// Bénéficiaires des assurances vie et PER, donations des 15 dernières années.
+    /// Beneficiaries of life insurance and PER, gifts from the last 15 years.
     pub transmission: bool,
-    /// Détail des lignes des PEA et comptes-titres.
+    /// Detail of the holdings of PEA and securities accounts.
     pub positions: bool,
-    /// Courbe de l'évolution du patrimoine.
+    /// Net worth evolution chart.
     pub history: bool,
 }
 
@@ -112,27 +112,27 @@ pub struct BilanOptions {
     pub sections: Sections,
 }
 
-// ------------------------------------------------------------------ contenu
+// ------------------------------------------------------------------ content
 
-/// Origine d'un chiffre, montrée à côté de chaque valeur.
+/// Origin of a figure, shown next to each value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ValueOrigin {
-    /// Lu automatiquement auprès de l'établissement.
+    /// Read automatically from the institution.
     Synchro,
-    /// Repris d'un relevé ou d'un document importé.
+    /// Taken from a statement or an imported document.
     Releve,
-    /// Lignes au cours de bourse du jour.
+    /// Holdings at the day's market price.
     Cours,
-    /// Recalculé d'après les opérations ou l'historique.
+    /// Recomputed from transactions or history.
     Calcule,
-    /// Estimé (versements sans valeur connue).
+    /// Estimated (contributions without a known value).
     Estime,
-    /// Bien : prix d'achat.
+    /// Property: purchase price.
     PrixAchat,
-    /// Bien : estimation d'après les ventes de la commune (DVF).
+    /// Property: estimate based on sales in the municipality (DVF).
     EstimationMarche,
-    /// Saisi à la main.
+    /// Entered by hand.
     Saisi,
 }
 
@@ -150,7 +150,7 @@ impl ValueOrigin {
         }
     }
 
-    /// Chiffre lu chez l'établissement (et non déclaré ou estimé).
+    /// Figure read at the institution (not declared or estimated).
     pub fn verified(self) -> bool {
         matches!(self, Self::Synchro | Self::Releve | Self::Cours)
     }
@@ -176,24 +176,24 @@ impl ValueOrigin {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Totals {
-    /// Actif brut (avant dettes).
+    /// Gross assets (before debts).
     pub gross_cents: Cents,
-    /// Passif : capital restant dû et autres dettes.
+    /// Liabilities: outstanding principal and other debts.
     pub debt_cents: Cents,
     pub net_cents: Cents,
-    /// Comptes courants et livrets disponibles.
+    /// Available checking and savings accounts.
     pub liquid_cents: Cents,
     pub real_estate_net_cents: Cents,
     pub financial_net_cents: Cents,
-    /// Variation du patrimoine net sur 12 mois, si l'historique remonte assez.
+    /// Change in net worth over 12 months, if the history goes back far enough.
     pub change_12m_cents: Option<Cents>,
 }
 
-/// Part d'une répartition (catégorie, personne).
+/// Slice of a breakdown (category, person).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Share {
     pub label: String,
-    /// Index de couleur (ordre fixe des catégories de l'application).
+    /// Color index (fixed order of the app's categories).
     pub color: usize,
     pub value_cents: Cents,
     pub share: f64,
@@ -210,32 +210,32 @@ pub struct FamilyMember {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Family {
     pub members: Vec<FamilyMember>,
-    /// « Mariés sous un régime de communauté », « Pacsés »…
+    /// "Mariés sous un régime de communauté", "Pacsés"…
     pub union: Option<String>,
     pub children: usize,
 }
 
-/// Un bien immobilier.
+/// A real estate property.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PropertyRow {
     pub account_id: i64,
     pub name: String,
-    /// « Appartement, 62 m² · Lyon 3e » ou l'adresse.
+    /// "Appartement, 62 m² · Lyon 3e" or the address.
     pub description: String,
     pub usage: String,
     pub acquired_on: NaiveDate,
     pub purchase_price_cents: Cents,
-    /// Détention : « Robin 50 %, Julie 50 % ».
+    /// Ownership: "Robin 50 %, Julie 50 %".
     pub owners: String,
-    /// Valeur du bien entier.
+    /// Value of the whole property.
     pub value_cents: Cents,
     pub value_date: Option<NaiveDate>,
     pub origin: ValueOrigin,
-    /// Valeur brute retenue dans le périmètre (quote-part).
+    /// Gross value counted in the scope (share).
     pub counted_cents: Cents,
 }
 
-/// Un compte ou un placement.
+/// An account or an investment.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AssetRow {
     pub account_id: i64,
@@ -244,17 +244,17 @@ pub struct AssetRow {
     pub kind: String,
     pub owners: String,
     pub opened_on: Option<NaiveDate>,
-    /// Valeur du compte entier.
+    /// Value of the whole account.
     pub value_cents: Cents,
     pub value_date: Option<NaiveDate>,
     pub origin: ValueOrigin,
-    /// Valeur retenue dans le périmètre (quote-part, démembrement).
+    /// Value counted in the scope (share, démembrement).
     pub counted_cents: Cents,
     pub invested_cents: Option<Cents>,
     pub gain_cents: Option<Cents>,
 }
 
-/// Une famille de comptes (liquidités, épargne réglementée, bourse…).
+/// A family of accounts (cash, regulated savings, stocks…).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AssetGroup {
     pub title: String,
@@ -281,23 +281,23 @@ pub struct PositionsBlock {
     pub total_cents: Cents,
 }
 
-/// Une dette.
+/// A debt.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DebtRow {
     pub label: String,
-    /// « Crédit immobilier · Appartement Lyon », « Crédit à la consommation ».
+    /// "Crédit immobilier · Appartement Lyon", "Crédit à la consommation".
     pub nature: String,
     pub borrowed_cents: Option<Cents>,
     pub rate_pct: Option<f64>,
-    /// Échéance du mois, assurance comprise.
+    /// Monthly installment, insurance included.
     pub monthly_cents: Option<Cents>,
     pub start_date: Option<NaiveDate>,
     pub end_date: Option<NaiveDate>,
-    /// Capital restant dû sur la dette entière.
+    /// Outstanding principal on the whole debt.
     pub remaining_cents: Cents,
-    /// Part retenue dans le périmètre.
+    /// Share counted in the scope.
     pub counted_cents: Cents,
-    /// « Robin 100 %, Julie 100 % » (quotités d'assurance emprunteur).
+    /// "Robin 100 %, Julie 100 %" (borrower insurance coverage ratios).
     pub insurance: String,
 }
 
@@ -305,7 +305,7 @@ pub struct DebtRow {
 pub struct Budget {
     pub income_monthly_cents: Cents,
     pub expenses_monthly_cents: Cents,
-    /// « dépenses réelles (opérations) » ou « budget saisi ».
+    /// "dépenses réelles (opérations)" or "budget saisi".
     pub expenses_source: String,
     pub loan_payments_monthly_cents: Cents,
     pub debt_ratio: Option<f64>,
@@ -357,14 +357,14 @@ pub struct Transmission {
 pub struct Bilan {
     pub as_of: NaiveDate,
     pub options: BilanOptions,
-    /// Qui l'établit (« Moi »).
+    /// Who prepares it ("Moi").
     pub author: String,
-    /// « Foyer de Robin et Julie », « Robin », « Robin · Immobilier ».
+    /// "Foyer de Robin et Julie", "Robin", "Robin · Immobilier".
     pub scope_label: String,
     pub totals: Totals,
-    /// Actif brut par famille.
+    /// Gross assets by family.
     pub by_category: Vec<Share>,
-    /// Patrimoine net par personne (vide s'il n'y en a qu'une).
+    /// Net worth per person (empty if there is only one).
     pub by_person: Vec<Share>,
     pub family: Option<Family>,
     pub properties: Vec<PropertyRow>,
@@ -373,11 +373,11 @@ pub struct Bilan {
     pub debts: Vec<DebtRow>,
     pub budget: Option<Budget>,
     pub transmission: Option<Transmission>,
-    /// Patrimoine net en fin de mois (au plus 10 ans).
+    /// Month-end net worth (at most 10 years).
     pub history: Vec<(NaiveDate, Cents)>,
-    /// Part de l'actif dont la valeur a été lue chez l'établissement.
+    /// Share of assets whose value was read at the institution.
     pub verified_share: f64,
-    /// Un compte est démembré (usufruit, nue-propriété) dans le périmètre.
+    /// An account in scope is split-owned (usufruit, nue-propriété).
     pub has_dismemberment: bool,
     pub has_estimated_property: bool,
 }

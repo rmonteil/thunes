@@ -1,4 +1,4 @@
-//! Commandes des personnes, titulaires de comptes et donations.
+//! Commands for people, account holders and donations.
 
 use chrono::Local;
 use serde::Serialize;
@@ -82,7 +82,7 @@ pub struct GiftPlan {
     simulation: GiftSimulation,
 }
 
-/// « Si je donne X à Y aujourd'hui » : abattement restant et droits estimés.
+/// « If I give X to Y today »: remaining allowance and estimated duties.
 #[tauri::command(async)]
 pub fn simulate_gift(
     state: State<'_, AppState>,
@@ -122,12 +122,12 @@ pub fn simulate_gift(
 pub struct LifeInsuranceReport {
     contracts: Vec<Contract>,
     estimates: Vec<InsuredEstimate>,
-    /// Statut du couple ; `None` s'il n'a pas été précisé.
+    /// The couple's status; `None` if it hasn't been specified.
     couple_union: Option<Union>,
 }
 
-/// Clauses bénéficiaires et estimation « si le décès survenait aujourd'hui ».
-/// `absent` : personnes supposées prédécédées ou qui renoncent.
+/// Beneficiary clauses and estimate « if death occurred today ».
+/// `absent`: people assumed to have predeceased or who waive their share.
 #[tauri::command(async)]
 pub fn life_insurance_report(
     state: State<'_, AppState>,
@@ -142,7 +142,7 @@ pub fn life_insurance_report(
     })
 }
 
-/// Droits de succession hors assurance vie de « Moi » et du conjoint, aujourd'hui.
+/// Inheritance duties excluding life insurance for « Moi » (me) and the spouse, today.
 #[tauri::command(async)]
 pub fn succession_report(
     state: State<'_, AppState>,
@@ -165,7 +165,7 @@ pub fn save_life_contract(state: State<'_, AppState>, contract: Contract) -> Res
     state.with_store(|s| s.save_life_contract(&contract))
 }
 
-/// Clause type des assureurs (conjoint, à défaut enfants, à défaut héritiers).
+/// Insurers' standard clause (spouse, failing that children, failing that heirs).
 #[tauri::command(async)]
 pub fn standard_clause(state: State<'_, AppState>, insured_id: i64) -> Result<Vec<Beneficiary>> {
     state.with_store(|s| {
@@ -175,19 +175,19 @@ pub fn standard_clause(state: State<'_, AppState>, insured_id: i64) -> Result<Ve
     })
 }
 
-/// Ce que chaque bénéficiaire reçoit et paierait, avant d'enregistrer une donation.
+/// What each beneficiary receives and would pay, before recording a donation.
 #[tauri::command(async)]
 pub fn plan_gift(state: State<'_, AppState>, deed: GiftDeed) -> Result<Vec<GiftLine>> {
     state.with_store(|s| s.plan_gift(&deed))
 }
 
-/// Enregistre une donation (une ligne par bénéficiaire) et met à jour les titulaires du bien.
+/// Records a donation (one line per beneficiary) and updates the asset's owners.
 #[tauri::command(async)]
 pub fn record_gift(state: State<'_, AppState>, deed: GiftDeed) -> Result<Vec<Donation>> {
     state.with_store(|s| s.record_gift(&deed))
 }
 
-/// Démembrement d'un compte ou d'un bien aujourd'hui, et ses prochaines étapes.
+/// Démembrement (split ownership) of an account or asset today, and its next steps.
 #[tauri::command(async)]
 pub fn account_dismemberment(
     state: State<'_, AppState>,

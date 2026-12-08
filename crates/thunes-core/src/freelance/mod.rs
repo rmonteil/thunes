@@ -1,15 +1,15 @@
-//! Revenus d'indépendant : activités (micro-entreprise ou entreprise
-//! individuelle au réel) et factures émises.
+//! Self-employment income: activities (micro-entreprise or entreprise
+//! individuelle under the real regime) and issued invoices.
 //!
-//! Une micro-entreprise déclare son chiffre d'affaires **encaissé** (date de
-//! paiement, pas d'émission), hors TVA. Les cotisations URSSAF, la contribution
-//! à la formation professionnelle (CFP) et, sur option, le versement
-//! libératoire de l'impôt sont des pourcentages de ce chiffre d'affaires.
+//! A micro-entreprise declares its **collected** revenue (payment date, not
+//! issue date), excluding VAT. URSSAF contributions, the professional training
+//! contribution (CFP) and, optionally, the versement libératoire (flat
+//! withholding of income tax) are percentages of that revenue.
 //!
-//! Les factures sont la source unique du revenu d'indépendant : la ligne
-//! « Revenu d'indépendant » du budget peut les suivre
-//! (`IncomeLine::from_invoices`), l'impôt et le plafond PER partent du revenu
-//! imposable calculé ici.
+//! Invoices are the single source of self-employment income: the budget's
+//! "Revenu d'indépendant" line can follow them
+//! (`IncomeLine::from_invoices`), income tax and the PER ceiling start from
+//! the taxable income computed here.
 
 pub mod pdf;
 #[cfg(test)]
@@ -24,33 +24,33 @@ use crate::error::{Error, Result};
 use crate::model::Cents;
 use crate::salary::euros;
 
-// ------------------------------------------------------------------ barèmes
+// ------------------------------------------------------------------ scales
 
-/// Abattement minimal du régime micro (impôt sur le revenu).
+/// Minimum allowance of the micro regime (income tax).
 pub const MICRO_MIN_ALLOWANCE_CENTS: Cents = 305_00;
-/// Délai de paiement par défaut quand la facture n'a pas d'échéance (30 jours,
-/// article L441-10 du code de commerce).
+/// Default payment term when the invoice has no due date (30 days,
+/// article L441-10 of the code de commerce).
 pub const DEFAULT_PAYMENT_DAYS: u64 = 30;
-/// Au réel : cotisations sociales d'un indépendant, en part du bénéfice avant
-/// cotisations. Ordre de grandeur (≈ 45 % du revenu après cotisations).
+/// Real regime: social contributions of a self-employed person, as a share of
+/// profit before contributions. Order of magnitude (≈ 45 % of income after contributions).
 pub const REAL_SOCIAL_RATE: f64 = 0.31;
-/// Plafond annuel de la Sécurité sociale 2026 (Madelin, PER 154 bis).
+/// 2026 annual Social Security ceiling (Madelin, PER 154 bis).
 pub const PASS_CENTS: Cents = crate::salary::PASS_2026_CENTS;
 
-/// Régime de l'activité.
+/// Tax regime of the activity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Regime {
-    /// Micro-entreprise : vente de marchandises, restauration, hébergement (BIC).
+    /// Micro-entreprise: sale of goods, catering, accommodation (BIC).
     MicroVente,
-    /// Micro-entreprise : prestations de services commerciales ou artisanales (BIC).
+    /// Micro-entreprise: commercial or craft services (BIC).
     MicroServices,
-    /// Micro-entreprise : profession libérale (BNC), affiliée à la Sécurité sociale des indépendants.
+    /// Micro-entreprise: liberal profession (BNC), affiliated with the self-employed social security scheme.
     #[default]
     MicroBnc,
-    /// Micro-entreprise : profession libérale réglementée affiliée à la Cipav.
+    /// Micro-entreprise: regulated liberal profession affiliated with the Cipav.
     MicroCipav,
-    /// Entreprise individuelle au réel (BIC ou BNC, déclaration contrôlée).
+    /// Entreprise individuelle under the real regime (BIC or BNC, déclaration contrôlée).
     Reel,
 }
 
@@ -80,8 +80,8 @@ impl Regime {
         })
     }
 
-    /// Cotisations sociales en part du chiffre d'affaires, selon l'année
-    /// d'encaissement (barèmes URSSAF ; 2026 : décret n° 2025-943).
+    /// Social contributions as a share of revenue, according to the year
+    /// of collection (URSSAF scales; 2026: décret n° 2025-943).
     pub fn social_rate(self, year: i32) -> f64 {
         match self {
             Regime::MicroVente => {
@@ -115,8 +115,8 @@ impl Regime {
         }
     }
 
-    /// Contribution à la formation professionnelle : 0,1 % commerçant, 0,3 %
-    /// artisan, 0,2 % profession libérale.
+    /// Professional training contribution: 0.1 % trader, 0.3 %
+    /// craftsman, 0.2 % liberal profession.
     pub fn cfp_rate(self, artisan: bool) -> f64 {
         match self {
             Regime::MicroVente | Regime::MicroServices => {
@@ -131,7 +131,7 @@ impl Regime {
         }
     }
 
-    /// Versement libératoire de l'impôt sur le revenu (sur option).
+    /// Versement libératoire of income tax (optional).
     pub fn liberatoire_rate(self) -> f64 {
         match self {
             Regime::MicroVente => 0.01,
@@ -141,7 +141,7 @@ impl Regime {
         }
     }
 
-    /// Abattement forfaitaire pour frais (impôt sur le revenu, régime micro).
+    /// Flat-rate allowance for expenses (income tax, micro regime).
     pub fn allowance(self) -> f64 {
         match self {
             Regime::MicroVente => 0.71,
@@ -151,7 +151,7 @@ impl Regime {
         }
     }
 
-    /// Plafond de chiffre d'affaires du régime micro (2026-2028).
+    /// Revenue ceiling of the micro regime (2026-2028).
     pub fn ca_cap_cents(self) -> Option<Cents> {
         match self {
             Regime::MicroVente => Some(203_100_00),
@@ -160,16 +160,16 @@ impl Regime {
         }
     }
 
-    /// Franchise en base de TVA : seuil de base et seuil majoré (2026).
+    /// VAT franchise en base (VAT exemption): base threshold and increased threshold (2026).
     ///
-    /// Pas de seuil propre aux travaux immobiliers : le seuil de 25 000 € prévu
-    /// par les projets de loi de finances 2025 puis 2026 n'est pas entré en
-    /// vigueur (impots.gouv.fr, fiche « Les régimes réservés aux petites
-    /// entreprises » 2026). Les travaux du bâtiment sont des prestations de
-    /// services (37 500 / 41 250 €) ; un artisan qui fournit les matériaux doit
-    /// rester sous 85 000 € au total et 37 500 € de services, ce que juge la
-    /// vérification par personne qui additionne ses activités
-    /// (BOI-TVA-DECLA-40-10-10-20260701). Vérifié le 05/12/2026.
+    /// No specific threshold for building works: the €25,000 threshold planned
+    /// by the 2025 then 2026 finance bills did not come into force
+    /// (impots.gouv.fr, "Les régimes réservés aux petites entreprises" sheet
+    /// 2026). Building works are services (€37,500 / €41,250); a craftsman
+    /// who supplies the materials must stay under €85,000 in total and €37,500
+    /// of services, which is assessed by the per-person check that adds up
+    /// their activities
+    /// (BOI-TVA-DECLA-40-10-10-20260701). Checked on 05/12/2026.
     pub fn vat_thresholds_cents(self) -> (Cents, Cents) {
         match self {
             Regime::MicroVente => (85_000_00, 93_500_00),
@@ -178,36 +178,36 @@ impl Regime {
     }
 }
 
-// ------------------------------------------------------------------ données
+// ------------------------------------------------------------------ data
 
-/// Une activité d'indépendant (une micro-entreprise, une entreprise individuelle).
+/// A self-employed activity (a micro-entreprise, an entreprise individuelle).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Activity {
     #[serde(default)]
     pub id: i64,
     pub person_id: i64,
-    /// Nom commercial ou description (« Développement web »).
+    /// Trade name or description ("Développement web").
     pub name: String,
     pub regime: Regime,
-    /// Activité artisanale (inscrite au registre national des entreprises comme artisan).
+    /// Craft activity (registered as a craftsman in the national business register).
     #[serde(default)]
     pub artisan: bool,
-    /// Option pour le versement libératoire de l'impôt.
+    /// Opted into the versement libératoire of income tax.
     #[serde(default)]
     pub liberatoire: bool,
-    /// Factures avec TVA (sortie de la franchise en base, ou option).
+    /// Invoices with VAT (left the franchise en base, or opted in).
     #[serde(default)]
     pub vat_liable: bool,
-    /// Déclaration URSSAF trimestrielle (sinon mensuelle).
+    /// Quarterly URSSAF declaration (otherwise monthly).
     #[serde(default)]
     pub quarterly: bool,
-    /// Date de début d'activité : plafonds proratisés l'année de création.
+    /// Activity start date: ceilings prorated in the creation year.
     #[serde(default)]
     pub started_on: Option<NaiveDate>,
-    /// Taux de cotisations personnalisé (ACRE, autre taux) : remplace le barème.
+    /// Custom contribution rate (ACRE, other rate): replaces the scale.
     #[serde(default)]
     pub rate_override: Option<f64>,
-    /// Au réel : charges de l'activité, en part du chiffre d'affaires.
+    /// Real regime: business expenses, as a share of revenue.
     #[serde(default)]
     pub expense_rate: Option<f64>,
     #[serde(default)]
@@ -243,13 +243,13 @@ impl Activity {
         Ok(())
     }
 
-    /// Cotisations sociales de l'année d'encaissement.
+    /// Social contributions of the year of collection.
     pub fn social_rate(&self, year: i32) -> f64 {
         self.rate_override
             .unwrap_or_else(|| self.regime.social_rate(year))
     }
 
-    /// Tout ce qui part à l'URSSAF, en part du chiffre d'affaires (micro).
+    /// Everything paid to URSSAF, as a share of revenue (micro).
     pub fn urssaf_rate(&self, year: i32) -> f64 {
         if !self.regime.is_micro() {
             return 0.0;
@@ -264,32 +264,32 @@ impl Activity {
     }
 }
 
-/// Une facture émise.
+/// An issued invoice.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Invoice {
     #[serde(default)]
     pub id: i64,
     pub activity_id: i64,
-    /// Numéro de facture (unique par activité).
+    /// Invoice number (unique per activity).
     #[serde(default)]
     pub number: String,
     #[serde(default)]
     pub client: String,
     pub issued_on: Option<NaiveDate>,
-    /// Date limite de paiement ; à défaut, 30 jours après l'émission.
+    /// Payment deadline; failing that, 30 days after issue.
     #[serde(default)]
     pub due_on: Option<NaiveDate>,
-    /// Montant hors taxes : c'est le chiffre d'affaires.
+    /// Amount excluding tax: this is the revenue.
     pub amount_ht_cents: Cents,
-    /// TVA facturée (0 en franchise en base).
+    /// VAT invoiced (0 under the franchise en base).
     #[serde(default)]
     pub vat_cents: Cents,
-    /// Date d'encaissement : c'est elle qui compte pour l'URSSAF et l'impôt.
+    /// Collection date: this is what counts for URSSAF and income tax.
     #[serde(default)]
     pub paid_on: Option<NaiveDate>,
     #[serde(default)]
     pub note: String,
-    /// « saisie » ou « pdf ».
+    /// "saisie" (entered by hand) or "pdf".
     #[serde(default = "manual")]
     pub source: String,
 }
@@ -298,7 +298,7 @@ fn manual() -> String {
     "saisie".into()
 }
 
-/// État d'une facture à une date.
+/// Status of an invoice at a date.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InvoiceStatus {
@@ -352,7 +352,7 @@ impl Invoice {
         Ok(())
     }
 
-    /// Contrôles de cohérence, jamais bloquants.
+    /// Consistency checks, never blocking.
     pub fn checks(&self, activity: Option<&Activity>, today: NaiveDate) -> Vec<String> {
         let mut out = self.reading_checks(activity);
         if self.paid_on.is_none() && self.due().is_some_and(|d| d + Days::new(1) < today) {
@@ -361,7 +361,7 @@ impl Invoice {
         out
     }
 
-    /// Champs indispensables d'une facture importée qui n'ont pas été lus.
+    /// Required fields of an imported invoice that were not read.
     pub fn missing_required(&self) -> Vec<&'static str> {
         let mut out = vec![];
         if self.number.trim().is_empty() {
@@ -379,9 +379,9 @@ impl Invoice {
         out
     }
 
-    /// Raisons de montrer une facture importée avant de l'enregistrer (champ
-    /// indispensable manquant, montant refusé, incohérence de lecture). Une
-    /// échéance passée n'en est pas une : c'est un rappel, pas une erreur.
+    /// Reasons to show an imported invoice before saving it (missing required
+    /// field, rejected amount, reading inconsistency). A past due date is not
+    /// one of them: it's a reminder, not an error.
     pub fn to_check(&self, activity: Option<&Activity>, today: NaiveDate) -> Vec<String> {
         let mut out = vec![];
         let missing = self.missing_required();
@@ -398,7 +398,7 @@ impl Invoice {
         out
     }
 
-    /// Contrôles qui signalent une lecture ou une saisie douteuse.
+    /// Checks that flag a dubious reading or entry.
     fn reading_checks(&self, activity: Option<&Activity>) -> Vec<String> {
         let mut out = vec![];
         if self.number.trim().is_empty() {
@@ -433,7 +433,7 @@ impl Invoice {
     }
 }
 
-/// Montant arrondi au centime.
+/// Amount rounded to the cent.
 fn c(x: f64) -> Cents {
     x.round() as Cents
 }
@@ -443,7 +443,7 @@ fn month_key(d: NaiveDate) -> String {
 }
 
 fn first_of(d: NaiveDate) -> NaiveDate {
-    d.with_day(1).expect("1er du mois")
+    d.with_day(1).expect("first of the month")
 }
 
 fn last_of_month(d: NaiveDate) -> NaiveDate {
@@ -453,16 +453,16 @@ fn last_of_month(d: NaiveDate) -> NaiveDate {
         - Days::new(1)
 }
 
-// ------------------------------------------------------------------ calculs
+// ------------------------------------------------------------------ computations
 
-/// Ce qu'une facture encaissée rapporte, et ce qui part à l'URSSAF.
+/// What a collected invoice yields, and what goes to URSSAF.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub struct Split {
     pub revenue_cents: Cents,
     pub social_cents: Cents,
     pub cfp_cents: Cents,
     pub liberatoire_cents: Cents,
-    /// Au réel : charges estimées.
+    /// Real regime: estimated expenses.
     pub expenses_cents: Cents,
     pub net_cents: Cents,
 }
@@ -478,7 +478,7 @@ impl Split {
     }
 }
 
-/// Répartition d'un chiffre d'affaires encaissé une année donnée.
+/// Breakdown of revenue collected in a given year.
 pub fn split(a: &Activity, revenue: Cents, year: i32) -> Split {
     let r = revenue as f64;
     if a.regime.is_micro() {
@@ -512,10 +512,10 @@ pub fn split(a: &Activity, revenue: Cents, year: i32) -> Split {
     }
 }
 
-/// Revenu imposable au barème d'une année de chiffre d'affaires (0 avec le
-/// versement libératoire, l'impôt étant déjà payé ; le revenu professionnel
-/// sert alors au taux effectif), et revenu professionnel retenu pour le
-/// plafond PER.
+/// Income taxable at the progressive scale for one year of revenue (0 with
+/// the versement libératoire, the tax being already paid; the professional
+/// income is then used for the effective rate), and professional income
+/// used for the PER ceiling.
 pub fn taxable(a: &Activity, revenue: Cents, year: i32) -> (Cents, Cents) {
     if revenue <= 0 {
         return (0, 0);
@@ -530,9 +530,9 @@ pub fn taxable(a: &Activity, revenue: Cents, year: i32) -> (Cents, Cents) {
     (if a.liberatoire { 0 } else { pro }, pro)
 }
 
-/// Plafond Madelin (PER, article 154 bis, indépendant au réel) : 10 % du
-/// bénéfice dans la limite de 8 PASS, plus 15 % de la part entre 1 et 8 PASS ;
-/// au minimum 10 % du PASS.
+/// Madelin ceiling (PER, article 154 bis, self-employed under the real regime): 10 % of
+/// profit up to 8 PASS, plus 15 % of the portion between 1 and 8 PASS;
+/// at least 10 % of the PASS.
 pub fn madelin_ceiling(profit: Cents) -> Cents {
     let p = profit.max(0) as f64;
     let pass = PASS_CENTS as f64;
@@ -541,19 +541,19 @@ pub fn madelin_ceiling(profit: Cents) -> Cents {
     c((base + extra).max(pass * 0.10))
 }
 
-/// Période de déclaration URSSAF (micro) : ce qui est à déclarer, et quand.
+/// URSSAF declaration period (micro): what to declare, and when.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Declaration {
     pub activity_id: i64,
-    /// « novembre 2026 » ou « 3e trimestre 2026 ».
+    /// "novembre 2026" or "3e trimestre 2026".
     pub label: String,
     pub from: NaiveDate,
     pub to: NaiveDate,
-    /// Date limite de déclaration et de paiement.
+    /// Declaration and payment deadline.
     pub deadline: NaiveDate,
     pub revenue_cents: Cents,
     pub due_cents: Cents,
-    /// Période en cours (pas encore close) : montant provisoire.
+    /// Current period (not yet closed): provisional amount.
     pub running: bool,
 }
 
@@ -572,7 +572,7 @@ const MONTHS_FR: [&str; 12] = [
     "décembre",
 ];
 
-/// Période (mois ou trimestre) qui contient `d`.
+/// Period (month or quarter) containing `d`.
 fn period_of(a: &Activity, d: NaiveDate) -> (NaiveDate, NaiveDate, String) {
     if a.quarterly {
         let q = (d.month() - 1) / 3;
@@ -598,8 +598,8 @@ fn period_of(a: &Activity, d: NaiveDate) -> (NaiveDate, NaiveDate, String) {
     }
 }
 
-/// Déclaration de la dernière période close (tant que sa date limite n'est pas
-/// passée) et de la période en cours.
+/// Declaration of the last closed period (as long as its deadline has not
+/// passed) and of the current period.
 pub fn declarations(a: &Activity, invoices: &[&Invoice], today: NaiveDate) -> Vec<Declaration> {
     if !a.regime.is_micro() {
         return vec![];
@@ -614,9 +614,9 @@ pub fn declarations(a: &Activity, invoices: &[&Invoice], today: NaiveDate) -> Ve
             .filter(|i| i.paid_on.is_some_and(|p| p >= from && p <= to))
             .map(|i| i.amount_ht_cents)
             .sum();
-        // Déclaration (et paiement) au plus tard le dernier jour du mois qui suit la période.
+        // Declaration (and payment) at the latest on the last day of the month following the period.
         let deadline = last_of_month(to + Days::new(1));
-        // Période close dont la date limite est passée : déjà déclarée.
+        // Closed period whose deadline has passed: already declared.
         if a.started_on.is_some_and(|s| s > to) || (!running && today > deadline) {
             continue;
         }
@@ -634,11 +634,11 @@ pub fn declarations(a: &Activity, invoices: &[&Invoice], today: NaiveDate) -> Ve
     out
 }
 
-/// Cotisations URSSAF déjà dues et pas encore payées, pour les personnes
-/// données : celles de la période en cours (factures déjà encaissées) et celles
-/// de la période close dont la date limite n'est pas passée, sauf si un
-/// prélèvement URSSAF (hors CESU) est passé depuis sa fin. Cet argent est promis :
-/// il sort du « vrai disponible » (audit métier v10).
+/// URSSAF contributions already due and not yet paid, for the given people:
+/// those of the current period (invoices already collected) and those of
+/// the closed period whose deadline has not passed, unless an URSSAF
+/// direct debit (excluding CESU) has gone through since its end. This money is committed:
+/// it comes out of the "true available" (business audit v10).
 pub fn unpaid_dues(
     activities: &[Activity],
     invoices: &[Invoice],
@@ -664,86 +664,86 @@ pub fn unpaid_dues(
         .sum()
 }
 
-/// Point d'attention (plafond, TVA, retard de paiement…).
+/// Point of attention (ceiling, VAT, late payment…).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Alert {
-    /// « info », « attention » ou « urgent ».
+    /// "info", "attention" or "urgent".
     pub level: String,
     pub activity_id: Option<i64>,
-    /// « plafond », « tva », « tva_due » (TVA déjà due : rappel), « retard » ou « urssaf ».
+    /// "plafond", "tva", "tva_due" (VAT already due: reminder), "retard" or "urssaf".
     pub kind: String,
     pub title: String,
     pub text: String,
 }
 
-/// Chiffres d'une activité sur l'année civile en cours.
+/// Figures of an activity over the current calendar year.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ActivityStat {
     pub activity_id: i64,
     pub person_id: i64,
     pub year: i32,
-    /// Chiffre d'affaires encaissé depuis le 1er janvier.
+    /// Revenue collected since January 1st.
     pub revenue_ytd_cents: Cents,
-    /// Projection sur l'année au rythme actuel.
+    /// Projection over the year at the current pace.
     pub revenue_projected_cents: Cents,
-    /// Plafond micro, proratisé l'année de création.
+    /// Micro ceiling, prorated in the creation year.
     pub ca_cap_cents: Option<Cents>,
     pub vat_threshold_cents: Option<Cents>,
     pub vat_threshold_major_cents: Option<Cents>,
-    /// Factures émises et pas encore payées.
+    /// Invoices issued and not yet paid.
     pub unpaid_cents: Cents,
     pub unpaid_count: u32,
     pub overdue_count: u32,
-    /// Ce que l'URSSAF prélève, en part du chiffre d'affaires (taux de l'année).
+    /// What URSSAF takes, as a share of revenue (rate of the year).
     pub urssaf_rate: f64,
-    /// Au réel : plafond Madelin estimé sur le bénéfice de l'année.
+    /// Real regime: Madelin ceiling estimated on the year's profit.
     pub madelin_ceiling_cents: Option<Cents>,
     pub declarations: Vec<Declaration>,
 }
 
-/// Un mois d'encaissements.
+/// One month of collections.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MonthStat {
     pub month: String,
     #[serde(flatten)]
     pub split: Split,
-    /// Factures émises ce mois-ci (hors taxes), payées ou non.
+    /// Invoices issued this month (excluding tax), paid or not.
     pub invoiced_cents: Cents,
 }
 
-/// Une année d'encaissements.
+/// One year of collections.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct YearStat {
     pub year: i32,
     #[serde(flatten)]
     pub split: Split,
     pub invoices: u32,
-    /// Revenu imposable au barème (après abattement, hors versement libératoire).
+    /// Income taxable at the progressive scale (after allowance, excluding versement libératoire).
     pub taxable_cents: Cents,
-    /// Revenu professionnel (plafond PER).
+    /// Professional income (PER ceiling).
     pub professional_cents: Cents,
-    /// Mois avec au moins un encaissement.
+    /// Months with at least one collection.
     pub months: u32,
 }
 
-/// Revenu d'indépendant d'une personne, pour le budget, l'impôt et le PER.
+/// A person's self-employment income, for the budget, income tax and the PER.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PersonStat {
     pub person_id: i64,
-    /// Net mensuel moyen (après URSSAF et versement libératoire) sur 12 mois,
-    /// ou depuis le premier encaissement si l'activité est plus récente.
+    /// Average monthly net (after URSSAF and versement libératoire) over 12 months,
+    /// or since the first collection if the activity is more recent.
     pub net_monthly_cents: Cents,
-    /// Mois pris en compte dans la moyenne.
+    /// Months included in the average.
     pub months: u32,
-    /// Revenu imposable au barème sur l'année de référence.
+    /// Income taxable at the progressive scale over the reference year.
     pub taxable_cents: Cents,
     pub professional_cents: Cents,
-    /// Impôt déjà payé par le versement libératoire sur l'année de référence.
+    /// Tax already paid through the versement libératoire over the reference year.
     pub liberatoire_cents: Cents,
-    /// Revenu après abattement des activités au versement libératoire : hors
-    /// barème, mais ajouté aux autres revenus pour le taux effectif.
+    /// Income after allowance of activities under the versement libératoire: outside
+    /// the progressive scale, but added to other income for the effective rate.
     pub liberatoire_base_cents: Cents,
-    /// « 2025 » ou « 12 derniers mois ».
+    /// "2025" or "12 derniers mois".
     pub basis: String,
 }
 
@@ -765,7 +765,7 @@ fn active_months(a: &Activity, invoices: &[&Invoice]) -> Option<NaiveDate> {
     }
 }
 
-/// Analyse des factures des activités du périmètre.
+/// Analysis of the invoices of the activities in scope.
 pub fn report(
     activities: &[Activity],
     invoices: &[Invoice],
@@ -790,7 +790,7 @@ pub fn report(
     for a in &acts {
         per_person.entry(a.person_id).or_default().push(a);
         let inv = by_act(a.id);
-        // Mois et années d'encaissement
+        // Months and years of collection
         let mut by_month: BTreeMap<String, Cents> = BTreeMap::new();
         for i in &inv {
             if let Some(p) = i.paid_on {
@@ -846,7 +846,7 @@ pub fn report(
             e.professional_cents += p;
         }
 
-        // Année en cours : plafonds
+        // Current year: ceilings
         let ytd = by_year.get(&year).copied().unwrap_or(0);
         let jan1 = NaiveDate::from_ymd_opt(year, 1, 1).expect("date");
         let dec31 = NaiveDate::from_ymd_opt(year, 12, 31).expect("date");
@@ -883,7 +883,7 @@ pub fn report(
         let declarations = declarations(a, &inv, today);
 
         let name = a.name.trim();
-        // Plafonds micro et franchise de TVA : jugés plus bas, par personne.
+        // Micro ceilings and VAT franchise: assessed further down, per person.
         let prev_year = year - 1;
         let prev_start = a.started_on.filter(|s| s.year() == prev_year);
         let prev_prorata = prev_start.map_or(1.0, |s| {
@@ -981,7 +981,7 @@ pub fn report(
     }
 }
 
-/// Encaissements d'une activité, pour juger les seuils par personne.
+/// Collections of an activity, to assess the thresholds per person.
 struct Sums {
     person_id: i64,
     activity_id: i64,
@@ -990,15 +990,15 @@ struct Sums {
     vat_liable: bool,
     ytd: Cents,
     projected: Cents,
-    /// Chiffre d'affaires de l'an dernier.
+    /// Last year's revenue.
     prev: Cents,
-    /// Prorata de l'année en cours (activité créée cette année).
+    /// Prorata of the current year (activity created this year).
     prorata: f64,
-    /// Prorata de l'an dernier (activité créée l'an dernier).
+    /// Prorata of last year (activity created last year).
     prev_prorata: f64,
 }
 
-/// Total et part « services » (tout sauf la vente) d'un montant par activité.
+/// Total and "services" share (everything except sales) of an amount per activity.
 fn total_and_services(group: &[&Sums], f: impl Fn(&Sums) -> Cents) -> (Cents, Cents) {
     let total = group.iter().map(|s| f(s)).sum();
     let services = group
@@ -1009,11 +1009,11 @@ fn total_and_services(group: &[&Sums], f: impl Fn(&Sums) -> Cents) -> (Cents, Ce
     (total, services)
 }
 
-/// Dépasse un seuil global (vente) ou le seuil des services, ou les deux.
+/// Exceeds a global threshold (sales) or the services threshold, or both.
 fn over(amount: (Cents, Cents), caps: (Cents, Cents), has_sales: bool) -> Option<Cents> {
     let (total, services) = amount;
     let (cap_total, cap_services) = caps;
-    // Sans vente, tout le chiffre d'affaires relève du seuil des services.
+    // Without sales, all the revenue falls under the services threshold.
     let services = if has_sales { services } else { total };
     if has_sales && total > cap_total {
         Some(cap_total)
@@ -1024,12 +1024,12 @@ fn over(amount: (Cents, Cents), caps: (Cents, Cents), has_sales: bool) -> Option
     }
 }
 
-/// Plafonds micro et franchise de TVA : une entreprise individuelle est un seul
-/// assujetti, les seuils s'apprécient donc par personne, toutes activités
-/// confondues (activités mixtes : seuil de la vente pour le total, dont celui
-/// des services au plus pour les services). La franchise suppose aussi un
-/// chiffre d'affaires de l'an dernier sous le seuil de base (art. 293 B,
-/// version 2025) : sinon la TVA est due dès le 1er janvier.
+/// Micro ceilings and VAT franchise: an entreprise individuelle is a single
+/// taxable person, so the thresholds are assessed per person, across all
+/// activities (mixed activities: the sales threshold for the total, of which
+/// at most the services threshold for services). The franchise also requires
+/// last year's revenue to be under the base threshold (art. 293 B,
+/// 2025 version): otherwise VAT is due from January 1st.
 fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
     let mut out = vec![];
     let persons: BTreeSet<i64> = sums.iter().map(|s| s.person_id).collect();
@@ -1041,7 +1041,7 @@ fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
                 .collect::<Vec<_>>()
                 .join(" + ")
         };
-        // Plafond du régime micro
+        // Micro regime ceiling
         let micro: Vec<&Sums> = all
             .iter()
             .copied()
@@ -1073,7 +1073,7 @@ fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
                 });
             }
         }
-        // Franchise de TVA : chiffre d'affaires de toutes les activités de la personne
+        // VAT franchise: revenue of all the person's activities
         if all.iter().all(|s| s.vat_liable) {
             continue;
         }
@@ -1109,22 +1109,22 @@ fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
                     euros(v)
                 ),
             });
-        } else if let Some(vm) = over(ytd, major, has_sales) {
+        } else if let Some(major_limit) = over(ytd, major, has_sales) {
             out.push(Alert {
                 level: "urgent".into(),
                 activity_id: id,
                 kind: "tva_due".into(),
                 title: format!("{name} : TVA due dès maintenant"),
-                text: format!("{} encaissés en {year}, au-delà du seuil majoré de {} : la TVA est due sur tes factures depuis le jour du dépassement. Demande un numéro de TVA à ton service des impôts des entreprises et coche « Je facture la TVA ».", euros(ytd.0), euros(vm)),
+                text: format!("{} encaissés en {year}, au-delà du seuil majoré de {} : la TVA est due sur tes factures depuis le jour du dépassement. Demande un numéro de TVA à ton service des impôts des entreprises et coche « Je facture la TVA ».", euros(ytd.0), euros(major_limit)),
             });
         } else if let Some(v) = over(ytd, base, has_sales) {
-            let vm = over((Cents::MAX / 2, Cents::MAX / 2), major, has_sales).unwrap_or(0);
+            let major_limit = over((Cents::MAX / 2, Cents::MAX / 2), major, has_sales).unwrap_or(0);
             out.push(Alert {
                 level: "attention".into(),
                 activity_id: id,
                 kind: "tva".into(),
                 title: format!("{name} : seuil de TVA dépassé"),
-                text: format!("{} encaissés en {year}, au-delà de {} : tu factureras la TVA à partir du 1er janvier. Si tu dépasses {} d'ici là, c'est dès le jour du dépassement.", euros(ytd.0), euros(v), euros(vm)),
+                text: format!("{} encaissés en {year}, au-delà de {} : tu factureras la TVA à partir du 1er janvier. Si tu dépasses {} d'ici là, c'est dès le jour du dépassement.", euros(ytd.0), euros(v), euros(major_limit)),
             });
         } else if let Some(v) = over(projected, base, has_sales) {
             out.push(Alert {
@@ -1139,7 +1139,7 @@ fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
     out
 }
 
-/// Revenu d'une personne : moyenne mensuelle nette, revenu imposable et professionnel.
+/// A person's income: monthly net average, taxable and professional income.
 fn person_stat(
     pid: i64,
     acts: &[&Activity],
@@ -1152,7 +1152,7 @@ fn person_stat(
     let mut net = 0;
     let mut first: Option<NaiveDate> = None;
     let mut any = false;
-    // Année de référence : l'an dernier si l'activité existait déjà au 1er février, sinon 12 mois glissants.
+    // Reference year: last year if the activity already existed on February 1st, otherwise rolling 12 months.
     let last_year = today.year() - 1;
     let ref_start = NaiveDate::from_ymd_opt(last_year, 2, 1).expect("date");
     let mut full_last_year = true;
@@ -1171,7 +1171,7 @@ fn person_stat(
         if start.is_none_or(|s| s > ref_start) {
             full_last_year = false;
         }
-        // 12 derniers mois, mois par mois (taux de l'année d'encaissement)
+        // Last 12 months, month by month (rate of the year of collection)
         let mut by_month: BTreeMap<NaiveDate, Cents> = BTreeMap::new();
         for i in &inv {
             if let Some(p) = i.paid_on.filter(|p| *p >= window_start && *p <= today) {
@@ -1215,7 +1215,7 @@ fn person_stat(
         if full_last_year {
             (tax_ly, pro_ly, lib_ly, base_ly, last_year.to_string())
         } else {
-            // Activité récente : 12 derniers mois, ramenés à l'année.
+            // Recent activity: last 12 months, annualized.
             let f = 12.0 / months as f64;
             (
                 c(tax_12 as f64 * f),
@@ -1241,7 +1241,7 @@ fn person_stat(
     })
 }
 
-/// Revenu imposable au barème et revenu professionnel par personne (impôt, PER).
+/// Income taxable at the progressive scale and professional income per person (income tax, PER).
 pub fn income_by_person(
     activities: &[Activity],
     invoices: &[Invoice],
@@ -1260,7 +1260,7 @@ pub fn income_by_person(
         .collect()
 }
 
-/// Net mensuel que suit la ligne de budget d'une personne.
+/// Monthly net followed by a person's budget line.
 pub fn linked_monthly(
     activities: &[Activity],
     invoices: &[Invoice],
@@ -1274,9 +1274,9 @@ pub fn linked_monthly(
     person_stat(person_id, &acts, invoices, today).map(|p| p.net_monthly_cents)
 }
 
-// ------------------------------------------------------------------ paiements
+// ------------------------------------------------------------------ payments
 
-/// Opération bancaire candidate au paiement d'une facture.
+/// Bank transaction that may be the payment of an invoice.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PaymentMatch {
     pub invoice_id: i64,
@@ -1287,7 +1287,7 @@ pub struct PaymentMatch {
     pub amount_cents: Cents,
 }
 
-/// Opération bancaire réduite à ce qui sert au rapprochement.
+/// Bank transaction reduced to what is needed for matching.
 #[derive(Debug, Clone)]
 pub struct Credit<'a> {
     pub id: i64,
@@ -1297,9 +1297,9 @@ pub struct Credit<'a> {
     pub amount_cents: Cents,
 }
 
-/// Retrouve dans les opérations le virement qui paie chaque facture en
-/// attente : même montant TTC, reçu après l'émission et dans les 6 mois ; le
-/// nom du client dans le libellé départage. Une opération ne sert qu'une fois.
+/// Finds among the transactions the transfer that pays each pending invoice:
+/// same amount incl. VAT, received after issue and within 6 months; the
+/// client's name in the label breaks ties. A transaction is used only once.
 pub fn match_payments(invoices: &[Invoice], credits: &[Credit<'_>]) -> Vec<PaymentMatch> {
     use crate::import::text::normalize;
     let mut used: BTreeSet<i64> = BTreeSet::new();
@@ -1310,7 +1310,7 @@ pub fn match_payments(invoices: &[Invoice], credits: &[Credit<'_>]) -> Vec<Payme
         .collect();
     pending.sort_by_key(|i| i.issued_on);
     for inv in pending {
-        let issued = inv.issued_on.expect("filtré");
+        let issued = inv.issued_on.expect("filtered");
         let limit = issued + Days::new(183);
         let client = normalize(&inv.client);
         let words: Vec<&str> = client.split(' ').filter(|w| w.len() >= 3).collect();

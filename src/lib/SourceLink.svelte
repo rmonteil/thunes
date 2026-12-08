@@ -2,7 +2,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { SOURCES, SOURCES_CHECKED_ON, type SourceId } from "./sources";
 
-  /** Lien court vers une source officielle de la table unique `sources.ts`, ouvert dans le navigateur. */
+  /** Short link to an official source from the single `sources.ts` table, opened in the browser. */
   let { id }: { id: SourceId } = $props();
   const s = $derived(SOURCES[id]);
 </script>

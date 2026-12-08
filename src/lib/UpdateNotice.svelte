@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Nouvelle version de Thunes : une petite pastille en haut de l'écran, qui
-  // déplie les nouveautés et le bouton « Mettre à jour et redémarrer ».
-  // Jamais d'installation sans ce clic.
+  // New Thunes version: a small pill at the top of the screen that
+  // expands the release notes and the "Mettre à jour et redémarrer" (update and restart) button.
+  // Never installs without that click.
   import { onMount } from "svelte";
   import { checkAtStartup, install, update } from "./update.svelte";
   import { updateInstallNote, updateInstallingNote } from "./platform";

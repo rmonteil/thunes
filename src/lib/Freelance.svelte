@@ -3,12 +3,12 @@
   import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
   import Seg from "./Seg.svelte";
-  // Revenus et impôt › Factures : activités (micro-entreprise ou réel) et
-  // factures émises, saisies ou importées en PDF et vérifiées avant
-  // enregistrement. Le chiffre d'affaires compte à l'encaissement : cotisations
-  // URSSAF, versement libératoire, net, déclaration à faire, seuils micro et TVA.
-  // Les factures sont la source unique du revenu d'indépendant : le budget les
-  // suit, l'impôt et le plafond PER partent du revenu calculé ici.
+  // Revenus et impôt › Factures: activities (micro-entreprise or réel regime) and
+  // issued invoices, entered or imported as PDF and reviewed before
+  // saving. Revenue counts when cashed: URSSAF
+  // contributions, versement libératoire, net, return to file, micro and VAT thresholds.
+  // Invoices are the single source of self-employed income: the budget
+  // follows them, and tax and the PER cap start from the income computed here.
   import { untrack } from "svelte";
   import { dropzone } from "./drop.svelte";
   import {
@@ -33,7 +33,7 @@
   }: { scope: Scope; persons?: { id: number; name: string }[]; version?: number; onChanged?: () => void } = $props();
 
   let ov = $state<FreelanceOverview | null>(null);
-  /** Clients déjà facturés, les plus fréquents d'abord, avec le nombre de factures. */
+  /** Clients already invoiced, most frequent first, with the number of invoices. */
   const clientOptions = $derived.by(() => {
     const count = new Map<string, number>();
     for (const i of ov?.invoices ?? []) if (i.client.trim()) count.set(i.client, (count.get(i.client) ?? 0) + 1);
@@ -84,7 +84,7 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
-  // ------------------------------------------------ chiffres clés
+  // ------------------------------------------------ key figures
 
   const r = $derived(ov?.report ?? null);
   const ytd = $derived(r ? r.activities.reduce((a, s) => a + s.revenue_ytd_cents, 0) : 0);
@@ -98,7 +98,7 @@
   let showAll = $state(false);
   const shownInvoices = $derived((ov?.invoices ?? []).filter((i) => invoiceFilter === "toutes" || !i.paid_on));
 
-  // ------------------------------------------------ graphique
+  // ------------------------------------------------ chart
 
   const tooltip = () => ({ backgroundColor: cssVar("var(--surface-2)"), borderColor: cssVar("var(--border)"), textStyle: { color: cssVar("var(--text-primary)") } });
   const monthsOption = $derived.by(() => {
@@ -121,7 +121,7 @@
     };
   });
 
-  // ------------------------------------------------ activité
+  // ------------------------------------------------ activity
 
   let act = $state<Activity | null>(null);
   let actError = $state("");
@@ -167,9 +167,9 @@
     }
   }
 
-  // ------------------------------------------------ factures
+  // ------------------------------------------------ invoices
 
-  /** Activité choisie pour les nouvelles factures et l'import. */
+  /** Activity chosen for new invoices and for import. */
   let selected = $state<number | null>(null);
   const target = $derived(active.find((a) => a.id === selected) ?? active[0] ?? null);
 
@@ -179,7 +179,7 @@
   let queueTotal = $state(0);
   let importNote = $state("");
   let savedSkipped = $state<QueuedInvoice[]>([]);
-  // Récapitulatif de fin d'import : les factures complètes sont déjà enregistrées.
+  // End-of-import summary: complete invoices are already saved.
   let summary = $state<{ saved: AutoSaved[]; duplicates: number; unreadable: string[] } | null>(null);
   let reading = $state(false);
   let progress = $state({ done: 0, total: 0 });
@@ -213,7 +213,7 @@
     editing = item ? { i: item.draft.invoice, evidence: item.draft.evidence, notes: item.draft.notes, file: item.file, draft: item.draft } : null;
   }
 
-  // File « à vérifier », gardée dans le coffre : fermer l'application ne perd rien.
+  // « à vérifier » (to review) queue, kept in the vault: closing the app loses nothing.
   function current(): QueuedInvoice | null {
     return editing?.draft ? { file: editing.file ?? "", draft: { ...editing.draft, invoice: editing.i } } : null;
   }
@@ -254,7 +254,7 @@
     await persist();
     loadGaps();
   }
-  // Arrivée par « Ce qu'il manque » ou « + Ajouter » : formulaire ou file ouverts.
+  // Arriving via « Ce qu'il manque » or « + Ajouter »: form or queue opened.
   $effect(() => {
     const intent = nav.intent;
     if (!ov || (intent !== "invoice" && intent !== "invoice_queue" && intent !== "invoices_unpaid")) return;
@@ -280,7 +280,7 @@
       importNote = res.already_queued ? `${res.already_queued > 1 ? `${res.already_queued} étaient` : "1 était"} déjà en attente : tes corrections sont gardées.` : "";
       if (!editing && queue.length) resume();
     } else {
-      // Fin d'un import : récapitulatif, seules les factures incomplètes sont à vérifier.
+      // End of an import: summary; only incomplete invoices need review.
       savedSkipped = res.already_saved;
       importNote = "";
       summary = { saved: res.saved ?? [], duplicates: res.already_saved.length, unreadable };
@@ -303,8 +303,8 @@
 
   let fileInput: HTMLInputElement | undefined = $state();
   const INVOICE_FILES = [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"];
-  // Lecture hors de l'écran : elle continue si l'on change de page, les factures
-  // lues partent dans la file à vérifier.
+  // Reading happens off-screen: it continues if you switch pages; parsed
+  // invoices go to the review queue.
   const job = $derived(importJob("invoices"));
   $effect(() => {
     reading = job?.phase === "lecture";
@@ -345,7 +345,7 @@
       },
       finish: async (found) => {
         if (!found.length) return { note: "aucune facture lue" };
-        // Factures complètes et cohérentes : enregistrées tout de suite. Les autres attendent une vérification.
+        // Complete, consistent invoices: saved right away. The others wait for review.
         const res = await api.enqueueInvoices(found, false, true);
         const n = res.added + res.already_queued;
         loadGaps();
@@ -374,7 +374,7 @@
   }
   const editedActivity = $derived(editing ? activityOf(editing.i.activity_id) ?? null : null);
 
-  // Contrôles en direct (jamais bloquants), calculés côté Rust.
+  // Live checks (never blocking), computed on the Rust side.
   let checkTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     if (!editing) return;

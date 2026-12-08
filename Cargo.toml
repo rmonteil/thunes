@@ -11,6 +11,6 @@ license = "MIT"
 codegen-units = 1
 lto = true
 opt-level = 3
-# « unwind » pour qu'un PDF mal formé à l'import produise une erreur, pas un arrêt de l'app
+# "unwind" so that a malformed PDF on import produces an error rather than crashing the app
 panic = "unwind"
 strip = true

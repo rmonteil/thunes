@@ -1,14 +1,14 @@
-//! Contrôle des chiffres : chaque nombre de la réponse doit se retrouver dans
-//! les résultats des outils (ou dans la question). Ceux qu'on ne retrouve pas
-//! sont signalés à l'utilisateur : ils viennent du modèle, pas de ses données.
+//! Figure checking: every number in the answer must be found in
+//! the tool results (or in the question). Those that cannot be found
+//! are flagged to the user: they come from the model, not from their data.
 
 use serde_json::Value;
 
-/// Un nombre lu dans un texte, avec son écriture d'origine.
+/// A number read in a text, with its original spelling.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
     pub text: String,
-    /// Lectures possibles (« 1.234 » peut valoir 1,234 ou 1 234).
+    /// Possible readings ("1.234" can mean 1.234 or 1,234).
     pub values: Vec<f64>,
 }
 
@@ -16,8 +16,8 @@ fn is_space(c: char) -> bool {
     c == ' ' || c == '\u{a0}' || c == '\u{202f}'
 }
 
-/// Nombres écrits dans un texte, à la française (« 12 345,67 € », « 3,5 % »,
-/// « 12 k€ », « 1,2 M€ ») ou à l'anglaise (« 12345.67 »).
+/// Numbers written in a text, French style ("12 345,67 €", "3,5 %",
+/// "12 k€", "1,2 M€") or English style ("12345.67").
 pub fn numbers_in(text: &str) -> Vec<Found> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
@@ -45,14 +45,14 @@ pub fn numbers_in(text: &str) -> Vec<Found> {
                 && !chars.get(i + 4).is_some_and(|d| d.is_ascii_digit())
                 && raw.chars().rev().take_while(|d| d.is_ascii_digit()).count() <= 3
             {
-                // Espace de milliers.
+                // Thousands separator space.
                 i += 1;
             } else {
                 break;
             }
         }
         let mut values = readings(&raw);
-        // Multiplicateurs : « 12 k€ », « 1,2 M€ », « 3 millions ».
+        // Multipliers: "12 k€", "1,2 M€", "3 millions".
         let mut j = i;
         while chars.get(j).is_some_and(|c| is_space(*c)) {
             j += 1;
@@ -81,14 +81,14 @@ pub fn numbers_in(text: &str) -> Vec<Found> {
     out
 }
 
-/// Lectures possibles d'un nombre sans espaces.
+/// Possible readings of a number without spaces.
 fn readings(raw: &str) -> Vec<f64> {
     let has_dot = raw.contains('.');
     let has_comma = raw.contains(',');
     let parse = |s: String| s.parse::<f64>().ok();
     let mut v = Vec::new();
     if has_dot && has_comma {
-        // Le dernier séparateur est la décimale.
+        // The last separator is the decimal one.
         let (thousands, decimal) = if raw.rfind('.') > raw.rfind(',') {
             (',', '.')
         } else {
@@ -101,7 +101,7 @@ fn readings(raw: &str) -> Vec<f64> {
         if groups.len() == 2 {
             v.extend(parse(raw.replace(sep, ".")));
         }
-        // « 1.234 » ou « 1,234 » peut aussi être un séparateur de milliers.
+        // "1.234" or "1,234" can also be a thousands separator.
         if groups.len() >= 2 && groups[1..].iter().all(|g| g.len() == 3) {
             v.extend(parse(raw.replace(sep, "")));
         }
@@ -111,7 +111,7 @@ fn readings(raw: &str) -> Vec<f64> {
     v
 }
 
-/// Tous les nombres présents dans un résultat d'outil (valeurs et textes).
+/// All numbers present in a tool result (values and texts).
 pub fn collect_numbers(v: &Value, out: &mut Vec<f64>) {
     match v {
         Value::Number(n) => {
@@ -130,8 +130,8 @@ pub fn collect_numbers(v: &Value, out: &mut Vec<f64>) {
     }
 }
 
-/// Vrai si `x` correspond à un nombre connu, à l'arrondi près : 12 346 pour
-/// 12 345,67 ; 3,5 % pour 0,035 ; 12 k€ pour 12 040.
+/// True if `x` matches a known number, up to rounding: 12,346 for
+/// 12,345.67; 3.5% for 0.035; 12 k€ for 12,040.
 fn matches(x: f64, known: &[f64]) -> bool {
     let close = |a: f64, b: f64| {
         let tol = (0.5f64).max(b.abs() * 0.01);
@@ -142,9 +142,9 @@ fn matches(x: f64, known: &[f64]) -> bool {
         .any(|&k| close(x, k) || (k.abs() <= 2.0 && close(x, k * 100.0)))
 }
 
-/// Nombres de la réponse qu'on ne retrouve ni dans les résultats des outils ni
-/// dans la question. Les petits nombres (moins de 13 : mois, comptes,
-/// personnes…) et les années sont ignorés.
+/// Numbers in the answer found neither in the tool results nor
+/// in the question. Small numbers (below 13: months, accounts,
+/// persons…) and years are ignored.
 pub fn unverified(answer: &str, question: &str, known: &[f64]) -> Vec<String> {
     let mut asked = Vec::new();
     for f in numbers_in(question) {
@@ -180,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn lit_les_nombres_a_la_francaise() {
+    fn reads_french_style_numbers() {
         assert_eq!(
             vals("Tu as 12 345,67 € et 3,5 %"),
             vec![vec![12_345.67], vec![3.5]]
@@ -190,20 +190,20 @@ mod tests {
         assert_eq!(vals("1,2 M€"), vec![vec![1_200_000.0]]);
         assert_eq!(vals("1.234"), vec![vec![1.234, 1234.0]]);
         assert_eq!(vals("1,234.56"), vec![vec![1234.56]]);
-        // Les chiffres collés à des lettres ne sont pas des montants.
+        // Digits attached to letters are not amounts.
         assert_eq!(vals("PEA2 et le 2086"), vec![vec![2086.0]]);
-        // Deux nombres séparés par un espace mais pas des milliers.
+        // Two numbers separated by a space but not thousands.
         assert_eq!(vals("en 2025 1500 €"), vec![vec![2025.0], vec![1500.0]]);
     }
 
     #[test]
-    fn signale_les_chiffres_absents_des_donnees() {
+    fn flags_figures_missing_from_data() {
         let data = json!({"total_eur": 12_345.67, "rate": 0.035, "label": "Loyer 850 €"});
         let mut known = Vec::new();
         collect_numbers(&data, &mut known);
         let answer = "Ton patrimoine vaut 12 346 €, rendement 3,5 %, loyer 850 €. Tu pourrais gagner 4 200 € en 2027 sur 3 comptes.";
         assert_eq!(unverified(answer, "", &known), vec!["4 200".to_owned()]);
-        // Un nombre de la question n'est pas suspect.
+        // A number from the question is not suspicious.
         assert!(unverified("Avec 4 200 € de plus", "et si j'ajoute 4200 € ?", &known).is_empty());
     }
 }

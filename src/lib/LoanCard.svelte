@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Crédit d'un bien dans sa fiche : où part chaque échéance, ce qui est déjà payé,
-  // ce que coûte le crédit, et le tableau d'amortissement complet.
+  // A property's loan in its record: where each instalment goes, what is already paid,
+  // what the loan costs, and the full amortisation schedule.
   import { api, errorMessage, type LoanMonth, type LoanSummary, type PrepaySimulation } from "./api";
   import Help from "./Help.svelte";
   import Chart from "./Chart.svelte";
@@ -18,7 +18,7 @@
 
   let { loans, month, onEdit, accountId }: { loans: LoanSummary[]; month: LoanMonth; onEdit: () => void; accountId: number } = $props();
 
-  // « Et si je remboursais ? » : même moteur que la fiche, rien n'est enregistré.
+  // "Et si je remboursais ?" (what if I repaid early?): same engine as the record, nothing is saved.
   let simAmount = $state("");
   let simKeep = $state(true);
   let simLoan = $state(0);
@@ -57,7 +57,7 @@
   const fromBank = $derived(loans.every((l) => l.from_bank));
   const anyInsurance = $derived(loans.some((l) => l.total_insurance_cents > 0));
 
-  // Couverture décès par personne, tous prêts confondus.
+  // Death cover per person, all loans combined.
   const coverage = $derived.by(() => {
     const by = new Map<number | null, number>();
     for (const l of loans) for (const c of l.coverage) by.set(c.person_id, (by.get(c.person_id) ?? 0) + c.covered_cents);

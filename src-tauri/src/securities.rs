@@ -1,5 +1,5 @@
-//! Commandes des lignes de bourse : lignes d'un compte, recherche de titres,
-//! cours automatiques, import des documents BoursoBank, répartition.
+//! Securities holdings commands: an account's holdings, security search,
+//! automatic prices, BoursoBank document import, allocation.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -20,9 +20,9 @@ use thunes_sync::quotes::Quotes;
 use crate::AppState;
 
 const REFRESHED_KEY: &str = "securities.quotes_at";
-/// Symbole Yahoo de la série MSCI World : iShares Core MSCI World, en euros, dividendes réinvestis.
+/// Yahoo symbol of the MSCI World series: iShares Core MSCI World, in euros, dividends reinvested.
 const MSCI_SYMBOL: &str = "IWDA.AS";
-/// Début de la série (lancement de l'ETF).
+/// Start of the series (ETF launch).
 const MSCI_START: (i32, u32, u32) = (2009, 10, 1);
 
 fn today() -> NaiveDate {
@@ -50,11 +50,11 @@ pub struct SecurityHit {
     kind: SecKind,
     pea: Option<bool>,
     ter: Option<f64>,
-    /// Titre déjà connu du coffre (déjà détenu ou corrigé).
+    /// Security already known to the vault (already held or corrected).
     known: bool,
 }
 
-/// Titres qui correspondent à une recherche : ceux du coffre puis ceux du catalogue.
+/// Securities matching a search: the vault's first, then the catalog's.
 #[tauri::command(async)]
 pub fn security_search(state: State<'_, AppState>, query: String) -> Result<Vec<SecurityHit>> {
     let q = thunes_core::import::text::normalize(&query);
@@ -115,7 +115,7 @@ pub fn position_save(
     let isin = normalize_isin(&isin).map_err(Error::Invalid)?;
     state.with_store(|s| {
         let sec = s.ensure_security(&isin, &name)?;
-        // Nom saisi pour un titre inconnu du catalogue : on le garde.
+        // Name entered for a security unknown to the catalog: we keep it.
         if sec.name == sec.isin && !name.trim().is_empty() {
             s.upsert_security(
                 &Security {
@@ -158,7 +158,7 @@ pub fn securities_set_cash(
     })
 }
 
-/// Correction d'une fiche (type, indice suivi, pays, secteur, frais) par l'utilisateur.
+/// User correction of a security's record (type, tracked index, country, sector, fees).
 #[tauri::command(async)]
 pub fn security_update(state: State<'_, AppState>, security: Security) -> Result<()> {
     let isin = normalize_isin(&security.isin).map_err(Error::Invalid)?;
@@ -170,7 +170,7 @@ pub fn security_update(state: State<'_, AppState>, security: Security) -> Result
     state.with_store(|s| s.upsert_security(&Security { isin, ..security }, true))
 }
 
-/// Cours saisi à la main (titre que la recherche ne trouve pas).
+/// Price entered by hand (security the search can't find).
 #[tauri::command(async)]
 pub fn security_set_price(
     state: State<'_, AppState>,
@@ -189,13 +189,13 @@ pub fn security_set_price(
 
 #[derive(Serialize, Default)]
 pub struct QuoteRefresh {
-    /// Cours ajoutés ou mis à jour.
+    /// Prices added or updated.
     added: usize,
-    /// Titres sans cours trouvé (nom).
+    /// Securities for which no price was found (name).
     missing: Vec<String>,
-    /// Problème réseau éventuel : la valeur garde les derniers cours connus.
+    /// Possible network problem: the value keeps the last known prices.
     error: Option<String>,
-    /// Déjà fait aujourd'hui.
+    /// Already done today.
     skipped: bool,
 }
 
@@ -206,9 +206,9 @@ struct Need {
     from: NaiveDate,
 }
 
-/// Télécharge les cours manquants des titres détenus (et du MSCI World pour
-/// les comparaisons), puis met à jour la valeur des comptes. `force = false` :
-/// une fois par jour au plus.
+/// Downloads the missing prices of the securities held (and of the MSCI World for
+/// comparisons), then updates the accounts' value. `force = false`:
+/// at most once a day.
 #[tauri::command]
 pub async fn quotes_refresh(state: State<'_, AppState>, force: bool) -> Result<QuoteRefresh> {
     let today = today();
@@ -244,7 +244,7 @@ pub async fn quotes_refresh(state: State<'_, AppState>, force: bool) -> Result<Q
                 from,
             });
         }
-        // MSCI World : depuis le premier relevé d'un placement de marché.
+        // MSCI World: since the first valuation of a market investment.
         let market: HashSet<i64> = s
             .list_accounts()?
             .into_iter()
@@ -358,7 +358,7 @@ pub async fn quotes_refresh(state: State<'_, AppState>, force: bool) -> Result<Q
             }
             out.added += s.save_security_prices(isin, points, "marche")?;
         }
-        // Devise de cotation (affichage du cours d'origine) et taux BCE lus au passage.
+        // Quote currency (to display the original price) and ECB rates read along the way.
         for (isin, currency) in &currencies {
             s.set_security_currency(isin, currency)?;
         }
@@ -392,12 +392,12 @@ pub struct LineChange {
 #[derive(Serialize)]
 pub struct ImportPreview {
     docs: Vec<ParsedDoc>,
-    /// Opérations nouvelles (les doublons sont retirés).
+    /// New transactions (duplicates are removed).
     txs: Vec<SecTx>,
     duplicates: usize,
     positions: Vec<ParsedLine>,
     changes: Vec<LineChange>,
-    /// Le document parle d'une autre enveloppe que le compte choisi.
+    /// The document refers to a different account type than the chosen account.
     envelope_warning: Option<String>,
 }
 
@@ -409,7 +409,7 @@ fn kind_envelope(kind: AccountKind) -> &'static str {
     }
 }
 
-/// Lit des avis d'opéré, relevés de coupons ou fichiers de positions, sans rien enregistrer.
+/// Reads trade confirmations (avis d'opéré), coupon statements or position files, without saving anything.
 #[tauri::command]
 pub async fn securities_import_preview(
     state: State<'_, AppState>,
@@ -494,7 +494,7 @@ pub struct ImportDone {
     view: PositionsView,
 }
 
-/// Enregistre ce que l'aperçu a montré (et que l'utilisateur a gardé).
+/// Saves what the preview showed (and the user kept).
 #[tauri::command(async)]
 pub fn securities_import_commit(
     state: State<'_, AppState>,
@@ -540,7 +540,7 @@ pub fn sec_txs(state: State<'_, AppState>, account_id: i64) -> Result<Vec<SecTx>
     state.with_store(|s| s.list_sec_txs(Some(account_id)))
 }
 
-/// Retire une opération importée ; la ligne est recalculée si elle venait des opérations.
+/// Removes an imported transaction; the holding is recomputed if it came from the transactions.
 #[tauri::command(async)]
 pub fn sec_tx_delete(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| {
@@ -567,9 +567,9 @@ pub fn sec_tx_delete(state: State<'_, AppState>, id: i64) -> Result<()> {
     })
 }
 
-// ------------------------------------------------------------------ répartition
+// ------------------------------------------------------------------ allocation
 
-/// Répartition des lignes de tous les comptes du périmètre (part de chacun).
+/// Allocation of the holdings of all accounts in the scope (share of each).
 #[tauri::command(async)]
 pub fn portfolio_allocation(
     state: State<'_, AppState>,

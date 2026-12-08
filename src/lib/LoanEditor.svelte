@@ -1,7 +1,7 @@
 <script lang="ts">
   import DateField from "./DateField.svelte";
   import { dropzone } from "./drop.svelte";
-  // Un prêt d'un bien : saisie guidée, aperçu de l'échéance et import du tableau de la banque.
+  // A property's loan: guided entry, instalment preview and import of the bank's schedule.
   import { api, errorMessage, type LoanKind, type LoanSummary, type ParsedTable } from "./api";
   import Help from "./Help.svelte";
   import { PROPERTY_HELP as H } from "./help";
@@ -24,7 +24,7 @@
     n: number;
     purchaseDate: string;
     price: number;
-    /** Propriétaires : emprunteurs assurés proposés par défaut. */
+    /** Owners: insured borrowers suggested by default. */
     owners: number[];
     onRemove: () => void;
   } = $props();
@@ -35,7 +35,7 @@
   const warn = $derived(loanWarnings(draft, { price, purchaseDate }));
   const built = $derived(loanFromDraft(draft, purchaseDate, n));
 
-  // Aperçu calculé par le même moteur que le reste de l'app.
+  // Preview computed by the same engine as the rest of the app.
   let preview = $state<LoanSummary | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
@@ -53,7 +53,7 @@
     if (mode !== "aucune" && !draft.borrowers.length) draft.borrowers = defaultBorrowers();
   }
 
-  // ------------------------------------------------------------- tableau de la banque
+  // ------------------------------------------------------------- bank's schedule
   let table = $state<ParsedTable | null>(null);
   let tableFile = $state<{ name: string; bytes: number[] } | null>(null);
   let tableError = $state("");
@@ -76,7 +76,7 @@
   }
 
   async function pick(e: Event) {
-    // currentTarget n'existe plus après le premier await : on garde l'élément.
+    // currentTarget no longer exists after the first await: keep the element.
     const el = e.currentTarget as HTMLInputElement;
     const f = el.files?.[0];
     if (!f) return;
@@ -89,7 +89,7 @@
   }
 
   const changes = $derived(table ? tableChanges(draft, table, defaultBorrowers()) : []);
-  // Annulation possible quelques secondes après l'import.
+  // Can be undone for a few seconds after the import.
   let undo = $state<{ before: LoanDraft; months: number } | null>(null);
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -119,7 +119,7 @@
     onRemove();
   }
 
-  /** Écart entre ce que Thunes calculait et la banque, aujourd'hui. */
+  /** Gap between what Thunes was computing and the bank, today. */
   const gap = $derived.by(() => {
     if (!table || !preview || preview.from_bank) return null;
     const t = new Date().toISOString().slice(0, 10);

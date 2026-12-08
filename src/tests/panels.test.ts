@@ -1,7 +1,7 @@
-// Non-régression : le budget prévu (autrefois un panneau « Mon budget », saisi sur
-// place depuis la v0.56) se fermait tout seul pendant la saisie. Chaque enregistrement
-// (500 ms après la frappe) rechargeait les données de l'écran principal, qui recréait
-// tout l'écran Budget (`{#key}`). Une synchro bancaire en arrière-plan avait le même effet.
+// Regression test: the planned budget (formerly a "Mon budget" panel, edited
+// in place since v0.56) closed by itself while typing. Each save
+// (500 ms after the keystroke) reloaded the main screen's data, which recreated
+// the whole Budget screen (`{#key}`). A background bank sync had the same effect.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -47,7 +47,7 @@ async function settle() {
   }
 }
 
-describe("budget prévu, saisi sur place", () => {
+describe("planned budget, edited in place", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount> | undefined;
   beforeEach(() => {
@@ -64,47 +64,47 @@ describe("budget prévu, saisi sur place", () => {
   const editor = () => target.querySelector("#budget-postes");
   const salary = () => target.querySelector<HTMLInputElement>('#budget-postes input[aria-label="Montant : Salaire net versé"]');
 
-  it("reste ouvert et garde la saisie quand on tape puis que les données se rechargent", async () => {
+  it("stays open and keeps the input when typing and then the data reloads", async () => {
     const onRefresh = vi.fn();
     app = mount(BudgetHarness, { target, props: { onRefresh } });
     await settle();
 
-    // Plus de panneau latéral : le budget s'ouvre dans la page.
+    // No more side panel: the budget opens in the page.
     const open = [...target.querySelectorAll("button")].find((b) => /budget/i.test(b.textContent ?? ""))!;
     open.click();
     flushSync();
     expect(target.querySelector("aside")).toBeNull();
     expect(editor()?.textContent).toContain("Mon budget prévu");
 
-    // Saisie d'un revenu prévu.
+    // Entering a planned income.
     const input = salary()!;
     input.value = "3 500";
     input.dispatchEvent(new Event("change", { bubbles: true }));
     flushSync();
     expect(salary()!.value.replace(/\s/g, " ")).toBe("3 500");
 
-    // L'enregistrement automatique part, puis l'écran principal recharge les données.
+    // The autosave fires, then the main screen reloads the data.
     const before = calls.filter((c) => c === "operations_overview").length;
     await settle();
     expect(calls).toContain("save_finance_profile");
     expect(onRefresh).toHaveBeenCalled();
     expect(calls.filter((c) => c === "operations_overview").length).toBeGreaterThan(before);
-    // … sans refermer la saisie ni perdre ce qui a été tapé.
+    // … without closing the editor or losing what was typed.
     expect(editor()).not.toBeNull();
     expect(salary()!.value.replace(/\s/g, " ")).toBe("3 500");
 
-    // Une synchro en arrière-plan (nouvelle version des données) ne la ferme pas non plus.
+    // A background sync (new data version) does not close it either.
     (app as unknown as { bump: () => void }).bump();
     await settle();
     expect(editor()).not.toBeNull();
 
-    // « Terminé » referme.
+    // "Terminé" (done) closes it.
     [...target.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Terminé")!.click();
     flushSync();
     expect(target.querySelector("#budget-postes input")).toBeNull();
   });
 
-  it("une cible saisie sur un poste sans ligne crée la ligne, par an pour les impôts", async () => {
+  it("a target entered on a category without a line creates the line, yearly for taxes", async () => {
     app = mount(BudgetHarness, { target, props: {} });
     await settle();
     [...target.querySelectorAll("button")].find((b) => /budget/i.test(b.textContent ?? ""))!.click();
@@ -125,9 +125,9 @@ describe("budget prévu, saisi sur place", () => {
   });
 });
 
-describe("écran principal", () => {
-  it("ne recrée pas les écrans à chaque rechargement des données ou changement de thème", () => {
-    // `{#key …}` détruit et recrée tout ce qu'il contient : panneaux fermés, saisie perdue.
+describe("main screen", () => {
+  it("does not recreate screens on every data reload or theme change", () => {
+    // `{#key …}` destroys and recreates everything inside it: panels closed, input lost.
     expect(page).not.toMatch(/\{#key\s+(dataVersion|dataKey|themeKey)/);
   });
 });

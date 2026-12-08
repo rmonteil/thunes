@@ -1,5 +1,5 @@
-// Famille › Mon foyer : les membres du foyer d'un côté, les proches hors foyer
-// de l'autre, jamais mélangés ; les parts se calculent sur le foyer seul.
+// Famille › Mon foyer (Family › My household): household members on one side, relatives
+// outside the household on the other, never mixed; shares are computed on the household only.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -24,14 +24,14 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import People from "../lib/People.svelte";
 
-describe("Mon foyer", () => {
+describe("my household", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount>;
   afterEach(() => {
     unmount(app);
     target.remove();
   });
-  it("sépare le foyer des proches hors foyer", async () => {
+  it("separates the household from relatives outside it", async () => {
     target = document.body.appendChild(document.createElement("div"));
     app = mount(People, { target, props: { accounts: [], onChanged: () => {} } });
     for (let i = 0; i < 6; i++) {
@@ -43,14 +43,14 @@ describe("Mon foyer", () => {
       [...target.querySelectorAll(`section[aria-label="${label}"] .name`)].map((n) => n.textContent?.trim());
     expect(names("Ton foyer")).toEqual(["Robin", "Léa", "Ajouter au foyer"]);
     expect(names("Tes proches, hors foyer")).toEqual(["Maman", "Paul", "Ajouter un proche"]);
-    // 300 000 / 400 000 : la part de Maman n'entre pas dans le total du foyer.
+    // 300 000 / 400 000: Mum's share is not included in the household total.
     expect(target.querySelector('section[aria-label="Ton foyer"]')!.textContent).toMatch(/75\s?%/);
-    // Le total du foyer, sans Maman, et la part d'un proche dite comme telle.
+    // The household total, without Mum, and a relative's share labelled as such.
     expect(target.textContent).toMatch(/Total du foyer : 400\s000\s€/);
     expect(target.querySelector('section[aria-label="Tes proches, hors foyer"]')!.textContent).toContain("sa part dans tes biens");
   });
 
-  it("une nouvelle personne reçoit une couleur libre, pas du noir", async () => {
+  it("a new person gets a free color, not black", async () => {
     target = document.body.appendChild(document.createElement("div"));
     app = mount(People, { target, props: { accounts: [], onChanged: () => {} } });
     for (let i = 0; i < 6; i++) {

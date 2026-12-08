@@ -1,13 +1,13 @@
-//! Catalogue intégré : titres courants des PEA et comptes-titres (ETF et actions),
-//! indices suivis par les fonds et leur répartition par pays et secteur.
+//! Built-in catalog: common securities held in PEAs and securities accounts (ETFs and stocks),
+//! the indices tracked by funds, and their breakdown by country and sector.
 //!
-//! Les répartitions sont des ordres de grandeur (fin 2025) : elles servent à voir
-//! d'un coup d'œil où l'argent est placé, pas à un calcul au centième. Les frais
-//! courants sont ceux publiés par les émetteurs ; l'utilisateur peut les corriger.
+//! The breakdowns are orders of magnitude (end of 2025): they are meant to show
+//! at a glance where the money is invested, not for calculations to the hundredth. Ongoing
+//! charges are those published by the issuers; the user can correct them.
 
 use super::{SecKind, Security};
 
-/// Secteurs (classification GICS, libellés français).
+/// Sectors (GICS classification, French labels).
 pub const SECTORS: &[(&str, &str)] = &[
     ("it", "Technologie"),
     ("fin", "Finance"),
@@ -218,17 +218,17 @@ pub fn index(code: &str) -> Option<&'static Index> {
     INDICES.iter().find(|i| i.code == code)
 }
 
-/// Titre du catalogue.
+/// Catalog security.
 pub struct Entry {
     pub isin: &'static str,
     pub name: &'static str,
     pub symbol: &'static str,
     pub kind: SecKind,
-    /// Indice (fonds) ou secteur (action).
+    /// Index (fund) or sector (stock).
     pub index_or_sector: &'static str,
     pub ter: Option<f64>,
     pub pea: bool,
-    /// Autres mots pour le retrouver (« monde », « cac »…).
+    /// Other words to find it by (« monde », « cac »…).
     pub aliases: &'static str,
 }
 
@@ -272,7 +272,7 @@ const fn stock(
 }
 
 pub const ENTRIES: &[Entry] = &[
-    // ETF éligibles au PEA
+    // PEA-eligible ETFs
     etf(
         "FR001400U5Q4",
         "Amundi PEA Monde (MSCI World) UCITS ETF",
@@ -345,7 +345,7 @@ pub const ENTRIES: &[Entry] = &[
         true,
         "c40 cac france",
     ),
-    // ETF de compte-titres (non éligibles au PEA)
+    // Securities-account ETFs (not PEA-eligible)
     etf(
         "IE00B4L5Y983",
         "iShares Core MSCI World UCITS ETF (Acc)",
@@ -391,7 +391,7 @@ pub const ENTRIES: &[Entry] = &[
         false,
         "emim emergents emerging",
     ),
-    // Actions du CAC 40
+    // CAC 40 stocks
     stock("FR0000120271", "TotalEnergies", "TTE.PA", "en", true),
     stock("FR0000121014", "LVMH", "MC.PA", "cd", true),
     stock("FR0000120073", "Air Liquide", "AI.PA", "mat", true),
@@ -436,7 +436,7 @@ pub const ENTRIES: &[Entry] = &[
     stock("FR0014000MR3", "Eurofins Scientific", "ERF.PA", "hc", true),
     stock("FR0000051807", "Teleperformance", "TEP.PA", "ind", true),
     stock("FR0010220475", "Alstom", "ALO.PA", "ind", true),
-    // Grandes valeurs américaines (compte-titres)
+    // US large caps (securities account)
     stock("US0378331005", "Apple", "AAPL", "it", false),
     stock("US5949181045", "Microsoft", "MSFT", "it", false),
     stock("US67066G1040", "Nvidia", "NVDA", "it", false),
@@ -476,7 +476,7 @@ fn fold(s: &str) -> String {
     crate::import::text::normalize(s)
 }
 
-/// Titres du catalogue qui correspondent à une recherche (nom, ISIN, mnémonique, mots clés).
+/// Catalog securities matching a search (name, ISIN, ticker, keywords).
 pub fn search(query: &str, limit: usize) -> Vec<&'static Entry> {
     let q = fold(query);
     let words: Vec<&str> = q.split_whitespace().collect();
@@ -496,7 +496,7 @@ pub fn search(query: &str, limit: usize) -> Vec<&'static Entry> {
             if !words.iter().all(|w| hay.contains(w)) {
                 return None;
             }
-            // ISIN ou mnémonique exacts d'abord, puis début du nom.
+            // Exact ISIN or ticker first, then name prefix.
             let rank = if fold(e.isin) == q || fold(e.symbol.split('.').next().unwrap_or("")) == q {
                 0
             } else if fold(e.name).starts_with(&q) {
@@ -511,7 +511,7 @@ pub fn search(query: &str, limit: usize) -> Vec<&'static Entry> {
     hits.into_iter().take(limit).map(|(_, e)| e).collect()
 }
 
-/// Pays d'émission d'après le préfixe de l'ISIN (fiable pour une action, pas pour un fonds).
+/// Issuing country from the ISIN prefix (reliable for a stock, not for a fund).
 pub fn country_of_isin(isin: &str) -> &str {
     match isin.get(..2) {
         Some("XS") | Some("EU") | None => "?",
@@ -519,7 +519,7 @@ pub fn country_of_isin(isin: &str) -> &str {
     }
 }
 
-/// Répartition (pays, secteurs) d'un titre, et si elle est connue.
+/// Breakdown (countries, sectors) of a security, and whether it is known.
 pub fn breakdown(s: &Security) -> (Vec<(String, f64)>, Vec<(String, f64)>, bool) {
     let norm = |v: &[(&str, f64)]| -> Vec<(String, f64)> {
         let sum: f64 = v.iter().map(|x| x.1).sum();
@@ -640,7 +640,7 @@ pub fn region_label(code: &str) -> String {
     .into()
 }
 
-/// Secteur d'après le libellé anglais de la recherche de cours (Yahoo).
+/// Sector from the English label of the quote lookup (Yahoo).
 pub fn sector_from_english(s: &str) -> Option<&'static str> {
     Some(match s.to_ascii_lowercase().as_str() {
         "technology" | "information technology" => "it",

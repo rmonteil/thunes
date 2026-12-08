@@ -1,6 +1,6 @@
-//! Catégories personnalisées : enregistrement, changement de parent et
-//! suppression, avec les opérations, parts de ventilation et règles qui s'y
-//! rattachent (voir `finance::custom`).
+//! Custom categories: saving, reparenting and
+//! deletion, along with the transactions, split parts and rules attached
+//! to them (see `finance::custom`).
 
 use rusqlite::params;
 
@@ -15,8 +15,8 @@ impl Store {
         Ok(self.finance_profile()?.custom_categories)
     }
 
-    /// Ajoute (`id` absent) ou modifie une catégorie personnalisée. Changer son
-    /// parent y déplace ses opérations, parts de ventilation et règles.
+    /// Adds (`id` absent) or edits a custom category. Changing its
+    /// parent moves its transactions, split parts and rules there.
     pub fn save_custom_category(
         &self,
         id: Option<u32>,
@@ -42,8 +42,8 @@ impl Store {
         Ok(saved)
     }
 
-    /// Supprime une catégorie personnalisée : ses opérations, parts et règles
-    /// reviennent dans la catégorie parente. Rend le nombre d'opérations touchées.
+    /// Deletes a custom category: its transactions, parts and rules
+    /// go back to the parent category. Returns the number of transactions affected.
     pub fn delete_custom_category(&self, id: u32) -> Result<usize> {
         let mut profile = self.finance_profile()?;
         if !profile.custom_categories.iter().any(|c| c.id == id) {
@@ -56,8 +56,8 @@ impl Store {
         Ok(n)
     }
 
-    /// Nombre d'opérations rangées (en tout ou pour une part) dans chaque
-    /// catégorie personnalisée.
+    /// Number of transactions filed (wholly or for one part) under each
+    /// custom category.
     pub fn custom_category_counts(&self) -> Result<std::collections::BTreeMap<u32, usize>> {
         let mut out = std::collections::BTreeMap::new();
         for (_, cat, splits) in self.custom_rows()? {
@@ -72,7 +72,7 @@ impl Store {
         Ok(out)
     }
 
-    /// Opérations dont la catégorie ou une part porte une catégorie personnalisée.
+    /// Transactions whose category or one of whose parts has a custom category.
     fn custom_rows(&self) -> Result<Vec<(i64, Option<String>, Option<String>)>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, category, splits FROM operations
@@ -82,8 +82,8 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Déplace sous `parent` (ou libère, avec `None`) tout ce qui porte la
-    /// catégorie personnalisée `id`.
+    /// Moves under `parent` (or releases, with `None`) everything that has the
+    /// custom category `id`.
     fn retarget_custom_ops(&self, id: u32, parent: Option<OpCategory>) -> Result<usize> {
         let tx = self.conn.unchecked_transaction()?;
         let mut n = 0;

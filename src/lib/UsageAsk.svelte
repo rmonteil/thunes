@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Une seule fois, pour un coffre rempli avant « Ce qui te concerne » : la question
-  // du premier lancement, pré-cochée d'après les comptes et les revenus déjà là.
+  // Once only, for a vault filled before "Ce qui te concerne" existed: the first-launch
+  // question, pre-checked based on the accounts and income already present.
   import type { Account, Person } from "./api";
   import Help from "./Help.svelte";
   import { USAGE_HELP } from "./help";
@@ -9,7 +9,7 @@
 
   let { accounts, persons, incomeKinds = [] }: { accounts: Account[]; persons: Person[]; incomeKinds?: string[] } = $props();
   let picked = $state<Usage[]>([]);
-  /** Tant que rien n'est coché à la main, on suit les données (les revenus arrivent après les comptes). */
+  /** As long as nothing has been checked by hand, follow the data (income arrives after accounts). */
   let touched = false;
   $effect(() => {
     const detected = detectUsages(accounts, persons, incomeKinds);

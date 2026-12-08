@@ -1,14 +1,14 @@
-//! Assistant IA local et facultatif (désactivé par défaut).
+//! Local, optional AI assistant (disabled by default).
 //!
-//! Le modèle de langage tourne sur l'ordinateur (Ollama ou llama.cpp) : rien ne
-//! sort de la machine. Il ne connaît les finances de l'utilisateur qu'à travers
-//! des outils en lecture seule qui appellent les moteurs de Thunes ; il ne
-//! calcule pas de tête (outil `calculer`) et chaque chiffre de sa réponse est
-//! comparé aux données renvoyées par les outils (voir [`facts`]).
+//! The language model runs on the computer (Ollama or llama.cpp): nothing
+//! leaves the machine. It only knows the user's finances through
+//! read-only tools that call the Thunes engines; it does not
+//! compute in its head (`calculer` tool) and every figure in its answer is
+//! compared with the data returned by the tools (see [`facts`]).
 //!
-//! Ce module est pur : définitions des outils, réglages, consignes, mise en
-//! forme compacte des résultats. Les appels réseau sont dans `thunes-sync::llm`
-//! et l'exécution des outils dans l'application.
+//! This module is pure: tool definitions, settings, instructions, compact
+//! formatting of results. Network calls live in `thunes-sync::llm`
+//! and tool execution in the application.
 
 pub mod calc;
 pub mod cloud;
@@ -18,40 +18,40 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-/// Moteur local reconnu.
+/// Recognized local engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EngineKind {
-    /// Ollama (API native `/api/chat`, port 11434 par défaut).
+    /// Ollama (native `/api/chat` API, port 11434 by default).
     #[default]
     Ollama,
-    /// Serveur compatible OpenAI sur la machine : llama.cpp (`llama-server`), LM Studio, Jan…
+    /// OpenAI-compatible server on the machine: llama.cpp (`llama-server`), LM Studio, Jan…
     OpenAi,
-    /// Compte Claude de l'utilisateur, par le Claude Code installé et connecté
-    /// sur l'ordinateur (voir [`cloud`]). Les données lues partent chez Anthropic.
+    /// The user's Claude account, through the Claude Code installed and signed in
+    /// on the computer (see [`cloud`]). The data read is sent to Anthropic.
     ClaudeCode,
-    /// Compte ChatGPT de l'utilisateur, par le Codex installé et connecté.
-    /// Les données lues partent chez OpenAI.
+    /// The user's ChatGPT account, through the installed and signed-in Codex.
+    /// The data read is sent to OpenAI.
     Codex,
 }
 
 impl EngineKind {
-    /// Le modèle tourne chez un fournisseur en ligne (avec le compte de l'utilisateur).
+    /// The model runs at an online provider (with the user's account).
     pub fn is_cloud(self) -> bool {
         matches!(self, Self::ClaudeCode | Self::Codex)
     }
 }
 
-/// Réglages de l'assistant, enregistrés dans le coffre (clé `assistant`).
+/// Assistant settings, saved in the vault (key `assistant`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Désactivé par défaut : rien ne se passe tant que l'utilisateur ne l'a pas allumé.
+    /// Disabled by default: nothing happens until the user turns it on.
     pub enabled: bool,
     pub engine: EngineKind,
-    /// Adresse du moteur ; uniquement sur cet ordinateur (voir [`is_local_url`]).
+    /// Engine address; only on this computer (see [`is_local_url`]).
     pub url: String,
-    /// Modèle choisi (nom Ollama, ou identifiant renvoyé par `/v1/models`).
+    /// Chosen model (Ollama name, or identifier returned by `/v1/models`).
     pub model: String,
 }
 
@@ -66,20 +66,20 @@ impl Default for Settings {
     }
 }
 
-/// Adresse par défaut d'Ollama (documentation Ollama, FAQ : `localhost:11434`).
+/// Ollama default address (Ollama documentation, FAQ: `localhost:11434`).
 pub const OLLAMA_URL: &str = "http://127.0.0.1:11434";
-/// Port par défaut de `llama-server` (README de llama.cpp, option `--port`, défaut 9931).
+/// `llama-server` default port (llama.cpp README, `--port` option, default 9931).
 pub const LLAMA_CPP_URL: &str = "http://127.0.0.1:9931";
-/// Ancien port par défaut de `llama-server`, encore très répandu dans les guides.
+/// Former `llama-server` default port, still very common in guides.
 pub const LLAMA_CPP_LEGACY_URL: &str = "http://127.0.0.1:8080";
-/// Port par défaut du serveur local de LM Studio.
+/// Default port of the LM Studio local server.
 pub const LM_STUDIO_URL: &str = "http://127.0.0.1:1234";
-/// Serveur local de Jan (docs.jan.ai/desktop/api-server, relu le 08/12/2026 :
-/// 127.0.0.1:1337, préfixe /v1, sans clé par défaut).
+/// Jan local server (docs.jan.ai/desktop/api-server, reviewed on 08/12/2026:
+/// 127.0.0.1:1337, /v1 prefix, no key by default).
 pub const JAN_URL: &str = "http://127.0.0.1:1337";
 
-/// Vrai si l'adresse désigne cet ordinateur (boucle locale) : la seule
-/// destination autorisée pour les données du coffre.
+/// True if the address refers to this computer (loopback): the only
+/// allowed destination for the vault's data.
 pub fn is_local_url(url: &str) -> bool {
     let Some(rest) = url
         .strip_prefix("http://")
@@ -87,7 +87,7 @@ pub fn is_local_url(url: &str) -> bool {
     else {
         return false;
     };
-    // Pas d'identifiants « user@hôte » : ils servent à déguiser une adresse.
+    // No "user@host" credentials: they are used to disguise an address.
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if authority.contains('@') {
         return false;
@@ -112,14 +112,14 @@ pub fn is_local_url(url: &str) -> bool {
             .all(|p| !p.is_empty() && p.len() <= 3 && p.parse::<u8>().is_ok())
 }
 
-/// Un outil proposé au modèle.
+/// A tool offered to the model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tool {
     pub name: &'static str,
     pub description: &'static str,
-    /// Libellé montré sous la réponse (« D'après : … »).
+    /// Label shown under the answer ("D'après : …").
     pub label: &'static str,
-    /// Page de Thunes où vérifier : (vue, onglet).
+    /// Thunes page where to check: (view, tab).
     pub page: (&'static str, &'static str),
 }
 
@@ -214,7 +214,7 @@ pub fn tool(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|t| t.name == name)
 }
 
-/// Paramètres JSON Schema de chaque outil.
+/// JSON Schema parameters of each tool.
 fn parameters(name: &str) -> Value {
     match name {
         "operations" => json!({
@@ -236,7 +236,7 @@ fn parameters(name: &str) -> Value {
     }
 }
 
-/// Liste des outils au format attendu par Ollama et les serveurs compatibles OpenAI.
+/// List of tools in the format expected by Ollama and OpenAI-compatible servers.
 pub fn tool_schemas() -> Vec<Value> {
     TOOLS
         .iter()
@@ -249,7 +249,7 @@ pub fn tool_schemas() -> Vec<Value> {
         .collect()
 }
 
-/// Consignes données au modèle avant la conversation.
+/// Instructions given to the model before the conversation.
 pub fn system_prompt(today: NaiveDate) -> String {
     format!(
         "Tu es l'assistant de Thunes, une application de suivi de patrimoine qui tourne entièrement sur l'ordinateur de l'utilisateur. \
@@ -265,13 +265,13 @@ Règles, à respecter strictement :\n\
     )
 }
 
-/// Arrondi à `d` décimales.
+/// Rounds to `d` decimals.
 fn round(x: f64, d: i32) -> f64 {
     let p = 10f64.powi(d);
     (x * p).round() / p
 }
 
-/// Clés sans intérêt pour le modèle (identifiants techniques, styles…).
+/// Keys of no interest to the model (technical identifiers, styles…).
 const DROPPED: &[&str] = &[
     "fingerprint",
     "digest",
@@ -289,7 +289,7 @@ const DROPPED: &[&str] = &[
     "dismissable",
     "fix",
 ];
-/// Séries dont seuls les derniers points comptent.
+/// Series where only the latest points matter.
 const RECENT_FIRST: &[&str] = &[
     "history",
     "months",
@@ -301,10 +301,10 @@ const RECENT_FIRST: &[&str] = &[
     "valuations",
 ];
 
-/// Met un résultat d'outil sous une forme courte et sans piège pour un petit modèle :
-/// centimes convertis en euros (`total_cents` → `total_eur`), valeurs vides
-/// retirées, listes raccourcies (`max_items` éléments, les plus récents pour
-/// les séries), décimales limitées.
+/// Puts a tool result into a short, pitfall-free form for a small model:
+/// cents converted to euros (`total_cents` → `total_eur`), empty values
+/// removed, lists shortened (`max_items` items, the most recent ones for
+/// series), limited decimals.
 pub fn compact(v: &Value, max_items: usize) -> Value {
     compact_in(v, max_items, "")
 }
@@ -390,8 +390,8 @@ fn cents_to_eur(v: &Value) -> Value {
     }
 }
 
-/// Le résultat le plus détaillé qui tienne en `max_chars` caractères (le
-/// contexte d'un petit modèle local est court).
+/// The most detailed result that fits in `max_chars` characters (the
+/// context of a small local model is short).
 pub fn fit(v: &Value, max_chars: usize) -> String {
     for items in [30, 15, 8, 4, 2] {
         let s = compact(v, items).to_string();
@@ -409,7 +409,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seules_les_adresses_de_cet_ordinateur_sont_acceptees() {
+    fn only_addresses_of_this_computer_are_accepted() {
         for ok in [
             "http://127.0.0.1:11434",
             "http://localhost:9931/v1",
@@ -436,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn les_centimes_deviennent_des_euros_et_les_listes_raccourcissent() {
+    fn cents_become_euros_and_lists_get_shortened() {
         let v = json!({
             "total_cents": 1_234_567,
             "rate": 0.034_567_89,
@@ -455,7 +455,7 @@ mod tests {
             c["accounts"][2],
             json!("(et 1 autres éléments non montrés)")
         );
-        // Les séries gardent les points les plus récents.
+        // Series keep the most recent points.
         assert_eq!(
             c["history"],
             json!(["(2 éléments plus anciens non montrés)", 3, 4])
@@ -464,13 +464,13 @@ mod tests {
     }
 
     #[test]
-    fn fit_respecte_la_taille() {
+    fn fit_respects_the_size() {
         let v = json!({"ops": (0..500).map(|i| json!({"label": format!("operation {i}"), "amount_cents": i})).collect::<Vec<_>>()});
         assert!(fit(&v, 800).chars().count() <= 820);
     }
 
     #[test]
-    fn chaque_outil_a_un_schema() {
+    fn every_tool_has_a_schema() {
         let s = tool_schemas();
         assert_eq!(s.len(), TOOLS.len());
         assert!(
@@ -483,7 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn reglages_desactives_par_defaut() {
+    fn settings_disabled_by_default() {
         let s: Settings = serde_json::from_str("{}").unwrap();
         assert!(!s.enabled);
         assert!(is_local_url(&s.url));

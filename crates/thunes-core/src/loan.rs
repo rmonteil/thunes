@@ -1,85 +1,91 @@
-//! Crédit immobilier : tableau d'amortissement complet.
+//! Mortgage: full amortization schedule.
 //!
-//! Chaque échéance se décompose en capital (qui enrichit : la dette baisse),
-//! intérêts et assurance (des coûts, comme un loyer). En début de prêt, les
-//! intérêts et l'assurance pèsent lourd et le capital remboursé est faible :
-//! le capital restant dû suit donc une courbe, pas une droite.
+//! Each instalment breaks down into principal (which builds wealth: the debt goes
+//! down), interest and insurance (costs, like rent). Early in the loan, interest and
+//! insurance weigh heavily and little principal is repaid: the outstanding principal
+//! therefore follows a curve, not a straight line.
 //!
-//! Gère : différé partiel ou total, paliers de mensualité, prêt in fine,
-//! assurance sur le capital initial ou restant dû avec une quotité par
-//! emprunteur, frais de dossier et de garantie, remboursements anticipés, et le
-//! tableau d'amortissement fourni par la banque (qui fait alors foi).
+//! Handles: partial or total deferral, payment steps, interest-only (in fine) loans,
+//! insurance on the initial or outstanding principal with a coverage quota per
+//! borrower, arrangement and guarantee fees, early repayments, and the amortization
+//! schedule supplied by the bank (which is then authoritative).
 
 use chrono::{Datelike, Months, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::model::Cents;
 
-/// Nature du prêt : change le calcul seulement pour le prêt in fine.
+/// Kind of loan: only changes the computation for an in fine loan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum LoanKind {
-    /// Prêt bancaire classique, mensualités constantes.
+    /// Standard bank loan, constant monthly payments.
     #[default]
-    Amortissable,
-    /// Prêt à taux zéro (souvent avec un différé).
+    #[serde(rename = "amortissable")]
+    Amortizing,
+    /// Zero-interest loan (prêt à taux zéro, often with a deferral).
     Ptz,
-    /// Prêt employeur / Action Logement (taux réduit).
-    Employeur,
-    /// Intérêts seuls chaque mois, capital remboursé en une fois à la fin.
+    /// Employer / Action Logement loan (reduced rate).
+    #[serde(rename = "employeur")]
+    Employer,
+    /// Interest only each month, principal repaid in one go at the end.
     InFine,
-    Autre,
+    #[serde(rename = "autre")]
+    Other,
 }
 
-/// Différé d'amortissement en début de prêt.
+/// Amortization deferral at the start of the loan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Deferral {
     #[default]
-    Aucun,
-    /// On paie les intérêts (et l'assurance), pas le capital.
-    Partiel,
-    /// On ne paie rien (sauf l'assurance) : les intérêts s'ajoutent au capital dû.
+    #[serde(rename = "aucun")]
+    None,
+    /// Interest (and insurance) is paid, not principal.
+    #[serde(rename = "partiel")]
+    Partial,
+    /// Nothing is paid (except insurance): interest is added to the principal owed.
     Total,
 }
 
-/// Base de calcul de l'assurance emprunteur.
+/// Calculation basis of the borrower insurance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum InsuranceBase {
-    /// Montant fixe pendant tout le prêt (contrats groupe des banques, souvent).
+    /// Fixed amount over the whole loan (often the banks' group contracts).
     #[default]
     Initial,
-    /// Calculée sur le capital restant dû : baisse avec le temps (délégation).
-    Restant,
+    /// Computed on the outstanding principal: decreases over time (delegated insurance).
+    #[serde(rename = "restant")]
+    Remaining,
 }
 
-/// Emprunteur assuré et sa quotité (part du prêt couverte en cas de décès).
+/// Insured borrower and their quota (share of the loan covered in case of death).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Borrower {
     pub person_id: Option<i64>,
-    /// 50 à 100 % par personne ; 200 % au total = chacun couvert à 100 %.
+    /// 50 to 100% per person; 200% in total = each covered at 100%.
     pub quota_pct: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Insurance {
-    /// Taux annuel par assuré, en % (ex. 0,34). Ignoré si `monthly_cents` est donné.
+    /// Annual rate per insured, in % (e.g. 0.34). Ignored if `monthly_cents` is given.
     #[serde(default)]
     pub rate_pct: f64,
     #[serde(default)]
     pub base: InsuranceBase,
-    /// Cotisation mensuelle totale (tous assurés), si connue. Vaut pour une
-    /// assurance sur le capital initial.
+    /// Total monthly premium (all insured), if known. Applies to insurance on the
+    /// initial principal.
     #[serde(default)]
     pub monthly_cents: Option<Cents>,
-    /// Vide = un seul assuré à 100 %.
+    /// Empty = a single insured at 100%.
     #[serde(default)]
     pub borrowers: Vec<Borrower>,
 }
 
 impl Insurance {
-    /// Somme des quotités (1,0 = 100 %).
+    /// Sum of the quotas (1.0 = 100%).
     pub fn total_quota(&self) -> f64 {
         if self.borrowers.is_empty() {
             1.0
@@ -97,29 +103,29 @@ impl Insurance {
         }
         let base = match self.base {
             InsuranceBase::Initial => initial,
-            InsuranceBase::Restant => remaining,
+            InsuranceBase::Remaining => remaining,
         };
         (base as f64 * self.rate_pct / 1200.0 * self.total_quota()).round() as Cents
     }
 }
 
-/// Palier : mensualité (hors assurance) fixée pendant quelques mois.
+/// Step: monthly payment (excluding insurance) fixed for a number of months.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LoanStep {
     pub months: u32,
     pub payment_cents: Cents,
 }
 
-/// Remboursement anticipé, partiel ou total.
+/// Early repayment, partial or total.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Prepayment {
     pub date: NaiveDate,
     pub amount_cents: Cents,
-    /// true : on garde la mensualité et le prêt finit plus tôt (le plus
-    /// économique) ; false : on garde la durée et la mensualité baisse.
+    /// true: keep the monthly payment and the loan ends earlier (the cheapest
+    /// option); false: keep the term and the monthly payment goes down.
     #[serde(default = "yes")]
     pub keep_payment: bool,
-    /// Indemnités de remboursement anticipé payées.
+    /// Early repayment penalties paid.
     #[serde(default)]
     pub penalty_cents: Cents,
 }
@@ -128,28 +134,28 @@ fn yes() -> bool {
     true
 }
 
-/// Une ligne du tableau d'amortissement.
+/// One row of the amortization schedule.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScheduleRow {
     pub date: NaiveDate,
-    /// Mensualité hors assurance = capital + intérêts payés.
+    /// Monthly payment excluding insurance = principal + interest paid.
     pub payment_cents: Cents,
-    /// Capital remboursé (négatif en différé total : les intérêts s'ajoutent).
+    /// Principal repaid (negative during total deferral: interest is added).
     pub principal_cents: Cents,
     pub interest_cents: Cents,
     #[serde(default)]
     pub insurance_cents: Cents,
-    /// Remboursement anticipé fait ce mois-ci.
+    /// Early repayment made this month.
     #[serde(default)]
     pub prepaid_cents: Cents,
     #[serde(default)]
     pub penalty_cents: Cents,
-    /// Capital restant dû après l'échéance.
+    /// Outstanding principal after the instalment.
     pub remaining_cents: Cents,
 }
 
-/// Crédit d'un bien. Les champs ajoutés en v0.19 ont tous une valeur par défaut :
-/// un ancien crédit (montant, taux, durée, début) se lit tel quel.
+/// Loan on a property. Fields added in v0.19 all have a default value: an old loan
+/// (amount, rate, term, start) deserializes as is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Loan {
     #[serde(default)]
@@ -157,36 +163,36 @@ pub struct Loan {
     #[serde(default)]
     pub kind: LoanKind,
     pub amount_cents: Cents,
-    /// Taux nominal annuel en %, ex. 3.45.
+    /// Nominal annual rate in %, e.g. 3.45.
     pub rate_pct: f64,
-    /// Durée totale, différé compris.
+    /// Total term, deferral included.
     pub months: u32,
-    /// Date de déblocage ; la première échéance tombe un mois plus tard.
+    /// Disbursement date; the first instalment falls one month later.
     pub start_date: NaiveDate,
     #[serde(default)]
     pub deferral: Deferral,
     #[serde(default)]
     pub deferral_months: u32,
-    /// Paliers après l'éventuel différé ; la suite est calculée pour finir à l'heure.
+    /// Steps after any deferral; the rest is computed to finish on time.
     #[serde(default)]
     pub steps: Vec<LoanStep>,
     #[serde(default)]
     pub insurance: Option<Insurance>,
-    /// Frais de dossier et de courtage.
+    /// Arrangement and brokerage fees.
     #[serde(default)]
     pub fees_cents: Cents,
-    /// Caution (Crédit Logement…) ou hypothèque.
+    /// Guarantee (Crédit Logement…) or mortgage charge.
     #[serde(default)]
     pub guarantee_cents: Cents,
     #[serde(default)]
     pub prepayments: Vec<Prepayment>,
-    /// Tableau d'amortissement importé de la banque : il fait foi jusqu'au
-    /// premier remboursement anticipé saisi après lui.
+    /// Amortization schedule imported from the bank: it is authoritative until the
+    /// first early repayment entered after it.
     #[serde(default)]
     pub bank_schedule: Vec<ScheduleRow>,
 }
 
-/// Mensualité constante d'un prêt amortissable.
+/// Constant monthly payment of an amortizing loan.
 pub fn annuity(balance: Cents, monthly_rate: f64, months: u32) -> Cents {
     if months == 0 {
         return balance.max(0);
@@ -205,7 +211,7 @@ fn add_months(d: NaiveDate, k: u32) -> NaiveDate {
     d.checked_add_months(Months::new(k)).unwrap_or(d)
 }
 
-/// Montants d'un mois, tous prêts confondus.
+/// Amounts for one month, all loans combined.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub struct LoanMonth {
     pub principal_cents: Cents,
@@ -214,12 +220,12 @@ pub struct LoanMonth {
 }
 
 impl LoanMonth {
-    /// Ce qui sort du compte : capital + intérêts + assurance.
+    /// What leaves the account: principal + interest + insurance.
     pub fn total_cents(&self) -> Cents {
         self.principal_cents + self.interest_cents + self.insurance_cents
     }
 
-    /// Intérêts et assurance : l'argent qui ne revient pas.
+    /// Interest and insurance: the money that doesn't come back.
     pub fn cost_cents(&self) -> Cents {
         self.interest_cents + self.insurance_cents
     }
@@ -241,16 +247,16 @@ impl LoanMonth {
 }
 
 impl Loan {
-    /// Crédit amortissable simple (sans assurance ni options).
+    /// Simple amortizing loan (no insurance or options).
     pub fn simple(amount_cents: Cents, rate_pct: f64, months: u32, start_date: NaiveDate) -> Self {
         Self {
             label: String::new(),
-            kind: LoanKind::Amortissable,
+            kind: LoanKind::Amortizing,
             amount_cents,
             rate_pct,
             months,
             start_date,
-            deferral: Deferral::Aucun,
+            deferral: Deferral::None,
             deferral_months: 0,
             steps: vec![],
             insurance: None,
@@ -266,7 +272,7 @@ impl Loan {
     }
 
     fn deferral_len(&self) -> u32 {
-        if self.deferral == Deferral::Aucun {
+        if self.deferral == Deferral::None {
             0
         } else {
             self.deferral_months.min(self.months.saturating_sub(1))
@@ -279,12 +285,12 @@ impl Loan {
             .map_or(0, |i| i.monthly(self.amount_cents, remaining))
     }
 
-    /// Le tableau de la banque contient-il l'assurance ?
+    /// Does the bank's schedule include insurance?
     fn bank_has_insurance(&self) -> bool {
         self.bank_schedule.iter().any(|r| r.insurance_cents != 0)
     }
 
-    /// Tableau d'amortissement complet, échéance par échéance.
+    /// Full amortization schedule, instalment by instalment.
     pub fn schedule(&self) -> Vec<ScheduleRow> {
         let bank = &self.bank_schedule;
         let n = if bank.is_empty() {
@@ -325,7 +331,7 @@ impl Loan {
                 let date = add_months(self.start_date, k);
                 let interest = (balance as f64 * r).round() as Cents;
                 let left = n - k + 1;
-                // Phase en cours : 0 = différé, 1..=paliers, puis amortissement libre.
+                // Current phase: 0 = deferral, 1..=steps, then free amortization.
                 let (this_phase, step_payment) = if k <= deferral {
                     (0, None)
                 } else {
@@ -341,8 +347,8 @@ impl Loan {
                     found
                 };
                 if this_phase != phase {
-                    // Après un remboursement anticipé sur le tableau de la banque, la
-                    // mensualité de la banque continue (si on l'a gardée).
+                    // After an early repayment on the bank's schedule, the bank's monthly
+                    // payment carries on (if it was kept).
                     let inherited =
                         phase == usize::MAX && payment.is_some() && step_payment.is_none();
                     phase = this_phase;
@@ -380,7 +386,7 @@ impl Loan {
                     remaining_cents: balance,
                 }
             };
-            // Différé total : les intérêts ne sont pas payés mais ajoutés au capital.
+            // Total deferral: interest is not paid but added to the principal.
             if row.principal_cents < 0 {
                 row.payment_cents = 0;
             }
@@ -401,13 +407,13 @@ impl Loan {
         rows
     }
 
-    /// Ligne en cours à une date : la dernière échéance passée.
+    /// Current row at a date: the last past instalment.
     pub(crate) fn row_at(rows: &[ScheduleRow], date: NaiveDate) -> Option<&ScheduleRow> {
         let idx = rows.partition_point(|r| r.date <= date);
         idx.checked_sub(1).map(|i| &rows[i])
     }
 
-    /// Capital restant dû à une date (0 avant le déblocage et après la dernière échéance).
+    /// Outstanding principal at a date (0 before disbursement and after the last instalment).
     pub fn remaining_cents(&self, date: NaiveDate) -> Cents {
         if date < self.start_date {
             return 0;
@@ -415,9 +421,9 @@ impl Loan {
         self.curve().remaining_cents(date)
     }
 
-    /// Tableau calculé une fois, pour lire le capital restant dû à de nombreuses
-    /// dates (historique du patrimoine : un point par mois de crédit) sans
-    /// recalculer tout le tableau à chaque date.
+    /// Schedule computed once, to read the outstanding principal at many dates
+    /// (net worth history: one point per month of the loan) without recomputing the
+    /// whole schedule for each date.
     pub fn curve(&self) -> RemainingCurve {
         RemainingCurve {
             start: self.start_date,
@@ -426,8 +432,8 @@ impl Loan {
         }
     }
 
-    /// Échéance du mois de `date` (la prochaine si le prêt n'a pas commencé à
-    /// rembourser, rien s'il est terminé).
+    /// Instalment for the month of `date` (the next one if repayment hasn't started
+    /// yet, nothing if the loan is over).
     pub fn month_at(&self, date: NaiveDate) -> LoanMonth {
         let rows = self.schedule();
         let idx = rows.partition_point(|r| r.date <= date);
@@ -443,8 +449,8 @@ impl Loan {
         })
     }
 
-    /// Mensualité actuelle hors assurance (compatibilité : première échéance
-    /// d'amortissement si le prêt n'a pas commencé).
+    /// Current monthly payment excluding insurance (compatibility: first amortizing
+    /// instalment if the loan hasn't started).
     pub fn payment_cents(&self) -> Cents {
         let rows = self.schedule();
         rows.get(self.deferral_len() as usize)
@@ -452,17 +458,17 @@ impl Loan {
             .map_or(0, |r| r.payment_cents)
     }
 
-    /// Date de la dernière échéance.
+    /// Date of the last instalment.
     pub fn end_date(&self) -> NaiveDate {
         self.schedule().last().map_or(self.start_date, |r| r.date)
     }
 
-    /// Coût total des intérêts sur toute la durée.
+    /// Total interest cost over the whole term.
     pub fn total_interest_cents(&self) -> Cents {
         self.schedule().iter().map(|r| r.interest_cents).sum()
     }
 
-    /// Taux annuel effectif global (TAEG) : intérêts, assurance et frais compris.
+    /// Annual percentage rate (TAEG): interest, insurance and fees included.
     pub fn taeg(&self) -> Option<f64> {
         let rows = self.schedule();
         let received = (self.amount_cents - self.fees_cents - self.guarantee_cents) as f64;
@@ -491,7 +497,7 @@ impl Loan {
                     .map(|(t, f)| f / (1.0 + m).powf(*t))
                     .sum::<f64>()
         };
-        // Coûts nuls : TAEG nul.
+        // Zero costs: zero APR.
         if npv(0.0) >= 0.0 {
             return Some(0.0);
         }
@@ -507,7 +513,7 @@ impl Loan {
     }
 }
 
-/// Contrôles bloquants d'un prêt (les avertissements sont dans l'interface).
+/// Blocking checks on a loan (warnings live in the UI).
 pub fn validate(l: &Loan) -> crate::error::Result<()> {
     let invalid = |m: &str| {
         Err(crate::error::Error::Invalid(format!(
@@ -525,7 +531,7 @@ pub fn validate(l: &Loan) -> crate::error::Result<()> {
     if !(0.0..30.0).contains(&l.rate_pct) {
         return invalid("taux invalide");
     }
-    if l.deferral != Deferral::Aucun && l.deferral_months >= l.months {
+    if l.deferral != Deferral::None && l.deferral_months >= l.months {
         return invalid("le différé doit être plus court que la durée du prêt");
     }
     if l.steps.iter().any(|s| s.months == 0 || s.payment_cents < 0) {
@@ -552,7 +558,7 @@ pub fn validate(l: &Loan) -> crate::error::Result<()> {
     Ok(())
 }
 
-/// Totaux d'une année du tableau.
+/// Totals for one year of the schedule.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct YearRow {
     pub year: i32,
@@ -563,16 +569,16 @@ pub struct YearRow {
     pub remaining_cents: Cents,
 }
 
-/// Couverture décès d'un emprunteur aujourd'hui.
+/// A borrower's death cover today.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Coverage {
     pub person_id: Option<i64>,
     pub quota_pct: f64,
-    /// Capital que l'assurance rembourserait en cas de décès aujourd'hui.
+    /// Principal the insurance would repay in case of death today.
     pub covered_cents: Cents,
 }
 
-/// Tout ce que la fiche d'un prêt affiche (montants du prêt entier).
+/// Everything a loan's detail view shows (amounts for the whole loan).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LoanSummary {
     pub index: usize,
@@ -581,37 +587,37 @@ pub struct LoanSummary {
     pub amount_cents: Cents,
     pub rate_pct: f64,
     pub remaining_cents: Cents,
-    /// Échéance du mois en cours.
+    /// Instalment for the current month.
     pub month: LoanMonth,
     pub start_date: NaiveDate,
     pub end_date: NaiveDate,
-    /// Déjà payé depuis le début.
+    /// Already paid since the start.
     pub paid_principal_cents: Cents,
     pub paid_interest_cents: Cents,
     pub paid_insurance_cents: Cents,
     pub total_interest_cents: Cents,
     pub total_insurance_cents: Cents,
-    /// Frais de dossier, garantie et indemnités de remboursement anticipé.
+    /// Arrangement fees, guarantee and early repayment penalties.
     pub fees_cents: Cents,
-    /// Intérêts + assurance + frais : ce que le crédit coûte au total.
+    /// Interest + insurance + fees: what the loan costs in total.
     pub total_cost_cents: Cents,
     pub taeg: Option<f64>,
     pub from_bank: bool,
     pub payments_left: u32,
     pub coverage: Vec<Coverage>,
-    /// Assurance calculée sur le capital emprunté : taux annuel équivalent par
-    /// assuré, pour signaler qu'en changer (loi Lemoine) pourrait coûter moins.
+    /// Insurance computed on the borrowed principal: equivalent annual rate per
+    /// insured, to flag that switching (loi Lemoine) could cost less.
     pub insurance_initial_rate_pct: Option<f64>,
     pub by_year: Vec<YearRow>,
     pub rows: Vec<ScheduleRow>,
 }
 
-/// « Et si je remboursais X € maintenant ? »
+/// "What if I repaid €X now?"
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PrepaySimulation {
     pub interest_saved_cents: Cents,
     pub insurance_saved_cents: Cents,
-    /// Indemnités maximales (6 mois d'intérêts, au plus 3 % du restant dû).
+    /// Maximum penalties (6 months of interest, at most 3% of the outstanding balance).
     pub penalty_cents: Cents,
     pub end_date: NaiveDate,
     pub new_end_date: NaiveDate,
@@ -619,7 +625,7 @@ pub struct PrepaySimulation {
     pub new_payment_cents: Cents,
 }
 
-/// Simule un remboursement anticipé à une date, avec le même moteur que le reste.
+/// Simulates an early repayment at a date, with the same engine as everything else.
 pub fn simulate_prepayment(
     loan: &Loan,
     date: NaiveDate,
@@ -629,7 +635,7 @@ pub fn simulate_prepayment(
     let before = loan.schedule();
     let remaining = loan.remaining_cents(date);
     let amount = amount_cents.clamp(0, remaining);
-    let penalty = if matches!(loan.kind, LoanKind::Ptz | LoanKind::Employeur) {
+    let penalty = if matches!(loan.kind, LoanKind::Ptz | LoanKind::Employer) {
         0
     } else {
         ((amount as f64 * loan.rate_pct / 100.0 / 2.0).min(remaining as f64 * 0.03)).round()
@@ -701,7 +707,7 @@ pub fn summary(index: usize, loan: &Loan, today: NaiveDate) -> LoanSummary {
                 remaining_cents: 0,
             });
         }
-        let l = by_year.last_mut().expect("année");
+        let l = by_year.last_mut().expect("year");
         l.principal_cents += r.principal_cents;
         l.interest_cents += r.interest_cents;
         l.insurance_cents += r.insurance_cents;
@@ -751,7 +757,7 @@ pub fn summary(index: usize, loan: &Loan, today: NaiveDate) -> LoanSummary {
         month: loan.month_at(today),
         start_date: loan.start_date,
         end_date: rows.last().map_or(loan.start_date, |r| r.date),
-        // différé total : les intérêts s'ajoutent au capital, rien n'est encore remboursé
+        // total deferral: interest is added to the principal, nothing is repaid yet
         paid_principal_cents: (loan.amount_cents - remaining).max(0),
         paid_interest_cents: sum(|r| r.payment_cents - r.principal_cents.max(0), &past),
         paid_insurance_cents: sum(|r| r.insurance_cents, &past),
@@ -769,7 +775,7 @@ pub fn summary(index: usize, loan: &Loan, today: NaiveDate) -> LoanSummary {
     }
 }
 
-/// Capital restant dû d'un prêt, tableau d'amortissement déjà calculé (voir `Loan::curve`).
+/// Outstanding principal of a loan, with the amortization schedule already computed (see `Loan::curve`).
 #[derive(Debug, Clone)]
 pub struct RemainingCurve {
     start: NaiveDate,
@@ -778,7 +784,7 @@ pub struct RemainingCurve {
 }
 
 impl RemainingCurve {
-    /// Même résultat que `Loan::remaining_cents`.
+    /// Same result as `Loan::remaining_cents`.
     pub fn remaining_cents(&self, date: NaiveDate) -> Cents {
         if date < self.start {
             return 0;
@@ -802,12 +808,12 @@ mod tests {
         let l = Loan::simple(200_000_00, 3.0, 240, d("2020-01-15"));
         let rows = l.schedule();
         assert_eq!(rows.len(), 240);
-        // mensualité classique : 1 109,20 €
+        // standard monthly payment: €1,109.20
         assert_eq!(rows[0].payment_cents, 1_109_20);
-        // 1re échéance : 500 € d'intérêts, 609,20 € de capital
+        // 1st instalment: €500 interest, €609.20 principal
         assert_eq!(rows[0].interest_cents, 500_00);
         assert_eq!(rows[0].principal_cents, 609_20);
-        // la dernière solde le prêt
+        // the last one pays off the loan
         assert_eq!(rows[239].remaining_cents, 0);
         let paid: Cents = rows.iter().map(|r| r.principal_cents).sum();
         assert_eq!(paid, 200_000_00);
@@ -840,11 +846,11 @@ mod tests {
             ],
         });
         let rows = l.schedule();
-        // 0,30 % × 200 000 / 12 × 2 assurés = 100 € par mois, constant
+        // 0.30% × 200,000 / 12 × 2 insured = €100 per month, constant
         assert!(rows.iter().all(|r| r.insurance_cents == 100_00));
         let m = l.month_at(d("2020-03-01"));
         assert_eq!(m.total_cents(), 1_209_20);
-        l.insurance.as_mut().unwrap().base = InsuranceBase::Restant;
+        l.insurance.as_mut().unwrap().base = InsuranceBase::Remaining;
         let rows = l.schedule();
         assert_eq!(rows[0].insurance_cents, 100_00);
         assert!(rows[200].insurance_cents < 30_00);
@@ -872,14 +878,14 @@ mod tests {
         l.deferral = Deferral::Total;
         l.deferral_months = 12;
         let rows = l.schedule();
-        // les intérêts s'ajoutent au capital
+        // interest is added to the principal
         assert_eq!(rows[0].remaining_cents, 100_200_00);
         assert_eq!(rows[0].payment_cents, 0);
         assert!(rows[11].remaining_cents > 102_000_00);
         assert_eq!(rows.last().unwrap().remaining_cents, 0);
         assert_eq!(l.month_at(d("2024-03-01")).principal_cents, 0);
 
-        l.deferral = Deferral::Partiel;
+        l.deferral = Deferral::Partial;
         let rows = l.schedule();
         assert_eq!(rows[0].payment_cents, 200_00);
         assert_eq!(rows[11].remaining_cents, 100_000_00);
@@ -924,7 +930,7 @@ mod tests {
         let rows = l.schedule();
         assert!(rows.len() < 240);
         assert_eq!(rows[100].payment_cents, 1_109_20);
-        // appliqué à l'échéance qui suit (15/02/2025)
+        // applied at the following instalment (15/02/2025)
         assert_eq!(
             l.remaining_cents(d("2025-02-01")),
             base.remaining_cents(d("2025-02-01"))
@@ -945,7 +951,7 @@ mod tests {
     fn bank_schedule_is_authoritative_until_prepayment() {
         let computed = Loan::simple(10_000_00, 1.2, 12, d("2024-01-01")).schedule();
         let mut bank = computed.clone();
-        // la banque arrondit un peu différemment et facture 5 € d'assurance
+        // the bank rounds slightly differently and charges €5 of insurance
         for r in &mut bank {
             r.insurance_cents = 5_00;
         }
@@ -977,7 +983,7 @@ mod tests {
     }
 
     #[test]
-    fn simulation_remboursement_anticipe() {
+    fn early_repayment_simulation() {
         let mut l = Loan::simple(200_000_00, 3.5, 300, d("2024-01-05"));
         l.insurance = Some(Insurance {
             rate_pct: 0.3,
@@ -986,7 +992,7 @@ mod tests {
             borrowers: vec![],
         });
         let sim = simulate_prepayment(&l, d("2026-06-10"), 30_000_00, true);
-        // même mensualité : le prêt finit plus tôt, intérêts et assurance économisés
+        // same monthly payment: the loan ends earlier, interest and insurance saved
         assert!(sim.new_end_date < sim.end_date);
         assert!(
             sim.interest_saved_cents > 10_000_00,
@@ -994,18 +1000,18 @@ mod tests {
             sim.interest_saved_cents
         );
         assert!(sim.insurance_saved_cents > 0);
-        // indemnités : 6 mois d'intérêts sur 30 000 € à 3,5 % = 525 €
+        // penalties: 6 months of interest on €30,000 at 3.5% = €525
         assert_eq!(sim.penalty_cents, 525_00);
-        // même durée : la mensualité baisse, la fin ne bouge pas
+        // same term: the monthly payment goes down, the end date doesn't move
         let sim = simulate_prepayment(&l, d("2026-06-10"), 30_000_00, false);
         assert_eq!(sim.new_end_date, sim.end_date);
         assert!(sim.new_payment_cents < sim.payment_cents);
-        // assurance sur le capital initial : taux signalé
+        // insurance on the initial principal: rate flagged
         assert_eq!(
             summary(0, &l, d("2026-06-10")).insurance_initial_rate_pct,
             Some(0.3)
         );
-        // PTZ : pas d'indemnités
+        // PTZ: no penalties
         l.kind = LoanKind::Ptz;
         assert_eq!(
             simulate_prepayment(&l, d("2026-06-10"), 30_000_00, true).penalty_cents,

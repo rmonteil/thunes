@@ -1,13 +1,13 @@
-//! Rappels : les points de « Ce qu'il manque » qui méritent une notification
-//! (échéances, sauvegarde, accord bancaire, relevés…). Pas de second moteur :
-//! on choisit dans le rapport de `crate::gaps`, et ignorer un point là-bas
-//! (« ne plus me le rappeler ») arrête aussi ses notifications.
+//! Reminders: the "Ce qu'il manque" (what's missing) items that deserve a
+//! notification (deadlines, backup, bank consent, statements…). No second engine:
+//! we pick from the `crate::gaps` report, and dismissing an item there
+//! ("don't remind me again") also stops its notifications.
 //!
-//! Le coffre est chiffré : coffre verrouillé, rien n'est lisible. Pendant qu'il
-//! est ouvert, on calcule donc l'**agenda** des jours où un nouveau rappel
-//! tombera, en rejouant le rapport aux dates à venir. Cet agenda ne contient que
-//! des dates, sans sujet ni montant : il peut être gardé en clair, et Thunes
-//! verrouillé dit seulement « un rappel t'attend ».
+//! The vault is encrypted: when it is locked, nothing is readable. So while it
+//! is open, we compute the **agenda** of days on which a new reminder will
+//! fall, by replaying the report on upcoming dates. This agenda contains only
+//! dates, with no subject or amount: it can be kept in plain text, and a locked
+//! Thunes only says "a reminder is waiting for you".
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -16,24 +16,24 @@ use serde::{Deserialize, Serialize};
 
 use crate::gaps::{Gap, Report};
 
-/// Un même point n'est rappelé qu'une fois tous les 14 jours tant qu'il reste ouvert.
+/// The same item is reminded only once every 14 days while it stays open.
 pub const REPEAT_DAYS: i64 = 14;
-/// Horizon de l'agenda gardé pour le coffre verrouillé.
+/// Horizon of the agenda kept for the locked vault.
 pub const HORIZON_DAYS: i64 = 62;
 
-/// Familles de rappels, réglables une à une (Réglages › Préférences › Rappels).
+/// Reminder families, configurable one by one (Réglages › Préférences › Rappels).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Family {
-    /// PER avant le 31 décembre, déclarations, URSSAF, TVA, 5 et 8 ans.
+    /// PER before 31 December, tax returns, URSSAF, VAT, 5- and 8-year anniversaries.
     Echeances,
-    /// Découvert prévu, connexions, accord bancaire, relevés à importer.
+    /// Forecast overdraft, connections, bank consent, statements to import.
     Comptes,
-    /// Sauvegarde absente ou ancienne.
+    /// Missing or old backup.
     Sauvegarde,
-    /// Travaux commencés, bulletins et factures importés à vérifier.
+    /// Work in progress, imported payslips and invoices to check.
     Travaux,
-    /// Bilan du mois écoulé, au début de chaque mois.
+    /// Summary of the past month, at the start of each month.
     Bilan,
 }
 
@@ -47,31 +47,31 @@ impl Family {
     ];
 }
 
-/// Points de « À faire » qui donnent lieu à une notification (préfixe
-/// d'identifiant), avec leur famille.
+/// "À faire" (to-do) items that trigger a notification (identifier
+/// prefix), with their family.
 const NOTIFY: [(&str, Family); 19] = [
-    ("backup", Family::Sauvegarde),      // sauvegarde absente ou ancienne
-    ("link:", Family::Comptes),          // connexion expirée ou en erreur
-    ("linksync:", Family::Comptes),      // connexion non synchronisée depuis 10 jours
-    ("consent:", Family::Comptes),       // accord bancaire qui expire sous 15 jours
-    ("recent:", Family::Comptes),        // relevés récents à importer
-    ("overdraft:", Family::Comptes),     // découvert prévu sous 30 jours
-    ("per:", Family::Echeances),         // versement PER avant le 31 décembre
-    ("crypto_decl:", Family::Echeances), // déclaration des cryptos
-    ("impots_decl:", Family::Echeances), // déclaration de revenus
-    ("anniversary:", Family::Echeances), // 8 ans d'une assurance vie, 5 ans d'un PEA
-    ("tax_notice_old:", Family::Echeances), // nouvel avis d'impôt disponible
-    ("urssaf:", Family::Echeances),      // déclaration URSSAF d'une micro-entreprise sous 10 jours
-    ("vat:", Family::Echeances),         // TVA devenue due (franchise perdue)
-    ("drafts", Family::Travaux),         // travaux commencés à reprendre
-    ("slipqueue", Family::Travaux),      // bulletins importés à vérifier
-    ("invoicequeue", Family::Travaux),   // factures importées à vérifier
-    ("recap:", Family::Bilan),           // bilan du mois écoulé
-    ("rappro:", Family::Comptes),        // mois terminé à rapprocher avec le relevé
-    ("rapprorev:", Family::Comptes),     // mois rapproché qui a changé
+    ("backup", Family::Sauvegarde),      // missing or old backup
+    ("link:", Family::Comptes),          // expired or failing connection
+    ("linksync:", Family::Comptes),      // connection not synced for 10 days
+    ("consent:", Family::Comptes),       // bank consent expiring within 15 days
+    ("recent:", Family::Comptes),        // recent statements to import
+    ("overdraft:", Family::Comptes),     // overdraft forecast within 30 days
+    ("per:", Family::Echeances),         // PER contribution before 31 December
+    ("crypto_decl:", Family::Echeances), // crypto tax return
+    ("impots_decl:", Family::Echeances), // income tax return
+    ("anniversary:", Family::Echeances), // 8 years of an assurance vie (life insurance), 5 years of a PEA
+    ("tax_notice_old:", Family::Echeances), // new avis d'impôt (tax notice) available
+    ("urssaf:", Family::Echeances),      // URSSAF return of a micro-entreprise within 10 days
+    ("vat:", Family::Echeances),         // VAT now due (VAT exemption threshold exceeded)
+    ("drafts", Family::Travaux),         // work in progress to resume
+    ("slipqueue", Family::Travaux),      // imported payslips to check
+    ("invoicequeue", Family::Travaux),   // imported invoices to check
+    ("recap:", Family::Bilan),           // summary of the past month
+    ("rappro:", Family::Comptes),        // finished month to reconcile with the statement
+    ("rapprorev:", Family::Comptes),     // reconciled month that changed
 ];
 
-/// Famille d'un point, s'il donne lieu à une notification.
+/// Family of an item, if it triggers a notification.
 pub fn family(g: &Gap) -> Option<Family> {
     NOTIFY
         .iter()
@@ -89,11 +89,11 @@ pub fn notifiable(g: &Gap) -> bool {
     family(g).is_some()
 }
 
-/// Derniers rappels envoyés (identifiant → jour), gardés dans le coffre.
+/// Last reminders sent (identifier → day), kept in the vault.
 pub type Sent = BTreeMap<String, NaiveDate>;
 
-/// Points à notifier aujourd'hui : ouverts, notifiables, d'une famille non
-/// coupée, pas rappelés depuis `REPEAT_DAYS`.
+/// Items to notify today: open, notifiable, of a non-muted family, not
+/// reminded within `REPEAT_DAYS`.
 pub fn due<'a>(
     report: &'a Report,
     sent: &Sent,
@@ -111,8 +111,8 @@ pub fn due<'a>(
         .collect()
 }
 
-/// Note les rappels envoyés et oublie ceux qui ne sont plus ouverts (un point
-/// qui revient plus tard sera rappelé aussitôt).
+/// Records the reminders sent and forgets those no longer open (an item
+/// that comes back later will be reminded right away).
 pub fn mark_sent(sent: &mut Sent, report: &Report, notified: &[&Gap], today: NaiveDate) {
     let open: HashSet<&str> = report.gaps.iter().map(|g| g.id.as_str()).collect();
     sent.retain(|id, _| open.contains(id.as_str()));
@@ -121,7 +121,7 @@ pub fn mark_sent(sent: &mut Sent, report: &Report, notified: &[&Gap], today: Nai
     }
 }
 
-/// Texte d'une notification : un point seul, ou un regroupement.
+/// Text of a notification: a single item, or a group.
 pub fn message(items: &[&Gap]) -> Option<(String, String)> {
     match items {
         [] => None,
@@ -142,33 +142,33 @@ pub fn message(items: &[&Gap]) -> Option<(String, String)> {
     }
 }
 
-/// Ce qui remplace un montant en mode discret (même masque que l'interface).
+/// What replaces an amount in discreet mode (same mask as the UI).
 pub const MASK: &str = "•••• €";
 
-/// Mode discret : remplace chaque montant en euros d'un texte (« 1 234,56 € »,
-/// « 3,5 k€ », « 250 €/mois ») par [`MASK`]. Sert aux notifications du bureau,
-/// qui s'affichent par-dessus tout, y compris quand on montre son écran.
+/// Discreet mode: replaces every euro amount in a text ("1 234,56 €",
+/// "3,5 k€", "250 €/mois") with [`MASK`]. Used for desktop notifications,
+/// which show on top of everything, including when sharing one's screen.
 pub fn mask_amounts(text: &str) -> String {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {
-        regex::Regex::new(r"[-+−]?\d(?:[\d\u{a0}\u{202f} .,]*\d)?[\s\u{a0}\u{202f}]?(?:k|M|Md|Mds)?[\s\u{a0}\u{202f}]?€").expect("motif valide")
+        regex::Regex::new(r"[-+−]?\d(?:[\d\u{a0}\u{202f} .,]*\d)?[\s\u{a0}\u{202f}]?(?:k|M|Md|Mds)?[\s\u{a0}\u{202f}]?€").expect("valid pattern")
     });
     re.replace_all(text, MASK).into_owned()
 }
 
-/// Agenda en clair, lisible coffre verrouillé : seulement des dates.
+/// Plain-text agenda, readable with the vault locked: dates only.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Agenda {
-    /// Jours où au moins un rappel tombe (prochains `HORIZON_DAYS` jours).
+    /// Days on which at least one reminder falls (next `HORIZON_DAYS` days).
     pub dates: BTreeSet<NaiveDate>,
-    /// Jours déjà signalés coffre verrouillé (pour ne pas répéter).
+    /// Days already signalled with the vault locked (to avoid repeating).
     #[serde(default)]
     pub notified: BTreeSet<NaiveDate>,
 }
 
 impl Agenda {
-    /// Jour à signaler coffre verrouillé : le plus récent jour passé de l'agenda
-    /// qui n'a pas encore été signalé.
+    /// Day to signal with the vault locked: the most recent past agenda day
+    /// that has not been signalled yet.
     pub fn locked_due(&self, today: NaiveDate) -> Option<NaiveDate> {
         self.dates
             .range(..=today)
@@ -178,11 +178,11 @@ impl Agenda {
     }
 }
 
-/// Calcule l'agenda en rejouant le rapport chaque jour des `HORIZON_DAYS`
-/// prochains : un jour y figure dès qu'un point notifiable apparaît, ou qu'un
-/// point déjà rappelé est à rappeler de nouveau. Mêmes règles que `due`, donc
-/// aucun seuil dupliqué. Chaque jour porte les familles qui y tombent : le
-/// calcul d'un point ne dépend pas des autres, on filtre donc après coup.
+/// Computes the agenda by replaying the report on each of the next
+/// `HORIZON_DAYS` days: a day is included as soon as a notifiable item appears,
+/// or an already-reminded item is due again. Same rules as `due`, so no
+/// duplicated threshold. Each day carries the families falling on it: an item's
+/// computation does not depend on the others, so we filter afterwards.
 pub fn agenda_by_family(
     report_at: impl Fn(NaiveDate) -> Report,
     sent: &Sent,
@@ -205,7 +205,7 @@ pub fn agenda_by_family(
     days
 }
 
-/// Jours de l'agenda pour les familles non coupées.
+/// Agenda days for the non-muted families.
 pub fn agenda_dates(
     days: &BTreeMap<NaiveDate, BTreeSet<Family>>,
     muted: &[Family],
@@ -216,7 +216,7 @@ pub fn agenda_dates(
         .collect()
 }
 
-/// Prochain jour de rappel de chaque famille.
+/// Next reminder day of each family.
 pub fn next_by_family(days: &BTreeMap<NaiveDate, BTreeSet<Family>>) -> BTreeMap<Family, NaiveDate> {
     let mut out = BTreeMap::new();
     for (d, fams) in days {
@@ -239,7 +239,7 @@ pub fn agenda(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn mode_discret_masque_les_montants() {
+    fn discreet_mode_masks_amounts() {
         use super::mask_amounts;
         assert_eq!(
             mask_amounts("Il te reste 4\u{202f}312\u{a0}€ de plafond PER"),
@@ -285,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn seuls_certains_points_sont_rappeles() {
+    fn only_some_items_are_reminded() {
         let r = report(&[
             "backup",
             "per:2026",
@@ -305,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn un_point_est_rappele_tous_les_quatorze_jours() {
+    fn an_item_is_reminded_every_fourteen_days() {
         let r = report(&["backup"]);
         let mut sent = Sent::new();
         let today = d("2026-12-05");
@@ -316,14 +316,14 @@ mod tests {
     }
 
     #[test]
-    fn un_point_resolu_est_oublie() {
+    fn a_resolved_item_is_forgotten() {
         let mut sent = Sent::from([("backup".to_string(), d("2026-12-01"))]);
         mark_sent(&mut sent, &report(&[]), &[], d("2026-12-05"));
         assert!(sent.is_empty());
     }
 
     #[test]
-    fn message_regroupe() {
+    fn message_groups_items() {
         let (a, b) = (g("backup"), g("per:2026"));
         assert_eq!(message(&[&a]).unwrap().0, "titre backup");
         let (title, body) = message(&[&a, &b]).unwrap();
@@ -333,8 +333,8 @@ mod tests {
     }
 
     #[test]
-    fn agenda_rejoue_le_rapport() {
-        // La sauvegarde devient ancienne le 10, le PER s'ouvre le 20.
+    fn agenda_replays_the_report() {
+        // The backup becomes old on the 10th, the PER opens on the 20th.
         let at = |day: NaiveDate| {
             let mut ids = vec![];
             if day >= d("2026-10-10") {
@@ -347,12 +347,12 @@ mod tests {
         };
         let dates = agenda(at, &Sent::new(), d("2026-10-01"), &[]);
         let first: Vec<NaiveDate> = dates.iter().take(3).copied().collect();
-        // le 10, le 20, puis la sauvegarde de nouveau 14 jours après le 10
+        // the 10th, the 20th, then the backup again 14 days after the 10th
         assert_eq!(first, [d("2026-10-10"), d("2026-10-20"), d("2026-10-24")]);
     }
 
     #[test]
-    fn familles_coupees() {
+    fn muted_families() {
         let r = report(&[
             "backup",
             "per:2026",
@@ -378,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn agenda_par_famille() {
+    fn agenda_by_family_dates() {
         let at = |day: NaiveDate| {
             report(if day >= d("2026-10-10") {
                 &["backup"]
@@ -396,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn agenda_verrouille() {
+    fn locked_agenda() {
         let mut a = Agenda {
             dates: [d("2026-12-01"), d("2026-12-10")].into(),
             notified: BTreeSet::new(),

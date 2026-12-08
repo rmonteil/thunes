@@ -1,5 +1,5 @@
-//! Commandes des comptes en devises : taux de référence de la BCE, devise d'un
-//! compte, résumé de l'exposition aux devises (voir `thunes_core::fx`).
+//! Foreign-currency account commands: ECB reference rates, an account's
+//! currency, summary of currency exposure (see `thunes_core::fx`).
 
 use std::collections::BTreeMap;
 
@@ -26,7 +26,7 @@ pub struct CurrencyInfo {
     symbol: &'static str,
 }
 
-/// Devises proposées (celles que publie la BCE), l'euro en premier.
+/// Currencies offered (those published by the ECB), euro first.
 #[tauri::command(async)]
 pub fn fx_currencies() -> Vec<CurrencyInfo> {
     std::iter::once(("EUR", "euro", "€"))
@@ -47,8 +47,8 @@ pub struct FxRefresh {
     pub error: Option<String>,
 }
 
-/// Télécharge les taux BCE manquants des devises des comptes. Une fois par jour
-/// au plus, sauf `force`.
+/// Downloads the missing ECB rates for the accounts' currencies. At most once a day,
+/// unless `force`.
 pub async fn refresh(state: &AppState, force: bool, extra: &[String]) -> Result<FxRefresh> {
     let today = today();
     let needs = state.with_reader(|s| {
@@ -81,7 +81,7 @@ pub async fn refresh(state: &AppState, force: bool, extra: &[String]) -> Result<
         });
     };
     let mut out = FxRefresh::default();
-    // Une requête par date de départ : la BCE accepte plusieurs devises à la fois.
+    // One request per start date: the ECB accepts several currencies at once.
     let mut by_from: BTreeMap<NaiveDate, Vec<String>> = BTreeMap::new();
     for (cur, from) in needs {
         by_from.entry(from).or_default().push(cur);
@@ -105,8 +105,8 @@ pub async fn fx_refresh(state: State<'_, AppState>, force: bool) -> Result<FxRef
     refresh(&state, force, &[]).await
 }
 
-/// Change la devise d'un compte. `convert` : les montants déjà saisis étaient
-/// dans l'ancienne devise et sont convertis au taux BCE de leur date.
+/// Changes an account's currency. `convert`: the amounts already entered were
+/// in the old currency and are converted at the ECB rate of their date.
 #[tauri::command]
 pub async fn set_account_currency(
     state: State<'_, AppState>,
@@ -116,8 +116,8 @@ pub async fn set_account_currency(
 ) -> Result<Account> {
     let currency = currency.trim().to_ascii_uppercase();
     let old = state.with_store(|s| s.get_account(id))?.currency;
-    // Les taux sont récupérés d'abord : la conversion en a besoin. Hors ligne,
-    // la conversion échoue avec un message clair ; sans conversion, on continue.
+    // Rates are fetched first: the conversion needs them. Offline,
+    // the conversion fails with a clear message; without conversion, we carry on.
     let r = refresh(&state, true, &[currency.clone(), old]).await?;
     let account = state
         .with_store(|s| s.set_account_currency(id, &currency, convert))
@@ -125,14 +125,14 @@ pub async fn set_account_currency(
             (Some(net), Error::Invalid(m)) => Error::Invalid(format!("{m} ({net})")),
             (_, e) => e,
         })?;
-    // Les taux couvrent maintenant tout l'historique du compte.
+    // The rates now cover the account's whole history.
     if fx::is_foreign(&currency) {
         refresh(&state, true, &[]).await?;
     }
     Ok(account)
 }
 
-/// Taux saisi à la main : `rate` unités de devise pour 1 €.
+/// Manually entered rate: `rate` units of currency per €1.
 #[tauri::command(async)]
 pub fn set_fx_rate(
     state: State<'_, AppState>,

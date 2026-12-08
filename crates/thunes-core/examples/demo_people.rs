@@ -1,5 +1,5 @@
-//! Foyer de démonstration (personnes, comptes joints, donation-partage) au
-//! format JSON, pour tester l'interface : `cargo run --example demo_people`.
+//! Demo household (people, joint accounts, donation-partage) in
+//! JSON format, to test the UI: `cargo run --example demo_people`.
 
 #![allow(clippy::inconsistent_digit_grouping)]
 
@@ -150,7 +150,7 @@ fn main() -> thunes_core::Result<()> {
         loans: loan,
         acquisition: Default::default(),
     };
-    let appart = s.create_property(
+    let apartment = s.create_property(
         "Appartement Rennes",
         "",
         &prop(
@@ -160,15 +160,15 @@ fn main() -> thunes_core::Result<()> {
             vec![Loan::simple(220_000_00, 3.4, 300, d("2025-03-01"))],
         ),
     )?;
-    s.set_account_owners(appart.account_id, &[full(me, 5_000), full(lea, 5_000)])?;
-    let maison = s.create_property(
+    s.set_account_owners(apartment.account_id, &[full(me, 5_000), full(lea, 5_000)])?;
+    let family_house = s.create_property(
         "Maison de famille",
         "",
         &prop(240_000_00, "2022-06-15", Usage::ResidenceSecondaire, vec![]),
     )?;
-    // donation-partage de Jean à ses deux enfants (Robin et sa sœur, non suivie), usufruit réservé
+    // donation-partage from Jean to his two children (Robin and his sister, not tracked), usufruit reserved
     s.set_account_owners(
-        maison.account_id,
+        family_house.account_id,
         &[
             Owner {
                 person_id: jean,
@@ -203,7 +203,7 @@ fn main() -> thunes_core::Result<()> {
         Kinship::LigneDirecte,
         60_000_00,
         Right::NuePropriete,
-        Some(maison.account_id),
+        Some(family_house.account_id),
     ))?;
     s.save_donation(&gift(
         "2024-12-20",

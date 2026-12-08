@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Budget › Vue d'ensemble, carte « Dépenses par poste » en modification : la cible
-  // de chaque poste se saisit à côté de ce qu'on dépense vraiment (comme YNAB ou
-  // Monarch), puis les revenus prévus. Remplace le panneau « Mon budget » (v0.56).
-  // Chaque frappe modifie `profile` ; CashFlow l'enregistre (différé) et recalcule.
+  // Budget › Vue d'ensemble, « Dépenses par poste » card in edit mode: each
+  // category's target is entered next to what is actually spent (like YNAB or
+  // Monarch), then the planned income. Replaces the « Mon budget » panel (v0.56).
+  // Each keystroke modifies `profile`; CashFlow saves it (debounced) and recomputes.
   import type { ExpenseKind, ExpenseLine, FinanceProfile, Frequency, IncomeKind, IncomeLine } from "./api";
   import { ESSENTIAL, EXPENSE_LABELS, FREQUENCY_LABELS, INCOME_LABELS, newId } from "./financeLabels";
   import { amountField, money0, parseAmount } from "./format";
@@ -20,9 +20,9 @@
   }: {
     profile: FinanceProfile;
     persons?: { id: number; name: string }[];
-    /** Dépense réelle moyenne par mois et par poste, sur la période affichée. */
+    /** Average actual spending per month and per category, over the displayed period. */
     real?: Partial<Record<ExpenseKind, number>>;
-    /** Échéances des crédits saisis avec les biens (reprises si aucun poste « Crédit immobilier »). */
+    /** Instalments of loans entered with properties (used if there is no « Crédit immobilier » category). */
     autoLoanCents?: number;
     periodLabel?: string;
     onDone: () => void;
@@ -30,7 +30,7 @@
 
   const PER_YEAR: Record<Frequency, number> = { mensuel: 12, trimestriel: 4, annuel: 1 };
   const monthly = (l: { amount_cents: number; frequency: Frequency }) => (l.amount_cents * PER_YEAR[l.frequency]) / 12;
-  /** Postes qui tombent une ou deux fois par an : saisis par an par défaut. */
+  /** Categories that come up once or twice a year: entered per year by default. */
   const YEARLY: ExpenseKind[] = ["impots", "vacances", "dons"];
   const ALL_EXPENSES = Object.keys(EXPENSE_LABELS) as ExpenseKind[];
   const ALL_INCOMES = Object.keys(INCOME_LABELS) as IncomeKind[];
@@ -38,7 +38,7 @@
   const round10 = (c: number) => Math.round(c / 1000) * 1000;
 
   let added = $state<ExpenseKind[]>([]);
-  /** Postes affichés : ceux qui ont du réel, une cible, ou qu'on vient d'ajouter. Les plus gros d'abord. */
+  /** Categories shown: those with actual spending, a target, or just added. Largest first. */
   const kinds = $derived.by(() => {
     const set = new Set<ExpenseKind>([
       ...(Object.entries(real).filter(([, v]) => (v ?? 0) > 0).map(([k]) => k) as ExpenseKind[]),
@@ -57,7 +57,7 @@
 
   let bad = $state<Record<string, boolean>>({});
 
-  /** Saisie d'une cible sur un poste sans ligne : la ligne est créée. Vide : la ligne disparaît. */
+  /** Entering a target on a category with no line: the line is created. Empty: the line disappears. */
   function setKindAmount(k: ExpenseKind, line: ExpenseLine | null, e: Event & { currentTarget: HTMLInputElement }) {
     const raw = e.currentTarget.value.trim();
     const key = line?.id ?? k;
@@ -70,7 +70,7 @@
     bad[key] = c === null;
     if (c === null) return;
     if (line) line.amount_cents = c;
-    // L'unité ou « indispensable » choisis avant le montant s'appliquent à la ligne créée.
+    // The unit or « indispensable » chosen before the amount apply to the created line.
     else profile.expenses.push({ id: newId(), person_id: null, label: "", kind: k, amount_cents: c, frequency: freqFor[k] ?? (YEARLY.includes(k) ? "annuel" : "mensuel"), essential: essentialFor[k] ?? null } as ExpenseLine);
     e.currentTarget.value = amountField(c);
   }
@@ -78,7 +78,7 @@
     if (line) line.frequency = f;
     else freqFor[k] = f;
   }
-  /** Unité choisie avant d'avoir saisi un montant. */
+  /** Unit chosen before an amount was entered. */
   let freqFor = $state<Partial<Record<ExpenseKind, Frequency>>>({});
   function setEssential(k: ExpenseKind, value: boolean) {
     for (const l of linesOf(k)) l.essential = value;
@@ -87,7 +87,7 @@
   let essentialFor = $state<Partial<Record<ExpenseKind, boolean>>>({});
   const isEssential = (k: ExpenseKind) => linesOf(k)[0]?.essential ?? essentialFor[k] ?? ESSENTIAL.includes(k);
 
-  /** Remplit les postes sans cible avec la dépense réelle moyenne. */
+  /** Fills categories without a target with the average actual spending. */
   function fillFromReal() {
     for (const [k, v] of Object.entries(real) as [ExpenseKind, number][]) {
       if (v > 0 && !linesOf(k).length && !(k === "credit_immo" && autoLoanCents > 0)) {
@@ -153,7 +153,7 @@
             <td class="center"><input type="checkbox" aria-label="Indispensable : {EXPENSE_LABELS[k]}" checked={isEssential(k)} onchange={(e) => setEssential(k, e.currentTarget.checked)} /></td>
           </tr>
         {:else}
-          <!-- Plusieurs lignes pour un même poste (une par personne, par exemple) : chacune garde la sienne. -->
+          <!-- Several lines for the same category (one per person, for example): each keeps its own. -->
           {#each lines as line, i (line.id)}
             <tr class:sub={i > 0}>
               <td>{#if i === 0}<span class="kname">{EXPENSE_LABELS[k]}</span>{/if}<div class="muted small">{line.label || personName(line.person_id)}</div></td>

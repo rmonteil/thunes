@@ -1,16 +1,16 @@
-//! Cours quotidiens en euros, mis en cache dans le coffre.
+//! Daily prices in euros, cached in the vault.
 
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::{Days, NaiveDate};
 
-/// Cours d'ouverture (ou de clôture de la veille) de chaque actif, en euros.
+/// Opening price (or previous day's close) of each asset, in euros.
 #[derive(Debug, Default, Clone)]
 pub struct Prices {
     by_asset: HashMap<String, BTreeMap<NaiveDate, f64>>,
 }
 
-/// Écart maximal toléré entre la date demandée et le cours connu.
+/// Maximum tolerated gap between the requested date and the known price.
 const BEFORE_DAYS: u64 = 7;
 const AFTER_DAYS: u64 = 3;
 
@@ -28,7 +28,7 @@ impl Prices {
         }
     }
 
-    /// N'écrase pas un cours déjà connu (les cours des opérations passent après ceux du marché).
+    /// Does not overwrite an already known price (transaction prices come after market prices).
     pub fn insert_if_missing(&mut self, asset: &str, date: NaiveDate, eur: f64) {
         if eur.is_finite() && eur > 0.0 {
             self.by_asset
@@ -39,8 +39,8 @@ impl Prices {
         }
     }
 
-    /// Cours en euros à une date : le plus proche dans les jours qui précèdent,
-    /// à défaut dans les jours qui suivent.
+    /// Price in euros at a date: the closest one in the preceding days,
+    /// failing that in the following days.
     pub fn get(&self, asset: &str, date: NaiveDate) -> Option<f64> {
         if asset == "EUR" {
             return Some(1.0);
@@ -56,7 +56,7 @@ impl Prices {
         series.range(date..=hi).next().map(|(_, p)| *p)
     }
 
-    /// Dernier cours connu, quelle que soit sa date.
+    /// Last known price, whatever its date.
     pub fn latest(&self, asset: &str) -> Option<(NaiveDate, f64)> {
         if asset == "EUR" {
             return Some((NaiveDate::MAX, 1.0));
@@ -68,7 +68,7 @@ impl Prices {
             .map(|(d, p)| (*d, *p))
     }
 
-    /// Dates déjà couvertes pour un actif (première, dernière).
+    /// Dates already covered for an asset (first, last).
     pub fn coverage(&self, asset: &str) -> Option<(NaiveDate, NaiveDate)> {
         let s = self.by_asset.get(asset)?;
         Some((*s.keys().next()?, *s.keys().next_back()?))
@@ -79,7 +79,7 @@ impl Prices {
     }
 }
 
-/// Valeur en euros d'une quantité.
+/// Value in euros of a quantity.
 pub fn value_cents(prices: &Prices, asset: &str, qty: f64, date: NaiveDate) -> Option<i64> {
     prices
         .get(asset, date)
@@ -103,7 +103,7 @@ mod tests {
         assert_eq!(
             p.get("BTC", d("2024-01-09")),
             Some(42_000.0),
-            "le lendemain sert à défaut"
+            "the next day is used as a fallback"
         );
         assert_eq!(p.get("BTC", d("2023-12-01")), None);
         assert_eq!(p.get("EUR", d("2023-12-01")), Some(1.0));

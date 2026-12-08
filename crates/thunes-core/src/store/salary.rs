@@ -1,5 +1,5 @@
-//! Stockage des bulletins de paie et de l'épargne salariale, et mise à jour des
-//! lignes « Salaire » du budget reliées aux bulletins.
+//! Storage of payslips and employee savings, and updating of the
+//! budget's "Salaire" (salary) lines linked to payslips.
 
 use chrono::NaiveDate;
 use rusqlite::{OptionalExtension, Row, params};
@@ -11,20 +11,20 @@ use crate::salary::pdf::PayslipDraft;
 use crate::salary::{self, ExtraKind, PayExtra, Payslip, TaxNotice};
 
 const TAX_NOTICE_KEY: &str = "tax_notice";
-/// Bulletins importés pas encore validés : gardés dans le coffre (chiffré) pour
-/// reprendre la vérification après une fermeture de l'application.
+/// Imported payslips not yet validated: kept in the (encrypted) vault to
+/// resume the review after the application is closed.
 const PAYSLIP_QUEUE_KEY: &str = "payslip_queue";
 
-/// Bulletin lu dans un fichier et en attente de vérification.
+/// Payslip read from a file and awaiting review.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QueuedPayslip {
-    /// Nom du fichier (et rang du bulletin quand un PDF en contient plusieurs).
+    /// File name (and rank of the payslip when a PDF contains several).
     pub file: String,
     pub draft: PayslipDraft,
 }
 
 impl QueuedPayslip {
-    /// Même personne, même mois, même employeur ; sans mois lu, même fichier.
+    /// Same person, same month, same employer; with no month read, same file.
     fn key(&self) -> (i64, String, String) {
         let p = &self.draft.payslip;
         let month = if p.month.is_empty() {
@@ -36,34 +36,34 @@ impl QueuedPayslip {
     }
 }
 
-/// Résultat de l'ajout de bulletins lus à la file « à vérifier ».
+/// Result of adding read payslips to the "à vérifier" (to review) queue.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct QueueAdd {
-    /// File complète après l'ajout, dans l'ordre de vérification.
+    /// Full queue after the addition, in review order.
     pub queue: Vec<QueuedPayslip>,
     pub added: usize,
-    /// Déjà dans la file : la version en attente (peut-être déjà corrigée) est gardée.
+    /// Already in the queue: the pending version (possibly already corrected) is kept.
     pub already_queued: usize,
-    /// Bulletins déjà enregistrés pour ce mois : pas remis dans la file, sauf
-    /// demande explicite (ils remplaceraient les montants corrigés).
+    /// Payslips already saved for this month: not put back in the queue, unless
+    /// explicitly requested (they would replace the corrected amounts).
     pub already_saved: Vec<QueuedPayslip>,
-    /// Bulletins complets enregistrés directement, sans passer par la vérification.
+    /// Complete payslips saved directly, without going through review.
     pub saved: Vec<AutoSaved>,
 }
 
-/// Document importé enregistré directement (tous ses champs indispensables lus
-/// et cohérents) : montré dans le récapitulatif de fin d'import.
+/// Imported document saved directly (all its required fields read
+/// and consistent): shown in the end-of-import summary.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AutoSaved {
     pub id: i64,
     pub file: String,
-    /// Mois du bulletin, numéro de la facture.
+    /// Payslip month, invoice number.
     pub key: String,
-    /// Employeur, client.
+    /// Employer, client.
     pub party: String,
-    /// Net payé, montant hors taxes.
+    /// Net paid, amount excluding tax.
     pub amount_cents: i64,
-    /// Détails facultatifs absents, à compléter plus tard.
+    /// Missing optional details, to be completed later.
     pub missing: Vec<String>,
 }
 
@@ -95,7 +95,7 @@ fn payslip_from_row(r: &Row<'_>) -> rusqlite::Result<Payslip> {
 }
 
 impl Store {
-    /// Chiffres de l'avis d'impôt saisis par l'utilisateur.
+    /// Figures from the avis d'impôt (tax notice) entered by the user.
     pub fn tax_notice(&self) -> Result<Option<TaxNotice>> {
         Ok(self
             .get_setting(TAX_NOTICE_KEY)?
@@ -122,7 +122,7 @@ impl Store {
         self.set_setting(TAX_NOTICE_KEY, &v)
     }
 
-    /// Bulletins importés qui attendent d'être vérifiés.
+    /// Imported payslips waiting to be reviewed.
     pub fn payslip_queue(&self) -> Result<Vec<QueuedPayslip>> {
         Ok(self
             .get_setting(PAYSLIP_QUEUE_KEY)?
@@ -130,7 +130,7 @@ impl Store {
             .unwrap_or_default())
     }
 
-    /// Remplace la file (bulletin validé ou ignoré, correction en cours).
+    /// Replaces the queue (payslip validated or ignored, correction in progress).
     pub fn set_payslip_queue(&self, queue: &[QueuedPayslip]) -> Result<()> {
         if queue.is_empty() {
             self.conn
@@ -143,9 +143,9 @@ impl Store {
         )
     }
 
-    /// Ajoute des bulletins lus à la file, sans doublon : un bulletin déjà en
-    /// attente garde sa version (et ses corrections) ; un bulletin déjà
-    /// enregistré n'est repris que si `include_saved`.
+    /// Adds read payslips to the queue, without duplicates: a payslip already
+    /// pending keeps its version (and its corrections); an already saved
+    /// payslip is only taken again if `include_saved`.
     pub fn enqueue_payslips(
         &self,
         items: Vec<QueuedPayslip>,
@@ -154,10 +154,10 @@ impl Store {
         self.import_payslips(items, include_saved, None)
     }
 
-    /// Range des bulletins lus : avec `save_complete`, ceux dont tous les champs
-    /// indispensables sont lus et cohérents sont enregistrés directement ; les
-    /// autres (et tous ceux qu'on demande à revoir) vont dans la file « à
-    /// vérifier », avec la raison en tête de leurs notes. Sans doublon.
+    /// Files read payslips: with `save_complete`, those whose required fields
+    /// are all read and consistent are saved directly; the
+    /// others (and all those we are asked to review) go to the "à
+    /// vérifier" queue, with the reason at the top of their notes. No duplicates.
     pub fn import_payslips(
         &self,
         items: Vec<QueuedPayslip>,
@@ -169,8 +169,8 @@ impl Store {
         let mut already_queued = 0;
         let mut already_saved = vec![];
         let mut saved = vec![];
-        // Bulletin attribué par défaut à « Moi » alors qu'une autre personne a
-        // déjà des bulletins : on le fait confirmer.
+        // Payslip assigned by default to "Moi" (me) while another person already
+        // has payslips: have it confirmed.
         let me = self.me()?;
         let others_paid = self.list_payslips()?.iter().any(|p| p.person_id != me);
         for mut it in items {
@@ -209,7 +209,7 @@ impl Store {
                     });
                     continue;
                 }
-                // La raison d'abord ; les contrôles de cohérence s'affichent déjà en direct.
+                // The reason first; consistency checks are already shown live.
                 let missing = p.missing_required();
                 if !missing.is_empty() {
                     it.draft.notes.insert(
@@ -249,7 +249,7 @@ impl Store {
         })
     }
 
-    /// Tous les bulletins, du plus ancien au plus récent.
+    /// All payslips, from oldest to most recent.
     pub fn list_payslips(&self) -> Result<Vec<Payslip>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {PAYSLIP_COLS} FROM payslips ORDER BY month, person_id, id"
@@ -258,7 +258,7 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Bulletin déjà enregistré pour la même personne, le même mois et le même employeur.
+    /// Payslip already saved for the same person, the same month and the same employer.
     pub fn find_payslip(
         &self,
         person_id: i64,
@@ -275,15 +275,15 @@ impl Store {
             .optional()?)
     }
 
-    /// Crée ou met à jour un bulletin (un bulletin du même mois et du même
-    /// employeur est remplacé) ; renvoie son identifiant.
+    /// Creates or updates a payslip (a payslip for the same month and the same
+    /// employer is replaced); returns its identifier.
     pub fn save_payslip(&self, p: &Payslip, today: NaiveDate) -> Result<i64> {
         let id = self.write_payslip(p, today)?;
         self.sync_salary_budget(today)?;
         Ok(id)
     }
 
-    /// Écrit le bulletin sans remettre à jour le budget (import par lot).
+    /// Writes the payslip without updating the budget (batch import).
     fn write_payslip(&self, p: &Payslip, today: NaiveDate) -> Result<i64> {
         p.validate(today)?;
         self.get_person(p.person_id)?;
@@ -403,8 +403,8 @@ impl Store {
         Ok(())
     }
 
-    /// Relie la ligne « Salaire » du budget d'une personne à ses bulletins (la crée
-    /// au besoin), ou défait ce lien.
+    /// Links a person's budget "Salaire" line to their payslips (creating it
+    /// if needed), or removes that link.
     pub fn link_salary_budget(&self, person_id: i64, linked: bool, today: NaiveDate) -> Result<()> {
         use crate::finance::profile::{Frequency, IncomeKind, IncomeLine};
         let mut profile = self.finance_profile()?;
@@ -415,7 +415,7 @@ impl Store {
             .iter_mut()
             .filter(|l| l.person_id == Some(person_id) && l.kind == IncomeKind::Salaire)
         {
-            // Une seule ligne suit les bulletins : les autres restent manuelles.
+            // Only one line follows the payslips: the others stay manual.
             l.from_payslips = linked && !found;
             found = true;
         }
@@ -435,8 +435,8 @@ impl Store {
         self.sync_salary_budget(today)
     }
 
-    /// Recalcule le montant des lignes « Salaire » du budget reliées aux
-    /// bulletins : net versé mensuel moyen des 12 derniers mois.
+    /// Recomputes the amount of the budget's "Salaire" lines linked to
+    /// payslips: average monthly net paid over the last 12 months.
     pub fn sync_salary_budget(&self, today: NaiveDate) -> Result<()> {
         let mut profile = self.finance_profile()?;
         if !profile.incomes.iter().any(|l| l.from_payslips) {
@@ -473,7 +473,7 @@ mod tests {
     }
 
     #[test]
-    fn bulletins_et_budget_relie() {
+    fn payslips_and_linked_budget() {
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
         let today = d("2026-04-15");
@@ -501,12 +501,12 @@ mod tests {
         p.net_paid_cents = 3_000_00;
         s.save_payslip(&p, today).unwrap();
         assert_eq!(s.list_payslips().unwrap().len(), 2);
-        // la ligne de budget suit la moyenne des bulletins
+        // the budget line follows the payslips' average
         assert_eq!(
             s.finance_profile().unwrap().incomes[0].amount_cents,
             2_900_00
         );
-        // même mois, même employeur : remplacé, pas dupliqué
+        // same month, same employer: replaced, not duplicated
         p.net_paid_cents = 3_100_00;
         s.save_payslip(&p, today).unwrap();
         assert_eq!(s.list_payslips().unwrap().len(), 2);
@@ -514,7 +514,7 @@ mod tests {
             s.finance_profile().unwrap().incomes[0].amount_cents,
             2_950_00
         );
-        // modifier un bulletin vers un mois déjà pris est refusé
+        // moving a payslip to a month already taken is refused
         let mut first = s.list_payslips().unwrap()[0].clone();
         assert_eq!(first.id, id);
         first.month = "2026-03".into();
@@ -524,20 +524,20 @@ mod tests {
             s.finance_profile().unwrap().incomes[0].amount_cents,
             3_100_00
         );
-        // délier, puis relier : la ligne existante est reprise, pas dupliquée
+        // unlink, then relink: the existing line is reused, not duplicated
         s.link_salary_budget(me, false, today).unwrap();
         assert!(!s.finance_profile().unwrap().incomes[0].from_payslips);
         s.link_salary_budget(me, true, today).unwrap();
         let incomes = s.finance_profile().unwrap().incomes;
         assert_eq!(incomes.len(), 1);
         assert!(incomes[0].from_payslips);
-        // futur refusé
+        // future refused
         p.month = "2026-06".into();
         assert!(s.save_payslip(&p, today).is_err());
     }
 
     #[test]
-    fn file_a_verifier_persistante_et_sans_doublon() {
+    fn review_queue_persists_without_duplicates() {
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
         let today = d("2026-04-15");
@@ -575,13 +575,13 @@ mod tests {
             (r.added, r.already_queued, r.already_saved.len()),
             (2, 0, 1)
         );
-        // triés par mois, et retrouvés après « fermeture »
+        // sorted by month, and found again after "closing"
         let q = s.payslip_queue().unwrap();
         assert_eq!(
             q.iter().map(|x| x.file.as_str()).collect::<Vec<_>>(),
             ["b", "c"]
         );
-        // correction en cours gardée ; un réimport ne l'écrase pas et ne double rien
+        // correction in progress kept; a re-import neither overwrites it nor duplicates anything
         let mut q2 = q.clone();
         q2[0].draft.payslip.net_paid_cents = 2_100_00;
         s.set_payslip_queue(&q2).unwrap();
@@ -597,7 +597,7 @@ mod tests {
             .unwrap();
         assert_eq!((r.added, r.already_queued), (1, 2));
         assert_eq!(r.queue[0].draft.payslip.net_paid_cents, 2_100_00);
-        // un bulletin déjà enregistré n'est repris que sur demande
+        // an already saved payslip is only taken again on request
         let r = s
             .enqueue_payslips(vec![item("2026-01", "a")], true)
             .unwrap();
@@ -607,7 +607,7 @@ mod tests {
     }
 
     #[test]
-    fn import_enregistre_les_bulletins_complets() {
+    fn import_saves_complete_payslips() {
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
         let today = d("2026-04-15");
@@ -637,9 +637,9 @@ mod tests {
                 found: 5,
             },
         };
-        // Complet ; complet sans mutuelle (facultatif) ; sans impôt (indispensable
-        // depuis 2019) ; 2015 sans impôt ni net avant impôt (n'existaient pas) ;
-        // incohérent (net payé ≠ net avant impôt − impôt).
+        // Complete; complete without mutuelle/health insurance (optional); without tax (required
+        // since 2019); 2015 without tax or net before tax (they did not exist);
+        // inconsistent (net paid ≠ net before tax − tax).
         let no_health = Payslip {
             health_cents: None,
             ..full("2026-02")
@@ -691,13 +691,13 @@ mod tests {
         );
         assert!(r.queue[1].draft.notes[0].contains("l'impôt prélevé à la source"));
         assert_eq!(s.list_payslips().unwrap().len(), 3);
-        // Le budget suit les bulletins enregistrés d'un coup (une seule mise à jour)
-        // et un réimport ne double rien.
+        // The budget follows payslips saved in one go (a single update)
+        // and a re-import duplicates nothing.
         let r = s
             .import_payslips(vec![item(full("2026-01"), "a")], false, Some(today))
             .unwrap();
         assert_eq!((r.saved.len(), r.already_saved.len()), (0, 1));
-        // « Les vérifier quand même » : jamais enregistré sans vérification.
+        // "Les vérifier quand même" (review them anyway): never saved without review.
         let r = s
             .import_payslips(vec![item(full("2026-01"), "a")], true, Some(today))
             .unwrap();
@@ -705,7 +705,7 @@ mod tests {
     }
 
     #[test]
-    fn import_fait_confirmer_la_personne() {
+    fn import_asks_to_confirm_the_person() {
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
         let today = d("2026-04-15");
@@ -749,7 +749,7 @@ mod tests {
     }
 
     #[test]
-    fn epargne_salariale() {
+    fn employee_savings() {
         let s = Store::in_memory().unwrap();
         let lea = s
             .create_person(&NewPerson {

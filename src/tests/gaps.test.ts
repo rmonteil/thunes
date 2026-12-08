@@ -1,6 +1,6 @@
-// « À faire » : le tiroir range les échéances dans « Bientôt » (la plus proche
-// d'abord), les données manquantes dans « À compléter » par rubrique, filtre par
-// importance, range un point et suit sa passerelle vers la fiche du compte.
+// "À faire" (to-do): the drawer puts deadlines under "Bientôt" (soon; nearest
+// first), missing data under "À compléter" (to complete) by section, filters by
+// importance, dismisses an item and follows its link to the account sheet.
 import { flushSync, mount, tick, unmount } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
@@ -41,14 +41,14 @@ async function settle() {
   }
 }
 
-describe("À faire", () => {
-  it("regroupe, filtre, ignore et ouvre le bon champ", async () => {
+describe("to-do", () => {
+  it("groups, filters, dismisses and opens the right field", async () => {
     const target = document.createElement("div");
     document.body.appendChild(target);
     const c = mount(TodoPanel, { target, props: { handlers: { addAccount: () => {}, addProperty: () => {} } } });
     await settle();
     expect(target.textContent).toContain("70 %");
-    // Bientôt : les échéances, la plus proche d'abord, avec « C'est fait »
+    // Bientôt: deadlines, nearest first, with "C'est fait" (done)
     const soon = target.querySelector("#todo-bientot")!;
     const titles = [...soon.querySelectorAll("li b")].map((b) => b.textContent);
     expect(titles).toEqual(["Versement PER", "« PEA » aura 5 ans"]);
@@ -58,7 +58,7 @@ describe("À faire", () => {
     expect(headings.some((h) => h?.startsWith("Comptes et placements"))).toBe(true);
     expect(headings.some((h) => h?.startsWith("Famille et profil"))).toBe(true);
 
-    // filtre « Essentiel »
+    // "Essentiel" filter
     const essential = [...target.querySelectorAll<HTMLButtonElement>("[role=radio]")].find((b) => b.textContent?.includes("Essentiel"))!;
     essential.click();
     flushSync();
@@ -66,19 +66,19 @@ describe("À faire", () => {
     [...target.querySelectorAll<HTMLButtonElement>("[role=radio]")][0].click();
     flushSync();
 
-    // le statut du couple ne s'ignore pas
+    // the couple's status cannot be dismissed
     const unionRow = [...target.querySelectorAll("li")].find((li) => li.textContent?.includes("Ton statut avec Léa"))!;
     expect(unionRow.textContent).not.toContain("Ne me concerne pas");
     expect(unionRow.textContent).toContain("Préciser le statut");
 
-    // ignorer un point : il passe dans « Points ignorés »
+    // dismissing an item: it moves to "Points ignorés" (dismissed items)
     const homeRow = [...target.querySelectorAll("li")].find((li) => li.textContent?.includes("résidence principale"))!;
     [...homeRow.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Ne me concerne pas")!.click();
     await settle();
     expect(calls.some(([cmd, a]) => cmd === "dismiss_data_gap" && (a as { id: string }).id === "home")).toBe(true);
     expect(target.textContent).toContain("Ne me concernent pas (1)");
 
-    // passerelle : la fiche du compte s'ouvre sur le champ des frais
+    // link: the account sheet opens on the fees field
     nav.gapsOpen = true;
     const feeRow = [...target.querySelectorAll("li")].find((li) => li.textContent?.includes("Frais de"))!;
     [...feeRow.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Saisir les frais")!.click();

@@ -1,9 +1,9 @@
-//! Lecture des documents de bourse :
-//! - avis d'opéré BoursoBank (« OPERATION DE BOURSE », achat ou vente) ;
-//! - relevés de coupons BoursoBank (« COUPONS REMBOURSEMENTS », dividendes) ;
-//! - fichier CSV de positions (export d'un portefeuille : ISIN, quantité, prix de revient).
+//! Reading brokerage documents:
+//! - BoursoBank trade confirmations (avis d'opéré, « OPERATION DE BOURSE », buy or sell);
+//! - BoursoBank coupon statements (« COUPONS REMBOURSEMENTS », dividends);
+//! - positions CSV file (portfolio export: ISIN, quantity, cost price).
 //!
-//! Chaque document passe ensuite par l'aperçu : rien n'est enregistré sans vérification.
+//! Each document then goes through the preview: nothing is saved without review.
 
 use std::sync::OnceLock;
 
@@ -15,7 +15,7 @@ use super::{SecTx, TxKind, isin_valid};
 use crate::import::text::{self, find_amounts, parse_amount, parse_date};
 use crate::model::Cents;
 
-/// Ligne d'un fichier de positions.
+/// A line of a positions file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParsedLine {
     pub isin: String,
@@ -28,11 +28,12 @@ pub struct ParsedLine {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DocKind {
-    /// Avis d'opéré ou relevé de coupons.
+    /// Trade confirmation or coupon statement.
     Operations,
-    /// Positions d'un portefeuille à une date.
+    /// Positions of a portfolio at a given date.
     Positions,
-    Inconnu,
+    #[serde(rename = "inconnu")]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -41,9 +42,9 @@ pub struct ParsedDoc {
     pub kind: DocKind,
     pub txs: Vec<SecTx>,
     pub positions: Vec<ParsedLine>,
-    /// « PEA », « PEA-PME » ou « CTO » si le document le dit.
+    /// « PEA », « PEA-PME » or « CTO » if the document says so.
     pub envelope: Option<String>,
-    /// Date du document (positions).
+    /// Document date (positions).
     pub date: Option<NaiveDate>,
     pub notes: Vec<String>,
 }
@@ -52,7 +53,7 @@ impl ParsedDoc {
     fn empty(file: &str) -> Self {
         Self {
             file: file.into(),
-            kind: DocKind::Inconnu,
+            kind: DocKind::Unknown,
             txs: vec![],
             positions: vec![],
             envelope: None,
@@ -62,7 +63,7 @@ impl ParsedDoc {
     }
 }
 
-/// Lit un fichier (PDF ou CSV).
+/// Reads a file (PDF or CSV).
 pub fn parse_file(file: &str, bytes: &[u8]) -> ParsedDoc {
     let lower = file.to_ascii_lowercase();
     if lower.ends_with(".pdf") || bytes.starts_with(b"%PDF") {
@@ -81,7 +82,7 @@ pub fn parse_file(file: &str, bytes: &[u8]) -> ParsedDoc {
     }
     let content = text::decode(bytes);
     let doc = parse_positions_csv(file, &content);
-    if doc.kind == DocKind::Inconnu {
+    if doc.kind == DocKind::Unknown {
         parse_text(file, &content)
     } else {
         doc
@@ -114,7 +115,7 @@ fn envelope_in(text: &str) -> Option<String> {
     }
 }
 
-/// Avis d'opéré et relevés de coupons (texte du PDF).
+/// Trade confirmations and coupon statements (PDF text).
 pub fn parse_text(file: &str, text: &str) -> ParsedDoc {
     let mut doc = ParsedDoc::empty(file);
     doc.envelope = envelope_in(text);
@@ -138,7 +139,7 @@ pub fn parse_text(file: &str, text: &str) -> ParsedDoc {
         && (upper.contains("COURS EXÉCUTÉ") || upper.contains("COURS EXECUTE"))
     {
         doc.kind = DocKind::Operations;
-        // Un fichier peut regrouper plusieurs avis.
+        // A single file may contain several confirmations.
         static SPLIT: OnceLock<Regex> = OnceLock::new();
         let split = re(&SPLIT, r"(?i)op[ée]ration de bourse|avis d'op[ée]r[ée]");
         let starts: Vec<usize> = split.find_iter(text).map(|m| m.start()).collect();
@@ -149,7 +150,7 @@ pub fn parse_text(file: &str, text: &str) -> ParsedDoc {
                 Err(e) => doc.notes.push(e),
             }
         }
-        // Avis en deux pages : la même référence revient, on ne garde qu'une fois.
+        // Two-page confirmations: the same reference appears again, keep it only once.
         let mut seen = std::collections::HashSet::new();
         doc.txs.retain(|t| seen.insert(t.reference.clone()));
         return doc;
@@ -167,7 +168,7 @@ fn number(raw: &str) -> Option<f64> {
     s.parse::<f64>().ok().filter(|x| x.is_finite())
 }
 
-/// Un avis d'opéré : achat ou vente au comptant.
+/// A trade confirmation: cash buy or sell.
 fn trade(block: &str) -> Result<SecTx, String> {
     static ISIN: OnceLock<Regex> = OnceLock::new();
     static PRICE: OnceLock<Regex> = OnceLock::new();
@@ -196,7 +197,7 @@ fn trade(block: &str) -> Result<SecTx, String> {
     )
     .captures(block)
     .and_then(|c| number(&c[1]));
-    // « 29/05/2024 400 NOM DE LA VALEUR » : date d'exécution, quantité, nom.
+    // « 29/05/2024 400 NOM DE LA VALEUR »: execution date, quantity, name.
     let line_re = re(
         &LINE,
         r"(?m)^\s*(\d{2}/\d{2}/\d{4})\s+(\d+(?:,\d+)?)\s+(\S.*?)\s*$",
@@ -222,7 +223,7 @@ fn trade(block: &str) -> Result<SecTx, String> {
     let reference = re(&REF, r"(?i)r[ée]f[ée]rence\s*:\s*(\d{5,})")
         .captures(block)
         .map(|c| format!("ordre:{}", &c[1]));
-    // Montants : du premier « Montant … brut » à « Sous réserve » : premier = brut, dernier = net.
+    // Amounts: from the first « Montant … brut » to « Sous réserve »: first = gross, last = net.
     let lower = block.to_lowercase();
     let start = lower.find("montant").unwrap_or(0);
     let end = lower[start..]
@@ -278,7 +279,7 @@ fn euros(c: Cents) -> String {
     format!("{},{:02} €", c / 100, (c % 100).abs())
 }
 
-/// Lignes d'un relevé de coupons : « 15/02/2024 248 NOM (ISIN) brut … net ».
+/// Lines of a coupon statement: « 15/02/2024 248 NOM (ISIN) gross … net ».
 fn coupons(text: &str) -> Vec<SecTx> {
     static LINE: OnceLock<Regex> = OnceLock::new();
     let line_re = re(
@@ -321,7 +322,7 @@ fn coupons(text: &str) -> Vec<SecTx> {
     out
 }
 
-/// Fichier de positions (CSV) : colonnes reconnues en français ou en anglais.
+/// Positions file (CSV): columns recognized in French or English.
 pub fn parse_positions_csv(file: &str, content: &str) -> ParsedDoc {
     let mut doc = ParsedDoc::empty(file);
     let Some(header_line) = content.lines().find(|l| !l.trim().is_empty()) else {

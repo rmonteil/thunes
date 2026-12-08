@@ -1,6 +1,6 @@
-//! Largeurs des glyphes (millièmes de point) des polices standard Helvetica et
-//! Helvetica-Bold, dans le codage WinAnsi. Générées depuis les métriques AFM
-//! d'Adobe (Core 14) reprises par la crate pdf-extract.
+//! Glyph widths (thousandths of a point) of the standard Helvetica and
+//! Helvetica-Bold fonts, in the WinAnsi encoding. Generated from Adobe's AFM
+//! metrics (Core 14) as bundled in the pdf-extract crate.
 
 pub(super) const HELVETICA: [u16; 256] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,

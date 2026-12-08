@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Création ou modification d'une catégorie personnalisée : un nom et la
-  // catégorie de Thunes qui l'englobe (comme les groupes de Monarch ou Copilot).
+  // Create or edit a custom category: a name and the
+  // Thunes category that contains it (like groups in Monarch or Copilot).
   import { api, errorMessage, type CustomCategory } from "./api";
   import Help from "./Help.svelte";
   import { CUSTOM_CAT_HELP } from "./help";
@@ -14,7 +14,7 @@
     onClose,
   }: {
     initial?: CustomCategory | null;
-    /** Catégorie proposée pour une nouvelle catégorie. */
+    /** Suggested parent category for a new category. */
     parentKey?: string;
     onSaved: (c: CustomCategory) => void;
     onClose: () => void;
@@ -26,7 +26,7 @@
   let parent = $state(initial ? ruleValue(initial.parent) : parentKey);
   let busy = $state(false);
   let error = $state("");
-  /** Seules une dépense ou un revenu peuvent englober une catégorie à soi. */
+  /** Only an expense or an income category can contain a custom category. */
   const groups = RULE_GROUPS.slice(0, 2);
 
   async function save(e: Event) {

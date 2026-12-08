@@ -1,5 +1,5 @@
-// Mon impôt › Ma déclaration : groupes, consigne d'une phrase, cases cochées
-// enregistrées, total qui ne baisse pas quand on coche, mode « ordre de la déclaration ».
+// Mon impôt › Ma déclaration (My tax › My tax return): groups, one-sentence instruction, checked
+// boxes saved, total that doesn't drop when checking, "ordre de la déclaration" (form order) mode.
 import { mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -43,7 +43,7 @@ const flush = async () => {
   }
 };
 
-describe("Ma déclaration", () => {
+describe("my tax return", () => {
   let target: HTMLElement;
   let app: ReturnType<typeof mount> | undefined;
   beforeEach(() => {
@@ -56,7 +56,7 @@ describe("Ma déclaration", () => {
     target.remove();
   });
 
-  it("résume, groupe et dit quoi faire en une phrase", async () => {
+  it("summarizes, groups and says what to do in one sentence", async () => {
     app = mount(DeclarationGuide, { target, props: { scope: { persons: [], categories: [] } } });
     await flush();
     const text = (target.textContent ?? "").replace(/\s+/g, " ");
@@ -69,14 +69,14 @@ describe("Ma déclaration", () => {
     expect(text).toContain("Case 8UU à cocher");
     expect(text).toContain("pour toi, même sans impôt");
     expect(text).toContain("À regarder si ça te concerne");
-    // « À vérifier » est replié par défaut, le détail n'apparaît qu'au clic.
+    // "À vérifier" (to check) is collapsed by default, the detail only appears on click.
     expect(text).not.toContain("Vérifie la case 1AJ.");
     expect(text).not.toContain("Précision longue");
-    // Pas de case à cocher pour une simple question.
+    // No checkbox for a mere question.
     expect(target.querySelectorAll('[data-group="regarder"] input[type="checkbox"]').length).toBe(0);
   });
 
-  it("enregistre une case cochée sans faire baisser le total", async () => {
+  it("saves a checked box without lowering the total", async () => {
     app = mount(DeclarationGuide, { target, props: { scope: { persons: [], categories: [] } } });
     await flush();
     const box = target.querySelector<HTMLInputElement>('#decl-per input[type="checkbox"]')!;
@@ -89,7 +89,7 @@ describe("Ma déclaration", () => {
     expect(text).toContain("1 sur 6 faite");
   });
 
-  it("suit l'ordre de la déclaration en ligne, rubriques à cocher d'abord", async () => {
+  it("follows the online tax return order, sections to tick first", async () => {
     app = mount(DeclarationGuide, { target, props: { scope: { persons: [], categories: [] } } });
     await flush();
     const seg = [...target.querySelectorAll("button, [role=radio]")].find((b) => b.textContent?.includes("Dans l'ordre de la déclaration")) as HTMLElement;
@@ -103,7 +103,7 @@ describe("Ma déclaration", () => {
     expect(titles.indexOf("Comptes crypto à l'étranger")).toBeGreaterThan(titles.indexOf("Emploi à domicile"));
   });
 
-  it("retire une opération d'une ligne, la déplace ou annule la correction", async () => {
+  it("removes a transaction from a line, moves it or undoes the correction", async () => {
     app = mount(DeclarationGuide, { target, props: { scope: { persons: [], categories: [] } } });
     await flush();
     const row = target.querySelector<HTMLElement>("#decl-syndicat")!;
@@ -111,7 +111,7 @@ describe("Ma déclaration", () => {
     show.click();
     await flush();
     expect(row.textContent).toContain("PRLV SEPA CFDT COTISATION");
-    // La ligne « Cotisations syndicales » ne se propose pas elle-même, ni la pension reçue (un crédit).
+    // The "Cotisations syndicales" (union dues) line does not offer itself, nor alimony received (a credit).
     const options = [...row.querySelectorAll("option")].map((o) => o.value);
     expect(options).toContain("dons");
     expect(options).not.toContain("syndicat");
@@ -119,10 +119,10 @@ describe("Ma déclaration", () => {
     [...row.querySelectorAll("button")].find((b) => b.textContent === "Retirer de cette ligne")!.click();
     await flush();
     expect(calls.find((c) => c.cmd === "declaration_set_op")?.args).toEqual({ id: 7, bucket: "aucune" });
-    // Le guide est relu après la correction.
+    // The guide is reloaded after the correction.
     expect(calls.filter((c) => c.cmd === "declaration_guide").length).toBe(2);
 
-    // En bas : l'opération corrigée, avec « Annuler ».
+    // At the bottom: the corrected transaction, with "Annuler" (undo).
     const box = target.querySelector<HTMLElement>(".corrections")!;
     [...box.querySelectorAll("button")].find((b) => b.textContent === "Afficher")!.click();
     await flush();

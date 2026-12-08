@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Budget : vue d'ensemble (flux, budget prévu, solde prévu), bilan du mois, opérations, opérations permanentes, compte commun.
-  // Les revenus (salaire, factures, impôt, revenus du patrimoine) ont leur section.
+  // Budget: overview (flows, planned budget, projected balance), month summary, transactions, standing orders, joint account.
+  // Income (salary, invoices, tax, investment income) has its own section.
   import type { Account, Person, Scope } from "./api";
   import CashFlow from "./CashFlow.svelte";
   import Recap from "./Recap.svelte";

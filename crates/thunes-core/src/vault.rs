@@ -1,9 +1,9 @@
-//! Coffre chiffré : une base SQLCipher dont la clé est dérivée du mot de passe
-//! maître par Argon2id. Le mot de passe n'est jamais stocké.
+//! Encrypted vault: a SQLCipher database whose key is derived from the master
+//! password with Argon2id. The password is never stored.
 //!
-//! Fichiers dans le dossier de données :
-//! - `thunes.db`   : base SQLite chiffrée (AES-256, SQLCipher 4)
-//! - `thunes.salt` : sel aléatoire de 16 octets pour Argon2id (non secret)
+//! Files in the data folder:
+//! - `thunes.db`   : encrypted SQLite database (AES-256, SQLCipher 4)
+//! - `thunes.salt` : random 16-byte salt for Argon2id (not secret)
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,9 +18,9 @@ pub const MIN_PASSWORD_LEN: usize = 8;
 const SALT_LEN: usize = 16;
 const KEY_LEN: usize = 32;
 
-/// Paramètres Argon2id : 64 Mio, 3 passes. ~0,3 s sur une machine récente.
+/// Argon2id parameters: 64 MiB, 3 passes. ~0.3 s on a recent machine.
 fn kdf() -> Argon2<'static> {
-    let params = Params::new(64 * 1024, 3, 1, Some(KEY_LEN)).expect("paramètres Argon2 valides");
+    let params = Params::new(64 * 1024, 3, 1, Some(KEY_LEN)).expect("valid Argon2 parameters");
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
 }
 
@@ -48,18 +48,18 @@ fn derive_key(password: &str, salt: &[u8]) -> Result<Zeroizing<String>> {
     kdf()
         .hash_password_into(password.as_bytes(), salt, key.as_mut())
         .map_err(|e| Error::Crypto(e.to_string()))?;
-    // Format « clé brute » de SQLCipher : x'<64 hex>'
+    // SQLCipher "raw key" format: x'<64 hex>'
     Ok(Zeroizing::new(format!("x'{}'", hex::encode(key.as_ref()))))
 }
 
 fn apply_key(conn: &Connection, key: &str) -> Result<()> {
-    // Un mauvais mot de passe est un cas normal : pas de log SQLCipher sur stderr.
+    // A wrong password is a normal case: no SQLCipher log on stderr.
     conn.pragma_update(None, "cipher_log_level", "NONE")?;
     conn.pragma_update(None, "key", key)?;
     Ok(())
 }
 
-/// Vérifie que la clé ouvre bien la base (SQLCipher ne le dit qu'à la première lecture).
+/// Checks that the key actually opens the database (SQLCipher only tells on the first read).
 fn check_key(conn: &Connection) -> Result<()> {
     match conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
         r.get::<_, i64>(0)
@@ -74,17 +74,17 @@ fn check_key(conn: &Connection) -> Result<()> {
     }
 }
 
-/// Clé SQLCipher dérivée du mot de passe (format « clé brute »), gardée en mémoire
-/// tant que le coffre est ouvert pour ouvrir des connexions de lecture en plus
-/// sans refaire la dérivation Argon2id. Effacée de la mémoire à la fermeture.
+/// SQLCipher key derived from the password ("raw key" format), kept in memory
+/// while the vault is open to open additional read connections
+/// without redoing the Argon2id derivation. Wiped from memory on close.
 pub type Key = Zeroizing<String>;
 
-/// Crée un nouveau coffre vide protégé par `password`.
+/// Creates a new empty vault protected by `password`.
 pub fn create(paths: &VaultPaths, password: &str) -> Result<Connection> {
     create_keyed(paths, password).map(|(c, _)| c)
 }
 
-/// Comme `create`, en rendant aussi la clé.
+/// Like `create`, also returning the key.
 pub fn create_keyed(paths: &VaultPaths, password: &str) -> Result<(Connection, Key)> {
     if password.chars().count() < MIN_PASSWORD_LEN {
         return Err(Error::PasswordTooShort(MIN_PASSWORD_LEN));
@@ -108,12 +108,12 @@ pub fn create_keyed(paths: &VaultPaths, password: &str) -> Result<(Connection, K
     Ok((conn, key))
 }
 
-/// Ouvre un coffre existant.
+/// Opens an existing vault.
 pub fn open(paths: &VaultPaths, password: &str) -> Result<Connection> {
     open_keyed(paths, password).map(|(c, _)| c)
 }
 
-/// Comme `open`, en rendant aussi la clé.
+/// Like `open`, also returning the key.
 pub fn open_keyed(paths: &VaultPaths, password: &str) -> Result<(Connection, Key)> {
     if !paths.exists() {
         return Err(Error::VaultMissing);
@@ -129,9 +129,9 @@ pub fn open_keyed(paths: &VaultPaths, password: &str) -> Result<(Connection, Key
     Ok((conn, key))
 }
 
-/// Connexion de lecture en plus sur un coffre déjà ouvert (clé déjà dérivée) :
-/// les écrans lisent en parallèle au lieu d'attendre chacun leur tour.
-/// `query_only` interdit toute écriture par cette connexion.
+/// Additional read connection on an already open vault (key already derived):
+/// screens read in parallel instead of each waiting their turn.
+/// `query_only` forbids any write through this connection.
 pub fn open_reader(db: &Path, key: &str) -> Result<Connection> {
     let conn = Connection::open(db)?;
     apply_key(&conn, key)?;
@@ -140,13 +140,13 @@ pub fn open_reader(db: &Path, key: &str) -> Result<Connection> {
     Ok(conn)
 }
 
-/// En-tête d'un fichier de sauvegarde `.thunes` : sel puis base chiffrée.
+/// Header of a `.thunes` backup file: salt, then encrypted database.
 const BACKUP_MAGIC: &[u8; 10] = b"THUNESBK1\n";
 
-/// Copie chiffrée du coffre en un seul fichier : il s'ouvre avec le même mot de passe.
-/// La base reste chiffrée de bout en bout ; seul le sel (non secret) l'accompagne.
+/// Encrypted copy of the vault in a single file: it opens with the same password.
+/// The database stays encrypted end to end; only the (non-secret) salt goes with it.
 pub fn backup_bytes(conn: &Connection, paths: &VaultPaths) -> Result<Vec<u8>> {
-    // Tout ce qui est encore dans le journal WAL passe dans le fichier principal.
+    // Everything still in the WAL journal goes into the main file.
     conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
     let salt = fs::read(&paths.salt)?;
     let db = fs::read(&paths.db)?;
@@ -157,8 +157,8 @@ pub fn backup_bytes(conn: &Connection, paths: &VaultPaths) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Restaure une sauvegarde après avoir vérifié qu'elle s'ouvre avec `password`.
-/// Un coffre existant est conservé à côté (`thunes.db.avant-restauration`).
+/// Restores a backup after checking that it opens with `password`.
+/// An existing vault is kept alongside (`thunes.db.avant-restauration`).
 pub fn restore_backup(paths: &VaultPaths, bytes: &[u8], password: &str) -> Result<()> {
     let body = bytes
         .strip_prefix(BACKUP_MAGIC.as_slice())
@@ -175,7 +175,7 @@ pub fn restore_backup(paths: &VaultPaths, bytes: &[u8], password: &str) -> Resul
     };
     fs::write(&staging.db, db)?;
     fs::write(&staging.salt, salt)?;
-    // Vérification : le mot de passe ouvre bien la sauvegarde.
+    // Check: the password does open the backup.
     if let Err(e) = open(&staging, password) {
         let _ = fs::remove_file(&staging.db);
         let _ = fs::remove_file(&staging.salt);
@@ -197,9 +197,9 @@ pub fn restore_backup(paths: &VaultPaths, bytes: &[u8], password: &str) -> Resul
     Ok(())
 }
 
-/// Prépare le changement de mot de passe : vérifie l'ancien, puis écrit une copie
-/// de la base chiffrée avec la nouvelle clé (`thunes.db.nouveau` + `thunes.salt.nouveau`).
-/// La connexion doit ensuite être fermée avant `finish_rekey`.
+/// Prepares the password change: checks the old one, then writes a copy
+/// of the database encrypted with the new key (`thunes.db.nouveau` + `thunes.salt.nouveau`).
+/// The connection must then be closed before `finish_rekey`.
 pub fn prepare_rekey(conn: &Connection, paths: &VaultPaths, old: &str, new: &str) -> Result<()> {
     if new.chars().count() < MIN_PASSWORD_LEN {
         return Err(Error::PasswordTooShort(MIN_PASSWORD_LEN));
@@ -227,7 +227,7 @@ pub fn prepare_rekey(conn: &Connection, paths: &VaultPaths, old: &str, new: &str
     Ok(())
 }
 
-/// Remplace le coffre par la copie re-chiffrée (connexion fermée).
+/// Replaces the vault with the re-encrypted copy (connection closed).
 pub fn finish_rekey(paths: &VaultPaths) -> Result<()> {
     let staged = rekey_paths(paths);
     if !staged.db.exists() || !staged.salt.exists() {

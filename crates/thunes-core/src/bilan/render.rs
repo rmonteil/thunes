@@ -1,28 +1,28 @@
-//! Mise en page du bilan patrimonial.
+//! Layout of the wealth report (bilan patrimonial).
 
 use super::pdf::{ACCENT, Col, Doc, Font, INK, MARGIN, MUTED, Rgb, Row, fmt_pct1};
 use super::{Bilan, ValueOrigin};
 use crate::dossier::{date_fr, euros};
 use crate::model::Cents;
 
-/// Couleurs des catégories, dans l'ordre fixe de l'application (thème clair).
+/// Category colors, in the app's fixed order (light theme).
 const SERIES: [u32; 8] = [
     0x257de0, 0xf47230, 0x00b894, 0xf2a600, 0xee7fac, 0x008a17, 0x6a4ce2, 0x6b7280,
 ];
-/// Couleurs des personnes (répartition par personne).
+/// Person colors (breakdown by person).
 const PEOPLE: [u32; 6] = [0x257de0, 0xee7fac, 0x00b894, 0xf2a600, 0x6a4ce2, 0xf47230];
 
-/// Barème de l'usufruit (article 669 du CGI) : même source que l'aide de l'app
-/// (`demembrement` dans sources.ts, BOFiP).
+/// Usufruit scale (article 669 of the CGI): same source as the app's help
+/// (`demembrement` in sources.ts, BOFiP).
 pub const ART_669_URL: &str = "https://bofip.impots.gouv.fr/bofip/2323-PGP.html/identifiant=BOI-ENR-DMTG-10-40-10-50-20131223";
-/// Données « Demandes de valeurs foncières » (DGFiP) sur data.gouv.fr.
+/// "Demandes de valeurs foncières" (DVF) data (DGFiP) on data.gouv.fr.
 pub const DVF_URL: &str = "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/";
 
 fn color(i: usize) -> Rgb {
     Rgb::hex(SERIES[i % SERIES.len()])
 }
 
-/// Montant à l'euro près : « 12 346 € ».
+/// Amount rounded to the euro: "12 346 €".
 fn e0(c: Cents) -> String {
     let rounded = (c as f64 / 100.0).round() as Cents * 100;
     euros(rounded)
@@ -32,7 +32,7 @@ fn signed(c: Cents) -> String {
     if c > 0 { format!("+{}", e0(c)) } else { e0(c) }
 }
 
-/// Graduation de la courbe : « 250 k€ », « 1,2 M€ ».
+/// Chart gridline label: "250 k€", "1,2 M€".
 fn compact(euros_value: f64) -> String {
     let a = euros_value.abs();
     let sign = if euros_value < 0.0 { "−" } else { "" };
@@ -62,12 +62,12 @@ fn value_cell(value: Cents, date: Option<chrono::NaiveDate>, origin: ValueOrigin
     }
 }
 
-/// Le fichier PDF du bilan.
+/// The report's PDF file.
 pub fn render_pdf(b: &Bilan) -> Vec<u8> {
     let mut d = Doc::new();
     let s = b.options.sections;
-    // Une colonne « Retenu » seulement si une quote-part ou un démembrement
-    // fait différer la valeur retenue de la valeur du compte entier.
+    // A "Retenu" (counted) column only if a share or a démembrement
+    // makes the counted value differ from the value of the whole account.
     let partial = b
         .properties
         .iter()
@@ -78,7 +78,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
             .any(|r| r.counted_cents != r.value_cents)
         || b.debts.iter().any(|r| r.counted_cents != r.remaining_cents);
 
-    // ------------------------------------------------------------ en-tête
+    // ------------------------------------------------------------ header
     let y = d.y();
     d.text(
         MARGIN,
@@ -147,7 +147,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
     );
     d.gap(4.0);
 
-    // ------------------------------------------------------------ répartition
+    // ------------------------------------------------------------ allocation
     if !b.by_category.is_empty() {
         d.section("Répartition de l'actif brut", 60.0);
         let parts: Vec<_> = b
@@ -191,7 +191,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
         d.line_chart(&pts, compact);
     }
 
-    // ------------------------------------------------------------ famille
+    // ------------------------------------------------------------ family
     if let Some(f) = b.family.as_ref().filter(|_| s.family) {
         d.section("Situation familiale", 60.0);
         if let Some(u) = &f.union {
@@ -234,7 +234,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
         );
     }
 
-    // ------------------------------------------------------------ actif
+    // ------------------------------------------------------------ assets
     d.section("Actif", 80.0);
     let re_total: Cents = b.properties.iter().map(|p| p.counted_cents).sum();
     d.subtitle(
@@ -388,7 +388,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
         }
     }
 
-    // ------------------------------------------------------------ passif
+    // ------------------------------------------------------------ liabilities
     d.section("Passif", 60.0);
     if b.debts.is_empty() {
         d.none("Néant : aucun crédit ni dette en cours.");
@@ -446,7 +446,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
         d.table(&cols, &rows);
     }
 
-    // ------------------------------------------------------------ revenus
+    // ------------------------------------------------------------ income
     if let Some(bu) = b.budget.as_ref().filter(|_| s.budget) {
         d.section("Revenus, charges et endettement", 80.0);
         let mut facts = vec![
@@ -525,7 +525,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                 .contracts
                 .iter()
                 .map(|c| {
-                    let benef = if !c.beneficiaries.is_empty() {
+                    let beneficiaries = if !c.beneficiaries.is_empty() {
                         c.beneficiaries.join("\n")
                     } else if !c.clause_text.trim().is_empty() {
                         c.clause_text.trim().to_string()
@@ -538,7 +538,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                             format!("{}\n{} · {}", c.name, c.insurer, c.kind),
                             c.insured.clone(),
                             c.value_cents.map(e0).unwrap_or_default(),
-                            benef,
+                            beneficiaries,
                         ])
                     }
                 })
@@ -583,7 +583,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
         }
     }
 
-    // ------------------------------------------------------------ méthode
+    // ------------------------------------------------------------ method
     d.section("Méthode et sources", 60.0);
     d.bullet(
         &format!("Valeurs au {} telles qu'enregistrées dans Thunes. Ce document est déclaratif : il n'est pas certifié par les établissements, qui peuvent fournir leurs propres relevés ou attestations.", date_fr(b.as_of)),
@@ -619,7 +619,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
     d.finish("Bilan patrimonial", &b.author, &footer, b.as_of)
 }
 
-/// Nombre à `n` décimales avec virgule et espaces de milliers.
+/// Number with `n` decimals, decimal comma and thousands-separator spaces.
 fn fmt_dec(v: f64, n: usize) -> String {
     let s = format!("{:.*}", n, v.abs());
     let (int, frac) = s
@@ -640,7 +640,7 @@ fn fmt_dec(v: f64, n: usize) -> String {
     }
 }
 
-/// Quantité de titres : entière si possible, sinon jusqu'à 4 décimales.
+/// Number of shares: whole if possible, otherwise up to 4 decimals.
 fn fmt_qty(q: f64) -> String {
     if (q - q.round()).abs() < 1e-9 {
         fmt_dec(q, 0)
