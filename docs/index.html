@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thunes · ton patrimoine, chez toi et nulle part ailleurs</title>
+  <meta name="description" content="Thunes suit tes comptes, livrets, PEA, assurances vie, crypto et biens immobiliers, et t'aide à préparer demain. Gratuit, sans compte, et tes données restent chiffrées sur ton ordinateur.">
+  <link rel="canonical" href="https://thunes.robinmonteil.fr/">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#1f6fd6">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:title" content="Thunes · ton patrimoine, chez toi et nulle part ailleurs">
+  <meta property="og:description" content="Comptes, livrets, PEA, assurance vie, crypto, immobilier, budget et projections. Gratuit, sans compte, 100 % sur ton ordinateur.">
+  <meta property="og:url" content="https://thunes.robinmonteil.fr/">
+  <meta property="og:image" content="https://thunes.robinmonteil.fr/images/apercu.jpg">
+  <link rel="stylesheet" href="style.css">
+  <script src="download.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#contenu">Aller au contenu</a>
+
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="#" aria-label="Thunes, retour en haut">
+        <img src="logo.svg" alt="" width="36" height="36">
+        <span>Thunes</span>
+      </a>
+      <nav aria-label="Navigation principale">
+        <ul>
+          <li><a href="#fonctions">Ce que fait Thunes</a></li>
+          <li><a href="#securite">Sécurité</a></li>
+          <li><a href="#questions">Questions</a></li>
+          <li><a class="btn btn-small" href="#telecharger">Télécharger</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="contenu">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="wrap hero-in">
+        <div class="hero-text">
+          <p class="eyebrow">Gratuit · sans compte · sans publicité</p>
+          <h1>Tout ton argent au même endroit.<br><span class="grad">Et rien que chez toi.</span></h1>
+          <p class="lead">
+            Livret A, compte courant, PEA, assurance vie, crypto, maison, crédit…
+            Thunes rassemble tout, t'explique chaque chiffre avec des mots simples
+            et t'aide à préparer la suite. Tes données ne quittent jamais ton ordinateur.
+          </p>
+          <div class="cta">
+            <a class="btn btn-big" id="hero-download" href="#telecharger">Télécharger Thunes</a>
+            <a class="btn btn-ghost btn-big" href="#fonctions">Voir ce qu'il sait faire</a>
+          </div>
+          <p class="small muted" id="hero-note">Application pour ordinateur : Ubuntu, Mac et Windows. Une démo toute prête permet d'essayer sans rien saisir.</p>
+        </div>
+        <figure class="shot shot-hero">
+          <div class="window" aria-hidden="true"><i></i><i></i><i></i></div>
+          <img src="images/accueil.webp" width="1280" height="800"
+               alt="L'accueil de Thunes : patrimoine net, épargne du mois, prochaine échéance et liste des choses à faire.">
+        </figure>
+      </div>
+    </section>
+
+    <!-- Trust strip -->
+    <section class="trust" aria-label="En bref">
+      <ul class="wrap trust-in">
+        <li><span class="ic" aria-hidden="true">🏠</span><strong>100 % sur ton ordinateur</strong><span>aucun serveur, aucun cloud</span></li>
+        <li><span class="ic" aria-hidden="true">🔒</span><strong>Chiffré</strong><span>AES-256, comme les banques</span></li>
+        <li><span class="ic" aria-hidden="true">🙅</span><strong>Sans compte</strong><span>ni e-mail, ni abonnement</span></li>
+        <li><span class="ic" aria-hidden="true">👀</span><strong>Code ouvert</strong><span>chacun peut le vérifier</span></li>
+      </ul>
+    </section>
+
+    <!-- For everyone -->
+    <section class="section" id="pour-tous" aria-labelledby="pour-tous-titre">
+      <div class="wrap">
+        <h2 id="pour-tous-titre">Pensé pour tout le monde, pas pour les experts</h2>
+        <p class="intro">Pas besoin de savoir ce qu'est une « TMI » ou un « démembrement » : Thunes parle comme toi, et t'explique le reste quand tu en as besoin.</p>
+        <div class="cards cards-3">
+          <article class="card">
+            <span class="ic-big" aria-hidden="true">💬</span>
+            <h3>Une aide sur chaque champ</h3>
+            <p>Un petit « ? » à côté de chaque case explique quoi mettre et où le trouver. Les chiffres officiels (plafonds, taux, barèmes) renvoient vers leur source : impots.gouv, service-public…</p>
+          </article>
+          <article class="card">
+            <span class="ic-big" aria-hidden="true">📄</span>
+            <h3>Tu glisses, il lit</h3>
+            <p>Dépose tes relevés de banque, bulletins de salaire ou avis d'impôt (PDF, même scannés) : Thunes les lit et te montre ce qu'il a compris <em>avant</em> d'enregistrer quoi que ce soit.</p>
+          </article>
+          <article class="card">
+            <span class="ic-big" aria-hidden="true">✅</span>
+            <h3>Il te dit quoi faire</h3>
+            <p>La liste « À faire » te rappelle l'essentiel : une sauvegarde à faire, un plafond qui approche, une info qui manque. Chaque point t'emmène directement au bon écran.</p>
+          </article>
+          <article class="card">
+            <span class="ic-big" aria-hidden="true">🧪</span>
+            <h3>Une démo pour essayer</h3>
+            <p>Un foyer fictif complet s'ouvre en un clic : tu découvres tout sans saisir le moindre chiffre, puis tu crées ton propre coffre quand tu es prêt.</p>
+          </article>
+          <article class="card">
+            <span class="ic-big" aria-hidden="true">🙈</span>
+            <h3>Mode discret</h3>
+            <p>Quelqu'un regarde par-dessus ton épaule ? Un clic sur l'œil masque tous les montants, partout dans l'application.</p>
+          </article>
+          <article class="card">
+            <span class="ic-big" aria-hidden="true">👨‍👩‍👧</span>
+            <h3>Toute la famille</h3>
+            <p>Seul, en couple, avec enfants ou parents : chaque compte a ses titulaires, et tu filtres d'un clic ce qui est à toi, à ton conjoint ou au foyer.</p>
+          </article>
+        </div>
+        <div class="personas" role="list" aria-label="Pour qui ?">
+          <p role="listitem"><strong>Tu débutes ?</strong> Thunes te montre où part ton argent et combien mettre de côté.</p>
+          <p role="listitem"><strong>Salarié ?</strong> Bulletins de paie, impôt, plan d'épargne retraite : il calcule ce que tu gagnes vraiment.</p>
+          <p role="listitem"><strong>Indépendant ?</strong> Factures, URSSAF, seuils micro-entreprise et TVA suivis pour toi.</p>
+          <p role="listitem"><strong>Tu penses à tes proches ?</strong> Assurances vie, donations, succession, et un dossier chiffré à leur laisser.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section class="section alt" id="fonctions" aria-labelledby="fonctions-titre">
+      <div class="wrap">
+        <h2 id="fonctions-titre">Ce que fait Thunes</h2>
+        <p class="intro">Le meilleur des applications de patrimoine, sans rien envoyer sur Internet.</p>
+
+        <div class="feature">
+          <div class="feature-text">
+            <h3>Ton patrimoine, d'un coup d'œil</h3>
+            <p>Comptes courants, livrets, PEA et comptes-titres (ligne par ligne, avec les cours du jour), assurances vie, PER, crypto, immobilier et crédits : tout est additionné et suivi dans le temps.</p>
+            <ul class="checks">
+              <li>Évolution sur 1 mois, 1 an ou depuis le début</li>
+              <li>Répartition par type de placement ou par personne</li>
+              <li>Performance réelle, frais et plus-values</li>
+              <li>Bilan patrimonial en PDF pour ton banquier ou ton notaire</li>
+            </ul>
+          </div>
+          <figure class="shot">
+            <img src="images/patrimoine.webp" width="1280" height="800" loading="lazy"
+                 alt="La vue d'ensemble du patrimoine : valeur nette, courbe d'évolution sur un an et répartition par type de placement.">
+          </figure>
+        </div>
+
+        <div class="feature reverse">
+          <div class="feature-text">
+            <h3>Ton budget, sans effort</h3>
+            <p>Les opérations de tes relevés sont classées automatiquement. Tu vois où part ton argent, ce qui reste vraiment disponible et ce qui arrive d'ici la fin du mois.</p>
+            <ul class="checks">
+              <li>Catégories automatiques, que tu peux corriger d'un clic</li>
+              <li>Bilan de chaque mois comparé au précédent</li>
+              <li>Solde prévu et alerte avant un découvert</li>
+              <li>Compte commun : qui a mis combien</li>
+            </ul>
+          </div>
+          <figure class="shot">
+            <img src="images/budget.webp" width="1280" height="800" loading="lazy"
+                 alt="Le budget : solde prévu jusqu'à la fin du mois, vrai disponible, revenus, dépenses et épargne.">
+          </figure>
+        </div>
+
+        <div class="feature">
+          <div class="feature-text">
+            <h3>Préparer demain</h3>
+            <p>Combien auras-tu dans 10 ans ? Peux-tu acheter, partir plus tôt à la retraite ? Thunes compare plusieurs scénarios et te propose un ordre d'épargne adapté à ta situation.</p>
+            <ul class="checks">
+              <li>Projections prudentes, médianes ou optimistes</li>
+              <li>Projets d'épargne : voyage, voiture, apport…</li>
+              <li>Retraite, indépendance financière, capacité d'emprunt</li>
+            </ul>
+          </div>
+          <figure class="shot">
+            <img src="images/projections.webp" width="1280" height="800" loading="lazy"
+                 alt="Les projections : patrimoine estimé dans 20 ans, avec une fourchette prudente à optimiste.">
+          </figure>
+        </div>
+
+        <div class="feature reverse">
+          <div class="feature-text">
+            <h3>Impôts et transmission, enfin clairs</h3>
+            <p>Thunes estime ton impôt, te guide case par case pour ta déclaration et te montre ce que recevraient tes proches. Les règles et barèmes sont vérifiés sur les sites officiels.</p>
+            <ul class="checks">
+              <li>Cases à ne pas oublier, et celles qui font gagner</li>
+              <li>Conseil PER chiffré avec ta vraie tranche d'impôt</li>
+              <li>Clauses bénéficiaires, donations, succession</li>
+            </ul>
+          </div>
+          <figure class="shot">
+            <img src="images/impot.webp" width="1280" height="800" loading="lazy"
+                 alt="L'écran « Mon impôt » : impôt estimé, tranche, plafond PER restant et cases de la déclaration à remplir.">
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security -->
+    <section class="section security" id="securite" aria-labelledby="securite-titre">
+      <div class="wrap">
+        <h2 id="securite-titre">Tes données sont à toi. Point.</h2>
+        <p class="intro">La plupart des applications de patrimoine gardent tes comptes sur leurs serveurs. Thunes, non : il n'y a pas de serveur Thunes.</p>
+        <div class="cards cards-2">
+          <article class="card">
+            <h3>🏠 Tout reste sur ton ordinateur</h3>
+            <p>Tes comptes, opérations et documents sont enregistrés dans un fichier sur ta machine. Personne d'autre ne les voit : ni nous, ni un annonceur, ni un partenaire.</p>
+          </article>
+          <article class="card">
+            <h3>🔒 Chiffré avec ton mot de passe</h3>
+            <p>Ce fichier est chiffré (SQLCipher, AES-256). La clé est tirée de ton mot de passe (Argon2id) : sans lui, le fichier est illisible, même si quelqu'un vole ton ordinateur.</p>
+          </article>
+          <article class="card">
+            <h3>🙅 Ni compte, ni pistage</h3>
+            <p>Pas d'inscription, pas d'adresse e-mail, pas de publicité, pas de mesure d'audience. Thunes est gratuit et n'a rien à vendre.</p>
+          </article>
+          <article class="card">
+            <h3>💾 Tes sauvegardes, où tu veux</h3>
+            <p>Une copie chiffrée en deux secondes, à ranger sur une clé USB ou ton cloud. Nouvel ordinateur ? Tu la restaures et tu retrouves tout.</p>
+          </article>
+          <article class="card">
+            <h3>🌐 Internet seulement si tu le choisis</h3>
+            <p>Thunes ne va en ligne que pour ce que tu actives : cours de bourse, taux de change de la Banque centrale européenne, synchronisation de ta banque ou de ta plateforme crypto, mises à jour. Il récupère des infos, il n'envoie pas les tiennes.</p>
+          </article>
+          <article class="card">
+            <h3>👀 Code ouvert</h3>
+            <p>Tout le code de Thunes est public, sous licence MIT. N'importe qui peut lire comment il fonctionne et vérifier qu'il fait ce qu'il dit.
+              <a href="https://github.com/rmonteil/thunes">Voir le code sur GitHub</a>.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download -->
+    <section class="section alt" id="telecharger" aria-labelledby="telecharger-titre">
+      <div class="wrap">
+        <h2 id="telecharger-titre">Télécharger Thunes</h2>
+        <p class="intro">Gratuit. <span id="version-label">Dernière version</span>. Ensuite, Thunes se met à jour tout seul.</p>
+        <div class="cards cards-3 downloads">
+          <article class="card dl" data-os="linux">
+            <h3>Ubuntu / Debian</h3>
+            <p class="muted">Ubuntu 24.04 ou plus récent, 64 bits</p>
+            <a class="btn" data-asset="deb" href="https://github.com/rmonteil/thunes/releases/latest">Télécharger le .deb</a>
+            <details>
+              <summary>Comment l'installer ?</summary>
+              <ol>
+                <li>Ouvre un terminal dans ton dossier Téléchargements (clic droit › Ouvrir dans un terminal).</li>
+                <li>Tape : <code>sudo apt install ./Thunes_*_amd64.deb</code> puis ton mot de passe.</li>
+                <li>Thunes apparaît dans tes applications.</li>
+              </ol>
+            </details>
+          </article>
+          <article class="card dl" data-os="mac">
+            <h3>Mac</h3>
+            <p class="muted">Processeur Apple (M1 et suivants) ou Intel</p>
+            <a class="btn" data-asset="dmg" href="https://github.com/rmonteil/thunes/releases/latest">Télécharger le .dmg</a>
+            <details>
+              <summary>Mac dit qu'il ne peut pas l'ouvrir ?</summary>
+              <p>Thunes n'est pas encore signé par Apple (c'est payant), d'où un avertissement la première fois seulement :</p>
+              <ol>
+                <li>Ouvre le .dmg et glisse Thunes dans Applications.</li>
+                <li>Ouvre Thunes, puis ferme le message qui dit qu'il ne peut pas être vérifié.</li>
+                <li>Va dans <strong>Réglages Système › Confidentialité et sécurité</strong>, descends et clique sur <strong>Ouvrir quand même</strong>.</li>
+              </ol>
+              <p class="small">Sur un macOS plus ancien, un <strong>clic droit sur Thunes › Ouvrir</strong> suffit. Si macOS dit que l'app est « endommagée », tape dans le Terminal : <code>xattr -cr /Applications/Thunes.app</code></p>
+            </details>
+          </article>
+          <article class="card dl" data-os="windows">
+            <h3>Windows</h3>
+            <p class="muted">Windows 10 ou 11, 64 bits</p>
+            <a class="btn" data-asset="exe" href="https://github.com/rmonteil/thunes/releases/latest">Télécharger le .exe</a>
+            <details>
+              <summary>Un écran bleu s'affiche ?</summary>
+              <p>Thunes n'est pas encore signé par Microsoft (c'est payant). Sur l'écran « Windows a protégé votre ordinateur », la première fois seulement :</p>
+              <ol>
+                <li>Clique sur <strong>Informations complémentaires</strong>.</li>
+                <li>Puis sur <strong>Exécuter quand même</strong>.</li>
+              </ol>
+            </details>
+          </article>
+        </div>
+        <p class="center small muted">Toutes les versions et leurs nouveautés : <a href="https://github.com/rmonteil/thunes/releases">page des versions</a>.</p>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="questions" aria-labelledby="questions-titre">
+      <div class="wrap narrow">
+        <h2 id="questions-titre">Questions fréquentes</h2>
+        <details class="faq">
+          <summary>C'est vraiment gratuit ? Où est le piège ?</summary>
+          <p>Il n'y en a pas. Thunes est un projet personnel au code ouvert, sans publicité ni abonnement. Comme il n'y a pas de serveur à payer, il n'y a rien à te faire payer, et surtout pas tes données.</p>
+        </details>
+        <details class="faq">
+          <summary>Est-ce que quelqu'un peut voir mes comptes ?</summary>
+          <p>Non. Tes données sont dans un fichier chiffré sur ton ordinateur, et Thunes n'a aucun serveur où les envoyer. Même le créateur de Thunes n'y a pas accès.</p>
+        </details>
+        <details class="faq">
+          <summary>Et si j'oublie mon mot de passe ?</summary>
+          <p>Personne ne peut le récupérer à ta place : c'est le prix d'un vrai chiffrement. Garde-le précieusement (sur papier, ou dans un gestionnaire de mots de passe). Si tu as une sauvegarde, tu peux la restaurer depuis l'écran d'ouverture.</p>
+        </details>
+        <details class="faq">
+          <summary>Faut-il connecter ma banque ?</summary>
+          <p>Non, c'est facultatif. Le plus simple est d'importer tes relevés (PDF ou CSV) une fois par mois, en les glissant dans la fenêtre. La synchronisation automatique existe pour Coinbase et Binance (2 minutes) et pour les banques via Enable Banking (plus technique, une vingtaine de minutes).</p>
+        </details>
+        <details class="faq">
+          <summary>Quels placements sont pris en charge ?</summary>
+          <p>Comptes courants, Livret A, LDDS, LEP, Livret Jeune, CEL, PEL, PEA, PEA-PME et comptes-titres (avec les lignes et les cours), assurances vie, PER, épargne salariale, SCPI, métaux précieux, crypto, immobilier et crédits, comptes en devises… et tu peux ajouter n'importe quel autre bien à la main.</p>
+        </details>
+        <details class="faq">
+          <summary>Thunes me donne-t-il des conseils financiers ?</summary>
+          <p>Thunes t'aide à y voir clair et calcule des estimations à partir des règles officielles, en citant ses sources. Il ne remplace pas un conseiller : pour une grosse décision, vérifie avec un professionnel.</p>
+        </details>
+        <details class="faq">
+          <summary>Pourquoi mon ordinateur affiche-t-il un avertissement ?</summary>
+          <p>Apple et Microsoft font payer chaque année la « signature » des applications. Thunes n'est pas encore signé, d'où un message la première fois. Les étapes pour l'ouvrir sont dans la partie <a href="#telecharger">Télécharger</a>. Le code est public : tu peux vérifier ce que fait l'application.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <a class="brand" href="#">
+        <img src="logo.svg" alt="" width="28" height="28">
+        <span>Thunes</span>
+      </a>
+      <p class="muted small">Suivi de patrimoine en local et chiffré. Code source sur <a href="https://github.com/rmonteil/thunes">GitHub</a>, licence MIT. Ce site n'utilise ni cookie ni mesure d'audience.</p>
+    </div>
+  </footer>
+</body>
+</html>
