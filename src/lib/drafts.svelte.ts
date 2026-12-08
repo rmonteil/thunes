@@ -64,7 +64,7 @@ export function resumeWork(kind: string) {
       return go("objectifs", "plan");
     case "rule":
       nav.resume = kind;
-      return go("reglages", "categories");
+      return go("budget", "operations");
     case "donation":
       nav.resume = kind;
       return openTransmission("donations");

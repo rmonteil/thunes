@@ -277,6 +277,7 @@ pub fn review(
                 manual: false,
                 parts: vec![],
                 split_by_rule: false,
+                rule_index: None,
                 refund: r.amount_cents > 0 && matches!(c, OpCategory::Depense(_)),
             })
             .collect(),
