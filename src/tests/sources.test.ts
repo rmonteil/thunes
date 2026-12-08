@@ -20,6 +20,9 @@ const OFFICIAL = [
   "www.garantiedesdepots.fr",
   "www.ecb.europa.eu",
   "www.assemblee-nationale.fr",
+  // Conditions des fournisseurs d'IA de l'assistant : documentation officielle de l'éditeur.
+  "code.claude.com",
+  "help.openai.com",
 ];
 
 /** Chiffres réglementaires sans ambiguïté : une aide qui les cite doit donner sa source. */

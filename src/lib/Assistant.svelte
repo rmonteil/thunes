@@ -1,8 +1,9 @@
 <script lang="ts">
-  // Assistant IA local et facultatif : une seule page pour l'activer et pour
-  // lui poser des questions. Le modèle tourne sur cet ordinateur ; il ne lit
-  // tes données qu'à travers les moteurs de Thunes, ne modifie rien, et chaque
-  // chiffre de sa réponse est comparé aux données lues.
+  // Assistant IA facultatif : une seule page pour l'activer et pour lui poser
+  // des questions. Claude ou ChatGPT avec le compte de l'utilisateur (Claude
+  // Code, Codex), ou un modèle sur cet ordinateur. Il ne lit tes données qu'à
+  // travers les moteurs de Thunes, ne modifie rien, et chaque chiffre de sa
+  // réponse est comparé aux données lues.
   import { tick } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { assistantApi, errorMessage, isCloudEngine, type AssistantAccount, type AssistantEngine, type AssistantFound, type AssistantSettings, type AssistantSource } from "./api";
@@ -11,6 +12,10 @@
   import { discreet } from "./discreet.svelte";
   import { assistant, EXAMPLES, saveAssistant, SUGGESTED_MODELS } from "./assistant.svelte";
   import { go, type Tab, type View } from "./nav.svelte";
+  import { SOURCES } from "./sources";
+
+  /** Guide officiel « ouvrir un terminal » de Claude Code (relu le 08/12/2026). */
+  const TERMINAL_GUIDE = "https://code.claude.com/docs/en/terminal-guide";
 
   const settings = $derived(assistant.settings);
   const cloud = $derived(isCloudEngine(settings?.engine));
@@ -19,16 +24,29 @@
   const blocked = $derived(cloud && discreet.on);
 
   /** Claude et ChatGPT, par leur programme officiel (commandes relues le 08/12/2026). */
-  const PROVIDERS: Record<string, { name: string; via: string; company: string; install: string; login: string; doc: string }> = {
+  const PROVIDERS: Record<
+    string,
+    { name: string; via: string; company: string; install: string; login: string; doc: string; plans: string; plansUrl: string; privacy: string; privacyUrl: string; settingsUrl: string }
+  > = {
     claude_code: {
       name: "Claude", via: "Claude Code", company: "Anthropic",
       install: "curl -fsSL https://claude.ai/install.sh | bash", login: "claude",
       doc: "https://code.claude.com/docs/en/setup",
+      plans: "Il faut un abonnement Claude payant (Pro, Max, Ultra, Team ou Enterprise) : le forfait gratuit de claude.ai ne donne pas accès à Claude Code.",
+      plansUrl: SOURCES["claude_code_offres"].url,
+      privacy: "Avec un compte personnel (Free, Pro, Max, Ultra), Anthropic peut utiliser tes échanges pour entraîner ses modèles si le réglage « Aider à améliorer Claude » est activé (conservation 5 ans au lieu de 30 jours).",
+      privacyUrl: SOURCES["claude_donnees"].url,
+      settingsUrl: "https://claude.ai/settings/data-privacy-controls",
     },
     codex: {
       name: "ChatGPT", via: "Codex", company: "OpenAI",
       install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", login: "codex login",
       doc: "https://learn.chatgpt.com/docs/codex/cli",
+      plans: "Codex est inclus dans toutes les formules ChatGPT, gratuite comprise ; seules les limites d'utilisation changent selon la formule.",
+      plansUrl: SOURCES["codex_offres"].url,
+      privacy: "Avec un compte ChatGPT personnel, le réglage « Améliorer le modèle pour tout le monde » (Paramètres › Contrôles des données, activé au départ) s'applique aussi à Codex : tes échanges peuvent servir à entraîner les modèles d'OpenAI tant que tu ne le coupes pas.",
+      privacyUrl: SOURCES["openai_donnees"].url,
+      settingsUrl: "https://chatgpt.com/",
     },
   };
   const methodLabel = (m: string) =>
@@ -251,21 +269,30 @@
     {:else if accounts}
       <label class="consent small"><input type="checkbox" bind:checked={consent} />
         J'ai compris que mes questions et les chiffres lus pour y répondre partent chez le fournisseur choisi.</label>
-      <label class="model small">Modèle (facultatif) <Help entry={ASSISTANT_MODEL_HELP} />
-        <input class="input" bind:value={cloudModel} placeholder="celui de ton compte" maxlength="60" /></label>
+      <details class="custom">
+        <summary class="small">Choisir un autre modèle (facultatif)</summary>
+        <label class="model small">Modèle <Help entry={ASSISTANT_MODEL_HELP} />
+          <input class="input" bind:value={cloudModel} placeholder="celui de ton compte" maxlength="60" /></label>
+      </details>
       {#each accounts as a (a.kind)}
         {@const P = PROVIDERS[a.kind]}
         <div class="engine">
           <p class="small"><strong>{P.name}</strong> <span class="muted">· via {P.via}</span>
             {#if a.logged_in}<span class="muted"> · connecté{a.method ? `, ${methodLabel(a.method)}` : ""}</span>{/if}</p>
+          <p class="muted small">{P.plans} <button class="link" onclick={() => openUrl(P.plansUrl)}>Source</button></p>
+          <p class="muted small">{P.privacy} <button class="link" onclick={() => openUrl(P.settingsUrl)}>Voir ce réglage</button> ·
+            <button class="link" onclick={() => openUrl(P.privacyUrl)}>Source</button></p>
           {#if !a.installed}
             <p class="muted small">
-              {P.via} n'est pas installé. Dans un terminal, d'après <button class="link" onclick={() => openUrl(P.doc)}>le guide officiel</button> :
+              {P.via} n'est pas installé. Ouvre un terminal (sous Ubuntu : Ctrl+Alt+T ; <button class="link" onclick={() => openUrl(TERMINAL_GUIDE)}>jamais utilisé ?</button>)
+              et colle cette commande, d'après <button class="link" onclick={() => openUrl(P.doc)}>le guide officiel</button> :
               <span class="cmd"><code>{P.install}</code><button class="btn small" onclick={() => copy(P.install)}>{copied === P.install ? "Copié ✓" : "Copier"}</button></span>
               puis <code>{P.login}</code> pour te connecter à ton compte {P.name}, et <button class="link" onclick={checkAccounts}>vérifie à nouveau</button>.
             </p>
           {:else if !a.logged_in}
             <p class="warn small">{a.problem}</p>
+            <p class="muted small">Pas sûr de savoir ouvrir un terminal ? Sous Ubuntu : Ctrl+Alt+T, ou <button class="link" onclick={() => openUrl(TERMINAL_GUIDE)}>le guide officiel</button>.
+              Une fois connecté, <button class="link" onclick={checkAccounts}>vérifie à nouveau</button>.</p>
           {:else}
             {#if a.method === "api_key"}<p class="muted small">Connecté avec une clé API : c'est ce compte-là qui sera facturé, pas ton abonnement.</p>{/if}
             <p class="row">
@@ -390,7 +417,7 @@
       <p class="muted small">Par exemple :</p>
       <div class="examples">
         {#each EXAMPLES as ex (ex)}
-          <button class="example" onclick={() => ask(ex)}>{ex}</button>
+          <button class="example" disabled={blocked} onclick={() => ask(ex)}>{ex}</button>
         {/each}
       </div>
     {/if}
@@ -466,6 +493,7 @@
     font: inherit; font-size: 13px; color: var(--text-primary); cursor: pointer; text-align: left;
   }
   .example:hover, .chip:hover { background: var(--surface-3); }
+  .example:disabled { opacity: 0.5; cursor: not-allowed; }
   .chip { font-size: 12px; padding: 2px 8px; }
   .list { display: flex; flex-direction: column; gap: 10px; }
   .q { align-self: flex-end; max-width: 80%; background: var(--accent-soft, var(--surface-3)); border-radius: 12px 12px 2px 12px; padding: 8px 12px; white-space: pre-wrap; }

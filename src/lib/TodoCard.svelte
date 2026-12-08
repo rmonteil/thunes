@@ -3,7 +3,7 @@
   // unique (Bientôt, puis À reprendre, puis À compléter). Le reste est dans le
   // tiroir « À faire », ouvert par la pastille en haut de chaque page.
   import { onMount } from "svelte";
-  import { gaps, loadGaps, dismissGap, runFix, type FixHandlers } from "./gaps.svelte";
+  import { gaps, loadGaps, dismissGap, runFix, undoQuietHoles, type FixHandlers } from "./gaps.svelte";
   import type { DataGap } from "./api";
   import { resumeWork } from "./drafts.svelte";
   import { dismissImport } from "./imports.svelte";
@@ -71,12 +71,13 @@
         {/if}
       {/each}
     </ul>
-    {#if gaps.note}<p class="ok small">{gaps.note}</p>{/if}
+    {#if gaps.note}<p class="ok small">{gaps.note}{#if gaps.undoQuiet} <button class="link-btn" onclick={undoQuietHoles}>Annuler</button>{/if}</p>{/if}
     {#if gaps.error}<p class="error small">{gaps.error}</p>{/if}
   </section>
 {/if}
 
 <style>
+  .link-btn { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-decoration: underline; }
   .todo { display: flex; flex-direction: column; gap: 10px; }
   .important { color: var(--bad); font-weight: 600; }
   .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

@@ -43,6 +43,8 @@
   const canSplitByPerson = $derived(presentPersons.length > 1);
   const bySplit = $derived(split === "personne" && canSplitByPerson ? "personne" : "type");
 
+  const openCount = $derived(data.accounts.filter((a) => !a.account.archived).length);
+
   /** Titre du périmètre : « du foyer », « de Robin », « de Robin et Léa »… */
   const scopeTitle = $derived.by(() => {
     const names = scope.persons.map((id) => personById(id)?.name).filter(Boolean) as string[];
@@ -50,6 +52,17 @@
       names.length === 0 ? "du foyer" : names.length === 1 ? `de ${names[0]}` : `de ${names.slice(0, -1).join(", ")} et ${names.at(-1)}`;
     const what =
       scope.categories.length === 0 ? "Patrimoine" : scope.categories.map((c) => CAT[c]).join(" + ");
+    // Proches hors foyer seuls : ce n'est pas leur patrimoine, seulement leur part dans les biens suivis.
+    const outsidersOnly =
+      scope.persons.length > 0 &&
+      scope.persons.every((id) => {
+        const p = personById(id);
+        return !!p && p.relation !== "moi" && !p.in_household;
+      });
+    if (outsidersOnly) {
+      const part = `Part ${who} dans tes biens`;
+      return scope.categories.length === 0 ? part : `${what} · ${part.charAt(0).toLowerCase()}${part.slice(1)}`;
+    }
     return `${what} ${who}`;
   });
 
@@ -369,7 +382,7 @@
         <div class="donut-center">
           <div>
             <div class="num center-total">{moneyCompact(data.total_cents)}</div>
-            <div class="muted small">{data.accounts.filter((a) => !a.account.archived).length} comptes</div>
+            <div class="muted small">{openCount} compte{openCount > 1 ? "s" : ""}</div>
           </div>
         </div>
       </div>

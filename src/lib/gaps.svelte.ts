@@ -25,11 +25,19 @@ export const WEIGHTS: Record<GapWeight, string> = {
   bonus: "Pour affiner",
 };
 
-export const gaps = $state<{ report: GapsReport | null; error: string; note: string; quietVersion: number }>({
+export const gaps = $state<{
+  report: GapsReport | null;
+  error: string;
+  note: string;
+  quietVersion: number;
+  /** Mois notés sans relevé à l'instant depuis « À faire » : « Annuler » les remet. */
+  undoQuiet: { account: number; months: string[] } | null;
+}>({
   report: null,
   error: "",
   note: "",
   quietVersion: 0,
+  undoQuiet: null,
 });
 
 /** Des mois « sans relevé » ont changé : « À faire » se recharge, Opérations aussi. */
@@ -44,8 +52,23 @@ export async function quietHoles(g: DataGap) {
   try {
     const months = await api.setMonthsWithoutStatement(id, null, true);
     gaps.note = months.length
-      ? `✓ ${months.length} mois noté${months.length > 1 ? "s" : ""} sans relevé. Pour revenir en arrière : Budget › Opérations, « mois notés sans relevé ».`
+      ? `✓ ${months.length} mois noté${months.length > 1 ? "s" : ""} sans relevé : plus de rappel. Plus tard, tu pourras les remettre depuis Budget › Opérations.`
       : "";
+    gaps.undoQuiet = months.length ? { account: id, months } : null;
+    gapsChanged();
+  } catch (e) {
+    gaps.error = errorMessage(e);
+  }
+}
+
+/** « Annuler » juste après : les mois sont de nouveau signalés. */
+export async function undoQuietHoles() {
+  const u = gaps.undoQuiet;
+  if (!u) return;
+  try {
+    await api.setMonthsWithoutStatement(u.account, u.months, false);
+    gaps.undoQuiet = null;
+    gaps.note = "";
     gapsChanged();
   } catch (e) {
     gaps.error = errorMessage(e);

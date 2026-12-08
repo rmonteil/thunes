@@ -82,6 +82,25 @@ pub fn find(kind: EngineKind) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// Dossier de travail privé (droits 700) : la réponse de Codex y est écrite le
+/// temps de la lire. Pas dans /tmp partagé, où un autre compte de l'ordinateur
+/// pourrait la lire ou y glisser un lien. `$XDG_RUNTIME_DIR` (en mémoire, à
+/// l'utilisateur seul) sinon `~/.cache`.
+fn work_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(|| home().join(".cache"));
+    let dir = base.join("thunes-assistant");
+    let _ = std::fs::create_dir_all(&dir);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    dir
+}
+
 /// Commande prête à lancer, dans un dossier vide et avec un PATH qui contient
 /// le dossier du programme (Codex installé par npm a besoin de `node`).
 fn command(path: &Path) -> Command {
@@ -91,8 +110,7 @@ fn command(path: &Path) -> Command {
     if let Ok(p) = std::env::join_paths(dirs) {
         c.env("PATH", p);
     }
-    let work = std::env::temp_dir().join("thunes-assistant");
-    let _ = std::fs::create_dir_all(&work);
+    let work = work_dir();
     c.current_dir(work)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -231,9 +249,7 @@ pub fn ask(kind: EngineKind, model: &str, system: &str, prompt: &str) -> Result<
     let model = model.trim();
     match kind {
         EngineKind::Codex => {
-            let out = std::env::temp_dir()
-                .join("thunes-assistant")
-                .join(format!("reponse-{}.txt", std::process::id()));
+            let out = work_dir().join(format!("reponse-{}.txt", std::process::id()));
             let _ = std::fs::remove_file(&out);
             cmd.args([
                 "exec",
@@ -347,6 +363,16 @@ mod tests {
         let set: std::collections::HashSet<_> = d.iter().collect();
         assert_eq!(set.len(), d.len());
         assert!(d.iter().any(|p| p.ends_with(".local/bin")));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn dossier_de_travail_prive() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = work_dir();
+        assert!(!d.starts_with("/tmp"), "{d:?}");
+        let mode = std::fs::metadata(&d).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 
     #[test]

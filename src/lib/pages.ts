@@ -89,7 +89,7 @@ export const SECTIONS: Section[] = [
     icon: "famille",
     question: "Ton foyer, et ce que tes proches recevront.",
     subs: [
-      { tab: "foyer", label: "Mon foyer", question: "Les personnes de ton foyer et la part de chacun.", keywords: "personnes conjoint enfants titulaires" },
+      { tab: "foyer", label: "Mon foyer", question: "Ton foyer et la part de chacun, puis tes proches hors foyer.", keywords: "personnes conjoint enfants titulaires proches parents hors foyer" },
       { tab: "transmission", label: "Transmission", question: "Ce que chacun recevrait, ce que tu peux donner sans droits, et qui reçoit tes assurances vie.", keywords: "succession héritage héritiers droits donation donner abattement assurance vie clause bénéficiaire décès", needs: "transmission" },
       { tab: "dossier", label: "Dossier pour mes proches", question: "Ce que tes proches doivent trouver si tu n'es plus là : comptes, contrats, contacts, consignes et documents.", keywords: "coffre documents papiers testament notaire décès obsèques contacts consignes urgence imprimer" },
     ],
@@ -117,7 +117,7 @@ export const IMPORT_PAGE = {
 /** Assistant IA local et facultatif : une page à part, comme l'import. */
 export const ASSISTANT_PAGE = {
   label: "Assistant",
-  question: "Pose tes questions sur tes finances : une IA qui tourne sur ton ordinateur répond d'après tes données.",
+  question: "Pose tes questions sur tes finances : Claude, ChatGPT ou une IA de ton ordinateur répond d'après tes données.",
 };
 
 const ALL = [...SECTIONS, SETTINGS];

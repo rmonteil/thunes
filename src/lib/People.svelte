@@ -18,7 +18,7 @@
   import { go, nav, openPerson } from "./nav.svelte";
   import { date, money0, parseDecimal, parseEuros, percent, shareOf, today } from "./format";
   import {
-    RELATION_LABELS, RIGHT_LABELS, ageOf, loadPersons, people, personById, personColor, usufructRate,
+    RELATION_LABELS, RIGHT_LABELS, ageOf, freeColor, loadPersons, people, personById, personColor, usufructRate,
   } from "./scope.svelte";
 
   /** `personnes` : la liste du foyer (Réglages) ; `transmission` : abattements et donations. */
@@ -177,7 +177,7 @@
     editing = {
       id: null,
       form: {
-        name: "", relation: inHousehold ? "enfant" : "parent", birth_date: null, color: null, in_household: inHousehold, archived: false, death_date: null,
+        name: "", relation: inHousehold ? "enfant" : "parent", birth_date: null, color: freeColor(), in_household: inHousehold, archived: false, death_date: null,
       },
       union: "",
       wasSpouse: false,
@@ -466,11 +466,11 @@
     <div class="worth">
       {#if showShare || valueOf(p.id)}<div class="num">{money0(valueOf(p.id))}</div>{/if}
       {#if showShare && householdTotal > 0}<div class="muted small num">{shareOf(valueOf(p.id) / householdTotal)}</div>{/if}
-      {#if !showShare && valueOf(p.id)}<div class="muted small">dans tes biens</div>{/if}
+      {#if !showShare && valueOf(p.id)}<div class="muted small" title="Sa part (usufruit, indivision, compte joint…) dans les comptes et biens que tu suis : pas tout son patrimoine">sa part dans tes biens</div>{/if}
     </div>
   </button>
 {/snippet}
-<h3 class="group-title">Ton foyer <Help entry={PEOPLE_HELP.household} /></h3>
+<h3 class="group-title">Ton foyer <Help entry={PEOPLE_HELP.household} />{#if householdTotal > 0}<span class="group-total muted">Total du foyer : {money0(householdTotal)}</span>{/if}</h3>
 <section class="people" aria-label="Ton foyer">
   {#each household as p (p.id)}{@render personCard(p, true)}{/each}
   <button class="card person add" onclick={() => newPerson(true)}>
@@ -652,7 +652,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" use:backdrop={() => (editing = null)}>
     <form class="card modal" onsubmit={savePerson}>
-      <h2>{editing.id === null ? "Nouvelle personne" : editing.form.name}</h2>
+      <h2>{editing.id === null ? (editing.form.in_household ? "Ajouter au foyer" : "Ajouter un proche") : editing.form.name}</h2>
       <div class="row">
         <label class="field"><span>Prénom</span>
           <!-- svelte-ignore a11y_autofocus -->
@@ -931,6 +931,8 @@
   .note { margin: -8px 0 0; line-height: 1.5; }
   .group-title { margin: 18px 0 10px; font-size: 15px; }
   .group-title:first-of-type { margin-top: 0; }
+  .group-title { display: flex; align-items: center; gap: 6px; }
+  .group-total { margin-left: auto; font-weight: 400; font-size: 13px; }
   .small { font-size: 12px; }
   .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
   .card-head p { margin: 4px 0 0; }

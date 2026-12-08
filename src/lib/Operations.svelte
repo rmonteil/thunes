@@ -642,7 +642,7 @@
     </div>
     <div class="row">
       <span class="search grow">
-        <input class="input" type="search" placeholder="Rechercher un libellé, un bénéficiaire, une note…" bind:value={text} bind:this={searchEl}
+        <input class="input" type="text" placeholder="Rechercher (libellé, bénéficiaire, note…)" bind:value={text} bind:this={searchEl}
           aria-label="Rechercher" onkeydown={(e) => { if (e.key === "Escape" && text) { e.preventDefault(); clearSearch(); } }} />
         {#if text}<button type="button" class="clear" onclick={clearSearch} aria-label="Effacer la recherche" title="Effacer la recherche (Échap)">✕</button>{/if}
       </span>
@@ -730,7 +730,7 @@
         <h3>{data.total.toLocaleString("fr-FR")} opération{data.total > 1 ? "s" : ""}{loading ? "…" : ""}</h3>
         {#if data.total}
           <span class="muted small">
-            <span class="pos">+{money(credits)}</span> · −{money(debits)}
+            {#if credits}<span class="pos">+{money(credits)}</span>{/if}{#if credits && debits} · {/if}{#if debits}−{money(debits)}{/if}
             {#if data.savings_cents} · {money(data.savings_cents)} vers tes placements{/if}
             {#if data.refunds_cents} · dont {money(data.refunds_cents)} de remboursements déduits des dépenses <Help entry={OPS_HELP.refund} />{/if}
           </span>
@@ -925,9 +925,9 @@
   .quiet-row > b, .quiet-row > span { margin-right: 4px; }
   .chip.quiet { opacity: 0.75; }
   .quiet-link { margin: -4px 0 0; }
+  .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-decoration: underline; }
   .search { position: relative; display: flex; }
   .search .input { width: 100%; padding-right: 30px; }
-  .search .input::-webkit-search-cancel-button { appearance: none; }
   .clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: none; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; padding: 2px 6px; border-radius: 6px; }
   .clear:hover { background: var(--surface-3); color: var(--text); }
   .row select.input { width: auto; flex: 0 0 auto; max-width: 240px; }
