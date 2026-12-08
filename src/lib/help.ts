@@ -1413,7 +1413,7 @@ export const STANDING_HELP = {
   },
   match_label: {
     title: "Mot du libellé bancaire (facultatif)",
-    text: "Un mot qui figure dans le libellé de l'opération sur ton relevé. Thunes reconnaît ainsi qu'une échéance est passée, pour ne pas la compter deux fois. Vide : le nom est cherché, ou à défaut le montant exact.",
+    text: "Un mot qui figure dans le libellé de l'opération sur ton relevé. Thunes reconnaît ainsi qu'une échéance est passée, pour ne pas la compter deux fois. Vide : les mots du nom sont cherchés, dans n'importe quel ordre. À défaut, un montant à 3 % près vers la date prévue suffit (crédit, électricité qui varient un peu). Une échéance pas encore vue n'est dite « en retard » qu'après 3 jours ouvrés.",
     example: "« DGFIP » pour la taxe foncière, « AGENCE DUPONT » pour le loyer.",
   },
   category: {

@@ -1343,7 +1343,7 @@ export interface Wealth {
 export type Source = "operations" | "patrimoine" | "budget" | "aucune";
 
 /** Opération attendue dans la prévision de solde. */
-export interface ForecastEvent { date: string; account_id: number; label: string; amount_cents: number; category: OpCategory; late: boolean; standing_id: number | null }
+export interface ForecastEvent { date: string; account_id: number; label: string; amount_cents: number; category: OpCategory; late: boolean; /** Date où elle était attendue (avant `date` si elle n'est pas encore passée). */ due: string; standing_id: number | null }
 export interface Overdraft {
   account_id: number;
   account_name: string;

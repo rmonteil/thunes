@@ -158,8 +158,12 @@ pub struct Event {
     pub label: String,
     pub amount_cents: Cents,
     pub category: OpCategory,
-    /// Attendue plus tôt d'après l'habitude, pas encore passée.
+    /// Attendue depuis plus de 3 jours ouvrés et toujours pas vue sur le compte.
     pub late: bool,
+    /// Date où elle était attendue. Égale à `date`, sauf pour une échéance déjà
+    /// passée et pas encore vue : `date` est alors le lendemain du dernier jour
+    /// connu (pour le calcul du solde), `due` la vraie date à afficher.
+    pub due: NaiveDate,
     /// Opération permanente d'où vient l'échéance ; absente = repérée dans l'historique.
     pub standing_id: Option<i64>,
 }
@@ -232,8 +236,92 @@ pub struct Forecast {
     pub overdrafts: Vec<Overdraft>,
 }
 
-/// Prochaines échéances d'une série après `start`, jusqu'à `end` inclus.
-fn schedule(s: &Series, start: NaiveDate, end: NaiveDate) -> Vec<(NaiveDate, bool)> {
+/// Le système de paiement européen (TARGET) est fermé le week-end, le 1er
+/// janvier, le Vendredi saint, le lundi de Pâques, le 1er mai, les 25 et 26
+/// décembre : aucun prélèvement n'y est réglé.
+/// <https://www.ecb.europa.eu/press/pr/date/2000/html/pr001214_4.fr.html>
+pub(crate) fn is_bank_day(d: NaiveDate) -> bool {
+    use chrono::Weekday;
+    if matches!(d.weekday(), Weekday::Sat | Weekday::Sun) {
+        return false;
+    }
+    let easter = easter_sunday(d.year());
+    let fixed = matches!((d.month(), d.day()), (1, 1) | (5, 1) | (12, 25) | (12, 26));
+    !(fixed
+        || Some(d) == easter.map(|e| e - Days::new(2))
+        || Some(d) == easter.map(|e| e + Days::new(1)))
+}
+
+/// Dimanche de Pâques (calendrier grégorien, algorithme de Meeus).
+fn easter_sunday(y: i32) -> Option<NaiveDate> {
+    let a = y % 19;
+    let b = y / 100;
+    let c = y % 100;
+    let d = b / 4;
+    let e = b % 4;
+    let f = (b + 8) / 25;
+    let g = (b - f + 1) / 3;
+    let h = (19 * a + b - d - g + 15) % 30;
+    let i = c / 4;
+    let k = c % 4;
+    let l = (32 + 2 * e + 2 * i - h - k) % 7;
+    let m = (a + 11 * h + 22 * l) / 451;
+    let month = (h + l - 7 * m + 114) / 31;
+    let day = (h + l - 7 * m + 114) % 31 + 1;
+    NaiveDate::from_ymd_opt(y, month as u32, day as u32)
+}
+
+/// Jours ouvrés bancaires après `from`, jusqu'à `to` inclus.
+pub(crate) fn bank_days_after(from: NaiveDate, to: NaiveDate) -> i64 {
+    from.iter_days()
+        .skip(1)
+        .take_while(|d| *d <= to)
+        .filter(|d| is_bank_day(*d))
+        .count() as i64
+}
+
+/// Une échéance pas encore vue n'est « en retard » qu'après 3 jours ouvrés :
+/// un prélèvement tombant un week-end passe le jour ouvré suivant, et la
+/// banque met souvent un ou deux jours à le montrer (montant variable d'un
+/// crédit, opération « à venir » pas encore comptabilisée).
+pub const LATE_AFTER_BANK_DAYS: i64 = 3;
+
+/// Ce que l'on sait du compte : le dernier solde et la dernière opération vue.
+#[derive(Clone, Copy)]
+struct Known {
+    /// Date de départ de la prévision (dernier solde, ou opération plus récente).
+    start: NaiveDate,
+    /// Date du dernier solde connu.
+    balance: NaiveDate,
+    /// Date de la dernière opération connue sur le compte.
+    ops_until: Option<NaiveDate>,
+}
+
+impl Known {
+    /// Échéance `due` passée sans opération reconnue. Si aucune opération du
+    /// compte n'est connue à cette date alors que le solde est plus récent
+    /// (solde synchronisé, opérations importées d'un relevé plus ancien), elle
+    /// est sans doute déjà dans ce solde : on ne la compte pas une 2e fois.
+    fn blind(&self, due: NaiveDate) -> bool {
+        self.balance >= due && self.ops_until.is_none_or(|d| d < due)
+    }
+}
+
+/// Échéance `due` déjà passée au dernier jour connu `start`, pas encore vue :
+/// elle reste attendue le lendemain de `start` (pour le solde), et n'est en
+/// retard qu'au-delà du délai. `start` plutôt qu'aujourd'hui : après une
+/// synchro ancienne, l'opération peut être passée sans qu'on le sache.
+fn overdue(due: NaiveDate, start: NaiveDate) -> (NaiveDate, bool) {
+    (
+        start + Days::new(1),
+        bank_days_after(due, start) > LATE_AFTER_BANK_DAYS,
+    )
+}
+
+/// Prochaines échéances d'une série après `start`, jusqu'à `end` inclus :
+/// (date du calcul, date attendue, en retard).
+fn schedule(s: &Series, known: Known, end: NaiveDate) -> Vec<(NaiveDate, NaiveDate, bool)> {
+    let start = known.start;
     let mut out = vec![];
     let mut next = on_day(
         s.last_date
@@ -241,11 +329,12 @@ fn schedule(s: &Series, start: NaiveDate, end: NaiveDate) -> Vec<(NaiveDate, boo
             .unwrap_or(s.last_date),
         s.day,
     );
-    // Attendue avant la date de départ et pas encore vue : en retard (une semaine
-    // au plus), sinon on considère ce mois-là comme sauté.
+    // Attendue avant la date de départ et pas encore vue : toujours attendue
+    // (une semaine au plus), sinon on considère ce mois-là comme sauté.
     while next <= start {
-        if (start - next).num_days() <= 7 {
-            out.push((start + Days::new(1), true));
+        if (start - next).num_days() <= 7 && !known.blind(next) {
+            let (date, late) = overdue(next, start);
+            out.push((date, next, late));
         }
         next = on_day(
             next.checked_add_months(Months::new(1)).unwrap_or(end),
@@ -253,7 +342,7 @@ fn schedule(s: &Series, start: NaiveDate, end: NaiveDate) -> Vec<(NaiveDate, boo
         );
     }
     while next <= end {
-        out.push((next, false));
+        out.push((next, next, false));
         next = on_day(
             next.checked_add_months(Months::new(1))
                 .unwrap_or(end + Days::new(1)),
@@ -266,18 +355,24 @@ fn schedule(s: &Series, start: NaiveDate, end: NaiveDate) -> Vec<(NaiveDate, boo
     out
 }
 
+/// Une échéance d'opération permanente pas encore vue reste attendue
+/// `STANDING_WAIT_DAYS` jours (elle a été saisie ou confirmée : on y tient
+/// plus qu'à une habitude repérée), puis le mois est considéré comme sauté.
+const STANDING_WAIT_DAYS: u64 = crate::standing::MATCH_DAYS as u64;
+
 /// Échéances des opérations permanentes actives du compte, de `start` (exclu)
 /// à `end`. Une échéance déjà passée sur le compte (opération reconnue à
-/// ±10 jours) n'est pas comptée deux fois ; une échéance de la semaine passée,
-/// pas encore vue, est attendue demain (en retard).
+/// ±10 jours) n'est pas comptée deux fois ; une échéance passée, pas encore
+/// vue, reste attendue demain, et n'est en retard qu'après 3 jours ouvrés.
 fn standing_events(
     orders: &[StandingOrder],
     account_id: i64,
     mine: &[(&Operation, &OpCategory)],
-    start: NaiveDate,
+    known: Known,
     end: NaiveDate,
     today: NaiveDate,
 ) -> Vec<Event> {
+    let start = known.start;
     let ops: Vec<Operation> = mine.iter().map(|(o, _)| (*o).clone()).collect();
     let mut out = vec![];
     for so in orders
@@ -285,12 +380,12 @@ fn standing_events(
         .filter(|o| o.account_id == account_id && !o.paused)
     {
         let category = so.category.unwrap_or(OpCategory::Inconnu);
-        for due in so.occurrences(start - Days::new(7), end) {
-            if so.paid(due, &ops, today) {
+        for due in so.occurrences(start - Days::new(STANDING_WAIT_DAYS), end) {
+            if so.paid(due, &ops, today) || (due <= start && known.blind(due)) {
                 continue;
             }
             let (date, late) = if due <= start {
-                (start + Days::new(1), true)
+                overdue(due, start)
             } else {
                 (due, false)
             };
@@ -301,6 +396,7 @@ fn standing_events(
                 amount_cents: so.amount_cents,
                 category,
                 late,
+                due,
                 standing_id: Some(so.id),
             });
         }
@@ -372,6 +468,15 @@ pub fn forecast(
             .max()
             .unwrap_or(bal_date)
             .min(today);
+        let known = Known {
+            start,
+            balance: bal_date,
+            ops_until: mine
+                .iter()
+                .map(|(o, _)| o.date)
+                .filter(|d| *d <= today)
+                .max(),
+        };
         let start_bal = bal + after.iter().map(|(o, _)| o.amount_cents).sum::<Cents>();
 
         // Dépenses courantes : sorties non régulières des 90 jours avant le départ.
@@ -410,20 +515,21 @@ pub fn forecast(
             .iter()
             .filter(|s| s.account_id == a.id)
             .flat_map(|s| {
-                schedule(s, start, horizon)
+                schedule(s, known, horizon)
                     .into_iter()
-                    .map(move |(date, late)| Event {
+                    .map(move |(date, due, late)| Event {
                         date,
                         account_id: a.id,
                         label: s.label.clone(),
                         amount_cents: s.amount_cents,
                         category: s.category,
                         late,
+                        due,
                         standing_id: None,
                     })
             })
             .collect();
-        events.extend(standing_events(orders, a.id, &mine, start, horizon, today));
+        events.extend(standing_events(orders, a.id, &mine, known, horizon, today));
         events.sort_by_key(|e| (e.date, e.amount_cents));
 
         // Solde jour par jour, de la date de départ à la fin de la période.
@@ -816,5 +922,100 @@ mod tests {
         // Solde à venir : aujourd'hui + assurance + salaire d'ici la fin du mois.
         let a = &f.accounts[0];
         assert_eq!(a.after_upcoming_cents, 300_000 - 18_000 + 250_000);
+    }
+
+    #[test]
+    fn bank_days_skip_weekends_and_target_holidays() {
+        assert_eq!(easter_sunday(2027), Some(d("2027-03-28")));
+        assert!(!is_bank_day(d("2027-03-26"))); // Vendredi saint
+        assert!(!is_bank_day(d("2027-03-29"))); // lundi de Pâques
+        assert!(!is_bank_day(d("2026-12-26")));
+        assert!(is_bank_day(d("2026-12-07")));
+        // Jeudi 24 → lundi 28 décembre : un seul jour ouvré (le 28).
+        assert_eq!(bank_days_after(d("2026-12-24"), d("2026-12-28")), 1);
+        assert_eq!(bank_days_after(d("2026-12-07"), d("2026-12-08")), 1);
+    }
+
+    /// Le crédit immobilier de Robin : prélevé vers le 7, montant qui varie
+    /// autour de 1 248 €, libellé saisi autrement que celui de la banque.
+    #[test]
+    fn mortgage_with_varying_amount_is_not_late() {
+        use crate::standing::StandingOrder;
+        let mut ops = history();
+        for (m, cents) in [
+            ("2026-07", 124_783),
+            ("2026-08", 124_812),
+            ("2026-09", 124_766),
+            ("2026-10", 124_802),
+            ("2026-11", 124_779),
+        ] {
+            ops.push(op(
+                &format!("{m}-07"),
+                &format!("PRLV SEPA LBP CREDIT IMMO ECH/{m} REF 0042"),
+                -cents,
+            ));
+        }
+        ops.push(op("2026-12-08", "CB BOULANGERIE", -850));
+        let orders = vec![StandingOrder {
+            id: 9,
+            account_id: 1,
+            label: "PRELEVEMENT DE LBP CREDIT IMMO".into(),
+            amount_cents: -124_800,
+            first_date: d("2026-01-07"),
+            ..Default::default()
+        }];
+        let w = HashMap::from([(1, 1.0)]);
+        let balances = HashMap::from([(1, (d("2026-12-08"), 400_000))]);
+        let run = |ops: &[Operation], balances: &HashMap<i64, (NaiveDate, Cents)>, today: &str| {
+            let cats = Categorizer::new(&[]).categorize(ops);
+            forecast(&[account()], balances, ops, &cats, &w, &orders, d(today))
+                .events
+                .into_iter()
+                .filter(|e| e.standing_id == Some(9))
+                .collect::<Vec<_>>()
+        };
+
+        // Passé le 7 sous le libellé de la banque, à 1 247,91 € : réglé.
+        let mut paid = ops.clone();
+        paid.push(op(
+            "2026-12-07",
+            "PRLV SEPA LBP CREDIT IMMO ECH/2026-12 REF 0042",
+            -124_791,
+        ));
+        let ev = run(&paid, &balances, "2026-12-08");
+        assert_eq!(ev[0].date, d("2027-01-07"));
+        assert!(!ev[0].late);
+
+        // Passé sous un tout autre libellé, au montant proche : réglé aussi.
+        let mut other = ops.clone();
+        other.push(op("2026-12-08", "ECHEANCE PRET 00123456", -124_790));
+        assert_eq!(
+            run(&other, &balances, "2026-12-08")[0].date,
+            d("2027-01-07")
+        );
+
+        // Pas encore vu le lendemain : attendu (affiché au 7), pas en retard.
+        let ev = run(&ops, &balances, "2026-12-08");
+        assert_eq!(ev[0].due, d("2026-12-07"));
+        assert_eq!(ev[0].date, d("2026-12-09"));
+        assert!(!ev[0].late);
+
+        // Toujours rien après 3 jours ouvrés : en retard.
+        let mut later = ops.clone();
+        later.push(op("2026-12-14", "CB BOULANGERIE", -850));
+        let b14 = HashMap::from([(1, (d("2026-12-14"), 400_000))]);
+        let ev = run(&later, &b14, "2026-12-14");
+        assert!(ev[0].late);
+        assert_eq!(ev[0].due, d("2026-12-07"));
+
+        // Solde synchronisé le 8, opérations connues jusqu'au 30 novembre seulement :
+        // l'échéance du 7 est sans doute dans le solde, pas comptée deux fois.
+        let old: Vec<Operation> = ops
+            .iter()
+            .filter(|o| o.date <= d("2026-11-30"))
+            .cloned()
+            .collect();
+        let ev = run(&old, &balances, "2026-12-08");
+        assert_eq!(ev[0].date, d("2027-01-07"));
     }
 }
