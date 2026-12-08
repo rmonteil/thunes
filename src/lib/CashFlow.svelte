@@ -376,7 +376,7 @@
               <tbody>
                 {#each fc.events as e, i (i)}
                   <tr>
-                    <td class="nowrap muted small">{dayLabel(e.date)}{e.late ? " (en retard)" : ""}</td>
+                    <td class="nowrap muted small">{dayLabel(e.due)}{e.late ? " (en retard)" : e.due < e.date ? " (pas encore passée)" : ""}</td>
                     <td class="label">{#if e.standing_id !== null}<button class="linklike" onclick={() => go("budget", "permanentes")}>{e.label}</button>{:else}<button class="linklike" onclick={() => openOperations({ text: e.label })}>{e.label}</button>{/if}
                       {#if fc.accounts.length > 1}<span class="muted small"> · {accountLabel(e.account_id)}</span>{/if}</td>
                     <td class="num" class:pos={e.amount_cents > 0}>{money0(e.amount_cents)}</td>
