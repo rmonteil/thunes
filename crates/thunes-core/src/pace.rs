@@ -3,15 +3,17 @@
 //!
 //! No new rule: the amounts come from [`ledger::daily_expenses`], the same
 //! definition of spending as the rest of the budget (transfers excluded,
-//! refunds deducted). The planned budget, when there is one, is added by the
-//! interface, which already holds it.
+//! refunds deducted). When a budget covers only some items, the spending on
+//! those items is measured apart (`budgeted`): comparing all the spending with
+//! a budget of a few items would announce an overrun that is not one.
 
 use std::collections::HashMap;
 
 use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
 
-use crate::finance::categorize::Rule;
+use crate::finance::categorize::{OpCategory, Rule};
+use crate::finance::profile::ExpenseKind;
 use crate::ledger;
 use crate::model::Cents;
 use crate::store::OperationRow;
@@ -37,6 +39,11 @@ pub struct Pace {
     pub previous_total_cents: Cents,
     /// No transaction at all last month: nothing to compare with.
     pub previous_empty: bool,
+    /// Cumulative spending on the budgeted items only, up to today (empty
+    /// without a budget).
+    pub budgeted: Vec<Cents>,
+    /// Spent so far this month on the budgeted items.
+    pub budgeted_spent_cents: Cents,
 }
 
 fn first_of(d: NaiveDate) -> NaiveDate {
@@ -66,11 +73,13 @@ fn cumulative(
 }
 
 /// Spending pace of the month containing `today`, scope share (`weights`).
+/// `budgeted`: the expense items that have a planned amount (none: no budget).
 pub fn pace(
     rows: &[OperationRow],
     rules: &[Rule],
     weights: &HashMap<i64, f64>,
     today: NaiveDate,
+    budgeted: &[ExpenseKind],
 ) -> Pace {
     let first = first_of(today);
     let prev_first = first_of(first.pred_opt().expect("previous day"));
@@ -80,7 +89,22 @@ pub fn pace(
     let previous = cumulative(&daily, prev_first, prev_days);
     let same_day = (today.day().min(prev_days) as usize).saturating_sub(1);
     let previous_empty = !daily.keys().any(|d| *d < first);
+    let budgeted: Vec<Cents> = if budgeted.is_empty() {
+        vec![]
+    } else {
+        let only = ledger::daily_expenses_where(
+            rows,
+            rules,
+            weights,
+            first,
+            today,
+            |c| matches!(c, OpCategory::Expense(k) if budgeted.contains(k)),
+        );
+        cumulative(&only, first, today.day())
+    };
     Pace {
+        budgeted_spent_cents: budgeted.last().copied().unwrap_or(0),
+        budgeted,
         month: first.format("%Y-%m").to_string(),
         days_in_month: days_in(first),
         today_day: today.day(),
@@ -142,7 +166,7 @@ mod tests {
             op(6, 1, "2026-12-06", -4_000, FOOD),
         ];
         let w = HashMap::from([(1, 1.0)]);
-        let p = pace(&rows, &[], &w, d("2026-12-08"));
+        let p = pace(&rows, &[], &w, d("2026-12-08"), &[]);
         assert_eq!(p.month, "2026-12");
         assert_eq!(p.previous_month, "2026-11");
         assert_eq!((p.days_in_month, p.today_day), (31, 8));
@@ -157,6 +181,23 @@ mod tests {
         assert_eq!(p.current[4], 1_000);
         assert_eq!(p.spent_cents, p.current[7]);
         assert!(!p.previous_empty);
+        assert!(p.budgeted.is_empty());
+    }
+
+    #[test]
+    fn budget_of_a_few_items_is_measured_on_those_items() {
+        let rent = OpCategory::Expense(ExpenseKind::Housing);
+        let rows = vec![
+            op(1, 1, "2026-12-02", -80_000, rent),
+            op(2, 1, "2026-12-03", -6_000, FOOD),
+            op(3, 1, "2026-12-04", -2_000, OpCategory::Unknown),
+        ];
+        let w = HashMap::from([(1, 1.0)]);
+        let p = pace(&rows, &[], &w, d("2026-12-05"), &[ExpenseKind::Groceries]);
+        assert_eq!(p.spent_cents, 88_000);
+        // Only groceries are budgeted: rent and unclassified debits are left out.
+        assert_eq!(p.budgeted_spent_cents, 6_000);
+        assert_eq!(p.budgeted, vec![0, 0, 6_000, 6_000, 6_000]);
     }
 
     #[test]
@@ -166,7 +207,7 @@ mod tests {
             op(2, 2, "2026-03-02", -7_000, FOOD),
         ];
         let w = HashMap::from([(1, 0.5)]);
-        let p = pace(&rows, &[], &w, d("2026-03-31"));
+        let p = pace(&rows, &[], &w, d("2026-03-31"), &[]);
         assert_eq!(p.spent_cents, 5_000);
         assert!(p.previous_empty);
         assert_eq!(p.previous.len(), 28);

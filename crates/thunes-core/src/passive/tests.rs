@@ -392,3 +392,27 @@ fn calendar_of_upcoming_income() {
     );
     assert!(r.livrets[0].this_year_cents > 0);
 }
+
+#[test]
+fn calendar_interest_is_net_of_tax_for_a_pel() {
+    let mut f = F::new("2026-03-10");
+    f.account(1, AccountKind::LivretA);
+    f.valuations.push(val(1, "2025-12-31", 10_000_00));
+    f.account(2, AccountKind::Pel);
+    f.valuations.push(val(2, "2025-12-31", 10_000_00));
+    let r = f.run();
+    let gross: Cents = r.livrets.iter().map(|l| l.this_year_cents).sum();
+    let pel = r
+        .livrets
+        .iter()
+        .find(|l| l.kind == AccountKind::Pel)
+        .unwrap();
+    assert!(pel.tax_rate > 0.0);
+    let line = r
+        .upcoming
+        .iter()
+        .find(|u| u.kind == UpcomingKind::Interest)
+        .unwrap();
+    let expected = gross - (pel.this_year_cents as f64 * pel.tax_rate).round() as Cents;
+    assert!((line.amount_cents - expected).abs() <= 1);
+}

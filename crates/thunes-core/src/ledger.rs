@@ -286,6 +286,19 @@ pub fn daily_expenses(
     from: NaiveDate,
     to: NaiveDate,
 ) -> BTreeMap<NaiveDate, Cents> {
+    daily_expenses_where(rows, rules, weights, from, to, |_| true)
+}
+
+/// [`daily_expenses`] restricted to the categories `keep` accepts (the
+/// budgeted items of the spending pace, for instance).
+pub fn daily_expenses_where(
+    rows: &[OperationRow],
+    rules: &[Rule],
+    weights: &HashMap<i64, f64>,
+    from: NaiveDate,
+    to: NaiveDate,
+    keep: impl Fn(&OpCategory) -> bool,
+) -> BTreeMap<NaiveDate, Cents> {
     let mut out: BTreeMap<NaiveDate, Cents> = BTreeMap::new();
     for (r, ps) in rows.iter().zip(categorize_pieces(rows, rules)) {
         let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
@@ -293,6 +306,9 @@ pub fn daily_expenses(
             continue;
         }
         for (a, c) in ps {
+            if !keep(&c) {
+                continue;
+            }
             let part = if w >= 1.0 {
                 a
             } else {

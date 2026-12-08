@@ -142,12 +142,23 @@ pub fn cash_flow(
         let rows = s.operation_rows_shared()?;
         let profile = s.finance_profile()?;
         let weights = s.owner_shares(&scope)?;
+        // Mortgage principal repaid over the period, scope share: savings, not spending.
+        let before = from.pred_opt().unwrap_or(from);
+        let principal: f64 = s
+            .list_properties()?
+            .iter()
+            .map(|p| {
+                let w = weights.get(&p.account_id).copied().unwrap_or(0.0);
+                (p.loan_remaining_cents(before) - p.loan_remaining_cents(to)).max(0) as f64 * w
+            })
+            .sum();
         Ok(thunes_core::cash_flow::cash_flow(
             &rows,
             &profile.category_rules,
             &weights,
             from,
             to,
+            principal.round() as i64,
         ))
     })
 }
@@ -157,7 +168,9 @@ pub fn cash_flow(
 pub fn spending_pace(
     state: State<'_, AppState>,
     scope: Option<Scope>,
+    budgeted: Option<Vec<thunes_core::finance::profile::ExpenseKind>>,
 ) -> Result<thunes_core::pace::Pace> {
+    let budgeted = budgeted.unwrap_or_default();
     let scope = scope.unwrap_or_default();
     let today = Local::now().date_naive();
     state.with_reader(|s| {
@@ -169,6 +182,7 @@ pub fn spending_pace(
             &profile.category_rules,
             &weights,
             today,
+            &budgeted,
         ))
     })
 }

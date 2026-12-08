@@ -1346,7 +1346,7 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
 export const FORECAST_HELP = {
   pace: {
     title: "Dépenses du mois",
-    text: "Ce que tu as dépensé depuis le 1er du mois, jour après jour (trait plein), à côté du mois dernier (pointillés). Si tu as fixé un budget, la ligne en tirets montre le rythme qui le respecte : rester en dessous, c'est tenir ton budget.",
+    text: "Ce que tu as dépensé depuis le 1er du mois, jour après jour (trait plein), à côté du mois dernier (pointillés). Si tu as fixé un budget, la ligne en tirets montre le rythme qui le respecte : rester en dessous, c'est tenir ton budget. Si ton budget ne couvre que certains postes, la courbe verte suit seulement ces postes-là, et c'est elle qu'il faut comparer aux tirets : les autres dépenses ne comptent pas dans ce budget.",
     example: "Au 10 du mois, 600 € dépensés contre 750 € le mois dernier à la même date : tu dépenses moins vite.",
     where: "Mêmes dépenses que le reste du budget : virements entre tes comptes et épargne exclus, remboursements déduits. Un gros prélèvement en début de mois (loyer, impôt) fait monter la courbe d'un coup : c'est normal.",
   },
@@ -1571,7 +1571,7 @@ export const PASSIVE_HELP: Record<string, HelpEntry> = {
   upcoming: {
     source: "livret_a",
     title: "À venir",
-    text: "Les revenus du patrimoine attendus dans les 12 prochains mois. Intérêts des livrets : versés le 31 décembre, pour le montant acquis depuis le 1er janvier (il grandit jusque-là), sur une seule ligne pour tous tes livrets. Dividendes : chaque dividende reçu ces 12 derniers mois est attendu à nouveau un an plus tard, du même montant. Loyers : un loyer reçu au moins 3 fois en 12 mois revient un mois après le dernier.",
+    text: "Les revenus du patrimoine attendus dans les 12 prochains mois. Intérêts des livrets : ajoutés à tes livrets le 31 décembre, pour toute l'année (ce qui est déjà acquis plus les quinzaines restantes au solde d'aujourd'hui), sur une seule ligne pour tous tes livrets, après impôt pour ceux qui sont imposés (PEL, CEL : flat tax prélevée par la banque). Dividendes : chaque dividende reçu ces 12 derniers mois est attendu à nouveau un an plus tard, du même montant. Loyers : un loyer reçu au moins 3 fois en 12 mois revient un mois après le dernier.",
     where: "Ce sont des estimations : une entreprise peut changer son dividende, un locataire partir. Les montants sont ceux que tu as reçus, nets.",
   },
   page: {
@@ -1629,7 +1629,7 @@ export const RECAP_HELP = {
   },
   flow: {
     title: "Où va ton argent",
-    text: "À gauche, ce qui est entré sur tes comptes (salaire, factures, loyers, dividendes…) ; à droite, où c'est parti : tes dépenses par poste, ce que tu as placé (livrets, assurance vie, PEA…) et ce qui est resté sur tes comptes. Plus un flux est épais, plus le montant est gros. Les petits postes sont regroupés dans « Autres dépenses ». Les virements entre tes propres comptes ne comptent pas, et les remboursements sont déduits de la dépense d'origine. Si tu as dépensé plus que tes revenus, la différence apparaît à gauche : « Retiré de l'épargne » ou « Puisé dans tes comptes ».",
+    text: "À gauche, ce qui est entré sur tes comptes (salaire, factures, loyers, dividendes…) ; à droite, où c'est parti : tes dépenses par poste, ce que tu as placé (livrets, assurance vie, PEA…) et ce qui est resté sur tes comptes. Plus un flux est épais, plus le montant est gros. Les petits postes sont regroupés dans « Autres dépenses ». Les virements entre tes propres comptes ne comptent pas, et les remboursements sont déduits de la dépense d'origine. Si tu as dépensé plus que tes revenus, la différence apparaît à gauche : « Retiré de l'épargne » ou « Puisé dans tes comptes ». Le capital de ton crédit immobilier remboursé chaque mois est montré à part, en bleu comme l'épargne : il reste dans ton patrimoine. Quand tu regardes la part d'une seule personne, un virement de son compte vers un compte commun revient pour moitié à l'autre titulaire : « Part des co-titulaires » à droite, ou « Apports des co-titulaires » à gauche pour l'autre.",
     example: "Sur 100 € gagnés : 32 € en loyer et charges, 18 € placés, 12 € en courses… : la même chose en une phrase.",
     where: "Les chiffres sont ceux de Budget › Vue d'ensemble, pour le mois du bilan ou toute son année.",
   },

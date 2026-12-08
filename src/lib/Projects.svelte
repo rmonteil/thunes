@@ -153,7 +153,7 @@
             {#if ahead}<i class="ahead" class:short={ahead.share < 0.999} style:width="{Math.round(ahead.share * 100)}%"></i>{/if}
             <i class="now" class:full={s.progress >= 0.999} class:late={s.state === "en_retard" || s.state === "depasse"} style:width="{Math.round(s.progress * 100)}%"></i>
           </div>
-          {#if ahead}<div class="trajectory small muted"><span class="key now"></span>mis de côté <span class="key ahead" class:short={ahead.share < 0.999}></span>{ahead.legend}</div>{/if}
+          {#if ahead}<div class="trajectory small muted"><span class="key now" class:late={s.state === "en_retard" || s.state === "depasse"}></span>mis de côté <span class="key ahead" class:short={ahead.share < 0.999}></span>{ahead.legend}</div>{/if}
           <div class="facts small">
             {#if s.project.target_date}
               <span>Pour {monthLabel(s.project.target_date)}{s.months_left ? `, dans ${inMonths(s.months_left)}` : ""}</span>
@@ -162,7 +162,8 @@
               <span>Tout est là.</span>
             {:else if s.planned_monthly_cents > 0}
               <span><b>{money0(s.planned_monthly_cents)}</b> par mois{s.project.monthly_cents && s.needed_monthly_cents && s.needed_monthly_cents !== s.planned_monthly_cents ? ` (il en faudrait ${money0(s.needed_monthly_cents)})` : ""}</span>
-              {#if s.eta && (s.state === "sans_date" || s.state === "en_retard")}<span>montant réuni vers {monthLabel(s.eta)}</span>{/if}
+              <!-- Late: the warning below already gives the date reached and the amount needed. -->
+              {#if s.eta && (s.state === "sans_date" || (s.state === "en_retard" && !s.notes.some((x) => x.level === "warning")))}<span>montant réuni vers {monthLabel(s.eta)}</span>{/if}
             {:else if s.state === "sans_date"}
               <span class="muted">Indique un effort par mois ou une date pour savoir quand tu y seras.</span>
             {/if}
@@ -242,6 +243,7 @@
   .progress i.ahead.short { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 60%, transparent) 0 4px, transparent 4px 7px); }
   .trajectory { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
   .trajectory .key { display: inline-block; width: 14px; height: 6px; border-radius: 2px; background: var(--accent); }
+  .trajectory .key.now.late { background: var(--warn); }
   .trajectory .key.ahead { margin-left: 8px; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 3px, transparent 3px 5px); }
   .trajectory .key.ahead.short { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 60%, transparent) 0 3px, transparent 3px 5px); }
   .progress i.full { background: var(--good); }

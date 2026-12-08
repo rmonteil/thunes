@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap};
 use chrono::NaiveDate;
 use serde::Serialize;
 
-use crate::finance::categorize::Rule;
+use crate::finance::categorize::{OpCategory, Rule};
 use crate::ledger::{self, Filter};
 use crate::model::Cents;
 use crate::recap::key_label;
@@ -50,6 +50,14 @@ pub enum NodeKind {
     Left,
     /// Spending beyond income, paid from the current accounts' balance.
     Deficit,
+    /// Mortgage principal repaid: part of the « crédit immobilier » payments,
+    /// but it builds up net worth (savings), like the rest of the budget counts it.
+    LoanPrincipal,
+    /// Scope share of transfers between accounts held differently (from one's
+    /// own account to a joint account, for instance): money the other holders
+    /// put in (left) or that was put in for them (right).
+    FromCoHolders,
+    ToCoHolders,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -61,6 +69,8 @@ pub struct Node {
     pub keys: Vec<String>,
     /// Positive amount (scope share).
     pub amount_cents: Cents,
+    /// Part of the amount made of unclassified credits (« Autres revenus »).
+    pub unclassified_cents: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -99,13 +109,16 @@ fn top_with_rest(
     (v, rest)
 }
 
-/// Flows of a scope between two dates (inclusive).
+/// Flows of a scope between two dates (inclusive). `loan_principal_cents`:
+/// mortgage principal repaid over the period (scope share), shown apart from
+/// the « crédit immobilier » spending as savings.
 pub fn cash_flow(
     rows: &[OperationRow],
     rules: &[Rule],
     weights: &HashMap<i64, f64>,
     from: NaiveDate,
     to: NaiveDate,
+    loan_principal_cents: Cents,
 ) -> CashFlow {
     let ov = ledger::overview(
         rows,
@@ -131,6 +144,7 @@ pub fn cash_flow(
     if rest != 0 {
         *incomes.entry("revenu:autre".into()).or_default() += rest;
     }
+    let unclassified = rest.max(0);
     let incomes: Vec<(String, Cents)> = incomes.into_iter().filter(|(_, v)| *v > 0).collect();
 
     // Expenses per category (refunds already deducted).
@@ -144,20 +158,41 @@ pub fn cash_flow(
 
     let mut nodes = vec![];
     let (top_in, rest_in) = top_with_rest(incomes, MAX_INCOME_NODES);
+    let unclassified_of = |k: &str| if k == "revenu:autre" { unclassified } else { 0 };
     for (k, v) in top_in {
         nodes.push(Node {
             side: Side::In,
             kind: NodeKind::Category,
+            unclassified_cents: unclassified_of(&k).min(v),
             keys: vec![k],
             amount_cents: v,
         });
     }
     if !rest_in.is_empty() {
+        let amount: Cents = rest_in.iter().map(|x| x.1).sum();
         nodes.push(Node {
             side: Side::In,
             kind: NodeKind::OtherIncome,
-            amount_cents: rest_in.iter().map(|x| x.1).sum(),
+            unclassified_cents: rest_in
+                .iter()
+                .map(|x| unclassified_of(&x.0))
+                .sum::<Cents>()
+                .min(amount),
+            amount_cents: amount,
             keys: rest_in.into_iter().map(|x| x.0).collect(),
+        });
+    }
+    // Transfers between accounts held differently: their scope shares don't
+    // cancel out (from one's own account to a joint one, half of it now belongs
+    // to the other holder).
+    let co_holders = co_holder_transfers(rows, rules, weights, from, to);
+    if co_holders > 0 {
+        nodes.push(Node {
+            side: Side::In,
+            kind: NodeKind::FromCoHolders,
+            keys: vec!["interne".into()],
+            amount_cents: co_holders,
+            unclassified_cents: 0,
         });
     }
     let withdrawn = (-ov.savings_cents).max(0);
@@ -167,9 +202,18 @@ pub fn cash_flow(
             kind: NodeKind::Withdrawn,
             keys: vec!["epargne".into()],
             amount_cents: withdrawn,
+            unclassified_cents: 0,
         });
     }
 
+    // Mortgage principal: savings, not spending (at most what was paid).
+    let mut expenses = expenses;
+    let mut principal = 0;
+    if let Some(e) = expenses.iter_mut().find(|e| e.0 == "depense:credit_immo") {
+        principal = loan_principal_cents.clamp(0, e.1);
+        e.1 -= principal;
+    }
+    let expenses: Vec<(String, Cents)> = expenses.into_iter().filter(|(_, v)| *v > 0).collect();
     let (top_out, rest_out) = top_with_rest(expenses, MAX_EXPENSE_NODES);
     let spent: Cents = top_out.iter().chain(&rest_out).map(|x| x.1).sum();
     for (k, v) in top_out {
@@ -178,6 +222,7 @@ pub fn cash_flow(
             kind: NodeKind::Category,
             keys: vec![k],
             amount_cents: v,
+            unclassified_cents: 0,
         });
     }
     if !rest_out.is_empty() {
@@ -186,6 +231,25 @@ pub fn cash_flow(
             kind: NodeKind::OtherExpenses,
             amount_cents: rest_out.iter().map(|x| x.1).sum(),
             keys: rest_out.into_iter().map(|x| x.0).collect(),
+            unclassified_cents: 0,
+        });
+    }
+    if principal > 0 {
+        nodes.push(Node {
+            side: Side::Out,
+            kind: NodeKind::LoanPrincipal,
+            keys: vec!["depense:credit_immo".into()],
+            amount_cents: principal,
+            unclassified_cents: 0,
+        });
+    }
+    if co_holders < 0 {
+        nodes.push(Node {
+            side: Side::Out,
+            kind: NodeKind::ToCoHolders,
+            keys: vec!["interne".into()],
+            amount_cents: -co_holders,
+            unclassified_cents: 0,
         });
     }
     let placed = ov.savings_cents.max(0);
@@ -195,6 +259,7 @@ pub fn cash_flow(
             kind: NodeKind::Savings,
             keys: vec!["epargne".into()],
             amount_cents: placed,
+            unclassified_cents: 0,
         });
     }
 
@@ -204,13 +269,14 @@ pub fn cash_flow(
         .filter(|n| n.side == Side::In)
         .map(|n| n.amount_cents)
         .sum();
-    let balance = sources - spent - placed;
+    let balance = sources - spent - principal - (-co_holders).max(0) - placed;
     if balance > 0 && sources > 0 {
         nodes.push(Node {
             side: Side::Out,
             kind: NodeKind::Left,
             keys: vec![],
             amount_cents: balance,
+            unclassified_cents: 0,
         });
     } else if balance < 0 {
         nodes.push(Node {
@@ -218,10 +284,12 @@ pub fn cash_flow(
             kind: NodeKind::Deficit,
             keys: vec![],
             amount_cents: -balance,
+            unclassified_cents: 0,
         });
     }
 
-    let per_hundred = per_hundred(ov.income_cents, &nodes);
+    // Base of the sentence: income, plus what the co-holders brought in.
+    let per_hundred = per_hundred(ov.income_cents + co_holders.max(0), &nodes);
     CashFlow {
         from,
         to,
@@ -233,12 +301,40 @@ pub fn cash_flow(
     }
 }
 
+/// Scope share of the transfers between one's accounts: zero when both
+/// accounts are held the same way, otherwise what the other holders brought in
+/// (positive) or what was put in for them (negative).
+fn co_holder_transfers(
+    rows: &[OperationRow],
+    rules: &[Rule],
+    weights: &HashMap<i64, f64>,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Cents {
+    let mut total = 0.0;
+    for (r, ps) in rows.iter().zip(ledger::categorize_pieces(rows, rules)) {
+        if r.date < from || r.date > to {
+            continue;
+        }
+        let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
+        for (a, c) in ps {
+            if c == OpCategory::Internal {
+                total += a as f64 * w;
+            }
+        }
+    }
+    let total = total.round() as Cents;
+    // Rounding of the shares: not a flow.
+    if total.abs() < 100 { 0 } else { total }
+}
+
 /// « Sur 100 € gagnés : 32 € en loyer et charges, 18 € placés, 12 € en courses. »
 /// Proportions, not amounts: the sentence stays readable in discreet mode.
 fn per_hundred(income: Cents, nodes: &[Node]) -> Option<String> {
     if income <= 0 {
         return None;
     }
+    let split_loan = nodes.iter().any(|n| n.kind == NodeKind::LoanPrincipal);
     let mut outs: Vec<&Node> = nodes.iter().filter(|n| n.side == Side::Out).collect();
     outs.sort_by_key(|n| std::cmp::Reverse(n.amount_cents));
     let items: Vec<String> = outs
@@ -249,9 +345,14 @@ fn per_hundred(income: Cents, nodes: &[Node]) -> Option<String> {
                 return None;
             }
             Some(match n.kind {
+                NodeKind::Category if split_loan && n.keys[0] == "depense:credit_immo" => {
+                    format!("{per} € en intérêts et assurance du crédit")
+                }
                 NodeKind::Category => format!("{per} € en {}", key_label(&n.keys[0])),
                 NodeKind::OtherExpenses => format!("{per} € en autres dépenses"),
                 NodeKind::Savings => format!("{per} € placés"),
+                NodeKind::LoanPrincipal => format!("{per} € de capital de crédit remboursé"),
+                NodeKind::ToCoHolders => format!("{per} € pour les co-titulaires"),
                 NodeKind::Left => format!("{per} € restés sur tes comptes"),
                 _ => return None,
             })
@@ -313,6 +414,7 @@ mod tests {
             &HashMap::from([(1, w)]),
             d("2026-11-01"),
             d("2026-11-30"),
+            0,
         )
     }
 
@@ -435,6 +537,128 @@ mod tests {
         assert_eq!(other.keys.len(), 3);
         assert_eq!(other.amount_cents, 300_00 + 200_00 + 100_00);
         assert_eq!(sum(&cf, Side::In), sum(&cf, Side::Out));
+    }
+
+    #[test]
+    fn mortgage_principal_is_savings_not_spending() {
+        let rows = vec![
+            row(
+                1,
+                "2026-11-01",
+                3000_00,
+                OpCategory::Income(IncomeKind::Salary),
+            ),
+            row(2, "2026-11-05", -1100_00, EXP(ExpenseKind::Mortgage)),
+        ];
+        let cf = cash_flow(
+            &rows,
+            &[],
+            &HashMap::from([(1, 1.0)]),
+            d("2026-11-01"),
+            d("2026-11-30"),
+            480_00,
+        );
+        let loan = cf
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Category && n.keys[0] == "depense:credit_immo")
+            .unwrap();
+        assert_eq!(loan.amount_cents, 620_00);
+        let principal = cf
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::LoanPrincipal)
+            .unwrap();
+        assert_eq!(principal.amount_cents, 480_00);
+        assert_eq!(sum(&cf, Side::In), sum(&cf, Side::Out));
+        assert_eq!(cf.expense_cents, 1100_00, "the recap total stays the same");
+    }
+
+    #[test]
+    fn transfer_to_a_joint_account_moves_half_to_the_other_holder() {
+        // Account 1: mine; account 2: joint (half mine). 1000 € moved from 1 to 2,
+        // then 600 € of groceries paid from the joint account.
+        let mut rows = vec![
+            row(
+                1,
+                "2026-11-01",
+                3000_00,
+                OpCategory::Income(IncomeKind::Salary),
+            ),
+            row(2, "2026-11-02", -1000_00, OpCategory::Internal),
+            row(3, "2026-11-02", 1000_00, OpCategory::Internal),
+            row(4, "2026-11-10", -600_00, EXP(ExpenseKind::Groceries)),
+        ];
+        rows[2].account_id = 2;
+        rows[3].account_id = 2;
+        let mine = cash_flow(
+            &rows,
+            &[],
+            &HashMap::from([(1, 1.0), (2, 0.5)]),
+            d("2026-11-01"),
+            d("2026-11-30"),
+            0,
+        );
+        let to = mine
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::ToCoHolders)
+            .unwrap();
+        assert_eq!(to.amount_cents, 500_00);
+        assert_eq!(sum(&mine, Side::In), sum(&mine, Side::Out));
+        // The other holder: half of the transfer comes in, half of the groceries go out.
+        let theirs = cash_flow(
+            &rows,
+            &[],
+            &HashMap::from([(2, 0.5)]),
+            d("2026-11-01"),
+            d("2026-11-30"),
+            0,
+        );
+        let from = theirs
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::FromCoHolders)
+            .unwrap();
+        assert_eq!(from.amount_cents, 500_00);
+        assert!(!theirs.nodes.iter().any(|n| n.kind == NodeKind::Deficit));
+        // Their sentence counts the contribution as money in: no « used more than earned ».
+        assert!(!theirs.per_hundred.unwrap().contains("Tu as utilisé"));
+        // The whole household: nothing changes hands.
+        let both = cash_flow(
+            &rows,
+            &[],
+            &HashMap::from([(1, 1.0), (2, 1.0)]),
+            d("2026-11-01"),
+            d("2026-11-30"),
+            0,
+        );
+        assert!(
+            !both
+                .nodes
+                .iter()
+                .any(|n| matches!(n.kind, NodeKind::FromCoHolders | NodeKind::ToCoHolders))
+        );
+    }
+
+    #[test]
+    fn unclassified_credits_are_flagged_in_other_income() {
+        let rows = vec![
+            row(
+                1,
+                "2026-11-01",
+                2000_00,
+                OpCategory::Income(IncomeKind::Salary),
+            ),
+            row(2, "2026-11-04", 300_00, OpCategory::Unknown),
+        ];
+        let cf = run(&rows, 1.0);
+        let other = cf
+            .nodes
+            .iter()
+            .find(|n| n.keys.first().is_some_and(|k| k == "revenu:autre"))
+            .unwrap();
+        assert_eq!(other.unclassified_cents, 300_00);
     }
 
     #[test]
