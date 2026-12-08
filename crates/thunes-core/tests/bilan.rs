@@ -30,15 +30,15 @@ fn person(name: &str, relation: Relation, born: &str) -> NewPerson {
 fn household(dir: &std::path::Path, today: NaiveDate) -> Store {
     let s = Store::create(&VaultPaths::in_dir(dir), "motdepasse-test").unwrap();
     let me = s.me().unwrap();
-    s.update_person(me, &person("Robin", Relation::Moi, "1988-09-21"))
+    s.update_person(me, &person("Robin", Relation::Me, "1988-09-21"))
         .unwrap();
     let lea = s
-        .create_person(&person("Léa", Relation::Conjoint, "1990-09-02"))
+        .create_person(&person("Léa", Relation::Spouse, "1990-09-02"))
         .unwrap()
         .id;
-    s.create_person(&person("Emma", Relation::Enfant, "2016-05-20"))
+    s.create_person(&person("Emma", Relation::Child, "2016-05-20"))
         .unwrap();
-    s.set_couple_union(Some(Union::Pacse)).unwrap();
+    s.set_couple_union(Some(Union::CivilPartnership)).unwrap();
 
     let acc = |name: &str, inst: &str, kind| {
         s.create_account(&NewAccount {
@@ -51,12 +51,12 @@ fn household(dir: &std::path::Path, today: NaiveDate) -> Store {
     let joint = acc(
         "Compte joint",
         "La Banque Postale",
-        AccountKind::CompteCourant,
+        AccountKind::CurrentAccount,
     );
     s.set_account_owners(joint.id, &[Owner::full(me, 5_000), Owner::full(lea, 5_000)])
         .unwrap();
     let savings = acc("Livret A", "BoursoBank", AccountKind::LivretA);
-    let av = acc("Assurance vie", "Yomoni", AccountKind::AssuranceVie);
+    let av = acc("Assurance vie", "Yomoni", AccountKind::LifeInsurance);
     let car_loan = acc("Crédit auto", "Cetelem", AccountKind::Credit);
     for m in (0..=24).rev() {
         let date = today.checked_sub_months(Months::new(m)).unwrap();
@@ -99,8 +99,8 @@ fn household(dir: &std::path::Path, today: NaiveDate) -> Store {
     loan.label = "Prêt principal".into();
     let prop = Property {
         account_id: 0,
-        property_type: PropertyType::Appartement,
-        usage: Usage::ResidencePrincipale,
+        property_type: PropertyType::Apartment,
+        usage: Usage::MainResidence,
         address: String::new(),
         commune_code: String::new(),
         commune_name: "Rennes".into(),
@@ -186,18 +186,18 @@ fn household_bilan_matches_indicators_and_renders() {
             .find(|r| r.name == "Compte joint")
             .unwrap()
             .origin,
-        ValueOrigin::Synchro
+        ValueOrigin::Synced
     );
     assert_eq!(
         rows.iter()
             .find(|r| r.name == "Assurance vie")
             .unwrap()
             .origin,
-        ValueOrigin::Releve
+        ValueOrigin::Statement
     );
     assert_eq!(
         rows.iter().find(|r| r.name == "Livret A").unwrap().origin,
-        ValueOrigin::Saisi
+        ValueOrigin::Entered
     );
     assert!(b.verified_share > 0.0 && b.verified_share < 1.0);
 
@@ -246,8 +246,8 @@ fn bank_audience_leaves_out_transmission_and_person_scope_is_partial() {
     };
     let ind = s.indicators(&scope, today).unwrap();
     let options = BilanOptions {
-        audience: Audience::Banque,
-        sections: Audience::Banque.defaults(),
+        audience: Audience::Bank,
+        sections: Audience::Bank.defaults(),
     };
     let b = s.bilan(&scope, today, &ind, options).unwrap();
     assert_eq!(b.scope_label, "Patrimoine de Robin");

@@ -132,10 +132,10 @@ fn late_projects(
     for st in sum
         .projects
         .iter()
-        .filter(|x| matches!(x.state, P::EnRetard | P::Depasse))
+        .filter(|x| matches!(x.state, P::Late | P::Overdue))
     {
         let detail = match (st.state, st.needed_monthly_cents) {
-            (P::Depasse, _) => format!(
+            (P::Overdue, _) => format!(
                 "La date est passée et il manque {}.",
                 finance::euros(st.remaining_cents)
             ),

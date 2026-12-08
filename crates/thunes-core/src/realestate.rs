@@ -18,29 +18,33 @@ use crate::model::Cents;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PropertyType {
-    Appartement,
-    Maison,
-    Terrain,
+    #[serde(rename = "appartement")]
+    Apartment,
+    #[serde(rename = "maison")]
+    House,
+    #[serde(rename = "terrain")]
+    Land,
     Parking,
-    Autre,
+    #[serde(rename = "autre")]
+    Other,
 }
 
 impl PropertyType {
     pub const ALL: [Self; 5] = [
-        Self::Appartement,
-        Self::Maison,
-        Self::Terrain,
+        Self::Apartment,
+        Self::House,
+        Self::Land,
         Self::Parking,
-        Self::Autre,
+        Self::Other,
     ];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Appartement => "appartement",
-            Self::Maison => "maison",
-            Self::Terrain => "terrain",
+            Self::Apartment => "appartement",
+            Self::House => "maison",
+            Self::Land => "terrain",
             Self::Parking => "parking",
-            Self::Autre => "autre",
+            Self::Other => "autre",
         }
     }
 
@@ -51,8 +55,8 @@ impl PropertyType {
     /// Housing type to use for the price index, if any.
     pub fn housing(self) -> Option<HousingType> {
         match self {
-            Self::Appartement => Some(HousingType::Appartement),
-            Self::Maison => Some(HousingType::Maison),
+            Self::Apartment => Some(HousingType::Apartment),
+            Self::House => Some(HousingType::House),
             _ => None,
         }
     }
@@ -62,28 +66,32 @@ impl PropertyType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Usage {
-    ResidencePrincipale,
-    ResidenceSecondaire,
-    Locatif,
+    #[serde(rename = "residence_principale")]
+    MainResidence,
+    #[serde(rename = "residence_secondaire")]
+    SecondaryResidence,
+    #[serde(rename = "locatif")]
+    Rental,
     /// Occupied free of charge by a relative, typically the usufructuary of a
     /// property received in bare ownership. Neither main residence nor rental income.
-    OccupeParUnProche,
+    #[serde(rename = "occupe_par_un_proche")]
+    OccupiedByRelative,
 }
 
 impl Usage {
     pub const ALL: [Self; 4] = [
-        Self::ResidencePrincipale,
-        Self::ResidenceSecondaire,
-        Self::Locatif,
-        Self::OccupeParUnProche,
+        Self::MainResidence,
+        Self::SecondaryResidence,
+        Self::Rental,
+        Self::OccupiedByRelative,
     ];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::ResidencePrincipale => "residence_principale",
-            Self::ResidenceSecondaire => "residence_secondaire",
-            Self::Locatif => "locatif",
-            Self::OccupeParUnProche => "occupe_par_un_proche",
+            Self::MainResidence => "residence_principale",
+            Self::SecondaryResidence => "residence_secondaire",
+            Self::Rental => "locatif",
+            Self::OccupiedByRelative => "occupe_par_un_proche",
         }
     }
 
@@ -97,32 +105,34 @@ impl Usage {
 #[serde(rename_all = "snake_case")]
 pub enum Acquisition {
     #[default]
-    Achat,
+    #[serde(rename = "achat")]
+    Purchase,
     /// Received as a gift (including bare ownership, with reserved usufruct).
     Donation,
-    Succession,
+    #[serde(rename = "succession")]
+    Inheritance,
 }
 
 impl Acquisition {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Achat => "achat",
+            Self::Purchase => "achat",
             Self::Donation => "donation",
-            Self::Succession => "succession",
+            Self::Inheritance => "succession",
         }
     }
 
     pub fn parse(s: &str) -> Self {
         match s {
             "donation" => Self::Donation,
-            "succession" => Self::Succession,
-            _ => Self::Achat,
+            "succession" => Self::Inheritance,
+            _ => Self::Purchase,
         }
     }
 
     /// Acquired free of charge: no 7.5% flat fee allowance.
     pub fn is_free(self) -> bool {
-        self != Self::Achat
+        self != Self::Purchase
     }
 }
 
@@ -284,7 +294,7 @@ impl MarketIndex {
             commune
         } else {
             let dep = crate::dvf::departement_of(commune_code)?;
-            series(Level::Departement, &dep)
+            series(Level::Department, &dep)
                 .into_iter()
                 .filter(|s| s.sales >= MIN_COMMUNE_SALES)
                 .collect()
@@ -535,7 +545,7 @@ pub fn capital_gain_part(
     };
     let basis = (price + fees + works).round() as Cents;
     let taxable = (sale - basis).max(0);
-    let exempt = p.usage == Usage::ResidencePrincipale;
+    let exempt = p.usage == Usage::MainResidence;
     let (ir_a, ps_a) = (ir_allowance(years), ps_allowance(years));
     let (ir, ps, sur) = if exempt || taxable == 0 {
         (0, 0, 0)
@@ -651,7 +661,7 @@ pub fn report(
                 ix.points[0].year
             ));
         }
-        if ix.level == Level::Departement {
+        if ix.level == Level::Department {
             notes.push(
                 "Pas assez de ventes dans ta commune : l'évolution est celle de tout le département.".into(),
             );
@@ -685,7 +695,7 @@ pub fn report(
         .map(|(i, l)| crate::loan::summary(i, l, today))
         .collect();
     let gain = capital_gain(property, market_value, today);
-    if property.usage == Usage::Locatif {
+    if property.usage == Usage::Rental {
         notes.push(
             "Si le bien est loué meublé (LMNP), les amortissements déduits sont réintégrés dans la plus-value depuis 2025 : ce n'est pas pris en compte ici.".into(),
         );
@@ -743,8 +753,8 @@ mod tests {
     fn property() -> Property {
         Property {
             account_id: 1,
-            property_type: PropertyType::Appartement,
-            usage: Usage::ResidenceSecondaire,
+            property_type: PropertyType::Apartment,
+            usage: Usage::SecondaryResidence,
             address: String::new(),
             commune_code: "35238".into(),
             commune_name: "Rennes".into(),
@@ -764,7 +774,7 @@ mod tests {
     fn received_property_has_no_fee_allowance() {
         // received as a gift: only the deed costs actually paid count (no 7.5% flat rate)
         let mut p = property();
-        p.usage = Usage::OccupeParUnProche;
+        p.usage = Usage::OccupiedByRelative;
         p.purchase_date = d("2024-01-01");
         p.notary_fees_cents = 3_000_00;
         p.agency_fees_cents = 0;
@@ -773,7 +783,7 @@ mod tests {
         let g = capital_gain(&p, p.purchase_price_cents + 50_000_00, d("2026-01-01"));
         assert_eq!(g.tax_basis_cents, p.purchase_price_cents + 3_000_00);
         assert!(!g.exempt);
-        p.acquisition = Acquisition::Achat;
+        p.acquisition = Acquisition::Purchase;
         let g = capital_gain(&p, p.purchase_price_cents + 50_000_00, d("2026-01-01"));
         assert_eq!(
             g.tax_basis_cents,
@@ -832,7 +842,7 @@ mod tests {
     #[test]
     fn main_residence_is_exempt_and_share_applies() {
         let mut p = property();
-        p.usage = Usage::ResidencePrincipale;
+        p.usage = Usage::MainResidence;
         p.share_pct = 50.0;
         let g = capital_gain(&p, 300_000_00, d("2017-01-01"));
         assert!(g.exempt);
@@ -846,7 +856,7 @@ mod tests {
             level,
             code: code.into(),
             name: code.into(),
-            housing: HousingType::Appartement,
+            housing: HousingType::Apartment,
             year,
             sales,
             median_m2: median,
@@ -860,16 +870,16 @@ mod tests {
         let stats = vec![
             stat(Level::Commune, "35238", 2022, 400, 3_000.0),
             stat(Level::Commune, "35238", 2023, 380, 3_300.0),
-            stat(Level::Departement, "35", 2022, 4_000, 2_500.0),
-            stat(Level::Departement, "35", 2023, 3_900, 2_600.0),
+            stat(Level::Department, "35", 2022, 4_000, 2_500.0),
+            stat(Level::Department, "35", 2023, 3_900, 2_600.0),
             stat(Level::Commune, "35001", 2022, 3, 2_000.0),
             stat(Level::Commune, "35001", 2023, 4, 2_200.0),
         ];
-        let ix = MarketIndex::select(&stats, "35238", HousingType::Appartement).unwrap();
+        let ix = MarketIndex::select(&stats, "35238", HousingType::Apartment).unwrap();
         assert_eq!(ix.level, Level::Commune);
-        let ix = MarketIndex::select(&stats, "35001", HousingType::Appartement).unwrap();
-        assert_eq!(ix.level, Level::Departement);
-        assert!(MarketIndex::select(&stats, "75056", HousingType::Appartement).is_none());
+        let ix = MarketIndex::select(&stats, "35001", HousingType::Apartment).unwrap();
+        assert_eq!(ix.level, Level::Department);
+        assert!(MarketIndex::select(&stats, "75056", HousingType::Apartment).is_none());
 
         // interpolation halfway between the two mid-years
         let (m, _) = ix.at(d("2022-12-31"));
@@ -885,7 +895,7 @@ mod tests {
             stat(Level::Commune, "35238", 2022, 400, 3_300.0),
             stat(Level::Commune, "35238", 2023, 400, 3_630.0),
         ];
-        let ix = MarketIndex::select(&stats, "35238", HousingType::Appartement).unwrap();
+        let ix = MarketIndex::select(&stats, "35238", HousingType::Apartment).unwrap();
         let anchors = [
             Anchor {
                 date: d("2021-07-01"),
@@ -918,7 +928,7 @@ mod tests {
             stat(Level::Commune, "35238", 2021, 400, 4_000.0),
             stat(Level::Commune, "35238", 2022, 400, 4_400.0),
         ];
-        let ix = MarketIndex::select(&stats, "35238", HousingType::Appartement);
+        let ix = MarketIndex::select(&stats, "35238", HousingType::Apartment);
         let history = vec![
             (d("2021-07-01"), 200_000_00, "achat".to_string()),
             (d("2022-07-01"), 220_000_00, "estimation".to_string()),

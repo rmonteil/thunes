@@ -40,32 +40,42 @@ pub const DEATH_BANK_SOURCE: &str =
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContactRole {
-    Notaire,
-    Banquier,
-    ConseillerPatrimoine,
-    Assureur,
-    Comptable,
-    Avocat,
-    Employeur,
-    Medecin,
-    Proche,
+    #[serde(rename = "notaire")]
+    Notary,
+    #[serde(rename = "banquier")]
+    Banker,
+    #[serde(rename = "conseiller_patrimoine")]
+    WealthAdvisor,
+    #[serde(rename = "assureur")]
+    Insurer,
+    #[serde(rename = "comptable")]
+    Accountant,
+    #[serde(rename = "avocat")]
+    Lawyer,
+    #[serde(rename = "employeur")]
+    Employer,
+    #[serde(rename = "medecin")]
+    Doctor,
+    #[serde(rename = "proche")]
+    TrustedRelative,
     #[default]
-    Autre,
+    #[serde(rename = "autre")]
+    Other,
 }
 
 impl ContactRole {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Notaire => "Notaire",
-            Self::Banquier => "Banquier",
-            Self::ConseillerPatrimoine => "Conseiller en patrimoine",
-            Self::Assureur => "Assureur",
-            Self::Comptable => "Expert-comptable",
-            Self::Avocat => "Avocat",
-            Self::Employeur => "Employeur",
-            Self::Medecin => "Médecin",
-            Self::Proche => "Proche de confiance",
-            Self::Autre => "Autre",
+            Self::Notary => "Notaire",
+            Self::Banker => "Banquier",
+            Self::WealthAdvisor => "Conseiller en patrimoine",
+            Self::Insurer => "Assureur",
+            Self::Accountant => "Expert-comptable",
+            Self::Lawyer => "Avocat",
+            Self::Employer => "Employeur",
+            Self::Doctor => "Médecin",
+            Self::TrustedRelative => "Proche de confiance",
+            Self::Other => "Autre",
         }
     }
 }
@@ -290,25 +300,25 @@ pub struct Dossier {
 
 pub fn kind_label(k: AccountKind) -> &'static str {
     match k {
-        AccountKind::CompteCourant => "Compte courant",
+        AccountKind::CurrentAccount => "Compte courant",
         AccountKind::LivretA => "Livret A",
         AccountKind::Ldds => "LDDS",
         AccountKind::Lep => "LEP",
         AccountKind::LivretJeune => "Livret Jeune",
         AccountKind::Pel => "PEL",
         AccountKind::Cel => "CEL",
-        AccountKind::AutreLivret => "Livret",
+        AccountKind::OtherSavingsAccount => "Livret",
         AccountKind::Pea => "PEA",
         AccountKind::PeaPme => "PEA-PME",
         AccountKind::Cto => "Compte-titres",
-        AccountKind::AssuranceVie => "Assurance vie",
+        AccountKind::LifeInsurance => "Assurance vie",
         AccountKind::Per => "PER",
-        AccountKind::EpargneSalariale => "Épargne salariale",
+        AccountKind::EmployeeSavings => "Épargne salariale",
         AccountKind::Crypto => "Cryptomonnaies",
-        AccountKind::Immobilier => "Immobilier",
+        AccountKind::RealEstate => "Immobilier",
         AccountKind::Scpi => "SCPI",
-        AccountKind::Metaux => "Or et métaux",
-        AccountKind::Autre => "Autre",
+        AccountKind::PreciousMetals => "Or et métaux",
+        AccountKind::Other => "Autre",
         AccountKind::Credit => "Crédit",
     }
 }
@@ -466,7 +476,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
 
     // First steps: general, but adapted to what the dossier contains.
     h.push_str("<h2>Les premières démarches</h2><ol class=\"steps\">");
-    let notary = d.contacts.iter().find(|c| c.role == ContactRole::Notaire);
+    let notary = d.contacts.iter().find(|c| c.role == ContactRole::Notary);
     h.push_str(&match notary {
         Some(n) => format!(
             "<li><b>Contacter le notaire</b> : {}{}. Il est indispensable s'il y a un bien immobilier, un testament, une donation ou plus de 5 000 € d'avoirs ; il établit l'acte de notoriété et la déclaration de succession (à déposer dans les 6 mois).</li>",
@@ -976,7 +986,7 @@ mod tests {
             debts: vec![],
             donations: vec![],
             contacts: vec![Contact {
-                role: ContactRole::Notaire,
+                role: ContactRole::Notary,
                 name: "Me Durand".into(),
                 phone: "01 02 03 04 05".into(),
                 ..Default::default()

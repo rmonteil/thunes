@@ -24,11 +24,11 @@ fn row(id: i64, date: &str, label: &str, amount: Cents, cat: Option<OpCategory>)
     }
 }
 
-const GROCERIES: Option<OpCategory> = Some(OpCategory::Depense(ExpenseKind::Alimentation));
-const RENT: Option<OpCategory> = Some(OpCategory::Depense(ExpenseKind::Logement));
-const TRAIN: Option<OpCategory> = Some(OpCategory::Depense(ExpenseKind::Transport));
-const SALARY: Option<OpCategory> = Some(OpCategory::Revenu(
-    crate::finance::profile::IncomeKind::Salaire,
+const GROCERIES: Option<OpCategory> = Some(OpCategory::Expense(ExpenseKind::Groceries));
+const RENT: Option<OpCategory> = Some(OpCategory::Expense(ExpenseKind::Housing));
+const TRAIN: Option<OpCategory> = Some(OpCategory::Expense(ExpenseKind::Transport));
+const SALARY: Option<OpCategory> = Some(OpCategory::Income(
+    crate::finance::profile::IncomeKind::Salary,
 ));
 
 /// August to October: €3,000 salary, €900 rent, €400 groceries, €50 train.
@@ -59,7 +59,7 @@ fn rows() -> Vec<OperationRow> {
         "2026-11-20",
         "MAGASIN ELECTROMENAGER",
         -600_00,
-        Some(OpCategory::Depense(ExpenseKind::Shopping)),
+        Some(OpCategory::Expense(ExpenseKind::Shopping)),
     );
     push("2026-12-02", "CARREFOUR", -80_00, GROCERIES);
     v
@@ -72,7 +72,7 @@ fn weights() -> HashMap<i64, f64> {
 fn worth(total: Cents) -> Worth {
     Worth {
         total_cents: total,
-        by_category: BTreeMap::from([(Category::Liquidites, total)]),
+        by_category: BTreeMap::from([(Category::Cash, total)]),
     }
 }
 
@@ -199,11 +199,11 @@ fn net_worth_splits_savings_and_markets() {
 fn planned_vs_actual_budget() {
     let planned = [
         KindAmount {
-            kind: ExpenseKind::Alimentation,
+            kind: ExpenseKind::Groceries,
             amount_cents: 450_00,
         },
         KindAmount {
-            kind: ExpenseKind::Logement,
+            kind: ExpenseKind::Housing,
             amount_cents: 900_00,
         },
     ];
@@ -267,13 +267,13 @@ fn split_operation_counts_by_piece() {
     big.splits = vec![
         SplitPart {
             amount_cents: -500_00,
-            category: OpCategory::Depense(ExpenseKind::Shopping),
+            category: OpCategory::Expense(ExpenseKind::Shopping),
             custom: None,
             note: String::new(),
         },
         SplitPart {
             amount_cents: -100_00,
-            category: OpCategory::Depense(ExpenseKind::Alimentation),
+            category: OpCategory::Expense(ExpenseKind::Groceries),
             custom: None,
             note: String::new(),
         },

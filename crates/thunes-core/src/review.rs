@@ -83,7 +83,7 @@ pub fn suggest_pattern(label: &str) -> (String, MatchKind) {
     let join = |r: &Vec<&str>| r.iter().take(3).copied().collect::<Vec<_>>().join(" ");
     let lead = join(&runs[0]);
     if lead.chars().count() >= 3 {
-        return (lead, MatchKind::CommencePar);
+        return (lead, MatchKind::StartsWith);
     }
     let best = runs
         .iter()
@@ -92,7 +92,7 @@ pub fn suggest_pattern(label: &str) -> (String, MatchKind) {
         .unwrap_or_default();
     (
         if best.is_empty() { upper } else { best },
-        MatchKind::Contient,
+        MatchKind::Contains,
     )
 }
 
@@ -251,14 +251,14 @@ pub fn review(
                 && r.date >= from
                 && r.category.is_none()
                 && r.splits.is_empty()
-                && **c != OpCategory::Interne
+                && **c != OpCategory::Internal
                 && !reviewed.contains(&r.id)
                 && allowed.contains(&r.account_id)
         })
         .collect();
     pending.sort_by(|a, b| {
-        (*b.1 == OpCategory::Inconnu)
-            .cmp(&(*a.1 == OpCategory::Inconnu))
+        (*b.1 == OpCategory::Unknown)
+            .cmp(&(*a.1 == OpCategory::Unknown))
             .then(b.0.date.cmp(&a.0.date))
             .then(b.0.id.cmp(&a.0.id))
     });
@@ -266,7 +266,7 @@ pub fn review(
         total: pending.len(),
         unknown: pending
             .iter()
-            .filter(|(_, c)| **c == OpCategory::Inconnu)
+            .filter(|(_, c)| **c == OpCategory::Unknown)
             .count(),
         operations: pending
             .iter()
@@ -278,7 +278,7 @@ pub fn review(
                 parts: vec![],
                 split_by_rule: false,
                 rule_index: None,
-                refund: r.amount_cents > 0 && matches!(c, OpCategory::Depense(_)),
+                refund: r.amount_cents > 0 && matches!(c, OpCategory::Expense(_)),
             })
             .collect(),
         suggestions: rule_suggestions(rows, rules, &state.dismissed),
@@ -319,17 +319,17 @@ mod tests {
     fn pattern_is_the_leading_words() {
         assert_eq!(
             suggest_pattern("PRLV FREE MOBILE 0612345"),
-            ("PRLV FREE MOBILE".into(), MatchKind::CommencePar)
+            ("PRLV FREE MOBILE".into(), MatchKind::StartsWith)
         );
         assert_eq!(
             suggest_pattern("CB 12/11 BOULANGERIE PAUL"),
-            ("BOULANGERIE PAUL".into(), MatchKind::Contient)
+            ("BOULANGERIE PAUL".into(), MatchKind::Contains)
         );
     }
 
     #[test]
     fn suggests_a_rule_after_two_identical_reclassifications() {
-        let phone = Some(OpCategory::Depense(ExpenseKind::Abonnements));
+        let phone = Some(OpCategory::Expense(ExpenseKind::Subscriptions));
         let mut rows = vec![
             row(1, "2026-10-04", "PRLV FREE MOBILE 1026", -1_999, phone),
             row(2, "2026-11-04", "PRLV FREE MOBILE 1126", -1_999, None),
@@ -341,7 +341,7 @@ mod tests {
         let s = rule_suggestions(&rows, &[], &[]);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].rule.pattern, "PRLV FREE MOBILE");
-        assert_eq!(s[0].rule.kind, MatchKind::CommencePar);
+        assert_eq!(s[0].rule.kind, MatchKind::StartsWith);
         assert_eq!(s[0].rule.sens, Some(RuleSens::Debit));
         assert_eq!((s[0].count, s[0].matching), (2, 3));
         // Dismissed: doesn't come back. Already covered by a rule: neither.
@@ -351,8 +351,8 @@ mod tests {
 
     #[test]
     fn no_suggestion_when_choices_disagree() {
-        let a = Some(OpCategory::Depense(ExpenseKind::Shopping));
-        let b = Some(OpCategory::Depense(ExpenseKind::Loisirs));
+        let a = Some(OpCategory::Expense(ExpenseKind::Shopping));
+        let b = Some(OpCategory::Expense(ExpenseKind::Leisure));
         let rows = vec![
             row(1, "2026-10-04", "CB AMAZON 1", -1_000, a),
             row(2, "2026-10-05", "CB AMAZON 2", -1_000, b),
@@ -373,7 +373,7 @@ mod tests {
                 "2026-12-02",
                 "CB LIDL",
                 -2_000,
-                Some(OpCategory::Depense(ExpenseKind::Alimentation)),
+                Some(OpCategory::Expense(ExpenseKind::Groceries)),
             ),
             row(8, "2026-09-01", "CB LIDL", -2_000, None),
             row(3, "2026-12-01", "CB LIDL", -2_000, None),

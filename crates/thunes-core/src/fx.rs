@@ -73,10 +73,10 @@ pub fn is_foreign(code: &str) -> bool {
 pub fn allows_currency(kind: AccountKind) -> bool {
     matches!(
         kind,
-        AccountKind::CompteCourant
-            | AccountKind::AutreLivret
+        AccountKind::CurrentAccount
+            | AccountKind::OtherSavingsAccount
             | AccountKind::Cto
-            | AccountKind::Autre
+            | AccountKind::Other
     )
 }
 
@@ -386,7 +386,7 @@ mod tests {
             id,
             name: format!("c{id}"),
             institution: String::new(),
-            kind: AccountKind::CompteCourant,
+            kind: AccountKind::CurrentAccount,
             currency: cur.into(),
             archived: false,
             created_at: String::new(),

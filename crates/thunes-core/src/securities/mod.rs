@@ -33,35 +33,39 @@ pub fn supports_positions(kind: AccountKind) -> bool {
 #[serde(rename_all = "snake_case")]
 pub enum SecKind {
     Etf,
-    Action,
-    Fonds,
-    Obligation,
+    #[serde(rename = "action")]
+    Stock,
+    #[serde(rename = "fonds")]
+    Fund,
+    #[serde(rename = "obligation")]
+    Bond,
     #[default]
-    Autre,
+    #[serde(rename = "autre")]
+    Other,
 }
 
 impl SecKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Etf => "etf",
-            Self::Action => "action",
-            Self::Fonds => "fonds",
-            Self::Obligation => "obligation",
-            Self::Autre => "autre",
+            Self::Stock => "action",
+            Self::Fund => "fonds",
+            Self::Bond => "obligation",
+            Self::Other => "autre",
         }
     }
     pub fn parse(s: &str) -> Self {
         match s {
             "etf" => Self::Etf,
-            "action" => Self::Action,
-            "fonds" => Self::Fonds,
-            "obligation" => Self::Obligation,
-            _ => Self::Autre,
+            "action" => Self::Stock,
+            "fonds" => Self::Fund,
+            "obligation" => Self::Bond,
+            _ => Self::Other,
         }
     }
     /// A fund (ETF, OPCVM/UCITS fund): its breakdown is that of its index.
     pub fn is_fund(self) -> bool {
-        matches!(self, Self::Etf | Self::Fonds)
+        matches!(self, Self::Etf | Self::Fund)
     }
 }
 
@@ -100,7 +104,7 @@ impl Security {
             },
             symbol: None,
             currency: "EUR".into(),
-            kind: SecKind::Autre,
+            kind: SecKind::Other,
             index_code: None,
             country: None,
             sector: None,
@@ -126,25 +130,28 @@ pub struct Position {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TxKind {
-    Achat,
-    Vente,
+    #[serde(rename = "achat")]
+    Buy,
+    #[serde(rename = "vente")]
+    Sell,
     /// Dividend or coupon (net amount paid into the account).
-    Dividende,
+    #[serde(rename = "dividende")]
+    Dividend,
 }
 
 impl TxKind {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Achat => "achat",
-            Self::Vente => "vente",
-            Self::Dividende => "dividende",
+            Self::Buy => "achat",
+            Self::Sell => "vente",
+            Self::Dividend => "dividende",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "achat" => Some(Self::Achat),
-            "vente" => Some(Self::Vente),
-            "dividende" => Some(Self::Dividende),
+            "achat" => Some(Self::Buy),
+            "vente" => Some(Self::Sell),
+            "dividende" => Some(Self::Dividend),
             _ => None,
         }
     }
@@ -254,16 +261,16 @@ pub struct Holding {
 pub fn holdings_from_txs(txs: &[SecTx]) -> BTreeMap<String, Holding> {
     let mut sorted: Vec<&SecTx> = txs.iter().collect();
     sorted
-        .sort_by(|a, b| (a.date, a.kind != TxKind::Achat).cmp(&(b.date, b.kind != TxKind::Achat)));
+        .sort_by(|a, b| (a.date, a.kind != TxKind::Buy).cmp(&(b.date, b.kind != TxKind::Buy)));
     let mut acc: BTreeMap<String, (f64, f64)> = BTreeMap::new();
     for t in sorted {
         let e = acc.entry(t.isin.clone()).or_insert((0.0, 0.0));
         match t.kind {
-            TxKind::Achat => {
+            TxKind::Buy => {
                 e.0 += t.quantity;
                 e.1 += t.net_cents as f64 / 100.0;
             }
-            TxKind::Vente => {
+            TxKind::Sell => {
                 let pru = if e.0 > 0.0 { e.1 / e.0 } else { 0.0 };
                 let q = t.quantity.min(e.0);
                 e.0 -= q;
@@ -272,7 +279,7 @@ pub fn holdings_from_txs(txs: &[SecTx]) -> BTreeMap<String, Holding> {
                     *e = (0.0, 0.0);
                 }
             }
-            TxKind::Dividende => {}
+            TxKind::Dividend => {}
         }
     }
     acc.into_iter()
@@ -392,7 +399,7 @@ pub fn value_positions(
         let cost = p.pru.map(|pru| (pru * p.quantity * 100.0).round() as Cents);
         let dividends = txs
             .iter()
-            .filter(|t| t.isin == p.isin && t.kind == TxKind::Dividende)
+            .filter(|t| t.isin == p.isin && t.kind == TxKind::Dividend)
             .map(|t| t.net_cents)
             .sum();
         lines.push(LineView {
@@ -437,7 +444,7 @@ pub fn value_positions(
         txs: txs.len(),
         dividends_cents: txs
             .iter()
-            .filter(|t| t.kind == TxKind::Dividende)
+            .filter(|t| t.kind == TxKind::Dividend)
             .map(|t| t.net_cents)
             .sum(),
         lines,
@@ -464,7 +471,7 @@ pub fn apply_fx(view: &mut PositionsView, txs: &[SecTx], fx: &crate::fx::FxTable
         l.native_price = Some(native);
         let buys: Vec<(f64, f64)> = txs
             .iter()
-            .filter(|t| t.isin == l.position.isin && t.kind == TxKind::Achat && t.quantity > 0.0)
+            .filter(|t| t.isin == l.position.isin && t.kind == TxKind::Buy && t.quantity > 0.0)
             .filter_map(|t| fx.eur_per_unit(cur, t.date).map(|e| (t.quantity, e)))
             .collect();
         let qty: f64 = buys.iter().map(|b| b.0).sum();
@@ -571,7 +578,7 @@ pub fn allocation(lines: &[(f64, &LineView)], accounts: usize) -> Allocation {
                 None => unknown_ter += v,
             }
         }
-        if l.security.kind == SecKind::Action && top.as_ref().is_none_or(|t| v > t.1) {
+        if l.security.kind == SecKind::Stock && top.as_ref().is_none_or(|t| v > t.1) {
             top = Some((l.security.name.clone(), v));
         }
     }

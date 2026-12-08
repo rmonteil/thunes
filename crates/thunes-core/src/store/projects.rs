@@ -223,7 +223,7 @@ mod tests {
         assert_eq!(sum.provisions_monthly_cents, 100_00);
         // An ordinary project loses the provision-specific fields.
         let other = Project {
-            kind: crate::projects::ProjectKind::Voyage,
+            kind: crate::projects::ProjectKind::Trip,
             standing_id: Some(3),
             ..base
         };
@@ -247,7 +247,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Courant".into(),
                 institution: String::new(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap()
             .id;
@@ -261,16 +261,16 @@ mod tests {
         };
         let tax = s
             .save_standing_order(
-                &order("Taxe foncière", -1_200_00, Frequency::Annuelle),
+                &order("Taxe foncière", -1_200_00, Frequency::Yearly),
                 today(),
             )
             .unwrap();
         s.save_standing_order(
-            &order("Assurance", -300_00, Frequency::Trimestrielle),
+            &order("Assurance", -300_00, Frequency::Quarterly),
             today(),
         )
         .unwrap();
-        s.save_standing_order(&order("Salaire", 3_000_00, Frequency::Annuelle), today())
+        s.save_standing_order(&order("Salaire", 3_000_00, Frequency::Yearly), today())
             .unwrap();
         s.save_project(
             &Project {

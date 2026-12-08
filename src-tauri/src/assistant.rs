@@ -217,7 +217,7 @@ pub(crate) fn run_tool<R: tauri::Runtime>(
             let direction = match text_arg(args, "sens").as_str() {
                 "credits" => Direction::Credits,
                 "debits" => Direction::Debits,
-                _ => Direction::Tout,
+                _ => Direction::All,
             };
             let category = text_arg(args, "categorie");
             let filter = Filter {

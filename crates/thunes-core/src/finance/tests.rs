@@ -55,7 +55,7 @@ fn expense(kind: ExpenseKind, amount: Cents) -> ExpenseLine {
         label: String::new(),
         kind,
         amount_cents: amount,
-        frequency: Frequency::Mensuel,
+        frequency: Frequency::Monthly,
         essential: None,
     }
 }
@@ -145,13 +145,13 @@ impl Fixture {
 fn budget_savings_rates() {
     let mut f = Fixture::new();
     f.profile.incomes = vec![
-        income(Some(1), IncomeKind::Salaire, 3_000_00, Frequency::Mensuel),
-        income(Some(1), IncomeKind::Prime, 6_000_00, Frequency::Annuel),
+        income(Some(1), IncomeKind::Salary, 3_000_00, Frequency::Monthly),
+        income(Some(1), IncomeKind::Bonus, 6_000_00, Frequency::Yearly),
     ];
     f.profile.expenses = vec![
-        expense(ExpenseKind::Logement, 1_000_00),
-        expense(ExpenseKind::Alimentation, 500_00),
-        expense(ExpenseKind::Loisirs, 500_00),
+        expense(ExpenseKind::Housing, 1_000_00),
+        expense(ExpenseKind::Groceries, 500_00),
+        expense(ExpenseKind::Leisure, 500_00),
     ];
     let b = f.run().budget;
     assert_eq!(b.income_monthly_cents, 3_500_00);
@@ -171,10 +171,10 @@ fn household_lines_are_split_by_income_when_one_person_is_selected() {
     f.household = vec![1, 2];
     f.persons = vec![2];
     f.profile.incomes = vec![
-        income(Some(1), IncomeKind::Salaire, 3_000_00, Frequency::Mensuel),
-        income(Some(2), IncomeKind::Salaire, 1_000_00, Frequency::Mensuel),
+        income(Some(1), IncomeKind::Salary, 3_000_00, Frequency::Monthly),
+        income(Some(2), IncomeKind::Salary, 1_000_00, Frequency::Monthly),
     ];
-    f.profile.expenses = vec![expense(ExpenseKind::Logement, 2_000_00)];
+    f.profile.expenses = vec![expense(ExpenseKind::Housing, 2_000_00)];
     let b = f.run().budget;
     assert_eq!(b.income_monthly_cents, 1_000_00);
     // 25 % of the household's rent
@@ -186,9 +186,9 @@ fn measured_savings_ignore_market_gains() {
     let mut f = Fixture::new();
     f.profile.incomes = vec![income(
         Some(1),
-        IncomeKind::Salaire,
+        IncomeKind::Salary,
         2_000_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     )];
     // Livret: +€200/month.
     f.add(
@@ -227,7 +227,7 @@ fn measured_savings_ignore_market_gains() {
 fn new_accounts_are_not_counted_as_savings() {
     let mut f = Fixture::new();
     f.add(
-        acc(1, AccountKind::CompteCourant, ""),
+        acc(1, AccountKind::CurrentAccount, ""),
         vec![val(1, "2026-11-10", 5_000_00, None)],
     );
     let m = f.run().measured;
@@ -238,7 +238,7 @@ fn new_accounts_are_not_counted_as_savings() {
 fn flat(account_id: i64, loan: Option<Loan>, usage: Usage) -> Property {
     Property {
         account_id,
-        property_type: PropertyType::Appartement,
+        property_type: PropertyType::Apartment,
         usage,
         address: String::new(),
         commune_code: String::new(),
@@ -262,9 +262,9 @@ fn debt_and_wealth_with_a_half_owned_mortgaged_flat() {
     let payment = loan.payment_cents();
     let remaining = loan.remaining_cents(d("2026-12-03"));
     f.properties
-        .push(flat(1, Some(loan), Usage::ResidencePrincipale));
+        .push(flat(1, Some(loan), Usage::MainResidence));
     f.add(
-        acc(1, AccountKind::Immobilier, ""),
+        acc(1, AccountKind::RealEstate, ""),
         vec![
             val(1, "2020-01-01", 200_000_00, None),
             val(1, "2026-01-01", 240_000_00, None),
@@ -273,9 +273,9 @@ fn debt_and_wealth_with_a_half_owned_mortgaged_flat() {
     f.weights.insert(1, 0.5);
     f.profile.incomes = vec![income(
         Some(1),
-        IncomeKind::Salaire,
+        IncomeKind::Salary,
         2_500_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     )];
     let i = f.run();
     assert_eq!(i.wealth.gross_cents, 120_000_00);
@@ -342,11 +342,11 @@ fn fire_target_and_date() {
     f.age = Some(40);
     f.profile.incomes = vec![income(
         Some(1),
-        IncomeKind::Salaire,
+        IncomeKind::Salary,
         4_000_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     )];
-    f.profile.expenses = vec![expense(ExpenseKind::Logement, 2_000_00)];
+    f.profile.expenses = vec![expense(ExpenseKind::Housing, 2_000_00)];
     f.add(
         acc(1, AccountKind::Pea, ""),
         vec![val(1, "2026-01-01", 300_000_00, Some(200_000_00))],
@@ -371,11 +371,11 @@ fn fire_counts_the_state_pension() {
     f.age = Some(40);
     f.profile.incomes = vec![income(
         Some(1),
-        IncomeKind::Salaire,
+        IncomeKind::Salary,
         4_000_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     )];
-    f.profile.expenses = vec![expense(ExpenseKind::Logement, 2_000_00)];
+    f.profile.expenses = vec![expense(ExpenseKind::Housing, 2_000_00)];
     f.add(
         acc(1, AccountKind::Pea, ""),
         vec![val(1, "2026-01-01", 300_000_00, Some(200_000_00))],
@@ -386,7 +386,7 @@ fn fire_counts_the_state_pension() {
         start: d(start),
         monthly_net_cents: monthly,
         age_months: 64 * 12,
-        confidence: Confidence::Releve,
+        confidence: Confidence::Statement,
     };
     // Planned retirement in 2050 with €1,500/month; less if one stops before.
     f.pensions = vec![PensionPlan {
@@ -410,7 +410,7 @@ fn fire_counts_the_state_pension() {
 fn fees_ceilings_and_maturities() {
     let mut f = Fixture::new();
     f.add(
-        acc(1, AccountKind::AssuranceVie, "Yomoni"),
+        acc(1, AccountKind::LifeInsurance, "Yomoni"),
         vec![val(1, "2026-01-01", 50_000_00, Some(40_000_00))],
     );
     f.add(
@@ -431,9 +431,9 @@ fn fees_ceilings_and_maturities() {
     );
     f.profile.incomes = vec![income(
         Some(1),
-        IncomeKind::Salaire,
+        IncomeKind::Salary,
         3_000_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     )];
     let i = f.run();
     let av = i.fees.accounts.iter().find(|l| l.account_id == 1).unwrap();
@@ -474,9 +474,9 @@ fn fees_ceilings_and_maturities() {
     // Self-employment invoices: €60,000 of professional income replace the budget line.
     f.profile.incomes.push(income(
         Some(1),
-        IncomeKind::Independant,
+        IncomeKind::SelfEmployed,
         1_000_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     ));
     f.freelance_pro.insert(1, 60_000_00);
     let per = f.run().ceilings.per;
@@ -494,16 +494,16 @@ fn emergency_runway_health_and_peers() {
     f.age = Some(35);
     f.profile.incomes = vec![income(
         Some(1),
-        IncomeKind::Salaire,
+        IncomeKind::Salary,
         3_000_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     )];
     f.profile.expenses = vec![
-        expense(ExpenseKind::Logement, 1_000_00),
-        expense(ExpenseKind::Loisirs, 1_000_00),
+        expense(ExpenseKind::Housing, 1_000_00),
+        expense(ExpenseKind::Leisure, 1_000_00),
     ];
     f.add(
-        acc(1, AccountKind::CompteCourant, "Bourso"),
+        acc(1, AccountKind::CurrentAccount, "Bourso"),
         vec![val(1, "2026-01-01", 4_000_00, None)],
     );
     f.add(
@@ -529,9 +529,9 @@ fn emergency_runway_health_and_peers() {
 #[test]
 fn provision_envelopes_are_neither_emergency_nor_available() {
     let mut f = Fixture::new();
-    f.profile.expenses = vec![expense(ExpenseKind::Logement, 1_000_00)];
+    f.profile.expenses = vec![expense(ExpenseKind::Housing, 1_000_00)];
     f.add(
-        acc(1, AccountKind::CompteCourant, ""),
+        acc(1, AccountKind::CurrentAccount, ""),
         vec![val(1, "2026-12-01", 2_000_00, None)],
     );
     f.add(
@@ -558,7 +558,7 @@ fn provision_envelopes_are_neither_emergency_nor_available() {
 fn true_available_removes_outflows_due_this_month_and_urssaf() {
     let mut f = Fixture::new();
     f.add(
-        acc(1, AccountKind::CompteCourant, ""),
+        acc(1, AccountKind::CurrentAccount, ""),
         vec![val(1, "2026-12-01", 2_000_00, None)],
     );
     // December 3rd: €900 rent on the 5th (upcoming) and €2,500 salary on the 28th:
@@ -582,7 +582,7 @@ fn true_available_removes_outflows_due_this_month_and_urssaf() {
 #[test]
 fn money_reserved_for_projects_is_not_emergency_savings() {
     let mut f = Fixture::new();
-    f.profile.expenses = vec![expense(ExpenseKind::Logement, 1_000_00)];
+    f.profile.expenses = vec![expense(ExpenseKind::Housing, 1_000_00)];
     f.add(
         acc(1, AccountKind::LivretA, ""),
         vec![val(1, "2026-01-01", 5_000_00, None)],
@@ -605,11 +605,11 @@ fn money_reserved_for_projects_is_not_emergency_savings() {
 fn excluded_accounts_have_no_weight() {
     let mut f = Fixture::new();
     f.add(
-        acc(1, AccountKind::CompteCourant, ""),
+        acc(1, AccountKind::CurrentAccount, ""),
         vec![val(1, "2026-01-01", 4_000_00, None)],
     );
     f.add(
-        acc(2, AccountKind::CompteCourant, ""),
+        acc(2, AccountKind::CurrentAccount, ""),
         vec![val(2, "2026-01-01", 6_000_00, None)],
     );
     f.weights.insert(2, 0.0);
@@ -641,7 +641,7 @@ fn every_account_kind_has_a_role() {
         let roles = [
             k.is_cash(),
             k.is_market(),
-            k == AccountKind::Immobilier,
+            k == AccountKind::RealEstate,
             k == AccountKind::Credit,
         ];
         assert_eq!(roles.iter().filter(|r| **r).count(), 1, "{k:?}");
@@ -676,9 +676,9 @@ fn new_envelopes_count_in_savings_and_liquidity() {
     let mut f = Fixture::new();
     f.profile.incomes = vec![income(
         Some(1),
-        IncomeKind::Salaire,
+        IncomeKind::Salary,
         3_000_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     )];
     let mut vals = vec![];
     for m in 1..=11 {
@@ -694,7 +694,7 @@ fn new_envelopes_count_in_savings_and_liquidity() {
     assert_eq!(ind.wealth.liquid_cents, 1_100_00);
     // €100 paid in each month on the Livret Jeune: measured savings.
     assert_eq!(ind.measured.monthly_avg_cents, Some(100_00));
-    assert_eq!(ind.savings.source, Source::Patrimoine);
+    assert_eq!(ind.savings.source, Source::NetWorth);
     assert_eq!(ind.savings.monthly_cents, 100_00);
 }
 
@@ -703,11 +703,11 @@ fn savings_rate_falls_back_to_budget() {
     let mut f = Fixture::new();
     f.profile.incomes = vec![income(
         Some(1),
-        IncomeKind::Salaire,
+        IncomeKind::Salary,
         4_000_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     )];
-    f.profile.expenses = vec![expense(ExpenseKind::Logement, 3_000_00)];
+    f.profile.expenses = vec![expense(ExpenseKind::Housing, 3_000_00)];
     let ind = f.run();
     assert_eq!(ind.savings.source, Source::Budget);
     assert!((ind.savings.rate.unwrap() - 0.25).abs() < 1e-9);
@@ -730,17 +730,17 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
     // start of the loan: interest + insurance > principal repaid
     assert!(month.cost_cents() > month.principal_cents);
     f.properties
-        .push(flat(1, Some(loan), Usage::ResidencePrincipale));
+        .push(flat(1, Some(loan), Usage::MainResidence));
     f.add(
-        acc(1, AccountKind::Immobilier, ""),
+        acc(1, AccountKind::RealEstate, ""),
         vec![val(1, "2025-03-05", 260_000_00, None)],
     );
     f.weights.insert(1, 1.0);
     f.profile.incomes = vec![income(
         Some(1),
-        IncomeKind::Salaire,
+        IncomeKind::Salary,
         4_000_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     )];
     let i = f.run();
     // budget: the picked-up payment includes insurance; the principal goes back to savings
@@ -756,7 +756,7 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
 
     // statements: the debited payment is an expense, but its principal part is added back
     f.add(
-        acc(2, AccountKind::CompteCourant, ""),
+        acc(2, AccountKind::CurrentAccount, ""),
         vec![val(2, "2026-01-01", 1_000_00, None)],
     );
     for m in 6..=11 {
@@ -858,9 +858,9 @@ fn per_contributions_of_the_year_deducted_from_ceiling() {
     let mut f = Fixture::new();
     f.profile.incomes = vec![income(
         Some(1),
-        IncomeKind::Salaire,
+        IncomeKind::Salary,
         3_000_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     )];
     f.add(
         acc(1, AccountKind::Per, "Linxea"),
@@ -882,11 +882,11 @@ fn debt_ratio_computed_like_the_banks() {
     // €4,200 net paid, €300 withholding tax, €1,550 of monthly payments
     f.profile.incomes = vec![income(
         Some(1),
-        IncomeKind::Salaire,
+        IncomeKind::Salary,
         4_200_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     )];
-    f.profile.expenses = vec![expense(ExpenseKind::CreditImmo, 1_550_00)];
+    f.profile.expenses = vec![expense(ExpenseKind::Mortgage, 1_550_00)];
     f.withholding = 300_00;
     let d = f.run().debt;
     assert_eq!(d.income_monthly_cents, 4_500_00);
@@ -896,9 +896,9 @@ fn debt_ratio_computed_like_the_banks() {
     f.withholding = 0;
     f.profile.incomes.push(income(
         Some(1),
-        IncomeKind::Loyers,
+        IncomeKind::Rents,
         1_000_00,
-        Frequency::Mensuel,
+        Frequency::Monthly,
     ));
     assert_eq!(f.run().debt.income_monthly_cents, 4_200_00 + 700_00);
 }
@@ -911,7 +911,7 @@ fn livrets_show_their_rate_not_an_irr() {
         vec![val(1, "2026-01-01", 10_000_00, None)],
     );
     f.add(
-        acc(2, AccountKind::CompteCourant, "LBP"),
+        acc(2, AccountKind::CurrentAccount, "LBP"),
         vec![val(2, "2026-01-01", 1_000_00, None)],
     );
     f.add(
@@ -931,5 +931,5 @@ fn livrets_show_their_rate_not_an_irr() {
         l.rate,
         crate::passive::rates::livret_rate(AccountKind::LivretA, d("2026-12-03"), None).0
     );
-    assert_eq!(l.source, crate::passive::rates::RateSource::Reglemente);
+    assert_eq!(l.source, crate::passive::rates::RateSource::Regulated);
 }

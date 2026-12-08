@@ -8,25 +8,32 @@ pub type Cents = i64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountKind {
-    CompteCourant,
+    #[serde(rename = "compte_courant")]
+    CurrentAccount,
     LivretA,
     Ldds,
     Lep,
     Pel,
-    AutreLivret,
+    #[serde(rename = "autre_livret")]
+    OtherSavingsAccount,
     Pea,
     Cto,
-    AssuranceVie,
+    #[serde(rename = "assurance_vie")]
+    LifeInsurance,
     Per,
     Crypto,
-    Immobilier,
-    Autre,
+    #[serde(rename = "immobilier")]
+    RealEstate,
+    #[serde(rename = "autre")]
+    Other,
     Cel,
     LivretJeune,
     PeaPme,
-    EpargneSalariale,
+    #[serde(rename = "epargne_salariale")]
+    EmployeeSavings,
     Scpi,
-    Metaux,
+    #[serde(rename = "metaux")]
+    PreciousMetals,
     /// Debt (consumer credit, student loan…): negative value.
     Credit,
 }
@@ -34,49 +41,49 @@ pub enum AccountKind {
 impl AccountKind {
     /// Display order.
     pub const ALL: [AccountKind; 20] = [
-        Self::CompteCourant,
+        Self::CurrentAccount,
         Self::LivretA,
         Self::Ldds,
         Self::Lep,
         Self::LivretJeune,
         Self::Pel,
         Self::Cel,
-        Self::AutreLivret,
+        Self::OtherSavingsAccount,
         Self::Pea,
         Self::PeaPme,
         Self::Cto,
-        Self::AssuranceVie,
+        Self::LifeInsurance,
         Self::Per,
-        Self::EpargneSalariale,
+        Self::EmployeeSavings,
         Self::Crypto,
-        Self::Immobilier,
+        Self::RealEstate,
         Self::Scpi,
-        Self::Metaux,
-        Self::Autre,
+        Self::PreciousMetals,
+        Self::Other,
         Self::Credit,
     ];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::CompteCourant => "compte_courant",
+            Self::CurrentAccount => "compte_courant",
             Self::LivretA => "livret_a",
             Self::Ldds => "ldds",
             Self::Lep => "lep",
             Self::Pel => "pel",
-            Self::AutreLivret => "autre_livret",
+            Self::OtherSavingsAccount => "autre_livret",
             Self::Pea => "pea",
             Self::Cto => "cto",
-            Self::AssuranceVie => "assurance_vie",
+            Self::LifeInsurance => "assurance_vie",
             Self::Per => "per",
             Self::Crypto => "crypto",
-            Self::Immobilier => "immobilier",
-            Self::Autre => "autre",
+            Self::RealEstate => "immobilier",
+            Self::Other => "autre",
             Self::Cel => "cel",
             Self::LivretJeune => "livret_jeune",
             Self::PeaPme => "pea_pme",
-            Self::EpargneSalariale => "epargne_salariale",
+            Self::EmployeeSavings => "epargne_salariale",
             Self::Scpi => "scpi",
-            Self::Metaux => "metaux",
+            Self::PreciousMetals => "metaux",
             Self::Credit => "credit",
         }
     }
@@ -88,20 +95,20 @@ impl AccountKind {
     /// Broad family used for the net worth breakdown.
     pub fn category(self) -> Category {
         match self {
-            Self::CompteCourant => Category::Liquidites,
+            Self::CurrentAccount => Category::Cash,
             Self::LivretA
             | Self::Ldds
             | Self::Lep
             | Self::LivretJeune
             | Self::Pel
             | Self::Cel
-            | Self::AutreLivret => Category::EpargneReglementee,
-            Self::Pea | Self::PeaPme | Self::Cto => Category::Bourse,
-            Self::AssuranceVie | Self::Per | Self::EpargneSalariale => Category::AssuranceRetraite,
+            | Self::OtherSavingsAccount => Category::RegulatedSavings,
+            Self::Pea | Self::PeaPme | Self::Cto => Category::Stocks,
+            Self::LifeInsurance | Self::Per | Self::EmployeeSavings => Category::InsuranceAndRetirement,
             Self::Crypto => Category::Crypto,
-            Self::Immobilier | Self::Scpi => Category::Immobilier,
-            Self::Metaux | Self::Autre => Category::Autre,
-            Self::Credit => Category::Dettes,
+            Self::RealEstate | Self::Scpi => Category::RealEstate,
+            Self::PreciousMetals | Self::Other => Category::Other,
+            Self::Credit => Category::Debts,
         }
     }
 
@@ -109,14 +116,14 @@ impl AccountKind {
     pub fn is_cash(self) -> bool {
         matches!(
             self,
-            Self::CompteCourant
+            Self::CurrentAccount
                 | Self::LivretA
                 | Self::Ldds
                 | Self::Lep
                 | Self::LivretJeune
                 | Self::Pel
                 | Self::Cel
-                | Self::AutreLivret
+                | Self::OtherSavingsAccount
         )
     }
 
@@ -133,38 +140,38 @@ impl AccountKind {
             Self::Pea
                 | Self::PeaPme
                 | Self::Cto
-                | Self::AssuranceVie
+                | Self::LifeInsurance
                 | Self::Per
-                | Self::EpargneSalariale
+                | Self::EmployeeSavings
                 | Self::Crypto
                 | Self::Scpi
-                | Self::Metaux
-                | Self::Autre
+                | Self::PreciousMetals
+                | Self::Other
         )
     }
 
     /// Availability of the money: immediate, within a few days, or locked.
     pub fn liquidity(self) -> Liquidity {
         match self {
-            Self::CompteCourant
+            Self::CurrentAccount
             | Self::LivretA
             | Self::Ldds
             | Self::Lep
             | Self::LivretJeune
-            | Self::AutreLivret => Liquidity::Immediate,
+            | Self::OtherSavingsAccount => Liquidity::Immediate,
             Self::Pea
             | Self::PeaPme
             | Self::Cto
-            | Self::AssuranceVie
+            | Self::LifeInsurance
             | Self::Crypto
-            | Self::Metaux => Liquidity::Jours,
+            | Self::PreciousMetals => Liquidity::Days,
             Self::Pel
             | Self::Cel
             | Self::Per
-            | Self::EpargneSalariale
-            | Self::Immobilier
-            | Self::Scpi => Liquidity::Bloquee,
-            Self::Autre | Self::Credit => Liquidity::Jours,
+            | Self::EmployeeSavings
+            | Self::RealEstate
+            | Self::Scpi => Liquidity::Locked,
+            Self::Other | Self::Credit => Liquidity::Days,
         }
     }
 }
@@ -172,14 +179,21 @@ impl AccountKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
-    Liquidites,
-    EpargneReglementee,
-    Bourse,
-    AssuranceRetraite,
+    #[serde(rename = "liquidites")]
+    Cash,
+    #[serde(rename = "epargne_reglementee")]
+    RegulatedSavings,
+    #[serde(rename = "bourse")]
+    Stocks,
+    #[serde(rename = "assurance_retraite")]
+    InsuranceAndRetirement,
     Crypto,
-    Immobilier,
-    Autre,
-    Dettes,
+    #[serde(rename = "immobilier")]
+    RealEstate,
+    #[serde(rename = "autre")]
+    Other,
+    #[serde(rename = "dettes")]
+    Debts,
 }
 
 /// Delay before the money is available.
@@ -187,8 +201,10 @@ pub enum Category {
 #[serde(rename_all = "snake_case")]
 pub enum Liquidity {
     Immediate,
-    Jours,
-    Bloquee,
+    #[serde(rename = "jours")]
+    Days,
+    #[serde(rename = "bloquee")]
+    Locked,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

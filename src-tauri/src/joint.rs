@@ -49,7 +49,7 @@ fn profile_incomes(s: &Store) -> Result<HashMap<i64, Cents>> {
     for line in profile.incomes.iter().filter(|l| l.kind.is_recurring()) {
         if let Some(p) = line.person_id {
             let monthly = match line.frequency {
-                Frequency::Mensuel => line.amount_cents as f64,
+                Frequency::Monthly => line.amount_cents as f64,
                 f => f.monthly(line.amount_cents),
             };
             *out.entry(p).or_default() += monthly;

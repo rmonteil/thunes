@@ -212,7 +212,7 @@ pub(crate) fn kind_in(normalized: &str) -> Option<AccountKind> {
         (" plan d epargne retraite ", AccountKind::Per),
         (" per ", AccountKind::Per),
         (" perin ", AccountKind::Per),
-        (" assurance vie ", AccountKind::AssuranceVie),
+        (" assurance vie ", AccountKind::LifeInsurance),
         (" pea pme ", AccountKind::PeaPme),
         (" pea ", AccountKind::Pea),
         (" plan epargne en actions ", AccountKind::Pea),
@@ -288,7 +288,7 @@ mod kind_tests {
         assert_eq!(k("yomoni-per-historique.csv"), Some(AccountKind::Per));
         assert_eq!(
             k("Yomoni assurance-vie immo.csv"),
-            Some(AccountKind::AssuranceVie)
+            Some(AccountKind::LifeInsurance)
         );
         assert_eq!(k("Plan d'épargne retraite"), Some(AccountKind::Per));
         assert_eq!(k("releve PEA PME 2026.pdf"), Some(AccountKind::PeaPme));
@@ -301,7 +301,7 @@ mod kind_tests {
         let p = parse("historique.csv", series.as_bytes()).unwrap();
         assert_eq!(p.account_kind, None);
         let p = parse("yomoni-assurance-vie.csv", series.as_bytes()).unwrap();
-        assert_eq!(p.account_kind, Some(AccountKind::AssuranceVie));
+        assert_eq!(p.account_kind, Some(AccountKind::LifeInsurance));
         // a statement with transactions only relies on the file name
         let ops = "Date;Libellé;Montant\n02/11/2026;Versement PER Yomoni;-100,00\n";
         assert_eq!(

@@ -26,49 +26,54 @@ pub const HORIZON_DAYS: i64 = 62;
 #[serde(rename_all = "snake_case")]
 pub enum Family {
     /// PER before 31 December, tax returns, URSSAF, VAT, 5- and 8-year anniversaries.
-    Echeances,
+    #[serde(rename = "echeances")]
+    Deadlines,
     /// Forecast overdraft, connections, bank consent, statements to import.
-    Comptes,
+    #[serde(rename = "comptes")]
+    Accounts,
     /// Missing or old backup.
-    Sauvegarde,
+    #[serde(rename = "sauvegarde")]
+    Backup,
     /// Work in progress, imported payslips and invoices to check.
-    Travaux,
+    #[serde(rename = "travaux")]
+    Work,
     /// Summary of the past month, at the start of each month.
-    Bilan,
+    #[serde(rename = "bilan")]
+    Summary,
 }
 
 impl Family {
     pub const ALL: [Family; 5] = [
-        Family::Echeances,
-        Family::Comptes,
-        Family::Sauvegarde,
-        Family::Travaux,
-        Family::Bilan,
+        Family::Deadlines,
+        Family::Accounts,
+        Family::Backup,
+        Family::Work,
+        Family::Summary,
     ];
 }
 
 /// "À faire" (to-do) items that trigger a notification (identifier
 /// prefix), with their family.
 const NOTIFY: [(&str, Family); 19] = [
-    ("backup", Family::Sauvegarde),      // missing or old backup
-    ("link:", Family::Comptes),          // expired or failing connection
-    ("linksync:", Family::Comptes),      // connection not synced for 10 days
-    ("consent:", Family::Comptes),       // bank consent expiring within 15 days
-    ("recent:", Family::Comptes),        // recent statements to import
-    ("overdraft:", Family::Comptes),     // overdraft forecast within 30 days
-    ("per:", Family::Echeances),         // PER contribution before 31 December
-    ("crypto_decl:", Family::Echeances), // crypto tax return
-    ("impots_decl:", Family::Echeances), // income tax return
-    ("anniversary:", Family::Echeances), // 8 years of an assurance vie (life insurance), 5 years of a PEA
-    ("tax_notice_old:", Family::Echeances), // new avis d'impôt (tax notice) available
-    ("urssaf:", Family::Echeances),      // URSSAF return of a micro-entreprise within 10 days
-    ("vat:", Family::Echeances),         // VAT now due (VAT exemption threshold exceeded)
-    ("drafts", Family::Travaux),         // work in progress to resume
-    ("slipqueue", Family::Travaux),      // imported payslips to check
-    ("invoicequeue", Family::Travaux),   // imported invoices to check
-    ("recap:", Family::Bilan),           // summary of the past month
-    ("rappro:", Family::Comptes),        // finished month to reconcile with the statement
-    ("rapprorev:", Family::Comptes),     // reconciled month that changed
+    ("backup", Family::Backup),      // missing or old backup
+    ("link:", Family::Accounts),          // expired or failing connection
+    ("linksync:", Family::Accounts),      // connection not synced for 10 days
+    ("consent:", Family::Accounts),       // bank consent expiring within 15 days
+    ("recent:", Family::Accounts),        // recent statements to import
+    ("overdraft:", Family::Accounts),     // overdraft forecast within 30 days
+    ("per:", Family::Deadlines),         // PER contribution before 31 December
+    ("crypto_decl:", Family::Deadlines), // crypto tax return
+    ("impots_decl:", Family::Deadlines), // income tax return
+    ("anniversary:", Family::Deadlines), // 8 years of an assurance vie (life insurance), 5 years of a PEA
+    ("tax_notice_old:", Family::Deadlines), // new avis d'impôt (tax notice) available
+    ("urssaf:", Family::Deadlines),      // URSSAF return of a micro-entreprise within 10 days
+    ("vat:", Family::Deadlines),         // VAT now due (VAT exemption threshold exceeded)
+    ("drafts", Family::Work),         // work in progress to resume
+    ("slipqueue", Family::Work),      // imported payslips to check
+    ("invoicequeue", Family::Work),   // imported invoices to check
+    ("recap:", Family::Summary),           // summary of the past month
+    ("rappro:", Family::Accounts),        // finished month to reconcile with the statement
+    ("rapprorev:", Family::Accounts),     // reconciled month that changed
 ];
 
 /// Family of an item, if it triggers a notification.
@@ -265,8 +270,8 @@ mod tests {
     fn g(id: &str) -> Gap {
         Gap {
             id: id.into(),
-            area: Area::Echeances,
-            weight: Weight::Utile,
+            area: Area::Deadlines,
+            weight: Weight::Useful,
             title: format!("titre {id}"),
             why: "pourquoi".into(),
             fix: None,
@@ -368,11 +373,11 @@ mod tests {
         };
         assert_eq!(ids(&[]).len(), 5);
         assert_eq!(
-            ids(&[Family::Travaux, Family::Sauvegarde]),
+            ids(&[Family::Work, Family::Backup]),
             ["per:2026", "overdraft:3:2026-12-20"]
         );
         assert_eq!(
-            ids(&[Family::Echeances]),
+            ids(&[Family::Deadlines]),
             ["backup", "overdraft:3:2026-12-20", "drafts", "invoicequeue"]
         );
     }
@@ -388,10 +393,10 @@ mod tests {
         };
         let days = agenda_by_family(at, &Sent::new(), d("2026-10-01"));
         assert_eq!(
-            next_by_family(&days).get(&Family::Sauvegarde),
+            next_by_family(&days).get(&Family::Backup),
             Some(&d("2026-10-10"))
         );
-        assert!(agenda_dates(&days, &[Family::Sauvegarde]).is_empty());
+        assert!(agenda_dates(&days, &[Family::Backup]).is_empty());
         assert_eq!(agenda_dates(&days, &[]).first(), Some(&d("2026-10-10")));
     }
 

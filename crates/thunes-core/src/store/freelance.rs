@@ -416,7 +416,7 @@ impl Store {
         for l in profile
             .incomes
             .iter_mut()
-            .filter(|l| l.person_id == Some(person_id) && l.kind == IncomeKind::Independant)
+            .filter(|l| l.person_id == Some(person_id) && l.kind == IncomeKind::SelfEmployed)
         {
             l.from_invoices = linked && !found;
             found = true;
@@ -426,9 +426,9 @@ impl Store {
                 id: format!("independant-{person_id}"),
                 person_id: Some(person_id),
                 label: format!("Revenu d'indépendant de {}", person.name),
-                kind: IncomeKind::Independant,
+                kind: IncomeKind::SelfEmployed,
                 amount_cents: 0,
-                frequency: Frequency::Mensuel,
+                frequency: Frequency::Monthly,
                 from_payslips: false,
                 from_invoices: true,
             });
@@ -450,10 +450,10 @@ impl Store {
         for l in profile.incomes.iter_mut().filter(|l| l.from_invoices) {
             let Some(pid) = l.person_id else { continue };
             if let Some(m) = freelance::linked_monthly(&acts, &invoices, pid, today)
-                && (l.amount_cents != m || l.frequency != Frequency::Mensuel)
+                && (l.amount_cents != m || l.frequency != Frequency::Monthly)
             {
                 l.amount_cents = m;
-                l.frequency = Frequency::Mensuel;
+                l.frequency = Frequency::Monthly;
                 changed = true;
             }
         }
@@ -524,7 +524,7 @@ mod tests {
         // budget line created and linked
         let incomes = s.finance_profile().unwrap().incomes;
         assert_eq!(incomes.len(), 1);
-        assert!(incomes[0].from_invoices && incomes[0].kind == IncomeKind::Independant);
+        assert!(incomes[0].from_invoices && incomes[0].kind == IncomeKind::SelfEmployed);
         assert_eq!(s.next_invoice_number(id, today).unwrap(), "2026-001");
         let mut inv = Invoice {
             activity_id: id,

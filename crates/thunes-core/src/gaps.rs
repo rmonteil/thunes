@@ -24,19 +24,27 @@ use crate::salary::{Payslip, TaxNotice};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Area {
-    Securite,
+    #[serde(rename = "securite")]
+    Security,
     /// Things to do before a date (PER contribution, tax return, 8 years of a
     /// life insurance…): reminders, outside the completeness rate.
-    Echeances,
-    Comptes,
-    Historique,
-    Famille,
+    #[serde(rename = "echeances")]
+    Deadlines,
+    #[serde(rename = "comptes")]
+    Accounts,
+    #[serde(rename = "historique")]
+    History,
+    #[serde(rename = "famille")]
+    Family,
     Budget,
-    Impots,
+    #[serde(rename = "impots")]
+    Taxes,
     Transmission,
-    Immobilier,
+    #[serde(rename = "immobilier")]
+    RealEstate,
     Crypto,
-    Retraite,
+    #[serde(rename = "retraite")]
+    Retirement,
 }
 
 /// Importance: what skews the big numbers first.
@@ -44,9 +52,11 @@ pub enum Area {
 #[serde(rename_all = "snake_case")]
 pub enum Weight {
     /// Skews net worth or the budget, or protects the data.
-    Essentiel,
+    #[serde(rename = "essentiel")]
+    Essential,
     /// Makes a computation approximate (fees, taxation, estate transfer…).
-    Utile,
+    #[serde(rename = "utile")]
+    Useful,
     /// Refines a detail.
     Bonus,
 }
@@ -54,8 +64,8 @@ pub enum Weight {
 impl Weight {
     fn points(self) -> f64 {
         match self {
-            Self::Essentiel => 3.0,
-            Self::Utile => 2.0,
+            Self::Essential => 3.0,
+            Self::Useful => 2.0,
             Self::Bonus => 1.0,
         }
     }
@@ -342,9 +352,9 @@ fn invested_kind(k: AccountKind) -> bool {
         AccountKind::Pea
             | AccountKind::PeaPme
             | AccountKind::Cto
-            | AccountKind::AssuranceVie
+            | AccountKind::LifeInsurance
             | AccountKind::Per
-            | AccountKind::EpargneSalariale
+            | AccountKind::EmployeeSavings
             | AccountKind::Scpi
     )
 }
@@ -429,14 +439,14 @@ pub fn report(inp: &Inputs) -> Report {
 
     // ------------------------------------------------------------ backup
     {
-        let w = Weight::Essentiel;
+        let w = Weight::Essential;
         let age = inp.last_backup.map(|d| (today - d).num_days());
         let missing = match age {
             Some(d) if d <= 30 => None,
-            Some(d) => gap("backup".into(), Area::Securite, w, "Sauvegarde à refaire".into(),
+            Some(d) => gap("backup".into(), Area::Security, w, "Sauvegarde à refaire".into(),
                 format!("La dernière date de {d} jours. Une panne de disque ou un mot de passe oublié, et tout ce qui a été saisi depuis est perdu."),
                 Some(Fix::new(FixKind::Backup, "Sauvegarder maintenant")), None),
-            None => gap("backup".into(), Area::Securite, w, "Aucune sauvegarde".into(),
+            None => gap("backup".into(), Area::Security, w, "Aucune sauvegarde".into(),
                 "Tes données n'existent que sur cet ordinateur. Une copie chiffrée prend deux secondes ; garde-la sur une clé USB ou ton cloud.".into(),
                 Some(Fix::new(FixKind::Backup, "Sauvegarder maintenant")), None),
         };
@@ -451,11 +461,11 @@ pub fn report(inp: &Inputs) -> Report {
             Some("sources"),
             "Ouvrir les connexions",
         ));
-        c.check(Weight::Essentiel, match l.status {
+        c.check(Weight::Essential, match l.status {
             LinkStatus::Active => None,
-            LinkStatus::Expired => gap(format!("link:{}", l.id), Area::Comptes, Weight::Essentiel, format!("Connexion « {label} » expirée"),
+            LinkStatus::Expired => gap(format!("link:{}", l.id), Area::Accounts, Weight::Essential, format!("Connexion « {label} » expirée"),
                 "La banque demande de renouveler ton accord : les soldes et opérations ne se mettent plus à jour.".into(), fix.clone(), None),
-            LinkStatus::Error => gap(format!("link:{}", l.id), Area::Comptes, Weight::Essentiel, format!("Connexion « {label} » en erreur"),
+            LinkStatus::Error => gap(format!("link:{}", l.id), Area::Accounts, Weight::Essential, format!("Connexion « {label} » en erreur"),
                 format!("La dernière synchronisation a échoué{} : les chiffres de ces comptes peuvent dater.", l.last_error.as_deref().map(|e| format!(" ({e})")).unwrap_or_default()),
                 fix.clone(), None),
         });
@@ -464,8 +474,8 @@ pub fn report(inp: &Inputs) -> Report {
                 .last_sync_at
                 .as_deref()
                 .and_then(|s| NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok());
-            c.check(Weight::Utile, match last {
-                Some(d) if (today - d).num_days() > 10 => gap(format!("linksync:{}", l.id), Area::Comptes, Weight::Utile,
+            c.check(Weight::Useful, match last {
+                Some(d) if (today - d).num_days() > 10 => gap(format!("linksync:{}", l.id), Area::Accounts, Weight::Useful,
                     format!("« {label} » non synchronisé depuis {} jours", (today - d).num_days()),
                     "Lance une synchronisation pour remettre les soldes et les opérations à jour.".into(), fix.clone(), None),
                 _ => None,
@@ -476,10 +486,10 @@ pub fn report(inp: &Inputs) -> Report {
                 .and_then(|s| NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok())
             {
                 let left = (exp - today).num_days();
-                c.check(Weight::Utile, (0..=15).contains(&left).then(|| Gap {
+                c.check(Weight::Useful, (0..=15).contains(&left).then(|| Gap {
                     id: format!("consent:{}", l.id),
-                    area: Area::Comptes,
-                    weight: Weight::Utile,
+                    area: Area::Accounts,
+                    weight: Weight::Useful,
                     title: format!("Accord bancaire « {label} » à renouveler"),
                     why: format!("Il expire le {} : renouvelle-le avant pour ne pas perdre de jours d'opérations.", date_label(exp)),
                     fix: fix.clone(),
@@ -492,9 +502,9 @@ pub fn report(inp: &Inputs) -> Report {
 
     // ------------------------------------------------------------ accounts
     let has = |k: AccountKind| accounts.iter().any(|a| a.kind == k);
-    c.check(Weight::Bonus, (!has(AccountKind::CompteCourant)).then(|| Gap {
+    c.check(Weight::Bonus, (!has(AccountKind::CurrentAccount)).then(|| Gap {
         id: "checking".into(),
-        area: Area::Comptes,
+        area: Area::Accounts,
         weight: Weight::Bonus,
         title: "Aucun compte courant".into(),
         why: "Le compte où arrive ton salaire donne tes vraies dépenses et ton taux d'épargne mesuré.".into(),
@@ -505,10 +515,10 @@ pub fn report(inp: &Inputs) -> Report {
     let has_home = inp
         .properties
         .iter()
-        .any(|p| p.usage == Usage::ResidencePrincipale);
+        .any(|p| p.usage == Usage::MainResidence);
     c.check(Weight::Bonus, (!has_home).then(|| Gap {
         id: "home".into(),
-        area: Area::Immobilier,
+        area: Area::RealEstate,
         weight: Weight::Bonus,
         title: "Ta résidence principale".into(),
         why: "Souvent la plus grosse part du patrimoine, avec son crédit. Locataire ou logé : ignore ce point.".into(),
@@ -531,11 +541,11 @@ pub fn report(inp: &Inputs) -> Report {
 
         // Value: never entered, or outdated.
         c.check(
-            Weight::Essentiel,
+            Weight::Essential,
             v.is_empty().then(|| Gap {
                 id: format!("value:{id}"),
-                area: Area::Comptes,
-                weight: Weight::Essentiel,
+                area: Area::Accounts,
+                weight: Weight::Essential,
                 title: format!("Valeur de « {name} » jamais saisie"),
                 why: "Ce compte compte pour 0 € dans ton patrimoine.".into(),
                 fix: Some(Fix::account(id, "value", "Saisir la valeur")),
@@ -552,11 +562,11 @@ pub fn report(inp: &Inputs) -> Report {
                 Some(k) => format!("Dernière valeur connue le {}, il y a {} mois : ton patrimoine d'aujourd'hui est approximatif.", date_label(k.date), days / 30),
             };
             c.check(
-                Weight::Utile,
+                Weight::Useful,
                 (known.is_none() || days > 92).then(|| Gap {
                     id: format!("stale:{id}"),
-                    area: Area::Comptes,
-                    weight: Weight::Utile,
+                    area: Area::Accounts,
+                    weight: Weight::Useful,
                     title: format!("Valeur de « {name} » à mettre à jour"),
                     why,
                     fix: Some(Fix::account(id, "value", "Mettre à jour")),
@@ -568,7 +578,7 @@ pub fn report(inp: &Inputs) -> Report {
 
         // Opening date: taxation of life insurance, PEA, PEL.
         let opened_why = match a.kind {
-            AccountKind::AssuranceVie => Some(
+            AccountKind::LifeInsurance => Some(
                 "Après 8 ans, les gains retirés profitent d'un abattement de 4 600 € par an (9 200 € pour un couple).",
             ),
             AccountKind::Pea | AccountKind::PeaPme => Some(
@@ -586,13 +596,13 @@ pub fn report(inp: &Inputs) -> Report {
             let w = if a.kind == AccountKind::Per {
                 Weight::Bonus
             } else {
-                Weight::Utile
+                Weight::Useful
             };
             c.check(
                 w,
                 meta.opened_on.is_none().then(|| Gap {
                     id: format!("opened:{id}"),
-                    area: Area::Comptes,
+                    area: Area::Accounts,
                     weight: w,
                     title: format!("Date d'ouverture de « {name} »"),
                     why: why.into(),
@@ -606,10 +616,10 @@ pub fn report(inp: &Inputs) -> Report {
         if invested_kind(a.kind) {
             // Same estimate as Mes comptes and the account page.
             let est = crate::finance::fee::for_account(a, inp.profile, inp.line_fees);
-            c.check(Weight::Utile, meta.annual_fee.is_none().then(|| Gap {
+            c.check(Weight::Useful, meta.annual_fee.is_none().then(|| Gap {
                 id: format!("fee:{id}"),
-                area: Area::Comptes,
-                weight: Weight::Utile,
+                area: Area::Accounts,
+                weight: Weight::Useful,
                 title: format!("Frais de « {name} »"),
                 why: if est.rate > 0.0 {
                     format!("Thunes suppose {} par an ({}) : coût des frais et projections sont approximatifs. Le taux est sur le relevé annuel.", format!("{:.2} %", est.rate * 100.0).replace('.', ","), est.label)
@@ -624,10 +634,10 @@ pub fn report(inp: &Inputs) -> Report {
             // brokerage holdings, without a total contributed, without it being missing.
             if !v.is_empty() {
                 let known_invested = v.iter().rev().find_map(|x| x.invested_cents);
-                c.check(Weight::Utile, known_invested.is_none().then(|| Gap {
+                c.check(Weight::Useful, known_invested.is_none().then(|| Gap {
                     id: format!("invested:{id}"),
-                    area: Area::Comptes,
-                    weight: Weight::Utile,
+                    area: Area::Accounts,
+                    weight: Weight::Useful,
                     title: format!("Total versé sur « {name} »"),
                     why: "Sans lui, impossible de séparer tes versements de tes gains : plus-value, performance et fiscalité des retraits restent inconnues.".into(),
                     fix: Some(Fix::account(id, "invested", "Saisir le total versé")),
@@ -637,10 +647,10 @@ pub fn report(inp: &Inputs) -> Report {
             }
             // Total contributed that drops: a single day's contribution entered instead of the cumulative total.
             let invested: Vec<_> = v.iter().map(|x| x.invested_cents).collect();
-            c.check(Weight::Essentiel, deposits::invested_drops(&invested).then(|| Gap {
+            c.check(Weight::Essential, deposits::invested_drops(&invested).then(|| Gap {
                 id: format!("invested_drop:{id}"),
-                area: Area::Historique,
-                weight: Weight::Essentiel,
+                area: Area::History,
+                weight: Weight::Essential,
                 title: format!("Total versé qui baisse sur « {name} »"),
                 why: "Le total versé est le cumul de tes versements depuis l'ouverture : il ne baisse qu'après un retrait. Sinon, ce sont sans doute des versements du jour, que Thunes peut additionner en un clic.".into(),
                 fix: Some(Fix::account(id, "history", "Vérifier l'historique")),
@@ -650,16 +660,16 @@ pub fn report(inp: &Inputs) -> Report {
         }
 
         // Value history: charts and performance start at the first value.
-        if !matches!(a.kind, AccountKind::CompteCourant | AccountKind::Credit)
+        if !matches!(a.kind, AccountKind::CurrentAccount | AccountKind::Credit)
             && !crypto_auto
             && let Some(first) = v.first()
         {
             if let Some(opened) = meta.opened_on {
                 let late = (first.date - opened).num_days() > 400;
-                c.check(Weight::Utile, late.then(|| Gap {
+                c.check(Weight::Useful, late.then(|| Gap {
                         id: format!("history:{id}"),
-                        area: Area::Historique,
-                        weight: Weight::Utile,
+                        area: Area::History,
+                        weight: Weight::Useful,
                         title: format!("Historique de « {name} » incomplet"),
                         why: format!(
                             "Ouvert en {}, mais sa valeur n'est connue que depuis {} : courbes et performance démarrent là. Les relevés annuels de l'établissement donnent la valeur au 31 décembre de chaque année.",
@@ -674,7 +684,7 @@ pub fn report(inp: &Inputs) -> Report {
                 let single = v.len() == 1 && (today - first.date).num_days() > 30;
                 c.check(Weight::Bonus, single.then(|| Gap {
                         id: format!("history:{id}"),
-                        area: Area::Historique,
+                        area: Area::History,
                         weight: Weight::Bonus,
                         title: format!("Une seule valeur connue pour « {name} »"),
                         why: "Ajoute quelques valeurs passées (relevés annuels) pour voir son évolution et sa performance.".into(),
@@ -686,17 +696,17 @@ pub fn report(inp: &Inputs) -> Report {
         }
 
         // Current-account transactions: real budget, measured savings rate.
-        if a.kind == AccountKind::CompteCourant {
+        if a.kind == AccountKind::CurrentAccount {
             let cov = inp.ops.get(&id);
             let import_fix = if synced {
                 Fix::view("reglages", Some("sources"), "Récupérer l'historique")
             } else {
                 Fix::new(FixKind::Import, "Importer des relevés")
             };
-            c.check(Weight::Utile, cov.is_none_or(|c| c.months.is_empty()).then(|| Gap {
+            c.check(Weight::Useful, cov.is_none_or(|c| c.months.is_empty()).then(|| Gap {
                 id: format!("ops:{id}"),
-                area: Area::Historique,
-                weight: Weight::Utile,
+                area: Area::History,
+                weight: Weight::Useful,
                 title: format!("Aucune opération sur « {name} »"),
                 why: "Tes dépenses réelles, leur classement et ton taux d'épargne mesuré viennent des opérations. Un relevé PDF ou CSV de ta banque suffit.".into(),
                 fix: Some(import_fix.clone()),
@@ -708,10 +718,10 @@ pub fn report(inp: &Inputs) -> Report {
             {
                 let (holes, _) =
                     statement_holes(first, last, |m| cov.months.contains(m), Some(&cov.quiet));
-                c.check(Weight::Utile, (!holes.is_empty()).then(|| Gap {
+                c.check(Weight::Useful, (!holes.is_empty()).then(|| Gap {
                         id: format!("holes:{id}"),
-                        area: Area::Historique,
-                        weight: Weight::Utile,
+                        area: Area::History,
+                        weight: Weight::Useful,
                         title: format!("{} sur « {name} »", plural(holes.len(), "mois sans opération", "mois sans opération")),
                         why: format!("Manque : {}. Ces trous faussent les moyennes de dépenses ; il s'agit souvent d'un relevé oublié. Aucun mouvement ces mois-là ? Note-les « sans relevé ».", list_months(&holes)),
                         fix: Some(import_fix.clone()),
@@ -720,10 +730,10 @@ pub fn report(inp: &Inputs) -> Report {
                     }));
                 if !synced {
                     let days = (today - last).num_days();
-                    c.check(Weight::Utile, (days > 45).then(|| Gap {
+                    c.check(Weight::Useful, (days > 45).then(|| Gap {
                             id: format!("recent:{id}"),
-                            area: Area::Historique,
-                            weight: Weight::Utile,
+                            area: Area::History,
+                            weight: Weight::Useful,
                             title: format!("Relevés récents de « {name} »"),
                             why: format!("Les opérations s'arrêtent le {} : importe les relevés suivants pour suivre le budget des derniers mois.", date_label(last)),
                             fix: Some(import_fix.clone()),
@@ -734,7 +744,7 @@ pub fn report(inp: &Inputs) -> Report {
                 let known = months_between(first, today).len();
                 c.check(Weight::Bonus, (known < 12).then(|| Gap {
                         id: format!("depth:{id}"),
-                        area: Area::Historique,
+                        area: Area::History,
                         weight: Weight::Bonus,
                         title: format!("Moins d'un an d'opérations sur « {name} »"),
                         why: format!("Opérations connues depuis {} : 12 mois lissent les dépenses de l'année (impôts, vacances, assurances).", month_label(&month_key(first))),
@@ -753,10 +763,10 @@ pub fn report(inp: &Inputs) -> Report {
         .filter(|p| !p.archived && p.alive_at(today))
         .collect();
     if let Some(me) = person(inp.me) {
-        c.check(Weight::Essentiel, me.birth_date.is_none().then(|| Gap {
+        c.check(Weight::Essential, me.birth_date.is_none().then(|| Gap {
             id: "birth:me".into(),
-            area: Area::Famille,
-            weight: Weight::Essentiel,
+            area: Area::Family,
+            weight: Weight::Essential,
             title: "Ta date de naissance".into(),
             why: "Elle fixe l'horizon des projections et de la retraite, la comparaison avec les ménages de ton âge et la fiscalité de l'assurance vie (70 ans).".into(),
             fix: Some(Fix::person(me.id, "Compléter ma fiche")),
@@ -766,12 +776,12 @@ pub fn report(inp: &Inputs) -> Report {
     }
     for p in alive.iter().filter(|p| p.id != inp.me) {
         let (w, why) = match p.relation {
-            Relation::Conjoint => (
-                Weight::Utile,
+            Relation::Spouse => (
+                Weight::Useful,
                 "Elle sert à la succession, à l'assurance vie et aux projections du couple.",
             ),
-            Relation::Enfant | Relation::PetitEnfant => (
-                Weight::Utile,
+            Relation::Child | Relation::Grandchild => (
+                Weight::Useful,
                 "Elle dit s'il est à charge (parts fiscales) et s'il peut recevoir un don d'argent exonéré (18 ans).",
             ),
             Relation::Parent => (
@@ -788,7 +798,7 @@ pub fn report(inp: &Inputs) -> Report {
             w,
             p.birth_date.is_none().then(|| Gap {
                 id: format!("birth:{}", p.id),
-                area: Area::Famille,
+                area: Area::Family,
                 weight: w,
                 title: format!("Date de naissance de {}", p.name),
                 why: why.into(),
@@ -800,12 +810,12 @@ pub fn report(inp: &Inputs) -> Report {
     }
     let spouse = alive
         .iter()
-        .find(|p| p.relation == Relation::Conjoint && p.in_household);
+        .find(|p| p.relation == Relation::Spouse && p.in_household);
     if let Some(sp) = spouse {
-        c.check(Weight::Essentiel, inp.union.is_none().then(|| Gap {
+        c.check(Weight::Essential, inp.union.is_none().then(|| Gap {
             id: "union".into(),
-            area: Area::Famille,
-            weight: Weight::Essentiel,
+            area: Area::Family,
+            weight: Weight::Essential,
             title: format!("Ton statut avec {} : marié, pacsé, concubin ?", sp.name),
             why: "Impôt commun ou non, droits de succession, exonération de l'assurance vie : tout en dépend. En attendant, Thunes calcule comme si vous étiez mariés ; en concubinage, ton conjoint n'hériterait de rien sans testament.".into(),
             fix: Some(Fix::person(sp.id, "Préciser le statut")),
@@ -815,7 +825,7 @@ pub fn report(inp: &Inputs) -> Report {
     }
     c.check(Weight::Bonus, (alive.len() <= 1).then(|| Gap {
         id: "family".into(),
-        area: Area::Famille,
+        area: Area::Family,
         weight: Weight::Bonus,
         title: "Ton foyer : conjoint, enfants ?".into(),
         why: "Parts fiscales, transmission et compte commun en dépendent. Si tu vis seul, ignore ce point.".into(),
@@ -828,7 +838,7 @@ pub fn report(inp: &Inputs) -> Report {
     // Working adults of the household (me, spouse): the pension weighs on FIRE and the projections.
     for p in alive
         .iter()
-        .filter(|p| p.in_household && matches!(p.relation, Relation::Moi | Relation::Conjoint))
+        .filter(|p| p.in_household && matches!(p.relation, Relation::Me | Relation::Spouse))
     {
         let Some(age) = p.age_at(today) else { continue };
         if !(25..67).contains(&age) {
@@ -839,17 +849,17 @@ pub fn report(inp: &Inputs) -> Report {
             r.quarters.is_some()
                 || !r.incomes.is_empty()
                 || !r.official.is_empty()
-                || r.status == crate::retirement::Status::Retraite
+                || r.status == crate::retirement::Status::Retired
         });
         let who = if p.id == inp.me {
             "Ta retraite".to_string()
         } else {
             format!("La retraite de {}", p.name)
         };
-        c.check(Weight::Utile, (!known).then(|| Gap {
+        c.check(Weight::Useful, (!known).then(|| Gap {
             id: format!("retirement:{}", p.id),
-            area: Area::Retraite,
-            weight: Weight::Utile,
+            area: Area::Retirement,
+            weight: Weight::Useful,
             title: format!("{who} : relevé de carrière"),
             why: "Trimestres et points acquis : sans eux, la pension est estimée à partir des bulletins de paie seulement, et l'indépendance financière ou les projections en dépendent. Le relevé se télécharge en 2 minutes sur info-retraite.fr.".into(),
             fix: Some(Fix::open("objectifs", "retraite", "retirement_import", "Importer mon relevé")),
@@ -861,10 +871,10 @@ pub fn report(inp: &Inputs) -> Report {
     // ------------------------------------------------------------ budget and income
     let profile = inp.profile;
     let has_ops = inp.ops.values().any(|c| !c.months.is_empty());
-    c.check(Weight::Essentiel, profile.incomes.is_empty().then(|| Gap {
+    c.check(Weight::Essential, profile.incomes.is_empty().then(|| Gap {
         id: "incomes".into(),
         area: Area::Budget,
-        weight: Weight::Essentiel,
+        weight: Weight::Essential,
         title: "Tes revenus".into(),
         why: "Salaire, primes, pensions… Sans eux, pas de taux d'épargne, de taux d'endettement ni d'estimation d'impôt.".into(),
         fix: Some(Fix::new(FixKind::BudgetEditor, "Ouvrir mon budget")),
@@ -872,10 +882,10 @@ pub fn report(inp: &Inputs) -> Report {
         due: None,
     }));
     if !has_ops {
-        c.check(Weight::Utile, profile.expenses.is_empty().then(|| Gap {
+        c.check(Weight::Useful, profile.expenses.is_empty().then(|| Gap {
             id: "expenses".into(),
             area: Area::Budget,
-            weight: Weight::Utile,
+            weight: Weight::Useful,
             title: "Tes grandes dépenses".into(),
             why: "Loyer, crédit, courses… Sans dépenses ni opérations importées, l'épargne de précaution et l'indépendance financière sont calculées à l'aveugle.".into(),
             fix: Some(Fix::new(FixKind::BudgetEditor, "Ouvrir mon budget")),
@@ -883,10 +893,10 @@ pub fn report(inp: &Inputs) -> Report {
             due: None,
         }));
     } else {
-        c.check(Weight::Utile, (inp.unknown_share > 0.15).then(|| Gap {
+        c.check(Weight::Useful, (inp.unknown_share > 0.15).then(|| Gap {
             id: "uncategorized".into(),
             area: Area::Budget,
-            weight: Weight::Utile,
+            weight: Weight::Useful,
             title: format!("{} % de tes dépenses sans catégorie", (inp.unknown_share * 100.0).round()),
             why: "Le détail des dépenses et les comparaisons au budget en sont faussés. Une règle par libellé fréquent règle aussi les mois à venir.".into(),
             fix: Some(Fix::open("budget", "operations", "uncategorized", "Classer mes opérations")),
@@ -898,8 +908,8 @@ pub fn report(inp: &Inputs) -> Report {
     // Imported payslips, check started but not finished: they don't count yet.
     if inp.payslips_to_check > 0 {
         let n = inp.payslips_to_check;
-        c.check(Weight::Utile, gap(
-            "slipqueue".into(), Area::Budget, Weight::Utile,
+        c.check(Weight::Useful, gap(
+            "slipqueue".into(), Area::Budget, Weight::Useful,
             format!("{} à vérifier", plural(n, "bulletin importé", "bulletins importés")),
             "Ils sont gardés là où tu t'es arrêté, mais ne comptent dans ton salaire, ton budget et ton plafond PER qu'une fois validés.".into(),
             Some(Fix::open("revenus", "salaire", "payslip_queue", "Reprendre la vérification")), None));
@@ -940,8 +950,8 @@ pub fn report(inp: &Inputs) -> Report {
         } else {
             String::new()
         };
-        c.check(Weight::Utile, gap(
-            "drafts".into(), Area::Historique, Weight::Utile,
+        c.check(Weight::Useful, gap(
+            "drafts".into(), Area::History, Weight::Useful,
             format!("{} à reprendre", plural(n, "travail commencé", "travaux commencés")),
             format!("{}{more}. Tout est gardé là où tu t'es arrêté, mais rien ne compte tant que ce n'est pas terminé.", shown.join(" · ")),
             Some(Fix::open("accueil", "", "pending", "Voir ce qui reste à reprendre")), None));
@@ -958,7 +968,7 @@ pub fn report(inp: &Inputs) -> Report {
     let salaried: BTreeSet<i64> = profile
         .incomes
         .iter()
-        .filter(|l| l.kind == IncomeKind::Salaire)
+        .filter(|l| l.kind == IncomeKind::Salary)
         .filter_map(|l| l.person_id.or(Some(inp.me)))
         .collect();
     let with_slips: BTreeSet<i64> = slips.keys().copied().collect();
@@ -1013,8 +1023,8 @@ pub fn report(inp: &Inputs) -> Report {
     // Freelance invoices: to check, absent, without payment received or no longer up to date.
     if inp.invoices_to_check > 0 {
         let n = inp.invoices_to_check;
-        c.check(Weight::Utile, gap(
-            "invoicequeue".into(), Area::Budget, Weight::Utile,
+        c.check(Weight::Useful, gap(
+            "invoicequeue".into(), Area::Budget, Weight::Useful,
             format!("{} à vérifier", plural(n, "facture importée", "factures importées")),
             "Elles sont gardées là où tu t'es arrêté, mais ne comptent dans ton chiffre d'affaires, ton budget et ton impôt qu'une fois validées.".into(),
             Some(Fix::open("revenus", "factures", "invoice_queue", "Reprendre la vérification")), None));
@@ -1023,7 +1033,7 @@ pub fn report(inp: &Inputs) -> Report {
     let freelancers: BTreeSet<i64> = profile
         .incomes
         .iter()
-        .filter(|l| l.kind == IncomeKind::Independant && !l.from_invoices)
+        .filter(|l| l.kind == IncomeKind::SelfEmployed && !l.from_invoices)
         .filter_map(|l| l.person_id.or(Some(inp.me)))
         .collect();
     for pid in freelancers.difference(&with_activity) {
@@ -1057,10 +1067,10 @@ pub fn report(inp: &Inputs) -> Report {
                     })
             })
             .count();
-        c.check(Weight::Utile, (unpaid_old > 0).then(|| Gap {
+        c.check(Weight::Useful, (unpaid_old > 0).then(|| Gap {
             id: format!("invoiceunpaid:{}:{unpaid_old}", a.id),
             area: Area::Budget,
-            weight: Weight::Utile,
+            weight: Weight::Useful,
             title: format!("{} sans date d'encaissement ({})", plural(unpaid_old, "facture", "factures"), a.name.trim()),
             why: "Échues depuis plus de deux mois. Si tu as été payé, indique la date : sans elle, la facture ne compte ni dans ton chiffre d'affaires, ni dans ton budget, ni dans ta déclaration URSSAF.".into(),
             fix: Some(Fix::open("revenus", "factures", "invoices_unpaid", "Voir les factures")),
@@ -1093,16 +1103,16 @@ pub fn report(inp: &Inputs) -> Report {
             today.year() - 2
         };
         let missing = match notice {
-            None => gap("tax_notice".into(), Area::Impots, Weight::Utile, "Ton avis d'impôt".into(),
+            None => gap("tax_notice".into(), Area::Taxes, Weight::Useful, "Ton avis d'impôt".into(),
                 "Revenu imposable, parts et plafond PER : avec eux, ta tranche d'imposition est exacte au lieu d'être estimée. Elle sert au conseil PER et à la fiscalité des retraits.".into(),
                 Some(Fix::open("revenus", "impot", "tax_notice", "Saisir mon avis")), None),
-            Some(n) if n.year.is_some_and(|y| y < expected) => gap(format!("tax_notice_old:{expected}"), Area::Impots, Weight::Utile,
+            Some(n) if n.year.is_some_and(|y| y < expected) => gap(format!("tax_notice_old:{expected}"), Area::Taxes, Weight::Useful,
                 "Avis d'impôt à mettre à jour".into(),
                 format!("Celui saisi porte sur les revenus {} ; l'avis sur les revenus {expected} est disponible dans ton espace impots.gouv.fr.", n.year.unwrap_or_default()),
                 Some(Fix::open("revenus", "impot", "tax_notice", "Mettre à jour l'avis")), None),
             Some(_) => None,
         };
-        c.check(Weight::Utile, missing);
+        c.check(Weight::Useful, missing);
     }
 
     // ------------------------------------------------------------ estate transfer
@@ -1115,27 +1125,27 @@ pub fn report(inp: &Inputs) -> Report {
             id: Some(id),
             ..Fix::new(FixKind::LifeClause, "Ouvrir la clause")
         });
-        c.check(Weight::Utile, ct.beneficiaries.is_empty().then(|| Gap {
+        c.check(Weight::Useful, ct.beneficiaries.is_empty().then(|| Gap {
             id: format!("clause:{id}"),
             area: Area::Transmission,
-            weight: Weight::Utile,
+            weight: Weight::Useful,
             title: format!("Clause bénéficiaire de « {} »", a.name),
             why: "Sans elle, Thunes ne peut pas dire qui touchera ce contrat ni estimer les droits au décès. Elle figure dans ton contrat ou ton espace client.".into(),
             fix: fix.clone(),
             account_id: Some(id),
             due: None,
         }));
-        if a.kind == AccountKind::AssuranceVie && !ct.beneficiaries.is_empty() {
+        if a.kind == AccountKind::LifeInsurance && !ct.beneficiaries.is_empty() {
             let insured_70 = [Some(ct.insured_id), ct.co_insured_id]
                 .into_iter()
                 .flatten()
                 .filter_map(person)
                 .any(|p| p.age_at(today).is_some_and(|x| x >= 70));
             if insured_70 {
-                c.check(Weight::Utile, ct.premiums_after_70_cents.is_none().then(|| Gap {
+                c.check(Weight::Useful, ct.premiums_after_70_cents.is_none().then(|| Gap {
                     id: format!("after70:{id}"),
                     area: Area::Transmission,
-                    weight: Weight::Utile,
+                    weight: Weight::Useful,
                     title: format!("Versements après 70 ans sur « {} »", a.name),
                     why: "Ils suivent une autre fiscalité au décès (abattement global de 30 500 €) : Thunes les estime à partir des versements cumulés. Ton assureur peut te donner le montant.".into(),
                     fix: fix.clone(),
@@ -1168,12 +1178,12 @@ pub fn report(inp: &Inputs) -> Report {
         let fix = Some(Fix::view("famille", Some("dossier"), "Préparer le dossier"));
         let missing = match inp.dossier_sealed {
             Some(d) if (today - d).num_days() <= 365 => None,
-            Some(d) => gap("dossier".into(), Area::Transmission, Weight::Utile, "Dossier pour tes proches à refaire".into(),
+            Some(d) => gap("dossier".into(), Area::Transmission, Weight::Useful, "Dossier pour tes proches à refaire".into(),
                 format!("Le fichier remis à tes proches date du {} : comptes, contrats et contacts ont pu changer.", date_label(d)), fix, None),
-            None => gap("dossier".into(), Area::Transmission, Weight::Utile, "Dossier pour tes proches".into(),
+            None => gap("dossier".into(), Area::Transmission, Weight::Useful, "Dossier pour tes proches".into(),
                 "S'il t'arrivait quelque chose, sauraient-ils où sont tes comptes, tes contrats et qui appeler ? Thunes rassemble tout dans un fichier chiffré à leur confier.".into(), fix, None),
         };
-        c.check(Weight::Utile, missing);
+        c.check(Weight::Useful, missing);
     }
 
     // ------------------------------------------------------------ real estate
@@ -1190,10 +1200,10 @@ pub fn report(inp: &Inputs) -> Report {
             (false, true) => "Surface",
             _ => "Commune",
         };
-        c.check(Weight::Utile, (!located).then(|| Gap {
+        c.check(Weight::Useful, (!located).then(|| Gap {
             id: format!("place:{id}"),
-            area: Area::Immobilier,
-            weight: Weight::Utile,
+            area: Area::RealEstate,
+            weight: Weight::Useful,
             title: format!("{what} de « {} »", a.name),
             why: if has_commune || p.commune_name.is_empty() {
                 "Il faut la surface et la commune pour estimer le bien au prix du marché : en attendant, il reste compté à son prix d'achat.".into()
@@ -1205,10 +1215,10 @@ pub fn report(inp: &Inputs) -> Report {
             due: None,
         }));
         if located && let Some(dep) = crate::dvf::departement_of(&p.commune_code) {
-            c.check(Weight::Utile, (!inp.market_deps.contains(&dep)).then(|| Gap {
+            c.check(Weight::Useful, (!inp.market_deps.contains(&dep)).then(|| Gap {
                 id: format!("market:{dep}"),
-                area: Area::Immobilier,
-                weight: Weight::Utile,
+                area: Area::RealEstate,
+                weight: Weight::Useful,
                 title: format!("Prix du marché du département {dep}"),
                 why: format!("Ils ne sont pas encore téléchargés : la valeur de « {} » ne suit pas les ventes réelles de son secteur (données publiques DVF).", a.name),
                 fix: Some(Fix::account(id, "market", "Ouvrir le bien")),
@@ -1229,10 +1239,10 @@ pub fn report(inp: &Inputs) -> Report {
             } else {
                 format!("prêt « {} »", l.label)
             };
-            c.check(Weight::Utile, l.insurance.is_none().then(|| Gap {
+            c.check(Weight::Useful, l.insurance.is_none().then(|| Gap {
                 id: format!("loanins:{id}:{i}"),
-                area: Area::Immobilier,
-                weight: Weight::Utile,
+                area: Area::RealEstate,
+                weight: Weight::Useful,
                 title: format!("Assurance du {label}"),
                 why: "Le coût réel du crédit, la mensualité totale et la couverture en cas de décès en dépendent. Le taux est sur l'offre de prêt.".into(),
                 fix: Some(Fix::account(id, "loan", "Compléter le prêt")),
@@ -1241,7 +1251,7 @@ pub fn report(inp: &Inputs) -> Report {
             }));
             c.check(Weight::Bonus, l.bank_schedule.is_empty().then(|| Gap {
                 id: format!("loantable:{id}:{i}"),
-                area: Area::Immobilier,
+                area: Area::RealEstate,
                 weight: Weight::Bonus,
                 title: format!("Tableau d'amortissement du {label}"),
                 why: "Importé depuis la banque, il donne le capital restant dû exact au lieu d'un calcul théorique.".into(),
@@ -1254,10 +1264,10 @@ pub fn report(inp: &Inputs) -> Report {
 
     // ------------------------------------------------------------ crypto
     if has(AccountKind::Crypto) {
-        c.check(Weight::Utile, (inp.crypto_txs == 0).then(|| Gap {
+        c.check(Weight::Useful, (inp.crypto_txs == 0).then(|| Gap {
             id: "crypto_history".into(),
             area: Area::Crypto,
-            weight: Weight::Utile,
+            weight: Weight::Useful,
             title: "Historique des opérations crypto".into(),
             why: "Sans les achats passés, pas de prix de revient : plus-values imposables (formulaire 2086) et performance sont impossibles à calculer. Un export CSV de chaque plateforme suffit.".into(),
             fix: Some(Fix { tab: Some("historique".into()), ..Fix::new(FixKind::Crypto, "Ouvrir mes cryptos") }),
@@ -1299,11 +1309,11 @@ pub fn report(inp: &Inputs) -> Report {
         .filter_map(|k| inp.crypto_issues.get(*k))
         .sum();
         c.check(
-            Weight::Utile,
+            Weight::Useful,
             (n > 0).then(|| Gap {
                 id: format!("crypto_issues:{n}"),
                 area: Area::Crypto,
-                weight: Weight::Utile,
+                weight: Weight::Useful,
                 title: format!(
                     "{} dans l'historique crypto",
                     plural(n, "point à vérifier", "points à vérifier")
@@ -1366,8 +1376,8 @@ pub fn report(inp: &Inputs) -> Report {
         };
         c.remind((between(ymd(11, 1), ymd(12, 31)) && left_room != Some(0)).then(|| Gap {
             id: format!("per:{year}"),
-            area: Area::Echeances,
-            weight: Weight::Utile,
+            area: Area::Deadlines,
+            weight: Weight::Useful,
             title: format!("Versement PER : avant le 31 décembre ({})", plural(left as usize + 1, "jour", "jours")),
             why: match left_room {
                 Some(r) => format!(
@@ -1398,8 +1408,8 @@ pub fn report(inp: &Inputs) -> Report {
                 .any(|v| v.date >= last && v.date <= end);
         c.remind((today.day() <= crate::recap::NOTICE_DAYS && active).then(|| Gap {
             id: format!("recap:{key}"),
-            area: Area::Echeances,
-            weight: Weight::Utile,
+            area: Area::Deadlines,
+            weight: Weight::Useful,
             title: format!("Ton bilan {} est prêt", crate::recap::of_month(last)),
             why: "Ce qui a bougé le mois dernier : patrimoine, dépenses, revenus et épargne, comparés au mois d'avant et à ton budget, avec les dépenses inhabituelles.".into(),
             fix: Some(Fix::view("budget", Some("bilan"), "Lire le bilan du mois")),
@@ -1424,8 +1434,8 @@ pub fn report(inp: &Inputs) -> Report {
             };
             c.remind(Some(Gap {
                 id: format!("rappro:{}:{next}", r.account_id),
-                area: Area::Echeances,
-                weight: Weight::Utile,
+                area: Area::Deadlines,
+                weight: Weight::Useful,
                 title: format!("Rapprocher {} de {}{more}", month_label(next), r.account_name),
                 why: "Compare le solde de ton relevé à celui de Thunes et coche les opérations : tu repères une opération oubliée, en double ou un prélèvement que tu ne connais pas.".into(),
                 fix: Some(Fix::account(r.account_id, &format!("reconcile:{next}"), "Rapprocher")),
@@ -1436,8 +1446,8 @@ pub fn report(inp: &Inputs) -> Report {
         for m in &r.to_review {
             c.remind(Some(Gap {
                 id: format!("rapprorev:{}:{m}", r.account_id),
-                area: Area::Comptes,
-                weight: Weight::Utile,
+                area: Area::Accounts,
+                weight: Weight::Useful,
                 title: format!("{} : le mois de {} rapproché a changé", r.account_name, month_label(m)),
                 why: "Une opération est arrivée ou a disparu dans un mois déjà validé : vérifie-le avec ton relevé, puis valide-le à nouveau.".into(),
                 fix: Some(Fix::account(r.account_id, &format!("reconcile:{m}"), "Vérifier le mois")),
@@ -1469,8 +1479,8 @@ pub fn report(inp: &Inputs) -> Report {
             let days = (d.deadline - today).num_days();
             c.remind((0..=10).contains(&days).then(|| Gap {
                 id: format!("urssaf:{}:{}", a.id, d.to),
-                area: Area::Echeances,
-                weight: Weight::Utile,
+                area: Area::Deadlines,
+                weight: Weight::Useful,
                 title: format!(
                     "Déclarer {} à l'URSSAF avant le {} (≈ {} prélevés)",
                     crate::salary::euros(d.revenue_cents),
@@ -1504,8 +1514,8 @@ pub fn report(inp: &Inputs) -> Report {
             let Some(id) = al.activity_id else { continue };
             c.remind(Some(Gap {
                 id: format!("vat:{id}:{year}"),
-                area: Area::Echeances,
-                weight: Weight::Essentiel,
+                area: Area::Deadlines,
+                weight: Weight::Essential,
                 title: al.title.clone(),
                 why: al.text.clone(),
                 fix: Some(Fix::view("revenus", Some("factures"), "Voir mon activité")),
@@ -1524,8 +1534,8 @@ pub fn report(inp: &Inputs) -> Report {
         let before = o.date.pred_opt().unwrap_or(o.date);
         c.remind(Some(Gap {
             id: format!("overdraft:{}:{}", o.account_id, o.date),
-            area: Area::Echeances,
-            weight: Weight::Essentiel,
+            area: Area::Deadlines,
+            weight: Weight::Essential,
             title: format!("Découvert prévu le {} sur « {} »", date_label(o.date), o.account_name),
             why: format!(
                 "D'après tes opérations régulières et tes dépenses habituelles, le solde descendrait jusqu'à {} le {}{}. Un virement de {} avant le {} l'éviterait.",
@@ -1547,8 +1557,8 @@ pub fn report(inp: &Inputs) -> Report {
     if crypto {
         c.remind(season.then(|| Gap {
             id: format!("crypto_decl:{year}"),
-            area: Area::Echeances,
-            weight: Weight::Utile,
+            area: Area::Deadlines,
+            weight: Weight::Useful,
             title: "Déclarer tes cryptos avec tes revenus".into(),
             why: format!(
                 "Les ventes de {} contre des euros ou des biens se déclarent sur le formulaire 2086, et chaque compte ouvert sur une plateforme étrangère (Binance, Coinbase…) sur le 3916-bis, même sans vente. Thunes prépare les deux. Date limite : fin mai ou début juin selon ton département.",
@@ -1561,7 +1571,7 @@ pub fn report(inp: &Inputs) -> Report {
     } else if earns {
         c.remind(season.then(|| Gap {
             id: format!("impots_decl:{year}"),
-            area: Area::Echeances,
+            area: Area::Deadlines,
             weight: Weight::Bonus,
             title: "Déclaration de revenus".into(),
             why: format!(
@@ -1577,7 +1587,7 @@ pub fn report(inp: &Inputs) -> Report {
     // Tax anniversaries: 8 years of a life insurance, 5 years of a PEA.
     for a in &accounts {
         let (label, why_before, why_after) = match a.kind {
-            AccountKind::AssuranceVie => (
+            AccountKind::LifeInsurance => (
                 "8 ans",
                 "À partir de cette date, les gains retirés profitent d'un abattement de 4 600 € par an (9 200 € pour un couple) : si un retrait peut attendre, attends-la.",
                 "Les gains que tu retires profitent maintenant d'un abattement de 4 600 € par an (9 200 € pour un couple), et les versements faits avant restent sur ce régime.",
@@ -1604,7 +1614,7 @@ pub fn report(inp: &Inputs) -> Report {
         let after = between(day, day + chrono::Duration::days(30));
         c.remind((before || after).then(|| Gap {
             id: format!("anniversary:{}:{}", a.id, day.year()),
-            area: Area::Echeances,
+            area: Area::Deadlines,
             weight: Weight::Bonus,
             title: if before {
                 format!("« {} » aura {label} le {}", a.name, date_label(day))

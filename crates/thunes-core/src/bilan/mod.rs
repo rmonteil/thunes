@@ -35,44 +35,48 @@ pub use render::render_pdf;
 #[serde(rename_all = "snake_case")]
 pub enum Audience {
     /// Loan application: assets, liabilities, income and expenses, debt.
-    Banque,
+    #[serde(rename = "banque")]
+    Bank,
     /// Estate, gift, marriage contract: ownership, démembrement (split ownership),
     /// beneficiaries and past gifts.
-    Notaire,
+    #[serde(rename = "notaire")]
+    Notary,
     /// Wealth management advisor: everything.
     #[default]
-    Conseiller,
+    #[serde(rename = "conseiller")]
+    Advisor,
     /// For oneself: everything.
-    Moi,
+    #[serde(rename = "moi")]
+    Me,
 }
 
 impl Audience {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Banque => "Pour un banquier ou un courtier (dossier de prêt)",
-            Self::Notaire => "Pour un notaire",
-            Self::Conseiller => "Pour un conseiller en gestion de patrimoine",
-            Self::Moi => "Pour moi",
+            Self::Bank => "Pour un banquier ou un courtier (dossier de prêt)",
+            Self::Notary => "Pour un notaire",
+            Self::Advisor => "Pour un conseiller en gestion de patrimoine",
+            Self::Me => "Pour moi",
         }
     }
 
     pub fn defaults(self) -> Sections {
         match self {
-            Self::Banque => Sections {
+            Self::Bank => Sections {
                 family: true,
                 budget: true,
                 transmission: false,
                 positions: false,
                 history: false,
             },
-            Self::Notaire => Sections {
+            Self::Notary => Sections {
                 family: true,
                 budget: false,
                 transmission: true,
                 positions: false,
                 history: false,
             },
-            Self::Conseiller | Self::Moi => Sections {
+            Self::Advisor | Self::Me => Sections {
                 family: true,
                 budget: true,
                 transmission: true,
@@ -119,57 +123,65 @@ pub struct BilanOptions {
 #[serde(rename_all = "snake_case")]
 pub enum ValueOrigin {
     /// Read automatically from the institution.
-    Synchro,
+    #[serde(rename = "synchro")]
+    Synced,
     /// Taken from a statement or an imported document.
-    Releve,
+    #[serde(rename = "releve")]
+    Statement,
     /// Holdings at the day's market price.
-    Cours,
+    #[serde(rename = "cours")]
+    MarketPrice,
     /// Recomputed from transactions or history.
-    Calcule,
+    #[serde(rename = "calcule")]
+    Computed,
     /// Estimated (contributions without a known value).
-    Estime,
+    #[serde(rename = "estime")]
+    Estimated,
     /// Property: purchase price.
-    PrixAchat,
+    #[serde(rename = "prix_achat")]
+    PurchasePrice,
     /// Property: estimate based on sales in the municipality (DVF).
-    EstimationMarche,
+    #[serde(rename = "estimation_marche")]
+    MarketEstimate,
     /// Entered by hand.
-    Saisi,
+    #[serde(rename = "saisi")]
+    Entered,
 }
 
 impl ValueOrigin {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Synchro => "synchronisé",
-            Self::Releve => "relevé importé",
-            Self::Cours => "cours du jour",
-            Self::Calcule => "recalculé",
-            Self::Estime => "estimé",
-            Self::PrixAchat => "prix d'achat",
-            Self::EstimationMarche => "estimation DVF",
-            Self::Saisi => "déclaré",
+            Self::Synced => "synchronisé",
+            Self::Statement => "relevé importé",
+            Self::MarketPrice => "cours du jour",
+            Self::Computed => "recalculé",
+            Self::Estimated => "estimé",
+            Self::PurchasePrice => "prix d'achat",
+            Self::MarketEstimate => "estimation DVF",
+            Self::Entered => "déclaré",
         }
     }
 
     /// Figure read at the institution (not declared or estimated).
     pub fn verified(self) -> bool {
-        matches!(self, Self::Synchro | Self::Releve | Self::Cours)
+        matches!(self, Self::Synced | Self::Statement | Self::MarketPrice)
     }
 
     pub fn of_source(source: &str) -> Self {
         use crate::history::Origin;
         match source {
-            "achat" => return Self::PrixAchat,
-            "estimation" => return Self::EstimationMarche,
+            "achat" => return Self::PurchasePrice,
+            "estimation" => return Self::MarketEstimate,
             _ => {}
         }
         match Origin::of_source(source) {
-            Origin::Synchro => Self::Synchro,
-            Origin::Releve => Self::Releve,
-            Origin::Cours => Self::Cours,
-            Origin::Calcule | Origin::Crypto => Self::Calcule,
-            Origin::Estime => Self::Estime,
-            Origin::Marche => Self::EstimationMarche,
-            Origin::Saisi => Self::Saisi,
+            Origin::Synced => Self::Synced,
+            Origin::Statement => Self::Statement,
+            Origin::MarketPrice => Self::MarketPrice,
+            Origin::Computed | Origin::Crypto => Self::Computed,
+            Origin::Estimated => Self::Estimated,
+            Origin::Market => Self::MarketEstimate,
+            Origin::Manual => Self::Entered,
         }
     }
 }

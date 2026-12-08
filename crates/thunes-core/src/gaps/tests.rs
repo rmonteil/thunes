@@ -68,7 +68,7 @@ impl F {
             accounts: vec![],
             valuations: vec![],
             profile: FinanceProfile::default(),
-            persons: vec![person(1, Relation::Moi, Some("1985-04-02"))],
+            persons: vec![person(1, Relation::Me, Some("1985-04-02"))],
             union: None,
             ops: HashMap::new(),
             last_backup: Some(d("2026-11-20")),
@@ -129,7 +129,7 @@ fn ids(r: &Report) -> Vec<String> {
 #[test]
 fn investment_account_without_fee_or_invested() {
     let mut f = F::new();
-    f.accounts.push(acc(7, AccountKind::AssuranceVie));
+    f.accounts.push(acc(7, AccountKind::LifeInsurance));
     f.valuations.push(val(7, "2026-11-30", None));
     let r = f.run();
     let ids = super::tests::ids(&r);
@@ -170,7 +170,7 @@ fn stale_and_missing_values() {
 #[test]
 fn operations_holes_recent_and_depth() {
     let mut f = F::new();
-    f.accounts.push(acc(3, AccountKind::CompteCourant));
+    f.accounts.push(acc(3, AccountKind::CurrentAccount));
     f.valuations.push(val(3, "2026-12-01", None));
     let mut cov = OpsCoverage {
         first: Some(d("2026-03-02")),
@@ -196,7 +196,7 @@ fn operations_holes_recent_and_depth() {
 #[test]
 fn months_without_statement_are_not_reported() {
     let mut f = F::new();
-    f.accounts.push(acc(3, AccountKind::CompteCourant));
+    f.accounts.push(acc(3, AccountKind::CurrentAccount));
     f.valuations.push(val(3, "2026-12-01", None));
     let mut cov = OpsCoverage {
         first: Some(d("2026-03-02")),
@@ -250,9 +250,9 @@ fn statement_holes_single_engine() {
 fn family_union_and_birth_dates() {
     let mut f = F::new();
     f.persons[0].birth_date = None;
-    f.persons.push(person(2, Relation::Conjoint, None));
+    f.persons.push(person(2, Relation::Spouse, None));
     f.persons
-        .push(person(3, Relation::Enfant, Some("2015-01-01")));
+        .push(person(3, Relation::Child, Some("2015-01-01")));
     let r = f.run();
     let ids = super::tests::ids(&r);
     assert!(ids.contains(&"birth:me".to_string()));
@@ -261,8 +261,8 @@ fn family_union_and_birth_dates() {
     assert!(ids.contains(&"union".to_string()));
     assert!(!ids.contains(&"family".to_string()));
     // essential items first
-    assert_eq!(r.gaps[0].weight, Weight::Essentiel);
-    f.union = Some(Union::Pacse);
+    assert_eq!(r.gaps[0].weight, Weight::Essential);
+    f.union = Some(Union::CivilPartnership);
     assert!(!super::tests::ids(&f.run()).contains(&"union".to_string()));
 }
 
@@ -270,7 +270,7 @@ fn family_union_and_birth_dates() {
 fn couple_status_cannot_be_dismissed() {
     let mut f = F::new();
     f.persons
-        .push(person(2, Relation::Conjoint, Some("1990-01-01")));
+        .push(person(2, Relation::Spouse, Some("1990-01-01")));
     f.dismissed.insert("union".into());
     let r = f.run();
     let g = r
@@ -307,9 +307,9 @@ fn backup_and_tax_notice() {
         id: "a".into(),
         person_id: Some(1),
         label: "Salaire".into(),
-        kind: IncomeKind::Salaire,
+        kind: IncomeKind::Salary,
         amount_cents: 300_000,
-        frequency: Frequency::Mensuel,
+        frequency: Frequency::Monthly,
         from_payslips: false,
         from_invoices: false,
     });
@@ -372,9 +372,9 @@ fn freelance_invoices() {
         id: "i".into(),
         person_id: Some(1),
         label: String::new(),
-        kind: IncomeKind::Independant,
+        kind: IncomeKind::SelfEmployed,
         amount_cents: 200_000,
-        frequency: Frequency::Mensuel,
+        frequency: Frequency::Monthly,
         from_payslips: false,
         from_invoices: false,
     });
@@ -431,7 +431,7 @@ fn started_work_to_resume() {
 fn per_and_anniversary_deadlines_outside_the_score() {
     let mut f = F::new();
     f.accounts.push(acc(3, AccountKind::Per));
-    f.accounts.push(acc(4, AccountKind::AssuranceVie));
+    f.accounts.push(acc(4, AccountKind::LifeInsurance));
     f.profile.accounts.insert(
         4,
         AccountMeta {
@@ -448,7 +448,7 @@ fn per_and_anniversary_deadlines_outside_the_score() {
         .iter()
         .find(|g| g.id == "per:2026")
         .expect("PER reminder");
-    assert_eq!(per.area, Area::Echeances);
+    assert_eq!(per.area, Area::Deadlines);
     assert!(per.title.contains("28 jours"), "{}", per.title);
     assert_eq!(
         per.due,
@@ -469,7 +469,7 @@ fn per_and_anniversary_deadlines_outside_the_score() {
     assert!(
         r.gaps
             .iter()
-            .filter(|g| g.area != Area::Echeances)
+            .filter(|g| g.area != Area::Deadlines)
             .all(|g| g.due.is_none())
     );
     assert!(
@@ -622,7 +622,7 @@ fn urssaf_vat_and_overdraft_deadlines() {
         .iter()
         .find(|g| g.id == "urssaf:7:2026-10-31")
         .expect("URSSAF declaration");
-    assert_eq!(u.area, Area::Echeances);
+    assert_eq!(u.area, Area::Deadlines);
     assert!(u.title.contains("avant le 30/11"), "{}", u.title);
     assert_eq!(u.due, Some(d("2026-11-30")));
     assert!(r.gaps.iter().any(|g| g.id == "vat:7:2026"));
@@ -647,7 +647,7 @@ fn urssaf_vat_and_overdraft_deadlines() {
 #[test]
 fn monthly_report_in_the_first_ten_days() {
     let mut f = F::new();
-    f.accounts.push(acc(3, AccountKind::CompteCourant));
+    f.accounts.push(acc(3, AccountKind::CurrentAccount));
     let mut cov = OpsCoverage {
         first: Some(d("2026-10-02")),
         last: Some(d("2026-11-28")),
@@ -663,12 +663,12 @@ fn monthly_report_in_the_first_ten_days() {
         .iter()
         .find(|g| g.id == "recap:2026-11")
         .expect("November report");
-    assert_eq!(g.area, Area::Echeances);
+    assert_eq!(g.area, Area::Deadlines);
     assert_eq!(g.title, "Ton bilan de novembre est prêt");
     assert_eq!(g.due, Some(d("2026-12-10")));
     assert_eq!(
         crate::reminders::family(g),
-        Some(crate::reminders::Family::Bilan)
+        Some(crate::reminders::Family::Summary)
     );
     // After the 10th, or once read, it disappears.
     f.today = d("2026-12-11");

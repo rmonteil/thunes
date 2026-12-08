@@ -67,18 +67,18 @@ fn tx(date: &str, kind: TxKind, q: f64, net: Cents) -> SecTx {
 #[test]
 fn weighted_average_cost_with_sales() {
     let txs = vec![
-        tx("2024-01-08", TxKind::Achat, 7.0, 3_148_33),
-        tx("2024-06-01", TxKind::Achat, 3.0, 1_500_00),
-        tx("2024-09-01", TxKind::Vente, 5.0, 2_600_00),
-        tx("2024-10-01", TxKind::Dividende, 5.0, 10_00),
+        tx("2024-01-08", TxKind::Buy, 7.0, 3_148_33),
+        tx("2024-06-01", TxKind::Buy, 3.0, 1_500_00),
+        tx("2024-09-01", TxKind::Sell, 5.0, 2_600_00),
+        tx("2024-10-01", TxKind::Dividend, 5.0, 10_00),
     ];
     let h = holdings_from_txs(&txs)["LU1681043599"];
     assert_eq!(h.quantity, 5.0);
     // PRU (unit cost price) unchanged by the sale: (3,148.33 + 1,500) / 10
     assert!((h.pru.unwrap() - 464.833).abs() < 1e-3);
     let all_sold = holdings_from_txs(&[
-        tx("2024-01-08", TxKind::Achat, 2.0, 100_00),
-        tx("2024-02-08", TxKind::Vente, 2.0, 120_00),
+        tx("2024-01-08", TxKind::Buy, 2.0, 100_00),
+        tx("2024-02-08", TxKind::Sell, 2.0, 120_00),
     ]);
     assert_eq!(
         all_sold["LU1681043599"],
@@ -133,7 +133,7 @@ fn boursobank_trade_notices() {
     let t = &doc.txs[0];
     assert_eq!(
         (t.kind, t.date, t.quantity, t.isin.as_str()),
-        (TxKind::Achat, d("2024-01-08"), 7.0, "LU1681043599")
+        (TxKind::Buy, d("2024-01-08"), 7.0, "LU1681043599")
     );
     assert_eq!(t.name, "AM.MSCI WORLD UCITS ETF EUR C");
     assert_eq!(
@@ -148,7 +148,7 @@ fn boursobank_trade_notices() {
     let t = &doc.txs[0];
     assert_eq!(
         (t.kind, t.quantity, t.net_cents, t.fees_cents),
-        (TxKind::Vente, 42.0, 858_78, 4_32)
+        (TxKind::Sell, 42.0, 858_78, 4_32)
     );
     assert_eq!(t.name, "AM.PEA MSCI EM.MKTS UC.ETF FCP");
 
@@ -184,7 +184,7 @@ TOTAL EUR 0,00 12,09 28,24 0,00 28,24
     let axa = &doc.txs[0];
     assert_eq!(
         (axa.kind, axa.quantity, axa.net_cents, axa.tax_cents),
-        (TxKind::Dividende, 6.0, 13_92, 0)
+        (TxKind::Dividend, 6.0, 13_92, 0)
     );
     let us = &doc.txs[1];
     assert_eq!(
@@ -289,7 +289,7 @@ fn dollar_line_shows_native_price_and_fx_effect() {
     let mut fx = crate::fx::FxTable::default();
     fx.insert("USD", d("2026-01-02"), 1.25);
     fx.insert("USD", d("2026-12-01"), 1.0);
-    let txs = vec![tx("2026-01-05", TxKind::Achat, 10.0, 800_00)];
+    let txs = vec![tx("2026-01-05", TxKind::Buy, 10.0, 800_00)];
     let mut view = value_positions(1, &[pos], &secs, &prices, 0, &txs, d("2026-12-06"));
     apply_fx(&mut view, &txs, &fx);
     let l = &view.lines[0];

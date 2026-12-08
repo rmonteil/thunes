@@ -367,7 +367,7 @@ impl Store {
                 id: r.get(0)?,
                 person_id: r.get(1)?,
                 date: parse_date(2, &r.get::<_, String>(2)?)?,
-                kind: ExtraKind::parse(&kind).unwrap_or(ExtraKind::Prime),
+                kind: ExtraKind::parse(&kind).unwrap_or(ExtraKind::Bonus),
                 amount_cents: r.get(4)?,
                 placed: r.get(5)?,
                 label: r.get(6)?,
@@ -413,7 +413,7 @@ impl Store {
         for l in profile
             .incomes
             .iter_mut()
-            .filter(|l| l.person_id == Some(person_id) && l.kind == IncomeKind::Salaire)
+            .filter(|l| l.person_id == Some(person_id) && l.kind == IncomeKind::Salary)
         {
             // Only one line follows the payslips: the others stay manual.
             l.from_payslips = linked && !found;
@@ -424,9 +424,9 @@ impl Store {
                 id: format!("salaire-{person_id}"),
                 person_id: Some(person_id),
                 label: format!("Salaire de {}", person.name),
-                kind: IncomeKind::Salaire,
+                kind: IncomeKind::Salary,
                 amount_cents: 0,
-                frequency: Frequency::Mensuel,
+                frequency: Frequency::Monthly,
                 from_payslips: true,
                 from_invoices: false,
             });
@@ -448,10 +448,10 @@ impl Store {
             let Some(pid) = l.person_id else { continue };
             if let Some(m) = salary::linked_monthly(&slips, pid, today)
                 && (l.amount_cents != m
-                    || l.frequency != crate::finance::profile::Frequency::Mensuel)
+                    || l.frequency != crate::finance::profile::Frequency::Monthly)
             {
                 l.amount_cents = m;
-                l.frequency = crate::finance::profile::Frequency::Mensuel;
+                l.frequency = crate::finance::profile::Frequency::Monthly;
                 changed = true;
             }
         }
@@ -482,9 +482,9 @@ mod tests {
             id: "sal".into(),
             person_id: Some(me),
             label: "Salaire".into(),
-            kind: IncomeKind::Salaire,
+            kind: IncomeKind::Salary,
             amount_cents: 2_000_00,
-            frequency: Frequency::Mensuel,
+            frequency: Frequency::Monthly,
             from_payslips: true,
             from_invoices: false,
         });
@@ -712,7 +712,7 @@ mod tests {
         let lea = s
             .create_person(&crate::people::NewPerson {
                 name: "Léa".into(),
-                relation: crate::people::Relation::Conjoint,
+                relation: crate::people::Relation::Spouse,
                 birth_date: None,
                 color: None,
                 in_household: true,
@@ -754,7 +754,7 @@ mod tests {
         let lea = s
             .create_person(&NewPerson {
                 name: "Léa".into(),
-                relation: Relation::Conjoint,
+                relation: Relation::Spouse,
                 birth_date: None,
                 color: None,
                 in_household: true,
@@ -766,7 +766,7 @@ mod tests {
             id: 0,
             person_id: lea.id,
             date: d("2026-05-02"),
-            kind: ExtraKind::Interessement,
+            kind: ExtraKind::ProfitSharing,
             amount_cents: 1_500_00,
             placed: true,
             label: "Intéressement 2025".into(),
@@ -774,7 +774,7 @@ mod tests {
         let id = s.save_pay_extra(&e, d("2026-06-01")).unwrap();
         let all = s.list_pay_extras().unwrap();
         assert_eq!(all.len(), 1);
-        assert_eq!(all[0].kind, ExtraKind::Interessement);
+        assert_eq!(all[0].kind, ExtraKind::ProfitSharing);
         assert!(all[0].placed);
         s.save_pay_extra(
             &PayExtra {

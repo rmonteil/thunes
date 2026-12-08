@@ -100,7 +100,7 @@ fn write_owners(tx: &rusqlite::Transaction<'_>, account_id: i64, owners: &[Owner
     // share held by tracked people (full ownership or nue-propriété / bare ownership)
     let mut total: u32 = owners
         .iter()
-        .filter(|o| o.right != Right::Usufruit)
+        .filter(|o| o.right != Right::Usufruct)
         .map(|o| o.share_bp)
         .sum();
     if total == 0 {
@@ -136,7 +136,7 @@ impl Store {
 
     pub fn create_person(&self, new: &NewPerson) -> Result<Person> {
         let (name, color) = clean(new)?;
-        if new.relation == Relation::Moi {
+        if new.relation == Relation::Me {
             return Err(Error::Invalid("il ne peut y avoir qu'un « Moi »".into()));
         }
         self.conn.execute(
@@ -159,8 +159,8 @@ impl Store {
         let (name, color) = clean(new)?;
         let current = self.get_person(id)?;
         // "Moi" stays "Moi", in the household and active.
-        let is_me = current.relation == Relation::Moi;
-        if !is_me && new.relation == Relation::Moi {
+        let is_me = current.relation == Relation::Me;
+        if !is_me && new.relation == Relation::Me {
             return Err(Error::Invalid("il ne peut y avoir qu'un « Moi »".into()));
         }
         self.conn.execute(
@@ -169,7 +169,7 @@ impl Store {
             params![
                 id,
                 name,
-                if is_me { Relation::Moi } else { new.relation }.as_str(),
+                if is_me { Relation::Me } else { new.relation }.as_str(),
                 new.birth_date.map(|d| d.to_string()),
                 color,
                 is_me || new.in_household,
@@ -187,7 +187,7 @@ impl Store {
     /// Deletes a person who no longer holds anything.
     pub fn delete_person(&self, id: i64) -> Result<()> {
         let p = self.get_person(id)?;
-        if p.relation == Relation::Moi {
+        if p.relation == Relation::Me {
             return Err(Error::Invalid("« Moi » ne peut pas être supprimé".into()));
         }
         let owned: i64 = self.conn.query_row(
@@ -362,17 +362,17 @@ impl Store {
         let owners = match (deed.update_owners, deed.account_id) {
             (true, Some(account_id)) => {
                 self.get_account(account_id)?;
-                let donee_right = if deed.right == Right::NuePropriete {
-                    Right::NuePropriete
+                let donee_right = if deed.right == Right::BareOwnership {
+                    Right::BareOwnership
                 } else {
-                    Right::PleinePropriete
+                    Right::FullOwnership
                 };
                 let mut owners: Vec<Owner> = Vec::new();
-                if deed.right == Right::NuePropriete {
+                if deed.right == Right::BareOwnership {
                     owners.push(Owner {
                         person_id: deed.donor_id,
                         share_bp: FULL_SHARE,
-                        right: Right::Usufruit,
+                        right: Right::Usufruct,
                     });
                 }
                 owners.extend(deed.donees.iter().map(|d| Owner {
@@ -488,15 +488,15 @@ mod tests {
         let s = Store::in_memory().unwrap();
         let me = s.me().unwrap();
         assert_eq!(s.list_persons().unwrap()[0].name, "Moi");
-        let lea = s.create_person(&np("Léa", Relation::Conjoint)).unwrap();
-        let tom = s.create_person(&np("Tom", Relation::Enfant)).unwrap();
-        assert!(s.create_person(&np("Moi bis", Relation::Moi)).is_err());
+        let lea = s.create_person(&np("Léa", Relation::Spouse)).unwrap();
+        let tom = s.create_person(&np("Tom", Relation::Child)).unwrap();
+        assert!(s.create_person(&np("Moi bis", Relation::Me)).is_err());
 
         let joint = s
             .create_account(&NewAccount {
                 name: "Joint".into(),
                 institution: String::new(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         let savings = s
@@ -534,7 +534,7 @@ mod tests {
         let w = s
             .owner_shares(&Scope {
                 persons: vec![],
-                categories: vec![Category::EpargneReglementee],
+                categories: vec![Category::RegulatedSavings],
             })
             .unwrap();
         assert_eq!((w[&joint.id], w[&savings.id]), (0.0, 1.0));
@@ -552,10 +552,10 @@ mod tests {
             date: chrono::NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
             donor_id: me,
             donee_id: lea.id,
-            kind: DonationKind::DonManuel,
-            kinship: Kinship::Epoux,
+            kind: DonationKind::ManualGift,
+            kinship: Kinship::Spouse,
             value_cents: 10_000_00,
-            right: Right::PleinePropriete,
+            right: Right::FullOwnership,
             account_id: Some(joint.id),
             duties_paid_cents: None,
             note: " anniversaire ".into(),
@@ -577,12 +577,12 @@ mod tests {
         s.delete_person(lea.id).unwrap();
 
         // "Moi" never leaves the household
-        let mut upd = np("Robin", Relation::Enfant);
+        let mut upd = np("Robin", Relation::Child);
         upd.in_household = false;
         let me_p = s.update_person(me, &upd).unwrap();
         assert_eq!(
             (me_p.name.as_str(), me_p.relation, me_p.in_household),
-            ("Robin", Relation::Moi, true)
+            ("Robin", Relation::Me, true)
         );
     }
 
@@ -621,7 +621,7 @@ mod tests {
         let brother = s
             .create_person(&NewPerson {
                 in_household: false,
-                ..np("Hugo", Relation::FrereSoeur)
+                ..np("Hugo", Relation::Sibling)
             })
             .unwrap();
         let house = s
@@ -630,8 +630,8 @@ mod tests {
                 "",
                 &Property {
                     account_id: 0,
-                    property_type: PropertyType::Maison,
-                    usage: Usage::OccupeParUnProche,
+                    property_type: PropertyType::House,
+                    usage: Usage::OccupiedByRelative,
                     address: String::new(),
                     commune_code: String::new(),
                     commune_name: String::new(),
@@ -650,7 +650,7 @@ mod tests {
         assert_eq!(house.acquisition, Acquisition::Donation);
         assert_eq!(
             s.get_property(house.account_id).unwrap().unwrap().usage,
-            Usage::OccupeParUnProche
+            Usage::OccupiedByRelative
         );
 
         let share = |p: i64| transmission::GiftShare {
@@ -663,7 +663,7 @@ mod tests {
             date: d("2026-11-15"),
             donor_id: father.id,
             kind: DonationKind::DonationPartage,
-            right: Right::NuePropriete,
+            right: Right::BareOwnership,
             full_value_cents: 400_000_00,
             account_id: Some(house.account_id),
             donees: vec![share(me), share(brother.id)],
@@ -675,14 +675,14 @@ mod tests {
         assert!(
             saved
                 .iter()
-                .all(|g| g.value_cents == 120_000_00 && g.kinship == Kinship::LigneDirecte)
+                .all(|g| g.value_cents == 120_000_00 && g.kinship == Kinship::DirectLine)
         );
         let owners = s.account_owners(house.account_id).unwrap();
         assert_eq!(owners.len(), 3);
         assert!(owners.contains(&Owner {
             person_id: father.id,
             share_bp: FULL_SHARE,
-            right: Right::Usufruit
+            right: Right::Usufruct
         }));
         assert_eq!(
             s.get_property(house.account_id).unwrap().unwrap().share_pct,

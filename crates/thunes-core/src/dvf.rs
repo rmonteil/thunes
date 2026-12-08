@@ -30,22 +30,24 @@ pub fn department_url(year: i32, department: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HousingType {
-    Appartement,
-    Maison,
+    #[serde(rename = "appartement")]
+    Apartment,
+    #[serde(rename = "maison")]
+    House,
 }
 
 impl HousingType {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Appartement => "appartement",
-            Self::Maison => "maison",
+            Self::Apartment => "appartement",
+            Self::House => "maison",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "appartement" | "Appartement" => Some(Self::Appartement),
-            "maison" | "Maison" => Some(Self::Maison),
+            "appartement" | "Appartement" => Some(Self::Apartment),
+            "maison" | "Maison" => Some(Self::House),
             _ => None,
         }
     }
@@ -56,21 +58,22 @@ impl HousingType {
 #[serde(rename_all = "snake_case")]
 pub enum Level {
     Commune,
-    Departement,
+    #[serde(rename = "departement")]
+    Department,
 }
 
 impl Level {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Commune => "commune",
-            Self::Departement => "departement",
+            Self::Department => "departement",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "commune" => Some(Self::Commune),
-            "departement" => Some(Self::Departement),
+            "departement" => Some(Self::Department),
             _ => None,
         }
     }
@@ -222,7 +225,7 @@ impl Aggregator {
             }
             for (level, code, name) in [
                 (Level::Commune, m.commune, m.commune_name),
-                (Level::Departement, m.department.clone(), m.department),
+                (Level::Department, m.department.clone(), m.department),
             ] {
                 if code.is_empty() {
                     continue;
@@ -328,17 +331,17 @@ mod tests {
                 .find(|s| s.level == level && s.code == code && s.housing == housing)
                 .unwrap()
         };
-        let rennes = find(Level::Commune, "35238", HousingType::Appartement);
+        let rennes = find(Level::Commune, "35238", HousingType::Apartment);
         assert_eq!(rennes.name, "Rennes");
         assert_eq!(rennes.year, 2024);
         assert_eq!(rennes.sales, 2);
         assert!((rennes.median_m2 - 3_500.0).abs() < 1e-9);
 
-        let house = find(Level::Commune, "35238", HousingType::Maison);
+        let house = find(Level::Commune, "35238", HousingType::House);
         assert_eq!(house.sales, 1);
         assert!((house.median_m2 - 2_500.0).abs() < 1e-9);
 
-        let dep = find(Level::Departement, "35", HousingType::Appartement);
+        let dep = find(Level::Department, "35", HousingType::Apartment);
         assert_eq!(dep.sales, 3);
         assert!((dep.median_m2 - 4_000.0).abs() < 1e-9); // 3000, 4000, 5000
     }

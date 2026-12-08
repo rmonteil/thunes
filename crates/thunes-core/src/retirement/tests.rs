@@ -37,7 +37,7 @@ fn young_employee_from_payslips() {
     assert_eq!(e.required_quarters, 172);
     assert_eq!(e.quarters_now, 13 * 4);
     assert_eq!(e.quarters_source, "bulletins");
-    assert_eq!(e.confidence, Confidence::Approximative);
+    assert_eq!(e.confidence, Confidence::Approximate);
     // Career started at 23: 172 quarters around 65 (4 quarters credited from March).
     assert!(
         e.full_rate_age_months >= 64 * 12 && e.full_rate_age_months <= 67 * 12,
@@ -90,7 +90,7 @@ fn statement_quarters_and_points_take_over() {
     assert_eq!(e.quarters_source, "relevé");
     let pts = e.agirc_arrco_points_now.unwrap();
     assert!(pts > 4_200.0 && pts < 4_400.0, "{pts}");
-    assert_eq!(e.confidence, Confidence::Releve);
+    assert_eq!(e.confidence, Confidence::Statement);
     assert!(e.missing.iter().all(|m| m.field != "statement"));
 }
 
@@ -99,7 +99,7 @@ fn stopping_early_costs_decote() {
     let c = ctx(d(1966, 5, 20));
     let rec = Record {
         person_id: 1,
-        status: Status::SansActivite,
+        status: Status::NotWorking,
         statement_date: Some(d(2026, 2, 1)),
         quarters: Some(140),
         incomes: (1990..2022)
@@ -151,7 +151,7 @@ fn official_estimate_calibrates_other_ages() {
     let at64 = e.claims.iter().find(|c| c.age_months == 64 * 12).unwrap();
     assert_eq!(at64.net_cents, 2_100_00);
     assert!(at64.official);
-    assert_eq!(e.confidence, Confidence::Officielle);
+    assert_eq!(e.confidence, Confidence::Official);
     let k = e.calibration.unwrap();
     let plain67 = plain
         .claims
@@ -173,7 +173,7 @@ fn civil_servant_base() {
     let c = ctx(d(1975, 9, 1));
     let rec = Record {
         person_id: 1,
-        status: Status::Fonctionnaire,
+        status: Status::CivilServant,
         quarters: Some(124),
         statement_date: Some(d(2026, 1, 1)),
         civil_servant_monthly_cents: Some(3_000_00),
@@ -195,7 +195,7 @@ fn already_retired_uses_paid_pension() {
     let c = ctx(d(1955, 1, 1));
     let rec = Record {
         person_id: 1,
-        status: Status::Retraite,
+        status: Status::Retired,
         current_pension_cents: Some(1_650_00),
         ..Record::default()
     };
@@ -212,7 +212,7 @@ fn retired_pension_comes_from_the_budget() {
     // The legacy input from the Retraite page gives way to the budget.
     let rec = Record {
         person_id: 1,
-        status: Status::Retraite,
+        status: Status::Retired,
         current_pension_cents: Some(1_650_00),
         ..Record::default()
     };
@@ -229,7 +229,7 @@ fn retired_pension_comes_from_the_budget() {
     // Nothing at all: the amount is requested.
     let bare = Record {
         person_id: 1,
-        status: Status::Retraite,
+        status: Status::Retired,
         ..Record::default()
     };
     let e = estimate(&bare, &c).unwrap();
@@ -273,7 +273,7 @@ fn required_capital_with_pensions() {
         start: today,
         monthly_net_cents: 2_500_00,
         age_months: 0,
-        confidence: Confidence::Releve,
+        confidence: Confidence::Statement,
     };
     assert_eq!(
         required_capital(30_000_00.0, 0.04, 0.02, today, &[&now]),

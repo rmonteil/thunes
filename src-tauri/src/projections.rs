@@ -119,7 +119,7 @@ fn default_scenario(
 ) -> Scenario {
     let mut monthly = BTreeMap::new();
     let saved = (monthly_savings_cents.max(0) as f64 / 1_000.0).round() as i64 * 1_000;
-    let overflow = AccountKind::AssuranceVie;
+    let overflow = AccountKind::LifeInsurance;
     if saved > 0 {
         let to_livret = ((livret_a_room_cents.max(0) / 12) / 1_000 * 1_000).min(saved);
         if to_livret > 0 {
@@ -285,11 +285,11 @@ fn married_couple(s: &thunes_core::Store) -> Result<bool> {
     use thunes_core::life_insurance::Union;
     use thunes_core::people::Relation;
     let spouse = s.list_persons()?.iter().any(|p| {
-        p.relation == Relation::Conjoint && p.in_household && !p.archived && p.death_date.is_none()
+        p.relation == Relation::Spouse && p.in_household && !p.archived && p.death_date.is_none()
     });
     Ok(spouse
         && s.couple_union()?
-            .is_some_and(|u| u.married() || u == Union::Pacse))
+            .is_some_and(|u| u.married() || u == Union::CivilPartnership))
 }
 
 /// Computes several scenarios at once (for comparison), off the main thread.
@@ -339,7 +339,7 @@ mod tests {
     fn full_livret_a_everything_goes_to_life_insurance() {
         let sc = default_scenario(1_630_00, -4_300_00, 0.11);
         assert_eq!(sc.monthly.get(&AccountKind::LivretA), None);
-        assert_eq!(sc.monthly.get(&AccountKind::AssuranceVie), Some(&1_630_00));
+        assert_eq!(sc.monthly.get(&AccountKind::LifeInsurance), Some(&1_630_00));
         assert_eq!(sc.per_tmi, 0.11);
     }
 
@@ -348,7 +348,7 @@ mod tests {
         // €6,000 of room: €500 per month into the Livret A, the rest elsewhere.
         let sc = default_scenario(800_00, 6_000_00, 0.11);
         assert_eq!(sc.monthly.get(&AccountKind::LivretA), Some(&500_00));
-        assert_eq!(sc.monthly.get(&AccountKind::AssuranceVie), Some(&300_00));
+        assert_eq!(sc.monthly.get(&AccountKind::LifeInsurance), Some(&300_00));
         assert_eq!(sc.per_tmi, 0.11);
     }
 
@@ -358,7 +358,7 @@ mod tests {
         old.monthly.insert(AccountKind::LivretA, 1_630_00);
         let fixed = fix_full_livret(old.clone(), -4_300_00);
         assert_eq!(
-            fixed.monthly.get(&AccountKind::AssuranceVie),
+            fixed.monthly.get(&AccountKind::LifeInsurance),
             Some(&1_630_00)
         );
         assert_eq!(fixed.monthly.get(&AccountKind::LivretA), None);

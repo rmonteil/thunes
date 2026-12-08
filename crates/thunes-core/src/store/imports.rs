@@ -141,7 +141,7 @@ impl Store {
             let matching: Vec<_> = self
                 .list_accounts()?
                 .into_iter()
-                .filter(|a| !a.archived && a.kind != AccountKind::Immobilier)
+                .filter(|a| !a.archived && a.kind != AccountKind::RealEstate)
                 .filter(|a| {
                     let ai = normalize(&a.institution);
                     !ai.is_empty() && (ai.contains(&inst) || inst.contains(&ai))
@@ -378,7 +378,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Compte courant perso".into(),
                 institution: "BoursoBank".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         let commit = |format: &str, hash: &str, ops: Vec<ParsedOp>| ImportCommit {
@@ -488,7 +488,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Courant".into(),
                 institution: "BoursoBank".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         let ops = vec![
@@ -575,7 +575,7 @@ mod tests {
             new_account: Some(NewAccount {
                 name: "Yomoni".into(),
                 institution: "Yomoni".into(),
-                kind: AccountKind::AssuranceVie,
+                kind: AccountKind::LifeInsurance,
             }),
             operations: vec![],
             valuations: vec![ValuationToWrite {
@@ -608,7 +608,7 @@ mod tests {
         let per = new("PER", AccountKind::Per);
         // A single Yomoni account: an assurance vie file must not go there.
         assert_eq!(
-            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::AssuranceVie))
+            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::LifeInsurance))
                 .unwrap(),
             None
         );
@@ -617,9 +617,9 @@ mod tests {
                 .unwrap(),
             Some(per)
         );
-        let av = new("Assurance vie Immo", AccountKind::AssuranceVie);
+        let av = new("Assurance vie Immo", AccountKind::LifeInsurance);
         assert_eq!(
-            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::AssuranceVie))
+            s.suggest_import_account(None, Some("Yomoni"), Some(AccountKind::LifeInsurance))
                 .unwrap(),
             Some(av)
         );

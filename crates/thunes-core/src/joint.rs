@@ -405,11 +405,11 @@ pub fn activity(
         let m = months.entry(month_key(o.date)).or_default();
         m.operations += 1;
         match (*c, o.amount_cents < 0) {
-            (OpCategory::Interne, false)
-            | (OpCategory::Revenu(_), false)
-            | (OpCategory::Inconnu, false) => m.credits_cents += o.amount_cents,
-            (OpCategory::Interne, true) => {}
-            (OpCategory::Epargne, _) => m.saved_cents -= o.amount_cents,
+            (OpCategory::Internal, false)
+            | (OpCategory::Income(_), false)
+            | (OpCategory::Unknown, false) => m.credits_cents += o.amount_cents,
+            (OpCategory::Internal, true) => {}
+            (OpCategory::Savings, _) => m.saved_cents -= o.amount_cents,
             // debit (expense, unknown, reversed "income") or refund of an expense
             _ => m.spent_cents -= o.amount_cents,
         }

@@ -375,9 +375,9 @@ fn apply_bank(
         let mut kind = f.account.guess_kind();
         if thunes_core::fx::is_foreign(&f.currency) && !thunes_core::fx::allows_currency(kind) {
             kind = if kind.is_cash() {
-                AccountKind::AutreLivret
+                AccountKind::OtherSavingsAccount
             } else {
-                AccountKind::CompteCourant
+                AccountKind::CurrentAccount
             };
         }
         let mut a = s.upsert_linked_account(
@@ -443,7 +443,7 @@ fn apply_bank(
                 // Balance for past months, rebuilt from the transactions.
                 if state.full_done
                     && let (Some(o), Some(balance)) = (state.oldest, f.balance)
-                    && a.kind != AccountKind::Immobilier
+                    && a.kind != AccountKind::RealEstate
                 {
                     s.rebuild_balance_history(a.id, balance, today, o - Days::new(1))?;
                 }

@@ -181,7 +181,7 @@ impl BankAccount {
         } else if word("titres") || word("cto") {
             AccountKind::Cto
         } else if phrase("assurance vie") || phrase("assurance-vie") {
-            AccountKind::AssuranceVie
+            AccountKind::LifeInsurance
         } else if word("per") || word("perin") || word("retraite") {
             AccountKind::Per
         } else if word("livret")
@@ -189,9 +189,9 @@ impl BankAccount {
             || word("epargne")
             || self.cash_account_type.as_deref() == Some("SVGS")
         {
-            AccountKind::AutreLivret
+            AccountKind::OtherSavingsAccount
         } else {
-            AccountKind::CompteCourant
+            AccountKind::CurrentAccount
         }
     }
 }
@@ -757,13 +757,13 @@ mod tests {
         assert_eq!(acc("LDDS", None).guess_kind(), AccountKind::Ldds);
         assert_eq!(
             acc("Compte de dépôt", Some("CACC")).guess_kind(),
-            AccountKind::CompteCourant
+            AccountKind::CurrentAccount
         );
         assert_eq!(
             acc("Livret Bourso+", None).guess_kind(),
-            AccountKind::AutreLivret
+            AccountKind::OtherSavingsAccount
         );
-        assert_eq!(acc("", Some("SVGS")).guess_kind(), AccountKind::AutreLivret);
+        assert_eq!(acc("", Some("SVGS")).guess_kind(), AccountKind::OtherSavingsAccount);
         assert_eq!(
             acc("Plan d'épargne logement", None).guess_kind(),
             AccountKind::Pel
@@ -774,7 +774,7 @@ mod tests {
         );
         assert_eq!(
             acc("Compte Excellence", Some("CACC")).guess_kind(),
-            AccountKind::CompteCourant
+            AccountKind::CurrentAccount
         );
         assert_eq!(
             acc("Livret d'Épargne Populaire", None).guess_kind(),
@@ -782,7 +782,7 @@ mod tests {
         );
         assert_eq!(
             acc("Compte Marcel Vie", Some("CACC")).guess_kind(),
-            AccountKind::CompteCourant
+            AccountKind::CurrentAccount
         );
     }
 

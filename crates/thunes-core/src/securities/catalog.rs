@@ -263,7 +263,7 @@ const fn stock(
         isin,
         name,
         symbol,
-        kind: SecKind::Action,
+        kind: SecKind::Stock,
         index_or_sector: sector,
         ter: None,
         pea,
@@ -529,7 +529,7 @@ pub fn breakdown(s: &Security) -> (Vec<(String, f64)>, Vec<(String, f64)>, bool)
     if let Some(i) = s.index_code.as_deref().and_then(index) {
         return (norm(i.countries), norm(i.sectors), true);
     }
-    if s.kind == SecKind::Action {
+    if s.kind == SecKind::Stock {
         let country = s
             .country
             .clone()

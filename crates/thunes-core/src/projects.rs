@@ -20,17 +20,26 @@ use crate::model::{Account, AccountKind, Cents, Valuation};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectKind {
-    Voyage,
-    Voiture,
+    #[serde(rename = "voyage")]
+    Trip,
+    #[serde(rename = "voiture")]
+    Car,
     /// Down payment for buying the main residence.
-    Apport,
-    Travaux,
-    Mariage,
-    Naissance,
-    Etudes,
-    Equipement,
+    #[serde(rename = "apport")]
+    DownPayment,
+    #[serde(rename = "travaux")]
+    Renovation,
+    #[serde(rename = "mariage")]
+    Wedding,
+    #[serde(rename = "naissance")]
+    Birth,
+    #[serde(rename = "etudes")]
+    Studies,
+    #[serde(rename = "equipement")]
+    Equipment,
     #[default]
-    Autre,
+    #[serde(rename = "autre")]
+    Other,
     /// Recurring expense (property tax, insurance…): a provision that fills up each
     /// month and empties on the due date.
     Provision,
@@ -39,15 +48,15 @@ pub enum ProjectKind {
 impl ProjectKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Voyage => "Voyage",
-            Self::Voiture => "Voiture",
-            Self::Apport => "Apport immobilier",
-            Self::Travaux => "Travaux",
-            Self::Mariage => "Mariage ou pacs",
-            Self::Naissance => "Naissance",
-            Self::Etudes => "Études",
-            Self::Equipement => "Équipement",
-            Self::Autre => "Autre projet",
+            Self::Trip => "Voyage",
+            Self::Car => "Voiture",
+            Self::DownPayment => "Apport immobilier",
+            Self::Renovation => "Travaux",
+            Self::Wedding => "Mariage ou pacs",
+            Self::Birth => "Naissance",
+            Self::Studies => "Études",
+            Self::Equipment => "Équipement",
+            Self::Other => "Autre projet",
             Self::Provision => "Dépense qui revient",
         }
     }
@@ -93,7 +102,7 @@ impl Default for Project {
         Self {
             id: 0,
             name: String::new(),
-            kind: ProjectKind::Autre,
+            kind: ProjectKind::Other,
             target_cents: 0,
             target_date: None,
             account_id: None,
@@ -192,21 +201,28 @@ pub fn envelope_at(
 #[serde(rename_all = "snake_case")]
 pub enum State {
     /// The amount has been reached.
-    Atteint,
+    #[serde(rename = "atteint")]
+    Reached,
     /// The planned pace meets the date.
-    ALHeure,
+    #[serde(rename = "a_l_heure")]
+    OnTrack,
     /// The planned pace is not enough for the date.
-    EnRetard,
+    #[serde(rename = "en_retard")]
+    Late,
     /// The date has passed without the amount being reached.
-    Depasse,
+    #[serde(rename = "depasse")]
+    Overdue,
     /// No date: show when the planned pace gets there.
-    SansDate,
+    #[serde(rename = "sans_date")]
+    NoDate,
     /// Project completed.
-    Realise,
+    #[serde(rename = "realise")]
+    Done,
     /// Recurring expense: the envelope fills up until the due date.
     Provision,
     /// Recurring expense whose standing order is suspended or ended.
-    Suspendue,
+    #[serde(rename = "suspendue")]
+    Suspended,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -328,7 +344,7 @@ pub fn placement_for(months: Option<i64>, kind: ProjectKind) -> String {
         Some(_) => "Plus de 8 ans : PEA ou assurance vie en actions (fonds indiciels) pour faire travailler l'argent, puis sécuriser progressivement dans les 2 à 3 dernières années.".to_string(),
     };
     match kind {
-        ProjectKind::Apport => format!(
+        ProjectKind::DownPayment => format!(
             "{base} Le PEL, l'épargne salariale (déblocage pour la résidence principale) et même le PER (sortie anticipée pour la résidence principale) peuvent aussi servir à l'apport."
         ),
         _ => base,
@@ -340,12 +356,12 @@ fn account_notes(kind: AccountKind, months: Option<i64>, project: ProjectKind) -
     let mut out = vec![];
     let short = months.is_none_or(|m| m < 60);
     match kind {
-        AccountKind::Per if project != ProjectKind::Apport => out.push(warn(
+        AccountKind::Per if project != ProjectKind::DownPayment => out.push(warn(
             "Un PER est bloqué jusqu'à la retraite : seul l'achat de la résidence principale (ou un accident de la vie) permet d'en sortir avant. Choisis un autre compte pour ce projet.",
         )),
         AccountKind::Per => out.push(info("Le PER peut être débloqué pour acheter ta résidence principale ; la part versée déduite de tes impôts sera alors imposée.")),
-        AccountKind::EpargneSalariale => {
-            if matches!(project, ProjectKind::Apport | ProjectKind::Mariage | ProjectKind::Naissance) {
+        AccountKind::EmployeeSavings => {
+            if matches!(project, ProjectKind::DownPayment | ProjectKind::Wedding | ProjectKind::Birth) {
                 out.push(info("L'épargne salariale (PEE) se débloque pour ce type d'événement : demande-le dans les 6 mois qui suivent (acte d'achat, mariage ou pacs, naissance d'un 3e enfant)."));
             } else {
                 out.push(warn("L'épargne salariale (PEE) est bloquée 5 ans, sauf cas précis (résidence principale, mariage, naissance…). Vérifie que l'argent sera disponible à la date."));
@@ -355,14 +371,14 @@ fn account_notes(kind: AccountKind, months: Option<i64>, project: ProjectKind) -
         AccountKind::Pea | AccountKind::PeaPme if short => out.push(warn(
             "Projet à moins de 5 ans sur un PEA : la bourse peut baisser au mauvais moment, et un retrait avant 5 ans clôture le plan. Sécurise l'argent sur un livret à l'approche de la date.",
         )),
-        AccountKind::Cto | AccountKind::Crypto | AccountKind::Scpi | AccountKind::Metaux if short => out.push(warn(
+        AccountKind::Cto | AccountKind::Crypto | AccountKind::Scpi | AccountKind::PreciousMetals if short => out.push(warn(
             "Projet à moins de 5 ans sur un placement risqué : sa valeur peut baisser juste avant la date. Pour l'argent dont tu as besoin bientôt, un livret est plus sûr.",
         )),
         AccountKind::Scpi => out.push(info("Les parts de SCPI peuvent mettre des mois à se revendre : prévois la vente bien avant la date.")),
-        AccountKind::AssuranceVie if months.is_some_and(|m| m < 24) => out.push(info(
+        AccountKind::LifeInsurance if months.is_some_and(|m| m < 24) => out.push(info(
             "Sur une assurance vie, garde l'argent du projet sur le fonds en euros (capital garanti) : les unités de compte peuvent baisser.",
         )),
-        AccountKind::CompteCourant if months.is_none_or(|m| m > 6) => out.push(info(
+        AccountKind::CurrentAccount if months.is_none_or(|m| m > 6) => out.push(info(
             "Sur le compte courant, l'argent ne rapporte rien et se mélange aux dépenses. Un livret dédié rend le projet visible et rapporte des intérêts.",
         )),
         _ => {}
@@ -489,15 +505,15 @@ pub fn summarize(
             None
         };
         let state = if p.done_on.is_some() {
-            State::Realise
+            State::Done
         } else if remaining == 0 {
-            State::Atteint
+            State::Reached
         } else {
             match (p.target_date, needed) {
-                (Some(d), _) if d <= today => State::Depasse,
-                (Some(_), Some(n)) if planned >= n => State::ALHeure,
-                (Some(_), _) => State::EnRetard,
-                (None, _) => State::SansDate,
+                (Some(d), _) if d <= today => State::Overdue,
+                (Some(_), Some(n)) if planned >= n => State::OnTrack,
+                (Some(_), _) => State::Late,
+                (None, _) => State::NoDate,
             }
         };
         // Observed pace: only for a whole account tracked for more than 2 months.
@@ -525,7 +541,7 @@ pub fn summarize(
                 "Le compte de ce projet a été supprimé : choisis-en un autre.",
             ));
         }
-        if state == State::EnRetard {
+        if state == State::Late {
             if let (Some(n), Some(e)) = (needed, eta) {
                 pnotes.push(warn(format!(
                     "À {} par mois, le montant sera réuni vers {} : il faudrait {} par mois pour tenir la date, ou repousser la date, ou viser moins.",
@@ -535,11 +551,11 @@ pub fn summarize(
                 )));
             }
         }
-        if state == State::Depasse {
+        if state == State::Overdue {
             pnotes.push(warn(format!("La date est passée et il manque {} : choisis une nouvelle date ou marque le projet comme réalisé.", euros(remaining))));
         }
         if let (Some(m), Some(n)) = (measured, needed) {
-            if state == State::EnRetard || state == State::ALHeure {
+            if state == State::Late || state == State::OnTrack {
                 if m >= n && n > 0 {
                     pnotes.push(info(format!(
                         "Sur 3 mois, le compte a progressé de {} par mois : au bon rythme.",
@@ -560,12 +576,12 @@ pub fn summarize(
             account_kind: account.map(|a| a.kind),
             months_left,
             needed_monthly_cents: needed,
-            planned_monthly_cents: if state == State::Atteint || state == State::Realise {
+            planned_monthly_cents: if state == State::Reached || state == State::Done {
                 0
             } else {
                 planned
             },
-            eta: if state == State::Realise { None } else { eta },
+            eta: if state == State::Done { None } else { eta },
             measured_monthly_cents: measured,
             placement: placement_for(months_left, p.kind),
             notes: pnotes,
@@ -597,7 +613,7 @@ pub fn summarize(
             .sum(),
         late: list
             .iter()
-            .filter(|s| matches!(s.state, State::EnRetard | State::Depasse))
+            .filter(|s| matches!(s.state, State::Late | State::Overdue))
             .count(),
         projects: list,
         done,
@@ -702,8 +718,8 @@ pub fn provision_status(
                 | AccountKind::Crypto
                 | AccountKind::Per
                 | AccountKind::Scpi
-                | AccountKind::EpargneSalariale
-                | AccountKind::Metaux
+                | AccountKind::EmployeeSavings
+                | AccountKind::PreciousMetals
         )
     }) {
         notes.push(warn(
@@ -711,9 +727,9 @@ pub fn provision_status(
         ));
     }
     let state = if stopped {
-        State::Realise
+        State::Done
     } else if suspended {
-        State::Suspendue
+        State::Suspended
     } else {
         State::Provision
     };
@@ -762,7 +778,7 @@ pub fn provisions(
     let mut done = vec![];
     for p in list {
         let st = provision_status(p, accounts, schedules, today);
-        if st.state == State::Realise {
+        if st.state == State::Done {
             done.push(st);
         } else {
             active.push(st);
@@ -949,7 +965,7 @@ mod tests {
         assert_eq!(st.months_left, Some(12));
         assert_eq!(st.needed_monthly_cents, Some(200_00));
         assert_eq!(st.planned_monthly_cents, 200_00);
-        assert_eq!(st.state, State::ALHeure);
+        assert_eq!(st.state, State::OnTrack);
         assert_eq!(s.monthly_cents, 200_00);
     }
 
@@ -963,7 +979,7 @@ mod tests {
         };
         let s = summarize(&[p], &[], &[], &[], today);
         let st = &s.projects[0];
-        assert_eq!(st.state, State::EnRetard);
+        assert_eq!(st.state, State::Late);
         assert_eq!(st.needed_monthly_cents, Some(500_00));
         assert_eq!(st.eta, Some(d("2027-12-05")));
         assert_eq!(s.late, 1);
@@ -1010,7 +1026,7 @@ mod tests {
         let s = summarize(&[a, b], &accounts, &vals, &[], today);
         assert_eq!(s.reserved_by_account.get(&3), Some(&2_000_00));
         assert!(s.notes.iter().any(|n| n.text.contains("ne contient que")));
-        assert_eq!(s.projects[0].state, State::SansDate);
+        assert_eq!(s.projects[0].state, State::NoDate);
     }
 
     #[test]
@@ -1026,13 +1042,13 @@ mod tests {
         let b = Project {
             account_id: Some(2),
             whole_account: true,
-            kind: ProjectKind::Voyage,
+            kind: ProjectKind::Trip,
             ..project(2)
         };
         let c = Project {
             account_id: Some(2),
             whole_account: false,
-            kind: ProjectKind::Apport,
+            kind: ProjectKind::DownPayment,
             ..project(3)
         };
         let s = summarize(&[a, b, c], &accounts, &[], &[], today);
@@ -1072,9 +1088,9 @@ mod tests {
         };
         let s = summarize(&[reached, past, done], &[], &[], &[], today);
         let by = |id: i64| s.projects.iter().find(|x| x.project.id == id).unwrap();
-        assert_eq!(by(1).state, State::Atteint);
+        assert_eq!(by(1).state, State::Reached);
         assert_eq!(by(1).planned_monthly_cents, 0);
-        assert_eq!(by(2).state, State::Depasse);
+        assert_eq!(by(2).state, State::Overdue);
         assert_eq!(s.done.len(), 1);
         assert_eq!(s.projects.len(), 2);
     }
@@ -1228,7 +1244,7 @@ mod tests {
         };
         let s = summarize(
             &[p],
-            &[account(3, AccountKind::CompteCourant)],
+            &[account(3, AccountKind::CurrentAccount)],
             &[],
             &schedules,
             today,
@@ -1252,7 +1268,7 @@ mod tests {
             ..provision(1, 0, 12, "2020-01-01")
         };
         let st = provision_status(&p2, &[], &[paused], today);
-        assert_eq!(st.state, State::Suspendue);
+        assert_eq!(st.state, State::Suspended);
         assert_eq!(st.saved_cents, 0);
         assert_eq!(st.planned_monthly_cents, 0);
     }

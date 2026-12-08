@@ -223,9 +223,9 @@ mod tests {
     use crate::finance::profile::ExpenseKind;
     use chrono::NaiveDate;
 
-    const GROCERIES: OpCategory = OpCategory::Depense(ExpenseKind::Alimentation);
-    const HOUSING: OpCategory = OpCategory::Depense(ExpenseKind::Logement);
-    const LEISURE: OpCategory = OpCategory::Depense(ExpenseKind::Loisirs);
+    const GROCERIES: OpCategory = OpCategory::Expense(ExpenseKind::Groceries);
+    const HOUSING: OpCategory = OpCategory::Expense(ExpenseKind::Housing);
+    const LEISURE: OpCategory = OpCategory::Expense(ExpenseKind::Leisure);
 
     fn part(a: Cents, c: OpCategory) -> SplitPart {
         SplitPart {
@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn expands_manual_and_rule_splits() {
         let mut rule = Rule::contains("CARREFOUR", GROCERIES);
-        rule.kind = MatchKind::Contient;
+        rule.kind = MatchKind::Contains;
         rule.shares = vec![RuleShare {
             category: HOUSING,
             custom: None,

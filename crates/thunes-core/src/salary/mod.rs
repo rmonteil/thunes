@@ -394,45 +394,49 @@ pub struct Alert {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExtraKind {
-    Interessement,
+    #[serde(rename = "interessement")]
+    ProfitSharing,
     Participation,
     /// Employer matching on the PEE or PER collectif.
-    Abondement,
+    #[serde(rename = "abondement")]
+    EmployerMatch,
     /// Bonus paid outside the payslip (prime de partage de la valeur…).
-    Prime,
+    #[serde(rename = "prime")]
+    Bonus,
     /// Benefit in kind or other supplement.
-    Avantage,
+    #[serde(rename = "avantage")]
+    BenefitInKind,
 }
 
 impl ExtraKind {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Interessement => "interessement",
+            Self::ProfitSharing => "interessement",
             Self::Participation => "participation",
-            Self::Abondement => "abondement",
-            Self::Prime => "prime",
-            Self::Avantage => "avantage",
+            Self::EmployerMatch => "abondement",
+            Self::Bonus => "prime",
+            Self::BenefitInKind => "avantage",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
-            "interessement" => Self::Interessement,
+            "interessement" => Self::ProfitSharing,
             "participation" => Self::Participation,
-            "abondement" => Self::Abondement,
-            "prime" => Self::Prime,
-            "avantage" => Self::Avantage,
+            "abondement" => Self::EmployerMatch,
+            "prime" => Self::Bonus,
+            "avantage" => Self::BenefitInKind,
             _ => return None,
         })
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Interessement => "Intéressement",
+            Self::ProfitSharing => "Intéressement",
             Self::Participation => "Participation",
-            Self::Abondement => "Abondement",
-            Self::Prime => "Prime hors bulletin",
-            Self::Avantage => "Avantage",
+            Self::EmployerMatch => "Abondement",
+            Self::Bonus => "Prime hors bulletin",
+            Self::BenefitInKind => "Avantage",
         }
     }
 }
@@ -664,9 +668,9 @@ pub fn report(
             ..Default::default()
         });
         match e.kind {
-            ExtraKind::Interessement => y.interessement_cents += e.amount_cents,
+            ExtraKind::ProfitSharing => y.interessement_cents += e.amount_cents,
             ExtraKind::Participation => y.participation_cents += e.amount_cents,
-            ExtraKind::Abondement => y.abondement_cents += e.amount_cents,
+            ExtraKind::EmployerMatch => y.abondement_cents += e.amount_cents,
             _ => y.other_extras_cents += e.amount_cents,
         }
         if e.placed {
@@ -1337,13 +1341,13 @@ pub fn advice(
         .collect();
     let matched: Cents = recent
         .iter()
-        .filter(|e| e.kind == ExtraKind::Abondement)
+        .filter(|e| e.kind == ExtraKind::EmployerMatch)
         .map(|e| e.amount_cents)
         .sum();
     let not_placed: Cents = recent
         .iter()
         .filter(|e| {
-            matches!(e.kind, ExtraKind::Interessement | ExtraKind::Participation) && !e.placed
+            matches!(e.kind, ExtraKind::ProfitSharing | ExtraKind::Participation) && !e.placed
         })
         .map(|e| e.amount_cents)
         .sum();

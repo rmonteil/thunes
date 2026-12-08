@@ -34,15 +34,20 @@ use rules::*;
 pub enum Status {
     /// Private-sector employee: régime général + Agirc-Arrco.
     #[default]
-    Salarie,
+    #[serde(rename = "salarie")]
+    Employee,
     /// Tenured civil servant: civil service pension.
-    Fonctionnaire,
+    #[serde(rename = "fonctionnaire")]
+    CivilServant,
     /// Self-employed (craftsman, shopkeeper, micro-entrepreneur, liberal profession).
-    Independant,
+    #[serde(rename = "independant")]
+    SelfEmployed,
     /// Not working (stay-at-home, unpaid unemployment…): no new entitlements.
-    SansActivite,
+    #[serde(rename = "sans_activite")]
+    NotWorking,
     /// Already retired: the pension paid is known.
-    Retraite,
+    #[serde(rename = "retraite")]
+    Retired,
 }
 
 /// Income recorded with the basic scheme for one year (career statement).
@@ -151,11 +156,14 @@ pub struct Context {
 #[serde(rename_all = "snake_case")]
 pub enum Confidence {
     /// Official estimate reused or used as benchmark.
-    Officielle,
+    #[serde(rename = "officielle")]
+    Official,
     /// Career statement filled in.
-    Releve,
+    #[serde(rename = "releve")]
+    Statement,
     /// Payslips or assumed career: order of magnitude.
-    Approximative,
+    #[serde(rename = "approximative")]
+    Approximate,
 }
 
 /// Pension for a retirement age.
@@ -367,7 +375,7 @@ fn past(rec: &Record, ctx: &Context) -> Past {
             },
         ),
     };
-    let salaried = rec.status == Status::Salarie || rec.status == Status::Retraite;
+    let salaried = rec.status == Status::Employee || rec.status == Status::Retired;
     let points = match rec.agirc_arrco_points {
         Some(p) => Some(
             p + years
@@ -399,10 +407,10 @@ fn past(rec: &Record, ctx: &Context) -> Past {
 
 /// Gross annual income for the years ahead (today's euros) and its source.
 fn future_income(rec: &Record, ctx: &Context) -> (Option<Cents>, &'static str) {
-    if matches!(rec.status, Status::SansActivite | Status::Retraite) {
+    if matches!(rec.status, Status::NotWorking | Status::Retired) {
         return (None, "aucun");
     }
-    if rec.status == Status::Fonctionnaire
+    if rec.status == Status::CivilServant
         && let Some(t) = rec.civil_servant_monthly_cents
     {
         // The traitement indiciaire counts for quarters; bonuses come on top (RAFP, not estimated).
@@ -414,7 +422,7 @@ fn future_income(rec: &Record, ctx: &Context) -> (Option<Cents>, &'static str) {
     if let Some(x) = rec.annual_income_cents {
         return (Some(x), "saisi");
     }
-    if rec.status == Status::Salarie {
+    if rec.status == Status::Employee {
         if let Some(x) = ctx.payslip_trailing_gross {
             return (Some(x), "bulletins");
         }
@@ -470,7 +478,7 @@ fn accrue(
             }
             quarters += q;
             capped.push(earned.min(now_pass * months as f64 / 12.0).min(now_pass));
-            if rec.status == Status::Salarie {
+            if rec.status == Status::Employee {
                 *points.get_or_insert(0.0) += points_for(earned, now_pass * months as f64 / 12.0);
             }
             if months < 12 {
@@ -533,7 +541,7 @@ fn claim_at(
     };
     let prorata = (acc.quarters.min(required) as f64) / required as f64;
     let now_pass = pass(ctx.today.year()) as f64;
-    let base_annual = if rec.status == Status::Fonctionnaire {
+    let base_annual = if rec.status == Status::CivilServant {
         let t = rec.civil_servant_monthly_cents.unwrap_or(0) as f64 * 12.0;
         let rate = CIVIL_FULL_RATE * (1.0 - CIVIL_DECOTE_PER_QUARTER * decote as f64);
         t * rate * prorata * (1.0 + SURCOTE_PER_QUARTER * surcote as f64)
@@ -632,7 +640,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
     let mut missing = Vec::new();
 
     // Already retired: the pension paid is the reference.
-    if rec.status == Status::Retraite {
+    if rec.status == Status::Retired {
         let (net, source) = match (ctx.budget_pension_monthly, rec.current_pension_cents) {
             (Some(b), _) => (b, PensionSource::Budget),
             (None, Some(m)) => (m, PensionSource::Entered),
@@ -675,7 +683,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             chosen: claim,
             replacement_rate: None,
             calibration: None,
-            confidence: Confidence::Officielle,
+            confidence: Confidence::Official,
             notes,
             missing,
             already_retired: true,
@@ -767,10 +775,10 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             label: "Importe ton relevé de carrière (info-retraite.fr › Mon relevé de carrière) : trimestres et revenus exacts.".into(),
         });
     }
-    if future.is_none() && !matches!(rec.status, Status::SansActivite) && age_now < legal {
+    if future.is_none() && !matches!(rec.status, Status::NotWorking) && age_now < legal {
         missing.push(Missing {
-            field: if rec.status == Status::Fonctionnaire { "civil_servant" } else { "income" },
-            label: if rec.status == Status::Fonctionnaire {
+            field: if rec.status == Status::CivilServant { "civil_servant" } else { "income" },
+            label: if rec.status == Status::CivilServant {
                 "Indique ton traitement indiciaire brut mensuel (ligne « traitement brut » de ta fiche de paie).".into()
             } else {
                 "Indique ton revenu annuel brut actuel, ou ajoute tes bulletins de paie.".into()
@@ -787,26 +795,26 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             label: "Indique l'année de ton premier emploi.".into(),
         });
     }
-    if rec.status == Status::Salarie
+    if rec.status == Status::Employee
         && rec.agirc_arrco_points.is_none()
         && has_statement
         && rec.official.is_empty()
     {
         missing.push(Missing { field: "points", label: "Ajoute tes points Agirc-Arrco (relevé de carrière, partie « Retraite complémentaire »).".into() });
     }
-    if rec.status == Status::Independant && rec.other.is_empty() && rec.official.is_empty() {
+    if rec.status == Status::SelfEmployed && rec.other.is_empty() && rec.official.is_empty() {
         notes.push("Ta retraite complémentaire d'indépendant n'est pas calculée : ajoute son montant estimé (relevé ou simulateur info-retraite) dans « Autres régimes ».".into());
     }
-    if rec.status == Status::Fonctionnaire {
+    if rec.status == Status::CivilServant {
         notes.push("Les primes ne comptent pas pour la pension de base : elles alimentent la RAFP (retraite additionnelle), faible et non estimée ici.".into());
     }
     if p.quarters_source == "supposés" {
         notes.push("Carrière supposée complète depuis ton premier emploi : le relevé de carrière donnera les vrais trimestres (chômage, études, temps partiel…).".into());
     }
-    if chosen.full_rate && rec.status == Status::Salarie && chosen.complementary_gross_cents > 0 {
+    if chosen.full_rate && rec.status == Status::Employee && chosen.complementary_gross_cents > 0 {
         notes.push("La complémentaire Agirc-Arrco n'a plus de malus depuis décembre 2023 : partir au taux plein ne la réduit pas.".into());
     }
-    if rec.status != Status::Fonctionnaire
+    if rec.status != Status::CivilServant
         && chosen.base_gross_cents > 0
         && chosen.base_gross_cents < 900_00
         && chosen.full_rate
@@ -814,11 +822,11 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
         notes.push("Une petite pension de base au taux plein peut être relevée par le minimum contributif (environ 750 à 900 € par mois selon la durée cotisée).".into());
     }
     let confidence = if calibration.is_some() || chosen.official {
-        Confidence::Officielle
+        Confidence::Official
     } else if has_statement {
-        Confidence::Releve
+        Confidence::Statement
     } else {
-        Confidence::Approximative
+        Confidence::Approximate
     };
     let (sam, years_counted) = {
         let acc = accrue(

@@ -294,12 +294,12 @@ pub async fn quotes_refresh(state: State<'_, AppState>, force: bool) -> Result<Q
                     if sec.name == sec.isin && !f.name.is_empty() {
                         sec.name = f.name.clone();
                     }
-                    if sec.kind == SecKind::Autre {
+                    if sec.kind == SecKind::Other {
                         sec.kind = match f.quote_type.as_str() {
-                            "EQUITY" => SecKind::Action,
+                            "EQUITY" => SecKind::Stock,
                             "ETF" => SecKind::Etf,
-                            "MUTUALFUND" => SecKind::Fonds,
-                            _ => SecKind::Autre,
+                            "MUTUALFUND" => SecKind::Fund,
+                            _ => SecKind::Other,
                         };
                     }
                     if sec.sector.is_none() {
@@ -449,7 +449,7 @@ pub async fn securities_import_preview(
         let names: HashMap<String, String> = s.securities()?.into_iter().map(|(k, v)| (k, v.name)).collect();
         let mut changes = vec![];
         let trade_isins: Vec<String> = {
-            let mut v: Vec<String> = txs.iter().filter(|t| t.kind != TxKind::Dividende).map(|t| t.isin.clone()).collect();
+            let mut v: Vec<String> = txs.iter().filter(|t| t.kind != TxKind::Dividend).map(|t| t.isin.clone()).collect();
             v.sort();
             v.dedup();
             v
@@ -506,14 +506,14 @@ pub fn securities_import_commit(
     state.with_store(|s| {
         for t in &txs {
             s.ensure_security(&t.isin, &t.name)?;
-            if let Some(p) = t.unit_price.filter(|_| t.kind != TxKind::Dividende) {
+            if let Some(p) = t.unit_price.filter(|_| t.kind != TxKind::Dividend) {
                 s.save_security_prices(&t.isin, &[(t.date, p)], "operation")?;
             }
         }
         let saved = s.save_sec_txs(account_id, &txs)?;
         let mut isins: Vec<String> = txs
             .iter()
-            .filter(|t| t.kind != TxKind::Dividende)
+            .filter(|t| t.kind != TxKind::Dividend)
             .map(|t| t.isin.clone())
             .collect();
         isins.sort();

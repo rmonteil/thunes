@@ -28,7 +28,7 @@ impl Store {
         let candidate = self
             .list_accounts()?
             .into_iter()
-            .filter(|a| !a.archived && a.kind == AccountKind::CompteCourant)
+            .filter(|a| !a.archived && a.kind == AccountKind::CurrentAccount)
             .map(|a| {
                 let owners: Vec<i64> = ownership
                     .owners_of(a.id)
@@ -46,7 +46,7 @@ impl Store {
             // Me + spouse/partner if any.
             s.persons = persons
                 .iter()
-                .filter(|p| !p.archived && matches!(p.relation, Relation::Moi | Relation::Conjoint))
+                .filter(|p| !p.archived && matches!(p.relation, Relation::Me | Relation::Spouse))
                 .map(|p| p.id)
                 .collect();
         }
@@ -210,7 +210,7 @@ mod tests {
         let partner = s
             .create_person(&NewPerson {
                 name: "Camille".into(),
-                relation: Relation::Conjoint,
+                relation: Relation::Spouse,
                 birth_date: None,
                 color: None,
                 in_household: true,
@@ -222,7 +222,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Joint".into(),
                 institution: "Bourso".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         s.set_account_owners(

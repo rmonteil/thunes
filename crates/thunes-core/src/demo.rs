@@ -77,12 +77,12 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         death_date: None,
     };
     let me = s.me()?;
-    s.update_person(me, &person("Robin", Relation::Moi, "1988-09-21"))?;
+    s.update_person(me, &person("Robin", Relation::Me, "1988-09-21"))?;
     let lea = s
-        .create_person(&person("Léa", Relation::Conjoint, "1990-09-02"))?
+        .create_person(&person("Léa", Relation::Spouse, "1990-09-02"))?
         .id;
     let emma = s
-        .create_person(&person("Emma", Relation::Enfant, "2016-05-20"))?
+        .create_person(&person("Emma", Relation::Child, "2016-05-20"))?
         .id;
     let full = Owner::full;
 
@@ -93,18 +93,18 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             kind,
         })
     };
-    let checking = acc("Compte courant", "BoursoBank", AccountKind::CompteCourant)?;
+    let checking = acc("Compte courant", "BoursoBank", AccountKind::CurrentAccount)?;
     let joint = acc(
         "Compte joint",
         "La Banque Postale",
-        AccountKind::CompteCourant,
+        AccountKind::CurrentAccount,
     )?;
     s.set_account_owners(joint.id, &[full(me, 5_000), full(lea, 5_000)])?;
     let livret_a = acc("Livret A", "BoursoBank", AccountKind::LivretA)?;
     let ldds = acc("LDDS", "La Banque Postale", AccountKind::Ldds)?;
     let pea = acc("PEA", "BoursoBank", AccountKind::Pea)?;
-    let life_ins = acc("Assurance vie", "Yomoni", AccountKind::AssuranceVie)?;
-    let life_ins_lea = acc("Assurance vie Léa", "Yomoni", AccountKind::AssuranceVie)?;
+    let life_ins = acc("Assurance vie", "Yomoni", AccountKind::LifeInsurance)?;
+    let life_ins_lea = acc("Assurance vie Léa", "Yomoni", AccountKind::LifeInsurance)?;
     s.set_account_owners(life_ins_lea.id, &[full(lea, 10_000)])?;
     let pel = acc("PEL", "La Banque Postale", AccountKind::Pel)?;
     let crypto = acc("Coinbase", "Coinbase", AccountKind::Crypto)?;
@@ -112,7 +112,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     s.set_account_owners(livret_a_emma.id, &[full(emma, 10_000)])?;
     let car_loan = acc("Crédit auto", "Cetelem", AccountKind::Credit)?;
     // Dollar account (Wise): amounts in USD, converted at the ECB rate (downloaded on open).
-    let wise = acc("Wise USD", "Wise", AccountKind::CompteCourant)?;
+    let wise = acc("Wise USD", "Wise", AccountKind::CurrentAccount)?;
     s.set_account_currency(wise.id, "USD", false)?;
     // Savings goals: the LDDS is dedicated to the trip, part of the Livret A to the
     // car, the house down payment noted without a specific account.
@@ -121,7 +121,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     s.save_project(
         &Project {
             name: "Voyage au Japon".into(),
-            kind: ProjectKind::Voyage,
+            kind: ProjectKind::Trip,
             target_cents: 14_000_00,
             target_date: Some(in_months(10)),
             account_id: Some(ldds.id),
@@ -133,7 +133,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     s.save_project(
         &Project {
             name: "Voiture familiale".into(),
-            kind: ProjectKind::Voiture,
+            kind: ProjectKind::Car,
             target_cents: 15_000_00,
             target_date: Some(in_months(18)),
             account_id: Some(livret_a.id),
@@ -146,7 +146,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     s.save_project(
         &Project {
             name: "Apport maison".into(),
-            kind: ProjectKind::Apport,
+            kind: ProjectKind::DownPayment,
             target_cents: 40_000_00,
             target_date: Some(in_months(48)),
             account_id: Some(pea.id),
@@ -175,8 +175,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                 account_id: joint.id,
                 label: "Taxe foncière".into(),
                 amount_cents: -1_150_00,
-                category: Some(OpCategory::Depense(ExpenseKind::Impots)),
-                frequency: Frequency::Annuelle,
+                category: Some(OpCategory::Expense(ExpenseKind::Taxes)),
+                frequency: Frequency::Yearly,
                 first_date: on(10, 26),
                 match_label: "TAXE FONCIERE".into(),
                 ..Default::default()
@@ -188,7 +188,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                 account_id: joint.id,
                 label: "Assurance habitation".into(),
                 amount_cents: -384_00,
-                frequency: Frequency::Annuelle,
+                frequency: Frequency::Yearly,
                 first_date: today
                     .with_day(1)
                     .unwrap()
@@ -206,7 +206,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                 account_id: checking.id,
                 label: "Salaire".into(),
                 amount_cents: 3_250_00,
-                category: Some(OpCategory::Revenu(IncomeKind::Salaire)),
+                category: Some(OpCategory::Income(IncomeKind::Salary)),
                 first_date: today.with_day(1).unwrap(),
                 match_label: "EXEMPLE SAS".into(),
                 ..Default::default()
@@ -288,8 +288,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
 
     let prop = Property {
         account_id: 0,
-        property_type: PropertyType::Appartement,
-        usage: Usage::ResidencePrincipale,
+        property_type: PropertyType::Apartment,
+        usage: Usage::MainResidence,
         address: String::new(),
         commune_code: String::new(),
         commune_name: "Rennes".into(),
@@ -345,15 +345,15 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     let hugo = s
         .create_person(&NewPerson {
             in_household: false,
-            ..person("Hugo", Relation::FrereSoeur, "1991-07-14")
+            ..person("Hugo", Relation::Sibling, "1991-07-14")
         })?
         .id;
     let family_house = s.create_property(
         "Maison de Papa",
         "",
         &Property {
-            property_type: PropertyType::Maison,
-            usage: Usage::OccupeParUnProche,
+            property_type: PropertyType::House,
+            usage: Usage::OccupiedByRelative,
             commune_name: "Vannes".into(),
             surface_m2: Some(120.0),
             purchase_date: d("2026-10-15"),
@@ -375,7 +375,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         date: d("2026-10-15"),
         donor_id: father,
         kind: DonationKind::DonationPartage,
-        right: Right::NuePropriete,
+        right: Right::BareOwnership,
         full_value_cents: 420_000_00,
         account_id: Some(family_house.account_id),
         donees: vec![share(me), share(hugo)],
@@ -598,7 +598,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         .filter(|r| r.label == "VIR LOCATION PARKING M DUPONT")
         .map(|r| r.id)
         .collect();
-    s.set_operations_category(&parking, Some(OpCategory::Revenu(IncomeKind::Loyers)))?;
+    s.set_operations_category(&parking, Some(OpCategory::Income(IncomeKind::Rents)))?;
     // PEA dividends (coupon notices): passive income.
     {
         use crate::securities::{SecTx, TxKind};
@@ -608,7 +608,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             isin: isin.into(),
             name: name.into(),
             date,
-            kind: TxKind::Dividende,
+            kind: TxKind::Dividend,
             quantity: qty,
             unit_price: None,
             gross_cents: Some(net),
@@ -635,7 +635,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         .map(|r| r.id)
         .take(2)
         .collect();
-    s.set_operations_category(&decor, Some(OpCategory::Depense(ExpenseKind::Shopping)))?;
+    s.set_operations_category(&decor, Some(OpCategory::Expense(ExpenseKind::Shopping)))?;
     // Splits and tags: a grocery run with a purchase for the home,
     // and the expenses of the last Airbnb stay grouped under "Vacances".
     {
@@ -650,13 +650,13 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                 Some(&[
                     SplitPart {
                         amount_cents: r.amount_cents - home,
-                        category: OpCategory::Depense(ExpenseKind::Alimentation),
+                        category: OpCategory::Expense(ExpenseKind::Groceries),
                         custom: None,
                         note: String::new(),
                     },
                     SplitPart {
                         amount_cents: home,
-                        category: OpCategory::Depense(ExpenseKind::Shopping),
+                        category: OpCategory::Expense(ExpenseKind::Shopping),
                         custom: None,
                         note: "Linge de maison".into(),
                     },
@@ -702,9 +702,9 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         from_invoices: false,
     };
     profile.incomes = vec![
-        inc(me, IncomeKind::Salaire, 3_300_00, Frequency::Mensuel),
-        inc(me, IncomeKind::Prime, 4_000_00, Frequency::Annuel),
-        inc(lea, IncomeKind::Salaire, 2_600_00, Frequency::Mensuel),
+        inc(me, IncomeKind::Salary, 3_300_00, Frequency::Monthly),
+        inc(me, IncomeKind::Bonus, 4_000_00, Frequency::Yearly),
+        inc(lea, IncomeKind::Salary, 2_600_00, Frequency::Monthly),
     ];
     let exp = |kind, amount| ExpenseLine {
         id: format!("e{amount}"),
@@ -712,15 +712,15 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         label: String::new(),
         kind,
         amount_cents: amount,
-        frequency: Frequency::Mensuel,
+        frequency: Frequency::Monthly,
         essential: None,
     };
     profile.expenses = vec![
-        exp(ExpenseKind::Alimentation, 450_00),
-        exp(ExpenseKind::Energie, 90_00),
+        exp(ExpenseKind::Groceries, 450_00),
+        exp(ExpenseKind::Energy, 90_00),
         exp(ExpenseKind::Telecom, 60_00),
         exp(ExpenseKind::Restaurants, 120_00),
-        exp(ExpenseKind::Abonnements, 25_00),
+        exp(ExpenseKind::Subscriptions, 25_00),
         exp(ExpenseKind::Transport, 80_00),
         exp(ExpenseKind::Shopping, 60_00),
     ];
@@ -764,7 +764,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     clause.reviewed_on = Some(d("2019-03-01"));
     clause.uc_share_bp = Some(6_000);
     s.save_life_contract(&clause)?;
-    s.set_couple_union(Some(crate::life_insurance::Union::Pacse))?;
+    s.set_couple_union(Some(crate::life_insurance::Union::CivilPartnership))?;
 
     // Payslips since 2021: annual raises, bonus in March, profit-sharing (intéressement) invested.
     let mut month = d("2021-01-01");
@@ -820,7 +820,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                     id: 0,
                     person_id: me,
                     date,
-                    kind: crate::salary::ExtraKind::Interessement,
+                    kind: crate::salary::ExtraKind::ProfitSharing,
                     amount_cents: amount,
                     placed,
                     label: format!("Intéressement {}", y - 1),
@@ -848,7 +848,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     // Léa: self-employed, supplementary pension entered from the simulator.
     s.save_retirement_record(&crate::retirement::Record {
         person_id: lea,
-        status: crate::retirement::Status::Independant,
+        status: crate::retirement::Status::SelfEmployed,
         career_start_year: Some(2013),
         annual_income_cents: Some(32_000_00),
         other: vec![crate::retirement::OtherPension {
@@ -920,7 +920,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
 /// "soldes qui ne collent pas" (mismatched balances) in the demo).
 fn demo_consistent_balances(s: &Store) -> crate::Result<()> {
     for a in s.list_accounts()? {
-        if a.kind != AccountKind::CompteCourant {
+        if a.kind != AccountKind::CurrentAccount {
             continue;
         }
         let Some(first) = s.account_ops(a.id)?.iter().map(|o| o.date).min() else {
@@ -976,9 +976,9 @@ fn demo_dossier(s: &Store, life_ins: i64, apartment: i64) -> crate::Result<()> {
     use crate::store::{DocKind, NewDocument};
     s.save_dossier_input(&DossierInput {
         contacts: vec![
-            Contact { role: ContactRole::Notaire, name: "Me Claire Durand".into(), organisation: "Étude Durand & associés, Rennes".into(), phone: "02 99 00 00 00".into(), email: "etude.durand@exemple.fr".into(), note: "A l'acte de l'appartement".into() },
-            Contact { role: ContactRole::Banquier, name: "Julien Morel".into(), organisation: "La Banque Postale, Rennes Centre".into(), phone: "02 99 11 11 11".into(), ..Default::default() },
-            Contact { role: ContactRole::Proche, name: "Hugo".into(), phone: "06 00 00 00 00".into(), note: "Mon frère, connaît le code du téléphone".into(), ..Default::default() },
+            Contact { role: ContactRole::Notary, name: "Me Claire Durand".into(), organisation: "Étude Durand & associés, Rennes".into(), phone: "02 99 00 00 00".into(), email: "etude.durand@exemple.fr".into(), note: "A l'acte de l'appartement".into() },
+            Contact { role: ContactRole::Banker, name: "Julien Morel".into(), organisation: "La Banque Postale, Rennes Centre".into(), phone: "02 99 11 11 11".into(), ..Default::default() },
+            Contact { role: ContactRole::TrustedRelative, name: "Hugo".into(), phone: "06 00 00 00 00".into(), note: "Mon frère, connaît le code du téléphone".into(), ..Default::default() },
         ],
         wishes: Wishes {
             message: "Tout est rangé ici. Prenez le temps : à part les quelques points « à faire vite », rien ne presse.".into(),
@@ -995,7 +995,7 @@ fn demo_dossier(s: &Store, life_ins: i64, apartment: i64) -> crate::Result<()> {
         ("Conditions générales Yomoni Vie.pdf", Some(life_ins), None),
         ("Acte d'achat appartement Rennes.pdf", Some(apartment), None),
         ("Offre de prêt Crédit Agricole.pdf", Some(apartment), None),
-        ("Livret de famille.pdf", None, Some(DocKind::Identite)),
+        ("Livret de famille.pdf", None, Some(DocKind::Identity)),
     ];
     for (name, account, kind) in docs {
         s.add_document(

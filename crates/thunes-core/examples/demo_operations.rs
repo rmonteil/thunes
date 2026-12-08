@@ -17,12 +17,12 @@ fn main() -> thunes_core::Result<()> {
     let checking = s.create_account(&NewAccount {
         name: "Compte courant".into(),
         institution: "BoursoBank".into(),
-        kind: AccountKind::CompteCourant,
+        kind: AccountKind::CurrentAccount,
     })?;
     let ccp = s.create_account(&NewAccount {
         name: "CCP joint".into(),
         institution: "La Banque Postale".into(),
-        kind: AccountKind::CompteCourant,
+        kind: AccountKind::CurrentAccount,
     })?;
     let livret_a = s.create_account(&NewAccount {
         name: "Livret A".into(),
@@ -243,7 +243,7 @@ fn main() -> thunes_core::Result<()> {
     if let Some(r) = rows.iter().find(|r| r.label.contains("GARAGE")) {
         s.set_operations_category(
             &[r.id],
-            Some(thunes_core::finance::categorize::OpCategory::Depense(
+            Some(thunes_core::finance::categorize::OpCategory::Expense(
                 thunes_core::finance::profile::ExpenseKind::Transport,
             )),
         )?;

@@ -43,13 +43,17 @@ pub const DEFAULT_OTHER_RATE: f64 = 0.01;
 #[serde(rename_all = "snake_case")]
 pub enum RateSource {
     /// Regulated rate set by the State.
-    Reglemente,
+    #[serde(rename = "reglemente")]
+    Regulated,
     /// PEL rate, fixed at opening.
-    Ouverture,
+    #[serde(rename = "ouverture")]
+    AtOpening,
     /// Entered on the account record.
-    Saisi,
+    #[serde(rename = "saisi")]
+    Entered,
     /// Assumed: to be checked against the statement.
-    Suppose,
+    #[serde(rename = "suppose")]
+    Assumed,
 }
 
 fn table(rates: &[((i32, u32), f64)], d: NaiveDate, before: f64) -> f64 {
@@ -77,29 +81,29 @@ pub fn livret_rate(
 ) -> (f64, RateSource) {
     let custom = meta.and_then(|m| m.interest_rate);
     match kind {
-        AccountKind::LivretA | AccountKind::Ldds => (livret_a_rate(d), RateSource::Reglemente),
-        AccountKind::Lep => (lep_rate(d), RateSource::Reglemente),
-        AccountKind::Cel => (cel_rate(d), RateSource::Reglemente),
+        AccountKind::LivretA | AccountKind::Ldds => (livret_a_rate(d), RateSource::Regulated),
+        AccountKind::Lep => (lep_rate(d), RateSource::Regulated),
+        AccountKind::Cel => (cel_rate(d), RateSource::Regulated),
         // The Livret jeune earns at least the Livret A rate; the bank may do better.
         AccountKind::LivretJeune => match custom {
-            Some(r) => (r.max(livret_a_rate(d)), RateSource::Saisi),
-            None => (livret_a_rate(d), RateSource::Reglemente),
+            Some(r) => (r.max(livret_a_rate(d)), RateSource::Entered),
+            None => (livret_a_rate(d), RateSource::Regulated),
         },
         AccountKind::Pel => {
             if let Some(r) = custom {
-                return (r, RateSource::Saisi);
+                return (r, RateSource::Entered);
             }
             match meta.and_then(|m| m.opened_on) {
                 // A PEL opened since March 2011 becomes an ordinary savings account at
                 // 15 years, paid at the bank's rate (assumed here).
-                Some(o) if pel_expired(o, d) => (DEFAULT_OTHER_RATE, RateSource::Suppose),
-                Some(o) => (pel_rate(o), RateSource::Ouverture),
-                None => (0.02, RateSource::Suppose),
+                Some(o) if pel_expired(o, d) => (DEFAULT_OTHER_RATE, RateSource::Assumed),
+                Some(o) => (pel_rate(o), RateSource::AtOpening),
+                None => (0.02, RateSource::Assumed),
             }
         }
         _ => match custom {
-            Some(r) => (r, RateSource::Saisi),
-            None => (DEFAULT_OTHER_RATE, RateSource::Suppose),
+            Some(r) => (r, RateSource::Entered),
+            None => (DEFAULT_OTHER_RATE, RateSource::Assumed),
         },
     }
 }

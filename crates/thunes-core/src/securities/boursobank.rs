@@ -187,9 +187,9 @@ fn trade(block: &str) -> Result<SecTx, String> {
         .map(|c| c[1].to_owned())
         .ok_or("ni achat ni vente trouvé dans l'avis")?;
     let kind = if side == "ACHAT" {
-        TxKind::Achat
+        TxKind::Buy
     } else {
-        TxKind::Vente
+        TxKind::Sell
     };
     let price = re(
         &PRICE,
@@ -243,7 +243,7 @@ fn trade(block: &str) -> Result<SecTx, String> {
         .ok_or("montant de l'opération introuvable")?;
     let gross = gross.unwrap_or(net);
     let fees = match kind {
-        TxKind::Achat => net - gross,
+        TxKind::Buy => net - gross,
         _ => gross - net,
     }
     .max(0);
@@ -309,7 +309,7 @@ fn coupons(text: &str) -> Vec<SecTx> {
             isin,
             name: c[3].trim().to_owned(),
             date,
-            kind: TxKind::Dividende,
+            kind: TxKind::Dividend,
             quantity,
             unit_price: None,
             gross_cents: Some(gross),

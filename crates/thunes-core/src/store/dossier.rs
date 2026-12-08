@@ -21,14 +21,14 @@ const STALE_DAYS: i64 = 365;
 
 pub(super) fn relation_label(r: Relation) -> &'static str {
     match r {
-        Relation::Moi => "Moi",
-        Relation::Conjoint => "Conjoint(e)",
-        Relation::Enfant => "Enfant",
+        Relation::Me => "Moi",
+        Relation::Spouse => "Conjoint(e)",
+        Relation::Child => "Enfant",
         Relation::Parent => "Parent",
-        Relation::FrereSoeur => "Frère ou sœur",
-        Relation::PetitEnfant => "Petit-enfant",
-        Relation::NeveuNiece => "Neveu ou nièce",
-        Relation::Autre => "Autre",
+        Relation::Sibling => "Frère ou sœur",
+        Relation::Grandchild => "Petit-enfant",
+        Relation::NephewNiece => "Neveu ou nièce",
+        Relation::Other => "Autre",
     }
 }
 
@@ -56,9 +56,9 @@ fn donation_label(kind: &str) -> &'static str {
 
 pub(super) fn right_suffix(r: Right) -> &'static str {
     match r {
-        Right::PleinePropriete => "",
-        Right::Usufruit => " en usufruit",
-        Right::NuePropriete => " en nue-propriété",
+        Right::FullOwnership => "",
+        Right::Usufruct => " en usufruit",
+        Right::BareOwnership => " en nue-propriété",
     }
 }
 
@@ -88,13 +88,13 @@ pub(super) fn owners_text(owners: &[Owner], names: &HashMap<i64, String>) -> Str
         .collect();
     let total: u32 = owners
         .iter()
-        .filter(|o| o.right != Right::Usufruit)
+        .filter(|o| o.right != Right::Usufruct)
         .map(|o| o.share_bp)
         .sum();
     let mut s = parts.join(", ");
     if total < 10_000
         && !owners.is_empty()
-        && owners.iter().all(|o| o.right == Right::PleinePropriete)
+        && owners.iter().all(|o| o.right == Right::FullOwnership)
     {
         s.push_str(&format!(" (reste {} à un tiers)", pct(10_000 - total)));
     }
@@ -170,7 +170,7 @@ impl Store {
             let owners = owners_text(&ownership.owners_of(a.id), &names);
             let documents = by_account.remove(&a.id).unwrap_or_default();
             match a.kind {
-                AccountKind::AssuranceVie | AccountKind::Per => {
+                AccountKind::LifeInsurance | AccountKind::Per => {
                     let c = contracts_by_account.get(&a.id);
                     let insured_id = c.map(|c| c.insured_id).unwrap_or(me);
                     let mut insured = names.get(&insured_id).cloned().unwrap_or_default();
@@ -179,7 +179,7 @@ impl Store {
                             " et {}",
                             names.get(&co).cloned().unwrap_or_default()
                         ));
-                        if c.map(|c| c.unwind) == Some(crate::life_insurance::Unwind::SecondDeces) {
+                        if c.map(|c| c.unwind) == Some(crate::life_insurance::Unwind::SecondDeath) {
                             insured.push_str(" (versé au second décès)");
                         }
                     }
@@ -229,7 +229,7 @@ impl Store {
                         documents,
                     });
                 }
-                AccountKind::Immobilier => {
+                AccountKind::RealEstate => {
                     let p = properties.get(&a.id);
                     let loans = p
                         .map(|p| {
@@ -349,7 +349,7 @@ impl Store {
         if !input
             .contacts
             .iter()
-            .any(|c| c.role == ContactRole::Notaire)
+            .any(|c| c.role == ContactRole::Notary)
         {
             missing.push(Missing {
                 text: "Ajoute le notaire de la famille, s'il y en a un.".into(),
@@ -473,7 +473,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Yomoni Vie".into(),
                 institution: "Suravenir".into(),
-                kind: AccountKind::AssuranceVie,
+                kind: AccountKind::LifeInsurance,
             })
             .unwrap();
         s.create_account(&NewAccount {
@@ -525,7 +525,7 @@ mod tests {
         s.save_dossier_input(&DossierInput {
             contacts: vec![
                 Contact {
-                    role: ContactRole::Notaire,
+                    role: ContactRole::Notary,
                     name: " Me Durand ".into(),
                     ..Default::default()
                 },

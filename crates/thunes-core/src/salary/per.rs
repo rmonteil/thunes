@@ -247,7 +247,7 @@ fn compare(v: Cents, s: Cents, exit: &ExitGuess, couple: bool) -> Compared {
         effort,
         per: net(AccountKind::Per, v, true),
         pea: net(AccountKind::Pea, effort, false),
-        life_insurance: net(AccountKind::AssuranceVie, effort, false),
+        life_insurance: net(AccountKind::LifeInsurance, effort, false),
     }
 }
 

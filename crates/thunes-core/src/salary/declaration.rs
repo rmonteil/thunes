@@ -253,33 +253,39 @@ pub struct OpRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Bucket {
-    Dons,
-    EmploiDomicile,
-    GardeEnfant,
-    PensionAlimentaire,
-    PensionRecue,
-    Syndicat,
+    #[serde(rename = "dons")]
+    Donations,
+    #[serde(rename = "emploi_domicile")]
+    HomeHelp,
+    #[serde(rename = "garde_enfant")]
+    Childcare,
+    #[serde(rename = "pension_alimentaire")]
+    AlimonyPaid,
+    #[serde(rename = "pension_recue")]
+    AlimonyReceived,
+    #[serde(rename = "syndicat")]
+    UnionDues,
 }
 
 impl Bucket {
     pub const ALL: [Self; 6] = [
-        Self::Dons,
-        Self::EmploiDomicile,
-        Self::GardeEnfant,
-        Self::PensionAlimentaire,
-        Self::PensionRecue,
-        Self::Syndicat,
+        Self::Donations,
+        Self::HomeHelp,
+        Self::Childcare,
+        Self::AlimonyPaid,
+        Self::AlimonyReceived,
+        Self::UnionDues,
     ];
 
     /// Identifier of the guide line.
     pub fn item_id(self) -> &'static str {
         match self {
-            Self::Dons => "dons",
-            Self::EmploiDomicile => "emploi_domicile",
-            Self::GardeEnfant => "garde_enfant",
-            Self::PensionAlimentaire => "pension_alimentaire",
-            Self::PensionRecue => "pension_recue",
-            Self::Syndicat => "syndicat",
+            Self::Donations => "dons",
+            Self::HomeHelp => "emploi_domicile",
+            Self::Childcare => "garde_enfant",
+            Self::AlimonyPaid => "pension_alimentaire",
+            Self::AlimonyReceived => "pension_recue",
+            Self::UnionDues => "syndicat",
         }
     }
 
@@ -289,7 +295,7 @@ impl Bucket {
 
     /// Money received (maintenance) rather than spent.
     pub fn is_income(self) -> bool {
-        self == Self::PensionRecue
+        self == Self::AlimonyReceived
     }
 }
 
@@ -546,20 +552,20 @@ pub fn is_union_dues(label: &str) -> bool {
 fn unrelated(cat: &OpCategory) -> bool {
     use ExpenseKind as E;
     match cat {
-        OpCategory::Interne | OpCategory::Epargne => true,
-        OpCategory::Depense(k) => matches!(
+        OpCategory::Internal | OpCategory::Savings => true,
+        OpCategory::Expense(k) => matches!(
             k,
             E::Transport
-                | E::Alimentation
+                | E::Groceries
                 | E::Restaurants
                 | E::Shopping
-                | E::Energie
+                | E::Energy
                 | E::Telecom
-                | E::Vacances
-                | E::Loisirs
-                | E::CreditImmo
-                | E::CreditConso
-                | E::Impots
+                | E::Holidays
+                | E::Leisure
+                | E::Mortgage
+                | E::ConsumerCredit
+                | E::Taxes
                 | E::Urssaf
         ),
         _ => false,
@@ -574,21 +580,21 @@ pub fn detect(label: &str, amount_cents: Cents, cat: &OpCategory) -> Option<Buck
         return None;
     }
     if amount_cents > 0 {
-        return is_alimony(label).then_some(Bucket::PensionRecue);
+        return is_alimony(label).then_some(Bucket::AlimonyReceived);
     }
     if amount_cents == 0 {
         return None;
     }
     if is_union_dues(label) {
-        Some(Bucket::Syndicat)
+        Some(Bucket::UnionDues)
     } else if is_alimony(label) {
-        Some(Bucket::PensionAlimentaire)
+        Some(Bucket::AlimonyPaid)
     } else if is_childcare(label) {
-        Some(Bucket::GardeEnfant)
+        Some(Bucket::Childcare)
     } else if is_home_help(label) {
-        Some(Bucket::EmploiDomicile)
-    } else if *cat == OpCategory::Depense(ExpenseKind::Dons) {
-        Some(Bucket::Dons)
+        Some(Bucket::HomeHelp)
+    } else if *cat == OpCategory::Expense(ExpenseKind::Donations) {
+        Some(Bucket::Donations)
     } else {
         None
     }
@@ -682,8 +688,8 @@ fn code(i: usize, d1: &str, d2: &str) -> String {
 pub fn micro_case(regime: Regime, liberatoire: bool, declarant: usize) -> &'static str {
     let i = declarant.min(1);
     match (regime, liberatoire) {
-        (Regime::MicroVente, false) => ["5KO", "5LO"][i],
-        (Regime::MicroVente, true) => ["5TA", "5UA"][i],
+        (Regime::MicroSales, false) => ["5KO", "5LO"][i],
+        (Regime::MicroSales, true) => ["5TA", "5UA"][i],
         (Regime::MicroServices, false) => ["5KP", "5LP"][i],
         (Regime::MicroServices, true) => ["5TB", "5UB"][i],
         (_, false) => ["5HQ", "5IQ"][i],
@@ -1555,23 +1561,23 @@ impl Inputs {
     /// Expenses (or maintenance received) counted in a box.
     pub fn spent(&self, b: Bucket) -> &Spent {
         match b {
-            Bucket::Dons => &self.donations,
-            Bucket::EmploiDomicile => &self.home_help,
-            Bucket::GardeEnfant => &self.childcare,
-            Bucket::PensionAlimentaire => &self.alimony,
-            Bucket::PensionRecue => &self.alimony_received,
-            Bucket::Syndicat => &self.union_dues,
+            Bucket::Donations => &self.donations,
+            Bucket::HomeHelp => &self.home_help,
+            Bucket::Childcare => &self.childcare,
+            Bucket::AlimonyPaid => &self.alimony,
+            Bucket::AlimonyReceived => &self.alimony_received,
+            Bucket::UnionDues => &self.union_dues,
         }
     }
 
     pub fn spent_mut(&mut self, b: Bucket) -> &mut Spent {
         match b {
-            Bucket::Dons => &mut self.donations,
-            Bucket::EmploiDomicile => &mut self.home_help,
-            Bucket::GardeEnfant => &mut self.childcare,
-            Bucket::PensionAlimentaire => &mut self.alimony,
-            Bucket::PensionRecue => &mut self.alimony_received,
-            Bucket::Syndicat => &mut self.union_dues,
+            Bucket::Donations => &mut self.donations,
+            Bucket::HomeHelp => &mut self.home_help,
+            Bucket::Childcare => &mut self.childcare,
+            Bucket::AlimonyPaid => &mut self.alimony,
+            Bucket::AlimonyReceived => &mut self.alimony_received,
+            Bucket::UnionDues => &mut self.union_dues,
         }
     }
 }
@@ -1802,7 +1808,7 @@ mod tests {
         assert_eq!(micro_case(Regime::MicroBnc, false, 0), "5HQ");
         assert_eq!(micro_case(Regime::MicroCipav, true, 1), "5UE");
         assert_eq!(micro_case(Regime::MicroServices, true, 0), "5TB");
-        assert_eq!(micro_case(Regime::MicroVente, false, 1), "5LO");
+        assert_eq!(micro_case(Regime::MicroSales, false, 1), "5LO");
         let mut inp = base();
         inp.declarants[0].micro = vec![Micro {
             activity: "Studio".into(),
@@ -2112,31 +2118,31 @@ mod tests {
     #[test]
     fn category_takes_precedence_over_label() {
         use crate::finance::profile::ExpenseKind as E;
-        let transport = OpCategory::Depense(E::Transport);
+        let transport = OpCategory::Expense(E::Transport);
         // Even with a union label, a transaction categorised as Transport doesn't count.
         assert_eq!(detect("PRLV CFDT", -12_00, &transport), None);
         assert_eq!(
-            detect("PRLV CFDT", -12_00, &OpCategory::Inconnu),
-            Some(Bucket::Syndicat)
+            detect("PRLV CFDT", -12_00, &OpCategory::Unknown),
+            Some(Bucket::UnionDues)
         );
         assert_eq!(
             detect(
                 "PRLV SEPA AUTOROUTES DU SUD LA",
                 -30_00,
-                &OpCategory::Inconnu
+                &OpCategory::Unknown
             ),
             None
         );
         assert_eq!(
-            detect("DON UNICEF", -50_00, &OpCategory::Depense(E::Dons)),
-            Some(Bucket::Dons)
+            detect("DON UNICEF", -50_00, &OpCategory::Expense(E::Donations)),
+            Some(Bucket::Donations)
         );
         assert_eq!(
-            detect("VIR PENSION ALIMENTAIRE", 300_00, &OpCategory::Inconnu),
-            Some(Bucket::PensionRecue)
+            detect("VIR PENSION ALIMENTAIRE", 300_00, &OpCategory::Unknown),
+            Some(Bucket::AlimonyReceived)
         );
         assert_eq!(
-            detect("PRLV URSSAF CESU", -80_00, &OpCategory::Interne),
+            detect("PRLV URSSAF CESU", -80_00, &OpCategory::Internal),
             None
         );
         for b in Bucket::ALL {

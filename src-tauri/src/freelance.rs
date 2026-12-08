@@ -106,7 +106,7 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<FreelanceOverv
                 .iter()
                 .filter(|l| {
                     l.person_id == Some(*pid)
-                        && l.kind == thunes_core::finance::profile::IncomeKind::Independant
+                        && l.kind == thunes_core::finance::profile::IncomeKind::SelfEmployed
                 })
                 .collect();
             FreelanceBudgetLink {

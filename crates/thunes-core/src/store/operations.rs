@@ -662,7 +662,7 @@ mod tests {
         s.create_account(&NewAccount {
             name: "Courant".into(),
             institution: "BoursoBank".into(),
-            kind: AccountKind::CompteCourant,
+            kind: AccountKind::CurrentAccount,
         })
         .unwrap()
         .id
@@ -718,7 +718,7 @@ mod tests {
         s.save_bank_operations(acc, &[bank(Some("1"), "2026-11-04", "CB TRUC", -1000)])
             .unwrap();
         let id = s.all_operation_rows().unwrap()[0].id;
-        let cat = OpCategory::Depense(ExpenseKind::Loisirs);
+        let cat = OpCategory::Expense(ExpenseKind::Leisure);
         assert_eq!(s.set_operations_category(&[id], Some(cat)).unwrap(), 1);
         s.set_operation_note(id, " cadeau ").unwrap();
         let row = &s.all_operation_rows().unwrap()[0];
@@ -749,9 +749,9 @@ mod tests {
         let rows = s.all_operation_rows().unwrap();
         let id_of = |l: &str| rows.iter().find(|r| r.label == l).unwrap().id;
         let (canteen, carrefour) = (id_of("PRLV CANTINE MAIRIE"), id_of("CB CARREFOUR"));
-        let kids = OpCategory::Depense(ExpenseKind::Enfants);
-        let health = OpCategory::Depense(ExpenseKind::Sante);
-        let groceries = OpCategory::Depense(ExpenseKind::Alimentation);
+        let kids = OpCategory::Expense(ExpenseKind::Children);
+        let health = OpCategory::Expense(ExpenseKind::Health);
+        let groceries = OpCategory::Expense(ExpenseKind::Groceries);
         let c = s.save_custom_category(None, "Cantine", kids).unwrap();
         s.set_operations_category_custom(&[canteen], Some(kids), Some(c.id))
             .unwrap();
@@ -840,8 +840,8 @@ mod tests {
             .find(|r| r.label == "CB FNAC")
             .unwrap()
             .id;
-        let leisure = OpCategory::Depense(ExpenseKind::Loisirs);
-        let groceries = OpCategory::Depense(ExpenseKind::Alimentation);
+        let leisure = OpCategory::Expense(ExpenseKind::Leisure);
+        let groceries = OpCategory::Expense(ExpenseKind::Groceries);
         let parts = vec![
             SplitPart {
                 amount_cents: -3000,

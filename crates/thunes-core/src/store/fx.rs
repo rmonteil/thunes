@@ -367,14 +367,14 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Wise USD".into(),
                 institution: "Wise".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         let e = s
             .create_account(&NewAccount {
                 name: "Courant".into(),
                 institution: String::new(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         rates(&s);
@@ -437,7 +437,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Compte".into(),
                 institution: String::new(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         rates(&s);
@@ -469,7 +469,7 @@ mod tests {
         use crate::finance::split::SplitPart;
         let part = |c| SplitPart {
             amount_cents: c,
-            category: OpCategory::Epargne,
+            category: OpCategory::Savings,
             custom: None,
             note: String::new(),
         };
@@ -486,7 +486,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Wise".into(),
                 institution: String::new(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         assert!(s.fx_needs(d("2026-12-06")).unwrap().is_empty());

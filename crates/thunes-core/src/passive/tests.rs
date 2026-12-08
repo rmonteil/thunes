@@ -51,7 +51,7 @@ fn div(account_id: i64, date: &str, net: Cents, tax: Cents) -> SecTx {
         isin: "FR0000120271".into(),
         name: "TotalEnergies".into(),
         date: d(date),
-        kind: TxKind::Dividende,
+        kind: TxKind::Dividend,
         quantity: 10.0,
         unit_price: None,
         gross_cents: Some(net + tax),
@@ -139,7 +139,7 @@ fn livret_a_interest_follows_rate_changes_by_quinzaine() {
     assert!(!year(&r, 2025).partial);
     // Next 12 months at today's rate (1.5% in March 2026).
     assert_eq!(r.next_12m.interest_cents, 150_00);
-    assert_eq!(r.livrets[0].rate_source, RateSource::Reglemente);
+    assert_eq!(r.livrets[0].rate_source, RateSource::Regulated);
 }
 
 #[test]
@@ -150,9 +150,9 @@ fn deposit_waits_for_next_quinzaine_and_withdrawal_loses_current_one() {
         f.valuations.push(val(1, "2025-12-31", 0));
         f.op(
             op(1, "2025-01-01", "VIR SOLDE INITIAL", 5_000_00),
-            OpCategory::Interne,
+            OpCategory::Internal,
         );
-        f.op(op(1, deposit_day, "VIR", amount), OpCategory::Interne);
+        f.op(op(1, deposit_day, "VIR", amount), OpCategory::Internal);
         // The anchor: the balance on 31/12/2025.
         f.valuations[0].value_cents = 5_000_00 + amount;
         f.run()
@@ -180,10 +180,10 @@ fn bank_statement_interest_wins_over_estimate() {
     let mut f = F::new("2026-02-01");
     f.account(1, AccountKind::LivretA);
     f.valuations.push(val(1, "2026-01-31", 10_215_00));
-    f.op(op(1, "2024-12-01", "VIR", 10_000_00), OpCategory::Interne);
+    f.op(op(1, "2024-12-01", "VIR", 10_000_00), OpCategory::Internal);
     f.op(
         op(1, "2025-12-31", "INTERETS 2025", 215_00),
-        OpCategory::Inconnu,
+        OpCategory::Unknown,
     );
     let r = f.run();
     let y = year(&r, 2025);
@@ -204,18 +204,18 @@ fn bank_statement_interest_wins_over_estimate() {
 fn dividends_from_notices_are_not_counted_twice() {
     let mut f = F::new("2026-06-30");
     f.account(2, AccountKind::Pea);
-    f.account(3, AccountKind::CompteCourant);
+    f.account(3, AccountKind::CurrentAccount);
     f.sec_txs.push(div(2, "2026-05-28", 85_00, 0));
     f.sec_txs.push(div(2, "2025-09-15", 40_00, 0));
     // The same dividend seen on the PEA statement: already counted.
     f.op(
         op(2, "2026-05-29", "DIVIDENDE TOTALENERGIES", 85_00),
-        OpCategory::Revenu(IncomeKind::Dividendes),
+        OpCategory::Income(IncomeKind::Dividends),
     );
     // A dividend on an account without notices: counted.
     f.op(
         op(3, "2026-04-10", "DIVIDENDE AIR LIQUIDE", 30_00),
-        OpCategory::Revenu(IncomeKind::Dividendes),
+        OpCategory::Income(IncomeKind::Dividends),
     );
     let r = f.run();
     assert_eq!(r.dividends.source, Source::Operations);
@@ -229,11 +229,11 @@ fn dividends_from_notices_are_not_counted_twice() {
 #[test]
 fn rents_from_operations_then_budget() {
     let mut f = F::new("2026-06-30");
-    f.account(3, AccountKind::CompteCourant);
+    f.account(3, AccountKind::CurrentAccount);
     for m in 1..=6 {
         f.op(
             op(3, &format!("2026-{m:02}-05"), "VIR M DUPONT", 800_00),
-            OpCategory::Revenu(IncomeKind::Loyers),
+            OpCategory::Income(IncomeKind::Rents),
         );
     }
     let r = f.run();
@@ -252,11 +252,11 @@ fn rents_from_operations_then_budget() {
     );
     // 30% bracket: 400 × (0.8 − 0.7 × 0.472) = €187.84 per month
     let mut t = F::new("2026-06-30");
-    t.account(3, AccountKind::CompteCourant);
+    t.account(3, AccountKind::CurrentAccount);
     for m in 1..=6 {
         t.op(
             op(3, &format!("2026-{m:02}-05"), "VIR M DUPONT", 800_00),
-            OpCategory::Revenu(IncomeKind::Loyers),
+            OpCategory::Income(IncomeKind::Rents),
         );
     }
     t.tmi = 0.30;
@@ -271,9 +271,9 @@ fn rents_from_operations_then_budget() {
         id: String::new(),
         person_id: None,
         label: "Studio".into(),
-        kind: IncomeKind::Loyers,
+        kind: IncomeKind::Rents,
         amount_cents: 600_00,
-        frequency: Frequency::Mensuel,
+        frequency: Frequency::Monthly,
         from_payslips: false,
         from_invoices: false,
     });
@@ -322,7 +322,7 @@ fn regulated_rates() {
     };
     assert_eq!(
         livret_rate(AccountKind::Pel, d("2026-01-01"), Some(&meta)),
-        (0.035, RateSource::Ouverture)
+        (0.035, RateSource::AtOpening)
     );
     let recent = crate::finance::profile::AccountMeta {
         opened_on: Some(d("2011-06-01")),
@@ -331,7 +331,7 @@ fn regulated_rates() {
     // PEL over 15 years old: ordinary savings account, assumed bank rate and taxed interest
     assert_eq!(
         livret_rate(AccountKind::Pel, d("2026-07-01"), Some(&recent)),
-        (rates::DEFAULT_OTHER_RATE, RateSource::Suppose)
+        (rates::DEFAULT_OTHER_RATE, RateSource::Assumed)
     );
     assert_eq!(
         rates::tax_rate(AccountKind::Pel, Some(d("2011-06-01")), d("2026-07-01")),
@@ -342,11 +342,11 @@ fn regulated_rates() {
         0.172
     );
     assert_eq!(
-        livret_rate(AccountKind::AutreLivret, d("2026-01-01"), None),
-        (rates::DEFAULT_OTHER_RATE, RateSource::Suppose)
+        livret_rate(AccountKind::OtherSavingsAccount, d("2026-01-01"), None),
+        (rates::DEFAULT_OTHER_RATE, RateSource::Assumed)
     );
     assert_eq!(
-        rates::tax_rate(AccountKind::AutreLivret, None, d("2026-01-01")),
+        rates::tax_rate(AccountKind::OtherSavingsAccount, None, d("2026-01-01")),
         PFU_LIVRET
     );
     assert_eq!(

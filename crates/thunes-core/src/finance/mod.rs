@@ -570,10 +570,12 @@ pub enum Source {
     /// Bank transactions (at least 3 months).
     Operations,
     /// Net worth changes (contributions, principal repaid).
-    Patrimoine,
+    #[serde(rename = "patrimoine")]
+    NetWorth,
     /// Entered budget.
     Budget,
-    Aucune,
+    #[serde(rename = "aucune")]
+    Unavailable,
 }
 
 /// Single savings rate: transactions, otherwise net worth, otherwise budget.
@@ -609,7 +611,7 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
         let paid = spending
             .avg_by_expense
             .iter()
-            .find(|k| k.kind == ExpenseKind::CreditImmo)
+            .find(|k| k.kind == ExpenseKind::Mortgage)
             .map_or(0, |k| k.amount_cents);
         let principal = budget.loan_principal_monthly_cents.clamp(0, paid);
         let monthly = spending.avg_income_cents - spending.avg_expense_cents + principal;
@@ -635,7 +637,7 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
             rate: measured.rate,
             monthly_cents: avg,
             income_monthly_cents: budget.income_monthly_cents,
-            source: Source::Patrimoine,
+            source: Source::NetWorth,
             months: measured.months_known,
             loan_principal_cents: budget.loan_principal_monthly_cents,
         };
@@ -654,7 +656,7 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
         rate: None,
         monthly_cents: 0,
         income_monthly_cents: 0,
-        source: Source::Aucune,
+        source: Source::Unavailable,
         months: 0,
         loan_principal_cents: 0,
     }
@@ -685,7 +687,7 @@ fn expense_basis(budget: &Budget, spending: &Spending) -> ExpenseBasis {
     ExpenseBasis {
         monthly_cents: 0,
         essential_monthly_cents: 0,
-        source: Source::Aucune,
+        source: Source::Unavailable,
     }
 }
 
@@ -858,13 +860,13 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
     // Monthly payments of the mortgages entered with the properties, if the user
     // has not already put them in their expenses.
     let month = loan_month(tracks, inp.today);
-    let auto_loans = if by_expense.contains_key(&ExpenseKind::CreditImmo) {
+    let auto_loans = if by_expense.contains_key(&ExpenseKind::Mortgage) {
         0.0
     } else {
         month.total_cents() as f64
     };
     if auto_loans > 0.0 {
-        *by_expense.entry(ExpenseKind::CreditImmo).or_default() += auto_loans;
+        *by_expense.entry(ExpenseKind::Mortgage).or_default() += auto_loans;
         essential += auto_loans;
     }
     let income = recurring + variable;
@@ -1062,7 +1064,7 @@ fn wealth(tracks: &[Track], today: NaiveDate) -> Wealth {
         }
         if let Some(p) = t.property {
             re += g - l;
-            if p.usage == Usage::ResidencePrincipale {
+            if p.usage == Usage::MainResidence {
                 rp += g - l;
             }
         }
@@ -1120,7 +1122,7 @@ pub fn debt_income_cents(budget: &Budget, withholding_monthly_cents: Cents) -> C
     let rents: Cents = budget
         .income_by_kind
         .iter()
-        .filter(|k| k.kind == IncomeKind::Loyers)
+        .filter(|k| k.kind == IncomeKind::Rents)
         .map(|k| k.amount_cents)
         .sum();
     budget.income_monthly_cents + withholding_monthly_cents.max(0)
@@ -1176,7 +1178,7 @@ fn debt(
     let monthly: Cents = budget
         .expenses_by_kind
         .iter()
-        .filter(|k| matches!(k.kind, ExpenseKind::CreditImmo | ExpenseKind::CreditConso))
+        .filter(|k| matches!(k.kind, ExpenseKind::Mortgage | ExpenseKind::ConsumerCredit))
         .map(|k| k.amount_cents)
         .sum();
     let income_cents = debt_income_cents(budget, withholding_monthly_cents);
@@ -1254,7 +1256,7 @@ fn ifi(tracks: &[Track], today: NaiveDate) -> Ifi {
             (Some(p), _) => {
                 let g = t.gross(today);
                 gross += g;
-                if p.usage == crate::realestate::Usage::ResidencePrincipale {
+                if p.usage == crate::realestate::Usage::MainResidence {
                     allowance += g * 0.30;
                 }
                 debts += t.loan_at(today);
@@ -1468,7 +1470,7 @@ const AV_GAINS_ALLOWANCE_CENTS: Cents = 4_600_00;
 /// Tax milestone of an envelope: 8 years for the assurance vie, 5 years for the PEA.
 pub fn maturity_years(kind: AccountKind) -> Option<u32> {
     match kind {
-        AccountKind::AssuranceVie => Some(8),
+        AccountKind::LifeInsurance => Some(8),
         AccountKind::Pea | AccountKind::PeaPme => Some(5),
         _ => None,
     }
@@ -1553,7 +1555,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         // Annual gains harvesting: €4,600 of gains come out free of income tax.
         let value = t.gross_at(today);
         let tax_free_withdrawal_cents = match (kind, mature, t.invested_at(today)) {
-            (AccountKind::AssuranceVie, true, Some(inv)) if value > inv && inv > 0 => {
+            (AccountKind::LifeInsurance, true, Some(inv)) if value > inv && inv > 0 => {
                 let gains_share = (value - inv) as f64 / value as f64;
                 Some(((AV_GAINS_ALLOWANCE_CENTS as f64 / gains_share).round() as Cents).min(value))
             }
@@ -1612,11 +1614,11 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         .iter()
         .filter(|l| l.kind.is_professional())
     {
-        if l.kind != IncomeKind::Independant && l.person_id.is_some_and(|p| from_slips.contains(&p))
+        if l.kind != IncomeKind::SelfEmployed && l.person_id.is_some_and(|p| from_slips.contains(&p))
         {
             continue;
         }
-        if l.kind == IncomeKind::Independant
+        if l.kind == IncomeKind::SelfEmployed
             && l.person_id.is_some_and(|p| from_invoices.contains(&p))
         {
             continue;
@@ -1625,7 +1627,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         if f > 0.0 {
             let annual = l.amount_cents as f64 * l.frequency.per_year() * f;
             let e = pro.entry(l.person_id).or_default();
-            if l.kind == IncomeKind::Independant {
+            if l.kind == IncomeKind::SelfEmployed {
                 e.0 += annual;
                 e.1 += annual;
             } else {
@@ -1693,7 +1695,7 @@ fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diver
             .find(|x| x.kind == k)
             .map_or(0, |x| x.amount_cents) as f64
     };
-    let market = cat(Category::Bourse) + cat(Category::AssuranceRetraite);
+    let market = cat(Category::Stocks) + cat(Category::InsuranceAndRetirement);
     let mut inst: BTreeMap<String, (f64, f64)> = BTreeMap::new();
     for t in tracks.iter().filter(|t| t.property.is_none()) {
         let name = if t.account.institution.trim().is_empty() {
@@ -1708,11 +1710,11 @@ fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diver
         // accounts, PEL and other bank savings accounts.
         if matches!(
             t.account.kind,
-            AccountKind::CompteCourant
+            AccountKind::CurrentAccount
                 | AccountKind::Pel
                 | AccountKind::Cel
                 | AccountKind::LivretJeune
-                | AccountKind::AutreLivret
+                | AccountKind::OtherSavingsAccount
         ) {
             e.0 += v;
         }
@@ -1788,7 +1790,7 @@ fn fire(
     for t in tracks {
         if !p.fire_include_main_residence
             && t.property
-                .is_some_and(|pr| pr.usage == Usage::ResidencePrincipale)
+                .is_some_and(|pr| pr.usage == Usage::MainResidence)
         {
             continue;
         }
@@ -1817,7 +1819,7 @@ fn fire(
         .filter(|_| measured.months_known >= 6 && active >= 3);
     let (monthly, source) = match (p.savings_source, usable) {
         // Automatic: the reference savings rate (transactions, net worth or budget).
-        (SavingsSource::Auto, _) if savings.source != Source::Aucune => (
+        (SavingsSource::Auto, _) if savings.source != Source::Unavailable => (
             savings.monthly_cents as f64,
             if savings.source == Source::Budget {
                 SavingsSource::Declared
@@ -2131,7 +2133,7 @@ fn insights(
     // A single budget / actual gap: the one of the reference savings rate.
     let measured_by = match savings.source {
         Source::Operations => Some("tes opérations"),
-        Source::Patrimoine => Some("ton patrimoine"),
+        Source::NetWorth => Some("ton patrimoine"),
         _ => None,
     };
     if let (Some(declared), Some(real), Some(by)) = (budget.savings_rate, savings.rate, measured_by)
@@ -2293,13 +2295,13 @@ fn insights(
                 push!(
                     Level::Info,
                     format!("{} passe un cap fiscal le {}", m.name, d.format("%d/%m/%Y")),
-                    if m.kind == AccountKind::AssuranceVie {
+                    if m.kind == AccountKind::LifeInsurance {
                         "Après 8 ans : abattement annuel de 4 600 € (9 200 € pour un couple) sur les gains retirés.".into()
                     } else {
                         "Après 5 ans : retraits possibles sans clôturer le PEA, gains soumis aux seuls prélèvements sociaux.".into()
                     },
                 );
-                src!(if m.kind == AccountKind::AssuranceVie {
+                src!(if m.kind == AccountKind::LifeInsurance {
                     "assurance_vie"
                 } else {
                     "pea_impot"
@@ -2339,7 +2341,7 @@ fn insights(
 fn balance_forecast(inp: &Inputs, tracks: &[Track]) -> forecast::Forecast {
     let balances: HashMap<i64, (NaiveDate, Cents)> = tracks
         .iter()
-        .filter(|t| t.account.kind == AccountKind::CompteCourant)
+        .filter(|t| t.account.kind == AccountKind::CurrentAccount)
         .filter_map(|t| Some((t.account.id, *t.points.last()?)))
         .collect();
     let cats = categorize::Categorizer::new(&inp.profile.category_rules).categorize(inp.operations);
@@ -2360,7 +2362,7 @@ fn available(inp: &Inputs, tracks: &[Track], fc: &forecast::Forecast) -> Availab
     let current = |id: i64| {
         tracks
             .iter()
-            .find(|t| t.account.id == id && t.account.kind == AccountKind::CompteCourant)
+            .find(|t| t.account.id == id && t.account.kind == AccountKind::CurrentAccount)
             .map(|t| t.weight)
     };
     let on_current = |m: &BTreeMap<i64, Cents>| -> Cents {
@@ -2443,12 +2445,12 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     }
     let current_room: f64 = tracks
         .iter()
-        .filter(|t| t.account.kind == AccountKind::CompteCourant)
+        .filter(|t| t.account.kind == AccountKind::CurrentAccount)
         .map(|t| t.gross(inp.today).max(0.0))
         .sum::<f64>()
         - tracks
             .iter()
-            .filter(|t| t.account.kind == AccountKind::CompteCourant)
+            .filter(|t| t.account.kind == AccountKind::CurrentAccount)
             .map(|t| {
                 (inp.reserved.get(&t.account.id).copied().unwrap_or(0)
                     + inp.provisions.get(&t.account.id).copied().unwrap_or(0))
@@ -2472,7 +2474,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let mut returns = returns(&tracks, inp.today, inp.profile.inflation, inp.msci_world);
     returns.livret_rates = tracks
         .iter()
-        .filter(|t| t.account.kind.is_cash() && t.account.kind != AccountKind::CompteCourant)
+        .filter(|t| t.account.kind.is_cash() && t.account.kind != AccountKind::CurrentAccount)
         .map(|t| {
             let (rate, source) = crate::passive::rates::livret_rate(
                 t.account.kind,

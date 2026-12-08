@@ -413,7 +413,7 @@ fn paid_interest(ops: &[&Operation]) -> BTreeMap<i32, Cents> {
 }
 
 fn is_livret(kind: AccountKind) -> bool {
-    kind.is_cash() && kind != AccountKind::CompteCourant
+    kind.is_cash() && kind != AccountKind::CurrentAccount
 }
 
 // ------------------------------------------------------------------ computation
@@ -561,14 +561,14 @@ pub fn report(inp: &Inputs) -> Report {
     let rental: Vec<&Property> = inp
         .properties
         .iter()
-        .filter(|p| p.usage == Usage::Locatif && w(p.account_id) > 0.0)
+        .filter(|p| p.usage == Usage::Rental && w(p.account_id) > 0.0)
         .collect();
     let has_rental = !rental.is_empty();
     // Dividends from trade confirmations / coupon statements.
     let div_txs: Vec<&SecTx> = inp
         .sec_txs
         .iter()
-        .filter(|t| t.kind == TxKind::Dividende && w(t.account_id) > 0.0)
+        .filter(|t| t.kind == TxKind::Dividend && w(t.account_id) > 0.0)
         .collect();
     let accounts_with_div_txs: HashSet<i64> = div_txs.iter().map(|t| t.account_id).collect();
     let mut rent_lines: BTreeMap<String, Line> = BTreeMap::new();
@@ -623,11 +623,11 @@ pub fn report(inp: &Inputs) -> Report {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| o.label.clone());
         match cat {
-            OpCategory::Revenu(IncomeKind::Loyers) => {}
+            OpCategory::Income(IncomeKind::Rents) => {}
             // "LOYER" is primarily an expense; when received, it is rent if the household lets a property.
-            OpCategory::Depense(ExpenseKind::Logement)
+            OpCategory::Expense(ExpenseKind::Housing)
                 if has_rental && normalize(&o.label).contains("LOYER") => {}
-            OpCategory::Revenu(IncomeKind::Dividendes) => {
+            OpCategory::Income(IncomeKind::Dividends) => {
                 let dup = accounts_with_div_txs.contains(&o.account_id)
                     || div_txs.iter().any(|t| {
                         t.net_cents == o.amount_cents && (t.date - o.date).num_days().abs() <= 7
@@ -658,14 +658,14 @@ pub fn report(inp: &Inputs) -> Report {
     let mut rest_of_year = [0.0f64; 3];
     let rent_source = if last_12m[1] > 0.0 {
         Source::Operations
-    } else if budget_monthly(IncomeKind::Loyers) > 0.0 {
+    } else if budget_monthly(IncomeKind::Rents) > 0.0 {
         Source::Budget
     } else {
         Source::None
     };
     let rent_monthly = match rent_source {
         Source::Operations => last_12m[1] / 12.0,
-        Source::Budget => budget_monthly(IncomeKind::Loyers),
+        Source::Budget => budget_monthly(IncomeKind::Rents),
         Source::None => 0.0,
     };
     next_12m[1] = rent_monthly * 12.0;
@@ -681,7 +681,7 @@ pub fn report(inp: &Inputs) -> Report {
     }
     let div_source = if last_12m[2] > 0.0 {
         Source::Operations
-    } else if budget_monthly(IncomeKind::Dividendes) > 0.0 {
+    } else if budget_monthly(IncomeKind::Dividends) > 0.0 {
         Source::Budget
     } else {
         Source::None
@@ -702,7 +702,7 @@ pub fn report(inp: &Inputs) -> Report {
                     .iter()
                     .zip(inp.categories)
                     .filter(|(o, cat)| {
-                        **cat == OpCategory::Revenu(IncomeKind::Dividendes)
+                        **cat == OpCategory::Income(IncomeKind::Dividends)
                             && o.amount_cents > 0
                             && o.date > from
                             && o.date <= to
@@ -712,7 +712,7 @@ pub fn report(inp: &Inputs) -> Report {
                     .sum::<f64>();
         }
         Source::Budget => {
-            let m = budget_monthly(IncomeKind::Dividendes);
+            let m = budget_monthly(IncomeKind::Dividends);
             next_12m[2] = m * 12.0;
             last_12m[2] = m * 12.0;
             rest_of_year[2] = m * months_left as f64;

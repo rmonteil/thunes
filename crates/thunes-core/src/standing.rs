@@ -25,40 +25,45 @@ use crate::model::Cents;
 #[serde(rename_all = "snake_case")]
 pub enum Frequency {
     #[default]
-    Mensuelle,
-    Bimestrielle,
-    Trimestrielle,
-    Semestrielle,
-    Annuelle,
+    #[serde(rename = "mensuelle")]
+    Monthly,
+    #[serde(rename = "bimestrielle")]
+    Bimonthly,
+    #[serde(rename = "trimestrielle")]
+    Quarterly,
+    #[serde(rename = "semestrielle")]
+    HalfYearly,
+    #[serde(rename = "annuelle")]
+    Yearly,
 }
 
 impl Frequency {
     pub const ALL: [Frequency; 5] = [
-        Self::Mensuelle,
-        Self::Bimestrielle,
-        Self::Trimestrielle,
-        Self::Semestrielle,
-        Self::Annuelle,
+        Self::Monthly,
+        Self::Bimonthly,
+        Self::Quarterly,
+        Self::HalfYearly,
+        Self::Yearly,
     ];
 
     /// Number of months between two due dates.
     pub fn months(self) -> u32 {
         match self {
-            Self::Mensuelle => 1,
-            Self::Bimestrielle => 2,
-            Self::Trimestrielle => 3,
-            Self::Semestrielle => 6,
-            Self::Annuelle => 12,
+            Self::Monthly => 1,
+            Self::Bimonthly => 2,
+            Self::Quarterly => 3,
+            Self::HalfYearly => 6,
+            Self::Yearly => 12,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Mensuelle => "Chaque mois",
-            Self::Bimestrielle => "Tous les 2 mois",
-            Self::Trimestrielle => "Chaque trimestre",
-            Self::Semestrielle => "Tous les 6 mois",
-            Self::Annuelle => "Chaque année",
+            Self::Monthly => "Chaque mois",
+            Self::Bimonthly => "Tous les 2 mois",
+            Self::Quarterly => "Chaque trimestre",
+            Self::HalfYearly => "Tous les 6 mois",
+            Self::Yearly => "Chaque année",
         }
     }
 }
@@ -99,7 +104,7 @@ impl Default for StandingOrder {
             label: String::new(),
             amount_cents: 0,
             category: None,
-            frequency: Frequency::Mensuelle,
+            frequency: Frequency::Monthly,
             first_date: NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or_default(),
             end_date: None,
             paused: false,
@@ -207,7 +212,7 @@ impl StandingOrder {
         if s.label == needle {
             return true;
         }
-        if self.frequency != Frequency::Mensuelle {
+        if self.frequency != Frequency::Monthly {
             return false;
         }
         let close = (s.amount_cents - self.amount_cents).abs() as f64
@@ -446,8 +451,8 @@ pub fn suggestions(
                     account_id: s.account_id,
                     label: pretty_label(&s.label),
                     amount_cents: s.amount_cents,
-                    category: Some(s.category).filter(|c| *c != OpCategory::Inconnu),
-                    frequency: Frequency::Mensuelle,
+                    category: Some(s.category).filter(|c| *c != OpCategory::Unknown),
+                    frequency: Frequency::Monthly,
                     first_date: next,
                     match_label: s.label.clone(),
                     ..Default::default()
@@ -483,11 +488,11 @@ pub fn checks(o: &StandingOrder, today: NaiveDate) -> Vec<String> {
     if o.end_date.is_some_and(|e| e < today) {
         out.push("La date de fin est passée : l'opération ne sera plus prévue.".into());
     }
-    if o.frequency != Frequency::Mensuelle && o.amount_cents.abs() < 2_000 {
+    if o.frequency != Frequency::Monthly && o.amount_cents.abs() < 2_000 {
         out.push(format!(
             "Moins de 20 € {} : c'est peut-être une opération mensuelle.",
             match o.frequency {
-                Frequency::Annuelle => "par an",
+                Frequency::Yearly => "par an",
                 _ => "par échéance",
             }
         ));
@@ -514,7 +519,7 @@ mod tests {
             account_id: 1,
             label: "Taxe foncière".into(),
             amount_cents: -120_000,
-            frequency: Frequency::Annuelle,
+            frequency: Frequency::Yearly,
             first_date: d("2025-10-15"),
             match_label: "DGFIP".into(),
             ..Default::default()
@@ -529,7 +534,7 @@ mod tests {
         assert_eq!(t.monthly_cents(), -10_000);
         assert_eq!(t.yearly_cents(), -120_000);
         let q = StandingOrder {
-            frequency: Frequency::Trimestrielle,
+            frequency: Frequency::Quarterly,
             first_date: d("2026-01-31"),
             amount_cents: -9_000,
             ..Default::default()
@@ -595,7 +600,7 @@ mod tests {
                 day: 12,
                 months: 6,
                 last_date: d("2026-11-12"),
-                category: OpCategory::Inconnu,
+                category: OpCategory::Unknown,
             },
             Series {
                 account_id: 1,
@@ -604,7 +609,7 @@ mod tests {
                 day: 15,
                 months: 6,
                 last_date: d("2026-11-15"),
-                category: OpCategory::Inconnu,
+                category: OpCategory::Unknown,
             },
         ];
         let s = suggestions(&series, &[t], &[]);

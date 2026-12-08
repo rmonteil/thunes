@@ -379,7 +379,7 @@ fn standing_events(
         .iter()
         .filter(|o| o.account_id == account_id && !o.paused)
     {
-        let category = so.category.unwrap_or(OpCategory::Inconnu);
+        let category = so.category.unwrap_or(OpCategory::Unknown);
         for due in so.occurrences(start - Days::new(STANDING_WAIT_DAYS), end) {
             if so.paid(due, &ops, today) || (due <= start && known.blind(due)) {
                 continue;
@@ -429,7 +429,7 @@ pub fn forecast(
     let current: Vec<&Account> = accounts
         .iter()
         .filter(|a| {
-            a.kind == AccountKind::CompteCourant
+            a.kind == AccountKind::CurrentAccount
                 && !a.archived
                 && weights.get(&a.id).copied().unwrap_or(0.0) > 0.0
         })
@@ -493,8 +493,8 @@ pub fn forecast(
                     o.amount_cents < 0
                         && o.date > window_start
                         && o.date <= start
-                        && matches!(c, OpCategory::Depense(_) | OpCategory::Inconnu)
-                        && **c != OpCategory::Depense(ExpenseKind::Impots)
+                        && matches!(c, OpCategory::Expense(_) | OpCategory::Unknown)
+                        && **c != OpCategory::Expense(ExpenseKind::Taxes)
                         && !regular.contains(&(a.id, label_stem(&o.full_label()), false))
                         && !orders.iter().any(|so| so.matches(o))
                 })
@@ -592,7 +592,7 @@ pub fn forecast(
         let promised: Cents = events
             .iter()
             .filter(|e| {
-                e.date <= month_end_d && e.amount_cents < 0 && e.category != OpCategory::Interne
+                e.date <= month_end_d && e.amount_cents < 0 && e.category != OpCategory::Internal
             })
             .map(|e| -e.amount_cents)
             .sum();
@@ -667,7 +667,7 @@ mod tests {
             id: 1,
             name: "Compte courant".into(),
             institution: "Banque".into(),
-            kind: AccountKind::CompteCourant,
+            kind: AccountKind::CurrentAccount,
             currency: "EUR".into(),
             archived: false,
             created_at: String::new(),
@@ -724,9 +724,9 @@ mod tests {
         use crate::finance::profile::ExpenseKind;
         use crate::finance::split::{RuleShare, expand_splits};
         // The split rent (80 % housing, 20 % utilities as energy) remains a single €900 payment.
-        let mut rule = Rule::contains("LOYER", OpCategory::Depense(ExpenseKind::Logement));
+        let mut rule = Rule::contains("LOYER", OpCategory::Expense(ExpenseKind::Housing));
         rule.shares = vec![RuleShare {
-            category: OpCategory::Depense(ExpenseKind::Energie),
+            category: OpCategory::Expense(ExpenseKind::Energy),
             custom: None,
             percent: Some(20.0),
             amount_cents: None,
@@ -879,7 +879,7 @@ mod tests {
                 account_id: 1,
                 label: "Assurance auto".into(),
                 amount_cents: -18_000,
-                frequency: Frequency::Trimestrielle,
+                frequency: Frequency::Quarterly,
                 first_date: d("2026-03-20"),
                 ..Default::default()
             },

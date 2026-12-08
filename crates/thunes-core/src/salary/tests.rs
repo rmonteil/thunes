@@ -143,7 +143,7 @@ fn advice_in_order() {
         id: 0,
         person_id: 1,
         date: d("2025-05-02"),
-        kind: ExtraKind::Interessement,
+        kind: ExtraKind::ProfitSharing,
         amount_cents: 2_000_00,
         placed: false,
         label: String::new(),

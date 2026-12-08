@@ -38,41 +38,48 @@ pub struct Op {
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
     /// Entered by hand.
-    Saisi,
+    #[serde(rename = "saisi")]
+    Manual,
     /// Balance read at sync (bank, crypto platform).
-    Synchro,
+    #[serde(rename = "synchro")]
+    Synced,
     /// Taken from an imported statement.
-    Releve,
+    #[serde(rename = "releve")]
+    Statement,
     /// Recomputed from the transactions.
-    Calcule,
+    #[serde(rename = "calcule")]
+    Computed,
     /// Value estimated from the contributions (today's value unknown).
-    Estime,
+    #[serde(rename = "estime")]
+    Estimated,
     /// Value of the holdings at the day's price.
-    Cours,
+    #[serde(rename = "cours")]
+    MarketPrice,
     /// Rebuilt from the crypto transaction history.
     Crypto,
     /// Real estate: purchase price or market estimate.
-    Marche,
+    #[serde(rename = "marche")]
+    Market,
 }
 
 impl Origin {
     pub fn of_source(source: &str) -> Origin {
         match source {
-            "banque" | "coinbase" | "binance" => Origin::Synchro,
-            "import" => Origin::Releve,
-            "historique" => Origin::Calcule,
-            crate::deposits::SOURCE => Origin::Estime,
-            crate::securities::VALUE_SOURCE => Origin::Cours,
+            "banque" | "coinbase" | "binance" => Origin::Synced,
+            "import" => Origin::Statement,
+            "historique" => Origin::Computed,
+            crate::deposits::SOURCE => Origin::Estimated,
+            crate::securities::VALUE_SOURCE => Origin::MarketPrice,
             "crypto_historique" => Origin::Crypto,
-            "achat" | "estimation" => Origin::Marche,
-            _ => Origin::Saisi,
+            "achat" | "estimation" => Origin::Market,
+            _ => Origin::Manual,
         }
     }
 
     /// An "observed" balance (read, entered, imported): it serves as an anchor for the recomputation.
     /// Points already computed by Thunes are not.
     fn is_anchor(self) -> bool {
-        !matches!(self, Origin::Calcule | Origin::Estime | Origin::Marche)
+        !matches!(self, Origin::Computed | Origin::Estimated | Origin::Market)
     }
 }
 
@@ -169,7 +176,7 @@ pub fn build(
         .copied()
         .filter(|v| Origin::of_source(&v.source).is_anchor())
         .collect();
-    let use_ops = !ops.is_empty() && !anchors.is_empty() && kind != AccountKind::Immobilier;
+    let use_ops = !ops.is_empty() && !anchors.is_empty() && kind != AccountKind::RealEstate;
 
     let (points, mismatches) = if use_ops {
         from_operations(&vals, &anchors, &ops, today)
@@ -259,14 +266,14 @@ fn from_operations(
             let origin = if a.date == d {
                 Origin::of_source(&a.source)
             } else {
-                Origin::Calcule
+                Origin::Computed
             };
             (a.value_cents - (ops_until(a.date) - ops_until(d)), origin)
         } else {
             let a = day_anchors[day_anchors.len() - 1];
             (
                 a.value_cents + (ops_until(d) - ops_until(a.date)),
-                Origin::Calcule,
+                Origin::Computed,
             )
         }
     };
@@ -287,7 +294,7 @@ fn from_operations(
     let mut points: Vec<Point> = Vec::new();
     // Before the transactions: the recorded values as they are.
     for p in stored_points(vals) {
-        if p.date < start && p.origin != Origin::Calcule {
+        if p.date < start && p.origin != Origin::Computed {
             points.push(p);
         }
     }
@@ -474,8 +481,8 @@ mod tests {
                 ("2026-10", 1_000_00, None)
             ]
         );
-        assert_eq!(h.months[0].origin, Origin::Synchro);
-        assert_eq!(h.months[1].origin, Origin::Calcule);
+        assert_eq!(h.months[0].origin, Origin::Synced);
+        assert_eq!(h.months[1].origin, Origin::Computed);
         // Transactions stay apart, from newest to oldest.
         assert_eq!(
             h.movements
@@ -528,7 +535,7 @@ mod tests {
             val(5, "2026-11-30", 1_100_00, "banque", None),
         ];
         let ops = [op(1, "2026-11-10", 100_00)];
-        let h = build(AccountKind::CompteCourant, &vals, &ops, d("2026-12-05"));
+        let h = build(AccountKind::CurrentAccount, &vals, &ops, d("2026-12-05"));
         assert_eq!(
             h.points
                 .iter()
@@ -553,7 +560,7 @@ mod tests {
         assert!(!h.from_operations);
         assert!(h.deposits);
         assert_eq!(h.points.len(), 4);
-        assert_eq!(h.points[0].origin, Origin::Estime);
+        assert_eq!(h.points[0].origin, Origin::Estimated);
         let mv: Vec<_> = h
             .movements
             .iter()

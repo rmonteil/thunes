@@ -382,7 +382,7 @@ pub fn recap(inp: &Inputs) -> Recap {
         .planned
         .iter()
         .filter(|k| k.amount_cents > 0)
-        .map(|k| (category_key(&OpCategory::Depense(k.kind)), k.amount_cents))
+        .map(|k| (category_key(&OpCategory::Expense(k.kind)), k.amount_cents))
         .collect();
     let mut keys: Vec<String> = this
         .map(|m| m.by_category.keys().cloned().collect())
@@ -519,7 +519,7 @@ pub fn recap(inp: &Inputs) -> Recap {
                 if *cents >= 0
                     || matches!(
                         c,
-                        OpCategory::Interne | OpCategory::Epargne | OpCategory::Revenu(_)
+                        OpCategory::Internal | OpCategory::Savings | OpCategory::Income(_)
                     )
                 {
                     continue;

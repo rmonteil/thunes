@@ -17,18 +17,21 @@ pub const PROFILE_KEY: &str = "finance.profile";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Frequency {
-    Mensuel,
-    Trimestriel,
-    Annuel,
+    #[serde(rename = "mensuel")]
+    Monthly,
+    #[serde(rename = "trimestriel")]
+    Quarterly,
+    #[serde(rename = "annuel")]
+    Yearly,
 }
 
 impl Frequency {
     /// Number of occurrences per year.
     pub fn per_year(self) -> f64 {
         match self {
-            Self::Mensuel => 12.0,
-            Self::Trimestriel => 4.0,
-            Self::Annuel => 1.0,
+            Self::Monthly => 12.0,
+            Self::Quarterly => 4.0,
+            Self::Yearly => 1.0,
         }
     }
 
@@ -40,16 +43,24 @@ impl Frequency {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IncomeKind {
-    Salaire,
-    Prime,
-    TreiziemeMois,
-    Interessement,
-    Independant,
-    Loyers,
-    Dividendes,
+    #[serde(rename = "salaire")]
+    Salary,
+    #[serde(rename = "prime")]
+    Bonus,
+    #[serde(rename = "treizieme_mois")]
+    ThirteenthMonth,
+    #[serde(rename = "interessement")]
+    ProfitSharing,
+    #[serde(rename = "independant")]
+    SelfEmployed,
+    #[serde(rename = "loyers")]
+    Rents,
+    #[serde(rename = "dividendes")]
+    Dividends,
     Pension,
     Allocations,
-    Autre,
+    #[serde(rename = "autre")]
+    Other,
 }
 
 impl IncomeKind {
@@ -57,7 +68,7 @@ impl IncomeKind {
     pub fn is_professional(self) -> bool {
         matches!(
             self,
-            Self::Salaire | Self::Prime | Self::TreiziemeMois | Self::Independant
+            Self::Salary | Self::Bonus | Self::ThirteenthMonth | Self::SelfEmployed
         )
     }
 
@@ -65,13 +76,13 @@ impl IncomeKind {
     pub fn is_recurring(self) -> bool {
         matches!(
             self,
-            Self::Salaire | Self::Independant | Self::Loyers | Self::Pension | Self::Allocations
+            Self::Salary | Self::SelfEmployed | Self::Rents | Self::Pension | Self::Allocations
         )
     }
 
     /// Income that does not depend on work ("passive" income).
     pub fn is_passive(self) -> bool {
-        matches!(self, Self::Loyers | Self::Dividendes)
+        matches!(self, Self::Rents | Self::Dividends)
     }
 }
 
@@ -79,67 +90,81 @@ impl IncomeKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExpenseKind {
-    Logement,
-    CreditImmo,
-    CreditConso,
-    Impots,
+    #[serde(rename = "logement")]
+    Housing,
+    #[serde(rename = "credit_immo")]
+    Mortgage,
+    #[serde(rename = "credit_conso")]
+    ConsumerCredit,
+    #[serde(rename = "impots")]
+    Taxes,
     /// Self-employed social contributions (URSSAF).
     Urssaf,
-    Assurances,
-    Energie,
+    #[serde(rename = "assurances")]
+    Insurance,
+    #[serde(rename = "energie")]
+    Energy,
     Telecom,
     Transport,
-    Alimentation,
-    Enfants,
-    Sante,
-    Abonnements,
+    #[serde(rename = "alimentation")]
+    Groceries,
+    #[serde(rename = "enfants")]
+    Children,
+    #[serde(rename = "sante")]
+    Health,
+    #[serde(rename = "abonnements")]
+    Subscriptions,
     Shopping,
     Restaurants,
-    Loisirs,
-    Vacances,
-    Dons,
-    Autre,
+    #[serde(rename = "loisirs")]
+    Leisure,
+    #[serde(rename = "vacances")]
+    Holidays,
+    #[serde(rename = "dons")]
+    Donations,
+    #[serde(rename = "autre")]
+    Other,
 }
 
 impl ExpenseKind {
     pub const ALL: [Self; 19] = [
-        Self::Logement,
-        Self::CreditImmo,
-        Self::CreditConso,
-        Self::Impots,
+        Self::Housing,
+        Self::Mortgage,
+        Self::ConsumerCredit,
+        Self::Taxes,
         Self::Urssaf,
-        Self::Assurances,
-        Self::Energie,
+        Self::Insurance,
+        Self::Energy,
         Self::Telecom,
         Self::Transport,
-        Self::Alimentation,
-        Self::Enfants,
-        Self::Sante,
-        Self::Abonnements,
+        Self::Groceries,
+        Self::Children,
+        Self::Health,
+        Self::Subscriptions,
         Self::Shopping,
         Self::Restaurants,
-        Self::Loisirs,
-        Self::Vacances,
-        Self::Dons,
-        Self::Autre,
+        Self::Leisure,
+        Self::Holidays,
+        Self::Donations,
+        Self::Other,
     ];
 
     /// Committed expense, hard to reduce in the short term.
     pub fn is_essential(self) -> bool {
         matches!(
             self,
-            Self::Logement
-                | Self::CreditImmo
-                | Self::CreditConso
-                | Self::Impots
+            Self::Housing
+                | Self::Mortgage
+                | Self::ConsumerCredit
+                | Self::Taxes
                 | Self::Urssaf
-                | Self::Assurances
-                | Self::Energie
+                | Self::Insurance
+                | Self::Energy
                 | Self::Telecom
                 | Self::Transport
-                | Self::Alimentation
-                | Self::Enfants
-                | Self::Sante
+                | Self::Groceries
+                | Self::Children
+                | Self::Health
         )
     }
 }

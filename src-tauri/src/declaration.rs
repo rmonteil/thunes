@@ -160,7 +160,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                 .collect();
             let pension = retirement
                 .get(&p.id)
-                .is_some_and(|r| r.status == thunes_core::retirement::Status::Retraite)
+                .is_some_and(|r| r.status == thunes_core::retirement::Status::Retired)
                 || profile
                     .incomes
                     .iter()
@@ -178,7 +178,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                 per_turns_70: p.birth_date.is_some_and(|b| b.year() + 70 == year),
                 birth_date: p.birth_date,
                 micro,
-                real_regime: acts.iter().any(|a| a.regime == Regime::Reel),
+                real_regime: acts.iter().any(|a| a.regime == Regime::Real),
             }
         })
         .collect();
@@ -186,7 +186,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
     // Children: dependent (counted in the tax shares) if under 21 and living in the household.
     let children: Vec<Child> = people
         .iter()
-        .filter(|p| p.relation == Relation::Enfant && !p.archived && p.death_date.is_none())
+        .filter(|p| p.relation == Relation::Child && !p.archived && p.death_date.is_none())
         .map(|p| Child {
             person_id: p.id,
             name: p.name.clone(),
@@ -198,9 +198,9 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         })
         .collect();
     let has_partner = people.iter().any(|p| {
-        p.relation == Relation::Conjoint && p.in_household && p.death_date.is_none() && !p.archived
+        p.relation == Relation::Spouse && p.in_household && p.death_date.is_none() && !p.archived
     });
-    let cohabiting = has_partner && s.couple_union()? == Some(Union::Concubin);
+    let cohabiting = has_partner && s.couple_union()? == Some(Union::Cohabiting);
     let single_parent = ht.estimate.as_ref().is_some_and(|e| e.single_parent);
 
     // The year's transactions, on the accounts in the scope.
@@ -254,8 +254,8 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         };
         if o.amount_cents > 0
             && bucket.is_none()
-            && *c != OpCategory::Interne
-            && *c != OpCategory::Epargne
+            && *c != OpCategory::Internal
+            && *c != OpCategory::Savings
             && foreign_ids.contains(&o.account_id)
             && thunes_core::finance::categorize::normalize(&label).contains("INTERET")
         {
@@ -265,11 +265,11 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
             continue;
         };
         match b {
-            Bucket::EmploiDomicile => {
+            Bucket::HomeHelp => {
                 home_help_advance |= thunes_core::finance::categorize::normalize(&label)
                     .contains("AVANCE IMMEDIATE");
             }
-            Bucket::Dons if decl::is_aid_charity(&label) => aid += amount,
+            Bucket::Donations if decl::is_aid_charity(&label) => aid += amount,
             _ => {}
         }
         let by_user = choices.contains_key(&id);
@@ -277,14 +277,14 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
     }
     let mut take = |b: Bucket| spent.remove(&b).unwrap_or_default();
     let (donations, home_help, childcare) = (
-        take(Bucket::Dons),
-        take(Bucket::EmploiDomicile),
-        take(Bucket::GardeEnfant),
+        take(Bucket::Donations),
+        take(Bucket::HomeHelp),
+        take(Bucket::Childcare),
     );
     let (alimony, alimony_received, union_dues) = (
-        take(Bucket::PensionAlimentaire),
-        take(Bucket::PensionRecue),
-        take(Bucket::Syndicat),
+        take(Bucket::AlimonyPaid),
+        take(Bucket::AlimonyReceived),
+        take(Bucket::UnionDues),
     );
 
     // The year's rent (same figures as Revenus du patrimoine) and loan interest on rented properties.
@@ -298,7 +298,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
     let rentals: Vec<Rental> = s
         .list_properties()?
         .iter()
-        .filter(|p| p.usage == Usage::Locatif && w(p.account_id) > 0.0)
+        .filter(|p| p.usage == Usage::Rental && w(p.account_id) > 0.0)
         .map(|p| {
             let rows: Vec<_> = p
                 .loans
@@ -338,13 +338,13 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         if *kind != AccountKind::Cto || w(t.account_id) <= 0.0 {
             continue;
         }
-        if t.kind == TxKind::Vente {
+        if t.kind == TxKind::Sell {
             if *foreign {
                 foreign_sales += 1;
             }
             continue;
         }
-        if t.kind != TxKind::Dividende {
+        if t.kind != TxKind::Dividend {
             continue;
         }
         let gross = (t.gross_cents.unwrap_or(t.net_cents + t.tax_cents) as f64 * w(t.account_id))
@@ -404,7 +404,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         .filter(|a| {
             !matches!(
                 a.kind,
-                AccountKind::Crypto | AccountKind::Immobilier | AccountKind::Credit
+                AccountKind::Crypto | AccountKind::RealEstate | AccountKind::Credit
             )
         })
         // A foreign-currency account is almost always held abroad (Wise, Revolut…):
@@ -459,7 +459,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
             AccountKind::LivretJeune,
         ]),
         holds_pea: holds(&[AccountKind::Pea, AccountKind::PeaPme]),
-        holds_life_insurance: holds(&[AccountKind::AssuranceVie]),
+        holds_life_insurance: holds(&[AccountKind::LifeInsurance]),
     })
 }
 
@@ -557,7 +557,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Compte courant".into(),
                 institution: "BoursoBank".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         s.save_bank_operations(
@@ -593,7 +593,7 @@ mod tests {
         assert!(inp.home_help.ops[0].by_user);
         assert_eq!(inp.corrections.len(), 2);
         let c = inp.corrections.iter().find(|c| c.op.id == cfdt).unwrap();
-        assert_eq!((c.detected, c.chosen), (Some(Bucket::Syndicat), None));
+        assert_eq!((c.detected, c.chosen), (Some(Bucket::UnionDues), None));
 
         // An expense doesn't go into alimony received (a credit).
         set_op(&s, housekeeping, Some("pension_recue")).unwrap();

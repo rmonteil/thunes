@@ -615,9 +615,9 @@ mod tests {
                 (d("2026-04-01"), 17_000_00),
             ]
         );
-        assert_eq!(db.history[1].by_category[&Category::Bourse], 5_000_00);
+        assert_eq!(db.history[1].by_category[&Category::Stocks], 5_000_00);
         assert_eq!(
-            db.history[1].by_category[&Category::EpargneReglementee],
+            db.history[1].by_category[&Category::RegulatedSavings],
             10_000_00
         );
     }
@@ -636,7 +636,7 @@ mod tests {
         let db = dashboard(&accounts, &vals, &[], d("2026-01-01"));
 
         assert_eq!(db.total_cents, 10_500_00);
-        assert_eq!(db.by_category[0].key, Category::EpargneReglementee);
+        assert_eq!(db.by_category[0].key, Category::RegulatedSavings);
         assert!((db.by_category[0].share - 7_500.0 / 10_500.0).abs() < 1e-9);
 
         let c30 = &db.changes[0];
@@ -679,7 +679,7 @@ mod tests {
     fn property_counts_share_net_of_loan() {
         use crate::realestate::{Loan, PropertyType, Usage};
         let accounts = [
-            acc(1, AccountKind::Immobilier, false),
+            acc(1, AccountKind::RealEstate, false),
             acc(2, AccountKind::LivretA, false),
         ];
         let vals = [
@@ -688,8 +688,8 @@ mod tests {
         ];
         let prop = Property {
             account_id: 1,
-            property_type: PropertyType::Appartement,
-            usage: Usage::ResidencePrincipale,
+            property_type: PropertyType::Apartment,
+            usage: Usage::MainResidence,
             address: String::new(),
             commune_code: String::new(),
             commune_name: String::new(),
@@ -738,15 +738,15 @@ mod tests {
             archived: false,
             death_date: None,
         };
-        let mut me = person(1, Relation::Moi);
+        let mut me = person(1, Relation::Me);
         me.birth_date = Some(d("1965-01-01")); // 61 years old: usufruit 40%
         let persons = [
             me,
-            person(2, Relation::Conjoint),
-            person(3, Relation::Enfant),
+            person(2, Relation::Spouse),
+            person(3, Relation::Child),
         ];
         let accounts = [
-            acc(1, AccountKind::CompteCourant, false), // joint 50/50
+            acc(1, AccountKind::CurrentAccount, false), // joint 50/50
             acc(2, AccountKind::LivretA, false),       // the child's savings account
             acc(3, AccountKind::Cto, false),           // usufruit me, nue-propriété child
         ];
@@ -767,12 +767,12 @@ mod tests {
                         Owner {
                             person_id: 1,
                             share_bp: 10_000,
-                            right: Right::Usufruit,
+                            right: Right::Usufruct,
                         },
                         Owner {
                             person_id: 3,
                             share_bp: 10_000,
-                            right: Right::NuePropriete,
+                            right: Right::BareOwnership,
                         },
                     ],
                 ),
@@ -818,7 +818,7 @@ mod tests {
 
         let stocks = Scope {
             persons: vec![],
-            categories: vec![Category::Bourse],
+            categories: vec![Category::Stocks],
         };
         let db = dashboard_scoped(&accounts, &vals, &[], &ownership, &persons, &stocks, today);
         assert_eq!(db.total_cents, 10_000_00);

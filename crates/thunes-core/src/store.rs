@@ -938,7 +938,7 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO accounts (name, institution, kind) VALUES (?1, ?2, ?3)",
-            params![name, institution.trim(), AccountKind::Immobilier.as_str()],
+            params![name, institution.trim(), AccountKind::RealEstate.as_str()],
         )?;
         let id = tx.last_insert_rowid();
         upsert_property(&tx, id, p)?;
@@ -971,7 +971,7 @@ impl Store {
             &NewAccount {
                 name: name.into(),
                 institution: institution.into(),
-                kind: AccountKind::Immobilier,
+                kind: AccountKind::RealEstate,
             },
             archived,
         )?;
@@ -1101,10 +1101,10 @@ impl Store {
             let level: String = r.get(0)?;
             let housing: String = r.get(3)?;
             Ok(PriceStat {
-                level: Level::parse(&level).unwrap_or(Level::Departement),
+                level: Level::parse(&level).unwrap_or(Level::Department),
                 code: r.get(1)?,
                 name: r.get(2)?,
-                housing: HousingType::parse(&housing).unwrap_or(HousingType::Appartement),
+                housing: HousingType::parse(&housing).unwrap_or(HousingType::Apartment),
                 year: r.get(4)?,
                 sales: r.get(5)?,
                 median_m2: r.get(6)?,
@@ -1206,7 +1206,7 @@ impl Store {
         let ownership = self.ownership()?;
         let persons = self.list_persons()?;
         let owners = ownership.owners_of(p.account_id);
-        if owners.iter().all(|o| o.right == Right::PleinePropriete) {
+        if owners.iter().all(|o| o.right == Right::FullOwnership) {
             return Ok(vec![]);
         }
         let us_now = ownership.usufruct_at(p.account_id, &persons, today);
@@ -1217,11 +1217,11 @@ impl Store {
         let bare = |st: crate::people::UsufructState| 1.0 - st.rate * st.alive_fraction;
         Ok(owners
             .iter()
-            .filter(|o| o.right != Right::Usufruit)
+            .filter(|o| o.right != Right::Usufruct)
             .map(|o| {
                 let share = f64::from(o.share_bp) / f64::from(FULL_SHARE);
                 let (sale, price) = match o.right {
-                    Right::NuePropriete => (share * bare(us_now), share * bare(us_then)),
+                    Right::BareOwnership => (share * bare(us_now), share * bare(us_then)),
                     _ => (share, share),
                 };
                 let gain =
@@ -1345,8 +1345,8 @@ fn property_from_row(r: &Row<'_>) -> rusqlite::Result<Property> {
     };
     Ok(Property {
         account_id: r.get(0)?,
-        property_type: PropertyType::parse(&ptype).unwrap_or(PropertyType::Autre),
-        usage: Usage::parse(&usage).unwrap_or(Usage::ResidenceSecondaire),
+        property_type: PropertyType::parse(&ptype).unwrap_or(PropertyType::Other),
+        usage: Usage::parse(&usage).unwrap_or(Usage::SecondaryResidence),
         address: r.get(3)?,
         commune_code: r.get(4)?,
         commune_name: r.get(5)?,
@@ -1368,7 +1368,7 @@ fn account_from_row(r: &Row<'_>) -> rusqlite::Result<Account> {
         id: r.get(0)?,
         name: r.get(1)?,
         institution: r.get(2)?,
-        kind: AccountKind::parse(&kind).unwrap_or(AccountKind::Autre),
+        kind: AccountKind::parse(&kind).unwrap_or(AccountKind::Other),
         currency: r.get(4)?,
         archived: r.get(5)?,
         created_at: r.get(6)?,
@@ -1609,8 +1609,8 @@ mod tests {
         let s = Store::in_memory().unwrap();
         let p = Property {
             account_id: 0,
-            property_type: PropertyType::Appartement,
-            usage: Usage::Locatif,
+            property_type: PropertyType::Apartment,
+            usage: Usage::Rental,
             address: "1 rue de la Paix".into(),
             commune_code: "35238".into(),
             commune_name: "Rennes".into(),
@@ -1627,7 +1627,7 @@ mod tests {
         let created = s.create_property("T2 Rennes", "", &p).unwrap();
         assert_eq!(
             s.get_account(created.account_id).unwrap().kind,
-            AccountKind::Immobilier
+            AccountKind::RealEstate
         );
         assert_eq!(created.loans, p.loans);
         // without market prices: only the purchase point
@@ -1639,7 +1639,7 @@ mod tests {
             level: Level::Commune,
             code: "35238".into(),
             name: "Rennes".into(),
-            housing: HousingType::Appartement,
+            housing: HousingType::Apartment,
             year,
             sales: 500,
             median_m2: median,

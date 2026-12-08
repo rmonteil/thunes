@@ -37,22 +37,22 @@ pub const RATES_AS_OF: &str = "2026-08-01";
 /// (fees entered in the indicators are deducted afterwards).
 pub fn default_assumption(kind: AccountKind) -> Assumption {
     let (r, v) = match kind {
-        AccountKind::CompteCourant | AccountKind::Credit | AccountKind::Autre => (0.0, 0.0),
+        AccountKind::CurrentAccount | AccountKind::Credit | AccountKind::Other => (0.0, 0.0),
         AccountKind::LivretA | AccountKind::Ldds | AccountKind::LivretJeune => (LIVRET_A_RATE, 0.0),
         AccountKind::Lep => (LEP_RATE, 0.0),
         AccountKind::Pel => (0.02, 0.0),
         AccountKind::Cel => (0.0125, 0.0),
-        AccountKind::AutreLivret => (0.01, 0.0),
+        AccountKind::OtherSavingsAccount => (0.01, 0.0),
         AccountKind::Pea => (0.07, 0.16),
         AccountKind::PeaPme => (0.07, 0.20),
         AccountKind::Cto => (0.065, 0.16),
-        AccountKind::AssuranceVie => (0.04, 0.07),
+        AccountKind::LifeInsurance => (0.04, 0.07),
         AccountKind::Per => (0.055, 0.12),
-        AccountKind::EpargneSalariale => (0.055, 0.14),
+        AccountKind::EmployeeSavings => (0.055, 0.14),
         AccountKind::Crypto => (0.12, 0.50),
-        AccountKind::Immobilier => (0.02, 0.06),
+        AccountKind::RealEstate => (0.02, 0.06),
         AccountKind::Scpi => (0.035, 0.08),
-        AccountKind::Metaux => (0.04, 0.15),
+        AccountKind::PreciousMetals => (0.04, 0.15),
     };
     Assumption {
         annual_return: r,
@@ -106,11 +106,11 @@ pub fn assumption_for(kind: AccountKind, scenario: &Scenario) -> Assumption {
 fn market_loading(kind: AccountKind) -> f64 {
     match kind {
         AccountKind::Pea | AccountKind::Cto => 0.9,
-        AccountKind::PeaPme | AccountKind::Per | AccountKind::EpargneSalariale => 0.8,
-        AccountKind::AssuranceVie => 0.7,
+        AccountKind::PeaPme | AccountKind::Per | AccountKind::EmployeeSavings => 0.8,
+        AccountKind::LifeInsurance => 0.7,
         AccountKind::Crypto => 0.5,
         AccountKind::Scpi => 0.3,
-        AccountKind::Immobilier => 0.2,
+        AccountKind::RealEstate => 0.2,
         _ => 0.0,
     }
 }
@@ -162,12 +162,12 @@ pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
                 gain * PFU_2026
             }
         }
-        AccountKind::Cto | AccountKind::Crypto | AccountKind::AutreLivret => gain * PFU_2026,
+        AccountKind::Cto | AccountKind::Crypto | AccountKind::OtherSavingsAccount => gain * PFU_2026,
         AccountKind::Per => per_capital + gain * PFU_2026,
-        AccountKind::EpargneSalariale => gain * PS_2026,
+        AccountKind::EmployeeSavings => gain * PS_2026,
         // Plans opened since 2018: flat tax with levies at 17.2%.
         AccountKind::Pel | AccountKind::Cel => gain * (IR_FLAT + PS_172),
-        AccountKind::AssuranceVie => {
+        AccountKind::LifeInsurance => {
             if e.held_years >= 8.0 {
                 // 7.5% on the share of gains tied to the first €150,000 of premiums,
                 // 12.8% above; €4,600 allowance (€9,200 for a married or PACS couple).
@@ -183,7 +183,7 @@ pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
                 gain * (IR_FLAT + PS_172)
             }
         }
-        AccountKind::Metaux => {
+        AccountKind::PreciousMetals => {
             // Flat tax of 11.5% of the price, or the capital gains regime (36.2%,
             // 5%/year allowance after 2 years) if more favourable.
             let abatement = ((e.held_years.floor() - 2.0) * 0.05).clamp(0.0, 1.0);
@@ -259,7 +259,7 @@ fn yes() -> bool {
     true
 }
 fn default_overflow() -> AccountKind {
-    AccountKind::AssuranceVie
+    AccountKind::LifeInsurance
 }
 
 /// Starting position of an account.
@@ -781,7 +781,7 @@ mod tests {
             per_tmi: 0.11,
             per_deducted: true,
             couple: false,
-            overflow_kind: AccountKind::AssuranceVie,
+            overflow_kind: AccountKind::LifeInsurance,
             usufruct_end_age: DEFAULT_USUFRUCT_END_AGE,
         }
     }
@@ -827,7 +827,7 @@ mod tests {
     #[test]
     fn contributions_and_inflation() {
         let mut s = scenario(5);
-        s.monthly.insert(AccountKind::CompteCourant, 100_00);
+        s.monthly.insert(AccountKind::CurrentAccount, 100_00);
         s.inflation = 0.02;
         s.contribution_growth = 0.10;
         let p = project(&[], &s, 50);
@@ -883,19 +883,19 @@ mod tests {
         );
         // Life insurance after 8 years: 17.2% on everything + 7.5% above €4,600
         let av = t(
-            AccountKind::AssuranceVie,
+            AccountKind::LifeInsurance,
             exit(20_000_00.0, 10_000_00.0, 9.0),
         );
         assert!((av - (1_720_00.0 + 405_00.0)).abs() < 1e-6);
         // Life insurance before 8 years: 12.8% + 17.2%
         let av = t(
-            AccountKind::AssuranceVie,
+            AccountKind::LifeInsurance,
             exit(20_000_00.0, 10_000_00.0, 2.0),
         );
         assert!((av - 3_000_00.0).abs() < 1e-6);
         // Life insurance above €150,000 of premiums: 12.8% on the corresponding share
         let av = t(
-            AccountKind::AssuranceVie,
+            AccountKind::LifeInsurance,
             exit(400_000_00.0, 300_000_00.0, 10.0),
         );
         let gain = 100_000_00.0;
@@ -905,7 +905,7 @@ mod tests {
         assert!((t(AccountKind::Pel, exit(11_000_00.0, 10_000_00.0, 4.0)) - 300_00.0).abs() < 1e-6);
         assert!(
             (t(
-                AccountKind::AutreLivret,
+                AccountKind::OtherSavingsAccount,
                 exit(11_000_00.0, 10_000_00.0, 4.0)
             ) - 314_00.0)
                 .abs()
@@ -918,7 +918,7 @@ mod tests {
         e.per_deducted = false;
         assert!((t(AccountKind::Per, e) - 1_570_00.0).abs() < 1e-6);
         // Gold: flat 11.5% of the price or reduced capital gain, whichever is cheaper
-        let gold = t(AccountKind::Metaux, exit(10_000_00.0, 9_000_00.0, 1.0));
+        let gold = t(AccountKind::PreciousMetals, exit(10_000_00.0, 9_000_00.0, 1.0));
         assert!((gold - 362_00.0).abs() < 1e-6);
         assert_eq!(t(AccountKind::Cto, exit(9_000_00.0, 10_000_00.0, 1.0)), 0.0);
     }
@@ -929,7 +929,7 @@ mod tests {
         // Married or PACS couple: 17.2% on everything + 7.5% above €9,200
         let mut e = exit(20_000_00.0, 10_000_00.0, 9.0);
         e.couple = true;
-        assert!((t(AccountKind::AssuranceVie, e) - (1_720_00.0 + 60_00.0)).abs() < 1e-6);
+        assert!((t(AccountKind::LifeInsurance, e) - (1_720_00.0 + 60_00.0)).abs() < 1e-6);
         // SCPI: €50,000 invested, €60,000 after 6 years; allowances of 6% (income
         // tax) and 1.65% (social levies): 19% × 9,400 + 17.2% × 9,835
         let scpi = t(AccountKind::Scpi, exit(60_000_00.0, 50_000_00.0, 6.0));
@@ -963,7 +963,7 @@ mod tests {
         let mut s = scenario(2);
         s.monthly.insert(AccountKind::LivretA, 1_000_00);
         s.assumptions.insert(
-            AccountKind::AssuranceVie,
+            AccountKind::LifeInsurance,
             Assumption {
                 annual_return: 0.0,
                 volatility: 0.0,
@@ -982,7 +982,7 @@ mod tests {
         let av = p
             .by_kind
             .iter()
-            .find(|k| k.kind == AccountKind::AssuranceVie)
+            .find(|k| k.kind == AccountKind::LifeInsurance)
             .unwrap();
         assert_eq!(av.contributed_cents, 24_000_00 - 2_950_00);
     }
@@ -991,13 +991,13 @@ mod tests {
     fn fees_reduce_returns() {
         let mut s = scenario(10);
         s.assumptions.insert(
-            AccountKind::AssuranceVie,
+            AccountKind::LifeInsurance,
             Assumption {
                 annual_return: 0.04,
                 volatility: 0.0,
             },
         );
-        let mut av = pos(AccountKind::AssuranceVie, 10_000_00);
+        let mut av = pos(AccountKind::LifeInsurance, 10_000_00);
         av.annual_fee = 0.01;
         let p = project(&[av], &s, 10);
         let expected = 10_000_00.0 * 1.03f64.powi(10);
@@ -1009,14 +1009,14 @@ mod tests {
     fn bare_ownership_grows_then_becomes_full() {
         let mut s = scenario(25);
         s.assumptions.insert(
-            AccountKind::Immobilier,
+            AccountKind::RealEstate,
             Assumption {
                 annual_return: 0.0,
                 volatility: 0.0,
             },
         );
-        s.monthly.insert(AccountKind::Immobilier, 0);
-        let mut house = pos(AccountKind::Immobilier, 120_000_00); // 30% of €400,000
+        s.monthly.insert(AccountKind::RealEstate, 0);
+        let mut house = pos(AccountKind::RealEstate, 120_000_00); // 30% of €400,000
         let mut by_year = vec![0.30; 26];
         for (y, v) in by_year.iter_mut().enumerate() {
             if y >= 3 {
@@ -1031,7 +1031,7 @@ mod tests {
             after_reunion: 0.5,
             usufructuary_age: Some(68.7),
         });
-        let other = pos(AccountKind::Immobilier, 100_000_00);
+        let other = pos(AccountKind::RealEstate, 100_000_00);
         let pr = project(&[house, other], &s, 50);
         let at = |y: usize| pr.years[y].expected_nominal;
         assert_eq!(at(0), 220_000_00);
@@ -1045,14 +1045,14 @@ mod tests {
         assert_eq!(
             pr.by_kind
                 .iter()
-                .filter(|k| k.kind == AccountKind::Immobilier)
+                .filter(|k| k.kind == AccountKind::RealEstate)
                 .count(),
             1
         );
         let real_estate = pr
             .by_kind
             .iter()
-            .find(|k| k.kind == AccountKind::Immobilier)
+            .find(|k| k.kind == AccountKind::RealEstate)
             .unwrap();
         assert_eq!(real_estate.median_cents, 300_000_00);
         assert_eq!(real_estate.tax_cents, 0);
@@ -1064,7 +1064,7 @@ mod tests {
     }
 
     fn pr_pos() -> Position {
-        let mut p = pos(AccountKind::Immobilier, 120_000_00);
+        let mut p = pos(AccountKind::RealEstate, 120_000_00);
         let by_year: Vec<f64> = (0..=25)
             .map(|y| if y >= 13 { 0.40 } else { 0.30 })
             .collect();
@@ -1080,13 +1080,13 @@ mod tests {
     fn property_loan_is_repaid_over_time() {
         let mut s = scenario(2);
         s.assumptions.insert(
-            AccountKind::Immobilier,
+            AccountKind::RealEstate,
             Assumption {
                 annual_return: 0.0,
                 volatility: 0.0,
             },
         );
-        let mut home = pos(AccountKind::Immobilier, 300_000_00);
+        let mut home = pos(AccountKind::RealEstate, 300_000_00);
         home.debt_by_year = vec![200_000_00, 190_000_00, 180_000_00];
         let p = project(&[home], &s, 10);
         assert_eq!(p.years[0].nominal[2], 100_000_00);
@@ -1132,12 +1132,12 @@ mod tests {
         let mut s = scenario(10);
         s.monthly.insert(AccountKind::Lep, 500_00);
         s.goal_cents = Some(30_000_00);
-        let p = project(&[pos(AccountKind::CompteCourant, 10_000_00)], &s, 100);
+        let p = project(&[pos(AccountKind::CurrentAccount, 10_000_00)], &s, 100);
         assert_eq!(p.goal_probability, Some(1.0));
         // 10,000 + 6,000/year (+ interest): €30,000 exceeded during the 4th year
         assert_eq!(p.goal_year, Some(4));
         s.goal_cents = Some(1_000_000_00);
-        let p = project(&[pos(AccountKind::CompteCourant, 10_000_00)], &s, 100);
+        let p = project(&[pos(AccountKind::CurrentAccount, 10_000_00)], &s, 100);
         assert_eq!((p.goal_probability, p.goal_year), (Some(0.0), None));
     }
 }

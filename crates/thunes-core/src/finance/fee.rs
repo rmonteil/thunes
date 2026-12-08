@@ -103,7 +103,7 @@ const INSTITUTIONS: &[Institution] = &[
                 ),
             ),
             (
-                AccountKind::AssuranceVie,
+                AccountKind::LifeInsurance,
                 t(
                     0.0075,
                     "Bourso Vie : environ 0,75 %/an de frais de gestion (fonds euros et unités de compte), plus les frais propres à chaque unité de compte (0,1 à 0,4 % pour un ETF, 1 à 2 % pour un fonds actif).",
@@ -122,7 +122,7 @@ const INSTITUTIONS: &[Institution] = &[
         name: "Yomoni",
         aliases: &["yomoni"],
         tariffs: &[
-            (AccountKind::AssuranceVie, all_in(0.016, YOMONI)),
+            (AccountKind::LifeInsurance, all_in(0.016, YOMONI)),
             (AccountKind::Per, all_in(0.016, YOMONI)),
             (
                 AccountKind::Pea,
@@ -162,12 +162,12 @@ pub fn typical(institution_name: &str, kind: AccountKind) -> Option<(&'static st
 pub fn default_fee(kind: AccountKind) -> f64 {
     match kind {
         // Management fees on unit-linked funds ~0.5 to 1 % + the funds' fees.
-        AccountKind::AssuranceVie => 0.0075,
+        AccountKind::LifeInsurance => 0.0075,
         AccountKind::Per => 0.008,
         // Online broker without custody fees, invested in ETFs (ongoing charges 0.2 to 0.4 %).
         AccountKind::Pea | AccountKind::PeaPme | AccountKind::Cto => 0.003,
         // Employee savings funds: average ongoing charges of FCPEs.
-        AccountKind::EpargneSalariale => 0.006,
+        AccountKind::EmployeeSavings => 0.006,
         _ => 0.0,
     }
 }

@@ -39,50 +39,60 @@ pub(super) const SCHEMA: &str = r#"
 #[serde(rename_all = "snake_case")]
 pub enum DocKind {
     /// Terms and conditions, membership form, amendment…
-    Contrat,
+    #[serde(rename = "contrat")]
+    Contract,
     /// Account statement or annual statement of position.
-    Releve,
+    #[serde(rename = "releve")]
+    Statement,
     /// Loan offer, amortization table, borrower insurance.
-    Pret,
+    #[serde(rename = "pret")]
+    Loan,
     /// Notarial deed: purchase, donation, marriage contract, PACS.
-    Acte,
-    Testament,
-    AvisImpot,
+    #[serde(rename = "acte")]
+    Deed,
+    #[serde(rename = "testament")]
+    Will,
+    #[serde(rename = "avis_impot")]
+    TaxNotice,
     /// Family record book (livret de famille), ID document, carte vitale.
-    Identite,
+    #[serde(rename = "identite")]
+    Identity,
     /// Funeral plan, provident insurance, home insurance.
-    Assurance,
-    Facture,
+    #[serde(rename = "assurance")]
+    Insurance,
+    #[serde(rename = "facture")]
+    Invoice,
     #[default]
-    Autre,
+    #[serde(rename = "autre")]
+    Other,
 }
 
 impl DocKind {
     pub const ALL: [Self; 10] = [
-        Self::Contrat,
-        Self::Releve,
-        Self::Pret,
-        Self::Acte,
-        Self::Testament,
-        Self::AvisImpot,
-        Self::Identite,
-        Self::Assurance,
-        Self::Facture,
-        Self::Autre,
+        Self::Contract,
+        Self::Statement,
+        Self::Loan,
+        Self::Deed,
+        Self::Will,
+        Self::TaxNotice,
+        Self::Identity,
+        Self::Insurance,
+        Self::Invoice,
+        Self::Other,
     ];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Contrat => "contrat",
-            Self::Releve => "releve",
-            Self::Pret => "pret",
-            Self::Acte => "acte",
-            Self::Testament => "testament",
-            Self::AvisImpot => "avis_impot",
-            Self::Identite => "identite",
-            Self::Assurance => "assurance",
-            Self::Facture => "facture",
-            Self::Autre => "autre",
+            Self::Contract => "contrat",
+            Self::Statement => "releve",
+            Self::Loan => "pret",
+            Self::Deed => "acte",
+            Self::Will => "testament",
+            Self::TaxNotice => "avis_impot",
+            Self::Identity => "identite",
+            Self::Insurance => "assurance",
+            Self::Invoice => "facture",
+            Self::Other => "autre",
         }
     }
 
@@ -95,16 +105,16 @@ impl DocKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Contrat => "Contrat",
-            Self::Releve => "Relevé",
-            Self::Pret => "Prêt",
-            Self::Acte => "Acte notarié",
-            Self::Testament => "Testament",
-            Self::AvisImpot => "Avis d'impôt",
-            Self::Identite => "Papiers de famille",
-            Self::Assurance => "Assurance",
-            Self::Facture => "Facture",
-            Self::Autre => "Autre",
+            Self::Contract => "Contrat",
+            Self::Statement => "Relevé",
+            Self::Loan => "Prêt",
+            Self::Deed => "Acte notarié",
+            Self::Will => "Testament",
+            Self::TaxNotice => "Avis d'impôt",
+            Self::Identity => "Papiers de famille",
+            Self::Insurance => "Assurance",
+            Self::Invoice => "Facture",
+            Self::Other => "Autre",
         }
     }
 
@@ -113,9 +123,9 @@ impl DocKind {
         let n = file_name.to_lowercase();
         let has = |w: &[&str]| w.iter().any(|x| n.contains(x));
         if has(&["testament"]) {
-            Self::Testament
+            Self::Will
         } else if has(&["avis", "impot", "impôt"]) {
-            Self::AvisImpot
+            Self::TaxNotice
         } else if has(&[
             "pret",
             "prêt",
@@ -124,11 +134,11 @@ impl DocKind {
             "credit",
             "crédit",
         ]) {
-            Self::Pret
+            Self::Loan
         } else if has(&["acte", "notaire", "notari", "donation", "mariage", "pacs"]) {
-            Self::Acte
+            Self::Deed
         } else if has(&["releve", "relevé", "situation"]) {
-            Self::Releve
+            Self::Statement
         } else if has(&[
             "contrat",
             "conditions",
@@ -137,7 +147,7 @@ impl DocKind {
             "avenant",
             "clause",
         ]) {
-            Self::Contrat
+            Self::Contract
         } else if has(&[
             "livret de famille",
             "livret_famille",
@@ -146,7 +156,7 @@ impl DocKind {
             "passeport",
             "cni",
         ]) {
-            Self::Identite
+            Self::Identity
         } else if has(&[
             "obseques",
             "obsèques",
@@ -154,11 +164,11 @@ impl DocKind {
             "prévoyance",
             "assurance",
         ]) {
-            Self::Assurance
+            Self::Insurance
         } else if has(&["facture"]) {
-            Self::Facture
+            Self::Invoice
         } else {
-            Self::Autre
+            Self::Other
         }
     }
 }
@@ -416,7 +426,7 @@ mod tests {
         s.create_account(&NewAccount {
             name: "Contrat Linxea".into(),
             institution: "Spirica".into(),
-            kind: AccountKind::AssuranceVie,
+            kind: AccountKind::LifeInsurance,
         })
         .unwrap()
         .id
@@ -436,7 +446,7 @@ mod tests {
         let d = s.add_document(&new, b"%PDF-1.4 bonjour").unwrap();
         assert_eq!(d.file_name, "Offre_de_pret 2021.pdf");
         assert_eq!(d.title, "Offre de pret 2021");
-        assert_eq!(d.kind, DocKind::Pret);
+        assert_eq!(d.kind, DocKind::Loan);
         assert_eq!(d.mime, "application/pdf");
         assert!(d.in_dossier);
         assert_eq!(s.document_content(d.id).unwrap(), b"%PDF-1.4 bonjour");
@@ -450,14 +460,14 @@ mod tests {
                 &DocumentEdit {
                     account_id: None,
                     title: "Testament olographe".into(),
-                    kind: DocKind::Testament,
+                    kind: DocKind::Will,
                     doc_date: Some("2024-03-02".into()),
                     note: "Original chez Me Durand".into(),
                     in_dossier: false,
                 },
             )
             .unwrap();
-        assert_eq!(e.kind, DocKind::Testament);
+        assert_eq!(e.kind, DocKind::Will);
         assert_eq!(e.doc_date.as_deref(), Some("2024-03-02"));
         assert!(!e.in_dossier);
         assert!(
@@ -468,7 +478,7 @@ mod tests {
                     ..DocumentEdit {
                         account_id: None,
                         title: String::new(),
-                        kind: DocKind::Autre,
+                        kind: DocKind::Other,
                         doc_date: None,
                         note: String::new(),
                         in_dossier: true
@@ -516,9 +526,9 @@ mod tests {
 
     #[test]
     fn guesses_kind_and_safe_names() {
-        assert_eq!(DocKind::guess("avis_impot_2025.pdf"), DocKind::AvisImpot);
-        assert_eq!(DocKind::guess("Conditions générales.pdf"), DocKind::Contrat);
-        assert_eq!(DocKind::guess("photo.jpg"), DocKind::Autre);
+        assert_eq!(DocKind::guess("avis_impot_2025.pdf"), DocKind::TaxNotice);
+        assert_eq!(DocKind::guess("Conditions générales.pdf"), DocKind::Contract);
+        assert_eq!(DocKind::guess("photo.jpg"), DocKind::Other);
         assert_eq!(safe_file_name("/etc/../.passwd"), "passwd");
         assert_eq!(safe_file_name(""), "document");
     }

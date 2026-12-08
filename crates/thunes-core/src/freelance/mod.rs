@@ -42,7 +42,8 @@ pub const PASS_CENTS: Cents = crate::salary::PASS_2026_CENTS;
 #[serde(rename_all = "snake_case")]
 pub enum Regime {
     /// Micro-entreprise: sale of goods, catering, accommodation (BIC).
-    MicroVente,
+    #[serde(rename = "micro_vente")]
+    MicroSales,
     /// Micro-entreprise: commercial or craft services (BIC).
     MicroServices,
     /// Micro-entreprise: liberal profession (BNC), affiliated with the self-employed social security scheme.
@@ -51,31 +52,32 @@ pub enum Regime {
     /// Micro-entreprise: regulated liberal profession affiliated with the Cipav.
     MicroCipav,
     /// Entreprise individuelle under the real regime (BIC or BNC, déclaration contrôlée).
-    Reel,
+    #[serde(rename = "reel")]
+    Real,
 }
 
 impl Regime {
     pub fn is_micro(self) -> bool {
-        self != Regime::Reel
+        self != Regime::Real
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Regime::MicroVente => "micro_vente",
+            Regime::MicroSales => "micro_vente",
             Regime::MicroServices => "micro_services",
             Regime::MicroBnc => "micro_bnc",
             Regime::MicroCipav => "micro_cipav",
-            Regime::Reel => "reel",
+            Regime::Real => "reel",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
-            "micro_vente" => Regime::MicroVente,
+            "micro_vente" => Regime::MicroSales,
             "micro_services" => Regime::MicroServices,
             "micro_bnc" => Regime::MicroBnc,
             "micro_cipav" => Regime::MicroCipav,
-            "reel" => Regime::Reel,
+            "reel" => Regime::Real,
             _ => return None,
         })
     }
@@ -84,7 +86,7 @@ impl Regime {
     /// of collection (URSSAF scales; 2026: décret n° 2025-943).
     pub fn social_rate(self, year: i32) -> f64 {
         match self {
-            Regime::MicroVente => {
+            Regime::MicroSales => {
                 if year <= 2022 {
                     0.128
                 } else {
@@ -111,7 +113,7 @@ impl Regime {
                     0.232
                 }
             }
-            Regime::Reel => 0.0,
+            Regime::Real => 0.0,
         }
     }
 
@@ -119,7 +121,7 @@ impl Regime {
     /// craftsman, 0.2 % liberal profession.
     pub fn cfp_rate(self, artisan: bool) -> f64 {
         match self {
-            Regime::MicroVente | Regime::MicroServices => {
+            Regime::MicroSales | Regime::MicroServices => {
                 if artisan {
                     0.003
                 } else {
@@ -127,36 +129,36 @@ impl Regime {
                 }
             }
             Regime::MicroBnc | Regime::MicroCipav => 0.002,
-            Regime::Reel => 0.0,
+            Regime::Real => 0.0,
         }
     }
 
     /// Versement libératoire of income tax (optional).
     pub fn liberatoire_rate(self) -> f64 {
         match self {
-            Regime::MicroVente => 0.01,
+            Regime::MicroSales => 0.01,
             Regime::MicroServices => 0.017,
             Regime::MicroBnc | Regime::MicroCipav => 0.022,
-            Regime::Reel => 0.0,
+            Regime::Real => 0.0,
         }
     }
 
     /// Flat-rate allowance for expenses (income tax, micro regime).
     pub fn allowance(self) -> f64 {
         match self {
-            Regime::MicroVente => 0.71,
+            Regime::MicroSales => 0.71,
             Regime::MicroServices => 0.50,
             Regime::MicroBnc | Regime::MicroCipav => 0.34,
-            Regime::Reel => 0.0,
+            Regime::Real => 0.0,
         }
     }
 
     /// Revenue ceiling of the micro regime (2026-2028).
     pub fn ca_cap_cents(self) -> Option<Cents> {
         match self {
-            Regime::MicroVente => Some(203_100_00),
+            Regime::MicroSales => Some(203_100_00),
             Regime::MicroServices | Regime::MicroBnc | Regime::MicroCipav => Some(83_600_00),
-            Regime::Reel => None,
+            Regime::Real => None,
         }
     }
 
@@ -172,7 +174,7 @@ impl Regime {
     /// (BOI-TVA-DECLA-40-10-10-20260701). Checked on 05/12/2026.
     pub fn vat_thresholds_cents(self) -> (Cents, Cents) {
         match self {
-            Regime::MicroVente => (85_000_00, 93_500_00),
+            Regime::MicroSales => (85_000_00, 93_500_00),
             _ => (37_500_00, 41_250_00),
         }
     }
@@ -302,9 +304,12 @@ fn manual() -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InvoiceStatus {
-    Payee,
-    EnAttente,
-    EnRetard,
+    #[serde(rename = "payee")]
+    Paid,
+    #[serde(rename = "en_attente")]
+    Pending,
+    #[serde(rename = "en_retard")]
+    Late,
 }
 
 impl Invoice {
@@ -321,11 +326,11 @@ impl Invoice {
 
     pub fn status(&self, today: NaiveDate) -> InvoiceStatus {
         if self.paid_on.is_some() {
-            InvoiceStatus::Payee
+            InvoiceStatus::Paid
         } else if self.due().is_some_and(|d| d < today) {
-            InvoiceStatus::EnRetard
+            InvoiceStatus::Late
         } else {
-            InvoiceStatus::EnAttente
+            InvoiceStatus::Pending
         }
     }
 
@@ -876,7 +881,7 @@ pub fn report(
         let unpaid: Vec<&&Invoice> = inv.iter().filter(|i| i.paid_on.is_none()).collect();
         let overdue = unpaid
             .iter()
-            .filter(|i| i.status(today) == InvoiceStatus::EnRetard)
+            .filter(|i| i.status(today) == InvoiceStatus::Late)
             .count() as u32;
         let madelin =
             (!a.regime.is_micro()).then(|| madelin_ceiling(taxable(a, projected, year).1));
@@ -911,7 +916,7 @@ pub fn report(
         if overdue > 0 {
             let amount: Cents = unpaid
                 .iter()
-                .filter(|i| i.status(today) == InvoiceStatus::EnRetard)
+                .filter(|i| i.status(today) == InvoiceStatus::Late)
                 .map(|i| i.ttc_cents())
                 .sum();
             alerts.push(Alert {
@@ -1003,7 +1008,7 @@ fn total_and_services(group: &[&Sums], f: impl Fn(&Sums) -> Cents) -> (Cents, Ce
     let total = group.iter().map(|s| f(s)).sum();
     let services = group
         .iter()
-        .filter(|s| s.regime != Regime::MicroVente)
+        .filter(|s| s.regime != Regime::MicroSales)
         .map(|s| f(s))
         .sum();
     (total, services)
@@ -1048,7 +1053,7 @@ fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
             .filter(|s| s.regime.is_micro())
             .collect();
         if !micro.is_empty() {
-            let has_sales = micro.iter().any(|s| s.regime == Regime::MicroVente);
+            let has_sales = micro.iter().any(|s| s.regime == Regime::MicroSales);
             let prorata = micro.iter().map(|s| s.prorata).fold(0.0, f64::max);
             let caps = (c(203_100_00f64 * prorata), c(83_600_00f64 * prorata));
             let name = names(&micro);
@@ -1080,11 +1085,11 @@ fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
         let free: Vec<&Sums> = all.iter().copied().filter(|s| !s.vat_liable).collect();
         let name = names(&free);
         let id = Some(free[0].activity_id);
-        let has_sales = all.iter().any(|s| s.regime == Regime::MicroVente);
+        let has_sales = all.iter().any(|s| s.regime == Regime::MicroSales);
         let prorata = all.iter().map(|s| s.prorata).fold(0.0, f64::max);
         let prev_prorata = all.iter().map(|s| s.prev_prorata).fold(0.0, f64::max);
         let (sales, services) = (
-            Regime::MicroVente.vat_thresholds_cents(),
+            Regime::MicroSales.vat_thresholds_cents(),
             Regime::MicroBnc.vat_thresholds_cents(),
         );
         let base = (c(sales.0 as f64 * prorata), c(services.0 as f64 * prorata));

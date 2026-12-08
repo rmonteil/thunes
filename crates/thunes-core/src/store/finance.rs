@@ -97,9 +97,9 @@ mod tests {
             id: "a".into(),
             person_id: Some(1),
             label: "Salaire".into(),
-            kind: IncomeKind::Salaire,
+            kind: IncomeKind::Salary,
             amount_cents: 3_000_00,
-            frequency: Frequency::Mensuel,
+            frequency: Frequency::Monthly,
             from_payslips: false,
             from_invoices: false,
         });

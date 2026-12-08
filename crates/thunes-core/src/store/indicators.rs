@@ -146,11 +146,11 @@ fn withholding_monthly(
             .filter(|l| {
                 matches!(
                     l.kind,
-                    IncomeKind::Salaire
-                        | IncomeKind::Prime
-                        | IncomeKind::TreiziemeMois
+                    IncomeKind::Salary
+                        | IncomeKind::Bonus
+                        | IncomeKind::ThirteenthMonth
                         | IncomeKind::Pension
-                        | IncomeKind::Independant
+                        | IncomeKind::SelfEmployed
                 )
             })
             .filter(|l| match l.person_id {

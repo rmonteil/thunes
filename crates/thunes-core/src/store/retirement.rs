@@ -47,7 +47,7 @@ pub fn budget_pension(
         .filter(|l| l.kind == IncomeKind::Pension)
         .filter(|l| {
             l.person_id == Some(person.id)
-                || (l.person_id.is_none() && person.relation == Relation::Moi)
+                || (l.person_id.is_none() && person.relation == Relation::Me)
         })
         .map(|l| l.frequency.monthly(l.amount_cents))
         .sum();
@@ -56,7 +56,7 @@ pub fn budget_pension(
 
 fn should_ask_retired(rec: &Record, person: &Person, today: NaiveDate) -> bool {
     !rec.status_confirmed
-        && rec.status == retirement::Status::Salarie
+        && rec.status == retirement::Status::Employee
         && person
             .age_at(today)
             .is_some_and(|a| a >= ASK_RETIRED_FROM_AGE)
@@ -128,7 +128,7 @@ impl Store {
         } else if let Some(i) = profile.incomes.iter().position(is_his) {
             let keep = profile.incomes[i].id.clone();
             profile.incomes[i].amount_cents = monthly_cents;
-            profile.incomes[i].frequency = Frequency::Mensuel;
+            profile.incomes[i].frequency = Frequency::Monthly;
             // Only one line is authoritative: the person's other lines are removed.
             profile.incomes.retain(|l| !is_his(l) || l.id == keep);
         } else {
@@ -138,7 +138,7 @@ impl Store {
                 label: format!("Pension de retraite de {}", person.name),
                 kind: IncomeKind::Pension,
                 amount_cents: monthly_cents,
-                frequency: Frequency::Mensuel,
+                frequency: Frequency::Monthly,
                 from_payslips: false,
                 from_invoices: false,
             });
@@ -188,15 +188,15 @@ impl Store {
         let budget: f64 = profile
             .incomes
             .iter()
-            .filter(|l| l.kind == IncomeKind::Salaire && l.person_id == Some(person.id))
+            .filter(|l| l.kind == IncomeKind::Salary && l.person_id == Some(person.id))
             .map(|l| l.frequency.monthly(l.amount_cents))
             .sum();
         let persons = self.list_persons()?;
         // Household children, when the person is one of their parents (me or spouse).
-        let children = if matches!(person.relation, Relation::Moi | Relation::Conjoint) {
+        let children = if matches!(person.relation, Relation::Me | Relation::Spouse) {
             persons
                 .iter()
-                .filter(|p| p.relation == Relation::Enfant)
+                .filter(|p| p.relation == Relation::Child)
                 .count() as u32
         } else {
             0
@@ -230,7 +230,7 @@ impl Store {
                 continue;
             }
             if p.age_at(today).is_none()
-                && !matches!(p.relation, Relation::Moi | Relation::Conjoint)
+                && !matches!(p.relation, Relation::Me | Relation::Spouse)
             {
                 continue;
             }
@@ -311,7 +311,7 @@ mod tests {
     fn retiree_recognized_and_pension_entered_once() {
         let s = Store::in_memory().unwrap();
         let today = d(2026, 12, 5);
-        let jean = person(&s, "Jean", Relation::Conjoint, d(1952, 3, 1));
+        let jean = person(&s, "Jean", Relation::Spouse, d(1952, 3, 1));
         let row = |s: &Store| s.retirement_overview(&[jean.id], today).unwrap().remove(0);
         // Aged 74, nothing entered: ask instead of assuming an employee.
         assert!(row(&s).ask_retired);
@@ -319,7 +319,7 @@ mod tests {
         // "Oui, je suis retraité" (yes, I'm retired), then the amount: it goes into the budget.
         let rec = Record {
             person_id: jean.id,
-            status: retirement::Status::Retraite,
+            status: retirement::Status::Retired,
             status_confirmed: true,
             current_pension_cents: Some(1_500_00),
             ..Record::default()
@@ -340,7 +340,7 @@ mod tests {
                 lines[0].amount_cents,
                 lines[0].frequency
             ),
-            (Some(jean.id), 1_970_00, Frequency::Mensuel)
+            (Some(jean.id), 1_970_00, Frequency::Monthly)
         );
         let r = row(&s);
         assert_eq!(r.budget_pension_cents, Some(1_970_00));

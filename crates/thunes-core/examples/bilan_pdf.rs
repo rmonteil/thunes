@@ -13,10 +13,10 @@ fn main() -> thunes_core::Result<()> {
     let password = args.next().expect("password");
     let out = args.next().expect("PDF file");
     let audience = match args.next().as_deref() {
-        Some("banque") => Audience::Banque,
-        Some("notaire") => Audience::Notaire,
-        Some("moi") => Audience::Moi,
-        _ => Audience::Conseiller,
+        Some("banque") => Audience::Bank,
+        Some("notaire") => Audience::Notary,
+        Some("moi") => Audience::Me,
+        _ => Audience::Advisor,
     };
     let s = Store::open(&VaultPaths::in_dir(std::path::Path::new(&dir)), &password)?;
     let today = Local::now().date_naive();

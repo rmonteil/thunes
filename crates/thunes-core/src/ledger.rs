@@ -26,17 +26,17 @@ use crate::store::OperationRow;
 pub fn category_key(c: &OpCategory) -> String {
     let kind = |v: serde_json::Value| v.as_str().unwrap_or("autre").to_owned();
     match c {
-        OpCategory::Revenu(k) => format!(
+        OpCategory::Income(k) => format!(
             "revenu:{}",
             kind(serde_json::to_value(k).unwrap_or_default())
         ),
-        OpCategory::Depense(k) => format!(
+        OpCategory::Expense(k) => format!(
             "depense:{}",
             kind(serde_json::to_value(k).unwrap_or_default())
         ),
-        OpCategory::Epargne => "epargne".into(),
-        OpCategory::Interne => "interne".into(),
-        OpCategory::Inconnu => "inconnu".into(),
+        OpCategory::Savings => "epargne".into(),
+        OpCategory::Internal => "interne".into(),
+        OpCategory::Unknown => "inconnu".into(),
     }
 }
 
@@ -46,14 +46,14 @@ pub fn parse_category_key(key: &str) -> Option<OpCategory> {
     match key.split_once(':') {
         Some(("revenu", k)) => serde_json::from_value::<IncomeKind>(quoted(k))
             .ok()
-            .map(OpCategory::Revenu),
+            .map(OpCategory::Income),
         Some(("depense", k)) => serde_json::from_value::<ExpenseKind>(quoted(k))
             .ok()
-            .map(OpCategory::Depense),
+            .map(OpCategory::Expense),
         _ => match key {
-            "epargne" => Some(OpCategory::Epargne),
-            "interne" => Some(OpCategory::Interne),
-            "inconnu" => Some(OpCategory::Inconnu),
+            "epargne" => Some(OpCategory::Savings),
+            "interne" => Some(OpCategory::Internal),
+            "inconnu" => Some(OpCategory::Unknown),
             _ => None,
         },
     }
@@ -63,7 +63,8 @@ pub fn parse_category_key(key: &str) -> Option<OpCategory> {
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
     #[default]
-    Tout,
+    #[serde(rename = "tout")]
+    All,
     Credits,
     Debits,
 }
@@ -266,12 +267,12 @@ fn months_between(a: NaiveDate, b: NaiveDate) -> Vec<String> {
 /// Flows of a transaction: (income, expense, savings), in cents.
 fn flows(c: &OpCategory, amount: Cents) -> (Cents, Cents, Cents) {
     match c {
-        OpCategory::Interne => (0, 0, 0),
-        OpCategory::Epargne => (0, 0, -amount),
-        OpCategory::Revenu(_) => (amount, 0, 0),
-        OpCategory::Depense(_) => (0, -amount, 0),
-        OpCategory::Inconnu if amount < 0 => (0, -amount, 0),
-        OpCategory::Inconnu => (amount, 0, 0),
+        OpCategory::Internal => (0, 0, 0),
+        OpCategory::Savings => (0, 0, -amount),
+        OpCategory::Income(_) => (amount, 0, 0),
+        OpCategory::Expense(_) => (0, -amount, 0),
+        OpCategory::Unknown if amount < 0 => (0, -amount, 0),
+        OpCategory::Unknown => (amount, 0, 0),
     }
 }
 
@@ -303,7 +304,7 @@ pub fn categorize_all(rows: &[OperationRow], rules: &[Rule]) -> Vec<OpCategory> 
         .map(|p| {
             p.iter()
                 .max_by_key(|(a, _)| a.abs())
-                .map_or(OpCategory::Inconnu, |(_, c)| *c)
+                .map_or(OpCategory::Unknown, |(_, c)| *c)
         })
         .collect()
 }
@@ -366,7 +367,7 @@ pub fn categorize_pieces_custom(rows: &[OperationRow], rules: &[Rule]) -> Vec<Ve
 fn pieces_key(pieces: &[Piece]) -> String {
     match pieces {
         [one] => piece_key(one),
-        [] => category_key(&OpCategory::Inconnu),
+        [] => category_key(&OpCategory::Unknown),
         _ => SPLIT_KEY.into(),
     }
 }
@@ -462,9 +463,9 @@ pub fn overview(
                 (wanted.is_empty()
                     || wanted.contains(category_key(c).as_str())
                     || cu.is_some_and(|id| wanted.contains(custom_key(id).as_str())))
-                    && (!f.uncategorized || *c == OpCategory::Inconnu)
+                    && (!f.uncategorized || *c == OpCategory::Unknown)
                     && (f.include_internal
-                        || *c != OpCategory::Interne
+                        || *c != OpCategory::Internal
                         || wanted.contains("interne"))
             })
             .copied()
@@ -483,7 +484,7 @@ pub fn overview(
                 && f.min_cents.is_none_or(|m| r.amount_cents.abs() >= m)
                 && f.max_cents.is_none_or(|m| r.amount_cents.abs() <= m)
                 && match f.direction {
-                    Direction::Tout => true,
+                    Direction::All => true,
                     Direction::Credits => r.amount_cents > 0,
                     Direction::Debits => r.amount_cents < 0,
                 }
@@ -510,7 +511,7 @@ pub fn overview(
             let (i, e, _) = flows(&c, part(r, a));
             inc += i;
             exp += e;
-            if c != OpCategory::Interne {
+            if c != OpCategory::Internal {
                 tot += part(r, a);
             }
         }
@@ -569,14 +570,14 @@ pub fn overview(
             o.income_cents += inc;
             o.expense_cents += exp;
             o.savings_cents += sav;
-            if matches!(c, OpCategory::Inconnu) {
+            if matches!(c, OpCategory::Unknown) {
                 unknown_expense += exp;
                 if inc > 0 {
                     o.unknown_income_cents += inc;
                     unknown_income = true;
                 }
             }
-            if matches!(c, OpCategory::Depense(_)) && exp < 0 {
+            if matches!(c, OpCategory::Expense(_)) && exp < 0 {
                 o.refunds_cents -= exp;
             }
             let m = months
@@ -600,7 +601,7 @@ pub fn overview(
                 e.0 += part(r, a);
                 e.1 += 1;
             }
-            if a < 0 && !matches!(c, OpCategory::Interne) {
+            if a < 0 && !matches!(c, OpCategory::Internal) {
                 cp_amount += part(r, a);
             }
         }
@@ -684,7 +685,7 @@ pub fn overview(
             r.amount_cents < 0
                 && ps
                     .iter()
-                    .any(|(_, c, _)| !matches!(c, OpCategory::Interne | OpCategory::Epargne))
+                    .any(|(_, c, _)| !matches!(c, OpCategory::Internal | OpCategory::Savings))
         })
         .collect();
     largest.sort_by_key(|(r, _)| r.amount_cents);
@@ -741,7 +742,7 @@ fn ledger_op(r: &OperationRow, ps: &[Piece], cat: &Categorizer) -> LedgerOp {
         split_by_rule: ps.len() > 1 && r.splits.is_empty(),
         refund: ps
             .iter()
-            .any(|(a, c, _)| *a > 0 && matches!(c, OpCategory::Depense(_))),
+            .any(|(a, c, _)| *a > 0 && matches!(c, OpCategory::Expense(_))),
         parts,
     }
 }
@@ -884,7 +885,7 @@ pub fn rule_preview(
         }
         if manual {
             p.manual += 1;
-        } else if after[i] != target && after[i] != category_key(&OpCategory::Interne) {
+        } else if after[i] != target && after[i] != category_key(&OpCategory::Internal) {
             p.other_rule += 1;
         }
         if p.samples.len() < SAMPLES {
@@ -946,16 +947,16 @@ mod tests {
     #[test]
     fn keys_roundtrip() {
         for c in [
-            OpCategory::Depense(ExpenseKind::Alimentation),
-            OpCategory::Revenu(IncomeKind::Salaire),
-            OpCategory::Epargne,
-            OpCategory::Interne,
-            OpCategory::Inconnu,
+            OpCategory::Expense(ExpenseKind::Groceries),
+            OpCategory::Income(IncomeKind::Salary),
+            OpCategory::Savings,
+            OpCategory::Internal,
+            OpCategory::Unknown,
         ] {
             assert_eq!(parse_category_key(&category_key(&c)), Some(c));
         }
         assert_eq!(
-            category_key(&OpCategory::Depense(ExpenseKind::CreditImmo)),
+            category_key(&OpCategory::Expense(ExpenseKind::Mortgage)),
             "depense:credit_immo"
         );
         assert_eq!(parse_category_key("depense:nimporte"), None);
@@ -964,15 +965,15 @@ mod tests {
     #[test]
     fn each_operation_names_the_rule_that_classes_it() {
         let allowed: HashMap<i64, f64> = [(1, 1.0), (2, 1.0)].into();
-        let groceries = OpCategory::Depense(ExpenseKind::Alimentation);
+        let groceries = OpCategory::Expense(ExpenseKind::Groceries);
         let mut rs = rows();
         rs[2].category = None;
         rs.push(OperationRow {
-            category: Some(OpCategory::Depense(ExpenseKind::Loisirs)),
+            category: Some(OpCategory::Expense(ExpenseKind::Leisure)),
             ..row(8, 1, "2026-12-02", "CB CARREFOUR CITY", -500)
         });
         let rules = vec![
-            Rule::contains("LOYER", OpCategory::Depense(ExpenseKind::Logement)),
+            Rule::contains("LOYER", OpCategory::Expense(ExpenseKind::Housing)),
             Rule::contains("CARREFOUR", groceries),
             // Transfers between one's accounts win over this rule.
             Rule::contains("LIVRET", groceries),
@@ -1095,7 +1096,7 @@ mod tests {
         assert!(health_refund.refund);
 
         // Classified by hand as Restaurants: it leaves income and reduces the expense.
-        rs[8].category = Some(OpCategory::Depense(ExpenseKind::Restaurants));
+        rs[8].category = Some(OpCategory::Expense(ExpenseKind::Restaurants));
         let r = overview(&rs, &[], &allowed, &Filter::default());
         assert_eq!(r.unknown_income_cents, 0);
         assert_eq!(r.refunds_cents, 4500);
@@ -1113,8 +1114,8 @@ mod tests {
     #[test]
     fn custom_categories_show_under_their_parent() {
         use crate::finance::split::{RuleShare, SplitPart};
-        let children = OpCategory::Depense(ExpenseKind::Enfants);
-        let groceries = OpCategory::Depense(ExpenseKind::Alimentation);
+        let children = OpCategory::Expense(ExpenseKind::Children);
+        let groceries = OpCategory::Expense(ExpenseKind::Groceries);
         let allowed: HashMap<i64, f64> = [(1, 1.0), (2, 1.0)].into();
         let mut rs = rows();
         rs.push(row(8, 1, "2026-10-10", "PRLV CANTINE", -8000));
@@ -1195,7 +1196,7 @@ mod tests {
     #[test]
     fn manual_category_wins() {
         let mut rs = rows();
-        rs[5].category = Some(OpCategory::Depense(ExpenseKind::Loisirs));
+        rs[5].category = Some(OpCategory::Expense(ExpenseKind::Leisure));
         let allowed: HashMap<i64, f64> = [(1, 1.0), (2, 1.0)].into();
         let r = overview(
             &rs,
@@ -1214,8 +1215,8 @@ mod tests {
     #[test]
     fn split_operations_count_part_by_part_and_tags_total() {
         use crate::finance::split::{RuleShare, SplitPart};
-        let groceries = OpCategory::Depense(ExpenseKind::Alimentation);
-        let leisure = OpCategory::Depense(ExpenseKind::Loisirs);
+        let groceries = OpCategory::Expense(ExpenseKind::Groceries);
+        let leisure = OpCategory::Expense(ExpenseKind::Leisure);
         let mut rs = rows();
         // CB CARREFOUR €120.50: €100 of groceries, €20.50 of leisure, tagged "Vacances".
         rs[2].splits = vec![
@@ -1316,14 +1317,14 @@ mod tests {
     fn rule_preview_counts_changes_and_manual_ops() {
         use crate::finance::categorize::MatchKind;
         let mut rs = rows();
-        rs[2].category = Some(OpCategory::Depense(ExpenseKind::Loisirs)); // CB CARREFOUR by hand
+        rs[2].category = Some(OpCategory::Expense(ExpenseKind::Leisure)); // CB CARREFOUR by hand
         rs.push(row(8, 1, "2026-11-03", "CB CARREFOUR MARKET", -3000));
         rs.push(row(9, 1, "2026-11-04", "CB MARCHE CARREFOUR", -1000));
         let r = Rule {
-            kind: MatchKind::CommencePar,
+            kind: MatchKind::StartsWith,
             ..Rule::contains(
                 "cb carrefour",
-                OpCategory::Depense(ExpenseKind::Alimentation),
+                OpCategory::Expense(ExpenseKind::Groceries),
             )
         };
         let p = rule_preview(&rs, &[], None, &r, false);
@@ -1340,11 +1341,11 @@ mod tests {
             &[r.clone()],
             None,
             &Rule {
-                category: OpCategory::Epargne,
+                category: OpCategory::Savings,
                 ..r.clone()
             },
         );
         assert_eq!(rules.len(), 1);
-        assert_eq!(rules[0].category, OpCategory::Epargne);
+        assert_eq!(rules[0].category, OpCategory::Savings);
     }
 }

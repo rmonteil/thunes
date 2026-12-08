@@ -53,7 +53,7 @@ pub fn resolve_key(key: &str, customs: &[CustomCategory]) -> Option<(OpCategory,
 /// A custom category only makes sense under an expense or an income.
 fn check_parent(parent: &OpCategory) -> Result<()> {
     match parent {
-        OpCategory::Depense(_) | OpCategory::Revenu(_) => Ok(()),
+        OpCategory::Expense(_) | OpCategory::Income(_) => Ok(()),
         _ => Err(Error::Invalid(
             "range ta catégorie sous une dépense ou un revenu".into(),
         )),
@@ -151,20 +151,20 @@ mod tests {
 
     #[test]
     fn upsert_names_parents_and_keys() {
-        let children = OpCategory::Depense(ExpenseKind::Enfants);
+        let children = OpCategory::Expense(ExpenseKind::Children);
         let (l, c) = upsert(&[], None, "  Cantine   scolaire ", children).unwrap();
         assert_eq!((c.id, c.name.as_str()), (1, "Cantine scolaire"));
         let (l, c2) = upsert(
             &l,
             None,
             "Malt",
-            OpCategory::Revenu(IncomeKind::Independant),
+            OpCategory::Income(IncomeKind::SelfEmployed),
         )
         .unwrap();
         assert_eq!(c2.id, 2);
         assert!(upsert(&l, None, "cantine SCOLAIRE", children).is_err());
         assert!(upsert(&l, None, "", children).is_err());
-        assert!(upsert(&l, None, "Livret", OpCategory::Epargne).is_err());
+        assert!(upsert(&l, None, "Livret", OpCategory::Savings).is_err());
         // Renaming while keeping one's own name is allowed.
         let (l, c) = upsert(&l, Some(1), "Cantine Scolaire", children).unwrap();
         assert_eq!(c.name, "Cantine Scolaire");

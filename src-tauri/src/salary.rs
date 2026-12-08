@@ -55,9 +55,9 @@ pub struct ToComplete {
 fn source_str(s: Source) -> String {
     match s {
         Source::Operations => "operations",
-        Source::Patrimoine => "patrimoine",
+        Source::NetWorth => "patrimoine",
         Source::Budget => "budget",
-        Source::Aucune => "aucune",
+        Source::Unavailable => "aucune",
     }
     .into()
 }
@@ -77,11 +77,11 @@ fn tax_household(
 ) -> (Vec<i64>, u32, bool) {
     let me = persons_all
         .iter()
-        .find(|p| p.relation == Relation::Moi && alive(p));
+        .find(|p| p.relation == Relation::Me && alive(p));
     let spouse = persons_all
         .iter()
-        .find(|p| p.relation == Relation::Conjoint && alive(p) && p.in_household);
-    let joint = union.is_none_or(|u| u.married() || u == Union::Pacse);
+        .find(|p| p.relation == Relation::Spouse && alive(p) && p.in_household);
+    let joint = union.is_none_or(|u| u.married() || u == Union::CivilPartnership);
     let reference = if scope_persons.len() == 1 {
         scope_persons[0]
     } else {
@@ -98,7 +98,7 @@ fn tax_household(
     let children = if children_of_reference {
         persons_all
             .iter()
-            .filter(|p| p.relation == Relation::Enfant && alive(p) && p.in_household)
+            .filter(|p| p.relation == Relation::Child && alive(p) && p.in_household)
             .filter(|p| p.age_at(today).is_none_or(|a| a < 21))
             .count() as u32
     } else {
@@ -160,15 +160,15 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
                 let annual = l.amount_cents as f64 * l.frequency.per_year();
                 match l.kind {
                     // micro-foncier: 30% allowance
-                    IncomeKind::Loyers => other += annual * 0.70,
+                    IncomeKind::Rents => other += annual * 0.70,
                     // Pensions grossed up to net taxable, then the allowance is applied for the whole household
                     IncomeKind::Pension => pensions += annual * NET_PAID_TO_TAXABLE,
                     // The payslips already give the salaries; lines without a person stay with the household.
                     _ if slips.is_some() || l.person_id.is_none() => {}
                     // Self-employment income without invoices is taken as is (taxable profit).
-                    IncomeKind::Independant if freelance.is_some() => {}
-                    IncomeKind::Independant => other += annual,
-                    IncomeKind::Salaire | IncomeKind::Prime | IncomeKind::TreiziemeMois => {
+                    IncomeKind::SelfEmployed if freelance.is_some() => {}
+                    IncomeKind::SelfEmployed => other += annual,
+                    IncomeKind::Salary | IncomeKind::Bonus | IncomeKind::ThirteenthMonth => {
                         salaries += annual * NET_PAID_TO_TAXABLE
                     }
                     _ => {}
@@ -182,7 +182,7 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
             if !has_pension_line
                 && let Some(r) = retirement
                     .get(p)
-                    .filter(|r| r.status == thunes_core::retirement::Status::Retraite)
+                    .filter(|r| r.status == thunes_core::retirement::Status::Retired)
                 && let Some(m) = r.current_pension_cents
             {
                 pensions += m as f64 * 12.0 * NET_PAID_TO_TAXABLE;
@@ -280,10 +280,10 @@ fn household_advice(
         .filter(|l| {
             let salary_kind = matches!(
                 l.kind,
-                IncomeKind::Salaire
-                    | IncomeKind::Prime
-                    | IncomeKind::TreiziemeMois
-                    | IncomeKind::Interessement
+                IncomeKind::Salary
+                    | IncomeKind::Bonus
+                    | IncomeKind::ThirteenthMonth
+                    | IncomeKind::ProfitSharing
             );
             !(salary_kind && l.person_id.is_some_and(|p| with_slips.contains(&p)))
         })
@@ -315,7 +315,7 @@ fn household_advice(
         expenses_monthly_cents: ind.expenses.monthly_cents,
         essential_monthly_cents: ind.expenses.essential_monthly_cents,
         expenses_source: source_str(ind.expenses.source),
-        actual_monthly_cents: (ind.savings.source != Source::Aucune)
+        actual_monthly_cents: (ind.savings.source != Source::Unavailable)
             .then_some(ind.savings.monthly_cents),
         actual_source: source_str(ind.savings.source),
         emergency_gap_cents: ind.emergency.gap_cents,
@@ -326,7 +326,7 @@ fn household_advice(
         per_too_old_persons: ht.per_too_old.clone(),
         per_paid_cents: per_paid,
         per_exit: Some(per_exit(s, &ht, today)),
-        has_pee: held(AccountKind::EpargneSalariale),
+        has_pee: held(AccountKind::EmployeeSavings),
         has_per: held(AccountKind::Per),
         has_lep: held(AccountKind::Lep),
         projects_monthly_cents: projects.monthly_cents,
@@ -361,7 +361,7 @@ fn overview(s: &Store, scope: &Scope, today: NaiveDate) -> Result<SalaryOverview
             let lines: Vec<&IncomeLine> = profile
                 .incomes
                 .iter()
-                .filter(|l| l.person_id == Some(*pid) && l.kind == IncomeKind::Salaire)
+                .filter(|l| l.person_id == Some(*pid) && l.kind == IncomeKind::Salary)
                 .collect();
             BudgetLink {
                 person_id: *pid,
@@ -577,7 +577,7 @@ mod tests {
         let lea = s
             .create_person(&NewPerson {
                 name: "Léa".into(),
-                relation: Relation::Conjoint,
+                relation: Relation::Spouse,
                 birth_date: None,
                 color: None,
                 in_household: true,
@@ -587,7 +587,7 @@ mod tests {
             .unwrap();
         s.create_person(&NewPerson {
             name: "Emma".into(),
-            relation: Relation::Enfant,
+            relation: Relation::Child,
             birth_date: None,
             color: None,
             in_household: true,
@@ -598,20 +598,20 @@ mod tests {
         let people = s.list_persons().unwrap();
         let today = Local::now().date_naive();
         assert_eq!(
-            tax_household(&people, &[me, lea.id], Some(Union::Pacse), today),
+            tax_household(&people, &[me, lea.id], Some(Union::CivilPartnership), today),
             (vec![me, lea.id], 1, false)
         );
         // Unmarried cohabiting: each alone, children attached to « Moi », no case T
         assert_eq!(
-            tax_household(&people, &[me], Some(Union::Concubin), today),
+            tax_household(&people, &[me], Some(Union::Cohabiting), today),
             (vec![me], 1, false)
         );
         assert_eq!(
-            tax_household(&people, &[lea.id], Some(Union::Concubin), today),
+            tax_household(&people, &[lea.id], Some(Union::Cohabiting), today),
             (vec![lea.id], 0, false)
         );
         assert_eq!(
-            tax_household(&people, &[lea.id], Some(Union::MarieCommunaute), today)
+            tax_household(&people, &[lea.id], Some(Union::MarriedCommunity), today)
                 .0
                 .len(),
             2
@@ -625,7 +625,7 @@ mod tests {
             label: String::new(),
             kind,
             amount_cents: monthly,
-            frequency: thunes_core::finance::profile::Frequency::Mensuel,
+            frequency: thunes_core::finance::profile::Frequency::Monthly,
             from_payslips: false,
             from_invoices: false,
         }
@@ -648,7 +648,7 @@ mod tests {
         assert!(t.tax_cents > 0 && t.marginal_rate >= 0.11);
         // Employee with payslips and a studio rented at €750 per month (household line):
         // the rent also counts in the « payslips » branch
-        profile.incomes = vec![line(IncomeKind::Loyers, 750_00, None)];
+        profile.incomes = vec![line(IncomeKind::Rents, 750_00, None)];
         s.save_finance_profile(&profile).unwrap();
         let year = today.year() - 1;
         for m in 1..=12 {

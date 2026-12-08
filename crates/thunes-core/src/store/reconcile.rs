@@ -221,7 +221,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Compte courant".into(),
                 institution: "La Banque Postale".into(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap();
         let file = "Date;Libellé;Montant\n05/11/2026;LOYER;-800,00\n25/11/2026;SALAIRE;2000,00\n";
@@ -259,7 +259,7 @@ mod tests {
             .unwrap();
         assert!(v.can_validate);
         let v = s.reconcile_validate(acc.id, "2026-11", today).unwrap();
-        assert_eq!(v.status, reconcile::Status::Rapproche);
+        assert_eq!(v.status, reconcile::Status::Reconciled);
         // Locked: no edits, no removal of the statement.
         assert!(
             s.reconcile_update(acc.id, "2026-11", &ReconcileInput::default(), today)

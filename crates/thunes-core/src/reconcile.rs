@@ -54,13 +54,17 @@ pub type AccountState = BTreeMap<String, MonthState>;
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     /// Nothing started.
-    ARapprocher,
+    #[serde(rename = "a_rapprocher")]
+    ToReconcile,
     /// Started (balance entered or transactions ticked), not yet validated.
-    EnCours,
+    #[serde(rename = "en_cours")]
+    InProgress,
     /// Validated and still consistent with the transactions.
-    Rapproche,
+    #[serde(rename = "rapproche")]
+    Reconciled,
     /// Validated, but a transaction has arrived or disappeared since.
-    ARevoir,
+    #[serde(rename = "a_revoir")]
+    ToReview,
 }
 
 /// Where the opening balance used comes from.
@@ -494,14 +498,14 @@ pub fn month_view(
     let ch = changes(&s, &lines, ops);
     let status = if s.validated_on.is_some() {
         if ch.is_empty() {
-            Status::Rapproche
+            Status::Reconciled
         } else {
-            Status::ARevoir
+            Status::ToReview
         }
     } else if s != MonthState::default() {
-        Status::EnCours
+        Status::InProgress
     } else {
-        Status::ARapprocher
+        Status::ToReconcile
     };
 
     Some(MonthView {
@@ -547,11 +551,11 @@ pub fn overview(
         let status = if state.contains_key(k) {
             month_view(k, ops, points, vals, state)
                 .map(|v| v.status)
-                .unwrap_or(Status::ARapprocher)
+                .unwrap_or(Status::ToReconcile)
         } else {
-            Status::ARapprocher
+            Status::ToReconcile
         };
-        if status == Status::ARevoir {
+        if status == Status::ToReview {
             to_review.push(k.clone());
         }
         months.push(MonthStatus {
@@ -651,7 +655,7 @@ mod tests {
             date: d(date),
             value_cents: v,
             invested_cents: None,
-            origin: Origin::Calcule,
+            origin: Origin::Computed,
         }
     }
 
@@ -676,7 +680,7 @@ mod tests {
         let (ops, points) = sample();
         let mut state = AccountState::new();
         let v = month_view("2026-11", &ops, &points, &[], &state).unwrap();
-        assert_eq!(v.status, Status::ARapprocher);
+        assert_eq!(v.status, Status::ToReconcile);
         assert_eq!(v.opening_cents, Some(1_000_00));
         assert_eq!(v.opening_from, Some(OpeningFrom::Thunes));
         assert_eq!(v.thunes_closing_cents, Some(1_120_00));
@@ -692,13 +696,13 @@ mod tests {
             },
         );
         let v = month_view("2026-11", &ops, &points, &[], &state).unwrap();
-        assert_eq!(v.status, Status::EnCours);
+        assert_eq!(v.status, Status::InProgress);
         assert_eq!(v.gap_cents, Some(0));
         assert!(v.can_validate);
         let s = state.get_mut("2026-11").unwrap();
         validate(&v, s, d("2026-12-05")).unwrap();
         let v = month_view("2026-11", &ops, &points, &[], &state).unwrap();
-        assert_eq!(v.status, Status::Rapproche);
+        assert_eq!(v.status, Status::Reconciled);
         assert_eq!(locked_ops(&state).len(), 3);
     }
 
@@ -774,7 +778,7 @@ mod tests {
         validate(&v, state.get_mut("2026-11").unwrap(), d("2026-12-05")).unwrap();
         ops.push(op(9, "2026-11-15", -12_00));
         let v = month_view("2026-11", &ops, &points, &[], &state).unwrap();
-        assert_eq!(v.status, Status::ARevoir);
+        assert_eq!(v.status, Status::ToReview);
         assert_eq!(v.changes.len(), 1);
         assert!(!v.lines.iter().find(|l| l.id == 9).unwrap().pointed);
         let o = overview(&ops, &points, &[], &state, d("2027-01-10"));

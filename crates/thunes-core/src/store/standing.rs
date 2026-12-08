@@ -132,7 +132,7 @@ impl Store {
         let cats = Categorizer::new(&rules).categorize(&ops);
         let current: Vec<i64> = accounts
             .iter()
-            .filter(|a| a.kind == AccountKind::CompteCourant && !a.archived)
+            .filter(|a| a.kind == AccountKind::CurrentAccount && !a.archived)
             .map(|a| a.id)
             .collect();
         let series: Vec<_> = recurring_series(&ops, &cats, today)
@@ -155,7 +155,7 @@ impl Store {
         for o in saved.orders {
             let active = o.is_active(today);
             // A transfer between one's own current accounts is neither an inflow nor an outflow.
-            let internal = o.category == Some(OpCategory::Interne);
+            let internal = o.category == Some(OpCategory::Internal);
             if active && !internal {
                 let m = o.monthly_cents();
                 if m < 0 {
@@ -200,7 +200,7 @@ mod tests {
             .create_account(&NewAccount {
                 name: "Compte courant".into(),
                 institution: String::new(),
-                kind: AccountKind::CompteCourant,
+                kind: AccountKind::CurrentAccount,
             })
             .unwrap()
             .id;
@@ -208,7 +208,7 @@ mod tests {
             account_id: acc,
             label: " Taxe foncière ".into(),
             amount_cents: -120_000,
-            frequency: Frequency::Annuelle,
+            frequency: Frequency::Yearly,
             first_date: d("2026-10-15"),
             ..Default::default()
         };

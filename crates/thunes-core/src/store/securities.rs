@@ -51,7 +51,7 @@ fn tx_from_row(r: &Row) -> rusqlite::Result<SecTx> {
         isin: r.get(2)?,
         name: r.get(3)?,
         date: date.parse().unwrap_or_default(),
-        kind: TxKind::parse(&r.get::<_, String>(5)?).unwrap_or(TxKind::Dividende),
+        kind: TxKind::parse(&r.get::<_, String>(5)?).unwrap_or(TxKind::Dividend),
         quantity: r.get(6)?,
         unit_price: r.get(7)?,
         gross_cents: r.get(8)?,
@@ -551,14 +551,14 @@ mod tests {
             .save_sec_txs(
                 id,
                 &[
-                    t("a", TxKind::Achat, 10.0, 4_000_00),
-                    t("b", TxKind::Dividende, 10.0, 12_00),
+                    t("a", TxKind::Buy, 10.0, 4_000_00),
+                    t("b", TxKind::Dividend, 10.0, 12_00),
                 ],
             )
             .unwrap();
         assert_eq!(r.added, 2);
         let r = s
-            .save_sec_txs(id, &[t("a", TxKind::Achat, 10.0, 4_000_00)])
+            .save_sec_txs(id, &[t("a", TxKind::Buy, 10.0, 4_000_00)])
             .unwrap();
         assert_eq!(r.duplicates, 1);
         s.apply_holdings(id, &["LU1681043599".into()]).unwrap();
@@ -567,7 +567,7 @@ mod tests {
             (p.quantity, p.pru, p.source.as_str()),
             (10.0, Some(400.0), "operations")
         );
-        s.save_sec_txs(id, &[t("c", TxKind::Vente, 10.0, 4_100_00)])
+        s.save_sec_txs(id, &[t("c", TxKind::Sell, 10.0, 4_100_00)])
             .unwrap();
         s.apply_holdings(id, &["LU1681043599".into()]).unwrap();
         assert!(s.list_positions(Some(id)).unwrap().is_empty());

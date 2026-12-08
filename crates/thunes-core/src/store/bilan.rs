@@ -23,26 +23,26 @@ use crate::realestate::PropertyType;
 
 /// Fixed category order (the app's order, which determines their color).
 const CATEGORIES: [Category; 8] = [
-    Category::Liquidites,
-    Category::EpargneReglementee,
-    Category::Bourse,
-    Category::AssuranceRetraite,
+    Category::Cash,
+    Category::RegulatedSavings,
+    Category::Stocks,
+    Category::InsuranceAndRetirement,
     Category::Crypto,
-    Category::Immobilier,
-    Category::Autre,
-    Category::Dettes,
+    Category::RealEstate,
+    Category::Other,
+    Category::Debts,
 ];
 
 pub(crate) fn category_label(c: Category) -> &'static str {
     match c {
-        Category::Liquidites => "Liquidités",
-        Category::EpargneReglementee => "Épargne réglementée",
-        Category::Bourse => "Bourse",
-        Category::AssuranceRetraite => "Assurance vie et retraite",
+        Category::Cash => "Liquidités",
+        Category::RegulatedSavings => "Épargne réglementée",
+        Category::Stocks => "Bourse",
+        Category::InsuranceAndRetirement => "Assurance vie et retraite",
         Category::Crypto => "Cryptomonnaies",
-        Category::Immobilier => "Immobilier",
-        Category::Autre => "Autres biens",
-        Category::Dettes => "Dettes",
+        Category::RealEstate => "Immobilier",
+        Category::Other => "Autres biens",
+        Category::Debts => "Dettes",
     }
 }
 
@@ -52,20 +52,20 @@ fn color_of(c: Category) -> usize {
 
 fn property_type_label(t: PropertyType) -> &'static str {
     match t {
-        PropertyType::Appartement => "Appartement",
-        PropertyType::Maison => "Maison",
-        PropertyType::Terrain => "Terrain",
+        PropertyType::Apartment => "Appartement",
+        PropertyType::House => "Maison",
+        PropertyType::Land => "Terrain",
         PropertyType::Parking => "Parking",
-        PropertyType::Autre => "Bien",
+        PropertyType::Other => "Bien",
     }
 }
 
 fn source_label(s: Source, months: u32) -> String {
     match s {
         Source::Operations => format!("mesurée sur {months} mois d'opérations bancaires"),
-        Source::Patrimoine => "mesurée sur l'évolution du patrimoine".into(),
+        Source::NetWorth => "mesurée sur l'évolution du patrimoine".into(),
         Source::Budget => "budget déclaré".into(),
-        Source::Aucune => "non mesurée".into(),
+        Source::Unavailable => "non mesurée".into(),
     }
 }
 
@@ -163,7 +163,7 @@ impl Store {
                 continue;
             }
             let owners = ownership.owners_of(a.id);
-            if owners.iter().any(|o| o.right != Right::PleinePropriete) {
+            if owners.iter().any(|o| o.right != Right::FullOwnership) {
                 has_dismemberment = true;
             }
             let owners_label = if owners.is_empty() {
@@ -176,7 +176,7 @@ impl Store {
             };
             let (value_date, origin) = match last.get(&a.id) {
                 Some((d, _, src)) => (Some(*d), ValueOrigin::of_source(src)),
-                None => (s.last_date, ValueOrigin::Saisi),
+                None => (s.last_date, ValueOrigin::Entered),
             };
             let loan_counted = s.loan_cents.unwrap_or(0);
             let counted_gross = s.value_cents + loan_counted;
@@ -184,7 +184,7 @@ impl Store {
 
             if let Some(p) = properties.get(&a.id) {
                 let whole_gross = s.full_value_cents + p.loan_remaining_cents(today);
-                if origin == ValueOrigin::EstimationMarche {
+                if origin == ValueOrigin::MarketEstimate {
                     has_estimated_property = true;
                 }
                 let mut desc = vec![property_type_label(p.property_type).to_string()];
@@ -295,7 +295,7 @@ impl Store {
             }
             *by_cat.entry(color_of(cat)).or_default() += s.value_cents;
             let idx = color_of(cat);
-            let title = if cat == Category::Immobilier {
+            let title = if cat == Category::RealEstate {
                 "Pierre-papier (SCPI)".to_string()
             } else {
                 category_label(cat).to_string()
@@ -402,7 +402,7 @@ impl Store {
         let who = if scope.persons.is_empty() {
             let couple: Vec<String> = household
                 .iter()
-                .filter(|p| matches!(p.relation, Relation::Moi | Relation::Conjoint))
+                .filter(|p| matches!(p.relation, Relation::Me | Relation::Spouse))
                 .map(|p| p.name.clone())
                 .collect();
             if couple.len() > 1 {
@@ -446,7 +446,7 @@ impl Store {
             union: dossier.couple.clone(),
             children: household
                 .iter()
-                .filter(|p| p.relation == Relation::Enfant)
+                .filter(|p| p.relation == Relation::Child)
                 .count(),
         };
 

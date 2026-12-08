@@ -56,7 +56,7 @@ fn micro_contributions_2026() {
     // Scale of the year of collection
     assert_eq!(split(&a, 1_000_00, 2025).social_cents, 246_00);
     let sales = Activity {
-        regime: Regime::MicroVente,
+        regime: Regime::MicroSales,
         artisan: true,
         ..a.clone()
     };
@@ -85,7 +85,7 @@ fn taxable_income_and_per() {
     assert_eq!(taxable(&lib, 30_000_00, 2026), (0, 19_800_00));
     // real regime: revenue - expenses - contributions
     let real_regime = Activity {
-        regime: Regime::Reel,
+        regime: Regime::Real,
         expense_rate: Some(0.2),
         ..a
     };
@@ -100,11 +100,11 @@ fn taxable_income_and_per() {
 fn status_and_checks() {
     let today = d("2026-06-15");
     let mut i = inv(1, "2026-04-01", 1_000_00, None);
-    assert_eq!(i.status(today), InvoiceStatus::EnRetard);
+    assert_eq!(i.status(today), InvoiceStatus::Late);
     i.due_on = Some(d("2026-07-01"));
-    assert_eq!(i.status(today), InvoiceStatus::EnAttente);
+    assert_eq!(i.status(today), InvoiceStatus::Pending);
     i.paid_on = Some(d("2026-06-01"));
-    assert_eq!(i.status(today), InvoiceStatus::Payee);
+    assert_eq!(i.status(today), InvoiceStatus::Paid);
     assert!(i.validate(today).is_ok());
     i.paid_on = Some(d("2026-07-01"));
     assert!(i.validate(today).is_err());
