@@ -1563,6 +1563,32 @@ mod tests {
     }
 
     #[test]
+    fn quiet_months_roundtrip() {
+        let s = Store::in_memory().unwrap();
+        let m = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            s.set_quiet_months(4, &m(&["2021-03", "2021-05"]), true)
+                .unwrap(),
+            m(&["2021-03", "2021-05"])
+        );
+        // Déjà noté : rien ne change.
+        assert!(
+            s.set_quiet_months(4, &m(&["2021-03"]), true)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(s.quiet_months().unwrap()[&4].len(), 2);
+        assert_eq!(
+            s.set_quiet_months(4, &m(&["2021-03", "2021-05"]), false)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(s.quiet_months().unwrap().is_empty());
+        assert!(s.set_quiet_months(4, &m(&["mars"]), true).is_err());
+    }
+
+    #[test]
     fn encrypted_store_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let paths = VaultPaths::in_dir(dir.path());

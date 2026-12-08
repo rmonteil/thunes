@@ -1104,7 +1104,32 @@ export const RULE_HELP = {
 } satisfies Record<string, HelpEntry>;
 
 /** Ventilation et étiquettes des opérations (Budget › Opérations). */
+export const PEOPLE_HELP = {
+  household: {
+    title: "Ton foyer",
+    text: "Les personnes dont le patrimoine s'additionne au tien : toi, ton conjoint, tes enfants qui vivent avec toi. « Foyer », en haut de chaque écran, montre leur total ; un clic sur une personne montre sa part seule.",
+    example: "Toi, ta conjointe et vos deux enfants : 4 personnes dans le foyer.",
+    where: "Dans la fiche d'une personne, coche ou décoche « Fait partie du foyer » pour la changer de groupe.",
+  },
+  outsiders: {
+    title: "Tes proches, hors foyer",
+    text: "Des personnes utiles aux calculs sans que leur patrimoine soit additionné au tien : tes parents (donations reçues, usufruit), un frère ou une sœur cotitulaire d'un bien en indivision, un bénéficiaire d'assurance vie, un enfant parti de la maison. Le montant affiché est leur part dans tes comptes et tes biens.",
+    example: "Ta mère, usufruitière de l'appartement dont tu as la nue-propriété : elle reste hors foyer, sa part n'est pas comptée dans ton patrimoine.",
+    where: "Tu peux quand même la regarder seule avec le filtre en haut de l'écran.",
+  },
+};
+
 export const OPS_HELP = {
+  statementGaps: {
+    title: "Mois sans relevé",
+    text: "Thunes signale les mois sans aucune opération entre la première et la dernière d'un compte : souvent un relevé oublié, qui fausse les moyennes de dépenses. Mais un compte sans aucun mouvement un mois donné (un livret où rien ne bouge) n'a pas de relevé ce mois-là : note-le, Thunes ne le signalera plus, ici comme dans « À faire ».",
+    example: "Aucun versement ni retrait sur ton LDD en mars 2021 : pas de relevé, rien à importer. Clique sur « mars 2021 » pour le noter.",
+    where: "Tu peux revenir en arrière à tout moment : « mois notés sans relevé » sous l'alerte, puis « Remettre ».",
+  },
+  searchReset: {
+    title: "Effacer les filtres",
+    text: "« Réinitialiser » remet tout comme à l'arrivée sur la page : 12 derniers mois, tous les comptes, toutes les catégories, entrées et sorties, sans montant ni étiquette, plus récentes d'abord. La croix dans la recherche n'efface que le texte.",
+  },
   split: {
     title: "Ventiler une opération",
     text: "Une seule opération sur ton relevé, mais plusieurs choses achetées : répartis son montant entre plusieurs catégories. Le budget, les dépenses par catégorie, le compte commun et le solde prévu comptent chaque part dans sa catégorie. La somme des parts doit tomber pile sur le montant de l'opération.",

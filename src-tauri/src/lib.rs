@@ -897,6 +897,7 @@ pub fn run() {
             sync::bank_accounts,
             sync::set_bank_account_followed,
             operations::operations_overview,
+            operations::set_months_without_statement,
             operations::set_operations_category,
             operations::custom_categories,
             operations::save_custom_category,

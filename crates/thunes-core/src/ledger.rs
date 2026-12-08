@@ -186,6 +186,8 @@ pub struct Coverage {
     pub from_import: usize,
     /// Mois sans aucune opération entre la première et la dernière (trous probables).
     pub gaps: Vec<String>,
+    /// Mois sans opération que l'utilisateur a notés « sans relevé » : plus signalés.
+    pub quiet: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -222,6 +224,22 @@ pub struct Overview {
     pub unknown_income_cents: Cents,
     /// Nombre d'opérations derrière `unknown_income_cents`.
     pub unknown_income_count: usize,
+}
+
+impl Overview {
+    /// Retire des trous les mois notés « sans relevé » (même moteur que « À faire »).
+    pub fn with_quiet_months(mut self, quiet: &crate::gaps::QuietMonths) -> Self {
+        for c in &mut self.coverage {
+            if let Some(q) = quiet.get(&c.account_id) {
+                let (gaps, marked): (Vec<String>, Vec<String>) = std::mem::take(&mut c.gaps)
+                    .into_iter()
+                    .partition(|m| !q.contains(m));
+                c.gaps = gaps;
+                c.quiet = marked;
+            }
+        }
+        self
+    }
 }
 
 fn month_key(d: NaiveDate) -> String {
@@ -421,10 +439,8 @@ pub fn overview(
                 count: from_bank + from_import,
                 from_bank,
                 from_import,
-                gaps: months_between(first, last)
-                    .into_iter()
-                    .filter(|m| !months.contains(m))
-                    .collect(),
+                gaps: crate::gaps::statement_holes(first, last, |m| months.contains(m), None).0,
+                quiet: Vec::new(),
             },
         )
         .collect();
@@ -926,6 +942,19 @@ mod tests {
             "depense:credit_immo"
         );
         assert_eq!(parse_category_key("depense:nimporte"), None);
+    }
+
+    #[test]
+    fn quiet_months_leave_the_gaps() {
+        let allowed: HashMap<i64, f64> = [(1, 1.0), (2, 1.0)].into();
+        let all = overview(&rows(), &[], &allowed, &Filter::default());
+        let before = all.coverage[0].gaps.clone();
+        assert_eq!(before, ["2026-11"]);
+        let quiet: crate::gaps::QuietMonths =
+            [(all.coverage[0].account_id, ["2026-11".to_string()].into())].into();
+        let after = all.with_quiet_months(&quiet);
+        assert!(after.coverage[0].gaps.is_empty());
+        assert_eq!(after.coverage[0].quiet, ["2026-11"]);
     }
 
     #[test]

@@ -1078,6 +1078,8 @@ export interface OperationsOverview {
     from_bank: number;
     from_import: number;
     gaps: string[];
+    /** Mois sans opération notés « sans relevé » : plus signalés. */
+    quiet: string[];
   }[];
   unknown_share: number;
   tag_stats: TagStat[];
@@ -2127,6 +2129,9 @@ export const api = {
     invoke<void>("set_bank_account_followed", { id, uid, followed }),
   operationsOverview: (scope: Scope | null, filter: OperationFilter) =>
     invoke<OperationsOverview>("operations_overview", { scope, filter }),
+  /** Note des mois « sans relevé » (null = tous ceux signalés), ou les fait revenir. Renvoie les mois changés. */
+  setMonthsWithoutStatement: (accountId: number, months: string[] | null, quiet: boolean) =>
+    invoke<string[]>("set_months_without_statement", { accountId, months, quiet }),
   setOperationsCategory: (ids: number[], category: string | null, rule: string | null = null) =>
     invoke<number>("set_operations_category", { ids, category, rule }),
   customCategories: () => invoke<CustomCategory[]>("custom_categories"),

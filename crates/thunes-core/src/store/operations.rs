@@ -165,6 +165,8 @@ fn month_end(d: NaiveDate) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, 1).expect("date valide") - Days::new(1)
 }
 
+/// Réglage des mois notés « sans relevé » : {compte: ["2021-03", …]}.
+pub const QUIET_MONTHS_KEY: &str = "months_without_statement";
 impl Store {
     /// Enregistre les opérations transmises par la banque pour un compte.
     ///
@@ -277,9 +279,13 @@ impl Store {
                 r.get::<_, String>(3)?,
             ))
         })?;
+        let quiet = self.quiet_months()?;
         for row in rows {
             let (id, month, min, max) = row?;
-            let e = out.entry(id).or_default();
+            let e = out.entry(id).or_insert_with(|| crate::gaps::OpsCoverage {
+                quiet: quiet.get(&id).cloned().unwrap_or_default(),
+                ..Default::default()
+            });
             let min = parse_date(2, &min)?;
             let max = parse_date(3, &max)?;
             e.first = Some(e.first.map_or(min, |d| d.min(min)));
@@ -287,6 +293,50 @@ impl Store {
             e.months.insert(month);
         }
         Ok(out)
+    }
+
+    /// Mois notés « sans relevé » (aucun mouvement), par compte.
+    pub fn quiet_months(&self) -> Result<crate::gaps::QuietMonths> {
+        Ok(self
+            .get_setting(QUIET_MONTHS_KEY)?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default())
+    }
+
+    /// Note (ou retire) des mois « sans relevé » pour un compte : ils ne sont
+    /// plus signalés comme relevés manquants. Renvoie les mois changés.
+    pub fn set_quiet_months(
+        &self,
+        account_id: i64,
+        months: &[String],
+        quiet: bool,
+    ) -> Result<Vec<String>> {
+        if let Some(bad) = months.iter().find(|m| !crate::gaps::is_month_key(m)) {
+            return Err(crate::Error::Invalid(format!("mois invalide : {bad}")));
+        }
+        let mut all = self.quiet_months()?;
+        let set = all.entry(account_id).or_default();
+        let changed: Vec<String> = months
+            .iter()
+            .filter(|m| {
+                if quiet {
+                    set.insert((*m).clone())
+                } else {
+                    set.remove(*m)
+                }
+            })
+            .cloned()
+            .collect();
+        if set.is_empty() {
+            all.remove(&account_id);
+        }
+        if !changed.is_empty() {
+            self.set_setting(
+                QUIET_MONTHS_KEY,
+                &serde_json::to_string(&all).expect("JSON"),
+            )?;
+        }
+        Ok(changed)
     }
 
     pub fn all_operation_rows(&self) -> Result<Vec<OperationRow>> {

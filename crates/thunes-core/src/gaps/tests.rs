@@ -194,6 +194,59 @@ fn operations_holes_recent_and_depth() {
 }
 
 #[test]
+fn months_without_statement_are_not_reported() {
+    let mut f = F::new();
+    f.accounts.push(acc(3, AccountKind::CompteCourant));
+    f.valuations.push(val(3, "2026-12-01", None));
+    let mut cov = OpsCoverage {
+        first: Some(d("2026-03-02")),
+        last: Some(d("2026-09-28")),
+        ..Default::default()
+    };
+    for m in ["2026-03", "2026-04", "2026-06", "2026-07", "2026-09"] {
+        cov.months.insert(m.into());
+    }
+    // Mai noté « sans relevé » : seul août reste signalé.
+    cov.quiet.insert("2026-05".into());
+    f.ops.insert(3, cov.clone());
+    let holes = f
+        .run()
+        .gaps
+        .into_iter()
+        .find(|g| g.id == "holes:3")
+        .expect("trous");
+    assert!(holes.title.starts_with("1 mois"), "{}", holes.title);
+    assert!(!holes.why.contains("mai 2026"), "{}", holes.why);
+    // Les deux notés : plus rien.
+    cov.quiet.insert("2026-08".into());
+    f.ops.insert(3, cov);
+    assert!(!ids(&f.run()).contains(&"holes:3".to_string()));
+}
+
+#[test]
+fn statement_holes_single_engine() {
+    let months: std::collections::BTreeSet<String> = ["2021-01", "2021-04"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let quiet: std::collections::BTreeSet<String> = ["2021-03".to_string()].into();
+    let (holes, marked) = super::statement_holes(
+        d("2021-01-05"),
+        d("2021-04-20"),
+        |m| months.contains(m),
+        Some(&quiet),
+    );
+    assert_eq!(holes, ["2021-02"]);
+    assert_eq!(marked, ["2021-03"]);
+    assert!(super::is_month_key("2021-03"));
+    assert!(
+        !super::is_month_key("2021-13")
+            && !super::is_month_key("21-03")
+            && !super::is_month_key("2021/03")
+    );
+}
+
+#[test]
 fn family_union_and_birth_dates() {
     let mut f = F::new();
     f.persons[0].birth_date = None;
