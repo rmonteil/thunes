@@ -23,6 +23,7 @@
   import AddMenu from "$lib/AddMenu.svelte";
   import Icon from "$lib/Icon.svelte";
   import TodoButton from "$lib/TodoButton.svelte";
+  import UpdateNotice from "$lib/UpdateNotice.svelte";
   import { discreet, loadDiscreet, toggleDiscreet } from "$lib/discreet.svelte";
   import { refreshCustomCats } from "$lib/customCategories.svelte";
   import { refreshWork, work } from "$lib/drafts.svelte";
@@ -454,6 +455,7 @@
           {#if syncNote}
             <button class="note warn" onclick={() => go("reglages", "sources")}>⚠ {syncNote}</button>
           {/if}
+          <UpdateNotice />
           <button class="btn ghost eye" class:on={discreet.on} onclick={switchDiscreet} aria-pressed={discreet.on}
             title={discreet.on ? "Montrer les montants (Ctrl+Maj+M)" : "Masquer les montants, pour montrer l'écran sans les dévoiler (Ctrl+Maj+M)"}
             aria-label={discreet.on ? "Montrer les montants" : "Masquer les montants"}><Icon name={discreet.on ? "eye-off" : "eye"} size={18} /></button>

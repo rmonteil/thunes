@@ -63,6 +63,9 @@ pub struct Prefs {
     pub hint_shown: bool,
     /// Familles de rappels coupées (échéances, comptes, sauvegarde, travaux).
     pub muted: Vec<Family>,
+    /// Chercher une nouvelle version de Thunes au démarrage (rien n'est
+    /// installé sans accord).
+    pub check_updates: bool,
 }
 
 impl Default for Prefs {
@@ -74,6 +77,7 @@ impl Default for Prefs {
             sync_hours: MIN_SYNC_HOURS,
             hint_shown: false,
             muted: vec![],
+            check_updates: true,
         }
     }
 }

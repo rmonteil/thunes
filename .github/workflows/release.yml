@@ -1,0 +1,98 @@
+name: Publication
+
+# Chaque nouvelle version fusionnée sur main (numéro de tauri.conf.json pas
+# encore publié) est construite, signée et publiée sur GitHub Releases avec
+# le fichier latest.json que lit la mise à jour intégrée de Thunes.
+#
+# Secrets nécessaires (Settings › Secrets and variables › Actions) :
+# - TAURI_SIGNING_PRIVATE_KEY : clé privée de signature des mises à jour ;
+# - TAURI_SIGNING_PRIVATE_KEY_PASSWORD : son mot de passe.
+# Facultatif, pour publier dans un autre dépôt que celui-ci :
+# - variable RELEASES_REPO (ex. rmonteil/thunes-versions) et secret
+#   RELEASES_TOKEN (jeton avec l'accès « Contents: write » sur ce dépôt).
+# Sans clé, la publication est simplement sautée (rien ne casse).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: publication
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      REPO: ${{ vars.RELEASES_REPO || github.repository }}
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
+      HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version à publier
+        id: v
+        run: |
+          VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::notice::Pas de clé de signature (secret TAURI_SIGNING_PRIVATE_KEY) : publication sautée."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "v$VERSION" --repo "$REPO" > /dev/null 2>&1; then
+            echo "::notice::La version $VERSION est déjà publiée."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Dépendances système Tauri
+        if: steps.v.outputs.skip == 'false'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.v.outputs.skip == 'false'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.v.outputs.skip == 'false'
+      - uses: pnpm/action-setup@v4
+        if: steps.v.outputs.skip == 'false'
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        if: steps.v.outputs.skip == 'false'
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Construction et signature du .deb
+        if: steps.v.outputs.skip == 'false'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build --bundles deb
+      - name: Publication sur GitHub Releases
+        if: steps.v.outputs.skip == 'false'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          DEB="Thunes_${VERSION}_amd64.deb"
+          DIR=target/release/bundle/deb
+          test -f "$DIR/$DEB" && test -f "$DIR/$DEB.sig"
+          # Nouveautés : titre de la PR fusionnée (ou du dernier commit).
+          NOTES=$(git log -1 --format=%b | sed -n '1p')
+          [ -n "$NOTES" ] || NOTES=$(git log -1 --format=%s)
+          URL="https://github.com/$REPO/releases/download/v$VERSION/$DEB"
+          SIG=$(cat "$DIR/$DEB.sig")
+          jq -n --arg v "$VERSION" --arg n "$NOTES" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg url "$URL" --arg sig "$SIG" \
+            '{version: $v, notes: $n, pub_date: $d, platforms: {
+               "linux-x86_64-deb": {url: $url, signature: $sig},
+               "linux-x86_64": {url: $url, signature: $sig}}}' > latest.json
+          cat latest.json
+          TARGET=()
+          [ "$REPO" = "$GITHUB_REPOSITORY" ] && TARGET=(--target "$GITHUB_SHA")
+          gh release create "v$VERSION" "$DIR/$DEB" "$DIR/$DEB.sig" latest.json \
+            --repo "$REPO" "${TARGET[@]}" --title "Thunes $VERSION" --notes "$NOTES"
