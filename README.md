@@ -378,3 +378,11 @@ surplus or overrun compared with past budgets.
    (v0.11.0).
 8. ✅ Simpler navigation (v0.29.0): two-level menu, home, breadcrumb and Back button, menu adapted
    to the household, "+" button per life event.
+
+## License
+
+Thunes is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of
+the License, or (at your option) any later version. See [LICENSE](LICENSE).
+
+Copyright (C) 2026 Robin Monteil.
