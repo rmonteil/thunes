@@ -208,11 +208,11 @@ describe("brouillons", () => {
     expect(target.querySelector("button.pill")!.textContent).toContain("1");
     expect(drawer.textContent).not.toContain("Nouvelle donation");
 
-    // Reprendre : on va dans Réglages › Catégories, l'éditeur rouvre la règle
+    // Reprendre : on va dans Budget › Opérations, l'éditeur rouvre la règle
     (row("Nouvelle règle").querySelector("button.primary") as HTMLButtonElement).click();
     flushSync();
-    expect(nav.view).toBe("reglages");
-    expect(nav.settingsTab).toBe("categories");
+    expect(nav.view).toBe("budget");
+    expect(nav.budgetTab).toBe("operations");
     expect(nav.resume).toBe("rule:new");
     expect(nav.gapsOpen).toBe(false);
     unmount(panel);

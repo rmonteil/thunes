@@ -1056,13 +1056,19 @@ export const CRYPTO_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
-/** Règles de catégorisation (Réglages › Règles de classement, Budget › Opérations). */
+/** Règles de catégorisation (Budget › Opérations : « Règles de classement » et chaque ligne). */
 export const RULE_HELP = {
+  what: {
+    title: "Règles de classement",
+    text: "Une règle classe toute seule les opérations qui se ressemblent, dans l'historique et à chaque nouvelle synchronisation ou import : « le libellé commence par… », « contient… », avec si besoin un sens, un montant ou un compte. Tu n'as plus à les reclasser une par une.",
+    example: "« PRLV NETFLIX » → Abonnements : tous tes prélèvements Netflix, passés et à venir, sont classés.",
+    where: "Survole une opération puis « + règle » pour en créer une à partir de son libellé. Une opération classée par une règle affiche « règle » : un clic l'ouvre pour la modifier.",
+  },
   pattern: {
     title: "Texte à chercher",
     text: "Un morceau du libellé tel qu'il apparaît sur ton relevé, ou le nom du bénéficiaire. Majuscules et accents ne comptent pas. « Commence par » et « finit par » évitent les faux amis ; « contient le mot » ignore les mots plus longs (« CORA » ne trouve pas « DÉCORATION »).",
     example: "« CB CARREFOUR » commence par : CB CARREFOUR CITY, CB CARREFOUR MARKET… mais pas VIR CARREFOUR BANQUE.",
-    where: "Copie le début du libellé depuis Budget › Opérations, sans la date ni le numéro de carte qui changent à chaque fois.",
+    where: "Le plus simple : « + règle » sur une opération de Budget › Opérations remplit ce champ avec le début de son libellé, sans la date ni le numéro de carte qui changent à chaque fois.",
   },
   except: {
     title: "Sauf si le libellé contient",
@@ -1166,7 +1172,7 @@ export const OPS_HELP = {
   },
 } satisfies Record<string, HelpEntry>;
 
-/** Catégories personnalisées (Réglages › Catégories, listes de catégories des opérations). */
+/** Catégories personnalisées (Réglages › Mes catégories, listes de catégories des opérations). */
 export const CUSTOM_CAT_HELP = {
   what: {
     title: "Mes catégories",
@@ -1429,7 +1435,7 @@ export const REVIEW_HELP = {
   },
   suggestion: {
     title: "Règle proposée",
-    text: "Tu as classé plusieurs fois à la main des opérations au même libellé dans la même catégorie. Une règle le fera pour toi, sur l'historique et les prochaines opérations. Tu pourras la modifier ou la supprimer dans Réglages › Règles de classement.",
+    text: "Tu as classé plusieurs fois à la main des opérations au même libellé dans la même catégorie. Une règle le fera pour toi, sur l'historique et les prochaines opérations. Tu pourras la modifier ou la supprimer dans « Règles de classement », en haut de Budget › Opérations.",
   },
 } satisfies Record<string, HelpEntry>;
 /** Projets d'épargne (Objectifs › Mon plan d'épargne). */

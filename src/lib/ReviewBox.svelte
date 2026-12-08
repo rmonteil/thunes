@@ -2,8 +2,8 @@
   import { refreshWork } from "./drafts.svelte";
   // Budget › Opérations : boîte « À revoir ». Les nouvelles opérations (synchro,
   // import) se valident d'un clic ou se reclassent ; après deux reclassements
-  // identiques, une règle est proposée. Les règles restent gérées dans
-  // Réglages › Règles de classement : ici, on ne fait que les proposer.
+  // identiques, une règle est proposée. Les règles se gèrent dans le panneau
+  // « Règles de classement » de la même page (RulesPanel) : ici, on ne fait que les proposer.
   import { api, errorMessage, type Account, type CategoryRule, type OperationsReview, type RuleSuggestion, type Scope } from "./api";
   import Help from "./Help.svelte";
   import { REVIEW_HELP } from "./help";
@@ -83,7 +83,7 @@
     await run(async () => {
       // Les opérations classées à la main suivent désormais la règle (même catégorie).
       await api.saveCategoryRule(s.rule, null, true);
-      onRuleCreated(`✓ Règle créée : « ${s.rule.pattern} » → ${keyLabel(s.category_key)}, ${s.matching} opération${s.matching > 1 ? "s" : ""} concernée${s.matching > 1 ? "s" : ""}. Retrouve-la dans Réglages › Règles de classement.`);
+      onRuleCreated(`✓ Règle créée : « ${s.rule.pattern} » → ${keyLabel(s.category_key)}, ${s.matching} opération${s.matching > 1 ? "s" : ""} concernée${s.matching > 1 ? "s" : ""}. Retrouve-la dans « Règles de classement », en haut de cette page.`);
     });
   }
   const dismiss = (s: RuleSuggestion) => run(() => api.dismissRuleSuggestion(s.key));

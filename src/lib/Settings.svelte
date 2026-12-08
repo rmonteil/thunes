@@ -4,19 +4,18 @@
   import { onMount } from "svelte";
   import {
     api, errorMessage,
-    type Account, type AccountKind, type CategoryRule, type VaultInfo, type FinanceProfile, type Indicators, type OperationsOverview, type Person,
+    type Account, type AccountKind, type VaultInfo, type FinanceProfile, type Indicators, type OperationsOverview, type Person,
   } from "./api";
   import Investments from "./Investments.svelte";
   import UsagePicker from "./UsagePicker.svelte";
   import { detectUsages, saveUsages, usages } from "./usages.svelte";
   import Links from "./Links.svelte";
   import BackgroundSettings from "./BackgroundSettings.svelte";
-  import RuleEditor from "./RuleEditor.svelte";
-  import CustomCategoryForm from "./CustomCategoryForm.svelte";
+    import CustomCategoryForm from "./CustomCategoryForm.svelte";
   import { customCats, refreshCustomCats } from "./customCategories.svelte";
   import Help from "./Help.svelte";
   import { CUSTOM_CAT_HELP, RULE_HELP, USAGE_HELP, VAULTS_HELP } from "./help";
-  import { categoryLabel, customKey, describeRule, refLabel, suggestPattern } from "./financeLabels";
+  import { categoryLabel, customKey } from "./financeLabels";
   import { date, money0 } from "./format";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -53,7 +52,7 @@
       pwBusy = false;
     }
   }
-  import { go, nav, openGaps, openHypotheses, openImport, openOperations } from "./nav.svelte";
+  import { go, nav, openGaps, openHypotheses, openImport, openOperations, openRules } from "./nav.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
   // Arrivée par une ancienne adresse (« rappels », « apparence ») : on montre la bonne carte.
   $effect(() => {
@@ -89,18 +88,16 @@
 
   let profile = $state<FinanceProfile | null>(null);
   let coverage = $state<OperationsOverview["coverage"]>([]);
-  let unknown = $state<{ label: string; count: number; total_cents: number }[]>([]);
   /** Indicateurs du foyer : la carte « Par établissement » des Sources. */
   let ind = $state<Indicators | null>(null);
   let error = $state("");
 
-  async function loadRules() {
+  async function loadProfile() {
     try {
       refreshCustomCats();
       profile = await api.financeProfile();
       firstSnapshot = true;
       const i = await api.financeIndicators(null);
-      unknown = i.spending.top_unknown;
       ind = i;
     } catch (e) {
       error = errorMessage(e);
@@ -114,7 +111,7 @@
     }
   }
   onMount(() => {
-    loadRules();
+    loadProfile();
     loadCoverage();
     api.lastBackup().then((d) => (lastBackup = d)).catch(() => {});
     loadVault();
@@ -176,30 +173,6 @@
     }, 500);
   });
 
-  /** Règle dont la suppression attend une confirmation (deuxième clic sur ✕). */
-  let removingRule = $state<number | null>(null);
-  let removingTimer: ReturnType<typeof setTimeout> | undefined;
-  function askDeleteRule(i: number, r: CategoryRule) {
-    if (removingRule === i) {
-      removingRule = null;
-      return deleteRule(i, r);
-    }
-    removingRule = i;
-    clearTimeout(removingTimer);
-    removingTimer = setTimeout(() => (removingRule = null), 5000);
-  }
-  async function deleteRule(i: number, r: CategoryRule) {
-    try {
-      await api.deleteCategoryRule(i, r.pattern);
-      await api.deleteDraft(`rule:${i}`);
-      ruleEdit = null;
-      await loadRules();
-      onChanged();
-    } catch (e) {
-      error = errorMessage(e);
-    }
-  }
-
   // Mes catégories : création, modification (nom, rangement) et suppression.
   /** Catégorie en cours d'édition : « new » ou son identifiant. */
   let catEdit = $state<number | "new" | null>(null);
@@ -208,7 +181,7 @@
   async function catSaved(name: string, isNew: boolean) {
     catEdit = null;
     catMsg = `✓ Catégorie « ${name} » ${isNew ? "créée" : "enregistrée"}.`;
-    await loadRules();
+    await loadProfile();
     onChanged();
   }
   async function deleteCat(id: number) {
@@ -221,47 +194,14 @@
       const n = await api.deleteCustomCategory(id);
       catMsg = `✓ Catégorie supprimée${n ? ` : ${n} opération${n > 1 ? "s reviennent" : " revient"} dans sa catégorie de départ` : ""}.`;
       await refreshCustomCats();
-      await loadRules();
+      await loadProfile();
       onChanged();
     } catch (e) {
       error = errorMessage(e);
     }
   }
 
-  /** Règle ouverte dans l'éditeur (index null = nouvelle). */
-  let ruleEdit = $state<{ index: number | null; rule: Partial<CategoryRule> } | null>(null);
-  let ruleMsg = $state("");
-  async function ruleSaved(reclassified: number) {
-    const isNew = ruleEdit?.index === null;
-    ruleEdit = null;
-    ruleMsg = `✓ Règle ${isNew ? "créée" : "enregistrée"}${reclassified ? `, ${reclassified} opération${reclassified > 1 ? "s" : ""} reclassée${reclassified > 1 ? "s" : ""}` : ""}.`;
-    await loadRules();
-    onChanged();
-  }
-
   const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "Compte supprimé";
-
-  // Règle gardée en brouillon : rouverte dans l'éditeur, qui reprend la saisie.
-  async function resumeRule(kind: string) {
-    const id = kind.split(":")[1];
-    if (id === "new") {
-      const d = await api.getDraft<{ init: Partial<CategoryRule> }>(kind);
-      ruleEdit = { index: null, rule: d?.data.init ?? {} };
-      return;
-    }
-    if (!profile) await loadRules();
-    const i = Number(id);
-    const r = profile?.category_rules[i];
-    if (r) ruleEdit = { index: i, rule: r };
-    else await api.deleteDraft(kind); // la règle n'existe plus
-  }
-  $effect(() => {
-    const r = nav.resume;
-    if (!r?.startsWith("rule:")) return;
-    nav.resume = null;
-    ruleMsg = "";
-    resumeRule(r);
-  });
 </script>
 
 <div class="wrap">
@@ -298,7 +238,6 @@
     </section>
     {#if ind}<Investments {ind} part="etablissements" />{/if}
   {:else if nav.settingsTab === "categories"}
-    <ResumeBanner kinds={["rule"]} hide={ruleEdit ? [`rule:${ruleEdit.index ?? "new"}`] : []} onResume={(k) => { ruleMsg = ""; resumeRule(k); }} />
     <section class="card" id="mes-categories">
       <div class="rules-head">
         <h3>Mes catégories <Help entry={CUSTOM_CAT_HELP.what} /></h3>
@@ -339,65 +278,13 @@
         <p class="muted">Aucune catégorie à toi pour l'instant.</p>
       {/if}
     </section>
-    <section class="card">
-      <div class="rules-head">
-        <h3>Mes règles <Help entry={RULE_HELP.priority} /></h3>
-        <button class="btn primary" onclick={() => { ruleMsg = ""; ruleEdit = { index: null, rule: {} }; }}>+ Nouvelle règle</button>
+    <section class="card bridge-card">
+      <div>
+        <h3>Règles de classement <Help entry={RULE_HELP.what} /></h3>
+        <p class="muted small">Elles sont maintenant dans Budget › Opérations, à côté de tes opérations : crée une règle d'un clic à partir d'une opération, et retrouve toutes tes règles en haut de la page.</p>
       </div>
-      <p class="muted small">Une règle classe automatiquement les opérations passées et à venir : « le libellé commence par… », « finit par… », « contient… », avec, si besoin, un sens, un montant ou un compte. Tu peux aussi en créer une en changeant la catégorie d'une opération dans Budget › Opérations.</p>
-      {#if ruleMsg}<p class="ok small">{ruleMsg}</p>{/if}
-      {#if profile?.category_rules.length}
-        <table>
-          <tbody>
-            {#each profile.category_rules as r, i (i + ":" + r.pattern)}
-              <tr>
-                <td><button class="linklike" title="Modifier la règle" onclick={() => { ruleMsg = ""; ruleEdit = { index: i, rule: r }; }}>{describeRule(r, accountName)}</button></td>
-                <td class="nowrap">→ {refLabel(r.category, r.custom)}</td>
-                <td class="right nowrap">
-                  <button class="btn ghost tiny" onclick={() => { ruleMsg = ""; ruleEdit = { index: i, rule: r }; }}>Modifier</button>
-                  {#if r.pattern.trim()}<button class="btn ghost tiny" onclick={() => openOperations({ text: r.pattern, from: null, to: null })}>Voir</button>{/if}
-                  {#if removingRule === i}
-                    <button class="btn danger tiny" onclick={() => askDeleteRule(i, r)}>Supprimer ?</button>
-                  {:else}
-                    <button class="btn ghost tiny" aria-label="Supprimer la règle {describeRule(r, accountName)}" onclick={() => askDeleteRule(i, r)}>✕</button>
-                  {/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      {:else}
-        <p class="muted">Aucune règle pour l'instant.</p>
-      {/if}
+      <button class="btn" onclick={openRules}>Ouvrir mes règles</button>
     </section>
-    {#if unknown.length}
-      <section class="card">
-        <h3>Opérations à classer</h3>
-        <p class="muted small">{unknown.length} libellé{unknown.length > 1 ? "s" : ""} fréquent{unknown.length > 1 ? "s" : ""} sans catégorie. Crée une règle pour chacun : elle classera aussi les prochaines.</p>
-        <table>
-          <tbody>
-            {#each unknown.slice(0, 8) as u (u.label)}
-              <tr>
-                <td class="label">{u.label}</td>
-                <td class="muted small nowrap">{u.count}×</td>
-                <td class="right"><button class="btn ghost tiny" onclick={() => { ruleMsg = ""; ruleEdit = { index: null, rule: suggestPattern(u.label) }; }}>Créer une règle</button></td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-        <div><button class="bridge" onclick={() => openOperations({ uncategorized: true })}>Voir toutes les opérations non classées</button></div>
-      </section>
-    {/if}
-    {#if ruleEdit}
-      <RuleEditor
-        {accounts}
-        initial={ruleEdit.rule}
-        index={ruleEdit.index}
-        onClose={() => (ruleEdit = null)}
-        onSaved={ruleSaved}
-        onDelete={ruleEdit.index !== null ? () => deleteRule(ruleEdit!.index!, ruleEdit!.rule as CategoryRule) : null}
-      />
-    {/if}
   {:else if nav.settingsTab === "preferences"}
     <section class="card" id="usages">
       <h3>Ce qui te concerne <Help entry={USAGE_HELP} /></h3>
@@ -529,11 +416,12 @@
   .tiny { padding: 2px 8px; }
   .rules-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .rules-head h3 { display: flex; gap: 6px; align-items: center; }
+  .bridge-card { flex-direction: row; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .bridge-card h3 { display: flex; gap: 6px; align-items: center; }
   .linklike { background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; }
   .linklike:hover { color: var(--link); }
   .ok { color: var(--good); margin: 0; }
   .nowrap { white-space: nowrap; }
-  td.label { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .link { background: none; border: none; padding: 0; color: inherit; cursor: pointer; font: inherit; text-align: left; }
   .link:hover { color: var(--link); }
   .link.inline { color: var(--link); font-size: inherit; }
