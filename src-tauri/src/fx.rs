@@ -27,7 +27,7 @@ pub struct CurrencyInfo {
 }
 
 /// Devises proposées (celles que publie la BCE), l'euro en premier.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fx_currencies() -> Vec<CurrencyInfo> {
     std::iter::once(("EUR", "euro", "€"))
         .chain(fx::CURRENCIES.iter().copied())
@@ -35,9 +35,9 @@ pub fn fx_currencies() -> Vec<CurrencyInfo> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fx_summary(state: State<'_, AppState>) -> Result<FxSummary> {
-    state.with_store(|s| s.fx_summary(today()))
+    state.with_reader(|s| s.fx_summary(today()))
 }
 
 #[derive(Serialize, Default)]
@@ -51,7 +51,7 @@ pub struct FxRefresh {
 /// au plus, sauf `force`.
 pub async fn refresh(state: &AppState, force: bool, extra: &[String]) -> Result<FxRefresh> {
     let today = today();
-    let needs = state.with_store(|s| {
+    let needs = state.with_reader(|s| {
         if !force
             && extra.is_empty()
             && s.get_setting(REFRESHED_KEY)?.as_deref() == Some(today.to_string().as_str())
@@ -88,14 +88,14 @@ pub async fn refresh(state: &AppState, force: bool, extra: &[String]) -> Result<
     }
     for (from, curs) in by_from {
         match ecb::fetch(ecb::ECB_DATA, &curs, from).await {
-            Ok(rates) => out.added += state.with_store(|s| s.save_fx_rates(&rates, "bce"))?,
+            Ok(rates) => out.added += state.with_reader(|s| s.save_fx_rates(&rates, "bce"))?,
             Err(e) => {
                 out.error.get_or_insert(e.to_string());
             }
         }
     }
     if out.error.is_none() {
-        state.with_store(|s| s.set_setting(REFRESHED_KEY, &today.to_string()))?;
+        state.with_reader(|s| s.set_setting(REFRESHED_KEY, &today.to_string()))?;
     }
     Ok(out)
 }
@@ -133,7 +133,7 @@ pub async fn set_account_currency(
 }
 
 /// Taux saisi à la main : `rate` unités de devise pour 1 €.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_fx_rate(
     state: State<'_, AppState>,
     currency: String,

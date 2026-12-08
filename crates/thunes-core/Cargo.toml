@@ -20,6 +20,8 @@ csv = "1"
 pdf-extract = "0.12"
 encoding_rs = "0.8"
 sha2 = "0.10"
+# Classement des opérations : toutes les règles intégrées cherchées en une passe
+aho-corasick = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
 # Photos et scans de bulletins : décodage, orientation (EXIF, page à l'envers), gris
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp"] }

@@ -20,14 +20,14 @@ pub struct RetirementOverview {
     pub point_value: f64,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn retirement_overview(
     state: State<'_, AppState>,
     scope: Option<Scope>,
 ) -> Result<RetirementOverview> {
     let scope = scope.unwrap_or_default();
     let today = Local::now().date_naive();
-    state.with_store(|s| {
+    state.with_reader(|s| {
         let persons = scope.resolve_persons(&s.list_persons()?);
         Ok(RetirementOverview {
             persons: s.retirement_overview(&persons, today)?,
@@ -38,7 +38,7 @@ pub fn retirement_overview(
 }
 
 /// Estimation d'une saisie pas encore enregistrée (aperçu pendant la frappe).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn retirement_preview(state: State<'_, AppState>, record: Record) -> Result<Option<Estimate>> {
     let today = Local::now().date_naive();
     state.with_store(|s| {
@@ -52,7 +52,7 @@ pub fn retirement_preview(state: State<'_, AppState>, record: Record) -> Result<
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_retirement_record(state: State<'_, AppState>, record: Record) -> Result<()> {
     state.with_store(|s| s.save_retirement_record(&record))
 }
@@ -67,7 +67,7 @@ pub async fn retirement_read(bytes: Vec<u8>) -> Result<StatementDraft> {
 }
 
 /// Pension nette mensuelle d'un retraité, inscrite dans son budget (source unique).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_budget_pension(
     state: State<'_, AppState>,
     person_id: i64,

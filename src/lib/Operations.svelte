@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { flushSync } from "svelte";
   import DateField from "./DateField.svelte";
   // Budget › Opérations : la liste de tout l'historique, filtrable, avec
   // catégories et notes modifiables. Les graphiques sont dans « Vue d'ensemble ».
@@ -65,6 +66,16 @@
   let error = $state("");
   let loading = $state(false);
   let selected = $state<Set<number>>(new Set());
+  /**
+   * Liste des catégories construite seulement pour le menu qu'on ouvre : 100
+   * lignes × 40 choix faisaient 4 000 éléments à dessiner à chaque page (voir
+   * l'audit de performances). Fermé, un menu ne contient que sa valeur.
+   */
+  let armed = $state<number | null>(null);
+  function arm(id: number) {
+    if (armed !== id) flushSync(() => (armed = id));
+  }
+  const choiceLabels = $derived(new Map(ruleGroups().flatMap((g) => g.choices.map((c) => [c.value, c.label] as [string, string]))));
   let bulkCategory = $state("");
   /** Règle proposée après le 2e reclassement identique, montrée sous la liste. */
   let rulePrompt = $state<RuleSuggestion | null>(null);
@@ -708,13 +719,18 @@
               </td>
               <td>
                 <select class="input cat" class:unknown={o.category_key === "inconnu"} class:manual={o.manual}
+                  onpointerdown={() => arm(o.id)} onfocus={() => arm(o.id)} onkeydown={() => arm(o.id)}
                   value={o.parts?.length ? "_split" : o.category_key === "inconnu" ? "" : o.category_key}
                   onchange={(e) => categoryChange(o, (e.target as HTMLSelectElement).value, e.target as HTMLSelectElement)}
                   title={o.parts?.length ? "Répartie sur plusieurs catégories : choisis « Ventilée » pour modifier, ou une seule catégorie pour annuler" : o.manual ? "Catégorie choisie à la main" : "Catégorie automatique"}>
                   <option value="">{o.category_key === "inconnu" ? "À classer…" : "Automatique"}</option>
                   <option value="_split">{o.parts?.length ? `Ventilée (${o.parts.length} parts)…` : "Ventiler sur plusieurs catégories…"}</option>
                   <option value="_new">+ Nouvelle catégorie…</option>
-                  {#each groupsFor(o.amount_cents) as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
+                  {#if armed === o.id}
+                    {#each groupsFor(o.amount_cents) as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
+                  {:else if !o.parts?.length && o.category_key !== "inconnu"}
+                    <option value={o.category_key}>{choiceLabels.get(o.category_key) ?? keyLabel(o.category_key)}</option>
+                  {/if}
                 </select>
                 {#if o.refund}<span class="refund" title="Argent reçu classé dans une dépense : il réduit cette dépense au lieu de compter comme un revenu">remboursement</span>{/if}
               </td>

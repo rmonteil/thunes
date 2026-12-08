@@ -33,12 +33,12 @@ fn load(state: &AppState) -> Result<Settings> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn assistant_settings(state: State<'_, AppState>) -> Result<Settings> {
     load(&state)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn assistant_save(state: State<'_, AppState>, settings: Settings) -> Result<()> {
     if !assistant::is_local_url(&settings.url) {
         return Err(Error::Invalid(

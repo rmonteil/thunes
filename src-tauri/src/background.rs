@@ -219,10 +219,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 fn lock_vault(app: &AppHandle) {
-    *app.state::<AppState>()
-        .store
-        .lock()
-        .expect("verrou empoisonné") = None;
+    app.state::<AppState>().set_store(None);
     let _ = app.emit("vault-locked", ());
 }
 
@@ -582,7 +579,7 @@ pub struct BackgroundView {
     next_by_family: std::collections::BTreeMap<Family, NaiveDate>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn background_settings(app: AppHandle, bg: State<'_, Background>) -> BackgroundView {
     let today = Local::now().date_naive();
     BackgroundView {
@@ -601,7 +598,7 @@ pub fn background_settings(app: AppHandle, bg: State<'_, Background>) -> Backgro
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_background_settings(
     app: AppHandle,
     bg: State<'_, Background>,
@@ -625,7 +622,7 @@ pub fn set_background_settings(
     Ok(background_settings(app.clone(), bg))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool> {
     let al = app.autolaunch();
     let r = if enabled { al.enable() } else { al.disable() };
@@ -634,12 +631,12 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool> {
 }
 
 /// Mode discret mémorisé (lu avant le mot de passe : rien de secret).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn discreet_mode(bg: State<'_, Background>) -> bool {
     bg.discreet.load(Ordering::SeqCst)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_discreet_mode(bg: State<'_, Background>, on: bool) -> Result<()> {
     bg.discreet.store(on, Ordering::SeqCst);
     std::fs::create_dir_all(&bg.dir)?;
@@ -651,7 +648,7 @@ pub fn set_discreet_mode(bg: State<'_, Background>, on: bool) -> Result<()> {
 }
 
 /// Notification d'essai, pour vérifier que le bureau les affiche.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn test_reminder(app: AppHandle) {
     notify(
         &app,

@@ -290,7 +290,21 @@ impl Store {
     }
 
     pub fn all_operation_rows(&self) -> Result<Vec<OperationRow>> {
-        let mut stmt = self.conn.prepare(
+        Ok(self.operation_rows_shared()?.as_ref().clone())
+    }
+
+    /// Comme `all_operation_rows`, sans copie (lecture gardée tant que rien ne change).
+    pub fn operation_rows_shared(&self) -> Result<std::sync::Arc<Vec<OperationRow>>> {
+        if let Some(v) = &self.fresh_cache()?.operations {
+            return Ok(v.clone());
+        }
+        let rows = std::sync::Arc::new(self.read_operation_rows()?);
+        self.fresh_cache()?.operations = Some(rows.clone());
+        Ok(rows)
+    }
+
+    fn read_operation_rows(&self) -> Result<Vec<OperationRow>> {
+        let mut stmt = self.conn.prepare_cached(
             "SELECT id, account_id, date, value_date, label, counterparty, amount_cents, source, category, note, splits, tags
              FROM operations ORDER BY date DESC, id DESC",
         )?;

@@ -23,7 +23,7 @@ fn build(state: &State<'_, AppState>, scope: &Scope, options: BilanOptions) -> R
 }
 
 /// Le contenu du bilan, pour l'aperçu avant d'écrire le fichier.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn bilan_preview(
     state: State<'_, AppState>,
     scope: Option<Scope>,
@@ -47,7 +47,7 @@ fn documents_dir(app: &AppHandle) -> Result<PathBuf> {
 
 /// Écrit le PDF dans ~/Documents (« bilan-patrimonial-AAAA-MM-JJ.pdf », suffixé
 /// s'il existe déjà) et renvoie son chemin.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn bilan_export(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -73,7 +73,7 @@ pub fn bilan_export(
 }
 
 /// Ouvre un bilan déjà écrit (seulement un fichier créé par `bilan_export`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn bilan_open(app: AppHandle, path: PathBuf) -> Result<()> {
     let dir = documents_dir(&app)?;
     let name = path

@@ -10,15 +10,15 @@ use thunes_core::{Result, Store};
 
 use crate::AppState;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn finance_profile(state: State<'_, AppState>) -> Result<FinanceProfile> {
-    state.with_store(|s| s.finance_profile())
+    state.with_reader(|s| s.finance_profile())
 }
 
 /// Enregistre le budget et les hypothèses. Les règles de catégorisation et les
 /// infos des comptes ont leurs propres commandes : on garde celles du coffre,
 /// pour qu'un écran resté ouvert n'écrase pas une règle créée ailleurs.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_finance_profile(state: State<'_, AppState>, profile: FinanceProfile) -> Result<()> {
     state.with_store(|s| {
         let stored = s.finance_profile()?;
@@ -34,7 +34,7 @@ pub fn save_finance_profile(state: State<'_, AppState>, profile: FinanceProfile)
 }
 
 /// Frais annuels et date d'ouverture d'un compte (fiche du compte).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_meta(state: State<'_, AppState>, id: i64) -> Result<AccountMeta> {
     state.with_store(|s| {
         Ok(s.finance_profile()?
@@ -47,7 +47,7 @@ pub fn account_meta(state: State<'_, AppState>, id: i64) -> Result<AccountMeta> 
 
 /// Frais annuels retenus pour un compte : l'estimation unique (`finance::fee`),
 /// la même que Mes comptes, « Ce qu'il manque » et les projections.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fee_estimate(
     state: State<'_, AppState>,
     id: i64,
@@ -63,7 +63,7 @@ pub fn fee_estimate(
 }
 
 /// Frais estimés d'un compte en cours de création (pas encore de lignes ni de saisie).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn typical_fee(
     institution: String,
     kind: thunes_core::model::AccountKind,
@@ -71,7 +71,7 @@ pub fn typical_fee(
     thunes_core::finance::fee::estimate(kind, &institution, None, None)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_account_meta(state: State<'_, AppState>, id: i64, meta: AccountMeta) -> Result<()> {
     state.with_store(|s| {
         let mut profile = s.finance_profile()?;
@@ -86,7 +86,7 @@ pub fn set_account_meta(state: State<'_, AppState>, id: i64, meta: AccountMeta) 
 
 /// Supprime la règle de catégorisation n° `index` (Réglages › Règles de classement).
 /// `pattern` vérifie qu'il s'agit bien de la règle affichée.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_category_rule(
     state: State<'_, AppState>,
     index: usize,
@@ -108,11 +108,11 @@ pub fn delete_category_rule(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn finance_indicators(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Indicators> {
     let scope = scope.unwrap_or_default();
     let today = Local::now().date_naive();
-    state.with_store(|s| {
+    state.with_reader(|s| {
         let mut ind = indicators_for(s, &scope, today)?;
         per_year_end(s, &scope, today, &mut ind)?;
         late_projects(s, &scope, today, &mut ind)?;
@@ -219,15 +219,15 @@ const USAGES: [&str; 9] = [
     "enfants",
 ];
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn usages(state: State<'_, AppState>) -> Result<Option<Vec<String>>> {
-    state.with_store(|s| {
+    state.with_reader(|s| {
         Ok(s.get_setting(USAGES_KEY)?
             .and_then(|v| serde_json::from_str(&v).ok()))
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_usages(state: State<'_, AppState>, usages: Vec<String>) -> Result<()> {
     let mut list: Vec<String> = usages
         .into_iter()

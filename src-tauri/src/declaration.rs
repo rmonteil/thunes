@@ -474,15 +474,15 @@ pub(crate) fn guide_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Gu
     Ok(g)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn declaration_guide(state: State<'_, AppState>, scope: Option<Scope>) -> Result<Guide> {
-    state.with_store(|s| guide_for(s, &scope.unwrap_or_default(), Local::now().date_naive()))
+    state.with_reader(|s| guide_for(s, &scope.unwrap_or_default(), Local::now().date_naive()))
 }
 
 /// Corrige une opération dans le guide : `bucket` = identifiant de la ligne où
 /// la compter, `"aucune"` pour ne la compter nulle part, `null` pour revenir à
 /// ce que Thunes repère tout seul.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn declaration_set_op(
     state: State<'_, AppState>,
     id: i64,
@@ -508,7 +508,7 @@ fn set_op(s: &Store, id: i64, bucket: Option<&str>) -> Result<()> {
 }
 
 /// Coche ou décoche une case du guide (« c'est fait ») pour l'année du guide.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn declaration_check(state: State<'_, AppState>, id: String, done: bool) -> Result<()> {
     let year = decl::guide_year(Local::now().date_naive());
     state.with_store(|s| {

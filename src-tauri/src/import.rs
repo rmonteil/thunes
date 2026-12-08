@@ -133,28 +133,28 @@ pub async fn import_preview(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_commit(state: State<'_, AppState>, input: ImportCommit) -> Result<ImportSummary> {
     state.with_store(|s| s.commit_import(&input))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_imports(state: State<'_, AppState>) -> Result<Vec<ImportRecord>> {
     state.with_store(|s| s.list_imports())
 }
 
 /// Imports mal lus par une ancienne version, à retirer puis refaire.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn misread_imports(state: State<'_, AppState>) -> Result<Vec<MisreadImport>> {
-    state.with_store(|s| s.misread_imports())
+    state.with_reader(|s| s.misread_imports())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn undo_import(state: State<'_, AppState>, id: i64) -> Result<()> {
     state.with_store(|s| s.undo_import(id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_operations(
     state: State<'_, AppState>,
     account_id: i64,
@@ -232,7 +232,7 @@ pub struct BatchItem {
 /// Les relevés d'un même compte sont analysés du plus ancien au plus récent,
 /// chacun voyant les opérations des précédents : une opération présente sur
 /// deux relevés qui se chevauchent n'est comptée qu'une fois.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_batch_analyze(
     state: State<'_, AppState>,
     items: Vec<BatchItem>,

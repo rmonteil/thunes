@@ -212,13 +212,13 @@ fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>>
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn projection_context(
     state: State<'_, AppState>,
     scope: Option<Scope>,
 ) -> Result<ProjectionContext> {
     let scope = scope.unwrap_or_default();
-    state.with_store(|s| {
+    state.with_reader(|s| {
         let reference = s.finance_profile()?.inflation;
         let scenarios = load_scenarios(s, reference)?;
         let today = Local::now().date_naive();
@@ -273,7 +273,7 @@ pub fn projection_context(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_scenarios(state: State<'_, AppState>, scenarios: Vec<Scenario>) -> Result<()> {
     let json = serde_json::to_string(&scenarios).map_err(|e| Error::Invalid(e.to_string()))?;
     state.with_store(|s| s.set_setting(SCENARIOS_KEY, &json))
@@ -315,10 +315,17 @@ pub async fn run_projections(
         })
         .collect();
     tauri::async_runtime::spawn_blocking(move || {
-        scenarios
-            .iter()
-            .map(|s| projection::project(&positions, s, PATHS))
-            .collect()
+        // Un scénario par cœur : les simulations sont indépendantes (voir l'audit de performances).
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = scenarios
+                .iter()
+                .map(|s| scope.spawn(|| projection::project(&positions, s, PATHS)))
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("simulation interrompue"))
+                .collect()
+        })
     })
     .await
     .map_err(|e| Error::Invalid(e.to_string()))

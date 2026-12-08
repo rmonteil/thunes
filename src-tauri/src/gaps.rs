@@ -124,13 +124,13 @@ pub(crate) fn with_inputs<T>(
     }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn data_gaps(state: State<'_, AppState>) -> Result<Report> {
-    state.with_store(|s| report(s, Local::now().date_naive()))
+    state.with_reader(|s| report(s, Local::now().date_naive()))
 }
 
 /// Ignore un point (« je n'en ai pas ») ou le fait revenir.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn dismiss_data_gap(state: State<'_, AppState>, id: String, dismissed: bool) -> Result<()> {
     state.with_store(|s| {
         let mut set = self::dismissed(s)?;

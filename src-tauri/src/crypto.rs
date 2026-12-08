@@ -409,9 +409,9 @@ fn default_info(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crypto_view(state: State<'_, AppState>) -> Result<CryptoView> {
-    state.with_store(view)
+    state.with_reader(view)
 }
 
 // --------------------------------------------------------------------- import
@@ -435,7 +435,7 @@ pub struct CryptoPreview {
 }
 
 /// Reconnaît un export crypto (sans rien écrire). `None` : ce n'est pas un export crypto.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crypto_import_preview(
     state: State<'_, AppState>,
     bytes: Vec<u8>,
@@ -624,7 +624,7 @@ pub async fn crypto_refresh(state: State<'_, AppState>) -> Result<PriceRefresh> 
     Ok(refresh(&state).await)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crypto_set_price(
     state: State<'_, AppState>,
     asset: String,
@@ -653,7 +653,7 @@ pub struct Review {
     note: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crypto_review(state: State<'_, AppState>, review: Review) -> Result<()> {
     state.with_store(|s| {
         s.set_crypto_tx_review(
@@ -668,13 +668,13 @@ pub fn crypto_review(state: State<'_, AppState>, review: Review) -> Result<()> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crypto_set_platform(state: State<'_, AppState>, info: PlatformInfo) -> Result<()> {
     state.with_store(|s| s.set_crypto_platform(&info))
 }
 
 /// Efface l'historique d'une plateforme et les valeurs qui en étaient tirées.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crypto_forget_platform(state: State<'_, AppState>, platform: String) -> Result<usize> {
     state.with_store(|s| {
         let n = s.delete_crypto_platform(&platform)?;
@@ -690,7 +690,7 @@ pub fn crypto_forget_platform(state: State<'_, AppState>, platform: String) -> R
 /// L'historique fait foi pour une plateforme : les valeurs saisies à la main sur
 /// son compte sont retirées, puis le compte est recalculé (créé au besoin).
 /// Une plateforme connectée garde la valeur lue par l'API.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crypto_use_history(state: State<'_, AppState>, platform: String) -> Result<()> {
     state.with_store(|s| {
         if link_for(s, &platform)?.is_some() {

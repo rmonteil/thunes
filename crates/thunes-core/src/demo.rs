@@ -25,8 +25,48 @@ fn d(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
 }
 
+/// Volume du coffre de démonstration : celui de l'écran d'ouverture est léger ;
+/// l'audit de performances en grossit un à plusieurs années d'historique.
+#[derive(Debug, Clone, Copy)]
+pub struct Volume {
+    /// Mois d'opérations bancaires.
+    pub ops_months: u32,
+    /// Achats par carte en plus, chaque mois (en plus des courses et sorties).
+    pub extra_card_ops: u32,
+    /// Mois de valeurs de placements.
+    pub value_months: u32,
+    /// Valeur quotidienne des comptes synchronisés (comme une vraie synchro).
+    pub daily_values: bool,
+}
+
+impl Volume {
+    /// Coffre de démonstration de l'écran d'ouverture.
+    pub const DEMO: Volume = Volume {
+        ops_months: 14,
+        extra_card_ops: 0,
+        value_months: 30,
+        daily_values: false,
+    };
+
+    /// Un foyer qui utilise l'app depuis `years` ans, banques synchronisées :
+    /// environ 1 500 opérations par an et une valeur par jour des comptes courants.
+    pub fn large(years: u32) -> Volume {
+        Volume {
+            ops_months: years * 12,
+            extra_card_ops: 80,
+            value_months: years * 12,
+            daily_values: true,
+        }
+    }
+}
+
 /// Remplit un coffre neuf avec le foyer de démonstration, daté autour de `today`.
 pub fn populate(s: &Store, today: NaiveDate) -> crate::Result<()> {
+    populate_with(s, today, Volume::DEMO)
+}
+
+/// Comme `populate`, avec le volume voulu.
+pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Result<()> {
     let person = |name: &str, relation, born: &str| NewPerson {
         name: name.into(),
         relation,
@@ -214,8 +254,21 @@ pub fn populate(s: &Store, today: NaiveDate) -> crate::Result<()> {
         (auto.id, -14_000_00, -6_200_00, 0.0, false),
         (wise.id, 2_500_00, 4_000_00, 0.05, false),
     ];
-    let months = 30u32;
+    let months = volume.value_months;
     for (i, (id, start, end, noise, invested)) in series.into_iter().enumerate() {
+        // Comptes synchronisés : une valeur par jour, comme la synchro bancaire.
+        if volume.daily_values && (id == courant.id || id == joint.id || id == livret.id) {
+            let first = today.checked_sub_months(Months::new(months)).unwrap();
+            let days = (today - first).num_days().max(1);
+            let mut date = first;
+            while date < today.checked_sub_months(Months::new(1)).unwrap() {
+                let t = (date - first).num_days() as f64 / days as f64;
+                let wobble = ((date - first).num_days() as f64 / 9.0 + i as f64).sin() * noise;
+                let v = (start as f64 + (end - start) as f64 * t) * (1.0 + wobble * t);
+                s.set_valuation(id, date, v.round() as i64, "sync")?;
+                date = date.succ_opt().unwrap();
+            }
+        }
         for m in 0..=months {
             let date = today.checked_sub_months(Months::new(months - m)).unwrap();
             let t = m as f64 / months as f64;
@@ -356,7 +409,7 @@ pub fn populate(s: &Store, today: NaiveDate) -> crate::Result<()> {
     let mut m = today
         .with_day(1)
         .unwrap()
-        .checked_sub_months(Months::new(14))
+        .checked_sub_months(Months::new(volume.ops_months))
         .unwrap();
     while m <= today {
         let day = |n: u32| m.with_day(n.min(28)).unwrap();
@@ -482,6 +535,24 @@ pub fn populate(s: &Store, today: NaiveDate) -> crate::Result<()> {
             .unwrap()
         {
             p(courant.id, day(17), "CARTE DARTY LAVE-LINGE", -649_00);
+        }
+        // Gros volume (audit de performances) : achats du quotidien en plus.
+        for k in 0..volume.extra_card_ops {
+            let shops = [
+                ("CARTE BOULANGERIE PAUL", 4_00),
+                ("CARTE MONOP", 15_00),
+                ("CARTE RATP NAVIGO", 2_10),
+                ("CARTE FNAC", 30_00),
+                ("CARTE DECATHLON", 35_00),
+                ("CARTE STARBUCKS", 6_00),
+                ("CARTE PICARD", 25_00),
+                ("CARTE TOTAL ENERGIES STATION", 60_00),
+                ("PAYPAL *EBAY", 20_00),
+                ("CARTE LEROY MERLIN", 45_00),
+            ];
+            let (l, base) = shops[rnd(shops.len() as i64) as usize];
+            let acc = if k % 3 == 0 { joint.id } else { courant.id };
+            p(acc, day(1 + (k * 7) % 28), l, -(base + rnd(base.max(5_00))));
         }
         // Une place de parking louée : revenu passif (classé « Loyers » plus bas).
         p(courant.id, day(5), "VIR LOCATION PARKING M DUPONT", 85_00);

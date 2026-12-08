@@ -182,23 +182,23 @@ fn current_balance(s: &Store) -> Result<Option<Cents>> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn joint_overview(state: State<'_, AppState>, month: Option<String>) -> Result<JointOverview> {
-    state.with_store(|s| overview(s, month))
+    state.with_reader(|s| overview(s, month))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_joint_settings(state: State<'_, AppState>, settings: JointSettings) -> Result<()> {
     state.with_store(|s| s.save_joint_settings(&settings))
 }
 
 /// Calcule les virements sans rien enregistrer (aperçu en direct).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn joint_preview(state: State<'_, AppState>, input: PlanInput) -> Result<Plan> {
     state.with_store(|s| joint::compute(&input, current_balance(s)?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_joint_plan(
     state: State<'_, AppState>,
     input: PlanInput,
@@ -212,7 +212,7 @@ pub fn save_joint_plan(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_joint_plan(state: State<'_, AppState>, month: String) -> Result<JointOverview> {
     state.with_store(|s| {
         s.delete_joint_plan(&month)?;
@@ -220,7 +220,7 @@ pub fn delete_joint_plan(state: State<'_, AppState>, month: String) -> Result<Jo
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_joint_paid(
     state: State<'_, AppState>,
     month: String,

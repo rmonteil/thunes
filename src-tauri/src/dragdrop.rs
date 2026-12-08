@@ -43,7 +43,7 @@ pub(crate) fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
 }
 
 /// Lit un fichier qui vient d'être déposé dans la fenêtre (octets bruts, sans passer par JSON).
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn read_dropped_file(
     path: String,
     dropped: State<'_, Dropped>,
