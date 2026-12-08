@@ -1344,6 +1344,12 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
 
 /** Forecast balance (Budget › Vue d'ensemble) and "À revoir" (to review) box (Budget › Opérations). */
 export const FORECAST_HELP = {
+  pace: {
+    title: "Dépenses du mois",
+    text: "Ce que tu as dépensé depuis le 1er du mois, jour après jour (trait plein), à côté du mois dernier (pointillés). Si tu as fixé un budget, la ligne en tirets montre le rythme qui le respecte : rester en dessous, c'est tenir ton budget.",
+    example: "Au 10 du mois, 600 € dépensés contre 750 € le mois dernier à la même date : tu dépenses moins vite.",
+    where: "Mêmes dépenses que le reste du budget : virements entre tes comptes et épargne exclus, remboursements déduits. Un gros prélèvement en début de mois (loyer, impôt) fait monter la courbe d'un coup : c'est normal.",
+  },
   forecast: {
     title: "Solde prévu",
     text: "Le solde de tes comptes courants dans les 30 prochains jours. Thunes part du dernier solde connu, ajoute tes opérations permanentes (Budget › Opérations permanentes) et celles qui reviennent chaque mois dans ton historique (salaire, loyer, prélèvements) à leur date, et retire chaque jour tes dépenses courantes moyennes (carte, achats ponctuels).",
@@ -1562,6 +1568,12 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
 
 /** Passive income (Revenus et impôt › Revenus du patrimoine). */
 export const PASSIVE_HELP: Record<string, HelpEntry> = {
+  upcoming: {
+    source: "livret_a",
+    title: "À venir",
+    text: "Les revenus du patrimoine attendus dans les 12 prochains mois. Intérêts des livrets : versés le 31 décembre, pour le montant acquis depuis le 1er janvier (il grandit jusque-là). Dividendes : chaque dividende reçu ces 12 derniers mois est attendu à nouveau un an plus tard, du même montant. Loyers : un loyer reçu au moins 3 fois en 12 mois revient un mois après le dernier.",
+    where: "Ce sont des estimations : une entreprise peut changer son dividende, un locataire partir. Les montants sont ceux que tu as reçus, nets.",
+  },
   page: {
     title: "Revenus passifs",
     text: "Ce que ton patrimoine te rapporte sans que tu travailles : intérêts des livrets, loyers encaissés, dividendes et coupons. Les plus-values des placements ne sont pas comptées : elles ne se touchent qu'en vendant.",

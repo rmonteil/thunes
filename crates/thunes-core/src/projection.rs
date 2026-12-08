@@ -162,7 +162,9 @@ pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
                 gain * PFU_2026
             }
         }
-        AccountKind::Cto | AccountKind::Crypto | AccountKind::OtherSavingsAccount => gain * PFU_2026,
+        AccountKind::Cto | AccountKind::Crypto | AccountKind::OtherSavingsAccount => {
+            gain * PFU_2026
+        }
         AccountKind::Per => per_capital + gain * PFU_2026,
         AccountKind::EmployeeSavings => gain * PS_2026,
         // Plans opened since 2018: flat tax with levies at 17.2%.
@@ -342,6 +344,11 @@ pub struct YearPoint {
     pub expected_real: Cents,
     /// Cumulative starting net worth and contributions.
     pub contributed: Cents,
+    /// What fees cost by that year on the expected path: the same path without
+    /// any fee, minus the expected value (nominal euros).
+    pub fees_nominal: Cents,
+    /// The same in today's euros.
+    pub fees_real: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -628,6 +635,29 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         }
     }
 
+    // The same expected path without any fee: the gap is what fees cost.
+    let mut no_fees = vec![0.0f64; years + 1];
+    {
+        let growth: Vec<f64> = pockets
+            .iter()
+            .map(|p| (1.0 + (p.net_return + p.fee).max(-0.99)).powf(1.0 / 12.0))
+            .collect();
+        let mut vals: Vec<f64> = pockets.iter().map(|p| p.start).collect();
+        no_fees[0] = vals.iter().sum::<f64>() - debt_total(0);
+        for m in 0..months {
+            for (i, v) in vals.iter_mut().enumerate() {
+                *v = (*v + sched[i][m]) * growth[i];
+            }
+            if (m + 1) % 12 == 0 {
+                let y = (m + 1) / 12;
+                for (v, p) in vals.iter_mut().zip(&pockets) {
+                    *v *= step(p, y);
+                }
+                no_fees[y] = vals.iter().sum::<f64>() - debt_total(y);
+            }
+        }
+    }
+
     // Monte Carlo: annual totals, final values per wrapper, and after-tax value
     // computed path by path.
     // The share gained by a bare ownership is not a capital gain: the basis follows.
@@ -701,6 +731,8 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 expected_nominal: expected[y].round() as Cents,
                 expected_real: (expected[y] / d).round() as Cents,
                 contributed: contributed[y].round() as Cents,
+                fees_nominal: (no_fees[y] - expected[y]).max(0.0).round() as Cents,
+                fees_real: ((no_fees[y] - expected[y]).max(0.0) / d).round() as Cents,
             }
         })
         .collect();
@@ -918,7 +950,10 @@ mod tests {
         e.per_deducted = false;
         assert!((t(AccountKind::Per, e) - 1_570_00.0).abs() < 1e-6);
         // Gold: flat 11.5% of the price or reduced capital gain, whichever is cheaper
-        let gold = t(AccountKind::PreciousMetals, exit(10_000_00.0, 9_000_00.0, 1.0));
+        let gold = t(
+            AccountKind::PreciousMetals,
+            exit(10_000_00.0, 9_000_00.0, 1.0),
+        );
         assert!((gold - 362_00.0).abs() < 1e-6);
         assert_eq!(t(AccountKind::Cto, exit(9_000_00.0, 10_000_00.0, 1.0)), 0.0);
     }
@@ -1003,6 +1038,14 @@ mod tests {
         let expected = 10_000_00.0 * 1.03f64.powi(10);
         assert!((p.years[10].nominal[2] as f64 - expected).abs() < 2.0);
         assert!((p.by_kind[0].net_return - 0.03).abs() < 1e-9);
+        // Cost of the fees: 4 % without fees against 3 % with them.
+        let cost = 10_000_00.0 * (1.04f64.powi(10) - 1.03f64.powi(10));
+        assert!(
+            (p.years[10].fees_nominal as f64 - cost).abs() < 2.0,
+            "{}",
+            p.years[10].fees_nominal
+        );
+        assert_eq!(p.years[0].fees_nominal, 0);
     }
 
     #[test]

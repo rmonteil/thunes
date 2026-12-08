@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use chrono::{Datelike, Duration, NaiveDate};
+use chrono::{Datelike, Duration, Months, NaiveDate};
 use serde::Serialize;
 
 use crate::finance::categorize::{OpCategory, Operation, normalize};
@@ -194,6 +194,29 @@ pub struct Tip {
     pub tab: Option<String>,
 }
 
+/// Kind of income expected in the calendar.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UpcomingKind {
+    Interest,
+    Rent,
+    Dividend,
+}
+
+/// An income expected in the next 12 months (calendar of Revenus du patrimoine).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Upcoming {
+    pub date: NaiveDate,
+    pub kind: UpcomingKind,
+    pub label: String,
+    /// Estimated amount (interest of the year so far, or last amount received).
+    pub amount_cents: Cents,
+    /// Comes back every month (rent): only the next one is listed.
+    pub monthly: bool,
+    /// For interest: the account; otherwise none.
+    pub account_id: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Report {
     pub as_of: NaiveDate,
@@ -227,6 +250,8 @@ pub struct Report {
     pub tips: Vec<Tip>,
     /// Nothing to show: no livret, no rent, no dividend.
     pub empty: bool,
+    /// What should come in over the next 12 months, by date.
+    pub upcoming: Vec<Upcoming>,
 }
 
 fn c(x: f64) -> Cents {
@@ -573,6 +598,9 @@ pub fn report(inp: &Inputs) -> Report {
     let accounts_with_div_txs: HashSet<i64> = div_txs.iter().map(|t| t.account_id).collect();
     let mut rent_lines: BTreeMap<String, Line> = BTreeMap::new();
     let mut div_lines: BTreeMap<String, Line> = BTreeMap::new();
+    // Receipts of the last 12 months, for the calendar: (date, label, amount).
+    let mut rent_receipts: Vec<(NaiveDate, String, f64)> = vec![];
+    let mut div_receipts: Vec<(NaiveDate, String, f64)> = vec![];
     let add_line = |lines: &mut BTreeMap<String, Line>, label: &str, d: NaiveDate, amount: f64| {
         let l = lines.entry(label.to_owned()).or_insert(Line {
             label: label.to_owned(),
@@ -606,6 +634,7 @@ pub fn report(inp: &Inputs) -> Report {
         let amount = t.net_cents as f64 * w(t.account_id);
         book(2, t.date, amount);
         add_line(&mut div_lines, &t.name, t.date, amount);
+        div_receipts.push((t.date, t.name.clone(), amount));
         if t.date > ttm_from && t.date <= today {
             gross_12m +=
                 t.gross_cents.unwrap_or(t.net_cents + t.tax_cents) as f64 * w(t.account_id);
@@ -635,6 +664,7 @@ pub fn report(inp: &Inputs) -> Report {
                 if !dup {
                     book(2, o.date, amount);
                     add_line(&mut div_lines, &label, o.date, amount);
+                    div_receipts.push((o.date, label.clone(), amount));
                 }
                 continue;
             }
@@ -642,6 +672,7 @@ pub fn report(inp: &Inputs) -> Report {
         }
         book(1, o.date, amount);
         add_line(&mut rent_lines, &label, o.date, amount);
+        rent_receipts.push((o.date, label.clone(), amount));
         rent_ops += 1;
     }
 
@@ -801,6 +832,7 @@ pub fn report(inp: &Inputs) -> Report {
         v.sort_by(|a, b| b.last_12m_cents.cmp(&a.last_12m_cents));
         v
     };
+    let upcoming = upcoming(today, &livrets, &rent_receipts, &div_receipts);
     let rent_lines = sorted(rent_lines);
     let div_lines = sorted(div_lines);
     Report {
@@ -838,7 +870,85 @@ pub fn report(inp: &Inputs) -> Report {
         inflation: infl,
         tips,
         empty,
+        upcoming,
     }
+}
+
+/// Calendar of the next 12 months: livret interest on 31 December (interest of
+/// the year so far, credited then), each dividend received over the last 12 months
+/// again one year later, and rents received at least 3 times in 12 months
+/// again one month after the last one.
+fn upcoming(
+    today: NaiveDate,
+    livrets: &[Livret],
+    rents: &[(NaiveDate, String, f64)],
+    dividends: &[(NaiveDate, String, f64)],
+) -> Vec<Upcoming> {
+    let horizon = today + Duration::days(366);
+    let year_from = today - Duration::days(365);
+    let mut out = vec![];
+    let dec31 = date(today.year(), 12, 31);
+    for l in livrets.iter().filter(|l| l.this_year_cents > 0) {
+        out.push(Upcoming {
+            date: dec31,
+            kind: UpcomingKind::Interest,
+            label: l.name.clone(),
+            amount_cents: l.this_year_cents,
+            monthly: false,
+            account_id: Some(l.account_id),
+        });
+    }
+    let add_months_to = |d: NaiveDate, n: u32| d.checked_add_months(Months::new(n));
+    for (d, label, amount) in dividends
+        .iter()
+        .filter(|(d, _, a)| *d > year_from && *d <= today && *a > 0.0)
+    {
+        if let Some(next) = add_months_to(*d, 12).filter(|n| *n > today && *n <= horizon) {
+            out.push(Upcoming {
+                date: next,
+                kind: UpcomingKind::Dividend,
+                label: label.clone(),
+                amount_cents: c(*amount),
+                monthly: false,
+                account_id: None,
+            });
+        }
+    }
+    let mut by_label: BTreeMap<&str, Vec<(NaiveDate, f64)>> = BTreeMap::new();
+    for (d, label, amount) in rents
+        .iter()
+        .filter(|(d, _, _)| *d > year_from && *d <= today)
+    {
+        by_label.entry(label).or_default().push((*d, *amount));
+    }
+    for (label, mut list) in by_label {
+        if list.len() < 3 {
+            continue;
+        }
+        list.sort_by_key(|x| x.0);
+        let (last, amount) = *list.last().expect("non-empty");
+        let mut next = last;
+        while next <= today {
+            match add_months_to(next, 1) {
+                Some(n) => next = n,
+                None => break,
+            }
+        }
+        out.push(Upcoming {
+            date: next,
+            kind: UpcomingKind::Rent,
+            label: label.to_owned(),
+            amount_cents: c(amount),
+            monthly: true,
+            account_id: None,
+        });
+    }
+    out.sort_by(|a, b| {
+        a.date
+            .cmp(&b.date)
+            .then(b.amount_cents.cmp(&a.amount_cents))
+    });
+    out
 }
 
 /// Passive income over the next 12 months after tax and charges.

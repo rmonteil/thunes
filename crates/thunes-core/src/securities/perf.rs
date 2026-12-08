@@ -132,6 +132,87 @@ pub struct Comparison {
     pub benchmarks: Vec<Bench>,
     /// Securities account only: value and return after flat tax.
     pub after_tax: Option<AfterTax>,
+    /// The same comparison over time, one point per month (empty when not computed).
+    pub curve: Vec<CurvePoint>,
+}
+
+/// One date of the comparison over time: what was paid in, what it was worth,
+/// and what the same deposits would have been worth elsewhere.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct CurvePoint {
+    pub date: NaiveDate,
+    pub invested_cents: Cents,
+    /// Actual value; absent when unknown at that date.
+    pub value_cents: Option<Cents>,
+    pub livret_a_cents: Cents,
+    pub inflation_cents: Cents,
+    /// Absent when the MSCI World prices don't cover the date or a deposit.
+    pub msci_world_cents: Option<Cents>,
+}
+
+/// Comparison over time: on the 1st of each month from the first deposit to
+/// `today` (and on `today`), the deposits made so far grown at the Livret A
+/// rate, with inflation and in the MSCI World, next to the actual value
+/// given by `value_at`.
+pub fn curve(
+    deposits: &[(NaiveDate, f64)],
+    today: NaiveDate,
+    assumed_inflation: f64,
+    msci_world: Option<&BTreeMap<NaiveDate, f64>>,
+    value_at: impl Fn(NaiveDate) -> Option<f64>,
+) -> Vec<CurvePoint> {
+    let Some(since) = deposits.iter().map(|d| d.0).min() else {
+        return vec![];
+    };
+    let mut dates = vec![since];
+    let mut m = ym(since.year(), since.month());
+    loop {
+        m = m
+            .checked_add_months(chrono::Months::new(1))
+            .expect("next month");
+        if m >= today {
+            break;
+        }
+        dates.push(m);
+    }
+    if today > since {
+        dates.push(today);
+    }
+    let lb = livret_breaks();
+    let yb = year_breaks(since, today);
+    dates
+        .into_iter()
+        .map(|at| {
+            let paid: Vec<&(NaiveDate, f64)> = deposits.iter().filter(|(d, _)| *d <= at).collect();
+            let livret: f64 = paid
+                .iter()
+                .map(|(d, v)| grow(*v, *d, at, &lb, livret_a_rate))
+                .sum();
+            let infl: f64 = paid
+                .iter()
+                .map(|(d, v)| {
+                    grow(*v, *d, at, &yb, |x| {
+                        inflation_of(x.year(), assumed_inflation).0
+                    })
+                })
+                .sum();
+            let msci = msci_world.and_then(|s| {
+                let last = price_near(s, at)?;
+                paid.iter().try_fold(0.0, |t, (d, v)| {
+                    let p = price_near(s, *d).filter(|p| *p > 0.0)?;
+                    Some(t + v / p * last)
+                })
+            });
+            CurvePoint {
+                date: at,
+                invested_cents: paid.iter().map(|d| d.1).sum::<f64>().round() as Cents,
+                value_cents: value_at(at).map(|v| v.round() as Cents),
+                livret_a_cents: livret.round() as Cents,
+                inflation_cents: infl.round() as Cents,
+                msci_world_cents: msci.map(|v| v.round() as Cents),
+            }
+        })
+        .collect()
 }
 
 /// Compares dated deposits (positive = paid in, negative = withdrawn, in cents)
@@ -224,6 +305,7 @@ pub fn compare(
         irr: xirr(&flows(value_cents)),
         benchmarks,
         after_tax,
+        curve: vec![],
     })
 }
 
@@ -233,6 +315,41 @@ mod tests {
 
     fn d(s: &str) -> NaiveDate {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn curve_grows_deposits_month_by_month() {
+        let deps = [(d("2023-02-01"), 1_000_000.0), (d("2024-02-01"), 500_000.0)];
+        let msci: BTreeMap<NaiveDate, f64> = [
+            (d("2023-01-31"), 80.0),
+            (d("2024-01-31"), 90.0),
+            (d("2025-01-31"), 100.0),
+        ]
+        .into_iter()
+        .collect();
+        let c = curve(&deps, d("2025-02-01"), 0.02, Some(&msci), |at| {
+            (at >= d("2024-01-01")).then_some(42.0)
+        });
+        assert_eq!(c.first().unwrap().date, d("2023-02-01"));
+        assert_eq!(c.last().unwrap().date, d("2025-02-01"));
+        // 1st of each month in between, plus today.
+        assert_eq!(c.len(), 25);
+        let first = &c[0];
+        assert_eq!(
+            (first.invested_cents, first.livret_a_cents),
+            (1_000_000, 1_000_000)
+        );
+        assert_eq!(first.value_cents, None);
+        let last = c.last().unwrap();
+        assert_eq!(last.invested_cents, 1_500_000);
+        assert_eq!(last.value_cents, Some(42));
+        // Same end value as the one-shot comparison.
+        let one = compare(&deps, 1_600_000.0, d("2025-02-01"), 0.02, Some(&msci), None).unwrap();
+        assert_eq!(last.livret_a_cents, one.benchmarks[0].value_cents);
+        assert_eq!(last.inflation_cents, one.benchmarks[1].value_cents);
+        assert_eq!(last.msci_world_cents, Some(one.benchmarks[2].value_cents));
+        // A month with no MSCI World price within 10 days has no MSCI value.
+        assert_eq!(c[6].msci_world_cents, None);
     }
 
     #[test]

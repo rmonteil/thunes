@@ -354,3 +354,41 @@ fn regulated_rates() {
         0.0
     );
 }
+
+#[test]
+fn calendar_of_upcoming_income() {
+    let mut f = F::new("2026-03-10");
+    f.account(1, AccountKind::LivretA);
+    f.valuations.push(val(1, "2025-12-31", 10_000_00));
+    f.account(2, AccountKind::Pea);
+    f.sec_txs.push(div(2, "2025-06-02", 120_00, 0));
+    // Older than 12 months: not expected again.
+    f.sec_txs.push(div(2, "2024-06-03", 100_00, 0));
+    f.account(3, AccountKind::CurrentAccount);
+    for m in ["2025-12-05", "2026-01-05", "2026-02-05", "2026-03-05"] {
+        f.op(
+            op(3, m, "LOYER PARKING", 85_00),
+            OpCategory::Income(IncomeKind::Rents),
+        );
+    }
+    let r = f.run();
+    let kinds: Vec<(UpcomingKind, NaiveDate, Cents, bool)> = r
+        .upcoming
+        .iter()
+        .map(|u| (u.kind, u.date, u.amount_cents, u.monthly))
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (UpcomingKind::Rent, d("2026-04-05"), 85_00, true),
+            (UpcomingKind::Dividend, d("2026-06-02"), 120_00, false),
+            (
+                UpcomingKind::Interest,
+                d("2026-12-31"),
+                r.livrets[0].this_year_cents,
+                false
+            ),
+        ]
+    );
+    assert!(r.livrets[0].this_year_cents > 0);
+}

@@ -276,6 +276,37 @@ fn flows(c: &OpCategory, amount: Cents) -> (Cents, Cents, Cents) {
     }
 }
 
+/// Spending per day between two dates (both included), scope share, with the
+/// same rules as [`overview`]: transfers between one's accounts excluded,
+/// refunds deducted, unclassified debits counted as spending.
+pub fn daily_expenses(
+    rows: &[OperationRow],
+    rules: &[Rule],
+    weights: &HashMap<i64, f64>,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> BTreeMap<NaiveDate, Cents> {
+    let mut out: BTreeMap<NaiveDate, Cents> = BTreeMap::new();
+    for (r, ps) in rows.iter().zip(categorize_pieces(rows, rules)) {
+        let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
+        if w <= 0.0 || r.date < from || r.date > to {
+            continue;
+        }
+        for (a, c) in ps {
+            let part = if w >= 1.0 {
+                a
+            } else {
+                (a as f64 * w).round() as Cents
+            };
+            let (_, exp, _) = flows(&c, part);
+            if exp != 0 {
+                *out.entry(r.date).or_default() += exp;
+            }
+        }
+    }
+    out
+}
+
 /// Parts of each transaction, categorized: a single part for an
 /// ordinary transaction, several for a split transaction (by hand or
 /// by a rule with shares). Internal transfers are detected along the way.
@@ -1275,11 +1306,7 @@ mod tests {
         };
         let r = overview(&rs, &[], &allowed, &f);
         assert_eq!((r.total, r.operations[0].row.id), (1, 6));
-        assert_eq!(
-            r.tag_stats.len(),
-            2,
-            "totals ignore the tag filter"
-        );
+        assert_eq!(r.tag_stats.len(), 2, "totals ignore the tag filter");
         let f = Filter {
             text: "plage".into(),
             ..Default::default()
@@ -1322,10 +1349,7 @@ mod tests {
         rs.push(row(9, 1, "2026-11-04", "CB MARCHE CARREFOUR", -1000));
         let r = Rule {
             kind: MatchKind::StartsWith,
-            ..Rule::contains(
-                "cb carrefour",
-                OpCategory::Expense(ExpenseKind::Groceries),
-            )
+            ..Rule::contains("cb carrefour", OpCategory::Expense(ExpenseKind::Groceries))
         };
         let p = rule_preview(&rs, &[], None, &r, false);
         assert_eq!(p.matched, 2);

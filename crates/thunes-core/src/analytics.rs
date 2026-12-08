@@ -29,6 +29,11 @@ pub struct HistoryPoint {
     pub by_category: BTreeMap<Category, Cents>,
     /// Share of each selected person (empty outside the per-person dashboard).
     pub by_person: BTreeMap<i64, Cents>,
+    /// What is owned, before debts (properties at their value, loans not deducted).
+    pub assets_cents: Cents,
+    /// What is owed, as a positive amount: outstanding mortgages and accounts in
+    /// the red (consumer credit…). `assets_cents - debts_cents` ≈ `total_cents`.
+    pub debts_cents: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -149,6 +154,20 @@ impl Series<'_> {
             Some(_) => 0,
             None => gross,
         }
+    }
+
+    /// (assets, debts) of the account on a date, full value (before the scope share):
+    /// a property counts at its value and its loans as debts.
+    fn assets_debts_at(&self, date: NaiveDate) -> (Cents, Cents) {
+        let gross = match self.property {
+            Some(p) if date < p.purchase_date => return (0, 0),
+            _ => self.gross_at(date),
+        };
+        let loans: Cents = match self.property {
+            Some(_) => self.loans.iter().map(|l| l.remaining_cents(date)).sum(),
+            None => 0,
+        };
+        (gross.max(0), loans + (-gross).max(0))
     }
 
     fn scale(&self, c: Cents) -> Cents {
@@ -405,15 +424,22 @@ fn build(
             let mut by_category = BTreeMap::new();
             let mut by_person = BTreeMap::new();
             let mut total = 0;
+            let (mut assets, mut debts) = (0, 0);
             for s in &series {
                 let full = s.full_at(date);
                 let (shares, weight) = s.shares_at(date);
-                let v = if weight == 1.0 {
-                    full
-                } else {
-                    (full as f64 * weight).round() as Cents
+                let scaled = |x: Cents| {
+                    if weight == 1.0 {
+                        x
+                    } else {
+                        (x as f64 * weight).round() as Cents
+                    }
                 };
+                let v = scaled(full);
                 total += v;
+                let (a, d) = s.assets_debts_at(date);
+                assets += scaled(a);
+                debts += scaled(d);
                 *by_category.entry(s.account.kind.category()).or_insert(0) += v;
                 for (p, share) in shares {
                     *by_person.entry(*p).or_insert(0) += (full as f64 * share).round() as Cents;
@@ -426,6 +452,8 @@ fn build(
                 total_cents: total,
                 by_category,
                 by_person,
+                assets_cents: assets,
+                debts_cents: debts,
             }
         })
         .collect();
@@ -723,6 +751,15 @@ mod tests {
         assert!(dates.contains(&d("2026-02-01")) && dates.contains(&d("2026-03-01")));
         assert_eq!(db.history[0].date, d("2025-12-01"));
         assert_eq!(db.history[0].total_cents, 10_000_00);
+        // Assets and debts: the property at its value, its loan as a debt.
+        let last = db.history.last().unwrap();
+        assert_eq!(last.debts_cents, 48_500_00);
+        assert_eq!(last.assets_cents, 150_000_00 + 10_000_00);
+        assert_eq!(last.assets_cents - last.debts_cents, last.total_cents);
+        assert_eq!(
+            (db.history[0].assets_cents, db.history[0].debts_cents),
+            (10_000_00, 0)
+        );
     }
 
     #[test]
@@ -740,15 +777,11 @@ mod tests {
         };
         let mut me = person(1, Relation::Me);
         me.birth_date = Some(d("1965-01-01")); // 61 years old: usufruit 40%
-        let persons = [
-            me,
-            person(2, Relation::Spouse),
-            person(3, Relation::Child),
-        ];
+        let persons = [me, person(2, Relation::Spouse), person(3, Relation::Child)];
         let accounts = [
             acc(1, AccountKind::CurrentAccount, false), // joint 50/50
-            acc(2, AccountKind::LivretA, false),       // the child's savings account
-            acc(3, AccountKind::Cto, false),           // usufruit me, nue-propriété child
+            acc(2, AccountKind::LivretA, false),        // the child's savings account
+            acc(3, AccountKind::Cto, false),            // usufruit me, nue-propriété child
         ];
         let vals = [
             val(1, "2026-01-01", 2_000_00),

@@ -1341,6 +1341,8 @@ fn returns(
 ) -> Returns {
     let mut accounts = vec![];
     let mut all_flows = vec![];
+    // Accounts behind the overall comparison, with the date their flows start.
+    let mut compared: Vec<(&Track, NaiveDate)> = vec![];
     let (mut wsum, mut vsum) = (0.0, 0.0);
     for t in tracks {
         let value = t.net(today);
@@ -1372,6 +1374,9 @@ fn returns(
             )
         });
         if let Some(f) = flows {
+            if let Some(first) = f.first() {
+                compared.push((t, first.0));
+            }
             all_flows.extend(f.into_iter().map(|(d, v)| (d, v * t.weight)));
         }
         let invested = t.invested_at(today).map(|i| c(i as f64 * t.weight));
@@ -1406,7 +1411,24 @@ fn returns(
                 .iter()
                 .all(|a| a.kind == AccountKind::Cto)
                 .then_some(crate::securities::perf::FLAT_TAX_2026);
-            crate::securities::perf::compare(&deposits, value, today, inflation, msci, tax)
+            crate::securities::perf::compare(&deposits, value, today, inflation, msci, tax).map(
+                |mut c| {
+                    // Actual value on a date: the accounts already followed then.
+                    let value_at = |at: NaiveDate| {
+                        let started: Vec<&(&Track, NaiveDate)> =
+                            compared.iter().filter(|(_, from)| *from <= at).collect();
+                        (!started.is_empty()).then(|| {
+                            started
+                                .iter()
+                                .map(|(t, _)| t.gross_at(at) as f64 * t.weight)
+                                .sum()
+                        })
+                    };
+                    c.curve =
+                        crate::securities::perf::curve(&deposits, today, inflation, msci, value_at);
+                    c
+                },
+            )
         })
         .flatten();
     let expected = ratio(wsum, vsum);
@@ -1614,7 +1636,8 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         .iter()
         .filter(|l| l.kind.is_professional())
     {
-        if l.kind != IncomeKind::SelfEmployed && l.person_id.is_some_and(|p| from_slips.contains(&p))
+        if l.kind != IncomeKind::SelfEmployed
+            && l.person_id.is_some_and(|p| from_slips.contains(&p))
         {
             continue;
         }

@@ -163,6 +163,10 @@ export interface HistoryPoint {
   by_category: Partial<Record<Category, number>>;
   /** Share of each included person, by id. */
   by_person: Record<string, number>;
+  /** Owned before debts (properties at their value). */
+  assets_cents: number;
+  /** Owed, positive: outstanding loans and accounts in the red. */
+  debts_cents: number;
 }
 
 export interface Gain {
@@ -634,7 +638,16 @@ export interface Allocation {
 export interface Bench { code: "livret_a" | "inflation" | "msci_world"; label: string; value_cents: number; irr: number | null }
 /** Securities account: value and return if everything were sold today, flat tax paid. */
 export interface AfterTax { rate: number; value_cents: number; irr: number | null }
-export interface Comparison { since: string; invested_cents: number; value_cents: number; irr: number | null; benchmarks: Bench[]; after_tax: AfterTax | null }
+/** One month of the comparison over time (see `thunes_core::securities::perf::CurvePoint`). */
+export interface CurvePoint {
+  date: string; invested_cents: number; value_cents: number | null;
+  livret_a_cents: number; inflation_cents: number; msci_world_cents: number | null;
+}
+export interface Comparison {
+  since: string; invested_cents: number; value_cents: number; irr: number | null; benchmarks: Bench[]; after_tax: AfterTax | null;
+  /** The same comparison month by month (overall comparison only; empty per account). */
+  curve: CurvePoint[];
+}
 
 export interface PriceRefresh { added: number; missing: string[]; error: string | null }
 export interface CryptoImported { saved: { added: number; duplicates: number; replaced: number }; prices: PriceRefresh }
@@ -703,6 +716,9 @@ export interface YearPoint {
   expected_nominal: number;
   expected_real: number;
   contributed: number;
+  /** What fees cost by that year on the expected path (nominal / today's euros). */
+  fees_nominal: number;
+  fees_real: number;
 }
 
 export interface KindOutcome {
@@ -1039,6 +1055,22 @@ export interface CashFlowNode {
   keys: string[];
   amount_cents: number;
 }
+/** Spending pace of the current month (see `thunes_core::pace::Pace`). */
+export interface SpendingPace {
+  month: string;
+  days_in_month: number;
+  today_day: number;
+  /** Cumulative spending from the 1st, one value per day up to today. */
+  current: number[];
+  previous_month: string;
+  /** Cumulative spending of last month, one value per day. */
+  previous: number[];
+  spent_cents: number;
+  previous_same_day_cents: number;
+  previous_total_cents: number;
+  previous_empty: boolean;
+}
+
 export interface CashFlow {
   from: string;
   to: string;
@@ -1940,7 +1972,20 @@ export interface PassiveTip {
   view: string | null;
   tab: string | null;
 }
+/** Income expected over the next 12 months (see `thunes_core::passive::Upcoming`). */
+export interface PassiveUpcoming {
+  date: string;
+  kind: "interest" | "rent" | "dividend";
+  label: string;
+  amount_cents: number;
+  /** Comes back every month (rent): only the next one is listed. */
+  monthly: boolean;
+  account_id: number | null;
+}
+
 export interface PassiveReport {
+  /** What should come in over the next 12 months, by date. */
+  upcoming: PassiveUpcoming[];
   as_of: string;
   monthly_cents: number;
   last_12m: PassiveSplit;
@@ -2298,6 +2343,8 @@ export const api = {
   monthlyRecap: (scope: Scope | null = null, month: string | null = null) => invoke<MonthlyRecap>("monthly_recap", { scope, month }),
   /** Where the money went over a month (or its calendar year with `year`): sankey of Bilan du mois. */
   cashFlow: (scope: Scope | null, month: string, year: boolean) => invoke<CashFlow>("cash_flow", { scope, month, year }),
+  /** Spending of the current month, day by day, next to last month's. */
+  spendingPace: (scope: Scope | null = null) => invoke<SpendingPace>("spending_pace", { scope }),
   passiveIncome: (scope: Scope | null = null) => invoke<PassiveReport>("passive_income", { scope }),
   dataGaps: () => invoke<GapsReport>("data_gaps"),
   dismissDataGap: (id: string, dismissed: boolean) => invoke<void>("dismiss_data_gap", { id, dismissed }),

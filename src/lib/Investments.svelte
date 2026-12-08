@@ -6,7 +6,9 @@
   import { api, type Allocation, type Comparison, type Indicators } from "./api";
   import { scopeValue } from "./scope.svelte";
   import Seg from "./Seg.svelte";
-  import { date, money0 } from "./format";
+  import { date, money0, moneyCompact } from "./format";
+  import Chart from "./Chart.svelte";
+  import { cssVar } from "./theme.svelte";
 
   let {
     ind,
@@ -41,9 +43,44 @@
 
   const cmp = $derived(r.compare);
   const benchValue = (c: Comparison, code: string) => c.benchmarks.find((b) => b.code === code) ?? null;
-  /** The bars show the gain (value − contributions): differences stand out better than with the full value. */
-  const maxBar = $derived(cmp ? Math.max(cmp.value_cents - cmp.invested_cents, ...cmp.benchmarks.map((b) => b.value_cents - cmp.invested_cents), 1) : 1);
-  const barW = (v: number) => `${Math.max(0, (cmp ? v - cmp.invested_cents : 0) / maxBar) * 100}%`;
+  /** One color per line of the comparison, the same in the chart and in the list under it. */
+  const SERIES_COLOR: Record<string, string> = {
+    mine: "var(--series-1)", livret_a: "var(--series-3)", inflation: "var(--text-muted)", msci_world: "var(--series-5)",
+  };
+  /** Over time: the same deposits on the same dates, month by month, next to what was paid in. */
+  const curveOption = $derived.by(() => {
+    if (!cmp || cmp.curve.length < 2) return null;
+    const pts = cmp.curve;
+    const line = (name: string, code: string, values: (number | null)[], extra: Record<string, unknown> = {}) => ({
+      name, type: "line", symbol: "none", connectNulls: false,
+      lineStyle: { width: 1.8, color: cssVar(SERIES_COLOR[code]) }, itemStyle: { color: cssVar(SERIES_COLOR[code]) },
+      data: pts.map((p, i) => [p.date, values[i] === null ? null : values[i]! / 100]), ...extra,
+    });
+    const series: unknown[] = [
+      {
+        name: "Versé", type: "line", step: "end", symbol: "none",
+        lineStyle: { width: 0 }, itemStyle: { color: cssVar("var(--surface-3)") },
+        areaStyle: { color: cssVar("var(--text-muted)"), opacity: 0.12 },
+        data: pts.map((p) => [p.date, p.invested_cents / 100]),
+      },
+      line("Livret A", "livret_a", pts.map((p) => p.livret_a_cents)),
+      line("Inflation", "inflation", pts.map((p) => p.inflation_cents), { lineStyle: { width: 1.5, type: "dashed", color: cssVar(SERIES_COLOR.inflation) } }),
+    ];
+    if (pts.some((p) => p.msci_world_cents !== null)) series.push(line("MSCI World", "msci_world", pts.map((p) => p.msci_world_cents), { connectNulls: true }));
+    series.push(line("Tes placements", "mine", pts.map((p) => p.value_cents), { lineStyle: { width: 2.8, color: cssVar(SERIES_COLOR.mine) }, z: 5 }));
+    return {
+      animation: false,
+      grid: { left: 8, right: 12, top: 12, bottom: 4, containLabel: true },
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: cssVar("var(--surface-2)"), borderColor: cssVar("var(--border)"), textStyle: { color: cssVar("var(--text-primary)") },
+        valueFormatter: (v: number | null) => (v === null || v === undefined ? "—" : money0(v * 100)),
+      },
+      xAxis: { type: "time", axisLine: { lineStyle: { color: cssVar("var(--grid)") } }, axisLabel: { color: cssVar("var(--text-muted)"), hideOverlap: true }, splitLine: { show: false } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: cssVar("var(--text-muted)"), formatter: (v: number) => moneyCompact(v * 100) }, splitLine: { lineStyle: { color: cssVar("var(--grid)") } } },
+      series,
+    };
+  });
   const signed = (c: number) => `${c > 0 ? "+" : ""}${money0(c)}`;
   const year = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
 </script>
@@ -100,12 +137,14 @@
           <h3>Comparé à… <Help topic="glossary.comparaison" /></h3>
           <span class="muted small">Rendement global {pct(r.irr)}/an</span>
         </div>
-        <p class="small">Depuis {year(cmp.since)}, tes versements nets de {money0(cmp.invested_cents)} valent {money0(cmp.value_cents)}. Gain obtenu, et celui des mêmes versements aux mêmes dates :<span class="muted"> (seulement les placements dont on connaît la date de chaque versement : c'est pourquoi ce gain diffère de la plus-value latente plus haut)</span></p>
-        <ul class="bars">
-          <li class="mine"><span>Tes placements</span><span class="bar"><i style:width={barW(cmp.value_cents)}></i></span><span class="num" class:down={cmp.value_cents < cmp.invested_cents}>{signed(cmp.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(cmp.irr)}/an</span></li>
+        <p class="small">Depuis {year(cmp.since)}, tes versements nets de {money0(cmp.invested_cents)} valent {money0(cmp.value_cents)}. Mois après mois, ce qu'ils valent et ce que les mêmes versements, aux mêmes dates, vaudraient ailleurs :<span class="muted"> (seulement les placements dont on connaît la date de chaque versement : c'est pourquoi ce gain diffère de la plus-value latente plus haut)</span></p>
+        {#if curveOption}<Chart option={curveOption} height="220px" />{/if}
+        <ul class="bench">
+          <li class="mine"><span class="dot" style:background={SERIES_COLOR.mine}></span><span>Tes placements</span><span class="num muted">{money0(cmp.value_cents)}</span><span class="num" class:down={cmp.value_cents < cmp.invested_cents}>{signed(cmp.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(cmp.irr)}/an</span></li>
           {#each cmp.benchmarks as b (b.code)}
-            <li class={b.code} title="Mêmes versements : {money0(b.value_cents)} aujourd'hui"><span>{b.label}</span><span class="bar"><i style:width={barW(b.value_cents)}></i></span><span class="num" class:down={b.value_cents < cmp.invested_cents}>{signed(b.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(b.irr)}/an</span></li>
+            <li title="Mêmes versements, aux mêmes dates"><span class="dot" class:dashed={b.code === "inflation"} style:background={SERIES_COLOR[b.code]}></span><span>{b.label}</span><span class="num muted">{money0(b.value_cents)}</span><span class="num" class:down={b.value_cents < cmp.invested_cents}>{signed(b.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(b.irr)}/an</span></li>
           {/each}
+          <li class="paid"><span class="dot" style:background="var(--text-muted)" style:opacity="0.35"></span><span>Versé</span><span class="num muted">{money0(cmp.invested_cents)}</span><span></span><span></span></li>
         </ul>
         {#each r.accounts.filter((a) => a.compare?.after_tax) as a (a.account_id)}
           <p class="small">{r.accounts.length > 1 ? `${a.name} après flat tax` : "Après flat tax"} ({pct(a.compare!.after_tax!.rate, 1)} des gains, si tu vendais tout aujourd'hui) : {money0(a.compare!.after_tax!.value_cents)}, soit <b>{pct(a.compare!.after_tax!.irr)}/an</b>. C'est ce rendement qu'il faut comparer au Livret A, déjà net d'impôt.</p>
@@ -183,9 +222,13 @@
   .bars span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--text-muted); border-radius: 4px; }
-  .bars li.mine .bar i, .bars.alloc .bar i { background: var(--accent); }
-  .bars li.msci_world .bar i { background: var(--good); }
-  .bars li.inflation .bar i { background: var(--warn); }
+  .bars.alloc .bar i { background: var(--accent); }
+  .bench { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+  .bench li { display: grid; grid-template-columns: 12px 1fr auto auto 72px; gap: 10px; align-items: center; }
+  .bench li.mine { font-weight: 600; }
+  .bench .dot { width: 10px; height: 10px; border-radius: 3px; }
+  .bench .dot.dashed { height: 3px; border-radius: 0; }
+  .bench .num { text-align: right; }
   .bars li.unknown .bar i { background: var(--border); }
   .down { color: var(--bad); }
 </style>
