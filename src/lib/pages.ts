@@ -105,7 +105,7 @@ export const SETTINGS: Section = {
     { tab: "sources", label: "Sources et connexions", question: "Tes banques, Coinbase et Binance, et l'historique de chaque compte.", keywords: "banque connexion synchronisation établissement" },
     { tab: "categories", label: "Mes catégories", question: "Tes catégories à toi (cantine, ménage, club de foot…), rangées dans celles de Thunes.", keywords: "catégories personnalisées sous-catégorie créer" },
     { tab: "securite", label: "Sauvegarde et sécurité", question: "Une copie chiffrée de tes données, et ton mot de passe.", keywords: "backup mot de passe" },
-    { tab: "preferences", label: "Préférences", question: "Ce qui te concerne, l'affichage et les rappels.", keywords: "ce qui me concerne usages onboarding thème sombre clair mode discret masquer montants menu taille du texte police zoom notification rappel barre système démarrage synchronisation automatique" },
+    { tab: "preferences", label: "Préférences", question: "Ce qui te concerne, l'affichage, les rappels et les mises à jour.", keywords: "ce qui me concerne usages onboarding thème sombre clair mode discret masquer montants menu taille du texte police zoom notification rappel barre système démarrage synchronisation automatique mise à jour nouvelle version" },
   ],
 };
 

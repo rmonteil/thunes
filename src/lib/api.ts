@@ -2006,7 +2006,12 @@ export interface BackgroundPrefs {
   hint_shown: boolean;
   /** Familles de rappels coupées. */
   muted: ReminderFamily[];
+  /** Chercher une nouvelle version de Thunes au démarrage. */
+  check_updates: boolean;
 }
+/** Nouvelle version publiée (mise à jour intégrée). */
+export interface UpdateAvailable { version: string; notes: string | null; date: string | null }
+export interface UpdateCheck { current: string; available: UpdateAvailable | null; disabled: boolean }
 export type ReminderFamily = "echeances" | "comptes" | "sauvegarde" | "travaux" | "bilan";
 export interface BackgroundView {
   prefs: BackgroundPrefs;
@@ -2023,6 +2028,8 @@ export const api = {
   setBackgroundSettings: (prefs: BackgroundPrefs) => invoke<BackgroundView>("set_background_settings", { prefs }),
   setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
   testReminder: () => invoke<void>("test_reminder"),
+  updateCheck: (manual: boolean) => invoke<UpdateCheck>("update_check", { manual }),
+  updateInstall: () => invoke<void>("update_install"),
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   unlock: (id: string, password: string) => invoke<void>("unlock", { id, password }),
   createVault: (name: string, password: string) => invoke<void>("create_vault", { name, password }),

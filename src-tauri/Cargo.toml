@@ -34,6 +34,7 @@ notify-rust = "4"
 # Prix du marché immobilier (DVF, data.gouv.fr) : téléchargement et décompression
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 flate2 = "1"
+tauri-plugin-updater = "2"
 
 
 

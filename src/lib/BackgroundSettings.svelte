@@ -7,6 +7,8 @@
   import { api, errorMessage, type BackgroundPrefs, type BackgroundView, type ReminderFamily } from "./api";
   import { ago, date } from "./format";
   import { openTodo } from "./nav.svelte";
+  import { appVersion } from "./version.svelte";
+  import { check, install, update } from "./update.svelte";
 
   const FAMILIES: { id: ReminderFamily; label: string; detail: string }[] = [
     { id: "echeances", label: "Échéances fiscales", detail: "Versement PER avant le 31 décembre, déclaration de revenus et des cryptos, URSSAF, TVA, nouvel avis d'impôt, 5 ans d'un PEA et 8 ans d'une assurance vie." },
@@ -170,7 +172,38 @@
   {#if error}<p class="error small">{error}</p>{/if}
 </section>
 
+<section class="card" id="mises-a-jour">
+  <h3>Mises à jour</h3>
+  <p class="muted small">
+    Version installée : {appVersion.value || "—"}. Thunes regarde au démarrage si une nouvelle version est sortie et te le signale
+    en haut de l'écran. Rien n'est installé sans ton accord, et tes données ne quittent pas ton ordinateur : seul le numéro de
+    version est demandé.
+  </p>
+  {#if view}
+    <label class="check">
+      <input type="checkbox" checked={view.prefs.check_updates} onchange={(e) => save({ check_updates: e.currentTarget.checked })} />
+      <span>Me prévenir quand une nouvelle version sort</span>
+    </label>
+  {/if}
+  <div class="row">
+    <button class="btn small" onclick={() => check(true)} disabled={update.checking || update.installing}>
+      {update.checking ? "Recherche…" : "Rechercher une mise à jour"}
+    </button>
+    {#if update.available}
+      <button class="btn primary small" onclick={install} disabled={update.installing}>
+        {update.installing ? "Mise à jour en cours…" : `Installer la version ${update.available.version} et redémarrer`}
+      </button>
+    {/if}
+  </div>
+  {#if update.available && !update.installing}
+    <p class="muted small">Ubuntu te demandera ton mot de passe de session, puis Thunes redémarre (il faudra rouvrir ton coffre).</p>
+  {/if}
+  {#if update.note}<p class="ok small">{update.note}</p>{/if}
+  {#if update.error}<p class="error small">{update.error}</p>{/if}
+</section>
+
 <style>
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
   .card { display: flex; flex-direction: column; gap: 10px; }
   h3 { font-size: 15px; margin: 0; }
   p { margin: 0; }

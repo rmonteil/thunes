@@ -29,6 +29,7 @@ mod salary;
 mod securities;
 mod standing;
 mod sync;
+mod update;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -794,6 +795,8 @@ async fn import_market_prices(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Updates::default())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![background::MINIMIZED_ARG]),
@@ -1032,6 +1035,8 @@ pub fn run() {
             background::set_discreet_mode,
             background::set_autostart,
             background::test_reminder,
+            update::update_check,
+            update::update_install,
             assistant::assistant_settings,
             assistant::assistant_save,
             assistant::assistant_detect,
