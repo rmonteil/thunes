@@ -642,7 +642,7 @@
     </div>
     <div class="row">
       <span class="search grow">
-        <input class="input" type="text" placeholder="Rechercher (libellé, bénéficiaire, note…)" bind:value={text} bind:this={searchEl}
+        <input class="input" type="text" placeholder="Rechercher un libellé, une note…" title="Cherche dans le libellé, le bénéficiaire et la note" bind:value={text} bind:this={searchEl}
           aria-label="Rechercher" onkeydown={(e) => { if (e.key === "Escape" && text) { e.preventDefault(); clearSearch(); } }} />
         {#if text}<button type="button" class="clear" onclick={clearSearch} aria-label="Effacer la recherche" title="Effacer la recherche (Échap)">✕</button>{/if}
       </span>
@@ -730,7 +730,7 @@
         <h3>{data.total.toLocaleString("fr-FR")} opération{data.total > 1 ? "s" : ""}{loading ? "…" : ""}</h3>
         {#if data.total}
           <span class="muted small">
-            {#if credits}<span class="pos">+{money(credits)}</span>{/if}{#if credits && debits} · {/if}{#if debits}−{money(debits)}{/if}
+            {#if credits}<span class="pos">+{money(credits)}</span>{/if}{#if credits && debits}{" · "}{/if}{#if debits}−{money(debits)}{/if}
             {#if data.savings_cents} · {money(data.savings_cents)} vers tes placements{/if}
             {#if data.refunds_cents} · dont {money(data.refunds_cents)} de remboursements déduits des dépenses <Help entry={OPS_HELP.refund} />{/if}
           </span>
