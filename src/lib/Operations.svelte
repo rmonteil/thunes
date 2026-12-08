@@ -20,14 +20,15 @@
   import Seg from "./Seg.svelte";
   import ReviewBox from "./ReviewBox.svelte";
   import RuleEditor from "./RuleEditor.svelte";
+  import RulesPanel from "./RulesPanel.svelte";
   import SplitEditor from "./SplitEditor.svelte";
   import CustomCategoryForm from "./CustomCategoryForm.svelte";
   import Autocomplete from "./Autocomplete.svelte";
   import Help from "./Help.svelte";
-  import { OPS_HELP } from "./help";
-  import { MATCH_KINDS, customKey, groupsFor, keyLabel, keyToCategory, keyToCustom, ruleGroups, ruleValue, suggestPattern } from "./financeLabels";
+  import { OPS_HELP, RULE_HELP } from "./help";
+  import { MATCH_KINDS, customKey, describeRule, groupsFor, keyLabel, keyToCategory, keyToCustom, ruleGroups, ruleValue, suggestPattern } from "./financeLabels";
   import { date, money, moneyIn, parseEuros } from "./format";
-  import { go, nav, openAccount, openImport } from "./nav.svelte";
+  import { go, nav, openAccount, openImport, openOperations } from "./nav.svelte";
   import { gaps as gaps_state, gapsChanged } from "./gaps.svelte";
 
   let {
@@ -80,8 +81,78 @@
   let bulkCategory = $state("");
   /** Règle proposée après le 2e reclassement identique, montrée sous la liste. */
   let rulePrompt = $state<RuleSuggestion | null>(null);
-  /** Règle en cours de création dans le tiroir. */
-  let ruleDraft = $state<Partial<CategoryRule> | null>(null);
+  /**
+   * Règle ouverte dans l'éditeur (index null = nouvelle). Un seul éditeur pour
+   * toute la page : panneau des règles, lignes, sélection et suggestions.
+   */
+  let ruleEdit = $state<{ index: number | null; rule: Partial<CategoryRule> } | null>(null);
+  /** Les règles de l'utilisateur (une seule liste, celle du profil). */
+  let rules = $state<CategoryRule[]>([]);
+  /** Panneau « Règles de classement » ouvert. */
+  let rulesOpen = $state(false);
+  let rulesEl = $state<HTMLElement | null>(null);
+  async function loadRules() {
+    try {
+      rules = (await api.financeProfile()).category_rules;
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  $effect(() => {
+    void version;
+    loadRules();
+  });
+  function editRule(index: number | null, rule: Partial<CategoryRule>) {
+    ruleMsg = "";
+    ruleEdit = { index, rule };
+  }
+  function showRules() {
+    rulesOpen = true;
+    setTimeout(() => rulesEl?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+  }
+  // Arrivée par « Ouvrir mes règles » (Réglages, aide, palette) : panneau ouvert.
+  $effect(() => {
+    if (nav.anchor !== "regles") return;
+    nav.anchor = null;
+    showRules();
+  });
+  // Règle gardée en brouillon (« À faire › À reprendre ») : rouverte dans l'éditeur.
+  async function resumeRule(kind: string) {
+    const id = kind.split(":")[1];
+    if (id === "new") {
+      const d = await api.getDraft<{ init: Partial<CategoryRule> }>(kind);
+      return editRule(null, d?.data.init ?? {});
+    }
+    if (!rules.length) await loadRules();
+    const i = Number(id);
+    const r = rules[i];
+    if (r) editRule(i, r);
+    else await api.deleteDraft(kind); // la règle n'existe plus
+  }
+  $effect(() => {
+    const r = nav.resume;
+    if (!r?.startsWith("rule:")) return;
+    nav.resume = null;
+    resumeRule(r);
+  });
+  async function deleteEdited() {
+    if (!ruleEdit || ruleEdit.index === null) return;
+    const { index, rule } = ruleEdit;
+    try {
+      await api.deleteCategoryRule(index, rule.pattern ?? "");
+      await api.deleteDraft(`rule:${index}`);
+      ruleEdit = null;
+      rulesChanged(`✓ Règle supprimée. Ses opérations reprennent leur catégorie automatique.`);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  function rulesChanged(msg: string) {
+    ruleMsg = msg;
+    loadRules();
+    load();
+    onChanged();
+  }
   let ruleMsg = $state("");
   let reviewMsg = $state("");
   let filtersEl = $state<HTMLElement | null>(null);
@@ -194,10 +265,18 @@
   // Opérations à venir (moteur unique du solde prévu : opérations permanentes et
   // séries détectées), en grisé en haut de la liste quand elle part d'aujourd'hui.
   let events = $state<ForecastEvent[]>([]);
+  /** Libellés fréquents sans catégorie, pour le panneau des règles. */
+  let unknownLabels = $state<{ label: string; count: number; total_cents: number }[]>([]);
   $effect(() => {
     void version;
     const sc = scope ? ($state.snapshot(scope) as Scope) : null;
-    api.financeIndicators(sc).then((i) => (events = i.forecast.available ? i.forecast.events : [])).catch(() => (events = []));
+    api
+      .financeIndicators(sc)
+      .then((i) => {
+        events = i.forecast.available ? i.forecast.events : [];
+        unknownLabels = i.spending.top_unknown;
+      })
+      .catch(() => (events = []));
   });
   const upcoming = $derived.by(() => {
     if (offset !== 0 || sort !== "date_desc" || category || tag || range().to !== null) return [];
@@ -282,14 +361,18 @@
 
   /** Ouvre l'éditeur de règle pré-rempli d'après une opération. */
   function newRuleFrom(o: OperationRow | undefined, categoryKey: string) {
-    ruleMsg = "";
     const s = o ? suggestFor(o) : { pattern: "", kind: "contient" as MatchKind };
-    ruleDraft = {
+    editRule(null, {
       ...s,
       sens: o ? (o.amount_cents < 0 ? "debit" : "credit") : null,
       category: categoryKey && categoryKey !== "_auto" ? keyToCategory(categoryKey) : undefined,
       custom: categoryKey ? keyToCustom(categoryKey) : null,
-    };
+    });
+  }
+  /** « + règle » sur une ligne : le libellé, le sens et la catégorie actuelle (si connue). */
+  function ruleFromRow(o: OperationRow) {
+    const known = o.category_key !== "inconnu" && o.category_key !== "ventilee" && !o.parts?.length;
+    newRuleFrom(o, known ? o.category_key : "");
   }
 
   async function setCategory(ids: number[], key: string) {
@@ -316,9 +399,7 @@
     try {
       await api.saveCategoryRule(s.rule, null, true);
       rulePrompt = null;
-      ruleMsg = `✓ Règle créée, ${s.matching} opération${s.matching > 1 ? "s" : ""} concernée${s.matching > 1 ? "s" : ""}. Retrouve et modifie tes règles dans Réglages › Règles de classement.`;
-      await load();
-      onChanged();
+      rulesChanged(`✓ Règle créée, ${s.matching} opération${s.matching > 1 ? "s" : ""} concernée${s.matching > 1 ? "s" : ""}. Retrouve-la dans « Règles de classement », en haut de la page.`);
     } catch (e) {
       error = errorMessage(e);
     }
@@ -334,11 +415,13 @@
     }
   }
   async function ruleSaved(reclassified: number) {
-    ruleDraft = null;
+    const isNew = ruleEdit?.index === null;
+    ruleEdit = null;
     rulePrompt = null;
-    ruleMsg = `✓ Règle créée${reclassified ? `, ${reclassified} opération${reclassified > 1 ? "s" : ""} reclassée${reclassified > 1 ? "s" : ""}` : ""}. Retrouve et modifie tes règles dans Réglages › Règles de classement.`;
-    await load();
-    onChanged();
+    const n = reclassified ? `, ${reclassified} opération${reclassified > 1 ? "s" : ""} reclassée${reclassified > 1 ? "s" : ""}` : "";
+    rulesChanged(isNew && !rulesOpen
+      ? `✓ Règle créée${n}. Retrouve-la dans « Règles de classement », en haut de la page.`
+      : `✓ Règle ${isNew ? "créée" : "enregistrée"}${n}.`);
   }
 
   async function applyBulk() {
@@ -553,8 +636,8 @@
   {#if error}<p class="error">{error}</p>{/if}
 
   <ReviewBox {scope} {accounts} {version} hideKey={rulePrompt?.key ?? null} {onChanged}
-    onCustomize={(rule) => (ruleDraft = { ...rule })}
-    onRuleCreated={(m) => { ruleMsg = ""; rulePrompt = null; reviewMsg = m; load(); }} />
+    onCustomize={(rule) => editRule(null, { ...rule })}
+    onRuleCreated={(m) => { ruleMsg = ""; rulePrompt = null; reviewMsg = m; loadRules(); load(); }} />
   {#if reviewMsg}<p class="ok">{reviewMsg}</p>{/if}
 
   {#if misread.length}
@@ -630,6 +713,26 @@
     <p class="muted small quiet-link">
       <button class="link inline" onclick={() => (quietOpen = true)}>{quietCount} mois noté{quietCount > 1 ? "s" : ""} sans relevé</button>
     </p>
+  {/if}
+
+  <div class="rules-bar">
+    <button class="btn" aria-expanded={rulesOpen} aria-controls="regles" title="Les règles qui classent tes opérations toutes seules"
+      onclick={() => (rulesOpen ? (rulesOpen = false) : showRules())}>
+      Règles de classement{rules.length ? ` (${rules.length})` : ""} {rulesOpen ? "▴" : "▾"}
+    </button>
+    <button class="btn ghost" onclick={() => editRule(null, {})}>+ Nouvelle règle</button>
+    <Help entry={RULE_HELP.what} />
+  </div>
+  {#if rulesOpen}
+    <div bind:this={rulesEl}>
+      <RulesPanel {rules} unknown={unknownLabels} {accounts}
+        editing={ruleEdit ? `rule:${ruleEdit.index ?? "new"}` : null}
+        onEdit={editRule}
+        onView={(p) => openOperations({ text: p, from: null, to: null })}
+        onDeleted={rulesChanged}
+        onResume={resumeRule}
+        onClose={() => (rulesOpen = false)} />
+    </div>
   {/if}
 
   <section class="card filters" bind:this={filtersEl}>
@@ -769,7 +872,7 @@
         <div class="rule">
           Tu as classé {rulePrompt.count} fois « <b>{rulePrompt.rule.pattern}</b> » en « {keyLabel(rulePrompt.category_key)} ». Toujours classer ainsi les opérations dont le libellé {kindText(rulePrompt.rule.kind ?? "contient")} « {rulePrompt.rule.pattern} » ({rulePrompt.matching} aujourd'hui, et les prochaines) ?
           <button class="btn small-btn" onclick={makeRule}>Créer la règle</button>
-          <button class="btn ghost small-btn" onclick={() => { ruleDraft = { ...rulePrompt!.rule }; }}>Personnaliser…</button>
+          <button class="btn ghost small-btn" onclick={() => editRule(null, { ...rulePrompt!.rule })}>Personnaliser…</button>
           <button class="btn ghost small-btn" onclick={dismissRule}>Non merci</button>
         </div>
       {/if}
@@ -797,9 +900,9 @@
           {#each shownUpcoming as e, i (i)}
             <tr class="upcoming" title="Opération attendue, pas encore passée sur le compte">
               <td></td>
-              <td class="nowrap">{date(e.date)}</td>
+              <td class="nowrap">{date(e.due)}</td>
               <td class="acc"><button class="acc-link" onclick={() => openAccount(e.account_id)}>{accountName(e.account_id)}</button></td>
-              <td class="label"><span>{e.label}</span> <span class="tag-soon">{e.late ? "en retard" : "à venir"}</span>
+              <td class="label"><span>{e.label}</span> <span class="tag-soon" title={e.late ? "Attendue depuis plus de 3 jours ouvrés et toujours pas vue sur le compte : vérifie auprès de ta banque, ou synchronise." : e.due < e.date ? "Attendue ces derniers jours : un prélèvement met souvent un ou deux jours ouvrés à apparaître." : undefined}>{e.late ? "en retard" : e.due < e.date ? "pas encore passée" : "à venir"}</span>
                 {#if e.standing_id !== null}<button class="note-btn" title="Modifier dans les opérations permanentes" onclick={() => go("budget", "permanentes")}>opération permanente</button>{:else}<button class="note-btn" title="Repérée dans ton historique : garde-la comme opération permanente pour la modifier" onclick={() => go("budget", "permanentes")}>repérée chaque mois</button>{/if}</td>
               <td class="muted small">{keyLabel(ruleValue(e.category))}</td>
               <td class="num" class:pos={e.amount_cents > 0}>{money(e.amount_cents)}</td>
@@ -835,6 +938,13 @@
                   </form>
                 {:else}
                   <button class="note-btn" title="Ajouter une étiquette (voyage, travaux…)" onclick={() => startTag(o.id)}>#</button>
+                {/if}
+                {#if o.rule_index != null && rules[o.rule_index]}
+                  <button class="note-btn has rule-btn" title="Classée par ta règle : {describeRule(rules[o.rule_index], accountName)}. Clique pour la modifier."
+                    onclick={() => editRule(o.rule_index!, rules[o.rule_index!])}>règle</button>
+                {:else if o.category_key !== "interne"}
+                  <button class="note-btn" title="Créer une règle à partir de cette opération : les opérations au même libellé seront classées toutes seules"
+                    onclick={() => ruleFromRow(o)}>+ règle</button>
                 {/if}
                 {#if o.parts?.length && splitting !== o.id}
                   <div class="parts">
@@ -898,8 +1008,9 @@
   {/if}
 </div>
 
-{#if ruleDraft}
-  <RuleEditor {accounts} initial={ruleDraft} onClose={() => (ruleDraft = null)} onSaved={ruleSaved} />
+{#if ruleEdit}
+  <RuleEditor {accounts} initial={ruleEdit.rule} index={ruleEdit.index} onClose={() => (ruleEdit = null)} onSaved={ruleSaved}
+    onDelete={ruleEdit.index !== null ? deleteEdited : null} />
 {/if}
 
 <style>
@@ -959,6 +1070,8 @@
   .list-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .list-head .input { width: auto; height: 34px; }
   .list-head .spacer { flex: 1; }
+  .rules-bar { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-bottom: -6px; }
+  .rule-btn { border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
   .rule { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: var(--radius-sm); padding: 8px 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
   .ok { color: var(--good); font-size: 13px; }
   .small-btn { padding: 4px 10px; font-size: 12px; }

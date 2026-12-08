@@ -55,7 +55,7 @@ export const SECTIONS: Section[] = [
     subs: [
       { tab: "flux", label: "Vue d'ensemble", question: "Ce qui rentre, ce qui sort, et ce que tu épargnes chaque mois.", keywords: "revenus dépenses épargne budget prévu solde prévu découvert" },
       { tab: "bilan", label: "Bilan du mois", question: "Ce qui a bougé le mois dernier : patrimoine, dépenses, revenus et épargne, et ce qui sort de l'habitude.", keywords: "récap récapitulatif mensuel résumé mois dernier dépenses inhabituelles comparaison mois précédent évolution" },
-      { tab: "operations", label: "Opérations", question: "Toutes tes opérations bancaires, à rechercher et à classer.", keywords: "transactions classer catégories à revoir" },
+      { tab: "operations", label: "Opérations", question: "Toutes tes opérations bancaires, à rechercher et à classer.", keywords: "transactions classer catégories à revoir règles de classement règle automatique libellé" },
       { tab: "permanentes", label: "Opérations permanentes", question: "Ce qui revient à date fixe : loyer, salaire, abonnements, assurances, impôts.", keywords: "prélèvements virements permanents abonnements échéances échéancier mensuel trimestriel annuel taxe foncière assurance récurrent solde à venir" },
       { tab: "commun", label: "Compte commun", question: "Combien chacun doit verser sur le compte commun ce mois-ci.", keywords: "virement couple", needs: "joint" },
     ],
@@ -103,7 +103,7 @@ export const SETTINGS: Section = {
   question: "Ce qu'on configure une fois.",
   subs: [
     { tab: "sources", label: "Sources et connexions", question: "Tes banques, Coinbase et Binance, et l'historique de chaque compte.", keywords: "banque connexion synchronisation établissement" },
-    { tab: "categories", label: "Règles de classement", question: "Les règles qui classent tes opérations automatiquement.", keywords: "catégories règles classement libellé" },
+    { tab: "categories", label: "Mes catégories", question: "Tes catégories à toi (cantine, ménage, club de foot…), rangées dans celles de Thunes.", keywords: "catégories personnalisées sous-catégorie créer" },
     { tab: "securite", label: "Sauvegarde et sécurité", question: "Une copie chiffrée de tes données, et ton mot de passe.", keywords: "backup mot de passe" },
     { tab: "preferences", label: "Préférences", question: "Ce qui te concerne, l'affichage, les rappels et les mises à jour.", keywords: "ce qui me concerne usages onboarding thème sombre clair mode discret masquer montants menu taille du texte police zoom notification rappel barre système démarrage synchronisation automatique mise à jour nouvelle version" },
   ],

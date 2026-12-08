@@ -966,6 +966,8 @@ export interface OperationRow {
   /** Parts d'une opération ventilée (à la main ou par une règle), vide sinon. */
   parts?: { amount_cents: number; category_key: string; note: string }[];
   split_by_rule?: boolean;
+  /** Place de la règle qui classe l'opération dans la liste des règles (absente : à la main, par Thunes, ou à classer). */
+  rule_index?: number | null;
   /** Remboursement : argent reçu classé dans une dépense, qu'il réduit. */
   refund?: boolean;
 }
@@ -1341,7 +1343,7 @@ export interface Wealth {
 export type Source = "operations" | "patrimoine" | "budget" | "aucune";
 
 /** Opération attendue dans la prévision de solde. */
-export interface ForecastEvent { date: string; account_id: number; label: string; amount_cents: number; category: OpCategory; late: boolean; standing_id: number | null }
+export interface ForecastEvent { date: string; account_id: number; label: string; amount_cents: number; category: OpCategory; late: boolean; /** Date où elle était attendue (avant `date` si elle n'est pas encore passée). */ due: string; standing_id: number | null }
 export interface Overdraft {
   account_id: number;
   account_name: string;

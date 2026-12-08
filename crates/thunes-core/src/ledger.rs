@@ -122,6 +122,9 @@ pub struct LedgerOp {
     pub parts: Vec<LedgerPart>,
     /// Ventilée par une règle (et non à la main).
     pub split_by_rule: bool,
+    /// Place, dans la liste des règles, de la règle qui donne sa catégorie à
+    /// l'opération (None : classée à la main, par Thunes ou à classer).
+    pub rule_index: Option<usize>,
     /// Remboursement : argent reçu classé dans une catégorie de dépense, qu'il
     /// réduit (en tout ou pour une part).
     pub refund: bool,
@@ -671,7 +674,8 @@ pub fn overview(
     cps.truncate(10);
     o.top_counterparties = cps;
 
-    let to_op = |(r, ps): &(&OperationRow, &Vec<Piece>)| ledger_op(r, ps);
+    let cat = Categorizer::new(rules);
+    let to_op = |(r, ps): &(&OperationRow, &Vec<Piece>)| ledger_op(r, ps, &cat);
     let mut largest: Vec<&(&OperationRow, &Vec<Piece>)> = selected
         .iter()
         .filter(|(r, ps)| {
@@ -704,7 +708,17 @@ pub fn overview(
     o
 }
 
-fn ledger_op(r: &OperationRow, ps: &[Piece]) -> LedgerOp {
+fn ledger_op(r: &OperationRow, ps: &[Piece], cat: &Categorizer) -> LedgerOp {
+    let manual = r.category.is_some() || !r.splits.is_empty();
+    // La règle ne compte que si sa catégorie est bien celle retenue (un
+    // virement entre ses comptes détecté l'emporte, par exemple).
+    let rule_index = if manual {
+        None
+    } else {
+        cat.rule_index(&as_operation(r))
+            .filter(|(_, c)| ps.len() > 1 || ps.first().is_some_and(|p| p.1 == *c))
+            .map(|(i, _)| i)
+    };
     let parts: Vec<LedgerPart> = if ps.len() > 1 {
         ps.iter()
             .enumerate()
@@ -720,7 +734,8 @@ fn ledger_op(r: &OperationRow, ps: &[Piece]) -> LedgerOp {
     LedgerOp {
         row: r.clone(),
         category_key: pieces_key(ps),
-        manual: r.category.is_some() || !r.splits.is_empty(),
+        manual,
+        rule_index,
         split_by_rule: ps.len() > 1 && r.splits.is_empty(),
         refund: ps
             .iter()
@@ -942,6 +957,41 @@ mod tests {
             "depense:credit_immo"
         );
         assert_eq!(parse_category_key("depense:nimporte"), None);
+    }
+
+    #[test]
+    fn each_operation_names_the_rule_that_classes_it() {
+        let allowed: HashMap<i64, f64> = [(1, 1.0), (2, 1.0)].into();
+        let alim = OpCategory::Depense(ExpenseKind::Alimentation);
+        let mut rs = rows();
+        rs[2].category = None;
+        rs.push(OperationRow {
+            category: Some(OpCategory::Depense(ExpenseKind::Loisirs)),
+            ..row(8, 1, "2026-12-02", "CB CARREFOUR CITY", -500)
+        });
+        let rules = vec![
+            Rule::contains("LOYER", OpCategory::Depense(ExpenseKind::Logement)),
+            Rule::contains("CARREFOUR", alim),
+            // Les virements entre ses comptes l'emportent sur cette règle.
+            Rule::contains("LIVRET", alim),
+        ];
+        let f = Filter {
+            include_internal: true,
+            ..Default::default()
+        };
+        let r = overview(&rs, &rules, &allowed, &f);
+        let idx = |id| {
+            r.operations
+                .iter()
+                .find(|o| o.row.id == id)
+                .unwrap()
+                .rule_index
+        };
+        assert_eq!(idx(2), Some(0));
+        assert_eq!(idx(3), Some(1));
+        assert_eq!(idx(8), None, "classée à la main");
+        assert_eq!(idx(1), None, "classée par Thunes");
+        assert_eq!(idx(4), None, "virement interne détecté");
     }
 
     #[test]

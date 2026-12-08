@@ -183,18 +183,16 @@ impl StandingOrder {
     }
 
     /// L'opération réelle `o` est-elle une échéance de cette opération permanente ?
-    /// Même compte, même sens, et le libellé contient le mot cherché, ou bien le
-    /// montant est exactement le même.
+    /// Même compte, même sens, et le libellé correspond (voir `label_matches`)
+    /// à ±30 % du montant, ou bien le montant est exactement le même.
     pub fn matches(&self, o: &Operation) -> bool {
         if o.account_id != self.account_id || (o.amount_cents > 0) != (self.amount_cents > 0) {
             return false;
         }
         let amount = o.split.map_or(o.amount_cents, |s| s.total_cents);
-        let needle = self.needle();
         let close =
             (amount - self.amount_cents).abs() as f64 <= self.amount_cents.abs() as f64 * 0.3;
-        (close && !needle.is_empty() && normalize(&o.full_label()).contains(&needle))
-            || amount == self.amount_cents
+        (close && label_matches(&self.needle(), &o.full_label())) || amount == self.amount_cents
     }
 
     /// Couvre la série mensuelle détectée `s` : la série n'est alors plus
@@ -216,20 +214,6 @@ impl StandingOrder {
             <= self.amount_cents.abs() as f64 * 0.1;
         let day_gap = (s.day as i64 - self.first_date.day() as i64).abs();
         // Un mot distinctif commun (« EXEMPLE » dans « VIR SEPA EXEMPLE SAS »).
-        const GENERIC: [&str; 12] = [
-            "SEPA",
-            "PRLV",
-            "CARTE",
-            "VERS",
-            "VIREMENT",
-            "PRELEVEMENT",
-            "INST",
-            "PERMANENT",
-            "ECHEANCE",
-            "PAIEMENT",
-            "FACTURE",
-            "MENSUEL",
-        ];
         let shared = needle.split(' ').any(|w| {
             w.chars().count() >= 4 && !GENERIC.contains(&w) && s.label.split(' ').any(|x| x == w)
         });
@@ -246,15 +230,81 @@ impl StandingOrder {
     }
 
     /// Échéance déjà passée sur le compte : une opération reconnue à
-    /// ±`MATCH_DAYS` jours, au plus tard `today`.
+    /// ±`MATCH_DAYS` jours, au plus tard `today`. Un montant qui varie un peu
+    /// (crédit, électricité) sous un libellé que la banque écrit autrement
+    /// compte aussi : à ±`CLOSE_PCT` % du montant et ±`CLOSE_DAYS` jours.
     pub fn paid(&self, due: NaiveDate, ops: &[Operation], today: NaiveDate) -> bool {
         ops.iter().any(|o| {
+            let gap = (o.date - due).num_days().abs();
             o.date <= today
-                && (o.date - due).num_days().abs() <= MATCH_DAYS
+                && gap <= MATCH_DAYS
                 && o.split.is_none_or(|s| s.index == 0)
-                && self.matches(o)
+                && (self.matches(o) || (gap <= CLOSE_DAYS && self.close_amount(o)))
         })
     }
+
+    /// Même compte, même sens, montant à ±`CLOSE_PCT` %.
+    fn close_amount(&self, o: &Operation) -> bool {
+        let amount = o.split.map_or(o.amount_cents, |s| s.total_cents);
+        o.account_id == self.account_id
+            && (amount > 0) == (self.amount_cents > 0)
+            && (amount - self.amount_cents).abs() * 100 <= self.amount_cents.abs() * CLOSE_PCT
+    }
+}
+
+/// Montant proche (en %) et écart de jours pour reconnaître une échéance sans son libellé.
+const CLOSE_PCT: i64 = 3;
+const CLOSE_DAYS: i64 = 5;
+
+/// Mots des libellés bancaires qui ne disent pas qui paie ou qui reçoit.
+const GENERIC: [&str; 12] = [
+    "SEPA",
+    "PRLV",
+    "CARTE",
+    "VERS",
+    "VIREMENT",
+    "PRELEVEMENT",
+    "INST",
+    "PERMANENT",
+    "ECHEANCE",
+    "PAIEMENT",
+    "FACTURE",
+    "MENSUEL",
+];
+const SMALL_WORDS: [&str; 12] = [
+    "DE", "DU", "DES", "LA", "LE", "LES", "ET", "AU", "AUX", "POUR", "PAR", "SUR",
+];
+
+/// Le libellé bancaire `label` correspond-il au mot cherché `needle` (déjà
+/// normalisé) ? Oui s'il le contient tel quel, ou s'il contient chacun de ses
+/// mots distinctifs, dans n'importe quel ordre (« PRELEVEMENT DE LBP CREDIT
+/// IMMO » reconnaît « PRLV SEPA LBP CREDIT IMMO 0712 »). Un mot peut être
+/// abrégé dans le libellé (IMMO pour IMMOBILIER) ou l'inverse.
+pub fn label_matches(needle: &str, label: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let label = normalize(label);
+    if label.contains(needle) {
+        return true;
+    }
+    let words: Vec<&str> = label
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let distinctive: Vec<&str> = needle
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 3 && !GENERIC.contains(w) && !SMALL_WORDS.contains(w))
+        .collect();
+    !distinctive.is_empty()
+        && distinctive.iter().all(|n| {
+            words.iter().any(|w| {
+                w == n
+                    || (n.chars().count() >= 4
+                        && w.chars().count() >= 4
+                        && (w.starts_with(n) || n.starts_with(w)))
+            })
+        })
 }
 
 /// Une série détectée qui n'est pas encore une opération permanente.
@@ -596,5 +646,28 @@ mod tests {
             with_names("Virement de lea", &["Léa".to_string(), "Robin".to_string()]),
             "Virement de Léa"
         );
+    }
+
+    #[test]
+    fn label_matches_words_in_any_order() {
+        let n = normalize("PRELEVEMENT DE LBP CREDIT IMMO");
+        assert!(label_matches(
+            &n,
+            "PRLV SEPA LBP CREDIT IMMO ECH/071226 ID FR12ZZZ"
+        ));
+        assert!(label_matches(
+            &n,
+            "PRELEVEMENT DE LBP CREDIT IMMOBILIER 0042"
+        ));
+        assert!(!label_matches(&n, "PRLV SEPA LBP ASSURANCE"));
+        // Un mot coupé par un numéro (« PRLV SEPA 123 SPOTIFY ») ne gêne plus.
+        assert!(label_matches(
+            "PRLV SEPA SPOTIFY AB",
+            "PRLV SEPA 1234567 SPOTIFY AB"
+        ));
+        assert!(label_matches("ORANGE", "PRLV SEPA ORANGE SA"));
+        assert!(!label_matches("", "ORANGE"));
+        // Que des mots génériques, dans un autre ordre : rien de distinctif.
+        assert!(!label_matches("SEPA PRLV", "PRLV SEPA NETFLIX"));
     }
 }

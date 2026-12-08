@@ -333,6 +333,15 @@ export function openOperations(preset: OpsPreset = {}) {
   go("budget", "operations");
 }
 
+/**
+ * Règles de classement : elles vivent dans Budget › Opérations (panneau
+ * « Règles de classement »), sans toucher aux filtres en cours.
+ */
+export function openRules() {
+  nav.anchor = "regles";
+  go("budget", "operations");
+}
+
 /** Ouvre Transmission sur la saisie d'une donation, pour un bien donné. */
 export function openGift(accountId: number | null) {
   nav.giftAccountId = accountId ?? 0;

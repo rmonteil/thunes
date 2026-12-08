@@ -179,6 +179,8 @@ impl Rule {
 /// Règle prête à l'emploi (motifs déjà normalisés).
 #[derive(Debug, Clone)]
 struct Compiled {
+    /// Place de la règle dans la liste de l'utilisateur.
+    index: usize,
     pattern: String,
     kind: MatchKind,
     except: Option<String>,
@@ -193,7 +195,12 @@ struct Compiled {
 
 impl Compiled {
     fn new(r: &Rule) -> Self {
+        Self::at(r, 0)
+    }
+
+    fn at(r: &Rule, index: usize) -> Self {
         Self {
+            index,
             pattern: normalize(&r.pattern),
             kind: r.kind,
             except: r.except.as_deref().map(normalize).filter(|e| !e.is_empty()),
@@ -709,14 +716,15 @@ fn first_builtin(l: &str) -> Option<OpCategory> {
 
 impl Categorizer {
     pub fn new(user_rules: &[Rule]) -> Self {
-        let mut rules: Vec<&Rule> = user_rules
+        let mut rules: Vec<(usize, &Rule)> = user_rules
             .iter()
-            .filter(|r| !normalize(&r.pattern).is_empty() || r.has_conditions())
+            .enumerate()
+            .filter(|(_, r)| !normalize(&r.pattern).is_empty() || r.has_conditions())
             .collect();
         // La plus précise d'abord ; à précision égale, la plus récente.
         rules.reverse();
-        rules.sort_by_key(|r| std::cmp::Reverse(r.specificity()));
-        let user = rules.into_iter().map(Compiled::new).collect();
+        rules.sort_by_key(|(_, r)| std::cmp::Reverse(r.specificity()));
+        let user = rules.into_iter().map(|(i, r)| Compiled::at(r, i)).collect();
         Self { user }
     }
 
@@ -760,6 +768,12 @@ impl Categorizer {
         self.user
             .iter()
             .find(|r| r.matches_normalized(&label, cp.as_deref(), o.amount_cents, o.account_id))
+    }
+
+    /// Place (dans la liste de l'utilisateur) et catégorie de la règle qui
+    /// classe l'opération, catégorie manuelle ignorée.
+    pub fn rule_index(&self, o: &Operation) -> Option<(usize, OpCategory)> {
+        self.user_rule(o).map(|r| (r.index, r.category))
     }
 
     /// Catégorie d'une opération : règles de l'utilisateur, puis règles intégrées.
