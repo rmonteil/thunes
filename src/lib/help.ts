@@ -1571,7 +1571,7 @@ export const PASSIVE_HELP: Record<string, HelpEntry> = {
   upcoming: {
     source: "livret_a",
     title: "À venir",
-    text: "Les revenus du patrimoine attendus dans les 12 prochains mois. Intérêts des livrets : versés le 31 décembre, pour le montant acquis depuis le 1er janvier (il grandit jusque-là). Dividendes : chaque dividende reçu ces 12 derniers mois est attendu à nouveau un an plus tard, du même montant. Loyers : un loyer reçu au moins 3 fois en 12 mois revient un mois après le dernier.",
+    text: "Les revenus du patrimoine attendus dans les 12 prochains mois. Intérêts des livrets : versés le 31 décembre, pour le montant acquis depuis le 1er janvier (il grandit jusque-là), sur une seule ligne pour tous tes livrets. Dividendes : chaque dividende reçu ces 12 derniers mois est attendu à nouveau un an plus tard, du même montant. Loyers : un loyer reçu au moins 3 fois en 12 mois revient un mois après le dernier.",
     where: "Ce sont des estimations : une entreprise peut changer son dividende, un locataire partir. Les montants sont ceux que tu as reçus, nets.",
   },
   page: {

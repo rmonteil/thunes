@@ -398,7 +398,7 @@
   <div class="card history">
     <div class="card-head">
       <div>
-        <h3>Évolution</h3>
+        <h3>Évolution{#if bySplit === "type" && focused.length} · {focused.map((c) => CATEGORY_LABELS[c]).join(", ")}{/if}</h3>
         {#if rangeChange}
           <span class="num small" class:up={rangeChange.delta > 0} class:down={rangeChange.delta < 0}>
             {signedMoney(rangeChange.delta)}{rangeChange.pct !== null ? ` (${percent(rangeChange.pct)})` : ""}
@@ -441,7 +441,7 @@
   <div class="card alloc">
     <div class="card-head">
       <h3>Répartition</h3>
-      <span class="muted small">{bySplit === "personne" ? "par personne" : "par type · clique un type pour voir sa courbe"}</span>
+      {#if canSplitByPerson}<span class="muted small">{bySplit === "personne" ? "par personne" : "par type"}</span>{/if}
     </div>
     {#if data.by_category.length}
       <div class="donut">
@@ -476,6 +476,7 @@
         {/each}
         {/if}
       </ul>
+      {#if bySplit !== "personne"}<p class="muted small hint">Clique un type pour voir sa seule courbe, plusieurs pour les comparer.</p>{/if}
       {#if fx?.exposures.length}
         <div class="fx-box small">
           <div>
@@ -701,6 +702,7 @@
   .placeholder { height: 200px; display: grid; place-items: center; text-align: center; }
   .donut { position: relative; }
   .donut-center { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+  .hint { margin: 8px 0 0; }
   .alloc-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .alloc-list li { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: center; }
   .alloc-list .num:last-child { min-width: 90px; text-align: right; }

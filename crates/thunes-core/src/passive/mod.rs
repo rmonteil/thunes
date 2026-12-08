@@ -888,14 +888,22 @@ fn upcoming(
     let year_from = today - Duration::days(365);
     let mut out = vec![];
     let dec31 = date(today.year(), 12, 31);
-    for l in livrets.iter().filter(|l| l.this_year_cents > 0) {
+    // One line for all the livrets: the detail per livret is in their table.
+    let paying: Vec<&Livret> = livrets.iter().filter(|l| l.this_year_cents > 0).collect();
+    if !paying.is_empty() {
         out.push(Upcoming {
             date: dec31,
             kind: UpcomingKind::Interest,
-            label: l.name.clone(),
-            amount_cents: l.this_year_cents,
+            label: match paying.as_slice() {
+                [one] => one.name.clone(),
+                many => format!("Tes {} livrets", many.len()),
+            },
+            amount_cents: paying.iter().map(|l| l.this_year_cents).sum(),
             monthly: false,
-            account_id: Some(l.account_id),
+            account_id: match paying.as_slice() {
+                [one] => Some(one.account_id),
+                _ => None,
+            },
         });
     }
     let add_months_to = |d: NaiveDate, n: u32| d.checked_add_months(Months::new(n));

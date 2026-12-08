@@ -200,7 +200,8 @@
                     <span class="cal-day num">{new Date(u.date + "T00:00:00").getDate()}</span>
                     <span class="cal-kind {u.kind}">{UPCOMING_KIND[u.kind]}</span>
                     <span class="cal-label">{#if u.account_id !== null}<button class="linklike" onclick={() => openAccount(u.account_id!)}>{u.label}</button>{:else}{u.label}{/if}
-                      {#if u.monthly}<span class="muted small"> · puis chaque mois</span>{/if}</span>
+                      {#if u.monthly}<span class="muted small"> · puis chaque mois</span>{/if}
+                      {#if u.kind === "interest" && u.account_id === null}<span class="muted small"> · détail dans « Intérêts des livrets »</span>{/if}</span>
                     <span class="num">{u.kind === "interest" ? "≈ " : ""}{money0(u.amount_cents)}</span>
                   </li>
                 {/each}

@@ -68,7 +68,7 @@
     return {
       share,
       title: `À ${money0(s.planned_monthly_cents)} par mois : ${money0(Math.min(reached, target))} en ${when}`,
-      legend: share >= 0.999 ? `à ce rythme, tout est là en ${when}` : `à ce rythme en ${when} : ${money0(reached)}, il manquera ${money0(target - reached)}`,
+      legend: share >= 0.999 ? `à ce rythme, tout est là en ${when}` : `à ce rythme en ${when} : ${money0(reached)}`,
     };
   }
 
