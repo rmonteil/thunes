@@ -39,7 +39,7 @@
   import { themeChanged } from "$lib/theme.svelte";
   import { appVersion, loadVersion } from "$lib/version.svelte";
   import { onImportSaved } from "$lib/imports.svelte";
-  import { assistant, loadAssistant, resetAssistant } from "$lib/assistant-state.svelte";
+  import { assistant, assistantReady, loadAssistant, resetAssistant, toggleAssistant } from "$lib/assistant-state.svelte";
   import { shortcut } from "$lib/platform";
 
   loadVersion();
@@ -360,11 +360,17 @@
       } else if (mod && e.key.toLowerCase() === "n") {
         e.preventDefault();
         addMenu = true;
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "j" && assistantReady()) {
+        // Ctrl+J (as in Linear and Raycast); preventDefault also keeps WebView2
+        // from opening its downloads panel on Windows.
+        e.preventDefault();
+        toggleAssistant();
       } else if (e.altKey && e.key === "ArrowLeft" && !palette && !addMenu) {
         e.preventDefault();
         back();
       } else if (e.key === "Escape" && !palette && !addMenu) {
-        if (nav.gapsOpen) nav.gapsOpen = false;
+        if (assistant.open && (e.target as HTMLElement | null)?.closest?.(".assistant-panel")) assistant.open = false;
+        else if (nav.gapsOpen) nav.gapsOpen = false;
         else if (form) form = null;
         else if (propertyForm) propertyForm = null;
         else if (selected) selected = null;
@@ -421,7 +427,7 @@
 {:else if !status.unlocked}
   <Unlock {status} onUnlocked={afterUnlock} />
 {:else}
-  <div class="app">
+  <div class="app" class:with-assistant={assistant.open && assistantReady()}>
     <Sidebar
       {household}
       version={appVersion.value ?? ""}
@@ -461,6 +467,12 @@
             title={discreet.on ? `Montrer les montants (${shortcut("Ctrl+Maj+M")})` : `Masquer les montants, pour montrer l'écran sans les dévoiler (${shortcut("Ctrl+Maj+M")})`}
             aria-label={discreet.on ? "Montrer les montants" : "Masquer les montants"}><Icon name={discreet.on ? "eye-off" : "eye"} size={18} /></button>
           <TodoButton />
+          {#if assistantReady()}
+            <button class="btn assistant-btn" class:on={assistant.open} aria-pressed={assistant.open} onclick={toggleAssistant}
+              title={`Poser une question sur tes chiffres (${shortcut("Ctrl+J")})`}>
+              <Icon name="assistant" size={16} />Assistant{#if assistant.unread}<span class="dot" aria-label="nouvelle réponse"></span>{/if}
+            </button>
+          {/if}
           <button class="btn primary" onclick={() => (addMenu = true)} title="Ajouter un compte, un bulletin, un relevé, une donation… (Ctrl+N)">+ Ajouter</button>
         </div>
       </header>
@@ -541,6 +553,9 @@
         />
       {/if}
     </main>
+    {#if assistant.open && assistantReady()}
+      <Lazy screen="assistantPanel" onClose={() => (assistant.open = false)} />
+    {/if}
   </div>
 
   {#if selected && propertyOf(selected)}
@@ -618,6 +633,10 @@
 
 <style>
   .app { display: grid; grid-template-columns: 236px 1fr; min-height: 100vh; }
+  .app.with-assistant { grid-template-columns: 236px minmax(0, 1fr) min(420px, 38vw); }
+  .assistant-btn { display: inline-flex; align-items: center; gap: 6px; position: relative; }
+  .assistant-btn.on { color: var(--accent); background: var(--accent-soft); }
+  .assistant-btn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); position: absolute; top: 3px; right: 3px; }
   .top-actions { display: flex; gap: 8px; align-items: center; flex: none; }
   .eye { display: inline-flex; align-items: center; padding: 6px 8px; }
   .eye.on { color: var(--accent); background: var(--accent-soft); }

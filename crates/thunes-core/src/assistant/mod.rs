@@ -13,6 +13,7 @@
 pub mod calc;
 pub mod cloud;
 pub mod facts;
+pub mod ui;
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
@@ -261,7 +262,8 @@ Règles, à respecter strictement :\n\
 4. Dans les résultats des outils, les champs finissant par _eur sont en euros ; un taux entre 0 et 1 est une fraction (0.03 = 3 %).\n\
 5. Réponds en français, en tutoyant, en quelques phrases courtes. Écris les montants à la française (12 345,67 €).\n\
 6. Tu informes, tu ne conseilles pas : ne recommande aucun produit financier précis. Pour une décision, renvoie vers la page de Thunes concernée (par exemple Objectifs › Projections).\n\
-7. Tu ne peux rien modifier dans Thunes : tu lis seulement."
+7. Tu ne peux rien modifier dans Thunes : tu lis seulement.{}",
+        ui::local_instructions()
     )
 }
 

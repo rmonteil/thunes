@@ -6,6 +6,7 @@
   import { go, nav, openBilan, openBudgetEditor, openCrypto, openTodo, openImport, openOperations } from "./nav.svelte";
   import { SECTIONS, SETTINGS } from "./pages";
   import { shortcut } from "./platform";
+  import { askAssistant, assistantReady, openAssistant } from "./assistant-state.svelte";
 
   type Action = "discreet" | "add-account" | "add-property" | "sync" | "lock" | "theme-light" | "theme-dark" | "theme-auto";
   let {
@@ -40,7 +41,6 @@
   const ACTIONS: Item[] = [
     { id: "a-account", group: "Actions", label: "Ajouter un compte", run: () => onAction("add-account") },
     { id: "a-property", group: "Actions", label: "Ajouter un bien immobilier", run: () => onAction("add-property") },
-    { id: "a-assistant", group: "Actions", label: "Demander à l'assistant", hint: "Claude, ChatGPT ou IA locale, facultatif, questions sur mes finances, chat", run: () => go("assistant") },
     { id: "a-import", group: "Actions", label: "Importer un relevé", hint: shortcut("Ctrl+I"), run: () => openImport() },
     { id: "a-sync", group: "Actions", label: "Synchroniser maintenant", run: () => onAction("sync") },
     { id: "a-light", group: "Actions", label: "Thème clair", run: () => onAction("theme-light") },
@@ -53,6 +53,11 @@
     { id: "a-lock", group: "Actions", label: "Verrouiller le coffre", run: () => onAction("lock") },
     { id: "a-vault", group: "Actions", label: "Changer de coffre ou en créer un", hint: "un coffre par profil : toi, un proche, un essai, la démonstration", run: () => onAction("lock") },
   ];
+
+  // Only once the user turned the assistant on (Réglages › Préférences otherwise).
+  const ASSISTANT: Item[] = assistantReady()
+    ? [{ id: "a-assistant", group: "Actions", label: "Ouvrir l'assistant", hint: `${shortcut("Ctrl+J")} · poser une question sur mes finances, chat, IA`, run: () => openAssistant() }]
+    : [];
 
   const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -70,7 +75,7 @@
           nav.openAccountId = a.id;
         },
       }));
-    const all = [...PAGES, ...ACTIONS, ...accountItems];
+    const all = [...PAGES, ...ACTIONS, ...ASSISTANT, ...accountItems];
     const words = q.split(/\s+/).filter(Boolean);
     // Title first: typing « Revenus du patrimoine » in full must open that
     // page, not another one whose keywords alone contain those words.
@@ -89,7 +94,14 @@
     if (q.length >= 2) {
       found.push({ id: "search", group: "Opérations", label: `Chercher « ${query.trim()} » dans les opérations`, run: () => openOperations({ text: query.trim(), from: null, to: null }) });
     }
-    return found.slice(0, 12);
+    const list = found.slice(0, 12);
+    // Typed text that reads as a question goes to the assistant: first when
+    // nothing else matches, last otherwise (Tab jumps to it).
+    if (assistantReady() && words.length >= 2) {
+      const ask: Item = { id: "ask", group: "Assistant", label: `Demander à l'assistant : « ${query.trim()} »`, run: () => askAssistant(query.trim()) };
+      return list.some((i) => i.group !== "Opérations") ? [...list, ask] : [ask, ...list];
+    }
+    return list;
   });
 
   $effect(() => {
@@ -111,6 +123,9 @@
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       index = Math.max(0, index - 1);
+    } else if (e.key === "Tab" && items.some((i) => i.id === "ask")) {
+      e.preventDefault();
+      index = items.findIndex((i) => i.id === "ask");
     } else if (e.key === "Enter") {
       e.preventDefault();
       run(items[index]);
@@ -127,7 +142,7 @@
     <input
       bind:this={input}
       class="q"
-      placeholder="Aller à, ouvrir un compte, chercher une opération…"
+      placeholder={assistantReady() ? "Aller à, ouvrir un compte, chercher une opération, ou poser une question…" : "Aller à, ouvrir un compte, chercher une opération…"}
       bind:value={query}
       onkeydown={onKey}
       role="combobox"
@@ -147,7 +162,7 @@
         <li class="empty">Rien ne correspond.</li>
       {/each}
     </ul>
-    <div class="foot">↑↓ pour choisir · Entrée pour ouvrir · Échap pour fermer</div>
+    <div class="foot">↑↓ pour choisir · Entrée pour ouvrir{assistantReady() ? " · Tab pour demander à l'assistant" : ""} · Échap pour fermer</div>
   </div>
 </div>
 

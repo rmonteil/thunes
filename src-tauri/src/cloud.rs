@@ -112,8 +112,15 @@ fn command(path: &Path) -> Command {
     c
 }
 
-/// Launches the command, writes `input` to its stdin and waits for it to finish (or time out).
-fn run(mut cmd: Command, input: &str, timeout: Duration) -> Result<(bool, String, String), String> {
+/// Launches the command, writes `input` to its stdin and waits for it to finish
+/// (or time out). `question`: the question it answers, stopped as soon as the user
+/// clicks « Arrêter » (see [`crate::assistant::stopped`]).
+fn run(
+    mut cmd: Command,
+    input: &str,
+    timeout: Duration,
+    question: Option<u64>,
+) -> Result<(bool, String, String), String> {
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("lancement impossible : {e}"))?;
@@ -143,6 +150,11 @@ fn run(mut cmd: Command, input: &str, timeout: Duration) -> Result<(bool, String
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("pas de réponse à temps : réessaie dans un instant".into());
+            }
+            Ok(None) if question.is_some_and(crate::assistant::stopped) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(crate::assistant::STOPPED.into());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
             Err(e) => return Err(e.to_string()),
@@ -190,7 +202,7 @@ pub fn account(kind: EngineKind) -> Account {
             cmd.args(["auth", "status"]);
         }
     }
-    match run(cmd, "", STATUS_TIMEOUT) {
+    match run(cmd, "", STATUS_TIMEOUT, None) {
         Ok((ok, out, err)) => {
             a.logged_in = ok;
             a.method = match kind {
@@ -233,8 +245,15 @@ pub fn account(kind: EngineKind) -> Account {
 }
 
 /// Asks the model a question through the official program, without any tools.
-/// Empty `model`: the account's default model.
-pub fn ask(kind: EngineKind, model: &str, system: &str, prompt: &str) -> Result<String, String> {
+/// Empty `model`: the account's default model. `question`: number given by
+/// [`crate::assistant::question_started`], to stop it.
+pub fn ask(
+    kind: EngineKind,
+    model: &str,
+    system: &str,
+    prompt: &str,
+    question: u64,
+) -> Result<String, String> {
     let path = find(kind).ok_or_else(|| match kind {
         EngineKind::Codex => "Codex n'est plus trouvé sur cet ordinateur.".to_string(),
         _ => "Claude Code n'est plus trouvé sur cet ordinateur.".to_string(),
@@ -280,7 +299,7 @@ pub fn ask(kind: EngineKind, model: &str, system: &str, prompt: &str) -> Result<
             cmd.arg("-o").arg(&out).arg("-");
             // Codex has no option for instructions: they open the message.
             let input = format!("{system}\n\n---\n\n{prompt}");
-            let (ok, stdout, stderr) = run(cmd, &input, ANSWER_TIMEOUT)?;
+            let (ok, stdout, stderr) = run(cmd, &input, ANSWER_TIMEOUT, Some(question))?;
             let text = std::fs::read_to_string(&out).unwrap_or_default();
             let _ = std::fs::remove_file(&out);
             if ok && !text.trim().is_empty() {
@@ -311,7 +330,7 @@ pub fn ask(kind: EngineKind, model: &str, system: &str, prompt: &str) -> Result<
             }
             // Last: the deny list takes all the words that follow.
             cmd.args(["--disallowedTools", "*"]);
-            let (ok, stdout, stderr) = run(cmd, prompt, ANSWER_TIMEOUT)?;
+            let (ok, stdout, stderr) = run(cmd, prompt, ANSWER_TIMEOUT, Some(question))?;
             match serde_json::from_str::<Value>(stdout.trim()) {
                 Ok(v) => {
                     let text = v

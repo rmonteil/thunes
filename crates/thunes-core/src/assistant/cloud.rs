@@ -27,8 +27,8 @@ pub struct Call {
 pub enum Reply {
     /// It first wants to read some data.
     Tools(Vec<Call>),
-    /// Final answer to show.
-    Answer(String),
+    /// Final answer to show, with its optional visual part (OpenUI Lang).
+    Answer { text: String, ui: Option<String> },
 }
 
 /// Offered tools: those of the local assistant, except the calculator (these
@@ -72,7 +72,8 @@ Règles :\n\
 2. Les champs finissant par _eur sont en euros ; un taux entre 0 et 1 est une fraction (0.03 = 3 %).\n\
 3. Réponds en français, en tutoyant, en quelques phrases courtes, sans Markdown. Montants à la française (12 345,67 €).\n\
 4. Tu informes, tu ne conseilles pas : ne recommande aucun produit financier précis ; pour décider, renvoie vers la page de Thunes concernée.\n\
-5. Tu ne peux rien modifier dans Thunes."
+5. Tu ne peux rien modifier dans Thunes.{}",
+        super::ui::cloud_instructions()
     )
 }
 
@@ -167,14 +168,24 @@ fn first_object(text: &str) -> Option<Value> {
 /// Parses the model's reply. Free text is taken as the final answer.
 pub fn parse(text: &str) -> Reply {
     let Some(v) = first_object(text) else {
-        return Reply::Answer(text.trim().to_owned());
+        return free_text(text);
     };
     if let Some(r) = v
         .get("reponse")
         .or_else(|| v.get("réponse"))
         .and_then(Value::as_str)
     {
-        return Reply::Answer(r.trim().to_owned());
+        let ui = v
+            .get("interface")
+            .and_then(Value::as_str)
+            .and_then(super::ui::program);
+        return match ui {
+            Some(ui) => Reply::Answer {
+                text: r.trim().to_owned(),
+                ui: Some(ui),
+            },
+            None => free_text(r),
+        };
     }
     let calls: Vec<Call> = v
         .get("outils")
@@ -198,10 +209,16 @@ pub fn parse(text: &str) -> Reply {
         .take(6)
         .collect();
     if calls.is_empty() {
-        Reply::Answer(text.trim().to_owned())
+        free_text(text)
     } else {
         Reply::Tools(calls)
     }
+}
+
+/// A text answer, possibly with an ```openui block.
+fn free_text(text: &str) -> Reply {
+    let (text, ui) = super::ui::split(text);
+    Reply::Answer { text, ui }
 }
 
 /// True if the tool is offered to these models.
@@ -229,18 +246,41 @@ mod tests {
                 },
             ])
         );
+        let answer = |t: &str| Reply::Answer {
+            text: t.into(),
+            ui: None,
+        };
         assert_eq!(
             parse("{\"reponse\": \"Ton patrimoine vaut 12 345 €.\"}"),
-            Reply::Answer("Ton patrimoine vaut 12 345 €.".into())
+            answer("Ton patrimoine vaut 12 345 €.")
         );
         assert_eq!(
             parse("Bonjour, je n'ai pas compris."),
-            Reply::Answer("Bonjour, je n'ai pas compris.".into())
+            answer("Bonjour, je n'ai pas compris.")
         );
+        assert_eq!(parse("{pas json} puis {\"reponse\": \"ok\"}"), answer("ok"));
+    }
+
+    #[test]
+    fn parses_the_visual_part() {
+        let t = r#"{"reponse": "Voilà tes dépenses.", "interface": "root = Answer([l])\nl = PageLink(\"Voir\", \"budget/operations\")"}"#;
         assert_eq!(
-            parse("{pas json} puis {\"reponse\": \"ok\"}"),
-            Reply::Answer("ok".into())
+            parse(t),
+            Reply::Answer {
+                text: "Voilà tes dépenses.".into(),
+                ui: Some(
+                    "root = Answer([l])\nl = PageLink(\"Voir\", \"budget/operations\")".into()
+                ),
+            }
         );
+        // A block left in the text is separated too; an empty interface is ignored.
+        match parse(r#"{"reponse": "Texte\n```openui\nroot = Answer([])\n```", "interface": ""}"#) {
+            Reply::Answer { text, ui } => {
+                assert_eq!(text, "Texte");
+                assert_eq!(ui.as_deref(), Some("root = Answer([])"));
+            }
+            r => panic!("{r:?}"),
+        }
     }
 
     #[test]
@@ -248,6 +288,7 @@ mod tests {
         let p = system_prompt(NaiveDate::from_ymd_opt(2026, 12, 8).unwrap());
         assert!(p.contains("- patrimoine :") && p.contains("depense:restaurants"));
         assert!(!p.contains("- calculer"));
+        assert!(p.contains("\"interface\"") && p.contains("BarChart("));
         assert!(!is_offered("calculer") && is_offered("budget"));
         let done = vec![Exchange {
             calls: vec![Call {

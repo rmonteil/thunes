@@ -1,19 +1,17 @@
 <script lang="ts">
-  // Optional AI assistant: a single page to enable it and to ask it
-  // questions. Claude or ChatGPT with the user's account (Claude
-  // Code, Codex), or a model on this computer. It reads your data only
+  // Optional AI assistant: the page to turn it on and set it up. Questions
+  // are asked in the chat panel on the right (AssistantPanel.svelte).
+  // Claude or ChatGPT with the user's account (Claude Code, Codex), or a
+  // model on this computer. It reads your data only
   // through Thunes' engines, changes nothing, and every figure in its
   // answer is checked against the data it read.
-  import { tick } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { assistantApi, errorMessage, isCloudEngine, type AssistantAccount, type AssistantEngine, type AssistantFound, type AssistantSettings, type AssistantSource } from "./api";
+  import { assistantApi, errorMessage, isCloudEngine, type AssistantAccount, type AssistantEngine, type AssistantFound, type AssistantSettings } from "./api";
   import Help from "./Help.svelte";
   import { ASSISTANT_ACCOUNT_HELP, ASSISTANT_LOCAL_HELP, ASSISTANT_MODEL_HELP } from "./help";
-  import { discreet } from "./discreet.svelte";
-  import { assistant, EXAMPLES, saveAssistant, SUGGESTED_MODELS } from "./assistant-state.svelte";
-  import { go, type Tab, type View } from "./nav.svelte";
+  import { assistant, CLOUD_MODELS, openAssistant, saveAssistant, SUGGESTED_MODELS } from "./assistant-state.svelte";
   import { SOURCES } from "./sources";
-  import { os, terminalHint } from "./platform";
+  import { os, shortcut, terminalHint } from "./platform";
 
   /** Official Claude Code "open a terminal" guide (reviewed on 08/12/2026). */
   const TERMINAL_GUIDE = "https://code.claude.com/docs/en/terminal-guide";
@@ -21,8 +19,6 @@
   const settings = $derived(assistant.settings);
   const cloud = $derived(isCloudEngine(settings?.engine));
   const enabled = $derived(!!settings?.enabled && (cloud || !!settings?.model));
-  /** Discreet mode with Claude or ChatGPT: no question is sent. */
-  const blocked = $derived(cloud && discreet.on);
 
   /** Claude and ChatGPT, through their official programs (commands reviewed on 08/12/2026). */
   const PROVIDERS: Record<
@@ -75,14 +71,14 @@
   }
 
   $effect(() => {
-    if (assistant.loaded && (!enabled || showSetup) && accounts === null && !checking) checkAccounts();
+    if (assistant.loaded && accounts === null && !checking) checkAccounts();
   });
 
   async function chooseCloud(kind: AssistantEngine) {
     setupError = "";
     try {
       await saveAssistant({ enabled: true, engine: kind, url: settings?.url ?? "", model: cloudModel.trim() });
-      showSetup = false;
+      openAssistant();
     } catch (e) {
       setupError = errorMessage(e);
     }
@@ -104,11 +100,6 @@
   let found = $state<AssistantFound[] | null>(null);
   let searching = $state(false);
   let setupError = $state("");
-  let showSetup = $state(false);
-  let question = $state("");
-  let busy = $state(false);
-  let elapsed = $state(0);
-  let listEl = $state<HTMLElement | null>(null);
 
   // Manually entered address (engine on another port).
   let customUrl = $state("");
@@ -126,14 +117,14 @@
   }
 
   $effect(() => {
-    if (assistant.loaded && (!enabled || showSetup) && found === null && !searching) detect();
+    if (assistant.loaded && found === null && !searching) detect();
   });
 
   async function choose(engine: AssistantFound, model: string) {
     setupError = "";
     try {
       await saveAssistant({ enabled: true, engine: engine.kind, url: engine.url, model });
-      showSetup = false;
+      openAssistant();
     } catch (e) {
       setupError = errorMessage(e);
     }
@@ -154,60 +145,7 @@
   async function disable() {
     if (!settings) return;
     await saveAssistant({ ...settings, enabled: false });
-    showSetup = false;
-  }
-
-  async function ask(text = question) {
-    const q = text.trim();
-    if (!q || busy || blocked) return;
-    question = "";
-    const history = assistant.chat
-      .filter((c) => c.answer)
-      .flatMap((c) => [
-        { role: "user" as const, content: c.question },
-        { role: "assistant" as const, content: c.answer!.text },
-      ]);
-    const entry = { question: q, answer: null, error: null };
-    assistant.chat.push(entry);
-    const i = assistant.chat.length - 1;
-    busy = true;
-    elapsed = 0;
-    const timer = setInterval(() => (elapsed += 1), 1000);
-    await scrollDown();
-    try {
-      assistant.chat[i].answer = await assistantApi.ask(q, history);
-    } catch (e) {
-      assistant.chat[i].error = errorMessage(e);
-    } finally {
-      clearInterval(timer);
-      busy = false;
-      await scrollDown();
-    }
-  }
-
-  async function scrollDown() {
-    await tick();
-    listEl?.lastElementChild?.scrollIntoView({ block: "end", behavior: "smooth" });
-  }
-
-  function onKey(e: KeyboardEvent) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      ask();
-    }
-  }
-
-  function openSource(s: AssistantSource) {
-    if (!s.view) return;
-    go(s.view as View, (s.tab || undefined) as Tab | undefined);
-  }
-
-  /** The model's text, stripped of the most common Markdown syntax. */
-  function plain(text: string): string {
-    return text
-      .replace(/\*\*(.+?)\*\*/g, "$1")
-      .replace(/^#+\s*/gm, "")
-      .replace(/^\s*[-*]\s+/gm, "• ");
+    assistant.open = false;
   }
 
   const gb = (b: number | null) => (b ? `${(b / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Go` : "");
@@ -257,7 +195,17 @@
 
 {#if !assistant.loaded}
   <p class="muted">Chargement…</p>
-{:else if !enabled || showSetup}
+{:else}
+  {#if enabled}
+    <section class="card ready">
+      <p>
+        L'assistant est prêt : <strong>{[settings?.model, settings ? engineName(settings) : ""].filter(Boolean).join(" · ")}</strong>. Pose tes questions dans
+        la fenêtre qui s'ouvre à droite, depuis n'importe quelle page : bouton « Assistant » en haut, {shortcut("Ctrl+J")}, ou en tapant ta question dans
+        la recherche ({shortcut("Ctrl+K")}).
+      </p>
+      <p><button class="btn primary" onclick={() => openAssistant()}>Ouvrir l'assistant</button></p>
+    </section>
+  {/if}
   <section class="card">
     <h3>{enabled ? "Réglages de l'assistant" : "Activer l'assistant"}</h3>
 
@@ -275,6 +223,13 @@
         <summary class="small">Choisir un autre modèle (facultatif)</summary>
         <label class="model small">Modèle <Help entry={ASSISTANT_MODEL_HELP} />
           <input class="input" bind:value={cloudModel} placeholder="celui de ton compte" maxlength="60" /></label>
+        <p class="muted small">
+          Pour Claude : {CLOUD_MODELS.claude_code?.filter((m) => m.id).map((m) => m.id).join(", ")}
+          (<button class="link" onclick={() => openUrl(SOURCES["claude_code_models"].url)}>liste officielle</button>) ;
+          pour ChatGPT : {CLOUD_MODELS.codex?.filter((m) => m.id).map((m) => m.id).join(", ")}
+          (<button class="link" onclick={() => openUrl(SOURCES["codex_models"].url)}>liste officielle</button>).
+          Tu pourras aussi en changer dans la fenêtre de l'assistant.
+        </p>
       </details>
       {#each accounts as a (a.kind)}
         {@const P = PROVIDERS[a.kind]}
@@ -403,68 +358,8 @@
     {#if setupError}<p class="error small">{setupError}</p>{/if}
     {#if enabled}
       <p class="actions">
-        <button class="btn small ghost" onclick={() => (showSetup = false)}>Revenir aux questions</button>
         <button class="btn small danger" onclick={disable}>Désactiver l'assistant</button>
       </p>
-    {/if}
-  </section>
-{:else}
-  <section class="card chat">
-    <header class="chat-head">
-      <span class="muted small">{[settings?.model, settings ? engineName(settings) : ""].filter(Boolean).join(" · ")}</span>
-      <span class="spacer"></span>
-      {#if assistant.chat.length}<button class="btn small ghost" disabled={busy} onclick={() => (assistant.chat = [])}>Effacer la conversation</button>{/if}
-      <button class="btn small ghost" onclick={() => (showSetup = true)}>Réglages</button>
-    </header>
-
-    {#if assistant.chat.length === 0}
-      <p class="muted small">Par exemple :</p>
-      <div class="examples">
-        {#each EXAMPLES as ex (ex)}
-          <button class="example" disabled={blocked} onclick={() => ask(ex)}>{ex}</button>
-        {/each}
-      </div>
-    {/if}
-
-    <div class="list" bind:this={listEl}>
-      {#each assistant.chat as c, i (i)}
-        <div class="q">{c.question}</div>
-        {#if c.answer}
-          <div class="a">
-            <p class="text">{plain(c.answer.text)}</p>
-            {#if c.answer.unverified.length}
-              <p class="check warn small">
-                À vérifier : {c.answer.unverified.join(", ")}. Ces chiffres ne figurent pas dans les données que l'assistant a lues ; ils viennent du modèle
-                et peuvent être faux.
-              </p>
-            {:else if c.answer.no_data}
-              <p class="check warn small">Réponse donnée sans consulter tes données : ne t'y fie pas pour tes chiffres.</p>
-            {/if}
-            {#if c.answer.sources.some((s) => s.view)}
-              <p class="sources small">
-                <span class="muted">D'après :</span>
-                {#each c.answer.sources.filter((s) => s.view) as s (s.tool + (s.detail ?? ""))}
-                  <button class="chip" title="Ouvrir la page" onclick={() => openSource(s)}>{s.label}{s.detail ? ` (${s.detail})` : ""}</button>
-                {/each}
-              </p>
-            {/if}
-            <p class="muted tiny">Répondu en {c.answer.seconds.toLocaleString("fr-FR")} s</p>
-          </div>
-        {:else if c.error}
-          <div class="a"><p class="error small">{c.error}</p></div>
-        {:else}
-          <div class="a"><p class="muted small">L'assistant lit tes données et réfléchit… {elapsed} s{elapsed > 20 ? (cloud ? " (il lit parfois plusieurs pages de Thunes avant de répondre)" : " (sans carte graphique, une réponse peut prendre une minute ou deux)") : ""}</p></div>
-        {/if}
-      {/each}
-    </div>
-
-    <div class="ask">
-      <textarea class="input" rows="2" placeholder="Ta question (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)" bind:value={question} onkeydown={onKey}
-        disabled={busy}></textarea>
-      <button class="btn primary" disabled={busy || blocked || !question.trim()} onclick={() => ask()}>Demander</button>
-    </div>
-    {#if blocked}
-      <p class="warn small">Mode discret activé : Thunes n'envoie aucun chiffre à {settings ? PROVIDERS[settings.engine]?.name : ""}. Coupe-le (l'œil en haut à droite, ou Ctrl+Maj+M) pour poser ta question.</p>
     {/if}
   </section>
 {/if}
@@ -488,26 +383,7 @@
   .actions { display: flex; gap: 8px; margin-top: 12px; }
   .link { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
   .link:hover { text-decoration: underline; }
-  .chat { display: flex; flex-direction: column; gap: 10px; }
-  .chat-head { display: flex; align-items: center; gap: 8px; }
-  .spacer { flex: 1; }
-  .examples { display: flex; flex-wrap: wrap; gap: 6px; }
-  .example, .chip {
-    border: 1px solid var(--border); background: var(--surface-2); border-radius: 14px; padding: 4px 10px;
-    font: inherit; font-size: 13px; color: var(--text-primary); cursor: pointer; text-align: left;
-  }
-  .example:hover, .chip:hover { background: var(--surface-3); }
-  .example:disabled { opacity: 0.5; cursor: not-allowed; }
-  .chip { font-size: 12px; padding: 2px 8px; }
-  .list { display: flex; flex-direction: column; gap: 10px; }
-  .q { align-self: flex-end; max-width: 80%; background: var(--accent-soft, var(--surface-3)); border-radius: 12px 12px 2px 12px; padding: 8px 12px; white-space: pre-wrap; }
-  .a { align-self: flex-start; max-width: 90%; background: var(--surface-2); border-radius: 12px 12px 12px 2px; padding: 8px 12px; }
-  .a p { margin: 0 0 6px; }
-  .a p:last-child { margin-bottom: 0; }
-  .text { white-space: pre-wrap; line-height: 1.5; }
-  .sources { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .tiny { font-size: 11.5px; }
-  .ask { display: flex; gap: 8px; align-items: flex-end; }
-  .ask textarea { flex: 1; resize: vertical; min-height: 44px; font: inherit; }
+  .ready p { margin: 0 0 8px; }
+  .ready p:last-child { margin: 0; }
   .cmd { display: inline-flex; align-items: center; gap: 8px; margin: 2px 0; }
 </style>

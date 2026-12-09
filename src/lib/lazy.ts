@@ -9,6 +9,7 @@ type Loaded = { default: Component<any> };
 const LOADERS = {
   import: () => import("./Import.svelte"),
   assistant: () => import("./Assistant.svelte"),
+  assistantPanel: () => import("./AssistantPanel.svelte"),
   crypto: () => import("./CryptoPanel.svelte"),
   budget: () => import("./Budget.svelte"),
   revenus: () => import("./Income.svelte"),

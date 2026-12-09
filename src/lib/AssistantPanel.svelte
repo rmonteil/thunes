@@ -1,0 +1,225 @@
+<script lang="ts">
+  // Assistant chat, in a panel on the right that stays open from one page to
+  // the next (shown only once the assistant is turned on). Nothing leaves
+  // without a click or Entrée: examples and the palette only fill the field.
+  import { tick } from "svelte";
+  import { assistantApi, isCloudEngine, type AssistantFound, type AssistantSource } from "./api";
+  import AnswerUi from "./assistant-ui/AnswerUi.svelte";
+  import { assistant, askAssistant, CLOUD_MODELS, examplesFor, saveAssistant, stopAssistant } from "./assistant-state.svelte";
+  import { discreet } from "./discreet.svelte";
+  import { go, nav, type Tab, type View } from "./nav.svelte";
+  import { shortcut } from "./platform";
+
+  let { onClose }: { onClose: () => void } = $props();
+
+  const settings = $derived(assistant.settings);
+  const cloud = $derived(isCloudEngine(settings?.engine));
+  /** Discreet mode with Claude or ChatGPT: no question is sent. */
+  const blocked = $derived(cloud && discreet.on);
+  const provider = $derived(settings?.engine === "codex" ? { name: "ChatGPT", company: "OpenAI" } : { name: "Claude", company: "Anthropic" });
+
+  // ---- Model choice: list of the engine (Claude/ChatGPT: documented models; local: those installed).
+  let local = $state<AssistantFound | null>(null);
+  let localLoaded = $state(false);
+  async function loadLocalModels() {
+    if (cloud || localLoaded || !settings) return;
+    localLoaded = true;
+    try {
+      local = (await assistantApi.detect()).find((f) => f.url === settings.url) ?? null;
+    } catch {
+      local = null;
+    }
+  }
+  $effect(() => {
+    // Reading the models installed on this computer asks nothing of the AI.
+    if (settings && !cloud) loadLocalModels();
+  });
+  const models = $derived.by((): { id: string; label: string }[] => {
+    if (!settings) return [];
+    const list = cloud
+      ? (CLOUD_MODELS[settings.engine] ?? [])
+      : (local?.models ?? []).filter((m) => m.tools !== false).map((m) => ({ id: m.name, label: [m.name, m.parameter_size].filter(Boolean).join(" · ") }));
+    return list.some((m) => m.id === settings.model) ? list : [{ id: settings.model, label: settings.model || "Celui de ton compte" }, ...list];
+  });
+  async function chooseModel(model: string) {
+    if (!settings || model === settings.model) return;
+    await saveAssistant({ ...settings, model });
+  }
+
+  // ---- Conversation.
+  let listEl = $state<HTMLElement | null>(null);
+  let field = $state<HTMLTextAreaElement | null>(null);
+
+  $effect(() => {
+    void assistant.chat.length;
+    void assistant.busy;
+    tick().then(() => listEl?.lastElementChild?.scrollIntoView({ block: "end", behavior: "smooth" }));
+  });
+  // Field ready to type in when the panel opens or a question is prefilled.
+  $effect(() => {
+    void assistant.draft;
+    if (assistant.open) tick().then(() => field?.focus());
+  });
+
+  function send() {
+    if (blocked) return;
+    askAssistant(assistant.draft);
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  }
+
+  function openSource(s: AssistantSource) {
+    if (!s.view) return;
+    go(s.view as View, (s.tab || undefined) as Tab | undefined);
+  }
+
+  /** Page of a generated "PageLink" button ("budget/operations"). */
+  function openPage(page: string) {
+    const [view, tab] = page.split("/");
+    go(view as View, (tab || undefined) as Tab | undefined);
+  }
+
+  /** The model's text, stripped of the most common Markdown syntax. */
+  function plain(text: string): string {
+    return text
+      .replace(/\*\*(.+?)\*\*/g, "$1")
+      .replace(/^#+\s*/gm, "")
+      .replace(/^\s*[-*]\s+/gm, "• ");
+  }
+
+  const examples = $derived(examplesFor(nav.view));
+</script>
+
+<aside class="assistant-panel" aria-label="Assistant">
+  <header>
+    <h2>Assistant</h2>
+    <span class="spacer"></span>
+    {#if assistant.chat.length}
+      <button class="btn small ghost" disabled={assistant.busy} onclick={() => (assistant.chat = [])} title="Effacer la conversation et repartir de zéro">Nouvelle conversation</button>
+    {/if}
+    <button class="btn small ghost close" onclick={onClose} title="Fermer ({shortcut('Ctrl+J')})" aria-label="Fermer l'assistant">×</button>
+  </header>
+
+  <div class="engine small">
+    <label>
+      <span class="muted">{cloud ? `${provider.name}, modèle` : "Modèle"}</span>
+      <select class="input" value={settings?.model ?? ""} disabled={assistant.busy} onchange={(e) => chooseModel((e.currentTarget as HTMLSelectElement).value)}>
+        {#each models as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
+      </select>
+    </label>
+    <button class="link" onclick={() => go("assistant")}>Réglages</button>
+  </div>
+
+  <div class="list" bind:this={listEl}>
+    {#if assistant.chat.length === 0}
+      <p class="muted small">Pose ta question sur tes comptes, en français. Par exemple :</p>
+      <div class="examples">
+        {#each examples as ex (ex)}
+          <button class="example" disabled={blocked || assistant.busy} onclick={() => askAssistant(ex)}>{ex}</button>
+        {/each}
+      </div>
+    {/if}
+    {#each assistant.chat as c, i (i)}
+      <div class="q">{c.question}</div>
+      {#if c.answer}
+        <div class="a">
+          {#if c.answer.text}<p class="text">{plain(c.answer.text)}</p>{/if}
+          {#if c.answer.ui}<AnswerUi code={c.answer.ui} actions={{ ask: (q) => askAssistant(q), open: openPage }} />{/if}
+          {#if c.answer.unverified.length}
+            <p class="check warn small">
+              À vérifier : {c.answer.unverified.join(", ")}. Ces chiffres ne figurent pas dans les données que l'assistant a lues ; ils viennent du modèle et peuvent être faux.
+            </p>
+          {:else if c.answer.no_data}
+            <p class="check warn small">Réponse donnée sans consulter tes données : ne t'y fie pas pour tes chiffres.</p>
+          {/if}
+          {#if c.answer.sources.some((s) => s.view)}
+            <p class="sources small">
+              <span class="muted">D'après :</span>
+              {#each c.answer.sources.filter((s) => s.view) as s (s.tool + (s.detail ?? ""))}
+                <button class="chip" title="Ouvrir la page" onclick={() => openSource(s)}>{s.label}{s.detail ? ` (${s.detail})` : ""}</button>
+              {/each}
+            </p>
+          {/if}
+          <p class="muted tiny">Répondu en {c.answer.seconds.toLocaleString("fr-FR")} s</p>
+        </div>
+      {:else if c.error}
+        <div class="a"><p class="error small">{c.error}</p></div>
+      {:else if c.stopped}
+        <div class="a"><p class="muted small">Question arrêtée.</p></div>
+      {:else}
+        <div class="a">
+          <p class="muted small">
+            L'assistant lit tes données et réfléchit… {assistant.elapsed} s{assistant.elapsed > 20
+              ? cloud
+                ? " (il lit parfois plusieurs pages de Thunes avant de répondre)"
+                : " (sans carte graphique, une réponse peut prendre une minute ou deux)"
+              : ""}
+          </p>
+          <p class="muted tiny">Tu peux continuer à naviguer pendant ce temps.</p>
+        </div>
+      {/if}
+    {/each}
+  </div>
+
+  <div class="ask">
+    {#if blocked}
+      <p class="warn small">Mode discret activé : Thunes n'envoie aucun chiffre à {provider.name}. Coupe-le (l'œil en haut, ou {shortcut("Ctrl+Maj+M")}) pour poser ta question.</p>
+    {:else}
+      <p class="privacy tiny muted">
+        {cloud
+          ? `Ta question et les chiffres lus pour y répondre partent chez ${provider.company}, sous ton compte ${provider.name}.`
+          : "Tout reste sur cet ordinateur. L'assistant lit tes chiffres, ne modifie rien."}
+      </p>
+    {/if}
+    <textarea bind:this={field} class="input" rows="3" placeholder="Pose ta question sur tes comptes… (Entrée pour envoyer)" bind:value={assistant.draft} onkeydown={onKey}
+      disabled={assistant.busy}></textarea>
+    <div class="row">
+      {#if assistant.busy}
+        <button class="btn" onclick={stopAssistant}>Arrêter</button>
+      {:else}
+        <button class="btn primary" disabled={blocked || !assistant.draft.trim()} onclick={send}>Demander</button>
+      {/if}
+    </div>
+  </div>
+</aside>
+
+<style>
+  .assistant-panel {
+    position: sticky; top: 0; height: 100vh; box-sizing: border-box; border-left: 1px solid var(--border);
+    background: var(--surface-1); display: flex; flex-direction: column; min-width: 0;
+  }
+  header { display: flex; align-items: center; gap: 6px; padding: 14px 14px 6px; }
+  h2 { font-size: 16px; margin: 0; }
+  .spacer { flex: 1; }
+  .close { font-size: 18px; line-height: 1; padding: 2px 8px; }
+  .engine { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; border-bottom: 1px solid var(--border); }
+  .engine label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+  .engine select { flex: 1; min-width: 0; font-size: 13px; padding: 3px 6px; }
+  .link { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
+  .link:hover { text-decoration: underline; }
+  .list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+  .examples { display: flex; flex-direction: column; gap: 6px; }
+  .example, .chip {
+    border: 1px solid var(--border); background: var(--surface-2); border-radius: 14px; padding: 4px 10px;
+    font: inherit; font-size: 13px; color: var(--text-primary); cursor: pointer; text-align: left;
+  }
+  .example:hover, .chip:hover { background: var(--surface-3); }
+  .example:disabled { opacity: 0.5; cursor: not-allowed; }
+  .chip { font-size: 12px; padding: 2px 8px; }
+  .q { align-self: flex-end; max-width: 90%; background: var(--accent-soft, var(--surface-3)); border-radius: 12px 12px 2px 12px; padding: 8px 12px; white-space: pre-wrap; }
+  .a { align-self: stretch; background: var(--surface-2); border-radius: 12px 12px 12px 2px; padding: 8px 12px; }
+  .a p { margin: 0 0 6px; }
+  .a p:last-child { margin-bottom: 0; }
+  .text { white-space: pre-wrap; line-height: 1.5; }
+  .sources { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .tiny { font-size: 12px; }
+  .ask { border-top: 1px solid var(--border); padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .ask p { margin: 0; }
+  .ask textarea { resize: vertical; min-height: 60px; font: inherit; }
+  .row { display: flex; justify-content: flex-end; }
+</style>

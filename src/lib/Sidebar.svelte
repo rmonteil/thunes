@@ -8,7 +8,7 @@
   import { menu, setShowAll } from "./menu.svelte";
   import { ago } from "./format";
   import { work } from "./drafts.svelte";
-  import { assistant } from "./assistant-state.svelte";
+  import { assistantReady } from "./assistant-state.svelte";
 
   let {
     household,
@@ -42,8 +42,9 @@
 <nav class="side" aria-label="Navigation principale">
   <div class="brand"><img class="logo" src="/logo.svg" alt="" /> Thunes</div>
   <div class="tools">
-    <button class="search" onclick={onSearch} title="Aller à une page, ouvrir un compte, chercher une opération">
-      <Icon name="search" size={14} /><span>Rechercher</span><kbd>Ctrl K</kbd>
+    <button class="search" onclick={onSearch}
+      title={assistantReady() ? "Aller à une page, ouvrir un compte, chercher une opération, ou poser ta question à l'assistant" : "Aller à une page, ouvrir un compte, chercher une opération"}>
+      <Icon name="search" size={14} /><span>{assistantReady() ? "Rechercher ou demander" : "Rechercher"}</span><kbd>Ctrl K</kbd>
     </button>
   </div>
 
@@ -71,12 +72,6 @@
 
   <div class="spacer"></div>
 
-  {#if assistant.settings?.enabled}
-    <button class="item" class:active={nav.view === "assistant"} aria-current={nav.view === "assistant" ? "page" : undefined}
-      onclick={() => go("assistant")} title="Pose tes questions sur tes finances à l'assistant IA">
-      <span class="ico"><Icon name="assistant" /></span>Assistant
-    </button>
-  {/if}
   {#if hasLinks}
     <button class="item sync" disabled={syncing} onclick={onSync} title="Synchroniser Coinbase, Binance et les banques">
       <span class="row"><span class="ico" class:spin={syncing}><Icon name="sync" /></span>{syncing ? "Synchronisation…" : "Synchroniser"}</span>
@@ -114,6 +109,7 @@
     color: var(--text-muted); font: inherit; font-size: 13px;
   }
   .search:hover { color: var(--text-primary); }
+  .search span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   kbd { margin-left: auto; font: inherit; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
   .sections { display: flex; flex-direction: column; gap: 1px; }
   .item, .sub, .more { border: none; background: none; text-align: left; font: inherit; cursor: pointer; border-radius: var(--radius-sm); }

@@ -23,6 +23,7 @@ const OFFICIAL = [
   // Terms of the assistant's AI providers: the vendor's official documentation.
   "code.claude.com",
   "help.openai.com",
+  "learn.chatgpt.com",
 ];
 
 /** Unambiguous regulatory figures: a help entry quoting them must give its source. */
