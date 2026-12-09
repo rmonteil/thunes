@@ -3150,6 +3150,10 @@ export interface AssistantSavedTurn {
   answer: AssistantAnswer | null;
   error: string | null;
   stopped?: boolean;
+  /** When it was asked (ISO): the figures date from then. */
+  asked_at?: string | null;
+  /** People of the filter when it was asked, null for the whole household. */
+  for_whom?: string | null;
 }
 
 /** Conversation kept in the vault (history of the assistant). */

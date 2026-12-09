@@ -75,11 +75,16 @@ fn conversations(s: &Store) -> crate::Result<()> {
             "sources": [{ "tool": tool, "label": label, "detail": null, "view": view, "tab": tab }],
         })
     };
-    let turn = |q: &str, a: serde_json::Value| ChatTurn {
+    let now = chrono::Utc::now();
+    let turn = |days: i64, q: &str, a: serde_json::Value| ChatTurn {
         question: q.into(),
         answer: a,
         error: None,
         stopped: false,
+        asked_at: Some(
+            (now - chrono::Duration::days(days)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        ),
+        for_whom: None,
     };
     for (id, title, turns) in [
         (
@@ -87,6 +92,7 @@ fn conversations(s: &Store) -> crate::Result<()> {
             "",
             vec![
                 turn(
+                    2,
                     "Quel est mon taux d'épargne ?",
                     answer(
                         "Sur les 3 derniers mois, tu mets de côté environ 21 % de ce qui rentre sur tes comptes. C'est au-dessus de la moyenne des ménages français.",
@@ -97,6 +103,7 @@ fn conversations(s: &Store) -> crate::Result<()> {
                     ),
                 ),
                 turn(
+                    2,
                     "Et qu'est-ce qui me coûte le plus chaque mois ?",
                     answer(
                         "Le logement arrive en tête (crédit et charges), puis les courses et les transports.",
@@ -112,6 +119,7 @@ fn conversations(s: &Store) -> crate::Result<()> {
             "demo-per",
             "Verser sur le PER cette année",
             vec![turn(
+                12,
                 "Combien je peux encore verser sur mon PER, et qu'est-ce que ça me ferait économiser ?",
                 answer(
                     "Il te reste de la marge sous ton plafond de déduction. Chaque euro versé baisse ton revenu imposable : l'économie dépend de ta tranche d'impôt, visible dans Mon impôt.",

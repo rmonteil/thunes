@@ -11,7 +11,7 @@ import { pageInfo, pagePath } from "../lib/pages";
 import { invoke } from "@tauri-apps/api/core";
 import { assistant, askAssistant, deleteConversation, newConversation, openAssistant, openConversation, resetAssistant } from "../lib/assistant-state.svelte";
 import AssistantHistory from "../lib/AssistantHistory.svelte";
-import { readFileSync } from "node:fs";
+const RAW = import.meta.glob(["../routes/+page.svelte", "../lib/AssistantPanel.svelte"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 import Sidebar from "../lib/Sidebar.svelte";
 import CommandPalette from "../lib/CommandPalette.svelte";
 import AssistantPanel from "../lib/AssistantPanel.svelte";
@@ -110,9 +110,9 @@ describe("assistant", () => {
   });
 
   it("slides over the page instead of shifting it", () => {
-    const page = readFileSync("src/routes/+page.svelte", "utf8");
+    const page = RAW["../routes/+page.svelte"];
     expect(page).not.toContain("with-assistant");
-    const panel = readFileSync("src/lib/AssistantPanel.svelte", "utf8");
+    const panel = RAW["../lib/AssistantPanel.svelte"];
     expect(panel).toMatch(/\.assistant-panel \{\s*position: fixed;/);
     // Closed by a click beside it, at every width, like the sheets.
     expect(panel).toContain("use:sidePanel={onClose}");
@@ -132,7 +132,7 @@ describe("assistant history", () => {
       if (cmd === "assistant_conversations")
         return [{ id: "old", title: "Mes restaurants", created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", questions: 2, snippet: "" }];
       if (cmd === "assistant_conversation")
-        return { id: "old", title: "", created_at: "", updated_at: "", turns: [{ question: "Combien en restaurants ?", answer: ANSWER, error: null, stopped: false }, { question: "Et en décembre ?", answer: null, error: null, stopped: false }] };
+        return { id: "old", title: "", created_at: "", updated_at: "", turns: [{ question: "Combien en restaurants ?", answer: ANSWER, error: null, stopped: false, asked_at: "2026-11-02T10:00:00Z" }, { question: "Et en décembre ?", answer: null, error: null, stopped: false }] };
       return null;
     });
     assistant.settings = CLAUDE;
@@ -147,6 +147,8 @@ describe("assistant history", () => {
     expect(all.length).toBeGreaterThanOrEqual(2);
     expect(new Set(all.map((c) => c.id))).toEqual(new Set([id]));
     expect(all.at(-1)!.turns).toHaveLength(2);
+    // Each question keeps its date (the figures date from then).
+    expect((all.at(-1)!.turns[0] as { asked_at: string }).asked_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     // A new conversation gets its own id; the previous one stays saved.
     newConversation();
     expect(assistant.chat).toHaveLength(0);
@@ -161,6 +163,12 @@ describe("assistant history", () => {
     expect(assistant.conversationId).toBe("old");
     expect(assistant.chat).toHaveLength(2);
     expect(assistant.chat[1].stopped).toBe(true);
+    // Old answers are dated: their figures may have changed since.
+    const target = document.createElement("div");
+    const c = mount(AssistantPanel, { target, props: { onClose: () => {} } });
+    flushSync();
+    expect(target.textContent).toContain("Repose la question pour les avoir à jour");
+    unmount(c);
     // Reopening asks nothing of the AI.
     expect(vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === "assistant_ask")).toBe(false);
     await deleteConversation("old");

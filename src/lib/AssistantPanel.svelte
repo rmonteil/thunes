@@ -12,11 +12,10 @@
   import Help from "./Help.svelte";
   import Icon from "./Icon.svelte";
   import { ASSISTANT_MODEL_HELP } from "./help";
-  import { assistant, askAssistant, CLOUD_MODELS, examplesFor, newConversation, saveAssistant, stopAssistant } from "./assistant-state.svelte";
+  import { assistant, askAssistant, CLOUD_MODELS, examplesFor, newConversation, saveAssistant, scopeNames, stopAssistant } from "./assistant-state.svelte";
   import { discreet } from "./discreet.svelte";
   import { go, nav, type Tab, type View } from "./nav.svelte";
   import { shortcut } from "./platform";
-  import { people, scope } from "./scope.svelte";
 
   let { onClose }: { onClose: () => void } = $props();
 
@@ -69,6 +68,23 @@
     if (assistant.open && !assistant.showHistory) tick().then(() => field?.focus());
   });
 
+  const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+  /** « le 3 déc. » (year shown when it is not this one). */
+  function onDay(iso: string | null | undefined): string {
+    const d = iso ? new Date(iso) : null;
+    if (!d || Number.isNaN(d.getTime())) return "";
+    const now = new Date();
+    return `le ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" })}`;
+  }
+  /** Reopened conversation whose last question is not from today: its figures may have changed. */
+  const olderDay = $derived.by(() => {
+    const last = [...assistant.chat].reverse().find((c) => c.at)?.at;
+    if (!last || assistant.busy) return "";
+    return sameDay(new Date(last), new Date()) ? "" : onDay(last);
+  });
+  /** Answer of another day: its date before the time it took. */
+  const answeredOn = (at: string | null | undefined) => (at && !sameDay(new Date(at), new Date()) ? `${onDay(at).replace(/^le/, "Le")} · répondu` : "Répondu");
+
   /** Title of the conversation on screen (its own name, or its first question). */
   const title = $derived(
     assistant.title || (assistant.conversationId ? assistant.conversations.find((c) => c.id === assistant.conversationId)?.title : "") || assistant.chat[0]?.question || "",
@@ -116,7 +132,7 @@
 
   const examples = $derived(examplesFor(nav.view));
   /** People of the filter on screen: the answers are about them, like the pages. */
-  const forWhom = $derived(scope.persons.map((id) => people.list.find((p) => p.id === id)?.name).filter(Boolean).join(", "));
+  const forWhom = $derived(scopeNames() ?? "");
 </script>
 
 <aside class="assistant-panel" aria-label="Assistant" use:sidePanel={onClose}>
@@ -130,13 +146,13 @@
     {/if}
     <span class="spacer"></span>
     {#if !assistant.showHistory}
-      <button class="icon" onclick={() => (assistant.showHistory = true)} title="Historique des conversations" aria-label="Historique des conversations">
-        <Icon name="history" size={17} />
+      <button class="icon labeled" onclick={() => (assistant.showHistory = true)} title="Retrouver une conversation passée">
+        <Icon name="history" size={17} /><span>Historique</span>
       </button>
     {/if}
     {#if assistant.chat.length || assistant.showHistory}
-      <button class="icon" disabled={assistant.busy} onclick={newConversation} title={assistant.busy ? "Attends la fin de la réponse en cours" : "Nouvelle conversation (celle-ci reste dans l'historique)"} aria-label="Nouvelle conversation">
-        <Icon name="plus" size={17} />
+      <button class="icon labeled" disabled={assistant.busy} onclick={newConversation} title={assistant.busy ? "Attends la fin de la réponse en cours" : "Nouvelle conversation (celle-ci reste dans l'historique)"} aria-label="Nouvelle conversation">
+        <Icon name="plus" size={17} /><span>Nouvelle</span>
       </button>
     {/if}
     <button class="icon" onclick={onClose} title="Fermer ({shortcut('Ctrl+J')} ou Échap)" aria-label="Fermer l'assistant"><Icon name="close" size={17} /></button>
@@ -166,6 +182,9 @@
         {/each}
       </div>
     {/if}
+    {#if olderDay}
+      <p class="stale">Conversation du {olderDay.replace(/^le /, "")} : les chiffres des réponses datent de ce jour-là. Repose la question pour les avoir à jour.</p>
+    {/if}
     {#each assistant.chat as c, i (i)}
       <div class="q">{c.question}</div>
       {#if c.answer}
@@ -187,7 +206,7 @@
               {/each}
             </p>
           {/if}
-          <p class="muted tiny">Répondu en {c.answer.seconds.toLocaleString("fr-FR")} s</p>
+          <p class="muted tiny">{c.forWhom ? `Pour ${c.forWhom} · ` : ""}{answeredOn(c.at)} en {c.answer.seconds.toLocaleString("fr-FR")} s</p>
         </div>
       {:else if c.error}
         <div class="a"><p class="error small">{c.error}</p></div>
@@ -251,7 +270,10 @@
   .icon { border: 0; background: none; color: var(--text-secondary); padding: 7px; border-radius: 6px; cursor: pointer; display: inline-flex; }
   .icon:hover:not(:disabled) { background: var(--surface-2); color: var(--text-primary); }
   .icon:disabled { opacity: 0.4; cursor: not-allowed; }
+  .icon.labeled { gap: 6px; align-items: center; font: inherit; font-size: 13px; padding: 6px 8px; }
   @media (pointer: coarse) { .icon { padding: 11px; } }
+  @media (max-width: 420px) { .icon.labeled span { display: none; } }
+  .stale { margin: 0; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); color: var(--text-secondary); line-height: 1.45; }
   .current { margin: 0 14px 6px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .engine { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; border-bottom: 1px solid var(--border); }
   .engine label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }

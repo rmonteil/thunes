@@ -33,6 +33,12 @@ pub struct ChatTurn {
     pub error: Option<String>,
     #[serde(default)]
     pub stopped: bool,
+    /// When the question was asked (RFC 3339): the figures of the answer date from then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_at: Option<String>,
+    /// People of the filter when it was asked (« Léa »), empty for the whole household.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_whom: Option<String>,
 }
 
 impl ChatTurn {
@@ -191,13 +197,18 @@ impl Store {
         c.id = c.id.trim().to_string();
         c.title = c.title.trim().chars().take(120).collect();
         let now = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
+        // Dates of the questions when the screen gave them (the last one
+        // orders the history), otherwise now.
+        let asked = || c.turns.iter().filter_map(|t| t.asked_at.clone());
+        let first = asked().min().unwrap_or_else(|| now.clone());
+        let last = asked().max().unwrap_or_else(|| now.clone());
         let previous = self.get_conversation(&c.id)?;
         c.created_at = previous
             .as_ref()
             .map(|p| p.created_at.clone())
             .filter(|d| !d.is_empty())
-            .unwrap_or_else(|| now.clone());
-        c.updated_at = now;
+            .unwrap_or(first);
+        c.updated_at = last;
         if c.turns.is_empty() {
             self.delete_conversation(&c.id)?;
             return Ok(c);
@@ -296,6 +307,8 @@ mod tests {
             answer: json!({ "text": a, "ui": null, "sources": [], "unverified": [], "no_data": false, "seconds": 2 }),
             error: None,
             stopped: false,
+            asked_at: None,
+            for_whom: None,
         }
     }
 
@@ -379,6 +392,21 @@ mod tests {
         assert!(s.list_conversations("").unwrap().is_empty());
         // Drafts and settings are not touched.
         assert!(key("../x").is_err());
+    }
+
+    #[test]
+    fn history_is_ordered_by_the_last_question() {
+        let s = Store::in_memory().unwrap();
+        let mut old = turn("Ancienne", "Oui");
+        old.asked_at = Some("2026-11-02T09:00:00.000Z".into());
+        s.save_conversation(&conv("old", vec![old])).unwrap();
+        let mut recent = turn("Récente", "Oui");
+        recent.asked_at = Some("2026-12-08T09:00:00.000Z".into());
+        s.save_conversation(&conv("new", vec![recent])).unwrap();
+        let list = s.list_conversations("").unwrap();
+        assert_eq!(list[0].id, "new");
+        assert_eq!(list[1].updated_at, "2026-11-02T09:00:00.000Z");
+        assert_eq!(list[1].created_at, "2026-11-02T09:00:00.000Z");
     }
 
     #[test]

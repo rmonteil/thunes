@@ -3,7 +3,7 @@
 // (encrypted, on this computer only) after each question, and forgotten from
 // memory on lock. A question leaves only through `askAssistant`, called from
 // a click or a key press of the user; the history never asks the AI anything.
-import { scopeValue } from "./scope.svelte";
+import { people, scope, scopeValue } from "./scope.svelte";
 import {
   assistantApi,
   errorMessage,
@@ -20,6 +20,10 @@ export interface ChatEntry {
   error: string | null;
   /** Stopped by the user (« Arrêter »). */
   stopped?: boolean;
+  /** When it was asked (ISO). */
+  at?: string | null;
+  /** People of the filter when it was asked (« Léa »), null for the household. */
+  forWhom?: string | null;
 }
 
 export const assistant = $state<{
@@ -97,7 +101,7 @@ export async function askAssistant(text: string) {
       { role: "assistant" as const, content: c.answer!.text },
     ]);
   assistant.showHistory = false;
-  assistant.chat.push({ question: q, answer: null, error: null });
+  assistant.chat.push({ question: q, answer: null, error: null, at: new Date().toISOString(), forWhom: scopeNames() });
   const i = assistant.chat.length - 1;
   // Kept at once: a question in progress is found in the history even if the app closes.
   const id = (assistant.conversationId ??= newId());
@@ -124,6 +128,12 @@ export async function askAssistant(text: string) {
   }
 }
 
+/** Names of the people of the filter on screen, null for the whole household. */
+export function scopeNames(): string | null {
+  const names = scope.persons.map((id) => people.list.find((p) => p.id === id)?.name).filter(Boolean);
+  return names.length ? names.join(", ") : null;
+}
+
 function newId(): string {
   const c = globalThis.crypto;
   if (c?.randomUUID) return c.randomUUID();
@@ -138,7 +148,7 @@ async function saveConversation(id: string, turns: ChatEntry[]) {
       title: assistant.conversationId === id ? assistant.title : "",
       created_at: "",
       updated_at: "",
-      turns: turns.map((t) => ({ question: t.question, answer: t.answer, error: t.error, stopped: !!t.stopped })),
+      turns: turns.map((t) => ({ question: t.question, answer: t.answer, error: t.error, stopped: !!t.stopped, asked_at: t.at ?? null, for_whom: t.forWhom ?? null })),
     });
     if (assistant.conversationId === id) assistant.saveError = null;
     await loadConversations();
@@ -175,7 +185,7 @@ export async function openConversation(id: string) {
     return;
   }
   // A question left without an answer (app closed meanwhile) reads as stopped.
-  assistant.chat = c.turns.map((t) => ({ question: t.question, answer: t.answer, error: t.error, stopped: t.stopped || (!t.answer && !t.error) }));
+  assistant.chat = c.turns.map((t) => ({ question: t.question, answer: t.answer, error: t.error, stopped: t.stopped || (!t.answer && !t.error), at: t.asked_at ?? null, forWhom: t.for_whom ?? null }));
   assistant.conversationId = c.id;
   assistant.title = c.title;
   assistant.saveError = null;

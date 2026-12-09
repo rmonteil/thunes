@@ -173,7 +173,7 @@
                 <button class="btn small ghost" onclick={() => (confirmDelete = null)}>Annuler</button>
               </div>
             {:else}
-              <button class="open" disabled={assistant.busy} onclick={() => open(c.id)} title={assistant.busy ? "Attends la fin de la réponse en cours" : "Rouvrir cette conversation"}>
+              <button class="open" disabled={assistant.busy} onclick={() => open(c.id)} title={assistant.busy ? "Attends la fin de la réponse en cours" : undefined}>
                 <span class="title">{c.title}</span>
                 {#if c.snippet}<span class="snippet">{c.snippet}</span>{/if}
                 <span class="meta">{when(c.updated_at)} · {c.questions} question{c.questions > 1 ? "s" : ""}{c.id === assistant.conversationId ? " · ouverte" : ""}</span>
@@ -210,7 +210,7 @@
   .search input:focus { outline: none; }
   .search:focus-within { border-color: var(--accent); }
   .items { flex: 1; overflow-y: auto; padding: 4px 8px 12px; }
-  .empty { padding: 8px 6px; line-height: 1.5; }
+  .empty { font-size: 13px; padding: 8px 6px; line-height: 1.5; }
   .group { font-size: 12px; font-weight: 600; color: var(--text-muted); margin: 12px 6px 4px; text-transform: none; }
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   li { display: flex; align-items: flex-start; gap: 2px; border-radius: 8px; }
@@ -230,9 +230,9 @@
   @media (pointer: coarse) { .icon { padding: 11px; } .open { padding: 10px 6px; } }
   .rename { flex: 1; display: flex; gap: 6px; padding: 6px; }
   .rename input { flex: 1; min-width: 0; }
-  .confirm { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 6px; }
+  .confirm { font-size: 13px; flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 6px; }
   .confirm span { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .foot { border-top: 1px solid var(--border); padding: 10px 14px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+  .foot { font-size: 12px; border-top: 1px solid var(--border); padding: 10px 14px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
   .link { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
   .link:hover { text-decoration: underline; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
