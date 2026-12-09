@@ -121,6 +121,8 @@ pub struct Inputs<'a> {
     pub measured_savings_cents: Option<Cents>,
     /// Planned budget per category, per month (`finance::Budget::expenses_by_kind`).
     pub planned: &'a [KindAmount<ExpenseKind>],
+    /// Who earns what (income counted for its earner, contributions set apart).
+    pub attribution: Option<&'a crate::ledger::Attribution>,
 }
 
 // ------------------------------------------------------------------ outputs
@@ -156,7 +158,10 @@ pub struct Totals {
     pub expense_cents: Cents,
     /// Contributions to investments detected in the operations.
     pub placed_cents: Cents,
-    /// Income − expenses.
+    /// Money put in by the other household members (or given to them, negative):
+    /// neither income nor spending, but it counts in what is left.
+    pub co_holders_cents: Cents,
+    /// Income + contributions − expenses.
     pub left_cents: Cents,
     pub rate: Option<f64>,
 }
@@ -234,11 +239,12 @@ pub struct Recap {
 // ------------------------------------------------------------------ computation
 
 fn totals(m: &MonthStat) -> Totals {
-    let left = m.income_cents - m.expense_cents;
+    let left = m.income_cents + m.co_holders_cents - m.expense_cents;
     Totals {
         month: m.month.clone(),
         income_cents: m.income_cents,
         expense_cents: m.expense_cents,
+        co_holders_cents: m.co_holders_cents,
         placed_cents: m.savings_cents,
         left_cents: left,
         rate: (m.income_cents > 0).then(|| left as f64 / m.income_cents as f64),
@@ -337,6 +343,7 @@ pub fn recap(inp: &Inputs) -> Recap {
             from: Some(history_from),
             to: Some(to),
             limit: Some(0),
+            attribution: inp.attribution.cloned(),
             ..Default::default()
         },
     );
@@ -366,6 +373,7 @@ pub fn recap(inp: &Inputs) -> Recap {
                 income_cents: inc,
                 expense_cents: exp,
                 savings_cents: sav,
+                co_holders_cents: recent.iter().map(|m| m.co_holders_cents).sum::<Cents>() / n,
                 by_category: BTreeMap::new(),
             })
         });
@@ -449,6 +457,7 @@ pub fn recap(inp: &Inputs) -> Recap {
                 from: Some(from),
                 to: Some(to),
                 limit: Some(0),
+                attribution: inp.attribution.cloned(),
                 ..Default::default()
             },
         )

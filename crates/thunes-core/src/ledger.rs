@@ -107,6 +107,133 @@ pub struct Filter {
     pub offset: usize,
     /// Number of rows returned (default 200).
     pub limit: Option<usize>,
+    /// Who earns what (set by the backend, never sent by the screens).
+    #[serde(skip)]
+    pub attribution: Option<Attribution>,
+}
+
+/// Key of the money that household members put into the accounts (« apports
+/// du foyer »): a partner's transfer to the joint account, for instance. It is
+/// neither income nor spending.
+pub const CONTRIBUTION_KEY: &str = "apport";
+
+/// Who earns what, so that income is counted for the person who earns it and
+/// not for the account it lands on.
+///
+/// - A salary paid into a joint account counts in full for its earner when
+///   only some people are selected (not half for each holder).
+/// - Unclassified money received whose label names a household member
+///   (« VIREMENT DE LEA ») is a contribution, not income.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Attribution {
+    /// Household members and the normalized words that name them in a label
+    /// (first name, employers read on their payslips).
+    pub people: Vec<Earner>,
+    /// Selected people (empty = the whole household).
+    pub scope: HashSet<i64>,
+    /// Accounts held by a single household member.
+    pub sole_owner: HashMap<i64, i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Earner {
+    pub person_id: i64,
+    /// Normalized first name (whole word in the label).
+    pub name: String,
+    /// Normalized employers (contained in the label).
+    pub employers: Vec<String>,
+}
+
+/// Words too common in a label to name someone.
+const NOT_A_NAME: [&str; 8] = ["MOI", "VIR", "CB", "DE", "LA", "LE", "LES", "DES"];
+
+impl Attribution {
+    fn text(r: &OperationRow) -> String {
+        match &r.counterparty {
+            Some(c) => format!("{} {c}", r.label),
+            None => r.label.clone(),
+        }
+    }
+
+    fn has_word(text: &str, word: &str) -> bool {
+        text.split(|c: char| !c.is_alphanumeric())
+            .any(|w| w == word)
+    }
+
+    /// The only household member named in a label (first name), if any.
+    pub fn named_in(&self, label: &str) -> Option<i64> {
+        let t = normalize(label);
+        let mut found = self.people.iter().filter(|p| {
+            p.name.chars().count() >= 3
+                && !NOT_A_NAME.contains(&p.name.as_str())
+                && Self::has_word(&t, &p.name)
+        });
+        let first = found.next()?;
+        found.next().is_none().then_some(first.person_id)
+    }
+
+    /// Who earns an income received with this label on this account: the
+    /// person named in the label, otherwise the one whose employer it names,
+    /// otherwise the sole holder of the account.
+    pub fn earner_in(&self, label: &str, account_id: i64) -> Option<i64> {
+        if let Some(p) = self.named_in(label) {
+            return Some(p);
+        }
+        let t = normalize(label);
+        let mut by_employer = self.people.iter().filter(|p| {
+            p.employers
+                .iter()
+                .any(|e| e.chars().count() >= 3 && t.contains(e.as_str()))
+        });
+        if let Some(first) = by_employer.next()
+            && by_employer.next().is_none()
+        {
+            return Some(first.person_id);
+        }
+        self.sole_owner.get(&account_id).copied()
+    }
+
+    pub fn earner(&self, r: &OperationRow) -> Option<i64> {
+        self.earner_in(&Self::text(r), r.account_id)
+    }
+
+    /// Weight of an income received on an account weighing `w` in the scope:
+    /// on an account shared with people outside the selection, the income
+    /// belongs in full to whoever earns it.
+    pub fn income_weight(&self, label: &str, account_id: i64, w: f64) -> f64 {
+        if self.scope.is_empty() || w <= 0.0 || w >= 1.0 {
+            return w;
+        }
+        match self.earner_in(label, account_id) {
+            Some(p) if self.scope.contains(&p) => 1.0,
+            Some(_) => 0.0,
+            None => w,
+        }
+    }
+
+    /// Money received, unclassified, naming a household member: their contribution.
+    fn contribution(&self, r: &OperationRow, ps: &[Piece]) -> Option<i64> {
+        if r.amount_cents <= 0 || r.category.is_some() || !r.splits.is_empty() {
+            return None;
+        }
+        if !matches!(ps, [(_, OpCategory::Unknown, None)]) {
+            return None;
+        }
+        self.named_in(&Self::text(r))
+    }
+}
+
+/// Employer of a payslip as searched in a bank label: normalized, legal form removed
+/// (« EXEMPLE SAS » → « EXEMPLE »).
+pub fn employer_key(employer: &str) -> String {
+    const FORMS: [&str; 9] = [
+        "SAS", "SASU", "SARL", "SA", "EURL", "SCI", "SNC", "SE", "GROUPE",
+    ];
+    normalize(employer)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !FORMS.contains(w))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Key of a transaction split across several categories.
@@ -131,6 +258,9 @@ pub struct LedgerOp {
     /// Refund: money received classified in an expense category, which it
     /// reduces (in full or in part).
     pub refund: bool,
+    /// Unclassified money received from this household member: counted as
+    /// their contribution (« apport »), not as income.
+    pub contribution_from: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -160,6 +290,9 @@ pub struct MonthStat {
     pub income_cents: Cents,
     pub expense_cents: Cents,
     pub savings_cents: Cents,
+    /// Money put in by household members (see [`CONTRIBUTION_KEY`]) and the scope
+    /// share of transfers between accounts held differently.
+    pub co_holders_cents: Cents,
     /// Expenses by category (key → positive amount).
     pub by_category: BTreeMap<String, Cents>,
 }
@@ -230,6 +363,25 @@ pub struct Overview {
     pub unknown_income_cents: Cents,
     /// Number of transactions behind `unknown_income_cents`.
     pub unknown_income_count: usize,
+    /// Money put in by household members (« VIREMENT DE LEA » on the joint
+    /// account): not income, but it does fund the spending. Not in `income_cents`.
+    pub contributions_cents: Cents,
+    /// `contributions_cents` plus the scope share of the transfers between accounts
+    /// held differently (from one's own account to a joint one, half of it
+    /// now belongs to the other holder): what the other people brought in
+    /// (positive) or received (negative). Zero for the whole household.
+    pub co_holders_cents: Cents,
+    pub avg_co_holders_cents: Cents,
+    /// Income by earner and category (`None`: not attributed, a joint account's rent for instance).
+    pub income_by_person: Vec<PersonIncome>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct PersonIncome {
+    pub person_id: Option<i64>,
+    /// Income category key (« revenu:salaire »).
+    pub key: String,
+    pub income_cents: Cents,
 }
 
 impl Overview {
@@ -440,15 +592,39 @@ pub fn overview(
         .filter(|(_, w)| **w > 0.0)
         .map(|(id, _)| *id)
         .collect();
-    let part = |r: &OperationRow, cents: Cents| -> Cents {
-        let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
+    let at = f.attribution.as_ref();
+    let pieces = categorize_pieces_custom(rows, rules);
+    // Income on an account shared with people outside the selection: it
+    // belongs to whoever earns it, not half to each holder.
+    let earned_weight = |r: &OperationRow, w: f64| -> f64 {
+        match at {
+            Some(at) => at.income_weight(&Attribution::text(r), r.account_id, w),
+            None => w,
+        }
+    };
+    let part = |r: &OperationRow, cents: Cents, c: &OpCategory| -> Cents {
+        let mut w = weights.get(&r.account_id).copied().unwrap_or(0.0);
+        if matches!(c, OpCategory::Income(_)) && cents > 0 {
+            w = earned_weight(r, w);
+        }
         if w >= 1.0 {
             cents
         } else {
             (cents as f64 * w).round() as Cents
         }
     };
-    let pieces = categorize_pieces_custom(rows, rules);
+    // Contributions of household members, by transaction id.
+    let contributions: HashMap<i64, i64> = match at {
+        Some(at) => rows
+            .iter()
+            .zip(&pieces)
+            .filter_map(|(r, ps)| at.contribution(r, ps).map(|p| (r.id, p)))
+            .collect(),
+        None => HashMap::new(),
+    };
+    let is_contribution = |r: &OperationRow, c: &OpCategory, a: Cents| {
+        a > 0 && *c == OpCategory::Unknown && contributions.contains_key(&r.id)
+    };
     let text = normalize(f.text.trim());
     let wanted: HashSet<&str> = f.categories.iter().map(String::as_str).collect();
     let accounts: HashSet<i64> = f.accounts.iter().copied().collect();
@@ -504,13 +680,19 @@ pub fn overview(
     });
 
     // Counted parts of a selected transaction: those of the requested categories.
-    let counted = |ps: &[Piece]| -> Vec<Piece> {
+    let counted = |r: &OperationRow, ps: &[Piece]| -> Vec<Piece> {
         ps.iter()
-            .filter(|(_, c, cu)| {
+            .filter(|(a, c, cu)| {
+                let contribution = is_contribution(r, c, *a);
+                let key = if contribution {
+                    CONTRIBUTION_KEY.to_owned()
+                } else {
+                    category_key(c)
+                };
                 (wanted.is_empty()
-                    || wanted.contains(category_key(c).as_str())
+                    || wanted.contains(key.as_str())
                     || cu.is_some_and(|id| wanted.contains(custom_key(id).as_str())))
-                    && (!f.uncategorized || *c == OpCategory::Unknown)
+                    && (!f.uncategorized || (*c == OpCategory::Unknown && !contribution))
                     && (f.include_internal
                         || *c != OpCategory::Internal
                         || wanted.contains("interne"))
@@ -525,7 +707,7 @@ pub fn overview(
         .filter(|(r, ps)| {
             allowed.contains(&r.account_id)
                 && (accounts.is_empty() || accounts.contains(&r.account_id))
-                && !counted(ps).is_empty()
+                && !counted(r, ps).is_empty()
                 && f.from.is_none_or(|d| r.date >= d)
                 && f.to.is_none_or(|d| r.date <= d)
                 && f.min_cents.is_none_or(|m| r.amount_cents.abs() >= m)
@@ -554,12 +736,16 @@ pub fn overview(
             continue;
         }
         let (mut inc, mut exp, mut tot) = (0, 0, 0);
-        for (a, c, _) in counted(ps) {
-            let (i, e, _) = flows(&c, part(r, a));
+        for (a, c, _) in counted(r, ps) {
+            if is_contribution(r, &c, a) {
+                tot += part(r, a, &c);
+                continue;
+            }
+            let (i, e, _) = flows(&c, part(r, a, &c));
             inc += i;
             exp += e;
             if c != OpCategory::Internal {
-                tot += part(r, a);
+                tot += part(r, a, &c);
             }
         }
         for t in &r.tags {
@@ -609,11 +795,32 @@ pub fn overview(
     let mut by_custom: HashMap<String, (Cents, usize)> = HashMap::new();
     let mut by_cp: HashMap<String, (Cents, usize)> = HashMap::new();
     let mut unknown_expense: Cents = 0;
+    let mut by_person: BTreeMap<(Option<i64>, String), Cents> = BTreeMap::new();
     for (r, ps) in &selected {
         let mut cp_amount: Cents = 0;
         let mut unknown_income = false;
-        for (a, c, cu) in counted(ps) {
-            let (inc, exp, sav) = flows(&c, part(r, a));
+        for (a, c, cu) in counted(r, ps) {
+            if is_contribution(r, &c, a) {
+                let v = part(r, a, &c);
+                o.contributions_cents += v;
+                o.co_holders_cents += v;
+                months
+                    .entry(month_key(r.date))
+                    .or_insert_with(|| MonthStat {
+                        month: month_key(r.date),
+                        ..Default::default()
+                    })
+                    .co_holders_cents += v;
+                let e = by_cat.entry(CONTRIBUTION_KEY.to_owned()).or_default();
+                e.0 += v;
+                e.1 += 1;
+                continue;
+            }
+            let (inc, exp, sav) = flows(&c, part(r, a, &c));
+            if inc > 0 && !matches!(c, OpCategory::Unknown) {
+                let who = at.and_then(|at| at.earner(r));
+                *by_person.entry((who, category_key(&c))).or_default() += inc;
+            }
             o.income_cents += inc;
             o.expense_cents += exp;
             o.savings_cents += sav;
@@ -641,15 +848,15 @@ pub fn overview(
                 *m.by_category.entry(key.clone()).or_default() += exp;
             }
             let e = by_cat.entry(key).or_default();
-            e.0 += part(r, a);
+            e.0 += part(r, a, &c);
             e.1 += 1;
             if let Some(id) = cu {
                 let e = by_custom.entry(custom_key(id)).or_default();
-                e.0 += part(r, a);
+                e.0 += part(r, a, &c);
                 e.1 += 1;
             }
             if a < 0 && !matches!(c, OpCategory::Internal) {
-                cp_amount += part(r, a);
+                cp_amount += part(r, a, &c);
             }
         }
         if unknown_income {
@@ -680,7 +887,61 @@ pub fn overview(
             });
         }
     }
+    // Transfers between accounts held differently (scope share): only when the
+    // list is not narrowed to some categories, accounts, text or tags.
+    let plain = wanted.is_empty()
+        && accounts.is_empty()
+        && text.is_empty()
+        && wanted_tags.is_empty()
+        && !f.uncategorized
+        && f.min_cents.is_none()
+        && f.max_cents.is_none()
+        && f.direction == Direction::All;
+    // Only a shared account makes them count: otherwise both legs cancel out
+    // (or one is missing, the transfer coming from an untracked account).
+    let partial = weights.values().any(|w| *w > 0.0 && *w < 1.0);
+    if plain && partial {
+        let mut by_month: BTreeMap<String, f64> = BTreeMap::new();
+        for (r, ps) in rows.iter().zip(&pieces) {
+            if !allowed.contains(&r.account_id)
+                || f.from.is_some_and(|d| r.date < d)
+                || f.to.is_some_and(|d| r.date > d)
+            {
+                continue;
+            }
+            let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
+            for (a, c, _) in ps {
+                if *c == OpCategory::Internal {
+                    *by_month.entry(month_key(r.date)).or_default() += *a as f64 * w;
+                }
+            }
+        }
+        let total: f64 = by_month.values().sum();
+        // Rounding of the shares: not a flow.
+        if total.abs() >= 100.0 {
+            o.co_holders_cents += total.round() as Cents;
+            for (m, v) in by_month {
+                months
+                    .entry(m.clone())
+                    .or_insert_with(|| MonthStat {
+                        month: m,
+                        ..Default::default()
+                    })
+                    .co_holders_cents += v.round() as Cents;
+            }
+        }
+    }
+    o.income_by_person = by_person
+        .into_iter()
+        .filter(|(_, v)| *v != 0)
+        .map(|((person_id, key), income_cents)| PersonIncome {
+            person_id,
+            key,
+            income_cents,
+        })
+        .collect();
     let n = months.len().max(1) as i64;
+    o.avg_co_holders_cents = o.co_holders_cents / n;
     o.avg_income_cents = o.income_cents / n;
     o.avg_expense_cents = o.expense_cents / n;
     o.months = months.into_values().collect();
@@ -725,7 +986,11 @@ pub fn overview(
     o.top_counterparties = cps;
 
     let cat = Categorizer::new(rules);
-    let to_op = |(r, ps): &(&OperationRow, &Vec<Piece>)| ledger_op(r, ps, &cat);
+    let to_op = |(r, ps): &(&OperationRow, &Vec<Piece>)| {
+        let mut op = ledger_op(r, ps, &cat);
+        op.contribution_from = contributions.get(&r.id).copied();
+        op
+    };
     let mut largest: Vec<&(&OperationRow, &Vec<Piece>)> = selected
         .iter()
         .filter(|(r, ps)| {
@@ -791,6 +1056,7 @@ fn ledger_op(r: &OperationRow, ps: &[Piece], cat: &Categorizer) -> LedgerOp {
             .iter()
             .any(|(a, c, _)| *a > 0 && matches!(c, OpCategory::Expense(_))),
         parts,
+        contribution_from: None,
     }
 }
 
@@ -989,6 +1255,115 @@ mod tests {
             row(6, 1, "2026-12-01", "CB TRUC INCONNU", -2000),
             row(7, 3, "2026-12-01", "CB AUTRE PERSONNE", -999),
         ]
+    }
+
+    /// Robin (1) and Léa (2). Account 1: Robin's own; 2: joint, 50/50.
+    fn couple(scope: &[i64]) -> (Vec<OperationRow>, HashMap<i64, f64>, Filter) {
+        let rows = vec![
+            row(1, 1, "2026-10-01", "VIR SEPA ACME SALAIRE", 3_000_00),
+            // Léa's salary, paid into the joint account.
+            row(2, 2, "2026-10-01", "VIR SEPA GLOBEX SALAIRE", 2_500_00),
+            // Robin → joint (both legs tracked: internal).
+            row(3, 1, "2026-10-03", "VIR VERS COMPTE JOINT", -1_000_00),
+            row(4, 2, "2026-10-03", "VIREMENT DE ROBIN", 1_000_00),
+            // Léa's own account is not tracked: her transfer is a contribution.
+            row(5, 2, "2026-10-04", "VIREMENT DE LEA", 800_00),
+            row(6, 2, "2026-10-10", "CB CARREFOUR", -1_200_00),
+        ];
+        let weights: HashMap<i64, f64> = if scope.is_empty() {
+            [(1, 1.0), (2, 1.0)].into()
+        } else if scope == [1] {
+            [(1, 1.0), (2, 0.5)].into()
+        } else {
+            [(2, 0.5)].into()
+        };
+        let at = Attribution {
+            people: vec![
+                Earner {
+                    person_id: 1,
+                    name: "ROBIN".into(),
+                    employers: vec!["ACME".into()],
+                },
+                Earner {
+                    person_id: 2,
+                    name: "LEA".into(),
+                    employers: vec!["GLOBEX".into()],
+                },
+            ],
+            scope: scope.iter().copied().collect(),
+            sole_owner: [(1, 1)].into(),
+        };
+        let f = Filter {
+            limit: Some(0),
+            attribution: Some(at),
+            ..Default::default()
+        };
+        (rows, weights, f)
+    }
+
+    #[test]
+    fn income_counts_for_whoever_earns_it() {
+        // Robin only: his salary in full, nothing of Léa's salary on the joint account.
+        let (rows, w, f) = couple(&[1]);
+        let o = overview(&rows, &[], &w, &f);
+        assert_eq!(o.income_cents, 3_000_00);
+        // Léa's transfer is a contribution, not income.
+        assert_eq!(o.contributions_cents, 400_00);
+        assert_eq!(o.unknown_income_cents, 0);
+        // Robin sent 1 000 € to the joint account, half of which is now Léa's;
+        // she put in 800 €, half of which is Robin's: −500 + 400 = −100.
+        assert_eq!(o.co_holders_cents, -100_00);
+        assert_eq!(
+            o.income_by_person,
+            vec![PersonIncome {
+                person_id: Some(1),
+                key: "revenu:salaire".into(),
+                income_cents: 3_000_00
+            }]
+        );
+        // Léa only: her salary in full, not Robin's.
+        let (rows, w, f) = couple(&[2]);
+        let o = overview(&rows, &[], &w, &f);
+        assert_eq!(o.income_cents, 2_500_00);
+        // The whole household: both salaries, attributed; the contribution apart.
+        let (rows, w, f) = couple(&[]);
+        let o = overview(&rows, &[], &w, &f);
+        assert_eq!(o.income_cents, 5_500_00);
+        assert_eq!(o.contributions_cents, 800_00);
+        assert_eq!(o.co_holders_cents, 800_00);
+        let by: Vec<(Option<i64>, Cents)> = o
+            .income_by_person
+            .iter()
+            .map(|x| (x.person_id, x.income_cents))
+            .collect();
+        assert_eq!(by, vec![(Some(1), 3_000_00), (Some(2), 2_500_00)]);
+        // Filtering on the contributions shows Léa's transfer, flagged.
+        let mut f2 = f.clone();
+        f2.categories = vec![CONTRIBUTION_KEY.into()];
+        f2.limit = None;
+        let o = overview(&rows, &[], &w, &f2);
+        assert_eq!(o.total, 1);
+        assert_eq!(o.operations[0].contribution_from, Some(2));
+        // Not « à classer » any more.
+        let mut f3 = f.clone();
+        f3.uncategorized = true;
+        assert_eq!(overview(&rows, &[], &w, &f3).total, 0);
+    }
+
+    #[test]
+    fn without_attribution_nothing_changes() {
+        let (rows, w, mut f) = couple(&[1]);
+        f.attribution = None;
+        let o = overview(&rows, &[], &w, &f);
+        // Half of Léa's salary and of her transfer: the old behaviour.
+        assert_eq!(o.income_cents, 3_000_00 + 1_250_00 + 400_00);
+        assert_eq!(o.contributions_cents, 0);
+    }
+
+    #[test]
+    fn employer_keys() {
+        assert_eq!(employer_key("Exemple SAS"), "EXEMPLE");
+        assert_eq!(employer_key("Société Générale"), "SOCIETE GENERALE");
     }
 
     #[test]

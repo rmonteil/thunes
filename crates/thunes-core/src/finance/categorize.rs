@@ -375,7 +375,7 @@ pub fn normalize(s: &str) -> String {
 
 use ExpenseKind as E;
 use IncomeKind as I;
-use OpCategory::{Expense as D, Internal, Income as R, Savings};
+use OpCategory::{Expense as D, Income as R, Internal, Savings};
 
 /// Health mutual insurers: what they pay out reimburses medical care.
 const HEALTH_INSURERS: &[&str] = &[
@@ -920,6 +920,10 @@ pub struct Spending {
     pub top_unknown: Vec<Unknown>,
     pub recurring: Vec<Recurring>,
     pub operations: u32,
+    /// Money household members put in (contributions) plus the scope share
+    /// of transfers between accounts held differently, per month: counted in
+    /// savings, never as income.
+    pub avg_co_holders_cents: Cents,
 }
 
 fn month_key(d: NaiveDate) -> String {
@@ -945,6 +949,19 @@ pub fn spending(
     today: NaiveDate,
     months: u32,
 ) -> Spending {
+    spending_with(ops, weights, rules, today, months, None)
+}
+
+/// [`spending`], income counted for whoever earns it and household members'
+/// contributions set apart (see [`crate::ledger::Attribution`]).
+pub fn spending_with(
+    ops: &[Operation],
+    weights: &HashMap<i64, f64>,
+    rules: &[Rule],
+    today: NaiveDate,
+    months: u32,
+    attribution: Option<&crate::ledger::Attribution>,
+) -> Spending {
     let first_of_month = today.with_day(1).unwrap_or(today);
     let start = first_of_month
         .checked_sub_months(chrono::Months::new(months))
@@ -962,6 +979,8 @@ pub fn spending(
     let mut unknown: HashMap<String, Unknown> = HashMap::new();
     let mut unknown_total = 0.0;
     let mut count = 0;
+    let mut co_holders = 0.0;
+    let partial = weights.values().any(|w| *w > 0.0 && *w < 1.0);
 
     // Covered months: from the first month with transactions to last month.
     let mut m = ops
@@ -980,9 +999,27 @@ pub fn spending(
             continue;
         }
         count += 1;
-        let amount = o.amount_cents as f64 * w;
+        let mut amount = o.amount_cents as f64 * w;
+        if let (Some(at), OpCategory::Income(_)) = (attribution, c)
+            && o.amount_cents > 0
+        {
+            amount = o.amount_cents as f64 * at.income_weight(&o.full_label(), o.account_id, w);
+        }
         let entry = by_month.entry(month_key(o.date)).or_default();
+        // A household member's transfer (« VIREMENT DE LEA »): neither income nor spending.
+        if *c == OpCategory::Unknown
+            && o.amount_cents > 0
+            && o.category.is_none()
+            && o.splits.is_empty()
+            && attribution.is_some_and(|at| at.named_in(&o.full_label()).is_some())
+        {
+            co_holders += amount;
+            continue;
+        }
         match *c {
+            // Transfers between accounts held differently: only a shared
+            // account makes them count (otherwise both legs cancel out or one is missing).
+            OpCategory::Internal if partial => co_holders += amount,
             OpCategory::Internal => {}
             OpCategory::Savings => entry.2 -= amount,
             OpCategory::Income(k) if amount > 0.0 => {
@@ -1109,6 +1146,7 @@ pub fn spending(
         top_unknown,
         recurring: rec,
         operations: count,
+        avg_co_holders_cents: (co_holders / n).round() as Cents,
     }
 }
 
@@ -1237,7 +1275,11 @@ mod tests {
             &o
         ));
         assert!(rule_matches(
-            &rule("  prlv  spotify abonnement ete ", MatchKind::Equals, leisure),
+            &rule(
+                "  prlv  spotify abonnement ete ",
+                MatchKind::Equals,
+                leisure
+            ),
             &o
         ));
         assert!(!rule_matches(
@@ -1379,6 +1421,43 @@ mod tests {
                 OpCategory::Expense(ExpenseKind::Groceries)
             ]
         );
+    }
+
+    #[test]
+    fn spending_counts_income_for_its_earner() {
+        use crate::ledger::{Attribution, Earner};
+        // Account 1: Robin's own; 2: joint, half each. Léa's salary lands on the joint account.
+        let ops = [
+            op(1, "2026-10-01", "VIR SEPA ACME SALAIRE", 3_000_00),
+            op(2, "2026-10-01", "VIR SEPA GLOBEX SALAIRE M LEA", 2_500_00),
+            op(2, "2026-10-04", "VIREMENT DE LEA", 800_00),
+            op(2, "2026-10-10", "CB CARREFOUR", -1_200_00),
+        ];
+        let w: HashMap<i64, f64> = [(1, 1.0), (2, 0.5)].into();
+        let at = Attribution {
+            people: vec![
+                Earner {
+                    person_id: 1,
+                    name: "ROBIN".into(),
+                    employers: vec![],
+                },
+                Earner {
+                    person_id: 2,
+                    name: "LEA".into(),
+                    employers: vec![],
+                },
+            ],
+            scope: [1].into(),
+            sole_owner: [(1, 1)].into(),
+        };
+        let s = spending_with(&ops, &w, &[], d("2026-11-15"), 2, Some(&at));
+        let oct = s.months.iter().find(|m| m.month == "2026-10").unwrap();
+        // Robin's salary only; Léa's transfer is not income.
+        assert_eq!(oct.income_cents, 3_000_00);
+        // Without attribution, half of Léa's salary and transfer became « his ».
+        let old = spending(&ops, &w, &[], d("2026-11-15"), 2);
+        let oct = old.months.iter().find(|m| m.month == "2026-10").unwrap();
+        assert_eq!(oct.income_cents, 3_000_00 + 1_250_00 + 400_00);
     }
 
     #[test]

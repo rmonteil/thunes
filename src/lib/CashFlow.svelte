@@ -10,7 +10,7 @@
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
-  import { FORECAST_HELP, GLOSSARY, PROVISION_HELP } from "./help";
+  import { BUDGET_HELP, FORECAST_HELP, GLOSSARY, PROVISION_HELP } from "./help";
   import BudgetLines from "./BudgetLines.svelte";
   import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, keyToCategory, monthlyOf, ruleValue } from "./financeLabels";
   import { date, money0, moneyCompact, shareOf } from "./format";
@@ -132,7 +132,21 @@
   /** Same rule for one month of the chart: principal repaid, capped at the debited instalment. */
   const monthPrincipal = (paid: number | undefined) =>
     paid ? Math.min(Math.max(0, ind?.budget.loan_principal_monthly_cents ?? 0), Math.abs(paid)) : 0;
-  const net = $derived(ov ? ov.avg_income_cents - ov.avg_expense_cents + loanPrincipal : 0);
+  /** What household members put in (or, filtered on one person, the balance of what moved through the joint accounts). */
+  const coHolders = $derived(ov?.avg_co_holders_cents ?? 0);
+  /** Unclassified money received, per month: shown apart, not as income. */
+  const toSortIn = $derived(ov ? Math.round(ov.unknown_income_cents / months) : 0);
+  /** Income actually earned: classified income only. */
+  const earned = $derived(ov ? ov.avg_income_cents - toSortIn : 0);
+  const net = $derived(ov ? ov.avg_income_cents + coHolders - ov.avg_expense_cents + loanPrincipal : 0);
+  const personName = (id: number | null) => (id === null ? "commun" : persons.find((p) => p.id === id)?.name ?? "?");
+  /** « dont Robin 3 300 € · Léa 2 600 € », when income comes from several people. */
+  const byPerson = $derived.by(() => {
+    const m = new Map<number | null, number>();
+    for (const x of ov?.income_by_person ?? []) m.set(x.person_id, (m.get(x.person_id) ?? 0) + x.income_cents);
+    return [...m].map(([id, c]) => ({ id, name: personName(id), cents: Math.round(c / months) })).filter((x) => x.cents > 0).sort((a, b) => b.cents - a.cents);
+  });
+  const onePerson = $derived(scope.persons.length === 1 ? persons.find((p) => p.id === scope.persons[0])?.name ?? null : null);
   const rate = $derived(ov && ov.avg_income_cents > 0 ? net / ov.avg_income_cents : null);
   /** All uncategorized transactions, inflows included: same count as the Opérations page. */
   const toClassifyCount = $derived((ov?.categories ?? []).filter((c) => c.key === "inconnu").reduce((n, c) => n + c.count, 0));
@@ -144,7 +158,9 @@
     const exp: Partial<Record<ExpenseKind, number>> = {};
     let income = 0;
     for (const l of profile?.expenses ?? []) exp[l.kind] = (exp[l.kind] ?? 0) + monthlyOf(l);
-    for (const l of profile?.incomes ?? []) income += monthlyOf(l);
+    // Planned income of the selected people only (the engine's figure, which
+    // follows the person filter: a partner's salary is not « mine »).
+    income = ind ? ind.budget.income_monthly_cents : (profile?.incomes ?? []).reduce((a, l) => a + monthlyOf(l), 0);
     // Mortgage taken from the properties.
     if (ind?.budget.auto_loan_monthly_cents && !exp.credit_immo) exp.credit_immo = ind.budget.auto_loan_monthly_cents;
     return { exp, income };
@@ -194,7 +210,7 @@
     return out;
   });
   /** Gap of more than 20 % between planned and actual income: the budget is used as a fallback elsewhere, so flag it. */
-  const incomeGap = $derived(ov && planned.income > 0 && ov.avg_income_cents > 0 && months >= 3 ? (planned.income - ov.avg_income_cents) / ov.avg_income_cents : null);
+  const incomeGap = $derived(ov && planned.income > 0 && earned > 0 && months >= 3 ? (planned.income - earned) / earned : null);
   /** A category's bar: blue up to 90 % of plan, orange up to 100 %, red beyond. */
   const barLevel = (ratio: number) => (ratio > 1.0001 ? "over" : ratio >= 0.9 ? "near" : "");
 
@@ -234,7 +250,7 @@
         { name: "Revenus", type: "bar", barGap: "8%", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-3)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => partial(m.month, m.income_cents / 100)) },
         { name: "Dépenses", type: "bar", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-2)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => partial(m.month, m.expense_cents / 100)) },
         { name: "Épargne", type: "line", smooth: true, symbol: "none", lineStyle: { width: 2, color: cssVar("var(--series-1)") }, itemStyle: { color: cssVar("var(--series-1)") },
-          data: ms.map((m) => (m.income_cents - m.expense_cents + monthPrincipal(m.by_category["depense:credit_immo"])) / 100) },
+          data: ms.map((m) => (m.income_cents + (m.co_holders_cents ?? 0) - m.expense_cents + monthPrincipal(m.by_category["depense:credit_immo"])) / 100) },
       ],
     };
   });
@@ -482,11 +498,20 @@
 
     <section class="kpis">
       <div class="card kpi">
-        <span class="muted">Revenus</span><b class="pos">{money0(ov.avg_income_cents)}</b>
+        <span class="muted">{onePerson ? `Revenus de ${onePerson}` : "Revenus"} <Help entry={BUDGET_HELP.incomes} /></span><b class="pos">{money0(earned)}</b>
         <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{planned.income ? ` · prévu ${money0(planned.income)}` : ""}</span>
+        {#if byPerson.length > 1}
+          <span class="muted small">dont {byPerson.map((x) => `${x.name} ${money0(x.cents)}`).join(" · ")}</span>
+        {/if}
+        {#if coHolders > 0}
+          <button class="bridge small" onclick={() => openOperations({ category: "apport", from: r.from, to: r.to })}>+ {money0(coHolders)} d'apports du foyer</button>
+        {/if}
+        {#if toSortIn > 0}
+          <button class="bridge small" onclick={() => openOperations({ uncategorized: true, credits: true, from: r.from, to: r.to })}>+ {money0(toSortIn)} d'entrées à classer</button>
+        {/if}
         {#if incomeGap !== null && Math.abs(incomeGap) > 0.2}
-          <span class="field-warn small">Ton budget prévoit {shareOf(Math.abs(incomeGap))} {incomeGap > 0 ? "de plus" : "de moins"} que ce que tu reçois.
-            <button class="link" onclick={startEdit}>Corriger</button></span>
+          <span class="field-warn small">Tes revenus prévus sont {shareOf(Math.abs(incomeGap))} {incomeGap > 0 ? "au-dessus" : "en dessous"} de ce que tes relevés montrent.
+            <button class="link" onclick={startEdit}>Les mettre à jour</button></span>
         {/if}
         <button class="bridge small" onclick={() => go("revenus", "salaire")}>Mon salaire</button>
       </div>
@@ -496,7 +521,7 @@
       </div>
       <div class="card kpi">
         <span class="muted">Épargne <Help entry={GLOSSARY.epargne_periode} /></span><b class:pos={net > 0} class:neg={net < 0}>{money0(net)}</b>
-        <span class="muted small">{rate !== null ? `${shareOf(rate)} des revenus` : "—"}{ov.savings_cents ? ` · dont ${money0(ov.savings_cents / months)} placés` : ""}{loanPrincipal ? ` · dont ${money0(loanPrincipal)} de capital de prêt remboursé` : ""}</span>
+        <span class="muted small">{rate !== null ? `${shareOf(rate)} des revenus` : "—"}{ov.savings_cents ? ` · dont ${money0(ov.savings_cents / months)} placés` : ""}{loanPrincipal ? ` · dont ${money0(loanPrincipal)} de capital de prêt remboursé` : ""}{coHolders < 0 ? ` · après ${money0(-coHolders)} revenant aux autres titulaires du compte commun` : ""}</span>
       </div>
       <button class="card kpi linkcard" onclick={() => openOperations({ uncategorized: true, from: r.from, to: r.to })} disabled={!toClassifyCount}>
         <span class="muted">Sans catégorie</span><b>{toClassifyCount}</b>
@@ -638,6 +663,8 @@
   <section class="card" id="budget-postes">
     {#if profile}
       <BudgetLines bind:profile {persons} real={realByKind} autoLoanCents={ind?.budget.auto_loan_monthly_cents ?? 0}
+        measuredIncome={(ov?.income_by_person ?? []).map((x) => ({ ...x, monthly_cents: Math.round(x.income_cents / months) }))}
+        selected={scope.persons}
         periodLabel={(PERIODS.find(([p]) => p === period)?.[1] ?? "").toLowerCase()} onDone={() => (editing = false)} />
     {:else}
       <p class="muted">Chargement du budget…</p>

@@ -988,6 +988,8 @@ export interface OperationRow {
   rule_index?: number | null;
   /** Refund: money received categorized under an expense, which it reduces. */
   refund?: boolean;
+  /** Unclassified money received from this household member: a contribution, not income. */
+  contribution_from?: number | null;
 }
 
 export interface SplitPart {
@@ -1030,6 +1032,8 @@ export interface MonthStat {
   income_cents: number;
   expense_cents: number;
   savings_cents: number;
+  /** Household members' contributions + share of transfers between accounts held differently. */
+  co_holders_cents: number;
   by_category: Record<string, number>;
 }
 
@@ -1039,6 +1043,8 @@ export interface RecapTotals {
   income_cents: number;
   expense_cents: number;
   placed_cents: number;
+  /** Put in by the other household members (negative: given to them); counted in `left_cents`. */
+  co_holders_cents: number;
   left_cents: number;
   rate: number | null;
 }
@@ -1149,6 +1155,13 @@ export interface OperationsOverview {
   /** Uncategorized money received, counted as income (often refunds to categorize). */
   unknown_income_cents: number;
   unknown_income_count: number;
+  /** Money household members put in (« VIREMENT DE LEA »): not in `income_cents`. */
+  contributions_cents: number;
+  /** Contributions + scope share of transfers between accounts held differently (0 for the whole household). */
+  co_holders_cents: number;
+  avg_co_holders_cents: number;
+  /** Income by earner and category key (person null: not attributed). */
+  income_by_person: { person_id: number | null; key: string; income_cents: number }[];
 }
 
 export interface ImportSummary {

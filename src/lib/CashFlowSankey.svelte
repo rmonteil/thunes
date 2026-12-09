@@ -64,7 +64,7 @@
       case "loan_principal":
         return "Capital de crédit remboursé";
       case "from_co_holders":
-        return "Apports des co-titulaires";
+        return "Apports du foyer";
       case "to_co_holders":
         return "Part des co-titulaires";
       case "other_expenses":
@@ -104,7 +104,7 @@
     if (!n) return "";
     if (n.unclassified_cents > 0) return `<br/>dont ${money0(n.unclassified_cents)} pas encore classés`;
     if (n.kind === "loan_principal") return "<br/>La part de tes mensualités qui rembourse le capital : elle reste dans ton patrimoine.";
-    if (n.kind === "from_co_holders") return "<br/>Ta part de ce que les autres titulaires ont versé sur vos comptes communs.";
+    if (n.kind === "from_co_holders") return "<br/>Ce que les autres membres du foyer ont versé sur tes comptes (virement sur le compte commun…) : ni un revenu, ni une dépense.";
     if (n.kind === "to_co_holders") return "<br/>Ce que tu as versé sur vos comptes communs revient en partie aux autres titulaires.";
     return "";
   };
@@ -169,7 +169,8 @@
     if (name === CENTER) return openOperations(range);
     const n = cf.nodes[Number(name.slice(1))];
     if (!n || n.kind === "left" || n.kind === "deficit") return;
-    if (n.kind === "from_co_holders" || n.kind === "to_co_holders") return openOperations({ ...range, category: "interne" });
+    if (n.kind === "from_co_holders") return openOperations({ ...range, category: n.keys[0] });
+    if (n.kind === "to_co_holders") return openOperations({ ...range, category: "interne" });
     if (n.keys.length === 1) openOperations({ ...range, category: n.keys[0] });
     else openOperations(range);
   }

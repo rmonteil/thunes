@@ -452,7 +452,9 @@ export const BUDGET_HELP = {
   unit: { title: "Par mois ou par an", text: "Les dépenses qui tombent une ou deux fois par an (impôts, assurance auto, vacances, cadeaux) se saisissent plus facilement par an : Thunes les lisse sur 12 mois.", example: "Vacances : 1 800 € par an = 150 € par mois." },
   essential: { title: "Indispensable", text: "Une dépense difficile à réduire : logement, énergie, assurances, crédits, courses. Thunes s'en sert pour calculer ce que tu pourrais épargner au plus, et ton autonomie si tes revenus s'arrêtaient.", example: "Loyer : indispensable. Restaurants : pas indispensable." },
   fill: { title: "Prendre mes dépenses réelles", text: "Remplit chaque case vide avec ta dépense moyenne de la période choisie, arrondie à 10 €. Tu ajustes ensuite là où tu veux dépenser moins." },
-  incomes: { title: "Revenus prévus", text: "Ce qui arrive sur tes comptes chaque mois, après impôt prélevé à la source (ligne « Net à payer » de la fiche de paie). Les primes se saisissent par an. Ils servent quand il manque des opérations, et au calcul du compte commun." },
+  incomes: { title: "Revenus prévus", text: "Ce que chacun gagne par mois, net après impôt prélevé à la source (ligne « Net à payer » de la fiche de paie). Chaque revenu appartient à une personne : le filtre de personne n'en garde que les siens. Le salaire suivi par les bulletins de paie se met à jour tout seul ; « Reprendre d'après mes opérations » remplit les autres avec ce que tes relevés montrent. Ils servent quand il manque des opérations (taux d'épargne, projections, impôt estimé) et au calcul du compte commun.", example: "Robin : salaire 3 300 € par mois (bulletins). Léa : salaire 2 600 € par mois (opérations)." },
+  fromOps: { title: "Reprendre d'après mes opérations", text: "Remplit les revenus prévus avec ce que tes relevés montrent sur la période choisie, personne par personne : un salaire versé sur le compte commun compte pour celui qui le gagne (son prénom ou son employeur dans le libellé, sinon le titulaire du compte). Un salaire suivi par les bulletins de paie n'est pas touché. Tu vérifies ensuite chaque montant." },
+  contributions: { title: "Apports du foyer", text: "L'argent qu'un autre membre du foyer verse sur tes comptes, par exemple son virement sur le compte commun. Ce n'est pas un revenu (il l'a déjà gagné) ni une dépense, mais il paie une partie des dépenses : il compte donc dans ton épargne. Thunes le reconnaît au prénom dans le libellé. Filtré sur une personne, c'est le solde de ce que les autres ont apporté (ou reçu) sur vos comptes communs.", example: "Léa vire 1 100 € par mois sur le compte commun : 1 100 € d'apports du foyer, pas 1 100 € de revenus." },
 } satisfies Record<string, HelpEntry>;
 
 /** "Ce qui te concerne" (what applies to you; first launch, Preferences). */
@@ -1163,8 +1165,8 @@ export const OPS_HELP = {
   },
   unknownIncome: {
     title: "Argent reçu non classé",
-    text: "Tant qu'une entrée d'argent n'est pas classée, Thunes la compte comme un revenu. Si c'est un remboursement, tes revenus et ton taux d'épargne sont alors surestimés : classe-la dans la dépense d'origine.",
-    example: "Ton ami te rend 30 € pour le resto : non classés, ils gonflent tes revenus de 30 € ; classés en Restaurants, ils réduisent la dépense.",
+    text: "Tant qu'une entrée d'argent n'est pas classée, Thunes la montre à part (« entrées à classer ») et non dans tes revenus, mais elle compte dans ton épargne. Si c'est un remboursement, ton épargne est alors surestimée : classe-la dans la dépense d'origine. Le virement d'un membre du foyer (son prénom dans le libellé) est reconnu tout seul comme un apport du foyer.",
+    example: "Ton ami te rend 30 € pour le resto : non classés, ils gonflent ton épargne de 30 € ; classés en Restaurants, ils réduisent la dépense.",
   },
   tagTotals: {
     title: "Total par étiquette",

@@ -175,7 +175,7 @@
     }
     includeInternal = p.category === "interne";
     tag = "";
-    direction = "tout";
+    direction = p.credits ? "credits" : "tout";
     minEuros = maxEuros = "";
     offset = 0;
     // Arrived with a search or a filter: show the results, not the "À revoir" box above.
@@ -752,6 +752,7 @@
       <select class="input" bind:value={category} onchange={resetPage} aria-label="Catégorie">
         <option value="">Toutes les catégories</option>
         <option value="_aucune">À classer</option>
+        <option value="apport">Apports du foyer</option>
         {#each ruleGroups() as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
       </select>
       <select class="input" bind:value={direction} onchange={resetPage} aria-label="Sens">
@@ -820,7 +821,7 @@
   {#if data?.unknown_income_count && !(category === "_aucune" && direction === "credits")}
     <div class="banner" role="note">
       <span>
-        <b>{money(data.unknown_income_cents)} reçus non classés</b> ({data.unknown_income_count} opération{data.unknown_income_count > 1 ? "s" : ""}) comptent comme des revenus.
+        <b>{money(data.unknown_income_cents)} reçus non classés</b> ({data.unknown_income_count} opération{data.unknown_income_count > 1 ? "s" : ""}) sont comptés à part, comme « entrées à classer », et non dans tes revenus.
         Si ce sont des remboursements (Sécu, achat retourné, part d'un ami), classe-les dans la dépense d'origine. <Help entry={OPS_HELP.unknownIncome} />
       </span>
       <button class="btn small-btn" onclick={showUnknownCredits}>Les voir</button>
@@ -969,6 +970,7 @@
                   {/if}
                 </select>
                 {#if o.refund}<span class="refund" title="Argent reçu classé dans une dépense : il réduit cette dépense au lieu de compter comme un revenu">remboursement</span>{/if}
+                {#if o.contribution_from && o.category_key === "inconnu"}<span class="refund" title="Virement d'un membre du foyer (son prénom est dans le libellé) : compté comme un apport du foyer, ni revenu ni dépense. Classe-le autrement si ce n'est pas le cas.">apport du foyer</span>{/if}
               </td>
               <td class="num strong" class:pos={o.amount_cents > 0}>
                 {#if o.native}

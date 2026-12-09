@@ -41,12 +41,7 @@ fn rows() -> Vec<OperationRow> {
         v.push(row(id, date, label, amount, cat));
     };
     for m in ["08", "09", "10"] {
-        push(
-            &format!("2026-{m}-01"),
-            "VIR SALAIRE ACME",
-            3000_00,
-            SALARY,
-        );
+        push(&format!("2026-{m}-01"), "VIR SALAIRE ACME", 3000_00, SALARY);
         push(&format!("2026-{m}-03"), "PRLV LOYER", -900_00, RENT);
         push(&format!("2026-{m}-10"), "CARREFOUR", -400_00, GROCERIES);
         push(&format!("2026-{m}-15"), "SNCF", -50_00, TRAIN);
@@ -83,6 +78,7 @@ fn run(
 ) -> Recap {
     let w = weights();
     recap(&Inputs {
+        attribution: None,
         month: d("2026-11-15"),
         today: d("2026-12-05"),
         rows,
@@ -225,6 +221,7 @@ fn partial_current_month() {
     let w = weights();
     let rows = rows();
     let r = recap(&Inputs {
+        attribution: None,
         month: d("2026-12-01"),
         today: d("2026-12-05"),
         rows: &rows,

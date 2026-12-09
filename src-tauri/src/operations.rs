@@ -18,8 +18,9 @@ pub fn operations_overview(
     filter: Option<Filter>,
 ) -> Result<Overview> {
     let scope = scope.unwrap_or_default();
-    let filter = filter.unwrap_or_default();
+    let mut filter = filter.unwrap_or_default();
     state.with_reader(|s| {
+        filter.attribution = Some(s.attribution(&scope)?);
         let rows = s.all_operation_rows()?;
         let rules = s.finance_profile()?.category_rules;
         let weights = s.owner_shares(&scope)?;

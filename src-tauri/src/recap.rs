@@ -74,6 +74,7 @@ pub(crate) fn recap_for(
         worth_end: worth_at(s, scope, to)?,
         measured_savings_cents: measured,
         planned: &planned,
+        attribution: Some(&s.attribution(scope)?),
     });
     let first_op = rows
         .iter()
@@ -152,13 +153,15 @@ pub fn cash_flow(
                 (p.loan_remaining_cents(before) - p.loan_remaining_cents(to)).max(0) as f64 * w
             })
             .sum();
-        Ok(thunes_core::cash_flow::cash_flow(
+        let attribution = s.attribution(&scope)?;
+        Ok(thunes_core::cash_flow::cash_flow_with(
             &rows,
             &profile.category_rules,
             &weights,
             from,
             to,
             principal.round() as i64,
+            Some(&attribution),
         ))
     })
 }

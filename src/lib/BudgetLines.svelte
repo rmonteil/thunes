@@ -16,6 +16,8 @@
     real = {},
     autoLoanCents = 0,
     periodLabel = "",
+    measuredIncome = [],
+    selected = [],
     onDone,
   }: {
     profile: FinanceProfile;
@@ -25,6 +27,10 @@
     /** Instalments of loans entered with properties (used if there is no « Crédit immobilier » category). */
     autoLoanCents?: number;
     periodLabel?: string;
+    /** Income measured in the operations, per earner and category (« revenu:salaire »), per month. */
+    measuredIncome?: { person_id: number | null; key: string; monthly_cents: number }[];
+    /** People of the filter (empty = the whole household). */
+    selected?: number[];
     onDone: () => void;
   } = $props();
 
@@ -108,6 +114,43 @@
     e.currentTarget.value = amountField(c);
   }
   const personName = (id: number | null) => (id === null ? "Foyer" : persons.find((p) => p.id === id)?.name ?? "");
+
+  // ------------------------------------------------ income from the operations
+
+  /** Incomes entered per year (once or twice a year): converted when filled from the operations. */
+  const YEARLY_INCOME: IncomeKind[] = ["prime", "treizieme_mois", "interessement"];
+  const kindOf = (key: string) => {
+    const k = key.split(":")[1] as IncomeKind;
+    return key.startsWith("revenu:") && k in INCOME_LABELS ? k : null;
+  };
+  /** Measured per month for a person and a kind (what the statements show). */
+  const measuredOf = (person: number | null, kind: IncomeKind) =>
+    measuredIncome.filter((m) => m.person_id === person && kindOf(m.key) === kind).reduce((a, m) => a + m.monthly_cents, 0);
+  /** With a person filter, household lines are measured only in part: not filled. */
+  const fillable = $derived(
+    measuredIncome.filter((m) => m.monthly_cents >= 50_00 && kindOf(m.key) && (m.person_id !== null || !selected.length)),
+  );
+  const isLocked = (l: IncomeLine) => l.from_payslips || l.from_invoices;
+  /** Fills the planned income with what the statements show, person by person; lines following payslips or invoices are left alone. */
+  function fillIncomeFromOps() {
+    for (const m of fillable) {
+      const kind = kindOf(m.key)!;
+      const same = profile.incomes.filter((l) => l.person_id === m.person_id && l.kind === kind);
+      if (same.some(isLocked)) continue;
+      const yearly = YEARLY_INCOME.includes(kind);
+      const amount = round10(yearly ? m.monthly_cents * 12 : m.monthly_cents);
+      const frequency: Frequency = yearly ? "annuel" : "mensuel";
+      if (same.length) {
+        same[0].amount_cents = amount;
+        same[0].frequency = frequency;
+      } else {
+        profile.incomes.push({ id: newId(), person_id: m.person_id, label: "", kind, amount_cents: amount, frequency, from_payslips: false, from_invoices: false } as IncomeLine);
+      }
+    }
+  }
+  /** Lines outside the person filter: shown, not counted in the figures of the selection. */
+  const outOfScope = (l: IncomeLine) => selected.length > 0 && l.person_id !== null && !selected.includes(l.person_id);
+  const scopedIncome = $derived(profile.incomes.filter((l) => !outOfScope(l)).reduce((a, l) => a + monthly(l), 0));
   const incomeWarn = (l: IncomeLine) =>
     l.from_payslips || l.from_invoices ? "" : l.frequency === "mensuel" && ["salaire", "pension", "independant"].includes(l.kind) && l.amount_cents > 15_000_00
       ? "Plus de 15 000 € par mois : n'est-ce pas un montant annuel ? Choisis « par an »."
@@ -181,7 +224,8 @@
   <div class="incomes">
     <div class="sub-head">
       <h4>Revenus prévus <Help entry={BUDGET_HELP.incomes} /></h4>
-      <span class="muted small num">{money0(totalIncome)} par mois en moyenne</span>
+      <span class="muted small num">{money0(totalIncome)} par mois en moyenne pour le foyer{selected.length && scopedIncome !== totalIncome ? ` · dont ${money0(scopedIncome)} pour ${selected.map((id) => personName(id)).join(", ")}` : ""}</span>
+      {#if fillable.length}<button class="btn" onclick={fillIncomeFromOps} title={BUDGET_HELP.fromOps.text}>Reprendre d'après mes opérations</button>{/if}
     </div>
     {#each profile.incomes as l, i (l.id)}
       {@const locked = l.from_payslips || l.from_invoices}
@@ -211,6 +255,15 @@
           <button class="bridge" onclick={() => openFreelance()}>Voir mes factures</button></small>{/if}
         {#if bad[l.id]}<small class="field-error full">Montant non reconnu : écris par exemple 3 300 ou 3 300,50.</small>{/if}
         {#if incomeWarn(l)}<small class="field-warn full">{incomeWarn(l)}</small>{/if}
+        {#if !locked && measuredOf(l.person_id, l.kind) > 0 && !(l.person_id === null && selected.length)}
+          {@const seen = measuredOf(l.person_id, l.kind)}
+          {@const planned = monthly(l)}
+          {#if Math.abs(seen - planned) > Math.max(50_00, planned * 0.1)}
+            <small class="muted full">Tes relevés montrent {money0(seen)} par mois{periodLabel ? ` (${periodLabel})` : ""}.
+              <button class="bridge" onclick={() => { const y = YEARLY_INCOME.includes(l.kind); l.amount_cents = round10(y ? seen * 12 : seen); l.frequency = y ? "annuel" : "mensuel"; }}>Prendre ce montant</button></small>
+          {/if}
+        {/if}
+        {#if outOfScope(l)}<small class="muted full">Revenu de {personName(l.person_id)} : il ne compte pas dans les chiffres de ton filtre.</small>{/if}
       </div>
     {/each}
     <div><button class="btn ghost" onclick={addIncome}>+ Ajouter un revenu</button></div>
@@ -237,7 +290,7 @@
   td select.input { min-width: 130px; }
   .add { max-width: 260px; }
   .incomes { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
-  .sub-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .sub-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
   h4 { margin: 0; font-size: 14px; }
   .inc { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .inc .kind { display: flex; align-items: center; flex: 0 1 260px; }
