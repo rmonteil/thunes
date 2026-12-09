@@ -39,7 +39,7 @@
     const list = cloud
       ? (CLOUD_MODELS[settings.engine] ?? [])
       : (local?.models ?? []).filter((m) => m.tools !== false).map((m) => ({ id: m.name, label: [m.name, m.parameter_size].filter(Boolean).join(" · ") }));
-    return list.some((m) => m.id === settings.model) ? list : [{ id: settings.model, label: settings.model || "Celui de ton compte" }, ...list];
+    return list.some((m) => m.id === settings.model) ? list : [{ id: settings.model, label: settings.model || "Par défaut" }, ...list];
   });
   async function chooseModel(model: string) {
     if (!settings || model === settings.model) return;
@@ -98,6 +98,7 @@
 <aside class="assistant-panel" aria-label="Assistant">
   <header>
     <h2>Assistant</h2>
+    {#if cloud}<span class="muted small">· {provider.name}</span>{/if}
     <span class="spacer"></span>
     {#if assistant.chat.length}
       <button class="btn small ghost" disabled={assistant.busy} onclick={() => (assistant.chat = [])} title="Effacer la conversation et repartir de zéro">Nouvelle conversation</button>
@@ -107,7 +108,7 @@
 
   <div class="engine small">
     <label>
-      <span class="muted">{cloud ? `${provider.name}, modèle` : "Modèle"}</span>
+      <span class="muted">Modèle</span>
       <select class="input" value={settings?.model ?? ""} disabled={assistant.busy} onchange={(e) => chooseModel((e.currentTarget as HTMLSelectElement).value)}>
         {#each models as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
       </select>

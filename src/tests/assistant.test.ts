@@ -62,7 +62,7 @@ describe("assistant", () => {
 
   it("once on, the search also asks the assistant", () => {
     assistant.settings = CLAUDE;
-    expect(sidebarText()).toContain("Rechercher ou demander");
+    expect(sidebarText()).toContain("Chercher, demander");
     // No page matches: the question comes first.
     const target = document.createElement("div");
     const onClose = vi.fn();
