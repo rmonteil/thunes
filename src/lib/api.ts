@@ -1157,6 +1157,8 @@ export interface OperationsOverview {
   unknown_income_count: number;
   /** Money household members put in (« VIREMENT DE LEA »): not in `income_cents`. */
   contributions_cents: number;
+  /** Part of the contributions sent by a selected person, from an account Thunes does not follow. */
+  from_untracked_cents: number;
   /** Contributions + scope share of transfers between accounts held differently (0 for the whole household). */
   co_holders_cents: number;
   avg_co_holders_cents: number;
@@ -1478,7 +1480,7 @@ export interface Indicators {
   /** True available cash of current accounts: balance − envelopes − projects. */
   available: Available;
   /** The reference savings rate (transactions, otherwise net worth, otherwise budget). */
-  savings: { rate: number | null; monthly_cents: number; income_monthly_cents: number; source: Source; months: number; loan_principal_cents: number };
+  savings: { rate: number | null; monthly_cents: number; income_monthly_cents: number; contributions_monthly_cents: number; source: Source; months: number; loan_principal_cents: number };
   /** Monthly expenses used: actual ones from 3 months of transactions, otherwise budget. */
   expenses: { monthly_cents: number; essential_monthly_cents: number; source: Source };
   budget: Budget;
@@ -3146,7 +3148,7 @@ export const assistantApi = {
   settings: () => invoke<AssistantSettings>("assistant_settings"),
   save: (settings: AssistantSettings) => invoke<void>("assistant_save", { settings }),
   detect: () => invoke<AssistantFound[]>("assistant_detect"),
-  ask: (question: string, history: AssistantTurn[]) => invoke<AssistantAnswer>("assistant_ask", { question, history }),
+  ask: (question: string, history: AssistantTurn[], scope: Scope) => invoke<AssistantAnswer>("assistant_ask", { question, history, scope }),
   /** « Arrêter » button: stops the question in progress. */
   stop: () => invoke<void>("assistant_stop"),
   /** Checks the installation and the connection, without asking the model anything. */

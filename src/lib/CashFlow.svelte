@@ -147,7 +147,26 @@
     return [...m].map(([id, c]) => ({ id, name: personName(id), cents: Math.round(c / months) })).filter((x) => x.cents > 0).sort((a, b) => b.cents - a.cents);
   });
   const onePerson = $derived(scope.persons.length === 1 ? persons.find((p) => p.id === scope.persons[0])?.name ?? null : null);
-  const rate = $derived(ov && ov.avg_income_cents > 0 ? net / ov.avg_income_cents : null);
+  /** Own money arriving from an account Thunes does not follow (« VIREMENT DE LEA » seen from Léa), per month. */
+  const fromUntracked = $derived(ov ? Math.round((ov.from_untracked_cents ?? 0) / months) : 0);
+  /** What the other members brought in, per month (their transfers, their share of the salaries on a joint account). */
+  const fromOthers = $derived(Math.max(0, coHolders) - Math.min(Math.max(0, coHolders), fromUntracked));
+  /** Rate on the resources: income plus contributions (same rule as the engine and the monthly recap). */
+  const rateBase = $derived(ov ? ov.avg_income_cents + Math.max(0, coHolders) : 0);
+  const rate = $derived(rateBase > 0 ? net / rateBase : null);
+  /** People of the selection with planned income but none seen in the statements: paid on an account Thunes does not follow. */
+  const unseenEarners = $derived.by(() => {
+    if (!ov || !profile || months < 3) return [] as { id: number; name: string; cents: number }[];
+    const seen = new Set((ov.income_by_person ?? []).filter((x) => x.income_cents > 0).map((x) => x.person_id));
+    const inScope = (id: number) => !scope.persons.length || scope.persons.includes(id);
+    const byId = new Map<number, number>();
+    for (const l of profile.incomes) {
+      if (l.person_id === null || !inScope(l.person_id) || seen.has(l.person_id) || l.from_invoices) continue;
+      const inSlips = (l.kind === "prime" || l.kind === "treizieme_mois") && profile.incomes.some((x) => x.from_payslips && x.person_id === l.person_id);
+      if (!inSlips) byId.set(l.person_id, (byId.get(l.person_id) ?? 0) + monthlyOf(l));
+    }
+    return [...byId].filter(([, c]) => c > 0).map(([id, cents]) => ({ id, name: persons.find((p) => p.id === id)?.name ?? "?", cents }));
+  });
   /** All uncategorized transactions, inflows included: same count as the Opérations page. */
   const toClassifyCount = $derived((ov?.categories ?? []).filter((c) => c.key === "inconnu").reduce((n, c) => n + c.count, 0));
   const toClassify = $derived(ov?.categories.find((c) => c.key === "inconnu" && c.total_cents < 0) ?? null);
@@ -210,7 +229,9 @@
     return out;
   });
   /** Gap of more than 20 % between planned and actual income: the budget is used as a fallback elsewhere, so flag it. */
-  const incomeGap = $derived(ov && planned.income > 0 && earned > 0 && months >= 3 ? (planned.income - earned) / earned : null);
+  /** Planned income of the people whose income the statements show (a salary paid on an untracked account can't be compared). */
+  const plannedSeen = $derived(planned.income - unseenEarners.reduce((a, x) => a + x.cents, 0));
+  const incomeGap = $derived(ov && plannedSeen > 0 && earned > 0 && months >= 3 ? (plannedSeen - earned) / earned : null);
   /** A category's bar: blue up to 90 % of plan, orange up to 100 %, red beyond. */
   const barLevel = (ratio: number) => (ratio > 1.0001 ? "over" : ratio >= 0.9 ? "near" : "");
 
@@ -239,6 +260,7 @@
   const flowsOption = $derived.by(() => {
     if (!ov) return {};
     const ms = ov.months;
+    const withContrib = ms.some((m) => (m.co_holders_cents ?? 0) > 0);
     return {
       animation: false,
       legend: { top: 0, right: 0, textStyle: { color: cssVar("var(--text-secondary)") }, itemWidth: 10, itemHeight: 10 },
@@ -247,7 +269,9 @@
       xAxis: { type: "category", data: ms.map((m) => monthLabel(m.month) + (m.month === currentMonth ? " (en cours)" : "")), ...axis(), axisTick: { show: false } },
       yAxis: yAxis(),
       series: [
-        { name: "Revenus", type: "bar", barGap: "8%", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-3)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => partial(m.month, m.income_cents / 100)) },
+        { name: "Revenus", type: "bar", stack: "in", barGap: "8%", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-3)"), borderRadius: withContrib ? 0 : [3, 3, 0, 0] }, data: ms.map((m) => partial(m.month, m.income_cents / 100)) },
+        // What the other members (or one's untracked accounts) brought in: on top of the income, so the savings line reads right.
+        ...(withContrib ? [{ name: "Apports", type: "bar", stack: "in", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-6)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => partial(m.month, Math.max(0, m.co_holders_cents ?? 0) / 100)) }] : []),
         { name: "Dépenses", type: "bar", barMaxWidth: 16, itemStyle: { color: cssVar("var(--series-2)"), borderRadius: [3, 3, 0, 0] }, data: ms.map((m) => partial(m.month, m.expense_cents / 100)) },
         { name: "Épargne", type: "line", smooth: true, symbol: "none", lineStyle: { width: 2, color: cssVar("var(--series-1)") }, itemStyle: { color: cssVar("var(--series-1)") },
           data: ms.map((m) => (m.income_cents + (m.co_holders_cents ?? 0) - m.expense_cents + monthPrincipal(m.by_category["depense:credit_immo"])) / 100) },
@@ -503,9 +527,16 @@
         {#if byPerson.length > 1}
           <span class="muted small">dont {byPerson.map((x) => `${x.name} ${money0(x.cents)}`).join(" · ")}</span>
         {/if}
-        {#if coHolders > 0}
-          <button class="bridge small" onclick={() => openOperations({ category: "apport", from: r.from, to: r.to })}>+ {money0(coHolders)} d'apports du foyer</button>
+        {#if fromOthers > 0}
+          <span class="muted small">+ {money0(fromOthers)} d'apports du foyer <Help entry={BUDGET_HELP.contributions} /></span>
         {/if}
+        {#if fromUntracked > 0}
+          <button class="bridge small" onclick={() => openOperations({ category: "apport", from: r.from, to: r.to })}>+ {money0(fromUntracked)} venus de {onePerson ? "tes comptes" : "comptes"} non suivis</button>
+        {/if}
+        {#each unseenEarners as u (u.id)}
+          <span class="muted small">Revenus de {u.name} ({money0(u.cents)} prévus) absents de tes relevés : versés sur un compte que Thunes ne suit pas ?
+            <button class="link" onclick={openImport}>Importer ses relevés</button></span>
+        {/each}
         {#if toSortIn > 0}
           <button class="bridge small" onclick={() => openOperations({ uncategorized: true, credits: true, from: r.from, to: r.to })}>+ {money0(toSortIn)} d'entrées à classer</button>
         {/if}
@@ -521,7 +552,7 @@
       </div>
       <div class="card kpi">
         <span class="muted">Épargne <Help entry={GLOSSARY.epargne_periode} /></span><b class:pos={net > 0} class:neg={net < 0}>{money0(net)}</b>
-        <span class="muted small">{rate !== null ? `${shareOf(rate)} des revenus` : "—"}{ov.savings_cents ? ` · dont ${money0(ov.savings_cents / months)} placés` : ""}{loanPrincipal ? ` · dont ${money0(loanPrincipal)} de capital de prêt remboursé` : ""}{coHolders < 0 ? ` · après ${money0(-coHolders)} revenant aux autres titulaires du compte commun` : ""}</span>
+        <span class="muted small">{rate !== null ? `${shareOf(rate)} des revenus${coHolders > 0 ? " et apports" : ""}` : "sans revenu mesuré"}{ov.savings_cents ? ` · dont ${money0(ov.savings_cents / months)} placés` : ""}{loanPrincipal ? ` · dont ${money0(loanPrincipal)} de capital de prêt remboursé` : ""}{coHolders < 0 ? ` · après ${money0(-coHolders)} revenant aux autres titulaires du compte commun` : ""}</span>
       </div>
       <button class="card kpi linkcard" onclick={() => openOperations({ uncategorized: true, from: r.from, to: r.to })} disabled={!toClassifyCount}>
         <span class="muted">Sans catégorie</span><b>{toClassifyCount}</b>
@@ -529,7 +560,7 @@
       </button>
     </section>
     {#if ind && ind.savings.source !== "operations" && ind.savings.rate !== null}
-      <p class="muted small">Taux d'épargne de référence : {shareOf(ind.savings.rate)}, {SOURCE_LABEL[ind.savings.source]} (au moins 3 mois d'opérations sont nécessaires pour le mesurer ici).</p>
+      <p class="muted small">Taux d'épargne de référence : {shareOf(ind.savings.rate)}, {SOURCE_LABEL[ind.savings.source]}{months < 3 ? " (au moins 3 mois d'opérations sont nécessaires pour le mesurer ici)" : " (tes relevés ne montrent pas assez de revenus pour le mesurer ici)"}.</p>
     {/if}
 
     {#if pace && (pace.spent_cents !== 0 || !pace.previous_empty)}

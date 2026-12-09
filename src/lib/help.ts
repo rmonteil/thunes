@@ -497,10 +497,10 @@ export const GLOSSARY = {
   rendement: { source: "livret_a", title: "Rendement annuel", text: "Le gain moyen espéré par an, avant frais (les frais de chaque compte sont déduits ensuite). Une valeur prudente évite les mauvaises surprises.", example: "Fonds euros 2,5 %, ETF monde 6 à 7 %, Livret A 1,7 %." },
   taeg: { title: "TAEG (taux annuel effectif global)", text: "Le vrai coût du crédit en pourcentage : intérêts, assurance, frais de dossier et garantie compris. C'est lui qu'on compare entre deux offres, pas le taux nominal.", example: "Taux nominal 3,5 %, TAEG 4,1 % une fois l'assurance et les frais ajoutés.", where: "Offre de prêt, page « coût total du crédit »." },
   tmi_reelle: { source: "income_tax_brochure", title: "Ce que coûte 1 000 € de revenu en plus", text: "La tranche ne suffit pas toujours : avec la décote (petits impôts) ou le plafonnement du quotient familial (familles), un euro de plus coûte plus ou moins que le taux de la tranche. Thunes calcule l'impôt réel avec et sans 1 000 € de plus.", example: "Célibataire à 20 000 € imposables : tranche 11 %, mais 1 000 € de plus coûtent 160 € à cause de la décote." },
-  epargne_periode: { title: "Épargne", text: "Revenus moins dépenses de tes comptes courants : c'est le seul taux d'épargne de l'app. Les virements vers tes placements sont de l'épargne, pas des dépenses ; le capital remboursé de ton crédit immobilier aussi. Les intérêts et l'assurance du crédit restent des dépenses.", example: "3 000 € de revenus, 2 400 € de dépenses dont 500 € de capital de prêt : 1 100 € épargnés, 37 %." },
+  epargne_periode: { title: "Épargne", text: "Revenus moins dépenses de tes comptes courants : c'est le seul taux d'épargne de l'app. Les virements vers tes placements sont de l'épargne, pas des dépenses ; le capital remboursé de ton crédit immobilier aussi. Les intérêts et l'assurance du crédit restent des dépenses. Ce que les autres membres du foyer versent sur tes comptes (apports) compte aussi : le taux se mesure alors sur tes revenus et ces apports.", example: "3 000 € de revenus, 2 400 € de dépenses dont 500 € de capital de prêt : 1 100 € épargnés, 37 %." },
   epargne_max: { title: "Épargne maximale", text: "Ce qu'il resterait si tu ne gardais que les dépenses contraintes (logement, crédits, impôts, assurances, énergie, alimentation, transport…). C'est un plafond théorique, pas un objectif.", example: "3 000 € de revenus − 1 500 € de dépenses contraintes : 1 500 € par mois au maximum." },
   pouvoir_achat: { title: "Pouvoir d'achat", text: "L'évolution de ton salaire une fois l'inflation retirée. Positif : tu peux acheter plus qu'avant avec ton salaire. Négatif : les prix ont monté plus vite que lui.", example: "Salaire +6 %, inflation +4 % : pouvoir d'achat ≈ +1,9 %." },
-  taux_epargne: { title: "Taux d'épargne", text: "La part de tes revenus que tu mets de côté chaque mois.", example: "3 000 € de revenus, 450 € épargnés : 15 %." },
+  taux_epargne: { title: "Taux d'épargne", text: "La part de tes revenus que tu mets de côté chaque mois (avec les apports des autres membres du foyer s'il y en a, comme l'Insee rapporte l'épargne à tout le revenu disponible).", example: "3 000 € de revenus, 450 € épargnés : 15 %." },
 } satisfies Record<string, HelpEntry>;
 
 /** Payslip (Revenus et impôt › Salaire): one field = one line of the "clarifié" (simplified-format) payslip. */
@@ -1680,9 +1680,9 @@ export const ASSISTANT_ACCOUNT_HELP: HelpEntry = {
 
 export const ASSISTANT_MODEL_HELP: HelpEntry = {
   title: "Modèle",
-  text: "Laisse vide pour utiliser le modèle par défaut de ton compte. Tu peux en choisir un autre si ton abonnement le permet.",
-  example: "Pour Claude : sonnet (rapide), opus (plus poussé), haiku (le plus léger).",
-  where: "La liste des modèles de ton abonnement est sur claude.ai ou chatgpt.com, dans les réglages de ton compte.",
+  text: "« Par défaut » utilise le modèle prévu par ton abonnement (Opus pour Claude aujourd'hui). Un autre modèle ne marche que si ton abonnement y donne accès ; avec une IA de cet ordinateur, la liste montre les modèles installés.",
+  example: "Pour Claude : sonnet (rapide), opus (très poussé), haiku (le plus léger).",
+  source: ["claude_code_models", "codex_models"],
 };
 
 export const ASSISTANT_LOCAL_HELP: HelpEntry = {

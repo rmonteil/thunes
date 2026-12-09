@@ -4,7 +4,7 @@ members = ["src-tauri", "crates/thunes-core", "crates/thunes-sync"]
 
 [workspace.package]
 edition = "2024"
-version = "0.93.0"
+version = "0.94.0"
 license = "GPL-3.0-or-later"
 
 [profile.release]

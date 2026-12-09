@@ -5,10 +5,13 @@
   import { tick } from "svelte";
   import { assistantApi, isCloudEngine, type AssistantFound, type AssistantSource } from "./api";
   import AnswerUi from "./assistant-ui/AnswerUi.svelte";
+  import Help from "./Help.svelte";
+  import { ASSISTANT_MODEL_HELP } from "./help";
   import { assistant, askAssistant, CLOUD_MODELS, examplesFor, saveAssistant, stopAssistant } from "./assistant-state.svelte";
   import { discreet } from "./discreet.svelte";
   import { go, nav, type Tab, type View } from "./nav.svelte";
   import { shortcut } from "./platform";
+  import { people, scope } from "./scope.svelte";
 
   let { onClose }: { onClose: () => void } = $props();
 
@@ -89,10 +92,21 @@
     return text
       .replace(/\*\*(.+?)\*\*/g, "$1")
       .replace(/^#+\s*/gm, "")
-      .replace(/^\s*[-*]\s+/gm, "• ");
+      .replace(/^\s*[-*]\s+/gm, "• ")
+      // No line break inside an amount (« 3 300 € », « 12,5 % »).
+      .replace(/(\d) (?=\d{3}\b)/g, "$1\u202f")
+      .replace(/(\d) (€|%)/g, "$1\u00a0$2");
   }
 
+  /** Figures to check, written the French way (« 2 800 », not « 2800 »). */
+  const frNumber = (x: string) => {
+    const n = Number(x.replace(",", "."));
+    return x.trim() !== "" && Number.isFinite(n) ? n.toLocaleString("fr-FR") : x;
+  };
+
   const examples = $derived(examplesFor(nav.view));
+  /** People of the filter on screen: the answers are about them, like the pages. */
+  const forWhom = $derived(scope.persons.map((id) => people.list.find((p) => p.id === id)?.name).filter(Boolean).join(", "));
 </script>
 
 <aside class="assistant-panel" aria-label="Assistant">
@@ -113,6 +127,7 @@
         {#each models as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
       </select>
     </label>
+    <Help entry={ASSISTANT_MODEL_HELP} />
     <button class="link" onclick={() => go("assistant")}>Réglages</button>
   </div>
 
@@ -133,7 +148,7 @@
           {#if c.answer.ui}<AnswerUi code={c.answer.ui} actions={{ ask: (q) => askAssistant(q), open: openPage }} />{/if}
           {#if c.answer.unverified.length}
             <p class="check warn small">
-              À vérifier : {c.answer.unverified.join(", ")}. Ces chiffres ne figurent pas dans les données que l'assistant a lues ; ils viennent du modèle et peuvent être faux.
+              À vérifier : {[...new Set(c.answer.unverified.map(frNumber))].join(" ; ")}. Ces chiffres ne figurent pas dans les données que l'assistant a lues ; ils viennent du modèle et peuvent être faux.
             </p>
           {:else if c.answer.no_data}
             <p class="check warn small">Réponse donnée sans consulter tes données : ne t'y fie pas pour tes chiffres.</p>
@@ -171,6 +186,7 @@
     {#if blocked}
       <p class="warn small">Mode discret activé : Thunes n'envoie aucun chiffre à {provider.name}. Coupe-le (l'œil en haut, ou {shortcut("Ctrl+Maj+M")}) pour poser ta question.</p>
     {:else}
+      {#if forWhom}<p class="tiny muted">Réponses pour {forWhom}, comme le filtre affiché.</p>{/if}
       <p class="privacy tiny muted">
         {cloud
           ? `Ta question et les chiffres lus pour y répondre partent chez ${provider.company}, sous ton compte ${provider.name}.`

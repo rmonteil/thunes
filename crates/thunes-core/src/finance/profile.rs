@@ -72,6 +72,13 @@ impl IncomeKind {
         )
     }
 
+    /// Paid with the salary and already in the payslips' average net paid
+    /// (bonuses smoothed): a line of this kind is not counted for a person whose
+    /// salary follows the payslips.
+    pub fn in_payslips(self) -> bool {
+        matches!(self, Self::Bonus | Self::ThirteenthMonth)
+    }
+
     /// Regular, predictable income (the rest is variable: bonuses, profit-sharing…).
     pub fn is_recurring(self) -> bool {
         matches!(
@@ -300,6 +307,17 @@ impl Default for FinanceProfile {
 }
 
 impl FinanceProfile {
+    /// A bonus or 13th month entered for someone whose salary follows the
+    /// payslips: already in their average net paid, so not counted again.
+    pub fn in_payslips(&self, l: &IncomeLine) -> bool {
+        l.kind.in_payslips()
+            && l.person_id.is_some_and(|p| {
+                self.incomes
+                    .iter()
+                    .any(|s| s.from_payslips && s.person_id == Some(p))
+            })
+    }
+
     pub fn validate(&self) -> crate::Result<()> {
         let bad = |m: &str| Err(crate::Error::Invalid(m.into()));
         if !(0.005..=0.2).contains(&self.withdrawal_rate) {
@@ -325,5 +343,41 @@ impl FinanceProfile {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(person: Option<i64>, kind: IncomeKind, from_payslips: bool) -> IncomeLine {
+        IncomeLine {
+            id: format!("{person:?}{kind:?}"),
+            person_id: person,
+            label: String::new(),
+            kind,
+            amount_cents: 4_000_00,
+            frequency: Frequency::Yearly,
+            from_payslips,
+            from_invoices: false,
+        }
+    }
+
+    #[test]
+    fn a_bonus_already_in_the_payslips_is_not_counted_again() {
+        let p = FinanceProfile {
+            incomes: vec![
+                line(Some(1), IncomeKind::Salary, true),
+                line(Some(1), IncomeKind::Bonus, false),
+                line(Some(2), IncomeKind::Bonus, false),
+                line(Some(1), IncomeKind::ProfitSharing, false),
+            ],
+            ..Default::default()
+        };
+        assert!(p.in_payslips(&p.incomes[1]));
+        // Someone else's bonus, or profit-sharing (often paid apart): counted.
+        assert!(!p.in_payslips(&p.incomes[2]));
+        assert!(!p.in_payslips(&p.incomes[3]));
+        assert!(!p.in_payslips(&p.incomes[0]));
     }
 }

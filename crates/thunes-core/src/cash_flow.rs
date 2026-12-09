@@ -304,7 +304,7 @@ pub fn cash_flow_with(
     }
 
     // Base of the sentence: income, plus what the co-holders brought in.
-    let per_hundred = per_hundred(ov.income_cents + co_holders.max(0), &nodes);
+    let per_hundred = per_hundred(ov.income_cents + co_holders.max(0), co_holders > 0, &nodes);
     CashFlow {
         from,
         to,
@@ -318,10 +318,12 @@ pub fn cash_flow_with(
 
 /// « Sur 100 € gagnés : 32 € en loyer et charges, 18 € placés, 12 € en courses. »
 /// Proportions, not amounts: the sentence stays readable in discreet mode.
-fn per_hundred(income: Cents, nodes: &[Node]) -> Option<String> {
+fn per_hundred(income: Cents, with_contributions: bool, nodes: &[Node]) -> Option<String> {
     if income <= 0 {
         return None;
     }
+    // With contributions, the base is not only what was earned.
+    let base = if with_contributions { "reçus" } else { "gagnés" };
     let split_loan = nodes.iter().any(|n| n.kind == NodeKind::LoanPrincipal);
     let mut outs: Vec<&Node> = nodes.iter().filter(|n| n.side == Side::Out).collect();
     outs.sort_by_key(|n| std::cmp::Reverse(n.amount_cents));
@@ -354,14 +356,14 @@ fn per_hundred(income: Cents, nodes: &[Node]) -> Option<String> {
     let more = if outs.len() > items.len() { "…" } else { "." };
     let over = if total_out > income + income / 100 {
         format!(
-            " Tu as utilisé {} € pour 100 € gagnés : le reste vient de ton épargne ou de tes comptes.",
+            " Tu as utilisé {} € pour 100 € {base} : le reste vient de ton épargne ou de tes comptes.",
             (total_out as f64 * 100.0 / income as f64).round() as i64
         )
     } else {
         String::new()
     };
     Some(format!(
-        "Sur 100 € gagnés : {}{more}{over}",
+        "Sur 100 € {base} : {}{more}{over}",
         items.join(", ")
     ))
 }

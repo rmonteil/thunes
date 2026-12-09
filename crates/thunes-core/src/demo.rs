@@ -703,7 +703,6 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     };
     profile.incomes = vec![
         inc(me, IncomeKind::Salary, 3_300_00, Frequency::Monthly),
-        inc(me, IncomeKind::Bonus, 4_000_00, Frequency::Yearly),
         inc(lea, IncomeKind::Salary, 2_600_00, Frequency::Monthly),
     ];
     let exp = |kind, amount| ExpenseLine {

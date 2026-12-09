@@ -58,7 +58,10 @@
   const missing = $derived(ALL_EXPENSES.filter((k) => !kinds.includes(k)));
   const linesOf = (k: ExpenseKind) => profile.expenses.filter((l) => l.kind === k);
   const totalExpense = $derived(profile.expenses.reduce((a, l) => a + monthly(l), 0) + (profile.expenses.some((l) => l.kind === "credit_immo") ? 0 : autoLoanCents));
-  const totalIncome = $derived(profile.incomes.reduce((a, l) => a + monthly(l), 0));
+  /** Bonus or 13th month of someone whose salary follows the payslips: already in it (same rule as the engine). */
+  const inPayslips = (l: IncomeLine) =>
+    (l.kind === "prime" || l.kind === "treizieme_mois") && l.person_id !== null && profile.incomes.some((s) => s.from_payslips && s.person_id === l.person_id);
+  const totalIncome = $derived(profile.incomes.filter((l) => !inPayslips(l)).reduce((a, l) => a + monthly(l), 0));
   const totalReal = $derived(Object.values(real).reduce((a: number, v) => a + (v ?? 0), 0));
 
   let bad = $state<Record<string, boolean>>({});
@@ -137,6 +140,8 @@
       const kind = kindOf(m.key)!;
       const same = profile.incomes.filter((l) => l.person_id === m.person_id && l.kind === kind);
       if (same.some(isLocked)) continue;
+      // A bonus already counted by the payslips is not entered a second time.
+      if ((kind === "prime" || kind === "treizieme_mois") && profile.incomes.some((l) => l.from_payslips && l.person_id === m.person_id)) continue;
       const yearly = YEARLY_INCOME.includes(kind);
       const amount = round10(yearly ? m.monthly_cents * 12 : m.monthly_cents);
       const frequency: Frequency = yearly ? "annuel" : "mensuel";
@@ -150,7 +155,7 @@
   }
   /** Lines outside the person filter: shown, not counted in the figures of the selection. */
   const outOfScope = (l: IncomeLine) => selected.length > 0 && l.person_id !== null && !selected.includes(l.person_id);
-  const scopedIncome = $derived(profile.incomes.filter((l) => !outOfScope(l)).reduce((a, l) => a + monthly(l), 0));
+  const scopedIncome = $derived(profile.incomes.filter((l) => !outOfScope(l) && !inPayslips(l)).reduce((a, l) => a + monthly(l), 0));
   const incomeWarn = (l: IncomeLine) =>
     l.from_payslips || l.from_invoices ? "" : l.frequency === "mensuel" && ["salaire", "pension", "independant"].includes(l.kind) && l.amount_cents > 15_000_00
       ? "Plus de 15 000 € par mois : n'est-ce pas un montant annuel ? Choisis « par an »."
@@ -253,6 +258,8 @@
           <button class="bridge" onclick={() => go("revenus", "salaire")}>Voir mon salaire</button></small>{/if}
         {#if l.from_invoices}<small class="muted full">Suivi par tes factures encaissées (net après URSSAF, moyenne des 12 derniers mois).
           <button class="bridge" onclick={() => openFreelance()}>Voir mes factures</button></small>{/if}
+        {#if inPayslips(l)}<small class="field-warn full">Déjà comprise dans le salaire suivi par les bulletins de {personName(l.person_id)} (primes lissées) : cette ligne n'est pas comptée.
+          <button class="bridge" onclick={() => profile.incomes.splice(i, 1)}>La retirer</button></small>{/if}
         {#if bad[l.id]}<small class="field-error full">Montant non reconnu : écris par exemple 3 300 ou 3 300,50.</small>{/if}
         {#if incomeWarn(l)}<small class="field-warn full">{incomeWarn(l)}</small>{/if}
         {#if !locked && measuredOf(l.person_id, l.kind) > 0 && !(l.person_id === null && selected.length)}

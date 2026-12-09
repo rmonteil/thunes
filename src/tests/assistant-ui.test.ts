@@ -66,6 +66,19 @@ describe("assistant generated answers", () => {
     r.done();
   });
 
+  it("renders every chart (bars, line, ring)", () => {
+    const code = [
+      "root = Answer([b, l, p])",
+      'b = BarChart("Dépenses par mois", ["juil.", "août"], [Series("Dépenses", [2800, 3100])], "eur")',
+      'l = LineChart("Patrimoine", ["2025", "2026"], [Series("Net", [300000, 368000])], "eur")',
+      'p = PieChart("Répartition", ["Livrets", "PEA"], [40, 60], "pct")',
+    ].join("\n");
+    const r = render(code);
+    const captions = [...r.target.querySelectorAll("figcaption")].map((f) => f.textContent);
+    expect(captions).toEqual(["Dépenses par mois", "Patrimoine", "Répartition"]);
+    r.done();
+  });
+
   it("masks amounts in discreet mode", async () => {
     await setDiscreet(true);
     const r = render('root = Answer([Metrics([Metric("Patrimoine net", 123456, "eur")])])');

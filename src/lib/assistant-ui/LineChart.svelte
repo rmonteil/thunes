@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { ComponentRenderProps } from "@openuidev/svelte-lang";
   import Chart from "../Chart.svelte";
-  import type { chartSchema } from "./library";
+  import type { lineChartSchema } from "./library";
   import { axisChart, seriesOf } from "./chart";
-  let { props }: ComponentRenderProps<typeof chartSchema> = $props();
+  let { props }: ComponentRenderProps<typeof lineChartSchema> = $props();
   const series = $derived(seriesOf(props.series ?? []));
 </script>
 
