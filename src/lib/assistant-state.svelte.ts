@@ -135,13 +135,13 @@ export function resetAssistant() {
  */
 export const CLOUD_MODELS: Partial<Record<AssistantEngine, { id: string; label: string }[]>> = {
   claude_code: [
-    { id: "", label: "Celui de ton compte (conseillé)" },
+    { id: "", label: "Par défaut (conseillé)" },
     { id: "sonnet", label: "Sonnet : rapide, pour les questions courantes" },
     { id: "opus", label: "Opus : le plus poussé, un peu plus lent" },
     { id: "haiku", label: "Haiku : le plus rapide, plus simple" },
   ],
   codex: [
-    { id: "", label: "Celui de ton compte (conseillé)" },
+    { id: "", label: "Par défaut (conseillé)" },
     { id: "gpt-6.2-sol", label: "GPT-6.2 Sol : pour les questions courantes" },
     { id: "gpt-6.2-astra", label: "GPT-6.2 Astra : le plus poussé, plus lent" },
     { id: "gpt-6-luna", label: "GPT-6 Luna : le plus économe (formules gratuites)" },
