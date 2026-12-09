@@ -218,4 +218,8 @@
   .actions { display: flex; gap: 8px; margin-bottom: 8px; }
   .err { color: var(--bad); margin: 0; }
   .foot { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; flex: none; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .audiences, .sections { grid-template-columns: 1fr; }
+  }
 </style>

@@ -208,4 +208,8 @@
   table { width: 100%; border-collapse: collapse; }
   tbody tr + tr td { border-top: 1px solid var(--border); }
   th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .kpis { grid-template-columns: 1fr; }
+  }
 </style>

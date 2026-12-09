@@ -82,7 +82,7 @@
 
 <style>
   .hello { margin: -6px 0 0; color: var(--text-secondary); }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px; }
   .tile {
     display: flex; flex-direction: column; gap: 6px; text-align: left; font: inherit; color: inherit; cursor: pointer;
     border: 1px solid var(--border);

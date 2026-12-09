@@ -781,10 +781,11 @@
   .kpis strong { font-size: 20px; }
   .small { font-size: 12px; }
   .issues ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+  .issues { display: block; }
   .issues summary { cursor: pointer; }
   .spacer { flex: 1; }
   .small-btn { padding: 4px 10px; font-size: 13px; }
-  .platforms { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .platforms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; }
   .platform { display: flex; flex-direction: column; gap: 6px; }
   .gaps summary { cursor: pointer; }
   .gaps ul { margin: 6px 0; padding-left: 18px; }
@@ -835,5 +836,10 @@
   @media (max-width: 900px) {
     .kpis { grid-template-columns: 1fr 1fr; }
     .tx-row { grid-template-columns: 80px 1fr; }
+  }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .filters { grid-template-columns: 1fr 1fr; }
+    .row, .info-form { grid-template-columns: 1fr; }
   }
 </style>

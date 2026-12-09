@@ -908,7 +908,7 @@
 {/if}
 
 <style>
-  .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
   .person {
     display: flex;
     align-items: center;
@@ -981,4 +981,8 @@
   .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 13px; align-self: flex-start; }
   .hint-box { color: var(--text-secondary); align-self: end; line-height: 1.5; padding-bottom: 4px; }
   p { margin: 0; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .grid, .sim, .row, .row.three { grid-template-columns: 1fr; }
+  }
 </style>

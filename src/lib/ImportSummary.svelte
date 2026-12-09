@@ -128,4 +128,8 @@
   .drawer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   p { margin: 0; }
   .small { font-size: 12px; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+  }
 </style>

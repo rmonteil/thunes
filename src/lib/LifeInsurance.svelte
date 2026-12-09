@@ -843,7 +843,7 @@
   }
   .insured { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
   .insured-head { display: flex; gap: 10px; align-items: center; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
   .kpis div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius-sm); }
   .kpis b { font-size: 18px; }
   .kpis b.small { font-size: 13px; font-weight: 500; padding-top: 4px; }
@@ -912,5 +912,10 @@
   .actions {
     display: flex; gap: 8px; align-items: center; position: sticky; bottom: 0; background: var(--surface-1);
     padding: 12px 0 16px; border-top: 1px solid var(--border); margin-top: 4px;
+  }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .row { grid-template-columns: 1fr; }
+    .ben-row { grid-template-columns: 1fr 1fr; }
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sidePanel } from "./sidePanel";
   import DateField from "./DateField.svelte";
   import { untrack } from "svelte";
   import Seg from "./Seg.svelte";
@@ -631,7 +632,7 @@
   });
 </script>
 
-<aside class="panel" bind:this={panel}>
+<aside class="panel" bind:this={panel} use:sidePanel={onClose} aria-label={account.name}>
   <header>
     <div>
       <div class="kind">
@@ -1041,7 +1042,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    width: 440px;
+    width: min(440px, 100vw);
     background: var(--surface-1);
     border-left: 1px solid var(--border);
     box-shadow: var(--shadow);
@@ -1052,6 +1053,10 @@
     gap: 12px;
     z-index: 10;
     animation: slide 160ms ease-out;
+  }
+  /* Phone: the sheet takes the whole screen, its close button stays in reach. */
+  @media (max-width: 640px) {
+    .panel { padding: 16px; border-left: none; }
   }
   @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
   header { display: flex; justify-content: space-between; align-items: flex-start; }
@@ -1127,4 +1132,9 @@
   .legend { display: flex; align-items: center; gap: 6px; font-size: 11px; margin-top: -6px; }
   .swatch { display: inline-block; width: 14px; height: 2px; border-radius: 1px; }
   .swatch.dashed { background: none; border-top: 2px dashed var(--text-muted); height: 0; margin-left: 8px; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .add.with-invested .add-grid, .edit .add-grid.three { grid-template-columns: 1fr 1fr; }
+    .add.with-invested .add-grid > :first-child, .edit .add-grid.three > :first-child { grid-column: 1 / -1; }
+  }
 </style>

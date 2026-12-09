@@ -262,11 +262,16 @@
   .tiny { padding: 2px 8px; }
   .small { font-size: 12.5px; margin: 0; }
   p { margin: 0; line-height: 1.5; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 10px; }
   .tile { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 14px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); cursor: pointer; font: inherit; color: inherit; }
   .tile:hover { border-color: var(--accent); background: var(--surface-3); }
   .tile small { color: var(--text-secondary); line-height: 1.4; }
   .tile em { font-style: normal; font-size: 12px; color: var(--good); margin-left: 4px; }
   .tile em.adv { color: var(--text-muted); }
   .tile.reco { border-color: color-mix(in srgb, var(--good) 45%, var(--border)); }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .row { grid-template-columns: 1fr; }
+    .member { grid-template-columns: 1fr 1fr; }
+  }
 </style>

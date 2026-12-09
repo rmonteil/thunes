@@ -261,7 +261,7 @@
   .center { text-align: center; margin: -8px 0 0; }
   .essentials ul { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
   .faded { opacity: 0.6; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 16px; }
   .kpi { display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; color: inherit; border: 1px solid var(--border); }
   .linkcard { cursor: pointer; }
   .linkcard:hover:not(:disabled) { border-color: var(--text-muted); }

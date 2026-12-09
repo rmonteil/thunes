@@ -384,7 +384,7 @@
   .error { color: var(--bad); margin: 0; }
   .pos { color: var(--good); }
   .warn { color: var(--warn); }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px; }
   .kpi { gap: 3px; text-align: left; font: inherit; color: inherit; }
   .kpi b { font-size: 22px; font-variant-numeric: tabular-nums; }
   .kpi b small { font-size: 13px; font-weight: 400; color: var(--text-secondary); }
@@ -412,4 +412,8 @@
   .big b { font-size: 20px; font-variant-numeric: tabular-nums; }
   .tips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
   .tips li { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .calendar > li { grid-template-columns: 1fr; gap: 4px; }
+  }
 </style>

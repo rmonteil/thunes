@@ -95,7 +95,7 @@
 
 <style>
   .wrap { display: flex; flex-direction: column; gap: 16px; }
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; align-items: start; }
   .card { display: flex; flex-direction: column; gap: 8px; }
   .line { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
   .line:last-of-type { border-bottom: none; }

@@ -342,4 +342,8 @@
   .callout.done { display: block; }
   .callout.done p { margin: 0 0 6px; }
   @media (max-width: 800px) { .contact { grid-template-columns: 1fr 1fr; } .grid { grid-template-columns: 1fr; } }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .grid, .contact, .contact-line { grid-template-columns: 1fr; }
+  }
 </style>

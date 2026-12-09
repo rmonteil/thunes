@@ -208,7 +208,7 @@
   h3 { font-size: 15px; margin: 0; }
   p { margin: 0; }
   .lead { line-height: 1.6; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 12px; }
   .stats div { display: flex; flex-direction: column; gap: 2px; }
   .stats b { font-size: 17px; }
   .progress { height: 10px; background: var(--surface-3); border-radius: 5px; overflow: hidden; }
@@ -220,7 +220,7 @@
   .fold summary::-webkit-details-marker { display: none; }
   .chev { display: inline-block; font-size: 12px; color: var(--text-secondary); transition: transform 0.15s; }
   .fold[open] .chev { transform: rotate(90deg); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; align-items: start; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   td { padding: 8px; border-bottom: 1px solid var(--border); }
   tr:last-child td { border-bottom: none; }
@@ -233,7 +233,7 @@
   .fold.sub { border-top: 1px solid var(--border); padding-top: 8px; gap: 10px; }
   .fold.sub summary { flex-direction: row; gap: 8px; align-items: baseline; font-size: 13px; font-weight: 600; flex-wrap: wrap; }
   .fold.sub summary .muted { font-weight: 400; }
-  .hyp { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+  .hyp { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; align-items: start; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .suffix { position: relative; }
   .suffix em { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); pointer-events: none; font-size: 12px; }

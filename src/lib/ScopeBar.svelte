@@ -98,6 +98,12 @@
   .sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--border); }
   .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .group { display: flex; gap: 6px; flex-wrap: wrap; }
+  /* Phone: the people stay on one line that scrolls sideways. */
+  @media (max-width: 640px) {
+    .bar { gap: 8px; }
+    .group { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; padding-bottom: 2px; }
+    .pill { flex: none; }
+  }
   .pill {
     display: inline-flex;
     align-items: center;

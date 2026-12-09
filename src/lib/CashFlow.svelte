@@ -715,7 +715,7 @@
   .error { color: var(--bad); margin: 0; }
   .pos { color: var(--good); }
   .neg { color: var(--bad); }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 12px; }
   .kpi { gap: 2px; text-align: left; font: inherit; color: inherit; }
   .kpi b { font-size: 22px; font-variant-numeric: tabular-nums; }
   .linkcard { cursor: pointer; }
@@ -760,4 +760,8 @@
   .small-btn { padding: 4px 10px; font-size: 12px; }
   summary { cursor: pointer; }
   .empty-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .fc-grid { grid-template-columns: 1fr; }
+  }
 </style>

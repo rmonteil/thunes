@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sheetCanClose } from "$lib/sidePanel";
   import { onMount, tick } from "svelte";
   import { api, errorMessage, type Account, type Dashboard as DashboardData, type Indicators, type Property, type VaultStatus } from "$lib/api";
   import Unlock from "$lib/Unlock.svelte";
@@ -63,6 +64,8 @@
   );
   let addMenu = $state(false);
   let palette = $state(false);
+  /** Narrow window (≤ 1100 px): the menu slides in over the page. */
+  let menuOpen = $state(false);
   /**
    * Changes on every data modification (input, sync, import…): screens
    * receive it as `version` and reload their figures. We don't recreate them
@@ -369,11 +372,12 @@
         e.preventDefault();
         back();
       } else if (e.key === "Escape" && !palette && !addMenu) {
-        if (assistant.open && (e.target as HTMLElement | null)?.closest?.(".assistant-panel")) assistant.open = false;
+        if (menuOpen) menuOpen = false;
+        else if (assistant.open && (e.target as HTMLElement | null)?.closest?.(".assistant-panel")) assistant.open = false;
         else if (nav.gapsOpen) nav.gapsOpen = false;
         else if (form) form = null;
         else if (propertyForm) propertyForm = null;
-        else if (selected) selected = null;
+        else if (selected && sheetCanClose()) selected = null;
         else if (nav.view === "import") back() || go("accueil");
       }
     };
@@ -408,6 +412,7 @@
   $effect(() => {
     const key = `${nav.view}/${tabOf(nav.view) ?? ""}`;
     if (key === lastPage) return;
+    menuOpen = false;
     const first = lastPage === "";
     lastPage = key;
     if (first) return;
@@ -429,6 +434,8 @@
 {:else}
   <div class="app" class:with-assistant={assistant.open && assistantReady()}>
     <Sidebar
+      open={menuOpen}
+      onClose={() => (menuOpen = false)}
       {household}
       version={appVersion.value ?? ""}
       {syncing}
@@ -440,8 +447,16 @@
       vaultName={status.vaults.length > 1 ? (status.vault?.name ?? "") : ""}
     />
 
+    {#if menuOpen}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="menu-veil" onclick={() => (menuOpen = false)}></div>
+    {/if}
+
     <main>
       <header class="top">
+        <button class="btn ghost menu-btn" onclick={() => (menuOpen = true)} aria-expanded={menuOpen} aria-label="Ouvrir le menu" title="Menu">
+          <Icon name="menu" size={20} />
+        </button>
         <div class="titles">
           {#if history.stack.length || info.crumbs.length}
             <div class="crumbs">
@@ -470,10 +485,10 @@
           {#if assistantReady()}
             <button class="btn assistant-btn" class:on={assistant.open} aria-pressed={assistant.open} onclick={toggleAssistant}
               title={`Poser une question sur tes chiffres (${shortcut("Ctrl+J")})`}>
-              <Icon name="assistant" size={16} />Assistant{#if assistant.unread}<span class="dot" aria-label="nouvelle réponse"></span>{/if}
+              <Icon name="assistant" size={16} /><span class="wide-only">Assistant</span>{#if assistant.unread}<span class="dot" aria-label="nouvelle réponse"></span>{/if}
             </button>
           {/if}
-          <button class="btn primary" onclick={() => (addMenu = true)} title="Ajouter un compte, un bulletin, un relevé, une donation… (Ctrl+N)">+ Ajouter</button>
+          <button class="btn primary" onclick={() => (addMenu = true)} title="Ajouter un compte, un bulletin, un relevé, une donation… (Ctrl+N)" aria-label="Ajouter"><Icon name="plus" size={16} /><span class="wide-only">Ajouter</span></button>
         </div>
       </header>
 
@@ -632,8 +647,34 @@
 {#if toast}<div class="toast" role="status">✓ {toast}</div>{/if}
 
 <style>
-  .app { display: grid; grid-template-columns: 236px 1fr; min-height: 100vh; }
+  /* minmax(0, 1fr): a wide table scrolls inside its card instead of widening the whole page. */
+  .app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
   .app.with-assistant { grid-template-columns: 236px minmax(0, 1fr) min(420px, 38vw); }
+  .menu-btn { display: none; padding: 6px; flex: none; margin: -2px 0 0 -6px; }
+  .menu-veil { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 34; }
+  /* Large screens: the content stays at a readable width, centred. */
+  @media (min-width: 1800px) {
+    main { max-width: 1600px; margin-inline: auto; }
+  }
+  /* Tablet and small windows: the menu becomes a drawer opened by the ☰ button,
+     the assistant a panel over the page. */
+  @media (max-width: 1100px) {
+    .app, .app.with-assistant { grid-template-columns: minmax(0, 1fr); }
+    .menu-btn { display: inline-flex; }
+    main { padding: 20px 20px 40px; }
+  }
+  /* Phone: actions on the first line, title below, icon-only buttons. */
+  @media (max-width: 640px) {
+    main { padding: 12px 12px 32px; gap: 14px; }
+    .top { flex-wrap: wrap; gap: 8px; }
+    .titles { order: 2; flex-basis: 100%; }
+    .top-actions { margin-left: auto; gap: 4px; }
+    .top-actions .wide-only { display: none; }
+    .top-actions .btn.primary { padding: 8px 10px; }
+    h1 { font-size: 21px; }
+    .question { font-size: 13px; }
+    .crumbs { flex-wrap: wrap; gap: 6px; }
+  }
   .assistant-btn { display: inline-flex; align-items: center; gap: 6px; position: relative; }
   .assistant-btn.on { color: var(--accent); background: var(--accent-soft); }
   .assistant-btn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); position: absolute; top: 3px; right: 3px; }

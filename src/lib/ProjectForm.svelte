@@ -326,4 +326,8 @@
   .left { display: flex; align-items: center; gap: 8px; margin-right: auto; }
   .small { font-size: 13px; }
   .error { color: var(--bad); margin: 0; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .row { grid-template-columns: 1fr; }
+  }
 </style>

@@ -347,7 +347,7 @@
     background: radial-gradient(1200px 600px at 50% -10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent);
   }
   .box {
-    width: 400px;
+    width: min(400px, calc(100vw - 24px));
     display: flex;
     flex-direction: column;
     gap: 14px;

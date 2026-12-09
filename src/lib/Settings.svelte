@@ -433,4 +433,8 @@
   .theme { display: inline-flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 2px; }
   .theme button { border: none; background: transparent; padding: 6px 14px; border-radius: 6px; cursor: pointer; color: var(--text-secondary); }
   .theme button.active { background: var(--surface-3); color: var(--text-primary); }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .pw-form { grid-template-columns: 1fr; }
+  }
 </style>

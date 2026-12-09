@@ -885,7 +885,7 @@
           {:else}Aucune opération pour l'instant : connecte une banque (Réglages › Sources et connexions) ou importe tes relevés.{/if}
         </p>
       {:else}
-      <table>
+      <table class="ops" data-no-scroll>
         <thead>
           <tr>
             <th><input type="checkbox" aria-label="Tout sélectionner"
@@ -1051,6 +1051,26 @@
   .check { display: flex; gap: 6px; align-items: center; color: var(--text-secondary); font-size: 13px; }
   .spacer { flex: 1; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  /* Narrow window: each operation becomes a two-line card (label and amount,
+     then date, account and category) instead of a table cut off on the right. */
+  @media (max-width: 900px) {
+    .ops thead { display: none; }
+    .ops, .ops tbody { display: block; }
+    .ops tbody tr:not(.split-row) {
+      display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 4px;
+      padding: 10px 0; border-bottom: 1px solid var(--border);
+    }
+    .ops tbody tr:not(.split-row) > td { display: block; padding: 0; border: none; }
+    .ops tbody tr:not(.split-row) > td:nth-child(1) { grid-row: 1 / span 3; }
+    .ops tbody tr:not(.split-row) > td:nth-child(2) { grid-column: 2; grid-row: 2; font-size: 12px; color: var(--text-secondary); }
+    .ops tbody tr:not(.split-row) > td:nth-child(3) { grid-column: 3; grid-row: 2; text-align: right; font-size: 12px; }
+    .ops tbody tr:not(.split-row) > td:nth-child(4) { grid-column: 2; grid-row: 1; }
+    .ops tbody tr:not(.split-row) > td:nth-child(5) { grid-column: 2 / 4; grid-row: 3; }
+    .ops tbody tr:not(.split-row) > td:nth-child(6) { grid-column: 3; grid-row: 1; }
+    .ops tbody tr:not(.split-row) > td[colspan] { grid-column: 2 / 4; grid-row: 1; }
+    .ops .split-row, .ops .split-row > td { display: block; }
+    .ops .cat { width: 100%; max-width: none; }
+  }
   th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
   td { padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
   .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }

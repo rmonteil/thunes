@@ -293,3 +293,32 @@ html.files-dragging [data-dropzone] {
 /* Discreet mode: amount fields stay masked as dots until you type in them
    (like a password); clicking inside reveals them for editing. */
 html.discreet input[inputmode="decimal"]:not(:focus) { -webkit-text-security: disc; }
+
+/* ------------------------------------------------------------------ Screen sizes
+   Audit thunes/audits/audit-ux-ecrans.md. Breakpoints: ≤ 640 px phone,
+   ≤ 1100 px tablet / small window (menu in a drawer), ≥ 1800 px large screen. */
+
+/* A wide table scrolls sideways inside its block instead of being cut off.
+   `data-no-scroll`: a table that has its own narrow layout (Opérations). */
+:where(div, section, article, form, .card):has(> table:not([data-no-scroll])) { overflow-x: auto; }
+
+/* Any window (form, menu…) fits in the screen, whatever its usual width. */
+.backdrop > [role="dialog"], .veil > [role="dialog"], .drawer-veil > .drawer { max-width: calc(100vw - 16px) !important; max-height: 100dvh; overflow-y: auto; }
+
+@media (max-width: 640px) {
+  .card { padding: 14px; }
+  /* Phone: windows open full screen, like native apps. */
+  .backdrop, .veil, .drawer-veil { padding: 0 !important; align-items: stretch !important; }
+  .backdrop > [role="dialog"], .veil > [role="dialog"], .drawer-veil > .drawer {
+    width: 100vw !important; max-width: 100vw !important; min-height: 100dvh; height: 100dvh; border-radius: 0 !important; margin: 0 !important; padding: 16px !important;
+  }
+  .toast { left: 12px; right: 12px; bottom: 12px; }
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tab { white-space: nowrap; }
+}
+
+/* Touch screen: every control at least 40 px high (WCAG 2.5.8 asks 24, Apple and Google 44-48). */
+@media (pointer: coarse) {
+  .btn, .seg button, .tab { min-height: 40px; }
+  .input { height: 44px; }
+}

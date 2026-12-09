@@ -364,4 +364,8 @@
   .check { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   p { margin: 0; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .row { grid-template-columns: 1fr; }
+  }
 </style>

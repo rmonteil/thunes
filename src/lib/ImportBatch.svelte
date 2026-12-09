@@ -486,4 +486,9 @@
   .accept { display: flex; gap: 8px; align-items: center; color: var(--bad); }
   .spacer { flex: 1; }
   .small-btn { padding: 4px 10px; font-size: 12px; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .new-account { grid-template-columns: 1fr; }
+  }
 </style>

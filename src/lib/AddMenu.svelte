@@ -98,6 +98,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="veil" onclick={(e) => e.target === e.currentTarget && onClose()}>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="add-title">
+    <button class="btn ghost close" onclick={onClose} aria-label="Fermer" title="Fermer (Échap)">✕</button>
     {#if choosing}
     <div>
       <h2 id="add-title">Sur quel placement ?</h2>
@@ -143,9 +144,11 @@
     width: min(760px, 94vw); max-height: 84vh; overflow-y: auto; background: var(--surface-1); border-radius: 16px;
     box-shadow: var(--shadow); padding: 24px; display: flex; flex-direction: column; gap: 14px; box-sizing: border-box;
   }
-  h2 { margin: 0; font-size: 20px; }
+  .dialog { position: relative; }
+  .close { position: absolute; top: 14px; right: 14px; padding: 4px 10px; }
+  h2 { margin: 0; font-size: 20px; padding-right: 40px; }
   p { margin: 4px 0 0; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; }
   .event {
     display: flex; flex-direction: column; gap: 3px; text-align: left; font: inherit; color: inherit; cursor: pointer;
     border: 1px solid var(--border); background: var(--surface-1); border-radius: 10px; padding: 11px 14px;
