@@ -164,6 +164,7 @@ export function keyToCategory(key: string): OpCategory {
 }
 export function keyLabel(key: string): string {
   if (key === "ventilee") return "Ventilée";
+  if (key === "apport") return "Apports du foyer";
   const custom = keyToCustom(key);
   if (custom !== null) return findCustom(custom)?.name ?? "Catégorie supprimée";
   return categoryLabel(keyToCategory(key));

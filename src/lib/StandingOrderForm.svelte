@@ -8,6 +8,7 @@
   import { backdrop } from "./backdrop";
   import { api, errorMessage, FREQUENCIES, type Account, type StandingFrequency, type StandingOrder } from "./api";
   import { amountField, money0, parseAmount, today } from "./format";
+  import { go } from "./nav.svelte";
   import { STANDING_HELP } from "./help";
   import { groupsFor, keyToCategory, ruleValue } from "./financeLabels";
   import { openNewCurrentAccount } from "./nav.svelte";
@@ -152,6 +153,7 @@
         <span class="money"><input class="input" bind:value={amount} inputmode="decimal" placeholder="900"
           onblur={() => { const c = parseAmount(amount); if (c) amount = amountField(c); }} /></span>
         {#if amountCents && months > 1}<small class="suggest">Soit {money0(Math.round(amountCents / months))} par mois, {money0(amountCents * (12 / months))} par an.</small>{/if}
+        {#if direction === "in"}<small class="muted">Sert seulement à prévoir ton solde (quel jour l'argent arrive). Tes revenus, eux, se lisent dans tes opérations et dans <button type="button" class="bridge" onclick={() => go("budget", "flux")}>Budget › Vue d'ensemble</button> : ne les saisis pas une deuxième fois.</small>{/if}
       </label>
       <label class="field">
         <span>Rythme <Help entry={STANDING_HELP.frequency} /></span>

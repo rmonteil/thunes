@@ -85,7 +85,7 @@
 
 <div class="wrap">
   <div class="toolbar">
-    <p class="muted intro">Thunes s'en sert pour prévoir ton solde et t'avertir d'un découvert. <Help entry={STANDING_HELP.page} /></p>
+    <p class="muted intro">Thunes s'en sert seulement pour prévoir ton solde et t'avertir d'un découvert : un salaire noté ici ne compte pas en plus dans tes revenus. <Help entry={STANDING_HELP.page} /></p>
     <button class="btn primary" onclick={() => (editing = {})}>+ Opération permanente</button>
   </div>
   {#if error}<p class="error">{error}</p>{/if}

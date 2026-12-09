@@ -133,6 +133,8 @@ pub struct Inputs<'a> {
     pub standing: &'a [crate::standing::StandingOrder],
     /// URSSAF contributions already due on paid invoices (scope).
     pub freelance_due_cents: Cents,
+    /// Who earns what (income counted for its earner, contributions set apart).
+    pub attribution: Option<&'a crate::ledger::Attribution>,
 }
 
 // ------------------------------------------------------------------ outputs
@@ -614,7 +616,9 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
             .find(|k| k.kind == ExpenseKind::Mortgage)
             .map_or(0, |k| k.amount_cents);
         let principal = budget.loan_principal_monthly_cents.clamp(0, paid);
-        let monthly = spending.avg_income_cents - spending.avg_expense_cents + principal;
+        let monthly = spending.avg_income_cents + spending.avg_co_holders_cents
+            - spending.avg_expense_cents
+            + principal;
         return SavingsRate {
             loan_principal_cents: principal,
             rate: ratio(monthly as f64, spending.avg_income_cents as f64),
@@ -2433,12 +2437,13 @@ fn available(inp: &Inputs, tracks: &[Track], fc: &forecast::Forecast) -> Availab
 pub fn indicators(inp: &Inputs) -> Indicators {
     let tracks = tracks(inp);
     let budget = budget(inp, &tracks);
-    let spending = categorize::spending(
+    let spending = categorize::spending_with(
         inp.operations,
         inp.weights,
         &inp.profile.category_rules,
         inp.today,
         12,
+        inp.attribution,
     );
     let measured = measured(&tracks, inp.today, budget.income_monthly_cents as f64);
     let wealth = wealth(&tracks, inp.today);

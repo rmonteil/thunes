@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap};
 use chrono::NaiveDate;
 use serde::Serialize;
 
-use crate::finance::categorize::{OpCategory, Rule};
+use crate::finance::categorize::Rule;
 use crate::ledger::{self, Filter};
 use crate::model::Cents;
 use crate::recap::key_label;
@@ -120,6 +120,20 @@ pub fn cash_flow(
     to: NaiveDate,
     loan_principal_cents: Cents,
 ) -> CashFlow {
+    cash_flow_with(rows, rules, weights, from, to, loan_principal_cents, None)
+}
+
+/// [`cash_flow`], income counted for whoever earns it and household
+/// members' contributions set apart (see [`ledger::Attribution`]).
+pub fn cash_flow_with(
+    rows: &[OperationRow],
+    rules: &[Rule],
+    weights: &HashMap<i64, f64>,
+    from: NaiveDate,
+    to: NaiveDate,
+    loan_principal_cents: Cents,
+    attribution: Option<&ledger::Attribution>,
+) -> CashFlow {
     let ov = ledger::overview(
         rows,
         rules,
@@ -128,6 +142,7 @@ pub fn cash_flow(
             from: Some(from),
             to: Some(to),
             limit: Some(0),
+            attribution: attribution.cloned(),
             ..Default::default()
         },
     );
@@ -185,12 +200,12 @@ pub fn cash_flow(
     // Transfers between accounts held differently: their scope shares don't
     // cancel out (from one's own account to a joint one, half of it now belongs
     // to the other holder).
-    let co_holders = co_holder_transfers(rows, rules, weights, from, to);
+    let co_holders = ov.co_holders_cents;
     if co_holders > 0 {
         nodes.push(Node {
             side: Side::In,
             kind: NodeKind::FromCoHolders,
-            keys: vec!["interne".into()],
+            keys: vec![ledger::CONTRIBUTION_KEY.into(), "interne".into()],
             amount_cents: co_holders,
             unclassified_cents: 0,
         });
@@ -299,33 +314,6 @@ pub fn cash_flow(
         nodes,
         per_hundred,
     }
-}
-
-/// Scope share of the transfers between one's accounts: zero when both
-/// accounts are held the same way, otherwise what the other holders brought in
-/// (positive) or what was put in for them (negative).
-fn co_holder_transfers(
-    rows: &[OperationRow],
-    rules: &[Rule],
-    weights: &HashMap<i64, f64>,
-    from: NaiveDate,
-    to: NaiveDate,
-) -> Cents {
-    let mut total = 0.0;
-    for (r, ps) in rows.iter().zip(ledger::categorize_pieces(rows, rules)) {
-        if r.date < from || r.date > to {
-            continue;
-        }
-        let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
-        for (a, c) in ps {
-            if c == OpCategory::Internal {
-                total += a as f64 * w;
-            }
-        }
-    }
-    let total = total.round() as Cents;
-    // Rounding of the shares: not a flow.
-    if total.abs() < 100 { 0 } else { total }
 }
 
 /// « Sur 100 € gagnés : 32 € en loyer et charges, 18 € placés, 12 € en courses. »

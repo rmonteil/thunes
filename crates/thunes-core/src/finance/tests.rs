@@ -132,6 +132,7 @@ impl Fixture {
             provisions: &self.provisions,
             provisions_unassigned_cents: self.provisions_unassigned,
             freelance_due_cents: self.freelance_due,
+            attribution: None,
             pensions: &self.pensions,
             holders: &self.holders,
             withholding_monthly_cents: self.withholding,
@@ -261,8 +262,7 @@ fn debt_and_wealth_with_a_half_owned_mortgaged_flat() {
     let loan = Loan::simple(160_000_00, 1.2, 300, d("2020-01-01"));
     let payment = loan.payment_cents();
     let remaining = loan.remaining_cents(d("2026-12-03"));
-    f.properties
-        .push(flat(1, Some(loan), Usage::MainResidence));
+    f.properties.push(flat(1, Some(loan), Usage::MainResidence));
     f.add(
         acc(1, AccountKind::RealEstate, ""),
         vec![
@@ -729,8 +729,7 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
     let month = loan.month_at(d("2026-12-03"));
     // start of the loan: interest + insurance > principal repaid
     assert!(month.cost_cents() > month.principal_cents);
-    f.properties
-        .push(flat(1, Some(loan), Usage::MainResidence));
+    f.properties.push(flat(1, Some(loan), Usage::MainResidence));
     f.add(
         acc(1, AccountKind::RealEstate, ""),
         vec![val(1, "2025-03-05", 260_000_00, None)],

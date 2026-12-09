@@ -15,7 +15,7 @@ use chrono::{Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::finance::categorize::{
-    Categorizer, MatchKind, OpCategory, Rule, RuleMatcher, RuleDirection, normalize,
+    Categorizer, MatchKind, OpCategory, Rule, RuleDirection, RuleMatcher, normalize,
 };
 use crate::ledger::{LedgerOp, category_key};
 use crate::model::Cents;
@@ -279,6 +279,7 @@ pub fn review(
                 split_by_rule: false,
                 rule_index: None,
                 refund: r.amount_cents > 0 && matches!(c, OpCategory::Expense(_)),
+                contribution_from: None,
             })
             .collect(),
         suggestions: rule_suggestions(rows, rules, &state.dismissed),

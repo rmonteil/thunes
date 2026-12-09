@@ -1,6 +1,6 @@
 //! Storage of people and account holders.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, Row, params};
 
@@ -451,6 +451,61 @@ impl Store {
     /// Share (0..1) of each account within a scope; 0 = outside the scope.
     pub fn owner_shares(&self, scope: &Scope) -> Result<HashMap<i64, f64>> {
         self.owner_shares_at(scope, chrono::Local::now().date_naive())
+    }
+
+    /// Who earns what, for the operations engine: household members, the
+    /// employers on their payslips and the accounts each holds alone.
+    pub fn attribution(&self, scope: &Scope) -> Result<crate::ledger::Attribution> {
+        use crate::finance::categorize::normalize;
+        use crate::ledger::{Attribution, Earner, employer_key};
+        let persons: Vec<Person> = self
+            .list_persons()?
+            .into_iter()
+            .filter(|p| p.in_household && !p.archived)
+            .collect();
+        let mut employers: HashMap<i64, Vec<String>> = HashMap::new();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT person_id, employer FROM payslips")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (p, e) = row?;
+            let key = employer_key(&e);
+            if !key.is_empty() {
+                let list = employers.entry(p).or_default();
+                if !list.contains(&key) {
+                    list.push(key);
+                }
+            }
+        }
+        let people = persons
+            .iter()
+            .map(|p| Earner {
+                person_id: p.id,
+                // First name only: « Léa Martin » is written « LEA » in a transfer label.
+                name: normalize(p.name.split_whitespace().next().unwrap_or_default()),
+                employers: employers.remove(&p.id).unwrap_or_default(),
+            })
+            .collect();
+        let ownership = self.ownership()?;
+        let household: HashSet<i64> = persons.iter().map(|p| p.id).collect();
+        let mut sole_owner = HashMap::new();
+        for a in self.list_accounts()? {
+            let owners: Vec<i64> = ownership
+                .owners_of(a.id)
+                .iter()
+                .map(|o| o.person_id)
+                .filter(|p| household.contains(p))
+                .collect();
+            if let [only] = owners[..] {
+                sole_owner.insert(a.id, only);
+            }
+        }
+        Ok(Attribution {
+            people,
+            scope: scope.persons.iter().copied().collect(),
+            sole_owner,
+        })
     }
 
     pub fn owner_shares_at(

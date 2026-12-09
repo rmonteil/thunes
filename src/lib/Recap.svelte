@@ -136,11 +136,12 @@
           <span class="cap">Revenus</span>
           <b class="big num">{money0(f.current.income_cents)}</b>
           {#if iPrev && r.complete}<span class="small" class:up={iPrev.good === true} class:down={iPrev.good === false}>{iPrev.text}</span>{/if}
+          {#if (f.current.co_holders_cents ?? 0) > 0}<button class="bridge small" onclick={() => r && openOperations({ from: r.from, to: r.to, category: "apport" })}>+ {money0(f.current.co_holders_cents)} d'apports du foyer</button>{/if}
         </div>
         <div class="card kpi">
           <span class="cap">Il te reste</span>
           <b class="big num" class:down={f.current.left_cents < 0}>{money0(f.current.left_cents)}</b>
-          <span class="small muted">{f.current.rate !== null ? `${shareOf(f.current.rate)} de tes revenus` : "revenus − dépenses"}{f.current.placed_cents > 0 ? ` · dont ${money0(f.current.placed_cents)} placés` : ""}</span>
+          <span class="small muted">{f.current.rate !== null ? `${shareOf(f.current.rate)} de tes revenus` : "revenus − dépenses"}{(f.current.co_holders_cents ?? 0) < 0 ? ` · après ${money0(-f.current.co_holders_cents)} revenant aux autres titulaires` : ""}{f.current.placed_cents > 0 ? ` · dont ${money0(f.current.placed_cents)} placés` : ""}</span>
           {#if f.previous?.rate != null && f.current.rate !== null && r.complete}<span class="small muted">{shareOf(f.previous.rate)} en {prevName}</span>{/if}
         </div>
       {/if}
