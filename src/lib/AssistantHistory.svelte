@@ -227,7 +227,7 @@
   @media (hover: none) { .actions { opacity: 1; } }
   .icon { border: 0; background: none; color: var(--text-secondary); padding: 6px; border-radius: 6px; cursor: pointer; display: inline-flex; }
   .icon:hover { background: var(--surface-3); color: var(--text-primary); }
-  @media (pointer: coarse) { .icon { padding: 11px; } .open { padding: 10px 6px; } }
+  @media (pointer: coarse) { .icon { padding: 12px; } .open { padding: 10px 6px; } }
   .rename { flex: 1; display: flex; gap: 6px; padding: 6px; }
   .rename input { flex: 1; min-width: 0; }
   .confirm { font-size: 13px; flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 6px; }

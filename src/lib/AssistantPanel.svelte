@@ -146,7 +146,7 @@
     {/if}
     <span class="spacer"></span>
     {#if !assistant.showHistory}
-      <button class="icon labeled" onclick={() => (assistant.showHistory = true)} title="Retrouver une conversation passée">
+      <button class="icon labeled" onclick={() => (assistant.showHistory = true)} title="Retrouver une conversation passée" aria-label="Historique des conversations">
         <Icon name="history" size={17} /><span>Historique</span>
       </button>
     {/if}
@@ -271,7 +271,7 @@
   .icon:hover:not(:disabled) { background: var(--surface-2); color: var(--text-primary); }
   .icon:disabled { opacity: 0.4; cursor: not-allowed; }
   .icon.labeled { gap: 6px; align-items: center; font: inherit; font-size: 13px; padding: 6px 8px; }
-  @media (pointer: coarse) { .icon { padding: 11px; } }
+  @media (pointer: coarse) { .icon { padding: 12px; } }
   @media (max-width: 420px) { .icon.labeled span { display: none; } }
   .stale { margin: 0; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); color: var(--text-secondary); line-height: 1.45; }
   .current { margin: 0 14px 6px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
