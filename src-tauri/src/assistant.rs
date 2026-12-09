@@ -4,6 +4,11 @@
 //! screens: a single source for every figure.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::task::{Poll, Waker};
 use std::time::Instant;
 
 use chrono::{Local, NaiveDate};
@@ -24,6 +29,66 @@ const MAX_ROUNDS: usize = 6;
 const TOOL_CHARS: usize = 8_000;
 /// Previous conversation turns sent back to the model.
 const HISTORY_TURNS: usize = 8;
+
+/// Message of a question stopped by the user (the screen recognizes it).
+pub(crate) const STOPPED: &str = "question arrêtée";
+
+/// Incremented by « Arrêter » (stop): every question started before is stopped.
+static STOPS: AtomicU64 = AtomicU64::new(0);
+/// Questions waiting for a local engine, woken up by « Arrêter ».
+static WAITING: Mutex<Vec<Waker>> = Mutex::new(Vec::new());
+
+/// Number identifying a question that starts now.
+pub(crate) fn question_started() -> u64 {
+    STOPS.load(Ordering::SeqCst)
+}
+
+/// True if the user stopped this question.
+pub(crate) fn stopped(question: u64) -> bool {
+    STOPS.load(Ordering::SeqCst) != question
+}
+
+/// « Arrêter » button: stops the question in progress (the program launched
+/// for Claude or ChatGPT is closed, the request to the local engine dropped).
+#[tauri::command]
+pub fn assistant_stop() {
+    STOPS.fetch_add(1, Ordering::SeqCst);
+    for w in WAITING
+        .lock()
+        .map(|mut v| std::mem::take(&mut *v))
+        .unwrap_or_default()
+    {
+        w.wake();
+    }
+}
+
+/// Waits for `task`, unless the user stops the question first.
+async fn unless_stopped<T: Send + 'static>(
+    question: u64,
+    task: impl Future<Output = T> + Send + 'static,
+) -> Result<T> {
+    let mut handle = tauri::async_runtime::spawn(task);
+    let out = std::future::poll_fn(|cx| {
+        if stopped(question) {
+            return Poll::Ready(None);
+        }
+        if let Ok(mut w) = WAITING.lock() {
+            w.push(cx.waker().clone());
+        }
+        match Pin::new(&mut handle).poll(cx) {
+            Poll::Ready(r) => Poll::Ready(Some(r)),
+            Poll::Pending => Poll::Pending,
+        }
+    })
+    .await;
+    match out {
+        Some(r) => r.map_err(|e| Error::Invalid(e.to_string())),
+        None => {
+            handle.abort();
+            Err(Error::Invalid(STOPPED.into()))
+        }
+    }
+}
 
 pub(crate) fn load(state: &AppState) -> Result<Settings> {
     state.with_store(|s| {
@@ -92,6 +157,7 @@ pub async fn assistant_test(kind: EngineKind, model: String) -> Result<TestReply
             &model,
             "Réponds en un seul mot.",
             "Réponds seulement : OK",
+            question_started(),
         )
     })
     .await
@@ -124,6 +190,8 @@ pub struct Source {
 #[derive(Debug, Clone, Serialize)]
 pub struct Answer {
     pub text: String,
+    /// Visual part (OpenUI Lang program), drawn by the screen.
+    pub ui: Option<String>,
     pub sources: Vec<Source>,
     /// Numbers in the answer absent from the data read: to be checked.
     pub unverified: Vec<String>,
@@ -313,6 +381,15 @@ fn source_of(name: &str, args: &Value) -> Option<Source> {
     })
 }
 
+/// Everything the user will read: the text, and the values of the visual part
+/// (charts and key figures are checked like the text).
+fn checked(text: &str, ui: Option<&str>) -> String {
+    match ui {
+        Some(code) => format!("{text}\n{code}"),
+        None => text.to_owned(),
+    }
+}
+
 /// Asks the assistant a question.
 #[tauri::command]
 pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>) -> Result<Answer> {
@@ -337,6 +414,7 @@ pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>)
         }
         return ask_cloud(&app, &settings, question, history).await;
     }
+    let question_no = question_started();
     let engine = Engine {
         kind: settings.engine,
         url: settings.url.clone(),
@@ -365,8 +443,9 @@ pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>)
     for round in 0..=MAX_ROUNDS {
         // On the last round, no more tools: the model must conclude.
         let offered: &[Value] = if round == MAX_ROUNDS { &[] } else { &tools };
-        let reply = llm::chat(&engine, &messages, offered)
-            .await
+        let (e, m, t) = (engine.clone(), messages.clone(), offered.to_vec());
+        let reply = unless_stopped(question_no, async move { llm::chat(&e, &m, &t).await })
+            .await?
             .map_err(|e| Error::Invalid(e.to_string()))?;
         if reply.tool_calls.is_empty() {
             text = reply.content;
@@ -408,13 +487,15 @@ pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>)
             });
         }
     }
-    if text.trim().is_empty() {
+    let (mut text, ui) = assistant::ui::split(&text);
+    if text.trim().is_empty() && ui.is_none() {
         text = "Je n'ai pas réussi à formuler de réponse. Essaie de reformuler ta question, ou choisis un modèle plus grand.".into();
     }
-    let unverified = facts::unverified(&text, &question, &known);
+    let unverified = facts::unverified(&checked(&text, ui.as_deref()), &question, &known);
     Ok(Answer {
         no_data: sources.iter().all(|s| s.tool == "calculer"),
         text,
+        ui,
         sources,
         unverified,
         seconds: (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
@@ -436,6 +517,7 @@ async fn ask_cloud<R: tauri::Runtime>(
     history: Vec<Turn>,
 ) -> Result<Answer> {
     let started = Instant::now();
+    let question_no = question_started();
     let system = cloud::system_prompt(Local::now().date_naive());
     let skip = history.len().saturating_sub(HISTORY_TURNS);
     let past: Vec<(String, String)> = history
@@ -448,19 +530,21 @@ async fn ask_cloud<R: tauri::Runtime>(
     let mut known: Vec<f64> = Vec::new();
     let mut sources: Vec<Source> = Vec::new();
     let mut text = String::new();
+    let mut ui = None;
     for round in 0..CLOUD_ROUNDS {
         let last = round + 1 == CLOUD_ROUNDS;
         let prompt = cloud::prompt(&past, &question, &done, last);
         let (kind, model, system) = (settings.engine, settings.model.clone(), system.clone());
         let raw = tauri::async_runtime::spawn_blocking(move || {
-            crate::cloud::ask(kind, &model, &system, &prompt)
+            crate::cloud::ask(kind, &model, &system, &prompt, question_no)
         })
         .await
         .map_err(|e| Error::Invalid(e.to_string()))?
         .map_err(Error::Invalid)?;
         match cloud::parse(&raw) {
-            cloud::Reply::Answer(a) => {
+            cloud::Reply::Answer { text: a, ui: u } => {
                 text = a;
+                ui = u;
                 break;
             }
             cloud::Reply::Tools(_) if last => {
@@ -493,13 +577,14 @@ async fn ask_cloud<R: tauri::Runtime>(
             }
         }
     }
-    if text.trim().is_empty() {
+    if text.trim().is_empty() && ui.is_none() {
         text = "Je n'ai pas réussi à formuler de réponse. Essaie de reformuler ta question.".into();
     }
-    let unverified = facts::unverified(&text, &question, &known);
+    let unverified = facts::unverified(&checked(&text, ui.as_deref()), &question, &known);
     Ok(Answer {
         no_data: sources.is_empty(),
         text,
+        ui,
         sources,
         unverified,
         seconds: (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
@@ -571,6 +656,19 @@ mod tests {
     /// `ask` function of the Assistant page, called only by a user
     /// action (click, Enter key, clicked example).
     #[test]
+    fn stop_ends_the_question() {
+        let question = question_started();
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assistant_stop();
+        });
+        let never = std::future::pending::<()>();
+        let r = tauri::async_runtime::block_on(unless_stopped(question, never));
+        assert!(r.unwrap_err().to_string().contains(STOPPED));
+        assert!(stopped(question) && !stopped(question_started()));
+    }
+
+    #[test]
     fn no_automatic_ai_request() {
         use std::path::Path;
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -591,7 +689,9 @@ mod tests {
         let background = std::fs::read_to_string(root.join("src/background.rs")).unwrap();
         assert!(!background.contains("assistant"));
 
-        let mut asks = Vec::new();
+        // Screen side: a single function sends a question (askAssistant), and
+        // it is only called from a click or a key press.
+        let mut files = Vec::new();
         let mut stack = vec![root.join("../src")];
         while let Some(d) = stack.pop() {
             for entry in std::fs::read_dir(&d).unwrap() {
@@ -599,24 +699,56 @@ mod tests {
                 if p.is_dir() {
                     stack.push(p);
                 } else if let Ok(t) = std::fs::read_to_string(&p) {
-                    let n = t.matches("assistantApi.ask(").count();
-                    if n > 0 {
-                        asks.push((p.file_name().unwrap().to_string_lossy().into_owned(), n, t));
-                    }
+                    files.push((p.file_name().unwrap().to_string_lossy().into_owned(), t));
                 }
             }
         }
-        assert_eq!(asks.len(), 1, "only one place sends a question");
-        let (name, n, text) = &asks[0];
-        assert_eq!((name.as_str(), *n), ("Assistant.svelte", 1));
-        for (i, _) in text.match_indices("ask(") {
-            let before = &text[..i];
-            let line = before.rsplit('\n').next().unwrap_or("");
-            let ok = line.trim_end().ends_with("function")
-                || line.contains("onclick")
-                || line.contains("assistantApi.")
-                || (line.trim().is_empty() && before.trim_end().ends_with("e.preventDefault();"));
-            assert!(ok, "ask() called outside a user action: {line}");
+        let asks: Vec<(&str, usize)> = files
+            .iter()
+            .map(|(n, t)| (n.as_str(), t.matches("assistantApi.ask(").count()))
+            .filter(|(_, n)| *n > 0)
+            .collect();
+        assert_eq!(
+            asks,
+            vec![("assistant-state.svelte.ts", 1)],
+            "only one place sends a question"
+        );
+        let state = &files
+            .iter()
+            .find(|(n, _)| n == "assistant-state.svelte.ts")
+            .unwrap()
+            .1;
+        assert!(
+            state.find("assistantApi.ask(").unwrap()
+                > state.find("export async function askAssistant").unwrap()
+        );
+        for (name, text) in files.iter().filter(|(n, _)| !n.ends_with(".test.ts")) {
+            for (i, _) in text.match_indices("askAssistant(") {
+                let before = &text[..i];
+                let line = before.rsplit('\n').next().unwrap_or("");
+                let previous = before.trim_end_matches(line).trim_end();
+                let ok = line.contains("export async function")
+                    || line.contains("onclick")
+                    || line.contains("run: () =>")
+                    || line.contains("ask: (q) =>")
+                    || line.trim_start().starts_with("import ")
+                    || line.trim_start().starts_with("//")
+                    || line.trim_start().starts_with("*")
+                    || (line.trim().is_empty() && previous.ends_with("if (blocked) return;"));
+                assert!(
+                    ok,
+                    "{name}: askAssistant() called outside a user action: {line}"
+                );
+            }
+            // send() (the « Demander » button) only on a click or Entrée.
+            for (i, _) in text.match_indices(" send()") {
+                let line = text[..i].rsplit('\n').next().unwrap_or("");
+                let before = text[..i].trim_end_matches(line).trim_end();
+                let ok = line.contains("function")
+                    || line.contains("onclick")
+                    || (line.trim().is_empty() && before.ends_with("e.preventDefault();"));
+                assert!(ok, "{name}: send() called outside a user action: {line}");
+            }
         }
     }
 
@@ -633,9 +765,21 @@ mod tests {
         let bin = home.path().join(".local/bin");
         std::fs::create_dir_all(&bin).unwrap();
         let log = home.path().join("args.txt");
+        // Final answer: text, and a visual part with one figure read and one invented.
+        let answer = json!({
+            "reponse": "Ton patrimoine vaut 12 345,67 €.",
+            "interface": "root = Answer([m])\nm = Metrics([Metric(\"Patrimoine\", 12345.67, \"eur\"), Metric(\"Dans 10 ans\", 98765, \"eur\")])",
+        });
+        let final_file = home.path().join("final.json");
+        std::fs::write(
+            &final_file,
+            json!({"type": "result", "is_error": false, "result": answer.to_string()}).to_string(),
+        )
+        .unwrap();
         let script = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {log}\ninput=$(cat)\ncase \"$input\" in\n  *\"Résultat de l'outil patrimoine\"*) echo '{{\"type\":\"result\",\"is_error\":false,\"result\":\"{{\\\"reponse\\\": \\\"Ton patrimoine vaut 12 345,67 €.\\\"}}\"}}' ;;\n  *) echo '{{\"type\":\"result\",\"is_error\":false,\"result\":\"{{\\\"outils\\\": [{{\\\"nom\\\": \\\"patrimoine\\\"}}]}}\"}}' ;;\nesac\n",
-            log = log.display()
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {log}\ninput=$(cat)\ncase \"$input\" in\n  *\"Résultat de l'outil patrimoine\"*) cat {final_file} ;;\n  *) echo '{{\"type\":\"result\",\"is_error\":false,\"result\":\"{{\\\"outils\\\": [{{\\\"nom\\\": \\\"patrimoine\\\"}}]}}\"}}' ;;\nesac\n",
+            log = log.display(),
+            final_file = final_file.display()
         );
         let path = bin.join("claude");
         std::fs::write(&path, script).unwrap();
@@ -673,7 +817,9 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(a.text, "Ton patrimoine vaut 12 345,67 €.");
-        assert!(a.unverified.is_empty(), "{:?}", a.unverified);
+        assert!(a.ui.as_deref().unwrap().starts_with("root = Answer([m])"));
+        // The figures of the visual part are checked like the text.
+        assert_eq!(a.unverified, vec!["98765".to_string()]);
         assert_eq!(a.sources[0].tool, "patrimoine");
         let args = std::fs::read_to_string(&log).unwrap();
         for must in [

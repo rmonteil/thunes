@@ -3115,6 +3115,8 @@ export interface AssistantSource {
 
 export interface AssistantAnswer {
   text: string;
+  /** Visual part (OpenUI Lang): charts, key figures, table, buttons. */
+  ui: string | null;
   sources: AssistantSource[];
   /** Numbers in the answer not found in the data read. */
   unverified: string[];
@@ -3132,6 +3134,8 @@ export const assistantApi = {
   save: (settings: AssistantSettings) => invoke<void>("assistant_save", { settings }),
   detect: () => invoke<AssistantFound[]>("assistant_detect"),
   ask: (question: string, history: AssistantTurn[]) => invoke<AssistantAnswer>("assistant_ask", { question, history }),
+  /** « Arrêter » button: stops the question in progress. */
+  stop: () => invoke<void>("assistant_stop"),
   /** Checks the installation and the connection, without asking the model anything. */
   accounts: () => invoke<AssistantAccount[]>("assistant_accounts"),
   /** "Tester" button: a tiny question, with no data at all. */

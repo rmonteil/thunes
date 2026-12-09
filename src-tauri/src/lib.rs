@@ -1045,6 +1045,7 @@ pub fn run() {
             assistant::assistant_ask,
             assistant::assistant_accounts,
             assistant::assistant_test,
+            assistant::assistant_stop,
         ])
         .build(tauri::generate_context!())
         .expect("error while launching Thunes")

@@ -29,6 +29,8 @@ export const SOURCES = {
   // Assistant: AI providers' terms (vendor's official documentation, reviewed on 08/12/2026)
   claude_code_plans: { label: "Claude Code : abonnements qui y donnent accès", site: "code.claude.com", url: "https://code.claude.com/docs/en/setup" },
   claude_data_usage: { label: "Claude Code : utilisation des données et durée de conservation", site: "code.claude.com", url: "https://code.claude.com/docs/en/data-usage" },
+  claude_code_models: { label: "Claude Code : modèles au choix (sonnet, opus, haiku)", site: "code.claude.com", url: "https://code.claude.com/docs/en/model-config" },
+  codex_models: { label: "Codex : modèles au choix", site: "learn.chatgpt.com", url: "https://learn.chatgpt.com/docs/models" },
   codex_plans: { label: "Codex : formules ChatGPT qui l'incluent", site: "help.openai.com", url: "https://help.openai.com/en/articles/11369540-codex" },
   openai_data_controls: { label: "ChatGPT et Codex : réglage d'entraînement des modèles", site: "help.openai.com", url: "https://help.openai.com/en/articles/7730893-data-controls-faq" },
   // Regulated savings

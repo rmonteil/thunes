@@ -105,7 +105,7 @@ export const SETTINGS: Section = {
     { tab: "sources", label: "Sources et connexions", question: "Tes banques, Coinbase et Binance, et l'historique de chaque compte.", keywords: "banque connexion synchronisation établissement" },
     { tab: "categories", label: "Mes catégories", question: "Tes catégories à toi (cantine, ménage, club de foot…), rangées dans celles de Thunes.", keywords: "catégories personnalisées sous-catégorie créer" },
     { tab: "securite", label: "Sauvegarde et sécurité", question: "Une copie chiffrée de tes données, et ton mot de passe.", keywords: "backup mot de passe" },
-    { tab: "preferences", label: "Préférences", question: "Ce qui te concerne, l'affichage, les rappels et les mises à jour.", keywords: "ce qui me concerne usages onboarding thème sombre clair mode discret masquer montants menu taille du texte police zoom notification rappel barre système démarrage synchronisation automatique mise à jour nouvelle version" },
+    { tab: "preferences", label: "Préférences", question: "Ce qui te concerne, l'affichage, les rappels et les mises à jour.", keywords: "ce qui me concerne usages onboarding assistant ia intelligence artificielle claude chatgpt thème sombre clair mode discret masquer montants menu taille du texte police zoom notification rappel barre système démarrage synchronisation automatique mise à jour nouvelle version" },
   ],
 };
 
@@ -116,8 +116,8 @@ export const IMPORT_PAGE = {
 
 /** Local, optional AI assistant: a separate page, like the import. */
 export const ASSISTANT_PAGE = {
-  label: "Assistant",
-  question: "Pose tes questions sur tes finances : Claude, ChatGPT ou une IA de ton ordinateur répond d'après tes données.",
+  label: "Assistant IA",
+  question: "Choisis qui répond à tes questions sur tes finances : Claude, ChatGPT ou une IA de ton ordinateur.",
 };
 
 const ALL = [...SECTIONS, SETTINGS];
