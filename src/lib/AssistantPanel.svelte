@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sidePanel } from "./sidePanel";
   // Assistant chat, in a panel on the right that stays open from one page to
   // the next (shown only once the assistant is turned on). Nothing leaves
   // without a click or Entrée: examples and the palette only fill the field.
@@ -14,6 +15,8 @@
   import { people, scope } from "./scope.svelte";
 
   let { onClose }: { onClose: () => void } = $props();
+  /** Narrow window: the panel covers the page, so a click beside it closes it (like the sheets). */
+  const overlaid = () => typeof matchMedia === "function" && matchMedia("(max-width: 1100px)").matches;
 
   const settings = $derived(assistant.settings);
   const cloud = $derived(isCloudEngine(settings?.engine));
@@ -109,7 +112,7 @@
   const forWhom = $derived(scope.persons.map((id) => people.list.find((p) => p.id === id)?.name).filter(Boolean).join(", "));
 </script>
 
-<aside class="assistant-panel" aria-label="Assistant">
+<aside class="assistant-panel" aria-label="Assistant" use:sidePanel={{ onClose, active: overlaid }}>
   <header>
     <h2>Assistant</h2>
     {#if cloud}<span class="muted small">· {provider.name}</span>{/if}
@@ -209,6 +212,10 @@
   .assistant-panel {
     position: sticky; top: 0; height: 100vh; box-sizing: border-box; border-left: 1px solid var(--border);
     background: var(--surface-1); display: flex; flex-direction: column; min-width: 0;
+  }
+  /* Narrow window: no room for a third column, the assistant slides over the page. */
+  @media (max-width: 1100px) {
+    .assistant-panel { position: fixed; right: 0; top: 0; bottom: 0; height: 100dvh; width: min(420px, 100vw); z-index: 30; box-shadow: var(--shadow); }
   }
   header { display: flex; align-items: center; gap: 6px; padding: 14px 14px 6px; }
   h2 { font-size: 16px; margin: 0; }

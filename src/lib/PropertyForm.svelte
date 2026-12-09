@@ -399,4 +399,8 @@
   .hint { color: var(--text-muted); font-size: 12px; margin: 10px 0 0; line-height: 1.5; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   p { margin: 0; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .grid, .grid.three { grid-template-columns: 1fr; }
+  }
 </style>

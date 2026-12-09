@@ -713,7 +713,7 @@
   .form-actions { display: flex; justify-content: flex-end; gap: 8px; }
   .banks {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
     gap: 8px;
     max-height: 280px;
     overflow-y: auto;

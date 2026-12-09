@@ -720,7 +720,7 @@
   .small { font-size: 12px; }
   .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   h3 { font-size: 15px; margin-bottom: 8px; }
-  .retire { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .retire { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
   .retire div { display: flex; flex-direction: column; gap: 2px; }
   .retire b { font-size: 17px; }
   .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
@@ -744,4 +744,9 @@
   .right, .cmp th.right { text-align: right; }
   .note { margin: 12px 0 0; line-height: 1.5; }
   p { margin: 0; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 1000px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    .editor { position: static; max-height: none; overflow: visible; }
+  }
 </style>

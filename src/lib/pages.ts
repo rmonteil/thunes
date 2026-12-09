@@ -3,7 +3,7 @@
 // the home screen all read this catalog: a page is described only here.
 import type { Tab, View } from "./nav.svelte";
 
-export type IconName = "home" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "lock" | "plus" | "back" | "sync" | "search" | "eye" | "eye-off" | "assistant";
+export type IconName = "home" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "lock" | "plus" | "back" | "sync" | "search" | "eye" | "eye-off" | "assistant" | "menu" | "close";
 
 export interface SubPage {
   tab: Tab;

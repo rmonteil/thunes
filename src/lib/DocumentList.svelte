@@ -241,4 +241,8 @@
   .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .spacer { flex: 1; }
   .compact li { padding: 4px 0; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .edit { grid-template-columns: 1fr; }
+  }
 </style>

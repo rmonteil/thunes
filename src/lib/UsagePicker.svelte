@@ -22,7 +22,7 @@
 </div>
 
 <style>
-  .usages { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .usages { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 8px; }
   .usage { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border);
     background: var(--surface-2); cursor: pointer; font: inherit; color: inherit; }
   .usage:hover { border-color: var(--accent); }

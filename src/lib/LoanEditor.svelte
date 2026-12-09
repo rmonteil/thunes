@@ -381,7 +381,7 @@
   .grow { flex: 1; }
   .badge { font-size: 12px; background: var(--surface-2); border-radius: 999px; padding: 2px 8px; color: var(--text-secondary); }
   .grid { display: grid; gap: 10px; }
-  .grid.four { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .grid.four { grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
   .changes { font-size: 13px; background: var(--surface-1, var(--surface)); border-radius: var(--radius-sm); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
   .done-note { font-size: 13px; color: var(--good); }
   .heads span { color: var(--text-secondary); }

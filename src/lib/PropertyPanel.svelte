@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sidePanel } from "./sidePanel";
   import DateField from "./DateField.svelte";
   import { api, errorMessage, type Account, type CapitalGain, type Dismemberment as DM, type PropertyReport, type Valuation } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
@@ -181,7 +182,7 @@
   </p>
 {/snippet}
 
-<aside class="panel">
+<aside class="panel" use:sidePanel={onClose} aria-label={account.name}>
   <header>
     <div>
       <div class="kind">
@@ -332,7 +333,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    width: 460px;
+    width: min(460px, 100vw);
     background: var(--surface-1);
     border-left: 1px solid var(--border);
     box-shadow: var(--shadow);
@@ -342,6 +343,10 @@
     gap: 16px;
     z-index: 10;
     animation: slide 160ms ease-out;
+  }
+  /* Phone: the sheet takes the whole screen, its close button stays in reach. */
+  @media (max-width: 640px) {
+    .panel { padding: 16px; border-left: none; }
   }
   @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
   header { display: flex; justify-content: space-between; align-items: flex-start; }

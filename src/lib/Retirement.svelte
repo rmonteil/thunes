@@ -622,7 +622,7 @@
   .hero-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
   .big { font-size: 30px; }
   .unit { font-size: 15px; font-weight: 500; color: var(--text-secondary); }
-  .split, .career { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+  .split, .career { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 14px; }
   .split div, .career > div { display: flex; flex-direction: column; gap: 2px; }
   .split b, .career b { font-size: 17px; }
   .progress { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; margin: 4px 0; }
@@ -648,7 +648,7 @@
   .note { line-height: 1.5; }
   .disclosure { all: unset; cursor: pointer; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   .disclosure:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .sub { border-top: 1px solid var(--border); padding-top: 10px; }
   .line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }

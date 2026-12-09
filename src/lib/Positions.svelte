@@ -580,4 +580,8 @@
   .pct em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-muted); font-size: 12px; }
   :global(.positions.drop-over) { outline: 2px dashed var(--accent); outline-offset: 2px; border-radius: var(--radius); }
   .fxe { display: block; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .grid3 { grid-template-columns: 1fr; }
+  }
 </style>

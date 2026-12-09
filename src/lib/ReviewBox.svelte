@@ -119,7 +119,7 @@
     {/each}
 
     {#if rows.length}
-      <table>
+      <table class="rows" data-no-scroll>
         <tbody>
           {#each rows as o (o.id)}
             <tr>
@@ -174,4 +174,19 @@
   .ok-cell { text-align: right; width: 1%; white-space: nowrap; }
   .small-btn { padding: 4px 10px; font-size: 12px; }
   .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; align-self: flex-start; }
+  /* Narrow window: each operation on two lines (label and amount, then date,
+     account, category and OK) instead of a table cut off on the right. */
+  @media (max-width: 900px) {
+    .rows, .rows tbody { display: block; }
+    .rows tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .rows tr:last-child { border-bottom: none; }
+    .rows td { display: block; padding: 0; border: none; }
+    .rows td:nth-child(1) { grid-column: 1; grid-row: 2; font-size: 12px; }
+    .rows td:nth-child(2) { grid-column: 2; grid-row: 2; font-size: 12px; text-align: right; max-width: none; }
+    .rows td:nth-child(3) { grid-column: 1; grid-row: 1; max-width: none; }
+    .rows td:nth-child(4) { grid-column: 1; grid-row: 3; }
+    .rows td:nth-child(5) { grid-column: 2; grid-row: 1; }
+    .rows td:nth-child(6) { grid-column: 2; grid-row: 3; }
+    .rows .cat { width: 100%; max-width: none; }
+  }
 </style>

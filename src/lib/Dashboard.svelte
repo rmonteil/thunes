@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { viewport } from "./viewport.svelte";
   import { openAccount, openBilan, openCrypto } from "./nav.svelte";
   import { api, type Account, type Category, type Dashboard, type FxSummary, type HistoryPoint, type Indicators } from "./api";
   import Chart from "./Chart.svelte";
@@ -641,7 +642,7 @@
       {@const open = !collapsed[g.cat]}
       <tbody class="grp" style:--cat={categoryColorVar(g.cat)}>
         <tr class="group" class:closed={!open} onclick={() => toggleGroup(g.cat)}>
-          <th colspan="2" scope="rowgroup">
+          <th colspan={viewport.phone ? 1 : 2} scope="rowgroup">
             <span class="group-title">
               <button class="chevron" class:open aria-expanded={open}
                 aria-label="{open ? 'Replier' : 'Déplier'} {CATEGORY_LABELS[g.cat]}"
@@ -658,7 +659,7 @@
           <th class="right num cat-delta" class:up={g.change30 > 0} class:down={g.change30 < 0}>
             {g.change30 !== 0 ? signedMoney(g.change30) : ""}
           </th>
-          <th colspan="4"></th>
+          <th colspan="4" class="extra"></th>
         </tr>
         {#if open}
           {#each g.rows as s (s.account.id)}{@render accountRow(s)}{/each}
@@ -781,4 +782,26 @@
   .fx-box b { font-weight: 600; }
   .fx-box .warn-text { color: var(--warn); }
   .fx-box .num { margin-left: 6px; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  /* Phone: account, value and 30-day change only; the rest is in the account sheet. */
+  @media (max-width: 640px) {
+    table, tbody { display: block; }
+    thead, tbody tr:not(.group) > td:nth-child(2), tbody tr:not(.group) > td:nth-child(n + 5), tr.group .extra { display: none; }
+    tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--border); }
+    tbody tr > * { display: block; border-bottom: none !important; }
+    tbody tr > :first-child { grid-column: 1; grid-row: 1 / span 2; }
+    tbody tr > :nth-child(3), tr.group > :nth-child(2) { grid-column: 2; grid-row: 1; padding-bottom: 0; }
+    tbody tr > :nth-child(4), tr.group > :nth-child(3) { grid-column: 2; grid-row: 2; padding-top: 0; }
+    tbody.grp td:first-child { padding-left: 16px; }
+    tbody tr:not(.group) > td:nth-child(4):empty { display: none; }
+    .hero .side { flex-wrap: wrap; width: 100%; }
+    .hero .stat { min-width: 0; flex: 1 1 140px; }
+    .total { font-size: 32px; }
+    td { padding: 10px 4px; }
+    .card-head { flex-wrap: wrap; gap: 8px; }
+    .tools { flex-wrap: wrap; }
+  }
 </style>

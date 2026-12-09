@@ -20,6 +20,8 @@
     onSync,
     onLock,
     vaultName = "",
+    open = false,
+    onClose = () => {},
   }: {
     household: Household | null;
     version?: string;
@@ -31,7 +33,16 @@
     onLock: () => void;
     /** Name of the open vault, shown when there are several. */
     vaultName?: string;
+    /** Narrow window: the menu is a drawer, shown when `open`. */
+    open?: boolean;
+    onClose?: () => void;
   } = $props();
+
+  let side: HTMLElement | undefined = $state();
+  // Drawer opened: focus goes to the current page's entry (keyboard, screen reader).
+  $effect(() => {
+    if (open) side?.querySelector<HTMLElement>("[aria-current='page'], .item")?.focus({ preventScroll: true });
+  });
 
   const hidden = $derived(hiddenCount(household, menu.showAll));
 
@@ -39,8 +50,10 @@
   const subOn = (s: Section, tab: string) => nav.view === s.view && tabOf(s.view) === tab;
 </script>
 
-<nav class="side" aria-label="Navigation principale">
-  <div class="brand"><img class="logo" src="/logo.svg" alt="" /> Thunes</div>
+<nav class="side" class:open aria-label="Navigation principale" bind:this={side}>
+  <div class="brand"><img class="logo" src="/logo.svg" alt="" /> Thunes
+    <button class="btn ghost close" onclick={onClose} aria-label="Fermer le menu"><Icon name="close" size={18} /></button>
+  </div>
   <div class="tools">
     <button class="search" onclick={onSearch}
       title={assistantReady() ? "Aller à une page, ouvrir un compte, chercher une opération, ou poser ta question à l'assistant" : "Aller à une page, ouvrir un compte, chercher une opération"}>
@@ -135,5 +148,19 @@
   .sync:disabled { cursor: default; }
   .spin { animation: spin 900ms linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .close { display: none; margin-left: auto; padding: 4px; }
+  /* Narrow window: drawer over the page (opened by the ☰ button of the main page). */
+  @media (max-width: 1100px) {
+    .side {
+      position: fixed; left: 0; top: 0; bottom: 0; z-index: 35; width: min(280px, 86vw); height: 100dvh;
+      box-shadow: var(--shadow); transform: translateX(-105%); visibility: hidden;
+      transition: transform 180ms ease-out, visibility 0s linear 180ms;
+    }
+    .side.open { transform: none; visibility: visible; transition: transform 180ms ease-out; }
+    .close { display: inline-flex; }
+  }
+  /* Touch screen: entries tall enough for a finger. */
+  @media (pointer: coarse) { .sub, .item { padding-top: 10px; padding-bottom: 10px; } }
+  @media (prefers-reduced-motion: reduce) { .side, .side.open { transition: none; } }
   .version { font-size: 12px; color: var(--text-muted); padding: 8px 10px 0; }
 </style>

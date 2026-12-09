@@ -1026,7 +1026,7 @@
   .error { color: var(--bad); margin: 0; }
   .pos { color: var(--good); }
   .neg { color: var(--bad); }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 12px; }
   .kpi { gap: 2px; }
   .kpi b { font-size: 22px; font-variant-numeric: tabular-nums; }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1060,7 +1060,7 @@
   .drawer header { display: flex; justify-content: space-between; align-items: center; }
   .drawer h2 { font-size: 18px; margin: 0; }
   @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
-  .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 16px; }
+  .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px 16px; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .field > span { color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; }
   .wide { grid-column: 1 / -1; }

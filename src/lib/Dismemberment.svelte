@@ -122,4 +122,8 @@
   .note { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); line-height: 1.5; }
   .link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
   p.muted { margin: 0; line-height: 1.5; font-size: 12px; }
+  /* Narrow window (audit audit-ux-ecrans): one column. */
+  @media (max-width: 640px) {
+    .rates { grid-template-columns: 1fr; }
+  }
 </style>

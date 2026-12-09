@@ -232,7 +232,7 @@
 
 <style>
   .note { padding: 8px 10px; background: var(--surface-2); border-radius: 8px; margin: 0; }
-  .sim-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+  .sim-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 8px; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .kv { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
   .kv.sub { color: var(--text-secondary); font-size: 13px; }

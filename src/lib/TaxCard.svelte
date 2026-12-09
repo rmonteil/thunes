@@ -182,10 +182,10 @@
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); }
   .badge.ok { color: var(--pos, var(--text-primary)); }
-  .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 8px 0; }
+  .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; margin: 8px 0; }
   .figures > div { display: flex; flex-direction: column; gap: 2px; }
   .figures b { font-size: 20px; }
-  .notice { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
+  .notice { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; margin-top: 10px; }
   .notice .check, .notice .field-warn, .notice .muted, .notice .actions { grid-column: 1 / -1; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .field { display: flex; flex-direction: column; gap: 4px; }

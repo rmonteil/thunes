@@ -555,7 +555,7 @@
   @media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } }
 
   .settings { display: flex; flex-direction: column; gap: 14px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; }
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font-size: 13px; }
   .check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
