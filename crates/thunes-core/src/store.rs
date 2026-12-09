@@ -15,6 +15,7 @@ use crate::vault::{self, VaultPaths};
 
 mod bilan;
 mod crypto;
+mod conversations;
 mod custom;
 mod deposits;
 mod documents;
@@ -37,6 +38,7 @@ mod review;
 mod salary;
 mod securities;
 mod standing;
+pub use conversations::{CONVERSATION_MAX_BYTES, ChatTurn, Conversation, ConversationSummary};
 pub use crypto::{CryptoSave, PlatformInfo};
 pub use documents::{
     DOCUMENT_MAX_BYTES, DocKind, DocumentEdit, DocumentInfo, NewDocument, mime_for, safe_file_name,

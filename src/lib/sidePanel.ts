@@ -7,7 +7,8 @@
 // - a click on another row of the page closes the sheet on release, then
 //   that row's own click opens its sheet: switching sheets takes one click;
 // - something typed in the sheet and not saved: the sheet shakes instead
-//   of closing (drafts of multi-step entries are kept in the vault anyway).
+//   of closing (drafts of multi-step entries are kept in the vault anyway;
+//   a field marked `data-keep-draft` never holds the sheet open).
 // The same guard serves Escape through `sheetCanClose`.
 
 /** Layers above the page: a click inside them is never "beside" the sheet. */
@@ -68,7 +69,8 @@ export function sidePanel(node: HTMLElement, opts: Opts) {
     return true;
   };
   const focusin = (e: FocusEvent) => {
-    if (isField(e.target) && !baseline.has(e.target)) baseline.set(e.target, e.target.value);
+    // `data-keep-draft`: what is typed there is kept anyway (assistant question).
+    if (isField(e.target) && !e.target.closest("[data-keep-draft]") && !baseline.has(e.target)) baseline.set(e.target, e.target.value);
   };
   // Saving (a primary button, a form submitted) makes what was typed "saved".
   const rebase = () => setTimeout(() => { for (const el of baseline.keys()) baseline.set(el, el.value); }, 0);

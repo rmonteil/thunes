@@ -6,7 +6,7 @@
   import { go, nav, openBilan, openBudgetEditor, openCrypto, openTodo, openImport, openOperations } from "./nav.svelte";
   import { SECTIONS, SETTINGS } from "./pages";
   import { shortcut } from "./platform";
-  import { askAssistant, assistantReady, openAssistant } from "./assistant-state.svelte";
+  import { askAssistant, assistant, assistantReady, openAssistant, openConversation } from "./assistant-state.svelte";
 
   type Action = "discreet" | "add-account" | "add-property" | "sync" | "lock" | "theme-light" | "theme-dark" | "theme-auto";
   let {
@@ -56,7 +56,7 @@
 
   // Only once the user turned the assistant on (Réglages › Préférences otherwise).
   const ASSISTANT: Item[] = assistantReady()
-    ? [{ id: "a-assistant", group: "Actions", label: "Ouvrir l'assistant", hint: `${shortcut("Ctrl+J")} · poser une question sur mes finances, chat, IA`, run: () => openAssistant() }]
+    ? [{ id: "a-assistant", group: "Actions", label: "Ouvrir l'assistant", hint: `${shortcut("Ctrl+J")} · poser une question sur mes finances, chat, IA, historique des conversations`, run: () => openAssistant() }]
     : // Off: found only when searched, straight to its page (not the top of Préférences).
       [{ id: "a-assistant", group: "Actions", label: "Assistant IA : le découvrir et l'activer", hint: "facultatif · chat, IA, Claude, ChatGPT", run: () => go("assistant") }];
 
@@ -76,7 +76,17 @@
           nav.openAccountId = a.id;
         },
       }));
-    const all = [...PAGES, ...ACTIONS, ...ASSISTANT, ...accountItems];
+    // Past conversations with the assistant, found by their title.
+    const conversationItems: Item[] = assistantReady()
+      ? assistant.conversations.map((c) => ({
+          id: `conv-${c.id}`,
+          group: "Conversations",
+          label: c.title,
+          hint: "conversation avec l'assistant, historique",
+          run: () => openConversation(c.id),
+        }))
+      : [];
+    const all = [...PAGES, ...ACTIONS, ...ASSISTANT, ...accountItems, ...conversationItems];
     const words = q.split(/\s+/).filter(Boolean);
     // Title first: typing « Revenus du patrimoine » in full must open that
     // page, not another one whose keywords alone contain those words.

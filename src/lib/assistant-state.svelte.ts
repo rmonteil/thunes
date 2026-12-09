@@ -1,9 +1,18 @@
-// AI assistant: settings (read once after unlocking), the chat panel and
-// the current conversation. The conversation stays in memory only: it
-// is never written to disk and disappears on lock. A question leaves only
-// through `askAssistant`, called from a click or a key press of the user.
-import { scopeValue } from "./scope.svelte";
-import { assistantApi, errorMessage, isCloudEngine, type AssistantAnswer, type AssistantEngine, type AssistantSettings } from "./api";
+// AI assistant: settings (read once after unlocking), the chat panel, the
+// current conversation and the history. Conversations are kept in the vault
+// (encrypted, on this computer only) after each question, and forgotten from
+// memory on lock. A question leaves only through `askAssistant`, called from
+// a click or a key press of the user; the history never asks the AI anything.
+import { people, scope, scopeValue } from "./scope.svelte";
+import {
+  assistantApi,
+  errorMessage,
+  isCloudEngine,
+  type AssistantAnswer,
+  type AssistantConversationSummary,
+  type AssistantEngine,
+  type AssistantSettings,
+} from "./api";
 
 export interface ChatEntry {
   question: string;
@@ -11,6 +20,10 @@ export interface ChatEntry {
   error: string | null;
   /** Stopped by the user (« Arrêter »). */
   stopped?: boolean;
+  /** When it was asked (ISO). */
+  at?: string | null;
+  /** People of the filter when it was asked (« Léa »), null for the household. */
+  forWhom?: string | null;
 }
 
 export const assistant = $state<{
@@ -26,6 +39,16 @@ export const assistant = $state<{
   elapsed: number;
   /** An answer arrived while the panel was closed. */
   unread: boolean;
+  /** Conversation on screen in the history (null: not saved yet). */
+  conversationId: string | null;
+  /** Its title chosen by the user ("" = the first question). */
+  title: string;
+  /** History list (most recent first), loaded when the panel or the palette needs it. */
+  conversations: AssistantConversationSummary[];
+  /** The panel shows the history instead of the conversation. */
+  showHistory: boolean;
+  /** Last save of the conversation failed (too long…). */
+  saveError: string | null;
 }>({
   loaded: false,
   settings: null,
@@ -35,6 +58,11 @@ export const assistant = $state<{
   busy: false,
   elapsed: 0,
   unread: false,
+  conversationId: null,
+  title: "",
+  conversations: [],
+  showHistory: false,
+  saveError: null,
 });
 
 /** The assistant is turned on and ready (engine and model chosen). */
@@ -72,8 +100,13 @@ export async function askAssistant(text: string) {
       { role: "user" as const, content: c.question },
       { role: "assistant" as const, content: c.answer!.text },
     ]);
-  assistant.chat.push({ question: q, answer: null, error: null });
+  assistant.showHistory = false;
+  assistant.chat.push({ question: q, answer: null, error: null, at: new Date().toISOString(), forWhom: scopeNames() });
   const i = assistant.chat.length - 1;
+  // Kept at once: a question in progress is found in the history even if the app closes.
+  const id = (assistant.conversationId ??= newId());
+  const turns = assistant.chat;
+  saveConversation(id, turns);
   assistant.busy = true;
   assistant.elapsed = 0;
   const timer = setInterval(() => (assistant.elapsed += 1), 1000);
@@ -91,7 +124,93 @@ export async function askAssistant(text: string) {
   } finally {
     clearInterval(timer);
     assistant.busy = false;
+    saveConversation(id, turns);
   }
+}
+
+/** Names of the people of the filter on screen, null for the whole household. */
+export function scopeNames(): string | null {
+  const names = scope.persons.map((id) => people.list.find((p) => p.id === id)?.name).filter(Boolean);
+  return names.length ? names.join(", ") : null;
+}
+
+function newId(): string {
+  const c = globalThis.crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Writes the conversation in the vault (nothing is sent anywhere). */
+async function saveConversation(id: string, turns: ChatEntry[]) {
+  try {
+    await assistantApi.saveConversation({
+      id,
+      title: assistant.conversationId === id ? assistant.title : "",
+      created_at: "",
+      updated_at: "",
+      turns: turns.map((t) => ({ question: t.question, answer: t.answer, error: t.error, stopped: !!t.stopped, asked_at: t.at ?? null, for_whom: t.forWhom ?? null })),
+    });
+    if (assistant.conversationId === id) assistant.saveError = null;
+    await loadConversations();
+  } catch (e) {
+    if (assistant.conversationId === id) assistant.saveError = errorMessage(e);
+  }
+}
+
+/** Reads the history list (titles and dates). */
+export async function loadConversations() {
+  try {
+    assistant.conversations = (await assistantApi.conversations("")) ?? [];
+  } catch {
+    assistant.conversations = [];
+  }
+}
+
+/** « Nouvelle conversation »: the current one stays in the history. */
+export function newConversation() {
+  if (assistant.busy) return;
+  assistant.chat = [];
+  assistant.conversationId = null;
+  assistant.title = "";
+  assistant.saveError = null;
+  assistant.showHistory = false;
+}
+
+/** Reopens a conversation of the history (from the panel or the palette). */
+export async function openConversation(id: string) {
+  if (assistant.busy || !assistantReady()) return;
+  const c = await assistantApi.conversation(id);
+  if (!c) {
+    await loadConversations();
+    return;
+  }
+  // A question left without an answer (app closed meanwhile) reads as stopped.
+  assistant.chat = c.turns.map((t) => ({ question: t.question, answer: t.answer, error: t.error, stopped: t.stopped || (!t.answer && !t.error), at: t.asked_at ?? null, forWhom: t.for_whom ?? null }));
+  assistant.conversationId = c.id;
+  assistant.title = c.title;
+  assistant.saveError = null;
+  assistant.showHistory = false;
+  assistant.open = true;
+  assistant.unread = false;
+}
+
+export async function renameConversation(id: string, title: string) {
+  await assistantApi.renameConversation(id, title.trim());
+  if (assistant.conversationId === id) assistant.title = title.trim();
+  await loadConversations();
+}
+
+export async function deleteConversation(id: string) {
+  await assistantApi.deleteConversation(id);
+  if (assistant.conversationId === id && !assistant.busy) newConversation();
+  await loadConversations();
+}
+
+export async function clearConversations(): Promise<number> {
+  const n = await assistantApi.clearConversations();
+  if (!assistant.busy) newConversation();
+  await loadConversations();
+  return n;
 }
 
 /** Message of the core when the user stopped the question (assistant.rs, STOPPED). */
@@ -113,6 +232,7 @@ export async function loadAssistant() {
     assistant.settings = null;
   }
   assistant.loaded = true;
+  if (assistant.settings?.enabled) await loadConversations();
 }
 
 export async function saveAssistant(settings: AssistantSettings) {
@@ -128,6 +248,11 @@ export function resetAssistant() {
   assistant.open = false;
   assistant.draft = "";
   assistant.unread = false;
+  assistant.conversationId = null;
+  assistant.title = "";
+  assistant.conversations = [];
+  assistant.showHistory = false;
+  assistant.saveError = null;
 }
 
 /**

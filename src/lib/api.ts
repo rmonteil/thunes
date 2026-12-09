@@ -3144,6 +3144,38 @@ export interface AssistantTurn {
   content: string;
 }
 
+/** One question of a saved conversation and what came back. */
+export interface AssistantSavedTurn {
+  question: string;
+  answer: AssistantAnswer | null;
+  error: string | null;
+  stopped?: boolean;
+  /** When it was asked (ISO): the figures date from then. */
+  asked_at?: string | null;
+  /** People of the filter when it was asked, null for the whole household. */
+  for_whom?: string | null;
+}
+
+/** Conversation kept in the vault (history of the assistant). */
+export interface AssistantConversation {
+  id: string;
+  /** Empty: the first question is used. */
+  title: string;
+  created_at: string;
+  updated_at: string;
+  turns: AssistantSavedTurn[];
+}
+
+export interface AssistantConversationSummary {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  questions: number;
+  /** Search: the passage that matches. */
+  snippet: string;
+}
+
 export const assistantApi = {
   settings: () => invoke<AssistantSettings>("assistant_settings"),
   save: (settings: AssistantSettings) => invoke<void>("assistant_save", { settings }),
@@ -3151,6 +3183,13 @@ export const assistantApi = {
   ask: (question: string, history: AssistantTurn[], scope: Scope) => invoke<AssistantAnswer>("assistant_ask", { question, history, scope }),
   /** « Arrêter » button: stops the question in progress. */
   stop: () => invoke<void>("assistant_stop"),
+  /** History (encrypted in the vault): nothing here asks anything of the AI. */
+  conversations: (query = "") => invoke<AssistantConversationSummary[]>("assistant_conversations", { query }),
+  conversation: (id: string) => invoke<AssistantConversation | null>("assistant_conversation", { id }),
+  saveConversation: (conversation: AssistantConversation) => invoke<AssistantConversation>("assistant_save_conversation", { conversation }),
+  renameConversation: (id: string, title: string) => invoke<void>("assistant_rename_conversation", { id, title }),
+  deleteConversation: (id: string) => invoke<void>("assistant_delete_conversation", { id }),
+  clearConversations: () => invoke<number>("assistant_clear_conversations"),
   /** Checks the installation and the connection, without asking the model anything. */
   accounts: () => invoke<AssistantAccount[]>("assistant_accounts"),
   /** "Tester" button: a tiny question, with no data at all. */

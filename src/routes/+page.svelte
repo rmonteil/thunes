@@ -373,7 +373,8 @@
         back();
       } else if (e.key === "Escape" && !palette && !addMenu) {
         if (menuOpen) menuOpen = false;
-        else if (assistant.open && (e.target as HTMLElement | null)?.closest?.(".assistant-panel")) assistant.open = false;
+        // The assistant slides over everything else (sheets included): it closes first.
+        else if (assistant.open && assistantReady()) assistant.open = false;
         else if (nav.gapsOpen) nav.gapsOpen = false;
         else if (form) form = null;
         else if (propertyForm) propertyForm = null;
@@ -432,7 +433,7 @@
 {:else if !status.unlocked}
   <Unlock {status} onUnlocked={afterUnlock} />
 {:else}
-  <div class="app" class:with-assistant={assistant.open && assistantReady()}>
+  <div class="app">
     <Sidebar
       open={menuOpen}
       onClose={() => (menuOpen = false)}
@@ -649,17 +650,15 @@
 <style>
   /* minmax(0, 1fr): a wide table scrolls inside its card instead of widening the whole page. */
   .app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
-  .app.with-assistant { grid-template-columns: 236px minmax(0, 1fr) min(420px, 38vw); }
   .menu-btn { display: none; padding: 6px; flex: none; margin: -2px 0 0 -6px; }
   .menu-veil { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 34; }
   /* Large screens: the content stays at a readable width, centred. */
   @media (min-width: 1800px) {
     main { max-width: 1600px; margin-inline: auto; }
   }
-  /* Tablet and small windows: the menu becomes a drawer opened by the ☰ button,
-     the assistant a panel over the page. */
+  /* Tablet and small windows: the menu becomes a drawer opened by the ☰ button. */
   @media (max-width: 1100px) {
-    .app, .app.with-assistant { grid-template-columns: minmax(0, 1fr); }
+    .app { grid-template-columns: minmax(0, 1fr); }
     .menu-btn { display: inline-flex; }
     main { padding: 20px 20px 40px; }
   }

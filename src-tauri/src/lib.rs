@@ -1046,6 +1046,12 @@ pub fn run() {
             assistant::assistant_accounts,
             assistant::assistant_test,
             assistant::assistant_stop,
+            drafts::assistant_conversations,
+            drafts::assistant_conversation,
+            drafts::assistant_save_conversation,
+            drafts::assistant_rename_conversation,
+            drafts::assistant_delete_conversation,
+            drafts::assistant_clear_conversations,
         ])
         .build(tauri::generate_context!())
         .expect("error while launching Thunes")
