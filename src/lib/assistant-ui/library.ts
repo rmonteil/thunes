@@ -48,12 +48,16 @@ const SeriesDef = defineComponent({
 });
 
 export const metricsSchema = z.object({ items: z.array(MetricDef.ref) });
-export const chartSchema = z.object({
+const chartShape = {
   title: z.string(),
   labels: z.array(z.string()),
   series: z.array(SeriesDef.ref),
   unit,
-});
+};
+// One schema object per component: the library finds a component by its
+// schema, so two components sharing one would leave only the last one known.
+export const chartSchema = z.object(chartShape);
+export const lineChartSchema = z.object(chartShape);
 export const pieSchema = z.object({
   title: z.string(),
   labels: z.array(z.string()),
@@ -89,7 +93,7 @@ export const library = createLibrary({
     defineComponent({
       name: "LineChart",
       description: "Courbe : une évolution dans le temps (étiquettes = dates ou mois, dans l'ordre).",
-      props: chartSchema,
+      props: lineChartSchema,
       component: LineChart,
     }),
     SeriesDef,

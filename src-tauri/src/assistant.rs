@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State};
 use thunes_core::assistant::{self, EngineKind, Settings, calc, cloud, facts};
 use thunes_core::ledger::{Direction, Filter};
+use thunes_core::people::Scope;
 use thunes_core::{Error, Result};
 use thunes_sync::llm::{self, Engine, Found, Msg};
 
@@ -227,6 +228,26 @@ fn persons<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<Value> {
         .collect())
 }
 
+/// Tells the model which people the figures are about, when the screen is
+/// filtered on some of them (the tools then answer for them only).
+fn scope_note<R: tauri::Runtime>(app: &AppHandle<R>, scope: &Scope) -> String {
+    if scope.persons.is_empty() {
+        return String::new();
+    }
+    let names: Vec<String> = crate::people::list_persons(app.state::<AppState>())
+        .map(|list| {
+            list.into_iter()
+                .filter(|p| scope.persons.contains(&p.id))
+                .map(|p| p.name)
+                .collect()
+        })
+        .unwrap_or_default();
+    if names.is_empty() {
+        return String::new();
+    }
+    assistant::scope_note(&names)
+}
+
 /// Removes from an object the keys too heavy for the model.
 fn without(mut v: Value, keys: &[&str]) -> Value {
     if let Value::Object(o) = &mut v {
@@ -269,18 +290,21 @@ pub(crate) fn run_tool<R: tauri::Runtime>(
     app: &AppHandle<R>,
     name: &str,
     args: &Value,
+    scope: &Scope,
 ) -> Result<Value> {
     let st = || app.state::<AppState>();
+    // The person filter shown on screen: the tools answer for it, like the pages.
+    let sc = || Some(scope.clone());
     match name {
         "patrimoine" => {
-            let d = to_value(crate::get_dashboard(st(), None))?;
+            let d = to_value(crate::get_dashboard(st(), sc()))?;
             let history = monthly(d.get("history"));
             let mut d = without(d, &["history"]);
             d["evolution_par_mois"] = history;
             d["personnes"] = persons(app)?;
             Ok(d)
         }
-        "budget" => to_value(crate::finance::finance_indicators(st(), None)),
+        "budget" => to_value(crate::finance::finance_indicators(st(), sc())),
         "operations" => {
             let direction = match text_arg(args, "sens").as_str() {
                 "credits" => Direction::Credits,
@@ -303,17 +327,17 @@ pub(crate) fn run_tool<R: tauri::Runtime>(
             };
             to_value(crate::operations::operations_overview(
                 st(),
-                None,
+                sc(),
                 Some(filter),
             ))
         }
         "impot" => Ok(json!({
             "avis_d_impot": to_value(crate::salary::tax_notice(st()))?,
-            "estimation": to_value(crate::salary::household_tax_estimate(st(), None))?,
+            "estimation": to_value(crate::salary::household_tax_estimate(st(), sc()))?,
         })),
-        "conseil_per" => to_value(crate::salary::per_verdict(st(), None)),
+        "conseil_per" => to_value(crate::salary::per_verdict(st(), sc())),
         "salaire" => {
-            let v = to_value(crate::salary::salary_overview(st(), None))?;
+            let v = to_value(crate::salary::salary_overview(st(), sc()))?;
             let n = v
                 .get("payslips")
                 .and_then(Value::as_array)
@@ -322,10 +346,10 @@ pub(crate) fn run_tool<R: tauri::Runtime>(
             v["nombre_de_bulletins"] = json!(n);
             Ok(v)
         }
-        "revenus_patrimoine" => to_value(crate::passive::passive_income(st(), None)),
-        "projets" => to_value(crate::projects::projects_overview(st(), None)),
-        "retraite" => to_value(crate::retirement::retirement_overview(st(), None)),
-        "bourse" => to_value(crate::securities::portfolio_allocation(st(), None)),
+        "revenus_patrimoine" => to_value(crate::passive::passive_income(st(), sc())),
+        "projets" => to_value(crate::projects::projects_overview(st(), sc())),
+        "retraite" => to_value(crate::retirement::retirement_overview(st(), sc())),
+        "bourse" => to_value(crate::securities::portfolio_allocation(st(), sc())),
         "crypto" => Ok(without(
             to_value(crate::crypto::crypto_view(st()))?,
             &["txs"],
@@ -392,7 +416,13 @@ fn checked(text: &str, ui: Option<&str>) -> String {
 
 /// Asks the assistant a question.
 #[tauri::command]
-pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>) -> Result<Answer> {
+pub async fn assistant_ask(
+    app: AppHandle,
+    question: String,
+    history: Vec<Turn>,
+    scope: Option<Scope>,
+) -> Result<Answer> {
+    let scope = scope.unwrap_or_default();
     let settings = load(&app.state::<AppState>())?;
     if !settings.enabled {
         return Err(Error::Invalid(
@@ -412,7 +442,7 @@ pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>)
                 "le mode discret est activé : Thunes n'envoie aucun chiffre à Claude ou ChatGPT. Coupe-le (l'œil en haut à droite, ou Ctrl+Maj+M) pour poser ta question.".into(),
             ));
         }
-        return ask_cloud(&app, &settings, question, history).await;
+        return ask_cloud(&app, &settings, question, history, scope).await;
     }
     let question_no = question_started();
     let engine = Engine {
@@ -424,7 +454,11 @@ pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>)
 
     let mut messages = vec![Msg::new(
         "system",
-        assistant::system_prompt(Local::now().date_naive()),
+        format!(
+            "{}{}",
+            assistant::system_prompt(Local::now().date_naive()),
+            scope_note(&app, &scope)
+        ),
     )];
     let skip = history.len().saturating_sub(HISTORY_TURNS);
     for t in history.into_iter().skip(skip) {
@@ -458,7 +492,7 @@ pub async fn assistant_ask(app: AppHandle, question: String, history: Vec<Turn>)
             let out = match cache.get(&key) {
                 Some(s) => s.clone(),
                 None => {
-                    let value = match run_tool(&app, &call.name, &call.arguments) {
+                    let value = match run_tool(&app, &call.name, &call.arguments, &scope) {
                         Ok(v) => v,
                         Err(e) => json!({"erreur": e.to_string()}),
                     };
@@ -515,10 +549,15 @@ async fn ask_cloud<R: tauri::Runtime>(
     settings: &Settings,
     question: String,
     history: Vec<Turn>,
+    scope: Scope,
 ) -> Result<Answer> {
     let started = Instant::now();
     let question_no = question_started();
-    let system = cloud::system_prompt(Local::now().date_naive());
+    let system = format!(
+        "{}{}",
+        cloud::system_prompt(Local::now().date_naive()),
+        scope_note(app, &scope)
+    );
     let skip = history.len().saturating_sub(HISTORY_TURNS);
     let past: Vec<(String, String)> = history
         .into_iter()
@@ -554,8 +593,9 @@ async fn ask_cloud<R: tauri::Runtime>(
                 let mut results = Vec::new();
                 for c in &calls {
                     let value = if cloud::is_offered(&c.name) {
-                        let (a, name, args) = (app.clone(), c.name.clone(), c.arguments.clone());
-                        tauri::async_runtime::spawn_blocking(move || run_tool(&a, &name, &args))
+                        let (a, name, args, sc) =
+                            (app.clone(), c.name.clone(), c.arguments.clone(), scope.clone());
+                        tauri::async_runtime::spawn_blocking(move || run_tool(&a, &name, &args, &sc))
                             .await
                             .map_err(|e| Error::Invalid(e.to_string()))?
                             .unwrap_or_else(|e| json!({"erreur": e.to_string()}))
@@ -630,14 +670,14 @@ mod tests {
             } else {
                 json!({})
             };
-            let v = run_tool(app.handle(), t.name, &args)
+            let v = run_tool(app.handle(), t.name, &args, &Scope::default())
                 .unwrap_or_else(|e| panic!("{} : {e}", t.name));
             let s = assistant::fit(&v, TOOL_CHARS);
             assert!(s.chars().count() <= TOOL_CHARS + 30, "{} too long", t.name);
             assert!(!s.contains("_cents"), "{}: cents not converted", t.name);
         }
         let dash = assistant::compact(
-            &run_tool(app.handle(), "patrimoine", &json!({})).unwrap(),
+            &run_tool(app.handle(), "patrimoine", &json!({}), &Scope::default()).unwrap(),
             30,
         );
         assert_eq!(dash["total_eur"], json!(12_345.67));
@@ -645,10 +685,11 @@ mod tests {
             app.handle(),
             "calculer",
             &json!({"expression": "(1250.40 + 980) / 2"}),
+            &Scope::default(),
         )
         .unwrap();
         assert_eq!(calc["resultat"], json!(1115.2));
-        assert!(run_tool(app.handle(), "inconnu", &json!({})).unwrap()["erreur"].is_string());
+        assert!(run_tool(app.handle(), "inconnu", &json!({}), &Scope::default()).unwrap()["erreur"].is_string());
     }
 
     /// No request to an AI goes out on its own: the only call to the model
@@ -814,6 +855,7 @@ mod tests {
             &settings,
             "Combien vaut mon patrimoine ?".into(),
             vec![],
+            Scope::default(),
         ))
         .unwrap();
         assert_eq!(a.text, "Ton patrimoine vaut 12 345,67 €.");
@@ -849,7 +891,7 @@ mod tests {
         let store = Store::open(&paths, "demo1234").unwrap();
         let app = app_with(paths, store);
         for t in assistant::TOOLS {
-            let v = run_tool(app.handle(), t.name, &json!({"expression": "1+1"})).unwrap();
+            let v = run_tool(app.handle(), t.name, &json!({"expression": "1+1"}), &Scope::default()).unwrap();
             let full = assistant::compact(&v, 1000).to_string().chars().count();
             let s = assistant::fit(&v, TOOL_CHARS);
             if let Value::Object(o) = assistant::compact(&v, 1000) {

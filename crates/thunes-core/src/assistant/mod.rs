@@ -211,6 +211,16 @@ pub const TOOLS: &[Tool] = &[
     },
 ];
 
+/// Added to the instructions when the screen is filtered on some people: the
+/// tools only return their share, and the answer must say who it is about.
+pub fn scope_note(names: &[String]) -> String {
+    format!(
+        "\n\nFiltre affiché à l'écran : {}. Les outils ne renvoient que la part de {} (revenus qu'elles gagnent, leur part des comptes communs), pas tout le foyer. Précise-le dans ta réponse.",
+        names.join(", "),
+        if names.len() > 1 { "ces personnes" } else { "cette personne" }
+    )
+}
+
 pub fn tool(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|t| t.name == name)
 }

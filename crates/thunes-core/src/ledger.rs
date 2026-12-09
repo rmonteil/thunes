@@ -366,6 +366,10 @@ pub struct Overview {
     /// Money put in by household members (« VIREMENT DE LEA » on the joint
     /// account): not income, but it does fund the spending. Not in `income_cents`.
     pub contributions_cents: Cents,
+    /// Part of `contributions_cents` sent by a selected person (or anyone, for
+    /// the whole household): their own money coming from an account Thunes
+    /// does not follow, not something the others brought in.
+    pub from_untracked_cents: Cents,
     /// `contributions_cents` plus the scope share of the transfers between accounts
     /// held differently (from one's own account to a joint one, half of it
     /// now belongs to the other holder): what the other people brought in
@@ -804,6 +808,12 @@ pub fn overview(
                 let v = part(r, a, &c);
                 o.contributions_cents += v;
                 o.co_holders_cents += v;
+                let from = contributions.get(&r.id).copied();
+                if at.is_some_and(|at| {
+                    at.scope.is_empty() || from.is_some_and(|p| at.scope.contains(&p))
+                }) {
+                    o.from_untracked_cents += v;
+                }
                 months
                     .entry(month_key(r.date))
                     .or_insert_with(|| MonthStat {
@@ -817,6 +827,25 @@ pub fn overview(
                 continue;
             }
             let (inc, exp, sav) = flows(&c, part(r, a, &c));
+            // Income given to its earner on a shared account: the balance still
+            // moves by the account share, the gap goes between co-holders
+            // (half of Léa's salary on the joint account is Robin's money,
+            // without being his income).
+            if a > 0 && matches!(c, OpCategory::Income(_)) {
+                let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
+                let share = if w >= 1.0 { a } else { (a as f64 * w).round() as Cents };
+                let gap = share - inc;
+                if gap != 0 {
+                    o.co_holders_cents += gap;
+                    months
+                        .entry(month_key(r.date))
+                        .or_insert_with(|| MonthStat {
+                            month: month_key(r.date),
+                            ..Default::default()
+                        })
+                        .co_holders_cents += gap;
+                }
+            }
             if inc > 0 && !matches!(c, OpCategory::Unknown) {
                 let who = at.and_then(|at| at.earner(r));
                 *by_person.entry((who, category_key(&c))).or_default() += inc;
@@ -1311,8 +1340,14 @@ mod tests {
         assert_eq!(o.contributions_cents, 400_00);
         assert_eq!(o.unknown_income_cents, 0);
         // Robin sent 1 000 € to the joint account, half of which is now Léa's;
-        // she put in 800 €, half of which is Robin's: −500 + 400 = −100.
-        assert_eq!(o.co_holders_cents, -100_00);
+        // she put in 800 €, half of which is Robin's: −500 + 400 = −100;
+        // and half of her salary, paid into the joint account, is his money
+        // without being his income: +1 250.
+        assert_eq!(o.co_holders_cents, 1_150_00);
+        assert_eq!(o.from_untracked_cents, 0);
+        // His savings are what his share of the accounts gained: his account
+        // +2 000, half of the joint one +1 550.
+        assert_eq!(o.income_cents + o.co_holders_cents - o.expense_cents, 3_550_00);
         assert_eq!(
             o.income_by_person,
             vec![PersonIncome {
@@ -1325,12 +1360,17 @@ mod tests {
         let (rows, w, f) = couple(&[2]);
         let o = overview(&rows, &[], &w, &f);
         assert_eq!(o.income_cents, 2_500_00);
+        // Her own transfer, from her untracked account: half of it on the joint.
+        assert_eq!(o.from_untracked_cents, 400_00);
+        // Her share of the joint account gained 1 550 €.
+        assert_eq!(o.income_cents + o.co_holders_cents - o.expense_cents, 1_550_00);
         // The whole household: both salaries, attributed; the contribution apart.
         let (rows, w, f) = couple(&[]);
         let o = overview(&rows, &[], &w, &f);
         assert_eq!(o.income_cents, 5_500_00);
         assert_eq!(o.contributions_cents, 800_00);
         assert_eq!(o.co_holders_cents, 800_00);
+        assert_eq!(o.from_untracked_cents, 800_00);
         let by: Vec<(Option<i64>, Cents)> = o
             .income_by_person
             .iter()

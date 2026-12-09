@@ -8,8 +8,8 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { assistantApi, errorMessage, isCloudEngine, type AssistantAccount, type AssistantEngine, type AssistantFound, type AssistantSettings } from "./api";
   import Help from "./Help.svelte";
-  import { ASSISTANT_ACCOUNT_HELP, ASSISTANT_LOCAL_HELP, ASSISTANT_MODEL_HELP } from "./help";
-  import { assistant, CLOUD_MODELS, openAssistant, saveAssistant, SUGGESTED_MODELS } from "./assistant-state.svelte";
+  import { ASSISTANT_ACCOUNT_HELP, ASSISTANT_LOCAL_HELP } from "./help";
+  import { assistant, openAssistant, saveAssistant, SUGGESTED_MODELS } from "./assistant-state.svelte";
   import { SOURCES } from "./sources";
   import { os, shortcut, terminalHint } from "./platform";
 
@@ -54,7 +54,6 @@
   let accounts = $state<AssistantAccount[] | null>(null);
   let checking = $state(false);
   let consent = $state(false);
-  let cloudModel = $state("");
   let testing = $state<AssistantEngine | "">("");
   let tested = $state<Record<string, { ok: boolean; text: string }>>({});
 
@@ -77,7 +76,7 @@
   async function chooseCloud(kind: AssistantEngine) {
     setupError = "";
     try {
-      await saveAssistant({ enabled: true, engine: kind, url: settings?.url ?? "", model: cloudModel.trim() });
+      await saveAssistant({ enabled: true, engine: kind, url: settings?.url ?? "", model: "" });
       openAssistant();
     } catch (e) {
       setupError = errorMessage(e);
@@ -88,7 +87,7 @@
   async function testCloud(kind: AssistantEngine) {
     testing = kind;
     try {
-      const r = await assistantApi.test(kind, cloudModel.trim());
+      const r = await assistantApi.test(kind, "");
       tested[kind] = { ok: true, text: `Ça marche : réponse reçue en ${r.seconds.toLocaleString("fr-FR")} s.` };
     } catch (e) {
       tested[kind] = { ok: false, text: errorMessage(e) };
@@ -203,7 +202,7 @@
         la fenêtre qui s'ouvre à droite, depuis n'importe quelle page : bouton « Assistant » en haut, {shortcut("Ctrl+J")}, ou en tapant ta question dans
         la recherche ({shortcut("Ctrl+K")}).
       </p>
-      <p><button class="btn primary" onclick={() => openAssistant()}>Ouvrir l'assistant</button></p>
+      {#if !assistant.open}<p><button class="btn primary" onclick={() => openAssistant()}>Ouvrir l'assistant</button></p>{/if}
     </section>
   {/if}
   <section class="card">
@@ -219,18 +218,6 @@
     {:else if accounts}
       <label class="consent small"><input type="checkbox" bind:checked={consent} />
         J'ai compris que mes questions et les chiffres lus pour y répondre partent chez le fournisseur choisi.</label>
-      <details class="custom">
-        <summary class="small">Choisir un autre modèle (facultatif)</summary>
-        <label class="model small">Modèle <Help entry={ASSISTANT_MODEL_HELP} />
-          <input class="input" bind:value={cloudModel} placeholder="celui de ton compte" maxlength="60" /></label>
-        <p class="muted small">
-          Pour Claude : {CLOUD_MODELS.claude_code?.filter((m) => m.id).map((m) => m.id).join(", ")}
-          (<button class="link" onclick={() => openUrl(SOURCES["claude_code_models"].url)}>liste officielle</button>) ;
-          pour ChatGPT : {CLOUD_MODELS.codex?.filter((m) => m.id).map((m) => m.id).join(", ")}
-          (<button class="link" onclick={() => openUrl(SOURCES["codex_models"].url)}>liste officielle</button>).
-          Tu pourras aussi en changer dans la fenêtre de l'assistant.
-        </p>
-      </details>
       {#each accounts as a (a.kind)}
         {@const P = PROVIDERS[a.kind]}
         <div class="engine">
@@ -369,8 +356,6 @@
   h4 { margin: 14px 0 6px; }
   .notice { background: var(--surface-2); border-left: 3px solid var(--warning, #c98a00); padding: 6px 10px; border-radius: 4px; margin: 0 0 8px; }
   .consent { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0; }
-  .model { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
-  .model .input { max-width: 200px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 0; }
   .engine { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
   .models, .suggest { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }

@@ -57,7 +57,8 @@
   // Only once the user turned the assistant on (Réglages › Préférences otherwise).
   const ASSISTANT: Item[] = assistantReady()
     ? [{ id: "a-assistant", group: "Actions", label: "Ouvrir l'assistant", hint: `${shortcut("Ctrl+J")} · poser une question sur mes finances, chat, IA`, run: () => openAssistant() }]
-    : [];
+    : // Off: found only when searched, straight to its page (not the top of Préférences).
+      [{ id: "a-assistant", group: "Actions", label: "Assistant IA : le découvrir et l'activer", hint: "facultatif · chat, IA, Claude, ChatGPT", run: () => go("assistant") }];
 
   const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 

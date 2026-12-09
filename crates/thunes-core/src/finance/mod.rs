@@ -586,6 +586,10 @@ pub struct SavingsRate {
     pub rate: Option<f64>,
     pub monthly_cents: Cents,
     pub income_monthly_cents: Cents,
+    /// Money put in each month by other household members (or from one's
+    /// untracked accounts): part of the resources the rate is measured on.
+    #[serde(default)]
+    pub contributions_monthly_cents: Cents,
     pub source: Source,
     /// Number of months the measurement covers.
     pub months: u32,
@@ -607,7 +611,9 @@ pub struct ExpenseBasis {
 pub const MIN_REAL_MONTHS: usize = 3;
 
 fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> SavingsRate {
-    if spending.months.len() >= MIN_REAL_MONTHS && spending.avg_income_cents > 0 {
+    if spending.months.len() >= MIN_REAL_MONTHS
+        && spending.avg_income_cents + spending.avg_co_holders_cents.max(0) > 0
+    {
         // Loan payments are expenses in the statements; yet their "principal"
         // part builds wealth (the debt goes down): add it back.
         let paid = spending
@@ -619,11 +625,18 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
         let monthly = spending.avg_income_cents + spending.avg_co_holders_cents
             - spending.avg_expense_cents
             + principal;
+        // Rate on the resources: income plus what the others put in (otherwise
+        // a partner paid on an untracked account would « save » over 100 %).
+        let contributions = spending.avg_co_holders_cents.max(0);
         return SavingsRate {
             loan_principal_cents: principal,
-            rate: ratio(monthly as f64, spending.avg_income_cents as f64),
+            rate: ratio(
+                monthly as f64,
+                (spending.avg_income_cents + contributions) as f64,
+            ),
             monthly_cents: monthly,
             income_monthly_cents: spending.avg_income_cents,
+            contributions_monthly_cents: contributions,
             source: Source::Operations,
             months: spending.months.len() as u32,
         };
@@ -641,6 +654,7 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
             rate: measured.rate,
             monthly_cents: avg,
             income_monthly_cents: budget.income_monthly_cents,
+            contributions_monthly_cents: 0,
             source: Source::NetWorth,
             months: measured.months_known,
             loan_principal_cents: budget.loan_principal_monthly_cents,
@@ -651,6 +665,7 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
             rate: budget.savings_rate,
             monthly_cents: budget.savings_capacity_monthly_cents,
             income_monthly_cents: budget.income_monthly_cents,
+            contributions_monthly_cents: 0,
             source: Source::Budget,
             months: 0,
             loan_principal_cents: budget.loan_principal_monthly_cents,
@@ -660,6 +675,7 @@ fn savings_rate(budget: &Budget, measured: &Measured, spending: &Spending) -> Sa
         rate: None,
         monthly_cents: 0,
         income_monthly_cents: 0,
+        contributions_monthly_cents: 0,
         source: Source::Unavailable,
         months: 0,
         loan_principal_cents: 0,
@@ -807,6 +823,7 @@ fn household_factor(inp: &Inputs) -> f64 {
         inp.profile
             .incomes
             .iter()
+            .filter(|l| !inp.profile.in_payslips(l))
             .filter_map(|l| {
                 l.person_id
                     .filter(|p| pred(*p))
@@ -840,7 +857,7 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
     let hh = household_factor(inp);
     let mut by_income: BTreeMap<IncomeKind, f64> = BTreeMap::new();
     let (mut recurring, mut variable, mut passive) = (0.0, 0.0, 0.0);
-    for l in &inp.profile.incomes {
+    for l in inp.profile.incomes.iter().filter(|l| !inp.profile.in_payslips(l)) {
         let m = l.frequency.monthly(l.amount_cents) * line_factor(l.person_id, inp, hh);
         *by_income.entry(l.kind).or_default() += m;
         if l.kind.is_recurring() {

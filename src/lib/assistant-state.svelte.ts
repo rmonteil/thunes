@@ -2,6 +2,7 @@
 // the current conversation. The conversation stays in memory only: it
 // is never written to disk and disappears on lock. A question leaves only
 // through `askAssistant`, called from a click or a key press of the user.
+import { scopeValue } from "./scope.svelte";
 import { assistantApi, errorMessage, isCloudEngine, type AssistantAnswer, type AssistantEngine, type AssistantSettings } from "./api";
 
 export interface ChatEntry {
@@ -77,7 +78,8 @@ export async function askAssistant(text: string) {
   assistant.elapsed = 0;
   const timer = setInterval(() => (assistant.elapsed += 1), 1000);
   try {
-    const answer = await assistantApi.ask(q, history);
+    // The person filter on screen: the answer is about the same people as the page.
+    const answer = await assistantApi.ask(q, history, scopeValue());
     if (assistant.chat[i]) assistant.chat[i].answer = answer;
     if (!assistant.open) assistant.unread = true;
   } catch (e) {
@@ -137,7 +139,7 @@ export const CLOUD_MODELS: Partial<Record<AssistantEngine, { id: string; label: 
   claude_code: [
     { id: "", label: "Par défaut (conseillé)" },
     { id: "sonnet", label: "Sonnet : rapide, pour les questions courantes" },
-    { id: "opus", label: "Opus : le plus poussé, un peu plus lent" },
+    { id: "opus", label: "Opus : très poussé (celui par défaut des abonnements), un peu plus lent" },
     { id: "haiku", label: "Haiku : le plus rapide, plus simple" },
   ],
   codex: [

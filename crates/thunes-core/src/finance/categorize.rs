@@ -1004,6 +1004,9 @@ pub fn spending_with(
             && o.amount_cents > 0
         {
             amount = o.amount_cents as f64 * at.income_weight(&o.full_label(), o.account_id, w);
+            // The account share still belongs to the selection: the gap goes
+            // between co-holders, as in ledger::overview.
+            co_holders += o.amount_cents as f64 * w - amount;
         }
         let entry = by_month.entry(month_key(o.date)).or_default();
         // A household member's transfer (« VIREMENT DE LEA »): neither income nor spending.

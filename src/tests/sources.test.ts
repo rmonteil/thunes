@@ -37,6 +37,11 @@ type Entry = { text?: unknown; example?: unknown; where?: unknown; source?: Sour
 const entries: [string, Entry][] = [];
 for (const [name, value] of Object.entries(HELP)) {
   if (!value || typeof value !== "object") continue;
+  // A help entry exported on its own (ASSISTANT_MODEL_HELP…).
+  if (typeof (value as Entry).text === "string") {
+    entries.push([name, value as Entry]);
+    continue;
+  }
   for (const [key, e] of Object.entries(value as Record<string, unknown>)) {
     if (e && typeof e === "object" && typeof (e as Entry).text === "string") entries.push([`${name}.${key}`, e as Entry]);
   }

@@ -247,7 +247,11 @@ fn totals(m: &MonthStat) -> Totals {
         co_holders_cents: m.co_holders_cents,
         placed_cents: m.savings_cents,
         left_cents: left,
-        rate: (m.income_cents > 0).then(|| left as f64 / m.income_cents as f64),
+        // On the resources of the month: income plus contributions received.
+        rate: {
+            let base = m.income_cents + m.co_holders_cents.max(0);
+            (base > 0).then(|| left as f64 / base as f64)
+        },
     }
 }
 
@@ -719,8 +723,13 @@ fn highlights(r: &Recap, from: NaiveDate) -> Vec<String> {
         ));
         if c.income_cents > 0 {
             if c.left_cents >= 0 {
+                let contributions = if c.co_holders_cents > 0 {
+                    format!(" et {} d'apports", euros(c.co_holders_cents))
+                } else {
+                    String::new()
+                };
                 out.push(format!(
-                    "Il te reste {} sur {} de revenus{}.",
+                    "Il te reste {} sur {} de revenus{contributions}{}.",
                     euros(c.left_cents),
                     euros(c.income_cents),
                     c.rate

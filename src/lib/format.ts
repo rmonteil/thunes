@@ -97,8 +97,12 @@ export const decimalField = (x: number, digits = 2) =>
   (+x.toFixed(digits)).toLocaleString("fr-FR", { maximumFractionDigits: digits });
 
 /** Displays an amount in an input field: "3 300" or "3 300,50". */
-export const amountField = (cents: number) =>
-  (Math.round(cents) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+export const amountField = (cents: number) => {
+  const c = Math.round(cents);
+  // Whole euros without decimals, otherwise always two (« 509,40 », not « 509,4 »).
+  const digits = c % 100 === 0 ? 0 : 2;
+  return (c / 100).toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: 2 });
+};
 
 export const KIND_LABELS: Record<AccountKind, string> = {
   compte_courant: "Compte courant",
