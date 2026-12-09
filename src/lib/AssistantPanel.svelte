@@ -1,22 +1,24 @@
 <script lang="ts">
   import { sidePanel } from "./sidePanel";
-  // Assistant chat, in a panel on the right that stays open from one page to
-  // the next (shown only once the assistant is turned on). Nothing leaves
-  // without a click or Entrée: examples and the palette only fill the field.
+  // Assistant chat, in a panel that slides over the page on the right (the
+  // page underneath does not move), like the account sheets: a click beside
+  // it or Échap closes it, full screen on a phone. Shown only once the
+  // assistant is turned on. Nothing leaves without a click or Entrée:
+  // examples, the palette and the history only fill the field or reopen.
   import { tick } from "svelte";
   import { assistantApi, isCloudEngine, type AssistantFound, type AssistantSource } from "./api";
   import AnswerUi from "./assistant-ui/AnswerUi.svelte";
+  import AssistantHistory from "./AssistantHistory.svelte";
   import Help from "./Help.svelte";
+  import Icon from "./Icon.svelte";
   import { ASSISTANT_MODEL_HELP } from "./help";
-  import { assistant, askAssistant, CLOUD_MODELS, examplesFor, saveAssistant, stopAssistant } from "./assistant-state.svelte";
+  import { assistant, askAssistant, CLOUD_MODELS, examplesFor, newConversation, saveAssistant, stopAssistant } from "./assistant-state.svelte";
   import { discreet } from "./discreet.svelte";
   import { go, nav, type Tab, type View } from "./nav.svelte";
   import { shortcut } from "./platform";
   import { people, scope } from "./scope.svelte";
 
   let { onClose }: { onClose: () => void } = $props();
-  /** Narrow window: the panel covers the page, so a click beside it closes it (like the sheets). */
-  const overlaid = () => typeof matchMedia === "function" && matchMedia("(max-width: 1100px)").matches;
 
   const settings = $derived(assistant.settings);
   const cloud = $derived(isCloudEngine(settings?.engine));
@@ -64,8 +66,13 @@
   // Field ready to type in when the panel opens or a question is prefilled.
   $effect(() => {
     void assistant.draft;
-    if (assistant.open) tick().then(() => field?.focus());
+    if (assistant.open && !assistant.showHistory) tick().then(() => field?.focus());
   });
+
+  /** Title of the conversation on screen (its own name, or its first question). */
+  const title = $derived(
+    assistant.title || (assistant.conversationId ? assistant.conversations.find((c) => c.id === assistant.conversationId)?.title : "") || assistant.chat[0]?.question || "",
+  );
 
   function send() {
     if (blocked) return;
@@ -112,17 +119,33 @@
   const forWhom = $derived(scope.persons.map((id) => people.list.find((p) => p.id === id)?.name).filter(Boolean).join(", "));
 </script>
 
-<aside class="assistant-panel" aria-label="Assistant" use:sidePanel={{ onClose, active: overlaid }}>
+<aside class="assistant-panel" aria-label="Assistant" use:sidePanel={onClose}>
   <header>
-    <h2>Assistant</h2>
-    {#if cloud}<span class="muted small">· {provider.name}</span>{/if}
-    <span class="spacer"></span>
-    {#if assistant.chat.length}
-      <button class="btn small ghost" disabled={assistant.busy} onclick={() => (assistant.chat = [])} title="Effacer la conversation et repartir de zéro">Nouvelle conversation</button>
+    {#if assistant.showHistory}
+      <button class="icon" onclick={() => (assistant.showHistory = false)} title="Revenir à la conversation" aria-label="Revenir à la conversation"><Icon name="back" size={16} /></button>
+      <h2>Historique</h2>
+    {:else}
+      <h2>Assistant</h2>
+      {#if cloud}<span class="muted small">· {provider.name}</span>{/if}
     {/if}
-    <button class="btn small ghost close" onclick={onClose} title="Fermer ({shortcut('Ctrl+J')})" aria-label="Fermer l'assistant">×</button>
+    <span class="spacer"></span>
+    {#if !assistant.showHistory}
+      <button class="icon" onclick={() => (assistant.showHistory = true)} title="Historique des conversations" aria-label="Historique des conversations">
+        <Icon name="history" size={17} />
+      </button>
+    {/if}
+    {#if assistant.chat.length || assistant.showHistory}
+      <button class="icon" disabled={assistant.busy} onclick={newConversation} title={assistant.busy ? "Attends la fin de la réponse en cours" : "Nouvelle conversation (celle-ci reste dans l'historique)"} aria-label="Nouvelle conversation">
+        <Icon name="plus" size={17} />
+      </button>
+    {/if}
+    <button class="icon" onclick={onClose} title="Fermer ({shortcut('Ctrl+J')} ou Échap)" aria-label="Fermer l'assistant"><Icon name="close" size={17} /></button>
   </header>
 
+  {#if assistant.showHistory}
+    <AssistantHistory />
+  {:else}
+  {#if title}<p class="current small" title={title}>{title}</p>{/if}
   <div class="engine small">
     <label>
       <span class="muted">Modèle</span>
@@ -196,7 +219,8 @@
           : "Tout reste sur cet ordinateur. L'assistant lit tes chiffres, ne modifie rien."}
       </p>
     {/if}
-    <textarea bind:this={field} class="input" rows="3" placeholder="Pose ta question sur tes comptes… (Entrée pour envoyer)" bind:value={assistant.draft} onkeydown={onKey}
+    {#if assistant.saveError}<p class="warn tiny">Pas gardée dans l'historique : {assistant.saveError}</p>{/if}
+    <textarea data-keep-draft bind:this={field} class="input" rows="3" placeholder="Pose ta question sur tes comptes… (Entrée pour envoyer)" bind:value={assistant.draft} onkeydown={onKey}
       disabled={assistant.busy}></textarea>
     <div class="row">
       {#if assistant.busy}
@@ -206,21 +230,29 @@
       {/if}
     </div>
   </div>
+  {/if}
 </aside>
 
 <style>
+  /* Over the page, which keeps its width (it used to shift to make room). */
   .assistant-panel {
-    position: sticky; top: 0; height: 100vh; box-sizing: border-box; border-left: 1px solid var(--border);
+    position: fixed; right: 0; top: 0; bottom: 0; height: 100dvh; width: min(440px, 100vw); z-index: 30;
+    box-sizing: border-box; border-left: 1px solid var(--border); box-shadow: var(--shadow);
     background: var(--surface-1); display: flex; flex-direction: column; min-width: 0;
+    animation: slide 160ms ease-out;
   }
-  /* Narrow window: no room for a third column, the assistant slides over the page. */
-  @media (max-width: 1100px) {
-    .assistant-panel { position: fixed; right: 0; top: 0; bottom: 0; height: 100dvh; width: min(420px, 100vw); z-index: 30; box-shadow: var(--shadow); }
-  }
-  header { display: flex; align-items: center; gap: 6px; padding: 14px 14px 6px; }
-  h2 { font-size: 16px; margin: 0; }
+  @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .assistant-panel { animation: none; } }
+  /* Phone: full screen. */
+  @media (max-width: 640px) { .assistant-panel { border-left: none; } }
+  header { display: flex; align-items: center; gap: 2px; padding: 10px 8px 4px 14px; }
+  h2 { font-size: 16px; margin: 0 4px 0 0; }
   .spacer { flex: 1; }
-  .close { font-size: 18px; line-height: 1; padding: 2px 8px; }
+  .icon { border: 0; background: none; color: var(--text-secondary); padding: 7px; border-radius: 6px; cursor: pointer; display: inline-flex; }
+  .icon:hover:not(:disabled) { background: var(--surface-2); color: var(--text-primary); }
+  .icon:disabled { opacity: 0.4; cursor: not-allowed; }
+  @media (pointer: coarse) { .icon { padding: 11px; } }
+  .current { margin: 0 14px 6px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .engine { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; border-bottom: 1px solid var(--border); }
   .engine label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
   .engine select { flex: 1; min-width: 0; font-size: 13px; padding: 3px 6px; }

@@ -62,7 +62,76 @@ impl Volume {
 
 /// Fills a new vault with the demo household, dated around `today`.
 pub fn populate(s: &Store, today: NaiveDate) -> crate::Result<()> {
-    populate_with(s, today, Volume::DEMO)
+    populate_with(s, today, Volume::DEMO)?;
+    conversations(s)
+}
+
+/// Two past conversations with the assistant (shown only once it is turned on).
+fn conversations(s: &Store) -> crate::Result<()> {
+    use crate::store::{ChatTurn, Conversation};
+    let answer = |text: &str, tool: &str, label: &str, view: &str, tab: &str| {
+        serde_json::json!({
+            "text": text, "ui": null, "unverified": [], "no_data": false, "seconds": 9,
+            "sources": [{ "tool": tool, "label": label, "detail": null, "view": view, "tab": tab }],
+        })
+    };
+    let turn = |q: &str, a: serde_json::Value| ChatTurn {
+        question: q.into(),
+        answer: a,
+        error: None,
+        stopped: false,
+    };
+    for (id, title, turns) in [
+        (
+            "demo-epargne",
+            "",
+            vec![
+                turn(
+                    "Quel est mon taux d'épargne ?",
+                    answer(
+                        "Sur les 3 derniers mois, tu mets de côté environ 21 % de ce qui rentre sur tes comptes. C'est au-dessus de la moyenne des ménages français.",
+                        "budget",
+                        "Budget et indicateurs",
+                        "budget",
+                        "flux",
+                    ),
+                ),
+                turn(
+                    "Et qu'est-ce qui me coûte le plus chaque mois ?",
+                    answer(
+                        "Le logement arrive en tête (crédit et charges), puis les courses et les transports.",
+                        "operations",
+                        "Opérations",
+                        "budget",
+                        "operations",
+                    ),
+                ),
+            ],
+        ),
+        (
+            "demo-per",
+            "Verser sur le PER cette année",
+            vec![turn(
+                "Combien je peux encore verser sur mon PER, et qu'est-ce que ça me ferait économiser ?",
+                answer(
+                    "Il te reste de la marge sous ton plafond de déduction. Chaque euro versé baisse ton revenu imposable : l'économie dépend de ta tranche d'impôt, visible dans Mon impôt.",
+                    "conseil_per",
+                    "Plafond et intérêt du PER",
+                    "revenus",
+                    "impot",
+                ),
+            )],
+        ),
+    ] {
+        s.save_conversation(&Conversation {
+            id: id.into(),
+            title: title.into(),
+            created_at: String::new(),
+            updated_at: String::new(),
+            turns,
+        })?;
+    }
+    Ok(())
 }
 
 /// Like `populate`, with the desired volume.
