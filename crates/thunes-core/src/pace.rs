@@ -144,6 +144,7 @@ mod tests {
             splits: vec![],
             tags: vec![],
             native: None,
+            exceptional: false,
         }
     }
 

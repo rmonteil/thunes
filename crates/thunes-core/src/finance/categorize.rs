@@ -334,6 +334,10 @@ pub struct Operation {
     /// Share of a split transaction (set by `split::expand_splits`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<super::split::SplitInfo>,
+    /// Marked « exceptionnelle » (a one-off expense): still actual spending,
+    /// but left out of the usual averages (see [`crate::exceptional`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exceptional: bool,
 }
 
 impl Operation {
@@ -886,6 +890,9 @@ pub struct MonthFlows {
     /// Payments into investments detected by label.
     pub savings_cents: Cents,
     pub by_expense: Vec<KindAmount<ExpenseKind>>,
+    /// Expenses marked exceptional, left out of `expense_cents` and `by_expense`
+    /// (positive amount, see [`crate::exceptional`]).
+    pub exceptional_cents: Cents,
 }
 
 /// Frequent unrecognized label, to suggest a rule.
@@ -924,6 +931,9 @@ pub struct Spending {
     /// of transfers between accounts held differently, per month: counted in
     /// savings, never as income.
     pub avg_co_holders_cents: Cents,
+    /// Monthly average of the expenses marked exceptional, left out of
+    /// `avg_expense_cents` (positive amount).
+    pub avg_exceptional_cents: Cents,
 }
 
 fn month_key(d: NaiveDate) -> String {
@@ -973,7 +983,7 @@ pub fn spending_with(
     let owned: Vec<Operation> = ops.iter().map(|o| (*o).clone()).collect();
     let cat = Categorizer::new(rules).categorize(&owned);
 
-    let mut by_month: BTreeMap<String, (f64, f64, f64, BTreeMap<ExpenseKind, f64>)> =
+    let mut by_month: BTreeMap<String, (f64, f64, f64, BTreeMap<ExpenseKind, f64>, f64)> =
         BTreeMap::new();
     let mut by_income: BTreeMap<IncomeKind, f64> = BTreeMap::new();
     let mut unknown: HashMap<String, Unknown> = HashMap::new();
@@ -1017,6 +1027,14 @@ pub fn spending_with(
             && attribution.is_some_and(|at| at.named_in(&o.full_label()).is_some())
         {
             co_holders += amount;
+            continue;
+        }
+        // A one-off expense: actual spending, but not a usual month's.
+        if o.exceptional
+            && amount < 0.0
+            && matches!(c, OpCategory::Expense(_) | OpCategory::Unknown)
+        {
+            entry.4 -= amount;
             continue;
         }
         match *c {
@@ -1064,7 +1082,7 @@ pub fn spending_with(
     let mut avg_expense_by: BTreeMap<ExpenseKind, f64> = BTreeMap::new();
     let months: Vec<MonthFlows> = by_month
         .into_iter()
-        .map(|(month, (inc, exp, sav, by))| {
+        .map(|(month, (inc, exp, sav, by, exceptional))| {
             for (k, v) in &by {
                 *avg_expense_by.entry(*k).or_default() += v / n;
             }
@@ -1083,6 +1101,7 @@ pub fn spending_with(
                 expense_cents: exp.round() as Cents,
                 savings_cents: sav.round() as Cents,
                 by_expense,
+                exceptional_cents: exceptional.round() as Cents,
             }
         })
         .collect();
@@ -1138,6 +1157,9 @@ pub fn spending_with(
         avg_income_cents: (months.iter().map(|m| m.income_cents as f64).sum::<f64>() / n).round()
             as Cents,
         avg_expense_cents: (total_exp / n).round() as Cents,
+        avg_exceptional_cents: (months.iter().map(|m| m.exceptional_cents as f64).sum::<f64>()
+            / n)
+            .round() as Cents,
         months,
         avg_by_expense,
         avg_by_income,
@@ -1171,6 +1193,7 @@ mod tests {
             category: None,
             splits: vec![],
             split: None,
+            exceptional: false,
         }
     }
 

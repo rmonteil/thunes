@@ -491,6 +491,7 @@ pub fn forecast(
                 .iter()
                 .filter(|(o, c)| {
                     o.amount_cents < 0
+                        && !o.exceptional
                         && o.date > window_start
                         && o.date <= start
                         && matches!(c, OpCategory::Expense(_) | OpCategory::Unknown)
@@ -660,6 +661,7 @@ mod tests {
             category: None,
             splits: vec![],
             split: None,
+            exceptional: false,
         }
     }
     fn account() -> Account {
