@@ -108,7 +108,7 @@
   }
   function showRules() {
     rulesOpen = true;
-    setTimeout(() => rulesEl?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+    setTimeout(() => rulesEl?.scrollIntoView?.({ block: "start", behavior: "smooth" }), 50);
   }
   // Arriving via "Ouvrir mes règles" (Settings, help, palette): panel open.
   $effect(() => {
@@ -179,7 +179,7 @@
     minEuros = maxEuros = "";
     offset = 0;
     // Arrived with a search or a filter: show the results, not the "À revoir" box above.
-    setTimeout(() => filtersEl?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+    setTimeout(() => filtersEl?.scrollIntoView?.({ block: "start", behavior: "smooth" }), 50);
   });
 
   const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "Compte supprimé";
