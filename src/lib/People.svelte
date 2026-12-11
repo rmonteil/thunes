@@ -10,6 +10,7 @@
     type Union,
   } from "./api";
   import Avatar from "./Avatar.svelte";
+  import PhotoPicker, { type PhotoChange } from "./PhotoPicker.svelte";
   import Help from "./Help.svelte";
   import { PEOPLE_HELP } from "./help";
   import { DraftKeeper } from "./drafts.svelte";
@@ -18,7 +19,7 @@
   import { go, nav, openPerson } from "./nav.svelte";
   import { date, money0, parseDecimal, parseEuros, percent, shareOf, today } from "./format";
   import {
-    RELATION_LABELS, RIGHT_LABELS, ageOf, freeColor, loadPersons, people, personById, personColor, usufructRate,
+    RELATION_LABELS, RIGHT_LABELS, ageOf, freeColor, loadPersons, people, personById, personColor, setPhoto, usufructRate,
   } from "./scope.svelte";
 
   /** `personnes`: the household list (Settings); `transmission`: allowances and gifts. */
@@ -61,7 +62,7 @@
   let error = $state("");
   /** Reloads the estimate on death when a gift changes (tax lookback of prior gifts). */
 
-  let editing = $state<{ id: number | null; form: NewPerson; union: Union | ""; wasSpouse: boolean } | null>(null);
+  let editing = $state<{ id: number | null; form: NewPerson; union: Union | ""; wasSpouse: boolean; photo: PhotoChange } | null>(null);
   const UNIONS: Record<Union, string> = {
     marie_communaute: "Mariés sans contrat de mariage (communauté légale)",
     marie_separation: "Mariés avec séparation de biens",
@@ -181,6 +182,7 @@
       },
       union: "",
       wasSpouse: false,
+      photo: { kind: "keep" },
     };
   }
 
@@ -189,6 +191,7 @@
     editing = {
       union,
       wasSpouse: p.relation === "conjoint",
+      photo: { kind: "keep" },
       id: p.id,
       form: {
         name: p.name, relation: p.relation, birth_date: p.birth_date, color: p.color ?? personColor(p),
@@ -203,8 +206,17 @@
     error = "";
     try {
       const f = { ...editing.form, birth_date: editing.form.birth_date || null, death_date: editing.form.death_date || null };
-      if (editing.id === null) await api.createPerson(f);
-      else await api.updatePerson(editing.id, f);
+      const saved = editing.id === null ? await api.createPerson(f) : await api.updatePerson(editing.id, f);
+      // created: a failed photo must not create the person a second time on retry
+      editing.id = saved.id;
+      const photo = editing.photo;
+      if (photo.kind === "set") {
+        const pic = await api.setPersonPhoto(saved.id, photo.dataUrl);
+        setPhoto(saved.id, pic.data_url);
+      } else if (photo.kind === "remove") {
+        await api.deletePersonPhoto(saved.id);
+        setPhoto(saved.id, null);
+      }
       if (f.relation === "conjoint") await api.setCoupleUnion(editing.union || null);
       else if (editing.wasSpouse) await api.setCoupleUnion(null);
       editing = null;
@@ -653,6 +665,7 @@
   <div class="backdrop" use:backdrop={() => (editing = null)}>
     <form class="card modal" onsubmit={savePerson}>
       <h2>{editing.id === null ? (editing.form.in_household ? "Ajouter au foyer" : "Ajouter un proche") : editing.form.name}</h2>
+      <PhotoPicker personId={editing.id} name={editing.form.name} color={editing.form.color ?? "#888"} bind:change={editing.photo} />
       <div class="row">
         <label class="field"><span>Prénom</span>
           <!-- svelte-ignore a11y_autofocus -->
