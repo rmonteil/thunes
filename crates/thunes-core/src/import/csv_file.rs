@@ -476,7 +476,10 @@ fn parse_section(
         } else {
             // Intermediate balances we can't connect to the transactions
             // (value date, file order…): only the most recent one is kept.
-            let (_, (value, evidence)) = by_day.into_iter().next_back().expect("at least one balance");
+            let (_, (value, evidence)) = by_day
+                .into_iter()
+                .next_back()
+                .expect("at least one balance");
             let date = last_op.expect("at least one transaction");
             p.balances.push(StatedBalance {
                 date,
@@ -926,7 +929,10 @@ mod tests {
         );
 
         let savings = &all[1];
-        assert_eq!(savings.account_hint.as_deref(), Some("LIVRET A 00040222222"));
+        assert_eq!(
+            savings.account_hint.as_deref(),
+            Some("LIVRET A 00040222222")
+        );
         assert_eq!(
             savings
                 .operations

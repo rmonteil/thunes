@@ -30,6 +30,10 @@ pub struct InvoiceDraft {
     /// Franchise en base mention ("TVA non applicable, art. 293 B du CGI").
     #[serde(default)]
     pub vat_exempt_mention: bool,
+    /// SIRET numbers printed on the invoice (the issuer's, sometimes the
+    /// client's): used to file it under the right activity period.
+    #[serde(default)]
+    pub sirets: Vec<String>,
 }
 
 fn has(t: &str, words: &[&str]) -> bool {
@@ -61,6 +65,23 @@ pub fn parse(bytes: &[u8]) -> Result<InvoiceDraft> {
 /// Last amount of a line (the right-hand column of a totals table).
 fn last_amount(t: &str) -> Option<Cents> {
     find_amounts(t).last().map(|(_, c)| *c).filter(|c| *c > 0)
+}
+
+/// SIRET numbers of a line ("SIRET : 123 456 789 00012"), digits only, valid ones.
+fn sirets(raw: &str) -> Vec<String> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(r"(?i)siret\s*(?:n\s*[°º]\s*)?[:\-]?\s*((?:\d[ \.]?){13}\d)")
+            .expect("siret regex")
+    });
+    re.captures_iter(raw)
+        .map(|c| {
+            c[1].chars()
+                .filter(char::is_ascii_digit)
+                .collect::<String>()
+        })
+        .filter(|n| super::siret_is_valid(n))
+        .collect()
 }
 
 /// Invoice number: "Facture n° 2026-014", "FACTURE F-0042", "N° de facture : 14".
@@ -98,6 +119,11 @@ pub fn parse_lines(lines: &[Line]) -> InvoiceDraft {
     let mut first_date: Option<(NaiveDate, usize)> = None;
 
     for (i, (raw, t)) in texts.iter().zip(norm.iter()).enumerate() {
+        for n in sirets(raw) {
+            if !d.sirets.contains(&n) {
+                d.sirets.push(n);
+            }
+        }
         if d.invoice.number.is_empty()
             && let Some(n) = invoice_number(raw)
         {

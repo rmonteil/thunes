@@ -7,7 +7,7 @@ const calls: { cmd: string; args: unknown }[] = [];
 let stored: { file: string; draft: unknown }[] = [];
 const activity = {
   id: 7, person_id: 1, name: "Studio", regime: "micro_bnc", artisan: false, liberatoire: false, vat_liable: false, quarterly: false,
-  started_on: "2025-02-01", rate_override: null, expense_rate: null, archived: false,
+  started_on: "2025-02-01", ended_on: null, siret: "", acre: false, rate_override: null, expense_rate: null, archived: false,
 };
 const invoice = (id: number, paid: string | null) => ({
   id, activity_id: 7, number: `2026-00${id}`, client: "ACME", issued_on: "2026-10-01", due_on: null, amount_ht_cents: 100000, vat_cents: 0,
@@ -109,6 +109,27 @@ describe("self-employed screen", () => {
     await settle();
     const call = calls.find((c) => c.cmd === "set_invoice_paid");
     expect(call?.args).toEqual({ id: 2, paidOn: "2026-11-02" });
+  });
+
+  it("keeps a micro-entreprise stopped years ago apart from the new one", async () => {
+    const old = { ...activity, id: 8, name: "Cours de dessin", started_on: "2013-09-01", ended_on: "2016-06-30", archived: true, siret: "73282932000074" };
+    overview.activities = [activity, old];
+    try {
+      app = mount(Freelance, { target, props: { scope: { persons: [], categories: [] }, persons: [{ id: 1, name: "Robin" }] } });
+      await settle();
+      const text = (target.textContent ?? "").replace(/\s/g, " ");
+      expect(text).toContain("Cours de dessin · sept. 2013 – juin 2016");
+      expect(text).toContain("SIRET 732 829 320 00074");
+      expect(text).toContain("Studio · depuis févr. 2025");
+      // New activity: the form explains a resumption is a new activity, and asks for the ACRE.
+      [...target.querySelectorAll("button")].find((b) => b.textContent?.includes("+ Activité"))!.click();
+      await settle();
+      const form = (document.body.textContent ?? "").replace(/\s/g, " ");
+      expect(form).toContain("Tu reprends une activité après un arrêt");
+      expect(form).toContain("J'ai obtenu l'ACRE");
+    } finally {
+      overview.activities = [activity];
+    }
   });
 
   it("imports a PDF invoice and has it reviewed before saving", async () => {

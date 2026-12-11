@@ -54,26 +54,29 @@ impl Family {
 
 /// "À faire" (to-do) items that trigger a notification (identifier
 /// prefix), with their family.
-const NOTIFY: [(&str, Family); 19] = [
-    ("backup", Family::Backup),      // missing or old backup
-    ("link:", Family::Accounts),          // expired or failing connection
-    ("linksync:", Family::Accounts),      // connection not synced for 10 days
-    ("consent:", Family::Accounts),       // bank consent expiring within 15 days
-    ("recent:", Family::Accounts),        // recent statements to import
-    ("overdraft:", Family::Accounts),     // overdraft forecast within 30 days
-    ("per:", Family::Deadlines),         // PER contribution before 31 December
-    ("crypto_decl:", Family::Deadlines), // crypto tax return
-    ("impots_decl:", Family::Deadlines), // income tax return
+const NOTIFY: [(&str, Family); 22] = [
+    ("backup", Family::Backup),             // missing or old backup
+    ("link:", Family::Accounts),            // expired or failing connection
+    ("linksync:", Family::Accounts),        // connection not synced for 10 days
+    ("consent:", Family::Accounts),         // bank consent expiring within 15 days
+    ("recent:", Family::Accounts),          // recent statements to import
+    ("overdraft:", Family::Accounts),       // overdraft forecast within 30 days
+    ("per:", Family::Deadlines),            // PER contribution before 31 December
+    ("crypto_decl:", Family::Deadlines),    // crypto tax return
+    ("impots_decl:", Family::Deadlines),    // income tax return
     ("anniversary:", Family::Deadlines), // 8 years of an assurance vie (life insurance), 5 years of a PEA
     ("tax_notice_old:", Family::Deadlines), // new avis d'impôt (tax notice) available
     ("urssaf:", Family::Deadlines),      // URSSAF return of a micro-entreprise within 10 days
     ("vat:", Family::Deadlines),         // VAT now due (VAT exemption threshold exceeded)
-    ("drafts", Family::Work),         // work in progress to resume
-    ("slipqueue", Family::Work),      // imported payslips to check
-    ("invoicequeue", Family::Work),   // imported invoices to check
-    ("recap:", Family::Summary),           // summary of the past month
-    ("rappro:", Family::Accounts),        // finished month to reconcile with the statement
-    ("rapprorev:", Family::Accounts),     // reconciled month that changed
+    ("cfe:", Family::Deadlines),         // initial CFE return of a new activity before 31 December
+    ("acre:", Family::Deadlines),        // ACRE request within 60 days of the start
+    ("vfl:", Family::Deadlines),         // versement libératoire option at creation
+    ("drafts", Family::Work),            // work in progress to resume
+    ("slipqueue", Family::Work),         // imported payslips to check
+    ("invoicequeue", Family::Work),      // imported invoices to check
+    ("recap:", Family::Summary),         // summary of the past month
+    ("rappro:", Family::Accounts),       // finished month to reconcile with the statement
+    ("rapprorev:", Family::Accounts),    // reconciled month that changed
 ];
 
 /// Family of an item, if it triggers a notification.

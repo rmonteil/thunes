@@ -51,7 +51,7 @@ pub struct InvoiceQueueAdd {
     pub saved: Vec<super::AutoSaved>,
 }
 
-const ACTIVITY_COLS: &str = "id, person_id, name, regime, artisan, liberatoire, vat_liable, quarterly, started_on, rate_override, expense_rate, archived";
+const ACTIVITY_COLS: &str = "id, person_id, name, regime, artisan, liberatoire, vat_liable, quarterly, started_on, rate_override, expense_rate, archived, ended_on, siret, acre";
 const INVOICE_COLS: &str = "id, activity_id, number, client, issued_on, due_on, amount_ht_cents, vat_cents, paid_on, note, source";
 
 fn opt_date(idx: usize, v: Option<String>) -> rusqlite::Result<Option<NaiveDate>> {
@@ -73,6 +73,9 @@ fn activity_from_row(r: &Row<'_>) -> rusqlite::Result<Activity> {
         rate_override: r.get(9)?,
         expense_rate: r.get(10)?,
         archived: r.get(11)?,
+        ended_on: opt_date(12, r.get(12)?)?,
+        siret: r.get(13)?,
+        acre: r.get(14)?,
     })
 }
 
@@ -121,6 +124,7 @@ impl Store {
     pub fn save_activity(&self, a: &Activity, today: NaiveDate) -> Result<i64> {
         a.validate()?;
         self.get_person(a.person_id)?;
+        let siret: String = a.siret.split_whitespace().collect();
         let values = params![
             a.person_id,
             a.name.trim(),
@@ -133,11 +137,15 @@ impl Store {
             a.rate_override,
             a.expense_rate,
             a.archived,
+            ymd(a.ended_on),
+            siret,
+            a.acre,
         ];
         let id = if a.id > 0 {
             let n = self.conn.execute(
                 "UPDATE freelance_activities SET person_id = ?1, name = ?2, regime = ?3, artisan = ?4, liberatoire = ?5, vat_liable = ?6,
-                    quarterly = ?7, started_on = ?8, rate_override = ?9, expense_rate = ?10, archived = ?11 WHERE id = ?12",
+                    quarterly = ?7, started_on = ?8, rate_override = ?9, expense_rate = ?10, archived = ?11,
+                    ended_on = ?12, siret = ?13, acre = ?14 WHERE id = ?15",
                 rusqlite::params_from_iter(values.iter().copied().chain(std::iter::once(&a.id as &dyn rusqlite::ToSql))),
             )?;
             if n == 0 {
@@ -146,8 +154,8 @@ impl Store {
             a.id
         } else {
             self.conn.execute(
-                "INSERT INTO freelance_activities (person_id, name, regime, artisan, liberatoire, vat_liable, quarterly, started_on, rate_override, expense_rate, archived)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                "INSERT INTO freelance_activities (person_id, name, regime, artisan, liberatoire, vat_liable, quarterly, started_on, rate_override, expense_rate, archived, ended_on, siret, acre)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 values,
             )?;
             let id = self.conn.last_insert_rowid();
@@ -504,6 +512,7 @@ mod tests {
             rate_override: None,
             expense_rate: None,
             archived: false,
+            ..Default::default()
         }
     }
 

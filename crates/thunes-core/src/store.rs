@@ -14,8 +14,8 @@ use crate::realestate::{
 use crate::vault::{self, VaultPaths};
 
 mod bilan;
-mod crypto;
 mod conversations;
+mod crypto;
 mod custom;
 mod deposits;
 mod documents;
@@ -472,6 +472,13 @@ const MIGRATIONS: &[&str] = &[
         source   TEXT NOT NULL DEFAULT 'bce',
         PRIMARY KEY (currency, date)
     );
+"#,
+    r#"
+    -- 20: self-employment activity periods: end date (cessation), SIRET, ACRE.
+    -- A micro-entreprise stopped years ago and a new one are two activities.
+    ALTER TABLE freelance_activities ADD COLUMN ended_on TEXT;
+    ALTER TABLE freelance_activities ADD COLUMN siret TEXT NOT NULL DEFAULT '';
+    ALTER TABLE freelance_activities ADD COLUMN acre INTEGER NOT NULL DEFAULT 0;
 "#,
 ];
 
@@ -1510,10 +1517,7 @@ mod tests {
             .upsert_linked_account(link.id, "wallet", &new("Coinbase", AccountKind::Crypto))
             .unwrap();
         assert_eq!(a1.id, a2.id);
-        assert_eq!(
-            a2.name, "Mes cryptos",
-            "an existing account is not renamed"
-        );
+        assert_eq!(a2.name, "Mes cryptos", "an existing account is not renamed");
         assert_eq!(a2.link_id, Some(link.id));
         assert_eq!(
             s.find_linked_account(link.id, "wallet").unwrap(),

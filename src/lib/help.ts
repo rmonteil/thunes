@@ -1281,9 +1281,9 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
     text: "Coche si tu es inscrit comme artisan (métiers manuels : coiffure, bâtiment, réparation…). La contribution à la formation professionnelle passe de 0,1 % à 0,3 % du chiffre d'affaires.",
   },
   liberatoire: {
-    source: "micro_contributions",
+    source: "micro_liberatoire",
     title: "Versement libératoire de l'impôt",
-    text: "Option qui fait payer ton impôt sur le revenu avec tes cotisations : 1 % (vente), 1,7 % (prestations) ou 2,2 % (libéral) du chiffre d'affaires. Ce revenu n'est plus imposé au barème, mais son montant après abattement s'ajoute à tes autres revenus pour fixer leur taux (taux effectif) et compte dans ton revenu fiscal de référence. Intéressant si ta tranche d'imposition est d'au moins 11 % ; possible seulement si le revenu fiscal de référence de ton foyer de l'avant-dernière année ne dépasse pas un seuil par part, fixé chaque année.",
+    text: "Option qui fait payer ton impôt sur le revenu avec tes cotisations : 1 % (vente), 1,7 % (prestations) ou 2,2 % (libéral) du chiffre d'affaires. Ce revenu n'est plus imposé au barème, mais son montant après abattement s'ajoute à tes autres revenus pour fixer leur taux (taux effectif) et compte dans ton revenu fiscal de référence. Intéressant si ta tranche d'imposition est d'au moins 11 % ; possible seulement si le revenu fiscal de référence de ton foyer de l'avant-dernière année ne dépasse pas un plafond par part (29 579 € pour une personne seule en 2027). À la création, l'option se prend au plus tard le dernier jour du 3e mois. Si ton avis d'impôt est saisi, Thunes vérifie le plafond pour toi.",
     where: "Sur ton compte autoentrepreneur.urssaf.fr : la ligne « versement libératoire » apparaît sur chaque déclaration si tu l'as choisi.",
   },
   vat_liable: {
@@ -1297,14 +1297,32 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
     where: "Sur autoentrepreneur.urssaf.fr, rubrique « Mon compte » : périodicité de déclaration.",
   },
   started_on: {
+    source: "cfe_micro",
     title: "Début d'activité",
-    text: "L'année de création, les plafonds de la micro-entreprise et de la TVA sont réduits au prorata des jours d'activité.",
+    text: "L'année de création, les plafonds de la micro-entreprise et de la TVA sont réduits au prorata des jours d'activité, et la CFE est exonérée si tu envoies la déclaration 1447-C-SD avant le 31 décembre. Tu reprends une activité arrêtée depuis longtemps ? Crée une nouvelle activité avec sa propre date de début, et indique la date de fin de l'ancienne : Thunes ne mélange pas les deux.",
     where: "Sur l'avis de situation Insee (date de début d'activité).",
+  },
+  ended_on: {
+    title: "Fin d'activité",
+    text: "Date de cessation déclarée. Après elle, Thunes n'attend plus de factures ni de déclaration URSSAF pour cette activité (sauf la dernière, pour la période qui contient cette date), et ses vieilles factures impayées ne comptent plus dans « à encaisser ». Son historique reste dans tes revenus.",
+    where: "Sur le certificat de cessation ou l'avis de situation Insee de l'époque. Une date approximative suffit.",
+  },
+  siret: {
+    title: "SIRET",
+    text: "14 chiffres qui identifient ton établissement. Une activité reprise après un arrêt peut avoir un SIRET différent de l'ancienne : indique celui de chaque période. Quand une facture importée porte ce numéro, Thunes la range dans la bonne activité.",
+    where: "Sur l'avis de situation Insee, ou en en-tête de tes factures.",
+    example: "123 456 789 00012",
+  },
+  acre: {
+    source: "acre",
+    title: "ACRE",
+    text: "Réduction de cotisations pour certains créateurs (demandeur d'emploi indemnisé ou inscrit depuis 6 mois, RSA, moins de 26 ans, quartier prioritaire…), à demander à l'URSSAF dans les 60 jours après le début d'activité, et impossible si tu l'as eue dans les 3 dernières années. Pour une micro-entreprise créée depuis le 1er juillet 2026, tes cotisations sont à 75 % du taux normal (50 % avant cette date), jusqu'à la fin du 3e trimestre civil qui suit ton début d'activité. Thunes applique le bon taux à chaque encaissement, puis repasse seul au taux normal.",
+    where: "Sur le courrier ou le message de l'URSSAF qui accorde l'ACRE.",
   },
   rate_override: {
     source: "micro_contributions",
     title: "Taux de cotisations personnalisé",
-    text: "À remplir seulement si ton taux n'est pas le taux normal, par exemple avec l'ACRE la première année. Laisse vide sinon : Thunes applique le barème de l'année d'encaissement (2026 : 12,3 % vente, 21,2 % prestations, 25,6 % libéral, 23,2 % Cipav).",
+    text: "À remplir seulement si ton taux n'est ni le taux normal ni celui de l'ACRE (que Thunes calcule seul : coche « ACRE »). Ce taux s'applique alors à tous tes encaissements. Laisse vide sinon : Thunes applique le barème de l'année d'encaissement (2026 : 12,3 % vente, 21,2 % prestations, 25,6 % libéral, 23,2 % Cipav).",
     where: "Sur ta dernière déclaration URSSAF, le taux appliqué à ton chiffre d'affaires.",
   },
   expense_rate: {

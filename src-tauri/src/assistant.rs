@@ -593,12 +593,18 @@ async fn ask_cloud<R: tauri::Runtime>(
                 let mut results = Vec::new();
                 for c in &calls {
                     let value = if cloud::is_offered(&c.name) {
-                        let (a, name, args, sc) =
-                            (app.clone(), c.name.clone(), c.arguments.clone(), scope.clone());
-                        tauri::async_runtime::spawn_blocking(move || run_tool(&a, &name, &args, &sc))
-                            .await
-                            .map_err(|e| Error::Invalid(e.to_string()))?
-                            .unwrap_or_else(|e| json!({"erreur": e.to_string()}))
+                        let (a, name, args, sc) = (
+                            app.clone(),
+                            c.name.clone(),
+                            c.arguments.clone(),
+                            scope.clone(),
+                        );
+                        tauri::async_runtime::spawn_blocking(move || {
+                            run_tool(&a, &name, &args, &sc)
+                        })
+                        .await
+                        .map_err(|e| Error::Invalid(e.to_string()))?
+                        .unwrap_or_else(|e| json!({"erreur": e.to_string()}))
                     } else {
                         json!({"erreur": format!("outil inconnu : {}", c.name)})
                     };
@@ -689,7 +695,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(calc["resultat"], json!(1115.2));
-        assert!(run_tool(app.handle(), "inconnu", &json!({}), &Scope::default()).unwrap()["erreur"].is_string());
+        assert!(
+            run_tool(app.handle(), "inconnu", &json!({}), &Scope::default()).unwrap()["erreur"]
+                .is_string()
+        );
     }
 
     /// No request to an AI goes out on its own: the only call to the model
@@ -891,7 +900,13 @@ mod tests {
         let store = Store::open(&paths, "demo1234").unwrap();
         let app = app_with(paths, store);
         for t in assistant::TOOLS {
-            let v = run_tool(app.handle(), t.name, &json!({"expression": "1+1"}), &Scope::default()).unwrap();
+            let v = run_tool(
+                app.handle(),
+                t.name,
+                &json!({"expression": "1+1"}),
+                &Scope::default(),
+            )
+            .unwrap();
             let full = assistant::compact(&v, 1000).to_string().chars().count();
             let s = assistant::fit(&v, TOOL_CHARS);
             if let Value::Object(o) = assistant::compact(&v, 1000) {

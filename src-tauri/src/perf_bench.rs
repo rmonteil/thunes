@@ -28,11 +28,7 @@ fn perf_bench() {
         drop(Store::open(&paths, thunes_core::demo::PASSWORD).unwrap());
         opens.push(t.elapsed().as_secs_f64() * 1000.0);
     }
-    println!(
-        "{:<34} {:>8.1} ms",
-        "Store::open (unlock)",
-        median(opens)
-    );
+    println!("{:<34} {:>8.1} ms", "Store::open (unlock)", median(opens));
     let store = Store::open(&paths, thunes_core::demo::PASSWORD).unwrap();
     let app = tauri::test::mock_app();
     app.manage(AppState::opened_for_test(&paths, store));
@@ -58,10 +54,7 @@ fn perf_bench() {
                 let m = median(v);
                 total += m;
                 first_total += first;
-                println!(
-                    "{:<34} {:>8.1} ms   (1st call {:>6.1} ms)",
-                    $name, m, first
-                );
+                println!("{:<34} {:>8.1} ms   (1st call {:>6.1} ms)", $name, m, first);
             }
         };
     }

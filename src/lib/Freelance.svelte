@@ -67,7 +67,35 @@
   const nameOf = (id: number) => persons.find((p) => p.id === id)?.name ?? "?";
   const activityOf = (id: number) => ov?.activities.find((a) => a.id === id);
   const statOf = (id: number) => ov?.report.activities.find((a) => a.activity_id === id);
-  const active = $derived(ov?.activities.filter((a) => !a.archived) ?? []);
+  /** Stopped: archived, or past its end date (same rule as Activity::ended). */
+  const isEnded = (a: Activity) => a.archived || (!!a.ended_on && a.ended_on < today());
+  const active = $derived(ov?.activities.filter((a) => !isEnded(a)) ?? []);
+  const monthYear = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { month: "short", year: "numeric" });
+  const longDate = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+  /** "depuis sept. 2013" / "sept. 2013 – juin 2016". */
+  function periodOf(a: Activity): string {
+    if (a.started_on && a.ended_on) return `${monthYear(a.started_on)} – ${monthYear(a.ended_on)}`;
+    if (a.ended_on) return `arrêtée en ${monthYear(a.ended_on)}`;
+    if (a.started_on) return `depuis ${monthYear(a.started_on)}`;
+    return a.archived ? "arrêtée" : "";
+  }
+  /** Same rule as Activity::acre_until: end of the 3rd calendar quarter following the start. */
+  function acreUntil(a: Activity): string | null {
+    if (!a.acre || !a.started_on || a.regime === "reel" || a.rate_override !== null) return null;
+    const s = new Date(a.started_on + "T00:00:00");
+    const end = new Date(s.getFullYear() + 1, Math.floor(s.getMonth() / 3) * 3, 0);
+    return `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-${String(end.getDate()).padStart(2, "0")}`;
+  }
+  /** Same rule as Activity::covers: running on `d` (invoices up to 3 months after the end). */
+  function covers(a: Activity, d: string): boolean {
+    if (a.started_on && d < a.started_on) return false;
+    if (!a.ended_on) return true;
+    const e = new Date(a.ended_on + "T00:00:00");
+    e.setMonth(e.getMonth() + 3);
+    return d <= `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, "0")}-${String(e.getDate()).padStart(2, "0")}`;
+  }
+  /** A stopped activity of the same person: the new one is a resumption. */
+  const resumes = (a: Activity) => (ov?.activities ?? []).some((o) => o.id !== a.id && o.person_id === a.person_id && isEnded(o));
   const monthLabel = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
   const pct = (x: number) => shareOf(x);
   const short = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "2-digit" });
@@ -127,7 +155,7 @@
   let actError = $state("");
   function newActivity(): Activity {
     const me = persons[0]?.id ?? 0;
-    return { id: 0, person_id: me, name: "", regime: "micro_bnc", artisan: false, liberatoire: false, vat_liable: false, quarterly: false, started_on: null, rate_override: null, expense_rate: null, archived: false };
+    return { id: 0, person_id: me, name: "", regime: "micro_bnc", artisan: false, liberatoire: false, vat_liable: false, quarterly: false, started_on: null, ended_on: null, siret: "", acre: false, rate_override: null, expense_rate: null, archived: false };
   }
   function openActivity(a: Activity | null = null) {
     actError = "";
@@ -143,6 +171,8 @@
   async function saveActivity() {
     if (!act) return;
     if (!act.name.trim()) return void (actError = "Donne un nom à ton activité (par exemple « Graphisme »).");
+    // An end date in the past stops the activity; removing it resumes it.
+    if (act.ended_on && act.ended_on < today()) act.archived = true;
     try {
       const id = await api.saveActivity($state.snapshot(act) as Activity);
       if (!act.id) selected = id;
@@ -656,10 +686,13 @@
         <div class="card-head"><h3>{ov.activities.length > 1 ? "Mes activités" : "Mon activité"}</h3><button class="btn tiny" onclick={() => openActivity()}>+ Activité</button></div>
         {#each ov.activities as a (a.id)}
           {@const s = statOf(a.id)}
-          <button class="activity" class:archived={a.archived} onclick={() => openActivity(a)}>
-            <span><b>{a.name}</b>{persons.length > 1 ? ` · ${nameOf(a.person_id)}` : ""}{a.archived ? " · archivée" : ""}</span>
-            <span class="muted small">{regimeShort(a.regime)}{a.regime !== "reel" && s ? ` · ${pct(s.urssaf_rate)} du chiffre d'affaires à l'URSSAF` : ""}{a.liberatoire ? " (impôt compris)" : ""}{a.vat_liable ? " · TVA facturée" : " · sans TVA"}{a.regime !== "reel" ? (a.quarterly ? " · déclaration trimestrielle" : " · déclaration mensuelle") : ""}</span>
-            {#if s?.vat_threshold_cents}
+          <button class="activity" class:archived={isEnded(a)} onclick={() => openActivity(a)}>
+            <span><b>{a.name}</b>{persons.length > 1 ? ` · ${nameOf(a.person_id)}` : ""}{periodOf(a) ? ` · ${periodOf(a)}` : ""}</span>
+            {#if a.siret || s?.acre_until}
+              <span class="muted small">{a.siret ? `SIRET ${a.siret.replace(/^(\d{3})(\d{3})(\d{3})(\d{5})$/, "$1 $2 $3 $4")}` : ""}{a.siret && s?.acre_until ? " · " : ""}{s?.acre_until ? (s.acre_until >= today() ? `ACRE jusqu'au ${longDate(s.acre_until)}` : `ACRE terminée le ${longDate(s.acre_until)}`) : ""}</span>
+            {/if}
+            {#if !isEnded(a)}<span class="muted small">{regimeShort(a.regime)}{a.regime !== "reel" && s ? ` · ${pct(s.urssaf_rate)} du chiffre d'affaires à l'URSSAF` : ""}{a.liberatoire ? " (impôt compris)" : ""}{a.vat_liable ? " · TVA facturée" : " · sans TVA"}{a.regime !== "reel" ? (a.quarterly ? " · déclaration trimestrielle" : " · déclaration mensuelle") : ""}</span>{/if}
+            {#if s?.vat_threshold_cents && !isEnded(a)}
               {@const share = Math.min(1, s.revenue_ytd_cents / s.vat_threshold_cents)}
               <span class="muted small">Seuil de TVA : {money0(s.revenue_ytd_cents)} sur {money0(s.vat_threshold_cents)}</span>
               <span class="progress thin"><i class:full={share >= 0.999} style:width="{share * 100}%"></i></span>
@@ -692,16 +725,26 @@
           </select></label>
         <label class="field"><span>Début d'activité <Help entry={H.started_on} /></span>
           <DateField max={today()} value={a.started_on} onchange={(v) => (a.started_on = v || null)} /></label>
+        {#if !a.id && resumes(a)}
+          <p class="muted small">Tu reprends une activité après un arrêt : c'est bien une nouvelle activité, avec sa propre date de début. L'ancienne garde son historique, et Thunes n'attend rien d'elle entre les deux.</p>
+        {/if}
+        <label class="field"><span>SIRET <span class="muted">(facultatif)</span> <Help entry={H.siret} /></span>
+          <input class="input num" inputmode="numeric" placeholder="14 chiffres" maxlength="17" bind:value={a.siret} /></label>
         {#if a.regime === "micro_services" || a.regime === "micro_vente"}
           <label class="check"><input type="checkbox" bind:checked={a.artisan} /> Activité artisanale <Help entry={H.artisan} /></label>
         {/if}
         {#if a.regime !== "reel"}
           <label class="check"><input type="checkbox" bind:checked={a.liberatoire} /> Versement libératoire de l'impôt <Help entry={H.liberatoire} /></label>
           <label class="check"><input type="checkbox" bind:checked={a.quarterly} /> Je déclare chaque trimestre (sinon chaque mois) <Help entry={H.quarterly} /></label>
+          <label class="check"><input type="checkbox" bind:checked={a.acre} /> J'ai obtenu l'ACRE <Help entry={H.acre} /></label>
+          {#if a.acre}
+            {@const until = acreUntil(a)}
+            <p class="muted small">{until ? `Cotisations réduites jusqu'au ${longDate(until)}, puis taux normal.` : a.rate_override !== null ? "Ton taux particulier remplace l'ACRE." : "Indique ta date de début d'activité : l'ACRE court à partir d'elle."}</p>
+          {/if}
         {/if}
         <label class="check"><input type="checkbox" bind:checked={a.vat_liable} /> Je facture la TVA <Help entry={H.vat_liable} /></label>
         <details open={a.rate_override !== null || a.regime === "reel"}>
-          <summary>{a.regime === "reel" ? "Charges et cotisations" : "Taux particulier (ACRE…)"}</summary>
+          <summary>{a.regime === "reel" ? "Charges et cotisations" : "Taux particulier"}</summary>
           <div class="form one">
             {#if a.regime === "reel"}
               <label class="field"><span>Charges, en part du chiffre d'affaires <Help entry={H.expense_rate} /></span>
@@ -714,7 +757,11 @@
             {/if}
           </div>
         </details>
-        {#if a.id}<label class="check"><input type="checkbox" bind:checked={a.archived} /> Activité arrêtée (archivée : ses factures restent dans l'historique)</label>{/if}
+        <label class="check"><input type="checkbox" bind:checked={a.archived} onchange={() => { if (!a.archived) a.ended_on = null; }} /> Activité arrêtée (ses factures restent dans l'historique)</label>
+        {#if a.archived}
+          <label class="field"><span>Fin d'activité <span class="muted">(facultatif)</span> <Help entry={H.ended_on} /></span>
+            <DateField max={today()} value={a.ended_on} onchange={(v) => (a.ended_on = v || null)} /></label>
+        {/if}
       </div>
       {#if actError}<p class="field-error">{actError}</p>{/if}
       <div class="drawer-actions">
@@ -750,7 +797,7 @@
       <div class="form">
         {#if active.length > 1}
           <label class="field"><span>Activité</span>
-            <select class="input" bind:value={ed.i.activity_id}>{#each ov?.activities ?? [] as a}<option value={a.id}>{a.name}</option>{/each}</select></label>
+            <select class="input" bind:value={ed.i.activity_id}>{#each (ov?.activities ?? []).filter((a) => !isEnded(a) || a.id === ed.i.activity_id || (ed.i.issued_on && covers(a, ed.i.issued_on))) as a}<option value={a.id}>{a.name}{periodOf(a) ? ` (${periodOf(a)})` : ""}</option>{/each}</select></label>
         {/if}
         <label class="field"><span>Numéro <Help entry={H.number} /></span>
           <input class="input" placeholder="Ex. : 2026-014" bind:value={ed.i.number} />

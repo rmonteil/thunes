@@ -817,9 +817,9 @@ pub fn guide(inp: &Inputs) -> Guide {
             .collect();
         let paid: Cents = young.iter().map(|(_, d)| d.per_paid_cents).sum();
         let ceilings: Option<Cents> = inp.declarants.iter().map(|d| d.per_ceiling_cents).sum();
-        let room = e
-            .and_then(|e| e.per_room_cents)
-            .or(if inp.cohabiting { None } else { ceilings });
+        let room =
+            e.and_then(|e| e.per_room_cents)
+                .or(if inp.cohabiting { None } else { ceilings });
         let deductible = if inp.cohabiting {
             young
                 .iter()

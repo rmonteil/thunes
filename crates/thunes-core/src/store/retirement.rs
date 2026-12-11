@@ -229,9 +229,7 @@ impl Store {
             {
                 continue;
             }
-            if p.age_at(today).is_none()
-                && !matches!(p.relation, Relation::Me | Relation::Spouse)
-            {
+            if p.age_at(today).is_none() && !matches!(p.relation, Relation::Me | Relation::Spouse) {
                 continue;
             }
             let record = records.get(&p.id).cloned().unwrap_or(Record {

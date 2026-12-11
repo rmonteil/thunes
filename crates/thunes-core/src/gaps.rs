@@ -1051,7 +1051,7 @@ pub fn report(inp: &Inputs) -> Report {
             "Ton revenu d'indépendant est saisi à la main. Avec tes factures, Thunes calcule ce qui part à l'URSSAF, ce qu'il te reste, ton impôt et ton plafond PER, et te prévient avant les seuils de TVA et de la micro-entreprise.".into(),
             Some(Fix::open("revenus", "factures", "invoice", "Ajouter mes factures")), None));
     }
-    for a in inp.activities.iter().filter(|a| !a.archived) {
+    for a in inp.activities.iter().filter(|a| !a.ended(today)) {
         let mine: Vec<&Invoice> = inp
             .invoices
             .iter()
@@ -1463,7 +1463,7 @@ pub fn report(inp: &Inputs) -> Report {
     let live: Vec<Activity> = inp
         .activities
         .iter()
-        .filter(|a| !a.archived)
+        .filter(|a| a.followed(today))
         .cloned()
         .collect();
     for a in &live {
@@ -1496,6 +1496,90 @@ pub fn report(inp: &Inputs) -> Report {
                 account_id: None,
                 due: Some(d.deadline),
             }));
+        }
+    }
+    // First steps of a new activity (also an activity resumed after a break):
+    // CFE return, ACRE request, versement libératoire option.
+    for a in inp.activities.iter().filter(|a| !a.ended(today)) {
+        let Some(start) = a.started_on.filter(|s| *s <= today) else {
+            continue;
+        };
+        let name = a.name.trim();
+        let cfe = crate::freelance::cfe_return_deadline(start);
+        c.remind((start.year() == today.year()).then(|| Gap {
+            id: format!("cfe:{}:{}", a.id, start.year()),
+            area: Area::Deadlines,
+            weight: Weight::Essential,
+            title: format!("Envoyer ta déclaration de CFE (1447-C-SD) avant le {}", cfe.format("%d/%m/%Y")),
+            why: format!(
+                "{name} : la première année d'activité est exonérée de cotisation foncière des entreprises, à condition d'envoyer la déclaration initiale 1447-C-SD à ton service des impôts des entreprises avant le 31 décembre. L'année suivante, la base est réduite de moitié. Vaut aussi pour une activité reprise après un arrêt."
+            ),
+            fix: None,
+            account_id: None,
+            due: Some(cfe),
+        }));
+        if !a.regime.is_micro() {
+            continue;
+        }
+        let acre = crate::freelance::acre_request_deadline(start);
+        c.remind((!a.acre && a.rate_override.is_none() && today <= acre).then(|| Gap {
+            id: format!("acre:{}", a.id),
+            area: Area::Deadlines,
+            weight: Weight::Useful,
+            title: format!("Demander l'ACRE avant le {}, si tu y as droit", acre.format("%d/%m/%Y")),
+            why: format!(
+                "{name} : l'ACRE réduit tes cotisations de {} jusqu'à la fin du 3e trimestre civil qui suit ton début d'activité. Elle n'est plus automatique : demande-la à l'URSSAF dans les 60 jours. Elle est réservée à certains créateurs (demandeur d'emploi indemnisé ou inscrit depuis 6 mois, RSA, moins de 26 ans, quartier prioritaire…), sans l'avoir eue dans les 3 dernières années. Accordée : coche « ACRE » dans ton activité.",
+                if crate::freelance::acre_factor(start) < 0.6 { "50 %" } else { "25 %" }
+            ),
+            fix: Some(Fix::view("revenus", Some("factures"), "Voir mon activité")),
+            account_id: None,
+            due: Some(acre),
+        }));
+        let vl = crate::freelance::liberatoire_option_deadline(start);
+        c.remind((!a.liberatoire && today <= vl).then(|| Gap {
+            id: format!("vfl:{}", a.id),
+            area: Area::Deadlines,
+            weight: Weight::Bonus,
+            title: format!("Choisir ou non le versement libératoire avant le {}", vl.format("%d/%m/%Y")),
+            why: format!(
+                "{name} : à la création, l'option se prend au plus tard le dernier jour du 3e mois. Ton impôt est alors payé avec tes cotisations (1 à 2,2 % du chiffre d'affaires). Intéressant si ta tranche d'imposition est d'au moins 11 %, et seulement si le revenu fiscal de référence de ton foyer d'il y a deux ans reste sous le plafond."
+            ),
+            fix: Some(Fix::view("revenus", Some("factures"), "Voir mon activité")),
+            account_id: None,
+            due: Some(vl),
+        }));
+    }
+    // Versement libératoire no longer possible: household RFR above the cap.
+    if let Some(n) = inp.tax_notice
+        && let (Some(y), Some(rfr), Some(parts)) = (n.year, n.rfr_cents, n.parts)
+    {
+        let year = y + 2;
+        if year >= today.year()
+            && let Some(cap) = crate::freelance::liberatoire_rfr_cap_per_part(year)
+        {
+            let limit = (cap as f64 * parts).round() as crate::model::Cents;
+            for a in inp
+                .activities
+                .iter()
+                .filter(|a| a.liberatoire && !a.ended(today))
+            {
+                c.check(Weight::Essential, (rfr > limit).then(|| Gap {
+                    id: format!("vflcap:{}:{year}", a.id),
+                    area: Area::Taxes,
+                    weight: Weight::Essential,
+                    title: format!("Versement libératoire : plus possible en {year} ({})", a.name.trim()),
+                    why: format!(
+                        "Ton revenu fiscal de référence {y} ({}) dépasse le plafond de {} pour {} part{} : l'URSSAF retire l'option pour {year}. Ton revenu d'indépendant sera imposé au barème avec tes autres revenus ; décoche « Versement libératoire » dans ton activité à partir de cette année-là.",
+                        crate::salary::euros(rfr),
+                        crate::salary::euros(limit),
+                        format!("{parts}").replace('.', ","),
+                        if parts > 1.0 { "s" } else { "" }
+                    ),
+                    fix: Some(Fix::view("revenus", Some("factures"), "Voir mon activité")),
+                    account_id: None,
+                    due: None,
+                }));
+            }
         }
     }
     // VAT now due (threshold exceeded last year, or increased threshold this year).

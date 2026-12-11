@@ -82,7 +82,9 @@ pub fn validate_parts(total: Cents, parts: &[SplitPart]) -> Result<()> {
         } else {
             "des entrées"
         };
-        return bad(format!("toutes les parts sont {direction}, comme l'opération"));
+        return bad(format!(
+            "toutes les parts sont {direction}, comme l'opération"
+        ));
     }
     let sum: Cents = parts.iter().map(|p| p.amount_cents).sum();
     if sum != total {
@@ -298,7 +300,10 @@ mod tests {
             percent: None,
             amount_cents: Some(9000),
         }];
-        assert_eq!(share_amounts(-5000, &shares, GROCERIES), vec![(-5000, LEISURE)]);
+        assert_eq!(
+            share_amounts(-5000, &shares, GROCERIES),
+            vec![(-5000, LEISURE)]
+        );
         assert!(
             validate_shares(&[RuleShare {
                 category: LEISURE,

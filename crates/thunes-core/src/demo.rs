@@ -940,7 +940,6 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     // Léa: graphic designer as a micro-entreprise alongside her salary, since 2025.
     let studio = s.save_activity(
         &crate::freelance::Activity {
-            id: 0,
             person_id: lea,
             name: "Studio Léa (graphisme)".into(),
             regime: crate::freelance::Regime::MicroBnc,
@@ -949,12 +948,47 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             vat_liable: false,
             quarterly: true,
             started_on: Some(d("2025-02-01")),
-            rate_override: None,
-            expense_rate: None,
-            archived: false,
+            ..Default::default()
         },
         today,
     )?;
+    // Her first micro-entreprise, stopped in 2016: an activity of its own, with
+    // its end date. Nothing is expected from it any more (no invoices, no URSSAF).
+    let lessons = s.save_activity(
+        &crate::freelance::Activity {
+            person_id: lea,
+            name: "Cours de dessin".into(),
+            regime: crate::freelance::Regime::MicroBnc,
+            quarterly: true,
+            started_on: Some(d("2013-09-01")),
+            ended_on: Some(d("2016-06-30")),
+            archived: true,
+            ..Default::default()
+        },
+        today,
+    )?;
+    for (i, (issued, amount)) in [
+        ("2014-06-20", 1_800_00),
+        ("2015-06-19", 2_100_00),
+        ("2016-06-17", 1_950_00),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let issued = d(issued);
+        s.save_invoice(
+            &crate::freelance::Invoice {
+                activity_id: lessons,
+                number: format!("{}", i + 1),
+                client: "Association Les Ateliers".into(),
+                issued_on: Some(issued),
+                amount_ht_cents: amount,
+                paid_on: Some(issued + chrono::Days::new(10)),
+                ..Default::default()
+            },
+            today,
+        )?;
+    }
     let clients = [
         "Boulangerie Dupont",
         "Agence Horizon",

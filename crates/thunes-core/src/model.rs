@@ -104,7 +104,9 @@ impl AccountKind {
             | Self::Cel
             | Self::OtherSavingsAccount => Category::RegulatedSavings,
             Self::Pea | Self::PeaPme | Self::Cto => Category::Stocks,
-            Self::LifeInsurance | Self::Per | Self::EmployeeSavings => Category::InsuranceAndRetirement,
+            Self::LifeInsurance | Self::Per | Self::EmployeeSavings => {
+                Category::InsuranceAndRetirement
+            }
             Self::Crypto => Category::Crypto,
             Self::RealEstate | Self::Scpi => Category::RealEstate,
             Self::PreciousMetals | Self::Other => Category::Other,

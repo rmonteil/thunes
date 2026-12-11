@@ -18,6 +18,7 @@ fn bnc() -> Activity {
         rate_override: None,
         expense_rate: None,
         archived: false,
+        ..Default::default()
     }
 }
 
@@ -37,7 +38,7 @@ fn inv(id: i64, issued: &str, ht: Cents, paid: Option<&str>) -> Invoice {
 #[test]
 fn micro_contributions_2026() {
     let a = bnc();
-    let s = split(&a, 1_000_00, 2026);
+    let s = split(&a, 1_000_00, jan1(2026));
     // 25.6 % + CFP 0.2 %
     assert_eq!(
         (
@@ -52,22 +53,22 @@ fn micro_contributions_2026() {
         liberatoire: true,
         ..a.clone()
     };
-    assert_eq!(split(&lib, 1_000_00, 2026).liberatoire_cents, 22_00);
+    assert_eq!(split(&lib, 1_000_00, jan1(2026)).liberatoire_cents, 22_00);
     // Scale of the year of collection
-    assert_eq!(split(&a, 1_000_00, 2025).social_cents, 246_00);
+    assert_eq!(split(&a, 1_000_00, jan1(2025)).social_cents, 246_00);
     let sales = Activity {
         regime: Regime::MicroSales,
         artisan: true,
         ..a.clone()
     };
-    let s = split(&sales, 1_000_00, 2026);
+    let s = split(&sales, 1_000_00, jan1(2026));
     assert_eq!((s.social_cents, s.cfp_cents), (123_00, 3_00));
     // Custom rate (ACRE)
     let acre = Activity {
         rate_override: Some(0.128),
         ..a
     };
-    assert_eq!(split(&acre, 1_000_00, 2026).social_cents, 128_00);
+    assert_eq!(split(&acre, 1_000_00, jan1(2026)).social_cents, 128_00);
 }
 
 #[test]
@@ -170,8 +171,9 @@ fn report_budget_and_alerts() {
     // Budget: last 12 months = Dec. 2025 to Nov. 2026, 11 collections
     let p = &r.persons[0];
     assert_eq!(p.months, 12);
-    let expected_net =
-        (split(&a, 3_000_00, 2025).net_cents + 10 * split(&a, 3_000_00, 2026).net_cents) / 12;
+    let expected_net = (split(&a, 3_000_00, jan1(2025)).net_cents
+        + 10 * split(&a, 3_000_00, jan1(2026)).net_cents)
+        / 12;
     assert!((p.net_monthly_cents - expected_net).abs() <= 1);
     // Activity opened before February 2025: income tax starts from 2025 (€36,000 × 66 %)
     assert_eq!(p.basis, "2025");
@@ -441,7 +443,7 @@ fn contributions_due_not_paid() {
         inv(2, "2026-12-01", 2_000_00, Some("2026-12-03")),
     ];
     let today = d("2026-12-07");
-    let rate = a.urssaf_rate(2026);
+    let rate = a.urssaf_rate_on(d("2026-06-01"));
     let due = |c: Cents| (c as f64 * rate).round() as Cents;
     // November (closed, to be paid before December 31st) + December (current)
     let all = unpaid_dues(std::slice::from_ref(&a), &invs, &[1], &[], today);
@@ -463,4 +465,239 @@ fn contributions_due_not_paid() {
         unpaid_dues(std::slice::from_ref(&a), &invs, &[2], &[], today),
         0
     );
+}
+
+// ------------------------------------------------- activity periods (resumed micro-entreprise)
+
+#[test]
+fn acre_runs_to_the_end_of_the_third_following_quarter() {
+    // Example of entreprendre.service-public.gouv.fr: start on 3 September 2026, end on 30 June 2027.
+    let a = Activity {
+        started_on: Some(d("2026-09-03")),
+        acre: true,
+        ..bnc()
+    };
+    assert_eq!(a.acre_until(), Some(d("2027-06-30")));
+    // From 1 July 2026: contributions at 75 % of the normal rate.
+    assert!((a.social_rate_on(d("2026-10-15")) - 0.256 * 0.75).abs() < 1e-9);
+    assert!((a.social_rate_on(d("2027-06-30")) - 0.256 * 0.75).abs() < 1e-9);
+    assert!((a.social_rate_on(d("2027-07-01")) - 0.256).abs() < 1e-9);
+    // Created before 1 July 2026: 50 %.
+    let early = Activity {
+        started_on: Some(d("2026-03-15")),
+        ..a.clone()
+    };
+    assert_eq!(early.acre_until(), Some(d("2026-12-31")));
+    assert_eq!(
+        split(&early, 1_000_00, d("2026-05-01")).social_cents,
+        128_00
+    );
+    // CFP and versement libératoire are not reduced.
+    assert_eq!(split(&early, 1_000_00, d("2026-05-01")).cfp_cents, 2_00);
+    // A custom rate replaces everything.
+    let custom = Activity {
+        rate_override: Some(0.1),
+        ..a.clone()
+    };
+    assert_eq!(custom.acre_until(), None);
+    // ACRE needs a start date, and the micro regime.
+    assert!(
+        Activity {
+            started_on: None,
+            ..a.clone()
+        }
+        .validate()
+        .is_err()
+    );
+    assert!(
+        Activity {
+            regime: Regime::Real,
+            ..a
+        }
+        .validate()
+        .is_err()
+    );
+}
+
+#[test]
+fn siret_and_dates_are_checked() {
+    assert!(siret_is_valid("732 829 320 00074"));
+    assert!(!siret_is_valid("73282932000075"));
+    assert!(!siret_is_valid("7328293200007"));
+    let a = Activity {
+        siret: "73282932000075".into(),
+        ..bnc()
+    };
+    assert!(a.validate().is_err());
+    let a = Activity {
+        started_on: Some(d("2026-10-01")),
+        ended_on: Some(d("2016-06-30")),
+        ..bnc()
+    };
+    assert!(a.validate().is_err());
+}
+
+/// Léa ran a micro-entreprise from 2013 to 2016, and started a new one on 1 October 2026.
+fn old_and_new() -> (Vec<Activity>, Vec<Invoice>) {
+    let old = Activity {
+        id: 1,
+        started_on: Some(d("2013-09-01")),
+        ended_on: Some(d("2016-06-30")),
+        archived: true,
+        ..bnc()
+    };
+    let new = Activity {
+        id: 2,
+        name: "Conseil (2026)".into(),
+        started_on: Some(d("2026-10-01")),
+        ..bnc()
+    };
+    let mut invoices = vec![
+        inv(1, "2014-06-02", 2_000_00, Some("2014-06-20")),
+        inv(2, "2016-05-02", 2_000_00, Some("2016-05-20")),
+        // never paid, ten years ago
+        inv(3, "2016-06-15", 900_00, None),
+    ];
+    for i in [
+        inv(11, "2026-10-05", 3_000_00, Some("2026-10-20")),
+        inv(12, "2026-11-05", 3_000_00, Some("2026-11-20")),
+    ] {
+        invoices.push(Invoice {
+            activity_id: 2,
+            ..i
+        });
+    }
+    (vec![old, new], invoices)
+}
+
+#[test]
+fn a_micro_stopped_ten_years_ago_does_not_weigh_on_the_new_one() {
+    let (acts, invoices) = old_and_new();
+    let today = d("2026-12-07");
+    let r = report(&acts, &invoices, &[1], today);
+    let p = &r.persons[0];
+    // Average over the 3 months of the new activity, not over 12 months.
+    assert_eq!(p.months, 3);
+    assert_eq!(p.basis, "3 derniers mois, ramenés à l'année");
+    assert_eq!(p.net_monthly_cents, 2 * 3 * 742_00 / 3);
+    // Taxable: €6,000 over 3 months, annualized (× 4), after the 34 % allowance.
+    assert_eq!(p.taxable_cents, 24_000_00 * 66 / 100);
+    // The old unpaid invoice is neither late nor to collect.
+    assert!(!r.alerts.iter().any(|a| a.kind == "retard"));
+    let old = r.activities.iter().find(|s| s.activity_id == 1).unwrap();
+    assert_eq!((old.unpaid_cents, old.overdue_count), (0, 0));
+    assert!(old.declarations.is_empty());
+    // The new activity: ceiling prorated from 1 October (92 days out of 365).
+    let new = r.activities.iter().find(|s| s.activity_id == 2).unwrap();
+    assert_eq!(
+        new.revenue_cap_cents,
+        Some((83_600_00_f64 * 92.0 / 365.0).round() as Cents)
+    );
+    // Nothing due to URSSAF for the old one.
+    assert_eq!(
+        unpaid_dues(&acts, &invoices, &[1], &[], today),
+        declarations(
+            &acts[1],
+            &invoices
+                .iter()
+                .filter(|i| i.activity_id == 2)
+                .collect::<Vec<_>>(),
+            today
+        )
+        .iter()
+        .map(|d| d.due_cents)
+        .sum::<Cents>()
+    );
+}
+
+#[test]
+fn an_activity_resumed_under_the_same_name_restarts_its_average() {
+    // Same activity reused for the new period, without dates.
+    let (acts, invoices) = old_and_new();
+    let reused = Activity {
+        id: 1,
+        started_on: Some(d("2013-09-01")),
+        ..bnc()
+    };
+    let invoices: Vec<Invoice> = invoices
+        .into_iter()
+        .filter(|i| i.paid_on.is_some())
+        .map(|i| Invoice {
+            activity_id: 1,
+            ..i
+        })
+        .collect();
+    let r = report(&[reused], &invoices, &[1], d("2026-12-07"));
+    assert_eq!(r.persons[0].months, 3);
+    drop(acts);
+}
+
+#[test]
+fn declarations_stop_after_the_end_date() {
+    let a = Activity {
+        started_on: Some(d("2024-01-01")),
+        ended_on: Some(d("2026-10-31")),
+        archived: true,
+        ..bnc()
+    };
+    let invoices = [inv(1, "2026-10-05", 1_000_00, Some("2026-10-20"))];
+    let mine: Vec<&Invoice> = invoices.iter().collect();
+    // November 10: October still to declare (before 30 November), nothing for November.
+    let ds = declarations(&a, &mine, d("2026-11-10"));
+    assert_eq!(ds.len(), 1);
+    assert_eq!((ds[0].revenue_cents, ds[0].running), (1_000_00, false));
+    assert!(a.followed(d("2026-11-30")) && !a.followed(d("2026-12-01")));
+    assert!(declarations(&a, &mine, d("2026-12-05")).is_empty());
+}
+
+#[test]
+fn imported_invoices_go_to_the_activity_of_their_date_or_siret() {
+    let (mut acts, _) = old_and_new();
+    // Chosen: the old one; issued in 2026: the new one.
+    assert_eq!(best_activity(&acts, 1, &[], Some(d("2026-11-02"))), 2);
+    // Issued in 2015: stays in the old one.
+    assert_eq!(best_activity(&acts, 1, &[], Some(d("2015-11-02"))), 1);
+    // The SIRET printed on the invoice wins.
+    acts[0].siret = "73282932000074".into();
+    assert_eq!(
+        best_activity(&acts, 2, &["73282932000074".into()], Some(d("2026-11-02"))),
+        1
+    );
+    // An invoice outside the period of its activity is flagged.
+    let i = inv(1, "2026-11-02", 1_000_00, None);
+    assert!(
+        i.to_check(Some(&acts[0]), d("2026-12-07"))
+            .iter()
+            .any(|m| m.contains("hors de la période"))
+    );
+    assert!(i.to_check(Some(&acts[1]), d("2026-12-07")).is_empty());
+}
+
+#[test]
+fn creation_deadlines() {
+    assert_eq!(acre_request_deadline(d("2026-11-01")), d("2026-12-31"));
+    // Example of entreprendre.service-public.gouv.fr: September 2026 → 30 December 2026.
+    assert_eq!(
+        liberatoire_option_deadline(d("2026-09-14")),
+        d("2026-12-31")
+    );
+    assert_eq!(
+        liberatoire_option_deadline(d("2026-11-01")),
+        d("2027-02-28")
+    );
+    assert_eq!(cfe_return_deadline(d("2026-11-01")), d("2026-12-31"));
+}
+
+#[test]
+fn read_invoice_siret() {
+    let text = "\
+Jeanne Martin - Graphiste                         SIRET : 732 829 320 00074
+FACTURE N° 2026-015
+Date de facture : 12/03/2026
+Client : ACME SAS, Siret 123 456 789 00012
+Total HT                                                      950,00
+";
+    let d0 = pdf::parse_lines(&pdf::lines_for_tests(text));
+    // Only valid numbers are kept.
+    assert_eq!(d0.sirets, ["73282932000074"]);
 }

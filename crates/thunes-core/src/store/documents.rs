@@ -527,7 +527,10 @@ mod tests {
     #[test]
     fn guesses_kind_and_safe_names() {
         assert_eq!(DocKind::guess("avis_impot_2025.pdf"), DocKind::TaxNotice);
-        assert_eq!(DocKind::guess("Conditions générales.pdf"), DocKind::Contract);
+        assert_eq!(
+            DocKind::guess("Conditions générales.pdf"),
+            DocKind::Contract
+        );
         assert_eq!(DocKind::guess("photo.jpg"), DocKind::Other);
         assert_eq!(safe_file_name("/etc/../.passwd"), "passwd");
         assert_eq!(safe_file_name(""), "document");

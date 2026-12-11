@@ -217,7 +217,11 @@ pub fn scope_note(names: &[String]) -> String {
     format!(
         "\n\nFiltre affiché à l'écran : {}. Les outils ne renvoient que la part de {} (revenus qu'elles gagnent, leur part des comptes communs), pas tout le foyer. Précise-le dans ta réponse.",
         names.join(", "),
-        if names.len() > 1 { "ces personnes" } else { "cette personne" }
+        if names.len() > 1 {
+            "ces personnes"
+        } else {
+            "cette personne"
+        }
     )
 }
 
