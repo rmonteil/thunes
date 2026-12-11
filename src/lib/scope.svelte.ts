@@ -22,8 +22,17 @@ export const scope = $state<Scope>(load());
 /** Known people, reloaded by `loadPersons()`. */
 export const people = $state<{ list: Person[] }>({ list: [] });
 
+/** People's photos (`data:` URLs) by person id; absent = initials and color. */
+export const photos = $state<{ byId: Record<number, string> }>({ byId: {} });
+
 export async function loadPersons() {
-  people.list = await api.listPersons();
+  const [list, pics] = await Promise.all([
+    api.listPersons(),
+    // a photo that cannot be read must never block the people list
+    Promise.resolve().then(() => api.personPhotos()).catch(() => null),
+  ]);
+  people.list = list;
+  if (pics) photos.byId = Object.fromEntries(pics.map((p) => [p.person_id, p.data_url]));
   // remove from the filter people who no longer exist
   const ids = new Set(people.list.map((p) => p.id));
   if (scope.persons.some((id) => !ids.has(id))) setPersons(scope.persons.filter((id) => ids.has(id)));
@@ -71,6 +80,14 @@ export function personColor(p: Person | undefined): string {
 export function freeColor(): string {
   const used = new Set(people.list.map((p) => personColor(p).toLowerCase()));
   return PALETTE.find((c) => !used.has(c)) ?? PALETTE[people.list.length % PALETTE.length];
+}
+
+/** Shows a new photo (or none) at once on every avatar, without reloading. */
+export function setPhoto(personId: number, dataUrl: string | null) {
+  const next = { ...photos.byId };
+  if (dataUrl) next[personId] = dataUrl;
+  else delete next[personId];
+  photos.byId = next;
 }
 
 export const personById = (id: number) => people.list.find((p) => p.id === id);
