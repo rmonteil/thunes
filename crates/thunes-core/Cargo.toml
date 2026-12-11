@@ -30,6 +30,11 @@ pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 base64 = "0.22"
 # Wealth report (bilan patrimonial): PDF written directly (standard fonts, no embedded font)
 pdf-writer = "0.15"
+# 2D-Doc (signed DataMatrix on French official documents): barcode reading and
+# ECDSA signature check, pure Rust, offline.
+rxing = { version = "0.9", default-features = false, features = ["datamatrix", "decoders", "encoding_rs"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+lopdf = { version = "0.42", default-features = false }
 
 # Windows has no OpenSSL: SQLCipher bundles it (macOS uses CommonCrypto,
 # Linux uses the system OpenSSL). The vault format is the same everywhere.
@@ -39,3 +44,4 @@ rusqlite = { version = "0.43", features = ["bundled-sqlcipher-vendored-openssl"]
 [dev-dependencies]
 serde_json = "1"
 tempfile = "3"
+rxing = { version = "0.9", default-features = false, features = ["datamatrix", "decoders", "encoders", "encoding_rs"] }

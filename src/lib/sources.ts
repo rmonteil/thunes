@@ -77,6 +77,8 @@ export const SOURCES = {
     url: "https://bofip.impots.gouv.fr/bofip/4151-PGP.html/identifiant=BOI-RPPM-PVBMC-20-10-20181231",
   },
   // Income tax
+  twoddoc: { label: "2D-Doc : code signé des documents officiels, norme de l'ANTS", site: "ants.gouv.fr", url: "https://ants.gouv.fr/nos-missions/les-solutions-numeriques/2d-doc" },
+  tax_notice_2ddoc: { label: "Avis d'impôt : le code 2D-Doc garantit qu'il n'a pas été modifié", site: IMPOTS, url: "https://www.impots.gouv.fr/sites/default/files/media/1_metier/1_particulier/EV/8_gerer_pas/depliant_presentation_svair.pdf" },
   income_tax_brochure: {
     label: "Brochure pratique de l'impôt sur le revenu 2026 (barème, décote, quotient, cases)",
     site: IMPOTS,

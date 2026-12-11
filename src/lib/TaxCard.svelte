@@ -3,11 +3,12 @@
   // The entered avis d'impôt (tax notice) is authoritative; without it, Thunes estimates from the payslips
   // and the budget's income. The bracket is then used for the PER, projections and
   // the progressive-scale option for crypto.
-  import { api, errorMessage, type TaxEstimate, type TaxNotice } from "./api";
+  import { api, errorMessage, type NoticeReading, type TaxEstimate, type TaxNotice } from "./api";
+  import { dropzone } from "./drop.svelte";
   import Help from "./Help.svelte";
   import UnionNotice from "./UnionNotice.svelte";
   import { GLOSSARY, TAX_HELP } from "./help";
-  import { amountField, money0, parseAmount, parseDecimal, shareOf } from "./format";
+  import { amountField, date as fmtDate, money0, parseAmount, parseDecimal, shareOf } from "./format";
   import { go, nav } from "./nav.svelte";
 
   let { tax, declarationGain = 0, onChanged = () => {} }: { tax: TaxEstimate | null; declarationGain?: number; onChanged?: () => void } = $props();
@@ -16,6 +17,12 @@
   let error = $state("");
   let saving = $state(false);
   let f = $state({ year: "", taxable: "", rfr: "", parts: "", rate: "", room: "", reductions: "", credits: "", alone: false });
+
+  // Notice read from a file (PDF or photo): shown above the form until saved.
+  let reading = $state<NoticeReading | null>(null);
+  let readingBusy = $state(false);
+  let fileInput = $state<HTMLInputElement | null>(null);
+  const NOTICE_FILES = [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"];
 
   const num = parseDecimal;
   const cents = (s: string) => (s.trim() ? parseAmount(s) : null);
@@ -27,6 +34,48 @@
       open();
     }
   });
+
+  // Notice dropped elsewhere (bulk import, payslip zone): read here.
+  $effect(() => {
+    const file = nav.taxNoticeFile;
+    if (!file) return;
+    nav.taxNoticeFile = null;
+    readFile(file);
+  });
+
+  async function readFile(file: File | undefined) {
+    if (!file || readingBusy) return;
+    if (fileInput) fileInput.value = "";
+    error = "";
+    readingBusy = true;
+    try {
+      const r = await api.taxNoticeRead(Array.from(new Uint8Array(await file.arrayBuffer())));
+      await open();
+      const n = r.notice;
+      // What the notice gives replaces the form; the rest stays as it was.
+      if (n.year != null) f.year = String(n.year);
+      if (n.taxable_cents != null) f.taxable = amountField(n.taxable_cents);
+      if (n.rfr_cents != null) f.rfr = amountField(n.rfr_cents);
+      if (n.parts != null) f.parts = String(n.parts).replace(".", ",");
+      if (n.withholding_rate != null) f.rate = String(Math.round(n.withholding_rate * 1000) / 10).replace(".", ",");
+      if (n.per_room_cents != null) f.room = amountField(n.per_room_cents);
+      if (n.reductions_cents != null) f.reductions = amountField(n.reductions_cents);
+      if (n.credits_cents != null) f.credits = amountField(n.credits_cents);
+      reading = r;
+    } catch (e) {
+      error = `${file.name} : ${errorMessage(e)}`;
+    } finally {
+      readingBusy = false;
+    }
+  }
+
+  /** Origin of a form field after reading a notice: certified by the code, read in the text, or not found. */
+  function origin(key: string): { label: string; title: string; certified: boolean } | null {
+    if (!reading) return null;
+    if (reading.certified.includes(key)) return { label: "certifié", title: "Garanti par le code 2D-Doc signé par les impôts", certified: true };
+    const line = reading.evidence[key];
+    return line ? { label: "lu sur l'avis", title: line, certified: false } : null;
+  }
 
   async function open() {
     error = "";
@@ -96,6 +145,7 @@
     try {
       await api.setTaxNotice(notice);
       editing = false;
+      reading = null;
       error = "";
       onChanged();
     } catch (e) {
@@ -112,7 +162,12 @@
   const parts = (p: number) => `${String(p).replace(".", ",")} part${p > 1 ? "s" : ""}`;
 </script>
 
-<div class="card tax">
+{#snippet tag(key: string)}
+  {@const o = origin(key)}
+  {#if o}<span class="tag" class:certified={o.certified} title={o.title}>{o.label}</span> {/if}
+{/snippet}
+
+<div class="card tax" use:dropzone={{ accept: NOTICE_FILES, multiple: false, label: "ton avis d'impôt (PDF ou photo)", disabled: readingBusy, onFiles: (fs) => readFile(fs[0]) }}>
   <div class="card-head">
     <h3>Mon impôt</h3>
     <span class="badge" class:ok={tax?.from_notice}>{tax?.from_notice ? "d'après ton avis" : "estimé"}</span>
@@ -137,31 +192,56 @@
       {#if tax.decote_cents > 0}Une décote de {money0(tax.decote_cents)} s'applique (petits impôts).{/if}
       {#if tax.reductions_cents > 0}Après tes réductions d'impôt ({money0(tax.reductions_cents)}), il reste {money0(tax.net_tax_cents)} à payer{tax.net_tax_cents === 0 && tax.tax_cents > tax.reductions_cents ? " (moins de 61 €, non réclamés)" : ""}.{/if}
       {#if tax.credits_cents > 0}Tes crédits d'impôt ({money0(tax.credits_cents)}) te sont remboursés ou déduits en plus.{/if}
-      {#if !tax.from_notice}Estimation au barème 2026 d'après tes salaires (abattement de 10 % par personne) et les revenus de ton budget, {tax.reductions_cents || tax.credits_cents ? "avec les réductions et crédits d'impôt saisis" : "sans réductions ni crédits d'impôt"}. Ton avis d'impôt fait foi : saisis-le pour des conseils exacts.{/if}
+      {#if !tax.from_notice}Estimation au barème 2026 d'après tes salaires (abattement de 10 % par personne) et les revenus de ton budget, {tax.reductions_cents || tax.credits_cents ? "avec les réductions et crédits d'impôt saisis" : "sans réductions ni crédits d'impôt"}. Ton avis d'impôt fait foi : dépose son PDF ici pour des conseils exacts.{/if}
     </p>
   {:else}
     <p class="muted small">Thunes ne connaît pas encore tes revenus. Saisis ton dernier avis d'impôt (ou tes bulletins de paie) : ta tranche sert à chiffrer le PER, l'intéressement, les projections et l'impôt sur tes cryptos.</p>
   {/if}
 
+  <input type="file" accept={NOTICE_FILES.join(",")} hidden bind:this={fileInput} onchange={(e) => readFile((e.target as HTMLInputElement).files?.[0])} />
   {#if !editing}
-    <button class="btn ghost" onclick={open}>{tax?.from_notice ? "Modifier mon avis d'impôt" : "Saisir mon avis d'impôt"}</button>
+    <div class="actions">
+      <button class="btn primary" disabled={readingBusy} onclick={() => fileInput?.click()}>{readingBusy ? "Lecture de l'avis…" : "Lire mon avis (PDF ou photo)"}</button>
+      <button class="btn ghost" onclick={open}>{tax?.from_notice ? "Modifier à la main" : "Saisir à la main"}</button>
+      <Help entry={TAX_HELP.read_notice} />
+    </div>
+    <p class="muted small">Ou glisse le PDF de ton avis sur cette carte. Il est lu sur ton ordinateur, rien n'est envoyé.</p>
   {:else}
+    {#if reading}
+      <div class="reading" class:ok={reading.code?.seal === "valid"} class:bad={reading.code?.seal === "invalid"}>
+        {#if reading.code?.seal === "valid"}
+          <p><b>Avis authentique</b> : le code 2D-Doc est signé par les impôts{reading.code.signed_on ? ` le ${fmtDate(reading.code.signed_on)}` : ""}. L'année, le revenu fiscal de référence et le nombre de parts sont certifiés ; les autres chiffres sont lus dans le texte de l'avis. <Help entry={TAX_HELP.read_notice} /></p>
+        {:else if reading.code}
+          <p><b>Code 2D-Doc non vérifié</b> : vérifie chaque chiffre avant d'enregistrer.</p>
+        {:else}
+          <p>Pas de code 2D-Doc lisible{reading.ocr ? " (lecture d'une photo ou d'un scan)" : ""} : chiffres lus dans le texte de l'avis, vérifie-les avant d'enregistrer.</p>
+        {/if}
+        {#if reading.declarants.length}<p class="muted small">Avis de {reading.declarants.join(" et ")}.</p>{/if}
+        {#if reading.tax_cents != null || reading.marginal_rate != null}
+          <p class="muted small">
+            {#if reading.tax_cents != null}Impôt sur le revenu net de l'avis : {money0(reading.tax_cents)}.{/if}
+            {#if reading.marginal_rate != null}Tranche indiquée sur l'avis : {shareOf(reading.marginal_rate)}.{/if}
+          </p>
+        {/if}
+        {#each reading.notes as n}<p class="field-warn">{n}</p>{/each}
+      </div>
+    {/if}
     <form class="notice" onsubmit={(e) => { e.preventDefault(); save(); }}>
-      <label class="field"><span>Revenus de l'année <Help entry={TAX_HELP.year} /></span>
+      <label class="field"><span>Revenus de l'année {@render tag("year")}<Help entry={TAX_HELP.year} /></span>
         <input class="input" inputmode="numeric" bind:value={f.year} placeholder="2025" /></label>
-      <label class="field"><span>Revenu net imposable <Help entry={TAX_HELP.taxable} /></span>
+      <label class="field"><span>Revenu net imposable {@render tag("taxable")}<Help entry={TAX_HELP.taxable} /></span>
         <input class="input" inputmode="decimal" bind:value={f.taxable} placeholder="ex. 54 000" /></label>
-      <label class="field"><span>Nombre de parts <Help entry={TAX_HELP.parts} /></span>
+      <label class="field"><span>Nombre de parts {@render tag("parts")}<Help entry={TAX_HELP.parts} /></span>
         <input class="input" inputmode="decimal" bind:value={f.parts} placeholder={tax ? String(tax.computed_parts).replace(".", ",") : "ex. 2,5"} /></label>
-      <label class="field"><span>Taux de prélèvement à la source (%) <Help entry={TAX_HELP.withholding} /></span>
+      <label class="field"><span>Taux de prélèvement à la source (%) {@render tag("withholding")}<Help entry={TAX_HELP.withholding} /></span>
         <input class="input" inputmode="decimal" bind:value={f.rate} placeholder="ex. 7,5" /></label>
-      <label class="field"><span>Plafond épargne retraite disponible <Help entry={TAX_HELP.per_room} /></span>
+      <label class="field"><span>Plafond épargne retraite disponible {@render tag("per_room")}<Help entry={TAX_HELP.per_room} /></span>
         <input class="input" inputmode="decimal" bind:value={f.room} placeholder="ex. 8 610" /></label>
-      <label class="field"><span>Revenu fiscal de référence <Help entry={TAX_HELP.rfr} /></span>
+      <label class="field"><span>Revenu fiscal de référence {@render tag("rfr")}<Help entry={TAX_HELP.rfr} /></span>
         <input class="input" inputmode="decimal" bind:value={f.rfr} placeholder="ex. 55 200" /></label>
-      <label class="field"><span>Réductions d'impôt (dons, Pinel…) <Help entry={TAX_HELP.reductions} /></span>
+      <label class="field"><span>Réductions d'impôt (dons, Pinel…) {@render tag("reductions")}<Help entry={TAX_HELP.reductions} /></span>
         <input class="input" inputmode="decimal" bind:value={f.reductions} placeholder="ex. 660" /></label>
-      <label class="field"><span>Crédits d'impôt (emploi à domicile, garde…) <Help entry={TAX_HELP.credits} /></span>
+      <label class="field"><span>Crédits d'impôt (emploi à domicile, garde…) {@render tag("credits")}<Help entry={TAX_HELP.credits} /></span>
         <input class="input" inputmode="decimal" bind:value={f.credits} placeholder="ex. 2 000" /></label>
       {#if tax && !tax.couple}
         <label class="check"><input type="checkbox" bind:checked={f.alone} /><span>Je vis seul(e) avec mes enfants (case T) <Help entry={TAX_HELP.lives_alone} /></span></label>
@@ -170,7 +250,8 @@
       <p class="muted small">Tous les champs sont facultatifs : un champ vide garde l'estimation.</p>
       <div class="actions">
         <button class="btn primary" disabled={saving}>Enregistrer</button>
-        <button type="button" class="btn ghost" onclick={() => (editing = false)}>Annuler</button>
+        <button type="button" class="btn ghost" onclick={() => { editing = false; reading = null; }}>Annuler</button>
+        {#if !reading}<button type="button" class="btn ghost" disabled={readingBusy} onclick={() => fileInput?.click()}>{readingBusy ? "Lecture…" : "Lire mon avis (PDF ou photo)"}</button>{/if}
         {#if tax?.from_notice}<button type="button" class="btn ghost" onclick={clear}>Revenir à l'estimation</button>{/if}
       </div>
     </form>
@@ -190,4 +271,10 @@
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .field { display: flex; flex-direction: column; gap: 4px; }
   .small { font-size: 13px; }
+  .reading { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); display: flex; flex-direction: column; gap: 4px; }
+  .reading p { margin: 0; }
+  .reading.ok { border-left: 3px solid var(--pos, var(--text-primary)); }
+  .reading.bad { border-left: 3px solid var(--neg, var(--text-primary)); }
+  .tag { font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); }
+  .tag.certified { color: var(--pos, var(--text-primary)); font-weight: 600; }
 </style>

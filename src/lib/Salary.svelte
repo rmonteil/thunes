@@ -21,6 +21,7 @@
   import { GLOSSARY, PAYSLIP_HELP } from "./help";
   import { amountField, money, money0, moneyCompact, parseAmount, parseDecimal, percent, shareOf, today } from "./format";
   import { go, nav, openBudgetEditor, openFreelance, openImport, openTax } from "./nav.svelte";
+  import { routeTaxNotices } from "./taxNoticeFiles";
   import { loadGaps } from "./gaps.svelte";
   import { hostImport, importJob, runImport } from "./imports.svelte";
   import { cssVar } from "./theme.svelte";
@@ -375,8 +376,10 @@
     if (!files?.length || reading) return;
     importNote = "";
     savedSkipped = [];
-    const list = Array.from(files);
     if (fileInput) fileInput.value = "";
+    // An avis d'impôt dropped with the payslips goes to « Mon impôt ».
+    const list = (await routeTaxNotices(Array.from(files))).rest;
+    if (!list.length) return;
     const usualBefore = ov?.payslips[0]?.employer ?? "";
     runImport<File, QueuedPayslip>({
       kind: "payslips",
