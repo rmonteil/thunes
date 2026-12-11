@@ -9,7 +9,8 @@ export type IncomeTab = "impot" | "salaire" | "factures" | "patrimoine";
 export type GoalsTab = "plan" | "projections" | "retraite";
 export type FamilyTab = "foyer" | "transmission" | "dossier";
 /** Tabs of Famille › Transmission (Family › Estate transfer). */
-export type TransmissionTab = "succession" | "donations" | "assurances";
+/** "ensemble": the overview (succession, life insurance and gifts together, since v0.97). */
+export type TransmissionTab = "ensemble" | "donations" | "assurances";
 export type SettingsTab = "sources" | "categories" | "securite" | "preferences";
 /** Sub-page of a screen (the tab of Budget, Réglages…). */
 export type Tab = WealthTab | BudgetTab | IncomeTab | GoalsTab | FamilyTab | SettingsTab;
@@ -80,7 +81,7 @@ export const nav = $state<{
   incomeTab: "impot",
   goalsTab: "plan",
   familyTab: "foyer",
-  transmissionTab: "succession",
+  transmissionTab: "ensemble",
   settingsTab: "sources",
   anchor: null,
   opsPreset: null,
@@ -218,7 +219,7 @@ export function openLifeClause(accountId: number) {
 }
 
 /** Famille › Transmission, on a tab. */
-export function openTransmission(tab: TransmissionTab = "succession") {
+export function openTransmission(tab: TransmissionTab = "ensemble") {
   nav.transmissionTab = tab;
   go("famille", "transmission");
 }
@@ -273,7 +274,7 @@ export function here(): Place {
 export function legacy(view: string, tab?: string | null): [View, Tab | undefined] {
   const t = tab ?? undefined;
   if (view === "transmission" || (view === "famille" && (t === "donations" || t === "assurances" || t === "succession"))) {
-    nav.transmissionTab = t === "assurances" || t === "succession" ? t : view === "transmission" ? "donations" : (t as TransmissionTab);
+    nav.transmissionTab = t === "succession" ? "ensemble" : t === "assurances" ? t : view === "transmission" ? "donations" : (t as TransmissionTab);
     return ["famille", "transmission"];
   }
   if (view === "reglages" && t === "personnes") return ["famille", "foyer"];

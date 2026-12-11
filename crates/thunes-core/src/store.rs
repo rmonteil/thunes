@@ -14,13 +14,14 @@ use crate::realestate::{
 use crate::vault::{self, VaultPaths};
 
 mod bilan;
-mod crypto;
 mod conversations;
+mod crypto;
 mod custom;
 mod deposits;
 mod documents;
 mod dossier;
 mod drafts;
+mod estate_plan;
 mod finance;
 mod freelance;
 mod fx;
@@ -45,6 +46,7 @@ pub use documents::{
     DOCUMENT_MAX_BYTES, DocKind, DocumentEdit, DocumentInfo, NewDocument, mime_for, safe_file_name,
 };
 pub use drafts::{DRAFT_MAX_BYTES, Draft, PendingWork};
+pub use estate_plan::{DeathEvent, GiftSummary, OptionOutcome, Recipient, TransmissionOverview};
 pub use freelance::{InvoiceQueueAdd, QueuedInvoice};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, MisreadImport, ValuationToWrite};
 pub use photos::{PHOTO_MAX_INPUT_BYTES, PHOTO_SIZE, PersonPhoto, normalize_photo};
@@ -1513,10 +1515,7 @@ mod tests {
             .upsert_linked_account(link.id, "wallet", &new("Coinbase", AccountKind::Crypto))
             .unwrap();
         assert_eq!(a1.id, a2.id);
-        assert_eq!(
-            a2.name, "Mes cryptos",
-            "an existing account is not renamed"
-        );
+        assert_eq!(a2.name, "Mes cryptos", "an existing account is not renamed");
         assert_eq!(a2.link_id, Some(link.id));
         assert_eq!(
             s.find_linked_account(link.id, "wallet").unwrap(),

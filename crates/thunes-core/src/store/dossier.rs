@@ -323,15 +323,7 @@ impl Store {
             })
             .collect();
 
-        let couple = self.couple_union()?.map(|u| {
-            match u.as_str() {
-                "marie_communaute" => "Mariés sous le régime de la communauté",
-                "marie_separation" => "Mariés sous séparation de biens",
-                "pacse" => "Pacsés",
-                _ => "En concubinage (sans mariage ni PACS)",
-            }
-            .to_string()
-        });
+        let couple = self.couple_union()?.map(|u| u.label().to_string());
 
         let owner_name = names.get(&me).cloned().unwrap_or_default();
         let persons_lines = persons
@@ -346,11 +338,7 @@ impl Store {
 
         // What is missing, from most to least useful.
         use crate::dossier::ContactRole;
-        if !input
-            .contacts
-            .iter()
-            .any(|c| c.role == ContactRole::Notary)
-        {
+        if !input.contacts.iter().any(|c| c.role == ContactRole::Notary) {
             missing.push(Missing {
                 text: "Ajoute le notaire de la famille, s'il y en a un.".into(),
                 action: "contacts".into(),

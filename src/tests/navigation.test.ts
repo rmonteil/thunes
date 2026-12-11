@@ -56,6 +56,9 @@ describe("navigation history", () => {
     expect([nav.view, nav.familyTab, nav.transmissionTab]).toEqual(["famille", "transmission", "donations"]);
     go("famille", "assurances");
     expect([nav.view, nav.familyTab, nav.transmissionTab]).toEqual(["famille", "transmission", "assurances"]);
+    // the succession tab became the overview (v0.97)
+    go("famille", "succession");
+    expect([nav.view, nav.familyTab, nav.transmissionTab]).toEqual(["famille", "transmission", "ensemble"]);
     go("budget", "salaire");
     expect([nav.view, nav.incomeTab]).toEqual(["revenus", "salaire"]);
     go("budget", "passifs");

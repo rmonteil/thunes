@@ -59,6 +59,10 @@ export const SOURCES = {
   gift_tax: { label: "Abattements et barème des droits de donation", site: SP, url: sp("F14203") },
   gift_exemptions: { label: "Dons d'argent exonérés (don familial, logement)", site: SP, url: sp("F10203") },
   inheritance_tax: { label: "Abattements et barème des droits de succession", site: SP, url: sp("F35794") },
+  heirs_with_children: { label: "Qui hérite quand le défunt a des enfants (conjoint : usufruit ou 1/4, PACS)", site: SP, url: sp("F1270") },
+  heirs_without_children: { label: "Qui hérite quand le défunt n'a pas d'enfant (conjoint, parents, frères et sœurs)", site: SP, url: sp("F1632") },
+  last_survivor_gift: { label: "Donation au dernier vivant : les options du conjoint", site: SP, url: sp("F2767") },
+  marriage_contract: { label: "Régimes matrimoniaux : communauté, séparation, participation, communauté universelle", site: SP, url: sp("F948") },
   inheritance_calculation: { label: "Succession : résidence principale (−20 %), dettes, frais funéraires", site: SP, url: sp("F14198") },
   death_bank_fees: { label: "Décès : frais d'obsèques payés par la banque, frais bancaires plafonnés", site: SP, url: "https://www.service-public.gouv.fr/particuliers/actualites/A14406" },
   demembrement: {

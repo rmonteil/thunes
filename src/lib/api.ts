@@ -1670,7 +1670,85 @@ export interface Beneficiary {
 
 export type Exemption = "aucune" | "frere_soeur" | "organisme";
 export type Unwind = "premier_deces" | "second_deces";
-export type Union = "marie_communaute" | "marie_separation" | "pacse" | "concubin";
+export type Union =
+  | "marie_communaute"
+  | "marie_separation"
+  | "marie_participation"
+  | "marie_communaute_universelle"
+  | "marie_communaute_universelle_integrale"
+  | "pacse"
+  | "concubin";
+/** What the surviving spouse takes in the estate (art. 757 and 1094-1 of the Civil Code). */
+export type SpouseOption = "quart" | "usufruit" | "quotite" | "quart_usufruit";
+export interface HeirShare {
+  person_id: number;
+  full: number;
+  usufruct: number;
+  bare: number;
+  value: number;
+}
+export interface Devolution {
+  heirs: HeirShare[];
+  complete: boolean;
+  options: SpouseOption[];
+  option: SpouseOption | null;
+  partner_id: number | null;
+  usufruct_rate: number | null;
+}
+export interface CoupleSetup {
+  union: Union | null;
+  provision: boolean;
+  option: SpouseOption | null;
+}
+export interface Recipient {
+  person_id: number | null;
+  name: string;
+  kinship: Kinship;
+  gifts_cents: number;
+  inheritance_cents: number;
+  full: number;
+  usufruct: number;
+  bare: number;
+  matrimonial_cents: number;
+  insurance_cents: number;
+  recovered_cents: number;
+  duties_cents: number;
+  net_cents: number;
+  exempt: boolean;
+}
+export interface DeathEvent {
+  deceased_id: number;
+  after_id: number | null;
+  succession: SuccessionEstimate | null;
+  insurance_cents: number;
+  insurance_to_estate_cents: number;
+  insurance_deferred_cents: number;
+  recipients: Recipient[];
+  duties_cents: number;
+  net_cents: number;
+  gifts_cents: number;
+  inherited_from_first_cents: number;
+}
+export interface OptionOutcome {
+  option: SpouseOption;
+  spouse_cents: number;
+  first_duties_cents: number;
+  second_duties_cents: number;
+  children_net_cents: number;
+}
+export interface GiftSummary {
+  donor_id: number;
+  given_cents: number;
+  tax_free_left_cents: number;
+  donee_ids: number[];
+}
+export interface TransmissionOverview {
+  setup: CoupleSetup;
+  options: OptionOutcome[];
+  first_id: number | null;
+  events: DeathEvent[];
+  gifts: GiftSummary[];
+}
 
 export interface LifeContract {
   account_id: number;
@@ -1750,11 +1828,17 @@ export interface Estate {
   insurance_repaid_cents: number;
   main_home_allowance_cents: number;
   funeral_cents: number;
+  /** Universal community with full attribution: the survivor's half, outside the estate. */
+  matrimonial_cents: number;
+  devolution: Devolution | null;
 }
 export interface HeirDuty {
   person_id: number;
   name: string;
   fraction: number;
+  full: number;
+  usufruct: number;
+  bare: number;
   share_cents: number;
   recalled_cents: number;
   allowance_cents: number;
@@ -2150,6 +2234,9 @@ export const api = {
   saveLifeContract: (contract: LifeContract) => invoke<LifeContract>("save_life_contract", { contract }),
   coupleUnion: () => invoke<Union | null>("couple_union"),
   setCoupleUnion: (union: Union | null) => invoke<void>("set_couple_union", { union }),
+  transmissionOverview: () => invoke<TransmissionOverview>("transmission_overview"),
+  setCoupleSetup: (provision: boolean, option: SpouseOption | null) =>
+    invoke<void>("set_couple_setup", { provision, option }),
   standardClause: (insuredId: number) => invoke<Beneficiary[]>("standard_clause", { insuredId }),
   saveDonation: (donation: Donation) => invoke<Donation>("save_donation", { donation }),
   deleteDonation: (id: number) => invoke<void>("delete_donation", { id }),

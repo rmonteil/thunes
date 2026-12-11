@@ -15,9 +15,15 @@ use crate::model::Cents;
 use crate::model::{AccountKind, Valuation};
 use crate::people::Right;
 use crate::people::{Person, Relation, Scope};
+use crate::realestate::Acquisition;
+use crate::succession::{self, CoupleSetup, SpouseOption};
 use crate::transmission::Kinship;
 
 const UNION_KEY: &str = "couple_union";
+/// "1" when a gift to the last survivor (married) or a will (PACS, cohabiting) exists.
+const PROVISION_KEY: &str = "couple_provision";
+/// The surviving spouse's option to simulate (`SpouseOption` value).
+const SPOUSE_OPTION_KEY: &str = "spouse_option";
 
 /// Accounts that carry a beneficiary clause.
 pub fn has_clause(kind: AccountKind) -> bool {
@@ -226,6 +232,26 @@ impl Store {
         self.set_setting(UNION_KEY, union.map_or("", Union::as_str))
     }
 
+    /// The couple's status, provision (gift to the last survivor or will) and the
+    /// spouse's option: everything the devolution needs.
+    pub fn couple_setup(&self) -> Result<CoupleSetup> {
+        Ok(CoupleSetup {
+            union: self.couple_union()?,
+            provision: self.get_setting(PROVISION_KEY)?.as_deref() == Some("1"),
+            option: self
+                .get_setting(SPOUSE_OPTION_KEY)?
+                .and_then(|s| SpouseOption::parse(&s)),
+        })
+    }
+
+    pub fn set_couple_provision(&self, provision: bool) -> Result<()> {
+        self.set_setting(PROVISION_KEY, if provision { "1" } else { "" })
+    }
+
+    pub fn set_spouse_option(&self, option: Option<SpouseOption>) -> Result<()> {
+        self.set_setting(SPOUSE_OPTION_KEY, option.map_or("", SpouseOption::as_str))
+    }
+
     /// Inheritance outside assurance vie for each insured person, and the couple's status.
     fn life_context(
         &self,
@@ -252,21 +278,25 @@ impl Store {
         );
         ids.sort_unstable();
         ids.dedup();
-        let union = self.couple_union()?;
-        let estates = self.estates(&ids, inputs, persons, date, absent, union)?;
-        Ok(Context { union, estates })
+        let setup = self.couple_setup()?;
+        let estates = self.estates(&ids, inputs, persons, date, absent, &setup)?;
+        Ok(Context {
+            union: setup.union,
+            estates,
+        })
     }
 
     /// Taxable net estate outside assurance vie for each person, if they died at the date.
-    fn estates(
+    pub(super) fn estates(
         &self,
         ids: &[i64],
         inputs: &[ContractInput<'_>],
         persons: &[Person],
         date: NaiveDate,
         absent: &[i64],
-        union: Option<Union>,
+        setup: &CoupleSetup,
     ) -> Result<HashMap<i64, Estate>> {
+        let union = setup.union;
         // an absent (predeceased) person does not inherit (simplification: someone renouncing the clause would remain an heir)
         let present: Vec<Person> = persons
             .iter()
@@ -286,11 +316,8 @@ impl Store {
             let Some(p) = persons.iter().find(|p| p.id == id) else {
                 continue;
             };
-            let heirs = life_insurance::heirs_of(p, &present, union, date);
-            let has_kids = present
-                .iter()
-                .any(|k| k.relation == Relation::Child && !k.archived && k.alive_at(date));
-            if heirs.is_empty() {
+            let devolution = succession::devolution(p, &present, setup, date);
+            if devolution.heirs.is_empty() {
                 continue;
             }
             // Who still lives in the main home after the death: spouse, partner, minor child.
@@ -304,11 +331,20 @@ impl Store {
                         || q.relation == Relation::Child && q.age_at(date).is_some_and(|a| a < 18))
             });
             // community property: the spouses' fully-owned assets are common, half each
+            // (only acquired ones under the legal regime: a property received by gift or
+            // inheritance stays its owner's own); with full attribution, the deceased's
+            // half goes to the survivor through the marriage contract, outside the estate.
             let community =
-                union == Some(Union::MarriedCommunity) && couple.contains(&id) && couple.len() == 2;
+                union.is_some_and(Union::community) && couple.contains(&id) && couple.len() == 2;
+            let full_attribution = community && union == Some(Union::MarriedUniversalFull);
             let mut e = Estate {
-                heirs,
-                complete: has_kids,
+                heirs: devolution
+                    .heirs
+                    .iter()
+                    .map(|h| (h.person_id, h.value))
+                    .collect(),
+                complete: devolution.complete,
+                devolution: Some(devolution),
                 ..Default::default()
             };
             for a in dashboard
@@ -318,8 +354,12 @@ impl Store {
             {
                 let us_rate = ownership.usufruct_rate_of(a.account.id, persons, date);
                 let owners = ownership.owners_of(a.account.id);
+                let property = properties.iter().find(|pr| pr.account_id == a.account.id);
+                let own_property = union == Some(Union::MarriedCommunity)
+                    && property.is_some_and(|pr| pr.acquisition != Acquisition::Purchase);
+                let pooled = community && !own_property;
                 let mut factor = 0.0;
-                if community {
+                if pooled {
                     let common: u32 = owners
                         .iter()
                         .filter(|o| {
@@ -327,11 +367,17 @@ impl Store {
                         })
                         .map(|o| o.share_bp)
                         .sum();
-                    factor += f64::from(common) / f64::from(crate::people::FULL_SHARE) / 2.0;
+                    let half = f64::from(common) / f64::from(crate::people::FULL_SHARE) / 2.0;
+                    if full_attribution {
+                        e.matrimonial_cents += (a.full_value_cents as f64 * half).round() as Cents;
+                    } else {
+                        factor += half;
+                    }
                 }
-                for o in owners.iter().filter(|o| {
-                    o.person_id == id && !(community && o.right == Right::FullOwnership)
-                }) {
+                for o in owners
+                    .iter()
+                    .filter(|o| o.person_id == id && !(pooled && o.right == Right::FullOwnership))
+                {
                     let share = f64::from(o.share_bp) / f64::from(crate::people::FULL_SHARE);
                     factor += share
                         * match o.right {
@@ -344,7 +390,7 @@ impl Store {
                 if factor <= 0.0 {
                     continue;
                 }
-                match properties.iter().find(|pr| pr.account_id == a.account.id) {
+                match property {
                     Some(pr) => {
                         // `full_value_cents` is net of the loan: go back to the gross asset, then
                         // deduct only the debt that the borrower insurance does not repay.
@@ -371,8 +417,8 @@ impl Store {
                                 l.remaining_cents(date) as f64 * quota
                             })
                             .sum();
-                        let rp = pr.usage == crate::realestate::Usage::MainResidence
-                            && survivor_at_home;
+                        let rp =
+                            pr.usage == crate::realestate::Usage::MainResidence && survivor_at_home;
                         let allowance = if rp {
                             gross * life_insurance::MAIN_HOME_ALLOWANCE
                         } else {
@@ -395,7 +441,7 @@ impl Store {
             e.value_cents = net - e.funeral_cents;
             // unsettled contracts funded by the community (Praslicka): the spouse's ones,
             // and jointly subscribed contracts settled on the second death
-            e.praslicka_cents = if community {
+            e.praslicka_cents = if community && !full_attribution {
                 inputs
                     .iter()
                     .filter(|c| {
@@ -438,7 +484,8 @@ impl Store {
         absent: &[i64],
     ) -> Result<Vec<SuccessionEstimate>> {
         let persons = self.list_persons()?;
-        let union = self.couple_union()?;
+        let setup = self.couple_setup()?;
+        let union = setup.union;
         let ids: Vec<i64> = persons
             .iter()
             .filter(|p| {
@@ -449,7 +496,7 @@ impl Store {
             })
             .map(|p| p.id)
             .collect();
-        let estates = self.estates(&ids, &[], &persons, date, absent, union)?;
+        let estates = self.estates(&ids, &[], &persons, date, absent, &setup)?;
         let donations = self.list_donations()?;
         Ok(ids
             .iter()
@@ -592,7 +639,8 @@ mod tests {
         let spouse = s.create_person(&person("Léa", Relation::Spouse)).unwrap();
         let k1 = s.create_person(&person("Emma", Relation::Child)).unwrap();
         s.create_person(&person("Hugo", Relation::Child)).unwrap();
-        s.set_couple_union(Some(Union::MarriedSeparateProperty)).unwrap();
+        s.set_couple_union(Some(Union::MarriedSeparateProperty))
+            .unwrap();
         let d = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
         // €150,000 savings account (livret) owned by me alone
         let cc = s
@@ -650,6 +698,14 @@ mod tests {
         s.set_account_owners(acc.account_id, &[owner(me, 5_000), owner(spouse.id, 5_000)])
             .unwrap();
         s.set_account_owners(cc.id, &[owner(me, 10_000)]).unwrap();
+        // legal default: the usufruct of everything, the children taxed on bare ownership
+        let succ = s.succession_estimates(d, &[]).unwrap();
+        let mine = succ.iter().find(|x| x.deceased_id == me).unwrap();
+        let emma = mine.heirs.iter().find(|h| h.person_id == k1.id).unwrap();
+        assert_eq!((emma.full, emma.bare), (0.0, 0.5));
+        assert!(emma.fraction < 0.5);
+        s.set_spouse_option(Some(crate::succession::SpouseOption::Quarter))
+            .unwrap();
         let succ = s.succession_estimates(d, &[]).unwrap();
         let mine = succ.iter().find(|x| x.deceased_id == me).unwrap();
         let e = &mine.estate;

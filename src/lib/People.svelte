@@ -12,7 +12,8 @@
   import Avatar from "./Avatar.svelte";
   import PhotoPicker, { type PhotoChange } from "./PhotoPicker.svelte";
   import Help from "./Help.svelte";
-  import { PEOPLE_HELP } from "./help";
+  import { GIFT_HELP, PEOPLE_HELP } from "./help";
+  import { UNION_HELP, UNION_LABELS } from "./union";
   import { DraftKeeper } from "./drafts.svelte";
   import SavedBadge from "./SavedBadge.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
@@ -57,25 +58,10 @@
   let byPerson = $state<Dashboard["by_person"]>([]);
   let donations = $state<Donation[]>([]);
   let allowances = $state<AllowanceStatus[]>([]);
-  /** Parent → child pairs without a gift: full allowance available. */
-  let fresh = $state<AllowanceStatus[]>([]);
   let error = $state("");
   /** Reloads the estimate on death when a gift changes (tax lookback of prior gifts). */
 
   let editing = $state<{ id: number | null; form: NewPerson; union: Union | ""; wasSpouse: boolean; photo: PhotoChange } | null>(null);
-  const UNIONS: Record<Union, string> = {
-    marie_communaute: "Mariés sans contrat de mariage (communauté légale)",
-    marie_separation: "Mariés avec séparation de biens",
-    pacse: "Pacsés",
-    concubin: "En union libre (concubinage)",
-  };
-  const UNION_HELP: Record<Union | "", string> = {
-    marie_communaute: "Ton conjoint hérite sans droits et reçoit l'assurance vie sans droits. Les biens achetés pendant le mariage sont à vous deux.",
-    marie_separation: "Ton conjoint hérite sans droits et reçoit l'assurance vie sans droits. Chacun garde ses biens.",
-    pacse: "Ton partenaire reçoit l'assurance vie sans droits, mais n'hérite de rien sans testament.",
-    concubin: "Ton concubin n'hérite pas sans testament et paie des droits sur l'assurance vie au-delà de 152 500 € (versements avant 70 ans).",
-    "": "Précise-le : cela change le calcul de la transmission.",
-  };
   // Arriving via "Ma famille change" or "Ajouter une personne": blank record open.
   $effect(() => {
     if (nav.intent !== "new_person" || mode !== "personnes") return;
@@ -149,20 +135,6 @@
       byPerson = db.by_person;
       donations = report.donations;
       allowances = report.allowances;
-      // household parents → children with no recorded gift
-      const parents = people.list.filter((p) => !p.archived && (p.relation === "moi" || p.relation === "conjoint"));
-      const kids = people.list.filter((p) => !p.archived && p.relation === "enfant");
-      // and my parents → me, my brothers and sisters (what they can still give us tax-free)
-      const elders = people.list.filter((p) => !p.archived && p.relation === "parent" && !p.death_date);
-      const heirs = people.list.filter((p) => !p.archived && (p.relation === "moi" || p.relation === "frere_soeur"));
-      const pairs = [
-        ...parents.flatMap((d) => kids.map((k) => [d.id, k.id] as const)),
-        ...elders.flatMap((d) => heirs.map((k) => [d.id, k.id] as const)),
-      ];
-      const missing = pairs.filter(([d, k]) => !allowances.some((a) => a.donor_id === d && a.donee_id === k));
-      fresh = (
-        await Promise.all(missing.map(([d, k]) => api.simulateGift(d, k, "ligne_directe", "don_manuel", 0)))
-      ).map((g) => g.status);
     } catch (e) {
       error = errorMessage(e);
     }
@@ -457,6 +429,21 @@
     simulate();
   });
 
+  /** Donors with at least one pair, in the order of the people list. */
+  const donors = $derived(active.filter((p) => allowances.some((a) => a.donor_id === p.id)));
+  const pairsOf = (id: number) => allowances.filter((a) => a.donor_id === id);
+  /** Days left for the housing gift (art. 790 A bis), open until 31/12/2026. */
+  const housingDays = $derived(Math.ceil((Date.parse("2026-12-31T23:59:59") - Date.parse(today() + "T00:00:00")) / 86_400_000));
+  const housingOpen = $derived(housingDays > 0);
+  const KINSHIP_SHORT: Record<Kinship, string> = {
+    ligne_directe: "parent → enfant",
+    petit_enfant: "grand-parent → petit-enfant",
+    arriere_petit_enfant: "arrière-petit-enfant",
+    epoux: "entre époux",
+    frere_soeur: "entre frères et sœurs",
+    neveu_niece: "neveu ou nièce",
+    autre: "",
+  };
   const pairName = (a: AllowanceStatus) => `${personById(a.donor_id)?.name ?? "?"} → ${personById(a.donee_id)?.name ?? "?"}`;
   const accountName = (id: number | null) => accounts.find((a) => a.id === id)?.name ?? "";
 </script>
@@ -521,63 +508,77 @@
 <section class="card">
   <div class="card-head">
     <div>
-      <h3>Donations : ce que tu peux donner sans droits</h3>
-      <p class="muted small">Abattements par donateur et bénéficiaire, qui se reconstituent 15 ans après chaque donation.</p>
+      <h3>Ce que vous pouvez encore donner sans droits</h3>
+      <p class="muted small">Pour chaque proche, trois enveloppes qui s'additionnent. Elles se rechargent 15 ans après chaque donation.</p>
     </div>
     <button class="btn primary" onclick={() => newGift()} disabled={active.length < 2}>+ Enregistrer une donation</button>
   </div>
 
-  {#if allowances.length || fresh.length}
-    <table>
-      <thead>
-        <tr>
-          <th>Donateur → bénéficiaire</th>
-          <th class="right">Déjà donné (15 ans)</th>
-          <th class="right">Abattement restant</th>
-          <th class="right">+ don d'argent</th>
-          <th class="right">+ logement neuf</th>
-          <th class="right">Sans droits aujourd'hui</th>
-          <th class="right">Prochaine recharge</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each [...allowances, ...fresh] as a (a.donor_id + "-" + a.donee_id)}
-          <tr>
-            <td>
-              <span class="pair">
-                <Avatar person={personById(a.donor_id)} size={22} /> → <Avatar person={personById(a.donee_id)} size={22} />
-                <span>{pairName(a)}</span>
-              </span>
-              <div class="muted small">{KINSHIP_LABELS[a.kinship]} · abattement {money0(a.allowance_cents)}</div>
-            </td>
-            <td class="right num">{money0(a.recalled_cents)}</td>
-            <td class="right num">
-              <div class="meter"><span style:width="{a.allowance_cents ? (a.allowance_left_cents / a.allowance_cents) * 100 : 0}%"></span></div>
-              {money0(a.allowance_left_cents)}
-            </td>
-            <td class="right num" title={a.family_cash_note ?? "Don familial de sommes d'argent (art. 790 G)"}>
-              {a.family_cash_left_cents ? money0(a.family_cash_left_cents) : "—"}
-              {#if a.family_cash_note}<div class="small muted">non ouvert ⓘ</div>{/if}
-            </td>
-            <td class="right num" title="Don exonéré pour l'achat d'un logement neuf ou des travaux de rénovation énergétique, jusqu'au 31/12/2026">
-              {a.housing_left_cents ? money0(a.housing_left_cents) : "—"}
-            </td>
-            <td class="right num strong">{money0(a.tax_free_left_cents)}</td>
-            <td class="right small">
-              {#if a.next_recharge}
-                {date(a.next_recharge[0])}<div class="muted">+{money0(a.next_recharge[1])}</div>
-              {:else}<span class="muted">—</span>{/if}
-            </td>
-          </tr>
-          {#if a.duties_estimated_cents > 0}
-            <tr class="sub"><td colspan="7" class="small">
-              Droits estimés sur la période : <b class="num">{money0(a.duties_estimated_cents)}</b>
-              {#if a.duties_paid_cents} · payés : {money0(a.duties_paid_cents)}{/if}
-            </td></tr>
-          {/if}
+  {#if housingOpen}
+    <p class="deadline" role="note">
+      <b>Plus que {housingDays} jour{housingDays > 1 ? "s" : ""}</b> pour l'enveloppe « logement neuf ou travaux » : elle s'arrête le 31/12/2026 (l'argent doit être versé avant).
+      <Help entry={GIFT_HELP.housing} />
+    </p>
+  {/if}
+
+  {#if donors.length}
+    {#each donors as d (d.id)}
+      {@const rows = pairsOf(d.id)}
+      <div class="donor">
+        <div class="donor-head">
+          <Avatar person={personById(d.id)} size={26} />
+          <b>{d.name} peut encore donner</b>
+          <span class="grow"></span>
+          <span class="muted small">sans droits, en tout</span>
+          <b class="num strong">{money0(rows.reduce((s, a) => s + a.tax_free_left_cents, 0))}</b>
+        </div>
+        {#each rows as a (a.donor_id + "-" + a.donee_id)}
+          {@const donee = personById(a.donee_id)}
+          <article class="pair-card" aria-label="{pairName(a)}">
+            <header>
+              <Avatar person={donee} size={22} />
+              <span><b>{donee?.name ?? "?"}</b> <span class="muted small">{KINSHIP_LABELS[a.kinship]}{ageOf(donee?.birth_date ?? null) !== null ? ` · ${ageOf(donee?.birth_date ?? null)} ans` : ""}</span></span>
+              <span class="grow"></span>
+              <span class="muted small">jusqu'à</span>
+              <b class="num strong">{money0(a.tax_free_left_cents)}</b>
+            </header>
+            <ul class="envelopes">
+              <li>
+                <span class="env-name">Abattement {KINSHIP_SHORT[a.kinship]} <Help entry={GIFT_HELP.allowance} /></span>
+                <span class="env-note muted small">tout type de don : argent, bien, titres</span>
+                <span class="env-meter" aria-hidden="true"><span style:width="{a.allowance_cents ? (a.allowance_left_cents / a.allowance_cents) * 100 : 0}%"></span></span>
+                <span class="num">{a.allowance_cents ? `${money0(a.allowance_left_cents)} sur ${money0(a.allowance_cents)}` : "aucun"}</span>
+              </li>
+              <li>
+                <span class="env-name">+ Don d'argent en plus <Help entry={GIFT_HELP.family_cash} /></span>
+                <span class="env-note muted small">{a.family_cash_note ?? "virement ou chèque, donateur de moins de 80 ans, bénéficiaire majeur"}</span>
+                <span></span>
+                <span class="num">{a.family_cash_left_cents ? money0(a.family_cash_left_cents) : "non ouvert"}</span>
+              </li>
+              {#if housingOpen}
+                <li class="extra">
+                  <span class="env-name">+ Pour un logement neuf ou des travaux <Help entry={GIFT_HELP.housing} /></span>
+                  <span class="env-note muted small">argent seulement, à utiliser dans les 6 mois · jusqu'au 31/12/2026</span>
+                  <span></span>
+                  <span class="num">{a.housing_left_cents ? money0(a.housing_left_cents) : "non ouvert"}</span>
+                </li>
+              {/if}
+            </ul>
+            <footer class="muted small">
+              {#if a.total_given_cents}
+                Déjà donné : {money0(a.total_given_cents)}{a.recalled_cents !== a.total_given_cents ? `, dont ${money0(a.recalled_cents)} qui comptent encore sur l'abattement` : ""} <Help entry={GIFT_HELP.recalled} />
+                {#if a.next_recharge} · l'abattement revient à {money0(Math.min(a.allowance_cents, Math.max(0, a.allowance_cents - (a.recalled_cents - a.next_recharge[1]))))} le {date(a.next_recharge[0])}{/if}
+                {#if a.duties_estimated_cents > 0} · droits estimés : <b class="num down">{money0(a.duties_estimated_cents)}</b>{#if a.duties_paid_cents} (payés : {money0(a.duties_paid_cents)}){/if}{/if}
+              {:else}
+                Aucune donation enregistrée : tout est disponible.
+              {/if}
+              <button class="link" onclick={() => { simDonor = a.donor_id; simDonee = a.donee_id; document.getElementById("gift-sim")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Simuler un don</button>
+            </footer>
+          </article>
         {/each}
-      </tbody>
-    </table>
+      </div>
+    {/each}
+    <p class="muted small">« Jusqu'à » additionne l'abattement et le don d'argent : c'est ce que tu peux donner en argent sans droits. Pour donner un bien (maison, titres), seul l'abattement compte. L'enveloppe logement s'ajoute seulement si l'argent sert à acheter un logement neuf ou à faire des travaux de rénovation énergétique.</p>
   {:else}
     <p class="muted">Ajoute tes enfants (ou d'autres proches) pour suivre ce que tu peux leur transmettre sans droits.
       <button class="btn ghost" onclick={() => go("famille", "foyer")}>Gérer les personnes</button></p>
@@ -585,7 +586,7 @@
 </section>
 
 <section class="grid">
-  <div class="card">
+  <div class="card" id="gift-sim">
     <h3>Simuler une donation</h3>
     <div class="sim">
       <label class="field"><span>Donateur</span>
@@ -692,7 +693,7 @@
         <label class="field"><span>Situation du couple <Help topic="couple" /></span>
           <select class="input" bind:value={editing.union} aria-describedby="union-desc">
             <option value="">Non précisée</option>
-            {#each Object.entries(UNIONS) as [k, l]}<option value={k}>{l}</option>{/each}
+            {#each Object.entries(UNION_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
           </select>
         </label>
         <p class="muted small" id="union-desc">{UNION_HELP[editing.union]}</p>
@@ -950,16 +951,26 @@
   .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
   .card-head p { margin: 4px 0 0; }
   h3 { font-size: 15px; margin-bottom: 4px; }
-  table { width: 100%; border-collapse: collapse; }
-  th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text-muted); padding: 8px; border-bottom: 1px solid var(--border); }
-  td { padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  tr.sub td { padding-top: 0; color: var(--text-secondary); }
-  .right { text-align: right; }
   .strong { font-weight: 650; color: var(--good); }
   .pair { display: inline-flex; align-items: center; gap: 4px; }
-  .pair span:last-child { margin-left: 6px; }
-  .meter { height: 4px; background: var(--surface-3); border-radius: 2px; margin-bottom: 4px; overflow: hidden; }
-  .meter span { display: block; height: 100%; background: var(--good); }
+  .deadline { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); font-size: 13px; }
+  .donor { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .donor:first-of-type { border-top: none; padding-top: 0; }
+  .donor-head { display: flex; align-items: center; gap: 8px; }
+  .grow { flex: 1; }
+  .pair-card { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .pair-card header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pair-card footer { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+  .envelopes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .envelopes li { display: grid; grid-template-columns: minmax(270px, 1.3fr) minmax(0, 2fr) 90px minmax(120px, auto); gap: 4px 12px; align-items: center; font-size: 13px; }
+  .envelopes li .num { text-align: right; }
+  .env-name { display: inline-flex; align-items: center; gap: 4px; }
+  .env-meter { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
+  .env-meter span { display: block; height: 100%; background: var(--good); }
+  @media (max-width: 720px) {
+    .envelopes li { grid-template-columns: 1fr auto; }
+    .envelopes li .env-note, .envelopes li .env-meter, .envelopes li > span:nth-child(3) { grid-column: 1 / -1; }
+  }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .sim { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 12px; }
   .sim-result { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: var(--surface-2); border-radius: var(--radius-sm); margin-bottom: 8px; }
