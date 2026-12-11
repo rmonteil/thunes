@@ -763,10 +763,7 @@ mod tests {
             acc("Livret Bourso+", None).guess_kind(),
             AccountKind::OtherSavingsAccount
         );
-        assert_eq!(
-            acc("", Some("SVGS")).guess_kind(),
-            AccountKind::OtherSavingsAccount
-        );
+        assert_eq!(acc("", Some("SVGS")).guess_kind(), AccountKind::OtherSavingsAccount);
         assert_eq!(
             acc("Plan d'épargne logement", None).guess_kind(),
             AccountKind::Pel

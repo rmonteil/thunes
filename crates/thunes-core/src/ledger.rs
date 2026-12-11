@@ -833,11 +833,7 @@ pub fn overview(
             // without being his income).
             if a > 0 && matches!(c, OpCategory::Income(_)) {
                 let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
-                let share = if w >= 1.0 {
-                    a
-                } else {
-                    (a as f64 * w).round() as Cents
-                };
+                let share = if w >= 1.0 { a } else { (a as f64 * w).round() as Cents };
                 let gap = share - inc;
                 if gap != 0 {
                     o.co_holders_cents += gap;
@@ -1351,10 +1347,7 @@ mod tests {
         assert_eq!(o.from_untracked_cents, 0);
         // His savings are what his share of the accounts gained: his account
         // +2 000, half of the joint one +1 550.
-        assert_eq!(
-            o.income_cents + o.co_holders_cents - o.expense_cents,
-            3_550_00
-        );
+        assert_eq!(o.income_cents + o.co_holders_cents - o.expense_cents, 3_550_00);
         assert_eq!(
             o.income_by_person,
             vec![PersonIncome {
@@ -1370,10 +1363,7 @@ mod tests {
         // Her own transfer, from her untracked account: half of it on the joint.
         assert_eq!(o.from_untracked_cents, 400_00);
         // Her share of the joint account gained 1 550 €.
-        assert_eq!(
-            o.income_cents + o.co_holders_cents - o.expense_cents,
-            1_550_00
-        );
+        assert_eq!(o.income_cents + o.co_holders_cents - o.expense_cents, 1_550_00);
         // The whole household: both salaries, attributed; the contribution apart.
         let (rows, w, f) = couple(&[]);
         let o = overview(&rows, &[], &w, &f);

@@ -265,8 +265,11 @@ mod tests {
                 today(),
             )
             .unwrap();
-        s.save_standing_order(&order("Assurance", -300_00, Frequency::Quarterly), today())
-            .unwrap();
+        s.save_standing_order(
+            &order("Assurance", -300_00, Frequency::Quarterly),
+            today(),
+        )
+        .unwrap();
         s.save_standing_order(&order("Salaire", 3_000_00, Frequency::Yearly), today())
             .unwrap();
         s.save_project(

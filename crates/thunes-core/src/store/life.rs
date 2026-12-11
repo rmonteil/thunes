@@ -371,8 +371,8 @@ impl Store {
                                 l.remaining_cents(date) as f64 * quota
                             })
                             .sum();
-                        let rp =
-                            pr.usage == crate::realestate::Usage::MainResidence && survivor_at_home;
+                        let rp = pr.usage == crate::realestate::Usage::MainResidence
+                            && survivor_at_home;
                         let allowance = if rp {
                             gross * life_insurance::MAIN_HOME_ALLOWANCE
                         } else {
@@ -592,8 +592,7 @@ mod tests {
         let spouse = s.create_person(&person("Léa", Relation::Spouse)).unwrap();
         let k1 = s.create_person(&person("Emma", Relation::Child)).unwrap();
         s.create_person(&person("Hugo", Relation::Child)).unwrap();
-        s.set_couple_union(Some(Union::MarriedSeparateProperty))
-            .unwrap();
+        s.set_couple_union(Some(Union::MarriedSeparateProperty)).unwrap();
         let d = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
         // €150,000 savings account (livret) owned by me alone
         let cc = s

@@ -686,10 +686,10 @@ mod tests {
             person(4, Relation::Other, false), // brother, outside the household
         ];
         let accounts = [
-            acc(10, AccountKind::Pea),            // mine (no recorded holder)
+            acc(10, AccountKind::Pea),           // mine (no recorded holder)
             acc(11, AccountKind::CurrentAccount), // joint 50/50 with spouse
-            acc(12, AccountKind::LivretA),        // the child's livret
-            acc(13, AccountKind::RealEstate),     // 50% me, 50% brother
+            acc(12, AccountKind::LivretA),       // the child's livret
+            acc(13, AccountKind::RealEstate),    // 50% me, 50% brother
         ];
         let o = Owner::full;
         let ownership = Ownership {

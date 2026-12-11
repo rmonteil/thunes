@@ -2,7 +2,7 @@
 
 use super::pdf::{ACCENT, Col, Doc, Font, INK, MARGIN, MUTED, Rgb, Row, fmt_pct1};
 use super::{Bilan, ValueOrigin};
-use crate::dossier::{euros, format_date_fr};
+use crate::dossier::{format_date_fr, euros};
 use crate::model::Cents;
 
 /// Category colors, in the app's fixed order (light theme).
@@ -266,11 +266,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                         format!("{}\n{}", p.name, p.description)
                     },
                     p.usage.clone(),
-                    format!(
-                        "{}\n{}",
-                        format_date_fr(p.acquired_on),
-                        e0(p.purchase_price_cents)
-                    ),
+                    format!("{}\n{}", format_date_fr(p.acquired_on), e0(p.purchase_price_cents)),
                     p.owners.clone(),
                     value_cell(p.value_cents, p.value_date, p.origin),
                 ];
@@ -421,9 +417,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                     },
                     r.monthly_cents.map(e0).unwrap_or_default(),
                     match (r.start_date, r.end_date) {
-                        (Some(a), Some(z)) => {
-                            format!("{}\n{}", format_date_fr(a), format_date_fr(z))
-                        }
+                        (Some(a), Some(z)) => format!("{}\n{}", format_date_fr(a), format_date_fr(z)),
                         (None, Some(z)) => format!("fin {}", format_date_fr(z)),
                         _ => String::new(),
                     },

@@ -7,7 +7,7 @@ const calls: { cmd: string; args: unknown }[] = [];
 let stored: { file: string; draft: unknown }[] = [];
 const activity = {
   id: 7, person_id: 1, name: "Studio", regime: "micro_bnc", artisan: false, liberatoire: false, vat_liable: false, quarterly: false,
-  started_on: "2025-02-01", ended_on: null, siret: "", acre: false, rate_override: null, expense_rate: null, archived: false,
+  started_on: "2025-02-01", ended_on: null as string | null, siret: "", acre: false, rate_override: null, expense_rate: null, archived: false,
 };
 const invoice = (id: number, paid: string | null) => ({
   id, activity_id: 7, number: `2026-00${id}`, client: "ACME", issued_on: "2026-10-01", due_on: null, amount_ht_cents: 100000, vat_cents: 0,

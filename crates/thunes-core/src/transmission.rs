@@ -289,8 +289,7 @@ pub(crate) fn exemption_ok(d: &Donation, persons: &[Person]) -> bool {
     let person = |id: i64| persons.iter().find(|p| p.id == id);
     let age = |id: i64| person(id).and_then(|p| p.age_at(d.date));
     // Nephews and nieces: only if the donor has no descendants.
-    let nephew_ok =
-        d.kinship != Kinship::NephewNiece || !donor_has_descendants(d.donor_id, persons);
+    let nephew_ok = d.kinship != Kinship::NephewNiece || !donor_has_descendants(d.donor_id, persons);
     match d.kind {
         DonationKind::FamilyCashGift => {
             d.kinship.family_cash_eligible()
@@ -446,8 +445,7 @@ pub fn status(
             .find(|p| p.id == id)
             .and_then(|p| p.age_at(date))
     };
-    let nephew_blocked =
-        kinship == Kinship::NephewNiece && donor_has_descendants(donor_id, persons);
+    let nephew_blocked = kinship == Kinship::NephewNiece && donor_has_descendants(donor_id, persons);
     let family_cash_note = if !kinship.family_cash_eligible() {
         Some("réservé aux enfants, petits-enfants, neveux et nièces".to_string())
     } else if nephew_blocked {
@@ -474,7 +472,10 @@ pub fn status(
     // descendants, nephews and nieces.
     let housing_eligible = matches!(
         kinship,
-        Kinship::DirectLine | Kinship::Grandchild | Kinship::GreatGrandchild | Kinship::NephewNiece
+        Kinship::DirectLine
+            | Kinship::Grandchild
+            | Kinship::GreatGrandchild
+            | Kinship::NephewNiece
     );
     let housing_left = if housing_eligible && !nephew_blocked && housing_window_open(date) {
         HOUSING_GIFT_CENTS - r.housing_used
@@ -931,14 +932,8 @@ mod tests {
     fn cohabiting_partner_is_not_a_spouse() {
         use crate::life_insurance::{Union, effective_kinship};
         let k = kinship_from_relations(Relation::Me, Relation::Spouse);
-        assert_eq!(
-            effective_kinship(k, Some(Union::CivilPartnership)),
-            Kinship::Spouse
-        );
-        assert_eq!(
-            effective_kinship(k, Some(Union::Cohabiting)),
-            Kinship::Other
-        );
+        assert_eq!(effective_kinship(k, Some(Union::CivilPartnership)), Kinship::Spouse);
+        assert_eq!(effective_kinship(k, Some(Union::Cohabiting)), Kinship::Other);
         // €50,000 given to a cohabiting partner (concubin): 60% with no allowance
         assert_eq!(
             Kinship::Other.duties_cents(50_000_00 - Kinship::Other.allowance_cents()),
@@ -1028,7 +1023,10 @@ mod tests {
     fn kinship_guess() {
         use Relation::*;
         assert_eq!(kinship_from_relations(Parent, Me), Kinship::DirectLine);
-        assert_eq!(kinship_from_relations(Parent, Sibling), Kinship::DirectLine);
+        assert_eq!(
+            kinship_from_relations(Parent, Sibling),
+            Kinship::DirectLine
+        );
         assert_eq!(kinship_from_relations(Me, Child), Kinship::DirectLine);
         assert_eq!(kinship_from_relations(Parent, Child), Kinship::Grandchild);
         assert_eq!(kinship_from_relations(Me, Sibling), Kinship::Sibling);

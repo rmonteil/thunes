@@ -346,7 +346,11 @@ impl Store {
 
         // What is missing, from most to least useful.
         use crate::dossier::ContactRole;
-        if !input.contacts.iter().any(|c| c.role == ContactRole::Notary) {
+        if !input
+            .contacts
+            .iter()
+            .any(|c| c.role == ContactRole::Notary)
+        {
             missing.push(Missing {
                 text: "Ajoute le notaire de la famille, s'il y en a un.".into(),
                 action: "contacts".into(),

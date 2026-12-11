@@ -21,7 +21,9 @@ use crate::error::{Error, Result};
 
 /// Download URL of a département file.
 pub fn department_url(year: i32, department: &str) -> String {
-    format!("https://files.data.gouv.fr/geo-dvf/latest/csv/{year}/departements/{department}.csv.gz")
+    format!(
+        "https://files.data.gouv.fr/geo-dvf/latest/csv/{year}/departements/{department}.csv.gz"
+    )
 }
 
 /// Dwelling type tracked by the price index.

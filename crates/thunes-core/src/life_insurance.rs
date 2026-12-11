@@ -860,9 +860,7 @@ fn estimate_event(
                 let gross_value = c.value_cents.max(0);
                 let social = match ct.uc_share_bp {
                     // a PER paid out on death bears no social levies
-                    Some(uc)
-                        if source != PremiumsSource::Estimated && c.kind != AccountKind::Per =>
-                    {
+                    Some(uc) if source != PremiumsSource::Estimated && c.kind != AccountKind::Per => {
                         let rate = SOCIAL_RATE_AV;
                         // approximation: total gains × unit-linked share
                         let gain = (gross_value - before - after).max(0) as f64;
@@ -1046,8 +1044,9 @@ fn estimate_event(
                                 .iter()
                                 .filter_map(|(id, part)| {
                                     let p = person(*id)?;
-                                    let kinship = insured
-                                        .map_or(Kinship::DirectLine, |ins| kinship_between(ins, p));
+                                    let kinship = insured.map_or(Kinship::DirectLine, |ins| {
+                                        kinship_between(ins, p)
+                                    });
                                     let spouse = kinship == Kinship::Spouse;
                                     Some((
                                         BeneficiaryKey {
@@ -1102,9 +1101,7 @@ fn estimate_event(
                             e.b757 += base757 as f64 * f;
                             e.weight_990 = e.weight_990.max(weight);
                             match right {
-                                Right::BareOwnership => {
-                                    e.restitution += value as f64 * whole * part
-                                }
+                                Right::BareOwnership => e.restitution += value as f64 * whole * part,
                                 _ => e.cash += value as f64 * whole * part,
                             }
                         }
@@ -1804,7 +1801,13 @@ mod tests {
             Right::FullOwnership,
         )]);
         assert!(bad.validate().is_err());
-        let me = contract(vec![ben(1, 1, Kinship::Other, FULL, Right::FullOwnership)]);
+        let me = contract(vec![ben(
+            1,
+            1,
+            Kinship::Other,
+            FULL,
+            Right::FullOwnership,
+        )]);
         assert!(me.validate().is_err());
         let p = family();
         let std = standard_clause(&p[0], &p);
@@ -1815,7 +1818,13 @@ mod tests {
 
     #[test]
     fn concubin_is_taxed_and_heirs_follow_union() {
-        let c = contract(vec![ben(1, 2, Kinship::Spouse, FULL, Right::FullOwnership)]);
+        let c = contract(vec![ben(
+            1,
+            2,
+            Kinship::Spouse,
+            FULL,
+            Right::FullOwnership,
+        )]);
         let ctx = Context {
             union: Some(Union::Cohabiting),
             ..Context::default()

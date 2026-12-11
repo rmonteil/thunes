@@ -857,12 +857,7 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
     let hh = household_factor(inp);
     let mut by_income: BTreeMap<IncomeKind, f64> = BTreeMap::new();
     let (mut recurring, mut variable, mut passive) = (0.0, 0.0, 0.0);
-    for l in inp
-        .profile
-        .incomes
-        .iter()
-        .filter(|l| !inp.profile.in_payslips(l))
-    {
+    for l in inp.profile.incomes.iter().filter(|l| !inp.profile.in_payslips(l)) {
         let m = l.frequency.monthly(l.amount_cents) * line_factor(l.person_id, inp, hh);
         *by_income.entry(l.kind).or_default() += m;
         if l.kind.is_recurring() {

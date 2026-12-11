@@ -261,7 +261,8 @@ pub struct Holding {
 
 pub fn holdings_from_txs(txs: &[SecTx]) -> BTreeMap<String, Holding> {
     let mut sorted: Vec<&SecTx> = txs.iter().collect();
-    sorted.sort_by(|a, b| (a.date, a.kind != TxKind::Buy).cmp(&(b.date, b.kind != TxKind::Buy)));
+    sorted
+        .sort_by(|a, b| (a.date, a.kind != TxKind::Buy).cmp(&(b.date, b.kind != TxKind::Buy)));
     let mut acc: BTreeMap<String, (f64, f64)> = BTreeMap::new();
     for t in sorted {
         let e = acc.entry(t.isin.clone()).or_insert((0.0, 0.0));
@@ -396,9 +397,7 @@ pub fn value_positions(
             oldest = Some(oldest.map_or(d, |o: NaiveDate| o.min(d)));
         }
         let value = price.map_or(0, |px| (px * p.quantity * 100.0).round() as Cents);
-        let cost = p
-            .unit_cost
-            .map(|pru| (pru * p.quantity * 100.0).round() as Cents);
+        let cost = p.unit_cost.map(|pru| (pru * p.quantity * 100.0).round() as Cents);
         let dividends = txs
             .iter()
             .filter(|t| t.isin == p.isin && t.kind == TxKind::Dividend)

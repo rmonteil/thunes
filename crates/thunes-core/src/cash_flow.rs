@@ -323,11 +323,7 @@ fn per_hundred(income: Cents, with_contributions: bool, nodes: &[Node]) -> Optio
         return None;
     }
     // With contributions, the base is not only what was earned.
-    let base = if with_contributions {
-        "reçus"
-    } else {
-        "gagnés"
-    };
+    let base = if with_contributions { "reçus" } else { "gagnés" };
     let split_loan = nodes.iter().any(|n| n.kind == NodeKind::LoanPrincipal);
     let mut outs: Vec<&Node> = nodes.iter().filter(|n| n.side == Side::Out).collect();
     outs.sort_by_key(|n| std::cmp::Reverse(n.amount_cents));
