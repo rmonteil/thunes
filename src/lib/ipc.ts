@@ -28,7 +28,7 @@ if (log && typeof window !== "undefined") (window as unknown as { __thunesPerf: 
  */
 const READS = new Set([
   "account_dismemberment", "account_history", "assistant_settings", "background_settings", "cash_flow", "couple_union",
-  "crypto_view", "custom_categories", "data_gaps", "declaration_guide", "documents_list", "dossier_view",
+  "crypto_view", "custom_categories", "data_gaps", "declaration_guide", "documents_list", "dossier_view", "exceptional_suggestions",
   "finance_indicators", "finance_profile", "freelance_overview", "fx_summary", "get_dashboard", "get_draft",
   "household_tax_estimate", "invoice_queue", "joint_overview", "joint_preview", "last_backup", "list_accounts",
   "list_links", "list_persons", "list_properties", "list_valuations", "misread_imports", "monthly_recap", "spending_pace",

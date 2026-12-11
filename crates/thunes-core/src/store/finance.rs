@@ -76,6 +76,7 @@ impl Store {
                         category: r.category,
                         splits: r.splits.clone(),
                         split: None,
+                        exceptional: r.exceptional,
                     },
                 )
             })

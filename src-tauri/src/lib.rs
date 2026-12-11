@@ -910,6 +910,8 @@ pub fn run() {
             operations::set_operation_note,
             operations::set_operation_splits,
             operations::edit_operations_tags,
+            operations::set_operations_exceptional,
+            operations::exceptional_suggestions,
             operations::rename_tag,
             operations::operations_review,
             operations::mark_operations_reviewed,

@@ -381,6 +381,16 @@ pub struct MonthActivity {
     pub operations: u32,
     /// Incomplete month (the current month).
     pub partial: bool,
+    /// Part of `spent_cents` marked exceptional (left out of the recommendation).
+    #[serde(default)]
+    pub exceptional_cents: Cents,
+}
+
+impl MonthActivity {
+    /// Spending of a usual month: without the expenses marked exceptional.
+    pub fn usual_cents(&self) -> Cents {
+        self.spent_cents - self.exceptional_cents
+    }
 }
 
 /// Month-by-month spending of account `account_id`, from the first month with
@@ -411,7 +421,12 @@ pub fn activity(
             (OpCategory::Internal, true) => {}
             (OpCategory::Savings, _) => m.saved_cents -= o.amount_cents,
             // debit (expense, unknown, reversed "income") or refund of an expense
-            _ => m.spent_cents -= o.amount_cents,
+            _ => {
+                m.spent_cents -= o.amount_cents;
+                if o.exceptional && o.amount_cents < 0 {
+                    m.exceptional_cents -= o.amount_cents;
+                }
+            }
         }
     }
     // Months without any transaction between the first one and today: zero spending.
@@ -485,6 +500,26 @@ pub struct Recommendation {
     pub confidence: String,
     /// Advice in plain words (accumulated surplus, balance, heavy month…).
     pub advice: Vec<String>,
+    /// Months not counted at their actual spending: expenses marked
+    /// exceptional left out, or a month far above the others brought back
+    /// to a usual level. Most recent first.
+    #[serde(default)]
+    pub adjusted: Vec<AdjustedMonth>,
+}
+
+/// A month counted for less than what was actually spent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AdjustedMonth {
+    pub month: String,
+    /// Actually spent.
+    pub spent_cents: Cents,
+    /// Expenses marked exceptional (left out).
+    pub exceptional_cents: Cents,
+    /// Amount used for the recommendation.
+    pub counted_cents: Cents,
+    /// Still far above the usual months once the exceptional expenses are
+    /// left out: brought back to `counted_cents` (an expense to mark?).
+    pub capped: bool,
 }
 
 /// Tracking of a past month: planned budget versus actual spending.
@@ -497,6 +532,9 @@ pub struct MonthReview {
     /// Budget − spending (positive = some was left over).
     pub gap_cents: Option<Cents>,
     pub partial: bool,
+    /// Part of `spent_cents` marked exceptional.
+    #[serde(default)]
+    pub exceptional_cents: Cents,
 }
 
 const MONTH_NAMES: [&str; 12] = [
@@ -559,19 +597,60 @@ pub fn recommend(
     }
     let last12: Vec<&MonthActivity> = complete.iter().rev().take(12).rev().cloned().collect();
     let recent: Vec<&MonthActivity> = complete.iter().rev().take(6).cloned().collect(); // most recent first
+
+    // What a usual month cost: expenses marked exceptional left out, and a
+    // month still far above the others (a one-off expense nobody marked yet)
+    // brought back to the robust ceiling of the last 12 months.
+    let ceiling = crate::exceptional::usual_ceiling(
+        &last12
+            .iter()
+            .map(|m| m.usual_cents() as f64)
+            .collect::<Vec<_>>(),
+    );
+    let counted: HashMap<&str, f64> = complete
+        .iter()
+        .map(|m| {
+            let usual = m.usual_cents() as f64;
+            (m.month.as_str(), ceiling.map_or(usual, |c| usual.min(c)))
+        })
+        .collect();
+    let value = |m: &MonthActivity| counted.get(m.month.as_str()).copied().unwrap_or(0.0);
+    let adjusted: Vec<AdjustedMonth> = last12
+        .iter()
+        .rev()
+        .filter_map(|m| {
+            let c = value(m).round() as Cents;
+            (c < m.spent_cents - 100).then(|| AdjustedMonth {
+                month: m.month.clone(),
+                spent_cents: m.spent_cents,
+                exceptional_cents: m.exceptional_cents,
+                counted_cents: c,
+                capped: c < m.usual_cents() - 100,
+            })
+        })
+        .collect();
+
     let (mut wsum, mut acc) = (0.0, 0.0);
     for (k, m) in recent.iter().enumerate() {
         let w = 0.8_f64.powi(k as i32);
         wsum += w;
-        acc += w * m.spent_cents as f64;
+        acc += w * value(m);
     }
     let base = acc / wsum;
     let mut factors = vec![Factor {
         label: "Dépenses habituelles".into(),
         amount_cents: base.round() as Cents,
         detail: format!(
-            "moyenne pondérée des {} derniers mois (le plus récent compte le plus)",
-            recent.len()
+            "moyenne pondérée des {} derniers mois (le plus récent compte le plus){}",
+            recent.len(),
+            if adjusted
+                .iter()
+                .any(|a| recent.iter().any(|m| m.month == a.month))
+            {
+                ", hors dépenses exceptionnelles"
+            } else {
+                ""
+            }
         ),
     }];
 
@@ -579,11 +658,17 @@ pub fn recommend(
     let mut trend = 0.0;
     // Over the last 6 months only: an exceptional month from last year
     // (already taken into account by seasonality) must not skew the slope.
-    let window: Vec<&MonthActivity> = recent.iter().rev().cloned().collect();
+    // A month brought back to a usual level says nothing about a trend either.
+    let window: Vec<&MonthActivity> = recent
+        .iter()
+        .rev()
+        .filter(|m| !adjusted.iter().any(|a| a.capped && a.month == m.month))
+        .cloned()
+        .collect();
     if window.len() >= 4 {
         let n = window.len() as f64;
         let xs: Vec<f64> = (0..window.len()).map(|i| i as f64).collect();
-        let ys: Vec<f64> = window.iter().map(|m| m.spent_cents as f64).collect();
+        let ys: Vec<f64> = window.iter().map(|m| value(m)).collect();
         let (mx, my) = (xs.iter().sum::<f64>() / n, ys.iter().sum::<f64>() / n);
         let sxx: f64 = xs.iter().map(|x| (x - mx).powi(2)).sum();
         let sxy: f64 = xs.iter().zip(&ys).map(|(x, y)| (x - mx) * (y - my)).sum();
@@ -622,10 +707,9 @@ pub fn recommend(
             .cloned()
             .collect();
         if window.len() >= 6 {
-            let avg =
-                window.iter().map(|x| x.spent_cents as f64).sum::<f64>() / window.len() as f64;
+            let avg = window.iter().map(|x| value(x)).sum::<f64>() / window.len() as f64;
             if avg > 0.0 {
-                let ratio = (m.spent_cents as f64 / avg).clamp(0.6, 1.4);
+                let ratio = (value(m) / avg).clamp(0.6, 1.4);
                 seasonal = base * (ratio - 1.0) * 0.5;
                 if seasonal.abs() >= 100.0 * 10.0 {
                     factors.push(Factor {
@@ -634,7 +718,7 @@ pub fn recommend(
                         detail: format!(
                             "{} vous aviez dépensé {} ({}{:.0} % par rapport à la moyenne) ; on en reprend la moitié",
                             month_name(&ly),
-                            euros(m.spent_cents as f64),
+                            euros(value(m)),
                             if ratio >= 1.0 { "+" } else { "" },
                             (ratio - 1.0) * 100.0
                         ),
@@ -647,7 +731,7 @@ pub fn recommend(
     }
 
     // Safety margin
-    let ys: Vec<f64> = last12.iter().map(|m| m.spent_cents as f64).collect();
+    let ys: Vec<f64> = last12.iter().map(|m| value(m)).collect();
     let mean = ys.iter().sum::<f64>() / ys.len() as f64;
     let sd = if ys.len() >= 3 {
         (ys.iter().map(|y| (y - mean).powi(2)).sum::<f64>() / (ys.len() - 1) as f64).sqrt()
@@ -686,6 +770,17 @@ pub fn recommend(
             "Seulement {months_used} mois de dépenses connus : synchronise ou importe plus d'historique pour affiner."
         ));
     }
+    for a in adjusted
+        .iter()
+        .filter(|a| a.capped && recent.iter().any(|m| m.month == a.month))
+    {
+        advice.push(format!(
+            "En {}, {} de dépenses, bien plus que d'habitude : ce mois compte pour {} dans le conseil. Si une dépense exceptionnelle en est la cause, marque-la comme telle : elle sortira du calcul.",
+            month_name(&a.month),
+            euros(a.spent_cents as f64),
+            euros(a.counted_cents as f64)
+        ));
+    }
     let past: Vec<&MonthReview> = reviews
         .iter()
         .filter(|r| !r.partial && r.gap_cents.is_some() && r.month.as_str() < target)
@@ -693,8 +788,12 @@ pub fn recommend(
         .take(6)
         .collect();
     if past.len() >= 2 {
-        let avg_gap =
-            past.iter().filter_map(|r| r.gap_cents).sum::<Cents>() as f64 / past.len() as f64;
+        // On usual months: an exceptional expense says nothing about the budget.
+        let avg_gap = past
+            .iter()
+            .filter_map(|r| r.gap_cents.map(|g| g + r.exceptional_cents))
+            .sum::<Cents>() as f64
+            / past.len() as f64;
         if avg_gap > 5_000.0 {
             advice.push(format!(
                 "Sur les {} derniers mois, il est resté en moyenne {} par mois sur le compte : vous pouvez réduire le budget ou faire déduire le solde.",
@@ -716,7 +815,7 @@ pub fn recommend(
         let day = today.day() as f64;
         let days = days_in_month(today) as f64;
         if cur.month.as_str() == target && day >= 5.0 {
-            let projected = cur.spent_cents as f64 / day * days * 0.5 + expected * 0.5;
+            let projected = cur.usual_cents() as f64 / day * days * 0.5 + expected * 0.5;
             advice.push(format!(
                 "Ce mois-ci : {} déjà dépensés au {} ; projection de fin de mois ≈ {}.",
                 euros(cur.spent_cents as f64),
@@ -734,6 +833,7 @@ pub fn recommend(
         months_used,
         confidence,
         advice,
+        adjusted,
     })
 }
 
@@ -780,6 +880,7 @@ pub fn reviews(plans: &[Plan], history: &[MonthActivity]) -> Vec<MonthReview> {
                 spent_cents: s,
                 gap_cents: plan.filter(|_| act.is_some()).map(|p| p.budget_cents - s),
                 partial: act.is_some_and(|a| a.partial),
+                exceptional_cents: act.map_or(0, |a| a.exceptional_cents),
                 month: m,
             }
         })
@@ -964,6 +1065,7 @@ mod tests {
             category: None,
             splits: vec![],
             split: None,
+            exceptional: false,
         }
     }
 
@@ -1014,6 +1116,46 @@ mod tests {
         assert_eq!(r.budget_cents, 1_500_00);
         assert_eq!(r.confidence, "moyenne");
         assert!(recommend("2026-12", &[], &[], d("2026-12-01")).is_none());
+    }
+
+    #[test]
+    fn a_one_off_expense_does_not_skew_the_budget() {
+        // €1,500 a month, then €4,500 last month (a €3,000 washing machine).
+        let mut h = months(&[
+            ("2026-06", 1_500_00),
+            ("2026-07", 1_500_00),
+            ("2026-08", 1_500_00),
+            ("2026-09", 1_500_00),
+            ("2026-10", 1_500_00),
+            ("2026-11", 4_500_00),
+        ]);
+        let before = recommend("2026-12", &h, &[], d("2026-12-01")).unwrap();
+        // Not marked yet: the month is brought back to a usual level (+35 % at most).
+        assert!(before.budget_cents <= 1_800_00, "{}", before.budget_cents);
+        assert_eq!(before.adjusted.len(), 1);
+        assert!(before.adjusted[0].capped);
+        assert_eq!(before.adjusted[0].counted_cents, 2_025_00);
+        assert!(before.advice.iter().any(|a| a.contains("novembre 2026")));
+        // Marked: left out entirely, the budget is the usual one.
+        h[5].exceptional_cents = 3_000_00;
+        let after = recommend("2026-12", &h, &[], d("2026-12-01")).unwrap();
+        assert_eq!(after.budget_cents, 1_500_00);
+        assert_eq!(after.adjusted[0].exceptional_cents, 3_000_00);
+        assert!(!after.adjusted[0].capped);
+        assert!(after.factors[0].detail.contains("hors dépenses exceptionnelles"));
+        assert!(!after.advice.iter().any(|a| a.contains("novembre 2026")));
+    }
+
+    #[test]
+    fn activity_sets_exceptional_expenses_apart() {
+        let mut o = op(1, "2026-11-08", "CB DARTY", -3_000_00);
+        o.exceptional = true;
+        let ops = vec![op(1, "2026-11-02", "CB CARREFOUR", -100_00), o];
+        let a = activity(1, &ops, &[], d("2026-12-02"));
+        let nov = a.iter().find(|m| m.month == "2026-11").unwrap();
+        assert_eq!(nov.spent_cents, 3_100_00);
+        assert_eq!(nov.exceptional_cents, 3_000_00);
+        assert_eq!(nov.usual_cents(), 100_00);
     }
 
     #[test]

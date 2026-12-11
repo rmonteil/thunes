@@ -22,6 +22,8 @@ export interface OpsPreset {
   text?: string;
   accountIds?: number[];
   uncategorized?: boolean;
+  /** Only the expenses marked exceptional. */
+  exceptional?: boolean;
   /** Only money received. */
   credits?: boolean;
 }
