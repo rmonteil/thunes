@@ -31,6 +31,7 @@ mod joint;
 mod life;
 mod operations;
 mod people;
+mod photos;
 mod projects;
 mod reconcile;
 mod retirement;
@@ -46,6 +47,7 @@ pub use documents::{
 pub use drafts::{DRAFT_MAX_BYTES, Draft, PendingWork};
 pub use freelance::{InvoiceQueueAdd, QueuedInvoice};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, MisreadImport, ValuationToWrite};
+pub use photos::{PHOTO_MAX_INPUT_BYTES, PHOTO_SIZE, PersonPhoto, normalize_photo};
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, NativeAmount, OperationRow};
 pub use reconcile::ReconcileInput;
 pub use retirement::PersonRetirement;
@@ -551,6 +553,7 @@ impl Store {
         };
         store.migrate()?;
         store.ensure_documents()?;
+        store.ensure_photos()?;
         store.refresh_all_deposit_estimates()?;
         Ok(store)
     }
