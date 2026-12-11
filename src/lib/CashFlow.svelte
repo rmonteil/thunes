@@ -6,12 +6,13 @@
   import { onMount } from "svelte";
   import {
     api, errorMessage,
-    type ExpenseKind, type FinanceProfile, type Indicators, type OperationsOverview, type Person, type Scope, type SpendingPace, type StandingOverview,
+    type ExceptionalSuggestion, type ExpenseKind, type FinanceProfile, type Indicators, type OperationsOverview, type Person, type Scope, type SpendingPace, type StandingOverview,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
-  import { BUDGET_HELP, FORECAST_HELP, GLOSSARY, PROVISION_HELP } from "./help";
+  import { BUDGET_HELP, EXCEPTIONAL_HELP, FORECAST_HELP, GLOSSARY, PROVISION_HELP } from "./help";
   import BudgetLines from "./BudgetLines.svelte";
+  import ExceptionalBox from "./ExceptionalBox.svelte";
   import { EXPENSE_LABELS, INCOME_LABELS, categoryLabel, keyLabel, keyToCategory, monthlyOf, ruleValue } from "./financeLabels";
   import { date, money0, moneyCompact, shareOf } from "./format";
   import { go, isoDate, monthRange, nav, openImport, openOperations, openAccount, openRecap } from "./nav.svelte";
@@ -39,6 +40,8 @@
   let standing = $state<StandingOverview | null>(null);
   /** Spending of the current month, day by day (always the current month, whatever the period). */
   let pace = $state<SpendingPace | null>(null);
+  /** Recent expenses that look exceptional (to mark). */
+  let exceptional = $state<ExceptionalSuggestion[]>([]);
   let profile = $state<FinanceProfile | null>(null);
   /** Planned budget being edited, in the « Dépenses par poste » card (no more side panel). */
   let editing = $state(false);
@@ -77,11 +80,14 @@
   async function load() {
     try {
       const r = range();
-      [ov, ind, standing] = await Promise.all([
+      let found: ExceptionalSuggestion[] | null;
+      [ov, ind, standing, found] = await Promise.all([
         api.operationsOverview(scope, { ...r, limit: 0 }),
         api.financeIndicators(scope),
         api.standingOverview().catch(() => null),
+        api.exceptionalSuggestions(scope).catch(() => []),
       ]);
+      exceptional = found ?? [];
       error = "";
     } catch (e) {
       error = errorMessage(e);
@@ -224,7 +230,8 @@
     const out: Partial<Record<ExpenseKind, number>> = {};
     for (const c of ov?.categories ?? []) {
       const [type, kind] = c.key.split(":");
-      if (type === "depense" && c.total_cents < 0) out[kind as ExpenseKind] = Math.round(-c.total_cents / months);
+      // Usual spending: the expenses marked exceptional are left out.
+      if (type === "depense" && c.total_cents < 0) out[kind as ExpenseKind] = Math.round((-c.total_cents - (c.exceptional_cents ?? 0)) / months);
     }
     return out;
   });
@@ -549,6 +556,9 @@
       <div class="card kpi">
         <span class="muted">Dépenses</span><b>{money0(ov.avg_expense_cents)}</b>
         <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{plannedTotal ? ` · prévu ${money0(plannedTotal)}${unplannedSpent ? " sur les postes budgétés" : ""}` : ""}</span>
+        {#if (ov.exceptional_cents ?? 0) > 0}
+          <span class="muted small">dont <button class="bridge small" onclick={() => openOperations({ exceptional: true, from: r.from, to: r.to })}>{money0(ov.exceptional_cents)} de dépenses exceptionnelles</button>{months > 1 ? ` : ${money0(ov.avg_expense_cents - Math.round(ov.exceptional_cents / months))} par mois d'habitude` : ""} <Help entry={EXCEPTIONAL_HELP.what} /></span>
+        {/if}
       </div>
       <div class="card kpi">
         <span class="muted">Épargne <Help entry={GLOSSARY.epargne_periode} /></span><b class:pos={net > 0} class:neg={net < 0}>{money0(net)}</b>
@@ -559,6 +569,7 @@
         <span class="muted small">{toClassifyCount ? `${(PERIODS.find(([p]) => p === period)?.[1] ?? "").toLowerCase()} · ${toClassify ? `${shareOf(ov.unknown_share)} des dépenses · ` : ""}les classer →` : "toutes les opérations ont une catégorie"}</span>
       </button>
     </section>
+    <ExceptionalBox items={exceptional} {onChanged} />
     {#if ind && ind.savings.source !== "operations" && ind.savings.rate !== null}
       <p class="muted small">Taux d'épargne de référence : {shareOf(ind.savings.rate)}, {SOURCE_LABEL[ind.savings.source]}{months < 3 ? " (au moins 3 mois d'opérations sont nécessaires pour le mesurer ici)" : " (tes relevés ne montrent pas assez de revenus pour le mesurer ici)"}.</p>
     {/if}

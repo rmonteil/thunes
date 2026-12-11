@@ -978,6 +978,8 @@ export interface OperationRow {
   splits?: SplitPart[];
   /** Free-form tags. */
   tags?: string[];
+  /** Marked « exceptionnelle »: actual spending, left out of the usual averages. */
+  exceptional?: boolean;
   /** Category used: "depense:alimentation", "epargne"… or "ventilee". */
   category_key: string;
   manual: boolean;
@@ -1022,6 +1024,8 @@ export interface OperationFilter {
   uncategorized?: boolean;
   /** Transactions carrying all these tags. */
   tags?: string[];
+  /** Only the expenses marked exceptional. */
+  exceptional?: boolean;
   sort?: "date_desc" | "date_asc" | "montant_asc" | "montant_desc";
   offset?: number;
   limit?: number | null;
@@ -1112,7 +1116,7 @@ export interface MonthlyRecap {
   flows: { current: RecapTotals; previous: RecapTotals | null; average: RecapTotals | null; average_months: number } | null;
   expenses: RecapLine[];
   incomes: RecapLine[];
-  unusual_ops: { id: number; account_id: number; date: string; label: string; category_key: string; amount_cents: number; usual_cents: number | null }[];
+  unusual_ops: { id: number; account_id: number; date: string; label: string; category_key: string; amount_cents: number; usual_cents: number | null; exceptional: boolean }[];
   budget: { planned_cents: number; spent_cents: number; over: [string, number][] } | null;
   highlights: string[];
   has_history: boolean;
@@ -1131,7 +1135,8 @@ export interface OperationsOverview {
   months: MonthStat[];
   avg_income_cents: number;
   avg_expense_cents: number;
-  categories: { key: string; total_cents: number; count: number; monthly_cents: number }[];
+  /** `exceptional_cents`: part of the total from expenses marked exceptional (positive). */
+  categories: { key: string; total_cents: number; count: number; monthly_cents: number; exceptional_cents: number }[];
   top_counterparties: { label: string; total_cents: number; count: number }[];
   largest_expenses: OperationRow[];
   coverage: {
@@ -1164,6 +1169,23 @@ export interface OperationsOverview {
   avg_co_holders_cents: number;
   /** Income by earner and category key (person null: not attributed). */
   income_by_person: { person_id: number | null; key: string; income_cents: number }[];
+  /** Expenses marked exceptional within `expense_cents` (positive), and how many. */
+  exceptional_cents: number;
+  exceptional_count: number;
+}
+
+/** A recent expense that looks exceptional (to mark, or to dismiss). */
+export interface ExceptionalSuggestion {
+  id: number;
+  account_id: number;
+  date: string;
+  label: string;
+  category_key: string;
+  amount_cents: number;
+  /** Usual spending of a month. */
+  usual_month_cents: number;
+  /** Usual amount paid to the same payee (null: never paid before). */
+  usual_cents: number | null;
 }
 
 export interface ImportSummary {
@@ -1388,6 +1410,8 @@ export interface MonthFlows {
   expense_cents: number;
   savings_cents: number;
   by_expense: KindAmount<ExpenseKind>[];
+  /** Expenses marked exceptional, left out of `expense_cents`. */
+  exceptional_cents: number;
 }
 export interface Spending {
   months: MonthFlows[];
@@ -1399,6 +1423,8 @@ export interface Spending {
   top_unknown: { label: string; count: number; total_cents: number }[];
   recurring: { label: string; category: OpCategory; monthly_cents: number; months: number; last_date: string }[];
   operations: number;
+  /** Monthly average of the expenses marked exceptional, left out of `avg_expense_cents`. */
+  avg_exceptional_cents: number;
 }
 export interface Wealth {
   gross_cents: number;
@@ -1921,6 +1947,8 @@ export interface MonthActivity {
   credits_cents: number;
   operations: number;
   partial: boolean;
+  /** Part of `spent_cents` marked exceptional. */
+  exceptional_cents: number;
 }
 
 export interface MonthReview {
@@ -1940,6 +1968,8 @@ export interface Recommendation {
   months_used: number;
   confidence: string;
   advice: string[];
+  /** Months counted for less than what was spent (exceptional expenses left out, or brought back to a usual level). */
+  adjusted: { month: string; spent_cents: number; exceptional_cents: number; counted_cents: number; capped: boolean }[];
 }
 
 // ---- Passive income (Revenus et impôt › Revenus du patrimoine)
@@ -2042,6 +2072,8 @@ export interface JointOverview {
   plan: JointPlan | null;
   draft: PlanInput;
   recommendation: Recommendation | null;
+  /** Recent expenses of the joint account that look exceptional. */
+  exceptional: ExceptionalSuggestion[];
   activity: MonthActivity[];
   reviews: MonthReview[];
   plans: JointPlan[];
@@ -2237,6 +2269,12 @@ export const api = {
   /** Splits a transaction (`parts` null: cancels the split). Categories as keys. */
   setOperationSplits: (id: number, parts: { amount_cents: number; category: string; note: string }[] | null) =>
     invoke<void>("set_operation_splits", { id, parts }),
+  /** Marks expenses as exceptional (false: back to normal, and the suggestion is not made again). */
+  setOperationsExceptional: (ids: number[], exceptional: boolean) =>
+    invoke<void>("set_operations_exceptional", { ids, exceptional }),
+  /** Recent expenses that look exceptional (`accountId`: of one account only). */
+  exceptionalSuggestions: (scope?: Scope, accountId: number | null = null) =>
+    invoke<ExceptionalSuggestion[]>("exceptional_suggestions", { scope: scope ?? null, accountId }),
   editOperationsTags: (ids: number[], add: string[], remove: string[] = []) =>
     invoke<number>("edit_operations_tags", { ids, add, remove }),
   /** Renames a tag everywhere; an empty `to` deletes it. */

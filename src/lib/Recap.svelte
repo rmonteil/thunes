@@ -5,7 +5,7 @@
   import { api, errorMessage, type MonthlyRecap, type RecapLine, type Scope } from "./api";
   import CashFlowSankey from "./CashFlowSankey.svelte";
   import Help from "./Help.svelte";
-  import { RECAP_HELP } from "./help";
+  import { EXCEPTIONAL_HELP, RECAP_HELP } from "./help";
   import { keyLabel } from "./financeLabels";
   import { CATEGORY_LABELS, date, money0, percent, shareOf, signedMoney } from "./format";
   import { dismissGap, gaps } from "./gaps.svelte";
@@ -24,6 +24,19 @@
       nav.recapMonth = null;
     }
   });
+
+  let busyExc = $state(false);
+  async function toggleExceptional(id: number, on: boolean) {
+    busyExc = true;
+    try {
+      await api.setOperationsExceptional([id], on);
+      await load();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busyExc = false;
+    }
+  }
 
   async function load() {
     loading = true;
@@ -197,7 +210,10 @@
                     <button class="linklike" onclick={() => openOperations({ text: o.label, from: r!.from, to: r!.to })}>{o.label}</button>
                     <span class="num">{money0(o.amount_cents)}</span>
                     <span class="small muted">{date(o.date)} · {keyLabel(o.category_key)}</span>
-                    <span class="small muted">{o.usual_cents !== null ? `d'habitude ${money0(o.usual_cents)}` : "nouvelle dépense"}</span>
+                    <span class="small muted">{o.usual_cents !== null ? `d'habitude ${money0(o.usual_cents)}` : "nouvelle dépense"}
+                      · <button class="linklike exc" class:on={o.exceptional} disabled={busyExc}
+                        title={o.exceptional ? "Comptée dans tes dépenses réelles mais pas dans tes dépenses habituelles. Clique pour la remettre en dépense normale." : EXCEPTIONAL_HELP.what.text}
+                        onclick={() => toggleExceptional(o.id, !o.exceptional)}>{o.exceptional ? "exceptionnelle ✓" : "marquer exceptionnelle"}</button></span>
                   </li>
                 {/each}
               </ul>
@@ -288,6 +304,8 @@
   .ops li { display: grid; grid-template-columns: 1fr auto; row-gap: 2px; column-gap: 8px; }
   .linklike { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
   .linklike:hover { color: var(--link); text-decoration: underline; }
+  .linklike.exc { color: var(--link); font-size: 12px; }
+  .linklike.exc.on { color: var(--accent); }
   .link { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
   .split { display: flex; gap: 24px; flex-wrap: wrap; margin: 4px 0 8px; }
   .muted { color: var(--text-secondary); }

@@ -103,6 +103,8 @@ pub struct Filter {
     pub uncategorized: bool,
     /// Only transactions carrying all these tags.
     pub tags: Vec<String>,
+    /// Only the expenses marked exceptional.
+    pub exceptional: bool,
     pub sort: Sort,
     pub offset: usize,
     /// Number of rows returned (default 200).
@@ -305,6 +307,9 @@ pub struct CategoryStat {
     pub count: usize,
     /// Average per covered month (positive for an expense).
     pub monthly_cents: Cents,
+    /// Part of `total_cents` from expenses marked exceptional (positive):
+    /// a usual month is `monthly_cents` minus its monthly share.
+    pub exceptional_cents: Cents,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -378,6 +383,9 @@ pub struct Overview {
     pub avg_co_holders_cents: Cents,
     /// Income by earner and category (`None`: not attributed, a joint account's rent for instance).
     pub income_by_person: Vec<PersonIncome>,
+    /// Expenses marked exceptional within `expense_cents` (positive) and how many.
+    pub exceptional_cents: Cents,
+    pub exceptional_count: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -714,6 +722,7 @@ pub fn overview(
                 && !counted(r, ps).is_empty()
                 && f.from.is_none_or(|d| r.date >= d)
                 && f.to.is_none_or(|d| r.date <= d)
+                && (!f.exceptional || r.exceptional)
                 && f.min_cents.is_none_or(|m| r.amount_cents.abs() >= m)
                 && f.max_cents.is_none_or(|m| r.amount_cents.abs() <= m)
                 && match f.direction {
@@ -797,10 +806,14 @@ pub fn overview(
     let mut months: BTreeMap<String, MonthStat> = BTreeMap::new();
     let mut by_cat: HashMap<String, (Cents, usize)> = HashMap::new();
     let mut by_custom: HashMap<String, (Cents, usize)> = HashMap::new();
+    let mut by_cat_exceptional: HashMap<String, Cents> = HashMap::new();
     let mut by_cp: HashMap<String, (Cents, usize)> = HashMap::new();
     let mut unknown_expense: Cents = 0;
     let mut by_person: BTreeMap<(Option<i64>, String), Cents> = BTreeMap::new();
     for (r, ps) in &selected {
+        if r.exceptional && r.amount_cents < 0 {
+            o.exceptional_count += 1;
+        }
         let mut cp_amount: Cents = 0;
         let mut unknown_income = false;
         for (a, c, cu) in counted(r, ps) {
@@ -876,6 +889,10 @@ pub fn overview(
             if exp != 0 {
                 *m.by_category.entry(key.clone()).or_default() += exp;
             }
+            if r.exceptional && exp != 0 {
+                o.exceptional_cents += exp;
+                *by_cat_exceptional.entry(key.clone()).or_default() += exp;
+            }
             let e = by_cat.entry(key).or_default();
             e.0 += part(r, a, &c);
             e.1 += 1;
@@ -923,6 +940,7 @@ pub fn overview(
         && text.is_empty()
         && wanted_tags.is_empty()
         && !f.uncategorized
+        && !f.exceptional
         && f.min_cents.is_none()
         && f.max_cents.is_none()
         && f.direction == Direction::All;
@@ -983,6 +1001,7 @@ pub fn overview(
     let mut categories: Vec<CategoryStat> = by_cat
         .into_iter()
         .map(|(key, (total, count))| CategoryStat {
+            exceptional_cents: by_cat_exceptional.get(&key).copied().unwrap_or(0),
             key,
             total_cents: total,
             count,
@@ -998,6 +1017,7 @@ pub fn overview(
             total_cents: total,
             count,
             monthly_cents: -total / n,
+            exceptional_cents: 0,
         })
         .collect();
     subs.sort_by_key(|c| (c.total_cents, c.key.clone()));
@@ -1142,7 +1162,7 @@ pub fn with_rule(rules: &[Rule], index: Option<usize>, rule: &Rule) -> Vec<Rule>
     out
 }
 
-fn as_operation(r: &OperationRow) -> Operation {
+pub(crate) fn as_operation(r: &OperationRow) -> Operation {
     Operation {
         account_id: r.account_id,
         date: r.date,
@@ -1152,6 +1172,7 @@ fn as_operation(r: &OperationRow) -> Operation {
         category: r.category,
         splits: r.splits.clone(),
         split: None,
+        exceptional: r.exceptional,
     }
 }
 
@@ -1271,6 +1292,7 @@ mod tests {
             splits: vec![],
             tags: vec![],
             native: None,
+            exceptional: false,
         }
     }
 

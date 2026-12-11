@@ -1447,6 +1447,23 @@ export const REVIEW_HELP = {
     text: "Tu as classé plusieurs fois à la main des opérations au même libellé dans la même catégorie. Une règle le fera pour toi, sur l'historique et les prochaines opérations. Tu pourras la modifier ou la supprimer dans « Règles de classement », en haut de Budget › Opérations.",
   },
 } satisfies Record<string, HelpEntry>;
+/** Exceptional expenses (Budget › Vue d'ensemble, Opérations, Compte commun, Bilan du mois). */
+export const EXCEPTIONAL_HELP = {
+  what: {
+    title: "Dépense exceptionnelle",
+    text: "Une dépense qui ne revient pas : un lave-linge à remplacer, une réparation de voiture, un mariage. Elle reste dans tes dépenses réelles (liste des opérations, dépenses du mois, bilan du mois), mais Thunes ne la compte plus dans tes dépenses habituelles : budget conseillé du compte commun, « Prendre mes dépenses réelles », épargne de précaution, taux d'épargne et solde prévu.",
+    example: "Un lave-linge à 649 € en novembre, pour 1 400 € de dépenses d'habitude : marqué exceptionnel, le budget conseillé de décembre reste autour de 1 400 €.",
+    where: "Une dépense qui revient chaque année (taxe foncière, assurance auto) n'est pas exceptionnelle : mets-la plutôt de côté avec « Mes projets › Dépenses qui reviennent ».",
+  },
+  suggestions: {
+    title: "Dépenses qui sortent de l'ordinaire",
+    text: "Thunes repère les grosses dépenses des 3 derniers mois jamais vues chez ce bénéficiaire (ou au moins 3 fois plus chères que d'habitude) : au moins 300 € et au moins le quart d'un mois habituel. Dis-lui si elles sont exceptionnelles ; « Non, normale » ne la proposera plus.",
+  },
+  capped: {
+    title: "Mois ramené à la normale",
+    text: "Un mois bien plus cher que les autres (environ un tiers au-dessus du mois habituel, ou nettement hors de l'écart courant) est compté au plus à ce niveau dans le budget conseillé, et ne crée pas de « tendance à la hausse ». Marquer la dépense en cause comme exceptionnelle la retire tout à fait du calcul.",
+  },
+} satisfies Record<string, HelpEntry>;
 /** Savings projects (Objectifs › Mon plan d'épargne). */
 export const PROJECT_HELP = {
   name: { title: "Nom du projet", text: "Ce que tu veux financer, en clair : il apparaît dans ton plan d'épargne et dans les alertes.", example: "« Voyage au Japon », « Apport maison », « Voiture de Léa »." },

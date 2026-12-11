@@ -41,6 +41,7 @@ fn op(account_id: i64, date: &str, label: &str, amount: Cents) -> Operation {
         category: None,
         splits: vec![],
         split: None,
+        exceptional: false,
     }
 }
 

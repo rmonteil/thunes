@@ -222,6 +222,7 @@ fn as_op(r: &OperationRow) -> crate::finance::categorize::Operation {
         category: r.category,
         splits: vec![],
         split: None,
+        exceptional: false,
     }
 }
 
@@ -313,6 +314,7 @@ mod tests {
             splits: vec![],
             tags: vec![],
             native: None,
+            exceptional: false,
         }
     }
 
