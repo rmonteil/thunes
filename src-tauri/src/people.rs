@@ -7,6 +7,7 @@ use thunes_core::Result;
 use thunes_core::life_insurance::{self, Beneficiary, Contract, InsuredEstimate, Union};
 use thunes_core::model::Cents;
 use thunes_core::people::{Dismemberment, NewPerson, Owner, Person};
+use thunes_core::store::PersonPhoto;
 use thunes_core::transmission::{
     self, AllowanceStatus, Donation, DonationKind, GiftDeed, GiftLine, GiftSimulation, Kinship,
 };
@@ -197,4 +198,30 @@ pub fn account_dismemberment(
         Ok(s.ownership()?
             .dismemberment(account_id, &s.list_persons()?, Local::now().date_naive()))
     })
+}
+
+#[tauri::command(async)]
+pub fn person_photos(state: State<'_, AppState>) -> Result<Vec<PersonPhoto>> {
+    state.with_reader(|s| s.person_photos())
+}
+
+/// Sets a person's photo. The UI sends the picture it cropped as a `data:` URL
+/// (or bare base64); the core re-crops, shrinks and re-encodes it anyway.
+#[tauri::command(async)]
+pub fn set_person_photo(
+    state: State<'_, AppState>,
+    person_id: i64,
+    image: String,
+) -> Result<PersonPhoto> {
+    use base64::Engine;
+    let b64 = image.split_once(',').map_or(image.as_str(), |(_, b)| b);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|_| thunes_core::Error::Invalid("photo illisible".into()))?;
+    state.with_store(|s| s.set_person_photo(person_id, &bytes))
+}
+
+#[tauri::command(async)]
+pub fn delete_person_photo(state: State<'_, AppState>, person_id: i64) -> Result<()> {
+    state.with_store(|s| s.delete_person_photo(person_id))
 }
