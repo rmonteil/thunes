@@ -21,6 +21,7 @@ mod deposits;
 mod documents;
 mod dossier;
 mod drafts;
+mod exceptional;
 mod finance;
 mod freelance;
 mod fx;

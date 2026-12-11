@@ -25,7 +25,7 @@
   import CustomCategoryForm from "./CustomCategoryForm.svelte";
   import Autocomplete from "./Autocomplete.svelte";
   import Help from "./Help.svelte";
-  import { OPS_HELP, RULE_HELP } from "./help";
+  import { EXCEPTIONAL_HELP, OPS_HELP, RULE_HELP } from "./help";
   import { MATCH_KINDS, customKey, describeRule, groupsFor, keyLabel, keyToCategory, keyToCustom, ruleGroups, ruleValue, suggestPattern } from "./financeLabels";
   import { date, money, moneyIn, parseEuros } from "./format";
   import { go, nav, openAccount, openImport, openOperations } from "./nav.svelte";
@@ -108,7 +108,7 @@
   }
   function showRules() {
     rulesOpen = true;
-    setTimeout(() => rulesEl?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+    setTimeout(() => rulesEl?.scrollIntoView?.({ block: "start", behavior: "smooth" }), 50);
   }
   // Arriving via "Ouvrir mes règles" (Settings, help, palette): panel open.
   $effect(() => {
@@ -165,7 +165,7 @@
     appliedKey = k;
     const p = nav.opsPreset;
     if (!p) return;
-    category = p.uncategorized ? "_aucune" : (p.category ?? "");
+    category = p.uncategorized ? "_aucune" : p.exceptional ? "_exceptionnelle" : (p.category ?? "");
     text = p.text ?? "";
     accountIds = p.accountIds ?? [];
     if (p.from || p.to) {
@@ -179,7 +179,7 @@
     minEuros = maxEuros = "";
     offset = 0;
     // Arrived with a search or a filter: show the results, not the "À revoir" box above.
-    setTimeout(() => filtersEl?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+    setTimeout(() => filtersEl?.scrollIntoView?.({ block: "start", behavior: "smooth" }), 50);
   });
 
   const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "Compte supprimé";
@@ -217,8 +217,9 @@
       ...r,
       text,
       accounts: accountIds,
-      categories: category && category !== "_aucune" ? [category] : [],
+      categories: category && !category.startsWith("_") ? [category] : [],
       uncategorized: category === "_aucune",
+      exceptional: category === "_exceptionnelle",
       tags: tag ? [tag] : [],
       direction,
       min_cents: euros(minEuros),
@@ -422,6 +423,17 @@
     rulesChanged(isNew && !rulesOpen
       ? `✓ Règle créée${n}. Retrouve-la dans « Règles de classement », en haut de la page.`
       : `✓ Règle ${isNew ? "créée" : "enregistrée"}${n}.`);
+  }
+
+  async function markExceptional(ids: number[], exceptional: boolean) {
+    try {
+      await api.setOperationsExceptional(ids, exceptional);
+      selected = new Set();
+      await load();
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    }
   }
 
   async function applyBulk() {
@@ -752,6 +764,7 @@
       <select class="input" bind:value={category} onchange={resetPage} aria-label="Catégorie">
         <option value="">Toutes les catégories</option>
         <option value="_aucune">À classer</option>
+        <option value="_exceptionnelle">Dépenses exceptionnelles</option>
         <option value="apport">Apports du foyer</option>
         {#each ruleGroups() as g}<optgroup label={g.label}>{#each g.choices as c}<option value={c.value}>{c.label}</option>{/each}</optgroup>{/each}
       </select>
@@ -837,6 +850,7 @@
             {#if credits}<span class="pos">+{money(credits)}</span>{/if}{#if credits && debits}{" · "}{/if}{#if debits}−{money(debits)}{/if}
             {#if data.savings_cents} · {money(data.savings_cents)} vers tes placements{/if}
             {#if data.refunds_cents} · dont {money(data.refunds_cents)} de remboursements déduits des dépenses <Help entry={OPS_HELP.refund} />{/if}
+            {#if data.exceptional_cents && category !== "_exceptionnelle"} · dont <button class="link" onclick={() => { category = "_exceptionnelle"; resetPage(); }}>{money(data.exceptional_cents)} de dépenses exceptionnelles</button> <Help entry={EXCEPTIONAL_HELP.what} />{/if}
           </span>
         {/if}
         <span class="spacer"></span>
@@ -858,6 +872,12 @@
             </form>
           {:else}
             <button class="btn ghost" title="Regroupe ces opérations sous un même mot (un voyage, des travaux…)" onclick={() => startTag("bulk")}># Étiqueter…</button>
+          {/if}
+          {@const picked = (data?.operations ?? []).filter((o) => selected.has(o.id) && o.amount_cents < 0)}
+          {#if picked.length && picked.every((o) => o.exceptional)}
+            <button class="btn ghost" title="Ces dépenses comptent de nouveau dans tes dépenses habituelles" onclick={() => markExceptional(picked.map((o) => o.id), false)}>Plus exceptionnelle{picked.length > 1 ? "s" : ""}</button>
+          {:else if picked.length}
+            <button class="btn ghost" title={EXCEPTIONAL_HELP.what.text} onclick={() => markExceptional(picked.map((o) => o.id), true)}>Exceptionnelle{picked.length > 1 ? "s" : ""}</button>
           {/if}
         {/if}
         <select class="input" bind:value={sort} onchange={resetPage} aria-label="Tri">
@@ -970,6 +990,7 @@
                   {/if}
                 </select>
                 {#if o.refund}<span class="refund" title="Argent reçu classé dans une dépense : il réduit cette dépense au lieu de compter comme un revenu">remboursement</span>{/if}
+                {#if o.exceptional}<button class="refund exc-badge" title="Dépense exceptionnelle : comptée dans tes dépenses réelles, pas dans tes dépenses habituelles (budget conseillé, épargne de précaution, taux d'épargne). Clique pour la remettre en dépense normale." onclick={() => markExceptional([o.id], false)}>exceptionnelle ✕</button>{/if}
                 {#if o.contribution_from && o.category_key === "inconnu"}<span class="refund" title="Virement d'un membre du foyer (son prénom est dans le libellé) : compté comme un apport du foyer, ni revenu ni dépense. Classe-le autrement si ce n'est pas le cas.">apport du foyer</span>{/if}
               </td>
               <td class="num strong" class:pos={o.amount_cents > 0}>
@@ -1025,6 +1046,7 @@
   .error { color: var(--bad); margin: 0; }
   .pos { color: var(--good); }
   .refund { display: block; margin-top: 2px; font-size: 11px; color: var(--text-secondary); }
+  .exc-badge { background: none; border: none; padding: 0; cursor: pointer; font: inherit; font-size: 11px; color: var(--accent); }
   .banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 13px;
     background: color-mix(in srgb, var(--warn) 12%, transparent); border-radius: var(--radius-sm); padding: 8px 12px; }
   .banner.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); }

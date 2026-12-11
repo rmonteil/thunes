@@ -32,6 +32,9 @@ pub struct JointOverview {
     /// Pre-filled input (the saved plan, or a proposal).
     draft: PlanInput,
     recommendation: Option<Recommendation>,
+    /// Recent expenses of the joint account that look exceptional (to mark,
+    /// so that they leave the recommendation).
+    exceptional: Vec<thunes_core::exceptional::Suggestion>,
     /// Monthly activity of the joint account (last 24 months).
     activity: Vec<MonthActivity>,
     /// Budget versus expenses, most recent first.
@@ -93,6 +96,10 @@ fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
     }
     let reviews = joint::reviews(&plans, &activity);
     let recommendation = joint::recommend(&month, &activity, &reviews, today);
+    let exceptional = match &account {
+        Some(a) => s.exceptional_suggestions(&Default::default(), Some(a.id), today)?,
+        None => vec![],
+    };
     let plan = plans.iter().find(|p| p.month == month).cloned();
     let incomes = profile_incomes(s)?;
 
@@ -165,6 +172,7 @@ fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
         plan,
         draft,
         recommendation,
+        exceptional,
         activity: activity
             .into_iter()
             .filter(|m| m.month >= keep_from)

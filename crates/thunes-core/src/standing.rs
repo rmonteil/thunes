@@ -583,6 +583,7 @@ mod tests {
             category: None,
             splits: vec![],
             split: None,
+            exceptional: false,
         };
         let t = property_tax();
         assert!(t.matches(&op));
