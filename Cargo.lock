@@ -5319,6 +5319,7 @@ dependencies = [
 name = "thunes"
 version = "0.99.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "flate2",
  "notify-rust",

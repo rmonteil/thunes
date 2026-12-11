@@ -1615,6 +1615,12 @@ export interface Indicators {
 export type Relation = "moi" | "conjoint" | "enfant" | "parent" | "frere_soeur" | "petit_enfant" | "neveu_niece" | "autre";
 export type Right = "pleine_propriete" | "usufruit" | "nue_propriete";
 
+/** A person's photo (avatar), as a `data:` URL. */
+export interface PersonPhoto {
+  person_id: number;
+  data_url: string;
+}
+
 export interface Person {
   id: number;
   name: string;
@@ -2164,6 +2170,10 @@ export const api = {
   createPerson: (input: NewPerson) => invoke<Person>("create_person", { input }),
   updatePerson: (id: number, input: NewPerson) => invoke<Person>("update_person", { id, input }),
   deletePerson: (id: number) => invoke<void>("delete_person", { id }),
+  personPhotos: () => invoke<PersonPhoto[]>("person_photos"),
+  /** `image`: a `data:` URL; the core crops, shrinks and re-encodes it. */
+  setPersonPhoto: (personId: number, image: string) => invoke<PersonPhoto>("set_person_photo", { personId, image }),
+  deletePersonPhoto: (personId: number) => invoke<void>("delete_person_photo", { personId }),
   accountOwners: (accountId: number) => invoke<Owner[]>("get_account_owners", { accountId }),
   setAccountOwners: (accountId: number, owners: Owner[]) =>
     invoke<Owner[]>("set_account_owners", { accountId, owners }),
