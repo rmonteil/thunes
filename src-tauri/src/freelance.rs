@@ -209,7 +209,9 @@ pub async fn invoice_read(
     let mut d = tauri::async_runtime::spawn_blocking(move || pdf::parse(&bytes))
         .await
         .map_err(|e| Error::Invalid(e.to_string()))??;
-    d.invoice.activity_id = activity_id;
+    let activities = state.with_store(|s| s.list_activities())?;
+    d.invoice.activity_id =
+        freelance::best_activity(&activities, activity_id, &d.sirets, d.invoice.issued_on);
     // Misread client: we take the name of an already-invoiced client.
     let known: Vec<String> = state.with_store(|s| {
         Ok(s.list_invoices()?
@@ -277,10 +279,7 @@ mod tests {
             liberatoire: false,
             vat_liable: false,
             quarterly: false,
-            started_on: None,
-            rate_override: None,
-            expense_rate: None,
-            archived: false,
+            ..Default::default()
         };
         let id = s.save_activity(&a, today).unwrap();
         let issued = today - chrono::Days::new(20);

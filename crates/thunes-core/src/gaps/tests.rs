@@ -1,5 +1,6 @@
 use super::*;
 use crate::finance::profile::{AccountMeta, Frequency, IncomeLine};
+use crate::freelance::{Activity, Invoice, Regime};
 
 fn d(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
@@ -395,6 +396,7 @@ fn freelance_invoices() {
         rate_override: None,
         expense_rate: None,
         archived: false,
+        ..Default::default()
     });
     f.invoices.push(Invoice {
         id: 1,
@@ -590,6 +592,7 @@ fn urssaf_vat_and_overdraft_deadlines() {
         rate_override: None,
         expense_rate: None,
         archived: false,
+        ..Default::default()
     });
     // October: €3,000 received, to declare before November 30; 2025 above the VAT threshold
     f.invoices.push(Invoice {
@@ -686,4 +689,68 @@ fn monthly_report_in_the_first_ten_days() {
     // A value entered by hand during the month is enough.
     f.valuations.push(val(3, "2026-10-15", None));
     assert!(ids_of(&f).contains(&"recap:2026-10".to_string()));
+}
+
+#[test]
+fn new_activity_first_steps_and_old_activity_left_alone() {
+    let mut f = F::new();
+    f.today = d("2026-12-07");
+    // Micro-entreprise stopped in 2016, with an invoice never marked paid.
+    f.activities.push(Activity {
+        id: 1,
+        person_id: 1,
+        name: "Cours".into(),
+        regime: Regime::MicroBnc,
+        started_on: Some(d("2013-09-01")),
+        ended_on: Some(d("2016-06-30")),
+        archived: true,
+        ..Default::default()
+    });
+    f.invoices.push(Invoice {
+        id: 1,
+        activity_id: 1,
+        number: "1".into(),
+        client: "Asso".into(),
+        issued_on: Some(d("2016-06-01")),
+        amount_ht_cents: 500_00,
+        ..Default::default()
+    });
+    // New one since 1 November 2026.
+    f.activities.push(Activity {
+        id: 2,
+        person_id: 1,
+        name: "Conseil".into(),
+        regime: Regime::MicroBnc,
+        started_on: Some(d("2026-11-01")),
+        ..Default::default()
+    });
+    let r = f.run();
+    let got = ids(&r);
+    assert!(
+        !got.iter()
+            .any(|g| g.contains(":1:") || g.starts_with("invoice")),
+        "{got:?}"
+    );
+    for id in ["cfe:2:2026", "acre:2", "vfl:2"] {
+        assert!(got.contains(&id.to_string()), "{id} in {got:?}");
+    }
+    let due = |id: &str| r.gaps.iter().find(|g| g.id == id).and_then(|g| g.due);
+    assert_eq!(due("cfe:2:2026"), Some(d("2026-12-31")));
+    assert_eq!(due("acre:2"), Some(d("2026-12-31")));
+    assert_eq!(due("vfl:2"), Some(d("2027-02-28")));
+    // ACRE granted and option chosen: only the CFE remains.
+    f.activities[1].acre = true;
+    f.activities[1].liberatoire = true;
+    let got = ids(&f.run());
+    assert!(!got.contains(&"acre:2".to_string()) && !got.contains(&"vfl:2".to_string()));
+    // 2025 RFR above the 2027 cap (€29,579 for one part): option lost in 2027.
+    f.notice = Some(TaxNotice {
+        year: Some(2025),
+        rfr_cents: Some(35_000_00),
+        parts: Some(1.0),
+        ..Default::default()
+    });
+    assert!(ids(&f.run()).contains(&"vflcap:2:2027".to_string()));
+    f.notice.as_mut().unwrap().parts = Some(2.0);
+    assert!(!ids(&f.run()).contains(&"vflcap:2:2027".to_string()));
 }

@@ -2643,7 +2643,13 @@ export interface Activity {
   vat_liable: boolean;
   quarterly: boolean;
   started_on: string | null;
-  /** Custom contribution rate (ACRE…), 0,128 = 12,8 %. */
+  /** End of the activity (cessation): a micro-entreprise resumed after a break is a new activity. */
+  ended_on: string | null;
+  /** SIRET of this activity period, 14 digits, may be empty. */
+  siret: string;
+  /** ACRE granted (micro only): reduced contributions until the end of the 3rd following quarter. */
+  acre: boolean;
+  /** Custom contribution rate, 0,128 = 12,8 %: replaces the scale and the ACRE. */
   rate_override: number | null;
   /** Actual-expenses regime (au réel): expenses as a share of revenue. */
   expense_rate: number | null;
@@ -2669,6 +2675,8 @@ export interface InvoiceDraft {
   ocr: boolean;
   found: number;
   vat_exempt_mention: boolean;
+  /** SIRET numbers printed on the invoice. */
+  sirets?: string[];
 }
 export interface QueuedInvoice {
   file: string;
@@ -2712,6 +2720,8 @@ export interface ActivityStat {
   unpaid_count: number;
   overdue_count: number;
   urssaf_rate: number;
+  /** Last day of the ACRE, if granted. */
+  acre_until: string | null;
   madelin_ceiling_cents: number | null;
   declarations: Declaration[];
 }

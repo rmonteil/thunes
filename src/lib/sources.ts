@@ -99,6 +99,9 @@ export const SOURCES = {
   micro_thresholds: { label: "Seuils du régime micro", site: SPE, url: spe("F32353") },
   vat_exemption: { label: "Franchise en base de TVA", site: SPE, url: spe("F21746") },
   cfp: { label: "Contribution à la formation professionnelle", site: SPE, url: spe("F23459") },
+  acre: { label: "ACRE : qui y a droit, taux réduit, durée, demande sous 60 jours", site: SPE, url: spe("F11677") },
+  micro_liberatoire: { label: "Versement libératoire : plafond de revenu fiscal de référence, option à la création", site: SPE, url: spe("F23267") },
+  cfe_micro: { label: "CFE du micro-entrepreneur : exonération la 1re année, déclaration 1447-C-SD", site: SPE, url: spe("F23999") },
   micro_declaration: { label: "Micro-entrepreneur : déclarer son chiffre d'affaires chaque mois ou trimestre, avant la fin du mois suivant", site: SPE, url: spe("F23257") },
   // Local taxes
   property_tax_dates: {

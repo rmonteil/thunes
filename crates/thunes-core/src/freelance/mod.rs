@@ -183,7 +183,7 @@ impl Regime {
 // ------------------------------------------------------------------ data
 
 /// A self-employed activity (a micro-entreprise, an entreprise individuelle).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Activity {
     #[serde(default)]
     pub id: i64,
@@ -206,7 +206,19 @@ pub struct Activity {
     /// Activity start date: ceilings prorated in the creation year.
     #[serde(default)]
     pub started_on: Option<NaiveDate>,
-    /// Custom contribution rate (ACRE, other rate): replaces the scale.
+    /// End date (cessation). An activity stopped years ago and a new one
+    /// started today are two activities, each with its own dates: nothing is
+    /// expected from the first after its end (no declaration, no invoice).
+    #[serde(default)]
+    pub ended_on: Option<NaiveDate>,
+    /// SIRET number of this activity period (14 digits, may be empty).
+    #[serde(default)]
+    pub siret: String,
+    /// Granted the ACRE (micro only): reduced social contributions from the
+    /// start date to the end of the 3rd calendar quarter that follows it.
+    #[serde(default)]
+    pub acre: bool,
+    /// Custom contribution rate (other rate): replaces the scale, and the ACRE.
     #[serde(default)]
     pub rate_override: Option<f64>,
     /// Real regime: business expenses, as a share of revenue.
@@ -242,27 +254,218 @@ impl Activity {
                 "Le versement libératoire n'existe qu'en micro-entreprise.".into(),
             ));
         }
+        if let (Some(s), Some(e)) = (self.started_on, self.ended_on)
+            && e < s
+        {
+            return Err(Error::Invalid(
+                "La fin d'activité est avant son début : vérifie les deux dates.".into(),
+            ));
+        }
+        if self.acre && !self.regime.is_micro() {
+            return Err(Error::Invalid(
+                "Thunes ne calcule l'ACRE qu'en micro-entreprise. Au réel, indique ton taux de cotisations.".into(),
+            ));
+        }
+        if self.acre && self.started_on.is_none() {
+            return Err(Error::Invalid(
+                "Indique ta date de début d'activité : l'ACRE court à partir d'elle.".into(),
+            ));
+        }
+        if !self.siret.trim().is_empty() && !siret_is_valid(&self.siret) {
+            return Err(Error::Invalid(
+                "Numéro SIRET invalide : 14 chiffres, tels qu'ils figurent sur ton avis de situation Insee.".into(),
+            ));
+        }
         Ok(())
     }
 
-    /// Social contributions of the year of collection.
-    pub fn social_rate(&self, year: i32) -> f64 {
-        self.rate_override
-            .unwrap_or_else(|| self.regime.social_rate(year))
+    /// Last day of the ACRE: end of the 3rd calendar quarter that follows the
+    /// quarter of the start date (start on 3 September 2026: 30 June 2027).
+    pub fn acre_until(&self) -> Option<NaiveDate> {
+        if !self.acre || !self.regime.is_micro() || self.rate_override.is_some() {
+            return None;
+        }
+        let s = self.started_on?;
+        let quarter_start = NaiveDate::from_ymd_opt(s.year(), (s.month0() / 3) * 3 + 1, 1)?;
+        quarter_start
+            .checked_add_months(Months::new(12))?
+            .pred_opt()
     }
 
-    /// Everything paid to URSSAF, as a share of revenue (micro).
-    pub fn urssaf_rate(&self, year: i32) -> f64 {
+    /// Social contributions on revenue collected on `on`: the scale of its
+    /// year, reduced during the ACRE, or the custom rate.
+    pub fn social_rate_on(&self, on: NaiveDate) -> f64 {
+        if let Some(r) = self.rate_override {
+            return r;
+        }
+        let base = self.regime.social_rate(on.year());
+        match (self.started_on, self.acre_until()) {
+            (Some(s), Some(until)) if on <= until => base * acre_factor(s),
+            _ => base,
+        }
+    }
+
+    /// The activity was running on `d` (between its start and end dates; a
+    /// missing date does not limit). Invoices up to 3 months after the end
+    /// stay plausible (last invoices of work done before the cessation).
+    pub fn covers(&self, d: NaiveDate) -> bool {
+        self.started_on.is_none_or(|s| d >= s)
+            && self
+                .ended_on
+                .is_none_or(|e| d <= e.checked_add_months(Months::new(3)).unwrap_or(e))
+    }
+
+    /// Stopped: archived, or past its end date. Its history stays, but
+    /// nothing more is expected from it (invoices, ceilings, late payments).
+    pub fn ended(&self, today: NaiveDate) -> bool {
+        self.archived || self.ended_on.is_some_and(|e| e < today)
+    }
+
+    /// Stopped for more than a year (or archived without an end date): its
+    /// unpaid invoices are no longer money to collect.
+    pub fn long_stopped(&self, today: NaiveDate) -> bool {
+        match self.ended_on {
+            Some(e) => e
+                .checked_add_months(Months::new(12))
+                .is_some_and(|x| x < today),
+            None => self.archived,
+        }
+    }
+
+    /// URSSAF follow-up still running: activity in progress, or stopped with an
+    /// end date whose last declaration (the period of the end date) is not yet
+    /// past its deadline.
+    pub fn followed(&self, today: NaiveDate) -> bool {
+        match self.ended_on {
+            Some(e) => today <= last_of_month(period_of(self, e).1 + Days::new(1)),
+            None => !self.archived,
+        }
+    }
+
+    /// Everything paid to URSSAF on revenue collected on `on`, as a share of revenue (micro).
+    pub fn urssaf_rate_on(&self, on: NaiveDate) -> f64 {
         if !self.regime.is_micro() {
             return 0.0;
         }
-        self.social_rate(year)
+        self.social_rate_on(on)
             + self.regime.cfp_rate(self.artisan)
             + if self.liberatoire {
                 self.regime.liberatoire_rate()
             } else {
                 0.0
             }
+    }
+}
+
+/// Micro-entrepreneurs' ACRE: contributions at 50 % of the normal rate for
+/// a creation before 1 July 2026, at 75 % from that date (décret n° 2026-69
+/// of 6 February 2026; entreprendre.service-public.gouv.fr F11677, checked
+/// on 11/12/2026).
+pub fn acre_factor(started_on: NaiveDate) -> f64 {
+    if started_on < NaiveDate::from_ymd_opt(2026, 7, 1).expect("date") {
+        0.5
+    } else {
+        0.75
+    }
+}
+
+/// Deadline of the ACRE request: 60 days after the start of activity
+/// (entreprendre.service-public.gouv.fr F11677).
+pub fn acre_request_deadline(started_on: NaiveDate) -> NaiveDate {
+    started_on + Days::new(60)
+}
+
+/// Deadline of the versement libératoire option for a new micro-entreprise:
+/// last day of the 3rd month following the creation month (September 2026:
+/// 30 December 2026; entreprendre.service-public.gouv.fr F23267).
+pub fn liberatoire_option_deadline(started_on: NaiveDate) -> NaiveDate {
+    last_of_month(
+        first_of(started_on)
+            .checked_add_months(Months::new(3))
+            .expect("date"),
+    )
+}
+
+/// Deadline of the initial CFE return (form 1447-C-SD) that exempts the
+/// creation year: 31 December of that year (entreprendre.service-public.gouv.fr F23999).
+pub fn cfe_return_deadline(started_on: NaiveDate) -> NaiveDate {
+    NaiveDate::from_ymd_opt(started_on.year(), 12, 31).expect("date")
+}
+
+/// Versement libératoire, year `year`: the household's revenu fiscal de
+/// référence of `year - 2` must not exceed this amount per part (upper bound
+/// of the 2nd bracket of the scale of the previous year). 2026: €29,315
+/// (2024 income); 2027: €29,579 (2025 income, entreprendre.service-public.gouv.fr
+/// F23267, checked on 11/12/2026).
+pub fn liberatoire_rfr_cap_per_part(year: i32) -> Option<Cents> {
+    match year {
+        2026 => Some(29_315_00),
+        2027 => Some(29_579_00),
+        _ => None,
+    }
+}
+
+/// SIRET check: 14 digits whose Luhn sum is a multiple of 10 (La Poste's
+/// establishments, SIREN 356 000 000, follow another rule: digit sum).
+pub fn siret_is_valid(siret: &str) -> bool {
+    let digits: Vec<u32> = siret
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| c.to_digit(10))
+        .collect::<Option<_>>()
+        .unwrap_or_default();
+    if digits.len() != 14 {
+        return false;
+    }
+    if digits[..9] == [3, 5, 6, 0, 0, 0, 0, 0, 0] {
+        return digits.iter().sum::<u32>() % 5 == 0;
+    }
+    let sum: u32 = digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, d)| {
+            if i % 2 == 1 {
+                let x = d * 2;
+                if x > 9 { x - 9 } else { x }
+            } else {
+                *d
+            }
+        })
+        .sum();
+    sum % 10 == 0
+}
+
+/// Activity an imported invoice belongs to: the one whose SIRET is printed
+/// on it, otherwise the chosen one if it was running on the issue date,
+/// otherwise the only activity of the same person running on that date.
+/// A micro-entreprise resumed after a break is a new activity: its invoices
+/// do not land in the old one.
+pub fn best_activity(
+    activities: &[Activity],
+    chosen: i64,
+    sirets: &[String],
+    issued: Option<NaiveDate>,
+) -> i64 {
+    if let Some(a) = activities
+        .iter()
+        .find(|a| !a.siret.is_empty() && sirets.iter().any(|s| *s == a.siret))
+    {
+        return a.id;
+    }
+    let Some(current) = activities.iter().find(|a| a.id == chosen) else {
+        return chosen;
+    };
+    let Some(d) = issued.filter(|d| !current.covers(*d)) else {
+        return chosen;
+    };
+    let running: Vec<&Activity> = activities
+        .iter()
+        .filter(|a| a.person_id == current.person_id && a.covers(d))
+        .collect();
+    match running.as_slice() {
+        [only] => only.id,
+        _ => chosen,
     }
 }
 
@@ -420,6 +623,15 @@ impl Invoice {
             out.push("Encaissée plus de deux mois avant d'être émise : vérifie les dates (un acompte se facture à part).".into());
         }
         if let Some(a) = activity {
+            if let Some(i) = self.issued_on
+                && !a.covers(i)
+            {
+                out.push(format!(
+                    "Facture du {} hors de la période de « {} » : choisis l'activité de cette date (une micro-entreprise reprise après un arrêt est une nouvelle activité).",
+                    i.format("%d/%m/%Y"),
+                    a.name.trim()
+                ));
+            }
             if !a.vat_liable && self.vat_cents > 0 {
                 out.push("TVA facturée alors que l'activité est en franchise en base : si tu as dépassé le seuil, coche « Je facture la TVA » dans l'activité.".into());
             }
@@ -441,6 +653,10 @@ impl Invoice {
 /// Amount rounded to the cent.
 fn c(x: f64) -> Cents {
     x.round() as Cents
+}
+
+fn jan1(year: i32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(year, 1, 1).expect("date")
 }
 
 fn month_key(d: NaiveDate) -> String {
@@ -483,11 +699,12 @@ impl Split {
     }
 }
 
-/// Breakdown of revenue collected in a given year.
-pub fn split(a: &Activity, revenue: Cents, year: i32) -> Split {
+/// Breakdown of revenue collected on a given day (the rate of its year, and
+/// the ACRE if it was still running).
+pub fn split(a: &Activity, revenue: Cents, on: NaiveDate) -> Split {
     let r = revenue as f64;
     if a.regime.is_micro() {
-        let social = c(r * a.social_rate(year));
+        let social = c(r * a.social_rate_on(on));
         let cfp = c(r * a.regime.cfp_rate(a.artisan));
         let lib = if a.liberatoire {
             c(r * a.regime.liberatoire_rate())
@@ -529,7 +746,7 @@ pub fn taxable(a: &Activity, revenue: Cents, year: i32) -> (Cents, Cents) {
         let allowance = c(revenue as f64 * a.regime.allowance()).max(MICRO_MIN_ALLOWANCE_CENTS);
         (revenue - allowance).max(0)
     } else {
-        let s = split(a, revenue, year);
+        let s = split(a, revenue, jan1(year));
         (revenue - s.expenses_cents - s.social_cents).max(0)
     };
     (if a.liberatoire { 0 } else { pro }, pro)
@@ -614,15 +831,21 @@ pub fn declarations(a: &Activity, invoices: &[&Invoice], today: NaiveDate) -> Ve
     let mut out = vec![];
     for (day, running) in [(prev_day, false), (today, true)] {
         let (from, to, label) = period_of(a, day);
-        let revenue: Cents = invoices
+        let paid: Vec<(Cents, NaiveDate)> = invoices
             .iter()
-            .filter(|i| i.paid_on.is_some_and(|p| p >= from && p <= to))
-            .map(|i| i.amount_ht_cents)
-            .sum();
+            .filter_map(|i| i.paid_on.map(|p| (i.amount_ht_cents, p)))
+            .filter(|(_, p)| *p >= from && *p <= to)
+            .collect();
+        let revenue: Cents = paid.iter().map(|(x, _)| x).sum();
         // Declaration (and payment) at the latest on the last day of the month following the period.
         let deadline = last_of_month(to + Days::new(1));
-        // Closed period whose deadline has passed: already declared.
-        if a.started_on.is_some_and(|s| s > to) || (!running && today > deadline) {
+        // Closed period whose deadline has passed: already declared. Period
+        // before the start or after the end of the activity: nothing to declare.
+        if a.started_on.is_some_and(|s| s > to)
+            || a.ended_on.is_some_and(|e| e < from)
+            || (a.ended_on.is_none() && a.archived)
+            || (!running && today > deadline)
+        {
             continue;
         }
         out.push(Declaration {
@@ -632,7 +855,10 @@ pub fn declarations(a: &Activity, invoices: &[&Invoice], today: NaiveDate) -> Ve
             to,
             deadline,
             revenue_cents: revenue,
-            due_cents: c(revenue as f64 * a.urssaf_rate(day.year())),
+            due_cents: paid
+                .iter()
+                .map(|(x, p)| c(*x as f64 * a.urssaf_rate_on(*p)))
+                .sum(),
             running,
         });
     }
@@ -659,7 +885,7 @@ pub fn unpaid_dues(
     };
     activities
         .iter()
-        .filter(|a| !a.archived && persons.contains(&a.person_id))
+        .filter(|a| a.followed(today) && persons.contains(&a.person_id))
         .flat_map(|a| {
             let mine: Vec<&Invoice> = invoices.iter().filter(|i| i.activity_id == a.id).collect();
             declarations(a, &mine, today)
@@ -700,8 +926,10 @@ pub struct ActivityStat {
     pub unpaid_cents: Cents,
     pub unpaid_count: u32,
     pub overdue_count: u32,
-    /// What URSSAF takes, as a share of revenue (rate of the year).
+    /// What URSSAF takes, as a share of revenue (today's rate: the ACRE included).
     pub urssaf_rate: f64,
+    /// Last day of the ACRE, if granted.
+    pub acre_until: Option<NaiveDate>,
     /// Real regime: Madelin ceiling estimated on the year's profit.
     pub madelin_ceiling_cents: Option<Cents>,
     pub declarations: Vec<Declaration>,
@@ -763,11 +991,23 @@ pub struct FreelanceReport {
     pub invoices: u32,
 }
 
-fn active_months(a: &Activity, invoices: &[&Invoice]) -> Option<NaiveDate> {
-    let first_paid = invoices.iter().filter_map(|i| i.paid_on).min();
-    match (a.started_on, first_paid) {
-        (Some(s), Some(p)) => Some(s.min(p)),
-        (s, p) => s.or(p),
+/// Start of the activity's current run: its start date, unless more than a
+/// year without any collection separates it from the latest collections (an
+/// activity resumed after a break under the same name). Then the run starts
+/// at the first collection after the break.
+fn active_since(a: &Activity, invoices: &[&Invoice]) -> Option<NaiveDate> {
+    let mut paid: Vec<NaiveDate> = invoices.iter().filter_map(|i| i.paid_on).collect();
+    paid.sort();
+    let mut run = paid.first().copied();
+    for w in paid.windows(2) {
+        if (w[1] - w[0]).num_days() > 365 {
+            run = Some(w[1]);
+        }
+    }
+    match (a.started_on, run) {
+        (Some(s), Some(r)) if (r - s).num_days() > 365 => Some(r),
+        (Some(s), Some(r)) => Some(s.min(r)),
+        (s, r) => s.or(r),
     }
 }
 
@@ -823,9 +1063,12 @@ pub fn report(
             }
         }
         let mut by_year: BTreeMap<i32, Cents> = BTreeMap::new();
+        let mut split_by_year: BTreeMap<i32, Split> = BTreeMap::new();
         for (m, rev) in &by_month {
             let y: i32 = m[..4].parse().unwrap_or(year);
-            let s = split(a, *rev, y);
+            let on = NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d").unwrap_or(jan1(y));
+            let s = split(a, *rev, on);
+            split_by_year.entry(y).or_default().add(s);
             months
                 .entry(m.clone())
                 .or_insert_with(|| MonthStat {
@@ -846,7 +1089,8 @@ pub fn report(
                 professional_cents: 0,
                 months: 0,
             });
-            e.split.add(split(a, *rev, *y));
+            e.split
+                .add(split_by_year.get(y).copied().unwrap_or_default());
             let (t, p) = taxable(a, *rev, *y);
             e.taxable_cents += t;
             e.professional_cents += p;
@@ -879,7 +1123,11 @@ pub fn report(
                 Some(c(vat_major as f64 * prorata)),
             )
         };
-        let unpaid: Vec<&&Invoice> = inv.iter().filter(|i| i.paid_on.is_none()).collect();
+        // Stopped long ago: its old unpaid invoices are no longer to be collected.
+        let unpaid: Vec<&&Invoice> = inv
+            .iter()
+            .filter(|i| i.paid_on.is_none() && !a.long_stopped(today))
+            .collect();
         let overdue = unpaid
             .iter()
             .filter(|i| i.status(today) == InvoiceStatus::Late)
@@ -898,22 +1146,27 @@ pub fn report(
             ((pdec31 - s).num_days() as f64 + 1.0) / ((pdec31 - pjan1).num_days() as f64 + 1.0)
         });
         let existed_prev = a.started_on.is_none_or(|s| s.year() <= prev_year);
-        sums.push(Sums {
-            person_id: a.person_id,
-            activity_id: a.id,
-            name: name.to_string(),
-            regime: a.regime,
-            vat_liable: a.vat_liable,
-            ytd,
-            projected,
-            prev: if existed_prev {
-                by_year.get(&prev_year).copied().unwrap_or(0)
-            } else {
-                0
-            },
-            prorata,
-            prev_prorata,
-        });
+        // Stopped before last year: no weight on this year's thresholds.
+        let stopped_long_ago = a.ended(today) && a.ended_on.is_none_or(|e| e.year() < prev_year);
+        if !stopped_long_ago {
+            sums.push(Sums {
+                person_id: a.person_id,
+                activity_id: a.id,
+                name: name.to_string(),
+                regime: a.regime,
+                vat_liable: a.vat_liable,
+                ytd,
+                projected,
+                prev: if existed_prev {
+                    by_year.get(&prev_year).copied().unwrap_or(0)
+                } else {
+                    0
+                },
+                prorata,
+                prev_prorata,
+            });
+        }
+        // Stopped activity: its old unpaid invoices are no longer late payments to chase.
         if overdue > 0 {
             let amount: Cents = unpaid
                 .iter()
@@ -931,6 +1184,7 @@ pub fn report(
         if let Some(d) = declarations
             .iter()
             .find(|d| !d.running && d.revenue_cents > 0)
+            && a.followed(today)
             && today <= d.deadline
             && (d.deadline - today).num_days() <= 31
         {
@@ -955,7 +1209,8 @@ pub fn report(
             unpaid_cents: unpaid.iter().map(|i| i.ttc_cents()).sum(),
             unpaid_count: unpaid.len() as u32,
             overdue_count: overdue,
-            urssaf_rate: a.urssaf_rate(year),
+            urssaf_rate: a.urssaf_rate_on(today),
+            acre_until: a.acre_until(),
             madelin_ceiling_cents: madelin,
             declarations,
         });
@@ -1170,7 +1425,16 @@ fn person_stat(
             continue;
         }
         any = true;
-        let start = active_months(a, &inv);
+        // Stopped or dormant since before last year (a micro-entreprise
+        // closed ten years ago): it weighs neither on the average nor on the
+        // reference year of the current activities.
+        if !inv
+            .iter()
+            .any(|i| i.paid_on.is_some_and(|p| p >= jan1(last_year)))
+        {
+            continue;
+        }
+        let start = active_since(a, &inv);
         if let Some(s) = start {
             first = Some(first.map_or(s, |f: NaiveDate| f.min(s)));
         }
@@ -1186,12 +1450,12 @@ fn person_stat(
         }
         let rev12: Cents = by_month.values().sum();
         for (m, rev) in &by_month {
-            net += split(a, *rev, m.year()).net_cents;
+            net += split(a, *rev, *m).net_cents;
         }
         let (t, p) = taxable(a, rev12, today.year());
         tax_12 += t;
         pro_12 += p;
-        lib_12 += split(a, rev12, today.year()).liberatoire_cents;
+        lib_12 += split(a, rev12, today).liberatoire_cents;
         if a.liberatoire {
             base_12 += p;
         }
@@ -1203,7 +1467,7 @@ fn person_stat(
         let (t, p) = taxable(a, rev_ly, last_year);
         tax_ly += t;
         pro_ly += p;
-        lib_ly += split(a, rev_ly, last_year).liberatoire_cents;
+        lib_ly += split(a, rev_ly, jan1(last_year)).liberatoire_cents;
         if a.liberatoire {
             base_ly += p;
         }

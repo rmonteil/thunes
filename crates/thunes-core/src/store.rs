@@ -486,6 +486,13 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE persons ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE persons ADD COLUMN sibling_exempt INTEGER NOT NULL DEFAULT 0;
 "#,
+    r#"
+    -- 21: self-employment activity periods: end date (cessation), SIRET, ACRE.
+    -- A micro-entreprise stopped years ago and a new one are two activities.
+    ALTER TABLE freelance_activities ADD COLUMN ended_on TEXT;
+    ALTER TABLE freelance_activities ADD COLUMN siret TEXT NOT NULL DEFAULT '';
+    ALTER TABLE freelance_activities ADD COLUMN acre INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 pub struct Store {
