@@ -46,6 +46,8 @@ export const nav = $state<{
   opsPresetKey: number;
   /** Files dropped outside a zone, to analyze in the import. */
   dropFiles: File[] | null;
+  /** Tax notice dropped or imported elsewhere: read by « Mon impôt ». */
+  taxNoticeFile: File | null;
   /** Account to open in the side panel. */
   openAccountId: number | null;
   /** Field to highlight in the open sheet ("invested", "fee", "opened", "value"). */
@@ -89,6 +91,7 @@ export const nav = $state<{
   opsPreset: null,
   opsPresetKey: 0,
   dropFiles: null,
+  taxNoticeFile: null,
   openAccountId: null,
   focusField: null,
   giftAccountId: null,
@@ -129,6 +132,12 @@ export function openPayslipDetails() {
 /** Revenus et impôt › Mon impôt, with the tax notice entry open. */
 export function openTaxNotice() {
   nav.intent = "tax_notice";
+  go("revenus", "impot");
+}
+
+/** Revenus et impôt › Mon impôt, reading a tax notice file (PDF or photo). */
+export function openTaxNoticeFile(file: File) {
+  nav.taxNoticeFile = file;
   go("revenus", "impot");
 }
 

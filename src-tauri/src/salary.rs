@@ -9,6 +9,7 @@ use thunes_core::finance::{Indicators, Source};
 use thunes_core::life_insurance::Union;
 use thunes_core::model::{AccountKind, Cents};
 use thunes_core::people::{Person, Relation, Scope};
+use thunes_core::salary::notice::{self, NoticeReading};
 use thunes_core::salary::pdf::{self, PayslipDraft};
 use thunes_core::salary::{
     self, Advice, AdviceInputs, PayExtra, Payslip, PersonIncome, SalaryReport, TaxEstimate,
@@ -446,6 +447,37 @@ pub fn tax_notice(state: State<'_, AppState>) -> Result<TaxNotice> {
 #[tauri::command(async)]
 pub fn set_tax_notice(state: State<'_, AppState>, notice: TaxNotice) -> Result<()> {
     state.with_store(|s| s.set_tax_notice(&notice))
+}
+
+/// Reads a tax notice (PDF, scan or photo): 2D-Doc checked against the DGFiP
+/// keys, plus the figures of its text. Saves nothing: the « Mon impôt » form
+/// is filled for review.
+#[tauri::command]
+pub async fn tax_notice_read(state: State<'_, AppState>, bytes: Vec<u8>) -> Result<NoticeReading> {
+    let mut reading = tauri::async_runtime::spawn_blocking(move || notice::read(&bytes))
+        .await
+        .map_err(|e| Error::Invalid(e.to_string()))??;
+    // A notice of another household (parents, a friend…): flag it.
+    let names: Vec<String> = state.with_reader(|s| {
+        Ok(s.list_persons()?
+            .into_iter()
+            .filter(|p| !p.archived)
+            .map(|p| p.name)
+            .collect())
+    })?;
+    if let Some(note) = notice::foreign_household(&reading.declarants, &names) {
+        reading.notes.push(note);
+    }
+    Ok(reading)
+}
+
+/// Is this file a tax notice? (bulk import and payslip drop zone route it
+/// to « Mon impôt »).
+#[tauri::command]
+pub async fn is_tax_notice(file_name: String, bytes: Vec<u8>) -> Result<bool> {
+    tauri::async_runtime::spawn_blocking(move || notice::looks_like(&file_name, &bytes))
+        .await
+        .map_err(|e| Error::Invalid(e.to_string()))
 }
 
 #[tauri::command(async)]

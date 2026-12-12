@@ -48,6 +48,7 @@ pub mod store;
 pub mod succession;
 pub mod system;
 pub mod transmission;
+pub mod twoddoc;
 pub mod vault;
 pub mod vaults;
 
