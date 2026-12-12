@@ -22,7 +22,7 @@
   <div class="wrap">
     <button class="pill" onclick={() => (open = !open)} aria-expanded={open}
       title="Une nouvelle version de Thunes est prête">
-      <span class="dot" aria-hidden="true"></span>Nouvelle version
+      <span class="dot" aria-hidden="true"></span><span class="long">Nouvelle version</span><span class="short">Mise à jour</span>
     </button>
     {#if open}
       <div class="panel" role="dialog" aria-label="Nouvelle version de Thunes">
@@ -62,4 +62,12 @@
   .notes { white-space: pre-line; max-height: 180px; overflow-y: auto; }
   .muted { color: var(--text-secondary); font-size: 12px; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .short { display: none; }
+  /* Phone: a shorter button, so the top bar stays on one line, and the panel
+     spans the screen under the bar instead of hanging off its left edge. */
+  @media (max-width: 640px) {
+    .long { display: none; }
+    .short { display: inline; }
+    .panel { position: fixed; left: 8px; right: 8px; top: 56px; width: auto; max-height: calc(100dvh - 72px); overflow-y: auto; }
+  }
 </style>
