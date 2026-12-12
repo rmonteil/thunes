@@ -23,9 +23,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::model::Cents;
 
-/// Median monthly net salary in the private sector, full-time equivalent, 2023
-/// (Insee Première, October 2024).
-pub const INSEE_MEDIAN_NET_MONTHLY_CENTS: Cents = 2_183_00;
+/// Median monthly net salary in the private sector, full-time equivalent, 2025:
+/// €26,855 a year (Insee, series 010752342, read on 12/12/2026), divided by 12.
+pub const INSEE_MEDIAN_NET_MONTHLY_CENTS: Cents = 2_238_00;
 
 /// Average annual inflation in France (Insee, consumer price index).
 pub const INFLATION: [(i32, f64); 26] = [

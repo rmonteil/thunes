@@ -21,8 +21,9 @@
 //!   the first bracket (CGI art. 83, 3° and 158, 5-a): Thunes indexes them the
 //!   same way until the voted figures are known;
 //! - PASS: impots.gouv.fr aide-mémoire (2021 to 2025), arrêté for 2026
-//!   (€48,060); 2027: €48,900 announced by the BOSS on 16 October
-//!   2026.
+//!   (€48,060); 2002 to 2026 also checked against the Insee series 000822494
+//!   (monthly ceiling × 12) on 12/12/2026; 2027: €48,900 announced by the BOSS
+//!   on 16 October 2026.
 
 use serde::{Deserialize, Serialize};
 

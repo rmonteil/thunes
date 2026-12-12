@@ -311,11 +311,13 @@ fn quinzaine_dates_and_tips() {
 fn regulated_rates() {
     assert_eq!(rates::lep_rate(d("2023-03-01")), 0.061);
     assert_eq!(rates::lep_rate(d("2026-12-01")), 0.025);
-    // Past rates from service-public.fr (F2367): 1.50% from August 2013 to July 2014,
-    // 1.25% from August 2014 to January 2020.
-    assert_eq!(rates::lep_rate(d("2014-01-15")), 0.015);
-    assert_eq!(rates::lep_rate(d("2014-09-01")), 0.0125);
+    // Past rates from the Banque de France series (Livret A + 0.5 point until 2020):
+    // 1.75 % from August 2013, 1.50 % from August 2014, 1.25 % from August 2015.
+    assert_eq!(rates::lep_rate(d("2014-01-15")), 0.0175);
+    assert_eq!(rates::lep_rate(d("2014-09-01")), 0.015);
+    assert_eq!(rates::lep_rate(d("2015-09-01")), 0.0125);
     assert_eq!(rates::lep_rate(d("2019-12-31")), 0.0125);
+    assert_eq!(rates::lep_rate(d("2008-09-01")), 0.045);
     assert_eq!(rates::cel_rate(d("2023-03-01")), 0.02);
     let meta = crate::finance::profile::AccountMeta {
         opened_on: Some(d("2010-05-01")),

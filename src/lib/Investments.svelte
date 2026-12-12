@@ -1,5 +1,6 @@
 <script lang="ts">
   import Help from "./Help.svelte";
+  import SourceLink from "./SourceLink.svelte";
   // What complements the "Mes comptes" table without repeating it: the comparison and
   // allocation of stock holdings ("Vue d'ensemble"), the banks ("Sources"), the loans
   // ("Immobilier"). Return and fees per account are in the "Mes comptes" table.
@@ -199,7 +200,7 @@
   <!-- Moved from "Mon plan d'épargne" (v0.56): seeing where you stand means looking at your net worth. -->
   <div class="card peers">
     <h3>Face aux ménages de {ind.peers.bracket}</h3>
-    <p>Ton patrimoine brut représente <b class="num">{pct(ind.peers.ratio, 0)}</b> de celui du ménage médian de ton âge ({money0(ind.peers.median_gross_cents)} brut, Insee).
+    <p>Ton patrimoine brut représente <b class="num">{pct(ind.peers.ratio, 0)}</b> de celui du ménage médian de ton âge ({money0(ind.peers.median_gross_cents)} brut, Insee début 2024) <SourceLink id="insee_wealth" />.
       {ind.peers.ratio >= 1 ? "Plus de la moitié des ménages de ton âge possèdent moins." : "Plus de la moitié des ménages de ton âge possèdent davantage."}</p>
   </div>
 {/if}

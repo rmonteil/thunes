@@ -67,7 +67,8 @@ pub const DEBT_RATIO_LIMIT: f64 = 0.35;
 pub const DEPOSIT_GUARANTEE_CENTS: Cents = 100_000_00;
 
 /// Median gross wealth of households by age of the reference person
-/// (Insee, Histoire de vie et Patrimoine survey, early 2024).
+/// (Insee, Histoire de vie et Patrimoine survey, early 2024; insee.fr/fr/statistiques/8894780,
+/// read on 12/12/2026).
 pub const INSEE_MEDIAN_BY_AGE: [(u32, u32, &str, Cents); 6] = [
     (0, 29, "moins de 30 ans", 26_100_00),
     (30, 39, "30 à 39 ans", 146_200_00),

@@ -16,6 +16,7 @@
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
+  import SourceLink from "./SourceLink.svelte";
   import ImportSummary from "./ImportSummary.svelte";
   import { pagePath } from "./pages";
   import { GLOSSARY, PAYSLIP_HELP } from "./help";
@@ -763,7 +764,7 @@
         </table>
       </div>
       <p class="muted small">Cumul : {money0(r.total_net_paid_cents)} nets versés et {money0(r.total_tax_cents)} d'impôt prélevé sur {r.payslips} bulletins.
-        {#each r.persons as p}{#if p.median_ratio}{several ? ` ${nameOf(p.person_id)} :` : ""} ton net mensuel est à {shareOf(p.median_ratio)} du salaire médian du privé ({money0(r.median_net_monthly_cents)} net par mois en équivalent temps plein, Insee 2023).{/if}{/each}</p>
+        {#each r.persons as p}{#if p.median_ratio}{several ? ` ${nameOf(p.person_id)} :` : ""} ton net mensuel est à {shareOf(p.median_ratio)} du salaire médian du privé ({money0(r.median_net_monthly_cents)} net par mois en équivalent temps plein, Insee 2025) <SourceLink id="insee_salary" />.{/if}{/each}</p>
     </section>
 
     <section class="grid2">

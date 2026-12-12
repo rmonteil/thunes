@@ -20,6 +20,9 @@ const OFFICIAL = [
   "www.garantiedesdepots.fr",
   "www.ecb.europa.eu",
   "www.assemblee-nationale.fr",
+  "questions.assemblee-nationale.fr",
+  // Official statistics (Insee).
+  "www.insee.fr",
   // Parliamentary reports on bills not voted yet (finance bill).
   "www.senat.fr",
   // ANTS (France Titres): the 2D-Doc standard.
