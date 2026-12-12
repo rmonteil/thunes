@@ -342,6 +342,7 @@
     flex-direction: column;
     gap: 16px;
     z-index: 10;
+    overflow-x: hidden;
     animation: slide 160ms ease-out;
   }
   /* Phone: the sheet takes the whole screen, its close button stays in reach. */
@@ -352,7 +353,8 @@
   header { display: flex; justify-content: space-between; align-items: flex-start; }
   .kind { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; }
   .value { font-size: 26px; font-weight: 600; margin-top: 6px; }
-  .scroll { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; margin-right: -8px; padding-right: 8px; }
+  /* overflow-x hidden: a sheet never slides sideways under the finger (phone). */
+  .scroll { flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 12px; margin-right: -8px; padding-right: 8px; }
   .card-wrap { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; flex: none; }
   .owner-gain { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--border); }
   .who-gain { font-weight: 500; }

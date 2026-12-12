@@ -1131,6 +1131,8 @@
     display: flex;
     flex-direction: column;
     overflow-y: auto;
+    /* A sheet never slides sideways under the finger (phone). */
+    overflow-x: hidden;
     gap: 12px;
     z-index: 10;
     animation: slide 160ms ease-out;

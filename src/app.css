@@ -119,6 +119,10 @@ html, body {
   font-family: var(--font);
   font-size: 15px;
   -webkit-font-smoothing: antialiased;
+  /* Like a native app: no rubber band or pull-to-refresh past the edges, and
+     no sideways scroll of the whole page (wide content scrolls in its block). */
+  overscroll-behavior: none;
+  overflow-x: clip;
 }
 
 h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
@@ -303,7 +307,7 @@ html.discreet input[inputmode="decimal"]:not(:focus) { -webkit-text-security: di
 :where(div, section, article, form, .card):has(> table:not([data-no-scroll])) { overflow-x: auto; }
 
 /* Any window (form, menu…) fits in the screen, whatever its usual width. */
-.backdrop > [role="dialog"], .veil > [role="dialog"], .drawer-veil > .drawer { max-width: calc(100vw - 16px) !important; max-height: 100dvh; overflow-y: auto; }
+.backdrop > [role="dialog"], .veil > [role="dialog"], .drawer-veil > .drawer { max-width: calc(100vw - 16px) !important; max-height: 100dvh; overflow-y: auto; overflow-x: hidden; }
 
 @media (max-width: 640px) {
   .card { padding: 12px; }
