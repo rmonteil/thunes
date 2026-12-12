@@ -200,6 +200,16 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     // car, the house down payment noted without a specific account.
     use crate::projects::{Project, ProjectKind};
     let in_months = |m: u32| today.checked_add_months(Months::new(m)).unwrap();
+    let ago = |m: u32| today.checked_sub_months(Months::new(m)).unwrap();
+    // Amounts set aside month after month, so the trajectory has a past.
+    let saved_since = |months: u32, first: i64, step: i64| -> Vec<crate::projects::SavedPoint> {
+        (0..months)
+            .map(|i| crate::projects::SavedPoint {
+                date: ago(months - i),
+                cents: first + step * i as i64,
+            })
+            .collect()
+    };
     s.save_project(
         &Project {
             name: "Voyage au Japon".into(),
@@ -208,6 +218,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             target_date: Some(in_months(10)),
             account_id: Some(ldds.id),
             whole_account: true,
+            created_on: Some(ago(6)),
             ..Default::default()
         },
         today,
@@ -221,6 +232,9 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             account_id: Some(livret_a.id),
             saved_cents: 6_000_00,
             monthly_cents: Some(400_00),
+            created_on: Some(ago(8)),
+            // A slow start: behind the steady path.
+            history: saved_since(8, 3_000_00, 300_00),
             ..Default::default()
         },
         today,
@@ -233,6 +247,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             target_date: Some(in_months(48)),
             account_id: Some(pea.id),
             saved_cents: 10_000_00,
+            created_on: Some(ago(12)),
+            history: saved_since(12, 3_500_00, 550_00),
             ..Default::default()
         },
         today,

@@ -95,6 +95,36 @@ pub struct Project {
     /// Recurring expense: standing order giving the amount, the frequency and the
     /// due date (it overrides the fields above).
     pub standing_id: Option<i64>,
+    /// Amount set aside over time (projects not tied to a whole account): one point
+    /// per day the amount changed, oldest first. Draws the trajectory; a whole
+    /// account uses its own valuations instead.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<SavedPoint>,
+}
+
+/// Amount set aside for a project on a given day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedPoint {
+    pub date: NaiveDate,
+    pub cents: Cents,
+}
+
+impl Project {
+    /// Records today's amount set aside (one point per day, the last one wins).
+    pub fn record_saved(&mut self, today: NaiveDate) {
+        if self.whole_account || self.is_provision() {
+            self.history.clear();
+            return;
+        }
+        match self.history.last_mut() {
+            Some(last) if last.date == today => last.cents = self.saved_cents,
+            Some(last) if last.cents == self.saved_cents => {}
+            _ => self.history.push(SavedPoint {
+                date: today,
+                cents: self.saved_cents,
+            }),
+        }
+    }
 }
 
 impl Default for Project {
@@ -115,6 +145,7 @@ impl Default for Project {
             done_on: None,
             period_months: 0,
             standing_id: None,
+            history: Vec::new(),
         }
     }
 }
@@ -267,6 +298,122 @@ pub struct Status {
     /// Where to put the money for this horizon.
     pub placement: String,
     pub notes: Vec<Note>,
+    /// Saved amount over time against the steady path to the target
+    /// (dated projects not reached yet).
+    pub trajectory: Option<Trajectory>,
+}
+
+/// One month of a project's trajectory (amounts at the start of the month, the
+/// current month at today's amount).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TrajectoryPoint {
+    /// First day of the month.
+    pub month: NaiveDate,
+    /// Amount actually set aside (past months and the current one).
+    pub saved_cents: Option<Cents>,
+    /// "Where I should be": the steady path from the start to the target.
+    pub steady_cents: Cents,
+    /// Where the planned monthly effort leads (current month onwards).
+    pub planned_cents: Option<Cents>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Trajectory {
+    /// Start of the steady path (project creation, or first known amount).
+    pub start: NaiveDate,
+    pub start_cents: Cents,
+    pub points: Vec<TrajectoryPoint>,
+    /// Amount set aside today minus the steady path today: > 0 ahead, < 0 behind.
+    /// Absent when the project started this month (nothing to compare yet).
+    pub gap_cents: Option<Cents>,
+}
+
+fn month_start(d: NaiveDate) -> NaiveDate {
+    d.with_day(1).unwrap_or(d)
+}
+
+/// Trajectory of a dated project: what was set aside each month (account
+/// valuations for a whole account, the recorded amounts otherwise), the steady
+/// path from the start to the target, and where the planned effort leads.
+/// `saved_now` is the amount counted today (same as the status).
+pub fn trajectory(
+    p: &Project,
+    account_points: Option<&[(NaiveDate, Cents)]>,
+    saved_now: Cents,
+    planned_monthly: Cents,
+    today: NaiveDate,
+) -> Option<Trajectory> {
+    let end = p.target_date?;
+    let target = p.target_cents.max(0);
+    if target == 0 || end <= today || saved_now >= target {
+        return None;
+    }
+    // Amount known at a date (None before anything was known).
+    let history: Vec<(NaiveDate, Cents)> = match account_points {
+        Some(pts) => pts.iter().map(|(d, v)| (*d, (*v).max(0))).collect(),
+        None => p.history.iter().map(|h| (h.date, h.cents)).collect(),
+    };
+    let known = |d: NaiveDate| -> Option<Cents> {
+        if d >= today {
+            return Some(saved_now);
+        }
+        value_at(&history, d)
+    };
+    // Start: creation date, else the first known amount, else today.
+    let first_known = history.first().map(|(d, _)| *d);
+    let start = p.created_on.or(first_known).unwrap_or(today).min(today);
+    // Amount at the start: the first amount known on or after it, else today's.
+    let start_cents = value_at(&history, start)
+        .or_else(|| history.iter().find(|(d, _)| *d >= start).map(|(_, v)| *v))
+        .unwrap_or(saved_now)
+        .min(target);
+    let first_month = month_start(start);
+    let last_month = month_start(end);
+    let total_days = (end - start).num_days().max(1) as f64;
+    let steady_at = |d: NaiveDate| -> Cents {
+        let done = ((d - start).num_days().max(0) as f64 / total_days).min(1.0);
+        start_cents + ((target - start_cents) as f64 * done).round() as Cents
+    };
+    let this_month = month_start(today);
+    let mut points = vec![];
+    let mut m = first_month;
+    while m <= last_month && points.len() < 600 {
+        let is_past = m < this_month;
+        // Past months: the amount at the start of the month (the start itself for
+        // the first one); the current month: today.
+        let at = if m == this_month { today } else { m.max(start) };
+        let saved = if m <= this_month {
+            known(at).or(if m == first_month {
+                Some(start_cents)
+            } else {
+                None
+            })
+        } else {
+            None
+        };
+        let planned = (!is_past).then(|| {
+            let months = months_between(this_month, m);
+            (saved_now + planned_monthly * months).min(target)
+        });
+        points.push(TrajectoryPoint {
+            month: m,
+            saved_cents: saved,
+            steady_cents: steady_at(if m == this_month { today } else { at }),
+            planned_cents: planned,
+        });
+        m = add_months(m, 1);
+    }
+    // The last point lands on the target date itself.
+    if let Some(last) = points.last_mut() {
+        last.steady_cents = target;
+    }
+    let gap = (this_month > first_month).then(|| saved_now - steady_at(today));
+    Some(Trajectory {
+        start,
+        start_cents,
+        points,
+        gap_cents: gap,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -585,6 +732,20 @@ pub fn summarize(
             measured_monthly_cents: measured,
             placement: placement_for(months_left, p.kind),
             notes: pnotes,
+            trajectory: if state == State::Done {
+                None
+            } else {
+                trajectory(
+                    p,
+                    match (p.account_id, p.whole_account) {
+                        (Some(id), true) => Some(points.get(&id).map(Vec::as_slice).unwrap_or(&[])),
+                        _ => None,
+                    },
+                    saved,
+                    planned,
+                    today,
+                )
+            },
         }
     };
 
@@ -755,6 +916,7 @@ pub fn provision_status(
         measured_monthly_cents: None,
         placement,
         notes,
+        trajectory: None,
         project: eff,
     }
 }
@@ -1282,5 +1444,98 @@ mod tests {
         };
         let c = checks(&p, d("2027-01-01"));
         assert_eq!(c.len(), 4);
+    }
+
+    #[test]
+    fn trajectory_compares_saved_amounts_with_the_steady_path() {
+        // 1,000 € on 1 Jan, 12,000 € wanted on 1 Jan next year: 11,000 € over 12 months.
+        let mut p = project(1);
+        p.target_cents = 12_000_00;
+        p.target_date = Some(d("2027-01-01"));
+        p.created_on = Some(d("2026-01-01"));
+        p.history = vec![
+            SavedPoint {
+                date: d("2026-01-01"),
+                cents: 1_000_00,
+            },
+            SavedPoint {
+                date: d("2026-04-10"),
+                cents: 3_000_00,
+            },
+        ];
+        let today = d("2026-07-01");
+        let t = trajectory(&p, None, 5_000_00, 1_000_00, today).unwrap();
+        assert_eq!(t.start_cents, 1_000_00);
+        assert_eq!(t.points.first().unwrap().month, d("2026-01-01"));
+        assert_eq!(t.points.last().unwrap().month, d("2027-01-01"));
+        assert_eq!(t.points.last().unwrap().steady_cents, 12_000_00);
+        // April starts before the 10th: still 1,000 €; May: 3,000 €; July = today.
+        let at = |m: &str| t.points.iter().find(|x| x.month == d(m)).unwrap();
+        assert_eq!(at("2026-04-01").saved_cents, Some(1_000_00));
+        assert_eq!(at("2026-05-01").saved_cents, Some(3_000_00));
+        assert_eq!(at("2026-07-01").saved_cents, Some(5_000_00));
+        assert_eq!(at("2026-08-01").saved_cents, None);
+        // Planned: 5,000 € today + 1,000 € a month, capped at the target.
+        assert_eq!(at("2026-06-01").planned_cents, None);
+        assert_eq!(at("2026-07-01").planned_cents, Some(5_000_00));
+        assert_eq!(at("2026-09-01").planned_cents, Some(7_000_00));
+        assert_eq!(at("2027-01-01").planned_cents, Some(11_000_00));
+        // Halfway in days (181/365): steady ≈ 1,000 + 11,000 × 0.496 ≈ 6,455 €, so behind.
+        let gap = t.gap_cents.unwrap();
+        assert!((-1_500_00..=-1_400_00).contains(&gap), "{gap}");
+    }
+
+    #[test]
+    fn trajectory_of_a_whole_account_follows_its_valuations() {
+        let mut p = project(1);
+        p.account_id = Some(1);
+        p.whole_account = true;
+        p.target_cents = 2_000_00;
+        p.target_date = Some(d("2027-01-01"));
+        p.created_on = Some(d("2026-10-15"));
+        let pts = vec![(d("2026-09-01"), 500_00), (d("2026-11-01"), 800_00)];
+        let t = trajectory(&p, Some(&pts), 900_00, 400_00, d("2026-12-05")).unwrap();
+        assert_eq!(t.start_cents, 500_00);
+        let saved: Vec<_> = t.points.iter().map(|x| x.saved_cents).collect();
+        assert_eq!(saved, vec![Some(500_00), Some(800_00), Some(900_00), None]);
+        assert!(t.gap_cents.is_some());
+    }
+
+    #[test]
+    fn no_trajectory_without_a_date_or_once_reached() {
+        let mut p = project(1);
+        p.target_cents = 1_000_00;
+        assert!(trajectory(&p, None, 0, 100_00, d("2026-12-05")).is_none());
+        p.target_date = Some(d("2027-06-01"));
+        assert!(trajectory(&p, None, 1_000_00, 100_00, d("2026-12-05")).is_none());
+        // Created this month: drawn, but no gap to report yet.
+        p.created_on = Some(d("2026-12-01"));
+        let t = trajectory(&p, None, 200_00, 100_00, d("2026-12-05")).unwrap();
+        assert_eq!(t.gap_cents, None);
+    }
+
+    #[test]
+    fn saved_amounts_are_recorded_once_a_day() {
+        let mut p = project(1);
+        p.saved_cents = 100_00;
+        p.record_saved(d("2026-12-01"));
+        p.saved_cents = 150_00;
+        p.record_saved(d("2026-12-01"));
+        p.record_saved(d("2026-12-02"));
+        p.saved_cents = 200_00;
+        p.record_saved(d("2026-12-03"));
+        assert_eq!(
+            p.history,
+            vec![
+                SavedPoint {
+                    date: d("2026-12-01"),
+                    cents: 150_00
+                },
+                SavedPoint {
+                    date: d("2026-12-03"),
+                    cents: 200_00
+                },
+            ]
+        );
     }
 }

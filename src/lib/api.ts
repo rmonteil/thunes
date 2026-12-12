@@ -739,6 +739,15 @@ export interface Position {
   share_outlook: { by_year: number[]; after_reunion: number; usufructuary_age: number | null } | null;
 }
 
+/** What fees cost over 30 years: the same money with and without them. */
+export interface FeeCost {
+  value_cents: number;
+  rate: number;
+  /** Return before fees: the projections' default for the account type. */
+  gross_return: number;
+  points: { year: number; with_fees_cents: number; without_fees_cents: number }[];
+}
+
 export interface YearPoint {
   year: number;
   nominal: [number, number, number, number, number];
@@ -749,6 +758,17 @@ export interface YearPoint {
   /** What fees cost by that year on the expected path (nominal / today's euros). */
   fees_nominal: number;
   fees_real: number;
+  /** What makes up that year, per wrapper (nominal euros); the horizon matches by_kind. */
+  kinds: KindYear[];
+}
+
+export interface KindYear {
+  kind: AccountKind;
+  median_cents: number;
+  /** Contributions from today to that year. */
+  contributed_cents: number;
+  /** Tax if everything were withdrawn that year. */
+  tax_cents: number;
 }
 
 export interface KindOutcome {
@@ -2710,6 +2730,7 @@ export const api = {
   setAccountMeta: (id: number, meta: AccountMeta) => invoke<void>("set_account_meta", { id, meta }),
   /** Fees used for an account: the same estimate on every screen. */
   feeEstimate: (id: number) => invoke<FeeEstimate>("fee_estimate", { id }),
+  feeCost: (kind: AccountKind, valueCents: number, rate: number) => invoke<FeeCost>("fee_cost", { kind, valueCents, rate }),
   /** Estimated fees for an account being created. */
   typicalFee: (institution: string, kind: AccountKind) => invoke<FeeEstimate>("typical_fee", { institution, kind }),
   deleteCategoryRule: (index: number, pattern: string) => invoke<void>("delete_category_rule", { index, pattern }),
@@ -3294,6 +3315,8 @@ export interface Project {
   period_months?: number;
   /** Recurring expense: standing order that is authoritative (amount, frequency, due date). */
   standing_id?: number | null;
+  /** Amount set aside over time (kept by the app, not edited in the form). */
+  history?: { date: string; cents: number }[];
 }
 export type ProjectState = "atteint" | "a_l_heure" | "en_retard" | "depasse" | "sans_date" | "realise" | "provision" | "suspendue";
 export interface ProjectNote { level: "warning" | "info"; text: string }
@@ -3312,6 +3335,15 @@ export interface ProjectStatus {
   measured_monthly_cents: number | null;
   placement: string;
   notes: ProjectNote[];
+  /** Saved amount over time against the steady path (dated projects not reached yet). */
+  trajectory: ProjectTrajectory | null;
+}
+export interface ProjectTrajectory {
+  start: string;
+  start_cents: number;
+  points: { month: string; saved_cents: number | null; steady_cents: number; planned_cents: number | null }[];
+  /** Today: saved − steady path; > 0 ahead, < 0 behind; null if started this month. */
+  gap_cents: number | null;
 }
 export interface ProjectsSummary {
   projects: ProjectStatus[];

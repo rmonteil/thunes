@@ -62,6 +62,17 @@ pub fn fee_estimate(
     })
 }
 
+/// What an account's fees cost over 30 years, from its value and the single fee
+/// estimate (account page, « Caractéristiques »).
+#[tauri::command(async)]
+pub fn fee_cost(
+    kind: thunes_core::model::AccountKind,
+    value_cents: i64,
+    rate: f64,
+) -> thunes_core::finance::fee::FeeCost {
+    thunes_core::finance::fee::cost_over_time(kind, value_cents, rate, 30)
+}
+
 /// Estimated fees of an account being created (no lines or entries yet).
 #[tauri::command(async)]
 pub fn typical_fee(
