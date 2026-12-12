@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { thisDevice } from "./platform";
   import { dropzone } from "./drop.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { api, errorMessage, type Aspsp, type Link, type RemoteAccount, type SyncReport } from "./api";
@@ -355,7 +356,7 @@
       <h3>Connexions automatiques</h3>
       <p class="muted">
         Thunes lit tes soldes et les enregistre chaque jour où il se synchronise. Les clés sont
-        stockées dans ton coffre chiffré et ne quittent jamais cet ordinateur.
+        stockées dans ton coffre chiffré et ne quittent jamais {thisDevice}.
       </p>
     </div>
     <div class="actions">

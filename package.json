@@ -1,6 +1,6 @@
 {
   "name": "thunes",
-  "version": "0.105.2",
+  "version": "0.105.3",
   "description": "Local, encrypted net worth tracker",
   "type": "module",
   "scripts": {

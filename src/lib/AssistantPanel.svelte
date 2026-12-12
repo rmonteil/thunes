@@ -15,7 +15,7 @@
   import { assistant, askAssistant, CLOUD_MODELS, examplesFor, newConversation, saveAssistant, scopeNames, stopAssistant } from "./assistant-state.svelte";
   import { discreet } from "./discreet.svelte";
   import { go, nav, type Tab, type View } from "./nav.svelte";
-  import { mobile, shortcut } from "./platform";
+  import { mobile, shortcut, thisDevice } from "./platform";
 
   let { onClose }: { onClose: () => void } = $props();
 
@@ -235,7 +235,7 @@
       <p class="privacy tiny muted">
         {cloud
           ? `Ta question et les chiffres lus pour y répondre partent chez ${provider.company}, sous ton compte ${provider.name}.`
-          : "Tout reste sur cet ordinateur. L'assistant lit tes chiffres, ne modifie rien."}
+          : `Tout reste sur ${thisDevice}. L'assistant lit tes chiffres, ne modifie rien.`}
       </p>
     {/if}
     {#if assistant.saveError}<p class="warn tiny">Pas gardée dans l'historique : {assistant.saveError}</p>{/if}

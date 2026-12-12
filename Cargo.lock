@@ -5516,7 +5516,7 @@ dependencies = [
 
 [[package]]
 name = "thunes"
-version = "0.105.2"
+version = "0.105.3"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -5541,7 +5541,7 @@ dependencies = [
 
 [[package]]
 name = "thunes-core"
-version = "0.105.2"
+version = "0.105.3"
 dependencies = [
  "aes-gcm",
  "aho-corasick",
@@ -5571,7 +5571,7 @@ dependencies = [
 
 [[package]]
 name = "thunes-sync"
-version = "0.105.2"
+version = "0.105.3"
 dependencies = [
  "base64 0.22.1",
  "chrono",

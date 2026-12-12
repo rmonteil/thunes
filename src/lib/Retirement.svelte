@@ -371,7 +371,7 @@
           {#if !est.already_retired}
           <div class="hero-actions">
             <button class="btn primary" onclick={() => fileInput?.click()} disabled={reading}
-              title="PDF d'info-retraite, scan ou photo : lu sur ton ordinateur, rien ne part sur Internet">
+              title="PDF d'info-retraite, scan ou photo : lu par Thunes, rien ne part sur Internet">
               {reading ? "Lecture…" : rec.quarters !== null ? "Importer un relevé plus récent" : "Importer mon relevé de carrière"}</button>
             <span class="muted small">ou glisse-le ici <Help entry={H.statement} /></span>
           </div>

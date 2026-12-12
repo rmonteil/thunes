@@ -337,8 +337,8 @@
     <div id="rappels"><BackgroundSettings /></div>
     <section class="card" id="assistant">
       <h3>Assistant IA</h3>
-      <p class="muted small">Facultatif. Pose tes questions sur tes finances à Claude ou ChatGPT avec ton compte, ou à une IA installée sur cet
-        ordinateur (rien ne sort). Une question part seulement quand tu cliques sur « Demander ».
+      <p class="muted small">Facultatif. Pose tes questions sur tes finances à Claude ou ChatGPT avec ton compte, ou à une IA installée sur
+        {mobile ? "un ordinateur" : "cet ordinateur"} (rien ne sort). Une question part seulement quand tu cliques sur « Demander ».
         {assistant.settings?.enabled
           ? assistant.settings.engine === "claude_code" ? "Activé, avec ton compte Claude."
             : assistant.settings.engine === "codex" ? "Activé, avec ton compte ChatGPT."

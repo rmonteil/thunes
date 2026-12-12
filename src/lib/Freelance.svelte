@@ -506,7 +506,7 @@
         {/if}
         <input bind:this={fileInput} type="file" accept={INVOICE_FILES.join(",")} multiple hidden onchange={(e) => pickFiles(e.currentTarget.files)} />
         <button class="btn primary" onclick={() => fileInput?.click()} disabled={reading}
-          title="PDF de ton outil de facturation, scan ou photo : lu sur ton ordinateur, rien ne part sur Internet">
+          title="PDF de ton outil de facturation, scan ou photo : lu par Thunes, rien ne part sur Internet">
           {reading ? `Lecture ${progress.done} sur ${progress.total}…` : "Importer des factures (PDF, scan)"}</button>
         <span class="muted small drop-tip">ou glisse-les ici</span>
         <button class="btn" onclick={openNew}>Nouvelle facture</button>

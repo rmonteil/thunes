@@ -22,6 +22,9 @@ pub enum Os {
     Android,
 }
 
+/// "ce téléphone" or "cet ordinateur", for texts that say where the data lives.
+pub const THIS_DEVICE: &str = if cfg!(target_os = "android") { "ce téléphone" } else { "cet ordinateur" };
+
 pub const OS: Os = if cfg!(target_os = "android") {
     Os::Android
 } else if cfg!(target_os = "macos") {

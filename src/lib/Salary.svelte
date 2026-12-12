@@ -655,7 +655,7 @@
     <div class="actions">
       <input bind:this={fileInput} type="file" accept={PAYSLIP_FILES.join(",")} multiple hidden onchange={(e) => pickFiles(e.currentTarget.files)} />
       <button class="btn primary" onclick={() => fileInput?.click()} disabled={reading}
-        title="PDF du logiciel de paie, PDF scanné ou photo : les scans sont lus sur ton ordinateur, rien ne part sur Internet">
+        title="PDF du logiciel de paie, PDF scanné ou photo : tout est lu par Thunes, rien ne part sur Internet">
         {reading ? `Lecture ${progress.done} sur ${progress.total}…` : "Importer des bulletins (PDF, scan, photo)"}</button>
       <span class="muted small drop-tip">ou glisse-les ici</span>
       <button class="btn" onclick={openNew}>Saisir un bulletin</button>

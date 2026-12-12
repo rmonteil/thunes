@@ -4,7 +4,7 @@
   // vault open at a time.
   import { dropzone } from "./drop.svelte";
   import { api, errorMessage, type PickedCopy, type VaultInfo, type VaultStatus } from "./api";
-  import { mobile } from "./platform";
+  import { mobile, thisDevice } from "./platform";
   import { appVersion, loadVersion } from "./version.svelte";
   import Help from "./Help.svelte";
   import { DEVICE_SYNC_HELP, VAULTS_HELP } from "./help";
@@ -251,7 +251,7 @@
               </label>
               {#if deleting === v.id}
                 <div class="danger-box" role="group" aria-label="Supprimer le coffre {v.name}">
-                  <p class="small">Toutes les données de ce coffre seront effacées de cet ordinateur, <b>sans retour possible</b>
+                  <p class="small">Toutes les données de ce coffre seront effacées de {thisDevice}, <b>sans retour possible</b>
                     (une sauvegarde .thunes faite avant reste utilisable). Pour confirmer, tape son nom : <b>{v.name}</b></p>
                   <input class="input" bind:value={deleteConfirm} aria-label="Nom du coffre à supprimer" />
                   <div class="row">
@@ -273,7 +273,7 @@
       {#if mode === "open" && vault}
         {#if several}
           <p class="lead">Quel coffre ouvrir ? <Help entry={VAULTS_HELP} /></p>
-          <div class="vaults" role="radiogroup" aria-label="Coffres de cet ordinateur">
+          <div class="vaults" role="radiogroup" aria-label="Coffres de {thisDevice}">
             {#each status.vaults as v (v.id)}
               <button type="button" class="vault" class:active={v.id === chosen} role="radio" aria-checked={v.id === chosen}
                 onclick={() => choose(v.id)}>

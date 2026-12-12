@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { thisDevice } from "./platform";
   // History of the assistant's conversations, inside its panel: search,
   // reopen, rename, delete. Everything stays in the vault; nothing here asks
   // anything of the AI.
@@ -196,7 +197,7 @@
         <button class="btn small danger" onclick={clearAll}>Tout effacer</button>
         <button class="btn small ghost" onclick={() => (confirmClear = false)}>Annuler</button>
       {:else}
-        <span class="muted">Gardées chiffrées dans ton coffre, sur cet ordinateur.</span>
+        <span class="muted">Gardées chiffrées dans ton coffre, sur {thisDevice}.</span>
         <button class="link" onclick={() => (confirmClear = true)}>Tout effacer</button>
       {/if}
     </div>

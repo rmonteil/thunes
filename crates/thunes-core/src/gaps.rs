@@ -449,7 +449,8 @@ pub fn report(inp: &Inputs) -> Report {
                 format!("La dernière date de {d} jours. Une panne de disque ou un mot de passe oublié, et tout ce qui a été saisi depuis est perdu."),
                 Some(Fix::new(FixKind::Backup, "Sauvegarder maintenant")), None),
             None => gap("backup".into(), Area::Security, w, "Aucune sauvegarde".into(),
-                "Tes données n'existent que sur cet ordinateur. Une copie chiffrée prend deux secondes ; garde-la sur une clé USB ou ton cloud.".into(),
+                format!("Tes données n'existent que sur {}. Une copie chiffrée prend deux secondes ; garde-la {}.", crate::system::THIS_DEVICE,
+                    if crate::system::OS == crate::system::Os::Android { "dans ton cloud ou sur ton ordinateur" } else { "sur une clé USB ou ton cloud" }),
                 Some(Fix::new(FixKind::Backup, "Sauvegarder maintenant")), None),
         };
         c.check(w, missing);

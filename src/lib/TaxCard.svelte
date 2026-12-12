@@ -208,7 +208,7 @@
       <button class="btn ghost" onclick={open}>{tax?.from_notice ? "Modifier à la main" : "Saisir à la main"}</button>
       <Help entry={TAX_HELP.read_notice} />
     </div>
-    <p class="muted small">Ou glisse le PDF de ton avis sur cette carte. Il est lu sur ton ordinateur, rien n'est envoyé.</p>
+    <p class="muted small">Ou glisse le PDF de ton avis sur cette carte. Il est lu par Thunes, rien n'est envoyé.</p>
   {:else}
     {#if reading}
       <div class="reading" class:ok={reading.code?.seal === "valid"} class:bad={reading.code?.seal === "invalid"}>
