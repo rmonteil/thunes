@@ -20,7 +20,8 @@
   import { go, nav, openPerson } from "./nav.svelte";
   import { date, money0, parseDecimal, parseEuros, percent, shareOf, today } from "./format";
   import {
-    RELATION_LABELS, RIGHT_LABELS, ageOf, freeColor, loadPersons, people, personById, personColor, setPhoto, usufructRate,
+    HAS_SIDE, PARENT_RELATION, RELATION_GROUPS, RELATION_HINTS, RELATION_LABELS, RIGHT_LABELS, ageOf, freeColor, kinshipOf,
+    loadPersons, people, personById, personColor, setPhoto, usufructRate,
   } from "./scope.svelte";
 
   /** `personnes`: the household list (Settings); `transmission`: allowances and gifts. */
@@ -52,7 +53,9 @@
     epoux: "Époux / PACS",
     frere_soeur: "Frère / sœur",
     neveu_niece: "Neveu / nièce",
-    autre: "Autre",
+    petit_neveu: "Petit-neveu / petite-nièce",
+    parent_4e_degre: "Oncle, cousin… (jusqu'au 4e degré)",
+    autre: "Au-delà du 4e degré ou sans lien",
   };
 
   let byPerson = $state<Dashboard["by_person"]>([]);
@@ -114,9 +117,10 @@
   }
   /** Why the housing envelope is empty: not for this kinship, or used up. */
   function housingReason(a: AllowanceStatus): string {
-    const forKin = ["ligne_directe", "petit_enfant", "arriere_petit_enfant", "neveu_niece"].includes(a.kinship) && personById(a.donee_id)?.relation !== "parent";
-    if (a.kinship === "neveu_niece" && a.family_cash_note) return a.family_cash_note;
-    return forKin ? "déjà utilisé" : "réservé aux enfants, petits-enfants, neveux et nièces";
+    const donee = personById(a.donee_id)?.relation;
+    const forKin = ["ligne_directe", "petit_enfant", "arriere_petit_enfant", "neveu_niece", "petit_neveu"].includes(a.kinship) && donee !== "parent" && donee !== "grand_parent";
+    if ((a.kinship === "neveu_niece" || a.kinship === "petit_neveu") && a.family_cash_note) return a.family_cash_note;
+    return forKin ? "déjà utilisé" : "réservé aux descendants, neveux et nièces";
   }
   /** Which envelope a gift of this form uses, in the engine's order. */
   const ENVELOPE_USED: Record<DonationKind, string> = {
@@ -149,22 +153,12 @@
     api.coupleUnion().then((u) => (coupleUnion = u)).catch(() => {});
   });
 
+  /** Kinship computed by the engine from the people's records (same rule everywhere). */
   function guessKinship(donor?: Person, donee?: Person): Kinship {
     if (!donor || !donee) return "autre";
-    const [a, b] = [donor.relation, donee.relation];
-    const is = (x: Relation[], y: Relation[]) => x.includes(a) && y.includes(b);
-    if (
-      is(["moi", "conjoint"], ["enfant"]) || is(["parent"], ["moi", "frere_soeur"]) ||
-      is(["enfant"], ["moi", "conjoint"]) || is(["moi", "frere_soeur"], ["parent"])
-    ) return "ligne_directe";
-    // A child of another union is not the step-parent's direct line.
-    if (b === "enfant" && (a === "moi" || a === "conjoint") && donee.parentage && donee.parentage !== "commun" && donee.parentage !== a) return "autre";
-    if (is(["parent"], ["enfant"]) || is(["moi", "conjoint"], ["petit_enfant"])) return "petit_enfant";
+    const k = kinshipOf(donor.id, donee.id);
     // A cohabiting partner is not a spouse: 60 % duties, no allowance.
-    if (is(["moi"], ["conjoint"]) || is(["conjoint"], ["moi"])) return coupleUnion === "concubin" ? "autre" : "epoux";
-    if (is(["moi"], ["frere_soeur"]) || is(["frere_soeur"], ["moi"])) return "frere_soeur";
-    if (is(["frere_soeur"], ["enfant"]) || is(["moi", "conjoint"], ["neveu_niece"])) return "neveu_niece";
-    return "autre";
+    return k === "epoux" && coupleUnion === "concubin" ? "autre" : k;
   }
 
   async function load() {
@@ -194,7 +188,7 @@
       id: null,
       form: {
         name: "", relation: inHousehold ? "enfant" : "parent", birth_date: null, color: freeColor(), in_household: inHousehold, archived: false, death_date: null,
-        parentage: "commun", disabled: false, sibling_exempt: false,
+        parentage: "commun", disabled: false, sibling_exempt: false, family_side: null, parent_id: null,
       },
       union: "",
       wasSpouse: false,
@@ -213,6 +207,7 @@
         name: p.name, relation: p.relation, birth_date: p.birth_date, color: p.color ?? personColor(p),
         in_household: p.in_household, archived: p.archived, death_date: p.death_date,
         parentage: p.parentage ?? "commun", disabled: !!p.disabled, sibling_exempt: !!p.sibling_exempt,
+        family_side: p.family_side ?? null, parent_id: p.parent_id ?? null,
       },
     };
   }
@@ -222,7 +217,15 @@
     if (!editing) return;
     error = "";
     try {
-      const f = { ...editing.form, birth_date: editing.form.birth_date || null, death_date: editing.form.death_date || null };
+      const rel = editing.form.relation;
+      const f = {
+        ...editing.form,
+        birth_date: editing.form.birth_date || null,
+        death_date: editing.form.death_date || null,
+        // only kept where they mean something
+        family_side: HAS_SIDE.includes(rel) ? (editing.form.family_side ?? null) : null,
+        parent_id: PARENT_RELATION[rel] ? (editing.form.parent_id ?? null) : null,
+      };
       const saved = editing.id === null ? await api.createPerson(f) : await api.updatePerson(editing.id, f);
       // created: a failed photo must not create the person a second time on retry
       editing.id = saved.id;
@@ -271,7 +274,7 @@
   /** Default beneficiaries: the donor's children, as seen from "Moi". */
   function defaultDonees(donor: Person | undefined): number[] {
     const alive = active.filter((p) => p.id !== donor?.id);
-    if (donor?.relation === "parent") return alive.filter((p) => p.relation === "moi" || p.relation === "frere_soeur").map((p) => p.id);
+    if (donor?.relation === "parent" || donor?.relation === "grand_parent") return alive.filter((p) => p.relation === "moi" || p.relation === "frere_soeur").map((p) => p.id);
     const kids = alive.filter((p) => p.relation === "enfant").map((p) => p.id);
     return kids.length ? kids : alive.slice(0, 1).map((p) => p.id);
   }
@@ -487,6 +490,8 @@
     epoux: "entre époux",
     frere_soeur: "entre frères et sœurs",
     neveu_niece: "neveu ou nièce",
+    petit_neveu: "petit-neveu ou petite-nièce",
+    parent_4e_degre: "parent jusqu'au 4e degré",
     autre: "",
   };
   const pairName = (a: AllowanceStatus) => `${personById(a.donor_id)?.name ?? "?"} → ${personById(a.donee_id)?.name ?? "?"}`;
@@ -733,15 +738,44 @@
           <!-- svelte-ignore a11y_autofocus -->
           <input class="input" bind:value={editing.form.name} autofocus />
         </label>
-        <label class="field"><span>Lien</span>
-          <select class="input" bind:value={editing.form.relation} disabled={editing.form.relation === "moi"}
+        <label class="field"><span>Lien avec toi <Help entry={PEOPLE_HELP.relation} /></span>
+          <select class="input" bind:value={editing.form.relation} disabled={editing.form.relation === "moi"} aria-describedby="relation-desc"
             onchange={() => { if (editing && editing.id === null && !householdTouched) editing.form.in_household = editing.form.relation === "conjoint" || editing.form.relation === "enfant"; }}>
-            {#each Object.entries(RELATION_LABELS) as [k, l]}
-              {#if k !== "moi" || editing.form.relation === "moi"}<option value={k}>{l}</option>{/if}
+            {#if editing.form.relation === "moi"}<option value="moi">{RELATION_LABELS.moi}</option>{/if}
+            {#each RELATION_GROUPS as g}
+              <optgroup label={g.label}>
+                {#each g.relations as k}<option value={k}>{RELATION_LABELS[k]}</option>{/each}
+              </optgroup>
             {/each}
           </select>
         </label>
       </div>
+      {#if RELATION_HINTS[editing.form.relation]}
+        <p class="muted small" id="relation-desc">{RELATION_HINTS[editing.form.relation]}</p>
+      {/if}
+      {#if HAS_SIDE.includes(editing.form.relation)}
+        <label class="field"><span>De quel côté <Help entry={PEOPLE_HELP.family_side} /></span>
+          <select class="input" bind:value={editing.form.family_side}>
+            <option value={null}>Je ne précise pas</option>
+            <option value="paternel">{editing.form.relation === "parent" ? "Mon père" : "Côté de mon père"}</option>
+            <option value="maternel">{editing.form.relation === "parent" ? "Ma mère" : "Côté de ma mère"}</option>
+          </select>
+        </label>
+      {/if}
+      {#if PARENT_RELATION[editing.form.relation]}
+        {@const parentRel = PARENT_RELATION[editing.form.relation]!}
+        {@const candidates = people.list.filter((p) => p.relation === parentRel && p.id !== editing?.id)}
+        <label class="field"><span>Enfant de <Help entry={PEOPLE_HELP.parent_of} /></span>
+          <select class="input" bind:value={editing.form.parent_id}>
+            <option value={null}>{candidates.length ? "Je ne précise pas" : `Aucun(e) ${RELATION_LABELS[parentRel].toLowerCase()} enregistré(e)`}</option>
+            {#each candidates as c}<option value={c.id}>{c.name}{c.death_date ? ` († ${date(c.death_date)})` : ""}</option>{/each}
+          </select>
+        </label>
+        {@const linked = editing.form.parent_id != null ? personById(editing.form.parent_id) : undefined}
+        {#if linked?.death_date}
+          <p class="muted small">{linked.name} est décédé(e) : {editing.form.name || "cette personne"} hérite à sa place et prend son abattement.</p>
+        {/if}
+      {/if}
       <div class="row">
         <label class="field"><span>Date de naissance</span>
           <DateField bind:value={editing.form.birth_date} max={today()} />

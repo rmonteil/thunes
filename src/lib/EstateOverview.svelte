@@ -238,7 +238,11 @@
         {/if}
         {#if succ && !succ.estate.complete}
           <p class="muted small">
-            Sans enfant, d'autres proches peuvent hériter (parents{succ.deceased_id === me?.id ? "" : " de " + name(succ.deceased_id)}, frères et sœurs) : renseigne-les. Les droits sont un minimum.
+            {#if succ.deceased_id === me?.id}
+              Sans enfant, d'autres proches peuvent hériter : tes parents, frères et sœurs (ou leurs enfants), sinon tes grands-parents, oncles, tantes et cousins, une moitié côté de ton père et une moitié côté de ta mère. Renseigne-les, avec leur côté. Les droits sont un minimum.
+            {:else}
+              Sans enfant, d'autres proches de {name(succ.deceased_id)} peuvent hériter (ses parents, frères et sœurs) : Thunes ne suit que ta famille. Les droits sont un minimum.
+            {/if}
             <button class="link" onclick={() => go("famille", "foyer")}>Mon foyer</button>
           </p>
         {/if}
@@ -327,7 +331,7 @@
         <span class="chip">Depuis le décès de {lateSpouse.name} ({date(lateSpouse.death_date ?? "")}) : tes héritiers sont tes enfants.</span>
         <button class="link" onclick={() => go("patrimoine")}>Ce que tu as reçu en usufruit s'éteint avec toi, hors de ta succession : vérifie les propriétaires de tes comptes</button>
       {:else}
-        <span class="chip">Pas de conjoint dans ton foyer : tes héritiers sont tes enfants, sinon tes parents et tes frères et sœurs.</span>
+        <span class="chip">Pas de conjoint dans ton foyer : tes héritiers sont tes enfants (ou leurs enfants), sinon tes parents et tes frères et sœurs (ou leurs enfants), sinon tes grands-parents, oncles, tantes et cousins.</span>
       {/if}
       {#if giftable > 0}
         <span class="chip">

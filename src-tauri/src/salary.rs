@@ -618,6 +618,8 @@ mod tests {
                 parentage: Default::default(),
                 disabled: false,
                 sibling_exempt: false,
+                family_side: None,
+                parent_id: None,
             })
             .unwrap();
         s.create_person(&NewPerson {
@@ -631,6 +633,8 @@ mod tests {
             parentage: Default::default(),
             disabled: false,
             sibling_exempt: false,
+            family_side: None,
+            parent_id: None,
         })
         .unwrap();
         let people = s.list_persons().unwrap();

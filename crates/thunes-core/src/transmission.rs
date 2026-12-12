@@ -93,18 +93,29 @@ pub enum Kinship {
     Sibling,
     #[serde(rename = "neveu_niece")]
     NephewNiece,
+    /// Grand-nephew or grand-niece: 4th degree (55 %, no allowance), but the family
+    /// gift of cash is open to them when their parent has died (art. 790 G).
+    #[serde(rename = "petit_neveu")]
+    GrandNephew,
+    /// Other relative up to the 4th degree (uncle or aunt receiving from a nephew,
+    /// first cousin, great-uncle…): 55 %, no gift allowance.
+    #[serde(rename = "parent_4e_degre")]
+    FourthDegree,
+    /// Relative beyond the 4th degree, or no family tie: 60 %.
     #[serde(rename = "autre")]
     Other,
 }
 
 impl Kinship {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::DirectLine,
         Self::Grandchild,
         Self::GreatGrandchild,
         Self::Spouse,
         Self::Sibling,
         Self::NephewNiece,
+        Self::GrandNephew,
+        Self::FourthDegree,
         Self::Other,
     ];
 
@@ -116,6 +127,8 @@ impl Kinship {
             Self::Spouse => "epoux",
             Self::Sibling => "frere_soeur",
             Self::NephewNiece => "neveu_niece",
+            Self::GrandNephew => "petit_neveu",
+            Self::FourthDegree => "parent_4e_degre",
             Self::Other => "autre",
         }
     }
@@ -136,7 +149,7 @@ impl Kinship {
             Self::Spouse => 80_724_00,
             Self::Sibling => 15_932_00,
             Self::NephewNiece => 7_967_00,
-            Self::Other => 0,
+            Self::GrandNephew | Self::FourthDegree | Self::Other => 0,
         }
     }
 
@@ -144,7 +157,11 @@ impl Kinship {
     fn family_cash_eligible(self) -> bool {
         matches!(
             self,
-            Self::DirectLine | Self::Grandchild | Self::GreatGrandchild | Self::NephewNiece
+            Self::DirectLine
+                | Self::Grandchild
+                | Self::GreatGrandchild
+                | Self::NephewNiece
+                | Self::GrandNephew
         )
     }
 
@@ -169,13 +186,14 @@ impl Kinship {
             (Cents::MAX, 0.45),
         ];
         const SIBLINGS: &[(Cents, f64)] = &[(24_430_00, 0.35), (Cents::MAX, 0.45)];
+        // relatives up to the 4th degree (nephews and nieces included)
         const NEPHEW: &[(Cents, f64)] = &[(Cents::MAX, 0.55)];
         const OTHER: &[(Cents, f64)] = &[(Cents::MAX, 0.60)];
         match self {
             Self::DirectLine | Self::Grandchild | Self::GreatGrandchild => DIRECT,
             Self::Spouse => SPOUSE,
             Self::Sibling => SIBLINGS,
-            Self::NephewNiece => NEPHEW,
+            Self::NephewNiece | Self::GrandNephew | Self::FourthDegree => NEPHEW,
             Self::Other => OTHER,
         }
     }
@@ -288,9 +306,13 @@ pub(crate) struct Recall {
 pub(crate) fn exemption_ok(d: &Donation, persons: &[Person]) -> bool {
     let person = |id: i64| persons.iter().find(|p| p.id == id);
     let age = |id: i64| person(id).and_then(|p| p.age_at(d.date));
-    // Nephews and nieces: only if the donor has no descendants.
-    let nephew_ok =
-        d.kinship != Kinship::NephewNiece || !donor_has_descendants(d.donor_id, persons);
+    // Nephews and nieces: only if the donor has no descendants; grand-nephews too,
+    // and only in place of their parent who died (art. 790 G).
+    let nephew_ok = !matches!(d.kinship, Kinship::NephewNiece | Kinship::GrandNephew)
+        || !donor_has_descendants(d.donor_id, persons);
+    let nephew_ok = nephew_ok
+        && (d.kinship != Kinship::GrandNephew
+            || person(d.donee_id).is_none_or(|p| parent_died_by(p, persons, d.date)));
     match d.kind {
         DonationKind::FamilyCashGift => {
             d.kinship.family_cash_eligible()
@@ -310,15 +332,19 @@ fn donor_has_descendants(donor_id: i64, persons: &[Person]) -> bool {
     let Some(donor) = persons.iter().find(|p| p.id == donor_id) else {
         return false;
     };
-    persons.iter().filter(|p| !p.archived).any(|p| {
-        matches!(
-            kinship_of(donor, p),
-            Kinship::DirectLine | Kinship::Grandchild | Kinship::GreatGrandchild
-        ) && !matches!(
-            (donor.relation, p.relation),
-            (_, Relation::Parent) | (Relation::Child, _)
-        )
+    persons.iter().filter(|p| !p.archived && p.id != donor.id).any(|p| {
+        matches!(generations(donor, p), Some((0, down)) if down > 0)
+            && kinship_of(donor, p) != Kinship::Other
     })
+}
+
+/// Has this person's tracked parent ("child of") died by `date`? Unknown parent: we
+/// cannot tell, so the condition is not held against them (the interface asks).
+fn parent_died_by(p: &Person, persons: &[Person], date: NaiveDate) -> bool {
+    match p.parent_id.and_then(|id| persons.iter().find(|q| q.id == id)) {
+        Some(parent) => !parent.alive_at(date),
+        None => true,
+    }
 }
 
 pub(crate) fn recall(donations: &[&Donation], persons: &[Person], date: NaiveDate) -> Recall {
@@ -447,11 +473,16 @@ pub fn household_pairs(
             .collect()
     };
     let couple = of(&[Relation::Me, Relation::Spouse]);
-    let descendants = of(&[Relation::Child, Relation::Grandchild]);
-    let elders = of(&[Relation::Parent]);
+    let descendants = of(&[Relation::Child, Relation::Grandchild, Relation::GreatGrandchild]);
+    let elders = of(&[Relation::Parent, Relation::Grandparent]);
     let heirs = of(&[Relation::Me, Relation::Sibling]);
     let me = of(&[Relation::Me]);
-    let relatives = of(&[Relation::Spouse, Relation::Sibling, Relation::NephewNiece]);
+    let relatives = of(&[
+        Relation::Spouse,
+        Relation::Sibling,
+        Relation::NephewNiece,
+        Relation::GrandNephew,
+    ]);
     let spouse = of(&[Relation::Spouse]);
     let pairs = couple
         .iter()
@@ -468,8 +499,9 @@ pub fn household_pairs(
             continue;
         }
         let kinship = crate::life_insurance::effective_kinship(kinship_of(donor, donee), union);
-        // a stranger (step-child, cohabiting partner) has no allowance: nothing to show
-        if kinship == Kinship::Other {
+        // a stranger (step-child, cohabiting partner) or a 4th-degree relative has no
+        // allowance: nothing to show (a grand-nephew only when the family gift is open)
+        if matches!(kinship, Kinship::Other | Kinship::FourthDegree) {
             continue;
         }
         let mut st = status(donor.id, donee.id, kinship, &[], persons, date);
@@ -506,15 +538,20 @@ pub fn status(
             .find(|p| p.id == id)
             .and_then(|p| p.age_at(date))
     };
-    let nephew_blocked =
-        kinship == Kinship::NephewNiece && donor_has_descendants(donor_id, persons);
+    let nephew_blocked = matches!(kinship, Kinship::NephewNiece | Kinship::GrandNephew)
+        && donor_has_descendants(donor_id, persons);
+    let donee = persons.iter().find(|p| p.id == donee_id);
+    let grand_nephew_blocked = kinship == Kinship::GrandNephew
+        && donee.is_some_and(|p| !parent_died_by(p, persons, date));
     let family_cash_note = if !kinship.family_cash_eligible() {
-        Some("réservé aux enfants, petits-enfants, neveux et nièces".to_string())
+        Some("réservé aux enfants, petits-enfants, arrière-petits-enfants, neveux et nièces".to_string())
     } else if nephew_blocked {
         Some(
             "pour un neveu ou une nièce, seulement si le donateur n'a ni enfant ni petit-enfant"
                 .to_string(),
         )
+    } else if grand_nephew_blocked {
+        Some("pour un petit-neveu ou une petite-nièce, seulement si son parent est décédé".to_string())
     } else {
         match (age(donor_id), age(donee_id)) {
             (Some(a), _) if a >= 80 => Some("le donateur doit avoir moins de 80 ans".into()),
@@ -535,7 +572,7 @@ pub fn status(
     let housing_eligible = matches!(
         kinship,
         Kinship::DirectLine | Kinship::Grandchild | Kinship::GreatGrandchild | Kinship::NephewNiece
-    );
+    ) || (kinship == Kinship::GrandNephew && !grand_nephew_blocked);
     let housing_left = if housing_eligible && !nephew_blocked && housing_window_open(date) {
         HOUSING_GIFT_CENTS - r.housing_used
     } else {
@@ -628,27 +665,74 @@ pub fn bare_ownership_value(full_value_cents: Cents, usufructuary_age: u32) -> C
         as Cents
 }
 
+/// Generations between two relationships, through their closest common ancestor in
+/// "Moi"'s family tree: `(donor, donee)` = how many generations each one is below
+/// it. `(0, 2)`: the donor is the donee's grandparent; `(1, 1)`: brothers or sisters.
+/// The spouse stands in "Moi"'s place towards the couple's descendants only (the
+/// spouse is a stranger to "Moi"'s parents, siblings, nephews…). `None`: no family tie.
+pub fn generations_from_relations(donor: Relation, donee: Relation) -> Option<(u8, u8)> {
+    use Relation::*;
+    let descendant = |r: Relation| matches!(r.position(), Some((0, d)) if d > 0);
+    let (x, y) = match (donor, donee) {
+        (Spouse, r) if descendant(r) => (Me, r),
+        (r, Spouse) if descendant(r) => (r, Me),
+        _ => (donor, donee),
+    };
+    let ((ax, bx), (ay, by)) = (x.position()?, y.position()?);
+    // Both hang from "Moi"'s ancestor at height max(ax, ay) (the closest tie is
+    // assumed: two nephews are taken as cousins unless their parent is known).
+    let h = ax.max(ay);
+    Some((h - ax + bx, h - ay + by))
+}
+
+/// Kinship from generations below the common ancestor (see [`generations`]).
+fn kinship_from_generations(donor: u8, donee: u8) -> Kinship {
+    match (donor, donee) {
+        (0, 0) => Kinship::Other,
+        // the donor is an ancestor of the donee
+        (0, 1) => Kinship::DirectLine,
+        (0, 2) => Kinship::Grandchild,
+        (0, _) => Kinship::GreatGrandchild,
+        // the donee is an ancestor of the donor (any degree: art. 779 I)
+        (_, 0) => Kinship::DirectLine,
+        (1, 1) => Kinship::Sibling,
+        (1, 2) => Kinship::NephewNiece,
+        (1, 3) => Kinship::GrandNephew,
+        (x, y) if x + y <= 4 => Kinship::FourthDegree,
+        _ => Kinship::Other,
+    }
+}
+
 /// Kinship deduced from each person's relation to "Moi" (me) (donor or
 /// deceased → beneficiary). Used for donations and assurance vie.
 pub fn kinship_from_relations(donor: Relation, donee: Relation) -> Kinship {
     use Relation::*;
     match (donor, donee) {
-        (Me | Spouse, Child)
-        | (Parent, Me | Sibling)
-        | (Child, Me | Spouse)
-        | (Me | Sibling, Parent) => Kinship::DirectLine,
-        (Parent, Child) => Kinship::Grandchild,
         (Me, Spouse) | (Spouse, Me) => Kinship::Spouse,
-        (Me, Sibling) | (Sibling, Me) => Kinship::Sibling,
-        (Child, Child) => Kinship::Sibling,
-        (Sibling, Child) | (Child, Sibling) => Kinship::NephewNiece,
-        _ => Kinship::Other,
+        _ => generations_from_relations(donor, donee)
+            .map_or(Kinship::Other, |(x, y)| kinship_from_generations(x, y)),
     }
 }
 
-/// Kinship between two tracked people: [`kinship_from_relations`], except that a
-/// child of only one of the couple is a stranger to the other (step-child: no
-/// allowance, 60 %), and so is a step-grandparent.
+/// Generations between two tracked people through their closest common ancestor:
+/// [`generations_from_relations`], refined by the "child of" links (a person's own
+/// child, two children of the same parent).
+pub fn generations(donor: &Person, donee: &Person) -> Option<(u8, u8)> {
+    if donee.parent_id == Some(donor.id) {
+        return Some((0, 1));
+    }
+    if donor.parent_id == Some(donee.id) {
+        return Some((1, 0));
+    }
+    if donor.parent_id.is_some() && donor.parent_id == donee.parent_id {
+        return Some((1, 1));
+    }
+    generations_from_relations(donor.relation, donee.relation)
+}
+
+/// Kinship between two tracked people: [`kinship_from_relations`], refined by the
+/// "child of" links, except that a child of only one of the couple is a stranger to
+/// the other (step-child: no allowance, 60 %), and so is a step-grandparent.
 pub fn kinship_of(donor: &Person, donee: &Person) -> Kinship {
     use Relation::*;
     let step = |child: &Person, parent: &Person| {
@@ -659,12 +743,31 @@ pub fn kinship_of(donor: &Person, donee: &Person) -> Kinship {
     if step(donee, donor) || step(donor, donee) {
         return Kinship::Other;
     }
-    // "Moi"'s parents are not the grandparents of the spouse's own children
+    // "Moi"'s family is not related to the spouse's own children
     let not_mine = |c: &Person| c.relation == Child && c.parentage == crate::people::Parentage::Spouse;
-    if (donor.relation == Parent && not_mine(donee)) || (donee.relation == Parent && not_mine(donor)) {
+    let my_side = |p: &Person| p.relation != Spouse && p.relation.position().is_some_and(|(up, _)| up > 0);
+    if (my_side(donor) && not_mine(donee)) || (my_side(donee) && not_mine(donor)) {
         return Kinship::Other;
     }
-    kinship_from_relations(donor.relation, donee.relation)
+    if matches!((donor.relation, donee.relation), (Me, Spouse) | (Spouse, Me)) {
+        return Kinship::Spouse;
+    }
+    generations(donor, donee).map_or(Kinship::Other, |(x, y)| kinship_from_generations(x, y))
+}
+
+/// Kinship of every ordered pair of active people (donor or deceased → beneficiary),
+/// so that the screens never guess it themselves.
+pub fn kinship_matrix(persons: &[Person]) -> Vec<(i64, i64, Kinship)> {
+    let active: Vec<&Person> = persons.iter().filter(|p| !p.archived).collect();
+    active
+        .iter()
+        .flat_map(|a| {
+            active
+                .iter()
+                .filter(move |b| b.id != a.id)
+                .map(move |b| (a.id, b.id, kinship_of(a, b)))
+        })
+        .collect()
 }
 
 /// A donee's share in a donation to several people.
@@ -846,6 +949,8 @@ mod tests {
             parentage: Default::default(),
             disabled: false,
             sibling_exempt: false,
+            family_side: None,
+            parent_id: None,
         }
     }
 
@@ -1122,5 +1227,77 @@ mod tests {
         assert_eq!(kinship_from_relations(Parent, Child), Kinship::Grandchild);
         assert_eq!(kinship_from_relations(Me, Sibling), Kinship::Sibling);
         assert_eq!(kinship_from_relations(Parent, Spouse), Kinship::Other);
+    }
+
+    #[test]
+    fn extended_family_kinships() {
+        use Relation::*;
+        let k = kinship_from_relations;
+        // ascendants of any degree are direct line (100 000 €)
+        assert_eq!(k(Me, Grandparent), Kinship::DirectLine);
+        assert_eq!(k(Grandparent, Me), Kinship::Grandchild);
+        assert_eq!(k(Grandparent, Sibling), Kinship::Grandchild);
+        assert_eq!(k(Grandparent, Child), Kinship::GreatGrandchild);
+        assert_eq!(k(Me, GreatGrandchild), Kinship::GreatGrandchild);
+        // the spouse stands in for "Moi" towards the couple's descendants only
+        assert_eq!(k(Spouse, Grandchild), Kinship::Grandchild);
+        assert_eq!(k(Spouse, NephewNiece), Kinship::Other);
+        assert_eq!(k(Spouse, Parent), Kinship::Other);
+        // collaterals
+        assert_eq!(k(Me, NephewNiece), Kinship::NephewNiece);
+        assert_eq!(k(UncleAunt, Me), Kinship::NephewNiece);
+        assert_eq!(k(UncleAunt, Sibling), Kinship::NephewNiece);
+        assert_eq!(k(Me, UncleAunt), Kinship::FourthDegree); // 3rd degree, upwards
+        assert_eq!(k(NephewNiece, Me), Kinship::FourthDegree);
+        assert_eq!(k(Me, Cousin), Kinship::FourthDegree);
+        assert_eq!(k(Me, GreatUncle), Kinship::FourthDegree);
+        assert_eq!(k(Me, GrandNephew), Kinship::GrandNephew);
+        assert_eq!(k(Sibling, NephewNiece), Kinship::NephewNiece);
+        assert_eq!(k(Me, DistantRelative), Kinship::Other); // 5th degree: 60 %
+        assert_eq!(k(Me, Other), Kinship::Other);
+        // taxes: 55 % up to the 4th degree, 60 % beyond
+        assert_eq!(Kinship::FourthDegree.duties_cents(10_000_00), 5_500_00);
+        assert_eq!(Kinship::Other.duties_cents(10_000_00), 6_000_00);
+        assert_eq!(Kinship::FourthDegree.allowance_cents(), 0);
+    }
+
+    #[test]
+    fn child_of_links_refine_the_kinship() {
+        let mut a = person(10, "2010-01-01");
+        a.relation = Relation::Grandchild;
+        let mut b = person(11, "2012-01-01");
+        b.relation = Relation::Grandchild;
+        // without a link two grandchildren are taken as cousins
+        assert_eq!(kinship_of(&a, &b), Kinship::FourthDegree);
+        a.parent_id = Some(3);
+        b.parent_id = Some(3);
+        assert_eq!(kinship_of(&a, &b), Kinship::Sibling);
+        let mut kid = person(3, "1990-01-01");
+        kid.relation = Relation::Child;
+        assert_eq!(kinship_of(&kid, &a), Kinship::DirectLine);
+        // "Moi"'s uncle is a stranger to the spouse's own child
+        let mut uncle = person(20, "1950-01-01");
+        uncle.relation = Relation::UncleAunt;
+        kid.parentage = crate::people::Parentage::Spouse;
+        assert_eq!(kinship_of(&uncle, &kid), Kinship::Other);
+    }
+
+    #[test]
+    fn family_gift_to_a_grand_nephew_needs_their_parent_gone() {
+        let mut me = person(1, "1960-01-01");
+        me.relation = Relation::Me;
+        let mut nephew = person(2, "1985-01-01");
+        nephew.relation = Relation::NephewNiece;
+        let mut gn = person(3, "2005-01-01");
+        gn.relation = Relation::GrandNephew;
+        gn.parent_id = Some(2);
+        let mut persons = vec![me, nephew, gn];
+        let st = status(1, 3, Kinship::GrandNephew, &[], &persons, d("2026-12-12"));
+        assert_eq!(st.family_cash_left_cents, 0);
+        assert!(st.family_cash_note.unwrap().contains("parent est décédé"));
+        persons[1].death_date = Some(d("2020-01-01"));
+        let st = status(1, 3, Kinship::GrandNephew, &[], &persons, d("2026-12-12"));
+        assert_eq!(st.family_cash_left_cents, FAMILY_CASH_CENTS);
+        assert_eq!(st.allowance_cents, 0);
     }
 }

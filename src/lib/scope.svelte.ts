@@ -1,5 +1,5 @@
 // Global scope (people, asset types) shared by all screens.
-import { api, type Category, type Owner, type Person, type Scope } from "./api";
+import { api, type Category, type Kinship, type Owner, type Person, type Scope } from "./api";
 
 const KEY = "thunes.scope";
 
@@ -25,13 +25,24 @@ export const people = $state<{ list: Person[] }>({ list: [] });
 /** People's photos (`data:` URLs) by person id; absent = initials and color. */
 export const photos = $state<{ byId: Record<number, string> }>({ byId: {} });
 
+/** Kinship of every pair of people ("from-to" → kinship), computed by the engine. */
+export const kinships = $state<{ byPair: Record<string, Kinship> }>({ byPair: {} });
+
+/** Tax kinship from one person (donor, deceased) to another, as the engine sees it. */
+export function kinshipOf(from: number | undefined | null, to: number | undefined | null): Kinship {
+  if (from == null || to == null) return "autre";
+  return kinships.byPair[`${from}-${to}`] ?? "autre";
+}
+
 export async function loadPersons() {
-  const [list, pics] = await Promise.all([
+  const [list, pics, kin] = await Promise.all([
     api.listPersons(),
     // a photo that cannot be read must never block the people list
     Promise.resolve().then(() => api.personPhotos()).catch(() => null),
+    Promise.resolve().then(() => api.personKinships()).catch(() => null),
   ]);
   people.list = list;
+  if (kin) kinships.byPair = Object.fromEntries(kin.map(([a, b, k]) => [`${a}-${b}`, k]));
   if (pics) photos.byId = Object.fromEntries(pics.map((p) => [p.person_id, p.data_url]));
   // remove from the filter people who no longer exist
   const ids = new Set(people.list.map((p) => p.id));
@@ -105,7 +116,52 @@ export const RELATION_LABELS: Record<Person["relation"], string> = {
   frere_soeur: "Frère / sœur",
   petit_enfant: "Petit-enfant",
   neveu_niece: "Neveu / nièce",
-  autre: "Autre",
+  grand_parent: "Grand-parent",
+  arriere_petit_enfant: "Arrière-petit-enfant",
+  oncle_tante: "Oncle / tante",
+  cousin: "Cousin(e) germain(e)",
+  petit_neveu: "Petit-neveu / petite-nièce",
+  grand_oncle: "Grand-oncle / grand-tante",
+  parent_eloigne: "Parent éloigné",
+  autre: "Sans lien de parenté",
+};
+
+/** Relationships grouped for the pickers (closest first). */
+export const RELATION_GROUPS: { label: string; relations: Person["relation"][] }[] = [
+  { label: "Famille proche", relations: ["conjoint", "enfant", "parent", "frere_soeur", "petit_enfant"] },
+  { label: "Grands-parents et descendants", relations: ["grand_parent", "arriere_petit_enfant"] },
+  { label: "Oncles, neveux, cousins", relations: ["neveu_niece", "oncle_tante", "cousin", "petit_neveu", "grand_oncle", "parent_eloigne"] },
+  { label: "Hors famille", relations: ["autre"] },
+];
+
+/** One line on what each relationship changes for gifts and inheritance (help under the picker). */
+export const RELATION_HINTS: Partial<Record<Person["relation"], string>> = {
+  conjoint: "Marié ou pacsé : exonéré de droits de succession, 80 724 € sans droits sur les donations. Concubin : taxé comme un tiers (60 %).",
+  enfant: "100 000 € sans droits par parent, en donation comme en héritage, renouvelables tous les 15 ans.",
+  parent: "Ligne directe : 100 000 € sans droits dans les deux sens. Hérite de toi si tu n'as pas d'enfant.",
+  frere_soeur: "15 932 € sans droits, puis 35 % et 45 %. Hérite de toi sans enfant ; exonéré sous conditions.",
+  petit_enfant: "Donation : 31 865 € sans droits. Héritage : 1 594 € seulement, sauf s'il vient à la place de son parent décédé (100 000 € partagés).",
+  grand_parent: "Ascendant : 100 000 € sans droits s'il reçoit de toi ; s'il te donne, tu as 31 865 €. Hérite de toi sans enfant, parents ni frères et sœurs.",
+  arriere_petit_enfant: "Donation : 5 310 € sans droits. Héritage : 1 594 €, sauf à la place d'un parent décédé.",
+  neveu_niece: "7 967 € sans droits puis 55 %. Héritier à la place d'un frère ou d'une sœur décédé : taxé comme lui (15 932 €, 35 à 45 %).",
+  oncle_tante: "Parent au 3e degré : 55 %, sans abattement sur les donations (1 594 € sur un héritage).",
+  cousin: "Parent au 4e degré : 55 %, sans abattement sur les donations (1 594 € sur un héritage).",
+  petit_neveu: "Parent au 4e degré : 55 %. Don d'argent de 31 865 € possible si son parent est décédé et que tu n'as pas de descendant.",
+  grand_oncle: "Parent au 4e degré : 55 %, sans abattement sur les donations (1 594 € sur un héritage).",
+  parent_eloigne: "Au-delà du 4e degré (enfant de cousin, petit-cousin…) : 60 %. Hérite encore jusqu'au 6e degré.",
+  autre: "Ami, filleul, famille de ton conjoint : 60 %, aucun abattement sur les donations (1 594 € sur un héritage).",
+};
+
+/** Relationships for which the father's or mother's side matters (art. 746 of the Civil Code). */
+export const HAS_SIDE: Person["relation"][] = ["parent", "grand_parent", "oncle_tante", "cousin", "grand_oncle", "parent_eloigne"];
+
+/** Relation of a person's parent, for the "child of" link. */
+export const PARENT_RELATION: Partial<Record<Person["relation"], Person["relation"]>> = {
+  petit_enfant: "enfant",
+  arriere_petit_enfant: "petit_enfant",
+  neveu_niece: "frere_soeur",
+  petit_neveu: "neveu_niece",
+  cousin: "oncle_tante",
 };
 
 export const RIGHT_LABELS = {

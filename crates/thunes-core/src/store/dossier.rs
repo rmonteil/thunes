@@ -20,16 +20,7 @@ const KEY: &str = "dossier";
 const STALE_DAYS: i64 = 365;
 
 pub(super) fn relation_label(r: Relation) -> &'static str {
-    match r {
-        Relation::Me => "Moi",
-        Relation::Spouse => "Conjoint(e)",
-        Relation::Child => "Enfant",
-        Relation::Parent => "Parent",
-        Relation::Sibling => "Frère ou sœur",
-        Relation::Grandchild => "Petit-enfant",
-        Relation::NephewNiece => "Neveu ou nièce",
-        Relation::Other => "Autre",
-    }
+    crate::people::relation_label(r)
 }
 
 pub(super) fn usage_label(u: Usage) -> &'static str {

@@ -618,6 +618,8 @@ mod tests {
             parentage: Default::default(),
             disabled: false,
             sibling_exempt: false,
+            family_side: None,
+            parent_id: None,
         })
         .unwrap()
         .id
@@ -641,6 +643,8 @@ mod tests {
                 parentage: Default::default(),
                 disabled: false,
                 sibling_exempt: false,
+                family_side: None,
+                parent_id: None,
             },
         )
         .unwrap();

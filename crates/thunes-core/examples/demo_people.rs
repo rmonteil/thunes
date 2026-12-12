@@ -31,6 +31,8 @@ fn main() -> thunes_core::Result<()> {
         parentage: Default::default(),
         disabled: false,
         sibling_exempt: false,
+        family_side: None,
+        parent_id: None,
     };
     let me = s.me()?;
     s.update_person(me, &person("Robin", Relation::Me, "1988-09-21", true))?;

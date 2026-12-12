@@ -61,6 +61,8 @@ export const SOURCES = {
   inheritance_tax: { label: "Abattements et barème des droits de succession", site: SP, url: sp("F35794") },
   heirs_with_children: { label: "Qui hérite quand le défunt a des enfants (conjoint : usufruit ou 1/4, PACS)", site: SP, url: sp("F1270") },
   heirs_without_children: { label: "Qui hérite quand le défunt n'a pas d'enfant (conjoint, parents, frères et sœurs)", site: SP, url: sp("F1632") },
+  heirs_orders: { label: "Les 4 ordres d'héritiers, la représentation et le partage entre côté paternel et maternel", site: SP, url: sp("F2529") },
+  inheritance_allowances: { label: "Abattements de succession par lien de parenté, héritage par représentation", site: SP, url: sp("F14198") },
   last_survivor_gift: { label: "Donation au dernier vivant : les options du conjoint", site: SP, url: sp("F2767") },
   marriage_contract: { label: "Régimes matrimoniaux : communauté, séparation, participation, communauté universelle", site: SP, url: sp("F948") },
   survivor_housing: { label: "Droits du conjoint ou du partenaire de PACS sur le logement après un décès", site: SP, url: sp("F1725") },
