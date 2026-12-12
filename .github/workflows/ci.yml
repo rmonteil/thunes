@@ -78,3 +78,43 @@ jobs:
             pnpm tauri build --bundles nsis
             ls -l target/release/bundle/nsis
           fi
+
+  # Android: the app builds for phones (Rust core, Tauri, Kotlin activity).
+  # Debug package for 64-bit phones only, to stay quick.
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Android package
+        run: |
+          # NDK 27 (the version this app is built and tested with locally),
+          # otherwise the newest one installed on the runner.
+          NDK27=$(ls -d "$ANDROID_HOME"/ndk/27.* 2>/dev/null | sort -V | tail -1)
+          export NDK_HOME="${NDK27:-$ANDROID_NDK_LATEST_HOME}"
+          echo "NDK: $NDK_HOME"
+          # OpenSSL (vendored for SQLCipher) looks for "<target>-ranlib", which
+          # recent NDKs no longer ship: point it at the LLVM tools.
+          BIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for t in aarch64_linux_android armv7_linux_androideabi; do
+            export "RANLIB_$t=$BIN/llvm-ranlib" "AR_$t=$BIN/llvm-ar"
+          done
+          pnpm tauri android build --debug --apk --target aarch64
+          ls -l src-tauri/gen/android/app/build/outputs/apk/universal/debug

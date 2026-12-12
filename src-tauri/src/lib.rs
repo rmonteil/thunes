@@ -6,6 +6,7 @@ mod bilan;
 mod cloud;
 mod crypto;
 mod declaration;
+mod device_sync;
 mod dossier;
 mod drafts;
 mod dragdrop;
@@ -91,7 +92,7 @@ impl AppState {
     /// Opens the readers of the vault that was just opened and has them read
     /// the history (valuations, transactions) in the background: the first screens
     /// wait neither for the connections to open nor for this first read.
-    pub(crate) fn warm_readers(app: &AppHandle) {
+    pub(crate) fn warm_readers<R: tauri::Runtime>(app: &AppHandle<R>) {
         use std::sync::atomic::Ordering;
         let state = app.state::<AppState>();
         let generation = state.generation.load(Ordering::SeqCst);
@@ -198,6 +199,10 @@ impl AppState {
     }
 
     /// Files of the open vault.
+    pub(crate) fn open_paths(&self) -> Result<VaultPaths> {
+        self.paths()
+    }
+
     fn paths(&self) -> Result<VaultPaths> {
         self.current()
             .map(|e| self.vaults.paths(&e))
@@ -309,13 +314,29 @@ async fn unlock(
 ) -> Result<()> {
     let entry = state.vaults.get(&id)?;
     let paths = state.vaults.paths(&entry);
-    let store = tauri::async_runtime::spawn_blocking(move || {
+    let dir = state.vaults.dir(&entry);
+    // The vault being left: its last changes go to its synced copy.
+    device_sync::flush(&app);
+    let app2 = app.clone();
+    let (store, opening) = tauri::async_runtime::spawn_blocking(move || {
         let password = zeroize::Zeroizing::new(password);
-        Store::open(&paths, &password)
+        // The password is checked on the local vault first: a wrong one
+        // never touches the synced copy. The vault is only really opened
+        // (figures refreshed) once the copy has been looked at.
+        let (conn, key) = thunes_core::vault::open_keyed(&paths, &password)?;
+        drop(conn);
+        let opening = device_sync::before_open(&app2, &paths, &dir, &password)?;
+        // Taking the copy may have changed the salt (password changed elsewhere).
+        let store = match Store::open_with_key(&paths, &key) {
+            Err(Error::WrongPassword) => Store::open(&paths, &password)?,
+            other => other?,
+        };
+        Ok::<_, Error>((store, opening))
     })
     .await
     .map_err(|e| Error::Invalid(e.to_string()))??;
     opened(&app, &state, &entry, store);
+    device_sync::after_open(&app, opening);
     Ok(())
 }
 
@@ -499,8 +520,17 @@ async fn change_password(state: State<'_, AppState>, old: String, new: String) -
     Ok(())
 }
 
+/// Phone: leaving Thunes with the "back" button (the last changes go to
+/// the synced copy on the way out).
+#[tauri::command(async)]
+fn quit_app(app: AppHandle) {
+    device_sync::flush(&app);
+    app.exit(0);
+}
+
 #[tauri::command(async)]
 fn lock(app: AppHandle, state: State<'_, AppState>) {
+    device_sync::flush(&app);
     state.set_store(None);
     dossier::wipe_open_files(&app);
 }
@@ -796,14 +826,21 @@ async fn import_market_prices(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    #[cfg(desktop)]
+    let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(update::Updates::default())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![background::MINIMIZED_ARG]),
-        ))
+        ));
+    #[cfg(target_os = "android")]
+    let builder = builder
+        .plugin(tauri_plugin_android_fs::init())
+        .plugin(tauri_plugin_notification::init());
+    builder
+        .manage(update::Updates::default())
         .manage(dragdrop::Dropped::default())
         .on_window_event(|w, e| {
             dragdrop::on_window_event(w, e);
@@ -816,7 +853,9 @@ pub fn run() {
             // Plaintext copies of documents opened during a previous session.
             dossier::wipe_open_files(app.handle());
             app.manage(background::Background::load(&dir));
+            app.manage(device_sync::DeviceSync::default());
             background::setup(app.handle());
+            device_sync::setup(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1082,10 +1121,24 @@ pub fn run() {
             drafts::assistant_rename_conversation,
             drafts::assistant_delete_conversation,
             drafts::assistant_clear_conversations,
+            device_sync::device_sync_status,
+            device_sync::device_sync_link,
+            device_sync::device_sync_unlink,
+            device_sync::device_sync_now,
+            device_sync::device_sync_update,
+            device_sync::device_sync_resolve,
+            device_sync::device_sync_pick_existing,
+            device_sync::open_synced_vault,
+            device_sync::save_backup_as,
+            quit_app,
         ])
         .build(tauri::generate_context!())
         .expect("error while launching Thunes")
         .run(|_app, _event| {
+            // Quitting: the last changes go to the synced copy.
+            if let tauri::RunEvent::ExitRequested { .. } = _event {
+                device_sync::flush(_app);
+            }
             // macOS: clicking the Dock icon reopens the hidden window
             // (closed with Thunes still running in the menu bar).
             #[cfg(target_os = "macos")]

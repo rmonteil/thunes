@@ -11,6 +11,7 @@
   import { detectUsages, saveUsages, usages } from "./usages.svelte";
   import Links from "./Links.svelte";
   import BackgroundSettings from "./BackgroundSettings.svelte";
+  import DeviceSyncSettings from "./DeviceSyncSettings.svelte";
     import CustomCategoryForm from "./CustomCategoryForm.svelte";
   import { customCats, refreshCustomCats } from "./customCategories.svelte";
   import Help from "./Help.svelte";
@@ -31,7 +32,12 @@
   async function backup() {
     backupError = "";
     try {
-      backupPath = await api.exportBackup();
+      if (mobile) {
+        // Android: the system asks where (phone storage, Google Drive…).
+        const saved = await api.saveBackupAs();
+        if (saved === null) return;
+        backupPath = saved;
+      } else backupPath = await api.exportBackup();
       lastBackup = await api.lastBackup();
     } catch (err) {
       backupError = errorMessage(err);
@@ -56,7 +62,7 @@
   import ResumeBanner from "./ResumeBanner.svelte";
   // Arriving via an old address ("rappels", "apparence"): show the right card.
   $effect(() => {
-    if (nav.settingsTab !== "preferences" || !nav.anchor) return;
+    if ((nav.settingsTab !== "preferences" && nav.settingsTab !== "securite") || !nav.anchor) return;
     const id = nav.anchor;
     nav.anchor = null;
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
@@ -65,7 +71,9 @@
   import { assistant } from "./assistant-state.svelte";
   import { TEXT_SIZES, setTextSize, textSize } from "./textsize.svelte";
   import { discreet, setDiscreet } from "./discreet.svelte";
-  import { os, shortcut } from "./platform";
+  import { mobile, os, shortcut } from "./platform";
+  /** "cet ordinateur" or "ce téléphone". */
+  const here = mobile ? "ce téléphone" : "cet ordinateur";
 
   type ThemeMode = "auto" | "light" | "dark";
   let {
@@ -319,10 +327,12 @@
         <button role="radio" aria-checked={!discreet.on} class:active={!discreet.on} onclick={() => setDiscreet(false)}>Montants affichés</button>
         <button role="radio" aria-checked={discreet.on} class:active={discreet.on} onclick={() => setDiscreet(true)}>Montants masqués</button>
       </div>
-      <p class="muted small">Cache tous les montants (les pourcentages restent) pour montrer l'écran sans dévoiler tes chiffres. Aussi avec l'œil en haut à droite ou {shortcut("Ctrl+Maj+M")}, et retenu au prochain lancement.</p>
-      <h4>Raccourcis clavier</h4>
-      <p class="muted small">{shortcut("Ctrl+K")} pour chercher ou aller n'importe où, {shortcut("Ctrl+N")} pour ajouter quelque chose, {shortcut("Ctrl+I")} pour importer un relevé,
-        {shortcut("Ctrl+Maj+M")} pour masquer les montants, {os === "macos" ? "⌥←" : "Alt+←"} pour revenir à la page précédente, Échap pour fermer une fenêtre.</p>
+      <p class="muted small">Cache tous les montants (les pourcentages restent) pour montrer l'écran sans dévoiler tes chiffres. Aussi avec l'œil en haut à droite{#if !mobile} ou {shortcut("Ctrl+Maj+M")}{/if}, et retenu au prochain lancement.</p>
+      {#if !mobile}
+        <h4>Raccourcis clavier</h4>
+        <p class="muted small">{shortcut("Ctrl+K")} pour chercher ou aller n'importe où, {shortcut("Ctrl+N")} pour ajouter quelque chose, {shortcut("Ctrl+I")} pour importer un relevé,
+          {shortcut("Ctrl+Maj+M")} pour masquer les montants, {os === "macos" ? "⌥←" : "Alt+←"} pour revenir à la page précédente, Échap pour fermer une fenêtre.</p>
+      {/if}
     </section>
     <div id="rappels"><BackgroundSettings /></div>
     <section class="card" id="assistant">
@@ -342,15 +352,15 @@
   {:else}
     <section class="card">
       <h3>Sécurité</h3>
-      <p class="muted small">Tes données restent sur cet ordinateur, dans un coffre chiffré. Verrouiller referme le coffre : il faudra ton mot de passe pour le rouvrir.
+      <p class="muted small">Tes données restent sur {here}, dans un coffre chiffré. Verrouiller referme le coffre : il faudra ton mot de passe pour le rouvrir.
         L'écran qui s'affiche alors permet aussi d'ouvrir un autre coffre ou d'en créer un.</p>
       <div><button class="btn" onclick={onLock}>Verrouiller maintenant</button></div>
 
       {#if vault}
         <h4>Ce coffre <Help entry={VAULTS_HELP} /></h4>
         <p class="muted small">
-          {vaultCount > 1 ? `Un des ${vaultCount} coffres de cet ordinateur.` : "Le seul coffre de cet ordinateur."}
-          Chaque coffre a son mot de passe, ses comptes et ses réglages ; la synchronisation en arrière-plan ne touche que le coffre ouvert.
+          {vaultCount > 1 ? `Un des ${vaultCount} coffres de ${here}.` : `Le seul coffre de ${here}.`}
+          Chaque coffre a son mot de passe, ses comptes et ses réglages ; la synchronisation des banques en arrière-plan ne touche que le coffre ouvert.
           {#if vault.demo}C'est un coffre de démonstration (foyer fictif).{/if}
         </p>
         <form class="vault-form" onsubmit={renameVault}>
@@ -362,21 +372,25 @@
           <input type="checkbox" checked={vault.locked_reminders} onchange={toggleVaultReminders} />
           <span>Me prévenir d'un rappel même quand ce coffre est fermé (« un rappel t'attend dans « {vault.name} » », sans le détail)</span>
         </label>
-        <div class="row-actions">
-          <button class="btn ghost" onclick={() => revealItemInDir(vault!.location).catch(() => {})}>Afficher le dossier du coffre</button>
-        </div>
+        {#if !mobile}
+          <div class="row-actions">
+            <button class="btn ghost" onclick={() => revealItemInDir(vault!.location).catch(() => {})}>Afficher le dossier du coffre</button>
+          </div>
+        {/if}
         {#if vaultMsg}<p class="small" class:error={!vaultMsg.startsWith("✓")} class:ok={vaultMsg.startsWith("✓")}>{vaultMsg}</p>{/if}
       {/if}
+
+      {#if vault && !vault.demo}<DeviceSyncSettings />{/if}
 
       <h4>Sauvegarde</h4>
       <p class="muted small">
         Une copie chiffrée de toutes tes données, en un seul fichier. Copie-la sur une clé USB ou ton cloud : elle s'ouvre avec ton
-        mot de passe, depuis l'écran de déverrouillage (« Restaurer une sauvegarde »), même sur un autre ordinateur.
+        mot de passe, depuis l'écran de déverrouillage (« Restaurer une sauvegarde »), même sur un autre appareil.
         {#if lastBackup}Dernière sauvegarde : <b>{date(lastBackup)}</b>.{:else}<b class="warn">Aucune sauvegarde pour l'instant.</b>{/if}
       </p>
       <div class="row-actions">
-        <button class="btn primary" onclick={backup}>Créer une sauvegarde</button>
-        {#if backupPath}<button class="btn ghost" onclick={() => revealItemInDir(backupPath).catch(() => {})}>Afficher le fichier</button>{/if}
+        <button class="btn primary" onclick={backup}>{mobile ? "Enregistrer une sauvegarde…" : "Créer une sauvegarde"}</button>
+        {#if backupPath && !mobile}<button class="btn ghost" onclick={() => revealItemInDir(backupPath).catch(() => {})}>Afficher le fichier</button>{/if}
       </div>
       {#if backupPath}<p class="small">✓ Enregistrée dans <code>{backupPath}</code></p>{/if}
       {#if backupError}<p class="error small">{backupError}</p>{/if}

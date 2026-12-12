@@ -140,6 +140,75 @@ pub fn open_reader(db: &Path, key: &str) -> Result<Connection> {
     Ok(conn)
 }
 
+/// Opens an existing vault with a key already derived (same salt): used to
+/// reopen a vault whose files were just replaced by a synced copy, without
+/// asking for the password again.
+pub fn open_with_key(paths: &VaultPaths, key: &str) -> Result<(Connection, Key)> {
+    if !paths.exists() {
+        return Err(Error::VaultMissing);
+    }
+    let conn = Connection::open(&paths.db)?;
+    apply_key(&conn, key)?;
+    check_key(&conn)?;
+    Ok((conn, Zeroizing::new(key.to_string())))
+}
+
+/// Salt of a backup file (`None` if it is not one).
+pub fn backup_salt(bytes: &[u8]) -> Option<&[u8]> {
+    let body = bytes.strip_prefix(BACKUP_MAGIC.as_slice())?;
+    (body.len() > SALT_LEN).then(|| &body[..SALT_LEN])
+}
+
+/// The file is a Thunes backup (header and minimal size).
+pub fn is_backup(bytes: &[u8]) -> bool {
+    backup_salt(bytes).is_some()
+}
+
+/// The closed vault's files laid out as a backup file (no checkpoint: the
+/// vault must be closed, otherwise use `backup_bytes`).
+pub fn closed_backup_bytes(paths: &VaultPaths) -> Result<Vec<u8>> {
+    let salt = fs::read(&paths.salt)?;
+    let db = fs::read(&paths.db)?;
+    let mut out = Vec::with_capacity(BACKUP_MAGIC.len() + salt.len() + db.len());
+    out.extend_from_slice(BACKUP_MAGIC);
+    out.extend_from_slice(&salt);
+    out.extend_from_slice(&db);
+    Ok(out)
+}
+
+/// The closed vault still has a non-empty write-ahead journal (Thunes was
+/// stopped abruptly): its files alone do not hold every change.
+pub fn has_pending_journal(paths: &VaultPaths) -> bool {
+    fs::metadata(paths.db.with_extension("db-wal")).is_ok_and(|m| m.len() > 0)
+}
+
+/// Replaces a closed vault's files with a backup, without checking the
+/// password (the caller opens it right after). The previous files are kept
+/// until the new ones are in place.
+pub fn install_backup(paths: &VaultPaths, bytes: &[u8]) -> Result<()> {
+    let body = bytes
+        .strip_prefix(BACKUP_MAGIC.as_slice())
+        .ok_or_else(|| Error::Invalid("Ce fichier n'est pas une sauvegarde Thunes.".into()))?;
+    if body.len() <= SALT_LEN {
+        return Err(Error::Invalid("Sauvegarde vide ou abîmée.".into()));
+    }
+    let (salt, db) = body.split_at(SALT_LEN);
+    let dir = paths.db.parent().map(Path::to_path_buf).unwrap_or_default();
+    fs::create_dir_all(&dir)?;
+    let staged_db = dir.join("thunes.db.reception");
+    let staged_salt = dir.join("thunes.salt.reception");
+    fs::write(&staged_db, db)?;
+    fs::write(&staged_salt, salt)?;
+    for ext in ["db-wal", "db-shm"] {
+        let _ = fs::remove_file(paths.db.with_extension(ext));
+    }
+    fs::rename(&staged_db, &paths.db)?;
+    fs::rename(&staged_salt, &paths.salt)?;
+    restrict_permissions(&paths.db);
+    restrict_permissions(&paths.salt);
+    Ok(())
+}
+
 /// Header of a `.thunes` backup file: salt, then encrypted database.
 const BACKUP_MAGIC: &[u8; 10] = b"THUNESBK1\n";
 

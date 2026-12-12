@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
+#[cfg(desktop)]
 use tauri_plugin_updater::{Update, UpdaterExt};
 use thunes_core::{Error, Result};
 
@@ -26,7 +27,10 @@ use crate::background::Background;
 #[derive(Default)]
 pub struct Updates {
     /// Version found at the last check, ready to install.
+    #[cfg(desktop)]
     pending: Mutex<Option<Update>>,
+    #[cfg(mobile)]
+    pending: Mutex<Option<String>>,
     installing: AtomicBool,
 }
 
@@ -58,6 +62,7 @@ fn err(e: impl std::fmt::Display) -> Error {
 
 /// Looks for a new version. `manual`: requested from Preferences
 /// (ignores the « vérifier au démarrage » toggle).
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn update_check(
     app: AppHandle,
@@ -100,6 +105,7 @@ pub async fn update_check(
 }
 
 /// Downloads, verifies the signature, installs, then restarts Thunes.
+#[cfg(desktop)]
 /// Progress: `update-progress` event { downloaded, total }.
 #[tauri::command]
 pub async fn update_install(app: AppHandle, updates: State<'_, Updates>) -> Result<()> {
@@ -138,4 +144,117 @@ pub async fn update_install(app: AppHandle, updates: State<'_, Updates>) -> Resu
         e => err(e),
     })?;
     app.restart()
+}
+
+/// Where the published versions are listed (same file as the desktop updater).
+#[cfg(mobile)]
+const LATEST_JSON: &str = "https://github.com/rmonteil/thunes/releases/latest/download/latest.json";
+/// Page of the latest version, where the Android package can be downloaded.
+#[cfg(mobile)]
+const LATEST_PAGE: &str = "https://github.com/rmonteil/thunes/releases/latest";
+
+/// Phones: Android only installs a package with the user's consent, through
+/// the system installer. Thunes says a new version exists and opens its
+/// download page; nothing is installed behind the user's back.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn update_check(
+    app: AppHandle,
+    updates: State<'_, Updates>,
+    bg: State<'_, Background>,
+    manual: bool,
+) -> Result<UpdateCheck> {
+    let current = app.package_info().version.to_string();
+    if !manual && !bg.prefs().check_updates {
+        return Ok(UpdateCheck {
+            current,
+            available: None,
+            disabled: true,
+        });
+    }
+    let fetched = async {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .build()?
+            .get(LATEST_JSON)
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<serde_json::Value>()
+            .await
+    }
+    .await;
+    let json = match fetched {
+        Ok(j) => j,
+        Err(e) if manual => return Err(err(e)),
+        Err(_) => serde_json::Value::Null,
+    };
+    let version = json
+        .get("version")
+        .and_then(|v| v.as_str())
+        .map(|v| v.trim_start_matches('v').to_string());
+    let available = version
+        .filter(|v| newer(v, &current))
+        .map(|version| Available {
+            version,
+            notes: json
+                .get("notes")
+                .and_then(|n| n.as_str())
+                .map(str::to_string)
+                .filter(|n| !n.trim().is_empty()),
+            date: json
+                .get("pub_date")
+                .and_then(|d| d.as_str())
+                .map(str::to_string),
+        });
+    *updates.pending.lock().expect("poisoned lock") = available.as_ref().map(|a| a.version.clone());
+    Ok(UpdateCheck {
+        current,
+        available,
+        disabled: false,
+    })
+}
+
+/// Opens the download page of the new version (the Android installer takes over).
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn update_install(app: AppHandle, updates: State<'_, Updates>) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let _ = updates.installing.load(Ordering::SeqCst);
+    if updates.pending.lock().expect("poisoned lock").is_none() {
+        return Err(Error::Invalid(
+            "Aucune mise à jour en attente : vérifie à nouveau.".into(),
+        ));
+    }
+    let _ = app.emit(
+        "update-progress",
+        Progress {
+            downloaded: 0,
+            total: None,
+        },
+    );
+    app.opener()
+        .open_url(LATEST_PAGE, None::<&str>)
+        .map_err(err)
+}
+
+/// `a` is a strictly higher version than `b` (x.y.z numbers).
+#[cfg_attr(desktop, allow(dead_code))]
+fn newer(a: &str, b: &str) -> bool {
+    let parse =
+        |v: &str| -> Vec<u64> { v.split(['.', '-']).map_while(|p| p.parse().ok()).collect() };
+    parse(a) > parse(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::newer;
+
+    #[test]
+    fn compares_versions_as_numbers() {
+        assert!(newer("0.105.0", "0.104.0"));
+        assert!(newer("1.0.0", "0.999.9"));
+        assert!(!newer("0.104.0", "0.104.0"));
+        assert!(!newer("0.99.0", "0.104.0"));
+    }
 }

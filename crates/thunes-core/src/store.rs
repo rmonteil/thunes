@@ -610,6 +610,25 @@ impl Store {
         Ok(store)
     }
 
+    /// Opens a vault with a key already derived (see `vault::open_with_key`).
+    pub fn open_with_key(paths: &VaultPaths, key: &str) -> Result<Self> {
+        let (conn, key) = vault::open_with_key(paths, key)?;
+        let mut store = Self::init(conn)?;
+        store.key = Some(key);
+        Ok(store)
+    }
+
+    /// Key of the open vault (to reopen it after receiving a synced copy).
+    pub fn key(&self) -> Option<vault::Key> {
+        self.key.clone()
+    }
+
+    /// Rows written through this connection since it was opened: tells
+    /// whether anything changed since the last look (synced copy).
+    pub fn write_count(&self) -> u64 {
+        self.conn.total_changes()
+    }
+
     /// Encrypted backup of the vault (see `vault::backup_bytes`).
     pub fn backup_bytes(&self, paths: &VaultPaths) -> Result<Vec<u8>> {
         vault::backup_bytes(&self.conn, paths)

@@ -15,7 +15,7 @@
   import { assistant, askAssistant, CLOUD_MODELS, examplesFor, newConversation, saveAssistant, scopeNames, stopAssistant } from "./assistant-state.svelte";
   import { discreet } from "./discreet.svelte";
   import { go, nav, type Tab, type View } from "./nav.svelte";
-  import { shortcut } from "./platform";
+  import { mobile, shortcut } from "./platform";
 
   let { onClose }: { onClose: () => void } = $props();
 
@@ -229,7 +229,7 @@
 
   <div class="ask">
     {#if blocked}
-      <p class="warn small">Mode discret activé : Thunes n'envoie aucun chiffre à {provider.name}. Coupe-le (l'œil en haut, ou {shortcut("Ctrl+Maj+M")}) pour poser ta question.</p>
+      <p class="warn small">Mode discret activé : Thunes n'envoie aucun chiffre à {provider.name}. Coupe-le (l'œil en haut{mobile ? "" : `, ou ${shortcut("Ctrl+Maj+M")}`}) pour poser ta question.</p>
     {:else}
       {#if forWhom}<p class="tiny muted">Réponses pour {forWhom}, comme le filtre affiché.</p>{/if}
       <p class="privacy tiny muted">

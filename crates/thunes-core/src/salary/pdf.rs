@@ -101,6 +101,11 @@ pub fn read_lines_with(bytes: &[u8], words: &[&str], min_hits: usize) -> Result<
 }
 
 fn missing_message(how: &str) -> String {
+    if crate::system::OS == crate::system::Os::Android {
+        return format!(
+            "Sur téléphone, Thunes ne sait pas lire le texte des scans et des photos : {how}. Tu peux aussi saisir les montants à la main."
+        );
+    }
     format!(
         "Pour lire les scans et les photos, Thunes utilise la reconnaissance de texte de ton ordinateur (rien ne part sur Internet) : {how}, puis réessaie. Tu peux aussi saisir les montants à la main."
     )

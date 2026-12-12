@@ -93,6 +93,7 @@ h1 { font-size: clamp(2.2rem, 4.6vw, 3.4rem); }
 
 .cards { display: grid; gap: 20px; }
 .cards-3 { grid-template-columns: repeat(3, 1fr); }
+.cards-4 { grid-template-columns: repeat(4, 1fr); }
 .cards-2 { grid-template-columns: repeat(2, 1fr); }
 .card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 26px; }
 .card p { margin: 0; color: #3a4757; }
@@ -151,7 +152,7 @@ details summary { cursor: pointer; font-weight: 600; color: var(--blue); }
   .hero-in, .feature { grid-template-columns: 1fr; gap: 32px; }
   .feature.reverse .feature-text { order: 0; }
   .shot-hero { transform: none; }
-  .cards-3 { grid-template-columns: repeat(2, 1fr); }
+  .cards-3, .cards-4 { grid-template-columns: repeat(2, 1fr); }
   .personas, .trust-in { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 640px) {
@@ -159,7 +160,7 @@ details summary { cursor: pointer; font-weight: 600; color: var(--blue); }
   .top nav li:not(:last-child) { display: none; }
   .hero { padding-top: 40px; }
   .section { padding: 64px 0; }
-  .cards-3, .cards-2, .personas { grid-template-columns: 1fr; }
+  .cards-3, .cards-4, .cards-2, .personas { grid-template-columns: 1fr; }
   .trust-in { grid-template-columns: 1fr; }
   .cta .btn { width: 100%; }
   .feature { margin-bottom: 64px; }

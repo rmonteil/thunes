@@ -2446,6 +2446,23 @@ export interface BackgroundView {
   next_by_family: Partial<Record<ReminderFamily, string>>;
 }
 
+export type DeviceSyncPhase = "off" | "up_to_date" | "pending" | "offline" | "remote_newer" | "conflict";
+/** Synced copy of the open vault (same vault on several devices). */
+export interface DeviceSyncView {
+  phase: DeviceSyncPhase;
+  /** Name of the copy's file. */
+  label: string | null;
+  /** Path of the copy (computer only). */
+  location: string | null;
+  last_sync: string | null;
+  message: string | null;
+  mobile: boolean;
+}
+export interface PickedCopy {
+  target: string;
+  label: string;
+}
+
 export const api = {
   backgroundSettings: () => invoke<BackgroundView>("background_settings"),
   setBackgroundSettings: (prefs: BackgroundPrefs) => invoke<BackgroundView>("set_background_settings", { prefs }),
@@ -2461,10 +2478,26 @@ export const api = {
   setVaultReminders: (id: string, on: boolean) => invoke<void>("set_vault_reminders", { id, on }),
   deleteVault: (id: string, confirm: string) => invoke<void>("delete_vault", { id, confirm }),
   lock: () => invoke<void>("lock"),
+  /** Phone: leaves Thunes (Android "back" at the start). */
+  quitApp: () => invoke<void>("quit_app"),
   exportBackup: () => invoke<string>("export_backup"),
   lastBackup: () => invoke<string | null>("last_backup"),
   restoreBackup: (bytes: Uint8Array, password: string, name: string) =>
     invoke<void>("restore_backup", { bytes: Array.from(bytes), password, name }),
+  deviceSyncStatus: () => invoke<DeviceSyncView>("device_sync_status"),
+  /** Chooses where to put the copy and writes it; `null`: cancelled. */
+  deviceSyncLink: () => invoke<DeviceSyncView | null>("device_sync_link"),
+  deviceSyncUnlink: () => invoke<DeviceSyncView>("device_sync_unlink"),
+  deviceSyncNow: () => invoke<DeviceSyncView>("device_sync_now"),
+  /** Takes the other device's newer version; `false`: locked, its password is needed. */
+  deviceSyncUpdate: () => invoke<boolean>("device_sync_update"),
+  deviceSyncResolve: (keep: "this" | "other") => invoke<boolean>("device_sync_resolve", { keep }),
+  deviceSyncPickExisting: () => invoke<PickedCopy | null>("device_sync_pick_existing"),
+  /** Opens a copy chosen on this device; `link`: keep it synced (otherwise a one-off restore). */
+  openSyncedVault: (copy: PickedCopy, name: string, password: string, link: boolean) =>
+    invoke<void>("open_synced_vault", { target: copy.target, label: copy.label, name, password, link }),
+  /** Saves a backup where the user chooses (system dialog); `null`: cancelled. */
+  saveBackupAs: () => invoke<string | null>("save_backup_as"),
   changePassword: (old: string, next: string) => invoke<void>("change_password", { old, new: next }),
   dashboard: (scope?: Scope) => invoke<Dashboard>("get_dashboard", { scope: scope ?? null }),
   listPersons: () => invoke<Person[]>("list_persons"),

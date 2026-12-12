@@ -66,7 +66,8 @@ creates a demo vault (password `demo1234`); only run it if no vault exists there
 
 Installers for each version are on the
 [Releases](https://github.com/rmonteil/thunes/releases/latest) page: `.deb` for Ubuntu, `.dmg` for
-Mac (Intel and Apple Silicon), `-setup.exe` for Windows 10 and 11. After that, Thunes updates itself.
+Mac (Intel and Apple Silicon), `-setup.exe` for Windows 10 and 11, `.apk` for Android phones.
+After that, Thunes updates itself.
 
 ```bash
 sudo apt install ./Thunes_0.93.0_amd64.deb   # Ubuntu
@@ -88,6 +89,34 @@ on Windows, Tesseract from [Mannheim University](https://github.com/UB-Mannheim/
 Data lives in the app folder: `~/.local/share/fr.thunes.app/` (Ubuntu),
 `~/Library/Application Support/fr.thunes.app/` (Mac), `%APPDATA%\fr.thunes.app\` (Windows).
 For a backup, use Settings › Backup and security. **The password cannot be recovered.**
+
+### Android
+
+`Thunes_…_android.apk` on the same page (Android 7 or later). Thunes is not on the Play Store
+(no developer account): open the file on the phone and allow your browser or file manager to
+install apps when Android asks. Updates: Thunes says when a new version is out and opens its
+page; Android installs it over the previous one, data kept. iPhone is not supported: Apple only
+lets apps be installed for good through a paid developer account.
+
+Everything the computer version does works on the phone, except what needs the computer itself:
+system tray and launch at login, reading scans (OCR), launching Claude or ChatGPT.
+
+### Same vault on several devices
+
+Optional, and without any Thunes server: Settings › Security › *Synchroniser entre appareils*
+keeps an encrypted copy of the vault (a regular `.thunes` backup) in a folder that your own
+service syncs (Google Drive, Dropbox, OneDrive, Nextcloud, Syncthing…). On the other device,
+*Ouvrir mon coffre depuis un autre appareil* on the opening screen, pick that file (on Android
+the system picker lists Google Drive and other storage apps), type the password.
+
+- Each device works on its own local vault. At opening, a newer copy written by another device
+  replaces it; local changes are written to the copy a few seconds after they are made, when the
+  app goes to the background and when it closes; the copy is checked again every 20 seconds.
+- Who changed what is told by fingerprints (SHA-256 of the copy and of the local vault at the last
+  exchange, in `synchro.json` next to the vault). If both sides changed, nothing is overwritten:
+  the user picks the version that continues and the other one is kept as a separate vault.
+- Linux has no official Google Drive app, and GNOME removed Google Drive from Files (GNOME 50):
+  use `rclone mount`, or a service with Linux and Android apps (Dropbox, Nextcloud, Syncthing).
 
 ## Automatic sync
 
@@ -249,6 +278,15 @@ pnpm tauri dev          # run the app in development mode
 cargo test --workspace  # core tests
 pnpm test               # interface tests
 pnpm tauri build        # builds .deb and .AppImage into target/release/bundle/
+```
+
+Android: JDK 17, the Android SDK and NDK (`ANDROID_HOME`, `NDK_HOME`), and the Rust targets
+`aarch64-linux-android` (and `armv7-linux-androideabi` for releases). The Android project lives in
+`src-tauri/gen/android` (committed; `MainActivity.kt` keeps the page clear of system bars).
+
+```bash
+pnpm tauri android build --debug --apk --target aarch64   # debug package for a 64-bit phone
+pnpm tauri android dev                                    # run on a connected phone or emulator
 ```
 
 Code, comments, commit messages and pull requests are in English; the user interface (labels,

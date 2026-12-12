@@ -4,7 +4,7 @@
   // Never installs without that click.
   import { onMount } from "svelte";
   import { checkAtStartup, install, update } from "./update.svelte";
-  import { updateInstallNote, updateInstallingNote } from "./platform";
+  import { updateButton, updateInstallNote, updateInstallingNote } from "./platform";
 
   let open = $state(false);
 
@@ -38,7 +38,7 @@
         {/if}
         {#if update.error}<p class="error">{update.error}</p>{/if}
         <div class="actions">
-          <button class="btn primary small" onclick={install} disabled={update.installing}>Mettre à jour et redémarrer</button>
+          <button class="btn primary small" onclick={install} disabled={update.installing}>{updateButton}</button>
           <button class="btn ghost small" onclick={later} disabled={update.installing}>Plus tard</button>
         </div>
       </div>

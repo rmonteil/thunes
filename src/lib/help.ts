@@ -503,6 +503,13 @@ export const VAULTS_HELP: HelpEntry = {
   where: "Les noms des coffres sont visibles sur cet écran sans mot de passe : évite d'y mettre une information sensible.",
 };
 
+export const DEVICE_SYNC_HELP: HelpEntry = {
+  title: "Le même coffre sur plusieurs appareils",
+  text: "Thunes enregistre une copie chiffrée de ton coffre (un fichier .thunes) dans un dossier que tu choisis et que ton propre service synchronise : Google Drive, Dropbox, OneDrive, Nextcloud, Syncthing… Ton autre appareil (téléphone, autre ordinateur) ouvre ce même fichier avec ton mot de passe. Il n'y a aucun serveur Thunes : la copie reste chiffrée de bout en bout, le service de synchronisation ne voit qu'un fichier illisible.",
+  example: "Le soir, tu ajoutes une dépense sur ton téléphone ; le lendemain, ton ordinateur reprend automatiquement cette version en ouvrant le coffre.",
+  where: "Si le coffre a été modifié sur les deux appareils avant que la copie ait eu le temps de se synchroniser, Thunes te demande quelle version garder, et l'autre reste disponible comme coffre à part : rien n'est perdu, mais ce que tu avais saisi dans la version écartée est à reprendre à la main en l'ouvrant. Pour l'éviter, laisse quelques secondes à ton service de synchronisation avant de passer d'un appareil à l'autre. La copie synchronisée ne remplace pas une sauvegarde : une erreur faite sur un appareil part aussi sur l'autre. Comme ce fichier est stocké chez ton service, choisis un mot de passe long (une phrase de 4 mots ou plus) : il protège tes données même si ce compte était piraté.",
+};
+
 export const USAGE_HELP: HelpEntry = {
   title: "Ce qui te concerne",
   text: `Thunes masque les pages et les choix qui ne te servent pas. Une page réapparaît d'elle-même dès que tu y ajoutes quelque chose (un compte crypto, une facture…). Tu peux changer d'avis à tout moment dans Réglages › Préférences, et la recherche (${shortcut("Ctrl+K")}) trouve toujours toutes les pages.`,

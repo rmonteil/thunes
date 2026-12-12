@@ -334,6 +334,7 @@ impl Vaults {
                 "thunes.db.ancien",
                 "thunes.salt.ancien",
                 "rappels.json",
+                crate::vault_sync::STATE_FILE,
             ] {
                 let p = self.root.join(f);
                 if p.exists() {

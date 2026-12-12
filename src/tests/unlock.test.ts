@@ -7,6 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args?: unknown) => {
     calls.push({ cmd, args });
     if (cmd === "app_version") return "0.74.0";
+    if (cmd === "device_sync_pick_existing") return { target: "/drive/thunes-coffre.thunes", label: "thunes-coffre.thunes" };
     if (cmd === "vault_status") return { exists: true, unlocked: false, vault: null, vaults: [], demo_password: "demo1234" };
     return null;
   }),
@@ -131,5 +132,32 @@ describe("unlock screen with several vaults", () => {
     await settle();
     expect(calls.find((c) => c.cmd === "delete_vault")?.args).toEqual({ id: "essai", confirm: "essai" });
     expect(target.textContent).toContain("supprimé");
+  });
+});
+
+describe("vault synced from another device", () => {
+  it("first launch: opens the copy chosen in the picker, kept in sync", async () => {
+    let opened: string | null | undefined;
+    await show(status([]), (id) => (opened = id));
+    button("Ouvrir mon coffre depuis un autre appareil")!.click();
+    await settle();
+    expect(target.textContent).toContain("thunes-coffre.thunes");
+    await type(pw(), "motdepasse");
+    button("Ouvrir")!.click();
+    await settle();
+    const call = calls.find((c) => c.cmd === "open_synced_vault");
+    expect(call?.args).toMatchObject({ target: "/drive/thunes-coffre.thunes", name: "Mon coffre", password: "motdepasse", link: true });
+    expect(opened).toBeNull();
+  });
+
+  it("with vaults already here: a separate name, nothing else touched", async () => {
+    await show(status([v("principal", "Mon coffre")]));
+    button(/depuis un autre appareil/)!.click();
+    await settle();
+    await type(pw(), "motdepasse");
+    button("Ouvrir")!.click();
+    await settle();
+    expect(calls.find((c) => c.cmd === "open_synced_vault")?.args).toMatchObject({ name: "Coffre synchronisé", link: true });
+    expect(calls.some((c) => c.cmd === "unlock")).toBe(false);
   });
 });

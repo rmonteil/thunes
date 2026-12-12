@@ -3,7 +3,7 @@
 // the home screen all read this catalog: a page is described only here.
 import type { Tab, View } from "./nav.svelte";
 
-export type IconName = "home" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "lock" | "plus" | "back" | "sync" | "search" | "eye" | "eye-off" | "assistant" | "menu" | "close" | "history" | "edit" | "trash";
+export type IconName = "home" | "patrimoine" | "budget" | "revenus" | "objectifs" | "famille" | "reglages" | "import" | "lock" | "plus" | "back" | "sync" | "search" | "eye" | "eye-off" | "assistant" | "menu" | "close" | "history" | "edit" | "trash" | "phone" | "computer";
 
 export interface SubPage {
   tab: Tab;
@@ -104,7 +104,7 @@ export const SETTINGS: Section = {
   subs: [
     { tab: "sources", label: "Sources et connexions", question: "Tes banques, Coinbase et Binance, et l'historique de chaque compte.", keywords: "banque connexion synchronisation établissement" },
     { tab: "categories", label: "Mes catégories", question: "Tes catégories à toi (cantine, ménage, club de foot…), rangées dans celles de Thunes.", keywords: "catégories personnalisées sous-catégorie créer" },
-    { tab: "securite", label: "Sauvegarde et sécurité", question: "Une copie chiffrée de tes données, et ton mot de passe.", keywords: "backup mot de passe" },
+    { tab: "securite", label: "Sauvegarde et sécurité", question: "Une copie chiffrée de tes données, ton mot de passe, et tes autres appareils.", keywords: "backup mot de passe synchroniser appareils téléphone mobile android ordinateur google drive dropbox onedrive nextcloud syncthing" },
     { tab: "preferences", label: "Préférences", question: "Ce qui te concerne, l'affichage, les rappels et les mises à jour.", keywords: "ce qui me concerne usages onboarding assistant ia intelligence artificielle claude chatgpt thème sombre clair mode discret masquer montants menu taille du texte police zoom notification rappel barre système démarrage synchronisation automatique mise à jour nouvelle version" },
   ],
 };

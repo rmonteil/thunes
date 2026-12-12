@@ -53,7 +53,7 @@
             <a class="btn btn-big" id="hero-download" href="#telecharger">Télécharger Thunes</a>
             <a class="btn btn-ghost btn-big" href="#fonctions">Voir ce qu'il sait faire</a>
           </div>
-          <p class="small muted" id="hero-note">Application pour ordinateur : Ubuntu, Mac et Windows. Une démo toute prête permet d'essayer sans rien saisir.</p>
+          <p class="small muted" id="hero-note">Pour ordinateur (Ubuntu, Mac, Windows) et téléphone Android. Une démo toute prête permet d'essayer sans rien saisir.</p>
         </div>
         <figure class="shot shot-hero">
           <div class="window" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -233,7 +233,7 @@
       <div class="wrap">
         <h2 id="telecharger-titre">Télécharger Thunes</h2>
         <p class="intro">Gratuit. <span id="version-label">Dernière version</span>. Ensuite, Thunes se met à jour tout seul.</p>
-        <div class="cards cards-3 downloads">
+        <div class="cards cards-4 downloads">
           <article class="card dl" data-os="linux">
             <h3>Ubuntu / Debian</h3>
             <p class="muted">Ubuntu 24.04 ou plus récent, 64 bits</p>
@@ -275,6 +275,22 @@
               </ol>
             </details>
           </article>
+          <article class="card dl" data-os="android">
+            <h3>Téléphone Android</h3>
+            <p class="muted">Android 7 ou plus récent</p>
+            <a class="btn" data-asset="apk" href="https://github.com/rmonteil/thunes/releases/latest">Télécharger le .apk</a>
+            <p class="small muted" id="apk-pending" hidden>Le fichier Android arrive avec la prochaine version.</p>
+            <details>
+              <summary>Comment l'installer ?</summary>
+              <p>Thunes n'est pas sur le Play Store (c'est payant et inutile pour une app sans serveur) :</p>
+              <ol>
+                <li>Touche le fichier téléchargé, dans la notification ou dans « Téléchargements ».</li>
+                <li>Android demande d'autoriser ton navigateur à installer des applications : accepte, puis reviens en arrière.</li>
+                <li>Touche <strong>Installer</strong>. Si Play Protect ne connaît pas l'app, choisis <strong>Installer quand même</strong>.</li>
+              </ol>
+              <p class="small">Pour retrouver le coffre de ton ordinateur sur ton téléphone : dans Thunes sur l'ordinateur, <strong>Réglages › Sécurité › Synchroniser entre appareils</strong>, puis sur le téléphone « Ouvrir mon coffre depuis un autre appareil ». Pas d'iPhone pour l'instant : Apple fait payer chaque année l'installation durable d'une app.</p>
+            </details>
+          </article>
         </div>
         <p class="center small muted">Toutes les versions et leurs nouveautés : <a href="https://github.com/rmonteil/thunes/releases">page des versions</a>.</p>
       </div>
@@ -291,6 +307,10 @@
         <details class="faq">
           <summary>Est-ce que quelqu'un peut voir mes comptes ?</summary>
           <p>Non. Tes données sont dans un fichier chiffré sur ton ordinateur, et Thunes n'a aucun serveur où les envoyer. Même le créateur de Thunes n'y a pas accès.</p>
+        </details>
+        <details class="faq">
+          <summary>Puis-je utiliser Thunes sur mon ordinateur et mon téléphone ?</summary>
+          <p>Oui, si tu le souhaites. Thunes garde alors une copie chiffrée de ton coffre dans un dossier que tu synchronises toi-même (Google Drive, Dropbox, OneDrive, Nextcloud…). Ce service ne voit qu'un fichier illisible : seul ton mot de passe l'ouvre. Chaque appareil reprend la dernière version tout seul, et si tu modifies le coffre sur les deux en même temps, Thunes te demande laquelle garder sans rien effacer.</p>
         </details>
         <details class="faq">
           <summary>Et si j'oublie mon mot de passe ?</summary>
