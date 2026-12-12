@@ -19,7 +19,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 base64 = "0.22"
 serde_json = "1"
@@ -28,14 +28,27 @@ zeroize = "1"
 thunes-core = { path = "../crates/thunes-core" }
 thunes-sync = { path = "../crates/thunes-sync" }
 tauri-plugin-opener = "2"
+# Real-estate market prices (DVF, data.gouv.fr): download and decompression
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+flate2 = "1"
+
+# Desktop only: system tray, launch at login, notifications, built-in updates.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
 # Launch at login (optional, configurable in the app)
 tauri-plugin-autostart = "2"
 # Desktop notifications (reminders); on Linux, a click reopens the app
 notify-rust = "4"
-# Real-estate market prices (DVF, data.gouv.fr): download and decompression
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
-flate2 = "1"
 tauri-plugin-updater = "2"
+# File dialogs: choose where the synced copy of the vault goes
+tauri-plugin-dialog = "2"
+
+# Android: files picked through the system picker (Google Drive, Dropbox…)
+# are content:// documents, read and written through the Storage Access Framework.
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-android-fs = "27"
+# Reminders as phone notifications
+tauri-plugin-notification = "2"
 
 
 

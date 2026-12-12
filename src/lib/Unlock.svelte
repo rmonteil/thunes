@@ -3,16 +3,18 @@
   // create one, try the demo, restore a backup. Only one
   // vault open at a time.
   import { dropzone } from "./drop.svelte";
-  import { api, errorMessage, type VaultInfo, type VaultStatus } from "./api";
+  import { api, errorMessage, type PickedCopy, type VaultInfo, type VaultStatus } from "./api";
+  import { mobile } from "./platform";
   import { appVersion, loadVersion } from "./version.svelte";
   import Help from "./Help.svelte";
-  import { VAULTS_HELP } from "./help";
+  import { DEVICE_SYNC_HELP, VAULTS_HELP } from "./help";
 
   loadVersion();
 
   let { status, onUnlocked }: { status: VaultStatus; onUnlocked: (id: string | null) => void } = $props();
 
-  type Mode = "open" | "create" | "restore" | "manage";
+  /** "synced": a copy written by another device (Google Drive…), opened here. */
+  type Mode = "open" | "create" | "restore" | "manage" | "synced";
   // svelte-ignore state_referenced_locally
   let mode = $state<Mode>(status.exists ? "open" : "create");
   // svelte-ignore state_referenced_locally
@@ -54,6 +56,40 @@
     return `${base} ${i}`;
   }
 
+  // Copy chosen with the system picker: synced (« depuis un autre appareil »),
+  // or a one-off backup restore on a phone (no file input there).
+  let copy = $state<PickedCopy | null>(null);
+  let linkCopy = $state(true);
+
+  async function pickCopy(link: boolean) {
+    error = "";
+    try {
+      const picked = await api.deviceSyncPickExisting();
+      if (!picked) return;
+      copy = picked;
+      linkCopy = link;
+      password = "";
+      name = link ? freeName(firstReal ? "Mon coffre" : "Coffre synchronisé") : nameFromBackup(picked.label);
+      mode = "synced";
+    } catch (err) {
+      error = errorMessage(err);
+    }
+  }
+
+  function freeName(base: string): string {
+    const taken = (n: string) => status.vaults.some((v) => v.name.toLowerCase() === n.toLowerCase());
+    if (!taken(base)) return base;
+    let i = 2;
+    while (taken(`${base} ${i}`)) i++;
+    return `${base} ${i}`;
+  }
+
+  /** Restoring a backup: the system picker on a phone, a file input elsewhere. */
+  function restore() {
+    if (mobile) pickCopy(false);
+    else fileInput?.click();
+  }
+
   function pickRestore(f: File | null | undefined) {
     if (!f) return;
     restoreFile = f;
@@ -69,6 +105,7 @@
     password = confirm = "";
     if (m === "create") name = firstReal ? "Mon coffre" : "";
     if (m !== "restore") restoreFile = null;
+    if (m !== "synced") copy = null;
   }
 
   function choose(id: string) {
@@ -90,9 +127,12 @@
       error = "Les deux mots de passe ne correspondent pas.";
       return;
     }
-    busy = mode === "open" ? "Déchiffrement…" : mode === "restore" ? "Restauration…" : "Création du coffre…";
+    busy = mode === "open" ? "Déchiffrement…" : mode === "restore" || mode === "synced" ? "Ouverture de la copie…" : "Création du coffre…";
     try {
-      if (mode === "restore" && restoreFile) {
+      if (mode === "synced" && copy) {
+        await api.openSyncedVault(copy, name, password, linkCopy);
+        opened(null);
+      } else if (mode === "restore" && restoreFile) {
         await api.restoreBackup(new Uint8Array(await restoreFile.arrayBuffer()), password, name);
         opened(null);
       } else if (mode === "create") {
@@ -249,6 +289,19 @@
           <p class="small demo">Coffre de démonstration : foyer fictif, mot de passe <b>{status.demo_password}</b>.
             <button type="button" class="linkish" onclick={() => { password = status.demo_password; }}>Le remplir</button></p>
         {/if}
+      {:else if mode === "synced" && copy}
+        {#if linkCopy}
+          <p class="lead">Ouvrir mon coffre depuis un autre appareil <Help entry={DEVICE_SYNC_HELP} /></p>
+          <p class="muted small">Fichier choisi : <b>{copy.label}</b>. Saisis le mot de passe de ce coffre. Il sera gardé sur
+            {mobile ? "ce téléphone" : "cet ordinateur"} et restera synchronisé avec ce fichier : chaque appareil reprend la dernière version.</p>
+        {:else}
+          <p class="muted">Restauration de <b>{copy.label}</b> dans un nouveau coffre : saisis le mot de passe utilisé au moment de la
+            sauvegarde. {#if status.exists}Tes coffres actuels ne sont pas touchés.{/if}</p>
+        {/if}
+        <label class="field">
+          <span>Nom du coffre sur {mobile ? "ce téléphone" : "cet ordinateur"}</span>
+          <input class="input" bind:value={name} maxlength="40" />
+        </label>
       {:else if mode === "restore" && restoreFile}
         <p class="muted">Restauration de <b>{restoreFile.name}</b> dans un nouveau coffre : saisis le mot de passe utilisé au moment de la
           sauvegarde. {#if status.exists}Tes coffres actuels ne sont pas touchés.{/if}</p>
@@ -262,9 +315,18 @@
           <p class="muted small">Un coffre vide, séparé des autres, avec son propre mot de passe. Pratique pour un proche dont tu gères les
             comptes, ou pour tester un autre profil. <strong>Son mot de passe ne se récupère pas</strong> : note-le en lieu sûr.</p>
         {:else}
+          {#if !status.exists}
+            <div class="other-device">
+              <p><b>Tu utilises déjà Thunes sur un autre appareil ?</b></p>
+              <p class="small muted">Ouvre ici la copie synchronisée de ton coffre (Google Drive, Dropbox…), enregistrée depuis
+                Réglages › Sécurité sur ton autre appareil.</p>
+              <button type="button" class="btn" disabled={!!busy} onclick={() => pickCopy(true)}>Ouvrir mon coffre depuis un autre appareil</button>
+            </div>
+            <p class="lead">Ou commence avec un nouveau coffre</p>
+          {/if}
           {#if onlyDemo}<p class="lead">Ton coffre, pour tes vraies données <Help entry={VAULTS_HELP} /></p>{/if}
           <p class="muted">
-            Choisis un mot de passe maître. Il chiffre toutes tes données sur cet ordinateur.
+            Choisis un mot de passe maître. Il chiffre toutes tes données sur {mobile ? "ce téléphone" : "cet ordinateur"}.
             <strong>Il n'existe aucun moyen de le récupérer</strong> : note-le en lieu sûr.
           </p>
         {/if}
@@ -276,7 +338,7 @@
       {/if}
 
       <div class="field">
-        <label for="vault-pw">Mot de passe{mode === "restore" ? " de la sauvegarde" : ""}</label>
+        <label for="vault-pw">Mot de passe{mode === "restore" || (mode === "synced" && !linkCopy) ? " de la sauvegarde" : mode === "synced" ? " du coffre" : ""}</label>
         <!-- svelte-ignore a11y_autofocus -->
         <span class="pw">
           <input id="vault-pw" bind:this={pwInput} class="input" type={reveal ? "text" : "password"} bind:value={password}
@@ -306,7 +368,7 @@
       {#if error}<p class="error" id="vault-err" role="alert">{error}</p>{/if}
 
       <button class="btn primary submit" disabled={!!busy || password.length === 0 || (mode !== "open" && !name.trim())}>
-        {busy || (mode === "restore" ? "Restaurer" : mode === "create" ? (firstReal ? "Créer mon coffre" : "Créer ce coffre") : "Déverrouiller")}
+        {busy || (mode === "restore" || (mode === "synced" && !linkCopy) ? "Restaurer" : mode === "synced" ? "Ouvrir" : mode === "create" ? (firstReal ? "Créer mon coffre" : "Créer ce coffre") : "Déverrouiller")}
       </button>
 
       <div class="links">
@@ -317,19 +379,20 @@
             <button type="button" class="linkish" onclick={() => go("create")}>+ Nouveau coffre</button>
           {/if}
           {#if !hasDemo}<button type="button" class="linkish" disabled={!!busy} onclick={tryDemo}>Essayer avec un coffre de démonstration</button>{/if}
-          <button type="button" class="linkish" onclick={() => fileInput?.click()}>Mot de passe oublié ou nouvel ordinateur ? Restaurer une sauvegarde</button>
+          <button type="button" class="linkish" onclick={() => pickCopy(true)}>Ouvrir un coffre depuis un autre appareil (Google Drive…)</button>
+          <button type="button" class="linkish" onclick={restore}>Mot de passe oublié ou nouvel appareil ? Restaurer une sauvegarde</button>
           <button type="button" class="linkish" onclick={() => { go("manage"); manageMsg = ""; }}>Renommer ou supprimer un coffre</button>
         {:else if mode === "create" && !status.exists}
           <button type="button" class="linkish" disabled={!!busy} onclick={tryDemo}>Essayer d'abord avec un coffre de démonstration</button>
-          <button type="button" class="linkish" onclick={() => fileInput?.click()}>J'ai déjà une sauvegarde Thunes : la restaurer</button>
+          <button type="button" class="linkish" onclick={restore}>J'ai déjà une sauvegarde Thunes : la restaurer</button>
         {:else}
           <button type="button" class="btn ghost" onclick={() => go(status.exists ? "open" : "create")}>
-            {mode === "restore" ? "Annuler la restauration" : "Annuler"}</button>
+            {mode === "restore" || (mode === "synced" && !linkCopy) ? "Annuler la restauration" : "Annuler"}</button>
         {/if}
       </div>
     {/if}
     <input bind:this={fileInput} hidden type="file" accept=".thunes" onchange={(e) => pickRestore(e.currentTarget.files?.[0])} />
-    <p class="hint muted">Données stockées uniquement en local, chiffrées en AES-256.</p>
+    <p class="hint muted">Données stockées {mobile ? "sur ce téléphone" : "en local"}, chiffrées en AES-256.</p>
     {#if appVersion.value}<p class="version muted">Version {appVersion.value}</p>{/if}
   </form>
 </div>
@@ -387,5 +450,7 @@
   .rename .input { flex: 1; }
   .check { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
   .check input { margin-top: 2px; }
+  .other-device { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--surface-2, var(--surface-3)); }
+  .other-device .btn { align-self: flex-start; }
   .danger-box { display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--border); padding-top: 8px; }
 </style>

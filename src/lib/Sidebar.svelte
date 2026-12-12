@@ -9,6 +9,7 @@
   import { ago } from "./format";
   import { work } from "./drafts.svelte";
   import { assistantReady } from "./assistant-state.svelte";
+  import { mobile, shortcut } from "./platform";
 
   let {
     household,
@@ -57,7 +58,7 @@
   <div class="tools">
     <button class="search" onclick={onSearch}
       title={assistantReady() ? "Aller à une page, ouvrir un compte, chercher une opération, ou poser ta question à l'assistant" : "Aller à une page, ouvrir un compte, chercher une opération"}>
-      <Icon name="search" size={14} /><span>{assistantReady() ? "Chercher, demander" : "Rechercher"}</span><kbd>Ctrl K</kbd>
+      <Icon name="search" size={14} /><span>{assistantReady() ? "Chercher, demander" : "Rechercher"}</span>{#if !mobile}<kbd>{shortcut("Ctrl+K").replace("+", " ")}</kbd>{/if}
     </button>
   </div>
 

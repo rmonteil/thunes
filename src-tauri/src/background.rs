@@ -22,9 +22,12 @@ use std::time::Duration;
 
 use chrono::{DateTime, Local, NaiveDate, Timelike, Utc};
 use serde::{Deserialize, Serialize};
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+#[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, Window, WindowEvent};
+#[cfg(desktop)]
 use tauri_plugin_autostart::ManagerExt;
 use thunes_core::model::LinkStatus;
 use thunes_core::reminders::{self, Agenda, Family, Sent};
@@ -39,6 +42,7 @@ const DISCREET_FILE: &str = "discret.json";
 const SENT_KEY: &str = "reminders_sent";
 /// Argument passed by the launch at login: start hidden.
 pub const MINIMIZED_ARG: &str = "--minimized";
+#[cfg(desktop)]
 const TRAY_ID: &str = "thunes";
 /// Banks only accept 4 accesses per day without the user (PSD2).
 const MIN_SYNC_HOURS: u32 = 6;
@@ -189,11 +193,14 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 // ------------------------------------------------------------------ window
 
 pub fn show_window(app: &AppHandle) {
+    #[cfg(desktop)]
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
     }
+    #[cfg(mobile)]
+    let _ = app;
 }
 
 /// Closing the window: with the icon, Thunes keeps running in the background.
@@ -228,12 +235,14 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 fn lock_vault(app: &AppHandle) {
+    crate::device_sync::flush(app);
     app.state::<AppState>().set_store(None);
     let _ = app.emit("vault-locked", ());
 }
 
 // ------------------------------------------------------------------ icon
 
+#[cfg(desktop)]
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     if app.tray_by_id(TRAY_ID).is_some() {
         return Ok(());
@@ -289,6 +298,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 /// Creates or removes the icon according to the settings. On Linux, the icon goes through
 /// the AppIndicator library; if it is missing, Thunes behaves as
 /// before (closing the window quits).
+#[cfg(desktop)]
 fn apply_tray(app: &AppHandle) {
     let bg = app.state::<Background>();
     if bg.prefs().tray {
@@ -305,16 +315,29 @@ fn apply_tray(app: &AppHandle) {
     }
 }
 
+#[cfg(desktop)]
 fn set_tooltip(app: &AppHandle, text: &str) {
     if let Some(t) = app.tray_by_id(TRAY_ID) {
         let _ = t.set_tooltip(Some(text));
     }
 }
 
+/// Phones have no system tray: the app lives in the recent apps list.
+#[cfg(mobile)]
+fn apply_tray(app: &AppHandle) {
+    app.state::<Background>()
+        .tray_ok
+        .store(false, Ordering::SeqCst);
+}
+
+#[cfg(mobile)]
+fn set_tooltip(_app: &AppHandle, _text: &str) {}
+
 // ------------------------------------------------------------------ notifications
 
 /// Desktop notification. Clicking it reopens Thunes (and, with the vault open, the
 /// « Ce qu'il manque » panel where the details are).
+#[cfg(desktop)]
 fn notify(app: &AppHandle, title: &str, body: &str, open_gaps: bool) {
     let app = app.clone();
     let (title, body) = if app.state::<Background>().discreet.load(Ordering::SeqCst) {
@@ -368,6 +391,31 @@ fn notify(app: &AppHandle, title: &str, body: &str, open_gaps: bool) {
             }
         }
     });
+}
+
+/// Phone notification (Android asks for permission the first time).
+#[cfg(mobile)]
+fn notify(app: &AppHandle, title: &str, body: &str, _open_gaps: bool) {
+    use tauri_plugin_notification::{NotificationExt, PermissionState};
+    let (title, body) = if app.state::<Background>().discreet.load(Ordering::SeqCst) {
+        (
+            reminders::mask_amounts(title),
+            reminders::mask_amounts(body),
+        )
+    } else {
+        (title.to_string(), body.to_string())
+    };
+    let n = app.notification();
+    let granted = match n.permission_state() {
+        Ok(PermissionState::Granted) => true,
+        Ok(_) => matches!(n.request_permission(), Ok(PermissionState::Granted)),
+        Err(_) => false,
+    };
+    if granted {
+        if let Err(e) = n.builder().title(title).body(body).show() {
+            eprintln!("Thunes: notification failed ({e})");
+        }
+    }
 }
 
 fn quiet(now: DateTime<Local>) -> bool {
@@ -615,7 +663,7 @@ pub fn background_settings(app: AppHandle, bg: State<'_, Background>) -> Backgro
     let today = Local::now().date_naive();
     BackgroundView {
         prefs: bg.prefs(),
-        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        autostart: autostart_enabled(&app),
         tray_available: bg.tray_ok.load(Ordering::SeqCst),
         last_auto_sync: bg
             .last_auto_sync
@@ -653,12 +701,32 @@ pub fn set_background_settings(
     Ok(background_settings(app.clone(), bg))
 }
 
+#[cfg(desktop)]
+fn autostart_enabled(app: &AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[cfg(mobile)]
+fn autostart_enabled(_app: &AppHandle) -> bool {
+    false
+}
+
 #[tauri::command(async)]
 pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool> {
-    let al = app.autolaunch();
-    let r = if enabled { al.enable() } else { al.disable() };
-    r.map_err(|e| Error::Invalid(format!("Lancement au démarrage impossible à régler : {e}")))?;
-    Ok(al.is_enabled().unwrap_or(enabled))
+    #[cfg(desktop)]
+    {
+        let al = app.autolaunch();
+        let r = if enabled { al.enable() } else { al.disable() };
+        r.map_err(|e| Error::Invalid(format!("Lancement au démarrage impossible à régler : {e}")))?;
+        Ok(al.is_enabled().unwrap_or(enabled))
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, enabled);
+        Err(Error::Invalid(
+            "Le lancement au démarrage n'existe que sur ordinateur.".into(),
+        ))
+    }
 }
 
 /// Remembered discreet mode (read before the password: nothing secret).

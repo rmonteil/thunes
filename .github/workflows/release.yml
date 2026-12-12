@@ -15,6 +15,11 @@ name: Release
 # - variable RELEASES_REPO (e.g. rmonteil/thunes-versions) and secret
 #   RELEASES_TOKEN (token with "Contents: write" access to that repository).
 # Without a key, the release is simply skipped (nothing breaks).
+# Android package (.apk), optional:
+# - ANDROID_KEYSTORE: the release keystore, base64-encoded (alias "thunes");
+# - ANDROID_KEY_PASSWORD: its password (keystore and key).
+# Android only installs an update signed with the same key: never change it.
+# Without them, the version ships without the Android package.
 #
 # Linux comes first: if the macOS or Windows build fails, the version still
 # ships for Linux (and for whichever system succeeded).
@@ -137,8 +142,62 @@ jobs:
           path: out/*
           retention-days: 7
 
+  android:
+    needs: version
+    if: needs.version.outputs.skip == 'false'
+    runs-on: ubuntu-24.04
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE != '' }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Build and sign
+        if: env.HAS_KEY == 'true'
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          printf '%s' "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/thunes.jks"
+          printf 'keyAlias=thunes\npassword=%s\nstoreFile=%s\n' "$ANDROID_KEY_PASSWORD" "$RUNNER_TEMP/thunes.jks" \
+            > src-tauri/gen/android/keystore.properties
+          pnpm install --frozen-lockfile
+          # Phones from the last ten years (64-bit) and older 32-bit ones.
+          pnpm tauri android build --apk --target aarch64 --target armv7
+          mkdir out
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk \
+            "out/Thunes_${VERSION}_android.apk"
+          rm src-tauri/gen/android/keystore.properties "$RUNNER_TEMP/thunes.jks"
+          ls -l out
+      - name: No Android key
+        if: env.HAS_KEY != 'true'
+        run: echo "::warning::No ANDROID_KEYSTORE secret: this version ships without the Android package."
+      - uses: actions/upload-artifact@v6
+        if: env.HAS_KEY == 'true'
+        with:
+          name: thunes-android
+          path: out/*
+          retention-days: 7
+
   publish:
-    needs: [version, build]
+    needs: [version, build, android]
     # Publish as soon as the Linux build is ready, even if macOS or Windows failed.
     if: always() && needs.version.outputs.skip == 'false'
     runs-on: ubuntu-24.04
@@ -186,6 +245,12 @@ jobs:
             FILES+=("out/$WIN")
           else
             echo "::warning::No Windows build for $VERSION."
+          fi
+          APK="out/Thunes_${VERSION}_android.apk"
+          if [ -f "$APK" ]; then
+            FILES+=("$APK")
+          else
+            echo "::warning::No Android package for $VERSION."
           fi
           jq -n --arg v "$VERSION" --arg n "$NOTES" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --argjson p "$PLATFORMS" '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > latest.json

@@ -26,6 +26,8 @@
   import Icon from "$lib/Icon.svelte";
   import TodoButton from "$lib/TodoButton.svelte";
   import UpdateNotice from "$lib/UpdateNotice.svelte";
+  import DeviceSyncBanner from "$lib/DeviceSyncBanner.svelte";
+  import { startDeviceSync } from "$lib/deviceSync.svelte";
   import { discreet, loadDiscreet, toggleDiscreet } from "$lib/discreet.svelte";
   import { refreshCustomCats } from "$lib/customCategories.svelte";
   import { refreshWork, work } from "$lib/drafts.svelte";
@@ -42,7 +44,8 @@
   import { appVersion, loadVersion } from "$lib/version.svelte";
   import { onImportSaved } from "$lib/imports.svelte";
   import { assistant, assistantReady, loadAssistant, resetAssistant, toggleAssistant } from "$lib/assistant-state.svelte";
-  import { shortcut } from "$lib/platform";
+  import { mobile, shortcut } from "$lib/platform";
+  import { onBackButtonPress } from "@tauri-apps/api/app";
 
   loadVersion();
 
@@ -189,6 +192,7 @@
     status = known ?? (await api.vaultStatus());
     if (status.unlocked) {
       refreshCustomCats();
+      startDeviceSync();
       await refresh();
       preloadScreens();
       syncAll(true);
@@ -418,6 +422,28 @@
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("mouseup", onMouse);
+    // Android "back" (button or gesture): closes what is open, then goes
+    // back to the previous page; at the start, twice to leave Thunes.
+    let leaveAsked = 0;
+    if (mobile && "__TAURI_INTERNALS__" in window) {
+      onBackButtonPress(() => {
+        if (palette) palette = false;
+        else if (addMenu) addMenu = false;
+        else if (menuOpen) menuOpen = false;
+        else if (assistant.open) assistant.open = false;
+        else if (nav.gapsOpen) nav.gapsOpen = false;
+        else if (form) form = null;
+        else if (propertyForm) propertyForm = null;
+        else if (selected) selected = null;
+        else if (status?.unlocked && back()) { /* previous page */ }
+        else if (status?.unlocked && nav.view !== "accueil") go("accueil");
+        else if (Date.now() - leaveAsked < 2500) api.quitApp();
+        else {
+          leaveAsked = Date.now();
+          notify("Appuie encore sur Retour pour quitter Thunes", 2500);
+        }
+      }).then((l) => unlisten.push(() => l.unregister()));
+    }
     return () => {
       stopDrops?.();
       unlisten.forEach((u) => u());
@@ -520,6 +546,7 @@
         </div>
       </header>
 
+      <DeviceSyncBanner />
       {#if error}<p class="error">{error}</p>{/if}
 
       {#if allAccounts.length === 0 || nav.view === "import" || nav.view === "assistant" || nav.view === "reglages" || nav.view === "famille"}

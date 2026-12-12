@@ -51,6 +51,7 @@ pub mod system;
 pub mod transmission;
 pub mod twoddoc;
 pub mod vault;
+pub mod vault_sync;
 pub mod vaults;
 
 pub use error::{Error, Result};

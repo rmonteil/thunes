@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates all Thunes icons from the single source src-tauri/icons/icon.svg.
+# Also writes the Android launcher icons (src-tauri/gen/android/app/src/main/res).
 # Prerequisites: pnpm install, and python3 with cairosvg (pip install cairosvg) for the small sizes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
