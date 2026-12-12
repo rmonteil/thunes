@@ -62,18 +62,12 @@ fn twelve_month_average_and_per_ceiling() {
     let taxable = 12 * (3_000_00 + 100_00);
     assert_eq!(p.net_taxable_annual_cents, taxable);
     // 10% of €33,480 = €3,348, below the floor of 10% of the PASS
-    assert_eq!(
-        p.per_ceiling_cents,
-        crate::finance::PASS_PREVIOUS_CENTS / 10
-    );
-    assert_eq!(per_ceiling(80_000_00), 7_200_00);
+    assert_eq!(p.per_ceiling_cents, crate::rules::pass(2025) / 10);
+    assert_eq!(per_ceiling(80_000_00, 2026), 7_200_00);
     assert_eq!(linked_monthly(&slips, 1, d("2026-03-10")), Some(2_850_00));
     assert_eq!(linked_monthly(&slips, 3, d("2026-03-10")), None);
     // Floor: 10% of the PASS
-    assert_eq!(
-        per_ceiling(1_000_00),
-        crate::finance::PASS_PREVIOUS_CENTS / 10
-    );
+    assert_eq!(per_ceiling(1_000_00, 2026), crate::rules::pass(2025) / 10);
 }
 
 #[test]
@@ -95,10 +89,11 @@ fn consistency_checks() {
 fn single(net_taxable: Cents) -> Option<TaxEstimate> {
     estimate_tax(
         &TaxHousehold {
+            income_year: 2025,
             adults: 1,
             children: 0,
             lives_alone: true,
-            taxable_cents: tax::taxable_from_salaries(net_taxable),
+            taxable_cents: tax::taxable_from_salaries(net_taxable, 2025),
             effective_rate_extra_cents: 0,
         },
         None,
@@ -346,6 +341,7 @@ fn reading_a_real_pdf() {
 #[test]
 fn tax_notice_takes_precedence() {
     let h = TaxHousehold {
+        income_year: 2025,
         adults: 2,
         children: 2,
         lives_alone: false,
@@ -655,6 +651,7 @@ fn per_after_70_per_person() {
     inp.emergency_gap_cents = -1_000_00;
     inp.tax = estimate_tax(
         &TaxHousehold {
+            income_year: 2025,
             adults: 2,
             children: 0,
             lives_alone: false,
@@ -724,10 +721,14 @@ fn estimated_tax_with_pensions_and_rents() {
             ..Default::default()
         },
     ];
-    let taxable = household_taxable(&household);
-    assert_eq!(taxable, 66_000_00 - tax::PENSION_ALLOWANCE_CAP_CENTS);
+    let taxable = household_taxable(&household, 2025);
+    assert_eq!(
+        taxable,
+        66_000_00 - crate::rules::income_tax(2025).pension_allowance_cap_cents
+    );
     let t = estimate_tax(
         &TaxHousehold {
+            income_year: 2025,
             adults: 2,
             children: 0,
             lives_alone: false,
@@ -746,8 +747,8 @@ fn estimated_tax_with_pensions_and_rents() {
         ..Default::default()
     }];
     assert_eq!(
-        household_taxable(&employee),
-        tax::taxable_from_salaries(60_000_00) + 6_300_00
+        household_taxable(&employee, 2025),
+        tax::taxable_from_salaries(60_000_00, 2025) + 6_300_00
     );
 }
 
@@ -834,4 +835,30 @@ fn net_above_gross_explained() {
             .iter()
             .any(|c| c.contains("vérifie les deux montants"))
     );
+}
+
+#[test]
+fn notice_is_computed_with_the_scale_of_its_year() {
+    let h = TaxHousehold {
+        income_year: 2026,
+        adults: 1,
+        children: 0,
+        lives_alone: false,
+        taxable_cents: 40_000_00,
+        effective_rate_extra_cents: 0,
+    };
+    let estimate = estimate_tax(&h, None).unwrap();
+    assert_eq!(estimate.income_year, 2026);
+    assert_eq!(estimate.rules_status, crate::rules::Status::Bill);
+    assert!(estimate.rules_note.is_some());
+    let notice = TaxNotice {
+        year: Some(2024),
+        taxable_cents: Some(40_000_00),
+        ..Default::default()
+    };
+    let from_notice = estimate_tax(&h, Some(&notice)).unwrap();
+    assert_eq!(from_notice.income_year, 2024);
+    assert!(from_notice.rules_note.is_none());
+    assert_eq!(from_notice.qf_half_part_cap_cents, 1_791_00);
+    assert!(from_notice.tax_cents > estimate.tax_cents);
 }

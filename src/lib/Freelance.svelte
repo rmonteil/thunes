@@ -13,7 +13,7 @@
   import { dropzone } from "./drop.svelte";
   import {
     api, errorMessage,
-    type Activity, type AutoSaved, type FreelanceOverview, type Invoice, type InvoiceDraft, type QueuedInvoice, type Regime, type Scope,
+    type Activity, type AutoSaved, type FreelanceOverview, type Invoice, type InvoiceDraft, type QueuedInvoice, type Regime, type RulesInfo, type Scope,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
@@ -42,6 +42,8 @@
       .map(([label, n]) => ({ label, hint: n ? `${n} facture${n > 1 ? "s" : ""}` : "" }));
   });
   let error = $state("");
+  let rules = $state<RulesInfo | null>(null);
+  api.rulesInfo().then((r) => (rules = r)).catch(() => {});
 
   async function load() {
     try {
@@ -674,7 +676,7 @@
           </div>
           <p class="small">Revenu imposable retenu ({p.basis}) : <b class="num">{money0(p.taxable_cents)}</b>
             {#if p.liberatoire_cents}<span class="muted"> · impôt déjà payé par le versement libératoire : {money0(p.liberatoire_cents)}</span>{/if}</p>
-          <p class="muted small">Il s'ajoute à tes autres revenus dans l'estimation de ton impôt (Revenus et impôt › Mon impôt) et fixe ton plafond PER : 10 % de {money0(p.professional_cents)}, avec un minimum de 10 % du plafond de la Sécurité sociale de l'an dernier (4 710 € pour les versements de 2026).</p>
+          <p class="muted small">Il s'ajoute à tes autres revenus dans l'estimation de ton impôt (Revenus et impôt › Mon impôt) et fixe ton plafond PER : 10 % de {money0(p.professional_cents)}, avec un minimum de 10 % du plafond de la Sécurité sociale de l'an dernier{rules ? ` (${money0(rules.per_floor_cents)} pour les versements de ${rules.income_year})` : ""}.</p>
         {/each}
         {#each r.activities.filter((s) => s.madelin_ceiling_cents) as s}
           <p class="small">Au réel ({activityOf(s.activity_id)?.name}) : plafond Madelin estimé à <b class="num">{money0(s.madelin_ceiling_cents ?? 0)}</b> de versements PER déductibles du bénéfice.</p>

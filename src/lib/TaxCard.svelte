@@ -6,6 +6,7 @@
   import { api, errorMessage, type NoticeReading, type TaxEstimate, type TaxNotice } from "./api";
   import { dropzone } from "./drop.svelte";
   import Help from "./Help.svelte";
+  import SourceLink from "./SourceLink.svelte";
   import UnionNotice from "./UnionNotice.svelte";
   import { GLOSSARY, TAX_HELP } from "./help";
   import { amountField, date as fmtDate, money0, parseAmount, parseDecimal, shareOf } from "./format";
@@ -188,12 +189,14 @@
     {/if}
     <p class="muted small">
       Revenu imposable {money0(tax.taxable_cents)}.
-      {#if tax.qf_capped}Le quotient familial est plafonné : tes enfants réduisent l'impôt de 1 807 € par demi-part au plus, donc ta tranche reste {shareOf(tax.marginal_rate)}.{/if}
+      {#if tax.qf_capped}Le quotient familial est plafonné : tes enfants réduisent l'impôt de {money0(tax.qf_half_part_cap_cents)} par demi-part au plus, donc ta tranche reste {shareOf(tax.marginal_rate)}.{/if}
       {#if tax.decote_cents > 0}Une décote de {money0(tax.decote_cents)} s'applique (petits impôts).{/if}
       {#if tax.reductions_cents > 0}Après tes réductions d'impôt ({money0(tax.reductions_cents)}), il reste {money0(tax.net_tax_cents)} à payer{tax.net_tax_cents === 0 && tax.tax_cents > tax.reductions_cents ? " (moins de 61 €, non réclamés)" : ""}.{/if}
+      {#if tax.from_notice}Calcul au barème des revenus {tax.income_year}, l'année de ton avis.{/if}
       {#if tax.credits_cents > 0}Tes crédits d'impôt ({money0(tax.credits_cents)}) te sont remboursés ou déduits en plus.{/if}
-      {#if !tax.from_notice}Estimation au barème 2026 d'après tes salaires (abattement de 10 % par personne) et les revenus de ton budget, {tax.reductions_cents || tax.credits_cents ? "avec les réductions et crédits d'impôt saisis" : "sans réductions ni crédits d'impôt"}. Ton avis d'impôt fait foi : dépose son PDF ici pour des conseils exacts.{/if}
+      {#if !tax.from_notice}Estimation au barème des revenus {tax.income_year} d'après tes salaires (abattement de 10 % par personne) et les revenus de ton budget, {tax.reductions_cents || tax.credits_cents ? "avec les réductions et crédits d'impôt saisis" : "sans réductions ni crédits d'impôt"}. Ton avis d'impôt fait foi : dépose son PDF ici pour des conseils exacts.{/if}
     </p>
+    {#if tax.rules_note}<p class="field-warn small">{tax.rules_note} <SourceLink id={tax.rules_status === "bill" ? "plf_2027" : "income_tax_brochure"} /></p>{/if}
   {:else}
     <p class="muted small">Thunes ne connaît pas encore tes revenus. Saisis ton dernier avis d'impôt (ou tes bulletins de paie) : ta tranche sert à chiffrer le PER, l'intéressement, les projections et l'impôt sur tes cryptos.</p>
   {/if}

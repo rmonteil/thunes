@@ -93,8 +93,8 @@ fn taxable_income_and_per() {
     let (t, _) = taxable(&real_regime, 100_000_00, 2026);
     assert_eq!(t, 80_000_00 - 24_800_00);
     // Madelin: 10 % + 15 % between 1 and 8 PASS; floor of 10 % of the PASS
-    assert_eq!(madelin_ceiling(0), 4_806_00);
-    assert_eq!(madelin_ceiling(100_000_00), 10_000_00 + 7_791_00);
+    assert_eq!(madelin_ceiling(0, 2026), 4_806_00);
+    assert_eq!(madelin_ceiling(100_000_00, 2026), 10_000_00 + 7_791_00);
 }
 
 #[test]

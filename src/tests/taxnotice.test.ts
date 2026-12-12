@@ -29,6 +29,7 @@ const tax = {
   taxable_cents: 6000000, parts: 3, couple: true, single_parent: false, tax_cents: 300000, marginal_rate: 0.11, effective_rate: 0.11,
   average_rate: 0.05, qf_capped: false, decote_cents: 0, from_notice: false, per_room_cents: null, withholding_rate: null, computed_parts: 3,
   reductions_cents: 0, credits_cents: 0, net_tax_cents: 300000,
+  income_year: 2025, rules_status: "official" as const, rules_note: null, qf_half_part_cap_cents: 180700,
 };
 
 async function settle() {

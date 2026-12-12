@@ -1594,7 +1594,7 @@ export interface Indicators {
       from_invested: boolean; fill: number; room_cents: number;
     }[];
     maturities: { account_id: number; name: string; kind: AccountKind; opened_on: string | null; matures_on: string | null; mature: boolean; opened_estimated: boolean; tax_free_withdrawal_cents: number | null }[];
-    per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number; from_payslips: boolean; from_invoices?: boolean; paid_this_year_cents?: number; room_cents?: number }[];
+    per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number; from_payslips: boolean; from_invoices?: boolean; paid_this_year_cents?: number; room_cents?: number; floor_cents: number }[];
   };
   diversification: {
     liquid_share: number | null;
@@ -2498,6 +2498,8 @@ export const api = {
   linkSalaryBudget: (personId: number, linked: boolean) => invoke<void>("link_salary_budget", { personId, linked }),
   taxNotice: () => invoke<TaxNotice>("tax_notice"),
   householdTax: (scope: Scope | null = null) => invoke<TaxEstimate | null>("household_tax_estimate", { scope }),
+  /** Yearly figures in use this year (PASS, PER bounds…). */
+  rulesInfo: () => invoke<RulesInfo>("rules_info"),
   perVerdict: (scope: Scope | null = null) => invoke<PerAdvice | null>("per_verdict", { scope }),
   declarationGuide: (scope: Scope | null = null) => invoke<DeclarationGuide>("declaration_guide", { scope }),
   declarationCheck: (id: string, done: boolean) => invoke<void>("declaration_check", { id, done }),
@@ -2882,6 +2884,25 @@ export interface TaxEstimate {
   credits_cents: number;
   /** Tax after reductions, 0 below the 61 € threshold. */
   net_tax_cents: number;
+  /** Income year of the computation (notice year, or the current year). */
+  income_year: number;
+  rules_status: RulesStatus;
+  /** Shown when the scale is from a bill or carried forward. */
+  rules_note: string | null;
+  qf_half_part_cap_cents: number;
+}
+/** Dated yearly figures (thunes_core::rules). */
+export type RulesStatus = "official" | "bill" | "carried";
+export interface RulesInfo {
+  income_year: number;
+  income_tax_note: string | null;
+  pass_year: number;
+  pass_cents: number;
+  pass_status: RulesStatus;
+  per_floor_cents: number;
+  per_cap_cents: number;
+  pee_match_cap_cents: number;
+  per_collectif_match_cap_cents: number;
 }
 export type PerVerdictKind = "interessant" | "neutre" | "pas_interessant" | "pas_maintenant" | "impot_nul" | "plafond_atteint" | "trop_age";
 /** Benefit of a PER deposit (single engine salary::per). */

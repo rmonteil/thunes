@@ -1,7 +1,7 @@
 //! Salary tracking commands: payslips, employee savings,
 //! year-by-year analysis and savings advice.
 
-use chrono::{Local, NaiveDate};
+use chrono::{Datelike, Local, NaiveDate};
 use serde::Serialize;
 use tauri::State;
 use thunes_core::finance::profile::{IncomeKind, IncomeLine};
@@ -204,8 +204,9 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
         adults: adults.len() as u32,
         children,
         lives_alone,
-        taxable_cents: salary::household_taxable(&incomes),
+        taxable_cents: salary::household_taxable(&incomes, today.year()),
         effective_rate_extra_cents: extra,
+        income_year: today.year(),
     };
     let notice = s.tax_notice()?;
     let per_too_old = adults
@@ -437,6 +438,12 @@ pub fn household_tax_estimate(
     state.with_reader(|s| {
         Ok(household_tax(s, &scope.unwrap_or_default(), Local::now().date_naive())?.estimate)
     })
+}
+
+/// Yearly figures in use this year (thunes_core::rules): PASS, PER bounds…
+#[tauri::command]
+pub fn rules_info() -> thunes_core::rules::RulesInfo {
+    thunes_core::rules::info(Local::now().date_naive().year())
 }
 
 #[tauri::command(async)]
@@ -686,7 +693,10 @@ mod tests {
             .unwrap()
             .estimate
             .expect("estimated tax");
-        assert_eq!(t.taxable_cents, tax::taxable_from_pensions(&[33_000_00]));
+        assert_eq!(
+            t.taxable_cents,
+            tax::taxable_from_pensions(&[33_000_00], today.year())
+        );
         assert!(t.tax_cents > 0 && t.marginal_rate >= 0.11);
         // Employee with payslips and a studio rented at €750 per month (household line):
         // the rent also counts in the « payslips » branch
@@ -709,7 +719,7 @@ mod tests {
             .expect("estimated tax");
         assert_eq!(
             t.taxable_cents,
-            tax::taxable_from_salaries(39_600_00) + 6_300_00
+            tax::taxable_from_salaries(39_600_00, today.year()) + 6_300_00
         );
     }
 

@@ -91,6 +91,11 @@ export const SOURCES = {
     site: IMPOTS,
     url: "https://www.impots.gouv.fr/sites/default/files/media/3_Documentation/brochures/ir/ir_2026/accueil.htm",
   },
+  plf_2027: {
+    label: "Projet de loi de finances pour 2027, article 2 : barème des revenus 2026 (+2,1 %), rapport du Sénat",
+    site: "senat.fr",
+    url: "https://www.senat.fr/rap/l26-156-21/l26-156-212.html",
+  },
   crypto: {
     label: "Plus-values sur actifs numériques (brochure IR 2026, chapitre plus-values)",
     site: IMPOTS,

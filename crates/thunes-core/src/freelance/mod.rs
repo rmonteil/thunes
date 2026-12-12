@@ -34,8 +34,6 @@ pub const DEFAULT_PAYMENT_DAYS: u64 = 30;
 /// Real regime: social contributions of a self-employed person, as a share of
 /// profit before contributions. Order of magnitude (≈ 45 % of income after contributions).
 pub const REAL_SOCIAL_RATE: f64 = 0.31;
-/// 2026 annual Social Security ceiling (Madelin, PER 154 bis).
-pub const PASS_CENTS: Cents = crate::salary::PASS_2026_CENTS;
 
 /// Tax regime of the activity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -397,12 +395,11 @@ pub fn cfe_return_deadline(started_on: NaiveDate) -> NaiveDate {
 /// of the 2nd bracket of the scale of the previous year). 2026: €29,315
 /// (2024 income); 2027: €29,579 (2025 income, entreprendre.service-public.gouv.fr
 /// F23267, checked on 11/12/2026).
+/// Taken from the dated scales (`crate::rules`); None when the scale of
+/// `year - 2` is not official yet.
 pub fn liberatoire_rfr_cap_per_part(year: i32) -> Option<Cents> {
-    match year {
-        2026 => Some(29_315_00),
-        2027 => Some(29_579_00),
-        _ => None,
-    }
+    let r = crate::rules::income_tax(year - 2);
+    (r.status == crate::rules::Status::Official).then_some(r.brackets[1].0)
 }
 
 /// SIRET check: 14 digits whose Luhn sum is a multiple of 10 (La Poste's
@@ -755,9 +752,9 @@ pub fn taxable(a: &Activity, revenue: Cents, year: i32) -> (Cents, Cents) {
 /// Madelin ceiling (PER, article 154 bis, self-employed under the real regime): 10 % of
 /// profit up to 8 PASS, plus 15 % of the portion between 1 and 8 PASS;
 /// at least 10 % of the PASS.
-pub fn madelin_ceiling(profit: Cents) -> Cents {
+pub fn madelin_ceiling(profit: Cents, year: i32) -> Cents {
     let p = profit.max(0) as f64;
-    let pass = PASS_CENTS as f64;
+    let pass = crate::rules::pass(year) as f64;
     let base = p.min(8.0 * pass) * 0.10;
     let extra = (p.min(8.0 * pass) - pass).max(0.0) * 0.15;
     c((base + extra).max(pass * 0.10))
@@ -1133,7 +1130,7 @@ pub fn report(
             .filter(|i| i.status(today) == InvoiceStatus::Late)
             .count() as u32;
         let madelin =
-            (!a.regime.is_micro()).then(|| madelin_ceiling(taxable(a, projected, year).1));
+            (!a.regime.is_micro()).then(|| madelin_ceiling(taxable(a, projected, year).1, year));
         let declarations = declarations(a, &inv, today);
 
         let name = a.name.trim();

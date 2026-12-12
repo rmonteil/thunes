@@ -1011,6 +1011,7 @@ pub fn run() {
             declaration::declaration_check,
             declaration::declaration_set_op,
             salary::household_tax_estimate,
+            salary::rules_info,
             salary::set_tax_notice,
             salary::tax_notice_read,
             salary::is_tax_notice,
