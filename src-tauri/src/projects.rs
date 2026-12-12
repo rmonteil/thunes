@@ -30,7 +30,7 @@ pub fn delete_project(state: State<'_, AppState>, id: i64) -> Result<()> {
 
 #[tauri::command(async)]
 pub fn add_to_project(state: State<'_, AppState>, id: i64, amount_cents: i64) -> Result<Project> {
-    state.with_store(|s| s.add_to_project(id, amount_cents))
+    state.with_store(|s| s.add_to_project(id, amount_cents, Local::now().date_naive()))
 }
 
 #[tauri::command(async)]

@@ -459,7 +459,7 @@
   const TRANSMISSION_TABS: { tab: TransmissionTab; label: string }[] = [
     { tab: "ensemble", label: "Vue d'ensemble" },
     { tab: "donations", label: "Donations" },
-    { tab: "assurances", label: "Assurances vie et PER" },
+    { tab: "assurances", label: "Assurance vie, PER, prévoyance" },
   ];
   let pageTitle: HTMLHeadingElement | undefined = $state();
   let lastPage = "";

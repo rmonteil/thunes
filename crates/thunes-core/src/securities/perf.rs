@@ -11,8 +11,20 @@ use crate::finance::xirr;
 use crate::model::Cents;
 use crate::salary::inflation_of;
 
-/// Livret A (and LDDS) rates since 2008, with their effective dates.
+/// Livret A (and LDDS) rates since 1996, with their effective dates. Source:
+/// Banque de France, Webstat series MIR1.M.FR.B.L23FRLA.D.R.A.2230U6.EUR.O
+/// ("Taux du Livret A"), read on 12/12/2026. Before March 1996: 4.5 %.
 pub const LIVRET_A_RATES: &[((i32, u32), f64)] = &[
+    ((1996, 3), 0.0350),
+    ((1998, 6), 0.0300),
+    ((1999, 8), 0.0225),
+    ((2000, 7), 0.0300),
+    ((2003, 8), 0.0225),
+    ((2005, 8), 0.0200),
+    ((2006, 2), 0.0225),
+    ((2006, 8), 0.0275),
+    ((2007, 8), 0.0300),
+    ((2008, 2), 0.0350),
     ((2008, 8), 0.0400),
     ((2009, 2), 0.0250),
     ((2009, 5), 0.0175),
@@ -38,14 +50,14 @@ fn ym(y: i32, m: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, 1).expect("date")
 }
 
-/// Livret A rate in force on a date (4 % before August 2008, order of magnitude).
+/// Livret A rate in force on a date (4.5 % before March 1996).
 pub fn livret_a_rate(d: NaiveDate) -> f64 {
     // Completed by the official-rates feed (rates announced after this release).
     crate::rules::feed::extend_rates(LIVRET_A_RATES, crate::rules::feed::Regulated::LivretA)
         .iter()
         .rev()
         .find(|((y, m), _)| ym(*y, *m) <= d)
-        .map_or(0.04, |(_, r)| *r)
+        .map_or(0.045, |(_, r)| *r)
 }
 
 /// Grows an amount between two dates with a rate that changes in steps.
@@ -367,6 +379,10 @@ mod tests {
         assert_eq!(livret_a_rate(d("2026-01-31")), 0.017);
         assert_eq!(livret_a_rate(d("2026-02-01")), 0.015);
         assert_eq!(livret_a_rate(d("2026-12-05")), 0.017);
+        // Older rates (Banque de France series).
+        assert_eq!(livret_a_rate(d("2004-06-01")), 0.0225);
+        assert_eq!(livret_a_rate(d("2008-03-01")), 0.035);
+        assert_eq!(livret_a_rate(d("1995-01-01")), 0.045);
     }
 
     #[test]

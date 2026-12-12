@@ -926,6 +926,24 @@ pub struct ContractInput<'a> {
     pub valuations: &'a [Valuation],
     /// Subscription date (account record), to spot old contracts.
     pub opened_on: Option<NaiveDate>,
+    /// Death cover (prévoyance) rather than a savings contract: see [`CoverTax`].
+    pub cover: Option<CoverTax>,
+}
+
+/// How a death cover (prévoyance, `crate::death_cover`) is taxed on death.
+///
+/// BOFiP BOI-TCAS-AUT-60 (30/03/2023): group contracts subscribed within a
+/// professional activity (art. 154 bis and 998 1° of the CGI: employer
+/// prévoyance, Madelin) are outside art. 990 I (§ 150). For a non-surrenderable
+/// contract (temporary death insurance), the 990 I base is the annual premium, not
+/// the capital (§ 180).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CoverTax {
+    /// Group contract of a professional activity: no 990 I at all.
+    pub group: bool,
+    /// Annual premium of an individual contract (990 I base, or 757 B base per year
+    /// paid after 70).
+    pub annual_premium_cents: Option<Cents>,
 }
 
 /// "Mes héritiers" (my heirs) and its variants: the share is split among the heirs.
@@ -986,6 +1004,8 @@ pub struct ContractEstimate {
     pub base_757b_cents: Cents,
     /// Social levies due on death on unit-linked gains.
     pub social_levies_cents: Cents,
+    /// Death cover (prévoyance): `account_id` is then minus the cover's id.
+    pub cover: bool,
     /// Receiving rank (the first one with a beneficiary present).
     pub rank_used: Option<u8>,
     /// Nobody can receive: the capital goes into the estate.
@@ -1001,6 +1021,8 @@ pub struct BeneficiaryTotal {
     pub kinship: Kinship,
     pub exempt: bool,
     pub gross_cents: Cents,
+    /// Part of `gross_cents` paid by death covers (prévoyance).
+    pub cover_cents: Cents,
     pub base_990i_cents: Cents,
     pub allowance_990i_cents: Cents,
     pub duties_990i_cents: Cents,
@@ -1197,6 +1219,7 @@ fn estimate_event(
                 name: String,
                 kinship: Kinship,
                 gross: f64,
+                cover: f64,
                 b990: f64,
                 b757: f64,
                 weight_990: f64,
@@ -1213,13 +1236,16 @@ fn estimate_event(
             for c in list {
                 let ct = c.contract;
                 let mut warnings = Vec::new();
-                let (before, after, source) =
+                let (before, after, source) = if c.cover.is_some() {
+                    (0, 0, PremiumsSource::Manual)
+                } else {
                     match (ct.premiums_before_70_cents, ct.premiums_after_70_cents) {
                         (None, None) => {
                             split_premiums(c.valuations, seventy_on, c.value_cents, date)
                         }
                         (b, a) => (b.unwrap_or(0), a.unwrap_or(0), PremiumsSource::Manual),
-                    };
+                    }
+                };
                 if ct.co_insured_id == Some(insured_id) && source == PremiumsSource::Manual {
                     warnings.push(
                         "Versements avant / après 70 ans saisis pour l'autre assuré : ici, c'est l'âge du co-assuré à chaque versement qui compte. Vérifie le partage 990 I / 757 B."
@@ -1266,7 +1292,9 @@ fn estimate_event(
                 };
                 let early = early.min(before);
                 // share of the capital arising from pre-70 premiums
-                let (base990, base757) = if c.kind == AccountKind::Per {
+                let (base990, base757) = if let Some(cov) = c.cover {
+                    cover_bases(cov, age, value)
+                } else if c.kind == AccountKind::Per {
                     match age {
                         Some(a) if a >= 70 => (0, before + after),
                         _ => (value, 0),
@@ -1284,13 +1312,13 @@ fn estimate_event(
                     0
                 };
                 // capital paid outside 990 I / 757 B: gains on post-70 premiums (exempt)
-                if source == PremiumsSource::Estimated && age.is_some_and(|a| a >= 70) {
+                if c.cover.is_none() && source == PremiumsSource::Estimated && age.is_some_and(|a| a >= 70) {
                     warnings.push(
                         "Versements inconnus : tout est supposé versé avant 70 ans. Saisis les primes versées après 70 ans pour une estimation juste."
                             .into(),
                     );
                 }
-                if insured.and_then(|p| p.birth_date).is_none() {
+                if c.cover.is_none() && insured.and_then(|p| p.birth_date).is_none() {
                     warnings.push("Renseigne la date de naissance de l'assuré (cap des 70 ans, valeur de l'usufruit).".into());
                 }
 
@@ -1307,12 +1335,12 @@ fn estimate_event(
                         .any(|b| b.rank == *r && is_present(b))
                 });
                 let mut shares = Vec::new();
-                if ct.beneficiaries.is_empty() {
+                if ct.beneficiaries.is_empty() && c.cover.is_none() {
                     warnings.push(
                         "Aucun bénéficiaire renseigné ici. Sans clause, le capital entre dans la succession et perd l'abattement de 152\u{a0}500\u{a0}€ par bénéficiaire (vérifie la clause par défaut des conditions générales)."
                             .into(),
                     );
-                } else if ranks.len() == 1 {
+                } else if ranks.len() == 1 && c.cover.is_none() {
                     warnings.push(
                         "Un seul rang : ajoute un bénéficiaire « à défaut » (par exemple « mes héritiers ») au cas où le premier décède avant toi."
                             .into(),
@@ -1489,6 +1517,7 @@ fn estimate_event(
                                 name,
                                 kinship,
                                 gross: 0.0,
+                                cover: 0.0,
                                 b990: 0.0,
                                 b757: 0.0,
                                 weight_990: 0.0,
@@ -1498,6 +1527,9 @@ fn estimate_event(
                                 disabled,
                             });
                             e.gross += gross;
+                            if c.cover.is_some() {
+                                e.cover += gross;
+                            }
                             e.b990 += base990 as f64 * f;
                             e.b757 += base757 as f64 * f;
                             e.weight_990 = e.weight_990.max(weight);
@@ -1528,6 +1560,7 @@ fn estimate_event(
                     exempt_1998_cents: exempt_1998,
                     base_757b_cents: base757,
                     social_levies_cents: social,
+                    cover: c.cover.is_some(),
                     rank_used,
                     to_estate,
                     shares,
@@ -1607,6 +1640,7 @@ fn estimate_event(
                         kinship: a.kinship,
                         exempt,
                         gross_cents: gross,
+                        cover_cents: (a.cover.round() as Cents).min(gross),
                         base_990i_cents: b990,
                         allowance_990i_cents: used990,
                         duties_990i_cents: duties990,
@@ -1653,14 +1687,14 @@ fn estimate_event(
             // beneficiary to exhaust their allowance sets the limit
             let base990_total: Cents = estimates
                 .iter()
-                .filter(|e| !e.to_estate)
+                .filter(|e| !e.to_estate && !e.cover)
                 .map(|e| e.base_990i_cents)
                 .sum();
             let tax_free_room = (age.is_some_and(|a| a < 70) && base990_total > 0)
                 .then(|| {
                     totals
                         .iter()
-                        .filter(|t| !t.exempt && t.base_990i_cents > 0)
+                        .filter(|t| !t.exempt && t.base_990i_cents > 0 && t.cover_cents < t.gross_cents)
                         .map(|t| {
                             let share = t.base_990i_cents as f64 / base990_total as f64;
                             (t.allowance_990i_left_cents as f64 / share).round() as Cents
@@ -1736,6 +1770,22 @@ fn estimate_event(
                 hints,
             }
         }
+    }
+}
+
+/// 990 I and 757 B bases of a death cover (see [`CoverTax`]): `(990 I, 757 B)`.
+///
+/// Individual contract: the annual premium falls under 990 I before 70; at 70 or
+/// older, the premiums paid since 70 fall under 757 B (approximated as one annual
+/// premium per year since the 70th birthday). Never more than the capital paid.
+pub fn cover_bases(cov: CoverTax, age: Option<u32>, capital: Cents) -> (Cents, Cents) {
+    if cov.group {
+        return (0, 0);
+    }
+    let premium = cov.annual_premium_cents.unwrap_or(0).max(0);
+    match age {
+        Some(a) if a >= 70 => (0, (premium * i64::from(a - 70 + 1)).min(capital.max(0))),
+        _ => (premium.min(capital.max(0)), 0),
     }
 }
 
@@ -1896,6 +1946,7 @@ mod tests {
             value_cents: value,
             valuations: vals,
             opened_on: None,
+            cover: None,
         }
     }
 

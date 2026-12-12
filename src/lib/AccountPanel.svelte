@@ -5,7 +5,7 @@
   import Seg from "./Seg.svelte";
   import Tabs from "./Tabs.svelte";
   import { frDate } from "./dates";
-  import { api, errorMessage, type Forecast, type Account, type AccountKind, type AccountMeta, type FeeEstimate, type Dismemberment as DM, type Union, type Valuation } from "./api";
+  import { api, errorMessage, type Forecast, type Account, type AccountKind, type AccountMeta, type FeeCost, type FeeEstimate, type Dismemberment as DM, type Union, type Valuation } from "./api";
   import type { AccountHistory, HistoryMovement, HistoryOrigin, ReconcileOverview, ReconcileStatus } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import DocumentList from "./DocumentList.svelte";
@@ -117,6 +117,59 @@
   let fee = $state<FeeEstimate | null>(null);
   const loadFee = () => (showFee ? api.feeEstimate(account.id).then((f) => (fee = f)).catch(() => (fee = null)) : Promise.resolve());
 
+  /** What these fees cost over 10, 20, 30 years (single engine: finance::fee::cost_over_time). */
+  let feeCost = $state<FeeCost | null>(null);
+  const feeRate = $derived(meta.annual_fee ?? fee?.rate ?? null);
+  const feeValue = $derived(Math.max(0, valuations[0]?.value_cents ?? 0));
+  $effect(() => {
+    const rate = feeRate;
+    const value = feeValue;
+    if (!showFee || !rate || rate <= 0 || value <= 0) {
+      feeCost = null;
+      return;
+    }
+    api.feeCost(account.kind, value, rate).then((c) => (feeCost = c)).catch(() => (feeCost = null));
+  });
+  const costAt = (c: FeeCost, y: number) => {
+    const p = c.points.find((x) => x.year === y);
+    return p ? p.without_fees_cents - p.with_fees_cents : 0;
+  };
+  const feeCostOption = $derived.by(() => {
+    if (!feeCost) return {};
+    const c = feeCost;
+    const muted = cssVar("var(--text-muted)");
+    const color = cssVar("var(--series-1)");
+    const bad = cssVar("var(--bad)");
+    return {
+      animation: false,
+      legend: { top: 0, left: 0, textStyle: { color: cssVar("var(--text-secondary)") }, itemWidth: 14, itemHeight: 8 },
+      grid: { left: 8, right: 16, top: 32, bottom: 4, containLabel: true },
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: cssVar("var(--surface-2)"),
+        borderColor: cssVar("var(--border)"),
+        textStyle: { color: cssVar("var(--text-primary)") },
+        formatter: (ps: { dataIndex: number }[]) => {
+          const p = c.points[ps[0]?.dataIndex ?? 0];
+          const row = (l: string, v: number, strong = false) =>
+            `<div style="display:flex;justify-content:space-between;gap:16px"><span style="opacity:.75">${l}</span><span style="${strong ? "font-weight:600" : ""}">${money0(v)}</span></div>`;
+          return `<div style="min-width:220px"><div style="opacity:.7;margin-bottom:6px">Dans ${p.year} an${p.year > 1 ? "s" : ""}</div>${row("Sans frais", p.without_fees_cents)}${row("Avec les frais", p.with_fees_cents)}${row("Coût des frais", p.without_fees_cents - p.with_fees_cents, true)}</div>`;
+        },
+      },
+      xAxis: { type: "category", boundaryGap: false, data: c.points.map((p) => (p.year ? `${p.year} an${p.year > 1 ? "s" : ""}` : "auj.")),
+        axisLabel: { color: muted, interval: 9 }, axisLine: { lineStyle: { color: cssVar("var(--grid)") } }, axisTick: { show: false } },
+      yAxis: { type: "value", axisLabel: { color: muted, formatter: (x: number) => money0(x * 100) }, splitLine: { lineStyle: { color: cssVar("var(--grid)") } } },
+      series: [
+        // Stacked: the shaded band between the two curves is what the fees cost.
+        { name: "Avec les frais", type: "line", stack: "fees", symbol: "none", lineStyle: { width: 2.5, color }, itemStyle: { color },
+          data: c.points.map((p) => p.with_fees_cents / 100) },
+        { name: "Sans frais", type: "line", stack: "fees", symbol: "none", lineStyle: { width: 1.5, type: "dashed", color: muted }, itemStyle: { color: muted },
+          areaStyle: { color: bad, opacity: 0.14 },
+          data: c.points.map((p) => (p.without_fees_cents - p.with_fees_cents) / 100) },
+      ],
+    };
+  });
+
   const pctText = (r: number) => (+(r * 100).toFixed(2)).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
   function setRate(key: "annual_fee" | "interest_rate", text: string) {
     const t = text.trim().replace(/\s|%/g, "").replace(",", ".");
@@ -133,6 +186,7 @@
   const metaSummary = $derived(
     [
       showFee ? (meta.annual_fee != null ? `frais ${pctText(meta.annual_fee)} %/an` : "frais à préciser") : "",
+      feeCost ? `${money0(costAt(feeCost, 20))} en 20 ans` : "",
       showOpened ? (meta.opened_on ? `ouvert le ${frDate(meta.opened_on)}` : "date d'ouverture à préciser") : "",
       showRate && meta.interest_rate != null ? `taux ${pctText(meta.interest_rate)} %` : "",
       showOwn && meta.own_property ? "bien propre" : "",
@@ -867,6 +921,19 @@
         <p class="suggest">Laissé vide : Thunes retient {feeText} %/an ({fee.label}), le même chiffre dans Mes comptes et les projections.</p>
       {/if}
       {#if showOpened && OPENED_HELP[account.kind]}<p class="muted small-note">{OPENED_HELP[account.kind]}</p>{/if}
+      {#if feeCost}
+        {@const c = feeCost}
+        <div class="fee-cost">
+          <h4>Ce que ces frais te coûtent</h4>
+          <p class="small-note">
+            Laissés placés à {pctText(c.gross_return)} %/an avant frais, sans nouveau versement, tes {money0(c.value_cents)} perdent
+            <b>{money0(costAt(c, 10))}</b> en 10 ans, <b>{money0(costAt(c, 20))}</b> en 20 ans et <b>{money0(costAt(c, 30))}</b> en 30 ans
+            à cause de {pctText(c.rate)} %/an de frais, gains perdus compris.
+          </p>
+          <Chart option={feeCostOption} height="180px" />
+          <p class="muted small-note">Rendement avant frais : l'hypothèse par défaut des projections pour ce type de compte. Pour comparer avec tes versements, ouvre <button class="bridge" onclick={() => { go("objectifs", "projections"); onClose(); }}>Projections</button>.</p>
+        </div>
+      {/if}
     </SheetSection>
   {/if}
 
@@ -1089,6 +1156,8 @@
   .add .btn { align-self: flex-end; }
   .gain { font-size: 13px; margin-top: 4px; }
   .small-note { font-size: 12px; margin-top: 4px; }
+  .fee-cost { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .fee-cost h4 { margin: 0; font-size: 13px; }
   .list { flex: none; display: flex; flex-direction: column; gap: 2px; }
   .list-head { display: flex; justify-content: space-between; font-size: 11px; padding: 0 8px 4px; text-transform: uppercase; letter-spacing: 0.04em; }
   .chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-secondary); }

@@ -200,6 +200,16 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     // car, the house down payment noted without a specific account.
     use crate::projects::{Project, ProjectKind};
     let in_months = |m: u32| today.checked_add_months(Months::new(m)).unwrap();
+    let ago = |m: u32| today.checked_sub_months(Months::new(m)).unwrap();
+    // Amounts set aside month after month, so the trajectory has a past.
+    let saved_since = |months: u32, first: i64, step: i64| -> Vec<crate::projects::SavedPoint> {
+        (0..months)
+            .map(|i| crate::projects::SavedPoint {
+                date: ago(months - i),
+                cents: first + step * i as i64,
+            })
+            .collect()
+    };
     s.save_project(
         &Project {
             name: "Voyage au Japon".into(),
@@ -208,6 +218,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             target_date: Some(in_months(10)),
             account_id: Some(ldds.id),
             whole_account: true,
+            created_on: Some(ago(6)),
             ..Default::default()
         },
         today,
@@ -221,6 +232,9 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             account_id: Some(livret_a.id),
             saved_cents: 6_000_00,
             monthly_cents: Some(400_00),
+            created_on: Some(ago(8)),
+            // A slow start: behind the steady path.
+            history: saved_since(8, 3_000_00, 300_00),
             ..Default::default()
         },
         today,
@@ -233,6 +247,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             target_date: Some(in_months(48)),
             account_id: Some(pea.id),
             saved_cents: 10_000_00,
+            created_on: Some(ago(12)),
+            history: saved_since(12, 3_500_00, 550_00),
             ..Default::default()
         },
         today,
@@ -855,6 +871,28 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     clause.uc_share_bp = Some(6_000);
     s.save_life_contract(&clause)?;
     s.set_couple_union(Some(crate::life_insurance::Union::CivilPartnership))?;
+    // employer prévoyance: 300 % of the gross salary (from the payslips) + 100 % per
+    // dependent child, the contract's default clause, an education annuity
+    s.save_death_cover(&crate::death_cover::DeathCover {
+        id: 0,
+        insured_id: me,
+        insurer: "Prévoyance Novalys".into(),
+        kind: crate::death_cover::CoverKind::Group,
+        capital_mode: crate::death_cover::CapitalMode::SalaryShare,
+        capital_cents: None,
+        salary_share_bp: Some(30_000),
+        child_share_bp: Some(10_000),
+        salary_cents: None,
+        dependents: None,
+        annual_premium_cents: None,
+        ends_on: None,
+        spouse_annuity_cents: None,
+        education_annuity_cents: Some(2_400_00),
+        education_until_age: Some(18),
+        notes: "Arrêt de travail : 100 % du salaire net à partir du 91e jour.".into(),
+        reviewed_on: Some(d("2023-09-01")),
+        beneficiaries: vec![],
+    })?;
 
     // Payslips since 2021: annual raises, bonus in March, profit-sharing (intéressement) invested.
     let mut month = d("2021-01-01");

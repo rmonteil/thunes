@@ -9,20 +9,32 @@ use crate::model::AccountKind;
 use crate::projection::pel_rate;
 use crate::securities::perf::livret_a_rate;
 
-/// LEP rates with their effective date. Since August 2010: table of past rates from
-/// service-public.fr (F2367), checked on 06/12/2026; before that, an order of
-/// magnitude good enough for old interest.
+/// LEP rates with their effective date, since 1996. Source: Banque de France,
+/// Webstat series MIR1.M.FR.B.L23FRLP.H.R.A.2250U6.EUR.O ("Taux du LEP"), read
+/// on 12/12/2026. Until 2020 the LEP paid the Livret A rate plus 0.5 point, which
+/// the series follows (service-public.fr F2367 shows 1.50 % from August 2013 and
+/// 1.25 % from August 2014, one step early). Before March 1996: 5.5 %.
 pub const LEP_RATES: &[((i32, u32), f64)] = &[
-    ((2008, 8), 0.0550),
-    ((2009, 2), 0.0400),
-    ((2009, 5), 0.0250),
+    ((1996, 3), 0.0475),
+    ((1999, 8), 0.0400),
+    ((2000, 7), 0.0425),
+    ((2004, 8), 0.0325),
+    ((2005, 8), 0.0300),
+    ((2006, 2), 0.0325),
+    ((2006, 8), 0.0375),
+    ((2007, 8), 0.0400),
+    ((2008, 2), 0.0425),
+    ((2008, 8), 0.0450),
+    ((2009, 2), 0.0300),
+    ((2009, 5), 0.0225),
     ((2009, 8), 0.0175),
     ((2010, 8), 0.0225),
     ((2011, 2), 0.0250),
     ((2011, 8), 0.0275),
     ((2013, 2), 0.0225),
-    ((2013, 8), 0.0150),
-    ((2014, 8), 0.0125),
+    ((2013, 8), 0.0175),
+    ((2014, 8), 0.0150),
+    ((2015, 8), 0.0125),
     ((2020, 2), 0.0100),
     ((2022, 2), 0.0220),
     ((2022, 8), 0.0460),
@@ -67,7 +79,7 @@ fn table(rates: &[((i32, u32), f64)], d: NaiveDate, before: f64) -> f64 {
 pub fn lep_rate(d: NaiveDate) -> f64 {
     // Completed by the official-rates feed (rates announced after this release).
     let rates = crate::rules::feed::extend_rates(LEP_RATES, crate::rules::feed::Regulated::Lep);
-    table(&rates, d, 0.0475)
+    table(&rates, d, 0.055)
 }
 
 /// CEL: two thirds of the Livret A rate, rounded to the quarter point.

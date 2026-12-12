@@ -396,7 +396,7 @@ export const PROPERTY_HELP = {
   frais_dossier: { text: "Frais de dossier de la banque et frais de courtier. Ce sont des coûts du crédit, comptés dans le TAEG.", example: "1 000 € de frais de dossier + 2 000 € de courtier.", where: "Offre de prêt, « frais »." },
   garantie: { text: "Caution (Crédit Logement, CAMCA…) ou hypothèque / privilège de prêteur de deniers. Une partie de la caution peut être restituée à la fin du prêt : saisis ce que tu as payé.", example: "Crédit Logement : 2 400 €.", where: "Offre de prêt ou acte de vente." },
   anticipe: { text: "Somme remboursée en plus des échéances (prime, épargne, vente). Elle s'applique à l'échéance qui suit sa date. Garder la mensualité raccourcit le prêt et économise le plus d'intérêts ; garder la durée baisse la mensualité.", example: "10 000 € le 15/06/2026, indemnités 300 €.", where: "Courrier de la banque confirmant le remboursement anticipé." },
-  ira: { title: "Indemnités de remboursement anticipé (IRA)", text: "Ce que la banque peut facturer quand tu rembourses en avance. La loi les plafonne au plus petit de deux montants : 6 mois d'intérêts sur la somme remboursée, ou 3 % du capital restant dû avant le remboursement. Thunes pré-remplit ce maximum. Elles sont souvent nulles après une vente liée à une mutation, un décès ou une perte d'emploi, et pour un PTZ.", example: "30 000 € remboursés à 3,5 % : 6 mois d'intérêts = 525 €.", where: "Ton offre de prêt (clause « remboursement anticipé ») ou le décompte envoyé par la banque." },
+  ira: { source: "ira", title: "Indemnités de remboursement anticipé (IRA)", text: "Ce que la banque peut facturer quand tu rembourses en avance. La loi les plafonne au plus petit de deux montants : 6 mois d'intérêts sur la somme remboursée, ou 3 % du capital restant dû avant le remboursement. Thunes pré-remplit ce maximum. Elles sont souvent nulles après une vente liée à une mutation, un décès ou une perte d'emploi, et pour un PTZ.", example: "30 000 € remboursés à 3,5 % : 6 mois d'intérêts = 525 €.", where: "Ton offre de prêt (clause « remboursement anticipé ») ou le décompte envoyé par la banque." },
   tableau_banque: { text: "Le tableau d'amortissement de ta banque est la référence : importe-le (PDF ou CSV de ton espace client) et Thunes reprend chaque échéance telle quelle, assurance comprise. Tu vérifies avant d'enregistrer.", where: "Espace client de la banque › Mes crédits › Tableau d'amortissement, ou l'annexe de l'offre de prêt." },
 } satisfies Record<string, HelpEntry>;
 
@@ -525,7 +525,7 @@ export const GLOSSARY = {
   cout_20_ans: { title: "Coût des frais sur 20 ans", text: "Ce que tes frais actuels te coûteraient en 20 ans, rendement perdu compris : chaque euro prélevé ne rapporte plus rien ensuite.", example: "0,6 % de frais sur 50 000 € : environ 7 000 € en 20 ans." },
   reste_a_verser: { source: ["livret_a", "ldds", "pea"], title: "Reste à verser", text: "Ce que tu peux encore verser avant le plafond : 22 950 € pour un Livret A, 12 000 € pour un LDDS, 150 000 € de versements pour un PEA. « plein » : le plafond est atteint, les intérêts peuvent continuer à s'ajouter.", example: "Livret A à 15 000 € : 7 950 € de reste à verser." },
   fgdr: { source: "fgdr", title: "Garantie des dépôts", text: "Si une banque fait faillite, le fonds de garantie des dépôts rembourse jusqu'à 100 000 € par personne et par banque sur les comptes et livrets bancaires. Livret A, LDDS et LEP ont leur propre plafond de 100 000 € en plus. Les titres (PEA, compte-titres) restent à toi : ils sont seulement conservés par la banque.", example: "Deux banques du même groupe comptent parfois comme une seule." },
-  endettement: { source: "hcsf", title: "Taux d'endettement", text: "Tes mensualités de crédit divisées par tes revenus avant impôt. Les banques doivent rester à 35 % au plus (sauf une petite part de leurs prêts), sur 25 ans au plus : c'est la règle du Haut Conseil de stabilité financière.", example: "1 050 € de mensualités pour 3 000 € de revenus : 35 %." },
+  endettement: { source: ["hcsf", "hcsf_cost"], title: "Taux d'endettement", text: "Tes mensualités de crédit, assurance emprunteur comprise, divisées par tes revenus avant impôt. Les banques doivent rester à 35 % au plus (sauf une petite part de leurs prêts), sur 25 ans au plus : c'est la règle du Haut Conseil de stabilité financière.", example: "1 050 € de mensualités pour 3 000 € de revenus : 35 %." },
   fire: { title: "FIRE (indépendance financière)", text: "Le moment où ton patrimoine placé peut couvrir tes dépenses sans travailler, en n'en retirant qu'un petit pourcentage par an (souvent 3,5 à 4 %).", example: "30 000 € de dépenses par an ÷ 4 % = 750 000 € à atteindre." },
   montecarlo: { title: "Simulation Monte-Carlo", text: "Thunes rejoue des milliers d'avenirs possibles avec des bonnes et mauvaises années tirées au hasard, pour montrer une fourchette plutôt qu'un seul chiffre.", example: "« 8 chances sur 10 d'avoir au moins 300 000 € à 60 ans »." },
   demembrement: { source: "demembrement", title: "Démembrement", text: "La propriété est coupée en deux : l'usufruitier utilise le bien ou en touche les revenus, le nu-propriétaire le récupère entièrement au décès de l'usufruitier, sans droits de succession.", example: "Des parents donnent la nue-propriété de leur maison à leurs enfants et continuent d'y vivre (usufruit)." },
@@ -741,6 +741,55 @@ export const GIFT_HELP: Record<string, HelpEntry> = {
 };
 
 /** Transmission › overview: estate, life insurance and gifts together. */
+/** Death covers (prévoyance), Transmission › Assurance vie, PER, prévoyance. */
+export const COVER_HELP: Record<string, HelpEntry> = {
+  what: {
+    title: "La prévoyance",
+    source: "death_cover_tax",
+    text: "Une assurance, pas une épargne : elle ne rapporte rien et on ne peut rien en retirer. Si l'assuré décède, l'assureur verse un capital aux bénéficiaires de la clause, hors succession. Elle couvre aussi souvent l'arrêt de travail et l'invalidité. Celle de ton employeur (contrat collectif) n'est pas soumise au prélèvement de l'assurance vie : le capital arrive sans droits.",
+    example: "Capital de 300 % du salaire brut, salaire de 45 000 € : 135 000 € versés à ton conjoint, sans droits.",
+    where: "Notice d'information remise par ton employeur (ou ton espace en ligne chez l'assureur). Ta part de cotisation figure sur ta fiche de paie, ligne « Prévoyance ».",
+  },
+  kind: {
+    title: "Type de contrat",
+    source: "death_cover_tax",
+    text: "Collectif : souscrit par ton employeur pour les salariés (ou contrat Madelin d'indépendant). Hors prélèvement de l'assurance vie. Individuel : une assurance décès que tu as prise toi-même ; seule la prime de la dernière année compte pour l'abattement de 152 500 € par bénéficiaire, donc en pratique pas de droits non plus.",
+  },
+  capital: {
+    title: "Capital décès",
+    text: "Souvent un pourcentage du salaire brut annuel (le « salaire de référence » du contrat), parfois majoré selon ta situation de famille ou par enfant à charge. Certains contrats le doublent en cas d'accident : Thunes compte le capital de base.",
+    example: "300 % du salaire + 100 % par enfant à charge, 2 enfants, salaire 40 000 € : 500 % × 40 000 € = 200 000 €.",
+    where: "Notice d'information, tableau des garanties, ligne « Décès toutes causes ».",
+  },
+  salary: {
+    title: "Salaire de référence",
+    text: "Le brut des douze derniers mois, en général. Laisse vide : Thunes l'additionne d'après tes bulletins de paie (et l'extrapole s'il en manque).",
+  },
+  dependents: {
+    title: "Enfants à charge",
+    text: "Au sens de ton contrat (la notice dit jusqu'à quel âge, et s'ils doivent étudier). Laisse vide : Thunes compte les enfants mineurs de l'assuré.",
+  },
+  premium: {
+    title: "Prime annuelle",
+    source: "death_cover_tax",
+    text: "Contrat individuel seulement : ce que tu paies par an. C'est elle, et non le capital, qui entre dans le calcul des droits au décès.",
+  },
+  ends: {
+    title: "Fin de la garantie",
+    text: "Un contrat d'employeur s'arrête quand tu quittes l'entreprise (avec parfois un maintien temporaire, la portabilité) ou à la retraite. Indique la date si tu la connais : après, Thunes ne compte plus le capital.",
+  },
+  annuities: {
+    title: "Rentes",
+    text: "En plus du capital, certains contrats versent une rente au conjoint (rente de conjoint) et une rente à chaque enfant jusqu'à un âge donné (rente éducation). Thunes les affiche à part : elles ne sont pas comptées dans ce que chacun reçoit.",
+    where: "Notice d'information, lignes « Rente de conjoint » et « Rente éducation ».",
+  },
+  clause: {
+    title: "Bénéficiaires",
+    text: "Sans désignation de ta part, la clause type du contrat s'applique : le plus souvent ton conjoint ou partenaire de PACS, à défaut tes enfants à parts égales, à défaut tes héritiers (certains contrats ajoutent le concubin ou les parents). Tu peux désigner d'autres bénéficiaires auprès de l'assureur, par écrit.",
+    where: "Notice d'information, article « Bénéficiaires du capital décès ».",
+  },
+};
+
 export const ESTATE_HELP: Record<string, HelpEntry> = {
   horizon: {
     title: "Quand ?",
@@ -795,9 +844,9 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
     text: "Sa part des comptes et biens hors assurance vie, à leur valeur pour les droits : un usufruit ou une nue-propriété est compté selon l'âge du conjoint (barème fiscal).",
   },
   insurance: {
-    source: "assurance_vie",
-    title: "Assurance vie et PER",
-    text: "Le capital versé par les contrats dont il est bénéficiaire, après prélèvements sociaux. Hors succession : la clause bénéficiaire décide, et chaque bénéficiaire a 152 500 € sans droits sur les versements faits avant 70 ans.",
+    source: ["assurance_vie", "death_cover_tax"],
+    title: "Assurance vie, PER et prévoyance",
+    text: "Le capital versé par les contrats dont il est bénéficiaire, après prélèvements sociaux. Hors succession : la clause bénéficiaire décide, et chaque bénéficiaire a 152 500 € sans droits sur les versements faits avant 70 ans. Le capital décès d'une prévoyance d'employeur arrive sans droits.",
   },
   recovered: {
     source: "demembrement",

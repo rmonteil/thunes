@@ -16,7 +16,7 @@ export interface OfficialSource {
 }
 
 /** Date of the last review of the whole table. */
-export const SOURCES_CHECKED_ON = "07/12/2026";
+export const SOURCES_CHECKED_ON = "12/12/2026";
 
 const SP = "service-public.gouv.fr";
 const SPE = "entreprendre.service-public.gouv.fr";
@@ -62,6 +62,11 @@ export const SOURCES = {
     url: "https://www.impots.gouv.fr/international-particulier/questions/je-suis-beneficiaire-dune-assurance-vie-comment-sont-imposees",
   },
   assurance_vie: { label: "Assurance vie : impôt sur les retraits et au décès", site: SP, url: sp("F22414") },
+  death_cover_tax: {
+    label: "Capital décès d'assurance : contrats de groupe d'une activité professionnelle hors prélèvement 990 I (§ 150), contrats non rachetables taxés sur la prime annuelle (§ 180), BOI-TCAS-AUT-60",
+    site: BOFIP,
+    url: "https://bofip.impots.gouv.fr/bofip/1335-PGP.html/identifiant=BOI-TCAS-AUT-60-20230330",
+  },
   per: { label: "PER : plafond de déduction, sortie", site: SP, url: sp("F34982") },
   retirement_age: { label: "Âge de départ et trimestres pour le taux plein", site: SP, url: sp("F35063") },
   agirc_arrco: {
@@ -147,6 +152,27 @@ export const SOURCES = {
     label: "Taux d'effort de 35 % au plus et durée de 25 ans (décision D-HCSF-2021-7, réponse du ministre publiée au JO du 9 janvier 2024)",
     site: "assemblee-nationale.fr",
     url: "https://www.assemblee-nationale.fr/dyn/16/questions/QANR5L16QE13486",
+  },
+  hcsf_cost: {
+    label: "Les mensualités comptées dans les 35 % incluent tout le coût du crédit, assurance emprunteur comprise (coût total au sens de l'article L. 311-1 du Code de la consommation ; réponse du ministre, 16e législature, question 7364)",
+    site: "assemblee-nationale.fr",
+    url: "https://www.assemblee-nationale.fr/dyn/16/questions/QANR5L16QE7364",
+  },
+  ira: {
+    label: "Indemnités de remboursement anticipé d'un crédit immobilier : au plus 6 mois d'intérêts sur la somme remboursée, sans dépasser 3 % du capital restant dû (réponse du ministre, 11e législature, question 2421)",
+    site: "assemblee-nationale.fr",
+    url: "https://questions.assemblee-nationale.fr/q11/11-2421QE.htm",
+  },
+  // Insee statistics
+  insee_wealth: {
+    label: "Patrimoine brut médian des ménages selon l'âge, début 2024 (Insee, enquête Histoire de vie et Patrimoine)",
+    site: "insee.fr",
+    url: "https://www.insee.fr/fr/statistiques/8894780",
+  },
+  insee_salary: {
+    label: "Salaire net médian du secteur privé en équivalent temps plein (Insee, série 010752342 : 26 855 € par an en 2025)",
+    site: "insee.fr",
+    url: "https://www.insee.fr/fr/statistiques/serie/010752342",
   },
   // Foreign currency accounts
   ecb_rates: {

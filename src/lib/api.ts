@@ -739,6 +739,15 @@ export interface Position {
   share_outlook: { by_year: number[]; after_reunion: number; usufructuary_age: number | null } | null;
 }
 
+/** What fees cost over 30 years: the same money with and without them. */
+export interface FeeCost {
+  value_cents: number;
+  rate: number;
+  /** Return before fees: the projections' default for the account type. */
+  gross_return: number;
+  points: { year: number; with_fees_cents: number; without_fees_cents: number }[];
+}
+
 export interface YearPoint {
   year: number;
   nominal: [number, number, number, number, number];
@@ -749,6 +758,17 @@ export interface YearPoint {
   /** What fees cost by that year on the expected path (nominal / today's euros). */
   fees_nominal: number;
   fees_real: number;
+  /** What makes up that year, per wrapper (nominal euros); the horizon matches by_kind. */
+  kinds: KindYear[];
+}
+
+export interface KindYear {
+  kind: AccountKind;
+  median_cents: number;
+  /** Contributions from today to that year. */
+  contributed_cents: number;
+  /** Tax if everything were withdrawn that year. */
+  tax_cents: number;
 }
 
 export interface KindOutcome {
@@ -1803,6 +1823,8 @@ export interface Recipient {
   bare: number;
   matrimonial_cents: number;
   insurance_cents: number;
+  /** Part of insurance_cents paid by death covers (prévoyance). */
+  cover_cents: number;
   recovered_cents: number;
   duties_cents: number;
   net_cents: number;
@@ -1819,6 +1841,8 @@ export interface DeathEvent {
   after_id: number | null;
   succession: SuccessionEstimate | null;
   insurance_cents: number;
+  /** Part of insurance_cents paid by death covers (prévoyance). */
+  cover_cents: number;
   insurance_to_estate_cents: number;
   insurance_deferred_cents: number;
   recipients: Recipient[];
@@ -1904,6 +1928,8 @@ export interface ContractEstimate {
   base_990i_cents: number;
   base_757b_cents: number;
   social_levies_cents: number;
+  /** Death cover (prévoyance): account_id is then minus the cover's id. */
+  cover: boolean;
   rank_used: number | null;
   to_estate: boolean;
   shares: ShareLine[];
@@ -1916,6 +1942,8 @@ export interface BeneficiaryTotal {
   kinship: Kinship;
   exempt: boolean;
   gross_cents: number;
+  /** Part of gross_cents paid by death covers (prévoyance). */
+  cover_cents: number;
   base_990i_cents: number;
   allowance_990i_cents: number;
   duties_990i_cents: number;
@@ -2039,6 +2067,56 @@ export interface InsuredEstimate {
   allowance_757b_used_cents: number;
   tax_free_room_cents: number | null;
   hints: string[];
+}
+
+/** Death cover (prévoyance): capital paid on death, annuities, beneficiary clause. */
+export interface DeathCover {
+  id: number;
+  insured_id: number;
+  insurer: string;
+  kind: "collectif" | "individuel";
+  capital_mode: "salaire" | "montant";
+  capital_cents: number | null;
+  /** Capital as a share of the reference salary, in basis points (30 000 = 300 %). */
+  salary_share_bp: number | null;
+  child_share_bp: number | null;
+  /** Reference annual gross; null = from the payslips. */
+  salary_cents: number | null;
+  /** Dependent children; null = the insured's minor children. */
+  dependents: number | null;
+  annual_premium_cents: number | null;
+  ends_on: string | null;
+  spouse_annuity_cents: number | null;
+  education_annuity_cents: number | null;
+  education_until_age: number | null;
+  notes: string;
+  reviewed_on: string | null;
+  /** Empty: the contract's default clause applies. */
+  beneficiaries: Beneficiary[];
+}
+export interface CoverView {
+  cover: DeathCover;
+  capital: {
+    capital_cents: number;
+    salary_cents: number | null;
+    salary_source: "saisi" | "bulletins" | "bulletins_partiels" | "inconnu";
+    dependents: number;
+    dependents_counted: boolean;
+  };
+  annuities: {
+    spouse_id: number | null;
+    spouse_yearly_cents: number | null;
+    education: { child_id: number; yearly_cents: number; years: number | null; total_cents: number | null }[];
+  };
+  clause: Beneficiary[];
+  default_clause: boolean;
+  active: boolean;
+  warnings: string[];
+}
+export interface DeathCoverReport {
+  covers: CoverView[];
+  /** [person, yearly amount]: employee prévoyance contributions on recent payslips. */
+  provident: [number, number][];
 }
 
 export interface LifeInsuranceReport {
@@ -2441,6 +2519,9 @@ export const api = {
   transmissionReport: () => invoke<TransmissionReport>("transmission_report"),
   lifeInsuranceReport: (absent: number[] = []) => invoke<LifeInsuranceReport>("life_insurance_report", { absent }),
   saveLifeContract: (contract: LifeContract) => invoke<LifeContract>("save_life_contract", { contract }),
+  deathCoverReport: () => invoke<DeathCoverReport>("death_cover_report"),
+  saveDeathCover: (cover: DeathCover) => invoke<number>("save_death_cover", { cover }),
+  deleteDeathCover: (id: number) => invoke<void>("delete_death_cover", { id }),
   coupleUnion: () => invoke<Union | null>("couple_union"),
   setCoupleUnion: (union: Union | null) => invoke<void>("set_couple_union", { union }),
   transmissionOverview: (years = 0) => invoke<TransmissionOverview>("transmission_overview", { years }),
@@ -2682,6 +2763,7 @@ export const api = {
   setAccountMeta: (id: number, meta: AccountMeta) => invoke<void>("set_account_meta", { id, meta }),
   /** Fees used for an account: the same estimate on every screen. */
   feeEstimate: (id: number) => invoke<FeeEstimate>("fee_estimate", { id }),
+  feeCost: (kind: AccountKind, valueCents: number, rate: number) => invoke<FeeCost>("fee_cost", { kind, valueCents, rate }),
   /** Estimated fees for an account being created. */
   typicalFee: (institution: string, kind: AccountKind) => invoke<FeeEstimate>("typical_fee", { institution, kind }),
   deleteCategoryRule: (index: number, pattern: string) => invoke<void>("delete_category_rule", { index, pattern }),
@@ -3266,6 +3348,8 @@ export interface Project {
   period_months?: number;
   /** Recurring expense: standing order that is authoritative (amount, frequency, due date). */
   standing_id?: number | null;
+  /** Amount set aside over time (kept by the app, not edited in the form). */
+  history?: { date: string; cents: number }[];
 }
 export type ProjectState = "atteint" | "a_l_heure" | "en_retard" | "depasse" | "sans_date" | "realise" | "provision" | "suspendue";
 export interface ProjectNote { level: "warning" | "info"; text: string }
@@ -3284,6 +3368,15 @@ export interface ProjectStatus {
   measured_monthly_cents: number | null;
   placement: string;
   notes: ProjectNote[];
+  /** Saved amount over time against the steady path (dated projects not reached yet). */
+  trajectory: ProjectTrajectory | null;
+}
+export interface ProjectTrajectory {
+  start: string;
+  start_cents: number;
+  points: { month: string; saved_cents: number | null; steady_cents: number; planned_cents: number | null }[];
+  /** Today: saved − steady path; > 0 ahead, < 0 behind; null if started this month. */
+  gap_cents: number | null;
 }
 export interface ProjectsSummary {
   projects: ProjectStatus[];

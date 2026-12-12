@@ -242,6 +242,64 @@ pub fn for_account(
     )
 }
 
+/// What fees cost over time on an account, in euros: the same money left to grow
+/// with and without the fees (fees lower the return, as in the projections).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FeeCost {
+    pub value_cents: crate::model::Cents,
+    /// Annual fees used (fraction).
+    pub rate: f64,
+    /// Return before fees: the projections' default assumption for this account type.
+    pub gross_return: f64,
+    /// Year 0 (today) to `years`.
+    pub points: Vec<FeeCostPoint>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct FeeCostPoint {
+    pub year: u32,
+    pub with_fees_cents: crate::model::Cents,
+    pub without_fees_cents: crate::model::Cents,
+}
+
+impl FeeCost {
+    /// What the fees have cost by that year, lost gains included.
+    pub fn cost_at(&self, year: u32) -> crate::model::Cents {
+        self.points
+            .iter()
+            .find(|p| p.year == year)
+            .map(|p| p.without_fees_cents - p.with_fees_cents)
+            .unwrap_or(0)
+    }
+}
+
+/// Cost of `rate` fees on `value_cents` left invested for `years` years with no
+/// new deposit, at the projections' default return for `kind`.
+pub fn cost_over_time(
+    kind: AccountKind,
+    value_cents: crate::model::Cents,
+    rate: f64,
+    years: u32,
+) -> FeeCost {
+    let gross = crate::projection::default_assumption(kind).annual_return;
+    let value = value_cents.max(0) as f64;
+    let net = (gross - rate).max(-0.99);
+    let points = (0..=years)
+        .map(|y| FeeCostPoint {
+            year: y,
+            with_fees_cents: (value * (1.0 + net).powi(y as i32)).round() as crate::model::Cents,
+            without_fees_cents: (value * (1.0 + gross).powi(y as i32)).round()
+                as crate::model::Cents,
+        })
+        .collect();
+    FeeCost {
+        value_cents: value_cents.max(0),
+        rate,
+        gross_return: gross,
+        points,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,5 +333,26 @@ mod tests {
         assert_eq!(pct(0.0018), "0,18 %");
         assert_eq!(pct(0.002), "0,2 %");
         assert_eq!(pct(0.0075), "0,75 %");
+    }
+
+    #[test]
+    fn fees_cost_grows_with_time() {
+        // 10,000 € on a PEA at 7 % before fees, 0.5 % of fees a year.
+        let c = cost_over_time(AccountKind::Pea, 10_000_00, 0.005, 30);
+        assert_eq!(c.points.len(), 31);
+        assert_eq!(c.cost_at(0), 0);
+        // 10,000 × (1.07^10 − 1.065^10) ≈ 900 €.
+        assert!(
+            (895_00..905_00).contains(&c.cost_at(10)),
+            "{}",
+            c.cost_at(10)
+        );
+        assert!(c.cost_at(20) > 2 * c.cost_at(10));
+        assert!(c.cost_at(30) > c.cost_at(20));
+        // No fees, no cost.
+        assert_eq!(
+            cost_over_time(AccountKind::Pea, 10_000_00, 0.0, 30).cost_at(30),
+            0
+        );
     }
 }
