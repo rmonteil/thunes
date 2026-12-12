@@ -632,7 +632,7 @@ export const SUCCESSION_HELP: Record<string, HelpEntry> = {
   main_home: {
     source: "inheritance_calculation",
     title: "Abattement de 20 % sur la résidence principale",
-    text: "Si le conjoint, le partenaire de PACS ou un enfant mineur vit encore dans la résidence principale au décès, sa valeur est réduite de 20 % pour le calcul des droits.",
+    text: "Si le conjoint, le partenaire de PACS, un enfant mineur ou un enfant majeur protégé vit encore dans la résidence principale au décès, sa valeur est réduite de 20 % pour le calcul des droits.",
     example: "Part de 250 000 € de la résidence principale : 200 000 € retenus.",
   },
   debts: {
@@ -672,9 +672,15 @@ export const GIFT_HELP: Record<string, HelpEntry> = {
   housing: {
     source: "gift_exemptions",
     title: "Le don pour un logement neuf ou des travaux",
-    text: "Jusqu'à 100 000 € de plus par donateur (300 000 € au plus pour un même bénéficiaire), en argent versé jusqu'au 31/12/2026. Le bénéficiaire doit s'en servir dans les 6 mois pour acheter un logement neuf ou sur plan, ou pour des travaux de rénovation énergétique de sa résidence principale éligibles à MaPrimeRénov'. Le logement doit rester sa résidence principale (ou être loué comme telle) 5 ans. Pas de condition d'âge. Non prolongé à ce jour.",
+    text: "Jusqu'à 100 000 € de plus par donateur (300 000 € au plus pour un même bénéficiaire), en argent versé jusqu'au 31/12/2026. Le bénéficiaire doit s'en servir dans les 6 mois pour acheter un logement neuf ou sur plan, ou pour des travaux de rénovation énergétique de sa résidence principale éligibles à MaPrimeRénov'. Le logement doit rester sa résidence principale (ou être loué comme telle) 5 ans. Pas de condition d'âge. Vérifié le 11/12/2026 : aucune prolongation votée au-delà du 31/12/2026.",
     example: "Tes deux parents peuvent chacun donner 100 000 € à ton fils pour son appartement neuf, sans droits, en plus de leurs abattements.",
     where: "Formulaire papier de don manuel, à envoyer en double au service des impôts chargé de l'enregistrement.",
+  },
+  amount: {
+    source: "gift_tax",
+    title: "Montant du don",
+    text: "La valeur de ce qui est donné, le jour du don. Pour une nue-propriété, la valeur de la pleine propriété réduite selon l'âge du donateur (barème fiscal) : saisis-la dans « Enregistrer une donation », qui fait le calcul.",
+    example: "Virement de 50 000 € à ta fille : 50 000 €.",
   },
   recalled: {
     source: "gift_tax",
@@ -687,14 +693,14 @@ export const GIFT_HELP: Record<string, HelpEntry> = {
 export const ESTATE_HELP: Record<string, HelpEntry> = {
   union: {
     source: "marriage_contract",
-    title: "Votre régime",
-    text: "Il dit ce qui entre dans la succession. Sans contrat : la moitié de ce que vous avez acheté pendant le mariage, plus ce qui est à la personne seule (reçu par donation ou héritage). Séparation de biens ou participation : sa part seulement. Communauté universelle : la moitié de tout. Avec attribution intégrale : rien au premier décès, tout va au survivant.",
+    title: "Ton régime",
+    text: "Il dit ce qui entre dans la succession. Sans contrat : la moitié de ce que vous avez acheté pendant le mariage, plus ce qui est à la personne seule (possédé avant le mariage, reçu par donation ou héritage). Séparation de biens ou participation : sa part seulement. Communauté universelle : la moitié de tout. Avec attribution intégrale : rien au premier décès, tout va au survivant.",
     example: "Mariés sans contrat, maison achetée ensemble 400 000 € : 200 000 € dans la succession du premier.",
   },
   provision_married: {
     source: "last_survivor_gift",
     title: "Donation au dernier vivant",
-    text: "Un acte chez le notaire qui augmente la part du conjoint. Avec des enfants, il peut alors choisir la quotité disponible en pleine propriété, 1/4 en pleine propriété et 3/4 en usufruit, ou l'usufruit de tout. Sans enfant, il peut recevoir tout. Thunes suppose que vous l'avez fait l'un pour l'autre.",
+    text: "Un acte chez le notaire qui augmente la part du conjoint. Avec des enfants, il peut alors choisir la quotité disponible en pleine propriété, 1/4 en pleine propriété et 3/4 en usufruit, ou l'usufruit de tout. Sans enfant, il peut recevoir tout. Coche la case si vous l'avez fait l'un pour l'autre.",
   },
   provision_will: {
     source: "heirs_with_children",
@@ -704,12 +710,17 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   option: {
     source: ["heirs_with_children", "demembrement"],
     title: "Le choix du conjoint",
-    text: "Avec des enfants communs, le conjoint marié choisit au décès. Sans réponse de sa part dans les 3 mois après qu'un héritier le lui a demandé, c'est l'usufruit de tout. L'usufruit vaut d'autant moins qu'il est âgé (barème fiscal) : les enfants paient des droits sur la nue-propriété, puis récupèrent tout à son décès sans droits. Le quart en pleine propriété, lui, est taxé une seconde fois au décès du conjoint.",
+    text: "Avec des enfants communs, le conjoint marié choisit au décès. Sans réponse de sa part dans les 3 mois après qu'un héritier le lui a demandé, c'est l'usufruit de tout. L'usufruit vaut d'autant moins qu'il est âgé (barème fiscal) : les enfants paient des droits sur la nue-propriété, puis récupèrent tout à son décès sans droits. Le quart en pleine propriété n'est pas taxé au premier décès (le conjoint est exonéré), mais il l'est au second, quand les enfants en héritent.",
     example: "Conjoint de 65 ans, usufruit de tout : les enfants sont taxés sur 60 % de l'héritage aujourd'hui, et sur rien de plus au second décès.",
   },
   recipients: {
     title: "Ce que chacun reçoit",
     text: "Tout ce qui passe à une personne à ce décès : sa part de l'héritage, ce que le contrat de mariage attribue au conjoint, les assurances vie et PER dont elle est bénéficiaire. Les donations déjà faites sont rappelées à part : elles ont été reçues du vivant de la personne.",
+  },
+  keeps: {
+    source: "marriage_contract",
+    title: "Garde déjà",
+    text: "Ce qui appartient déjà au survivant et n'entre pas dans la succession : sa moitié des biens communs ou achetés à deux, et ses propres comptes. Ce n'est pas un héritage : pas de droits.",
   },
   gifts: {
     title: "Déjà reçu en donation",
@@ -733,6 +744,25 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   second: {
     title: "Après les deux décès",
     text: "Le plus âgé est supposé décéder le premier, puis l'autre aujourd'hui aussi, aux valeurs d'aujourd'hui. Le survivant transmet ses propres biens, plus ce qu'il a reçu en pleine propriété et en assurance vie au premier décès. C'est la vue qui permet de comparer les choix : un abattement de 100 000 € par enfant et par parent, deux fois.",
+  },
+  own_property: {
+    source: "marriage_contract",
+    title: "Bien propre",
+    text: "Mariés sans contrat, ce que tu possédais avant le mariage, ou ce que tu as reçu par donation ou héritage, reste à toi seul : il entre en entier dans ta succession, sans moitié pour ton conjoint. Les biens immobiliers reçus en donation ou en héritage sont déjà comptés ainsi.",
+  },
+  housing_right: {
+    source: "survivor_housing",
+    title: "Le droit de rester dans le logement",
+    text: "Le conjoint marié peut rester dans la résidence principale au moins un an, et toute sa vie s'il le demande aux autres héritiers dans l'année. Le partenaire de PACS a un an, sauf testament contraire. Le concubin n'a aucun droit sans testament. Thunes ne le chiffre pas à part : il s'ajoute à ce que chacun reçoit.",
+  },
+  step_children: {
+    source: "heirs_with_children",
+    title: "Un enfant d'une autre union",
+    text: "S'il y a un enfant qui n'est pas celui des deux, le conjoint marié n'a plus le choix de l'usufruit : il reçoit 1/4 en pleine propriété. Une donation au dernier vivant peut lui donner plus, mais cet enfant garde des recours sur sa réserve : fais-toi conseiller par un notaire.",
+  },
+  limits: {
+    title: "Ce que Thunes ne calcule pas",
+    text: "La créance de participation aux acquêts, les récompenses entre la communauté et chaque époux, le rappel fiscal des donations dans le partage civil, les legs particuliers d'un testament et les dettes autres que les crédits. Les valeurs sont celles d'aujourd'hui. Pour une décision, fais valider le chiffrage par un notaire.",
   },
   matrimonial: {
     source: "marriage_contract",
@@ -1202,6 +1232,21 @@ export const RULE_HELP = {
 
 /** Famille › Mon foyer: the household and relatives outside it. */
 export const PEOPLE_HELP = {
+  parentage: {
+    source: "heirs_with_children",
+    title: "De qui est cet enfant",
+    text: "Un enfant d'une autre union n'hérite que de son parent, et les dons de son beau-parent sont taxés à 60 %. Au décès, le conjoint marié n'a plus le choix de l'usufruit de tout : il reçoit 1/4 en pleine propriété.",
+  },
+  disabled: {
+    source: ["inheritance_tax", "gift_tax"],
+    title: "Personne handicapée",
+    text: "Une personne qui ne peut pas travailler normalement à cause d'une infirmité (ou, mineure, suivre une formation normale) a 159 325 € de plus sans droits, sur les donations comme sur un héritage. Ils s'ajoutent à l'abattement de son lien de parenté.",
+  },
+  sibling_exempt: {
+    source: "inheritance_tax",
+    title: "Frère ou sœur exonéré",
+    text: "Pas de droits sur l'héritage de son frère ou de sa sœur s'il réunit les trois conditions au décès : célibataire, veuf, divorcé ou séparé ; plus de 50 ans ou une infirmité qui l'empêche de travailler ; domicilié avec le défunt pendant les 5 ans avant le décès.",
+  },
   household: {
     title: "Ton foyer",
     text: "Les personnes dont le patrimoine s'additionne au tien : toi, ton conjoint, tes enfants qui vivent avec toi. « Foyer », en haut de chaque écran, montre leur total ; un clic sur une personne montre sa part seule.",
@@ -1214,7 +1259,7 @@ export const PEOPLE_HELP = {
     example: "Ta mère, usufruitière de l'appartement dont tu as la nue-propriété : elle reste hors foyer, sa part n'est pas comptée dans ton patrimoine.",
     where: "Tu peux quand même la regarder seule avec le filtre en haut de l'écran.",
   },
-};
+} satisfies Record<string, HelpEntry>;
 
 /** Transactions (Budget › Opérations): missing statements, filters, splitting, tags. */
 export const OPS_HELP = {

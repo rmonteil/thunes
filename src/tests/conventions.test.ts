@@ -25,6 +25,11 @@ describe("UI conventions", () => {
     expect(badRole).toEqual([]);
   });
 
+  it("a draft's title shows no amount: it is read in « À faire » and in toasts, also in discreet mode", () => {
+    const bad = files.filter((f) => /title: \(\) =>[^\n]*€/.test(read(f)));
+    expect(bad).toEqual([]);
+  });
+
   it("no native date input: DateField shows dd/mm/yyyy whatever the system language", () => {
     const bad = files.filter((f) => /type="date"/.test(read(f)));
     expect(bad).toEqual([]);

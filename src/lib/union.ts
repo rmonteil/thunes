@@ -27,7 +27,7 @@ export const UNION_SHORT: Record<Union, string> = {
 /** What the status changes, under the list (one or two sentences). */
 export const UNION_HELP: Record<Union | "", string> = {
   marie_communaute:
-    "Le régime de tous ceux qui se marient sans contrat. Ce que vous achetez pendant le mariage est à vous deux, moitié chacun ; ce que l'un reçoit par donation ou héritage reste à lui. Le conjoint hérite sans droits et choisit entre l'usufruit de tout et 1/4 en pleine propriété.",
+    "Le régime de tous ceux qui se marient sans contrat. Ce que vous achetez pendant le mariage est à vous deux, moitié chacun ; ce que l'un possédait avant le mariage ou reçoit par donation ou héritage reste à lui (coche « Bien propre » sur la fiche du compte). Le conjoint hérite sans droits et choisit entre l'usufruit de tout et 1/4 en pleine propriété.",
   marie_separation:
     "Chacun garde ses biens : seule la part de celui qui décède entre dans sa succession. Le conjoint hérite sans droits.",
   marie_participation:

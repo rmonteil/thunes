@@ -12,7 +12,7 @@ use crate::people::{
 use crate::transmission::{self, Donation, DonationKind, GiftDeed, GiftLine, Kinship};
 
 const PERSON_SELECT: &str =
-    "SELECT id, name, relation, birth_date, color, in_household, archived, death_date FROM persons";
+    "SELECT id, name, relation, birth_date, color, in_household, archived, death_date, parentage, disabled, sibling_exempt FROM persons";
 
 fn person_from_row(r: &Row<'_>) -> rusqlite::Result<Person> {
     let relation: String = r.get(2)?;
@@ -29,6 +29,9 @@ fn person_from_row(r: &Row<'_>) -> rusqlite::Result<Person> {
             .get::<_, Option<String>>(7)?
             .map(|d| parse_date(7, &d))
             .transpose()?,
+        parentage: crate::people::Parentage::parse(r.get::<_, Option<String>>(8)?.as_deref()),
+        disabled: r.get(9)?,
+        sibling_exempt: r.get(10)?,
     })
 }
 
@@ -140,8 +143,8 @@ impl Store {
             return Err(Error::Invalid("il ne peut y avoir qu'un « Moi »".into()));
         }
         self.conn.execute(
-            "INSERT INTO persons (name, relation, birth_date, color, in_household, archived, death_date, sort_order)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM persons))",
+            "INSERT INTO persons (name, relation, birth_date, color, in_household, archived, death_date, parentage, disabled, sibling_exempt, sort_order)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM persons))",
             params![
                 name,
                 new.relation.as_str(),
@@ -149,7 +152,10 @@ impl Store {
                 color,
                 new.in_household,
                 new.archived,
-                new.death_date.map(|d| d.to_string())
+                new.death_date.map(|d| d.to_string()),
+                new.parentage.as_str(),
+                new.disabled,
+                new.sibling_exempt
             ],
         )?;
         self.get_person(self.conn.last_insert_rowid())
@@ -165,7 +171,8 @@ impl Store {
         }
         self.conn.execute(
             "UPDATE persons SET name = ?2, relation = ?3, birth_date = ?4, color = ?5,
-                in_household = ?6, archived = ?7, death_date = ?8 WHERE id = ?1",
+                in_household = ?6, archived = ?7, death_date = ?8, parentage = ?9, disabled = ?10,
+                sibling_exempt = ?11 WHERE id = ?1",
             params![
                 id,
                 name,
@@ -178,7 +185,10 @@ impl Store {
                     None
                 } else {
                     new.death_date.map(|d| d.to_string())
-                }
+                },
+                new.parentage.as_str(),
+                new.disabled,
+                new.sibling_exempt
             ],
         )?;
         self.get_person(id)
@@ -535,6 +545,9 @@ mod tests {
             in_household: true,
             archived: false,
             death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
         }
     }
 

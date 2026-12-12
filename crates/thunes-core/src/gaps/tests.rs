@@ -39,6 +39,9 @@ fn person(id: i64, relation: Relation, birth: Option<&str>) -> Person {
         in_household: true,
         archived: false,
         death_date: None,
+        parentage: Default::default(),
+        disabled: false,
+        sibling_exempt: false,
     }
 }
 

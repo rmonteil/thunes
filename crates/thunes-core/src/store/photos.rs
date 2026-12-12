@@ -214,6 +214,9 @@ mod tests {
                 in_household: true,
                 archived: false,
                 death_date: None,
+                parentage: Default::default(),
+                disabled: false,
+                sibling_exempt: false,
             })
             .unwrap();
         assert!(s.person_photos().unwrap().is_empty());

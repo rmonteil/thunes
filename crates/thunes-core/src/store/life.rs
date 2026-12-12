@@ -308,6 +308,10 @@ impl Store {
             .filter(|p| matches!(p.relation, Relation::Me | Relation::Spouse))
             .map(|p| p.id)
             .collect();
+        // a spouse already dead (simulated): the community was dissolved on their death;
+        // the survivor still owns their half, but nothing goes by the marriage contract
+        let couple_alive = !couple.iter().any(|id| absent.contains(id));
+        let meta = self.finance_profile()?.accounts;
         let ownership = self.ownership()?;
         let dashboard = self.dashboard(&Scope::default(), date)?;
         let properties = self.list_properties()?;
@@ -336,7 +340,8 @@ impl Store {
             // half goes to the survivor through the marriage contract, outside the estate.
             let community =
                 union.is_some_and(Union::community) && couple.contains(&id) && couple.len() == 2;
-            let full_attribution = community && union == Some(Union::MarriedUniversalFull);
+            let full_attribution =
+                community && couple_alive && union == Some(Union::MarriedUniversalFull);
             let mut e = Estate {
                 heirs: devolution
                     .heirs
@@ -355,8 +360,11 @@ impl Store {
                 let us_rate = ownership.usufruct_rate_of(a.account.id, persons, date);
                 let owners = ownership.owners_of(a.account.id);
                 let property = properties.iter().find(|pr| pr.account_id == a.account.id);
+                // legal community: own assets (received by gift or inheritance, held
+                // before the marriage) are not shared
                 let own_property = union == Some(Union::MarriedCommunity)
-                    && property.is_some_and(|pr| pr.acquisition != Acquisition::Purchase);
+                    && (property.is_some_and(|pr| pr.acquisition != Acquisition::Purchase)
+                        || meta.get(&a.account.id).is_some_and(|m| m.own_property));
                 let pooled = community && !own_property;
                 let mut factor = 0.0;
                 if pooled {
@@ -369,7 +377,15 @@ impl Store {
                         .sum();
                     let half = f64::from(common) / f64::from(crate::people::FULL_SHARE) / 2.0;
                     if full_attribution {
-                        e.matrimonial_cents += (a.full_value_cents as f64 * half).round() as Cents;
+                        let c = (a.full_value_cents as f64 * half).round() as Cents;
+                        e.matrimonial_cents += c;
+                        e.lines.push(life_insurance::EstateLine {
+                            account_id: a.account.id,
+                            name: a.account.name.clone(),
+                            cents: c,
+                            factor: half,
+                            matrimonial: true,
+                        });
                     } else {
                         factor += half;
                     }
@@ -390,6 +406,7 @@ impl Store {
                 if factor <= 0.0 {
                     continue;
                 }
+                let before = e.gross_cents - e.debts_cents;
                 match property {
                     Some(pr) => {
                         // `full_value_cents` is net of the loan: go back to the gross asset, then
@@ -435,6 +452,13 @@ impl Store {
                     }
                     None => e.gross_cents += (a.full_value_cents as f64 * factor).round() as Cents,
                 }
+                e.lines.push(life_insurance::EstateLine {
+                    account_id: a.account.id,
+                    name: a.account.name.clone(),
+                    cents: e.gross_cents - e.debts_cents - before,
+                    factor,
+                    matrimonial: false,
+                });
             }
             let net = e.gross_cents - e.main_home_allowance_cents - e.debts_cents;
             e.funeral_cents = net.clamp(0, life_insurance::FUNERAL_ALLOWANCE_CENTS);
@@ -533,6 +557,9 @@ mod tests {
                 in_household: true,
                 archived: false,
                 death_date: None,
+                parentage: Default::default(),
+                disabled: false,
+                sibling_exempt: false,
             })
             .unwrap();
         let av = s
@@ -602,6 +629,9 @@ mod tests {
             in_household: true,
             archived: false,
             death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
         })
         .unwrap();
         s.set_couple_union(Some(Union::MarriedCommunity)).unwrap();
@@ -635,6 +665,9 @@ mod tests {
             in_household: true,
             archived: false,
             death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
         };
         let spouse = s.create_person(&person("Léa", Relation::Spouse)).unwrap();
         let k1 = s.create_person(&person("Emma", Relation::Child)).unwrap();

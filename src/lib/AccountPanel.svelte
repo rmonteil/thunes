@@ -5,7 +5,7 @@
   import Seg from "./Seg.svelte";
   import Tabs from "./Tabs.svelte";
   import { frDate } from "./dates";
-  import { api, errorMessage, type Forecast, type Account, type AccountKind, type AccountMeta, type FeeEstimate, type Dismemberment as DM, type Valuation } from "./api";
+  import { api, errorMessage, type Forecast, type Account, type AccountKind, type AccountMeta, type FeeEstimate, type Dismemberment as DM, type Union, type Valuation } from "./api";
   import type { AccountHistory, HistoryMovement, HistoryOrigin, ReconcileOverview, ReconcileStatus } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import DocumentList from "./DocumentList.svelte";
@@ -17,7 +17,7 @@
   import Chart from "./Chart.svelte";
   import { cssVar } from "./theme.svelte";
   import Help from "./Help.svelte";
-  import { FORECAST_HELP, RECONCILE_HELP } from "./help";
+  import { ESTATE_HELP, FORECAST_HELP, RECONCILE_HELP } from "./help";
   import { checkDeposit, checkFee, checkInvestedTrend, checkValuation, largestDeposit } from "./checks";
   import { cumulatePreview, firstDrop, investedAt, investedNeighbours, isEstimated } from "./valuations";
   import { go, nav as navState, openCrypto, openImport, openLifeClause, openOperations } from "./nav.svelte";
@@ -109,6 +109,10 @@
   /** Savings accounts (livrets) whose rate is not set by the State: it is used to compute interest (Revenus et impôt › Revenus du patrimoine). */
   const RATE_KINDS: AccountKind[] = ["autre_livret", "livret_jeune", "pel"];
   const showRate = $derived(RATE_KINDS.includes(account.kind));
+  /** Married under the legal community regime: an account can be the spouse's own property (owned before the marriage, received by gift or inheritance). */
+  let coupleUnion = $state<Union | null>(null);
+  const showOwn = $derived(coupleUnion === "marie_communaute" && !isDebt(account.kind));
+  const showMeta = $derived(showFee || showOpened || showRate || showOwn);
   /** Fees used by the engine (the single estimate, the same as in Mes comptes). */
   let fee = $state<FeeEstimate | null>(null);
   const loadFee = () => (showFee ? api.feeEstimate(account.id).then((f) => (fee = f)).catch(() => (fee = null)) : Promise.resolve());
@@ -131,6 +135,7 @@
       showFee ? (meta.annual_fee != null ? `frais ${pctText(meta.annual_fee)} %/an` : "frais à préciser") : "",
       showOpened ? (meta.opened_on ? `ouvert le ${frDate(meta.opened_on)}` : "date d'ouverture à préciser") : "",
       showRate && meta.interest_rate != null ? `taux ${pctText(meta.interest_rate)} %` : "",
+      showOwn && meta.own_property ? "bien propre" : "",
     ]
       .filter(Boolean)
       .join(" · "),
@@ -203,7 +208,8 @@
     loadReco();
     hasDonation = dm ? (await api.transmissionReport()).donations.some((d) => d.account_id === account.id) : true;
     if (!resetInputs) return;
-    if (showFee || showOpened || showRate) meta = await api.accountMeta(account.id);
+    coupleUnion = await api.coupleUnion().catch(() => null);
+    if (showMeta) meta = await api.accountMeta(account.id);
     loadFee();
     investedTouched = false;
     prefillInvested();
@@ -820,7 +826,7 @@
     </SheetSection>
   {/if}
 
-  {#if showFee || showOpened || showRate}
+  {#if showMeta}
     <SheetSection title="Caractéristiques" id="meta" collapsible bind:open={metaOpen} summary={metaSummary}>
       <div class="add-grid">
         {#if showFee}
@@ -848,6 +854,14 @@
           </label>
         {/if}
       </div>
+      {#if showOwn}
+        <label class="check">
+          <input type="checkbox" data-field="own_property" checked={!!meta.own_property}
+            onchange={(e) => { meta.own_property = e.currentTarget.checked; saveMeta(); }} />
+          Bien propre (déjà à toi avant le mariage, ou reçu par donation ou héritage)
+          <Help entry={ESTATE_HELP.own_property} />
+        </label>
+      {/if}
       {#each feeChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}
       {#if showFee && meta.annual_fee == null && fee && feeText}
         <p class="suggest">Laissé vide : Thunes retient {feeText} %/an ({fee.label}), le même chiffre dans Mes comptes et les projections.</p>

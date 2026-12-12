@@ -376,6 +376,22 @@ pub struct Estate {
     /// Who inherits what, by right (full ownership, usufruct, bare ownership).
     #[serde(default)]
     pub devolution: Option<crate::succession::Devolution>,
+    /// Account by account: the deceased's share, net of the debt it carries.
+    #[serde(default)]
+    pub lines: Vec<EstateLine>,
+}
+
+/// One account or asset in an estate.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct EstateLine {
+    pub account_id: i64,
+    pub name: String,
+    /// Share of the value counted in the estate (after the debt it carries).
+    pub cents: Cents,
+    /// Fraction of the account counted (half of a common asset, an own share…).
+    pub factor: f64,
+    /// Goes to the survivor through the marriage contract instead.
+    pub matrimonial: bool,
 }
 
 /// Flat funeral expense deduction allowed without receipts (art. 775 of the CGI).
@@ -429,14 +445,31 @@ pub fn succession_duties(
         .filter_map(|(id, f)| {
             let p = persons.iter().find(|p| p.id == *id)?;
             let share = (estate.value_cents.max(0) as f64 * f).round() as Cents;
-            let kinship = effective_kinship(kinship_between(deceased, p), union);
-            let exempt = kinship == Kinship::Spouse;
+            let rights = estate
+                .devolution
+                .as_ref()
+                .and_then(|d| d.heirs.iter().find(|h| h.person_id == *id));
+            let represents = rights.and_then(|r| r.represents);
+            // a grandchild representing their parent: direct line, the parent's
+            // allowance shared among the grandchildren (art. 779 I)
+            let kinship = if represents.is_some() {
+                Kinship::DirectLine
+            } else {
+                effective_kinship(kinship_between(deceased, p), union)
+            };
+            // spouse or PACS partner; brother or sister meeting art. 796-0 ter
+            let exempt = kinship == Kinship::Spouse
+                || (kinship == Kinship::Sibling
+                    && p.sibling_exempt
+                    && deceased.relation == Relation::Me);
             let pair: Vec<&Donation> = donations
                 .iter()
                 .filter(|d| d.donor_id == deceased.id && d.donee_id == *id)
                 .collect();
             let recalled = recall(&pair, persons, date).taxable;
-            let allowance = succession_allowance(kinship);
+            let allowance = represents.map_or(succession_allowance(kinship), |(_, n)| {
+                succession_allowance(kinship) / Cents::from(n.max(1))
+            }) + if p.disabled { DISABLED_ALLOWANCE } else { 0 };
             let duties = if exempt {
                 0
             } else {
@@ -444,10 +477,6 @@ pub fn succession_duties(
                 kinship.duties_cents(before + (share - (allowance - recalled).max(0)).max(0))
                     - kinship.duties_cents(before)
             };
-            let rights = estate
-                .devolution
-                .as_ref()
-                .and_then(|d| d.heirs.iter().find(|h| h.person_id == *id));
             Some(HeirDuty {
                 person_id: *id,
                 name: p.name.clone(),
@@ -508,7 +537,7 @@ pub fn effective_kinship(k: Kinship, union: Option<Union>) -> Kinship {
 /// Tax kinship between the insured and a beneficiary, derived from the relations
 /// (all defined relative to "Moi" (me)).
 pub fn kinship_between(insured: &Person, b: &Person) -> Kinship {
-    crate::transmission::kinship_from_relations(insured.relation, b.relation)
+    crate::transmission::kinship_of(insured, b)
 }
 
 /// Inheritance allowance (art. 779 and 788), which differs from gifts for
@@ -1108,7 +1137,11 @@ fn estimate_event(
                                 kinship,
                                 1.0,
                                 exempt,
-                                b.disabled,
+                                // ticked on the clause, or on the person's sheet
+                                b.disabled
+                                    || b.person_id.is_some_and(|id| {
+                                        persons.iter().any(|p| p.id == id && p.disabled)
+                                    }),
                             )]
                         };
                         for (key, name, kinship, part, exempt, disabled) in targets {
@@ -1475,6 +1508,9 @@ mod tests {
             in_household: true,
             archived: false,
             death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
         }
     }
 

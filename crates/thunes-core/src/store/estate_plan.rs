@@ -42,6 +42,13 @@ pub struct Recipient {
     /// Received on this death, net of duties (gifts excluded).
     pub net_cents: Cents,
     pub exempt: bool,
+    /// The surviving spouse or partner: what was already theirs and stays so (their
+    /// half of the common assets, their own accounts), net of debts. Not received.
+    pub keeps_cents: Cents,
+    /// Usufructuary: the value of the assets they get the use of (not their taxable value).
+    pub usufruct_base_cents: Cents,
+    /// Grandchild representing a predeceased child (that child's id).
+    pub represents: Option<i64>,
 }
 
 /// One death scenario.
@@ -69,14 +76,29 @@ pub struct DeathEvent {
 /// life insurance only).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OptionOutcome {
-    pub option: SpouseOption,
+    /// Married: the spouse's option. `None`: a PACS or cohabiting couple, compared
+    /// with and without a will (`provision`).
+    pub option: Option<SpouseOption>,
+    pub provision: bool,
+    /// The row that matches the household's situation (option chosen, will or not).
+    pub current: bool,
     /// What the spouse receives on the first death (taxable value).
     pub spouse_cents: Cents,
+    /// The spouse's duties (a cohabiting partner pays 60 %).
+    pub spouse_duties_cents: Cents,
     /// The children's duties on the first death, then on the second.
     pub first_duties_cents: Cents,
     pub second_duties_cents: Cents,
     /// What the children receive over both deaths, net of duties.
     pub children_net_cents: Cents,
+}
+
+/// The survivor's choices when `first_id` dies first, over both deaths.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OptionSet {
+    pub first_id: i64,
+    pub survivor_id: i64,
+    pub rows: Vec<OptionOutcome>,
 }
 
 /// Lifetime gifts, per donor of the household.
@@ -94,29 +116,21 @@ pub struct GiftSummary {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TransmissionOverview {
     pub setup: CoupleSetup,
-    /// Options open to the spouse of the first to die, with their outcome.
-    pub options: Vec<OptionOutcome>,
-    /// The person whose death the options are computed on (the elder of the couple).
-    pub first_id: Option<i64>,
+    /// For each first death of the couple: the survivor's options compared.
+    pub options: Vec<OptionSet>,
     pub events: Vec<DeathEvent>,
     pub gifts: Vec<GiftSummary>,
 }
 
-/// The couple ("Moi" and the spouse) alive at the date, the elder first (assumed to
-/// die first, as in the life insurance estimate).
-fn couple_order(persons: &[Person], date: NaiveDate) -> Vec<&Person> {
+/// The couple ("Moi" and the spouse) alive at the date, "Moi" first.
+fn couple_of(persons: &[Person], date: NaiveDate) -> Vec<&Person> {
     let mut c: Vec<&Person> = persons
         .iter()
         .filter(|p| {
             matches!(p.relation, Relation::Me | Relation::Spouse) && !p.archived && p.alive_at(date)
         })
         .collect();
-    c.sort_by_key(|p| {
-        (
-            p.birth_date.unwrap_or(NaiveDate::MAX),
-            p.relation != Relation::Me,
-        )
-    });
+    c.sort_by_key(|p| p.relation != Relation::Me);
     c
 }
 
@@ -139,6 +153,18 @@ fn with_devolution(base: &Estate, dv: succession::Devolution) -> Estate {
     }
 }
 
+/// The estate's real value: the 20 % main-home allowance and the flat funeral costs
+/// only lower the taxable base, they are not lost.
+fn real_value(e: &Estate) -> Cents {
+    (e.value_cents + e.main_home_allowance_cents + e.funeral_cents).max(0)
+}
+
+/// What a person owns outside the estate of the other: net of debts, plus what the
+/// marriage contract would have given away on their own death.
+fn keeps(e: &Estate) -> Cents {
+    (e.gross_cents - e.debts_cents + e.matrimonial_cents).max(0)
+}
+
 /// What the survivor keeps from the first death: their full-ownership share of the
 /// estate, the marriage-contract attribution and life insurance net of what they owe
 /// back to bare owners (quasi-usufruct).
@@ -153,52 +179,84 @@ fn inherited_by(
         .as_ref()
         .and_then(|d| d.heirs.iter().find(|h| h.person_id == survivor))
         .map_or(0.0, |h| h.full);
-    let estate = (first.estate.value_cents.max(0) as f64 * share).round() as Cents
+    let estate = (real_value(&first.estate) as f64 * share).round() as Cents
         + first.estate.matrimonial_cents.max(0);
-    let insurance = first_insurance.map_or(0, |e| {
+    estate + insurance_kept(survivor, first_insurance)
+}
+
+/// Life insurance the survivor received, minus the restitution owed to bare owners.
+fn insurance_kept(survivor: i64, ins: Option<&InsuredEstimate>) -> Cents {
+    ins.map_or(0, |e| {
         let mine = e
             .beneficiaries
             .iter()
             .filter(|b| b.key.person_id == Some(survivor))
             .map(|b| b.cash_cents - b.duties_cents)
             .sum::<Cents>();
-        let owed = if mine > 0 {
-            e.beneficiaries
-                .iter()
-                .filter(|b| b.key.person_id != Some(survivor))
-                .map(|b| b.restitution_cents)
-                .sum()
-        } else {
-            0
-        };
-        (mine - owed).max(0)
-    });
-    estate + insurance
+        (mine - restitution_owed(survivor, Some(e))).max(0)
+    })
 }
 
-/// The value bare owners recover on the second death (usufruct extinguished).
-fn recovered_by(person: i64, first: &SuccessionEstimate) -> Cents {
-    let Some(dv) = first.estate.devolution.as_ref() else {
-        return 0;
-    };
-    let Some(rate) = dv.usufruct_rate else {
-        return 0;
-    };
-    dv.heirs
-        .iter()
-        .find(|h| h.person_id == person)
-        .map_or(0, |h| {
-            (first.estate.value_cents.max(0) as f64 * h.bare * rate).round() as Cents
+/// Quasi-usufruct: what the survivor owes back to the bare owners of the capital.
+fn restitution_owed(survivor: i64, ins: Option<&InsuredEstimate>) -> Cents {
+    ins.map_or(0, |e| {
+        let usufructuary = e
+            .beneficiaries
+            .iter()
+            .any(|b| b.key.person_id == Some(survivor) && b.cash_cents > 0);
+        if !usufructuary {
+            return 0;
+        }
+        e.beneficiaries
+            .iter()
+            .filter(|b| b.key.person_id != Some(survivor))
+            .map(|b| b.restitution_cents)
+            .sum()
+    })
+}
+
+/// What a bare owner recovers on the second death, without duties: the usufruct of
+/// the estate ends (art. 1133 of the CGI) and the life-insurance restitution claim
+/// is paid out of the survivor's estate.
+fn recovered_by(
+    person: i64,
+    first: &SuccessionEstimate,
+    first_insurance: Option<&InsuredEstimate>,
+) -> Cents {
+    let estate = first.estate.devolution.as_ref().map_or(0, |dv| {
+        dv.usufruct_rate.map_or(0, |rate| {
+            dv.heirs
+                .iter()
+                .find(|h| h.person_id == person)
+                .map_or(0, |h| (real_value(&first.estate) as f64 * h.bare * rate).round() as Cents)
         })
+    });
+    let claim = first_insurance.map_or(0, |e| {
+        e.beneficiaries
+            .iter()
+            .filter(|b| b.key.person_id == Some(person))
+            .map(|b| b.restitution_cents)
+            .sum()
+    });
+    estate + claim
+}
+
+/// Both deaths: what the survivor leaves once the first is dead.
+struct Sequence {
+    /// The survivor's own estate once the first is dead (their half, their accounts).
+    alone: Option<Estate>,
+    /// Life insurance on the survivor's death once the first is dead.
+    insurance: Option<InsuredEstimate>,
 }
 
 impl Store {
-    /// Transmission overview at a date: each death of the couple, then both deaths.
+    /// Transmission overview at a date: each death of the couple, then both deaths in
+    /// each order.
     pub fn transmission_overview(&self, date: NaiveDate) -> Result<TransmissionOverview> {
         let persons = self.list_persons()?;
         let donations = self.list_donations()?;
         let setup = self.couple_setup()?;
-        let couple = couple_order(&persons, date);
+        let couple = couple_of(&persons, date);
         let ids: Vec<i64> = couple.iter().map(|p| p.id).collect();
         let insurance = self.life_estimate(date, &[])?;
         let first_insurance = |id: i64| {
@@ -211,122 +269,125 @@ impl Store {
             .into_iter()
             .map(|(id, e)| (id, with_orphan_insurance(&e, first_insurance(id))))
             .collect();
-        let succession_of = |p: &Person, e: &Estate| {
-            life_insurance::succession_duties(p, e, &persons, &donations, setup.union, date)
+        let duties = |p: &Person, e: &Estate, people: &[Person]| {
+            life_insurance::succession_duties(p, e, people, &donations, setup.union, date)
         };
+        let partner_of = |id: i64| couple.iter().find(|p| p.id != id).copied();
 
         let mut events = Vec::new();
         let mut firsts: BTreeMap<i64, SuccessionEstimate> = BTreeMap::new();
         for p in &couple {
-            let succ = estates.get(&p.id).map(|e| succession_of(p, e));
-            events.push(event(
-                p.id,
-                None,
-                succ.as_ref(),
-                first_insurance(p.id),
-                &persons,
-                &donations,
-                None,
-            ));
+            let succ = estates.get(&p.id).map(|e| duties(p, e, &persons));
+            let mut ev = event(p.id, None, succ.as_ref(), first_insurance(p.id), &persons, &donations, None);
+            // the survivor keeps what was already theirs
+            if let Some(partner) = partner_of(p.id) {
+                let kept = estates.get(&partner.id).map_or(0, keeps);
+                set_keeps(&mut ev, partner, kept);
+            }
+            events.push(ev);
             if let Some(s) = succ {
                 firsts.insert(p.id, s);
             }
         }
 
-        // Both deaths, the elder first.
+        // Both deaths, in each order; and the survivor's options on each first death.
         let mut options = Vec::new();
-        let mut first_id = None;
-        if let [first, survivor] = couple[..] {
-            first_id = Some(first.id);
-            let absent = [first.id];
-            let alone = self.estates(&[survivor.id], &[], &persons, date, &absent, &setup)?;
-            let present: Vec<Person> = persons
-                .iter()
-                .filter(|p| p.id != first.id)
-                .cloned()
-                .collect();
-            let second_insurance = self.life_estimate(date, &absent)?;
-            let second_ins = second_insurance
-                .iter()
-                .find(|e| e.insured_id == survivor.id && e.second_death_of.is_none());
-            let second_estate = |first_succ: &SuccessionEstimate| -> Option<(Estate, Cents)> {
-                let base = with_orphan_insurance(alone.get(&survivor.id)?, second_ins);
-                let added = inherited_by(survivor.id, first_succ, first_insurance(first.id));
-                let mut e = base.clone();
-                e.value_cents += added;
-                e.gross_cents += added;
-                Some((e, added))
-            };
-            if let (Some(first_succ), Some(base)) = (firsts.get(&first.id), estates.get(&first.id))
-            {
-                if let Some((e2, added)) = second_estate(first_succ) {
-                    let s2 = life_insurance::succession_duties(
-                        survivor,
-                        &e2,
-                        &present,
-                        &donations,
-                        setup.union,
-                        date,
-                    );
+        if let [a, b] = couple[..] {
+            for (first, survivor) in [(a, b), (b, a)] {
+                let absent = [first.id];
+                let seq = Sequence {
+                    alone: self
+                        .estates(&[survivor.id], &[], &persons, date, &absent, &setup)?
+                        .remove(&survivor.id),
+                    insurance: self
+                        .life_estimate(date, &absent)?
+                        .into_iter()
+                        .find(|e| e.insured_id == survivor.id && e.second_death_of.is_none()),
+                };
+                let present: Vec<Person> =
+                    persons.iter().filter(|p| p.id != first.id).cloned().collect();
+                let second = |f: &SuccessionEstimate| -> Option<(SuccessionEstimate, Cents)> {
+                    let base = with_orphan_insurance(seq.alone.as_ref()?, seq.insurance.as_ref());
+                    let added = inherited_by(survivor.id, f, first_insurance(first.id));
+                    // the quasi-usufruct restitution is a debt of the survivor's estate
+                    let owed = restitution_owed(survivor.id, first_insurance(first.id));
+                    let mut e = base;
+                    e.gross_cents += added;
+                    e.debts_cents += owed;
+                    e.value_cents += added - owed;
+                    Some((duties(survivor, &e, &present), added))
+                };
+                let (Some(first_succ), Some(base)) = (firsts.get(&first.id), estates.get(&first.id))
+                else {
+                    continue;
+                };
+                if let Some((s2, added)) = second(first_succ) {
                     events.push(event(
                         survivor.id,
                         Some(first.id),
                         Some(&s2),
-                        second_ins,
+                        seq.insurance.as_ref(),
                         &persons,
                         &donations,
-                        Some((first_succ, added)),
+                        Some((first_succ, added, first_insurance(first.id))),
                     ));
                 }
-                // Each option open to the spouse, over both deaths.
-                let opts = base
-                    .devolution
-                    .as_ref()
-                    .map(|d| d.options.clone())
-                    .unwrap_or_default();
-                for o in opts {
-                    let s = CoupleSetup {
-                        option: Some(o),
-                        ..setup
-                    };
-                    let dv = succession::devolution(first, &persons, &s, date);
-                    let f = succession_of(first, &with_devolution(base, dv));
-                    let Some((e2, _)) = second_estate(&f) else {
-                        continue;
-                    };
-                    let s2 = life_insurance::succession_duties(
-                        survivor,
-                        &e2,
-                        &present,
-                        &donations,
-                        setup.union,
-                        date,
-                    );
-                    let kids = |id: i64| {
-                        persons
+                // the rows to compare: the married spouse's options, or with and
+                // without a will for a PACS or cohabiting partner with children
+                let dv = base.devolution.as_ref();
+                let has_kids = dv.is_some_and(|d| d.heirs.iter().any(|h| h.person_id != survivor.id));
+                let variants: Vec<CoupleSetup> = match dv {
+                    Some(d) if !d.options.is_empty() => d
+                        .options
+                        .iter()
+                        .map(|o| CoupleSetup { option: Some(*o), ..setup })
+                        .collect(),
+                    _ if !setup.married() && has_kids => [false, true]
+                        .iter()
+                        .map(|w| CoupleSetup { provision: *w, ..setup })
+                        .collect(),
+                    _ => vec![],
+                };
+                if variants.len() < 2 {
+                    continue;
+                }
+                let kids = |id: i64| id != survivor.id;
+                let mut rows = Vec::new();
+                for v in variants {
+                    let dv = succession::devolution(first, &persons, &v, date);
+                    let applied = dv.option;
+                    let f = duties(first, &with_devolution(base, dv), &persons);
+                    let Some((s2, _)) = second(&f) else { continue };
+                    // at real value: the shares are taxed after the main-home allowance
+                    // and the funeral costs, but the heirs receive the goods themselves
+                    let net = |s: &SuccessionEstimate| -> Cents {
+                        let scale = if s.estate.value_cents > 0 {
+                            real_value(&s.estate) as f64 / s.estate.value_cents as f64
+                        } else {
+                            1.0
+                        };
+                        s.heirs
                             .iter()
-                            .any(|p| p.id == id && p.relation == Relation::Child)
+                            .filter(|h| kids(h.person_id))
+                            .map(|h| (h.share_cents as f64 * scale).round() as Cents - h.duties_cents)
+                            .sum()
                     };
-                    let first_kids: Cents = f
+                    let recovered: Cents = s2
                         .heirs
                         .iter()
-                        .filter(|h| kids(h.person_id))
-                        .map(|h| h.share_cents - h.duties_cents)
+                        .map(|h| recovered_by(h.person_id, &f, first_insurance(first.id)))
                         .sum();
-                    let second_kids: Cents = s2
-                        .heirs
-                        .iter()
-                        .filter(|h| kids(h.person_id))
-                        .map(|h| h.share_cents - h.duties_cents + recovered_by(h.person_id, &f))
-                        .sum();
-                    options.push(OptionOutcome {
-                        option: o,
-                        spouse_cents: f
-                            .heirs
-                            .iter()
-                            .filter(|h| h.person_id == survivor.id)
-                            .map(|h| h.share_cents)
-                            .sum(),
+                    let spouse = f.heirs.iter().filter(|h| h.person_id == survivor.id);
+                    rows.push(OptionOutcome {
+                        option: if setup.married() { applied } else { None },
+                        provision: v.provision,
+                        current: if setup.married() {
+                            Some(applied) == base.devolution.as_ref().map(|d| d.option)
+                        } else {
+                            v.provision == setup.provision
+                        },
+                        spouse_cents: spouse.clone().map(|h| h.share_cents).sum(),
+                        spouse_duties_cents: spouse.map(|h| h.duties_cents).sum(),
                         first_duties_cents: f
                             .heirs
                             .iter()
@@ -334,19 +395,57 @@ impl Store {
                             .map(|h| h.duties_cents)
                             .sum(),
                         second_duties_cents: s2.duties_cents,
-                        children_net_cents: first_kids + second_kids,
+                        children_net_cents: net(&f) + net(&s2) + recovered,
                     });
                 }
+                options.push(OptionSet {
+                    first_id: first.id,
+                    survivor_id: survivor.id,
+                    rows,
+                });
             }
         }
 
         Ok(TransmissionOverview {
             setup,
             options,
-            first_id,
             events,
-            gifts: gift_summaries(&couple, &persons, &donations, date),
+            gifts: gift_summaries(&couple, &persons, &donations, setup.union, date),
         })
+    }
+}
+
+fn set_keeps(ev: &mut DeathEvent, partner: &Person, kept: Cents) {
+    if kept <= 0 {
+        return;
+    }
+    if !ev.recipients.iter().any(|r| r.person_id == Some(partner.id)) {
+        ev.recipients.push(blank(Some(partner.id), &partner.name, Kinship::Spouse));
+    }
+    if let Some(r) = ev.recipients.iter_mut().find(|r| r.person_id == Some(partner.id)) {
+        r.keeps_cents = kept;
+    }
+}
+
+fn blank(id: Option<i64>, name: &str, kinship: Kinship) -> Recipient {
+    Recipient {
+        person_id: id,
+        name: name.to_string(),
+        kinship,
+        gifts_cents: 0,
+        inheritance_cents: 0,
+        full: 0.0,
+        usufruct: 0.0,
+        bare: 0.0,
+        matrimonial_cents: 0,
+        insurance_cents: 0,
+        recovered_cents: 0,
+        duties_cents: 0,
+        net_cents: 0,
+        exempt: false,
+        keeps_cents: 0,
+        usufruct_base_cents: 0,
+        represents: None,
     }
 }
 
@@ -357,7 +456,7 @@ fn event(
     ins: Option<&InsuredEstimate>,
     persons: &[Person],
     donations: &[crate::transmission::Donation],
-    first: Option<(&SuccessionEstimate, Cents)>,
+    first: Option<(&SuccessionEstimate, Cents, Option<&InsuredEstimate>)>,
 ) -> DeathEvent {
     let mut by: Vec<Recipient> = Vec::new();
     let deceased = persons.iter().find(|p| p.id == deceased_id);
@@ -375,22 +474,7 @@ fn event(
             (Some(d), Some(p)) => life_insurance::kinship_between(d, p),
             _ => Kinship::Other,
         };
-        by.push(Recipient {
-            person_id: id,
-            name: name.to_string(),
-            kinship,
-            gifts_cents: 0,
-            inheritance_cents: 0,
-            full: 0.0,
-            usufruct: 0.0,
-            bare: 0.0,
-            matrimonial_cents: 0,
-            insurance_cents: 0,
-            recovered_cents: 0,
-            duties_cents: 0,
-            net_cents: 0,
-            exempt: false,
-        });
+        by.push(blank(id, name, kinship));
         by.len() - 1
     };
     if let Some(s) = succ {
@@ -403,6 +487,14 @@ fn event(
             r.bare = h.bare;
             r.duties_cents += h.duties_cents;
             r.exempt = h.exempt;
+            r.usufruct_base_cents =
+                (real_value(&s.estate) as f64 * h.usufruct).round() as Cents;
+            r.represents = s
+                .estate
+                .devolution
+                .as_ref()
+                .and_then(|d| d.heirs.iter().find(|x| x.person_id == h.person_id))
+                .and_then(|x| x.represents.map(|(c, _)| c));
         }
         if let Some(partner) = s
             .estate
@@ -430,10 +522,10 @@ fn event(
             r.kinship = b.kinship;
         }
     }
-    if let Some((f, _)) = first {
+    if let Some((f, _, fi)) = first {
         for r in by.iter_mut() {
             if let Some(id) = r.person_id {
-                r.recovered_cents = recovered_by(id, f);
+                r.recovered_cents = recovered_by(id, f, fi);
             }
         }
     }
@@ -476,7 +568,7 @@ fn event(
         duties_cents: by.iter().map(|r| r.duties_cents).sum(),
         net_cents: by.iter().map(|r| r.net_cents).sum(),
         gifts_cents: by.iter().map(|r| r.gifts_cents).sum(),
-        inherited_from_first_cents: first.map_or(0, |(_, a)| a),
+        inherited_from_first_cents: first.map_or(0, |(_, a, _)| a),
         recipients: by,
     }
 }
@@ -485,9 +577,10 @@ fn gift_summaries(
     couple: &[&Person],
     persons: &[Person],
     donations: &[crate::transmission::Donation],
+    union: Option<crate::life_insurance::Union>,
     date: NaiveDate,
 ) -> Vec<GiftSummary> {
-    let pairs: Vec<AllowanceStatus> = transmission::household_pairs(donations, persons, date);
+    let pairs: Vec<AllowanceStatus> = transmission::household_pairs(donations, persons, union, date);
     couple
         .iter()
         .map(|p| {
@@ -522,6 +615,9 @@ mod tests {
             in_household: true,
             archived: false,
             death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
         })
         .unwrap()
         .id
@@ -542,6 +638,9 @@ mod tests {
                 in_household: true,
                 archived: false,
                 death_date: None,
+                parentage: Default::default(),
+                disabled: false,
+                sibling_exempt: false,
             },
         )
         .unwrap();
@@ -568,24 +667,27 @@ mod tests {
         )
         .unwrap();
         let o = s.transmission_overview(d).unwrap();
-        assert_eq!(o.first_id, Some(me));
+        // both orders
         assert_eq!(o.options.len(), 2);
-        let usufruct = o
-            .options
+        let set = o.options.iter().find(|x| x.first_id == me).unwrap();
+        assert_eq!(set.rows.len(), 2);
+        let usufruct = set
+            .rows
             .iter()
-            .find(|x| x.option == SpouseOption::Usufruct)
+            .find(|x| x.option == Some(SpouseOption::Usufruct))
             .unwrap();
-        let quarter = o
-            .options
+        let quarter = set
+            .rows
             .iter()
-            .find(|x| x.option == SpouseOption::Quarter)
+            .find(|x| x.option == Some(SpouseOption::Quarter))
             .unwrap();
+        assert!(usufruct.current && !quarter.current);
         // the usufruct is not taxed again on the second death
         assert_eq!(usufruct.second_duties_cents, 0);
         assert!(quarter.second_duties_cents > 0);
-        // three events: my death, Léa's, both
-        assert_eq!(o.events.len(), 3);
-        let both = o.events.iter().find(|e| e.after_id.is_some()).unwrap();
+        // four events: my death, Léa's, both in each order
+        assert_eq!(o.events.len(), 4);
+        let both = o.events.iter().find(|e| e.after_id == Some(me)).unwrap();
         let emma = both
             .recipients
             .iter()
@@ -604,7 +706,22 @@ mod tests {
             .find(|r| r.person_id == Some(spouse))
             .unwrap();
         assert!(lea.exempt && lea.usufruct == 1.0);
+        assert_eq!(lea.usufruct_base_cents, 2_000_000_00);
+        // Léa keeps nothing of her own here (separate property, no account)
+        assert_eq!(lea.keeps_cents, 0);
         assert_eq!(o.gifts.len(), 2);
-        assert!(o.gifts.iter().all(|g| g.tax_free_left_cents > 0 && g.donee_ids.len() == 2));
+        // universal community with full attribution: nothing on the first death,
+        // everything (both halves) on the second
+        s.set_couple_union(Some(crate::life_insurance::Union::MarriedUniversalFull))
+            .unwrap();
+        let o = s.transmission_overview(d).unwrap();
+        let first = o.events.iter().find(|e| e.deceased_id == me && e.after_id.is_none()).unwrap();
+        let est = &first.succession.as_ref().unwrap().estate;
+        assert_eq!(est.value_cents, 0);
+        assert_eq!(est.matrimonial_cents, 1_000_000_00);
+        let both = o.events.iter().find(|e| e.after_id == Some(me)).unwrap();
+        let e2 = &both.succession.as_ref().unwrap().estate;
+        assert_eq!(e2.gross_cents, 2_000_000_00);
+        assert!(o.gifts.iter().all(|g| g.tax_free_left_cents > 0 && g.donee_ids.len() == 3));
     }
 }

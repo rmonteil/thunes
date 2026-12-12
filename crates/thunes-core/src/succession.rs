@@ -20,7 +20,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::life_insurance::Union;
-use crate::people::{Person, Relation, usufruct_rate};
+use crate::people::{Parentage, Person, Relation, usufruct_rate};
 
 /// What the surviving spouse takes in the estate of the first to die.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -91,6 +91,9 @@ pub struct HeirShare {
     /// Taxable value as a fraction of the estate: usufruct and bare ownership valued
     /// with the art. 669 scale at the spouse's age.
     pub value: f64,
+    /// Grandchild inheriting in place of a predeceased child (representation): that
+    /// child's id and the number of grandchildren sharing their part (and allowance).
+    pub represents: Option<(i64, u32)>,
 }
 
 /// The legal devolution of one person's estate.
@@ -107,6 +110,10 @@ pub struct Devolution {
     pub partner_id: Option<i64>,
     /// Art. 669 usufruct rate at the spouse's age (when a usufruct is involved).
     pub usufruct_rate: Option<f64>,
+    /// A child of the deceased is not the surviving spouse's: the spouse only has the
+    /// quarter in full ownership (without a gift to the last survivor), and that child
+    /// can challenge an advantage given by the marriage contract.
+    pub step_children: bool,
 }
 
 /// Reserve-free share for a number of children (art. 913 of the Civil Code).
@@ -139,6 +146,7 @@ pub fn devolution(
         option: None,
         partner_id: None,
         usufruct_rate: None,
+        step_children: false,
     };
     if !matches!(deceased.relation, Relation::Me | Relation::Spouse) {
         return empty;
@@ -151,7 +159,41 @@ pub fn devolution(
             .filter(|p| p.relation == r)
             .collect()
     };
-    let kids = with(Relation::Child);
+    let kids: Vec<&Person> = with(Relation::Child)
+        .into_iter()
+        .filter(|k| k.is_child_of(deceased))
+        .collect();
+    // Representation: the deceased's predeceased children are represented by the
+    // grandchildren (shared equally between those children when there are several:
+    // Thunes does not know whose children they are).
+    let dead_kids: Vec<&Person> = persons
+        .iter()
+        .filter(|p| {
+            p.relation == Relation::Child
+                && !p.archived
+                && !p.alive_at(date)
+                && p.is_child_of(deceased)
+        })
+        .collect();
+    let grandkids = with(Relation::Grandchild);
+    let strands: Vec<(i64, Vec<&Person>)> = if grandkids.is_empty() {
+        vec![]
+    } else {
+        dead_kids
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let mine = grandkids
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, _)| j % dead_kids.len() == i)
+                    .map(|(_, g)| *g)
+                    .collect();
+                (d.id, mine)
+            })
+            .filter(|(_, g): &(i64, Vec<&Person>)| !g.is_empty())
+            .collect()
+    };
     let partner_relation = if deceased.relation == Relation::Me {
         Relation::Spouse
     } else {
@@ -178,11 +220,36 @@ pub fn devolution(
         usufruct: 0.0,
         bare: 0.0,
         value: full,
+        represents: None,
     };
 
-    if !kids.is_empty() {
+    let branches = kids.len() + strands.len();
+    if branches > 0 {
         out.complete = true;
-        let n = kids.len() as f64;
+        let n = branches as f64;
+        out.step_children = married && kids.iter().any(|k| k.parentage != Parentage::Both);
+        // each child's share, then the grandchildren representing a predeceased child
+        let children = |out: &mut Devolution, full: f64, bare: f64, u: f64| {
+            out.heirs.extend(kids.iter().map(|k| HeirShare {
+                person_id: k.id,
+                full,
+                usufruct: 0.0,
+                bare,
+                value: full + bare * (1.0 - u),
+                represents: None,
+            }));
+            for (child, gks) in &strands {
+                let m = gks.len() as f64;
+                out.heirs.extend(gks.iter().map(|g| HeirShare {
+                    person_id: g.id,
+                    full: full / m,
+                    usufruct: 0.0,
+                    bare: bare / m,
+                    value: (full + bare * (1.0 - u)) / m,
+                    represents: Some((*child, gks.len() as u32)),
+                }));
+            }
+        };
         if married {
             out.options = if setup.provision {
                 vec![
@@ -190,13 +257,16 @@ pub fn devolution(
                     SpouseOption::QuarterAndUsufruct,
                     SpouseOption::DisposableQuota,
                 ]
+            } else if out.step_children {
+                // a child from another union: the quarter only (art. 757)
+                vec![SpouseOption::Quarter]
             } else {
                 vec![SpouseOption::Usufruct, SpouseOption::Quarter]
             };
             let option = setup
                 .option
                 .filter(|o| out.options.contains(o))
-                .unwrap_or(SpouseOption::Usufruct);
+                .unwrap_or(out.options[0]);
             out.option = Some(option);
             let sp = partner.expect("married implies a partner");
             let u = rate_for(sp, date);
@@ -205,7 +275,7 @@ pub fn devolution(
             let (full, usufruct) = match option {
                 SpouseOption::Quarter => (0.25, 0.0),
                 SpouseOption::Usufruct => (0.0, 1.0),
-                SpouseOption::DisposableQuota => (disposable_quota(kids.len()), 0.0),
+                SpouseOption::DisposableQuota => (disposable_quota(branches), 0.0),
                 SpouseOption::QuarterAndUsufruct => (0.25, 0.75),
             };
             if usufruct > 0.0 {
@@ -217,28 +287,20 @@ pub fn devolution(
                 usufruct,
                 bare: 0.0,
                 value: full + usufruct * u,
+                represents: None,
             });
-            let kid_full = (1.0 - full - usufruct).max(0.0) / n;
-            let kid_bare = usufruct / n;
-            out.heirs.extend(kids.iter().map(|k| HeirShare {
-                person_id: k.id,
-                full: kid_full,
-                usufruct: 0.0,
-                bare: kid_bare,
-                value: kid_full + kid_bare * (1.0 - u),
-            }));
+            children(&mut out, (1.0 - full - usufruct).max(0.0) / n, usufruct / n, u);
         } else {
             // PACS or cohabiting partner named in a will: the disposable quota.
             let quota = match partner {
                 Some(p) if setup.provision => {
-                    let q = disposable_quota(kids.len());
+                    let q = disposable_quota(branches);
                     out.heirs.push(share(p.id, q));
                     q
                 }
                 _ => 0.0,
             };
-            out.heirs
-                .extend(kids.iter().map(|k| share(k.id, (1.0 - quota) / n)));
+            children(&mut out, (1.0 - quota) / n, 0.0, 0.0);
         }
         return out;
     }
@@ -300,6 +362,9 @@ mod tests {
             in_household: true,
             archived: false,
             death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
         }
     }
 
@@ -405,6 +470,33 @@ mod tests {
         let will = devolution(&p[0], &p, &setup(Union::CivilPartnership, true, None), d());
         assert_eq!(will.heirs[0].person_id, 2);
         assert!((will.heirs[0].full - 1.0 / 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn step_child_limits_the_spouse_to_a_quarter() {
+        let mut p = family();
+        p[3].parentage = Parentage::Me;
+        let dv = devolution(&p[0], &p, &setup(Union::MarriedCommunity, false, None), d());
+        assert!(dv.step_children);
+        assert_eq!(dv.options, vec![SpouseOption::Quarter]);
+        assert_eq!(dv.heirs[0].full, 0.25);
+        // the spouse's death: only the common child inherits from them
+        let theirs = devolution(&p[1], &p, &setup(Union::MarriedCommunity, false, None), d());
+        assert!(theirs.heirs.iter().all(|h| h.person_id != 4));
+    }
+
+    #[test]
+    fn grandchildren_represent_a_predeceased_child() {
+        let mut p = family();
+        p[3].death_date = Some(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap());
+        p.push(person(8, Relation::Grandchild, "2015-01-01"));
+        p.push(person(9, Relation::Grandchild, "2017-01-01"));
+        let dv = devolution(&p[0], &p, &setup(Union::CivilPartnership, false, None), d());
+        let g = dv.heirs.iter().find(|h| h.person_id == 8).unwrap();
+        assert_eq!(g.full, 0.25);
+        assert_eq!(g.represents, Some((4, 2)));
+        let k = dv.heirs.iter().find(|h| h.person_id == 3).unwrap();
+        assert_eq!(k.full, 0.5);
     }
 
     #[test]

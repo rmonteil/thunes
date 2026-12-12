@@ -312,7 +312,7 @@ fn donor_has_descendants(donor_id: i64, persons: &[Person]) -> bool {
     };
     persons.iter().filter(|p| !p.archived).any(|p| {
         matches!(
-            kinship_from_relations(donor.relation, p.relation),
+            kinship_of(donor, p),
             Kinship::DirectLine | Kinship::Grandchild | Kinship::GreatGrandchild
         ) && !matches!(
             (donor.relation, p.relation),
@@ -434,6 +434,7 @@ pub fn allowances(
 pub fn household_pairs(
     donations: &[Donation],
     persons: &[Person],
+    union: Option<crate::life_insurance::Union>,
     date: NaiveDate,
 ) -> Vec<AllowanceStatus> {
     let mut out = allowances(donations, persons, date);
@@ -449,14 +450,16 @@ pub fn household_pairs(
     let descendants = of(&[Relation::Child, Relation::Grandchild]);
     let elders = of(&[Relation::Parent]);
     let heirs = of(&[Relation::Me, Relation::Sibling]);
+    let me = of(&[Relation::Me]);
+    let relatives = of(&[Relation::Spouse, Relation::Sibling, Relation::NephewNiece]);
+    let spouse = of(&[Relation::Spouse]);
     let pairs = couple
         .iter()
         .flat_map(|d| descendants.iter().map(move |k| (*d, *k)))
-        .chain(
-            elders
-                .iter()
-                .flat_map(|d| heirs.iter().map(move |k| (*d, *k))),
-        );
+        .chain(elders.iter().flat_map(|d| heirs.iter().map(move |k| (*d, *k))))
+        // "Moi" → spouse or partner, brothers and sisters, nephews and nieces; spouse → "Moi"
+        .chain(me.iter().flat_map(|d| relatives.iter().map(move |k| (*d, *k))))
+        .chain(spouse.iter().flat_map(|d| me.iter().map(move |k| (*d, *k))));
     for (donor, donee) in pairs {
         if out
             .iter()
@@ -464,7 +467,11 @@ pub fn household_pairs(
         {
             continue;
         }
-        let kinship = kinship_from_relations(donor.relation, donee.relation);
+        let kinship = crate::life_insurance::effective_kinship(kinship_of(donor, donee), union);
+        // a stranger (step-child, cohabiting partner) has no allowance: nothing to show
+        if kinship == Kinship::Other {
+            continue;
+        }
         let mut st = status(donor.id, donee.id, kinship, &[], persons, date);
         cap_housing_left(&mut st, donations, persons, date);
         out.push(st);
@@ -482,7 +489,16 @@ pub fn status(
     date: NaiveDate,
 ) -> AllowanceStatus {
     let r = recall(list, persons, date);
-    let allowance = kinship.allowance_cents();
+    // art. 779 II: a disabled donee has €159,325 more, whatever the kinship
+    let disabled = persons
+        .iter()
+        .any(|p| p.id == donee_id && p.disabled);
+    let allowance = kinship.allowance_cents()
+        + if disabled {
+            crate::life_insurance::DISABLED_ALLOWANCE
+        } else {
+            0
+        };
     let taxable_net = (r.taxable - allowance).max(0);
     let age = |id: i64| {
         persons
@@ -584,7 +600,12 @@ pub fn simulate(
     let mut all: Vec<&Donation> = previous.to_vec();
     all.push(&probe);
     let after = recall(&all, persons, date);
-    let allowance = kinship.allowance_cents();
+    let allowance = kinship.allowance_cents()
+        + if persons.iter().any(|p| p.id == donee_id && p.disabled) {
+            crate::life_insurance::DISABLED_ALLOWANCE
+        } else {
+            0
+        };
     let net = |t: Cents| (t - allowance).max(0);
     let duties =
         kinship.duties_cents(net(after.taxable)) - kinship.duties_cents(net(before.taxable));
@@ -623,6 +644,27 @@ pub fn kinship_from_relations(donor: Relation, donee: Relation) -> Kinship {
         (Sibling, Child) | (Child, Sibling) => Kinship::NephewNiece,
         _ => Kinship::Other,
     }
+}
+
+/// Kinship between two tracked people: [`kinship_from_relations`], except that a
+/// child of only one of the couple is a stranger to the other (step-child: no
+/// allowance, 60 %), and so is a step-grandparent.
+pub fn kinship_of(donor: &Person, donee: &Person) -> Kinship {
+    use Relation::*;
+    let step = |child: &Person, parent: &Person| {
+        child.relation == Child
+            && matches!(parent.relation, Me | Spouse)
+            && !child.is_child_of(parent)
+    };
+    if step(donee, donor) || step(donor, donee) {
+        return Kinship::Other;
+    }
+    // "Moi"'s parents are not the grandparents of the spouse's own children
+    let not_mine = |c: &Person| c.relation == Child && c.parentage == crate::people::Parentage::Spouse;
+    if (donor.relation == Parent && not_mine(donee)) || (donee.relation == Parent && not_mine(donor)) {
+        return Kinship::Other;
+    }
+    kinship_from_relations(donor.relation, donee.relation)
 }
 
 /// A donee's share in a donation to several people.
@@ -723,7 +765,7 @@ pub fn plan_gift(
             let donee = person(share.person_id).ok_or(crate::Error::NotFound)?;
             let kinship = share.kinship.unwrap_or_else(|| {
                 crate::life_insurance::effective_kinship(
-                    kinship_from_relations(donor.relation, donee.relation),
+                    kinship_of(donor, donee),
                     union,
                 )
             });
@@ -801,6 +843,9 @@ mod tests {
             in_household: true,
             archived: false,
             death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
         }
     }
 

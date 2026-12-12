@@ -1268,6 +1268,8 @@ export interface AccountMeta {
   opened_on: string | null;
   /** Rate of a bank savings account, a Livret jeune or a PEL (0.03 = 3 %). */
   interest_rate?: number | null;
+  /** Legal community: the account is the holder's own property, outside the community. */
+  own_property?: boolean;
 }
 export type MatchKind = "contient" | "commence_par" | "finit_par" | "egal" | "mot_entier";
 export type RuleDirection = "debit" | "credit";
@@ -1605,7 +1607,14 @@ export interface Person {
   archived: boolean;
   /** Date of death: the usufruct the person held ends on that day. */
   death_date: string | null;
+  /** A child's parents: both members of the couple, or only one (child of another union). */
+  parentage: Parentage;
+  /** Disabled person: extra 159 325 € allowance on gifts and inheritances. */
+  disabled: boolean;
+  /** Sibling exempt from inheritance tax (single, widowed or divorced, over 50 or disabled, lived with the deceased 5 years). */
+  sibling_exempt: boolean;
 }
+export type Parentage = "commun" | "moi" | "conjoint";
 
 export interface NewPerson {
   name: string;
@@ -1615,6 +1624,10 @@ export interface NewPerson {
   in_household: boolean;
   archived: boolean;
   death_date: string | null;
+  /** Default: "commun", false, false. Always send them when updating, or they are reset. */
+  parentage?: Parentage;
+  disabled?: boolean;
+  sibling_exempt?: boolean;
 }
 
 export interface Owner {
@@ -1686,6 +1699,8 @@ export interface HeirShare {
   usufruct: number;
   bare: number;
   value: number;
+  /** Grandchild representing a deceased child: [child id, number of representatives]. */
+  represents: [number, number] | null;
 }
 export interface Devolution {
   heirs: HeirShare[];
@@ -1694,6 +1709,8 @@ export interface Devolution {
   option: SpouseOption | null;
   partner_id: number | null;
   usufruct_rate: number | null;
+  /** Married with a child who is not the couple's: the spouse gets a quarter, no usufruct choice. */
+  step_children: boolean;
 }
 export interface CoupleSetup {
   union: Union | null;
@@ -1715,6 +1732,12 @@ export interface Recipient {
   duties_cents: number;
   net_cents: number;
   exempt: boolean;
+  /** What the person had before the death and keeps (the survivor's own half, own accounts). */
+  keeps_cents: number;
+  /** Full value of the goods whose usufruct the person receives. */
+  usufruct_base_cents: number;
+  /** Grandchild representing this deceased child. */
+  represents: number | null;
 }
 export interface DeathEvent {
   deceased_id: number;
@@ -1730,11 +1753,21 @@ export interface DeathEvent {
   inherited_from_first_cents: number;
 }
 export interface OptionOutcome {
-  option: SpouseOption;
+  /** Null for a PACS partner or a cohabitant (the row is then with or without a will). */
+  option: SpouseOption | null;
+  provision: boolean;
+  /** The row matching the current setup. */
+  current: boolean;
   spouse_cents: number;
+  spouse_duties_cents: number;
   first_duties_cents: number;
   second_duties_cents: number;
   children_net_cents: number;
+}
+export interface OptionSet {
+  first_id: number;
+  survivor_id: number;
+  rows: OptionOutcome[];
 }
 export interface GiftSummary {
   donor_id: number;
@@ -1744,8 +1777,8 @@ export interface GiftSummary {
 }
 export interface TransmissionOverview {
   setup: CoupleSetup;
-  options: OptionOutcome[];
-  first_id: number | null;
+  /** One comparison per order of deaths. */
+  options: OptionSet[];
   events: DeathEvent[];
   gifts: GiftSummary[];
 }
@@ -1831,6 +1864,15 @@ export interface Estate {
   /** Universal community with full attribution: the survivor's half, outside the estate. */
   matrimonial_cents: number;
   devolution: Devolution | null;
+  /** Accounts and assets counted, with the share retained. */
+  lines: EstateLine[];
+}
+export interface EstateLine {
+  account_id: number;
+  name: string;
+  cents: number;
+  factor: number;
+  matrimonial: boolean;
 }
 export interface HeirDuty {
   person_id: number;

@@ -477,6 +477,14 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (currency, date)
     );
 "#,
+    r#"
+    -- 20: what the estate needs to know about a person.
+    -- parentage (children): commun | moi | conjoint (whose child; NULL = the couple's)
+    -- disabled: art. 779 II allowance; sibling_exempt: art. 796-0 ter conditions met
+    ALTER TABLE persons ADD COLUMN parentage TEXT;
+    ALTER TABLE persons ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE persons ADD COLUMN sibling_exempt INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 pub struct Store {

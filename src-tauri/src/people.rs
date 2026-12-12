@@ -61,6 +61,7 @@ pub fn transmission_report(state: State<'_, AppState>) -> Result<TransmissionRep
         let allowances = transmission::household_pairs(
             &donations,
             &s.list_persons()?,
+            s.couple_union()?,
             Local::now().date_naive(),
         );
         Ok(TransmissionReport {
