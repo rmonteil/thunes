@@ -317,7 +317,26 @@ impl Store {
         let properties = self.list_properties()?;
         let bequests = self.list_bequests()?;
         let mut estates = HashMap::new();
-        for &id in ids {
+        // participation in acquests: the claim needs both spouses' estates
+        let participation = union == Some(Union::MarriedParticipation)
+            && couple_alive
+            && couple.len() == 2
+            && couple.iter().any(|c| ids.contains(c))
+            && couple.iter().all(|c| {
+                persons
+                    .iter()
+                    .find(|p| p.id == *c)
+                    .is_some_and(|p| !p.archived && p.alive_at(date))
+            });
+        let mut all_ids: Vec<i64> = ids.to_vec();
+        if participation {
+            for c in &couple {
+                if !all_ids.contains(c) {
+                    all_ids.push(*c);
+                }
+            }
+        }
+        for &id in &all_ids {
             let Some(p) = persons.iter().find(|p| p.id == id) else {
                 continue;
             };
@@ -386,6 +405,7 @@ impl Store {
                             cents: c,
                             factor: half,
                             matrimonial: true,
+                            own: false,
                         });
                     } else {
                         factor += half;
@@ -459,6 +479,8 @@ impl Store {
                     cents: e.gross_cents - e.debts_cents - before,
                     factor,
                     matrimonial: false,
+                    own: property.is_some_and(|pr| pr.acquisition != Acquisition::Purchase)
+                        || meta.get(&a.account.id).is_some_and(|m| m.own_property),
                 });
             }
             let net = e.gross_cents - e.main_home_allowance_cents - e.debts_cents;
@@ -530,6 +552,35 @@ impl Store {
                 0
             };
             estates.insert(id, e);
+        }
+        if participation {
+            // enrichment during the marriage: final estate minus own property (never
+            // below zero); the one who enriched less is owed half the difference
+            // (art. 1569 and 1575 of the Civil Code)
+            let gain = |e: &Estate| -> Cents {
+                let lines = e.lines.iter().filter(|l| !l.matrimonial);
+                let total: Cents = lines.clone().map(|l| l.cents).sum();
+                let own: Cents = lines.filter(|l| l.own).map(|l| l.cents).sum();
+                (total - own).max(0)
+            };
+            if let [a, b] = couple[..] {
+                let gains = (estates.get(&a).map(gain), estates.get(&b).map(gain));
+                if let (Some(ga), Some(gb)) = gains {
+                    for (id, other) in [(a, gb - ga), (b, ga - gb)] {
+                        if let Some(e) = estates.get_mut(&id) {
+                            let claim = other / 2;
+                            e.participation_cents = claim;
+                            if claim >= 0 {
+                                e.gross_cents += claim;
+                            } else {
+                                e.debts_cents -= claim;
+                            }
+                            e.value_cents += claim;
+                        }
+                    }
+                }
+            }
+            estates.retain(|id, _| ids.contains(id));
         }
         Ok(estates)
     }
@@ -818,5 +869,56 @@ mod tests {
         assert_eq!(emma.bequest_cents, 75_000_00);
         s.delete_bequest(b.id).unwrap();
         assert!(s.list_bequests().unwrap().is_empty());
+    }
+
+    #[test]
+    fn participation_in_acquests_settles_the_enrichment() {
+        let s = Store::in_memory().unwrap();
+        let me = s.list_persons().unwrap()[0].id;
+        let person = |name: &str, relation| NewPerson {
+            name: name.into(),
+            relation,
+            birth_date: None,
+            color: None,
+            in_household: true,
+            archived: false,
+            death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
+            family_side: None,
+            parent_id: None,
+        };
+        let spouse = s.create_person(&person("Léa", Relation::Spouse)).unwrap();
+        s.create_person(&person("Emma", Relation::Child)).unwrap();
+        s.set_couple_union(Some(Union::MarriedParticipation)).unwrap();
+        let d = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
+        let account = |name: &str, owner: i64, cents: Cents| {
+            let a = s
+                .create_account(&NewAccount {
+                    name: name.into(),
+                    institution: String::new(),
+                    kind: AccountKind::LivretA,
+                })
+                .unwrap();
+            s.set_valuation(a.id, d, cents, "manuel").unwrap();
+            s.set_account_owners(a.id, &[crate::people::Owner::full(owner, 10_000)])
+                .unwrap();
+            a.id
+        };
+        account("Mon épargne", me, 300_000_00);
+        account("Son épargne", spouse.id, 100_000_00);
+        let inherited = account("Héritage de Léa", spouse.id, 80_000_00);
+        let mut profile = s.finance_profile().unwrap();
+        profile.accounts.entry(inherited).or_default().own_property = true;
+        s.save_finance_profile(&profile).unwrap();
+        // gains: me 300 000 €, Léa 100 000 € (the inheritance is hers): I owe her 100 000 €
+        let succ = s.succession_estimates(d, &[]).unwrap();
+        let mine = succ.iter().find(|x| x.deceased_id == me).unwrap();
+        assert_eq!(mine.estate.participation_cents, -100_000_00);
+        assert_eq!(mine.estate.debts_cents, 100_000_00);
+        let hers = succ.iter().find(|x| x.deceased_id == spouse.id).unwrap();
+        assert_eq!(hers.estate.participation_cents, 100_000_00);
+        assert_eq!(hers.estate.gross_cents, 280_000_00);
     }
 }

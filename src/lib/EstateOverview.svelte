@@ -268,9 +268,11 @@
             {/if}
             <table>
               <tbody>
-                <tr><td>Comptes et biens (sa part) <Help entry={SUCCESSION_HELP.gross} /></td><td class="num">{money0(e.gross_cents)}</td></tr>
+                <tr><td>Comptes et biens (sa part) <Help entry={SUCCESSION_HELP.gross} /></td><td class="num">{money0(e.gross_cents - Math.max(0, e.participation_cents))}</td></tr>
                 {#if e.main_home_allowance_cents}<tr><td>Abattement de 20 % sur la résidence principale <Help entry={SUCCESSION_HELP.main_home} /></td><td class="num">− {money0(e.main_home_allowance_cents)}</td></tr>{/if}
-                {#if e.debts_cents}<tr><td>Dettes restant dues <Help entry={SUCCESSION_HELP.debts} /></td><td class="num">− {money0(e.debts_cents)}</td></tr>{/if}
+                {#if e.participation_cents > 0}<tr><td>Créance de participation sur {name(devolution?.partner_id)} <Help entry={ESTATE_HELP.participation} /></td><td class="num">{money0(e.participation_cents)}</td></tr>{/if}
+                {#if e.participation_cents < 0}<tr><td>Créance de participation due à {name(devolution?.partner_id)} <Help entry={ESTATE_HELP.participation} /></td><td class="num">− {money0(-e.participation_cents)}</td></tr>{/if}
+                {#if e.debts_cents + Math.min(0, e.participation_cents)}<tr><td>Dettes restant dues <Help entry={SUCCESSION_HELP.debts} /></td><td class="num">− {money0(e.debts_cents + Math.min(0, e.participation_cents))}</td></tr>{/if}
                 {#if e.funeral_cents}<tr><td>Frais d'obsèques (forfait) <Help entry={SUCCESSION_HELP.funeral} /></td><td class="num">− {money0(e.funeral_cents)}</td></tr>{/if}
                 <tr class="total"><td>Actif net taxable</td><td class="num">{money0(e.value_cents)}</td></tr>
                 {#each succ.bequests as b (b.bequest_id)}
@@ -380,7 +382,7 @@
     </div>
     {#if spouse}<UnionNotice union={setup?.union ?? null} consequence="Pacsés ou en concubinage, ton conjoint n'hériterait de rien sans testament." />{/if}
     {#if setup?.union === "marie_participation"}
-      <p class="muted small">Participation aux acquêts : calculé comme une séparation de biens. Au décès, celui qui s'est le moins enrichi pendant le mariage reçoit une créance que le notaire calcule : elle peut changer les montants.</p>
+      <p class="muted small">Participation aux acquêts : celui qui s'est le moins enrichi pendant le mariage reçoit la moitié de la différence au premier décès. Indique « bien propre » dans la fiche des comptes que vous aviez avant le mariage ou avez reçus. <Help entry={ESTATE_HELP.participation} /></p>
     {/if}
   </section>
 

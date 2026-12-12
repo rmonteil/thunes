@@ -382,6 +382,11 @@ pub struct Estate {
     /// Particular bequests of the will, valued.
     #[serde(default)]
     pub bequests: Vec<BequestValue>,
+    /// Participation in acquests: the claim of the estate on the survivor (positive,
+    /// the deceased enriched less during the marriage) or its debt to them (negative).
+    /// Included in `value_cents` (and in `gross_cents` or `debts_cents`).
+    #[serde(default)]
+    pub participation_cents: Cents,
 }
 
 /// A particular bequest, valued at the date.
@@ -405,6 +410,9 @@ pub struct EstateLine {
     pub factor: f64,
     /// Goes to the survivor through the marriage contract instead.
     pub matrimonial: bool,
+    /// Own property: held before the marriage, or received by gift or inheritance.
+    #[serde(default)]
+    pub own: bool,
 }
 
 /// Flat funeral expense deduction allowed without receipts (art. 775 of the CGI).

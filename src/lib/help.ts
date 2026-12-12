@@ -771,10 +771,16 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
     title: "Après les deux décès",
     text: "Le plus âgé est supposé décéder le premier, puis l'autre aujourd'hui aussi, aux valeurs d'aujourd'hui. Le survivant transmet ses propres biens, plus ce qu'il a reçu en pleine propriété et en assurance vie au premier décès. C'est la vue qui permet de comparer les choix : un abattement de 100 000 € par enfant et par parent, deux fois.",
   },
+  participation: {
+    source: "marriage_contract",
+    title: "Créance de participation",
+    text: "En participation aux acquêts, au décès, le notaire compare ce que chaque époux a gagné pendant le mariage : son patrimoine d'aujourd'hui, moins ce qu'il avait avant le mariage et ce qu'il a reçu par donation ou héritage (« bien propre » dans la fiche du compte). Celui qui s'est le moins enrichi reçoit la moitié de la différence. Ce n'est pas un héritage : pas de droits sur cette somme. Thunes prend les valeurs d'aujourd'hui ; le notaire réévalue les biens d'avant le mariage.",
+    example: "Tu as gagné 300 000 € pendant le mariage, ton conjoint 100 000 € : la succession du premier qui décède règle 100 000 € (ou les reçoit).",
+  },
   own_property: {
     source: "marriage_contract",
     title: "Bien propre",
-    text: "Mariés sans contrat, ce que tu possédais avant le mariage, ou ce que tu as reçu par donation ou héritage, reste à toi seul : il entre en entier dans ta succession, sans moitié pour ton conjoint. Les biens immobiliers reçus en donation ou en héritage sont déjà comptés ainsi.",
+    text: "Mariés sans contrat, ce que tu possédais avant le mariage, ou ce que tu as reçu par donation ou héritage, reste à toi seul : il entre en entier dans ta succession, sans moitié pour ton conjoint. En participation aux acquêts, il ne compte pas dans ton enrichissement pendant le mariage. Les biens immobiliers reçus en donation ou en héritage sont déjà comptés ainsi.",
   },
   housing_right: {
     source: "survivor_housing",
@@ -788,7 +794,7 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   },
   limits: {
     title: "Ce que Thunes ne calcule pas",
-    text: "La créance de participation aux acquêts, les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs universels d'un testament, la réserve du conjoint sans enfant, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Les valeurs sont celles d'aujourd'hui. Pour une décision, fais valider le chiffrage par un notaire.",
+    text: "Les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs universels d'un testament, la réserve du conjoint sans enfant, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Les valeurs sont celles d'aujourd'hui. Pour une décision, fais valider le chiffrage par un notaire.",
   },
   matrimonial: {
     source: "marriage_contract",

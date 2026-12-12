@@ -1907,6 +1907,8 @@ export interface BeneficiaryTotal {
 
 export interface Estate {
   value_cents: number;
+  /** Participation in acquests: claim on the survivor (+) or debt to them (−). */
+  participation_cents: number;
   praslicka_cents: number;
   heirs: [number, number][];
   /** False if other, unmodeled heirs may exist: minimum duties. */

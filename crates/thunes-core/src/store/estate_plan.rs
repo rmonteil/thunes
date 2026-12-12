@@ -311,10 +311,12 @@ impl Store {
                     let added = inherited_by(survivor.id, f, first_insurance(first.id));
                     // the quasi-usufruct restitution is a debt of the survivor's estate
                     let owed = restitution_owed(survivor.id, first_insurance(first.id));
+                    // participation in acquests settled on the first death
+                    let claim = -f.estate.participation_cents;
                     let mut e = base;
-                    e.gross_cents += added;
-                    e.debts_cents += owed;
-                    e.value_cents += added - owed;
+                    e.gross_cents += added + claim.max(0);
+                    e.debts_cents += owed + (-claim).max(0);
+                    e.value_cents += added - owed + claim;
                     Some((duties(survivor, &e, &present), added))
                 };
                 let (Some(first_succ), Some(base)) = (firsts.get(&first.id), estates.get(&first.id))
