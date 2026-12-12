@@ -25,10 +25,13 @@
   let saving = $state(false);
   /** The scenario shown: index in `data.events`. */
   let picked = $state(0);
+  /** Deaths simulated today, or in 10, 20 or 30 years (values grown at their expected return). */
+  let years = $state(0);
+  const values = $derived(years ? `aux valeurs estimées dans ${years} ans` : "aux valeurs d'aujourd'hui");
 
   async function load() {
     try {
-      data = await api.transmissionOverview();
+      data = await api.transmissionOverview(years);
       error = "";
       if (picked >= data.events.length) picked = 0;
     } catch (e) {
@@ -37,6 +40,7 @@
   }
   $effect(() => {
     void refreshKey;
+    void years;
     load();
   });
 
@@ -144,12 +148,17 @@
       <div class="ev-head">
         <h3 id="ev-title">Ce que chacun recevrait <Help entry={ESTATE_HELP.recipients} /></h3>
         {#if scenarios.length > 1}<div class="scenario"><Seg label="Décès simulé" options={scenarios} bind:value={picked} small /></div>{/if}
+        <div class="scenario horizon">
+          <Seg label="Quand" small bind:value={years}
+            options={[{ value: 0, label: "Aujourd'hui" }, { value: 10, label: "Dans 10 ans" }, { value: 20, label: "20 ans" }, { value: 30, label: "30 ans" }]} />
+          <Help entry={ESTATE_HELP.horizon} />
+        </div>
       </div>
       {#if event}
         {@const succ = event.succession}
         <p class="muted small">
           {#if event.after_id !== null}
-            {name(event.after_id)} décède le premier, puis {name(event.deceased_id)}, les deux aux valeurs d'aujourd'hui. <Help entry={ESTATE_HELP.second} />
+            {name(event.after_id)} décède le premier, puis {name(event.deceased_id)}, les deux {values}. <Help entry={ESTATE_HELP.second} />
             {#if event.inherited_from_first_cents}{name(event.deceased_id)} transmet aussi {money0(event.inherited_from_first_cents)} reçus au premier décès.{/if}
           {:else}
             Si {name(event.deceased_id)} décédait aujourd'hui, {setup?.provision ? (married ? "avec la donation au dernier vivant indiquée" : "avec le testament indiqué") : "sans testament"}.
@@ -394,7 +403,7 @@
         Si {name(optionSet.first_id)} décède en premier : {married ? `le choix de ${name(optionSet.survivor_id)}` : "avec ou sans testament"}
         <Help entry={married ? ESTATE_HELP.option : ESTATE_HELP.provision_will} />
       </h3>
-      <p class="muted small">Les droits de succession sur les deux décès, aux valeurs d'aujourd'hui. {married ? "Choisis l'option à appliquer dans les calculs." : "Coche votre situation."}</p>
+      <p class="muted small">Les droits de succession sur les deux décès, {values}. {married ? "Choisis l'option à appliquer dans les calculs." : "Coche votre situation."}</p>
       <fieldset>
         <legend class="sr-only">{married ? "Option du conjoint" : "Testament"}</legend>
         <div class="table-wrap">
@@ -436,13 +445,13 @@
         </div>
       </fieldset>
       {#if married}
-        <p class="muted small">Le choix appartient au conjoint, au décès. « Par défaut » : s'il ne répond pas dans les 3 mois quand un héritier le lui demande, il a l'usufruit de tout. Les deux décès sont comptés aux valeurs d'aujourd'hui : plus le second est lointain, moins l'usufruit pèse pour les enfants.</p>
+        <p class="muted small">Le choix appartient au conjoint, au décès. « Par défaut » : s'il ne répond pas dans les 3 mois quand un héritier le lui demande, il a l'usufruit de tout. Les deux décès sont comptés {values} : plus le second est lointain, moins l'usufruit pèse pour les enfants.</p>
       {/if}
     </section>
   {/if}
 
   <p class="muted small">
-    Estimation {setup?.provision ? "avec la disposition indiquée" : "sans testament"}, aux valeurs d'aujourd'hui, selon les règles du Code civil et le barème 2026. Le notaire fait foi.
+    Estimation {setup?.provision ? "avec la disposition indiquée" : "sans testament"}, {values}{years ? ` (le ${date(data.as_of)}, sans nouveaux versements ni donations)` : ""}, selon les règles du Code civil et le barème 2026. Le notaire fait foi.
     <Help entry={ESTATE_HELP.limits} />
   </p>
 {/if}
@@ -457,6 +466,7 @@
   .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .chip { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 10px; border-radius: 14px; background: var(--surface-2); font-size: 13px; }
   .check { cursor: pointer; }
+  .horizon { display: flex; align-items: center; gap: 6px; }
   .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
   .link:hover { text-decoration: underline; }
   .ev-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }

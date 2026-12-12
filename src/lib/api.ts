@@ -1836,6 +1836,9 @@ export interface TransmissionOverview {
   options: OptionSet[];
   events: DeathEvent[];
   gifts: GiftSummary[];
+  /** Date of the deaths simulated, and how many years from today. */
+  as_of: string;
+  years: number;
 }
 
 export interface LifeContract {
@@ -2381,7 +2384,7 @@ export const api = {
   saveLifeContract: (contract: LifeContract) => invoke<LifeContract>("save_life_contract", { contract }),
   coupleUnion: () => invoke<Union | null>("couple_union"),
   setCoupleUnion: (union: Union | null) => invoke<void>("set_couple_union", { union }),
-  transmissionOverview: () => invoke<TransmissionOverview>("transmission_overview"),
+  transmissionOverview: (years = 0) => invoke<TransmissionOverview>("transmission_overview", { years }),
   listBequests: () => invoke<Bequest[]>("list_bequests"),
   saveBequest: (bequest: Bequest) => invoke<Bequest>("save_bequest", { bequest }),
   deleteBequest: (id: number) => invoke<void>("delete_bequest", { id }),

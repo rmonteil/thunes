@@ -12,6 +12,7 @@ use crate::life_insurance::{
     SuccessionEstimate, Union, Unwind,
 };
 use crate::model::Cents;
+use crate::projection::Growth;
 use crate::model::{AccountKind, Valuation};
 use crate::people::Right;
 use crate::people::{Person, Relation, Scope};
@@ -184,6 +185,16 @@ impl Store {
 
     /// Estimate on the death of each insured person, at a date (contract values at that date).
     pub fn life_estimate(&self, date: NaiveDate, absent: &[i64]) -> Result<Vec<InsuredEstimate>> {
+        self.life_estimate_with(date, absent, None)
+    }
+
+    /// Same, with every account grown to the date (a death later on).
+    pub(super) fn life_estimate_with(
+        &self,
+        date: NaiveDate,
+        absent: &[i64],
+        growth: Option<&Growth>,
+    ) -> Result<Vec<InsuredEstimate>> {
         let contracts = self.life_contracts()?;
         let accounts = self.list_accounts()?;
         let meta = self.finance_profile()?.accounts;
@@ -201,6 +212,9 @@ impl Store {
                     .iter()
                     .find(|v| v.date <= date)
                     .map_or(0, |v| v.value_cents);
+                let value = growth.map_or(value, |g| {
+                    (value as f64 * g.factor(c.account_id)).round() as Cents
+                });
                 Some(ContractInput {
                     contract: c,
                     name: a.name.clone(),
@@ -212,7 +226,7 @@ impl Store {
             })
             .collect();
         let persons = self.list_persons()?;
-        let ctx = self.life_context(&contracts, &inputs, &persons, date, absent)?;
+        let ctx = self.life_context(&contracts, &inputs, &persons, date, absent, growth)?;
         Ok(life_insurance::estimate(
             &inputs,
             &persons,
@@ -221,6 +235,19 @@ impl Store {
             absent,
             &ctx,
         ))
+    }
+
+    /// Growth of every account from `from` to `to`, at its expected return.
+    pub fn growth(&self, from: NaiveDate, to: NaiveDate) -> Result<Growth> {
+        let meta = self.finance_profile()?.accounts;
+        Ok(Growth {
+            years: (to - from).num_days().max(0) as f64 / 365.25,
+            rates: self
+                .list_accounts()?
+                .iter()
+                .map(|a| (a.id, crate::projection::expected_rate(a.kind, meta.get(&a.id))))
+                .collect(),
+        })
     }
 
     /// Union status of the "Moi" (me) / spouse couple, if it has been specified.
@@ -260,6 +287,7 @@ impl Store {
         persons: &[Person],
         date: NaiveDate,
         absent: &[i64],
+        growth: Option<&Growth>,
     ) -> Result<Context> {
         let mut ids: Vec<i64> = contracts
             .iter()
@@ -279,7 +307,7 @@ impl Store {
         ids.sort_unstable();
         ids.dedup();
         let setup = self.couple_setup()?;
-        let estates = self.estates(&ids, inputs, persons, date, absent, &setup)?;
+        let estates = self.estates(&ids, inputs, persons, date, absent, &setup, growth)?;
         Ok(Context {
             union: setup.union,
             estates,
@@ -295,6 +323,7 @@ impl Store {
         date: NaiveDate,
         absent: &[i64],
         setup: &CoupleSetup,
+        growth: Option<&Growth>,
     ) -> Result<HashMap<i64, Estate>> {
         let union = setup.union;
         // an absent (predeceased) person does not inherit (simplification: someone renouncing the clause would remain an heir)
@@ -377,6 +406,19 @@ impl Store {
                 .iter()
                 .filter(|a| !a.account.archived && !has_clause(a.account.kind))
             {
+                // a death later on: the account grown at its expected return (a
+                // property: its gross value, the loan following its own schedule)
+                let g = growth.map_or(1.0, |g| g.factor(a.account.id));
+                let full_value_cents = match properties.iter().find(|pr| pr.account_id == a.account.id) {
+                    Some(pr) if g != 1.0 => {
+                        let debt = pr.loan_remaining_cents(date);
+                        ((a.full_value_cents + debt) as f64 * g).round() as Cents - debt
+                    }
+                    _ if g != 1.0 && a.full_value_cents > 0 => {
+                        (a.full_value_cents as f64 * g).round() as Cents
+                    }
+                    _ => a.full_value_cents,
+                };
                 let us_rate = ownership.usufruct_rate_of(a.account.id, persons, date);
                 let owners = ownership.owners_of(a.account.id);
                 let property = properties.iter().find(|pr| pr.account_id == a.account.id);
@@ -397,7 +439,7 @@ impl Store {
                         .sum();
                     let half = f64::from(common) / f64::from(crate::people::FULL_SHARE) / 2.0;
                     if full_attribution {
-                        let c = (a.full_value_cents as f64 * half).round() as Cents;
+                        let c = (full_value_cents as f64 * half).round() as Cents;
                         e.matrimonial_cents += c;
                         e.lines.push(life_insurance::EstateLine {
                             account_id: a.account.id,
@@ -433,7 +475,7 @@ impl Store {
                         // `full_value_cents` is net of the loan: go back to the gross asset, then
                         // deduct only the debt that the borrower insurance does not repay.
                         let debt = pr.loan_remaining_cents(date);
-                        let gross = (a.full_value_cents + debt) as f64;
+                        let gross = (full_value_cents + debt) as f64;
                         let covered: f64 = pr
                             .loans
                             .iter()
@@ -468,10 +510,10 @@ impl Store {
                         e.debts_cents +=
                             ((debt as f64 - covered).max(0.0) * factor).round() as Cents;
                     }
-                    None if a.full_value_cents < 0 => {
-                        e.debts_cents += (-a.full_value_cents as f64 * factor).round() as Cents
+                    None if full_value_cents < 0 => {
+                        e.debts_cents += (-full_value_cents as f64 * factor).round() as Cents
                     }
-                    None => e.gross_cents += (a.full_value_cents as f64 * factor).round() as Cents,
+                    None => e.gross_cents += (full_value_cents as f64 * factor).round() as Cents,
                 }
                 e.lines.push(life_insurance::EstateLine {
                     account_id: a.account.id,
@@ -604,7 +646,7 @@ impl Store {
             })
             .map(|p| p.id)
             .collect();
-        let estates = self.estates(&ids, &[], &persons, date, absent, &setup)?;
+        let estates = self.estates(&ids, &[], &persons, date, absent, &setup, None)?;
         let donations = self.list_donations()?;
         Ok(ids
             .iter()

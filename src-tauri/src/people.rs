@@ -195,8 +195,11 @@ pub fn succession_report(
 #[tauri::command(async)]
 pub fn transmission_overview(
     state: State<'_, AppState>,
+    years: Option<u32>,
 ) -> Result<thunes_core::store::TransmissionOverview> {
-    state.with_reader(|s| s.transmission_overview(Local::now().date_naive()))
+    state.with_reader(|s| {
+        s.transmission_overview_in(Local::now().date_naive(), years.unwrap_or(0).min(50))
+    })
 }
 
 /// Gift to the last survivor or will, and the spouse's option to simulate.

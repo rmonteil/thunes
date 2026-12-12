@@ -710,6 +710,11 @@ export const GIFT_HELP: Record<string, HelpEntry> = {
 
 /** Transmission › overview: estate, life insurance and gifts together. */
 export const ESTATE_HELP: Record<string, HelpEntry> = {
+  horizon: {
+    title: "Quand ?",
+    text: "Aujourd'hui : les valeurs connues. Plus tard : chaque compte grandit à son rendement moyen attendu (celui des projections, frais déduits, le taux saisi pour un livret ou un PEL), les crédits sont remboursés selon leur tableau, chacun a vieilli (l'usufruit vaut moins) et les donations de plus de 15 ans ne réduisent plus l'abattement. Sans nouveaux versements ni donations.",
+    example: "Dans 20 ans, une assurance vie de 200 000 € à 4 % vaut environ 438 000 €.",
+  },
   bequests: {
     title: "Legs particuliers",
     source: ["will", "inheritance_tax"],
@@ -769,7 +774,7 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   },
   second: {
     title: "Après les deux décès",
-    text: "Le plus âgé est supposé décéder le premier, puis l'autre aujourd'hui aussi, aux valeurs d'aujourd'hui. Le survivant transmet ses propres biens, plus ce qu'il a reçu en pleine propriété et en assurance vie au premier décès. C'est la vue qui permet de comparer les choix : un abattement de 100 000 € par enfant et par parent, deux fois.",
+    text: "Le plus âgé est supposé décéder le premier, puis l'autre le même jour, aux valeurs de la date choisie (aujourd'hui ou plus tard). Le survivant transmet ses propres biens, plus ce qu'il a reçu en pleine propriété et en assurance vie au premier décès. C'est la vue qui permet de comparer les choix : un abattement de 100 000 € par enfant et par parent, deux fois.",
   },
   participation: {
     source: "marriage_contract",
@@ -794,7 +799,7 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   },
   limits: {
     title: "Ce que Thunes ne calcule pas",
-    text: "Les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs universels d'un testament, la réserve du conjoint sans enfant, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Les valeurs sont celles d'aujourd'hui. Pour une décision, fais valider le chiffrage par un notaire.",
+    text: "Les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs universels d'un testament, la réserve du conjoint sans enfant, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Plus tard, chaque compte grandit à son rendement moyen attendu, sans nouveaux versements : un ordre de grandeur. Pour une décision, fais valider le chiffrage par un notaire.",
   },
   matrimonial: {
     source: "marriage_contract",

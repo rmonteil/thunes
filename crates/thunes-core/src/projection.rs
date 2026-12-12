@@ -60,6 +60,38 @@ pub fn default_assumption(kind: AccountKind) -> Assumption {
     }
 }
 
+/// Deterministic growth of each account up to a future date, at its expected mean
+/// return net of fees, without new contributions: to value an estate later on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Growth {
+    pub years: f64,
+    /// Expected annual return net of fees, per account.
+    pub rates: std::collections::HashMap<i64, f64>,
+}
+
+impl Growth {
+    /// Value multiplier of an account at the horizon (1 when unknown or today).
+    pub fn factor(&self, account_id: i64) -> f64 {
+        if self.years <= 0.0 {
+            return 1.0;
+        }
+        (1.0 + self.rates.get(&account_id).copied().unwrap_or(0.0)).powf(self.years)
+    }
+}
+
+/// Expected annual return of an account, net of its fees: the rate entered on the
+/// account (bank savings, PEL), otherwise the default assumption of its type.
+pub fn expected_rate(kind: AccountKind, meta: Option<&crate::finance::profile::AccountMeta>) -> f64 {
+    let base = match (kind, meta) {
+        (AccountKind::Pel, Some(m)) if m.interest_rate.is_none() && m.opened_on.is_some() => {
+            pel_rate(m.opened_on.expect("checked"))
+        }
+        (_, Some(m)) if m.interest_rate.is_some() => m.interest_rate.expect("checked"),
+        _ => default_assumption(kind).annual_return,
+    };
+    base - meta.and_then(|m| m.annual_fee).unwrap_or(0.0)
+}
+
 /// Gross rate of a PEL, fixed at opening for its whole life.
 pub fn pel_rate(opened_on: NaiveDate) -> f64 {
     let d = |y, m| NaiveDate::from_ymd_opt(y, m, 1).expect("valid date");
