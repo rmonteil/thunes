@@ -315,7 +315,9 @@
           <p class="muted small">Un coffre vide, séparé des autres, avec son propre mot de passe. Pratique pour un proche dont tu gères les
             comptes, ou pour tester un autre profil. <strong>Son mot de passe ne se récupère pas</strong> : note-le en lieu sûr.</p>
         {:else}
-          {#if !status.exists}
+          <!-- On a phone, Thunes is usually already in use on a computer: the synced copy
+               comes first. On a computer it is the rare case: a link below. -->
+          {#if !status.exists && mobile}
             <div class="other-device">
               <p><b>Tu utilises déjà Thunes sur un autre appareil ?</b></p>
               <p class="small muted">Ouvre ici la copie synchronisée de ton coffre (Google Drive, Dropbox…), enregistrée depuis
@@ -384,6 +386,7 @@
           <button type="button" class="linkish" onclick={() => { go("manage"); manageMsg = ""; }}>Renommer ou supprimer un coffre</button>
         {:else if mode === "create" && !status.exists}
           <button type="button" class="linkish" disabled={!!busy} onclick={tryDemo}>Essayer d'abord avec un coffre de démonstration</button>
+          {#if !mobile}<button type="button" class="linkish" disabled={!!busy} onclick={() => pickCopy(true)}>Ouvrir mon coffre depuis un autre appareil</button>{/if}
           <button type="button" class="linkish" onclick={restore}>J'ai déjà une sauvegarde Thunes : la restaurer</button>
         {:else}
           <button type="button" class="btn ghost" onclick={() => go(status.exists ? "open" : "create")}>

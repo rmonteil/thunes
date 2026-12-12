@@ -28,6 +28,11 @@
   }
   let form = $state<Form | null>(null);
   let formEl = $state<HTMLElement>();
+  /** Two-step delete, as on the account and property sheets. */
+  let confirmDelete = $state(false);
+  /** What Thunes uses when the reference salary is left empty (shown as the placeholder). */
+  let salaryHint = $state("D'après les bulletins");
+  let dependentsHint = $state("Enfants mineurs");
 
   async function load() {
     try {
@@ -105,6 +110,10 @@
     };
     if (!form.rows.length) form.rows = [{ who: "heirs", label: "Mes héritiers", pct: "100", rank: 1 }];
     error = "";
+    confirmDelete = false;
+    const auto = v && v.cover.salary_cents === null && v.capital.salary_cents !== null ? v.capital.salary_cents : null;
+    dependentsHint = v && v.cover.dependents === null ? `Enfants mineurs : ${v.capital.dependents}` : "Enfants mineurs";
+    salaryHint = auto !== null ? `D'après les bulletins : ${money0(auto)}` : "D'après les bulletins";
     setTimeout(() => formEl?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   }
 
@@ -291,10 +300,10 @@
             <input class="input num" bind:value={f.child} placeholder="Facultatif, ex. 100 %" inputmode="decimal" />
           </label>
           <label class="field"><span>Salaire de référence (brut annuel) <Help entry={COVER_HELP.salary} /></span>
-            <input class="input num" bind:value={f.salary} placeholder="D'après les bulletins" inputmode="decimal" />
+            <input class="input num" bind:value={f.salary} placeholder={salaryHint} inputmode="decimal" />
           </label>
           <label class="field"><span>Enfants à charge <Help entry={COVER_HELP.dependents} /></span>
-            <input class="input num" bind:value={f.dependents} placeholder="Enfants mineurs" inputmode="numeric" />
+            <input class="input num" bind:value={f.dependents} placeholder={dependentsHint} inputmode="numeric" />
           </label>
         </div>
       {/if}
@@ -356,7 +365,13 @@
       </label>
       {#if error}<p class="error small" role="alert">{error}</p>{/if}
       <div class="actions">
-        {#if f.c.id}<button type="button" class="btn ghost danger" onclick={remove}>Supprimer</button>{/if}
+        {#if f.c.id}
+          {#if confirmDelete}
+            <button type="button" class="btn danger" onclick={remove}>Confirmer la suppression</button>
+          {:else}
+            <button type="button" class="btn ghost danger" onclick={() => (confirmDelete = true)}>Supprimer…</button>
+          {/if}
+        {/if}
         <span class="spacer"></span>
         <button type="button" class="btn ghost" onclick={() => (form = null)}>Annuler</button>
         <button class="btn primary">Enregistrer</button>
@@ -391,7 +406,7 @@
   .ben { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .ben .input { width: auto; min-width: 0; }
   .ben .pct { width: 72px; }
-  .actions { display: flex; gap: 8px; align-items: center; }
+  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .spacer { flex: 1; }
   .small { font-size: 12px; }
 </style>
