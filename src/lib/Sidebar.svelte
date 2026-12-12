@@ -141,7 +141,10 @@
   .search:hover { color: var(--text-primary); }
   .search span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   kbd { margin-left: auto; font: inherit; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
-  .sections { display: flex; flex-direction: column; gap: 1px; }
+  /* The pages scroll inside the menu, so Synchroniser, Réglages and Verrouiller
+     stay visible at the bottom even on a phone (the list is taller than the screen). */
+  .sections { display: flex; flex-direction: column; gap: 1px; flex: 0 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; }
+  .sections > * { flex-shrink: 0; }
   .item, .sub, .more { border: none; background: none; text-align: left; font: inherit; cursor: pointer; border-radius: var(--radius-sm); }
   .item { display: flex; align-items: center; padding: 7px 10px; margin-top: 3px; color: var(--text-primary); font-weight: 550; }
   .item.active { background: var(--surface-3); }

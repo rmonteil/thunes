@@ -407,7 +407,10 @@
   .eye:hover { background: var(--surface-3); }
   .small { font-size: 12px; margin: 0; }
   .wrap {
-    min-height: 100vh;
+    /* dvh: the visible height (a phone's bars and keyboard excluded), and
+       nothing sticks out sideways: the page only scrolls up and down. */
+    min-height: 100dvh;
+    overflow-x: clip;
     display: grid;
     place-items: center;
     background: radial-gradient(1200px 600px at 50% -10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent);

@@ -105,4 +105,8 @@ describe("windows", () => {
       .map(([f]) => f);
     expect(bad).toEqual([]);
   });
+
+  it("keeps Synchroniser and Réglages visible in the menu: only the pages scroll", () => {
+    expect(sidebar).toMatch(/\.sections \{[^}]*overflow-y: auto/);
+  });
 });
